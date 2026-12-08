@@ -1,5 +1,5 @@
 import { Delaunay } from 'd3-delaunay';
-import { FMG_POPULATION_SCALE, FMG_URBANIZATION_RATE, fmgBaseOf, fmgNameBase, pickMuCulture } from '../externalCity/azgaarTables';
+import { FMG_POPULATION_SCALE, FMG_URBANIZATION_RATE, resolveFmgNameBase, pickMuCulture } from '../externalCity/azgaarTables';
 
 type Point = [number, number];
 type RecordData = Record<string, unknown>;
@@ -113,10 +113,9 @@ function readRecords(source: string): FmgMap {
     ids.add(id);
     const sourceCulture = cultureById.get(number(burg.culture));
     const base = sourceCulture?.base;
-    const cultureNameBase = fmgNameBase(text(sourceCulture?.name));
-    const nameBase = cultureNameBase ?? (typeof base === 'string' || typeof base === 'number' ? fmgBaseOf(base) : undefined);
+    const nameBase = resolveFmgNameBase(base, text(sourceCulture?.name));
     const people = Math.max(1, Math.round(positive(burg.population, 0) * populationScale * urbanization));
-    const culture = pickMuCulture(nameBase, [text(burg.type), text(sourceCulture?.type)], `${seed}:${id}`, { population: people });
+    const culture = pickMuCulture(nameBase, [text(burg.type), text(sourceCulture?.type)], `mfcg-${burg.MFCG || seed + String(id).padStart(4, '0')}`, { population: people, capital: !!burg.capital });
     burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), culture });
   }
 

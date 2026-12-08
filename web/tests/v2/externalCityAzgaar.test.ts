@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseAzgaarBurg } from '../../src/v2/externalCity/azgaar';
-import { FMG_BASE_CULTURES, TRIBAL_CULTURES, humanCultures, muCultureForFmg, pickMuCulture } from '../../src/v2/externalCity/azgaarTables';
+import { FMG_BASE_CULTURES, TRIBAL_CULTURES, FMG_CULTURE_PROFILES, FMG_NAME_BASES, muCultureForFmg, pickMuCulture } from '../../src/v2/externalCity/azgaarTables';
 import cityCodeDefaults from '../../src/v2/cityCodeDefaults.json';
+import cultureMapping from '../../src/v2/externalCity/fmgCultureMapping.json';
 
 /** A culture drawn among pool (the draw itself is seeded per town). */
 const oneOf = (pool: readonly string[]) => expect.stringMatching(new RegExp(`^(${pool.join('|')})$`));
@@ -907,7 +908,7 @@ describe('parseAzgaarBurg', () => {
     const json = JSON.stringify({ i: 3, cell: 1200, x: 10, y: 20, name: "Qal'at Sabr", culture: 'Eurabic', population: 2.6, capital: 0, port: 4, citadel: 1, walls: 0, plaza: 1, temple: 1, shanty: 0, type: 'Naval', tags: [] });
     expect(parseAzgaarBurg(json)).toMatchObject({ source: 'azgaar-burg', seed: 'fmg-3-qal-at-sabr', name: "Qal'at Sabr", population: 2600, port: true, coast: 'random', citadel: true, walls: false, culture: oneOf(FMG_BASE_CULTURES.Arabic), language: 'arabic' });
     const numericCulture = parseAzgaarBurg(JSON.stringify({ i: 4, cell: 5, name: 'Nord', culture: 2, population: 1 }));
-    expect(numericCulture?.culture).toBeUndefined();
+    expect(numericCulture?.culture).toBe('european-organic');
   });
 
   it('maps default FMG cultures and base names', () => {
@@ -942,7 +943,7 @@ describe('parseAzgaarBurg', () => {
       walls: true,
       river: 'river',
       coast: 'S',
-      // Naval function keeps a regional culture while strongly preferring organic templates.
+      // A naval function does not replace the primary culture.
       culture: oneOf(FMG_BASE_CULTURES.English),
       language: 'english',
     });
@@ -951,13 +952,13 @@ describe('parseAzgaarBurg', () => {
   it('draws a culture among those fitting the name base and type', () => {
     const known = new Set<string>(cityCodeDefaults.cultures);
     for (const pool of Object.values(FMG_BASE_CULTURES)) for (const culture of pool) expect(known.has(culture), culture).toBe(true);
-    // Same town, same culture; different towns spread over the English list.
+    // Without geography, conditional rare variants stay disabled.
     expect(pickMuCulture('English', 'Generic', 'mfcg-1')).toBe(pickMuCulture('English', 'Generic', 'mfcg-1'));
     const drawn = new Set(Array.from({ length: 40 }, (_, i) => pickMuCulture('English', 'Generic', `mfcg-${i}`)));
-    expect(drawn.size).toBeGreaterThan(1);
+    expect([...drawn]).toEqual(['european-organic']);
     for (const culture of drawn) expect(FMG_BASE_CULTURES.English).toContain(culture);
     // A nomadic way of life wins over the language when the language has no camp.
-    expect(['nomad-camp', 'mongol-ordu', 'native-plains', 'siberian-camp', 'oasis-caravan', 'kraal']).toContain(pickMuCulture('English', 'Nomadic', 'x'));
+    expect(['nomad-camp', 'mongol-ordu', 'native-plains', 'siberian-camp', 'oasis-caravan', 'kraal']).toContain(pickMuCulture('English', 'Nomadic', 'x', { population: 200 }));
     for (let i = 0; i < 20; i++) {
       expect(['elven', 'gnomish']).toContain(pickMuCulture('Elven', 'Hunting', `e-${i}`));
       expect(['elven', 'gnomish']).toContain(pickMuCulture('Elven', 'Nomadic', `e-${i}`, { zone: 'steppe' }));
@@ -965,47 +966,64 @@ describe('parseAzgaarBurg', () => {
       expect(FMG_BASE_CULTURES.German).toContain(pickMuCulture('German', 'Hunting', `g-${i}`));
       expect(FMG_BASE_CULTURES.Nigerian).toContain(pickMuCulture('Nigerian', 'Hunting', `n-${i}`, { zone: 'savanna' }));
     }
-    expect(new Set(Array.from({ length: 60 }, (_, i) => pickMuCulture('Elven', undefined, `c-${i}`, { capital: true })))).toContain('wizard-city');
+    expect(new Set(Array.from({ length: 400 }, (_, i) => pickMuCulture('Elven', undefined, `c-${i}`, { capital: true })))).toContain('wizard-city');
   });
 
-  it('prefers the cultures whose habitat fits the site, within the language', () => {
-    const many = (base: Parameters<typeof pickMuCulture>[0], type: string | undefined, site: Parameters<typeof pickMuCulture>[3]) => new Set(Array.from({ length: 60 }, (_, i) => pickMuCulture(base, type, `s-${i}`, site)));
-    const desert = many('Arabic', undefined, { zone: 'desert', relief: 'valley', coast: false });
-    for (const culture of desert) expect(['egyptian-planned', 'hadhrami-tower', 'ksar-oasis', 'medina', 'oasis-caravan']).toContain(culture);
-    expect(desert.has('medina')).toBe(true);
-    expect([...many('Arabic', undefined, { zone: 'mediterranean', relief: 'flat', coast: true })].sort()).toEqual(['al-andalus', 'medina']);
-    // No Nordic culture lives in the arctic: the closest climate's do.
-    for (const c of many('Nordic', undefined, { zone: 'arctic', relief: 'flat', coast: false })) expect(['barbarian-norse', 'norse-ringfort']).toContain(c);
-    expect([...many('Cantonese', 'Lake', { zone: 'wetland', relief: 'flat' })]).toEqual(['stilt-town']);
-    expect([...many('Cantonese', 'Generic', { zone: 'wetland', relief: 'flat', lake: true })]).toEqual(['stilt-town']);
-    expect([...many('German', 'Lake', { zone: 'wetland', relief: 'flat' })]).toEqual(['flemish-cloth-town']);
-    // The language stays the first filter, even where its cultures do not fit.
-    for (const c of many('German', undefined, { zone: 'tropical', relief: 'flat' })) expect(FMG_BASE_CULTURES.German).toContain(c);
-    // A naval town keeps a naval culture when one fits, else the language's fitting ones.
-    expect([...many('Arabic', 'Naval', { zone: 'mediterranean', coast: true })]).toEqual(['al-andalus']);
-    for (const c of many('Arabic', 'Naval', { zone: 'desert', coast: true })) expect(['medina', 'oasis-caravan', 'ksar-oasis', 'hadhrami-tower', 'egyptian-planned']).toContain(c);
-    // Nomads of any human language camp, in a camp suited to the climate.
-    expect([...many('Nordic', 'Nomadic', { zone: 'arctic', relief: 'flat' })]).toEqual(['siberian-camp']);
-    // Human Generic and unknown peoples draw among every human culture fitting the climate.
-    expect([...many('Human Generic', undefined, { zone: 'arctic', relief: 'flat', coast: true })].sort()).toEqual(['inuit-camp', 'siberian-camp']);
-    const tropical = many(undefined, undefined, { zone: 'tropical', relief: 'hills' });
-    expect(tropical.size).toBeGreaterThan(3);
-    for (const c of tropical) expect(humanCultures()).toContain(c);
-    expect(pickMuCulture(undefined, undefined, 'x')).toBeUndefined();
-    expect(FMG_BASE_CULTURES['Human Generic']).toContain(pickMuCulture('Human Generic', undefined, 'x'));
-    // Fantasy peoples keep their own cultures.
-    for (const c of many('Dwarven', undefined, { zone: 'tropical', relief: 'flat' })) expect(['dwarven', 'duergar-hold']).toContain(c);
-    expect(pickMuCulture('Draconic', undefined, 'x', { zone: 'temperate' })).toBeUndefined();
+  it('keeps Venetian rare even when Naval or Lake is the only matching type', () => {
+    const count = (type: string, coast: boolean | undefined, relief: string | undefined = 'flat') => {
+      const cultures = Array.from({ length: 2000 }, (_, i) => pickMuCulture('Italian', type, `venice-${i}`, { zone: 'mediterranean', relief, coast, population: 5000 }));
+      return { main: cultures.filter(c => c === 'italian-comune').length, rare: cultures.filter(c => c === 'venetian-lagoon').length };
+    };
+    for (const type of ['Generic', 'Naval', 'Lake']) {
+      const result = count(type, true);
+      expect(result.main).toBeGreaterThan(1840);
+      expect(result.rare).toBeGreaterThan(0);
+      expect(result.rare).toBeLessThan(160);
+    }
+    expect(count('Naval', false).rare).toBe(0);
+    expect(count('Naval', undefined).rare).toBe(0);
+    expect(count('Naval', true, 'mountains').rare).toBe(0);
   });
 
-  it('reaches most human cultures from a language and a site', () => {
-    const named = new Set(
-      Object.entries(FMG_BASE_CULTURES)
-        .filter(([base]) => base !== 'Human Generic')
-        .flatMap(([, pool]) => pool),
-    );
-    const human = humanCultures();
-    expect(human.filter(c => named.has(c)).length / human.length).toBeGreaterThan(0.85);
+  it('uses configured primaries, including a limited generic climate list and distinct fantasy profiles', () => {
+    for (let i = 0; i < 80; i++) {
+      const seed = `families-${i}`;
+      expect(['european-organic', 'bastide', 'flemish-cloth-town']).toContain(pickMuCulture('French', 'Naval', seed, { zone: 'temperate', relief: 'flat', coast: true }));
+      expect(['medina', 'al-andalus']).toContain(pickMuCulture('Arabic', 'Naval', seed, { zone: 'mediterranean', relief: 'flat', coast: true }));
+      expect(pickMuCulture('Human Generic', undefined, seed, { zone: 'arctic', population: 2500 })).toBe('russian-kremlin');
+      expect(['maya', 'dravidian-temple']).toContain(pickMuCulture(undefined, undefined, seed, { zone: 'tropical', relief: 'hills' }));
+      expect(['dwarven', 'duergar-hold']).toContain(pickMuCulture('Dwarven', 'Nomadic', seed, { zone: 'tropical', population: 100 }));
+      expect(pickMuCulture('Dark Elven', undefined, seed)).toBe('drow-enclave');
+      expect(pickMuCulture('Draconic', undefined, seed, { zone: 'temperate' })).toBeUndefined();
+    }
+    expect(pickMuCulture(undefined, undefined, 'unknown')).toBe('european-organic');
+  });
+
+  it('gives rare variants a separate total probability instead of making them compete with primary weights', () => {
+    const sample = Array.from({ length: 2000 }, (_, i) => pickMuCulture('French', 'Generic', `french-${i}`, { zone: 'temperate', relief: 'flat', coast: false }));
+    const rare = sample.filter(c => c !== 'european-organic');
+    expect(rare.length).toBeGreaterThan(50);
+    expect(rare.length).toBeLessThan(160);
+    expect(rare).toContain('bastide');
+    expect(rare).toContain('flemish-cloth-town');
+    expect(sample).toEqual(Array.from({ length: 2000 }, (_, i) => pickMuCulture('French', 'Generic', `french-${i}`, { zone: 'temperate', relief: 'flat', coast: false })));
+  });
+
+  it('references valid cultures and positive primary weights in the editable configuration', () => {
+    const known = new Set<string>(cityCodeDefaults.cultures);
+    expect(Object.keys(FMG_CULTURE_PROFILES).sort()).toEqual([...FMG_NAME_BASES].sort());
+    for (const base of [...Object.values(cultureMapping.cultureNames), ...Object.values(cultureMapping.baseAliases), cultureMapping.selection.unknownProfile]) expect(FMG_CULTURE_PROFILES).toHaveProperty(base);
+    expect(cultureMapping.selection.rareChance).toBeGreaterThanOrEqual(0);
+    expect(cultureMapping.selection.rareChance).toBeLessThanOrEqual(1);
+    for (const culture of [...cultureMapping.disabledCultures, ...cultureMapping.tribalCultures, cultureMapping.nomadic.default, ...Object.values(cultureMapping.nomadic.byClimate)]) expect(known.has(culture), culture).toBe(true);
+    for (const [base, profile] of Object.entries(FMG_CULTURE_PROFILES)) {
+      for (const culture of FMG_BASE_CULTURES[base as keyof typeof FMG_BASE_CULTURES]) expect(known.has(culture), `${base}: ${culture}`).toBe(true);
+      for (const weights of [profile.primary, profile.smallPrimary ?? {}, ...Object.values(profile.primaryByClimate ?? {})]) {
+        for (const weight of Object.values(weights)) expect(weight).toBeGreaterThanOrEqual(0);
+      }
+      for (const variant of Object.values(profile.rare ?? {})) expect(variant.weight).toBeGreaterThanOrEqual(0);
+      for (const culture of Object.keys(profile.primary)) expect(TRIBAL_CULTURES.has(culture), `${base}: settled primary ${culture}`).toBe(false);
+    }
   });
 
   it('reads the site of an exported burg for the culture', () => {
@@ -1015,7 +1033,7 @@ describe('parseAzgaarBurg', () => {
       expect(['hadhrami-tower', 'medina', 'nubian-fortified', 'oasis-caravan', 'ksar-oasis', 'egyptian-planned']).toContain(hints.culture);
       expect(hints.culture).not.toBe('al-andalus');
       const lake = burg({ name: 'Guantzu', base: 30, type: 'Generic' }, { i, elevation: 50, temperature: 24, biome: { id: 12, name: 'Wetland' }, coast: { water: 'lake' } });
-      expect(lake.culture).toBe('stilt-town');
+      expect(['chinese', 'stilt-town', 'vietnamese-citadel']).toContain(lake.culture);
     }
   });
 
@@ -1031,9 +1049,9 @@ describe('parseAzgaarBurg', () => {
       // A Generic culture type does not settle a Nomadic burg; the camp follows the climate.
       const arctic = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i, name: 'Tents', population: 200, type: 'Nomadic', culture: { name: 'Anor', base: 32, type: 'Generic' }, temperature: -8, biome: { id: 10, name: 'Tundra' }, coast: null }))!;
       expect(arctic.culture).toBe('siberian-camp');
-      const savanna = pickMuCulture('Nigerian', ['Nomadic', 'Generic'], `n-${i}`, { zone: 'savanna', relief: 'flat' });
+      const savanna = pickMuCulture('Nigerian', ['Nomadic', 'Generic'], `n-${i}`, { zone: 'savanna', relief: 'flat', population: 200 });
       expect(CAMPS).toContain(savanna);
-      expect(pickMuCulture('French', ['Generic', 'Nomadic'], `f-${i}`, { zone: 'desert', relief: 'flat' })).toMatch(/^(nomad-camp|oasis-caravan)$/);
+      expect(pickMuCulture('French', ['Generic', 'Nomadic'], `f-${i}`, { zone: 'desert', relief: 'flat', population: 200 })).toMatch(/^(nomad-camp|oasis-caravan)$/);
       // Fantasy peoples keep their cultures and walls; Hunting never makes elves tribal.
       const elves = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i, name: 'Glade', population: 900, type: 'Nomadic', walls: true, culture: { name: 'Eldar', base: 33, type: 'Hunting' }, ...steppe }))!;
       expect(['elven', 'gnomish']).toContain(elves.culture);

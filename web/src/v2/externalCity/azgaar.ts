@@ -7,7 +7,7 @@ import { fmgShoreOffMap, parseFmgShore, type FmgShore } from './fmgCoast';
 import { importExtent } from './apply';
 import { parseFmgNetwork, type FmgNetwork } from './fmgNetworkRecipe';
 import { FMG_VILLAGE_BELOW } from './fmgSettlementForm';
-import { FMG_BASE_TO_MU, FMG_POPULATION_SCALE, FMG_URBANIZATION_RATE, TRIBAL_CULTURES, fmgBaseOf, fmgBiome, fmgNameBase, isNomadic, pickMuCulture } from './azgaarTables';
+import { FMG_CULTURE_PROFILES, FMG_POPULATION_SCALE, FMG_URBANIZATION_RATE, TRIBAL_CULTURES, fmgBiome, resolveFmgNameBase, isNomadic, pickMuCulture } from './azgaarTables';
 
 /**
  * Azgaar Fantasy Map Generator burg → city hints.
@@ -539,9 +539,8 @@ function toHints(b: BurgFields): ExternalCityHints {
   }
   if (b.temperatureC === undefined ? climate.zone === 'arctic' || climate.zone === 'nordic' : b.temperatureC < NORDIC_TEMPERATURE_LIMIT) hints.season = 0;
   if (b.precipitationMm !== undefined && b.precipitationMm >= 0) hints.precipitation = Math.round(b.precipitationMm);
-  const nameBase = (b.cultureBase !== undefined ? fmgBaseOf(b.cultureBase) : undefined) ?? (b.cultureName ? fmgNameBase(b.cultureName) : undefined);
-  // Several MU cultures can fit one name base: the culture type narrows them, the site prefers those whose habitat
-  // fits, the town's seed draws one.
+  const nameBase = resolveFmgNameBase(b.cultureBase, b.cultureName);
+  // The family supplies the primary culture. Site/type conditions only enable capped rare variants.
   const coastal = hints.port ? true : hints.coast === undefined ? undefined : hints.coast !== 'none';
   const types = [b.type, b.cultureType];
   const culture = pickMuCulture(nameBase, types, seed, { zone: climate.zone, relief, coast: coastal, lake: b.lake || keywords.has('lake'), capital: hints.capital, population: hints.population });
@@ -552,7 +551,7 @@ function toHints(b: BurgFields): ExternalCityHints {
     if (hints.citadel) hints.citadel = false;
     if (hints.urbanCastle) hints.urbanCastle = false;
   }
-  const language = nameBase ? FMG_BASE_TO_MU[nameBase].language : undefined;
+  const language = nameBase ? FMG_CULTURE_PROFILES[nameBase].language : undefined;
   if (language) hints.language = language;
   return hints;
 }

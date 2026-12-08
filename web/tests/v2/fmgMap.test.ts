@@ -2,6 +2,7 @@ import { gzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { dragFmgCrop, fmgBurgsInCrop, parseFmgMap, readFmgMapFile } from '../../src/v2/fmg/fmgMap';
 import { fmgCropExtent, fmgCropSettings } from '../../src/v2/fmg/fmgRegion';
+import { parseAzgaarBurg } from '../../src/v2/externalCity/azgaar';
 import { validateSettings } from '../../src/v2/project';
 import { effectiveRegion } from '../../src/v2/regionSettings';
 
@@ -57,6 +58,14 @@ describe('Azgaar .map region import', () => {
     expect(map.elevationAt(75, 75)).toBe(729);
     expect(map.elevationAt(49, 25)).toBeLessThan(0);
     expect(map.elevationAt(51, 25)).toBeGreaterThan(0);
+  });
+
+  it('uses the explicit name base before the culture alias, like single-burg imports', () => {
+    // The fixture deliberately calls base 4 (Castillian) "Nordic".
+    const map = parseFmgMap(save(modern));
+    const burg = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 2, name: 'Vík', population: 1500, mfcgSeed: '4000002', culture: { name: 'Nordic', base: 4, type: 'Naval' } }))!;
+    expect(map.burgs[0].culture).toBe('european-organic');
+    expect(map.burgs[0].culture).toBe(burg.culture);
   });
 
   it('reads classic units, LF line endings, legacy base64 and compressed saves', async () => {

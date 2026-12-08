@@ -7,7 +7,7 @@
 - River editing and imported harbour validation include French and English diagnostics.
 
 - Iframe previews show the first lightweight Painted plan over biome-colored ground, without waiting for textured terrain, trees or countryside. They retain the import's physical terrain and layout recipe, cache live plan geometry, and support wheel zoom and drag panning without buttons.
-- Automatic FMG culture conversion strongly favors organic and terrain-led settlement traditions within the source's regional family. Small hunting burgs prefer those rural forms; explicit culture choices remain available.
+- Automatic FMG culture selection uses explicit primary cultures per source family, with a separate 5% rare-variant chance by default. Ports no longer make Venetian towns commonplace; fantasy peoples keep their own configured profiles and manual culture choices remain available.
 
 - Ordinary ancient and medieval housing keeps at least 4.5 inhabitants per domestic unit in small settlements. Larger cultural households, collective dwellings and modern housing retain their own occupancy rules.
 - FMG imports and previews use at least 6 inhabitants per domestic unit, preserving larger cultural households. The same occupancy budget sizes the footprint, lots and housing demand.
@@ -15,7 +15,7 @@
 - Street villages keep their housing within the planned population margin. Contributor cultures inherit the harbour style of their declared base culture.
 
 - Unfortified FMG towns use a seed-specific density multiplier: 0.15–0.4 below 2,000 inhabitants and 0.15–1 for larger towns. Fortified towns retain their existing density; script imports and previews share the draw.
-- FMG culture families, biome affinities, organic preferences and density ranges share an editable JSON configuration used by both imports and previews.
+- FMG imports and previews share an editable JSON configuration for primary cultures, rare variants, conditions, fantasy profiles and density ranges, with a tuning guide and examples.
 
 - Imported FMG ports reserve gently sloping coastal ground before town placement and road routing. Steep generated hills no longer push a declared port inland; the shoreline and surrounding relief remain in place.
 

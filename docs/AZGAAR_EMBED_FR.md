@@ -23,9 +23,9 @@ l’érosion et les paramètres du plan restent identiques à ceux de l’import
 ## Intégration standard
 
 Le fichier de réglage actif est [`fmgCultureMapping.json`](../web/src/v2/externalCity/fmgCultureMapping.json).
-`cultureNames` associe les noms FMG à leurs familles ; `regionalCandidates` et `typeCandidates` listent les cultures MU candidates.
-Dans `biomes`, l’indice du tableau est l’identifiant du biome FMG ; `muHabitats` définit les affinités de climat, relief et littoral.
-`organicCultures` et `selection` règlent la préférence organique déterministe ; `density` définit les plages des villes non fortifiées.
+`profiles` définit directement les cultures principales de chaque famille, ses variantes rares et leurs conditions. `selection.rareChance` limite la probabilité totale des variantes à 5 % par défaut ; un type `Naval` ne rend pas Venetian majoritaire.
+Le [guide de réglage avec exemples JSON](FMG_CULTURE_MAPPING_FR.md) décrit les poids, les profils fantasy, les conditions, les données manquantes et l’application des modifications.
+`cultureNames` et `baseAliases` reconnaissent les familles ; `biomes` permet la conversion du climat ; `density` règle séparément la densité.
 Un choix explicite de culture MU reste prioritaire. Reconstruire après modification du JSON : ses règles s’appliquent ensemble à l’import par script et à l’iframe.
 
 ```html

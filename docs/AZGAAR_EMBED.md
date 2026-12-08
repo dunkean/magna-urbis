@@ -21,9 +21,9 @@ buildings on those same blocks. Physical terrain resolution, erosion and layout 
 ## Standard integration
 
 The active tuning file is [`fmgCultureMapping.json`](../web/src/v2/externalCity/fmgCultureMapping.json).
-`cultureNames` resolves FMG names to name bases; `regionalCandidates` and `typeCandidates` list MU choices.
-`biomes` uses the FMG biome ID as its array index, while `muHabitats` supplies climate, relief and coastal affinities.
-`organicCultures` and `selection` control the deterministic organic preference; `density` controls unfortified town ranges.
+`profiles` directly defines each family's primary cultures, rare variants and conditions. `selection.rareChance` caps the total rare probability at 5% by default; Naval does not make Venetian a dominant choice.
+The [tuning guide with JSON examples](FMG_CULTURE_MAPPING.md) explains weights, fantasy profiles, conditions, missing data and applying changes.
+`cultureNames` and `baseAliases` identify families; `biomes` supports climate conversion; `density` separately controls density.
 Explicit MU choices override automatic conversion. Rebuild after editing the JSON; its rules apply to script imports and previews together.
 
 ```html

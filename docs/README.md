@@ -22,6 +22,7 @@ New here? Start with **[Getting started](GETTING_STARTED.md)** and the **[FAQ](F
 
 ## Cultures, buildings and names
 
+- [FMG culture tuning: primary cultures and rare variants](FMG_CULTURE_MAPPING.md) ([FR](FMG_CULTURE_MAPPING_FR.md)).
 - [Urban cultures](CITY_CULTURES.md), [world atlas of settlement morphologies](styles_architecturaux_mondiaux_city_mapper.md), [settlement catalogue, Antiquity to the Middle Ages](catalogue_settlements_antiquite_moyen_age_rpg.md), [modern cities review](Modern_cities_review.md).
 - [Settlement variation variables](CITY_VARIATION_VARIABLES.md), [building forms](BUILDING_FORMS.md) ([FR](BUILDING_FORMS_FR.md)), [building texture library](BUILDING_TEXTURE_LIBRARY.md), [architectural sources](sources/).
 - [Place-name cultural sources](NAMEBENCH_CULTURAL_SOURCES.md), [grammar sources](NAMEBENCH_GRAMMAR_SOURCES.md), [Namebench integration](NAMEBENCH_TOPONYMS.md) ([FR](NAMEBENCH_TOPONYMS_FR.md)).

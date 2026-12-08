@@ -1,18 +1,7 @@
 {
-  "description": "Active FMG to Magna Urbis automatic culture mapping. Edit this JSON and rebuild to tune imports and iframes together.",
-  "density": { "minimum": 0.15, "smallTownBelow": 2000, "smallTownMaximum": 0.4, "otherTownMaximum": 1, "fortified": "unchanged" },
-  "selection": { "organicWeight": 64, "otherWeight": 1, "smallHuntingBelow": 2000, "tribalBelow": 300 },
-  "rules": [
-    "Regional candidate list comes from the FMG name base, resolved from base index/name or culture alias.",
-    "Human Generic and unknown peoples use all human habitats when climate is known. Fantasy pools are separate.",
-    "Tribal cultures are excluded at tribalBelow inhabitants and above. Small human Nomadic sources use the nomadic pool.",
-    "Burg/culture types narrow the regional list; lake is inferred when no listed type applies.",
-    "Habitat priority: exact climate+relief, exact climate, nearby climate+relief, nearby climate; coastal habitats require a coast when known.",
-    "Organic regional cousins may rejoin a type-narrowed pool. Below smallHuntingBelow, Hunting sources draw only from the available organic rural pool.",
-    "Other human sources draw deterministically with organicWeight versus otherWeight. Fantasy pools draw uniformly.",
-    "Explicit MU culture choices bypass this automatic conversion. Biome climate may be refined by source rain, temperature and elevation in azgaar.ts."
-  ],
-  "disabledCultures": ["elven"],
+  "$schema": "./fmgCultureMapping.schema.json",
+  "description": "FMG name base -> primary cultures, then a separate capped rare-variant draw. Edit profiles and selection; see docs/FMG_CULTURE_MAPPING_FR.md. Rebuild after editing.",
+  "selection": {"rareChance": 0.05, "tribalBelow": 300, "unknownProfile": "Human Generic"},
   "cultureNames": {
     "shwazen": "German",
     "schwarzen": "German",
@@ -109,258 +98,376 @@
     "dragon": "Draconic",
     "serpent": "Serpents"
   },
-  "baseDefaults": {
-    "German": { "culture": "hanseatic", "language": "german" },
-    "English": { "culture": "european-organic", "language": "english" },
-    "French": { "culture": "bastide", "language": "french" },
-    "Italian": { "culture": "italian-comune", "language": "italian" },
-    "Castillian": { "culture": "european-organic", "language": "italian" },
-    "Ruthenian": { "culture": "russian-kremlin", "language": "russian" },
-    "Nordic": { "culture": "barbarian-norse", "language": "norse" },
-    "Greek": { "culture": "byzantine-greek", "language": "greek" },
-    "Roman": { "culture": "roman-core", "language": "roman" },
-    "Finnic": { "culture": "barbarian-norse", "language": "norse" },
-    "Korean": { "culture": "korean", "language": "korean" },
-    "Chinese": { "culture": "chinese", "language": "chinese" },
-    "Japanese": { "culture": "japanese-jokamachi", "language": "japanese" },
-    "Portuguese": { "culture": "european-organic", "language": "italian" },
-    "Nahuatl": { "culture": "aztec", "language": "aztec" },
-    "Hungarian": { "culture": "rynek-town" },
-    "Turkish": { "culture": "ottoman", "language": "turkish" },
-    "Amazigh": { "culture": "ksar-oasis", "language": "arabic" },
-    "Arabic": { "culture": "medina", "language": "arabic" },
-    "Inuit": { "culture": "inuit-camp", "language": "inuit" },
-    "Basque": { "culture": "european-organic" },
-    "Nigerian": { "culture": "yoruba", "language": "west-african" },
-    "Celtic": { "culture": "celtic-oppidum", "language": "celtic" },
-    "Mesopotamian": { "culture": "mesopotamian", "language": "mesopotamian" },
-    "Iranian": { "culture": "persian", "language": "persian" },
-    "Hawaiian": { "culture": "maori-pa", "language": "maori" },
-    "Karnataka": { "culture": "dravidian-temple", "language": "dravidian" },
-    "Quechua": { "culture": "inca", "language": "andean" },
-    "Swahili": { "culture": "swahili-stone-town", "language": "swahili" },
-    "Vietnamese": { "culture": "vietnamese-citadel", "language": "vietnamese" },
-    "Cantonese": { "culture": "chinese", "language": "chinese" },
-    "Mongolian": { "culture": "mongol-ordu", "language": "mongolian" },
-    "Human Generic": { "culture": "european-organic" },
-    "Elven": { "culture": "elven", "language": "elven" },
-    "Dark Elven": { "culture": "drow-enclave", "language": "elven" },
-    "Dwarven": { "culture": "dwarven", "language": "dwarven" },
-    "Goblin": { "culture": "goblin-warren", "language": "orcish" },
-    "Orc": { "culture": "orcish", "language": "orcish" },
-    "Giant": { "culture": "giant-hold", "language": "norse" },
-    "Draconic": {},
-    "Arachnid": { "culture": "drow-enclave", "language": "elven" },
-    "Serpents": { "culture": "lizardfolk-swamp", "language": "orcish" },
-    "Levantine": { "culture": "levantine-tell", "language": "levantine" }
+  "profiles": {
+    "German": {
+      "primary": {"european-organic": 1},
+      "language": "german",
+      "rare": {
+        "hanseatic": {"weight": 1, "when": {"climates": ["temperate", "nordic"], "reliefs": ["flat", "valley", "mixed"], "coast": true}},
+        "rynek-town": {"weight": 1, "when": {"climates": ["continental"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}},
+        "flemish-cloth-town": {"weight": 1, "when": {"climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "mixed"]}},
+        "barbarian": {"weight": 1, "when": {"climates": ["continental"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}}
+      }
+    },
+    "English": {
+      "primary": {"european-organic": 1},
+      "language": "english",
+      "rare": {
+        "bastide": {"weight": 1, "when": {"climates": ["temperate", "mediterranean"], "reliefs": ["flat", "valley", "mixed"]}},
+        "hanseatic": {"weight": 1, "when": {"climates": ["temperate", "nordic"], "reliefs": ["flat", "valley", "mixed"], "coast": true}},
+        "flemish-cloth-town": {"weight": 1, "when": {"climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "French": {
+      "primary": {"european-organic": 1},
+      "language": "french",
+      "rare": {
+        "bastide": {"weight": 1, "when": {"climates": ["temperate", "mediterranean"], "reliefs": ["flat", "valley", "mixed"]}},
+        "flemish-cloth-town": {"weight": 1, "when": {"climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "mixed"]}},
+        "celtic-oppidum": {"weight": 1, "when": {"climates": ["temperate"], "reliefs": ["hills", "plateau"]}}
+      }
+    },
+    "Italian": {
+      "primary": {"italian-comune": 1},
+      "language": "italian",
+      "rare": {
+        "venetian-lagoon": {"weight": 1, "when": {"climates": ["mediterranean", "wetland"], "reliefs": ["flat", "valley", "mixed"], "coast": true}},
+        "european-organic": {"weight": 1, "when": {"climates": ["temperate"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}},
+        "roman-core": {"weight": 1, "when": {"climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "Castillian": {
+      "primary": {"european-organic": 1},
+      "language": "italian",
+      "rare": {
+        "al-andalus": {"weight": 1, "when": {"climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"]}},
+        "bastide": {"weight": 1, "when": {"climates": ["temperate", "mediterranean"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "Ruthenian": {
+      "primary": {"russian-kremlin": 1},
+      "language": "russian",
+      "rare": {
+        "slavic-gord": {"weight": 1, "when": {"climates": ["continental", "wetland"], "reliefs": ["flat", "hills", "valley", "mixed"]}},
+        "rynek-town": {"weight": 1, "when": {"climates": ["continental"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}},
+        "caucasian-highland": {"weight": 1, "when": {"climates": ["temperate", "continental", "alpine"], "reliefs": ["mountains", "high-mountains", "hills", "plateau", "canyon"]}}
+      }
+    },
+    "Nordic": {
+      "primary": {"norse-ringfort": 1},
+      "language": "norse",
+      "smallPrimary": {"barbarian-norse": 1},
+      "rare": {
+        "hanseatic": {"weight": 1, "when": {"climates": ["temperate", "nordic"], "reliefs": ["flat", "valley", "mixed"], "coast": true}}
+      }
+    },
+    "Greek": {
+      "primary": {"byzantine-greek": 1},
+      "language": "greek",
+      "rare": {
+        "roman-core": {"weight": 1, "when": {"climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "Roman": {
+      "primary": {"roman-core": 1},
+      "language": "roman",
+      "rare": {
+        "byzantine-greek": {"weight": 1, "when": {"climates": ["mediterranean"], "reliefs": ["hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera", "valley"]}},
+        "italian-comune": {"weight": 1, "when": {"climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"]}}
+      }
+    },
+    "Finnic": {
+      "primary": {"norse-ringfort": 1},
+      "language": "norse",
+      "smallPrimary": {"barbarian-norse": 1},
+      "rare": {
+        "slavic-gord": {"weight": 1, "when": {"climates": ["continental", "wetland"], "reliefs": ["flat", "hills", "valley", "mixed"]}},
+        "siberian-camp": {"weight": 1, "when": {"climates": ["arctic", "nordic"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains", "canyon"]}},
+        "hanseatic": {"weight": 1, "when": {"climates": ["temperate", "nordic"], "reliefs": ["flat", "valley", "mixed"], "coast": true}}
+      }
+    },
+    "Korean": {
+      "primary": {"korean": 1},
+      "language": "korean",
+      "rare": {
+        "chinese": {"weight": 1, "when": {"climates": ["continental", "temperate"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "Chinese": {
+      "primary": {"chinese": 1},
+      "language": "chinese",
+      "rare": {
+        "tibetan-monastery": {"weight": 1, "when": {"climates": ["alpine", "steppe"], "reliefs": ["flat", "hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera", "valley", "mixed"]}},
+        "himalayan-terraces": {"weight": 1, "when": {"climates": ["alpine", "desert"], "reliefs": ["mountains", "high-mountains", "plateau", "valley"]}}
+      }
+    },
+    "Japanese": {
+      "primary": {"japanese-jokamachi": 1},
+      "language": "japanese"
+    },
+    "Portuguese": {
+      "primary": {"european-organic": 1},
+      "language": "italian",
+      "rare": {
+        "al-andalus": {"weight": 1, "when": {"climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"]}},
+        "venetian-lagoon": {"weight": 1, "when": {"climates": ["mediterranean", "wetland"], "reliefs": ["flat", "valley", "mixed"], "coast": true}}
+      }
+    },
+    "Nahuatl": {
+      "primary": {"aztec": 1},
+      "language": "aztec",
+      "rare": {
+        "maya": {"weight": 1, "when": {"climates": ["tropical"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"]}},
+        "native-pueblo": {"weight": 1, "when": {"climates": ["desert"], "reliefs": ["plateau", "canyon", "hills"]}}
+      }
+    },
+    "Hungarian": {
+      "primary": {"rynek-town": 1},
+      "rare": {
+        "slavic-gord": {"weight": 1, "when": {"climates": ["continental", "wetland"], "reliefs": ["flat", "hills", "valley", "mixed"]}},
+        "european-organic": {"weight": 1, "when": {"climates": ["temperate"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}},
+        "nomad-camp": {"weight": 1, "when": {"climates": ["steppe", "desert"], "reliefs": ["flat", "valley", "mixed", "plateau"]}}
+      }
+    },
+    "Turkish": {
+      "primary": {"ottoman": 1},
+      "language": "turkish",
+      "rare": {
+        "nomad-camp": {"weight": 1, "when": {"climates": ["steppe", "desert"], "reliefs": ["flat", "valley", "mixed", "plateau"]}},
+        "oasis-caravan": {"weight": 1, "when": {"climates": ["desert", "steppe"], "reliefs": ["flat", "valley", "plateau"]}},
+        "caucasian-highland": {"weight": 1, "when": {"climates": ["temperate", "continental", "alpine"], "reliefs": ["mountains", "high-mountains", "hills", "plateau", "canyon"]}}
+      }
+    },
+    "Amazigh": {
+      "primary": {"medina": 1},
+      "language": "arabic",
+      "rare": {
+        "ksar-oasis": {"weight": 1, "when": {"climates": ["desert"], "reliefs": ["valley", "plateau", "canyon"]}},
+        "oasis-caravan": {"weight": 1, "when": {"climates": ["desert", "steppe"], "reliefs": ["flat", "valley", "plateau"]}},
+        "sahel": {"weight": 1, "when": {"climates": ["savanna", "steppe"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "Arabic": {
+      "primary": {"medina": 1},
+      "language": "arabic",
+      "rare": {
+        "oasis-caravan": {"weight": 1, "when": {"climates": ["desert", "steppe"], "reliefs": ["flat", "valley", "plateau"]}},
+        "ksar-oasis": {"weight": 1, "when": {"climates": ["desert"], "reliefs": ["valley", "plateau", "canyon"]}},
+        "hadhrami-tower": {"weight": 1, "when": {"climates": ["desert"], "reliefs": ["valley", "canyon", "plateau"]}},
+        "egyptian-planned": {"weight": 1, "when": {"climates": ["desert"], "reliefs": ["flat", "valley"]}},
+        "al-andalus": {"weight": 1, "when": {"climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"]}}
+      }
+    },
+    "Inuit": {
+      "primary": {"norse-ringfort": 1},
+      "language": "inuit",
+      "smallPrimary": {"inuit-camp": 1},
+      "rare": {
+        "siberian-camp": {"weight": 1, "when": {"climates": ["arctic", "nordic"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains", "canyon"]}},
+        "pnw-plank-village": {"weight": 1, "when": {"climates": ["temperate", "nordic"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"], "coast": true}}
+      }
+    },
+    "Basque": {
+      "primary": {"european-organic": 1},
+      "rare": {
+        "bastide": {"weight": 1, "when": {"climates": ["temperate", "mediterranean"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "Nigerian": {
+      "primary": {"yoruba": 1},
+      "language": "west-african",
+      "rare": {
+        "hausa-kano": {"weight": 1, "when": {"climates": ["savanna", "steppe"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}},
+        "sahel": {"weight": 1, "when": {"climates": ["savanna", "steppe"], "reliefs": ["flat", "valley", "mixed"]}},
+        "great-zimbabwe": {"weight": 1, "when": {"climates": ["savanna"], "reliefs": ["hills", "plateau", "mountains"]}},
+        "nubian-fortified": {"weight": 1, "when": {"climates": ["desert", "savanna"], "reliefs": ["valley", "hills", "plateau"]}},
+        "ethiopian-highland": {"weight": 1, "when": {"climates": ["savanna"], "reliefs": ["hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera", "valley"]}},
+        "kraal": {"weight": 1, "when": {"climates": ["savanna"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}},
+        "stilt-town": {"weight": 1, "when": {"climates": ["wetland", "tropical"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "Celtic": {
+      "primary": {"celtic-oppidum": 1},
+      "language": "celtic",
+      "smallPrimary": {"barbarian-celtic": 1}
+    },
+    "Mesopotamian": {
+      "primary": {"mesopotamian": 1},
+      "language": "mesopotamian",
+      "rare": {
+        "levantine-tell": {"weight": 1, "when": {"climates": ["mediterranean", "desert"], "reliefs": ["hills", "plateau"]}},
+        "egyptian-planned": {"weight": 1, "when": {"climates": ["desert"], "reliefs": ["flat", "valley"]}},
+        "indus-planned": {"weight": 1, "when": {"climates": ["desert", "steppe"], "reliefs": ["flat", "valley"]}}
+      }
+    },
+    "Iranian": {
+      "primary": {"persian": 1},
+      "language": "persian",
+      "rare": {
+        "oasis-caravan": {"weight": 1, "when": {"climates": ["desert", "steppe"], "reliefs": ["flat", "valley", "plateau"]}},
+        "caucasian-highland": {"weight": 1, "when": {"climates": ["temperate", "continental", "alpine"], "reliefs": ["mountains", "high-mountains", "hills", "plateau", "canyon"]}},
+        "nomad-camp": {"weight": 1, "when": {"climates": ["steppe", "desert"], "reliefs": ["flat", "valley", "mixed", "plateau"]}}
+      }
+    },
+    "Hawaiian": {
+      "primary": {"stilt-town": 1},
+      "language": "maori",
+      "smallPrimary": {"maori-pa": 1}
+    },
+    "Karnataka": {
+      "primary": {"dravidian-temple": 1},
+      "language": "dravidian",
+      "rare": {
+        "indian-temple": {"weight": 1, "when": {"climates": ["savanna", "tropical"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}},
+        "rajput-fort": {"weight": 1, "when": {"climates": ["desert", "savanna"], "reliefs": ["hills", "plateau", "mountains"]}},
+        "newar": {"weight": 1, "when": {"climates": ["alpine"], "reliefs": ["valley", "hills", "mixed"]}},
+        "indus-planned": {"weight": 1, "when": {"climates": ["desert", "steppe"], "reliefs": ["flat", "valley"]}}
+      }
+    },
+    "Quechua": {
+      "primary": {"inca": 1},
+      "language": "andean",
+      "rare": {
+        "guarani-village": {"weight": 1, "when": {"climates": ["tropical"], "reliefs": ["flat", "valley", "mixed", "hills"]}},
+        "stilt-town": {"weight": 1, "when": {"climates": ["wetland", "tropical"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "Swahili": {
+      "primary": {"swahili-stone-town": 1},
+      "language": "swahili",
+      "rare": {
+        "great-zimbabwe": {"weight": 1, "when": {"climates": ["savanna"], "reliefs": ["hills", "plateau", "mountains"]}},
+        "hadhrami-tower": {"weight": 1, "when": {"climates": ["desert"], "reliefs": ["valley", "canyon", "plateau"]}},
+        "kraal": {"weight": 1, "when": {"climates": ["savanna"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}}
+      }
+    },
+    "Vietnamese": {
+      "primary": {"vietnamese-citadel": 1},
+      "language": "vietnamese",
+      "rare": {
+        "khmer": {"weight": 1, "when": {"climates": ["tropical", "wetland"], "reliefs": ["flat", "valley", "mixed"]}},
+        "bagan": {"weight": 1, "when": {"climates": ["savanna"], "reliefs": ["flat", "valley", "mixed"]}},
+        "stilt-town": {"weight": 1, "when": {"climates": ["wetland", "tropical"], "reliefs": ["flat", "valley", "mixed"]}},
+        "javanese-courts": {"weight": 1, "when": {"climates": ["tropical"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains", "volcano", "caldera"]}}
+      }
+    },
+    "Cantonese": {
+      "primary": {"chinese": 1},
+      "language": "chinese",
+      "rare": {
+        "stilt-town": {"weight": 1, "when": {"climates": ["wetland", "tropical"], "reliefs": ["flat", "valley", "mixed"]}},
+        "vietnamese-citadel": {"weight": 1, "when": {"climates": ["tropical", "wetland"], "reliefs": ["flat", "valley", "mixed"]}}
+      }
+    },
+    "Mongolian": {
+      "primary": {"persian": 1},
+      "language": "mongolian",
+      "smallPrimary": {"mongol-ordu": 1},
+      "rare": {
+        "nomad-camp": {"weight": 1, "when": {"climates": ["steppe", "desert"], "reliefs": ["flat", "valley", "mixed", "plateau"]}},
+        "siberian-camp": {"weight": 1, "when": {"climates": ["arctic", "nordic"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains", "canyon"]}},
+        "tibetan-monastery": {"weight": 1, "when": {"climates": ["alpine", "steppe"], "reliefs": ["flat", "hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera", "valley", "mixed"]}}
+      }
+    },
+    "Human Generic": {
+      "primary": {"european-organic": 1},
+      "rare": {
+        "bastide": {"weight": 1, "when": {"climates": ["temperate", "mediterranean"], "reliefs": ["flat", "valley", "mixed"]}},
+        "hanseatic": {"weight": 1, "when": {"climates": ["temperate", "nordic"], "reliefs": ["flat", "valley", "mixed"], "coast": true}},
+        "rynek-town": {"weight": 1, "when": {"climates": ["continental"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"]}},
+        "flemish-cloth-town": {"weight": 1, "when": {"climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "mixed"]}},
+        "italian-comune": {"weight": 1, "when": {"climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"]}}
+      },
+      "primaryByClimate": {
+        "arctic": {"russian-kremlin": 1},
+        "nordic": {"norse-ringfort": 1},
+        "continental": {"european-organic": 3, "russian-kremlin": 2, "chinese": 1},
+        "temperate": {"european-organic": 1},
+        "mediterranean": {"italian-comune": 2, "medina": 1},
+        "desert": {"medina": 3, "persian": 1},
+        "steppe": {"persian": 2, "russian-kremlin": 1},
+        "savanna": {"sahel": 2, "yoruba": 1},
+        "tropical": {"maya": 1, "dravidian-temple": 1},
+        "wetland": {"european-organic": 1},
+        "alpine": {"caucasian-highland": 1}
+      }
+    },
+    "Elven": {
+      "primary": {"gnomish": 1},
+      "language": "elven",
+      "fantasy": true,
+      "rare": {
+        "wizard-city": {"weight": 1, "when": {"capital": true}}
+      }
+    },
+    "Dark Elven": {
+      "primary": {"drow-enclave": 1},
+      "language": "elven",
+      "fantasy": true
+    },
+    "Dwarven": {
+      "primary": {"dwarven": 1},
+      "language": "dwarven",
+      "fantasy": true,
+      "rare": {
+        "duergar-hold": {"weight": 1}
+      }
+    },
+    "Goblin": {
+      "primary": {"goblin-warren": 1},
+      "language": "orcish",
+      "fantasy": true
+    },
+    "Orc": {
+      "primary": {"orcish": 1},
+      "language": "orcish",
+      "fantasy": true
+    },
+    "Giant": {
+      "primary": {"giant-hold": 1},
+      "language": "norse",
+      "fantasy": true
+    },
+    "Draconic": {
+      "primary": {},
+      "fantasy": true
+    },
+    "Arachnid": {
+      "primary": {"drow-enclave": 1},
+      "language": "elven",
+      "fantasy": true
+    },
+    "Serpents": {
+      "primary": {"lizardfolk-swamp": 1},
+      "language": "orcish",
+      "fantasy": true
+    },
+    "Levantine": {
+      "primary": {"levantine-tell": 1},
+      "language": "levantine",
+      "rare": {
+        "mesopotamian": {"weight": 1, "when": {"climates": ["desert"], "reliefs": ["flat", "valley", "mixed"]}},
+        "egyptian-planned": {"weight": 1, "when": {"climates": ["desert"], "reliefs": ["flat", "valley"]}}
+      }
+    }
   },
-  "regionalCandidates": {
-    "German": ["hanseatic", "european-organic", "rynek-town", "flemish-cloth-town", "barbarian"],
-    "English": ["european-organic", "bastide", "hanseatic", "flemish-cloth-town"],
-    "French": ["bastide", "european-organic", "flemish-cloth-town", "celtic-oppidum"],
-    "Italian": ["italian-comune", "venetian-lagoon", "european-organic", "roman-core"],
-    "Castillian": ["al-andalus", "european-organic", "bastide"],
-    "Portuguese": ["al-andalus", "european-organic", "venetian-lagoon"],
-    "Ruthenian": ["russian-kremlin", "slavic-gord", "rynek-town", "caucasian-highland"],
-    "Nordic": ["barbarian-norse", "norse-ringfort", "hanseatic"],
-    "Finnic": ["barbarian-norse", "slavic-gord", "siberian-camp", "hanseatic"],
-    "Greek": ["byzantine-greek", "roman-core"],
-    "Roman": ["roman-core", "byzantine-greek", "italian-comune"],
-    "Hungarian": ["rynek-town", "slavic-gord", "european-organic", "nomad-camp"],
-    "Basque": ["european-organic", "bastide"],
-    "Celtic": ["celtic-oppidum", "barbarian-celtic"],
-    "Korean": ["korean", "chinese"],
-    "Chinese": ["chinese", "tibetan-monastery", "himalayan-terraces"],
-    "Cantonese": ["chinese", "stilt-town", "vietnamese-citadel"],
-    "Japanese": ["japanese-jokamachi"],
-    "Vietnamese": ["vietnamese-citadel", "khmer", "bagan", "stilt-town", "javanese-courts"],
-    "Mongolian": ["mongol-ordu", "nomad-camp", "siberian-camp", "tibetan-monastery"],
-    "Karnataka": ["dravidian-temple", "indian-temple", "rajput-fort", "newar", "indus-planned"],
-    "Nahuatl": ["aztec", "maya", "native-pueblo"],
-    "Quechua": ["inca", "guarani-village", "stilt-town"],
-    "Inuit": ["inuit-camp", "siberian-camp", "pnw-plank-village"],
-    "Hawaiian": ["maori-pa", "stilt-town"],
-    "Turkish": ["ottoman", "nomad-camp", "oasis-caravan", "caucasian-highland"],
-    "Arabic": ["medina", "oasis-caravan", "ksar-oasis", "hadhrami-tower", "egyptian-planned", "al-andalus"],
-    "Amazigh": ["ksar-oasis", "medina", "oasis-caravan", "sahel"],
-    "Iranian": ["persian", "oasis-caravan", "caucasian-highland", "nomad-camp"],
-    "Mesopotamian": ["mesopotamian", "levantine-tell", "egyptian-planned", "indus-planned"],
-    "Levantine": ["levantine-tell", "mesopotamian", "egyptian-planned"],
-    "Nigerian": ["yoruba", "hausa-kano", "sahel", "great-zimbabwe", "nubian-fortified", "ethiopian-highland", "kraal", "stilt-town"],
-    "Swahili": ["swahili-stone-town", "great-zimbabwe", "hadhrami-tower", "kraal"],
-    "Human Generic": ["european-organic", "bastide", "hanseatic", "rynek-town", "flemish-cloth-town", "italian-comune"],
-    "Elven": ["elven", "gnomish"],
-    "Dark Elven": ["drow-enclave"],
-    "Dwarven": ["dwarven", "duergar-hold"],
-    "Goblin": ["goblin-warren"],
-    "Orc": ["orcish"],
-    "Giant": ["giant-hold"],
-    "Draconic": [],
-    "Arachnid": ["drow-enclave"],
-    "Serpents": ["lizardfolk-swamp"]
-  },
-  "typeCandidates": {
-    "naval": ["hanseatic", "venetian-lagoon", "swahili-stone-town", "norse-ringfort", "merfolk-tidal", "al-andalus", "maori-pa", "pnw-plank-village"],
-    "river": ["flemish-cloth-town", "rynek-town", "european-organic", "egyptian-planned", "khmer", "russian-kremlin", "mesopotamian", "indus-planned"],
-    "lake": ["venetian-lagoon", "stilt-town", "khmer", "aztec", "lizardfolk-swamp"],
-    "highland": ["caucasian-highland", "tibetan-monastery", "himalayan-terraces", "newar", "inca", "dwarven", "duergar-hold", "rajput-fort", "ethiopian-highland", "great-zimbabwe", "slavic-gord", "celtic-oppidum", "byzantine-greek"],
-    "nomadic": ["nomad-camp", "mongol-ordu", "native-plains", "siberian-camp", "kraal"]
-  },
+  "nomadic": {"default": "nomad-camp", "byClimate": {"arctic": "siberian-camp", "nordic": "siberian-camp", "savanna": "kraal", "tropical": "kraal"}},
+  "disabledCultures": ["elven"],
   "tribalCultures": ["barbarian", "barbarian-celtic", "barbarian-norse", "kraal", "native-iroquoian", "native-plains", "nomad-camp", "mongol-ordu", "maori-pa", "pnw-plank-village", "inuit-camp", "siberian-camp", "guarani-village", "budj-bim"],
-  "organicCultures": [
-    "european-organic",
-    "flemish-cloth-town",
-    "barbarian",
-    "celtic-oppidum",
-    "italian-comune",
-    "venetian-lagoon",
-    "al-andalus",
-    "russian-kremlin",
-    "slavic-gord",
-    "caucasian-highland",
-    "barbarian-norse",
-    "norse-ringfort",
-    "siberian-camp",
-    "byzantine-greek",
-    "nomad-camp",
-    "barbarian-celtic",
-    "korean",
-    "tibetan-monastery",
-    "himalayan-terraces",
-    "stilt-town",
-    "japanese-jokamachi",
-    "mongol-ordu",
-    "rajput-fort",
-    "newar",
-    "maya",
-    "native-pueblo",
-    "inca",
-    "guarani-village",
-    "inuit-camp",
-    "pnw-plank-village",
-    "maori-pa",
-    "ottoman",
-    "oasis-caravan",
-    "medina",
-    "ksar-oasis",
-    "hadhrami-tower",
-    "sahel",
-    "persian",
-    "mesopotamian",
-    "levantine-tell",
-    "yoruba",
-    "hausa-kano",
-    "great-zimbabwe",
-    "ethiopian-highland",
-    "kraal",
-    "swahili-stone-town"
-  ],
-  "fantasyBases": ["Elven", "Dark Elven", "Dwarven", "Goblin", "Orc", "Giant", "Draconic", "Arachnid", "Serpents"],
-  "fantasyCultures": ["elven", "dwarven", "wizard-city", "gnomish", "orcish", "halfling", "lizardfolk-swamp", "merfolk-tidal", "giant-hold", "goblin-warren"],
-  "nearClimates": {
-    "arctic": ["nordic"],
-    "nordic": ["arctic", "continental", "temperate"],
-    "continental": ["nordic", "temperate", "steppe", "alpine"],
-    "temperate": ["continental", "mediterranean", "wetland", "alpine", "nordic"],
-    "mediterranean": ["temperate", "steppe"],
-    "desert": ["steppe", "savanna"],
-    "steppe": ["desert", "continental", "savanna"],
-    "savanna": ["tropical", "steppe", "desert"],
-    "tropical": ["savanna", "wetland"],
-    "wetland": ["temperate", "tropical"],
-    "alpine": ["continental", "temperate"]
-  },
   "biomes": [
-    { "name": "Marine" },
-    { "name": "Hot desert", "biome": "desert", "zone": "desert" },
-    { "name": "Cold desert", "biome": "desert", "zone": "steppe" },
-    { "name": "Savanna", "biome": "steppe", "zone": "savanna" },
-    { "name": "Grassland", "biome": "steppe", "zone": "steppe" },
-    { "name": "Tropical seasonal forest", "biome": "tropical", "zone": "tropical" },
-    { "name": "Temperate deciduous forest", "biome": "forest", "zone": "temperate" },
-    { "name": "Tropical rainforest", "biome": "tropical", "zone": "tropical" },
-    { "name": "Temperate rainforest", "biome": "forest", "zone": "temperate" },
-    { "name": "Taiga", "biome": "forest", "zone": "nordic" },
-    { "name": "Tundra", "biome": "tundra", "zone": "arctic" },
-    { "name": "Glacier", "biome": "tundra", "zone": "arctic" },
-    { "name": "Wetland", "biome": "temperate", "zone": "wetland" }
+    {"name": "Marine"},
+    {"name": "Hot desert", "biome": "desert", "zone": "desert"},
+    {"name": "Cold desert", "biome": "desert", "zone": "steppe"},
+    {"name": "Savanna", "biome": "steppe", "zone": "savanna"},
+    {"name": "Grassland", "biome": "steppe", "zone": "steppe"},
+    {"name": "Tropical seasonal forest", "biome": "tropical", "zone": "tropical"},
+    {"name": "Temperate deciduous forest", "biome": "forest", "zone": "temperate"},
+    {"name": "Tropical rainforest", "biome": "tropical", "zone": "tropical"},
+    {"name": "Temperate rainforest", "biome": "forest", "zone": "temperate"},
+    {"name": "Taiga", "biome": "forest", "zone": "nordic"},
+    {"name": "Tundra", "biome": "tundra", "zone": "arctic"},
+    {"name": "Glacier", "biome": "tundra", "zone": "arctic"},
+    {"name": "Wetland", "biome": "temperate", "zone": "wetland"}
   ],
-  "muHabitats": {
-    "european-organic": { "climates": ["temperate"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"] },
-    "bastide": { "climates": ["temperate", "mediterranean"], "reliefs": ["flat", "valley", "mixed"] },
-    "medina": { "climates": ["desert", "mediterranean"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"] },
-    "chinese": { "climates": ["continental", "temperate"], "reliefs": ["flat", "valley", "mixed"] },
-    "japanese-jokamachi": { "climates": ["temperate"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains", "volcano", "caldera"] },
-    "indian-temple": { "climates": ["savanna", "tropical"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"] },
-    "roman-core": { "climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed"] },
-    "elven": { "climates": ["temperate", "wetland"], "reliefs": ["hills", "valley", "mixed", "mountains"] },
-    "dwarven": { "climates": ["alpine", "nordic", "continental"], "reliefs": ["mountains", "high-mountains", "canyon"] },
-    "necropolis": { "climates": ["desert"], "reliefs": ["hills", "plateau", "canyon", "volcano", "caldera"] },
-    "russian-kremlin": { "climates": ["continental", "nordic"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"] },
-    "aztec": { "climates": ["tropical", "savanna"], "reliefs": ["flat", "valley", "plateau"] },
-    "inca": { "climates": ["alpine", "tropical"], "reliefs": ["mountains", "high-mountains", "plateau", "canyon"] },
-    "byzantine-greek": { "climates": ["mediterranean"], "reliefs": ["hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera", "valley"] },
-    "venetian-lagoon": { "climates": ["mediterranean", "wetland"], "reliefs": ["flat", "valley", "mixed"], "coast": true },
-    "persian": { "climates": ["desert", "steppe"], "reliefs": ["valley", "hills", "plateau", "mountains", "canyon"] },
-    "ottoman": { "climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"] },
-    "sahel": { "climates": ["savanna", "steppe"], "reliefs": ["flat", "valley", "mixed"] },
-    "hanseatic": { "climates": ["temperate", "nordic"], "reliefs": ["flat", "valley", "mixed"], "coast": true },
-    "korean": { "climates": ["continental"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"] },
-    "wizard-city": { "climates": ["continental", "alpine", "wetland"], "reliefs": ["hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera"] },
-    "gnomish": { "climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "mixed", "hills"] },
-    "stilt-town": { "climates": ["wetland", "tropical"], "reliefs": ["flat", "valley", "mixed"] },
-    "barbarian": { "climates": ["continental"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"] },
-    "barbarian-celtic": { "climates": ["temperate"], "reliefs": ["hills", "plateau", "valley"] },
-    "barbarian-norse": { "climates": ["nordic"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains", "volcano", "caldera"] },
-    "norse-ringfort": { "climates": ["nordic"], "reliefs": ["flat", "valley", "mixed"] },
-    "maya": { "climates": ["tropical"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"] },
-    "khmer": { "climates": ["tropical", "wetland"], "reliefs": ["flat", "valley", "mixed"] },
-    "celtic-oppidum": { "climates": ["temperate"], "reliefs": ["hills", "plateau"] },
-    "orcish": { "climates": ["steppe"], "reliefs": ["hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera"] },
-    "halfling": { "climates": ["temperate"], "reliefs": ["hills", "valley", "mixed"] },
-    "kraal": { "climates": ["savanna"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"] },
-    "native-iroquoian": { "climates": ["continental"], "reliefs": ["flat", "valley", "mixed"] },
-    "native-pueblo": { "climates": ["desert"], "reliefs": ["plateau", "canyon", "hills"] },
-    "native-plains": { "climates": ["steppe"], "reliefs": ["flat", "valley", "mixed"] },
-    "nomad-camp": { "climates": ["steppe", "desert"], "reliefs": ["flat", "valley", "mixed", "plateau"] },
-    "swahili-stone-town": { "climates": ["savanna", "tropical"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"], "coast": true },
-    "egyptian-planned": { "climates": ["desert"], "reliefs": ["flat", "valley"] },
-    "nubian-fortified": { "climates": ["desert", "savanna"], "reliefs": ["valley", "hills", "plateau"] },
-    "mesopotamian": { "climates": ["desert"], "reliefs": ["flat", "valley", "mixed"] },
-    "levantine-tell": { "climates": ["mediterranean", "desert"], "reliefs": ["hills", "plateau"] },
-    "oasis-caravan": { "climates": ["desert", "steppe"], "reliefs": ["flat", "valley", "plateau"] },
-    "ksar-oasis": { "climates": ["desert"], "reliefs": ["valley", "plateau", "canyon"] },
-    "yoruba": { "climates": ["tropical", "savanna"], "reliefs": ["flat", "valley", "mixed"] },
-    "himalayan-terraces": { "climates": ["alpine", "desert"], "reliefs": ["mountains", "high-mountains", "plateau", "valley"] },
-    "newar": { "climates": ["alpine"], "reliefs": ["valley", "hills", "mixed"] },
-    "indus-planned": { "climates": ["desert", "steppe"], "reliefs": ["flat", "valley"] },
-    "javanese-courts": { "climates": ["tropical"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains", "volcano", "caldera"] },
-    "mississippian": { "climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "mixed"] },
-    "al-andalus": { "climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"] },
-    "italian-comune": { "climates": ["mediterranean"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"] },
-    "flemish-cloth-town": { "climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "mixed"] },
-    "rynek-town": { "climates": ["continental"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"] },
-    "slavic-gord": { "climates": ["continental", "wetland"], "reliefs": ["flat", "hills", "valley", "mixed"] },
-    "caucasian-highland": { "climates": ["temperate", "continental", "alpine"], "reliefs": ["mountains", "high-mountains", "hills", "plateau", "canyon"] },
-    "ethiopian-highland": { "climates": ["savanna"], "reliefs": ["hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera", "valley"] },
-    "great-zimbabwe": { "climates": ["savanna"], "reliefs": ["hills", "plateau", "mountains"] },
-    "hausa-kano": { "climates": ["savanna", "steppe"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau"] },
-    "hadhrami-tower": { "climates": ["desert"], "reliefs": ["valley", "canyon", "plateau"] },
-    "rajput-fort": { "climates": ["desert", "savanna"], "reliefs": ["hills", "plateau", "mountains"] },
-    "dravidian-temple": { "climates": ["tropical", "savanna"], "reliefs": ["flat", "valley", "mixed"] },
-    "bagan": { "climates": ["savanna"], "reliefs": ["flat", "valley", "mixed"] },
-    "vietnamese-citadel": { "climates": ["tropical", "wetland"], "reliefs": ["flat", "valley", "mixed"] },
-    "tibetan-monastery": { "climates": ["alpine", "steppe"], "reliefs": ["flat", "hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera", "valley", "mixed"] },
-    "mongol-ordu": { "climates": ["steppe"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"] },
-    "maori-pa": { "climates": ["temperate"], "reliefs": ["hills", "plateau", "volcano", "caldera"], "coast": true },
-    "pnw-plank-village": { "climates": ["temperate", "nordic"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains"], "coast": true },
-    "inuit-camp": { "climates": ["arctic"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "canyon"], "coast": true },
-    "siberian-camp": { "climates": ["arctic", "nordic"], "reliefs": ["flat", "valley", "mixed", "hills", "plateau", "mountains", "canyon"] },
-    "guarani-village": { "climates": ["tropical"], "reliefs": ["flat", "valley", "mixed", "hills"] },
-    "budj-bim": { "climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "volcano", "caldera"] },
-    "lizardfolk-swamp": { "climates": ["wetland", "tropical"], "reliefs": ["flat", "valley", "mixed"] },
-    "merfolk-tidal": { "climates": ["temperate", "mediterranean", "tropical"], "reliefs": ["flat", "valley", "mixed", "canyon"], "coast": true },
-    "giant-hold": { "climates": ["arctic", "alpine"], "reliefs": ["hills", "plateau", "mountains", "high-mountains", "canyon", "volcano", "caldera"] },
-    "goblin-warren": { "climates": ["continental", "steppe"], "reliefs": ["hills", "plateau", "canyon", "mountains"] }
-  }
+  "density": {"minimum": 0.15, "smallTownBelow": 2000, "smallTownMaximum": 0.4, "otherTownMaximum": 1, "fortified": "unchanged"}
 }

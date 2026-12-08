@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FMG culture selection",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["selection", "profiles", "nomadic", "disabledCultures", "tribalCultures", "cultureNames", "baseAliases", "biomes", "density"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "description": { "type": "string" },
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rareChance", "tribalBelow", "unknownProfile"],
+      "properties": { "rareChance": { "$ref": "#/$defs/probability" }, "tribalBelow": { "type": "number", "exclusiveMinimum": 0 }, "unknownProfile": { "type": "string" } }
+    },
+    "profiles": { "type": "object", "additionalProperties": { "$ref": "#/$defs/profile" } },
+    "cultureNames": { "$ref": "#/$defs/aliases" },
+    "baseAliases": { "$ref": "#/$defs/aliases" },
+    "disabledCultures": { "$ref": "#/$defs/strings" },
+    "tribalCultures": { "$ref": "#/$defs/strings" },
+    "nomadic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["default", "byClimate"],
+      "properties": { "default": { "type": "string" }, "byClimate": { "type": "object", "propertyNames": { "$ref": "#/$defs/climate" }, "additionalProperties": { "type": "string" } } }
+    },
+    "biomes": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": { "name": { "type": "string" }, "biome": { "type": "string" }, "zone": { "$ref": "#/$defs/climate" } } } },
+    "density": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minimum", "smallTownBelow", "smallTownMaximum", "otherTownMaximum", "fortified"],
+      "properties": {
+        "minimum": { "type": "number", "minimum": 0 },
+        "smallTownBelow": { "type": "number", "exclusiveMinimum": 0 },
+        "smallTownMaximum": { "type": "number", "minimum": 0 },
+        "otherTownMaximum": { "type": "number", "minimum": 0 },
+        "fortified": { "const": "unchanged" }
+      }
+    }
+  },
+  "$defs": {
+    "probability": { "type": "number", "minimum": 0, "maximum": 1 },
+    "climate": { "enum": ["arctic", "nordic", "continental", "temperate", "mediterranean", "desert", "steppe", "savanna", "tropical", "wetland", "alpine"] },
+    "strings": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+    "aliases": { "type": "object", "additionalProperties": { "type": "string" } },
+    "weights": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } },
+    "conditions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "climates": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/climate" } },
+        "reliefs": { "$ref": "#/$defs/strings" },
+        "types": { "$ref": "#/$defs/strings" },
+        "coast": { "type": "boolean" },
+        "lake": { "type": "boolean" },
+        "capital": { "type": "boolean" },
+        "populationBelow": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primary"],
+      "properties": {
+        "language": { "type": "string" },
+        "fantasy": { "type": "boolean" },
+        "primary": { "$ref": "#/$defs/weights" },
+        "smallPrimary": { "$ref": "#/$defs/weights" },
+        "primaryByClimate": { "type": "object", "propertyNames": { "$ref": "#/$defs/climate" }, "additionalProperties": { "$ref": "#/$defs/weights" } },
+        "rareChance": { "$ref": "#/$defs/probability" },
+        "rare": { "type": "object", "additionalProperties": { "type": "object", "additionalProperties": false, "required": ["weight"], "properties": { "weight": { "type": "number", "minimum": 0 }, "when": { "$ref": "#/$defs/conditions" } } } }
+      }
+    }
+  }
+}
