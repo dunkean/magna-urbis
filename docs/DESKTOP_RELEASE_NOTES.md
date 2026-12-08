@@ -1,5 +1,8 @@
 ## Alpha 0.3.17
 
+- FMG previews show only the textured map, without embedded controls or special host interactions. The FMG integration uses the same preview handling as other generators.
+- Imported FMG plains gain gentle, seed-specific physical undulations and low knolls. Roads, rivers and town layouts respond to that ground; coastlines retain a protected buffer. Script imports and previews use the same terrain recipe.
+
 - Imported FMG roads are routed over the local terrain from their original map entries to the actual town foundation, including coastal towns moved onto dry land. Main roads and both arms of through-trails reconnect instead of leaving straight source lines beside the town.
 
 - After generating a map, Editing → Rivers can reshape existing river reaches with waypoints or add a drainage-fed course. Applying an edit updates the riverbed, water, crossings and nearby woodland; undo and redo restore the complete change. Automatic river generation keeps its existing behavior.
@@ -19,26 +22,26 @@
 - The public gallery displays its capture date in English and removes internal review links.
 - The web studio downloads smaller WebAssembly files on first use.
 - The web studio supports an optional Rayon thread count in its URL, up to 24.
-- The Azgaar FMG city preview offers two views: the instant colored plan, whose background follows the town's climate and biome and whose roofs take their culture's colors (rivers match the sea), and a detailed Painted map that shows the Satellite ground (Light quality for speed) under the Painted map town with full-detail roofs. They replace the former fast and painted satellite buttons and the architectural houses button; detailed architecture stays in the full Magna Urbis editor.
+- The Azgaar FMG preview shows Satellite ground under a Painted map town with full-detail roofs. Detailed architecture stays in the full Magna Urbis editor.
 - The Azgaar detailed view shows Painted Map trees from the first complete frame, with crowns kept off the town, roads and water. The preview renders and saves the detailed view once.
 - Azgaar FMG burgs no longer all become dense town cores: from 1,000 to 1,499 inhabitants they are villages (a street village at a river crossing), from 1,500 to 3,999 spread-out towns, from 4,000 to 19,999 towns and from 20,000 cities. Below 1,000 inhabitants Magna Urbis' own settlement rules apply.
-- The Azgaar preview defaults to a wide map. Its options panel offers the culture choice, and the detailed view includes fields and orchards.
-- A frame distinguishes the edges of the generated Azgaar map from the surrounding background. Imported FMG roads are highlighted in ochre, with dashed trails, in the preview and the studio's top-down view.
-- The preview's Open in Magna Urbis link opens the studio in the full Satellite look at high display quality, with the same culture and map size, and computes the full land use, including fields, forests and natural cover.
+- The Azgaar preview defaults to a wide map with fields and orchards. Culture and other editing controls stay in the studio.
+- Imported FMG roads are highlighted in ochre, with dashed trails, in the studio's top-down view.
+- FMG's standard city link opens the studio in the full Satellite look with the same culture and map size, including fields, forests and natural cover.
 - Elven FMG burgs always build Elven or gnomish towns (a wizard city is possible for a capital), and FMG Hunting cultures no longer turn burgs into tribal camps. This also applies to Azgaar imports.
 - Azgaar FMG city previews no longer squeeze the whole town's farmland into a small map: the normal and wide sizes, and the studio opened from them, keep the field density of the full-size map while the town's gardens and orchards stay whole.
 - A new **Cultivated land** setting (Placement and regional routes → Farmland) sets the share of the farmland a full map would hold; lower it for maps that crop a larger countryside.
 - Azgaar FMG burgs draw from a wider choice of cultures per language, preferring those suited to the town's climate, relief and coast (a desert Arabic town becomes a ksar or oasis rather than al-Andalus). Tribal villages and camps are drawn only for burgs under 300 inhabitants, and small Nomadic burgs become climate-suited camps without stone walls or citadel.
 - Azgaar FMG burgs that are not ports no longer get a sea shore beside the town when FMG's coastline lies kilometres away: the shore is drawn at its real distance, and towns whose coast lies beyond the generated map are built inland.
 - Azgaar previews retain FMG river bends, names, tributaries and outlets. The burg keeps its riverbank, while other nearby courses retain their mapped positions. Channel widths follow FMG discharge where available.
-- The Azgaar plan and detailed view show FMG's main roads and trails across the visible map, including routes that bypass the burg.
+- The Azgaar preview shows FMG's main roads and trails across the visible map, including routes that bypass the burg.
 - If an imported Azgaar burg lands on unsuitable terrain, Magna Urbis finds another site for the full population and connects its centre to the existing FMG roads.
 - Cold Azgaar burgs open in winter, with snow on the ground and roofs and sea ice where the climate permits it.
 - Azgaar ports build next to the shore regardless of the distance measured on the world map. Myconids are excluded from automatic culture selection for Azgaar burgs.
 - Azgaar river villages build close to their riverbank, even when FMG puts the burg marker some distance from its river.
 - Imported Azgaar rivers and land routes follow smooth curves through the exported points, including at the edges of the preview.
 - Azgaar towns connect to the routes that serve their burg in FMG, including routes that land outside the town after rescaling. Walled towns use an imported route as their way out when available.
-- Imported Azgaar roads stay on land at the generated coast. The studio builds individual houses for large burgs opened from the iframe's colored plan.
+- Imported Azgaar roads stay on land at the generated coast. The studio and preview build individual houses for large burgs.
 - Both heightmap pickers accept 8-bit and 16-bit PNGs and retain their original elevation precision when reading the image. A replacement heightmap uses its own drainage instead of reusing the previous Azgaar river trace.
 
 ## Alpha 0.3.16

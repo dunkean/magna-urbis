@@ -12,7 +12,6 @@
       <span id="progress-label" role="status" data-embed-text>Generating city…</span>
       <progress id="city-progress" aria-labelledby="progress-label" max="7"></progress>
     </div>
-    <div id="caption"><strong id="burg-name" hidden></strong></div>
     <div id="demo-controls" hidden>
       <button id="randomize" type="button" class="icon" data-icon="dice" aria-label="Randomize culture, population, geography and buildings"></button>
       <form id="population-form">
@@ -22,21 +21,6 @@
       </form>
       <span id="demo-params"></span>
     </div>
-    <div id="detail-actions" class="rail" role="group" aria-label="Map views">
-      <button id="plan" type="button" class="icon" data-icon="plan" aria-label="City plan" aria-pressed="false" disabled></button>
-      <button id="painted" type="button" class="icon" data-icon="paint" aria-label="Painted map" aria-pressed="false" disabled></button>
-      <button id="options" type="button" class="icon glyph" aria-label="Options" aria-expanded="false" aria-controls="options-panel">⚙</button>
-      <button id="expand-preview" type="button" class="icon" data-icon="expand" aria-label="Enlarge" aria-expanded="false" hidden></button>
-    </div>
-    <div id="options-panel" role="group" aria-label="Options" hidden>
-      <label><span data-embed-text>Culture</span><select id="culture" disabled></select></label>
-    </div>
-    <div id="map-navigation" class="rail" role="group" aria-label="Navigation">
-      <button id="zoom-in" type="button" class="icon navigation-icon" data-icon="plus" disabled aria-label="Zoom in"></button>
-      <button id="zoom-out" type="button" class="icon navigation-icon" data-icon="minus" disabled aria-label="Zoom out"></button>
-      <button id="fit-view" type="button" class="icon navigation-icon" data-icon="compass" disabled aria-label="Recenter city"></button>
-    </div>
-    <a id="open" target="_blank" rel="noopener" aria-label="Open in Magna Urbis ↗">magna-urbis</a>
     <script type="module" src="./embed.ts"></script>
   </body>
 </html>
