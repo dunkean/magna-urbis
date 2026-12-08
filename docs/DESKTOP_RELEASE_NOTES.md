@@ -15,7 +15,7 @@
 - River editing and imported harbour validation include French and English diagnostics.
 
 - Iframe previews show the first lightweight Painted plan over biome-colored ground, without waiting for textured terrain, trees or countryside. They retain the import's physical terrain and layout recipe, cache live plan geometry, and support wheel zoom and drag panning without buttons.
-- Automatic FMG culture selection uses explicit primary cultures per source family, with a separate 5% rare-variant chance by default. Ports no longer make Venetian towns commonplace; fantasy peoples keep their own configured profiles and manual culture choices remain available.
+- Automatic FMG culture selection uses explicit primary cultures per source family, with a separate 10% rare-variant chance by default. Ports no longer make Venetian towns commonplace; fantasy peoples keep their own configured profiles and manual culture choices remain available. Tribal profiles are available below 500 inhabitants.
 
 - Ordinary ancient and medieval housing keeps at least 4.5 inhabitants per domestic unit in small settlements. Larger cultural households, collective dwellings and modern housing retain their own occupancy rules.
 - FMG imports and previews use at least 6 inhabitants per domestic unit, preserving larger cultural households. The same occupancy budget sizes the footprint, lots and housing demand.

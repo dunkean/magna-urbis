@@ -15,21 +15,21 @@ Edit **`web/src/v2/externalCity/fmgCultureMapping.json`**. This is the executed 
 
 **Naval, River, Lake, Highland and Hunting no longer remove primary cultures.** They can be explicit rare-variant conditions. A port cannot promote Venetian to a 100% choice.
 
-Draws are deterministic for the same seed and context, with independent draws for primaries, the rare attempt and the variant. A 5% chance is an expected frequency over many towns, not an exact quota per map.
+Draws are deterministic for the same seed and context, with independent draws for primaries, the rare attempt and the variant. A 10% chance is an expected frequency over many towns, not an exact quota per map.
 
 ## Main controls
 
 ```json
 "selection": {
-  "rareChance": 0.05,
-  "tribalBelow": 300,
+  "rareChance": 0.1,
+  "tribalBelow": 500,
   "unknownProfile": "Human Generic"
 }
 ```
 
-`rareChance` controls the **whole rare group**, not each variant: `0.05` means 5%, `0` disables variants, `1` always attempts a variant. A profile can override it with its own `rareChance`. An ineligible rare draw falls back to the primary.
+`rareChance` controls the **whole rare group**, not each variant: `0.1` means 10%, `0` disables variants, `1` always attempts a variant. A profile can override it with its own `rareChance`. An ineligible rare draw falls back to the primary.
 
-`tribalBelow` is exclusive: 300 people already excludes tribal cultures with these settings. Unknown population does not authorize camps. `unknownProfile` supplies a configured family rather than opening the entire human catalogue. Human Generic has a short explicit climate-based primary list.
+`tribalBelow` is exclusive: 500 people already excludes tribal cultures with these settings. Unknown population does not authorize camps. `unknownProfile` supplies a configured family rather than opening the entire human catalogue. Human Generic has a short explicit climate-based primary list.
 
 ## European example
 
@@ -39,7 +39,7 @@ Replace `profiles.French` with:
 "French": {
   "language": "french",
   "primary": { "european-organic": 1 },
-  "rareChance": 0.05,
+  "rareChance": 0.1,
   "rare": {
     "bastide": { "weight": 1, "when": { "climates": ["temperate", "mediterranean"], "reliefs": ["flat", "valley", "mixed"] } },
     "flemish-cloth-town": { "weight": 1, "when": { "climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "mixed"] } }
@@ -47,9 +47,9 @@ Replace `profiles.French` with:
 }
 ```
 
-With both variants eligible, expect 95% European, 2.5% Bastide and 2.5% Flemish. With only Bastide eligible, expect 95% European and 5% Bastide. With neither eligible, European remains the sole choice.
+With both variants eligible, expect 90% European, 5% Bastide and 5% Flemish. With only Bastide eligible, expect 90% European and 10% Bastide. With neither eligible, European remains the sole choice.
 
-Changing Bastide's `weight` to `3` makes it three times as likely **within the rare group**. The total rare chance stays at 5%. Set the family's `rareChance` to `0.02` to reduce all its variants to 2%.
+Changing Bastide's `weight` to `3` makes it three times as likely **within the rare group**. The total rare chance stays at 10%. Set the family's `rareChance` to `0.02` to reduce all its variants to 2%.
 
 ## Italian example
 
@@ -59,7 +59,7 @@ This reduced example has a single rare variant; the active JSON also contains ot
 "Italian": {
   "language": "italian",
   "primary": { "italian-comune": 1 },
-  "rareChance": 0.05,
+  "rareChance": 0.1,
   "rare": {
     "venetian-lagoon": {
       "weight": 1,
@@ -73,11 +73,11 @@ This reduced example has a single rare variant; the active JSON also contains ot
 }
 ```
 
-With all conditions satisfied, expect 95% Italian Comune and 5% Venetian, including Naval towns. With incompatible or unknown required data, this example yields Italian Comune only. Add `"types": ["naval"]` to `when` to require a Naval source type as well.
+With all conditions satisfied, expect 90% Italian Comune and 10% Venetian, including Naval towns. With incompatible or unknown required data, this example yields Italian Comune only. Add `"types": ["naval"]` to `when` to require a Naval source type as well.
 
 ## Primary weights and overrides
 
-`"primary": { "european-organic": 4, "italian-comune": 1 }` means 80% European and 20% Italian within the primary group. With 5% eligible rare variants, expected final shares become 76%, 19% and 5%. Weights are relative; zero disables an entry. Keep at least one enabled primary with positive weight. A family without a usable primary cannot be rescued by a rare variant.
+`"primary": { "european-organic": 4, "italian-comune": 1 }` means 80% European and 20% Italian within the primary group. With 10% eligible rare variants, expected final shares become 72%, 18% and 10%. Weights are relative; zero disables an entry. Keep at least one enabled primary with positive weight. A family without a usable primary cannot be rescued by a rare variant.
 
 `primaryByClimate` replaces the complete primary group for its climate. `smallPrimary` takes priority over both when population is known and below the tribal threshold. Main cultures are not filtered by hidden habitat rules; write any desired climate adaptation explicitly:
 
@@ -96,12 +96,12 @@ With all conditions satisfied, expect 95% Italian Comune and 5% Venetian, includ
   "fantasy": true,
   "language": "dwarven",
   "primary": { "dwarven": 1 },
-  "rareChance": 0.05,
+  "rareChance": 0.1,
   "rare": { "duergar-hold": { "weight": 1 } }
 }
 ```
 
-This gives approximately 95% Dwarven and 5% Duergar regardless of climate or source Nomadic/Hunting labels. Set `rareChance` to `0` or omit `rare` for a strict match.
+This gives approximately 90% Dwarven and 10% Duergar regardless of climate or source Nomadic/Hunting labels. Set `rareChance` to `0` or omit `rare` for a strict match.
 
 Elven explicitly uses **gnomish** as its primary, with wizard-city restricted to capitals. `elven` remains in `disabledCultures` because preview generation is expensive. Re-enabling it requires removing that exclusion and changing the configured primary; no implicit replacement is selected for disabled entries. Draconic deliberately has an empty primary group, expressing that no MU automatic match is supported. Explicit MU choices remain possible.
 

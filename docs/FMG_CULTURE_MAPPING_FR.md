@@ -15,20 +15,20 @@ Modifier **`web/src/v2/externalCity/fmgCultureMapping.json`**. Ce fichier est la
 
 **Les types `Naval`, `River`, `Lake`, `Highland` et `Hunting` n’éliminent plus les cultures principales.** Ils peuvent servir de condition à une variante. Un port ne transforme donc plus une famille italienne en Venetian à 100 %.
 
-Le tirage est reproductible par graine, avec des tirages indépendants pour le groupe principal, la tentative rare et la variante. Une probabilité de 5 % décrit une fréquence attendue sur de nombreuses villes, pas un quota exact dans chaque carte.
+Le tirage est reproductible par graine, avec des tirages indépendants pour le groupe principal, la tentative rare et la variante. Une probabilité de 10 % décrit une fréquence attendue sur de nombreuses villes, pas un quota exact dans chaque carte.
 
 ## Les trois réglages essentiels
 
 ```json
 "selection": {
-  "rareChance": 0.05,
-  "tribalBelow": 300,
+  "rareChance": 0.1,
+  "tribalBelow": 500,
   "unknownProfile": "Human Generic"
 }
 ```
 
-- `rareChance` : probabilité totale de tenter **une** variante rare ; `0.05` = 5 %, `0` = aucune, `1` = toujours tenter. Une famille peut la remplacer avec son propre `rareChance`.
-- `tribalBelow` : limite exclusive pour les camps et profils tribaux. À 300 habitants, ils sont exclus avec cette configuration. Une population inconnue n’autorise pas un camp.
+- `rareChance` : probabilité totale de tenter **une** variante rare ; `0.1` = 10 %, `0` = aucune, `1` = toujours tenter. Une famille peut la remplacer avec son propre `rareChance`.
+- `tribalBelow` : limite exclusive pour les camps et profils tribaux. À 500 habitants, ils sont exclus avec cette configuration. Une population inconnue n’autorise pas un camp.
 - `unknownProfile` : famille utilisée quand base et nom sont inconnus. La famille générique utilise une courte liste explicite par climat, pas toutes les cultures humaines du catalogue.
 
 ## Exemple européen : Bastide reste rare
@@ -39,7 +39,7 @@ Remplacer `profiles.French` par cette configuration :
 "French": {
   "language": "french",
   "primary": { "european-organic": 1 },
-  "rareChance": 0.05,
+  "rareChance": 0.1,
   "rare": {
     "bastide": { "weight": 1, "when": { "climates": ["temperate", "mediterranean"], "reliefs": ["flat", "valley", "mixed"] } },
     "flemish-cloth-town": { "weight": 1, "when": { "climates": ["temperate", "wetland"], "reliefs": ["flat", "valley", "mixed"] } }
@@ -47,9 +47,9 @@ Remplacer `profiles.French` par cette configuration :
 }
 ```
 
-En plaine tempérée, les deux variantes sont éligibles : environ **95 % European, 2,5 % Bastide, 2,5 % Flemish**. Si seule Bastide est éligible : environ **95 % European, 5 % Bastide**. Si aucune ne l’est : **100 % European**.
+En plaine tempérée, les deux variantes sont éligibles : environ **90 % European, 5 % Bastide, 5 % Flemish**. Si seule Bastide est éligible : environ **90 % European, 10 % Bastide**. Si aucune ne l’est : **100 % European**.
 
-Pour rendre Bastide trois fois plus probable que Flemish **dans le groupe rare**, passer son `weight` à `3`. La part rare totale reste à 5 %. Pour réduire toutes les variantes françaises à 2 %, passer le `rareChance` de cette famille à `0.02`.
+Pour rendre Bastide trois fois plus probable que Flemish **dans le groupe rare**, passer son `weight` à `3`. La part rare totale reste à 10 %. Pour réduire toutes les variantes françaises à 2 %, passer le `rareChance` de cette famille à `0.02`.
 
 ## Exemple italien : limiter Venetian
 
@@ -59,7 +59,7 @@ Exemple volontairement réduit à une seule variante :
 "Italian": {
   "language": "italian",
   "primary": { "italian-comune": 1 },
-  "rareChance": 0.05,
+  "rareChance": 0.1,
   "rare": {
     "venetian-lagoon": {
       "weight": 1,
@@ -73,7 +73,7 @@ Exemple volontairement réduit à une seule variante :
 }
 ```
 
-Avec les trois conditions remplies : environ **95 % Italian Comune, 5 % Venetian**, y compris avec le type `Naval`. Côte absente, climat incompatible, relief montagneux ou donnée requise inconnue : **100 % Italian Comune** dans cet exemple. Le JSON actif conserve aussi d’autres variantes italiennes ; leur poids partage ces mêmes 5 %.
+Avec les trois conditions remplies : environ **90 % Italian Comune, 10 % Venetian**, y compris avec le type `Naval`. Côte absente, climat incompatible, relief montagneux ou donnée requise inconnue : **100 % Italian Comune** dans cet exemple. Le JSON actif conserve aussi d’autres variantes italiennes ; leur poids partage ces mêmes 10 %.
 
 Pour exiger également une fonction portuaire FMG, ajouter `"types": ["naval"]` dans `when`. Les conditions côte, climat et relief restent nécessaires.
 
@@ -83,7 +83,7 @@ Pour exiger également une fonction portuaire FMG, ajouter `"types": ["naval"]` 
 "primary": { "european-organic": 4, "italian-comune": 1 }
 ```
 
-Ce groupe contient 80 % European et 20 % Italian. Avec 5 % de variantes rares éligibles, les proportions finales attendues deviennent 76 %, 19 % et 5 % de variantes. Les poids sont relatifs, pas des pourcentages ; un poids nul désactive une entrée. Garder au moins une principale de poids positif et non désactivée. Une famille sans principale utilisable ne tire pas de variante en remplacement.
+Ce groupe contient 80 % European et 20 % Italian. Avec 10 % de variantes rares éligibles, les proportions finales attendues deviennent 72 %, 18 % et 10 % de variantes. Les poids sont relatifs, pas des pourcentages ; un poids nul désactive une entrée. Garder au moins une principale de poids positif et non désactivée. Une famille sans principale utilisable ne tire pas de variante en remplacement.
 
 `primaryByClimate` remplace entièrement `primary` pour le climat concerné. Sans climat connu ou sans entrée correspondante, `primary` reste actif. `smallPrimary`, lorsqu’il existe et que la population est connue sous le seuil tribal, prend la priorité sur les deux.
 
@@ -104,12 +104,12 @@ Les principales expriment une identité régionale ; elles ne sont pas filtrées
   "fantasy": true,
   "language": "dwarven",
   "primary": { "dwarven": 1 },
-  "rareChance": 0.05,
+  "rareChance": 0.1,
   "rare": { "duergar-hold": { "weight": 1 } }
 }
 ```
 
-Ici : environ 95 % Dwarven, 5 % Duergar. Le peuple reste dans ce profil quels que soient le climat ou les types FMG, y compris `Nomadic` et `Hunting`. Pour une correspondance stricte, définir `rareChance` à `0` ou supprimer `rare`.
+Ici : environ 90 % Dwarven, 10 % Duergar. Le peuple reste dans ce profil quels que soient le climat ou les types FMG, y compris `Nomadic` et `Hunting`. Pour une correspondance stricte, définir `rareChance` à `0` ou supprimer `rare`.
 
 Le profil `Elven` utilise actuellement **`gnomish` comme principale**, avec `wizard-city` comme variante réservée aux capitales. `elven` reste dans `disabledCultures` à cause de son coût de génération en aperçu. Pour le réactiver, il faudrait à la fois le retirer de cette liste et modifier la principale ; le désactiver seul ne sélectionne aucun remplacement implicite.
 

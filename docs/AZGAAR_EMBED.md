@@ -23,7 +23,7 @@ The region retains the FMG town and its population, with ordinary rural destinat
 ## Standard integration
 
 The active tuning file is [`fmgCultureMapping.json`](../web/src/v2/externalCity/fmgCultureMapping.json).
-`profiles` directly defines each family's primary cultures, rare variants and conditions. `selection.rareChance` caps the total rare probability at 5% by default; Naval does not make Venetian a dominant choice.
+`profiles` directly defines each family's primary cultures, rare variants and conditions. `selection.rareChance` caps the total rare probability at 10% by default; Naval does not make Venetian a dominant choice.
 The [tuning guide with JSON examples](FMG_CULTURE_MAPPING.md) explains weights, fantasy profiles, conditions, missing data and applying changes.
 `cultureNames` and `baseAliases` identify families; `biomes` supports climate conversion; `density` separately controls density.
 Explicit MU choices override automatic conversion. Rebuild after editing the JSON; its rules apply to script imports and previews together.

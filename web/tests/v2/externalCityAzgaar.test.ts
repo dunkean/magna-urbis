@@ -976,7 +976,7 @@ describe('parseAzgaarBurg', () => {
     };
     for (const type of ['Generic', 'Naval', 'Lake']) {
       const result = count(type, true);
-      expect(result.main).toBeGreaterThan(1840);
+      expect(result.main).toBeGreaterThan(1720);
       expect(result.rare).toBeGreaterThan(0);
       expect(result.rare).toBeLessThan(160);
     }
@@ -1002,8 +1002,8 @@ describe('parseAzgaarBurg', () => {
   it('gives rare variants a separate total probability instead of making them compete with primary weights', () => {
     const sample = Array.from({ length: 2000 }, (_, i) => pickMuCulture('French', 'Generic', `french-${i}`, { zone: 'temperate', relief: 'flat', coast: false }));
     const rare = sample.filter(c => c !== 'european-organic');
-    expect(rare.length).toBeGreaterThan(50);
-    expect(rare.length).toBeLessThan(160);
+    expect(rare.length).toBeGreaterThan(140);
+    expect(rare.length).toBeLessThan(260);
     expect(rare).toContain('bastide');
     expect(rare).toContain('flemish-cloth-town');
     expect(sample).toEqual(Array.from({ length: 2000 }, (_, i) => pickMuCulture('French', 'Generic', `french-${i}`, { zone: 'temperate', relief: 'flat', coast: false })));
@@ -1060,12 +1060,12 @@ describe('parseAzgaarBurg', () => {
     }
   });
 
-  it('draws tribal cultures only for burgs under 300 people', () => {
+  it('draws tribal cultures only for burgs under 500 people', () => {
     const savanna = { elevation: 300, temperature: 24, precipitation: 600, biome: { id: 3, name: 'Savanna' }, coast: null, river: false };
     const nigerian = (population: number, type: string, i: number) => parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i, name: 'Kano', population, type, citadel: true, walls: true, culture: { name: 'Yoruba', base: 21, type }, ...savanna }))!;
     for (let i = 0; i < 30; i++) {
-      // A 2,389-person Nigerian burg, Nomadic or not, is a town: no kraal, no camp, its citadel kept. 300 is already a town.
-      for (const population of [2389, 300]) {
+      // A 2,389-person Nigerian burg, Nomadic or not, is a town: no kraal, no camp, its citadel kept. 500 is already a town.
+      for (const population of [2389, 500]) {
         for (const type of ['Nomadic', 'Generic', 'Hunting']) {
           const town = nigerian(population, type, i);
           expect(TRIBAL_CULTURES.has(town.culture!), town.culture).toBe(false);
@@ -1074,8 +1074,8 @@ describe('parseAzgaarBurg', () => {
           expect(town.palisade).toBeUndefined();
         }
       }
-      // A band of 299 nomads camps.
-      const band = nigerian(299, 'Nomadic', i);
+      // A band of 499 nomads camps.
+      const band = nigerian(499, 'Nomadic', i);
       expect(TRIBAL_CULTURES.has(band.culture!), band.culture).toBe(true);
       expect(band).toMatchObject({ citadel: false, palisade: true });
       // An Inuit people has only tribal cultures: a larger town takes the closest settled one.

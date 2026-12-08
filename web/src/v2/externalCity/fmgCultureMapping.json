@@ -1,7 +1,7 @@
 {
   "$schema": "./fmgCultureMapping.schema.json",
   "description": "FMG name base -> primary cultures, then a separate capped rare-variant draw. Edit profiles and selection; see docs/FMG_CULTURE_MAPPING_FR.md. Rebuild after editing.",
-  "selection": {"rareChance": 0.05, "tribalBelow": 300, "unknownProfile": "Human Generic"},
+  "selection": {"rareChance": 0.1, "tribalBelow": 500, "unknownProfile": "Human Generic"},
   "cultureNames": {
     "shwazen": "German",
     "schwarzen": "German",

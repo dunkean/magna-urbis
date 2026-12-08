@@ -47,8 +47,8 @@ describe('FMG JSON tuning controls', () => {
   });
 
   it('uses smallPrimary before climate overrides, and never enables camps for unknown populations', () => {
-    expect(pickMuCulture('Nordic', undefined, 'small', { zone: 'arctic', population: 299 })).toBe('barbarian-norse');
-    expect(pickMuCulture('Nordic', undefined, 'small', { zone: 'arctic', population: 300 })).toBe('russian-kremlin');
+    expect(pickMuCulture('Nordic', undefined, 'small', { zone: 'arctic', population: 499 })).toBe('barbarian-norse');
+    expect(pickMuCulture('Nordic', undefined, 'small', { zone: 'arctic', population: 500 })).toBe('russian-kremlin');
     expect(pickMuCulture('Nordic', 'Nomadic', 'small')).toBe('norse-ringfort');
     expect(pickMuCulture('Nordic', undefined, 'small', { zone: 'arctic' })).toBe('russian-kremlin');
   });

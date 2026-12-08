@@ -25,7 +25,7 @@ La région conserve le bourg FMG et sa population, avec les destinations rurales
 ## Intégration standard
 
 Le fichier de réglage actif est [`fmgCultureMapping.json`](../web/src/v2/externalCity/fmgCultureMapping.json).
-`profiles` définit directement les cultures principales de chaque famille, ses variantes rares et leurs conditions. `selection.rareChance` limite la probabilité totale des variantes à 5 % par défaut ; un type `Naval` ne rend pas Venetian majoritaire.
+`profiles` définit directement les cultures principales de chaque famille, ses variantes rares et leurs conditions. `selection.rareChance` limite la probabilité totale des variantes à 10 % par défaut ; un type `Naval` ne rend pas Venetian majoritaire.
 Le [guide de réglage avec exemples JSON](FMG_CULTURE_MAPPING_FR.md) décrit les poids, les profils fantasy, les conditions, les données manquantes et l’application des modifications.
 `cultureNames` et `baseAliases` reconnaissent les familles ; `biomes` permet la conversion du climat ; `density` règle séparément la densité.
 Un choix explicite de culture MU reste prioritaire. Reconstruire après modification du JSON : ses règles s’appliquent ensemble à l’import par script et à l’iframe.
