@@ -347,7 +347,9 @@ function townRivers(rivers: FmgRiver[], extent: number, riverfront: boolean, leg
     const line = finals[i]!,
       host = finals[hosts[i]!]!;
     const junction = project(host, line[line.length - 1]);
-    line[line.length - 1] = junction.point;
+    // At an existing knot, arithmetic interpolation can differ by one ULP from the host vertex. Reuse that vertex
+    // exactly: the curve sampler preserves its knots, so the mouth remains identical on both sampled courses.
+    line[line.length - 1] = junction.t <= 1e-7 ? host[junction.segment] : junction.t >= 1 - 1e-7 ? host[junction.segment + 1] : junction.point;
     if (junction.t > 1e-7 && junction.t < 1 - 1e-7) host.splice(junction.segment + 1, 0, junction.point);
   }
   const course = (i: number) => ({ points: sampleFmgCurve(finals[i]!, Math.min(0.13, 110 / extent), 160).map(({ x, y }) => [bound(x), bound(y)] as Point), width: widthOf(placed[i].river), ...(placed[i].river.source && lines[i]!.first ? { headwater: true } : {}) });

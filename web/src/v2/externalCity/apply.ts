@@ -117,7 +117,7 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   };
   if (extent < full) settings.region.farmlandShare = croppedFarmlandShare(extent / full);
   else delete settings.region.farmlandShare;
-  if (hints.network) applyFmgNetwork(settings, hints.network, extent, riverfront && !harbor);
+  if (hints.network) applyFmgNetwork(settings, hints.network, extent, riverfront);
   const fmgPosition = settings.region.placement?.list?.[0]?.position;
   if (hints.source === 'azgaar-burg' && fmgPosition) settings.region.fmgAnchor = { ...fmgPosition };
   else delete settings.region.fmgAnchor;
