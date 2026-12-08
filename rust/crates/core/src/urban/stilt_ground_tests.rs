@@ -15,6 +15,29 @@ fn site(population: u32) -> Site {
         neighbours: Vec::new(),
     }
 }
+
+#[test]
+fn stilt_ground_keeps_river_and_tributary_channels_wet_on_flat_imported_ground() {
+    let n = 100;
+    let height = vec![20.0; n * n];
+    let water: Vec<u8> = (0..n * n).map(|k| {
+        let (x, y) = (k % n, k / n);
+        if (48..54).contains(&x) || ((50..54).contains(&y) && x >= 54) { 3 }
+        else if y >= 90 { 1 } else { 0 }
+    }).collect();
+    let surface = Surface { geometry: None, width: 1000.0, n, height: &height, water: &water, interpolation: Default::default() };
+    let mut site = site(2000);
+    site.center = Point { x: 470.0, y: 510.0 };
+    site.radius = 400.0;
+    site.culture = "lizardfolk-swamp".into();
+    let ground = geography::stilt_ground(&site, &site.culture, surface).unwrap();
+    let planning = ground.surface(surface);
+    for (i, &kind) in water.iter().enumerate() {
+        if kind == 3 { assert_eq!(planning.water[i], 3, "river cell {i} became buildable"); }
+    }
+    assert!(water.iter().zip(planning.water).any(|(&physical, &planning)| physical == 1 && planning == 0),
+        "ordinary shallow shoreline must remain available to stilt cultures");
+}
 fn at_bank(layout: &Layout, ground: &geography::StiltGround) {
     assert_eq!(layout.center.x.to_bits(), ground.site.center.x.to_bits());
     assert_eq!(layout.center.y.to_bits(), ground.site.center.y.to_bits());

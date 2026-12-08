@@ -1,5 +1,9 @@
 ## Alpha 0.3.17
 
+- City-preview block fills no longer hide rivers or tributaries. Stilt settlements preserve flowing channels instead of treating shallow imported rivers as construction ground.
+
+- Opening a shared FMG preview in the studio no longer stalls during startup on the production website.
+
 - Oversized individual homes are brought back to a scale appropriate to their allocated households, while keeping their courtyards and leaving surplus ground open.
 
 - City previews wait for FMG's selected locale before showing the loading box, avoiding an English message while translations load.
