@@ -207,11 +207,11 @@ function biomeWash(ground: CityPlanGround, paper: string, seed: string): HTMLCan
   const channels = [base >> 16, (base >> 8) & 255, base & 255];
   const shade = ground.underdark ? [71, 66, 63] : channels.map((_, i) => 255 * (grass[i] + (earth[i] - grass[i]) * dry));
   const light = channels.map(channel => channel + (255 - channel) * 0.45);
-  const alpha = 105 * (1 - 0.65 * (ground.snow ?? 0));
+  const alpha = 30 * (1 - 0.65 * (ground.snow ?? 0));
   for (let y = 0; y < side; y++) {
     for (let x = 0; x < side; x++) {
       // Large patches read at first fit. The second band breaks up their edges without speckling the map.
-      const tone = clamp01(0.58 + 1.15 * noise.fbm(12 * x / side, 12 * y / side, 2, 2.4, 0.38));
+      const tone = clamp01(0.58 + 1.15 * noise.fbm(8 * x / side, 8 * y / side, 2, 2.4, 0.26));
       const offset = (y * side + x) * 4;
       for (let i = 0; i < 3; i++) image.data[offset + i] = shade[i] + (light[i] - shade[i]) * tone;
       image.data[offset + 3] = alpha;

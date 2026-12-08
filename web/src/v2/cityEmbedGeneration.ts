@@ -58,7 +58,7 @@ export function cityEmbedBounds(world: World): Rect4 {
     const trim = !enclosure && buildings.length >= 30 ? Math.floor(values.length * 0.025) : 0;
     const min = values[trim],
       max = values[values.length - 1 - trim];
-    const margin = Math.max(18, (max - min) * 0.12);
+    const margin = Math.max(18, (max - min) * 0.06);
     return [min - margin, max + margin] as const;
   };
   const [minX, maxX] = extent(x);

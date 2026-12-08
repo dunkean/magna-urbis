@@ -4,7 +4,9 @@
 
 - Unfortified FMG towns use gentler seeded density multipliers: 0.4–1 below 2,000 inhabitants and 0.8–1 from 2,000; fortified towns retain their usual density. Script imports and previews share the draw.
 
-- Lightweight previews use fine, cached elevation contours. Biome ground and urban ground share broad, soft colour variations that read at the initial zoom.
+- Lightweight previews use fine, cached elevation contours and subtle biome colours that keep buildings and streets readable at the initial zoom.
+
+- City previews use more of the frame for long or scattered villages, keeping separated groups of houses in the opening view.
 
 - Overlapping river and tributary polygons stay filled at confluences instead of cutting dry strips through the preview.
 

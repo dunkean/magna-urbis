@@ -410,4 +410,18 @@ describe('city iframe contract', () => {
     city.urban!.walls![0].role = 'town';
     expect(cityEmbedBounds(city).maxX).toBeLessThan(1700);
   });
+
+  it('uses the preview height while keeping both groups of a scattered village in view', () => {
+    const homes = (count: number, x: number, y: number) => Array.from({ length: count }, (_, i) => {
+      const bx = x + (i % 10) * 11;
+      const by = y + Math.floor(i / 10) * 12;
+      return { poly: [{ x: bx, y: by }, { x: bx + 8, y: by }, { x: bx + 8, y: by + 8 }, { x: bx, y: by + 8 }] };
+    });
+    const town = { mapSize: 2000, urban: { buildings: [...homes(80, 450, 1400), ...homes(20, 870, 180)] } } as unknown as World;
+    const view = cityEmbedView(cityEmbedBounds(town), 401, 322, town.mapSize);
+    const visible = viewRect(view, 401, 322);
+    expect(visible.minY).toBeLessThan(180);
+    expect(visible.maxY).toBeGreaterThan(1492);
+    expect((1492 - 180) * view.scale).toBeGreaterThan(280);
+  });
 });

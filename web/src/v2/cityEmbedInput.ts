@@ -83,7 +83,8 @@ export function cityEmbedClampCamera(camera: View, bounds: Rect4, width: number,
 
 /** Use the dry town's bounds. Water and external approaches can extend beyond the frame. */
 export function cityEmbedView({ minX, minY, maxX, maxY }: Rect4, width: number, height: number, mapSize?: number): View {
-  const view = { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, scale: Math.min(Math.max(1, width) / Math.max(80, maxX - minX), Math.max(1, height) / Math.max(80, maxY - minY)) * 0.87 };
+  // The town bounds already include breathing room. A second inset wastes space on long villages.
+  const view = { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, scale: Math.min(Math.max(1, width) / Math.max(80, maxX - minX), Math.max(1, height) / Math.max(80, maxY - minY)) };
   return mapSize === undefined ? view : clampCityEmbedView(view, width, height, mapSize);
 }
 
