@@ -8,6 +8,6 @@ import type { ExternalCityHints } from './types';
 export function fmgBurgSettings(hints: ExternalCityHints, options?: EmbedOptions): V2Settings {
   const settings = applyExternalCity({ ...hints, ...(options?.culture ? { culture: options.culture } : {}), ...(options?.form ? { form: options.form } : {}) }, defaultSettings(), embedCrop(options));
   // Both entry points use the deterministic physical CPU path; backend selection still follows the host.
-  settings.runtime = { ...settings.runtime, compute: 'cpu' };
+  settings.runtime!.compute = 'cpu';
   return settings;
 }

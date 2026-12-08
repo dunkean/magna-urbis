@@ -147,7 +147,7 @@ describe('city iframe contract', () => {
         ],
       },
     };
-    for (const options of [{}, { size: 'normal', culture: 'hanseatic', form: 'street-village' }, { size: 'large' }] as const) {
+    for (const options of [{}, { size: 'normal', culture: 'hanseatic', form: 'village' }, { size: 'large' }] as const) {
       const source = withPayloadOptions(JSON.stringify(data), options),
         hints = cityEmbedHints(source);
       const studio = decodeCityCode(source).settings,
