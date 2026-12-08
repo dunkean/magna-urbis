@@ -1,0 +1,14 @@
+import{c as h,a as E,W}from"./cityEmbedCache-T8vXOsTI.js";import{p as P}from"./cityEmbedOptions-B46tgEvA.js";import{s as b,p as C}from"./mapLabels-xZk1zaOU.js";import{u as K,k as L}from"./urbanPack-DyOoMjTi.js";import"./urbanResultCache-BU-vxeXH.js";import"./browser-zMjs4EuQ.js";import"./options-CGQlgew5.js";import"./view-XPbRDeTw.js";import"./__vite-browser-external-DML5jldd.js";import"./submission-B1yoJbI-.js";import"./terrain-3RNfb7r6.js";/*! polygon-clipping 0.15.7
+The MIT License (MIT)
+
+Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.
+
+Copyright (c) 2016 Alexander Milevski <info@w8r.name> - covers all portions originally part of github:w8r/martinez, from which this project was forked on Febuary 2, 2018.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+*/async function S(i,e,w){const a=e.get("previewMode");if(!["compact","detailed"].includes(a??"")||i.length>65536)throw new Error("Invalid city preview link.");const c=h(i),s=e.get("previewLocal")==="1"&&["localhost","127.0.0.1","[::1]"].includes(location.hostname),m=!s&&e.get("previewThreads")==="1",l=e.get("previewStyle"),n=e.get("previewQuality");(n==="full"||n==="light")&&b(n);const y=P(i)??{},g=await E(c,m,s,y).catch(()=>{}),t=new W({name:`magna-city-studio profile=${s?"local":"web"} threads=${m?"auto":"off"}`});try{return await new Promise((u,p)=>{const v=()=>p(new Error("The city generator stopped."));t.onerror=t.onmessageerror=v,t.onmessage=({data:o})=>{if(o.type==="error"&&p(new Error(o.error)),o.type==="progress"&&w?.(o.progress),o.type==="studio-city")try{const r=o.settings;if(l==="satellite"){const d=C(l),f=r.appearance?.composition?.effects.season;f!==void 0&&(d.effects.season=f),r.appearance.composition=d}u({settings:r,world:K(L(o.world)),mods:[]})}catch(r){p(r)}},t.postMessage({hints:c,local:s,mode:a,layoutKey:g,options:y,studio:{erosion:e.get("previewErosion")==="1"}})})}finally{t.terminate()}}export{S as openCityPreview};
