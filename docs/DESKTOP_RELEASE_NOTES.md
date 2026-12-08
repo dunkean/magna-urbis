@@ -1,6 +1,6 @@
 ## Alpha 0.3.17
 
-- Unfortified FMG towns use gentler seeded density multipliers: 0.4–1 below 2,000 inhabitants and 0.8–1 from 2,000; fortified towns retain their usual density.
+- Unfortified FMG towns use gentler seeded density multipliers: 0.4–1 below 2,000 inhabitants and 0.8–1 from 2,000; fortified towns retain their usual density. Script imports and previews share the draw.
 
 - Lightweight previews use fine, cached elevation contours instead of hillshade patches. Biome ground and urban ground share a subtle grain and closer colours.
 
@@ -42,7 +42,6 @@
 - Coastal FMG ports below 2,000 inhabitants receive more generous waterfront capacity for their hinterland, without increasing the town's population or housing. Larger ports retain their existing scale.
 - Street villages keep their housing within the planned population margin. Contributor cultures inherit the harbour style of their declared base culture.
 
-- Unfortified FMG towns use a seed-specific density multiplier: 0.15–0.4 below 2,000 inhabitants and 0.15–1 for larger towns. Fortified towns retain their existing density; script imports and previews share the draw.
 - FMG imports and previews share an editable JSON configuration for primary cultures, rare variants, conditions, fantasy profiles and density ranges, with a tuning guide and examples.
 
 - Imported FMG ports reserve gently sloping coastal ground before town placement and road routing. Steep generated hills no longer push a declared port inland; the shoreline and surrounding relief remain in place.
