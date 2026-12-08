@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Ordinary courtyard homes keep their usual building size when neighbouring parcels are merged; surplus ground remains open instead of becoming an oversized single house.
+
 - City-preview loading and generation messages follow FMG's interface language. Imported towns only receive an outer defensive wall when FMG marks them as fortified; explicitly requested citadels remain separate.
 
 - Lightweight city previews use the MU model's roof colours and material variation instead of uniform brick roofs, including the Canvas fallback.

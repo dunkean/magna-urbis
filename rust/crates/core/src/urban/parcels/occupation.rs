@@ -677,10 +677,10 @@ impl Site {
         // A house never spreads over an oversized lot: courtyard houses, hanok and
         // yashiki keep a bounded domain at the street and leave the rest as garden.
         let collective = o.function == "collective" || o.landmark || o.role.starts_with("dwelling.mansion") || o.role.starts_with("commerce.inn");
-        // A paired court lot is cut to its court house (`pair_courts`): it is
-        // the house's own domain, not an oversized lot to leave as garden.
-        let paired = p.provenance.iter().any(|x| x == "court-pair");
-        let bounded = matches!(kind, Kind::Hanok | Kind::Yashiki) || (kind == Kind::Court && !collective && !paired);
+        // Pairing repairs access and native admission; the union can still be
+        // much larger than one home. Keep the ordinary house's bounded domain
+        // on paired lots too, leaving the excess land as courtyard or garden.
+        let bounded = matches!(kind, Kind::Hanok | Kind::Yashiki) || (kind == Kind::Court && !collective);
         let aligned = p.provenance.iter().any(|s| s == "street-aligned-home");
         Ok(Site {
             seed,

@@ -2104,3 +2104,27 @@ fn a_narrowed_body_is_shortened_instead_of_a_long_bar() {
     let r = lay.place(0.5, 4.0, 0.0, 30.0, 2.0).expect("a body fits the neck");
     assert!((r[3] - r[2] - 30.0).abs() < 1e-9, "{r:?}");
 }
+
+/// FMG Jadardeson (960 inhabitants): joining admitted neighbours made one
+/// ordinary courtyard dwelling cover 1,702.8 m², bypassing its usual domain.
+#[test]
+fn paired_court_home_leaves_surplus_land_open() {
+    let morph = tissue("courtyardHouse", "domus");
+    let mut p = lot(rectangle(0.0, 0.0, 48.0, 56.0),
+        [Point { x: 0.0, y: 0.0 }, Point { x: 48.0, y: 0.0 }], 0.66);
+    p.provenance.push("court-pair".into());
+    let mut o = home(&morph, "dwelling.courtyard", "jadardeson-paired-court");
+    // As in the imported village: the admitted native request keeps its court,
+    // and village lots retain gardens rather than filling the urban back lot.
+    o.zone = "village";
+    o.pack = "AS-MIDE";
+    o.court_kept = Some(true);
+    let ordinary = preview(&p, &o);
+    let built: f64 = ordinary.iter().map(area).sum();
+    assert!(built > 100.0 && built < 700.0, "ordinary home: {built} m²");
+    assert!(ordinary.iter().any(|s| !s.holes.is_empty()), "keep a real courtyard");
+    assert!(ordinary.iter().flat_map(|s| difference(s, &p.shape)).map(|s| area(&s)).sum::<f64>() < 0.01);
+    assert!(area(&p.shape) - built > 1800.0, "surplus remains unbuilt");
+    let mansion: f64 = preview(&p, &home(&morph, "dwelling.mansion", "jadardeson-paired-court")).iter().map(area).sum();
+    assert!(mansion > 2.0 * built, "a requested mansion keeps its larger domain");
+}
