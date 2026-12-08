@@ -35,7 +35,8 @@ fn bilinear(z: &[f32], n: usize, cell: f64, x: f64, y: f64) -> f64 {
     let (i, j) = (fx as usize, fy as usize);
     let (u, v) = (fx - i as f64, fy - j as f64);
     let c = j * n + i;
-    (z[c] as f64 * (1.0 - u) + z[c + 1] as f64 * u) * (1.0 - v) + (z[c + n] as f64 * (1.0 - u) + z[c + n + 1] as f64 * u) * v
+    (z[c] as f64 * (1.0 - u) + z[c + 1] as f64 * u) * (1.0 - v)
+        + (z[c + n] as f64 * (1.0 - u) + z[c + n + 1] as f64 * u) * v
 }
 
 /// Depth of the valley a course wants below its shoulders (m), for a catchment of `area` m²: a few metres for a
@@ -125,12 +126,22 @@ fn running_mean(values: &[f64], span: usize) -> Vec<f64> {
 /// The floor has an irregular total width, which the course shares unequally: it wanders from one side to the other
 /// and leans on the outside of its bends. The sides are steeper in hard rock and over a cut bank, gentler on a slip-off
 /// slope. Near both ends of the course the two sides become equal: the cut closes round them without a step.
-fn flanks(line: &Line, arc: &[f64], width_scale: f64, cell: f64, index: usize, noise: &Noise) -> Vec<[Flank; 2]> {
+fn flanks(
+    line: &Line,
+    arc: &[f64],
+    width_scale: f64,
+    cell: f64,
+    index: usize,
+    noise: &Noise,
+) -> Vec<[Flank; 2]> {
     let m = line.points.len() / 2;
     let at = |k: usize| (line.points[2 * k], line.points[2 * k + 1]);
     let total = arc[m - 1];
     let spacing = (total / (m - 1) as f64).max(1e-6);
-    let window = |k: usize| (((4.0 * cell).max(6.0 * channel_width(line.area[k], 1.0)) / spacing).ceil() as usize).max(1);
+    let window = |k: usize| {
+        (((4.0 * cell).max(6.0 * channel_width(line.area[k], 1.0)) / spacing).ceil() as usize)
+            .max(1)
+    };
     // Turn of the course about a vertex, 1 for a full bend towards side 1.
     let turn: Vec<f64> = (0..m)
         .map(|k| {
@@ -144,13 +155,18 @@ fn flanks(line: &Line, arc: &[f64], width_scale: f64, cell: f64, index: usize, n
     let lane = index as f64 * 17.31;
     (0..m)
         .map(|k| {
-            let (own, wide) = (channel_width(line.area[k], 1.0), channel_width(line.area[k], width_scale));
+            let (own, wide) = (
+                channel_width(line.area[k], 1.0),
+                channel_width(line.area[k], width_scale),
+            );
             let wanted = valley_depth(line.area[k]);
             let inner = (0.5 * wide).max(0.75 * cell);
             let wave = (14.0 * own).max(260.0);
             let along = |wave: f64, row: f64| noise.noise(arc[k] / wave, lane + row);
             let wander = (1.5 * along(wave, 3.0) + 0.6 * along(0.31 * wave, 5.0)).clamp(-1.0, 1.0);
-            let breadth = 2.0_f64.powf(1.1 * along(1.3 * wave, 7.0) + 0.6 * along(0.4 * wave, 11.0)).clamp(0.4, 2.0);
+            let breadth = 2.0_f64
+                .powf(1.1 * along(1.3 * wave, 7.0) + 0.6 * along(0.4 * wave, 11.0))
+                .clamp(0.4, 2.0);
             // A bend holds the course against its outside; the course wanders with the room the bend leaves it.
             let lean = turn[k] + (1.0 - turn[k].abs()) * wander;
             let (p0, p1) = (at(k.saturating_sub(2)), at((k + 2).min(m - 1)));
@@ -163,16 +179,41 @@ fn flanks(line: &Line, arc: &[f64], width_scale: f64, cell: f64, index: usize, n
                 let (slip, cut) = ((sign * turn[k]).max(0.0), (-sign * turn[k]).max(0.0));
                 let off = sign * (inner + wide + 2.0 * VALLEY_FLOOR * own + 60.0);
                 let (rx, ry) = ((x + nx * off) / ROCK_WAVE, (y + ny * off) / ROCK_WAVE);
-                let rock = (1.3 * noise.noise(rx, ry) + 0.6 * noise.noise(3.7 * rx + 21.0, 3.7 * ry - 8.0)).clamp(-1.0, 1.0);
+                let rock = (1.3 * noise.noise(rx, ry)
+                    + 0.6 * noise.noise(3.7 * rx + 21.0, 3.7 * ry - 8.0))
+                .clamp(-1.0, 1.0);
                 let bank = (wide * (1.0 + 0.8 * slip - 0.45 * cut)).max(BANK_CELLS * cell);
-                let floor = 2.0 * VALLEY_FLOOR * own * breadth * (0.5 + 0.44 * sign * lean) * (-0.45 * rock).exp();
-                let slope = (VALLEY_SIDE * (0.55 * rock).exp() * (1.0 + 1.6 * cut) * (1.0 - 0.45 * slip)).clamp(SIDE_RANGE.0, SIDE_RANGE.1);
+                let floor = 2.0
+                    * VALLEY_FLOOR
+                    * own
+                    * breadth
+                    * (0.5 + 0.44 * sign * lean)
+                    * (-0.45 * rock).exp();
+                let slope =
+                    (VALLEY_SIDE * (0.55 * rock).exp() * (1.0 + 1.6 * cut) * (1.0 - 0.45 * slip))
+                        .clamp(SIDE_RANGE.0, SIDE_RANGE.1);
                 // Terraces: in places, where the valley is deep enough to hold one.
-                let terrace = smooth(2.0 * along(0.8 * wave, 13.0 + 4.0 * side as f64) + 0.4 * slip - cut) * smooth((wanted - 2.5) / 4.0);
+                let terrace =
+                    smooth(2.0 * along(0.8 * wave, 13.0 + 4.0 * side as f64) + 0.4 * slip - cut)
+                        * smooth((wanted - 2.5) / 4.0);
                 let step = terrace * wanted * (0.3 + 0.25 * breadth.min(1.0));
                 let tread = terrace * (1.5 * VALLEY_FLOOR * own + 6.0).min(70.0);
-                let reach = (inner + bank + (1.0 + ROUGH_FLOOR) * floor + tread + wanted / (slope * (1.0 - ROUGH_SIDE))).min(VALLEY_REACH).max(inner + bank);
-                Flank { bank, floor, tilt: 0.004 + 0.03 * slip, side: slope, step, tread, reach }
+                let reach = (inner
+                    + bank
+                    + (1.0 + ROUGH_FLOOR) * floor
+                    + tread
+                    + wanted / (slope * (1.0 - ROUGH_SIDE)))
+                    .min(VALLEY_REACH)
+                    .max(inner + bank);
+                Flank {
+                    bank,
+                    floor,
+                    tilt: 0.004 + 0.03 * slip,
+                    side: slope,
+                    step,
+                    tread,
+                    reach,
+                }
             });
             let own_sides = smooth(arc[k].min(total - arc[k]) / wave);
             let mean = sides[0].mix(sides[1], 0.5);
@@ -209,10 +250,18 @@ impl Section {
         }
         let r = f.floor.max(1.0);
         let run = f.step / f.side;
-        let start = if run < 0.5 * r { (2.0 * r * run).sqrt() } else { run + 0.5 * r };
+        let start = if run < 0.5 * r {
+            (2.0 * r * run).sqrt()
+        } else {
+            run + 0.5 * r
+        };
         let on_tread = (e - start).clamp(0.0, f.tread);
         let e = e - on_tread;
-        let rise = if e < r { e * e / (2.0 * r) } else { e - 0.5 * r };
+        let rise = if e < r {
+            e * e / (2.0 * r)
+        } else {
+            e - 0.5 * r
+        };
         floor + f.side * rise + 0.02 * on_tread
     }
 }
@@ -229,7 +278,15 @@ impl Section {
 /// relief) less the depth of the valley the relief already has, so the valleys of mountains are not cut twice and
 /// plains get little more than their beds. The largest courses are cut first and the others sample the cut ground,
 /// so a tributary valley meets its main valley at grade.
-pub(super) fn incise_lines(height: &mut [f32], n: usize, width: f64, lines: &mut [Line], lake: &[u8], sea: &[u8], width_scale: f64) -> usize {
+pub(super) fn incise_lines(
+    height: &mut [f32],
+    n: usize,
+    width: f64,
+    lines: &mut [Line],
+    lake: &[u8],
+    sea: &[u8],
+    width_scale: f64,
+) -> usize {
     if n < 2 || height.len() != n * n {
         return 0;
     }
@@ -242,17 +299,37 @@ pub(super) fn incise_lines(height: &mut [f32], n: usize, width: f64, lines: &mut
     let mut order: Vec<usize> = (0..lines.len()).collect();
     order.sort_by(|&a, &b| {
         let area = |i: usize| lines[i].area.last().copied().unwrap_or(0.0);
-        area(b).total_cmp(&area(a)).then(a.cmp(&b))
+        // Authored tributaries are appended after their receivers, including earlier edits.
+        // Incise them in that order so the receiver has its final water level.
+        match (
+            lines[a].authored_join.is_some(),
+            lines[b].authored_join.is_some(),
+        ) {
+            (false, false) => area(b).total_cmp(&area(a)).then(a.cmp(&b)),
+            (true, true) => a.cmp(&b),
+            (a_join, b_join) => a_join.cmp(&b_join),
+        }
     });
     for index in order {
+        if let Some((parent, segment, t)) = lines[index].authored_join {
+            let levels = &lines[parent].level;
+            let level = levels[segment] + t * (levels[segment + 1] - levels[segment]);
+            *lines[index].level.last_mut().unwrap() = level;
+        }
         let line = &mut lines[index];
         let m = line.points.len() / 2;
         if m < 2 || line.area.len() != m || line.level.len() != m {
             continue;
         }
         let at = |k: usize| (line.points[2 * k], line.points[2 * k + 1]);
-        let wide: Vec<f64> = line.area.iter().map(|&a| channel_width(a, width_scale)).collect();
-        let ground: Vec<f64> = (0..m).map(|k| bilinear(height, n, cell, at(k).0, at(k).1)).collect();
+        let wide: Vec<f64> = line
+            .area
+            .iter()
+            .map(|&a| channel_width(a, width_scale))
+            .collect();
+        let ground: Vec<f64> = (0..m)
+            .map(|k| bilinear(height, n, cell, at(k).0, at(k).1))
+            .collect();
         let mut arc = vec![0.0; m];
         for k in 1..m {
             arc[k] = arc[k - 1] + (at(k).0 - at(k - 1).0).hypot(at(k).1 - at(k - 1).1)
@@ -272,7 +349,10 @@ pub(super) fn incise_lines(height: &mut [f32], n: usize, width: f64, lines: &mut
             let sample = |s: f64| bilinear(height, n, cell, x + nx * s, y + ny * s);
             let (left, right) = (flank[k][1].reach, -flank[k][0].reach);
             let (l1, r1) = (sample(left), sample(right));
-            let (l3, r3) = (sample(2.0 * left).max(sample(3.0 * left)), sample(2.0 * right).max(sample(3.0 * right)));
+            let (l3, r3) = (
+                sample(2.0 * left).max(sample(3.0 * left)),
+                sample(2.0 * right).max(sample(3.0 * right)),
+            );
             let existing = (l1.min(r1) - ground[k]).max(0.0);
             // The relief the valley may cut into: the lower of the highest grounds within three half widths.
             let relief = (l1.max(l3).min(r1.max(r3)) - ground[k]).max(0.0);
@@ -285,7 +365,11 @@ pub(super) fn incise_lines(height: &mut [f32], n: usize, width: f64, lines: &mut
         // ends on (that of the course it joins, at grade), and the valley never under the line falling by
         // `VALLEY_GRADE` to that end.
         let joined = line.joins.is_some_and(|j| j >= 0);
-        let end = if joined { ground[m - 1] } else { ground[m - 1] - bed_depth(wide[m - 1]) };
+        let end = if joined {
+            ground[m - 1]
+        } else {
+            ground[m - 1] - bed_depth(wide[m - 1])
+        };
         let mut bed = vec![0.0; m];
         let mut previous = f64::INFINITY;
         for k in 0..m {
@@ -321,13 +405,19 @@ pub(super) fn incise_lines(height: &mut [f32], n: usize, width: f64, lines: &mut
             let l2 = (dx * dx + dy * dy).max(1e-12);
             let w = wide[k].max(wide[j]);
             let (depth, inner) = (bed_depth(w), (0.5 * w).max(0.75 * cell));
-            let far = flank[k].iter().chain(&flank[j]).fold(0.0_f64, |far, f| far.max(f.reach));
+            let far = flank[k]
+                .iter()
+                .chain(&flank[j])
+                .fold(0.0_f64, |far, f| far.max(f.reach));
             let low = |v: f64| ((v - far) / cell).floor().max(0.0) as usize;
             let high = |v: f64| (((v + far) / cell).floor().max(0.0) as usize).min(n - 1);
             for yy in low(ay.min(by))..=high(ay.max(by)) {
                 for xx in low(ax.min(bx))..=high(ax.max(bx)) {
                     let c = yy * n + xx;
-                    if original[c] <= 0.0 || lake.get(c).is_some_and(|&v| v != 0) || sea.get(c).is_some_and(|&v| v != 0) {
+                    if original[c] <= 0.0
+                        || lake.get(c).is_some_and(|&v| v != 0)
+                        || sea.get(c).is_some_and(|&v| v != 0)
+                    {
                         continue;
                     }
                     let (px, py) = ((xx as f64 + 0.5) * cell - ax, (yy as f64 + 0.5) * cell - ay);
@@ -342,13 +432,21 @@ pub(super) fn incise_lines(height: &mut [f32], n: usize, width: f64, lines: &mut
                         continue;
                     }
                     let here = height[c] as f64;
-                    let section = Section { z: bed[k] + (bed[j] - bed[k]) * t, depth, inner, flank };
+                    let section = Section {
+                        z: bed[k] + (bed[j] - bed[k]) * t,
+                        depth,
+                        inner,
+                        flank,
+                    };
                     // The roughest ground is the lowest section: no cell it leaves uncut needs its rock drawn.
                     if section.at(d, 1.0) >= here + 2.0 * VALLEY_BLEND {
                         continue;
                     }
                     if rough[c].is_nan() {
-                        let (x, y) = ((xx as f64 + 0.5) * cell * rough_scale, (yy as f64 + 0.5) * cell * rough_scale);
+                        let (x, y) = (
+                            (xx as f64 + 0.5) * cell * rough_scale,
+                            (yy as f64 + 0.5) * cell * rough_scale,
+                        );
                         rough[c] = (1.4 * noise.fbm(x, y, 2)).clamp(-1.0, 1.0) as f32
                     }
                     let s = section.at(d, rough[c] as f64);
@@ -361,7 +459,8 @@ pub(super) fn incise_lines(height: &mut [f32], n: usize, width: f64, lines: &mut
                     // ground, and the bed is never blended. A blend into the ground already cut lowered a cell again
                     // at every stretch that reached it: the bed rose where fewer reached it, at the end of the course.
                     let ground = original[c] as f64;
-                    let cut = ground - smooth_min(ground, s, VALLEY_BLEND * smooth((d - inner) / flank.bank));
+                    let cut = ground
+                        - smooth_min(ground, s, VALLEY_BLEND * smooth((d - inner) / flank.bank));
                     // Near the sea the cut keeps half of the height over one metre: the smoothed delta of the
                     // display may not take low ground under the sea.
                     let target = (ground - cut * fade).max(ground.min(1.0 + 0.5 * (ground - 1.0)));
@@ -378,9 +477,25 @@ pub(super) fn incise_lines(height: &mut [f32], n: usize, width: f64, lines: &mut
 
 /// The beds of the vector rivers of `water`, cut into `height` (the relief the water was computed on). The drainage
 /// grids keep their levels; the relief of the hydrology follows the cut.
-pub fn incise_rivers(height: &mut [f32], n: usize, width: f64, water: &mut Water, s: &Settings) -> usize {
-    let Some(network) = water.rivers.as_mut() else { return 0 };
-    let lowered = incise_lines(height, n, width, &mut network.rivers, &water.lake, &water.hydro.grids.sea, s.width_scale);
+pub fn incise_rivers(
+    height: &mut [f32],
+    n: usize,
+    width: f64,
+    water: &mut Water,
+    s: &Settings,
+) -> usize {
+    let Some(network) = water.rivers.as_mut() else {
+        return 0;
+    };
+    let lowered = incise_lines(
+        height,
+        n,
+        width,
+        &mut network.rivers,
+        &water.lake,
+        &water.hydro.grids.sea,
+        s.width_scale,
+    );
     if lowered > 0 && water.hydro.height.len() == height.len() {
         water.hydro.height.copy_from_slice(height)
     }
@@ -399,7 +514,8 @@ mod tests {
         for y in 0..n {
             for x in 0..n {
                 let (wx, wy) = ((x as f64 + 0.5) * cell, (y as f64 + 0.5) * cell);
-                let swell = 1.5 * (-((wx - 1000.0) / 120.0).powi(2)).exp() - 0.8 * (-((wx - 600.0) / 90.0).powi(2)).exp();
+                let swell = 1.5 * (-((wx - 1000.0) / 120.0).powi(2)).exp()
+                    - 0.8 * (-((wx - 600.0) / 90.0).powi(2)).exp();
                 height[y * n + x] = (40.0 - 0.004 * wx + 0.002 * (wy - 960.0).abs() + swell) as f32
             }
         }
@@ -424,41 +540,82 @@ mod tests {
         let (mut height, n, width, mut lines) = case();
         let cell = width / n as f64;
         let before = height.clone();
-        let rising = lines[0].level.windows(2).filter(|w| w[1] > w[0] + 1e-9).count();
+        let rising = lines[0]
+            .level
+            .windows(2)
+            .filter(|w| w[1] > w[0] + 1e-9)
+            .count();
         assert!(rising > 10, "the traced level rises over the swell");
         let floor = *lines[0].level.last().unwrap();
         let lowered = incise_lines(&mut height, n, width, &mut lines, &[], &[], 3.0);
         assert!(lowered > 0);
         let line = &lines[0];
         let m = line.level.len();
-        assert!(line.level.windows(2).all(|w| w[1] <= w[0] + 1e-9), "water surface never rises downstream");
+        assert!(
+            line.level.windows(2).all(|w| w[1] <= w[0] + 1e-9),
+            "water surface never rises downstream"
+        );
         let w = channel_width(2.0e6, 3.0);
         let (inner, bank) = ((0.5 * w).max(0.75 * cell), w.max(BANK_CELLS * cell));
         let mut shallow = 0;
         for k in 6..m - 6 {
             let (x, y) = (line.points[2 * k], line.points[2 * k + 1]);
             let bed = bilinear(&height, n, cell, x, y);
-            let ahead = bilinear(&height, n, cell, line.points[2 * k + 12], line.points[2 * k + 13]);
-            assert!(ahead <= bed + 0.3, "bed rises downstream at {k}: {bed} -> {ahead}");
+            let ahead = bilinear(
+                &height,
+                n,
+                cell,
+                line.points[2 * k + 12],
+                line.points[2 * k + 13],
+            );
+            assert!(
+                ahead <= bed + 0.3,
+                "bed rises downstream at {k}: {bed} -> {ahead}"
+            );
             // The bank top is the ground before the cut: the surface lies under it and over the bed.
             let top = bilinear(&before, n, cell, x, y);
             // Except on the last stretch, held at the level the course ends on.
-            assert!(top - line.level[k] >= 0.3 || line.level[k] <= floor + 1e-9, "water surface under the bank top at {k}: {top} vs {}", line.level[k]);
+            assert!(
+                top - line.level[k] >= 0.3 || line.level[k] <= floor + 1e-9,
+                "water surface under the bank top at {k}: {top} vs {}",
+                line.level[k]
+            );
             if line.level[k] - bed < 0.2 {
                 shallow += 1
             }
-            assert!(top - bed <= bed_depth(w) + EXTRA_CUT + valley_depth(2.0e6) + 0.5, "bounded cut");
+            assert!(
+                top - bed <= bed_depth(w) + EXTRA_CUT + valley_depth(2.0e6) + 0.5,
+                "bounded cut"
+            );
             // The cut fades out within the valley reach: the ground beyond it is untouched.
-            let (tx, ty) = (line.points[2 * k + 4] - line.points[2 * k - 4], line.points[2 * k + 5] - line.points[2 * k - 3]);
-            let floor = 2.0 * VALLEY_FLOOR * channel_width(2.0e6, 1.0) * 2.0 * 0.94 * 0.45_f64.exp();
-            let reach = (inner + 1.8 * bank + (1.0 + ROUGH_FLOOR) * floor + 70.0 + valley_depth(2.0e6) / (SIDE_RANGE.0 * (1.0 - ROUGH_SIDE))).min(VALLEY_REACH);
+            let (tx, ty) = (
+                line.points[2 * k + 4] - line.points[2 * k - 4],
+                line.points[2 * k + 5] - line.points[2 * k - 3],
+            );
+            let floor =
+                2.0 * VALLEY_FLOOR * channel_width(2.0e6, 1.0) * 2.0 * 0.94 * 0.45_f64.exp();
+            let reach = (inner
+                + 1.8 * bank
+                + (1.0 + ROUGH_FLOOR) * floor
+                + 70.0
+                + valley_depth(2.0e6) / (SIDE_RANGE.0 * (1.0 - ROUGH_SIDE)))
+                .min(VALLEY_REACH);
             let (l, far) = (tx.hypot(ty), reach + 1.5 * cell);
             let (fx, fy) = (x - ty / l * far, y + tx / l * far);
-            if (0..line.level.len()).all(|j| (line.points[2 * j] - fx).hypot(line.points[2 * j + 1] - fy) >= far - 1e-6) {
-                assert_eq!(bilinear(&height, n, cell, fx, fy), bilinear(&before, n, cell, fx, fy), "untouched beyond the bank");
+            if (0..line.level.len())
+                .all(|j| (line.points[2 * j] - fx).hypot(line.points[2 * j + 1] - fy) >= far - 1e-6)
+            {
+                assert_eq!(
+                    bilinear(&height, n, cell, fx, fy),
+                    bilinear(&before, n, cell, fx, fy),
+                    "untouched beyond the bank"
+                );
             }
         }
-        assert!(shallow * 20 <= m, "the bed holds water ({shallow} of {m} vertices are nearly dry)");
+        assert!(
+            shallow * 20 <= m,
+            "the bed holds water ({shallow} of {m} vertices are nearly dry)"
+        );
     }
 
     /// Invariants of the valleys. Between two ridges 30 m high a course runs down a slope with no valley under it; a
@@ -477,7 +634,8 @@ mod tests {
                 // A diagonal axis falling south-east by 0.5 %, ridges rising 30 m over 800 m on both sides.
                 let along = (wx + wy) / 2.0_f64.sqrt();
                 let across = ((wx - wy) / 2.0_f64.sqrt()).abs();
-                height[y * n + x] = (60.0 - 0.005 * along + 30.0 * (across / 800.0).min(1.0).powi(2)) as f32
+                height[y * n + x] =
+                    (60.0 - 0.005 * along + 30.0 * (across / 800.0).min(1.0).powi(2)) as f32
             }
         }
         let before = height.clone();
@@ -501,25 +659,49 @@ mod tests {
         let mut lines = vec![main, tributary];
         incise_lines(&mut height, n, width, &mut lines, &[], &[], 3.0);
         for line in &lines {
-            assert!(line.level.windows(2).all(|w| w[1] <= w[0] + 1e-9), "water never rises downstream");
+            assert!(
+                line.level.windows(2).all(|w| w[1] <= w[0] + 1e-9),
+                "water never rises downstream"
+            );
         }
         let at = |h: &[f32], x: f64, y: f64| bilinear(h, n, cell, x, y);
         let (x, y) = (1300.0, 1300.0);
-        let (nx, ny) = (std::f64::consts::FRAC_1_SQRT_2, -std::f64::consts::FRAC_1_SQRT_2);
-        let shoulders = at(&height, x + 400.0 * nx, y + 400.0 * ny).min(at(&height, x - 400.0 * nx, y - 400.0 * ny));
+        let (nx, ny) = (
+            std::f64::consts::FRAC_1_SQRT_2,
+            -std::f64::consts::FRAC_1_SQRT_2,
+        );
+        let shoulders = at(&height, x + 400.0 * nx, y + 400.0 * ny).min(at(
+            &height,
+            x - 400.0 * nx,
+            y - 400.0 * ny,
+        ));
         let axis = at(&height, x, y);
         let carved = at(&before, x, y) - axis;
-        eprintln!("valley: {:.1} m below the shoulders at 400 m, axis cut by {carved:.1} m", shoulders - axis);
-        assert!(shoulders - axis > 10.0, "a valley under the shoulders ({:.1} m)", shoulders - axis);
+        eprintln!(
+            "valley: {:.1} m below the shoulders at 400 m, axis cut by {carved:.1} m",
+            shoulders - axis
+        );
+        assert!(
+            shoulders - axis > 10.0,
+            "a valley under the shoulders ({:.1} m)",
+            shoulders - axis
+        );
         assert!(carved > 5.0, "the valley is cut ({carved:.1} m)");
         let main = &lines[0];
         let m = main.points.len() / 2;
-        let bed: Vec<f64> = (0..m).map(|k| at(&height, main.points[2 * k], main.points[2 * k + 1])).collect();
+        let bed: Vec<f64> = (0..m)
+            .map(|k| at(&height, main.points[2 * k], main.points[2 * k + 1]))
+            .collect();
         // Away from the confluence, where the end of the tributary bed may stamp its level a few centimetres
         // upstream on the main bed.
         for k in 3..m - 3 {
             let near = (main.points[2 * k] - 1600.0).hypot(main.points[2 * k + 1] - 1600.0) < 120.0;
-            assert!(near || bed[k + 3] <= bed[k] + 0.05, "bed rises at {k}: {} -> {}", bed[k], bed[k + 3]);
+            assert!(
+                near || bed[k + 3] <= bed[k] + 0.05,
+                "bed rises at {k}: {} -> {}",
+                bed[k],
+                bed[k + 3]
+            );
         }
         // No sawtooth: along the diagonal of the bed and the two diagonals beside it, away from the confluence (cell
         // 80), the ground never rises downstream by more than 2 cm from one cell to the next.
@@ -529,20 +711,31 @@ mod tests {
                 if c.abs_diff(80) < 25 {
                     continue;
                 }
-                let rise = height[(c + 1) * n + c + 1 + offset] as f64 - height[c * n + c + offset] as f64;
+                let rise =
+                    height[(c + 1) * n + c + 1 + offset] as f64 - height[c * n + c + offset] as f64;
                 if rise > tooth {
                     (tooth, worst) = (rise, (c, offset));
                 }
             }
         }
-        eprintln!("sawtooth along the diagonal bed: largest rise {tooth:.3} m at cell {} (offset {})", worst.0, worst.1);
-        assert!(tooth <= 0.02, "the bed rises by {tooth:.3} m from one diagonal cell to the next");
+        eprintln!(
+            "sawtooth along the diagonal bed: largest rise {tooth:.3} m at cell {} (offset {})",
+            worst.0, worst.1
+        );
+        assert!(
+            tooth <= 0.02,
+            "the bed rises by {tooth:.3} m from one diagonal cell to the next"
+        );
         let t = &lines[1];
         let last = t.points.len() / 2 - 1;
         let (ex, ey) = (t.points[2 * last], t.points[2 * last + 1]);
-        let step = at(&height, t.points[2 * last - 6], t.points[2 * last - 5]) - at(&height, ex, ey);
+        let step =
+            at(&height, t.points[2 * last - 6], t.points[2 * last - 5]) - at(&height, ex, ey);
         eprintln!("tributary: last metres fall {step:.2} m onto the main bed");
-        assert!((-0.1..=1.0).contains(&step), "the tributary meets the main bed at grade ({step:.2} m)");
+        assert!(
+            (-0.1..=1.0).contains(&step),
+            "the tributary meets the main bed at grade ({step:.2} m)"
+        );
     }
 
     /// The two sides of a valley: over a winding course the outside of the bends has the narrower floor and the steeper
@@ -558,11 +751,23 @@ mod tests {
         let m = line.points.len() / 2;
         let mut arc = vec![0.0; m];
         for k in 1..m {
-            arc[k] = arc[k - 1] + (line.points[2 * k] - line.points[2 * k - 2]).hypot(line.points[2 * k + 1] - line.points[2 * k - 1])
+            arc[k] = arc[k - 1]
+                + (line.points[2 * k] - line.points[2 * k - 2])
+                    .hypot(line.points[2 * k + 1] - line.points[2 * k - 1])
         }
-        let sides = flanks(&line, &arc, 3.0, 10.0, 0, &Noise::new(Rng::new("valley-sides")));
+        let sides = flanks(
+            &line,
+            &arc,
+            3.0,
+            10.0,
+            0,
+            &Noise::new(Rng::new("valley-sides")),
+        );
         for k in [0, m - 1] {
-            assert!((sides[k][0].floor - sides[k][1].floor).abs() < 1e-9 && (sides[k][0].side - sides[k][1].side).abs() < 1e-9);
+            assert!(
+                (sides[k][0].floor - sides[k][1].floor).abs() < 1e-9
+                    && (sides[k][0].side - sides[k][1].side).abs() < 1e-9
+            );
         }
         // Crests of the sine turn towards falling y (side 0 is inside: the course runs along x), troughs the other way.
         let (mut inside, mut outside, mut totals) = ((0.0, 0.0), (0.0, 0.0), Vec::new());
@@ -573,12 +778,32 @@ mod tests {
                 continue;
             }
             let inner = usize::from(wave < 0.0);
-            inside = (inside.0 + sides[k][inner].floor, inside.1 + sides[k][inner].side);
-            outside = (outside.0 + sides[k][1 - inner].floor, outside.1 + sides[k][1 - inner].side);
+            inside = (
+                inside.0 + sides[k][inner].floor,
+                inside.1 + sides[k][inner].side,
+            );
+            outside = (
+                outside.0 + sides[k][1 - inner].floor,
+                outside.1 + sides[k][1 - inner].side,
+            );
         }
-        assert!(inside.0 > 1.5 * outside.0, "floor inside {} and outside {}", inside.0, outside.0);
-        assert!(outside.1 > 1.5 * inside.1, "side outside {} and inside {}", outside.1, inside.1);
-        let (low, high) = totals.iter().fold((f64::INFINITY, 0.0_f64), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+        assert!(
+            inside.0 > 1.5 * outside.0,
+            "floor inside {} and outside {}",
+            inside.0,
+            outside.0
+        );
+        assert!(
+            outside.1 > 1.5 * inside.1,
+            "side outside {} and inside {}",
+            outside.1,
+            inside.1
+        );
+        let (low, high) = totals
+            .iter()
+            .fold((f64::INFINITY, 0.0_f64), |(lo, hi), &v| {
+                (lo.min(v), hi.max(v))
+            });
         assert!(high > 1.8 * low, "floor width from {low:.0} to {high:.0} m");
     }
 
@@ -590,7 +815,11 @@ mod tests {
         let lake: Vec<u8> = (0..n * n).map(|c| u8::from(c % n >= 70)).collect();
         let floor = *lines[0].level.last().unwrap();
         incise_lines(&mut height, n, width, &mut lines, &lake, &[], 3.0);
-        assert!((0..n * n).filter(|&c| lake[c] != 0).all(|c| height[c] == before[c]));
+        assert!(
+            (0..n * n)
+                .filter(|&c| lake[c] != 0)
+                .all(|c| height[c] == before[c])
+        );
         assert!(lines[0].level.iter().all(|&z| z >= floor - 1e-9));
     }
 }

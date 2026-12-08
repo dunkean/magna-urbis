@@ -7,9 +7,18 @@ struct Stream {
 impl Stream {
     fn reach_cells(&self, junctions: &HashSet<usize>) -> Vec<usize> {
         let source = self.cells[0];
-        let outlet = if self.end >= 0 { self.end as usize } else { *self.cells.last().unwrap() };
+        let outlet = if self.end >= 0 {
+            self.end as usize
+        } else {
+            *self.cells.last().unwrap()
+        };
         let mut anchors = vec![source];
-        anchors.extend(self.cells.iter().copied().filter(|&cell| cell != source && cell != outlet && junctions.contains(&cell)));
+        anchors.extend(
+            self.cells
+                .iter()
+                .copied()
+                .filter(|&cell| cell != source && cell != outlet && junctions.contains(&cell)),
+        );
         if outlet != source {
             anchors.push(outlet);
         }
@@ -454,17 +463,28 @@ fn clear_oxbows(
             continue;
         }
         // Kept as a lake: a share of the loops (`Settings::oxbows`), by a stable draw at the place of the loop.
-        let (kx, ky) = ((p[2 * first] / ctx.cell) as i32, (p[2 * first + 1] / ctx.cell) as i32);
+        let (kx, ky) = (
+            (p[2 * first] / ctx.cell) as i32,
+            (p[2 * first + 1] / ctx.cell) as i32,
+        );
         let draw = |salt: u32| 0.5 + 0.5 * lattice_hash(kx, ky, salt);
         if draw(0x0B0) >= s.oxbows.min(1.0) {
             continue;
         }
         // Detached: both ends stand two channel widths off every course, so dry ground shows between the lake and
         // the river. An end left at the bank read as a stub of river stuck to its side.
-        while first < last && traced.nearest(p[2 * first], p[2 * first + 1], 2.0 * width).is_some() {
+        while first < last
+            && traced
+                .nearest(p[2 * first], p[2 * first + 1], 2.0 * width)
+                .is_some()
+        {
             first += 1
         }
-        while last > first && traced.nearest(p[2 * last], p[2 * last + 1], 2.0 * width).is_some() {
+        while last > first
+            && traced
+                .nearest(p[2 * last], p[2 * last + 1], 2.0 * width)
+                .is_some()
+        {
             last -= 1
         }
         if last < first + 3 {
@@ -807,7 +827,13 @@ fn sinuosity_share(gradient: f64, flat_gradient: f64) -> f64 {
 /// are drawn on the tributary, so a dropped one leaves no stub on the stem), and its areas, hence its width, still
 /// count the whole catchment. Returns the courses kept; the others are removed from `lines`.
 /// Density 1 and more keeps every course. Density 0 keeps none: `vector_rivers` traces nothing.
-fn select_rivers(lines: &mut [Option<Line>], lake_fed: &[bool], threshold: f64, low: f64, density: f64) -> Vec<bool> {
+fn select_rivers(
+    lines: &mut [Option<Line>],
+    lake_fed: &[bool],
+    threshold: f64,
+    low: f64,
+    density: f64,
+) -> Vec<bool> {
     let mut keep = vec![true; lines.len()];
     if density >= 1.0 {
         return keep;
@@ -815,7 +841,8 @@ fn select_rivers(lines: &mut [Option<Line>], lake_fed: &[bool], threshold: f64, 
     let select = low + threshold * (1.0 / (density * density).max(0.0025) - 1.0);
     for (id, line) in lines.iter().enumerate() {
         if let Some(line) = line {
-            keep[id] = lake_fed.get(id).copied().unwrap_or(false) || line.area.last().copied().unwrap_or(0.0) >= select;
+            keep[id] = lake_fed.get(id).copied().unwrap_or(false)
+                || line.area.last().copied().unwrap_or(0.0) >= select;
         }
     }
     for id in 0..lines.len() {
@@ -845,14 +872,23 @@ fn select_rivers(lines: &mut [Option<Line>], lake_fed: &[bool], threshold: f64, 
 /// the courses they leave short and unjoined, and so on. A lake outflow (`lake_fed`) stays. Returns the courses
 /// dropped.
 fn drop_short_leaves(lines: &mut [Option<Line>], lake_fed: &[bool], min_length: f64) -> usize {
-    let min_length = if min_length > 0.0 { min_length } else { DEFAULT_MIN_RIVER_LENGTH };
+    let min_length = if min_length > 0.0 {
+        min_length
+    } else {
+        DEFAULT_MIN_RIVER_LENGTH
+    };
     let length = |line: &Line| {
         let p = &line.points;
-        (1..p.len() / 2).map(|k| (p[2 * k] - p[2 * k - 2]).hypot(p[2 * k + 1] - p[2 * k - 1])).sum::<f64>()
+        (1..p.len() / 2)
+            .map(|k| (p[2 * k] - p[2 * k - 2]).hypot(p[2 * k + 1] - p[2 * k - 1]))
+            .sum::<f64>()
     };
     let mut joined = vec![0_u32; lines.len()];
     for line in lines.iter().flatten() {
-        if let Some(j) = line.joins.filter(|&j| j >= 0 && (j as usize) < joined.len()) {
+        if let Some(j) = line
+            .joins
+            .filter(|&j| j >= 0 && (j as usize) < joined.len())
+        {
             joined[j as usize] += 1
         }
     }
@@ -860,7 +896,11 @@ fn drop_short_leaves(lines: &mut [Option<Line>], lake_fed: &[bool], min_length: 
     let mut stack: Vec<usize> = (0..lines.len()).collect();
     while let Some(id) = stack.pop() {
         let short = match &lines[id] {
-            Some(line) => joined[id] == 0 && !lake_fed.get(id).copied().unwrap_or(false) && length(line) < min_length,
+            Some(line) => {
+                joined[id] == 0
+                    && !lake_fed.get(id).copied().unwrap_or(false)
+                    && length(line) < min_length
+            }
             None => false,
         };
         if !short {
@@ -889,10 +929,23 @@ const DEFAULT_MIN_RIVER_LENGTH: f64 = 150.0;
 /// longest river path above it plus its own course below it), so the stretch below a confluence stays whenever any
 /// course feeding it is long enough, even when its lead donor's own course is short; a long tributary never ends
 /// where a dropped stem used to carry it on.
-fn prune_short_courses(river: &mut [u8], still: &[u8], receiver: &[i32], accumulation: &[f32], n: usize, cell: f64, min_length: f64) -> usize {
-    let min_length = if min_length > 0.0 { min_length } else { DEFAULT_MIN_RIVER_LENGTH };
+fn prune_short_courses(
+    river: &mut [u8],
+    still: &[u8],
+    receiver: &[i32],
+    accumulation: &[f32],
+    n: usize,
+    cell: f64,
+    min_length: f64,
+) -> usize {
+    let min_length = if min_length > 0.0 {
+        min_length
+    } else {
+        DEFAULT_MIN_RIVER_LENGTH
+    };
     let total = n * n;
-    let (mut lead, mut lake_fed, mut donors) = (vec![-1_i32; total], vec![0_u8; total], vec![0_u32; total]);
+    let (mut lead, mut lake_fed, mut donors) =
+        (vec![-1_i32; total], vec![0_u8; total], vec![0_u32; total]);
     for c in 0..total {
         let r = receiver[c];
         if r < 0 {
@@ -908,7 +961,13 @@ fn prune_short_courses(river: &mut [u8], still: &[u8], receiver: &[i32], accumul
             lake_fed[r] = 1
         }
     }
-    let step = |a: usize, b: usize| if a % n != b % n && a / n != b / n { std::f64::consts::SQRT_2 * cell } else { cell };
+    let step = |a: usize, b: usize| {
+        if a % n != b % n && a / n != b / n {
+            std::f64::consts::SQRT_2 * cell
+        } else {
+            cell
+        }
+    };
     // `up`: longest river path above a cell (unbounded from a lake outflow or a border inflow), in donor-first order.
     let mut up = vec![0.0_f64; total];
     let mut order: Vec<usize> = (0..total)
@@ -943,7 +1002,12 @@ fn prune_short_courses(river: &mut [u8], still: &[u8], receiver: &[i32], accumul
             continue;
         }
         let r = r as usize;
-        down[c] = step(c, r) + if river[r] != 0 && lead[r] == c as i32 { down[r] } else { 0.0 };
+        down[c] = step(c, r)
+            + if river[r] != 0 && lead[r] == c as i32 {
+                down[r]
+            } else {
+                0.0
+            };
     }
     let mut pruned = 0;
     for &c in &order {
@@ -964,8 +1028,37 @@ pub(crate) fn vector_rivers(
     discharge_scale: f64,
     angle: Option<f64>,
 ) -> Network {
+    vector_rivers_with_controls(
+        h,
+        lake,
+        field,
+        s,
+        seed,
+        aridity,
+        discharge_scale,
+        angle,
+        &Default::default(),
+        None,
+    )
+}
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn vector_rivers_with_controls(
+    h: &Hydrology,
+    lake: &[u8],
+    field: &LakeField,
+    s: &Settings,
+    seed: &str,
+    aridity: f64,
+    discharge_scale: f64,
+    angle: Option<f64>,
+    controls: &std::collections::BTreeMap<usize, (f64, f64)>,
+    authored: Option<&[usize]>,
+) -> Network {
     if s.density <= 0.0 {
-        return Network { width_scale: s.width_scale, ..Network::default() };
+        return Network {
+            width_scale: s.width_scale,
+            ..Network::default()
+        };
     }
     let n = h.n;
     let total = n * n;
@@ -1045,10 +1138,25 @@ pub(crate) fn vector_rivers(
     let still: Vec<u8> = (0..total)
         .map(|c| u8::from(standing[c] != 0 || (back[c] >= 0 && link[c] == 0)))
         .collect();
-    let mut river: Vec<u8> = (0..total)
-        .map(|c| u8::from(still[c] == 0 && g.accumulation[c] as f64 >= threshold))
-        .collect();
-    if s.headwaters > 0.0 {
+    // An authored branch is traced independently so its insertion cannot change automatic
+    // source numbering, random streams or previously constructed confluences.
+    // The final authored cell is its receiver. A dry confluence stops the independent
+    // trace here even though the ordinary stream collector continues across unmarked land.
+    let authored_join = authored
+        .and_then(|cells| cells.last().copied())
+        .filter(|&c| still[c] == 0);
+    let mut river: Vec<u8> = if let Some(cells) = authored {
+        let mut mask = vec![0; total];
+        for &c in &cells[..cells.len().saturating_sub(1)] {
+            mask[c] = u8::from(still[c] == 0);
+        }
+        mask
+    } else {
+        (0..total)
+            .map(|c| u8::from(still[c] == 0 && g.accumulation[c] as f64 >= threshold))
+            .collect()
+    };
+    if authored.is_none() && s.headwaters > 0.0 {
         // Headwaters: a river goes up its talweg to the head of the valley the relief shows, and takes the side
         // valleys it passes. Receivers come first in flood order, so one pass grows the network upstream.
         let low = threshold * (1.0 - (1.0 - HEADWATER_SHARE) * s.headwaters.min(1.0));
@@ -1070,7 +1178,8 @@ pub(crate) fn vector_rivers(
         // shorter ones are folds of the bank. `up`: cells of the longest added course above and including a cell;
         // `lead`: the added donor of a cell with the largest catchment; `fed`: river cells with a river donor.
         const SIDE_VALLEY: u32 = 6;
-        let (mut up, mut lead, mut fed) = (vec![0_u32; total], vec![-1_i32; total], vec![0_u8; total]);
+        let (mut up, mut lead, mut fed) =
+            (vec![0_u32; total], vec![-1_i32; total], vec![0_u8; total]);
         for &c in g.order.iter().rev() {
             let c = c as usize;
             let r = g.receiver[c];
@@ -1102,7 +1211,15 @@ pub(crate) fn vector_rivers(
             }
         }
     }
-    let pruned_cells = prune_short_courses(&mut river, &still, &g.receiver, &g.accumulation, n, cell, s.min_river_length);
+    let pruned_cells = prune_short_courses(
+        &mut river,
+        &still,
+        &g.receiver,
+        &g.accumulation,
+        n,
+        cell,
+        s.min_river_length,
+    );
     let mut main = vec![-1; total];
     for c in 0..total {
         let r = g.receiver[c];
@@ -1139,13 +1256,19 @@ pub(crate) fn vector_rivers(
         let mut end = -1;
         loop {
             // Public Rust callers need the same bounded traversal as wire callers.
-            if cells.len() >= total { break; }
+            if cells.len() >= total {
+                break;
+            }
             let last = *cells.last().unwrap();
             let r = g.receiver[last];
             if r < 0 {
                 break;
             }
             let at = r as usize;
+            if authored_join == Some(at) {
+                end = r;
+                break;
+            }
             if (river[at] != 0 && main[at] == last as i32) || (river[at] == 0 && still[at] == 0) {
                 cells.push(at);
                 stream_of[at] = id as i32;
@@ -1166,7 +1289,11 @@ pub(crate) fn vector_rivers(
         }
     }
     // Take confluences from the receiver network before tracing can smooth or shorten a line.
-    let junctions: HashSet<usize> = streams.iter().filter(|s| s.parent >= 0).map(|s| s.end as usize).collect();
+    let junctions: HashSet<usize> = streams
+        .iter()
+        .filter(|s| s.parent >= 0)
+        .map(|s| s.end as usize)
+        .collect();
     let ctx = Context {
         h,
         field,
@@ -1209,7 +1336,11 @@ pub(crate) fn vector_rivers(
                 / cell.max(arc[j1] - arc[j0]);
             let filled_depression = g.filled[c] as f64 - height[c] as f64 > 0.01;
             flat[c] = u8::from(filled_depression || gradient < flat_gradient);
-            let share = if flat[c] != 0 { 1.0 } else { sinuosity_share(gradient, flat_gradient) };
+            let share = if flat[c] != 0 {
+                1.0
+            } else {
+                sinuosity_share(gradient, flat_gradient)
+            };
             let size = (0.4 + 0.15 * (g.accumulation[c] as f64 / threshold).log2()).clamp(0.4, 1.0);
             sinuosity[c] = (1.0 + (s.sinuosity - 1.0) * share * size) as f32;
             if s.braiding > 0.0 && !filled_depression && g.accumulation[c] as f64 >= 4.0 * threshold
@@ -1333,7 +1464,7 @@ pub(crate) fn vector_rivers(
             Vec::new(),
         );
         for &c in &cells {
-            let (x, y) = ctx.centre(c);
+            let (x, y) = controls.get(&c).copied().unwrap_or_else(|| ctx.centre(c));
             let on_bed = bed.contains(&c);
             xs.push(x);
             ys.push(y);
@@ -1456,15 +1587,39 @@ pub(crate) fn vector_rivers(
         let level_at = |u| lerp(&level, u);
         let (mut px, mut py, du, node_of) = source_curve(&xs, &ys, cell / 3.0);
         let nodes = px.len();
-        let limit: Vec<f64> = (0..nodes)
-            .map(|k| (level_at(du[k]) + 0.3).max(ctx.terrain(px[k], py[k])))
-            .collect();
-        let shore = if stream.end >= 0 && still[stream.end as usize] != 0 {
-            node_of[count.saturating_sub(3)]
-        } else {
-            nodes
-        };
-        thalweg(&mut px, &mut py, &limit, &ctx, shore, cell / 4.0, 60);
+        // An authored tributary already has a checked D8 route to its receiver.
+        // Searching laterally for lower ground can pull it into the host valley
+        // upstream of the selected junction. Keep the smoothed source curve there.
+        if authored_join.is_none() {
+            let limit: Vec<f64> = (0..nodes)
+                .map(|k| (level_at(du[k]) + 0.3).max(ctx.terrain(px[k], py[k])))
+                .collect();
+            let shore = if stream.end >= 0 && still[stream.end as usize] != 0 {
+                node_of[count.saturating_sub(3)]
+            } else {
+                nodes
+            };
+            thalweg(&mut px, &mut py, &limit, &ctx, shore, cell / 4.0, 60);
+        }
+        if !controls.is_empty() {
+            // Keep authored metres before joining tributaries and carving the valley.
+            for (i, &c) in cells.iter().enumerate() {
+                if !controls.contains_key(&c) {
+                    continue;
+                }
+                local[i] = 1.0;
+                braid[i] = 0;
+                px[node_of[i]] = xs[i];
+                py[node_of[i]] = ys[i];
+                if i + 1 < cells.len() && controls.contains_key(&cells[i + 1]) {
+                    for k in node_of[i] + 1..node_of[i + 1] {
+                        let t = (du[k] - i as f64).clamp(0.0, 1.0);
+                        px[k] = xs[i] + t * (xs[i + 1] - xs[i]);
+                        py[k] = ys[i] + t * (ys[i + 1] - ys[i]);
+                    }
+                }
+            }
+        }
         let mut arc = vec![0.0; count];
         for i in 1..count {
             arc[i] = arc[i - 1] + (xs[i] - xs[i - 1]).hypot(ys[i] - ys[i - 1])
@@ -1738,7 +1893,14 @@ pub(crate) fn vector_rivers(
         unfold(&mut out, &mut [&mut us, &mut kind, &mut lv]);
         despike(&mut out, &mut [&mut us, &mut kind, &mut lv]);
         uncross(&mut out, cell, &mut [&mut us, &mut kind, &mut lv]);
-        relax(&mut out, &lv, &ctx, 0.3);
+        relax(&mut out, &lv, &ctx, 0.3, |i| {
+            let u = us[i];
+            !controls.is_empty()
+                && u.fract() == 0.0
+                && cells
+                    .get(u as usize)
+                    .is_some_and(|c| controls.contains_key(c))
+        });
         uncross(&mut out, cell, &mut [&mut us, &mut kind, &mut lv]);
         if stream.end >= 0 && still[stream.end as usize] != 0 && joins < 0 {
             let (wx, wy) = ctx.centre(*cells.last().unwrap());
@@ -1772,6 +1934,31 @@ pub(crate) fn vector_rivers(
                 us.push(u);
                 kind.push(kd);
                 lv.push(z)
+            }
+        }
+        if let Some(target) = authored_join {
+            let (x, y) = (out[out.len() - 2], out[out.len() - 1]);
+            if stream.end != target as i32
+                || ctx.wet(x, y, None)
+                || !controls
+                    .get(&target)
+                    .is_some_and(|&(tx, ty)| (x - tx).hypot(y - ty) < 1e-5)
+            {
+                continue;
+            }
+        } else if authored.is_some() {
+            let (x, y) = (out[out.len() - 2], out[out.len() - 1]);
+            let destination = stream.end;
+            // Smoothed lake shores can pass through the dry cell beside a lake cell.
+            let on_destination = destination >= 0
+                && ctx.at(x, y).is_some_and(|c| {
+                    let target = body[destination as usize];
+                    target >= 0
+                        && (body[c] == target
+                            || (body[c] < 0 && neighbours(c, n).any(|(nb, _)| body[nb] == target)))
+                });
+            if !on_destination || !ctx.wet(x, y, None) {
+                continue;
             }
         }
         if stream.end < 0 && joins < 0 {
@@ -1851,6 +2038,7 @@ pub(crate) fn vector_rivers(
         widest = widest.max(channel_width(*line_area.last().unwrap(), s.width_scale));
         traced.add(&out, id);
         lines[id] = Some(Line {
+            authored_join: None,
             reach_cells: stream.reach_cells(&junctions),
             points: out,
             area: line_area,
@@ -1868,7 +2056,10 @@ pub(crate) fn vector_rivers(
     } else {
         threshold
     };
-    let lake_fed: Vec<bool> = streams.iter().map(|stream| lake_donor[stream.cells[0]] >= 0).collect();
+    let lake_fed: Vec<bool> = streams
+        .iter()
+        .map(|stream| lake_donor[stream.cells[0]] >= 0)
+        .collect();
     drop_short_leaves(&mut lines, &lake_fed, s.min_river_length);
     let mut keep = select_rivers(&mut lines, &lake_fed, threshold, low_area, s.density);
     // A course without a line (dropped, or absorbed by the course beside it) leaves no oxbow nor braid behind.
@@ -1959,7 +2150,11 @@ pub(crate) fn vector_rivers(
         network.lake_links.push(link)
     }
     // No oxbow unless asked: a cut-off removes the loop and leaves dry ground.
-    network.oxbows = if s.oxbows > 0.0 { clear_oxbows(&ctx, s, &traced, oxbows) } else { Vec::new() };
+    network.oxbows = if s.oxbows > 0.0 {
+        clear_oxbows(&ctx, s, &traced, oxbows)
+    } else {
+        Vec::new()
+    };
     network.braids = braids
         .into_iter()
         .filter(|line| {
@@ -1992,8 +2187,16 @@ mod short_course_tests {
 
     #[test]
     fn physical_reach_anchors_follow_receiver_order_through_junctions() {
-        let trunk = super::Stream { cells: vec![20, 15, 16, 11, 6], end: -1, parent: -1 };
-        let tributary = super::Stream { cells: vec![3, 7], end: 11, parent: 0 };
+        let trunk = super::Stream {
+            cells: vec![20, 15, 16, 11, 6],
+            end: -1,
+            parent: -1,
+        };
+        let tributary = super::Stream {
+            cells: vec![3, 7],
+            end: 11,
+            parent: 0,
+        };
         let junctions = [11, 15, 6].into_iter().collect();
         assert_eq!(trunk.reach_cells(&junctions), [20, 15, 11, 6]);
         assert_eq!(tributary.reach_cells(&junctions), [3, 11]);
@@ -2004,12 +2207,30 @@ mod short_course_tests {
     /// 500 m tributary (3); a 200 m stem (4) takes only a 60 m stub (5); a 100 m lake outflow (6) joins the stem.
     #[test]
     fn short_traced_courses_without_tributaries_are_dropped() {
-        let course = |length: f64, joins: i32| Some(Line { points: vec![0.0, 0.0, length, 0.0], joins: Some(joins), ..Line::default() });
-        let mut lines = vec![course(600.0, -1), course(50.0, 0), course(300.0, 0), course(500.0, 2), course(200.0, -1), course(60.0, 4), course(100.0, 0)];
+        let course = |length: f64, joins: i32| {
+            Some(Line {
+                points: vec![0.0, 0.0, length, 0.0],
+                joins: Some(joins),
+                ..Line::default()
+            })
+        };
+        let mut lines = vec![
+            course(600.0, -1),
+            course(50.0, 0),
+            course(300.0, 0),
+            course(500.0, 2),
+            course(200.0, -1),
+            course(60.0, 4),
+            course(100.0, 0),
+        ];
         let lake_fed = [false, false, false, false, false, false, true];
         let dropped = drop_short_leaves(&mut lines, &lake_fed, 400.0);
         let kept: Vec<bool> = lines.iter().map(Option::is_some).collect();
-        assert_eq!(kept, [true, false, true, true, false, false, true], "stub, short stem and its stub dropped");
+        assert_eq!(
+            kept,
+            [true, false, true, true, false, false, true],
+            "stub, short stem and its stub dropped"
+        );
         assert_eq!(dropped, 3);
     }
 
@@ -2018,7 +2239,12 @@ mod short_course_tests {
         let (n, cell) = (10_usize, 40.0);
         let id = |x: usize, y: usize| y * n + x;
         let total = n * n;
-        let (mut river, mut still, mut receiver, mut acc) = (vec![0_u8; total], vec![0_u8; total], vec![-1_i32; total], vec![0_f32; total]);
+        let (mut river, mut still, mut receiver, mut acc) = (
+            vec![0_u8; total],
+            vec![0_u8; total],
+            vec![-1_i32; total],
+            vec![0_f32; total],
+        );
         let mut flow = |path: &[(usize, usize)], base: f32, river: &mut Vec<u8>| {
             for (k, w) in path.windows(2).enumerate() {
                 let (a, b) = (id(w[0].0, w[0].1), id(w[1].0, w[1].1));
@@ -2032,7 +2258,11 @@ mod short_course_tests {
         }
         still[id(9, 5)] = 1;
         // Main stem along row 5 into the sea at (9, 5).
-        flow(&(1..=9).map(|x| (x, 5)).collect::<Vec<_>>(), 100.0, &mut river);
+        flow(
+            &(1..=9).map(|x| (x, 5)).collect::<Vec<_>>(),
+            100.0,
+            &mut river,
+        );
         // Short tributary (120 m) joining at (4, 5); long tributary (160 m) joining at (7, 5).
         flow(&[(4, 2), (4, 3), (4, 4), (4, 5)], 5.0, &mut river);
         flow(&[(7, 1), (7, 2), (7, 3), (7, 4), (7, 5)], 5.0, &mut river);
@@ -2041,12 +2271,29 @@ mod short_course_tests {
         let mut higher_minimum = river.clone();
         prune_short_courses(&mut higher_minimum, &still, &receiver, &acc, n, cell, 200.0);
         prune_short_courses(&mut river, &still, &receiver, &acc, n, cell, 150.0);
-        assert!((1..=8).all(|x| river[id(x, 5)] != 0), "main stem kept from its source");
-        assert!((2..=4).all(|y| river[id(4, y)] == 0), "short tributary dropped");
+        assert!(
+            (1..=8).all(|x| river[id(x, 5)] != 0),
+            "main stem kept from its source"
+        );
+        assert!(
+            (2..=4).all(|y| river[id(4, y)] == 0),
+            "short tributary dropped"
+        );
         assert!((1..=4).all(|y| river[id(7, y)] != 0), "long tributary kept");
-        assert!((1..=4).all(|y| higher_minimum[id(7, y)] == 0), "raising the minimum drops the 160 m tributary");
-        assert!((1..=8).all(|x| higher_minimum[id(x, 5)] != 0), "higher minimum keeps the 320 m main stem");
-        assert!([(1, 8), (2, 8), (3, 8)].iter().all(|&(x, y)| river[id(x, y)] == 0), "short rill dropped");
+        assert!(
+            (1..=4).all(|y| higher_minimum[id(7, y)] == 0),
+            "raising the minimum drops the 160 m tributary"
+        );
+        assert!(
+            (1..=8).all(|x| higher_minimum[id(x, 5)] != 0),
+            "higher minimum keeps the 320 m main stem"
+        );
+        assert!(
+            [(1, 8), (2, 8), (3, 8)]
+                .iter()
+                .all(|&(x, y)| river[id(x, y)] == 0),
+            "short rill dropped"
+        );
     }
 
     #[test]
@@ -2054,7 +2301,12 @@ mod short_course_tests {
         let (n, cell) = (10_usize, 40.0);
         let id = |x: usize, y: usize| y * n + x;
         let total = n * n;
-        let (mut river, mut still, mut receiver, mut acc) = (vec![0_u8; total], vec![0_u8; total], vec![-1_i32; total], vec![0_f32; total]);
+        let (mut river, mut still, mut receiver, mut acc) = (
+            vec![0_u8; total],
+            vec![0_u8; total],
+            vec![-1_i32; total],
+            vec![0_f32; total],
+        );
         let mut flow = |path: &[(usize, usize)], base: f32, river: &mut Vec<u8>| {
             for (k, w) in path.windows(2).enumerate() {
                 let (a, b) = (id(w[0].0, w[0].1), id(w[1].0, w[1].1));
@@ -2066,10 +2318,17 @@ mod short_course_tests {
         still[id(9, 2)] = 1;
         // A 240 m tributary along row 2 meets, at (7, 2), a wetter source only 120 m from the sea: the source is
         // the lead donor, but the stretch below the confluence carries the tributary on to the sea.
-        flow(&(1..=7).map(|x| (x, 2)).collect::<Vec<_>>(), 5.0, &mut river);
+        flow(
+            &(1..=7).map(|x| (x, 2)).collect::<Vec<_>>(),
+            5.0,
+            &mut river,
+        );
         flow(&[(7, 1), (7, 2), (8, 2), (9, 2)], 100.0, &mut river);
         prune_short_courses(&mut river, &still, &receiver, &acc, n, cell, 0.0);
-        assert!((1..=8).all(|x| river[id(x, 2)] != 0), "tributary kept down to the sea");
+        assert!(
+            (1..=8).all(|x| river[id(x, 2)] != 0),
+            "tributary kept down to the sea"
+        );
         assert_eq!(river[id(7, 1)], 0, "short lead source dropped");
     }
 }

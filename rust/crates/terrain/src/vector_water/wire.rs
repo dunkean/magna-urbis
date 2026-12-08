@@ -8,6 +8,10 @@ struct Input {
     discharge_scale: Option<f64>,
     confluence_angle: Option<f64>,
     operation: String,
+    #[serde(default)]
+    river_edits: Vec<reroute::Edit>,
+    #[serde(default)]
+    river_creations: Vec<course::Intent>,
     n: usize,
     width: f64,
     settings: Option<Settings>,
@@ -275,7 +279,7 @@ pub fn request_with_clock(body: &[u8], now: &dyn Fn() -> f64) -> Result<Vec<u8>,
     }
     let mut out = Output::new();
     match input.operation.as_str() {
-        "condition" | "chain" => {
+        "condition" | "chain" | "reroute" => {
             let s = input
                 .conditioning
                 .as_ref()
@@ -283,22 +287,47 @@ pub fn request_with_clock(body: &[u8], now: &dyn Fn() -> f64) -> Result<Vec<u8>,
             validate_conditioning(s)?;
             let stats = input.stats.unwrap_or(true);
             let conditioning_started = now();
-            let chain = input.operation == "chain";
+            let chain = input.operation != "condition";
             let drainage = chain || input.drainage.unwrap_or(stats);
             let accumulate = !chain || !input.settings.as_ref().is_some_and(|s| s.balance);
-            if input.operation == "chain" {
+            if chain {
                 // The V2 chain: undulations, conditioning, water, then the beds of the final courses.
                 let settings = input.settings.as_ref().ok_or("Missing water settings")?;
                 let climate = input.climate.ok_or("Missing climate")?;
                 validate_settings(settings, climate)?;
-                let (result, water, ms) =
-                    condition_and_water_timed(&height, n, input.width, s, settings, climate, input.seed.as_deref().unwrap_or(""), stats, now);
+                let edits = &input.river_edits;
+                let creations = &input.river_creations;
+                let authored = edits.len() + creations.len();
+                if (input.operation == "reroute") == (authored == 0) || authored > 64 {
+                    return Err("Invalid river edit count".into());
+                }
+                let (result, water, ms) = conditioned_edits(
+                    &height,
+                    n,
+                    input.width,
+                    s,
+                    settings,
+                    climate,
+                    input.seed.as_deref().unwrap_or(""),
+                    stats,
+                    now,
+                    edits,
+                    creations,
+                )?;
                 out.meta["conditioning"] = json!({"before":result.before,"after":result.after,"breaches":result.breaches,"steps":result.steps,"ms":ms});
                 out.f32("height", &result.height);
                 out.f32("delta", &result.delta);
                 write_water(&mut out, &water, settings)
             } else {
-                let result = conditioning::condition_options(&height, n, input.width, s, stats, drainage, accumulate);
+                let result = conditioning::condition_options(
+                    &height,
+                    n,
+                    input.width,
+                    s,
+                    stats,
+                    drainage,
+                    accumulate,
+                );
                 out.meta["conditioning"] = json!({"before":result.before,"after":result.after,"breaches":result.breaches,"steps":result.steps,"ms":now()-conditioning_started});
                 out.f32("height", &result.height);
                 out.f32("delta", &result.delta);
@@ -389,8 +418,18 @@ pub fn request_with_clock(body: &[u8], now: &dyn Fn() -> f64) -> Result<Vec<u8>,
                 },
             };
             let s = input.settings.as_ref().ok_or("Missing water settings")?;
-            validate_settings(s, input.climate.unwrap_or(Climate { temperature: 11.0, precipitation: 800.0 }))?;
-            if [input.aridity, input.discharge_scale, input.confluence_angle].into_iter().flatten().any(|v| !v.is_finite()) {
+            validate_settings(
+                s,
+                input.climate.unwrap_or(Climate {
+                    temperature: 11.0,
+                    precipitation: 800.0,
+                }),
+            )?;
+            if [input.aridity, input.discharge_scale, input.confluence_angle]
+                .into_iter()
+                .flatten()
+                .any(|v| !v.is_finite())
+            {
                 return Err("Invalid river settings".into());
             }
             if input.operation == "rivers" {
@@ -478,9 +517,19 @@ pub fn request_with_clock(body: &[u8], now: &dyn Fn() -> f64) -> Result<Vec<u8>,
     out.finish()
 }
 fn validate_conditioning(s: &Conditioning) -> Result<(), String> {
-    if ![s.strength, s.max_depth, s.max_length, s.lakes, s.lake_area, s.lake_depth, s.lake_coverage, s.max_lake_area, s.undulation]
-        .iter()
-        .all(|v| v.is_finite())
+    if ![
+        s.strength,
+        s.max_depth,
+        s.max_length,
+        s.lakes,
+        s.lake_area,
+        s.lake_depth,
+        s.lake_coverage,
+        s.max_lake_area,
+        s.undulation,
+    ]
+    .iter()
+    .all(|v| v.is_finite())
         || !["none", "erosion", "breach", "both"].contains(&s.mode.as_str())
         || !["", "valley", "step"].contains(&s.banks.as_str())
     {
@@ -559,6 +608,7 @@ mod tests {
             joins: Some(-1),
             outlet: Some(4095),
             reach_cells: vec![7, 32, 4095],
+            authored_join: None,
             threads: Some(vec![1.0, 2.0]),
         };
         let network = rivers::Network {

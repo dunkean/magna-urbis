@@ -24,7 +24,30 @@ export interface VectorWaterSettings {
   deltas: boolean;
 }
 
+/** One stretch between consecutive physical anchors (source, tributary junctions, outlet). */
+export interface RiverWaypointEdit {
+  reachCells: number[];
+  reachIndex: number;
+  waypoints: { x: number; y: number }[];
+}
+export interface RiverCreation {
+  sourceCell: number;
+  terminalCell: number;
+  /** Stable physical source of the receiving primary river at a confluence. */
+  receiverSourceCell?: number;
+}
+export interface RiverEditSource {
+  /** Original, unconditioned metre grid. Every edit restores this surface before rebuilding the beds. */
+  height: Float32Array;
+  conditioning: import('./reliefConditioning').ConditioningSettings;
+  settings: VectorWaterSettings;
+  climate: import('./waterBalance').ClimateInput;
+  seed: string;
+  edits: RiverWaypointEdit[];
+  creations?: RiverCreation[];
+}
 export interface VectorWater {
+  editSource?: RiverEditSource;
   /** Shore coefficients and signed distance, computed once in Rust. */
   lakeField: LakeField;
   hydro: SimpleHydrology;

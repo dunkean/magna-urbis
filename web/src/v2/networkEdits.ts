@@ -89,6 +89,16 @@ export function samePath(a: Polyline | undefined, b: Polyline | undefined): bool
   for (let i = 0; i < a.length; i++) if (!samePoint(a[i], b[i])) return false;
   return true;
 }
+export function networkLabelIndex(world: World, entry: NameEntry): number {
+  if (!entry.entityKey || (entry.kind !== 'road' && entry.kind !== 'river')) return -1;
+  const features = entry.kind === 'road' ? (world.roads ?? []) : world.terrain.rivers;
+  const index = features.findIndex(feature => feature.nameKey === entry.entityKey);
+  if (index >= 0 || !entry.id.startsWith('osm:')) return index;
+  // Earlier OSM projects saved the labelled path, but omitted the key from the feature.
+  const path = world.names?.osmLabelOriginals?.[entry.id]?.path ?? entry.path;
+  return path ? features.findIndex(feature => samePath(feature.path, path)) : -1;
+}
+
 const pathMid = (path: Polyline): Vec2 => {
   const total = polylineLength(path);
   let acc = 0;
@@ -480,6 +490,7 @@ function writeRoad(d: Draft, index: number, rawPath: Polyline, options: RoadEdit
     width,
     ...((options.editorSource ?? old?.editorSource) ? { editorSource: options.editorSource ?? old?.editorSource } : {}),
     ...(!d.output && cls !== classOfKind(roadKindOf(cls)) ? { editorClass: cls } : {}),
+    ...(old?.nameKey ? { nameKey: old.nameKey } : {}),
     ...(old?.editorId ? { editorId: old.editorId } : {}),
     ...(old?.urban ? { urban: old.urban } : {}),
     ...((options.routingVariant ?? old?.routingVariant) !== undefined ? { routingVariant: options.routingVariant ?? old?.routingVariant } : {}),
@@ -509,7 +520,7 @@ function removeRoad(d: Draft, index: number): void {
   d.changes.push({ old: old.path });
 }
 const NODE_REACH = 40;
-function commit(d: Draft, extra: { terrain?: TerrainLayer; site?: World['site'] } = {}): World {
+function commit(d: Draft): World {
   const world = d.world,
     debug = { ...world.debug };
   let base = d.baseBridges;
@@ -554,7 +565,7 @@ function commit(d: Draft, extra: { terrain?: TerrainLayer; site?: World['site'] 
         .flatMap(key => town[key])
     : [];
   debug.v2BaseBridges = base;
-  const next: World = { ...world, ...extra, roads: d.roads, bridges: [...base, ...townBridges], debug, stats: { ...world.stats, 'v2.regionalRoads': d.roads.length, 'v2.baseBridges': base.length } };
+  const next: World = { ...world, roads: d.roads, bridges: [...base, ...townBridges], debug, stats: { ...world.stats, 'v2.regionalRoads': d.roads.length, 'v2.baseBridges': base.length } };
   if (world.landuse && d.changes.length) {
     // A new land-use object re-derives the forest room from the edited roads; retained corridors follow the edit.
     const corridors = world.landuse.forestCorridors;
@@ -565,14 +576,23 @@ function commit(d: Draft, extra: { terrain?: TerrainLayer; site?: World['site'] 
   }
   if (world.names) {
     let names = false;
+    const originals = world.names.osmLabelOriginals && { ...world.names.osmLabelOriginals };
     const entries = world.names.entries.flatMap((entry): NameEntry[] => {
-      if (entry.kind !== 'road' || !entry.path) return [entry];
-      const change = d.changes.find(c => c.old && samePath(c.old, entry.path));
+      const original = originals?.[entry.id];
+      const path = original?.path ?? entry.path;
+      if (entry.kind !== 'road' || !path) return [entry];
+      const change = d.changes.find(c => c.old && samePath(c.old, path));
       if (!change) return [entry];
       names = true;
-      return change.next ? [{ ...entry, path: change.next.path, anchor: pathMid(change.next.path) }] : [];
+      if (!change.next) {
+        if (originals) delete originals[entry.id];
+        return [];
+      }
+      const placement = { path: change.next.path, anchor: pathMid(change.next.path) };
+      if (original && originals) originals[entry.id] = { ...original, ...placement };
+      return entry.path ? [{ ...entry, ...placement }] : [entry];
     });
-    if (names) next.names = { ...world.names, entries };
+    if (names) next.names = { ...world.names, entries, osmLabelOriginals: originals };
   }
   return next;
 }
@@ -880,7 +900,7 @@ function nativeAfter(native: TerrainData, removal: NativeRemoval): TerrainData {
       ...(n.lakeLinks ? { lakeLinks: n.lakeLinks.filter(keep) } : {}),
       lengthKm: Math.max(0, n.lengthKm - km),
     };
-    return { ...native, water: { ...native.water!, rivers: network, editedNetwork: true } };
+    return { ...native, water: { ...native.water!, rivers: network, editedNetwork: true, editSource: undefined } };
   }
   const h = removal.data,
     rows = h.riverOffsets.length - 1;
@@ -991,6 +1011,48 @@ function stillWet(terrain: TerrainLayer, cleared: Uint8Array, path: Polyline): b
   }
   return !touched;
 }
+/** Re-evaluate the road alignments in place against the new banks. */
+export function refreshRiverCrossings(world: World, terrain: NativeTerrainLayer): World {
+  const water = terrain.v2NativeTerrain!.water!;
+  const clearance = drawnRiverClearance(water);
+  const crossings = (path: Polyline, cls: RoadClass) => snapRoadCrossings([{ path, class: cls, crossings: roadCrossings(terrain, path, cls) }], clearance, 1.5 * terrain.height.cell).flatMap(segment => segment.crossings);
+  const source = regionOf(world);
+  const regional = source?.roads;
+  const debug = { ...world.debug };
+  let base: Bridge[];
+  if (regional) {
+    const segments = regional.segments.map(s => ({ ...s, crossings: crossings(s.path, s.class), grade: roadGrade(terrain, s.path) }));
+    debug.v2RustRegion = { ...source, roads: { ...regional, segments } };
+    base = segments.flatMap(bridgesOf);
+  } else {
+    base = (world.roads ?? []).filter(r => !r.urban).flatMap(r => bridgesOf({ width: r.width, crossings: crossings(r.path, r.editorClass ?? classOfKind(r.kind)) }));
+  }
+  const oldTowns = debug.v2TownBridges as Record<string, Bridge[]> | undefined;
+  const townBridges: Record<string, Bridge[]> = {};
+  const beforeWater = (world.terrain as NativeTerrainLayer).v2NativeTerrain?.water;
+  const beforeClearance = beforeWater && drawnRiverClearance(beforeWater);
+  const changed = terrain.water.map((v, i) => (v !== world.terrain.water[i] ? 1 : 0));
+  const snapshots = debug.v2RustCities as Record<string, import('./rustUrban').RustTownSnapshot> | undefined;
+  const townKeys = new Set([...Object.keys(oldTowns ?? {}), ...Object.keys(snapshots ?? {}), ...(world.settlements ?? []).map(s => s.key)]);
+  for (const key of townKeys) {
+    const retained = oldTowns?.[key] ?? [];
+    const group = retained.filter(b => {
+      if (!stillWet(terrain, changed, [b.a, b.b])) return false;
+      const mid = { x: (b.a.x + b.b.x) / 2, y: (b.a.y + b.b.y) / 2 };
+      return !beforeClearance || beforeClearance(mid.x, mid.y) > 0 || clearance(mid.x, mid.y) <= 0;
+    });
+    const layouts = snapshots?.[key]?.layouts;
+    const streets = layouts?.flatMap(layout => layout.streets.map(s => ({ path: s.path, width: s.widths.reduce((a, b) => a + b, 0) / Math.max(1, s.widths.length), rank: s.rank }))) ?? world.settlements?.find(s => s.key === key)?.urban?.streets ?? [];
+    for (const s of streets) {
+      if (s.path.length < 2) continue;
+      const added = bridgesOf({ width: s.width, crossings: crossings(s.path, s.rank < 2 ? 'main' : 'local') });
+      for (const b of added) if (![...base, ...group].some(existing => ownsBridge([b.a, b.b], b.width, existing, terrain.height.cell))) group.push(b);
+    }
+    townBridges[key] = group;
+  }
+  return { ...world, terrain, debug: { ...debug, v2BaseBridges: base, v2TownBridges: townBridges }, bridges: [...base, ...Object.values(townBridges).flat()], stats: { ...world.stats, 'v2.baseBridges': base.length } };
+}
+
 export interface RiverDeletionResult {
   world: World;
   plan: RiverDeletionPlan;
@@ -1035,10 +1097,30 @@ export function addRiver(world: World, points: Polyline, width: number): World {
   else {
     const empty = new Uint8Array(water.length);
     vector = {
-      hydro: { n: w, width: world.mapSize, cellArea: cell * cell, height: source.height.data, filled: source.filled, receiver: source.receiver, accumulation: new Float32Array(water.length), order: new Int32Array(0), basin: new Int32Array(water.length).fill(-1), sea: Uint8Array.from(source.water, kind => Number(kind === 1)), outlets: 0, ms: 0 },
+      hydro: {
+        n: w,
+        width: world.mapSize,
+        cellArea: cell * cell,
+        height: source.height.data,
+        filled: source.filled,
+        receiver: source.receiver,
+        accumulation: new Float32Array(water.length),
+        order: new Int32Array(0),
+        basin: new Int32Array(water.length).fill(-1),
+        sea: Uint8Array.from(source.water, kind => Number(kind === 1)),
+        outlets: 0,
+        ms: 0,
+      },
       lakeField: { n: 1, values: new Float32Array([-4]), distance: new Float32Array([-4]) },
-      lake: empty, lakes: 0, closedLakes: 0, lakeAreaKm2: 0, riverCells: 0,
-      metrics: { order: 1 }, runoff: { r0: 0, e0: 0, aridity: 0 }, hydrologyMs: 0, balanceMs: 0,
+      lake: empty,
+      lakes: 0,
+      closedLakes: 0,
+      lakeAreaKm2: 0,
+      riverCells: 0,
+      metrics: { order: 1 },
+      runoff: { r0: 0, e0: 0, aridity: 0 },
+      hydrologyMs: 0,
+      balanceMs: 0,
     };
   }
   const rivers = { ...network, rivers: [...network.rivers, line], lengthKm: network.lengthKm + polylineLength(path) / 1000 };
@@ -1119,28 +1201,47 @@ export function deleteRiver(world: World, index: number, options: RiverDeletionO
   }
   const site = siteAfter(world.site, terrain, cleared);
   // Roads keep every crossing that still spans water; bridges over the deleted river go.
-  const d = draft({ ...world, terrain });
   const droppedBridges: Bridge[] = [];
-  if (d.output)
-    d.output.segments = d.output.segments.map(segment => {
+  const debug = { ...world.debug },
+    region = regionOf(world),
+    regional = region?.roads;
+  const keepBridge = (bridge: Bridge): boolean => {
+    if (stillWet(terrain, cleared, [bridge.a, bridge.b])) return true;
+    droppedBridges.push(bridge);
+    return false;
+  };
+  let base: Bridge[] | undefined;
+  if (regional) {
+    const segments = regional.segments.map(segment => {
       const crossings = segment.crossings.filter(c => stillWet(terrain, cleared, c.path));
       if (crossings.length === segment.crossings.length) return segment;
-      droppedBridges.push(...bridgesOf(segment).filter(b => !bridgesOf({ crossings, width: segment.width }).some(k => samePoint(k.a, b.a) && samePoint(k.b, b.b))));
-      return { ...segment, crossings };
+      const next = { ...segment, crossings };
+      const retained = bridgesOf(next);
+      droppedBridges.push(...bridgesOf(segment).filter(b => !retained.some(k => samePoint(k.a, b.a) && samePoint(k.b, b.b))));
+      return next;
     });
-  else d.baseBridges = d.baseBridges.filter(b => stillWet(terrain, cleared, [b.a, b.b]) || !droppedBridges.push(b));
-  const debug = { ...world.debug },
-    town = debug.v2TownBridges as Record<string, Bridge[]> | undefined;
-  if (town) debug.v2TownBridges = Object.fromEntries(Object.entries(town).map(([key, list]) => [key, list.filter(b => stillWet(terrain, cleared, [b.a, b.b]) || !droppedBridges.push(b))]));
-  d.world = { ...world, terrain, debug };
-  const next = commit(d, { terrain, site });
-  next.stats[WATER_EDIT_REVISION] = Number(world.stats[WATER_EDIT_REVISION] ?? 0) + 1;
+    if (segments.some((segment, i) => segment !== regional.segments[i])) debug.v2RustRegion = { ...region, roads: { ...regional, segments } };
+    if (alignedOutput(world)) base = segments.flatMap(bridgesOf);
+  }
+  base ??= ((debug.v2BaseBridges as Bridge[] | undefined) ?? world.bridges ?? []).filter(keepBridge);
+  debug.v2BaseBridges = base;
+  const town = debug.v2TownBridges as Record<string, Bridge[]> | undefined;
+  const bridges = [...base];
+  if (town) {
+    const townBridges: Record<string, Bridge[]> = {};
+    for (const key of Object.keys(town).sort()) {
+      townBridges[key] = town[key].filter(keepBridge);
+      bridges.push(...townBridges[key]);
+    }
+    debug.v2TownBridges = townBridges;
+  }
+  const next: World = { ...world, terrain, site, debug, bridges, stats: { ...world.stats, 'v2.baseBridges': base.length, [WATER_EDIT_REVISION]: Number(world.stats[WATER_EDIT_REVISION] ?? 0) + 1 } };
   if (world.names) {
     const deleted = plan.rivers.map(i => source.rivers[i].path);
-    const entries = (next.names ?? world.names).entries.filter(
+    const entries = world.names.entries.filter(
       entry => !(entry.kind === 'river' && entry.path && deleted.some(path => samePath(path, entry.path))) && !(entry.kind === 'bridge' && droppedBridges.some(b => dist(entry.anchor, { x: (b.a.x + b.b.x) / 2, y: (b.a.y + b.b.y) / 2 }) <= b.width + 30)),
     );
-    next.names = { ...(next.names ?? world.names), entries };
+    next.names = { ...world.names, entries };
   }
   return { world: next, plan };
 }

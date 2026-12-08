@@ -3,7 +3,7 @@ import { nativeFetch } from './nativeAvailability';
 import { executionRuntime, type ExecutionRuntime } from '../../web/src/ui/executionProfile';
 import type { ConditioningResult, ConditioningSettings } from '../../web/src/ui/reliefConditioning';
 import type { SimpleHydrology, WaterSettings, WaterBodies } from '../../web/src/ui/simpleHydrology';
-import type { VectorWater, VectorWaterSettings } from '../../web/src/ui/vectorWater';
+import type { RiverCreation, RiverWaypointEdit, VectorWater, VectorWaterSettings } from '../../web/src/ui/vectorWater';
 import type { ClimateInput, WaterBalance } from '../../web/src/ui/waterBalance';
 import type { LakeField } from '../../web/src/ui/lakeGeometry';
 import type { RiverSettings, RiverNetwork, RiverLine } from '../../web/src/ui/riverVectors';
@@ -168,7 +168,67 @@ export async function conditionRelief(
 export async function conditionAndWater(height: Float32Array, n: number, width: number, conditioning: ConditioningSettings, settings: VectorWaterSettings, climate: ClimateInput, seed: string, runtime?: ExecutionRuntime) {
   const reply = await call({ operation: 'chain', n, width, conditioning, settings, climate, seed, stats: false }, [height], runtime);
   const conditionedHeight = reply.planes.height as Float32Array;
-  return { conditioning: { ...reply.meta.conditioning, census: false, height: conditionedHeight, delta: reply.planes.delta as Float32Array } as Omit<ConditioningResult, 'hydrology'> & { census: false }, water: water(reply, conditionedHeight) };
+  const result = water(reply, conditionedHeight);
+  if (settings.riverMode === 'vector' && result.rivers) {
+    result.editSource = { height, conditioning: { ...conditioning }, settings: { ...settings }, climate: { ...climate }, seed, edits: [] };
+  }
+  return { conditioning: { ...reply.meta.conditioning, census: false, height: conditionedHeight, delta: reply.planes.delta as Float32Array } as Omit<ConditioningResult, 'hydrology'> & { census: false }, water: result };
+}
+/** Reconstruct the native network from its original relief, preserving all other authored reaches.
+ * A rejected edit leaves every retained product and the saved control list unchanged. */
+export async function rerouteVectorRiver(current: VectorWater, edit: RiverWaypointEdit, runtime?: ExecutionRuntime): Promise<VectorWater> {
+  const source = current.editSource;
+  if (!source || !current.rivers || source.height.length !== current.hydro.n ** 2) throw new Error('This map has no editable river source.');
+  const sameReach = (a: RiverWaypointEdit) => a.reachIndex === edit.reachIndex && a.reachCells.length === edit.reachCells.length && a.reachCells.every((c, i) => c === edit.reachCells[i]);
+  if (!current.rivers.rivers.some(r => r.reachCells?.length === edit.reachCells.length && r.reachCells.every((c, i) => c === edit.reachCells[i]))) throw new Error('The selected river has changed.');
+  if (source.creations?.some(c => c.sourceCell === edit.reachCells[0])) throw new Error('This authored course follows its drainage valley.');
+  const saved = { reachIndex: edit.reachIndex, reachCells: [...edit.reachCells], waypoints: edit.waypoints.map(p => ({ ...p })) };
+  const edits = source.edits.some(sameReach) ? source.edits.map(e => (sameReach(e) ? saved : e)) : [...source.edits, saved];
+  return replayRiverEdits(current, edits, source.creations ?? [], runtime);
+}
+
+/** Promote real runoff from a dry cell to its first river, lake or sea receiver. The native engine
+ * validates drainage and clearance before the result can participate in an editor commit. */
+export async function createVectorRiver(current: VectorWater, intent: RiverCreation, runtime?: ExecutionRuntime): Promise<VectorWater> {
+  const source = current.editSource,
+    total = current.hydro.n ** 2;
+  if (!source || !current.rivers || source.height.length !== total) throw new Error('This map has no editable river source.');
+  const cells = [intent.sourceCell, intent.terminalCell];
+  if (intent.receiverSourceCell !== undefined) cells.push(intent.receiverSourceCell);
+  if (!cells.every(c => Number.isInteger(c) && c >= 0 && c < total)) throw new Error('Choose a source and an outlet inside this map.');
+  if (source.creations?.some(old => old.sourceCell === intent.sourceCell)) throw new Error('This source already has an authored river.');
+  const added = await replayRiverEdits(current, source.edits, [...(source.creations ?? []), { ...intent }], runtime);
+  const existing = current.rivers.rivers,
+    result = added.rivers!.rivers;
+  if (
+    result.length !== existing.length + 1 ||
+    existing.some((line, i) => {
+      const next = result[i];
+      return next.id !== line.id || next.joins !== line.joins || next.reachCells?.length !== line.reachCells?.length || line.reachCells?.some((c, k) => c !== next.reachCells?.[k]);
+    })
+  )
+    throw new Error('The new course would replace an existing river.');
+  return added;
+}
+
+async function replayRiverEdits(current: VectorWater, edits: RiverWaypointEdit[], creations: RiverCreation[], runtime?: ExecutionRuntime): Promise<VectorWater> {
+  const source = current.editSource!;
+  const reply = await call(
+    { operation: 'reroute', n: current.hydro.n, width: current.hydro.width, settings: source.settings, conditioning: source.conditioning, climate: source.climate, seed: source.seed, stats: false, riverEdits: edits, riverCreations: creations },
+    [source.height],
+    runtime,
+  );
+  const result = water(reply, reply.planes.height as Float32Array);
+  for (const c of creations) {
+    const lines = result.rivers?.rivers;
+    const river = lines?.find(r => r.reachCells?.length === 2 && r.reachCells[0] === c.sourceCell && r.reachCells[1] === c.terminalCell);
+    if (!river) throw new Error('The engine did not return the authored river.');
+    if (c.receiverSourceCell !== undefined) {
+      const parent = lines!.find(r => r.reachCells?.[0] === c.receiverSourceCell);
+      if (parent?.id === undefined || river.joins !== parent.id) throw new Error('The authored tributary has lost its receiving river.');
+    }
+  }
+  return { ...result, editedNetwork: true, editSource: { ...source, edits, ...(creations.length ? { creations } : {}) } };
 }
 export async function computeVectorWater(height: Float32Array, n: number, width: number, settings: VectorWaterSettings, climate: ClimateInput, seed: string, drainage?: SimpleHydrology, runtime?: ExecutionRuntime): Promise<VectorWater> {
   const reply = await call({ operation: 'water', n, width, settings, climate, seed, drainageOutlets: drainage?.outlets, drainageBasin: !!drainage?.basin.length }, [height, ...(drainage ? drainagePlanes(drainage) : [])], runtime);

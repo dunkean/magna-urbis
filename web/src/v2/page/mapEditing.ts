@@ -210,7 +210,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     },
   };
 
-  state.riverEditor = mountNetworkEditor({ ...networkHost, panel: riverEditorHost, tools: ['rivers', 'riverDraw'] });
+  state.riverEditor = mountNetworkEditor({ ...networkHost, panel: riverEditorHost, tools: ['rivers', 'riverDraw', 'addRiver'] });
 
   state.roadEditor = mountNetworkEditor({ ...networkHost, panel: $('#edit-roads'), tools: ['roads', 'draw'], prepareRoadEdit: (before, next) => prepareRoadEdit(state, actions, before, next) });
 

@@ -7,7 +7,7 @@ mod support;
 use super::*;
 use crate::rng::Rng;
 use geometry::*;
-pub(super) use network::vector_rivers;
+pub(super) use network::{vector_rivers, vector_rivers_with_controls};
 use serde::Serialize;
 use support::*;
 // Integer spatial bins and membership sets are queried in geometric order,
@@ -48,6 +48,10 @@ pub struct Line {
     /// Only primary stream lines have these anchors; side channels share the parent's id.
     #[serde(rename = "reachCells", skip_serializing_if = "Vec::is_empty")]
     pub reach_cells: Vec<usize>,
+    /// Retained primary line index, segment and interpolation at an authored confluence.
+    /// Only used while carving this network. The wire relationship is the stable stream ID in joins.
+    #[serde(skip)]
+    pub(super) authored_join: Option<(usize, usize, f64)>,
     pub points: Vec<f64>,
     pub area: Vec<f64>,
     pub level: Vec<f64>,
@@ -94,6 +98,54 @@ pub struct Network {
     #[serde(skip)]
     pub pruned_cells: usize,
 }
+/// Preserve an existing confluence when a bend farther up a tributary is edited. The
+/// retrace may meet the same receiving channel a few metres earlier in its outlet cell.
+pub(super) fn keep_confluence(
+    line: &mut Line,
+    old: &Line,
+    receiver: &Line,
+    cell: f64,
+) -> Result<(), String> {
+    let n = line.points.len();
+    let original = &old.points[old.points.len() - 2..];
+    if line.points[n - 2..] == *original {
+        return Ok(());
+    }
+    let (x, y) = (original[0], original[1]);
+    let (rx, ry) = nearest_on_line(&receiver.points, x, y);
+    if (rx - x).hypot(ry - y) > 1e-5
+        || (line.points[n - 2] - x).hypot(line.points[n - 1] - y) > cell
+    {
+        return Err("The route changes a source or tributary junction".into());
+    }
+    line.points[n - 2..].copy_from_slice(original);
+    if crosses_before_mouth(line, receiver, cell) {
+        return Err("The route changes a source or tributary junction".into());
+    }
+    // The retained outlet drains at its original level; the incision pass follows the
+    // corrected trace when it cuts the new bed.
+    if let (Some(dst), Some(src)) = (line.level.last_mut(), old.level.last()) {
+        *dst = *src;
+    }
+    Ok(())
+}
+
+/// A brook may touch its receiver only at its final snapped vertex.
+pub(super) fn crosses_before_mouth(brook: &Line, receiver: &Line, cell: f64) -> bool {
+    let mut index = SegmentIndex::new(4.0 * cell);
+    index.add(&receiver.points, 0);
+    brook
+        .points
+        .windows(4)
+        .step_by(2)
+        .enumerate()
+        .any(|(i, p)| {
+            let t = index.crossing(p[0], p[1], p[2], p[3]);
+            index.nearest(p[0], p[1], 1e-5).is_some()
+                || (t <= 1.0 && (2 * i + 4 < brook.points.len() || t < 1.0 - 1e-6))
+        })
+}
+
 /// Width of a channel (m) for a catchment of `area` m², times the drawn `scale`: hydraulic geometry, 1 m for a brook of
 /// 0.1 km² and 16 m for a river of 100 km² at scale 1. Twin: `channelWidth` in `web/src/ui/riverVectors.ts`.
 pub fn channel_width(area: f64, scale: f64) -> f64 {

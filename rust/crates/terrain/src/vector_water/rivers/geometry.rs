@@ -4,7 +4,14 @@ pub(super) fn resample(xs: &[f64], ys: &[f64], step: f64) -> (Vec<f64>, Vec<f64>
     resample_into(xs, ys, step, &mut ox, &mut oy, &mut s);
     (ox, oy)
 }
-pub(super) fn resample_into(xs: &[f64], ys: &[f64], step: f64, ox: &mut Vec<f64>, oy: &mut Vec<f64>, s: &mut Vec<f64>) {
+pub(super) fn resample_into(
+    xs: &[f64],
+    ys: &[f64],
+    step: f64,
+    ox: &mut Vec<f64>,
+    oy: &mut Vec<f64>,
+    s: &mut Vec<f64>,
+) {
     let n = xs.len();
     s.resize(n, 0.0);
     s[0] = 0.0;
@@ -56,7 +63,11 @@ pub(super) fn spline(xs: &[f64], ys: &[f64], step: f64) -> (Vec<f64>, Vec<f64>) 
 }
 /// Smooth at the source-cell scale, before subdivision. Smoothing the subdivided D8 chain only rounds its
 /// corners and preserves the staircase. Keep endpoints and source parameters for junctions and water profiles.
-pub(super) fn source_curve(xs: &[f64], ys: &[f64], step: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<usize>) {
+pub(super) fn source_curve(
+    xs: &[f64],
+    ys: &[f64],
+    step: f64,
+) -> (Vec<f64>, Vec<f64>, Vec<f64>, Vec<usize>) {
     let (mut sx, mut sy) = smooth_chain(xs, ys, 1.0);
     // Stay inside the source bed corridor even at a sharp turn in a narrow valley. `step` is a third of the
     // source cell at the caller; this bounds the smoothing displacement, rather than imposing a bend wavelength.
@@ -71,7 +82,9 @@ pub(super) fn source_curve(xs: &[f64], ys: &[f64], step: f64) -> (Vec<f64>, Vec<
     (px, py, parameter, nodes)
 }
 fn spline_samples(
-    xs: &[f64], ys: &[f64], step: f64,
+    xs: &[f64],
+    ys: &[f64],
+    step: f64,
     mut source: Option<(&mut Vec<f64>, &mut Vec<usize>)>,
 ) -> (Vec<f64>, Vec<f64>) {
     let n = xs.len();
@@ -79,9 +92,13 @@ fn spline_samples(
         return (Vec::new(), Vec::new());
     }
     let (mut ox, mut oy) = (vec![xs[0]], vec![ys[0]]);
-    if let Some((parameter, _)) = source.as_mut() { parameter.push(0.0); }
+    if let Some((parameter, _)) = source.as_mut() {
+        parameter.push(0.0);
+    }
     for i in 0..n - 1 {
-        if let Some((_, nodes)) = source.as_mut() { nodes.push(ox.len() - 1); }
+        if let Some((_, nodes)) = source.as_mut() {
+            nodes.push(ox.len() - 1);
+        }
         let i0 = i.saturating_sub(1);
         let i3 = (i + 2).min(n - 1);
         let (x0, y0) = if i0 < i {
@@ -121,13 +138,19 @@ fn spline_samples(
             );
             ox.push(((t2 - t) * bx1 + (t - t1) * bx2) / (t2 - t1));
             oy.push(((t2 - t) * by1 + (t - t1) * by2) / (t2 - t1));
-            if let Some((parameter, _)) = source.as_mut() { parameter.push(i as f64 + j as f64 / m as f64); }
+            if let Some((parameter, _)) = source.as_mut() {
+                parameter.push(i as f64 + j as f64 / m as f64);
+            }
         }
         ox.push(x2);
         oy.push(y2);
-        if let Some((parameter, _)) = source.as_mut() { parameter.push((i + 1) as f64); }
+        if let Some((parameter, _)) = source.as_mut() {
+            parameter.push((i + 1) as f64);
+        }
     }
-    if let Some((_, nodes)) = source.as_mut() { nodes.push(ox.len() - 1); }
+    if let Some((_, nodes)) = source.as_mut() {
+        nodes.push(ox.len() - 1);
+    }
     (ox, oy)
 }
 pub(super) fn hermite(
@@ -386,7 +409,13 @@ pub(super) fn find_cutoff(
     }
     None
 }
-pub(super) fn relax(p: &mut [f64], level: &[f64], ctx: &Context, tolerance: f64) {
+pub(super) fn relax(
+    p: &mut [f64],
+    level: &[f64],
+    ctx: &Context,
+    tolerance: f64,
+    fixed: impl Fn(usize) -> bool,
+) {
     let cos40 = (40.0_f64.to_radians()).cos();
     let cos75 = (75.0_f64.to_radians()).cos();
     for _ in 0..12 {
@@ -404,7 +433,7 @@ pub(super) fn relax(p: &mut [f64], level: &[f64], ctx: &Context, tolerance: f64)
             } else {
                 1.0
             };
-            if turn >= cos40 {
+            if turn >= cos40 || fixed(i) {
                 continue;
             }
             let (x, y) = (p[2 * i], p[2 * i + 1]);
@@ -669,14 +698,23 @@ mod source_curve_tests {
             assert_eq!(nodes.len(), xs.len());
             assert_eq!(parameter.len(), px.len());
             assert_eq!((px[0], py[0]), (xs[0], ys[0]));
-            assert_eq!((*px.last().unwrap(), *py.last().unwrap()), (*xs.last().unwrap(), *ys.last().unwrap()));
-            for (k, &node) in nodes.iter().enumerate() { assert_eq!(parameter[node], k as f64); }
+            assert_eq!(
+                (*px.last().unwrap(), *py.last().unwrap()),
+                (*xs.last().unwrap(), *ys.last().unwrap())
+            );
+            for (k, &node) in nodes.iter().enumerate() {
+                assert_eq!(parameter[node], k as f64);
+            }
             assert!(parameter.windows(2).all(|p| p[1] > p[0]));
             // A raw D8 step turns 45 degrees at every other source cell. Subdivision alone cannot remove it.
             for k in 1..px.len() - 1 {
                 let a = (py[k] - py[k - 1]).atan2(px[k] - px[k - 1]);
                 let b = (py[k + 1] - py[k]).atan2(px[k + 1] - px[k]);
-                assert!((b - a).abs() < 0.35, "grid turn of {} radians on {cell} m cells", b - a);
+                assert!(
+                    (b - a).abs() < 0.35,
+                    "grid turn of {} radians on {cell} m cells",
+                    b - a
+                );
             }
         }
     }

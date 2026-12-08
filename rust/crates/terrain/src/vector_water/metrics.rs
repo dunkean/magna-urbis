@@ -67,13 +67,27 @@ pub(super) fn river_metrics(
     river_area: f64,
     width_scale: f64,
 ) -> Metrics {
+    river_metrics_with_authored(h, still, network, river_area, width_scale, &[])
+}
+
+pub(super) fn river_metrics_with_authored(
+    h: &Hydrology,
+    still: &[u8],
+    network: Option<&Network>,
+    river_area: f64,
+    width_scale: f64,
+    authored: &[bool],
+) -> Metrics {
     let n = h.n;
     let total = n * n;
     let cell = h.width / n as f64;
     let threshold = river_area * 1e6;
     let g = &h.grids;
     let river: Vec<bool> = (0..total)
-        .map(|c| g.sea[c] == 0 && g.accumulation[c] as f64 >= threshold)
+        .map(|c| {
+            g.sea[c] == 0
+                && (g.accumulation[c] as f64 >= threshold || authored.get(c) == Some(&true))
+        })
         .collect();
     let channel: Vec<bool> = (0..total).map(|c| river[c] && still[c] == 0).collect();
     let dist = |c: usize, r: usize| {

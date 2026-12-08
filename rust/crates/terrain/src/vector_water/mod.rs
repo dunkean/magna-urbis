@@ -2,11 +2,13 @@
 //! Separate from the procedural engine's hydrology.
 mod balance;
 mod conditioning;
+mod course;
 mod incision;
 mod lake;
 mod metrics;
 #[cfg(test)]
 mod planform_tests;
+mod reroute;
 mod rivers;
 #[cfg(test)]
 mod tests;
@@ -130,7 +132,8 @@ pub fn valley_cell(height: &[f32], receiver: &[i32], n: usize, cell: f64, c: usi
     let (dx, dy) = ((r as usize % n) as isize - x, (r as usize / n) as isize - y);
     let side = |k: isize| {
         let (xx, yy) = (x - dy * k, y + dx * k);
-        (xx >= 0 && yy >= 0 && xx < n as isize && yy < n as isize).then(|| height[yy as usize * n + xx as usize] as f64)
+        (xx >= 0 && yy >= 0 && xx < n as isize && yy < n as isize)
+            .then(|| height[yy as usize * n + xx as usize] as f64)
     };
     let rise = (0.06 * cell).max(1.0);
     matches!((side(2), side(-2)), (Some(a), Some(b)) if a.min(b) - height[c] as f64 >= rise)
@@ -207,14 +210,25 @@ fn compute_water_timed(
     let started = now();
     let mut balance_ms = 0.0;
     let runoff = climate.runoff();
-    let mut h = drainage.unwrap_or_else(|| if s.balance {
-        Hydrology { n, width, height: Vec::new(), grids: crate::priority_flood::routing_grids(height, n) }
-    } else { hydrology(height, n, width) });
+    let mut h = drainage.unwrap_or_else(|| {
+        if s.balance {
+            Hydrology {
+                n,
+                width,
+                height: Vec::new(),
+                grids: crate::priority_flood::routing_grids(height, n),
+            }
+        } else {
+            hydrology(height, n, width)
+        }
+    });
     let total = n * n;
     let (mut lake, mut lakes, mut closed_lakes, mut lake_area_km2);
     let (mut lake_level, mut lake_kind) = (None, None);
     if s.no_lakes {
-        let weight = s.balance.then(|| balance::runoff_weights(height, &h.grids.sea, climate));
+        let weight = s
+            .balance
+            .then(|| balance::runoff_weights(height, &h.grids.sea, climate));
         h = hydro_options(height, n, width, weight.as_deref(), None, None);
         (lake, lakes, closed_lakes, lake_area_km2) = (vec![0; total], 0, 0, 0.0);
     } else if s.balance {
@@ -231,8 +245,14 @@ fn compute_water_timed(
         );
         balance_ms = now() - balance_started;
         // The drawn lakes do not depend on the drainage below: known first, they decide which closed bodies are sinks.
-        (lake, lakes, closed_lakes, lake_area_km2) =
-            balance::balanced_bodies(&b, height, n, (width / n as f64).powi(2), s.lake_depth, s.lake_area);
+        (lake, lakes, closed_lakes, lake_area_km2) = balance::balanced_bodies(
+            &b,
+            height,
+            n,
+            (width / n as f64).powi(2),
+            s.lake_depth,
+            s.lake_area,
+        );
         let mut components = vec![-1_i32; total];
         let mut sinks = Vec::new();
         let mut outlet = vec![0; total];
@@ -279,7 +299,11 @@ fn compute_water_timed(
             } else {
                 outlet[bottom] = 1
             }
-            pan_body.push(if dry && !through[body as usize] { body } else { -1 });
+            pan_body.push(if dry && !through[body as usize] {
+                body
+            } else {
+                -1
+            });
         }
         if through.contains(&true) {
             for c in 0..total {
@@ -323,7 +347,10 @@ fn compute_water_timed(
         // A river never ends on nothing: a dry terminal sink it reaches (sill too high to cut through) shows a pan.
         let mut pan_level = vec![f64::NAN; b.lakes];
         for (id, &c) in sinks.iter().enumerate() {
-            if drawn[id] == 0 && upstream[c] != 0 && b.level[c] as f64 - height[c] as f64 > TERMINAL_DEPTH {
+            if drawn[id] == 0
+                && upstream[c] != 0
+                && b.level[c] as f64 - height[c] as f64 > TERMINAL_DEPTH
+            {
                 terminal[id] = 1;
                 lakes += 1;
                 closed_lakes += 1
@@ -336,7 +363,10 @@ fn compute_water_timed(
         if pan_level.iter().any(|v| !v.is_nan()) {
             for c in 0..total {
                 let d = b.depression[c];
-                if d < 0 || pan_level[d as usize].is_nan() || height[c] as f64 >= pan_level[d as usize] {
+                if d < 0
+                    || pan_level[d as usize].is_nan()
+                    || height[c] as f64 >= pan_level[d as usize]
+                {
                     continue;
                 }
                 let level = pan_level[d as usize] as f32;
@@ -358,7 +388,13 @@ fn compute_water_timed(
                 lake_area_km2 += h.cell_area() / 1e6
             }
         }
-        capture_lake_shores(&mut h, &lake, Some(&b.weight), Some(&b.loss), s.river_area * 1e6);
+        capture_lake_shores(
+            &mut h,
+            &lake,
+            Some(&b.weight),
+            Some(&b.loss),
+            s.river_area * 1e6,
+        );
         let mut kind = vec![0; total];
         for c in 0..total {
             if b.lake_of[c] >= 0 {
@@ -391,7 +427,11 @@ fn compute_water_timed(
             Some(lake::Shore {
                 level,
                 height,
-                depth: if s.balance { balance::SHORE_DEPTH } else { s.lake_depth },
+                depth: if s.balance {
+                    balance::SHORE_DEPTH
+                } else {
+                    s.lake_depth
+                },
             }),
         )
     };
@@ -443,7 +483,17 @@ pub fn condition_and_water(
     seed: &str,
     stats: bool,
 ) -> (ConditioningResult, Water) {
-    let (result, water, _) = condition_and_water_timed(height, n, width, conditioning, s, climate, seed, stats, &|| 0.0);
+    let (result, water, _) = condition_and_water_timed(
+        height,
+        n,
+        width,
+        conditioning,
+        s,
+        climate,
+        seed,
+        stats,
+        &|| 0.0,
+    );
     (result, water)
 }
 /// `condition_and_water` with a clock (ms): also returns the time of the undulations and of the conditioning.
@@ -459,6 +509,35 @@ pub fn condition_and_water_timed(
     stats: bool,
     now: &dyn Fn() -> f64,
 ) -> (ConditioningResult, Water, f64) {
+    conditioned_edits(
+        height,
+        n,
+        width,
+        conditioning,
+        s,
+        climate,
+        seed,
+        stats,
+        now,
+        &[],
+        &[],
+    )
+    .expect("no authored river route to validate")
+}
+#[allow(clippy::too_many_arguments)]
+fn conditioned_edits(
+    height: &[f32],
+    n: usize,
+    width: f64,
+    conditioning: &Conditioning,
+    s: &Settings,
+    climate: Climate,
+    seed: &str,
+    stats: bool,
+    now: &dyn Fn() -> f64,
+    edits: &[reroute::Edit],
+    creations: &[course::Intent],
+) -> Result<(ConditioningResult, Water, f64), String> {
     let started = now();
     // The hollows of a marsh belong to the conditioning: without it the relief is taken as it is. Other ground gets
     // none (an undulated plain showed as rippled farmland): its courses wind by their meander seeds.
@@ -469,18 +548,37 @@ pub fn condition_and_water_timed(
     };
     // Lakes above 2 (every suitable basin already kept): bowls the conditioning keeps as lakes.
     if conditioning.mode != "none" && conditioning.lakes > 2.0 {
-        source = undulation::lake_hollows(&source, n, width, seed, (conditioning.lakes - 2.0) / 2.0);
+        source =
+            undulation::lake_hollows(&source, n, width, seed, (conditioning.lakes - 2.0) / 2.0);
     }
-    let mut result = conditioning::condition_options(&source, n, width, conditioning, stats, true, !s.balance);
+    let mut result =
+        conditioning::condition_options(&source, n, width, conditioning, stats, true, !s.balance);
     let conditioning_ms = now() - started;
-    let mut water = compute_water_timed(&result.height, n, width, s, climate, seed, result.hydrology.take(), now);
+    let mut water = compute_water_timed(
+        &result.height,
+        n,
+        width,
+        s,
+        climate,
+        seed,
+        result.hydrology.take(),
+        now,
+    );
+    if !edits.is_empty() {
+        reroute::apply(&mut water, s, seed, edits)?;
+    }
+    // Recheck each authored junction against the final rerouted host. This protects its
+    // cell and receiving line without changing the host's immutable waypoint recipe key.
+    if !creations.is_empty() {
+        course::apply(&mut water, s, seed, creations)?;
+    }
     // The beds of the final courses belong to the conditioned relief and to its delta: the displayed ground is cut
     // along the meandered planform, not along the grid thalweg it started from.
     incision::incise_rivers(&mut result.height, n, width, &mut water, s);
     for c in 0..n * n {
         result.delta[c] = (result.height[c] as f64 - height[c] as f64) as f32
     }
-    (result, water, conditioning_ms)
+    Ok((result, water, conditioning_ms))
 }
 /// Invariant: a river that reaches a lake shore drains into the lake. D8 on
 /// the filled surface may let a river skirt a lake, along its shallow margin

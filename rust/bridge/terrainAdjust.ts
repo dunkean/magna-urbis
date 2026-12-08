@@ -20,7 +20,7 @@ interface SurfaceData {
 }
 
 /** Adds the gradient of `change` (metres per sample) to the retained normals. */
-function addGradient(data: SurfaceData, change: Float32Array): void {
+export function addGradient(data: SurfaceData, change: Float32Array): void {
   const n = data.resolution,
     cell = data.width / n;
   for (let y = 0; y < n; y++)
