@@ -261,7 +261,7 @@ export const FMG_BASE_CULTURES: Readonly<Record<FmgNameBase, readonly string[]>>
 };
 /** Cultures suited to an FMG burg or culture type. Types only narrow the name base's list, except that a human
  * nomadic burg or culture camps (in the camp fitting its climate) whatever its language. FMG marks many town-building cultures (elves included)
- * as Hunting: that type narrows nothing, so it never turns a burg into a tribal camp. */
+ * as Hunting: small hunting burgs prefer regional rural forms without being reclassified as nomadic camps. */
 const TYPE_CULTURES: Readonly<Record<string, readonly string[]>> = {
   naval: ['hanseatic', 'venetian-lagoon', 'swahili-stone-town', 'norse-ringfort', 'merfolk-tidal', 'al-andalus', 'maori-pa', 'pnw-plank-village'],
   river: ['flemish-cloth-town', 'rynek-town', 'european-organic', 'egyptian-planned', 'khmer', 'russian-kremlin', 'mesopotamian', 'indus-planned'],
@@ -396,9 +396,13 @@ export function pickMuCulture(base: FmgNameBase | undefined, types: string | rea
   const others = fits.length ? fits : fitting(fallback, site);
   const choices = (others.length ? others : narrowed).filter(culture => !EMBED_DISABLED_CULTURES.has(culture));
   if (fantasy) return choices.length ? draw(choices, `culture:${seed}`) : undefined;
-  const preferred = fitting(narrowed.filter(culture => FMG_ORGANIC_CULTURES.has(culture) && !EMBED_DISABLED_CULTURES.has(culture)), site);
+  const organic = (list: readonly string[]) => list.filter(culture => FMG_ORGANIC_CULTURES.has(culture) && !EMBED_DISABLED_CULTURES.has(culture));
+  // Naval/type filters may contain only a planned template. The source's regional
+  // organic cousins still build a functioning port; the port flag controls its works.
+  const ruralPool = organic(narrowed).length ? organic(narrowed) : organic(pool);
+  const preferred = fitting(ruralPool, site);
   const hunting = (typeof types === 'string' ? [types] : types ?? []).some(type => type?.trim().toLowerCase() === 'hunting');
-  const rural = preferred.length ? preferred : narrowed.filter(culture => FMG_ORGANIC_CULTURES.has(culture) && !EMBED_DISABLED_CULTURES.has(culture));
+  const rural = preferred.length ? preferred : ruralPool;
   if (hunting && (site.population ?? 0) < 2000 && rural.length) return draw(rural, `culture:${seed}`);
   const candidates = [...new Set([...choices, ...preferred])];
   const weighted = candidates.flatMap(culture => Array<string>(FMG_ORGANIC_CULTURES.has(culture) ? 64 : 1).fill(culture));

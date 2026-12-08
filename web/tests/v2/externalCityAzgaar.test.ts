@@ -942,8 +942,8 @@ describe('parseAzgaarBurg', () => {
       walls: true,
       river: 'river',
       coast: 'S',
-      // English-based "Westen" with a Naval type: the only naval culture of the English list.
-      culture: 'hanseatic',
+      // Naval function keeps a regional culture while strongly preferring organic templates.
+      culture: oneOf(FMG_BASE_CULTURES.English),
       language: 'english',
     });
   });
