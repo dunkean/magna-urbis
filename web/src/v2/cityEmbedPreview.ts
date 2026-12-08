@@ -1,6 +1,6 @@
 /** Fast biome-ground / Painted plan preview; the host owns the surrounding controls. */
 import CityWorker from './cityEmbed.worker?worker';
-import { cityEmbedHints, cityEmbedSource, cityEmbedView } from './cityEmbedInput';
+import { cityEmbedHints, cityEmbedSource, cityEmbedView, clampCityEmbedView } from './cityEmbedInput';
 import { compactPreviewKey, readCompactPreview, saveCompactPreview } from './cityEmbedCache';
 import { payloadOptions } from './cityEmbedOptions';
 import { embedLocale, loadEmbedLocale, cityEmbedText } from './cityEmbedMessages';
@@ -31,21 +31,21 @@ let worker: Worker | undefined,
   disposed = false,
   drawFrame = 0;
 type Renderer = { element: HTMLElement; drawLive(view: View, w: number, h: number, dpr: number): void; presented(): boolean; dispose(): void };
-let renderer: Renderer | undefined, bounds: Rect4 | undefined;
+let renderer: Renderer | undefined,
+  bounds: Rect4 | undefined,
+  mapSize = 0;
 let camera: View | undefined,
   navigated = false;
 let drag: { id: number; x: number; y: number } | undefined;
 const constrain = (view: View, width: number, height: number): View => {
-  const fit = cityEmbedView(bounds!, width, height),
-    dx = Math.max(80, bounds!.maxX - bounds!.minX),
-    dy = Math.max(80, bounds!.maxY - bounds!.minY);
-  return { scale: Math.max(fit.scale * 0.75, Math.min(fit.scale * 12, view.scale)), cx: Math.max(bounds!.minX - dx * 0.25, Math.min(bounds!.maxX + dx * 0.25, view.cx)), cy: Math.max(bounds!.minY - dy * 0.25, Math.min(bounds!.maxY + dy * 0.25, view.cy)) };
+  const fit = cityEmbedView(bounds!, width, height, mapSize);
+  return clampCityEmbedView({ ...view, scale: Math.min(fit.scale * 12, view.scale) }, width, height, mapSize);
 };
 const draw = () => {
   if (!renderer || !bounds || disposed) return;
   const { width, height } = host.getBoundingClientRect();
   if (width && height) {
-    camera = navigated && camera ? constrain(camera, width, height) : cityEmbedView(bounds, width, height);
+    camera = navigated && camera ? constrain(camera, width, height) : cityEmbedView(bounds, width, height, mapSize);
     renderer.drawLive(camera, width, height, devicePixelRatio || 1);
     root.dataset.view = JSON.stringify(camera);
     if (renderer.presented() && root.dataset.state !== 'ready') ready();
@@ -99,10 +99,11 @@ host.addEventListener('pointercancel', endDrag);
 host.addEventListener('lostpointercapture', endDrag);
 const resize = new ResizeObserver(schedule);
 resize.observe(host);
-const install = (next: Renderer, area: Rect4) => {
+const install = (next: Renderer, area: Rect4, size: number) => {
   renderer?.dispose();
   renderer = next;
   bounds = area;
+  mapSize = size;
   host.append(next.element);
   draw();
 };
@@ -170,7 +171,7 @@ async function start() {
   root.dataset.buildings = String(preview.town.buildings);
   root.dataset.timing = JSON.stringify(preview.timing ?? {});
   progress('Drawing the map…');
-  install(compactEmbedMap(map.size, unpackMinimalFeatures(map.geometry), map.recipe, map.plan, map.ground, schedule), map.bounds);
+  install(compactEmbedMap(map.size, unpackMinimalFeatures(map.geometry), map.recipe, map.plan, map.ground, schedule), map.bounds, map.size);
 }
 void start().catch(fail);
 window.addEventListener('pagehide', event => {

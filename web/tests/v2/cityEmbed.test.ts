@@ -3,9 +3,9 @@ import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
 import { applyExternalCity } from '../../src/v2/externalCity/apply';
 import { defaultSettings } from '../../src/v2/settings';
 import { describe, expect, it } from 'vitest';
-import { cityEmbedClampCamera, cityEmbedHints, cityEmbedEditorUrl, cityEmbedMinZoom, cityEmbedSource, cityEmbedView } from '../../src/v2/cityEmbedInput';
+import { cityEmbedClampCamera, cityEmbedHints, cityEmbedEditorUrl, cityEmbedMinZoom, cityEmbedSource, cityEmbedView, clampCityEmbedView } from '../../src/v2/cityEmbedInput';
 import type { World } from '../../src/gen/types';
-import { worldToScreen } from '../../src/render/view';
+import { viewRect, worldToScreen } from '../../src/render/view';
 import { decodeCityCode } from '../../src/v2/cityCode';
 import { cityEmbedPopulationUrl, randomCityEmbedUrl } from '../../src/v2/cityEmbedDemo';
 import { cityEmbedSummary, cityEmbedText, embedLocale, loadEmbedLocale } from '../../src/v2/cityEmbedMessages';
@@ -286,6 +286,30 @@ describe('city iframe contract', () => {
     const far = cityEmbedClampCamera({ cx: 0, cy: -1e6, scale: 2 }, bounds, 400, 300, 1200);
     expect(base.cy + far.cy / base.scale - 300 / (2 * base.scale * 2)).toBeCloseTo(0);
     expect(cityEmbedClampCamera({ cx: 0, cy: 0, scale: 1 }, { minX: -50, minY: 300, maxX: 550, maxY: 900 }, 400, 300, 1200)).toEqual({ cx: 0, cy: 0, scale: 1 });
+  });
+
+  it('keeps compact coastal overviews and navigation inside the generated map at every frame aspect', () => {
+    const size = 1200;
+    for (const [width, height] of [
+      [390, 320],
+      [1280, 320],
+      [320, 1280],
+    ]) {
+      for (const bounds of [
+        { minX: -50, minY: 0, maxX: 550, maxY: 600 },
+        { minX: 650, minY: 650, maxX: 1250, maxY: 1250 },
+        { minX: 300, minY: 0, maxX: 900, maxY: 1200 },
+      ]) {
+        const fit = cityEmbedView(bounds, width, height, size);
+        for (const view of [fit, clampCityEmbedView({ cx: -1e6, cy: 1e6, scale: fit.scale * 3 }, width, height, size), clampCityEmbedView({ cx: 600, cy: 600, scale: 0.0001 }, width, height, size)]) {
+          const visible = viewRect(view, width, height);
+          expect(visible.minX).toBeGreaterThanOrEqual(-1e-6);
+          expect(visible.minY).toBeGreaterThanOrEqual(-1e-6);
+          expect(visible.maxX).toBeLessThanOrEqual(size + 1e-6);
+          expect(visible.maxY).toBeLessThanOrEqual(size + 1e-6);
+        }
+      }
+    }
   });
 
   it('shows invalid payload errors rather than generating an unrelated default city', () => {

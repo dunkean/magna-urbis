@@ -82,6 +82,17 @@ export function cityEmbedClampCamera(camera: View, bounds: Rect4, width: number,
 }
 
 /** Use the dry town's bounds. Water and external approaches can extend beyond the frame. */
-export function cityEmbedView({ minX, minY, maxX, maxY }: Rect4, width: number, height: number): View {
-  return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, scale: Math.min(Math.max(1, width) / Math.max(80, maxX - minX), Math.max(1, height) / Math.max(80, maxY - minY)) * 0.87 };
+export function cityEmbedView({ minX, minY, maxX, maxY }: Rect4, width: number, height: number, mapSize?: number): View {
+  const view = { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, scale: Math.min(Math.max(1, width) / Math.max(80, maxX - minX), Math.max(1, height) / Math.max(80, maxY - minY)) * 0.87 };
+  return mapSize === undefined ? view : clampCityEmbedView(view, width, height, mapSize);
+}
+
+/** The paper outside the generated square is not terrain. Keep the whole viewport over the real map. */
+export function clampCityEmbedView(view: View, width: number, height: number, mapSize: number): View {
+  const scale = Math.max(view.scale, Math.max(1, width, height) / mapSize);
+  const axis = (center: number, pixels: number) => {
+    const half = pixels / (2 * scale);
+    return Math.max(half, Math.min(mapSize - half, center));
+  };
+  return { ...view, scale, cx: axis(view.cx, width), cy: axis(view.cy, height) };
 }
