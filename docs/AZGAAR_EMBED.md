@@ -1,7 +1,8 @@
 # City iframe preview
 
-`embed.html?preview=1` displays a textured map: Satellite ground with the Painted map town,
-full-detail roofs, trees, fields and orchards. Wheel zoom and drag panning work inside the map.
+`embed.html?preview=1` displays a lightweight Painted plan over biome-colored ground.
+It stops at the first preview, without textured terrain, trees, fields, orchards or detailed roof materials.
+Wheel zoom and drag panning work inside the map.
 There are no buttons, options, floating overlays or host messages. The host uses its standard preview behavior
 and opens the separate city link in the studio. The standalone demo retains population and random
 city controls outside its own iframe.
@@ -12,11 +13,18 @@ terrain while retaining their map entries; rivers retain their entry/exit and co
 Plains receive a deterministic physical layer of gentle undulations and low knolls, fading out
 around the measured coast. The same seed and options reproduce the same results.
 
-The first display waits for the textured map. Packed city products and the completed image are
-cached when browser storage is available; reopening can reuse them without repeating generation.
-The internal blocks-then-buildings order is retained for large towns to preserve studio parity.
+The first display uses the generated plan vectors, cached when browser storage is available.
+Reopening, zooming and panning reuse those live vectors without repeating generation or requesting
+a detailed world. Towns from 20,000 inhabitants show their first block plan; the studio resumes
+buildings on those same blocks. Physical terrain resolution, erosion and layout inputs are unchanged.
 
 ## Standard integration
+
+The active tuning file is [`fmgCultureMapping.json`](../web/src/v2/externalCity/fmgCultureMapping.json).
+`cultureNames` resolves FMG names to name bases; `regionalCandidates` and `typeCandidates` list MU choices.
+`biomes` uses the FMG biome ID as its array index, while `muHabitats` supplies climate, relief and coastal affinities.
+`organicCultures` and `selection` control the deterministic organic preference; `density` controls unfortified town ranges.
+Explicit MU choices override automatic conversion. Rebuild after editing the JSON; its rules apply to script imports and previews together.
 
 ```html
 <iframe title="City map" src="https://magna-urbis.org/embed.html?preview=1&amp;name=Brackenford&amp;population=2500&amp;seed=12340007&amp;coast=0&amp;river=0&amp;walls=1" sandbox="allow-scripts allow-same-origin" style="width:440px;height:320px;border:0"></iframe>
@@ -79,7 +87,7 @@ node scripts/v2_embed_check.mjs
 ```
 
 The check serves the built bundle under a subpath and a passive sandboxed iframe on a second
-origin. It checks automatic textured rendering, absence of controls, cache reuse, resize,
+origin. It checks automatic lightweight rendering, absence of controls, cache reuse, resize,
 worker shutdown, invalid input, the standard studio link and the four changelog versions.
 Reports and captures are written to `web/out/city-embed/`. `MAGNA_TEST_GPU=0` selects software
 rendering; hardware checks use only the RTX 4090 through the shared browser driver.

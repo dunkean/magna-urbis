@@ -2,7 +2,7 @@
 
 - River editing and imported harbour validation include French and English diagnostics.
 
-- Textured iframe maps support wheel zoom and drag panning without buttons or additional controls.
+- Iframe previews show the first lightweight Painted plan over biome-colored ground, without waiting for textured terrain, trees or countryside. They retain the import's physical terrain and layout recipe, cache live plan geometry, and support wheel zoom and drag panning without buttons.
 - Automatic FMG culture conversion strongly favors organic and terrain-led settlement traditions within the source's regional family. Small hunting burgs prefer those rural forms; explicit culture choices remain available.
 
 - Ordinary ancient and medieval housing keeps at least 4.5 inhabitants per domestic unit in small settlements. Larger cultural households, collective dwellings and modern housing retain their own occupancy rules.
@@ -10,11 +10,12 @@
 - Coastal FMG ports below 2,000 inhabitants receive more generous waterfront capacity for their hinterland, without increasing the town's population or housing. Larger ports retain their existing scale.
 - Street villages keep their housing within the planned population margin. Contributor cultures inherit the harbour style of their declared base culture.
 
-- Unfortified FMG towns use a seed-specific density multiplier: 0.1–0.4 below 2,000 inhabitants and 0.1–1 for larger towns. Fortified towns retain their existing density; script imports and previews share the draw.
+- Unfortified FMG towns use a seed-specific density multiplier: 0.15–0.4 below 2,000 inhabitants and 0.15–1 for larger towns. Fortified towns retain their existing density; script imports and previews share the draw.
+- FMG culture families, biome affinities, organic preferences and density ranges share an editable JSON configuration used by both imports and previews.
 
 - Imported FMG ports reserve gently sloping coastal ground before town placement and road routing. Steep generated hills no longer push a declared port inland; the shoreline and surrounding relief remain in place.
 
-- FMG previews show only the textured map, without embedded controls or special host interactions. The FMG integration uses the same preview handling as other generators.
+- FMG previews show only the map, without embedded controls or special host interactions. The FMG integration uses the same preview handling as other generators.
 - Imported FMG plains gain gentle, seed-specific physical undulations and low knolls. Roads, rivers and town layouts respond to that ground; coastlines retain a protected buffer. Script imports and previews use the same terrain recipe.
 
 - Imported FMG roads are routed over the local terrain from their original map entries to the actual town foundation, including coastal towns moved onto dry land. Main roads and both arms of through-trails reconnect instead of leaving straight source lines beside the town.

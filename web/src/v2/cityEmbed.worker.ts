@@ -49,7 +49,7 @@ async function erodeRetainedTerrain(world: World, settings: V2Settings, progress
 }
 // The iframe has no map labels. Skip the name pass that the studio applies after its generation.
 namesRenamedAfterActions();
-scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, options } }: MessageEvent<CityPreviewRequest>) => {
+scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, options, quick } }: MessageEvent<CityPreviewRequest>) => {
   const send = (message: CityPreviewResponse, transfer: Transferable[] = []) => scope.postMessage(message, transfer);
   try {
     const detailed = mode === 'detailed' || !!studio;
@@ -144,6 +144,7 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
     const ground = await timed('hillshade', () => ({ ...mapWeather(world, settings, season, calendar), heightRange: landHeightRange(world), relief: settings.terrain?.relief === 'flat' ? undefined : planRelief(world) }));
     const map = { bounds, size: world.mapSize, recipe, plan, ground, fmgRoads: fmgRoadInk(world) };
     send({ ...common, mode: 'compact', map: { ...map, geometry }, timing: { ...timing } }, [geometry.rings.buffer, geometry.coords.buffer]);
+    if (quick) return;
     // The culture's roof colours come after the first paint: they read the buildings' materials (a separate module).
     if (buildings) {
       const roofed = await timed('roofs', async () => features((await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture, ground.snow)));

@@ -5,8 +5,10 @@
  */
 import type { BiomeName } from '../../gen/biomes';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
-import { CULTURE_HABITATS } from '../environmentCultures';
-import { EMBED_DISABLED_CULTURES } from '../fantasyCultures';
+import type { CultureHabitat } from '../environmentCultures';
+import mapping from './fmgCultureMapping.json';
+const CULTURE_HABITATS = mapping.muHabitats as Readonly<Record<string, CultureHabitat>>;
+const EMBED_DISABLED_CULTURES = new Set(mapping.disabledCultures);
 
 /** FMG name bases in FMG index order (index = `culture.base`). */
 export const FMG_NAME_BASES = [
@@ -57,218 +59,28 @@ export const FMG_NAME_BASES = [
 export type FmgNameBase = (typeof FMG_NAME_BASES)[number];
 
 /** Default FMG culture names (every predefined set) → their name base. Keys are lower case. */
-export const FMG_CULTURE_BASES: Readonly<Record<string, FmgNameBase>> = {
-  // European / world sets
-  shwazen: 'German',
-  schwarzen: 'German',
-  germanic: 'German',
-  angshire: 'English',
-  enlandic: 'English',
-  westen: 'English',
-  nortumbic: 'English',
-  mercian: 'English',
-  kentian: 'English',
-  luari: 'French',
-  luarian: 'French',
-  tallian: 'Italian',
-  hetallian: 'Italian',
-  astellian: 'Castillian',
-  slovan: 'Ruthenian',
-  norse: 'Nordic',
-  elladan: 'Greek',
-  hellenic: 'Greek',
-  macedonian: 'Greek',
-  romian: 'Roman',
-  roman: 'Roman',
-  soumi: 'Finnic',
-  estian: 'Finnic',
-  koryo: 'Korean',
-  hantzu: 'Chinese',
-  yamoto: 'Japanese',
-  portuzian: 'Portuguese',
-  nawatli: 'Nahuatl',
-  vengrian: 'Hungarian',
-  turchian: 'Turkish',
-  turan: 'Turkish',
-  rohand: 'Turkish',
-  amazi: 'Amazigh',
-  eurabic: 'Arabic',
-  inuk: 'Inuit',
-  euskati: 'Basque',
-  cantabrian: 'Basque',
-  yoruba: 'Nigerian',
-  keltan: 'Celtic',
-  celtic: 'Celtic',
-  efratic: 'Mesopotamian',
-  mesopotamian: 'Mesopotamian',
-  tehrani: 'Iranian',
-  persian: 'Iranian',
-  scythian: 'Iranian',
-  maui: 'Hawaiian',
-  carnatic: 'Karnataka',
-  inqan: 'Quechua',
-  kiswaili: 'Swahili',
-  vietic: 'Vietnamese',
-  guantzu: 'Cantonese',
-  ulus: 'Mongolian',
-  dulandir: 'Mongolian',
-  levent: 'Levantine',
-  carthaginian: 'Levantine',
-  hebrew: 'Levantine',
-  // High / dark fantasy sets
-  anor: 'Human Generic',
-  dail: 'Human Generic',
-  quenian: 'Elven',
-  eldar: 'Elven',
-  trow: 'Dark Elven',
-  lothian: 'Dark Elven',
-  dunirr: 'Dwarven',
-  khazadur: 'Dwarven',
-  durinn: 'Dwarven',
-  kobold: 'Goblin',
-  kobblin: 'Goblin',
-  uruk: 'Orc',
-  ugluk: 'Orc',
-  yotunn: 'Giant',
-  rake: 'Draconic',
-  drake: 'Draconic',
-  arago: 'Arachnid',
-  rakhnid: 'Arachnid',
-  "aj'snaga": 'Serpents',
-};
+export const FMG_CULTURE_BASES: Readonly<Record<string, FmgNameBase>> = mapping.cultureNames as Readonly<Record<string, FmgNameBase>>;
 
 /** Extra spellings users type for a name base (lower case). */
-export const FMG_BASE_ALIASES: Readonly<Record<string, FmgNameBase>> = {
-  berber: 'Amazigh',
-  spanish: 'Castillian',
-  castilian: 'Castillian',
-  russian: 'Ruthenian',
-  norse: 'Nordic',
-  persian: 'Iranian',
-  yoruba: 'Nigerian',
-  human: 'Human Generic',
-  generic: 'Human Generic',
-  elf: 'Elven',
-  'dark elf': 'Dark Elven',
-  drow: 'Dark Elven',
-  dwarf: 'Dwarven',
-  orcish: 'Orc',
-  goblins: 'Goblin',
-  dragon: 'Draconic',
-  serpent: 'Serpents',
-};
+export const FMG_BASE_ALIASES: Readonly<Record<string, FmgNameBase>> = mapping.baseAliases as Readonly<Record<string, FmgNameBase>>;
 
 /**
  * Name base → closest Magna Urbis culture (cityCodeDefaults.json `cultures`) and toponym language
  * (gen/names/profiles.ts ids). `language` is omitted when MU has no closer profile than the culture's own.
  * `culture` is omitted when MU has no fitting culture.
  */
-export const FMG_BASE_TO_MU: Readonly<Record<FmgNameBase, { culture?: string; language?: string }>> = {
-  German: { culture: 'hanseatic', language: 'german' },
-  English: { culture: 'european-organic', language: 'english' },
-  French: { culture: 'bastide', language: 'french' },
-  Italian: { culture: 'italian-comune', language: 'italian' },
-  Castillian: { culture: 'european-organic', language: 'italian' },
-  Ruthenian: { culture: 'russian-kremlin', language: 'russian' },
-  Nordic: { culture: 'barbarian-norse', language: 'norse' },
-  Greek: { culture: 'byzantine-greek', language: 'greek' },
-  Roman: { culture: 'roman-core', language: 'roman' },
-  Finnic: { culture: 'barbarian-norse', language: 'norse' },
-  Korean: { culture: 'korean', language: 'korean' },
-  Chinese: { culture: 'chinese', language: 'chinese' },
-  Japanese: { culture: 'japanese-jokamachi', language: 'japanese' },
-  Portuguese: { culture: 'european-organic', language: 'italian' },
-  Nahuatl: { culture: 'aztec', language: 'aztec' },
-  Hungarian: { culture: 'rynek-town' },
-  Turkish: { culture: 'ottoman', language: 'turkish' },
-  Amazigh: { culture: 'ksar-oasis', language: 'arabic' },
-  Arabic: { culture: 'medina', language: 'arabic' },
-  Inuit: { culture: 'inuit-camp', language: 'inuit' },
-  Basque: { culture: 'european-organic' },
-  Nigerian: { culture: 'yoruba', language: 'west-african' },
-  Celtic: { culture: 'celtic-oppidum', language: 'celtic' },
-  Mesopotamian: { culture: 'mesopotamian', language: 'mesopotamian' },
-  Iranian: { culture: 'persian', language: 'persian' },
-  Hawaiian: { culture: 'maori-pa', language: 'maori' },
-  Karnataka: { culture: 'dravidian-temple', language: 'dravidian' },
-  Quechua: { culture: 'inca', language: 'andean' },
-  Swahili: { culture: 'swahili-stone-town', language: 'swahili' },
-  Vietnamese: { culture: 'vietnamese-citadel', language: 'vietnamese' },
-  Cantonese: { culture: 'chinese', language: 'chinese' },
-  Mongolian: { culture: 'mongol-ordu', language: 'mongolian' },
-  'Human Generic': { culture: 'european-organic' },
-  Elven: { culture: 'elven', language: 'elven' },
-  'Dark Elven': { culture: 'drow-enclave', language: 'elven' },
-  Dwarven: { culture: 'dwarven', language: 'dwarven' },
-  Goblin: { culture: 'goblin-warren', language: 'orcish' },
-  Orc: { culture: 'orcish', language: 'orcish' },
-  Giant: { culture: 'giant-hold', language: 'norse' },
-  Draconic: {},
-  Arachnid: { culture: 'drow-enclave', language: 'elven' },
-  Serpents: { culture: 'lizardfolk-swamp', language: 'orcish' },
-  Levantine: { culture: 'levantine-tell', language: 'levantine' },
-};
+export const FMG_BASE_TO_MU: Readonly<Record<FmgNameBase, { culture?: string; language?: string }>> = mapping.baseDefaults;
 
 /**
  * Magna Urbis cultures that fit a name base: its own and regional cousins of the same language family or area.
  * One is drawn per town, preferring those whose habitat fits the town's site (see `pickMuCulture`).
  * Human Generic draws among every human culture once the climate is known; this list is its fallback.
  */
-export const FMG_BASE_CULTURES: Readonly<Record<FmgNameBase, readonly string[]>> = {
-  German: ['hanseatic', 'european-organic', 'rynek-town', 'flemish-cloth-town', 'barbarian'],
-  English: ['european-organic', 'bastide', 'hanseatic', 'flemish-cloth-town'],
-  French: ['bastide', 'european-organic', 'flemish-cloth-town', 'celtic-oppidum'],
-  Italian: ['italian-comune', 'venetian-lagoon', 'european-organic', 'roman-core'],
-  Castillian: ['al-andalus', 'european-organic', 'bastide'],
-  Portuguese: ['al-andalus', 'european-organic', 'venetian-lagoon'],
-  Ruthenian: ['russian-kremlin', 'slavic-gord', 'rynek-town', 'caucasian-highland'],
-  Nordic: ['barbarian-norse', 'norse-ringfort', 'hanseatic'],
-  Finnic: ['barbarian-norse', 'slavic-gord', 'siberian-camp', 'hanseatic'],
-  Greek: ['byzantine-greek', 'roman-core'],
-  Roman: ['roman-core', 'byzantine-greek', 'italian-comune'],
-  Hungarian: ['rynek-town', 'slavic-gord', 'european-organic', 'nomad-camp'],
-  Basque: ['european-organic', 'bastide'],
-  Celtic: ['celtic-oppidum', 'barbarian-celtic'],
-  Korean: ['korean', 'chinese'],
-  Chinese: ['chinese', 'tibetan-monastery', 'himalayan-terraces'],
-  Cantonese: ['chinese', 'stilt-town', 'vietnamese-citadel'],
-  Japanese: ['japanese-jokamachi'],
-  Vietnamese: ['vietnamese-citadel', 'khmer', 'bagan', 'stilt-town', 'javanese-courts'],
-  Mongolian: ['mongol-ordu', 'nomad-camp', 'siberian-camp', 'tibetan-monastery'],
-  Karnataka: ['dravidian-temple', 'indian-temple', 'rajput-fort', 'newar', 'indus-planned'],
-  Nahuatl: ['aztec', 'maya', 'native-pueblo'],
-  Quechua: ['inca', 'guarani-village', 'stilt-town'],
-  Inuit: ['inuit-camp', 'siberian-camp', 'pnw-plank-village'],
-  Hawaiian: ['maori-pa', 'stilt-town'],
-  Turkish: ['ottoman', 'nomad-camp', 'oasis-caravan', 'caucasian-highland'],
-  Arabic: ['medina', 'oasis-caravan', 'ksar-oasis', 'hadhrami-tower', 'egyptian-planned', 'al-andalus'],
-  Amazigh: ['ksar-oasis', 'medina', 'oasis-caravan', 'sahel'],
-  Iranian: ['persian', 'oasis-caravan', 'caucasian-highland', 'nomad-camp'],
-  Mesopotamian: ['mesopotamian', 'levantine-tell', 'egyptian-planned', 'indus-planned'],
-  Levantine: ['levantine-tell', 'mesopotamian', 'egyptian-planned'],
-  Nigerian: ['yoruba', 'hausa-kano', 'sahel', 'great-zimbabwe', 'nubian-fortified', 'ethiopian-highland', 'kraal', 'stilt-town'],
-  Swahili: ['swahili-stone-town', 'great-zimbabwe', 'hadhrami-tower', 'kraal'],
-  'Human Generic': ['european-organic', 'bastide', 'hanseatic', 'rynek-town', 'flemish-cloth-town', 'italian-comune'],
-  Elven: ['elven', 'gnomish'],
-  'Dark Elven': ['drow-enclave'],
-  Dwarven: ['dwarven', 'duergar-hold'],
-  Goblin: ['goblin-warren'],
-  Orc: ['orcish'],
-  Giant: ['giant-hold'],
-  Draconic: [],
-  Arachnid: ['drow-enclave'],
-  Serpents: ['lizardfolk-swamp'],
-};
+export const FMG_BASE_CULTURES: Readonly<Record<FmgNameBase, readonly string[]>> = mapping.regionalCandidates;
 /** Cultures suited to an FMG burg or culture type. Types only narrow the name base's list, except that a human
  * nomadic burg or culture camps (in the camp fitting its climate) whatever its language. FMG marks many town-building cultures (elves included)
  * as Hunting: small hunting burgs prefer regional rural forms without being reclassified as nomadic camps. */
-const TYPE_CULTURES: Readonly<Record<string, readonly string[]>> = {
-  naval: ['hanseatic', 'venetian-lagoon', 'swahili-stone-town', 'norse-ringfort', 'merfolk-tidal', 'al-andalus', 'maori-pa', 'pnw-plank-village'],
-  river: ['flemish-cloth-town', 'rynek-town', 'european-organic', 'egyptian-planned', 'khmer', 'russian-kremlin', 'mesopotamian', 'indus-planned'],
-  lake: ['venetian-lagoon', 'stilt-town', 'khmer', 'aztec', 'lizardfolk-swamp'],
-  highland: ['caucasian-highland', 'tibetan-monastery', 'himalayan-terraces', 'newar', 'inca', 'dwarven', 'duergar-hold', 'rajput-fort', 'ethiopian-highland', 'great-zimbabwe', 'slavic-gord', 'celtic-oppidum', 'byzantine-greek'],
-  nomadic: ['nomad-camp', 'mongol-ordu', 'native-plains', 'siberian-camp', 'kraal'],
-};
+const TYPE_CULTURES: Readonly<Record<string, readonly string[]>> = mapping.typeCandidates;
 const LIFESTYLE_TYPES = new Set(['nomadic']);
 /**
  * Human tribal villages and camps, which the generator builds for bands and clans rather than towns: the barbarian,
@@ -277,37 +89,15 @@ const LIFESTYLE_TYPES = new Set(['nomadic']);
  * only). The oasis caravan city (walled, with extension and faubourg) and the camp-planned cities (Maya, Khmer,
  * oppidum, ring fortress, pueblo, stilt town) are settled towns.
  */
-export const TRIBAL_CULTURES: ReadonlySet<string> = new Set([
-  'barbarian',
-  'barbarian-celtic',
-  'barbarian-norse',
-  'kraal',
-  'native-iroquoian',
-  'native-plains',
-  'nomad-camp',
-  'mongol-ordu',
-  'maori-pa',
-  'pnw-plank-village',
-  'inuit-camp',
-  'siberian-camp',
-  'guarani-village',
-  'budj-bim',
-]);
+export const TRIBAL_CULTURES: ReadonlySet<string> = new Set(mapping.tribalCultures);
 /** Tribal cultures are drawn only below this population (people). */
-export const TRIBAL_MAX_POPULATION = 300;
+export const TRIBAL_MAX_POPULATION = mapping.selection.tribalBelow;
 /** Unplanned morphology: organic streets, terrain-led terraces and dispersed/ring villages.
  * Kept within each source's regional culture pool and habitat before weighting. */
-export const FMG_ORGANIC_CULTURES: ReadonlySet<string> = new Set(
-  (
-    'european-organic flemish-cloth-town barbarian celtic-oppidum italian-comune venetian-lagoon al-andalus russian-kremlin slavic-gord caucasian-highland ' +
-    'barbarian-norse norse-ringfort siberian-camp byzantine-greek nomad-camp barbarian-celtic korean tibetan-monastery himalayan-terraces stilt-town japanese-jokamachi ' +
-    'mongol-ordu rajput-fort newar maya native-pueblo inca guarani-village inuit-camp pnw-plank-village maori-pa ottoman oasis-caravan medina ksar-oasis ' +
-    'hadhrami-tower sahel persian mesopotamian levantine-tell yoruba hausa-kano great-zimbabwe ethiopian-highland kraal swahili-stone-town'
-  ).split(' '),
-);
-export const FANTASY_BASES: ReadonlySet<FmgNameBase> = new Set<FmgNameBase>(['Elven', 'Dark Elven', 'Dwarven', 'Goblin', 'Orc', 'Giant', 'Draconic', 'Arachnid', 'Serpents']);
+export const FMG_ORGANIC_CULTURES: ReadonlySet<string> = new Set(mapping.organicCultures);
+export const FANTASY_BASES: ReadonlySet<FmgNameBase> = new Set<FmgNameBase>(mapping.fantasyBases as FmgNameBase[]);
 /** Fantasy peoples among the habitats; the Underdark cultures have none. */
-const FANTASY_CULTURES = new Set(['elven', 'dwarven', 'wizard-city', 'gnomish', 'orcish', 'halfling', 'lizardfolk-swamp', 'merfolk-tidal', 'giant-hold', 'goblin-warren']);
+const FANTASY_CULTURES = new Set(mapping.fantasyCultures);
 /** Every human culture with a habitat, for Human Generic and unknown peoples. A necropolis is not a living town. */
 export const humanCultures = (): readonly string[] => Object.keys(CULTURE_HABITATS).filter(id => !FANTASY_CULTURES.has(id) && id !== 'necropolis');
 
@@ -323,19 +113,7 @@ export interface CultureSite {
   population?: number;
 }
 /** Close climates, tried when no culture of the list lives in the town's own zone. */
-const NEAR_ZONES: Readonly<Record<ClimateZone, readonly ClimateZone[]>> = {
-  arctic: ['nordic'],
-  nordic: ['arctic', 'continental', 'temperate'],
-  continental: ['nordic', 'temperate', 'steppe', 'alpine'],
-  temperate: ['continental', 'mediterranean', 'wetland', 'alpine', 'nordic'],
-  mediterranean: ['temperate', 'steppe'],
-  desert: ['steppe', 'savanna'],
-  steppe: ['desert', 'continental', 'savanna'],
-  savanna: ['tropical', 'steppe', 'desert'],
-  tropical: ['savanna', 'wetland'],
-  wetland: ['temperate', 'tropical'],
-  alpine: ['continental', 'temperate'],
-};
+const NEAR_ZONES: Readonly<Record<ClimateZone, readonly ClimateZone[]>> = mapping.nearClimates as Readonly<Record<ClimateZone, readonly ClimateZone[]>>;
 
 /** The cultures of `list` that best fit the site: same zone and relief, same zone, close zone and relief, close
  * zone; coastal habitats need a coast. Empty when none fits. */
@@ -405,9 +183,9 @@ export function pickMuCulture(base: FmgNameBase | undefined, types: string | rea
   const preferred = fitting(ruralPool, site);
   const hunting = (typeof types === 'string' ? [types] : (types ?? [])).some(type => type?.trim().toLowerCase() === 'hunting');
   const rural = preferred.length ? preferred : ruralPool;
-  if (hunting && (site.population ?? 0) < 2000 && rural.length) return draw(rural, `culture:${seed}`);
+  if (hunting && (site.population ?? 0) < mapping.selection.smallHuntingBelow && rural.length) return draw(rural, `culture:${seed}`);
   const candidates = [...new Set([...choices, ...preferred])];
-  const weighted = candidates.flatMap(culture => Array<string>(FMG_ORGANIC_CULTURES.has(culture) ? 64 : 1).fill(culture));
+  const weighted = candidates.flatMap(culture => Array<string>(FMG_ORGANIC_CULTURES.has(culture) ? mapping.selection.organicWeight : mapping.selection.otherWeight).fill(culture));
   return weighted.length ? draw(weighted, `culture:${seed}`) : undefined;
 }
 
@@ -452,21 +230,7 @@ export function fmgBaseOf(base: string | number): FmgNameBase | undefined {
  * FMG default biomes (src/model/physical/biomes-generator.ts; index = biome id) → Magna Urbis biome and
  * climate zone. azgaar.ts refines grassland and deciduous forest with temperature and precipitation.
  */
-export const FMG_BIOMES: readonly { name: string; biome?: BiomeName; zone?: ClimateZone }[] = [
-  { name: 'Marine' },
-  { name: 'Hot desert', biome: 'desert', zone: 'desert' },
-  { name: 'Cold desert', biome: 'desert', zone: 'steppe' },
-  { name: 'Savanna', biome: 'steppe', zone: 'savanna' },
-  { name: 'Grassland', biome: 'steppe', zone: 'steppe' },
-  { name: 'Tropical seasonal forest', biome: 'tropical', zone: 'tropical' },
-  { name: 'Temperate deciduous forest', biome: 'forest', zone: 'temperate' },
-  { name: 'Tropical rainforest', biome: 'tropical', zone: 'tropical' },
-  { name: 'Temperate rainforest', biome: 'forest', zone: 'temperate' },
-  { name: 'Taiga', biome: 'forest', zone: 'nordic' },
-  { name: 'Tundra', biome: 'tundra', zone: 'arctic' },
-  { name: 'Glacier', biome: 'tundra', zone: 'arctic' },
-  { name: 'Wetland', biome: 'temperate', zone: 'wetland' },
-];
+export const FMG_BIOMES: readonly { name: string; biome?: BiomeName; zone?: ClimateZone }[] = mapping.biomes as readonly { name: string; biome?: BiomeName; zone?: ClimateZone }[];
 
 /** A default FMG biome by name (a renamed or custom biome falls back to its id when that is a default one). */
 export function fmgBiome(id: number | undefined, name: string | undefined): (typeof FMG_BIOMES)[number] | undefined {

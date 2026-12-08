@@ -65,5 +65,11 @@ describe('city iframe worker', () => {
     expect(posted.at(-1)).toMatchObject({ type: 'studio-city', world: { terrain: { eroded: true }, settlements: [], stats: { 'v2.terrainKey': 'eroded' } } });
     expect((posted.at(-1) as { settings?: { terrain?: { erosion?: number; resolution?: number } } }).settings?.terrain?.resolution).toBeUndefined();
     expect((posted.at(-1) as { settings?: { terrain?: { erosion?: number } } }).settings?.terrain?.erosion).toBeUndefined();
+    calls.length = 0;
+    posted.length = 0;
+    await run({ hints, local: false, mode: 'compact', quick: true });
+    expect(calls).toEqual(['terrain:eroded', 'region', 'towns:buildings:false']);
+    expect(posted.at(-1)).toMatchObject({ type: 'city-preview', mode: 'compact', map: { ground: { zone: expect.any(String) } } });
+    expect(posted.some(message => message.type === 'layout-ready' || message.type === 'studio-city')).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-/** Qualify the built passive textured preview in a standard cross-origin sandbox. */
+/** Qualify the built lightweight plan preview in a standard cross-origin sandbox. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile } from 'node:fs/promises';
@@ -84,17 +84,20 @@ try {
   const first = await read(frame);
   assert.equal(first.state, 'ready', JSON.stringify(first));
   assert.equal(first.detailStyle, 'painted-map');
+  assert.equal(first.previewMode, 'compact');
+  assert.equal(first.quality, 'light');
+  assert.equal(first.trees, 'omitted');
+  assert(!Object.keys(JSON.parse(first.timing)).some(key => ['landuse', 'roofs'].includes(key)), 'First preview skips detailed work');
   assert.equal(first.buttons, 0);
   assert.equal(first.links, 0);
   assert.equal(await frame.evaluate(() => crossOriginIsolated), false);
   assert.equal(first.wasmMode, process.env.MAGNA_EMBED_TEST_PROFILE === 'local' ? undefined : 'single');
-  await page.locator('iframe').screenshot({ path: resolve(artifacts, 'textured.png') });
-  result.cases.push({ case: 'first textured frame', ...first });
-  if (first.trees === 'ready') await frame.waitForFunction(() => ['yes', 'no'].includes(document.documentElement.dataset.saved), null, { timeout: 30000 });
+  await page.locator('iframe').screenshot({ path: resolve(artifacts, 'preview.png') });
+  result.cases.push({ case: 'first lightweight Painted frame', ...first });
   frame = await open(preview.href);
   const repeat = await read(frame);
   assert.equal(repeat.state, 'ready', JSON.stringify(repeat));
-  assert.ok(['render', 'world'].includes(repeat.previewCache), 'Reopening reuses the saved picture or city');
+  assert.equal(repeat.previewCache, 'geometry', 'Reopening reuses the live plan geometry');
   const before = JSON.parse((await read(frame)).view),
     box = await page.locator('iframe').boundingBox();
   const pictureBefore = await page.locator('iframe').screenshot();
@@ -106,7 +109,7 @@ try {
   await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 35, { steps: 4 });
   await page.mouse.up();
   await frame.waitForFunction(cx => JSON.parse(document.documentElement.dataset.view).cx !== cx, zoomed.cx);
-  await frame.waitForFunction(() => document.documentElement.dataset.previewCache === 'world', null, { timeout: 60000 });
+  assert.equal((await read(frame)).previewCache, 'geometry', 'Gestures keep the cached live plan');
   assert.notDeepEqual(await page.locator('iframe').screenshot({ path: resolve(artifacts, 'gestures.png') }), pictureBefore);
   result.cases.push({ case: 'wheel zoom and pointer pan without controls', before, after: JSON.parse((await read(frame)).view) });
   await page.locator('iframe').evaluate(element => {
@@ -126,7 +129,7 @@ try {
   await studio.locator('#changelog-open').click();
   const versions = await studio.locator('.changelog-versions section h3').allTextContents();
   assert.deepEqual(versions, ['Alpha 0.3.17', 'Alpha 0.3.16', 'Alpha 0.3.10', 'Alpha 0.3.8']);
-  assert.match(await studio.locator('.changelog-versions').innerText(), /FMG previews show only the textured map/);
+  assert.match(await studio.locator('.changelog-versions').innerText(), /first lightweight Painted plan/);
   result.changelog = versions;
   await studio.close();
   const bad = new URL(preview);

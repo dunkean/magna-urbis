@@ -1,10 +1,10 @@
-/** Textured iframe with local wheel/pan gestures; the host owns the surrounding controls. */
+/** Fast biome-ground / Painted plan preview; the host owns the surrounding controls. */
 import CityWorker from './cityEmbed.worker?worker';
 import { cityEmbedHints, cityEmbedSource, cityEmbedView } from './cityEmbedInput';
-import { compactPreviewKey, readCityView, readCityWorld, saveCityView, saveCityWorld, type SavedCityView } from './cityEmbedCache';
+import { compactPreviewKey, readCompactPreview, saveCompactPreview } from './cityEmbedCache';
 import { payloadOptions } from './cityEmbedOptions';
 import { embedLocale, loadEmbedLocale, cityEmbedText } from './cityEmbedMessages';
-import { cityEmbedStartsWithBlocks, type CityPreviewRequest, type CityPreviewResponse } from './cityPreviewMap';
+import { unpackMinimalFeatures, type CityPreviewRequest, type CityPreviewResponse, type CityPreviewResult } from './cityPreviewMap';
 import type { Rect4, View } from '../render/view';
 import { panBy, zoomAt } from '../render/view';
 
@@ -30,11 +30,10 @@ bar.removeAttribute('value');
 let worker: Worker | undefined,
   disposed = false,
   drawFrame = 0;
-type Renderer = { element: HTMLElement; drawLive(view: View, w: number, h: number, dpr: number): void; dispose(): void };
+type Renderer = { element: HTMLElement; drawLive(view: View, w: number, h: number, dpr: number): void; presented(): boolean; dispose(): void };
 let renderer: Renderer | undefined, bounds: Rect4 | undefined;
 let camera: View | undefined,
   navigated = false;
-let upgradePicture: (() => void) | undefined;
 let drag: { id: number; x: number; y: number } | undefined;
 const constrain = (view: View, width: number, height: number): View => {
   const fit = cityEmbedView(bounds!, width, height),
@@ -49,6 +48,7 @@ const draw = () => {
     camera = navigated && camera ? constrain(camera, width, height) : cityEmbedView(bounds, width, height);
     renderer.drawLive(camera, width, height, devicePixelRatio || 1);
     root.dataset.view = JSON.stringify(camera);
+    if (renderer.presented() && root.dataset.state !== 'ready') ready();
   }
 };
 const schedule = () => {
@@ -69,7 +69,6 @@ host.addEventListener(
     camera = constrain(zoomAt(camera, scale / camera.scale, event.clientX - rect.left, event.clientY - rect.top, rect.width, rect.height), rect.width, rect.height);
     navigated = true;
     schedule();
-    upgradePicture?.();
   },
   { passive: false },
 );
@@ -79,7 +78,6 @@ host.addEventListener('pointerdown', event => {
   host.setPointerCapture(event.pointerId);
   host.style.cursor = 'grabbing';
   event.preventDefault();
-  upgradePicture?.();
 });
 host.addEventListener('pointermove', event => {
   if (!drag || drag.id !== event.pointerId || !camera) return;
@@ -108,10 +106,12 @@ const install = (next: Renderer, area: Rect4) => {
   host.append(next.element);
   draw();
 };
-const ready = (trees: string) => {
+const ready = () => {
   root.dataset.state = root.dataset.detail = 'ready';
   root.dataset.detailStyle = 'painted-map';
-  root.dataset.trees = trees;
+  root.dataset.previewMode = 'compact';
+  root.dataset.quality = 'light';
+  root.dataset.trees = 'omitted';
   root.dataset.readyMs = String(Math.round(performance.now()));
   status.hidden = true;
 };
@@ -126,7 +126,7 @@ const fail = (error: unknown) => {
   console.error(error);
 };
 
-async function start(live = false) {
+async function start() {
   const source = cityEmbedSource(url),
     hints = cityEmbedHints(source),
     options = payloadOptions(source) ?? {};
@@ -134,38 +134,14 @@ async function start(live = false) {
   const local = url.searchParams.get('profile') === 'local' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
   const threaded = !local && crossOriginIsolated && typeof SharedArrayBuffer === 'function' && url.searchParams.get('threads') !== 'off';
   const key = await compactPreviewKey(hints, threaded, local, options).catch(() => undefined);
-  const saved = key && !live ? await readCityView(key).catch(() => undefined) : undefined;
+  let preview = key ? await readCompactPreview(key).catch(() => undefined) : undefined;
   if (disposed) return;
-  if (saved?.style === 'painted-map') {
-    const { savedCityRenderer } = await import('./cityEmbedSaved');
-    try {
-      const picture = await savedCityRenderer(saved);
-      if (disposed) {
-        picture.dispose();
-        return;
-      }
-      install(picture, saved.bounds);
-      root.dataset.previewCache = 'render';
-      root.dataset.runtime = local ? 'native' : 'wasm';
-      root.dataset.wasmMode = threaded ? 'threads' : 'single';
-      // Reopening paints instantly; the first gesture restores the retained live map
-      // for crisp zooming and panning beyond the cached picture, without regenerating the town.
-      upgradePicture = () => {
-        upgradePicture = undefined;
-        void start(true).catch(fail);
-      };
-      ready('ready');
-      return;
-    } catch {
-      /* A missing/corrupt picture is regenerated from the retained city. */
-    }
-  }
-  root.dataset.previewCache = 'miss';
-  const run = (mode: CityPreviewRequest['mode'], base?: CityPreviewRequest['base']): Promise<CityPreviewResponse> =>
-    new Promise((resolve, reject) => {
-      const active = new CityWorker({ name: `magna-city-${mode} profile=${local ? 'local' : 'web'} threads=${threaded ? 'auto' : 'off'}` });
+  root.dataset.previewCache = preview ? 'geometry' : 'miss';
+  if (!preview) {
+    preview = await new Promise<CityPreviewResult>((resolve, reject) => {
+      const active = new CityWorker({ name: 'magna-city-compact profile=' + (local ? 'local' : 'web') + ' threads=' + (threaded ? 'auto' : 'off') });
       worker = active;
-      const finish = (data?: CityPreviewResponse, error?: Error) => {
+      const finish = (data?: CityPreviewResult, error?: Error) => {
         active.terminate();
         if (worker === active) worker = undefined;
         error ? reject(error) : resolve(data!);
@@ -174,58 +150,27 @@ async function start(live = false) {
       active.onmessage = ({ data }: MessageEvent<CityPreviewResponse>) => {
         if (data.type === 'error') finish(undefined, new Error(data.error));
         else if (data.type === 'progress') progress(data.progress.label);
-        else if (data.type === 'layout-ready' || (data.type === 'city-preview' && data.mode === 'detailed')) finish(data);
-        else if (data.type === 'city-preview') {
-          root.dataset.runtime = data.runtime;
-          if (data.wasm) {
-            root.dataset.wasmMode = data.wasm.mode;
-            root.dataset.wasmThreads = String(data.wasm.threads);
-          }
-        }
+        else if (data.type === 'city-preview' && data.mode === 'compact') finish(data);
       };
-      active.postMessage({ hints, local, mode, base, layoutKey: key, options } satisfies CityPreviewRequest);
+      // The physical plan is unchanged. Stop at its first vectors, before countryside,
+      // roof-material extraction, world packing, trees or textured terrain rendering.
+      active.postMessage({ hints, local, mode: 'compact', quick: true, options } satisfies CityPreviewRequest);
     });
-  let detail = key ? await readCityWorld(key).catch(() => undefined) : undefined;
-  if (disposed) return;
-  if (!detail) {
-    // Keep the same blocks-then-buildings order as the console import and studio opening.
-    const layout = await run('compact');
-    if (disposed) return;
-    const base = layout.type === 'layout-ready' && layout.world ? { world: layout.world, compact: true } : undefined;
-    const result = await run('detailed', base);
-    if (result.type !== 'city-preview' || result.mode !== 'detailed') throw new Error('Missing detailed city.');
-    detail = result;
-    if (key) await saveCityWorld(key, detail).catch(() => {});
-  } else root.dataset.previewCache = 'world';
-  if (disposed) return;
-  const { detailedCityMap } = await import('./cityEmbedDetail');
-  const map = detailedCityMap(detail.world, detail.settings, schedule);
-  if (disposed) {
-    map.renderer.dispose();
-    return;
+    if (key) saveCompactPreview(key, preview);
   }
+  if (disposed) return;
+  const { compactEmbedMap } = await import('./cityEmbedCompact');
+  if (disposed) return;
+  const map = preview.map;
+  root.dataset.runtime = preview.runtime;
+  if (preview.wasm) {
+    root.dataset.wasmMode = preview.wasm.mode;
+    root.dataset.wasmThreads = String(preview.wasm.threads);
+  }
+  root.dataset.buildings = String(preview.town.buildings);
+  root.dataset.timing = JSON.stringify(preview.timing ?? {});
   progress('Drawing the map…');
-  install(map.renderer, detail.bounds);
-  await map.show('painted-map');
-  draw();
-  await map.renderer.settled();
-  if (disposed) return;
-  root.dataset.runtime = detail.runtime;
-  if (detail.wasm) {
-    root.dataset.wasmMode = detail.wasm.mode;
-    root.dataset.wasmThreads = String(detail.wasm.threads);
-  }
-  root.dataset.buildings = String(detail.town.buildings);
-  ready(map.renderer.displayReport().ground === 'webgl2' ? 'ready' : 'unavailable');
-  const canvas = map.renderer.snapshot();
-  if (key && canvas && !navigated && map.renderer.displayReport().ground === 'webgl2') {
-    const image = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-    if (image && !disposed) {
-      const { width, height } = host.getBoundingClientRect();
-      const picture: SavedCityView = { image, tier: cityEmbedStartsWithBlocks(hints.population) ? 'detailed' : 'compact', style: 'painted-map', bounds: detail.bounds, size: map.world.mapSize, view: cityEmbedView(detail.bounds, width, height), width, height };
-      root.dataset.saved = (await saveCityView(key, picture).catch(() => false)) ? 'yes' : 'no';
-    }
-  }
+  install(compactEmbedMap(map.size, unpackMinimalFeatures(map.geometry), map.recipe, map.plan, map.ground, schedule), map.bounds);
 }
 void start().catch(fail);
 window.addEventListener('pagehide', event => {

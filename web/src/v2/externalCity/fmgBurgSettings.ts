@@ -6,11 +6,13 @@ import type { ExternalCityHints } from './types';
 import { fmgPlainRelief } from './fmgPlainRelief';
 import { Rng } from '../../gen/core/rng';
 import { defaultProgrammeContext } from '../../../../rust/bridge/urbanConfig';
+import mapping from './fmgCultureMapping.json';
 
 /** A separate seeded draw: rendering, cropping and host size cannot change a town's density. */
 export function fmgBurgDensity(hints: Pick<ExternalCityHints, 'seed' | 'population' | 'walls'>): number | undefined {
   if (hints.walls) return;
-  return Math.round(new Rng('fmg-burg-density-v1:' + hints.seed).range(0.1, (hints.population ?? 2500) < 2000 ? 0.4 : 1) * 1000) / 1000;
+  const density = mapping.density;
+  return Math.round(new Rng('fmg-burg-density-v1:' + hints.seed).range(density.minimum, (hints.population ?? 2500) < density.smallTownBelow ? density.smallTownMaximum : density.otherTownMaximum) * 1000) / 1000;
 }
 
 /** One physical recipe for a script import, the FMG frame and its Open in Magna Urbis link. */

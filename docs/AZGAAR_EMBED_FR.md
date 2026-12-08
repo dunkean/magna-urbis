@@ -1,7 +1,8 @@
 # Aperçu de ville en iframe
 
-`embed.html?preview=1` affiche une carte texturée : sol Satellite et ville de la Carte
-peinte, toits complets, arbres, champs et vergers. L’iframe ne contient ni boutons, ni options,
+`embed.html?preview=1` affiche un plan léger aux couleurs de la Carte peinte sur le fond du biome.
+L’affichage s’arrête au premier aperçu, sans terrain texturé, arbres, champs, vergers ni matériaux détaillés des toits.
+L’iframe ne contient ni boutons, ni options,
 ni aperçu flottant, ni messages destinés à l’hôte. Le zoom à la molette et le déplacement par glisser-déposer fonctionnent dans la carte. L’hôte utilise son
 comportement d’aperçu habituel et ouvre le lien de ville séparé dans le studio. La démonstration
 autonome conserve ses commandes de population et de tirage aléatoire en dehors de son iframe.
@@ -13,12 +14,19 @@ d’entrée, de sortie et de confluence. Les plaines reçoivent un microrelief p
 avec de faibles ondulations et buttes, qui s’atténue près du littoral mesuré. Une même graine avec
 les mêmes options reproduit le même résultat.
 
-Le premier affichage attend la carte texturée. Les produits de génération et l’image complète
-sont mis en cache lorsque le stockage du navigateur est disponible. La réouverture peut les
-réutiliser sans relancer la génération. L’ordre interne îlots puis bâtiments est conservé pour
-les grandes villes, afin de garder la parité avec le studio.
+Le premier affichage utilise les formes du plan généré, mises en cache lorsque le stockage du
+navigateur est disponible. La réouverture, le zoom et le déplacement réutilisent ces formes sans
+relancer la génération ni demander une carte détaillée. À partir de 20 000 habitants, l’aperçu montre
+les premiers îlots ; le studio reprend les bâtiments sur ces mêmes îlots. La résolution physique,
+l’érosion et les paramètres du plan restent identiques à ceux de l’import.
 
 ## Intégration standard
+
+Le fichier de réglage actif est [`fmgCultureMapping.json`](../web/src/v2/externalCity/fmgCultureMapping.json).
+`cultureNames` associe les noms FMG à leurs familles ; `regionalCandidates` et `typeCandidates` listent les cultures MU candidates.
+Dans `biomes`, l’indice du tableau est l’identifiant du biome FMG ; `muHabitats` définit les affinités de climat, relief et littoral.
+`organicCultures` et `selection` règlent la préférence organique déterministe ; `density` définit les plages des villes non fortifiées.
+Un choix explicite de culture MU reste prioritaire. Reconstruire après modification du JSON : ses règles s’appliquent ensemble à l’import par script et à l’iframe.
 
 ```html
 <iframe title="City map" src="https://magna-urbis.org/embed.html?preview=1&amp;name=Brackenford&amp;population=2500&amp;seed=12340007&amp;coast=0&amp;river=0&amp;walls=1" sandbox="allow-scripts allow-same-origin" style="width:440px;height:320px;border:0"></iframe>

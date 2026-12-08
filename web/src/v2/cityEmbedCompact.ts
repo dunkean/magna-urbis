@@ -69,7 +69,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
         for (const feature of features) yield { ...feature, layer: feature.layer.split('#')[0] };
       })(),
     );
-    return { element, drawLive: (view: View, w: number, h: number, dpr: number) => fallback.draw(view, w, h, dpr), dispose: () => fallback.leave() };
+    return { element, drawLive: (view: View, w: number, h: number, dpr: number) => fallback.draw(view, w, h, dpr), presented: () => true, dispose: () => fallback.leave() };
   }
   const roads = recipe.networks.roads.visible,
     buildings = recipe.buildings.visible;
@@ -184,6 +184,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
       live.draw(view, w, h, Math.min(dpr, 1.5), false);
       shade?.place(view, w, h);
     },
+    presented: () => ready && !live.layerPending('overlay'),
     dispose: () => live.dispose(),
   };
 }

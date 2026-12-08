@@ -17,6 +17,8 @@ export interface CityPreviewRequest {
   hints: ExternalCityHints;
   local: boolean;
   mode: CityPreviewMode;
+  /** Stop after the first plan vectors; no roof materials, countryside or retained-world packing. */
+  quick?: boolean;
   base?: { world: World; compact: boolean };
   layoutKey?: string;
   /** Open the editable world in a top-level tab, with its land use. Replay the iframe's stages if its storage is partitioned. */
