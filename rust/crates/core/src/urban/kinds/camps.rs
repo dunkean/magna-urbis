@@ -33,7 +33,7 @@ pub(super) fn camp(
     }
     // One tent per household, and a tenth more for the camp's own uses (as
     // `grown_camp`): the ring is sized for the programme it must lodge.
-    let tents = (super::super::footprint::capacity::households(culture(site, cfg), site.population) * 1.1).ceil().max(2.0);
+    let tents = (super::super::footprint::capacity::households(culture(site, cfg), site.population, &cfg.programme) * 1.1).ceil().max(2.0);
     let depth = 14.0;
     let half = 1.5;
     // Ring length ≈ tents along both sides at ~7 m each, on as many tracks as keep it tight.
@@ -198,7 +198,7 @@ fn grown_camp(
 ) -> Option<Plan> {
     use std::f64::consts::{PI, TAU};
     // One piece per household, and a tenth more for the camp's own uses.
-    let tents = (super::super::footprint::capacity::households(culture(site, cfg), site.population) * 1.1).ceil().max(2.0) as usize;
+    let tents = (super::super::footprint::capacity::households(culture(site, cfg), site.population, &cfg.programme) * 1.1).ceil().max(2.0) as usize;
     let (pitch, depth, half, strip) = (8.0, 12.0, 1.5, 4.0);
     let step = 2.0 * (half + depth) + strip;
     let first = depth + half + 8.0;

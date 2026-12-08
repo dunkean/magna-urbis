@@ -193,6 +193,7 @@ fn assemble(ground: Vec<Quay>, items: Vec<Quay>, surface: Surface<'_>) -> Vec<Qu
 }
 
 pub(super) fn furnish_shore(seed: &str, layout: &mut Layout, population: u32, cfg: &LayoutConfig, surface: Surface<'_>) {
+    let population = cfg.programme.harbour_population(population);
     let Some(structure) = layout.structure.as_ref() else { return };
     // A dead place: an abandoned or ruined town keeps its bare works (like
     // `port_type: bare`), without boats, cargo or cranes.

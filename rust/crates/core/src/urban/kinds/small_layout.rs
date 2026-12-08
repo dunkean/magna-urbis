@@ -59,7 +59,7 @@ pub(in crate::urban) fn lay_out(
         Kind::Camp => camp(site, cfg, &near, &obstacles, surface, &mut rng)?,
         Kind::Hamlet => linear(site, cfg, kind, morph, &near, &obstacles, &road_half, roads, surface, &mut rng, 1.0)?,
         Kind::StreetVillage => {
-            let need = wanted_homes(&culture, site.population);
+            let need = wanted_homes(&culture, site.population, cfg);
             // Households first: a street village houses about the homes it
             // asks (95-110 %), counted on the real cut of its lots.
             let laid = |plan_cfg: &LayoutConfig| {

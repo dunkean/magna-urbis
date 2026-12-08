@@ -295,6 +295,14 @@ export const TRIBAL_CULTURES: ReadonlySet<string> = new Set([
 ]);
 /** Tribal cultures are drawn only below this population (people). */
 export const TRIBAL_MAX_POPULATION = 300;
+/** Unplanned morphology: organic streets, terrain-led terraces and dispersed/ring villages.
+ * Kept within each source's regional culture pool and habitat before weighting. */
+export const FMG_ORGANIC_CULTURES: ReadonlySet<string> = new Set((
+  'european-organic flemish-cloth-town barbarian celtic-oppidum italian-comune venetian-lagoon al-andalus russian-kremlin slavic-gord caucasian-highland ' +
+  'barbarian-norse norse-ringfort siberian-camp byzantine-greek nomad-camp barbarian-celtic korean tibetan-monastery himalayan-terraces stilt-town japanese-jokamachi ' +
+  'mongol-ordu rajput-fort newar maya native-pueblo inca guarani-village inuit-camp pnw-plank-village maori-pa ottoman oasis-caravan medina ksar-oasis ' +
+  'hadhrami-tower sahel persian mesopotamian levantine-tell yoruba hausa-kano great-zimbabwe ethiopian-highland kraal swahili-stone-town'
+).split(' '));
 export const FANTASY_BASES: ReadonlySet<FmgNameBase> = new Set<FmgNameBase>(['Elven', 'Dark Elven', 'Dwarven', 'Goblin', 'Orc', 'Giant', 'Draconic', 'Arachnid', 'Serpents']);
 /** Fantasy peoples among the habitats; the Underdark cultures have none. */
 const FANTASY_CULTURES = new Set(['elven', 'dwarven', 'wizard-city', 'gnomish', 'orcish', 'halfling', 'lizardfolk-swamp', 'merfolk-tidal', 'giant-hold', 'goblin-warren']);
@@ -387,7 +395,14 @@ export function pickMuCulture(base: FmgNameBase | undefined, types: string | rea
   const fits = fitting(narrowed, site);
   const others = fits.length ? fits : fitting(fallback, site);
   const choices = (others.length ? others : narrowed).filter(culture => !EMBED_DISABLED_CULTURES.has(culture));
-  return choices.length ? draw(choices, `culture:${seed}`) : undefined;
+  if (fantasy) return choices.length ? draw(choices, `culture:${seed}`) : undefined;
+  const preferred = fitting(narrowed.filter(culture => FMG_ORGANIC_CULTURES.has(culture) && !EMBED_DISABLED_CULTURES.has(culture)), site);
+  const hunting = (typeof types === 'string' ? [types] : types ?? []).some(type => type?.trim().toLowerCase() === 'hunting');
+  const rural = preferred.length ? preferred : narrowed.filter(culture => FMG_ORGANIC_CULTURES.has(culture) && !EMBED_DISABLED_CULTURES.has(culture));
+  if (hunting && (site.population ?? 0) < 2000 && rural.length) return draw(rural, `culture:${seed}`);
+  const candidates = [...new Set([...choices, ...preferred])];
+  const weighted = candidates.flatMap(culture => Array<string>(FMG_ORGANIC_CULTURES.has(culture) ? 64 : 1).fill(culture));
+  return weighted.length ? draw(weighted, `culture:${seed}`) : undefined;
 }
 
 /** Whether a burg type or culture type is Nomadic. */

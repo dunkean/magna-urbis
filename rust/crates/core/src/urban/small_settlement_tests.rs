@@ -745,10 +745,9 @@ fn a_village_forced_onto_a_steep_flank_builds_homes_and_reports_its_shortfall() 
     // A user-placed village on a uniform 29° flank (grade 0.55): the strict house
     // gates refuse every block, so the slope gates relax until half of the
     // land is housable; the village is laid out, cut and sited without panic.
-    // A village keeps one household per home (rural households of 3.15): the
-    // lots the flank cannot give are reported as a population shortfall, never
-    // packed into tenements (2026-11-16: 51 of 159 households, against 55 of
-    // 111 in tenements before).
+    // Historical housing keeps at least 4.5 residents per domestic unit; the
+    // lots the flank cannot give are reported as a population shortfall,
+    // never packed into tenements.
     let (n, width, grade) = (128, 6000.0, 0.55);
     let h: Vec<f32> = (0..n * n).map(|i| (10.0 + grade * (i / n) as f64 * width / n as f64) as f32).collect();
     let w = vec![0_u8; n * n];

@@ -8,6 +8,10 @@ export interface ProgrammeContext {
   functions?: ProgrammeFunctionWeights | null;
   resources: string[];
   period: string;
+  /** Minimum residents per domestic unit; absent keeps the culture's settlement profile. */
+  minHousingOccupancy?: number;
+  /** Harbour catchment only: housing and town population keep their actual count. */
+  portPopulation?: number;
   mode: 'strict' | 'inspired' | 'fantasy';
   /** Explicit navigable access, never derived from visible water. */
   navigableAccess: boolean;
@@ -562,6 +566,8 @@ export function normalizeLayoutConfig(saved?: Partial<Omit<LayoutConfig, 'footpr
   // Preserve explicit null/0 and imported values for native validation; only
   // absent/undefined fields remain omitted. Never coerce optional inputs.
   if (saved?.programme?.template) config.programme.template = saved.programme.template;
+  if (saved?.programme?.minHousingOccupancy !== undefined) config.programme.minHousingOccupancy = saved.programme.minHousingOccupancy;
+  if (saved?.programme?.portPopulation !== undefined) config.programme.portPopulation = saved.programme.portPopulation;
   if (saved?.programme?.state !== undefined) config.programme.state = saved.programme.state;
   if (saved?.programme?.decay !== undefined) config.programme.decay = saved.programme.decay;
   const counts = normalizeProgrammeCounts(saved?.programme?.counts);

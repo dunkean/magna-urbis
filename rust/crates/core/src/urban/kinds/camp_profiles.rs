@@ -125,7 +125,7 @@ pub(in crate::urban) fn camp_growth_land(site: &Site, cfg: &LayoutConfig, morph:
     if !native_camp(culture, site.population, cfg) {
         return None;
     }
-    let n = (super::super::footprint::capacity::households(culture, site.population) * 1.2).ceil().max(3.0) as usize;
+    let n = (super::super::footprint::capacity::households(culture, site.population, &cfg.programme) * 1.2).ceil().max(3.0) as usize;
     let g = ring_geometry(morph);
     let pi = std::f64::consts::PI;
     if cfg.camp_growth == "clusters" {

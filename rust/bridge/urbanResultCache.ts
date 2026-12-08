@@ -1,7 +1,7 @@
 /** Browser (WASM profile) IndexedDB cache of urban results. Every access is
  * best effort: a failure simply behaves as a cache miss. */
-// Civic water sites and shanties now apply scoped roof/storey overrides too.
-export const URBAN_CACHE_VERSION = 2;
+// Housing occupancy floors and independent harbour catchments change native planning semantics.
+export const URBAN_CACHE_VERSION = 3;
 export const URBAN_CACHE_MAX_BYTES = 300 * 1024 * 1024;
 const DB_NAME = 'magna-urbis-urban-cache',
   STORE = 'results',

@@ -13,9 +13,9 @@ fn hamlet_farms_match_the_programmes_cultural_households() {
     let surface = Surface { geometry: None, width: 8000.0, n,
         height: &height, water: &water, interpolation: Default::default() };
     let morph = Morph { value: serde_json::json!({"plotDepth":{"village":[40.,60.]}}) };
-    // Small European households need 41 homes for 149 people (0.85 home per household).
+    // Historical European housing keeps at least 4.5 people per domestic unit.
     // A cultural override must size the plan with the selected profile.
-    for (population, culture, expected) in [(90,"site",25), (149,"site",41), (90,"haussmannian",22)] {
+    for (population, culture, expected) in [(90,"site",20), (149,"site",34), (90,"haussmannian",22)] {
         let cfg = LayoutConfig { culture: culture.into(), ..Default::default() };
         let plan = linear(&site(population), &cfg, Kind::Hamlet, &morph, &None, &[], &|_| 3.,
             &[], surface, &mut Rng::new("household-farms"), 1.0).unwrap();

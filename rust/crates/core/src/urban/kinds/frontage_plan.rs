@@ -193,8 +193,8 @@ fn window(path: &[Point], station: f64, length: f64, depth: f64, surface: &Surfa
 
 /// Homes a village or hamlet asks for: the string's length and its fill
 /// target. (One line to switch to the roles rule of homes per household.)
-pub(super) fn wanted_homes(culture: &str, population: u32) -> f64 {
-    super::super::footprint::capacity::households(culture, population)
+pub(super) fn wanted_homes(culture: &str, population: u32, cfg: &LayoutConfig) -> f64 {
+    super::super::footprint::capacity::households(culture, population, &cfg.programme)
 }
 
 /// House lots a street village's plan offers, as `parcels` cuts them: a farm
@@ -259,7 +259,7 @@ pub(super) fn string_fits(site: &Site, cfg: &LayoutConfig, roads: &[Street]) -> 
     let Some(mask) = super::super::neighbours::Mask::of(site) else {
         return true;
     };
-    let need = wanted_homes(culture(site, cfg), site.population).ceil() * 14.0 * 1.15;
+    let need = wanted_homes(culture(site, cfg), site.population, cfg).ceil() * 14.0 * 1.15;
     let depth = 50.0;
     let (path, station) = match nearest(site.center, roads, 600.0) {
         Some(n) if n.distance < depth + 60.0 => through(roads, n.road, n.station, need),
@@ -358,7 +358,7 @@ pub(super) fn linear(
     let population = if village { site.population } else {
         site.population.min(demographics::floor("village") - 1)
     };
-    let households = wanted_homes(culture(site, cfg), population).ceil();
+    let households = wanted_homes(culture(site, cfg), population, cfg).ceil();
     // A street village is laid for `fill` times its households (`lay_out`
     // sizes the string to them); a hamlet places one farm per household.
     let homes = if village { households * fill } else { households };

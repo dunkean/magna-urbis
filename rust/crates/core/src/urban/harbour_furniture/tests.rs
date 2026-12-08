@@ -458,6 +458,8 @@ fn the_harbour_catalogue_is_consistent() {
         }
     }
     for culture in cultures.as_object().unwrap().keys() {
-        assert!(listed.contains(culture), "{culture} has no harbour family");
+        let base = super::super::contributor_cultures::base(culture);
+        assert!(listed.contains(base), "{culture} has no harbour family");
+        assert!(std::ptr::eq(family_of(culture), family_of(base)), "{culture}: harbour family differs from its declared base");
     }
 }

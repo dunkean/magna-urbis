@@ -827,8 +827,8 @@ fn reserved_land(
         + commons.max(block.min(module))
 }
 /// Households of a settlement (domestic and mixed), as the programme counts them.
-pub(in crate::urban) fn households(culture: &str, population: u32) -> f64 {
-    f64::from(population) / roles::settlement_occupancy(culture, population).household_size.max(0.1)
+pub(in crate::urban) fn households(culture: &str, population: u32, programme: &super::super::programme::ProgrammeContext) -> f64 {
+    f64::from(population) / programme.occupancy(culture, population).household_size.max(0.1)
 }
 
 #[cfg(test)]
@@ -999,7 +999,7 @@ fn plan_steps(
     let culture = culture_of(site, cfg);
     catalogue()["cultures"][culture].as_object()?;
     let population = site.population;
-    let households = households(culture, population);
+    let households = households(culture, population, &cfg.programme);
     let required = households * TRADE_SHARE * roles::housing_margin(population);
     prefetch(culture, &[""], epochs, &[0.0], cfg, population);
     let (nominal_yield, garden) = gross(culture, "", epochs, 0.0, cfg, population);

@@ -217,7 +217,9 @@ pub(super) fn assign(
     // fill limit itself in a large city or on an isolated site). The number of
     // homes is the land plan's (`footprint::capacity` reserves the housing
     // margin): the cap only binds when the cut strays far above the plan.
-    let population_cap = if roles::is_isolated(&pr.context.intent) { fill_limit } else { (requested * 1.3).floor().max(fill_limit) };
+    let population_cap = if roles::is_isolated(&pr.context.intent) || layout.archetype == "street-village" {
+        fill_limit
+    } else { (requested * 1.3).floor().max(fill_limit) };
     // Seed the blocks, enclosed ones first then core outward, before cohesion
     // can consume the programme on peripheral street fronts. A circuit whose
     // housing lots exceed the programme by enough land to move a curtain is

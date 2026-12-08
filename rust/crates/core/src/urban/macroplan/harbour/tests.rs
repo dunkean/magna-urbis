@@ -1,6 +1,22 @@
 use super::*;
 
 #[test]
+fn a_small_declared_port_can_serve_its_hinterland_without_resizing_the_town() {
+    let site = Site { key: "small-port".into(), name: String::new(), population: 530,
+        culture: "european-organic".into(), center: Point { x: 500.0, y: 500.0 }, radius: 150.0, neighbours: vec![] };
+    let mut cfg = LayoutConfig { site_archetype: "harbor".into(), ..Default::default() };
+    let h = params(&site.culture);
+    let ordinary = quay_budget(&site, &cfg, h);
+    cfg.programme.port_population = Some(2500);
+    assert!(quay_budget(&site, &cfg, h) > ordinary * 1.4);
+    assert_eq!(site.population, 530);
+    let large = Site { population: 10000, ..site.clone() };
+    let configured = quay_budget(&large, &cfg, h);
+    cfg.programme.port_population = None;
+    assert_eq!(quay_budget(&large, &cfg, h), configured);
+}
+
+#[test]
 fn timber_landings_are_small_and_all_platforms_need_a_bank_connection() {
     let (height, water) = coast(256);
     let surface = Surface { geometry: None, width: 256.0, n: 256, height: &height, water: &water, interpolation: Default::default() };

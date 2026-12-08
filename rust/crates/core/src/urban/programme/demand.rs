@@ -86,7 +86,7 @@ pub(super) fn initial_demands(
     let mixed_share = if population < 150 {
         0.0
     } else { functions.mixed_share(population) };
-    let occupancy = roles::settlement_occupancy(&layout.culture, population);
+    let occupancy = context.occupancy(&layout.culture, population);
     // Households of the cultural size (extended families in courtyard cultures).
     let households = n / occupancy.household_size;
     let mut demands = vec![

@@ -10,7 +10,7 @@ pub(super) const HARBOUR_REACH: f64 = 120.0;
 // Lagoon towns (fondamenta) line every canal: their quays are the street.
 pub(super) fn quay_budget(site: &Site, cfg: &LayoutConfig, h: Harbour) -> f64 {
     if h.fondamenta { return f64::INFINITY; }
-    let population = f64::from(site.population.max(1));
+    let population = f64::from(cfg.programme.harbour_population(site.population).max(1));
     let port = cfg.programme.functions.map_or(0.0, |f| f.port).clamp(0.0, 1.0);
     let factor = 1.0 + port.max(if cfg.site_archetype == "harbor" { 0.5 } else { 0.0 });
     (population * 0.035 * factor).clamp(20.0, (h.quay_per_sqrt_pop * population.sqrt()).max(20.0))
@@ -428,6 +428,8 @@ pub(super) fn works_with_minimum(streets: &[Street], surface: Surface<'_>, site:
 }
 
 pub(in super::super::super) fn configured_works(streets: &[Street], surface: Surface<'_>, site: &Site, culture: &str, cfg: &LayoutConfig) -> Vec<Street> {
+    let port_site = Site { population: cfg.programme.harbour_population(site.population), ..site.clone() };
+    let site = &port_site;
     let out = if parameterized(cfg) {shelter::works(streets,surface,site,culture)}
     else {works(streets,surface,site,culture)};
     budgeted_works(out, site, culture, cfg)
@@ -439,6 +441,8 @@ pub(in super::super::super) fn configured_works(streets: &[Street], surface: Sur
 /// piers take the whole front. Requested port parameters (detachment,
 /// shelter) and `port_type: bare` keep the works above.
 pub(in super::super::super) fn typed_works(seed: &str, streets: &[Street], surface: Surface<'_>, site: &Site, culture: &str, cfg: &LayoutConfig) -> Vec<Street> {
+    let port_site = Site { population: cfg.programme.harbour_population(site.population), ..site.clone() };
+    let site = &port_site;
     if parameterized(cfg) || super::super::super::harbour_furniture::keeps_moles(seed, culture, site.population, &cfg.port_type, streets, surface) {
         return configured_works(streets, surface, site, culture, cfg);
     }

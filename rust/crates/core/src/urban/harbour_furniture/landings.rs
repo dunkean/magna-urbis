@@ -4,6 +4,7 @@ use super::*;
 
 /// The harbour family of a culture (`default` when no family names it).
 pub(super) fn family_of(culture: &str) -> &'static Value {
+    let culture = super::super::contributor_cultures::base(culture);
     let families = &data()["families"];
     families
         .as_object()

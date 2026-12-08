@@ -108,6 +108,8 @@ pub fn tower_home_share(population: u32) -> f64 {
 /// people and couples as well as large families: the household blends back to
 /// the catalogue's urban mean between 2,500 and 5,000 people. A village then
 /// counts `homes_per_household` homes per household.
+/// Ordinary ancient/medieval housing has a floor of 4.5 persons per domestic unit;
+/// larger cultural households, collective dwellings and modern profiles keep their rules.
 pub fn settlement_occupancy(culture: &str, population: u32) -> Occupancy {
     let mut profile = occupancy(culture);
     if population >= 5000 { return profile; }
@@ -128,5 +130,10 @@ pub fn settlement_occupancy(culture: &str, population: u32) -> Occupancy {
         profile.household_size = rural + (profile.household_size - rural) * urban;
     }
     profile.household_size /= homes_per_household(population);
+    if matches!(family(culture), "european" | "islamic" | "chinese" | "japanese" | "indian"
+        | "insular" | "mesoamerican" | "andean" | "norse" | "steppe" | "african"
+        | "native" | "classical" | "ancient") {
+        profile.household_size = profile.household_size.max(4.5);
+    }
     profile
 }

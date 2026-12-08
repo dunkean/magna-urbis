@@ -1,5 +1,15 @@
 ## Alpha 0.3.17
 
+- Textured iframe maps support wheel zoom and drag panning without buttons or additional controls.
+- Automatic FMG culture conversion strongly favors organic and terrain-led settlement traditions within the source's regional family. Small hunting burgs prefer those rural forms; explicit culture choices remain available.
+
+- Ordinary ancient and medieval housing keeps at least 4.5 inhabitants per domestic unit in small settlements. Larger cultural households, collective dwellings and modern housing retain their own occupancy rules.
+- FMG imports and previews use at least 6 inhabitants per domestic unit, preserving larger cultural households. The same occupancy budget sizes the footprint, lots and housing demand.
+- Coastal FMG ports below 2,000 inhabitants receive more generous waterfront capacity for their hinterland, without increasing the town's population or housing. Larger ports retain their existing scale.
+- Street villages keep their housing within the planned population margin. Contributor cultures inherit the harbour style of their declared base culture.
+
+- Unfortified FMG towns use a seed-specific density multiplier: 0.1–0.4 below 2,000 inhabitants and 0.1–1 for larger towns. Fortified towns retain their existing density; script imports and previews share the draw.
+
 - Imported FMG ports reserve gently sloping coastal ground before town placement and road routing. Steep generated hills no longer push a declared port inland; the shoreline and surrounding relief remain in place.
 
 - FMG previews show only the textured map, without embedded controls or special host interactions. The FMG integration uses the same preview handling as other generators.

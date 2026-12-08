@@ -31,10 +31,37 @@ mod tests {
     }
 
     #[test]
-    fn small_places_have_more_households_but_city_profiles_stay_unchanged() {
-        // 3.15 persons per household, 0.85 home per household in a village.
+    fn fmg_minimum_and_port_catchment_share_housing_rules_without_inflating_population() {
+        let context = crate::urban::programme::ProgrammeContext {
+            min_housing_occupancy: Some(6.0), port_population: Some(2500), ..Default::default()
+        };
+        for population in [150, 530, 1300, 5000] {
+            assert_eq!(context.occupancy("european-organic", population).household_size, 6.0);
+            let homes = crate::urban::footprint::capacity::households("european-organic", population, &context);
+            assert!((homes - f64::from(population) / 6.0).abs() < 1e-10);
+        }
+        assert_eq!(context.occupancy("chinese", 1300).household_size, 6.5 / 0.85);
+        assert_eq!(context.occupancy("chinese", 5000).household_size, 6.5);
+        assert_eq!(context.harbour_population(530), 2500);
+        assert_eq!(context.harbour_population(5000), 5000);
+        assert_eq!(crate::urban::programme::ProgrammeContext::default().occupancy("european-organic", 1300).household_size, 4.5);
+        let roundtrip: crate::urban::programme::ProgrammeContext = serde_json::from_value(serde_json::to_value(&context).unwrap()).unwrap();
+        assert_eq!(roundtrip.min_housing_occupancy, Some(6.0));
+        assert_eq!(roundtrip.port_population, Some(2500));
+    }
+
+    #[test]
+    fn historical_housing_has_a_floor_but_larger_and_modern_profiles_stay_unchanged() {
+        // The small-place reduction cannot push ordinary historical housing below 4.5.
         let rural = roles::settlement_occupancy("european-organic", 1200);
-        assert!((rural.household_size - 3.15 / 0.85).abs() < 1e-10);
+        assert_eq!(rural.household_size, 4.5);
+        for culture in ["european-organic", "italian-comune", "japanese-jokamachi", "roman-core", "egyptian-planned"] {
+            for population in [15, 149, 150, 1300, 2500, 3000, 4999] {
+                assert!(roles::settlement_occupancy(culture, population).household_size >= 4.5, "{culture}/{population}");
+            }
+        }
+        assert_eq!(roles::settlement_occupancy("haussmannian", 1200).household_size, 3.5 / 0.85);
+        assert_eq!(roles::settlement_occupancy("chinese", 1200).household_size, 6.5 / 0.85);
         assert_eq!(roles::settlement_occupancy("european-organic", 20000).household_size, roles::occupancy("european-organic").household_size);
         // Extended-family cultures (Norse family, 8) keep larger rural households.
         assert!((roles::settlement_occupancy("celtic-oppidum", 1200).household_size - 5. / 0.85).abs() < 1e-10);
@@ -100,7 +127,7 @@ pub(super) fn assign(pr: &mut UrbanProgramme) {
     let minimum_people: f64 = homes.iter().map(|&i| pr.allocations[i].households.ceil().max(1.)).sum();
     let mean = pr.demands.iter().flat_map(|d| &d.provenance)
         .find_map(|text| text.split("profile:").nth(1)?.split_whitespace().next()?.parse::<f64>().ok())
-        .unwrap_or_else(|| roles::settlement_occupancy(pr.allocations.first().map_or("european-organic", |a| a.culture.as_str()), pr.population).household_size);
+        .unwrap_or_else(|| pr.context.occupancy(pr.allocations.first().map_or("european-organic", |a| a.culture.as_str()), pr.population).household_size);
     let target = (households * mean).min(pr.population as f64).round().max(minimum_people);
     // Mean 3.2, with single people and couples where households are small
     // (about 3 people): the whole mix scales with the culture's household
@@ -116,7 +143,7 @@ pub(super) fn assign(pr: &mut UrbanProgramme) {
         let mean = match means.iter().find(|(c, _)| *c == a.culture) {
             Some(&(_, m)) => m,
             None => {
-                let m = roles::settlement_occupancy(&a.culture, pr.population).household_size;
+                let m = pr.context.occupancy(&a.culture, pr.population).household_size;
                 means.push((a.culture.clone(), m));
                 m
             }

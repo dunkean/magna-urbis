@@ -21,6 +21,11 @@ pub struct ProgrammeContext {
     pub functions: Option<ProgrammeFunctions>,
     pub resources: Vec<String>,
     pub period: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_housing_occupancy: Option<f64>,
+    /// Catchment served by the harbour; never used as the town's housing population.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub port_population: Option<u32>,
     pub mode: String,
     pub navigable_access: bool,
     pub lore: Vec<String>,
@@ -56,6 +61,8 @@ impl Default for ProgrammeContext {
             functions: None,
             resources: vec![],
             period: String::new(),
+            min_housing_occupancy: None,
+            port_population: None,
             mode: "inspired".into(),
             navigable_access: false,
             lore: vec![],
@@ -65,6 +72,16 @@ impl Default for ProgrammeContext {
             counts: BTreeMap::new(),
             count_mode: "suggest".into(),
         }
+    }
+}
+impl ProgrammeContext {
+    pub(in crate::urban) fn harbour_population(&self, population: u32) -> u32 {
+        population.max(self.port_population.unwrap_or(population))
+    }
+    pub(in crate::urban) fn occupancy(&self, culture: &str, population: u32) -> roles::Occupancy {
+        let mut profile = roles::settlement_occupancy(culture, population);
+        profile.household_size = profile.household_size.max(self.min_housing_occupancy.unwrap_or(0.0));
+        profile
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]

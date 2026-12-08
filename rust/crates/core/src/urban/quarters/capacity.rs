@@ -106,7 +106,7 @@ pub(in crate::urban) fn generate_on(
     // A minimum of one household per enclosed block must fit the +30 %
     // programme. Replan the land budget; wall tracing remains unchanged.
     let culture = if cfg.culture == "site" { &site.culture } else { &cfg.culture };
-    let limit = (1.3 * site.population as f64 / roles::settlement_occupancy(culture, site.population).household_size).floor().max(1.0);
+    let limit = (1.3 * site.population as f64 / cfg.programme.occupancy(culture, site.population).household_size).floor().max(1.0);
     // Rings indexed once, blocks tested in parallel (same arithmetic as `g::contains`).
     let enclosed_blocks = |l: &Layout| {
         let rings: Vec<g::ContainmentIndex> = l.enclosures.iter().map(|e| g::ContainmentIndex::new(&Shape { outer: e.path.clone(), holes: vec![] })).collect();

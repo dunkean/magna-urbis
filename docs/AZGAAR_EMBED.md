@@ -1,8 +1,8 @@
 # City iframe preview
 
-`embed.html?preview=1` displays a passive textured map: Satellite ground with the Painted map town,
-full-detail roofs, trees, fields and orchards. There are no buttons, options, pan/zoom handlers,
-floating overlays or host messages inside the iframe. The host uses its standard preview behavior
+`embed.html?preview=1` displays a textured map: Satellite ground with the Painted map town,
+full-detail roofs, trees, fields and orchards. Wheel zoom and drag panning work inside the map.
+There are no buttons, options, floating overlays or host messages. The host uses its standard preview behavior
 and opens the separate city link in the studio. The standalone demo retains population and random
 city controls outside its own iframe.
 

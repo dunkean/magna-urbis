@@ -72,6 +72,17 @@ try {
   const repeat = await read(frame);
   assert.equal(repeat.state, 'ready', JSON.stringify(repeat));
   assert.ok(['render', 'world'].includes(repeat.previewCache), 'Reopening reuses the saved picture or city');
+  const before = JSON.parse((await read(frame)).view), box = await page.locator('iframe').boundingBox();
+  const pictureBefore = await page.locator('iframe').screenshot();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, -350);
+  await frame.waitForFunction(scale => JSON.parse(document.documentElement.dataset.view).scale > scale, before.scale);
+  const zoomed = JSON.parse((await read(frame)).view);
+  await page.mouse.down(); await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 35, { steps: 4 }); await page.mouse.up();
+  await frame.waitForFunction(cx => JSON.parse(document.documentElement.dataset.view).cx !== cx, zoomed.cx);
+  await frame.waitForFunction(() => document.documentElement.dataset.previewCache === 'world', null, { timeout: 60000 });
+  assert.notDeepEqual(await page.locator('iframe').screenshot({ path: resolve(artifacts, 'gestures.png') }), pictureBefore);
+  result.cases.push({ case: 'wheel zoom and pointer pan without controls', before, after: JSON.parse((await read(frame)).view) });
   await page.locator('iframe').evaluate(element => { element.style.width = '880px'; element.style.height = '640px'; });
   await frame.waitForFunction(() => innerWidth === 880 && innerHeight === 640);
   assert.equal((await read(frame)).state, 'ready');

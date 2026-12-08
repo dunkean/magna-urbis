@@ -3,6 +3,7 @@ import { ROAD_CLASSES, type ExitCounts } from '../../../rust/bridge/settlements'
 import type { V2Settings } from './contracts';
 import type { RoadOverrides } from './roadOverrides';
 import { MAX_REGIONAL_EXITS, REGIONAL_EXIT_CLASSES } from './regionalExits';
+import { defaultProgrammeContext, type ProgrammeContext } from '../../../rust/bridge/urbanConfig';
 
 interface Extras {
   names?: Pick<NonNullable<V2Settings['naming']>, 'title' | 'places' | 'labels' | 'features' | 'variations' | 'rpgLabels' | 'rpgPins'>;
@@ -10,6 +11,7 @@ interface Extras {
   pins?: [number, string][];
   roads?: RoadOverrides;
   exits?: Partial<ExitCounts> | null;
+  housing?: Pick<ProgrammeContext, 'minHousingOccupancy' | 'portPopulation'>;
 }
 
 export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Extras['places']>): Extras | undefined {
@@ -25,6 +27,9 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   if (rpgPins?.length) names.rpgPins = rpgPins;
 
   const extras: Extras = {};
+  const programme = settings.urban?.layout?.programme;
+  if (programme?.minHousingOccupancy !== undefined || programme?.portPopulation !== undefined)
+    extras.housing = { ...(programme.minHousingOccupancy !== undefined ? { minHousingOccupancy: programme.minHousingOccupancy } : {}), ...(programme.portPopulation !== undefined ? { portPopulation: programme.portPopulation } : {}) };
   if (Object.keys(names).length) extras.names = names;
   if (namedPlaces.length) extras.places = namedPlaces;
   const pins = (settings.pins ?? []).flatMap((pin, i) => (pin.text !== undefined ? [[i, pin.text] as [number, string]] : []));
@@ -41,6 +46,10 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
 }
 
 export function applyCityCodeExtras(settings: V2Settings, extras: Extras): void {
+  if (extras.housing) {
+    settings.urban ??= {};
+    settings.urban.layout = { ...settings.urban.layout, programme: { ...defaultProgrammeContext(), ...settings.urban.layout?.programme, ...extras.housing } };
+  }
   if (extras.names) settings.naming = { ...settings.naming, ...extras.names };
   for (const [key, name] of extras.places ?? []) {
     const place = settings.region?.customPlaces?.find(p => p.key === key);
@@ -127,7 +136,9 @@ export function readExtras(code: string): Extras {
     !optional(value.places, v => list(v, p => pair(p, string, string))) ||
     !optional(value.pins, v => list(v, p => pair(p, natural, string))) ||
     !optional(value.roads, roadEdits) ||
-    !optional(value.exits, v => nullable(v, exitCounts))
+    !optional(value.exits, v => nullable(v, exitCounts)) ||
+    !optional(value.housing, v => record(v) && Object.keys(v).every(k => ['minHousingOccupancy', 'portPopulation'].includes(k)) &&
+      optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) && optional(v.portPopulation, n => natural(n) && Number(n) <= 5e6))
   )
     throw new Error('Invalid share code payload');
   return value as Extras;

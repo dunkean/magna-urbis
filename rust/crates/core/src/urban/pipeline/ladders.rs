@@ -142,7 +142,7 @@ pub(super) fn slope_wards(
         && (slopes::short(&layout)
             || site.population < 1000
             || chosen.programme.slope_relax > ahead
-                && housed_households(town.seed, &layout) < footprint::capacity::households(town.culture, site.population)))
+                && housed_households(town.seed, &layout) < footprint::capacity::households(town.culture, site.population, &config.programme)))
     {
         return layout;
     }
@@ -204,7 +204,7 @@ pub(super) fn house_households(town: &Town<'_>, mut layout: Layout, first: &Layo
     {
         return layout;
     }
-    let need = footprint::capacity::households(town.culture, site.population);
+    let need = footprint::capacity::households(town.culture, site.population, &config.programme);
     let mut homes = housed_households(town.seed, &layout);
     if homes >= 0.5 * need {
         return layout;

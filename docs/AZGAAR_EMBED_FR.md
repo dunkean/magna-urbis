@@ -1,8 +1,8 @@
 # Aperçu de ville en iframe
 
-`embed.html?preview=1` affiche une carte texturée passive : sol Satellite et ville de la Carte
+`embed.html?preview=1` affiche une carte texturée : sol Satellite et ville de la Carte
 peinte, toits complets, arbres, champs et vergers. L’iframe ne contient ni boutons, ni options,
-ni navigation interne, ni aperçu flottant, ni messages destinés à l’hôte. Celui-ci utilise son
+ni aperçu flottant, ni messages destinés à l’hôte. Le zoom à la molette et le déplacement par glisser-déposer fonctionnent dans la carte. L’hôte utilise son
 comportement d’aperçu habituel et ouvre le lien de ville séparé dans le studio. La démonstration
 autonome conserve ses commandes de population et de tirage aléatoire en dehors de son iframe.
 
