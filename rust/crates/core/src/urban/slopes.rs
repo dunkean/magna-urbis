@@ -58,6 +58,16 @@ pub(super) fn eligible(site: &Site, cfg: &LayoutConfig, surface: Surface<'_>, ki
         || cfg.tissue != "culture" || cfg.site_adaptation == 0.0 {
         return false;
     }
+    slope_samples(site, surface, STEEP_GRADE) >= STEEP_SAMPLES
+}
+
+/// A broad slope of about 16° already shapes a village, even when it does not
+/// qualify the town-scale emergency ladder. A single bank does not qualify.
+pub(super) fn village_flank(site: &Site, surface: Surface<'_>) -> bool {
+    slope_samples(site, surface, 0.28) >= 15
+}
+
+fn slope_samples(site: &Site, surface: Surface<'_>, threshold: f64) -> usize {
     let radius = site.radius.min(SURVEY_RADIUS);
     let d = (surface.width / surface.height_resolution() as f64).max(2.0);
     let mut steep = 0;
@@ -66,10 +76,10 @@ pub(super) fn eligible(site: &Site, cfg: &LayoutConfig, surface: Surface<'_>, ki
             if x * x + y * y > SURVEY_STEPS * SURVEY_STEPS { continue; }
             let step = radius / SURVEY_STEPS as f64;
             let p = Point { x: site.center.x + x as f64 * step, y: site.center.y + y as f64 * step };
-            if !surface.wet(p) && grade(p, d, surface) > STEEP_GRADE { steep += 1; }
+            if !surface.wet(p) && grade(p, d, surface) > threshold { steep += 1; }
         }
     }
-    steep >= STEEP_SAMPLES
+    steep
 }
 
 /// Cheap shortfall signal of the normal layout, before any parcel pass: its

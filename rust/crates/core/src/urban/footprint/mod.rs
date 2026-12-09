@@ -8,6 +8,7 @@ mod epochs;
 mod generate;
 mod geometry;
 mod growth;
+mod hillside;
 mod lattice;
 mod ribbon;
 mod site;

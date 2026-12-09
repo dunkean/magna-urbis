@@ -282,6 +282,9 @@ pub struct LayoutConfig {
     /// second plan starts from it (internal, never serialized).
     #[serde(skip)]
     pub capacity_floor: f64,
+    /// Internal trial of compact, separately served groups on a steep site.
+    #[serde(skip)]
+    pub hillside_groups: usize,
 }
 impl Default for LayoutConfig {
     fn default() -> Self {
@@ -391,6 +394,7 @@ impl Default for LayoutConfig {
             quarter_edits: None,
             capacity_yield: 0.0,
             capacity_floor: 0.0,
+            hillside_groups: 0,
         }
     }
 }

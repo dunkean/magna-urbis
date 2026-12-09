@@ -8,7 +8,7 @@ use super::growth::{Growth, Service, accessible, prepare, window_key};
 use super::ribbon::{internal_ribbon_guides, ribbon};
 use super::site::{buildable_grade, cave_floor_share, centers, geography, orientation, summit_access};
 use super::survey::capacity_epochs_surveyed;
-use super::{Footprint, GrowthGround, capacity, crossings, sparse, terrain};
+use super::{Footprint, GrowthGround, capacity, crossings, hillside, sparse, terrain};
 use crate::rng::Rng;
 use crate::urban::{
     LayoutConfig, Morph, Site, Street, Surface, UrbanCenter, UrbanEvent, UrbanMetrics, UrbanStructure,
@@ -65,12 +65,13 @@ pub(in crate::urban) fn generate_on(
     let density = density * nominal / target;
     let radius = (target / PI).sqrt();
     let geography = geography(site, cfg, surface, radius);
-    let family = family(site, cfg, geography, radius);
+    let grouped = cfg.hillside_groups != 0;
+    let family = if grouped { "compact" } else { family(site, cfg, geography, radius) };
     // A planned walled culture on uneven land keeps its rectangle wherever a
     // rectangle, slid, turned or lengthened, still finds four fifths of
     // buildable land;
     // only then does the town fall back to an organic outline.
-    let family = if family != "rectangle" && cfg.footprint.family == "auto" && geometric_foundation(site, cfg) {
+    let family = if !grouped && family != "rectangle" && cfg.footprint.family == "auto" && geometric_foundation(site, cfg) {
         let culture = if cfg.culture == "site" { &site.culture } else { &cfg.culture };
         let p = profiles::settlement_profile(culture, site.population, cfg.footprint.epochs);
         let aspect = if p.enclosure == "square" { 1.0 } else { cfg.footprint.aspect };
@@ -86,9 +87,14 @@ pub(in crate::urban) fn generate_on(
     } else {
         orientation(site, cfg, surface, roads)
     };
-    let mut centers = centers(site, cfg, family, mechanism, radius, angle, surface, &rng);
+    let (mut centers, group_land, group_links) = if grouped {
+        hillside::groups(site, cfg, surface, roads, neighbour_land.as_ref(), target, &rng)
+            .map_or_else(|| (vec![], vec![], vec![]), |g| (g.centers, g.land, g.links))
+    } else {
+        (centers(site, cfg, family, mechanism, radius, angle, surface, &rng), vec![], vec![])
+    };
     let fixed = cfg.fixed_sites.contains(&site.key);
-    let summit_access = (!fixed).then(|| summit_access(site, cfg, surface, roads, radius)).flatten().and_then(|(summit, access)| {
+    let summit_access = (!fixed && !grouped).then(|| summit_access(site, cfg, surface, roads, radius)).flatten().and_then(|(summit, access)| {
         if let Some(c) = centers.first_mut() { c.point = summit; }
         access
     });
@@ -134,7 +140,7 @@ pub(in crate::urban) fn generate_on(
     let fractions = epoch_fractions(&epoch_densities(site, cfg, morph));
     let ribbon_foundation = mechanism == "ribbon" && compatible_foundation(geography, radius);
     let natural = mechanism != "planned" && !ribbon_foundation;
-    if natural && cfg.suburbs != "none" {
+    if natural && !grouped && cfg.suburbs != "none" {
         sparse::satellites(
             &mut centers,
             cfg,
@@ -145,7 +151,7 @@ pub(in crate::urban) fn generate_on(
             &rng,
         );
     }
-    let guide_family = if natural
+    let guide_family = if natural && !grouped
         && cfg.footprint.branch_depth > 0.0
         && !matches!(family, "fingers" | "dendritic" | "linear")
     {
@@ -189,6 +195,8 @@ pub(in crate::urban) fn generate_on(
     let mut land = None;
     let (reserve, mut phases, mut crossings, housed, _) = if centers.is_empty() {
         (vec![], vec![vec![]; epochs], vec![], false, None)
+    } else if grouped {
+        (group_land.clone(), vec![group_land], vec![], false, None)
     } else if mechanism == "planned" {
         // `alignEnclosedGrid`: a secondary core of a cardinal culture takes the
         // cardinal frame its own walls are drawn in, not the first core's turn.
@@ -364,7 +372,9 @@ pub(in crate::urban) fn generate_on(
         }
         best
     };
-    let mut links = if natural && sparse::enabled(cfg) {
+    let mut links = if grouped {
+        group_links
+    } else if natural && sparse::enabled(cfg) {
         let served = [roads, crossings.as_slice()].concat();
         sparse::serve(&mut phases, &centers, cfg, surface, radius, target, &served)
     } else {
