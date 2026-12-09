@@ -119,7 +119,8 @@ function readRecords(source: string): FmgMap {
     const people = Math.max(1, Math.round(positive(burg.population, 0) * populationScale * urbanization));
     const culture = pickMuCulture(nameBase, [text(burg.type), text(sourceCulture?.type)], `mfcg-${burg.MFCG || seed + String(id).padStart(4, '0')}`, { population: people, capital: !!burg.capital });
     const group = text(burg.group).slice(0, 128);
-    burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), culture, ...(group && { group }), ...(burg.port && { port: true }) });
+    const port = burg.port === true || number(burg.port) > 0;
+    burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), culture, ...(group && { group }), ...(port && { port: true }) });
   }
 
   const mesh = Delaunay.from(points);
