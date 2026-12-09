@@ -70,6 +70,20 @@ describe('worker-retained occupation inputs', () => {
     worker.release(10);
     expect(() => worker.detail(10)).toThrow(/not registered/);
   });
+  it('keeps crop bands out of the outline and out of undersampled ground textures', () => {
+    const plain = layer();
+    delete plain.areas[0].strips;
+    const striped = layer();
+    const band = (lo: number, hi: number) => ring.map(({ x, y }) => ({ x, y: y === 0 ? lo : hi }));
+    striped.areas[0].strips = [band(0, 9), band(9, 24)];
+
+    const finePlain = landDetail(plain, undefined, 64, 1)!.rgba;
+    const fineStriped = landDetail(striped, undefined, 64, 1)!.rgba;
+    const channel = (rgba: Uint8Array, byte: number) => rgba.filter((_, i) => i % 4 === byte);
+    expect(channel(fineStriped, 2)).toEqual(channel(finePlain, 2));
+    expect(channel(fineStriped, 3)).not.toEqual(channel(finePlain, 3));
+    expect(landDetail(striped, undefined, 64, 8)!.rgba).toEqual(landDetail(plain, undefined, 64, 8)!.rgba);
+  });
   it('allows the dependent merge to arrive before optional detail', async () => {
     vi.useFakeTimers();
     const queue = new OccupationQueue(),

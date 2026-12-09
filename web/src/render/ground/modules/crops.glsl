@@ -1,23 +1,3 @@
-// occupation.rs pieces shared by the holding pass and the paint pass: the site, the surface noise, crop colours and the Holding result.
-
-// occupation.rs Site
-struct OccSite {
-  vec2 world;
-  float footprint;
-  uint seed;
-  float date;
-  float humidity;
-  float wet;
-  float snow;
-  float floor;
-  vec3 micro;
-  vec2 gradient;
-};
-
-float surf(vec2 world, float scale, uint salt) {
-  return noise3(vec3(world / scale, 0.0), salt);
-}
-
 float detailEdgeRange() {
   return max(2.5 * byteCell(uLandDetail, uLandDetailRect), 6.0);
 }
@@ -48,15 +28,17 @@ vec3 holdingEdge(vec2 world, float footprint) {
   return vec3(min(sd, edgeDistance(world + inward * reach) - reach), inward);
 }
 
-// The outer limit of the holdings around a pixel, from the four level-0 texels: x the bilinear share of texels inside a
-// holding (alpha >= 128), y the signed distance to the limit. Inside, alpha is the distance to the nearest strip edge, which
-// falls to zero between two strips; only the texels along the limit (landDetail.ts limitBand) carry the distance to the
-// limit itself, so y is the limit's signed distance wherever x < 1.
+vec4 cropWeights(vec2 f) {
+  return vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+}
+
+// The outer limit of the holdings from the four level-0 outline distances: x the bilinear share of texels
+// inside a holding, y the signed distance to the limit.
 vec2 holdingLimit(vec2 world) {
   ivec4 c;
   vec2 f = bilinearAt(world, uLandDetailRect, textureSize(uLandDetail, 0).x, c);
-  vec4 a = vec4(uvec4(texelFetch(uLandDetail, c.xy, 0).a, texelFetch(uLandDetail, c.zy, 0).a, texelFetch(uLandDetail, c.xw, 0).a, texelFetch(uLandDetail, c.zw, 0).a));
-  vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+  vec4 a = vec4(uvec4(texelFetch(uLandDetail, c.xy, 0).b, texelFetch(uLandDetail, c.zy, 0).b, texelFetch(uLandDetail, c.xw, 0).b, texelFetch(uLandDetail, c.zw, 0).b));
+  vec4 w = cropWeights(f);
   return vec2(dot(w, step(127.5, a)), (2.0 * dot(w, a) / 255.0 - 1.0) * detailEdgeRange());
 }
 
@@ -72,51 +54,63 @@ float holdingCoverage(vec2 world, float footprint, vec2 limit) {
   float near = sm(-halfPixel, halfPixel, limit.y);
   float cell = byteCell(uLandDetail, uLandDetailRect);
   if (footprint < cell) return near;
-  float filtered = (2.0 * mLandDetailSample(world, log2(footprint / cell)).a - 1.0) * range;
+  float filtered = (2.0 * mLandDetailSample(world, log2(footprint / cell)).b - 1.0) * range;
   return max(near, clamp(0.5 + 0.5 * filtered / min(footprint, range), 0.0, 1.0));
 }
 
-// The crop bytes of the pixel's own strip: the sample follows `inward` (holdingEdge) into the plot so adjacent rows and crop
-// tones meet at the edge.
-vec2 holdingSamplePoint(vec2 world, vec3 edge, float cell) {
-  return edge.yz == vec2(0.0) ? world : world + edge.yz * (cell * 1.2 - edge.x);
-}
-vec4 holdingDetail(vec2 world, float footprint, vec3 edge) {
-  float cell = byteCell(uLandDetail, uLandDetailRect);
-  return mLandDetailSample(holdingSamplePoint(world, edge, cell), max(log2(footprint / cell), 0.0));
+// A row belongs to one plot. Filtering its direction rotates world-space row coordinates by metres across one texel.
+float holdingAngle(vec2 point) {
+  ivec4 c;
+  vec2 f = bilinearAt(point, uLandDetailRect, textureSize(uLandDetail, 0).x, c);
+  ivec2 nearest = ivec2(f.x < 0.5 ? c.x : c.z, f.y < 0.5 ? c.y : c.w);
+  return float(texelFetch(uLandDetail, nearest, 0).g);
 }
 
-// A row belongs to one plot. Filtering its direction rotates world-space row coordinates by metres across one texel.
-vec2 holdingAcross(vec2 world, vec3 edge) {
-  int n = textureSize(uLandDetail, 0).x;
-  float cell = byteCell(uLandDetail, uLandDetailRect);
-  ivec4 c;
-  vec2 f = bilinearAt(holdingSamplePoint(world, edge, cell), uLandDetailRect, n, c);
-  ivec2 nearest = ivec2(f.x < 0.5 ? c.x : c.z, f.y < 0.5 ? c.y : c.w);
-  vec2 direction = vec2(texelFetch(uLandDetail, nearest, 0).gb) / 127.5 - 1.0;
-  float angle = 0.5 * atan(direction.y, direction.x);
+struct CropSample {
+  float tone;
+  float angleByte;
+  float edge;
+  bool present;
+};
+
+vec2 cropAcross(CropSample crop) {
+  float angle = (crop.angleByte / 256.0 - 0.5) * 3.14159265;
   return vec2(-sin(angle), cos(angle));
 }
 
-vec3 winterCrop(float crop) {
-  return mix(vec3(0.31, 0.25, 0.19), vec3(0.25, 0.35, 0.19), sm(0.3, 0.8, crop));
+CropSample sampleCrop(vec2 world, float footprint) {
+  float cell = byteCell(uLandDetail, uLandDetailRect);
+  if (cell <= 6.0 || footprint >= cell) {
+    vec3 edge = holdingEdge(world, footprint);
+    // Sample just inside the fine strip so tones and directions meet at its edge.
+    vec2 point = cell > 6.0 || edge.yz == vec2(0.0) ? world : world + edge.yz * (cell * 1.2 - edge.x);
+    vec4 detail = mLandDetailSample(point, max(log2(footprint / cell), 0.0));
+    return CropSample(detail.r, holdingAngle(point), edge.x, detail.a > 0.0);
+  }
+
+  // With one crop per coarse parcel, its tone and direction identify it in the four adjacent texels.
+  // Restore the sign of the edge distance for each parcel before filtering. Across a shared edge,
+  // the distances then interpolate through zero on the boundary even when it runs diagonally.
+  ivec4 c;
+  vec2 f = bilinearAt(world, uLandDetailRect, textureSize(uLandDetail, 0).x, c);
+  uvec4 samples[4] = uvec4[4](texelFetch(uLandDetail, c.xy, 0), texelFetch(uLandDetail, c.zy, 0), texelFetch(uLandDetail, c.xw, 0), texelFetch(uLandDetail, c.zw, 0));
+  uvec4 keys = uvec4(samples[0].r, samples[1].r, samples[2].r, samples[3].r) | (uvec4(samples[0].g, samples[1].g, samples[2].g, samples[3].g) << 8u);
+  vec4 weights = cropWeights(f);
+  vec4 distances = abs(vec4(samples[0].a, samples[1].a, samples[2].a, samples[3].a) - 127.5);
+  vec4 weighted = weights * distances;
+  int best = 0;
+  float first = -1.0;
+  float second = 0.0;
+  for (int i = 0; i < 4 + uLoopZero; i++) {
+    if ((i > 0 && keys[i] == keys.x) || (i > 1 && keys[i] == keys.y) || (i > 2 && keys[i] == keys.z)) continue;
+    float score = dot(weighted, vec4(equal(keys, uvec4(keys[i]))));
+    if (score > first) {
+      second = max(first, 0.0);
+      first = score;
+      best = i;
+    } else second = max(second, score);
+  }
+  vec4 limits = vec4(samples[0].b, samples[1].b, samples[2].b, samples[3].b) - 127.5;
+  float edge = min(first - second, dot(weights, limits)) * detailEdgeRange() / 127.5;
+  return CropSample(float(samples[best].r) / 255.0, float(samples[best].g), edge, keys[best] != 0u);
 }
-
-vec3 fieldDry(float crop, float green, vec3 bare) {
-  vec3 turned = mix(bare, vec3(0.40, 0.31, 0.22), 0.55);
-  vec3 color = mix(turned, mix(bare, vec3(0.58, 0.50, 0.37), 0.45), sm(0.03, 0.17, crop));
-  color = mix(color, vec3(0.66, 0.59, 0.42), sm(0.17, 0.3, crop));
-  color = mix(color, mix(vec3(0.33, 0.38, 0.20), vec3(0.25, 0.37, 0.17), green), sm(0.7, 0.8, crop));
-  return mix(mix(turned, vec3(0.31, 0.37, 0.20), sm(0.3, 0.8, crop)), color, green);
-}
-
-struct Holding {
-  vec3 color;
-  float roughness;
-  vec2 slope;
-  bool hasCrop;
-  float crop;
-  float signedEdge;
-};
-
-// holding_position + holding

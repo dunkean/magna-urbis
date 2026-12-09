@@ -29,13 +29,12 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   vec2 world = site.world;
   float fp = site.footprint;
   float cell = byteCell(uLandDetail, uLandDetailRect);
-  vec3 strip = holdingEdge(world, fp);
-  float sd = strip.x;
+  CropSample cropSample = sampleCrop(world, fp);
+  float sd = cropSample.edge;
   float edge = max(sd, 0.0);
-  vec4 t = holdingDetail(world, fp, strip);
   Holding h = Holding(mix(bare, vec3(0.39, 0.36, 0.22), 0.5), 0.94, vec2(0.0), false, 0.0, sd);
-  if (t.a <= 0.0) return h;
-  float cropByte = t.r;
+  if (!cropSample.present) return h;
+  float cropByte = cropSample.tone;
   h.hasCrop = true;
   h.crop = cropByte;
   uint salt = site.seed + 977u;
@@ -50,17 +49,14 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   float ridge = (1.0 - sm(2.4, 5.0, fp)) * (1.0 - sm(0.16, 0.24, crop)) * sm(0.35, 0.75, 0.5 + 0.5 * sin(cropByte * 97.0 + 0.4));
   float row = 1.0 - sm(0.35, 0.95, fp);
   if (ridge > 0.0 || row > 0.0) {
-    vec2 across = holdingAcross(world, strip);
+    vec2 across = cropAcross(cropSample);
     float u = dot(world, across);
     float phase = u * 6.2831855 / 10.0;
     color *= 1.0 + 0.018 * cos(phase) * ridge;
     float slope = -sin(phase) * 0.04 * ridge;
     if (row > 0.0) {
-      float v = dot(world, vec2(across.y, -across.x));
-      float wander = noise3(vec3(v / 70.0, u / 240.0, 0.0), salt + 2u) * 3.0;
-      float rp = (u + wander * 0.2) * 3.3069;
-      float grain = noise3(vec3(u * 2.4, v * 0.35, 0.0), salt + 3u);
-      color *= 1.0 + row * (0.06 * cos(rp) + 0.05 * grain);
+      float rp = u * 3.3069;
+      color *= 1.0 + row * 0.06 * cos(rp);
       slope -= sin(rp) * 0.14 * row;
     }
     h.slope = across * slope;

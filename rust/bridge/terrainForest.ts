@@ -62,7 +62,7 @@ export interface TexelRect {
   width: number;
   height: number;
 }
-/** Holdings raster (web/src/ui/landDetail.ts): R cropping system and crop (a plot identity in gardens), G and B cos 2a and sin 2a of the row direction, A edge distance over its range. */
+/** Holdings raster (web/src/ui/landDetail.ts): crop position, row angle, holding outline distance and strip edge distance. */
 export interface LandDetail {
   x: number;
   y: number;

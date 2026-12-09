@@ -609,17 +609,12 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
             parcel: regular,
         };
         if !regular && !enclosed {
-            cut_strips(&mut fl, rng, ctx.strips_at, Some(ctx));
+            cut_strips(&mut fl, rng, ctx.strips_at);
         }
         net.furlongs.push(fl);
     }
 }
-pub fn cut_strips(
-    fl: &mut Furlong,
-    rng: &mut impl FieldRandom,
-    strips_at: Option<&dyn Fn(Point) -> bool>,
-    ctx: Option<&Context>,
-) {
+pub fn cut_strips(fl: &mut Furlong, rng: &mut impl FieldRandom, strips_at: Option<&dyn Fn(Point) -> bool>) {
     let cen = centroid(&fl.region.outer);
     let (ca, sa) = (fl.angle.cos(), fl.angle.sin());
     let (u0, u1, v0, v1) = extents(&fl.region.outer, ca, sa);
@@ -631,42 +626,6 @@ pub fn cut_strips(
     if slabs < 2.0 || slabs > 70.0 || a <= 2500.0 || strips_at.is_some_and(|f| !f(cen)) {
         return;
     }
-    let amp = rng.range(-1.0, 1.0) * (0.012 * l).min(2.5);
-    let phase = rng.range(0.0, 0.4);
-    let steps = 8_usize.max((l / 24.0).ceil() as usize);
-    let us: Vec<_> = (0..=steps)
-        .map(|k| u0 - 1.0 + (l + 2.0) * k as f64 / steps as f64)
-        .collect();
-    // Integrate one shared centreline at generation time. Offset boundaries
-    // cannot cross, and slope strips lengthen along contours rather than climb.
-    let mut bends = vec![0.0; steps + 1];
-    let centre = steps / 2;
-    for sign in [-1_isize, 1] {
-        let mut k = centre;
-        loop {
-            let next = k as isize + sign;
-            if next < 0 || next > steps as isize {
-                break;
-            }
-            let next = next as usize;
-            let u = (us[k] + us[next]) / 2.0;
-            let v = (v0 + v1) / 2.0 + bends[k];
-            let q = p(u * ca - v * sa, u * sa + v * ca);
-            let tangent = ctx.map_or(0.0, |ctx| {
-                let follow = (((ctx.slope)(q.x, q.y) - 0.02) / 0.04).clamp(0.0, 1.0);
-                follow
-                    * angle_delta((ctx.dir)(q.x, q.y) - fl.angle)
-                        .tan()
-                        .clamp(-0.5, 0.5)
-            });
-            bends[next] = bends[k] + (us[next] - us[k]) * tangent;
-            k = next;
-        }
-    }
-    for (u, bend) in us.iter().zip(&mut bends) {
-        *bend += amp * (2.0 * PI * ((*u - u0) / l.max(1.0) + phase)).sin();
-    }
-    let padding = bends.iter().map(|v| v.abs()).fold(0.0_f64, f64::max) + ws;
     let transform = |a: &Polygon| {
         a.iter()
             .map(|p| local_point(p, ca, sa))
@@ -712,19 +671,17 @@ pub fn cut_strips(
         }
         Ok(())
     }
-    let boundary = |v: f64, taper: f64| -> Polygon {
-        us.iter()
-            .zip(&bends)
-            .map(|(&u, &bend)| p(u, v + bend + taper * (u - (u0 + u1) / 2.0) / l.max(1.0)))
-            .collect()
-    };
-    let mut v = v0 - padding;
-    let mut lower = boundary(v, 0.0);
+    // The parcel chooses its orientation from the terrain once. The crop bands
+    // share that axis and are clipped to the parcel and its holes.
+    let mut lower = v0 - ws;
     for _ in 0..120 {
-        v += ws * rng.range(0.65, 1.45);
-        let upper = boundary(v, ws * rng.range(-0.18, 0.18));
-        let mut band = lower.clone();
-        band.extend(upper.iter().rev().copied());
+        let upper = lower + ws * rng.range(0.65, 1.45);
+        let band = vec![
+            p(u0 - 1.0, lower),
+            p(u1 + 1.0, lower),
+            p(u1 + 1.0, upper),
+            p(u0 - 1.0, upper),
+        ];
         let result = (|| {
             for pg in bo::exact(&[local.clone()], &[piece(band)], Op::Intersection)? {
                 append(pg, 0, v0, v1, extent, &mut strips)?;
@@ -736,7 +693,7 @@ pub fn cut_strips(
             break;
         }
         lower = upper;
-        if v > v1 + padding {
+        if upper >= v1 {
             break;
         }
     }
@@ -1017,8 +974,8 @@ mod tests {
         region.holes.push(rect(150.0, 95.0, 32.0, 35.0, 0.2));
         let mut a = furlong(region.clone());
         let mut b = furlong(region.clone());
-        cut_strips(&mut a, &mut Rng::new("field-clipping"), None, None);
-        cut_strips(&mut b, &mut Rng::new("field-clipping"), None, None);
+        cut_strips(&mut a, &mut Rng::new("field-clipping"), None);
+        cut_strips(&mut b, &mut Rng::new("field-clipping"), None);
         assert_eq!(a.strips, b.strips);
         assert!(a.strips.len() >= 6 && a.strips.len() < 40);
         let rs: Vec<_> = a.strips.iter().cloned().map(piece).collect();
@@ -1100,7 +1057,7 @@ mod tests {
     }
 
     #[test]
-    fn contour_strips_bend_and_partition_stays_deterministic() {
+    fn strips_are_straight_and_contour_parcels_stay_deterministic() {
         let ctx = Context {
             dir: &|x, _| x * 0.002,
             slope: &|_, _| 0.12,
@@ -1112,19 +1069,14 @@ mod tests {
             strips_at: None,
         };
         let r = piece(rect(0.0, 0.0, 360.0, 200.0, 0.0));
-        let mut sloped = furlong(r.clone());
-        let mut flat = furlong(r.clone());
-        cut_strips(
-            &mut sloped,
-            &mut Rng::new("contour-strips"),
-            None,
-            Some(&ctx),
-        );
-        cut_strips(&mut flat, &mut Rng::new("contour-strips"), None, None);
-        assert_ne!(sloped.strips, flat.strips);
-        // At a parcel's centre the contour is horizontal; its ends turn uphill
-        // symmetrically. At least one strip retains this curved shared edge.
-        assert!(sloped.strips.iter().any(|ring| ring.len() > 10));
+        let mut field = furlong(r.clone());
+        cut_strips(&mut field, &mut Rng::new("contour-strips"), None);
+        assert!(field.strips.len() > 5);
+        for ring in &field.strips {
+            for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                assert!((a.x - b.x).abs() < 0.01 || (a.y - b.y).abs() < 0.01);
+            }
+        }
         let mut first = Net::default();
         let mut second = Net::default();
         partition(&r, &ctx, &mut Rng::new("contour-parcels"), &mut first);

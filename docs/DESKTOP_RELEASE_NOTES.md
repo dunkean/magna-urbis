@@ -1,3 +1,7 @@
+## Alpha 0.3.18
+
+- Crop rows run straight within each field. On large maps, field colours follow smoother outlines and stay even when individual strips are too narrow for the ground texture.
+
 ## Alpha 0.3.17
 
 The desktop release includes a Windows x64 installer and portable ZIP, Linux x64 DEB and AppImage, and an experimental Apple Silicon DMG.

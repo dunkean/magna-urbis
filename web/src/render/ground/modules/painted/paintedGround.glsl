@@ -81,9 +81,10 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   albedo = prmix(albedo, uPaintTown + texture, (town + k[9]) * 0.81);
   albedo = prmix(albedo, uPaintCrops[3] + 1.8 * texture, k[2] * 0.82);
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, at);
-  vec3 strip = detail ? holdingEdge(at, fp) : vec3(-1e9, 0.0, 0.0);
+  CropSample cropSample = CropSample(0.38, 192.0, -1e9, false);
+  if (detail) cropSample = sampleCrop(at, fp);
   vec2 limit = detail ? holdingLimit(at) : vec2(0.0);
-  float sd = strip.x;
+  float sd = cropSample.edge;
   float distance = detail && fp < 8.0 && abs(sd) < detailEdgeRange() ? sd : 1e9;
   // The holding's outer limit takes a full brush of ink, the edges between its strips a lighter one: the strips stay
   // readable as bands of one field instead of a grid of equal boxes.
@@ -98,17 +99,15 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
     albedo = prmix(albedo, uPaintFieldInk, edge * 0.83);
     return distance;
   }
-  vec4 d = detail ? holdingDetail(at, fp, strip) : vec4(0.38, 0.5, 1.0, 0.0);
-  float crop = d.x;
+  float crop = cropSample.tone;
   float orchard = cultivated >= 0.001 ? k[4] / cultivated : cultivatedAround(at).y;
   float summer = uPaintRows.w;
-  // The crop byte already carries the strip's tint. Mixing crop values across a seam keeps the wash continuous.
   vec3 pigment = paintCropPigment(crop, summer);
   vec3 fill = prmix(pigment, uPaintOrchard, orchard);
   // Wet in wet: a little of the grass wash under it, so the fields sit in the same paint as the meadows around them.
   fill = prmix(fill, albedo, 0.1);
   float spacingBase = uPaintRows.x;
-  vec2 acrossRows = detail ? holdingAcross(at, strip) : vec2(-0.70710678, 0.70710678);
+  vec2 acrossRows = cropAcross(cropSample);
   float s = -acrossRows.x, c = acrossRows.y;
   // Brush strokes laid along the rows, two widths fading in and out with the footprint: close up the strip reads as one
   // drag of a loaded brush, from afar as a slightly streaked band.
@@ -130,9 +129,7 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
     float across = dot(at, acrossRows) / spacing;
     float row = across - pround(across);
     if (plough > 0.0) {
-      // Each furrow a dry stroke of earth-dark paint along the row, broken where the brush lifts.
-      vec2 along = vec2(dot(at, vec2(c, s)), pround(across) * 5.3);
-      float furrow = paintStroke(row * spacing, 0.1 * spacing, max(fp * 0.5, 0.02 * spacing), along, 47u);
+      float furrow = paintLine(row * spacing, 0.1 * spacing, max(fp * 0.5, 0.02 * spacing));
       fill = prmix(fill, prmix(uPaintFieldInk, uPaintCrops[0] * 0.62, 0.45), plough * fade * furrow);
     }
     if (plants > 0.0) {

@@ -3,7 +3,7 @@ import type { LandArea, LandUseLayer, World } from '../gen/types';
 import type { ForestOccupation, LandDetail } from '../../../rust/bridge/terrainForest';
 import { fillRings } from './forestOccupation';
 import { cultureEra } from '../gen/options';
-import { orchardAxis, rowBytes, rowDirection } from '../render/orchardRows';
+import { orchardAxis, rowDirection } from '../render/orchardRows';
 const details = new WeakMap<LandUseLayer, Map<string, LandDetail | undefined>>();
 
 /**
@@ -90,6 +90,8 @@ function cropsOf(culture: string | undefined, biome: string | undefined): Crops 
 const STRAY_STRIP = 0.2;
 /** Metres of edge distance held by the alpha channel at fine resolution; the shader reads the same range. */
 const LAND_EDGE_RANGE = 6;
+// This world texture needs at least two texels across a typical crop band.
+const MAX_STRIP_CELL = 6;
 /** The range grows with the texel (2.5 texels) on large maps: a fixed 6 m saturated within one 30 m texel, so the
  * zero line fell back to a staircase and the shader could not find the inside of a holding (landDetailRange). */
 const edgeRange = (cell: number): number => Math.max(LAND_EDGE_RANGE, 2.5 * cell);
@@ -227,12 +229,9 @@ export const cropBand = (crop: number): 0 | 1 | 2 | 3 => ((crop >= 0.19 ? 1 : 0)
 /**
  * Rasterises the holdings of the rural land use for the satellite ground: the shader draws crops, furrows and
  * balks from it, so fields keep their real strips and directions without any vector overlay.
- * RGBA8, filterable: R crop position (the crops of the culture of the nearest place), G and B cos 2a and sin 2a of the
- * row direction, A exact signed distance to the nearest strip edge (.5 + d / 2 R, R = edgeRange(cell): above .5 inside a holding,
- * below outside, 0 beyond the range); unowned texels along a holding carry its R, G and B. A garden's R is a
- * plain crop position too, jittered like a strip: the shader hashes R, G and B into the plot's identity.
- * The texels inside a holding next to one outside (the limit band) carry instead the distance to the holdings' outer limit:
- * there the shader's coverage (crops.glsl holdingLimit) reads the limit straight even where a strip ends on it.
+ * RGBA8: crop position, row angle modulo π, signed distance to the holdings' outer limit, and signed
+ * distance to the nearest strip edge. Both distances use .5 + d / 2 R, with R = edgeRange(cell)
+ * and positive values inside. Crop and angle extend just beyond the footprint for filtering.
  * Deterministic: same layer and cultures, same bytes.
  */
 export function landDetail(landuse: LandUseLayer, cultures?: LandCultures, maxN = 3072, minCell = 1): LandDetail | undefined {
@@ -317,7 +316,7 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
   let next = 1;
   // A holding under its strips only shows in the slivers between them: those take the neighbouring strip.
   const under = new Set<number>();
-  const painted: Polygon[] = [];
+  const outlines: Polygon[] = [];
   const paint = (rings: Polygon[], tone: number, direction: number, hidden = false): void => {
     const id = next++;
     crop[id] = tone;
@@ -325,20 +324,21 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
     if (hidden) under.add(id);
     fillRings(rings, x, y, cell, n, (from, to) => owner.fill(id, from, to));
     rings.forEach(stamp);
-    painted.push(...rings);
   };
   const decks = holdingCrops(landuse, cultures);
   for (const area of areas) {
     const { tone, strips } = decks.get(area)!,
       direction = rowDirection(area);
-    paint([area.poly, ...(area.holes ?? [])], tone, direction, !!area.strips?.length);
-    area.strips?.forEach((strip, k) => paint([strip], strips[k], direction));
+    const rings = [area.poly, ...(area.holes ?? [])];
+    outlines.push(...rings);
+    const bands = cell <= MAX_STRIP_CELL ? area.strips : undefined;
+    paint(rings, tone, direction, !!bands?.length);
+    bands?.forEach((strip, k) => paint([strip], strips[k], direction));
   }
-  const limit = limitBand(owner, edge, painted, stampSegment, x, y, cell, n);
+  const limit = holdingLimits(owner, outlines, stampSegment, x, y, cell, n, R);
   const rgba = new Uint8Array(n * n * 4),
     scale = 127.5 / R;
-  const cos2 = angle.map(a => rowBytes(a)[0]),
-    sin2 = angle.map(a => rowBytes(a)[1]),
+  const angleByte = angle.map(a => Math.round(128 + (256 * a) / Math.PI) & 255),
     tone = crop.map(c => Math.round(c * 255));
   // Crops meet at the true edge: a texel across from another strip takes its share, so filtering draws a straight line.
   // Only on fine rasters: on a coarse one the shader reads each holding from its inside (landDetailInside) and a shared
@@ -373,25 +373,22 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
   let hash = 0x811c9dc5;
   for (let i = 0, o = 0; i < n * n; i++, o += 4) {
     const id = owner[i];
-    // Alpha: signed distance to the nearest strip edge over ±R, positive inside a holding, negative
-    // outside, so the outer limit of the fields filters into a straight line; 0 beyond the range outside.
     if (!id) {
       const near = grown[i];
       if (!near && edge[i] >= R) continue;
       if (near) {
         rgba[o] = tone[near];
-        rgba[o + 1] = cos2[near];
-        rgba[o + 2] = sin2[near];
+        rgba[o + 1] = angleByte[near];
       }
+      rgba[o + 2] = Math.min(127, Math.round(127.5 - limit[i] * scale));
       rgba[o + 3] = Math.max(0, Math.min(127, Math.round(127.5 - edge[i] * scale)));
       continue;
     }
     const other = (under.has(id) || (blendAcross && edge[i] < cell)) && i > n && i < n * n - n - 1 ? across(i, id) : 0;
     rgba[o] = !other ? tone[id] : under.has(id) ? tone[other] : Math.round(tone[id] + (under.has(other) ? 0 : (tone[other] - tone[id]) * 0.5 * (1 - edge[i] / cell)));
-    rgba[o + 1] = cos2[id];
-    rgba[o + 2] = sin2[id];
-    // In the limit band the distance to the outer limit (never below the strip-edge distance: it is to fewer edges).
-    rgba[o + 3] = Math.max(128, Math.min(255, Math.round(127.5 + Math.min(limit[i], R) * scale)));
+    rgba[o + 1] = angleByte[id];
+    rgba[o + 2] = Math.max(128, Math.round(127.5 + limit[i] * scale));
+    rgba[o + 3] = Math.max(128, Math.round(127.5 + edge[i] * scale));
     hash = Math.imul(hash ^ id ^ i ^ (rgba[o] << 24) ^ (rgba[o + 1] << 8) ^ (rgba[o + 2] << 16) ^ rgba[o + 3], 0x01000193);
   }
   const orchards = areas.filter(a => a.kind === 'orchard').map(a => ({ poly: a.poly, holes: a.holes, along: orchardAxis(a) }));
@@ -402,22 +399,16 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
 type SegmentStamp = (target: Float32Array, a: Polygon[number], b: Polygon[number], reach: number) => void;
 
 /**
- * The alpha distances with the limit band rewritten: every texel inside a holding with an 8-neighbour outside all of them
- * takes its distance to the holdings' outer limit instead of to the nearest strip edge. A texel's alpha falls to zero on
- * the edge between two strips; read as a limit by the coverage, those edges let the wild ground through the fields and
- * notched the field limit wherever a strip ended on it.
- * The limit is made of the ring pieces (at most a cell long) with a texel outside every holding three quarters of a
- * cell away on either side; consecutive pieces are stamped as one run. A band texel lies within 1.5 cells of the limit
- * (its outside neighbour is), so the runs are stamped over that reach; a texel no run reaches keeps its strip distance.
+ * Measure the actual outline on both sides of the boundary, independently of the strip edges.
+ * Consecutive pieces exposed to ground outside the holdings are stamped as one segment.
  */
-function limitBand(owner: Uint32Array, edge: Float32Array, rings: readonly Polygon[], stampSegment: SegmentStamp, x: number, y: number, cell: number, n: number): Float32Array {
+function holdingLimits(owner: Uint32Array, rings: readonly Polygon[], stampSegment: SegmentStamp, x: number, y: number, cell: number, n: number, reach: number): Float32Array {
   const outside = (px: number, py: number): boolean => {
     const i = Math.floor((px - x) / cell),
       j = Math.floor((py - y) / cell);
     return i < 0 || j < 0 || i >= n || j >= n || !owner[j * n + i];
   };
-  const reach = 1.5 * cell,
-    toLimit = new Float32Array(n * n).fill(Infinity),
+  const toLimit = new Float32Array(n * n).fill(reach),
     side = 0.75 * cell;
   for (const ring of rings)
     for (let k = 0; k < ring.length; k++) {
@@ -448,14 +439,7 @@ function limitBand(owner: Uint32Array, edge: Float32Array, rings: readonly Polyg
         }
       }
     }
-  const limit = edge.slice();
-  for (let j = 1; j < n - 1; j++)
-    for (let i = 1; i < n - 1; i++) {
-      const c = j * n + i;
-      if (!owner[c] || toLimit[c] === Infinity) continue;
-      if (!owner[c - 1] || !owner[c + 1] || !owner[c - n] || !owner[c + n] || !owner[c - n - 1] || !owner[c - n + 1] || !owner[c + n - 1] || !owner[c + n + 1]) limit[c] = Math.max(edge[c], toLimit[c]);
-    }
-  return limit;
+  return toLimit;
 }
 
 /** The occupation of a land use with its holdings attached. */

@@ -96,7 +96,7 @@ vec3 paintWaterWash(vec2 at, float distance, float shelf, float fp) {
 // forest.rs ByteTexture::edge through holding_edge: signed holding-edge distance, or 1e9 where the raster says no edge is near.
 float paintHoldingEdge(vec2 at) {
   if (!mHasOccupation() || !mHasLandDetail() || !rectContains(uLandDetailRect, at)) return 1e9;
-  float edge = mLandDetailLevel(at, 0).a;
+  float edge = mLandDetailLevel(at, 0).b;
   return edge > 0.0 && edge < 1.0 ? (2.0 * edge - 1.0) * max(2.5 * byteCell(uLandDetail, uLandDetailRect), 6.0) : 1e9;
 }
 

@@ -1784,7 +1784,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             continue;
         }
         if planned {
-            fields::cut_strips(&mut fl, &mut strip_rng, None, Some(&mk_ctx(false)));
+            fields::cut_strips(&mut fl, &mut strip_rng, None);
         }
         strip_count += fl.strips.len();
         furlong_count += 1;

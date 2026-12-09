@@ -377,8 +377,8 @@ pub fn vectorize(
 /// and without its exponentials) as 2 G - G^2, which removes the steps like G but keeps the slow bends, corners and
 /// area of the limit (G alone shrank a small region by up to half). The deviation follows the local
 /// step period, 0.5 / sin of the angle to the nearest axis over a chord of sixteen cells, so a shallow limit is averaged
-/// over a whole step and a diagonal one or a corner over two cells; it stays under half the ring's radius, and a
-/// ring shorter than that allows is kept as traced. Each vertex moves at most 0.6 cell times `room(vertex)` (0..1),
+/// over a whole step and a diagonal one or a corner over two cells. Compact plots get a smaller filter, limited
+/// to half their equivalent radius. Each vertex moves at most 0.6 cell times `room(vertex)` (0..1),
 /// within the raster's own uncertainty; with `room` 0 it stays. A limit between two classes traced from complementary
 /// masks has the same vertices on both sides and moves as one. A result that crosses itself is dropped for the trace.
 pub fn straighten_traced(ring: &[Point], cell: f64, room: impl Fn(Point) -> f64) -> Polygon {
@@ -389,9 +389,11 @@ pub fn straighten_traced(ring: &[Point], cell: f64, room: impl Fn(Point) -> f64)
     let edge: Vec<f64> = (0..n).map(|i| dist(ring[i], ring[(i + 1) % n])).collect();
     let total: f64 = edge.iter().sum();
     let widest = total / (4.0 * std::f64::consts::PI * cell);
-    if n < 8 || !(cell > 0.0) || !(widest >= MIN_SIGMA) {
+    if n < 8 || !(cell > 0.0) || !(widest >= 1.0) {
         return ring.to_vec();
     }
+    let max_sigma = MAX_SIGMA.min(widest);
+    let min_sigma = MIN_SIGMA.min(max_sigma);
     // Each side of a vertex reaches less than half the ring, so no vertex counts twice.
     let half = 0.45 * total;
     let weight: Vec<f64> = (0..n)
@@ -426,7 +428,7 @@ pub fn straighten_traced(ring: &[Point], cell: f64, room: impl Fn(Point) -> f64)
             } else {
                 MIN_SIGMA
             };
-            cell * period.clamp(MIN_SIGMA, MAX_SIGMA.min(widest))
+            cell * period.clamp(min_sigma, max_sigma)
         })
         .collect();
     // One pass of G over `src`, on the arc lengths and vertex weights of the traced ring.
