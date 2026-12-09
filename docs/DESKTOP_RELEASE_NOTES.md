@@ -1,5 +1,9 @@
 ## Alpha 0.3.17
 
+The desktop release includes a Windows x64 installer and portable ZIP, Linux x64 DEB and AppImage, and an experimental Apple Silicon DMG.
+
+The Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference on a physical Mac remains unverified.
+
 - Dry town plots in cold deserts blend into the surrounding ground in Satellite view.
 
 - Small settlements on steep slopes can gather on nearby benches linked by footpaths, keeping the steep ground open between groups.
