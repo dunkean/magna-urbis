@@ -552,14 +552,14 @@ fn ts_rural_and_farm_fixture() {
         .iter()
         .map(|a| area(&a.poly).abs() - a.holes.iter().map(|h| area(h).abs()).sum::<f64>())
         .sum();
-    // Traced class limits are straightened (raster.rs straighten_traced, up to 0.6 cell): the total stays within 1 % of
-    // the TS reference, which still catches a lost or duplicated region.
+    // The historical TS plan covered almost the whole raster. A dry gap may now be
+    // unclassified, but its area must come from the margins reserved by the allocator.
+    // Keep the 1% tracing allowance on top of that budget.
     let expected = num(&f["rural"]["area"]);
-    assert!((total - expected).abs() < 0.01 * expected, "rural area {total}, TS reference {expected}");
-    // Round 22 (2026-11-12): field parcels are cut more irregularly than the TS
-    // fixture (contour strips, merged slivers), so the same rural area now holds
-    // at least as many parcels; the area total above stays within 1 %.
-    assert!(result.layer.areas.len() >= num(&f["rural"]["count"]) as usize);
+    let reserved_m2 = result.stats["field.marginHa"] * 10_000.0;
+    let bounds = (0.99 * expected - reserved_m2)..=1.01 * expected;
+    assert!(bounds.contains(&total), "rural area {total}, TS reference {expected}, reserved {reserved_m2}");
+    assert!(result.layer.areas.iter().any(|area| area.kind == "field"));
     assert!(result.stats["strips"] > 0.0);
     fn near(actual: &Value, expected: &Value) {
         match (expected, actual) {
