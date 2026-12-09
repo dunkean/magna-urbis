@@ -135,9 +135,19 @@ try {
   await studio.waitForFunction(() => window.__v2Test?.world()?.urban?.buildings?.length > 0 && !window.__v2Test.summary().busy, null, { timeout: 90000 });
   result.cases.push({ case: 'shared city link finishes production startup', buildings: await studio.evaluate(() => __v2Test.world().urban.buildings.length) });
   await studio.locator('#changelog-open').click();
-  const versions = await studio.locator('.changelog-versions section h3').allTextContents();
-  assert.deepEqual(versions, ['Alpha 0.3.17', 'Alpha 0.3.16', 'Alpha 0.3.10', 'Alpha 0.3.8']);
-  assert.match(await studio.locator('.changelog-versions').innerText(), /first lightweight Painted plan/);
+  const releaseNotes = await readFile(new URL('../../docs/DESKTOP_RELEASE_NOTES.md', import.meta.url), 'utf8');
+  const expectedSections = releaseNotes.split(/^## /m).slice(1, 5);
+  assert.equal(expectedSections.length, 4);
+  const changelog = studio.locator('.changelog-versions');
+  const versions = await changelog.locator('section h3').allTextContents();
+  assert.deepEqual(
+    versions,
+    expectedSections.map(section => section.split(/\r?\n/, 1)[0].trim()),
+  );
+  const firstChange = expectedSections[0].split(/\r?\n/).find(line => line.startsWith('- '));
+  assert.ok(firstChange, 'The newest release has a change to display');
+  const newestChangelog = await changelog.locator('section').first().innerText();
+  assert.ok(newestChangelog.includes(firstChange.slice(2).replaceAll('`', '')), 'The built changelog shows the newest change');
   result.changelog = versions;
   await studio.close();
   const bad = new URL(preview);
