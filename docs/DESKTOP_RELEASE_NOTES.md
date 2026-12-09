@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Farmland follows roads and workable terrain, leaves open ground and woodland between field groups, and avoids tiny isolated clearings in forests.
+
 - Lightweight city previews keep outlying roofs and town plots in the opening frame.
 
 - Hot desert previews and Satellite maps use warmer, sunlit sand. Dry town plots blend into the surrounding desert.

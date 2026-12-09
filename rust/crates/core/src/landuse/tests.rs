@@ -297,6 +297,46 @@ fn agricultural_overlap(layer: &Layer, sample: &Region) -> f64 {
 }
 
 #[test]
+fn productive_land_shared_by_two_villages_keeps_uncultivated_gaps() {
+    let mut study = rural_study();
+    let cell = 75.0;
+    let extent = study.w as f64 * cell;
+    let west = p(1250.0, 2350.0);
+    let east = p(3500.0, 2450.0);
+    let west_footprint = piece(rect(west.x, west.y, 160.0, 120.0, 0.0));
+    let east_footprint = piece(rect(east.x, east.y, 160.0, 120.0, 0.0));
+    study.seed = "fertile-shared-countryside".into();
+    study.cell = cell;
+    study.map_size = extent;
+    study.options["mapSize"] = serde_json::json!(extent);
+    study.soil.fill(0.90);
+    study.soil_context["cell"] = serde_json::json!(cell);
+    study.geometry = serde_json::json!({
+        "site": { "center": west, "reserveRadius": 100.0 },
+        "roads": [{ "path": [p(0.0, 1950.0), west, east, p(extent, 2850.0)], "width": 8.0 }],
+        "terrain": { "rivers": [] },
+        "settlements": [
+            { "main": true, "key": "west", "center": west, "population": 3400 },
+            { "main": false, "key": "east", "center": east, "population": 3400, "extent": east_footprint.outer }
+        ]
+    });
+    study.plan = Some(serde_json::json!({
+        "footprint": [west_footprint], "settlementFootprints": { "east": [east_footprint] },
+        "population": 3400, "cropSurplus": 0.5, "farmsteads": false
+    }));
+    let start = raster::idx(west, study.w, study.h, cell);
+    study.travel_from = Some(start);
+    study.cost = crate::site::travel_cost(study.w, cell, start, &study.pass, &study.height);
+    let result = generate_rural(&study).unwrap();
+    let map_ha = extent * extent / 1e4;
+    let coverage = result.stats["field.selectedHa"] / map_ha;
+    assert!((0.3..=0.76).contains(&coverage), "cultivated share {:.1}%", coverage * 100.0);
+    assert!(result.stats["field.marginHa"] > 0.10 * map_ha);
+    assert!(result.layer.areas.iter().any(|area| area.kind == "field"));
+    assert!(result.layer.areas.iter().any(|area| area.kind == "pasture"));
+}
+
+#[test]
 fn farmland_share_scales_the_cultivated_area() {
     let kind_area = |layer: &Layer, kind: &str| layer.areas.iter().filter(|a| a.kind == kind).map(|a| region_area(&a.region())).sum::<f64>();
     let today = generate_rural(&rural_study()).unwrap();

@@ -1074,6 +1074,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             fallback: &uncultivated,
             wet: &wet,
             road: &d_road,
+            farm: &d_farm,
             farm_reserve: &farm_reserve,
             market: &u_dist,
             soils: &soil,
