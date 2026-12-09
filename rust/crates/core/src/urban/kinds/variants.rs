@@ -78,17 +78,22 @@ pub(super) fn configure(original: &LayoutConfig, population: u32) -> Option<Layo
 /// the yard has been allocated, so town-wall access rules cannot cut off its frontage.
 pub(in crate::urban) fn finish_garrison(layout: &mut Layout) {
     use super::super::{Enclosure, activities::GARRISON_FORT};
-    if !layout
+    let Some(programme) = layout
         .programme
         .as_ref()
-        .is_some_and(|p| p.context.template == GARRISON_FORT)
-    {
-        return;
-    }
-    let Some(plot) = layout.blocks.iter().find(|block| block.kind == "block") else {
+        .filter(|p| p.context.template == GARRISON_FORT)
+    else {
         return;
     };
-    let mut path = plot.shape.outer.clone();
+    let Some(reservation) = programme.reservations.iter().find(|r| {
+        programme
+            .demands
+            .iter()
+            .any(|d| d.id == r.demand_id && d.role == "craft.activity")
+    }) else {
+        return;
+    };
+    let mut path = reservation.shape.outer.clone();
     if path.len() < 3 {
         return;
     }
@@ -97,8 +102,7 @@ pub(in crate::urban) fn finish_garrison(layout: &mut Layout) {
     }
     let approach = layout
         .streets
-        .iter()
-        .find(|s| s.role == "track")
+        .get(reservation.street)
         .and_then(|s| s.path.last())
         .copied();
     let gates = approach
@@ -112,7 +116,7 @@ pub(in crate::urban) fn finish_garrison(layout: &mut Layout) {
         })
         .into_iter()
         .collect();
-    let center = g::centroid(&plot.shape);
+    let center = g::centroid(&reservation.shape);
     let towers = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
         .into_iter()
         .filter_map(|(x, y)| {
