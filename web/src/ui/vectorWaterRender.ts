@@ -528,7 +528,7 @@ export function riverSegments(water: VectorWater, display: WaterDisplay, mouthMi
     ink = climate && !display.material ? regimeInk(display.style, edge) : undefined;
   if (mouthMix && display.showLakes && climate) for (const value of lakeInlets(water, climate)) mouthMix.push(value);
   const line = (l: RiverLine, thinner: number): void => {
-    const drawn = riverGeometry(water, l, thinner, display.riverArea),
+    const drawn = riverGeometry(water, l, thinner, display.riverArea, !display.material),
       geo = display.cut ? cutCourse(drawn, display.cut(drawn.points)) : drawn,
       { points, kind, widths } = geo;
     const states = climate || display.material ? riverStates(water, geo, climate ?? { aridity: 0, lowWater: 0, rain: 1, ice: 0, sediment: 0, drop: 0 }, display.showLakes, l) : undefined;
@@ -677,10 +677,12 @@ export interface DrawnCourse extends HeadwaterGeometry {
   bankfullWidths?: number[];
 }
 /** River line geometry as drawn: a genuine headwater emerges from zero width instead of starting as a full-width disc,
- * and a course that ends in the sea opens into its estuary (every style, 2D GPU ribbon, SVG ink and 3D water masks). */
-export function riverGeometry(water: VectorWater, line: RiverLine, thinner: number, riverAreaKm2: number): DrawnCourse {
+ * and a course that ends in the sea reaches the visible shoreline. Ink styles can widen the banks into a funnel. */
+export function riverGeometry(water: VectorWater, line: RiverLine, thinner: number, riverAreaKm2: number, flareEstuaries = true): DrawnCourse {
   const widths = channelWidths(water, line, thinner);
-  const course = coastGeometry(water, line, terminalGeometry(water, line, estuaryGeometry(water, line, headwaterSet(water, riverAreaKm2 * 1e6).has(line) ? headwaterGeometry(line, widths) : { points: line.points, widths, level: line.level, kind: line.kind, reach: 0 })));
+  const head = headwaterSet(water, riverAreaKm2 * 1e6).has(line) ? headwaterGeometry(line, widths) : { points: line.points, widths, level: line.level, kind: line.kind, reach: 0 };
+  const mouth = estuaryGeometry(water, line, head, flareEstuaries);
+  const course = coastGeometry(water, line, terminalGeometry(water, line, mouth));
   const profile = dryBedProfile(water, line);
   if (!profile || course.widths.length < 2) return course;
   const shaped: DrawnCourse = { points: [], widths: [], kind: [], level: [], reach: course.reach, sea: 0 };
@@ -836,6 +838,7 @@ export function estuaryFlare(width: number, vary = 0.5): number {
 interface Estuary {
   /** Distance of the coastline from the course's last vertex, upstream positive (negative: beyond its end). */
   coast: number;
+  axisCoast: number;
   /** Funnel length (m) and gain at the coastline. */
   length: number;
   flare: number;
@@ -899,8 +902,9 @@ function estuaryOf(water: VectorWater, line: RiverLine, width: number): Estuary 
         return undefined;
       };
       const banks = [crossing(-half), crossing(half)].filter((v): v is number => v !== undefined);
-      const coast = banks.length ? (banks[0] + banks[banks.length - 1]) / 2 : (crossing(0, back[0]) ?? 0);
-      estuary = { coast, length, flare, dx, dy };
+      const axisCoast = crossing(0, back[0]) ?? 0;
+      const coast = banks.length ? (banks[0] + banks[banks.length - 1]) / 2 : axisCoast;
+      estuary = { coast, axisCoast, length, flare, dx, dy };
     }
   }
   estuaryMemo.set(line, { hydro: water.hydro, estuary });
@@ -916,7 +920,7 @@ function estuaryGain(e: Estuary, t: number): number {
 /** The drawn course opens into its estuary: the funnel is subdivided (smooth banks), and the course is cut at the end
  * of its sea run, or carried on along its mouth's direction when it stops short of it (the engine cuts a course at its
  * first sea cell, up to a cell from the drawn coastline: without the run a strip of land would close the mouth). */
-function estuaryGeometry(water: VectorWater, line: RiverLine, geo: HeadwaterGeometry): HeadwaterGeometry {
+function estuaryGeometry(water: VectorWater, line: RiverLine, geo: HeadwaterGeometry, flare: boolean): HeadwaterGeometry {
   const p = geo.points,
     m = geo.widths.length - 1;
   if (m < 1) return geo;
@@ -924,8 +928,9 @@ function estuaryGeometry(water: VectorWater, line: RiverLine, geo: HeadwaterGeom
   if (!e) return geo;
   const back = new Float64Array(m + 1);
   for (let i = m - 1; i >= 0; i--) back[i] = back[i + 1] + Math.hypot(p[2 * i + 2] - p[2 * i], p[2 * i + 3] - p[2 * i + 1]);
-  const start = e.coast + e.length,
-    stop = e.coast - ESTUARY_SEA * e.length,
+  const coast = flare ? e.coast : e.axisCoast;
+  const start = flare ? coast + e.length : coast,
+    stop = coast - ESTUARY_SEA * e.length,
     step = e.length / 10;
   const points: number[] = [],
     widths: number[] = [],
@@ -933,7 +938,7 @@ function estuaryGeometry(water: VectorWater, line: RiverLine, geo: HeadwaterGeom
     kind: number[] = [];
   const add = (x: number, y: number, w: number, lv: number, k: number, t: number): void => {
     points.push(x, y);
-    widths.push(w * estuaryGain(e, t));
+    widths.push(flare ? w * estuaryGain(e, t) : w);
     level.push(lv);
     kind.push(k);
   };

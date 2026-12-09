@@ -146,6 +146,8 @@ export function materialConfiguration(t: TerrainData, effective: TerrainSettings
 
   const mouths: number[] = [];
   let rivers: Float32Array | undefined;
+  const riverMode = effective.hydrology?.riverMode ?? 'vector';
+  const vectorMouths = !!t.water?.rivers && (riverMode === 'vector' || t.water.editedNetwork);
   if (water) {
     const envelopes = new MoatEnvelopes(cities.flatMap(city => city.layouts));
     if (t.water) {
@@ -156,7 +158,7 @@ export function materialConfiguration(t: TerrainData, effective: TerrainSettings
           showLakes: water.lakes,
           showOxbows: water.oxbows,
           riverArea: t.water.riverArea ?? 0.02,
-          riverMode: effective.hydrology?.riverMode ?? 'vector',
+          riverMode,
           overlay: 'none',
           season,
           material: true,
@@ -168,7 +170,9 @@ export function materialConfiguration(t: TerrainData, effective: TerrainSettings
     } else if (t.hydrology) rivers = hydrologySegments(t.hydrology, '#285e62');
     else if (source.terrain.rivers.length) rivers = projectedRiverSegments(source.terrain.rivers, envelopes);
   }
-  const recipe = mouths.length ? prepareMaterialRecipe(style, { ...world, water: { ...world.water, riverMouths: true } }) : initiallyPrepared;
+  // Vector channels supply a shore-clipped plume where they meet open water. The shallow-water capsule blend
+  // is for gridded or projected channels, which have no explicit mouth geometry.
+  const recipe = vectorMouths || mouths.length ? prepareMaterialRecipe(style, { ...world, water: { ...world.water, riverMouths: true } }) : initiallyPrepared;
   if (!recipe) return undefined;
   const min = Math.min(0, t.globalMinHeight) - 4;
   const roof = recipe.kind === 'physical' && recipe.terrain?.kind === 'cavern' ? recipe.terrain.roof * 7.25 : 0;

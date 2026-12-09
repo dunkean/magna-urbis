@@ -214,7 +214,12 @@ describe('continuous vector water', () => {
       wet: WaterDisplay = { ...display, style: 'render3d', material: true, season: { zone: 'tropical', season: 0.5 } },
       segments = riverSegments(water, wet);
     expect(segments.length).toBeGreaterThan(9);
-    for (let i = 0; i < segments.length; i += 9) expect(segments[i + 8]).toBe(0);
+    for (let i = 0; i < segments.length; i += 9) {
+      expect(segments[i + 8]).toBe(0);
+      // The material channel passes through the shoreline at its hydraulic width.
+      // The estuary fan belongs to the optical mix, not to the wide, round channel caps.
+      expect(Math.max(segments[i + 4], segments[i + 5])).toBeLessThanOrEqual(channelWidth(16e6, 3) + 1e-4);
+    }
     expect(segments[segments.length - 7]).toBeLessThan(195);
     const mouthMix: number[] = [];
     expect(riverSegments(water, wet, mouthMix)).toEqual(segments);
