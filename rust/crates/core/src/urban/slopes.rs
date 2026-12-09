@@ -83,12 +83,17 @@ fn slope_samples(site: &Site, surface: Surface<'_>, threshold: f64) -> usize {
 }
 
 /// Cheap shortfall signal of the normal layout, before any parcel pass: its
-/// footprint fell short of the land target, or the house gates refuse most
-/// of its land. Both are slope effects on an eligible site.
+/// footprint fell short of the land target, its capacity estimate is low,
+/// or the house gates refuse most of its land.
 pub(super) fn short(layout: &Layout) -> bool {
     let land_short = layout.structure.as_ref().is_some_and(|s|
         s.metrics.target_area > 0.0 && s.metrics.shortfall_area > LAND_SHORTFALL * s.metrics.target_area);
-    land_short || super::pipeline::housable_share(layout) < profiles::SLOPE_RELAX_GOAL
+    // Narrow strips can meet the area target and pass the slope gate while
+    // leaving too few usable lots. The ladder checks the finished cadastre
+    // before it changes the layout.
+    let capacity_short = super::footprint::capacity::of(layout)
+        .is_some_and(|p| p.predicted < FILL_GOAL * p.required);
+    land_short || capacity_short || super::pipeline::housable_share(layout) < profiles::SLOPE_RELAX_GOAL
 }
 
 fn grade(p: Point, d: f64, surface: Surface<'_>) -> f64 {

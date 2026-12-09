@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Towns on steep slopes can add housing terraces when the initial layout has too few buildable lots.
+
 - The web download menu lists the three latest desktop releases.
 
 - Lightweight FMG previews leave reserve blocks unfilled, so open land is easier to distinguish from built neighbourhoods.
