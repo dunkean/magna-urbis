@@ -7,7 +7,7 @@ Edit **`web/src/v2/externalCity/fmgCultureMapping.json`**. This is the executed 
 ## Selection order
 
 1. An explicit MU culture choice overrides automatic selection.
-2. Resolve a valid `culture.base` first, then a `culture.name` alias, then `selection.unknownProfile`.
+2. Resolve the family from FMG's stable `culture.baseId`, then `culture.base` (name or older numeric index), then `culture.name`. Unknown families use `selection.unknownProfile`.
 3. Human `Nomadic` settlements with a known population below `tribalBelow` use `nomadic`.
 4. Select `smallPrimary` for a known population below that threshold, otherwise `primaryByClimate[climate]` when present, otherwise `primary`.
 5. Draw a primary culture using relative weights.

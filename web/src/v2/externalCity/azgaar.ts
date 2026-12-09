@@ -359,7 +359,7 @@ function parseFmgExport(d: Json): ExternalCityHints {
     name: str(d.name),
     population: num(d.population),
     cultureName: str(culture.name),
-    cultureBase: typeof culture.base === 'number' ? culture.base : str(culture.base),
+    cultureBase: resolveFmgNameBase(culture.baseId, undefined) ?? (typeof culture.base === 'number' ? culture.base : str(culture.base)),
     cultureType: str(culture.type),
     type: str(d.type),
     elevationM: num(d.elevation),

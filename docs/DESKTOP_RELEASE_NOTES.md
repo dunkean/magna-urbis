@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- FMG imports and previews recognize the current name-base catalogue. Georgian-based towns use the Ruthenian profile, while bases such as Khmer, Maya and Tibetan use their corresponding architecture.
+
 - Satellite river mouths keep their channel width and blend into the sea without a large brown disc spilling across the shoreline or waterfront.
 
 - Straight crop rows share one direction across groups of neighbouring fields, while the parcel boundaries follow the terrain. On large maps, field colours follow smoother outlines and stay even when individual strips are too narrow for the ground texture.

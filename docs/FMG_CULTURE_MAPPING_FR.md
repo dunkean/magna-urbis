@@ -7,7 +7,7 @@ Modifier **`web/src/v2/externalCity/fmgCultureMapping.json`**. Ce fichier est la
 ## Ordre du choix
 
 1. Une culture MU choisie explicitement conserve la priorité.
-2. Résoudre la famille FMG : `culture.base` valide d’abord, puis alias de `culture.name`, puis `selection.unknownProfile`.
+2. Résoudre la famille FMG depuis l’identifiant stable `culture.baseId`, puis `culture.base` (nom ou ancien index), puis `culture.name`. Une famille inconnue utilise `selection.unknownProfile`.
 3. Pour un humain explicitement nomade de moins de `tribalBelow` habitants, utiliser `nomadic`.
 4. Choisir le groupe principal : `smallPrimary` pour une population connue sous ce seuil, sinon `primaryByClimate[climat]` si présent, sinon `primary`.
 5. Tirer une culture principale selon ses poids.

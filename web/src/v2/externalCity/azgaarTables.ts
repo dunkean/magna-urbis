@@ -1,14 +1,14 @@
 /**
  * Azgaar Fantasy Map Generator (MIT) data reduced to Magna Urbis hints.
  * Culture names come from FMG's default culture sets (src/model/society/cultures-generator.ts),
- * name bases from src/data/name-bases.ts; each culture points at the name base it draws names from.
+ * name bases from src/data/name-bases/index.ts; each culture points at the name base it draws names from.
  */
 import type { BiomeName } from '../../gen/biomes';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import mapping from './fmgCultureMapping.json';
 
-/** FMG name bases in FMG index order (index = `culture.base`). */
-export const FMG_NAME_BASES = [
+/** Numeric `culture.base` values predate the current FMG catalogue of named bases. */
+const LEGACY_FMG_NAME_BASES: readonly FmgNameBase[] = [
   'German',
   'English',
   'French',
@@ -52,8 +52,9 @@ export const FMG_NAME_BASES = [
   'Arachnid',
   'Serpents',
   'Levantine',
-] as const;
-export type FmgNameBase = (typeof FMG_NAME_BASES)[number];
+];
+export type FmgNameBase = keyof typeof mapping.profiles;
+export const FMG_NAME_BASES = Object.keys(mapping.profiles) as FmgNameBase[];
 
 /** Default FMG culture names (every predefined set) → their name base. Keys are lower case. */
 export const FMG_CULTURE_BASES: Readonly<Record<string, FmgNameBase>> = mapping.cultureNames as Readonly<Record<string, FmgNameBase>>;
@@ -175,7 +176,7 @@ const key = (text: string): string =>
     .replace(/[\u0300-\u036f]/g, '')
     .trim()
     .toLowerCase()
-    .replace(/\s+/g, ' ');
+    .replace(/[-_\s]+/g, ' ');
 const BASE_BY_KEY: Readonly<Record<string, FmgNameBase>> = Object.fromEntries(FMG_NAME_BASES.map(base => [key(base), base]));
 
 /** The FMG name base behind a culture name (default culture name, else a base name typed as culture). */
@@ -201,9 +202,9 @@ export const FMG_URBANIZATION_RATE = 1;
 
 /** The FMG name base for a culture's `base`: an index in FMG's default order, or a base name. */
 export function fmgBaseOf(base: string | number): FmgNameBase | undefined {
-  if (typeof base === 'number') return Number.isInteger(base) ? FMG_NAME_BASES[base] : undefined;
+  if (typeof base === 'number') return Number.isInteger(base) ? LEGACY_FMG_NAME_BASES[base] : undefined;
   const k = key(base);
-  return /^\d+$/.test(k) ? FMG_NAME_BASES[Number(k)] : (BASE_BY_KEY[k] ?? FMG_BASE_ALIASES[k]);
+  return /^\d+$/.test(k) ? LEGACY_FMG_NAME_BASES[Number(k)] : (BASE_BY_KEY[k] ?? FMG_BASE_ALIASES[k]);
 }
 
 /** Explicit source name base wins over a recognised culture-name alias in every import path. */

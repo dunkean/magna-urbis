@@ -93,7 +93,12 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
     biome: { id: biomeId, name: biomeName },
     river: !!c.r[cell], confluence: !!(c.conf && c.conf[cell]), coast,
     network: (${fmgCityNetwork.toString()})(P, cell, b.x, b.y, km, extentKm * 0.55, meander, (${sampleFmgCurve.toString()})),
-    culture: { name: culture.name || null, base: bases && bases[culture.base] ? bases[culture.base].name : F && F.NameBases && Number.isInteger(culture.base) ? F.NameBases.entry(culture.base).name : culture.base, type: culture.type || null },
+    culture: {
+      name: culture.name || null,
+      baseId: typeof culture.base === 'string' ? culture.base : undefined,
+      base: bases && bases[culture.base] ? bases[culture.base].name : F && F.NameBases?.has?.(culture.base) ? F.NameBases.entry(culture.base).name : culture.base,
+      type: culture.type || null
+    },
     state: state && state.i ? state.name : null,
     mfcg, mfcgSeed: String(b.MFCG || mapSeed + String(b.i).padStart(4, '0')),
   };
