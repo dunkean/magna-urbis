@@ -35,12 +35,12 @@ pub(super) fn hillside_groups(town: &Town<'_>) -> Option<Layout> {
         || footprint::enclosed(cfg, town.culture, site.population)
         || crate::urban::macroplan::harbour::port_town(cfg)
         || profile.stairs || profile.pattern == "terraces"
-        || !slopes::steep(site, town.surface)
+        || !slopes::village_flank(site, town.surface)
     {
         return None;
     }
     let mut trial = cfg.clone();
-    if town.kind != kinds::Kind::Camp {
+    if town.kind != kinds::Kind::Camp || !kinds::native_camp(town.culture, site.population, cfg) {
         trial.settlement_form = kinds::Kind::NucleatedVillage.id().into();
     }
     trial.footprint.epochs = 1;
@@ -58,6 +58,11 @@ pub(super) fn hillside_groups(town: &Town<'_>) -> Option<Layout> {
             .filter(|a| served.contains(a.parcel_id.as_str()))
             .map(|a| a.households)
             .sum();
+        #[cfg(not(target_arch = "wasm32"))]
+        if std::env::var_os("URBAN_PROFILE").is_some() {
+            let components = layout.structure.as_ref().map_or(0, |s| s.metrics.components);
+            eprintln!("  hillside.groups: trial {groups}, {components} components, {housed:.0}/{needed:.0} served households");
+        }
         if housed + 1e-6 >= needed {
             layout.warnings.push(warnings::hillside_groups());
             return Some(layout);
