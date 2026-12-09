@@ -2,6 +2,7 @@ use super::*;
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, VecDeque},
+    f64::consts::SQRT_2,
 };
 
 const FARM_REACH: f64 = 800.0;
@@ -10,7 +11,8 @@ const NO_SOURCE: u32 = u32::MAX;
 const WALK_UNITS: f64 = 8.0;
 const MAX_WALK_STEP: u32 = 32;
 const ACCESS_FRINGE: f64 = 0.27;
-const CULTIVATED_SHARE: f64 = 0.76;
+// The eight-direction grid can overestimate a straight walk by up to 8.3%.
+const GRID_REACH_FACTOR: f64 = 1.09;
 
 #[derive(Clone, Copy)]
 struct Source {
@@ -95,7 +97,10 @@ fn access_field(input: &Input, weights: &[u8], sources: &[Source]) -> Vec<Access
     let mut buckets: [VecDeque<usize>; BUCKETS] = std::array::from_fn(|_| VecDeque::new());
     let limits: Vec<_> = sources
         .iter()
-        .map(|source| (source.reach * (1.0 + ACCESS_FRINGE) * WALK_UNITS / input.cell) as u32)
+        .map(|source| {
+            (source.reach * (1.0 + ACCESS_FRINGE) * GRID_REACH_FACTOR * WALK_UNITS / input.cell)
+                as u32
+        })
         .collect();
     let mut queued = 0;
     for (j, source) in sources.iter().enumerate() {
@@ -169,9 +174,19 @@ fn source_distance(
     let a = access.get(i)?;
     let owner = a.source as usize;
     let source = sources.get(owner)?;
+    let dx = (i % input.w).abs_diff(source.at % input.w) as f64;
+    let dy = (i / input.w).abs_diff(source.at / input.w) as f64;
+    let grid_distance = dx.max(dy) + (SQRT_2 - 1.0) * dx.min(dy);
+    // Correct the bearing-dependent cost of a direct leg while keeping the route's
+    // cost relative to that leg, including detours and changes in ground or access.
+    let correction = if grid_distance > 0.0 {
+        dx.hypot(dy) / grid_distance
+    } else {
+        1.0
+    };
     Some((
         owner,
-        f64::from(a.cost) * input.cell / (WALK_UNITS * source.reach),
+        correction * f64::from(a.cost) * input.cell / (WALK_UNITS * source.reach),
     ))
 }
 
@@ -212,13 +227,14 @@ fn best(candidates: &mut Vec<Candidate>, keep: usize) {
 /// a coarse lattice and interpolate it on the raster used by allocation and access.
 fn field_pattern(input: &Input, rr: &Rng) -> Vec<f32> {
     let noise = Noise::new(rr.fork("field-landscape"));
-    let spacing = (input.cell * 3.0).max(80.0);
+    let spacing = (input.cell * 2.0).max(56.0);
+    let fine = 0.35 * (1.0 - smooth(spacing, 80.0, 170.0));
     let size = (input.w as f64 * input.cell / spacing).ceil() as usize + 1;
     let mut coarse = vec![0.0; size * size];
     for (i, value) in coarse.iter_mut().enumerate() {
         let q = center_at(i, size, spacing);
-        *value = (0.65 * noise.noise(q.x / 680.0, q.y / 680.0)
-            + 0.35 * noise.noise(q.x / 250.0 + 29.0, q.y / 250.0 - 13.0)) as f32;
+        *value = ((1.0 - fine) * noise.noise(q.x / 680.0, q.y / 680.0)
+            + fine * noise.noise(q.x / 250.0 + 29.0, q.y / 250.0 - 13.0)) as f32;
     }
     let mut pattern = vec![0.0; input.w * input.w];
     par::for_each(&mut pattern, |i, value| {
@@ -339,58 +355,44 @@ pub(super) struct Surface<'a> {
 }
 
 impl Surface<'_> {
-    /// An area ceiling shared by every farm and village in a district. The continuous
-    /// preference groups the reserved cells into gaps, and warps the counting districts.
+    /// Keep some open ground where arable land would form a continuous blanket.
+    /// Overlapping, tapered neighbourhoods give adjacent cells the same gradual
+    /// change in pressure, so the gaps follow the landscape preference.
     fn reserve_margins(&self, cls: &mut [u8], pattern: &[f32]) -> usize {
         let (n, cell) = (self.input.w, self.input.cell);
-        let span = (720.0 / cell).max(9.0);
-        let size = (n as f64 / span).ceil() as usize + 2;
-        let mut country = vec![0_usize; size * size];
-        let mut gardens = vec![0_usize; size * size];
-        let mut candidates = vec![Vec::<u32>::new(); size * size];
-        for (i, &class) in cls.iter().enumerate() {
-            if self.wet[i] != 0 || self.farm_reserve[i] != 0 {
-                continue;
-            }
-            let variation = f64::from(pattern[i]);
-            let x =
-                ((((i % n) as f64 + 0.5) / span + 0.5 + 0.7 * variation) as usize).min(size - 1);
-            let y =
-                ((((i / n) as f64 + 0.5) / span + 0.5 - 0.7 * variation) as usize).min(size - 1);
-            let district = y * size + x;
-            country[district] += 1;
-            if matches!(class, 5 | 6) {
-                gardens[district] += 1;
-            } else if matches!(class, 1 | 9) {
-                candidates[district].push(i as u32);
-            }
-        }
-        let mut reserved = 0;
-        let mut ranked = Vec::new();
-        for (district, fields) in candidates.iter().enumerate() {
-            let cap = ((country[district] as f64 * CULTIVATED_SHARE) as usize)
-                .saturating_sub(gardens[district]);
-            if fields.len() <= cap {
-                continue;
-            }
-            ranked.clear();
-            ranked.extend(fields.iter().map(|&i| {
-                let i = i as usize;
-                let roadside = 1.0 - smooth(f64::from(self.road[i]), 45.0, 250.0);
-                let forest = f32::from(u8::from(self.fallback[i] == 4));
-                let score =
-                    self.quality[i] * 0.56 + pattern[i] + roadside as f32 * 0.18 - 0.30 * forest;
-                (score, i)
-            }));
-            ranked.select_nth_unstable_by(cap, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-            for &(_, i) in &ranked[cap..] {
-                let cover = self.fallback[i];
-                // Leave some open ground between the pasture margins and woodland pockets.
-                cls[i] = if cover == 3 && pattern[i] < -0.07 && self.road[i] > 100.0 {
-                    0
+        let radius = (260.0 / cell).round().max(1.0) as usize;
+        let eligible: Vec<_> = (0..cls.len())
+            .map(|i| {
+                if self.wet[i] == 0 && self.farm_reserve[i] == 0 {
+                    1.0
                 } else {
-                    cover
-                };
+                    0.0
+                }
+            })
+            .collect();
+        let crops: Vec<_> = cls
+            .iter()
+            .zip(&eligible)
+            .map(|(&class, &land)| if cultivated(class) { land } else { 0.0 })
+            .collect();
+        let country = blur(&eligible, n, n, radius, 2);
+        let arable = blur(&crops, n, n, radius, 2);
+        let mut reserved = 0;
+        for (i, class) in cls.iter_mut().enumerate() {
+            if !matches!(*class, 1 | 9) || country[i] == 0.0 {
+                continue;
+            }
+            let share = f64::from(arable[i] / country[i]);
+            let pressure = smooth(share, 0.62, 0.98);
+            if pressure == 0.0 {
+                continue;
+            }
+            let roadside = 1.0 - smooth(f64::from(self.road[i]), 45.0, 250.0);
+            let wood = if self.fallback[i] == 4 { 0.18 } else { 0.0 };
+            let score = f64::from(pattern[i]) + 0.28 * (f64::from(self.quality[i]) - 0.65)
+                + 0.24 * roadside - wood;
+            if score < -0.8 + 0.65 * pressure {
+                *class = self.fallback[i];
                 reserved += 1;
             }
         }
@@ -739,6 +741,28 @@ mod tests {
         let uphill = (center + 22) * n + center;
         assert!(source_distance(&input, &sources, &access, along).unwrap().1 < 0.7);
         assert_eq!(access[uphill].source, NO_SOURCE);
+    }
+
+    #[test]
+    fn open_ground_cost_is_consistent_across_bearings() {
+        let n = 64;
+        let cell = 25.0;
+        let input: Input = serde_json::from_value(serde_json::json!({
+            "seed": "open-ground", "w": n, "h": n, "cell": cell,
+            "water": vec![0_u8; n * n],
+        }))
+        .unwrap();
+        let sources = [Source {
+            at: n + 1,
+            reach: 625.0,
+            quota: 100,
+        }];
+        let access = access_field(&input, &vec![WALK_UNITS as u8; n * n], &sources);
+        let axial = source_distance(&input, &sources, &access, n + 26).unwrap().1;
+        let oblique = source_distance(&input, &sources, &access, 16 * n + 21)
+            .unwrap()
+            .1;
+        assert!((axial - oblique).abs() < 0.02, "{axial} vs {oblique}");
     }
 
     #[test]

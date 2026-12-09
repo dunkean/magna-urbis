@@ -4,7 +4,7 @@
 
 - Small settlements on steep slopes can gather on nearby benches linked by footpaths, keeping the steep ground open between groups.
 
-- Farmland follows roads and workable terrain, leaves open ground and woodland between field groups, and avoids tiny isolated clearings in forests.
+- Farmland follows roads and workable terrain, with natural gaps between field groups and smoother outlines at countryside scale.
 
 - Lightweight city previews keep outlying roofs and town plots in the opening frame.
 
