@@ -144,7 +144,7 @@ This exception applies only to explicitly Nomadic humans with known population b
 - Profile `language`: toponym language, independent of architecture. Source `culture.base` accepts a base name or FMG base index. A numeric culture ID without its source culture table does not identify a name base.
 - `biomes`: array indexed by FMG biome ID, used for climate conversion.
 - `disabledCultures`: shared exclusion for the selector and iframe chooser; the studio has its own manual choices.
-- `density`: independent density settings, without culture probability effects.
+- `density.minimum` and `density.maximum` set the seeded density range (0.7–1 by default) for unfortified towns below `density.smallTownBelow` (2,000 inhabitants by default). Culture probabilities are independent.
 
 All family configurations live under `profiles` in the [active JSON](../web/src/v2/externalCity/fmgCultureMapping.json). MU IDs are listed in [cityCodeDefaults.json](../web/src/v2/cityCodeDefaults.json); labels and examples are in the [catalogue](https://magna-urbis.org/scientific/catalogue-architecture.html).
 
