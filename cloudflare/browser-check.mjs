@@ -1,10 +1,11 @@
 /** CI browser proof of cross-origin threaded WASM and the ordinary-host fallback. */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 
 const base = new URL(process.argv[2] ?? 'https://magna-urbis.magna-urbis-dunkean.workers.dev').origin;
+const directR2 = process.argv.includes('--direct-r2');
 const server = createServer((request, response) => {
   const isolated = request.url.startsWith('/isolated');
   const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' };
@@ -42,9 +43,23 @@ try {
       assert.equal(result.state, 'ready', JSON.stringify(result));
       assert.equal(result.isolated, isolated, JSON.stringify(result));
       if (isolated) assert.equal(result.mode, 'threads', JSON.stringify(result));
-      else assert.notEqual(result.mode, 'threads', JSON.stringify(result));
+      else assert.equal(result.mode, 'single', JSON.stringify(result));
       results.push({ hostIsolated: isolated, ...result });
       console.log(`PASS browser iframe ${isolated ? 'threaded' : 'single-thread fallback'} ${JSON.stringify(result)}`);
+      if (isolated && directR2) {
+        const assets = Object.entries(JSON.parse(await readFile(new URL('./large-assets.json', import.meta.url), 'utf8')));
+        const targets = [assets.find(([path]) => path.endsWith('.wasm')),
+          assets.find(([path]) => path.startsWith('/neural/models/coarse.'))];
+        assert.ok(targets.every(Boolean), 'Expected both WASM and model files in R2');
+        for (const [path, asset] of targets) {
+          const bytes = await frame.locator('html').evaluate(async (element, input) => {
+            const response = await element.ownerDocument.defaultView.fetch(input, { headers: { Range: 'bytes=0-63' } });
+            return { status: response.status, url: response.url, length: (await response.arrayBuffer()).byteLength };
+          }, path);
+          assert.deepEqual(bytes, { status: 206, url: asset.url, length: 64 });
+          console.log(`PASS browser direct R2 download ${path}`);
+        }
+      }
     } finally {
       await context.close();
     }

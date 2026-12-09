@@ -1,5 +1,25 @@
 # Magna Urbis hosting
 
+## Static preview while GitHub Pages serves production
+
+Run **Verify the static Cloudflare preview** manually from `main`. It stages the
+current `gh-pages` snapshot on `magna-urbis-static-preview.magna-urbis-dunkean.workers.dev`.
+`wrangler-static-preview.toml` has no script entry point, R2 binding, or production
+domain. `_headers` supplies COOP, COEP and CORP. Static redirects preserve published
+download paths and send the browser to the separate public download bucket on
+`assets.magna-urbis.org`. Objects use content-addressed keys and cacheable `.bin`
+names, with the original content type set in R2. The public bucket contains only
+downloads already distributed on GitHub Pages.
+
+The workflow checks every redirect, CORS response and unique SHA-256, then tests
+real city generation in Chromium for isolated and ordinary iframe hosts. It also
+fetches samples from R2 inside the isolated iframe. Production cutover should use
+this assets-only configuration and a zone-level redirect for `www`. The previous
+**Publish web to Cloudflare** workflow stays disabled because it uses the old
+routing that invokes Workers and can reattach the production domains.
+
+## Previous Worker deployment
+
 GitHub remains the source and build system. Cloudflare Workers Static Assets serves
 the published V2 site; the private R2 Standard bucket `magna-urbis-web` holds every
 distilled model weight (including chunks below 25 MiB) and every other file over

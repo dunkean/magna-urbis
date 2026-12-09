@@ -1,0 +1,8 @@
+name = "magna-urbis-static-preview"
+compatibility_date = "2026-12-09"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./site"
+html_handling = "none"

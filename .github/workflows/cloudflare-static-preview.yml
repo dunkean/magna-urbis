@@ -1,0 +1,60 @@
+name: Verify the static Cloudflare preview
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-static-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      WRANGLER_SEND_METRICS: 'false'
+      PREVIEW_URL: https://magna-urbis-static-preview.magna-urbis-dunkean.workers.dev
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out the published GitHub Pages snapshot
+        uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: published-site
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: cloudflare/package-lock.json
+      - name: Upload public downloads and stage static redirects
+        working-directory: cloudflare
+        run: |
+          npm ci
+          python3 stage.py ../published-site --direct-r2
+      - name: Deploy only the static preview
+        working-directory: cloudflare
+        run: npx --no-install wrangler deploy --config wrangler-static-preview.toml
+      - name: Check static routes, R2 CORS and file integrity
+        working-directory: cloudflare
+        run: python3 verify.py "$PREVIEW_URL" --direct-r2
+      - name: Verify the browser and both iframe modes
+        working-directory: cloudflare
+        run: |
+          npx --no-install playwright install --with-deps chromium
+          node browser-check.mjs "$PREVIEW_URL" --direct-r2
+      - name: Record the verified snapshot
+        working-directory: cloudflare
+        run: |
+          echo "Static preview: $PREVIEW_URL" >> "$GITHUB_STEP_SUMMARY"
+          git -C ../published-site rev-parse HEAD >> "$GITHUB_STEP_SUMMARY"
+          echo '```json' >> "$GITHUB_STEP_SUMMARY"
+          cat publication.json browser-verification.json >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
