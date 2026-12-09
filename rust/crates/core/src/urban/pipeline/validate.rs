@@ -122,7 +122,8 @@ pub(in crate::urban) fn validate(config: &LayoutConfig, surface: Surface<'_>, ro
     if sites.len() > 1000
         || !["settlement", "district"].contains(&config.scope.as_str())
         || !(["auto", "nucleated", "ribbon"].contains(&config.settlement_form.as_str())
-            || kinds::Kind::from_id(&config.settlement_form).is_some())
+            || kinds::Kind::from_id(&config.settlement_form).is_some()
+            || kinds::is_variant(&config.settlement_form))
         || config.site_archetype.len() > 32
         || config.site_archetypes.values().any(|a| a.len() > 32)
         || !["auto", "none", "few", "many"].contains(&config.suburbs.as_str())

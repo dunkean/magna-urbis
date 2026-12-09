@@ -1,5 +1,19 @@
 use super::LayoutConfig;
 
+pub(in crate::urban) fn is_variant(form: &str) -> bool {
+    matches!(
+        form,
+        "garrison-fort"
+            | "castle-village"
+            | "monastic-village"
+            | "caravanserai"
+            | "caravan-hamlet"
+            | "mill-hamlet"
+            | "landing-hamlet"
+            | "market-village"
+    )
+}
+
 pub(super) fn configure(original: &LayoutConfig, population: u32) -> Option<LayoutConfig> {
     let variant = original.settlement_form.as_str();
     let roles: &[(&str, u32)] = match variant {
