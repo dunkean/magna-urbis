@@ -1,4 +1,4 @@
-import { cityEmbedBounds, cityEmbedSettings } from '../../src/v2/cityEmbedGeneration';
+import { cityEmbedBounds, cityEmbedSettings, compactTownBounds } from '../../src/v2/cityEmbedGeneration';
 import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
 import { applyExternalCity } from '../../src/v2/externalCity/apply';
 import { defaultSettings } from '../../src/v2/settings';
@@ -375,6 +375,28 @@ describe('city iframe contract', () => {
       expect(x - cx).toBeCloseTo(y - cy);
     }
     expect(cityEmbedView(bounds, 0, 0).scale).toBeGreaterThan(0);
+  });
+
+  it('fits the drawn roof pieces and town plots even when their edges outlie the main group', () => {
+    const outlyingRoof = { x: 591, y: 610 };
+    const outerPlot = { x: 574, y: 559 };
+    const otherEdge = { x: 941, y: 952 };
+    const bounds = compactTownBounds([
+      { layer: 'building#908a78', points: [outlyingRoof] },
+      { layer: 'landmark#a8967e', points: [{ x: 750, y: 700 }] },
+      { layer: 'parcel', points: [outerPlot] },
+      { layer: 'block', points: [otherEdge] },
+      { layer: 'path', points: [{ x: 0, y: 0 }, { x: 1500, y: 1500 }] },
+    ])!;
+    const visible = viewRect(cityEmbedView(bounds, 401, 322, 1500), 401, 322);
+    for (const { x, y } of [outlyingRoof, outerPlot, otherEdge]) {
+      expect(x).toBeGreaterThan(visible.minX);
+      expect(x).toBeLessThan(visible.maxX);
+      expect(y).toBeGreaterThan(visible.minY);
+      expect(y).toBeLessThan(visible.maxY);
+    }
+    expect(visible.minX).toBeGreaterThan(450);
+    expect(visible.maxX).toBeLessThan(1050);
   });
 
   it('does not frame an unwalled town by its citadel or a fortified quarter', () => {

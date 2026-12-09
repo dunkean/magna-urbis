@@ -1,5 +1,6 @@
 import type { ExternalCityHints } from './externalCity/types';
 import type { Rect4 } from '../render/view';
+import type { MinimalFeature } from '../render/flatMapGeometry';
 import { applyExternalCity } from './externalCity/apply';
 import { defaultSettings } from './settings';
 import { presetComposition } from '../render/composition';
@@ -9,6 +10,26 @@ import { cityEmbedStartsWithBlocks, type CityPreviewMode } from './cityPreviewMa
 import { polygonArea } from '../gen/core/geom';
 import type { EmbedOptions } from './cityEmbedOptions';
 import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
+
+/** Use the compact painter's complete town shapes, including multi-part roofs and open plots. */
+export function compactTownBounds(features: Iterable<MinimalFeature>): Rect4 | undefined {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const { layer, points } of features) {
+    const built = layer === 'building' || layer === 'landmark' || layer.startsWith('building#') || layer.startsWith('landmark#');
+    if (!built && layer !== 'block' && layer !== 'parcel' && layer !== 'wall') continue;
+    for (const { x, y } of points) {
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  if (!Number.isFinite(minX)) return undefined;
+  const marginX = Math.max(18, (maxX - minX) * 0.06);
+  const marginY = Math.max(18, (maxY - minY) * 0.06);
+  return { minX: minX - marginX, minY: minY - marginY, maxX: maxX + marginX, maxY: maxY + marginY };
+}
 
 /** `options.size` widens the map around the town (cityEmbedOptions.ts EMBED_SIZE_CROP). */
 export function cityEmbedSettings(hints: ExternalCityHints, local: boolean, mode: CityPreviewMode = 'compact', options?: EmbedOptions): V2Settings {

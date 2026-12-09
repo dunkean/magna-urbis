@@ -2,7 +2,7 @@
 /** The compact plan transfers drawing vectors. Detailed transfers the retained world for the detailed view. The detailed view and
  * the studio opening compute the surroundings around the retained town. */
 import { finishSurroundings, generateTerrain, generateTowns, namesRenamedAfterActions, planRegion } from './engine';
-import { cityEmbedBounds, cityEmbedSettings } from './cityEmbedGeneration';
+import { cityEmbedBounds, cityEmbedSettings, compactTownBounds } from './cityEmbedGeneration';
 import { defaultSettings } from './settings';
 import { landHeightRange, planRelief } from './cityEmbedRelief';
 import { nativeCityRecords, nativeCitiesOf } from './nativeProducts';
@@ -126,8 +126,8 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
     if (!layouts.length) throw new Error('The city map could not be drawn.');
     const runtime = world.stats['v2.urbanBackend'] === 'rust-native-cpu' ? 'native' : 'wasm';
     const common = { type: 'city-preview', runtime, wasm: runtime === 'wasm' ? wasmThreadsInfo() : undefined, town: { buildings, layouts: layouts.length, streets: layouts.reduce((sum, layout) => sum + layout.streets.length, 0) } } as const;
-    const bounds = cityEmbedBounds(world);
     if (detailed) {
+      const bounds = cityEmbedBounds(world);
       // Add the surroundings (natural cover, forest, fields and orchards) only to the detailed view.
       const finished = await timed('landuse', () => stage(effective => finishSurroundings(world, studioSettings(effective, false), progress)));
       lap('');
@@ -138,17 +138,20 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
     }
     const recipe = settings.appearance!.composition!;
     const plan = townPlanOf(recipe);
-    const features = (roofs?: Map<string, string>) => packMinimalFeatures([...minimalFeatures({ ...world, landuse: undefined }, { cities, cityByKey }, plan.parcels, cityEmbedShowsStreet, roofs && (id => roofs.get(id)))]);
+    const features = (roofs?: Map<string, string>) => [...minimalFeatures({ ...world, landuse: undefined }, { cities, cityByKey }, plan.parcels, cityEmbedShowsStreet, roofs && (id => roofs.get(id)))];
     const { season, calendar } = recipe.effects;
     const ground = await timed('contours', () => ({ ...mapWeather(world, settings, season, calendar), heightRange: landHeightRange(world), relief: settings.terrain?.relief === 'flat' ? undefined : planRelief(world) }));
     const roofs = quick && buildings ? await timed('roofs', async () => (await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture, ground.snow)) : undefined;
-    const geometry = await timed('features', () => features(roofs));
+    const { bounds, geometry } = await timed('features', () => {
+      const drawn = features(roofs);
+      return { bounds: compactTownBounds(drawn) ?? cityEmbedBounds(world), geometry: packMinimalFeatures(drawn) };
+    });
     const map = { bounds, size: world.mapSize, recipe, plan, ground, fmgRoads: fmgRoadInk(world) };
     send({ ...common, mode: 'compact', map: { ...map, geometry }, timing: { ...timing } }, [geometry.rings.buffer, geometry.coords.buffer]);
     if (quick) return;
     // The culture's roof colours come after the first paint: they read the buildings' materials (a separate module).
     if (buildings) {
-      const roofed = await timed('roofs', async () => features((await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture, ground.snow)));
+      const roofed = await timed('roofs', async () => packMinimalFeatures(features((await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture, ground.snow))));
       send({ ...common, mode: 'compact', roofed: true, map: { ...map, geometry: roofed }, timing }, [roofed.rings.buffer, roofed.coords.buffer]);
     }
     // The first paint only waits for drawing vectors. Persist the resumable layout from this worker.

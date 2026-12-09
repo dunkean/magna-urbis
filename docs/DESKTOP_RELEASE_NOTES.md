@@ -1,5 +1,9 @@
 ## Alpha 0.3.17
 
+- Lightweight city previews keep outlying roofs and town plots in the opening frame.
+
+- Hot desert previews and Satellite maps use warmer, sunlit sand. Dry town plots blend into the surrounding desert.
+
 - FMG imports preserve a single town river when an unmeasured downstream guide lies outside the map and FMG marks no town confluence.
 
 - Rust procedural terrain generates steeper hills and gentler mountain slopes by default.

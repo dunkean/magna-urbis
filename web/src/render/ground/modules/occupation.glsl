@@ -104,6 +104,12 @@ vec4 classMaterial(int cls, OccSite s, float green, vec3 bare, float dry, vec4 n
   else if (cls == 2) c.rgb = mix(c.rgb, mix(bare, vec3(0.33, 0.40, 0.21) * (0.8 + 0.4 * green), 0.3), dry);
   else if (cls == 3 || cls == 6) c.rgb = mix(c.rgb, bare, dry);
   else if (cls == 4 || cls == 5) c.rgb = mix(c.rgb, mix(bare, vec3(0.55, 0.47, 0.30), 0.55), 0.45 * dry);
+  // In the desert zone, yards and dry garden soil borrow the surrounding sand colour.
+  // The wetness term in dry keeps irrigated plots distinct.
+  if (zone() == 7) {
+    if (cls == 7) c.rgb = mix(c.rgb, bare * 0.94, 0.86);
+    else if (cls == 4 || cls == 5) c.rgb = mix(c.rgb, bare * 0.92, 0.76 * dry);
+  }
   return c;
 }
 

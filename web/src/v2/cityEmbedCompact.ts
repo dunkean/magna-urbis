@@ -16,7 +16,7 @@ import type { CityPlanGround } from './cityPreviewMap';
 
 // The Painted map's town pigments sit over a climate-specific paper, nudged by rain and temperature.
 const painted = paintedGround.definition.palette;
-const ZONE_PAPER: Record<string, string> = { temperate: '#b3c091', mediterranean: '#c8c193', continental: '#aebb8e', nordic: '#a7b38f', alpine: '#b4b9a0', arctic: '#e2e5e0', steppe: '#cdc394', desert: '#e2cc9c', savanna: '#cdbb82', tropical: '#8daa74', wetland: '#a1b391' };
+const ZONE_PAPER: Record<string, string> = { temperate: '#b3c091', mediterranean: '#c8c193', continental: '#aebb8e', nordic: '#a7b38f', alpine: '#b4b9a0', arctic: '#e2e5e0', steppe: '#cdc394', desert: '#e6cb81', savanna: '#cdbb82', tropical: '#8daa74', wetland: '#a1b391' };
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const luminance = (hex: string) => {
   const n = parseInt(hex.slice(1, 7), 16);
@@ -26,7 +26,7 @@ const luminance = (hex: string) => {
 export function planPaper({ zone, temperature, precipitation, underdark, snow = 0 }: CityPlanGround): string {
   if (underdark) return '#77716b';
   const base = ZONE_PAPER[zone] ?? ZONE_PAPER.temperate;
-  const dry = mixHex(base, '#dcc89a', 0.4 * clamp01((450 - precipitation) / 400));
+  const dry = mixHex(base, zone === 'desert' ? '#e9c66c' : '#dcc89a', 0.4 * clamp01((450 - precipitation) / 400));
   return mixHex(dry, '#eeefe9', Math.max(snow, 0.45 * clamp01((1 - temperature) / 10)));
 }
 
@@ -44,7 +44,7 @@ export function planInk(ground: CityPlanGround) {
     water,
     river: water,
     contour: mixHex(paper, '#625f50', 0.3),
-    block: pale ? mixHex(paper, '#8c8273', 0.12) : mixHex(paper, '#f1e6c8', 0.3),
+    block: ground.zone === 'desert' && !ground.underdark ? mixHex(paper, '#b69654', 0.12 * (1 - snow)) : pale ? mixHex(paper, '#8c8273', 0.12) : mixHex(paper, '#f1e6c8', 0.3),
     parcel: mixHex(painted.inkSoft, '#f1e6c8', 0.35),
     road: city.street.fill,
     roadEdge: pale ? city.street.casing : mixHex(city.street.casing, '#f1e6c8', 0.25),
@@ -206,7 +206,10 @@ function biomeWash(ground: CityPlanGround, paper: string, seed: string): HTMLCan
   const base = parseInt(paper.slice(1), 16);
   const channels = [base >> 16, (base >> 8) & 255, base & 255];
   const shade = ground.underdark ? [71, 66, 63] : channels.map((_, i) => 255 * (grass[i] + (earth[i] - grass[i]) * dry));
-  const light = channels.map(channel => channel + (255 - channel) * 0.45);
+  const light = channels.map((channel, i) => {
+    const highlight = ground.zone === 'desert' && !ground.underdark ? [255, 237, 163][i] : 255;
+    return channel + (Math.max(channel, highlight) - channel) * 0.45;
+  });
   const alpha = 30 * (1 - 0.65 * (ground.snow ?? 0));
   for (let y = 0; y < side; y++) {
     for (let x = 0; x < side; x++) {
