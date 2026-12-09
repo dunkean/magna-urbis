@@ -74,6 +74,7 @@ export const ACTIVITY_TEMPLATES = [
   'ferry_crossing',
   'bridge_toll',
   'border_outpost',
+  'garrison_fort',
   'hill_watch',
   'village_workshops',
   'weavers_district',
@@ -328,7 +329,7 @@ export interface LayoutConfig extends Omit<ParcelConfig, 'operator' | 'zoneOpera
   peripheralRoad: 'auto' | 'none' | 'partial' | 'full';
   siteAdaptation: number;
   scope: 'settlement' | 'district';
-  settlementForm: 'auto' | 'nucleated' | 'ribbon' | SettlementKind;
+  settlementForm: 'auto' | 'nucleated' | 'ribbon' | SettlementKind | SettlementVariant;
   suburbs: 'auto' | 'none' | 'few' | 'many';
   phases: number;
   /** Informal town periphery: 0 disables, 1 cultural default, maximum 3. */
@@ -428,6 +429,8 @@ export interface LayoutConfig extends Omit<ParcelConfig, 'operator' | 'zoneOpera
 }
 /** Native plan grammars (Rust `urban::kinds::Kind`), distinct from demographic classes. */
 export type SettlementKind = 'single' | 'ruin' | 'farmstead' | 'camp' | 'hamlet' | 'street-village' | 'nucleated-village' | 'market-town' | 'walled-town' | 'city' | 'metropolis';
+export const SETTLEMENT_VARIANTS = ['garrison-fort', 'castle-village', 'monastic-village', 'caravanserai', 'caravan-hamlet', 'mill-hamlet', 'landing-hamlet', 'market-village'] as const;
+export type SettlementVariant = (typeof SETTLEMENT_VARIANTS)[number];
 export const defaultFootprintConfig = (): FootprintConfig => ({
   mechanism: 'auto',
   family: 'auto',

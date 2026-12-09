@@ -3,7 +3,7 @@
 import { cityCultureCatalogue } from '../render/cityCultureCatalogue';
 import { contributorCultureLabels } from '../gen/contributorCultures';
 import { urbanRoleChoices } from './urbanRoleNames';
-import { defaultLayoutConfig, defaultParcelConfig, ACTIVITY_TEMPLATES, FORTIFICATION_STYLES, PROGRAMME_FUNCTIONS } from '../../../rust/bridge/urbanConfig';
+import { defaultLayoutConfig, defaultParcelConfig, ACTIVITY_TEMPLATES, FORTIFICATION_STYLES, PROGRAMME_FUNCTIONS, SETTLEMENT_VARIANTS } from '../../../rust/bridge/urbanConfig';
 import { HOUSE_SCHEMA, type HouseConfig, type WorkshopRequest } from '../../../rust/bridge/housesContract';
 import type { ParameterField } from './parameterForm';
 import { HARBOUR_TYPES, HARBOUR_TYPE_NAMES } from '../render/harbourStyle';
@@ -230,6 +230,14 @@ export const urbanChoiceNames: Record<string, readonly [string, string]> = {
   'street-village': ['Street village', 'Village-rue'],
   'nucleated-village': ['Nucleated village', 'Village nucléé'],
   'market-town': ['Market town', 'Bourg marchand'],
+  'garrison-fort': ['Garrison fort', 'Fort de garnison'],
+  'castle-village': ['Castle village', 'Village castral'],
+  'monastic-village': ['Monastic village', 'Village monastique'],
+  caravanserai: ['Caravanserai', 'Caravansérail'],
+  'caravan-hamlet': ['Caravan hamlet', 'Hameau de relais'],
+  'mill-hamlet': ['Mill hamlet', 'Hameau de moulin'],
+  'landing-hamlet': ['Landing hamlet', 'Hameau de débarcadère'],
+  'market-village': ['Market village', 'Village marchand'],
   'walled-town': ['Walled town', 'Bourg fortifié'],
   city: ['City', 'Ville'],
   metropolis: ['Metropolis', 'Métropole'],
@@ -349,7 +357,7 @@ const enums: Record<string, readonly string[]> = {
   exitTreatment: ['legacy', 'adaptive', 'closed'],
   peripheralRoad: ['auto', 'none', 'partial', 'full'],
   scope: ['settlement', 'district'],
-  settlementForm: ['auto', 'nucleated', 'ribbon', 'single', 'ruin', 'farmstead', 'camp', 'hamlet', 'street-village', 'nucleated-village', 'market-town', 'walled-town', 'city', 'metropolis'],
+  settlementForm: ['auto', 'nucleated', 'ribbon', 'single', 'ruin', 'farmstead', 'camp', 'hamlet', 'street-village', 'nucleated-village', 'market-town', 'walled-town', 'city', 'metropolis', ...SETTLEMENT_VARIANTS],
   suburbs: ['auto', 'none', 'few', 'many'],
   placement: ['center', 'rectangle', 'skew', 'notched'],
   monument: ['none', 'castle', 'cathedral', 'palace'],

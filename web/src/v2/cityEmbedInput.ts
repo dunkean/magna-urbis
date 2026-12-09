@@ -31,6 +31,7 @@ export function cityEmbedSource(url: URL): string {
       format: 'fmg-burg-v1',
       i: p.get('id') ?? 0,
       mfcg: watabou.href,
+      group: p.get('group'),
       capital: flag('capital'),
       port: flag('port'),
       elevation: n('elevation'),

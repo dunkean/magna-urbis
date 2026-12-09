@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Choose garrison forts, castle and monastery villages, caravanserais, and specialised hamlets in the settlement form selector. FMG previews use the matching plan when the burg includes its group.
+
 - Towns on steep slopes can add housing terraces when the initial layout has too few buildable lots.
 
 - The web download menu lists the three latest desktop releases.

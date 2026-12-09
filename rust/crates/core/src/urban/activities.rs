@@ -411,6 +411,42 @@ pub(crate) fn site_yard(template: &str, culture: &str, key: &str, centre: super:
     formed(&id, culture, yard, angle, ground, &|_| true)
 }
 
+pub(in crate::urban) const GARRISON_FORT: &str = "garrison_fort";
+
+/// A fortified establishment houses its people in collective ranges. The yard
+/// is reconstructed from the same plan centre, axis and population at every stage.
+pub(in crate::urban) fn settlement_yard(template: &str, culture: &str, key: &str, centre: super::Point, angle: f64, population: u32, ground: &dyn crate::settlements::installations::Ground) -> Vec<crate::settlements::activities::ActivityBuilding> {
+    use crate::settlements::activities::ActivityBuilding;
+    use super::Point;
+    if template != GARRISON_FORT {
+        // A selected caravanserai still has its court where the local
+        // catalogue would only offer an inn as an automatic roadside site.
+        let building_culture = if template == "caravan_waystation" && !allowed(culture, "caravanserai") { "ksar-oasis" } else { culture };
+        return site_yard(template, building_culture, key, centre, angle, ground);
+    }
+    let ranges = population.div_ceil(96).clamp(2, 24);
+    let rows = ranges.div_ceil(2);
+    let scale = (f64::from(population) / f64::from(ranges * 96)).max(1.0).sqrt();
+    let depth = f64::from(rows) * 13.0;
+    let (sin, cos) = angle.sin_cos();
+    let point = |x: f64, y: f64| Point { x: centre.x + scale * (x * cos - y * sin), y: centre.y + scale * (x * sin + y * cos) };
+    let mut buildings = Vec::new();
+    let mut add = |archetype_id: &str, x: f64, y: f64, w: f64, d: f64| {
+        let ring = vec![point(x-w/2., y-d/2.), point(x+w/2., y-d/2.), point(x+w/2., y+d/2.), point(x-w/2., y+d/2.)];
+        let massing = building_massing(archetype_id, culture, &ring, &format!("garrison:{key}:{}", buildings.len()));
+        let look = archetype(archetype_id).and_then(|a| a.look.as_deref()).unwrap_or_default().into();
+        buildings.push(ActivityBuilding { archetype: archetype_id.into(), look, ring, massing });
+    };
+    add("garrison_keep", 0., depth/2. + 10., 23., 20.);
+    for i in 0..ranges {
+        let x = if i % 2 == 0 { -24. } else { 24. };
+        add("military_barracks", x, (f64::from(i / 2) + 0.5) * 13. - depth/2., 22., 9.);
+    }
+    add("granary_ground", -25., depth/2. + 9., 13., 11.);
+    add("arsenal", 25., depth/2. + 9., 13., 11.);
+    if buildings.iter().all(|body| ground_fits(&body.ring, culture, ground)) { buildings } else { vec![] }
+}
+
 /// Clear ground kept between a form's site and the other buildings of its yard (m).
 const FORM_GAP_M: f64 = 5.0;
 
@@ -727,7 +763,7 @@ pub(crate) fn retained_yard(layout: &super::Layout, template: &str, block: usize
     let Some(structure) = layout.structure.as_ref().filter(|s| s.mechanism == "kind") else { return vec![] };
     let Some(centre) = structure.centers.first().map(|c| c.point) else { return vec![] };
     let Some(block) = layout.blocks.get(block) else { return vec![] };
-    let yard = site_yard(template, &layout.culture, &layout.key, centre, block.axis.y.atan2(block.axis.x), ground);
+    let yard = settlement_yard(template, &layout.culture, &layout.key, centre, block.axis.y.atan2(block.axis.x), structure.metrics.planned_population as u32, ground);
     if yard.iter().all(|b| {
         let body = super::Shape { outer: b.ring.clone(), holes: vec![] };
         super::geometry::difference(&body, shape).iter().map(super::geometry::area).sum::<f64>() <= 0.01

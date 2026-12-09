@@ -26,6 +26,27 @@ fn run(culture: &str, population: u32, cfg: &LayoutConfig) -> (Layout, Partition
 fn built_roles(p: &Partition) -> Vec<String> {
     p.programme.as_ref().expect("programme").allocations.iter().map(|a| a.role.clone()).collect()
 }
+
+#[test]
+fn settlement_variants_keep_their_programme_and_population() {
+    for (form, culture, population, kind, landmark) in [
+        ("garrison-fort", "european-organic", 980, "single", "craft.activity"),
+        ("monastic-village", "european-organic", 710, "nucleated-village", "worship.monastery"),
+        ("caravanserai", "ksar-oasis", 70, "single", "craft.activity"),
+        ("caravan-hamlet", "ksar-oasis", 790, "nucleated-village", "commerce.caravanserai"),
+        ("market-village", "european-organic", 755, "nucleated-village", "commerce.market"),
+    ] {
+        let cfg = LayoutConfig { settlement_form: form.into(), ..LayoutConfig::default() };
+        let (layout, partitions) = run(culture, population, &cfg);
+        consistent(&layout, &partitions, population, &cfg, kind);
+        let roles = built_roles(&partitions);
+        assert!(roles.iter().any(|role| role == landmark), "{form}: missing {landmark} in {roles:?}");
+        if form == "garrison-fort" {
+            assert!(layout.enclosures.iter().any(|e| e.purpose == "castle" && e.path.first() == e.path.last()));
+            assert!(partitions.programme.as_ref().unwrap().allocations.iter().all(|a| a.households == 0.0));
+        }
+    }
+}
 /// Requested population reaches the programme unchanged (no silent cap), the
 /// requested config is kept on the layout, and the returned grammar is the one expected.
 fn consistent(l: &Layout, p: &Partition, population: u32, cfg: &LayoutConfig, archetype: &str) {

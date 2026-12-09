@@ -1,5 +1,6 @@
 import { terrainCapability } from '../../../../rust/bridge/terrainDefinition';
-import type { V2Settings } from '../contracts';
+import type { V2Settings, V2UrbanControls } from '../contracts';
+import { fmgGroupVariant } from '../externalCity/fmgSettlementForm';
 import { acceptHeightmap } from '../heightmapModel';
 import { regionSpec } from '../regionSettings';
 import { defaultSettings } from '../settings';
@@ -46,10 +47,14 @@ export function fmgCropSettings(map: FmgMap, crop: FmgCrop, filename: string, cu
   settings.options.culture = culture;
   settings.naming = { title: map.name ?? name.replace(/\.map$/i, '').slice(0, 240), mode: 'cultural', script: 'source' };
   acceptHeightmap(settings, { terrain: { version: 1, processing: 'surface', resolution: RESOLUTION, heights }, width }, name);
-  settings.region = {
-    autoBuildPopulation: 0,
-    resolution: RESOLUTION,
-    placement: { mode: 'list', list: burgs.map((burg, index) => ({ ...regionSpec(index ? `fmg:${burg.id}` : 'main', burg.population), name: burg.name, culture: burg.culture ?? culture, position: { x: ((burg.x - x) * width) / side, y: ((burg.y - y) * width) / side } })) },
-  };
+  const local: Record<string, V2UrbanControls> = {};
+  const list = burgs.map((burg, index) => {
+    const key = index ? `fmg:${burg.id}` : 'main';
+    const settlementForm = fmgGroupVariant(burg.group, burg.population, burg.port);
+    if (settlementForm) local[key] = { layout: { settlementForm } };
+    return { ...regionSpec(key, burg.population), name: burg.name, culture: burg.culture ?? culture, position: { x: ((burg.x - x) * width) / side, y: ((burg.y - y) * width) / side } };
+  });
+  if (Object.keys(local).length) settings.urban = { ...settings.urban, local };
+  settings.region = { autoBuildPopulation: 0, resolution: RESOLUTION, placement: { mode: 'list', list } };
   return settings;
 }

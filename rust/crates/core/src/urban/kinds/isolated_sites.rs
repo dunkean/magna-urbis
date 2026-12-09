@@ -8,7 +8,8 @@ use super::*;
 /// ground blocks, a track to the nearest road. A water-working template stands on a bank.
 fn activity_plot(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles: &[Shape], surface: Surface<'_>) -> Option<Plan> {
     // The site itself first, then rings of other centres round it: a road junction or a slope may refuse it.
-    let ring = (0..=32).map(|k| if k == 0 { (0.0, 0.0) } else { let (r, i) = ([70.0, 120.0, 180.0, 260.0][(k - 1) / 8], ((k - 1) % 8) as f64); (r, i * std::f64::consts::FRAC_PI_4) });
+    let radii: &[f64] = if cfg.programme.template == super::super::activities::GARRISON_FORT { &[70.0, 120.0, 180.0, 260.0, 380.0, 520.0] } else { &[70.0, 120.0, 180.0, 260.0] };
+    let ring = std::iter::once((0.0, 0.0)).chain(radii.iter().flat_map(|&r| (0..8).map(move |i| (r, f64::from(i) * std::f64::consts::FRAC_PI_4))));
     for (r, angle) in ring {
         let origin = Point { x: site.center.x + r * angle.cos(), y: site.center.y + r * angle.sin() };
         if let Some(plan) = activity_try(site, cfg, near, obstacles, surface, origin) {
@@ -37,7 +38,7 @@ fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles:
     let toward = bank.map_or_else(|| near.as_ref().map_or(Point { x: 0.0, y: 1.0 }, |n| unit(c, n.point)), |(_, inland)| inland);
     let u = perp(toward);
     let v = perp(u);
-    let yard = act::site_yard(template, culture, &site.key, c, u.y.atan2(u.x), &surface);
+    let yard = act::settlement_yard(template, culture, &site.key, c, u.y.atan2(u.x), site.population, &surface);
     if yard.is_empty() {
         return None;
     }

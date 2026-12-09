@@ -12,7 +12,7 @@
  * only drives the district (quarter) grammar; the direct small grammars
  * (single building, ruin, farmstead, camp, hamlet, street village) ignore it. */
 import catalogue from '../crates/core/src/urban/catalogue.json';
-import type { LayoutConfig, ParcelConfig, SettlementKind } from './urbanConfig';
+import { SETTLEMENT_VARIANTS, type LayoutConfig, type ParcelConfig, type SettlementKind, type SettlementVariant } from './urbanConfig';
 
 export type AxisSource = 'override' | 'profile' | 'auto';
 export interface SettlementAxis {
@@ -82,6 +82,8 @@ export function axisSource(id: string, config: LayoutConfig, parcels?: Pick<Parc
  * request (if any). `undefined` = not known yet: every axis stays applicable. */
 export function expectedGrammar(config: Pick<LayoutConfig, 'settlementForm' | 'programme'>, returned?: string): SettlementKind | undefined {
   const form = config.settlementForm;
+  if (form === 'garrison-fort' || form === 'caravanserai') return 'single';
+  if (SETTLEMENT_VARIANTS.includes(form as SettlementVariant)) return returned as SettlementKind | undefined;
   if (form && !['auto', 'nucleated', 'ribbon'].includes(form)) return form as SettlementKind;
   const intent = config.programme?.intent ?? 'settlement';
   if (intent !== 'settlement') return config.programme.state === 'ruined' ? 'ruin' : intent === 'isolated-farm' ? 'farmstead' : 'single';

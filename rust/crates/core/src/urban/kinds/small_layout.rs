@@ -251,6 +251,11 @@ fn assemble(site: &Site, cfg: &LayoutConfig, kind: Kind, morph: &Morph, roads: &
         .iter()
         .flat_map(|r| macroplan::clip(r, &window))
         .collect();
+    let enclosures = if cfg.programme.template == super::super::activities::GARRISON_FORT {
+        garrison_enclosure(&shapes[0], &plan, &mut streets).into_iter().collect()
+    } else {
+        vec![]
+    };
     streets.extend(plan.streets);
     if cfg.town_main_road && matches!(kind, Kind::Hamlet | Kind::StreetVillage) {
         super::super::network::town_roads(&mut streets, &shapes, through);
@@ -345,7 +350,7 @@ fn assemble(site: &Site, cfg: &LayoutConfig, kind: Kind, morph: &Morph, roads: &
         streets,
         blocks,
         warnings: vec![],
-        enclosures: vec![],
+        enclosures,
         phases: vec![GrowthPhase {
             culture,
             kind: kind.id().into(),
@@ -358,5 +363,26 @@ fn assemble(site: &Site, cfg: &LayoutConfig, kind: Kind, morph: &Morph, roads: &
         archetype: kind.id().into(),
         structure: Some(structure),
         claim: Default::default(),
+    })
+}
+
+fn garrison_enclosure(plot: &Shape, plan: &Plan, streets: &mut Vec<Street>) -> Option<super::super::Enclosure> {
+    let track = &plan.streets.first()?.path;
+    let [a, b] = track.get(track.len().checked_sub(2)?..)? else { return None };
+    let midpoint = |a: Point, b: Point| Point { x: (a.x + b.x) * 0.5, y: (a.y + b.y) * 0.5 };
+    let front = midpoint(*a, *b);
+    let mut path = plot.outer.clone();
+    if path.first() != path.last() {
+        path.push(*path.first()?);
+    }
+    let gate = path.windows(2).map(|p| midpoint(p[0], p[1]))
+        .min_by(|a, b| dist(*a, front).total_cmp(&dist(*b, front)))?;
+    streets.push(street(vec![front, gate, at(gate, unit(gate, plan.center), 2.5)], 3.2, 3, "gate-street"));
+    Some(super::super::Enclosure {
+        path,
+        kind: "wall".into(),
+        purpose: "castle".into(),
+        gates: vec![gate],
+        ..Default::default()
     })
 }

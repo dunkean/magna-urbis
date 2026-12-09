@@ -96,7 +96,7 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   // Keep the source town and population fixed. FMG uses the ordinary countryside site planner in
   // both the preview and studio, so the same rural destinations give the town the same road inputs.
   // The compact preview only skips drawing/building the surroundings; it must not change their recipe.
-  const countryside = hints.source === 'azgaar-burg';
+  const countryside = hints.source === 'azgaar-burg' && form?.kind !== 'garrison-fort';
   const population = o.population > 0 ? o.population : 2500;
   const riverfront = hints.source === 'azgaar-burg' && !!hints.river && hints.river !== 'none';
   const full = importExtent(population);

@@ -17,6 +17,8 @@ export interface ExternalCityHints {
   name?: string;
   /** Inhabitants, already scaled to real people. */
   population?: number;
+  /** Named FMG burg group, independent of the geographic burg type. */
+  group?: string;
   river?: RiverOpt;
   /** FMG explicitly describes the settlement as a river burg. */
   riverfront?: boolean;

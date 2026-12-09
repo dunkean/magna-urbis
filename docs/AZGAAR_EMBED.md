@@ -72,6 +72,10 @@ the survey if it exceeds that bound. An optional `magnaUrbis` object can specify
 or `size` programmatically. The frame uses this explicit payload, with no hidden browser preference
 overriding it. Invalid payloads display an error.
 
+The optional `group` field selects a specialised plan for `fort`, `monastery`, `caravanserai` and
+`trading_post`. The same plans can be selected in the studio under **Settlement form**. Both the
+preview and the studio use the same group, population and terrain inputs.
+
 ## Runtime and validation
 
 Ordinary FMG iframes use single-thread WASM. Magna Urbis serves its isolation headers through

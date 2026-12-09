@@ -28,6 +28,7 @@ interface BurgFields {
   name?: string;
   /** Inhabitants (people). */
   population?: number;
+  group?: string;
   cultureName?: string;
   /** FMG name base of the culture: its name, or its index in FMG's default list. */
   cultureBase?: string | number;
@@ -278,6 +279,7 @@ function parseBurgCsv(text: string): ExternalCityHints | null {
     id: get('id') ?? '0',
     name: get('burg'),
     population: number(get('population')),
+    group: get('group'),
     cultureName: get('culture'),
     type: get('type'),
     elevationM: elevation === undefined ? undefined : elevationToMeters(elevation, elevationUnit),
@@ -315,6 +317,7 @@ function parseBurgJson(text: string): ExternalCityHints | null {
     id: String(burg.i),
     name: typeof burg.name === 'string' ? burg.name : undefined,
     population: typeof burg.population === 'number' ? burg.population * FMG_POPULATION_SCALE * FMG_URBANIZATION_RATE : undefined,
+    group: str(burg.group),
     cultureName,
     type: typeof burg.type === 'string' ? burg.type : undefined,
     capital: on(burg.capital),
@@ -358,6 +361,7 @@ function parseFmgExport(d: Json): ExternalCityHints {
     id: String(d.i ?? '0'),
     name: str(d.name),
     population: num(d.population),
+    group: str(d.group),
     cultureName: str(culture.name),
     cultureBase: resolveFmgNameBase(culture.baseId, undefined) ?? (typeof culture.base === 'number' ? culture.base : str(culture.base)),
     cultureType: str(culture.type),
@@ -505,6 +509,7 @@ function toHints(b: BurgFields): ExternalCityHints {
   const seed = base?.seed ?? (b.mfcgSeed ? `mfcg-${b.mfcgSeed}` : ['fmg', slug(b.id), slug(b.name ?? '')].filter(Boolean).join('-'));
   const hints: ExternalCityHints = { ...base, source: 'azgaar-burg', seed };
   if (b.name) hints.name = b.name;
+  if (b.group?.trim()) hints.group = b.group.trim().toLowerCase().slice(0, 128);
   if (b.population !== undefined && b.population > 0) hints.population = Math.round(b.population);
   for (const k of ['capital', 'port', 'citadel', 'walls', 'plaza', 'temple', 'shantytown'] as const) {
     if (b[k] !== undefined) hints[k] = b[k];

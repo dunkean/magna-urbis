@@ -256,6 +256,13 @@ fn village_form(site: &Site, cfg: &LayoutConfig, culture: &str, roads: &[Street]
 /// written to `settlement_form`, so resolving the effective config again gives
 /// the same kind.
 pub(super) fn effective(site: &Site, cfg: &LayoutConfig, roads: &[Street]) -> (LayoutConfig, Kind) {
+    let variant;
+    let cfg = if let Some(selected) = variants::configure(cfg, site.population) {
+        variant = selected;
+        &variant
+    } else {
+        cfg
+    };
     let kind = resolve(site, cfg, roads);
     let mut c = cfg.clone();
     // Saved pre-refactor scenes keep their former geometry.
@@ -380,6 +387,7 @@ mod small_layout;
 pub(super) use small_layout::lay_out;
 mod isolated_sites;
 use isolated_sites::homestead;
+mod variants;
 mod camps;
 use camps::camp;
 /// A large nomad camp grown past one ring (`campGrowth`): one tent piece per

@@ -85,6 +85,7 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
   const data = {
     format: 'fmg-burg-v1', i: b.i, name: b.name,
     population: Math.round((b.population || 0) * scale * rate),
+    group: typeof b.group === 'string' ? b.group : undefined,
     capital: !!b.capital, port: !!b.port, citadel: !!b.citadel, walls: !!b.walls, plaza: !!b.plaza, temple: !!b.temple, shanty: !!b.shanty,
     type: b.type || null,
     elevation: Math.round(h >= 20 ? (h - 18) ** exponent : 0),

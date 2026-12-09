@@ -11,6 +11,8 @@ export interface FmgBurg {
   name: string;
   population: number;
   culture?: string;
+  group?: string;
+  port?: boolean;
 }
 export interface FmgMap {
   width: number;
@@ -116,7 +118,8 @@ function readRecords(source: string): FmgMap {
     const nameBase = resolveFmgNameBase(base, text(sourceCulture?.name));
     const people = Math.max(1, Math.round(positive(burg.population, 0) * populationScale * urbanization));
     const culture = pickMuCulture(nameBase, [text(burg.type), text(sourceCulture?.type)], `mfcg-${burg.MFCG || seed + String(id).padStart(4, '0')}`, { population: people, capital: !!burg.capital });
-    burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), culture });
+    const group = text(burg.group).slice(0, 128);
+    burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), culture, ...(group && { group }), ...(burg.port && { port: true }) });
   }
 
   const mesh = Delaunay.from(points);

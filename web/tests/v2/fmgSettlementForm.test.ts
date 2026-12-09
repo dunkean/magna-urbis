@@ -50,4 +50,18 @@ describe('FMG settlement forms', () => {
     expect(cityEmbedSettings(cityEmbedHints(source), false).urban?.layout?.settlementForm).toBe('nucleated-village');
     expect(resolveEmbedOptions(forced, 'seed', '{"form":"village"}')).toEqual({ form: 'village' });
   });
+
+  it.each([
+    ['fort', 980, false, 'garrison-fort'],
+    ['monastery', 710, false, 'monastic-village'],
+    ['caravanserai', 80, false, 'caravanserai'],
+    ['caravanserai', 790, false, 'caravan-hamlet'],
+    ['trading_post', 755, false, 'market-village'],
+    ['trading_post', 755, true, 'landing-hamlet'],
+  ] as const)('maps %s (%i, port %s) to %s in the shared recipe', (group, population, port, expected) => {
+    const hints = cityEmbedHints(JSON.stringify({ format: 'fmg-burg-v1', i: 3, name: 'Holm', population, group, port }));
+    expect(hints.group).toBe(group);
+    expect(cityEmbedSettings(hints, false).urban?.layout?.settlementForm).toBe(expected);
+    expect(applyExternalCity(hints, defaultSettings()).urban?.layout?.settlementForm).toBe(expected);
+  });
 });

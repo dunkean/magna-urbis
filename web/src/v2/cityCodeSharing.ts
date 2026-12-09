@@ -1,7 +1,8 @@
-import { cityDebugText, codeBaseline, decodeCityCode, encodeCityCode, INVALID_CODE, UNRECOGNISED_INPUT, type BlockAddress, type DecodedCityCode } from './cityCode';
+import { cityDebugText, decodeCityCode, encodeCityCode, INVALID_CODE, UNRECOGNISED_INPUT, type BlockAddress, type DecodedCityCode } from './cityCode';
 import { SHARE_CODE_TOO_LARGE } from './cityCodeExtras';
 import { parseAzgaarBurg } from './externalCity/azgaar';
-import { applyExternalCity } from './externalCity/apply';
+import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
+import { payloadOptions } from './cityEmbedOptions';
 import { FMG_EXPORT_SCRIPT } from './externalCity/fmgExport';
 import { mountFmgMapDialog } from './fmg/fmgMapDialog';
 import type { V2Settings } from './contracts';
@@ -148,7 +149,7 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
   bindLoad('fmg-import', fmgDialog, fmgInput, fmgError, value => {
     const hints = parseAzgaarBurg(value);
     if (!hints) throw new Error(text.fmgError);
-    return bindings.load({ settings: applyExternalCity(hints, codeBaseline()), mods: [] }, 'Azgaar FMG');
+    return bindings.load({ settings: fmgBurgSettings(hints, payloadOptions(value)), mods: [] }, 'Azgaar FMG');
   });
 
   // Refresh the visible code while the recipe changes, including project loads.
