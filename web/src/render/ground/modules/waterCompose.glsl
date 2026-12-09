@@ -53,7 +53,7 @@ Material waterCompose(LandSite site, Material base, WaterFresh w, vec4 sheet, ve
     m.albedo = mix(m.albedo, sheet.rgb, freeze);
     f.wet *= 1.0 - sheet.a;
   }
-  float sea = waterSeaCover(site), depth = max(-site.height, 0.0);
+  float sea = waterSeaCover(site);
   bool isSea = sea > 0.0;
   int kind = isSea ? 0 : w.interior ? 1 : 2;
   float cover = f.wet, estuary = 0.0, liquid = f.wet, ice = freeze, foam = f.foam;
@@ -78,17 +78,12 @@ Material waterCompose(LandSite site, Material base, WaterFresh w, vec4 sheet, ve
     vec3 color = mix(m.albedo, pigment, cover);
     // The authored looks (B) skip the physical lake surface, tone, sediment and stream response; the sea keeps its surf.
     bool authored = waterLookOn();
-    if (!isSea && w.interior && !authored) color = waterLakeSurface(color, w.lakeDistance, cover, world, fp, seed);
-    if (!authored) color = waterTone(color, isSea ? estuary * liquid : cover, world, fp, seed);
-    if (isSea) {
-      // Coast::apply on this colour: the swell scales with its darkness, then the breaking foam.
-      float dark = (1.0 - sm(0.42, 0.68, dot(color.rg, vec2(0.3, 0.55)) + 0.15 * color.b)) * mix(0.2, 1.0, sm(-0.02, 0.1, color.b - color.r));
-      color = mix(color + surf.x * dark * vec3(0.85, 0.95, 1.0), vec3(0.84, 0.88, 0.87), min(0.7 * surf.y, 0.7) * liquid);
-      foam = surf.y;
-      slope = surf.zw;
-    } else if (!authored) {
-      float stream = kind == 2 ? cover : cover * f.inlet;
-      // Lake sediment, then the running stream (sheen, its own sediment, foam): one sediment call site.
+    if (!authored) {
+      float stream = kind == 2 ? cover : cover * share;
+      if (kind == 1) color = waterLakeSurface(color, w.lakeDistance, cover * (1.0 - share), world, fp, seed);
+      color = waterTone(color, isSea ? stream : cover, world, fp, seed);
+      // Use the same stream finish on both sides of each mouth. Fade it with the inlet
+      // or estuary share so the sediment and sheen do not stop at the shoreline.
       for (int j = 0; j < 2 + uLoopZero; j++) {
         if (j == 0 ? !(kind == 1 && f.transmission > 0.002) : stream <= 0.0) continue;
         float shallow = f.transmission, amount = cover;
@@ -102,6 +97,13 @@ Material waterCompose(LandSite site, Material base, WaterFresh w, vec4 sheet, ve
         color = waterSediment(color, shallow, amount, world, fp, seed);
         if (j == 1) color += vec3(0.74, 0.91, 1.0) * 0.15 * f.foam * stream;
       }
+    }
+    if (isSea) {
+      // Coast::apply on this colour: the swell scales with its darkness, then the breaking foam.
+      float dark = (1.0 - sm(0.42, 0.68, dot(color.rg, vec2(0.3, 0.55)) + 0.15 * color.b)) * mix(0.2, 1.0, sm(-0.02, 0.1, color.b - color.r));
+      color = mix(color + surf.x * dark * vec3(0.85, 0.95, 1.0), vec3(0.84, 0.88, 0.87), min(0.7 * surf.y, 0.7) * liquid);
+      foam = surf.y;
+      slope = surf.zw;
     }
     m.albedo = color;
   }

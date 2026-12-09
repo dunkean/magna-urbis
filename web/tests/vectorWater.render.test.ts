@@ -338,6 +338,14 @@ describe('continuous vector water', () => {
     for (let k = 0; k < seg.length; k += 9) if (seg[k + 6] === 1) ends.push(seg[k + 5]);
     expect(ends.at(-1)).toBeGreaterThan(ends[0]);
     expect(vectorWaterSvg(water, d)).toContain('mask="url(#water-inlets)"');
+
+    const humid: WaterDisplay = { ...d, season: { zone: 'tropical', season: 0.5 } };
+    const humidMouths: number[] = [];
+    riverSegments(water, humid, humidMouths);
+    expect(humidMouths).toHaveLength(9);
+    expect(humidMouths[8]).toBe(-2);
+    expect(Math.hypot(humidMouths[2] - humidMouths[0], humidMouths[3] - humidMouths[1])).toBeGreaterThan(3 * humidMouths[4]);
+    expect(vectorWaterSvg(water, humid)).not.toContain('mask="url(#water-inlets)"');
   });
 
   it('lets the thread of a wide bed wander inside it and stops the bare bed at the coastline', async () => {

@@ -52,9 +52,10 @@ vec3 waterEstuary(LandSite site, WaterFresh w, vec4 sheet, vec4 iced, uint seed)
   float wet = w.f.wet * (w.f.ice.freeze > 0.001 ? 1.0 - sheet.a : 1.0);
   float cover = (sea + (1.0 - sea) * wet) * waterCrown(site);
   if (cover <= 0.0) return vec3(0.0);
-  float depth = max(-site.height, 0.0), estuary;
-  if (site.height >= 0.0) estuary = wet;
-  else if (uWaterSwitch.w > 0.0) estuary = riverMouth(site.world, site.footprint, false);
-  else estuary = w.channelLiquid * (1.0 - sm(0.0, max(3.0 + (w.channelLiquid > 0.002 ? 1.4 * pattern(site.world, 95.0, site.footprint, seed + 906u) : 0.0), 1.0), depth));
+  float depth = max(-site.height, 0.0);
+  float plume = uWaterSwitch.w > 0.0
+    ? riverMouth(site.world, site.footprint, false)
+    : w.channelLiquid * (1.0 - sm(0.0, max(3.0 + (w.channelLiquid > 0.002 ? 1.4 * pattern(site.world, 95.0, site.footprint, seed + 906u) : 0.0), 1.0), depth));
+  float estuary = mix(wet, plume, sm(0.5, 1.0, sea));
   return vec3(estuary, (1.0 - iced.a) * cover, cover);
 }

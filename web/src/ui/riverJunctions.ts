@@ -124,19 +124,20 @@ export function waterConnections(water: VectorWater): WaterConnections {
   return links;
 }
 
-/** The lake fills the open end of a channel. Its inlet flares across the exposed shore into open water. */
-export function lakeInlets(water: VectorWater, climate: WaterClimate): number[] {
+/** Optical mixing reaches at the open ends of channels, including across any exposed lake shore. */
+export function lakeInlets(water: VectorWater, climate?: WaterClimate): number[] {
   const inlets: number[] = [],
     ring = shoreRing(climate);
-  if (ring <= 1 || !water.lakes) return inlets;
+  if (!water.lakes) return inlets;
   for (const mouths of waterConnections(water).lakes.values())
     for (const m of mouths) {
-      const reach = 2 * ring + m.width;
+      const reach = Math.max(2 * ring + m.width, 4 * m.width, 32);
       inlets.push(m.x, m.y, m.x + m.dx * reach, m.y + m.dy * reach, m.width, m.width + 0.62 * reach, 1, 0, -2);
     }
   return inlets;
 }
 export function inletPaths(water: VectorWater, climate: WaterClimate): string {
+  if (shoreRing(climate) <= 1) return '';
   const inlets = lakeInlets(water, climate);
   let path = '';
   for (let i = 0; i < inlets.length; i += 9) {

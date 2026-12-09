@@ -526,7 +526,9 @@ export function riverSegments(water: VectorWater, display: WaterDisplay, mouthMi
   };
   const climate = displayClimate(display),
     ink = climate && !display.material ? regimeInk(display.style, edge) : undefined;
-  if (mouthMix && display.showLakes && climate) for (const value of lakeInlets(water, climate)) mouthMix.push(value);
+  const rivers = water.rivers,
+    vector = (display.riverMode === 'vector' || water.editedNetwork) && rivers;
+  if (mouthMix && display.showLakes && vector) for (const value of lakeInlets(water, climate)) mouthMix.push(value);
   const line = (l: RiverLine, thinner: number): void => {
     const drawn = riverGeometry(water, l, thinner, display.riverArea, !display.material),
       geo = display.cut ? cutCourse(drawn, display.cut(drawn.points)) : drawn,
@@ -625,13 +627,12 @@ export function riverSegments(water: VectorWater, display: WaterDisplay, mouthMi
           else push(x0, y0, x1, y1, w0, w1, colourOf(strand.kind[i]));
         }
   };
-  const rivers = water.rivers;
-  if ((display.riverMode === 'vector' || water.editedNetwork) && rivers) {
-    if (display.showOxbows) for (const o of rivers.oxbows) line(o, 1);
-    for (const l of rivers.braids) line(l, 0);
-    for (const l of rivers.distributaries) line(l, 0);
-    for (const l of rivers.rivers) line(l, 0);
-    if (!display.showLakes) for (const l of rivers.lakeLinks ?? []) line(l, 0);
+  if (vector) {
+    if (display.showOxbows) for (const o of vector.oxbows) line(o, 1);
+    for (const l of vector.braids) line(l, 0);
+    for (const l of vector.distributaries) line(l, 0);
+    for (const l of vector.rivers) line(l, 0);
+    if (!display.showLakes) for (const l of vector.lakeLinks ?? []) line(l, 0);
   } else
     for (let c = 0; c < n * n; c++) {
       const a = h.accumulation[c],

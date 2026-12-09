@@ -92,8 +92,12 @@ FreshIce waterFreshIceSite(LandSite s, bool interior, vec3 lake, bool painted, b
   return FreshIce(freeze, channel, still, shore, mix(rim, edge, still));
 }
 
+float waterStreamLight(float depth) {
+  return clamp(0.255 + 0.26 * (1.0 - depth) - 92.0 / 255.0, -0.18, 0.35);
+}
+
 // Water::inland. The painted dry-bed and damp terms vanish for lakeCoverage paint (red is 0, green never exceeds blue), so they are not ported.
-Fresh waterInland(vec3 paint, float alpha, LandSite s, inout Material m, float crown, bool interior, vec3 lake, bool painted, bool coarse, uint seed) {
+Fresh waterInland(vec3 paint, float alpha, RiverChannel ch, LandSite s, inout Material m, float crown, bool interior, vec3 lake, bool painted, bool coarse, uint seed) {
   float fp = s.footprint, slope = length(s.gradient);
   Fresh f = Fresh(alpha * crown, 8.0, 0.0, 0.0, 0.0, 0.0, FreshIce(0.0, 0.0, 0.0, 0.0, 0.0), 0.0);
   if (painted) {
@@ -107,12 +111,15 @@ Fresh waterInland(vec3 paint, float alpha, LandSite s, inout Material m, float c
     f.depth = (0.3 + f.bank * mix(0.04, 0.3, sm(0.03, 0.3, slope))) * (painted ? 1.0 : alpha);
     float inside = max(lake.y, 0.0) * fp;
     float opening = uWaterSwitch.w > 0.0 ? riverMouth(s.world, fp, true) : 0.0;
-    f.inlet = opening * exp2(-inside / 22.0);
+    // At the shoreline a running channel keeps its own optics. The inlet carries them
+    // into the lake after the channel geometry ends.
+    float channel = ch.liquid * exp2(-inside / max(24.0, 2.0 * fp));
+    f.inlet = max(opening, channel);
     float distance = mix(inside, f.bank, sm(0.16, 0.75, lake.x));
     float shelf = mix(9.0, 42.0, sm(-1.0, 1.0, pattern(s.world, 92.0, fp, seed + 909u))) / (1.0 + 7.0 * slope);
     f.transmission = exp2(-distance / shelf) * (1.0 - sm(0.01 * uWaterMapWidth, 0.016 * uWaterMapWidth, distance)) * (1.0 - f.inlet);
-    f.light = mix(f.light, -0.1, f.inlet);
-    f.foam *= 1.0 - f.inlet;
+    f.light = mix(f.light, waterStreamLight(mix(0.77, ch.depth, channel)), f.inlet);
+    f.foam = mix(f.foam, ch.foam, f.inlet);
     float drop = uWaterLakes.w * 80.0;
     if (drop > 1.0 && lake.y >= 0.0) {
       float retreat = drop * mix(0.16, 1.0, sm(-1.0, 1.0, pattern(s.world, 180.0, fp, seed + 905u))) / (1.0 + 8.0 * slope);
@@ -120,6 +127,7 @@ Fresh waterInland(vec3 paint, float alpha, LandSite s, inout Material m, float c
       m.albedo = mix(m.albedo, waterExposedShore(s.world), f.wet * ring * (1.0 - m.snow));
       f.wet *= 1.0 - ring;
     }
+    f.wet = max(f.wet, ch.liquid * crown);
   }
   if (f.wet > 0.0) f.ice = waterFreshIceSite(s, interior, lake, painted, coarse);
   return f;
@@ -154,7 +162,7 @@ Fresh waterChannel(RiverChannel ch, LandSite s, inout Material m, float crown, b
     m.albedo = mix(m.albedo, waterLookBedInk(), 0.4 * ch.damp * (1.0 - running) * bare * crown);
   }
   float wet = max(ch.liquid, ch.pools) * crown, freeze = uWaterLookKind == 1 ? ch.freeze : winterFreshFreeze(s.height);
-  Fresh f = Fresh(wet, 8.0, 0.0, clamp(0.255 + 0.26 * (1.0 - ch.depth) - 92.0 / 255.0, -0.18, 0.35), ch.foam, 0.0, FreshIce(0.0, 0.0, 0.0, 0.0, 0.0), max(ch.bank, 0.0));
+  Fresh f = Fresh(wet, 8.0, 0.0, waterStreamLight(mix(0.77, ch.depth, ch.liquid)), ch.foam, 0.0, FreshIce(0.0, 0.0, 0.0, 0.0, 0.0), max(ch.bank, 0.0));
   if (wet > 0.0 && freeze > 0.001) f.ice = winterChannelIce(freeze, ch.bank, fp, coarse);
   return f;
 }
@@ -171,7 +179,8 @@ WaterFresh waterFreshStage(LandSite site, Material base) {
   vec4 paint = painted ? mLakePaint(world, fp) : vec4(0.0);
   float alpha = paint.a;
   RiverChannel ch = riverChannelUnpack(tRiver0(), tRiver1());
-  if (waterSeaCover(site) <= 0.0 && alpha <= 0.0 && (painted || !lakes) && ch.liquid == 0.0 && ch.bed == 0.0 && ch.damp == 0.0) return w;
+  float sea = waterSeaCover(site);
+  if (sea <= 0.0 && alpha <= 0.0 && (painted || !lakes) && ch.liquid == 0.0 && ch.bed == 0.0 && ch.damp == 0.0) return w;
   w.touched = true;
   w.channelLiquid = ch.liquid;
   bool level = site.height >= 0.0 || !coastal;
@@ -181,10 +190,17 @@ WaterFresh waterFreshStage(LandSite site, Material base) {
   bool channel = (!hasLake || lake.x <= 0.0) && (alpha <= 0.0 || ch.liquid > 0.0);
   w.interior = hasLake && (lake.x > 0.0 || (!painted && alpha > 0.0 && !channel));
   w.lakeDistance = lake.z;
-  if (!level) return w;
+  // Keep the river in the partially covered coastal pixels so the shoreline cannot lay
+  // a stripe of exposed ground across the channel. The open sea still gets its own coverage.
+  if (!level && !(sea > 0.0 && sea < 1.0 && ch.liquid > 0.0)) {
+    w.f.light = waterStreamLight(0.77);
+    return w;
+  }
   Material wet = base;
-  if (channel) w.f = waterChannel(ch, site, wet, waterCrown(site), coarse);
-  else if (alpha > 0.0) w.f = waterInland(paint.rgb / max(paint.a, 1e-6), alpha, site, wet, waterCrown(site), w.interior, lake, painted, coarse, seed);
+  if (channel || !level) w.f = waterChannel(ch, site, wet, waterCrown(site), coarse);
+  else if (alpha > 0.0) w.f = waterInland(paint.rgb / max(paint.a, 1e-6), alpha, ch, site, wet, waterCrown(site), w.interior, lake, painted, coarse, seed);
+  // Fade the riverbed shading into suspended sediment before the offshore capsule ends.
+  w.f.light = mix(w.f.light, waterStreamLight(0.77), sm(0.5, 1.0, sea));
   w.inland = wet.albedo;
   return w;
 }
