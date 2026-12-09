@@ -16,7 +16,8 @@ fn net(v: &Value) -> Net {
                     outer: poly(&v["outer"]),
                     holes: arr(&v["holes"]).iter().map(poly).collect(),
                 },
-                angle: num(&v["angle"]),
+                parcel_angle: num(&v["angle"]),
+                row_angle: num(&v["angle"]),
                 enclosed: yes(&v["enclosed"]),
                 strips: arr(&v["strips"]).iter().map(poly).collect(),
                 strip_w: num(&v["stripW"]),
@@ -29,7 +30,7 @@ fn net(v: &Value) -> Net {
     }
 }
 fn net_value(n: Net) -> Value {
-    json!({"furlongs":n.furlongs.into_iter().map(|fl|{let mut v=json!({"outer":fl.region.outer,"holes":fl.region.holes,"angle":fl.angle,"enclosed":fl.enclosed,"stripW":fl.strip_w});if !fl.strips.is_empty(){v["strips"]=json!(fl.strips);}if fl.parcel{v["layout"]="parcel".into();}v}).collect::<Vec<_>>(),"ways":n.ways,"headlands":n.headlands,"margins":n.margins})
+    json!({"furlongs":n.furlongs.into_iter().map(|fl|{let mut v=json!({"outer":fl.region.outer,"holes":fl.region.holes,"angle":fl.row_angle,"enclosed":fl.enclosed,"stripW":fl.strip_w});if !fl.strips.is_empty(){v["strips"]=json!(fl.strips);}if fl.parcel{v["layout"]="parcel".into();}v}).collect::<Vec<_>>(),"ways":n.ways,"headlands":n.headlands,"margins":n.margins})
 }
 pub fn field_tool(
     request: &str,

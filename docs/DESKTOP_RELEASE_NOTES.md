@@ -1,6 +1,6 @@
 ## Alpha 0.3.18
 
-- Crop rows run straight within each field. On large maps, field colours follow smoother outlines and stay even when individual strips are too narrow for the ground texture.
+- Straight crop rows share one direction across groups of neighbouring fields, while the parcel boundaries follow the terrain. On large maps, field colours follow smoother outlines and stay even when individual strips are too narrow for the ground texture.
 
 ## Alpha 0.3.17
 

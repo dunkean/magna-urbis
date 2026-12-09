@@ -26,7 +26,8 @@ use std::f64::consts::PI;
 #[derive(Clone)]
 pub struct Furlong {
     pub region: Region,
-    pub angle: f64,
+    pub parcel_angle: f64,
+    pub row_angle: f64,
     pub enclosed: bool,
     pub strips: Vec<Polygon>,
     pub strip_w: f64,
@@ -419,7 +420,7 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
     };
     let agricultural = ctx.min_area.unwrap_or(1000.0) >= 500.0;
     let mut blocks: Vec<(Region, f64)> = vec![];
-    let mut leaves: Vec<(Region, f64, bool)> = vec![];
+    let mut leaves = vec![];
     if closed && !regular {
         blocks.push((region.clone(), 0.0));
     } else {
@@ -486,6 +487,11 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
         ..cutter
     };
     for (r, rot) in blocks {
+        // The access tracks divide the countryside into blocks. Keep one
+        // direction for the rows in each block while its boundaries follow the terrain.
+        let row_angle = cutter.natural.then(|| {
+            (cutter.direction(centroid(&r.outer)) + rot).rem_euclid(PI)
+        });
         let mut stack = vec![(r, rot, 0_usize)];
         let mut guard = 0;
         while !stack.is_empty() && guard < 3000 {
@@ -528,7 +534,7 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
                 14000.0
             };
             if a < min || depth > 14 || !across && !along {
-                leaves.push((r, rot, closed));
+                leaves.push((r, rot, row_angle));
                 continue;
             }
             let access = !regular && closed && ctx.access && depth == 0;
@@ -573,12 +579,12 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
                     stack.push((pg, rot, depth + 1));
                 }
             } else {
-                leaves.push((r, rot, closed));
+                leaves.push((r, rot, row_angle));
             }
         }
-        leaves.extend(stack.into_iter().map(|(r, rot, _)| (r, rot, closed)));
+        leaves.extend(stack.into_iter().map(|(r, rot, _)| (r, rot, row_angle)));
     }
-    for (r, rot, enclosed) in leaves {
+    for (r, rot, row_angle) in leaves {
         let a = region_area(&r);
         if a < ctx.min_area.unwrap_or(1400.0) {
             if regular {
@@ -587,8 +593,8 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
             continue;
         }
         let c = centroid(&r.outer);
-        let angle = (cutter.direction(c) + rot).rem_euclid(PI);
-        let (u0, u1, v0, v1) = extents(&r.outer, angle.cos(), angle.sin());
+        let parcel_angle = (cutter.direction(c) + rot).rem_euclid(PI);
+        let (u0, u1, v0, v1) = extents(&r.outer, parcel_angle.cos(), parcel_angle.sin());
         if regular
             && a / (u1 - u0).max(v1 - v0).max(1.0)
                 < if ctx.min_area.unwrap_or(1400.0) < 500.0 {
@@ -602,13 +608,14 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
         }
         let mut fl = Furlong {
             region: r,
-            angle,
-            enclosed,
+            parcel_angle,
+            row_angle: row_angle.unwrap_or(parcel_angle),
+            enclosed: closed,
             strips: vec![],
             strip_w: 0.0,
             parcel: regular,
         };
-        if !regular && !enclosed {
+        if !regular && !closed {
             cut_strips(&mut fl, rng, ctx.strips_at);
         }
         net.furlongs.push(fl);
@@ -616,7 +623,7 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
 }
 pub fn cut_strips(fl: &mut Furlong, rng: &mut impl FieldRandom, strips_at: Option<&dyn Fn(Point) -> bool>) {
     let cen = centroid(&fl.region.outer);
-    let (ca, sa) = (fl.angle.cos(), fl.angle.sin());
+    let (ca, sa) = (fl.row_angle.cos(), fl.row_angle.sin());
     let (u0, u1, v0, v1) = extents(&fl.region.outer, ca, sa);
     let a = region_area(&fl.region);
     let ws = rng.range(11.0, 22.0);
@@ -671,8 +678,7 @@ pub fn cut_strips(fl: &mut Furlong, rng: &mut impl FieldRandom, strips_at: Optio
         }
         Ok(())
     }
-    // The parcel chooses its orientation from the terrain once. The crop bands
-    // share that axis and are clipped to the parcel and its holes.
+    // Clip straight crop bands to the parcel and its holes along the shared row axis.
     let mut lower = v0 - ws;
     for _ in 0..120 {
         let upper = lower + ws * rng.range(0.65, 1.45);
@@ -935,7 +941,8 @@ mod tests {
     fn furlong(region: Region) -> Furlong {
         Furlong {
             region,
-            angle: 0.0,
+            parcel_angle: 0.0,
+            row_angle: 0.0,
             enclosed: false,
             strips: vec![],
             strip_w: 0.0,
@@ -1057,7 +1064,7 @@ mod tests {
     }
 
     #[test]
-    fn strips_are_straight_and_contour_parcels_stay_deterministic() {
+    fn straight_strips_share_one_axis_across_contour_parcels() {
         let ctx = Context {
             dir: &|x, _| x * 0.002,
             slope: &|_, _| 0.12,
@@ -1083,9 +1090,13 @@ mod tests {
         partition(&r, &ctx, &mut Rng::new("contour-parcels"), &mut second);
         assert!(first.furlongs.len() > 1 && first.furlongs.len() < 30);
         assert_eq!(first.furlongs.len(), second.furlongs.len());
+        let row_angle = first.furlongs[0].row_angle;
+        assert!(first.furlongs.iter().any(|f| angle_delta(f.parcel_angle - row_angle).abs() > 0.03));
         for (a, b) in first.furlongs.iter().zip(&second.furlongs) {
             assert_eq!(a.region.outer, b.region.outer);
-            assert_eq!(a.angle, b.angle);
+            assert_eq!(a.parcel_angle, b.parcel_angle);
+            assert_eq!(a.row_angle, row_angle);
+            assert_eq!(b.row_angle, row_angle);
             let (_, length, breadth, _) = Cutter {
                 ctx: &ctx,
                 root_angle: 0.0,

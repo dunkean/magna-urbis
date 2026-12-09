@@ -1607,7 +1607,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         fields::partition(r, &ctx, &mut rng, &mut plots);
         for fl in plots.furlongs {
             let mut a = Area::new(KINDS[*k as usize], fl.region);
-            a.strip_angle = Some(fl.angle);
+            a.strip_angle = Some(fl.row_angle);
             areas.push(a);
         }
         net.headlands.extend(plots.headlands);
@@ -1715,7 +1715,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         for (fl, (pieces, failed)) in net.furlongs.into_iter().zip(furlong_pieces) {
             failures += failed;
             for r in pieces {
-                let (u0, u1, v0, v1) = fields::extents(&r.outer, fl.angle.cos(), fl.angle.sin());
+                let (ca, sa) = (fl.parcel_angle.cos(), fl.parcel_angle.sin());
+                let (u0, u1, v0, v1) = fields::extents(&r.outer, ca, sa);
                 let a = region_area(&r);
                 if a < 1000.0 || a / (u1 - u0).max(v1 - v0).max(1.0) < 18.0 {
                     net.margins.push(r);
@@ -1771,7 +1772,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             };
             let mut a = Area::new(if pasture { "pasture" } else { "field" }, fl.region);
             if !pasture {
-                a.strip_angle = Some(fl.angle);
+                a.strip_angle = Some(fl.row_angle);
                 if fl.parcel {
                     a.field_layout = Some("parcel".into());
                 }
@@ -1789,7 +1790,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         strip_count += fl.strips.len();
         furlong_count += 1;
         let mut a = Area::new("field", fl.region);
-        a.strip_angle = Some(fl.angle);
+        a.strip_angle = Some(fl.row_angle);
         a.strips = fl.strips;
         if fl.parcel {
             a.field_layout = Some("parcel".into());

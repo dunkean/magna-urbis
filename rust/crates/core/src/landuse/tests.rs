@@ -675,7 +675,7 @@ fn overlay_sanitizes_degenerate_rings_and_keeps_horticulture_seed() {
     let expected = arr(&f["net"]["furlongs"]);
     assert_eq!(net.furlongs.len(), expected.len());
     for (a, b) in net.furlongs.iter().zip(expected) {
-        assert!((a.angle - num(&b["angle"])).abs() < 1e-8);
+        assert!((a.row_angle - num(&b["angle"])).abs() < 1e-8);
         let ring = poly(&b["outer"]);
         assert_eq!(a.region.outer.len(), ring.len());
         for (a, b) in a.region.outer.iter().zip(ring) {
