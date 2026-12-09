@@ -379,7 +379,7 @@ impl Surface<'_> {
         let arable = blur(&crops, n, n, radius, 2);
         let mut reserved = 0;
         for (i, class) in cls.iter_mut().enumerate() {
-            if !matches!(*class, 1 | 9) || country[i] == 0.0 {
+            if !matches!(*class, 1 | 9) || eligible[i] == 0.0 {
                 continue;
             }
             let share = f64::from(arable[i] / country[i]);
@@ -758,8 +758,8 @@ mod tests {
             quota: 100,
         }];
         let access = access_field(&input, &vec![WALK_UNITS as u8; n * n], &sources);
-        let axial = source_distance(&input, &sources, &access, n + 26).unwrap().1;
-        let oblique = source_distance(&input, &sources, &access, 16 * n + 21)
+        let axial = source_distance(&input, &sources, &access, n + 27).unwrap().1;
+        let oblique = source_distance(&input, &sources, &access, 11 * n + 25)
             .unwrap()
             .1;
         assert!((axial - oblique).abs() < 0.02, "{axial} vs {oblique}");
