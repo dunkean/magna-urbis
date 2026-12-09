@@ -2,6 +2,8 @@
 // (ForestField::occupation, ByteTexture::classes). Class ids: 1 field, 2 meadow, 3 pasture, 4 orchard, 5 garden,
 // 6 heath, 7 town, 8 building, 9 lane, 10 marsh, 11 farmstead clearing, 12 hard.
 
+uniform bool uColdDesertPlots;
+
 void paintApply(Paint p, OccSite s, inout Material m) {
   if (p.opacity <= 0.0 && p.extraSnow <= 0.0) return;
   m.albedo = toDisplay(paintAlbedo(p, toLinear(m.albedo), s.floor));
@@ -109,6 +111,11 @@ vec4 classMaterial(int cls, OccSite s, float green, vec3 bare, float dry, vec4 n
   if (zone() == 7) {
     if (cls == 7) c.rgb = mix(c.rgb, bare * 0.94, 0.86);
     else if (cls == 4 || cls == 5) c.rgb = mix(c.rgb, bare * 0.92, 0.76 * dry);
+  }
+  // Cold desert uses the steppe climate. Blend its dry plots into the local soil colour.
+  if (uColdDesertPlots) {
+    if (cls == 7) c.rgb = mix(c.rgb, bare, 0.72 * dry);
+    else if (cls == 4 || cls == 5) c.rgb = mix(c.rgb, bare, 0.58 * dry);
   }
   return c;
 }
