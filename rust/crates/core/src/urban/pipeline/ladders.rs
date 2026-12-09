@@ -46,7 +46,11 @@ pub(super) fn hillside_groups(town: &Town<'_>) -> Option<Layout> {
     trial.footprint.epochs = 1;
     trial.programme.slope_relax = trial.programme.slope_relax.max(0.5);
     let needed = footprint::capacity::households(town.culture, site.population, &cfg.programme);
-    for groups in [1, 3] {
+    let mut served_before = 0.0;
+    for groups in [1, 3, 4] {
+        if groups == 4 && served_before < 0.75 * needed {
+            break;
+        }
         trial.hillside_groups = groups;
         let Ok(mut layout) = lay(town, &trial) else { continue };
         let Ok(partition) = probe_parcels(town.seed, &layout) else { continue };
@@ -67,6 +71,7 @@ pub(super) fn hillside_groups(town: &Town<'_>) -> Option<Layout> {
             layout.warnings.push(warnings::hillside_groups());
             return Some(layout);
         }
+        served_before = housed;
     }
     None
 }

@@ -100,16 +100,19 @@ pub(super) fn groups(
     target: f64,
     rng: &Rng,
 ) -> Option<Groups> {
-    let shares: &[f64] = if cfg.hillside_groups == 1 {
-        &[1.0]
-    } else {
-        &[0.52, 0.29, 0.19]
+    // When the three-group trial was close to holding the village, look for
+    // more ground in small patches while keeping a larger founding group.
+    let (shares, spread, max_radius): (&[f64], f64, f64) = match cfg.hillside_groups {
+        1 => (&[1.0], 1.18, 115.0),
+        3 => (&[0.52, 0.29, 0.19], 1.18, 115.0),
+        _ => (&[0.40, 0.26, 0.20, 0.14], 1.48, 130.0),
     };
     let limit = Gate::new(site, cfg, 1600.0)
         .map_or(0.50, |gate| gate.limit)
         .min(GRADE_MAX);
     let radius = (target / PI).sqrt();
-    let reach = (radius * 2.4).clamp(100.0, 390.0);
+    let extended = cfg.hillside_groups == 4;
+    let reach = (radius * 2.4 * (spread / 1.18)).clamp(100.0, if extended { 440.0 } else { 390.0 });
     let roads: Vec<_> = roads
         .iter()
         .filter(|s| {
@@ -143,6 +146,23 @@ pub(super) fn groups(
             }
         }
     }
+    if extended {
+        // A winding trail can reach a bench through a gap smaller than the
+        // survey spacing. Include land directly on the existing approach.
+        for road in &roads {
+            let mut last = None;
+            for &p in &road.path {
+                if last.is_none_or(|q| distance(p, q) >= step)
+                    && distance(p, site.center) <= reach
+                    && free(p)
+                    && block_slope(surface, p, 8.0) <= limit
+                {
+                    last = Some(p);
+                    spots.push(p);
+                }
+            }
+        }
+    }
     let window = (
         site.center.x - reach,
         site.center.y - reach,
@@ -159,7 +179,7 @@ pub(super) fn groups(
     let mut shore = rng.fork("hillside-groups");
     let angle = shore.range(0.0, TAU);
     for (group, &share) in shares.iter().enumerate() {
-        let size = (radius * share.sqrt() * 1.18).clamp(15.0, 115.0);
+        let size = (radius * share.sqrt() * spread).clamp(15.0, max_radius);
         let mut candidates: Vec<_> = spots
             .iter()
             .copied()
@@ -194,7 +214,7 @@ pub(super) fn groups(
             })
             .collect();
         candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (_, p) in candidates.into_iter().take(24) {
+        for (_, p) in candidates.into_iter().take(if extended { 48 } else { 24 }) {
             let Some(mut shape) = outline(p, size, angle, limit, surface, &free, &mut shore) else {
                 continue;
             };
