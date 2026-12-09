@@ -33,6 +33,7 @@ export interface MaterialConfiguration {
   waterGeometryKey: string;
   riverRegime: boolean;
   cartographicRivers?: boolean;
+  coldDesertPlots?: boolean;
   rivers?: Float32Array;
   estuaries?: Float32Array;
 }

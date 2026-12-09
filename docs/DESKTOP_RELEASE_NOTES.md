@@ -1,5 +1,7 @@
 ## Alpha 0.3.17
 
+- Dry town plots in cold deserts blend into the surrounding ground in Satellite view.
+
 - Small settlements on steep slopes can gather on nearby benches linked by footpaths, keeping the steep ground open between groups.
 
 - City previews wait for FMG's selected locale before showing the loading box, avoiding an English message while translations load.

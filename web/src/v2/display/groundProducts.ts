@@ -7,7 +7,7 @@ import { v2BuildingOccupation, v2DisplayForest } from '../displayForest';
 import type { ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { brushClearance, brushOptions, type StampProduct } from '../../render/live/stampProducts';
 import { climateOf, type TerrainData } from '../../../../rust/bridge/terrain';
-import { displayTerrainSettings } from '../displayBiome';
+import { displayBiomeName, displayTerrainSettings } from '../displayBiome';
 import { materialLight } from '../../render/live/materialLight';
 import { styleStack } from '../../render/style/spec';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
@@ -64,6 +64,7 @@ export class GroundProducts implements Ground {
     const held = this.materialLook;
     if (held?.appearance === r && held.terrain === terrain && held.world === world && held.settings === settings && held.water === water && held.woods === woods) return held.configuration;
     const effective = displayTerrainSettings(settings, world.mapSize);
+    const coldDesertPlots = effective.climateZone === 'steppe' && displayBiomeName(settings, world) === 'desert';
     const stack = styleStack(r);
     const cities = nativeCitiesOf(world);
     const moats = cities
@@ -77,6 +78,7 @@ export class GroundProducts implements Ground {
       stack?.quality.effective,
       r.ground.style,
       effective.climateZone,
+      coldDesertPlots,
       climateOf(effective),
       effective.hydrology?.riverMode,
       terrainWaterRevision(terrain, world.terrain),
@@ -84,7 +86,8 @@ export class GroundProducts implements Ground {
       woods,
       moats,
     ]);
-    const prepared = held?.terrain === terrain && held.world.seed === world.seed && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world, cities, water, moats);
+    const material = held?.terrain === terrain && held.world.seed === world.seed && held.key === key ? held.configuration : materialConfiguration(terrain, effective, r, world, cities, water, moats);
+    const prepared = coldDesertPlots && material ? { ...material, coldDesertPlots } : material;
     const configuration = !woods && prepared?.recipe.kind === 'paper' && prepared.recipe.paper.symbols ? { ...prepared, recipe: { ...prepared.recipe, paper: { ...prepared.recipe.paper, symbols: undefined } } } : prepared;
     this.materialLook = { appearance: r, terrain, world, settings, water, woods, key, configuration };
     return configuration;
