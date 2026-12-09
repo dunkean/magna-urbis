@@ -1,4 +1,4 @@
-use super::LayoutConfig;
+use super::{Layout, LayoutConfig, Point, dist, g};
 
 pub(in crate::urban) fn is_variant(form: &str) -> bool {
     matches!(
@@ -72,4 +72,66 @@ pub(super) fn configure(original: &LayoutConfig, population: u32) -> Option<Layo
         .counts
         .extend(roles.iter().map(|(role, count)| ((*role).into(), *count)));
     Some(cfg)
+}
+
+/// A garrison has one yard with internal circulation. Add its perimeter after
+/// the yard has been allocated, so town-wall access rules cannot cut off its frontage.
+pub(in crate::urban) fn finish_garrison(layout: &mut Layout) {
+    use super::super::{Enclosure, activities::GARRISON_FORT};
+    if !layout
+        .programme
+        .as_ref()
+        .is_some_and(|p| p.context.template == GARRISON_FORT)
+    {
+        return;
+    }
+    let Some(plot) = layout.blocks.iter().find(|block| block.kind == "block") else {
+        return;
+    };
+    let mut path = plot.shape.outer.clone();
+    if path.len() < 3 {
+        return;
+    }
+    if path.first() != path.last() {
+        path.push(path[0]);
+    }
+    let approach = layout
+        .streets
+        .iter()
+        .find(|s| s.role == "track")
+        .and_then(|s| s.path.last())
+        .copied();
+    let gates = approach
+        .and_then(|front| {
+            path.windows(2)
+                .map(|pair| Point {
+                    x: (pair[0].x + pair[1].x) * 0.5,
+                    y: (pair[0].y + pair[1].y) * 0.5,
+                })
+                .min_by(|a, b| dist(*a, front).total_cmp(&dist(*b, front)))
+        })
+        .into_iter()
+        .collect();
+    let center = g::centroid(&plot.shape);
+    let towers = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+        .into_iter()
+        .filter_map(|(x, y)| {
+            path[..path.len() - 1].iter().copied().max_by(|a, b| {
+                let score = |p: Point| (p.x - center.x) * x + (p.y - center.y) * y;
+                score(*a).total_cmp(&score(*b))
+            })
+        })
+        .collect();
+    layout.enclosures.push(Enclosure {
+        path,
+        gates,
+        towers,
+        kind: "wall".into(),
+        style: "curtain".into(),
+        material: "stone".into(),
+        purpose: "castle".into(),
+        curtain_width_m: 2.5,
+        height_m: 7.0,
+        ..Default::default()
+    });
 }

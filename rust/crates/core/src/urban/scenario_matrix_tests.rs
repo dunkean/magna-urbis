@@ -40,7 +40,8 @@ fn settlement_variants_keep_their_programme_and_population() {
         let (layout, partitions) = run(culture, population, &cfg);
         consistent(&layout, &partitions, population, &cfg, kind);
         let roles = built_roles(&partitions);
-        assert!(roles.iter().any(|role| role == landmark), "{form}: missing {landmark} in {roles:?}");
+        assert!(roles.iter().any(|role| role == landmark), "{form}: missing {landmark} in {roles:?}; warnings {:?}; unmet {:?}", layout.warnings,
+            partitions.programme.as_ref().unwrap().demands.iter().filter(|d| d.role == landmark).map(|d| (&d.reasons, d.parcel_capacity)).collect::<Vec<_>>());
         if form == "garrison-fort" {
             assert!(layout.enclosures.iter().any(|e| e.purpose == "castle" && e.path.first() == e.path.last()));
             assert!(partitions.programme.as_ref().unwrap().allocations.iter().all(|a| a.households == 0.0));
