@@ -81,7 +81,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
   });
   const ink: { layers: string[]; fill?: string; stroke?: string; width?: number }[] = [
     { layers: ['contour'], stroke: PLAN_INK.contour, width: size / 1600 * 0.45 },
-    // Blocks describe neighbourhood land, including stilt plots. Their paper must never cover a channel.
+    // Reserve blocks have no fill; they still define part of the opening frame.
     { layers: plan.blocks ? ['block'] : [], fill: PLAN_INK.block },
     { layers: ['river'], fill: PLAN_INK.river },
     { layers: ['water'], fill: PLAN_INK.water },

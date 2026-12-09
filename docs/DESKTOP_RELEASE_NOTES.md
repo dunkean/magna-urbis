@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Lightweight FMG previews leave reserve blocks unfilled, so open land is easier to distinguish from built neighbourhoods.
+
 - FMG imports and previews recognize the current name-base catalogue. Georgian-based towns use the Ruthenian profile, while bases such as Khmer, Maya and Tibetan use their corresponding architecture.
 
 - Satellite rivers blend gradually into lakes and the sea as sediment disperses. Coastal mouths keep their channel width, and surf fades where the waters meet.

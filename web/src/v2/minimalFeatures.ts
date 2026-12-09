@@ -8,7 +8,7 @@ const polygon = (layer: string, shape: Shape): MinimalFeature => ({ layer, point
 
 /** Adapts only retained products. No city renderer, roof builder, naming engine or display worker. */
 /** `roofOf`: a fill colour per native building id; its buildings then go to the layer `building#rrggbb` (`landmark#…`). */
-export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities' | 'cityByKey'>, parcels = false, showsStreet?: (street: Pick<Street, 'role'>) => boolean, roofOf?: (id: string) => string | undefined): Generator<MinimalFeature> {
+export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities' | 'cityByKey'>, parcels = false, showsStreet?: (street: Pick<Street, 'role'>) => boolean, roofOf?: (id: string) => string | undefined, markReserveBlocks = false): Generator<MinimalFeature> {
   for (const area of world.landuse?.areas ?? []) yield { layer: area.kind, points: area.poly, holes: area.holes, closed: true };
   // These are the projection's retained coast/lake rings, already derived from native water at generation time.
   for (const sea of minimalWaterPolygons([...world.terrain.coastline, ...(world.terrain.islands ?? [])])) yield { ...sea, layer: 'sea' };
@@ -23,7 +23,11 @@ export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities'
   const nativeKeys = new Set(Object.keys(scene.cityByKey));
   for (const city of scene.cities) {
     for (const layout of city.layouts) {
-      for (const block of layout.blocks) if (block.kind !== 'deleted') yield polygon('block', block.shape);
+      for (const block of layout.blocks) {
+        if (block.kind === 'deleted') continue;
+        const reserve = markReserveBlocks && (block.kind === 'reserve' || block.kind.startsWith('reserve:'));
+        yield polygon(reserve ? 'reserve' : 'block', block.shape);
+      }
       for (const quarter of layout.quarters) yield polygon('quarter', quarter.shape);
       for (const street of layout.streets) {
         if (showsStreet && !showsStreet(street)) continue;

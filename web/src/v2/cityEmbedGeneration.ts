@@ -16,7 +16,7 @@ export function compactTownBounds(features: Iterable<MinimalFeature>): Rect4 | u
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const { layer, points } of features) {
     const built = layer === 'building' || layer === 'landmark' || layer.startsWith('building#') || layer.startsWith('landmark#');
-    if (!built && layer !== 'block' && layer !== 'parcel' && layer !== 'wall') continue;
+    if (!built && layer !== 'block' && layer !== 'reserve' && layer !== 'parcel' && layer !== 'wall') continue;
     for (const { x, y } of points) {
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
       minX = Math.min(minX, x);

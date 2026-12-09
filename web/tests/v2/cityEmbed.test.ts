@@ -267,6 +267,23 @@ describe('city iframe contract', () => {
     expect([...minimalFeatures(world, { cities, cityByKey: {} }, false, undefined, id => (id === 'b1' ? '#a0522d' : undefined))].map(f => f.layer)).toEqual(['building#a0522d']);
     expect([...minimalFeatures(world, { cities, cityByKey: {} })].map(f => f.layer)).toEqual(['building']);
   });
+  it('distinguishes reserves in the lightweight plan without changing its opening bounds', () => {
+    const shape = (x: number) => ({ outer: [{ x, y: 0 }, { x: x + 20, y: 0 }, { x, y: 20 }], holes: [] });
+    const blocks = [
+      { kind: 'block', shape: shape(0) },
+      { kind: 'reserve', shape: shape(100) },
+      { kind: 'reserve:programme', shape: shape(300) },
+      { kind: 'deleted', shape: shape(600) },
+    ];
+    const world = { terrain: { coastline: [], lakes: [], rivers: [] }, stats: {} } as unknown as World;
+    const cities = [{ layouts: [{ blocks, quarters: [], streets: [] }] }] as never;
+    const scene = { cities, cityByKey: {} };
+    const standard = [...minimalFeatures(world, scene)];
+    const compact = [...minimalFeatures(world, scene, false, undefined, undefined, true)];
+    expect(standard.map(feature => feature.layer)).toEqual(['block', 'block', 'block']);
+    expect(compact.map(feature => feature.layer)).toEqual(['block', 'reserve', 'reserve']);
+    expect(compactTownBounds(compact)).toEqual(compactTownBounds(standard));
+  });
   it('retains sparse elevation contours once and leaves flat ground unmarked', () => {
     const terrain = (height: (x: number, y: number) => number) => ({ mapSize: 1000, terrain: { height: { w: 16, h: 16, data: Float32Array.from({ length: 256 }, (_, i) => height(i % 16, Math.floor(i / 16))) } } }) as unknown as World;
     expect(planRelief(terrain(() => 12))).toBeUndefined();
