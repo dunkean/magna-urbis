@@ -143,6 +143,9 @@ pub(super) fn lay_out(
         stilt: stilt.as_ref(),
         neighbour_land: neighbours::Mask::of(planned),
     };
+    if let Some(layout) = ladders::hillside_groups(&town) {
+        return Ok(settle_neighbours(&town, layout));
+    }
     let relaxed = ladders::relax_slopes(&town)?;
     let layout = complete::complete(&town, relaxed.layout, relaxed.baseline, &relaxed.chosen);
     let layout = ladders::slope_wards(&town, layout, &relaxed.chosen, relaxed.ahead, relaxed.retained.as_ref());

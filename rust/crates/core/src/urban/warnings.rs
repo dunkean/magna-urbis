@@ -376,6 +376,10 @@ pub(crate) fn slope_terraces() -> String {
     "Housing terraces — steep slopes".into()
 }
 
+pub(crate) fn hillside_groups() -> String {
+    "Compact settlement groups — steep site".into()
+}
+
 pub(crate) fn slope_frontage() -> String {
     log_warning_detail(format_args!("Terraced plots line both sides of the existing roads on the flanks."));
     "Roadside terraces — steep slopes".into()

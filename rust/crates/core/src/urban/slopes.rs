@@ -58,6 +58,10 @@ pub(super) fn eligible(site: &Site, cfg: &LayoutConfig, surface: Surface<'_>, ki
         || cfg.tissue != "culture" || cfg.site_adaptation == 0.0 {
         return false;
     }
+    steep(site, surface)
+}
+
+pub(super) fn steep(site: &Site, surface: Surface<'_>) -> bool {
     let radius = site.radius.min(SURVEY_RADIUS);
     let d = (surface.width / surface.height_resolution() as f64).max(2.0);
     let mut steep = 0;

@@ -18,6 +18,54 @@ use std::sync::Weak;
 pub(in crate::urban) const HOUSED_FROM: u32 = 15;
 const HOUSED_BELOW: u32 = 1000;
 
+/// Try the village on nearby, separately served ground before expanding the
+/// usual footprint down each available contour. Credit only households
+/// allocated on parcels that the finished network serves.
+pub(super) fn hillside_groups(town: &Town<'_>) -> Option<Layout> {
+    let (site, cfg) = (town.site, town.config);
+    let profile = profiles::settlement_profile(town.culture, site.population, cfg.footprint.epochs);
+    if !(HOUSED_FROM..HOUSED_BELOW).contains(&site.population)
+        || !matches!(town.kind, kinds::Kind::Camp | kinds::Kind::Hamlet | kinds::Kind::StreetVillage | kinds::Kind::NucleatedVillage)
+        || town.original.settlement_form != "auto" || cfg.programme.intent != "settlement"
+        || matches!(cfg.programme.state.as_str(), "abandoned" | "ruined")
+        || cfg.placement != "center" || cfg.scope != "settlement" || cfg.site_adaptation == 0.0
+        || cfg.tissue != "culture" || cfg.footprint.family != "auto" || cfg.footprint.mechanism != "auto"
+        || cfg.footprint.budget != "population" || cfg.footprint.gross_density > 0.0
+        || town.stilt.is_some() || !cfg.overrides.quarters.is_empty() || cfg.quarter_edits.is_some()
+        || footprint::enclosed(cfg, town.culture, site.population)
+        || crate::urban::macroplan::harbour::port_town(cfg)
+        || profile.stairs || profile.pattern == "terraces"
+        || !slopes::steep(site, town.surface)
+    {
+        return None;
+    }
+    let mut trial = cfg.clone();
+    if town.kind != kinds::Kind::Camp {
+        trial.settlement_form = kinds::Kind::NucleatedVillage.id().into();
+    }
+    trial.footprint.epochs = 1;
+    trial.programme.slope_relax = trial.programme.slope_relax.max(0.5);
+    let needed = footprint::capacity::households(town.culture, site.population, &cfg.programme);
+    for groups in [1, 3] {
+        trial.hillside_groups = groups;
+        let Ok(mut layout) = lay(town, &trial) else { continue };
+        let Ok(partition) = probe_parcels(town.seed, &layout) else { continue };
+        let served: std::collections::HashSet<_> = partition.parcels.iter()
+            .filter(|parcel| parcel.access.as_ref().is_some_and(|access| access.street.is_some()))
+            .map(|parcel| parcel.id.as_str())
+            .collect();
+        let housed: f64 = partition.programme.iter().flat_map(|p| &p.allocations)
+            .filter(|a| served.contains(a.parcel_id.as_str()))
+            .map(|a| a.households)
+            .sum();
+        if housed + 1e-6 >= needed {
+            layout.warnings.push(warnings::hillside_groups());
+            return Some(layout);
+        }
+    }
+    None
+}
+
 /// The plan the slope relaxation ladder chose, before its completion.
 pub(super) struct Relaxed {
     pub layout: Layout,

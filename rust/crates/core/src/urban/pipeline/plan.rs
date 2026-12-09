@@ -206,7 +206,7 @@ fn finish_quarter_pass(
 fn lay_quarters(at: &Attempt<'_, '_>, config: &LayoutConfig, site: &Site) -> Result<quarters::Drawing, String> {
     let town = at.town;
     let own_plan = !town.fixed || at.kind.centred() || town.single_structure();
-    let small = (at.kind.small() && own_plan && config.footprint.mechanism != "legacy")
+    let small = (at.kind.small() && own_plan && config.footprint.mechanism != "legacy" && config.hillside_groups == 0)
         .then(|| kinds::lay_out(&town.key_seed, site, config, at.kind, &at.morph, town.surface, town.roads))
         .flatten();
     match small {

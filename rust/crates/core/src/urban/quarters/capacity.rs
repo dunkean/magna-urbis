@@ -40,7 +40,7 @@ impl RetryMemo {
         // optional variations at zero. Keep their original bits in the key.
         let key = serde_json::to_vec(&(
             cfg, &morph.value,
-            cfg.capacity_yield.to_bits(), cfg.capacity_floor.to_bits(),
+            cfg.capacity_yield.to_bits(), cfg.capacity_floor.to_bits(), cfg.hillside_groups,
             cfg.organic_branch_variation.to_bits(), cfg.ribbon_width_variation.to_bits(),
             cfg.programme.slope_relax.to_bits(),
         )).expect("serialisable quarter configuration");
