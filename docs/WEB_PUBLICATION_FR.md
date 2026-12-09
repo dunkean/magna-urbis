@@ -12,20 +12,14 @@ Les sources des deux versions restent dans `dunkean/magna-urbis`.
 Les cibles `next` et `test` construisent chacune l’application V2 à partir du
 `HEAD` committé du checkout courant, quelle que soit sa branche. Les commandes
 `node scripts/deploy_site.mjs next` et `node scripts/deploy_site.mjs test`
-remplacent chacune leur propre dossier. Une publication V2 à la racine conserve
-`next/` et `test/`. Les trois cibles partagent le worktree `publish-v2`, sa cible
+remplacent chacune leur propre dossier. La publication V2 à la racine retire
+les anciens aperçus `next/` et `test/` du site public. Les trois cibles partagent le worktree `publish-v2`, sa cible
 Rust et ses paquets WASM. Elles ont aussi la même origine dans le navigateur,
 où elles partagent le cache des modèles neuronaux et le stockage local.
 
 `www.magna-urbis.org` redirige vers le domaine principal. Le domaine reste
-enregistré chez Namecheap. La migration Cloudflare conserve `gh-pages` comme
-branche de distribution : **Publish web to Cloudflare** publie automatiquement
-ses artefacts sur Workers Static Assets et tous les poids distillés sur R2,
-y compris les petits morceaux. Les URL restent sur la même origine et les
-SHA-256 du manifeste restent inchangés. `v1` conserve son GitHub Pages séparé.
-La configuration, les quotas, les contrôles et le retour arrière sont décrits
-dans [cloudflare/README.md](../cloudflare/README.md). La bascule des DNS et des
-domaines personnalisés est indépendante du workflow de déploiement.
+enregistré chez Namecheap. La production V2 est servie par GitHub Pages à partir
+de `gh-pages`. `v1` conserve son GitHub Pages séparé.
 
 Depuis `web/`, après avoir committé les modifications à publier :
 
@@ -51,10 +45,10 @@ supprime le worktree et reconstruit tout, pour une vérification complète
 occasionnelle. L’installeur de bureau reste publié séparément, par tag, via
 GitHub Actions (`DESKTOP_RELEASE.md`).
 
-Une page ouverte avant une publication charge encore à la demande les fichiers
-de son propre build. Les fichiers hachés de `assets/` qui ne font plus partie du
-build restent donc publiés 3 jours après leur retrait (`ASSET_RETENTION_DAYS`) ;
-`assets-retained.json`, sur `gh-pages`, note la date de retrait de chacun.
+La V2 publie uniquement les fichiers du build courant. Une page déjà ouverte
+peut demander de recharger après un déploiement pour retrouver ses fichiers.
+Les téléchargements de bureau proviennent des GitHub Releases. Le menu web
+affiche les trois dernières versions desktop publiées.
 
 Les interfaces actuelles demandent Rust, la cible WASM et `wasm-pack` :
 `prepare:v2` compile les moteurs procéduraux et les maisons avant le build.
@@ -142,12 +136,9 @@ puis le choix par défaut du navigateur ; elle ne contourne pas les blocages du 
 
 Les identifiants Git doivent permettre de pousser vers le dépôt concerné.
 Le fichier `CNAME`, `.nojekyll`, les licences et la révision de source sont
-inclus dans la publication. La publication à la racine conserve la galerie,
-la documentation et les dossiers `next/` et `test/` déjà publiés.
+inclus dans la publication. La publication à la racine conserve la documentation
+scientifique et retire la galerie de débogage, les aperçus et les anciens fichiers compilés.
 Les publications ne réécrivent pas l'historique de la branche `gh-pages`.
-
-Le script `deploy_gallery.sh` publie la grille de débogage (« Debug grid ») sur
-https://magna-urbis.org/gallery/v2/.
 
 ## Contrôle réel après publication
 

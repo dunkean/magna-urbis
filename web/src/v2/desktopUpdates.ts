@@ -1,4 +1,4 @@
-import { registerMessages, setText, setDynamicText, translate } from './i18n';
+import { registerMessages, setText, setDynamicText, setHTML, translate } from './i18n';
 import './desktopUpdates.css';
 
 const releasesApi = 'https://api.github.com/repos/dunkean/magna-urbis/releases?per_page=100';
@@ -45,18 +45,17 @@ function desktopReleaseVersion(release: { draft?: unknown; tag_name?: unknown } 
   return versionParts(version) ? version : undefined;
 }
 
-/** Highest published desktop version, including prereleases, independent of installer platform. */
-export function latestDesktopRelease(releases: unknown): DesktopUpdate | undefined {
+/** Latest published desktop versions, including prereleases, independent of installer platform. */
+export function recentDesktopReleases(releases: unknown): DesktopUpdate[] {
   if (!Array.isArray(releases)) throw new Error('Invalid desktop release data');
-  let latest: DesktopUpdate | undefined;
-  for (const release of releases) {
-    const version = desktopReleaseVersion(release);
-    if (version && (!latest || compareVersions(version, latest.version) > 0)) {
-      latest = { version, url: `${desktopReleasesUrl}/tag/desktop-v${version}` };
-    }
-  }
-  return latest;
+  const versions = releases.map(desktopReleaseVersion).filter((version): version is string => version !== undefined);
+  return [...new Set(versions)]
+    .sort((a, b) => compareVersions(b, a))
+    .slice(0, 3)
+    .map(version => ({ version, url: `${desktopReleasesUrl}/tag/desktop-v${version}` }));
 }
+
+export const latestDesktopRelease = (releases: unknown): DesktopUpdate | undefined => recentDesktopReleases(releases)[0];
 
 const releaseCacheKey = 'magna-urbis-latest-desktop-release-v1';
 let webRelease: Promise<DesktopUpdate | undefined> | undefined;
@@ -96,12 +95,56 @@ export function getLatestDesktopRelease(): Promise<DesktopUpdate | undefined> {
   })());
 }
 
-/** Resolve the standalone download link to the latest desktop release on the web. */
+/** Show the three download pages on demand in the web edition. */
 export function mountDesktopReleaseLink(link: HTMLAnchorElement): void {
   if ('__TAURI_INTERNALS__' in window || /(?:^|\.)tauri\.localhost$/.test(window.location.hostname) || window.location.protocol === 'tauri:') return;
-  void getLatestDesktopRelease().then(release => {
-    if (release) link.href = release.url;
-  });
+  const modal = document.createElement('dialog');
+  modal.id = 'desktop-download-dialog';
+  modal.setAttribute('aria-labelledby', 'desktop-download-title');
+  setHTML(
+    modal,
+    `<div class="dialog-head"><h2 id="desktop-download-title">Desktop downloads</h2><button type="button" aria-label="Close" autofocus>×</button></div>
+     <p class="hint" role="status"></p><ol></ol>
+     <a href="${desktopReleasesUrl}" target="_blank" rel="noopener noreferrer" hidden>Open GitHub releases ↗</a>`,
+  );
+  const status = modal.querySelector<HTMLElement>('[role="status"]')!;
+  const list = modal.querySelector('ol')!;
+  const fallback = modal.querySelector('a')!;
+  modal.querySelector('button')!.onclick = () => modal.close();
+  modal.addEventListener('keydown', event => event.stopPropagation());
+  document.body.append(modal);
+  link.setAttribute('aria-haspopup', 'dialog');
+  link.setAttribute('aria-controls', modal.id);
+  let loading = false;
+  link.onclick = async event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    modal.showModal();
+    if (loading || list.childElementCount) return;
+    loading = true;
+    fallback.hidden = true;
+    setText(status, 'Loading desktop downloads…');
+    try {
+      const recent = recentDesktopReleases(await fetchDesktopReleases());
+      if (!recent.length) throw new Error('No desktop releases');
+      for (const release of recent) {
+        const item = document.createElement('li');
+        const download = document.createElement('a');
+        download.href = release.url;
+        download.textContent = `Alpha ${release.version}`;
+        download.target = '_blank';
+        download.rel = 'noopener noreferrer';
+        item.append(download);
+        list.append(item);
+      }
+      setText(status, '');
+    } catch {
+      setText(status, 'Desktop downloads are temporarily unavailable.');
+      fallback.hidden = false;
+    } finally {
+      loading = false;
+    }
+  };
 }
 
 /** Include published prereleases: desktop releases currently use that channel. */
@@ -128,6 +171,10 @@ export function selectDesktopUpdate(releases: unknown, current: ReleaseInfo): De
 }
 
 registerMessages({
+  'Desktop downloads': { en: 'Desktop downloads', fr: 'Téléchargements de l’application' },
+  'Loading desktop downloads…': { en: 'Loading desktop downloads…', fr: 'Chargement des téléchargements…' },
+  'Desktop downloads are temporarily unavailable.': { en: 'Desktop downloads are temporarily unavailable.', fr: 'Les téléchargements sont temporairement indisponibles.' },
+  'Open GitHub releases ↗': { en: 'Open GitHub releases ↗', fr: 'Voir les versions sur GitHub ↗' },
   'Application updates': { en: 'Application updates', fr: 'Mises à jour de l’application' },
   'Installed version: {version}': { en: 'Installed version: {version}', fr: 'Version installée : {version}' },
   'Check for updates': { en: 'Check for updates', fr: 'Vérifier les mises à jour' },

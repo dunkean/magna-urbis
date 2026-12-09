@@ -14,7 +14,6 @@
   <a href="https://magna-urbis.org/scientific/fr.html">Comment ça marche ?</a> ·
   <a href="https://github.com/dunkean/magna-urbis/releases">Téléchargements desktop</a> ·
   <a href="https://github.com/dunkean/magna-urbis/releases/download/desktop-v0.3.16/Magna.Urbis.V2_0.3.16_aarch64.dmg">macOS (Apple Silicon)</a> ·
-  <a href="https://magna-urbis.org/gallery/v2/">Galerie</a> ·
   <a href="https://discord.gg/3yFq8t8Q2W">Discord</a> ·
   <a href="https://github.com/dunkean/magna-urbis/discussions">Discussions</a> ·
   <a href="README.md">English</a>
@@ -124,8 +123,6 @@ Toutes les images ci-dessous sont des captures V2 sans retouche.
     <td><img src="docs/scientific/assets/atlas/underdark.webp" alt="Carte de l'Underdark : cavernes, tunnels et lacs souterrains"><br><sub>Underdark</sub></td>
   </tr>
 </table>
-
-Beaucoup d'autres dans la [galerie V2](https://magna-urbis.org/gallery/v2/).
 
 ## Comment ça marche
 

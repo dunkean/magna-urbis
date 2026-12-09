@@ -20,14 +20,11 @@ const target = targets[version];
 const app = version === 'v1' ? 'v1' : 'v2';
 const preserved = new Set([
   '.git',
-  'gallery',
   'scientific',
-  ...Object.values(targets)
-    .map(({ folder }) => folder)
-    .filter(Boolean),
+  ...(version === 'v2' ? [] : ['gallery', 'next', 'test']),
 ]);
-/** Days a hashed asset of an earlier build stays published, for pages opened before a publication. Preview folders (test, next) keep none: they are republished many times a day, and retained copies pushed the Pages artifact past its 1 GB limit. */
-const ASSET_RETENTION_DAYS = target.folder ? 0 : 3;
+// V2 publishes only the current bundle. V1 keeps its existing cache window.
+const ASSET_RETENTION_DAYS = version === 'v1' ? 3 : 0;
 function run(command, args, cwd = root, capture = false) {
   const result = spawnSync(command, args, {
     cwd,
@@ -111,19 +108,21 @@ try {
   // publication without them (assets-retained.json on gh-pages records that date per file).
   const retentionFile = join(site, 'assets-retained.json'),
     retainedDir = join(temporary, 'retained');
-  const leftSince = existsSync(retentionFile) ? JSON.parse(readFileSync(retentionFile, 'utf8')) : {};
-  const builtAssets = new Set(readdirSync(join(artifact, 'assets')));
-  const now = Date.now(),
-    retained = {};
-  mkdirSync(retainedDir, { recursive: true });
-  for (const name of existsSync(join(site, 'assets')) ? readdirSync(join(site, 'assets')) : []) {
-    if (builtAssets.has(name)) continue;
-    const since = Number.isFinite(leftSince[name]) ? leftSince[name] : now;
-    if (now - since >= ASSET_RETENTION_DAYS * 86400000) continue;
-    retained[name] = since;
-    renameSync(join(site, 'assets', name), join(retainedDir, name));
+  const retained = {};
+  if (ASSET_RETENTION_DAYS) {
+    const leftSince = existsSync(retentionFile) ? JSON.parse(readFileSync(retentionFile, 'utf8')) : {};
+    const builtAssets = new Set(readdirSync(join(artifact, 'assets')));
+    const now = Date.now();
+    mkdirSync(retainedDir, { recursive: true });
+    for (const name of existsSync(join(site, 'assets')) ? readdirSync(join(site, 'assets')) : []) {
+      if (builtAssets.has(name)) continue;
+      const since = Number.isFinite(leftSince[name]) ? leftSince[name] : now;
+      if (now - since >= ASSET_RETENTION_DAYS * 86400000) continue;
+      retained[name] = since;
+      renameSync(join(site, 'assets', name), join(retainedDir, name));
+    }
   }
-  // Preserve the separately published gallery, documentation and preview folders.
+  // The root V2 publication keeps its scientific documentation alongside the current site.
   for (const entry of readdirSync(site)) {
     if (preserved.has(entry)) continue;
     const path = resolve(site, entry);
@@ -131,9 +130,10 @@ try {
     rmSync(path, { recursive: true, force: true });
   }
   cpSync(artifact, site, { recursive: true });
-  cpSync(retainedDir, join(site, 'assets'), { recursive: true });
-  writeFileSync(retentionFile, `${JSON.stringify(retained, null, 1)}\n`);
-  console.log(`Kept ${Object.keys(retained).length} assets of earlier builds (${ASSET_RETENTION_DAYS} days after they leave the build).`);
+  if (ASSET_RETENTION_DAYS) {
+    cpSync(retainedDir, join(site, 'assets'), { recursive: true });
+    writeFileSync(retentionFile, `${JSON.stringify(retained, null, 1)}\n`);
+  }
   for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) {
     if (existsSync(join(source, name))) cpSync(join(source, name), join(site, name));
   }

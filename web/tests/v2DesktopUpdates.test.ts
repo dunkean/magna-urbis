@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { latestDesktopRelease, selectDesktopUpdate } from '../src/v2/desktopUpdates';
+import { latestDesktopRelease, recentDesktopReleases, selectDesktopUpdate } from '../src/v2/desktopUpdates';
 
 const current = { version: '0.2.2', platform: 'windows-x86_64' };
 function release(version: string, names = [`Magna Urbis V2_${version}_x64-setup.exe`]) {
@@ -7,6 +7,10 @@ function release(version: string, names = [`Magna Urbis V2_${version}_x64-setup.
 }
 
 describe('desktop installer updates', () => {
+  it('lists only the three newest published desktop versions for web downloads', () => {
+    const releases = [release('0.3.8'), release('0.3.17'), release('0.3.10'), release('0.3.16'), release('0.3.17'), { ...release('0.3.18'), draft: true }];
+    expect(recentDesktopReleases(releases).map(item => item.version)).toEqual(['0.3.17', '0.3.16', '0.3.10']);
+  });
   it('links to the highest published desktop release, including prereleases and ignoring unrelated or invalid data', () => {
     expect(latestDesktopRelease([null, {}, release('bad'), release('0.3.9'), release('0.3.10-beta.2'), release('0.3.10-beta.10'), { ...release('9.0.0'), draft: true }, { ...release('8.0.0'), tag_name: 'v8.0.0' }])).toEqual({
       version: '0.3.10-beta.10',
