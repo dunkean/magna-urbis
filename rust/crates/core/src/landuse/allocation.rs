@@ -553,8 +553,8 @@ impl Surface<'_> {
             let quota = source.quota.min(cap);
             if candidates.len() > quota {
                 candidates.select_nth_unstable_by(quota, |a, b| b.cmp(a));
-                for candidate in candidates.drain(quota..) {
-                    let i = candidate.index();
+                for surplus in candidates.drain(quota..) {
+                    let i = surplus.index();
                     if let Some((j, d)) = source_distance(input, &residents, &market, i)
                         .filter(|&(_, d)| d <= local_reach(i))
                     {
