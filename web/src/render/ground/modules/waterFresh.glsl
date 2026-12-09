@@ -113,8 +113,9 @@ Fresh waterInland(vec3 paint, float alpha, RiverChannel ch, LandSite s, inout Ma
     float opening = uWaterSwitch.w > 0.0 ? riverMouth(s.world, fp, true) : 0.0;
     // At the shoreline a running channel keeps its own optics. The inlet carries them
     // into the lake after the channel geometry ends.
-    float channel = ch.liquid * exp2(-inside / max(24.0, 2.0 * fp));
-    f.inlet = max(opening, channel);
+    float transition = sm(0.0, max(2.0, 2.0 * fp), inside);
+    float channel = ch.liquid * (1.0 - transition);
+    f.inlet = mix(ch.liquid, opening, transition);
     float distance = mix(inside, f.bank, sm(0.16, 0.75, lake.x));
     float shelf = mix(9.0, 42.0, sm(-1.0, 1.0, pattern(s.world, 92.0, fp, seed + 909u))) / (1.0 + 7.0 * slope);
     f.transmission = exp2(-distance / shelf) * (1.0 - sm(0.01 * uWaterMapWidth, 0.016 * uWaterMapWidth, distance)) * (1.0 - f.inlet);

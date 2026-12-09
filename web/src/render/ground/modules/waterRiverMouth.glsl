@@ -1,6 +1,6 @@
 // water/river.rs RiverTile::mouth and Capsule::plume over the candidates of waterRivers.glsl.
-// Capsule::plume: a sediment plume drifting off a river mouth.
-float riverPlume(RiverCapsule c, vec2 world, float fp) {
+// Capsule::plume: a soft sediment plume drifting out from a river mouth.
+float riverPlume(RiverCapsule c, vec2 world, float fp, bool lake) {
   vec2 d = world - c.start;
   float along = dot(d, c.tangent), across = dot(d, vec2(-c.tangent.y, c.tangent.x));
   float limit = max(c.radius.x, c.radius.y) + fp, width = max(2.0 * c.radius.x, 1.0);
@@ -14,7 +14,8 @@ float riverPlume(RiverCapsule c, vec2 world, float fp) {
   float eddy = riverNoise(vec2(s.x + t * 4.0, s.y + lateral * 1.4));
   lateral += min(travel / width, 1.0) * (0.52 * (eddy - 0.5) + 0.23 * (riverNoise(vec2(s.x + t * 8.0 + eddy, s.y + lateral * 2.3 + eddy)) - 0.5));
   float softness = clamp(max(fp / width, 0.025) + travel / width * 0.55, 0.025, 1.0);
-  return c.running * (1.0 - sm(1.0 - softness, 1.0 + 0.6 * softness, abs(lateral))) * exp2(-2.6 * t) * (1.0 - sm(0.62, 1.0, t));
+  float strength = lake ? 1.0 - sm(0.25, 1.0, t) : exp2(-2.6 * t) * (1.0 - sm(0.62, 1.0, t));
+  return c.running * (1.0 - sm(1.0 - softness, 1.0 + 0.6 * softness, abs(lateral))) * strength;
 }
 
 // RiverTile::mouth: lake inlet share (lake) or estuary plume concentration.
@@ -25,8 +26,7 @@ float riverMouth(vec2 world, float fp, bool lake) {
   for (int i = 0; i < count; i++) {
     RiverCapsule c = riverCapsule(riverWord(s.x + uint(i)));
     if (c.marker >= 0.0 || (c.marker < -1.5) != lake) continue;
-    vec4 p = riverPoint(c, world);
-    share = max(share, lake ? riverAlpha(p.y, p.z, fp) * (1.0 - sm(0.56, 1.0, p.x)) * (1.0 - sm(0.68, 1.04, p.z / max(p.y, 0.5 * fp))) : riverPlume(c, world, fp));
+    share = max(share, riverPlume(c, world, fp, lake));
   }
   return share;
 }
