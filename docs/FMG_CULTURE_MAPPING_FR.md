@@ -156,7 +156,7 @@ Cette exception concerne uniquement les familles humaines explicitement `Nomadic
 - `language` dans chaque profil : langue des toponymes, distincte du choix architectural. `culture.base` peut être un nom de base ou son indice FMG ; un indice numérique de culture sans table de cultures ne permet pas de retrouver sa base.
 - `biomes` : tableau indexé par l’identifiant du biome FMG, utilisé pour calculer le climat.
 - `disabledCultures` : exclusion commune au sélecteur et au choix de culture de l’iframe. La sélection manuelle du studio garde ses propres possibilités.
-- `density` : réglage indépendant de densité ; ne change pas les probabilités culturelles.
+- `density.minimum` et `density.maximum` fixent la plage de densité (0,7 à 1 par défaut) tirée selon la graine pour les villes non fortifiées sous le seuil `density.smallTownBelow` (2 000 habitants par défaut). Les probabilités culturelles sont indépendantes.
 
 La configuration complète de chaque famille est dans `profiles` du [JSON actif](../web/src/v2/externalCity/fmgCultureMapping.json). Les identifiants MU utilisables figurent dans [cityCodeDefaults.json](../web/src/v2/cityCodeDefaults.json), avec leurs libellés dans le [catalogue](https://magna-urbis.org/scientific/catalogue-architecture-fr.html).
 

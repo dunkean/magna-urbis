@@ -14,7 +14,7 @@
 
 - Rust procedural terrain generates steeper hills and gentler mountain slopes by default.
 
-- Unfortified FMG towns use gentler seeded density multipliers: 0.4–1 below 2,000 inhabitants and 0.8–1 from 2,000; fortified towns retain their usual density. Script imports and previews share the draw.
+- Unfortified FMG towns below 2,000 inhabitants use a seeded density multiplier of 0.7–1 in imports and previews. Larger towns use the standard density.
 
 - Lightweight previews use fine, cached elevation contours and subtle biome colours that keep buildings and streets readable at the initial zoom.
 

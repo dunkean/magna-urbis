@@ -3,7 +3,7 @@ import mapping from '../src/v2/externalCity/fmgCultureMapping.json';
 import { FMG_NAME_BASES, FMG_BASE_CULTURES, FMG_CULTURE_PROFILES } from '../src/v2/externalCity/azgaarTables';
 import { CULTURES } from '../src/gen/options';
 
-it('keeps the editable FMG mapping connected to valid source families, MU cultures and density bands', () => {
+it('keeps the editable FMG mapping connected to valid source families, MU cultures and the density range', () => {
   const cultures = new Set<string>(CULTURES);
   const bases = new Set<string>(FMG_NAME_BASES);
   expect(Object.keys(mapping.profiles).sort()).toEqual([...bases].sort());
@@ -23,8 +23,7 @@ it('keeps the editable FMG mapping connected to valid source families, MU cultur
       if (Object.keys(weights).length) expect(Object.values(weights).some(weight => weight > 0)).toBe(true);
     }
   }
-  expect(mapping.density.smallTownMinimum).toBe(0.4);
-  expect(mapping.density.otherTownMinimum).toBe(0.8);
-  expect(mapping.density.smallTownMinimum).toBeLessThan(mapping.density.smallTownMaximum);
-  expect(mapping.density.smallTownMaximum).toBeLessThanOrEqual(mapping.density.otherTownMaximum);
+  expect(mapping.density.smallTownBelow).toBe(2000);
+  expect(mapping.density.minimum).toBe(0.7);
+  expect(mapping.density.maximum).toBe(1);
 });

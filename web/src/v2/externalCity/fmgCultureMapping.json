@@ -469,5 +469,5 @@
     {"name": "Glacier", "biome": "tundra", "zone": "arctic"},
     {"name": "Wetland", "biome": "temperate", "zone": "wetland"}
   ],
-  "density": {"smallTownBelow": 2000, "smallTownMinimum": 0.4, "smallTownMaximum": 1, "otherTownMinimum": 0.8, "otherTownMaximum": 1, "fortified": "unchanged"}
+  "density": {"smallTownBelow": 2000, "minimum": 0.7, "maximum": 1, "fortified": "unchanged"}
 }
