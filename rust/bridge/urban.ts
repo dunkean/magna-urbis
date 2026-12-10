@@ -133,6 +133,8 @@ export interface Waterway {
   bankM?: number;
 }
 export interface UrbanStructure {
+  /** Composition seed retained by the garrison plan for its buildings and works. */
+  garrisonSeed?: string;
   /** Engine-owned source data used to retain lots outside a redrawn quarter. */
   quarterBaseline?: unknown;
   waterways?: Waterway[];
