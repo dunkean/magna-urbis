@@ -180,7 +180,7 @@ pub(super) fn reserve_blocks(
         .filter_map(|(i, b)| crate::urban::kinds::precinct::role(&b.kind).map(|role| (role.to_string(), i))).collect();
     for di in reservation_order {
         let d = &mut demands[di];
-        if let Some(&bi) = precincts.get(&d.role).filter(|i| !used.contains(i)) {
+        if let Some(bi) = precincts.get(&d.role).copied().filter(|i| !used.contains(i)) {
             let block = &layout.blocks[bi];
             let contact = block_contacts[bi].iter().max_by(|a, b| a.length.total_cmp(&b.length));
             let street = contact.map(|c| c.street).or_else(|| layout.streets.iter().enumerate().filter_map(|(i, s)| {
