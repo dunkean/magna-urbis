@@ -46,8 +46,8 @@ fn activity_try(seed: &str, site: &Site, cfg: &LayoutConfig, near: &Option<Near>
     let v = perp(u);
     let angle = u.y.atan2(u.x);
     let (yard, curtain) = if garrison {
-        let fort = Fort::new(seed, c, angle, site.population, &surface)?;
-        (fort.yard(culture, seed, &surface), fort.perimeter())
+        let (fort, yard) = Fort::generate(seed, culture, c, angle, site.population, &surface)?;
+        (yard.buildings(culture, seed), fort.perimeter())
     } else {
         (act::settlement_yard(template, culture, seed, c, angle, site.population, &surface), vec![])
     };

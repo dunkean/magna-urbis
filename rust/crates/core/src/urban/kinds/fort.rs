@@ -175,8 +175,9 @@ pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface
     let Some(block) = layout.blocks.get(reservation.block) else {
         return;
     };
-    let Some(design) = Fort::new(
+    let Some((design, _)) = Fort::generate(
         structure.garrison_seed.as_deref().unwrap_or(&layout.key),
+        &layout.culture,
         centre,
         block.axis.y.atan2(block.axis.x),
         programme.population,

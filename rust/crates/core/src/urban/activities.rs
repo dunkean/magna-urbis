@@ -416,8 +416,8 @@ pub(in crate::urban) const CARAVAN_PRECINCT: &str = "caravan_precinct";
 
 pub(in crate::urban) fn settlement_yard(template: &str, culture: &str, key: &str, centre: super::Point, angle: f64, population: u32, ground: &dyn crate::settlements::installations::Ground) -> Vec<crate::settlements::activities::ActivityBuilding> {
     if template == GARRISON_FORT {
-        return super::kinds::Fort::new(key, centre, angle, population, ground)
-            .map_or_else(Vec::new, |fort| fort.yard(culture, key, ground));
+        return super::kinds::Fort::generate(key, culture, centre, angle, population, ground)
+            .map_or_else(Vec::new, |(_, yard)| yard.buildings(culture, key));
     }
     if template == CARAVAN_PRECINCT {
         return super::kinds::precinct::caravan_yard(culture, key, centre, angle, population, ground);

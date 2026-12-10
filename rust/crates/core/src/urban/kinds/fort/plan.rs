@@ -93,12 +93,28 @@ pub(in crate::urban) struct Fort {
 }
 
 impl Fort {
-    pub(in crate::urban) fn new(
+    pub(in crate::urban) fn generate(
+        key: &str,
+        culture: &str,
+        origin: Point,
+        angle: f64,
+        population: u32,
+        ground: &dyn Ground,
+    ) -> Option<(Self, Yard)> {
+        [false, true].into_iter().find_map(|extra_court| {
+            let fort = Self::draft(key, origin, angle, population, ground, extra_court)?;
+            let yard = fort.pack(culture, key, ground)?;
+            Some((fort, yard))
+        })
+    }
+
+    fn draft(
         key: &str,
         origin: Point,
         angle: f64,
         population: u32,
         ground: &dyn Ground,
+        extra_court: bool,
     ) -> Option<Self> {
         let (sin, cos) = angle.sin_cos();
         let (u, v) = (point(cos, sin), point(-sin, cos));
@@ -123,11 +139,13 @@ impl Fort {
         let terraced = rng.chance(if rise > 12.0 { 0.72 } else { 0.22 });
         let winged = !terraced && rng.chance(0.48);
         let compact = !terraced && !winged && people < 1_300 && rng.chance(0.65);
+        // A single ward holds the command buildings and the barracks itself.
+        let room = if compact { 1.0 + scale * 0.005 } else { 1.0 };
         let first = Rect::new(
             0.0,
             -depth * 0.30,
-            width * if terraced { 0.80 } else { 1.0 },
-            depth * if winged { 0.82 } else { 1.0 },
+            width * if terraced { 0.80 } else { room },
+            depth * if winged { 0.82 } else { room },
         );
         let mut courts = vec![Court::new(first, None)];
         if terraced {
@@ -150,10 +168,12 @@ impl Fort {
             courts.push(Court::new(command, Some(parent)));
             courts.len() - 1
         };
-        if people >= 1_300 {
+        // If the original courts cannot house the garrison on this ground,
+        // add a ward and pack the whole precinct with the same area target.
+        if people >= 1_300 || extra_court {
             let lower = first.beside(width * 0.70, depth * 0.84, -side, depth * 0.17);
             courts.push(Court::new(lower, Some(0)));
-            if people >= 3_600 {
+            if people >= 3_600 || extra_court && people >= 1_300 {
                 let upper = lower.behind(width * 0.71, depth * 0.84, -side * width * 0.14);
                 courts.push(Court::new(upper, Some(courts.len() - 1)));
             }
@@ -226,7 +246,9 @@ impl Fort {
             parade,
             castle,
             tower_house,
-            barracks_area: (f64::from(people) * rng.range(1.95, 2.45)).max(90.0),
+            barracks_area: (f64::from(people)
+                * Rng::new(key).fork("garrison-capacity").range(1.95, 2.45))
+            .max(90.0),
             population: people,
         })
     }
@@ -245,12 +267,7 @@ impl Fort {
             .map(|lane| lane.iter().map(|&p| self.world(p)).collect())
     }
 
-    pub(in crate::urban) fn yard(
-        &self,
-        culture: &str,
-        key: &str,
-        ground: &dyn Ground,
-    ) -> Vec<ActivityBuilding> {
+    fn pack(&self, culture: &str, key: &str, ground: &dyn Ground) -> Option<Yard> {
         let mut rng = Rng::new(key).fork("garrison-allocation");
         let castle = self.castle;
         let (role, width, depth, position) = if self.tower_house {
@@ -263,7 +280,7 @@ impl Fort {
         } else {
             ("defence.castle", castle.width, castle.depth, castle.centre)
         };
-        let Some(mut parts) = standalone::parts(
+        let mut castle_parts = standalone::parts(
             role,
             culture,
             self.world(position),
@@ -273,9 +290,7 @@ impl Fort {
             depth,
             0.85,
             key,
-        ) else {
-            return vec![];
-        };
+        )?;
         if self.tower_house {
             let hall = Rect::new(
                 castle.centre.x,
@@ -283,15 +298,15 @@ impl Fort {
                 castle.width * 0.81,
                 8.0,
             );
-            parts.push((self.world_shape(hall.shape(0.0)), "hall"));
+            castle_parts.push((self.world_shape(hall.shape(0.0)), "hall"));
         }
-        if !parts
+        if !castle_parts
             .iter()
             .all(|(shape, _)| activities::ground_fits(&shape.outer, culture, ground))
         {
-            return vec![];
+            return None;
         }
-        let mut buildings = activities::labelled_buildings("defence.castle", culture, key, parts);
+        let mut dependencies = vec![];
 
         let mut pads = vec![];
         let long_ranges = rng.chance(0.47);
@@ -331,24 +346,16 @@ impl Fort {
                 continue;
             }
             if area < self.barracks_area {
-                append(
-                    &mut buildings,
-                    key,
-                    culture,
-                    "military_barracks",
-                    "barracks",
-                    body,
-                );
+                dependencies.push(("military_barracks", "barracks", body));
                 area += pad.width * pad.depth;
                 occupied.push(pad);
             } else {
                 free.push(pad);
             }
         }
-        // A steep or cramped site can leave an entire row empty. The siting
-        // caller can try another position if the yard cannot house its force.
+        // Steep ground can leave a row empty even after expanding the circuit.
         if area < self.barracks_area * 0.70 {
-            return vec![];
+            return None;
         }
         let gate = self.lanes[0][0];
         let store_count = self.population.div_ceil(480).min(8);
@@ -387,11 +394,14 @@ impl Fort {
             let body = self.world_shape(body.shape(0.0));
             free.swap_remove(index);
             if activities::ground_fits(&body.outer, culture, ground) {
-                append(&mut buildings, key, culture, role, label, body);
+                dependencies.push((role, label, body));
                 free.retain(|p| !p.overlaps(pad, BUILDING_GAP));
             }
         }
-        buildings
+        Some(Yard {
+            castle_parts,
+            dependencies,
+        })
     }
 
     fn world_shape(&self, shape: Shape) -> Shape {
@@ -459,21 +469,28 @@ fn rows(span: f64, body: f64, gap: f64) -> Vec<f64> {
     }
 }
 
-fn append(
-    buildings: &mut Vec<ActivityBuilding>,
-    key: &str,
-    culture: &str,
-    role: &str,
-    label: &'static str,
-    body: Shape,
-) {
-    let seed = format!("{key}/garrison/{}", buildings.len());
-    buildings.extend(activities::labelled_buildings(
-        role,
-        culture,
-        &seed,
-        vec![(body, label)],
-    ));
+/// Keep the placed footprints separate from massing. The wall stage only
+/// needs the footprint and road plan to make the same siting decision.
+pub(in crate::urban) struct Yard {
+    castle_parts: Vec<(Shape, &'static str)>,
+    dependencies: Vec<(&'static str, &'static str, Shape)>,
+}
+
+impl Yard {
+    pub(in crate::urban) fn buildings(self, culture: &str, key: &str) -> Vec<ActivityBuilding> {
+        let mut buildings =
+            activities::labelled_buildings("defence.castle", culture, key, self.castle_parts);
+        for (role, label, body) in self.dependencies {
+            let seed = format!("{key}/garrison/{}", buildings.len());
+            buildings.extend(activities::labelled_buildings(
+                role,
+                culture,
+                &seed,
+                vec![(body, label)],
+            ));
+        }
+        buildings
+    }
 }
 
 fn edges(ring: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
@@ -528,8 +545,9 @@ mod tests {
         let mut barracks_counts = BTreeSet::new();
         for i in 0..10 {
             let seed = format!("fort-variation-{i}");
-            let fort = Fort::new(&seed, origin, 0.0, 980, &flat).expect("connected courts");
-            let yard = fort.yard("european-organic", &seed, &flat);
+            let (fort, yard) = Fort::generate(&seed, "european-organic", origin, 0.0, 980, &flat)
+                .expect("connected courts");
+            let yard = yard.buildings("european-organic", &seed);
             assert!(yard.iter().any(|b| b.look == "keep"), "{seed}");
             court_counts.insert(fort.courts.len());
             barracks_counts.insert(yard.iter().filter(|b| b.look == "barracks").count());
@@ -582,8 +600,10 @@ mod tests {
         let origin = point(1500.0, 1500.0);
         let measure = |population| {
             let seed = "the-same-garrison";
-            let fort = Fort::new(seed, origin, 0.0, population, &flat).expect("connected courts");
-            let yard = fort.yard("european-organic", seed, &flat);
+            let (fort, yard) =
+                Fort::generate(seed, "european-organic", origin, 0.0, population, &flat)
+                    .expect("connected courts");
+            let yard = yard.buildings("european-organic", seed);
             let count = yard.iter().filter(|b| b.look == "barracks").count();
             let circuit = edges(&fort.curtain.outer)
                 .map(|(a, b)| dist(a, b))
