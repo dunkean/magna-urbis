@@ -429,7 +429,7 @@ export interface LayoutConfig extends Omit<ParcelConfig, 'operator' | 'zoneOpera
 }
 /** Native plan grammars (Rust `urban::kinds::Kind`), distinct from demographic classes. */
 export type SettlementKind = 'single' | 'ruin' | 'farmstead' | 'camp' | 'hamlet' | 'street-village' | 'nucleated-village' | 'market-town' | 'walled-town' | 'city' | 'metropolis';
-export const SETTLEMENT_VARIANTS = ['garrison-fort', 'castle-village', 'monastic-village', 'caravanserai', 'caravan-village', 'caravan-hamlet', 'mill-hamlet', 'landing-hamlet', 'market-village'] as const;
+export const SETTLEMENT_VARIANTS = ['garrison-fort', 'castle-village', 'monastic-village', 'caravanserai', 'caravan-hamlet', 'mill-hamlet', 'landing-hamlet', 'market-village', 'caravan-village'] as const;
 export type SettlementVariant = (typeof SETTLEMENT_VARIANTS)[number];
 export const defaultFootprintConfig = (): FootprintConfig => ({
   mechanism: 'auto',
