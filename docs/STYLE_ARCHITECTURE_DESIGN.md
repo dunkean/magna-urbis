@@ -1,5 +1,7 @@
 # Style architecture — inventory, target spec, exposure, migration
 
+Current implementation entry points are documented in the [V2 display guide](../web/src/v2/display/README.md), the [live WebGL2 compositor](../web/src/render/live/README.md) and the [ground style authoring guide](GROUND_STYLE_AUTHORING.md). The inventory and milestones below describe the November design study.
+
 Design document, 2026-11-28. Read-only study: nothing was built, run or rendered. It follows the agreed target of
 [DISPLAY_AUDIT_2026-11-28.md](DISPLAY_AUDIT_2026-11-28.md) (one page V2, one renderer WebGL2, Rust for compute, ground material baked into
 cached tiles, rest/captures/exports from the same compositor, roofs lit live, benches removed) and adds no framework.

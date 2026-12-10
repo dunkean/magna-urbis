@@ -1,6 +1,6 @@
 # Magna Urbis: historical technical architecture and scientific foundations
 
-Document status: **October 14, 2026**. Since then the Rust engine has become the generation engine of Magna Urbis V2 (alpha, November 2026); the [illustrated atlas](https://magna-urbis.org/scientific/index.html) describes the current pipeline stage by stage. At the date of this document, the TypeScript application was the most complete reference and the Rust/WebAssembly version was **being implemented and integrated**. Keep it as a historical method reference, not a current setup or component-status guide. Source links follow the current crate layout; the implementation and integration claims remain dated. For the maintained architecture and setup, use the [project README](../README.md), [Rust crate guide](../rust/README.md) and [V2 launch guide](../rust/desktop-v2/README.md).
+The system layers and implementation status below describe **October 14, 2026**, when the TypeScript application was the reference and Rust/WebAssembly integration was in progress. V2 now uses Rust generation in the browser and on desktop. For the current runtime and display architecture, see the [repository map](REPOSITORY_LAYOUT.md). For current methods by stage, see the [illustrated atlas source](scientific/README.md).
 
 For current neural runtime and weight selection, use the [model documentation](../rust/models/neural-earth/README.md) and [native desktop profile](../rust/models/neural-earth/desktop-profile.json), rather than the historical implementation below.
 

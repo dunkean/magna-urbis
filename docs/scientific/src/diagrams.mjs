@@ -413,15 +413,14 @@ D.render = () => {
   [['ground, relief', 'sol, relief'], ['vegetation, land use', 'végétation, occupation du sol'], ['water, roads, buildings', 'eau, routes, bâtiments'], ['ambience, season calendar', 'ambiance, calendrier des saisons'], ['text, legend', 'texte, légende']].forEach((l, i) => { s += `<rect x="236" y="${84 + i * 32}" width="198" height="24" rx="12" class="bx"/><text x="250" y="${96 + i * 32}" dominant-baseline="middle" class="t-small" style="fill:var(--ink)">${t(l)}</text>`; });
   s += arrow(188, 135, 218, 135, 'thick');
   // engines
-  s += box(486, 20, 240, 62, [['Ground', 'Sol'], ['WebGL2 or WebGPU terrain renderer', 'rendu de terrain WebGL2 ou WebGPU']], 'relief');
-  s += box(486, 98, 240, 74, [['Vector overlay', 'Surcouche vectorielle'], ['CPU: Canvas 2D', 'CPU : Canvas 2D'], ['GPU: recorded display list', 'GPU : liste d’affichage enregistrée']], 'water', { lh: 15 });
-  s += box(486, 188, 240, 62, [['3D view', 'Vue 3D'], ['WebGPU, WebGL2 fallback', 'WebGPU, repli WebGL2']], 'moss');
-  for (const y of [51, 135, 219]) s += arrow(450, 135, 484, y, 'thin');
-  s += box(760, 20, 230, 62, [['2D map', 'Carte 2D'], ['live replay with the view matrix', 'rejouée en direct avec la matrice de vue']], 'bx');
-  s += box(760, 98, 230, 74, [['Exports', 'Exports'], ['PNG, SVG, heightmap,', 'PNG, SVG, carte d’altitude,'], ['project, recipe, battlemap', 'projet, recette, battlemap']], 'bx', { lh: 15 });
-  s += box(760, 188, 230, 62, [['3D scene', 'Scène 3D'], ['draped map, volumes, trees', 'carte drapée, volumes, arbres']], 'bx');
-  s += arrow(726, 51, 758, 51, 'thin') + arrow(726, 135, 758, 51, 'thin') + arrow(726, 135, 758, 135, 'thin') + arrow(726, 219, 758, 219, 'thin');
-  s += text(8, 278, ['Changing the appearance never reruns generation. The GPU engine falls back to the CPU on software GL, a lost context or slow frames.', 'Changer l’apparence ne relance jamais la génération. Le moteur GPU se replie sur le CPU en cas de GL logiciel, de contexte perdu ou d’images lentes.'], 't-small');
+  s += box(486, 20, 240, 114, [['WebGL2 compositor', 'Compositeur WebGL2'], ['cached ground tiles', 'tuiles de sol mises en cache'], ['live map and 3D layers', 'couches de carte et de 3D en direct']], 'relief');
+  s += box(486, 188, 240, 62, [['Canvas 2D', 'Canvas 2D'], ['simplified drawing', 'rendu simplifié']], 'water');
+  for (const y of [77, 219]) s += arrow(450, 135, 484, y, 'thin');
+  s += box(760, 20, 230, 52, [['Overhead view', 'Vue de dessus']], 'bx');
+  s += box(760, 90, 230, 52, [['Tilted 3D view', 'Vue 3D inclinée']], 'bx');
+  s += box(760, 188, 230, 62, [['Simplified overhead map', 'Carte de dessus simplifiée']], 'bx');
+  s += arrow(726, 77, 758, 46, 'thin') + arrow(726, 77, 758, 116, 'thin') + arrow(726, 219, 758, 219, 'thin');
+  s += text(8, 278, ['Appearance and camera changes reuse the retained world.', 'Les changements d’apparence et de caméra réutilisent le monde conservé.'], 't-small');
   return svg(1000, 290, ['Render pipeline: retained world, recipe, engines, outputs', 'Chaîne de rendu : monde conservé, recette, moteurs, sorties'], s);
 };
 
@@ -432,14 +431,13 @@ D.runtime = () => {
   s += box(24, 50, 240, 74, [['Main thread', 'Fil principal'], ['interface, drawing, 3D', 'interface, dessin, 3D']], 'ochre');
   s += box(24, 140, 240, 140, [['Workers', 'Workers'], ['engine: generation queue', 'moteur : file de génération'], ['render, compose, export', 'rendu, composition, export'], ['occupation, road routes', 'occupation, tracés de routes']], 'bx', { lh: 18 });
   s += box(300, 140, 250, 140, [['WebAssembly', 'WebAssembly'], ['Rust core, threads when', 'cœur Rust, fils si la page'], ['cross-origin isolated,', 'est isolée (cross-origin),'], ['else single thread or pool', 'sinon fil unique ou pool']], 'relief', { lh: 18 });
-  s += box(300, 50, 250, 74, [['GPU', 'GPU'], ['WebGPU, WebGL2; neural in browser', 'WebGPU, WebGL2 ; neuronal en navigateur']], 'moss');
+  s += box(300, 50, 250, 74, [['Graphics and inference', 'Affichage et inférence'], ['WebGL2 display', 'affichage WebGL2'], ['WebGPU neural inference', 'inférence neuronale WebGPU']], 'moss', { lh: 15 });
   s += arrow(144, 124, 144, 138, 'thin') + arrow(264, 210, 298, 210, 'thin');
   s += `<rect x="600" y="8" width="392" height="290" rx="12" class="bx" style="fill:var(--paper-2)"/>` + text(616, 34, ['Same machine, loopback only', 'Même machine, boucle locale uniquement'], 't-head');
-  s += box(616, 50, 360, 110, [['Native Rust engine :8791', 'Moteur Rust natif :8791'], ['relief, water, coast, land use, forest,', 'relief, eau, côte, occupation du sol, forêt,'], ['sites, roads, towns; one session per city lane;', 'sites, routes, villes ; une session par voie de ville ;'], ['binary replies (parcel pack)', 'réponses binaires (paquet de parcelles)']], 'town', { lh: 18 });
-  s += box(616, 176, 360, 56, [['Python neural service :8793', 'Service neuronal Python :8793'], ['optional, CUDA', 'optionnel, CUDA']], 'bx ghost', { lh: 16 });
-  s += text(616, 262, ['The desktop app (Tauri) starts the native engine', 'L’application de bureau (Tauri) lance le moteur natif'], 't-small') + text(616, 278, ['on a free port and optional modules.', 'sur un port libre, et les modules optionnels.'], 't-small');
+  s += box(616, 50, 360, 96, [['Native Rust procedural service', 'Service procédural Rust natif'], ['terrain, settlements, roads and towns', 'terrain, établissements, routes et villes'], ['binary replies on a free loopback port', 'réponses binaires sur un port local libre']], 'town', { lh: 18 });
+  s += box(616, 162, 360, 52, [['Native Rust neural service', 'Service neuronal Rust natif'], ['bundled, starts on demand', 'inclus, démarré à la demande']], 'relief', { lh: 15 });
+  s += box(616, 230, 360, 52, [['Python neural service :8793', 'Service neuronal Python :8793'], ['optional, CUDA', 'facultatif, CUDA']], 'bx ghost', { lh: 15 });
   s += path('M264 170 C 420 100, 520 100, 614 104', 'town', 'town') + text(380, 102, ['HTTP, binary', 'HTTP, binaire'], 't-small');
-  s += path('M550 260 C 580 250, 590 210, 614 204', 'dash thin', '');
   return svg(1000, 306, ['Runtime: what computes where', 'Exécution : qui calcule quoi, et où'], s);
 };
 
@@ -460,18 +458,13 @@ D.neuralchain = () => {
     s += `<rect x="6" y="${y + 8}" width="${4 * W + 3 * G + 8}" height="50" rx="8" class="bx ${cls}" style="fill:var(--paper-2)"/>`;
     cells.forEach((c, i) => { s += label(mid(i), y + 33, c, { head: false, lh: 15 }); });
   };
-  lane(158, ['Native engine: Burn on wgpu (Vulkan, Metal, DX12), neural serve on :8792', 'Moteur natif : Burn sur wgpu (Vulkan, Metal, DX12), neural serve sur :8792'], [
-    [['coarse4: 1 window × 4 steps', 'coarse4 : 1 fenêtre × 4 pas'], ['DPM-Solver++ (2M)', 'DPM-Solver++ (2M)']],
-    [['original base, 1 evaluation', 'base originale, 1 évaluation'], ['64 windows', '64 fenêtres']],
-    [['16 windows, one pass each', '16 fenêtres, une passe chacune'], ['FP16 convolutions', 'convolutions FP16']],
-    [['Rust on the CPU', 'Rust sur le CPU'], ['FP32 heights', 'hauteurs FP32']]], 'relief');
-  lane(240, ['Browser: direct WGSL kernels on WebGPU, Rust compiled to WebAssembly', 'Navigateur : noyaux WGSL directs sur WebGPU, Rust compilé en WebAssembly'], [
-    [['coarse4: 4 steps', 'coarse4 : 4 pas'], ['FP16 if shader-f16, else FP32', 'FP16 si shader-f16, sinon FP32']],
-    [['NF4 B75 base, 2 evaluations', 'base NF4 B75, 2 évaluations'], ['per window, batches of 16', 'par fenêtre, lots de 16']],
-    [['same student', 'même élève'], ['FP32 accumulation', 'accumulation FP32']],
-    [['Rust in WebAssembly', 'Rust en WebAssembly'], ['window cache ≈ 128 MiB', 'cache de fenêtres ≈ 128 Mio']]], 'ochre');
-  s += text(10, 326, ['Native evaluations for one 40 km map: 4 / 64 / 16. Browser weights: 162.27 MB in all, checked by SHA-256 and kept in Cache Storage.', 'Évaluations natives pour une carte de 40 km : 4 / 64 / 16. Poids du navigateur : 162,27 Mo au total, vérifiés par SHA-256 et gardés dans le Cache Storage.']);
-  return svg(1000, 338, ['Neural inference chain and its two engines', 'Chaîne d’inférence neuronale et ses deux moteurs'], s);
+  lane(158, ['Shared browser and native profile', 'Profil commun au navigateur et au moteur natif'], [
+    [['coarse4, 4 steps', 'coarse4, 4 pas'], ['DPM-Solver++ (2M)', 'DPM-Solver++ (2M)']],
+    [['NF4 B75 base, 2 evaluations', 'base NF4 B75, 2 évaluations'], ['per window', 'par fenêtre']],
+    [['distilled decoder', 'décodeur distillé'], ['one pass per window', 'une passe par fenêtre']],
+    [['FP32 heights', 'altitudes FP32']]], 'relief');
+  s += text(10, 240, ['162.27 MB of verified weights. Separate caches for the browser and the native service.', '162,27 Mo de poids vérifiés. Caches distincts pour le navigateur et le service natif.'], 't-small');
+  return svg(1000, 252, ['Neural inference chain and its compact profile', 'Chaîne d’inférence neuronale et profil compact'], s);
 };
 
 export function diagram(name, lang) { L = lang; uid = name.length * 100 + (lang === 'fr' ? 50 : 0) + Object.keys(D).indexOf(name) * 1000; return D[name](); }

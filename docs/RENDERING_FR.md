@@ -2,6 +2,8 @@
 
 [English translation](RENDERING.md).
 
+La V2 utilise le même compositeur WebGL2 pour les vues de dessus et inclinée. Il prépare les tuiles de sol à partir des données conservées et dessine l’eau, les routes, la végétation et les villes dans des couches en direct. Les notes sur les matériaux et Render3D ci-dessous décrivent des travaux de rendu antérieurs. [Guide d’implémentation du rendu V2](../web/src/v2/display/README.md)
+
 Le rendu combine quatre notions distinctes, sans modifier la génération :
 
 | Notion | Rôle | Exemple |
@@ -177,12 +179,6 @@ diagnostic et la relecture des liens dans les renderers WebGL et SVG.
 `tests/render.water-style.test.ts` couvre les palettes, caches, anciens décors et
 portions successives. Les suites de rendu et d'export existantes restent applicables.
 
-## Minimal (V2)
+## Carte de dessus simplifiée (V2)
 
-Minimal est un fond cartographique clair en Canvas 2D pour les ordinateurs lents et le rendu logiciel. Il affiche les routes, l’eau, les îlots urbains, les emprises des bâtiments et les noms des localités. Le relief et l’occupation rurale sont désactivés au départ ; leurs commandes habituelles permettent de les activer. Les classes et l’opacité de l’occupation règlent des aplats pastel. L’ambiance nocturne, les parcelles, les textures, les ombres et les autres passes décoratives sont omises.
-
-Le chemin indépendant `minimal` évite le rendu composite, les contextes GPU, les tuiles et les workers de préparation de l’affichage. `render/minimalMap.ts` conserve les tracés en coordonnées du monde dans une grille spatiale 8×8, avec des niveaux de détail selon la taille des bâtiments. La géométrie est construite par petites tranches uniquement lorsque les révisions des produits changent. Le relief optionnel est une image calculée sur le CPU, limitée à 512×512. La densité de l’affichage est limitée à 1,5× ; les images coûteuses réutilisent le canvas précédent pendant les gestes, puis sont redessinées après 160 ms de repos. Les noms existants des localités sont placés sans chevauchement et leur disposition est mise en cache.
-
-L’export PNG redessine ces mêmes tracés à la résolution demandée. Minimal est une vue de dessus : la carte ne s’y incline pas. City Bench masque Minimal via `styleAvailableOnPage` en attendant de fournir les mêmes données conservées sans préparer ses couches GPU actuelles. L’export SVG conserve l’exporteur cartographique existant et la palette Minimal ; il ne garantit pas l’apparence du peintre 2D dédié.
-
-Pour les comparaisons, `#map-canvas.dataset` expose `renderer="minimal"`, `renderFrameMs` (dernier dessin complet de la vue), `renderGeometryBuildMs` (construction active de la géométrie, hors attente entre les tranches) et `renderFeatures`. Ces temps mesurent la soumission CPU ; la qualification sur une machine lente demande encore une mesure sur ce matériel.
+Lorsque le compositeur WebGL2 est indisponible, la V2 dessine la géométrie conservée dans une carte de dessus en Canvas 2D. Ce rendu de secours affiche l’eau, les routes, les emprises bâties, les remparts et les toponymes. Activez les courbes de niveau dans les réglages de relief pour afficher les tracés dérivés du terrain conservé. Le panneau `?debug=display` indique le moteur d’affichage actif. [Implémentation du rendu de secours](../web/src/v2/display/minimalFallback.ts)

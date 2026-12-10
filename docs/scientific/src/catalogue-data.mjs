@@ -11,9 +11,9 @@ const cat = readJson(resolve(urban, 'catalogue.json'));
 const forms = readJson(resolve(urban, 'forms/styles.json'));
 const modern = readJson(resolve(urban, 'forms/styles_modern.json'));
 const wording = readJson(resolve(here, 'catalogue.en.json')); // clean English label and description per id
-const rust = readFileSync(resolve(urban, 'culture.rs'), 'utf8');
+const rust = readFileSync(resolve(urban, 'culture/registry.rs'), 'utf8');
 
-// culture.rs: (id, land family, pack, borrowed, profile, architecture layout family)
+// culture/registry.rs: (id, land family, pack, borrowed, profile, architecture layout family)
 const mappings = {};
 const rows = rust.split('const MAPPINGS:')[1].split('];')[0]
   .matchAll(/\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*(true|false)\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,?\s*\)/g);

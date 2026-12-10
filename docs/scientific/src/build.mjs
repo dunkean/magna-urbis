@@ -7,7 +7,7 @@ import { page, PAGES } from './shell.mjs';
 
 const dir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
-const UPDATED = { en: 'Updated on 25 November 2026.', fr: 'Mis à jour le 25 novembre 2026.' };
+const UPDATED = { en: 'Updated on 10 December 2026.', fr: 'Mis à jour le 10 décembre 2026.' };
 
 for (const name of ['atlas', 'catalogue']) {
   if (only && only !== name) continue;

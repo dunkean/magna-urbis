@@ -1,6 +1,6 @@
-# City Bench urban cultures
+# Urban culture additions of October 2026
 
-The native catalogue `rust/crates/core/src/urban/catalogue.json` describes **79 cultures**: the original 53 and 26 added on October 22, 2026 for a medieval and fantasy world inspired by reality. Each culture is an **urban-form** recipe (fabric, enclosure, core, densities, lots and phases) linked to an **existing house pack** by `urban/culture.rs::MAPPINGS`. No house recipe is invented by the city stage: packs belong to the `houses` engine.
+On October 22, 2026, the native catalogue grew from 53 to 79 cultures with the medieval and fantasy additions documented below. The current illustrated catalogue covers all 115 built-in cultures. The Rust registry maps their urban recipes to house packs, and contributor-defined cultures can extend a built-in profile. [Illustrated catalogue](scientific/catalogue-architecture.html) · [Rust registry](../rust/crates/core/src/urban/culture/registry.rs) · [Contributor culture guide](FIRST_CONTRIBUTION.md)
 
 Numerical values are **artistic generation ranges**, not surveys. `XX-YY-Snn` references point to the [architectural atlas](styles_architecturaux_mondiaux_city_mapper.md).
 
@@ -13,8 +13,8 @@ Numerical values are **artistic generation ranges**, not surveys. `XX-YY-Snn` re
 | `phaseCount`, `faubShare`, `ring` | `cultures[id]` | number of rings by population; suburb share (enclosed / open); `ring: null` = a single phase (camps) |
 | `core/ring/faubourg/village/hamlet` recipes | `presets[id/recette].params` | streets (`streets`, `streetOp`, `closeOp`), lots (`plotOp`, `frontage`, `plotDepth`, `houseArea`, `coverage`), density by zone (people/ha), widths by rank |
 | `growth` | `cultures[id].growth` | a camp becoming a town above `minPop` (`grown-*` recipes) |
-| `MAPPINGS` | `urban/culture.rs` | land family, pack, declared borrowing (fantasy), functional profile, architectural family |
-| `PREFERRED` | `urban/culture.rs` | default native recipe when the pack’s “smallest envelope” heuristic would choose a less typical house |
+| `MAPPINGS` | `urban/culture/registry.rs` | land family, pack, declared borrowing (fantasy), functional profile, architectural family |
+| `PREFERRED` | `urban/culture/registry.rs` | default native recipe when the pack’s “smallest envelope” heuristic would choose a less typical house |
 | service family | `urban/services.json::cultures` | facilities (worship, markets, storage, etc.), labels and household occupancy |
 
 The new cultures are produced by reproducible generator [`docs/methods/city_cultures_generator.mjs`](methods/city_cultures_generator.mjs) (base = existing preset + overrides, like `extensions` in `rust/scripts/export-urban-catalogue.ts`): `node docs/methods/city_cultures_generator.mjs rust/crates/core/src/urban/catalogue.json` replaces only its 26 entries and leaves the rest intact. Rerunning the old TypeScript export **would erase** them: first carry these specifications into its `extensions`.

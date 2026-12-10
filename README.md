@@ -13,7 +13,6 @@
   <a href="https://magna-urbis.org/"><b>Open the V2 alpha</b></a> ·
   <a href="https://magna-urbis.org/scientific/index.html">How it works?</a> ·
   <a href="https://github.com/dunkean/magna-urbis/releases">Desktop downloads</a> ·
-  <a href="https://github.com/dunkean/magna-urbis/releases/download/desktop-v0.3.16/Magna.Urbis.V2_0.3.16_aarch64.dmg">macOS (Apple Silicon)</a> ·
   <a href="https://discord.gg/3yFq8t8Q2W">Discord</a> ·
   <a href="https://github.com/dunkean/magna-urbis/discussions">Discussions</a> ·
   <a href="README_FR.md">Français</a>
@@ -37,25 +36,28 @@
 
 **Magna Urbis V2 is now available as an alpha**, in the browser and as a desktop application for Windows, Linux and macOS on Apple Silicon. Create a region, place its settlements, grow their towns, then explore and edit the result as a map or in 3D.
 
-- **Web:** [magna-urbis.org](https://magna-urbis.org/). No account and no install. Generation runs in your browser (Rust compiled to WebAssembly, with WebGPU when available).
+- **Web.** Open the app without an account or installation. Generation runs locally in your browser using Rust and WebAssembly. WebGL2 draws the full 2D and 3D views, with a simplified Canvas 2D map available. Browser neural relief requires WebGPU. [Open Magna Urbis](https://magna-urbis.org/)
 - **Desktop.** Download Windows x64 (installer or portable ZIP) and Linux x64 (AppImage or DEB) from [GitHub Releases](https://github.com/dunkean/magna-urbis/releases). The app bundles the native Rust engine and native neural relief. It runs without a separate installation of Rust, Node.js or Python.
-- **macOS on Apple Silicon.** The experimental preview is available as a DMG starting with alpha 0.3.10. The DMG is ad hoc signed and distributed without Apple notarization. GPU inference on a physical Mac remains unverified. [Download the DMG](https://github.com/dunkean/magna-urbis/releases/download/desktop-v0.3.16/Magna.Urbis.V2_0.3.16_aarch64.dmg)
+- **macOS on Apple Silicon.** The experimental DMG is ad hoc signed and distributed without Apple notarization. GPU inference on a physical Mac remains unverified. [Download from GitHub Releases](https://github.com/dunkean/magna-urbis/releases)
 - **V1:** the first version stays online at [v1.magna-urbis.org](https://v1.magna-urbis.org/).
 
 This is an alpha. Results, settings and saved projects may still change between versions. If something breaks, a report with the share code helps a lot.
 
-### What's in the V2 alpha
+### What V2 can generate
 
 - **One chain from relief to roof:** procedural, neural or imported relief, rivers and lakes, climate and land cover, settlements, roads, towns and buildings, in 2D and 3D.
 - **Credible regions:** settlements placed by access to water, room and culture; a regional population that keeps even alpine, arctic, desert and Underdark maps inhabited; villages with about one dwelling per household; harbours with quays, pontoons and cranes; fields that follow the farms, rivers and roads.
 - **Towns on their terrain:** ground, buildings, roads, bridges, quays, walls and moats sit on the drawn relief in 3D, with one shoreline shared by the 2D map and the 3D view.
+- **Specialised settlements.** Choose garrison forts, castle and monastery villages, caravanserais or hamlets centred on a market, roadside inn or landing. Towns can also include a fortified garrison quarter shaped by the local culture.
+- **Working countryside.** Set farming intensity from scattered farmsteads to connected fields on suitable plains. Farm tracks connect to farms and other placed activities.
+- **Azgaar FMG imports.** Import a region from a `.map` file or generate a single burg. Burg imports use source geography to guide the local rivers, roads, coastline and town plan. [Azgaar import guide](docs/AZGAAR_IMPORT.md)
 - **115 cultures**, villages and camps, from medieval Europe to dwarven holds, drow enclaves and myconid towns in the Underdark, mixable in hybrid style sheets.
 - **Edit at every level:** city, quarter, block, parcel and building, with a parcel merge tool, editable place names and settlement renaming.
 - **Map styles** (parchment, atlas, topographic, cadastre, satellite, painted satellite, minimal), day and night, through the seasons, with snow and pack ice in winter.
 - **Neural relief** in the browser on WebGPU and natively in the desktop app, with verified model downloads reused offline.
 - **Projects and exports:** binary `.muproj` projects, share codes, recipes, PNG, SVG and heightmaps.
 
-What changed in each desktop version is listed in the [release notes](docs/DESKTOP_RELEASE_NOTES.md).
+The list describes the current source tree. Check the [release notes](docs/DESKTOP_RELEASE_NOTES.md) for what is available in each desktop version.
 
 ## What it generates
 
@@ -136,12 +138,13 @@ All images below are unretouched V2 screenshots.
 
 - **[How it works? The illustrated atlas](https://magna-urbis.org/scientific/index.html)** ([français](https://magna-urbis.org/scientific/fr.html)): follows one world from the height field to the last roof, stage by stage, with diagrams and sources. Every **?** button in the app opens the matching chapter.
 - **[Architectural styles catalogue](https://magna-urbis.org/scientific/catalogue-architecture.html)** ([français](https://magna-urbis.org/scientific/catalogue-architecture-fr.html)): the 115 cultures in 2D and 3D.
-- [Technical and scientific overview](docs/TECHNICAL_AND_SCIENTIFIC_OVERVIEW.md): system layers, erosion, hydrology, neural terrain, settlements, references.
+- [Current implementation and repository map](docs/REPOSITORY_LAYOUT.md).
+- [Historical technical and scientific overview](docs/TECHNICAL_AND_SCIENTIFIC_OVERVIEW.md) for the original methods and references.
 - [Method notes](docs/methods/README.md): one short note per implemented technique, with its sources and limits.
 - [Getting started](docs/GETTING_STARTED.md) and [FAQ](docs/FAQ.md).
 - [Documentation index](docs/README.md): rendering, recipes, cultures, designs and studies.
 
-Under the hood: a **Rust** engine (terrain, water, settlements, cities, buildings) compiled twice, as **WebAssembly** for the browser and as a **native** local service for the desktop app. The interface and renderers are **TypeScript** with **WebGL2** and **WebGPU**. Neural relief runs in Rust too, with [Burn](https://burn.dev/) on the desktop and a small dedicated WGSL engine in the browser.
+The **Rust** generation engine runs through **WebAssembly** in the browser and a **native** local service on desktop. The TypeScript interface presents the retained world through a WebGL2 compositor. Browser and native neural relief share the Neural Earth inference runtime and its `coarse4 / NF4 B75 / distilled decoder` profile (about 162 MB). The optional Python/CUDA module can download and run the original Terrain Diffusion checkpoints. [Neural model documentation](rust/models/neural-earth/README.md)
 
 ## Inspired by Watabou
 

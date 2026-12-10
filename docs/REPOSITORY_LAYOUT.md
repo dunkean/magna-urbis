@@ -1,6 +1,14 @@
 # Repository map
 
-Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for setup and checks. The supported product is the V2 web application and its desktop edition. Development benches and renderer experiments have separate entry points; their presence does not make them release targets.
+Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for setup and checks. V2 is the supported application on the web and desktop. The studio at `web/src/ui/v2.html` is also the generation and rendering test surface. `web/src/ui/embed.html` is the lightweight city preview entry point used by Azgaar FMG.
+
+## Runtime architecture
+
+The V2 stage registry connects retained products from terrain and hydrology through regional settlement placement, roads and land use, then from town layout through parcels, programme and buildings. Browser workers call the Rust WASM bindings, with shared-memory threads when the page is cross-origin isolated. The Tauri desktop window uses the same V2 interface and calls the bundled Rust procedural service on a free loopback port. [Stage registry](stage-registry-contract.md) · [V2 setup](../rust/desktop-v2/README.md)
+
+The display consumes the retained world. A WebGL2 compositor presents ground tiles and live map layers in overhead and tilted views. A simplified Canvas map uses retained geometry for the overhead fallback. Display changes reuse the existing generation products. [V2 display](../web/src/v2/display/README.md) · [Live compositor](../web/src/render/live/README.md)
+
+Azgaar imports and iframe previews share the conversion from burg metadata and surveys to V2 terrain and urban settings. The preview presents a lightweight plan. The studio uses the same generation inputs to complete the town and its countryside. [Azgaar integration](AZGAAR_EMBED.md)
 
 ## Product and shared code
 
@@ -8,8 +16,8 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for setup and checks. The suppo
 | --- | --- |
 | `web/src/v2/` | V2 application, editing, project storage and desktop integration |
 | `web/src/gen/` | Shared world types, generation orchestration, names and remaining TypeScript generation |
-| `web/src/render/` | Shared map and city rendering used by V2 and the benches |
-| `web/src/ui/` | Shared UI/rendering components and development workshop pages |
+| `web/src/render/` | Shared map and city rendering, including the live WebGL2 compositor |
+| `web/src/ui/` | Studio and embed entry points, shared UI and rendering components, and the retained V1 entry point |
 | `rust/crates/terrain/` | Terrain, erosion, hydrology and climate |
 | `rust/crates/core/` | Resources, settlements, roads and urban generation; re-exports terrain |
 | `rust/crates/random/` | Shared deterministic random generation |
@@ -19,7 +27,7 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) for setup and checks. The suppo
 | `rust/crates/local/` | Native procedural engine service |
 | `rust/desktop-v2/` | Released V2 Tauri application |
 
-Run `npm run dev:v2` from `web/` after preparing its WASM packages. Generation and display choices shared with a bench belong in shared modules, not in parallel copies. The [Rust README](../rust/README.md) describes the engine and workshops.
+Run `npm run dev:v2` from `web/` after preparing its WASM packages. The V2 test hook exposes generation stages, display diagnostics and frame readiness through `?test=1`. [Rust crate guide](../rust/README.md) · [V2 test hook](../web/src/v2/testHook.ts)
 
 ## Optional modules
 
@@ -31,7 +39,7 @@ Run `npm run dev:v2` from `web/` after preparing its WASM packages. Generation a
 | `python_runtime/` | On-demand management of optional Python environments |
 | `illustration/` | Optional local illustration service |
 
-Procedural use requires neither Python nor model downloads. Building the optional native/browser neural adapters currently also requires the Neural Earth checkout at `../infinite_map`; the pinned engine revision is recorded in `rust/models/neural-earth/desktop-profile.json`. Follow the [V2 setup guide](../rust/desktop-v2/README.md) and [desktop release guide](DESKTOP_RELEASE.md) rather than substituting a machine's existing caches. Original Python checkpoints, browser caches and native prepared weights are distinct artifacts.
+Procedural use requires only the bundled engine. Both Rust neural adapters use the pinned Neural Earth direct GPU runtime and its `coarse4-nf4-b75-t2-decoder` profile. The native executable is bundled with desktop releases. Model files are fetched on demand into the native cache or browser Cache Storage. The separate optional Python/CUDA module uses its own original and compatible experimental checkpoints. Building the neural adapters requires the Neural Earth checkout at `../infinite_map`. [Pinned desktop profile](../rust/models/neural-earth/desktop-profile.json) · [Desktop release guide](DESKTOP_RELEASE.md)
 
 ## Workshops and experiments
 
@@ -51,7 +59,7 @@ Keep these components until their callers, fixtures and maintained use have been
 - `web/tests/` and the Rust crates' tests hold executable regressions and reproducible fixtures.
 - `web/scripts/` contains development, build, release and validation commands; consult its [command guide](../web/scripts/README.md). Root `scripts/` contains asset, license and neural-release preparation tools.
 - `docs/` holds current guides, interface specifications and scientific references. Dated studies state a historical scope; the [documentation index](README.md) identifies maintained entry points.
-- `docs/scientific/` contains the published illustrated atlas and its source generator. Its images, HTML and source data are publication assets, not disposable validation output.
+- `docs/scientific/` contains the illustrated atlas and architectural catalogue. Commit source changes together with the regenerated bilingual HTML. [Documentation build](scientific/README.md)
 - `assets/`, renderer asset directories, `licenses/` and `THIRD_PARTY_NOTICES.md` retain source assets and their attribution. Check provenance and consumers before moving or deleting them.
 - `rust/pkg/`, `rust/target/`, `web/dist*`, `web/out/` and other ignored output directories are generated locally. A clean clone must recreate required build products; do not commit caches or captures to make a test pass.
 

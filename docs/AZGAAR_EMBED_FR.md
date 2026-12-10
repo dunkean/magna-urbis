@@ -15,7 +15,8 @@ avec de faibles ondulations et buttes, qui s’atténue près du littoral mesur�
 les mêmes options reproduit le même résultat.
 
 Le premier affichage utilise les formes du plan généré, mises en cache lorsque le stockage du
-navigateur est disponible. La réouverture, le zoom et le déplacement réutilisent ces formes sans
+navigateur est disponible. Les îlots de réserve restent libres dans l’aperçu léger.
+La réouverture, le zoom et le déplacement réutilisent ces formes sans
 relancer la génération ni demander une carte détaillée. À partir de 20 000 habitants, l’aperçu montre
 les premiers îlots ; le studio reprend les bâtiments sur ces mêmes îlots. La résolution physique,
 l’érosion et les paramètres du plan restent identiques à ceux de l’import.
@@ -78,12 +79,20 @@ le fournisseur conserve les métadonnées du bourg et de sa cellule sans le rele
 cette charge explicite ; aucune préférence cachée du navigateur ne la remplace. Une entrée
 invalide affiche une erreur.
 
+Sous 20 000 habitants, le champ facultatif `group` choisit un plan spécialisé. `fort` génère des
+cours fortifiées reliées par des voies intérieures et des casernes. Le plan dépend de la graine,
+du site, de la population et de la culture. `monastery` réserve un ensemble monastique central.
+`caravanserai` sélectionne un complexe isolé sous 40 habitants, puis un village caravanier à partir
+de 40. `trading_post` sélectionne un hameau de débarcadère pour un port et un village de marché
+dans les autres cas. Le studio permet aussi de choisir un village autour d’un relais ou d’attribuer
+un rôle de garnison à un quartier de ville.
+
 ## Exécution et validation
 
-Une iframe FMG ordinaire utilise le WASM monothread. Magna Urbis fournit ses en-têtes d’isolation
-via Cloudflare ; un autre hôte déjà isolé peut déléguer `cross-origin-isolated` pour utiliser Rayon.
-L’intégration FMG standard n’ajoute ni politique d’hôte ni permission particulière à l’iframe.
-Le workflow Cloudflare contrôle séparément les hôtes cross-origin isolés et ordinaires.
+Une iframe FMG ordinaire utilise le WASM monothread. Le mode multithread exige un hôte isolé
+en origine croisée qui délègue `cross-origin-isolated` à l’iframe et un déploiement qui fournit les
+en-têtes nécessaires. Le workflow d’aperçu statique Cloudflare vérifie les hôtes isolés et ordinaires.
+[Publication web et hébergement](WEB_PUBLICATION_FR.md)
 
 Pour une mesure native interne, `profile=local` utilise le moteur V2 existant, uniquement sur
 la boucle locale. `threads=off` force le monothread dans un contrôle navigateur.
@@ -95,7 +104,7 @@ node scripts/v2_embed_check.mjs
 ```
 
 Le contrôle sert le bundle construit sous un sous-chemin et une iframe passive sur une seconde
-origine. Il vérifie la vue texturée automatique, l’absence de commandes, le cache, le
+origine. Il vérifie le premier affichage du plan léger, l’absence de commandes, le cache, le
 redimensionnement, l’arrêt des workers, les entrées invalides, le lien standard vers le studio
 et les quatre versions du journal. Les rapports et captures vont dans `web/out/city-embed/`.
 `MAGNA_TEST_GPU=0` sélectionne le rendu logiciel ; les contrôles matériels utilisent uniquement

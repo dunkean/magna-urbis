@@ -50,6 +50,8 @@ const UI = {
     indiaSources: 'Priya Joseph’s field examples distinguish the stone slabs at Guluru, lime terrace at Devanahalli and potter-made roof tiles at Sural. They provide regional examples of construction. The renderer assigns them using its own material rules.',
     how1: 'The sheet of a culture is read facet by facet. The street plan and the plots come from its urban recipes, the houses and roofs from its building tradition, the monuments from its programme, the farms and hamlets from its countryside entry. Each facet is consumed by one stage of the town pipeline.',
     how2: 'A hybrid style is a sheet whose facets name different cultures, with weights: an old core, a planned extension, then suburbs can each speak another style.',
+    howForm: 'Settlement form shapes how buildings and open spaces are organised. A garrison fort, for example, connects fortified courts and fits its command buildings and barracks to the terrain and the chosen culture. The same form can also organise a garrison precinct inside a larger town.',
+    formAtlas: 'How specialised settlement forms are generated',
     figCap: 'The five facets of a culture sheet and the stages that read them. Hybrid sheets feed the same stages from several cultures.',
     diagram: {
       sheet: 'Culture sheet', facets: [['Streets and plan', 'pattern, walls, gates'], ['Plots', 'frontage, depth, fill'], ['Monuments', 'nucleus, services'], ['Houses and roofs', 'plans, roofs, storeys, palette'], ['Countryside', 'farms, hamlets']],
@@ -121,6 +123,8 @@ const UI = {
     indiaSources: 'Les exemples de terrain de Priya Joseph distinguent les dalles de Guluru, la terrasse à la chaux de Devanahalli et les tuiles de potier de Sural. Ils documentent des constructions régionales. Le rendu emploie ses propres règles pour les attribuer.',
     how1: 'La fiche d’une culture se lit facette par facette. Le plan des rues et les parcelles viennent de ses recettes urbaines, les maisons et les toits de sa tradition de bâti, les monuments de son programme, les fermes et les hameaux de son entrée campagne. Chaque facette est consommée par une étape du pipeline de la ville.',
     how2: 'Un style hybride est une fiche dont les facettes désignent des cultures différentes, avec des poids : un vieux cœur, une extension planifiée, puis des faubourgs peuvent chacun parler un autre style.',
+    howForm: 'La forme d’établissement organise les bâtiments et les espaces ouverts. Un fort de garnison, par exemple, relie des cours fortifiées et adapte ses bâtiments de commandement et ses casernes au terrain et à la culture choisie. Cette forme peut aussi organiser un quartier de garnison au sein d’une ville.',
+    formAtlas: 'Comment sont générées les formes d’établissement spécialisées',
     figCap: 'Les cinq facettes d’une fiche de culture et les étapes qui les lisent. Les fiches hybrides alimentent les mêmes étapes depuis plusieurs cultures.',
     diagram: {
       sheet: 'Fiche de culture', facets: [['Rues et plan', 'trame, enceinte'], ['Parcelles', 'façade, profondeur'], ['Monuments', 'noyau, services'], ['Maisons et toits', 'plans, toits, niveaux, palette'], ['Campagne', 'fermes, hameaux']],
@@ -287,7 +291,7 @@ ${g.items.map(c => card(c, t, lang)).join('\n')}
 </header>
 <section class="chapter cat-how" id="how" aria-labelledby="h-how">
 <h2 id="h-how">${t.howTitle}</h2>
-<div class="prose"><p>${t.how1}</p><p>${t.how2}</p></div>
+<div class="prose"><p>${t.how1}</p><p>${t.how2}</p><p>${t.howForm} <a href="${lang === 'fr' ? 'fr.html' : 'index.html'}#specialised-settlements">${t.formAtlas}</a></p></div>
 <figure class="section-figure wide"><div class="plate">${diagram(t)}</div><figcaption>${t.figCap}</figcaption></figure>
 </section>
 <section class="chapter" id="architecture-detail" aria-labelledby="h-detail">

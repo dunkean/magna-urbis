@@ -14,6 +14,7 @@ Plains receive a deterministic physical layer of gentle undulations and low knol
 around the measured coast. The same seed and options reproduce the same results.
 
 The first display uses the generated plan vectors, cached when browser storage is available.
+Reserve blocks stay open in the lightweight display.
 Reopening, zooming and panning reuse those live vectors without repeating generation or requesting
 a detailed world. Towns from 20,000 inhabitants show their first block plan; the studio resumes
 buildings on those same blocks. Physical terrain resolution, erosion and layout inputs are unchanged.
@@ -76,18 +77,18 @@ The optional `group` field selects a specialised plan for `fort`, `monastery`, `
 `trading_post`. The same plans can be selected in the studio under **Settlement form**. Both the
 preview and the studio use the same group, population and terrain inputs.
 
-A fort builds a garrison around a castle and a separate fortified bailey. Monastic settlements
-reserve central land for the abbey and its dependencies. The caravanserai group uses an isolated
-complex below 40 people and adds a hamlet or village around it at higher populations. The studio
-also offers a coaching-inn settlement for villages centred on a roadside inn. Trading posts
-reserve a central hall and adapt the surroundings to coastal or inland geography.
+Below 20,000 inhabitants, `fort` uses connected fortified courts with internal lanes and barracks.
+The arrangement responds to the seed, site, population and culture. `monastery` reserves a central
+monastic complex. `caravanserai` selects an isolated complex below 40 inhabitants and a caravan
+village from 40. `trading_post` selects a landing hamlet for a port and a market village otherwise.
+The studio also offers a settlement centred on a coaching inn and a garrison role for a city quarter.
 
 ## Runtime and validation
 
-Ordinary FMG iframes use single-thread WASM. Magna Urbis serves its isolation headers through
-Cloudflare; another already-isolated host may delegate `cross-origin-isolated` to use Rayon.
-The standard FMG integration does not add custom host policies or iframe permissions. The
-Cloudflare workflow checks both isolated and ordinary cross-origin hosts independently.
+Ordinary FMG iframes use single-thread WASM. The threaded path needs a cross-origin-isolated
+host that delegates `cross-origin-isolated` to the iframe and a deployment that serves the required
+headers. The assets-only Cloudflare preview workflow checks both isolated and ordinary hosts.
+[Web publication and hosting](WEB_PUBLICATION.md)
 
 For internal native profiling, the loopback-only `profile=local` parameter uses the existing
 local V2 engine. `threads=off` explicitly selects single-thread WASM for browser checks.

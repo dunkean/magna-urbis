@@ -15,7 +15,7 @@ New here? Start with **[Getting started](GETTING_STARTED.md)** and the **[FAQ](F
 
 - [Contribution guide](../CONTRIBUTING.md): setup, checks and documentation policy.
 - [Open technical debt for contributors](CONTRIBUTOR_TECHNICAL_DEBT.md) covers city plan operators, terrain passes, editing tools and file formats.
-- [Repository map and component status](REPOSITORY_LAYOUT.md).
+- [Current V2 architecture and repository map](REPOSITORY_LAYOUT.md).
 - [V2 desktop and web setup](../rust/desktop-v2/README.md) and the [Rust engine](../rust/README.md).
 - [Generation and rendering methods](methods/README.md) and the [stage registry contract](stage-registry-contract.md).
 - Releases: [desktop releases with GitHub Actions](DESKTOP_RELEASE.md), [web publication](WEB_PUBLICATION.md) ([FR](WEB_PUBLICATION_FR.md)).
@@ -23,7 +23,7 @@ New here? Start with **[Getting started](GETTING_STARTED.md)** and the **[FAQ](F
 ## Cultures, buildings and names
 
 - [FMG culture tuning: primary cultures and rare variants](FMG_CULTURE_MAPPING.md) ([FR](FMG_CULTURE_MAPPING_FR.md)).
-- [Urban cultures](CITY_CULTURES.md), [world atlas of settlement morphologies](styles_architecturaux_mondiaux_city_mapper.md), [settlement catalogue, Antiquity to the Middle Ages](catalogue_settlements_antiquite_moyen_age_rpg.md), [modern cities review](Modern_cities_review.md).
+- [Urban culture additions of October 2026](CITY_CULTURES.md), [world atlas of settlement morphologies](styles_architecturaux_mondiaux_city_mapper.md), [settlement catalogue, Antiquity to the Middle Ages](catalogue_settlements_antiquite_moyen_age_rpg.md), [modern cities review](Modern_cities_review.md).
 - [Settlement variation variables](CITY_VARIATION_VARIABLES.md), [building forms](BUILDING_FORMS.md) ([FR](BUILDING_FORMS_FR.md)), [building texture library](BUILDING_TEXTURE_LIBRARY.md), [architectural sources](sources/).
 - [Place-name cultural sources](NAMEBENCH_CULTURAL_SOURCES.md), [grammar sources](NAMEBENCH_GRAMMAR_SOURCES.md), [Namebench integration](NAMEBENCH_TOPONYMS.md) ([FR](NAMEBENCH_TOPONYMS_FR.md)).
 - [Cultures, environments and place names](CULTURE_ENVIRONMENTS.md), [named, inhabited and historical regions](INHABITED_REGIONS_DESIGN.md), [regional population](REGIONAL_POPULATION.md), [resource tile refinement](RESOURCE_TILE_REFINEMENT.md), [Neural Earth resource methods](RESOURCES_NEURAL_EARTH_TRANSFER.md). French originals keep the `_FR` suffix.
@@ -31,6 +31,7 @@ New here? Start with **[Getting started](GETTING_STARTED.md)** and the **[FAQ](F
 ## Design and engine notes
 
 - [Design specifications](design/README.md): interface, town engine 2, street graph, planner stability, render composition, terrain controls.
+- [V2 display](../web/src/v2/display/README.md) and [live WebGL2 compositor](../web/src/render/live/README.md).
 - [Surface and ground rendering](surface/): surface world design, render layers, ground materials, canopy, geology, vegetation and water notes. See also [ground material mapping](GROUND_MATERIAL_MAPPING.md) and the [texture generation review](RENDER_REVIEW.md).
 - [Neural relief models](models-release/README.md).
 - [Technical and scientific overview, October 14](TECHNICAL_AND_SCIENTIFIC_OVERVIEW.md): method foundations before V2 integration.

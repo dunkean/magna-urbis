@@ -13,7 +13,6 @@
   <a href="https://magna-urbis.org/"><b>Ouvrir l'alpha V2</b></a> ·
   <a href="https://magna-urbis.org/scientific/fr.html">Comment ça marche ?</a> ·
   <a href="https://github.com/dunkean/magna-urbis/releases">Téléchargements desktop</a> ·
-  <a href="https://github.com/dunkean/magna-urbis/releases/download/desktop-v0.3.16/Magna.Urbis.V2_0.3.16_aarch64.dmg">macOS (Apple Silicon)</a> ·
   <a href="https://discord.gg/3yFq8t8Q2W">Discord</a> ·
   <a href="https://github.com/dunkean/magna-urbis/discussions">Discussions</a> ·
   <a href="README.md">English</a>
@@ -29,25 +28,28 @@
 
 **Magna Urbis V2 est désormais disponible en alpha**, dans le navigateur et comme application de bureau pour Windows, Linux et macOS sur Apple Silicon. Créez une région, placez ses établissements, faites grandir leurs villes, puis explorez et modifiez le résultat en carte ou en 3D.
 
-- **Web :** [magna-urbis.org](https://magna-urbis.org/). Sans compte ni installation. La génération tourne dans votre navigateur (Rust compilé en WebAssembly, avec WebGPU quand il est disponible).
+- **Web.** L’application s’ouvre sans compte ni installation. La génération tourne en local dans votre navigateur avec Rust et WebAssembly. WebGL2 dessine les vues 2D et 3D complètes, avec une carte simplifiée en Canvas 2D. Le relief neuronal dans le navigateur exige WebGPU. [Ouvrir Magna Urbis](https://magna-urbis.org/)
 - **Bureau.** Les versions Windows x64 (installateur ou ZIP portable) et Linux x64 (AppImage ou DEB) sont disponibles sur [GitHub](https://github.com/dunkean/magna-urbis/releases). Le moteur Rust et le relief neuronal natif sont inclus. Aucune installation de Rust, Node.js ou Python n’est nécessaire.
-- **macOS sur Apple Silicon.** L’aperçu expérimental est disponible au format DMG dès l’alpha 0.3.10. Le DMG est signé ad hoc et distribué sans notarisation Apple. La validation de l’inférence GPU sur un Mac physique reste à faire. [Télécharger le DMG](https://github.com/dunkean/magna-urbis/releases/download/desktop-v0.3.16/Magna.Urbis.V2_0.3.16_aarch64.dmg)
+- **macOS sur Apple Silicon.** Le DMG expérimental est signé ad hoc et distribué sans notarisation Apple. La validation de l’inférence GPU sur un Mac physique reste à faire. [Télécharger sur GitHub Releases](https://github.com/dunkean/magna-urbis/releases)
 - **V1 :** la première version reste en ligne sur [v1.magna-urbis.org](https://v1.magna-urbis.org/).
 
 C'est une alpha. Les résultats, les réglages et les projets enregistrés peuvent encore changer d'une version à l'autre. Si quelque chose casse, un signalement avec le code de partage aide beaucoup.
 
-### Ce que contient l'alpha V2
+### Ce que la V2 peut générer
 
 - **Une seule chaîne, du relief au toit :** relief procédural, neuronal ou importé, rivières et lacs, climat et occupation du sol, établissements, routes, villes et bâtiments, en 2D et en 3D.
 - **Des régions crédibles :** établissements placés selon l'accès à l'eau, la place disponible et la culture ; une population régionale qui garde habitées même les cartes alpines, arctiques, désertiques et de l'Underdark ; des villages avec environ un logement par foyer ; des ports avec quais, pontons et grues ; des champs qui suivent les fermes, les rivières et les routes.
 - **Des villes posées sur leur terrain :** sol, bâtiments, routes, ponts, quais, remparts et douves reposent sur le relief dessiné en 3D, avec un même trait de côte pour la carte 2D et la vue 3D.
+- **Établissements spécialisés.** Choisissez un fort de garnison, un village castral ou monastique, un caravansérail ou un hameau organisé autour d’un marché, d’un relais ou d’un débarcadère. Une ville peut aussi accueillir un quartier de garnison fortifié adapté à la culture locale.
+- **Campagne cultivée.** Réglez l’intensité agricole, des fermes dispersées aux champs contigus sur les plaines propices. Les chemins ruraux desservent les fermes et les autres activités implantées sur la carte.
+- **Imports Azgaar FMG.** Importez une région depuis un fichier `.map` ou générez une localité seule. La géographie de la source guide les rivières, les routes, le littoral et le plan de la localité. [Guide d’import Azgaar](docs/AZGAAR_IMPORT.md)
 - **115 cultures**, villages et campements, de l'Europe médiévale aux forteresses naines, aux enclaves drows et aux villes myconides de l'Underdark, à mélanger dans des feuilles de style hybrides.
 - **Édition à tous les niveaux :** ville, quartier, îlot, parcelle et bâtiment, avec un outil de fusion de parcelles, des toponymes modifiables et le renommage des établissements.
 - **Styles de carte** (parchemin, atlas, topographique, cadastre, satellite, satellite peint, minimal), de jour et de nuit, au fil des saisons, avec neige et banquise en hiver.
 - **Relief neuronal** dans le navigateur sur WebGPU et en natif dans l'application de bureau, avec des téléchargements de modèles vérifiés et réutilisés hors ligne.
 - **Projets et exports :** projets binaires `.muproj`, codes de partage, recettes, PNG, SVG et cartes d'élévation.
 
-Les changements de chaque version desktop sont listés dans les [notes de version](docs/DESKTOP_RELEASE_NOTES.md) (en anglais).
+Cette liste décrit l’état actuel du code. Les [notes de version](docs/DESKTOP_RELEASE_NOTES.md) indiquent les changements disponibles dans chaque version desktop (en anglais).
 
 ## Ce que Magna Urbis génère
 
@@ -128,11 +130,12 @@ Toutes les images ci-dessous sont des captures V2 sans retouche.
 
 - **[Comment ça marche ? L'atlas illustré](https://magna-urbis.org/scientific/fr.html)** ([English](https://magna-urbis.org/scientific/index.html)) : suit un monde depuis le champ de hauteur jusqu'au dernier toit, étape par étape, avec schémas et sources. Chaque bouton **?** de l'application ouvre le chapitre correspondant.
 - **[Catalogue des styles architecturaux](https://magna-urbis.org/scientific/catalogue-architecture-fr.html)** ([English](https://magna-urbis.org/scientific/catalogue-architecture.html)) : les 115 cultures en 2D et en 3D.
-- [Vue d'ensemble technique et scientifique](docs/TECHNICAL_AND_SCIENTIFIC_OVERVIEW.md) (en anglais) : couches du système, érosion, hydrologie, terrain neuronal, établissements, références.
+- [Architecture actuelle et organisation du dépôt](docs/REPOSITORY_LAYOUT.md) (en anglais).
+- [Vue d’ensemble technique et scientifique historique](docs/TECHNICAL_AND_SCIENTIFIC_OVERVIEW.md) pour les méthodes d’origine et leurs références (en anglais).
 - [Notes de méthode](docs/methods/README.md) (en anglais) : une note courte par technique implémentée, avec ses sources et ses limites.
 - [Index de la documentation](docs/README.md) (en anglais) : rendu, recettes, cultures, conceptions et études.
 
-Sous le capot : un moteur **Rust** (terrain, eau, établissements, villes, bâtiments) compilé deux fois, en **WebAssembly** pour le navigateur et en service local **natif** pour l'application de bureau. L'interface et les moteurs de rendu sont en **TypeScript**, avec **WebGL2** et **WebGPU**. Le relief neuronal tourne aussi en Rust, avec [Burn](https://burn.dev/) sur le desktop et un petit moteur WGSL dédié dans le navigateur.
+Le moteur de génération **Rust** s’exécute en **WebAssembly** dans le navigateur et en service local **natif** dans l’application de bureau. L’interface TypeScript affiche le monde conservé via un compositeur WebGL2. Le relief neuronal utilise le même moteur d’inférence Neural Earth et le profil `coarse4 / NF4 B75 / décodeur distillé` (environ 162 Mo) dans le navigateur et sur le bureau. Le module facultatif Python/CUDA peut télécharger et exécuter les modèles originaux de Terrain Diffusion. [Documentation des modèles neuronaux](rust/models/neural-earth/README.md)
 
 ## Inspiré par Watabou
 

@@ -24,13 +24,15 @@ This builds only the land: relief, rivers, lakes, coasts and natural cover. No t
 
 Open the **Settlements** step. Choose how many places you want and how large they are (automatically, by class or from an explicit list), then generate. Magna Urbis picks sites by access to water, room and culture, ranks them from hamlet to city and routes the regional roads between them.
 
-No building is created at this stage. If you only change the road settings, **Recalculate roads** keeps the chosen sites.
+Use **Farming intensity** to choose between scattered farms and more connected fields on suitable ground. Leave it on **Auto** for an intensity derived from the map seed. If you only change the road settings, **Recalculate roads** keeps the chosen sites.
 
 ## 4. Build the towns
 
 In **Build settlements**, build every place at once or select one place on the map and build only that one. A town grows through its plan, quarters and streets, then parcels, then its programme (who lives and works where), then houses with storeys and roofs.
 
 Select a town to change its **culture** (115 of them, from bastides and medinas to dwarven holds and drow enclaves), its size, walls, density or growth, then rebuild it.
+
+Use **Settlement form** for a specialised plan such as a garrison fort, a monastery village or a caravanserai. For a garrison inside a town, select **Garrison fort** as a quarter role.
 
 ## 5. Explore and edit
 
