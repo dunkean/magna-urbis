@@ -16,7 +16,7 @@ export function urbanParentControls(base: V2UrbanControls | undefined, local: V2
   return { ...base, layout, parcels, houses: undefined };
 }
 
-const regionalSeed = (settings: V2Settings): string => seedSubset(settings.options.seed, key => !key.startsWith('city/'));
+const regionalSeed = (settings: V2Settings): string => seedSubset(settings.options.seed, key => key !== 'settle-roads' && !key.startsWith('city/'));
 export function regionalParentKey(settings: V2Settings): string {
   const d = settings.region?.demography,
     p = settings.region?.placement;

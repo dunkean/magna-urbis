@@ -111,18 +111,20 @@ impl Router<'_> {
         border: Border,
         importance: u32,
         class: usize,
+        junction: Option<usize>,
     ) -> Option<Point> {
         let f = self.f;
         if f.r.water[border.cell] != 0 {
             return None;
         }
         let center = self.sites[site].center;
+        let start = junction.unwrap_or_else(|| f.index(center));
         let profile = self.profile_of(site);
         let goals = [border.cell];
         let mut query = Query {
-            start: f.index(center),
+            start,
             goals: &goals,
-            origin: center,
+            origin: junction.map_or(center, |cell| f.pos(cell)),
             target: border.point,
             profile: &PROFILES[profile],
             class,
@@ -152,9 +154,64 @@ impl Router<'_> {
             profile,
             class_floor: Some(class),
             start: (border.point, "exit".into()),
-            end: Some((center, self.sites[site].key.clone())),
+            end: junction.is_none().then(|| (center, self.sites[site].key.clone())),
         });
         Some(border.point)
+    }
+
+    /// Reuse a dry cell on a road that already serves this town. Restrict the
+    /// choice to the entrance belt so a distant crossing cannot become its gate.
+    fn exit_junction(&self, site: usize, border: Border, reach: f64) -> Option<usize> {
+        let center = self.sites[site].center;
+        let radius = self.radius(site);
+        let inner = (radius * 0.6).max(self.f.cell * 2.0);
+        let outer = (radius * 1.35).max(inner + self.f.cell);
+        self.cells_of_site[site].iter().copied().filter_map(|cell| {
+            if self.f.r.water[cell] != 0 { return None; }
+            let point = self.f.pos(cell);
+            let distance = center.distance(point);
+            let dx = border.point.x - point.x;
+            let dy = border.point.y - point.y;
+            let projection = (((center.x - point.x) * dx + (center.y - point.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            if center.distance(Point { x: point.x + dx * projection, y: point.y + dy * projection }) < inner * 0.7 { return None; }
+            (inner..=outer).contains(&distance).then(|| {
+                (point.distance(border.point) + 1.45 * (distance - reach * radius).abs(), cell)
+            })
+        }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1))).map(|(_, cell)| cell)
+    }
+
+    /// Keep a lone town on a short access street when its first regional road
+    /// seeds a peripheral junction. Commit the access only if the exit works.
+    fn peripheral_exit(&mut self, site: usize, border: Border, importance: u32, class: usize, reach: f64) -> Option<Point> {
+        let f = self.f;
+        let town = &self.sites[site];
+        let center = town.center;
+        let radius = (self.radius(site) * reach).max(3.0 * f.cell);
+        if radius * 2.0 >= center.distance(border.point) { return None; }
+        let angle = (border.point.y - center.y).atan2(border.point.x - center.x) + 3.2 * (reach - 0.9);
+        let point = Point { x: center.x + radius * angle.cos(), y: center.y + radius * angle.sin() };
+        if point.x <= 0.0 || point.y <= 0.0 || point.x >= f.r.width || point.y >= f.r.width { return None; }
+        let junction = f.index(point);
+        let profile = self.profile_of(site);
+        let query = Query {
+            start: f.index(center), goals: &[junction], origin: center, target: f.pos(junction),
+            profile: &PROFILES[profile], class: 2, tight: true, dig: 0.0,
+        };
+        let cells = self.search_route(&query)?;
+        if cells.len() < 2 || cells.iter().any(|&cell| f.r.water[cell] != 0) { return None; }
+        let exit = self.connect_exit(site, border, importance, class, Some(junction))?;
+        self.net.add_path(f.r.n, &cells);
+        for &cell in &cells {
+            if !self.marked[cell] {
+                self.marked[cell] = true;
+                self.add_road_cell(cell, site);
+            }
+        }
+        self.routed.push(Routed {
+            cells, importance: traffic_weight(2, self.level), profile, class_floor: None,
+            start: (center, self.sites[site].key.clone()), end: None,
+        });
+        Some(exit)
     }
 }
 
@@ -166,6 +223,11 @@ pub(super) fn route(seed: &str, router: &mut Router<'_>, out: &mut RoadOutput) -
     let mut obtained: Vec<Obtained> = vec![];
     let mut uses = vec![0_usize; sites.len()];
     let mut rng = Rng::new(&format!("magna-urbis:{seed}")).fork("exits");
+    let entrances: Vec<_> = sites.iter().map(|site| {
+        let mut draw = rng.fork(&format!("entrance:{}", site.key));
+        (draw.range(0.0, 4.0).floor() as usize, draw.range(0.72, 1.08))
+    }).collect();
+    let border_bias: Vec<_> = border.iter().map(|b| rng.fork(&format!("border:{}", b.cell)).range(0.0, 0.24) * spacing).collect();
     let largest = (0..sites.len())
         .max_by(|&a, &b| {
             sites[a]
@@ -201,30 +263,35 @@ pub(super) fn route(seed: &str, router: &mut Router<'_>, out: &mut RoadOutput) -
         // Spacing and angular spread depend on the border point only: once per exit.
         let open: Vec<(Border, f64)> = border
             .iter()
-            .filter(|b| {
+            .zip(&border_bias)
+            .filter(|(b, _)| {
                 !obtained
                     .iter()
                     .any(|e| e.border.point.distance(b.point) < spacing)
             })
-            .map(|&b| {
+            .map(|(&b, &bias)| {
                 // Cosine proximity penalises concentrating exits on the same angle
                 // from the map centre; distance and population still favour nearby towns.
                 let spread = obtained
                     .iter()
                     .map(|e| (0.5 + 0.5 * (angle(b.point) - angle(e.border.point)).cos()).powi(4))
                     .fold(0.0, f64::max);
-                (b, spread)
+                (b, 0.8 * spacing * spread + bias)
             })
             .collect();
         let mut candidates = vec![];
         for &gateway in &gateways {
             let town = &sites[gateway];
+            let (central, _) = entrances[gateway];
+            let first = obtained.iter().find(|e| e.gateway == gateway && uses[gateway] >= central);
             let reach = (town.population.max(1) as f64 / 150.0)
                 .powf(0.18)
                 .clamp(1.0, 3.0);
             for &(b, spread) in &open {
+                let bearing = |p: Point| (p.y - town.center.y).atan2(p.x - town.center.x);
+                let opposite = first.map_or(0.0, |e| (bearing(b.point) - bearing(e.border.point)).cos().min(0.0).abs());
                 let score = town.center.distance(b.point) / reach
-                    + spacing * (0.8 * spread + uses[gateway] as f64)
+                    + spread + spacing * (uses[gateway] as f64 + 0.55 * opposite)
                     + rng.range(0.0, 0.01);
                 candidates.push((score, gateway, b));
             }
@@ -258,7 +325,16 @@ pub(super) fn route(seed: &str, router: &mut Router<'_>, out: &mut RoadOutput) -
             attempts += 1;
             report.gateway = Some(sites[gateway].key.clone());
             report.point = Some(b.point);
-            if let Some(point) = router.connect_exit(gateway, b, weight, class) {
+            let (central, reach) = entrances[gateway];
+            let junction = if uses[gateway] >= central && sites[gateway].population >= 1000 {
+                router.exit_junction(gateway, b, reach)
+            } else { None };
+            let joined = if let Some(cell) = junction {
+                router.connect_exit(gateway, b, weight, class, Some(cell))
+            } else if uses[gateway] == 0 && central == 0 && sites[gateway].population >= 1000 {
+                router.peripheral_exit(gateway, b, weight, class, reach)
+            } else { None };
+            if let Some(point) = joined.or_else(|| router.connect_exit(gateway, b, weight, class, None)) {
                 uses[gateway] += 1;
                 obtained.push(Obtained {
                     border: b,

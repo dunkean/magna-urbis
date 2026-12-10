@@ -19,7 +19,7 @@ import { mountHeightmapSource } from '../heightmapLibrary';
 import { backendStatus } from '../settingsPanel';
 import { mountRegionControls } from '../regionControls';
 import { mountMapControls } from '../mapControls';
-import { migrateUrbanSeeds, rerollUrbanSeeds } from '../urbanSeeds';
+import { migrateUrbanSeeds, rerollTownEntrances, rerollUrbanSeeds } from '../urbanSeeds';
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
 import { $ } from './dom';
 
@@ -45,9 +45,10 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
     return actions.generate('towns', undefined, stage, undefined, keys, output);
   }
 
-  function rerollCityStep(stage: UrbanSeedStage, keys: string[], output?: string): Promise<boolean> {
-    if (state.busy || !keys.length) return Promise.resolve(false);
+  async function rerollCityStep(stage: UrbanSeedStage, keys: string[], output?: string): Promise<boolean> {
+    if (state.busy || !keys.length) return false;
     rerollUrbanSeeds(state.settings, keys, stage);
+    const entrances = (stage === 'composition' || stage === 'streets') && rerollTownEntrances(state.settings, state.world, keys);
     actions.touchRecipe();
     state.urbanControls.sync();
     state.inspectorForms.forEach(form => form.sync());
@@ -55,6 +56,7 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
     const order: V2TownStage[] = ['layout', 'parcels', 'programme', 'buildings'];
     const minimum: V2TownStage = stage === 'composition' || stage === 'streets' ? 'layout' : stage === 'parcels' ? 'parcels' : stage === 'programme' ? 'programme' : 'buildings';
     const target = order[Math.max(order.indexOf(minimum), ...keys.map(key => order.indexOf((state.world?.stats[`v2.urbanStage:${key}`] ?? 'buildings') as V2TownStage)))];
+    if (entrances && !(await actions.generate('roads'))) return false;
     if (keys.length === 1) return actions.generate('town', keys[0], target, undefined, undefined, output);
     return actions.generate('towns', undefined, target, undefined, keys, output);
   }

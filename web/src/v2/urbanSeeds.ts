@@ -1,7 +1,9 @@
 import type { UrbanSeedStage, V2Settings } from './contracts';
 import type { LayoutConfig } from '../../../rust/bridge/urbanConfig';
 import type { Layout } from '../../../rust/bridge/urban';
+import type { World } from '../gen/types';
 import { readGenerationSeed, rerollSeed, seedRoot, setStepSeed, stepSeed, writeGenerationSeed } from '../../../rust/bridge/generationSeed';
+import { effectiveRegionalExits } from './regionalExits';
 
 export const URBAN_SEED_STAGES: readonly UrbanSeedStage[] = ['composition', 'streets', 'parcels', 'programme', 'buildings', 'houses'];
 
@@ -63,6 +65,18 @@ export function rerollSettlement(settings: V2Settings, key: string): void {
     else delete recipe.variations[prefix + stage];
   }
   settings.options.seed = rerollSeed(writeGenerationSeed(recipe), steps);
+}
+
+/** A lone town owns its automatic approaches. A shared regional network or edited road stays fixed. */
+export function rerollTownEntrances(settings: V2Settings, world: World | undefined | null, keys: readonly string[]): boolean {
+  const towns = world?.settlements?.filter(place => place.cls !== 'farmstead');
+  if (keys.length !== 1 || towns?.length !== 1 || towns[0].key !== keys[0]) return false;
+  const edits = settings.roadOverrides;
+  if (edits?.fromDisabled || Object.keys(edits?.routes ?? {}).length || Object.keys(edits?.exits ?? {}).length || Object.values(edits?.towns ?? {}).some(roads => roads.length)) return false;
+  if (!settings.runtime || settings.runtime.backend === 'typescript' || settings.decor || settings.region?.fmgAnchor || settings.region?.roads === null) return false;
+  if (Object.values(effectiveRegionalExits(settings)).reduce((count, exits) => count + exits, 0) < 2) return false;
+  settings.options.seed = rerollSeed(settings.options.seed, ['settle-roads']);
+  return true;
 }
 
 /** The editor shows effective values; sparse overrides remain an implementation detail. */

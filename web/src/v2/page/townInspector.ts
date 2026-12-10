@@ -20,7 +20,7 @@ import { mountProgrammeCounts, programmeCountRows } from '../programmeCounts';
 import { mountNameOriginControls } from '../nameOriginControls';
 import { mountPlaceRename } from '../placeRename';
 import { mountDeletedSubdivisions } from '../localUrbanEditor';
-import { rerollSettlement } from '../urbanSeeds';
+import { rerollSettlement, rerollTownEntrances } from '../urbanSeeds';
 import { resetUrbanChildren } from '../generationEdits';
 import { $, esc, options, wallStyles } from './dom';
 import { placeTypeLabel, populationFormat } from './places';
@@ -29,14 +29,16 @@ import { editWall, editRemovedWalls } from './wallEditor';
 
 export function createTownInspector(state: PageState, actions: PageActions) {
   /** A new draw of every stage of one town. */
-  function rerollTown(key: string): void {
+  async function rerollTown(key: string): Promise<void> {
     if (state.busy) return;
     resetUrbanChildren(state.settings, { kind: 'settlement', key }, 'layout.tissue');
     state.mods = state.mods.filter(m => !(m && typeof m === 'object' && (m as BuildingEdit).settlement === key));
     rerollSettlement(state.settings, key);
+    const entrances = rerollTownEntrances(state.settings, state.world, [key]);
     $<HTMLInputElement>('#seed').value = state.settings.options.seed;
     actions.touchRecipe();
-    void actions.generate('town', key);
+    if (entrances && !(await actions.generate('roads'))) return;
+    await actions.generate('town', key);
   }
   function openInspector(key: string, scope: 'settlement' | 'house' | 'quarter' | 'block' | 'parcel'): void {
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'selection' }));
@@ -171,7 +173,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     rebuildActions.append($('#build-town'), reroll);
     $('#build-town').classList.add('small');
     $('#build-town').textContent = '↻ ' + translate('Regenerate area');
-    reroll.onclick = () => rerollTown(key);
+    reroll.onclick = () => void rerollTown(key);
     const backend = state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript';
     if (backend !== 'typescript') {
       insertHTML(

@@ -27,7 +27,7 @@ pub(super) fn compatible_foundation(geography: Geography, radius: f64) -> bool {
         && geography.slope_p90 <= 0.10
         && geography.relief <= radius * 0.18
 }
-pub(super) fn family<'a>(site: &Site, cfg: &'a LayoutConfig, geography: Geography, radius: f64) -> &'a str {
+pub(super) fn family<'a>(site: &Site, cfg: &'a LayoutConfig, geography: Geography, radius: f64, rng: &Rng) -> &'a str {
     if cfg.footprint.family != "auto" {
         return &cfg.footprint.family;
     }
@@ -58,6 +58,16 @@ pub(super) fn family<'a>(site: &Site, cfg: &'a LayoutConfig, geography: Geograph
         || geography.slope_p90 > 0.14 && geography.relief > radius * 0.18
     {
         "elongated"
+    } else if p.pattern == "organic" && matches!(cfg.tissue.as_str(), "culture" | "organic")
+        && cfg.scope == "settlement" && cfg.recipe == "auto" && site.population >= 1500
+        && compatible_foundation(geography, radius)
+    {
+        // Relief and water already shape constrained sites. On open land a
+        // town can stretch along an axis or grow from a later second centre.
+        let draw = rng.fork("lowland-growth-form").range(0.0, 1.0);
+        if draw < 0.34 { "elongated" }
+        else if draw < 0.57 { "composite" }
+        else { "compact" }
     } else {
         "compact"
     }

@@ -66,7 +66,7 @@ pub(in crate::urban) fn generate_on(
     let radius = (target / PI).sqrt();
     let geography = geography(site, cfg, surface, radius);
     let grouped = cfg.hillside_groups != 0;
-    let family = if grouped { "compact" } else { family(site, cfg, geography, radius) };
+    let family = if grouped { "compact" } else { family(site, cfg, geography, radius, &rng) };
     // A planned walled culture on uneven land keeps its rectangle wherever a
     // rectangle, slid, turned or lengthened, still finds four fifths of
     // buildable land;
@@ -82,7 +82,11 @@ pub(in crate::urban) fn generate_on(
         family
     };
     let mechanism = mechanism(cfg, family);
-    let angle = if cfg.footprint.family == "auto" && family == "elongated" {
+    let angle = if cfg.footprint.family == "auto" && matches!(family, "elongated" | "composite")
+        && compatible_foundation(geography, radius)
+    {
+        orientation(site, cfg, surface, roads) + rng.fork("lowland-growth-direction").range(-PI * 0.45, PI * 0.45)
+    } else if cfg.footprint.family == "auto" && family == "elongated" {
         geography.contour_angle + cfg.footprint.orientation.to_radians()
     } else {
         orientation(site, cfg, surface, roads)

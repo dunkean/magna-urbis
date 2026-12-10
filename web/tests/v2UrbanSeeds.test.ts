@@ -1,13 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSettings } from '../src/v2/settings';
-import { migrateUrbanSeeds, rerollSettlement, rerollUrbanSeeds, setUrbanSeed, streetSeedConfig, urbanSeed, URBAN_SEED_STAGES } from '../src/v2/urbanSeeds';
+import { migrateUrbanSeeds, rerollSettlement, rerollTownEntrances, rerollUrbanSeeds, setUrbanSeed, streetSeedConfig, urbanSeed, URBAN_SEED_STAGES } from '../src/v2/urbanSeeds';
+import type { World } from '../src/gen/types';
 import { defaultLayoutConfig } from '../../rust/bridge/urbanConfig';
 import type { Layout } from '../../rust/bridge/urban';
-import { seedRoot } from '../../rust/bridge/generationSeed';
+import { seedRoot, stepSeed } from '../../rust/bridge/generationSeed';
 import { cityStageValidityKeys, settlementStageValidityKeys, terrainStageValidityKeys } from '../src/v2/stageValidity';
 import { parseProject, serializeProject, validateSettings } from '../src/v2/project';
+import { regionalParentKey } from '../src/v2/generationEdits';
 
 describe('independent city draws', () => {
+  it('rerolls an automatic regional network for a lone town and preserves an edited or shared network', () => {
+    const settings = defaultSettings();
+    settings.runtime!.backend = 'rust';
+    settings.region = { roads: { exits: { main: 2 } } };
+    const lone = { settlements: [{ key: 'main' }, { key: 'farm', cls: 'farmstead' }] } as World;
+    const shared = { settlements: [{ key: 'main' }, { key: 'east' }] } as World;
+    const seed = settings.options.seed;
+    const regionParent = regionalParentKey(settings);
+    expect(rerollTownEntrances(settings, shared, ['main'])).toBe(false);
+    expect(rerollTownEntrances(settings, lone, ['main'])).toBe(true);
+    expect(stepSeed(settings.options.seed, 'settle-roads')).not.toBe(stepSeed(seed, 'settle-roads'));
+    expect(stepSeed(settings.options.seed, 'settle-sites')).toBe(stepSeed(seed, 'settle-sites'));
+    expect(regionalParentKey(settings)).toBe(regionParent);
+    settings.roadOverrides = { routes: { 'draw:road': [] } };
+    expect(rerollTownEntrances(settings, lone, ['main'])).toBe(false);
+  });
   it('migrates earlier local choices into the general seed without changing their results or priority', () => {
     const settings = defaultSettings();
     settings.urban = { seed: 'legacy-global', local: { east: { seed: 'east-base', seeds: { houses: 'east-houses' } } } };

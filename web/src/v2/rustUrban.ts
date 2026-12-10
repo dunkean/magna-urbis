@@ -319,6 +319,7 @@ export function resolveRustUrbanControls(settings: V2Settings, key: string, opti
         culture: options.culture,
         density: 1 / (options.sprawl ?? 1),
         radiusScale: Math.sqrt(options.sprawl ?? 1),
+        ...(options.population >= 1500 ? { programme: { quarterInfillVariation: 0.10 } } : {}),
         ...layoutFortification(options),
         suburbs: options.suburbs === 'some' ? 'few' : options.suburbs,
         ...(options.cultureMix ? { mixCulture: options.cultureMix.id, mixMode: options.cultureMix.mode, mixShare: options.cultureMix.t } : {}),
