@@ -9,7 +9,7 @@ const world = { mapSize: 3500, terrain: { coastline: [], islands: [] } } as unkn
 const town = { key: 'main', center: { x: 2590.8248812291276, y: 829.5945527771437 }, culture: 'flemish-cloth-town', population: 3323, radius: 480 };
 
 describe('terrain routing of FMG entry guides', () => {
-  it('routes all three Schotig entries to the relocated coastal foundation, keeping road classes and border positions', async () => {
+  it('fits all Schotig entries to the relocated town network, keeping road classes and border positions', async () => {
     const settings = decodeCityCode(JSON.stringify(schotig)).settings;
     const route = vi.fn(async (points: { x: number; y: number }[], _cls: RoadClass) => ({ path: [points[0], { x: 2400, y: 1100 }, points[1]] }));
     const source = settings.roadOverrides!;
@@ -18,7 +18,14 @@ describe('terrain routing of FMG entry guides', () => {
     const pieces = Object.values(result.edits!.routes!).flat();
     expect(result.routed).toBe(3);
     expect(result.warnings).toEqual([]);
-    expect(pieces.every(p => p.path[0] === town.center && p.path[1].x === 2400 && p.sites?.[0] === 'main')).toBe(true);
+    expect(pieces.every(p => p.sites?.[0] === 'main')).toBe(true);
+    expect(pieces.some(p => p.path[0] === town.center)).toBe(true);
+    const sideRoads = pieces.filter(p => p.path[0] !== town.center);
+    expect(sideRoads.length).toBeGreaterThan(0);
+    for (const piece of sideRoads) {
+      expect(pieces.some(other => other !== piece && other.path.includes(piece.path[0]))).toBe(true);
+      expect(Math.hypot(piece.path[0].x - town.center.x, piece.path[0].y - town.center.y)).toBeGreaterThan(town.radius * 0.7);
+    }
     const entries = pieces.map(p => p.path.at(-1)!);
     expect(entries.filter(p => p.y === 0)).toHaveLength(2);
     expect(entries.filter(p => p.y === 3500)).toHaveLength(1);

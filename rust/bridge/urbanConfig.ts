@@ -10,6 +10,8 @@ export interface ProgrammeContext {
   period: string;
   /** Minimum residents per domestic unit; absent keeps the culture's settlement profile. */
   minHousingOccupancy?: number;
+  /** Seeded variation of residential infill pressure across quarters, 0–0.25. */
+  quarterInfillVariation?: number;
   /** Harbour catchment only: housing and town population keep their actual count. */
   portPopulation?: number;
   mode: 'strict' | 'inspired' | 'fantasy';
@@ -570,6 +572,7 @@ export function normalizeLayoutConfig(saved?: Partial<Omit<LayoutConfig, 'footpr
   // absent/undefined fields remain omitted. Never coerce optional inputs.
   if (saved?.programme?.template) config.programme.template = saved.programme.template;
   if (saved?.programme?.minHousingOccupancy !== undefined) config.programme.minHousingOccupancy = saved.programme.minHousingOccupancy;
+  if (saved?.programme?.quarterInfillVariation !== undefined) config.programme.quarterInfillVariation = saved.programme.quarterInfillVariation;
   if (saved?.programme?.portPopulation !== undefined) config.programme.portPopulation = saved.programme.portPopulation;
   if (saved?.programme?.state !== undefined) config.programme.state = saved.programme.state;
   if (saved?.programme?.decay !== undefined) config.programme.decay = saved.programme.decay;

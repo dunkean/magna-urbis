@@ -1,5 +1,9 @@
 ## Alpha 0.3.18
 
+- Mid-sized FMG towns grow around more varied local relief, with subtle changes in how tightly nearby neighbourhoods fill in.
+
+- FMG routes can meet at the edge of town or continue along a main street, giving imported towns more varied entrances.
+
 - Choose garrison forts, castle and monastery villages, caravanserais, and specialised hamlets in the settlement form selector. FMG previews use the matching plan when the burg includes its group.
 
 - Towns on steep slopes can add housing terraces when the initial layout has too few buildable lots.

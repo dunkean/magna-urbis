@@ -86,6 +86,7 @@ pub(super) struct Preparation<'a> {
     pub(super) plan: Option<&'a CapacityPlan>,
     fallback_morph: &'a Morph,
     road_pressures: Vec<f64>,
+    quarter_infill: Vec<f64>,
     phase_morphs: Vec<Morph>,
     borrowed_morphs: Vec<Morph>,
     edited_morphs: BTreeMap<(usize, u64, String, bool), Morph>,
@@ -147,7 +148,13 @@ fn quarter_edit(layout: &Layout, cfg: &ParcelConfig, block: &Block) -> Option<Qu
 }
 
 impl<'a> Preparation<'a> {
-    pub(super) fn new(layout: &'a Layout, cfg: &'a ParcelConfig, morph: &'a Morph, pressures: Vec<f64>) -> Result<Self, String> {
+    pub(super) fn new(layout: &'a Layout, cfg: &'a ParcelConfig, morph: &'a Morph, pressures: Vec<f64>, rng: &Rng) -> Result<Self, String> {
+        let quarter_infill = layout.config.as_ref().filter(|c| c.programme.quarter_infill_variation > 0.0).map_or_else(Vec::new, |c| {
+            let spread = c.programme.quarter_infill_variation.min(0.25);
+            (0..layout.quarters.len()).map(|i| {
+                rng.fork(&crate::urban::edits::quarter_fork("quarter-infill", i, c)).range(-spread, spread)
+            }).collect()
+        });
         // The first environment entry of each block, found in one pass.
         let mut first_environment: Vec<Option<&crate::urban::programme::BlockEnvironment>> = vec![None; layout.blocks.len()];
         for e in layout.programme.iter().flat_map(|pr| &pr.environment) {
@@ -289,14 +296,14 @@ impl<'a> Preparation<'a> {
         }
         let zone_blends = crate::urban::zone_blend::blocks(layout);
         Ok(Self {
-            layout, cfg, culture, plan, fallback_morph: morph, road_pressures,
+            layout, cfg, culture, plan, fallback_morph: morph, road_pressures, quarter_infill,
             phase_morphs, borrowed_morphs, edited_morphs, block_morphs, zone_blends,
         })
     }
 
     pub(super) fn block(&self, bi: usize, block: &'a Block) -> PreparedBlock<'a> {
         let Self {
-            layout, cfg, culture, plan, fallback_morph, road_pressures, phase_morphs,
+            layout, cfg, culture, plan, fallback_morph, road_pressures, quarter_infill, phase_morphs,
             borrowed_morphs, edited_morphs, block_morphs, zone_blends,
         } = self;
         let (layout, cfg, culture, plan) = (*layout, *cfg, *culture, *plan);
@@ -445,9 +452,16 @@ impl<'a> Preparation<'a> {
         if operator == "culture" && cfg.preset == "culture" && cfg.params.get("plotOp").is_none() {
             crate::urban::composition::gate_morph(layout, bi, &mut local_morph);
         }
-        let occupation = quarter_edit
+        let mut occupation = quarter_edit
             .as_ref()
             .map_or(road_pressures[bi], |e| edited_pressure(road_pressures[bi], e));
+        if let Some(&shift) = quarter_infill.get(block.quarter)
+            && block.kind == "block"
+            && quarter_edit.is_none()
+            && block_edit.and_then(|e| e.density).is_none()
+        {
+            occupation = (occupation + shift).clamp(0.0, 1.0);
+        }
         // Lot sizes keep the culture's own ranges, floored by the smallest
         // native house that may occupy them (the compact tier when it exists),
         // not by a 30 m court house that only grand lots hold.

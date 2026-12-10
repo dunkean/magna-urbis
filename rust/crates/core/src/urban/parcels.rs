@@ -116,7 +116,7 @@ fn generate_cut(
     let network = pressure::network_facts(layout, &|_| {});
     laps.lap("network-facts");
     let pressures = pressure::pressures_with_walls(layout, &network.pressure);
-    let preparation = Preparation::new(layout, cfg, morph, pressures)?;
+    let preparation = Preparation::new(layout, cfg, morph, pressures, &root)?;
     laps.lap("prepare");
     // Each block forks from its geometric identity. Merge the cuts in block order.
     let blocks = super::par::map(&layout.blocks, |bi, block| {

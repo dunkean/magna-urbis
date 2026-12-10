@@ -33,6 +33,13 @@ describe('physical relief of imported FMG plains', () => {
       preview = cityEmbedSettings(hints, false, 'compact');
     expect(imported.terrain?.modification).toBeDefined();
     expect(preview.terrain?.modification).toEqual(imported.terrain?.modification);
+    expect(imported.urban?.layout?.programme?.quarterInfillVariation).toBe(0.14);
+    expect(preview.urban?.layout?.programme).toEqual(imported.urban?.layout?.programme);
     expect(fmgBurgSettings({ ...hints, relief: 'hills' }).terrain?.modification).toBeUndefined();
+  });
+  it('draws both open plains and more pronounced landforms at town scale', () => {
+    const peaks = Array.from({ length: 20 }, (_, i) => Math.max(...fmgPlainRelief(`town-${i}`, 4000, undefined, 410).delta));
+    expect(Math.min(...peaks)).toBeLessThan(24);
+    expect(Math.max(...peaks)).toBeGreaterThan(65);
   });
 });
