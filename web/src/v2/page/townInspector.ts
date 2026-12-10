@@ -23,7 +23,7 @@ import { mountDeletedSubdivisions } from '../localUrbanEditor';
 import { rerollSettlement } from '../urbanSeeds';
 import { resetUrbanChildren } from '../generationEdits';
 import { $, esc, options, wallStyles } from './dom';
-import { populationFormat } from './places';
+import { placeTypeLabel, populationFormat } from './places';
 import { appendRemoveCustomSettlement } from './settlementAdd';
 import { editWall, editRemovedWalls } from './wallEditor';
 
@@ -74,7 +74,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     const current = { ...state.settings.options, sprawl: state.settings.options.sprawl ?? 1, population: s.population, culture: s.culture, ...local } as Record<string, unknown>;
     setHTML(
       $('#inspector'),
-      `<button class="close" aria-label="Close inspector">×</button><span class="eyebrow">Local settings</span><h2>${nameHTML(s.name, s.main ? 'Main settlement' : s.key)}</h2><p class="hint">${actions.reachedPopulation(key, s.population) ? actions.populationMarkup(key, s.population) : `${numberHTML(s.population)} inhabitants`} · <span>${esc(s.archetype)}</span></p>${populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()) ? `<p class="warning">${esc(populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()))}</p>` : ''}<div class="breadcrumbs">Territory › ${nameHTML(s.name, s.key)}</div><p class="inspect-note">The fields show the current values. Previous stages and other settlements are retained.</p><label class="label">Culture</label><select id="local-culture">${options(CULTURE_LABELS)}</select><div class="control-grid"><div><label class="label">Population</label><input id="local-population" type="number" min="1" max="5000000" value="${current.population}"></div><div><label class="label">Sprawl</label><input id="local-sprawl" type="number" min="0.5" max="2" step="0.1" value="${current.sprawl ?? 1}"></div></div><label class="label">Fortifications</label><select id="local-walls">${options(
+      `<button class="close" aria-label="Close inspector">×</button><span class="eyebrow">Local settings</span><h2>${nameHTML(s.name, s.main ? 'Main settlement' : s.key)}</h2><p class="hint">${actions.reachedPopulation(key, s.population) ? actions.populationMarkup(key, s.population) : `${numberHTML(s.population)} inhabitants`} · <span>${esc(placeTypeLabel(state.world, s.key, s.archetype))}</span></p>${populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()) ? `<p class="warning">${esc(populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()))}</p>` : ''}<div class="breadcrumbs">Territory › ${nameHTML(s.name, s.key)}</div><p class="inspect-note">The fields show the current values. Previous stages and other settlements are retained.</p><label class="label">Culture</label><select id="local-culture">${options(CULTURE_LABELS)}</select><div class="control-grid"><div><label class="label">Population</label><input id="local-population" type="number" min="1" max="5000000" value="${current.population}"></div><div><label class="label">Sprawl</label><input id="local-sprawl" type="number" min="0.5" max="2" step="0.1" value="${current.sprawl ?? 1}"></div></div><label class="label">Fortifications</label><select id="local-walls">${options(
         [
           ['none', 'None'],
           ['single', 'Simple'],

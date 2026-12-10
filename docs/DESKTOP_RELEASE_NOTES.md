@@ -6,6 +6,8 @@
 
 - The simplified Canvas 2D map displays town walls and elevation contours when contours are enabled.
 
+- The Places panel and local settings identify specialised settlements by their generated form.
+
 - Towns on steep slopes can add housing terraces when the initial layout has too few buildable lots.
 
 - The web download menu lists the three latest desktop releases.
