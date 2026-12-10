@@ -336,5 +336,6 @@
  "block.role",
  "block.deleted",
  "terrain.underdarkCaverns",
- "region.farmlandShare"
+ "region.farmlandShare",
+ "region.farmingIntensity"
 ]

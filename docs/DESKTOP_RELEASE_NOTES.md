@@ -2,6 +2,8 @@
 
 - Isolated farm tracks round tight turns and some long approaches take a gentle curve.
 
+- A Farming intensity slider in Settlements ranges from scattered farmsteads to broad connected fields on suitable land, with occasional groves and hedges. Automatic settings vary with the map seed.
+
 - Countryside tracks lead to placed farms and activities. Speculative tracks that stopped in woods or empty ground are gone.
 
 - Towns on open plains can grow into compact, elongated, or two-centre plans. Regional roads can join at the edge, and rerolling a lone town also varies its automatic approaches.

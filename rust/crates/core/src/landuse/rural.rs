@@ -164,6 +164,10 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let planned = input.plan.is_some();
     let root = Rng::new(&input.seed);
     let rr = root.fork("rural");
+    let intensity = pl["farmingIntensity"]
+        .as_f64()
+        .map_or_else(|| smooth(rr.fork("farming-intensity").float(), 0.20, 0.80), |v| v.clamp(0.0, 100.0) / 100.0);
+    let opening = smooth(intensity, 0.30, 1.0);
     let noise = Noise::new(rr.fork("noise"));
     let soil = Soil::new(input, &noise);
     let roads = roads(input);
@@ -981,6 +985,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         let score_clock = timing::Clock::new();
         let supply = if climate == Climate::Desert { suitability::fresh_supply(input) } else { Vec::new() };
         let enclosure = pl["fieldEnclosure"].as_f64().unwrap_or(0.4).clamp(0.0, 1.0);
+        let groves = Noise::new(rr.fork("retained-groves"));
         let horticulture = if yes(&pl["denserSmallholdings"]) { 0.05 } else { 0.0 };
         par::for_each2(&mut cls, &mut arable_quality, |i, class, score| {
             let irrigation = supply.get(i).copied().unwrap_or_default();
@@ -989,7 +994,6 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             if wet[i] != 0 || reserve[i] != 0 || excl[i] != 0 || farm_mask[i] == 1
                 || urban_cover.get(i).is_some_and(|&k| k != 0)
                 || activity_mask.get(i).is_some_and(|&k| k != 0)
-                || compact_wood.get(i).copied().unwrap_or(false)
                 || wet_ground[i] != 0 || flood[i] && input.hab[i] < 2.0
                 || climate == Climate::Desert && irrigation == 0
             {
@@ -1012,6 +1016,15 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 return;
             }
             let grade = slope_l[i] as f64;
+            if compact_wood.get(i).copied().unwrap_or(false)
+                && (opening == 0.0
+                    || climate != Climate::Temperate
+                    || grade > 0.06
+                    || q < (0.78 - 0.23 * opening) as f32
+                    || groves.noise(wx / 240.0, wy / 240.0) > -0.7 + 1.18 * opening)
+            {
+                return;
+            }
             let preference = q as f64 + climate.aspect(&hsm, i, n, cell);
             let crop_preference = match climate {
                 Climate::Cold => 0.52,
@@ -1041,7 +1054,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             } else if watered && direct > 0.20 && horticulture_quality - 0.13 * garden > 0.77 {
                 5
             } else if enclosure > 0.02 && boc_noise.fbm(wx / 640.0, wy / 640.0, 2)
-                + 0.55 * enclosure + 0.23 * farm_access + if climate == Climate::Steppe { 0.13 } else { 0.0 } > 0.49
+                + 0.55 * enclosure + 0.23 * farm_access + if climate == Climate::Steppe { 0.13 } else { 0.0 } > 0.49 + 0.15 * opening
             {
                 9
             } else {
@@ -1083,6 +1096,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             ring: lm,
             envelope: field_envelope_cells,
             farmland_share,
+            intensity,
             main_pop,
             secondary: &secondary,
         }

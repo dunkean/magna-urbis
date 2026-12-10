@@ -51,7 +51,7 @@ fn walking_weights(
     wet: &[u8],
     road: &[f32],
     slope: &[f32],
-    pattern: &[f32],
+    pattern: impl Fn(usize) -> f64 + Sync,
 ) -> Vec<u8> {
     let mut weights = vec![0; wet.len()];
     par::for_each(&mut weights, |i, weight| {
@@ -64,8 +64,8 @@ fn walking_weights(
                 );
             let wood = f64::from(input.natural_forest.get(i).copied().unwrap_or_default());
             let grade = smooth(f64::from(slope[i]), 0.06, 0.45);
-            let off_road = 1.11 + 1.65 * grade + 0.64 * smooth(wood, 0.10, 0.55)
-                - 0.44 * f64::from(pattern[i]);
+            let off_road =
+                1.11 + 1.65 * grade + 0.64 * smooth(wood, 0.10, 0.55) - 0.44 * pattern(i);
             let cost = off_road + track * (0.66 + 0.56 * grade - off_road);
             *weight = if wet[i] != 0 {
                 17
@@ -198,10 +198,10 @@ struct Candidate {
 }
 
 impl Candidate {
-    fn new(i: usize, quality: f32, distance: f64, road: f32, pattern: f32) -> Self {
+    fn new(i: usize, quality: f32, distance: f64, road: f32, pattern: f64) -> Self {
         let trip = 0.14 * (1.0 - smooth(distance, 0.20, 1.12));
         let path = 0.10 * (1.0 - smooth(f64::from(road), 30.0, 330.0));
-        let block = 0.32 * f64::from(pattern);
+        let block = 0.32 * pattern;
         Self {
             score: ((f64::from(quality) + trip + path + block) * 4096.0).round() as i32,
             nearer: Reverse((distance * 4096.0).round() as u32),
@@ -214,13 +214,70 @@ impl Candidate {
     }
 }
 
-fn best(candidates: &mut Vec<Candidate>, keep: usize) {
-    if keep == 0 {
-        candidates.clear();
-    } else if keep < candidates.len() {
-        candidates.select_nth_unstable_by(keep, |a, b| b.cmp(a));
-        candidates.truncate(keep);
+/// Put the chosen cells first, leaving the excess available to other workers.
+fn rank(
+    candidates: &mut [Candidate],
+    keep: usize,
+    n: usize,
+    extension_bonus: i32,
+    slots: &mut [u32],
+) {
+    if keep == 0 || keep >= candidates.len() {
+        return;
     }
+    if extension_bonus == 0 {
+        candidates.select_nth_unstable_by(keep, |a, b| b.cmp(a));
+        return;
+    }
+
+    // A neighbouring cell gets a bonus for extending an existing field. A much
+    // better seed can still start a separate block. All cells already passed access checks.
+    const CHOSEN: u32 = u32::MAX;
+    candidates.sort_unstable_by(|a, b| b.cmp(a));
+    for (slot, &candidate) in candidates.iter().enumerate() {
+        slots[candidate.index()] = (slot + 1) as u32;
+    }
+    let mut seeds = candidates.iter().copied().peekable();
+    let mut frontier = BinaryHeap::<Candidate>::new();
+    for _ in 0..keep {
+        while seeds
+            .peek()
+            .is_some_and(|seed| matches!(slots[seed.index()], 0 | CHOSEN))
+        {
+            seeds.next();
+        }
+        let from_frontier = frontier.peek().is_some_and(|next| {
+            seeds
+                .peek()
+                .is_none_or(|seed| next.score + extension_bonus >= seed.score)
+        });
+        let next = if from_frontier {
+            frontier.pop()
+        } else {
+            seeds.next()
+        };
+        let Some(next) = next else { break };
+        let i = next.index();
+        slots[i] = CHOSEN;
+        for j in adjacent(i, n) {
+            let slot = slots[j];
+            if !matches!(slot, 0 | CHOSEN) {
+                frontier.push(candidates[(slot - 1) as usize]);
+                slots[j] = 0;
+            }
+        }
+    }
+
+    let mut write = 0;
+    for read in 0..candidates.len() {
+        let slot = &mut slots[candidates[read].index()];
+        if *slot == CHOSEN {
+            candidates.swap(read, write);
+            write += 1;
+        }
+        *slot = 0;
+    }
+    debug_assert_eq!(write, keep);
 }
 
 /// A broad seeded preference connects nearby cells into workable groups. Sample noise on
@@ -277,10 +334,11 @@ fn remove_islands(
     farm: &[f32],
     n: usize,
     cell: f64,
-) -> usize {
+) -> (usize, usize) {
     let mut seen = vec![false; cls.len()];
     let mut patch = Vec::new();
     let mut dropped = 0;
+    let mut largest = 0;
     for start in 0..cls.len() {
         if seen[start] || !cultivated(cls[start]) {
             continue;
@@ -329,9 +387,11 @@ fn remove_islands(
                 cls[i] = fallback[i];
                 dropped += 1;
             }
+        } else {
+            largest = largest.max(patch.len());
         }
     }
-    dropped
+    (dropped, largest)
 }
 
 pub(super) struct Surface<'a> {
@@ -350,6 +410,7 @@ pub(super) struct Surface<'a> {
     pub envelope: usize,
     /// Share of a full map's fields this map holds (rural.rs `farmland_share`); `envelope` is already scaled.
     pub farmland_share: f64,
+    pub intensity: f64,
     pub main_pop: f64,
     pub secondary: &'a [&'a Value],
 }
@@ -359,6 +420,10 @@ impl Surface<'_> {
     /// Overlapping, tapered neighbourhoods give adjacent cells the same gradual
     /// change in pressure, so the gaps follow the landscape preference.
     fn reserve_margins(&self, cls: &mut [u8], pattern: &[f32]) -> usize {
+        if self.intensity == 1.0 {
+            return 0;
+        }
+        let margin_weight = 1.0 - smooth(self.intensity, 0.20, 1.0);
         let (n, cell) = (self.input.w, self.input.cell);
         let radius = (260.0 / cell).round().max(1.0) as usize;
         let eligible: Vec<_> = (0..cls.len())
@@ -389,9 +454,11 @@ impl Surface<'_> {
             }
             let roadside = 1.0 - smooth(f64::from(self.road[i]), 45.0, 250.0);
             let wood = if self.fallback[i] == 4 { 0.18 } else { 0.0 };
-            let score = f64::from(pattern[i]) + 0.28 * (f64::from(self.quality[i]) - 0.65)
-                + 0.24 * roadside - wood;
-            if score < -0.8 + 0.65 * pressure {
+            let score = f64::from(pattern[i])
+                + 0.28 * (f64::from(self.quality[i]) - 0.65)
+                + 0.24 * roadside
+                - wood;
+            if score < -0.8 + 0.65 * pressure * margin_weight - 0.28 * (1.0 - margin_weight) {
                 *class = self.fallback[i];
                 reserved += 1;
             }
@@ -428,15 +495,22 @@ impl Surface<'_> {
         let labour = (households * holding as f64).ceil() as usize;
         let budget = (people * BASE_HA_PER_HEAD * (1.0 + crop_surplus) * self.farmland_share / ha)
             .ceil() as usize;
-        let cap = self.envelope.min(budget).min(labour);
+        let continuity = smooth(self.intensity, 0.20, 1.0);
+        // The old ring is an area limit, not a physical boundary. In a farming
+        // district, workers can use their budget on suitable land further out.
+        let window_limit = (cls.len() as f64 * self.farmland_share).floor() as usize;
+        let envelope = self.envelope
+            + (window_limit.saturating_sub(self.envelope) as f64 * continuity).round() as usize;
+        let cap = envelope.min(budget).min(labour);
         stats.insert("field.people".into(), people.round());
         stats.insert("field.cropSurplus".into(), crop_surplus);
+        stats.insert("field.farmingIntensity".into(), self.intensity * 100.0);
         stats.insert("field.farmlandShare".into(), self.farmland_share);
         stats.insert("field.households".into(), households.round());
         stats.insert("field.holdingHa".into(), holding as f64 * ha);
         stats.insert("field.labourHa".into(), labour as f64 * ha);
         stats.insert("field.budgetHa".into(), budget as f64 * ha);
-        stats.insert("field.envelopeHa".into(), self.envelope as f64 * ha);
+        stats.insert("field.envelopeHa".into(), envelope as f64 * ha);
         // On a map holding part of a full map's fields, the garden and orchard belt round the town stays whole:
         // only the fields share the reduced ceiling.
         let fringe_kept = self.farmland_share < 1.0;
@@ -447,6 +521,7 @@ impl Surface<'_> {
                 }
             }
             stats.insert("field.selectedHa".into(), 0.0);
+            stats.insert("field.largestBlockHa".into(), 0.0);
             stats.insert("ms.lu.selection".into(), start.ms());
             return;
         }
@@ -507,13 +582,23 @@ impl Surface<'_> {
         stats.insert("ms.lu.fieldMargins".into(), mosaic_clock.ms());
 
         let walk_clock = timing::Clock::new();
-        let weights = walking_weights(input, self.wet, self.road, self.slope, &pattern);
+        let variation = |i: usize| f64::from(pattern[i]) * (1.0 - 0.85 * continuity);
+        let weights = walking_weights(input, self.wet, self.road, self.slope, variation);
         let market = access_field(input, &weights, &residents);
         let farm_access = access_field(input, &weights, &farm_sources);
         stats.insert("ms.lu.fieldAccess".into(), walk_clock.ms());
-        let local_reach = |i: usize| 1.0 + ACCESS_FRINGE * f64::from(pattern[i]);
+        let local_reach = |i: usize| 1.0 + 0.10 * continuity + ACCESS_FRINGE * variation(i);
         let candidate = |i: usize, distance: f64| {
-            Candidate::new(i, self.quality[i], distance, self.road[i], pattern[i])
+            Candidate::new(i, self.quality[i], distance, self.road[i], variation(i))
+        };
+        let extension_bonus = (0.25 * 4096.0 * continuity).round() as i32;
+        let mut slots = if extension_bonus > 0 {
+            vec![0; cls.len()]
+        } else {
+            Vec::new()
+        };
+        let mut rank = |candidates: &mut [Candidate], keep| {
+            rank(candidates, keep, n, extension_bonus, &mut slots);
         };
 
         let mut by_farm = vec![Vec::new(); farm_sources.len()];
@@ -554,7 +639,7 @@ impl Surface<'_> {
         for (source, mut candidates) in farm_sources.iter().zip(by_farm) {
             let quota = source.quota.min(cap);
             if candidates.len() > quota {
-                candidates.select_nth_unstable_by(quota, |a, b| b.cmp(a));
+                rank(&mut candidates, quota);
                 for surplus in candidates.drain(quota..) {
                     let i = surplus.index();
                     if let Some((j, d)) = source_distance(input, &residents, &market, i)
@@ -567,10 +652,13 @@ impl Surface<'_> {
             selected.extend(candidates);
         }
         for (source, mut candidates) in residents.iter().zip(by_village) {
-            best(&mut candidates, source.quota.min(cap));
+            let quota = source.quota.min(cap);
+            rank(&mut candidates, quota);
+            candidates.truncate(quota);
             selected.extend(candidates);
         }
-        best(&mut selected, cap);
+        rank(&mut selected, cap);
+        selected.truncate(cap);
         let keep = selected.len();
         let remaining_households =
             (households - (keep as f64 / holding as f64).ceil()).max(0.0) as usize;
@@ -657,7 +745,8 @@ impl Surface<'_> {
             }
         }
         clear_added_farms(cls, &added, n, cell);
-        let islands = remove_islands(cls, self.fallback, self.road, self.farm, n, cell);
+        let (islands, largest) = remove_islands(cls, self.fallback, self.road, self.farm, n, cell);
+        stats.insert("field.largestBlockHa".into(), largest as f64 * ha);
         stats.insert(
             "field.selectedHa".into(),
             cls.iter().filter(|&&k| cultivated(k)).count() as f64 * ha,
@@ -699,13 +788,13 @@ mod tests {
         let bank = 2 * n + 4;
         let road = vec![100.0; n * n];
         let flat = vec![0.0; n * n];
-        let weights = walking_weights(&input, &wet, &road, &flat, &flat);
+        let weights = walking_weights(&input, &wet, &road, &flat, |_| 0.0);
         assert_eq!(
             access_field(&input, &weights, &[source])[bank].source,
             NO_SOURCE
         );
         input.pass[2 * n + 3] = 3;
-        let weights = walking_weights(&input, &wet, &road, &flat, &flat);
+        let weights = walking_weights(&input, &wet, &road, &flat, |_| 0.0);
         assert_eq!(access_field(&input, &weights, &[source])[bank].source, 0);
     }
 
@@ -730,7 +819,7 @@ mod tests {
             .iter()
             .map(|&d| if d > 130.0 { 0.55 } else { 0.0 })
             .collect();
-        let weights = walking_weights(&input, &vec![0; total], &road, &slope, &vec![0.0; total]);
+        let weights = walking_weights(&input, &vec![0; total], &road, &slope, |_| 0.0);
         let sources = [Source {
             at: center * n + center,
             reach: 550.0,
@@ -758,7 +847,9 @@ mod tests {
             quota: 100,
         }];
         let access = access_field(&input, &vec![WALK_UNITS as u8; n * n], &sources);
-        let axial = source_distance(&input, &sources, &access, n + 27).unwrap().1;
+        let axial = source_distance(&input, &sources, &access, n + 27)
+            .unwrap()
+            .1;
         let oblique = source_distance(&input, &sources, &access, 11 * n + 25)
             .unwrap()
             .1;
@@ -782,7 +873,7 @@ mod tests {
         cls[garden] = 6;
         assert_eq!(
             remove_islands(&mut cls, &wood, &road, &vec![1000.0; n * n], n, 25.0),
-            16
+            (16, 16)
         );
         assert_eq!(cls[5 * n + 5], 4);
         assert_eq!(cls[5 * n + 17], 1);

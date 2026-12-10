@@ -142,6 +142,19 @@ export const regionControlFields: ParameterField[] = [
     0.05,
     copy('Cultivated area = settled population × 0.7 ha per inhabitant × (1 + surplus).', 'Surface cultivée = population sédentaire × 0,7 ha par habitant × (1 + surplus).'),
   ),
+  {
+    ...n(
+      'farmingIntensity',
+      'Farming intensity',
+      'Intensité agricole',
+      0,
+      100,
+      5,
+      copy('At 0, farms stay scattered. At 100, fields join up on suitable land. Clear the value to let the seed vary the landscape.', 'À 0, les fermes restent dispersées. À 100, les champs se rejoignent sur les terres propices. Effacez la valeur pour laisser la graine varier le paysage.'),
+    ),
+    optional: true,
+    placeholder: copy('Auto', 'Auto'),
+  },
   n(
     'farmlandShare',
     'Cultivated land',
@@ -212,7 +225,7 @@ export function mountRegionControls(
     ['Placement and demographics', regionControlFields.filter(f => f.path === 'autoBuildPopulation' || (f.path.startsWith('placement.') && !/Weight|spread|mainClear|clustering|edgeMargin|elevation/.test(f.path)))],
     ['Site scoring and spacing', regionControlFields.filter(f => f.path.startsWith('placement.') && /Weight|spread|mainClear|clustering|edgeMargin|elevation/.test(f.path))],
     ['Regional road generation', regionControlFields.filter(f => f.path.startsWith('roads.') || f.path === 'resolution')],
-    ['Farmland', regionControlFields.filter(f => f.path === 'cropSurplus' || f.path === 'farmlandShare')],
+    ['Farmland', regionControlFields.filter(f => ['cropSurplus', 'farmlandShare', 'farmingIntensity'].includes(f.path))],
   ] as const) {
     const group = document.createElement('details');
     group.className = 'parameter-group';

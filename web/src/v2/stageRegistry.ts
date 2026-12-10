@@ -509,6 +509,7 @@ export const STAGES: readonly StageDef[] = [
       'region.placement.remotePlaces',
       'region.cropSurplus',
       'region.farmlandShare',
+      'region.farmingIntensity',
       'region.autoBuildPopulation',
       SITE_ARCHETYPE_WEIGHTS,
       'region.resolution',

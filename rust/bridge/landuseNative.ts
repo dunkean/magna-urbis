@@ -32,6 +32,7 @@ export interface RuralPlan {
   /** Share (0.05–1, Rust default 1) of the fields a full map would give the town that this map holds: scales the field
    * ceiling (from the unclipped field rings) and budget; the garden and orchard belt stays whole. */
   farmlandShare?: number;
+  farmingIntensity?: number;
   climate?: string;
   activityReserve?: Region[];
 }

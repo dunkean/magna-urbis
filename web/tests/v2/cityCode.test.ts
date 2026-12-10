@@ -96,6 +96,16 @@ describe('short city code', () => {
     expect(decodeCityCode(code).settings.options.culture).toBe(CULTURES[40]);
     same(code);
   });
+  it('round-trips either farming extreme and keeps the seed-driven default', () => {
+    const settings = codeBaseline();
+    expect(decodeCityCode(encodeCityCode(settings)).settings.region?.farmingIntensity).toBeUndefined();
+    for (const farmingIntensity of [0, 100]) {
+      settings.region = { ...settings.region, farmingIntensity };
+      const code = encodeCityCode(settings);
+      expect(decodeCityCode(code).settings.region?.farmingIntensity).toBe(farmingIntensity);
+      same(code);
+    }
+  });
   it('round-trips the numbers shown in other units than they are stored in', () => {
     const converted = [...codeParameters().byKey.values()].filter(p => p.scope === 'settings' && p.field.type === 'number' && p.field.toInput);
     expect(converted.map(p => p.key)).toEqual(expect.arrayContaining(['terrain.motifSize', 'terrain.hydrology.lakeCoverage', 'terrain.forest.density']));

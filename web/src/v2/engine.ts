@@ -722,6 +722,7 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
   const nativeRegion = world.debug?.v2RustRegion as import('./region').RustRegionSnapshot | undefined;
   const nativeCities = Object.values((world.debug?.v2RustCities ?? {}) as Record<string, import('./rustUrban').RustTownSnapshot>);
   const landuseStart = performance.now();
+  const region = effectiveRegion(settings);
   const resources = cachedRegionSoil(world, settings);
   const soil = resources && (await import('./resourceSoil')).ruralSoilGrid(resources);
   const activities = await import('./activitySites');
@@ -748,8 +749,9 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
       seed: world.seed,
       biome: world.options.biome ?? 'temperate',
       climate: config.climateZone ?? config.climate,
-      cropSurplus: effectiveRegion(settings).cropSurplus,
-      farmlandShare: effectiveRegion(settings).farmlandShare,
+      cropSurplus: region.cropSurplus,
+      farmlandShare: region.farmlandShare,
+      farmingIntensity: region.farmingIntensity,
       rivers: world.terrain.rivers,
       crossings: Object.values(townBridges).flatMap(bridges => bridges.map(bridge => [bridge.a, bridge.b])),
       soil,
@@ -781,8 +783,9 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
             footprint: world.urban.footprintH ?? [],
             population: world.urban.population,
             naturalForest: (world.terrain as V2TerrainLayer).v2NaturalForest,
-            cropSurplus: effectiveRegion(settings).cropSurplus,
-            ...(effectiveRegion(settings).farmlandShare < 1 ? { farmlandShare: effectiveRegion(settings).farmlandShare } : {}),
+            cropSurplus: region.cropSurplus,
+            farmlandShare: region.farmlandShare,
+            farmingIntensity: region.farmingIntensity,
           }
         : undefined,
       soil,

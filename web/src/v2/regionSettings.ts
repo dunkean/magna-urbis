@@ -21,6 +21,8 @@ export interface V2RegionSettings {
   /** Share of the main town's farmland that lies on this map (0.05–1, absent = 1): a map cropped from a larger extent
    * (FMG previews) shows only the fields near the town, so the land use sizes them for that share of its people. */
   farmlandShare?: number;
+  /** 0 = scattered farms, 100 = continuous farmland. Absent = seeded regional choice. */
+  farmingIntensity?: number;
   /** Secondary places up to this population are built in the background after the main town (0 = never). Display only: no stage depends on it. */
   autoBuildPopulation?: number;
 }
@@ -34,7 +36,7 @@ export function generationRegion(region: V2RegionSettings | undefined): V2Region
 }
 export const regionSpec = (key = 'main', population = 300): SettlementSpec => ({ key, name: '', population, culture: 'european-organic', siteType: 'auto', sitePrefs: {} });
 export const DEFAULT_CROP_SURPLUS = 0.2;
-export function effectiveRegion(settings: V2Settings): { placement: SettlementConfig; roads: RoadConfig | null; resolution: number; cropSurplus: number; farmlandShare: number; autoBuildPopulation: number } {
+export function effectiveRegion(settings: V2Settings): { placement: SettlementConfig; roads: RoadConfig | null; resolution: number; cropSurplus: number; farmlandShare: number; farmingIntensity?: number; autoBuildPopulation: number } {
   const o = settings.options,
     p = settings.region?.placement,
     local = settings.local.main ?? {};
@@ -126,6 +128,7 @@ export function effectiveRegion(settings: V2Settings): { placement: SettlementCo
     resolution: settings.region?.resolution ?? (typeof settings.extent === 'number' && settings.extent > 40000 ? 1024 : 512),
     cropSurplus: settings.region?.cropSurplus ?? DEFAULT_CROP_SURPLUS,
     farmlandShare: settings.region?.farmlandShare ?? 1,
+    farmingIntensity: settings.region?.farmingIntensity,
     autoBuildPopulation: settings.region?.autoBuildPopulation ?? DEFAULT_AUTO_BUILD_POPULATION,
   };
 }
@@ -176,7 +179,7 @@ export function validateRegionSettings(value: unknown, width = 100000): void {
     }
   };
   const region = object(value, 'regional settings');
-  fields(region, ['demography', 'placement', 'fmgAnchor', 'customPlaces', 'roads', 'resolution', 'cropSurplus', 'farmlandShare', 'autoBuildPopulation'], 'region');
+  fields(region, ['demography', 'placement', 'fmgAnchor', 'customPlaces', 'roads', 'resolution', 'cropSurplus', 'farmlandShare', 'farmingIntensity', 'autoBuildPopulation'], 'region');
   if (region.fmgAnchor !== undefined) {
     const anchor = object(region.fmgAnchor, 'FMG burg anchor');
     fields(anchor, ['x', 'y'], 'FMG burg anchor');
@@ -218,6 +221,7 @@ export function validateRegionSettings(value: unknown, width = 100000): void {
   if (region.autoBuildPopulation !== undefined) number(region.autoBuildPopulation, 'Automatic small-place population', 0, 5000, true);
   if (region.cropSurplus !== undefined) number(region.cropSurplus, 'Crop surplus', 0, 3);
   if (region.farmlandShare !== undefined) number(region.farmlandShare, 'Farmland share', 0.05, 1);
+  if (region.farmingIntensity !== undefined) number(region.farmingIntensity, 'Farming intensity', 0, 100);
   if (region.placement !== undefined) {
     const p = object(region.placement, 'placement settings');
     const limits: Record<string, readonly [number, number]> = {

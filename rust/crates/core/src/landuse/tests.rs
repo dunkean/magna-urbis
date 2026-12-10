@@ -223,6 +223,9 @@ fn dense_wood_claims_cultivated_land() {
     let crops = |forest: f32| {
         let mut i = input(&f);
         i.natural_forest = vec![forest; i.w * i.h];
+        if let Some(plan) = &mut i.plan {
+            plan["farmingIntensity"] = serde_json::json!(0);
+        }
         let out = generate_rural(&i).unwrap();
         out.layer
             .areas
@@ -322,7 +325,7 @@ fn productive_land_shared_by_two_villages_keeps_uncultivated_gaps() {
     });
     study.plan = Some(serde_json::json!({
         "footprint": [west_footprint], "settlementFootprints": { "east": [east_footprint] },
-        "population": 3400, "cropSurplus": 0.5, "farmsteads": false
+        "population": 3400, "cropSurplus": 0.5, "farmsteads": false, "farmingIntensity": 0
     }));
     let start = raster::idx(west, study.w, study.h, cell);
     study.travel_from = Some(start);
@@ -334,6 +337,27 @@ fn productive_land_shared_by_two_villages_keeps_uncultivated_gaps() {
     assert!(result.stats["field.marginHa"] > 0.10 * map_ha);
     assert!(result.layer.areas.iter().any(|area| area.kind == "field"));
     assert!(result.layer.areas.iter().any(|area| area.kind == "pasture"));
+
+    study.plan.as_mut().unwrap()["farmingIntensity"] = serde_json::json!(100);
+    let agricultural = generate_rural(&study).unwrap();
+    assert_eq!(agricultural.stats["field.marginHa"], 0.0);
+    assert!(agricultural.stats["field.selectedHa"] > result.stats["field.selectedHa"]);
+    assert!(
+        agricultural.stats["field.largestBlockHa"] > result.stats["field.largestBlockHa"] * 1.2,
+        "largest area in hectares: scattered {}, continuous {}",
+        result.stats["field.largestBlockHa"], agricultural.stats["field.largestBlockHa"]
+    );
+
+    study.natural_forest = vec![0.8; study.w * study.h];
+    let opened = generate_rural(&study).unwrap();
+    study.plan.as_mut().unwrap()["farmingIntensity"] = serde_json::json!(0);
+    let wooded = generate_rural(&study).unwrap();
+    let forest_area = |out: &RuralOutput| {
+        out.layer.areas.iter().filter(|a| a.kind == "forest").map(|a| region_area(&a.region())).sum::<f64>()
+    };
+    assert!(opened.stats["field.selectedHa"] > 0.2 * map_ha);
+    assert_eq!(wooded.stats["field.selectedHa"], 0.0);
+    assert!(forest_area(&opened) > 0.0 && forest_area(&opened) < 0.8 * forest_area(&wooded));
 }
 
 #[test]

@@ -35,6 +35,7 @@ export interface UrbanLanduseInput {
   /** Share of the fields a full map would give the town that this map holds (regionSettings.ts `farmlandShare`, Rust
    * plan `farmlandShare`); absent = 1. */
   farmlandShare?: number;
+  farmingIntensity?: number;
   rivers?: TerrainLayer['rivers'];
   crossings?: Vec2[][];
   soil?: SoilGrid;
@@ -306,6 +307,7 @@ export async function generateUrbanLanduseWith(input: UrbanLanduseInput, buildin
         settlementFootprints,
         climate: input.climate,
         cropSurplus: input.cropSurplus,
+        farmingIntensity: input.farmingIntensity,
         ...(input.farmlandShare !== undefined && input.farmlandShare < 1 ? { farmlandShare: input.farmlandShare } : {}),
         activityReserve: input.activityReserve,
         outbuildings: input.layouts?.find(layout => layout.key === input.city?.key)?.config?.outbuildings,
