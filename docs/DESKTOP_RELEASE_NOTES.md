@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Countryside tracks lead to placed farms and activities. Speculative tracks that stopped in woods or empty ground are gone.
+
 - Towns on open plains can grow into compact, elongated, or two-centre plans. Regional roads can join at the edge, and rerolling a lone town also varies its automatic approaches.
 
 - Garrison forts have a castle and bailey, with several curtain layouts and road approaches. Terrain can place the castle above the gate, and rerolling redraws the fort. Monastic, caravanserai, coaching inn and market settlements centre on a prominent complex at both hamlet and village sizes. Choosing a specialised form in the city sidebar applies it to the principal settlement.

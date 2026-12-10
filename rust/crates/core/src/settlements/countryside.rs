@@ -295,7 +295,7 @@ pub(super) fn junctions(seed: &str, f: &Fields, road_sites: &[RoadSite], roads: 
     let earthen = |c: &str| matches!(c, "track" | "trail");
     let mut out: Vec<ActivitySite> = vec![];
     for (j, jn) in roads.junctions.iter().enumerate() {
-        if jn.degree < 3 || jn.site.as_deref().is_some_and(|s| s != "access") {
+        if jn.degree < 3 || jn.site.is_some() {
             continue;
         }
         let incident: Vec<_> = roads.segments.iter().filter(|s| (s.a == j || s.b == j) && s.path.len() >= 2).collect();

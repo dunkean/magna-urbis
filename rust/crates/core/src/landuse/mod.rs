@@ -22,8 +22,6 @@ use magna_urbis_random::Rng;
 use magna_urbis_terrain::noise::Noise;
 pub use raster::{Window, vectorize};
 pub use rural::generate_rural;
-// The regional road stage ends its field tracks inside the land these rules farm.
-pub(crate) use rural::{holding_ha, rural_households, working_reach};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

@@ -148,7 +148,7 @@ pub struct RoadSegment {
 pub struct Junction {
     pub point: Point,
     pub degree: usize,
-    /// Settlement key, "access" in the countryside, or "exit" at the map border.
+    /// Settlement or activity key, or "exit" at the map border.
     pub site: Option<String>,
 }
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -466,156 +466,6 @@ impl Router<'_> {
 }
 
 impl Router<'_> {
-    /// Minor access routes to fields, woods and uplands do not require a settlement at
-    /// both ends. They use the same terrain search and merged graph as regional roads.
-    fn access_path(
-        &mut self,
-        site: usize,
-        start: Point,
-        end: Point,
-        from_site: bool,
-        importance: u32,
-    ) -> bool {
-        let f = self.f;
-        let profile = self.profile_of(site);
-        let goals = [f.index(end)];
-        let query = Query {
-            start: f.index(start),
-            goals: &goals,
-            origin: start,
-            target: end,
-            profile: &PROFILES[profile],
-            class: class_index(importance, self.level),
-            tight: false,
-            dig: 0.0,
-        };
-        let trunk_discount = self.costs.discount;
-        // A cross-country shortcut must be allowed to leave the existing spokes;
-        // the trunk discount would otherwise send it back through the town.
-        if !from_site {
-            self.costs.discount = 1.0;
-        }
-        let path = self.search.few_crossings(f, &self.net, &self.costs, &query);
-        self.costs.discount = trunk_discount;
-        let Some(cells) = path else {
-            return false;
-        };
-        if cells.len() < 2 {
-            return false;
-        }
-        // A spoke goes out into its place's own countryside: it never opens a river crossing to
-        // end in a field on the far bank. Water already on the network (an existing bridge) is
-        // fine; links between two spokes (`from_site` false) may still cross.
-        if from_site && cells.iter().any(|&c| f.r.water[c] != 0 && !self.marked[c]) {
-            return false;
-        }
-        self.net.add_path(f.r.n, &cells);
-        for &cell in &cells {
-            if !self.marked[cell] {
-                self.marked[cell] = true;
-                self.add_road_cell(cell, site);
-            }
-        }
-        self.routed.push(Routed {
-            cells,
-            importance,
-            profile,
-            class_floor: None,
-            start: (
-                start,
-                if from_site {
-                    self.sites[site].key.clone()
-                } else {
-                    "access".into()
-                },
-            ),
-            end: Some((end, "access".into())),
-        });
-        true
-    }
-
-    fn rural_access(&mut self, seed: &str, density: f64) {
-        if density <= 0.0 {
-            return;
-        }
-        let mut rng = Rng::new(&format!("magna-urbis:{seed}")).fork("rural-access");
-        let mut built = 0;
-        // Large places get several independent ways out; small places extend the mesh
-        // into open countryside. Bound the extra searches on very densely populated maps.
-        for site in 0..self.sites.len() {
-            let center = self.sites[site].center;
-            let radius = self.radius(site);
-            let population = self.sites[site].population;
-            // A field track ends in the fields of its place: never past the land its
-            // households farm (`farmed_reach`), and a place too small to farm that far has none.
-            let farmed = farmed_reach(population, radius);
-            if farmed < radius + MIN_FIELD_TRACK {
-                continue;
-            }
-            let count = if population >= 150 {
-                (2.0 + 4.0 * density).round() as usize
-            } else {
-                usize::from(rng.chance(density))
-            };
-            let phase = rng.range(0.0, std::f64::consts::TAU);
-            let mut previous = None;
-            for direction in 0..count {
-                if built >= 96 {
-                    return;
-                }
-                let angle = phase
-                    + std::f64::consts::TAU * (direction as f64 + rng.range(-0.2, 0.2))
-                        / count as f64;
-                // Somewhere in the outer half of the farmed belt, not all on its rim.
-                let reach = radius + (farmed - radius) * rng.range(0.45, 1.0);
-                let p = Point {
-                    x: center.x + reach * angle.cos(),
-                    y: center.y + reach * angle.sin(),
-                };
-                let f = self.f;
-                let margin = 2.0 * f.cell;
-                if p.x < margin
-                    || p.y < margin
-                    || p.x >= f.r.width - margin
-                    || p.y >= f.r.width - margin
-                {
-                    continue;
-                }
-                let i = f.index(p);
-                if f.r.water[i] != 0
-                    || f.slope[i] > 0.5
-                    || f.dw[i] < f.cell
-                    || self
-                        .sites
-                        .iter()
-                        .enumerate()
-                        .any(|(other, s)| p.distance(s.center) < self.radius(other) + 2.0 * f.cell)
-                    || self
-                        .road_cells
-                        .iter()
-                        .any(|&(cell, _)| p.distance(f.pos(cell)) < 2.0 * f.cell)
-                {
-                    continue;
-                }
-                let importance = if population >= 150 { 40 } else { 8 };
-                if self.access_path(site, center, p, true, importance) {
-                    built += 1;
-                    // Cross-country links join access branches as trails instead of making
-                    // every local journey go back through the town centre.
-                    if let Some(q) = previous {
-                        if p.distance(q) < 1.7 * reach
-                            && rng.chance(density)
-                            && self.access_path(site, q, p, false, 8)
-                        {
-                            built += 1;
-                        }
-                    }
-                    previous = Some(p);
-                }
-            }
-        }
-    }
-
     /// Where an access line (from the place down to its foot) first meets the network: the
     /// first sample, half a cell apart, on or beside a road cell, then on down to its nearest
     /// approach to that cell. Returns the road cell and the line cut there, ending on the road
@@ -914,7 +764,6 @@ pub(super) fn route(
         }
     }
     let exits = exits::route(seed, &mut router, &mut out);
-    router.rural_access(seed, density);
     let first_activity = router.routed.len();
     out.approaches = router.activity_access(&activity);
     out.routes = router.routed.len();
@@ -940,16 +789,9 @@ pub(super) fn route(
     }
     graph.planarize(f);
     graph.drop_triangles(f);
-    // Every road end is a destination or a junction: a place, a map exit, an activity site, or
-    // the fields a track leads into (`access`). The tail a field track keeps past the junction
-    // where another way joined it serves nothing that junction does not: it goes, and so does
-    // any end without a destination.
-    let stub = (STUB_CELLS * f.cell).max(STUB_METRES);
-    graph.prune_dead_ends(|label, length| match label {
-        None => false,
-        Some("access") => length >= stub,
-        Some(_) => true,
-    });
+    // Farm drives attach to this network when land use places the farms.
+    // At this stage every dead end must lead to a placed destination or exit.
+    graph.prune_dead_ends(|label, _| label.is_some());
     let mut links = graph.links();
     let site_vertex: Vec<_> = sites
         .iter()
@@ -1060,25 +902,10 @@ pub(super) fn route(
     Ok(out)
 }
 
-/// Shortest field track worth laying past the edge of its place (m).
-const MIN_FIELD_TRACK: f64 = 250.0;
-/// A dead-end tail of a field track shorter than this (cells, and metres at least) is a stub.
-const STUB_CELLS: f64 = 4.0;
-const STUB_METRES: f64 = 150.0;
 /// Longest run over the sea or a lake, in routing cells, that the finished network may keep
 /// outside a causeway: what a path smoothed along a shore, or a creek narrower than the routing
 /// grid sees, can clip. Anything longer is a road over open water.
 const OPEN_WATER_CELLS: f64 = 2.0;
-
-/// How far from its centre (m) a place farms: its edge plus the belt its farming households
-/// work, one holding each (the land-use stage's own rules), within their working reach. The
-/// fields are laid nearest first, so a track ending inside this distance ends among them.
-fn farmed_reach(population: u32, radius: f64) -> f64 {
-    let people = f64::from(population);
-    let hectares = crate::landuse::rural_households([people]) * crate::landuse::holding_ha("", "");
-    let belt = (hectares * 1e4 / std::f64::consts::PI).sqrt();
-    radius + belt.min(crate::landuse::working_reach(people))
-}
 
 /// Every sample from `a` to `b`, a fifth of a cell apart, on dry ground.
 fn dry_hop(f: &Fields, a: Point, b: Point) -> bool {
@@ -1507,10 +1334,8 @@ mod tests {
         assert!(out.segments.iter().all(|s| s.crossings.is_empty()));
     }
 
-    /// Every road end is a destination or a junction: the field tracks of a town end inside the
-    /// land it farms, none keeps a stub past a junction, and no end is left without a label.
     #[test]
-    fn road_ends_are_destinations_and_field_tracks_end_in_the_fields() {
+    fn dense_regional_roads_end_at_placed_destinations_or_map_exits() {
         let (n, width) = (120, 6000.0);
         let h = vec![20.0f32; n * n];
         let (water, rivers, ids) = (vec![0u8; n * n], vec![0.0f32; n * n], vec![-1i32; n * n]);
@@ -1519,27 +1344,12 @@ mod tests {
         let town = RoadSite { key: "town".into(), population: 600, culture: "european-organic".into(), center: centre, ..Default::default() };
         let farm = RoadSite { key: "farm".into(), population: 5, culture: "european-organic".into(), center: Point { x: 800.0, y: 800.0 }, ..Default::default() };
         let cfg = RoadConfig { density: 1.0, exits: ExitCounts::default(), ..Default::default() };
-        let out = route("field-tracks", &f, &[town, farm], &cfg).unwrap();
-        let reach = farmed_reach(600, extent_radius(600));
-        let stub = (STUB_CELLS * f.cell).max(STUB_METRES);
-        let mut tracks = 0;
-        for (index, j) in out.junctions.iter().enumerate() {
-            let label = j.site.as_deref();
-            assert!(j.degree != 1 || label.is_some(), "a road end without a destination at {:?}", j.point);
-            // The ends of the field tracks (some are joined by cross-country links).
-            if label != Some("access") {
-                continue;
-            }
-            tracks += 1;
-            assert!(j.point.distance(centre) <= reach + f.cell, "a field track ends {:.0} m out, past the farmed land ({reach:.0} m)", j.point.distance(centre));
-            if j.degree == 1 {
-                let tail = out.segments.iter().find(|s| s.a == index || s.b == index).unwrap();
-                assert!(tail.length >= 0.8 * stub, "a {:.0} m stub", tail.length);
-            }
+        let out = route("regional-destinations", &f, &[town, farm], &cfg).unwrap();
+        assert!(out.unreachable.is_empty());
+        assert!(out.junctions.iter().any(|j| j.site.as_deref() == Some("farm")));
+        for j in out.junctions.iter().filter(|j| j.degree == 1) {
+            assert!(matches!(j.site.as_deref(), Some("town" | "farm" | "exit")), "a road end without a destination at {:?}", j.point);
         }
-        assert!(tracks > 0, "the town has no field track");
-        // A single farm works its own yard: too little land for a field track of its own.
-        assert!(farmed_reach(5, extent_radius(5)) < extent_radius(5) + MIN_FIELD_TRACK);
     }
 
     /// The final validation pass: a section over 400 m of sea goes, the section it leaves
