@@ -59,6 +59,7 @@ pub(super) fn point_at(path: &[Point], t: f64) -> (Point, Point) {
     let p = slice(path, t, t)[0];
     (p, d)
 }
+#[derive(Clone)]
 pub(super) struct Near {
     pub(super) road: usize,
     pub(super) distance: f64,

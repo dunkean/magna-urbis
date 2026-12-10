@@ -6,13 +6,18 @@ use super::*;
 /// buildings (laid again by `building_sites` from the centre and axis kept in the
 /// structure) stand in one plot hugging the yard, its installations around it as
 /// ground blocks, a track to the nearest road. A water-working template stands on a bank.
-fn activity_plot(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles: &[Shape], surface: Surface<'_>) -> Option<Plan> {
+fn activity_plot(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles: &[Shape], roads: &[Street], surface: Surface<'_>, rng: &Rng) -> Option<Plan> {
+    if cfg.programme.template == super::super::activities::GARRISON_FORT {
+        return super::fort::poses(site, cfg, roads, surface, rng).into_iter().find_map(|pose| {
+            activity_try(site, cfg, &pose.approach, obstacles, surface, pose.centre, Some(pose.toward))
+        });
+    }
     // The site itself first, then rings of other centres round it: a road junction or a slope may refuse it.
-    let radii: &[f64] = if cfg.programme.template == super::super::activities::GARRISON_FORT { &[70.0, 120.0, 180.0, 260.0, 380.0, 520.0] } else { &[70.0, 120.0, 180.0, 260.0] };
+    let radii: &[f64] = &[70.0, 120.0, 180.0, 260.0];
     let ring = std::iter::once((0.0, 0.0)).chain(radii.iter().flat_map(|&r| (0..8).map(move |i| (r, f64::from(i) * std::f64::consts::FRAC_PI_4))));
     for (r, angle) in ring {
         let origin = Point { x: site.center.x + r * angle.cos(), y: site.center.y + r * angle.sin() };
-        if let Some(plan) = activity_try(site, cfg, near, obstacles, surface, origin) {
+        if let Some(plan) = activity_try(site, cfg, near, obstacles, surface, origin, None) {
             return Some(plan);
         }
     }
@@ -21,23 +26,22 @@ fn activity_plot(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles
 }
 
 #[allow(clippy::too_many_arguments)]
-fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles: &[Shape], surface: Surface<'_>, origin: Point) -> Option<Plan> {
+fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles: &[Shape], surface: Surface<'_>, origin: Point, facing: Option<Point>) -> Option<Plan> {
     use super::super::activities as act;
     let template = cfg.programme.template.as_str();
     let culture = culture(site, cfg);
     let bank = act::site_wants_water(template).then(|| bank(&surface, origin, MILL_REACH)).flatten();
     let garrison = template == act::GARRISON_FORT;
-    let clearance = if garrison { (f64::from(site.population.max(60)) / 900.0).sqrt().clamp(0.55, 2.4) * 82.0 + 8.0 } else { 55.0 };
     let mut c = bank.map_or(origin, |(q, inland)| at(q, inland, 36.0));
     // Clear of the road (a site on the road itself steps aside, across it).
-    if bank.is_none()
+    if facing.is_none() && bank.is_none()
         && let Some(n) = near
-        && dist(c, n.point) < clearance
+        && dist(c, n.point) < 55.0
     {
         let away = if dist(c, n.point) > 0.5 { unit(n.point, c) } else { perp(n.tangent) };
-        c = at(c, away, clearance - dist(c, n.point));
+        c = at(c, away, 55.0 - dist(c, n.point));
     }
-    let toward = bank.map_or_else(|| near.as_ref().map_or(Point { x: 0.0, y: 1.0 }, |n| unit(c, n.point)), |(_, inland)| inland);
+    let toward = facing.unwrap_or_else(|| bank.map_or_else(|| near.as_ref().map_or(Point { x: 0.0, y: 1.0 }, |n| unit(c, n.point)), |(_, inland)| inland));
     let u = perp(toward);
     let v = perp(u);
     let yard = act::settlement_yard(template, culture, &site.key, c, u.y.atan2(u.x), site.population, &surface);
@@ -67,7 +71,7 @@ fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles:
     let plot = Shape { outer: vec![corner(s0 - 5.0, t0 - 5.0), corner(s1 + 5.0, t0 - 5.0), corner(s1 + 5.0, t1 + 5.0), corner(s0 - 5.0, t1 + 5.0)], holes: vec![] };
     // The front edge faces the road (or inland): a track runs along it, joined to the road, so
     // the plot has the street frontage the programme asks of an isolated lot.
-    let want = near.as_ref().filter(|n| dist(c, n.point) > 1.0).map_or(toward, |n| unit(c, n.point));
+    let want = if garrison { toward } else { near.as_ref().filter(|n| dist(c, n.point) > 1.0).map_or(toward, |n| unit(c, n.point)) };
     let mid = plot.outer.iter().fold(Point { x: 0.0, y: 0.0 }, |m, p| Point { x: m.x + p.x * 0.25, y: m.y + p.y * 0.25 });
     let (a, b, out) = (0..4)
         .map(|i| {
@@ -142,7 +146,7 @@ pub(super) fn homestead(
     rng: &mut Rng,
 ) -> Option<Plan> {
     if cfg.programme.intent == "activity" {
-        return activity_plot(site, cfg, near, obstacles, surface);
+        return activity_plot(site, cfg, near, obstacles, roads, surface, rng);
     }
     let intent = cfg.programme.intent.as_str();
     let culture = culture(site, cfg);

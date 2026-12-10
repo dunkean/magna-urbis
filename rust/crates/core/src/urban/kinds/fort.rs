@@ -1,6 +1,9 @@
 //! A keep and its bailey on a shared axis. The quarter planner can reuse the
 //! design on a reserved site without adopting the isolated settlement's access.
-use super::{Layout, Point, Shape, Street, Surface, g};
+use super::{
+    Layout, LayoutConfig, Near, Point, Shape, Site, Street, Surface, at, dist, g, nearest, perp,
+    unit,
+};
 use crate::urban::{Enclosure, activities, fortification, parcels::standalone};
 use crate::{
     rng::Rng,
@@ -17,6 +20,133 @@ pub(in crate::urban) struct Fort {
     skew: f64,
     chamfer: f64,
     ranges: u32,
+    trace: Trace,
+}
+
+enum Trace {
+    Flanked,
+    Spur,
+    Elbow,
+}
+
+fn size(population: u32) -> f64 {
+    (f64::from(population.max(60)) / 900.0)
+        .sqrt()
+        .clamp(0.55, 2.4)
+}
+
+pub(super) struct Pose {
+    pub(super) centre: Point,
+    pub(super) approach: Option<Near>,
+    pub(super) toward: Point,
+}
+
+/// Rank admissible approaches before paying to lay their buildings and roads.
+/// Defensible ground competes with the burg position, the road and the slope
+/// under the bodies. Different seeds give these criteria different weights.
+pub(super) fn poses(
+    site: &Site,
+    cfg: &LayoutConfig,
+    roads: &[Street],
+    surface: Surface<'_>,
+    rng: &Rng,
+) -> Vec<Pose> {
+    use std::f64::consts::FRAC_PI_4;
+    let mut draw = rng.fork("fort-siting");
+    let prefer_height = match cfg.site_archetype.as_str() {
+        "hilltop" | "spur" => 2.9,
+        "pass" => 1.65,
+        _ => draw.range(0.30, 1.9),
+    };
+    let h = |p| surface.height_at(p);
+    let base_height = h(site.center);
+    let scale = size(site.population);
+    let clearance = 82.0 * scale + 8.0;
+    let mut ranked = vec![];
+    let origins = std::iter::once(site.center).chain(
+        [70.0, 120.0, 180.0, 260.0, 380.0, 520.0]
+            .into_iter()
+            .flat_map(|r| {
+                (0..8).map(move |i| {
+                    let a = f64::from(i) * FRAC_PI_4;
+                    at(
+                        site.center,
+                        Point {
+                            x: a.cos(),
+                            y: a.sin(),
+                        },
+                        r,
+                    )
+                })
+            }),
+    );
+    for origin in origins {
+        let approach = nearest(origin, roads, 650.0);
+        let centre = approach
+            .as_ref()
+            .filter(|n| n.distance < clearance)
+            .map_or(origin, |n| {
+                let away = if n.distance > 0.5 {
+                    unit(n.point, origin)
+                } else {
+                    perp(n.tangent)
+                };
+                at(n.point, away, clearance)
+            });
+        if centre.x < clearance
+            || centre.y < clearance
+            || centre.x > surface.width - clearance
+            || centre.y > surface.width - clearance
+            || surface.wet(centre)
+        {
+            continue;
+        }
+        let road_angle = approach
+            .as_ref()
+            .map_or(0.0, |n| (n.point.y - centre.y).atan2(n.point.x - centre.x));
+        let turns: &[f64] = if approach.is_some() {
+            &[0.0, -0.5, 0.5]
+        } else {
+            &[0.0, -1.0, 1.0, -2.0, 2.0, 4.0, -3.0, 3.0]
+        };
+        for &turn in turns {
+            let angle = road_angle + turn * FRAC_PI_4;
+            let toward = Point {
+                x: angle.cos(),
+                y: angle.sin(),
+            };
+            let cross = perp(toward);
+            let upper = at(centre, toward, -35.0 * scale);
+            let lower = at(centre, toward, 40.0 * scale);
+            let heights = [
+                h(upper),
+                h(lower),
+                h(at(centre, cross, 40.0 * scale)),
+                h(at(centre, cross, -40.0 * scale)),
+            ];
+            let spread = heights.into_iter().fold(f64::NEG_INFINITY, f64::max)
+                - heights.into_iter().fold(f64::INFINITY, f64::min);
+            let rise = (heights[0] - heights[1]).clamp(-25.0, 32.0);
+            let elevation = (h(centre) - base_height).clamp(-35.0, 75.0);
+            let road_access = approach
+                .as_ref()
+                .map_or(20.0, |n| dist(n.point, lower) * 0.055);
+            let steep = (spread - 22.0 * scale).max(0.0) * 1.2;
+            let score = dist(centre, site.center) * 0.12 + road_access + steep + turn.abs() * 4.0
+                - prefer_height * (elevation * 0.65 + rise * 0.75)
+                + draw.range(0.0, 2.5);
+            ranked.push((
+                score,
+                Pose {
+                    centre,
+                    approach: approach.clone(),
+                    toward,
+                },
+            ));
+        }
+    }
+    ranked.sort_by(|a, b| a.0.total_cmp(&b.0));
+    ranked.into_iter().map(|(_, p)| p).collect()
 }
 
 impl Fort {
@@ -35,9 +165,7 @@ impl Fort {
         let (sin, cos) = angle.sin_cos();
         let u = Point { x: cos, y: sin };
         let v = Point { x: -sin, y: cos };
-        let scale = (f64::from(population.max(60)) / 900.0)
-            .sqrt()
-            .clamp(0.55, 2.4);
+        let scale = size(population);
         let high = |side: f64| {
             ground.height_at(Point {
                 x: centre.x + scale * (side * u.x + 30.0 * v.x),
@@ -63,6 +191,11 @@ impl Fort {
             skew: rng.range(-0.19, 0.19),
             chamfer: rng.range(0.16, 0.36),
             ranges: population.div_ceil(160).clamp(2, 8),
+            trace: match rng.range(0.0, 3.0).floor() as u32 {
+                0 => Trace::Flanked,
+                1 => Trace::Spur,
+                _ => Trace::Elbow,
+            },
         }
     }
 
@@ -76,19 +209,39 @@ impl Fort {
 
     pub(in crate::urban) fn perimeter(&self) -> Vec<Point> {
         let c = self.chamfer;
-        [
-            (-1.0 + c, -1.0),
-            (0.82 - c, -1.0),
-            (0.94, -0.62),
-            (1.0, 0.59),
-            (0.73 + self.skew, 0.98),
-            (-0.57 + self.skew, 1.0),
-            (-0.94, 0.74),
-            (-1.0, -0.62),
-        ]
-        .into_iter()
-        .map(|(x, y)| self.at(x, y))
-        .collect()
+        let s = self.skew;
+        // All traces share the glacis-facing entrance and the same minimum
+        // buildable interior. Their towers follow different curtain turns.
+        let sides: &[(f64, f64)] = match self.trace {
+            Trace::Flanked => &[
+                (1.0, 0.59),
+                (0.73 + s, 0.98),
+                (-0.57 + s, 1.0),
+                (-0.94, 0.74),
+            ],
+            Trace::Spur => &[
+                (1.0, 0.56),
+                (0.89, 0.85),
+                (s, 1.16),
+                (-0.87, 0.9),
+                (-1.01, 0.41),
+            ],
+            Trace::Elbow => &[
+                (0.90, -0.04),
+                (1.12, 0.12),
+                (1.06, 0.75),
+                (0.65, 1.03),
+                (-0.50 + s, 1.07),
+                (-1.06, 0.76),
+                (-0.94, 0.27),
+            ],
+        };
+        [(-1.0 + c, -1.0), (0.82 - c, -1.0), (0.94, -0.62)]
+            .into_iter()
+            .chain(sides.iter().copied())
+            .chain([(-1.0, -0.62)])
+            .map(|(x, y)| self.at(x, y))
+            .collect()
     }
 
     pub(in crate::urban) fn yard(
@@ -202,7 +355,9 @@ pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface
     else {
         return;
     };
-    let block = &layout.blocks[reservation.block];
+    let Some(block) = layout.blocks.get(reservation.block) else {
+        return;
+    };
     let design = Fort::new(
         &layout.key,
         centre,
@@ -263,4 +418,73 @@ pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface
         &Rng::new(seed).fork("garrison-works"),
     );
     layout.enclosures.push(enclosure);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hilltop_fort_seats_the_castle_above_its_approach() {
+        let n = 128;
+        let width = 3000.0;
+        let cell = width / n as f64;
+        let height: Vec<_> = (0..n)
+            .flat_map(|y| {
+                (0..n).map(move |x| {
+                    let (x, y) = ((x as f64 + 0.5) * cell, (y as f64 + 0.5) * cell);
+                    (105.0
+                        * (-((x - 1500.0).powi(2) + (y - 1690.0).powi(2)) / 250.0_f64.powi(2))
+                            .exp()) as f32
+                })
+            })
+            .collect();
+        let water = vec![0; n * n];
+        let surface = Surface {
+            geometry: None,
+            width,
+            n,
+            height: &height,
+            water: &water,
+            interpolation: Default::default(),
+        };
+        let site = Site {
+            key: "hill-fort".into(),
+            name: String::new(),
+            center: Point {
+                x: 1500.0,
+                y: 1400.0,
+            },
+            population: 980,
+            culture: "european-organic".into(),
+            radius: 170.0,
+            neighbours: vec![],
+        };
+        let road = Street {
+            path: vec![
+                Point {
+                    x: 1000.0,
+                    y: 1390.0,
+                },
+                Point {
+                    x: 2000.0,
+                    y: 1390.0,
+                },
+            ],
+            widths: vec![5.0; 2],
+            rank: 0,
+            role: "regional".into(),
+        };
+        let config = LayoutConfig {
+            site_archetype: "hilltop".into(),
+            ..LayoutConfig::default()
+        };
+        let candidates = poses(&site, &config, &[road], surface, &Rng::new("test"));
+        let chosen = &candidates[0];
+        assert!(surface.height_at(chosen.centre) > surface.height_at(site.center) + 35.0);
+        assert!(
+            surface.height_at(at(chosen.centre, chosen.toward, -35.0))
+                > surface.height_at(at(chosen.centre, chosen.toward, 45.0))
+        );
+    }
 }

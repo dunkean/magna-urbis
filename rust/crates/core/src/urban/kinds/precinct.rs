@@ -1,6 +1,6 @@
 //! Institutions use a whole site at the settlement's centre. The cadastre
 //! reserves the site for its programme before subdividing the surrounding homes.
-use super::{Layout, Point, Shape, Surface, g};
+use super::{Layout, Point, Shape, Street, Surface, g};
 use crate::settlements::activities::ActivityBuilding;
 use crate::urban::{Block, Quarter, activities, parcels::standalone};
 
@@ -174,8 +174,16 @@ pub(in crate::urban) fn buildings(
     pieces
 }
 
-/// Keep the precinct close to the nucleus, on a street where its whole court
-/// fits. Streets stay in place, while affected housing blocks yield the land.
+fn through_route(street: &Street) -> bool {
+    street.rank <= 1
+        || matches!(
+            street.role.as_str(),
+            "regional" | "approach" | "bridge" | "causeway" | "quay" | "boardwalk"
+        )
+}
+
+/// Keep the precinct near the existing homes. Main streets stay in place;
+/// the end of a minor lane can become the entrance to the complex.
 pub(in crate::urban) fn place(layout: &mut Layout, form: &str, pop: u32, surface: Surface<'_>) {
     let role = match form {
         "monastic-village" => ABBEY,
@@ -191,35 +199,63 @@ pub(in crate::urban) fn place(layout: &mut Layout, form: &str, pop: u32, surface
     {
         return;
     }
-    let centre = layout
+    let nucleus = layout
         .structure
         .as_ref()
         .and_then(|s| s.centers.first())
         .map_or(layout.center, |c| c.point);
+    let (sum, total) = layout.blocks.iter().filter(|b| b.kind == "block").fold(
+        (nucleus, 1.0),
+        |(sum, total), block| {
+            let p = g::centroid(&block.shape);
+            let distance = super::dist(p, nucleus);
+            let mass = g::area(&block.shape).min(1800.0) / (1.0 + (distance / 250.0).powi(2));
+            (
+                Point {
+                    x: sum.x + p.x * mass,
+                    y: sum.y + p.y * mass,
+                },
+                total + mass,
+            )
+        },
+    );
+    let centre = Point {
+        x: sum.x / total,
+        y: sum.y / total,
+    };
     let edges: Vec<_> = layout
         .streets
         .iter()
-        .filter(|s| {
-            !matches!(
-                s.role.as_str(),
-                "bridge" | "causeway" | "quay" | "boardwalk"
-            )
+        .enumerate()
+        .flat_map(|(i, s)| {
+            s.path.windows(2).enumerate().map(move |(j, w)| {
+                (
+                    i,
+                    w[0],
+                    w[1],
+                    s.widths.get(j).copied().unwrap_or(4.0).max(3.0),
+                )
+            })
         })
-        .flat_map(|s| {
-            s.path
-                .windows(2)
-                .enumerate()
-                .map(|(i, w)| (w[0], w[1], s.widths.get(i).copied().unwrap_or(4.0).max(3.0)))
-        })
-        .filter(|&(a, b, _)| g::distance(centre, a, b).0 < 290.0)
+        .filter(|&(_, a, b, _)| g::distance(centre, a, b).0 < 290.0)
         .collect();
     let road_areas: Vec<_> = edges
         .iter()
-        .flat_map(|&(a, b, w)| g::ribbon(&[a, b], &[w, w]))
+        .flat_map(|&(i, a, b, w)| {
+            g::ribbon(&[a, b], &[w, w])
+                .into_iter()
+                .map(move |shape| (i, shape))
+        })
         .collect();
     let (w, d) = dimension(role, pop);
     let mut candidates = vec![];
-    for (a, b, width) in edges {
+    for (i, a, b, width) in edges {
+        if matches!(
+            layout.streets[i].role.as_str(),
+            "bridge" | "causeway" | "quay" | "boardwalk"
+        ) {
+            continue;
+        }
         let length = super::dist(a, b);
         if length < 7.0 {
             continue;
@@ -255,23 +291,48 @@ pub(in crate::urban) fn place(layout: &mut Layout, form: &str, pop: u32, surface
         }
     }
     candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let Some((frame, shape)) = candidates.into_iter().find_map(|(_, f)| {
+    let mut best = None;
+    for (score, f) in candidates {
+        if best
+            .as_ref()
+            .is_some_and(|(spent, _, _, _)| score >= *spent)
+        {
+            break;
+        }
         let shape = f.rect(-0.5, 0.5, 0.0, 1.0);
         if shape
             .outer
             .iter()
             .any(|p| p.x < 0. || p.y < 0. || p.x > surface.width || p.y > surface.width)
         {
-            return None;
+            continue;
         }
-        if road_areas.iter().any(|road| {
-            g::intersection(road, &shape)
-                .iter()
-                .map(g::area)
-                .sum::<f64>()
-                > 0.8
-        }) {
-            return None;
+        let mut overlap = road_areas
+            .iter()
+            .filter(|(_, road)| {
+                g::intersection(road, &shape)
+                    .iter()
+                    .map(g::area)
+                    .sum::<f64>()
+                    > 0.8
+            })
+            .map(|(i, _)| *i)
+            .collect::<Vec<_>>();
+        overlap.sort_unstable();
+        overlap.dedup();
+        if overlap.len() > 2
+            || overlap.iter().any(|&i| {
+                let street = &layout.streets[i];
+                through_route(street)
+                    || !street
+                        .path
+                        .first()
+                        .into_iter()
+                        .chain(street.path.last())
+                        .any(|p| g::contains(&shape, *p))
+            })
+        {
+            continue;
         }
         if g::dry_clip(&surface, &shape)
             .iter()
@@ -279,17 +340,40 @@ pub(in crate::urban) fn place(layout: &mut Layout, form: &str, pop: u32, surface
             .sum::<f64>()
             < g::area(&shape) - 0.5
         {
-            return None;
+            continue;
         }
         let buildings = f.buildings(role, &layout.culture, &layout.key);
-        (buildings.iter().any(|b| b.archetype == role)
+        if buildings.iter().any(|b| b.archetype == role)
             && buildings
                 .iter()
-                .all(|b| activities::ground_fits(&b.ring, &layout.culture, &surface)))
-        .then_some((f, shape))
-    }) else {
+                .all(|b| activities::ground_fits(&b.ring, &layout.culture, &surface))
+        {
+            let score = score + 13.0 * overlap.len() as f64;
+            if best.as_ref().is_none_or(|(spent, _, _, _)| score < *spent) {
+                best = Some((score, f, shape, overlap));
+            }
+        }
+    }
+    let Some((_, frame, shape, overlap)) = best else {
         return;
     };
+    if !overlap.is_empty() {
+        let outside = Shape {
+            outer: g::rectangle(0.0, 0.0, surface.width, surface.width).outer,
+            holes: vec![shape.outer.clone()],
+        };
+        layout.streets = std::mem::take(&mut layout.streets)
+            .into_iter()
+            .enumerate()
+            .flat_map(|(i, street)| {
+                if overlap.contains(&i) {
+                    super::super::macroplan::clip(&street, &outside)
+                } else {
+                    vec![street]
+                }
+            })
+            .collect();
+    }
     for block in &mut layout.blocks {
         if block.kind == "deleted"
             || g::intersection(&block.shape, &shape)
