@@ -9,6 +9,7 @@ import type { V2Settings } from '../contracts';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { mixHex } from '../../render/cartography/geometry';
 import { mapWeather } from './mapWeather';
+import { planRelief } from '../cityEmbedRelief';
 
 const message = 'WebGL2 is unavailable. Showing the simplified Canvas 2D map.';
 registerMessages({ [message]: { en: message, fr: 'WebGL2 est indisponible. Affichage de la carte simplifiée en Canvas 2D.' } });
@@ -48,6 +49,16 @@ function createFallbackSurface(host: HTMLElement) {
 const styles = { contour: { stroke: '#8f8a73' }, sea: { fill: '#99c4d2' }, water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, building: { stroke: '#58504b' }, wall: { stroke: '#49463a' } } satisfies Record<string, { fill?: string; stroke?: string }>;
 type Ink = keyof typeof styles;
 const inks = Object.keys(styles) as Ink[];
+const groundContours = new WeakMap<RenderScene['world']['terrain']['height'], MinimalFeature[]>();
+
+function fallbackContours(scene: RenderScene): MinimalFeature[] {
+  const grid = scene.world.terrain.height;
+  const retained = groundContours.get(grid);
+  if (retained) return retained;
+  const contours = planRelief(scene.world)?.contours.map(({ pts, closed }) => ({ layer: 'contour', points: pts, closed })) ?? [];
+  groundContours.set(grid, contours);
+  return contours;
+}
 
 function trace(path: Path2D, points: readonly MinimalPoint[], closed: boolean): void {
   if (!points.length) return;
@@ -62,6 +73,7 @@ export class MinimalFallback {
   private readonly surface: ReturnType<typeof createFallbackSurface>;
   private scene?: RenderScene;
   private ground?: ResolvedAppearance['ground'];
+  private showContours = false;
   private colors = { paper: '#e2e8d6', sea: styles.sea.fill, water: styles.water.fill, roof: '', contour: styles.contour.stroke };
   private paths: Record<Ink, Path2D> = { contour: new Path2D(), sea: new Path2D(), water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D(), wall: new Path2D() };
   private groundWash?: HTMLCanvasElement;
@@ -86,15 +98,17 @@ export class MinimalFallback {
       this.ground = ground;
       this.setWeather(mapWeather(scene.world, settings, ground.season, ground.calendar));
     }
-    if (this.scene !== scene) {
+    if (this.scene !== scene || this.showContours !== ground.contours) {
       this.scene = scene;
+      this.showContours = ground.contours;
       const names = new Map(scene.names?.entries.map(name => [name.id, name.text]));
       const places = (scene.settlements ?? []).flatMap(place => {
         const name = names.get('settlement:' + place.key) ?? place.name;
         return name ? [{ name, point: place.core ?? place.center }] : [];
       });
       if (!places.length && scene.names?.town && scene.world.site) places.push({ name: scene.names.town, point: scene.world.site.center });
-      this.setMap(scene.world.mapSize, minimalFeatures(scene.world, scene), places);
+      const features = minimalFeatures(scene.world, scene);
+      this.setMap(scene.world.mapSize, this.showContours ? [...fallbackContours(scene), ...features] : features, places);
     }
     this.draw(view, w, h, dpr);
   }
