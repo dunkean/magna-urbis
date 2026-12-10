@@ -76,6 +76,12 @@ The optional `group` field selects a specialised plan for `fort`, `monastery`, `
 `trading_post`. The same plans can be selected in the studio under **Settlement form**. Both the
 preview and the studio use the same group, population and terrain inputs.
 
+A fort builds a garrison around a castle and a separate fortified bailey. Monastic settlements
+reserve central land for the abbey and its dependencies. The caravanserai group uses an isolated
+complex below 40 people and adds a hamlet or village around it at higher populations. The studio
+also offers a coaching-inn settlement for villages centred on a roadside inn. Trading posts
+reserve a central hall and adapt the surroundings to coastal or inland geography.
+
 ## Runtime and validation
 
 Ordinary FMG iframes use single-thread WASM. Magna Urbis serves its isolation headers through
