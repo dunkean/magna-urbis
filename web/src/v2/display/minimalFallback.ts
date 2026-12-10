@@ -45,7 +45,7 @@ function createFallbackSurface(host: HTMLElement) {
   };
 }
 
-const styles = { contour: { stroke: '#8f8a73' }, sea: { fill: '#99c4d2' }, water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, building: { stroke: '#58504b' } } satisfies Record<string, { fill?: string; stroke?: string }>;
+const styles = { contour: { stroke: '#8f8a73' }, sea: { fill: '#99c4d2' }, water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, building: { stroke: '#58504b' }, wall: { stroke: '#49463a' } } satisfies Record<string, { fill?: string; stroke?: string }>;
 type Ink = keyof typeof styles;
 const inks = Object.keys(styles) as Ink[];
 
@@ -63,7 +63,7 @@ export class MinimalFallback {
   private scene?: RenderScene;
   private ground?: ResolvedAppearance['ground'];
   private colors = { paper: '#e2e8d6', sea: styles.sea.fill, water: styles.water.fill, roof: '', contour: styles.contour.stroke };
-  private paths: Record<Ink, Path2D> = { contour: new Path2D(), sea: new Path2D(), water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D() };
+  private paths: Record<Ink, Path2D> = { contour: new Path2D(), sea: new Path2D(), water: new Path2D(), river: new Path2D(), road: new Path2D(), building: new Path2D(), wall: new Path2D() };
   private groundWash?: HTMLCanvasElement;
   private readonly waters: Record<'river' | 'water' | 'sea', Path2D[]> = { river: [], water: [], sea: [] };
   private readonly roofColors = new Map<string, Path2D>();
@@ -106,7 +106,7 @@ export class MinimalFallback {
     for (const key of inks) this.paths[key] = new Path2D();
     for (const { layer, points, holes, closed } of features) {
       const [base, color] = layer.split('#');
-      const ink = base === 'contour' || base === 'sea' || base === 'water' || base === 'river' ? base : /^(major|minor|path|streetMajor|streetMinor)$/.test(base) ? 'road' : base === 'building' || base === 'landmark' ? 'building' : undefined;
+      const ink = base === 'contour' || base === 'sea' || base === 'water' || base === 'river' || base === 'wall' ? base : /^(major|minor|path|streetMajor|streetMinor)$/.test(base) ? 'road' : base === 'building' || base === 'landmark' ? 'building' : undefined;
       if (!ink) continue;
       const water = ink === 'river' || ink === 'water' || ink === 'sea';
       const path = water ? new Path2D() : this.paths[ink];
@@ -159,6 +159,9 @@ export class MinimalFallback {
       }
       ctx.strokeStyle = styles.building.stroke;
       ctx.stroke(this.paths.building);
+      ctx.lineWidth = Math.max(2 / scale, 2);
+      ctx.strokeStyle = styles.wall.stroke;
+      ctx.stroke(this.paths.wall);
       ctx.restore();
       ctx.font = '12px system-ui, sans-serif';
       ctx.textAlign = 'center';
