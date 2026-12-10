@@ -351,6 +351,12 @@ pub(super) fn eligible_memo(
     pr: &UrbanProgramme,
     memo: &mut Memo,
 ) -> bool {
+    if layout.blocks.get(p.block).and_then(|b| crate::urban::kinds::precinct::role(&b.kind)) == Some(d.role.as_str())
+        && let Some(res) = memo.reservation(pr, p.block).filter(|r| r.demand_id == d.id)
+    {
+        // The precinct's buildings were admitted individually on this terrain.
+        return crate::urban::geometry::difference(&res.shape, &p.shape).iter().map(area).sum::<f64>() <= 0.01;
+    }
     // `camps::supported` holds for any town that is not a camp (or isolated).
     if matches!(d.function.as_str(), "collective" | "warehouse" | "workshop")
         && memo.camp(layout, pr)

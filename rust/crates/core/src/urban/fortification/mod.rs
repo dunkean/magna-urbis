@@ -115,6 +115,24 @@ pub(super) use trace::{
 };
 pub(super) use water::{audit_layout as water_audit, kept_fronts, over_inlets, parted_by_water, walled_on_water, water_fronts};
 
+/// A defensible precinct with an existing gate and approach, independent of town walls.
+pub(super) fn defend_precinct(e: &mut super::Enclosure, layout: &mut super::Layout, pop: u32, surface: super::Surface<'_>, rng: &crate::rng::Rng) {
+    let cfg = layout.config.as_ref().cloned().unwrap_or_default();
+    let shape = super::Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] };
+    let (relief, _) = terrain(&[shape], surface);
+    let inputs = Inputs { culture: &layout.culture, pop, period: &cfg.programme.period, state: &cfg.programme.state, archetype: "spur", forced: &cfg.fortification_style, relief };
+    let mut style = resolve("wall", &inputs, rng, &mut layout.warnings);
+    style.options(&cfg);
+    style.attached = 0.0;
+    if style.kind == "wall" {
+        style.tower_spacing = Some([27.0, 40.0]);
+        style.tower_height = style.tower_height.max(10.0);
+    }
+    e.edit_key = trace_key(&e.purpose, &e.path);
+    let predicted = Predicted { widths: [9.0, 8.0, 5.0, 3.5, 3.0], arterial: 1, dwelling: [5.0; 2] };
+    build(e, e.gates.len(), &[], &layout.streets, surface, &style, pop, &predicted, rng);
+}
+
 #[cfg(test)]
 mod reserve_tests;
 #[cfg(test)]

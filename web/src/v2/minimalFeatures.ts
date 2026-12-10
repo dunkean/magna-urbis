@@ -1,5 +1,6 @@
 import type { World, UrbanLayer } from '../gen/types';
 import { offsetRibbon } from '../gen/core/geom';
+import { openRing } from '../gen/urban/camps/kit';
 import type { Shape, Street } from '../../../rust/bridge/urban';
 import type { RenderScene } from './renderScene';
 import { minimalWaterPolygons, type MinimalFeature } from '../render/flatMapGeometry';
@@ -33,7 +34,15 @@ export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities'
         if (showsStreet && !showsStreet(street)) continue;
         for (let i = 1; i < street.path.length; i++) yield { layer: street.rank <= 1 ? 'streetMajor' : 'streetMinor', points: [street.path[i - 1], street.path[i]] };
       }
-      for (const wall of layout.enclosures ?? []) yield { layer: 'wall', points: wall.path, closed: true };
+      for (const wall of layout.enclosures ?? []) {
+        if (layout.programme?.context.template === 'garrison_fort' && wall.purpose === 'castle' && wall.path.length > 3) {
+          const ring = wall.path.slice(0, -1);
+          const gates = wall.gates.map((p, i) => ({ p, width: wall.gatehouses?.find(g => g.gate === i)?.passage_width_m ?? 5 }));
+          for (const points of openRing(ring, gates)) yield { layer: 'wall', points, closed: !gates.length };
+          for (const tower of wall.towers_detail ?? []) yield polygon('wall-work', tower.footprint);
+          for (const gate of wall.gatehouses ?? []) for (const mass of gate.masses ?? []) yield polygon('wall-work', mass);
+        } else yield { layer: 'wall', points: wall.path, closed: true };
+      }
       for (const waterway of layout.structure?.waterways ?? []) {
         yield polygon('water', waterway.shape);
         for (const bridge of waterway.crossings) yield polygon('bridge', bridge);

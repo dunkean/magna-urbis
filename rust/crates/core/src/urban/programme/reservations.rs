@@ -176,8 +176,23 @@ pub(super) fn reserve_blocks(
         "fantasy" => "fantasy_mix",
         _ => "historical_inspired",
     };
+    let precincts: std::collections::BTreeMap<_, _> = layout.blocks.iter().enumerate()
+        .filter_map(|(i, b)| crate::urban::kinds::precinct::role(&b.kind).map(|role| (role.to_string(), i))).collect();
     for di in reservation_order {
         let d = &mut demands[di];
+        if let Some(&bi) = precincts.get(&d.role).filter(|i| !used.contains(i)) {
+            let block = &layout.blocks[bi];
+            let contact = block_contacts[bi].iter().max_by(|a, b| a.length.total_cmp(&b.length));
+            let street = contact.map(|c| c.street).or_else(|| layout.streets.iter().enumerate().filter_map(|(i, s)| {
+                s.path.windows(2).map(|w| crate::urban::geometry::distance(centroids[bi], w[0], w[1]).0).min_by(f64::total_cmp).map(|dist| (i, dist))
+            }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
+            if let Some(street) = street {
+                used.insert(bi);
+                reservations.push(Reservation { id: format!("{}/reserve/{}/{}", layout.key, d.function, bi), demand_id: d.id.clone(), block: bi,
+                    shape: block.shape.clone(), street, frontage: contact.map_or(0.0, |c| c.length) });
+                continue;
+            }
+        }
         if d.requires.iter().any(|r| r == "navigableAccess") && !navigable {
             d.reasons
                 .push("No measured navigable quay frontage; a declaration or water proximity is insufficient".into());

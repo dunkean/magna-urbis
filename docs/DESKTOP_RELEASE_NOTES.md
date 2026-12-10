@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Garrison forts have a central castle, an irregular curtain with towers and a gatehouse, and a bailey with distinct garrison buildings. Monastic, caravanserai, coaching inn and market settlements are built around a prominent complex at both hamlet and village sizes.
+
 - Choose garrison forts, castle and monastery villages, caravanserais, and specialised hamlets in the settlement form selector. FMG previews use the matching plan when the burg includes its group.
 
 - Town walls remain visible in the simplified Canvas 2D map.

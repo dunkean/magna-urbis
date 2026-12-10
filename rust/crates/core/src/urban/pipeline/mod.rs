@@ -166,7 +166,7 @@ fn settle_neighbours(town: &Town<'_>, mut layout: Layout) -> Layout {
         neighbours::settle(town.seed, &mut baseline, town.site, town.surface);
         edits::quarter_baseline::retain(&mut layout, baseline);
     }
-    kinds::finish_garrison(&mut layout);
+    kinds::finish_garrison(&mut layout, &town.key_seed, town.surface);
     layout.claim = neighbours::claim(&layout);
     layout
 }

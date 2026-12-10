@@ -33,8 +33,10 @@ fn settlement_variants_keep_their_programme_and_population() {
         ("garrison-fort", "european-organic", 980, "single", "craft.activity"),
         ("monastic-village", "european-organic", 710, "nucleated-village", "worship.monastery"),
         ("caravanserai", "ksar-oasis", 70, "single", "craft.activity"),
-        ("caravan-hamlet", "ksar-oasis", 790, "nucleated-village", "commerce.caravanserai"),
-        ("market-village", "european-organic", 755, "nucleated-village", "commerce.market"),
+        ("caravan-village", "ksar-oasis", 790, "nucleated-village", "commerce.caravanserai"),
+        ("caravan-hamlet", "european-organic", 70, "hamlet", "commerce.inn"),
+        ("monastic-village", "european-organic", 80, "hamlet", "worship.monastery"),
+        ("market-village", "european-organic", 755, "nucleated-village", "commerce.market.hall"),
     ] {
         let cfg = LayoutConfig { settlement_form: form.into(), ..LayoutConfig::default() };
         let (layout, partitions) = run(culture, population, &cfg);
@@ -43,8 +45,13 @@ fn settlement_variants_keep_their_programme_and_population() {
         assert!(roles.iter().any(|role| role == landmark), "{form}: missing {landmark} in {roles:?}; warnings {:?}; unmet {:?}", layout.warnings,
             partitions.programme.as_ref().unwrap().demands.iter().filter(|d| d.role == landmark).map(|d| (&d.reasons, d.parcel_capacity)).collect::<Vec<_>>());
         if form == "garrison-fort" {
-            assert!(layout.enclosures.iter().any(|e| e.purpose == "castle" && e.path.first() == e.path.last()));
+            let wall = layout.enclosures.iter().find(|e| e.purpose == "castle").expect("garrison circuit");
+            assert!(wall.path.len() > 5 && wall.path.first() == wall.path.last());
+            assert!(!wall.towers_detail.is_empty() && !wall.gatehouses.is_empty());
             assert!(partitions.programme.as_ref().unwrap().allocations.iter().all(|a| a.households == 0.0));
+        } else if kind != "single" {
+            let block = layout.blocks.iter().position(|b| super::precinct::role(&b.kind) == Some(landmark)).expect("landmark precinct");
+            assert!(super::precinct::buildings(&layout, block, &layout.blocks[block].shape, "matrix").len() >= 3);
         }
     }
 }

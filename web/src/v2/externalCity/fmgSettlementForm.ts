@@ -40,7 +40,7 @@ export function fmgGroupVariant(group: string | undefined, population: number, p
     case 'monastery':
       return 'monastic-village';
     case 'caravanserai':
-      return population < 150 ? 'caravanserai' : 'caravan-hamlet';
+      return population < 40 ? 'caravanserai' : 'caravan-village';
     case 'trading_post':
       return port ? 'landing-hamlet' : 'market-village';
   }

@@ -67,6 +67,7 @@ export class MinimalFallback {
   private groundWash?: HTMLCanvasElement;
   private readonly waters: Record<'river' | 'water' | 'sea', Path2D[]> = { river: [], water: [], sea: [] };
   private readonly roofColors = new Map<string, Path2D>();
+  private readonly wallWorks: Path2D[] = [];
 
   constructor(host: HTMLElement) {
     this.surface = createFallbackSurface(host);
@@ -102,9 +103,17 @@ export class MinimalFallback {
     this.size = size;
     this.places = places;
     this.roofColors.clear();
+    this.wallWorks.length = 0;
     this.waters.river = []; this.waters.water = []; this.waters.sea = [];
     for (const key of inks) this.paths[key] = new Path2D();
     for (const { layer, points, holes, closed } of features) {
+      if (layer === 'wall-work') {
+        const path = new Path2D();
+        trace(path, points, true);
+        for (const hole of holes ?? []) trace(path, hole, true);
+        this.wallWorks.push(path);
+        continue;
+      }
       const [base, color] = layer.split('#');
       const ink = base === 'contour' || base === 'sea' || base === 'water' || base === 'river' || base === 'wall' ? base : /^(major|minor|path|streetMajor|streetMinor)$/.test(base) ? 'road' : base === 'building' || base === 'landmark' ? 'building' : undefined;
       if (!ink) continue;
@@ -162,6 +171,12 @@ export class MinimalFallback {
       ctx.lineWidth = Math.max(2 / scale, 2);
       ctx.strokeStyle = styles.wall.stroke;
       ctx.stroke(this.paths.wall);
+      ctx.lineWidth = 1 / scale;
+      ctx.fillStyle = '#d1c5a8';
+      for (const path of this.wallWorks) {
+        ctx.fill(path, 'evenodd');
+        ctx.stroke(path);
+      }
       ctx.restore();
       ctx.font = '12px system-ui, sans-serif';
       ctx.textAlign = 'center';

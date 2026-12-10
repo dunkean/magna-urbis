@@ -54,8 +54,9 @@ describe('FMG settlement forms', () => {
   it.each([
     ['fort', 980, false, 'garrison-fort'],
     ['monastery', 710, false, 'monastic-village'],
-    ['caravanserai', 80, false, 'caravanserai'],
-    ['caravanserai', 790, false, 'caravan-hamlet'],
+    ['caravanserai', 35, false, 'caravanserai'],
+    ['caravanserai', 80, false, 'caravan-village'],
+    ['caravanserai', 790, false, 'caravan-village'],
     ['trading_post', 755, false, 'market-village'],
     ['trading_post', 755, true, 'landing-hamlet'],
   ] as const)('maps %s (%i, port %s) to %s in the shared recipe', (group, population, port, expected) => {

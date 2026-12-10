@@ -388,7 +388,10 @@ pub(super) use small_layout::lay_out;
 mod isolated_sites;
 use isolated_sites::homestead;
 mod variants;
-pub(in crate::urban) use variants::{finish_garrison, is_variant};
+mod fort;
+pub(in crate::urban) use fort::{Fort, finish as finish_garrison};
+pub(in crate::urban) mod precinct;
+pub(in crate::urban) use variants::is_variant;
 mod camps;
 use camps::camp;
 /// A large nomad camp grown past one ring (`campGrowth`): one tent piece per

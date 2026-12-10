@@ -96,6 +96,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     // Roofs in their culture's colours (`building#rrggbb`), one batch per colour; landmarks keep their darker outline.
     ...(buildings ? roofBatches : []),
     { layers: buildings ? ['wall'] : [], stroke: PLAN_INK.wall, width: 3 },
+    { layers: buildings ? ['wall-work'] : [], fill: PLAN_INK.landmark, stroke: PLAN_INK.wall, width: 1.15 },
     { layers: plan.districts ? ['quarter'] : [], stroke: PLAN_INK.parcel, width: 0.8 },
     { layers: roads ? ['bridge'] : [], fill: PLAN_INK.bridge, stroke: PLAN_INK.bridgeEdge, width: 0.6 },
   ];
@@ -118,7 +119,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
         if (!batch?.length) continue;
         // Separate water polygons overlap at confluences. Even-odd applies only
         // within one polygon's rings; applying it across rivers cuts dry holes.
-        const groups = ['river', 'water', 'sea'].includes(key) ? batch.map(feature => [feature]) : [batch];
+        const groups = ['river', 'water', 'sea', 'wall-work'].includes(key) ? batch.map(feature => [feature]) : [batch];
         for (const group of groups) {
           ctx.beginPath();
           for (const { points, holes, closed } of group) {

@@ -94,6 +94,9 @@ fn preview_site(
         let pr = partition.programme.as_ref().ok_or("Retained programme missing")?;
         let allocation = pr.allocations.get(site.allocation).ok_or("Retained allocation missing")?;
         let parcel = partition.parcels.get(site.parcel).ok_or("Retained parcel missing")?;
+        if layout.blocks.get(parcel.block).and_then(|b| crate::urban::kinds::precinct::role(&b.kind)) == Some(allocation.role.as_str()) {
+            return Ok((!check_only).then(|| parcel.id.clone()));
+        }
         if parcel.family == "shanty" {
             return Ok((!check_only).then(|| parcel.id.clone()));
         }

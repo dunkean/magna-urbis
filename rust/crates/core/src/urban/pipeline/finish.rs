@@ -43,6 +43,7 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     }
     laps.lap("deep_blocks");
     fortification::trace_gates("deep_blocks", &layout);
+    kinds::precinct::place(layout, &town.original.settlement_form, site.population, surface);
     access::summarize(layout, config);
     laps.lap("access.summarize");
     fortification::trace_gates("access.summarize", &layout);

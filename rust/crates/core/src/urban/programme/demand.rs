@@ -185,6 +185,7 @@ pub(super) fn initial_demands(
             .map(|(role, auto)| CountOutcome { requested: context.counts.get(&role).copied(), role, auto, placed: 0 })
             .collect();
         let force = context.count_mode == "force";
+        let precincts: std::collections::BTreeSet<_> = layout.blocks.iter().filter_map(|b| crate::urban::kinds::precinct::role(&b.kind)).collect();
         needs.sort_by_key(|s| !s.entry.landmark);
         for need in needs {
             let e = &need.entry;
@@ -227,9 +228,10 @@ pub(super) fn initial_demands(
             d.role = e.role.clone();
             d.sites = need.sites;
             d.site = e.site.clone();
-            d.landmark = e.landmark;
+            let precinct = precincts.contains(e.role.as_str());
+            d.landmark = e.landmark || precinct;
             d.district = e.district.clone();
-            d.placement = if roles::reserves_block(e) {
+            d.placement = if precinct || roles::reserves_block(e) {
                 "block"
             } else {
                 "parcel"

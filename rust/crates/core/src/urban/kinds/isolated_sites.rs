@@ -26,14 +26,16 @@ fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles:
     let template = cfg.programme.template.as_str();
     let culture = culture(site, cfg);
     let bank = act::site_wants_water(template).then(|| bank(&surface, origin, MILL_REACH)).flatten();
+    let garrison = template == act::GARRISON_FORT;
+    let clearance = if garrison { (f64::from(site.population.max(60)) / 900.0).sqrt().clamp(0.55, 2.4) * 82.0 + 8.0 } else { 55.0 };
     let mut c = bank.map_or(origin, |(q, inland)| at(q, inland, 36.0));
     // Clear of the road (a site on the road itself steps aside, across it).
     if bank.is_none()
         && let Some(n) = near
-        && dist(c, n.point) < 55.0
+        && dist(c, n.point) < clearance
     {
         let away = if dist(c, n.point) > 0.5 { unit(n.point, c) } else { perp(n.tangent) };
-        c = at(c, away, 55.0 - dist(c, n.point));
+        c = at(c, away, clearance - dist(c, n.point));
     }
     let toward = bank.map_or_else(|| near.as_ref().map_or(Point { x: 0.0, y: 1.0 }, |n| unit(c, n.point)), |(_, inland)| inland);
     let u = perp(toward);
@@ -44,7 +46,8 @@ fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles:
     }
     // Oriented rectangle over the yard, a margin round it.
     let (mut s0, mut s1, mut t0, mut t1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-    for p in yard.iter().flat_map(|b| &b.ring) {
+    let curtain = if garrison { Fort::new(&site.key, c, u.y.atan2(u.x), site.population, &surface).perimeter() } else { vec![] };
+    for p in yard.iter().flat_map(|b| &b.ring).chain(&curtain) {
         let (s, t) = ((p.x - c.x) * u.x + (p.y - c.y) * u.y, (p.x - c.x) * v.x + (p.y - c.y) * v.y);
         (s0, s1, t0, t1) = (s0.min(s), s1.max(s), t0.min(t), t1.max(t));
     }
@@ -94,7 +97,7 @@ fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles:
     };
     // Every body of the yard stands on its plot: a road or a bank cutting the plot through
     // a building refuses this centre (the next one round the site is tried).
-    if !yard.iter().all(|b| b.ring.iter().all(|&p| g::contains(&plot, p))) {
+    if !yard.iter().all(|b| b.ring.iter().all(|&p| g::contains(&plot, p))) || !curtain.iter().all(|p| g::contains(&plot, *p)) {
         return None;
     }
     let mut blocks = vec![(plot.clone(), "block")];
