@@ -174,6 +174,7 @@ const districts: Record<string, string> = {
   commoner: 'Residential district',
   poor: 'Poor district',
   garrison: 'Garrison district',
+  'fortified-garrison': 'Garrison fort',
   gardens: 'Garden district',
   foreign: 'Foreign district',
   craft: 'Craft district',

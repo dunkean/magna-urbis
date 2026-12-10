@@ -156,14 +156,24 @@ pub(super) fn lay_out(
 /// The town's lots against its neighbours' land (`neighbours::settle`), on the
 /// layout and on the baseline its quarter edits keep, then its land claim.
 fn settle_neighbours(town: &Town<'_>, mut layout: Layout) -> Layout {
-    let baseline = if !town.site.neighbours.is_empty() {
+    let can_place_garrison = matches!(
+        town.kind,
+        kinds::Kind::MarketTown | kinds::Kind::WalledTown | kinds::Kind::City | kinds::Kind::Metropolis
+    );
+    let baseline = if can_place_garrison || !town.site.neighbours.is_empty() {
         edits::quarter_baseline::restore(&layout, &ParcelConfig::default()).map(|(layout, _)| layout)
     } else {
         None
     };
     neighbours::settle(town.seed, &mut layout, town.site, town.surface);
+    if can_place_garrison {
+        kinds::urban_garrison::finish(&mut layout, &town.key_seed, town.physical);
+    }
     if let Some(mut baseline) = baseline {
         neighbours::settle(town.seed, &mut baseline, town.site, town.surface);
+        if can_place_garrison {
+            kinds::urban_garrison::finish(&mut baseline, &town.key_seed, town.physical);
+        }
         edits::quarter_baseline::retain(&mut layout, baseline);
     }
     kinds::finish_garrison(&mut layout, &town.key_seed, town.surface);

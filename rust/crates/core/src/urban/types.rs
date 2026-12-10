@@ -44,6 +44,9 @@ pub struct Enclosure {
     pub style: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub purpose: String,
+    /// The retained plan of a city garrison inside a reserved block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub urban_garrison: Option<GarrisonSite>,
     /// `timber|timber-earth|thorn|stone|brick|rammed-earth|earth-stone`.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub material: String,
@@ -74,6 +77,16 @@ pub struct Enclosure {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reserve: Vec<Shape>,
 }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GarrisonSite {
+    pub entry: Point,
+    pub angle: f64,
+    pub population: u32,
+    pub culture: String,
+    pub seed: String,
+    pub compact: bool,
+}
+
 pub(super) fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }

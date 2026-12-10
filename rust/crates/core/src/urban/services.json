@@ -450,7 +450,7 @@
       "storage.granary": "Cache ou grenier sur poteaux", "craft.workshop": "Séchoir et atelier", "open.plaza": "Place des rassemblements" }, "insular": {"elite.palace": "Kraton (palais)", "commerce.market": "Pasar (marché)", "worship.temple.major": "Candi (grand temple)", "worship.shrine": "Pura de quartier", "civic.hall": "Pendopo (pavillon d’assemblée)", "commerce.inn": "Pesanggrahan (relais)", "civic.bathhouse": "Petirtaan (bassin sacré)", "storage.granary": "Lumbung (grenier)", "dwelling.compound": "Pekarangan (enclos familial)", "craft.dyer": "Atelier de batik", "commerce.tavern": "Warung"} },
   "districtLabels": {
     "civic": "Quartier civique", "market": "Quartier du marché", "religious": "Quartier religieux", "port": "Quartier du port", "elite": "Quartier patricien",
-    "commoner": "Quartier populaire", "poor": "Faubourg pauvre", "garrison": "Quartier de la garnison", "gardens": "Quartier des jardins", "foreign": "Quartier étranger",
+    "commoner": "Quartier populaire", "poor": "Faubourg pauvre", "garrison": "Quartier de la garnison", "fortified-garrison": "Fort de garnison", "gardens": "Quartier des jardins", "foreign": "Quartier étranger",
     "craft": "Quartier artisanal", "craft:tanners": "Quartier des tanneurs", "craft:smiths": "Quartier des forgerons", "craft:weavers": "Quartier des tisserands",
     "craft:dyers": "Quartier des teinturiers", "craft:knappers": "Quartier des tailleurs d’obsidienne", "craft:fullers": "Quartier des foulons", "craft:potters": "Quartier des potiers"
   },

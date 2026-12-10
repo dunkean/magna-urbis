@@ -35,7 +35,8 @@ export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities'
         for (let i = 1; i < street.path.length; i++) yield { layer: street.rank <= 1 ? 'streetMajor' : 'streetMinor', points: [street.path[i - 1], street.path[i]] };
       }
       for (const wall of layout.enclosures ?? []) {
-        if (layout.programme?.context.template === 'garrison_fort' && wall.purpose === 'castle' && wall.path.length > 3) {
+        const garrison = wall.purpose === 'urban-garrison' || (wall.purpose === 'castle' && layout.programme?.context.template === 'garrison_fort');
+        if (garrison && wall.path.length > 3) {
           const ring = wall.path.slice(0, -1);
           const gates = wall.gates.map((p, i) => ({ p, width: wall.gatehouses?.find(g => g.gate === i)?.passage_width_m ?? 5 }));
           for (const points of openRing(ring, gates)) yield { layer: 'wall', points, closed: !gates.length };

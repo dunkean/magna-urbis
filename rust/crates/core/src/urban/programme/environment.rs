@@ -249,7 +249,7 @@ mod tests {
 pub(super) fn profile_pack(layout: &Layout, block: usize, _function: &str, _period: &str) -> String {
     crate::urban::culture::architecture_pack(block_culture(layout,block)).unwrap_or_default().into()
 }
-pub(super) fn block_culture(layout: &Layout, index: usize) -> &str {
+pub(in crate::urban) fn block_culture(layout: &Layout, index: usize) -> &str {
     layout
         .blocks
         .get(index)

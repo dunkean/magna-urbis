@@ -120,10 +120,17 @@ pub(super) fn defend_precinct(e: &mut super::Enclosure, layout: &mut super::Layo
     let cfg = layout.config.as_ref().cloned().unwrap_or_default();
     let shape = super::Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] };
     let (relief, _) = terrain(&[shape], surface);
-    let inputs = Inputs { culture: &layout.culture, pop, period: &cfg.programme.period, state: &cfg.programme.state, archetype: "spur", forced: &cfg.fortification_style, relief };
+    let city = e.urban_garrison.as_ref();
+    let culture = city.map_or(layout.culture.as_str(), |site| site.culture.as_str());
+    let inputs = Inputs { culture, pop, period: &cfg.programme.period, state: &cfg.programme.state, archetype: "spur", forced: &cfg.fortification_style, relief };
     let mut style = resolve("wall", &inputs, rng, &mut layout.warnings);
     style.options(&cfg);
     style.attached = 0.0;
+    if city.is_some() {
+        style.ditch = "none".into();
+        style.ditch_p = 0.0;
+        style.outworks.clear();
+    }
     if style.kind == "wall" {
         let garrison = (f64::from(pop) / 1_000.0).sqrt().clamp(0.25, 1.65);
         if cfg.wall_tower_spacing.is_none() {

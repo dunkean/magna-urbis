@@ -802,7 +802,11 @@ impl BuildingSiteIndex {
         // axis kept by kinds.rs), one part per building, each with its archetype massing.
         let mut activity_massing: Option<Vec<Value>> = None;
         let mut activity_step = None;
-        let yard = if pr.context.intent == "activity" {
+        let urban_garrison = super::super::kinds::urban_garrison::site(layout, parcel.block);
+        let yard = if let Some(site) = urban_garrison {
+            parts.clear();
+            super::super::kinds::urban_garrison::buildings(site, &lot, surface)
+        } else if pr.context.intent == "activity" {
             super::super::activities::retained_yard(layout, &pr.context.template, parcel.block, &lot, &surface)
         } else if layout.blocks.get(parcel.block).and_then(|b| crate::urban::kinds::precinct::role(&b.kind)) == Some(role.as_str()) {
             crate::urban::kinds::precinct::buildings(layout, parcel.block, &lot, &site_seed)
@@ -811,11 +815,12 @@ impl BuildingSiteIndex {
             activity_step = Some(super::super::activities::yard_step(&yard, &surface));
             parts = yard.iter().map(|b| (super::super::Shape { outer: b.ring.clone(), holes: vec![] }, "building")).collect();
             activity_massing = Some(yard.iter().flat_map(|b| b.massing.as_array().cloned().unwrap_or_default()).collect());
-            if matches!(pr.context.template.as_str(), crate::urban::activities::GARRISON_FORT | crate::urban::activities::CARAVAN_PRECINCT) {
+            let template = if urban_garrison.is_some() { crate::urban::activities::GARRISON_FORT } else { pr.context.template.as_str() };
+            if matches!(template, crate::urban::activities::GARRISON_FORT | crate::urban::activities::CARAVAN_PRECINCT) {
                 programme["landmark"] = json!(true);
             }
             programme["activity"] = json!({
-                "template": pr.context.template,
+                "template": template,
                 "archetypes": yard.iter().map(|b| &b.archetype).collect::<Vec<_>>(),
                 "forms": yard.iter().map(|b| &b.look).collect::<Vec<_>>(),
             });

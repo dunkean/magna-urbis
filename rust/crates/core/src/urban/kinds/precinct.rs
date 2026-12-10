@@ -14,6 +14,10 @@ pub(in crate::urban) fn role(kind: &str) -> Option<&str> {
     kind.strip_prefix(PREFIX)
 }
 
+pub(in crate::urban) fn mark(block: &mut Block, role: &str) {
+    block.kind = format!("{PREFIX}{role}");
+}
+
 fn dimension(role: &str, pop: u32) -> (f64, f64) {
     let scale = (0.76 + (f64::from(pop) / 1400.0).sqrt() * 0.4).clamp(0.8, 1.4);
     let (w, d) = match role {

@@ -843,6 +843,7 @@ export const engineRuntimeTemplates: readonly (readonly [string, string])[] = [
   ["{count} îlots laissés libres — aucune façade sur rue", "{count} blocks left open — no street frontage"],
   ["{count} quartiers rendus à la campagne — aucun accès routier", "{count} quarters released — no road access"],
   ["Rôle du quartier {key} écarté — quartier introuvable", "Quarter {key} role override skipped — quarter missing"],
+  ["Aucun îlot constructible desservi par une rue ne peut accueillir de fort de garnison dans le quartier {quarter}", "No buildable block with a street frontage can fit a garrison fort in quarter {quarter}"],
   ["Quais hors du district portuaire — {outside}/{total} m", "Quays outside port district — {outside}/{total} m"],
   ["Logement {percent} % — site pentu", "Housing {percent} % — steep site"],
   ["Source inutilisée — aucun site accessible à {reach} m", "Spring unused — no accessible site within {reach} m"],

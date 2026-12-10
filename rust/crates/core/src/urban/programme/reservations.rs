@@ -13,6 +13,33 @@ use super::{BlockEnvironment, Demand, ProgrammeContext, Reservation, camps, dist
 /// cemeteries.
 const PLAN_OPEN: f64 = 0.03;
 
+/// A quarter edit creates one precinct on an admitted cadastral block. Its
+/// buildings supply the useful area rather than a residential envelope.
+pub(in crate::urban) fn reserve_urban_garrison(
+    layout: &mut Layout, block: usize, street: usize, population: u32, built_area: f64,
+) {
+    let pr = layout.programme.as_mut().expect("programme finished");
+    let mut need = super::demand::demand(
+        &layout.key, "collective", built_area, false,
+        format!("Garrison of {population} in explicitly fortified quarter {}", layout.blocks[block].quarter),
+    );
+    need.id = format!("{}/demand/urban-garrison/{block}", layout.key);
+    need.role = "defence.fort".into();
+    need.sites = 1;
+    need.landmark = true;
+    need.placement = "block".into();
+    need.explicit = true;
+    let shape = layout.blocks[block].shape.clone();
+    if let Some(structure) = &mut layout.structure {
+        structure.metrics.reserved_area += area(&shape);
+    }
+    pr.reservations.push(Reservation {
+        id: format!("{}/reserve/collective/{block}", layout.key), demand_id: need.id.clone(),
+        block, shape, street, frontage: 0.0,
+    });
+    pr.demands.push(need);
+}
+
 /// Inscribed-square admission of a block outline (`deep_blocks`), shared
 /// across the programme probes of one quarters run.
 static SQUARES: crate::urban::probe_cache::Memo<bool> = crate::urban::probe_cache::Memo::new();

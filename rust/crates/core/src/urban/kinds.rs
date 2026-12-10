@@ -390,6 +390,7 @@ use isolated_sites::homestead;
 mod variants;
 mod fort;
 pub(in crate::urban) use fort::{Fort, finish as finish_garrison};
+pub(in crate::urban) use fort::urban as urban_garrison;
 pub(in crate::urban) mod precinct;
 pub(in crate::urban) use variants::is_variant;
 mod camps;

@@ -348,6 +348,10 @@ pub(crate) fn unserved_quarters(count: usize, area: f64) -> String {
     format!("{count} quarters released — no road access")
 }
 
+pub(crate) fn garrison_no_site(quarter: usize) -> String {
+    format!("Aucun îlot constructible desservi par une rue ne peut accueillir de fort de garnison dans le quartier {}", quarter + 1)
+}
+
 pub(crate) fn quarter_role_missing(key: &str) -> String {
     log_warning_detail(format_args!(
         "The role override for quarter “{key}” was skipped because the quarter could not be found."

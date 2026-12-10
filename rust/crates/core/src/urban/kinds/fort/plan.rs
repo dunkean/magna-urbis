@@ -4,7 +4,7 @@ use super::{Point, activities, at, dist, g};
 use crate::{
     rng::Rng,
     settlements::{activities::ActivityBuilding, installations::Ground},
-    urban::{Shape, parcels::standalone},
+    urban::{Shape, parcels::standalone, roles, types::GarrisonSite},
 };
 
 pub(super) const LANE_WIDTH: f64 = 4.5;
@@ -68,6 +68,23 @@ struct Court {
     junction: Point,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tradition {
+    Japanese,
+    Kasbah,
+    Other,
+}
+
+impl Tradition {
+    fn of(culture: &str) -> Self {
+        match roles::family(culture) {
+            "japanese" => Self::Japanese,
+            "islamic" => Self::Kasbah,
+            _ => Self::Other,
+        }
+    }
+}
+
 impl Court {
     fn new(ground: Rect, parent: Option<usize>) -> Self {
         Self {
@@ -90,6 +107,7 @@ pub(in crate::urban) struct Fort {
     tower_house: bool,
     barracks_area: f64,
     population: u32,
+    tradition: Option<Tradition>,
 }
 
 impl Fort {
@@ -102,10 +120,27 @@ impl Fort {
         ground: &dyn Ground,
     ) -> Option<(Self, Yard)> {
         [false, true].into_iter().find_map(|extra_court| {
-            let fort = Self::draft(key, origin, angle, population, ground, extra_court)?;
+            let fort = Self::draft(key, origin, angle, population, ground, extra_court, None)?;
             let yard = fort.pack(culture, key, ground)?;
             Some((fort, yard))
         })
+    }
+
+    pub(super) fn urban(site: &GarrisonSite, ground: &dyn Ground) -> Option<Self> {
+        let (sin, cos) = site.angle.sin_cos();
+        let v = point(-sin, cos);
+        let mut fort = Self::draft(
+            &site.seed,
+            at(site.entry, v, 24.0),
+            site.angle,
+            site.population,
+            ground,
+            false,
+            Some((Tradition::of(&site.culture), site.compact)),
+        )?;
+        let gate = fort.lanes[0][0];
+        fort.origin = at(at(site.entry, fort.u, -gate.x), v, -gate.y);
+        Some(fort)
     }
 
     fn draft(
@@ -115,6 +150,7 @@ impl Fort {
         population: u32,
         ground: &dyn Ground,
         extra_court: bool,
+        urban: Option<(Tradition, bool)>,
     ) -> Option<Self> {
         let (sin, cos) = angle.sin_cos();
         let (u, v) = (point(cos, sin), point(-sin, cos));
@@ -124,8 +160,13 @@ impl Fort {
         let mut rng = Rng::new(key).fork("garrison-plan");
         let people = population.clamp(24, 6_000);
         let scale = f64::from(people).sqrt();
-        let width = (59.0 + 1.65 * scale) * rng.range(0.90, 1.12);
-        let depth = (55.0 + 1.05 * scale) * rng.range(0.88, 1.12);
+        let (base_width, base_depth) = match urban {
+            Some((_, true)) => (30.0 + 0.85 * scale, 29.0 + 0.8 * scale),
+            Some(_) => (35.0 + 1.10 * scale, 33.0 + 0.97 * scale),
+            None => (59.0 + 1.65 * scale, 55.0 + 1.05 * scale),
+        };
+        let width = base_width * rng.range(0.90, 1.12);
+        let depth = base_depth * rng.range(0.88, 1.12);
         let high = |x, y| ground.height_at(world(point(x, y)));
         let across = high(34.0, 25.0) - high(-34.0, 25.0);
         let rise = high(0.0, 55.0) - high(0.0, -45.0);
@@ -136,9 +177,20 @@ impl Fort {
         } else {
             1.0
         };
-        let terraced = rng.chance(if rise > 12.0 { 0.72 } else { 0.22 });
-        let winged = !terraced && rng.chance(0.48);
-        let compact = !terraced && !winged && people < 1_300 && rng.chance(0.65);
+        let (terraced, winged, compact) = match urban {
+            Some((_, true)) => (false, false, true),
+            Some((Tradition::Japanese, false)) => (true, false, false),
+            Some((Tradition::Kasbah, false)) => {
+                let compact = rng.chance(0.62);
+                (false, !compact, compact)
+            }
+            _ => {
+                let terraced = rng.chance(if rise > 12.0 { 0.72 } else { 0.22 });
+                let winged = !terraced && rng.chance(0.48);
+                let compact = !terraced && !winged && people < 1_300 && rng.chance(0.65);
+                (terraced, winged, compact)
+            }
+        };
         // A single ward holds the command buildings and the barracks itself.
         let room = if compact { 1.0 + scale * 0.005 } else { 1.0 };
         let first = Rect::new(
@@ -160,9 +212,14 @@ impl Fort {
             0
         } else {
             let parent = courts.len() - 1;
+            let (min_width, min_depth) = if urban.is_some() {
+                (33.0, 33.0)
+            } else {
+                (53.0, 54.0)
+            };
             let command = courts[parent].ground.behind(
-                (width * if terraced { 0.58 } else { 0.72 }).max(53.0),
-                (depth * 0.68).max(54.0),
+                (width * if terraced { 0.58 } else { 0.72 }).max(min_width),
+                (depth * 0.68).max(min_depth),
                 side * width * (if terraced { -0.22 } else { 0.19 }),
             );
             courts.push(Court::new(command, Some(parent)));
@@ -180,28 +237,75 @@ impl Fort {
         }
 
         let ward = courts[command].ground;
-        let tower_house = people < 180 || (terraced && rng.chance(0.30));
-        let keep_width = (32.0 + scale * 0.48).min(ward.width - 18.0);
-        let keep_depth = (26.0 + scale * 0.38).min(ward.depth - 23.0);
-        let castle = Rect::new(
-            ward.centre.x
-                + side * (ward.width - keep_width - 16.0).max(0.0) * rng.range(0.18, 0.43),
-            ward.centre.y + (ward.depth - keep_depth) * 0.5 - 8.0,
-            keep_width,
-            keep_depth,
-        );
-        if !compact {
-            courts[command].junction =
-                point(castle.centre.x, castle.centre.y - castle.depth * 0.5 - 6.0);
+        let (tower_house, keep_width, keep_depth) = if let Some((tradition, tight)) = urban {
+            let (base_width, base_depth) = if tight { (15.0, 15.0) } else { (20.0, 21.0) };
+            (
+                tradition == Tradition::Other && tight && people < 95,
+                (base_width + scale * 0.34).min(ward.width - 12.0),
+                (base_depth + scale * 0.27).min(ward.depth - 12.0),
+            )
         } else {
-            courts[0].junction.y =
-                (castle.centre.y - castle.depth * 0.5 - 15.0).min(first.centre.y - 4.0);
+            (
+                people < 180 || (terraced && rng.chance(0.30)),
+                (32.0 + scale * 0.48).min(ward.width - 18.0),
+                (26.0 + scale * 0.38).min(ward.depth - 23.0),
+            )
+        };
+        let urban_compact = urban.is_some() && compact;
+        let castle = if urban_compact {
+            // A corner command post leaves an uninterrupted flank for
+            // barrack ranges and opens a yard between them and the entrance.
+            Rect::new(
+                ward.centre.x
+                    + side
+                        * ((ward.width - keep_width) * 0.5 - 4.5).max(0.0)
+                        * rng.range(0.80, 1.0),
+                ward.centre.y + (ward.depth - keep_depth) * 0.5 - 5.0,
+                keep_width,
+                keep_depth,
+            )
+        } else {
+            Rect::new(
+                ward.centre.x
+                    + side * (ward.width - keep_width - 16.0).max(0.0) * rng.range(0.18, 0.43),
+                ward.centre.y + (ward.depth - keep_depth) * 0.5 - 8.0,
+                keep_width,
+                keep_depth,
+            )
+        };
+        let approach_y = castle.centre.y - castle.depth * 0.5;
+        if !compact {
+            // In a narrow town ward the approach can be at the join between courts.
+            let y = approach_y - 6.0;
+            let y = if urban.is_some() {
+                y.max(ward.centre.y - ward.depth * 0.5 + 2.5)
+            } else {
+                y
+            };
+            courts[command].junction = point(castle.centre.x, y);
+        } else if urban_compact {
+            courts[0].junction.x = castle.centre.x;
+            courts[0].junction.y = (approach_y - 5.0).max(first.centre.y - first.depth * 0.5 + 7.0);
+        } else {
+            courts[0].junction.y = (approach_y - 15.0).min(first.centre.y - 4.0);
         }
+        let court_depth = if urban_compact {
+            (0.17, 0.23)
+        } else if urban.is_some() {
+            (0.18, 0.29)
+        } else {
+            (0.24, 0.39)
+        };
         let parade = Rect::new(
             courts[0].junction.x + rng.range(-0.15, 0.15) * first.width,
             courts[0].junction.y,
-            first.width * rng.range(0.36, 0.52),
-            first.depth * rng.range(0.24, 0.39),
+            first.width
+                * if urban_compact {
+                    rng.range(0.24, 0.37)
+                } else {
+                    rng.range(0.36, 0.52)
+                },
+            first.depth * rng.range(court_depth.0, court_depth.1),
         );
 
         let shapes: Vec<_> = courts.iter().map(|court| court.ground.shape(0.0)).collect();
@@ -250,6 +354,7 @@ impl Fort {
                 * Rng::new(key).fork("garrison-capacity").range(1.95, 2.45))
             .max(90.0),
             population: people,
+            tradition: urban.map(|(tradition, _)| tradition),
         })
     }
 
@@ -267,7 +372,7 @@ impl Fort {
             .map(|lane| lane.iter().map(|&p| self.world(p)).collect())
     }
 
-    fn pack(&self, culture: &str, key: &str, ground: &dyn Ground) -> Option<Yard> {
+    pub(super) fn pack(&self, culture: &str, key: &str, ground: &dyn Ground) -> Option<Yard> {
         let mut rng = Rng::new(key).fork("garrison-allocation");
         let castle = self.castle;
         let (role, width, depth, position) = if self.tower_house {
@@ -278,7 +383,12 @@ impl Fort {
                 point(castle.centre.x, castle.centre.y + 3.0),
             )
         } else {
-            ("defence.castle", castle.width, castle.depth, castle.centre)
+            let role = if self.tradition == Some(Tradition::Kasbah) {
+                "defence.kasbah"
+            } else {
+                "defence.castle"
+            };
+            (role, castle.width, castle.depth, castle.centre)
         };
         let mut castle_parts = standalone::parts(
             role,
@@ -309,25 +419,46 @@ impl Fort {
         let mut dependencies = vec![];
 
         let mut pads = vec![];
-        let long_ranges = rng.chance(0.47);
+        let long_ranges = rng.chance(match self.tradition {
+            Some(Tradition::Japanese) => 0.70,
+            Some(Tradition::Kasbah) => 0.23,
+            _ => 0.47,
+        });
         for (index, court) in self.courts.iter().enumerate() {
             // Cadences and frontage directions belong to the court. A company
             // may occupy a long range, or the same ground may carry several
             // shorter barracks facing the lane or the open yard.
-            let lengths = if long_ranges ^ (index > 0 && rng.chance(0.32)) {
-                (23.0, 34.0)
+            let long = long_ranges ^ (index > 0 && rng.chance(0.32));
+            let (lengths, depths, clearance) = if self.tradition.is_some() && self.population < 180
+            {
+                (
+                    if long { (14.0, 21.0) } else { (9.0, 15.0) },
+                    (5.0, 8.0),
+                    4.5,
+                )
             } else {
-                (13.0, 21.0)
+                (
+                    if long { (23.0, 34.0) } else { (13.0, 21.0) },
+                    (7.5, 11.5),
+                    WALL_CLEARANCE,
+                )
             };
             let length = rng.range(lengths.0, lengths.1);
-            let depth = rng.range(7.5, 11.5);
-            let along_x = rng.chance(0.5);
-            court_pads(court, along_x, length, depth, 0.0, &mut rng, &mut pads);
+            let depth = rng.range(depths.0, depths.1);
+            let along_x = rng.chance(if self.tradition == Some(Tradition::Japanese) {
+                0.72
+            } else {
+                0.5
+            });
+            court_pads(
+                court, along_x, length, depth, clearance, 0.0, &mut rng, &mut pads,
+            );
             court_pads(
                 court,
                 !along_x,
                 length.min(18.0),
                 depth,
+                clearance,
                 12.0,
                 &mut rng,
                 &mut pads,
@@ -432,6 +563,7 @@ fn court_pads(
     along_x: bool,
     length: f64,
     depth: f64,
+    clearance: f64,
     penalty: f64,
     rng: &mut Rng,
     pads: &mut Vec<(f64, Rect)>,
@@ -442,7 +574,7 @@ fn court_pads(
     } else {
         (rect.depth, rect.width)
     };
-    let (major, minor) = (major - 2.0 * WALL_CLEARANCE, minor - 2.0 * WALL_CLEARANCE);
+    let (major, minor) = (major - 2.0 * clearance, minor - 2.0 * clearance);
     let cols = rows(major, length, BUILDING_GAP + 1.0);
     for y in rows(minor, depth, BUILDING_GAP + 2.0) {
         for &x in &cols {
@@ -477,6 +609,14 @@ pub(in crate::urban) struct Yard {
 }
 
 impl Yard {
+    pub(super) fn area(&self) -> f64 {
+        self.castle_parts
+            .iter()
+            .map(|(shape, _)| g::area(shape))
+            .chain(self.dependencies.iter().map(|(_, _, shape)| g::area(shape)))
+            .sum()
+    }
+
     pub(in crate::urban) fn buildings(self, culture: &str, key: &str) -> Vec<ActivityBuilding> {
         let mut buildings =
             activities::labelled_buildings("defence.castle", culture, key, self.castle_parts);

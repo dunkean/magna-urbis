@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Choose Garrison fort as a quarter role. Some towns also put a fortified garrison on an automatic castle site when it fits. The fort connects to the city's streets and adapts its courts and architecture to the local culture.
+
 - Isolated farm tracks round tight turns and some long approaches take a gentle curve.
 
 - A Farming intensity slider in Settlements ranges from scattered farmsteads to broad connected fields on suitable land, with occasional groves and hedges. Automatic settings vary with the map seed.

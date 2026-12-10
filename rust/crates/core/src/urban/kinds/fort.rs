@@ -6,6 +6,7 @@ use crate::rng::Rng;
 use crate::urban::{Enclosure, activities, fortification};
 
 mod plan;
+pub(in crate::urban) mod urban;
 pub(in crate::urban) use plan::Fort;
 
 fn size(population: u32) -> f64 {
@@ -208,12 +209,7 @@ pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface
     }
     layout
         .streets
-        .extend(std::iter::once(entrance).chain(lanes).map(|path| Street {
-            widths: vec![plan::LANE_WIDTH; path.len()],
-            path,
-            rank: 2,
-            role: "lane".into(),
-        }));
+        .extend(std::iter::once(entrance).chain(lanes).map(lane));
     let population = programme.population;
     let mut enclosure = Enclosure {
         path,
@@ -230,6 +226,10 @@ pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface
         &Rng::new(seed).fork("garrison-works"),
     );
     layout.enclosures.push(enclosure);
+}
+
+fn lane(path: Vec<Point>) -> Street {
+    Street { widths: vec![plan::LANE_WIDTH; path.len()], path, rank: 2, role: "lane".into() }
 }
 
 #[cfg(test)]

@@ -31,6 +31,7 @@ mod services;
 
 pub use admission::has_envelope;
 pub(super) use environment::{BlockTerrain, block_is_wet, block_slope};
+pub(in crate::urban) use environment::block_culture as garrison_block_culture;
 pub use allocation::{allocate, reallocate};
 pub(super) use allocation::{allocate_from_reference, consolidate, consolidate_cadastre, finish_cadastre, reallocate_one};
 pub use built_capacity::{
@@ -42,6 +43,7 @@ pub use model::{Adjacency, Allocation, BlockEnvironment, CountOutcome, Demand, P
 pub use preparation::prepare;
 pub(super) use preparation::prepare_with_terrain;
 pub(super) use reservations::clear_probe_cache;
+pub(in crate::urban) use reservations::reserve_urban_garrison;
 
 #[cfg(test)]
 mod allocation_tests;
