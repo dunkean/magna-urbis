@@ -44,13 +44,18 @@ fn activity_try(seed: &str, site: &Site, cfg: &LayoutConfig, near: &Option<Near>
     let toward = facing.unwrap_or_else(|| bank.map_or_else(|| near.as_ref().map_or(Point { x: 0.0, y: 1.0 }, |n| unit(c, n.point)), |(_, inland)| inland));
     let u = perp(toward);
     let v = perp(u);
-    let yard = act::settlement_yard(template, culture, seed, c, u.y.atan2(u.x), site.population, &surface);
+    let angle = u.y.atan2(u.x);
+    let (yard, curtain) = if garrison {
+        let fort = Fort::new(seed, c, angle, site.population, &surface)?;
+        (fort.yard(culture, seed, &surface), fort.perimeter())
+    } else {
+        (act::settlement_yard(template, culture, seed, c, angle, site.population, &surface), vec![])
+    };
     if yard.is_empty() {
         return None;
     }
     // Oriented rectangle over the yard, a margin round it.
     let (mut s0, mut s1, mut t0, mut t1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-    let curtain = if garrison { Fort::new(seed, c, u.y.atan2(u.x), site.population, &surface).perimeter() } else { vec![] };
     for p in yard.iter().flat_map(|b| &b.ring).chain(&curtain) {
         let (s, t) = ((p.x - c.x) * u.x + (p.y - c.y) * u.y, (p.x - c.x) * v.x + (p.y - c.y) * v.y);
         (s0, s1, t0, t1) = (s0.min(s), s1.max(s), t0.min(t), t1.max(t));
@@ -101,7 +106,9 @@ fn activity_try(seed: &str, site: &Site, cfg: &LayoutConfig, near: &Option<Near>
     };
     // Every body of the yard stands on its plot: a road or a bank cutting the plot through
     // a building refuses this centre (the next one round the site is tried).
-    if !yard.iter().all(|b| b.ring.iter().all(|&p| g::contains(&plot, p))) || !curtain.iter().all(|p| g::contains(&plot, *p)) {
+    let intact = curtain.iter().zip(curtain.iter().cycle().skip(1))
+        .all(|(&a, &b)| g::segment_within(&plot, a, b));
+    if !intact || !yard.iter().all(|b| b.ring.iter().all(|&p| g::contains(&plot, p))) {
         return None;
     }
     let mut blocks = vec![(plot.clone(), "block")];

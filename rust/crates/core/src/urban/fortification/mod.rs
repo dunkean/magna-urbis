@@ -125,8 +125,13 @@ pub(super) fn defend_precinct(e: &mut super::Enclosure, layout: &mut super::Layo
     style.options(&cfg);
     style.attached = 0.0;
     if style.kind == "wall" {
-        style.tower_spacing = Some([27.0, 40.0]);
-        style.tower_height = style.tower_height.max(10.0);
+        let garrison = (f64::from(pop) / 1_000.0).sqrt().clamp(0.25, 1.65);
+        if cfg.wall_tower_spacing.is_none() {
+            style.tower_spacing = Some([25.0 + 2.0 * garrison, 34.0 + 6.0 * garrison]);
+        }
+        style.curtain_width *= 0.77 + 0.23 * garrison;
+        style.height *= 0.83 + 0.17 * garrison;
+        style.tower_height = style.tower_height.max(7.5 + 2.5 * garrison);
     }
     e.edit_key = trace_key(&e.purpose, &e.path);
     let predicted = Predicted { widths: [9.0, 8.0, 5.0, 3.5, 3.0], arterial: 1, dwelling: [5.0; 2] };

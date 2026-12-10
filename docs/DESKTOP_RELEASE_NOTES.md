@@ -8,7 +8,9 @@
 
 - Towns on open plains can grow into compact, elongated, or two-centre plans. Regional roads can join at the edge, and rerolling a lone town also varies its automatic approaches.
 
-- Garrison forts have a castle and bailey, with several curtain layouts and road approaches. Terrain can place the castle above the gate, and rerolling redraws the fort. Monastic, caravanserai, coaching inn and market settlements centre on a prominent complex at both hamlet and village sizes. Choosing a specialised form in the city sidebar applies it to the principal settlement.
+- Garrison forts grow from connected courts. A reroll changes the curtain, internal lanes, and the number and placement of barracks. Larger garrisons can add whole wards, and on slopes the command enclosure can sit above the entrance.
+
+- Monastic, caravanserai, coaching inn and market settlements centre on a prominent complex at both hamlet and village sizes. Choosing a specialised form in the city sidebar applies it to the principal settlement.
 
 - Mid-sized FMG towns grow around more varied local relief, with subtle changes in how tightly nearby neighbourhoods fill in.
 
