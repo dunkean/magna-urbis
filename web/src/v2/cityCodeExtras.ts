@@ -11,7 +11,7 @@ interface Extras {
   pins?: [number, string][];
   roads?: RoadOverrides;
   exits?: Partial<ExitCounts> | null;
-  housing?: Pick<ProgrammeContext, 'minHousingOccupancy' | 'portPopulation'>;
+  housing?: Pick<ProgrammeContext, 'minHousingOccupancy' | 'portPopulation' | 'quarterInfillVariation'>;
   buildingCounts?: Pick<ProgrammeContext, 'counts' | 'countMode'>;
 }
 
@@ -30,8 +30,10 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   const extras: Extras = {};
   const programme = settings.urban?.layout?.programme;
   if (programme?.counts && Object.keys(programme.counts).length) extras.buildingCounts = { counts: programme.counts, ...(programme.countMode ? { countMode: programme.countMode } : {}) };
-  if (programme?.minHousingOccupancy !== undefined || programme?.portPopulation !== undefined)
-    extras.housing = { ...(programme.minHousingOccupancy !== undefined ? { minHousingOccupancy: programme.minHousingOccupancy } : {}), ...(programme.portPopulation !== undefined ? { portPopulation: programme.portPopulation } : {}) };
+  if (programme?.minHousingOccupancy !== undefined || programme?.portPopulation !== undefined || programme?.quarterInfillVariation !== undefined) {
+    const { minHousingOccupancy, portPopulation, quarterInfillVariation } = programme;
+    extras.housing = { minHousingOccupancy, portPopulation, quarterInfillVariation };
+  }
   if (Object.keys(names).length) extras.names = names;
   if (namedPlaces.length) extras.places = namedPlaces;
   const pins = (settings.pins ?? []).flatMap((pin, i) => (pin.text !== undefined ? [[i, pin.text] as [number, string]] : []));
@@ -153,7 +155,7 @@ export function readExtras(code: string): Extras {
     ) ||
     !optional(
       value.housing,
-      v => record(v) && Object.keys(v).every(k => ['minHousingOccupancy', 'portPopulation'].includes(k)) && optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) && optional(v.portPopulation, n => natural(n) && Number(n) <= 5e6),
+      v => record(v) && Object.keys(v).every(k => ['minHousingOccupancy', 'portPopulation', 'quarterInfillVariation'].includes(k)) && optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) && optional(v.portPopulation, n => natural(n) && Number(n) <= 5e6) && optional(v.quarterInfillVariation, n => finite(n) && Number(n) >= 0 && Number(n) <= 0.25),
     )
   )
     throw new Error('Invalid share code payload');

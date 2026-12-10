@@ -23,6 +23,9 @@ pub struct ProgrammeContext {
     pub period: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_housing_occupancy: Option<f64>,
+    /// Seeded variation of residential infill pressure across quarters.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub quarter_infill_variation: f64,
     /// Catchment served by the harbour; never used as the town's housing population.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub port_population: Option<u32>,
@@ -62,6 +65,7 @@ impl Default for ProgrammeContext {
             resources: vec![],
             period: String::new(),
             min_housing_occupancy: None,
+            quarter_infill_variation: 0.0,
             port_population: None,
             mode: "inspired".into(),
             navigable_access: false,

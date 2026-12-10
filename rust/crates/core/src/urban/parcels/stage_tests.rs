@@ -31,6 +31,27 @@ fn quarter_density_override_reaches_the_lots() {
     );
 }
 
+#[test]
+fn quarter_infill_draw_is_seeded_and_yields_to_an_explicit_density() {
+    let (mut layout, _) = two_quarters("edge");
+    let pressure = |layout: &Layout, seed: &str| {
+        crate::urban::generate_parcels(seed, std::slice::from_ref(layout), &ParcelConfig::default())
+            .unwrap()[0].parcels.iter()
+            .filter(|p| p.block == 0 && p.front.is_some())
+            .map(|p| p.pressure.to_bits()).collect::<Vec<_>>()
+    };
+    let cfg = layout.config.as_mut().unwrap();
+    cfg.overrides.quarters.insert("0".into(), crate::urban::QuarterOverride { density: Some(0.8), ..Default::default() });
+    let explicit = pressure(&layout, "town");
+    layout.config.as_mut().unwrap().programme.quarter_infill_variation = 0.14;
+    assert_eq!(explicit, pressure(&layout, "town"));
+    layout.config.as_mut().unwrap().overrides.quarters.clear();
+    let first = pressure(&layout, "town");
+    assert!(!first.is_empty());
+    assert_eq!(first, pressure(&layout, "town"));
+    assert!((0..8).any(|i| pressure(&layout, &format!("town-{i}")) != first));
+}
+
 /// A ring quarter set to `core` by the user is cut as the densest tissue:
 /// more, narrower lots; a high density does the same; other quarters keep theirs.
 #[test]

@@ -35,6 +35,7 @@ fn prepare_inner(
             .is_some_and(|d| !d.is_finite() || !(0.0..=1.0).contains(&d))
         || !(0.0..=1.0).contains(&context.slope_relax)
         || context.min_housing_occupancy.is_some_and(|n| !n.is_finite() || !(0.0..=20.0).contains(&n))
+        || !(0.0..=0.25).contains(&context.quarter_infill_variation)
         || context.port_population.is_some_and(|n| n > 5_000_000)
         || !["strict", "inspired", "fantasy"].contains(&context.mode.as_str())
         || context.resources.len() > 64

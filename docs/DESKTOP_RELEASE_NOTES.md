@@ -2,6 +2,10 @@
 
 - Garrison forts have a castle and bailey, with several curtain layouts and road approaches. Terrain can place the castle above the gate, and rerolling redraws the fort. Monastic, caravanserai, coaching inn and market settlements centre on a prominent complex at both hamlet and village sizes. Choosing a specialised form in the city sidebar applies it to the principal settlement.
 
+- Mid-sized FMG towns grow around more varied local relief, with subtle changes in how tightly nearby neighbourhoods fill in.
+
+- FMG routes can meet at the edge of town or continue along a main street, giving imported towns more varied entrances.
+
 - Choose garrison forts, castle and monastery villages, caravanserais, and specialised hamlets in the settlement form selector. FMG previews use the matching plan when the burg includes its group.
 
 - The simplified Canvas 2D map displays town walls and elevation contours when contours are enabled.

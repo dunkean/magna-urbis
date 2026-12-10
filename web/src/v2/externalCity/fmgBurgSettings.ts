@@ -20,6 +20,8 @@ export function fmgBurgSettings(hints: ExternalCityHints, options?: EmbedOptions
   const settings = applyExternalCity({ ...hints, ...(options?.culture ? { culture: options.culture } : {}), ...(options?.form ? { form: options.form } : {}) }, defaultSettings(), embedCrop(options));
   // Both entry points use the deterministic physical CPU path; backend selection still follows the host.
   settings.runtime!.compute = 'cpu';
+  const population = settings.options.population;
+  const variedTown = population >= 2000 && population <= 10000;
   settings.urban = {
     ...settings.urban,
     layout: {
@@ -28,6 +30,7 @@ export function fmgBurgSettings(hints: ExternalCityHints, options?: EmbedOptions
         ...defaultProgrammeContext(),
         ...settings.urban?.layout?.programme,
         minHousingOccupancy: 6,
+        ...(variedTown ? { quarterInfillVariation: 0.14 } : {}),
         ...(hints.port && hints.coast && hints.coast !== 'none' && (hints.population ?? 2500) < 2000 ? { portPopulation: Math.max(2500, Math.round((hints.population ?? 2500) * 1.5)) } : {}),
       },
     },
@@ -35,7 +38,9 @@ export function fmgBurgSettings(hints: ExternalCityHints, options?: EmbedOptions
   const density = fmgBurgDensity(hints);
   if (density !== undefined) settings.urban = { ...settings.urban, layout: { ...settings.urban?.layout, density } };
   if (typeof settings.extent === 'number' && (settings.terrain?.relief ?? settings.options.relief) === 'flat' && !settings.terrain?.modification && (settings.options.coast === 'none' || settings.terrain?.coastTrace)) {
-    settings.terrain = { ...settings.terrain, modification: fmgPlainRelief(hints.seed, settings.extent, settings.terrain?.coastTrace) };
+    // Keep the new relief around the burg at the same physical scale in every crop.
+    const span = variedTown && settings.options.coast === 'none' ? Math.sqrt(population / 5000) * 410 : 0;
+    settings.terrain = { ...settings.terrain, modification: fmgPlainRelief(hints.seed, settings.extent, settings.terrain?.coastTrace, span) };
   }
   return settings;
 }
