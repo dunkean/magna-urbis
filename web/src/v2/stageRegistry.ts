@@ -573,7 +573,7 @@ export const STAGES: readonly StageDef[] = [
       'urban-extra:phases',
       'urban-extra:archetypes',
     ],
-    quick: ['urban.layout.settlementForm', 'main:walls'],
+    quick: ['main:walls'],
     progress: ['urban-engine', 'town'],
   },
   {

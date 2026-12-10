@@ -63,7 +63,7 @@ export function organizeUrbanForm(root: HTMLElement): void {
   }
   const advanced = advancedPanel(root, 'Advanced');
   root.prepend(main);
-  const primary = root.dataset.controlScope === 'settlement' ? /^(layout\.(tissue|density|phases))$/ : /^(layout\.(culture|tissue|density|phases)|parcels\.(operator|density)|overrides\.(roof|floors)|culture|tissue|density|operator|households)$/;
+  const primary = root.dataset.controlScope === 'settlement' ? /^layout\.(settlementForm|tissue|density|phases)$/ : /^(layout\.(settlementForm|culture|tissue|density|phases)|parcels\.(operator|density)|overrides\.(roof|floors)|culture|tissue|density|operator|households)$/;
   for (const field of Array.from(root.querySelectorAll<HTMLElement>('[data-field-path=architecture],[data-field-path=through]'))) advanced.grid.append(field);
   for (const section of sections) {
     for (const field of Array.from(section.querySelectorAll<HTMLElement>('[data-field-path]'))) {
