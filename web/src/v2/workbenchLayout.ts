@@ -96,6 +96,8 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   cultureHost.append(cultureActions);
   general.prepend(cultureHost);
   const demographics = mountSettlementPopulationPanel(general, api);
+  const farmingIntensity = settlements.querySelector<HTMLElement>('[data-field-path="farmingIntensity"]');
+  if (farmingIntensity) general.append(farmingIntensity);
   // Keep the roads stage's composite request control visible in the Settlements sidebar.
   const exitsPanel = settlements.querySelector<HTMLElement>('#row-settle-roads .regional-exits');
   if (exitsPanel) general.append(exitsPanel);
