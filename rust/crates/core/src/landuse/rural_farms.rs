@@ -344,10 +344,17 @@ impl Builder<'_> {
         let lot = poly(&g["lot"]);
         let line = match drive {
             Drive::Lane(bp) => vec![bp, gate],
-            Drive::Route(range) => self
-                .access
-                .route(&input.height, &input.water, gate, &lot, range)
-                .unwrap_or_else(|| vec![gate, gate]),
+            Drive::Route(range) => {
+                let mut rng = Rng::new(&input.seed).fork("farm-drive").fork(&key);
+                let bend = if rng.chance(0.35) {
+                    rng.range(0.65, 1.0) * if rng.chance(0.5) { -1.0 } else { 1.0 }
+                } else {
+                    0.0
+                };
+                self.access
+                    .route(&input.height, &input.water, gate, &lot, range, bend)
+                    .unwrap_or_else(|| vec![gate, gate])
+            }
             Drive::None => vec![gate, gate],
         };
         // A hamlet's farms join the access network once the whole hamlet stands (it may be dropped).

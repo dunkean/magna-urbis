@@ -62,10 +62,11 @@ fn site_options_grid_outline_uses_the_grid_at_500_and_10000_and_keeps_water_out(
     assert!(major.iter().all(|w| (((w[1].y-w[0].y).atan2(w[1].x-w[0].x)-angle)*4.).cos()>0.999));
     cfg.footprint.orientation=0.;
     // An explicit artistic form still wins, and organic cultures keep their form.
+    let rng = Rng::new("footprint-family");
     cfg.footprint.family="circle".into();
-    assert_eq!(family(&site,&cfg,geography(&site,&cfg,surface,250.),250.),"circle");
+    assert_eq!(family(&site,&cfg,geography(&site,&cfg,surface,250.),250.,&rng),"circle");
     cfg.footprint.family="auto".into();site.culture="european-organic".into();
-    assert_ne!(family(&site,&cfg,geography(&site,&cfg,surface,250.),250.),"rectangle");
+    assert_ne!(family(&site,&cfg,geography(&site,&cfg,surface,250.),250.,&rng),"rectangle");
     site.culture="bastide".into();
     let mut water=water.clone();
     for y in 0..128 {for x in 65..128 {water[y*128+x]=1;}}

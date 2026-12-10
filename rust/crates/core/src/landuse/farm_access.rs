@@ -8,7 +8,7 @@
 //! the gate to any network cell; the path ends exactly on the road or drive it joins.
 //! A farm no way reaches within its range keeps no drive (never a line across a river).
 //! Planned lanes (the hamlet street) stay as they were planned: they do not come here.
-use super::geom::{Point, contains, dist, nearest, p, simplify};
+use super::geom::{Point, contains, dist, lerp, nearest, p, simplify};
 use super::raster::near_line;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -127,6 +127,7 @@ impl FarmAccess {
     /// The drive of a farm whose gate is `from`, from the network point it joins to the gate
     /// (`[network, ..., gate]`), at most `range` metres away as the crow flies; `own` is the
     /// farm's lot, which the drive leaves by its gate. None when no way reaches the network.
+    /// A signed `bend` varies the longest straight section where the terrain permits it.
     pub(super) fn route(
         &mut self,
         height: &[f32],
@@ -134,9 +135,17 @@ impl FarmAccess {
         from: Point,
         own: &[Point],
         range: f64,
+        bend: f64,
     ) -> Option<Vec<Point>> {
-        self.search(height, water, from, own, range)
-            .or_else(|| self.search(height, water, from, &[], range))
+        let mut path = self
+            .search(height, water, from, own, range)
+            .or_else(|| self.search(height, water, from, &[], range))?;
+        if bend != 0.0 {
+            bend_long_section(&mut path, bend, |a, b| {
+                self.curve_clear(height, water, own, a, b)
+            });
+        }
+        Some(path)
     }
 
     fn wet(water: &[u8], i: usize) -> bool {
@@ -179,6 +188,14 @@ impl FarmAccess {
     fn passable_line(&self, height: &[f32], water: &[u8], line: &[Point]) -> bool {
         line.windows(2)
             .all(|s| self.passable(height, water, s[0], s[1]))
+    }
+
+    fn curve_clear(&self, height: &[f32], water: &[u8], own: &[Point], a: Point, b: Point) -> bool {
+        self.passable(height, water, a, b)
+            && (own.is_empty() || {
+                let steps = ((dist(a, b) / 2.0).ceil() as usize).max(1);
+                (0..=steps).all(|i| !contains(own, lerp(a, b, i as f64 / steps as f64)))
+            })
     }
 
     fn search(
@@ -320,7 +337,9 @@ impl FarmAccess {
         } else {
             raw
         };
-        let rounded = smooth_open(&line, 2.0 * cell, |a, b| self.passable(height, water, a, b));
+        let rounded = smooth_open(&line, 2.0 * cell, |a, b| {
+            self.curve_clear(height, water, own, a, b)
+        });
         let out = if self.passable_line(height, water, &rounded) {
             rounded
         } else {
@@ -334,9 +353,38 @@ impl FarmAccess {
     }
 }
 
+/// One shallow quartic curve, tangent to the straight approach at each end. Leave a
+/// straight lead at both ends so the connection and the farm gate keep their bearings.
+fn bend_long_section(path: &mut Vec<Point>, bend: f64, clear: impl Fn(Point, Point) -> bool) {
+    let Some((i, length)) = path
+        .windows(2)
+        .enumerate()
+        .map(|(i, s)| (i, dist(s[0], s[1])))
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+    else {
+        return;
+    };
+    if length < 70.0 {
+        return;
+    }
+    let (a, b) = (path[i], path[i + 1]);
+    let lead = 8.0 / length;
+    let amplitude = bend * (0.075 * length).min(16.0);
+    let normal = p((a.y - b.y) / length, (b.x - a.x) / length);
+    let curve: [Point; 9] = std::array::from_fn(|j| {
+        let t = j as f64 / 8.0;
+        let q = lerp(a, b, lead + (1.0 - 2.0 * lead) * t);
+        let offset = amplitude * 16.0 * (t * (1.0 - t)).powi(2);
+        p(q.x + offset * normal.x, q.y + offset * normal.y)
+    });
+    if curve.windows(2).all(|s| clear(s[0], s[1])) {
+        path.splice(i + 1..i + 1, curve);
+    }
+}
+
 /// Rounds the inner corners of an open polyline (ends kept exact): the cell staircase becomes
 /// a lane. Each corner is cut at most `max_cut` metres (a quarter of a side) back along its
-/// sides, and only when `clear` accepts the cut.
+/// sides, and only when `clear` accepts the quadratic curve.
 fn smooth_open(a: &[Point], max_cut: f64, clear: impl Fn(Point, Point) -> bool) -> Vec<Point> {
     if a.len() < 3 {
         return a.to_vec();
@@ -355,9 +403,16 @@ fn smooth_open(a: &[Point], max_cut: f64, clear: impl Fn(Point, Point) -> bool) 
             }
         };
         let (b, c) = (toward(u), toward(w));
-        if clear(b, c) {
-            out.push(b);
-            out.push(c);
+        if dist(b, v) + dist(v, c) - dist(b, c) < 0.05 {
+            out.push(v);
+            continue;
+        }
+        let curve: [Point; 5] = std::array::from_fn(|i| {
+            let t = i as f64 / 4.0;
+            lerp(lerp(b, v, t), lerp(v, c, t), t)
+        });
+        if curve.windows(2).all(|s| clear(s[0], s[1])) {
+            out.extend(curve);
         } else {
             out.push(v);
         }
@@ -403,7 +458,7 @@ mod tests {
         let mut access = FarmAccess::new(n, n, cell, [(road.as_slice(), 6.0)]);
         let gate = p(455.0, 305.0);
         let drive = access
-            .route(&height, &water, gate, &[], 1500.0)
+            .route(&height, &water, gate, &[], 1500.0, 0.0)
             .expect("a way round the pond");
         assert_eq!(*drive.last().unwrap(), gate);
         assert!(
@@ -466,7 +521,7 @@ mod tests {
             "the straight connector goes down the scarp"
         );
         let drive = access
-            .route(&height, &water, gate, &[], 1500.0)
+            .route(&height, &water, gate, &[], 1500.0, 0.0)
             .expect("a way by the ramp");
         assert_eq!(*drive.last().unwrap(), gate);
         assert!(
@@ -503,7 +558,7 @@ mod tests {
         }
         let mut access = FarmAccess::new(n, n, cell, [(road.as_slice(), 6.0)]);
         let drive = access
-            .route(&height, &water, p(455.0, 105.0), &[], 1500.0)
+            .route(&height, &water, p(455.0, 105.0), &[], 1500.0, 0.0)
             .expect("a way by the ramp");
         assert!(
             drive.iter().any(|q| q.y > 480.0),
@@ -518,11 +573,11 @@ mod tests {
         let (n, cell, height, mut water, road) = grid();
         let mut access = FarmAccess::new(n, n, cell, [(road.as_slice(), 6.0)]);
         let first = access
-            .route(&height, &water, p(455.0, 305.0), &[], 1500.0)
+            .route(&height, &water, p(455.0, 305.0), &[], 1500.0, 0.0)
             .unwrap();
         access.add_farm(&[], &first);
         let second = access
-            .route(&height, &water, p(455.0, 365.0), &[], 1500.0)
+            .route(&height, &water, p(455.0, 365.0), &[], 1500.0, 0.0)
             .unwrap();
         assert!(
             second[0].x > 100.0,
@@ -538,8 +593,26 @@ mod tests {
         let mut cut_off = FarmAccess::new(n, n, cell, [(road.as_slice(), 6.0)]);
         assert!(
             cut_off
-                .route(&height, &water, p(555.0, 305.0), &[], 1500.0)
+                .route(&height, &water, p(555.0, 305.0), &[], 1500.0, 0.0)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn long_drive_can_bend_with_the_same_endpoints_and_keeps_straight_when_blocked() {
+        let (n, cell, height, mut water, road) = grid();
+        let mut access = FarmAccess::new(n, n, cell, [(road.as_slice(), 6.0)]);
+        let gate = p(455.0, 305.0);
+        let straight = access.route(&height, &water, gate, &[], 450.0, 0.0).unwrap();
+        let curved = access.route(&height, &water, gate, &[], 450.0, 1.0).unwrap();
+        assert_eq!(straight.len(), 2);
+        assert_eq!(straight.first(), curved.first());
+        assert_eq!(straight.last(), curved.last());
+        assert!(deviation(&curved) > 10.0);
+        assert!(access.passable_line(&height, &water, &curved));
+
+        water[32 * n + 25] = 1;
+        let blocked = access.route(&height, &water, gate, &[], 450.0, 1.0).unwrap();
+        assert_eq!(blocked, straight);
     }
 }

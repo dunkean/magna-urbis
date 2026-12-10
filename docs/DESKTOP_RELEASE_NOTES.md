@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Isolated farm tracks round tight turns and some long approaches take a gentle curve.
+
 - Countryside tracks lead to placed farms and activities. Speculative tracks that stopped in woods or empty ground are gone.
 
 - Towns on open plains can grow into compact, elongated, or two-centre plans. Regional roads can join at the edge, and rerolling a lone town also varies its automatic approaches.
