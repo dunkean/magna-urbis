@@ -14,6 +14,16 @@ function settings(): V2Settings {
 const global = { kind: 'global' } as const;
 
 describe('V2 native city inspector parity and scoped persistence', () => {
+  it('uses the specialised form on the principal settlement while other places use their own forms', () => {
+    const config = settings();
+    writeUrbanControl(config, global, 'layout.settlementForm', 'garrison-fort');
+    const hamlet = { kind: 'settlement', key: 'east' } as const;
+    expect(urbanEffectiveValues(config, hamlet)).toMatchObject({ layout: { settlementForm: 'auto' } });
+    expect(resolveRustUrbanControls(config, 'main', config.options).layout.settlementForm).toBe('garrison-fort');
+    expect(resolveRustUrbanControls(config, hamlet.key, config.options).layout.settlementForm).toBe('auto');
+    writeUrbanControl(config, hamlet, 'layout.settlementForm', 'monastic-village');
+    expect(resolveRustUrbanControls(config, hamlet.key, config.options).layout.settlementForm).toBe('monastic-village');
+  });
   it('shows actual site culture and options without materializing local changes when opening the editor', () => {
     const config = settings(),
       before = structuredClone(config);

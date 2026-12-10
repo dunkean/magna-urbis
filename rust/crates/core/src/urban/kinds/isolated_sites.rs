@@ -6,10 +6,10 @@ use super::*;
 /// buildings (laid again by `building_sites` from the centre and axis kept in the
 /// structure) stand in one plot hugging the yard, its installations around it as
 /// ground blocks, a track to the nearest road. A water-working template stands on a bank.
-fn activity_plot(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles: &[Shape], roads: &[Street], surface: Surface<'_>, rng: &Rng) -> Option<Plan> {
+fn activity_plot(seed: &str, site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles: &[Shape], roads: &[Street], surface: Surface<'_>, rng: &Rng) -> Option<Plan> {
     if cfg.programme.template == super::super::activities::GARRISON_FORT {
         return super::fort::poses(site, cfg, roads, surface, rng).into_iter().find_map(|pose| {
-            activity_try(site, cfg, &pose.approach, obstacles, surface, pose.centre, Some(pose.toward))
+            activity_try(seed, site, cfg, &pose.approach, obstacles, surface, pose.centre, Some(pose.toward))
         });
     }
     // The site itself first, then rings of other centres round it: a road junction or a slope may refuse it.
@@ -17,7 +17,7 @@ fn activity_plot(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles
     let ring = std::iter::once((0.0, 0.0)).chain(radii.iter().flat_map(|&r| (0..8).map(move |i| (r, f64::from(i) * std::f64::consts::FRAC_PI_4))));
     for (r, angle) in ring {
         let origin = Point { x: site.center.x + r * angle.cos(), y: site.center.y + r * angle.sin() };
-        if let Some(plan) = activity_try(site, cfg, near, obstacles, surface, origin, None) {
+        if let Some(plan) = activity_try(&site.key, site, cfg, near, obstacles, surface, origin, None) {
             return Some(plan);
         }
     }
@@ -26,7 +26,7 @@ fn activity_plot(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles
 }
 
 #[allow(clippy::too_many_arguments)]
-fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles: &[Shape], surface: Surface<'_>, origin: Point, facing: Option<Point>) -> Option<Plan> {
+fn activity_try(seed: &str, site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles: &[Shape], surface: Surface<'_>, origin: Point, facing: Option<Point>) -> Option<Plan> {
     use super::super::activities as act;
     let template = cfg.programme.template.as_str();
     let culture = culture(site, cfg);
@@ -44,13 +44,13 @@ fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles:
     let toward = facing.unwrap_or_else(|| bank.map_or_else(|| near.as_ref().map_or(Point { x: 0.0, y: 1.0 }, |n| unit(c, n.point)), |(_, inland)| inland));
     let u = perp(toward);
     let v = perp(u);
-    let yard = act::settlement_yard(template, culture, &site.key, c, u.y.atan2(u.x), site.population, &surface);
+    let yard = act::settlement_yard(template, culture, seed, c, u.y.atan2(u.x), site.population, &surface);
     if yard.is_empty() {
         return None;
     }
     // Oriented rectangle over the yard, a margin round it.
     let (mut s0, mut s1, mut t0, mut t1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
-    let curtain = if garrison { Fort::new(&site.key, c, u.y.atan2(u.x), site.population, &surface).perimeter() } else { vec![] };
+    let curtain = if garrison { Fort::new(seed, c, u.y.atan2(u.x), site.population, &surface).perimeter() } else { vec![] };
     for p in yard.iter().flat_map(|b| &b.ring).chain(&curtain) {
         let (s, t) = ((p.x - c.x) * u.x + (p.y - c.y) * u.y, (p.x - c.x) * v.x + (p.y - c.y) * v.y);
         (s0, s1, t0, t1) = (s0.min(s), s1.max(s), t0.min(t), t1.max(t));
@@ -135,6 +135,7 @@ fn activity_try(site: &Site, cfg: &LayoutConfig, near: &Option<Near>, obstacles:
 /// with a track along its front to the road.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn homestead(
+    seed: &str,
     site: &Site,
     cfg: &LayoutConfig,
     kind: Kind,
@@ -146,7 +147,7 @@ pub(super) fn homestead(
     rng: &mut Rng,
 ) -> Option<Plan> {
     if cfg.programme.intent == "activity" {
-        return activity_plot(site, cfg, near, obstacles, roads, surface, rng);
+        return activity_plot(seed, site, cfg, near, obstacles, roads, surface, rng);
     }
     let intent = cfg.programme.intent.as_str();
     let culture = culture(site, cfg);

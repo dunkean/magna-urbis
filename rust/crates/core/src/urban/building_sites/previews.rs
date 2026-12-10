@@ -164,7 +164,7 @@ fn preview_site(
         // The full request's JSON represents a non-finite wealth as null.
         let wealth = if programme.wealth.is_finite() { programme.wealth } else { 0.5 };
         // `activity` intent: the whole yard stands in the lot (request_one builds it).
-        if pr.context.intent == "activity" && role == "craft.activity" {
+        if pr.context.intent == "activity" {
             return Ok(Some(parcel.id.clone()));
         }
         let mut occupancy = super::super::parcels::Occupancy {

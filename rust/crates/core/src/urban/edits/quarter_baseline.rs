@@ -143,6 +143,7 @@ pub(in crate::urban) fn restore(
         phases: Source::restore(&source.phases, &input.phases)?,
         archetype: input.archetype.clone(),
         structure: Some(UrbanStructure {
+            garrison_seed: edited.garrison_seed.clone(),
             mechanism: edited.mechanism.clone(),
             family: edited.family.clone(),
             centers: source.centers.clone(),

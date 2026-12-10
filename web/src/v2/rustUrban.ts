@@ -310,7 +310,7 @@ export function townSiteArchetypes(world: World, key: string, explicit?: Record<
 export function resolveRustUrbanControls(settings: V2Settings, key: string, options: Options): { layout: LayoutConfig; parcels: ParcelConfig; houses: PlacementBatchSettings } {
   const base: Partial<V2UrbanSettings> = settings.urban ?? {},
     local: V2UrbanControls = base.local?.[key] ?? {};
-  const parent = urbanParentControls(base, local) ?? {};
+  const parent = urbanParentControls(base, local, key) ?? {};
   if (options.plan) throw new Error('Le plan personnalisé TypeScript ne peut pas être traduit fidèlement vers Rust. Utilisez les paramètres Rust layout.phaseOverrides, ou le moteur urbain TypeScript.');
   const layout = normalizeLayoutConfig(
     merge<LayoutConfig>(

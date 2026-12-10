@@ -241,6 +241,10 @@ pub struct Layout {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UrbanStructure {
+    /// The composition draw of a retained garrison. Its buildings and works
+    /// replay this draw even when parcels and houses use independent seeds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub garrison_seed: Option<String>,
     /// Source plan data needed to keep unaffected lots through a quarter redraw.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quarter_baseline: Option<Box<edits::quarter_baseline::QuarterBaseline>>,

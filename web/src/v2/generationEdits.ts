@@ -1,10 +1,15 @@
 import type { V2Settings, V2UrbanControls } from './contracts';
 import { readGenerationSeed, writeGenerationSeed, seedSubset } from '../../../rust/bridge/generationSeed';
+import { SETTLEMENT_VARIANTS, type SettlementVariant } from '../../../rust/bridge/urbanConfig';
 import { cultureEnvironment } from './environmentCultures';
 
 /** An explicit city culture replaces inherited cultural templates, while keeping
  * geographic controls and the independently selected representation/renderer. */
-export function urbanParentControls(base: V2UrbanControls | undefined, local: V2UrbanControls | undefined): V2UrbanControls | undefined {
+export function urbanParentControls(base: V2UrbanControls | undefined, local: V2UrbanControls | undefined, key?: string): V2UrbanControls | undefined {
+  if (base?.layout && key && key !== 'main' && SETTLEMENT_VARIANTS.includes(base.layout.settlementForm as SettlementVariant)) {
+    const { settlementForm: _primaryForm, ...layout } = base.layout;
+    base = { ...base, layout };
+  }
   if (!local?.layout?.culture || !base) return base;
   const { culture: _culture, preset: _preset, recipe: _recipe, params: _params, tissue: _tissue, styleSheet: _sheet, mixCulture: _mix, phaseOverrides: _phases, ...layout } = base.layout ?? {};
   const { culture: _plotsCulture, preset: _plotsPreset, recipe: _plotsRecipe, params: _plotsParams, operator: _operator, zoneOperators: _operators, ...parcels } = base.parcels ?? {};

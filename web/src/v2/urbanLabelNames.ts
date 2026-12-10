@@ -148,6 +148,8 @@ export const urbanActivityNames: Record<string, readonly [string, string]> = {
   trade_outpost: ['Trade outpost', 'Comptoir commercial'],
   road_waystation: ['Road waystation', 'Relais routier'],
   caravan_waystation: ['Caravan waystation', 'Relais de caravanes'],
+  caravan_precinct: ['Caravanserai', 'Caravansérail'],
+  garrison_fort: ['Garrison fort', 'Fort de garnison'],
   ferry_crossing: ['Ferry crossing', 'Bac'],
   bridge_toll: ['Bridge toll', 'Péage de pont'],
   border_outpost: ['Border outpost', 'Poste frontière'],

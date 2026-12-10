@@ -184,7 +184,7 @@ export function urbanInheritedValues(settings: V2Settings, scope: UrbanControlSc
   const city = morphologyDefaults(
     mergeUrbanControlValues(
       nativeDefaults(settings, scope.key, scope.kind === 'settlement' ? scope.defaults : undefined),
-      controlProducts(urbanParentControls(settings.urban, settings.urban?.local?.[scope.key])),
+      controlProducts(urbanParentControls(settings.urban, settings.urban?.local?.[scope.key], scope.key)),
       scope.kind === 'settlement' ? undefined : controlProducts(settings.urban?.local?.[scope.key]),
     ),
   );
@@ -193,7 +193,7 @@ export function urbanInheritedValues(settings: V2Settings, scope: UrbanControlSc
   const quarterHouse = parentQuarter === undefined ? undefined : (city.layout as any).overrides?.quarters?.[parentQuarter]?.houseConfig;
   const blockHouse = scope.block === undefined || scope.kind === 'block' ? undefined : (city.parcels as any).overrides?.blocks?.[scope.block]?.houseConfig;
   const parentHouse = mergeHouseEdits(
-    urbanParentControls(settings.urban, settings.urban?.local?.[scope.key])?.houses?.house_config,
+    urbanParentControls(settings.urban, settings.urban?.local?.[scope.key], scope.key)?.houses?.house_config,
     settings.urban?.local?.[scope.key]?.houses?.house_config,
     quarterHouse,
     blockHouse,
@@ -219,7 +219,7 @@ export function urbanEffectiveValues(settings: V2Settings, scope: UrbanControlSc
     return morphologyDefaults(
       mergeUrbanControlValues(
         nativeDefaults(settings, scope.kind === 'settlement' ? scope.key : undefined, scope.kind === 'settlement' ? scope.defaults : undefined),
-        controlProducts(urbanParentControls(settings.urban, scope.kind === 'global' ? undefined : settings.urban?.local?.[scope.key])),
+        controlProducts(urbanParentControls(settings.urban, scope.kind === 'global' ? undefined : settings.urban?.local?.[scope.key], scope.kind === 'settlement' ? scope.key : undefined)),
         scope.kind === 'settlement' ? controlProducts(settings.urban?.local?.[scope.key]) : undefined,
       ),
     );

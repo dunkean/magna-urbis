@@ -301,7 +301,7 @@ pub(super) fn reserve_blocks(
             if front < minimum {
                 return None;
             }
-            let activity = context.intent == "activity" && d.role == "craft.activity";
+            let activity = context.intent == "activity";
             if activity && crate::urban::activities::retained_yard(layout, &context.template, bi, &b.shape, &surface).is_empty() {
                 return None;
             }

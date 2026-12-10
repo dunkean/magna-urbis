@@ -54,6 +54,7 @@ pub(in crate::urban) fn lay_out(
     };
     let plan = match kind {
         Kind::Single | Kind::Ruin | Kind::Farmstead => homestead(
+            seed,
             site, cfg, kind, &near, &obstacles, &road_half, roads, surface, &mut rng,
         )?,
         Kind::Camp => camp(site, cfg, &near, &obstacles, surface, &mut rng)?,
@@ -80,7 +81,13 @@ pub(in crate::urban) fn lay_out(
         }
         _ => return None,
     };
-    assemble(site, cfg, kind, morph, roads, &culture, plan)
+    let mut layout = assemble(site, cfg, kind, morph, roads, &culture, plan)?;
+    if cfg.programme.template == super::super::activities::GARRISON_FORT
+        && let Some(structure) = &mut layout.structure
+    {
+        structure.garrison_seed = Some(seed.to_owned());
+    }
+    Some(layout)
 }
 
 /// Households a candidate layout houses, on the real cut of its lots (the
@@ -292,6 +299,7 @@ fn assemble(site: &Site, cfg: &LayoutConfig, kind: Kind, morph: &Morph, roads: &
         })
         .collect();
     let structure = UrbanStructure {
+        garrison_seed: None,
         quarter_baseline: None,
         shanty: None,
         spring_sites: vec![],

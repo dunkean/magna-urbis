@@ -500,6 +500,7 @@ pub(in crate::urban) fn generate_on(
     let reserve_area = area(&dry(surface, &reserve));
     let components = allocated.len();
     let structure = UrbanStructure {
+        garrison_seed: None,
         quarter_baseline: None,
         shanty: None,
         spring_sites: vec![],

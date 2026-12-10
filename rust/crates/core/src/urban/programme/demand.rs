@@ -247,7 +247,11 @@ pub(super) fn initial_demands(
         // whose household demand is inferred from its visitor/population field.
         let farm = rule.function == "domestic";
         let minimum_area = cultures.first().map_or(0.0, |c| c.admissibility.min_area);
-        let function = rule.function.as_str();
+        let (function, role, landmark) = match context.template.as_str() {
+            crate::urban::activities::CARAVAN_PRECINCT if context.intent == "activity" => ("collective", "commerce.caravanserai", true),
+            crate::urban::activities::GARRISON_FORT if context.intent == "activity" => ("collective", "defence.fort", true),
+            _ => (rule.function.as_str(), rule.role.as_str(), rule.landmark),
+        };
         let mut d = demand(
             &layout.key,
             function,
@@ -267,8 +271,8 @@ pub(super) fn initial_demands(
         } else {
             d.requested / 0.55
         };
-        d.role = rule.role.clone();
-        d.landmark = rule.landmark;
+        d.role = role.into();
+        d.landmark = landmark;
         demands = vec![d];
     }
     // Size the land plan for the full population before decay vacates homes.

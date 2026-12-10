@@ -53,6 +53,7 @@ pub(super) fn poses(
 ) -> Vec<Pose> {
     use std::f64::consts::FRAC_PI_4;
     let mut draw = rng.fork("fort-siting");
+    let high_site = matches!(cfg.site_archetype.as_str(), "hilltop" | "spur");
     let prefer_height = match cfg.site_archetype.as_str() {
         "hilltop" | "spur" => 2.9,
         "pass" => 1.65,
@@ -128,13 +129,37 @@ pub(super) fn poses(
                 - heights.into_iter().fold(f64::INFINITY, f64::min);
             let rise = (heights[0] - heights[1]).clamp(-25.0, 32.0);
             let elevation = (h(centre) - base_height).clamp(-35.0, 75.0);
+            let rim = [
+                toward,
+                cross,
+                Point {
+                    x: -toward.x,
+                    y: -toward.y,
+                },
+                Point {
+                    x: -cross.x,
+                    y: -cross.y,
+                },
+            ];
+            let surrounding = rim
+                .into_iter()
+                .map(|direction| h(at(centre, direction, 110.0 * scale)))
+                .sum::<f64>()
+                / 4.0;
+            let prominence = (h(centre) - surrounding).clamp(-12.0, 24.0);
+            let plateau = if high_site {
+                (10.0 * scale - spread).max(0.0) * 2.0
+            } else {
+                0.0
+            };
             let road_access = approach
                 .as_ref()
                 .map_or(20.0, |n| dist(n.point, lower) * 0.055);
             let steep = (spread - 22.0 * scale).max(0.0) * 1.2;
-            let score = dist(centre, site.center) * 0.12 + road_access + steep + turn.abs() * 4.0
-                - prefer_height * (elevation * 0.65 + rise * 0.75)
-                + draw.range(0.0, 2.5);
+            let score =
+                dist(centre, site.center) * 0.12 + road_access + steep + plateau + turn.abs() * 4.0
+                    - prefer_height * (elevation * 0.48 + rise * 1.12 + prominence * 0.55)
+                    + draw.range(0.0, 2.5);
             ranked.push((
                 score,
                 Pose {
@@ -339,27 +364,20 @@ pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface
     else {
         return;
     };
-    let Some(reservation) = programme.reservations.iter().find(|r| {
-        programme
-            .demands
-            .iter()
-            .any(|d| d.id == r.demand_id && d.role == "craft.activity")
-    }) else {
+    let Some(reservation) = programme.reservations.first() else {
         return;
     };
-    let Some(centre) = layout
-        .structure
-        .as_ref()
-        .and_then(|s| s.centers.first())
-        .map(|c| c.point)
-    else {
+    let Some(structure) = &layout.structure else {
+        return;
+    };
+    let Some(centre) = structure.centers.first().map(|c| c.point) else {
         return;
     };
     let Some(block) = layout.blocks.get(reservation.block) else {
         return;
     };
     let design = Fort::new(
-        &layout.key,
+        structure.garrison_seed.as_deref().unwrap_or(&layout.key),
         centre,
         block.axis.y.atan2(block.axis.x),
         programme.population,

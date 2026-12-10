@@ -467,7 +467,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       let focus: { x: number; y: number } | undefined;
       if (request?.programme) {
         const partition = (snapshot?.programmePartitions ?? snapshot?.partitions)?.[0] as any;
-        const ids = new Set((partition?.programme?.allocations ?? []).filter((a: any) => a.role === 'craft.activity').map((a: any) => a.parcelId));
+        const ids = new Set((partition?.programme?.allocations ?? []).filter((a: any) => ['craft.activity', 'defence.fort', 'commerce.caravanserai'].includes(a.role)).map((a: any) => a.parcelId));
         const ring: { x: number; y: number }[] = (partition?.parcels ?? []).filter((q: any) => ids.has(q.id)).flatMap((q: any) => q.shape.outer);
         const points = ring.length ? ring : (layout?.blocks?.[0]?.shape.outer ?? []);
         if (points.length) focus = { x: points.reduce((s, p) => s + p.x, 0) / points.length, y: points.reduce((s, p) => s + p.y, 0) / points.length };

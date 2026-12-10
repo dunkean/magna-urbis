@@ -756,7 +756,8 @@ pub(crate) fn retained_yard(layout: &super::Layout, template: &str, block: usize
     let Some(structure) = layout.structure.as_ref().filter(|s| s.mechanism == "kind") else { return vec![] };
     let Some(centre) = structure.centers.first().map(|c| c.point) else { return vec![] };
     let Some(block) = layout.blocks.get(block) else { return vec![] };
-    let yard = settlement_yard(template, &layout.culture, &layout.key, centre, block.axis.y.atan2(block.axis.x), structure.metrics.planned_population as u32, ground);
+    let seed = structure.garrison_seed.as_deref().unwrap_or(&layout.key);
+    let yard = settlement_yard(template, &layout.culture, seed, centre, block.axis.y.atan2(block.axis.x), structure.metrics.planned_population as u32, ground);
     if yard.iter().all(|b| {
         let body = super::Shape { outer: b.ring.clone(), holes: vec![] };
         super::geometry::difference(&body, shape).iter().map(super::geometry::area).sum::<f64>() <= 0.01

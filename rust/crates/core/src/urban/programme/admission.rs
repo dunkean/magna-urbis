@@ -410,7 +410,7 @@ pub(super) fn eligible_memo(
         if matches!(d.function.as_str(), "market" | "common") {
             return open_access_with(p, c.min_access_width, memo.frontage(pi, p).1);
         }
-        if pr.context.intent == "activity" && d.role == "craft.activity" {
+        if pr.context.intent == "activity" {
             // The reserved domain already holds the actual yard. Keep that
             // proof only while the whole domain survives cadastral edits.
             return crate::urban::geometry::difference(&res.shape, &p.shape).iter().map(area).sum::<f64>() <= 0.01;

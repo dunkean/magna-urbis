@@ -802,7 +802,7 @@ impl BuildingSiteIndex {
         // axis kept by kinds.rs), one part per building, each with its archetype massing.
         let mut activity_massing: Option<Vec<Value>> = None;
         let mut activity_step = None;
-        let yard = if pr.context.intent == "activity" && role == "craft.activity" {
+        let yard = if pr.context.intent == "activity" {
             super::super::activities::retained_yard(layout, &pr.context.template, parcel.block, &lot, &surface)
         } else if layout.blocks.get(parcel.block).and_then(|b| crate::urban::kinds::precinct::role(&b.kind)) == Some(role.as_str()) {
             crate::urban::kinds::precinct::buildings(layout, parcel.block, &lot, &site_seed)

@@ -30,9 +30,9 @@ fn built_roles(p: &Partition) -> Vec<String> {
 #[test]
 fn settlement_variants_keep_their_programme_and_population() {
     for (form, culture, population, kind, landmark) in [
-        ("garrison-fort", "european-organic", 980, "single", "craft.activity"),
+        ("garrison-fort", "european-organic", 980, "single", "defence.fort"),
         ("monastic-village", "european-organic", 710, "nucleated-village", "worship.monastery"),
-        ("caravanserai", "ksar-oasis", 70, "single", "craft.activity"),
+        ("caravanserai", "ksar-oasis", 70, "single", "commerce.caravanserai"),
         ("caravan-village", "ksar-oasis", 790, "nucleated-village", "commerce.caravanserai"),
         ("caravan-hamlet", "european-organic", 70, "hamlet", "commerce.inn"),
         ("monastic-village", "european-organic", 80, "hamlet", "worship.monastery"),
