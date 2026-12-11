@@ -932,6 +932,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         });
     }
     let hsm = blur(&input.height, n, n, 2, 2);
+    // Irrigated land of an arid climate (suitability::fresh_supply): crops, then oases and huertas (special::place).
+    let supply = if surface && climate.irrigated_only { suitability::fresh_supply(input) } else { Vec::new() };
     let mut arable_quality = if surface { vec![FORBIDDEN; total] } else { Vec::new() };
     let mut uncultivated = Vec::new();
     if surface {
@@ -962,7 +964,6 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         }
         uncultivated = cls.clone();
         let score_clock = timing::Clock::new();
-        let supply = if climate.irrigated_only { suitability::fresh_supply(input) } else { Vec::new() };
         let enclosure = pl["fieldEnclosure"].as_f64().unwrap_or(0.4).clamp(0.0, 1.0);
         let groves = Noise::new(rr.fork("retained-groves"));
         let horticulture = if yes(&pl["denserSmallholdings"]) { 0.05 } else { 0.0 };
@@ -1303,9 +1304,14 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             }
         }
     }
+    // The special classes (special.rs) follow the same switch, underground too.
+    let special_on = input.options["landuseDiversity"].as_bool().unwrap_or(true);
+    let site = diversity::Site { input, biome: &biome, cultures: &cultures, d_farm: &d_farm, u_dist: &u_dist, slope: &slope_l, supply: &supply, field_max, pasture_max, u2, u3, u4 };
     if diversity {
-        let site = diversity::Site { input, biome: &biome, cultures: &cultures, d_farm: &d_farm, u_dist: &u_dist, pasture_max, u2, u3 };
         diversity::refine(&site, &mut cls, &rr, &mut stats);
+    }
+    if special_on {
+        special::place(&site, &mut cls, &rr, &mut stats);
     }
     stats.insert("ms.lu.classes".into(), class_clock.ms());
     lap.lap("budget");
@@ -1322,6 +1328,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let mut areas = vec![];
     let mut field_regions = vec![];
     let mut close_regions = vec![];
+    // Terrace, paddy and fishpond regions (special::contoured): partitioned, then cut along the contours.
+    let mut contour_regions: Vec<(&'static str, Region)> = vec![];
     let mut horticulture: Vec<(u8, Region)> = vec![];
     let mut counts = BTreeMap::new();
     let warp_noise = Noise::new(rr.fork("warp"));
@@ -1518,6 +1526,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 field_regions.push(r);
             } else if k == 9 {
                 close_regions.push(r);
+            } else if special::contoured(k) {
+                contour_regions.push((KINDS[k as usize], r));
             } else if planned && [5, 6].contains(&base(k)) && surface {
                 horticulture.push((k, r));
             } else {
@@ -1535,9 +1545,16 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             }
         }
     }
+    if diversity {
+        special::swidden(&site, &cls, &mut areas, &rr, &mut stats);
+    }
     stats.insert("ms.lu.vector".into(), vector_clock.ms());
     let activity_clock = timing::Clock::new();
     if !activity_reserve.is_empty() {
+        contour_regions = std::mem::take(&mut contour_regions)
+            .into_iter()
+            .flat_map(|(k, r)| cut_activity(r, &activity_reserve, &activity_index, &mut failures).into_iter().map(move |r| (k, r)))
+            .collect();
         for regions in [&mut field_regions, &mut close_regions] {
             *regions = std::mem::take(regions)
                 .into_iter()
@@ -1722,6 +1739,18 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             }
         }
     }
+    // Terrace, paddy and pond regions: parcels along the contours (the system's scale), cut into bands and basins below.
+    for (kind, r) in &contour_regions {
+        field_area += region_area(r);
+        let start = net.furlongs.len();
+        let scale = profile::farming().field_systems[if *kind == "terrace" { "contour-terraces" } else { "paddy-cascade" }].scale;
+        let ctx = Context { dir: &dir_slope, shape: fields::Shape { scale, ..fields::Shape::default() }, ..mk_ctx(true) };
+        fields::partition(r, &ctx, &mut ft_rng, &mut net);
+        for fl in &mut net.furlongs[start..] {
+            fl.kind = Some(*kind);
+            fl.enclosed = false;
+        }
+    }
     for (name, count) in systems {
         stats.insert(format!("fieldSystem.{name}"), count);
     }
@@ -1866,12 +1895,68 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     lap.lap("cut-ways");
     let (mut strip_count, mut furlong_count, mut close_count) = (0, 0, 0);
     let mut strip_rng = rr.fork("strips");
-    for mut fl in net.furlongs {
+    // Terraces, paddies and ponds cut along the contours (special::contour_fields), each parcel on its own seed; within
+    // the strip level of detail only, as the strips. A terrace on gentle ground is a plain field.
+    let heights = special::Heights { h: &hsm, n, cell };
+    let contour_seed = rr.fork("contour-fields").next_u32() as u64;
+    let contour_kind = |k: Option<&str>| matches!(k, Some("terrace" | "paddy" | "cave-fishpond"));
+    // Nearest the focus (strip level of detail, else the main site) first, within a budget of cells: beyond it the
+    // parcels keep their class and row direction without bands.
+    let focus: Point = strip_lod.map(|(c, _)| c).or_else(|| serde_json::from_value(g["site"]["center"].clone()).ok()).unwrap_or(p(0.5 * n as f64 * cell, 0.5 * n as f64 * cell));
+    let mut order: Vec<(f64, usize)> = net
+        .furlongs
+        .iter()
+        .enumerate()
+        .filter(|(_, fl)| contour_kind(fl.kind) && (input.strip_lod.is_none() || lod(centroid(&fl.region.outer))))
+        .map(|(i, fl)| (dist(centroid(&fl.region.outer), focus), i))
+        .collect();
+    order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut shaped: Vec<Option<special::Contoured>> = net.furlongs.iter().map(|_| None).collect();
+    let contour_clock = timing::Clock::new();
+    let mut budget = special::CONTOUR_BUDGET;
+    'chunks: for chunk in order.chunks(2048) {
+        let out = par::map(chunk, |&(_, i)| {
+            let fl = &net.furlongs[i];
+            special::contour_fields(&fl.region, fl.kind.unwrap(), &heights, fl.row_angle, special::seed_of(contour_seed, fl.region.outer[0]))
+        });
+        for (&(_, i), s) in chunk.iter().zip(out) {
+            let Some(s) = s else { continue };
+            if s.cells.len() > budget {
+                stats.insert("special.contourBudgetAt".into(), i as f64);
+                break 'chunks;
+            }
+            budget -= s.cells.len();
+            shaped[i] = Some(s);
+        }
+    }
+    stats.insert("ms.lu.contour".into(), contour_clock.ms());
+    let mut risers: Vec<Polygon> = vec![];
+    let (mut contour_cells, mut contour_lines) = (0, 0);
+    for (mut fl, shape) in net.furlongs.into_iter().zip(shaped) {
+        if fl.kind == Some("terrace") && heights.gradient(centroid(&fl.region.outer)).0.hypot(heights.gradient(centroid(&fl.region.outer)).1) < special::TERRACE_MIN_SLOPE {
+            fl.kind = None;
+        }
+        let contoured = contour_kind(fl.kind);
+        // Bands or basins as strips along the contour, risers and bunds as headlands.
+        let shape_area = |a: &mut Area, shape: Option<special::Contoured>, risers: &mut Vec<Polygon>| {
+            if let Some(s) = shape {
+                a.strip_angle = Some(s.angle);
+                a.strips = s.cells;
+                a.enclosure = Some(if a.kind == "terrace" { "riser" } else { "bund" }.into());
+                risers.extend(s.lines);
+            }
+        };
+        if let Some(s) = &shape {
+            contour_cells += s.cells.len();
+            contour_lines += s.lines.len();
+        }
         if fl.enclosed {
             close_count += 1;
             let c = centroid(&fl.region.outer);
             let ci = idx(c, n, n, cell);
-            let pasture = if planned {
+            let pasture = if contoured {
+                false
+            } else if planned {
                 slope_l[ci] as f64 > field_max * 0.9
                     || soil_at(c.x / cell - 0.5, c.y / cell - 0.5) < -0.2
                     || [7, 2].contains(&base(cls[ci]))
@@ -1897,6 +1982,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             if let Some(material) = pl["fieldMaterial"].as_str().or(fl.enclosure).filter(|&s| s != "hedge") {
                 a.enclosure = Some(material.into());
             }
+            shape_area(&mut a, shape, &mut risers);
             areas.push(a);
             continue;
         }
@@ -1920,8 +2006,11 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         if fl.parcel {
             a.field_layout = Some("parcel".into());
         }
+        shape_area(&mut a, shape, &mut risers);
         areas.push(a);
     }
+    stats.insert("special.contourCells".into(), contour_cells as f64);
+    stats.insert("special.contourLines".into(), contour_lines as f64);
     lap.lap("strips");
     if planned && !net.ways.is_empty() {
         let woods: Vec<_> = net
@@ -1964,6 +2053,11 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         }
         areas = cleared;
     }
+    if special_on {
+        special::finish(&mut areas, &dir_slope, contour_seed);
+        net.ways.extend(special::drove_tracks(&site, &cls, &d_road, &mut stats));
+    }
+    net.headlands.extend(risers);
     stats.insert("ms.lu.fields".into(), fields_clock.ms());
     lap.lap("clear-ways");
     let mut reserve_polys: Vec<Polygon> = if !foot.is_empty() {

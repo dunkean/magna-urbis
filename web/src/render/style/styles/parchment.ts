@@ -2,6 +2,7 @@ import type { Palette } from '../../styles';
 import { waterRamp } from '../../waterStyle';
 import { ALL_TEX, mapGround } from '../defaults';
 import type { PresetSpec } from '../spec';
+import { landClassStyle } from '../landClasses';
 
 // The pencil contours use a fixed elevation interval. The ground can draw engraved
 // woods, with canopy ink in the overlay when the ground does not own the symbols.
@@ -58,6 +59,8 @@ export const palette: Palette = {
   land: { field: '#e1cf94', meadow: '#bfca8e', pasture: '#cdd097', forest: '#94a86e', orchard: '#c6cb8a', garden: '#cdc78c', marsh: '#b4c5a6', commons: '#d3cc9b' },
   landOpacity: 0.62,
   landBlend: 'multiply',
+  // Vine rows, olive dots, paddy bunds, terrace contours... hatched over each refined class's own tint.
+  landClasses: landClassStyle({ hatch: true }),
   tex: ALL_TEX,
   treeShape: 'blob',
   stripA: '#e8d9a4',

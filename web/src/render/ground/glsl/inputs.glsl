@@ -326,3 +326,34 @@ float mBeach(vec2 world) {
   vec2 f = bilinearAt(world, uBeachRect, textureSize(uBeach, 0).x, c);
   return bilinearMix(float(texelFetch(uBeach, c.xy, 0).r), float(texelFetch(uBeach, c.zy, 0).r), float(texelFetch(uBeach, c.xw, 0).r), float(texelFetch(uBeach, c.zw, 0).r), f) / 255.0;
 }
+
+// @input landClass
+// ui/landDetail.ts landClassRaster: the refined land-use class of the nearest texel (1 + style/landClasses.ts index, 0 none).
+uniform usampler2D uLandClass;
+uniform vec4 uLandClassRect;
+uniform bool uHasLandClass;
+
+// The pixel's class and its distance inside that class's boundary (m): of the 2x2 texels around the pixel, the class with
+// the largest bilinear share, whose 0.5 share is the boundary. The class looks fade in from it and the paddock fence
+// follows it, so a class ends along a soft curve rather than in the grid's cell steps.
+int mLandClass(vec2 world, out float inside) {
+  inside = 0.0;
+  if (!uHasLandClass || !rectContains(uLandClassRect, world)) return 0;
+  int n = textureSize(uLandClass, 0).x;
+  vec2 p = (world - uLandClassRect.xy) / uLandClassRect.z * float(n) - 0.5;
+  vec2 f = fract(p);
+  ivec2 a = clamp(ivec2(floor(p)), 0, n - 1), b = min(a + 1, n - 1);
+  uvec4 c = uvec4(texelFetch(uLandClass, a, 0).r, texelFetch(uLandClass, ivec2(b.x, a.y), 0).r, texelFetch(uLandClass, ivec2(a.x, b.y), 0).r, texelFetch(uLandClass, b, 0).r);
+  vec4 w = vec4(1.0 - f.x, f.x, 1.0 - f.x, f.x) * vec4(1.0 - f.y, 1.0 - f.y, f.y, f.y);
+  uint lc = 0u;
+  float best = 0.0;
+  for (int k = 0; k < 4; k++) {
+    float share = dot(w, vec4(equal(c, uvec4(c[k]))));
+    if (share > best) {
+      best = share;
+      lc = c[k];
+    }
+  }
+  inside = (best - 0.5) * uLandClassRect.z / float(n);
+  return int(lc);
+}

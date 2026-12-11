@@ -1,8 +1,10 @@
 import { derivePalette, mapGround, SANS } from '../defaults';
+import { landClassStyle } from '../landClasses';
 import { palette as parchment } from './parchment';
 
 // A cadastre ground variant. It keeps the regular roof treatment.
 const palette = derivePalette(parchment, 'watabou', 'Plain (classic)', {
+  landClasses: landClassStyle({}),
   paper: '#f4f2ec',
   ink: '#1d1d1d',
   inkSoft: '#5c5c58',

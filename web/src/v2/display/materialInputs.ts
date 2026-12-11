@@ -98,6 +98,7 @@ export function materialSource(terrain: MaterialSource, field?: ForestField, occ
     occupation: occupation && { x: occupation.x, y: occupation.y, width: occupation.width, n: occupation.n, data: occupation.rgba },
     landDetail: occupation?.detail && { x: occupation.detail.x, y: occupation.detail.y, width: occupation.detail.width, n: occupation.detail.n, data: occupation.detail.rgba },
     beach: field?.beach,
+    landClass: occupation?.detail?.classes,
   };
 }
 

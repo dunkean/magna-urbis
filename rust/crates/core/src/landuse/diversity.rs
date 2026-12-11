@@ -18,13 +18,19 @@ pub(super) struct Site<'a> {
     pub d_farm: &'a [f32],
     /// Travel cost from the settlements (m).
     pub u_dist: &'a [f32],
+    /// Smoothed slope (m/m).
+    pub slope: &'a [f32],
+    /// Irrigation of arid land (`suitability::fresh_supply`: 1 river lift, 2 spring or oasis); empty elsewhere.
+    pub supply: &'a [u8],
+    pub field_max: f64,
     pub pasture_max: f64,
     pub u2: f64,
     pub u3: f64,
+    pub u4: f64,
 }
 
 /// Uniform-like value in [0, 1] of a noise field at a metric scale.
-fn share_noise(noise: &Noise, x: f64, y: f64, scale: f64, offset: f64) -> f64 {
+pub(super) fn share_noise(noise: &Noise, x: f64, y: f64, scale: f64, offset: f64) -> f64 {
     0.5 + 0.5 * (4.0 * noise.fbm(x / scale + offset, y / scale - 0.7 * offset, 2)).tanh()
 }
 /// Share of a grazing class: the grazing mode's share, the weight of grazing in the agricultural model, what the zone
@@ -113,15 +119,18 @@ impl Specials {
     fn t(&self, at: Point, scale: f64, offset: f64) -> f64 {
         share_noise(&self.noise, at.x, at.y, scale, offset)
     }
-    /// An orchard parcel: vineyard (sunny ground preferred), olive grove or orchard.
+    /// An orchard parcel: vineyard (sunny ground preferred), olive grove, palm garden or orchard.
     pub fn orchard(&self, c: &Culture, biome: &Biome, spot: &Spot) -> &'static str {
         let vine = c.special(biome, "vineyard") * (0.6 + spot.sun.max(0.0));
         let olive = c.special(biome, "olive");
-        let pick = self.t(spot.at, 900.0, 23.0) * (1.0 + vine + olive);
+        let palm = c.special(biome, "palm-garden");
+        let pick = self.t(spot.at, 900.0, 23.0) * (1.0 + vine + olive + palm);
         if pick < vine {
             "vineyard"
         } else if pick < vine + olive {
             "olive"
+        } else if pick < vine + olive + palm {
+            "palm-garden"
         } else {
             "orchard"
         }

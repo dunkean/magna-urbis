@@ -12,6 +12,7 @@ import { fieldHedgeStyle } from './hedges';
 import { mixHex } from './cartography/geometry';
 import { ochreHerb } from './ground/modules/climate';
 import type { Palette } from './styles';
+import { LAND_CLASSES, LAND_CLASS_LOOKS, landClassParent, type LandClass } from './style/landClasses';
 
 export interface SeasonPaint {
   /** Colour ratio of the herbs to their own summer (the palettes are authored in summer). */
@@ -401,7 +402,10 @@ const token =
   (p: Palette) =>
     p[key];
 const pen = (key: 'treeFill' | 'treeInk' | 'grass' | 'reed' | 'orchardDot') => (p: Palette) => mixHex(p[key], p.inkSoft, 0.32);
+/** The refined land-use classes' map tints (style/landClasses.ts): the resolved parent colour toward the class hue. */
+const classInks = Object.fromEntries(LAND_CLASSES.map(id => [`lc-${id}`, (p: Palette) => mixHex(p.land[landClassParent(id)], ...LAND_CLASS_LOOKS[id].tint)])) as Record<`lc-${LandClass}`, (p: Palette) => string>;
 const inks = {
+  ...classInks,
   ink: token('ink'),
   densityInk: (p: Palette) => (/^#[0-9a-f]{6}$/i.test(p.ink) ? p.ink : '#3d2f20'),
   paper: token('paper'),

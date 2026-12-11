@@ -1,8 +1,10 @@
 import { derivePalette, mapGround } from '../defaults';
+import { PARENT_LAND_CLASSES } from '../landClasses';
 import { palette as parchment } from './parchment';
 
 // A cadastre ground variant. It keeps the regular roof treatment.
 const palette = derivePalette(parchment, 'blueprint', 'Blueprint', {
+  landClasses: PARENT_LAND_CLASSES,
   paper: '#12356a',
   ink: '#e6efff',
   inkSoft: '#a9c2ea',

@@ -12,7 +12,7 @@ import type { Palette } from '../styles';
 /** The op and blending choices of a land pass; its actual pigments are all colour slots. */
 export function landRecordingLook(p: Palette): string {
   const drawing = mapDrawing(p);
-  return JSON.stringify([!!drawing.engravedVegetation, !!drawing.flatLanduse, p.landBlend, p.landOpacity, forestLandPaint(p).alpha, p.furrowAlpha, p.stripAlpha, p.furlongAlpha, !!p.tex.garden]);
+  return JSON.stringify([!!drawing.engravedVegetation, !!drawing.flatLanduse, p.landBlend, p.landOpacity, forestLandPaint(p).alpha, p.furrowAlpha, p.stripAlpha, p.furlongAlpha, !!p.tex.garden, p.landClasses]);
 }
 
 /** Keep land geometry across looks while giving each drawing its own pigments. */

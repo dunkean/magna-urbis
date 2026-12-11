@@ -1,5 +1,9 @@
 ## Alpha 0.3.18
 
+- Refined land-use classes have their own look in every style: vineyards, olive groves, palm gardens, market gardens, huertas, rice paddies, terraces, swidden, reed beds, hay meadows, paddocks, common grazing and summer pastures. Satellite and Painted map paint each as its own ground material with smooth edges; Parchment hatches it; Atlas, Minimal and Illustration tint it; Cadastre and Topographic also outline it. The legend lists the classes a style draws.
+
+- Changing the climate zone of a generated map repaints it at once again; the next relief or full generation draws the terrain in that climate.
+
 - Towns, cities and fishing villages settle on sea coasts again: a low shore no longer counts as flood land, the sea no longer counts as missing building land, and seafaring cultures put a share of their villages and hamlets on the shore.
 
 - Town walls look more like real fortifications: deep narrow bays, pinched necks, thin lobes and sharp re-entrant corners are straightened, except where water or a steep slope justifies them. A thin outlying lobe is left outside as a suburb.
@@ -11,6 +15,14 @@
 - Livestock grazing: paddocks around farms, common grazing, summer pastures on high ground and hay meadows, scaled by each culture's farming model (pastoral cultures till little).
 
 - Vineyards, olive groves and market gardens appear where the culture and climate suit them (drawn as orchards and gardens for now).
+
+- Terraced hillsides and rice paddies get real geometry: terraces are cut into contour bands with their risers, paddies into level basins with bunds, a cascade on low slopes and terraced paddies on steep ones, for the cultures that build them (drawn as fields for now).
+
+- Oases grow palm gardens over a mosaic of gardens round springs; arid and Mediterranean cultures irrigate small huerta plots along rivers; reed beds line marsh edges; forest cultures of the tropics open 1–4 ha swidden clearings at different stages.
+
+- Vineyards, olive groves, orchards and palm gardens carry their row direction and spacing; drove tracks lead from summer pastures down to the farmland.
+
+- Underdark land use: giant-fungus groves at different cutting stages, grazed lichen caverns round the cave farms and blind-fish ponds along underground lakes.
 
 - The top bar fits narrower windows: below 1440 px the version tag and the Settings label give way to their icons, below 1280 px the app download link becomes an icon, and between 721 and 1023 px the project actions take a second row. On phones the More actions button is no longer cut off.
 

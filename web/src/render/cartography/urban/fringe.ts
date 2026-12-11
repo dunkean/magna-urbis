@@ -19,6 +19,7 @@ import { forestClip } from '../forest';
 import { drawTexture } from '../symbols';
 import type { UrbanFrame } from './frame';
 import { paintOpenGroundStreets } from './grounds';
+import { LAND_CLASSES, landClassParent } from '../../style/landClasses';
 
 /** The country fringe bands and their streets. */
 export function paintCountryFringe(c: CartographyContext, f: VectorFrame, u: UrbanFrame): void {
@@ -151,6 +152,8 @@ export function paintRestoredGround(c: CartographyContext, f: VectorFrame, u: Ur
           }
           multiply(true);
           fillLand(name, kind);
+          // The refined classes of this kind (scene.ts lc-<class>) come back with their parent's tint here.
+          for (const id of LAND_CLASSES) if (landClassParent(id) === kind) fillLand('lc-' + id, kind);
           multiply(false);
           multiply(true);
           fillLand('u-cover-' + kind, kind);

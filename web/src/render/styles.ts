@@ -8,6 +8,7 @@
  */
 import type { StyleName } from '../gen/options';
 import type { WaterStyle } from './waterStyle';
+import type { LandClassStyle } from './style/landClasses';
 import { MAP_STYLES } from './style';
 
 export type MapStyle = StyleName | 'minimal' | 'watabou' | 'engraving' | 'cadastre' | 'blueprint' | 'illuminated' | 'topographic' | 'night';
@@ -77,6 +78,8 @@ export interface Palette {
   waterAboveLand?: boolean;
   /** `multiply` keeps the hillshade visible through the tint (light maps); dark maps use `normal`. */
   landBlend: 'multiply' | 'normal';
+  /** Refined land-use classes drawn with their own look (style/landClasses.ts); the others keep their parent's. */
+  landClasses: LandClassStyle;
   /** Which land kinds carry a drawn texture (tree crowns, tufts, reeds...). */
   tex: Record<LandKindKey, boolean>;
   treeShape: 'blob' | 'crown' | 'dot';

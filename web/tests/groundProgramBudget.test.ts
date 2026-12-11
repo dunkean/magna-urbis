@@ -22,7 +22,9 @@ describe('display ground program budget', () => {
 // `node web/scripts/glsl_check.mjs --backend both web/out/gpu-bake/assembled/<family>-<pass>.glsl` (A-report.md).
 // Bytes only guard against regressions: the ceiling is the largest pass measured on 2026-12-02 (land-cover, 43.5 kB
 // stripped) plus 10 %. A program that grows past it, or a family that gains passes, gets measured again.
-const STRIPPED_CEILING = 47_800;
+// Raised on 2026-12-11 for the land-class marks (LU-5): painted-ground 48.5 -> 52.3 kB, FXC cold 1.19 -> 1.44 s
+// (once per session), Vulkan +5 ms; accepted by the owner.
+const STRIPPED_CEILING = 52_500;
 const PHYSICAL_PASSES = 16;
 
 describe('GPU ground bake programs', () => {

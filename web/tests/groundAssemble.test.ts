@@ -166,7 +166,7 @@ describe('ground assembler', () => {
   });
 
   it('splits inputs.glsl into named sections', () => {
-    expect([...inputSections().sections.keys()]).toEqual(['height', 'cave', 'shore', 'coast', 'lake', 'lakeCoverage', 'bytes', 'forest', 'bank', 'occupation', 'landDetail', 'beach']);
+    expect([...inputSections().sections.keys()]).toEqual(['height', 'cave', 'shore', 'coast', 'lake', 'lakeCoverage', 'bytes', 'forest', 'bank', 'occupation', 'landDetail', 'beach', 'landClass']);
   });
 });
 

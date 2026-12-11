@@ -348,7 +348,7 @@ pub(crate) fn lake_regions(input: &Input) -> Vec<Region> {
     nest(polygons(&input.geometry["terrain"]["lakes"]))
 }
 /// Even-odd nesting of one ring group: a ring inside an odd number of larger rings is a hole (an island).
-fn nest(mut rings: Vec<Polygon>) -> Vec<Region> {
+pub(super) fn nest(mut rings: Vec<Polygon>) -> Vec<Region> {
     rings.retain(|r| r.len() >= 3);
     rings.sort_by(|a, b| area(b).abs().total_cmp(&area(a).abs()));
     let mut placed: Vec<(Polygon, Box2, usize, usize)> = vec![];

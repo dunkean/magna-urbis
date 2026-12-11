@@ -70,6 +70,8 @@ export interface LandDetail {
   n: number;
   rgba: Uint8Array;
   key: string;
+  /** Refined land-use class per texel on its own square (web/src/ui/landDetail.ts landClassRaster). */
+  classes?: { x: number; y: number; width: number; n: number; data: Uint8Array };
   /** Quantized parcel frames, matching the angle byte (G). */ orchards?: { poly: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; along: [number, number] }[];
 }
 /** RGBA8 world raster on the height layer's square: R canopy cover 0..1,

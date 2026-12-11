@@ -24,6 +24,7 @@ import { offsetRibbon, polygonCentroid } from '../gen/core/geom';
 import { pointInRing, orientPos } from '../gen/geo/poly';
 import { TileIndex, boxesOf, chunkPolyline } from './tileindex';
 import { holdingTone } from './furrows';
+import { LAND_CLASS_LOOKS, isLandClass, landClassHatchDegrees, landClassHatchName, landClassParent } from './style/landClasses';
 import { cropBand, holdingCrops, worldLandCultures } from '../ui/landDetail';
 import { edgeShareOf, latticeRange, orchardAxis, orchardClears, orchardTree, ringsDistance, type OrchardTree } from './orchardRows';
 import { pavementSites, splitByPavement, type RoadPavement } from './roadPavement';
@@ -365,11 +366,24 @@ export function buildScene(world0: World, tileSize = TILE_SIZE, build: SceneBuil
       const crops = world.landuse ? holdingCrops(world.landuse, worldLandCultures(world)) : undefined;
       const stripTint = (crop: number | undefined, fallback: number): number => (crop === undefined ? fallback : STRIP_TINT_OF_BAND[cropBand(crop)]);
       const byKind = new Map<LandKind, { poly: Polygon; holes?: Polygon[]; stripAngle?: number }[]>();
+      const textured = new Map<LandKind, { poly: Polygon; holes?: Polygon[]; stripAngle?: number }[]>();
+      const byClass = new Map<string, { poly: Polygon; holes?: Polygon[]; stripAngle?: number }[]>();
       for (const a of lu.areas) {
-        let l = byKind.get(a.kind);
-        if (!l) byKind.set(a.kind, (l = []));
-        l.push({ poly: a.poly, holes: a.holes, stripAngle: a.stripAngle });
-        if (a.kind === 'field') {
+        const entry = { poly: a.poly, holes: a.holes, stripAngle: a.stripAngle };
+        // A refined class has its own layer (lc-<class>): each style draws it with its own look or its parent's.
+        const own = isLandClass(a.landClass) && landClassParent(a.landClass) !== 'forest' ? a.landClass : undefined;
+        const target = own ? byClass : byKind,
+          key = own ?? a.kind;
+        let l = target.get(key as LandKind);
+        if (!l) target.set(key as LandKind, (l = []));
+        l.push(entry);
+        // The parent's symbols stay off a class with its own hatch (vine rows, not orchard crowns).
+        if (!own || !LAND_CLASS_LOOKS[own].hatch) {
+          let t = textured.get(a.kind);
+          if (!t) textured.set(a.kind, (t = []));
+          t.push(entry);
+        }
+        if (a.kind === 'field' && !(own && LAND_CLASS_LOOKS[own].hatch)) {
           if (a.fieldLayout === 'parcel' || !(a as { enclosed?: boolean }).enclosed) {
             open.push(a.poly);
             open_h.push(a.holes);
@@ -398,10 +412,35 @@ export function buildScene(world0: World, tileSize = TILE_SIZE, build: SceneBuil
           l.map(x => x.poly),
           l.map(x => x.holes),
         );
+      }
+      for (const kind of LAND_ORDER) {
+        const l = textured.get(kind);
+        if (!l) continue;
         if (TEXTURE_KINDS.includes(kind) || (isUnderdarkBiome(world.options.biome) && (kind === 'garden' || kind === 'field'))) {
           const areas: TextureArea[] = l.map(x => ({ kind, poly: x.poly, holes: x.holes, stripAngle: x.stripAngle }));
           textures.push({ kind, areas, index: new TileIndex(S, tileSize, boxesOf(areas.map(a => a.poly)), 'overlap') });
         }
+      }
+      for (const [id, l] of byClass) {
+        addPoly(
+          'lc-' + id,
+          l.map(x => x.poly),
+          l.map(x => x.holes),
+        );
+        // Hatch layers by row direction, rounded like the furrows' stripes (landClassHatchName).
+        const buckets = new Map<number, typeof l>();
+        for (const x of l) {
+          const deg = landClassHatchDegrees(x.stripAngle ?? 0);
+          let b = buckets.get(deg);
+          if (!b) buckets.set(deg, (b = []));
+          b.push(x);
+        }
+        for (const [deg, b] of buckets)
+          addPoly(
+            landClassHatchName(id, deg),
+            b.map(x => x.poly),
+            b.map(x => x.holes),
+          );
       }
       tones.forEach((t, k) => addPoly('stripT' + k, t, toneHoles[k]));
       addPoly('furlong-edges', open, open_h);

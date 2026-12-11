@@ -10,7 +10,7 @@ export type AnyGroundBakeContext = GroundBakeContext<MaterialRecipe>;
 export type MaterialRecipeJson = Extract<MaterialRecipe, { kind: 'physical' }>;
 
 /** Shared source grids a module may sample through the `m<Grid>` accessors of inputs.glsl. */
-export type GroundInput = 'height' | 'cave' | 'shore' | 'coast' | 'lake' | 'lakeCoverage' | 'forest' | 'bank' | 'occupation' | 'landDetail' | 'beach';
+export type GroundInput = 'height' | 'cave' | 'shore' | 'coast' | 'lake' | 'lakeCoverage' | 'forest' | 'bank' | 'occupation' | 'landDetail' | 'beach' | 'landClass';
 
 export interface GroundTextureData {
   name: string; // sampler uniform name, e.g. 'uRiverCapsules'

@@ -2,7 +2,7 @@
 
 Traduction française de `docs/LANDUSE_BY_BIOME_CULTURE_DESIGN.md` (la version anglaise fait foi).
 
-Statut : validée par le propriétaire le 2026-12-11, avec les ajouts ci-dessous (décisions du propriétaire). LU-1, LU-2 et le système de pâturage sont implémentés ; LU-3 à LU-5 restent à faire. Lot L-1 de `docs/TODO_P0_P1_PLAN.md`.
+Statut : validée par le propriétaire le 2026-12-11, avec les ajouts ci-dessous (décisions du propriétaire). LU-1 à LU-5 et le système de pâturage sont implémentés. Lot L-1 de `docs/TODO_P0_P1_PLAN.md`.
 
 ## Objectif
 
@@ -66,13 +66,21 @@ Les valeurs exactes par culture vont dans les tables, réglées sur la grille de
 
 Chaque classe reçoit une entrée de style (données dans les tables de palette/style, pas du code) : encre de remplissage, motif ou brosse, direction des rangs/bandes depuis le `strip_angle` de la zone, bord (haie, muret, diguette) dessiné selon le type de clôture. Satellite/GPU : un matériau par nouvelle classe dans `occupation.glsl` (rizière = aplat teinté d'eau avec diguettes, terrasse = bandes en courbes de niveau, vigne/olivier = texture en rangs) ; parchemin/carte peinte : hachure ou brosse par classe ; cadastre/topographique : teinte plate plus trait de clôture. Une classe sans entrée de style retombe sur sa classe parente (rizière → champ) seulement comme valeur par défaut déclarée de cette table de style, pas comme un chemin de code.
 
+**Implémenté (LU-5).** Une seule table, `web/src/render/style/landClasses.ts`, porte l'aspect de chaque classe affinée : libellé (EN/FR), teinte de carte (la couleur résolue du parent mélangée vers une teinte, de sorte que saisons, biomes et couleurs utilisateur suivent ; encres saisonnières `lc-<classe>` dans `seasonPalette.ts`), hachure (encre, pas, largeur, opacité, croisée pour les points et les planches, tournée d'un quart pour les roseaux), drapeau de clôture (enclos) et matériau de sol GPU (albédo et son mélange sur le parent, marque, encre, période, largeur, force). Chaque palette déclare `landClasses` (`landClassStyle({ hatch, outline })` ou `PARENT_LAND_CLASSES`) : les classes qu'elle liste prennent leur propre aspect, les autres gardent celui de leur parent.
+
+- Satellite, Satellite 2 et Carte peinte : `ui/landDetail.ts landClassRaster` rastérise les zones de classe en une grille d'octets (1 + indice de classe, 0 aucune ; cellule de 2 m ou plus, côté de 2048 au plus), passée comme entrée de sol `landClass` (`r8ui`, texel le plus proche, sans mips). `ground/modules/landClass.glsl` repeint la part du parent (`occPaint`, `paintedGround`) avec la teinte de la classe et sa marque : rangs (vigne), points (olivier, palmeraie, futaie de champignons), bandes de courbe (terrasse), diguettes (rizière, vivier souterrain), planches (maraîchage, huerta), andains (pré de fauche), touffes (classes de pâture), taches brûlées (essart), tiges de roseaux, clôture le long du bord de la classe (enclos). Les marques suivent l'angle des rangs de la parcelle, s'estompent vers leur moyenne quand l'empreinte approche leur période et tendent vers le sol nu hors saison.
+- Parchemin et Enluminure : teinte de classe plus hachures en bandes du monde (`fillStripes`) par direction de rang (couches `scene.ts` `lc-<classe>` et `lc-<classe>-h<degrés>`) ; les classes hachurées perdent les symboles et les sillons du parent.
+- Atlas, Simple (classique), Minimal et Illustration (couleur) : aplat de la teinte de classe. Cadastre et Topographique : teinte plus contour de la zone à l'encre des haies. Gravure, Plan bleu, Nuit et Illustration (encre) : chaque classe garde l'aspect de son parent.
+- La légende liste les classes qu'un style dessine. Les cartes vectorielles laissent les futaies de champignons aux peintres de forêt (aspect forêt).
+- Limites connues : les couronnes de verger restent sur les vignes en Satellite (classe d'occupation 4 de `ui/forestOccupation.ts`) ; les classes souterraines ne sont pas dessinées par la famille de sol des cavernes ; la clôture d'enclos GPU suit les cellules du raster de classes.
+
 ## Plan des lots
 
 1. **LU-1 Tables** — déplacer les branches climatiques de la passe des classes et `holding_ha` dans `biomes.json` ; même sortie (prises de vue avant/après sur la grille de débogage).
 2. **LU-2 Systèmes de champs** — entrées `landuse` des cultures, `FieldSystem` dans `fields.rs` (lanières, clos, bocage, irrégulier, grille) ; planche avant/après sur 6 cultures.
 3. **LU-3 Terrasses et rizières** — terrasses en courbes de niveau et cascades de rizières, avec leur rendu dans tous les styles.
 4. **LU-4 Cultures en rangs, oasis, brûlis, huerta** — vigne/olivier, palmeraies, trous de brûlis, parcelles irriguées.
-5. **LU-5 Entrées de style** — données de style par classe pour tous les styles ; contrôle sur le render board, aucune régression de performance.
+5. **LU-5 Entrées de style** — données de style par classe pour tous les styles ; contrôle sur le render board, aucune régression de performance (implémenté, voir Styles).
 
 ## Décisions du propriétaire (2026-12-11)
 
@@ -128,20 +136,39 @@ Les cultures spéciales sont choisies par parcelle, jamais par cellule, si bien 
 | --- | --- | --- |
 | hay-meadow | meadow | oui |
 | paddock, common-grazing, summer-pasture | pasture | oui |
-| vineyard, olive | orchard | oui (géométrie de verger jusqu'à LU-4) |
-| palm-garden | orchard | LU-4 (oasis) |
+| vineyard, olive, palm-garden | orchard | oui, avec `stripAngle` et `rowSpacing` |
 | market-garden | garden | oui |
-| huerta | garden | LU-4 |
-| terrace, paddy | field | en parcelles de clos pour l'instant ; géométrie en LU-3 |
-| swidden | field | LU-4 |
-| reed | marsh | LU-4 |
-| fungal-grove | forest | lot Outreterre |
-| lichen-grazing | commons | lot Outreterre |
-| cave-fishpond | marsh | lot Outreterre |
+| huerta | garden | oui |
+| terrace, paddy | field | oui : bandes ou bassins dans `strips`, murets et diguettes dans `headlands` |
+| swidden | field | oui, avec `stage` |
+| reed | marsh | oui |
+| fungal-grove | forest | oui, avec `stage` |
+| lichen-grazing | commons | oui |
+| cave-fishpond | marsh | oui : bassins dans `strips` |
 
-Web : `web/src/gen/landuse/landClasses.ts` lit le même JSON ; `rust/bridge/landuseNative.ts` applique `withParentClasses` à chaque couche d'occupation du sol qu'il décode, de sorte qu'une zone d'une classe affinée a `kind` = son parent et `landClass` = la classe affinée. Chaque style dessine donc le parent jusqu'à ce que LU-5 donne à la classe sa propre entrée (et LU-5 remplace alors cette normalisation par les valeurs par défaut déclarées des tables de style).
+Web : `web/src/gen/landuse/landClasses.ts` lit le même JSON ; `rust/bridge/landuseNative.ts` applique `withParentClasses` à chaque couche d'occupation du sol qu'il décode, de sorte qu'une zone d'une classe affinée a `kind` = son parent et `landClass` = la classe affinée. Les styles dessinent le parent depuis `kind` et la classe depuis `landClass` via leur table déclarée (Styles, LU-5) ; une classe qu'un style ne liste pas garde l'aspect de son parent.
 
-## Classes de l'Outreterre (conception, lot ultérieur)
+## Classes spéciales (implémentées, LU-3 et LU-4)
+
+`landuse/special.rs`. Après le budget des cultures et le passage du pâturage, `special::place` change des cellules raster des classes de base en classes liées au site (culture du lieu × ce que la zone permet × site, bruit régional pour les parts) ; le budget les a comptées sous leur classe de base. Toutes les tailles sont en mètres, indépendantes de la cellule de la carte. Désactivées par `options.landuseDiversity: false`, comme le reste de la diversité.
+
+| Classe | Où | Géométrie |
+| --- | --- | --- |
+| `terrace` | parcelles de champ du système `contour-terraces`, et cellules de coteau (pâture, communaux, pâturage, bois pentu dans la ceinture des jardins ; rizières en terrasses à la place pour les cultures du riz à moins de 800 m de l'eau) de pente comprise entre 0,8 × la limite des champs et la limite des terrasses (1,3 × la limite des pâtures, 0,3–0,6), dans la portée proche, pour les cultures à terrasses | parcelles le long des courbes de niveau (échelle du système 0,7), chacune découpée en **bandes de niveau** de hauteur de muret constante (1,2–2,4 m, donc 5–28 m de large, plus larges sur pente douce) ; `strips` = bandes, `stripAngle` = direction des courbes de niveau, murets dans `headlands`, `enclosure: riser`. Sous 3 % de pente, une parcelle de terrasse est un champ ordinaire |
+| `paddy` | parcelles de champ du système `paddy-cascade`, et prairie humide, prairie de fauche et pâturage à moins de 500 m de l'eau sur des pentes de moins de 5 %, pour les cultures du riz | parcelles le long des courbes de niveau (échelle du système 1,1, plus grande : les bassins font la petite échelle), chacune découpée en **bassins de niveau** : bandes de niveau séparées par des diguettes de 0,25–0,6 m (14–55 m), coupées par des diguettes transversales décalées tous les 28–70 m ; à partir de 6 % de pente, rizières en terrasses (murets de 0,8–1,5 m, bandes de 4–18 m, diguettes transversales tous les 40–90 m) ; sur terrain plat, une grille simple le long de la parcelle. Bassins dans `strips`, diguettes dans `headlands`, `enclosure: bund` |
+| `vineyard`, `olive`, `orchard`, `palm-garden` | par parcelle (`diversity::Specials`), palmeraies là où la zone les permet | `stripAngle` = direction des rangs (courbes de niveau sur les pentes, routes ailleurs), `rowSpacing` (m) : vigne 1,6–2,6, verger 6–9, olivier 7–12, palmeraie 7–10 |
+| `palm-garden` (oasis) | cellules de verger et de jardin à une source ou un exutoire de lac d'une carte aride (`suitability::fresh_supply` = 2) : palmiers au-dessus d'une mosaïque de jardins (taches d'au moins 110 m) ; dattiers sur une partie des vergers le long des rivières irriguées (apport 1) selon le poids de la culture | cartes planifiées : petites parcelles de la partition horticole |
+| `huerta` | cellules de jardin et de champ sur les terres irriguées par une rivière (apport 1) ou, dans les zones qui la permettent, à moins de 220 m de l'eau sur terrain bas près de la ville, pour les cultures à huerta | petites parcelles (partition horticole) |
+| `swidden` | forêt dans la portée de travail des cultures sur brûlis (zones tropicale, savane, forêt), sur un réseau décalé de 380 m, regroupée par district (bruit de 1,8 km) | clairières irrégulières de 1–4 ha (9–12 coins taillés) découpées dans les zones de forêt ; `stage` : `cleared`, `cropped` ou `fallow` |
+| `reed` | marais à moins de 180 m d'eau libre dans la portée de la ville, selon le poids de la culture (0,25 si elle n'en donne pas) fois la zone | roselières (contour du marais) |
+| chemins de transhumance | depuis chaque estive de 8 ha ou plus (sous terre : pâturage de lichen) en descendant le coût de déplacement jusqu'aux premières terres cultivées, une route ou un autre chemin ; au plus 80, au moins 300 m | polylignes `ways` |
+| `fungal-grove` | sous terre : sol de caverne à moins de 450 m de l'eau, sous 0,8 × la pente des pâtures, dans la portée de travail | zones ; `stage` : `mature`, `regrowth` ou `cut` |
+| `lichen-grazing` | sous terre : sol de caverne autour des fermes des cavernes (environ 260 m, leurs enclos) et sur un sol large et sec dans la portée | zones, avec des chemins de troupeaux vers les terres cultivées |
+| `cave-fishpond` | sous terre : marais à moins de 250 m d'un lac souterrain près des villes | bassins de niveau comme les rizières (bandes de 14–30 m, diguettes transversales tous les 18–40 m) |
+
+Les champs en courbes de niveau (`special::contour_fields`) échantillonnent l'altitude lissée sur une grille locale d'un tiers de la largeur de bande (1–6 m, au plus 9000 nœuds par parcelle), étiquettent chaque nœud par bande et par bassin, tracent chaque étiquette par marching squares (`raster::contours`) et la découpent à la parcelle ; les bassins voisins partagent leurs sommets. Les murets sont les courbes de niveau entre deux bandes, les diguettes transversales des droites à travers leur bande. Ils suivent le niveau de détail des sillons (`stripLod`) comme les sillons, du plus proche du centre au plus loin, dans un budget de 100 000 bandes et bassins par carte (`special.contourBudgetAt` dans les statistiques quand il est atteint) ; les parcelles au-delà gardent leur classe et la direction de leurs rangs.
+
+## Classes de l'Outreterre (implémentées en LU-4, voir ci-dessus)
 
 Ce qui existe : le biome Outreterre creuse des cavernes (`terrain/underdark.rs`) ; la règle souterraine de l'occupation du sol (`biomes.json` `caveGarden`) garde des lits fongiques (`garden` avec `cultivation: fungal`) à portée des villes des cavernes et du sol de caverne (`commons`) ailleurs ; les fermes sont des `fungal-farm` / `spore-farm` (`farms.rs`), plafonnées selon la population (`cave_farm_cap`) ; `settlements/cave_outposts.rs` place des fermes isolées et des avant-postes sur le sol praticable.
 

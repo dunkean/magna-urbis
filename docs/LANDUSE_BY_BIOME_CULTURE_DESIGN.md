@@ -1,6 +1,6 @@
 # Land use by biome, culture and style — design note
 
-Status: validated by the owner on 2026-12-11, with the additions below (owner decisions). LU-1, LU-2 and the grazing system are implemented; LU-3 to LU-5 remain. Lot L-1 of `docs/TODO_P0_P1_PLAN.md`. French translation: `docs/LANDUSE_BY_BIOME_CULTURE_DESIGN_FR.md`.
+Status: validated by the owner on 2026-12-11, with the additions below (owner decisions). LU-1 to LU-5 and the grazing system are implemented. Lot L-1 of `docs/TODO_P0_P1_PLAN.md`. French translation: `docs/LANDUSE_BY_BIOME_CULTURE_DESIGN_FR.md`.
 
 ## Goal
 
@@ -64,13 +64,21 @@ Exact values per culture go into the tables, tuned on the debug grid.
 
 Each class gets a style entry (data in the palette/style tables, not code): fill ink, pattern or brush, row/stripe direction from the area's `strip_angle`, edge (hedge, wall, bund) drawn from the enclosure kind. Satellite/GPU: one material per new class in `occupation.glsl` (paddy = water-tinted flat with bunds, terrace = contour banding, vineyard/olive = row texture); parchment/painted map: hatch or brush per class; cadastre/topographic: flat tint plus enclosure line. A class without a style entry falls back to its parent class (paddy → field) only as the declared default of that style table, not as a code path.
 
+**Implemented (LU-5).** One table, `web/src/render/style/landClasses.ts`, holds each refined class's look: label (EN/FR), map tint (the parent's resolved land colour mixed toward a hue, so seasons, biomes and user colours carry over; season inks `lc-<class>` in `seasonPalette.ts`), hatch (ink, spacing, width, alpha, crossed for dots and beds, turned a quarter for reeds), fence flag (paddocks), and GPU ground material (albedo and its mix over the parent, mark, ink, period, width, strength). Each palette declares `landClasses` (`landClassStyle({ hatch, outline })` or `PARENT_LAND_CLASSES`): the classes it lists take their own look, the others keep their parent's.
+
+- Satellite, Satellite 2 and the Painted map: `ui/landDetail.ts landClassRaster` rasterises the class areas into a byte grid (1 + class index, 0 none; cell 2 m or more, side 2048 at most), passed as the ground input `landClass` (`r8ui`, nearest texel, no mips). `ground/modules/landClass.glsl` repaints the parent's share (`occPaint`, `paintedGround`) with the class tint and its mark: rows (vineyard), dots (olive, palm, fungal grove), contour bands (terrace), bunds (paddy, cave fishpond), beds (market garden, huerta), mown swathes (hay meadow), tufts (grazing classes), burnt patches (swidden), reed strokes, a fence along the class edge (paddock). Marks follow the holding's row angle, fade to their mean as the footprint nears their period and lean to bare ground out of season.
+- Parchment and Illuminated: class tint plus hatches as world stripes (`fillStripes`) by row direction (`scene.ts` layers `lc-<class>` and `lc-<class>-h<degrees>`); hatched classes drop the parent's symbols and furrows.
+- Atlas, Plain (classic), Minimal and Illustration (colour): flat class tint. Cadastre and Topographic: tint plus the area outline in the hedge ink. Engraving, Blueprint, Night and Illustration (ink): every class keeps its parent's look.
+- The legend lists the classes a style draws. Vector sheets keep fungal groves in the forest painters (forest look).
+- Known limits: orchard crowns still stand on vineyards on Satellite (occupation class 4 from `ui/forestOccupation.ts`); the underdark classes are not drawn by the cavern ground family; the GPU paddock fence follows the class raster's cells.
+
 ## Lot plan
 
 1. **LU-1 Tables** — move the climate branches of the class pass and `holding_ha` into `biomes.json`; same output (shots before/after on the debug grid).
 2. **LU-2 Field systems** — culture `landuse` entries, `FieldSystem` in `fields.rs` (strips, closes, bocage, irregular, grid); before/after sheet over 6 cultures.
 3. **LU-3 Terraces and paddies** — contour terraces and paddy cascades, with their render in every style.
 4. **LU-4 Row crops, oases, swidden, huerta** — vineyard/olive, palm gardens, swidden holes, irrigated plots.
-5. **LU-5 Style entries** — per-class style data for all styles; render board check, no perf regression.
+5. **LU-5 Style entries** — per-class style data for all styles; render board check, no perf regression (implemented, see Styles).
 
 ## Owner decisions (2026-12-11)
 
@@ -126,20 +134,39 @@ Special crops are chosen per parcel, never per cell, so they keep the shape of o
 | --- | --- | --- |
 | hay-meadow | meadow | yes |
 | paddock, common-grazing, summer-pasture | pasture | yes |
-| vineyard, olive | orchard | yes (orchard geometry until LU-4) |
-| palm-garden | orchard | LU-4 (oases) |
+| vineyard, olive, palm-garden | orchard | yes, with `stripAngle` and `rowSpacing` |
 | market-garden | garden | yes |
-| huerta | garden | LU-4 |
-| terrace, paddy | field | as close parcels now; LU-3 geometry |
-| swidden | field | LU-4 |
-| reed | marsh | LU-4 |
-| fungal-grove | forest | underdark lot |
-| lichen-grazing | commons | underdark lot |
-| cave-fishpond | marsh | underdark lot |
+| huerta | garden | yes |
+| terrace, paddy | field | yes: bands or basins in `strips`, risers and bunds in `headlands` |
+| swidden | field | yes, with `stage` |
+| reed | marsh | yes |
+| fungal-grove | forest | yes, with `stage` |
+| lichen-grazing | commons | yes |
+| cave-fishpond | marsh | yes: basins in `strips` |
 
-Web: `web/src/gen/landuse/landClasses.ts` reads the same JSON; `rust/bridge/landuseNative.ts` applies `withParentClasses` to every land-use layer it decodes, so an area of a refined class has `kind` = its parent and `landClass` = the refined class. Every style therefore draws the parent until LU-5 gives the class its own entry (and LU-5 then replaces this normalisation by the style tables' declared defaults).
+Web: `web/src/gen/landuse/landClasses.ts` reads the same JSON; `rust/bridge/landuseNative.ts` applies `withParentClasses` to every land-use layer it decodes, so an area of a refined class has `kind` = its parent and `landClass` = the refined class. Styles draw the parent from `kind` and the class from `landClass` through their declared table (Styles, LU-5); a class a style does not list keeps its parent's look.
 
-## Underdark classes (design, later lot)
+## Special classes (implemented, LU-3 and LU-4)
+
+`landuse/special.rs`. After the crop budget and the grazing pass, `special::place` turns raster cells of the base classes into the site-bound classes (culture of the place × what the zone allows × site, regional noise for the shares); the budget counted them under their base class. All sizes are in metres, independent of the map cell. Off with `options.landuseDiversity: false`, like the rest of the diversity.
+
+| Class | Where | Geometry |
+| --- | --- | --- |
+| `terrace` | field parcels of the `contour-terraces` system, and hillside cells (pasture, commons, grazing, steep wood within the garden belt; terraced paddies instead for rice cultures within 800 m of water) with a slope from 0.8 × the field limit up to the terrace range (1.3 × the pasture limit, 0.3–0.6), within the inner reach, for terracing cultures | parcels along the contours (system scale 0.7), each cut into **contour bands** of constant riser height (1.2–2.4 m, so 5–28 m wide, wider on gentler ground); `strips` = bands, `stripAngle` = contour direction, risers in `headlands`, `enclosure: riser`. Below a 3 % slope a terrace parcel is a plain field |
+| `paddy` | field parcels of the `paddy-cascade` system, and wet meadow, hay meadow and grazing within 500 m of water on slopes under 5 %, for rice cultures | parcels along the contours (system scale 1.1, larger: the basins make the small scale), each cut into **level basins**: contour bands of 0.25–0.6 m bunds (14–55 m), split by staggered cross bunds every 28–70 m; on slopes from 6 % terraced paddies (0.8–1.5 m risers, 4–18 m bands, cross bunds 40–90 m); on level ground a plain grid along the parcel. Basins in `strips`, bunds in `headlands`, `enclosure: bund` |
+| `vineyard`, `olive`, `orchard`, `palm-garden` | per parcel (`diversity::Specials`), palm gardens where the zone allows them | `stripAngle` = row direction (contours on slopes, roads elsewhere), `rowSpacing` (m): vineyard 1.6–2.6, orchard 6–9, olive 7–12, palm garden 7–10 |
+| `palm-garden` (oasis) | orchard and garden cells at a spring or lake outlet of an arid map (`suitability::fresh_supply` = 2): palms over a mosaic of gardens (patches of at least 110 m); date palms on part of the orchards along irrigated rivers (supply 1) by the culture's weight | planned maps: small plots of the horticulture partition |
+| `huerta` | garden and field cells on irrigated river land (supply 1) or, in zones that allow it, within 220 m of water on low ground near the town, for huerta cultures | small plots (horticulture partition) |
+| `swidden` | forest within the working reach of swidden cultures (tropical, savanna, forest zones), on a jittered 380 m lattice, clustered by district (1.8 km noise) | irregular clearings of 1–4 ha (9–12 cut corners) cut out of the forest areas; `stage`: `cleared`, `cropped` or `fallow` |
+| `reed` | marsh within 180 m of open water inside the town's reach, by the culture's weight (0.25 when it names none) times the zone | reed beds (marsh outline) |
+| drove tracks | from each summer pasture of 8 ha or more (underground: lichen grazing) down the travel cost to the first farmland, road or other track; at most 80, at least 300 m | `ways` polylines |
+| `fungal-grove` | underground: cave floor within 450 m of water, below 0.8 × the pasture slope, within the working reach | areas; `stage`: `mature`, `regrowth` or `cut` |
+| `lichen-grazing` | underground: cave floor round the cave farms (about 260 m, their pens) and on wide dry floor within the reach | areas, with drove tracks to the farmland |
+| `cave-fishpond` | underground: marsh within 250 m of an underground lake near the towns | level basins like paddies (bands 14–30 m, cross bunds 18–40 m) |
+
+Contour fields (`special::contour_fields`) sample the smoothed height on a local grid of a third of the band width (1–6 m, at most 9000 nodes per parcel), label each node by band and basin, trace each label with marching squares (`raster::contours`) and clip it to the parcel; adjacent basins share their vertices. Risers are the contours between two bands, cross bunds straight lines across their band. They follow the strip level of detail (`stripLod`) like the strips, nearest the focus first within a budget of 100 000 bands and basins per map (`special.contourBudgetAt` in the stats when it is reached); further parcels keep their class and row direction.
+
+## Underdark classes (implemented in LU-4, see above)
 
 What exists: the underdark biome carves caverns (`terrain/underdark.rs`); the land-use cave rule (`biomes.json` `caveGarden`) keeps fungal beds (`garden` with `cultivation: fungal`) within reach of the cave towns and cave floor (`commons`) elsewhere; farms are `fungal-farm` / `spore-farm` (`farms.rs`), capped per population (`cave_farm_cap`); `settlements/cave_outposts.rs` places single farms and outposts on usable floor.
 

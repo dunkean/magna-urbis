@@ -43,6 +43,8 @@ import { getDistanceUnit, onUnitsChange, unitFactor, formatDistance, convertUnit
 export interface TerrainControlBindings {
   getSettings(): V2Settings;
   onChange(): void;
+  /** Repaint the map on screen (a climate change repaints the kept relief at once). */
+  onAppearance?(): void;
   disabled?: () => boolean;
   context?: TerrainSketchContext;
 }
@@ -219,6 +221,8 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
       // Size and image definition edit the same footprint.
     } else if (path === 'terrain.climate') {
       setTerrainClimateChoice(settings, String(value));
+      // A map on screen is repainted in the new climate at once; the next relief or full generation draws it there.
+      if (bindings.context?.getWorld()) queueMicrotask(() => bindings.onAppearance?.());
     } else {
       if (path.startsWith('terrain.climateValues.') && !settings.terrain?.climateValues) {
         settings.terrain ??= {};

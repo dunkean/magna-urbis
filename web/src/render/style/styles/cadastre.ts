@@ -1,4 +1,5 @@
 import { derivePalette, mapGround, SCRIPT } from '../defaults';
+import { landClassStyle } from '../landClasses';
 import type { PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
@@ -20,6 +21,7 @@ export const preset = {
 } as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'cadastre', 'Cadastre 1:1250', {
+  landClasses: landClassStyle({ outline: true }),
   paper: '#f3ecd8',
   ink: '#1f1c1e',
   inkSoft: '#544c4e',

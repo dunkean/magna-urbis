@@ -25,6 +25,7 @@ export interface MaterialSource {
   occupation?: MaterialRaster<Uint8Array>;
   landDetail?: MaterialRaster<Uint8Array>;
   beach?: MaterialRaster<Uint8Array>;
+  landClass?: MaterialRaster<Uint8Array>;
 }
 
 export interface MaterialConfiguration {

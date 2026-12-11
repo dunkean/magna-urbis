@@ -5,7 +5,7 @@ import glsl from './occupation.glsl?raw';
 export const occupation: GroundModule = {
   name: 'occupation',
   glsl,
-  requires: ['noise', 'climate', 'landUse', 'paint', 'crops', 'physicalCrops'],
+  requires: ['noise', 'climate', 'landUse', 'paint', 'crops', 'physicalCrops', 'landClass'],
   inputs: ['occupation', 'landDetail'],
   uniforms: ({ configuration }) => ({ uColdDesertPlots: configuration.coldDesertPlots ? 1 : 0 }),
 };

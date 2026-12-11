@@ -1,4 +1,5 @@
 import { derivePalette, mapGround, SANS } from '../defaults';
+import { landClassStyle } from '../landClasses';
 import type { PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
@@ -22,6 +23,7 @@ export const preset = {
 } as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'minimal', 'Minimal', {
+  landClasses: landClassStyle({}),
   paper: '#ffffff',
   ink: '#222222',
   inkSoft: '#6b6b6b',

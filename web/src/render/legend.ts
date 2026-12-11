@@ -1,5 +1,7 @@
 import { cavernWallFill } from './caverns';
 import { forestLandPaint } from './landuseForestTone';
+import { mixHex } from './cartography/geometry';
+import { LAND_CLASS_LOOKS, landClassParent } from './style/landClasses';
 import { isUnderdarkBiome } from '../gen/biomes';
 /**
  * Cartouche (town name, population, scale bar) and legend (land use + urban symbology per style),
@@ -344,6 +346,7 @@ export function legendModel(world: World, pal: Palette, semantic: readonly Seman
     items.push({ label, draw });
   };
   const kinds = new Set(world.landuse?.areas.map(a => a.kind) ?? []);
+  const classes = new Set(world.landuse?.areas.map(a => a.landClass) ?? []);
   if (world.options.biome === 'underdark-caverns' && world.terrain.caverns?.fungalRooms?.length) kinds.add('garden');
   const lu = world.options.landuse;
   const t = world.terrain;
@@ -445,6 +448,12 @@ export function legendModel(world: World, pal: Palette, semantic: readonly Seman
           })),
         ]);
       if (kinds.has('garden')) add('Gardens', fillSwatch(pal.land.garden, undefined, 0.9));
+      // The refined classes the style draws with their own look (style/landClasses.ts), outlined where it fences them.
+      for (const id of pal.landClasses.classes) {
+        if (!classes.has(id)) continue;
+        const look = LAND_CLASS_LOOKS[id];
+        add(look.label[0], fillSwatch(mixHex(pal.land[landClassParent(id)], ...look.tint), look.fence || pal.landClasses.outline ? pal.hedge : undefined, 0.9));
+      }
     }
   }
   if (world.roads?.some(r => r.kind !== 'track')) add('Road', lineSwatch(pal.roadEdge, pal.roadFill, 3.2));

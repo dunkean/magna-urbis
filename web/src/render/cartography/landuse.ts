@@ -7,7 +7,7 @@
  * Reads: world, scene, palette, the path cache, patterns, the forest washes, activeLight, terrainImg.
  */
 import { mapDrawing } from '../style';
-import { setMapInk, type MapInk } from '../gpu/recorder';
+import { RecordingContext, setMapInk, type MapInk } from '../gpu/recorder';
 import { brushTextureOn, type BrushKind } from '../brushes';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { forestLandPaint, getLanduseForestTone } from '../landuseForestTone';
@@ -20,6 +20,7 @@ import type { CartographyContext } from './context';
 import type { FrameBase, LandPainters, VectorFrame } from './frame';
 import { forestClip, forestWash } from './forest';
 import { paintFieldTexture } from './fields';
+import { LAND_CLASSES, LAND_CLASS_HATCH_STEP, LAND_CLASS_LOOKS, landClassHatchName, landClassParent, type LandClass } from '../style/landClasses';
 
 export function paintContours(c: CartographyContext, f: VectorFrame): void {
   const { pal, linesOf } = c;
@@ -48,6 +49,7 @@ export function* paintLandUseSteps(c: CartographyContext, f: VectorFrame, ink = 
     if (flat) {
       // The class polygons already describe the land cover for a plain sheet.
       yield* fillLandSteps(name, kind, ink);
+      yield* paintLandClassSteps(c, f, kind, ink);
       continue;
     }
     if (kind === 'forest' && !c.activeLight) {
@@ -63,9 +65,52 @@ export function* paintLandUseSteps(c: CartographyContext, f: VectorFrame, ink = 
     if (!c.activeLight && brushes && lod.textures && (kind === 'field' || (kind === 'garden' && brushTextureOn(kind, pal, c.world.options.biome)))) brushFill(name, kind, sc);
     if ((kind === 'orchard' || kind === 'garden') && lod.strips) strokePolys(name, ink('hedge'), lw(0.8, 0.8), 0.7);
     if (kind === 'forest' && !c.activeLight) ctx.restore();
+    yield* paintLandClassSteps(c, f, kind, ink);
     yield;
   }
   flushWashes();
+}
+
+const CLASSES_OF = new Map<LandKind, LandClass[]>(LAND_ORDER.map(kind => [kind, LAND_CLASSES.filter(id => landClassParent(id) === kind)]));
+/** The refined classes of a parent (scene.ts lc-<class> layers): the style's own look (tint, hatch, outline) for the classes
+ * its palette lists, the parent's look for the others (style/landClasses.ts). */
+function* paintLandClassSteps(c: CartographyContext, f: VectorFrame, kind: LandKind, ink = c.ink): Generator<void> {
+  const { pal, polyL } = c;
+  const { ctx, sc, lod, lw, polyPaths, fillPolys, strokePolys, fillLandSteps, multiply } = f;
+  const style = pal.landClasses,
+    flat = mapDrawing(pal).flatLanduse;
+  for (const id of CLASSES_OF.get(kind) ?? []) {
+    const name = 'lc-' + id;
+    if (!polyL(name)) continue;
+    if (!flat) multiply(true);
+    if (!style.classes.includes(id)) {
+      yield* fillLandSteps(name, kind, ink);
+      multiply(false);
+      continue;
+    }
+    fillPolys(name, ink(`lc-${id}`), pal.landOpacity);
+    multiply(false);
+    const look = LAND_CLASS_LOOKS[id],
+      hatch = look.hatch;
+    const seen = hatch ? Math.min(1, (hatch.spacing * sc - 2) / 2) : 0;
+    if (hatch && style.hatch && seen > 0 && lod.strips && !c.activeLight && ctx instanceof RecordingContext) {
+      setMapInk(ctx, 'fillStyle', ink(hatch.ink));
+      ctx.globalAlpha = hatch.alpha * seen;
+      const width = Math.max(hatch.width * hatch.spacing, 0.6 / sc);
+      for (let degrees = 0; degrees < 180; degrees += LAND_CLASS_HATCH_STEP) {
+        const layer = polyL(landClassHatchName(id, degrees));
+        if (!layer) continue;
+        const theta = ((degrees + (hatch.across ? 90 : 0)) * Math.PI) / 180;
+        for (const turn of hatch.cross ? [0, Math.PI / 2] : [0]) {
+          const stripe = { nx: -Math.sin(theta + turn), ny: Math.cos(theta + turn), period: hatch.spacing, offset: 0, width };
+          for (const path of polyPaths(layer)) ctx.fillStripes(path, stripe, 'evenodd');
+        }
+      }
+      ctx.globalAlpha = 1;
+    }
+    if ((look.fence || style.outline) && lod.strips) strokePolys(name, ink('hedge'), lw(0.8, 0.8), 0.75);
+    yield;
+  }
 }
 const OPEN_LAND = new Set<LandKind>(['meadow', 'marsh', 'pasture', 'commons']);
 

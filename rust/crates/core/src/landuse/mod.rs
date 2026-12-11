@@ -13,6 +13,7 @@ mod profile;
 mod raster;
 mod rural;
 mod rural_farms;
+mod special;
 mod suitability;
 #[cfg(test)]
 mod tests;
@@ -191,6 +192,13 @@ pub struct Area {
     pub enclosed: bool,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub enclosure: Option<String>,
+    /// Spacing (m) of the planting rows of an orchard-like class (orchard, vineyard, olive, palm garden), along
+    /// `strip_angle`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub row_spacing: Option<f64>,
+    /// Stage of a rotating class: swidden `cleared`, `cropped` or `fallow`; fungal grove `mature`, `cut` or `regrowth`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub stage: Option<String>,
 }
 impl Area {
     fn new(kind: &str, r: Region) -> Self {
@@ -251,12 +259,13 @@ pub(crate) fn poly(v: &Value) -> Polygon {
 pub(crate) fn regions(v: &Value) -> Vec<Region> {
     serde::Deserialize::deserialize(v).unwrap_or_default()
 }
-/// Raster class codes and their class ids (`classes.json`): 9 is an enclosed field (close); from 10 on, the grazing
-/// classes the diversity pass (`diversity::refine`) derives from a base class (`BASE`). Special crops are per parcel.
-pub(crate) const KINDS: [&str; 14] = [
-    "", "field", "meadow", "pasture", "forest", "orchard", "garden", "marsh", "commons", "field", "hay-meadow", "paddock", "common-grazing", "summer-pasture",
+/// Raster class codes and their class ids (`classes.json`): 9 is an enclosed field (close); 10 to 13 are the grazing
+/// classes the diversity pass (`diversity::refine`) derives from a base class (`BASE`); from 14 on, the special classes
+/// placed by site after the crop budget (`special::place`). Special crops of single parcels are chosen per parcel.
+pub(crate) const KINDS: [&str; 22] = [
+    "", "field", "meadow", "pasture", "forest", "orchard", "garden", "marsh", "commons", "field", "hay-meadow", "paddock", "common-grazing", "summer-pasture", "terrace", "paddy", "palm-garden", "huerta", "reed", "fungal-grove", "lichen-grazing", "cave-fishpond",
 ];
-const BASE: [u8; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 3, 3];
+const BASE: [u8; 22] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 3, 3, 1, 1, 5, 6, 7, 4, 8, 7];
 /// The base class a raster code derives from.
 pub(crate) fn base(k: u8) -> u8 {
     BASE[k as usize]

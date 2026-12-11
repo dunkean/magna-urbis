@@ -1,4 +1,5 @@
 import { derivePalette, mapGround, SANS } from '../defaults';
+import { landClassStyle } from '../landClasses';
 import type { PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
@@ -20,6 +21,7 @@ export const preset = {
 } as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'topographic', 'Topographic', {
+  landClasses: landClassStyle({ outline: true }),
   paper: '#f6f4ea',
   ink: '#262626',
   inkSoft: '#595959',

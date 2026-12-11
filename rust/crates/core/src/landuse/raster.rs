@@ -513,7 +513,7 @@ pub fn crosses_itself(ring: &[Point], cell: f64) -> bool {
     false
 }
 
-fn contours(f: &[f32], w: usize, h: usize, cell: f64, ox: f64, oy: f64) -> Vec<(Polygon, bool)> {
+pub(super) fn contours(f: &[f32], w: usize, h: usize, cell: f64, ox: f64, oy: f64) -> Vec<(Polygon, bool)> {
     let mut segs = vec![];
     // At most two segments meet at a grid edge. XOR their one-based IDs:
     // the other segment is adj[edge] ^ (current + 1). Zero denotes an endpoint.

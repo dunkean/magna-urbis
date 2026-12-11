@@ -165,6 +165,7 @@ export function mountGenerationControls(state: PageState, actions: PageActions):
       state.regionControls?.sync();
       actions.syncUrbanBackend();
     },
+    onAppearance: () => actions.scheduleAppearance(true),
     disabled: () => state.busy,
     context: { getWorld: () => state.world, onApply: () => void actions.generate('terrain') },
   });

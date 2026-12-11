@@ -212,6 +212,10 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   if (k > 0.0) addClass(target, roughness, k, classMaterial(6, site, green, bare, dry, na, nb, nc), micro);
   k = w[10] / covered;
   if (k > 0.0) addClass(target, roughness, k, classMaterial(10, site, green, bare, dry, na, nb, nc), micro);
+  // The refined class of the area (vineyard, paddy, hay meadow...) repaints its parent's share (landClass.glsl).
+  float inside;
+  int lc = mLandClass(world, inside);
+  if (lc > 0) target = landClassPaint(lc, inside, world, fp, green, bare, target / micro, landClassShare(lc, w) / covered, 0.0) * micro;
   float fieldShare = field ? w[1] : 0.0;
   float edgeWidth = fieldShare > 0.5 * covered ? max(fp, min(cell * 0.6, 12.0)) : max(fp * 2.0, min(cell * 3.0, 45.0));
   float width = min(edgeWidth * (1.0 + 1.5 * dry), cell * 6.0);

@@ -191,6 +191,10 @@ PaintedGround paintedGround(vec2 at, float fp) {
   float width = uPaintShape.y * (0.92 + 0.58 * mottle + 0.19 * bloom);
   g.beach = coast > -1e29 ? max(beachAt(at), (1.0 - sm(0.32 * width, width + fp * 0.5, -coast)) * (1.0 - sm(0.13, 0.37, grade))) : 0.0;
   if (g.beach < 0.98) g.edge = paintHoldings(g.albedo, at, grain + bloom * 0.012, fp);
+  // The refined land-use class (vine rows, olive dots, paddy bunds...) over its parent's paint (landClass.glsl).
+  float inside;
+  int lc = g.beach < 0.98 && mHasOccupation() && rectContains(uOccupationRect, at) ? mLandClass(at, inside) : 0;
+  if (lc > 0) g.albedo = landClassPaint(lc, inside, at, fp, uPaintRows.w, uPaintDryGrass, g.albedo, landClassShare(lc, occClasses(at)) * (1.0 - g.beach), 1.0);
   // Snow lies over the ground and the strips; the field limits stay inked through it, as on a winter sheet.
   g.snow = paintSnow(g.height, grade, mottle, bloom) * (1.0 - g.beach);
   if (g.snow > 0.0) {

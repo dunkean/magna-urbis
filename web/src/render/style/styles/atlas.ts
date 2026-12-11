@@ -1,4 +1,5 @@
 import { derivePalette, mapGround, SANS } from '../defaults';
+import { landClassStyle } from '../landClasses';
 import type { PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
@@ -6,6 +7,7 @@ import { palette as parchment } from './parchment';
 export const preset = { label: ['Atlas', 'Atlas'], variants: ['atlas'], contours: true, edges: true, town: 'roads-only', forestWashOnly: true, hideInstallations: true, volumesWithoutPlan: true, text: { look: 'sans' } } as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'atlas', 'Atlas', {
+  landClasses: landClassStyle({}),
   paper: '#f4f1e8',
   ink: '#33404a',
   inkSoft: '#5b6975',

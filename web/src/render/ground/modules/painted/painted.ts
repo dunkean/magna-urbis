@@ -101,7 +101,7 @@ const none = () => ({});
 export const paintedGround: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedGround',
   glsl: PAINTED_STROKES.declarations + groundGlsl,
-  requires: ['paintedCommon', 'landUse', 'forestCommon', 'crops', 'snow'],
+  requires: ['paintedCommon', 'landUse', 'forestCommon', 'crops', 'snow', 'landClass'],
   inputs: ['height', 'coast'],
   uniforms: ({ recipe }) => PAINTED_STROKES.uniforms(recipe.params),
 };

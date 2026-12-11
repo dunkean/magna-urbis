@@ -1,7 +1,8 @@
 //! Replays captured /landuse request bodies (u32 header length, header JSON, planes) from a folder, prints the wall time
 //! and the `ms.*` stats of each, and writes each reply beside it as `<name>.<tag>.out` for before/after comparisons.
 //!   cargo run --release -p magna-urbis-core --example landuse_profile -- <folder> <tag> [repeats]
-//! With LANDUSE_OPTIONS set, its text is added to the request options (e.g. '"landuseDiversity":false').
+//! With LANDUSE_OPTIONS set, its text is added to the request options (e.g. '"landuseDiversity":false'); LANDUSE_REPLACE
+//! swaps header text (`a=>b;c=>d`).
 use std::{fs, time::Instant};
 fn ring_area(v: &serde_json::Value) -> f64 {
     let pts: Vec<(f64, f64)> = v.as_array().map(|a| a.iter().map(|q| if let Some(o) = q.as_object() { (o["x"].as_f64().unwrap(), o["y"].as_f64().unwrap()) } else { (q[0].as_f64().unwrap(), q[1].as_f64().unwrap()) }).collect()).unwrap_or_default();
@@ -58,6 +59,9 @@ fn main() {
             Ok(extra) => header.replacen("\"options\":{", &format!("\"options\":{{{extra},"), 1),
             Err(_) => header.to_string(),
         };
+        // LANDUSE_REPLACE='"culture":"european-organic"=>"culture":"khmer";"biome":"temperate"=>"biome":"tropical"' swaps
+        // header text (culture, biome, climate) to replay a capture as another recipe.
+        let header = std::env::var("LANDUSE_REPLACE").unwrap_or_default().split(';').filter_map(|r| r.split_once("=>")).fold(header, |h, (a, b)| h.replace(a, b));
         let header = header.as_str();
         let planes = &b[4 + n..];
         let op = serde_json::from_str::<serde_json::Value>(header).ok().and_then(|v| v["operation"].as_str().map(String::from)).unwrap_or_default();

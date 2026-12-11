@@ -4,6 +4,7 @@ import type { ForestOccupation, LandDetail } from '../../../rust/bridge/terrainF
 import { fillRings } from './forestOccupation';
 import { cultureEra } from '../gen/options';
 import { orchardAxis, rowAngleByte, rowDirection } from '../render/orchardRows';
+import { LAND_CLASSES, isLandClass, type LandClass } from '../render/style/landClasses';
 const details = new WeakMap<LandUseLayer, Map<string, LandDetail | undefined>>();
 
 /**
@@ -392,7 +393,53 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
     hash = Math.imul(hash ^ id ^ i ^ (rgba[o] << 24) ^ (rgba[o + 1] << 8) ^ (rgba[o + 2] << 16) ^ rgba[o + 3], 0x01000193);
   }
   const orchards = areas.filter(a => a.kind === 'orchard').map(a => ({ poly: a.poly, holes: a.holes, along: orchardAxis(a) }));
-  return { x, y, width: n * cell, n, rgba, orchards, key: `land:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}` };
+  return { x, y, width: n * cell, n, rgba, orchards, classes: landClassRaster(landuse), key: `land:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}` };
+}
+
+/** Finest cell and largest side of the class raster: a class names a whole area, its marks are drawn by the shader. */
+const CLASS_CELL = 2;
+const CLASS_MAX_N = 2048;
+/**
+ * The refined land-use class of each texel (R8: 1 + index in style/landClasses.ts LAND_CLASSES, 0 none) over the areas that
+ * carry one: the GPU ground (landClass.glsl) gives each class its material. Nearest texel, no mips.
+ */
+export function landClassRaster(landuse: LandUseLayer): LandDetail['classes'] {
+  const areas = landuse.areas.filter(area => isLandClass(area.landClass));
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
+  for (const area of areas)
+    for (const p of area.poly) {
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+    }
+  if (!(maxX > minX && maxY > minY)) return undefined;
+  const side = Math.max(maxX - minX, maxY - minY),
+    cell = Math.max(CLASS_CELL, side / (CLASS_MAX_N - 2)),
+    n = Math.min(CLASS_MAX_N, Math.ceil(side / cell) + 2),
+    x = (Math.floor(minX / cell) - 1) * cell,
+    y = (Math.floor(minY / cell) - 1) * cell;
+  const data = new Uint8Array(n * n);
+  for (const area of areas) {
+    const id = LAND_CLASSES.indexOf(area.landClass as LandClass) + 1;
+    fillRings([area.poly, ...(area.holes ?? [])], x, y, cell, n, (from, to) => data.fill(id, from, to));
+  }
+  // A lane or hedge narrower than a cell between two areas of one class leaves a dotted chain of lone texels: they take
+  // the class of three or four of their sides, or the shader draws a ring of fence around each.
+  for (let j = 1; j < n - 1; j++)
+    for (let i = 1; i < n - 1; i++) {
+      const at = j * n + i,
+        l = data[at - 1],
+        r = data[at + 1],
+        u = data[at - n],
+        d = data[at + n];
+      if (l && l === r && (l === u || l === d)) data[at] = l;
+      else if (u && u === d && (u === l || u === r)) data[at] = u;
+    }
+  return { x, y, width: n * cell, n, data };
 }
 
 /** Lowers `target` to the distance of the segment a-b on the texels within `reach` of it. */

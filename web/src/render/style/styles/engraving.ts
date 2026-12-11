@@ -1,7 +1,9 @@
 import { derivePalette, mapGround, OLD_SERIF } from '../defaults';
+import { PARENT_LAND_CLASSES } from '../landClasses';
 import { palette as parchment } from './parchment';
 
 const palette = derivePalette(parchment, 'engraving', 'Engraving', {
+  landClasses: PARENT_LAND_CLASSES,
   paper: '#ede2c6',
   ink: '#33261a',
   inkSoft: '#66513b',

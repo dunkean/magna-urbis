@@ -1,8 +1,10 @@
 import { derivePalette, mapGround, SERIF } from '../defaults';
+import { PARENT_LAND_CLASSES } from '../landClasses';
 import { palette as parchment } from './parchment';
 
 // The night sheet shared by parchment, atlas and other map grounds.
 const palette = derivePalette(parchment, 'night', 'Night', {
+  landClasses: PARENT_LAND_CLASSES,
   paper: '#0c111f',
   ink: '#d8dcc8',
   inkSoft: '#8f98b4',

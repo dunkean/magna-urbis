@@ -21,7 +21,7 @@
     "irregular-blocks": { "closed": true, "scale": 1.35, "enclosure": "none" },
     "grid": { "closed": false, "scale": 1.0, "regular": true, "orientation": "cardinal" },
     "contour-terraces": { "closed": true, "scale": 0.7, "orientation": "slope", "class": "terrace" },
-    "paddy-cascade": { "closed": true, "scale": 0.55, "orientation": "slope", "class": "paddy" },
+    "paddy-cascade": { "closed": true, "scale": 1.1, "orientation": "slope", "class": "paddy" },
     "none": { "closed": true, "scale": 1.0, "class": "pasture" }
   },
   "jitter": { "scale": 2600, "amount": 0.8 }
