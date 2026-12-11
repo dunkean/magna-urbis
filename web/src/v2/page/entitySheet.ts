@@ -90,6 +90,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     sheet.id = 'entity-sheet';
     sheet.className = 'entity-sheet glass';
     sheet.hidden = true;
+    sheet.tabIndex = 0;
     $('.map-area').append(sheet);
     window.addEventListener('v2-edit-mode', event => {
       if (!KEEPING_MODES.has((event as CustomEvent<string>).detail)) close();
@@ -223,6 +224,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
         const link = button('', () => {
           chain = chain.slice(chain.indexOf(parent));
           render();
+          root.scrollTop = 0;
           outline();
         });
         link.className = 'quiet';
@@ -255,7 +257,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
   /** The map click of the selection tool: the sheet of what lies at the point. */
   function inspectEntity(point: Vec2, picked?: TownHit, metresPerPixel = 1 / state.client.viewer.getView().scale): void {
     if (!state.world) return;
-    host();
+    const root = host();
     // In a tilted view a pixel spans what it does at the depth the click landed, not at the view's centre.
     tolerance = PICK_PX * metresPerPixel;
     const found = entitiesAt(state.world, point, tolerance, picked);
@@ -269,6 +271,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
       levels = ['block', 'quarter', 'settlement'];
     chain = [first, ...others.filter(e => levels.includes(e.kind) && (first.town === undefined || e.town === first.town) && levels.indexOf(e.kind) > levels.indexOf(first.kind))];
     render();
+    root.scrollTop = 0;
     outline();
   }
   /** The displayed world changed: the same entity, found again where it was picked. */

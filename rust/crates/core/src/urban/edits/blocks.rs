@@ -176,7 +176,8 @@ pub(crate) fn prepare<'a>(input: &'a Layout, cfg: &'a ParcelConfig) -> Prepared<
             _ => None,
         })
         .collect();
-    sources.sort_by_key(|s| s.0);
+    // Deletions first: a block grown over a deleted neighbour (a merge) is never clipped by it, whatever their order.
+    sources.sort_by_key(|s| (s.1.deleted != Some(true), s.0));
     for (i, o) in sources {
         let ignore = |why: &str, warnings: &mut Vec<String>| {
             warnings.push(warnings::block_edit_ignored(i, why));

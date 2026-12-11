@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { defaultSettings } from '../src/v2/settings';
 import { parseProject, serializeProject } from '../src/v2/project';
 import { encodeCityCode, decodeCityCode } from '../src/v2/cityCode';
-import { applyLabelEdits } from '../src/v2/mapLabels';
+import { applyLabelEdits, labelCandidates } from '../src/v2/mapLabels';
 import { hasToponymOverride, renameToponym, resetToponymName, setToponymHidden, toponymHidden, toponymOverride } from '../src/v2/toponymOverrides';
 import { renameMap } from '../src/v2/mapNaming';
 import { DEFAULTS } from '../src/gen/options';
@@ -31,7 +31,7 @@ describe('V2 toponym overrides', () => {
     // Reset touches only the name: the eye keeps its state.
     expect(settings.naming?.labels?.[river.id]).toEqual({ hidden: true });
     expect(hasToponymOverride(settings, river)).toBe(false);
-    setToponymHidden(settings, river, false);
+    setToponymHidden(settings, river, undefined);
     expect(settings.naming?.labels?.[river.id]).toBeUndefined();
     // Typing back the generated name clears the override instead of storing a copy.
     renameToponym(settings, town, 'Eastford', 'Eastford');
@@ -100,6 +100,66 @@ describe('V2 toponym overrides', () => {
     const reset = renameMap(japanese, settings);
     expect(entry(reset, 'river:2').text).not.toBe('My River');
     expect(entry(reset, 'river:2').parts?.profile).toBe('japanese');
+  });
+
+  it('names prominent summits, offshore islands, coves and separate waters on a small map', () => {
+    const w = 40,
+      h = 32,
+      cell = 40;
+    const grid = { w, h, cell, data: new Float32Array(w * h).fill(20) };
+    const water = new Uint8Array(w * h);
+    const fill = (x0: number, x1: number, y0: number, y1: number, value: number) => {
+      for (let y = y0; y < y1; y++) water.fill(value, y * w + x0, y * w + x1);
+    };
+    fill(24, w, 0, h, 1);
+    fill(16, 24, 11, 15, 1);
+    fill(30, 34, 10, 14, 0);
+    fill(33, 36, 23, 26, 0);
+    fill(36, 37, 4, 5, 0);
+    fill(0, 1, 0, 1, 1);
+    // Both patches qualify by area and join only at a diagonal.
+    fill(6, 8, 2, 4, 1);
+    fill(8, 10, 4, 6, 1);
+    fill(1, 5, 5, 10, 2);
+    fill(2, 4, 6, 8, 0);
+    grid.data[20 * w + 9] = 100;
+    grid.data[24 * w + 12] = 25;
+    grid.data[20 * w + 7] = 120; // Inside the town reserve.
+    const square = (x0: number, y0: number, x1: number, y1: number) => [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ];
+    const source = {
+      seed: 'name-coverage',
+      mapSize: w * cell,
+      stats: {},
+      options: { ...DEFAULTS, culture: 'bastide', language: 'auto' },
+      terrain: { height: grid, water, seaLevel: 0, lakes: [square(40, 200, 200, 400), square(80, 240, 160, 320), square(400, 480, 400.5, 480.5)], rivers: [] },
+      site: { center: { x: 300, y: 820 }, reserveRadius: 40 },
+      landuse: { areas: [{ kind: 'forest', poly: square(410, 410, 419, 419) }], farmsteads: [] },
+      settlements: [
+        { key: 'main', main: true, population: 3000, culture: 'bastide', center: { x: 300, y: 800 }, detail: 'main' },
+        { key: 'east', population: 500, culture: 'japanese-jokamachi', center: { x: 800, y: 500 } },
+      ],
+    } as unknown as World;
+    const settings = base();
+    settings.options.culture = 'bastide';
+    const named = renameMap(source, settings, 'fr');
+    const entries = named.names!.entries;
+    expect(entries.filter(entry => entry.kind === 'peak')).toMatchObject([{ anchor: { x: 380, y: 820 }, text: expect.stringMatching(/^Pic /), parts: { profile: 'french' } }]);
+    const islands = entries.filter(entry => entry.kind === 'island');
+    expect(islands).toHaveLength(2);
+    expect(islands.every(entry => entry.parts?.profile === 'japanese' && entry.text.startsWith('Île '))).toBe(true);
+    expect(entries.filter(entry => entry.kind === 'cove')).toMatchObject([{ text: expect.stringMatching(/^Anse /), parts: { profile: 'japanese' } }]);
+    const seas = entries.filter(entry => entry.kind === 'sea');
+    expect(seas).toHaveLength(2);
+    expect(seas.some(entry => entry.anchor.x === 300 && entry.anchor.y === 140)).toBe(true);
+    expect(seas.some(entry => entry.anchor.x === 20 && entry.anchor.y === 20)).toBe(false);
+    expect(entries.filter(entry => entry.kind === 'lake')).toHaveLength(2);
+    expect(entries.some(entry => entry.kind === 'forest')).toBe(false);
+    expect(labelCandidates(named).find(candidate => candidate.kind === 'forest')).toMatchObject({ text: '', anchor: { x: 414.5, y: 414.5 } });
   });
 
   it('renames a generated label without pinning it', () => {

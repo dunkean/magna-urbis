@@ -5,7 +5,13 @@ export type NameFamily = 'french' | 'english' | 'german' | 'italian' | 'arabic' 
 
 export const NAME_FAMILIES: NameFamily[] = ['french', 'english', 'german', 'italian', 'arabic', 'chinese', 'japanese', 'sanskrit', 'norse', 'elven', 'dwarven', 'orcish', 'halfling'];
 
-export type NameKind = 'town' | 'quarter' | 'street' | 'road' | 'square' | 'church' | 'castle' | 'gate' | 'river' | 'lake' | 'sea' | 'forest' | 'hill' | 'village' | 'farm' | 'bridge' | 'building';
+export const TERRAIN_TOPONYM_KINDS = ['peak', 'island', 'cove'] as const;
+export type TerrainToponymKind = (typeof TERRAIN_TOPONYM_KINDS)[number];
+export type NameKind = 'town' | 'quarter' | 'street' | 'road' | 'square' | 'church' | 'castle' | 'gate' | 'river' | 'lake' | 'sea' | 'forest' | 'hill' | 'village' | 'farm' | 'bridge' | 'building' | 'field' | TerrainToponymKind;
+
+export function isTerrainToponymKind(kind: NameKind): kind is TerrainToponymKind {
+  return TERRAIN_TOPONYM_KINDS.some(feature => feature === kind);
+}
 
 export type NameDisplayLanguage = 'fr' | 'en' | 'ja' | 'ar' | 'es' | 'pt' | 'zh' | 'ru' | 'de' | 'it' | 'pl' | 'ko';
 export type NameSource = 'auto' | 'geographic' | 'invented' | 'mixed';
@@ -91,6 +97,8 @@ export interface NameEntry {
   /** Optional author typography, shared by canvas and vector exports. */
   labelStyle?: { color?: string; size?: number; bold?: boolean; italic?: boolean };
   manual?: boolean;
+  /** Explicitly hidden labels remain available in the editor. */
+  hidden?: boolean;
   /** Explicit visibility choice, independent of automatic label density. */
   forceVisible?: boolean;
   /** Original anchor of a separately drawn city label replaced by an author. */

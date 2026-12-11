@@ -73,7 +73,7 @@ export function buildMapLabels(world: MapLabelWorld, style: MapStyle, pal: Palet
   const out: MapLabel[] = [];
   for (const e of names?.entries ?? []) {
     let st = styles[e.kind];
-    if (!st || (e as typeof e & { hidden?: boolean }).hidden || !e.text?.trim()) continue;
+    if (!st || e.hidden || !e.text?.trim()) continue;
     if (e.kind === 'church' && (e.parts?.role || e.parts?.generic) && !/^church$|^cathedral$/.test(e.parts?.generic ?? '') && !/church|cathedral|parish|minster/.test(e.parts?.role ?? '')) st = { ...st, symbol: 'ring' };
     if (e.kind === 'street') st = streetRankStyle(st, e.rank);
     // Underdark caverns reuse the hill entry but have no summit: no triangle.

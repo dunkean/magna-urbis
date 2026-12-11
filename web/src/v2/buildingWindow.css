@@ -1,15 +1,26 @@
 /* The building window: a card over the map, left of the places panel; its header moves it. */
 .building-window {
+  --window-width: min(390px, calc(100% - 24px));
+  --window-top: clamp(12px, var(--building-window-top, 20px), max(12px, calc(100% - 220px)));
   position: absolute;
-  right: 330px;
-  top: 20px;
-  width: 330px;
-  max-width: calc(100% - 32px);
-  max-height: calc(100% - 40px);
-  overflow: auto;
-  scrollbar-width: thin;
+  right: clamp(12px, var(--building-window-right, 330px), calc(100% - var(--window-width) - 12px));
+  top: var(--window-top);
+  width: var(--window-width);
+  max-height: calc(100% - var(--window-top) - 12px);
+  display: flex;
+  flex-direction: column;
   padding: 12px 14px 14px;
-  z-index: 12;
+  z-index: 22;
+}
+.building-window > :not(.building-window-body) {
+  flex: none;
+}
+.building-window-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 .building-window-head {
   display: flex;
@@ -27,6 +38,7 @@
   overflow-wrap: anywhere;
 }
 .building-window-close {
+  flex: none;
   width: 28px;
   height: 28px;
   padding: 0;
@@ -40,6 +52,8 @@
 }
 .building-window-tabs button {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 11px;
   padding: 5px 8px;
 }
@@ -50,7 +64,7 @@
 }
 .building-window-views {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px;
+  grid-template-columns: minmax(0, 1fr) clamp(64px, 30%, 116px);
   gap: 6px;
 }
 .building-window-3d {
@@ -61,11 +75,8 @@
   background: radial-gradient(circle at 50% 35%, #ffffff14, #00000026);
   overflow: hidden;
 }
-.building-window-3d[hidden] {
-  display: none;
-}
 .building-window-views:has(> .building-window-3d[hidden]) {
-  grid-template-columns: 96px;
+  grid-template-columns: min(100%, 180px);
 }
 .building-window-3d canvas {
   display: block;
@@ -84,17 +95,23 @@
 }
 .building-window-plan {
   display: block;
-  width: 96px;
-  height: 96px;
+  width: 100%;
+  aspect-ratio: 1;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: #00000026;
 }
 .building-window-note {
   margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+.building-window-3d-error {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
 }
 .building-window .local-facts-grid {
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  overflow-wrap: anywhere;
   margin: 10px 0;
 }
 .building-window-generate,
@@ -103,20 +120,31 @@
   padding-top: 8px;
 }
 .building-window-generate select,
-.building-window-generate input {
+.building-window-generate input:not([type='checkbox']) {
   width: 100%;
+  min-width: 0;
+}
+.building-window-generate .control-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .building-window-run {
   width: 100%;
   margin-top: 10px;
 }
-@media (max-width: 800px) {
+@media (max-width: 800px), (pointer: coarse) and (max-height: 500px) {
   .building-window {
     left: 12px;
     right: 12px;
     top: auto;
     bottom: 12px;
     width: auto;
-    max-height: 60%;
+    max-height: min(75%, calc(100% - 24px));
+  }
+  .building-window-head {
+    cursor: auto;
+    touch-action: auto;
+  }
+  .building-window-3d {
+    height: clamp(120px, 32dvh, 200px);
   }
 }

@@ -145,7 +145,8 @@ export function mountToolbar(state: PageState, actions: PageActions): void {
       return;
     }
     if (target === 'quarter' || target === 'block' || target === 'parcel') {
-      if (!actions.inspectSubdivision(target, at, owner)) actions.toast('No geometry at this location. Build this stage first.');
+      // Shift+click adds the area to the selection of the same level (Merge joins them).
+      if (!actions.inspectSubdivision(target, at, owner, undefined, e.shiftKey)) actions.toast('No geometry at this location. Build this stage first.');
       return;
     }
     if (target === 'settlement') {

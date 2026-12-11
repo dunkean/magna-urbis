@@ -1,8 +1,9 @@
-import type { NameParts } from './types';
+import { isTerrainToponymKind, type NameParts } from './types';
 import { resolveToponymProfile } from './profiles';
 import { CULTURAL_TERMS, formatToponym, culturalBuildingName } from './syntax';
 import { vocabularyForProfile } from './culturalVocabulary';
 import { VOCAB } from './grammar';
+import { culturalTerrainName } from './displayNames';
 
 /** Recompose an author-supplied proper name using the recorded profile, never a search/replace. */
 export function renameParts(parts: NameParts, proper: string): NameParts {
@@ -18,6 +19,7 @@ export function renameParts(parts: NameParts, proper: string): NameParts {
     const term = parts.kind === 'quarter' ? t.ward : t.square;
     cultural = t.order === 'prefix' ? `${term} ${proper}` : `${proper} ${term}`;
   } else if (parts.kind === 'bridge') cultural = proper;
+  else if (parts.kind === 'field' || (parts.kind !== 'region' && isTerrainToponymKind(parts.kind))) cultural = culturalTerrainName({ ...parts, proper });
   else cultural = formatToponym(profile, parts.kind === 'street' && parts.meaning?.viaGate ? 'gate-street' : parts.kind, proper);
   return { ...parts, proper, cultural, opaque: false, meaning: parts.meaning?.viaGate ? parts.meaning : undefined };
 }

@@ -67,8 +67,9 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
     state.labelBaseline = undefined;
     state.previewBase = undefined;
     if (next.terrain !== state.world?.terrain) next.stats = { ...next.stats, 'v2.waterEditRevision': Math.max(Number(next.stats['v2.waterEditRevision'] ?? 0), Number(state.world?.stats['v2.waterEditRevision'] ?? 0) + 1) };
+    // `next` already shows the building edits, and they stay recorded: a later town run regenerates the pristine town
+    // and reapplies them (clearing them here lost every building edit at the next city reroll).
     state.pristine = next;
-    state.mods = [];
     state.world = next;
     state.smallPlaceRecipe = undefined;
     state.client.invalidateRetained();

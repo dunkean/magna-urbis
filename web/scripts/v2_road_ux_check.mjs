@@ -45,7 +45,7 @@ const reveal = selector =>
   });
 const ready = () => page.waitForFunction(() => document.querySelector('.v2-network-banner:not([hidden])')?.getAttribute('aria-busy') === 'false', null, { timeout: 90000 });
 try {
-  await page.goto('http://127.0.0.1:4174/v2.html?empty&test=1&lang=en');
+  await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:4174'}/v2.html?empty&test=1&lang=en`);
   await reveal('#import-open');
   await page.locator('#import-open').click();
   await page.locator('#project-file').setInputFiles(`${out}/rural-ux.json`);
@@ -74,8 +74,9 @@ try {
   assert.equal(await overlay().locator('[data-selected=true]').count(), 0);
   const count = await handles().count();
   assert.equal(count, 3);
-  assert((await overlay().locator('[data-role=add-control]').count()) > 0);
-  await overlay().locator('[data-role=add-control]').first().click();
+  // A double click on the selected line inserts a control point there.
+  const lane = screen(1800, 2600);
+  await page.mouse.dblclick(lane.x, lane.y);
   await ready();
   assert.equal(await handles().count(), count + 1);
   const farmIndex = Number(await overlay().locator('[data-role=road]').getAttribute('data-road'));
@@ -83,11 +84,10 @@ try {
   await page.keyboard.press('Control+z');
   await ready();
   assert.equal(await handles().count(), count);
-  // Dragging + creates and moves a waypoint in one gesture, while the farm gate stays anchored.
-  const ghost = overlay().locator('[data-role=add-control]').first(),
-    gx = Number(await ghost.getAttribute('data-x')),
-    gy = Number(await ghost.getAttribute('data-y'));
-  await drag(gx, gy, gx + 220, gy - 100);
+  // Alt+drag on the line creates and moves a waypoint in one gesture, while the farm gate stays anchored.
+  await page.keyboard.down('Alt');
+  await drag(1800, 2600, 2020, 2500);
+  await page.keyboard.up('Alt');
   assert.equal(await handles().count(), count + 1);
   const farmRoad = await page.evaluate(i => window.__v2Test.world().roads[i], farmIndex);
   assert(farmRoad.controls.some(p => p.x > 1950));

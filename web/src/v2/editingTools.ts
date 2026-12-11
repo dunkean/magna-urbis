@@ -13,12 +13,34 @@ registerMessages({
   'Finish editing': { en: 'Finish editing', fr: 'Terminer l’édition' },
   Cancel: { en: 'Cancel', fr: 'Annuler' },
   'Preferences & documentation': { en: 'Preferences & documentation', fr: 'Préférences et documentation' },
-  'Select a town, district or building on the map to edit its properties.': { en: 'Select a town, district or building on the map to edit its properties.', fr: 'Sélectionnez une ville, un quartier ou un bâtiment sur la carte pour modifier ses propriétés.' },
+  'Select a town, district or building on the map to edit its properties. Shift+click adds an area of the same level.': {
+    en: 'Select a town, district or building on the map to edit its properties. Shift+click adds an area of the same level.',
+    fr: 'Sélectionnez une ville, un quartier ou un bâtiment sur la carte pour modifier ses propriétés. Maj+clic ajoute une zone du même niveau.',
+  },
+  'City content': { en: 'City content', fr: 'Contenu des villes' },
+  Paths: { en: 'Paths', fr: 'Tracés' },
+  Names: { en: 'Names', fr: 'Noms' },
+  'Selection level': { en: 'Selection level', fr: 'Niveau de sélection' },
   'Choose the engine for each process. Available hardware and the last execution are shown separately.': {
     en: 'Choose the engine for each process. Available hardware and the last execution are shown separately.',
     fr: 'Choisissez le moteur de chaque traitement. Le matériel disponible et la dernière exécution sont présentés séparément.',
   },
 });
+
+/** The three sections of the Edit tab. City content holds the place inspector; Paths the road (`#edit-roads`) and
+ * river (`#edit-rivers`) editors; Names the label editor (`#edit-labels`). */
+export type EditorSection = 'city' | 'paths' | 'names';
+/** Section of the Edit tab a map tool token opens (`paths`: the section without an active tool). */
+export function editorSection(token: string): EditorSection | undefined {
+  if (token === 'buildings' || token === 'selection') return 'city';
+  if (token === 'paths' || token.startsWith('network:')) return 'paths';
+  if (token === 'labels') return 'names';
+}
+/** Where the place inspector sits: in the Edit tab's City content while that tab is open (the selected city stays
+ * there across tab switches), else in the Cities tab. */
+export function inspectorHost(editTabOpen: boolean): string {
+  return editTabOpen ? '#edit-buildings' : '#city-inspector';
+}
 
 /** Mode tokens that leave an active map selection untouched (it stays on until the user ends it). */
 export function stickySelection(token: string, selecting: boolean): boolean {
@@ -26,13 +48,30 @@ export function stickySelection(token: string, selecting: boolean): boolean {
 }
 
 /** One place for activation, one contextual dock. Existing tools keep ownership of their edits. */
-export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): boolean; canEditNetwork(): boolean; networkHint(): string; roadSession?(): boolean; finishRoads?(): Promise<boolean>; cancelRoads?(): Promise<boolean> }): { sync(): void } {
+export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): boolean; canEditNetwork(): boolean; networkHint(): string; roadSession?(): boolean; finishRoads?(): Promise<boolean>; cancelRoads?(): Promise<boolean> }): { sync(): void; openTab(): void } {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
   const dock = $('#editor-dock'),
     inspect = $<HTMLInputElement>('#inspect-mode'),
     selectTool = $<HTMLButtonElement>('#select-tool'),
     toolbar = $('#header-menu');
   $('#edit-buildings').append($('#inspector'));
+  // The selection level of City content mirrors the one beside "Select on map" (which the Edit tab hides).
+  const target = $<HTMLSelectElement>('#inspect-target'),
+    level = target.cloneNode(true) as HTMLSelectElement;
+  level.id = 'edit-city-level';
+  level.removeAttribute('style');
+  level.setAttribute('aria-label', 'Selection level');
+  level.onchange = () => {
+    target.value = level.value;
+    target.dispatchEvent(new Event('change'));
+  };
+  $('#edit-buildings').prepend(level);
+  let section: EditorSection = 'city';
+  const placeInspector = () => {
+    const inspector = $('#inspector'),
+      host = document.querySelector(inspectorHost(!!document.querySelector('#family-map:not([hidden]) #editor-dock')));
+    if (host && inspector.parentElement !== host) host.append(inspector);
+  };
   const river = $<HTMLButtonElement>('#edit-rivers [data-network-tool="rivers"]');
   $('#rivers-open').replaceWith(river);
   river.id = 'rivers-open';
@@ -56,33 +95,43 @@ export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): 
     });
     inspect.disabled = selectTool.disabled = !selectable;
     selectTool.setAttribute('aria-pressed', String(inspect.checked));
-    $<HTMLSelectElement>('#inspect-target').disabled = !selectable || !inspect.checked;
+    target.disabled = !selectable || !inspect.checked;
+    level.value = target.value;
+    level.disabled = !selectable;
     setText($('#edit-done'), api.roadSession?.() ? 'Validate road edits' : 'Finish editing');
   }
   function show(next: string): void {
     mode = next;
-    const section = next === 'buildings' || next === 'selection' ? 'buildings' : next.startsWith('network:roads') ? 'roads' : next === 'network:rivers' ? 'rivers' : next === 'labels' ? 'labels' : '';
-    dock.hidden = !section || section === 'buildings';
-    for (const key of ['buildings', 'roads', 'rivers', 'labels']) $(`#edit-${key}`).hidden = key !== section;
+    const open = editorSection(next);
+    if (open) section = open;
+    // The three sections stay listed; the active one is expanded (Paths shows the road or river editor of its tool).
+    dock.hidden = false;
+    for (const key of ['city', 'paths', 'names'] as const) $(`[data-editor-open="${key}"]`).setAttribute('aria-expanded', String(key === open));
+    $('#edit-buildings').hidden = open !== 'city';
+    $('#edit-roads').hidden = open !== 'paths' || next === 'network:rivers';
+    $('#edit-rivers').hidden = open !== 'paths' || next.startsWith('network:roads');
+    $('#edit-labels').hidden = open !== 'names';
     const label =
       next === 'contours'
         ? 'Edit outline'
-        : section === 'buildings'
-          ? 'Buildings'
-          : section === 'roads'
+        : open === 'city'
+          ? 'City content'
+          : next.startsWith('network:roads')
             ? 'Network editing'
-            : section === 'rivers'
+            : next === 'network:rivers'
               ? 'Rivers'
-              : section === 'labels'
-                ? 'Names & labels'
-                : next === 'town-move'
-                  ? 'Move towns'
-                  : next === 'placement'
-                    ? 'Choose a position on the map'
-                    : 'Navigate';
+              : open === 'paths'
+                ? 'Paths'
+                : open === 'names'
+                  ? 'Names & labels'
+                  : next === 'town-move'
+                    ? 'Move towns'
+                    : next === 'placement'
+                      ? 'Choose a position on the map'
+                      : 'Navigate';
     setText($('#editor-title'), label);
     setText($('#active-tool'), label);
-    const closeLabel = section === 'roads' ? 'Cancel road edits' : 'Close';
+    const closeLabel = next.startsWith('network:roads') ? 'Cancel road edits' : 'Close';
     $('#editor-close').setAttribute('aria-label', translate(closeLabel));
     $('#editor-close').title = translate(closeLabel);
     $('#edit-navigate').setAttribute('aria-pressed', String(next === 'navigate'));
@@ -90,9 +139,24 @@ export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): 
     $('#edit-done').hidden = next === 'navigate';
     cancelPlacement.hidden = next !== 'placement';
     if (next !== 'buildings' && next !== 'selection') inspect.checked = false;
-    document.body.classList.toggle('editing-map', !!section);
+    document.body.classList.toggle('editing-map', !!open);
     sync();
   }
+  /** Opens a section of the Edit tab: City content turns map selection on, Names the label editor, Paths lists the
+   * road and river editors (their tools start an edit). */
+  function openSection(key: EditorSection): void {
+    if (key === 'city') {
+      if (!api.canSelect()) {
+        window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'family' }));
+        return;
+      }
+      inspect.checked = true;
+      window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'buildings' }));
+    } else if (key === 'names') {
+      if (api.canEditLabels()) window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'labels' }));
+    } else window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'paths' }));
+  }
+  for (const key of ['city', 'paths', 'names'] as const) $(`[data-editor-open="${key}"]`).onclick = () => openSection(key);
   const finish = () => window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));
   $('#edit-navigate').onclick = cancelPlacement.onclick = finish;
   $('#edit-done').onclick = async () => {
@@ -117,6 +181,7 @@ export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): 
   };
   window.addEventListener('v2-edit-mode', event => {
     const token = (event as CustomEvent<string>).detail;
+    placeInspector();
     // "Select on map" is sticky: a pick (which opens the Cities tab), a tab change or the regeneration it
     // triggers keep it on. Only Escape, a second click on the button or another tool end it.
     if (stickySelection(token, inspect.checked)) return;
@@ -139,5 +204,6 @@ export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): 
   });
   onLanguageChange(() => show(mode));
   show('navigate');
-  return { sync };
+  // Entering the Edit tab reopens its last section.
+  return { sync, openTab: () => openSection(section) };
 }

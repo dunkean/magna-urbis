@@ -280,7 +280,9 @@ export function mountStageControls(state: PageState, actions: PageActions): void
     },
     onFamily: family => {
       actions.syncFullGenerationButton(family);
-      window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: family === 'map' && state.world && !state.busy ? 'labels' : 'family' }));
+      // The Edit tab reopens its last section (City content first); other tabs keep the map tool state.
+      if (family === 'map' && state.world && !state.busy) state.editingTools.openTab();
+      else window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'family' }));
       setText($('#generate-label'), FAMILY_LABELS[family]);
       actions.syncPlacesPanel(family);
       // Cities: the button names its scope (all cities / the selected city).

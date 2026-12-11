@@ -4,7 +4,7 @@ import type { World, Vec2 } from '../gen/types';
 import type { ExecutionRuntime } from '../ui/executionProfile';
 import type { V2Settings } from './contracts';
 import { projectEngineTerrain, type V2TerrainLayer } from './terrainProjection';
-import { refreshRiverCrossings, refreshNaturalForest, WATER_EDIT_REVISION, samePath } from './networkEdits';
+import { refreshRiverCrossings, refreshNaturalForest, WATER_EDIT_REVISION, samePath, nearestOnPolyline } from './networkEdits';
 import { createVectorRiver, rerouteVectorRiver, upsampleDelta } from '../../../rust/bridge/waterNative';
 import { addGradient } from '../../../rust/bridge/terrainAdjust';
 import { reliefStatistics } from '../../../rust/bridge/terrain';
@@ -29,13 +29,37 @@ export function savedRiverWaypoints(world: World, index: number, reach: number):
   return saved ? saved.waypoints.map(p => ({ ...p })) : [];
 }
 
+/** Insert a waypoint where it falls along the reach course (fixed anchors `from` and `to` around the ordered waypoints), so
+ * a click anywhere keeps the upstream-to-downstream order instead of appending at the mouth end. */
+export function insertRiverWaypoint(from: Vec2, to: Vec2, points: readonly Vec2[], p: Vec2): { points: Vec2[]; index: number } {
+  const segment = nearestOnPolyline([from, ...points, to], p).segment,
+    next = points.map(q => ({ ...q }));
+  next.splice(segment, 0, { ...p });
+  return { points: next, index: segment };
+}
+
+/** Course the native reroute would give a reach with these waypoints, for the editor's preview: the bed is carved along
+ * it and the water keeps flowing downhill to the same outlet. Nothing is committed. */
+export async function previewRiverReach(world: World, index: number, reachIndex: number, waypoints: Vec2[], settings: V2Settings): Promise<Vec2[]> {
+  const before = (world.terrain as V2TerrainLayer).v2NativeTerrain?.water;
+  const cells = world.terrain.rivers[index]?.reachCells;
+  if (!before?.editSource || !cells || !waypoints.length) return [];
+  const water = await rerouteVectorRiver(before, { reachCells: [...cells], reachIndex, waypoints }, riverRuntime(settings));
+  const line = water.rivers?.rivers.find(r => r.reachCells?.length === cells.length && r.reachCells.every((c, i) => c === cells[i]));
+  const path: Vec2[] = [];
+  for (let i = 0; line && i + 1 < line.points.length; i += 2) path.push({ x: line.points[i], y: line.points[i + 1] });
+  return path;
+}
+
+const riverRuntime = (settings: V2Settings): ExecutionRuntime | undefined => (settings.runtime?.backend === 'native' ? { profile: 'local', server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined);
+
 export async function moveRiverReach(world: World, index: number, reachIndex: number, waypoints: Vec2[], settings: V2Settings): Promise<World> {
   const src = world.terrain as V2TerrainLayer;
   const native = src.v2NativeTerrain;
   const before = native?.water;
   const cells = world.terrain.rivers[index]?.reachCells;
   if (!native || !before?.editSource || !cells || !Number.isInteger(reachIndex) || reachIndex < 0 || reachIndex + 1 >= cells.length || !waypoints.length) throw new Error('Select an editable reach and add a waypoint.');
-  const runtime: ExecutionRuntime | undefined = settings.runtime?.backend === 'native' ? { profile: 'local', server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined;
+  const runtime = riverRuntime(settings);
   const water = await rerouteVectorRiver(before, { reachCells: [...cells], reachIndex, waypoints }, runtime);
   return applyRiverWater(world, settings, water, runtime);
 }
@@ -44,7 +68,7 @@ export async function moveRiverReach(world: World, index: number, reachIndex: nu
 export async function createRiverCourse(world: World, intent: RiverCreation, settings: V2Settings): Promise<World> {
   const before = (world.terrain as V2TerrainLayer).v2NativeTerrain?.water;
   if (!before?.editSource) throw new Error('This map has no editable river source.');
-  const runtime: ExecutionRuntime | undefined = settings.runtime?.backend === 'native' ? { profile: 'local', server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined;
+  const runtime = riverRuntime(settings);
   return applyRiverWater(world, settings, await createVectorRiver(before, intent, runtime), runtime);
 }
 

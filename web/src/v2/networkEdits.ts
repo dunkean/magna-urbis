@@ -28,6 +28,7 @@ import { drawnRiverClearance } from '../ui/vectorWaterRender';
 import { channelArea } from '../ui/riverVectors';
 import type { VectorWater } from '../ui/vectorWater';
 import { roadGeometry, roadPieceGeometry, type RoadGeometry } from './roadControlModel';
+import { pickRadius } from './pickRadius';
 
 export type RegionalRoad = NonNullable<World['roads']>[number];
 export type Bridge = NonNullable<World['bridges']>[number];
@@ -132,6 +133,10 @@ export const translatePath = (path: Polyline, dx: number, dy: number): Polyline 
 
 // ---------------------------------------------------------------------------------------------------------------
 // Picking
+/** Screen radius (CSS px) of a mouse pick on a road or a river line; touch doubles it. */
+export const LINE_PICK_PX = 12;
+/** World pick tolerance for a pointer at a view scale (px per metre): constant on screen, so wider in metres when zoomed out. */
+export const pickTolerance = (pointerType: string | undefined, scale: number): number => pickRadius(pointerType, LINE_PICK_PX) / scale;
 export function roadAt(world: World, p: Vec2, tolerance: number): ({ index: number } & PolylineHit) | undefined {
   let best: ({ index: number } & PolylineHit) | undefined;
   const roads = world.roads ?? [];

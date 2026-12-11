@@ -36,9 +36,13 @@ const TEXT_SOURCE_GROUP: Record<NameKind | 'district' | 'landmark' | 'rpg' | 'si
   village: 'places',
   sea: 'water',
   lake: 'water',
+  cove: 'water',
   river: 'water',
   hill: 'nature',
+  peak: 'nature',
+  island: 'nature',
   forest: 'nature',
+  field: 'nature',
   farm: 'countryside',
   road: 'countryside',
   bridge: 'countryside',
@@ -61,8 +65,8 @@ export const DEFAULT_TEXT = defaultText();
 function nameLevel(kind: string): NameLevel {
   if (['town', 'village', 'farm'].includes(kind)) return 'places';
   if (kind === 'river') return 'rivers';
-  if (['lake', 'sea'].includes(kind)) return 'water';
-  if (['forest', 'hill'].includes(kind)) return 'nature';
+  if (['lake', 'sea', 'cove'].includes(kind)) return 'water';
+  if (['forest', 'hill', 'peak', 'island', 'field'].includes(kind)) return 'nature';
   if (['district', 'quarter'].includes(kind)) return 'districts';
   if (['street', 'road', 'bridge'].includes(kind)) return 'streets';
   if (kind === 'building') return 'buildings';

@@ -41,6 +41,7 @@ export class BuildingTurntable {
   private readonly gl: WebGL2RenderingContext;
   private readonly pass: UrbanBuildingPass;
   private readonly abort = new AbortController();
+  private readonly resize: ResizeObserver;
   private frame = 0;
   private last = 0;
   private yaw = 0.7;
@@ -52,12 +53,15 @@ export class BuildingTurntable {
   private shownId: string | undefined;
   spinning = true;
 
-  constructor(private readonly canvas: HTMLCanvasElement) {
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly onError: (error: unknown) => void) {
     const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: true });
     if (!gl) throw new Error('WebGL2 is unavailable.');
     this.gl = gl;
     this.pass = new UrbanBuildingPass(gl, () => this.request());
     const signal = this.abort.signal;
+    this.resize = new ResizeObserver(() => this.request());
+    this.resize.observe(canvas);
+    canvas.addEventListener('webglcontextlost', () => this.onError(new Error('The WebGL context was lost.')), { signal });
     canvas.addEventListener(
       'pointerdown',
       event => {
@@ -119,7 +123,14 @@ export class BuildingTurntable {
   }
 
   private request(): void {
-    if (!this.frame && !this.abort.signal.aborted) this.frame = requestAnimationFrame(time => this.draw(time));
+    if (!this.frame && !this.abort.signal.aborted)
+      this.frame = requestAnimationFrame(time => {
+        try {
+          this.draw(time);
+        } catch (error) {
+          this.onError(error);
+        }
+      });
   }
 
   private draw(time: number): void {
@@ -127,8 +138,12 @@ export class BuildingTurntable {
     const gl = this.gl,
       canvas = this.canvas,
       dpr = Math.min(2, devicePixelRatio || 1);
-    const width = Math.max(1, Math.round(canvas.clientWidth * dpr)),
-      height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    const width = Math.round(canvas.clientWidth * dpr),
+      height = Math.round(canvas.clientHeight * dpr);
+    if (!width || !height) {
+      this.last = 0;
+      return;
+    }
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
@@ -142,9 +157,11 @@ export class BuildingTurntable {
     let pending = false;
     if (this.shown) {
       const t = this.target,
-        distance = (t.radius / Math.sin(FOV / 2)) * 1.1 * this.zoom;
+        aspect = width / height,
+        halfAngle = Math.atan(Math.tan(FOV / 2) * Math.min(1, aspect)),
+        distance = (t.radius / Math.sin(halfAngle)) * 1.1 * this.zoom;
       const eye: Vec3 = [Math.sin(this.yaw) * Math.cos(this.pitch) * distance, Math.sin(this.pitch) * distance, Math.cos(this.yaw) * Math.cos(this.pitch) * distance];
-      const frame: BuildingFrame = { matrix: orbitMatrix(eye, width / height, distance * 0.02, distance * 4), cameraX: t.x, cameraY: t.y, targetHeight: t.z, exaggeration: 1, focal: height / (2 * Math.tan(FOV / 2)), distance, dpr };
+      const frame: BuildingFrame = { matrix: orbitMatrix(eye, aspect, distance * 0.02, distance * 4), cameraX: t.x, cameraY: t.y, targetHeight: t.z, exaggeration: 1, focal: height / (2 * Math.tan(FOV / 2)), distance, dpr };
       pending = this.pass.draw(frame);
     }
     if (this.shown && (this.spinning || pending)) this.request();
@@ -154,6 +171,7 @@ export class BuildingTurntable {
   /** Releases the pass, its buffers and programs, and the WebGL context. */
   dispose(): void {
     this.abort.abort();
+    this.resize.disconnect();
     cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.pass.dispose();

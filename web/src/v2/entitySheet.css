@@ -5,8 +5,10 @@
   top: 20px;
   width: 270px;
   max-width: calc(100% - 92px);
-  max-height: calc(100% - 190px);
+  max-height: calc(100% - 40px);
   overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
   padding: 14px 16px;
   z-index: 12;
 }
@@ -35,6 +37,8 @@
   color: var(--muted);
 }
 .entity-sheet-parents button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 2px 0;
   border: 0;
   background: none;
@@ -42,7 +46,8 @@
   font-size: 11px;
 }
 .entity-sheet .local-facts-grid {
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  overflow-wrap: anywhere;
 }
 .entity-sheet-actions {
   display: flex;

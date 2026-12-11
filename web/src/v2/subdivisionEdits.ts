@@ -1,5 +1,6 @@
 import type { V2Settings } from './contracts';
 import { rerollSeed } from '../../../rust/bridge/generationSeed';
+import { mergedOutline, type LotShape } from './parcelMerge';
 
 export interface SubdivisionChildren {
   blocks?: readonly string[];
@@ -28,4 +29,78 @@ export function rerollSubdivisionBuildings(settings: V2Settings, key: string, ch
     const own = edits[`${key}/${id}`] ?? edits[id] ?? {};
     edits[`${key}/${id}`] = { ...own, seed: rerollSeed(String(own.seed ?? `${settings.options.seed}/${id}`), ['house']) };
   }
+}
+
+export type SubdivisionKind = 'quarter' | 'block' | 'parcel';
+/** One area of a selection: its saved edit id, its index in the town layer, its outline, the area that holds it (the
+ * block of a parcel, the quarter of a block: a merge stays inside it) and the map point that picked it. */
+export interface SelectedArea {
+  id: string;
+  index: number;
+  shape: LotShape;
+  parent: number;
+  point: { x: number; y: number };
+}
+/** The areas selected together (Shift+click): one town, one level. The first one is the merge target. */
+export interface AreaSelection {
+  key: string;
+  kind: SubdivisionKind;
+  items: SelectedArea[];
+}
+/** Shift+click: adds an area to a selection of the same town and level, or removes it when already selected. Another
+ * town or level starts a new selection. */
+export function extendSelection(current: AreaSelection | undefined, key: string, kind: SubdivisionKind, item: SelectedArea): AreaSelection {
+  if (!current || current.key !== key || current.kind !== kind) return { key, kind, items: [item] };
+  return { key, kind, items: current.items.some(x => x.id === item.id) ? current.items.filter(x => x.id !== item.id) : [...current.items, item] };
+}
+/** Why a selection cannot be merged (a message key), or undefined. The engine merges lots (a lot outline grown over
+ * its neighbours) and blocks (an outline grown over deleted neighbours); it has no quarter merge. */
+export function mergeRefusal(selection: AreaSelection): string | undefined {
+  const { kind, items } = selection;
+  if (items.length < 2) return 'Shift+click at least two areas to merge them.';
+  if (kind === 'quarter') return 'Quarters cannot be merged. Merge their blocks or parcels instead.';
+  if (new Set(items.map(item => item.parent)).size > 1) return kind === 'parcel' ? 'Pick parcels of the same block: a street separates these lots.' : 'Pick blocks of the same quarter.';
+  if (kind === 'block' && items.some(item => item.id.includes('/'))) return 'A part of a split block cannot be merged.';
+}
+/** Merges the selected areas into the first one: its outline grows over the others, one touching area at a time. A
+ * lot keeps its id and use (the engine absorbs the covered lots, whose edits are dropped); a block takes the land of
+ * its neighbours, which are deleted. Returns the merged outline, or undefined (nothing written) when an area touches
+ * none of the others. `children` lists the lots and building requests of the absorbed areas (blocks: of every area),
+ * whose overrides are reset so the merged area is cut afresh. */
+export function mergeSubdivisions(settings: V2Settings, selection: AreaSelection, children: SubdivisionChildren, role?: string): LotShape | undefined {
+  const { key, kind, items } = selection;
+  if (mergeRefusal(selection)) return;
+  const [first, ...rest] = items;
+  const scope = settings.urban?.local?.[key]?.parcels?.overrides;
+  const saved = kind === 'parcel' ? scope?.parcels?.[first.id] : scope?.blocks?.[first.id];
+  if (kind === 'block' && scope?.blocks?.[first.id]?.parts) return;
+  let outline: LotShape = saved?.shape ?? first.shape,
+    pending = rest;
+  while (pending.length) {
+    const left: SelectedArea[] = [];
+    for (const item of pending) {
+      const grown = mergedOutline(outline, item.shape);
+      if (grown) outline = grown;
+      else left.push(item);
+    }
+    if (left.length === pending.length) return;
+    pending = left;
+  }
+  settings.urban ??= { backend: settings.runtime?.backend ?? 'rust' };
+  const local = ((settings.urban.local ??= {})[key] ??= {});
+  const overrides = ((local.parcels ??= {}).overrides ??= {});
+  if (kind === 'parcel') {
+    const entries = (overrides.parcels ??= {});
+    const own = (entries[first.id] ??= {});
+    own.shape = outline;
+    if (!own.role && !own.function && role) own.role = role;
+    for (const item of rest) delete entries[item.id];
+    resetSubdivisionChildren(settings, key, 'parcel', children);
+  } else {
+    const entries = (overrides.blocks ??= {});
+    entries[first.id] = { ...entries[first.id], shape: outline };
+    for (const item of rest) entries[item.id] = { deleted: true };
+    resetSubdivisionChildren(settings, key, 'block', children);
+  }
+  return outline;
 }

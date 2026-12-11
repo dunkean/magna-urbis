@@ -7,6 +7,7 @@ export type { Vec2, Polygon, Polyline, Grid, Options, NamesLayer };
 
 export type RiverClass = 'brook' | 'stream' | 'river' | 'major';
 export interface River {
+  nameKey?: string;
   /** Physical D8 source, tributary junctions in downstream order, and outlet of a native primary stream. */
   reachCells?: number[];
   path: Polyline;
@@ -129,6 +130,7 @@ export interface SiteLayer {
 export type LandKind = 'field' | 'meadow' | 'pasture' | 'forest' | 'orchard' | 'garden' | 'marsh' | 'commons';
 export interface LandArea {
   kind: LandKind;
+  nameKey?: string;
   poly: Polygon;
   holes?: Polygon[];
   /** Underdark cultivation beds; absent on surface maps and uncultivated cover. */
@@ -478,6 +480,7 @@ export interface World {
   site?: SiteLayer;
   roads?: {
     path: Polyline;
+    nameKey?: string;
     kind: 'major' | 'minor' | 'track';
     width: number;
     /** Stable selection identity through local edits and redraws. */

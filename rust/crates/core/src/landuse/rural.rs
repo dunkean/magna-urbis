@@ -1292,6 +1292,28 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             }
         }
     }
+    // The farms left the raster with a rim (farm_cells): traced from it, every class stopped one or two cells short of a
+    // lot or a drive, a patch of bare ground around each farm that grew with the map. Those cells take the nearest class
+    // and the exact lot and drive cuts below (farm_cuts) draw the limit. Done after the budget, as for the water.
+    if !farmsteads.is_empty() {
+        let taken = farm_cells(&farmsteads, n, cell);
+        let src: Vec<u8> = cls.iter().map(|&k| u8::from(k != 0)).collect();
+        let carry: Vec<f32> = cls.iter().map(|&k| k as f32).collect();
+        let (d, near) = distance_field(&src, n, n, cell, Some(&carry));
+        let held = cover_reserve.as_ref().unwrap_or(&reserve);
+        for i in 0..total {
+            if cls[i] == 0
+                && taken[i] == 1
+                && wet[i] == 0
+                && excl[i] == 0
+                && held[i] == 0
+                && activity_mask.get(i).copied().unwrap_or(0) == 0
+                && (d[i] as f64) <= 2.5 * cell
+            {
+                cls[i] = near[i] as u8;
+            }
+        }
+    }
     // Keep the old verge extension underground. Surface class exclusions already accounted
     // for the verge before the crop budget.
     if !surface {
@@ -1315,10 +1337,10 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let mut horticulture: Vec<(u8, Region)> = vec![];
     let mut counts = BTreeMap::new();
     let warp_noise = Noise::new(rr.fork("warp"));
-    // The warp follows the cell: on a large map (cells of tens of metres) a 4 m cap left the traced class
-    // limits on the raster grid, a staircase of cells around every field and pasture.
-    let wamp = (0.5 * cell).clamp(2.0, 30.0);
-    let ws = (cell / 19.2).max(1.0);
+    // The warp is a field-scale irregularity in metres, the same on every map: the cell staircase is straightened before
+    // it (straighten_traced). A warp that followed the cell (up to 30 m on a wavelength of 2.5 cells) turned every limit
+    // and every hole of a large map into a noisy blob.
+    const WAMP: f64 = 3.0;
     let ex_m: Vec<_> = (0..total).map(|i| cls[i] == 0 || excl[i] != 0).collect();
     let ex_dist = |q: Point| {
         let i = idx(q, n, n, cell);
@@ -1347,35 +1369,18 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         simplify(&dense, 0.35)
             .iter()
             .map(|q| {
-                let a = wamp * smooth(ex_dist(*q), 0.8 * cell, 2.4 * cell);
+                let a = WAMP * smooth(ex_dist(*q), 0.8 * cell, 2.4 * cell);
                 p(
-                    q.x + a
-                        * (warp_noise.noise(q.x / (48.0 * ws), q.y / (48.0 * ws))
-                            + 0.25 * warp_noise.noise(q.x / (20.0 * ws) + 5.0, q.y / (20.0 * ws))),
-                    q.y + a
-                        * (warp_noise.noise(q.x / (48.0 * ws) + 31.0, q.y / (48.0 * ws) - 7.0)
-                            + 0.25 * warp_noise.noise(q.x / (20.0 * ws), q.y / (20.0 * ws) + 9.0)),
+                    q.x + a * (warp_noise.noise(q.x / 90.0, q.y / 90.0) + 0.25 * warp_noise.noise(q.x / 34.0 + 5.0, q.y / 34.0)),
+                    q.y + a * (warp_noise.noise(q.x / 90.0 + 31.0, q.y / 90.0 - 7.0) + 0.25 * warp_noise.noise(q.x / 34.0, q.y / 34.0 + 9.0)),
                 )
             })
             .collect::<Polygon>()
     };
     // Every traced class limit is straightened before the warp (raster.rs straighten_traced): on a large map the cell
-    // staircase drew field outlines as flat runs and steps. Roads, footprints, activities and the drawn water cut each
-    // class afterwards along their own geometry; a water cell of the raster alone has none, so a limit beside it stays.
-    let bare_water: Vec<bool> = (0..total).map(|i| wet[i] != 0 && drawn[i] == 0).collect();
-    let room = |q: Point| {
-        let i = idx(q, n, n, cell);
-        let (cx, cy) = ((i % n) as isize, (i / n) as isize);
-        let mut best = 2.0 * cell;
-        for yy in (cy - 2).max(0)..=(cy + 2).min(n as isize - 1) {
-            for xx in (cx - 2).max(0)..=(cx + 2).min(n as isize - 1) {
-                if bare_water[yy as usize * n + xx as usize] {
-                    best = best.min(((xx as f64 + 0.5) * cell - q.x).hypot((yy as f64 + 0.5) * cell - q.y));
-                }
-            }
-        }
-        smooth(best, 0.6 * cell, 1.6 * cell)
-    };
+    // staircase drew field outlines as flat runs and steps. Roads, footprints, farms, activities and the drawn water cut
+    // each class afterwards along their own geometry. A limit beside a water cell of the raster alone (no drawn water)
+    // is straightened too: held on its cells, it kept the staircase along every such shore.
     // Planned tracks keep off the settlement footprints only around open towns (see protected_land below).
     let cover_foot: &[Region] = if cover_reserve.is_some() { &cover_footprints } else { &[] };
     let mut road_cuts = vec![];
@@ -1396,6 +1401,9 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             )));
         }
     }
+    // The farm lots and drives cut every class like the roads: excluded only on the raster, a field straightened and
+    // warped past the cells spilled over the lot.
+    road_cuts.extend(farm_cuts(&farmsteads));
     let mut failures = 0.0;
     let mut clip_dropped = 0.0;
     let windows: Vec<_> = (0..10_u8).map(|k| class_window(&cls, n, n, k)).collect();
@@ -1413,7 +1421,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 p(w.x0 as f64 * cell, w.y0 as f64 * cell),
                 p((w.x1 + 1) as f64 * cell, (w.y1 + 1) as f64 * cell),
             ])
-            .grow(3.0 * cell + wamp)
+            .grow(3.0 * cell + WAMP)
         })
         .reduce(|a, b| bbox(&[p(a.x0, a.y0), p(a.x1, a.y1), p(b.x0, b.y0), p(b.x1, b.y1)]))
         .map(|focus| ground::tile_water(&water_geo, focus))
@@ -1438,8 +1446,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let mut failures = 0.0;
             let mut clip_dropped = 0.0;
             let warped = Region {
-                outer: warp_ring(&straighten_traced(&r.outer, cell, &room)),
-                holes: r.holes.iter().map(|h| warp_ring(&straighten_traced(h, cell, &room))).collect(),
+                outer: warp_ring(&straighten_traced(&r.outer, cell)),
+                holes: r.holes.iter().map(|h| warp_ring(&straighten_traced(h, cell))).collect(),
             };
             let mut result = vec![warped.clone()];
             // Every class is cut by the settlement footprints, whether or not the main town is open: the raster
@@ -1928,25 +1936,61 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
 #[path = "allocation.rs"]
 mod allocation;
 
-fn clear_added_farms(cls: &mut [u8], farms: &[Value], n: usize, cell: f64) {
-    if farms.is_empty() {
-        return;
-    }
-    let mut mask = vec![0; cls.len()];
+/// Whether a farm has a drive (no drive: a single point).
+fn has_drive(drive: &[Point]) -> bool {
+    drive.first().zip(drive.last()).is_some_and(|(&a, &b)| dist(a, b) > 0.5)
+}
+
+/// The cells the farms take out of the class raster (1): each lot with a 0.75-cell rim, each drive with 3 m and 0.75 cell.
+fn farm_cells(farms: &[Value], n: usize, cell: f64) -> Vec<u8> {
+    let mut mask = vec![0; n * n];
     let lots: Vec<_> = farms.iter().map(|f| poly(&f["lot"])).collect();
     rasterize(&lots, n, n, cell, &mut mask);
     for farm in farms {
         near_line(&closed(&poly(&farm["lot"])), n, n, cell, 0.75 * cell, |i| mask[i] = 1);
         let drive = poly(&farm["drive"]);
-        if drive.first().zip(drive.last()).is_some_and(|(&a, &b)| dist(a, b) > 0.5) {
+        if has_drive(&drive) {
             near_line(&drive, n, n, cell, 3.0 + 0.75 * cell, |i| mask[i] = 1);
         }
     }
-    for (class, mask) in cls.iter_mut().zip(mask) {
+    mask
+}
+
+fn clear_added_farms(cls: &mut [u8], farms: &[Value], n: usize, cell: f64) {
+    if farms.is_empty() {
+        return;
+    }
+    for (class, mask) in cls.iter_mut().zip(farm_cells(farms, n, cell)) {
         if mask == 1 {
             *class = 0;
         }
     }
+}
+
+/// The exact ground of the farms that every traced class is cut by: each lot, and each drive as a 3 m track with
+/// a 0.75 m margin, one square-capped band per segment.
+fn farm_cuts(farms: &[Value]) -> Vec<Region> {
+    let mut cuts = vec![];
+    for farm in farms {
+        let lot = poly(&farm["lot"]);
+        if lot.len() >= 3 {
+            cuts.push(piece(lot));
+        }
+        let drive = poly(&farm["drive"]);
+        if !has_drive(&drive) {
+            continue;
+        }
+        for ab in drive.windows(2) {
+            let (a, b) = (ab[0], ab[1]);
+            let len = dist(a, b);
+            if len < 0.001 {
+                continue;
+            }
+            let radius = 1.5 + 0.75;
+            cuts.push(piece(rect((a.x + b.x) / 2.0, (a.y + b.y) / 2.0, len + 2.0 * radius, 2.0 * radius, (b.y - a.y).atan2(b.x - a.x))));
+        }
+    }
+    cuts
 }
 
 fn cut_activity(r: Region, activity: &[Region], index: &BoxIndex, failures: &mut f64) -> Vec<Region> {

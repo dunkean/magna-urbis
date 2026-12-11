@@ -28,12 +28,21 @@ export function mountSubdivisionActions(
   dice.type = 'button';
   dice.className = 'settlement-reroll subdivision-reroll';
   dice.innerHTML = '<i class="art art-dice" aria-hidden="true"></i>';
-  const title = label(french, 'New random layout and descendants', 'Nouveau plan aléatoire et descendants');
+  const title = opts.kind === 'quarter' ? label(french, 'Reroll the quarter: new streets, blocks and houses', 'Relancer le quartier : nouvelles rues, îlots et maisons') : label(french, 'New random layout and descendants', 'Nouveau plan aléatoire et descendants');
   dice.title = title;
   dice.setAttribute('aria-label', title);
   // Every roll is the next iteration of the local draw: the share code stores its index.
   dice.onclick = () => act({ salt: (get()?.salt ?? 0) + 1 });
   host.append(dice);
+  if (!opts.rerollBuildings) return;
+  // New houses on the same plan: the buildings of the area take new seeds; its streets, blocks and lots stay.
+  const houses = document.createElement('button');
+  houses.type = 'button';
+  houses.className = 'small subdivision-reroll-houses';
+  houses.textContent = label(french, 'New houses', 'Nouvelles maisons');
+  houses.title = label(french, 'New random houses on the same plan', 'Nouvelles maisons aléatoires sur le même plan');
+  houses.onclick = opts.rerollBuildings;
+  host.append(houses);
 }
 
 /** Deleted items cannot be picked from the map, so expose their saved IDs in the place inspector. */

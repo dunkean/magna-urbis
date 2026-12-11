@@ -84,7 +84,8 @@ try {
   assert.equal(await page.locator('#scene-strength').inputValue(), '1.5');
   await page.locator('#scene-day').click();
   await page.locator('#run-chain').click();
-  await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false', null, { timeout: 180000 });
+  // aria-busy is still false right after the click: wait for a generated world, then for idle.
+  await page.waitForFunction(() => !!window.__v2Test?.world?.() && document.querySelector('#app').getAttribute('aria-busy') === 'false', null, { timeout: 180000 });
   assert(!/Échec/.test(await page.locator('#job-log').innerText()), await page.locator('#job-log').innerText());
   assert.equal(await page.locator('#labels-open').isEnabled(), true);
   await page.screenshot({ path: fileURLToPath(new URL('01-workshop.png', out)) });
@@ -101,7 +102,9 @@ try {
   assert.equal(await page.locator('#edit-labels').isVisible(), true);
   await page.screenshot({ path: fileURLToPath(new URL('02-editing.png', out)) });
   await page.locator('#editor-close').click();
-  assert.equal(await page.locator('#editor-dock').isVisible(), false);
+  // The Edit tab keeps its three sections listed; closing collapses the active one.
+  assert.equal(await page.locator('#edit-labels').isVisible(), false);
+  assert.equal(await page.locator('[data-editor-open][aria-expanded="true"]').count(), 0);
   await page.locator('#inspect-mode').check();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#inspect-mode').isChecked(), false);

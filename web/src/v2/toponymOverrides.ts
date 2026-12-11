@@ -87,16 +87,20 @@ export function resetToponymName(settings: V2Settings, target: ToponymTarget): v
 export function toponymHidden(settings: V2Settings, id: string): boolean {
   return settings.naming?.labels?.[id]?.hidden === true;
 }
-/** The eye: hidden ⇄ automatic. "Always shown" stays available in the selected-name card. */
-export function setToponymHidden(settings: V2Settings, target: ToponymTarget, hidden: boolean): void {
-  if (hidden) {
-    const edit: LabelEdit = { ...labels(settings)[target.id], hidden: true };
-    if (target.kind && OBJECT_KINDS.has(target.kind)) edit.kind ??= target.kind as LabelEdit['kind'];
-    labels(settings)[target.id] = edit;
-  } else {
+/** The visibility choice is independent of where the map last drew the name. */
+export function setToponymHidden(settings: V2Settings, target: ToponymTarget, hidden: boolean | undefined): void {
+  if (hidden === undefined) {
     const edit = settings.naming?.labels?.[target.id];
-    if (!edit) return;
-    delete edit.hidden;
-    prune(settings, target.id);
+    if (edit) {
+      delete edit.hidden;
+      prune(settings, target.id);
+    }
+    return;
   }
+  const edits = labels(settings);
+  edits[target.id] = { ...edits[target.id], hidden };
+}
+
+export function toggleToponymVisibility(settings: V2Settings, target: ToponymTarget): void {
+  setToponymHidden(settings, target, !toponymHidden(settings, target.id));
 }

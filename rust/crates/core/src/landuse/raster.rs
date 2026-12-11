@@ -378,10 +378,10 @@ pub fn vectorize(
 /// area of the limit (G alone shrank a small region by up to half). The deviation follows the local
 /// step period, 0.5 / sin of the angle to the nearest axis over a chord of sixteen cells, so a shallow limit is averaged
 /// over a whole step and a diagonal one or a corner over two cells. Compact plots get a smaller filter, limited
-/// to half their equivalent radius. Each vertex moves at most 0.6 cell times `room(vertex)` (0..1),
-/// within the raster's own uncertainty; with `room` 0 it stays. A limit between two classes traced from complementary
-/// masks has the same vertices on both sides and moves as one. A result that crosses itself is dropped for the trace.
-pub fn straighten_traced(ring: &[Point], cell: f64, room: impl Fn(Point) -> f64) -> Polygon {
+/// to half their equivalent radius. Each vertex moves at most 0.6 cell, within the raster's own uncertainty. A limit
+/// between two classes traced from complementary masks has the same vertices on both sides and moves as one. A result
+/// that crosses itself is dropped for the trace.
+pub fn straighten_traced(ring: &[Point], cell: f64) -> Polygon {
     const MIN_SIGMA: f64 = 2.0;
     const MAX_SIGMA: f64 = 9.0;
     const CHORD: f64 = 8.0;
@@ -470,7 +470,7 @@ pub fn straighten_traced(ring: &[Point], cell: f64, room: impl Fn(Point) -> f64)
                 2.0 * once[i].x - twice[i].x - ring[i].x,
                 2.0 * once[i].y - twice[i].y - ring[i].y,
             );
-            let (cap, moved) = (0.6 * cell * room(ring[i]).clamp(0.0, 1.0), mx.hypot(my));
+            let (cap, moved) = (0.6 * cell, mx.hypot(my));
             if moved > cap {
                 let k = cap / moved;
                 mx *= k;

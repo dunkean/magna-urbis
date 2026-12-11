@@ -1,6 +1,6 @@
 /**
  * Toponyms: names every feature of a generated World (town, quarters, streets, squares, churches,
- * gates, rivers, lakes, sea, forests, hills, neighbouring villages at road exits, farmsteads).
+ * gates, rivers, lakes, seas, forests, peaks, islands, coves, neighbouring villages at road exits, farmsteads).
  * Pure and deterministic (forks of the pipeline rng), no DOM. Degrades gracefully on missing layers.
  */
 import type { Rng } from '../core/rng';
@@ -16,6 +16,7 @@ import { vocabularyForProfile } from './culturalVocabulary';
 import { NameEntry, NameFamily, NameKind, NamesLayer, NAME_FAMILIES, type NameParts, type NamePresentation, type NamingPolicy } from './types';
 import { presentName } from './displayNames';
 import { featureNameKey, nameHash } from './identity';
+import { generateTerrainToponyms } from './terrainFeatures';
 
 export { NAME_FAMILIES };
 export type { NameEntry, NameFamily, NameKind, NamesLayer, NameParts, NamePresentation };
@@ -306,46 +307,6 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
     }
   }
 
-  // ---- hills (local maxima of the height field); the underdark has rock masses, not summits
-  if (!townOnly && world.options.biome !== 'underdark') {
-    const hg = t.height;
-    const R = Math.max(2, Math.round(160 / hg.cell));
-    const picks: { p: Vec2; h: number }[] = [];
-    const reserve = world.site?.reserveRadius ?? 300;
-    for (let y = R; y < hg.h - R; y += 2)
-      for (let x = R; x < hg.w - R; x += 2) {
-        const h0 = hg.data[y * hg.w + x];
-        if (h0 <= 0) continue;
-        let isMax = true,
-          sum = 0,
-          cnt = 0;
-        for (let dy = -R; dy <= R && isMax; dy += Math.max(1, R >> 1))
-          for (let dx = -R; dx <= R; dx += Math.max(1, R >> 1)) {
-            const v = hg.data[(y + dy) * hg.w + x + dx];
-            if (v > h0) {
-              isMax = false;
-              break;
-            }
-            if (Math.max(Math.abs(dx), Math.abs(dy)) >= R) {
-              sum += v;
-              cnt++;
-            }
-          }
-        if (!isMax || cnt === 0) continue;
-        const prom = h0 - sum / cnt;
-        if (prom < Math.max(10, 0.0025 * S)) continue;
-        const p = { x: (x + 0.5) * hg.cell, y: (y + 0.5) * hg.cell };
-        if (dist(p, center) < reserve * 1.1 || p.x < S * 0.06 || p.y < S * 0.06 || p.x > S * 0.94 || p.y > S * 0.94) continue;
-        picks.push({ p, h: h0 + prom });
-      }
-    picks.sort((a, b) => b.h - a.h);
-    const chosen: typeof picks = [];
-    for (const c of picks) {
-      if (chosen.every(o => dist(o.p, c.p) > Math.max(hg.cell * R, S * 0.025))) chosen.push(c);
-    }
-    chosen.forEach(c => add({ kind: 'hill', text: proper('hill', 'hill:' + pointKey(c.p)), parts: feature('hill', 'hill:' + pointKey(c.p)), rank: 4, anchor: c.p }));
-  }
-
   // ---- underdark caverns: the widest chambers (local maxima of the distance to the rock) take a cavern name
   if (!townOnly && world.options.biome === 'underdark')
     if (world.options.biome === 'underdark' && t.caverns?.mask?.length === t.height.w * t.height.h) {
@@ -415,56 +376,20 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
       }
     }
 
-  // ---- water bodies, forests
-  if (!townOnly)
-    t.lakes.forEach((lk, i) => {
-      if (lk.length < 3 || areaOf(lk) < 1) return;
-      const pole = poleOf(lk);
-      const key = featureNameKey(lk, 'lake', shapeKey(lk));
-      add({ entityKey: key, kind: 'lake', text: proper('lake', key), parts: feature('lake', key), rank: 2, anchor: pole.p, span: horizontalSpan(lk, pole.p.x, pole.p.y) });
-    });
-  if (!townOnly && t.seaFraction > 0.02) {
-    const hg = t.height;
-    let sx = 0,
-      sy = 0,
-      n = 0;
-    for (let y = 0; y < hg.h; y += 3)
-      for (let x = 0; x < hg.w; x += 3)
-        if (t.water[y * hg.w + x] === 1) {
-          sx += x;
-          sy += y;
-          n++;
-        }
-    if (n > 20) {
-      const mx = sx / n,
-        my = sy / n;
-      let best: Vec2 | null = null,
-        bd = Infinity;
-      for (let y = 0; y < hg.h; y += 3)
-        for (let x = 0; x < hg.w; x += 3)
-          if (t.water[y * hg.w + x] === 1) {
-            const d = (x - mx) ** 2 + (y - my) ** 2;
-            if (d < bd) {
-              bd = d;
-              best = { x: (x + 0.5) * hg.cell, y: (y + 0.5) * hg.cell };
-            }
-          }
-      if (best) add({ kind: 'sea', text: proper('sea', 'sea'), parts: feature('sea', 'sea'), rank: 1, anchor: best, span: Math.sqrt(n * 9) * hg.cell * 0.8 });
-    }
-  }
+  // ---- water bodies, peaks, islands, coves and forests
+  if (!townOnly) for (const entry of generateTerrainToponyms(world, presentation, regionPolicy)) add(entry);
   if (!townOnly && world.landuse) {
     const forests = world.landuse.areas
       .filter(a => a.kind === 'forest' && a.poly.length >= 3)
       .map(a => ({ a, ar: areaOf(a.poly) }))
       .filter(x => x.ar > 100)
       .sort((p, q) => q.ar - p.ar);
-    const taken: Vec2[] = [];
     for (const f of forests) {
       const pole = poleOf(f.a.poly, f.a.holes);
       if (pole.r < 2) continue;
-      taken.push(pole.p);
       const key = featureNameKey(f.a, 'forest', shapeKey(f.a.poly));
-      add({ entityKey: key, kind: 'forest', text: proper('forest', key), parts: feature('forest', key), rank: 3, anchor: pole.p, span: Math.min(horizontalSpan(f.a.poly, pole.p.x, pole.p.y), pole.r * 2.6) });
+      const parts = feature('forest', key);
+      add({ entityKey: key, kind: 'forest', text: parts.cultural, parts, rank: 3, anchor: pole.p, span: Math.min(horizontalSpan(f.a.poly, pole.p.x, pole.p.y), pole.r * 2.6) });
     }
     world.landuse.farmsteads.forEach(f => {
       const key = featureNameKey(f, 'farm', pointKey(f.pos));

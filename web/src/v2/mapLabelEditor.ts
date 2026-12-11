@@ -12,12 +12,12 @@ import { nameProfileLabels } from './mapControls';
 import { presentName } from '../gen/names/displayNames';
 import type { NamePresentation } from '../gen/names/types';
 import { lineIcon } from './editorIcons';
-import { drawnLabelIds, onDrawnLabelsChange } from './drawnLabels';
+import { drawnLabelIds } from './drawnLabels';
 import { mountParameterForm } from './parameterForm';
 import { CULTURE_LABELS } from '../gen/options';
 import { editorButtonIcon } from './editorIcons';
 import { mountRpgPinEditor } from './rpgPinEditor';
-import { hasToponymOverride, renameToponym, resetToponymName, TOPONYM_MAX_LENGTH, type ToponymTarget } from './toponymOverrides';
+import { hasToponymOverride, renameToponym, resetToponymName, setToponymHidden, toggleToponymVisibility, toponymHidden, TOPONYM_MAX_LENGTH, type ToponymTarget } from './toponymOverrides';
 
 const copy = (en: string, fr: string): string => {
   registerMessages({ [en]: { en, fr } });
@@ -57,12 +57,11 @@ const T = {
   nothing: copy('Nothing selected.', 'Aucune sélection.'),
   browse: copy('Browse place names', 'Parcourir les toponymes'),
   browseHint: copy(
-    'Type in a field to rename the place everywhere. The eye shows what the map draws now (dimmed: not drawn at this view); click it to show or hide the name. The arrow restores the generated name and automatic visibility. A typed name is shown as written in every map language.',
-    'Écrivez dans un champ pour renommer le lieu partout. L’œil montre ce que la carte dessine maintenant (atténué : non dessiné dans cette vue) ; cliquez dessus pour afficher ou masquer le nom. La flèche rétablit le nom généré et la visibilité automatique. Un nom saisi s’affiche tel quel dans toutes les langues de la carte.',
+    'Type to rename an object. Click the eye to show or hide its name, even when the object is off-screen. The arrow restores the generated name and automatic visibility. Typed names appear as written in every map language.',
+    'Saisissez un nom pour renommer un objet. Cliquez sur l’œil pour afficher ou masquer son nom, même hors écran. La flèche rétablit le nom généré et la visibilité automatique. Un nom saisi s’affiche tel quel dans toutes les langues de la carte.',
   ),
-  shownEye: copy('Shown on the map now · click to hide it', 'Affiché sur la carte · cliquer pour le masquer'),
+  shownEye: copy('Name enabled · click to hide it', 'Nom activé · cliquer pour le masquer'),
   hiddenEye: copy('Hidden by you · click to show it at every zoom', 'Masqué par vous · cliquer pour l’afficher à tous les zooms'),
-  undrawnEye: copy('Not drawn at this view (off screen, zoom level or overlapping names) · click to always show it', 'Non dessiné dans cette vue (hors écran, niveau de zoom ou noms qui se chevauchent) · cliquer pour toujours l’afficher'),
   restoreName: copy('Restore the generated name and automatic visibility', 'Rétablir le nom généré et la visibilité automatique'),
   restoreNamed: copy('Restore the generated name ({name}) and automatic visibility', 'Rétablir le nom généré ({name}) et la visibilité automatique'),
   unnamed: copy('Unnamed · type a name', 'Sans nom · saisir un nom'),
@@ -83,12 +82,12 @@ const T = {
   applyMatches: copy('Apply to matching names:', 'Appliquer aux noms filtrés :'),
 };
 const FILTERS: [string, string, (c: LabelCandidate) => boolean][] = [
-  ['all', copy('All names', 'Tous les noms'), c => !!c.text],
+  ['all', T.list, () => true],
   ['places', copy('Towns and villages', 'Villes et villages'), c => ['town', 'village', 'farm'].includes(c.kind)],
-  ['districts', copy('Districts', 'Quartiers'), c => ['quarter', 'district'].includes(c.kind) && !!c.text],
+  ['districts', copy('Districts', 'Quartiers'), c => ['quarter', 'district'].includes(c.kind)],
   ['streets', copy('Streets and roads', 'Rues et routes'), c => ['street', 'road', 'bridge'].includes(c.kind)],
-  ['landmarks', copy('Gates, squares and monuments', 'Portes, places et monuments'), c => ['gate', 'castle', 'church', 'square', 'building', 'parcel'].includes(c.kind) && !!c.text && !c.id.startsWith('free:')],
-  ['nature', copy('Water and nature', 'Eau et nature'), c => ['river', 'lake', 'sea', 'forest', 'hill'].includes(c.kind)],
+  ['landmarks', copy('Buildings, parcels and landmarks', 'Bâtiments, parcelles et monuments'), c => ['gate', 'castle', 'church', 'square', 'building', 'parcel'].includes(c.kind) && !c.id.startsWith('free:')],
+  ['nature', copy('Water, nature and fields', 'Eau, nature et champs'), c => ['river', 'lake', 'sea', 'forest', 'hill', 'peak', 'island', 'cove', 'field'].includes(c.kind)],
   ['free', copy('My labels', 'Mes labels'), c => c.id.startsWith('free:')],
   ['unnamed', copy('Unnamed objects', 'Objets sans nom'), c => !c.text],
 ];
@@ -112,6 +111,10 @@ const KIND_NAMES: Record<string, string> = {
   sea: copy('Sea', 'Mer'),
   forest: copy('Forest', 'Forêt'),
   hill: copy('Hill', 'Colline'),
+  peak: copy('Peak', 'Sommet'),
+  island: copy('Island', 'Île'),
+  cove: copy('Cove', 'Anse'),
+  field: copy('Field', 'Champ'),
   free: copy('Free label', 'Label libre'),
   cavern: copy('Cavern', 'Caverne'),
   tunnel: copy('Tunnel', 'Tunnel'),
@@ -145,6 +148,30 @@ function pathDistance(path: Vec2[] | undefined, p: Vec2): number {
     best = Math.min(best, Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y));
   }
   return best;
+}
+
+/** A busy page can take arbitrarily long to finish. Keep the latest redraw until it signals idle. */
+export function queueNameRedraw(isBusy: () => boolean) {
+  let pending: (() => void) | undefined,
+    scheduled = false;
+  function flush(): void {
+    if (!pending || scheduled) return;
+    scheduled = true;
+    queueMicrotask(() => {
+      scheduled = false;
+      if (isBusy()) return;
+      const redraw = pending;
+      pending = undefined;
+      redraw?.();
+    });
+  }
+  return {
+    request(redraw: () => void) {
+      pending = redraw;
+      flush();
+    },
+    flush,
+  };
 }
 
 /** Names panel: towns first, then the name picked on the map; the full list stays one click away. */
@@ -265,7 +292,15 @@ export function mountMapLabelEditor(
   pickButton.append(lineIcon('crosshair'), pickText);
   pickButton.id = 'map-label-pick';
   box.append(cultureHost, pickButton, status, listBox, empty, card, add, towns);
-  const rpg = mountRpgPinEditor(box, { getSettings: api.getSettings, onChange: () => api.onChange(), focus: api.focus, map: api.map });
+  const applyNames = document.getElementById('map-names-apply');
+  // The page marks the editor inert during world edits and the stage button busy during a name redraw.
+  const redraw = queueNameRedraw(() => box.inert || applyNames?.getAttribute('aria-busy') === 'true');
+  const observer = new MutationObserver(redraw.flush);
+  observer.observe(box, { attributes: true, attributeFilter: ['inert'] });
+  if (applyNames) observer.observe(applyNames, { attributes: true, attributeFilter: ['aria-busy'] });
+  const changed = (): void => redraw.request(api.onChange);
+  const renamed = (): void => redraw.request(api.onNames ?? api.onChange);
+  const rpg = mountRpgPinEditor(box, { getSettings: api.getSettings, onChange: changed, focus: api.focus, map: api.map });
   const marker = el('div', 'map-label-marker');
   marker.hidden = true;
   document.body.append(marker);
@@ -293,12 +328,6 @@ export function mountMapLabelEditor(
     s.naming ??= {};
     return (s.naming.labels ??= {});
   };
-  const changed = (): void => {
-    api.onChange();
-  };
-  const renamed = (): void => {
-    (api.onNames ?? api.onChange)();
-  };
   const current = (): LabelCandidate | undefined => candidates.find(c => c.id === selected);
   const kindOf = (c: LabelCandidate): string => kindName(c, entries.get(c.id)?.parts?.role);
   let presentation: NamePresentation | undefined;
@@ -322,7 +351,7 @@ export function mountMapLabelEditor(
     input.setAttribute('aria-label', translate(T.text));
     input.placeholder = translate(T.text);
     genericText.textContent = translate(T.keepGeneric);
-    hide.textContent = translate(edits()[selected]?.hidden === false ? T.hide : T.show);
+    hide.textContent = translate(toponymHidden(settings(), selected) ? T.show : T.hide);
     autoVisibility.textContent = translate(T.automatic);
     autoVisibility.disabled = edits()[selected]?.hidden === undefined;
     move.textContent = translate(picking === 'place' ? T.cancelMove : T.move);
@@ -413,7 +442,7 @@ export function mountMapLabelEditor(
     const typing = active ? { id: active.closest<HTMLElement>('[data-label-id]')?.dataset.labelId, value: active.value, start: active.selectionStart, end: active.selectionEnd } : undefined;
     list.replaceChildren();
     matches = [];
-    const sorted = candidates.filter(test).sort((a, b) => kindOf(a).localeCompare(kindOf(b)) || a.text.localeCompare(b.text));
+    const sorted = candidates.filter(test).sort((a, b) => kindOf(a).localeCompare(kindOf(b)) || Number(!a.text) - Number(!b.text) || a.text.localeCompare(b.text));
     for (const c of sorted) {
       const caption = `${c.text || c.id} — ${kindOf(c)}`;
       if (term && !caption.toLocaleLowerCase().includes(term)) continue;
@@ -496,14 +525,12 @@ export function mountMapLabelEditor(
     };
     const eye = button('map-label-icon map-label-eye');
     paintEye(eye, c, kind);
-    // Drawn → hide; hidden or not drawn → always show. Automatic comes back through the reset arrow.
-    // Acting on a row selects it, so the card below always describes that row.
     eye.onclick = () => {
-      selected = c.id;
-      setVisibility(c, eye.dataset.eye === 'shown' ? 'hide' : 'show');
-      populate();
-      fields();
-      track();
+      toggleToponymVisibility(settings(), target);
+      paintEye(eye, c, kind);
+      restore.disabled = false;
+      highlight(c.id);
+      if (visibilityFilter.value !== 'all') populate();
       changed();
     };
     const restore = button('map-label-icon map-label-reset');
@@ -516,34 +543,23 @@ export function mountMapLabelEditor(
       highlight(c.id);
       resetToponymName(settings(), target);
       setVisibility(c, 'auto');
+      paintEye(eye, c, kind);
+      fields();
       restore.disabled = true;
       renamed();
     };
     row.append(field, eye, restore);
     return row;
   }
-  /** The eye tells what the map shows now: drawn, hidden by the user, or automatic but not drawn at this view. */
+  /** Automatic and explicitly shown both enable the name. */
   function paintEye(eye: HTMLButtonElement, c: LabelCandidate, kind: string): void {
-    const hidden = edits()[c.id]?.hidden === true,
-      drawn = drawnLabelIds();
-    const state = hidden ? 'hidden' : !drawn || drawn.has(c.id) ? 'shown' : 'undrawn';
-    if (eye.dataset.eye === state) return;
-    eye.dataset.eye = state;
-    eye.replaceChildren(lineIcon(state === 'hidden' ? 'eye-off' : 'eye'));
-    eye.setAttribute('aria-pressed', String(state === 'shown'));
-    eye.title = translate(state === 'hidden' ? T.hiddenEye : state === 'undrawn' ? T.undrawnEye : T.shownEye);
+    const hidden = toponymHidden(settings(), c.id);
+    eye.dataset.eye = hidden ? 'hidden' : 'shown';
+    eye.replaceChildren(lineIcon(hidden ? 'eye-off' : 'eye'));
+    eye.setAttribute('aria-pressed', String(!hidden));
+    eye.title = translate(hidden ? T.hiddenEye : T.shownEye);
     eye.setAttribute('aria-label', `${eye.title} · ${c.text || kind}`);
   }
-  function repaintEyes(): void {
-    for (const row of Array.from(list.querySelectorAll<HTMLElement>('.map-label-result'))) {
-      const c = candidates.find(candidate => candidate.id === row.dataset.labelId),
-        eye = row.querySelector<HTMLButtonElement>('.map-label-eye');
-      if (c && eye) paintEye(eye, c, kindOf(c));
-    }
-  }
-  onDrawnLabelsChange(() => {
-    if (open) repaintEyes();
-  });
   /** Select without rebuilding the list, so the field the user clicked keeps its focus and caret. */
   function highlight(id: string): void {
     selected = id;
@@ -557,7 +573,7 @@ export function mountMapLabelEditor(
     const entry = entries.get(c.id);
     const parts = c.id.split(':');
     return (
-      entry?.cityKey ??
+      c.cityKey ??
       (entry && settlementKeyOf(entry)) ??
       (parts[0] === 'urban'
         ? decodeURIComponent(parts[1])
@@ -571,16 +587,7 @@ export function mountMapLabelEditor(
     );
   }
   function setVisibility(c: LabelCandidate, value: string): void {
-    const edit = { ...edits()[c.id] };
-    if (value === 'auto') delete edit.hidden;
-    else edit.hidden = value === 'hide';
-    // Native landmarks may have a suggested caption without a generated NameEntry.
-    if (value === 'show' && !entries.has(c.id) && c.text) {
-      edit.text ??= c.text;
-      if (c.kind === 'quarter' || c.kind === 'parcel' || c.kind === 'building') edit.kind = c.kind;
-    }
-    if (Object.keys(edit).length) edits()[c.id] = edit;
-    else delete edits()[c.id];
+    setToponymHidden(settings(), targetOf(c), value === 'auto' ? undefined : value === 'hide');
   }
 
   function fields(): void {
@@ -702,9 +709,8 @@ export function mountMapLabelEditor(
       if (edit?.hidden && !feature) continue;
       // Picking reads what the map shows: a label counts only where it is drawn.
       if (feature && drawn && !drawn.has(c.id)) continue;
-      const entry = entries.get(c.id),
-        anchor = edit?.anchor ?? c.anchor;
-      const d = Math.min(Math.hypot(anchor.x - point.x, anchor.y - point.y), edit?.anchor ? Infinity : pathDistance(entry?.path, point));
+      const anchor = edit?.anchor ?? c.anchor;
+      const d = Math.min(Math.hypot(anchor.x - point.x, anchor.y - point.y), edit?.anchor ? Infinity : pathDistance(c.path, point));
       // Author labels win ties: they are what the user just placed.
       const score = d * (c.id.startsWith('free:') ? 0.7 : 1);
       if (score < distance) {
@@ -724,9 +730,8 @@ export function mountMapLabelEditor(
     if (best) return best;
     let reach = limit * 4;
     for (const c of candidates) {
-      if (!c.text || c.id.startsWith('free:') || c.kind === 'building' || c.kind === 'parcel') continue;
-      const entry = entries.get(c.id);
-      const d = Math.min(Math.hypot(c.anchor.x - point.x, c.anchor.y - point.y), pathDistance(entry?.path, point));
+      if (c.id.startsWith('free:')) continue;
+      const d = Math.min(Math.hypot(c.anchor.x - point.x, c.anchor.y - point.y), pathDistance(c.path, point));
       if (d < reach) {
         reach = d;
         best = c;
@@ -781,7 +786,7 @@ export function mountMapLabelEditor(
   hide.onclick = () => {
     const c = current();
     if (!c) return;
-    setVisibility(c, edits()[selected]?.hidden === false ? 'hide' : 'show');
+    toggleToponymVisibility(settings(), targetOf(c));
     populate();
     fields();
     changed();
@@ -866,6 +871,7 @@ export function mountMapLabelEditor(
       marker.hidden = true;
       cancelAnimationFrame(frame);
     } else {
+      sync();
       selectTool.setAttribute('aria-pressed', String(pickOn));
       track();
     }
@@ -883,6 +889,7 @@ export function mountMapLabelEditor(
   };
 
   function sync(): void {
+    if (!open) return;
     const world = api.getWorld();
     add.disabled = !world;
     const shown = world ? mapPresentation(world, settings()) : undefined;
@@ -916,6 +923,7 @@ export function mountMapLabelEditor(
       if (selected) setPicking('place');
     },
     selectPlace(key) {
+      if (!open && api.getWorld()) window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'labels' }));
       const entry = [...entries.values()].find(e => settlementKeyOf(e) === key);
       if (entry) {
         filter.value = 'all';

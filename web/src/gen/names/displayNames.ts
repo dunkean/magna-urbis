@@ -4,18 +4,138 @@ import { conceptText, descriptiveText, roleText } from './meanings';
 import { latinReading } from './writing';
 import { communityText, isCommunityLocale } from '../../locales';
 
-type FeatureKind = Exclude<NameParts['kind'], 'town' | 'village' | 'farm' | 'building'> | 'farm';
+type FeatureKind = Exclude<NameParts['kind'], 'town' | 'village' | 'building'>;
 type WorshipKind = Exclude<NonNullable<NameParts['generic']>, 'tower'>;
 type AuthoredLanguage = Exclude<NameDisplayLanguage, 'de' | 'it' | 'pl' | 'ko'>;
 const TERMS: Record<AuthoredLanguage, Record<FeatureKind, string>> = {
-  fr: { quarter: 'Quartier', street: 'Rue', road: 'Route', square: 'Place', church: 'Sanctuaire', castle: 'Château', gate: 'Porte', river: 'Fleuve', lake: 'Lac', sea: 'Mer', forest: 'Forêt', hill: 'Mont', farm: 'Ferme', bridge: 'Pont', region: 'Région' },
-  en: { quarter: 'Quarter', street: 'Street', road: 'Road', square: 'Square', church: 'Sanctuary', castle: 'Castle', gate: 'Gate', river: 'River', lake: 'Lake', sea: 'Sea', forest: 'Forest', hill: 'Hill', farm: 'Farm', bridge: 'Bridge', region: 'Region' },
-  ja: { quarter: '地区', street: '通り', road: '街道', square: '広場', church: '聖所', castle: '城', gate: '門', river: '川', lake: '湖', sea: '海', forest: '森', hill: '山', farm: '農場', bridge: '橋', region: '地方' },
-  ar: { quarter: 'حي', street: 'شارع', road: 'طريق', square: 'ساحة', church: 'مزار', castle: 'قلعة', gate: 'بوابة', river: 'نهر', lake: 'بحيرة', sea: 'بحر', forest: 'غابة', hill: 'جبل', farm: 'مزرعة', bridge: 'جسر', region: 'منطقة' },
-  es: { quarter: 'Barrio', street: 'Calle', road: 'Camino', square: 'Plaza', church: 'Santuario', castle: 'Castillo', gate: 'Puerta', river: 'Río', lake: 'Lago', sea: 'Mar', forest: 'Bosque', hill: 'Monte', farm: 'Granja', bridge: 'Puente', region: 'Región' },
-  pt: { quarter: 'Bairro', street: 'Rua', road: 'Estrada', square: 'Praça', church: 'Santuário', castle: 'Castelo', gate: 'Porta', river: 'Rio', lake: 'Lago', sea: 'Mar', forest: 'Floresta', hill: 'Monte', farm: 'Fazenda', bridge: 'Ponte', region: 'Região' },
-  zh: { quarter: '区', street: '街', road: '路', square: '广场', church: '圣所', castle: '城堡', gate: '门', river: '河', lake: '湖', sea: '海', forest: '森林', hill: '山', farm: '农场', bridge: '桥', region: '地区' },
-  ru: { quarter: 'Квартал', street: 'Улица', road: 'Дорога', square: 'Площадь', church: 'Святилище', castle: 'Замок', gate: 'Ворота', river: 'Река', lake: 'Озеро', sea: 'Море', forest: 'Лес', hill: 'Холм', farm: 'Ферма', bridge: 'Мост', region: 'Область' },
+  fr: {
+    quarter: 'Quartier',
+    street: 'Rue',
+    road: 'Route',
+    square: 'Place',
+    church: 'Sanctuaire',
+    castle: 'Château',
+    gate: 'Porte',
+    river: 'Fleuve',
+    lake: 'Lac',
+    sea: 'Mer',
+    forest: 'Forêt',
+    hill: 'Mont',
+    farm: 'Ferme',
+    bridge: 'Pont',
+    region: 'Région',
+    peak: 'Pic',
+    island: 'Île',
+    cove: 'Anse',
+    field: 'Champ',
+  },
+  en: {
+    quarter: 'Quarter',
+    street: 'Street',
+    road: 'Road',
+    square: 'Square',
+    church: 'Sanctuary',
+    castle: 'Castle',
+    gate: 'Gate',
+    river: 'River',
+    lake: 'Lake',
+    sea: 'Sea',
+    forest: 'Forest',
+    hill: 'Hill',
+    farm: 'Farm',
+    bridge: 'Bridge',
+    region: 'Region',
+    peak: 'Peak',
+    island: 'Island',
+    cove: 'Cove',
+    field: 'Field',
+  },
+  ja: { quarter: '地区', street: '通り', road: '街道', square: '広場', church: '聖所', castle: '城', gate: '門', river: '川', lake: '湖', sea: '海', forest: '森', hill: '山', farm: '農場', bridge: '橋', region: '地方', peak: '峰', island: '島', cove: '入江', field: '畑' },
+  ar: {
+    quarter: 'حي',
+    street: 'شارع',
+    road: 'طريق',
+    square: 'ساحة',
+    church: 'مزار',
+    castle: 'قلعة',
+    gate: 'بوابة',
+    river: 'نهر',
+    lake: 'بحيرة',
+    sea: 'بحر',
+    forest: 'غابة',
+    hill: 'جبل',
+    farm: 'مزرعة',
+    bridge: 'جسر',
+    region: 'منطقة',
+    peak: 'قمة',
+    island: 'جزيرة',
+    cove: 'خليج',
+    field: 'حقل',
+  },
+  es: {
+    quarter: 'Barrio',
+    street: 'Calle',
+    road: 'Camino',
+    square: 'Plaza',
+    church: 'Santuario',
+    castle: 'Castillo',
+    gate: 'Puerta',
+    river: 'Río',
+    lake: 'Lago',
+    sea: 'Mar',
+    forest: 'Bosque',
+    hill: 'Monte',
+    farm: 'Granja',
+    bridge: 'Puente',
+    region: 'Región',
+    peak: 'Pico',
+    island: 'Isla',
+    cove: 'Cala',
+    field: 'Campo',
+  },
+  pt: {
+    quarter: 'Bairro',
+    street: 'Rua',
+    road: 'Estrada',
+    square: 'Praça',
+    church: 'Santuário',
+    castle: 'Castelo',
+    gate: 'Porta',
+    river: 'Rio',
+    lake: 'Lago',
+    sea: 'Mar',
+    forest: 'Floresta',
+    hill: 'Monte',
+    farm: 'Fazenda',
+    bridge: 'Ponte',
+    region: 'Região',
+    peak: 'Pico',
+    island: 'Ilha',
+    cove: 'Enseada',
+    field: 'Campo',
+  },
+  zh: { quarter: '区', street: '街', road: '路', square: '广场', church: '圣所', castle: '城堡', gate: '门', river: '河', lake: '湖', sea: '海', forest: '森林', hill: '山', farm: '农场', bridge: '桥', region: '地区', peak: '峰', island: '岛', cove: '湾', field: '田' },
+  ru: {
+    quarter: 'Квартал',
+    street: 'Улица',
+    road: 'Дорога',
+    square: 'Площадь',
+    church: 'Святилище',
+    castle: 'Замок',
+    gate: 'Ворота',
+    river: 'Река',
+    lake: 'Озеро',
+    sea: 'Море',
+    forest: 'Лес',
+    hill: 'Холм',
+    farm: 'Ферма',
+    bridge: 'Мост',
+    region: 'Область',
+    peak: 'Пик',
+    island: 'Остров',
+    cove: 'Бухта',
+    field: 'Поле',
+  },
 };
 
 const WORSHIP: Record<AuthoredLanguage, Record<WorshipKind, string>> = {
@@ -30,6 +150,14 @@ const WORSHIP: Record<AuthoredLanguage, Record<WorshipKind, string>> = {
 };
 
 const TOWER: Record<AuthoredLanguage, string> = { en: 'Tower', fr: 'Tour', es: 'Torre', pt: 'Torre', zh: '塔', ar: 'برج', ru: 'Башня', ja: '塔' };
+
+const terrainLanguages: Partial<Record<string, AuthoredLanguage>> = { english: 'en', french: 'fr', japanese: 'ja', chinese: 'zh', arabic: 'ar', russian: 'ru' };
+
+/** Reuse the feature noun when the profile has a corresponding authored display vocabulary. */
+export function culturalTerrainName(parts: NameParts): string {
+  const language = terrainLanguages[parts.profile ?? ''];
+  return language ? presentName({ ...parts, opaque: false }, { language, mode: 'localized' }) : parts.proper;
+}
 
 /** Generic noun for a feature: authored tables, or the community locale JSON (English fallback). */
 function genericTerm(parts: NameParts, language: NameDisplayLanguage): string {
@@ -72,6 +200,6 @@ export function presentName(parts: NameParts, presentation: NamePresentation = {
   if (language === 'de') return ['street', 'road', 'square', 'quarter', 'gate', 'bridge', 'farm'].includes(parts.kind) && !parts.generic ? `${proper}-${term}` : `${term} ${proper}`;
   if (language === 'it' && (parts.generic === 'tower' || ['castle', 'forest', 'farm', 'bridge', 'region'].includes(parts.kind))) return `${term} di ${proper}`;
   if ((language === 'es' || language === 'pt') && (parts.generic === 'tower' || ['road', 'street', 'castle', 'gate', 'forest', 'farm', 'bridge', 'square', 'quarter', 'church', 'region'].includes(parts.kind))) return `${term} de ${proper}`;
-  if (language === 'fr' && (parts.generic === 'tower' || ['road', 'street', 'castle', 'gate', 'forest', 'farm', 'bridge'].includes(parts.kind))) return `${term} ${frenchDe(proper)}`;
+  if (language === 'fr' && (parts.generic === 'tower' || ['road', 'street', 'castle', 'gate', 'forest', 'farm', 'bridge', 'peak', 'island', 'cove', 'field'].includes(parts.kind))) return `${term} ${frenchDe(proper)}`;
   return `${term} ${proper}`;
 }

@@ -218,3 +218,19 @@ fn lot_split_keeps_its_id_and_adds_a_part() {
     assert!(g::intersection(&first.shape, &second.shape).iter().map(g::area).sum::<f64>() < 0.01);
     assert_eq!(second.block, lot.block);
 }
+
+#[test]
+fn block_grown_over_a_deleted_neighbour_merges_whatever_the_order() {
+    let layout = strip();
+    // Block 0 takes the land of block 1 (a later index): the deletion applies first, so the outline is not clipped.
+    let mut cfg = with_block("0", BlockOverride { shape: Some(rect(0.0, 0.0, 250.0, 30.0)), ..Default::default() });
+    cfg.overrides.blocks.insert("1".into(), BlockOverride { deleted: Some(true), ..Default::default() });
+    let p = prepare(&layout, &cfg);
+    let l = p.layout.as_ref();
+    assert!(p.warnings.is_empty(), "{:?}", p.warnings);
+    assert_eq!(l.blocks[1].kind, DELETED);
+    assert!((g::area(&l.blocks[0].shape) - 250.0 * 30.0).abs() < 1.0, "the merged block covers both: {}", g::area(&l.blocks[0].shape));
+    let part = cut(&layout, &cfg);
+    assert!(part.parcels.iter().all(|x| x.block == 0), "the deleted block holds no lot");
+    assert!(part.parcels.iter().any(|x| g::bbox(&x.shape).2 > 131.0), "lots use the merged land");
+}

@@ -1,5 +1,17 @@
 ## Alpha 0.3.18
 
+- The Edit tab has three sections: City content, Paths and Names. The selected city stays selected when you switch tabs. Shift+click selects several quarters, blocks or parcels, and Merge joins contiguous blocks or parcels. A New houses button rerolls only the houses of a quarter, block or parcel. Building edits are kept after a direct map edit.
+
+- Roads and rivers are easier to select: a wider hit area, hover highlight, and Shift+click for one segment. Right-click removes a control point. River waypoints insert where you click, can be dragged, and preview the downhill course. A new river stays selected so it can be deleted or undone at once.
+
+- Fields no longer spill over farm yards, field edges along lakes and rivers lose their staircase look, and field outlines keep the same smoothness at every map size.
+
+- Search, rename, show or hide names in the Edit tab, including fields, houses and roads. The Names list loads when opened. The eye updates immediately for off-screen names and the map refreshes when a busy edit finishes.
+
+- Maps name prominent peaks away from town reserves and map edges, offshore islands, well-spaced coves, sizable connected seas and lakes. Small forests can be named manually in the Edit tab.
+
+- Generate uses a fresh building seed on each click. Building sheets scroll on narrow screens, and buildings with city volumes can be inspected in 3D with the facts available for the preview.
+
 - Regenerate regional roads after moving settlements in imported maps and saved projects, using the settlements already on the map.
 
 - Choose a house model for an individual parcel, and open Cities Advanced while inspecting a settlement.

@@ -13,7 +13,8 @@ import { generateToponymRecord } from '../gen/names/toponyms';
 import { resolveToponymProfile } from '../gen/names/profiles';
 import { vocabularyForProfile } from '../gen/names/culturalVocabulary';
 import { VOCAB } from '../gen/names/grammar';
-import type { NameEntry } from '../gen/names/types';
+import { isTerrainToponymKind, type NameEntry } from '../gen/names/types';
+import { generateTerrainToponyms, terrainToponym } from '../gen/names/terrainFeatures';
 import { nativeCityRecords } from './nativeProducts';
 import { featureNameKey } from '../gen/names/identity';
 import { renameParts } from '../gen/names/rename';
@@ -44,11 +45,22 @@ export function renameLocalTown(previous: World, source: World, settings: V2Sett
 }
 
 const urbanKinds = new Set<NameEntry['kind']>(['street', 'quarter', 'castle', 'church', 'gate', 'square']);
+const isNatural = (kind: NameEntry['kind']): boolean => isTerrainToponymKind(kind) || ['river', 'lake', 'sea', 'forest', 'hill', 'farm'].includes(kind);
 
 function nameMap(source: World, settings: V2Settings, language: Language, local?: { previous: World; key: string }): World {
   const presentation = { mode: settings.naming?.mode ?? ('localized' as const), language: settings.naming?.mapLanguage && settings.naming.mapLanguage !== 'ui' ? settings.naming.mapLanguage : language, script: settings.naming?.script };
   if (source.stats['osm.attribution'] && source.names?.entries.some(entry => entry.id.startsWith('osm:'))) {
-    const world = { ...source, settlements: source.settlements?.map(place => ({ ...place })), names: { ...source.names, presentation, entries: source.names.entries.map(entry => ({ ...entry })) } };
+    const bank = { ...source.names.bank };
+    const entries = source.names.entries
+      .filter(entry => entry.id.startsWith('osm:'))
+      .map(entry => {
+        const parts = bank[entry.id]?.parts ?? entry.parts ?? { kind: entry.kind, proper: entry.text, cultural: entry.text, opaque: true };
+        bank[entry.id] ??= { parts };
+        return { ...entry, parts, text: presentName(parts, presentation), canonicalText: parts.cultural, hidden: undefined, forceVisible: undefined, labelStyle: undefined };
+      });
+    const names = { ...source.names, bank, presentation, entries: [...entries, ...generateTerrainToponyms(source, presentation, namingPolicy(settings.naming))] };
+    const world = { ...source, settlements: source.settlements?.map(place => ({ ...place })), names };
+    for (const entry of names.entries) if (!entry.id.startsWith('osm:') && entry.parts) bank[entry.id] = { parts: entry.parts };
     const name = settings.naming?.places?.main ?? settings.region?.placement?.list?.find(place => place.key === 'main')?.name;
     if (name) setSettlementName(world, 'main', name);
     if (settings.naming?.title?.trim()) world.names.town = settings.naming.title.trim();
@@ -172,18 +184,15 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
   }
   for (const place of settlements ?? []) {
     if (place.main || !place.urban || (local && (local.key !== place.key || reuseUrbanNames))) continue;
-    // Only the town's own names are kept below: its view carries no lake, forest or farm, whose label anchors
-    // (pole of inaccessibility of every polygon) were otherwise recomputed once per built place.
+    // Only the town's own names are kept below.
     const localView: World = {
       ...namingView,
       site: { ...namingView.site!, center: place.center },
       urban: place.urban,
-      terrain: { ...namingView.terrain, lakes: [] },
-      landuse: undefined,
       settlements: [{ ...place, main: true }],
       options: { ...namingView.options, ...place.options, culture: place.culture, workflow: 'list', settlements: { list: [{ key: place.key, population: place.population, name: manual.get(place.key) }] } },
     };
-    const names = generateNames(localView, root.fork(place.key), presentation, undefined, !!local);
+    const names = generateNames(localView, root.fork(place.key), presentation, undefined, true);
     for (const entry of names.entries.filter(e => urbanKinds.has(e.kind))) {
       entry.id = `city:${place.key}:${entry.id}`;
       entry.entityKey = entry.id;
@@ -201,8 +210,12 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
     if (!override || entry.id.startsWith('urban:') || entry.manual || (entry.reference?.form === 'name' && manual.has(entry.reference.key))) continue;
     const city = entry.cityKey ?? 'main';
     const place = settlements?.find(s => s.key === city),
-      natural = ['river', 'lake', 'sea', 'forest', 'hill', 'farm'].includes(entry.kind),
+      natural = isNatural(entry.kind),
       policy = namingPolicy(settings.naming, natural ? undefined : city, entry.id, entry.parentKey);
+    if (isTerrainToponymKind(entry.kind)) {
+      entry.parts = terrainToponym(namingView, entry.kind, entry.id, entry.anchor, policy);
+      continue;
+    }
     const culture = place?.culture ?? world.options.culture,
       profile = resolveToponymProfile(culture, policy.profile ?? (natural ? settings.options.language : place?.options?.language) ?? world.options.language, world.seed);
     const kind = natural ? (entry.kind as import('../gen/names/toponyms').ToponymKind) : 'place';
@@ -218,7 +231,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
   for (const entry of world.names.entries) {
     if (kept(entry)) continue;
     const city = entry.cityKey ?? (entry.sub?.startsWith('settlement:') ? entry.sub.slice(11) : 'main');
-    const natural = ['river', 'lake', 'sea', 'forest', 'hill', 'farm'].includes(entry.kind) && !entry.id.startsWith('settlement:');
+    const natural = isNatural(entry.kind) && !entry.id.startsWith('settlement:');
     const key = namePolicyKey(settings.naming, entry, city, (natural ? settings.options.nameSource : citySources.get(city)) ?? world.options.nameSource ?? 'auto'),
       retained = previous[entry.id];
     const explicit = entry.reference?.form === 'name' && manual.has(entry.reference.key);

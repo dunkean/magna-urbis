@@ -33,9 +33,9 @@ try {
   const metricsBeforeDeletion = await page.locator('#map-metrics').textContent();
   await page.getByRole('button', { name: 'Delete river and tributaries', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#map-metrics').textContent.startsWith('1 '));
-  await page.getByRole('button', { name: 'Undo river deletion', exact: true }).click();
+  await page.getByRole('button', { name: 'Undo river edit', exact: true }).click();
   await page.waitForFunction(expected => document.querySelector('#map-metrics').textContent === expected, metricsBeforeDeletion);
-  await page.getByRole('button', { name: 'Redo river deletion', exact: true }).click();
+  await page.getByRole('button', { name: 'Redo river edit', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#map-metrics').textContent.startsWith('1 '));
   await page.locator('#family-tab-map').click();
   await reveal('[data-network-quick=roads]');
@@ -44,8 +44,9 @@ try {
   await page.getByRole('button', { name: 'Delete road', exact: true }).click();
   await page.waitForTimeout(350);
   await page.locator('[data-network-quick=draw]').click();
-  await page.mouse.click(point(200, 700).x, point(200, 700).y);
-  await page.mouse.click(point(650, 700).x, point(650, 700).y);
+  // The road session bar covers the lower-left corner of the map: draw clear of it.
+  await page.mouse.click(point(350, 700).x, point(350, 700).y);
+  await page.mouse.click(point(750, 700).x, point(750, 700).y);
   await page.getByRole('button', { name: 'Finish road', exact: true }).click();
   await page.waitForFunction(() => document.querySelectorAll('.v2-network-overlay:not([hidden]) [data-role=vertex]').length >= 2, null, { timeout: 90000 });
   const handle = page.locator('.v2-network-overlay:not([hidden]) [data-role=vertex]').first();

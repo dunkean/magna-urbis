@@ -1,5 +1,6 @@
 /** The text of the entity sheet: the title, type and key facts of one picked entity, and the names it can be given.
  * Reads retained products only (the same facts as the inspectors' "Local facts"). */
+import type { Polygon } from '../../../rust/bridge/housesContract';
 import type { Settlement, Vec2, World } from '../gen/types';
 import type { NameEntry, NameKind } from '../gen/names/types';
 import { distToPolyline } from '../gen/core/geom';
@@ -8,7 +9,7 @@ import { sampleGrid } from '../gen/core/grid';
 import { populationText } from '../render/cityPopulation';
 import type { ReachedPopulation } from '../render/cityPopulation';
 import type { V2Settings } from './contracts';
-import type { Entity, EntityKind } from './entityPick';
+import type { Entity, EntityKind, TownHit } from './entityPick';
 import type { RustRegionSnapshot } from './region';
 import { activitySitesOf } from './activitySites';
 import { townUrban } from './edits';
@@ -59,6 +60,8 @@ registerMessages(
       Height: 'Hauteur',
       Roof: 'Toit',
       Material: 'Matériau',
+      Footprint: 'Emprise',
+      'Lot area': 'Surface du lot',
       Class: 'Catégorie',
       Paving: 'Revêtement',
       Width: 'Largeur',
@@ -129,6 +132,19 @@ const surface = (value: number): string => {
 };
 const lengthOf = (path: readonly Vec2[]): number => path.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - path[i - 1].x, p.y - path[i - 1].y) : 0), 0);
 const areaOf = (rings: readonly Vec2[][]): number => (rings.length ? areaWithHoles(rings[0], rings.slice(1)) : 0);
+
+/** The building's lot on either backend, including any holes in a retained native lot. */
+export function buildingParcel(world: World, hit: TownHit): Polygon | undefined {
+  const { nativeParcelId, parcel } = hit.building as TownHit['building'] & { nativeParcelId?: string };
+  const urban = townUrban(world, hit.settlement);
+  if (nativeParcelId)
+    for (const partition of nativeCityRecords(world)?.[hit.settlement]?.partitions ?? []) {
+      const shape = partition.parcels.find(p => p.id === nativeParcelId)?.shape;
+      if (shape) return { outer: shape.outer, holes: shape.holes ?? [] };
+    }
+  const projected = nativeParcelId ? urban?.parcels.find(p => p.nativeId === nativeParcelId) : parcel === undefined ? undefined : urban?.parcels[parcel];
+  return projected && { outer: projected.poly, holes: [] };
+}
 
 /** The map name of an entity: the entry of its kind that runs along it, or stands inside its outline. */
 function nameEntry(world: World, entity: Entity): NameEntry | undefined {
@@ -204,20 +220,25 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       break;
     }
     case 'building': {
-      const building = entity.hit!.building as NonNullable<Entity['hit']>['building'] & { nativeParcelId?: string },
-        allocation = native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === building.nativeParcelId),
-        special = !!allocation && !['domestic', 'auto'].includes(allocation.function ?? 'domestic');
+      const hit = entity.hit!,
+        building = hit.building as TownHit['building'] & { nativeId?: string; nativeParcelId?: string },
+        placed = building.nativeId ? native?.scene?.buildings.find(b => b.id === building.nativeId) : undefined,
+        allocation = building.nativeParcelId ? native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === building.nativeParcelId) : undefined,
+        special = !!allocation && !['domestic', 'auto'].includes(allocation.function ?? 'domestic'),
+        culture = allocation?.culture ?? placed?.culture.culture ?? urban?.culture ?? town?.culture,
+        lot = buildingParcel(world, hit);
       if (special) type = translate('Special building');
       title ||= special && allocation?.role ? roleName(allocation.role) : `${type} ${entity.index + 1}`;
       add('Use', allocation?.role ? roleName(allocation.role) : humanise(building.kind));
-      add('House type', humanise(building.arch));
-      add('Culture', translate(allocation?.culture ?? urban?.culture ?? town?.culture ?? ''));
+      add('House type', building.arch === 'silhouette' ? undefined : humanise(building.arch));
+      add('Culture', culture && translate(urbanCultureLabel(culture)));
       add('Households', allocation?.households);
       add('Storeys', building.storeys);
       add('Height', building.height === undefined ? undefined : metres(building.height));
       add('Roof', humanise(building.roof));
       add('Material', humanise(building.material));
-      add('Area', surface(areaOf(entity.rings)));
+      add('Footprint', surface(placed ? placed.footprint.reduce((sum, p) => sum + areaWithHoles(p.outer, p.holes), 0) : areaOf(entity.rings)));
+      add('Lot area', lot && surface(areaWithHoles(lot.outer, lot.holes)));
       break;
     }
     case 'gate':

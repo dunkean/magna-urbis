@@ -53,7 +53,8 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     actions.syncCitySelection();
     document.querySelectorAll<HTMLButtonElement>('[data-town]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.town === key)));
     $('#places-panel').hidden = false;
-    if (state.chain.family() !== 'cities') state.chain.selectFamily('cities');
+    // The Edit tab keeps the selection in its City content section; any other tab opens Cities.
+    if (state.chain.family() !== 'cities' && state.chain.family() !== 'map') state.chain.selectFamily('cities');
     const inspector = $('#inspector');
     inspector.dataset.scope = scope;
     inspector.hidden = false;

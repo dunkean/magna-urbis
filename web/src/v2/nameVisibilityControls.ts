@@ -6,8 +6,8 @@ import { registerMessages, setText, translate, onLanguageChange } from './i18n';
 const titles: Record<NameLevel, [string, string]> = {
   places: ['Cities and localities', 'Villes et lieux-dits'],
   rivers: ['River names', 'Fleuves et rivières'],
-  water: ['Seas and lakes', 'Mers et lacs'],
-  nature: ['Forests and mountains', 'Forêts et montagnes'],
+  water: ['Seas, lakes and coves', 'Mers, lacs et anses'],
+  nature: ['Forests, peaks, islands and fields', 'Forêts, sommets, îles et champs'],
   streets: ['Street names', 'Noms des rues'],
   landmarks: ['Main buildings and monuments', 'Bâtiments principaux et monuments'],
   districts: ['District names', 'Noms des quartiers'],

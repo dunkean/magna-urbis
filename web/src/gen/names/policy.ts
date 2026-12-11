@@ -1,4 +1,4 @@
-import type { NameEntry, NameSource, NamingPolicy, NamingSettings } from './types';
+import { isTerrainToponymKind, type NameEntry, type NameSource, type NamingPolicy, type NamingSettings } from './types';
 import { resolveToponymProfile } from './profiles';
 
 export function namingPolicy(naming: NamingSettings | undefined, city?: string, feature?: string, quarter?: string): NamingPolicy {
@@ -13,7 +13,8 @@ export function namingPolicy(naming: NamingSettings | undefined, city?: string, 
   };
 }
 export function namePolicyKey(naming: NamingSettings | undefined, entry: NameEntry, city?: string, source: NameSource = 'auto'): string {
-  const natural = ['river', 'lake', 'sea', 'hill', 'forest', 'farm'].includes(entry.kind) && !entry.id.startsWith('settlement:');
+  const terrain = isTerrainToponymKind(entry.kind);
+  const natural = terrain || (['river', 'lake', 'sea', 'hill', 'forest', 'farm'].includes(entry.kind) && !entry.id.startsWith('settlement:'));
   const scope = natural ? 'region' : `city:${city ?? 'main'}`;
   return JSON.stringify([
     entry.parts?.profile,
@@ -23,6 +24,7 @@ export function namePolicyKey(naming: NamingSettings | undefined, entry: NameEnt
     naming?.variations?.[scope] ?? 0,
     naming?.variations?.[`feature:${entry.id}`] ?? 0,
     naming?.variations?.[`feature:${entry.parentKey}`] ?? 0,
+    ...(terrain ? [entry.parts?.sourceMode] : []),
   ]);
 }
 /** Regeneration is scoped and explicit; the name bank keeps all unrelated names. */

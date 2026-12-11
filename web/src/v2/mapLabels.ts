@@ -1,11 +1,14 @@
 import type { World, Vec2 } from '../gen/types';
-import type { NameEntry } from '../gen/names/types';
+import type { NameEntry, NameKind } from '../gen/names/types';
 import { nativeCityRecords } from './nativeProducts';
 import { roleLabel } from '../render/cityRoles';
 import { districtRoleLabel } from '../render/city/model/roles';
 import { renameParts } from '../gen/names/rename';
 import { presentName, setSettlementName } from '../gen/names';
 import type { NamingSettings } from '../gen/names/types';
+import { featureNameKey, nameHash } from '../gen/names/identity';
+import { lakeNameRegions } from '../gen/names/terrainFeatures';
+import { polygonArea, polygonCentroid } from '../gen/core/geom';
 
 export interface LabelEdit {
   text?: string;
@@ -21,14 +24,16 @@ export interface LabelEdit {
 export function settlementKeyOf(entry: NameEntry): string | undefined {
   if (entry.reference?.form === 'name' && (entry.kind === 'town' || entry.kind === 'village')) return entry.reference.key;
   if (entry.sub?.startsWith('settlement:')) return entry.sub.slice(11);
-  if (entry.kind === 'town' && (entry.entityKey === 'settlement:main' || entry.id === 'settlement:main')) return 'main';
+  if (entry.kind === 'town' && (entry.entityKey === 'settlement:main' || entry.id === 'settlement:main' || entry.id.startsWith('osm:'))) return 'main';
   return undefined;
 }
 export interface LabelCandidate {
   id: string;
   text: string;
   anchor: Vec2;
-  kind: string;
+  kind: NameKind | 'district' | 'parcel' | 'free';
+  path?: Vec2[];
+  cityKey?: string;
 }
 const center = (points: Vec2[]): Vec2 | undefined => (points.length ? { x: points.reduce((a, p) => a + p.x, 0) / points.length, y: points.reduce((a, p) => a + p.y, 0) / points.length } : undefined);
 const centroid = (rings: Vec2[][]): Vec2 | undefined => {
@@ -51,12 +56,22 @@ const centroid = (rings: Vec2[][]): Vec2 | undefined => {
 function nativeLabelCandidates(world: World, townKey?: string): LabelCandidate[] {
   const out: LabelCandidate[] = [];
   const native = nativeCityRecords(world) ?? {};
+  const importedStreets = importedPaths(world, 'street');
   const towns = [{ key: 'main', urban: world.urban }, ...(world.settlements ?? []).filter(s => !s.main && s.key !== 'main')];
   for (const town of towns) {
     if (townKey !== undefined && town.key !== townKey && !(town.key === 'main' && world.settlements?.some(place => place.key === townKey && place.main))) continue;
-    if (native[town.key]) continue;
     const urban = town.urban,
       prefix = town.key === 'main' ? 'classic' : `classic:${encodeURIComponent(town.key)}`;
+    if (town.key === 'main' || !native[town.key])
+      for (const street of urban?.streets ?? []) {
+        if (street.path.length < 2) continue;
+        const shape = shapeKey(street.path);
+        if (importedStreets.has(shape)) continue;
+        const key = featureNameKey(street, 'street', shape);
+        const id = town.key === 'main' ? key : `city:${town.key}:${key}`;
+        out.push({ id, text: '', anchor: pathCenter(street.path), kind: 'street', path: street.path, cityKey: town.key });
+      }
+    if (native[town.key]) continue;
     for (const [index, quarter] of (urban?.quarters ?? []).entries()) {
       const anchor = center(quarter.poly.outer);
       if (anchor) out.push({ id: `${prefix}:quarter:${index}`, text: '', anchor, kind: 'quarter' });
@@ -70,7 +85,7 @@ function nativeLabelCandidates(world: World, townKey?: string): LabelCandidate[]
       if (anchor) out.push({ id: `${prefix}:building:${index}`, text: '', anchor, kind: 'building' });
     }
   }
-  for (const [cityKey, city] of Object.entries(nativeCityRecords(world) ?? {})) {
+  for (const [cityKey, city] of Object.entries(native)) {
     if (townKey !== undefined && cityKey !== townKey) continue;
     const prefix = encodeURIComponent(cityKey);
     for (const layout of city.layouts ?? []) {
@@ -115,11 +130,73 @@ function nativeLabelCandidates(world: World, townKey?: string): LabelCandidate[]
   }
   return out;
 }
+
+const shapeKey = (points: Vec2[]): string => points.map(p => `${p.x},${p.y}`).join(';');
+const pathCenter = (path: Vec2[]): Vec2 => center([path[Math.floor((path.length - 1) / 2)], path[Math.floor(path.length / 2)]])!;
+function importedPaths(world: World, kind: NameKind): Set<string> {
+  return new Set((world.names?.entries ?? []).flatMap(e => (e.kind === kind && e.id.startsWith('osm:') && e.path ? [shapeKey(e.path)] : [])));
+}
+/** Some editable features are too small for automatic naming or were imported without a label. */
+function addRegionalCandidates(world: World, found: Map<string, LabelCandidate>, only?: ReadonlySet<string>): void {
+  const kinds = only && labelNamespaces(only);
+  const wants = (prefix: string): boolean => !kinds || kinds.has(prefix);
+  const needed = (id: string): boolean => !found.has(id) && (!only || only.has(id));
+  const add = (id: string, kind: NameKind, anchor: Vec2 | undefined, path?: Vec2[]): void => {
+    if (anchor && needed(id)) found.set(id, { id, kind, anchor, text: '', path });
+  };
+  const addPaths = (paths: Iterable<{ path: Vec2[]; nameKey?: string; urban?: unknown }>, kind: 'road' | 'river'): void => {
+    let imported: Set<string> | undefined;
+    for (const feature of paths) {
+      if (feature.urban || feature.path.length < 2) continue;
+      let shape: string | undefined;
+      const id = feature.nameKey ?? featureNameKey(feature, kind, (shape = shapeKey(feature.path)));
+      if (!needed(id)) continue;
+      imported ??= importedPaths(world, kind);
+      if (imported.size && imported.has(shape ?? shapeKey(feature.path))) continue;
+      add(id, kind, pathCenter(feature.path), feature.path);
+    }
+  };
+  if (wants('road')) addPaths(world.roads ?? [], 'road');
+  if (wants('river')) addPaths(world.terrain?.rivers ?? [], 'river');
+  if (wants('bridge'))
+    for (const bridge of world.bridges ?? []) {
+      const points = [bridge.a, bridge.b];
+      add(`bridge:${nameHash(shapeKey(points))}`, 'bridge', center(points));
+    }
+  if (wants('field') || wants('forest'))
+    for (const area of world.landuse?.areas ?? []) {
+      if ((area.kind !== 'field' && area.kind !== 'forest') || !wants(area.kind) || area.poly.length < 3) continue;
+      const id = area.nameKey ?? featureNameKey(area, area.kind, shapeKey(area.poly));
+      if (needed(id) && polygonArea(area.poly) !== 0) add(id, area.kind, polygonCentroid(area.poly));
+    }
+  if (wants('lake'))
+    for (const { outer } of lakeNameRegions(world.terrain?.lakes ?? [])) {
+      const id = featureNameKey(outer, 'lake', shapeKey(outer));
+      if (needed(id)) add(id, 'lake', polygonCentroid(outer));
+    }
+  if (wants('farm'))
+    for (const farm of world.landuse?.farmsteads ?? []) {
+      for (const [index, building] of (farm.buildings ?? []).entries()) {
+        const id = `${featureNameKey(farm, 'farm', shapeKey([farm.pos]))}:building:${index}`;
+        if (needed(id)) add(id, 'building', center(building));
+      }
+    }
+}
+
+function labelNamespaces(ids: Iterable<string>): Set<string> {
+  return new Set(Array.from(ids, id => id.split(':', 1)[0]));
+}
+
 export function labelCandidates(world: World): LabelCandidate[] {
-  // The entry kind, not its generator tag (`sub` holds exits, lengths, saints…); author labels keep their 'free' tag.
-  const entries = (world.names?.entries ?? []).map(e => ({ id: e.id, text: e.text, anchor: e.anchor, kind: e.sub === 'free' ? 'free' : e.kind }));
-  const ids = new Set(entries.map(e => e.id));
-  return [...entries, ...nativeLabelCandidates(world).filter(e => !ids.has(e.id))];
+  const found = new Map<string, LabelCandidate>();
+  for (const entry of world.names?.entries ?? []) {
+    const { id, text, anchor, sub, path, cityKey } = entry;
+    const kind = sub === 'free' || sub === 'parcel' || sub === 'district' ? sub : id.startsWith('urban:') && id.split(':')[2] === 'district' ? 'district' : entry.kind;
+    found.set(id, { id, text, anchor, kind, path, cityKey });
+  }
+  for (const candidate of nativeLabelCandidates(world)) if (!found.has(candidate.id)) found.set(candidate.id, candidate);
+  addRegionalCandidates(world, found);
+  return [...found.values()];
 }
 /** The project's RPG pins on the map label layer (2D, 3D and exports) while their switch is on. */
 export function applyRpgPins(world: World, naming: NamingSettings | undefined): void {
@@ -131,7 +208,17 @@ export function applyRpgPins(world: World, naming: NamingSettings | undefined): 
 export function applyLabelEdits(world: World, edits?: Record<string, LabelEdit>, townKey?: string): void {
   if (!world.names || !edits || !Object.keys(edits).length) return;
   const originals = new Map(world.names.entries.map(e => [e.id, e]));
-  const extra = new Map(nativeLabelCandidates(world, townKey).map(e => [e.id, e]));
+  const missing = Object.keys(edits).filter(id => !originals.has(id) && edits[id].kind !== 'free');
+  const namespaces = labelNamespaces(missing);
+  const extra = new Map<string, LabelCandidate>();
+  if (['urban', 'classic', 'street', 'city'].some(prefix => namespaces.has(prefix))) {
+    for (const candidate of nativeLabelCandidates(world, townKey)) if (edits[candidate.id] && !originals.has(candidate.id)) extra.set(candidate.id, candidate);
+  }
+  if (townKey === undefined) {
+    // Regional candidates have no default text. A stale visibility or style edit cannot create a label.
+    const authored = new Set(missing.filter(id => !extra.has(id) && edits[id].text?.trim()));
+    if (authored.size) addRegionalCandidates(world, extra, authored);
+  }
   for (const [id, edit] of Object.entries(edits)) {
     const existing = originals.get(id),
       candidate = extra.get(id);
@@ -163,16 +250,23 @@ export function applyLabelEdits(world: World, edits?: Record<string, LabelEdit>,
         existing.manual = true;
       }
       existing.labelStyle = edit.style;
-      (existing as NameEntry & { hidden?: boolean }).hidden = edit.hidden || undefined;
+      existing.hidden = edit.hidden || undefined;
       existing.forceVisible = edit.hidden === false || (!named && !!edit.text?.trim()) || undefined;
-    } else if (!edit.hidden && edit.text?.trim() && (candidate || edit.kind === 'free') && (edit.anchor || candidate?.anchor)) {
+      continue;
+    }
+    const text = edit.text?.trim() || candidate?.text;
+    const anchor = edit.anchor ?? candidate?.anchor;
+    if (text && anchor && (candidate || edit.kind === 'free')) {
       const entry: NameEntry = {
         id,
-        kind: candidate?.kind === 'quarter' ? 'quarter' : candidate?.kind === 'building' ? 'building' : 'square',
-        text: edit.text,
+        kind: candidate?.kind === 'district' ? 'quarter' : candidate && candidate.kind !== 'free' && candidate.kind !== 'parcel' ? candidate.kind : 'square',
+        text,
         rank: 0,
-        anchor: edit.anchor ?? candidate!.anchor,
+        anchor,
+        path: edit.anchor ? undefined : candidate?.path,
+        cityKey: candidate?.cityKey,
         manual: true,
+        hidden: edit.hidden || undefined,
         labelStyle: edit.style,
         sub: candidate?.kind ?? 'free',
         ...(candidate?.text ? { replacedAnchor: candidate.anchor } : {}),

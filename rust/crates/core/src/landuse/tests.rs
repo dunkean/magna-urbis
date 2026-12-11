@@ -566,7 +566,7 @@ fn traced_shallow_limits_lose_their_cell_staircase() {
         assert!(d.len() > 20, "too few vertices on the measured side: {}", d.len());
         d.iter().cloned().fold(f64::MIN, f64::max) - d.iter().cloned().fold(f64::MAX, f64::min)
     };
-    let straight = raster::straighten_traced(ring, cell, |_| 1.0);
+    let straight = raster::straighten_traced(ring, cell);
     let (before, after) = (staircase(ring), staircase(&straight));
     assert!(before > 0.45, "the traced limit should show the cell staircase: {before:.2} cell");
     assert!(after < 0.3, "straightened limit still stepped: {after:.2} cell (traced {before:.2})");
@@ -574,8 +574,97 @@ fn traced_shallow_limits_lose_their_cell_staircase() {
     assert!(!raster::crosses_itself(&straight, cell));
     assert!((area(&straight).abs() / area(ring).abs() - 1.0).abs() < 0.01);
     assert!(ring.iter().zip(&straight).all(|(a, b)| (a.x - b.x).hypot(a.y - b.y) <= 0.6 * cell + 1e-9));
-    // Without room (a raster water cell beside the limit) the traced ring stays as it is.
-    assert_eq!(raster::straighten_traced(ring, cell, |_| 0.0), *ring);
+}
+
+/// The rural study on a uniform terrain with `cell` (m) and a raster-only lake south of a shore 6 degrees off the grid
+/// (no drawn water: the limit is traced from the cells); also the line's start and direction.
+fn shore_study(cell: f64) -> (Input, Point, Point) {
+    let mut study = rural_study();
+    let (n, extent) = (study.w, study.w as f64 * cell);
+    let (origin, along) = (p(0.0, 1050.0), p(6.0_f64.to_radians().cos(), 6.0_f64.to_radians().sin()));
+    study.cell = cell;
+    study.map_size = extent;
+    study.options["mapSize"] = serde_json::json!(extent);
+    study.soil_context["cell"] = serde_json::json!(cell);
+    for i in 0..n * n {
+        let q = p((i % n) as f64 * cell + 0.5 * cell, (i / n) as f64 * cell + 0.5 * cell);
+        if (q.x - origin.x) * along.y - (q.y - origin.y) * along.x < 0.0 {
+            study.water[i] = 2;
+            study.d_water[i] = 0.0;
+        }
+    }
+    let center: Point = serde_json::from_value(study.geometry["site"]["center"].clone()).unwrap();
+    let start = raster::idx(center, n, n, cell);
+    study.travel_from = Some(start);
+    study.cost = crate::site::travel_cost(n, cell, start, &study.pass, &study.height);
+    (study, origin, along)
+}
+
+#[test]
+fn raster_water_limits_lose_their_staircase_at_every_cell_size() {
+    // Beside a water cell of the raster alone, class limits kept the cell staircase: flat runs exactly on the grid axes
+    // joined by one-cell steps, one per 1 / sin(6 deg) = 9.6 cells. Straightened like every other limit, the shore of
+    // every class follows the 6-degree line: axis-parallel runs a cell long stay rare, at both cell sizes.
+    for cell in [25.0, 50.0] {
+        let (study, origin, along) = shore_study(cell);
+        let extent = study.w as f64 * cell;
+        let out = generate_rural(&study).unwrap();
+        let offset = |q: Point| (q.x - origin.x) * along.y - (q.y - origin.y) * along.x;
+        let near_shore = |q: Point| offset(q).abs() < 1.2 * cell && q.x > 2.0 * cell && q.x < extent - 2.0 * cell;
+        let (mut shore, mut steps) = (0.0, 0);
+        for a in &out.layer.areas {
+            for ring in std::iter::once(&a.poly).chain(&a.holes) {
+                let mut run = 0.0;
+                for k in 0..ring.len() {
+                    let (u, v) = (ring[k], ring[(k + 1) % ring.len()]);
+                    let (dx, dy, len) = (v.x - u.x, v.y - u.y, (v.x - u.x).hypot(v.y - u.y));
+                    let on_shore = len > 0.0 && near_shore(u) && near_shore(v) && (dx * along.x + dy * along.y).abs() > 0.9 * len;
+                    if on_shore {
+                        shore += len;
+                    }
+                    if on_shore && (dx.abs() < 0.009 * len || dy.abs() < 0.009 * len) {
+                        run += len;
+                        continue;
+                    }
+                    steps += usize::from(run >= cell);
+                    run = 0.0;
+                }
+                steps += usize::from(run >= cell);
+            }
+        }
+        assert!(shore > 20.0 * cell, "cell {cell} m: only {shore:.0} m of class limit along the shore");
+        // A straight 6° shore still has a few honest axis-parallel stretches; a staircase has one per cell.
+        assert!(steps as f64 <= (shore / 400.0).ceil(), "cell {cell} m: {steps} axis-parallel runs along {shore:.0} m of shore");
+    }
+}
+
+#[test]
+fn fields_never_spill_over_a_farm_lot() {
+    // The farms leave the class raster with a rim; the fields traced, straightened and warped next to them are cut by
+    // the exact lots and drives, so no field reaches into a lot.
+    let mut study = rural_study();
+    let extent = study.w as f64 * study.cell;
+    // Roadside farms (rural_farms.rs): a village base count, tripled by the dense smallholdings, on two roads that run
+    // through the working ring of the village (0.025 to 0.42 of its cultivation scale) inside the map margins.
+    study.geometry["roads"] = serde_json::json!([
+        { "path": [p(0.0, 780.0), p(extent, 840.0)], "width": 6.0 },
+        { "path": [p(450.0, 0.0), p(470.0, extent)], "width": 6.0 }
+    ]);
+    study.geometry["settlements"][0]["population"] = serde_json::json!(600);
+    study.options["size"] = serde_json::json!("village");
+    let plan = study.plan.as_mut().unwrap();
+    plan["population"] = serde_json::json!(600);
+    plan["farmsteads"] = serde_json::json!(true);
+    plan["denserSmallholdings"] = serde_json::json!(true);
+    let out = generate_rural(&study).unwrap();
+    assert!(!out.layer.farmsteads.is_empty(), "the study should hold farms");
+    let fields: Vec<Region> = out.layer.areas.iter().filter(|a| a.kind == "field").map(Area::region).collect();
+    assert!(!fields.is_empty());
+    for farm in &out.layer.farmsteads {
+        let lot = piece(poly(&farm["lot"]));
+        let spilled: f64 = boolean::safe(&fields, std::slice::from_ref(&lot), boolean::Op::Intersection).iter().map(region_area).sum();
+        assert!(spilled < 1.0, "{spilled:.1} m² of field inside the lot of a farm at {}", farm["pos"]);
+    }
 }
 
 #[test]

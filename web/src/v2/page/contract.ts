@@ -231,7 +231,7 @@ export interface PageActions {
   rerollTown(key: string): void;
   showBuilding(hit: NonNullable<ReturnType<typeof buildingAt>>): void;
   editWall(town: string, index: number): boolean;
-  inspectSubdivision(kind: 'quarter' | 'block' | 'parcel', p: { x: number; y: number }, settlementKey?: string, selectedId?: string): boolean;
+  inspectSubdivision(kind: 'quarter' | 'block' | 'parcel', p: { x: number; y: number }, settlementKey?: string, selectedId?: string, extend?: boolean): boolean;
   // entity sheet
   /** `metresPerPixel`: what a CSS pixel spans where the click landed (the pick distance in a tilted view). */
   inspectEntity(point: { x: number; y: number }, picked?: NonNullable<ReturnType<typeof buildingAt>>, metresPerPixel?: number): void;
