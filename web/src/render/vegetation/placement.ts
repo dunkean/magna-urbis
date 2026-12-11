@@ -147,7 +147,7 @@ export interface PlacementFamily {
   beach: boolean;
 }
 /** Physical: orchard (4), plot (5) and building (8) root no crown (crowns.glsl forestCrown's search). Painted map: fields (1)
- * and towns (7) too, and open ground outside the woods (Painter::stamp). Parchment: orchard, garden and building (paperMarkless). */
+ * and towns (7) too, and open ground outside the woods (Painter::stamp). Parchment: orchard, garden and building (paperMarks.glsl marks, paperScallops.glsl far scallops). */
 export const PLACEMENT_FAMILIES: Readonly<Record<PlacementFamily['id'], PlacementFamily>> = {
   physical: { id: 'physical', classes: [4, 5, 8], openGround: false, beach: true },
   painted: { id: 'painted', classes: [1, 4, 5, 7, 8], openGround: true, beach: true },

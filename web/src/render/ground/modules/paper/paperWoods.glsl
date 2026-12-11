@@ -41,11 +41,6 @@ bool paperMarkRooted(float rock, vec2 centre) {
   return rock >= sm(0.9, 1.5, length(mHeightSurface(centre, 0).yz));
 }
 
-// Occupation classes that never carry a wood mark: orchard, garden and building. Way edges use the signed field.
-bool paperMarkless(int cls) {
-  return cls == 4 || cls == 5 || cls == 8;
-}
-
 // One wash layer: channel *= mix(1, wash, inside * depth * opacity * wash_opacity).
 vec3 paperWashLayer(vec3 color, float inside, float depth, float opacity) {
   float weight = inside * depth * opacity * uPaperWash.w;

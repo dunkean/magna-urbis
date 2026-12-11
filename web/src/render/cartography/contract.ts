@@ -91,6 +91,9 @@ export interface CanvasRendererDeps {
   /** True while the ground under the overlay paints the woods (their wash, the shade around them and the tree symbols:
    * render/treeSymbols.ts): the overlay leaves the forest class out. Read per paint. */
   groundTrees?: () => boolean;
+  /** The forest field and occupation the vector woods follow (render/vegetation/placement.ts gate): read when a tile's tree
+   * marks are made. Absent (V1): the woods fill their land-use areas. */
+  forest?: () => { field: import('../../../../rust/bridge/terrainForest').ForestField; occupation?: import('../../../../rust/bridge/terrainForest').ForestOccupation } | undefined;
   /** Decorative field scale, independent of the retained terrain extent. */
   furrowReferenceSize?: number;
   /** Natural layers owned by another pass (no fabricated world): they are neither built nor drawn. Absent = all. */

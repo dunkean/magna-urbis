@@ -5,7 +5,7 @@ import type { TreeInputs } from '../terrain3dTrees';
 import type { ForestCorridor } from '../forestRoom';
 import type { TreeBuildings } from './treesBuildings';
 import type { TreeYards } from './paintedTrees3d';
-import { TREES_BLOCK } from './treesBlocks';
+import { TREE_VOLUME_BLOCK as TREES_BLOCK } from '../../../../rust/bridge/treeOwnership';
 
 type Point = { x: number; y: number };
 const REACH = 32; // Largest candidate crown is 1.14 * 16 m; orchard exclusion tests reach 1.22 times that.
@@ -88,7 +88,9 @@ function raster(hash: Hash, grid: Raster | undefined, data: Uint8Array | undefin
 export class TreeContent {
   private readonly geometry: Geometry;
   private readonly keys = new Map<number, string>();
-  private readonly look: string;
+  /** What places the source's roots beside the rasters and geometry: the family's settings (render/vegetation/rootCache.ts
+   * drops a family's blocks when it changes). */
+  readonly look: string;
   constructor(
     private readonly inputs: TreeInputs,
     private readonly buildings?: TreeBuildings,
@@ -96,9 +98,14 @@ export class TreeContent {
   ) {
     this.geometry = geometryOf(inputs);
     // The season enters only through the draw uniforms (treeSeasonUniforms); of the calendar only the larch share places trees.
-    this.look = JSON.stringify([inputs.seed, inputs.renderV2, inputs.zone, inputs.climateZone, inputs.calendar?.larch, inputs.climate, inputs.field.bankDensity, inputs.field.clearingProfile, inputs.painted?.key]);
+    this.look = JSON.stringify([inputs.seed, inputs.renderV2, inputs.zone, inputs.climateZone, inputs.calendar?.larch, inputs.climate, inputs.field.bankDensity, inputs.field.clearingProfile, inputs.paperMap, inputs.painted?.key]);
   }
+  /** The block's content with the town footprints its trees keep off (the tree layer's slots). */
   key(bx: number, by: number): string {
+    return `${this.rootKey(bx, by)}|${this.buildings?.blockKey(bx, by) || ''}`;
+  }
+  /** The block's roots content: the look, the rasters and exact geometry they read, the town trees of the Painted map. */
+  rootKey(bx: number, by: number): string {
     const block = by * 65536 + bx,
       held = this.keys.get(block);
     if (held !== undefined) return held;
@@ -114,7 +121,6 @@ export class TreeContent {
     raster(hash, occupation, occupation?.rgba, 4, x, y, occupation ? REACH + occupation.width / occupation.n : 0);
     raster(hash, occupation?.detail, occupation?.detail?.rgba, 4, x, y);
     this.geometry.key(bx, by, hash);
-    hash.add(String(this.buildings?.blockKey(bx, by) || ''));
     hash.add(this.yards?.blockKey(bx, by) ?? '');
     const key = hash.value();
     this.keys.set(block, key);

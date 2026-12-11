@@ -1,10 +1,11 @@
 /** Modelled world trees in view-independent blocks. Every distance draws ranges of the same shuffled array.
  * Detail and thinning follow the projected size of a stand tree in CSS pixels. */
-import { forestHash } from '../../../../rust/bridge/terrainForest';
-import { buildNearTreesSteps, TREE_STRIDE, type TreeInputs } from '../terrain3dTrees';
+import type { TreeInputs } from '../terrain3dTrees';
+import { TREE_STRIDE } from '../terrain3dTrees';
 import type { TreeBuildings } from './treesBuildings';
-import type { TreeSamples } from './treesContent';
+import { TreeContent, type TreeSamples } from './treesContent';
 import type { TreeYards } from './paintedTrees3d';
+import { treeRoots } from '../vegetation/rootCache';
 
 /** Side of a block of trees (m): a multiple of the builder's own block. About 600 trees in a dense stand. */
 import { TREE_VOLUME_BLOCK as TREES_BLOCK } from '../../../../rust/bridge/treeOwnership';
@@ -19,57 +20,26 @@ export interface TreeBlock {
   samples: TreeSamples;
 }
 
-/** The instances of the block (bx, by). One step per 24 m of the block. */
-export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings, yards?: TreeYards): Generator<void, TreeBlock> {
+/** The instances of the block (bx, by): the family's cached roots (render/vegetation/rootCache.ts) off the town footprints,
+ * block-local. `content`: the source's TreeContent, shared with the caller's block keys. */
+export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings, yards?: TreeYards, content = new TreeContent(inputs, buildings, yards)): Generator<void, TreeBlock> {
   const minX = bx * TREES_BLOCK,
     minY = by * TREES_BLOCK;
-  const water: number[] = [],
-    height: number[] = [],
-    slope: number[] = [];
-  const emitted: number[] = [];
-  const slopeAt = inputs.slope;
-  const observed: TreeInputs = {
-    ...inputs,
-    emittedId: (_id, cell) => emitted.push(cell),
-    water: (x, y) => {
-      const value = inputs.water(x, y);
-      water.push(x, y, value);
-      return value;
-    },
-    height: (x, y) => {
-      const value = inputs.height(x, y);
-      height.push(x, y, value ?? NaN);
-      return value;
-    },
-    slope:
-      slopeAt &&
-      ((x, y) => {
-        const value = slopeAt(x, y);
-        slope.push(x, y, value);
-        return value;
-      }),
-  };
-  // The Painted map and the Parchment stand their 2D trees as billboards on the same roots (paintedTrees3d.ts).
-  const painted = inputs.painted;
-  const trees = painted ? yield* painted.blockSteps(observed, minX, minY, TREES_BLOCK, yards) : yield* buildNearTreesSteps(observed, { x: minX, y: minY, forwardX: 0, forwardY: 1, area: { minX, minY, maxX: minX + TREES_BLOCK, maxY: minY + TREES_BLOCK } });
-  // The footprint filter and the stable order take their own step, apart from the last placement band.
-  yield;
+  const roots = yield* treeRoots.blockSteps(inputs, content, bx, by, yards);
+  // The footprint filter keeps the roots' stable order.
+  const data = new Float32Array(roots.data.length),
+    ids = new Uint32Array(roots.count);
   let count = 0;
-  for (let i = 0; i < trees.length; i += TREE_STRIDE) {
-    if (buildings && !buildings.keeps(trees[i], trees[i + 1], trees[i + 3])) continue;
-    const to = count++ * TREE_STRIDE;
-    emitted[to / TREE_STRIDE] = emitted[i / TREE_STRIDE];
-    if (to !== i) trees.copyWithin(to, i, i + TREE_STRIDE);
-    trees[to] -= minX;
-    trees[to + 1] -= minY;
+  for (let i = 0; i < roots.count; i++) {
+    const at = i * TREE_STRIDE;
+    if (buildings && !buildings.keeps(roots.data[at], roots.data[at + 1], roots.data[at + 3])) continue;
+    const to = count * TREE_STRIDE;
+    data.set(roots.data.subarray(at, at + TREE_STRIDE), to);
+    data[to] -= minX;
+    data[to + 1] -= minY;
+    ids[count++] = roots.ids[i];
   }
-  // Every prefix samples the whole block, including plantations of equal-height trees. Grass fills the tail.
-  const rank = Uint32Array.from({ length: count }, (_, i) => forestHash(Math.round(trees[i * TREE_STRIDE] * 16), Math.round(trees[i * TREE_STRIDE + 1] * 16), bx, by));
-  const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => Number(trees[a * TREE_STRIDE + 7] < 0) - Number(trees[b * TREE_STRIDE + 7] < 0) || rank[a] - rank[b]);
-  const ids = Uint32Array.from(order, i => emitted[i]);
-  const data = new Float32Array(count * TREE_STRIDE);
-  order.forEach((from, to) => data.set(trees.subarray(from * TREE_STRIDE, (from + 1) * TREE_STRIDE), to * TREE_STRIDE));
-  return { data, count, ids, samples: { water: Float64Array.from(water), height: Float64Array.from(height), slope: slopeAt && Float64Array.from(slope) } };
+  return { data: count === roots.count ? data : data.slice(0, count * TREE_STRIDE), count, ids: count === roots.count ? ids : ids.slice(0, count), samples: roots.samples };
 }
 
 const transition = (pixels: number, start: number, end: number): number => {

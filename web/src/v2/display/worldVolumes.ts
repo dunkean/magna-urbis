@@ -20,7 +20,7 @@
  */
 import { ambienceLook } from '../../render/style/ambience';
 import { cityPaletteLook } from '../../render/style/cityPalette';
-import { GROUND_STYLES, STYLE_SPECS } from '../../render/style';
+import { STYLE_SPECS } from '../../render/style';
 import { city3dWorldHeight, SeatedMeshes } from '../../render/city3d/seatedMeshes';
 import type { World } from '../../gen/types';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
@@ -38,9 +38,8 @@ import { roadGroundKey } from '../../render/roadStyle';
 import { cityRegionalStreets } from '../../render/cityContract';
 import { RIM_DEVICE_MPP, roofFrame, roofPansShown, type VolumeTownLook } from '../../render/city/buildingLook';
 import { cityBuildingAppearance, city3dPlanOptions } from '../../render/cityDrawOptions';
-import { groundSnowAtAltitude, mapLandSnowKey, roofSeasonKey } from '../../render/seasonPalette';
-import { prepareMaterialRecipe } from '../../render/style/resolve';
-import { productOwner, productRevision } from '../../render/displayProduct';
+import { mapLandSnowKey, roofSeasonKey } from '../../render/seasonPalette';
+import { productOwner } from '../../render/displayProduct';
 import { city3dCanopySteps, cityCanopy, paintGroveCrowns, type City3dCanopy, type CityCanopy } from '../../render/cityGrove';
 import type { CityPalette } from '../../render/city/model/contract';
 import { townTreeBrush, treeSeason } from '../../render/paintedTrees';
@@ -56,7 +55,6 @@ import type { WorldCave } from '../../render/world/cave';
 import { UNDERDARK_CAVERN_DEFAULTS, type CavernField } from '../../render/underdarkCavern';
 import { paintedTrees, SATELLITE_TREES, type TreePalette } from '../../render/world/treesShader';
 import { treeInputsKey } from '../../render/world/treesBlocks';
-import type { CityGround } from '../../render/cityGroundModes';
 import { UrbanGroundCuts } from '../../ui/urbanGroundCuts';
 import { blockOutlines, groundShapeLots } from '../../ui/urbanGroundShape';
 import type { Building3dVisual } from '../../render/urbanBuildingGeometry';
@@ -76,8 +74,8 @@ import type { NativeCityMap } from '../nativeCityMap';
 import { localEditRegions, meetsRects, type EditRect } from '../localEditRegion';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
-import { PaintedTreePlacement, TreeYards, paintedTreePalette, paperTreePalette, parchmentTrees, sheetTufts, type PaintedTreePalette, type PaintedTreeSource } from '../../render/world/paintedTrees3d';
-import { styleStack } from '../../render/style/spec';
+import { PaintedTreePlacement, TreeYards, type PaintedTreePalette } from '../../render/world/paintedTrees3d';
+import { paintedTreeLook, treeMaterial, volumeGround, woodsLook } from '../treeLook';
 
 /** Buildings this far from a local edit are seated again for the lots it shapes (m): a levelled lot is at most
  * GROUND_SHAPE.maxArea (4000 m²), so its buildings stand within this of any of its points. */
@@ -128,20 +126,6 @@ const VOLUME_COMPARE_BUDGET = 16e6;
 /** Water codes of the planning raster (gen/types.ts). */
 const WATER_SEA = 1,
   WATER_LAKE = 2;
-/** Only the material families with a matching volume layer can give up their flat crowns. */
-const treeMaterial = (resolved: ResolvedAppearance) => {
-  if (resolved.underdark) return;
-  const material = styleStack(resolved)?.material;
-  if (material?.kind === 'paintedMap' && material.forest) return material;
-  if (material?.kind === 'paper' && material.symbols && !material.cavern) return material;
-  if (material?.kind === 'physical' && material.forest.crowns && !material.diagnostic && !material.cavern) return material;
-};
-/** The Parchment draws its woods as symbols, not as the procedural canopy, so the display forest skips its field; its
- * brushed trees stand on the same land cover as the Painted map's and ask for that field all the same. */
-const woodsLook = (resolved: ResolvedAppearance): ResolvedAppearance => (resolved.composition.vegetation.procedural ? resolved : { ...resolved, composition: { ...resolved.composition, vegetation: { ...resolved.composition.vegetation, procedural: true } } });
-/** The Parchment's woods take the Painted map's crown spacing (painted-map.ts paint.crownSpacing). */
-const PAPER_CROWN_SPACING = 20;
-const volumeGround = (resolved: ResolvedAppearance): CityGround => (resolved.traits.ground3d || treeMaterial(resolved) ? ((GROUND_STYLES[resolved.styleId]?.townMaterial ?? resolved.styleId) as CityGround) : 'map');
 /** Whether the look of the map has modelled trees: the page offers the "3D trees" switch only then. */
 export function worldTreesAvailable(world: World | undefined, settings: V2Settings | undefined): boolean {
   if (!world || !settings) return false;
@@ -728,29 +712,7 @@ export class WorldVolumes {
     // The billboard trees: the Painted map's woods, or the parchment's wood marks. Their season is the palette's (draw uniforms).
     const scene = (this.tuftScene = this.parts.cartography.renderer?.scene),
       climate = { temperature: ground.climate.temperature, rainfall: ground.climate.precipitation },
-      prepared = material && (material.kind === 'paintedMap' || (material.kind === 'paper' && material.symbols)) ? prepareMaterialRecipe(material, { kind: 'physical', seed: ground.seed >>> 0, climate: { ...climate, zone: ground.climateZone }, water: {} as never }) : undefined,
-      paper = prepared?.kind === 'paper' ? prepared : undefined,
-      symbols = paper?.paper.symbols;
-    const look: Omit<PaintedTreeSource, 'seed' | 'climate' | 'zone'> | undefined =
-      material?.kind === 'paintedMap' && prepared?.kind === 'paintedMap'
-        ? {
-            spacing: material.paint.crownSpacing,
-            palette: paintedTreePalette(material.paint, prepared.paintedMap, groundSnowAtAltitude({ season: material.season.date, climate: ground.climate, climateZone: ground.climateZone, calendar: ground.v2Calendar })),
-            atlas: material.paint.crownAtlas ?? 'painted',
-            ...(material.paint.crownAtlas === 'inked' && { biome: ground.climateZone ?? world.options.biome, townValue: cityPaletteLook('painted-map').buildingValue }),
-            forest: material.forest,
-          }
-        : paper && symbols
-          ? {
-              spacing: PAPER_CROWN_SPACING,
-              palette: paperTreePalette(symbols.fill, symbols.ink, symbols, { color: paper.paper.color, params: paper.params }),
-              atlas: 'paper',
-              forest: true,
-              paper: { density: symbols.density, conifer: symbols.conifer, palm: symbols.palm, larch: symbols.larch, zone: symbols.zone },
-              tufts: scene && { key: productRevision(scene), at: sheetTufts(scene.textures, world.seed) },
-              engravedTrees: scene && { key: productRevision(scene), at: parchmentTrees(scene.textures, world.seed) },
-            }
-          : undefined;
+      look = paintedTreeLook(world, resolved, ground, scene);
     const next: TreeSource = {
       field,
       occupation,

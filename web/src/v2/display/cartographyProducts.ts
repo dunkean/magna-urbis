@@ -36,6 +36,9 @@ import { cityRegionalNetwork } from '../../render/cityBridges';
 import type { Cartography, DisplayParts, SemanticState, WorldBox } from './contract';
 import type { MapState } from './mapState';
 import { paintedBrushes } from './paintedBrushes';
+import { v2BuildingOccupation, v2DisplayForest } from '../displayForest';
+import { woodsLook } from '../treeLook';
+import type { ForestField, ForestOccupation } from '../../../../rust/bridge/terrainForest';
 
 /** The overlay decorations (tree marks, brushes) follow the map, not a town's own variations: rerolling a town must not reshuffle every wood. */
 const displaySeed = (seed: string): string => seedSubset(seed, key => !key.startsWith('city/'));
@@ -81,6 +84,12 @@ export class CartographyProducts implements Cartography {
   ) {}
 
   private groundWoods = (): boolean => this.parts.ground.ownsPaperWoods();
+  /** The forest field and occupation the vector woods follow (cartography/woods.ts, R5-4). */
+  private woodsForest?: { field: ForestField; occupation?: ForestOccupation };
+  private async forestOfWoods(world: World, r: NonNullable<MapState['resolved']>): Promise<{ field: ForestField; occupation?: ForestOccupation } | undefined> {
+    const [field, occupation] = await Promise.all([v2DisplayForest(world, this.map.settings!, woodsLook(r)), v2BuildingOccupation(world).read()]);
+    return field && { field, occupation };
+  }
 
   private shown?: { source: World; key: string; world: World };
   private shownWorld(): World {
@@ -116,6 +125,8 @@ export class CartographyProducts implements Cartography {
       layers = this.map.exportLayers,
       scene = this.map.scene!;
     const brushes = r.cartography.painted ? ((await paintedBrushes()) ?? undefined) : undefined;
+    // The canopy and brushed woods stand on the forest field (usually retained with the terrain, so ready at once).
+    this.woodsForest = r.vegetation.symbols === 'canopy' || brushes ? await this.forestOfWoods(world, r) : undefined;
     const shown = this.shownWorld();
     const landuse = layers.landuse !== false && r.cartography.landuse;
     // The physical land use keeps its own vegetation drawing only where the composition asks for it on the vector overlay; the semantic layer is separate (hook below).
@@ -132,7 +143,7 @@ export class CartographyProducts implements Cartography {
     const countryside = cityCountrysideCanvasOptions(r, world.mapSize, () => this.map.resolved ?? r);
     const look = { palette, colors: r.palette.colors, brushes, vegetation: r.vegetation.symbols, mask, fullLanduse: countryside.fullLanduse, roadLook: r.composition.networks.roads.look };
     // The rural details travel on the shown world's land use, outside the scene: a change makes a new renderer.
-    const config = JSON.stringify([v.terrain, shown.seed, world.mapSize, world.options.biome, getLanguage(), getDistanceUnit(), this.ruralDetails()]);
+    const config = JSON.stringify([v.terrain, shown.seed, world.mapSize, world.options.biome, getLanguage(), getDistanceUnit(), this.ruralDetails(), this.woodsForest?.field.key]);
     const previous = this.cartographyState;
     const drawingKey = JSON.stringify([
       r.composition.networks.roads.look,
@@ -224,6 +235,7 @@ export class CartographyProducts implements Cartography {
       },
       invalidate: () => this.map.invalidate(),
       groundTrees: this.groundWoods,
+      forest: () => this.woodsForest,
       get dpr() {
         return map.dpr;
       },

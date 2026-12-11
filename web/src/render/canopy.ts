@@ -40,8 +40,9 @@ function mix(a: string, b: string, t: number): string {
 }
 
 /** Global candidates with a local exclusion radius: no repeated tile and no visible grid.
- * A tile owns centres, never clips crowns. Neighbours participate even outside the tile. */
-export function canopyMarks(layer: TextureLayer, tile: number, seed: string): Mark[] {
+ * A tile owns centres, never clips crowns. Neighbours participate even outside the tile. `stands`: where a crown may root
+ * (the vector woods follow the forest field, cartography/woods.ts); absent: inside the layer's areas. */
+export function canopyMarks(layer: TextureLayer, tile: number, seed: string, stands?: (x: number, y: number) => boolean): Mark[] {
   if (layer.kind === 'orchard') return orchardMarks(layer, tile, seed);
   const orchard = false,
     spacing = 6;
@@ -67,13 +68,11 @@ export function canopyMarks(layer: TextureLayer, tile: number, seed: string): Ma
           }
         if (crowded) continue;
       }
-      for (const id of ids)
-        if (insideArea(layer.areas[id], p.x, p.y)) {
-          const size = hash3(i, j, salt + 23);
-          // Wide spread of crown sizes, with a few emergent trees standing over the canopy.
-          out.push({ x: p.x, y: p.y, r: size > 0.94 ? 1.35 + (size - 0.94) * 4 : 0.72 + 0.55 * size * size, k: hash3(i, j, salt + 29) });
-          break;
-        }
+      if (stands ? stands(p.x, p.y) : ids.some(id => insideArea(layer.areas[id], p.x, p.y))) {
+        const size = hash3(i, j, salt + 23);
+        // Wide spread of crown sizes, with a few emergent trees standing over the canopy.
+        out.push({ x: p.x, y: p.y, r: size > 0.94 ? 1.35 + (size - 0.94) * 4 : 0.72 + 0.55 * size * size, k: hash3(i, j, salt + 29) });
+      }
     }
   }
   return out;

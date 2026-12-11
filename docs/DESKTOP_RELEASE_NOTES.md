@@ -1,5 +1,13 @@
 ## Alpha 0.3.18
 
+- 3D export: Painted map and Parchment export their own trees (the brushed woods and wood marks shown on screen) instead of Satellite trees.
+
+- Atlas and Illustration woods follow the forest field: no trees above the treeline, in fields, towns, on roads or in defensive clearings.
+
+- Parchment far-view wood marks keep roads and paths clear with the same width rule as the other styles.
+
+- Trees are cached per block and shared with the 3D export: after an edit, only the blocks around it are rebuilt.
+
 - Trees leave roads open by width in Satellite, Painted map and Parchment: footpaths stay under the canopy, tracks and lanes keep a gap, and regional roads stay clear with a margin.
 
 - Far ground in tilted views is now filtered: distant slopes no longer shimmer or sparkle when the camera moves.

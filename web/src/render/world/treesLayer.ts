@@ -1098,7 +1098,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             stats.reused = (stats.reused ?? 0) + 1;
             continue;
           }
-          building = { key, content: signature, steps: treeBlockSteps(inputs, bx, by, buildings, yards) };
+          building = { key, content: signature, steps: treeBlockSteps(inputs, bx, by, buildings, yards, content) };
           diagnostics?.startBlock();
         }
         if (performance.now() - started > budgetMs) return slice(started, true, redraw);

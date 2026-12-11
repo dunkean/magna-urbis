@@ -15,6 +15,8 @@ import { CanvasLike } from './contract';
 import type { CartographyContext } from './context';
 import { growRect, vhash, clumpNoise, addRing } from './geometry';
 import { forestClip, forestWeight, roomOf, coniferOf } from './forest';
+import { family, gate, gridByte, occupationAt, onGrid } from '../vegetation/placement';
+import type { ForestField, ForestOccupation } from '../../../../rust/bridge/terrainForest';
 
 /** Sprite layers (woods, parchment symbols) are pre-composited in tiles of this many pixels, one tile set per
  * power-of-two pixel density up to LAYER_TILE_MAX_DENSITY px/m; closer views stamp their few sprites directly. */
@@ -46,15 +48,17 @@ function tileTreeMarks(c: CartographyContext, tl: TextureLayer, tile: number): M
     treeMarks.set(tl, entries);
   }
   const exclusion = tl.kind === 'forest' ? polyL('u-forest-clearings') : undefined;
-  const room = tl.kind === 'forest' ? roomOf(c) : undefined;
+  const forest = tl.kind === 'forest' ? c.deps.forest?.() : undefined;
+  const room = tl.kind === 'forest' && !forest ? roomOf(c) : undefined;
   {
     let points = entries.get(tile);
     if (!points) {
-      const clumped = tl.kind === 'forest' && canopy && mapDrawing(pal).engravedVegetation;
-      points = canopyMarks(tl, tile, c.world.seed).filter(
+      const clumped = tl.kind === 'forest' && canopy && mapDrawing(pal).engravedVegetation,
+        crown = canopy ? 6.1 : brushes ? 4.75 : 0;
+      points = (forest ? canopyMarks(tl, tile, c.world.seed, (x, y) => onGrid(forest.field, x, y)) : canopyMarks(tl, tile, c.world.seed)).filter(
         m =>
-          (tl.kind !== 'forest' || m.k < (canopy ? 0.5 + 0.5 * forestWeight(c, m.x, m.y) : forestWeight(c, m.x, m.y))) &&
-          (!room || room.keeps(m.x, m.y, (m.k * 37.17) % 1, (canopy ? 6.1 : brushes ? 4.75 : 0) * m.r)) &&
+          (forest ? fieldWoodsKeep(forest, m, crown * m.r, !!canopy) : tl.kind !== 'forest' || m.k < (canopy ? 0.5 + 0.5 * forestWeight(c, m.x, m.y) : forestWeight(c, m.x, m.y))) &&
+          (!room || room.keeps(m.x, m.y, (m.k * 37.17) % 1, crown * m.r)) &&
           // Parchment woods grow in clumps: small glades let the dark shaded floor show between them.
           (!clumped || clumpNoise(m.x, m.y, 26, 5) > 0.27) &&
           (!exclusion || !exclusion.index.query({ minX: m.x, minY: m.y, maxX: m.x, maxY: m.y }).some(i => pointInRenderPoly(exclusion.polys[i], m.x, m.y) && !(exclusion.holes?.[i] ?? []).some(h => pointInRenderPoly(h, m.x, m.y)))),
@@ -65,6 +69,24 @@ function tileTreeMarks(c: CartographyContext, tl: TextureLayer, tile: number): M
     }
     return points;
   }
+}
+const WOODS = family('painted');
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+const DRY = { water: () => 0, height: () => 0 };
+/** R5-4: the vector woods follow the forest field through the shared tree gate (render/vegetation/placement.ts) under the
+ * Painted map's rules, their brushes painting the same woods: the field's stand (no crown past the treeline), its cover or
+ * the land-use woods' depth for density, and the occupation classes, the way width rule, the exact ways and the defensive
+ * clearings, the beach. The lattice and sizes stay the canopy's (canopyMarks). */
+export function fieldWoodsKeep(forest: { field: ForestField; occupation?: ForestOccupation }, m: Mark, radius: number, canopy: boolean): boolean {
+  const { field, occupation } = forest;
+  if (gridByte(field, m.x, m.y, 1) <= 0) return false;
+  const o = occupationAt(occupation, m.x, m.y),
+    cover = Math.max(gridByte(field, m.x, m.y, 0), smooth(-6, 16, o.woods) * 0.97);
+  if (cover < 0.05 || m.k >= (canopy ? 0.5 + 0.5 * cover : cover)) return false;
+  return gate({ field, occupation, ...DRY }, WOODS, m.x, m.y, radius, (m.k * 37.17) % 1, o) !== undefined;
 }
 /** Warming of the tree marks (`warmTreeMarks`): per wood or orchard layer, its index tiles and the next one to compute. */
 const WARMING = new WeakMap<TextureLayer, { tiles: number[]; next: number }>();
