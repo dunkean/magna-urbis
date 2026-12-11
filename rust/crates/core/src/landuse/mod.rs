@@ -1,5 +1,6 @@
 //! Rural land use, shared by the stateless native and synchronous WASM bridges.
 mod boolean;
+mod diversity;
 mod farm_access;
 mod farms;
 mod fields;
@@ -8,6 +9,7 @@ mod ground;
 mod hash;
 mod holding_split;
 mod par;
+mod profile;
 mod raster;
 mod rural;
 mod rural_farms;
@@ -249,90 +251,35 @@ pub(crate) fn poly(v: &Value) -> Polygon {
 pub(crate) fn regions(v: &Value) -> Vec<Region> {
     serde::Deserialize::deserialize(v).unwrap_or_default()
 }
-pub(crate) const KINDS: [&str; 10] = [
-    "", "field", "meadow", "pasture", "forest", "orchard", "garden", "marsh", "commons", "field",
+/// Raster class codes and their class ids (`classes.json`): 9 is an enclosed field (close); from 10 on, the grazing
+/// classes the diversity pass (`diversity::refine`) derives from a base class (`BASE`). Special crops are per parcel.
+pub(crate) const KINDS: [&str; 14] = [
+    "", "field", "meadow", "pasture", "forest", "orchard", "garden", "marsh", "commons", "field", "hay-meadow", "paddock", "common-grazing", "summer-pasture",
 ];
-pub(crate) fn natural(k: u8) -> bool {
-    [4, 2, 3, 8, 7].contains(&k)
+const BASE: [u8; 14] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 2, 3, 3, 3];
+/// The base class a raster code derives from.
+pub(crate) fn base(k: u8) -> u8 {
+    BASE[k as usize]
 }
-pub(crate) fn biome_kind(
-    k: u8,
-    b: &str,
-    water: f64,
-    hab: f64,
-    slope: f64,
-    soil: f64,
-    u: f64,
-    r: f64,
-) -> u8 {
-    match b {
-        "underdark" | "underdark-caverns" => {
-            if k == 7 {
-                7
-            } else if [1, 5, 6, 9].contains(&k)
-                && u < 100.0_f64.max(r * 0.35)
-                && slope < 0.12
-                && water < 450.0
-            {
-                6
-            } else {
-                8
-            }
-        }
-        "desert" => {
-            if water > 420.0 || hab > 28.0 {
-                if soil > 0.25 && slope < 0.12 { 3 } else { 8 }
-            } else if k == 4 {
-                if water < 150.0 && slope < 0.12 { 5 } else { 3 }
-            } else if k == 2 && water > 180.0 {
-                3
-            } else {
-                k
-            }
-        }
-        "forest" | "tropical" => {
-            if k == 7 {
-                7
-            } else if u > 110.0_f64.max(r * if b == "tropical" { 0.42 } else { 0.58 })
-                * (1.0 + 0.4 * soil)
-            {
-                4
-            } else {
-                k
-            }
-        }
-        "steppe" => {
-            if k == 4 {
-                if water < 120.0 && soil > 0.15 { 4 } else { 3 }
-            } else if k == 5 && water > 220.0 {
-                3
-            } else {
-                k
-            }
-        }
-        "tundra" => {
-            if [7, 2].contains(&k) {
-                k
-            } else if [1, 6, 9].contains(&k) {
-                if u < 140.0 && slope < 0.08 { k } else { 3 }
-            } else if soil < -0.1 || slope > 0.15 {
-                8
-            } else {
-                3
-            }
-        }
-        _ => k,
+pub(crate) fn natural(k: u8) -> bool {
+    [4, 2, 3, 8, 7].contains(&base(k))
+}
+/// Underground class rule (`biomes.json` `caveGarden`): fungal beds within the garden reach of the settlements on gentle
+/// dry floor, marsh kept, the rest cave floor (commons).
+pub(crate) fn cave_kind(k: u8, garden: &profile::CaveGarden, water: f64, slope: f64, u: f64, r: f64) -> u8 {
+    if k == 7 {
+        7
+    } else if [1, 5, 6, 9].contains(&k) && u < garden.reach.max(r * garden.reach_share) && slope < garden.max_slope && water < garden.max_water {
+        6
+    } else {
+        8
     }
 }
 
-/// Width (m) a river needs before its banks keep a meadow in this biome: in arid climates runoff keeps grass only
-/// beside large perennial rivers, never along a wadi or a dry bed.
+/// Width (m) a river needs before its banks keep a meadow in this biome (`biomes.json` `meadowRiverWidth`): in arid
+/// climates runoff keeps grass only beside large perennial rivers, never along a wadi or a dry bed.
 pub(crate) fn meadow_river_width(biome: &str) -> f64 {
-    match biome {
-        "desert" => 30.0,
-        "steppe" => 10.0,
-        _ => 0.0,
-    }
+    profile::Biome::of(biome, "").meadow_river_width
 }
 /// Riverside meadow (floodplain) cells: the valley floor beside a real river, not a fixed buffer. A cell belongs to it
 /// when it lies within the reach of its nearest river (wider for a wider river: 120 m + 12 widths, at most 1.5 km) and
@@ -393,6 +340,7 @@ pub fn generate_natural_cover(input: &Input) -> Result<Layer, String> {
     let (d_water, _) = raster::distance_field(&mask, w, h, cell, None);
     let noise = Noise::new(Rng::new(&input.seed).fork("natural-cover"));
     let flood = floodplain_meadow(input, w, h, cell);
+    let profile = profile::Biome::of(&input.biome, s(&input.options["climate"]));
     let mut classes = vec![0_u8; n];
     for y in 0..h {
         for x in 0..w {
@@ -411,40 +359,20 @@ pub fn generate_natural_cover(input: &Input) -> Result<Layer, String> {
             let low = d < 250.0 && sl < 0.09;
             // No settlement works this land: it is wild. Only natural cover is classed (woods, coastal marsh and the
             // floodplain meadow of real rivers); the rest stays unclassified (0), never commons, pasture or meadow.
-            let mut k = if input.biome == "underdark" {
+            let mut k = if profile.underground {
                 if low && n > -0.2 { 7 } else { 8 }
             } else if wet && input.height[i] as f64 - input.sea_level < 8.0 && n > -0.2 {
                 7
             } else if flood[i] {
                 2
             } else {
-                match input.biome.as_str() {
-                    "desert" | "tundra" => 0,
-                    "steppe" => {
-                        if n > 0.45 && d < 500.0 {
-                            4
-                        } else {
-                            0
-                        }
-                    }
-                    "forest" | "tropical" => {
-                        if sl > 0.5 {
-                            0
-                        } else {
-                            4
-                        }
-                    }
-                    _ => {
-                        if sl > 0.2 || n > 0.16 {
-                            4
-                        } else {
-                            0
-                        }
-                    }
+                match profile.natural_wood {
+                    Some(r) if sl <= r.max_slope && (r.within_water.is_infinite() || d < r.within_water) && (sl > r.steep_above || n > r.noise_above) => 4,
+                    _ => 0,
                 }
             };
             // Underdark: no trees grow without light; the climate forest field does not apply.
-            if !input.natural_forest.is_empty() && !input.biome.starts_with("underdark") {
+            if !input.natural_forest.is_empty() && !profile.underground {
                 if k == 4 {
                     k = 0;
                 }

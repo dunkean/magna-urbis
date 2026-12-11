@@ -129809,6 +129809,7 @@
   },
   "cultures": {
     "european-organic": {
+      "landuse": {"family": "open-field", "model": "mixed", "fieldSystems": {"open-strips": 0.72, "closes": 0.2, "irregular-blocks": 0.08}, "strip": {"width": [11, 22], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "common", "special": {"vineyard": 0.12, "market-garden": 0.3, "hay-meadow": 0.5, "summer-pasture": 0.3}},
       "label": "Medieval organic (Europe)",
       "districts": {
         "language": "en",
@@ -129925,6 +129926,7 @@
       "growth": null
     },
     "bastide": {
+      "landuse": {"family": "open-field", "model": "mixed", "fieldSystems": {"open-strips": 0.55, "grid": 0.2, "closes": 0.15, "irregular-blocks": 0.1}, "strip": {"width": [11, 22], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "common", "special": {"vineyard": 0.4, "market-garden": 0.3, "hay-meadow": 0.4}},
       "label": "Bastide (planned grid)",
       "districts": {
         "unit": "paroisse",
@@ -130024,6 +130026,7 @@
       "growth": null
     },
     "medina": {
+      "landuse": {"family": "irrigated", "model": "horticultural", "fieldSystems": {"grid": 0.45, "irregular-blocks": 0.45, "closes": 0.1}, "strip": {"width": [8, 16], "length": [180, 260]}, "enclosure": "wall", "orientation": "road", "grazing": "common", "special": {"palm-garden": 0.6, "huerta": 0.6, "market-garden": 0.7, "olive": 0.25, "vineyard": 0.1}},
       "shanty": "bidonville",
       "label": "Medina (North Africa)",
       "districts": {
@@ -130139,6 +130142,7 @@
       "growth": null
     },
     "chinese": {
+      "landuse": {"family": "north-china", "model": "arable", "fieldSystems": {"grid": 0.4, "open-strips": 0.35, "paddy-cascade": 0.25}, "strip": {"width": [8, 16], "length": [220, 320]}, "enclosure": "none", "orientation": "cardinal", "grazing": "stall", "special": {"paddy": 0.6, "terrace": 0.3, "market-garden": 0.7}},
       "shanty": "riverbank",
       "label": "Chinese walled city",
       "districts": {
@@ -130269,6 +130273,7 @@
       "growth": null
     },
     "japanese-jokamachi": {
+      "landuse": {"family": "rice", "model": "arable", "fieldSystems": {"paddy-cascade": 0.65, "irregular-blocks": 0.25, "contour-terraces": 0.1}, "strip": {"width": [8, 16], "length": [120, 200]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"paddy": 1.0, "terrace": 0.6, "market-garden": 0.5}},
       "shanty": "riverbank",
       "label": "Japanese castle town (jōkamachi)",
       "districts": {
@@ -130384,6 +130389,7 @@
       "growth": null
     },
     "indian-temple": {
+      "landuse": {"family": "indian", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.55, "paddy-cascade": 0.3, "closes": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {"paddy": 0.6, "market-garden": 0.5, "palm-garden": 0.3}},
       "shanty": "riverbank",
       "label": "Indian temple town",
       "recipes": [
@@ -130486,6 +130492,7 @@
       "growth": null
     },
     "roman-core": {
+      "landuse": {"family": "roman", "model": "arable", "fieldSystems": {"grid": 0.55, "irregular-blocks": 0.3, "contour-terraces": 0.15}, "strip": {"width": [14, 26], "length": [305, 345]}, "enclosure": "wall", "orientation": "cardinal", "grazing": "transhumant", "special": {"olive": 0.45, "vineyard": 0.5, "market-garden": 0.35, "terrace": 0.3, "summer-pasture": 0.7}},
       "label": "Roman castrum core",
       "districts": {
         "unit": "vicus",
@@ -130619,6 +130626,7 @@
       "growth": null
     },
     "elven": {
+      "landuse": {"family": "eastern-woodland", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.85, "closes": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {"market-garden": 0.6, "swidden": 0.2, "vineyard": 0.15}},
       "label": "Elven forest town",
       "recipes": [
         {
@@ -130720,6 +130728,7 @@
       "growth": null
     },
     "dwarven": {
+      "landuse": {"family": "highland", "model": "pastoral", "fieldSystems": {"irregular-blocks": 0.5, "contour-terraces": 0.35, "open-strips": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"summer-pasture": 1.0, "terrace": 0.4, "hay-meadow": 0.8}},
       "label": "Dwarven hold",
       "sitePrefs": {
         "harbor": 0.1
@@ -130824,6 +130833,7 @@
       "growth": null
     },
     "necropolis": {
+      "landuse": {"family": "foraging", "model": "arable", "fieldSystems": {"irregular-blocks": 0.7, "none": 0.3}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {}},
       "label": "Necropolis (city of the dead)",
       "recipes": [
         {
@@ -130939,6 +130949,7 @@
       "growth": null
     },
     "russian-kremlin": {
+      "landuse": {"family": "slavic-strips", "model": "mixed", "fieldSystems": {"open-strips": 0.8, "irregular-blocks": 0.15, "closes": 0.05}, "strip": {"width": [7, 15], "length": [360, 520]}, "enclosure": "fence", "orientation": "road", "grazing": "common", "special": {"market-garden": 0.25, "hay-meadow": 0.7, "summer-pasture": 0.2}},
       "label": "Russian kremlin and posad",
       "recipes": [
         {
@@ -131053,6 +131064,7 @@
       "growth": null
     },
     "aztec": {
+      "landuse": {"family": "chinampa", "model": "horticultural", "fieldSystems": {"grid": 0.5, "irregular-blocks": 0.35, "contour-terraces": 0.15}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "none", "orientation": "cardinal", "grazing": "stall", "special": {"market-garden": 1.0, "swidden": 0.4, "terrace": 0.3}},
       "shanty": "riverbank",
       "label": "Aztec city (Tenochtitlan)",
       "districts": {
@@ -131173,6 +131185,7 @@
       "growth": null
     },
     "inca": {
+      "landuse": {"family": "andean", "model": "mixed", "fieldSystems": {"contour-terraces": 0.6, "irregular-blocks": 0.4}, "strip": {"width": [6, 14], "length": [100, 180]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"terrace": 1.0, "summer-pasture": 1.0}},
       "shanty": "gecekondu",
       "label": "Inca city (Cusco)",
       "recipes": [
@@ -131285,6 +131298,7 @@
       "growth": null
     },
     "byzantine-greek": {
+      "landuse": {"family": "mediterranean", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.55, "closes": 0.25, "contour-terraces": 0.15, "open-strips": 0.05}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"olive": 0.5, "vineyard": 0.45, "market-garden": 0.35, "terrace": 0.4, "huerta": 0.2, "summer-pasture": 0.8}},
       "shanty": "gecekondu",
       "label": "Byzantine hill town (Mystras)",
       "districts": {
@@ -131406,6 +131420,7 @@
       "growth": null
     },
     "venetian-lagoon": {
+      "landuse": {"family": "lowland", "model": "horticultural", "fieldSystems": {"closes": 0.45, "open-strips": 0.35, "irregular-blocks": 0.2}, "strip": {"width": [9, 18], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 1.0, "vineyard": 0.15, "reed": 0.5}},
       "sitePrefs": {
         "flatWater": 3
       },
@@ -131533,6 +131548,7 @@
       "growth": null
     },
     "persian": {
+      "landuse": {"family": "irrigated", "model": "horticultural", "fieldSystems": {"grid": 0.45, "irregular-blocks": 0.45, "closes": 0.1}, "strip": {"width": [8, 16], "length": [180, 260]}, "enclosure": "wall", "orientation": "road", "grazing": "common", "special": {"huerta": 0.8, "market-garden": 0.6, "palm-garden": 0.3, "vineyard": 0.2}},
       "shanty": "gecekondu",
       "label": "Persian city (Isfahan)",
       "districts": {
@@ -131650,6 +131666,7 @@
       "growth": null
     },
     "ottoman": {
+      "landuse": {"family": "irrigated", "model": "mixed", "fieldSystems": {"open-strips": 0.35, "irregular-blocks": 0.5, "grid": 0.15}, "strip": {"width": [8, 16], "length": [180, 260]}, "enclosure": "wall", "orientation": "road", "grazing": "common", "special": {"vineyard": 0.25, "market-garden": 0.5, "olive": 0.2, "summer-pasture": 0.6}},
       "shanty": "gecekondu",
       "label": "Ottoman town (Bursa)",
       "districts": {
@@ -131766,6 +131783,7 @@
       "growth": null
     },
     "sahel": {
+      "landuse": {"family": "sahel", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.85, "closes": 0.15}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "fence", "orientation": "road", "grazing": "transhumant", "special": {"market-garden": 0.3, "swidden": 0.4, "palm-garden": 0.2}},
       "shanty": "bidonville",
       "label": "Sahelian mud town (Djenne)",
       "recipes": [
@@ -131874,6 +131892,7 @@
       "growth": null
     },
     "hanseatic": {
+      "landuse": {"family": "open-field", "model": "mixed", "fieldSystems": {"open-strips": 0.72, "closes": 0.2, "irregular-blocks": 0.08}, "strip": {"width": [11, 22], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {"market-garden": 0.4, "hay-meadow": 0.8}},
       "label": "Hanseatic port (Lubeck)",
       "districts": {
         "unit": "paroisse",
@@ -131999,6 +132018,7 @@
       "growth": null
     },
     "korean": {
+      "landuse": {"family": "rice", "model": "arable", "fieldSystems": {"paddy-cascade": 0.65, "irregular-blocks": 0.25, "contour-terraces": 0.1}, "strip": {"width": [8, 16], "length": [120, 200]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"paddy": 1.0, "terrace": 0.6, "market-garden": 0.5}},
       "shanty": "riverbank",
       "label": "Korean walled town (Hanyang)",
       "recipes": [
@@ -132110,6 +132130,7 @@
       "growth": null
     },
     "wizard-city": {
+      "landuse": {"family": "open-field", "model": "horticultural", "fieldSystems": {"open-strips": 0.72, "closes": 0.2, "irregular-blocks": 0.08}, "strip": {"width": [11, 22], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "common", "special": {"market-garden": 0.8, "vineyard": 0.1}},
       "label": "Wizard city",
       "recipes": [
         {
@@ -132218,6 +132239,7 @@
       "growth": null
     },
     "gnomish": {
+      "landuse": {"family": "open-field", "model": "horticultural", "fieldSystems": {"closes": 0.6, "open-strips": 0.4}, "strip": {"width": [11, 22], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "common", "special": {"market-garden": 1.0}},
       "label": "Gnomish canal town",
       "recipes": [
         {
@@ -132334,6 +132356,7 @@
       "growth": null
     },
     "stilt-town": {
+      "landuse": {"family": "wetland", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.5, "paddy-cascade": 0.3, "closes": 0.2}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "none", "orientation": "river", "grazing": "stall", "special": {"reed": 1.0, "paddy": 0.5, "market-garden": 0.6}},
       "sitePrefs": {
         "lakeshore": 4,
         "harbor": 3,
@@ -132420,6 +132443,7 @@
       "growth": null
     },
     "barbarian": {
+      "landuse": {"family": "northern", "model": "mixed", "fieldSystems": {"closes": 0.5, "irregular-blocks": 0.4, "open-strips": 0.1}, "strip": {"width": [10, 18], "length": [305, 345]}, "enclosure": "fence", "orientation": "slope", "grazing": "transhumant", "special": {"hay-meadow": 1.0, "summer-pasture": 1.0, "paddock": 0.6}},
       "label": "Barbarian: Germanic village",
       "recipes": [
         {
@@ -132571,6 +132595,7 @@
       }
     },
     "barbarian-celtic": {
+      "landuse": {"family": "bocage", "model": "mixed", "fieldSystems": {"bocage": 0.6, "closes": 0.25, "open-strips": 0.15}, "strip": {"width": [10, 18], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "fenced", "special": {"vineyard": 0.05, "market-garden": 0.25, "hay-meadow": 0.6, "paddock": 1.0}},
       "label": "Barbarian: Celtic ringfort",
       "recipes": [
         {
@@ -132722,6 +132747,7 @@
       }
     },
     "barbarian-norse": {
+      "landuse": {"family": "northern", "model": "mixed", "fieldSystems": {"closes": 0.5, "irregular-blocks": 0.4, "open-strips": 0.1}, "strip": {"width": [10, 18], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"hay-meadow": 1.0, "summer-pasture": 1.0, "paddock": 0.6}},
       "label": "Barbarian: Norse farmstead cluster",
       "recipes": [
         {
@@ -132881,6 +132907,7 @@
       }
     },
     "norse-ringfort": {
+      "landuse": {"family": "northern", "model": "mixed", "fieldSystems": {"closes": 0.5, "irregular-blocks": 0.4, "open-strips": 0.1}, "strip": {"width": [10, 18], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"hay-meadow": 1.0, "summer-pasture": 1.0, "paddock": 0.6}},
       "label": "Norse ring fortress (Trelleborg)",
       "recipes": [
         {
@@ -133032,6 +133059,7 @@
       }
     },
     "maya": {
+      "landuse": {"family": "milpa", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.6, "closes": 0.25, "contour-terraces": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"swidden": 0.9, "market-garden": 0.5, "terrace": 0.3}},
       "label": "Maya city (ceremonial core, sacbeob)",
       "recipes": [
         {
@@ -133112,6 +133140,7 @@
       "growth": null
     },
     "khmer": {
+      "landuse": {"family": "rice", "model": "arable", "fieldSystems": {"paddy-cascade": 0.65, "irregular-blocks": 0.25, "contour-terraces": 0.1}, "strip": {"width": [8, 16], "length": [120, 200]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"paddy": 1.0, "terrace": 0.5, "market-garden": 0.5, "swidden": 0.2, "palm-garden": 0.3}},
       "shanty": "riverbank",
       "label": "Khmer city (Angkor)",
       "recipes": [
@@ -133193,6 +133222,7 @@
       "growth": null
     },
     "celtic-oppidum": {
+      "landuse": {"family": "bocage", "model": "mixed", "fieldSystems": {"bocage": 0.6, "closes": 0.25, "open-strips": 0.15}, "strip": {"width": [10, 18], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "fenced", "special": {"vineyard": 0.05, "market-garden": 0.25, "hay-meadow": 0.6, "paddock": 1.0}},
       "label": "Celtic oppidum",
       "recipes": [
         {
@@ -133346,6 +133376,7 @@
       }
     },
     "orcish": {
+      "landuse": {"family": "northern", "model": "pastoral", "fieldSystems": {"closes": 0.5, "irregular-blocks": 0.4, "open-strips": 0.1}, "strip": {"width": [10, 18], "length": [305, 345]}, "enclosure": "fence", "orientation": "slope", "grazing": "transhumant", "special": {"hay-meadow": 1.0, "summer-pasture": 1.0, "paddock": 0.6}},
       "shanty": "scrap",
       "label": "Orcish war camp",
       "recipes": [
@@ -133498,6 +133529,7 @@
       }
     },
     "halfling": {
+      "landuse": {"family": "bocage", "model": "mixed", "fieldSystems": {"bocage": 0.6, "closes": 0.25, "open-strips": 0.15}, "strip": {"width": [10, 18], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 0.9, "hay-meadow": 0.6, "paddock": 1.0}},
       "label": "Halfling shire",
       "recipes": [
         {
@@ -133649,6 +133681,7 @@
       }
     },
     "kraal": {
+      "landuse": {"family": "cattle", "model": "pastoral", "fieldSystems": {"irregular-blocks": 0.6, "none": 0.4}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "fence", "orientation": "road", "grazing": "common", "special": {"swidden": 0.2, "paddock": 1.0}},
       "label": "Kraal (African homestead)",
       "recipes": [
         {
@@ -133808,6 +133841,7 @@
       }
     },
     "native-iroquoian": {
+      "landuse": {"family": "eastern-woodland", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.85, "closes": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "stall", "special": {"swidden": 0.6, "market-garden": 0.4}},
       "label": "Native American: Iroquoian longhouse village",
       "recipes": [
         {
@@ -133967,6 +134001,7 @@
       }
     },
     "native-pueblo": {
+      "landuse": {"family": "pueblo", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.7, "grid": 0.3}, "strip": {"width": [6, 12], "length": [80, 140]}, "enclosure": "wall", "orientation": "river", "grazing": "fenced", "special": {"market-garden": 0.8, "huerta": 0.4}},
       "label": "Native American: Pueblo",
       "recipes": [
         {
@@ -134118,6 +134153,7 @@
       }
     },
     "native-plains": {
+      "landuse": {"family": "steppe", "model": "foraging", "fieldSystems": {"none": 0.85, "irregular-blocks": 0.15}, "strip": {"width": [14, 28], "length": [305, 345]}, "enclosure": "none", "orientation": "river", "grazing": "common", "special": {"summer-pasture": 1.0, "common-grazing": 1.0}},
       "label": "Native American: Plains tipi camp",
       "recipes": [
         {
@@ -134270,6 +134306,7 @@
       }
     },
     "nomad-camp": {
+      "landuse": {"family": "steppe", "model": "pastoral", "fieldSystems": {"none": 0.85, "irregular-blocks": 0.15}, "strip": {"width": [14, 28], "length": [305, 345]}, "enclosure": "none", "orientation": "river", "grazing": "transhumant", "special": {"summer-pasture": 1.0, "common-grazing": 1.0}},
       "label": "Nomad camp (steppe ordu)",
       "recipes": [
         {
@@ -134430,6 +134467,7 @@
       }
     },
     "swahili-stone-town": {
+      "landuse": {"family": "african-hoe", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.8, "closes": 0.2}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "slope", "grazing": "common", "special": {"swidden": 0.7, "market-garden": 0.5, "palm-garden": 0.3}},
       "label": "Swahili stone town (Lamu / Zanzibar)",
       "recipes": [
         {
@@ -134554,6 +134592,7 @@
       "growth": null
     },
     "drow-enclave": {
+      "landuse": {"family": "cave", "model": "horticultural", "fieldSystems": {"closes": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "wall", "orientation": "road", "grazing": "stall", "special": {"fungal-grove": 1.0, "lichen-grazing": 1.0, "cave-fishpond": 0.6}},
       "label": "Drow enclave",
       "recipes": [
         {
@@ -134711,6 +134750,7 @@
       }
     },
     "duergar-hold": {
+      "landuse": {"family": "cave", "model": "mixed", "fieldSystems": {"closes": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "wall", "orientation": "road", "grazing": "stall", "special": {"fungal-grove": 1.0, "lichen-grazing": 1.0, "cave-fishpond": 0.6}},
       "label": "Duergar industrial hold",
       "sitePrefs": {
         "harbor": 0.1
@@ -134820,6 +134860,7 @@
       "growth": null
     },
     "myconid-colony": {
+      "landuse": {"family": "cave", "model": "horticultural", "fieldSystems": {"closes": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "wall", "orientation": "road", "grazing": "stall", "special": {"fungal-grove": 1.0, "cave-fishpond": 0.3}},
       "label": "Myconid colony",
       "recipes": [
         {
@@ -134907,6 +134948,7 @@
       "growth": null
     },
     "egyptian-planned": {
+      "landuse": {"family": "nile", "model": "arable", "fieldSystems": {"grid": 0.65, "irregular-blocks": 0.35}, "strip": {"width": [10, 20], "length": [220, 320]}, "enclosure": "none", "orientation": "river", "grazing": "stall", "special": {"palm-garden": 0.4, "market-garden": 0.6, "huerta": 0.3}},
       "label": "Égypte · ville planifiée du Nil",
       "recipes": [
         {
@@ -135013,6 +135055,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "nubian-fortified": {
+      "landuse": {"family": "nile", "model": "arable", "fieldSystems": {"grid": 0.65, "irregular-blocks": 0.35}, "strip": {"width": [10, 20], "length": [220, 320]}, "enclosure": "none", "orientation": "river", "grazing": "stall", "special": {"palm-garden": 0.7, "market-garden": 0.5}},
       "label": "Nubie · ville fortifiée",
       "recipes": [
         {
@@ -135118,6 +135161,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "mesopotamian": {
+      "landuse": {"family": "irrigated", "model": "horticultural", "fieldSystems": {"grid": 0.6, "irregular-blocks": 0.4}, "strip": {"width": [8, 16], "length": [180, 260]}, "enclosure": "wall", "orientation": "road", "grazing": "common", "special": {"palm-garden": 0.8, "huerta": 0.4, "market-garden": 0.5}},
       "label": "Mésopotamie · quartiers de cours",
       "recipes": [
         {
@@ -135216,6 +135260,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "levantine-tell": {
+      "landuse": {"family": "mediterranean", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.55, "closes": 0.25, "contour-terraces": 0.15, "open-strips": 0.05}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"olive": 0.5, "vineyard": 0.45, "market-garden": 0.35, "terrace": 0.4, "huerta": 0.2, "summer-pasture": 0.8}},
       "label": "Levant · ville fortifiée sur tell",
       "recipes": [
         {
@@ -135317,6 +135362,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "oasis-caravan": {
+      "landuse": {"family": "oasis", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.6, "grid": 0.4}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "wall", "orientation": "road", "grazing": "transhumant", "special": {"palm-garden": 1.0, "huerta": 0.5, "market-garden": 0.6}},
       "label": "Asie centrale · cité caravanière d’oasis",
       "recipes": [
         {
@@ -135415,6 +135461,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "ksar-oasis": {
+      "landuse": {"family": "oasis", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.6, "grid": 0.4}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "wall", "orientation": "road", "grazing": "transhumant", "special": {"palm-garden": 1.0, "huerta": 0.5, "market-garden": 0.6}},
       "label": "Maghreb · ksar d’oasis",
       "recipes": [
         {
@@ -135512,6 +135559,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "yoruba": {
+      "landuse": {"family": "african-hoe", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.8, "closes": 0.2}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "slope", "grazing": "common", "special": {"swidden": 0.7, "market-garden": 0.5, "palm-garden": 0.3}},
       "label": "Yoruba · ville de concessions",
       "recipes": [
         {
@@ -135612,6 +135660,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "himalayan-terraces": {
+      "landuse": {"family": "terraces", "model": "mixed", "fieldSystems": {"contour-terraces": 0.7, "paddy-cascade": 0.2, "irregular-blocks": 0.1}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"terrace": 1.0, "paddy": 0.5, "summer-pasture": 1.0}},
       "label": "Tibet et Ladakh · habitat en terrasses",
       "recipes": [
         {
@@ -135714,6 +135763,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "newar": {
+      "landuse": {"family": "terraces", "model": "mixed", "fieldSystems": {"contour-terraces": 0.7, "paddy-cascade": 0.2, "irregular-blocks": 0.1}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"terrace": 1.0, "paddy": 0.5, "summer-pasture": 1.0}},
       "label": "Népal newar · ville à places rituelles",
       "recipes": [
         {
@@ -135815,6 +135865,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "indus-planned": {
+      "landuse": {"family": "nile", "model": "arable", "fieldSystems": {"grid": 0.65, "irregular-blocks": 0.35}, "strip": {"width": [10, 20], "length": [220, 320]}, "enclosure": "none", "orientation": "cardinal", "grazing": "stall", "special": {"market-garden": 0.4, "paddy": 0.2}},
       "label": "Indus · cité harappéenne",
       "recipes": [
         {
@@ -135920,6 +135971,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "javanese-courts": {
+      "landuse": {"family": "rice", "model": "arable", "fieldSystems": {"paddy-cascade": 0.65, "irregular-blocks": 0.25, "contour-terraces": 0.1}, "strip": {"width": [8, 16], "length": [120, 200]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"paddy": 1.0, "terrace": 0.5, "market-garden": 0.5, "swidden": 0.2, "palm-garden": 0.3}},
       "label": "Java · ville de cours et enclos",
       "recipes": [
         {
@@ -136012,6 +136064,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "mississippian": {
+      "landuse": {"family": "eastern-woodland", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.85, "closes": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "stall", "special": {"swidden": 0.6, "market-garden": 0.4}},
       "label": "Mississippien · centre à place palissadée",
       "recipes": [
         {
@@ -136115,6 +136168,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "al-andalus": {
+      "landuse": {"family": "mediterranean", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.55, "closes": 0.25, "contour-terraces": 0.15, "open-strips": 0.05}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"olive": 0.6, "huerta": 0.9, "market-garden": 0.6, "vineyard": 0.2, "terrace": 0.3}},
       "label": "Al-Andalus · médina ibérique à patios",
       "recipes": [
         {
@@ -136240,6 +136294,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "italian-comune": {
+      "landuse": {"family": "mediterranean", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.55, "closes": 0.25, "contour-terraces": 0.15, "open-strips": 0.05}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"olive": 0.5, "vineyard": 0.45, "market-garden": 0.35, "terrace": 0.4, "huerta": 0.2, "summer-pasture": 0.8}},
       "label": "Italie · commune à piazza et tours",
       "recipes": [
         {
@@ -136355,6 +136410,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "flemish-cloth-town": {
+      "landuse": {"family": "lowland", "model": "arable", "fieldSystems": {"closes": 0.45, "open-strips": 0.35, "irregular-blocks": 0.2}, "strip": {"width": [9, 18], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 0.6, "hay-meadow": 0.8, "paddock": 0.8}},
       "label": "Flandre · ville drapière à beffroi",
       "districts": {
         "unit": "paroisse",
@@ -136475,6 +136531,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "rynek-town": {
+      "landuse": {"family": "open-field", "model": "mixed", "fieldSystems": {"open-strips": 0.72, "closes": 0.2, "irregular-blocks": 0.08}, "strip": {"width": [11, 22], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "common", "special": {"vineyard": 0.12, "market-garden": 0.3, "hay-meadow": 0.5, "summer-pasture": 0.3}},
       "label": "Europe centrale · ville à rynek",
       "districts": {
         "unit": "paroisse",
@@ -136595,6 +136652,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "slavic-gord": {
+      "landuse": {"family": "slavic-strips", "model": "mixed", "fieldSystems": {"open-strips": 0.8, "irregular-blocks": 0.15, "closes": 0.05}, "strip": {"width": [7, 15], "length": [360, 520]}, "enclosure": "fence", "orientation": "road", "grazing": "common", "special": {"market-garden": 0.25, "hay-meadow": 0.7, "summer-pasture": 0.2}},
       "label": "Slaves · gród palissadé et podgrodzie",
       "recipes": [
         {
@@ -136709,6 +136767,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "caucasian-highland": {
+      "landuse": {"family": "mediterranean", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.55, "closes": 0.25, "contour-terraces": 0.15, "open-strips": 0.05}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"vineyard": 0.6, "terrace": 0.6, "summer-pasture": 1.0, "olive": 0.0}},
       "label": "Caucase · bourg fortifié géorgien et arménien",
       "recipes": [
         {
@@ -136824,6 +136883,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "ethiopian-highland": {
+      "landuse": {"family": "highland", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.5, "contour-terraces": 0.35, "open-strips": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"terrace": 0.6, "summer-pasture": 1.0, "hay-meadow": 0.6}},
       "label": "Éthiopie · cité d’altitude (Aksum, Lalibela)",
       "recipes": [
         {
@@ -136953,6 +137013,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "great-zimbabwe": {
+      "landuse": {"family": "cattle", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.8, "none": 0.2}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "fence", "orientation": "road", "grazing": "common", "special": {"swidden": 0.2, "paddock": 1.0}},
       "label": "Zimbabwe · enclos de pierre sèche",
       "recipes": [
         {
@@ -137064,6 +137125,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "hausa-kano": {
+      "landuse": {"family": "sahel", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.85, "closes": 0.15}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "fence", "orientation": "road", "grazing": "transhumant", "special": {"market-garden": 0.3, "swidden": 0.4, "palm-garden": 0.2}},
       "label": "Hausa · cité-État à enceinte de terre (Kano)",
       "recipes": [
         {
@@ -137179,6 +137241,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "hadhrami-tower": {
+      "landuse": {"family": "irrigated", "model": "horticultural", "fieldSystems": {"grid": 0.45, "irregular-blocks": 0.45, "closes": 0.1}, "strip": {"width": [8, 16], "length": [180, 260]}, "enclosure": "wall", "orientation": "road", "grazing": "common", "special": {"palm-garden": 0.6, "huerta": 0.6, "market-garden": 0.7, "olive": 0.25, "vineyard": 0.1}},
       "label": "Hadramaout · cité verticale de maisons-tours (Shibam)",
       "recipes": [
         {
@@ -137266,6 +137329,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "rajput-fort": {
+      "landuse": {"family": "indian", "model": "pastoral", "fieldSystems": {"irregular-blocks": 0.8, "closes": 0.2}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "transhumant", "special": {"market-garden": 0.3, "huerta": 0.2}},
       "label": "Rajputana · ville au pied du fort (Jaisalmer, Amber)",
       "recipes": [
         {
@@ -137381,6 +137445,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "dravidian-temple": {
+      "landuse": {"family": "indian", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.55, "paddy-cascade": 0.3, "closes": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {"paddy": 0.6, "market-garden": 0.5, "palm-garden": 0.3}},
       "label": "Inde du Sud · ville-temple à rues concentriques (Madurai)",
       "recipes": [
         {
@@ -137491,6 +137556,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "bagan": {
+      "landuse": {"family": "rice", "model": "arable", "fieldSystems": {"paddy-cascade": 0.45, "irregular-blocks": 0.5, "contour-terraces": 0.05}, "strip": {"width": [8, 16], "length": [120, 200]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"paddy": 0.8, "palm-garden": 0.6, "market-garden": 0.4}},
       "label": "Birmanie · cité royale de Pagan",
       "recipes": [
         {
@@ -137605,6 +137671,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "vietnamese-citadel": {
+      "landuse": {"family": "rice", "model": "arable", "fieldSystems": {"paddy-cascade": 0.65, "irregular-blocks": 0.25, "contour-terraces": 0.1}, "strip": {"width": [8, 16], "length": [120, 200]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"paddy": 1.0, "terrace": 0.5, "market-garden": 0.5, "swidden": 0.2, "palm-garden": 0.3}},
       "shanty": "riverbank",
       "label": "Viêt · citadelle et quartier marchand (Thăng Long)",
       "recipes": [
@@ -137720,6 +137787,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "tibetan-monastery": {
+      "landuse": {"family": "terraces", "model": "pastoral", "fieldSystems": {"irregular-blocks": 0.5, "contour-terraces": 0.3, "none": 0.2}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"summer-pasture": 1.0, "terrace": 0.4}},
       "sitePrefs": {
         "mountainFace": 1,
         "spur": 3,
@@ -137836,6 +137904,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "mongol-ordu": {
+      "landuse": {"family": "steppe", "model": "pastoral", "fieldSystems": {"none": 0.85, "irregular-blocks": 0.15}, "strip": {"width": [14, 28], "length": [305, 345]}, "enclosure": "none", "orientation": "river", "grazing": "transhumant", "special": {"summer-pasture": 1.0, "common-grazing": 1.0}},
       "label": "Mongols · ordu, camp princier de yourtes",
       "recipes": [
         {
@@ -137996,6 +138065,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "maori-pa": {
+      "landuse": {"family": "eastern-woodland", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.85, "closes": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "stall", "special": {"market-garden": 0.8, "swidden": 0.3}},
       "label": "Māori · pā fortifié en terrasses",
       "recipes": [
         {
@@ -138084,6 +138154,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "pnw-plank-village": {
+      "landuse": {"family": "foraging", "model": "foraging", "fieldSystems": {"none": 0.8, "irregular-blocks": 0.2}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {"market-garden": 0.3, "reed": 0.5}},
       "label": "Côte Nord-Ouest · village de maisons de planches",
       "recipes": [
         {
@@ -138173,6 +138244,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "inuit-camp": {
+      "landuse": {"family": "foraging", "model": "foraging", "fieldSystems": {"none": 0.8, "irregular-blocks": 0.2}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {"market-garden": 0.3, "reed": 0.5}},
       "label": "Arctique · camp inuit d’hiver",
       "recipes": [
         {
@@ -138262,6 +138334,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "siberian-camp": {
+      "landuse": {"family": "steppe", "model": "foraging", "fieldSystems": {"none": 0.85, "irregular-blocks": 0.15}, "strip": {"width": [14, 28], "length": [305, 345]}, "enclosure": "none", "orientation": "river", "grazing": "transhumant", "special": {"summer-pasture": 1.0, "common-grazing": 1.0}},
       "label": "Sibérie · campement de chums des éleveurs de rennes",
       "recipes": [
         {
@@ -138351,6 +138424,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "guarani-village": {
+      "landuse": {"family": "milpa", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.6, "closes": 0.25, "contour-terraces": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"swidden": 0.9, "market-garden": 0.5, "terrace": 0.3}},
       "label": "Guaraní · village de grandes maisons (tekoha)",
       "recipes": [
         {
@@ -138439,6 +138513,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "budj-bim": {
+      "landuse": {"family": "foraging", "model": "foraging", "fieldSystems": {"none": 0.8, "irregular-blocks": 0.2}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {"market-garden": 0.3, "reed": 0.5}},
       "label": "Australie · village de pierre du Budj Bim",
       "recipes": [
         {
@@ -138528,6 +138603,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "lizardfolk-swamp": {
+      "landuse": {"family": "wetland", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.5, "paddy-cascade": 0.3, "closes": 0.2}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "none", "orientation": "river", "grazing": "stall", "special": {"reed": 1.0, "paddy": 0.5, "market-garden": 0.6}},
       "sitePrefs": {
         "lakeshore": 5,
         "bridge": 2,
@@ -138646,6 +138722,7 @@
       "scope": "Fantasy settlement built on the cited real morphologies; numerical ranges are artistic."
     },
     "merfolk-tidal": {
+      "landuse": {"family": "foraging", "model": "foraging", "fieldSystems": {"none": 0.8, "irregular-blocks": 0.2}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {"reed": 1.0}},
       "sitePrefs": {
         "harbor": 5,
         "island": 3,
@@ -138764,6 +138841,7 @@
       "scope": "Fantasy settlement built on the cited real morphologies; numerical ranges are artistic."
     },
     "giant-hold": {
+      "landuse": {"family": "highland", "model": "pastoral", "fieldSystems": {"irregular-blocks": 0.5, "none": 0.5}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"terrace": 0.6, "summer-pasture": 1.0, "hay-meadow": 0.6}},
       "label": "Géants · bourg mégalithique",
       "recipes": [
         {
@@ -138875,6 +138953,7 @@
       "scope": "Fantasy settlement built on the cited real morphologies; numerical ranges are artistic."
     },
     "goblin-warren": {
+      "landuse": {"family": "cave", "model": "pastoral", "fieldSystems": {"irregular-blocks": 0.7, "none": 0.3}, "strip": {"width": [6, 12], "length": [90, 160]}, "enclosure": "fence", "orientation": "road", "grazing": "common", "special": {"fungal-grove": 1.0, "lichen-grazing": 1.0, "cave-fishpond": 0.6}},
       "shanty": "scrap",
       "label": "Gobelins · terrier à flanc de colline",
       "recipes": [
@@ -138987,6 +139066,7 @@
       "scope": "Fantasy settlement built on the cited real morphologies; numerical ranges are artistic."
     },
     "american-grid": {
+      "landuse": {"family": "grid-modern", "model": "arable", "fieldSystems": {"grid": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [18, 36], "length": [380, 520]}, "enclosure": "fence", "orientation": "cardinal", "grazing": "fenced", "special": {"market-garden": 0.3, "paddock": 0.8}},
       "label": "Modern · American grid city (Chicago, Manhattan)",
       "recipes": [
         {
@@ -139101,6 +139181,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "industrial-victorian": {
+      "landuse": {"family": "bocage", "model": "mixed", "fieldSystems": {"bocage": 0.6, "closes": 0.25, "open-strips": 0.15}, "strip": {"width": [10, 18], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "fenced", "special": {"vineyard": 0.05, "market-garden": 0.25, "hay-meadow": 0.6, "paddock": 1.0}},
       "label": "Modern · Industrial Victorian city (Manchester, Liverpool)",
       "recipes": [
         {
@@ -139211,6 +139292,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "haussmannian": {
+      "landuse": {"family": "open-field", "model": "mixed", "fieldSystems": {"open-strips": 0.72, "closes": 0.2, "irregular-blocks": 0.08}, "strip": {"width": [11, 22], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "common", "special": {"vineyard": 0.12, "market-garden": 0.3, "hay-meadow": 0.5, "summer-pasture": 0.3}},
       "label": "Modern · Haussmannian boulevard city (Paris)",
       "recipes": [
         {
@@ -139321,6 +139403,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "belle-epoque": {
+      "landuse": {"family": "open-field", "model": "mixed", "fieldSystems": {"open-strips": 0.72, "closes": 0.2, "irregular-blocks": 0.08}, "strip": {"width": [11, 22], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "common", "special": {"vineyard": 0.12, "market-garden": 0.3, "hay-meadow": 0.5, "summer-pasture": 0.3}},
       "label": "Modern · Belle Époque capital (Vienna, Budapest)",
       "recipes": [
         {
@@ -139431,6 +139514,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "mediterranean-modern": {
+      "landuse": {"family": "mediterranean", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.55, "closes": 0.25, "contour-terraces": 0.15, "open-strips": 0.05}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"olive": 0.5, "vineyard": 0.45, "market-garden": 0.35, "terrace": 0.4, "huerta": 0.2, "summer-pasture": 0.8}},
       "label": "Modern · Mediterranean modern city (Barcelona, Naples)",
       "recipes": [
         {
@@ -139541,6 +139625,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "garden-city": {
+      "landuse": {"family": "bocage", "model": "mixed", "fieldSystems": {"bocage": 0.6, "closes": 0.25, "open-strips": 0.15}, "strip": {"width": [10, 18], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "fenced", "special": {"vineyard": 0.05, "market-garden": 0.25, "hay-meadow": 0.6, "paddock": 1.0}},
       "label": "Modern · Garden city (Letchworth, Welwyn)",
       "recipes": [
         {
@@ -139651,6 +139736,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "art-deco-metropolis": {
+      "landuse": {"family": "grid-modern", "model": "arable", "fieldSystems": {"grid": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [18, 36], "length": [380, 520]}, "enclosure": "fence", "orientation": "cardinal", "grazing": "fenced", "special": {"market-garden": 0.3, "paddock": 0.8}},
       "label": "Modern · Art Deco metropolis (New York, Miami)",
       "recipes": [
         {
@@ -139761,6 +139847,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "modernist-functionalist": {
+      "landuse": {"family": "collective", "model": "arable", "fieldSystems": {"irregular-blocks": 0.85, "open-strips": 0.15}, "strip": {"width": [20, 40], "length": [420, 600]}, "enclosure": "none", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 0.3, "hay-meadow": 0.5}},
       "label": "Modern · Modernist functional city (Brasília, Chandigarh)",
       "recipes": [
         {
@@ -139871,6 +139958,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "soviet-socialist": {
+      "landuse": {"family": "collective", "model": "arable", "fieldSystems": {"irregular-blocks": 0.85, "open-strips": 0.15}, "strip": {"width": [20, 40], "length": [420, 600]}, "enclosure": "none", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 0.3, "hay-meadow": 0.5}},
       "label": "Modern · Soviet socialist city (Moscow, Minsk)",
       "recipes": [
         {
@@ -139981,6 +140069,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "american-suburbia": {
+      "landuse": {"family": "enclosed-modern", "model": "mixed", "fieldSystems": {"grid": 0.5, "closes": 0.3, "irregular-blocks": 0.2}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "fence", "orientation": "cardinal", "grazing": "fenced", "special": {"market-garden": 0.5, "hay-meadow": 0.6, "paddock": 0.8, "vineyard": 0.05}},
       "label": "Modern · American suburbia (Los Angeles, Phoenix)",
       "recipes": [
         {
@@ -140091,6 +140180,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "european-contemporary": {
+      "landuse": {"family": "enclosed-modern", "model": "mixed", "fieldSystems": {"closes": 0.55, "irregular-blocks": 0.35, "open-strips": 0.1}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 0.5, "hay-meadow": 0.6, "paddock": 0.8, "vineyard": 0.05}},
       "label": "Modern · European contemporary city (Copenhagen, Amsterdam)",
       "recipes": [
         {
@@ -140201,6 +140291,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "global-high-rise": {
+      "landuse": {"family": "large-blocks", "model": "arable", "fieldSystems": {"irregular-blocks": 0.65, "closes": 0.25, "grid": 0.1}, "strip": {"width": [16, 32], "length": [360, 480]}, "enclosure": "none", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 0.4, "vineyard": 0.1, "paddock": 0.6}},
       "label": "Modern · Global high-rise city (Hong Kong, Shenzhen)",
       "recipes": [
         {
@@ -140311,6 +140402,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "gulf-contemporary": {
+      "landuse": {"family": "irrigated", "model": "horticultural", "fieldSystems": {"grid": 0.45, "irregular-blocks": 0.45, "closes": 0.1}, "strip": {"width": [8, 16], "length": [180, 260]}, "enclosure": "wall", "orientation": "road", "grazing": "common", "special": {"palm-garden": 0.6, "huerta": 0.6, "market-garden": 0.7, "olive": 0.25, "vineyard": 0.1}},
       "label": "Modern · Gulf city (Dubai, Doha)",
       "recipes": [
         {
@@ -140421,6 +140513,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "informal-urban-expansion": {
+      "landuse": {"family": "smallholding", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.7, "closes": 0.3}, "strip": {"width": [6, 12], "length": [80, 140]}, "enclosure": "fence", "orientation": "road", "grazing": "stall", "special": {"market-garden": 1.0}},
       "label": "Modern · Informal urban expansion (Lagos, Lima)",
       "recipes": [
         {
@@ -140531,6 +140624,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "eco-city": {
+      "landuse": {"family": "enclosed-modern", "model": "horticultural", "fieldSystems": {"closes": 0.55, "irregular-blocks": 0.35, "open-strips": 0.1}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 1.0, "hay-meadow": 0.6, "paddock": 0.5, "vineyard": 0.1}},
       "label": "Modern · Eco-city (sustainable district)",
       "recipes": [
         {
@@ -140641,6 +140735,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "japanese-contemporary": {
+      "landuse": {"family": "rice", "model": "arable", "fieldSystems": {"paddy-cascade": 0.65, "irregular-blocks": 0.25, "contour-terraces": 0.1}, "strip": {"width": [8, 16], "length": [120, 200]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"paddy": 1.0, "terrace": 0.5, "market-garden": 0.5, "swidden": 0.2, "palm-garden": 0.3}},
       "label": "Modern · Japanese contemporary city (Tokyo, Osaka)",
       "recipes": [
         {
@@ -140751,6 +140846,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "chinese-megacity": {
+      "landuse": {"family": "north-china", "model": "arable", "fieldSystems": {"grid": 0.4, "open-strips": 0.35, "paddy-cascade": 0.25}, "strip": {"width": [8, 16], "length": [220, 320]}, "enclosure": "none", "orientation": "cardinal", "grazing": "stall", "special": {"paddy": 0.6, "terrace": 0.3, "market-garden": 0.7}},
       "label": "Modern · Chinese megacity (Shanghai, Guangzhou)",
       "recipes": [
         {
@@ -140861,6 +140957,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "korean-high-rise": {
+      "landuse": {"family": "rice", "model": "arable", "fieldSystems": {"paddy-cascade": 0.65, "irregular-blocks": 0.25, "contour-terraces": 0.1}, "strip": {"width": [8, 16], "length": [120, 200]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"paddy": 1.0, "terrace": 0.5, "market-garden": 0.5, "swidden": 0.2, "palm-garden": 0.3}},
       "label": "Modern · Korean high-rise city (Seoul, Busan)",
       "recipes": [
         {
@@ -140971,6 +141068,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "southeast-asian-tropical": {
+      "landuse": {"family": "rice", "model": "arable", "fieldSystems": {"paddy-cascade": 0.65, "irregular-blocks": 0.25, "contour-terraces": 0.1}, "strip": {"width": [8, 16], "length": [120, 200]}, "enclosure": "none", "orientation": "slope", "grazing": "stall", "special": {"paddy": 1.0, "terrace": 0.5, "market-garden": 0.5, "swidden": 0.2, "palm-garden": 0.3}},
       "label": "Modern · Southeast Asian tropical city (Bangkok, Ho Chi Minh City)",
       "recipes": [
         {
@@ -141099,6 +141197,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "south-asian-metropolis": {
+      "landuse": {"family": "indian", "model": "mixed", "fieldSystems": {"irregular-blocks": 0.55, "paddy-cascade": 0.3, "closes": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "common", "special": {"paddy": 0.6, "market-garden": 0.5, "palm-garden": 0.3}},
       "label": "Modern · South Asian metropolis (Mumbai, Delhi)",
       "recipes": [
         {
@@ -141209,6 +141308,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "latin-american-grid": {
+      "landuse": {"family": "grid-modern", "model": "arable", "fieldSystems": {"grid": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [18, 36], "length": [380, 520]}, "enclosure": "fence", "orientation": "cardinal", "grazing": "fenced", "special": {"market-garden": 0.3, "paddock": 0.8}},
       "label": "Modern · Latin American grid city (Buenos Aires, Mexico City)",
       "recipes": [
         {
@@ -141319,6 +141419,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "latin-american-hillside": {
+      "landuse": {"family": "highland", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.5, "contour-terraces": 0.35, "open-strips": 0.15}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "wall", "orientation": "slope", "grazing": "transhumant", "special": {"terrace": 0.6, "market-garden": 0.8}},
       "label": "Modern · Latin American hillside city (Rio, Medellín)",
       "recipes": [
         {
@@ -141429,6 +141530,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "north-african-contemporary": {
+      "landuse": {"family": "irrigated", "model": "horticultural", "fieldSystems": {"grid": 0.45, "irregular-blocks": 0.45, "closes": 0.1}, "strip": {"width": [8, 16], "length": [180, 260]}, "enclosure": "wall", "orientation": "road", "grazing": "common", "special": {"palm-garden": 0.6, "huerta": 0.6, "market-garden": 0.7, "olive": 0.25, "vineyard": 0.1}},
       "label": "Modern · North African contemporary city (Casablanca, Tunis)",
       "recipes": [
         {
@@ -141539,6 +141641,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "sub-saharan-african-metropolis": {
+      "landuse": {"family": "african-hoe", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.8, "closes": 0.2}, "strip": {"width": [10, 20], "length": [305, 345]}, "enclosure": "none", "orientation": "slope", "grazing": "common", "special": {"swidden": 0.7, "market-garden": 0.5, "palm-garden": 0.3}},
       "label": "Modern · Sub-Saharan African metropolis (Dakar, Accra)",
       "recipes": [
         {
@@ -141666,6 +141769,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "middle-eastern-contemporary": {
+      "landuse": {"family": "irrigated", "model": "horticultural", "fieldSystems": {"grid": 0.45, "irregular-blocks": 0.45, "closes": 0.1}, "strip": {"width": [8, 16], "length": [180, 260]}, "enclosure": "wall", "orientation": "road", "grazing": "common", "special": {"palm-garden": 0.6, "huerta": 0.6, "market-garden": 0.7, "olive": 0.25, "vineyard": 0.1}},
       "label": "Modern · Middle Eastern contemporary city (Amman, Beirut)",
       "recipes": [
         {
@@ -141776,6 +141880,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "australian-suburban": {
+      "landuse": {"family": "grid-modern", "model": "pastoral", "fieldSystems": {"grid": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [18, 36], "length": [380, 520]}, "enclosure": "fence", "orientation": "cardinal", "grazing": "fenced", "special": {"paddock": 1.0, "vineyard": 0.15, "market-garden": 0.2}},
       "label": "Modern · Australian suburban city (Perth, Brisbane)",
       "recipes": [
         {
@@ -141886,6 +141991,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "post-socialist-european": {
+      "landuse": {"family": "slavic-strips", "model": "mixed", "fieldSystems": {"open-strips": 0.8, "irregular-blocks": 0.15, "closes": 0.05}, "strip": {"width": [7, 15], "length": [360, 520]}, "enclosure": "fence", "orientation": "road", "grazing": "common", "special": {"market-garden": 0.25, "hay-meadow": 0.7, "summer-pasture": 0.2}},
       "label": "Modern · Post-socialist European city (Warsaw, Bucharest)",
       "recipes": [
         {
@@ -141996,6 +142102,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "cyberpunk": {
+      "landuse": {"family": "grid-modern", "model": "arable", "fieldSystems": {"grid": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [18, 36], "length": [380, 520]}, "enclosure": "fence", "orientation": "cardinal", "grazing": "fenced", "special": {"market-garden": 0.3, "paddock": 0.8}},
       "label": "Futuristic · Cyberpunk megacity",
       "recipes": [
         {
@@ -142106,6 +142213,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "solarpunk": {
+      "landuse": {"family": "enclosed-modern", "model": "horticultural", "fieldSystems": {"closes": 0.55, "irregular-blocks": 0.35, "open-strips": 0.1}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 1.0, "vineyard": 0.15, "paddock": 0.4}},
       "label": "Futuristic · Solarpunk garden city",
       "recipes": [
         {
@@ -142216,6 +142324,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "dieselpunk": {
+      "landuse": {"family": "open-field", "model": "mixed", "fieldSystems": {"open-strips": 0.72, "closes": 0.2, "irregular-blocks": 0.08}, "strip": {"width": [11, 22], "length": [305, 345]}, "enclosure": "hedge", "orientation": "road", "grazing": "common", "special": {"vineyard": 0.12, "market-garden": 0.3, "hay-meadow": 0.5, "summer-pasture": 0.3}},
       "label": "Futuristic · Dieselpunk industrial metropolis",
       "recipes": [
         {
@@ -142326,6 +142435,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "dystopian-brutalism": {
+      "landuse": {"family": "collective", "model": "arable", "fieldSystems": {"irregular-blocks": 0.85, "open-strips": 0.15}, "strip": {"width": [20, 40], "length": [420, 600]}, "enclosure": "none", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 0.3, "hay-meadow": 0.5}},
       "label": "Futuristic · Dystopian brutalist city",
       "recipes": [
         {
@@ -142436,6 +142546,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "atompunk-retrofuturist": {
+      "landuse": {"family": "grid-modern", "model": "arable", "fieldSystems": {"grid": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [18, 36], "length": [380, 520]}, "enclosure": "fence", "orientation": "cardinal", "grazing": "fenced", "special": {"market-garden": 0.3, "paddock": 0.8}},
       "label": "Futuristic · Atompunk retrofuturist city",
       "recipes": [
         {
@@ -142546,6 +142657,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "post-apocalyptic-ruins": {
+      "landuse": {"family": "smallholding", "model": "pastoral", "fieldSystems": {"irregular-blocks": 0.6, "none": 0.4}, "strip": {"width": [6, 12], "length": [80, 140]}, "enclosure": "fence", "orientation": "road", "grazing": "stall", "special": {"market-garden": 1.0}},
       "label": "Futuristic · Post-apocalyptic ruins",
       "recipes": [
         {
@@ -142656,6 +142768,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "corporate-arcology": {
+      "landuse": {"family": "grid-modern", "model": "arable", "fieldSystems": {"grid": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [18, 36], "length": [380, 520]}, "enclosure": "fence", "orientation": "cardinal", "grazing": "fenced", "special": {"market-garden": 0.3, "paddock": 0.8}},
       "label": "Futuristic · Corporate arcology",
       "recipes": [
         {
@@ -142766,6 +142879,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "futuristic-space-colony": {
+      "landuse": {"family": "grid-modern", "model": "horticultural", "fieldSystems": {"grid": 0.7, "irregular-blocks": 0.3}, "strip": {"width": [18, 36], "length": [380, 520]}, "enclosure": "fence", "orientation": "cardinal", "grazing": "fenced", "special": {"market-garden": 1.0}},
       "label": "Futuristic · Space colony",
       "recipes": [
         {
@@ -142876,6 +142990,7 @@
       "scope": "Settlement patterns only; numerical ranges are artistic, not measured reconstructions."
     },
     "biopunk-organic-city": {
+      "landuse": {"family": "enclosed-modern", "model": "horticultural", "fieldSystems": {"irregular-blocks": 0.7, "closes": 0.3}, "strip": {"width": [12, 24], "length": [305, 345]}, "enclosure": "none", "orientation": "road", "grazing": "fenced", "special": {"market-garden": 1.0, "swidden": 0.2}},
       "label": "Alien · Biopunk organic city",
       "recipes": [
         {

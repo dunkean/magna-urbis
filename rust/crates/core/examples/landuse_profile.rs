@@ -1,6 +1,7 @@
 //! Replays captured /landuse request bodies (u32 header length, header JSON, planes) from a folder, prints the wall time
 //! and the `ms.*` stats of each, and writes each reply beside it as `<name>.<tag>.out` for before/after comparisons.
 //!   cargo run --release -p magna-urbis-core --example landuse_profile -- <folder> <tag> [repeats]
+//! With LANDUSE_OPTIONS set, its text is added to the request options (e.g. '"landuseDiversity":false').
 use std::{fs, time::Instant};
 fn ring_area(v: &serde_json::Value) -> f64 {
     let pts: Vec<(f64, f64)> = v.as_array().map(|a| a.iter().map(|q| if let Some(o) = q.as_object() { (o["x"].as_f64().unwrap(), o["y"].as_f64().unwrap()) } else { (q[0].as_f64().unwrap(), q[1].as_f64().unwrap()) }).collect()).unwrap_or_default();
@@ -52,6 +53,12 @@ fn main() {
         let b = fs::read(&path).unwrap();
         let n = u32::from_le_bytes(b[..4].try_into().unwrap()) as usize;
         let header = std::str::from_utf8(&b[4..4 + n]).unwrap();
+        // LANDUSE_OPTIONS='"landuseDiversity":false' adds members to the request options, the rest of the header unchanged.
+        let header = match std::env::var("LANDUSE_OPTIONS") {
+            Ok(extra) => header.replacen("\"options\":{", &format!("\"options\":{{{extra},"), 1),
+            Err(_) => header.to_string(),
+        };
+        let header = header.as_str();
         let planes = &b[4 + n..];
         let op = serde_json::from_str::<serde_json::Value>(header).ok().and_then(|v| v["operation"].as_str().map(String::from)).unwrap_or_default();
         for r in 0..repeats {

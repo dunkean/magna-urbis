@@ -34,6 +34,27 @@ pub struct Furlong {
     pub strips: Vec<Polygon>,
     pub strip_w: f64,
     pub parcel: bool,
+    /// Strip width range (m) `cut_strips` draws from.
+    pub strip_range: (f64, f64),
+    /// Class of the parcel when not a field or a close (terrace, paddy: `classes.json`), set by the field system.
+    pub kind: Option<&'static str>,
+    /// Boundary set by the field system (hedge, wall, fence, none), instead of the plan's.
+    pub enclosure: Option<&'static str>,
+}
+/// Field system dimensions (`farming.json` `fieldSystems`, culture `strip`): parcel scale, furlong length and strip
+/// width. The default is the generic countryside.
+#[derive(Clone, Copy)]
+pub struct Shape {
+    /// Parcel size relative to the default.
+    pub scale: f64,
+    /// Furlong length of open strips relative to the default (305–345 m).
+    pub length: f64,
+    pub strip_w: (f64, f64),
+}
+impl Default for Shape {
+    fn default() -> Self {
+        Self { scale: 1.0, length: 1.0, strip_w: (11.0, 22.0) }
+    }
 }
 #[derive(Default)]
 pub struct Net {
@@ -51,6 +72,7 @@ pub struct Context<'a> {
     pub access: bool,
     pub min_area: Option<f64>,
     pub strips_at: Option<&'a dyn Fn(Point) -> bool>,
+    pub shape: Shape,
 }
 pub fn extents(a: &[Point], ca: f64, sa: f64) -> (f64, f64, f64, f64) {
     let mut b = Box2 {
@@ -521,22 +543,25 @@ pub(super) fn partition_with_boundaries(
             let a = region_area(&r);
             let (c, l, w, fill) = cutter.dims(&r, rot);
             let slope = (ctx.slope)(c.x, c.y);
-            let lm = if cutter.natural {
-                rng.range(130.0, 290.0) * (1.0 + 0.8 * (slope / 0.12).clamp(0.0, 1.0))
-            } else if regular {
-                rng.range(150.0, 240.0)
-            } else if closed {
-                rng.range(110.0, 190.0)
-            } else {
-                rng.range(305.0, 345.0)
-            };
-            let wm = if cutter.natural {
-                rng.range(90.0, 210.0) / (1.0 + (slope / 0.1).clamp(0.0, 1.0))
-            } else if closed {
-                rng.range(100.0, 170.0)
-            } else {
-                rng.range(130.0, 250.0)
-            };
+            let shape = ctx.shape;
+            let lm = shape.scale
+                * if cutter.natural {
+                    rng.range(130.0, 290.0) * (1.0 + 0.8 * (slope / 0.12).clamp(0.0, 1.0)) * shape.length
+                } else if regular {
+                    rng.range(150.0, 240.0) * shape.length
+                } else if closed {
+                    rng.range(110.0, 190.0)
+                } else {
+                    rng.range(305.0, 345.0) * shape.length
+                };
+            let wm = shape.scale
+                * if cutter.natural {
+                    rng.range(90.0, 210.0) / (1.0 + (slope / 0.1).clamp(0.0, 1.0))
+                } else if closed {
+                    rng.range(100.0, 170.0)
+                } else {
+                    rng.range(130.0, 250.0)
+                };
             let bent = !closed && fill < 0.6 && l > 270.0;
             let long = regular
                 && l > 75.0
@@ -547,13 +572,15 @@ pub(super) fn partition_with_boundaries(
                 };
             let across = long || bent || l > lm && (l / lm >= w / wm || w <= wm);
             let along = !across && w > wm;
-            let min = if regular {
-                2.2 * ctx.min_area.unwrap_or(1000.0)
-            } else if closed {
-                5000.0
-            } else {
-                14000.0
-            };
+            let min = ctx.shape.scale
+                * ctx.shape.scale
+                * if regular {
+                    2.2 * ctx.min_area.unwrap_or(1000.0)
+                } else if closed {
+                    5000.0
+                } else {
+                    14000.0
+                };
             if a < min || depth > 14 || !across && !along {
                 leaves.push((r, rot, row_angle));
                 continue;
@@ -640,6 +667,9 @@ pub(super) fn partition_with_boundaries(
             strips: vec![],
             strip_w: 0.0,
             parcel: regular,
+            strip_range: ctx.shape.strip_w,
+            kind: None,
+            enclosure: None,
         };
         if !regular && !closed {
             cut_strips(&mut fl, rng, ctx.strips_at);
@@ -652,7 +682,7 @@ pub fn cut_strips(fl: &mut Furlong, rng: &mut impl FieldRandom, strips_at: Optio
     let (ca, sa) = (fl.row_angle.cos(), fl.row_angle.sin());
     let (u0, u1, v0, v1) = extents(&fl.region.outer, ca, sa);
     let a = region_area(&fl.region);
-    let ws = rng.range(11.0, 22.0);
+    let ws = rng.range(fl.strip_range.0, fl.strip_range.1);
     fl.strip_w = ws;
     let l = u1 - u0;
     let slabs = ((v1 - v0) / ws).ceil();
@@ -993,6 +1023,9 @@ mod tests {
             strips: vec![],
             strip_w: 0.0,
             parcel: true,
+            strip_range: (11.0, 22.0),
+            kind: None,
+            enclosure: None,
         }
     }
 
@@ -1082,6 +1115,7 @@ mod tests {
             access: false,
             min_area: None,
             strips_at: None,
+            shape: Shape::default(),
         };
         let cutter = Cutter {
             edges: &Default::default(),
@@ -1121,6 +1155,7 @@ mod tests {
             access: false,
             min_area: None,
             strips_at: None,
+            shape: Shape::default(),
         };
         let r = piece(rect(0.0, 0.0, 360.0, 200.0, 0.0));
         let mut field = furlong(r.clone());

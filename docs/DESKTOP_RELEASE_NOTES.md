@@ -1,5 +1,11 @@
 ## Alpha 0.3.18
 
+- Countryside varies by culture: open strips, closes, bocage, irregular blocks, grids and terraced plots mix by region, with each culture's strip width, boundaries and field orientation.
+
+- Livestock grazing: paddocks around farms, common grazing, summer pastures on high ground and hay meadows, scaled by each culture's farming model (pastoral cultures till little).
+
+- Vineyards, olive groves and market gardens appear where the culture and climate suit them (drawn as orchards and gardens for now).
+
 - The top bar fits narrower windows: below 1440 px the version tag and the Settings label give way to their icons, below 1280 px the app download link becomes an icon, and between 721 and 1023 px the project actions take a second row. On phones the More actions button is no longer cut off.
 
 - Quarter and block density multipliers move in 0.05 steps, so values such as 0.8 or the neutral 1 are kept exactly (they used to snap to 0.74 or 1.06). Share codes made before this change may decode differently.

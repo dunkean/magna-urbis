@@ -1,0 +1,42 @@
+{
+  "about": "What the land can carry, per biome and climate family (docs/LANDUSE_BY_BIOME_CULTURE_DESIGN.md), read by landuse/profile.rs. zones: the special classes a climate zone (options.climate, else the biome) allows, as a multiplier of the culture weight; absent = not allowed. Class names are ids of classes.json.",
+  "default": "temperate",
+  "holdingHa": 12,
+  "shortSeason": { "holdingHa": 6, "words": ["nordic", "taiga", "tundra", "boreal", "arctic", "alpine", "snow", "ice"] },
+  "climateOrder": ["desert", "steppe", "cold", "temperate"],
+  "climateNames": { "desert": "desert", "arid": "desert", "steppe": "steppe", "savanna": "steppe", "cold": "cold", "continental": "cold", "nordic": "cold", "alpine": "cold", "arctic": "cold" },
+  "climates": {
+    "temperate": { "aspect": 0.025, "cropPreference": 0.3, "steepClass": "forest", "slopeWood": true, "openWoods": true, "rainfedOrchards": true, "closeBias": 0.0, "irrigatedOnly": false },
+    "desert": { "aspect": -0.035, "cropPreference": 0.3, "steepClass": "commons", "slopeWood": false, "openWoods": false, "rainfedOrchards": true, "closeBias": 0.0, "irrigatedOnly": true, "dryPastureSoil": 0.22 },
+    "steppe": { "aspect": -0.035, "cropPreference": 0.46, "steepClass": "commons", "slopeWood": false, "openWoods": false, "rainfedOrchards": false, "closeBias": 0.13, "irrigatedOnly": false },
+    "cold": { "aspect": 0.06, "cropPreference": 0.52, "steepClass": "commons", "slopeWood": false, "openWoods": false, "rainfedOrchards": true, "closeBias": 0.0, "irrigatedOnly": false }
+  },
+  "biomes": {
+    "temperate": { "verge": "meadow", "naturalWood": { "steepAbove": 0.2, "noiseAbove": 0.16 } },
+    "forest": { "wildWood": true, "verge": "meadow", "vergeFar": "forest", "naturalWood": { "maxSlope": 0.5, "steepAbove": -1.0 } },
+    "tropical": { "wildWood": true, "verge": "meadow", "vergeFar": "forest", "naturalWood": { "maxSlope": 0.5, "steepAbove": -1.0 } },
+    "steppe": { "climate": "steppe", "verge": "pasture", "meadowRiverWidth": 10, "naturalWood": { "noiseAbove": 0.45, "withinWater": 500 } },
+    "desert": { "climate": "desert", "verge": "commons", "meadowRiverWidth": 30 },
+    "tundra": { "climate": "cold", "verge": "commons" },
+    "underdark": { "underground": true, "holdingHa": 4, "verge": "commons", "caveGarden": { "reach": 100, "reachShare": 0.35, "maxSlope": 0.12, "maxWater": 450 } },
+    "underdark-caverns": { "like": "underdark" }
+  },
+  "zones": {
+    "temperate": { "vineyard": 0.6, "market-garden": 1.0, "hay-meadow": 1.0, "paddock": 1.0, "common-grazing": 1.0, "summer-pasture": 0.6 },
+    "mediterranean": { "vineyard": 1.0, "olive": 1.0, "market-garden": 1.0, "terrace": 1.0, "huerta": 0.6, "hay-meadow": 0.4, "paddock": 1.0, "common-grazing": 1.0, "summer-pasture": 1.0 },
+    "continental": { "vineyard": 0.35, "market-garden": 1.0, "hay-meadow": 1.0, "paddock": 1.0, "common-grazing": 1.0, "summer-pasture": 0.6 },
+    "nordic": { "market-garden": 0.4, "hay-meadow": 1.0, "paddock": 1.0, "common-grazing": 1.0, "summer-pasture": 1.0 },
+    "alpine": { "vineyard": 0.2, "market-garden": 0.4, "terrace": 0.5, "hay-meadow": 1.0, "paddock": 1.0, "common-grazing": 1.0, "summer-pasture": 1.0 },
+    "arctic": { "hay-meadow": 0.6, "paddock": 0.6, "common-grazing": 1.0, "summer-pasture": 1.0 },
+    "cold": { "market-garden": 0.4, "hay-meadow": 1.0, "paddock": 1.0, "common-grazing": 1.0, "summer-pasture": 1.0 },
+    "steppe": { "market-garden": 0.3, "paddock": 0.6, "common-grazing": 1.0, "summer-pasture": 1.0 },
+    "desert": { "palm-garden": 1.0, "huerta": 1.0, "market-garden": 1.0, "olive": 0.4, "vineyard": 0.2, "paddock": 0.6, "common-grazing": 1.0 },
+    "arid": { "palm-garden": 1.0, "huerta": 1.0, "market-garden": 1.0, "olive": 0.4, "vineyard": 0.2, "paddock": 0.6, "common-grazing": 1.0 },
+    "savanna": { "swidden": 1.0, "market-garden": 0.6, "paddock": 0.8, "common-grazing": 1.0, "summer-pasture": 0.5 },
+    "tropical": { "paddy": 1.0, "terrace": 1.0, "swidden": 1.0, "palm-garden": 0.6, "market-garden": 1.0, "paddock": 0.6, "common-grazing": 0.6 },
+    "wetland": { "paddy": 1.0, "reed": 1.0, "market-garden": 1.0, "hay-meadow": 1.0, "paddock": 1.0, "common-grazing": 1.0 },
+    "forest": { "swidden": 0.5, "market-garden": 0.6, "hay-meadow": 1.0, "paddock": 1.0, "common-grazing": 1.0, "summer-pasture": 0.5 },
+    "tundra": { "hay-meadow": 0.6, "paddock": 0.6, "common-grazing": 1.0, "summer-pasture": 1.0 },
+    "underdark": { "fungal-grove": 1.0, "lichen-grazing": 1.0, "cave-fishpond": 1.0 }
+  }
+}

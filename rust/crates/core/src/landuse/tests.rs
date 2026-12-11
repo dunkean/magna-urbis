@@ -391,7 +391,10 @@ fn farmland_share_scales_the_cultivated_area() {
 #[test]
 fn temperate_farmland_keeps_orchards() {
     // A temperate village on well-drained loam, 500 m from any river: its orchards are rainfed and ring the village.
-    let out = generate_rural(&rural_study()).unwrap();
+    // The climate table alone: the culture's mix (vineyards, a smaller crop budget) is not what this checks.
+    let mut study = rural_study();
+    study.options["landuseDiversity"] = false.into();
+    let out = generate_rural(&study).unwrap();
     let kind_area = |kind: &str| out.layer.areas.iter().filter(|a| a.kind == kind).map(|a| region_area(&a.region())).sum::<f64>();
     let (orchards, fields) = (kind_area("orchard"), kind_area("field"));
     let farmland = orchards + fields + kind_area("garden");
@@ -791,6 +794,7 @@ fn overlay_sanitizes_degenerate_rings_and_keeps_horticulture_seed() {
         access: true,
         min_area: Some(100.0),
         strips_at: None,
+        shape: fields::Shape::default(),
     };
     let mut net = fields::Net::default();
     for r in actual {
@@ -943,4 +947,40 @@ fn tile_water_halving_matches_tile_by_tile_cuts() {
     for (a, b) in tiled.iter().zip(&expected) {
         assert!((region_area(a) - region_area(b)).abs() < 0.01);
     }
+}
+#[test]
+fn landuse_tables_and_class_contract_agree() {
+    use super::profile::{Biome, Culture, classes, cultures, farming};
+    let contract = classes();
+    for k in KINDS.iter().filter(|k| !k.is_empty()) {
+        assert!(contract.contains_key(*k), "raster kind {k} missing from classes.json");
+    }
+    for (k, c) in contract {
+        if let Some(p) = &c.parent {
+            assert!(contract[p].parent.is_none(), "{k}: parent {p} is not a base class");
+        }
+    }
+    let t = farming();
+    let catalogue: Value = serde_json::from_str(include_str!("../urban/catalogue.json")).unwrap();
+    assert_eq!(cultures().len(), catalogue["cultures"].as_object().unwrap().len(), "every culture has a landuse entry");
+    for (name, f) in cultures() {
+        let c = Culture::of(name);
+        assert!(std::ptr::eq(c.farming, f));
+        assert!(["hedge", "wall", "fence", "none"].contains(&f.enclosure.as_str()), "{name}: enclosure {}", f.enclosure);
+        assert!(!f.field_systems.is_empty() && f.field_systems.keys().all(|s| t.field_systems.contains_key(s)), "{name}: field systems");
+        assert!(f.special.keys().all(|k| contract.contains_key(k)), "{name}: special classes");
+        assert!(f.strip.width[0] > 0.0 && f.strip.width[0] <= f.strip.width[1] && f.strip.length[0] <= f.strip.length[1], "{name}: strip");
+    }
+    for s in t.field_systems.values() {
+        assert!(s.class.as_ref().is_none_or(|k| contract.contains_key(k)));
+    }
+    let zones: Value = serde_json::from_str(include_str!("biomes.json")).unwrap();
+    for (zone, allowed) in zones["zones"].as_object().unwrap() {
+        assert!(allowed.as_object().unwrap().keys().all(|k| contract.contains_key(k)), "zone {zone}");
+    }
+    // The climate tables keep the former branches: desert irrigated, steppe and cold ground commons on steep land.
+    assert!(Biome::of("steppe", "arid").climate.irrigated_only);
+    assert_eq!(Biome::of("forest", "nordic").climate.crop_preference, 0.52);
+    assert_eq!(Biome::of("temperate", "").climate.steep_class, 4);
+    assert!(Biome::of("underdark-caverns", "").underground);
 }

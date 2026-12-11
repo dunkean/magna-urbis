@@ -1,0 +1,29 @@
+{
+  "about": "Land-use class contract between the Rust land-use stage and the web. Each class without its own style entry renders as its parent (web: rust/bridge/landuseNative.ts parentClass) until LU-5 gives it one. Base classes have no parent.",
+  "classes": {
+    "field": { "group": "crop" },
+    "meadow": { "group": "grass" },
+    "pasture": { "group": "grass" },
+    "forest": { "group": "wood" },
+    "orchard": { "group": "crop" },
+    "garden": { "group": "crop" },
+    "marsh": { "group": "wet" },
+    "commons": { "group": "grass" },
+    "hay-meadow": { "parent": "meadow", "group": "grass" },
+    "common-grazing": { "parent": "pasture", "group": "grass" },
+    "summer-pasture": { "parent": "pasture", "group": "grass" },
+    "paddock": { "parent": "pasture", "group": "grass" },
+    "vineyard": { "parent": "orchard", "group": "crop" },
+    "olive": { "parent": "orchard", "group": "crop" },
+    "palm-garden": { "parent": "orchard", "group": "crop" },
+    "market-garden": { "parent": "garden", "group": "crop" },
+    "huerta": { "parent": "garden", "group": "crop" },
+    "paddy": { "parent": "field", "group": "crop" },
+    "terrace": { "parent": "field", "group": "crop" },
+    "swidden": { "parent": "field", "group": "crop" },
+    "reed": { "parent": "marsh", "group": "wet" },
+    "fungal-grove": { "parent": "forest", "group": "wood" },
+    "lichen-grazing": { "parent": "commons", "group": "grass" },
+    "cave-fishpond": { "parent": "marsh", "group": "wet" }
+  }
+}

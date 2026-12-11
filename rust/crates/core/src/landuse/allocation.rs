@@ -413,6 +413,10 @@ pub(super) struct Surface<'a> {
     pub intensity: f64,
     pub main_pop: f64,
     pub secondary: &'a [&'a Value],
+    /// Household holding (ha) of the biome (`biomes.json`).
+    pub holding_ha: f64,
+    /// Share of the food-crop budget the culture's agricultural model keeps as crops (`farming.json` models).
+    pub crop_share: f64,
 }
 
 impl Surface<'_> {
@@ -489,11 +493,11 @@ impl Surface<'_> {
             std::iter::once(self.main_pop)
                 .chain(self.secondary.iter().map(|st| num(&st["population"]))),
         );
-        let holding = (holding_ha(&input.biome, s(&input.options["climate"])) / ha)
+        let holding = (self.holding_ha / ha)
             .round()
             .max(1.0) as usize;
         let labour = (households * holding as f64).ceil() as usize;
-        let budget = (people * BASE_HA_PER_HEAD * (1.0 + crop_surplus) * self.farmland_share / ha)
+        let budget = (people * BASE_HA_PER_HEAD * (1.0 + crop_surplus) * self.farmland_share * self.crop_share / ha)
             .ceil() as usize;
         let continuity = smooth(self.intensity, 0.20, 1.0);
         // The old ring is an area limit, not a physical boundary. In a farming

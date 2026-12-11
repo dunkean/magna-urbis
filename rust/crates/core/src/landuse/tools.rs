@@ -22,6 +22,9 @@ fn net(v: &Value) -> Net {
                 strips: arr(&v["strips"]).iter().map(poly).collect(),
                 strip_w: num(&v["stripW"]),
                 parcel: s(&v["layout"]) == "parcel",
+                strip_range: fields::Shape::default().strip_w,
+                kind: None,
+                enclosure: None,
             })
             .collect(),
         ways: arr(&v["ways"]).iter().map(poly).collect(),
@@ -64,6 +67,7 @@ pub fn field_tool(
                 } else {
                     None
                 },
+                shape: fields::Shape::default(),
             };
             fields::partition(
                 &Region {

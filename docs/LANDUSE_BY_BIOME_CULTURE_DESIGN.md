@@ -1,6 +1,6 @@
 # Land use by biome, culture and style — design note
 
-Status: proposal, 2026-12-11. The owner validates it before any code. Lot L-1 of `docs/TODO_P0_P1_PLAN.md`.
+Status: validated by the owner on 2026-12-11, with the additions below (owner decisions). LU-1, LU-2 and the grazing system are implemented; LU-3 to LU-5 remain. Lot L-1 of `docs/TODO_P0_P1_PLAN.md`. French translation: `docs/LANDUSE_BY_BIOME_CULTURE_DESIGN_FR.md`.
 
 ## Goal
 
@@ -71,6 +71,83 @@ Each class gets a style entry (data in the palette/style tables, not code): fill
 3. **LU-3 Terraces and paddies** — contour terraces and paddy cascades, with their render in every style.
 4. **LU-4 Row crops, oases, swidden, huerta** — vineyard/olive, palm gardens, swidden holes, irrigated plots.
 5. **LU-5 Style entries** — per-class style data for all styles; render board check, no perf regression.
+
+## Owner decisions (2026-12-11)
+
+- **More complex, randomly diversified.** Each biome × culture recipe varies by seed: shares are jittered per region (low-frequency noise, about 2.6 km) and each field region draws its field system among the culture's, so a mostly open-field culture still has some closes and a few vineyards where the site suits. Market gardening, olive groves, oases and similar specialities are classes, not palettes.
+- **Livestock: pastures are needed.** Grazing is a real system (below), with shares that follow the agricultural model (pastoral cultures mostly grazing, mixed farming, arable).
+- **Underdark (later lot).** Two heroic-fantasy classes, generic names: giant-fungus timber groves and lichen/moss grazing caverns with underground herds, optionally blind-fish ponds in underground lakes (below).
+
+## Tables (implemented, LU-1 and LU-2)
+
+All tables are JSON embedded at build time.
+
+- `rust/crates/core/src/landuse/biomes.json` (read by `landuse/profile.rs` `Biome::of(biome, climate)`): the climate families (`temperate`, `desert`, `steppe`, `cold`: exposure weight, crop preference, class of steep ground, wooded slopes, whether fields may open woods, rainfed orchards, close bias, irrigated-only crops, dry pasture soil), the biomes (climate override, holding size, verge classes, wild wood beyond the working reach, riverside meadow river width, natural wood rule, underground cave-garden rule; `underdark-caverns` is `like: underdark`), the holding sizes (12 ha, 6 ha for a short season, 4 ha underground) and the **zones**: the special classes each climate zone (`options.climate`, else the biome) allows, as a multiplier of the culture weight. This replaces `mod.rs::biome_kind`, the climate branches of the class pass and natural cover, `holding_ha`, `meadow_river_width` and the `Climate` enum.
+- `rust/crates/core/src/landuse/farming.json`: agricultural **models** (`arable`, `mixed`, `horticultural`, `pastoral`, `foraging`: share of the crop budget kept as crops, weight of grazing), **grazing modes** (`fenced`, `common`, `transhumant`, `stall`: paddock reach, common fringe share, summer pasture share, hay meadow share), **field systems** (`open-strips`, `closes`, `bocage`, `irregular-blocks`, `grid`, `contour-terraces`, `paddy-cascade`, `none`: closed or furlong partition, parcel scale, regular, strips, boundary, orientation, class) and the regional jitter.
+- `urban/catalogue.json` `cultures.*.landuse`, one entry for each of the 115 cultures, grouped in 32 agrarian families (`family`): `model`, `fieldSystems` (shares), `strip` (width and furlong length ranges, m), `enclosure` (hedge, wall, fence, none), `orientation` (road, slope, cardinal, river), `grazing` (mode) and `special` (class weights, including the LU-3/LU-4 classes, which are not generated yet).
+- `rust/crates/core/src/landuse/classes.json`: the class contract (below).
+
+Same output: with `options.landuseDiversity: false` the stage gives the same bytes as before the tables on the replay captures (`examples/landuse_profile.rs`, `LANDUSE_OPTIONS='"landuseDiversity":false'`). Diversity is on by default.
+
+## Field systems (implemented, LU-2)
+
+`fields.rs` takes a `Shape` (parcel scale, furlong length, strip width) in its `Context`; furlongs carry their strip width range, class and boundary. In `rural.rs`, each field region (after the crop budget) takes the culture of the nearest settlement (`CultureMap`, weighted by ring scale) and draws a system from its shares, jittered by the regional noise:
+
+- **open strips**: furlongs cut into strips of the culture's width (regular parcels on planned maps, as before);
+- **closes**: enclosed irregular plots with the culture's boundary;
+- **bocage**: smaller hedged closes;
+- **irregular blocks**: larger unenclosed blocks, no strips;
+- **grid**: regular parcels on the cardinal axes (centuriation, survey grids);
+- **contour terraces / paddy cascade**: closes along the contours whose parcels carry the class `terrace` / `paddy` (geometry of LU-3 to come; drawn as field until then); counted only where the zone allows the class;
+- **none**: the region is grazed (`common-grazing`), not tilled.
+
+Orientation rules: `road` (roads, contours on slopes, regional noise: the former rule), `slope` (contours), `cardinal`, `river` (lots running back from the nearest river). The closes by the farms keep their partition and take the culture's boundary. A plan's `fieldMaterial` still wins over the culture.
+
+## Grazing system (implemented)
+
+After the crop budget, `landuse/diversity.rs` refines the base classes cell by cell, by the culture of the place, the zone and the site:
+
+| Class | Parent | Where |
+| --- | --- | --- |
+| `paddock` | pasture | pasture within the mode's paddock reach of a farm (fenced 220 m, stall 160 m, common 110 m, transhumant 70 m) times the model's grazing weight; also every enclosed close kept as pasture |
+| `common-grazing` | pasture | outer pasture beyond the garden belt, by the mode's common share; regions of the `none` field system |
+| `summer-pasture` | pasture | pasture and rough commons on high ground (upper quarter of the land and at least 200 m above the lowlands), by the mode's summer share: transhumance |
+| `hay-meadow` | meadow | meadow within the field reach, mown before grazing, in patches of about a kilometre: the mode's hay share times the model's (arable 0.35, mixed 0.45, horticultural 0.25, pastoral 0.15, foraging 0); the rest stays grazed meadow |
+
+The **agricultural model** scales the crop budget (`cropShare`: pastoral 0.2, mixed 0.85, arable 1.0) so the land a pastoral culture does not till falls back to pasture and then to the grazing classes; its `grazing` weight scales paddock reach and grazing shares. Livestock pens and paddocks inside farm lots already exist (`farms.rs` plots `paddock`, `pen`); the `paddock` class ties the fenced grazing around them to the farms. **Drove tracks** (later): ways joining the common and summer pastures to the villages along valleys, reusing the field-way network (`fields::connect`), only where a transhumant or common mode has summer pasture.
+
+Special crops are chosen per parcel, never per cell, so they keep the shape of orchard and field parcels (`diversity::Specials`): an orchard parcel becomes `vineyard` (sunny ground preferred) or `olive`; a field parcel on a sunny slope becomes `vineyard`, and a field parcel by the town (1.6 × the garden belt) or by water becomes `market-garden`, beside the town's own gardens, which stay. Each by the culture weight times the zone allowance, clustered by a regional noise of about a kilometre.
+
+## Class contract (implemented)
+
+`classes.json` lists every class id with its parent; base classes are the eight the styles draw today (field, meadow, pasture, forest, orchard, garden, marsh, commons).
+
+| Class | Parent | Generated |
+| --- | --- | --- |
+| hay-meadow | meadow | yes |
+| paddock, common-grazing, summer-pasture | pasture | yes |
+| vineyard, olive | orchard | yes (orchard geometry until LU-4) |
+| palm-garden | orchard | LU-4 (oases) |
+| market-garden | garden | yes |
+| huerta | garden | LU-4 |
+| terrace, paddy | field | as close parcels now; LU-3 geometry |
+| swidden | field | LU-4 |
+| reed | marsh | LU-4 |
+| fungal-grove | forest | underdark lot |
+| lichen-grazing | commons | underdark lot |
+| cave-fishpond | marsh | underdark lot |
+
+Web: `web/src/gen/landuse/landClasses.ts` reads the same JSON; `rust/bridge/landuseNative.ts` applies `withParentClasses` to every land-use layer it decodes, so an area of a refined class has `kind` = its parent and `landClass` = the refined class. Every style therefore draws the parent until LU-5 gives the class its own entry (and LU-5 then replaces this normalisation by the style tables' declared defaults).
+
+## Underdark classes (design, later lot)
+
+What exists: the underdark biome carves caverns (`terrain/underdark.rs`); the land-use cave rule (`biomes.json` `caveGarden`) keeps fungal beds (`garden` with `cultivation: fungal`) within reach of the cave towns and cave floor (`commons`) elsewhere; farms are `fungal-farm` / `spore-farm` (`farms.rs`), capped per population (`cave_farm_cap`); `settlements/cave_outposts.rs` places single farms and outposts on usable floor.
+
+- **Fungal-grove** (parent forest): harvested stands of giant mushrooms, used like timber. On damp cave floor beyond the fungal beds, near water and away from the cave walls, in stands of varied age (cut patches, regrowth); drawn as a wood of caps (style data). Replaces part of the wild cave floor within the working reach.
+- **Lichen-grazing** (parent commons): lichen and moss caverns grazed by underground herds (cave goats, giant beetles: generic). On wide dry floor within reach, with pens tied to the cave farms (the `paddock` logic underground), herding tracks to the towns.
+- **Cave-fishpond** (parent marsh, optional): blind-fish ponds in the shallows of underground lakes near a town: dammed basins along the shore.
+
+The zone `underdark` in `biomes.json` already allows them; the cave cultures (drow, duergar, myconid, goblin warren) carry their weights.
 
 ## Done in L-1 (bug fixes, already in code)
 

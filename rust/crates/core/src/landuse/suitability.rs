@@ -8,42 +8,17 @@ use super::{
 const MIN_QUALITY: f64 = 0.34;
 pub(super) const FORBIDDEN: f32 = -1.0;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Climate {
-    Desert,
-    Steppe,
-    Cold,
-    Temperate,
-}
-
-impl Climate {
-    pub(super) fn from_input(biome: &str, climate: &str) -> Self {
-        match (biome, climate) {
-            ("desert", _) | (_, "desert" | "arid") => Self::Desert,
-            ("steppe", _) | (_, "steppe" | "savanna") => Self::Steppe,
-            ("tundra", _) | (_, "cold" | "continental" | "nordic" | "alpine" | "arctic") => {
-                Self::Cold
-            }
-            _ => Self::Temperate,
-        }
-    }
-
-    /// Positive y is south. The north–south downhill grade vanishes on a level terrace.
-    pub(super) fn aspect(self, height: &[f32], i: usize, n: usize, cell: f64) -> f64 {
-        let north = if i >= n { i - n } else { i };
-        let south = if i + n < height.len() { i + n } else { i };
-        let run = ((south - north) / n) as f64 * cell;
-        let grade = (height[north] - height[south]) as f64 / run;
-        let weight = match self {
-            Self::Desert | Self::Steppe => -0.035,
-            Self::Cold => 0.06,
-            Self::Temperate => 0.025,
-        };
-        if grade.is_finite() {
-            (grade / 0.10).clamp(-1.0, 1.0) * weight
-        } else {
-            0.0
-        }
+/// Crop preference from the exposure (`biomes.json` climates `aspect`: positive weight seeks the south, negative
+/// avoids it). Positive y is south. The north–south downhill grade vanishes on a level terrace.
+pub(super) fn aspect(weight: f64, height: &[f32], i: usize, n: usize, cell: f64) -> f64 {
+    let north = if i >= n { i - n } else { i };
+    let south = if i + n < height.len() { i + n } else { i };
+    let run = ((south - north) / n) as f64 * cell;
+    let grade = (height[north] - height[south]) as f64 / run;
+    if grade.is_finite() {
+        (grade / 0.10).clamp(-1.0, 1.0) * weight
+    } else {
+        0.0
     }
 }
 
@@ -200,8 +175,8 @@ mod tests {
     #[test]
     fn southerly_exposure_has_opposite_effects_in_cold_and_dry_climates() {
         let height = [2.0, 2.0, 0.0, 0.0];
-        assert_eq!(Climate::Cold.aspect(&[5.0; 4], 0, 2, 10.0), 0.0);
-        assert_eq!(Climate::Cold.aspect(&height, 0, 2, 10.0), 0.06);
-        assert_eq!(Climate::Desert.aspect(&height, 0, 2, 10.0), -0.035);
+        assert_eq!(aspect(0.06, &[5.0; 4], 0, 2, 10.0), 0.0);
+        assert_eq!(aspect(0.06, &height, 0, 2, 10.0), 0.06);
+        assert_eq!(aspect(-0.035, &height, 0, 2, 10.0), -0.035);
     }
 }

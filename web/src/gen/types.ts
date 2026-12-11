@@ -130,6 +130,9 @@ export interface SiteLayer {
 export type LandKind = 'field' | 'meadow' | 'pasture' | 'forest' | 'orchard' | 'garden' | 'marsh' | 'commons';
 export interface LandArea {
   kind: LandKind;
+  /** Refined class the land-use stage emitted (paddock, vineyard, hay-meadow, ... in rust landuse/classes.json) when
+   * `kind` is its parent; styles draw the parent until they have an entry of their own. */
+  landClass?: string;
   nameKey?: string;
   poly: Polygon;
   holes?: Polygon[];

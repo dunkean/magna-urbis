@@ -3,7 +3,8 @@ use super::{
     fields::{self, Context, Net},
     geom::*,
     raster::*,
-    suitability::{self, Climate, FORBIDDEN},
+    profile::{Biome, CultureMap, Orientation},
+    suitability::{self, FORBIDDEN},
     *,
 };
 use std::{collections::BTreeMap, f64::consts::PI};
@@ -172,8 +173,13 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let soil = Soil::new(input, &noise);
     let roads = roads(input);
     let b = input.biome.as_str();
-    let surface = !["underdark", "underdark-caverns"].contains(&b);
-    let climate = Climate::from_input(b, s(&input.options["climate"]));
+    let biome = Biome::of(b, s(&input.options["climate"]));
+    let surface = !biome.underground;
+    let climate = biome.climate;
+    // Seeded variety inside each biome × culture recipe (field systems, grazing, special classes); off, the classes are
+    // those of the biome tables alone.
+    let diversity = input.options["landuseDiversity"].as_bool().unwrap_or(true) && surface;
+    let cultures = CultureMap::new(input);
     let mut stats = BTreeMap::new();
     let mut road_m = vec![0; total];
     let mut road_ang_c = vec![0_f32; total];
@@ -586,17 +592,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     } else {
         field_envelope_cells
     };
-    let verge = |u: f64| {
-        if ["desert", "tundra", "underdark"].contains(&b) {
-            8
-        } else if b == "steppe" {
-            3
-        } else if ["forest", "tropical"].contains(&b) && u > u3 * 0.6 {
-            4
-        } else {
-            2
-        }
-    };
+    let verge = |u: f64| if u > u3 * 0.6 { biome.verge_far } else { biome.verge };
+    let cave = |k: u8, water: f64, slope: f64, u: f64| biome.cave_garden.as_ref().map_or(k, |g| cave_kind(k, g, water, slope, u, u3));
     // Riverside meadow: the floodplain of real rivers, sized by the river (floodplain_meadow), not a d_water buffer.
     let flood = floodplain_meadow(input, n, n, cell);
     // Working reach: rural classes are human use and exist only within the travel cost u4 (0.55 lm, the outer ring
@@ -622,17 +619,17 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         if surface {
             *class = if flood[i] {
                 2
-            } else if climate == Climate::Desert {
-                if soil > 0.22 && sl < pasture_max { 3 } else { 8 }
+            } else if let Some(dry) = climate.dry_pasture_soil {
+                if soil > dry && sl < pasture_max { 3 } else { 8 }
             } else if sl > pasture_max || (prom > prom_hi * 1.15 && sl > field_max) {
-                if matches!(climate, Climate::Cold | Climate::Steppe) { 8 } else { 4 }
+                climate.steep_class
             } else if beyond(u, soil) {
-                if !input.natural_forest.is_empty() || matches!(b, "forest" | "tropical") {
+                if !input.natural_forest.is_empty() || biome.wild_wood {
                     4
                 } else {
                     0
                 }
-            } else if sl > field_max && soil > 0.15 && climate == Climate::Temperate {
+            } else if sl > field_max && soil > 0.15 && climate.slope_wood {
                 4
             } else if soil < -0.15 || gb() > 0.35 {
                 8
@@ -703,8 +700,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         } else {
             3
         };
-        if b != "temperate" && k != 0 {
-            k = biome_kind(k, b, dw, hab, sl, soil, u, u3);
+        if k != 0 {
+            k = cave(k, dw, sl, u);
         }
         if k == 1 {
             let e = pl["fieldEnclosure"].as_f64();
@@ -806,17 +803,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         if excl[i] != 0 && cls[i] != 0 && !natural(cls[i]) {
             cls[i] = verge(u_dist[i] as f64);
         }
-        if b == "underdark" && cls[i] == 6 {
-            cls[i] = biome_kind(
-                6,
-                b,
-                input.d_water[i] as f64,
-                input.hab[i] as f64,
-                slope_l[i] as f64,
-                0.0,
-                u_dist[i] as f64,
-                u3,
-            );
+        if !surface && cls[i] == 6 {
+            cls[i] = cave(6, input.d_water[i] as f64, slope_l[i] as f64, u_dist[i] as f64);
         }
     }
     lap.lap("smooth+components");
@@ -855,21 +843,12 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let mut k = if natural(near) { near } else { 3 };
             if sl > pasture_max || prom > prom_hi * 1.15 && sl > field_max {
                 // As in the surface classes above: steep ground carries wood only in a temperate climate.
-                k = if surface && climate != Climate::Temperate { 8 } else { 4 };
+                k = if surface { climate.steep_class } else { 4 };
             } else if k == 7 && (hab >= 4.5 || dw >= 240.0) {
                 k = 2;
             }
             if !surface {
-                k = biome_kind(
-                    k,
-                    b,
-                    dw,
-                    hab,
-                    sl,
-                    soil_at((i % n) as f64, (i / n) as f64),
-                    u_dist[i] as f64,
-                    u3,
-                );
+                k = cave(k, dw, sl, u_dist[i] as f64);
             }
             if natural(k) {
                 cls[i] = k;
@@ -983,7 +962,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         }
         uncultivated = cls.clone();
         let score_clock = timing::Clock::new();
-        let supply = if climate == Climate::Desert { suitability::fresh_supply(input) } else { Vec::new() };
+        let supply = if climate.irrigated_only { suitability::fresh_supply(input) } else { Vec::new() };
         let enclosure = pl["fieldEnclosure"].as_f64().unwrap_or(0.4).clamp(0.0, 1.0);
         let groves = Noise::new(rr.fork("retained-groves"));
         let horticulture = if yes(&pl["denserSmallholdings"]) { 0.05 } else { 0.0 };
@@ -995,7 +974,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 || urban_cover.get(i).is_some_and(|&k| k != 0)
                 || activity_mask.get(i).is_some_and(|&k| k != 0)
                 || wet_ground[i] != 0 || flood[i] && input.hab[i] < 2.0
-                || climate == Climate::Desert && irrigation == 0
+                || climate.irrigated_only && irrigation == 0
             {
                 return;
             }
@@ -1018,20 +997,15 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let grade = slope_l[i] as f64;
             if compact_wood.get(i).copied().unwrap_or(false)
                 && (opening == 0.0
-                    || climate != Climate::Temperate
+                    || !climate.open_woods
                     || grade > 0.06
                     || q < (0.78 - 0.23 * opening) as f32
                     || groves.noise(wx / 240.0, wy / 240.0) > -0.7 + 1.18 * opening)
             {
                 return;
             }
-            let preference = q as f64 + climate.aspect(&hsm, i, n, cell);
-            let crop_preference = match climate {
-                Climate::Cold => 0.52,
-                Climate::Steppe => 0.46,
-                _ => 0.30,
-            };
-            if preference < crop_preference {
+            let preference = q as f64 + suitability::aspect(climate.aspect, &hsm, i, n, cell);
+            if preference < climate.crop_preference {
                 return;
             }
             let farm_access = 1.0 - smooth(d_farm[i] as f64, 30.0, 175.0);
@@ -1045,7 +1019,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             // (drainage and aspect already rank it in `q`) except on the steppe, and stands by the farm or village
             // that tends it rather than along every road.
             let watered = dw < 250.0;
-            let rainfed = watered || climate != Climate::Steppe;
+            let rainfed = watered || climate.rainfed_orchards;
             let homestead = farm_access.max(home_access * 0.78);
             *class = if irrigation != 0 {
                 if grade > 0.055 || direct < 0.18 {
@@ -1058,7 +1032,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             } else if rainfed && homestead > 0.20 && horticulture_quality - 0.13 * garden > 0.77 {
                 5
             } else if enclosure > 0.02 && boc_noise.fbm(wx / 640.0, wy / 640.0, 2)
-                + 0.55 * enclosure + 0.23 * farm_access + if climate == Climate::Steppe { 0.13 } else { 0.0 } > 0.49 + 0.15 * opening
+                + 0.55 * enclosure + 0.23 * farm_access + climate.close_bias > 0.49 + 0.15 * opening
             {
                 9
             } else {
@@ -1103,6 +1077,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             intensity,
             main_pop,
             secondary: &secondary,
+            holding_ha: biome.holding_ha,
+            crop_share: if diversity { cultures.cultures[0].model.crop_share } else { 1.0 },
         }
         .allocate(&mut cls, &rr, &mut farmsteads, &mut stats);
     } else {
@@ -1155,11 +1131,11 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 .map(|st| if yes(&st["main"]) { main_pop } else { num(&st["population"]) })
                 .chain((arr(&g["settlements"]).iter().all(|st| !yes(&st["main"]))).then_some(main_pop)),
         );
-        let holding = ((holding_ha(b, s(&input.options["climate"])) * 1e4 / (cell * cell)).round() as usize).max(1);
+        let holding = ((biome.holding_ha * 1e4 / (cell * cell)).round() as usize).max(1);
         let labour = (households * holding as f64).ceil() as usize;
         // Uncropped land of the settlements: pasture on the surface, the wild cave floor (8) in the Underdark, where
         // there is no pasture, meadow or forest.
-        let under = b.starts_with("underdark");
+        let under = !surface;
         let grazed = if under { 8 } else { 3 };
         let (mut worked, mut far) = (vec![], vec![]);
         for i in 0..total {
@@ -1327,8 +1303,20 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             }
         }
     }
+    if diversity {
+        let site = diversity::Site { input, biome: &biome, cultures: &cultures, d_farm: &d_farm, u_dist: &u_dist, pasture_max, u2, u3 };
+        diversity::refine(&site, &mut cls, &rr, &mut stats);
+    }
     stats.insert("ms.lu.classes".into(), class_clock.ms());
     lap.lap("budget");
+    // Special crops per parcel (diversity::Specials): the parcel's culture, exposure, slope and whether it lies by the
+    // town or the water.
+    let specials = diversity::Specials::new(&rr);
+    let spot = |at: Point| {
+        let i = idx(at, n, n, cell);
+        let u = u_dist[i] as f64;
+        diversity::Spot { at, sun: suitability::aspect(1.0, &hsm, i, n, cell), slope: slope_l[i] as f64, market: u < 1.6 * u2 || (input.d_water[i] as f64) < 250.0 && u < u3 }
+    };
     let vector_clock = timing::Clock::new();
     let min_area = 1200.0_f64.max(2.2 * cell * cell);
     let mut areas = vec![];
@@ -1406,7 +1394,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     road_cuts.extend(farm_cuts(&farmsteads));
     let mut failures = 0.0;
     let mut clip_dropped = 0.0;
-    let windows: Vec<_> = (0..10_u8).map(|k| class_window(&cls, n, n, k)).collect();
+    let windows: Vec<_> = (0..KINDS.len() as u8).map(|k| class_window(&cls, n, n, k)).collect();
     // Box indexes: the operands near a region come in their slice order, as the linear filters did.
     let road_index = bo::cut_index(&road_cuts);
     let foot_index = bo::cut_index(&cover_footprints);
@@ -1427,7 +1415,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         .map(|focus| ground::tile_water(&water_geo, focus))
         .unwrap_or_default();
     let lake_index = bo::cut_index(&lakes);
-    let pieces = par::map(&(1..10_u8).collect::<Vec<_>>(), |&k| {
+    let pieces = par::map(&(1..KINDS.len() as u8).collect::<Vec<_>>(), |&k| {
         let Some(win) = windows[k as usize] else {
             return (k, vec![], 0.0, 0.0);
         };
@@ -1435,7 +1423,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             .iter()
             .map(|&v| if v == k { 1.0 } else { 0.0 })
             .collect();
-        let threshold = if planned && [5, 6].contains(&k) {
+        let threshold = if planned && [5, 6].contains(&base(k)) {
             300.0_f64.max(0.6 * cell * cell)
         } else {
             min_area
@@ -1530,11 +1518,17 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 field_regions.push(r);
             } else if k == 9 {
                 close_regions.push(r);
-            } else if planned && [5, 6].contains(&k) && b != "underdark" {
+            } else if planned && [5, 6].contains(&base(k)) && surface {
                 horticulture.push((k, r));
             } else {
-                let mut a = Area::new(KINDS[k as usize], r);
-                if b == "underdark" && k == 6 {
+                let kind = if diversity && k == 5 {
+                    let c = centroid(&r.outer);
+                    specials.orchard(cultures.at(c), &biome, &spot(c))
+                } else {
+                    KINDS[k as usize]
+                };
+                let mut a = Area::new(kind, r);
+                if !surface && k == 6 {
                     a.cultivation = Some("fungal".into());
                 }
                 areas.push(a);
@@ -1572,10 +1566,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let fields_clock = timing::Clock::new();
     let mut ft_rng = rr.fork("furlong");
     let angle_noise = Noise::new(rr.fork("angle"));
-    let dir = |x: f64, y: f64| {
-        let ci = idx(p(x, y), n, n, cell);
-        let sl = slope_l[ci] as f64;
-        let ws = smooth(sl, 0.022, 0.05);
+    // Gradient of a plane at a point, by central differences over the neighbouring cells.
+    let gradient = |plane: &[f32], x: f64, y: f64| {
         let cx = (x / cell).floor().max(1.0).min(n as f64 - 2.0) as usize;
         let cy = (y / cell).floor().max(1.0).min(n as f64 - 2.0) as usize;
         let (xl, xr, yu, yd) = (
@@ -1584,8 +1576,15 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             cy.saturating_sub(1),
             (cy + 1).min(n - 1),
         );
-        let gx = (hsm[cy * n + xr] as f64 - hsm[cy * n + xl] as f64) / ((xr - xl) as f64 * cell);
-        let gy = (hsm[yd * n + cx] as f64 - hsm[yu * n + cx] as f64) / ((yd - yu) as f64 * cell);
+        let gx = (plane[cy * n + xr] as f64 - plane[cy * n + xl] as f64) / ((xr - xl) as f64 * cell);
+        let gy = (plane[yd * n + cx] as f64 - plane[yu * n + cx] as f64) / ((yd - yu) as f64 * cell);
+        (gx, gy)
+    };
+    let dir = |x: f64, y: f64| {
+        let ci = idx(p(x, y), n, n, cell);
+        let sl = slope_l[ci] as f64;
+        let ws = smooth(sl, 0.022, 0.05);
+        let (gx, gy) = gradient(&hsm, x, y);
         let a_s = gy.atan2(gx) + PI / 2.0;
         let wr = 1.0 - smooth(d_road[ci] as f64, 110.0, 300.0);
         let ar = road_ang[ci] as f64 + PI / 2.0;
@@ -1595,6 +1594,17 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         let vx = ws * (2.0 * a_s).cos() + (1.0 - ws) * fx;
         let vy = ws * (2.0 * a_s).sin() + (1.0 - ws) * fy;
         vy.atan2(vx) / 2.0
+    };
+    // The other orientation rules of the field systems (profile::Orientation); `dir` is the road rule.
+    let blend = |a: f64, b: f64, w: f64| ((1.0 - w) * (2.0 * a).sin() + w * (2.0 * b).sin()).atan2((1.0 - w) * (2.0 * a).cos() + w * (2.0 * b).cos()) / 2.0;
+    let dir_slope = |x: f64, y: f64| {
+        let (gx, gy) = gradient(&hsm, x, y);
+        blend(dir(x, y), gy.atan2(gx) + PI / 2.0, smooth(gx.hypot(gy), 0.004, 0.015))
+    };
+    let dir_cardinal = |x: f64, y: f64| 0.06 * angle_noise.fbm(x / 4000.0 + 50.0, y / 4000.0, 2);
+    let dir_river = |x: f64, y: f64| {
+        let (gx, gy) = gradient(&input.d_water, x, y);
+        blend(dir(x, y), gy.atan2(gx), 1.0 - smooth(input.d_water[idx(p(x, y), n, n, cell)] as f64, 600.0, 1500.0))
     };
     let slope_at = |x: f64, y: f64| slope_l[idx(p(x, y), n, n, cell)] as f64;
     let strip_lod = input.strip_lod.as_ref().map(|v| {
@@ -1621,6 +1631,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         } else {
             None
         },
+        shape: fields::Shape::default(),
     };
     let mut net = Net::default();
     for (k, r) in &horticulture {
@@ -1638,7 +1649,9 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             fields::HorticultureBoundary::SharedStations,
         );
         for fl in plots.furlongs {
-            let mut a = Area::new(KINDS[*k as usize], fl.region);
+            let c = centroid(&fl.region.outer);
+            let kind = if diversity && *k == 5 { specials.orchard(cultures.at(c), &biome, &spot(c)) } else { KINDS[*k as usize] };
+            let mut a = Area::new(kind, fl.region);
             a.strip_angle = Some(fl.row_angle);
             areas.push(a);
         }
@@ -1649,13 +1662,68 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         }
     }
     let mut field_area = 0.0;
+    let jitter = Noise::new(rr.fork("field-systems"));
+    let mut systems: BTreeMap<&str, f64> = BTreeMap::new();
     for r in &field_regions {
+        if !diversity {
+            field_area += region_area(r);
+            fields::partition(r, &mk_ctx(false), &mut ft_rng, &mut net);
+            continue;
+        }
+        // The field system of the region: drawn among the culture's, with regional variation (profile::Culture::system).
+        let c = centroid(&r.outer);
+        let culture = cultures.at(c);
+        let draw = rr.fork(&format!("field-system:{}:{}", r.outer[0].x, r.outer[0].y)).float();
+        let (name, system) = culture.system(&biome, c, &jitter, draw);
+        *systems.entry(name).or_default() += 1.0;
+        if system.class.as_deref() == Some("pasture") {
+            // A pastoral culture grazes the land it does not need for crops.
+            areas.push(Area::new(if biome.allows("common-grazing") > 0.0 { "common-grazing" } else { "pasture" }, r.clone()));
+            continue;
+        }
         field_area += region_area(r);
-        fields::partition(r, &mk_ctx(false), &mut ft_rng, &mut net);
+        let farming = culture.farming;
+        let strip = farming.strip;
+        let orient: &dyn Fn(f64, f64) -> f64 = match system.orientation.unwrap_or(farming.orientation) {
+            Orientation::Road => &dir,
+            Orientation::Slope => &dir_slope,
+            Orientation::Cardinal => &dir_cardinal,
+            Orientation::River => &dir_river,
+        };
+        let ctx = Context {
+            dir: orient,
+            closed: system.closed,
+            regular: system.regular || planned && !system.closed,
+            shape: fields::Shape { scale: system.scale, length: (strip.length[0] + strip.length[1]) / 650.0, strip_w: (strip.width[0], strip.width[1]) },
+            ..mk_ctx(false)
+        };
+        let start = net.furlongs.len();
+        fields::partition(r, &ctx, &mut ft_rng, &mut net);
+        let enclosure = system.enclosure.as_deref().unwrap_or(farming.enclosure.as_str());
+        for fl in &mut net.furlongs[start..] {
+            fl.kind = system.class.as_deref();
+            if !system.strips {
+                fl.enclosed = enclosure != "none";
+                fl.enclosure = Some(enclosure);
+            }
+        }
     }
     for r in &close_regions {
         field_area += region_area(r);
+        let start = net.furlongs.len();
         fields::partition(r, &mk_ctx(true), &mut ft_rng, &mut net);
+        if diversity {
+            // The closes by the farms take the boundary of the local culture.
+            let farming: &'static profile::Farming = cultures.at(centroid(&r.outer)).farming;
+            let enclosure = farming.enclosure.as_str();
+            for fl in &mut net.furlongs[start..] {
+                fl.enclosed = enclosure != "none";
+                fl.enclosure = Some(enclosure);
+            }
+        }
+    }
+    for (name, count) in systems {
+        stats.insert(format!("fieldSystem.{name}"), count);
     }
     lap.lap("partition");
     let mut connectors: Vec<_> = roads.iter().map(|r| (r.path.clone(), r.width)).collect();
@@ -1791,9 +1859,9 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     }
     if planned {
         field_area = net.furlongs.iter().map(|fl| region_area(&fl.region)).sum();
-        for r in &net.margins {
-            areas.push(Area::new("pasture", r.clone()));
-        }
+    }
+    for r in &net.margins {
+        areas.push(Area::new("pasture", r.clone()));
     }
     lap.lap("cut-ways");
     let (mut strip_count, mut furlong_count, mut close_count) = (0, 0, 0);
@@ -1806,11 +1874,19 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let pasture = if planned {
                 slope_l[ci] as f64 > field_max * 0.9
                     || soil_at(c.x / cell - 0.5, c.y / cell - 0.5) < -0.2
-                    || [7, 2].contains(&cls[ci])
+                    || [7, 2].contains(&base(cls[ci]))
             } else {
                 ft_rng.chance(0.42)
             };
-            let mut a = Area::new(if pasture { "pasture" } else { "field" }, fl.region);
+            // An enclosed pasture is a paddock where the culture keeps livestock in fenced grazing (diversity).
+            let kind = if !pasture {
+                fl.kind.unwrap_or("field")
+            } else if diversity && biome.allows("paddock") > 0.0 {
+                "paddock"
+            } else {
+                "pasture"
+            };
+            let mut a = Area::new(kind, fl.region);
             if !pasture {
                 a.strip_angle = Some(fl.row_angle);
                 if fl.parcel {
@@ -1818,20 +1894,29 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 }
             }
             a.enclosed = true;
-            if let Some(material) = pl["fieldMaterial"].as_str().filter(|&s| s != "hedge") {
+            if let Some(material) = pl["fieldMaterial"].as_str().or(fl.enclosure).filter(|&s| s != "hedge") {
                 a.enclosure = Some(material.into());
             }
             areas.push(a);
             continue;
         }
-        if planned {
+        // A field system without strips (`farming.json`) sets the boundary of its unenclosed parcels.
+        if planned && fl.enclosure.is_none() {
             fields::cut_strips(&mut fl, &mut strip_rng, None);
         }
         strip_count += fl.strips.len();
         furlong_count += 1;
-        let mut a = Area::new("field", fl.region);
+        let c = centroid(&fl.region.outer);
+        let kind = match fl.kind {
+            Some(kind) => kind,
+            None if diversity => specials.field(cultures.at(c), &biome, &spot(c), field_max),
+            None => "field",
+        };
+        let mut a = Area::new(kind, fl.region);
         a.strip_angle = Some(fl.row_angle);
-        a.strips = fl.strips;
+        if kind == "field" {
+            a.strips = fl.strips;
+        }
         if fl.parcel {
             a.field_layout = Some("parcel".into());
         }
@@ -2036,18 +2121,6 @@ pub(crate) fn working_reach(pop: f64) -> f64 {
         2500.0
     }
 }
-/// Cultivated land (ha, rotation fallow included) one farming household works: 12 ha of open
-/// field, 6 ha in a cold climate (short season), 4 ha on terraces in the Underdark.
-pub(crate) fn holding_ha(biome: &str, climate: &str) -> f64 {
-    let cold = |t: &str| ["nordic", "taiga", "tundra", "boreal", "arctic", "alpine", "snow", "ice"].iter().any(|k| t.contains(k));
-    if biome.starts_with("underdark") {
-        4.0
-    } else if cold(biome) || cold(climate) {
-        6.0
-    } else {
-        12.0
-    }
-}
 /// Inhabitants of an Underdark region per farm standing apart from its places, and the most such farms on any map.
 const CAVE_PEOPLE_PER_FARM: f64 = 500.0;
 const CAVE_FARMS_MAX: usize = 40;
@@ -2157,8 +2230,9 @@ mod holding_tests {
     fn reach_and_households_follow_place_size() {
         assert!(working_reach(5.0) < working_reach(100.0) && working_reach(100.0) < working_reach(500.0));
         assert_eq!(working_reach(5000.0), 2500.0);
-        assert_eq!(holding_ha("forest", "nordic"), 6.0);
-        assert_eq!(holding_ha("temperate", ""), 12.0);
+        assert_eq!(Biome::of("forest", "nordic").holding_ha, 6.0);
+        assert_eq!(Biome::of("temperate", "").holding_ha, 12.0);
+        assert_eq!(Biome::of("underdark-caverns", "").holding_ha, 4.0);
         // A 650-person village and a 5-person farm: about 83 farming households.
         let h = rural_households([650.0, 5.0]);
         assert!((h - (650.0 * 0.7 + 5.0) / HOUSEHOLD).abs() < 1e-9);

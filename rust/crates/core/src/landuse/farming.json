@@ -1,0 +1,28 @@
+{
+  "about": "How cultures work the land (docs/LANDUSE_BY_BIOME_CULTURE_DESIGN.md): agricultural models, grazing modes and field systems. A culture's catalogue entry (urban/catalogue.json cultures.*.landuse) names them; landuse/culture.rs reads both.",
+  "default": "european-organic",
+  "models": {
+    "arable": { "cropShare": 1.0, "grazing": 0.6, "hayMeadow": 0.35 },
+    "mixed": { "cropShare": 0.85, "grazing": 1.0, "hayMeadow": 0.45 },
+    "horticultural": { "cropShare": 0.75, "grazing": 0.5, "hayMeadow": 0.25 },
+    "pastoral": { "cropShare": 0.2, "grazing": 1.4, "hayMeadow": 0.15 },
+    "foraging": { "cropShare": 0.1, "grazing": 0.4, "hayMeadow": 0.0 }
+  },
+  "grazingModes": {
+    "fenced": { "paddockReach": 220, "commonFringe": 0.15, "summer": 0.2, "hayMeadow": 0.55 },
+    "common": { "paddockReach": 110, "commonFringe": 0.75, "summer": 0.5, "hayMeadow": 0.4 },
+    "transhumant": { "paddockReach": 70, "commonFringe": 1.0, "summer": 1.0, "hayMeadow": 0.25 },
+    "stall": { "paddockReach": 160, "commonFringe": 0.2, "summer": 0.1, "hayMeadow": 0.8 }
+  },
+  "fieldSystems": {
+    "open-strips": { "closed": false, "scale": 1.0, "strips": true },
+    "closes": { "closed": true, "scale": 1.0 },
+    "bocage": { "closed": true, "scale": 0.75, "enclosure": "hedge" },
+    "irregular-blocks": { "closed": true, "scale": 1.35, "enclosure": "none" },
+    "grid": { "closed": false, "scale": 1.0, "regular": true, "orientation": "cardinal" },
+    "contour-terraces": { "closed": true, "scale": 0.7, "orientation": "slope", "class": "terrace" },
+    "paddy-cascade": { "closed": true, "scale": 0.55, "orientation": "slope", "class": "paddy" },
+    "none": { "closed": true, "scale": 1.0, "class": "pasture" }
+  },
+  "jitter": { "scale": 2600, "amount": 0.8 }
+}

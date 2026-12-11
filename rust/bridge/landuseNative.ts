@@ -7,6 +7,7 @@ import { nativeRequest } from './nativeEngine';
 import { nativeFetch } from './nativeAvailability';
 import { loadCoreWasm, synchronousCoreWasm, recoverCoreWasm, onCoreWasmReset } from './wasmRuntime';
 import type { GroundAppearance } from '../../web/src/gen/landuse/groundAppearance';
+import { withParentClasses } from '../../web/src/gen/landuse/landClasses';
 
 export interface Region {
   outer: Polygon;
@@ -272,17 +273,17 @@ async function run<T>(r: ReturnType<typeof request>, runtime: ExecutionRuntime):
 }
 /** Synchronous classic pipeline and fixtures use the same Rust stage through WASM. */
 export function generateRural(world: World, root: Rng, mainRoads?: number, stripLod?: { center: Vec2; radius: number }, plan?: RuralPlan, soilField?: RuralSoil | SoilGrid): Output {
-  return sync(ruralRequest(world, root, mainRoads, stripLod, plan, soilField));
+  return withParentClasses(sync<Output>(ruralRequest(world, root, mainRoads, stripLod, plan, soilField)));
 }
 export function generateRuralNative(world: World, root: Rng, mainRoads?: number, stripLod?: { center: Vec2; radius: number }, plan?: RuralPlan, soilField?: RuralSoil | SoilGrid, runtime = executionRuntime): Promise<Output> {
-  return run(ruralRequest(world, root, mainRoads, stripLod, plan, soilField), runtime);
+  return run<Output>(ruralRequest(world, root, mainRoads, stripLod, plan, soilField), runtime).then(withParentClasses);
 }
 export function generateNaturalCover(terrain: TerrainLayer, biome: string | undefined, root: Rng, naturalForest?: Float32Array): LandUseLayer {
   return naturalLayer(sync(naturalRequest(terrain, biome, root, naturalForest)));
 }
 function naturalLayer(layer: LandUseLayer): LandUseLayer {
   for (const area of layer.areas) area.holes ??= [];
-  return layer;
+  return withParentClasses(layer);
 }
 export async function generateNaturalCoverNative(terrain: TerrainLayer, biome: string | undefined, root: Rng, naturalForest?: Float32Array, runtime = executionRuntime): Promise<LandUseLayer> {
   return naturalLayer(await run(naturalRequest(terrain, biome, root, naturalForest), runtime));
