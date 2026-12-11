@@ -700,8 +700,10 @@ describe('live material ground', () => {
   it('fills a wide full-quality view at its native tier when the ledger admits enough pages', () => {
     (globalThis as { __muLayerDiagnostics?: boolean }).__muLayerDiagnostics = true;
     try {
-      const { frame, layer, resize } = fixture();
+      const { frame, gl, layer, resize } = fixture();
       resize(6000);
+      // 224 tiles, 14 pages: past the ground's share of the full profile's limit, within that of a 4 GiB one.
+      gpuContext(gl).ledger.limit = 4 * 2 ** 30;
       const wide: LiveFrame = { ...frame, view: { cx: 3000, cy: 3000, scale: 0.36 }, worldToPixel: [0.72, 0.72, 840, -460], dpr: 2, cssW: 3000, cssH: 1700, width: 6000, height: 3400 };
       for (let i = 0; i < 64; i++) {
         layer.work!(100, wide);

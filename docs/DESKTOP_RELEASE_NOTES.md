@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- The ground keeps at most about two thirds of the graphics memory the app allows itself, dropping its least recently seen tiles first: towns, shadows and 3D always find room, and a large map no longer fills the memory to the point of crashing the tab; navigation stays as fast.
+
 - Satellite houses keep their sun shadows after a second full generation on a large map; the shadows no longer give way to ground detail when graphics memory runs short.
 
 - Refined land-use classes have their own look in every style: vineyards, olive groves, palm gardens, market gardens, huertas, rice paddies, terraces, swidden, reed beds, hay meadows, paddocks, common grazing and summer pastures. Satellite and Painted map paint each as its own ground material with smooth edges; Parchment hatches it; Atlas, Minimal and Illustration tint it; Cadastre and Topographic also outline it. The legend lists the classes a style draws.

@@ -34,10 +34,18 @@ import { generationRunning, onGenerationIdle } from '../generationActivity';
 
 /** Device pixels of a baked tile. */
 const TILE = MATERIAL_TILE_PIXELS;
-/** Fine pages each mode may grow to. A 4K top view can cross tiers while retaining both working sets. The caps limit
- * growth only: pages already made stay (a tilt or a light frame does not delete the top view's tiles); only the
- * context's ledger takes them back (`pressureCap`). */
-const PAGE_CAP = { light: 5, full: 22, tilted: 9 } as const;
+/** Fine pages the light and tilted modes may grow to; the full top view grows to its share (GROUND_SHARE). The caps
+ * limit growth only: pages already made stay (a tilt or a light frame does not delete the top view's tiles) within the
+ * share; the context's ledger takes them back past it (`pressureCap`). */
+const PAGE_CAP = { light: 5, full: Infinity, tilted: 9 } as const;
+/** Share of the context's limit the ground's pages may hold: root, coarse covers and fine pages, each fine page counted
+ * with its lit copy. Grown until the ledger refused, the fine pages took the whole limit (1.5 GB at 40 km): the town's,
+ * trees' and drape's optional caches were refused, and a regeneration's transient charges (its bake inputs beside the
+ * current ones, bake scratch) peaked past the limit, the real memory with it. The rest is that headroom: about 540 MB
+ * on the full profile, for bake inputs twice (300 MB at 40 km), scratch and the other layers (about 180 MB); at 40 km
+ * the share still keeps seven fine pages, a view's need and a screenful or two more. On the light profile it keeps one.
+ * Pages past the share go least recently drawn first (`shedPages`); those the view needs (`viewPages`) always stay. */
+const GROUND_SHARE = 0.65;
 const MAX_TIER = 20;
 /** Bytes of ground pages (with their lit planes) a view may claim past the context's planning limit (gpu/context.ts),
  * a quarter of a conservative memory estimate: 8 GiB for a discrete GPU, 3 GiB for the rest (shared memory). */
@@ -210,6 +218,8 @@ export function createLiveGroundLayer(
    * while the ledger is over its limit, raised by one only when a whole page fits under it again, so shedding and
    * growth never alternate. Views are demoted to coarser tiers until what they show fits (`viewTier`, `drapeDemotion`). */
   let pressureCap = Infinity;
+  /** Fine pages GROUND_SHARE leaves once the root and coarse covers are counted, read once per slice. */
+  let sharePages = Infinity;
   let viewNeed = 0;
   let wideCover = false;
   let motion: { view: View; at: number; x: number; y: number; zoom: number } | undefined;
@@ -315,8 +325,8 @@ export function createLiveGroundLayer(
    * is when the set of tiles drawn changes or one fades in, never for a view that only moves. */
   const sent = new Float32Array(instanceData.length);
   let sentCount = -1;
-  /** Per draw: page, first instance, count. */
-  const ranges = new Int32Array(2 * (PAGE_CAP.full + FIRST_FINE_PAGE) * 3);
+  /** Per draw: page, first instance, count; two batches per page, grown with the pages. */
+  let ranges = new Int32Array(2 * (PAGE_CAP.tilted + FIRST_FINE_PAGE) * 3);
   /** `patches`: squares of the terrain mesh in the last tilted frame; `patchUploads`: lists of squares sent to the GPU;
    * optional coarse-tile probes are owned by layerDiagnostics.ts. */
   /** `evicted`, `retired`: tiles dropped for a slot and stale tiles dropped (cumulative); `rootItems`, `farItems`: view
@@ -476,8 +486,10 @@ export function createLiveGroundLayer(
   const finestTier = (dpr: number): number => Math.max(0, Math.min(MAX_TIER, Math.ceil(Math.log2((MAX_SCALE * dpr) / density0()) - 1e-9)));
   /** Fine pages the atlas may grow to in this mode. */
   const pageLimit = (): number => Math.min(Math.max(maxPages, viewNeed), pageCeiling, pressureLimit());
-  /** Fine pages the atlas may keep: the device and the ledger decide, not the mode (PAGE_CAP). */
-  const residentLimit = (): number => Math.min(pageCeiling, pressureLimit());
+  /** Fine pages the atlas may keep: the device, the ground's share and the ledger decide, not the mode (PAGE_CAP). */
+  const residentLimit = (): number => Math.min(residentRoof(), pressureLimit());
+  /** The ground's share, never below the pages the view needs; the device's ceiling. */
+  const residentRoof = (): number => Math.min(pageCeiling, Math.max(sharePages, viewNeed));
   /** The ledger's pressure never takes the pages the view needs (`viewPages`). */
   const pressureLimit = (): number => Math.max(pressureCap, viewNeed);
   /** Fine pages the view of `frame` needs, whatever else holds the context's memory: in the top view, the tiles at
@@ -595,10 +607,10 @@ export function createLiveGroundLayer(
       rows = Math.min(n, Math.ceil((frame.height - ty) / sy / ts)) - Math.max(0, Math.floor(-ty / sy / ts));
     return Math.max(0, columns) * Math.max(0, rows);
   }
-  /** Tiers a tilted frame's tiles are demoted by under memory pressure: one per factor 4 between the full cap and the
-   * pages the context leaves (a tier holds four times the tiles of the next coarser one). */
+  /** Tiers a tilted frame's tiles are demoted by under memory pressure or a small share: one per factor 4 between the
+   * full cap and the pages the ground keeps (a tier holds four times the tiles of the next coarser one). */
   const drapeDemotion = (): number => {
-    const admitted = Math.min(pressureLimit(), pageCeiling);
+    const admitted = residentLimit();
     return admitted < PAGE_CAP.tilted ? Math.ceil(Math.log2(PAGE_CAP.tilted / Math.max(1, admitted)) / 2) : 0;
   };
 
@@ -1806,6 +1818,16 @@ export function createLiveGroundLayer(
     }
   }
 
+  /** At rest only the pages the top view draws keep their lit copy (a page holds 16 tiles, most of them off screen after a
+   * few pans). A page drawn again lights its tiles live, as a fresh tile is, until they are resolved again (`resolveTop`,
+   * eight per slice at rest): no tile waits, only the cost per pixel differs meanwhile. */
+  function dropUndrawnLit(): void {
+    if (!pages.lit.some(Boolean)) return;
+    const drawn = new Set<number>();
+    for (const tile of drawnTopTiles) drawn.add(Math.floor(tile.slot / LAYERS));
+    for (let page = 0; page < pages.lit.length; page++) if (pages.lit[page] && !drawn.has(page)) pages.dropLit(page);
+  }
+
   /** The direct paper pass draws the top view (directGround.ts): the view need, the lit planes and, when this layer last
    * drew a top view (another look's, retired by the next root anyway), the fine pages go back to the context. The pages
    * a view needs are charged as required: kept under Parchment, about 1.1 GB at 1440p, they left the other layers'
@@ -1862,11 +1884,15 @@ export function createLiveGroundLayer(
         console.warn(error);
       }
     }
+    const ledger = gpuContext(gl).ledger;
+    if (frame && frame.exportBackground === undefined) noteCoverQuality(frame);
+    const share = Math.max(0, Math.floor((GROUND_SHARE * ledger.limit - pages.coarseBytes()) / (pages.pageBytes + pages.litBytes)));
+    if (share !== sharePages) tileRevision++;
+    sharePages = share;
     // A tilted frame shows up to 134 tiles of several tiers (tests/world.drapeBudget.test.ts) whatever the quality:
     // the light cap would evict, as the camera moves, tiles a few frames from being shown again.
     if (frame) {
-      if (frame.exportBackground === undefined) noteCoverQuality(frame);
-      const cap = PAGE_CAP[frame.camera.tilted ? 'tilted' : frame.quality],
+      const cap = Math.min(PAGE_CAP[frame.camera.tilted ? 'tilted' : frame.quality], sharePages),
         need = frame.quality === 'full' && frame.exportBackground === undefined ? viewPages(frame) : 0;
       if (cap !== maxPages || need !== viewNeed) tileRevision++;
       maxPages = cap;
@@ -1875,11 +1901,10 @@ export function createLiveGroundLayer(
     light = frame?.quality === 'light';
     // Past the context's limit the ground's optional pages yield, one per slice, down to its required first page;
     // they come back one at a time once a whole page fits under the limit again.
-    const ledger = gpuContext(gl).ledger;
     if (frame?.camera.tilted && ledger.used() > ledger.limit) for (let page = 0; page < pages.lit.length; page++) pages.dropLit(page);
     const over = ledger.used() > ledger.limit;
     if (over) setPressureCap(Math.max(0, Math.min(pressureCap, pages.refinementPages - 1)));
-    else if (pressureCap !== Infinity && ledger.fits(pages.pageBytes * Math.max(1, pressureCap + 1 - pages.refinementPages))) setPressureCap(pressureCap + 1 >= PAGE_CAP.full ? Infinity : pressureCap + 1);
+    else if (pressureCap !== Infinity && ledger.fits(pages.pageBytes * Math.max(1, pressureCap + 1 - pages.refinementPages))) setPressureCap(pressureCap + 1 >= Math.min(residentRoof(), pages.refinementPages + 1) ? Infinity : pressureCap + 1);
     if (!shedPages(residentLimit())) options.invalidate();
     if (!shedWideCover()) options.invalidate();
     stats.pressurePages = pressureCap === Infinity ? -1 : pressureCap;
@@ -1959,6 +1984,7 @@ export function createLiveGroundLayer(
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.target ?? null);
     }
     if (frame) pending = resolveTop(frame, started, budgetMs) || pending;
+    if (frame && !frame.moving && !frame.camera.tilted && frame.exportBackground === undefined) dropUndrawnLit();
     stats.tiles = tiles.size;
     stats.pages = pages.refinementPages;
     stats.bytes = pages.bytes();
@@ -2064,6 +2090,7 @@ export function createLiveGroundLayer(
         k--;
       }
       // Group visible tile instances by texture page.
+      if (ranges.length < 2 * pages.textures.length * 3) ranges = new Int32Array(2 * pages.textures.length * 3);
       let used = 0,
         draws = 0;
       for (let batch = 0; batch < batches.length; batch++) {

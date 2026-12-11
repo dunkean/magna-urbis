@@ -48,6 +48,8 @@ export class GroundPages {
   readonly baseBytes = shapeBytes({ format: 'RGBA8', width: TILE_SIDE, height: TILE_SIDE, layers: 3 * LAYERS });
   /** Charged bytes of one refinement page. */
   readonly pageBytes = shapeBytes({ format: 'RGBA8', width: TILE_SIDE, height: TILE_SIDE, layers: 3 * LAYERS, levels: PAGE_MIP_LEVELS });
+  /** Charged bytes of the lit copy of one refinement page (`ensureLit`). */
+  readonly litBytes = shapeBytes({ format: 'RGBA8', width: TILE_SIDE, height: TILE_SIDE, layers: LAYERS });
 
   get refinementPages(): number {
     return this.textures.length - FIRST_FINE_PAGE;
@@ -61,6 +63,13 @@ export class GroundPages {
 
   admits(slot: number, finePages: number): boolean {
     return slot < (FIRST_FINE_PAGE + finePages) * LAYERS;
+  }
+
+  /** Charged bytes of the root and the coarse covers, without their lit copies. */
+  coarseBytes(): number {
+    let bytes = 0;
+    for (let page = 0; page < FIRST_FINE_PAGE; page++) bytes += this.charges[page]?.bytes ?? 0;
+    return bytes;
   }
 
   /** Charged bytes of every page. */
