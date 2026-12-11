@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { clipOsmArea, clipOsmLine } from '../../src/v2/osm/osmCrop';
-import { osmFileQuery, osmQueryScript, parseOsmFile } from '../../src/v2/osm/osmFile';
+import { OSM_FILE_ACCEPT, osmFileQuery, parseOsmFile } from '../../src/v2/osm/osmFile';
 import { fitOsmFile, intersectsOsmBounds } from '../../src/v2/osm/osmFilePreview';
 import { osmImportFeatures, osmProjection } from '../../src/v2/osm/osmSources';
 
@@ -59,20 +59,21 @@ it('resolves node and member references and honors declared bounds in a wider ex
 it('rejects unfinished Overpass replies and files without geometries', () => {
   expect(() => parseOsmFile('{"elements":[],"remark":"Query timed out"}')).toThrow('Query timed out');
   expect(() => parseOsmFile('{"elements":[{"type":"way","id":1,"tags":{"highway":"primary"},"nodes":[2,3]}]}')).toThrow('No OSM features with geometry');
+});
+
+it('offers Overpass JSON and OpenStreetMap XML in the file picker and rejects GeoJSON', () => {
+  expect(OSM_FILE_ACCEPT.split(',')).toEqual(['.osm', '.xml', '.json', 'application/json', 'application/xml', 'text/xml']);
   expect(() => parseOsmFile('{"type":"FeatureCollection","features":[]}')).toThrow('Expected Overpass JSON or OpenStreetMap XML');
 });
 
-it('generates a manual query and a shell script for the current square and feature choices', () => {
+it('generates a manual query for raw Overpass JSON with the current square and feature choices', () => {
   const square = { lat: 43.2, lon: 2.35, size: 1000 };
   const query = osmFileQuery(square, 'A "quoted" town', false);
   expect(query).toContain(osmProjection(square).bbox);
-  expect(query).toContain('[timeout:180]');
+  expect(query).toContain('[out:json][timeout:180]');
   expect(query).toContain('["admin_level"="8"]["name"="A \\"quoted\\" town"]');
   expect(query).not.toContain('["building"]');
-  const script = osmQueryScript(query);
-  expect(script).toContain(`<<'OVERPASS'\n${query}\nOVERPASS\n`);
-  expect(script).toContain('${1:-https://overpass.private.coffee/api/interpreter}');
-  expect(script).toContain('mv "$result" openstreetmap.json');
+  expect(query).toContain('.ways out tags geom qt;');
 });
 
 it('retains lines crossing the full crop and leaves missing reference gaps disconnected', () => {

@@ -14,8 +14,7 @@ import { adaptedExtent } from './settings';
 import { mountHeightmapFit } from './heightmapLibrary';
 import { stageLed, terrainStageValidityKeys, settlementStageValidityKeys, cityStageValidityKeys } from './stageValidity';
 import { mountSectionIndex } from './sectionIndex';
-import { terrainGenerationClimateChoice, type TerrainControls } from './terrainControls';
-import { displayClimateOverride } from './displayBiome';
+import type { TerrainControls } from './terrainControls';
 import type { V2Progress, V2Settings, V2TerrainSettings } from './contracts';
 import type { World } from '../gen/types';
 import './stageChain.css';
@@ -26,6 +25,7 @@ const copy = (en: string, fr: string): string => {
 };
 const T = {
   variation: copy('New variation', 'Nouvelle variation'),
+  rerollRelief: copy('Reroll relief', 'Relancer le relief'),
   rerollCoast: copy('Reroll', 'Relancer'),
   rerollCoastHelp: copy('Draw another coastline for the same sea directions; the relief before the coast is kept.', 'Tirer un autre littoral pour les mêmes directions de mer ; le relief d’avant la côte est conservé.'),
   run: copy('Show this stage’s output', 'Afficher la sortie de cette étape'),
@@ -37,8 +37,6 @@ const T = {
   size: copy('Size', 'Taille'),
   stale: copy('Settings changed since the last run', 'Réglages modifiés depuis la dernière exécution'),
   waterLandforms: copy('Water and landforms', 'Eau et formes du relief'),
-  regenerateBiome: copy('Regenerate the relief for this biome', 'Régénérer le relief pour ce biome'),
-  displayBiome: copy('Repainted only: the relief, water and land use are kept from the {biome} biome.', 'Repeinte seulement : le relief, l’eau et l’occupation du sol restent ceux du biome {biome}.'),
   cached: copy('Kept from an earlier run', 'Conservé d’une exécution précédente'),
   running: copy('Running', 'En cours'),
   disabled: copy('Disabled · never run', 'Désactivée · ne jamais lancer'),
@@ -135,8 +133,7 @@ export interface StageChainBindings {
   availability(): { checked: boolean; webgpu: boolean; native: boolean; python: boolean };
   heightmap: { source(host: HTMLElement): { sync(): void } };
   onFamily?(family: StageFamily): void;
-  /** The display biome becomes the generation biome and the relief is regenerated for it. */
-  regenerateBiome?(): void;
+  rerollRelief(): void;
 }
 export interface StageChain {
   clearResults(): void;
@@ -877,6 +874,16 @@ export function mountStageChain(b: StageChainBindings): StageChain {
       }
       (f.id === 'region' && SHARED_RELIEF_CONTROLS.has(id) ? sharedPanel : generalPanels.get(f.id)!).append(control);
     }
+  const rerollRelief = document.createElement('button');
+  rerollRelief.type = 'button';
+  rerollRelief.id = 'terrain-relief-reroll';
+  setText(rerollRelief, T.rerollRelief);
+  rerollRelief.onclick = b.rerollRelief;
+  sharedPanel.append(rerollRelief);
+  syncers.push(() => {
+    rerollRelief.hidden = reliefOf() === 'heightmap';
+    rerollRelief.disabled = b.busy();
+  });
   // Custom climate stays available in Advanced; only the tile is replaced by Underdark.
   const climateHost = document.createElement('div');
   rows.get('relief-climate')!.body.prepend(climateHost);
@@ -1129,30 +1136,6 @@ export function mountStageChain(b: StageChainBindings): StageChain {
     const settings = get();
     return JSON.stringify([settings.options.biome, settings.terrain?.climate, settings.terrain?.climateValues]);
   }
-  /** Under the climate tiles, while a display biome repaints the kept relief: what is kept, and the explicit relief run. */
-  function displayBiomeNote(field: HTMLElement): void {
-    const box = document.createElement('div');
-    box.className = 'display-biome-note';
-    const note = document.createElement('p');
-    note.className = 'hint';
-    const regenerate = document.createElement('button');
-    regenerate.type = 'button';
-    regenerate.className = 'display-biome-regenerate';
-    setText(regenerate, T.regenerateBiome);
-    regenerate.onclick = () => b.regenerateBiome?.();
-    box.append(note, regenerate);
-    field.append(box);
-    const generated = () => {
-      const zone = terrainGenerationClimateChoice(get());
-      return terrainBasicFields.find(f => f.path === 'terrain.climate')!.options!.find(o => o.value === zone)?.label ?? zone;
-    };
-    const message = () => translate(T.displayBiome).replace('{biome}', translate(generated()).toLocaleLowerCase(getLanguage() === 'fr' ? 'fr' : 'en'));
-    syncers.push(() => {
-      box.hidden = !b.regenerateBiome || !displayClimateOverride(get(), b.getWorld());
-      regenerate.disabled = b.busy();
-      setDynamicText(note, message);
-    });
-  }
   function prepareLandscapeStrip(field: HTMLElement, kind: 'climate' | 'relief'): void {
     field.classList.add('climate-picker', `${kind}-picker`);
     const select = field.querySelector<HTMLSelectElement>('select')!;
@@ -1208,7 +1191,6 @@ export function mountStageChain(b: StageChainBindings): StageChain {
       strip.append(button);
     }
     field.append(strip);
-    if (kind === 'climate') displayBiomeNote(field);
     const selected = document.createElement('output');
     selected.className = 'climate-selected';
     const caption = field.querySelector('.parameter-caption')!,
@@ -1283,9 +1265,10 @@ export function mountStageChain(b: StageChainBindings): StageChain {
     renderTimes();
   }
   function validityKeys(): Map<string, string> {
-    const terrain = terrainStageValidityKeys(get());
+    const settings = get();
+    const terrain = terrainStageValidityKeys(settings);
     const physicalKey = terrain.get('water-hydrology');
-    return new Map([...terrain, ...settlementStageValidityKeys(get(), physicalKey), ...cityStageValidityKeys(get(), b.getWorld(), b.cityScope().key, physicalKey)]);
+    return new Map([...terrain, ...settlementStageValidityKeys(settings, physicalKey), ...cityStageValidityKeys(settings, b.getWorld(), b.cityScope().key, physicalKey)]);
   }
   function clearCityResults(): void {
     for (const stage of stagesOf('cities')) {

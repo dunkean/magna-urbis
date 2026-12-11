@@ -3,7 +3,7 @@
  * form, parcel content and regeneration. Opened from a map click, the 3D view and the runs that kept a selected house.
  */
 import type { PageActions, PageState } from './contract';
-import { setHTML, insertHTML, translate, nameHTML } from '../i18n';
+import { setHTML, insertHTML, translate, nameHTML, registerMessages } from '../i18n';
 import { getDistanceUnit, unitFactor } from '../units';
 import { featureDisplayName } from '../mapPresentation';
 import { organizeInspector } from '../advancedPanel';
@@ -12,17 +12,25 @@ import type { UrbanBuilding } from '../../gen/types';
 import { validateSettings } from '../project';
 import { houseControlDefaults, urbanField } from '../urbanControlSchema';
 import { mountParameterForm } from '../parameterForm';
-import { compatibleBuildingTypes, polygonArea } from '../urbanEditOptions';
+import { compatibleBuildingTypes, floorsForHeight, polygonArea } from '../urbanEditOptions';
 import { massingRoofs, siteQuarter, siteBlock } from '../../../../rust/bridge/urbanHouseEdits';
 import { applyBuildingEdits, buildingAt, townUrban, buildingSignature, validateBuildingPatch, type BuildingEdit } from '../edits';
-import { mountUrbanControls } from '../urbanControls';
+import { mountUrbanControls, writeUrbanControl, type UrbanControlScope } from '../urbanControls';
 import { resetSubdivisionChildren } from '../subdivisionEdits';
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
 import { $, esc, options } from './dom';
 import { buildingVolumeId } from './worldPicking';
-import { pickBuilding } from './buildingWindow';
+import { pickBuilding, PICKED_EVENT } from './buildingWindow';
+
+registerMessages({ 'Sets the storeys that reach this height. Regenerate building applies it.': { en: 'Sets the storeys that reach this height. Regenerate building applies it.', fr: 'Règle le nombre d’étages qui atteint cette hauteur. Régénérer le bâtiment l’applique.' } });
 
 export function createHouseInspector(state: PageState, actions: PageActions) {
+  // The selection tool picks another building on the map: the open house editor follows it.
+  window.addEventListener(PICKED_EVENT, () => {
+    const hit = state.pickedBuilding,
+      shown = state.selectedBuilding;
+    if (hit && shown && (hit.settlement !== shown.settlement || hit.index !== shown.index)) showBuilding(hit);
+  });
   function showBuilding(hit: NonNullable<ReturnType<typeof buildingAt>>): void {
     actions.openInspector(hit.settlement, 'house');
     state.selectedBuilding = hit;
@@ -182,6 +190,43 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         const rawRoof = actual?.volumes[0]?.roof_system ?? actual?.cartographic?.roof_system ?? (actual as { programme?: { massing?: { roof?: string }[] } } | undefined)?.programme?.massing?.[0]?.roof;
         // City volumes name their roof by massing shape ('hip'); the editor offers native roof systems ('RF-HIP').
         const roof = rawRoof && (Object.entries(massingRoofs).find(([, shape]) => shape === rawRoof)?.[0] ?? rawRoof);
+        const scope: UrbanControlScope = {
+          kind: 'building',
+          key: hit.settlement,
+          id: requestId,
+          parcel: (b as UrbanBuilding & { nativeParcelId?: string }).nativeParcelId,
+          quarter: city ? siteQuarter(city.layouts, surface) : undefined,
+          block: city ? siteBlock(city.layouts, surface) : undefined,
+          defaults: {
+            ...nativeRequest?.config,
+            culture: nativeRequest?.culture.culture ?? site?.culture.culture,
+            pack: nativeRequest?.config?.pack ?? nativeRequest?.culture.pack ?? site?.culture.pack,
+            overrides: { ...houseControlDefaults().overrides, ...nativeRequest?.config?.overrides, ...(roof ? { roof } : {}), floors: b.storeys ?? 1 },
+          },
+        };
+        // Native bodies are built by storeys: a height edit becomes the storeys that reach it (a retained-footprint massing edit).
+        const unit = getDistanceUnit(),
+          factor = unitFactor(unit),
+          storey = b.height && b.storeys ? b.height / b.storeys : 3,
+          floors = state.settings.urban?.buildings?.[scopedId]?.overrides?.floors;
+        const heightRow = document.createElement('label');
+        heightRow.className = 'label';
+        setHTML(heightRow, `<span data-i18n="Height">${translate('Height')}</span> (<span data-house-height-unit>${unit}</span>)`);
+        const height = document.createElement('input');
+        height.id = 'house-height';
+        height.type = 'number';
+        height.min = String(0.5 / factor);
+        height.step = 'any';
+        height.value = String((floors ? floors * storey : (b.height ?? 3)) / factor);
+        height.title = translate('Sets the storeys that reach this height. Regenerate building applies it.');
+        height.onchange = () => {
+          if (!(Number(height.value) > 0)) return;
+          writeUrbanControl(state.settings, scope, 'overrides.floors', floorsForHeight(Number(height.value) * factor, b));
+          actions.touchRecipe();
+          state.inspectorForms.forEach(form => form.sync());
+        };
+        heightRow.append(height);
+        houseControls.before(heightRow);
         state.inspectorForms.push(
           mountUrbanControls(
             houseControls,
@@ -190,20 +235,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
               actions.touchRecipe();
               state.inspectorForms.forEach(form => form.sync());
             },
-            {
-              kind: 'building',
-              key: hit.settlement,
-              id: requestId,
-              parcel: (b as UrbanBuilding & { nativeParcelId?: string }).nativeParcelId,
-              quarter: city ? siteQuarter(city.layouts, surface) : undefined,
-              block: city ? siteBlock(city.layouts, surface) : undefined,
-              defaults: {
-                ...nativeRequest?.config,
-                culture: nativeRequest?.culture.culture ?? site?.culture.culture,
-                pack: nativeRequest?.config?.pack ?? nativeRequest?.culture.pack ?? site?.culture.pack,
-                overrides: { ...houseControlDefaults().overrides, ...nativeRequest?.config?.overrides, ...(roof ? { roof } : {}), floors: b.storeys ?? 1 },
-              },
-            },
+            scope,
             { hideReset: true },
           ),
         );

@@ -389,6 +389,18 @@ fn farmland_share_scales_the_cultivated_area() {
 }
 
 #[test]
+fn temperate_farmland_keeps_orchards() {
+    // A temperate village on well-drained loam, 500 m from any river: its orchards are rainfed and ring the village.
+    let out = generate_rural(&rural_study()).unwrap();
+    let kind_area = |kind: &str| out.layer.areas.iter().filter(|a| a.kind == kind).map(|a| region_area(&a.region())).sum::<f64>();
+    let (orchards, fields) = (kind_area("orchard"), kind_area("field"));
+    let farmland = orchards + fields + kind_area("garden");
+    assert!(out.stats.get("n.orchard").copied().unwrap_or(0.0) > 0.0, "no orchard region");
+    assert!(orchards >= 0.02 * farmland, "orchards {orchards} m² of {farmland} m² farmland");
+    assert!(orchards < fields, "orchards {orchards} m² outgrow fields {fields} m²");
+}
+
+#[test]
 fn farmland_share_reads_the_plan_within_bounds() {
     let share = |v: Value| rural::farmland_share(&serde_json::json!({ "farmlandShare": v }));
     assert_eq!(rural::farmland_share(&Value::Null), 1.0);

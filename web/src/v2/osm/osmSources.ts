@@ -45,7 +45,7 @@ export interface OsmFetchers {
 }
 
 export const OVERPASS_ENDPOINTS = ['https://overpass.private.coffee/api/interpreter', 'https://overpass-api.de/api/interpreter'];
-export const OVERPASS_IMPORT_TIMEOUT_SECONDS = 45;
+export const OVERPASS_IMPORT_TIMEOUT_SECONDS = 120;
 export const TERRARIUM_URL = (zoom: number, x: number, y: number): string => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${zoom}/${x}/${y}.png`;
 export const OSM_ATTRIBUTION = {
   osm: '© OpenStreetMap contributors, data under the Open Database License (ODbL 1.0), https://www.openstreetmap.org/copyright',

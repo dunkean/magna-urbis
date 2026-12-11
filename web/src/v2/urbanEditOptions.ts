@@ -5,6 +5,7 @@ import { translate } from './i18n';
 import type { ParameterChoice } from '../ui/parameterForm';
 import { netPolygonArea, type Vec2 } from '../gen/core/geom';
 import { contributorCultureBase } from '../gen/contributorCultures';
+import { engineRuntimeTemplates } from './engineRuntimeMessages';
 
 type Service = { role: string; function: string; area: number[]; requires?: string };
 const services = servicesJson as unknown as { cultures: Record<string, string>; families: Record<string, Service[]>; cultureServices: Record<string, Service[]>; rural: Service[]; harbour: Service[]; isolated: Record<string, { role: string; function: string }> };
@@ -135,4 +136,17 @@ export function forcedUseRefusal(cause: string | undefined, role: string): strin
 
 export function polygonArea(shape: { outer: readonly Vec2[]; holes?: readonly (readonly Vec2[])[] }): number {
   return Math.max(0, netPolygonArea(shape.outer, shape.holes));
+}
+/** The quarter role that asks the engine for a walled garrison court (`urban/kinds/fort/urban.rs` ROLE). */
+export const GARRISON_FORT_ROLE = 'fortified-garrison';
+const garrisonNoSite = engineRuntimeTemplates.find(([, english]) => english.startsWith('No buildable block with a street frontage can fit a garrison fort'))!;
+/** The engine's `garrison_no_site` warning of a quarter (native index): why its requested fort was not built. */
+export function garrisonWarning(warnings: readonly string[], quarter: number): string | undefined {
+  const texts = garrisonNoSite.map(text => text.replace('{quarter}', String(quarter + 1)));
+  return warnings.find(warning => texts.includes(warning));
+}
+/** Storeys that reach a height, at the building's own storey height (3 m when unknown): city volumes and houses take floors. */
+export function floorsForHeight(height: number, building: { height?: number; storeys?: number }): number {
+  const storey = building.height && building.storeys ? building.height / building.storeys : 3;
+  return Math.max(1, Math.round(height / storey));
 }

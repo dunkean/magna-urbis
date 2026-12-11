@@ -1046,11 +1046,11 @@ mod tests {
         let cat: serde_json::Value = serde_json::from_str(include_str!("catalogue.json")).unwrap();
         let farm = &cat["farmstead"]["buildings"];
         let cultures: BTreeSet<&str> = cat["cultures"].as_object().unwrap().keys().map(String::as_str).collect();
-        // 340 archetypes (310 + 7 spring water buildings + 15 countryside works and monuments
-        // + 3 remote sanctuaries and their 5 accesses), unique ids, looks/ground resolve
-        assert_eq!(d.archetypes.len(), 340);
+        // 341 archetypes (310 + 7 spring water buildings + 15 countryside works and monuments
+        // + 3 remote sanctuaries and their 5 accesses + 1 caravan precinct), unique ids, looks/ground resolve
+        assert_eq!(d.archetypes.len(), 341);
         let ids: BTreeSet<&str> = d.archetypes.iter().map(|a| a.id.as_str()).collect();
-        assert_eq!(ids.len(), 340, "duplicate archetype id");
+        assert_eq!(ids.len(), 341, "duplicate archetype id");
         assert!(d.family_looks.values().all(|l| d.looks.contains_key(l)), "family_looks -> unknown look");
         let cats: BTreeSet<&str> = d.archetypes.iter().map(|a| a.category.as_str()).collect();
         let known_group = |x: &String| cultures.contains(x.as_str()) || d.cultures.families.contains_key(x);
@@ -1087,7 +1087,7 @@ mod tests {
             for r in &s.claims { assert!(services.contains(r.as_str()), "{}: claim {r}", s.id); }
             assert!(s.only.iter().flatten().all(known_group), "{}: only", s.id);
         }
-        assert_eq!(d.sites.len(), 85);
+        assert_eq!(d.sites.len(), 87);
         // remote places: their situations and accesses resolve; an access with a line names its installation
         let mut remote = 0;
         for s in &d.sites {

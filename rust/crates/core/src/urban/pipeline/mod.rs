@@ -166,13 +166,12 @@ fn settle_neighbours(town: &Town<'_>, mut layout: Layout) -> Layout {
         None
     };
     neighbours::settle(town.seed, &mut layout, town.site, town.surface);
-    if can_place_garrison {
-        kinds::urban_garrison::finish(&mut layout, &town.key_seed, town.physical);
-    }
+    // A fort asked for a quarter is built in any settlement; a drawn one only in a town.
+    kinds::urban_garrison::finish(&mut layout, &town.key_seed, town.physical, can_place_garrison);
     if let Some(mut baseline) = baseline {
         neighbours::settle(town.seed, &mut baseline, town.site, town.surface);
         if can_place_garrison {
-            kinds::urban_garrison::finish(&mut baseline, &town.key_seed, town.physical);
+            kinds::urban_garrison::finish(&mut baseline, &town.key_seed, town.physical, true);
         }
         edits::quarter_baseline::retain(&mut layout, baseline);
     }

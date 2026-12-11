@@ -9,7 +9,7 @@ import { nativeCityRecords } from '../nativeProducts';
 import type { UrbanBuilding } from '../../gen/types';
 import { validateSettings } from '../project';
 import type { QuarterOverride, BlockOverride, ParcelOverride } from '../../../../rust/bridge/urbanConfig';
-import { polygonArea } from '../urbanEditOptions';
+import { garrisonWarning, polygonArea } from '../urbanEditOptions';
 import { mergedOutline, type LotShape } from '../parcelMerge';
 import { blockEditKey } from '../../../../rust/bridge/urbanBlockEdits';
 import { quarterEditKey } from '../../../../rust/bridge/urbanQuarterEdits';
@@ -192,7 +192,6 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       };
       mountSubdivisionActions($('#subdivision-actions'), {
         kind,
-        actionsOnly: true,
         french: getLanguage() === 'fr',
         get,
         apply: value => {
@@ -269,6 +268,9 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
           { hideReset: true },
         ),
       );
+      // A requested garrison fort the engine could not place says why, where it was asked.
+      const garrison = kind === 'quarter' && native ? garrisonWarning([...native.layouts.flatMap(layout => layout.warnings ?? []), ...(native.warnings ?? [])], item.index) : undefined;
+      if (garrison) insertHTML(controls, 'beforebegin', `<p class="warning" role="status">${esc(translate(garrison))}</p>`);
       organizeInspector($('#building-inspector'));
       actions.appendLocalFacts($('#building-inspector'), settlement.key, { kind, index: item.index });
       insertHTML($('#building-inspector'), 'afterbegin', '<button id="back-to-city" class="quiet small">← ' + translate('Back to city') + '</button>');

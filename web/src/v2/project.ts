@@ -289,6 +289,11 @@ export function validateWorld(world: unknown): asserts world is World {
   checkTree(world, true);
   geometry(world);
 }
+/** The map a project file or the autosave holds: the generated map under an open stage preview, before building and
+ * label edits (the file carries those as `mods` and naming settings and reapplies them when opened). */
+export function projectWorld(state: { previewBase?: { world?: World; pristine?: World }; pristine?: World; world?: World }): World | undefined {
+  return state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world;
+}
 export function serializeProject(settings: V2Settings, world?: World, mods: unknown[] = []): string {
   return serializeProjectChunks(settings, world, mods).join('');
 }

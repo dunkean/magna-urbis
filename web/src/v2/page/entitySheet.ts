@@ -14,7 +14,7 @@ import { renameToponym, TOPONYM_MAX_LENGTH } from '../toponymOverrides';
 import { onUnitsChange } from '../units';
 import { atTopView } from './editingToolbar';
 import { buildingVolumeId } from './worldPicking';
-import { pickBuilding } from './buildingWindow';
+import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { $ } from './dom';
 import '../entitySheet.css';
 
@@ -96,6 +96,14 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     });
     onLanguageChange(render);
     onUnitsChange(render);
+    // A building picked elsewhere (house inspector, buildings tool) becomes the open sheet's entity.
+    window.addEventListener(PICKED_EVENT, () => {
+      const hit = state.pickedBuilding,
+        shown = chain[0]?.hit;
+      if (!hit || !chain.length || (chain[0].kind === 'building' && shown?.settlement === hit.settlement && shown.index === hit.index)) return;
+      const ring = hit.building.poly;
+      inspectEntity({ x: ring.reduce((sum, p) => sum + p.x, 0) / ring.length, y: ring.reduce((sum, p) => sum + p.y, 0) / ring.length }, hit);
+    });
     return sheet;
   }
   function close(): void {

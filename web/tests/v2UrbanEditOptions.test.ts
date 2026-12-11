@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compatibleBuildingTypes, forcedUseRefusal, polygonArea, CULTURE_GROUP, OTHER_GROUP, LARGE_NOTE } from '../src/v2/urbanEditOptions';
+import { compatibleBuildingTypes, forcedUseRefusal, polygonArea, garrisonWarning, floorsForHeight, GARRISON_FORT_ROLE, CULTURE_GROUP, OTHER_GROUP, LARGE_NOTE } from '../src/v2/urbanEditOptions';
 import '../src/v2/urbanControls';
 import { urbanField } from '../src/v2/urbanControlSchema';
 import { translate } from '../src/v2/i18n';
@@ -50,5 +50,18 @@ describe('contextual urban editor choices', () => {
     expect(translate('Parish church', 'en')).toBe('Parish church');
     expect(translate('Parish church', 'fr')).toBe('Église paroissiale');
     expect(urbanField('role', '', 'quarter').options!.find(choice => choice.value === 'craft:tanners')?.label).toBe('Tanners district');
+  });
+  it('offers the garrison fort as an area purpose and finds its engine refusal for that quarter only', () => {
+    expect(urbanField('role', '', 'quarter').options!.find(choice => choice.value === GARRISON_FORT_ROLE)?.label).toBe('Garrison fort');
+    // Text of rust/crates/core/src/urban/warnings.rs `garrison_no_site(2)`.
+    const refusal = 'Aucun îlot constructible desservi par une rue ne peut accueillir de fort de garnison dans le quartier 3';
+    expect(garrisonWarning(['Other warning', refusal], 2)).toBe(refusal);
+    expect(garrisonWarning([refusal], 1)).toBeUndefined();
+    expect(translate(refusal, 'en')).toBe('No buildable block with a street frontage can fit a garrison fort in quarter 3');
+  });
+  it('turns a height edit into the storeys that reach it', () => {
+    expect(floorsForHeight(12, { height: 9, storeys: 3 })).toBe(4);
+    expect(floorsForHeight(1, { height: 9, storeys: 3 })).toBe(1);
+    expect(floorsForHeight(7, {})).toBe(2);
   });
 });

@@ -1,5 +1,15 @@
 ## Alpha 0.3.18
 
+- Full generation uses the biome chosen in the Relief tab, and Reroll relief generates a new terrain variation in that biome.
+
+- Orchards are back around villages and farms on well-drained temperate and Mediterranean land.
+
+- A quarter set to Garrison fort now builds its fort in villages and hamlets too, and the quarter panel says when no block has room for it. Buildings have a Height field, and selecting a building updates both its sheet and the Edit tab.
+
+- Reopening after a reload restores the map with all its edits (rivers, roads of added settlements, building changes) instead of regenerating it.
+
+- Real-place imports give OpenStreetMap servers more time, switch servers when a download stalls, and show relief as soon as elevation is ready. The dialog explains how to copy a query into Overpass Turbo and import its raw data without a script.
+
 - Choose Garrison fort as a quarter role. Some towns also put a fortified garrison on an automatic castle site when it fits. The fort connects to the city's streets and adapts its courts and architecture to the local culture.
 
 - Isolated farm tracks round tight turns and some long approaches take a gentle curve.

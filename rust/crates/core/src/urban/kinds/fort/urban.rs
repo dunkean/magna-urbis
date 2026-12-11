@@ -16,7 +16,10 @@ const CASTLES: [&str; 4] = [
     "defence.fortress",
 ];
 
-pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface<'_>) {
+/// A quarter the user set to `fortified-garrison` gets its fort in any
+/// settlement, or a `garrison_no_site` warning; `automatic` lets a town draw
+/// one on a castle reservation when no quarter asks for it.
+pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface<'_>, automatic: bool) {
     let Some(pr) = &layout.programme else { return };
     let population = pr.population;
     let Some(config) = &layout.config else { return };
@@ -71,7 +74,7 @@ pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface
                     .push(crate::urban::warnings::garrison_no_site(quarter));
             }
         }
-    } else if Rng::new(seed).fork("urban-garrison").chance(0.30) {
+    } else if automatic && Rng::new(seed).fork("urban-garrison").chance(0.30) {
         let automatic: Vec<_> = castles
             .into_iter()
             .filter(|&(_, i)| {

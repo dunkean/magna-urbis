@@ -1097,3 +1097,22 @@ fn programme_freeze_remaps_finished_blocks_and_streets() {
     assert_eq!(origin, vec![None, Some(1), None]);
     assert_eq!(kinds[2], "reserve:programme");
 }
+
+/// P0-2: a quarter set to `fortified-garrison` gets a walled garrison court
+/// (an `urban-garrison` enclosure) whatever the settlement kind, and no
+/// `garrison_no_site` warning once it is built.
+#[test]
+fn a_fortified_garrison_quarter_builds_a_fort_court() {
+    // A quarter without a free street-served block reports `garrison_no_site`; at least one quarter of the test town has room for the fort.
+    let base = town(&LayoutConfig::default());
+    for q in 0..base.quarters.len() {
+        let edited = town(&with_quarter(q, QuarterOverride { role: Some("fortified-garrison".into()), ..Default::default() }));
+        let missing = crate::urban::warnings::garrison_no_site(q);
+        if edited.enclosures.iter().any(|e| e.purpose == "urban-garrison") {
+            assert!(!edited.warnings.contains(&missing), "{:?}", edited.warnings);
+            return;
+        }
+        assert!(edited.warnings.contains(&missing), "quarter {q}: neither a fort nor a warning: {:?}", edited.warnings);
+    }
+    panic!("no quarter of the test town received its requested garrison fort");
+}

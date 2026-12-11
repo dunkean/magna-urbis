@@ -1,19 +1,28 @@
-// Autosave of the current recipe (settings + manual modifications) and the 2D viewport, so a reload gets the page back.
-// Stored as plain JSON in localStorage under one key. The tag is the engine version: any other tag is wiped, no migration.
+// Autosave of the current project (settings, manual modifications and the displayed map) and the 2D viewport, so a reload
+// gets the page back as a saved project file would. The recipe is plain JSON in localStorage under one key; the map, and a
+// recipe too large or holding typed arrays, live in IndexedDB. The tag is the engine version: any other tag is wiped, no migration.
+import type { World } from '../gen/types';
 import type { V2Settings } from './contracts';
 import { V2_ENGINE_VERSION } from './cache';
-import { validateSettings, validateModifications } from './project';
+import { validateSettings, validateModifications, validateWorld } from './project';
 import { insertHTML, registerMessages, translate } from './i18n';
 
 const KEY = 'magna-urbis.v2.autosave';
 const TAG = `recipe:${V2_ENGINE_VERSION}`;
+const WORLD_KEY = 'magna-urbis.v2.autosave.world';
 const DELAY_MS = 800;
+/** A map is cloned into IndexedDB at most this often by the debounced saves (background village batches replace it
+ * every few seconds); hiding the page always stores the latest one. */
+const WORLD_INTERVAL_MS = 10_000;
 export interface SavedUi {
   tab?: string;
 }
 export interface SavedRecipe {
   settings: V2Settings;
   mods: unknown[];
+  /** The project's map as a saved file holds it (before building and label edits are applied): direct edits that the
+   * recipe does not replay (rivers, a new settlement's local road, buildings baked by a direct edit) live only here. */
+  world?: World;
   /** Written only while a map is displayed (or being restored): it proves that the recipe had been generated. */
   view?: unknown;
   ui?: SavedUi;
@@ -62,33 +71,59 @@ function idb<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBReq
     }
   });
 }
-const idbPut = (value: unknown) => idb('readwrite', s => s.put(value, KEY));
-const idbGet = () => idb<unknown>('readonly', s => s.get(KEY));
-const idbDelete = () => idb('readwrite', s => s.delete(KEY));
+const idbPut = (value: unknown, key = KEY) => idb('readwrite', s => s.put(value, key));
+const idbGet = <T = unknown>(key = KEY) => idb<T>('readonly', s => s.get(key) as IDBRequest<T>);
+const idbDelete = (key = KEY) => idb('readwrite', s => s.delete(key));
 
 let timer: ReturnType<typeof setTimeout> | undefined;
 let armed = false;
 let source: (() => SavedRecipe | undefined) | undefined;
+/** The map last sent to IndexedDB (weakly: an old map must not stay in memory) and the stamp the recipe entry names. */
+let storedWorld: WeakRef<World> | undefined;
+let worldStamp: number | undefined;
+let worldAt = 0;
 
-function write(): void {
+/** Send a changed map to IndexedDB under a new stamp. The recipe entry names the stamp: a map write that never lands
+ * leaves a stamp the stored map does not carry, and the resume then rebuilds from the recipe. */
+function storeWorld(world: World | undefined, now: boolean): void {
+  if (world ? storedWorld?.deref() === world : worldStamp === undefined) return;
+  const wait = worldAt + WORLD_INTERVAL_MS - Date.now();
+  if (world && !now && wait > 0) {
+    clearTimeout(timer);
+    timer = setTimeout(write, wait);
+    return;
+  }
+  storedWorld = world && new WeakRef(world);
+  worldAt = Date.now();
+  worldStamp = world ? Math.max(worldAt, (worldStamp ?? 0) + 1) : undefined;
+  if (world) void idbPut({ tag: TAG, stamp: worldStamp, world }, WORLD_KEY);
+  else void idbDelete(WORLD_KEY);
+}
+
+function write(now = false): void {
   if (!armed || !source) return;
   try {
     const recipe = source();
     if (!recipe) {
       localStorage.removeItem(KEY);
+      storeWorld(undefined, true);
       void idbDelete();
       return;
     }
-    const entry = { tag: TAG, settings: recipe.settings, mods: recipe.mods, view: recipe.view, ui: recipe.ui, savedAt: Date.now() };
-    // Imported rasters can exceed the localStorage quota by hundreds of megabytes.
-    // Store the structured entry directly, without allocating a large JSON string first.
-    if (recipe.settings.options.importedHeight || recipe.settings.terrain?.sketch?.processing || recipe.settings.decor) {
-      localStorage.setItem(KEY, JSON.stringify({ tag: TAG, idb: true }));
-      void idbPut(entry);
-      return;
-    }
-    void idbDelete();
-    localStorage.setItem(KEY, JSON.stringify(entry));
+    storeWorld(recipe.world, now);
+    const entry = { tag: TAG, settings: recipe.settings, mods: recipe.mods, world: worldStamp, view: recipe.view, ui: recipe.ui, savedAt: Date.now() };
+    // Imported rasters can exceed the localStorage quota by hundreds of megabytes: store the structured entry directly,
+    // without allocating a large JSON string first. A recipe over the quota (a large sculpt layer) goes there too.
+    if (!(recipe.settings.options.importedHeight || recipe.settings.terrain?.sketch?.processing || recipe.settings.decor))
+      try {
+        localStorage.setItem(KEY, JSON.stringify(entry));
+        void idbDelete();
+        return;
+      } catch {
+        /* Over the quota: IndexedDB below. */
+      }
+    localStorage.setItem(KEY, JSON.stringify({ tag: TAG, idb: true }));
+    void idbPut(entry);
   } catch {
     /* Storage unavailable or full: the app works without it. */
   }
@@ -96,12 +131,31 @@ function write(): void {
 export function clearAutosave(): void {
   clearTimeout(timer);
   armed = false;
+  storedWorld = worldStamp = undefined;
+  worldAt = 0;
   try {
     localStorage.removeItem(KEY);
   } catch {
     /* Optional. */
   }
   void idbDelete();
+  void idbDelete(WORLD_KEY);
+}
+/** The stored map when it is the one the recipe entry names; a missing or invalid map leaves the recipe alone. */
+async function takeWorld(stamp: unknown): Promise<World | undefined> {
+  if (typeof stamp !== 'number') return undefined;
+  const stored = await idbGet<{ tag?: unknown; stamp?: unknown; world?: unknown }>(WORLD_KEY);
+  if (stored?.tag !== TAG || stored.stamp !== stamp) return undefined;
+  try {
+    validateWorld(stored.world);
+  } catch (e) {
+    console.info('Autosaved map discarded:', e instanceof Error ? e.message : e);
+    return undefined;
+  }
+  // Until the restored map is replaced, saves keep naming the stored one instead of cloning it again.
+  storedWorld = new WeakRef(stored.world);
+  worldStamp = stamp;
+  return stored.world;
 }
 /** Keep a valid recipe throughout restoration: reloads during a slow/failed run must not erase settings. */
 export async function takeAutosave(): Promise<SavedRecipe | undefined> {
@@ -121,7 +175,8 @@ export async function takeAutosave(): Promise<SavedRecipe | undefined> {
     if (!value || value.tag !== TAG) throw new Error(`tag ${String(value?.tag)} differs from ${TAG}`);
     validateSettings(value.settings);
     validateModifications(value.mods);
-    return { settings: value.settings, mods: value.mods, view: value.view, ui: value.ui, savedAt: typeof value.savedAt === 'number' ? value.savedAt : undefined };
+    const world = await takeWorld(value.world);
+    return { settings: value.settings, mods: value.mods, ...(world ? { world } : {}), view: value.view, ui: value.ui, savedAt: typeof value.savedAt === 'number' ? value.savedAt : undefined };
   } catch (e) {
     try {
       if (localStorage.getItem(KEY) === raw) {
@@ -137,15 +192,16 @@ export async function takeAutosave(): Promise<SavedRecipe | undefined> {
 }
 /** Phones often discard a background tab without `pagehide`: hiding the page is their last reliable event. */
 const writeWhenHidden = () => {
-  if (document.visibilityState === 'hidden') write();
+  if (document.visibilityState === 'hidden') write(true);
 };
+const writeNow = () => write(true);
 /** Start saving (after the boot restore succeeded or was skipped). `read` returns the live recipe. */
 export function armAutosave(read: () => SavedRecipe | undefined): void {
   source = read;
   armed = true;
-  window.addEventListener('pagehide', write);
+  window.addEventListener('pagehide', writeNow);
   globalThis.document?.addEventListener('visibilitychange', writeWhenHidden);
-  write();
+  write(true);
 }
 export function scheduleAutosave(): void {
   if (!armed) return;
@@ -153,7 +209,7 @@ export function scheduleAutosave(): void {
   timer = setTimeout(write, DELAY_MS);
 }
 export function saveAutosaveNow(): void {
-  write();
+  write(true);
 }
 
 registerMessages({ New: { en: 'New', fr: 'Nouveau' }, 'Drop the restored state and start from an empty page': { en: 'Drop the restored state and start from an empty page', fr: 'Abandonner l’état restauré et repartir d’une page vide' } });

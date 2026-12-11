@@ -15,8 +15,7 @@ import { forcedUseRefusal } from '../urbanEditOptions';
 import { applyBuildingEdits, townUrban, buildingSignature } from '../edits';
 import { stagesForAction } from '../stageRegistry';
 import { effectiveRegion } from '../regionSettings';
-import { cityStageValidityKeys, generationValidityKeys, savedGenerationKey } from '../stageValidity';
-import { applyDisplayBiome } from '../terrainControls';
+import { cityStageValidityKeys } from '../stageValidity';
 import { SmallPlaceQueue, boundedSmallPlaceRun } from '../smallPlaces';
 import { applyLabelEdits, applyRpgPins } from '../mapLabels';
 import { migrateUrbanSeeds } from '../urbanSeeds';
@@ -60,11 +59,6 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       actions.toast('Create the territory first.');
       actions.selectTab('terrain');
       return false;
-    }
-    // A relief that regenerates anyway (seed, size, relief changes) is made for the biome on screen.
-    if ((action === 'terrain' || action === 'all') && !terrainStage) {
-      const base = state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world;
-      if ((!base || generationValidityKeys(state.settings, base).get('relief-source') !== savedGenerationKey(base, 'relief-source')) && applyDisplayBiome(state.settings)) state.terrainControls.sync();
     }
     if (['all', 'region', 'settlements'].includes(action)) state.workbenchLayout?.prepareGeneration();
     actions.setBusy(true);

@@ -1041,8 +1041,12 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             let direct = farm_access.max(road_access * 0.82).max(home_access * 0.78);
             let garden = noise.fbm(wx / 70.0 - 9.0, wy / 70.0 + 5.0, 2);
             let horticulture_quality = preference + 0.17 * direct + horticulture;
-            // Good arable soil can still be too far from water to work as a garden or orchard.
+            // Good arable soil can still be too far from water to work as a kitchen garden. An orchard is rainfed
+            // (drainage and aspect already rank it in `q`) except on the steppe, and stands by the farm or village
+            // that tends it rather than along every road.
             let watered = dw < 250.0;
+            let rainfed = watered || climate != Climate::Steppe;
+            let homestead = farm_access.max(home_access * 0.78);
             *class = if irrigation != 0 {
                 if grade > 0.055 || direct < 0.18 {
                     return;
@@ -1051,7 +1055,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                 if garden + 0.35 * farm_access + spring > 0.1 { 6 } else { 5 }
             } else if watered && direct > 0.40 && horticulture_quality + 0.13 * garden > 0.82 {
                 6
-            } else if watered && direct > 0.20 && horticulture_quality - 0.13 * garden > 0.77 {
+            } else if rainfed && homestead > 0.20 && horticulture_quality - 0.13 * garden > 0.77 {
                 5
             } else if enclosure > 0.02 && boc_noise.fbm(wx / 640.0, wy / 640.0, 2)
                 + 0.55 * enclosure + 0.23 * farm_access + if climate == Climate::Steppe { 0.13 } else { 0.0 } > 0.49 + 0.15 * opening

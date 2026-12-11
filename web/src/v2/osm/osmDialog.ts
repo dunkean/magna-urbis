@@ -5,11 +5,14 @@ import type { PageActions, PageState } from '../page/contract';
 import { runtimeWorkerOptions } from '../platform';
 import { browserOsmFetchers, findOsmPlaces, OverpassUnavailable } from './browserSources';
 import { fetchOsmDem, fetchOsmImportFeatures, osmImportFeatures, osmProjection, terrariumTiles, type OsmSquare } from './osmSources';
-import { MAX_OSM_FILE_BYTES, osmFileQuery, osmQueryScript, parseOsmFile, type OsmFile } from './osmFile';
+import { MAX_OSM_FILE_BYTES, OSM_FILE_ACCEPT, osmFileQuery, parseOsmFile, type OsmFile } from './osmFile';
 import { fitOsmFile, intersectsOsmBounds, osmFilePreview } from './osmFilePreview';
 import type { OsmImport, OsmImportInput, OsmImportOptions } from './osmImport';
 import OsmWorker from './osm.worker?worker';
 import './osmDialog.css';
+
+const osmFileInstructions =
+  'Copy the query, replace the editor contents in Overpass Turbo, and click Run. When results appear, go to Export → Data and click Download next to “raw OSM data”. Choose the saved export.json file here.';
 
 const messages = {
   Import: 'Importer',
@@ -41,12 +44,18 @@ const messages = {
   'Downloading elevation and OpenStreetMap data…': 'Téléchargement du relief et des données OpenStreetMap…',
   'Use an OpenStreetMap file': 'Utiliser un fichier OpenStreetMap',
   'OpenStreetMap file': 'Fichier OpenStreetMap',
-  'Choose an OSM XML or Overpass JSON file (up to 64 MB). Elevation downloads automatically for the selected square.': 'Choisissez un fichier OSM XML ou Overpass JSON (jusqu’à 64 Mo). Le relief du carré sélectionné est téléchargé automatiquement.',
-  'Open query in Overpass Turbo': 'Ouvrir la requête dans Overpass Turbo',
+  'Accepted files are Overpass JSON (.json) and OpenStreetMap XML (.osm or .xml), up to 64 MB. Elevation downloads automatically.': 'Formats acceptés jusqu’à 64 Mo : JSON Overpass (.json) et XML OpenStreetMap (.osm ou .xml). Le relief est téléchargé automatiquement.',
+  'Copy query': 'Copier la requête',
+  'Open Overpass Turbo': 'Ouvrir Overpass Turbo',
+  'About the Overpass query': 'À propos de la requête Overpass',
+  'Overpass query': 'Requête Overpass',
   'Download query': 'Télécharger la requête',
-  'Download query script': 'Télécharger le script de requête',
+  'Query copied. Paste it into the Overpass Turbo editor.': 'Requête copiée. Collez-la dans l’éditeur Overpass Turbo.',
+  'Select and copy the query text, then open Overpass Turbo.': 'Sélectionnez et copiez le texte de la requête, puis ouvrez Overpass Turbo.',
+  'The query uses the current square, building option and optional commune name. Copy it again after changing any of these settings.': 'La requête utilise le carré actuel, le mode de bâtiments et le nom de commune facultatif. Copiez-la de nouveau après toute modification de ces réglages.',
+  [osmFileInstructions]:
+    'Copiez la requête, remplacez le contenu de l’éditeur dans Overpass Turbo et cliquez sur Exécuter. Quand les résultats s’affichent, ouvrez Exporter → Données et cliquez sur « télécharger » à côté de « données brutes de OSM ». Choisissez ici le fichier export.json enregistré.',
   'Remove file': 'Retirer le fichier',
-  'Run the query for the current square, then export the raw data and select that file here.': 'Exécutez la requête pour le carré actuel, exportez les données brutes et sélectionnez le fichier ici.',
   'Crop to file area': 'Recadrer sur la zone du fichier',
   'OpenStreetMap file and selected square': 'Fichier OpenStreetMap et carré sélectionné',
   'Click the file preview to move the square. Set its size above.': 'Cliquez sur l’aperçu du fichier pour déplacer le carré. Réglez sa taille ci-dessus.',
@@ -66,7 +75,8 @@ const messages = {
   'The relief preview could not be loaded.': 'Impossible de charger l’aperçu du relief.',
   'The map could not be imported.': 'Impossible d’importer la carte.',
   'OpenStreetMap data unavailable': 'Données OpenStreetMap indisponibles',
-  'The OpenStreetMap servers could not provide data for this area. Retry or use a local OpenStreetMap file below.': 'Les serveurs OpenStreetMap n’ont pas pu fournir les données de cette zone. Réessayez ou utilisez un fichier OpenStreetMap ci-dessous.',
+  'The OpenStreetMap servers could not provide data for this area. Retry or follow the Overpass Turbo instructions under “Use an OpenStreetMap file”.':
+    'Les serveurs OpenStreetMap n’ont pas pu fournir les données de cette zone. Réessayez ou suivez les étapes Overpass Turbo dans « Utiliser un fichier OpenStreetMap ».',
   'AWS elevation unavailable': 'Relief AWS indisponible',
   'The elevation download failed. Retry to fetch the relief for this area again.': 'Le téléchargement du relief a échoué. Tu peux réessayer pour la même zone.',
   Retry: 'Réessayer',
@@ -114,9 +124,9 @@ function convert(input: OsmImportInput, signal: AbortSignal, onHousing: (complet
   });
 }
 
-function drawRelief(canvas: HTMLCanvasElement, dem: Awaited<ReturnType<typeof fetchOsmDem>>['dem'], square: OsmSquare): void {
+function drawRelief(canvas: HTMLCanvasElement, dem: Awaited<ReturnType<typeof fetchOsmDem>>['dem'], square: OsmSquare): boolean {
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('Canvas 2D unavailable');
+  if (!context) return false;
   const pixels = context.createImageData(canvas.width, canvas.height);
   const { elevations, min, max } = dem;
   const n = canvas.width;
@@ -135,6 +145,7 @@ function drawRelief(canvas: HTMLCanvasElement, dem: Awaited<ReturnType<typeof fe
     }
   }
   context.putImageData(pixels, 0, 0);
+  return true;
 }
 
 export function mountOsmImport(state: PageState, actions: PageActions): void {
@@ -164,15 +175,25 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
       </div>
       <details id="osm-file-options" class="osm-file-options">
         <summary>Use an OpenStreetMap file</summary>
-        <label><span class="label">OpenStreetMap file</span><input id="osm-file" type="file" accept=".osm,.xml,.json,application/json,application/xml,text/xml" aria-describedby="osm-file-hint"></label>
-        <p id="osm-file-hint" class="hint">Choose an OSM XML or Overpass JSON file (up to 64 MB). Elevation downloads automatically for the selected square.</p>
+        <p class="hint">${osmFileInstructions}</p>
+        <div class="osm-file-actions">
+          <button id="osm-query-copy" type="button">Copy query</button>
+          <button id="osm-query-open" type="button">Open Overpass Turbo</button>
+          <button id="osm-query-help" type="button" aria-label="About the Overpass query" aria-expanded="false" aria-controls="osm-query-help-panel">?</button>
+        </div>
+        <div id="osm-query-help-panel" hidden>
+          <p class="hint">The query uses the current square, building option and optional commune name. Copy it again after changing any of these settings.</p>
+          <label for="osm-query-code" class="label">Overpass query</label>
+          <textarea id="osm-query-code" rows="4" style="width: 100%" readonly></textarea>
+          <button id="osm-query-text" type="button">Download query</button>
+        </div>
+        <label><span class="label">OpenStreetMap file</span><input id="osm-file" type="file" accept="${OSM_FILE_ACCEPT}" aria-describedby="osm-file-hint"></label>
+        <p id="osm-file-hint" class="hint">Accepted files are Overpass JSON (.json) and OpenStreetMap XML (.osm or .xml), up to 64 MB. Elevation downloads automatically.</p>
         <div id="osm-file-crop" hidden>
           <div class="osm-preview-frame osm-file-preview"><canvas id="osm-file-preview" width="320" height="320" role="img" aria-label="OpenStreetMap file and selected square"></canvas><span aria-hidden="true">N ↑</span></div>
           <p class="hint">Click the file preview to move the square. Set its size above.</p>
           <button id="osm-file-fit" type="button">Crop to file area</button>
         </div>
-        <div class="osm-file-actions"><button id="osm-query-open" type="button">Open query in Overpass Turbo</button><button id="osm-query-text" type="button">Download query</button><button id="osm-query-download" type="button">Download query script</button></div>
-        <p class="hint">Run the query for the current square, then export the raw data and select that file here.</p>
       </details>
       <p class="hint">The imported map replaces the current project. Save your map first if you want to keep it.</p>
       <p class="hint osm-credits">${osmCredits} · <a href="https://github.com/komoot/photon#demo-server" target="_blank" rel="noopener noreferrer">Photon</a></p>
@@ -209,6 +230,9 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
   const elapsed = $('#osm-elapsed');
   const canvas = $<HTMLCanvasElement>('#osm-preview');
   const fileOptions = $<HTMLDetailsElement>('#osm-file-options');
+  const queryHelp = $<HTMLButtonElement>('#osm-query-help');
+  const queryHelpPanel = $('#osm-query-help-panel');
+  const queryCode = $<HTMLTextAreaElement>('#osm-query-code');
   const fileInput = $<HTMLInputElement>('#osm-file');
   const cropControls = $('#osm-file-crop');
   const cropCanvas = $<HTMLCanvasElement>('#osm-file-preview');
@@ -254,7 +278,7 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
     let message = '';
     if (error instanceof OverpassUnavailable) {
       title = 'OpenStreetMap data unavailable';
-      message = 'The OpenStreetMap servers could not provide data for this area. Retry or use a local OpenStreetMap file below.';
+      message = 'The OpenStreetMap servers could not provide data for this area. Retry or follow the Overpass Turbo instructions under “Use an OpenStreetMap file”.';
       fileOptions.open = true;
     } else if (error instanceof ReliefUnavailable) {
       title = 'AWS elevation unavailable';
@@ -319,6 +343,7 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
     preview = undefined;
     elevation.hidden = canvas.hidden = true;
     cropPreview?.draw(currentSquare());
+    showQuery();
     feedback();
   }
 
@@ -406,25 +431,37 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
     return osmFileQuery(square, commune.value.trim() || undefined, buildings.value === 'osm');
   }
 
-  $('#osm-query-open').onclick = () => {
-    const query = manualQuery();
-    if (query) window.open(`https://overpass-turbo.eu/?${new URLSearchParams({ Q: query })}`, '_blank', 'noopener,noreferrer');
-  };
-  function downloadText(text: string, name: string): void {
-    const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
-    const download = document.createElement('a');
-    download.href = url;
-    download.download = name;
-    download.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  function showQuery(text?: string): void {
+    queryCode.value = text ?? '';
+    queryHelpPanel.hidden = !text;
+    queryHelp.setAttribute('aria-expanded', String(!!text));
   }
+
+  for (const field of [buildings, commune]) field.addEventListener('input', () => showQuery());
+  queryHelp.onclick = () => showQuery(queryHelpPanel.hidden ? manualQuery() : undefined);
+  $('#osm-query-copy').onclick = async () => {
+    const query = manualQuery();
+    if (!query) return;
+    try {
+      await navigator.clipboard.writeText(query);
+      feedback('Query copied. Paste it into the Overpass Turbo editor.');
+    } catch {
+      showQuery(query);
+      queryCode.focus();
+      queryCode.select();
+      feedback('Select and copy the query text, then open Overpass Turbo.');
+    }
+  };
+  $('#osm-query-open').onclick = () => window.open('https://overpass-turbo.eu/', '_blank', 'noopener,noreferrer');
   $('#osm-query-text').onclick = () => {
     const query = manualQuery();
-    if (query) downloadText(query, 'openstreetmap.overpass');
-  };
-  $('#osm-query-download').onclick = () => {
-    const query = manualQuery();
-    if (query) downloadText(osmQueryScript(query), 'download-osm.sh');
+    if (!query) return;
+    const url = URL.createObjectURL(new Blob([query], { type: 'text/plain' }));
+    const download = document.createElement('a');
+    download.href = url;
+    download.download = 'openstreetmap.overpass';
+    download.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   async function getRelief(square: OsmSquare, zoom: number, signal: AbortSignal, onTiles?: (done: number, total: number) => void) {
@@ -437,6 +474,14 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
     signal.throwIfAborted();
     preview = { key, data: dem };
     return dem;
+  }
+
+  function showRelief(dem: Awaited<ReturnType<typeof getRelief>>, square: OsmSquare): boolean {
+    if (!drawRelief(canvas, dem, square)) return false;
+    const number = new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 0 });
+    elevation.textContent = `${number.format(dem.min)} – ${number.format(dem.max)} m`;
+    elevation.hidden = canvas.hidden = false;
+    return true;
   }
 
   function close(): void {
@@ -512,10 +557,7 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
     void run('The relief preview could not be loaded.', async signal => {
       feedback('Downloading AWS elevation…');
       const dem = await getRelief(square, reliefZoom(square), signal);
-      drawRelief(canvas, dem, square);
-      const number = new Intl.NumberFormat(numberLocale(), { maximumFractionDigits: 0 });
-      elevation.textContent = `${number.format(dem.min)} – ${number.format(dem.max)} m`;
-      elevation.hidden = canvas.hidden = false;
+      if (!showRelief(dem, square)) throw new Error('Canvas 2D unavailable');
       feedback();
     });
   };
@@ -563,6 +605,8 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
           relief = done / total;
           updateNetworkProgress();
         }).then(dem => {
+          signal.throwIfAborted();
+          if (canvas.hidden) showRelief(dem, square);
           relief = 1;
           updateNetworkProgress();
           return dem;

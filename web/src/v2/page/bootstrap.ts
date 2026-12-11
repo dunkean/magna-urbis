@@ -14,6 +14,7 @@ import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { note } from '../deviceJournal';
 import { acceptResume, offerResume } from '../resumeOffer';
 import { COMPACT_QUERY } from './phoneLayout';
+import { projectWorld } from '../project';
 
 const RESUME_OFFER = 'Your last map can be rebuilt.',
   RESUME = 'Resume';
@@ -58,8 +59,9 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
     const plan = startupPlan(state.settings, previous, { explicit, restore: reloadPreviousMapAtStartup(), handheld: handheldDevice(), now: Date.now() });
     const saved = plan.mode === 'restore' ? plan.saved : undefined;
     note('startup', `${plan.mode}${previous ? ` · autosave ${previous.savedAt ? Math.round((Date.now() - previous.savedAt) / 1000) + ' s old' : 'undated'}${previous.view ? ' with a map' : ''}` : ''}`);
-    // Until the restored map is drawn, the autosave keeps its view: a tab discarded again meanwhile still resumes it.
-    let restoringView = saved?.view;
+    // Until the restored map is drawn, the autosave keeps its view and map: a tab discarded again meanwhile still resumes it.
+    let restoringView = saved?.view,
+      restoringWorld = saved?.world;
     if (plan.mode === 'fresh') {
       repairMachinePreset(plan.settings);
       state.settings = plan.settings;
@@ -67,7 +69,7 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
       state.projectRevision++;
       actions.syncControls();
     }
-    const startAutosave = () => armAutosave(() => ({ settings: persistedSettings(state.settings), mods: state.mods, view: state.world ? state.client.viewer.getView() : restoringView, ui: { tab: state.currentTab } }));
+    const startAutosave = () => armAutosave(() => ({ settings: persistedSettings(state.settings), mods: state.mods, world: projectWorld(state) ?? restoringWorld, view: state.world ? state.client.viewer.getView() : restoringView, ui: { tab: state.currentTab } }));
     const machine = await machineProbe;
     if (saved) {
       actions.setBusy(true);
@@ -87,8 +89,18 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
       startAutosave(); // Save edits and pagehide even while the restored generation is still running.
       const rebuild = async (): Promise<void> => {
         note('resume', 'rebuild');
-        await actions.generate('all');
+        // A saved map reopens as a project file does, with every direct edit; only a recipe without one is regenerated.
+        if (saved.world) {
+          actions.setBusy(true);
+          try {
+            await actions.loadProject({ settings: state.settings, mods: state.mods, world: saved.world });
+          } finally {
+            actions.setBusy(false);
+          }
+          releaseMachineStyle();
+        } else await actions.generate('all');
         restoringView = undefined;
+        restoringWorld = undefined;
         try {
           if (saved.view) state.client.viewer.setView(saved.view as never);
         } catch {

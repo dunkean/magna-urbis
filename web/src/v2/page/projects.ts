@@ -9,7 +9,7 @@ import type { World } from '../../gen/types';
 import { readHeightmap } from '../../ui/terrainHeightmap';
 import { acceptHeightmap, heightmapPixels } from '../heightmapModel';
 import { mountHeightmapImportOptions } from '../heightmapLibrary';
-import { validateSettings } from '../project';
+import { projectWorld, validateSettings } from '../project';
 import type { V2Settings } from '../contracts';
 import { applyBuildingEdits } from '../edits';
 import { isBinaryProject, MAX_BINARY_PROJECT_BYTES } from '../projectBinary';
@@ -205,7 +205,7 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
       const project =
         scope === 'complete'
           ? await projectJob<{ settings: V2Settings; world?: World; mods: unknown[] }>({ action: binary ? 'parse-binary' : 'parse', ...source }, transfer)
-          : await composeJob({ scope, ...source, current: state.settings, world: state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world, mods: state.mods }, transfer);
+          : await composeJob({ scope, ...source, current: state.settings, world: projectWorld(state), mods: state.mods }, transfer);
       await actions.loadProject(project);
       $<HTMLDialogElement>('#import-dialog').close();
       actions.log(`Import ${scope} : ${file.name}`);

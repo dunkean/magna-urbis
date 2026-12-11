@@ -1,4 +1,4 @@
-import { OVERPASS_ENDPOINTS, osmProjection, overpassImportQuery, type OsmBounds, type OsmElement, type OsmSquare, type OverpassReply } from './osmSources';
+import { osmProjection, overpassImportQuery, type OsmBounds, type OsmElement, type OsmSquare, type OverpassReply } from './osmSources';
 
 type Coordinate = { lat: number; lon: number };
 type Geometry = NonNullable<OsmElement['geometry']>;
@@ -9,6 +9,7 @@ export interface OsmFile {
 }
 
 export const MAX_OSM_FILE_BYTES = 64 * 1024 * 1024;
+export const OSM_FILE_ACCEPT = '.osm,.xml,.json,application/json,application/xml,text/xml';
 
 const record = (value: unknown): RecordValue | undefined => (value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as RecordValue) : undefined);
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
@@ -146,21 +147,4 @@ export function parseOsmFile(text: string): OsmFile {
 export function osmFileQuery(square: OsmSquare, commune?: string, buildings?: boolean): string {
   // A manually launched query may wait longer than an interactive browser import.
   return overpassImportQuery(osmProjection(square).bbox, commune, buildings).replace(/\[timeout:\d+\]/, '[timeout:180]');
-}
-
-export function osmQueryScript(query: string): string {
-  return `#!/bin/sh
-set -eu
-
-# Usage: sh download-osm.sh [Overpass interpreter URL]
-# Then select the resulting openstreetmap.json in Magna Urbis.
-payload=$(mktemp)
-result=$(mktemp ./openstreetmap.XXXXXX)
-trap 'rm -f "$payload" "$result"' EXIT
-cat > "$payload" <<'OVERPASS'
-${query}
-OVERPASS
-curl --fail --silent --show-error --max-time 240 --data-urlencode "data@$payload" --output "$result" "\${1:-${OVERPASS_ENDPOINTS[0]}}"
-mv "$result" openstreetmap.json
-`;
 }

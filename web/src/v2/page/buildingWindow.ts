@@ -87,7 +87,7 @@ registerMessages(
 
 const ICON =
   '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M3.5 11 11 4.5l7.5 6.5M5.5 9.5V19h6"/><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="m14 20.5.6-3 5-5 2.4 2.4-5 5z"/></svg>';
-const PICKED_EVENT = 'v2-building-picked';
+export const PICKED_EVENT = 'v2-building-picked';
 /** The lot of a generated building is centred here (map metres): every coordinate stays positive. */
 const LOT_CENTRE = 4096;
 const FORM_KEY = 'building-window',

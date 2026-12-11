@@ -8,6 +8,9 @@ import { parseProject, serializeProject } from '../src/v2/project';
 import type { World } from '../src/gen/types';
 import type { V2TownStage } from '../src/v2/contracts';
 import { recordGenerationValidity } from '../src/v2/stageValidity';
+import { rerollReliefSeed, setTerrainClimateChoice } from '../src/v2/terrainControls';
+import { effectiveTerrainSettings } from '../src/v2/terrainSettings';
+import { seedRoot, stepSeed } from '../../rust/bridge/generationSeed';
 
 const recipe = defaultSettings();
 recipe.generation = 'procedural';
@@ -42,6 +45,53 @@ function controls(source: World = complete) {
 }
 
 describe('full generation uses product validity from any tab', () => {
+  it('starts at relief and requests the biome chosen in the Relief tab', async () => {
+    const api = controls();
+    const settings = api.settings();
+    expect(api.world().options.biome).toBe('temperate');
+    settings.appearance!.biome = 'nordic';
+    setTerrainClimateChoice(settings, 'desert');
+    expect(firstPendingGeneration(settings, api.world())?.id).toBe('relief-source');
+    const generate = api.generate.getMockImplementation()!;
+    api.generate.mockImplementation((...args) => {
+      if (args[0] === 'terrain') {
+        expect(settings.options.biome).toBe('desert');
+        expect(effectiveTerrainSettings(settings, api.world().mapSize).climateZone).toBe('desert');
+      }
+      return generate(...args);
+    });
+    expect(await runRemainingGeneration('map', api)).toBe(true);
+    expect(api.generate.mock.calls).toEqual([['terrain'], ['region'], ['towns', ['main'], 'buildings']]);
+    expect(api.world().options.biome).toBe('desert');
+    expect(settings.appearance!.biome).toBe('nordic');
+    expect(firstPendingGeneration(settings, api.world())).toBeUndefined();
+  });
+
+  it('keeps the relief current and preserves the Style Studio biome during full generation', async () => {
+    const api = controls();
+    const settings = api.settings();
+    settings.appearance!.biome = 'desert';
+    expect(firstPendingGeneration(settings, api.world())).toBeUndefined();
+    expect(await runRemainingGeneration('map', api)).toBe(true);
+    expect(api.generate).not.toHaveBeenCalled();
+    expect(settings.appearance!.biome).toBe('desert');
+    expect(settings.options.biome).toBe('temperate');
+  });
+
+  it('rerolls the relief seed while keeping the chosen biome', async () => {
+    const api = controls();
+    const settings = api.settings(),
+      seed = settings.options.seed;
+    setTerrainClimateChoice(settings, 'nordic');
+    rerollReliefSeed(settings);
+    expect(seedRoot(settings.options.seed)).toBe(seedRoot(seed));
+    expect(stepSeed(settings.options.seed, 'relief-noise')).not.toBe(stepSeed(seed, 'relief-noise'));
+    expect(effectiveTerrainSettings(settings, api.world().mapSize).climateZone).toBe('nordic');
+    await api.generate('terrain');
+    expect(api.world().options.biome).toBe('forest');
+    expect(firstPendingGeneration(settings, api.world())?.id).toBe('settle-sites');
+  });
+
   it('regenerates changed terrain before placement when clicked from Settlements (expert JSON)', async () => {
     const api = controls();
     const edited = JSON.parse(JSON.stringify({ ...api.settings(), options: { ...api.settings().options, importedHeight: undefined } }));

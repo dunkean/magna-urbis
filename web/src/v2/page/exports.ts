@@ -27,6 +27,7 @@ import ExportWorker from '../export.worker?worker';
 import type { SvgGroundImage } from '../export.worker';
 import { migrateUrbanSeeds } from '../urbanSeeds';
 import { $ } from './dom';
+import { projectWorld } from '../project';
 import { projectJob } from './projectWorkers';
 import { recipeExportRequest } from './recipeSharing';
 import { captureWorldPng } from './worldNavigation';
@@ -389,14 +390,14 @@ export function mountExports(state: PageState, actions: PageActions): void {
     try {
       const name = `magna-urbis-${state.settings.options.seed.replace(/[^\w-]/g, '_').slice(0, 45)}`;
       if (format === 'binary') {
-        const buffer = await projectJob<ArrayBuffer>({ action: 'serialize-binary', settings: state.settings, world: state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world, mods: state.mods });
+        const buffer = await projectJob<ArrayBuffer>({ action: 'serialize-binary', settings: state.settings, world: projectWorld(state), mods: state.mods });
         actions.download(new Blob([buffer], { type: 'application/octet-stream' }), `${name}.project.muproj`);
       } else if (format === 'capture3d' || format === 'capture2d') {
         actions.download(await captureWorldPng(state), `${name}.${format === 'capture3d' ? '3d' : 'view'}.png`);
       } else if (format === 'project' || format === 'recipe') {
         actions.download(
           await projectJob<Blob>(
-            format === 'recipe' ? recipeExportRequest(state.settings, state.mods, state.world?.mapSize) : { action: 'serialize', settings: state.settings, world: state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world, mods: state.mods },
+            format === 'recipe' ? recipeExportRequest(state.settings, state.mods, state.world?.mapSize) : { action: 'serialize', settings: state.settings, world: projectWorld(state), mods: state.mods },
           ),
           `${name}.${format}.json`,
         );

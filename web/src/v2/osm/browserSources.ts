@@ -2,7 +2,8 @@ import { OVERPASS_ENDPOINTS, OVERPASS_IMPORT_TIMEOUT_SECONDS, type OsmFetchers, 
 
 type PhotonFeature = { geometry: { coordinates: [number, number] }; properties: { name: string; city?: string; county?: string; state?: string; country?: string; extent?: [number, number, number, number] } };
 
-const FIRST_RESPONSE_WAIT_MS = 25_000;
+const FIRST_RESPONSE_WAIT_MS = (OVERPASS_IMPORT_TIMEOUT_SECONDS + 15) * 1000;
+const REQUEST_WAIT_MS = FIRST_RESPONSE_WAIT_MS + 30_000;
 const CACHE_TTL_MS = 15 * 60_000;
 const CACHE_MAX_BYTES = 32 * 1024 * 1024;
 let preferredOverpass: string | undefined;
@@ -32,18 +33,21 @@ export function browserOsmFetchers(signal: AbortSignal, progress: { onFallback?:
       for (const [attempt, endpoint] of endpoints.entries()) {
         signal.throwIfAborted();
         if (attempt) progress.onFallback?.();
-        const firstResponse = new AbortController();
-        // Give a proven server or the last available server the full request budget.
-        const waiting = endpoint !== preferredOverpass && attempt < endpoints.length - 1 ? setTimeout(() => firstResponse.abort(new DOMException(`No response after ${FIRST_RESPONSE_WAIT_MS / 1000} seconds`, 'TimeoutError')), FIRST_RESPONSE_WAIT_MS) : undefined;
+        const deadline = new AbortController();
+        const attemptSignal = AbortSignal.any([signal, deadline.signal]);
+        // Let each server use the query's execution budget, with time for queueing and transfer.
+        const waiting = setTimeout(() => deadline.abort(new DOMException(`No response after ${FIRST_RESPONSE_WAIT_MS / 1000} seconds`, 'TimeoutError')), FIRST_RESPONSE_WAIT_MS);
+        const transfer = setTimeout(() => deadline.abort(new DOMException(`Download timed out after ${REQUEST_WAIT_MS / 1000} seconds`, 'TimeoutError')), REQUEST_WAIT_MS);
         try {
-          const response = await fetch(endpoint, { method: 'POST', body: new URLSearchParams({ data: query }), signal: AbortSignal.any([signal, firstResponse.signal, AbortSignal.timeout((OVERPASS_IMPORT_TIMEOUT_SECONDS + 10) * 1000)]) });
+          const response = await fetch(endpoint, { method: 'POST', body: new URLSearchParams({ data: query }), signal: attemptSignal });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           let received = 0;
           const result = await overpassReply(response, bytes => {
-            if (!received) clearTimeout(waiting);
+            if (!received && bytes) clearTimeout(waiting);
             received = bytes;
             progress.onBytes?.(bytes);
           });
+          attemptSignal.throwIfAborted();
           if (result.remark || !Array.isArray(result.elements)) throw new Error(result.remark || 'Invalid Overpass reply');
           preferredOverpass = endpoint;
           if (received && received <= CACHE_MAX_BYTES) lastOverpass = { query, result, expires: Date.now() + CACHE_TTL_MS };
@@ -54,6 +58,7 @@ export function browserOsmFetchers(signal: AbortSignal, progress: { onFallback?:
           if (preferredOverpass === endpoint) preferredOverpass = undefined;
         } finally {
           clearTimeout(waiting);
+          clearTimeout(transfer);
         }
       }
       throw new OverpassUnavailable(failures.join('\n'));
