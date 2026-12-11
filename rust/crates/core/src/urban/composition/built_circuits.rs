@@ -18,9 +18,16 @@ const RIBBON_CHUNK: f64 = 250.0;
 /// block is all that block needs (`built_part`), so no operand spans the town.
 struct StreetReach { ribbons: Vec<Shape>, grid: g::BoxGrid }
 
+/// Within this (m) the path of a street stands for its reach: every vertex of a
+/// ribbon carries a disc, and a street traced on the terrain (contours, lattice
+/// steps) has dozens of nearly aligned vertices for each one that turns it.
+const RIBBON_SIMPLIFY: f64 = 0.25;
+
 /// The ribbon of one street path in chunks of about `RIBBON_CHUNK` m. A chunk
 /// boundary carries the same 12-sided disc that `ribbon` puts on an interior join.
 fn street_ribbons(path: &[Point]) -> Vec<Shape> {
+    let simplified = g::simplify(path, RIBBON_SIMPLIFY, |_| false);
+    let path = simplified.as_slice();
     let widths = |n: usize| vec![2.0 * FRONT_REACH; n];
     let join = |c: &Point| Shape {
         outer: (0..12).map(|k| { let a = k as f64 * std::f64::consts::TAU / 12.0; Point { x: c.x + FRONT_REACH * a.cos(), y: c.y + FRONT_REACH * a.sin() } }).collect(),
@@ -65,7 +72,7 @@ fn built_part(shape: &Shape, reach: &StreetReach) -> Vec<Shape> {
     if reach.ribbons.is_empty() || g::area(shape) < BIG_BLOCK { return vec![shape.clone()]; }
     let near: Vec<Shape> = reach.grid.query(g::bbox(shape), 0.0).into_iter().map(|i| reach.ribbons[i].clone()).collect();
     if near.is_empty() { return vec![]; }
-    let local = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g::union(&near))).unwrap_or_else(|_| near.clone());
+    let local = super::curtains::kernel("built_part.union", &|| near.clone(), || g::union(&near)).unwrap_or_else(|| near.clone());
     let b = g::bbox(shape);
     local.iter().filter(|r| g::boxes_meet(g::bbox(r), b))
         .flat_map(|r| g::intersection(shape, r)).filter(|s| g::area(s) > 50.0).collect()
@@ -171,12 +178,12 @@ const FINGER: (f64, f64) = (12.0, 500.0);
 fn without_fingers(piece: Shape) -> Shape {
     use geo::{Area, BooleanOps, Buffer, MultiPolygon};
     let whole = g::polygon(&piece);
-    let trimmed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    let trimmed = super::curtains::kernel("without_fingers", &|| vec![piece.clone()], || {
         let core = whole.buffer(-FINGER.0).buffer(FINGER.0 + 0.5);
         let fingers: Vec<_> = whole.difference(&core).0.into_iter().filter(|f| f.unsigned_area() >= FINGER.1).collect();
         if fingers.is_empty() { return None; }
         g::shapes(whole.difference(&MultiPolygon(fingers).buffer(0.5))).into_iter().max_by(|a, b| g::area(a).total_cmp(&g::area(b)))
-    })).ok().flatten();
+    }).flatten();
     trimmed.unwrap_or(piece)
 }
 
@@ -212,8 +219,7 @@ const BUFFER_TILE: f64 = 250.0;
 /// the geometry kernel panics.
 fn buffered(shapes: &[Shape], margin: f64) -> Option<geo::MultiPolygon<f64>> {
     use geo::{BooleanOps, Buffer, MultiPolygon};
-    let grow = |v: &[&Shape]| std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
-        MultiPolygon(v.iter().map(|s| g::polygon(s)).collect()).buffer(margin))).ok();
+    let grow = |v: &[&Shape]| super::curtains::kernel("buffered.grow", &|| v.iter().map(|s| (*s).clone()).collect::<Vec<_>>(), || MultiPolygon(v.iter().map(|s| g::polygon(s)).collect()).buffer(margin));
     let mut tiles: std::collections::BTreeMap<(i64, i64), Vec<&Shape>> = Default::default();
     for s in shapes {
         let (x0, y0, x1, y1) = g::bbox(s);
@@ -225,7 +231,7 @@ fn buffered(shapes: &[Shape], margin: f64) -> Option<geo::MultiPolygon<f64>> {
     while parts.len() > 1 {
         let pairs: Vec<&[MultiPolygon<f64>]> = parts.chunks(2).collect();
         parts = super::super::par::map(&pairs, |_, p| if p.len() == 2 {
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p[0].union(&p[1]))).ok()
+            super::curtains::kernel("buffered.union", &|| g::shapes(p[0].clone()).into_iter().chain(g::shapes(p[1].clone())).collect::<Vec<_>>(), || p[0].union(&p[1]))
         } else { Some(p[0].clone()) }).into_iter().collect::<Option<_>>()?;
     }
     parts.pop()
@@ -438,7 +444,7 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
         .into_iter().flatten()
         .chain(super::super::par::map(built_lots.unwrap_or_default(), |_, lot| built_part(lot, &reach)).into_iter().flatten())
         .map(|s| { let bb = g::bbox(&s); (s, bb) }).collect();
-    let safe = |f: &dyn Fn() -> MultiPolygon<f64>| std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok();
+    let safe = |site: &'static str, inputs: &dyn Fn() -> Vec<Shape>, f: &dyn Fn() -> MultiPolygon<f64>| super::curtains::kernel(site, inputs, f);
     let mp = |v: &[Shape]| MultiPolygon(v.iter().map(g::polygon).collect());
     let mut result = Vec::with_capacity(layout.enclosures.len());
     let mut refitted = false;
@@ -459,7 +465,7 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
         laps.lap("buffer");
         let dry = mp(&g::dry_clip(&surface, &old));
         laps.lap("dry_clip");
-        let Some(empty) = safe(&|| dry.difference(&reach)) else { result.push(e); continue; };
+        let Some(empty) = safe("fit.empty", &|| g::shapes(dry.clone()).into_iter().chain(g::shapes(reach.clone())).collect::<Vec<_>>(), &|| dry.difference(&reach)) else { result.push(e); continue; };
         laps.lap("difference");
         let floor = (share * area).max(VOID_MIN);
         let big = MultiPolygon(g::shapes(empty).iter().filter(|s| g::area(s) >= floor).map(g::polygon).collect());
@@ -470,13 +476,13 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
         // The first cut whose curtain holds built land and does not grow.
         let mut fitted: Option<Vec<Vec<Point>>> = None;
         for arm in ARMS {
-            let Some(given) = safe(&|| voids_with_arms(&town, &big, arm)) else { continue };
+            let Some(given) = safe("fit.voids_with_arms", &|| std::iter::once(old.clone()).chain(g::shapes(big.clone())).collect::<Vec<_>>(), &|| voids_with_arms(&town, &big, arm)) else { continue };
             // The new front runs in straight stretches (10 m tolerance, within the margin).
             let void: Vec<Shape> = g::shapes(given).into_iter().filter(|s| g::area(s) >= floor)
                 .map(|s| { let mut r = g::simplify(&closed(&s.outer), 10.0, |_| false); r.pop(); g::normalized(Shape { outer: r, holes: vec![] }) })
                 .filter(|s| s.outer.len() >= 3 && g::simple(s)).collect();
             if void.is_empty() { continue; }
-            let Some(kept) = safe(&|| town.difference(&mp(&void))) else { continue };
+            let Some(kept) = safe("fit.kept", &|| std::iter::once(old.clone()).chain(void.iter().cloned()).collect::<Vec<_>>(), &|| town.difference(&mp(&void))) else { continue };
             let mut refit = vec![];
             for piece in g::shapes(kept) {
                 if g::area(&piece) < floor || !near.iter().any(|s| g::contains(&piece, g::interior_point(s))) { continue; }
@@ -489,6 +495,9 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
                 let plain = g::normalized(Shape { outer: g::unneedled(&ring, SLIVER), holes: vec![] });
                 let trace = if g::simple(&plain) { plain } else { fortification::curtain_trace(&Shape { outer: piece.outer, holes: vec![] }) };
                 if trace.outer.len() < 3 || !g::simple(&trace) { refit.clear(); break; }
+                // The refitted front obeys the pocket rule of the first trace: no deep bay or narrow fold
+                // that an architect would close (stopgap until `revise_walls`, docs/WALLS_ROADS_PLAN.md §3b).
+                let trace = fortification::without_invaginations(&trace, surface);
                 refit.push(closed(&fortification::over_inlets(&trace, &barred, surface).outer));
             }
             // Hardly any land given back once its strips are walled in: the curtain stays.

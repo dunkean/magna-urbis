@@ -1,6 +1,7 @@
 //! Fit contour, village, hill, square and bastioned curtains to their founding outlines.
 
 use crate::urban::{Point, Shape, Surface, composition, geometry as g, par};
+use magna_urbis_geom::difference_many;
 use super::geometry::{Cut, add, area, buffer, closed, dir, dist, pt, turn_at, unit};
 use super::pockets::without_invaginations;
 use super::style::{data, num};
@@ -19,8 +20,7 @@ fn occupied_banks(shape: &Shape, occupied: &[Shape], surface: Surface<'_>) -> Ve
     // or island is empty. The closing only supplies water, never dry wedges.
     let land = MultiPolygon(kept.iter().map(g::polygon).collect());
     let closed = composition::closing(&land, 60.0);
-    let mut water = vec![shape.clone()];
-    for bank in &dry { water = water.iter().flat_map(|s| g::difference(s, bank)).collect(); }
+    let water = difference_many(shape, &dry);
     let links: Vec<_> = g::shapes(closed.difference(&land)).iter()
         .flat_map(|gap| water.iter().flat_map(move |wet| g::intersection(gap, wet))).collect();
     g::union(&kept.into_iter().chain(links).collect::<Vec<_>>())
@@ -251,9 +251,10 @@ pub(in super::super) fn square_trace(shape: &Shape, surface: Surface<'_>, cardin
     // bank there. Against the bare outline the 2 m clearance joins every corner
     // into one ring, and returning that wet ring returned the whole rectangle.
     let corners = buffer(&plain, 3.0).first().map_or(vec![], |near| g::difference(&rect, near));
+    // The water of each corner: the corner less its dry land, in one overlay.
     let wet: Vec<Shape> = corners.iter().flat_map(|b| {
         let dry = g::dry_clip(&surface, b);
-        dry.iter().fold(vec![b.clone()], |left, d| left.iter().flat_map(|l| g::difference(l, d)).collect())
+        if dry.is_empty() { vec![b.clone()] } else { difference_many(b, &dry) }
     }).filter(|w| g::area(w) > 200.0).collect();
     let trace = if wet.is_empty() { rect } else {
         let kept = Cut::new(wet).from(vec![rect]);

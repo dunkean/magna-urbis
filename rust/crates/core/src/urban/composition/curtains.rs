@@ -19,6 +19,33 @@ pub(in crate::urban) fn closing(shapes: &geo::MultiPolygon<f64>, reach: f64) -> 
     use geo::{Buffer, Simplify};
     shapes.simplify(0.01).buffer(reach).buffer(-reach)
 }
+/// A call of the geometry kernel that may panic on a degenerate input (`i_overlay`, an index out of
+/// bounds in its solver): `None` then. Under `URBAN_PROFILE` each panic is reported with its call
+/// `site`, and the `inputs` of the first one at each site are written as WKT to the temporary
+/// directory, so the input can be replayed.
+pub(in crate::urban) fn kernel<T>(site: &'static str, inputs: &dyn Fn() -> Vec<Shape>, f: impl FnOnce() -> T) -> Option<T> {
+    let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok();
+    #[cfg(not(target_arch = "wasm32"))]
+    if out.is_none() && std::env::var("URBAN_PROFILE").is_ok() {
+        report_panic(site, &inputs());
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (site, inputs);
+    out
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn report_panic(site: &'static str, shapes: &[Shape]) {
+    static DUMPED: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+    let vertices: usize = shapes.iter().map(|s| s.outer.len() + s.holes.iter().map(Vec::len).sum::<usize>()).sum();
+    let first = DUMPED.lock().map(|mut done| !done.contains(&site) && { done.push(site); true }).unwrap_or(false);
+    let file = first.then(|| {
+        let ring = |r: &[Point]| format!("({})", r.iter().chain(r.first()).map(|p| format!("{} {}", p.x, p.y)).collect::<Vec<_>>().join(", "));
+        let wkt: Vec<String> = shapes.iter().map(|s| format!("POLYGON ({})", std::iter::once(&s.outer).chain(&s.holes).map(|r| ring(r.as_slice())).collect::<Vec<_>>().join(", "))).collect();
+        let file = std::env::temp_dir().join(format!("urban-overlay-panic-{site}.wkt"));
+        std::fs::write(&file, wkt.join("\n")).ok().map(|_| file)
+    }).flatten();
+    eprintln!("  overlay panic at {site}: {} shapes, {vertices} vertices{}", shapes.len(), file.map(|f| format!(", input in {}", f.display())).unwrap_or_default());
+}
 fn across_water(pieces: Vec<Shape>, surface: Surface<'_>) -> Vec<Shape> {
     use geo::{BooleanOps, MultiPolygon};
     if pieces.len() < 2 {
@@ -97,7 +124,7 @@ pub(in crate::urban) fn harbour_fronts(layout: &super::super::Layout) -> Vec<Sha
 /// counts as a quay kept inside, a thin harbour front along its foot, and leaves no beach.
 fn water_side(rings: &[Shape]) -> Vec<Shape> {
     use geo::Buffer;
-    let grown = |s: &Shape, d: f64| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g::shapes(g::polygon(s).buffer(d)))).unwrap_or_default();
+    let grown = |s: &Shape, d: f64| kernel("water_side.buffer", &|| vec![s.clone()], || g::shapes(g::polygon(s).buffer(d))).unwrap_or_default();
     rings.iter().flat_map(|ring| {
         let plain = Shape { outer: ring.outer.clone(), holes: vec![] };
         let foot = grown(&plain, 1.0);
@@ -119,8 +146,7 @@ const JOIN_REACH: f64 = 40.0;
 pub(in crate::urban) fn join_side_by_side(layout: &mut super::super::Layout, surface: Surface<'_>) {
     use geo::{BooleanOps, Buffer, MultiPolygon};
     let town = |e: &Enclosure| e.purpose.is_empty() && e.path.len() >= 4;
-    let grown = |s: &Shape, d: f64| std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
-        g::shapes(g::polygon(s).buffer(d)))).unwrap_or_default();
+    let grown = |s: &Shape, d: f64| kernel("join.buffer", &|| vec![s.clone()], || g::shapes(g::polygon(s).buffer(d))).unwrap_or_default();
     // A pair refused once is refused again while neither circuit changes:
     // circuits carry ids, a join gives the merged one a new id.
     let harbour = harbour_fronts(layout);
@@ -145,8 +171,7 @@ pub(in crate::urban) fn join_side_by_side(layout: &mut super::super::Layout, sur
                 if overlap > 0.25 * g::area(&sa).min(g::area(&sb))
                     || fortification::shared_length(&sa, &sb) >= 3.0 { continue; }
                 let pair = MultiPolygon(union(&[sa.clone(), sb.clone()]).iter().map(g::polygon).collect());
-                let Ok(closing) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
-                    pair.buffer(JOIN_REACH).buffer(-JOIN_REACH))) else { continue; };
+                let Some(closing) = kernel("join.closing", &|| g::shapes(pair.clone()), || pair.buffer(JOIN_REACH).buffer(-JOIN_REACH)) else { continue; };
                 let (na, nb) = (grown(&sa, 1.0), grown(&sb, 1.0));
                 let touches = |gap: &Shape, near: &[Shape]| near.iter().any(|s| !g::intersection(gap, s).is_empty());
                 let gaps: Vec<Shape> = g::shapes(closing.difference(&pair)).into_iter()
@@ -624,8 +649,7 @@ pub(super) fn fortify(
     if !walls.is_empty() && !inner_walls.is_empty() {
         use geo::Buffer;
         let margin = style.curtain_width + 6.0;
-        let room: Vec<Shape> = walls.iter().flat_map(|w| std::panic::catch_unwind(std::panic::AssertUnwindSafe(||
-            g::shapes(g::polygon(w).buffer(-margin)))).unwrap_or_default()).collect();
+        let room: Vec<Shape> = walls.iter().flat_map(|w| kernel("inner.room", &|| vec![w.clone()], || g::shapes(g::polygon(w).buffer(-margin))).unwrap_or_default()).collect();
         inner_walls = inner_walls.into_iter().filter_map(|s| {
             let area = g::area(&s);
             room.iter().flat_map(|r| g::intersection(&s, r)).max_by(|a, b| g::area(a).total_cmp(&g::area(b)))

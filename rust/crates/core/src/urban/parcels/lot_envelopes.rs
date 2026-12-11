@@ -5,6 +5,7 @@ use super::contacts;
 use super::cut_geometry::{add, bounds, dot, length, normal, scale, sub, unit};
 use crate::urban::point_index::PointIndex;
 use crate::urban::{Parcel, Point, Shape};
+use std::cell::OnceCell;
 
 /// Provenance of a lot admitted by a witness at any orientation (odd ground).
 pub(super) const POLYGONAL: &str = "polygonal-lot";
@@ -73,7 +74,8 @@ fn parcel_envelope_search<const ANY: bool>(
     p: &Parcel, fronts: &[Front], width: f64, depth: f64, access_width: f64,
 ) -> Option<Shape> {
     let contacts = contacts::boundary_contacts(&p.shape, fronts);
-    envelope_from_contacts(&p.shape, &contacts, width, depth, access_width).or_else(|| {
+    let mut rectangles = RectangleSearch::new(&p.shape);
+    envelope_from_contacts(&mut rectangles, &contacts, width, depth, access_width).or_else(|| {
         // A lot of odd ground (`polygonal-lot`) was admitted by a rectangle at
         // any orientation; allocation and sites ask the same question.
         let degenerate = p.provenance.iter().any(|x| x == DEGENERATE);
@@ -84,7 +86,7 @@ fn parcel_envelope_search<const ANY: bool>(
         let scales: &[f64] = if degenerate { &DEGENERATE_SCALES } else { &[1.0] };
         let served = served_contacts(&contacts, access_width);
         scales.iter().copied().find_map(|k| {
-            search_served::<ANY>(&p.shape, &served, width * k, depth * k, POLYGONAL_REACH)
+            search_served::<ANY>(&mut rectangles, &served, width * k, depth * k, POLYGONAL_REACH)
         })
     })
 }
@@ -163,6 +165,11 @@ pub(super) fn clear_probe_cache() {
 struct BoundaryChunk<'a> {
     first: Point,
     rest: &'a [Point],
+    bounds: BoundaryBox,
+}
+
+#[derive(Clone, Copy)]
+struct BoundaryBox {
     low: Point,
     high: Point,
 }
@@ -170,9 +177,7 @@ struct BoundaryChunk<'a> {
 impl<'a> BoundaryChunk<'a> {
     fn of(shape: &'a Shape) -> Vec<Self> {
         let rings = || std::iter::once(shape.outer.as_slice()).chain(shape.holes.iter().map(Vec::as_slice));
-        if rings().map(<[Point]>::len).sum::<usize>() < 48
-            || !rings().flatten().all(|p| p.x.is_finite() && p.y.is_finite())
-        {
+        if !rings().flatten().all(|p| p.x.is_finite() && p.y.is_finite()) {
             return Vec::new();
         }
         let mut chunks = Vec::new();
@@ -180,18 +185,27 @@ impl<'a> BoundaryChunk<'a> {
             let Some(&first) = ring.first() else { continue };
             let mut previous = first;
             for rest in ring[1..].chunks(16).chain(std::iter::once(&ring[..1])) {
-                let (mut low, mut high) = (previous, previous);
-                for &p in rest {
-                    low.x = low.x.min(p.x);
-                    low.y = low.y.min(p.y);
-                    high.x = high.x.max(p.x);
-                    high.y = high.y.max(p.y);
-                }
-                chunks.push(Self { first: previous, rest, low, high });
+                let bounds = rest.iter().fold(BoundaryBox::point(previous), |bounds, &p| {
+                    bounds.union(BoundaryBox::point(p))
+                });
+                chunks.push(Self { first: previous, rest, bounds });
                 previous = rest[rest.len() - 1];
             }
         }
         chunks
+    }
+}
+
+impl BoundaryBox {
+    fn point(p: Point) -> Self {
+        Self { low: p, high: p }
+    }
+
+    fn union(self, other: Self) -> Self {
+        Self {
+            low: Point { x: self.low.x.min(other.low.x), y: self.low.y.min(other.low.y) },
+            high: Point { x: self.high.x.max(other.high.x), y: self.high.y.max(other.high.y) },
+        }
     }
 
     fn outside(&self, origin: Point, axis: Point, low: f64, high: f64) -> bool {
@@ -208,10 +222,13 @@ impl<'a> BoundaryChunk<'a> {
 
 struct RectangleIndex<'a> {
     chunks: Vec<BoundaryChunk<'a>>,
+    groups: Vec<BoundaryBox>,
     center: Option<PointIndex<'a>>,
 }
 
 impl<'a> RectangleIndex<'a> {
+    const GROUP_SIZE: usize = 4;
+
     fn new(shape: &'a Shape) -> Self {
         let vertices = shape.outer.len() + shape.holes.iter().map(Vec::len).sum::<usize>();
         let center = if vertices >= 24 && !crate::urban::geometry::reference_search() {
@@ -219,13 +236,46 @@ impl<'a> RectangleIndex<'a> {
         } else {
             None
         };
-        Self { chunks: BoundaryChunk::of(shape), center }
+        let chunks = if vertices >= 48 { BoundaryChunk::of(shape) } else { Vec::new() };
+        let groups = if chunks.len() >= Self::GROUP_SIZE * 3 {
+            chunks
+                .chunks(Self::GROUP_SIZE)
+                .map(|chunks| {
+                    chunks[1..]
+                        .iter()
+                        .fold(chunks[0].bounds, |bounds, chunk| bounds.union(chunk.bounds))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        Self { chunks, groups, center }
+    }
+}
+
+/// Reuse immutable geometry across trials and sizes for this outline. A
+/// crossing edge often rules out the next grid position as well.
+struct RectangleSearch<'a> {
+    shape: &'a Shape,
+    index: OnceCell<RectangleIndex<'a>>,
+    last_crossing: Option<(Point, Point)>,
+}
+
+impl<'a> RectangleSearch<'a> {
+    fn new(shape: &'a Shape) -> Self {
+        Self { shape, index: OnceCell::new(), last_crossing: None }
+    }
+
+    fn fits(&mut self, a: Point, u: Point, v: Point, width: f64, depth: f64, indexed: bool) -> bool {
+        let shape = self.shape;
+        let index = indexed.then(|| self.index.get_or_init(|| RectangleIndex::new(shape)));
+        rect_within_chunks(shape, a, u, v, (width, depth), index, &mut self.last_crossing)
     }
 }
 
 /// Exact convex-rectangle containment, holes included: no boundary edge enters
-/// the rectangle shrunk by 0.1 mm, and its centre lies inside. One Liang-Barsky
-/// clip per boundary edge tests those crossings.
+/// the rectangle shrunk by 0.1 mm, and its centre lies inside. Liang-Barsky
+/// clipping tests the edges that could cross.
 pub(super) fn rect_within(
     shape: &Shape,
     a: Point,
@@ -234,7 +284,7 @@ pub(super) fn rect_within(
     width: f64,
     depth: f64,
 ) -> bool {
-    rect_within_chunks(shape, a, u, v, width, depth, None)
+    rect_within_chunks(shape, a, u, v, (width, depth), None, &mut None)
 }
 
 fn rect_within_chunks(
@@ -242,9 +292,9 @@ fn rect_within_chunks(
     a: Point,
     u: Point,
     v: Point,
-    width: f64,
-    depth: f64,
+    (width, depth): (f64, f64),
     index: Option<&RectangleIndex<'_>>,
+    last_crossing: &mut Option<(Point, Point)>,
 ) -> bool {
     const EPS: f64 = 1e-4;
     let (s0, s1, t0, t1) = (EPS, width - EPS, EPS, depth - EPS);
@@ -277,26 +327,49 @@ fn rect_within_chunks(
         }
         enter <= exit
     };
-    let crosses = |first: Point, rest: &[Point]| {
-        let mut previous = local(first);
-        rest.iter().any(|&p| {
-            let current = local(p);
-            let hit = crossing(previous, current);
+    if last_crossing.is_some_and(|(p, q)| crossing(local(p), local(q))) {
+        return false;
+    }
+    *last_crossing = None;
+    let mut crosses = |first: Point, rest: &[Point], close: bool| {
+        let start = local(first);
+        let mut previous = start;
+        let mut p = first;
+        for &q in rest {
+            let current = local(q);
+            if crossing(previous, current) {
+                *last_crossing = Some((p, q));
+                return true;
+            }
             previous = current;
-            hit
-        })
+            p = q;
+        }
+        if close && crossing(previous, start) {
+            *last_crossing = Some((p, first));
+            return true;
+        }
+        false
     };
-    let chunks = index.map_or(&[][..], |i| i.chunks.as_slice());
-    let boundary = if chunks.is_empty() {
+    let boundary = if let Some(index) = index.filter(|i| !i.chunks.is_empty()) {
+        let overlaps = |bounds: &BoundaryBox| {
+            !bounds.outside(a, u, s0, s1) && !bounds.outside(a, v, t0, t1)
+        };
+        let mut chunk_crosses = |chunk: &BoundaryChunk<'_>| {
+            overlaps(&chunk.bounds) && crosses(chunk.first, chunk.rest, false)
+        };
+        if index.groups.is_empty() {
+            index.chunks.iter().any(chunk_crosses)
+        } else {
+            index
+                .groups
+                .iter()
+                .zip(index.chunks.chunks(RectangleIndex::GROUP_SIZE))
+                .any(|(bounds, chunks)| overlaps(bounds) && chunks.iter().any(&mut chunk_crosses))
+        }
+    } else {
         std::iter::once(&shape.outer).chain(&shape.holes).any(|ring| {
             let Some((&first, rest)) = ring.split_first() else { return false };
-            crosses(first, rest) || crossing(local(*ring.last().unwrap()), local(first))
-        })
-    } else {
-        chunks.iter().any(|chunk| {
-            !chunk.outside(a, u, s0, s1)
-                && !chunk.outside(a, v, t0, t1)
-                && crosses(chunk.first, chunk.rest)
+            crosses(first, rest, true)
         })
     };
     if boundary {
@@ -320,11 +393,11 @@ pub(super) fn envelope(
     access_width: f64,
 ) -> Option<Shape> {
     let contacts = contacts::boundary_contacts(shape, fronts);
-    envelope_from_contacts(shape, &contacts, width, depth, access_width)
+    envelope_from_contacts(&mut RectangleSearch::new(shape), &contacts, width, depth, access_width)
 }
 
 fn envelope_from_contacts(
-    shape: &Shape, contacts: &[Front], width: f64, depth: f64, access_width: f64,
+    rectangles: &mut RectangleSearch<'_>, contacts: &[Front], width: f64, depth: f64, access_width: f64,
 ) -> Option<Shape> {
     let mut candidates: Vec<_> = contacts
         .iter()
@@ -343,14 +416,12 @@ fn envelope_from_contacts(
     });
     // A single successful door trial needs no index. Complex outlines that
     // take several attempts reuse the same boundary chunks and centre index.
+    let shape = rectangles.shape;
+    let indexed = !crate::urban::geometry::reference_search();
     let mut attempts = 0;
-    let mut index = None;
     let mut fits = |a, u, v| {
-        if attempts == 4 && !crate::urban::geometry::reference_search() {
-            index = Some(RectangleIndex::new(shape));
-        }
         attempts += 1;
-        rect_within_chunks(shape, a, u, v, width, depth, index.as_ref())
+        rectangles.fits(a, u, v, width, depth, indexed && attempts > 4)
     };
     for (f, lo, hi) in candidates.into_iter().take(12) {
         let u = unit(sub(f.b, f.a));
@@ -406,7 +477,7 @@ pub(super) fn free_envelope(
 ) -> Option<Shape> {
     let contacts = contacts::boundary_contacts(shape, fronts);
     let served = served_contacts(&contacts, access_width);
-    search_served::<false>(shape, &served, width, depth, reach)
+    search_served::<false>(&mut RectangleSearch::new(shape), &served, width, depth, reach)
 }
 
 fn served_contacts(contacts: &[Front], access_width: f64) -> Vec<(Point, Point)> {
@@ -421,13 +492,19 @@ fn served_contacts(contacts: &[Front], access_width: f64) -> Vec<(Point, Point)>
 }
 
 fn search_served<const ANY: bool>(
-    shape: &Shape, served: &[(Point, Point)], width: f64, depth: f64, reach: f64,
+    rectangles: &mut RectangleSearch<'_>, served: &[(Point, Point)], width: f64, depth: f64, reach: f64,
 ) -> Option<Shape> {
     if served.is_empty() {
         return None;
     }
-    let search = || grid_envelope::<ANY>(shape, served, width, depth, reach, !crate::urban::geometry::reference_search());
-    if ANY { search() } else { super::cadastre::memo_free_witness(shape, served, width, depth, reach, search) }
+    let shape = rectangles.shape;
+    let prune = !crate::urban::geometry::reference_search();
+    let mut search = || grid_envelope::<ANY>(rectangles, served, width, depth, reach, prune);
+    if ANY {
+        search()
+    } else {
+        super::cadastre::memo_free_witness(shape, served, width, depth, reach, search)
+    }
 }
 
 /// At a fixed orientation, a served point can be close to a rectangle only
@@ -531,7 +608,7 @@ fn reach_gap(marks: &[Point], corners: &[Point; 4], candidates: &mut Vec<(f64, P
 }
 
 fn grid_envelope<const ANY: bool>(
-    shape: &Shape, served: &[(Point, Point)], width: f64, depth: f64, reach: f64, prune: bool,
+    rectangles: &mut RectangleSearch<'_>, served: &[(Point, Point)], width: f64, depth: f64, reach: f64, prune: bool,
 ) -> Option<Shape> {
     // Sample points of the served contacts, every 0.5 m (at most 48 in all).
     let mut marks: Vec<Point> = Vec::new();
@@ -547,6 +624,7 @@ fn grid_envelope<const ANY: bool>(
         .iter()
         .map(|&(a, b)| (length(sub(b, a)), unit(sub(b, a))))
         .collect();
+    let shape = rectangles.shape;
     let ring = &shape.outer;
     dirs.extend(
         ring.iter()
@@ -565,10 +643,11 @@ fn grid_envelope<const ANY: bool>(
             axes.push(d);
         }
     }
+    let index = rectangles.index.get_or_init(|| RectangleIndex::new(shape));
+    let last_crossing = &mut rectangles.last_crossing;
     let mut gap_candidates = Vec::new();
     let mut best: Option<(f64, [Point; 4])> = None;
     let mut swapped = false;
-    let index = RectangleIndex::new(shape);
     let dimensions = [(width, depth), (depth, width)];
     let dimensions = if width.to_bits() == depth.to_bits() { &dimensions[..1] } else { &dimensions[..] };
     for u in axes {
@@ -594,13 +673,16 @@ fn grid_envelope<const ANY: bool>(
                 } else { None };
                 let mut s = s0;
                 while s <= s1 - w + 1e-9 {
+                    let column = scale(u, s);
                     let mut rows = bands.as_ref().map_or(u32::MAX, |bands| {
                         bands.iter().fold(0, |mask, b| mask | b.rows(s))
                     });
                     let mut t = t0;
                     while rows != 0 && t <= t1 - d + 1e-9 {
-                        let a = add(scale(u, s), scale(v, t));
-                        if rows & 1 != 0 && rect_within_chunks(shape, a, u, v, w, d, Some(&index)) {
+                        let a = add(column, scale(v, t));
+                        if rows & 1 != 0
+                            && rect_within_chunks(shape, a, u, v, (w, d), Some(index), last_crossing)
+                        {
                             let c = corners(a, u, v, w, d);
                             let g = reach_gap(&marks, &c, &mut gap_candidates);
                             if g <= reach && best.as_ref().is_none_or(|(b, _)| g < *b - 1e-9) {
@@ -715,14 +797,16 @@ mod rectangle_tests {
                 vec![(p(-9.0, 4.1), p(-1.0, 8.0)), (p(17.0, 28.0), p(15.0, 32.9))],
                 vec![(p(-25.0, -25.0), p(-24.0, -24.0))],
             ] {
+                let mut pruned_search = RectangleSearch::new(&shape);
+                let mut existence_search = RectangleSearch::new(&shape);
                 for (w, d, reach) in [(6.0, 3.0, 0.0), (5.1, 6.4, 3.0), (9.0, 4.0, 0.5)] {
-                    let exhaustive = grid_envelope::<false>(&shape, &served, w, d, reach, false);
-                    let pruned = grid_envelope::<false>(&shape, &served, w, d, reach, true);
+                    let exhaustive = grid_envelope::<false>(&mut RectangleSearch::new(&shape), &served, w, d, reach, false);
+                    let pruned = grid_envelope::<false>(&mut pruned_search, &served, w, d, reach, true);
                     let bits = |s: Shape| s.outer.into_iter()
                         .map(|p| (p.x.to_bits(), p.y.to_bits())).collect::<Vec<_>>();
                     let expected = exhaustive.map(bits);
                     assert_eq!(pruned.map(bits), expected);
-                    assert_eq!(grid_envelope::<true>(&shape, &served, w, d, reach, true).is_some(),
+                    assert_eq!(grid_envelope::<true>(&mut existence_search, &served, w, d, reach, true).is_some(),
                                expected.is_some());
                 }
             }
@@ -736,12 +820,11 @@ mod rectangle_tests {
             x0 + (x1 - x0) * 0.25, y0 + (y1 - y0) * 0.25,
             x0 + (x1 - x0) * 0.5, y0 + (y1 - y0) * 0.5,
         ).outer);
-        let index = RectangleIndex {
-            chunks: BoundaryChunk::of(&shape),
-            center: PointIndex::new(&shape, |len| (len / 4).clamp(1, 64)),
-        };
-        assert!(index.chunks.len() > 2);
+        let mut index = RectangleIndex::new(&shape);
+        index.center = PointIndex::new(&shape, |len| (len / 4).clamp(1, 64));
+        assert!(index.groups.len() >= 3);
         assert!(index.center.is_some());
+        let mut last_crossing = None;
         for u in [Point { x: 1.0, y: 0.0 }, Point { x: 0.6, y: 0.8 }, Point { x: -0.8, y: 0.6 }] {
             for v in [normal(u), scale(normal(u), -1.0)] {
                 for i in 0..=20 {
@@ -749,7 +832,7 @@ mod rectangle_tests {
                         let a = Point { x: x0 + (x1 - x0) * i as f64 / 20.0, y: y0 + (y1 - y0) * j as f64 / 20.0 };
                         for (width, depth) in [(4.0, 1.0), (4.0, 6.0), (18.0, 22.0)] {
                             assert_eq!(
-                                rect_within_chunks(&shape, a, u, v, width, depth, Some(&index)),
+                                rect_within_chunks(&shape, a, u, v, (width, depth), Some(&index), &mut last_crossing),
                                 rect_within(&shape, a, u, v, width, depth),
                             );
                         }

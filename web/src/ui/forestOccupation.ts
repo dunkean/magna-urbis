@@ -1,4 +1,4 @@
-import { forestClearingRaster } from '../render/forestClearance';
+import { fillRings, forestClearingRaster, squaredGridDistance } from '../render/forestClearance';
 import type { ForestClearing, ForestOccupation } from '../../../rust/bridge/terrainForest';
 import type { Polygon } from '../gen/core/geom';
 import { offsetRibbon } from '../gen/core/geom';
@@ -8,6 +8,8 @@ import type { Building3dScene } from '../render/urbanBuildingGeometry';
 import { buildingOccupationSurfaces } from './urbanBuildingProjection';
 import { farmClearings, type ForestCorridor } from '../render/forestRoom';
 import { measureDisplayProduct, productRevision } from '../render/displayProduct';
+
+export { fillRings };
 
 /** Shared classes: 7 built reserve, 8 construction, 9 agricultural lane clearance, 11 forest clearing
  * (main road corridor or farmstead ground, see render/forestRoom.ts): grass ground where no crown is rooted,
@@ -235,6 +237,9 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
       }
   }
   const cleared = source?.clearings?.length ? forestClearingRaster(source.clearings, x, y, cell, n) : undefined;
+  // Rasterise the ways on the merged grid too. Resampling the source alone can lose a narrow road
+  // when the new texel centres miss its bed, even though the 3D trees still see the exact corridor.
+  const ways = source?.ways?.length ? corridorDistance(source.ways, x, y, cell, n) : undefined;
   // Conservative class cells still exclude roots from thin walls; the visible ground follows actual polygons.
   const built = forestClearingRaster(shapes, x, y, cell, n);
   for (let i = 0; i < n * n; i++) {
@@ -245,6 +250,7 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
     rgba[at + 1] = Math.max(0, Math.min(255, Math.round(128 + 16 * dForest[i])));
     rgba[at + 2] = cls[i];
     if (cleared) rgba[at + 3] = Math.min(rgba[at + 3], Math.max(0, Math.round(128 - (16 * cleared[i]) / cell)));
+    if (ways) rgba[at + 3] = Math.min(rgba[at + 3], Math.max(0, 128 - Math.round(16 * ways[i])));
   }
   return rgba;
 }
@@ -346,7 +352,7 @@ export function forestOccupationRegion(previous: ForestOccupation, landuse: Land
       // A changed texel moves the distances RANGE texels around; the distance transform reads REACH texels beyond.
       windows = regionWindows(grownRects(rects, (RANGE + 1) * cell), x, y, cell, n, REACH + 2);
     const patch = patchOccupationWindows(previous, windows, w => occupationTexels(plan, x + w.oi * cell, y + w.oj * cell, w.side));
-    return { ...previous, ...patch, clearings: plan.clearings };
+    return { ...previous, ...patch, clearings: plan.clearings, ways: plan.ways };
   });
 }
 interface OccupationPlan {
@@ -424,7 +430,7 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
   for (const s of shapes) {
     fillRings(s.rings, x, y, cell, n, (from, to) => {
       cls.fill(s.cls, from, to);
-      // Towns and defensive clearings contribute their polygon distance below, never a distance to filled cells.
+      // Towns and defensive clearings contribute their edge distance below.
       if (s.cls !== BUILT && s.cls !== CLEARING) {
         open.fill(s.forest ? 0 : 1, from, to);
         forest.fill(s.forest ? 1 : 0, from, to);
@@ -481,8 +487,7 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
     fillRings([shape.outer, ...(shape.holes ?? [])], x, y, cell, n, (from, to) => {
       cls.fill(CLEARING, from, to);
     });
-  const rootless = [...clearings, ...farms.map(outer => ({ outer }))];
-  const cleared = rootless.length ? forestClearingRaster(rootless, x, y, cell, n) : undefined;
+  const defensive = clearings.length ? forestClearingRaster(clearings, x, y, cell, n) : undefined;
   const lanes = corridorDistance(
     (landuse.ways ?? []).map(path => ({ path, half: 6 })),
     x,
@@ -492,9 +497,9 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
   );
   const dOpen = signedDistance(open, n),
     dForest = signedDistance(forest, n);
-  const groundPolygons = [...landuse.reserve.map(outer => ({ outer })), ...clearings];
-  if (groundPolygons.length) {
-    const ground = forestClearingRaster(groundPolygons, x, y, cell, n);
+  const reserves = landuse.reserve.map(outer => ({ outer })),
+    ground = reserves.length ? forestClearingRaster(reserves, x, y, cell, n, defensive?.slice()) : defensive;
+  if (ground) {
     for (let i = 0; i < n * n; i++) {
       const d = ground[i] / cell;
       dOpen[i] = Math.max(dOpen[i], d);
@@ -516,6 +521,9 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
     }
   const rgba = new Uint8Array(n * n * 4);
   const enc = (d: number): number => Math.max(0, Math.min(255, Math.round(128 + 16 * d)));
+  // Both fields include defensive clearings. Once ground has been merged, add farms to the shared raster.
+  const farmPolygons = farms.map(outer => ({ outer })),
+    cleared = farmPolygons.length ? forestClearingRaster(farmPolygons, x, y, cell, n, defensive) : defensive;
   for (let i = 0, o = 0; i < n * n; i++, o += 4) {
     rgba[o] = enc(dOpen[i]);
     rgba[o + 1] = enc(dForest[i]);
@@ -527,10 +535,10 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
   return rgba;
 }
 function occupationResult(plan: OccupationPlan, rgba: Uint8Array): ForestOccupation {
-  const { x, y, cell, n, clearings } = plan;
+  const { x, y, cell, n, clearings, ways } = plan;
   let hash = 0x811c9dc5;
   for (const word of new Uint32Array(rgba.buffer)) hash = Math.imul(hash ^ word, 0x01000193);
-  return { x, y, width: n * cell, n, rgba, clearings, key: `occ:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}` };
+  return { x, y, width: n * cell, n, rgba, clearings, ways, key: `occ:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}` };
 }
 
 /** The part of segment a-b inside the square [0, size]² (Liang-Barsky); undefined outside it. */
@@ -560,7 +568,7 @@ function clipSegment(ax: number, ay: number, bx: number, by: number, size: numbe
 
 /** Signed distance (texels, positive inside) of each texel centre to the union of the corridor capsules, with the
  * half width interpolated along each segment; -RANGE (saturated) beyond reach. Undefined without corridors. */
-function corridorDistance(corridors: readonly ForestCorridor[], x0: number, y0: number, cell: number, n: number): Float32Array | undefined {
+function corridorDistance(corridors: NonNullable<ForestOccupation['ways']>, x0: number, y0: number, cell: number, n: number): Float32Array | undefined {
   if (!corridors.length) return undefined;
   const out = new Float32Array(n * n).fill(-RANGE),
     reach = RANGE * cell;
@@ -603,40 +611,6 @@ function corridorDistance(corridors: readonly ForestCorridor[], x0: number, y0: 
   return out;
 }
 
-/** Even-odd scanline fill of texel centres inside the rings, as [from, to) index spans. */
-export function fillRings(rings: Polygon[], x0: number, y0: number, cell: number, n: number, span: (from: number, to: number) => void): void {
-  let top = n,
-    bottom = -1;
-  const rows = new Map<number, number[]>();
-  for (const ring of rings)
-    for (let k = 0; k < ring.length; k++) {
-      const a = ring[k],
-        b = ring[(k + 1) % ring.length];
-      if (a.y === b.y) continue;
-      const lo = Math.max(0, Math.ceil((Math.min(a.y, b.y) - y0) / cell - 0.5)),
-        hi = Math.min(n - 1, Math.ceil((Math.max(a.y, b.y) - y0) / cell - 0.5) - 1);
-      for (let j = lo; j <= hi; j++) {
-        const yc = y0 + (j + 0.5) * cell,
-          t = (yc - a.y) / (b.y - a.y);
-        let list = rows.get(j);
-        if (!list) rows.set(j, (list = []));
-        list.push(a.x + t * (b.x - a.x));
-        top = Math.min(top, j);
-        bottom = Math.max(bottom, j);
-      }
-    }
-  for (let j = top; j <= bottom; j++) {
-    const xs = rows.get(j);
-    if (!xs) continue;
-    xs.sort((a, b) => a - b);
-    for (let k = 0; k + 1 < xs.length; k += 2) {
-      const from = Math.max(0, Math.ceil((xs[k] - x0) / cell - 0.5)),
-        to = Math.min(n - 1, Math.ceil((xs[k + 1] - x0) / cell - 0.5) - 1);
-      if (from <= to) span(j * n + from, j * n + to + 1);
-    }
-  }
-}
-
 /**
  * Signed Euclidean distance in texels, positive inside, zero midway between
  * texel centres. One transform to the boundary texels (those with a 4-neighbour
@@ -647,65 +621,15 @@ const REACH = 12,
   FAR = REACH * REACH;
 const ROOTS = Float64Array.from({ length: FAR + 1 }, (_, i) => Math.sqrt(i));
 function signedDistance(mask: Uint8Array, n: number): Float32Array {
-  // Squared distance to the nearest boundary texel of the same column, capped at FAR.
-  const column = new Uint8Array(n * n).fill(FAR),
-    last = new Int32Array(n).fill(-REACH);
+  const squared = new Uint8Array(n * n).fill(FAR);
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
       const i = y * n + x,
         m = mask[i];
-      if ((x > 0 && mask[i - 1] !== m) || (x < n - 1 && mask[i + 1] !== m) || (y > 0 && mask[i - n] !== m) || (y < n - 1 && mask[i + n] !== m)) last[x] = y;
-      const dy = y - last[x];
-      if (dy < REACH) column[i] = dy * dy;
+      if ((x > 0 && mask[i - 1] !== m) || (x < n - 1 && mask[i + 1] !== m) || (y > 0 && mask[i - n] !== m) || (y < n - 1 && mask[i + n] !== m)) squared[i] = 0;
     }
-  last.fill(n + REACH);
-  for (let y = n - 1; y >= 0; y--)
-    for (let x = 0; x < n; x++) {
-      const i = y * n + x;
-      if (column[i] === 0) last[x] = y;
-      const dy = last[x] - y;
-      if (dy < REACH && dy * dy < column[i]) column[i] = dy * dy;
-    }
-  // Row pass: exact min over q of (x − q)² + g(q), capped at FAR, as the lower envelope of the parabolas
-  // of the texels within reach (Felzenszwalb & Huttenlocher 2012): linear per row. Texels with g = FAR
-  // never go below FAR. Values are small integers, so the result is exact.
-  const squared = new Uint8Array(n * n).fill(FAR),
-    d = new Float32Array(n * n);
-  const v = new Int32Array(n),
-    z = new Float64Array(n + 1);
-  for (let y = 0; y < n; y++) {
-    const row = y * n;
-    let k = -1;
-    for (let q = 0; q < n; q++) {
-      const g = column[row + q];
-      if (g >= FAR) continue;
-      const fq = g + q * q;
-      if (k < 0) {
-        k = 0;
-        v[0] = q;
-        z[0] = -Infinity;
-        z[1] = Infinity;
-        continue;
-      }
-      let p = v[k],
-        s = (fq - column[row + p] - p * p) / (2 * (q - p));
-      while (s <= z[k]) {
-        k--;
-        p = v[k];
-        s = (fq - column[row + p] - p * p) / (2 * (q - p));
-      }
-      k++;
-      v[k] = q;
-      z[k] = s;
-      z[k + 1] = Infinity;
-    }
-    if (k < 0) continue;
-    for (let x = 0, j = 0; x < n; x++) {
-      while (z[j + 1] < x) j++;
-      const value = (x - v[j]) * (x - v[j]) + column[row + v[j]];
-      if (value < FAR) squared[row + x] = value;
-    }
-  }
+  squaredGridDistance(squared, n, n, REACH);
+  const d = new Float32Array(n * n);
   for (let i = 0; i < n * n; i++) d[i] = (ROOTS[squared[i]] + 0.5) * (mask[i] ? 1 : -1);
   return d;
 }

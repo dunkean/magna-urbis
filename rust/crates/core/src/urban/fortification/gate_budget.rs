@@ -557,6 +557,14 @@ pub(in super::super) fn reach_through(wall: &Shape, streets: &mut [Street], beyo
     let ring = g::normalized(Shape { outer: wall.outer.clone(), holes: vec![] });
     let dead = |streets: &[Street], si: usize, p: Point| streets.iter().enumerate().all(|(sj, t)| sj == si || !t.path.windows(2).any(|w| g::distance(p, w[0], w[1]).0 < 1.0));
     let main = |s: &Street| priority(s) >= 2 && !water_way(s, false) && s.path.len() >= 2;
+    // Every line below (`ray`, `road`) meets the curtain within `REACH_GAP` m of the street end: an end
+    // farther off reaches nothing and is passed over before the costlier tests (a circuit with no main
+    // street near it, an inner trace in a big town, costs one box test per end).
+    let (x0, y0, x1, y1) = g::bbox(&ring);
+    let near_wall = |p: Point| {
+        let r = REACH_GAP + 2.0 * ON_WALL;
+        p.x >= x0 - r && p.x <= x1 + r && p.y >= y0 - r && p.y <= y1 + r && path.windows(2).any(|w| g::distance(p, w[0], w[1]).0 <= r)
+    };
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     // Inner ends first: a road arriving outside is met by the street it continues.
     // An explicit count may use a lesser street already approaching the wall as a postern.
@@ -579,6 +587,9 @@ pub(in super::super) fn reach_through(wall: &Shape, streets: &mut [Street], beyo
                 let s = &streets[si];
                 let n = s.path.len();
                 let end = if back { s.path[n - 1] } else { s.path[0] };
+                if !near_wall(end) {
+                    continue;
+                }
                 // The direction the street leaves by: from its last vertex a metre or more back.
                 let Some(from) = (0..n - 1).map(|j| if back { s.path[n - 2 - j] } else { s.path[j + 1] }).find(|&q| dist(q, end) >= 1.0) else { continue };
                 let u = dir(from, end);

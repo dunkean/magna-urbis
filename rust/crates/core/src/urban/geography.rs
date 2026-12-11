@@ -1,7 +1,7 @@
 //! Retained vector land and physical water, shared by both urban benches.
 use crate::urban::warnings;
 use super::{Point, Shape, geometry as g};
-use geo::BooleanOps;
+use geo::{BooleanOps, Intersects};
 use magna_urbis_geom::PreparedClip;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -27,10 +27,12 @@ pub struct Geography {
     /// Solid ground (Underdark cave rock): part of `water` for building, told apart by `solid`.
     solid_index: Vec<g::ContainmentIndex>,
     edges: Vec<(Point, Point)>,
-    bins: BTreeMap<(i64, i64), Vec<usize>>,
-    /// Water shapes by coarse bin of their box: a tiled shoreline holds
-    /// thousands of pieces, and a point or a clip only meets a few.
-    water_bins: WaterBins,
+    /// Land edges precede water edges in the shared edge bins.
+    land_edge_count: usize,
+    edge_bins: Bins,
+    /// A single land outline can be tested directly.
+    land_bins: Option<Bins>,
+    water_bins: Bins,
     cell: f64,
     /// Fine cells: 3 = crossed by a land/water edge (exact test), 0 = not yet
     /// known, 1 = dry, 2 = wet. A cell no edge crosses lies wholly on one side,
@@ -126,7 +128,19 @@ impl ClipMemo {
 }
 
 
-enum WaterBins {
+type Bounds = (f64, f64, f64, f64);
+
+fn bin_at(x: f64, y: f64, cell: f64) -> (i64, i64) {
+    ((x / cell).floor() as i64, (y / cell).floor() as i64)
+}
+
+fn box_bins(bb: Bounds, cell: f64) -> impl Iterator<Item = (i64, i64)> {
+    let (x0, y0) = bin_at(bb.0, bb.1, cell);
+    let (x1, y1) = bin_at(bb.2, bb.3, cell);
+    (y0..=y1).flat_map(move |y| (x0..=x1).map(move |x| (x, y)))
+}
+
+enum Bins {
     Sparse(BTreeMap<(i64, i64), Vec<usize>>),
     Dense {
         origin: (i64, i64),
@@ -136,7 +150,17 @@ enum WaterBins {
     },
 }
 
-impl WaterBins {
+impl Bins {
+    fn for_shapes(shapes: &[Shape], cell: f64) -> Self {
+        let mut bins = BTreeMap::<_, Vec<_>>::new();
+        for (i, shape) in shapes.iter().enumerate() {
+            for bin in box_bins(g::bbox(shape), cell) {
+                bins.entry(bin).or_default().push(i);
+            }
+        }
+        Self::new(bins)
+    }
+
     fn new(sparse: BTreeMap<(i64, i64), Vec<usize>>) -> Self {
         if sparse.len() < 64 {
             return Self::Sparse(sparse);
@@ -174,6 +198,10 @@ impl WaterBins {
                 (!bin.is_empty()).then_some(bin.as_slice())
             }
         }
+    }
+
+    fn in_box(&self, bb: Bounds, cell: f64) -> impl Iterator<Item = usize> + '_ {
+        box_bins(bb, cell).flat_map(move |bin| self.get(bin).into_iter().flatten().copied())
     }
 }
 
@@ -308,82 +336,63 @@ impl Geography {
     /// Index already resolved land and water shapes. Water shapes may share
     /// edges (tiles of one body); containment and clipping treat them as a union.
     fn build(land: Vec<Shape>, water: Vec<Shape>, width: f64) -> Self {
+        use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+
         let cell = width / 64.0;
-        let mut water_bins = BTreeMap::<_, Vec<_>>::new();
-        for (id, w) in water.iter().enumerate() {
-            let (x0, y0, x1, y1) = g::bbox(w);
-            for y in (y0 / cell).floor() as i64..=(y1 / cell).floor() as i64 {
-                for x in (x0 / cell).floor() as i64..=(x1 / cell).floor() as i64 {
-                    water_bins.entry((x, y)).or_default().push(id);
-                }
-            }
-        }
-        let mut result = Self {
-            springs: vec![],
-            land_index: land.iter().map(g::ContainmentIndex::for_repeated_queries).collect(),
-            water_index: water.iter().map(g::ContainmentIndex::for_repeated_queries).collect(),
-            solid_index: vec![],
-            land: land.into_iter().map(PreparedClip::new).collect(),
-            water: water.into_iter().map(PreparedClip::new).collect(),
-            edges: vec![],
-            bins: BTreeMap::new(),
-            water_bins: WaterBins::new(water_bins),
-            cell,
-            states: vec![],
-            fine: (width / 1024.0).max(2.0),
-            side: 0,
-            levels: None,
-            clip_memo: ClipMemo::default(),
-        };
-        result.side = (width / result.fine).ceil() as usize;
-        result.states = (0..result.side * result.side)
-            .map(|_| std::sync::atomic::AtomicU8::new(0))
-            .collect();
-        for s in result
-            .land
+        let fine = (width / 1024.0).max(2.0);
+        let side = (width / fine).ceil() as usize;
+        let states: Vec<_> = (0..side * side).map(|_| AtomicU8::new(0)).collect();
+        let land_edge_count = land
             .iter()
-            .chain(&result.water)
-            .map(PreparedClip::shape)
-        {
+            .flat_map(|s| std::iter::once(&s.outer).chain(&s.holes))
+            .map(Vec::len)
+            .sum();
+        let mut edges = Vec::new();
+        let mut edge_bins = BTreeMap::<_, Vec<_>>::new();
+        for s in land.iter().chain(&water) {
             for ring in std::iter::once(&s.outer).chain(&s.holes) {
-                for (&a, &b) in ring
-                    .iter()
-                    .zip(ring.iter().cycle().skip(1))
-                    .take(ring.len())
-                {
-                    let id = result.edges.len();
-                    result.edges.push((a, b));
+                for (a, b) in ring_sides(ring) {
+                    let id = edges.len();
+                    edges.push((a, b));
                     // Conservative: the sampled cells and their neighbours.
-                    let steps =
-                        ((a.x - b.x).hypot(a.y - b.y) / (result.fine * 0.5)).ceil() as usize;
-                    for k in 0..=steps.max(1) {
-                        let t = k as f64 / steps.max(1) as f64;
-                        let cx = ((a.x + (b.x - a.x) * t) / result.fine).floor() as i64;
-                        let cy = ((a.y + (b.y - a.y) * t) / result.fine).floor() as i64;
+                    let steps = (((a.x - b.x).hypot(a.y - b.y) / (fine * 0.5)).ceil() as usize).max(1);
+                    for k in 0..=steps {
+                        let t = k as f64 / steps as f64;
+                        let (cx, cy) = bin_at(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, fine);
                         for y in cy - 1..=cy + 1 {
                             for x in cx - 1..=cx + 1 {
-                                if (0..result.side as i64).contains(&x)
-                                    && (0..result.side as i64).contains(&y)
-                                {
-                                    result.states[y as usize * result.side + x as usize]
-                                        .store(3, std::sync::atomic::Ordering::Relaxed);
+                                if (0..side as i64).contains(&x) && (0..side as i64).contains(&y) {
+                                    states[y as usize * side + x as usize].store(3, Relaxed);
                                 }
                             }
                         }
                     }
-                    for y in (a.y.min(b.y) / result.cell).floor() as i64
-                        ..=(a.y.max(b.y) / result.cell).floor() as i64
-                    {
-                        for x in (a.x.min(b.x) / result.cell).floor() as i64
-                            ..=(a.x.max(b.x) / result.cell).floor() as i64
-                        {
-                            result.bins.entry((x, y)).or_default().push(id);
-                        }
+                    let bb = (a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y));
+                    for bin in box_bins(bb, cell) {
+                        edge_bins.entry(bin).or_default().push(id);
                     }
                 }
             }
         }
-        result
+        Self {
+            springs: vec![],
+            land_index: land.iter().map(g::ContainmentIndex::for_repeated_queries).collect(),
+            water_index: water.iter().map(g::ContainmentIndex::for_repeated_queries).collect(),
+            land_bins: (land.len() > 1).then(|| Bins::for_shapes(&land, cell)),
+            water_bins: Bins::for_shapes(&water, cell),
+            solid_index: vec![],
+            land: land.into_iter().map(PreparedClip::new).collect(),
+            water: water.into_iter().map(PreparedClip::new).collect(),
+            edges,
+            land_edge_count,
+            edge_bins: Bins::new(edge_bins),
+            cell,
+            states,
+            fine,
+            side,
+            levels: None,
+            clip_memo: ClipMemo::default(),
+        }
     }
     /// This geography as the surface's water; height and raster stay.
     pub(super) fn surface<'a>(&'a self, s: super::Surface<'a>) -> super::Surface<'a> {
@@ -392,31 +401,27 @@ impl Geography {
             ..s
         }
     }
-    fn exact_wet(&self, p: Point) -> bool {
-        let bin = (
-            (p.x / self.cell).floor() as i64,
-            (p.y / self.cell).floor() as i64,
-        );
-        !self.land_index.iter().any(|s| s.contains(p))
-            || self
-                .water_bins
+    fn on_land(&self, p: Point, bin: (i64, i64)) -> bool {
+        match &self.land_bins {
+            Some(bins) => bins
                 .get(bin)
-                .is_some_and(|ids| ids.iter().any(|&i| self.water_index[i].contains(p)))
+                .is_some_and(|ids| ids.iter().any(|&i| self.land_index[i].contains(p))),
+            None => self.land_index.first().is_some_and(|land| land.contains(p)),
+        }
+    }
+    fn in_water(&self, p: Point, bin: (i64, i64)) -> bool {
+        self.water_bins
+            .get(bin)
+            .is_some_and(|ids| ids.iter().any(|&i| self.water_index[i].contains(p)))
+    }
+    fn exact_wet(&self, p: Point) -> bool {
+        let bin = bin_at(p.x, p.y, self.cell);
+        !self.on_land(p, bin) || self.in_water(p, bin)
     }
     /// Water shapes whose box meets this box, in index order.
-    fn water_near(&self, bb: (f64, f64, f64, f64)) -> BTreeSet<usize> {
-        let mut ids: BTreeSet<usize> = BTreeSet::new();
-        for y in (bb.1 / self.cell).floor() as i64..=(bb.3 / self.cell).floor() as i64 {
-            for x in (bb.0 / self.cell).floor() as i64..=(bb.2 / self.cell).floor() as i64 {
-                if let Some(bin) = self.water_bins.get((x, y)) {
-                    ids.extend(bin);
-                }
-            }
-        }
-        ids.retain(|&i| {
-            let w = self.water_index[i].bounds();
-            w.0 <= bb.2 && w.2 >= bb.0 && w.1 <= bb.3 && w.3 >= bb.1
-        });
+    fn water_near(&self, bb: Bounds) -> BTreeSet<usize> {
+        let mut ids: BTreeSet<_> = self.water_bins.in_box(bb, self.cell).collect();
+        ids.retain(|&i| g::boxes_meet(bb, self.water_index[i].bounds()));
         ids
     }
     pub(super) fn wet(&self, p: Point) -> bool {
@@ -438,19 +443,11 @@ impl Geography {
         }
     }
     /// The existence test is independent of repeated edge ids across bins.
-    fn has_edge_in(&self, bb: (f64, f64, f64, f64)) -> bool {
-        for y in (bb.1 / self.cell).floor() as i64..=(bb.3 / self.cell).floor() as i64 {
-            for x in (bb.0 / self.cell).floor() as i64..=(bb.2 / self.cell).floor() as i64 {
-                if self.bins.get(&(x, y)).is_some_and(|ids| ids.iter().any(|&i| {
-                    let (a, b) = self.edges[i];
-                    a.x.min(b.x) <= bb.2 && a.x.max(b.x) >= bb.0
-                        && a.y.min(b.y) <= bb.3 && a.y.max(b.y) >= bb.1
-                })) {
-                    return true;
-                }
-            }
-        }
-        false
+    fn has_edge_in(&self, bb: Bounds) -> bool {
+        self.edge_bins.in_box(bb, self.cell).any(|i| {
+            let (a, b) = self.edges[i];
+            g::boxes_meet(bb, (a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)))
+        })
     }
     /// Certify a closed, on-map rectangle as wet. A box without a nearby
     /// outline lies wholly on one side of every land or water ring.
@@ -510,17 +507,15 @@ impl Geography {
             let p = Point { x: a.x + dx * t0, y: a.y + dy * t0 };
             let q = if k + 1 == pieces { b } else { Point { x: a.x + dx * t1, y: a.y + dy * t1 } };
             let bb = (p.x.min(q.x), p.y.min(q.y), p.x.max(q.x), p.y.max(q.y));
-            for y in (bb.1 / self.cell).floor() as i64..=(bb.3 / self.cell).floor() as i64 {
-                for x in (bb.0 / self.cell).floor() as i64..=(bb.2 / self.cell).floor() as i64 {
-                    if let Some(bin) = self.bins.get(&(x, y)) {
-                        if first_bin.is_empty() {
-                            first_bin = bin;
-                        } else if !std::ptr::eq(first_bin, bin.as_slice()) {
-                            if ids.is_empty() {
-                                ids.extend_from_slice(first_bin);
-                            }
-                            ids.extend_from_slice(bin);
+            for key in box_bins(bb, self.cell) {
+                if let Some(bin) = self.edge_bins.get(key) {
+                    if first_bin.is_empty() {
+                        first_bin = bin;
+                    } else if !std::ptr::eq(first_bin, bin) {
+                        if ids.is_empty() {
+                            ids.extend_from_slice(first_bin);
                         }
+                        ids.extend_from_slice(bin);
                     }
                 }
             }
@@ -561,9 +556,13 @@ impl Geography {
         })
     }
     pub(super) fn clip(&self, shape: &Shape) -> Vec<Shape> {
+        let Some(&p) = shape.outer.first() else {
+            return vec![];
+        };
         let bb = g::bbox(shape);
         if !self.has_edge_in(bb) {
-            return if self.wet(g::interior_point(shape)) {
+            // With no boundary in the box, any point in it gives the same answer.
+            return if self.wet(p) {
                 vec![]
             } else {
                 vec![shape.clone()]
@@ -575,23 +574,55 @@ impl Geography {
         self.clip_with_edges(shape, bb)
     }
 
-    fn clip_with_edges(&self, shape: &Shape, bb: (f64, f64, f64, f64)) -> Vec<Shape> {
+    fn clip_with_edges(&self, shape: &Shape, bb: Bounds) -> Vec<Shape> {
+        // An edge box can cover a dry corner of a river bend or a bay. Check the
+        // actual segments, leaving clearance for the overlay grid and retries.
+        let pad = READ_MARGIN + self.cell * 64.0 / (1u64 << 26) as f64;
+        let search = (bb.0 - pad, bb.1 - pad, bb.2 + pad, bb.3 + pad);
+        let rect = geo::Rect::new((search.0, search.1), (search.2, search.3));
+        let touches = |&i: &usize| {
+            let (a, b) = self.edges[i];
+            rect.intersects(&geo::Line::new((a.x, a.y), (b.x, b.y)))
+        };
+        let mut land_edge = false;
+        let mut water_edge = false;
+        for bin in box_bins(search, self.cell) {
+            let Some(ids) = self.edge_bins.get(bin) else {
+                continue;
+            };
+            let land = ids.partition_point(|&i| i < self.land_edge_count);
+            land_edge = land_edge || ids[..land].iter().any(touches);
+            water_edge = water_edge || ids[land..].iter().any(touches);
+            if land_edge && water_edge {
+                break;
+            }
+        }
+        let p = shape.outer[0];
+        let bin = bin_at(p.x, p.y, self.cell);
+        // A missing land or water boundary certifies that layer throughout the box.
+        // The entire box is wet if either layer excludes building there.
+        if (!land_edge && !self.on_land(p, bin)) || (!water_edge && self.in_water(p, bin)) {
+            return vec![];
+        }
+        if !land_edge && !water_edge {
+            return vec![shape.clone()];
+        }
+
         // Land pieces whose boxes miss the shape intersect it in nothing.
         let mut land: Vec<_> = self
             .land
             .iter()
             .zip(&self.land_index)
-            .filter(|(_, index)| {
-                let b = index.bounds();
-                !(b.2 < bb.0 || bb.2 < b.0 || b.3 < bb.1 || bb.3 < b.1)
-            })
+            .filter(|(_, index)| g::boxes_meet(bb, index.bounds()))
             .flat_map(|(clip, _)| clip.intersection(shape))
             .collect();
-        for i in self.water_near(bb) {
-            land = land
-                .into_iter()
-                .flat_map(|s| self.water[i].difference(&s))
-                .collect();
+        if water_edge && !land.is_empty() {
+            for i in self.water_near(bb) {
+                land = land
+                    .into_iter()
+                    .flat_map(|s| self.water[i].difference(&s))
+                    .collect();
+            }
         }
         land
     }
@@ -621,12 +652,8 @@ impl Geography {
         let mut cells = ReadCells { r, i0, j0, nx, ny, flags: vec![0; nx * ny] };
         // An edge within the margin of the box is in a bin the widened box meets.
         let mut shore = false;
-        for y in ((bb.1 - m) / self.cell).floor() as i64..=((bb.3 + m) / self.cell).floor() as i64 {
-            for x in ((bb.0 - m) / self.cell).floor() as i64..=((bb.2 + m) / self.cell).floor() as i64 {
-                for &i in self.bins.get(&(x, y)).into_iter().flatten() {
-                    shore |= cells.mark(self.edges[i].0, self.edges[i].1, SHORE);
-                }
-            }
+        for i in self.edge_bins.in_box((bb.0 - m, bb.1 - m, bb.2 + m, bb.3 + m), self.cell) {
+            shore |= cells.mark(self.edges[i].0, self.edges[i].1, SHORE);
         }
         let rings = || std::iter::once(&shape.outer).chain(&shape.holes);
         let mut perimeter = 0.0;
@@ -1242,34 +1269,37 @@ mod tests {
     use crate::urban::{Surface, routing};
 
     #[test]
-    fn water_bins_match_tree_keys_and_candidate_order() {
+    fn dense_bins_match_tree_keys_and_candidate_order() {
         let original: BTreeMap<_, _> = (-4..5)
             .flat_map(|x| (5..13).map(move |y| ((x, y), vec![1, 4, 19])))
             .filter(|&(key, _)| key != (0, 7))
             .collect();
-        let dense = WaterBins::new(original.clone());
-        assert!(matches!(dense, WaterBins::Dense { .. }));
+        let dense = Bins::new(original.clone());
+        assert!(matches!(dense, Bins::Dense { .. }));
         for x in [i64::MIN, -5, -4, 0, 4, 5, i64::MAX] {
             for y in [i64::MIN, 4, 5, 7, 12, 13, i64::MAX] {
                 assert_eq!(dense.get((x, y)), original.get(&(x, y)).map(Vec::as_slice));
             }
         }
         let small = BTreeMap::from([((0, 0), vec![0])]);
-        assert!(matches!(WaterBins::new(small), WaterBins::Sparse(_)));
+        assert!(matches!(Bins::new(small), Bins::Sparse(_)));
         let spread = (0..64).map(|x| ((x * 10, x * 10), vec![0])).collect();
-        assert!(matches!(WaterBins::new(spread), WaterBins::Sparse(_)));
+        assert!(matches!(Bins::new(spread), Bins::Sparse(_)));
     }
 
     #[test]
-    fn dense_water_bins_preserve_exact_wet_at_polygon_boundaries() {
+    fn binned_exact_wet_matches_full_scan_at_polygon_boundaries() {
+        let mut west = g::rectangle(-2.0, 0.0, 45.0, 64.0);
+        west.holes.push(g::rectangle(32.0, 34.0, 41.0, 48.0).outer);
         let mut basin = g::rectangle(-3.0, 1.0, 58.0, 58.0);
         basin.holes.push(g::rectangle(8.0, 10.0, 24.0, 28.0).outer);
         let geography = Geography::build(
-            vec![g::rectangle(-2.0, 0.0, 64.0, 64.0)],
+            vec![west, g::rectangle(52.0, -1.0, 64.0, 64.0)],
             vec![basin, g::rectangle(20.0, 12.0, 35.0, 33.0)],
             64.0,
         );
-        assert!(matches!(geography.water_bins, WaterBins::Dense { .. }));
+        assert!(matches!(geography.land_bins, Some(Bins::Dense { .. })));
+        assert!(matches!(geography.water_bins, Bins::Dense { .. }));
         for ix in -4..=65 {
             for iy in -1..=65 {
                 let (x, y) = (ix as f64, iy as f64);
@@ -1285,6 +1315,34 @@ mod tests {
             }
         }
         assert_eq!(geography.water_near((20.0, 12.0, 20.0, 12.0)), BTreeSet::from([0, 1]));
+    }
+
+    #[test]
+    fn clip_checks_a_diagonal_shore_before_overlay() {
+        let mut lake = g::rectangle(8.0, 8.0, 120.0, 120.0);
+        let p = |x, y| Point { x, y };
+        lake.holes.push(vec![p(20.0, 100.0), p(100.0, 20.0), p(20.0, 20.0)]);
+        let geography = Geography::build(
+            vec![g::rectangle(0.0, 0.0, 75.0, 128.0)],
+            vec![lake],
+            128.0,
+        );
+        let mut dry = g::rectangle(32.0, 34.0, 40.0, 42.0);
+        dry.outer.rotate_left(1);
+        dry.holes.push(g::rectangle(34.0, 36.0, 36.0, 38.0).outer);
+        assert!(geography.has_edge_in(g::bbox(&dry)));
+        let pieces = geography.clip(&dry);
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(ClipMemo::key(&pieces[0]), ClipMemo::key(&dry));
+
+        // The land boundary crosses the box, but the lake covers both sides.
+        let wet = g::rectangle(70.0, 70.0, 80.0, 80.0);
+        assert!(geography.has_edge_in(g::bbox(&wet)));
+        assert!(geography.clip(&wet).is_empty());
+
+        let crossing = g::rectangle(50.0, 60.0, 65.0, 68.0);
+        let clipped_area = geography.clip(&crossing).iter().map(g::area).sum::<f64>();
+        assert!((clipped_area - 48.0).abs() < 1e-4);
     }
 
     #[test]

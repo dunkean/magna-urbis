@@ -7,6 +7,7 @@ use super::spatial::{BoxGrid, EPS, Key, distance, key, lerp, segment_box};
 use super::street::width;
 use crate::urban::{Point, Street, Surface, profile::Lap};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Wet runs are crossing candidates. Apply before importing roads and after
@@ -215,6 +216,8 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
     // ramps. Use the request's choice of physical or planning surface as part
     // of the key. Keep one result, including a failure, even for parallel callers.
     let approach_cache = Mutex::new(HashMap::<_, Arc<OnceLock<Option<Vec<Point>>>>>::new());
+    // `URBAN_PROFILE`: approaches computed (not answered from the cache) and their summed time (µs).
+    let approach_tally = [AtomicU64::new(0), AtomicU64::new(0)];
     let approach = |r: &Request<'_>, a: Point, b: Point, local: bool| -> Option<Vec<Point>> {
         let key = (
             physical.is_some() && r.crossing,
@@ -222,7 +225,15 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
             local,
         );
         let answer = Arc::clone(approach_cache.lock().unwrap().entry(key).or_default());
-        answer.get_or_init(|| crate::urban::par::holding_cell(|| approach_uncached(r.surface, a, b, local))).clone()
+        answer.get_or_init(|| {
+            #[cfg(not(target_arch = "wasm32"))]
+            let tick = std::time::Instant::now();
+            let path = crate::urban::par::holding_cell(|| approach_uncached(r.surface, a, b, local));
+            approach_tally[0].fetch_add(1, Relaxed);
+            #[cfg(not(target_arch = "wasm32"))]
+            approach_tally[1].fetch_add(tick.elapsed().as_micros() as u64, Relaxed);
+            path
+        }).clone()
     };
     let bank_street = |surface: Surface<'_>, path: Vec<Point>, width: f64, rank: usize| {
         let role = if routing::path_clear(surface, &path, max_grade) { "approach" } else { "causeway" };
@@ -401,6 +412,9 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
         }
         RequestPlan::Deck { middle, ends, axis: u }
     });
+    laps.lap("plans");
+    #[cfg(not(target_arch = "wasm32"))]
+    let request_count = requests.len();
     for (r, plan) in requests.into_iter().zip(plans) {
         let (middle, mut ends, u) = match plan {
             RequestPlan::Causeway => {
@@ -508,7 +522,13 @@ fn bridge_water_inner<'a>(streets: &mut Vec<Street>, surface: Surface<'a>, physi
         }
         decks.push(Street { path: ends.to_vec(), widths: vec![r.width; 2], rank: r.rank, role: "bridge".into() });
     }
+    // After `plans`: the requests committed in order (deck sites, merges, ramps).
     laps.lap("requests");
+    #[cfg(not(target_arch = "wasm32"))]
+    if std::env::var_os("URBAN_PROFILE").is_some() {
+        eprintln!("  bridge_water.approach: requests={request_count} computed={} in {} ms (summed over threads)",
+            approach_tally[0].load(Relaxed), approach_tally[1].load(Relaxed) / 1000);
+    }
     dry.extend(decks); *streets = dry;
     planarize(streets, surface.width * 0.25);
     laps.lap("planarize");

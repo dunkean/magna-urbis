@@ -641,7 +641,8 @@ pub(super) struct RoutePlanner<'a> {
     /// Cells the last reachability flood reached, marked with `flood_stamp`.
     flood_seen: Vec<u32>,
     flood_stamp: u32,
-    /// Bridge approaches have a fixed pair of endpoints. Other callers often reuse one start.
+    /// Bridge approaches and quarter feeders have a fixed pair of endpoints. Other callers often
+    /// reuse one start.
     two_fronts: bool,
     /// Start and grade limit of a flood that ran out of cells: its marks are every cell that
     /// start can reach.
@@ -749,6 +750,17 @@ impl<'a> RoutePlanner<'a> {
             .max((bounds.2 - bounds.0).max(bounds.3 - bounds.1) / 384.0);
         route.nx = ((bounds.2.min(surface.width) - route.x0) / route.step).floor() as usize + 1;
         route.ny = ((bounds.3.min(surface.width) - route.y0) / route.step).floor() as usize + 1;
+        route
+    }
+
+    /// A private planner for the routes of one start and end at rising grade limits up to
+    /// `top_grade` (a quarter feeder: street, lane, stairs). Its flood grows from whichever end
+    /// has the smaller frontier, and its edge inspections give up above `top_grade`: neither
+    /// changes a route at any limit up to `top_grade`.
+    pub(super) fn feeder(surface: Surface<'a>, bounds: (f64, f64, f64, f64), top_grade: f64) -> Self {
+        let mut route = Self::new(surface, bounds);
+        route.two_fronts = true;
+        route.edge_limit = Some(top_grade + 1e-8);
         route
     }
 
@@ -1004,6 +1016,40 @@ impl<'a> RoutePlanner<'a> {
         self.route_inner(start, end, max_grade, None)
     }
 
+    /// False only when `route(start, end, g)` has no answer for any `g <= max_grade`: an end has
+    /// no landing, or the flood finds no chain of passable edges between them. A lower limit has
+    /// fewer landings and fewer passable edges, and a search steps only on edges the flood
+    /// crosses (`unreachable`). Only the flood's own caches are written: the routes asked
+    /// afterwards are the ones they would be without this test.
+    pub(super) fn reachable(&mut self, start: Point, end: Point, max_grade: f64) -> bool {
+        match self.start_kind(start, end, max_grade, None) {
+            RouteStart::Invalid => false,
+            RouteStart::Direct => true,
+            RouteStart::Lattice => {
+                let origins = self.anchors(start, max_grade, None);
+                let goals = self.anchors(end, max_grade, None);
+                if origins.is_empty() || goals.is_empty() {
+                    return false;
+                }
+                self.prepare_heights(false);
+                !self.unreachable(start, end, &origins, &goals, max_grade)
+            }
+        }
+    }
+
+    /// Exact vertex heights for the private searches that read many edges per vertex.
+    fn prepare_heights(&mut self, indexed: bool) {
+        let cells = self.nx * self.ny;
+        if self.edge_limit.is_some() && self.lattice_heights.is_none()
+            && (indexed || self.two_fronts && cells >= MIN_BRIDGE_HEIGHT_CELLS)
+        {
+            self.lattice_heights = Some(LatticeHeights {
+                half: self.surface.width / self.surface.height_resolution() as f64 * 0.5,
+                values: vec![f64::NAN; cells],
+            });
+        }
+    }
+
     /// Reroute an existing urban corridor without searching outside its footprint.
     /// Water/grade caches are reusable; polygon-edge validity belongs to this call.
     pub(super) fn route_within(
@@ -1110,15 +1156,7 @@ impl<'a> RoutePlanner<'a> {
         if goals.is_empty() {
             return None;
         }
-        let cells = self.nx * self.ny;
-        if self.edge_limit.is_some() && self.lattice_heights.is_none()
-            && (INDEXED || self.two_fronts && cells >= MIN_BRIDGE_HEIGHT_CELLS)
-        {
-            self.lattice_heights = Some(LatticeHeights {
-                half: self.surface.width / self.surface.height_resolution() as f64 * 0.5,
-                values: vec![f64::NAN; cells],
-            });
-        }
+        self.prepare_heights(INDEXED);
         // A goal across water or beyond a slope has no route, and the search would expand every
         // state it can reach to find that out. The flood settles it on cells; the search itself
         // is put off (`put_off`). Bank lattices keep their own check below, corridors run as asked.
@@ -1856,6 +1894,44 @@ mod tests {
             planner.grades.iter().map(|g| g.to_bits()).eq(reference.grades.iter().map(|g| g.to_bits())),
             "edge grades differ from those of a planner that ran every search"
         );
+    }
+
+    #[test]
+    fn feeder_planner_and_its_reachability_test_keep_the_routes_of_a_plain_planner() {
+        let n = 64;
+        let width = 320.0;
+        let height: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let x = (i % n) as f64 * 5.0 + 2.5;
+                let y = (i / n) as f64 * 5.0 + 2.5;
+                (0.02 * x + 1.5 * (x / 17.0).sin() + (y / 11.0).cos()) as f32
+            })
+            .collect();
+        // A river from edge to edge and a pond on its west bank.
+        let water: Vec<u8> = (0..n * n)
+            .map(|i| {
+                let (x, y) = (i % n, i / n);
+                u8::from((30..32).contains(&x) || (18..22).contains(&x) && (26..36).contains(&y))
+            })
+            .collect();
+        let surface = Surface { geometry: None, width, n, height: &height, water: &water, interpolation: Default::default() };
+        let bounds = (10.0, 10.0, 310.0, 310.0);
+        let west = Point { x: 60.3, y: 150.2 };
+        let bits = |path: Option<Vec<Point>>| path.map(|p| p.iter().map(|q| (q.x.to_bits(), q.y.to_bits())).collect::<Vec<_>>());
+        let top = 0.5;
+        let mut found = [false, false];
+        for end in [Point { x: 250.1, y: 160.4 }, Point { x: 130.6, y: 151.3 }, Point { x: 70.5, y: 100.4 }] {
+            let mut feeder = RoutePlanner::feeder(surface, bounds, top);
+            let mut plain = RoutePlanner::new(surface, bounds);
+            let reachable = feeder.reachable(end, west, top);
+            found[usize::from(reachable)] = true;
+            for grade in [0.04, 0.12, top] {
+                let route = feeder.route(end, west, grade);
+                assert!(reachable || route.is_none(), "a route the reachability test ruled out");
+                assert_eq!(bits(route), bits(plain.route(end, west, grade)), "{end:?} at {grade}");
+            }
+        }
+        assert_eq!(found, [true, true]);
     }
 
     #[test]

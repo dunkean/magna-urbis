@@ -23,6 +23,8 @@ pub(in crate::urban) fn resolve_exits(
     rng: &mut crate::rng::Rng,
 ) {
     use crate::urban::{geometry as g, routing};
+    let mut laps = crate::urban::profile::Lap::new("exits");
+    let profile = cfg!(not(target_arch = "wasm32")) && std::env::var_os("URBAN_PROFILE").is_some();
     let curtains = Curtains::new(enclosures);
     let legacy_routes = std::env::var("URBAN_WALL_ROUTES").is_ok_and(|v| v == "legacy");
     let domains = g::union(&quarters.iter().map(|q| q.shape.clone()).collect::<Vec<_>>());
@@ -78,6 +80,7 @@ pub(in crate::urban) fn resolve_exits(
             }
         }
     }
+    laps.lap("leaves");
     // `URBAN_WALL_ROUTES=legacy|outer` (A/B measurement only): no inner ring.
     if cfg.exit_treatment != "closed"
         && cfg.peripheral_road != "none"
@@ -92,6 +95,7 @@ pub(in crate::urban) fn resolve_exits(
             );
         }
     }
+    laps.lap("inner_ring");
     let mut served = BTreeSet::new();
     let mut feeders = 0;
     let make = |path: Vec<Point>, w: f64, role: &str| Street {
@@ -285,6 +289,7 @@ pub(in crate::urban) fn resolve_exits(
             }
         }
     }
+    laps.lap("sections");
     // Regional road segments by box, for the feeder targets.
     let road_segments: Vec<(Point, Point, f64, f64)> = roads
         .iter()
@@ -331,9 +336,16 @@ pub(in crate::urban) fn resolve_exits(
                 surface,
                 (p.x - reach, p.y - reach, p.x + reach, p.y + reach),
             );
+            // Outcome of each target tried, for `URBAN_PROFILE`: no route, a route through a curtain, kept.
+            let mut tried = String::new();
             for &(_, target, target_width) in targets.iter().take(4) {
-                if let Some(path) = planner.route(p, target, cfg.max_lane_grade)
-                    && !path.windows(2).any(|w| curtains.crosses(w[0], w[1]))
+                let route = planner.route(p, target, cfg.max_lane_grade);
+                let crosses = route.as_ref().is_some_and(|path| path.windows(2).any(|w| curtains.crosses(w[0], w[1])));
+                if profile {
+                    tried.push(if route.is_none() { '-' } else if crosses { 'x' } else { '+' });
+                }
+                if let Some(path) = route
+                    && !crosses
                 {
                     let source_width =
                         width(&streets[i], if end { streets[i].path.len() - 1 } else { 0 });
@@ -379,6 +391,9 @@ pub(in crate::urban) fn resolve_exits(
                     joined = true;
                 }
             }
+            if profile && !tried.is_empty() {
+                eprintln!("  exits.feeder leaf=({:.0},{:.0}) targets={} tried={tried} joined={joined}", p.x, p.y, targets.len());
+            }
         }
         if joined || ring_served || protected(&streets[i]) {
             continue;
@@ -411,6 +426,7 @@ pub(in crate::urban) fn resolve_exits(
             s.widths.reverse();
         }
     }
+    laps.lap("feeders");
     streets.retain(|s| s.path.len() >= 2);
 }
 /// A moved footprint must still reach the regional graph. Run only when its

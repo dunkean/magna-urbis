@@ -1,48 +1,73 @@
 //! Interpolation metadata shared by every urban consumer of a physical field.
 
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 
-use super::Point;
+use super::{Point, Stencil};
 use crate::shore_detail;
 
 const TILE: usize = 4;
 const READY: u32 = 1 << (TILE * TILE);
+/// Shore field: node spacing aimed at (m), within this range of nodes per cell (even, so the half-cell edges of the
+/// clamped spline fall on nodes).
+const FIELD_STEP: f64 = 0.5;
+const FIELD_SUBDIVISIONS: (usize, usize) = (16, 32);
+/// Shore field tiles per side of a directory block.
+const BLOCK: usize = 16;
 
 /// The controls and their immutable sampling metadata have the same lifetime.
 /// Shore certificates are filled on demand to avoid visiting the whole field
 /// for a town that only samples a small part of it.
 pub struct PreparedSpline {
-    height: Vec<f32>,
+    height: Arc<Vec<f32>>,
     width: f64,
     side: usize,
     cell: f64,
     floor: f32,
     shore: bool,
-    columns: Box<[[usize; 4]]>,
-    rows: Box<[[usize; 4]]>,
+    columns: Arc<[[usize; 4]]>,
+    rows: Arc<[[usize; 4]]>,
     tiles_per_side: usize,
-    shore_tiles: Box<[AtomicU32]>,
+    shore_tiles: Arc<[AtomicU32]>,
+    /// A town request's copy only (`Surface::town_ground`).
+    shore_field: Option<ShoreField>,
+}
+
+/// The shore offset of the drawn ground (`shore_detail::offset`), sampled on a grid aligned with the spline cells
+/// (`subdivisions` intervals per cell) and read bilinearly. Its tiles of `TILE`² cells are filled on first read, so a
+/// town pays the noise only on the stretches of coast it touches, once per node instead of once per query. Tiles are
+/// indexed through lazily allocated blocks of `BLOCK`² tiles, which bounds the directory on large fields.
+///
+/// The noise's smallest wavelength is half a cell, so the spacing follows the cell. The bilinear error measured on the
+/// four octaves is 0.8 · slope · cell / subdivisions² at most (slope in m/m): with the subdivisions set by
+/// `FIELD_STEP`, at most 2.5 cm per unit of slope for cells up to 32 m (2 cm at 45° on 6 m cells), 0.08 % of
+/// slope · cell beyond. A tile holds at most 129² nodes (66 KB).
+/// The field is continuous: its nodes in certified (offset-free) cells are zero, as is the exact offset there.
+struct ShoreField {
+    subdivisions: usize,
+    blocks_per_side: usize,
+    blocks: Box<[OnceLock<Box<[OnceLock<Box<[f32]>>]>>]>,
 }
 
 impl PreparedSpline {
     /// `height` is a validated, square, finite physical field.
     pub(crate) fn new(height: Vec<f32>, width: f64, side: usize, floor: f32, shore: bool) -> Self {
-        let columns: Box<[_]> = (0..=side).map(|i| axis_stencil(i, side)).collect();
+        let columns: Arc<[_]> = (0..=side).map(|i| axis_stencil(i, side)).collect();
         let rows = columns
             .iter()
             .map(|offsets| offsets.map(|i| i * side))
             .collect();
         let cell = width / side as f64;
         let tiles_per_side = (side + 1).div_ceil(TILE);
-        let shore_tiles = if shore && (1e-100..=1e100).contains(&cell) {
+        let shore_tiles: Arc<[AtomicU32]> = if shore && (1e-100..=1e100).contains(&cell) {
             (0..tiles_per_side * tiles_per_side)
                 .map(|_| AtomicU32::new(0))
                 .collect()
         } else {
-            Box::default()
+            Arc::from([])
         };
         Self {
-            height,
+            height: Arc::new(height),
             width,
             side,
             cell,
@@ -52,7 +77,65 @@ impl PreparedSpline {
             rows,
             tiles_per_side,
             shore_tiles,
+            shore_field: None,
         }
+    }
+
+    /// A copy sharing the controls and certificates, with an empty shore field; `None` without shore detail or when
+    /// this spline already has a field.
+    pub(super) fn with_shore_field(&self) -> Option<Self> {
+        if self.shore_tiles.is_empty() || self.shore_field.is_some() {
+            return None;
+        }
+        let (fewest, most) = FIELD_SUBDIVISIONS;
+        let subdivisions = ((self.cell / FIELD_STEP).ceil() as usize).clamp(fewest, most).next_multiple_of(2);
+        let blocks_per_side = self.tiles_per_side.div_ceil(BLOCK);
+        Some(Self {
+            height: self.height.clone(),
+            columns: self.columns.clone(),
+            rows: self.rows.clone(),
+            shore_tiles: self.shore_tiles.clone(),
+            shore_field: Some(ShoreField { subdivisions, blocks_per_side, blocks: (0..blocks_per_side * blocks_per_side).map(|_| OnceLock::new()).collect() }),
+            ..*self
+        })
+    }
+
+    /// The sampled shore offset at clamped cell-centred grid coordinates `x`, `y` of interval (`column`, `row`), or
+    /// `None` without a field.
+    pub(super) fn sampled_offset(&self, x: f64, y: f64, column: usize, row: usize) -> Option<f64> {
+        let field = self.shore_field.as_ref()?;
+        let (tx, ty) = (column / TILE, row / TILE);
+        let block = field.blocks[ty / BLOCK * field.blocks_per_side + tx / BLOCK].get_or_init(|| (0..BLOCK * BLOCK).map(|_| OnceLock::new()).collect());
+        let tile = block[ty % BLOCK * BLOCK + tx % BLOCK].get_or_init(|| self.fill_field_tile(tx, ty, field.subdivisions));
+        let span = TILE * field.subdivisions;
+        // Node u of the tile sits at grid coordinate (first node + u) / subdivisions - 1.
+        let local = |g: f64, t: usize| {
+            let u = (g + 1.0) * field.subdivisions as f64 - (t * span) as f64;
+            let i = (u.max(0.0) as usize).min(span - 1);
+            (i, (u - i as f64).clamp(0.0, 1.0))
+        };
+        let ((i, fx), (j, fy)) = (local(x, tx), local(y, ty));
+        let at = |i: usize, j: usize| f64::from(tile[j * (span + 1) + i]);
+        Some((at(i, j) * (1.0 - fx) + at(i + 1, j) * fx) * (1.0 - fy) + (at(i, j + 1) * (1.0 - fx) + at(i + 1, j + 1) * fx) * fy)
+    }
+
+    #[cold]
+    fn fill_field_tile(&self, tx: usize, ty: usize, subdivisions: usize) -> Box<[f32]> {
+        let span = TILE * subdivisions;
+        let max = self.side as f64 - 0.5;
+        let grid = |first: usize, k: usize| ((first * subdivisions + k) as f64 / subdivisions as f64 - 1.0).clamp(-0.5, max);
+        let mut nodes = Vec::with_capacity((span + 1) * (span + 1));
+        for j in 0..=span {
+            let y = grid(ty * TILE, j);
+            for i in 0..=span {
+                let x = grid(tx * TILE, i);
+                let stencil = Stencil::at(x, y, |column, row| self.controls(column, row));
+                let free = !stencil.value.is_finite() || self.shore_free(stencil.column, stencil.row);
+                let p = Point { x: (x + 0.5) * self.cell, y: (y + 0.5) * self.cell };
+                nodes.push(if free { 0.0 } else { stencil.shore_offset(p, self.cell) as f32 });
+            }
+        }
+        nodes.into()
     }
 
     pub(crate) fn height(&self) -> &[f32] {

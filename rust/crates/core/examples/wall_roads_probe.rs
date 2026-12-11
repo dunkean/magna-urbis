@@ -1,19 +1,35 @@
-//! Walls versus roads and bridges (lot S-1), on a fixed replay set: `wall_roads_probe <cases.json> [out.json]`.
-//! `cases.json` lists `{name, fixture}` (the `wall_probe` / `urban_case_replay` raster fixture). Quarter
-//! stage only (the walls, gates and the final street tidy run there). `RUNS=n` keeps the fastest of n.
+//! Walls versus roads and bridges, on a fixed replay set: `wall_roads_probe <cases.json> [out.json]`.
+//! `cases.json` lists `{name, fixture}`: a `wall_probe` / `urban_case_replay` raster fixture or a captured V2
+//! `quarters` request (`captureRequests`), whose physical height plane is the ground when it has one. Quarter
+//! stage only (the walls, gates and the final street tidy run there).
 //!
-//! Per town: generation time; curtain crossings away from every gate (`ungated`); pairs of dead ends
-//! facing each other across a curtain away from a gate (`facing`: looks like a missing gate); bridges
-//! with a loose end (`bridgeLoose`) and those whose loose end is beside a curtain (`bridgeCut`); street
-//! pieces cut off from the network beside a curtain (`orphans`); programme castles and how many stand
-//! in a citadel; fort height over the site centre and over its surroundings.
-use magna_urbis_core::urban::{Geography, Layout, LayoutConfig, Point, Shape, Site, Street, Surface, VectorGeography, generate_quarters};
+//! Environment: `RUNS=n` keeps the fastest of n; `ONLY=<substring>` filters the cases; `SURFACE=planning`
+//! drops a capture's physical plane (the planning raster, bilinear: another ground, so another town, but the
+//! height sampling costs what the engine's prepared spline costs, for timings); `AUDIT_JSON=<file>` writes
+//! every town's `WallAudit` findings; `LAYOUTS=<dir>` writes `<dir>/<case>/layouts.json` (for
+//! `web/out/walls-audit/audit.py`). With `URBAN_PROFILE=1` the engine prints its stage laps on stderr.
+//!
+//! Per town: generation time and `wall_audit` time; the S-1 columns kept for continuity (`ungated` curtain
+//! crossings away from every gate, `facing` dead ends facing each other across a curtain, `orphans` street
+//! pieces under 150 m cut off beside a curtain, `deadNear` dead ends near a wall that serve nothing); then the
+//! `wall_audit` counters (docs/WALLS_ROADS_AUDIT.md §8, docs/WALLS_ROADS_PLAN.md §4): W2 ungated; W3 land
+//! gates with no street through / an outside stub / only an outside pocket; W4 land gates (plain openings)
+//! against the budget; W5 land gates under 50 m; W6 pieces off the main network (built); W7 decks with a
+//! loose end or off the network; W8 gates on a moat without a crossing; W9 loose ends near a curtain serving
+//! nothing / main roads; W10 oblique gates; W11 unjustified deep bays + necks of the curtains (per-circuit
+//! outline numbers in `out.json` and `AUDIT_JSON`); S1 overshoots; S2 acute junctions / parallel streets; S3 regional
+//! roads ending in town; S4 V turns.
+use magna_urbis_core::urban::{Geography, HeightInterpolation, Layout, LayoutConfig, Point, Shape, Site, Street, Surface, VectorGeography, generate_quarters, wall_audit};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Fixture { seed: String, n: usize, width: f64, height: Vec<f32>, water: Vec<u8>, geometry: Option<VectorGeography>, sites: Vec<Site>, roads: Vec<Street>, layout_config: LayoutConfig }
+struct Fixture { seed: String, n: usize, width: f64, height: Vec<f32>, water: Vec<u8>, physical: Option<Physical>, geometry: Option<VectorGeography>, sites: Vec<Site>, roads: Vec<Street>, layout_config: LayoutConfig }
+
+/// The physical height plane of a V2 capture (`settlements::Terrain::set_physical_spline` / `set_physical_height`).
+#[derive(Deserialize)]
+struct Physical { height: Vec<f32>, interpolation: Option<String>, floor: Option<f32> }
 
 #[derive(Deserialize)]
 struct Case { name: String, fixture: String }
@@ -49,6 +65,7 @@ fn centroid(s: &Shape) -> Point {
 fn to_curtain(path: &[Point], p: Point) -> f64 { path.windows(2).map(|w| seg(p, w[0], w[1])).fold(f64::INFINITY, f64::min) }
 fn water_way(s: &Street) -> bool { matches!(s.role.as_str(), "bridge" | "ford" | "causeway") }
 
+/// The S-1 measures (kept for continuity with `web/out/todo-1211/S-1/before.json`).
 fn metrics(l: &Layout, surface: Surface<'_>, site: &Site) -> Value {
     let streets = &l.streets;
     let walls: Vec<_> = l.enclosures.iter().filter(|e| !e.style.is_empty() && e.path.len() >= 4).collect();
@@ -169,12 +186,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cases: Vec<Case> = serde_json::from_slice(&std::fs::read(&args[1])?)?;
     let runs = std::env::var("RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(1usize).max(1);
     let only = std::env::var("ONLY").ok();
+    let planning = std::env::var("SURFACE").as_deref() == Ok("planning");
+    let layouts_dir = std::env::var("LAYOUTS").ok().map(std::path::PathBuf::from);
     let mut report = vec![];
-    println!("{:<26} {:>7} {:>5} {:>5} {:>7} {:>6} {:>6} {:>6} {:>7} {:>8} {:>8} {:>8} {:>8} {:>8}", "case", "ms", "walls", "gates", "ungated", "facing", "brLoos", "brCut", "orphans", "castles", "citadel", "inCitad", "wallEnds", "deadNear");
+    let mut findings = serde_json::Map::new();
+    println!(
+        "{:<28} {:>6} {:>5} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>8} {:>3} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} | {:>3} {:>7} {:>3} {:>3}",
+        "case", "ms", "audit", "walls", "gates", "ungt", "face", "orph", "dead", "W2", "W3 n/s/p", "W4 l/p/b", "W5", "W6 n/bt", "W7", "W8", "W9 n/m", "W10", "W11", "S1", "S2 a/p", "S3", "S4"
+    );
     for c in cases.iter().filter(|c| only.as_ref().is_none_or(|o| c.name.contains(o.as_str()))) {
         let f: Fixture = serde_json::from_slice(&std::fs::read(&c.fixture)?)?;
         let geography = f.geometry.map(|g| Geography::new(g, f.width)).transpose()?;
-        let surface = Surface { geometry: geography.as_ref(), width: f.width, n: f.n, height: &f.height, water: &f.water, interpolation: Default::default() };
+        // As the engine's `urban_surface`, with the public (unprepared) B-spline: the physical plane when the
+        // capture has one (no cave test: a capture has no cave field). Same heights as the engine, slower.
+        let (height, interpolation): (&[f32], HeightInterpolation<'_>) = match f.physical.as_ref().filter(|_| !planning) {
+            Some(p) if p.interpolation.as_deref() == Some("bspline") => {
+                let floor = p.floor.unwrap_or(0.0);
+                (p.height.as_slice(), HeightInterpolation::BSpline { floor, shore: floor <= 0.0 && f.water.contains(&1) })
+            }
+            Some(p) => (p.height.as_slice(), HeightInterpolation::PhysicalBilinear),
+            None => (f.height.as_slice(), HeightInterpolation::Bilinear),
+        };
+        let surface = Surface { geometry: geography.as_ref(), width: f.width, n: f.n, height, water: &f.water, interpolation };
         let mut best = f64::INFINITY;
         let mut layouts = vec![];
         for _ in 0..runs {
@@ -182,12 +215,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             layouts = generate_quarters(&f.seed, &f.sites, &f.layout_config, surface, &f.roads)?;
             best = best.min(t.elapsed().as_secs_f64() * 1000.0);
         }
+        if let Some(dir) = &layouts_dir {
+            let dir = dir.join(&c.name);
+            std::fs::create_dir_all(&dir)?;
+            std::fs::write(dir.join("layouts.json"), serde_json::to_vec(&layouts)?)?;
+        }
         let Some(l) = layouts.iter().find(|l| l.key == f.sites[0].key) else { continue };
         let m = metrics(l, surface, &f.sites[0]);
-        println!("{:<26} {:>7.0} {:>5} {:>5} {:>7} {:>6} {:>6} {:>6} {:>7} {:>8} {:>8} {:>8} {:>8} {:>8}", c.name, best, m["walls"], m["gates"], m["ungated"], m["facing"], m["bridgeLoose"], m["bridgeCut"], m["orphans"], m["castles"], m["citadels"], m["castlesInCitadel"], m["wallEnds"], m["deadNear"]);
-        if !m["fort"].is_null() { println!("{:<26} fort {}", "", m["fort"]); }
-        report.push(json!({"name": c.name, "ms": best.round(), "metrics": m}));
+        let t = std::time::Instant::now();
+        let audit = wall_audit(l, &f.roads, f.sites[0].population, Some(surface));
+        let audit_ms = t.elapsed().as_secs_f64() * 1000.0;
+        let w = audit.counters();
+        let budget = audit.budgets.iter().filter_map(|b| b.budget).sum::<usize>();
+        println!(
+            "{:<28} {:>6.0} {:>5.1} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>8} {:>3} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} | {:>3} {:>7} {:>3} {:>3}",
+            c.name, best, audit_ms, m["walls"], m["gates"], m["ungated"], m["facing"], m["orphans"], m["deadNear"],
+            w.w2_ungated, format!("{}/{}/{}", w.w3_no_street, w.w3_stub, w.w3_pocket), format!("{}/{}/{}", w.w4_land_gates, w.w4_plain, budget), w.w5_close_gates,
+            format!("{}/{}", w.w6_pieces, w.w6_built), w.w7_decks, w.w8_uncrossed, format!("{}/{}", w.w9_serving_nothing, w.w9_main_road_ends), w.w10_oblique_gates, w.w11,
+            w.s1_stubs, format!("{}/{}", w.s2_acute, w.s2_parallel), w.s3_regional_ends, w.s4_vees
+        );
+        if !m["fort"].is_null() { println!("{:<28} fort {}", "", m["fort"]); }
+        findings.insert(c.name.clone(), json!({"summary": w, "audit": audit}));
+        report.push(json!({"name": c.name, "ms": best.round(), "auditMs": (audit_ms * 10.0).round() / 10.0, "metrics": m, "audit": w,
+            "walls": audit.shapes.iter().map(|s| json!({"wall": s.wall, "perimeterRatio": s.perimeter_ratio, "areaRatio": s.area_ratio, "bays": s.bays, "necks": s.necks, "sharp": s.sharp})).collect::<Vec<_>>()}));
     }
     if let Some(out) = args.get(2) { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
+    if let Ok(out) = std::env::var("AUDIT_JSON") { std::fs::write(out, serde_json::to_string_pretty(&findings)?)?; }
     Ok(())
 }

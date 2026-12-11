@@ -423,7 +423,7 @@ fn candidates(
 /// Each round repairs the shortest valid pocket: candidates are sorted by
 /// length (stable, discovery order on ties) and only validated in that order,
 /// up to the first that passes.
-pub(super) fn without_invaginations(shape: &Shape, surface: Surface<'_>) -> Shape {
+pub(in super::super) fn without_invaginations(shape: &Shape, surface: Surface<'_>) -> Shape {
     fill_pockets(shape, PocketLimits::read(), f64::INFINITY, &|chain| dry_pocket(chain, surface))
 }
 /// Re-entrant bends (deeper than a sixth of their chord, chord under 400 m)

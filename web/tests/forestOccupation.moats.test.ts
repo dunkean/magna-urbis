@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ForestOccupation } from '../../rust/bridge/terrainForest';
 import type { LandUseLayer } from '../src/gen/types';
 import { forestOccupation, withOccupationShapes } from '../src/ui/forestOccupation';
-import { fortificationClearings, forestClearingDistance, ForestClearingRoom } from '../src/render/forestClearance';
+import { fortificationClearings, forestClearingDistance, forestClearingRaster, ForestClearingRoom } from '../src/render/forestClearance';
 import { buildNearTrees, TREE_STRIDE } from '../src/render/terrain3dTrees';
 import { OccupationPreparation } from '../src/ui/occupationPreparation';
 import { packOccupationLanduse } from '../src/ui/occupationLanduse';
@@ -36,6 +36,25 @@ const alphaDistance = (o: ForestOccupation, x: number, y: number): number => {
 };
 
 describe('defensive forest clearing', () => {
+  it('matches exact distances near edges and stays within a texel elsewhere', () => {
+    const cell = 3,
+      n = 24,
+      shapes = [{ outer: rect(-9, 6, 48, 37), holes: [rect(10.3, 14.8, 21, 20)] }, { outer: ditch.outer.map(({ x, y }) => ({ x: x / 4, y: y / 4 + 19 })) }, { outer: rect(72.2, 1, 0.3, 40) }];
+    const raster = forestClearingRaster(shapes, 0, 0, cell, n);
+    const window = forestClearingRaster(shapes, 9 * cell, 9 * cell, cell, 10);
+    for (let j = 0; j < 10; j++) expect(window.subarray(j * 10, j * 10 + 10)).toEqual(raster.subarray((j + 9) * n + 9, (j + 9) * n + 19));
+    for (let j = 0; j < n; j++)
+      for (let i = 0; i < n; i++) {
+        const x = (i + 0.5) * cell,
+          y = (j + 0.5) * cell;
+        const exact = Math.max(...shapes.map(shape => forestClearingDistance(shape, x, y))),
+          expected = Math.max(-8 * cell, Math.min(8 * cell, exact)),
+          actual = raster[j * n + i];
+        if (Math.abs(exact) <= cell) expect(actual).toBeCloseTo(exact, 5);
+        else expect(Math.abs(actual - expected)).toBeLessThanOrEqual(Math.SQRT1_2 * cell + 1e-5);
+      }
+  });
+
   it('collects wet and dry ditches and glacis, excluding other outworks', () => {
     const glacis = { outer: rect(100, 100, 30), holes: [] };
     const shapes = fortificationClearings([

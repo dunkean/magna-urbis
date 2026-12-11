@@ -1,10 +1,15 @@
 //! Shared lot edges, joins and boundary alignment for cadastral repairs.
 
+use super::cut_geometry::{dot, length, sub, unit};
 #[cfg(test)]
 use super::shared_predicate_tests;
-use super::cut_geometry::{dot, length, sub, unit};
+use crate::urban::geometry::{area, distance};
 use crate::urban::{Point, Shape};
-use crate::urban::geometry::area;
+use geo::{Area, BooleanOps, Coord, LineString, Polygon};
+use std::sync::OnceLock;
+
+const SNAP_TOLERANCE: f64 = 0.02;
+const SNAP_MARGIN: f64 = 2.0 * SNAP_TOLERANCE;
 
 pub(super) fn shared(a: &Shape, b: &Shape) -> f64 {
     let mut len = 0.0;
@@ -37,37 +42,99 @@ pub(super) fn shared(a: &Shape, b: &Shape) -> f64 {
     len
 }
 
-pub(super) fn joined(a: &Shape, b: &Shape) -> Option<Shape> {
-    use geo::{BooleanOps, Coord, LineString, Polygon};
-    let ring = |points: &[Point]| {
-        let mut coords: Vec<Coord> = points.iter().map(|p| Coord { x: p.x, y: p.y }).collect();
-        if let Some(first) = coords.first().copied() {
-            coords.push(first);
+struct JoinInput<'a> {
+    shape: &'a Shape,
+    polygon: OnceLock<Polygon<f64>>,
+}
+
+impl<'a> JoinInput<'a> {
+    fn new(shape: &'a Shape) -> Self {
+        Self {
+            shape,
+            polygon: OnceLock::new(),
         }
-        LineString::new(coords)
-    };
-    let poly = |s: &Shape| Polygon::new(ring(&s.outer), s.holes.iter().map(|r| ring(r)).collect());
+    }
+
+    fn polygon(&self) -> &Polygon<f64> {
+        let ring = |points: &[Point]| {
+            let mut coords = Vec::with_capacity(points.len() + 1);
+            coords.extend(points.iter().map(|p| Coord { x: p.x, y: p.y }));
+            if let Some(first) = coords.first().copied() {
+                coords.push(first);
+            }
+            LineString::new(coords)
+        };
+        self.polygon.get_or_init(|| {
+            Polygon::new(
+                ring(&self.shape.outer),
+                self.shape.holes.iter().map(|r| ring(r)).collect(),
+            )
+        })
+    }
+
+    fn reuse<'b>(&'b self, other: &'b Self) -> &'b Self {
+        let rings = |a: &[Point], b: &[Point]| {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(p, q)| p.x.to_bits() == q.x.to_bits() && p.y.to_bits() == q.y.to_bits())
+        };
+        if rings(&self.shape.outer, &other.shape.outer)
+            && self.shape.holes.len() == other.shape.holes.len()
+            && self
+                .shape
+                .holes
+                .iter()
+                .zip(&other.shape.holes)
+                .all(|(a, b)| rings(a, b))
+        {
+            other
+        } else {
+            self
+        }
+    }
+}
+
+pub(super) fn joined(a: &Shape, b: &Shape) -> Option<Shape> {
+    let left = JoinInput::new(a);
+    let right = JoinInput::new(b);
     // The overlay solver can abort on a folded ring: a failed join is no
     // join (native builds also survive a solver panic on odd input).
-    let overlay = |x: &Shape, y: &Shape| std::panic::catch_unwind(|| poly(x).union(&poly(y))).ok();
-    let mut union = overlay(a, b)?;
+    let overlay = |x: &JoinInput<'_>, y: &JoinInput<'_>| {
+        std::panic::catch_unwind(|| x.polygon().union(y.polygon())).ok()
+    };
+    let mut union = overlay(&left, &right)?;
     if union.0.len() != 1 {
         // Neighbours cut by separate half-planes share their side only to
         // floating precision (sub-centimetre gaps, T-junctions): conform each
         // ring to the other (vertices snapped onto it, its vertices inserted on
         // the common side) so the overlay sees one boundary, then join again.
         // A join is kept only as one ring holding both areas (no fold).
-        let a1 = conform(a, b, 0.02);
-        let b1 = conform(b, &a1, 0.02);
-        let a2 = conform(&a1, &b1, 0.02);
+        let a1 = conform(a, b);
+        let b1 = conform(b, &a1);
+        let a2 = conform(&a1, &b1);
         let whole = area(a) + area(b);
-        union = [(&a2, &b1), (&a1, b), (a, &b1)]
-            .into_iter()
-            .filter_map(|(x, y)| overlay(x, y))
-            .find(|u| {
-                use geo::Area;
-                u.0.len() == 1 && (u.unsigned_area() - whole).abs() <= 0.01 + 1e-4 * whole
-            })?;
+        let (in_a1, in_b1, in_a2) = (JoinInput::new(&a1), JoinInput::new(&b1), JoinInput::new(&a2));
+        let a1 = in_a1.reuse(&left);
+        let (b1, a2) = (in_b1.reuse(&right), in_a2.reuse(&left).reuse(a1));
+        let attempts = [(&left, &right), (a2, b1), (a1, &right), (&left, b1)];
+        union = attempts[1..]
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &(x, y))| {
+                // An unchanged ring can make two attempts identical. The initial
+                // union is known to lack a single piece, and any earlier retry
+                // has already failed the same area and piece count check.
+                if attempts[..=i]
+                    .iter()
+                    .any(|&(p, q)| std::ptr::eq(x, p) && std::ptr::eq(y, q))
+                {
+                    None
+                } else {
+                    overlay(x, y)
+                }
+            })
+            .find(|u| u.0.len() == 1 && (u.unsigned_area() - whole).abs() <= 0.01 + 1e-4 * whole)?;
     }
     let p = &union.0[0];
     let points = |r: &LineString| {
@@ -82,39 +149,54 @@ pub(super) fn joined(a: &Shape, b: &Shape) -> Option<Shape> {
     })
 }
 
-/// `shape` conformed to its neighbour `onto`: each vertex within `tolerance`
+/// `shape` conformed to its neighbour `onto`: each vertex within the tolerance
 /// of a vertex of `onto` moved onto it (else onto its nearest side), and each
 /// vertex of `onto` lying on one of its sides inserted there, so the common
 /// boundary carries the same vertices in both rings.
-fn conform(shape: &Shape, onto: &Shape, tolerance: f64) -> Shape {
-    let rings: Vec<&Vec<Point>> = std::iter::once(&onto.outer)
-        .chain(onto.holes.iter())
+fn conform(shape: &Shape, onto: &Shape) -> Shape {
+    let rings = || std::iter::once(&onto.outer).chain(&onto.holes);
+    let corners: Vec<Point> = rings().flatten().copied().collect();
+    let sides: Vec<_> = rings()
+        .flat_map(|ring| {
+            ring.iter()
+                .zip(ring.iter().cycle().skip(1))
+                .map(|(&a, &b)| SeamSide::new(a, b))
+        })
         .collect();
-    let corners: Vec<Point> = rings.iter().flat_map(|r| r.iter().copied()).collect();
-    let snapped = snap_onto(shape, onto, tolerance);
     let snap = |p: Point| {
+        let p = sides
+            .iter()
+            .filter_map(|side| side.near(p))
+            .min_by(|x, y| x.0.total_cmp(&y.0))
+            .map_or(p, |d| d.2);
         corners
             .iter()
-            .copied()
-            .filter(|q| length(sub(p, *q)) <= tolerance)
-            .min_by(|x, y| length(sub(p, *x)).total_cmp(&length(sub(p, *y))))
-            .unwrap_or(p)
+            .filter_map(|&q| {
+                let offset = sub(p, q);
+                if offset.x.abs() > SNAP_MARGIN || offset.y.abs() > SNAP_MARGIN {
+                    return None;
+                }
+                let d = length(offset);
+                (d <= SNAP_TOLERANCE).then_some((d, q))
+            })
+            .min_by(|x, y| x.0.total_cmp(&y.0))
+            .map_or(p, |(_, q)| q)
     };
     let ring = |r: &[Point]| {
+        let snapped: Vec<_> = r.iter().copied().map(snap).collect();
         let mut out: Vec<Point> = Vec::with_capacity(r.len());
-        let n = r.len();
-        for i in 0..n {
-            let (p, q) = (snap(r[i]), snap(r[(i + 1) % n]));
+        let mut inner = Vec::new();
+        for (&p, &q) in snapped.iter().zip(snapped.iter().cycle().skip(1)) {
             out.push(p);
             let len = length(sub(q, p));
-            let mut inner: Vec<(f64, Point)> = corners
-                .iter()
-                .map(|&v| (crate::urban::geometry::distance(v, p, q), v))
-                .filter(|(d, _)| d.0 <= tolerance && d.1 * len > 1e-6 && (1.0 - d.1) * len > 1e-6)
-                .map(|(d, v)| (d.1, v))
-                .collect();
+            let side = SeamSide::new(p, q);
+            inner.clear();
+            inner.extend(corners.iter().filter_map(|&v| {
+                let (_, t, _) = side.near(v)?;
+                (t * len > 1e-6 && (1.0 - t) * len > 1e-6).then_some((t, v))
+            }));
             inner.sort_by(|x, y| x.0.total_cmp(&y.0));
-            out.extend(inner.into_iter().map(|(_, v)| v));
+            out.extend(inner.iter().map(|&(_, v)| v));
         }
         let mut clean: Vec<Point> = Vec::with_capacity(out.len());
         for p in out {
@@ -128,36 +210,68 @@ fn conform(shape: &Shape, onto: &Shape, tolerance: f64) -> Shape {
         clean
     };
     Shape {
-        outer: ring(&snapped.outer),
-        holes: snapped.holes.iter().map(|r| ring(r)).collect(),
+        outer: ring(&shape.outer),
+        holes: shape.holes.iter().map(|r| ring(r)).collect(),
     }
 }
 
-/// `shape` with each vertex within `tolerance` of a side of `onto` moved onto
-/// that side (its nearest point), so two neighbours share the side exactly.
-fn snap_onto(shape: &Shape, onto: &Shape, tolerance: f64) -> Shape {
-    let sides: Vec<(Point, Point)> = std::iter::once(&onto.outer)
-        .chain(onto.holes.iter())
-        .flat_map(|r| (0..r.len()).map(move |i| (r[i], r[(i + 1) % r.len()])))
-        .collect();
-    let snap = |p: Point| {
-        sides
-            .iter()
-            .map(|&(a, b)| crate::urban::geometry::distance(p, a, b))
-            .filter(|d| d.0 <= tolerance)
-            .min_by(|x, y| x.0.total_cmp(&y.0))
-            .map_or(p, |d| d.2)
-    };
-    Shape {
-        outer: shape.outer.iter().map(|&p| snap(p)).collect(),
-        holes: shape
-            .holes
-            .iter()
-            .map(|r| r.iter().map(|&p| snap(p)).collect())
-            .collect(),
+struct SeamSide {
+    a: Point,
+    b: Point,
+    low: Point,
+    high: Point,
+}
+
+impl SeamSide {
+    fn new(a: Point, b: Point) -> Self {
+        let d = sub(b, a);
+        // The clamped projection reconstructs its endpoint as a + (b - a).
+        // This rounded point can lie beyond b, especially across a large span.
+        let end = Point {
+            x: a.x + d.x,
+            y: a.y + d.y,
+        };
+        Self {
+            a,
+            b,
+            low: Point {
+                x: a.x.min(end.x),
+                y: a.y.min(end.y),
+            },
+            high: Point {
+                x: a.x.max(end.x),
+                y: a.y.max(end.y),
+            },
+        }
+    }
+
+    fn near(&self, p: Point) -> Option<(f64, f64, Point)> {
+        // Keep a full tolerance of headroom before the exact distance test.
+        if self.low.x - p.x > SNAP_MARGIN
+            || p.x - self.high.x > SNAP_MARGIN
+            || self.low.y - p.y > SNAP_MARGIN
+            || p.y - self.high.y > SNAP_MARGIN
+        {
+            return None;
+        }
+        let nearest = distance(p, self.a, self.b);
+        (nearest.0 <= SNAP_TOLERANCE).then_some(nearest)
     }
 }
 
 pub(super) fn boxes_touch(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
     a.0 <= b.2 + 0.05 && b.0 <= a.2 + 0.05 && a.1 <= b.3 + 0.05 && b.1 <= a.3 + 0.05
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seam_bounds_include_the_rounded_projection_endpoint() {
+        let a = Point { x: 1e16, y: 0.0 };
+        let b = Point { x: 0.9, y: 0.0 };
+        let p = Point { x: 0.0, y: 0.0 };
+        assert_eq!(SeamSide::new(a, b).near(p).map(|d| d.0), Some(0.0));
+    }
 }

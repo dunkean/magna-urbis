@@ -7,6 +7,9 @@ use crate::urban::{
     UrbanStructure, geometry as g, par, routing, warnings,
 };
 
+/// Feeder answers of one quarter by target (distance and point bits): route, role, rank.
+type Tried = std::collections::HashMap<[u64; 3], Option<(Vec<Point>, &'static str, usize)>>;
+
 /// Distance from `p` to the nearest point of a street, and that point.
 fn nearest_on(p: Point, st: &Street) -> Option<(f64, Point)> {
     st.path
@@ -170,33 +173,48 @@ pub(super) fn serve_quarters(
         if t.is_empty() { targets_from(start, side, roads) } else { t }
     };
     // Feeder route from `start` to the first reachable of the 4 nearest
-    // targets: street grade, then lane, then stairs where allowed.
-    let route_feeder = |start: Point, targets: &[(f64, Point)]| {
+    // targets: street grade, then lane, then stairs where allowed. A target
+    // the flood proves unreachable at the top grade has no route at any of
+    // them and is skipped (`RoutePlanner::reachable`). A target's answer
+    // depends only on the quarter's start, the target and its distance (its
+    // own planner, the fixed walls), so `tried` keeps it for a replanning.
+    let top = if cfg.allow_stairs { cfg.max_stair_grade } else { cfg.max_lane_grade };
+    let route_feeder = |start: Point, targets: &[(f64, Point)], tried: &mut Tried| {
         for &(d, target) in targets.iter().take(4) {
-            let margin = d.max(40.0) * 0.5 + 40.0;
-            let mut planner = routing::RoutePlanner::new(
-                surface,
-                (
-                    start.x.min(target.x) - margin,
-                    start.y.min(target.y) - margin,
-                    start.x.max(target.x) + margin,
-                    start.y.max(target.y) + margin,
-                ),
-            );
-            for (grade, role, rank) in [
-                (cfg.max_street_grade, "street", 2),
-                (cfg.max_lane_grade, "lane", 3),
-                (cfg.max_stair_grade, "stairs", 3),
-            ] {
-                if role == "stairs" && !cfg.allow_stairs {
-                    break;
+            let answer = tried.entry([d.to_bits(), target.x.to_bits(), target.y.to_bits()]).or_insert_with(|| {
+                let margin = d.max(40.0) * 0.5 + 40.0;
+                let mut planner = routing::RoutePlanner::feeder(
+                    surface,
+                    (
+                        start.x.min(target.x) - margin,
+                        start.y.min(target.y) - margin,
+                        start.x.max(target.x) + margin,
+                        start.y.max(target.y) + margin,
+                    ),
+                    top,
+                );
+                if !planner.reachable(target, start, top) {
+                    return None;
                 }
-                if let Some(path) = planner
-                    .route(target, start, grade)
-                    .filter(|p| !crosses_wall(p))
-                {
-                    return Some((path, role, rank));
+                for (grade, role, rank) in [
+                    (cfg.max_street_grade, "street", 2),
+                    (cfg.max_lane_grade, "lane", 3),
+                    (cfg.max_stair_grade, "stairs", 3),
+                ] {
+                    if role == "stairs" && !cfg.allow_stairs {
+                        break;
+                    }
+                    if let Some(path) = planner
+                        .route(target, start, grade)
+                        .filter(|p| !crosses_wall(p))
+                    {
+                        return Some((path, role, rank));
+                    }
                 }
+                None
+            });
+            if let Some(found) = answer {
+                return Some(found.clone());
             }
         }
         None
@@ -213,8 +231,9 @@ pub(super) fn serve_quarters(
             let start = g::interior_point(&quarters[i].shape);
             let side = inside(start);
             let targets = targets_or_roads(start, side, streets);
-            let feeder = route_feeder(start, &targets);
-            (start, side, targets, feeder)
+            let mut tried = Tried::new();
+            let feeder = route_feeder(start, &targets, &mut tried);
+            (start, side, targets, feeder, tried)
         }))
         .collect();
     // A settlement none of whose quarters any street reaches (a place set on a
@@ -234,13 +253,13 @@ pub(super) fn serve_quarters(
             kept.push(q);
             continue;
         }
-        let (start, side, targets, plan) = planned.remove(&qi).expect("planned feeder");
+        let (start, side, targets, plan, mut tried) = planned.remove(&qi).expect("planned feeder");
         let cutoff = targets.get(3).map_or(f64::INFINITY, |t| t.0);
         let stale = streets[first_feeder..]
             .iter()
             .any(|st| nearest_on(start, st).is_some_and(|(d, p)| d <= cutoff && inside(p) == side));
         let feeder = if stale {
-            route_feeder(start, &targets_or_roads(start, side, streets))
+            route_feeder(start, &targets_or_roads(start, side, streets), &mut tried)
         } else {
             plan
         };

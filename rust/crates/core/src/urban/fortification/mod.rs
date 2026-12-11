@@ -45,6 +45,7 @@ mod street_clearance;
 mod style;
 mod towers;
 mod trace;
+mod wall_audit;
 mod water;
 
 pub(super) use build::{build, build_beside};
@@ -105,10 +106,11 @@ pub(super) use heights::{heights_castle, wrap_castle};
 pub(super) use moat_line::add_regional_spans;
 pub(super) use options::{castle_in_citadel, castle_role, citadels, finish_options, keeps_citadel, prepare_options, service_cost};
 pub(super) use parameters::{parameter_trace, port_walls, valid_parameters, wall_extension};
-pub(super) use pockets::straight_across;
+pub(super) use pockets::{straight_across, without_invaginations};
 pub(super) use reserve::{circuit_ground, yield_reserve};
 pub(super) use settle::{resolve_moats, settle, sync_gates};
 pub use moat_audit::{MoatAudit, Uncovered, moat_audit, roads_without_gate};
+pub use wall_audit::{Counters as WallCounters, WallAudit, wall_audit};
 pub(super) use street_clearance::{Near, Predicted};
 pub(super) use style::{Inputs, STYLES, family, resolve};
 pub(super) use trace::{

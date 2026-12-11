@@ -12,8 +12,9 @@
 //! left of the rule on a finished circuit.
 
 use crate::urban::{Enclosure, Layout, Point, Shape, Street, Surface, composition, geometry as g};
+use crate::urban::profile::Lap;
 use magna_urbis_geom::difference_many;
-use super::geometry::{Cut, V, add, area, buffer, buffer_all, closed, cross, dir, dist, dot, overlaps, pt, quad};
+use super::geometry::{Box2, Cut, V, add, area, buffer, buffer_all, closed, cross, dir, dist, dot, overlaps, pt, quad};
 use super::gate_budget::{CORNER_TURN, STRAIGHT};
 use super::pockets::{closed_at_mouth, pocket_land};
 use super::shore::{WallWalk, water_passages};
@@ -75,6 +76,48 @@ fn water(surface: Surface<'_>, p: Point) -> bool {
     surface.wet(p) && !surface.solid(p)
 }
 
+/// The water round one circuit, read once: one `wet_in` of a box that holds every zone the water rule
+/// reads there (the band, the beaches, the pond windows, the pockets, the slits), each zone then cut
+/// from it. A read costs the land and water pieces of the map that the zone meets, whatever its size,
+/// so the many small zones of a circuit along several waters cost one read and small overlays. A zone
+/// outside the box is read on its own.
+struct Waters<'a> {
+    surface: Surface<'a>,
+    bounds: Box2,
+    wet: std::cell::OnceCell<Vec<(Shape, Box2)>>,
+}
+
+impl<'a> Waters<'a> {
+    fn around(ring: &Shape, margin: f64, surface: Surface<'a>) -> Self {
+        let (x0, y0, x1, y1) = g::bbox(ring);
+        Self { surface, bounds: (x0 - margin, y0 - margin, x1 + margin, y1 + margin), wet: std::cell::OnceCell::new() }
+    }
+
+    /// The water of `zone`, as `wet_in` reads it.
+    fn of(&self, zone: &Shape) -> Vec<Shape> {
+        let b = g::bbox(zone);
+        let (x0, y0, x1, y1) = self.bounds;
+        if !(b.0 >= x0 && b.1 >= y0 && b.2 <= x1 && b.3 <= y1) {
+            return wet_in(self.surface, zone);
+        }
+        let wet = self.wet.get_or_init(|| wet_in(self.surface, &g::rectangle(x0, y0, x1, y1)).into_iter().map(|w| { let b = g::bbox(&w); (w, b) }).collect());
+        wet.iter().filter(|(_, w)| overlaps(*w, b, 0.0)).flat_map(|(w, _)| g::intersection(zone, w)).collect()
+    }
+
+    /// The water area (m²) of `zone`: its area less that of its `dry_clip`.
+    fn area_in(&self, zone: &Shape) -> f64 {
+        area(&self.of(zone))
+    }
+}
+
+/// Margin (m) round a circuit that holds every zone its water rule reads: the beach zones (cells within
+/// a beach of the ring, read a beach and a half span further), the pond windows round a crossing, and
+/// the slits the first trace closes over (up to half a span out).
+fn read_margin(setback: f64) -> f64 {
+    let depth = setback + BEACH;
+    (2.0 * depth + BAND + WATER_GATE_SPAN).max(POND.1 + 10.0) + WATER_GATE_SPAN
+}
+
 /// The circuits `shapes` on dry land: each ring stands `face` + a wall walk back from the water and
 /// behind the `harbour` fronts (`macroplan::harbour::fronts`). A channel a water gate spans stays
 /// inside its ring (the curtain crosses it once on each side of the town, square to the flow); a wider
@@ -100,6 +143,8 @@ fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: S
         return vec![shape.clone()];
     }
     let bounds = g::bbox(&plain);
+    let mut laps = Lap::new("dry_circuits");
+    let reader = Waters::around(&plain, read_margin(setback), surface);
     // A front counts when the circuit holds real land of it, not the sliver a simplified ring leaves.
     let fronts: Vec<Shape> = harbour.iter()
         .filter(|h| overlaps(g::bbox(h), bounds, setback) && area(&g::intersection(&plain, h)) > 50.0)
@@ -111,18 +156,21 @@ fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: S
         vec![]
     };
     let mut cells = water_cells(&plain.outer, setback - SLACK, &gates, |q| water(surface, q));
-    if cells.is_empty() && fronts.is_empty() && beach(&plain, harbour, surface, setback, &gates).is_empty() {
+    if cells.is_empty() && fronts.is_empty() && beach(&plain, harbour, &reader, setback, &gates).is_empty() {
         // Nothing to set back from; the outline may still go round a creek farther off.
-        let ring = if placed { shape.clone() } else { over_inlets(shape, harbour, surface) };
-        return vec![square_spans(ring, &plain, harbour, surface, setback, placed)];
+        let ring = if placed { shape.clone() } else { inlets_crossed(shape, harbour, &reader) };
+        let ring = square_spans(ring, &plain, harbour, surface, setback, placed);
+        laps.lap("dry");
+        return vec![ring];
     }
     // At the first trace the outline closes over the creeks it goes round: each is then crossed
     // once, at its mouth, like any channel.
-    let plain = if placed { plain } else { over_slits(plain, &cells, surface) };
+    let plain = if placed { plain } else { over_slits(plain, &cells, &reader) };
     if !placed {
         cells = water_cells(&plain.outer, setback - SLACK, &gates, |q| water(surface, q));
     }
-    let band = opened(&band_water(&cells, surface, setback), setback);
+    let band = opened(&band_water(&cells, &reader, setback), setback);
+    laps.lap("band");
     // The circuit less the water band, the harbour fronts and the water `left` out: one overlay.
     let land = |left: &[Shape]| -> Vec<Shape> {
         let cutters = g::union(&band.iter().chain(&fronts).chain(left).cloned().collect::<Vec<_>>());
@@ -132,20 +180,21 @@ fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: S
     let wide = |run: &WetRun| run.length > WATER_GATE_SPAN + STEP;
     let mut left: Vec<Shape> = vec![];
     let mut pieces = land(&left);
+    // The crossings of the current pieces.
+    let mut met = crossings(&pieces);
     // The water of the whole circuit, read only for a crossing no gate spans, and how far each
     // piece of it has left the circuit (1: its broad stretch, 2: all of it).
     let mut waters: Option<Vec<Shape>> = None;
     let mut gone: Vec<u8> = vec![];
-    for _ in 0..4 {
-        let met = crossings(&pieces);
+    for round in 0..4 {
         // A pond the ring meets once leaves the circuit: the ring goes round it.
-        let mut more: Vec<Shape> = met.iter().filter(|run| !wide(run)).filter_map(|run| pond_at(run, &met, surface)).flat_map(|pond| buffer_all(&[pond], setback)).collect();
+        let mut more: Vec<Shape> = met.iter().filter(|run| !wide(run)).filter_map(|run| pond_at(run, &met, &reader)).flat_map(|pond| buffer_all(&[pond], setback)).collect();
         // A water crossed on a stretch no gate spans leaves the circuit where it is broad, so each
         // bank closes on its own shore; where it narrows it stays inside, crossed on a gate. A
         // crossing still too long after that takes the whole piece out.
         if met.iter().any(|run| wide(run)) {
             if waters.is_none() {
-                let read = wet_in(surface, &plain);
+                let read = reader.of(&plain);
                 gone = vec![0; read.len()];
                 waters = Some(read);
             }
@@ -164,30 +213,36 @@ fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: S
             }
         }
         if more.is_empty() {
+            laps.lap("rounds");
             break;
         }
         left.extend(more);
         pieces = land(&left);
+        met = crossings(&pieces);
+        laps.lap(&format!("round{round}"));
     }
     // Whatever the pieces, no curtain is left standing in water: all the water goes.
-    if crossings(&pieces).iter().any(|run| wide(run)) {
-        let all = waters.unwrap_or_else(|| wet_in(surface, &plain));
+    if met.iter().any(|run| wide(run)) {
+        let all = waters.unwrap_or_else(|| reader.of(&plain));
         left.extend(opened(&all, setback));
         pieces = land(&left);
+        laps.lap("all_water");
     }
     // Then the beaches, where they cost no crossing a gate cannot span.
     let bare: Vec<Shape> = pieces.iter().flat_map(|piece| {
         let own = if placed { placed_gates(&piece.outer, surface, setback) } else { vec![] };
-        let shore = beach(piece, harbour, surface, setback, &own);
+        let shore = beach(piece, harbour, &reader, setback, &own);
         if shore.is_empty() { vec![piece.clone()] } else { difference_many(piece, &shore) }
     }).collect();
     let pieces = if crossings(&bare).iter().any(|run| wide(run)) || banks(&bare, occupied).is_empty() { pieces } else { bare };
+    laps.lap("beach");
     let cut = finished(pieces, occupied);
     let traced: Vec<Shape> = (0..cut.len()).map(|i| {
         let others: Vec<Shape> = harbour.iter().chain(&cut[..i]).chain(&cut[i + 1..]).cloned().collect();
-        over_inlets(&cut[i], &others, surface)
+        inlets_crossed(&cut[i], &others, &reader)
     }).collect();
     let traced: Vec<Shape> = traced.into_iter().map(|ring| square_spans(ring, &plain, harbour, surface, setback, placed)).collect();
+    laps.lap("finish");
     if traced.is_empty() { vec![shape.clone()] } else { traced }
 }
 
@@ -206,7 +261,8 @@ fn placed_gates(ring: &[Point], surface: Surface<'_>, setback: f64) -> Vec<(f64,
 /// of a broad open water, where enough of the town stands behind it. A neck, a spit or a small island
 /// (under `FINGER` m wide once its beaches are off) keeps the plain setback, and so does a quay whose
 /// curtain stands right behind it (a thin `harbour` front). Empty when the ring is behind them already.
-fn beach(town: &Shape, harbour: &[Shape], surface: Surface<'_>, setback: f64, placed: &[(f64, f64)]) -> Vec<Shape> {
+fn beach(town: &Shape, harbour: &[Shape], reader: &Waters<'_>, setback: f64, placed: &[(f64, f64)]) -> Vec<Shape> {
+    let surface = reader.surface;
     let depth = setback + BEACH;
     let cells = water_cells(&town.outer, depth - GIVE, placed, |q| open_water(surface, q));
     if cells.is_empty() {
@@ -214,7 +270,7 @@ fn beach(town: &Shape, harbour: &[Shape], surface: Surface<'_>, setback: f64, pl
     }
     // Broader than a channel a gate spans, read far enough out to tell.
     let half = WATER_GATE_SPAN * 0.5;
-    let read: Vec<Shape> = cell_boxes(&cells, depth + 2.0 * half).iter().flat_map(|zone| wet_in(surface, zone)).filter(|w| open_water(surface, g::interior_point(w))).collect();
+    let read: Vec<Shape> = cell_boxes(&cells, depth + 2.0 * half).iter().flat_map(|zone| reader.of(zone)).filter(|w| open_water(surface, g::interior_point(w))).collect();
     let broad = buffer_all(&g::union(&read), -half);
     let shore = buffer_all(&broad, half + depth);
     if shore.is_empty() {
@@ -263,10 +319,10 @@ pub(super) fn bare_beach(path: &[Point], ns: &[V], face: f64, streets: &[Street]
 
 /// The pond under the crossing `run`, when the ring meets it nowhere else: a water under `POND` in
 /// area and extent, read in a window just larger than that.
-fn pond_at(run: &WetRun, met: &[WetRun], surface: Surface<'_>) -> Option<Shape> {
+fn pond_at(run: &WetRun, met: &[WetRun], reader: &Waters<'_>) -> Option<Shape> {
     let (m, reach) = (run.middle, POND.1 + 10.0);
     let window = g::rectangle(m.x - reach, m.y - reach, m.x + reach, m.y + reach);
-    let pond = opened(&wet_in(surface, &window), 0.0).into_iter().find(|w| g::contains(w, m))?;
+    let pond = opened(&reader.of(&window), 0.0).into_iter().find(|w| g::contains(w, m))?;
     let (x0, y0, x1, y1) = g::bbox(&pond);
     let whole = x0 > m.x - reach + 1.0 && y0 > m.y - reach + 1.0 && x1 < m.x + reach - 1.0 && y1 < m.y + reach - 1.0;
     let small = g::area(&pond) < POND.0 && (x1 - x0).max(y1 - y0) <= POND.1;
@@ -277,7 +333,7 @@ fn pond_at(run: &WetRun, met: &[WetRun], surface: Surface<'_>) -> Option<Shape> 
 /// outline goes round on both banks) is water inside the town: the outline closes over it. Only the
 /// outline near water (`cells`) is closed, and only gaps that are mostly water join, so no land
 /// outside the founding outline is taken.
-fn over_slits(plain: Shape, cells: &std::collections::BTreeSet<(i64, i64)>, surface: Surface<'_>) -> Shape {
+fn over_slits(plain: Shape, cells: &std::collections::BTreeSet<(i64, i64)>, reader: &Waters<'_>) -> Shape {
     use geo::BooleanOps;
     let near: Vec<Shape> = cell_boxes(cells, 2.0 * WATER_GATE_SPAN).iter().flat_map(|zone| g::intersection(&plain, zone)).collect();
     if near.is_empty() {
@@ -289,7 +345,7 @@ fn over_slits(plain: Shape, cells: &std::collections::BTreeSet<(i64, i64)>, surf
     };
     // A gap inside the outline is land of the town the cells did not cover, not a slit.
     let slits: Vec<Shape> = gaps.into_iter()
-        .filter(|gap| g::area(gap) > 20.0 && !g::contains(&plain, g::interior_point(gap)) && area(&g::dry_clip(&surface, gap)) <= 0.5 * g::area(gap))
+        .filter(|gap| g::area(gap) > 20.0 && !g::contains(&plain, g::interior_point(gap)) && reader.area_in(gap) >= 0.5 * g::area(gap))
         .collect();
     if slits.is_empty() {
         return plain;
@@ -300,14 +356,20 @@ fn over_slits(plain: Shape, cells: &std::collections::BTreeSet<(i64, i64)>, surf
 
 /// `ring` with each of its inlets crossed at the mouth (`is_inlet`).
 pub(in super::super) fn over_inlets(ring: &Shape, barred: &[Shape], surface: Surface<'_>) -> Shape {
-    closed_at_mouth(ring, &|chain| is_inlet(chain, barred, surface))
+    inlets_crossed(ring, barred, &Waters::around(ring, POND.1 + 10.0 + STEP, surface))
+}
+
+/// `over_inlets`, its water read by `reader`.
+fn inlets_crossed(ring: &Shape, barred: &[Shape], reader: &Waters<'_>) -> Shape {
+    closed_at_mouth(ring, &|chain| is_inlet(chain, barred, reader))
 }
 
 /// A pocket of a ring (its `chain`, from one end of its mouth to the other) no wall goes round: under
 /// `INLET` m wide on average (the land it adds against the wall it saves), holding no more water than
 /// a channel a gate spans, its mouth crossed by at most one such channel, and clear of the `barred`
 /// land (harbour fronts, other circuits). A pond at the mouth is gone round (`pond_at`).
-fn is_inlet(chain: &[Point], barred: &[Shape], surface: Surface<'_>) -> bool {
+fn is_inlet(chain: &[Point], barred: &[Shape], reader: &Waters<'_>) -> bool {
+    let surface = reader.surface;
     let (a, b) = (chain[0], chain[chain.len() - 1]);
     let saved = chain.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() - dist(a, b);
     let land = pocket_land(chain);
@@ -318,13 +380,13 @@ fn is_inlet(chain: &[Point], barred: &[Shape], surface: Surface<'_>) -> bool {
     let runs = wet_runs(&[a, b], surface);
     let spanned = match runs.as_slice() {
         [] => true,
-        [run] => single_span(a, b, surface).is_some_and(|(before, wet, after)| wet <= WATER_GATE_SPAN && before.min(after) >= ABUTMENT) && pond_at(run, &runs, surface).is_none(),
+        [run] => single_span(a, b, surface).is_some_and(|(before, wet, after)| wet <= WATER_GATE_SPAN && before.min(after) >= ABUTMENT) && pond_at(run, &runs, reader).is_none(),
         _ => false,
     };
     let bounds = g::bbox(&land);
     spanned
         && !barred.iter().any(|s| overlaps(g::bbox(s), bounds, 0.0) && area(&g::intersection(&land, s)) > 50.0)
-        && added - area(&g::dry_clip(&surface, &land)) <= 0.6 * WATER_GATE_SPAN * saved
+        && reader.area_in(&land) <= 0.6 * WATER_GATE_SPAN * saved
 }
 
 /// Cells (`BAND` m) that hold water (`wet`) within `reach` of the closed `ring`, outside its `placed`
@@ -381,8 +443,8 @@ fn cell_boxes(cells: &std::collections::BTreeSet<(i64, i64)>, margin: f64) -> Ve
 
 /// The water of `cells`, each read with a margin of `setback` so that a shore across a cell edge is
 /// set back from too.
-fn band_water(cells: &std::collections::BTreeSet<(i64, i64)>, surface: Surface<'_>, setback: f64) -> Vec<Shape> {
-    cell_boxes(cells, setback).iter().flat_map(|zone| wet_in(surface, zone)).collect()
+fn band_water(cells: &std::collections::BTreeSet<(i64, i64)>, reader: &Waters<'_>, setback: f64) -> Vec<Shape> {
+    cell_boxes(cells, setback).iter().flat_map(|zone| reader.of(zone)).collect()
 }
 
 /// The water of `zone` (with what lies off the map): the complement of its clipped land, in one

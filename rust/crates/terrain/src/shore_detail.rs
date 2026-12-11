@@ -1,5 +1,6 @@
 //! Fractal shoreline below the cells of the physical field: the one Rust definition of it, read by the town's ground
-//! (core `urban::surface`, `Surface::raw_height_at`) and by the river mouths (`hydrology`, sea-mouth clip).
+//! (core `urban::surface`, `Surface::raw_height_at`, which a town request samples once per node of a fine grid) and by
+//! the river mouths (`hydrology`, sea-mouth clip).
 //!
 //! It mirrors `shoreOffset` of web/src/render/shoreDetail.ts, which the 2D ground shader, the traced sea polygon, the 3D
 //! mesh and the sea distance read: the two must stay in step (same octaves, rotations, seeds and noise). The values are

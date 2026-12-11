@@ -98,6 +98,8 @@ pub use surface::{HeightInterpolation, Surface};
 pub use surface::PreparedSpline;
 /// What the moat rules measure on a circuit (`examples/moat_probe.rs`).
 pub use fortification::{MoatAudit, Uncovered, moat_audit, roads_without_gate};
+/// Wall and street invariants of a final layout (`examples/wall_roads_probe.rs`).
+pub use fortification::{WallAudit, WallCounters, wall_audit};
 #[cfg(feature = "street-topology")]
 pub use street_graph::{street_topology, StreetTopology};
 pub use types::{
@@ -122,6 +124,9 @@ pub fn generate_quarters(
     surface: Surface<'_>,
     roads: &[Street],
 ) -> Result<Vec<Layout>, String> {
+    // The request's own sampled shore ground (`surface::TownGround`), shared by every site and dropped at the end.
+    let ground = surface.town_ground();
+    let surface = ground.surface(surface);
     if let Some(retained) = &config.retained_quarter_plan {
         let [site] = sites else { return Err("A local quarter edit requires one settlement.".into()) };
         if site.key != retained.layout.key || retained.quarters.is_empty() {

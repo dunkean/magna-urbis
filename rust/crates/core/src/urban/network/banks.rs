@@ -43,12 +43,24 @@ pub(in crate::urban) fn join_bank_networks(layout: &mut Layout, surface: Surface
         && boxes[a].1 - REACH <= boxes[b].3 && boxes[b].1 - REACH <= boxes[a].3;
     let blocks: Vec<_> = layout.blocks.iter().map(|b| (g::bbox(&b.shape), &b.shape)).collect();
     let block_grid = BoxGrid::new(&blocks.iter().map(|b| b.0).collect::<Vec<_>>(), 64.0);
-    let blocked = |a: Point, b: Point| block_grid.query(a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)).into_iter().any(|k| {
-        let ((x0, y0, x1, y1), shape) = blocks[k];
+    // The outer edges of every block by box: a link is tested against the edges near it, not
+    // against every edge of every block whose box it meets (the hot spot of mountain towns).
+    let edges: Vec<(usize, Point, Point)> = blocks.iter().enumerate()
+        .flat_map(|(k, (_, shape))| shape.outer.iter().zip(shape.outer.iter().cycle().skip(1)).map(move |(&c, &d)| (k, c, d))).collect();
+    let edge_grid = BoxGrid::new(&edges.iter().map(|&(_, c, d)| segment_box(c, d, 0.0)).collect::<Vec<_>>(), 16.0);
+    let meets_box = |k: usize, a: Point, b: Point| {
+        let (x0, y0, x1, y1) = blocks[k].0;
         a.x.max(b.x) >= x0 && a.x.min(b.x) <= x1 && a.y.max(b.y) >= y0 && a.y.min(b.y) <= y1
-            && (g::contains(shape, lerp(a, b, 0.5))
-                || shape.outer.iter().zip(shape.outer.iter().cycle().skip(1)).any(|(&c, &d)| g::segment_hit(a, b, c, d).is_some()))
-    });
+    };
+    // A link stands in a block when its midpoint lies in one or it cuts an outer edge of one whose
+    // box it meets. The midpoint test reads the blocks around the midpoint only (a block holding it
+    // holds it in its box); the edge query is padded far beyond the tolerance of `segment_hit`.
+    let blocked = |a: Point, b: Point| {
+        let m = lerp(a, b, 0.5);
+        block_grid.query(m.x, m.y, m.x, m.y).into_iter().any(|k| meets_box(k, a, b) && g::contains(blocks[k].1, m))
+            || edge_grid.query(a.x.min(b.x) - 1e-3, a.y.min(b.y) - 1e-3, a.x.max(b.x) + 1e-3, a.y.max(b.y) + 1e-3).into_iter()
+                .any(|e| { let (k, c, d) = edges[e]; meets_box(k, a, b) && g::segment_hit(a, b, c, d).is_some() })
+    };
     let mut set: Vec<usize> = (0..count).collect();
     fn root(set: &mut [usize], mut i: usize) -> usize { while set[i] != i { set[i] = set[set[i]]; i = set[i]; } i }
     let dry_leg = |a: Point, b: Point| routing::water_intervals(surface, a, b).is_empty() && !blocked(a, b);

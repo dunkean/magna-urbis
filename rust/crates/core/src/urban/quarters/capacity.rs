@@ -153,6 +153,9 @@ fn generate_planned(
     retry: Option<&RetryMemo>,
 ) -> Result<Drawing, String> {
     let surface = ground.surface();
+    // `quarters.planned` holds every drawing of this function: the first (with its landing
+    // alternative) and the capacity redraw, each a whole `generate_once` with its own laps.
+    let mut laps = Lap::new("quarters.planned");
     let original_site = site;
     // The common entry already owns the stilt site/surface. Preserve the
     // existing priority of that shore over a second harbour relocation.
@@ -181,6 +184,7 @@ fn generate_planned(
         }
         None => (generate_once(seed, site, cfg, m, ground, roads)?, site),
     };
+    laps.lap("first");
     // Villages move to their landing; towns retain their nucleus and grow a
     // connected waterfront nucleus (footprint), with the same total demand.
     let Some(p) = capacity::of(&first) else {
@@ -233,6 +237,7 @@ fn generate_planned(
     } else {
         generate_once(seed, site, &again, m, ground, roads)?.into()
     };
+    laps.lap("redraw");
     let short = |l: &Layout| capacity::of(l).map_or(f64::INFINITY, |p| p.shortfall);
     Ok(if short(&second.layout) < short(&first) {
         second

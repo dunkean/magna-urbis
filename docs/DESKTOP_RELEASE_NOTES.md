@@ -1,5 +1,9 @@
 ## Alpha 0.3.18
 
+- Towns generate faster, most of all in high mountains and for walled towns on rivers and coasts; forest clearings around towns are prepared much faster for display.
+
+- A town wall drawn back to the built area no longer leaves deep, narrow bays: it closes them as the first trace does.
+
 - Reshaping, splitting or deleting a block rebuilds only that block, and later lot or block edits stay local; the rest of the town is kept as is.
 
 - Land use generates about twice as fast on large maps.

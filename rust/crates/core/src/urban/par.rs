@@ -49,11 +49,7 @@ where
     R: Send,
     F: Fn(usize, &T) -> R + Sync + Send,
 {
-    use rayon::prelude::*;
-    if items.len() < 2 || serial() || HOLDS_CELL.get() || rayon::current_num_threads() < 2 {
-        return items.iter().enumerate().map(|(i, t)| f(i, t)).collect();
-    }
-    items.par_iter().enumerate().map(|(i, t)| f(i, t)).collect()
+    range(items.len(), |i| f(i, &items[i]))
 }
 
 #[cfg(all(target_arch = "wasm32", not(feature = "threads")))]
@@ -86,8 +82,18 @@ where
     R: Send,
     F: Fn(usize) -> R + Sync + Send,
 {
-    let indices: Vec<usize> = (0..n).collect();
-    map(&indices, |_, &i| f(i))
+    #[cfg(any(not(target_arch = "wasm32"), feature = "threads"))]
+    if n >= 2 && !serial() && !HOLDS_CELL.get() {
+        use rayon::prelude::*;
+        let workers = rayon::current_num_threads();
+        if workers > 1 {
+            // Keep the shortest independent jobs splittable. For larger maps,
+            // bundle small jobs and leave enough chunks for uneven work.
+            let grain = (n / 8).clamp(1, 4).max(n.div_ceil(workers * 4));
+            return (0..n).into_par_iter().with_min_len(grain).map(f).collect();
+        }
+    }
+    (0..n).map(f).collect()
 }
 
 /// Runs `f` on a dedicated pool of `threads` threads (tests compare 1 against

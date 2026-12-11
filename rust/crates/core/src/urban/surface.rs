@@ -58,6 +58,75 @@ fn outside_shore_reach(controls: &[[f64; 4]; 4], value: f64, cell: f64) -> bool 
     })
 }
 
+/// The cubic B-spline at clamped cell-centred grid coordinates: its interval (stencil column and row), fractions,
+/// weights, sixteen controls and value.
+struct Stencil {
+    column: usize,
+    row: usize,
+    t: [f64; 2],
+    weights: [[f64; 4]; 2],
+    controls: [[f64; 4]; 4],
+    value: f64,
+}
+
+impl Stencil {
+    #[inline]
+    fn at(x: f64, y: f64, controls: impl FnOnce(usize, usize) -> [[f64; 4]; 4]) -> Self {
+        // Clamping leaves only [-0.5, 0) below zero. Truncation plus this
+        // correction gives the same integer as floor (including NaN casts).
+        let (ix, iy) = (x as isize - isize::from(x < 0.0), y as isize - isize::from(y < 0.0));
+        let (tx, ty) = (x - ix as f64, y - iy as f64);
+        let weights = |t: f64| [
+            (1.0 - t).powi(3) / 6.0,
+            (3.0 * t.powi(3) - 6.0 * t * t + 4.0) / 6.0,
+            (-3.0 * t.powi(3) + 3.0 * t * t + 3.0 * t + 1.0) / 6.0,
+            t.powi(3) / 6.0,
+        ];
+        let (wx, wy) = (weights(tx), weights(ty));
+        let (column, row) = ((ix + 1) as usize, (iy + 1) as usize);
+        let controls = controls(column, row);
+        // Keep the reference row-major additions and the order of each product.
+        let mut value = 0.0;
+        for (j, weight_y) in wy.into_iter().enumerate() {
+            for (i, weight_x) in wx.into_iter().enumerate() {
+                value += controls[j][i] * weight_x * weight_y;
+            }
+        }
+        Self { column, row, t: [tx, ty], weights: [wx, wy], controls, value }
+    }
+
+    /// The exact shore offset at world point `p` (this stencil's point) on cells of `cell` metres.
+    fn shore_offset(&self, p: Point, cell: f64) -> f64 {
+        // The gradient from the same sixteen controls, for the uncertain coast cells.
+        let slopes = |t: f64| [-0.5 * (1.0 - t).powi(2), 1.5 * t * t - 2.0 * t, -1.5 * t * t + t + 0.5, 0.5 * t * t];
+        let (dx, dy) = (slopes(self.t[0]), slopes(self.t[1]));
+        let [wx, wy] = self.weights;
+        let (mut sx, mut sy) = (0.0, 0.0);
+        for j in 0..4 {
+            for i in 0..4 {
+                let h = self.controls[j][i];
+                sx += h * dx[i] * wy[j];
+                sy += h * wx[i] * dy[j];
+            }
+        }
+        shore_detail::offset(p.x, p.y, self.value, sx.hypot(sy) / cell, cell)
+    }
+}
+
+/// The ground of one town request (`generate_quarters`): on a coastal B-spline, a prepared copy sharing the retained
+/// controls and certificates, with a shore field sampled lazily over the stretches of coast the town touches
+/// (`PreparedSpline::sampled_offset`). It is dropped with the request.
+pub(crate) struct TownGround(Option<PreparedSpline>);
+
+impl TownGround {
+    pub(crate) fn surface<'a>(&'a self, surface: Surface<'a>) -> Surface<'a> {
+        match &self.0 {
+            Some(spline) => Surface { height: spline.height(), interpolation: HeightInterpolation::PreparedBSpline(spline), ..surface },
+            None => surface,
+        }
+    }
+}
+
 impl Surface<'_> {
     /// Side of the height grid, independent of the planning resolution.
     #[inline]
@@ -107,51 +176,42 @@ impl Surface<'_> {
         let max = n as f64 - 0.5;
         let x = (p.x / self.width * n as f64 - 0.5).clamp(-0.5, max);
         let y = (p.y / self.width * n as f64 - 0.5).clamp(-0.5, max);
-        // Clamping leaves only [-0.5, 0) below zero. Truncation plus this
-        // correction gives the same integer as floor (including NaN casts).
-        let (ix, iy) = (x as isize - isize::from(x < 0.0), y as isize - isize::from(y < 0.0));
-        let (tx, ty) = (x - ix as f64, y - iy as f64);
-        let weights = |t: f64| [
-            (1.0 - t).powi(3) / 6.0,
-            (3.0 * t.powi(3) - 6.0 * t * t + 4.0) / 6.0,
-            (-3.0 * t.powi(3) + 3.0 * t * t + 3.0 * t + 1.0) / 6.0,
-            t.powi(3) / 6.0,
-        ];
-        let (wx, wy) = (weights(tx), weights(ty));
-        let (col, row) = ((ix + 1) as usize, (iy + 1) as usize);
-        let controls = if let Some(spline) = prepared {
-            spline.controls(col, row)
-        } else {
-            let cols = spline::axis_stencil(col, n);
-            spline::axis_stencil(row, n).map(|r| cols.map(|c| f64::from(self.height[r * n + c])))
-        };
-        // Keep the reference row-major additions and the order of each product.
-        let mut value = 0.0;
-        for (j, weight_y) in wy.into_iter().enumerate() {
-            for (i, weight_x) in wx.into_iter().enumerate() {
-                value += controls[j][i] * weight_x * weight_y;
+        let s = Stencil::at(x, y, |col, row| match prepared {
+            Some(spline) => spline.controls(col, row),
+            None => {
+                let cols = spline::axis_stencil(col, n);
+                spline::axis_stencil(row, n).map(|r| cols.map(|c| f64::from(self.height[r * n + c])))
             }
-        }
+        });
         if !shore {
-            return value;
+            return s.value;
         }
         let cell = prepared.map_or_else(|| self.width / n as f64, PreparedSpline::cell);
-        let certified = prepared.is_some_and(|spline| value.is_finite() && spline.shore_free(col, row));
-        if certified || outside_shore_reach(&controls, value, cell) {
-            return value + 0.0;
+        let certified = prepared.is_some_and(|spline| s.value.is_finite() && spline.shore_free(s.column, s.row));
+        if certified || outside_shore_reach(&s.controls, s.value, cell) {
+            return s.value + 0.0;
         }
-        // The gradient from the same sixteen controls, for the uncertain coast cells.
-        let slopes = |t: f64| [-0.5 * (1.0 - t).powi(2), 1.5 * t * t - 2.0 * t, -1.5 * t * t + t + 0.5, 0.5 * t * t];
-        let (dx, dy) = (slopes(tx), slopes(ty));
-        let (mut sx, mut sy) = (0.0, 0.0);
-        for j in 0..4 {
-            for i in 0..4 {
-                let h = controls[j][i];
-                sx += h * dx[i] * wy[j];
-                sy += h * wx[i] * dy[j];
+        // A town request reads the offset from its sampled field (`town_ground`); off the map the field's clamped
+        // nodes would not carry the noise at `p`.
+        let on_map = (0.0..=self.width).contains(&p.x) && (0.0..=self.width).contains(&p.y);
+        if let Some(offset) = prepared.filter(|_| on_map).and_then(|spline| spline.sampled_offset(x, y, s.column, s.row)) {
+            return s.value + offset;
+        }
+        s.value + s.shore_offset(p, cell)
+    }
+
+    /// The town request's ground: see `TownGround`.
+    pub(crate) fn town_ground(&self) -> TownGround {
+        let spline = match self.interpolation {
+            HeightInterpolation::PreparedBSpline(spline) if spline.matches(self.height, self.width) => spline.with_shore_field(),
+            HeightInterpolation::BSpline { floor, shore: true } => {
+                let side = self.height_resolution();
+                let valid = side >= 2 && side * side == self.height.len() && self.width.is_finite() && self.width > 0.0 && self.height.iter().all(|h| h.is_finite());
+                valid.then(|| PreparedSpline::new(self.height.to_vec(), self.width, side, floor, true)).and_then(|spline| spline.with_shore_field())
             }
-        }
-        value + shore_detail::offset(p.x, p.y, value, sx.hypot(sy) / cell, cell)
+            _ => None,
+        };
+        TownGround(spline)
     }
 
     fn bilinear_height_at(&self, p: Point) -> f64 {
@@ -355,6 +415,43 @@ mod physical_surface_tests {
         }
         let plain = Surface { interpolation: HeightInterpolation::BSpline { floor: 0.0, shore: false }, ..coast };
         assert!((plain.raw_height_at(Point { x: 955.0, y: 700.0 }) + 0.5).abs() < 1e-4);
+    }
+
+    /// The town's sampled shore field stays within its stated bilinear error (0.8 · slope · cell / subdivisions², here
+    /// 6 m cells, 16 subdivisions and a slope of about 1.1: 2.1 cm) of the exact drawn ground, on a winding coast.
+    #[test]
+    fn town_shore_field_matches_the_exact_drawn_ground() {
+        let (n, width) = (64, 384.0);
+        let cell = width / n as f64;
+        let height: Vec<f32> = (0..n * n).map(|i| {
+            let (x, y) = (((i % n) as f64 + 0.5) * cell, ((i / n) as f64 + 0.5) * cell);
+            (x - 192.0 + 0.3 * (y - 192.0) + 4.0 * (y / 50.0).sin()) as f32
+        }).collect();
+        let water = vec![1; 16 * 16];
+        let spline = PreparedSpline::new(height.clone(), width, n, -50.0, true);
+        let exact = Surface { geometry: None, width, n: 16, height: spline.height(), water: &water,
+            interpolation: HeightInterpolation::PreparedBSpline(&spline) };
+        let plain = Surface { height: &height, interpolation: HeightInterpolation::BSpline { floor: -50.0, shore: false }, ..exact };
+        let ground = exact.town_ground();
+        let town = ground.surface(exact);
+        let unprepared = Surface { height: &height, interpolation: HeightInterpolation::BSpline { floor: -50.0, shore: true }, ..exact };
+        assert!(matches!(unprepared.town_ground().surface(unprepared).interpolation, HeightInterpolation::PreparedBSpline(_)));
+        let mut random = 0x9e37_79b9_u32;
+        let mut fraction = || {
+            random ^= random << 13;
+            random ^= random >> 17;
+            random ^= random << 5;
+            f64::from(random) / f64::from(u32::MAX)
+        };
+        let (mut worst, mut largest) = (0.0_f64, 0.0_f64);
+        for _ in 0..20_000 {
+            let p = Point { x: 120.0 + 145.0 * fraction(), y: fraction() * width };
+            let drawn = exact.raw_height_at(p);
+            worst = worst.max((town.raw_height_at(p) - drawn).abs());
+            largest = largest.max((drawn - plain.raw_height_at(p)).abs());
+        }
+        assert!(largest > 0.3, "the coast carries no shore detail: {largest}");
+        assert!(worst < 0.025, "field error {worst} m");
     }
 
     #[test]
