@@ -511,7 +511,11 @@ pub(super) fn fortify(
     // A knoll in or at the rim of the town carries its castle, in its own
     // contour circuit; the town wall runs round it where it stands astride.
     let occupied: Vec<Shape> = plan.quarters.iter().map(|q| q.shape.clone()).collect();
-    let castle = fortification::heights_castle(&walls, &occupied, &plan.streets, surface, cfg, culture, site.population, &base);
+    // A town keeping its old circuit as a citadel seats its castle there (`castle_in_citadel`), not
+    // on a knoll of its own; a forced heights castle still stands.
+    let seated = cfg.old_enclosure_citadel && fortification::keeps_citadel(culture) && cfg.heights_castle != "force"
+        && fortification::castle_in_citadel(&site.key, site.center);
+    let castle = if seated { None } else { fortification::heights_castle(&walls, &occupied, &plan.streets, surface, cfg, culture, site.population, &base) };
     let walls = match &castle { Some(c) => fortification::wrap_castle(walls, c), None => walls };
     // Underdark: the chamber's rock is the enceinte; one circuit closes the passages into it (barrier
     // walls between the rock faces). A surface town keeps its circuits unchanged.

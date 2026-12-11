@@ -25,7 +25,7 @@ import { routeFmgRoadGuides } from './externalCity/fmgRoadRouting';
 import { runRoadWaypoints } from './roadRoute';
 
 export interface RustRegionSnapshot {
-  placement: SettlementOutput;
+  placement?: SettlementOutput;
   roads: RoadOutput | null;
 }
 let retainedEngine: { runtimeKey: string; terrainKey: string; engine: SettlementEngine } | undefined;
@@ -129,7 +129,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   pendingSite = undefined;
   const t0 = performance.now(),
     { placement, roads: requested, resolution } = effectiveRegion(settings);
-  validateRegionSettings({ placement, roads: requested, resolution }, world.mapSize);
+  validateRegionSettings({ placement: roadsOnly ? undefined : placement, roads: requested, resolution }, world.mapSize);
   // The recipe already counts drawn/deleted boundary entries. Route the automatic share once.
   let edits = clipFmgRoadOverrides(world.terrain, settings.roadOverrides);
   let roads = requested;
@@ -169,17 +169,18 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   const placeSeed = stepSeed(settings.options.seed, 'settle-sites'),
     roadSeed = stepSeed(settings.options.seed, 'settle-roads');
   // Reroute: the retained settlements, then the retained activity sites' access points.
-  const retainedActivities = (world.debug?.v2RustRegion as RustRegionSnapshot | undefined)?.placement.activities ?? [];
-  const retainedSites = (): RoadSite[] => [
-    ...world.settlements!.map(s => ({ key: s.key, population: s.population, culture: s.culture, center: s.center, radius: s.radius })),
-    ...roadSitesOf({ settlements: [], warnings: [], requested: 0, usableKm2: 0, ms: 0, activities: retainedActivities }),
-  ];
+  const retainedPlacement = (world.debug?.v2RustRegion as RustRegionSnapshot | undefined)?.placement;
+  const sites: RoadSite[] | undefined = roadsOnly
+    ? [
+        ...world.settlements!.map(s => ({ key: s.key, population: s.population, culture: s.culture, center: s.center, radius: s.radius })),
+        ...roadSitesOf({ settlements: [], warnings: [], requested: 0, usableKm2: 0, ms: 0, activities: retainedPlacement?.activities }),
+      ]
+    : undefined;
   // A failed run may leave the engine without this terrain: the next run sends the raster again.
   const failed = (error: string): Error => {
     engine.terrainKey = '';
     return new Error(error);
   };
-  const sites = roadsOnly ? retainedSites() : undefined;
   const sent = { seed: roadsOnly ? roadSeed : placeSeed, ...(sites ? { sites } : { place: placement, soil: retainedSoil?.key !== soilKey && retainedResources?.key !== soilKey }), roads: sites ? roads : null };
   const captured = capturingRequests() ? (raster ?? (await regionalRaster(world, resolution, settings))) : undefined;
   let access: RoadPiece[] = [];
@@ -247,11 +248,10 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   }
   if (!roadsOnly && response.settlements) response.settlements.activities = chooseIsolatedSites(response.settlements.activities ?? [], populationPlan.isolatedCount, settings.options.seed);
   engine.terrainKey = terrainKey;
-  const previous = world.debug?.v2RustRegion as RustRegionSnapshot | undefined;
-  const output = response.settlements ?? previous?.placement;
-  if (!output?.settlements.length) throw new Error('No settlement can be placed with this recipe. Adjust the constraints or use a manual list.');
-  if (response.roads?.nodes) response.roads.nodes = chooseIsolatedSites(response.roads.nodes, Math.max(0, populationPlan.isolatedCount - (output.activities?.length ?? 0)), settings.options.seed);
+  const output = roadsOnly ? retainedPlacement : response.settlements;
+  if (response.roads?.nodes) response.roads.nodes = chooseIsolatedSites(response.roads.nodes, Math.max(0, populationPlan.isolatedCount - (output?.activities?.length ?? 0)), settings.options.seed);
   if (!roadsOnly) {
+    if (!output?.settlements.length) throw new Error('No settlement can be placed with this recipe. Adjust the constraints or use a manual list.');
     const regions = voronoiRegions(
       output.settlements.map(s => s.center),
       world.mapSize,
@@ -319,7 +319,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
       ),
     );
   delete world.stats['fmg.burgRelocation'];
-  const main = fmgBurg && roadSitesOf(output).find(site => site.key === fmgBurg.key);
+  const main = fmgBurg && world.settlements?.find(site => site.key === fmgBurg.key);
   if (fmgBurg?.position && main && (main.center.x !== fmgBurg.position.x || main.center.y !== fmgBurg.position.y)) {
     world.stats['fmg.burgRelocation'] = Math.hypot(main.center.x - fmgBurg.position.x, main.center.y - fmgBurg.position.y);
   }
@@ -331,7 +331,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     if (tunnels.length) caverns.tunnels = tunnels;
     else delete caverns.tunnels;
   }
-  const warnings = [...output.warnings, ...(response.roads?.warnings ?? []), ...fmgRoadWarnings];
+  const warnings = [...(output?.warnings ?? []), ...(response.roads?.warnings ?? []), ...fmgRoadWarnings];
   Object.assign(world.stats, { 'v2.regionPopulation': world.settlements?.reduce((n, p) => n + p.population, 0) ?? 0, 'v2.requestedRegionPopulation': populationPlan.population, 'v2.requestedIsolatedSites': populationPlan.isolatedCount });
   Object.assign(world.stats, {
     'v2.stage': 'region',
@@ -340,7 +340,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     'v2.baseBridges': world.bridges.length,
     'v2.unreachable': response.roads?.unreachable.length ?? 0,
     settlements: world.settlements!.length,
-    'settlements.requested': output.requested,
+    'settlements.requested': output?.requested ?? world.stats['settlements.requested'] ?? world.settlements!.length,
     'settlements.warning': warnings.join(' | '),
     'ms.region': Math.round(performance.now() - t0),
   });

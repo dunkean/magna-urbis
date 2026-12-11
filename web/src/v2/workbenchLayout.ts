@@ -194,7 +194,6 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   editorButtonIcon($<HTMLButtonElement>('#edit-navigate'), 'display-2d');
   editorButtonIcon($<HTMLButtonElement>('#labels-open'), 'display-labels');
   editorButtonIcon($<HTMLButtonElement>('#edit-done'), 'display-2d', '✓');
-  editorButtonIcon($<HTMLButtonElement>('#preview-close'), 'display-2d', '↶');
   const cityInspector = document.createElement('div');
   cityInspector.id = 'city-inspector';
   cities.prepend(cityInspector);

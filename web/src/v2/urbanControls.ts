@@ -754,7 +754,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
         field.hidden = role !== 'auto' && !role.startsWith('dwelling');
       }
     });
-  if (extra('catalogue') && (global || scope.kind === 'building')) mountCatalogue();
+  if (extra('catalogue') && (global || scope.kind === 'parcel' || scope.kind === 'building')) mountCatalogue();
   function sync(): void {
     root.inert = !!parts?.disabled?.();
     values = readScopes();
@@ -880,7 +880,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
     button(box, 'Reset field', () => set('layout.siteArchetypes', undefined));
   }
   function mountCatalogue(): void {
-    // Local scopes only read the catalogue to name the house types and roofs of one building.
+    // Parcel and building inspectors load their house model choices as soon as they open.
     const box = global ? section(root, 'Building templates and materials') : root;
     if (global) {
       root.querySelector(':scope > [data-section=house]')?.before(box);

@@ -61,11 +61,19 @@ function mountTiltButton(state: PageState, actions: PageActions): void {
 }
 
 export async function restoreTerrainPreviewBase(state: PageState, actions: PageActions): Promise<boolean> {
-  if (!state.previewBase?.world || state.busy) return false;
-  state.world = state.previewBase.world;
-  state.pristine = state.previewBase.pristine;
+  const base = state.previewBase;
+  if (!base || state.busy) return false;
+  state.world = base.world;
+  state.pristine = base.pristine;
   state.previewBase = undefined;
-  await state.client.show(state.world, true);
+  if (state.world) await state.client.show(state.world, true);
+  else {
+    await state.client.clear();
+    state.chain.clearResults();
+    state.canvas.hidden = true;
+    $('#empty-map').hidden = false;
+    setText($('#footer-status'), 'Terrain and water, in one click');
+  }
   actions.updateWorld();
   return true;
 }
@@ -73,7 +81,7 @@ export async function restoreTerrainPreviewBase(state: PageState, actions: PageA
 export function mountView3d(state: PageState, actions: PageActions): void {
   insertHTML($('.style-control'), 'beforeend', '<button id="view3d" type="button" aria-pressed="false">3D</button><button id="capture3d" type="button" hidden>PNG</button>');
 
-  insertHTML($('#header-menu'), 'beforeend', '<button id="preview-close" type="button" class="quiet small" hidden></button>');
+  insertHTML($('#map-style'), 'afterend', '<button id="preview-close" type="button" class="quiet small" hidden></button>');
 
   setDynamicText($('#preview-close'), () => 'Close preview');
   mountViewLock(state.client.viewer);

@@ -2,8 +2,13 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { commitTownMoves, moveTown, setTownMoveRoadPreference, townMoveRoadPreference, type TownMoveRoadChoice, type TownMoveRoadPreference } from '../src/v2/townMove';
 import { defaultSettings } from '../src/v2/settings';
 import { generationValidityKeys, recordGenerationValidity, savedGenerationKey } from '../src/v2/stageValidity';
+import { rerouteRegion, terrainCacheKey } from '../src/v2/engine';
 import type { Layout } from '../../rust/bridge/urban';
+import type { SettlementRequest, SettlementResponse } from '../../rust/bridge/settlements';
 import type { UrbanStreet, World } from '../src/gen/types';
+
+const runRegion = vi.hoisted(() => vi.fn<(request: SettlementRequest) => Promise<SettlementResponse>>());
+vi.mock('../../rust/bridge/settlementEngine', () => ({ createSettlementEngine: async () => ({ run: runRegion }) }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -93,6 +98,60 @@ describe('direct town movement', () => {
     expect(city.partitions[0].parcels[0].axis).toEqual({ x: 1, y: 0 });
     expect(city.scene.buildings[0].transform.origin).toEqual({ x: 350, y: 350 });
     expect(city.scene.buildings[0].resolved).toBe(resolved);
+  });
+
+  it('reroutes from the moved settlements when the world has no placement snapshot', async () => {
+    const source = fixture(),
+      settings = defaultSettings(),
+      target = { x: 350, y: 350 };
+    settings.extent = source.mapSize;
+    settings.region = { resolution: 64 };
+    source.seed = settings.options.seed;
+    source.options = settings.options;
+    source.terrain.coastline = [];
+    source.terrain.lakes = [];
+    source.stats['v2.terrainKey'] = terrainCacheKey(settings);
+    Object.assign(source.settlements![0], { cls: 'village', archetype: 'plain' });
+    const other = source.settlements![1];
+    Object.assign(other, { cls: 'hamlet', population: 40, culture: 'european-organic', archetype: 'plain' });
+    const path = [target, other.center];
+    runRegion.mockResolvedValueOnce({
+      id: 1,
+      roads: {
+        segments: [{ class: 'local', surface: 'dirt', profile: 'medieval', width: 4, a: 0, b: 1, path, crossings: [], length: 707, grade: 0, importance: 40 }],
+        junctions: [],
+        warnings: [],
+        unreachable: [],
+        routes: 1,
+        lengthByClass: { local: 707 },
+        lengthBySurface: { dirt: 707 },
+        ms: 1,
+      },
+    });
+    let displayed = source;
+    await commitTownMoves(source, settings, new Map([['main', target]]), {
+      apply: async moved => {
+        displayed = moved;
+      },
+      askRoads: async () => ({ value: 'yes', remember: false }),
+      generate: async action => {
+        expect(action).toBe('roads');
+        expect(displayed.debug?.v2RustRegion).toBeUndefined();
+        displayed = await rerouteRegion(displayed, settings);
+        return true;
+      },
+    });
+
+    expect(runRegion).toHaveBeenCalledOnce();
+    const [request] = runRegion.mock.calls[0];
+    expect(request.place).toBeUndefined();
+    expect(request.sites).toMatchObject([
+      { key: 'main', center: target, population: 200, culture: 'european-organic', radius: 60 },
+      { key: other.key, center: other.center, population: 40, culture: 'european-organic', radius: 20 },
+    ]);
+    expect(displayed.roads).toEqual([{ path, width: 4, kind: 'minor' }]);
+    expect(displayed.settlements).toMatchObject([{ cls: 'village', center: target }, { cls: 'hamlet', center: other.center }]);
+    expect(displayed.urban!.buildings[0].poly[0]).toEqual({ x: 300, y: 300 });
   });
 
   it.each<{ preference?: TownMoveRoadPreference; choice?: TownMoveRoadChoice['value']; remember?: boolean; saved: TownMoveRoadPreference; reroute: boolean }>([

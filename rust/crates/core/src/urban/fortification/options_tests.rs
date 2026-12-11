@@ -8,7 +8,7 @@ use crate::urban::{
 };
 use super::super::build::build;
 use super::super::geometry::{Cut, add, area, dir, dist, normals, pt};
-use super::{finish_options, keeps_citadel, prepare_options};
+use super::{castle_in_citadel, castle_role, citadels, finish_options, keeps_citadel, prepare_options};
 use super::super::street_clearance::Predicted;
 use super::super::style::styled;
 use super::super::trace::wet_length;
@@ -113,6 +113,28 @@ fn citadel_uses_cultural_model_and_gate_villages_keep_population_need() {
     assert!(c.plan.structure.as_ref().is_some_and(|s|!s.gate_village_centers.is_empty()),"no gate nucleus");
     assert!((c.phases.iter().map(|p|p.population).sum::<f64>()-10000.0).abs()<0.01);
     let faub=&c.phases[c.phases.len()-1];assert!(faub.target_area>0.0 && !faub.shapes.is_empty());
+}
+
+#[test]
+fn most_citadel_towns_seat_their_castle_in_the_citadel() {
+    let c=point(1000.0,1000.0);
+    let inside=(0..400).filter(|k|castle_in_citadel(&format!("town-{k}"),c)).count();
+    assert!((260..=380).contains(&inside),"{inside} of 400 towns draw their castle inside");
+    // The same key on another map draws apart.
+    assert!((0..40).any(|k|castle_in_citadel("city",point(100.0*k as f64,0.0))!=castle_in_citadel("city",c)));
+    let water=vec![0;N*N];let height=vec![10.0;N*N];let s=surface(&height,&water);
+    let key=(0..).map(|k|format!("citadel-seat-{k}")).find(|k|castle_in_citadel(k,c)).unwrap();
+    let site=Site {key:key.clone(),name:key.clone(),culture:"medina".into(),population:12000,center:c,radius:340.0,neighbours:Vec::new()};
+    let roads=vec![street(point(300.0,1000.0),point(1700.0,1000.0)),street(point(1000.0,300.0),point(1000.0,1700.0))];
+    let cfg=LayoutConfig {old_enclosure_citadel:true,fortification:"wall".into(),..Default::default()};
+    let l=generate_quarters("citadel-seat",&[site],&cfg,s,&roads).unwrap().remove(0);
+    let zones=citadels(&l);
+    assert!(!zones.is_empty(),"no citadel");
+    let pr=l.programme.as_ref().unwrap();
+    let castles:Vec<Point>=pr.reservations.iter().filter(|r|pr.demands.iter().any(|d|d.id==r.demand_id&&castle_role(&d.role)))
+        .map(|r|g::centroid(&r.shape)).collect();
+    assert!(!castles.is_empty(),"no castle reserved");
+    assert!(castles.iter().all(|&p|zones.iter().any(|z|g::contains(z,p))),"castle outside the citadel: {castles:?}");
 }
 
 #[test]

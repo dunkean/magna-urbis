@@ -858,4 +858,6 @@ pub(in super::super) fn tidy_wall_ends(layout: &mut Layout, surface: Surface<'_>
     // sides, a main street too: no gate opens for it any more.
     close_at_works(&mut layout.streets, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
     stop_at_curtains(&mut layout.streets, &mut layout.enclosures, surface, false);
+    // Each end the walls left resolves: it serves its blocks, runs on along the wall to a street, or goes back.
+    super::cut_ends::resolve_cut_ends(&mut layout.streets, &layout.enclosures, &layout.blocks, surface);
 }

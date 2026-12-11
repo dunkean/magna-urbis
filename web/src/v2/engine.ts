@@ -472,8 +472,8 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
     world.stats['v2.planKey'] = regionKey(settings);
     world.stats['v2.placementKey'] = placementKey(settings);
     nameWorld(world, mainOptions);
-    const native = (world.debug?.v2RustRegion as import('./region').RustRegionSnapshot).placement;
-    for (const spec of native.settlements)
+    const native = (world.debug?.v2RustRegion as import('./region').RustRegionSnapshot | undefined)?.placement;
+    for (const spec of native?.settlements ?? [])
       if (spec.name) {
         const place = world.settlements!.find(s => s.key === spec.key);
         if (place) {
@@ -566,7 +566,8 @@ export async function rerouteRegion(source: World, settings: V2Settings, onProgr
   assertTerrain(source, settings);
   if (settings.runtime?.backend === 'typescript' || !settings.runtime) throw new Error('Independent regional routing requires the Rust engine.');
   if (!source.settlements?.length) throw new Error('Place settlements before routing their roads.');
-  if (!matchesRustTransport(settings, placementKey, source.stats['v2.placementKey'])) throw new Error('The placement recipe has changed. Run placement before routing the new roads.');
+  const retainedPlacementKey = source.stats['v2.placementKey'];
+  if (retainedPlacementKey !== undefined && !matchesRustTransport(settings, placementKey, retainedPlacementKey)) throw new Error('The placement recipe has changed. Run placement before routing the new roads.');
   const world = cloneV2WorldForGeneration(source),
     oldTownBridges = world.debug?.v2TownBridges as Record<string, NonNullable<World['bridges']>> | undefined;
   const savedUrban = world.urban;
@@ -720,20 +721,21 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
   report(onProgress, 'landuse', 'Updating cultivated land and names…', 0, 1);
   world.options = { ...effectiveOptions(settings, world.mapSize), workflow: world.options.workflow };
   const nativeRegion = world.debug?.v2RustRegion as import('./region').RustRegionSnapshot | undefined;
+  const placed = nativeRegion?.placement?.settlements;
   const nativeCities = Object.values((world.debug?.v2RustCities ?? {}) as Record<string, import('./rustUrban').RustTownSnapshot>);
   const landuseStart = performance.now();
   const region = effectiveRegion(settings);
   const resources = cachedRegionSoil(world, settings);
   const soil = resources && (await import('./resourceSoil')).ruralSoilGrid(resources);
   const activities = await import('./activitySites');
-  if (nativeRegion && nativeCities.length) {
+  if (placed && nativeCities.length) {
     const { rustSettlementRaster } = await import('./rustUrban');
     const raster = rustSettlementRaster(world),
       config = effectiveTerrainSettings(settings, world.mapSize),
       decor = retainedDecorOf(world.terrain);
     const layouts = nativeCities.flatMap(city => city.layouts),
       partitions = nativeCities.flatMap(city => city.partitions ?? []);
-    const city = nativeRegion.placement.settlements.find(s => s.key === world.settlements?.find(s => s.main)?.key) ?? nativeRegion.placement.settlements[0];
+    const city = placed.find(s => s.key === world.settlements?.find(s => s.main)?.key) ?? placed[0];
     const parcel = partitions.find(p => p.key === city?.key);
     const { activityLandReserve, urbanGreenAreas } = await import('./urbanGreenLanduse');
     const urbanGreen = nativeCities.flatMap(town => {
@@ -759,8 +761,8 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
       urbanGreen,
       relief: (['flat', 'hills', 'valley'].includes(config.relief) ? config.relief : 'mountains') as import('../gen/options').Relief,
       city,
-      neighbours: nativeRegion.placement.settlements.filter(s => s.key !== city?.key),
-      roads: nativeRegion.roads ?? undefined,
+      neighbours: placed.filter(s => s.key !== city?.key),
+      roads: nativeRegion?.roads ?? undefined,
       layouts,
       ruralOptions: cityCountrysideOptions(parcel),
       forest: {

@@ -508,8 +508,7 @@
     24px Georgia,
     serif;
 }
-#family-cities:has(#inspector:not([hidden])) > .family-general,
-#family-cities:has(#inspector:not([hidden])) > .advanced-open {
+#family-cities:has(#inspector:not([hidden])) > .family-general {
   display: none;
 }
 #app #city-inspector .inspector[data-scope]:not([data-scope='settlement']) > :not(#building-inspector) {
@@ -694,7 +693,7 @@
 #family-map #header-menu :is(#network-tool-slot, .v2-network-shortcuts) {
   display: contents;
 }
-#family-map #header-menu > button:is(#edit-navigate, #edit-done, #preview-close) {
+#family-map #header-menu > button:is(#edit-navigate, #edit-done) {
   grid-column: 1/-1;
 }
 #family-map [data-editor-icon] {

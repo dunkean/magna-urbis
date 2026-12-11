@@ -21,6 +21,7 @@ mod build;
 pub(super) mod canal_moat;
 mod cave;
 mod crossings;
+mod cut_ends;
 mod dead_gates;
 mod extension;
 mod faubourg;
@@ -102,7 +103,7 @@ pub(super) use gate_budget::{Circuit, GATE_GAP, VILLAGE, decide_with_gates, old_
 pub(super) use geometry::{ribbon_half, terrain};
 pub(super) use heights::{heights_castle, wrap_castle};
 pub(super) use moat_line::add_regional_spans;
-pub(super) use options::{finish_options, keeps_citadel, prepare_options, service_cost};
+pub(super) use options::{castle_in_citadel, castle_role, citadels, finish_options, keeps_citadel, prepare_options, service_cost};
 pub(super) use parameters::{parameter_trace, port_walls, valid_parameters, wall_extension};
 pub(super) use pockets::straight_across;
 pub(super) use reserve::{circuit_ground, yield_reserve};

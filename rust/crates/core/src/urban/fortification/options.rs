@@ -26,6 +26,27 @@ pub(in super::super) fn prepare_options(layout: &mut Layout, cfg: &LayoutConfig,
     if parameters::river_mode(cfg) == "bank-walls-chain" { river_works(layout,surface); }
 }
 
+/// The citadels of a town: inner circuits kept as `citadel` and `citadel` outworks.
+pub(in super::super) fn citadels(layout:&Layout)->Vec<Shape> {
+    layout.enclosures.iter().filter(|e|e.purpose=="citadel").map(|e|Shape {outer:e.path.clone(),holes:vec![]})
+        .chain(layout.enclosures.iter().flat_map(|e|&e.outworks).filter(|w|w.kind=="citadel").map(|w|w.shape.clone())).collect()
+}
+
+/// Share of the towns keeping a citadel that seat their castle in it; the others keep it outside
+/// (on a knoll of its own, or wherever its site rule sends it).
+pub(in super::super) const CASTLE_IN_CITADEL: f64 = 0.8;
+
+/// Whether a town keeping a citadel seats its castle (castle, keep or kasbah) inside it. Drawn per
+/// town: its key and its centre, so towns of different maps sharing a key draw apart.
+pub(in super::super) fn castle_in_citadel(key: &str, center: Point) -> bool {
+    Rng::new(&format!("{key}@{:.0},{:.0}", center.x, center.y)).fork("castle-in-citadel").chance(CASTLE_IN_CITADEL)
+}
+
+/// The programme roles a citadel seats.
+pub(in super::super) fn castle_role(role: &str) -> bool {
+    matches!(role, "defence.castle" | "defence.keep" | "defence.kasbah")
+}
+
 pub(in super::super) fn service_cost(layout:&Layout,d:&programme::Demand,p:Point)->f64 {
     composition::gate_service_cost(layout, d, p)
 }

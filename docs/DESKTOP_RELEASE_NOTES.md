@@ -1,12 +1,18 @@
 ## Alpha 0.3.18
 
+- Regenerate regional roads after moving settlements in imported maps and saved projects, using the settlements already on the map.
+
+- Choose a house model for an individual parcel, and open Cities Advanced while inspecting a settlement.
+
+- Close a terrain preview from the shared toolbar in any tab.
+
 - Region generation runs in three visible steps: towns, the roads between them, then villages and hamlets joined to that network. Add settlement leads the Places tab, and the Cities tab offers All cities or Selected city with a whole-city reroll.
 
 - The Settlements panel shows the mean population of each category, counts manually placed settlements in their category, and can reroll the places with the next seed. The biome shapes the mix of hamlets, villages and towns, and archipelago islands share settlements according to their land.
 
 - Procedural mountains taper to the shore instead of standing in the sea, and ordinary mountain slopes are gentler.
 
-- Bridges and street stubs cut off by a town wall are removed, and a street cut by a wall without a gate stops short on both sides. More forts stand on nearby high ground.
+- Bridges and street stubs cut off by a town wall are removed. A street cut by a wall without a gate runs along the wall to the nearest street, ends at its last junction or the last lots it serves, or stops short where it still serves lots. Most towns with a citadel keep their castle inside it, and more forts stand on nearby high ground.
 
 - Advanced city settings put the largest changes first, show values and units alongside sliders, and use checkboxes for on/off options. The project architecture selector applies to city generation after settlements are placed.
 

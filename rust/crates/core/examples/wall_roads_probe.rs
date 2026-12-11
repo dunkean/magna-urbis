@@ -112,6 +112,37 @@ fn metrics(l: &Layout, surface: Surface<'_>, site: &Site) -> Value {
         let near = members.iter().flat_map(|&i| &streets[i].path).any(|&p| walls.iter().any(|e| to_curtain(&e.path, p) < 40.0));
         near.then(|| json!({"lengthM": len.round(), "roles": members.iter().map(|&i| streets[i].role.clone()).collect::<Vec<_>>(), "at": [streets[members[0]].path[0].x.round(), streets[members[0]].path[0].y.round()]}))
     }).collect();
+    // Dead ends near a wall that serve nothing: a loose end within 30 m of a curtain face, 12 m or more
+    // from its gates, with no block or lean-to within its half width + 4 m along its last 15 m.
+    let fronts: Vec<&Shape> = l.blocks.iter().map(|b| &b.shape).chain(l.enclosures.iter().flat_map(|e| e.attached.iter().map(|a| &a.shape))).collect();
+    let ring_d = |r: &[Point], p: Point| (0..r.len()).map(|k| seg(p, r[k], r[(k + 1) % r.len()])).fold(f64::INFINITY, f64::min);
+    let fronted = |p: Point, reach: f64| fronts.iter().any(|f| f.outer.len() >= 3 && (ring_d(&f.outer, p) <= reach || contains(&f.outer, p)));
+    let serves = |path: &[Point], half: f64| {
+        let mut walked = 0.0;
+        for w in path.windows(2).rev() {
+            let len = d(w[0], w[1]);
+            let steps = (len / 2.0).ceil().max(1.0) as usize;
+            for k in 0..=steps {
+                let t = k as f64 / steps as f64;
+                if walked + len * t > 15.0 { return false; }
+                if fronted(Point { x: w[1].x + (w[0].x - w[1].x) * t, y: w[1].y + (w[0].y - w[1].y) * t }, half + 4.0) { return true; }
+            }
+            walked += len;
+        }
+        false
+    };
+    let wayside = |s: &Street| matches!(s.role.as_str(), "wall-lane" | "bridge" | "ford" | "causeway" | "quay" | "pier" | "boardwalk" | "landing" | "mole");
+    let mut wall_ends = 0;
+    let mut dead_near = vec![];
+    for &(i, p, loose) in &ends {
+        let s = &streets[i];
+        if !loose || wayside(s) || near_gate(p, 12.0) || !walls.iter().any(|e| to_curtain(&e.path, p) < e.curtain_width_m * 0.5 + 30.0) { continue; }
+        wall_ends += 1;
+        let mut path = s.path.clone();
+        if d(path[0], p) < 1e-9 && path.len() > 1 { path.reverse(); }
+        let half = s.widths.first().copied().unwrap_or(4.0) * 0.5;
+        if !serves(&path, half) { dead_near.push(json!([s.role, p.x.round(), p.y.round()])); }
+    }
     // Programme castles and the citadels.
     let citadels: Vec<Vec<Point>> = l.enclosures.iter().filter(|e| e.purpose == "citadel").map(|e| e.path.clone())
         .chain(l.enclosures.iter().flat_map(|e| &e.outworks).filter(|w| w.kind == "citadel").map(|w| w.shape.outer.clone())).collect();
@@ -127,7 +158,7 @@ fn metrics(l: &Layout, surface: Surface<'_>, site: &Site) -> Value {
         "streets": streets.len(), "walls": walls.len(), "gates": walls.iter().map(|e| e.gates.len()).sum::<usize>(),
         "ungated": ungated.len(), "ungatedAt": ungated.iter().map(|(p, r)| json!([r, p.x.round(), p.y.round()])).collect::<Vec<_>>(),
         "facing": facing.len(), "facingAt": facing, "bridgeLoose": bridge_loose, "bridgeCut": bridge_cut.len(), "bridgeCutAt": bridge_cut,
-        "orphans": orphans.len(), "orphansAt": orphans, "pieces": pieces.len(),
+        "orphans": orphans.len(), "orphansAt": orphans, "wallEnds": wall_ends, "deadNear": dead_near.len(), "deadNearAt": dead_near, "pieces": pieces.len(),
         "castles": castles.len(), "citadels": citadels.len(), "castlesInCitadel": in_citadel,
         "castleCircuits": l.enclosures.iter().filter(|e| e.purpose == "castle").count(), "fort": fort,
     })
@@ -139,7 +170,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let runs = std::env::var("RUNS").ok().and_then(|v| v.parse().ok()).unwrap_or(1usize).max(1);
     let only = std::env::var("ONLY").ok();
     let mut report = vec![];
-    println!("{:<26} {:>7} {:>5} {:>5} {:>7} {:>6} {:>6} {:>6} {:>7} {:>8} {:>8}", "case", "ms", "walls", "gates", "ungated", "facing", "brLoos", "brCut", "orphans", "castles", "inCitad");
+    println!("{:<26} {:>7} {:>5} {:>5} {:>7} {:>6} {:>6} {:>6} {:>7} {:>8} {:>8} {:>8} {:>8} {:>8}", "case", "ms", "walls", "gates", "ungated", "facing", "brLoos", "brCut", "orphans", "castles", "citadel", "inCitad", "wallEnds", "deadNear");
     for c in cases.iter().filter(|c| only.as_ref().is_none_or(|o| c.name.contains(o.as_str()))) {
         let f: Fixture = serde_json::from_slice(&std::fs::read(&c.fixture)?)?;
         let geography = f.geometry.map(|g| Geography::new(g, f.width)).transpose()?;
@@ -153,7 +184,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         let Some(l) = layouts.iter().find(|l| l.key == f.sites[0].key) else { continue };
         let m = metrics(l, surface, &f.sites[0]);
-        println!("{:<26} {:>7.0} {:>5} {:>5} {:>7} {:>6} {:>6} {:>6} {:>7} {:>8} {:>8}", c.name, best, m["walls"], m["gates"], m["ungated"], m["facing"], m["bridgeLoose"], m["bridgeCut"], m["orphans"], m["castles"], m["castlesInCitadel"]);
+        println!("{:<26} {:>7.0} {:>5} {:>5} {:>7} {:>6} {:>6} {:>6} {:>7} {:>8} {:>8} {:>8} {:>8} {:>8}", c.name, best, m["walls"], m["gates"], m["ungated"], m["facing"], m["bridgeLoose"], m["bridgeCut"], m["orphans"], m["castles"], m["citadels"], m["castlesInCitadel"], m["wallEnds"], m["deadNear"]);
         if !m["fort"].is_null() { println!("{:<26} fort {}", "", m["fort"]); }
         report.push(json!({"name": c.name, "ms": best.round(), "metrics": m}));
     }

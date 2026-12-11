@@ -63,6 +63,9 @@ fn facility_square(shape: &Shape, area: f64) -> bool {
     fits
 }
 
+/// Smallest citadel block (m²) that seats the town's castle (a lone keep in its yard).
+const SEAT_MIN: f64 = 800.0;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn reserve_blocks(
     layout: &mut Layout,
@@ -150,6 +153,15 @@ pub(super) fn reserve_blocks(
         .collect();
     let centroids: Vec<Point> = crate::urban::par::map(&layout.blocks, |_, b| centroid(&b.shape));
     let areas: Vec<f64> = crate::urban::par::map(&layout.blocks, |_, b| area(&b.shape));
+    // A town keeping a citadel seats its castle in it (`fortification::castle_in_citadel`): on any
+    // free block of the citadel, its compound fitted to the block (a lone keep on a small one).
+    let citadels = crate::urban::fortification::citadels(layout);
+    let seat_castle = !citadels.is_empty() && crate::urban::fortification::castle_in_citadel(&layout.key, layout.center);
+    let in_citadel: Vec<bool> = if seat_castle {
+        centroids.iter().map(|&c| citadels.iter().any(|z| crate::urban::geometry::contains(z, c))).collect()
+    } else {
+        vec![false; layout.blocks.len()]
+    };
     // The town plan is built land: inside the wall, or without a wall in the
     // core and middle zones, the open ground (the squares the plan drew, and
     // the housing blocks turned into a market, a common, a park or a cemetery)
@@ -250,9 +262,11 @@ pub(super) fn reserve_blocks(
             d.reasons.push(format!("source_absente: Functional architectural source coverage missing in {source_missing_count} block context(s); no residential recipe certifies or excludes this facility's footing"));
         }
         if !missing_source.is_empty() && source_missing_count==missing_source.len() { continue; }
+        let seating = seat_castle && crate::urban::fortification::castle_role(&d.role);
         let (layout_ref, used_ref, demand) = (&*layout, &used, &*d);
         let mut options = crate::urban::par::map(&layout_ref.blocks, |bi, b| {
             let (layout, used, d) = (layout_ref, used_ref, demand);
+            let seat = seating && in_citadel[bi] && areas[bi] >= SEAT_MIN;
             if camp && !camps::supported(layout, population, bi, d, context) { return None; }
             if missing_source.get(bi)==Some(&true) { return None; }
             if needs_water && !environment[bi].waterfront {
@@ -345,7 +359,7 @@ pub(super) fn reserve_blocks(
             // A shrine or farm yard need not hold the culture's residential
             // courtyard/compound. Its actual bodies above are the witness.
             let facility = matches!(d.function.as_str(), "warehouse" | "collective" | "workshop");
-            if !activity && (isolated || facility)
+            if !activity && !seat && (isolated || facility)
                 && !if isolated {
                     envelope()
                 } else {
@@ -369,7 +383,7 @@ pub(super) fn reserve_blocks(
                     &d.function,
                 );
             let footing = &foundable[bi][class_index(class)];
-            if check_foundation && footing.get() == Some(&false) {
+            if check_foundation && !seat && footing.get() == Some(&false) {
                 return None;
             }
             // One facility follows the tissue's existing block module;
@@ -385,7 +399,7 @@ pub(super) fn reserve_blocks(
                 })
                 .unwrap_or(profile.min_area)
                 .max(profile.min_area);
-            let target = if isolated {
+            let target = if isolated || seat {
                 d.target_area.max(profile.min_area)
             } else {
                 module.min(d.target_area.max(profile.min_area))
@@ -404,7 +418,7 @@ pub(super) fn reserve_blocks(
             // The unregistered roles that reach the footing scan all read
             // the same native admission slot, even if an earlier demand's
             // size gate skipped initialising the footing.
-            if check_foundation && !*footing.get_or_init(|| {
+            if check_foundation && !seat && !*footing.get_or_init(|| {
                 debug_assert!(functional_profile.is_none());
                 let dirs: Vec<Point> = block_contacts[bi]
                     .iter()
@@ -427,7 +441,7 @@ pub(super) fn reserve_blocks(
             // reserved block stays bare among the houses. A crescent or a strip
             // (inscribed square under 30 % of the block) holds houses along its
             // street, not a compound.
-            if !isolated && facility && !*squares[bi].get_or_init(|| facility_square(&b.shape, a)) {
+            if !isolated && facility && !seat && !*squares[bi].get_or_init(|| facility_square(&b.shape, a)) {
                 return None;
             }
             // A small common or cemetery takes a parcel, not a whole ward. A
@@ -474,6 +488,9 @@ pub(super) fn reserve_blocks(
         .flatten()
         .collect::<Vec<_>>();
         options.sort_by(|a, b| a.3.total_cmp(&b.3).then(a.0.cmp(&b.0)));
+        if seating && options.iter().any(|o| in_citadel[o.0]) {
+            options.retain(|o| in_citadel[o.0]);
+        }
         // Site demands pick distinct, spread blocks; legacy demands fill area.
         let picks: Vec<(usize, usize, f64)> = if d.sites > 0 {
             let spacing = frame.radius * 1.6 / (d.sites as f64).sqrt();

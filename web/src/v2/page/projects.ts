@@ -53,12 +53,11 @@ export function createProjectsActions(state: PageState, actions: PageActions) {
       const notice = state.world.stats['v2.compositionNotice'];
       if (notice) actions.toast(String(notice));
     } else {
-      $('#map-attribution').hidden = true;
       await state.client.clear();
       state.canvas.hidden = true;
       $('#empty-map').hidden = false;
+      actions.updateWorld();
       setHTML($('#settlement-list'), '<p class="hint">Create the region to restore this recipe’s settlements.</p>');
-      $('#inspector').hidden = true;
       actions.toast('Recipe loaded. Create the region to rebuild it.');
     }
   }

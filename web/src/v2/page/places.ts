@@ -17,7 +17,7 @@ import { cityReachedPopulation, populationText, populationShortfallText } from '
 import { emptyTownWarningKeys, isNeighbourWarning, nameNeighbourWarning } from '../townNeighbours';
 import { townUrban } from '../edits';
 import { TownFirstDisplay } from '../townFirstDisplay';
-import { stageById, type StageFamily } from '../stageRegistry';
+import type { StageFamily } from '../stageRegistry';
 import { $, esc } from './dom';
 
 registerMessages({
@@ -159,8 +159,9 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
 
   /** `keepInspector`: a background place arrived; the user's open inspector stays as it is. */
   function updateWorld(keepInspector = false): void {
-    if (!state.world) return;
-    $('#map-attribution').hidden = !state.world.stats['osm.attribution'];
+    const world = state.world;
+    $('#preview-close').hidden = !state.previewBase || !world?.stats['v2.previewStage'];
+    $('#map-attribution').hidden = !world?.stats['osm.attribution'];
     state.labelEditor.sync();
     state.riverEditor.sync();
     state.roadEditor.sync();
@@ -171,10 +172,8 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     if (!keepInspector) actions.disposeInspectorForms();
     state.regionControls.sync();
     state.terrainControls.sync();
-    const towns = (state.world.settlements ?? []).map(place => ({ ...place, name: settlementDisplayName(state.world!, place.key, state.settings) }));
-    setText($('#map-metrics'), `${state.world.terrain.rivers.length} watercourses\n${towns.length} settlements`);
-    const preview = stageById.get(String(state.world.stats['v2.previewStage'] ?? ''));
-    $('#preview-close').hidden = !preview || !state.previewBase?.world;
+    const towns = world?.settlements?.map(place => ({ ...place, name: settlementDisplayName(world, place.key, state.settings) })) ?? [];
+    setText($('#map-metrics'), world ? `${world.terrain.rivers.length} watercourses\n${towns.length} settlements` : '');
     setText($('#towns-count'), String(towns.length));
     setHTML(
       $('#settlement-list'),
