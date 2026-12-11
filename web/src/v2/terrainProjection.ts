@@ -7,6 +7,7 @@ import { forCellsNearPolyline } from '../gen/core/field';
 import { vectorizeRegions } from '../../../rust/bridge/landuseNative';
 import { marchingSquares } from '../gen/terrain/contour';
 import { parseCaveTunnels } from '../gen/terrain/caveTunnels';
+import { seaMaskOf } from '../gen/terrain/hydrology';
 import { lakeShores, riverWidths } from '../ui/vectorWaterRender';
 import { lakeSample } from '../ui/lakeGeometry';
 import { waterRings } from '../../../rust/bridge/urbanGeography';
@@ -29,6 +30,54 @@ export function assertUrbanPhysicalCapability(world: World, backend: 'typescript
   }
 }
 const at = (x: number, y: number, n: number, width: number): number => Math.max(0, Math.min(n - 1, Math.floor((y / width) * n))) * n + Math.max(0, Math.min(n - 1, Math.floor((x / width) * n)));
+
+/** Use the retained drainage classification, or recover the same border connectivity from its input heights. */
+export function terrainSeaMask(data: TerrainData): { n: number; mask: Uint8Array } | undefined {
+  if (data.water) return { n: data.water.hydro.n, mask: data.water.hydro.sea };
+  const hydro = data.hydrology;
+  if (hydro?.seaMask) return { n: hydro.resolution, mask: hydro.seaMask };
+  if (data.caveMask.length) return undefined;
+  const n = hydro?.baseHeight ? hydro.resolution : data.resolution;
+  const height = hydro?.baseHeight ?? data.height;
+  return { n, mask: seaMaskOf({ w: n, h: n, cell: data.width / n, data: height }, 0, true) };
+}
+
+type DecorWaterGrid = { n: number; water: Uint8Array };
+const coastHeights = new WeakMap<TerrainData, { decor?: DecorWaterGrid; height: Float32Array; field: TerrainData['field'] }>();
+
+/** Use the original heights at sea and raise inland depressions above the coast's zero contour. */
+export function marineTerrain(data: TerrainData, decor?: DecorWaterGrid): TerrainData {
+  let corrected = coastHeights.get(data);
+  if (!corrected || corrected.decor !== decor) {
+    const marine = decor ? { n: decor.n, mask: decor.water } : terrainSeaMask(data);
+    if (!marine) return data;
+    const raise = (height: Float32Array, n: number): Float32Array => {
+      const column = Int32Array.from({ length: n }, (_, i) => Math.floor(((i + 0.5) * marine.n) / n));
+      let raised = height;
+      for (let y = 0; y < n; y++) {
+        const row = column[y] * marine.n;
+        for (let x = 0; x < n; x++) {
+          const i = y * n + x;
+          if (height[i] >= 1e-3 || marine.mask[row + column[x]] === 1) continue;
+          if (raised === height) raised = height.slice();
+          raised[i] = 1e-3;
+        }
+      }
+      return raised;
+    };
+    const height = raise(data.height, data.resolution);
+    const field = data.field;
+    const display = field && (field.data === data.height && field.n === data.resolution ? height : raise(field.data, field.n));
+    corrected = { decor, height, field: field && display && display !== field.data ? { ...field, data: display } : field };
+    coastHeights.set(data, corrected);
+  }
+  const { height, field } = corrected;
+  if (height === data.height && field === data.field) return data;
+  // The retained distance belongs to the original display coefficients.
+  const waterSurface = (field?.data ?? height) === (data.field?.data ?? data.height) ? data.waterSurface : undefined;
+  return { ...data, height, field, waterSurface };
+}
+
 /** Where a vector course that joins no river ends: its last vertex lies on the shore, on the land cell beside the
  * water as often as on the water, so the sea and the lakes are looked for in its 3 x 3 cells (sea first). */
 export function vectorMouth(vector: { hydro: { n: number; sea: ArrayLike<number> }; lake: ArrayLike<number> }, end: { x: number; y: number }, width: number): 'sea' | 'lake' | 'edge' {
@@ -149,7 +198,9 @@ export function projectEngineTerrain(data: TerrainData): V2TerrainLayer {
     filled = height.data.slice();
   const vector = data.water,
     hydro = data.hydrology,
-    cave = data.caveMask;
+    cave = data.caveMask,
+    marine = terrainSeaMask(data),
+    hn = vector?.hydro.n ?? hydro?.resolution ?? n;
   let seaCells = 0;
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
@@ -160,10 +211,8 @@ export function projectEngineTerrain(data: TerrainData): V2TerrainLayer {
         water[i] = 4;
         continue;
       }
-      const hn = vector?.hydro.n ?? hydro?.resolution ?? n,
-        hi = at(wx, wy, hn, width);
-      const seaMask = vector?.hydro.sea ?? hydro?.seaMask;
-      const isSea = seaMask ? !!seaMask[hi] : !cave.length && height.data[i] <= 0;
+      const hi = at(wx, wy, hn, width);
+      const isSea = marine && marine.mask[marine.n === hn ? hi : at(wx, wy, marine.n, width)];
       if (isSea) {
         water[i] = 1;
         sea[i] = 1;

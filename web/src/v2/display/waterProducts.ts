@@ -22,6 +22,7 @@ import { isFantasyStyle } from '../../../../rust/bridge/fantasyPainting';
 import { isResourceDiagnostic } from '../../render/displayDiagnostics';
 import { resourceOverlayBody } from '../resourceLayer';
 import { nativeCitiesOf } from '../nativeProducts';
+import { marineTerrain } from '../terrainProjection';
 import { MoatEnvelopes, moatEnvelopeKey } from '../../render/moatEnvelope';
 import { projectedRiverSegments } from './materialInputs';
 import type { DisplayParts, Water } from './contract';
@@ -88,10 +89,11 @@ export class WaterProducts implements Water {
     let svg = decor && visible && !materialWater ? decorWaterSvg(decor, ink ? r.palette.mapStyle : 'render3d', water.showLakes, colors) : '';
     const ownership = styleStack(r)?.passes.find(pass => pass.id === 'water')?.inputs;
     if (this.parts.ground.ownsMaterialGround && ownership?.sea && visible && t.globalMinHeight < 0 && !isUnderdarkBiome(this.map.world!.options.biome)) {
-      const outline = `M0,0H${t.width}V${t.width}H0Z${terrainLandClip(t)}`;
+      const coast = marineTerrain(t, decor?.raster);
+      const outline = `M0,0H${t.width}V${t.width}H0Z${terrainLandClip(coast)}`;
       if (r.ground.traits.paperMap && !ink) {
         const climate = climateOf(displayTerrainSettings(this.map.settings!, this.map.world!.mapSize));
-        svg += paintedSeaReplay(t, outline, ownership.ramp, climate);
+        svg += paintedSeaReplay(coast, outline, ownership.ramp, climate);
       } else {
         const sea = terrainStyle(ink ? r.palette.mapStyle : style, colors).palette.seaFill;
         svg += `<path class="water-sea" d="${outline}" fill="${sea}" fill-rule="evenodd"/>`;

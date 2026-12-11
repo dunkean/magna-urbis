@@ -51,7 +51,7 @@ Material cavernWater(LandSite site, Material base, WaterFresh w, vec4 sheet) {
     vec3 pigment = cavernWaterPigment(site.world, site.footprint, isSea ? max(-site.height, 0.0) : f.depth, cover);
     m.albedo = cavernWaterMix(m.albedo, pigment, cover);
   }
-  cavernSurface(m, site.height, isSea ? 0 : w.interior ? 1 : 2, cover, isSea ? 0.0 : freeze, isSea ? 0.0 : f.foam);
+  cavernSurface(m, w.interior ? w.lakeLevel : site.height, isSea ? 0 : w.interior ? 1 : 2, cover, isSea ? 0.0 : freeze, isSea ? 0.0 : f.foam);
   return m;
 }
 

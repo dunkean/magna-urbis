@@ -20,6 +20,7 @@ interface TerrainPrepInput {
   layer: ForestBeachLayer;
   lakes: LakeInput[];
   sea?: WaterSurface;
+  seaField?: TerrainData['field'];
   planning: { water: Uint8Array; n: number; width: number };
 }
 export interface TerrainPrepResult {
@@ -130,7 +131,7 @@ function inputs(terrain: PreparedLayer, width: number): TerrainPrepInput {
   const lakes: LakeInput[] = [];
   if (native?.water && hasLakeSurface(native.water.lakeField.values)) lakes.push({ field: native.water.lakeField.values, n: native.water.hydro.n, width, referenceWidth: width });
   if (native?.hydrology && hasLakeSurface(native.hydrology.waterField)) lakes.push({ field: native.hydrology.waterField, n: native.hydrology.resolution, width, referenceWidth: width });
-  return { layer, lakes, sea: native?.waterSurface, planning: { water: terrain.water, n: terrain.height.w, width } };
+  return { layer, lakes, sea: native?.waterSurface, seaField: field, planning: { water: terrain.water, n: terrain.height.w, width } };
 }
 const sameInput = (a: TerrainPrepInput, b: TerrainPrepInput): boolean =>
   a.layer.data === b.layer.data &&

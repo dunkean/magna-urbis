@@ -2,21 +2,97 @@ import type { World, Vec2, UrbanLayer } from '../gen/types';
 import { pointInRing } from '../gen/geo/poly';
 import { translateLand, translateBuildingScene } from '../render/translateTown';
 import type { RustTownSnapshot } from './rustUrban';
-import { setRoadPath } from './networkEdits';
-import { urbanStreetId, editableUrbanRoads } from './urbanRoadEditing';
+import { urbanStreetId } from './urbanRoadEditing';
+import type { V2Settings } from './contracts';
+import { acceptPlacementEdit, keepMovedSettlement } from './settlementAdd';
+
+const ROAD_PREFERENCE_KEY = 'magna-urbis-v2-roads-after-town-move';
+export type TownMoveRoadPreference = 'ask' | 'always-yes' | 'always-no';
+
+export function townMoveRoadPreference(): TownMoveRoadPreference {
+  try {
+    const stored = globalThis.localStorage?.getItem(ROAD_PREFERENCE_KEY);
+    if (stored === 'always-yes' || stored === 'always-no') return stored;
+  } catch {
+    /* Local preferences are optional. */
+  }
+  return 'ask';
+}
+
+export function setTownMoveRoadPreference(preference: TownMoveRoadPreference): void {
+  try {
+    globalThis.localStorage?.setItem(ROAD_PREFERENCE_KEY, preference);
+  } catch {
+    /* The current move still uses the selected action. */
+  }
+}
+
+export type TownMoveRoadChoice = { value?: 'yes' | 'no'; remember: boolean };
+
+export function clampTownPosition(point: Vec2, mapSize: number): Vec2 {
+  const max = mapSize - 0.01; // A saved custom place must be strictly inside the map.
+  return { x: Math.max(0, Math.min(max, point.x)), y: Math.max(0, Math.min(max, point.y)) };
+}
+
+/** Apply the new centres and translated city geometry before asking about regional roads. */
+export async function commitTownMoves(
+  source: World,
+  settings: V2Settings,
+  positions: ReadonlyMap<string, Vec2>,
+  actions: { apply(world: World): Promise<void>; askRoads(): Promise<TownMoveRoadChoice>; generate(action: 'roads'): Promise<boolean> },
+): Promise<void> {
+  let next = source;
+  for (const [key, center] of positions) next = moveTown(next, key, center);
+  if (next === source) return;
+
+  for (const town of source.settlements ?? []) {
+    const center = positions.get(town.key);
+    if (!center) continue;
+    const target = clampTownPosition(center, source.mapSize),
+      dx = target.x - town.center.x,
+      dy = target.y - town.center.y;
+    if (!dx && !dy) continue;
+    keepMovedSettlement(settings, town, target);
+    const local = settings.local[town.key];
+    if (local?.center) local.center = target;
+    const scope = settings.urban?.local?.[town.key];
+    for (const edits of [scope?.layout?.overrides?.quarters, scope?.parcels?.overrides?.parcels])
+      for (const edit of Object.values(edits ?? {})) {
+        if (edit.shape) edit.shape = translateLand(edit.shape, dx, dy);
+      }
+  }
+  const oldNames = new Map(source.names?.entries.map(name => [name.id, name.anchor]));
+  for (const name of next.names?.entries ?? []) {
+    const previous = oldNames.get(name.id),
+      edit = settings.naming?.labels?.[name.id];
+    if (edit?.anchor && previous && (previous.x !== name.anchor.x || previous.y !== name.anchor.y)) edit.anchor = { ...name.anchor };
+  }
+  await actions.apply(acceptPlacementEdit(next, settings, false));
+
+  if (!settings.runtime || settings.runtime.backend === 'typescript') return;
+  const preference = townMoveRoadPreference();
+  if (preference === 'always-no') return;
+  if (preference === 'ask') {
+    const { value, remember } = await actions.askRoads();
+    if (remember && value) setTownMoveRoadPreference(value === 'yes' ? 'always-yes' : 'always-no');
+    if (value !== 'yes') return;
+  }
+  await actions.generate('roads');
+}
 
 /** Direct translation of one city: terrain and all other cities remain shared. */
 export function moveTown(source: World, key: string, target: Vec2): World {
   const town = source.settlements?.find(s => s.key === key);
   if (!town || !Number.isFinite(target.x) || !Number.isFinite(target.y)) throw new Error('Invalid town position.');
-  const dx = Math.max(0, Math.min(source.mapSize, target.x)) - town.center.x,
-    dy = Math.max(0, Math.min(source.mapSize, target.y)) - town.center.y;
+  const center = clampTownPosition(target, source.mapSize),
+    dx = center.x - town.center.x,
+    dy = center.y - town.center.y;
   if (!dx && !dy) return source;
   const point = (p: Vec2) => ({ x: p.x + dx, y: p.y + dy });
   const urban = (u: UrbanLayer | undefined) => u && translateLand(u, dx, dy);
   const moved = {
     ...town,
-    center: point(town.center),
+    center,
     ...(town.core ? { core: point(town.core) } : {}),
     extent: translateLand(town.extent, dx, dy),
     urban: urban(town.main ? source.urban : town.urban),
@@ -47,14 +123,17 @@ export function moveTown(source: World, key: string, target: Vec2): World {
       };
     debug.v2RustCities = { ...cities, [key]: snapshot };
   }
-  const regional = debug.v2RustRegion as { placement?: { settlements?: { key: string; center: Vec2 }[] }; roads?: unknown } | undefined;
-  if (regional?.placement) debug.v2RustRegion = { ...regional, placement: { ...regional.placement, settlements: regional.placement.settlements?.map(s => (s.key === key ? { ...s, center: point(s.center) } : s)) } };
+  const regional = debug.v2RustRegion as { placement?: { settlements?: { key: string; center: Vec2 }[] } } | undefined;
+  if (regional?.placement) debug.v2RustRegion = { ...regional, placement: { ...regional.placement, settlements: regional.placement.settlements?.map(s => (s.key === key ? { ...s, center } : s)) } };
   const bridges = debug.v2TownBridges as Record<string, NonNullable<World['bridges']>> | undefined;
   if (bridges?.[key]) debug.v2TownBridges = { ...bridges, [key]: translateLand(bridges[key], dx, dy) };
-  let next: World = {
+  // The road editor rebuilds its graph when opened. Keep the existing regional paths until a roads run.
+  delete debug.v2UrbanRoadStamp;
+  const next: World = {
     ...source,
     debug,
     settlements: source.settlements!.map(s => (s.key === key ? moved : s)),
+    roads: source.roads?.map(road => (road.urban?.key === key ? translateLand(road, dx, dy) : road)),
     ...(town.main || key === 'main'
       ? {
           urban: moved.urban,
@@ -70,24 +149,6 @@ export function moveTown(source: World, key: string, target: Vec2): World {
       : {}),
     stats: { ...source.stats, 'v2.townMove': Number(source.stats['v2.townMove'] ?? 0) + 1 },
   };
-  // Reconnect only the ends attached to this town. Other road vertices stay fixed.
-  const output = regional?.roads as { segments?: { a: number; b: number }[]; junctions?: { site: string | null }[] } | undefined;
-  for (let i = 0; i < (source.roads?.length ?? 0); i++) {
-    const road = source.roads![i],
-      segment = output?.segments?.[i],
-      path = road.path;
-    if (road.urban) continue;
-    const attached = (end: 0 | 1) => (segment && output?.junctions ? output.junctions[end ? segment.b : segment.a]?.site === key : Math.hypot(path[end ? path.length - 1 : 0].x - town.center.x, path[end ? path.length - 1 : 0].y - town.center.y) <= Math.max(5, town.radius * 1.2));
-    const start = attached(0),
-      end = attached(1);
-    if (start || end)
-      next = setRoadPath(
-        next,
-        i,
-        path.map((p, j) => ((j === 0 && start) || (j === path.length - 1 && end) ? point(p) : p)),
-        { snap: 0.1 },
-      ).world;
-  }
   if (bridges) {
     const base = next.debug?.v2BaseBridges as NonNullable<World['bridges']> | undefined;
     next.bridges = [...(base ?? []), ...Object.values(next.debug!.v2TownBridges as typeof bridges).flat()];
@@ -96,10 +157,11 @@ export function moveTown(source: World, key: string, target: Vec2): World {
     const local = new Set(['quarter', 'street', 'square', 'church', 'castle', 'gate']);
     const prefix = `urban:${encodeURIComponent(key)}:`;
     next.names = {
-      ...(next.names ?? source.names),
-      entries: (next.names ?? source.names).entries.map(e => {
+      ...source.names,
+      entries: source.names.entries.map(e => {
         const own =
           e.id.startsWith(prefix) ||
+          e.id === `settlement:${key}` ||
           (e.reference?.key === key && e.reference.form === 'name') ||
           (['town', 'village', 'farm'].includes(e.kind) && Math.hypot(e.anchor.x - (town.core ?? town.center).x, e.anchor.y - (town.core ?? town.center).y) < 1) ||
           (local.has(e.kind) && pointInRing(town.extent, e.anchor));
@@ -107,6 +169,5 @@ export function moveTown(source: World, key: string, target: Vec2): World {
       }),
     };
   }
-  delete next.debug!.v2UrbanRoadStamp;
-  return editableUrbanRoads(next);
+  return next;
 }

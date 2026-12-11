@@ -64,7 +64,7 @@ export const waterBase: GroundModule = {
   name: 'waterBase',
   glsl: baseGlsl,
   requires: ['noise', 'land'],
-  inputs: [],
+  inputs: ['coast'],
   uniforms: ctx => {
     const water = waterRecipe(ctx);
     const { source, recipe } = ctx;

@@ -47,9 +47,10 @@ await page.addInitScript(() => {
 });
 const field = path => page.locator(`[data-setting-path="${path}"]`);
 const slider = path => page.locator(`[data-slider-path="${path}"]`);
+// Region stages live as themes of the Advanced relief popover; their sidebar rows stay hidden.
 async function open(stage) {
-  const title = page.locator(`#row-${stage} .stage-title`);
-  if ((await title.getAttribute('aria-expanded')) !== 'true') await title.click();
+  if (!(await page.locator('#relief-advanced').evaluate(el => el.matches(':popover-open')))) await page.locator('#relief-advanced-open').click();
+  await page.locator(`#relief-theme-${stage}`).scrollIntoViewIfNeeded();
 }
 async function job(selector, stage) {
   const before = await page.evaluate(() => ({ results: regionStagesCheck.results.length, progress: regionStagesCheck.progress.length }));
@@ -67,20 +68,23 @@ try {
   await page.waitForFunction(() => !!document.querySelector('[data-setting-path="terrain.erosionTuning.iterations"]')?.value, null, { timeout: 60000 });
   assert.equal(await page.locator('#terrain-extent-auto').count(), 0);
   assert.equal(await field('options.biome').isVisible(), false);
-  assert(await page.locator('.family-method').evaluate(el => el.compareDocumentPosition(document.querySelector('.family-general')) & Node.DOCUMENT_POSITION_FOLLOWING));
-  assert.equal(await page.locator('.climate-art').count(), 12);
+  // The shared general block (seed, width) leads the Region panel; the method follows it.
+  assert(await page.locator('#relief-shared').evaluate(el => el.compareDocumentPosition(document.querySelector('.family-method')) & Node.DOCUMENT_POSITION_FOLLOWING));
+  // Eleven climates and ten reliefs; the Underdark climate shows the cavern cell of the relief atlas.
+  assert.equal(await page.locator('.climate-art').count(), 11);
   assert.equal(await page.locator('.relief-art').count(), 11);
   await page.evaluate(async () => {
     for (const selector of ['.climate-art', '.relief-art']) {
       const image = new Image();
       image.src = getComputedStyle(document.querySelector(selector)).backgroundImage.match(/url\("?([^"\)]+)/)[1];
       await image.decode();
-      if (image.naturalWidth !== 1448 || image.naturalHeight !== 1086) throw new Error('Invalid icon atlas');
+      // Four columns by three rows of 128 px cells.
+      if (image.naturalWidth !== 512 || image.naturalHeight !== 384) throw new Error(`Invalid icon atlas ${image.naturalWidth}x${image.naturalHeight}`);
     }
   });
   await page.screenshot({ path: `${output}/01-region.png` });
   console.log('Region acceptance: general controls and icons passed');
-  report.checks.general = 'Method first; explicit width; climate-derived surface biome; 23 painted icons';
+  report.checks.general = 'General block then method; explicit width; climate-derived surface biome; 22 painted icons';
   await page.locator('#terrain-width').fill('4.2');
   await page.locator('#terrain-width').blur();
   assert.equal(await slider('extent').inputValue(), '4200');
@@ -118,7 +122,7 @@ try {
   await field('terrain.erosionTuning.iterations').blur();
   report.checks.defaults = 'Rust defaults, numeric edits, synchronized sliders and reset';
   console.log('Region acceptance: defaults and sliders passed');
-  const source = await job('#row-relief-source .stage-run', 'relief-source');
+  const source = await job('#relief-theme-relief-source .stage-run', 'relief-source');
   assert(source.progress.includes('pipeline:initialize:done'));
   for (const forbidden of ['pipeline:regional', 'pipeline:coasts', 'pipeline:hydrology', 'biome']) assert(!source.progress.includes(forbidden), forbidden);
   assert.equal(source.result.rivers, 0);
@@ -127,7 +131,7 @@ try {
   assert.equal(source.result.stats['v2.persisted'], 0);
   assert(source.result.stats['v2.terrainKey'].endsWith('|preview:relief-source'));
   await page.screenshot({ path: `${output}/03-source-output.png` });
-  const regional = await job('#row-relief-regional .stage-run', 'relief-regional');
+  const regional = await job('#relief-theme-relief-regional .stage-run', 'relief-regional');
   assert(regional.progress.includes('pipeline:regional:done'));
   assert(!regional.progress.includes('pipeline:regionalFinish'));
   assert(!regional.progress.includes('pipeline:hydrology'));
@@ -135,15 +139,18 @@ try {
   report.checks.source = source;
   report.checks.regional = regional;
   console.log('Region acceptance: stage stops passed');
-  const finished = await job('#family-region .family-run');
+  // The sidebar footer runs the selected family; Region has no in-panel run button.
+  const finished = await job('#generate-region');
   assert(finished.progress.includes('biome'));
   assert.equal(finished.result.stats['v2.previewStage'], undefined);
   assert(!finished.result.stats['v2.terrainKey'].includes('|preview:'));
   assert(finished.result.hasCover);
   report.checks.full = finished;
   console.log('Region acceptance: full generation passed');
-  const fullSubtitle = await page.locator('#map-subtitle').textContent();
-  await job('#row-relief-source .stage-run', 'relief-source');
+  await job('#relief-theme-relief-source .stage-run', 'relief-source');
+  // Close preview sits with the map editing tools, in the Map tab.
+  assert.equal(await page.locator('#preview-close').getAttribute('hidden'), null);
+  await page.locator('#family-tab-map').click();
   assert(await page.locator('#preview-close').isVisible());
   await page.locator('#export-open').click();
   await page.locator('#export-format').selectOption('project');
@@ -155,7 +162,7 @@ try {
   assert.equal(exported.world.stats['v2.previewStage'], undefined);
   const requestsBeforeClose = await page.evaluate(() => regionStagesCheck.requests.length);
   await page.locator('#preview-close').click();
-  await page.waitForFunction(text => document.querySelector('#map-subtitle').textContent === text, fullSubtitle);
+  await page.locator('#preview-close').waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => regionStagesCheck.requests.length), requestsBeforeClose);
   assert.equal(await page.locator('#preview-close').isVisible(), false);
   report.checks.preservedProject = 'Preview preserves the full project on export; closing restores it without generation';

@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeOptions } from '../src/gen/options';
 import { defaultHouseConfig } from '../../rust/bridge/houses';
-import { defaultLayoutConfig, defaultParcelConfig, normalizeLayoutConfig, normalizeParcelConfig } from '../../rust/bridge/urbanConfig';
-import { houseControlDefaults, scalarLeaves, urbanCatalogue, urbanControlFields } from '../src/v2/urbanControlSchema';
-import { urbanEffectiveValues, urbanInheritedValues, urbanScopeValues, writeUrbanControl } from '../src/v2/urbanControls';
+import { defaultLayoutConfig, defaultParcelConfig, normalizeLayoutConfig, normalizeParcelConfig, PROGRAMME_FUNCTIONS } from '../../rust/bridge/urbanConfig';
+import { houseControlDefaults, morphologyTemplate, scalarLeaves, urbanCatalogue, urbanControlFields, urbanSectionOrder, workshopControlDefaults } from '../src/v2/urbanControlSchema';
+import { localFields, urbanEffectiveValues, urbanInheritedValues, urbanScopeValues, writeUrbanControl } from '../src/v2/urbanControls';
+import { mountUrbanParameterForm, readSettingPath } from '../src/v2/parameterForm';
 import { resolveRustUrbanControls } from '../src/v2/rustUrban';
 import { translate } from '../src/v2/i18n';
 import type { V2Settings } from '../src/v2/contracts';
@@ -13,7 +14,145 @@ function settings(): V2Settings {
 }
 const global = { kind: 'global' } as const;
 
+// Minimal form DOM for the scalar renderer, so this test runs without a browser or DOM dependency.
+class FormElement extends EventTarget {
+  constructor(readonly tag: string) {
+    super();
+  }
+  readonly dataset: Record<string, string> = {};
+  readonly children: FormElement[] = [];
+  readonly classList = { add: (..._classes: string[]) => {} };
+  readonly attributes = new Map<string, string>();
+  parent?: FormElement;
+  className = '';
+  textContent = '';
+  type = '';
+  value = '';
+  hidden = false;
+  checked = false;
+  onclick?: (event: Event) => void;
+  append(...children: FormElement[]) {
+    this.children.push(...children);
+    for (const child of children) child.parent = this;
+  }
+  replaceChildren() {
+    this.children.length = 0;
+  }
+  querySelectorAll(selector: string): FormElement[] {
+    return this.children.flatMap(child => {
+      const matches = selector === '*' || (selector === '[data-setting-path]' && child.dataset.settingPath !== undefined) || selector === `.${child.className}`;
+      return [...(matches ? [child] : []), ...child.querySelectorAll(selector)];
+    });
+  }
+  querySelector(selector: string) {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+  closest(selector: string): FormElement | null {
+    return selector === this.tag ? this : (this.parent?.closest(selector) ?? null);
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
+  }
+  getAttribute(name: string) {
+    return this.attributes.get(name) ?? null;
+  }
+  removeAttribute(name: string) {
+    this.attributes.delete(name);
+  }
+}
+
 describe('V2 native city inspector parity and scoped persistence', () => {
+  it('renders every numeric field as a labeled value readout with its unit and keeps it in sync with edits', () => {
+    const root = new FormElement('div');
+    const scopes = [global, { kind: 'settlement', key: 'main' }, ...(['quarter', 'block', 'parcel', 'building'] as const).map(kind => ({ kind, key: 'main', id: '1' }))] as const;
+    vi.stubGlobal('document', { createElement: (tag: string) => new FormElement(tag), createTreeWalker: () => ({ nextNode: () => null }) });
+    vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+    vi.stubGlobal('HTMLElement', FormElement);
+    vi.stubGlobal('HTMLInputElement', FormElement);
+    vi.stubGlobal('HTMLSelectElement', class {});
+    try {
+      for (const scope of scopes) {
+        const fields = localFields(scope).filter(field => field.type === 'number' || field.type === 'boolean');
+        const config = settings();
+        const form = mountUrbanParameterForm(root as unknown as HTMLElement, fields, {
+          getValue: path => readSettingPath(urbanEffectiveValues(config, scope), path),
+          setValue: (path, value) => writeUrbanControl(config, scope, path, value),
+          isOverridden: path => readSettingPath(urbanScopeValues(config, scope), path) !== undefined,
+        });
+        const inputs = root.querySelectorAll('[data-setting-path]');
+        expect(inputs).toHaveLength(fields.length);
+        for (const [i, field] of fields.entries()) {
+          const input = inputs[i],
+            row = input.closest('label')!;
+          expect(input.getAttribute('aria-label'), field.path).toBeTruthy();
+          if (field.type === 'boolean') {
+            expect(input.type, field.path).toBe('checkbox');
+            continue;
+          }
+          expect(input.type, field.path).toBe('number');
+          expect(input.dataset.valueReadout, field.path).toBe('');
+          expect(row.querySelector('.parameter-unit')?.textContent, field.path).toBeTruthy();
+          if (field.min !== undefined && field.max !== undefined) expect(row.querySelector('.parameter-slider')?.type, field.path).toBe('range');
+        }
+        if (scope.kind === 'global') {
+          const density = inputs.find(input => input.dataset.settingPath === 'layout.density')!;
+          expect(density.value).toBe('1');
+          const slider = density.closest('label')!.querySelector('.parameter-slider')!;
+          slider.value = '2';
+          slider.dispatchEvent(new Event('input'));
+          form.sync();
+          expect(Number(density.value)).toBe(readSettingPath(resolveRustUrbanControls(config, 'main', config.options), 'layout.density'));
+          expect(density.value).not.toBe('1');
+          const stairs = inputs.find(input => input.dataset.settingPath === 'layout.allowStairs')!;
+          const reset = stairs.closest('label')!.querySelector('.urban-boolean-reset')!;
+          expect(stairs.checked).toBe(true);
+          expect(reset.hidden).toBe(true);
+          stairs.checked = false;
+          stairs.dispatchEvent(new Event('change'));
+          form.sync();
+          expect(resolveRustUrbanControls(config, 'main', config.options).layout.allowStairs).toBe(false);
+          expect(reset.hidden).toBe(false);
+          reset.onclick!(new Event('click', { cancelable: true }));
+          form.sync();
+          expect(stairs.checked).toBe(true);
+        }
+        form.dispose();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('maps every schema field to a known layout, parcel, or native house contract path', () => {
+    const layout = defaultLayoutConfig();
+    const contract = {
+      layout: { ...layout, params: morphologyTemplate('quarters'), siteArchetype: '', programme: { ...layout.programme, template: '', resources: '', lore: '', state: 'thriving', decay: null, functions: Object.fromEntries(PROGRAMME_FUNCTIONS.map(key => [key, 0])) } },
+      parcels: { ...defaultParcelConfig(), params: morphologyTemplate('parcels'), streetAlignedHomes: false, denserSmallholdings: false, plotEnclosure: null, fieldEnclosure: null, enclosureMaterial: '' },
+      houses: { culture: '', parcel_fit: true, floors: 1, typology: 'common', house_config: { ...defaultHouseConfig(), workshop: { ...workshopControlDefaults(), support: { kind: 'ground', material: null, height_m: [0, 0] } } } },
+    };
+    for (const field of urbanControlFields()) expect(readSettingPath(contract, field.path), field.path).not.toBeUndefined();
+    expect(localFields(global).map(field => field.path)).not.toContain('layout.gateVillages');
+  });
+  it('orders settlement-wide choices first and puts site-specific and exact model overrides later', () => {
+    expect(urbanSectionOrder.slice(0, 11)).toEqual(['layout', 'footprint', 'streets', 'parcels', 'growth', 'fortifications', 'programme', 'ports', 'placement', 'house', 'workshop']);
+    const fields = localFields(global),
+      paths = fields.map(field => field.path);
+    expect([...new Set(fields.map(field => field.section))]).toEqual(urbanSectionOrder.slice(0, 11));
+    for (const [earlier, later] of [
+      ['layout.settlementForm', 'layout.count'],
+      ['layout.footprint.family', 'layout.footprint.gapSize'],
+      ['layout.tissue', 'layout.roadMouths'],
+      ['parcels.operator', 'parcels.params.lotMergeChance'],
+      ['layout.fortification', 'layout.wallTowerSpacing'],
+      ['houses.house_config.recipe', 'houses.house_config.overrides.cladding'],
+    ])
+      expect(paths.indexOf(earlier), earlier).toBeLessThan(paths.indexOf(later));
+  });
+  it('writes project architecture where city generation reads it even with a settlement selected', () => {
+    const config = settings();
+    writeUrbanControl(config, { kind: 'settlement', key: 'east' }, 'architecture', 'detailed');
+    expect(config.urban?.architecture).toBe('detailed');
+    expect(config.urban?.local?.east?.architecture).toBeUndefined();
+  });
   it('uses the specialised form on the principal settlement while other places use their own forms', () => {
     const config = settings();
     writeUrbanControl(config, global, 'layout.settlementForm', 'garrison-fort');

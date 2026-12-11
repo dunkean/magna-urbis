@@ -63,9 +63,9 @@ when an output is missing or outdated, and pulses while that stage executes.
 ## Settlements
 | id | name | when | opt |
 | --- | --- | --- | --- |
-| settle-sites | Site placement and urban reserves | after relief | no |
-| settle-hierarchy | Place hierarchy | after sites | no |
-| settle-roads | Regional roads (cost fields, A*, bridges) | after sites | yes |
+| settle-sites | 1 · Towns: towns and cities (above the village class) placed first | after relief | no |
+| settle-roads | 2 · Roads between the towns (cost fields, A*, bridges), then to the smaller places | after sites | yes |
+| settle-hierarchy | 3 · Villages, hamlets and farms filled in around the towns (never moving them) and joined to the roads | after sites | no |
 
 ## Cities — city construction (all places or a selected subset)
 | id | name | when | opt |

@@ -1,7 +1,9 @@
 import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 const out = 'out/v2-editing';
+execFileSync(process.execPath, ['--import', './scripts/shaderModuleStubs.mjs', '--import', 'tsx', 'scripts/v2_editing_fixture.ts'], { windowsHide: true });
 const fixture = JSON.parse(await readFile(`${out}/fixture.json`, 'utf8'));
 const ring = (x, y, w, h) => [
   { x, y },
@@ -53,15 +55,17 @@ fixture.world.landuse = {
   reserve: [lot],
 };
 await writeFile(`${out}/town-fixture.json`, JSON.stringify(fixture));
-const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const browser = await launchV2Chrome({ gpu: false, freshProfile: true, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
 const page = await capturePage(browser),
   errors = [];
 page.on('pageerror', e => errors.push(e.message));
 try {
-  await page.goto('http://127.0.0.1:5174/v2.html?lang=fr');
+  await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174'}/v2.html?lang=fr`);
   await page.locator('#import-open').click();
   await page.locator('#project-file').setInputFiles(`${out}/town-fixture.json`);
-  await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false' && document.querySelector('#map-name').textContent === 'Editor fixture');
+  await page.locator('#import-dialog').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false');
+  await page.locator('#family-tab-settlements').click();
   const move = page.locator('#move-towns');
   await move.waitFor({ state: 'visible' });
   await move.click();
@@ -74,8 +78,11 @@ try {
   await page.mouse.down();
   await page.mouse.move(x + 80, y + 55, { steps: 8 });
   await page.mouse.up();
-  await page.waitForTimeout(900);
-  await page.keyboard.press('Escape');
+  await page.locator('#town-positions-apply').click();
+  const prompt = page.locator('#town-move-roads-dialog');
+  assert.equal(await prompt.getByRole('checkbox').isChecked(), false);
+  await prompt.locator('[data-choice="no"]').click();
+  await move.and(page.locator('[aria-pressed=false]')).waitFor({ state: 'visible' });
   await page.locator('#map-style').selectOption('topographic');
   await page.waitForTimeout(1800);
   await page.screenshot({ path: `${out}/topographic-town-moved.png` });
@@ -89,6 +96,7 @@ try {
   assert(city.center.x > 440 && city.center.y > 410, JSON.stringify(city.center));
   assert(saved.world.urban.buildings[0].poly[0].x > 400);
   assert(saved.world.urban.buildings[0].poly[0].y > 380);
+  assert.deepEqual(saved.world.roads.find(road => !road.urban).path, fixture.world.roads[0].path);
   assert.equal(saved.world.landuse.areas[1].kind, 'forest');
   assert.equal(saved.settings.appearance.composition.landuse.rural, 'outlines');
   assert.deepEqual(errors, []);

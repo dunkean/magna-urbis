@@ -161,7 +161,7 @@ float mCoastCells(vec2 world) {
 }
 
 // @input lake
-// source.rs: lake shore field and distance, two floats per texel.
+// Lake shore control, distance, level in metres and the level's interpolation weight.
 uniform highp sampler2D uLake;
 uniform vec4 uLakeRect;
 uniform bool uHasLake;
@@ -170,10 +170,10 @@ bool mHasLake() {
   return uHasLake;
 }
 
-vec2 mLake(vec2 world) {
+vec4 mLake(vec2 world) {
   ivec4 c;
   vec2 f = bilinearAt(world, uLakeRect, textureSize(uLake, 0).x, c);
-  return bilinearMix4(texelFetch(uLake, c.xy, 0), texelFetch(uLake, c.zy, 0), texelFetch(uLake, c.xw, 0), texelFetch(uLake, c.zw, 0), f).xy;
+  return bilinearMix4(texelFetch(uLake, c.xy, 0), texelFetch(uLake, c.zy, 0), texelFetch(uLake, c.xw, 0), texelFetch(uLake, c.zw, 0), f);
 }
 
 // @input lakeCoverage

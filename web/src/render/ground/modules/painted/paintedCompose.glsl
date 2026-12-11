@@ -29,7 +29,7 @@ Material paintedCompose(vec2 at, float fp, LandSite s, Material m, WaterFresh w,
     vec3 wash = sea || f.wet > 0.0 ? paintWaterWash(at, sea ? coast : f.bank, sea ? uPaintShape.z : uPaintedWash_freshShelf, fp) : vec3(0.0);
     if (!sea) {
       if (f.wet > 0.0) m.albedo = mix(m.albedo, wash, f.wet);
-      waterSurface(m, s.height, w.interior ? 1 : 2, f.wet, freeze, f.foam, vec2(0.0));
+      waterSurface(m, w.interior ? w.lakeLevel : s.height, w.interior ? 1 : 2, f.wet, freeze, f.foam, vec2(0.0));
       continue;
     }
     if (coast >= fp) {

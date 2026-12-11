@@ -25,9 +25,8 @@ export function stickySelection(token: string, selecting: boolean): boolean {
   return selecting && (token === 'busy' || token === 'family' || token === 'selection');
 }
 
-/** One place for activation, one contextual dock. Existing tools keep ownership of their edits. `canSelect`: "Select on
- * map" is offered (it picks in a tilted view too, where the editors are not). */
-export function mountEditingTools(api: { canEdit(): boolean; canSelect(): boolean; canEditNetwork(): boolean; networkHint(): string; roadSession?(): boolean; finishRoads?(): Promise<boolean>; cancelRoads?(): Promise<boolean> }): { sync(): void } {
+/** One place for activation, one contextual dock. Existing tools keep ownership of their edits. */
+export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): boolean; canEditNetwork(): boolean; networkHint(): string; roadSession?(): boolean; finishRoads?(): Promise<boolean>; cancelRoads?(): Promise<boolean> }): { sync(): void } {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
   const dock = $('#editor-dock'),
     inspect = $<HTMLInputElement>('#inspect-mode'),
@@ -48,9 +47,9 @@ export function mountEditingTools(api: { canEdit(): boolean; canSelect(): boolea
   setText(cancelPlacement, 'Cancel');
   if (handheldDevice()) document.querySelector('.map-area')?.append(cancelPlacement);
   function sync(): void {
-    const available = api.canEdit(),
-      selectable = api.canSelect();
-    for (const selector of ['#labels-open', '#move-towns', '#add-settlement']) document.querySelectorAll<HTMLButtonElement | HTMLInputElement>(selector).forEach(control => (control.disabled = !available));
+    const selectable = api.canSelect();
+    $<HTMLButtonElement>('#labels-open').disabled = !api.canEditLabels();
+    $<HTMLButtonElement>('#add-settlement').disabled = !selectable;
     document.querySelectorAll<HTMLButtonElement>('#rivers-open, [data-network-quick]').forEach(control => {
       control.disabled = !api.canEditNetwork();
       control.title = translate(api.networkHint());
@@ -113,7 +112,7 @@ export function mountEditingTools(api: { canEdit(): boolean; canSelect(): boolea
   };
   selectTool.onclick = () => inspect.click();
   $('#labels-open').onclick = () => {
-    if (!api.canEdit()) return;
+    if (!api.canEditLabels()) return;
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: mode === 'labels' ? 'navigate' : 'labels' }));
   };
   window.addEventListener('v2-edit-mode', event => {

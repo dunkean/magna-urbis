@@ -19,6 +19,8 @@ use super::reserve::{gate_masses, release_gate_reserve};
 /// reserve (`release_gate_reserve`) and the slot its street cut through the curtain body is the
 /// curtain's again.
 pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
+    // A bridge cut off at a wall leads nowhere: it goes first, so its gate is judged without it.
+    super::crossings::drop_cut_off(&mut layout.streets, &layout.enclosures);
     let old_masses = gate_masses(layout);
     // Street segments on a grid, for the walks outside the gates.
     const CELL: f64 = 16.0;

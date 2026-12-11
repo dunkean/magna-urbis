@@ -104,7 +104,7 @@ function* byteMipLevels(rgba: Uint8Array, size: number): Generator<Uint8Array | 
 /** Module formats plus the exact-byte integer formats of the Rust byte grids. */
 type Format = GroundTextureData['format'] | 'r8ui' | 'rgba8ui';
 
-const GRID_FORMAT = { height: 'r32f', cave: 'r8ui', shore: 'rg32f', coast: 'r32f', lake: 'rg32f', lakeCoverage: 'r8ui', forest: 'rgba8ui', bank: 'rgba8ui', occupation: 'rgba8ui', landDetail: 'rgba8ui', beach: 'r8ui' } satisfies Record<GroundInput, Format>;
+const GRID_FORMAT = { height: 'r32f', cave: 'r8ui', shore: 'rg32f', coast: 'r32f', lake: 'rgba32f', lakeCoverage: 'r8ui', forest: 'rgba8ui', bank: 'rgba8ui', occupation: 'rgba8ui', landDetail: 'rgba8ui', beach: 'r8ui' } satisfies Record<GroundInput, Format>;
 const ALL_INPUTS = Object.keys(GRID_FORMAT) as GroundInput[];
 const GEOMETRY_GRIDS = ['height', 'cave', 'shore', 'coast', 'lake', 'lakeCoverage'] as const;
 const LAND_GRIDS = ['forest', 'bank', 'occupation', 'landDetail', 'beach'] as const;

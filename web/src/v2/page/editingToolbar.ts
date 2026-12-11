@@ -35,7 +35,7 @@ export function mountEditingToolbar(state: PageState): void {
   // A road session is finished (one rebuild of the affected towns) or cancelled from the bar's Finish and Close.
   state.editingTools = mountEditingTools({
     canSelect,
-    canEdit: () => canSelect() && atTopView(state),
+    canEditLabels: () => canSelect() && atTopView(state),
     canEditNetwork: () => !!state.world && !state.busy && atTopView(state),
     networkHint: () => (!atTopView(state) ? 'Return to the 2D view to edit roads or rivers.' : state.previewBase ? 'Open the editable map and leave the terrain preview.' : ''),
     roadSession: () => state.roadEditor.active() || state.roadEditor.pending(),
@@ -44,8 +44,7 @@ export function mountEditingToolbar(state: PageState): void {
   });
 }
 
-/** The editors work on the top view of the map, not while the camera is tilted or turned (their overlays use the 2D
- * mapping). "Select on map" picks in a tilted view as well (worldPicking.ts). */
+/** The network, contour and label editors use the flat map. Settlement controls and map selection use camera picking. */
 export function atTopView(state: PageState): boolean {
   return !isTilted(state.client.viewer.getView());
 }

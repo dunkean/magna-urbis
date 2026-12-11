@@ -1,6 +1,7 @@
 import type { V2Settings } from './contracts';
 import type { World } from '../gen/types';
-import { POPULATION_CLASSES, regionalPopulation, automaticPlaceLimit, automaticIsolatedLimit, type RegionalDemography, type PopulationClass } from './regionalPopulation';
+import { POPULATION_CLASSES, classOfPopulation, regionalPopulation, automaticPlaceLimit, automaticIsolatedLimit, type RegionalDemography, type PopulationClass } from './regionalPopulation';
+import { rerollSeed } from '../../../rust/bridge/generationSeed';
 import { onLanguageChange, registerMessages, setText, translate } from './i18n';
 import './settlementPopulationPanel.css';
 import { activitySitesOf } from './activitySites';
@@ -34,7 +35,10 @@ registerMessages(
       'Manual list active. Editing these controls returns to regional distribution.': 'Liste manuelle active. Modifier ces réglages réactive la répartition régionale.',
       'Non-residential sites: mills, workshops, shrines… Inhabited farms are counted above. Placement depends on suitable terrain and resources.':
         'Sites sans résidents : moulins, ateliers, sanctuaires… Les fermes habitées sont comptées au-dessus. L’implantation dépend des terrains et ressources disponibles.',
-      'Placed: {places} settlements · {population} inhabitants · {isolated} isolated sites': 'Implantés : {places} lieux · {population} habitants · {isolated} sites isolés',
+      'Placed: {places} settlements ({classes}) · {population} inhabitants · {isolated} isolated sites': 'Implantés : {places} lieux ({classes}) · {population} habitants · {isolated} sites isolés',
+      'avg. {population} inh.': 'moy. {population} hab.',
+      'Reroll the places': 'Relancer les lieux',
+      'Draw the places again with the next seed: same counts and population rules, new sizes and sites.': 'Tirer de nouveau les lieux avec la graine suivante : mêmes effectifs et règles de population, nouvelles tailles et nouveaux sites.',
       'Sizes are drawn first, from the largest place down to one household: at most {places} automatic places and {isolated} isolated sites on this map. Suggested settlements stay at or below 20,000 inhabitants; a manual population or density can exceed this size and exact counts override the number of places.':
         'Les tailles sont tirées d’abord, du plus grand lieu jusqu’au foyer isolé : au plus {places} lieux automatiques et {isolated} sites isolés sur cette carte. Les lieux proposés restent à 20 000 habitants maximum ; une population ou densité manuelle peut dépasser cette taille et des effectifs imposés remplacent le nombre de lieux.',
     }).map(([en, fr]) => [en, { en, fr }]),
@@ -43,11 +47,13 @@ registerMessages(
 // The button reads "None"; its own key keeps the French form for places.
 registerMessages({ 'No settlements': { en: 'None', fr: 'Aucun' } });
 
+const CLASS_TITLES = ['Cities', 'Towns', 'Villages', 'Hamlets', 'Farmsteads'];
+
 export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSettings(): V2Settings; getWorld(): World | undefined; changed(): void; syncForms(): void }) {
   const root = document.createElement('section');
   root.className = 'regional-population';
   host.append(root);
-  const controls: { key: keyof RegionalDemography | PopulationClass; input: HTMLInputElement; reset: HTMLButtonElement; row: HTMLElement; count: boolean }[] = [];
+  const controls: { key: keyof RegionalDemography | PopulationClass; input: HTMLInputElement; reset: HTMLButtonElement; row: HTMLElement; count: boolean; mean?: HTMLElement }[] = [];
   const hint = document.createElement('p');
   hint.className = 'hint';
   setText(hint, 'The places make the population: adding or removing a place changes it. Changing population or density resizes the places without changing their number. Editing a count fixes only that class; ↶ restores its automatic count. Even harsh regions keep a few places.');
@@ -73,6 +79,12 @@ export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSett
     const caption = document.createElement('span');
     setText(caption, title);
     label.append(caption);
+    // A class card shows the mean size of the places it counts.
+    const mean = count ? document.createElement('small') : undefined;
+    if (mean) {
+      mean.className = 'regional-class-mean';
+      label.append(mean);
+    }
     const input = document.createElement('input');
     input.type = 'number';
     input.id = `region-${key}`;
@@ -109,7 +121,7 @@ export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSett
       input.setCustomValidity('');
       if ((key === 'population' || key === 'density') && input.value !== '' && input.validity.valid) update(key, Number(input.value), false);
     };
-    controls.push({ key, input, reset, row, count });
+    controls.push({ key, input, reset, row, count, mean });
     return input;
   }
   field('Global density', 'density', 10000, 'any');
@@ -131,7 +143,7 @@ export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSett
   countHost.className = 'regional-counts';
   root.append(countHost);
   POPULATION_CLASSES.forEach((id, i) => {
-    field(['Cities', 'Towns', 'Villages', 'Hamlets', 'Farmsteads'][i], id, 1000, '1', true, i);
+    field(CLASS_TITLES[i], id, 1000, '1', true, i);
     countHost.append(root.lastElementChild!);
   });
   field('Isolated buildings', 'isolatedCount', 1000, '1', false, 5);
@@ -167,6 +179,13 @@ export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSett
   clearAll.dataset.regionalList = 'none';
   const resetAll = listAction('Follow the environment', 'Clear the chosen counts, population and density: the places follow the map size, biome and culture again.', followEnvironmentPopulation);
   resetAll.dataset.regionalList = 'environment';
+  // The sites stage's reroll: the next placement seed (and the default city seeds drawn with it); the generation reads it.
+  const reroll = listAction('Reroll the places', 'Draw the places again with the next seed: same counts and population rules, new sizes and sites.', s => {
+    s.options.seed = rerollSeed(s.options.seed, ['settle-sites', 'city/*/default']);
+    const seed = document.querySelector<HTMLInputElement>('#seed');
+    if (seed) seed.value = s.options.seed;
+  });
+  reroll.dataset.regionalList = 'reroll';
   const help = document.createElement('details');
   help.className = 'regional-population-help';
   const limitsHint = document.createElement('p');
@@ -185,7 +204,8 @@ export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSett
       .replace('{places}', String(automaticPlaceLimit(plan.areaKm2, plan.recommendedPopulation)))
       .replace('{isolated}', String(automaticIsolatedLimit(plan.areaKm2)));
     for (const control of controls) {
-      const { key, input, reset, row, count } = control;
+      const { key, input, reset, row, count, mean } = control;
+      if (mean) mean.textContent = translate('avg. {population} inh.').replace('{population}', String(plan.meanSizes[key as PopulationClass]));
       const own = count ? (d.counts?.[key as PopulationClass] ?? s.region?.placement?.counts?.[key]) : (d as Record<string, unknown>)[key];
       const value = count ? plan.counts[key as PopulationClass] : plan[key as 'population' | 'density' | 'isolatedDensity' | 'isolatedCount'];
       if (document.activeElement !== input || input.value === '') input.value = String(typeof value === 'number' ? (key === 'density' ? Number(value.toPrecision(4)) : value) : 0);
@@ -206,11 +226,18 @@ export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSett
               .replace('{population}', String(Math.max(0, ...plan.places.map(p => p.population))));
     const world = api.getWorld();
     placed.hidden = !world?.settlements;
-    if (world?.settlements)
-      placed.textContent = translate('Placed: {places} settlements · {population} inhabitants · {isolated} isolated sites')
+    if (world?.settlements) {
+      // The placed places, classed as the inputs above count them (by size).
+      const classes = POPULATION_CLASSES.map((id, i) => [CLASS_TITLES[i], world.settlements!.filter(p => classOfPopulation(p.population) === id).length] as const)
+        .filter(([, n]) => n)
+        .map(([title, n]) => `${translate(title)} ${n}`)
+        .join(', ');
+      placed.textContent = translate('Placed: {places} settlements ({classes}) · {population} inhabitants · {isolated} isolated sites')
         .replace('{places}', String(world.settlements.length))
+        .replace('{classes}', classes)
         .replace('{population}', String(world.settlements.reduce((n, p) => n + p.population, 0)))
         .replace('{isolated}', String(activitySitesOf(world).length + isolatedPlacesOf(world).length));
+    }
   }
   onLanguageChange(sync);
   sync();

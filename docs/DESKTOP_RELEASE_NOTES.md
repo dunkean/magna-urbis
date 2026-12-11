@@ -1,6 +1,20 @@
 ## Alpha 0.3.18
 
+- Region generation runs in three visible steps: towns, the roads between them, then villages and hamlets joined to that network. Add settlement leads the Places tab, and the Cities tab offers All cities or Selected city with a whole-city reroll.
+
+- The Settlements panel shows the mean population of each category, counts manually placed settlements in their category, and can reroll the places with the next seed. The biome shapes the mix of hamlets, villages and towns, and archipelago islands share settlements according to their land.
+
+- Procedural mountains taper to the shore instead of standing in the sea, and ordinary mountain slopes are gentler.
+
+- Bridges and street stubs cut off by a town wall are removed, and a street cut by a wall without a gate stops short on both sides. More forts stand on nearby high ground.
+
+- Advanced city settings put the largest changes first, show values and units alongside sliders, and use checkboxes for on/off options. The project architecture selector applies to city generation after settlements are placed.
+
+- Inland lakes below sea level keep their freshwater shoreline and surface height, including on parchment and painted maps. Coastal water follows the detailed shoreline.
+
 - Full generation uses the biome chosen in the Relief tab, and Reroll relief generates a new terrain variation in that biome.
+
+- Place and move settlements in 2D and 3D, even after cities are built. Moving a settlement keeps its buildings. The Rust engine offers to regenerate regional roads, with a choice you can save in Settings.
 
 - City actions work on the settlements and roads already placed when Settlements or Roads settings changed without a rerun; those stages stay marked as pending.
 

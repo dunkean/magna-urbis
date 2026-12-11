@@ -9,7 +9,7 @@ import { defaultParcelConfig } from '../../../rust/bridge/urbanConfig';
 import type { CatalogueBundle, HouseConfig } from '../../../rust/bridge/housesContract';
 import type { Options } from '../gen/types';
 import { bindTree, registerMessages, setDynamicText, setText, translate, getLanguage, onLanguageChange } from './i18n';
-import { mountParameterForm, readSettingPath, writeSettingPath, type ParameterForm } from './parameterForm';
+import { mountUrbanParameterForm, readSettingPath, writeSettingPath, type ParameterForm } from './parameterForm';
 import {
   houseControlDefaults,
   workshopControlDefaults,
@@ -21,6 +21,7 @@ import {
   urbanFieldNames,
   urbanName,
   urbanSectionNames,
+  urbanSectionOrder,
   URBAN_ZONES,
   ROOF_SYSTEM_NAMES,
   catalogueIdName,
@@ -41,6 +42,7 @@ import { housePackLabel, houseMaterialLabel, houseModelLabel } from './houseCata
 
 const architectureNames: Record<CityArchitecture, string> = { silhouette: 'City volumes', compact: 'Compact plans (houses generator)', detailed: 'Detailed houses (houses generator)' };
 const houseCatalogues = new Map<string, Promise<CatalogueBundle>>();
+const projectScope = { kind: 'global' } as const;
 
 export type UrbanControlScope =
   | { kind: 'global' }
@@ -235,6 +237,8 @@ function prune(value: Record<string, unknown>): void {
 /** Arrays are native atomic ranges. A single endpoint edit copies its effective other endpoint;
  * it never sends a sparse array or silently changes a cultural range to [0, value]. */
 export function writeUrbanControl(settings: V2Settings, scope: UrbanControlScope, path: string, value: unknown): void {
+  // The city and activity generators both read architecture from the project recipe.
+  if (path === 'architecture') scope = projectScope;
   resetUrbanChildren(settings, scope, path);
   const root = urbanScopeValues(settings, scope, true),
     inherited = urbanInheritedValues(settings, scope);
@@ -370,6 +374,9 @@ const textMessages: Record<string, string> = {
   'At least three finite vertices per ring are required.': 'Chaque anneau requiert au moins trois sommets finis.',
   'Generate through': 'Générer jusqu’à',
   Architecture: 'Architecture',
+  'Project architecture': 'Architecture du projet',
+  'Generation options': 'Options de génération',
+  'Parcel operator': 'Opérateur parcellaire',
   'City volumes': 'Volumes de la ville',
   'Compact plans (houses generator)': 'Plans compacts (générateur houses)',
   'Detailed houses (houses generator)': 'Maisons détaillées (générateur houses)',
@@ -512,7 +519,9 @@ export function localFields(scope: UrbanControlScope): UrbanParameterField[] {
       { ...urbanField('floors', null, 'building'), path: 'overrides.floors', min: 1, max: 40 },
       ...houseFields('', ['recipe', 'overrides.roof', 'overrides.floors']),
     ];
-  return urbanControlFields();
+  // The numeric intensity is always resolved in V2 and shadows the legacy switch in Rust.
+  // Keep the legacy key in the recipe catalogue for existing city codes.
+  return urbanControlFields().filter(field => field.path !== 'layout.gateVillages');
 }
 
 /** Native urban controls at world, settlement, quarter, lot and individual-house levels.
@@ -525,6 +534,16 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
     effects: (() => void)[] = [];
   const fields = localFields(scope),
     global = scope.kind === 'global' || scope.kind === 'settlement';
+  if (scope.kind === 'global')
+    fields.unshift({
+      path: 'architecture',
+      section: 'placement',
+      label: 'Project architecture',
+      help: urbanParameterHelp.architecture,
+      helpDisplay: 'tooltip',
+      type: 'select',
+      options: CITY_ARCHITECTURES.map(value => ({ value, label: architectureNames[value] })),
+    });
   const scopeId = scope.kind === 'global' ? 'global' : `${scope.kind}-${scope.key}-${'id' in scope ? scope.id : ''}`.replace(/[^a-z0-9-]/gi, '-');
   const scopes = (): UrbanControlScope[] => {
     const keys = scope.kind === 'global' ? parts?.targets?.() : undefined;
@@ -562,7 +581,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
     return resolved ? { value: resolved, label: urbanChoiceNames[resolved]?.[0] ?? urbanCatalogue.presets[resolved]?.label ?? urbanCatalogue.cultures[resolved]?.label ?? resolved } : undefined;
   }
   const isMixed = (path: string) => {
-    if (values.length < 2) return false;
+    if (path === 'architecture' || values.length < 2) return false;
     const targets = scopes();
     const key = (value: Record<string, unknown>, i: number) => {
       const raw = readSettingPath(value, path);
@@ -571,9 +590,10 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
     const first = key(values[0], 0);
     return values.some((value, i) => i > 0 && key(value, i) !== first);
   };
-  const effective = (path: string) => (isMixed(path) ? undefined : readSettingPath(values[0], path));
+  const effective = (path: string) => (path === 'architecture' ? cityArchitectureOf(getSettings().urban?.architecture) : isMixed(path) ? undefined : readSettingPath(values[0], path));
+  const isOverridden = (path: string) => scopes().some(target => readSettingPath(urbanScopeValues(getSettings(), target), path) !== undefined);
   const set = (path: string, value: unknown) => {
-    for (const target of scopes()) {
+    for (const target of path === 'architecture' ? [projectScope] : scopes()) {
       const baseline = readSettingPath(urbanInheritedValues(getSettings(), target), path);
       writeUrbanControl(getSettings(), target, path, JSON.stringify(value) === JSON.stringify(baseline) ? undefined : value);
     }
@@ -600,22 +620,6 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
       changed();
       sync();
     }).className = 'quiet small urban-reset';
-    if (global) {
-      const stageRoot = document.createElement('div');
-      root.append(stageRoot);
-      forms.push(
-        mountParameterForm(
-          stageRoot,
-          [
-            { path: 'through', label: 'Generate through', help: urbanParameterHelp.through, helpDisplay: 'tooltip', type: 'select', options: ['layout', 'parcels', 'programme', 'buildings'].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) })) },
-            ...(scope.kind === 'global'
-              ? [{ path: 'architecture', label: 'Architecture', help: urbanParameterHelp.architecture, helpDisplay: 'tooltip' as const, type: 'select' as const, options: CITY_ARCHITECTURES.map(value => ({ value, label: architectureNames[value] })) }]
-              : []),
-          ],
-          { getValue: effective, isMixed, setValue: set, disabled: parts?.disabled },
-        ),
-      );
-    }
   }
   let modelEnabled: HTMLInputElement | undefined,
     loadedCatalogue: CatalogueBundle | undefined,
@@ -623,11 +627,11 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
   effects.push(() => {
     if (loadedCatalogue) populateCatalogue(loadedCatalogue);
   });
-  for (const [key, names] of Object.entries(urbanSectionNames)) {
+  for (const key of urbanSectionOrder) {
     if (parts?.sections && !parts.sections.includes(key)) continue;
     const members = fields.filter(f => f.section === key);
     if (!members.length) continue;
-    const details = section(root, names[0]);
+    const details = section(root, urbanSectionNames[key][0]);
     details.dataset.section = key;
     if (key === 'house' && global) {
       const label = document.createElement('label');
@@ -684,7 +688,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
             },
           });
       }
-      const next = { ...field, placeholder: field.placeholder ?? (field.type === 'number' ? 'From culture' : undefined), emptyLabel: 'From culture', id: `urban-${scopeId}-${field.path.replace(/[^a-z0-9]/gi, '-')}` };
+      const next = { ...field, placeholder: field.placeholder ?? (field.type === 'number' ? 'Auto' : undefined), emptyLabel: 'From culture', id: `urban-${scopeId}-${field.path.replace(/[^a-z0-9]/gi, '-')}` };
       if (field.path.endsWith('.resources') || field.path.endsWith('.lore')) {
         next.toInput = value => (Array.isArray(value) ? value.join(', ') : value);
         next.fromInput = value =>
@@ -697,9 +701,10 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
       if (!global && (field.path === 'buildingCulture' || (field.path === 'culture' && scope.kind !== 'quarter'))) next.options = field.options?.filter(o => o.value !== 'site');
       return next;
     });
-    const form = mountParameterForm(body, decorated, {
+    const form = mountUrbanParameterForm(body, decorated, {
       getValue: effective,
       isMixed,
+      isOverridden,
       automaticChoice: resolvedChoice,
       setValue: set,
       choices: path =>
@@ -728,6 +733,18 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
     }
     if (extra('mixtures')) mountHouseMixtures();
     if (extra('archetypes')) mountSiteArchetypes();
+    if (extra('header') && !parts?.hideReset) {
+      const options = section(root, 'Generation options');
+      const body = document.createElement('div');
+      options.append(body);
+      forms.push(
+        mountUrbanParameterForm(
+          body,
+          [{ path: 'through', label: 'Generate through', help: urbanParameterHelp.through, helpDisplay: 'tooltip', type: 'select', options: ['layout', 'parcels', 'programme', 'buildings'].map(value => ({ value, label: value[0].toUpperCase() + value.slice(1) })) }],
+          { getValue: effective, isMixed, setValue: set, disabled: parts?.disabled },
+        ),
+      );
+    }
   }
   if (scope.kind === 'parcel')
     effects.push(() => {
@@ -755,7 +772,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
       const fields = ['culture', 'tissue', 'recipe'].map(key => urbanField(`layout.phaseOverrides.${zone}.${key}`, key === 'tissue' ? 'culture' : '', 'growth'));
       fields.push({ ...urbanField(`parcels.zoneOperators.${zone}`, 'culture', 'parcels'), label: 'Parcel operator', type: 'select', options: urbanControlFields().find(f => f.path === 'parcels.operator')!.options });
       forms.push(
-        mountParameterForm(
+        mountUrbanParameterForm(
           body,
           fields.map(f => ({ ...f, emptyLabel: 'Automatic', id: `urban-${scopeId}-${f.path.replaceAll('.', '-')}` })),
           { getValue: path => effective(path) ?? effective(path.startsWith('parcels.') ? 'parcels.operator' : `layout.${path.split('.').at(-1)}`), isMixed, automaticChoice: resolvedChoice, setValue: set },
@@ -850,7 +867,8 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
     box.append(list);
     const id = document.createElement('input');
     id.placeholder = translate('Settlement identifier');
-    id.setAttribute('aria-label', 'Settlement identifier');
+    id.setAttribute('aria-label', id.placeholder);
+    id.setAttribute('data-i18n-aria-label', 'Settlement identifier');
     box.append(id);
     id.title = translate(urbanParameterHelp.settlementIdentifier);
     id.setAttribute('data-i18n-title', urbanParameterHelp.settlementIdentifier);
@@ -864,11 +882,16 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
   function mountCatalogue(): void {
     // Local scopes only read the catalogue to name the house types and roofs of one building.
     const box = global ? section(root, 'Building templates and materials') : root;
-    if (global) message(box, 'Culture selects suitable building templates and materials automatically. Override them below only for a specific architecture.');
+    if (global) {
+      root.querySelector(':scope > [data-section=house]')?.before(box);
+      message(box, 'Culture selects suitable building templates and materials automatically. Override them below only for a specific architecture.');
+    }
     const status = message(box, 'Loading building choices…');
-    const load = button(box, 'Retry loading building choices', () => {
+    status.hidden = true;
+    const load = button(box, 'Load native architecture catalogue', () => {
       load.disabled = true;
       root.setAttribute('aria-busy', 'true');
+      status.hidden = false;
       setText(status, 'Loading building choices…');
       load.hidden = true;
       const settings = getSettings(),
@@ -893,6 +916,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
         .catch(error => {
           if (alive) {
             load.hidden = false;
+            setText(load, 'Retry loading building choices');
             setDynamicText(status, () => translate('Catalogue unavailable: {error}').replace('{error}', String(error)));
           }
         })

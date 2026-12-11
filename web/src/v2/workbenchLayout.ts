@@ -171,13 +171,12 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
     header.append(index.nav);
     advanced.panel.addEventListener('toggle', index.sync);
   }
-  // Selection belongs to the list on the right, not to a second scope panel on the left.
-  cities.querySelector('.family-city-scope')?.remove();
+  // The Cities tab keeps its one scope choice (All cities / Selected city); the place itself is picked in the list on the right.
   cities.querySelector('.family-place')?.remove();
-  // Editing tools and contextual inspectors share the left column.
+  // Editing tools and contextual inspectors share the left column; Add settlement leads it, usable before any placement.
   const moveTools = document.createElement('div');
   moveTools.className = 'settlement-position-tools';
-  general.append(moveTools);
+  general.prepend(moveTools);
   for (const id of ['add-settlement', 'move-towns', 'town-positions-apply', 'town-positions-cancel']) moveTools.append($('#' + id));
   const countLegacy = $('#town-count').closest<HTMLElement>('[data-control]');
   countLegacy?.remove();

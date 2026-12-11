@@ -20,7 +20,7 @@ const smooth = (t: number): number => {
 };
 
 /** Sea = cells at/below sea level connected to the map border through such cells. */
-export function seaMaskOf(h: Grid, seaLevel: number): Uint8Array {
+export function seaMaskOf(h: Grid, seaLevel: number, diagonal = false): Uint8Array {
   const { w, h: hh } = h;
   const mask = new Uint8Array(w * hh);
   const stack: number[] = [];
@@ -46,6 +46,12 @@ export function seaMaskOf(h: Grid, seaLevel: number): Uint8Array {
     if (x < w - 1) tryPush(i + 1);
     if (y > 0) tryPush(i - w);
     if (y < hh - 1) tryPush(i + w);
+    if (diagonal) {
+      if (x > 0 && y > 0) tryPush(i - w - 1);
+      if (x < w - 1 && y > 0) tryPush(i - w + 1);
+      if (x > 0 && y < hh - 1) tryPush(i + w - 1);
+      if (x < w - 1 && y < hh - 1) tryPush(i + w + 1);
+    }
   }
   return mask;
 }

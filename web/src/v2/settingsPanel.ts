@@ -8,6 +8,7 @@ import { iconImg, type IconId } from './stageIcons';
 import type { V2Settings } from './contracts';
 import { runtimeChoiceStates, runtimeValues, setRuntimeChoice, type RuntimeKey } from './runtimeChoices';
 import { getDistanceUnit, setDistanceUnit, onUnitsChange, type DistanceUnit } from './units';
+import { setTownMoveRoadPreference, townMoveRoadPreference, type TownMoveRoadPreference } from './townMove';
 import { reloadPreviousMapAtStartup, setReloadPreviousMapAtStartup } from './startup';
 import { machineDecision, onMachineDecision, performancePreference, type PerformanceLevel, type PerformancePreference } from './machineTier';
 import { choosePerformance } from './machineView';
@@ -49,6 +50,10 @@ const T = {
   metric: copy('Metric (m / km)', 'Métrique (m / km)'),
   imperial: copy('Imperial (ft / mi)', 'Impérial (ft / mi)'),
   yards: copy('Yards (yd / mi)', 'Yards (yd / mi)'),
+  townMoveRoads: copy('Regenerate roads after moving settlements', 'Recalculer les routes après le déplacement de lieux habités'),
+  ask: copy('Ask', 'Demander'),
+  alwaysYes: copy('Always yes', 'Toujours oui'),
+  alwaysNo: copy('Always no', 'Toujours non'),
   performance: copy('Performance', 'Performance'),
   economy: copy('Economy', 'Économie'),
   balanced: copy('Balanced', 'Équilibré'),
@@ -306,6 +311,25 @@ export function mountSettingsPanel(host: HTMLElement, bindings: SettingsPanelBin
       ),
     );
     host.append(units);
+    const townMove = document.createElement('div'),
+      townMoveLabel = document.createElement('label');
+    townMove.className = 'backend-control';
+    townMoveLabel.htmlFor = 'town-move-road-preference';
+    setText(townMoveLabel, T.townMoveRoads);
+    townMove.append(
+      townMoveLabel,
+      select(
+        townMoveLabel.htmlFor,
+        townMoveRoadPreference(),
+        [
+          ['ask', T.ask, undefined],
+          ['always-yes', T.alwaysYes, undefined],
+          ['always-no', T.alwaysNo, undefined],
+        ],
+        value => setTownMoveRoadPreference(value as TownMoveRoadPreference),
+      ),
+    );
+    host.append(townMove);
     const level = document.createElement('div');
     level.className = 'backend-control';
     const levelLabel = document.createElement('label');

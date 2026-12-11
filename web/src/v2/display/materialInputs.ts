@@ -15,6 +15,8 @@ import { lakeShores, riverSegments } from '../../ui/vectorWaterRender';
 import { MoatEnvelopes } from '../../render/moatEnvelope';
 import { underdarkCavernOf } from '../../render/underdarkCavern';
 import { terrainWaterRevision, type nativeCitiesOf } from '../nativeProducts';
+import { retainedDecorOf } from '../decorTerrain';
+import { marineTerrain } from '../terrainProjection';
 import type { MaterialConfiguration, MaterialRaster, MaterialSource } from '../../render/ground/source';
 
 function lakeCoverage(t: TerrainData, packed: Float32Array | undefined): MaterialSource['lakeCoverage'] {
@@ -59,15 +61,21 @@ export function materialTerrainSource(t: TerrainData, terrain?: World['terrain']
   if (cached && cached.cave === cave?.data) return cached.source;
   const frame = { x: t.x, y: t.y, width: t.width },
     height = { ...frame, n: t.field?.n ?? t.resolution, data: t.field?.data ?? t.height };
-  const coast = t.globalMinHeight < 0 ? seaDistanceSurface(t) : undefined;
-  const lake = t.water
-    ? { data: t.water.lakeField.values, n: t.water.lakeField.n }
-    : t.hydrology
-      ? { data: t.hydrology.waterField, n: t.hydrology.resolution }
+  const decor = terrain && retainedDecorOf(terrain)?.raster;
+  const coast = t.globalMinHeight < 0 ? seaDistanceSurface(marineTerrain(t, decor)) : undefined;
+  const { water, hydrology } = t;
+  const lake = water
+    ? { data: water.lakeField.values, n: water.lakeField.n, levelAt: (i: number) => (water.lake[i] ? (water.lakeLevel ?? water.hydro.filled)[i] : undefined) }
+    : hydrology
+      ? {
+          data: hydrology.waterField,
+          n: hydrology.resolution,
+          levelAt: (i: number) => (hydrology.lakeLabels[i] ? (hydrology.lakeMeta[(hydrology.lakeLabels[i] - 1) * 6 + 1] ?? hydrology.filled[i]) : undefined),
+        }
       : terrain?.water.includes(2)
-        ? { data: Float32Array.from(terrain.water, kind => (kind === 2 ? 1 : -1)), n: terrain.height.w }
+        ? { data: Float32Array.from(terrain.water, kind => (kind === 2 ? 1 : -1)), n: terrain.height.w, levelAt: (i: number) => (terrain.water[i] === 2 ? (decor?.waterLevel ?? terrain.filled)[i] : undefined) }
         : undefined;
-  const packed = lake && lakeTextureData(lake.data, lake.n, t.width);
+  const packed = lake && lakeTextureData(lake.data, lake.n, t.width, lake.levelAt);
   const source: MaterialSource = {
     height,
     cave,

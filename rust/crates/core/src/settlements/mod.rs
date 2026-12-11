@@ -780,6 +780,34 @@ mod physical_tests {
         assert!(routed.warnings.iter().any(|w| w.contains("outside the map")), "{:?}", routed.warnings);
     }
 
+    /// The three phases of a region: (a) the towns are placed, (b) the roads link them, (c) the
+    /// villages, hamlets and farms fill in. Phase (c) never moves a phase-(a) town (placement draws
+    /// the largest first and an added smaller place changes nothing before it), and each new place
+    /// is joined to the network.
+    #[test]
+    fn village_phase_keeps_the_towns_and_joins_every_new_place() {
+        let (n, width) = (64, 12_800.0);
+        let height = vec![10.0f32; n * n];
+        let (water, widths, ids) = (vec![0u8; n * n], vec![0.0f32; n * n], vec![-1i32; n * n]);
+        let terrain = Terrain::new(Raster { width, n, height: &height, water: &water, water_level: &height, river_width: &widths, river_ids: &ids }).unwrap();
+        let spec = |key: &str, population: u32| SettlementSpec { key: key.into(), population, ..Default::default() };
+        let towns = vec![spec("main", 4000), spec("town:0", 1500), spec("town:1", 1200)];
+        let smaller = vec![spec("village:0", 400), spec("village:1", 250), spec("hamlet:0", 40), spec("farmstead:0", 8)];
+        let place = |list: Vec<SettlementSpec>| terrain.place("phases", &Config { mode: "list".into(), list, farm_density: 0.0, remote_places: 0.0, ..Default::default() }).unwrap();
+        let first = place(towns.clone());
+        let full = place([towns.clone(), smaller.clone()].concat());
+        for town in &first.settlements {
+            let same = full.settlements.iter().find(|s| s.spec.key == town.spec.key).expect("the town stays");
+            assert_eq!((same.center.x, same.center.y, same.spec.population), (town.center.x, town.center.y, town.spec.population), "{} moved", town.spec.key);
+        }
+        let cfg = roads::RoadConfig { exits: roads::ExitCounts::default(), activity_access: false, network_nodes: false, ..Default::default() };
+        let routed = terrain.roads("phases", &full.road_sites(), &cfg).unwrap();
+        for place in full.settlements.iter().filter(|s| smaller.iter().any(|v| v.key == s.spec.key)) {
+            assert!(!routed.unreachable.contains(&place.spec.key), "{} is not reached", place.spec.key);
+            assert!(routed.junctions.iter().any(|j| j.site.as_deref() == Some(place.spec.key.as_str())), "{} has no road", place.spec.key);
+        }
+    }
+
     #[test]
     fn retained_physical_ground_does_not_expand_planning_water() {
         let height = vec![12.0; 16 * 16];

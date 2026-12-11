@@ -163,10 +163,16 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     reroll.id = 'reroll-town';
     reroll.type = 'button';
     reroll.className = 'settlement-reroll';
+    registerMessages({
+      'Rebuild this settlement differently': { en: 'Rebuild this settlement differently', fr: 'Reconstruire ce lieu autrement' },
+      'Reroll the whole city': { en: 'Reroll the whole city', fr: 'Relancer toute la ville' },
+    });
+    // The whole-city reroll: every stage of this town drawn again, named on the button.
+    const rerollText = document.createElement('span');
+    setText(rerollText, 'Reroll the whole city');
     reroll.innerHTML = '<i class="art art-dice" aria-hidden="true"></i>';
-    registerMessages({ 'Rebuild this settlement differently': { en: 'Rebuild this settlement differently', fr: 'Reconstruire ce lieu autrement' } });
+    reroll.append(rerollText);
     reroll.title = translate('Rebuild this settlement differently');
-    reroll.setAttribute('aria-label', reroll.title);
     const rebuildActions = document.createElement('div');
     rebuildActions.className = 'settlement-rebuild-actions';
     $('#build-town').before(rebuildActions);

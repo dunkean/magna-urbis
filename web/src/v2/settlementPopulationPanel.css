@@ -44,7 +44,8 @@
 .regional-population-field.is-manual > input {
   border-color: var(--gold);
 }
-.regional-density-unit {
+.regional-density-unit,
+.regional-class-mean {
   font-size: 9px;
   color: var(--muted);
 }

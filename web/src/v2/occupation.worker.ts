@@ -29,7 +29,7 @@ ctx.onmessage = ({ data }: MessageEvent<DisplayPrepRequest>) => {
           const layer = data.input.layer;
           const lakes = data.input.lakes.map(v => timed('lake', () => lakeDistances(v.field, v.n, v.width, v.referenceWidth)));
           result = {
-            sea: data.input.sea ?? timed('sea', () => seaDistanceSurface({ height: layer.data, resolution: layer.n, width: layer.width, x: layer.x, y: layer.y })),
+            sea: data.input.sea ?? timed('sea', () => seaDistanceSurface({ height: layer.data, resolution: layer.n, width: layer.width, x: layer.x, y: layer.y, field: data.input.seaField })),
             shore: timed('shore', () => shoreRingFor(layer)),
             lakes,
             planning: timed('planning-water', () => planningWaterDistances(data.input.planning.water, data.input.planning.n, data.input.planning.width)),

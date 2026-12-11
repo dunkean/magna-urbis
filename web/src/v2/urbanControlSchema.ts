@@ -5,7 +5,7 @@ import { contributorCultureLabels } from '../gen/contributorCultures';
 import { urbanRoleChoices } from './urbanRoleNames';
 import { defaultLayoutConfig, defaultParcelConfig, ACTIVITY_TEMPLATES, FORTIFICATION_STYLES, PROGRAMME_FUNCTIONS, SETTLEMENT_VARIANTS } from '../../../rust/bridge/urbanConfig';
 import { HOUSE_SCHEMA, type HouseConfig, type WorkshopRequest } from '../../../rust/bridge/housesContract';
-import type { ParameterField } from './parameterForm';
+import type { UrbanParameterReadoutField } from './parameterForm';
 import { HARBOUR_TYPES, HARBOUR_TYPE_NAMES } from '../render/harbourStyle';
 import { urbanActivityNames, urbanCultureNames, urbanExtraChoiceNames, urbanExtraFieldNames } from './urbanLabelNames';
 import { urbanHelp } from './urbanParameterHelp';
@@ -13,7 +13,7 @@ import { urbanHelp } from './urbanParameterHelp';
 export const urbanCatalogue = cityCultureCatalogue;
 export const URBAN_ZONES = ['core', 'middle', 'edge', 'faubourg', 'village'] as const;
 export type UrbanControlSection = 'layout' | 'footprint' | 'growth' | 'streets' | 'fortifications' | 'ports' | 'programme' | 'parcels' | 'placement' | 'house' | 'workshop' | 'quarter' | 'block' | 'parcel' | 'building' | 'advanced';
-export interface UrbanParameterField extends ParameterField {
+export interface UrbanParameterField extends UrbanParameterReadoutField {
   section: UrbanControlSection;
   nullable?: boolean;
 }
@@ -170,7 +170,7 @@ export const urbanFieldNames: Record<string, readonly [string, string]> = {
   gridSkew: ['Grid skew', 'Obliquité de grille'],
   blockSize: ['Block area', 'Surface des îlots'],
   minBlock: ['Minimum block area', 'Surface minimale des îlots'],
-  minWidth: ['Minimum street width', 'Largeur minimale des rues'],
+  minWidth: ['Minimum block width', 'Largeur minimale des îlots'],
   widthByRank: ['Street width by rank', 'Largeur des rues par rang'],
   widthScale: ['Street-width multiplier', 'Multiplicateur des largeurs de rue'],
   widthJitter: ['Street-width variation', 'Variation des largeurs de rue'],
@@ -409,6 +409,14 @@ const boundedOne = new Set([
   'courtyard_ratio',
 ]);
 const integers = new Set(['count', 'rings', 'phases', 'nuclei', 'epochs', 'floors', 'bodies', 'salt']);
+const readoutUnits: Record<string, string> = {
+  density: '×', radiusScale: '×', shantyScale: '×', widthScale: '×', portDetachment: '×', size: '×', singularDensity: '×',
+  grossDensity: 'people/ha', count: 'districts', rings: 'rings', phases: 'phases', nuclei: 'nuclei', epochs: 'epochs',
+  floors: 'levels', bodies: 'bodies', households: 'households', accessBudget: 'connections',
+  wardArea: 'm²', blockSize: 'm²', minBlock: 'm²', placeThreshold: 'm²', houseArea: 'm²',
+  laneSpacing: 'm', gridSpacing: 'm', fieldWavelength: 'm', minWidth: 'm', widthByRank: 'm', longCut: 'm', plotDepth: 'm', frontage: 'm', height_m: 'm',
+  fieldTwist: 'rad', gridSkew: 'rad', fieldNoise: '°', plotTilt: '°',
+};
 export function urbanField(path: string, value: unknown, section: UrbanControlSection): UrbanParameterField {
   const key = path
       .split('.')
@@ -480,6 +488,7 @@ export function urbanField(path: string, value: unknown, section: UrbanControlSe
     field.toInput = value => Number(value) * 100;
     field.fromInput = value => Number(value) / 100;
   }
+  if (field.type === 'number' && !field.unit && key !== 'salt') field.readoutUnit = readoutUnits[key] ?? (path.startsWith('layout.programme.functions.') ? 'weight' : 'ratio');
   return field;
 }
 export function scalarLeaves(value: unknown, prefix = ''): { path: string; value: unknown }[] {
@@ -487,17 +496,19 @@ export function scalarLeaves(value: unknown, prefix = ''): { path: string; value
   return [{ path: prefix, value }];
 }
 function layoutSection(key: string): UrbanControlSection {
+  if (/^(houseComplexity|lowRuralHouses|outbuildings|backBuildings)$/.test(key)) return 'placement';
   if (key === 'footprint') return 'footprint';
-  if (key === 'programme') return 'programme';
-  if (/^(fortification|wall|ditch|moat|oldEnclosure|medieval|dryDitches|gateVillage)/.test(key)) return 'fortifications';
-  if (/^(port|riverControl|sheltered|siteArchetype)/.test(key)) return 'ports';
-  if (/^(mix|suburbs|phases|rings|campGrowth|zoneDensity)/.test(key)) return 'growth';
+  if (/^(programme|singularDensity)$/.test(key)) return 'programme';
+  if (/^(fortification|wall|plannedWall|heightsCastle|powerHighGround|ditch|moat|oldEnclosure|medieval|dryDitches|gateVillage|riverControl)/.test(key)) return 'fortifications';
+  if (/^(port|sheltered|siteArchetype|lagoonCanals)/.test(key)) return 'ports';
+  if (/^(mix|suburbs|shantyScale|phases|rings|campGrowth|campRingWobble|naturalCampApproaches|zoneDensity|smallPlaceCapacity|hideUnusedQuarters)/.test(key)) return 'growth';
   if (
-    /^(tissue|access|max|allowStairs|powerHighGround|mergeParallelStreets|parallelMerge|roadWidthBySize|townMainRoad|polishRoadEnds|lowRuralHouses|outbuildings|houseComplexity|singularDensity|backBuildings|roadMouths|roadRemnants|roadEndJoins|roadNetworkPrune|villageStreets|smallPlaceCapacity|regularGridOutline|axisAlignment|exitTreatment|peripheralRoad)/.test(
+    /^(tissue|access|max|allowStairs|mergeParallelStreets|parallelMerge|road|townMainRoad|polishRoadEnds|villageStreets|streetFrontage|alignEnclosedGrid|deepBlockLanes|villageBridgeBudget|linksJoinRoads|organicBranchVariation|axisAlignment|exitTreatment|peripheralRoad)/.test(
       key,
     )
   )
     return 'streets';
+  if (/^(regularGridOutline|ribbonWidthVariation)$/.test(key)) return 'footprint';
   return 'layout';
 }
 const templates = new Map<string, Record<string, unknown>>();
@@ -564,7 +575,7 @@ export function urbanControlFields(): UrbanParameterField[] {
       field.type = 'select';
       field.options = [];
     }
-  return out;
+  return out.sort((a, b) => fieldPriority(a) - fieldPriority(b));
 }
 /** Kept pure so opening a settings panel does not fetch/compile the houses WASM.
  * A parity test compares this data to the native bridge's defaultHouseConfig. */
@@ -620,21 +631,52 @@ export const ROOF_SYSTEM_NAMES: Record<string, readonly [string, string]> = {
 export function catalogueIdName(id: string): string {
   return pretty(id.replace(/^[A-Z]{2,4}-/, '').toLowerCase());
 }
-export const urbanSectionNames: Record<UrbanControlSection, readonly [string, string]> = {
-  layout: ['1 · Settlement layout', '1 · Plan du lieu'],
-  footprint: ['2 · Footprint and area budget', '2 · Emprise et budget de surface'],
-  growth: ['3 · Growth and cultural mixtures', '3 · Croissance et mélanges culturels'],
-  streets: ['4 · Streets and access', '4 · Rues et dessertes'],
-  fortifications: ['5 · Fortifications', '5 · Fortifications'],
-  ports: ['6 · Waterfront and ports', '6 · Rives et ports'],
-  programme: ['7 · Functions and historical programme', '7 · Fonctions et programme historique'],
-  parcels: ['8 · Cadastral subdivision', '8 · Découpage cadastral'],
-  placement: ['9 · Architectural placement', '9 · Implantation architecturale'],
-  house: ['10 · Native house model', '10 · Modèle natif des maisons'],
-  workshop: ['11 · Free architectural workshop', '11 · Atelier architectural libre'],
+// Start with choices that redraw the whole settlement: its plan, footprint, street network and lots.
+// Growth, walls and uses follow. Site-specific controls and exact building overrides come last.
+// Inside each section, put everyday choices before measurements and specialist or experimental controls.
+export const urbanSectionNames = {
+  layout: ['Settlement layout', 'Plan du lieu'],
+  footprint: ['Footprint and area budget', 'Emprise et budget de surface'],
+  streets: ['Streets and access', 'Rues et dessertes'],
+  parcels: ['Cadastral subdivision', 'Découpage cadastral'],
+  growth: ['Growth and cultural mixtures', 'Croissance et mélanges culturels'],
+  fortifications: ['Fortifications', 'Fortifications'],
+  programme: ['Functions and historical programme', 'Fonctions et programme historique'],
+  ports: ['Waterfront and ports', 'Rives et ports'],
+  placement: ['Architectural placement', 'Implantation architecturale'],
+  house: ['Native house model', 'Modèle natif des maisons'],
+  workshop: ['Free architectural workshop', 'Atelier architectural libre'],
   quarter: ['District override', 'Modification du quartier'],
   block: ['Block override', 'Modification de l’îlot'],
   parcel: ['Parcel override', 'Modification de la parcelle'],
   building: ['Building override', 'Modification du bâtiment'],
   advanced: ['Advanced', 'Avancé'],
+} as const satisfies Record<UrbanControlSection, readonly [string, string]>;
+export const urbanSectionOrder = Object.keys(urbanSectionNames) as UrbanControlSection[];
+
+const fieldOrder: Partial<Record<UrbanControlSection, readonly string[]>> = {
+  layout: ['settlementForm', 'culture', 'density', 'preset', 'recipe', 'scope', 'zone', 'siteAdaptation', 'radiusScale', 'radius', 'monument', 'placement', 'count'],
+  footprint: ['family', 'mechanism', 'budget', 'grossDensity', 'aspect', 'orientation', 'irregularity', 'nuclei', 'separation', 'anisotropy', 'cohesion', 'epochs', 'satellites', 'branchDepth', 'gapSize', 'regularGridOutline', 'ribbonWidthVariation'],
+  streets: [
+    'tissue', 'exitTreatment', 'peripheralRoad', 'townMainRoad', 'axisAlignment', 'accessMode', 'allowStairs', 'maxStreetGrade', 'maxLaneGrade', 'maxStairGrade', 'roadWidthBySize',
+    'streetOp', 'gridSpacing', 'laneSpacing', 'blockSize', 'closeOp', 'params.accessDepth', 'accessDepth', 'accessBudget', 'plotDepth', 'wardArea', 'minBlock', 'minWidth',
+    'widthScale', 'widthByRank', 'widthJitter', 'curvature', 'contourFollow', 'contourBlend', 'gridSkew', 'fieldTwist', 'fieldNoise', 'fieldWavelength', 'fieldRandom',
+    'placeThreshold', 'deadEndRatio', 'slitDepth', 'longCut', 'mergeParallelStreets', 'parallelMerge', 'polishRoadEnds', 'organicBranchVariation', 'villageStreets',
+    'deepBlockLanes', 'villageBridgeBudget', 'streetFrontage', 'alignEnclosedGrid', 'linksJoinRoads', 'roadMouths', 'roadRemnants', 'roadEndJoins', 'roadNetworkPrune',
+  ],
+  parcels: ['operator', 'density', 'culture', 'preset', 'recipe', 'zone', 'plotOp', 'streetOp', 'houseArea', 'coverage', 'frontage', 'plotDepth', 'streetAlignedHomes', 'denserSmallholdings', 'plotEnclosure', 'fieldEnclosure', 'enclosureMaterial', 'deepFill', 'plotTilt', 'wideLotChance', 'lotMergeChance'],
+  growth: ['phases', 'suburbs', 'zoneDensity', 'shantyScale', 'mixCulture', 'mixShare', 'mixMode', 'mixAngle', 'rings', 'campGrowth', 'campRingWobble', 'naturalCampApproaches', 'hideUnusedQuarters', 'smallPlaceCapacity'],
+  fortifications: ['fortification', 'fortificationStyle', 'moat', 'heightsCastle', 'powerHighGround', 'plannedWall', 'wallExtension', 'oldEnclosureCitadel', 'wallTerrain', 'wallStiffness', 'wallRelief', 'wallTowerSpacing', 'ditchWetness', 'riverControlMode', 'gateVillage', 'medievalWalls', 'dryDitches', 'riverControl'],
+  programme: ['intent', 'template', 'state', 'decay', 'mode', 'period', 'navigableAccess', 'singularDensity', 'functions', 'resources', 'lore'],
+  ports: ['portType', 'portEnclosure', 'portDetachment', 'portShelter', 'shelteredHarbour', 'lagoonCanals', 'siteArchetype'],
+  placement: ['houseComplexity', 'culture', 'floors', 'typology', 'parcel_fit', 'lowRuralHouses', 'outbuildings', 'backBuildings'],
+  house: ['pack', 'recipe', 'overrides.roof', 'overrides.floors', 'overrides.footprint', 'size', 'variation', 'wealth', 'mode', 'era', 'allow_late', 'overrides.variant', 'overrides.bodies', 'overrides.courtyard_ratio', 'overrides.roof_pitch_deg', 'overrides.overhang_m', 'overrides.frame', 'overrides.infill', 'overrides.coating', 'overrides.cladding', 'overrides.site_slope_deg'],
+  workshop: ['preset_id', 'footprint', 'roof', 'width_m', 'depth_m', 'support.kind', 'support.height_m', 'support.material', 'roof_frame', 'base'],
 };
+function fieldPriority(field: UrbanParameterField): number {
+  const section = urbanSectionOrder.indexOf(field.section);
+  const path = field.path.replace(/^(layout\.(?:footprint\.|programme\.)?|parcels\.|houses\.(?:house_config\.(?:workshop\.)?)?)/, '');
+  const order = fieldOrder[field.section]!;
+  const position = order.findIndex(key => [path, path.replace(/^params\./, '')].some(candidate => candidate === key || candidate.startsWith(`${key}.`)));
+  return section * 100 + (position === -1 ? order.length : position);
+}

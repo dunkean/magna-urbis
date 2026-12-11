@@ -107,6 +107,6 @@ Material waterCompose(LandSite site, Material base, WaterFresh w, vec4 sheet, ve
     }
     m.albedo = color;
   }
-  waterSurface(m, site.height, kind, liquid, ice, foam, slope);
+  waterSurface(m, kind == 1 ? w.lakeLevel : site.height, kind, liquid, ice, foam, slope);
   return m;
 }

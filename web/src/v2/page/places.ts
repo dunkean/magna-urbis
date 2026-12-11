@@ -3,7 +3,7 @@
  * and warning texts, local facts cards, and `updateWorld`, which resyncs every control after the displayed world changes.
  */
 import type { PageActions, PageState } from './contract';
-import { setHTML, insertHTML, setText, setDynamicText, translate, numberLocale, nameHTML, numberHTML } from '../i18n';
+import { setHTML, insertHTML, setText, setDynamicText, translate, numberLocale, nameHTML, numberHTML, registerMessages } from '../i18n';
 import { settlementDisplayName } from '../mapPresentation';
 import { localFactsHtml, type LocalFactsInput } from '../localFacts';
 import { activitySitesOf } from '../activitySites';
@@ -19,6 +19,12 @@ import { townUrban } from '../edits';
 import { TownFirstDisplay } from '../townFirstDisplay';
 import { stageById, type StageFamily } from '../stageRegistry';
 import { $, esc } from './dom';
+
+registerMessages({
+  'Generate all cities': { en: 'Generate all cities', fr: 'Générer toutes les villes' },
+  'Generate the selected city': { en: 'Generate the selected city', fr: 'Générer la ville sélectionnée' },
+  'Generate the {count} selected cities': { en: 'Generate the {count} selected cities', fr: 'Générer les {count} villes sélectionnées' },
+});
 
 /** Number formatting of the population texts, in the current language. */
 export const populationFormat = () => ({ t: translate, locale: numberLocale() });
@@ -68,6 +74,13 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     return state.cityScope === 'all' ? undefined : [...state.selectedCities];
   }
 
+  /** The Cities run, named after the one scope choice of the Cities tab: all cities or the selected one(s). */
+  function cityRunLabel(): string {
+    const count = state.selectedCities.size;
+    if (state.cityScope === 'all') return translate('Generate all cities');
+    return count === 1 ? translate('Generate the selected city') : translate('Generate the {count} selected cities').replace('{count}', String(count));
+  }
+
   function syncCitySelection(): void {
     const valid = new Set(state.world?.settlements?.map(place => place.key) ?? []);
     for (const key of state.selectedCities) if (!valid.has(key)) state.selectedCities.delete(key);
@@ -79,6 +92,8 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     $<HTMLButtonElement>('#towns-only').disabled = state.busy || !valid.size || (state.cityScope === 'selection' && !state.selectedCities.size);
     $('#cities-select-all').setAttribute('aria-pressed', String(state.cityScope === 'all'));
     setDynamicText($('#cities-selected-count'), () => translate('{count} selected').replace('{count}', String(state.cityScope === 'all' ? valid.size : state.selectedCities.size)));
+    setDynamicText($('#towns-only'), cityRunLabel);
+    if (state.chain.family() === 'cities') setDynamicText($('#generate-label'), cityRunLabel);
     state.urbanControls.sync();
     state.chain.sync();
   }

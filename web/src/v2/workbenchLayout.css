@@ -480,7 +480,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 14px;
+  margin-bottom: 14px;
+}
+.settlement-position-tools #add-settlement::before {
+  content: '+ ';
 }
 .settlement-position-tools button {
   font-size: 11px;
@@ -1284,12 +1287,17 @@
   flex: 1;
 }
 .settlement-rebuild-actions > .settlement-reroll {
-  flex: 0 0 42px;
-  padding: 6px;
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 6px;
 }
 .settlement-reroll .art-dice {
-  width: 27px;
-  height: 27px;
+  flex: none;
+  width: 22px;
+  height: 22px;
 }
 #app #family-cities :is(.urban-primary, .name-origin-controls) .parameter-field {
   display: grid;

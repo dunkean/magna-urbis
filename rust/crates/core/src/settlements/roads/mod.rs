@@ -198,43 +198,70 @@ struct Plan {
     d: f64,
     mst: bool,
 }
-/// Delaunay pairs (all of them, for traffic) and the links to build: the spanning tree plus
-/// shortcuts whose tree path exceeds `ratio` × distance, including rural paths.
-fn plan(sites: &[RoadSite], ratio: f64) -> (Vec<(usize, usize)>, Vec<Plan>) {
-    let k = sites.len();
-    if k < 2 {
-        return (vec![], vec![]);
-    }
-    let points: Vec<_> = sites
+/// A place of the first phase: a town or larger (above the village class).
+fn is_town(site: &RoadSite) -> bool {
+    !super::demographics::below(site.population, "town")
+}
+/// Delaunay pairs of `members` (indices into `sites`), as ordered index pairs into `sites`.
+fn delaunay_pairs(sites: &[RoadSite], members: &[usize]) -> BTreeSet<(usize, usize)> {
+    let points: Vec<_> = members
         .iter()
-        .map(|s| delaunator::Point {
-            x: s.center.x,
-            y: s.center.y,
+        .map(|&i| delaunator::Point {
+            x: sites[i].center.x,
+            y: sites[i].center.y,
         })
         .collect();
     let del = delaunator::triangulate(&points);
     let mut pairs = BTreeSet::new();
     for t in del.triangles.as_chunks::<3>().0 {
         for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            let (a, b) = (members[a], members[b]);
             pairs.insert((a.min(b), a.max(b)));
         }
     }
     if pairs.is_empty() {
         // Collinear places: chain them along the line.
-        let mut order: Vec<_> = (0..k).collect();
+        let mut order = members.to_vec();
         order.sort_by(|&a, &b| {
-            points[a]
-                .x
-                .total_cmp(&points[b].x)
-                .then_with(|| points[a].y.total_cmp(&points[b].y))
+            let (p, q) = (sites[a].center, sites[b].center);
+            p.x.total_cmp(&q.x).then_with(|| p.y.total_cmp(&q.y))
         });
         for pair in order.windows(2) {
             pairs.insert((pair[0].min(pair[1]), pair[0].max(pair[1])));
         }
     }
-    let delaunay: Vec<_> = pairs.iter().copied().collect();
+    pairs
+}
+/// Delaunay pairs (all of them, for traffic) and the links to build, in three phases: the towns
+/// (above the village class) are linked among themselves first, as if the smaller places did not
+/// exist yet; the villages, hamlets and farms then join that network. Each phase builds the
+/// spanning tree of its pairs plus shortcuts whose tree path exceeds `ratio` × distance,
+/// including rural paths. With fewer than two towns, or only towns, one phase links every place.
+fn plan(sites: &[RoadSite], ratio: f64) -> (Vec<(usize, usize)>, Vec<Plan>) {
+    let k = sites.len();
+    if k < 2 {
+        return (vec![], vec![]);
+    }
+    let all: Vec<usize> = (0..k).collect();
+    let towns: Vec<usize> = all.iter().copied().filter(|&i| is_town(&sites[i])).collect();
+    let phased = towns.len() >= 2 && towns.len() < k;
+    let pairs = delaunay_pairs(sites, &all);
+    // The towns' own triangulation: removing places keeps every Delaunay edge between those left,
+    // so it holds each town pair of the whole graph, plus the links a village no longer cuts.
+    let town_pairs = if phased { delaunay_pairs(sites, &towns) } else { BTreeSet::new() };
+    let town = |i: usize| phased && is_town(&sites[i]);
+    let mut uf = Union::new(k);
+    let mut adj = vec![vec![]; k];
+    let mut links = span(sites, town_pairs.iter().copied(), ratio, &mut uf, &mut adj);
+    links.extend(span(sites, pairs.iter().copied().filter(|&(a, b)| !(town(a) && town(b))), ratio, &mut uf, &mut adj));
+    (pairs.union(&town_pairs).copied().collect(), links)
+}
+/// The links of one phase over `pairs`: the spanning tree joining the components `uf` does not
+/// join yet, plus shortcuts where the tree (`adj`, earlier phases included) detours too much;
+/// most important first.
+fn span(sites: &[RoadSite], pairs: impl Iterator<Item = (usize, usize)>, ratio: f64, uf: &mut Union, adj: &mut [Vec<(usize, f64)>]) -> Vec<Plan> {
+    let k = sites.len();
     let mut edges: Vec<_> = pairs
-        .into_iter()
         .map(|(a, b)| Plan {
             a,
             b,
@@ -247,8 +274,6 @@ fn plan(sites: &[RoadSite], ratio: f64) -> (Vec<(usize, usize)>, Vec<Plan>) {
             .then_with(|| a.a.cmp(&b.a))
             .then_with(|| a.b.cmp(&b.b))
     });
-    let mut uf = Union::new(k);
-    let mut adj = vec![vec![]; k];
     for e in &mut edges {
         if uf.find(e.a) != uf.find(e.b) {
             e.mst = true;
@@ -257,6 +282,7 @@ fn plan(sites: &[RoadSite], ratio: f64) -> (Vec<(usize, usize)>, Vec<Plan>) {
             adj[e.b].push((e.a, e.d));
         }
     }
+    let adj = &*adj;
     let tree_distance = |a: usize, b: usize| {
         let mut d = vec![f64::INFINITY; k];
         d[a] = 0.0;
@@ -287,7 +313,7 @@ fn plan(sites: &[RoadSite], ratio: f64) -> (Vec<(usize, usize)>, Vec<Plan>) {
             .then_with(|| a.a.cmp(&b.a))
             .then_with(|| a.b.cmp(&b.b))
     });
-    (delaunay, edges)
+    edges
 }
 
 fn validate(sites: &[RoadSite], cfg: &RoadConfig, width: f64) -> Result<(), String> {
@@ -1190,6 +1216,21 @@ mod tests {
             .fold(f64::INFINITY, f64::min)
     }
 
+    /// Phase (b) links the towns among themselves before any village: a village halfway between
+    /// two towns does not turn their road into two village tracks; the village joins afterwards.
+    #[test]
+    fn towns_are_linked_before_villages_join() {
+        let place = |key: &str, x: f64, y: f64, population: u32| RoadSite { key: key.into(), population, culture: "european-organic".into(), center: Point { x, y }, ..Default::default() };
+        let sites = [place("west", 0.0, 0.0, 2000), place("east", 10_000.0, 0.0, 2000), place("mid", 5000.0, 100.0, 300), place("farm", 5000.0, 3000.0, 8)];
+        let (delaunay, links) = plan(&sites, 1.6);
+        assert_eq!((links[0].a, links[0].b, links[0].mst), (0, 1, true), "the town road comes first");
+        assert!(links[1..].iter().all(|e| !(is_town(&sites[e.a]) && is_town(&sites[e.b]))), "one town phase, then the smaller places");
+        for i in 2..sites.len() {
+            assert!(links.iter().any(|e| e.mst && (e.a == i || e.b == i)), "{} joins the network", sites[i].key);
+        }
+        assert!(delaunay.contains(&(0, 1)), "the town trip counts for traffic");
+    }
+
     /// A stair running down across the road between two villages ends on that road: its line
     /// is cut there and no spur leads to its foot beyond the road.
     #[test]
@@ -1232,7 +1273,7 @@ mod tests {
         let town = RoadSite { key: "town".into(), population: 600, culture: "european-organic".into(), center: Point { x: 3000.0, y: 2500.0 }, ..Default::default() };
         let cfg = RoadConfig { density: 1.0, exits: ExitCounts::default(), ..Default::default() };
         let out = route("spokes", &f, &[town], &cfg).unwrap();
-        assert!(!out.segments.is_empty(), "the town has no rural access track");
+        // Since 06e8a8d8c rural tracks lead only to real destinations, so a lone town may have none.
         let crossings: usize = out.segments.iter().map(|s| s.crossings.len()).sum();
         assert_eq!(crossings, 0, "{crossings} rural access crossings");
         assert!(out.segments.iter().all(|s| s.path.iter().all(|p| p.y < 2950.0)), "a track reaches the far bank");

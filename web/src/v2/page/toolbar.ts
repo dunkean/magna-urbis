@@ -103,18 +103,22 @@ export function mountToolbar(state: PageState, actions: PageActions): void {
     if (!state.world || state.busy || (!state.pendingRegionPosition && !state.pendingSettlement && !state.labelEditor.active() && !$<HTMLInputElement>('#inspect-mode').checked) || Math.hypot(e.clientX - pointerStart.x, e.clientY - pointerStart.y) > 5) return;
     // The point the click means: under the pixel in the top view, what the camera sees there when tilted.
     const rect = $('#map').getBoundingClientRect(),
-      picked = pickOnMap(state, e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height);
+      sx = e.clientX - rect.left,
+      sy = e.clientY - rect.top;
+    if (state.pendingSettlement) {
+      const point = state.client.groundAt(sx, sy, rect.width, rect.height);
+      if (!point) return;
+      const place = state.pendingSettlement;
+      state.pendingSettlement = undefined;
+      place(point);
+      return;
+    }
+    const picked = pickOnMap(state, sx, sy, rect.width, rect.height);
     if (!picked) return;
     const p = picked.point,
       { x, y } = p;
     if (state.labelEditor.active()) {
       state.labelEditor.pick(p);
-      return;
-    }
-    if (state.pendingSettlement) {
-      const place = state.pendingSettlement;
-      state.pendingSettlement = undefined;
-      place(p);
       return;
     }
     if (state.pendingRegionPosition) {

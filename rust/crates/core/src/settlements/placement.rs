@@ -251,9 +251,10 @@ fn score(f: &Fields, i: usize, s: &SettlementSpec, prep: &SitePrep, cfg: &Config
     } * cfg.flood_weight;
     // Access matters on a local map. On large regions, distance to the artificial frame is
     // a weak proxy for trade access and must not concentrate settlements around the perimeter.
+    // An archipelago is linked by the sea, not by roads from the frame: no island is favoured.
     let reach = land.access[i] as f64;
     let frame_weight = (20_000.0 / f.r.width).min(1.0);
-    let access = if pop >= 150 {
+    let access = if pop >= 150 && land.mainland {
         -(if pop >= 1000 { 1.2 } else { 0.5 }) * frame_weight * if reach.is_finite() { smooth(reach, 2000.0, 20000.0) } else { 1.0 }
     } else {
         0.0
@@ -445,8 +446,8 @@ fn cost_distance(f: &Fields, source: impl Fn(usize) -> bool, open: impl Fn(usize
 }
 /// A culture that turns its back to the sea: a harbour weight under this builds no port.
 const INLAND_HARBOUR_WEIGHT: f64 = 0.5;
-/// A land mass holding this share of the land is a mainland; with none, the map is an archipelago.
-const MAINLAND_SHARE: f64 = 0.4;
+/// A land mass holding the majority of the land is a mainland; with none, the map is an archipelago.
+const MAINLAND_SHARE: f64 = 0.5;
 /// The static layers of a placement, measured once: land masses, and the slope-weighted
 /// cost-distances to usable water and from the regional entries.
 struct LandMasses {
@@ -487,17 +488,17 @@ impl LandMasses {
         let reachable = (0..n * n).any(|i| f.r.water[i] == 0 && access[i].is_finite());
         Self { total, largest, mainland, access, reachable, sea, river }
     }
-    /// The main place (request `index` 0) always stands on the largest land mass. A town of 1,000
-    /// or more stands on land reachable from the regional entries (on the largest mass when no
-    /// land is). Smaller places go anywhere (islands included). Explicit positions are kept apart.
+    /// The main place (request `index` 0) always stands on the largest land mass. With a
+    /// mainland, a town of 1,000 or more stands on it or on land reachable from the regional
+    /// entries. On an archipelago the sea links the islands: every island may hold a town, and
+    /// the places share the islands by their usable land. Smaller places go anywhere. Explicit
+    /// positions are kept apart.
     fn admits(&self, f: &Fields, i: usize, s: &SettlementSpec, index: usize) -> bool {
+        let on_largest = f.land_part[i] as usize == self.largest;
         if index == 0 {
-            return f.land_part[i] as usize == self.largest;
+            return on_largest;
         }
-        if s.population < 1000 {
-            return true;
-        }
-        if self.reachable { self.access[i].is_finite() } else { f.land_part[i] as usize == self.largest }
+        s.population < 1000 || !self.mainland || on_largest || self.access[i].is_finite()
     }
 }
 /// Underdark population steps below a request, largest first: a town, a large village, a
@@ -1483,8 +1484,7 @@ mod tests {
         assert!(!land.admits(&f, island, &village, 0), "the main place stays on the largest mass");
     }
 
-    /// An archipelago (no land reaches the map edge): the main place and the towns stand on the
-    /// largest island, a village anywhere.
+    /// An archipelago (no land reaches the map edge): the main place stands on the largest island.
     #[test]
     fn an_archipelago_keeps_its_main_town_on_the_largest_island() {
         let f = coast_and_islands(false, &[(16.0, 16.0, 7.0), (46.0, 18.0, 9.0), (18.0, 46.0, 7.0), (46.0, 46.0, 6.0)]);
@@ -1500,6 +1500,51 @@ mod tests {
         let out = place("archipelago-main", &f, &cfg);
         assert_eq!(out.settlements.len(), 1);
         assert_eq!(f.land_part[f.index(out.settlements[0].center)] as usize, land.largest);
+    }
+
+    /// An archipelago with one island touching the frame (the only regional entries): the two large
+    /// inner islands, two small ones, and that edge island.
+    fn archipelago_with_an_edge_island() -> Fields {
+        coast_and_islands(false, &[(3.0, 32.0, 8.0), (32.0, 14.0, 10.0), (32.0, 50.0, 10.0), (54.0, 20.0, 5.0), (54.0, 46.0, 5.0)])
+    }
+
+    /// The sea links the islands of an archipelago: a town may stand on an inner island although
+    /// only the edge island is reachable by road; the main place keeps the largest island.
+    #[test]
+    fn an_archipelago_admits_towns_on_every_island() {
+        let f = archipelago_with_an_edge_island();
+        let land = LandMasses::of(&f);
+        assert!(!land.mainland && land.reachable);
+        let town = SettlementSpec { population: 2000, ..Default::default() };
+        let small_island = 20 * f.r.n + 54;
+        assert!(land.access[small_island].is_infinite() && f.land_part[small_island] as usize != land.largest);
+        assert!(land.admits(&f, small_island, &town, 1));
+        assert!(!land.admits(&f, small_island, &town, 0), "the main place stays on the largest island");
+    }
+
+    /// Villages share an archipelago by usable land: every island holds one, and a large island
+    /// never holds fewer than an island of less than half its land (the edge island included:
+    /// road access from the frame gives it no pull).
+    #[test]
+    fn archipelago_islands_get_villages_in_proportion_to_their_land() {
+        let f = archipelago_with_an_edge_island();
+        let list = (0..12).map(|k| SettlementSpec { key: format!("village-{k}"), population: 200, ..Default::default() }).collect();
+        let cfg = Config { mode: "list".into(), list, ..Default::default() };
+        for seed in ["isles-0", "isles-1", "isles-2"] {
+            let out = place(seed, &f, &cfg);
+            let mut held = vec![0usize; f.land_area.len()];
+            for s in &out.settlements {
+                held[f.land_part[f.index(s.center)] as usize] += 1;
+            }
+            for (a, &area) in f.land_area.iter().enumerate() {
+                assert!(held[a] >= 1, "{seed}: island {a} ({area} m²) holds no village: {held:?}");
+                for (b, &other) in f.land_area.iter().enumerate() {
+                    if area >= 2.0 * other {
+                        assert!(held[a] >= held[b], "{seed}: island {a} ({area} m²) holds {} < island {b} ({other} m²) {}", held[a], held[b]);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

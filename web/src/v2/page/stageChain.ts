@@ -32,7 +32,7 @@ const FULL_GENERATION_HELP: Record<StageFamily, { en: string; fr: string }> = {
 };
 
 /** Label of the sidebar's main button for each family (run by runFamily). */
-const FAMILY_LABELS: Record<StageFamily, string> = { region: 'Create the relief', settlements: 'Place & connect', cities: 'Build targeted cities', map: 'Redraw the map' };
+const FAMILY_LABELS: Record<StageFamily, string> = { region: 'Create the relief', settlements: 'Towns, roads, villages', cities: 'Generate all cities', map: 'Redraw the map' };
 
 // The stage commands resolve with the run they start: true once it completed (the test API's runStage waits on them).
 export function createStageChainActions(state: PageState, actions: PageActions) {
@@ -195,6 +195,8 @@ export function mountStageControls(state: PageState, actions: PageActions): void
     'Will run from Relief': { en: 'Will run from Relief', fr: 'La génération commencera au relief' },
     'Will run from Settlements': { en: 'Will run from Settlements', fr: 'La génération commencera aux peuplements' },
     'Will run from Cities': { en: 'Will run from Cities', fr: 'La génération commencera aux villes' },
+    'Towns, roads, villages': { en: 'Towns, roads, villages', fr: 'Villes, routes, villages' },
+    'Select a city on the map or in the list on the right.': { en: 'Select a city on the map or in the list on the right.', fr: 'Sélectionnez une ville sur la carte ou dans la liste à droite.' },
   });
 
   state.chain = mountStageChain({
@@ -218,6 +220,11 @@ export function mountStageControls(state: PageState, actions: PageActions): void
       return { mode: state.cityScope, count: keys.length, total: state.world?.settlements?.length ?? 0, key: JSON.stringify([state.cityScope, keys]) };
     },
     onCityScope: mode => {
+      // "Selected city" takes the place open in the inspector; with none, the list on the right picks it.
+      if (mode === 'selection' && !state.selectedCities.size) {
+        if (state.selectedTown) state.selectedCities.add(state.selectedTown);
+        else actions.toast(translate('Select a city on the map or in the list on the right.'));
+      }
       state.cityScope = mode;
       actions.syncCitySelection();
     },
@@ -276,6 +283,8 @@ export function mountStageControls(state: PageState, actions: PageActions): void
       window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: family === 'map' && state.world && !state.busy ? 'labels' : 'family' }));
       setText($('#generate-label'), FAMILY_LABELS[family]);
       actions.syncPlacesPanel(family);
+      // Cities: the button names its scope (all cities / the selected city).
+      if (family === 'cities') actions.syncCitySelection();
     },
   });
 

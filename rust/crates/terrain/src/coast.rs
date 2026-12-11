@@ -31,6 +31,9 @@ const CUT_REACH: f64 = 0.03;
 const CUT_WAVE: f64 = 0.012;
 /// Largest factor of `CUT`, on the steepest stretches.
 const CUT_STEEP: f64 = 1.15;
+/// Steepest mean rise of a mainland's ceiling behind its shore (tan 29 degrees, the mixed-relief talus):
+/// the release frees level ground behind the shore but never lets a range climb out of the sea faster.
+pub(crate) const SHORE_TALUS: f64 = 0.55;
 const SEA_STRIDE: usize = 8;
 /// Active mainland marker, outside the eight direction bits and distinct from islands.
 const TRACED: f32 = 256.0;
@@ -134,7 +137,8 @@ impl Coast {
         self.parameters[SHELF] = drowned.range(0.55, 2.1) as f32;
         // Natural slopes behind the shore; cliffs are a local style some coasts never draw.
         let mut slopes = self.rng.fork("coast-slopes");
-        self.parameters[SLOPE] = slopes.range(0.22, 0.42) as f32;
+        // With the steep-stretch and ridge factors (1.35 each) the steepest stretch rises at most 0.62.
+        self.parameters[SLOPE] = slopes.range(0.18, 0.34) as f32;
         self.parameters[CLIFF] = ((slopes.float() - 0.3).max(0.0) * 64.0) as f32;
         self.parameters[CUT] = slopes.range(0.0015, 0.0045) as f32;
         self.islets_from = HEADER;
@@ -893,7 +897,7 @@ impl Coast {
         let ease = beach + (1.0 - beach) * metres / (metres + (self.width * 0.012).min(120.0));
         let cliff = self.cliff(gentle, islet);
         let surrounded = self.parameters[0] == 255.0;
-        let release = if islet > 0.0 || surrounded { 0.0 } else { metres * metres / (260.0 * (1500.0 / broad.max(1.0)).clamp(1.0, 6.0)) };
+        let release = if islet > 0.0 || surrounded { 0.0 } else { release(metres, 130.0 * (1500.0 / broad.max(1.0)).clamp(1.0, 6.0), (SHORE_TALUS - slope).max(0.0)) };
         cliff * smooth(metres / (1.0 + 0.6 * cliff)) + slope * metres * ease + release
     }
 
@@ -1169,6 +1173,13 @@ impl Coast {
     }
 }
 
+/// Extra ceiling of a mainland `metres` behind its shore: a parabola of this `radius` (its rise
+/// grows by one per `radius` metres), continued at its slope once it reaches `cap`.
+fn release(metres: f64, radius: f64, cap: f64) -> f64 {
+    let knee = radius * cap;
+    if metres < knee { metres * metres / (2.0 * radius) } else { cap * (metres - 0.5 * knee) }
+}
+
 /// Rise from 0 to 1 over `t` in 0..1, leaving the shore at a slope `toe` and joining flat.
 fn rise(t: f64, toe: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
@@ -1368,6 +1379,35 @@ mod open_sea_tests {
                 }
                 assert!(land > 0);
             }
+        }
+    }
+
+    /// A high range behind a mainland shore: the relief freed behind the shore never climbs out of
+    /// the sea faster than the shore talus or the steepest natural stretch, plus a cliff. The former
+    /// parabolic release let a 1500 m range stand about 1 km from the water.
+    #[test]
+    fn mainland_ranges_rise_from_the_sea_on_natural_slopes() {
+        let width = 25000.0;
+        for (seed, mask) in [1, 3, 136, 56].into_iter().enumerate() {
+            let mut coast = Coast::new(Rng::new(&format!("mainland-{seed}")).fork("coast"), width, 10000.0, 2000.0, 0.0);
+            coast.configure(mask, "island").unwrap();
+            let relief: Vec<f32> = hills(48).into_iter().map(|h| h * 8.0).collect();
+            coast.fit(&relief, 48).unwrap();
+            let mut near = 0;
+            for i in 0..96 * 96 {
+                let (x, y) = (((i % 96) as f64 + 0.5) / 96.0, ((i / 96) as f64 + 0.5) / 96.0);
+                let height = relief[(i / 192) * 48 + (i % 96) / 2] as f64;
+                let (distance, _, islet, apron) = coast.distance(x, y, 0.0, coast.marine_relief(height));
+                let h = coast.apply(x * width, y * width, width, height, 0.0);
+                if h <= 0.0 || islet > 0.0 {
+                    continue;
+                }
+                let metres = distance * width;
+                near += usize::from(metres < 2000.0);
+                let steepest = (0.34 * 1.35 * 1.35 / apron.sqrt()).max(SHORE_TALUS);
+                assert!(h <= metres * steepest + 45.0, "mask {mask}: {h} m at {metres} m from the sea");
+            }
+            assert!(near > 0, "mask {mask}: no land within 2 km of the shore");
         }
     }
 

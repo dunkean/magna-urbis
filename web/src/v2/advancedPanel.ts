@@ -12,10 +12,11 @@ export function advancedPanel(host: HTMLElement, title: string) {
   panel.id = `workbench-advanced-${++nextId}`;
   panel.popover = 'auto';
   panel.className = 'workbench-advanced';
-  panel.setAttribute('aria-label', title);
   const header = document.createElement('header'),
     heading = document.createElement('h2'),
     close = document.createElement('button');
+  heading.id = `${panel.id}-title`;
+  panel.setAttribute('aria-labelledby', heading.id);
   setText(heading, title);
   close.type = 'button';
   setText(close, 'Close');
@@ -37,43 +38,36 @@ export function organizeUrbanForm(root: HTMLElement): void {
   if (!sections.length) return;
   const main = document.createElement('div');
   main.className = 'urban-primary';
-  // Editor levels (quarter, block, parcel, building): their few working choices shown directly, every other
-  // parameter that acts at that level in a collapsed Advanced section below them.
+  const placeField = (field: HTMLElement, target: HTMLElement) => {
+    const preview = field.nextElementSibling?.matches('.city-pattern-choices') ? field.nextElementSibling : undefined;
+    target.append(field);
+    if (preview) target.append(preview);
+  };
+  root.prepend(main);
   if (['quarter', 'block', 'parcel', 'building'].includes(root.dataset.controlScope ?? '')) {
-    root.prepend(main);
-    let more: HTMLDetailsElement | undefined;
     for (const section of sections) {
-      if (section.dataset.section === 'advanced' && !more) {
-        more = document.createElement('details');
+      if (section.dataset.section === 'advanced') {
+        const more = document.createElement('details');
         more.className = 'urban-advanced';
         const summary = document.createElement('summary');
         setText(summary, 'Advanced');
-        more.append(summary);
+        section.querySelector(':scope > .urban-section-title')?.remove();
+        more.append(summary, ...Array.from(section.children));
         main.after(more);
-      }
-      const target = section.dataset.section === 'advanced' ? more! : main;
-      for (const field of Array.from(section.querySelectorAll<HTMLElement>('[data-field-path]'))) {
-        const preview = field.nextElementSibling?.matches('.city-pattern-choices') ? field.nextElementSibling : undefined;
-        target.append(field);
-        if (preview) target.append(preview);
-      }
+      } else section.querySelectorAll<HTMLElement>('[data-field-path]').forEach(field => placeField(field, main));
       section.remove();
     }
     return;
   }
   const advanced = advancedPanel(root, 'Advanced');
-  root.prepend(main);
-  const primary = root.dataset.controlScope === 'settlement' ? /^layout\.(settlementForm|tissue|density|phases)$/ : /^(layout\.(settlementForm|culture|tissue|density|phases)|parcels\.(operator|density)|overrides\.(roof|floors)|culture|tissue|density|operator|households)$/;
-  for (const field of Array.from(root.querySelectorAll<HTMLElement>('[data-field-path=architecture],[data-field-path=through]'))) advanced.grid.append(field);
+  advanced.grid.classList.add('urban-advanced-grid');
+  const primary = root.dataset.controlScope === 'settlement' ? /^layout\.(settlementForm|tissue|density|phases)$/ : /^(layout\.(settlementForm|culture|tissue|density|phases)|parcels\.(operator|density))$/;
   for (const section of sections) {
-    for (const field of Array.from(section.querySelectorAll<HTMLElement>('[data-field-path]'))) {
-      if (primary.test(field.dataset.fieldPath!) || (field.dataset.fieldPath === 'role' && ['block', 'parcel'].includes(root.dataset.controlScope ?? ''))) {
-        const preview = field.nextElementSibling?.matches('.city-pattern-choices') ? field.nextElementSibling : undefined;
-        main.append(field);
-        if (preview) main.append(preview);
-      }
-    }
-    advanced.grid.append(section);
+    section.querySelectorAll<HTMLElement>('[data-field-path]').forEach(field => {
+      if (primary.test(field.dataset.fieldPath!)) placeField(field, main);
+    });
+    if (section.querySelector(':scope > :not(.urban-section-title):not(.urban-parameter-form:empty)')) advanced.grid.append(section);
+    else section.remove();
   }
 }
 
@@ -95,7 +89,11 @@ export function organizeInspector(host: HTMLElement): void {
     const card = document.createElement('section');
     card.className = 'advanced-card';
     const label = textarea.previousElementSibling;
-    if (label?.matches('label')) card.append(label);
+    if (label instanceof HTMLLabelElement) {
+      label.htmlFor = textarea.id || `${advanced.grid.closest('.workbench-advanced')!.id}-raw-${advanced.grid.children.length}`;
+      textarea.id = label.htmlFor;
+      card.append(label);
+    }
     const hint = textarea.nextElementSibling;
     card.append(textarea);
     if (hint?.matches('p.hint')) card.append(hint);

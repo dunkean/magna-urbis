@@ -33,12 +33,92 @@
   font-size: 11px;
   margin: 12px 0 6px;
 }
-.urban-control-section .parameter-field {
-  position: relative;
+.v2-urban-controls .urban-parameter-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+.v2-urban-controls :is(.urban-parameter-form, .urban-primary) > .parameter-field.urban-parameter-row {
+  display: grid;
+  grid-template-columns: minmax(5.5rem, 2fr) minmax(2rem, 1.4fr) minmax(3.75rem, 1fr) max-content;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0;
+  padding-block: 4px;
+}
+.v2-urban-controls .parameter-field.urban-parameter-row > .parameter-caption {
+  grid-area: 1 / 1;
+  overflow-wrap: anywhere;
+}
+.v2-urban-controls .parameter-field.urban-parameter-row > :is(input, select) {
+  grid-area: 1 / 2 / auto / -1;
   min-width: 0;
 }
-.urban-control-section .parameter-caption {
-  padding-right: 22px;
+.v2-urban-controls .parameter-field.urban-parameter-row > input[data-value-readout] {
+  grid-area: 1 / 2 / auto / 4;
+  width: 100%;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+.v2-urban-controls .parameter-field.urban-parameter-row:has(> .parameter-slider:not([hidden])) > input[data-value-readout] {
+  grid-column: 3;
+}
+.v2-urban-controls .parameter-field.urban-parameter-row > .parameter-slider {
+  grid-area: 1 / 2;
+  width: 100%;
+}
+.v2-urban-controls .parameter-field.urban-parameter-row > .parameter-unit {
+  grid-area: 1 / 4;
+  display: inline;
+  white-space: nowrap;
+}
+.v2-urban-controls .parameter-field.urban-parameter-row > input[type='checkbox'] {
+  grid-area: 1 / 2;
+  justify-self: start;
+  width: 1rem;
+  height: 1rem;
+}
+.v2-urban-controls .parameter-field.urban-parameter-row > .urban-boolean-status {
+  grid-area: 1 / 2 / auto / 4;
+  margin-inline-start: 1.55rem;
+  color: var(--muted);
+}
+.v2-urban-controls .parameter-field.urban-parameter-row > .urban-boolean-reset {
+  grid-area: 1 / 4;
+  padding: 2px 6px;
+  min-height: 0;
+}
+.v2-urban-controls .parameter-field.urban-parameter-row > :is(.parameter-help, .parameter-automatic-choice) {
+  grid-column: 2 / -1;
+}
+.v2-urban-controls .parameter-field.urban-parameter-row:has(> .parameter-help-toggle) > .parameter-caption {
+  padding-inline-end: 30px;
+}
+.v2-urban-controls :is(.urban-control-section, .urban-advanced) .urban-parameter-row + .urban-parameter-row {
+  border-top: 1px solid var(--line);
+}
+.urban-advanced {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.urban-advanced > summary {
+  cursor: pointer;
+  margin-bottom: 6px;
+}
+.advanced-grid.urban-advanced-grid {
+  display: block;
+  columns: 390px;
+}
+.urban-advanced-grid > * {
+  break-inside: avoid;
+  margin-block-end: 12px;
+}
+@media (max-width: 600px) {
+  .v2-urban-controls :is(.urban-parameter-form, .urban-primary) > .parameter-field.urban-parameter-row {
+    grid-template-columns: minmax(4.5rem, 1.35fr) minmax(1.75rem, 1fr) minmax(3rem, 1fr) max-content;
+    column-gap: 5px;
+  }
 }
 .urban-inherited-value {
   display: block;

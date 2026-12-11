@@ -73,6 +73,8 @@ export interface MixEditorOptions {
   slider?: boolean;
   /** Spread captions: short (`Lot`) or explicit (`Each lot draws one culture`). */
   spreadText?: 'short' | 'explicit';
+  /** Show the sampling interval only for mixes that draw independently for lots, blocks or quarters. */
+  hideSpread?: boolean;
   labels?: { add: string; remove: string; reset: string };
 }
 export interface MixEditor {
@@ -103,38 +105,42 @@ export function mountMixEditor(area: HTMLElement, o: MixEditorOptions): MixEdito
     identity = next;
     rows.replaceChildren();
     if (!value) return;
-    const spread = document.createElement('label');
-    spread.className = 'urban-mix-spread';
-    const caption = document.createElement('span');
-    setText(caption, 'Spread');
-    const select = document.createElement('select');
-    if (o.path) select.dataset.settingPath = `${o.path}.spread`;
-    for (const target of [caption, select]) {
-      target.title = translate(urbanParameterHelp.spread);
-      target.setAttribute('data-i18n-title', urbanParameterHelp.spread);
+    if (!o.hideSpread) {
+      const spread = document.createElement('label');
+      spread.className = 'urban-mix-spread';
+      const caption = document.createElement('span');
+      setText(caption, 'Spread');
+      const select = document.createElement('select');
+      if (o.path) select.dataset.settingPath = `${o.path}.spread`;
+      for (const target of [caption, select]) {
+        target.title = translate(urbanParameterHelp.spread);
+        target.setAttribute('data-i18n-title', urbanParameterHelp.spread);
+      }
+      for (const id of SPREADS) {
+        const option = document.createElement('option');
+        option.value = id;
+        setText(option, spreadText(id));
+        select.append(option);
+      }
+      select.value = value.spread ?? 'lot';
+      select.onchange = () => o.set({ ...value, spread: select.value as MixSpread });
+      spread.append(caption, select);
+      rows.append(spread);
     }
-    for (const id of SPREADS) {
-      const option = document.createElement('option');
-      option.value = id;
-      setText(option, spreadText(id));
-      select.append(option);
-    }
-    select.value = value.spread ?? 'lot';
-    select.onchange = () => o.set({ ...value, spread: select.value as MixSpread });
-    spread.append(caption, select);
-    rows.append(spread);
     const cultures = urbanCultureChoices();
     value.styles.forEach((style, i) => {
       const row = document.createElement('div');
       row.className = 'urban-mix-row';
       const culture = document.createElement('select');
       culture.setAttribute('aria-label', translate('Culture'));
+      culture.setAttribute('data-i18n-aria-label', 'Culture');
       if (o.path) culture.dataset.settingPath = `${o.path}.styles.${i}.culture`;
       for (const c of cultures) culture.append(new Option(c.label, c.value));
       if (!cultures.some(c => c.value === style.culture)) culture.append(new Option(style.culture, style.culture));
       culture.value = style.culture;
       const weight = document.createElement('input');
       weight.setAttribute('aria-label', translate('Weight'));
+      weight.setAttribute('data-i18n-aria-label', 'Weight');
       if (o.path) weight.dataset.settingPath = `${o.path}.styles.${i}.weight`;
       for (const [target, key] of [
         [culture, 'culture'],
@@ -247,7 +253,13 @@ export function mountStyleSheetEditor(parent: HTMLElement, o: StyleSheetEditorOp
     setText(caption, 'Whole place');
     whole.append(caption);
     const base = o.path ? `${o.path}.${facet}` : undefined;
-    editors.push(mountMixEditor(whole, { get: () => o.getMix(facet), set: mix => o.setMix(facet, undefined, mix), defaultCulture: o.defaultCulture, slider: true, spreadText: 'explicit', path: base && `${base}.city` }));
+    // Streets use the dominant culture, plots draw once per phase, and monuments use town-wide shares.
+    const hideSpread = facet !== 'houses' && facet !== 'rural';
+    editors.push(mountMixEditor(whole, { get: () => o.getMix(facet), set: mix => o.setMix(facet, undefined, mix), defaultCulture: o.defaultCulture, slider: true, spreadText: 'explicit', hideSpread, path: base && `${base}.city` }));
+    if (facet === 'monuments') {
+      root.append(box);
+      continue;
+    }
     const [zones, zonesTitle] = block('h5');
     zones.className = 'urban-style-zones';
     setText(zonesTitle, 'By growth zone');
@@ -263,7 +275,7 @@ export function mountStyleSheetEditor(parent: HTMLElement, o: StyleSheetEditorOp
       setText(heading, URBAN_ZONE_TEXT[zone][0]);
       area.append(heading);
       zones.append(area);
-      editors.push(mountMixEditor(area, { get: () => o.getMix(facet, zone), set: mix => o.setMix(facet, zone, mix), defaultCulture: o.defaultCulture, slider: true, spreadText: 'explicit', path: base && `${base}.zones.${zone}` }));
+      editors.push(mountMixEditor(area, { get: () => o.getMix(facet, zone), set: mix => o.setMix(facet, zone, mix), defaultCulture: o.defaultCulture, slider: true, spreadText: 'explicit', hideSpread, path: base && `${base}.zones.${zone}` }));
     }
     box.append(zones);
     // A facet or its zone list opens by itself when it holds a choice; the user's own toggles are kept afterwards.

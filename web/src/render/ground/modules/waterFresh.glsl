@@ -51,14 +51,15 @@ float waterLakeShore(vec2 p, bool procedural) {
   return shore;
 }
 
-// raster.rs lake(): shore control, inside distance in pixels, distance from the shore in metres.
-vec3 waterLake(vec2 world, float fp, bool procedural) {
+// Shore control, inside distance in pixels, distance from the shore and water elevation in metres.
+vec4 waterLake(vec2 world, float fp, bool procedural, float groundHeight) {
   float spacing = uLakeRect.z / float(textureSize(uLake, 0).x);
   vec2 p = (world - uLakeRect.xy) / spacing - 0.5;
   // One loop keeps a single inlined copy of the 16-tap spline: centre, then +-x, +-y half a pixel away.
   float v[5];
   for (int k = 0; k < 5 + uLoopZero; k++) v[k] = waterLakeShore(p + (k == 0 ? vec2(0.0) : vec2(k == 1 ? 1.0 : k == 2 ? -1.0 : 0.0, k == 3 ? 1.0 : k == 4 ? -1.0 : 0.0) * (0.5 * fp / spacing)), procedural);
-  return vec3(v[0], v[0] / max(abs(v[1] - v[2]) + abs(v[3] - v[4]), 1e-4), mLake(world).y);
+  vec4 field = mLake(world);
+  return vec4(v[0], v[0] / max(abs(v[1] - v[2]) + abs(v[3] - v[4]), 1e-4), field.y, field.a > 0.0 ? field.b / field.a : groundHeight);
 }
 
 const float WATER_Q = 0.70710677;
@@ -171,12 +172,12 @@ Fresh waterChannel(RiverChannel ch, LandSite s, inout Material m, float crown, b
 // mod.rs apply_with_freshwater_pigment up to the fresh ice: decides sea / lake / river and runs Water::channel or Water::inland.
 // Sea pixels keep the fresh state too: the sea cover mixes in the fresh water that remains after its ice.
 WaterFresh waterFreshStage(LandSite site, Material base) {
-  WaterFresh w = WaterFresh(false, false, Fresh(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, FreshIce(0.0, 0.0, 0.0, 0.0, 0.0), 0.0), base.albedo, 0.0, 0.0);
+  WaterFresh w = WaterFresh(false, false, Fresh(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, FreshIce(0.0, 0.0, 0.0, 0.0, 0.0), 0.0), base.albedo, 0.0, 0.0, site.height);
   if (uWaterSwitch.x <= 0.0 || !site.inside) return w;
   uint seed = waterSeed();
   vec2 world = site.world;
   float fp = site.footprint;
-  bool coastal = uWaterSwitch.y > 0.0, painted = uWaterLakes.x > 0.0, lakes = uWaterLakes.y > 0.0, coarse = fp >= 16.0;
+  bool painted = uWaterLakes.x > 0.0, lakes = uWaterLakes.y > 0.0, coarse = fp >= 16.0;
   vec4 paint = painted ? mLakePaint(world, fp) : vec4(0.0);
   float alpha = paint.a;
   RiverChannel ch = riverChannelUnpack(tRiver0(), tRiver1());
@@ -184,22 +185,21 @@ WaterFresh waterFreshStage(LandSite site, Material base) {
   if (sea <= 0.0 && alpha <= 0.0 && (painted || !lakes) && ch.liquid == 0.0 && ch.bed == 0.0 && ch.damp == 0.0) return w;
   w.touched = true;
   w.channelLiquid = ch.liquid;
-  bool level = site.height >= 0.0 || !coastal;
-  bool hasLake = lakes && level && (!painted || alpha > 0.0);
-  vec3 lake = hasLake ? waterLake(world, fp, uWaterLakes.z > 0.0) : vec3(0.0);
-  if (!painted) alpha = hasLake ? clamp(lake.y + 0.5, 0.0, 1.0) : 0.0;
-  bool channel = (!hasLake || lake.x <= 0.0) && (alpha <= 0.0 || ch.liquid > 0.0);
-  w.interior = hasLake && (lake.x > 0.0 || (!painted && alpha > 0.0 && !channel));
-  w.lakeDistance = lake.z;
-  // Keep the river in the partially covered coastal pixels so the shoreline cannot lay
-  // a stripe of exposed ground across the channel. The open sea still gets its own coverage.
-  if (!level && !(sea > 0.0 && sea < 1.0 && ch.liquid > 0.0)) {
+  // Keep fresh water in partially covered coastal pixels so the channel reaches the sea.
+  if (sea >= 1.0) {
     w.f.light = waterStreamLight(0.77);
     return w;
   }
+  bool hasLake = lakes && (!painted || alpha > 0.0);
+  vec4 lake = hasLake ? waterLake(world, fp, uWaterLakes.z > 0.0, site.height) : vec4(0.0);
+  if (!painted) alpha = hasLake ? clamp(lake.y + 0.5, 0.0, 1.0) : 0.0;
+  bool channel = (!hasLake || lake.x <= 0.0) && (alpha <= 0.0 || ch.liquid > 0.0);
+  w.interior = hasLake && (lake.x > 0.0 || (alpha > 0.0 && !channel));
+  w.lakeDistance = lake.z;
+  if (w.interior) w.lakeLevel = lake.w;
   Material wet = base;
-  if (channel || !level) w.f = waterChannel(ch, site, wet, waterCrown(site), coarse);
-  else if (alpha > 0.0) w.f = waterInland(paint.rgb / max(paint.a, 1e-6), alpha, ch, site, wet, waterCrown(site), w.interior, lake, painted, coarse, seed);
+  if (channel) w.f = waterChannel(ch, site, wet, waterCrown(site), coarse);
+  else if (alpha > 0.0) w.f = waterInland(paint.rgb / max(paint.a, 1e-6), alpha, ch, site, wet, waterCrown(site), w.interior, lake.xyz, painted, coarse, seed);
   // Fade the riverbed shading into suspended sediment before the offshore capsule ends.
   w.f.light = mix(w.f.light, waterStreamLight(0.77), sm(0.5, 1.0, sea));
   w.inland = wet.albedo;

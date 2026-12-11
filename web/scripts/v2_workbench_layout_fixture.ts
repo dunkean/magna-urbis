@@ -52,8 +52,18 @@ const world = {
   ],
   roads: [],
   debug: {
+    // A generated region retains its Rust placement: the roads-only rerun (after a town move) reads it.
     v2RustRegion: {
+      roads: null,
       placement: {
+        settlements: [
+          { key: 'main', population: 2500, culture: 'european-organic', center: { x: 300, y: 300 }, cls: 'town', archetype: 'plain', radius: 120, scores: { manual: true } },
+          { key: 'village', population: 80, culture: 'european-organic', center: { x: 700, y: 700 }, cls: 'village', archetype: 'plain', radius: 30, scores: { manual: true } },
+        ],
+        warnings: [],
+        requested: 2,
+        usableKm2: 1,
+        ms: 0,
         activities: [
           {
             id: 'mill-1',

@@ -2,7 +2,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { GROUND_FS, GROUND_VS } from '../src/render/live/groundLayer';
 import { TERRAIN_FS, TERRAIN_VS } from '../src/render/world/terrainShader';
-import { assembleFamily } from '../src/render/ground/assemble';
+import { assembleFamily, glslBytes } from '../src/render/ground/assemble';
 import { GROUND_FAMILIES, gpuFamilyFor } from '../src/render/ground/registry';
 import { PHYSICAL_FAMILY } from '../src/render/ground/families/physical';
 import { PAPER_FAMILY } from '../src/render/ground/families/paper';
@@ -14,7 +14,7 @@ describe('display ground program budget', () => {
     ['overhead', GROUND_VS, GROUND_FS],
     ['tilted', TERRAIN_VS, TERRAIN_FS],
   ])('keeps the expanded %s program within 20 kB', (_projection, vertex, fragment) => {
-    expect(new TextEncoder().encode(vertex + fragment).byteLength).toBeLessThanOrEqual(20_000);
+    expect(glslBytes(vertex) + glslBytes(fragment)).toBeLessThanOrEqual(20_000);
   });
 });
 

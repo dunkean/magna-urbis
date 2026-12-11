@@ -469,6 +469,10 @@ impl TerrainGenerator {
         Ok(generator)
     }
 
+    /// Painted sea on a prepared surface. The shore lies where the painted share reaches one half;
+    /// behind it the land tapers under a ceiling rising at the shore talus, so a range never stands
+    /// in the water (a linear scale by the share dropped it within one zone cell), and relief well
+    /// under the ceiling keeps its height. The sea floor deepens with the painted share.
     fn cut_zone_sea(&self, field: &mut [f32], zones: &crate::TerrainZones, motif: f64) {
         if zones
             .weights
@@ -480,29 +484,20 @@ impl TerrainGenerator {
         }
         let n = self.source_n;
         let cell = self.map_width / n as f64;
-        for y in 0..n {
-            for x in 0..n {
-                let (u, v) = (
-                    (x as f64 + 0.5) / n as f64,
-                    (y as f64 + 0.5) / n as f64,
-                );
-                let sea = zones.sample(u, v)[1];
-                if sea <= 0.0 {
-                    continue;
-                }
-                let depth = 220.0
-                    + 70.0
-                        * self.noise.fbm(
-                            (x as f64 + 0.5) * cell / motif,
-                            (y as f64 + 0.5) * cell / motif,
-                            3,
-                        );
-                let value = &mut field[y * n + x];
-                *value = if sea < 0.5 {
-                    (*value as f64 * (1.0 - sea * 2.0)) as f32
-                } else {
-                    (-depth * (sea * 2.0 - 1.0)) as f32
-                };
+        let sea: Vec<f64> = (0..n * n)
+            .map(|i| zones.sample(((i % n) as f64 + 0.5) / n as f64, ((i / n) as f64 + 0.5) / n as f64)[1])
+            .collect();
+        let shore = shore_distance(&sea.iter().map(|&s| s >= 0.5).collect::<Vec<_>>(), n, cell);
+        for (i, value) in field.iter_mut().enumerate() {
+            let (x, y) = (i % n, i / n);
+            if sea[i] >= 0.5 {
+                let depth = 220.0 + 70.0 * self.noise.fbm((x as f64 + 0.5) * cell / motif, (y as f64 + 0.5) * cell / motif, 3);
+                *value = (-depth * (sea[i] * 2.0 - 1.0)) as f32;
+            } else if *value > 0.0 {
+                let limit = crate::coast::SHORE_TALUS * (shore[i] - 0.5 * cell).max(0.0);
+                let (low, high) = ((*value as f64).min(limit), (*value as f64).max(limit));
+                // Soft minimum near the cap only: land far below its shore limit keeps its height exactly.
+                if (*value as f64) > 0.25 * limit { *value = (low / (1.0 + (low / high).powi(4)).powf(0.25)) as f32; }
             }
         }
     }
@@ -559,7 +554,8 @@ impl TerrainGenerator {
                     (base.height_at(px, py, cell) * weights[0] + field[i] as f64 * coverage) as f32;
             }
         }
-        crate::erosion::erode_surface(&mut field, n, cell, erosion, 0.85, motif, false);
+        // Painted reliefs settle at the ordinary mountain talus, like the generated ones.
+        crate::erosion::erode_surface(&mut field, n, cell, erosion, crate::MOUNTAIN_TALUS, motif, false);
         base.max_height = field.iter().copied().fold(f32::NEG_INFINITY, f32::max) as f64;
         base.edited_surface = Surface::new(field);
         Ok(base)
@@ -1301,6 +1297,40 @@ impl Surface {
     }
 }
 
+/// Metres from each cell centre to the nearest `sea` cell centre by a two-pass 3x3 chamfer
+/// (within 8 % of the Euclidean distance); infinite without sea.
+fn shore_distance(sea: &[bool], n: usize, cell: f64) -> Vec<f64> {
+    let diagonal = cell * std::f64::consts::SQRT_2;
+    let mut d: Vec<f64> = sea.iter().map(|&s| if s { 0.0 } else { f64::INFINITY }).collect();
+    for y in 0..n {
+        for x in 0..n {
+            let i = y * n + x;
+            let mut v = d[i];
+            if x > 0 { v = v.min(d[i - 1] + cell); }
+            if y > 0 {
+                v = v.min(d[i - n] + cell);
+                if x > 0 { v = v.min(d[i - n - 1] + diagonal); }
+                if x + 1 < n { v = v.min(d[i - n + 1] + diagonal); }
+            }
+            d[i] = v;
+        }
+    }
+    for y in (0..n).rev() {
+        for x in (0..n).rev() {
+            let i = y * n + x;
+            let mut v = d[i];
+            if x + 1 < n { v = v.min(d[i + 1] + cell); }
+            if y + 1 < n {
+                v = v.min(d[i + n] + cell);
+                if x + 1 < n { v = v.min(d[i + n + 1] + diagonal); }
+                if x > 0 { v = v.min(d[i + n - 1] + diagonal); }
+            }
+            d[i] = v;
+        }
+    }
+    d
+}
+
 #[cfg(test)]
 mod physical_resolution_tests {
     use super::*;
@@ -1398,6 +1428,33 @@ mod physical_resolution_tests {
         assert_eq!(terrain.sampling_base_field()[32*n+56], -400.0);
         terrain.set_coast(0, "island").unwrap();
         assert_eq!(terrain.sampling_base_field(), bare);
+    }
+
+    /// A painted sea beside a 1500 m plateau: the land tapers to the shore at the shore talus
+    /// instead of dropping 1100 m within one zone cell, and keeps its height inland.
+    #[test]
+    fn painted_sea_tapers_the_land_to_the_shore() {
+        let (n, width) = (64, 6400.0);
+        let mut weights = vec![0u8; 16 * 16 * crate::ZONE_CHANNELS];
+        for cell in 0..16 * 16 {
+            if cell % 16 < 6 {
+                weights[cell * crate::ZONE_CHANNELS] = 255;
+            }
+        }
+        let zones = crate::TerrainZones { version: 1, resolution: 16, weights };
+        let terrain = TerrainGenerator::with_zoned_surface("painted-sea", width, 3000.0, &vec![1500.0; n * n], &zones).unwrap();
+        let field = terrain.sampling_base_field();
+        let cell = width / n as f64;
+        for y in 0..n {
+            let row = &field[y * n..(y + 1) * n];
+            let shore = row.iter().position(|&h| h > 0.0).unwrap();
+            assert_eq!(shore, 24, "row {y}: the shore moved");
+            for (x, &h) in row.iter().enumerate().skip(shore) {
+                let metres = (x - shore) as f64 * cell + 0.5 * cell;
+                assert!(h as f64 <= crate::coast::SHORE_TALUS * metres + 1.0, "row {y}: {h} m at {metres} m from the sea");
+            }
+            assert!(row[n - 1] > 1400.0, "row {y}: the inland plateau fell to {} m", row[n - 1]);
+        }
     }
 
     #[test]

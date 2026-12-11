@@ -24,7 +24,8 @@ describe('V2 generation stage registry', () => {
   it('separates Region, Settlements, Cities and Map', () => {
     expect(FAMILIES.map(family => family.id)).toEqual(['region', 'settlements', 'cities', 'map']);
     expect(STAGES.filter(stage => stage.family === 'settlements').map(stage => stage.id)).toEqual(stagesForAction('settlements'));
-    expect(stagesForAction('region')).toEqual(['settle-sites', 'settle-hierarchy', 'settle-roads']);
+    expect(stagesForAction('region')).toEqual(['settle-sites', 'settle-roads', 'settle-hierarchy']);
+    expect(['sites', 'roads', 'villages'].map(stageForProgress)).toEqual(stagesForAction('region'));
     expect(stagesForAction('terrain')).not.toContain('city-composition');
     expect(stagesForAction('settlements')).not.toContain('city-composition');
     expect(stagesForAction('towns')).not.toContain('settle-roads');

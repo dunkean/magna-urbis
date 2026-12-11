@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { World } from '../../src/gen/types';
-import type { View } from '../../src/render/view';
+import { screenToWorld, type View } from '../../src/render/view';
+import { createCameraPose, groundPoint, isTilted, MAX_PITCH, poseCamera, screenProjection } from '../../src/render/world/camera';
 import { mountTownMoveEditor } from '../../src/v2/townMoveEditor';
 import { translate } from '../../src/v2/i18n';
 
@@ -133,7 +134,7 @@ function setup() {
     names: { entries: [{ id: 'settlement:main', kind: 'town', text: 'Old name', hidden: true }] },
   } as unknown as World;
   let view: View = { cx: 100, cy: 100, scale: 1 };
-  const commit = vi.fn(async () => {}),
+  const project = () => screenProjection(view, map.clientWidth, map.clientHeight),
     apply = vi.fn(async (_positions: ReadonlyMap<string, { x: number; y: number }>) => {});
   const editor = mountTownMoveEditor({
     map: map as unknown as HTMLElement,
@@ -141,13 +142,18 @@ function setup() {
     places: panel as unknown as HTMLElement,
     getWorld: () => world,
     getView: () => view,
+    groundAt: (sx, sy, width, height) => {
+      const point = screenToWorld(view, width, height, sx, sy);
+      if (isTilted(view) && !groundPoint(poseCamera(createCameraPose(), view, height), sx, sy, width, height, undefined, point)) return undefined;
+      return { x: point[0], y: point[1] };
+    },
+    projection: project,
     setView: next => {
       view = next;
     },
     getName: key => (key === 'main' ? 'Current map name' : 'Le Hameau'),
     busy: () => false,
-    commit,
-    deferred: { commit: apply },
+    commit: apply,
     error: error => {
       throw error;
     },
@@ -156,7 +162,7 @@ function setup() {
   const handle = (key: string) => map.querySelectorAll('[data-town-handle]').find(node => node.dataset.townHandle === key)!;
   const pick = (x = 200, y = 150) => {
     map.fire('pointerdown', { clientX: x, clientY: y, button: 0, pointerId: 1 });
-    map.fire('pointerup', { pointerId: 1 });
+    map.fire('pointerup', { clientX: x, clientY: y, pointerId: 1 });
   };
   return {
     map,
@@ -172,7 +178,7 @@ function setup() {
     toolbar,
     mutations,
     row,
-    commit,
+    project,
     apply,
     view: () => view,
     setView: (next: View) => {
@@ -196,7 +202,6 @@ describe('town position selection', () => {
     expect(s.rows.map(row => row.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
     expect(s.view()).toEqual({ cx: 900, cy: 900, scale: 1 });
     expect(s.world.settlements![1].center).toEqual({ x: 900, y: 900 });
-    expect(s.commit).not.toHaveBeenCalled();
     expect(s.apply).not.toHaveBeenCalled();
   });
 
@@ -221,7 +226,6 @@ describe('town position selection', () => {
     expect(replacement.getAttribute('aria-pressed')).toBe('false');
     s.start();
     expect(s.handle('main').dataset.selected).toBe('false');
-    expect(s.commit).not.toHaveBeenCalled();
     expect(s.apply).not.toHaveBeenCalled();
   });
 
@@ -230,7 +234,7 @@ describe('town position selection', () => {
     s.start();
     s.panel.fire('click', { target: s.rows[0] });
     s.pick(300, 250); // World (200, 200), away from either handle.
-    expect(s.handle('main').getAttribute('cx')).toBe('200');
+    expect(s.handle('main').getAttribute('cx')).toBe('300');
     expect(s.world.settlements![0].center).toEqual({ x: 100, y: 100 });
     expect(s.apply).not.toHaveBeenCalled();
     let positions: Map<string, { x: number; y: number }> | undefined;
@@ -244,6 +248,29 @@ describe('town position selection', () => {
     expect(click.stopImmediatePropagation).not.toHaveBeenCalled();
   });
 
+  it('picks the ground in a tilted, rotated camera and ignores the sky', async () => {
+    const s = setup();
+    s.setView({ ...s.view(), pitch: MAX_PITCH, yaw: 0.6 });
+    s.start();
+    const start: [number, number] = [0, 0],
+      end: [number, number] = [0, 0];
+    expect(s.project().project(100, 100, start)).toBe(true);
+    expect(s.project().project(175, 215, end)).toBe(true);
+    s.pick(...start);
+    expect(s.handle('main').dataset.selected).toBe('true');
+    s.pick(...end);
+    s.pick(200, 0);
+    expect(Number(s.handle('main').getAttribute('cx'))).toBeCloseTo(end[0]);
+    expect(Number(s.handle('main').getAttribute('cy'))).toBeCloseTo(end[1]);
+    let target: { x: number; y: number } | undefined;
+    s.apply.mockImplementation(async positions => {
+      target = positions.get('main');
+    });
+    await s.toolbar.children.find(button => button.id === 'town-positions-apply')!.onclick!();
+    expect(target?.x).toBeCloseTo(175);
+    expect(target?.y).toBeCloseTo(215);
+  });
+
   it('draws all current names at a readable screen size at low and high zoom, including hidden map labels', () => {
     const s = setup();
     s.start();
@@ -252,7 +279,7 @@ describe('town position selection', () => {
       s.editor.sync();
       const labels = s.map.querySelectorAll('[data-town-label]');
       expect(labels.map(label => label.textContent)).toEqual(['Current map name', 'Le Hameau']);
-      expect(labels[0].getAttribute('transform')).toContain(`scale(${1 / scale})`);
+      expect(labels[0].getAttribute('transform')).toBe('translate(200 150)');
       expect(Number(labels[0].getAttribute('font-size'))).toBeGreaterThanOrEqual(13);
       expect(labels[0].getAttribute('font-family')).toContain('Georgia');
     }

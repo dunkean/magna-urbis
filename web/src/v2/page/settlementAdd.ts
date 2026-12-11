@@ -222,6 +222,8 @@ export function mountSettlementAdd(state: PageState, actions: PageActions, toolb
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'add-settlement';
+  // Visible from the start: on a map without placement, the new place joins the first placement (towns, roads, villages).
+  button.className = 'primary';
   setText(button, 'Add settlement');
   toolbar.append(button);
 

@@ -7,7 +7,7 @@ import { cultureEnvironment } from './environmentCultures';
 import type { SettlementSpec } from '../../../rust/bridge/settlements';
 
 export const POPULATION_CLASSES = ['city', 'town', 'village', 'hamlet', 'farmstead'] as const;
-export const REGIONAL_POPULATION_VERSION = 'rank-size-regional-population-v6';
+export const REGIONAL_POPULATION_VERSION = 'rank-size-regional-population-v7';
 export type PopulationClass = (typeof POPULATION_CLASSES)[number];
 /** Missing values follow the region; only deliberate overrides travel in a recipe. */
 export interface RegionalDemography {
@@ -20,6 +20,12 @@ export interface RegionalDemography {
 }
 export const CLIMATE_SETTLEMENT_FACTORS: Record<string, number> = { temperate: 1, mediterranean: 0.8, continental: 0.65, savanna: 0.55, tropical: 0.55, wetland: 0.35, steppe: 0.22, nordic: 0.12, alpine: 0.08, desert: 0.035, arctic: 0.025 };
 export const RELIEF_SETTLEMENT_FACTORS: Record<string, number> = { flat: 1, valley: 0.9, mixed: 0.72, hills: 0.65, plateau: 0.5, mountains: 0.18, 'high-mountains': 0.025, canyon: 0.12, volcano: 0.08, caldera: 0.22 };
+/** Settlement pattern per category: the rank-size steepness of a climate and a relief. Above 1 a dispersed pattern (one
+ * centre, many hamlets and farmsteads: pastoral, northern and upland country); below 1 a nucleated one (villages and towns
+ * close in size: Mediterranean agro-towns, desert oases, open plains). */
+export const CLIMATE_SETTLEMENT_SPREAD: Record<string, number> = { temperate: 1, mediterranean: 0.85, continental: 1, savanna: 0.95, tropical: 1.15, wetland: 1.15, steppe: 1.2, nordic: 1.2, alpine: 1.1, desert: 0.85, arctic: 1.2 };
+export const RELIEF_SETTLEMENT_SPREAD: Record<string, number> = { flat: 1, valley: 1, mixed: 1, hills: 1.05, plateau: 1.05, mountains: 1.1, 'high-mountains': 1.15, canyon: 1.05, volcano: 1.05, caldera: 1 };
+const settlementSpread = (climate: string, relief: string): number => Math.max(0.8, Math.min(1.25, (CLIMATE_SETTLEMENT_SPREAD[climate] ?? 1) * (RELIEF_SETTLEMENT_SPREAD[relief] ?? 1)));
 interface PopulationProfile {
   id: string;
   density: number;
@@ -175,12 +181,26 @@ export interface RegionalPopulationPlan {
   places: SettlementSpec[];
   /** Typical inhabitants of one place of each class, used when a count edit changes the population. */
   classSizes: Record<PopulationClass, number>;
+  /** Mean inhabitants of the places counted in each class (custom and resized places included); the typical size when the
+   * class is empty. */
+  meanSizes: Record<PopulationClass, number>;
   isolatedDensity: number;
   isolatedCount: number;
   profile: string;
   unallocated: number;
 }
 const zeroCounts = () => Object.fromEntries(POPULATION_CLASSES.map(id => [id, 0])) as Record<PopulationClass, number>;
+/** Counts and mean sizes of the classified places: the one tally behind the panel's class inputs and the list sent to
+ * the placement. */
+function tally(places: readonly { cls: PopulationClass; population: number }[], typical: Record<PopulationClass, number>): { counts: Record<PopulationClass, number>; meanSizes: Record<PopulationClass, number> } {
+  const counts = zeroCounts(),
+    totals = zeroCounts();
+  for (const p of places) {
+    counts[p.cls]++;
+    totals[p.cls] += p.population;
+  }
+  return { counts, meanSizes: Object.fromEntries(POPULATION_CLASSES.map(id => [id, counts[id] ? Math.round(totals[id] / counts[id]) : typical[id]])) as Record<PopulationClass, number> };
+}
 
 /** One deterministic plan shared by the panel, generation, workers and short-code reconstruction. Sizes come first: a
  * continuous rank-size distribution bounded by the regional population; the class of a place is read from its size, its
@@ -204,12 +224,14 @@ export function regionalPopulation(settings: V2Settings): RegionalPopulationPlan
       (manual.list ?? []).map(p => ({ ...p, ...(settings.local[p.key]?.population !== undefined ? { population: settings.local[p.key].population! } : {}), ...(settings.local[p.key]?.culture ? { culture: settings.local[p.key].culture! } : {}) })),
       customPlacesOf(settings),
     );
-    const counts = zeroCounts();
-    places.forEach(p => counts[classOfPopulation(p.population)]++);
+    const classSizes = Object.fromEntries(POPULATION_CLASSES.map((id, i) => [id, typicalSize(i, profile)])) as Record<PopulationClass, number>;
+    const { counts, meanSizes } = tally(
+      places.map(p => ({ cls: classOfPopulation(p.population), population: p.population })),
+      classSizes,
+    );
     const allocatedPopulation = places.reduce((n, p) => n + p.population, 0),
       isolatedDensity = d.isolatedDensity ?? 1;
     const isolatedCount = isolatedSites(areaKm2, environmentFactor, allocatedPopulation, profile, d);
-    const classSizes = Object.fromEntries(POPULATION_CLASSES.map((id, i) => [id, typicalSize(i, profile)])) as Record<PopulationClass, number>;
     return {
       areaKm2,
       environmentFactor,
@@ -221,6 +243,7 @@ export function regionalPopulation(settings: V2Settings): RegionalPopulationPlan
       counts,
       places,
       classSizes,
+      meanSizes,
       isolatedDensity,
       isolatedCount,
       profile: profile.id,
@@ -232,7 +255,7 @@ export function regionalPopulation(settings: V2Settings): RegionalPopulationPlan
     bandOf = (size: number) => POPULATION_CLASSES.indexOf(classOfPopulation(size));
   const root = new Rng(`regional-population:${stepSeed(settings.options.seed, 'settle-sites')}`),
     draw = (rank: number) => root.fork(`rank:${rank}`).float();
-  const law = { steepness: manual?.distribution === 'zipf' ? (manual.zipfExponent ?? 1.1) / 1.1 : 1, jitter: manual?.populationJitter ?? 0.25 };
+  const law = { steepness: (manual?.distribution === 'zipf' ? (manual.zipfExponent ?? 1.1) / 1.1 : 1) * settlementSpread(env.climate, env.relief), jitter: manual?.populationJitter ?? 0.25 };
   // 1. The automatic sizes, bounded by the region's estimate and by the size of one automatic place.
   const number = floored ? floor.places : automaticPlaceLimit(areaKm2, estimate),
     automaticCap = Math.min(AUTOMATIC_SETTLEMENT_POPULATION_MAX, profile.maximum),
@@ -274,11 +297,14 @@ export function regionalPopulation(settings: V2Settings): RegionalPopulationPlan
     }
   });
   slots.sort((a, b) => b.population - a.population);
-  // 4. Keys: the rank of the draw, never a class. The largest place is the main one.
+  // 4. Keys: the rank of the draw, never a class. The largest place is the main one. A place the user resized counts in
+  // the class of its own size, whatever class it was drawn for.
   const keys = new Map(slots.map((s, i) => [s, i ? `site-${s.index}` : 'main']));
   for (const s of slots) {
     const own = settings.local[keys.get(s)!]?.population;
-    if (own !== undefined) s.population = s.min = s.max = own;
+    if (own === undefined) continue;
+    s.population = s.min = s.max = own;
+    delete s.pinned;
   }
   const adjustable = (s: Slot) => s.min < s.max;
   if (typed && (Object.keys(overrides).length || slots.some(s => !adjustable(s)))) {
@@ -289,13 +315,12 @@ export function regionalPopulation(settings: V2Settings): RegionalPopulationPlan
     if (slots.reduce((n, s) => n + s.max, 0) < target) for (const s of slots) if (s.pinned !== undefined && adjustable(s)) s.max = PLACE_MAXIMUM;
     fitSizes(slots, target);
   }
-  const counts = zeroCounts();
-  for (const s of slots) counts[POPULATION_CLASSES[s.pinned ?? bandOf(s.population)]]++;
-  for (const place of custom) {
-    const replaced = slots.find(s => keys.get(s) === place.key);
-    if (replaced) counts[POPULATION_CLASSES[replaced.pinned ?? bandOf(replaced.population)]]--;
-    counts[classOfPopulation(place.population)]++;
-  }
+  // 5. The tally: a custom place replaces the drawn place of its key and counts in the class of its own size.
+  const customKeys = new Set(custom.map(p => p.key));
+  const { counts, meanSizes } = tally(
+    [...slots.filter(s => !customKeys.has(keys.get(s)!)).map(s => ({ cls: POPULATION_CLASSES[s.pinned ?? bandOf(s.population)], population: s.population })), ...custom.map(p => ({ cls: classOfPopulation(p.population), population: p.population }))],
+    classSizes,
+  );
   const places = withCustomPlaces(
       slots.map((s): SettlementSpec => ({ key: keys.get(s)!, name: '', population: s.population, culture: settings.options.culture, siteType: 'auto', sitePrefs: {} })),
       custom,
@@ -315,6 +340,7 @@ export function regionalPopulation(settings: V2Settings): RegionalPopulationPlan
     counts,
     places,
     classSizes,
+    meanSizes,
     isolatedDensity,
     isolatedCount,
     profile: profile.id,
@@ -323,7 +349,7 @@ export function regionalPopulation(settings: V2Settings): RegionalPopulationPlan
 }
 
 /** The class a place of this many inhabitants counts in (a list entry below the farm floor still counts as a farmstead). */
-function classOfPopulation(population: number): PopulationClass {
+export function classOfPopulation(population: number): PopulationClass {
   const c = MINIMUM.findIndex(min => population >= min);
   return POPULATION_CLASSES[c < 0 ? MINIMUM.length - 1 : c];
 }

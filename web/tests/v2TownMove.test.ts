@@ -1,7 +1,12 @@
-import { describe, it, expect } from 'vitest';
-import { moveTown } from '../src/v2/townMove';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { commitTownMoves, moveTown, setTownMoveRoadPreference, townMoveRoadPreference, type TownMoveRoadChoice, type TownMoveRoadPreference } from '../src/v2/townMove';
+import { defaultSettings } from '../src/v2/settings';
+import { generationValidityKeys, recordGenerationValidity, savedGenerationKey } from '../src/v2/stageValidity';
 import type { Layout } from '../../rust/bridge/urban';
 import type { UrbanStreet, World } from '../src/gen/types';
+
+afterEach(() => vi.unstubAllGlobals());
+
 const poly = [
   { x: 100, y: 100 },
   { x: 200, y: 100 },
@@ -27,7 +32,7 @@ function fixture(): World {
     terrain: { height: grid, water: new Uint8Array(400), rivers: [] },
     urban,
     settlements: [
-      { key: 'main', main: true, center: { x: 150, y: 150 }, radius: 60, extent: poly, region: poly, urban },
+      { key: 'main', main: true, center: { x: 150, y: 150 }, radius: 60, extent: poly, region: poly, urban, population: 200, culture: 'european-organic' },
       { key: 'other', center: { x: 850, y: 850 }, radius: 20, extent: poly },
     ],
     roads: [
@@ -35,6 +40,14 @@ function fixture(): World {
         path: [
           { x: 150, y: 150 },
           { x: 500, y: 400 },
+        ],
+        kind: 'minor',
+        width: 4,
+      },
+      {
+        path: [
+          { x: 350, y: 250 },
+          { x: 350, y: 450 },
         ],
         kind: 'minor',
         width: 4,
@@ -51,17 +64,14 @@ function fixture(): World {
   } as unknown as World;
 }
 describe('direct town movement', () => {
-  it('moves the built plan, attached road end and local names, preserving terrain, vectors and other cities', () => {
+  it('moves the built plan and local names, preserving regional roads, terrain, vectors and other cities', () => {
     const source = fixture(),
       next = moveTown(source, 'main', { x: 350, y: 350 });
     expect(next.settlements![0].center).toEqual({ x: 350, y: 350 });
     expect(next.urban!.buildings[0].poly[0]).toEqual({ x: 300, y: 300 });
     expect(next.urban!.walls![0].gateInfo![0].dir).toEqual({ x: 1, y: 0 });
-    expect(next.roads![0].path).toEqual([
-      { x: 350, y: 350 },
-      { x: 500, y: 400 },
-    ]);
-    expect(next.roads!.find(road => road.urban?.key === 'main')?.path).toEqual([
+    expect(next.roads).toEqual(source.roads);
+    expect(next.urban!.streets[0].path).toEqual([
       { x: 325, y: 325 },
       { x: 375, y: 325 },
     ]);
@@ -83,5 +93,49 @@ describe('direct town movement', () => {
     expect(city.partitions[0].parcels[0].axis).toEqual({ x: 1, y: 0 });
     expect(city.scene.buildings[0].transform.origin).toEqual({ x: 350, y: 350 });
     expect(city.scene.buildings[0].resolved).toBe(resolved);
+  });
+
+  it.each<{ preference?: TownMoveRoadPreference; choice?: TownMoveRoadChoice['value']; remember?: boolean; saved: TownMoveRoadPreference; reroute: boolean }>([
+    { choice: 'yes', remember: false, saved: 'ask', reroute: true },
+    { choice: 'no', remember: false, saved: 'ask', reroute: false },
+    { choice: 'yes', remember: true, saved: 'always-yes', reroute: true },
+    { choice: 'no', remember: true, saved: 'always-no', reroute: false },
+    { choice: undefined, remember: true, saved: 'ask', reroute: false },
+    { preference: 'always-yes', saved: 'always-yes', reroute: true },
+    { preference: 'always-no', saved: 'always-no', reroute: false },
+  ])('commits the position before the road decision (%j)', async ({ preference, choice, remember, saved, reroute }) => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) });
+    expect(townMoveRoadPreference()).toBe('ask');
+    if (preference) setTownMoveRoadPreference(preference);
+    const source = fixture(),
+      settings = defaultSettings(),
+      target = { x: 350, y: 350 };
+    recordGenerationValidity(source, settings, 'region');
+    recordGenerationValidity(source, settings, 'town', 'main');
+    const apply = vi.fn(async (_next: World) => {}),
+      askRoads = vi.fn(async (): Promise<TownMoveRoadChoice> => {
+        expect(apply).toHaveBeenCalledOnce();
+        return { value: choice, remember: !!remember };
+      }),
+      generate = vi.fn(async (_action: string) => {
+        expect(apply).toHaveBeenCalledOnce();
+        return true;
+      });
+
+    await commitTownMoves(source, settings, new Map([['main', target]]), { apply, askRoads, generate });
+
+    const next = apply.mock.calls[0][0];
+    expect(next.settlements![0].center).toEqual(target);
+    expect(next.settlements![1]).toBe(source.settlements![1]);
+    expect(next.urban!.buildings[0].poly[0]).toEqual({ x: 300, y: 300 });
+    expect(next.roads![0].path).toEqual(source.roads![0].path);
+    expect(settings.region?.customPlaces?.[0].position).toEqual(target);
+    expect(savedGenerationKey(next, 'settle-sites')).toBe(generationValidityKeys(settings, next).get('settle-sites'));
+    expect(savedGenerationKey(next, 'settle-roads')).not.toBe(generationValidityKeys(settings, next).get('settle-roads'));
+    expect(savedGenerationKey(next, 'city-houses', 'main')).toBe(generationValidityKeys(settings, next, 'main').get('city-houses'));
+    expect(askRoads).toHaveBeenCalledTimes(preference ? 0 : 1);
+    expect(generate.mock.calls).toEqual(reroute ? [['roads']] : []);
+    expect(townMoveRoadPreference()).toBe(saved);
   });
 });

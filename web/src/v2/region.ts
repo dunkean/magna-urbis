@@ -159,7 +159,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   const runtime = runtimeOf(settings);
   const fmgBurg = anchoredFmgBurg(settings, placement);
   const walledFmg = fmgBurg && ['single', 'double', 'yes'].includes(settings.local.main?.walls ?? settings.options.walls);
-  onProgress?.({ stage: 'sites', label: roadsOnly ? 'Routing roads between retained sites…' : 'Rust · evaluating regional settlement sites…', completed: 0, total: 3 });
+  onProgress?.({ stage: roadsOnly ? 'roads' : 'sites', label: roadsOnly ? 'Routing roads between retained sites…' : 'Rust · placing the towns, then the villages around them…', completed: 0, total: 4 });
   if (roadsOnly && !world.settlements?.length) throw new Error('Place settlements before routing their roads.');
   const terrainKey = resourceTerrainKey(world, settings),
     soilKey = resourceKey(terrainKey, settings);
@@ -235,6 +235,9 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
       placed = alternate.settlements;
     }
     placed.activities = chooseIsolatedSites(placed.activities ?? [], populationPlan.isolatedCount, settings.options.seed);
+    // One routing request, in two phases (Rust `roads::plan`): the towns are linked among themselves, then the villages,
+    // hamlets and farms join that network. Placement already drew the largest places first, so no village moved a town.
+    onProgress?.({ stage: 'roads', label: 'Rust · roads between the towns, then to the villages…', completed: 1, total: 4 });
     const roadSites = roadSitesOf(placed);
     const routes = { seed: roadSeed, sites: roadSites, roads: await roadsForSites(roadSites) };
     captureRequest('roads', undefined, routes, captured);
@@ -295,7 +298,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
       world.stats['v2.culture:' + s.key] = s.culture;
     }
   }
-  onProgress?.({ stage: 'roads', label: 'Rust · projecting regional routes and crossings…', completed: 2, total: 3 });
+  onProgress?.({ stage: roadsOnly ? 'roads' : 'villages', label: 'Rust · projecting regional routes and crossings…', completed: 2, total: 4 });
   // Crossings are measured on routing cells: snap them once onto the drawn water, for every display and the towns.
   const drawnWater = (world.terrain as typeof world.terrain & { v2NativeTerrain?: TerrainData }).v2NativeTerrain?.water;
   if (response.roads && drawnWater) {
@@ -341,6 +344,6 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     'settlements.warning': warnings.join(' | '),
     'ms.region': Math.round(performance.now() - t0),
   });
-  onProgress?.({ stage: 'network', label: 'Regional settlements and roads ready', completed: 3, total: 3 });
+  onProgress?.({ stage: 'network', label: 'Regional settlements and roads ready', completed: 4, total: 4 });
   return world;
 }

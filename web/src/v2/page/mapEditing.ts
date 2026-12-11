@@ -10,7 +10,8 @@ import type { World } from '../../gen/types';
 import { applyBuildingEdits } from '../edits';
 import { mountMapLabelEditor } from '../mapLabelEditor';
 import { mountNetworkEditor } from '../networkEditor';
-import { mountTownMoveEditor } from '../townMoveEditor';
+import { askTownMoveRoads, mountTownMoveEditor } from '../townMoveEditor';
+import { commitTownMoves } from '../townMove';
 import { roadAffectedTowns, roadTownNeedsChoice } from '../roadTownAccess';
 import { withRoadEditChanges } from '../urbanRoadEditing';
 import { mountContourEditor } from '../contourEditor';
@@ -20,11 +21,9 @@ import { validateSettings } from '../project';
 import type { RustTownSnapshot } from '../rustUrban';
 import { atTopView } from './editingToolbar';
 import { restoreTerrainPreviewBase } from './view3d';
-import { translateLand } from '../../render/translateTown';
 import { renameMap } from '../mapNaming';
 import { $ } from './dom';
 import { mountSettlementAdd } from './settlementAdd';
-import { keepMovedSettlement } from '../settlementAdd';
 
 export function createMapEditingActions(state: PageState, actions: PageActions) {
   function syncNameOrigins(): void {
@@ -245,48 +244,14 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     error: actions.reportAppearanceError,
     places: $('#places-panel'),
     setView: view => state.client.viewer.setView(view),
+    groundAt: (sx, sy, width, height) => state.client.groundAt(sx, sy, width, height),
+    projection: () => state.client.viewer.projection(),
     getSettings: networkHost.getSettings,
     getName: key => (state.world ? settlementDisplayName(state.world, key, state.settings) : undefined),
-    deferred: {
-      commit: async positions => {
-        if (!state.world) return;
-        state.settings.region ??= {};
-        state.settings.region.placement = {
-          ...state.settings.region.placement,
-          mode: 'list',
-          list: (state.world.settlements ?? []).map(place => ({
-            key: place.key,
-            name: place.name ?? '',
-            population: place.population,
-            culture: place.culture,
-            siteType: place.archetype,
-            sitePrefs: { ...place.options?.sitePrefs },
-            position: positions.get(place.key) ?? { ...place.center },
-          })),
-        };
-        for (const [key, center] of positions) {
-          const previous = state.world.settlements?.find(place => place.key === key)?.center;
-          const scope = state.settings.urban?.local?.[key];
-          if (previous) for (const edits of [scope?.layout?.overrides?.quarters, scope?.parcels?.overrides?.parcels]) for (const edit of Object.values(edits ?? {})) if (edit.shape) edit.shape = translateLand(edit.shape, center.x - previous.x, center.y - previous.y);
-          state.settings.local[key] = { ...state.settings.local[key], center: { ...center } };
-          // A moved place stays where the user put it through later placements (count, population or density edits).
-          const town = state.world.settlements?.find(place => place.key === key);
-          if (town) keepMovedSettlement(state.settings, town, center);
-        }
-        actions.touchRecipe();
-        await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true);
-      },
-    },
-    commit: async (next, key, dx, dy) => {
-      const scope = state.settings.urban?.local?.[key];
-      for (const edits of [scope?.layout?.overrides?.quarters, scope?.parcels?.overrides?.parcels]) for (const edit of Object.values(edits ?? {})) if (edit.shape) edit.shape = translateLand(edit.shape, dx, dy);
-      const oldNames = new Map(state.world?.names?.entries.map(e => [e.id, e.anchor]) ?? []);
-      for (const e of next.names?.entries ?? []) {
-        const p = oldNames.get(e.id),
-          edit = state.settings.naming?.labels?.[e.id];
-        if (edit && p && (p.x !== e.anchor.x || p.y !== e.anchor.y)) edit.anchor = { ...e.anchor };
-      }
-      await actions.applyDirectMapEdit(next);
+    commit: async positions => {
+      const world = networkHost.getWorld();
+      if (!world || state.busy) return;
+      await commitTownMoves(world, state.settings, positions, { apply: actions.applyDirectMapEdit, generate: actions.generate, askRoads: askTownMoveRoads });
     },
   });
 }

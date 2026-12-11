@@ -427,6 +427,10 @@ pub fn erosion_defaults(
     Ok(values)
 }
 
+/// Talus of ordinary mountains (tan 31 degrees, a weathered debris slope); mixed relief reaches it
+/// from the hills' 0.2 (0.525 at the default mix). High mountains and canyons keep their cliffs.
+pub(crate) const MOUNTAIN_TALUS: f64 = 0.6;
+
 fn relief_mountain_parameters(
     relief: Relief,
     width: f64,
@@ -463,13 +467,13 @@ fn relief_mountain_parameters(
         talus: if canyon {
             1.15
         } else if relief == Relief::Mixed {
-            0.2 + 0.65 * mix
+            (0.2 + 0.65 * mix).min(MOUNTAIN_TALUS)
         } else if gentle {
             0.2
         } else if high {
             1.4
         } else {
-            0.85
+            MOUNTAIN_TALUS
         },
         detail: if canyon {
             0.012
@@ -987,4 +991,37 @@ fn generate_motif(
         )?
         .height,
     )
+}
+
+#[cfg(test)]
+mod relief_slope_tests {
+    use crate::TerrainGenerator;
+
+    /// 99th-percentile ground slope (rise per metre, central differences) of a generated map.
+    fn p99_slope(relief: &str, mix: f64) -> f64 {
+        let (width, n) = (8000.0, 256);
+        let terrain = TerrainGenerator::new_mixed("relief-slope", width, relief, 1.0, 3000.0, mix).unwrap();
+        let h = terrain.sample_region(0.0, 0.0, width, n).unwrap().height;
+        let cell = width / n as f64;
+        let mut slopes: Vec<f64> = (1..n - 1)
+            .flat_map(|y| (1..n - 1).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let gx = (h[y * n + x + 1] - h[y * n + x - 1]) as f64;
+                let gy = (h[(y + 1) * n + x] - h[(y - 1) * n + x]) as f64;
+                gx.hypot(gy) / (2.0 * cell)
+            })
+            .collect();
+        slopes.sort_by(f64::total_cmp);
+        slopes[slopes.len() * 99 / 100]
+    }
+
+    /// Mixed relief settles at a talus of 0.5–0.6: at the default mix and at its mountain end,
+    /// the steepest percent of the ground stays under 45 degrees.
+    #[test]
+    fn mixed_relief_keeps_plausible_slopes() {
+        for mix in [0.5, 1.0] {
+            let p99 = p99_slope("mixed", mix);
+            assert!(p99 <= 1.0, "mix {mix}: 99th-percentile slope {p99:.3} ({:.1} degrees)", p99.atan().to_degrees());
+        }
+    }
 }

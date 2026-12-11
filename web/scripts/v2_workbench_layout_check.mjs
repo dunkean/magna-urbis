@@ -25,13 +25,24 @@ try {
   assert.equal(await page.locator('.toolbar-scene-row,.toolbar-map-row').count(), 0);
   const toolbar = await page.locator('.workbench-bar').boundingBox();
   assert(toolbar.height <= 60, 'one settings line below the identity line');
-  assert.equal(await page.locator('#family-settlements .settlement-counts input[type=number]').count(), 5);
+  // The regional population panel: one count per class (city … farmstead).
+  assert.equal(await page.locator('#family-settlements .regional-counts [data-setting-path^="demography.counts."]').count(), 5);
+  // Following the environment lists only the suited cultures; the full list has the five culture groups.
+  await page.locator('#culture-environment').uncheck();
   assert.equal(await page.locator('[data-option=culture] optgroup').count(), 5);
-  const before = await page.locator('[data-setting-path="placement.counts.village"]').inputValue();
+  await page.locator('#culture-environment').check();
+  // On this small map the settlement floor fixes the class counts; the density shows the regional estimate.
+  const density = () => page.locator('#region-density').inputValue().then(Number);
+  const before = await page.locator('#region-village').inputValue(),
+    temperateDensity = await density();
   await page.locator('#settlement-density').fill('2');
   await page.locator('#settlement-density').dispatchEvent('input');
-  const after = await page.locator('[data-setting-path="placement.counts.village"]').inputValue();
+  const after = await page.locator('#region-village').inputValue();
   assert(Number(after) >= Number(before));
+  assert(Math.abs((await density()) / temperateDensity - 2) < 0.01, 'the deployment slider scales the default density');
+  // Back to the automatic density, so the climate below drives it.
+  await page.locator('[data-demographic-field=density] .regional-reset').click();
+  assert.equal(await density(), temperateDensity);
   await page.screenshot({ path: new URL('settlements.png', out).pathname.replace(/^\/(\w:)/, '$1') });
   await page.locator('#family-settlements > .advanced-open').click();
   assert(await page.locator('#family-settlements > .workbench-advanced').evaluate(el => el.matches(':popover-open')));
@@ -43,7 +54,8 @@ try {
   await page.locator('[data-relief=mountains]').click();
   await page.locator('#family-tab-settlements').click();
   assert.equal(await page.locator('[data-option=culture]').inputValue(), 'persian');
-  assert(Number(await page.locator('[data-setting-path="placement.counts.village"]').inputValue()) < Number(after));
+  assert((await density()) < temperateDensity, 'a desert in the mountains is less densely settled');
+  await page.locator('#culture-environment').uncheck();
   await page.locator('[data-option=culture]').selectOption('american-grid');
   await page.locator('#family-tab-region').click();
   await page.locator('[data-climate=temperate]').click();
@@ -51,13 +63,16 @@ try {
   assert.equal(await page.locator('[data-option=culture]').inputValue(), 'american-grid', 'modern cultures keep the explicit user choice');
   await page.locator('#family-tab-cities').click();
   assert(await page.locator('#places-panel .inspector-mode').isVisible());
-  assert.equal(await page.locator('.family-city-scope,.family-place').count(), 0);
+  // One scope choice (All cities / Selected city) stays in the Cities tab; the place itself is picked in the list on the right.
+  assert(await page.locator('#family-cities > .family-city-scope #city-scope').isVisible());
+  assert.equal(await page.locator('.family-place').count(), 0);
   assert.equal(await page.locator('#family-cities .stage-row').evaluateAll(rows => rows.every(row => !!row.closest('.workbench-advanced'))), true);
   assert.equal(await page.locator('#inspect-target option[value=settlement]').count(), 1);
   await page.screenshot({ path: new URL('cities.png', out).pathname.replace(/^\/(\w:)/, '$1') });
   await page.locator('#family-tab-map').click();
   assert.equal(await page.locator('#family-map .family-run').count(), 0);
-  assert.equal(await page.locator('#run-chain').isVisible(), false);
+  // Full generation stays offered from every tab, the editor included.
+  assert(await page.locator('#run-chain').isVisible());
   assert(await page.locator('#family-map #header-menu').isVisible());
   assert.equal(await page.locator('#family-tab-map .chain-family-label').innerText(), 'Éditeur');
   await page.locator('#map-advanced-open').click();
@@ -121,7 +136,8 @@ try {
   const townCulture = await page.locator('#local-culture').inputValue();
   await pick('house', 275, 275);
   assert.equal(await page.locator('#inspector').getAttribute('data-scope'), 'house');
-  assert(await page.locator('#house-storeys').isVisible());
+  // The house opens its building form (requested floors among its overrides).
+  assert(await page.locator('#inspector [data-setting-path="overrides.floors"]').isVisible());
   assert.equal(await page.locator('#local-culture').count(), 0, 'a house opens without mounting the settlement form');
   await page.locator('#back-to-city').click();
   assert.equal(await page.locator('#inspector').getAttribute('data-scope'), 'settlement');
@@ -134,19 +150,21 @@ try {
   await pick('parcel', 250, 250);
   assert.equal(await page.locator('#inspector').getAttribute('data-scope'), 'parcel');
   assert.equal(await page.locator('#local-culture').count(), 0);
+  // The lot's households and house model sit in its collapsed Advanced sections.
+  const openAdvanced = () => page.locator('#subdivision-controls details').evaluateAll(sections => sections.forEach(section => (section.open = true)));
+  await openAdvanced();
   assert(await page.locator('#subdivision-controls [data-setting-path=households]').isVisible());
-  assert(await page.locator('#parcel-house-style [data-setting-path=recipe]').isVisible());
+  assert(await page.locator('#subdivision-controls [data-setting-path="houseConfig.recipe"]').isVisible());
   await page.screenshot({ path: new URL('parcel.png', out).pathname.replace(/^\/(\w:)/, '$1') });
   await pick('parcel', 350, 260);
-  await page.locator('#parcel-house-style [data-setting-path=recipe]').fill('manual-parcel-style');
-  await page.locator('#parcel-house-style [data-setting-path=recipe]').dispatchEvent('change');
+  await openAdvanced();
+  // Lot scopes do not load the building catalogue (only the city and a building do), so prepare a house model field.
+  const floors = page.locator('#subdivision-controls [data-setting-path="houseConfig.overrides.floors"]');
+  await floors.fill('3');
+  await floors.dispatchEvent('change');
   await page.locator('#family-tab-settlements').click();
-  const dialog = page.waitForEvent('dialog');
-  const moving = page.locator('#move-towns').click();
-  const warning = await dialog;
-  assert.match(warning.message(), /réinitialisera/);
-  await warning.accept();
-  await moving;
+  // Moving keeps the built cities (they move with their place), so the tool opens without a reset warning.
+  await page.locator('#move-towns').click();
   assert(await page.locator('#town-positions-apply').isVisible());
   const center = { x: map.x + map.width / 2 - 200 * 0.7, y: map.y + map.height / 2 - 200 * 0.7 };
   await page.mouse.move(center.x, center.y);
@@ -156,33 +174,36 @@ try {
   assert.equal(await page.locator('#move-towns').getAttribute('aria-pressed'), 'true');
   await page.locator('#town-positions-cancel').click();
   assert.equal(await page.locator('#move-towns').getAttribute('aria-pressed'), 'false');
-  assert.equal(await page.locator('[data-setting-path="placement.counts.village"]').inputValue(), '3', 'explicit counts survive import and cancelled edits');
+  assert.equal(await page.locator('#region-village').inputValue(), '3', 'explicit counts survive import and cancelled edits');
   await page.locator('#view3d').click();
   await page.locator('.toolbar-row > #world-bar').waitFor();
   const bar = await page.locator('#world-bar').boundingBox();
   assert(bar.y >= 38 && bar.y + bar.height <= toolbar.y + toolbar.height, '3D options live in the second header level');
   await page.screenshot({ path: new URL('3d.png', out).pathname.replace(/^\/(\w:)/, '$1') });
   await page.locator('#view3d').click();
-  const resetWarning = page.waitForEvent('dialog');
-  const reopen = page.locator('#move-towns').click();
-  await (await resetWarning).accept();
-  await reopen;
+  await page.locator('#move-towns').click();
   await page.mouse.move(center.x, center.y);
   await page.mouse.down();
   await page.mouse.move(center.x + 50, center.y + 30);
   await page.mouse.up();
   await page.locator('#town-positions-apply').click();
-  await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false', { timeout: 60000 });
+  // Default preference "Ask": the roads prompt, "Don't ask again" unchecked; Yes reroutes the regional roads only.
+  const roadsPrompt = page.locator('#town-move-roads-dialog');
+  await roadsPrompt.waitFor({ state: 'visible' });
+  assert.equal(await roadsPrompt.getByRole('checkbox').isChecked(), false);
+  await roadsPrompt.locator('[data-choice="yes"]').click();
+  await roadsPrompt.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false', null, { timeout: 120000 });
   await page.locator('#export-open').click();
   await page.locator('#export-format').selectOption('project');
   const downloaded = page.waitForEvent('download');
   await page.locator('#export-go').click();
   const project = JSON.parse(await readFile(await (await downloaded).path(), 'utf8'));
-  if (project.world.urban) console.log('Placement diagnostics:', await page.locator('#job-log').textContent(), await page.locator('#toast').textContent());
-  assert.equal(project.settings.urban.buildings['main/parcel-2/building'].recipe, 'manual-parcel-style', 'parcel house styles can be prepared before house materialization');
+  assert.equal(project.settings.urban.local.main.parcels.overrides.parcels['parcel-2'].houseConfig.overrides.floors, 3, 'lot house models can be prepared before house materialization');
   assert.equal(project.settings.appearance.textured, true);
   assert.equal(project.settings.appearance.composition.buildings.look, 'detailed-volumes');
-  assert.equal(!!project.world.urban, false, 'applying placement edits resets the built city');
+  assert(project.world.urban?.buildings?.length > 0, 'moving a place keeps its built city');
+  assert(project.world.urban.buildings[0].poly[0].x > 260, 'the built city moves with its place');
   assert.equal(project.world.stats['v2.regionBackend'], 'rust-wasm-cpu', 'UI regression leaves the native generation service alone');
   assert(project.world.roads.length > 0, 'regional streets are regenerated');
   const moved = project.world.settlements.find(place => place.key === 'main');

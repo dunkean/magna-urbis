@@ -9,6 +9,9 @@ mod plan;
 pub(in crate::urban) mod urban;
 pub(in crate::urban) use plan::Fort;
 
+/// Share of forts off a hill site that seek the heights.
+const HEIGHT_SEEKING: f64 = 0.7;
+
 fn size(population: u32) -> f64 {
     (f64::from(population.max(60)) / 900.0)
         .sqrt()
@@ -34,10 +37,12 @@ pub(super) fn poses(
     use std::f64::consts::FRAC_PI_4;
     let mut draw = rng.fork("fort-siting");
     let high_site = matches!(cfg.site_archetype.as_str(), "hilltop" | "spur");
+    // Off a hill site most forts still seek the heights (`HEIGHT_SEEKING`); the others favour the road.
     let prefer_height = match cfg.site_archetype.as_str() {
         "hilltop" | "spur" => 2.9,
         "pass" => 1.65,
-        _ => draw.range(0.30, 1.9),
+        _ if draw.chance(HEIGHT_SEEKING) => draw.range(1.9, 2.9),
+        _ => draw.range(0.30, 1.2),
     };
     let h = |p| surface.height_at(p);
     let base_height = h(site.center);
@@ -298,5 +303,38 @@ mod tests {
             surface.height_at(at(chosen.centre, chosen.toward, -35.0))
                 > surface.height_at(at(chosen.centre, chosen.toward, 45.0))
         );
+    }
+
+    /// Off a hill site most forts still take the knoll beside the road (`HEIGHT_SEEKING`), not all.
+    #[test]
+    fn most_plain_forts_take_the_nearby_height() {
+        let (n, width) = (128, 3000.0);
+        let cell = width / n as f64;
+        let height: Vec<f32> = (0..n * n)
+            .map(|i| {
+                let (x, y) = (((i % n) as f64 + 0.5) * cell, ((i / n) as f64 + 0.5) * cell);
+                (60.0 * (-((x - 1500.0).powi(2) + (y - 1640.0).powi(2)) / 140.0_f64.powi(2)).exp()) as f32
+            })
+            .collect();
+        let water = vec![0; n * n];
+        let surface = Surface { geometry: None, width, n, height: &height, water: &water, interpolation: Default::default() };
+        let site = Site {
+            key: "plain-fort".into(),
+            name: String::new(),
+            center: Point { x: 1500.0, y: 1400.0 },
+            population: 600,
+            culture: "european-organic".into(),
+            radius: 150.0,
+            neighbours: vec![],
+        };
+        let road = Street { path: vec![Point { x: 1000.0, y: 1390.0 }, Point { x: 2000.0, y: 1390.0 }], widths: vec![5.0; 2], rank: 0, role: "regional".into() };
+        let config = LayoutConfig { site_archetype: "plain".into(), ..LayoutConfig::default() };
+        let high = (0..40)
+            .filter(|k| {
+                let chosen = &poses(&site, &config, std::slice::from_ref(&road), surface, &Rng::new(&format!("fort-{k}")))[0];
+                surface.height_at(chosen.centre) > surface.height_at(site.center) + 20.0
+            })
+            .count();
+        assert!(high >= 24, "{high} of 40 plain forts on the knoll");
     }
 }
