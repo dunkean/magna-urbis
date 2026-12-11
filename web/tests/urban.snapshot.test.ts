@@ -391,6 +391,17 @@ describe('applied urban scene transfers', () => {
     isolated.layouts![0] = { ...isolated.layouts![0], key: 'isolated-fixture' };
     expect(() => mergeCityWorkshop(original, isolated, 'city', 0, 0)).toThrow(/ville sélectionnée/);
   });
+  it('restores Underdark rock and lakes as separate surfaces for the decor transfer', () => {
+    const source = decor();
+    source.meta.query += '&biome=underdark';
+    source.raster.water[40] = source.raster.water[41] = 2;
+    source.raster.waterLevel[40] = source.raster.height[40] - 1000;
+    source.raster.waterLevel[41] = source.raster.height[41] + 3;
+    const terrain = terrainFromDecor(source);
+    expect(Array.from(terrain.caveMask.slice(40, 42))).toEqual([1, 0]);
+    expect(terrain.field!.cave![40]).toBeGreaterThan(128);
+    expect(terrain.field!.cave![41]).toBeLessThan(128);
+  });
   it('retains applied urban output in a fresh terrain capture as well as retained decor files', () => {
     const source = decor(),
       terrain = terrainFromDecor(source);

@@ -247,6 +247,28 @@ fn protected(input: &Input, u: &Value, enabled: bool, material: &Appearance) -> 
     }
     out
 }
+/// Keep the measured reserve boundaries intact through each ground overlay. Snap rounding
+/// can turn neighbouring thin reservations into self-contacting rings; cleaning their
+/// intermediate union can then remove part of either reservation. One exact overlay takes
+/// the overlapping pieces of each operand as they are. A failed exact overlay would leave no
+/// ground at all, so that error path keeps the snapped hierarchical unions.
+fn cut_ground(source: &[Region], protection: &[Region]) -> Vec<Region> {
+    let exact = match source.split_first() {
+        None => return vec![],
+        Some((first, rest)) if protection.is_empty() => {
+            bo::exact(std::slice::from_ref(first), rest, Op::Union)
+        }
+        Some(_) => bo::exact(source, protection, Op::Difference),
+    };
+    exact.unwrap_or_else(|()| {
+        let land = bo::union_many(source);
+        if protection.is_empty() {
+            land
+        } else {
+            bo::safe(&land, &bo::union_many(protection), Op::Difference)
+        }
+    })
+}
 fn layer(
     input: &Input,
     u: &Value,
@@ -318,11 +340,7 @@ fn layer(
     if source.is_empty() || !valid(&source) || !valid(&protect) {
         return vec![];
     }
-    bo::safe(
-        &bo::union_many(&source),
-        &bo::union_many(&protect),
-        Op::Difference,
-    )
+    cut_ground(&source, &protect)
 }
 /// Retained lake rings use the renderer's even-odd rule, independently of winding.
 /// Group islands with their containing lake instead of filling every ring.
@@ -669,10 +687,9 @@ pub fn urban_landscape_ground(input: &Input, enabled: bool) -> Vec<Region> {
     if !valid(&source) || !valid(&water) {
         return vec![];
     }
-    let land = bo::union_many(&source);
-    let boxes: Vec<_> = land.iter().map(|r| bbox(&r.outer).grow(100.0)).collect();
+    let boxes: Vec<_> = source.iter().map(|r| bbox(&r.outer).grow(100.0)).collect();
     let water = bo::union_pruned(&water, |r| boxes.iter().any(|b| b.meets(bbox(&r.outer))));
-    bo::safe(&land, &water, Op::Difference)
+    cut_ground(&source, &water)
 }
 pub fn landscape_cover_ground(input: &Input, ground: &[Region]) -> Vec<Region> {
     let mut roofs = vec![];
@@ -687,7 +704,11 @@ pub fn landscape_cover_ground(input: &Input, ground: &[Region]) -> Vec<Region> {
     if !valid(&roofs) {
         return vec![];
     }
-    bo::safe(ground, &bo::union_many(&roofs), Op::Difference)
+    if roofs.is_empty() {
+        ground.to_vec()
+    } else {
+        cut_ground(ground, &roofs)
+    }
 }
 fn eligible(u: &Value) -> bool {
     !yes(&u["renderHints"]["openGround"])
@@ -1067,14 +1088,15 @@ pub(crate) fn dry_ground(v: &Value) -> Vec<Region> {
         return vec![];
     }
     let boxes: Vec<_> = source.iter().map(|r| bbox(&r.outer)).collect();
-    let near = |a: Vec<Region>| {
-        a.into_iter()
-            .filter(|r| boxes.iter().any(|b| b.meets(bbox(&r.outer))))
-            .collect::<Vec<_>>()
-    };
-    let protect = bo::union_many(&near(protection));
-    let ground = bo::safe(&bo::union_many(&source), &protect, Op::Difference);
-    bo::safe(&ground, &bo::union_many(&near(water)), Op::Difference)
+    let cuts: Vec<_> = protection
+        .into_iter()
+        .chain(water)
+        .filter(|r| {
+            let bounds = bbox(&r.outer);
+            boxes.iter().any(|b| b.meets(bounds))
+        })
+        .collect();
+    cut_ground(&source, &cuts)
 }
 
 pub(crate) fn operation(input: &Input, v: &Value) -> Result<Vec<Region>, String> {

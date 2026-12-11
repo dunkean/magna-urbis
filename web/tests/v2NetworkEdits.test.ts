@@ -508,6 +508,21 @@ describe('V2 river deletion', () => {
     expect(decor.meta.waterSvg).toContain(lake);
     expect(decor.meta.waterSvg).not.toContain('deleted-bank');
   });
+  it('removes the native crossing without rewriting the road graph when a projected road has no native segment', () => {
+    const w = fixture();
+    const otherBridge = { a: { x: 165, y: 154 }, b: { x: 165, y: 166 }, width: 2 };
+    w.roads = [...w.roads!, { kind: 'track', width: 2, path: [otherBridge.a, otherBridge.b] }];
+    w.bridges!.push(otherBridge);
+    (w.debug!.v2BaseBridges as typeof otherBridge[]).push(otherBridge);
+    const original = region(w);
+    const { world } = deleteRiver(w, 0);
+    const updated = region(world);
+    expect(original.segments[0].crossings).toHaveLength(1);
+    expect(updated.segments[0]).toEqual({ ...original.segments[0], crossings: [] });
+    expect(updated.junctions).toBe(original.junctions);
+    expect(world.roads).toBe(w.roads);
+    expect(world.bridges).toEqual([otherBridge]);
+  });
   it('filters the packed native hydrology by host', () => {
     const w = fixture({ native: 'hydrology' }),
       trib = w.terrain.rivers.findIndex(r => r.id === 1);

@@ -65,6 +65,44 @@ pub(super) fn formal_layout(layout: &Layout) -> Cow<'_, Layout> {
     structure.shanty = None;
     Cow::Owned(formal)
 }
+/// Reattach unchanged informal pockets after a formal quarter changed the length
+/// of the formal block/street prefixes. Hut and pocket indices are absolute.
+pub(super) fn retain_pockets(source: &Layout, layout: &mut Layout) -> Result<(), String> {
+    let Some(old) = extension(source) else { return Ok(()) };
+    let Some(previous) = &source.structure else { return Ok(()) };
+    let next = layout.structure.as_mut().ok_or("Missing retained shanty structure.")?;
+    if old.formal_quarters != layout.quarters.len() || old.formal_blocks > source.blocks.len()
+        || old.formal_streets > source.streets.len() || old.formal_districts > previous.districts.len()
+        || old.formal_allocated > previous.allocated.len() {
+        return Err("Invalid retained shanty prefix.".into());
+    }
+    let mut extension = old.clone();
+    extension.formal_blocks = layout.blocks.len();
+    extension.formal_streets = layout.streets.len();
+    extension.formal_districts = next.districts.len();
+    extension.formal_allocated = next.allocated.len();
+    extension.formal_metrics = next.metrics.clone();
+    for p in &mut extension.pockets {
+        p.block = extension.formal_blocks + p.block.checked_sub(old.formal_blocks).ok_or("Invalid pocket block.")?;
+        for h in &mut p.huts {
+            h.street = extension.formal_streets + h.street.checked_sub(old.formal_streets).ok_or("Invalid hut frontage.")?;
+        }
+    }
+    layout.quarters.extend_from_slice(&source.quarters[old.formal_quarters..]);
+    layout.blocks.extend_from_slice(&source.blocks[old.formal_blocks..]);
+    layout.streets.extend_from_slice(&source.streets[old.formal_streets..]);
+    for d in &previous.districts[old.formal_districts..] {
+        let mut d = d.clone();
+        d.id = next.districts.len();
+        next.districts.push(d);
+    }
+    next.allocated.extend_from_slice(&previous.allocated[old.formal_allocated..]);
+    next.metrics.allocated_area += previous.metrics.allocated_area - old.formal_metrics.allocated_area;
+    next.metrics.components += extension.pockets.len();
+    next.shanty = Some(extension);
+    Ok(())
+}
+
 pub(super) fn formal_radius(layout: &Layout) -> f64 {
     let count = extension(layout).map_or(layout.quarters.len(), |e| e.formal_quarters);
     (layout.quarters[..count]

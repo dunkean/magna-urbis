@@ -8,6 +8,7 @@
  */
 import type { LiveFrame, LiveLayerStats } from '../../live/contract';
 import type { Box, CityBuildings, CityScene } from '../model/contract';
+import { HOUSE_SHADOW_REACH, type HouseShadowLight } from '../houseShadows';
 import { deletePending, finishProgram, programLinked, startProgram, type PendingProgram, type Program } from '../gl/programs';
 import { fullMipLevels, type Allocation } from '../../gpu/allocation';
 import { gpuContext } from '../../gpu/context';
@@ -137,7 +138,7 @@ export class FarRasters {
   /** Bakes `rect` into a new mipmapped texture through a multisampled target; undefined when the storage is refused
    * (after evicting what `evict` allows) or the target is incomplete. Everything temporary is released before it
    * returns, so the ledger's peak holds the raster and its bake target together. */
-  private bake(rect: Box, width: number, height: number, key: string, draw: TownBake, evict: () => boolean): FarTexture | undefined {
+  private bake(rect: Box, width: number, height: number, key: string, solar: boolean, draw: TownBake, evict: () => boolean): FarTexture | undefined {
     const { gl } = this;
     const samples = Math.max(1, Math.min(4, gpuContext(gl).limits().maxSamples || 1));
     const made = <T>(create: () => { ok: true; handle: T; allocation: Allocation } | { ok: false; reason: string }): { handle: T; allocation: Allocation } | undefined => {
@@ -150,16 +151,18 @@ export class FarRasters {
     const texture = made(() => createTexture(gl, { owner: 'town:far-roof', priority: 'optional', format: 'RGBA8', width, height, levels: fullMipLevels(width, height), filter: 'mipmap' }));
     if (!texture) return undefined;
     const color = made(() => createRenderbuffer(gl, { owner: 'town:bake', priority: 'optional', format: 'RGBA8', width, height, samples }));
+    const depth = color && solar ? made(() => createRenderbuffer(gl, { owner: 'town:bake', priority: 'optional', format: 'DEPTH24_STENCIL8', width, height, samples })) : undefined;
     const output = gl.createFramebuffer(),
       source = gl.createFramebuffer();
     let complete = false;
     try {
-      if (!color || !output || !source) return undefined;
+      if (!color || (solar && !depth) || !output || !source) return undefined;
       gl.bindFramebuffer(gl.FRAMEBUFFER, output);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture.handle, 0);
       if (!framebufferComplete(gl, output)) return undefined;
       gl.bindFramebuffer(gl.FRAMEBUFFER, source);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, color.handle);
+      if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_STENCIL_ATTACHMENT, gl.RENDERBUFFER, depth.handle);
       if (!framebufferComplete(gl, source)) return undefined;
       gl.disable(gl.SCISSOR_TEST);
       gl.colorMask(true, true, true, true);
@@ -176,10 +179,11 @@ export class FarRasters {
     } finally {
       gl.deleteFramebuffer(output);
       gl.deleteFramebuffer(source);
-      if (color) {
-        gl.deleteRenderbuffer(color.handle);
-        color.allocation.release();
-      }
+      for (const buffer of [color, depth])
+        if (buffer) {
+          gl.deleteRenderbuffer(buffer.handle);
+          buffer.allocation.release();
+        }
       if (!complete) {
         gl.deleteTexture(texture.handle);
         texture.allocation.release();
@@ -188,7 +192,7 @@ export class FarRasters {
     return { key, texture: texture.handle, allocation: texture.allocation, rect: [rect.minX, rect.minY, rect.maxX, rect.maxY], drawnAt: -Infinity };
   }
   /** Rebuilds the queue for other towns or another key: finished towns are not looked at again. */
-  private enqueue(towns: readonly FarTown[], key: string): void {
+  private enqueue(towns: readonly FarTown[], key: string, light: HouseShadowLight | undefined): void {
     if (this.queued?.towns === towns && this.queued.key === key) return;
     this.queued = { towns, key };
     const shown = new Set(towns.map(town => town.buildings));
@@ -199,15 +203,22 @@ export class FarRasters {
       }
     this.owed = [];
     this.vector.length = 0;
+    // Include the furthest sweep of a wall on the down-sun sides of the town.
+    const dx = (light?.direction[0] ?? 0) * HOUSE_SHADOW_REACH,
+      dy = (light?.direction[1] ?? 0) * HOUSE_SHADOW_REACH;
     for (const town of towns) {
-      const bounds = town.buildings.items.length ? this.boundsOf(town.buildings) : undefined;
-      if (bounds && this.textures.get(town.buildings)?.key !== key) this.owed.push({ town, bounds, waitsForView: false });
+      if (!town.buildings.items.length || this.textures.get(town.buildings)?.key === key) continue;
+      const box = this.boundsOf(town.buildings);
+      if (box) {
+        const bounds = { minX: box.minX + Math.min(0, dx), minY: box.minY + Math.min(0, dy), maxX: box.maxX + Math.max(0, dx), maxY: box.maxY + Math.max(0, dy) };
+        this.owed.push({ town, bounds, waitsForView: false });
+      }
     }
   }
   /** Bakes the next owed town: in `view` first, nearest its centre first, then the others while they fit without
    * evicting anything. True while it baked or there is more to bake. */
-  work(towns: readonly FarTown[], key: string, view: Box, draw: TownBake): boolean {
-    this.enqueue(towns, key);
+  work(towns: readonly FarTown[], key: string, view: Box, draw: TownBake, light?: HouseShadowLight): boolean {
+    this.enqueue(towns, key, light);
     const cx = (view.minX + view.maxX) / 2,
       cy = (view.minY + view.maxY) / 2;
     let best = -1,
@@ -234,8 +245,8 @@ export class FarRasters {
       height = Math.ceil((b.maxY - b.minY) / cell);
     const rect = { minX: b.minX, minY: b.minY, maxX: b.minX + width * cell, maxY: b.minY + height * cell };
     const old = this.textures.get(owed.town.buildings);
-    // The previous look's raster stays drawn until its replacement is baked; out of view nothing is evicted for it.
-    const tile = this.bake(rect, width, height, key, draw, () => bestVisible && this.evictOne(view));
+    // Keep the old texture until its replacement is baked. Out of view nothing is evicted for a replacement.
+    const tile = this.bake(rect, width, height, key, !!light, draw, () => bestVisible && this.evictOne(view));
     if (tile) {
       if (old) this.deleteTile(old);
       tile.owed = owed;

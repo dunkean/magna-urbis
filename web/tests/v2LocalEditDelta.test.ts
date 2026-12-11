@@ -10,7 +10,9 @@ import { renameLocalTown, renameMap } from '../src/v2/mapNaming';
 import { nativeCityRecords } from '../src/v2/nativeProducts';
 import type { RustTownSnapshot } from '../src/v2/rustUrban';
 import { defaultSettings } from '../src/v2/settings';
-import { editTarget, mergeEditTarget, townEditState } from '../src/v2/urbanEditMerge';
+import { alignQuarterEdit, editTarget, mergeEditTarget, retainedQuarterPlan, townEditState } from '../src/v2/urbanEditMerge';
+import { blockEditId, runtimeBlockEdits } from '../../rust/bridge/urbanBlockEdits';
+import type { Layout } from '../../rust/bridge/urban';
 
 const ring = (x: number, y = 100, w = 12) => [
   { x, y },
@@ -129,6 +131,98 @@ it('shows both ends of an automatic elite-role transfer after a quarter edit and
   }
 });
 
+it('keeps a neighbouring house and its frontage when a quarter redraw changes block and street indices', () => {
+  const quarters = [0, 1].map(q => ({ shape: { outer: ring(q * 200, 100, 100), holes: [] }, phase: 0 }));
+  const block = (q: number, x: number) => ({ shape: { outer: ring(x), holes: [] }, quarter: q, kind: 'block', axis: { x: 1, y: 0 } });
+  const street = (x: number) => ({ path: ring(x), widths: [3, 3, 3, 3], rank: 2, role: 'local' });
+  const parcel = (id: string, block: number, street: number) => ({ id, block, access: { street }, contacts: [{ street }] });
+  const old = {
+    editState: townEditState('town', {}), layouts: [{ key: 'main', quarters, blocks: [block(0, 0), block(1, 200)], streets: [street(0), street(200)] }],
+    partitions: [{ key: 'main', parcels: [parcel('redrawn', 0, 0), parcel('kept', 1, 1)] }],
+    scene: { buildings: [house('redrawn', 0), house('kept', 200)], refusals: [], open_spaces: [] },
+  } as unknown as RustTownSnapshot;
+  const other = old.layouts[0].blocks[1], frontage = old.layouts[0].streets[1];
+  const fresh = {
+    layouts: [{ key: 'main', quarters, blocks: [block(0, 15), block(0, 50), structuredClone(other)], streets: [structuredClone(frontage), street(15)] }],
+    partitions: [{ key: 'main', parcels: [parcel('a', 0, 1), parcel('b', 1, 1), parcel('outside-regenerated', 2, 0)] }],
+    scene: { buildings: [house('a', 15), house('b', 50), house('outside-regenerated', 200)], refusals: [], open_spaces: [] },
+  } as unknown as RustTownSnapshot;
+  const overrides = { 0: { salt: 42 } };
+  const plan = retainedQuarterPlan(old, old.editState!, overrides)!;
+  expect(plan.keepStreets).toEqual([1]);
+  const aligned = alignQuarterEdit(old, fresh, plan.quarters);
+  const target = editTarget(aligned.baseline.editState, townEditState('town', { quarters: overrides }), [aligned.addressed, fresh.layouts], [])!;
+  aligned.oldLots.forEach(id => target.parcels.add(id));
+  const { snapshot } = mergeEditTarget(aligned.baseline, fresh, target, aligned.layouts);
+  expect(snapshot.layouts[0].blocks[2]).toBe(other);
+  expect(snapshot.layouts[0].streets[0]).toBe(frontage);
+  expect(snapshot.partitions![0].parcels.find(p => p.id === 'kept')).toMatchObject(parcel('kept', 2, 0));
+  expect(snapshot.scene!.buildings.find(b => b.id === 'kept')).toBe(old.scene!.buildings[1]);
+  expect(snapshot.scene!.buildings.map(b => b.id).sort()).toEqual(['a', 'b', 'kept']);
+  fresh.layouts[0].blocks[2].shape = block(1, 230).shape;
+  expect(() => alignQuarterEdit(old, fresh, plan.quarters)).toThrow('moved a neighbouring block');
+});
+
+it('keeps a merged block and its lot when the neighbouring quarter is rerolled on the retained plan', () => {
+  // Wave-3 block merge: block 1 grows over block 2, which is deleted. Both edits are saved under the
+  // geometry ids of the input blocks; the reroll of quarter 0 renumbers every block of quarter 1.
+  const quarters = [0, 1].map(q => ({ shape: { outer: ring(q * 200, 100, 100), holes: [] }, phase: 0 }));
+  const block = (q: number, x: number, w = 12, kind = 'block') => ({ shape: { outer: ring(x, 100, w), holes: [] }, quarter: q, kind, axis: { x: 1, y: 0 } });
+  const street = (x: number) => ({ path: ring(x), widths: [3, 3, 3, 3], rank: 2, role: 'local' });
+  const parcel = (id: string, b: number, st: number) => ({ id, block: b, access: { street: st }, contacts: [{ street: st }] });
+  const [a, b1, b2] = [block(0, 0), block(1, 200), block(1, 212)];
+  const grown = block(1, 200, 24),
+    deleted = { ...b2, kind: 'deleted' };
+  const input = { key: 'main', quarters, blocks: [a, b1, b2], streets: [street(0), street(200)] } as unknown as Layout;
+  const saved = { [blockEditId(input, b1.shape)]: { shape: grown.shape }, [blockEditId(input, b2.shape)]: { deleted: true } };
+  const prepared = (blocks: unknown[], originals: { index: number; block: unknown }[]) => ({ blocks, edits: { count: blocks.length, signature: 'test', originals, origins: [] } });
+  // Displayed town: the cadastre ran on the prepared blocks (merged block grown in place, neighbour kept as `deleted`).
+  const oldRuntime = runtimeBlockEdits({ overrides: { blocks: saved } } as never, [input]).overrides!.blocks!;
+  expect(Object.keys(oldRuntime).sort()).toEqual(['1', '2']);
+  const oldPrepared = prepared([a, grown, deleted], [{ index: 1, block: b1 }, { index: 2, block: b2 }]);
+  const old = {
+    editState: townEditState('town', { blocks: oldRuntime }),
+    layouts: [{ ...input, blocks: oldPrepared.blocks, config: { blockEdits: oldPrepared.edits } }],
+    partitions: [{ key: 'main', prepared: oldPrepared, parcels: [parcel('rerolled', 0, 0), parcel('merged', 1, 1)] }],
+    scene: { buildings: [house('rerolled', 0), house('merged', 200)], refusals: [], open_spaces: [] },
+  } as unknown as RustTownSnapshot;
+  const overrides = { 0: { salt: 7 } };
+  const plan = retainedQuarterPlan(old, old.editState!, overrides)!;
+  expect(plan.quarters).toEqual([0]);
+  expect(plan.keepStreets).toEqual([1]);
+  // The native splice returns the input blocks: two new blocks in quarter 0, then quarter 1 unchanged but renumbered.
+  const freshInput = { ...input, blocks: [block(0, 10), block(0, 40), structuredClone(b1), structuredClone(b2)], streets: [structuredClone(input.streets[1]), street(15)] } as unknown as Layout;
+  const freshRuntime = runtimeBlockEdits({ overrides: { blocks: saved } } as never, [freshInput]).overrides!.blocks!;
+  expect(Object.keys(freshRuntime).sort()).toEqual(['2', '3']);
+  const freshPrepared = prepared([freshInput.blocks[0], freshInput.blocks[1], structuredClone(grown), { ...structuredClone(b2), kind: 'deleted' }], [
+    { index: 2, block: freshInput.blocks[2] },
+    { index: 3, block: freshInput.blocks[3] },
+  ]);
+  const fresh = {
+    layouts: [{ ...freshInput, blocks: freshPrepared.blocks, config: { blockEdits: freshPrepared.edits } }],
+    partitions: [{ key: 'main', prepared: freshPrepared, parcels: [parcel('x', 0, 1), parcel('y', 1, 1), parcel('merged-recut', 2, 0)] }],
+    scene: { buildings: [house('x', 10), house('y', 40), house('merged-recut', 200)], refusals: [], open_spaces: [] },
+  } as unknown as RustTownSnapshot;
+  const after = townEditState('town', { quarters: overrides, blocks: freshRuntime });
+  // Before the port, a structural block edit sent every neighbouring quarter reroll back to the whole new town.
+  const plain = editTarget(old.editState, after, [old.layouts, fresh.layouts], []);
+  expect(plain && mergeEditTarget(old, fresh, plain).reason).toMatch('structural block edits');
+  const aligned = alignQuarterEdit(old, fresh, plan.quarters);
+  expect(Object.keys(aligned.baseline.editState!.blocks).sort()).toEqual(['2', '3']);
+  const target = editTarget(aligned.baseline.editState, after, [aligned.addressed, fresh.layouts], [])!;
+  // Only the rerolled quarter is a target: the merge edits read the same once remapped.
+  expect([...target.blocks.get('main')!].sort()).toEqual([0, 1]);
+  aligned.oldLots.forEach(id => target.parcels.add(id));
+  const merged = mergeEditTarget(aligned.baseline, fresh, target, aligned.layouts);
+  expect(merged.reason).toBeUndefined();
+  const layout = merged.snapshot.layouts[0];
+  expect(layout.blocks[2]).toBe(grown);
+  expect(layout.blocks[3]).toBe(deleted);
+  expect(merged.snapshot.partitions![0].parcels.find(p => p.id === 'merged')).toMatchObject(parcel('merged', 2, 0));
+  expect(merged.snapshot.scene!.buildings.find(b => b.id === 'merged')).toBe(old.scene!.buildings[1]);
+  expect(merged.snapshot.scene!.buildings.map(b => b.id).sort()).toEqual(['merged', 'x', 'y']);
+});
+
 it('splices a local reply into page objects and transfers only the new records of a merged site array', () => {
   const { world } = fixture();
   const main = nativeCityRecords(world)!.main;
@@ -177,4 +271,23 @@ it('transfers a fresh native site buffer and projects its unedited silhouettes o
   expect(siteVisualsPackOf(result.sites!)).toBeDefined();
   expect(result.scene).toEqual(snapshot.scene);
   expect(buffer.byteLength).toBe(bytes.byteLength);
+});
+
+it('keeps unaffected site projections across successive packed replies', () => {
+  const bytes = readFileSync(new URL('./fixtures/site-visuals-v2.bin', import.meta.url));
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  const read = () => decodeCitySiteVisuals(buffer.slice(0)) as NonNullable<RustTownSnapshot['sites']>;
+  const { world } = fixture();
+  const cities = nativeCityRecords(world)!;
+  const sites = read(),
+    scene = siteVisualScene(sites);
+  const main = { ...cities.main, sites, scene };
+  world.debug = { ...world.debug, v2RustCities: { ...cities, main } };
+  const fresh = read(),
+    nextScene = siteVisualScene(fresh);
+  const next = { ...world, debug: { ...world.debug, v2RustCities: { ...cities, main: { ...main, sites: fresh, scene: nextScene } } } };
+  const sent = packLocalEdit(world, next, 'main');
+  const result = internLocalEdit(world, structuredClone(sent.delta, { transfer: sent.transfer }));
+  expect(nativeCityRecords(result)!.main.scene!.buildings[0]).toBe(scene.buildings[0]);
+  expect(localEditRegions(world, result)).toEqual([]);
 });

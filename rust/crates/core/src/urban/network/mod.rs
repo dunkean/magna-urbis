@@ -14,6 +14,7 @@ mod hierarchy;
 mod junctions;
 mod parallel;
 mod reservations;
+mod ring_fit;
 mod spatial;
 mod street;
 mod wall_streets;

@@ -292,7 +292,8 @@ body:has(#inspect-mode:not(:checked)) .urban-selection-name {
 }
 .map-label-result {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 26px 26px;
+  /* Name, eye, restore, then the object's editor (an empty cell when it has none). */
+  grid-template-columns: minmax(0, 1fr) 26px 26px 26px;
   gap: 3px;
   align-items: center;
   min-width: 0;

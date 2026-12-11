@@ -1,5 +1,5 @@
 import type { World, Polyline, Vec2 } from '../gen/types';
-import { nearestOnPolyline, deleteRoad, setRoadPath, splitRoadWithGap } from './networkEdits';
+import { nearestOnPolyline, deleteRoad, roadSource, samePath, setRoadPath, splitRoadWithGap } from './networkEdits';
 import { editableRoadGeometry, roadGeometry, clampRoadPoint, roadBorderPoint } from './roadControlModel';
 import { fixedRoadEndpoint, entryForControl, roadOutput, refreshRoadExitConnections } from './roadEditing';
 
@@ -12,6 +12,28 @@ export function identifyRoads(world: World): World {
   identified.set(world, next);
   identified.set(next, next);
   return next;
+}
+/** The displayed road `index` in the editable graph, which can split it and renumber the roads after it: the piece with
+ * its editor id, else its path, else its source lineage, nearest `point` (the click or the name-search focus). -1: none. */
+export function editableRoadIndex(displayed: World, graph: World, index: number, point: Vec2): number {
+  const source = displayed.roads?.[index];
+  if (!source) return -1;
+  const lineage = source.editorSource ?? roadSource(source.path);
+  let best = -1,
+    priority = 0,
+    distance = Infinity;
+  for (const [i, road] of (graph.roads ?? []).entries()) {
+    const idMatches = source.editorId && (road.editorId === source.editorId || road.editorId?.startsWith(`${source.editorId}:`));
+    const sameSource = () => !source.urban && !road.urban && road.editorSource === lineage && road.path.every(p => nearestOnPolyline(source.path, p).distance < 1e-4);
+    const rank = idMatches ? 3 : samePath(road.path, source.path) ? 2 : sameSource() ? 1 : 0;
+    if (!rank || rank < priority) continue;
+    const near = nearestOnPolyline(road.path, point).distance;
+    if (rank === priority && near >= distance) continue;
+    best = i;
+    priority = rank;
+    distance = near;
+  }
+  return best;
 }
 /** A segment is the routed stretch between two constraints, not one sampled terrain edge. */
 export function roadControlSegment(world: World, index: number, point: Vec2): number {

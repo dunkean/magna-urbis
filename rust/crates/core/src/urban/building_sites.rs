@@ -111,13 +111,7 @@ pub fn display_buffers(
     #[cfg(not(target_arch = "wasm32"))]
     let tick = std::time::Instant::now();
     let selected: Vec<_> = (0..partitions.len()).collect();
-    let mut index = BuildingSiteIndex::prepare(layouts, partitions, &selected)?;
-    if let Some(blocks) = blocks {
-        index.sites.retain(|site| {
-            let partition = &partitions[index.partitions[site.partition].partition];
-            blocks.get(&partition.key).is_some_and(|own| own.contains(&partition.parcels[site.parcel].block))
-        });
-    }
+    let index = BuildingSiteIndex::prepare_blocks(layouts, partitions, &selected, blocks)?;
     let total = index.total();
     let mut display = super::display::SiteDisplay::new(origin, total, version);
     let mut start = 0;

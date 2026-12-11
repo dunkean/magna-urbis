@@ -10,6 +10,7 @@
 import type { World } from '../gen/types';
 import { buildingOccupationSurfaces } from '../ui/urbanBuildingProjection';
 import { nativeCityRecords } from './nativeProducts';
+import { sameContent } from './terrainIntern';
 import type { RustTownSnapshot } from './rustUrban';
 
 /** A box of the map, metres. */
@@ -96,10 +97,19 @@ function boundedRegions(boxes: EditRect[], mapSize: number): readonly EditRect[]
 function townChanges(a: RustTownSnapshot | undefined, b: RustTownSnapshot | undefined, out: EditRect[]): void {
   // Buildings by object: the edit gives back the objects of those it kept.
   if (a?.scene?.buildings !== b?.scene?.buildings) {
-    const kept = new Set<Building>(a?.scene?.buildings ?? []),
-      made = new Set<Building>(b?.scene?.buildings ?? []);
-    for (const building of kept) if (!made.has(building)) pushBox(buildingBox(building), out);
-    for (const building of made) if (!kept.has(building)) pushBox(buildingBox(building), out);
+    const before = new Set<Building>(a?.scene?.buildings ?? []),
+      after = new Set<Building>(b?.scene?.buildings ?? []);
+    // A fresh native site pack can project the same building as a fresh object. Match the content
+    // of those records before widening a tile edit to every footprint in the town.
+    const oldById = new Map<string, Building>();
+    for (const item of before) if (!after.has(item)) oldById.set(item.id, item);
+    for (const item of after) {
+      if (before.delete(item)) continue;
+      const old = oldById.get(item.id);
+      if (old && before.has(old) && sameContent(old, item) && sameContent(item, old)) before.delete(old);
+      else pushBox(buildingBox(item), out);
+    }
+    for (const item of before) pushBox(buildingBox(item), out);
   }
   if (a?.layouts !== b?.layouts) {
     const layouts = (town: RustTownSnapshot | undefined): unknown[] => (town?.layouts ?? []).flatMap(layout => [...layout.streets, ...layout.blocks.map(block => block.shape), ...(layout.enclosures ?? [])]);

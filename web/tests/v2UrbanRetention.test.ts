@@ -158,6 +158,45 @@ describe('immutable retained native stages', () => {
     expect(edited.snapshot.sites![0]).toBe(first.snapshot.sites![0]);
     expect(edited.snapshot.scene!.buildings[0]).toBe(first.snapshot.scene!.buildings[0]);
   });
+  it('rerolls a house on its saved native plan after an engine update and upgrades the plan on a whole-town run', async () => {
+    const { world, settings } = fixture();
+    settings.urban = { backend: 'native', architecture: 'silhouette' };
+    settings.runtime = { backend: 'native', source: 'procedural', compute: 'cpu', engineBuilds: { native: 'first' } };
+    const baseRun = native.run.getMockImplementation()!;
+    const parcels = ['p0', 'p1'].map((id, block) => ({ id, block, use: 'plot', shape: square(block * 20) }));
+    const programme = { demands: [], allocations: parcels.map(p => ({ parcelId: p.id, role: 'dwelling' })), adjacency: [], environment: [], reservations: [] };
+    native.run.mockImplementation(async request => {
+      if (request.kind === 'quarters') {
+        const layout = (await baseRun(request)).layouts[0];
+        return { layouts: [{ ...layout, blocks: parcels.map(p => ({ shape: p.shape, quarter: 0, kind: 'block' })) }] };
+      }
+      if (request.kind === 'parcels' || request.kind === 'programme') return { partitions: [{ key: 'main', parcels, programme, warnings: [] }] };
+      if (request.kind === 'buildingSites') {
+        const partition = request.partitions[0] as Partition;
+        const ids = partition.programme!.allocations.map(a => a.parcelId);
+        const all: PlacementRequest[] = (await baseRun(request)).placementRequests;
+        return { placementRequests: all.filter(r => ids.includes(r.parcel_id)).map(r => ({ ...r, preview: partition.config?.overrides?.parcels?.[r.parcel_id]?.salt ? [square(1)] : r.cadastral })) };
+      }
+      return baseRun(request);
+    });
+    const first = await generateRustTown(world, settings, 'main');
+    const saved = JSON.parse(JSON.stringify(first.snapshot)) as typeof first.snapshot;
+    world.debug = { v2RustCities: { main: saved } };
+    settings.runtime.engineBuilds = { native: 'second' };
+    settings.urban.buildings = { 'main/p0/request': { seed: 'house-roll' } };
+    native.run.mockClear();
+    const edited = await generateRustTown(world, settings, 'main', undefined, { localEdit: 'buildings' });
+    expect(native.run.mock.calls.map(([r]) => r.kind)).toEqual(['buildingSites']);
+    expect(native.run.mock.calls[0][0].partitions[0].programme.allocations.map((a: { parcelId: string }) => a.parcelId)).toEqual(['p0']);
+    expect(edited.snapshot.compositionKey).toBe(saved.compositionKey);
+    expect(edited.snapshot.scene!.buildings.find(b => b.parcel_id === 'p0')!.footprint).toEqual([square(1)]);
+    expect(edited.snapshot.scene!.buildings.find(b => b.parcel_id === 'p1')).toBe(saved.scene!.buildings[1]);
+    world.debug.v2RustCities = { main: edited.snapshot };
+    native.run.mockClear();
+    const full = await generateRustTown(world, settings, 'main');
+    expect(full.snapshot.compositionKey).not.toBe(saved.compositionKey);
+    expect(native.run.mock.calls.map(([r]) => r.kind)).toContain('quarters');
+  });
   it('changes one house culture without planning its neighbours again', async () => {
     const run = native.run.getMockImplementation()!;
     native.run.mockImplementation(async request => {
@@ -374,6 +413,51 @@ describe('immutable retained native stages', () => {
     expect(next.snapshot.lastBuildingRequests).toBe(1);
     expect(JSON.stringify(previous)).toBe(bytes);
     expect(next.snapshot.partitions![0].parcels).toBe(previous.partitions![0].parcels);
+  });
+  it('recovers only the selected detailed house input after reopening and can reset the edit', async () => {
+    const { world, settings } = fixture();
+    const run = native.run.getMockImplementation()!;
+    const parcels = ['p0', 'p1'].map((id, block) => ({ id, block, use: 'plot', shape: square(block * 20) }));
+    const programme = { demands: [], allocations: parcels.map(p => ({ parcelId: p.id, role: 'dwelling' })), adjacency: [], environment: [], reservations: [] };
+    const recovered: string[][] = [];
+    native.run.mockImplementation(async request => {
+      if (request.kind === 'quarters') {
+        const layout = (await run(request)).layouts[0];
+        return { layouts: [{ ...layout, blocks: parcels.map(p => ({ shape: p.shape, quarter: 0, kind: 'block' })) }] };
+      }
+      if (request.kind === 'parcels' || request.kind === 'programme' || request.kind === 'builtCapacity')
+        return { partitions: [{ key: 'main', parcels, programme, warnings: [] }] };
+      if (request.kind === 'buildingSites') {
+        const ids = (request.partitions[0] as Partition).programme!.allocations.map(a => a.parcelId);
+        recovered.push(ids);
+        const all: PlacementRequest[] = (await run(request)).placementRequests;
+        return { placementRequests: all.filter(r => ids.includes(r.parcel_id)) };
+      }
+      return run(request);
+    });
+    const first = await generateRustTown(world, settings, 'main');
+    const cold = (snapshot: typeof first.snapshot) => {
+      const saved = JSON.parse(JSON.stringify(snapshot)) as typeof snapshot;
+      delete saved.requests;
+      delete saved.siteQuery;
+      delete saved.houseBaseline;
+      world.debug = { v2RustCities: { main: saved } };
+      return saved;
+    };
+    const saved = cold(first.snapshot);
+    native.plan.mockClear();
+    settings.urban!.buildings = { 'main/p0/request': { overrides: { floors: 2 } } as never };
+    const edited = await generateRustTown(world, settings, 'main', undefined, { localEdit: 'buildings' });
+    expect(edited.snapshot.scene!.buildings[0].volumes[0].levels).toHaveLength(2);
+    expect(edited.snapshot.scene!.buildings[1]).toBe(saved.scene!.buildings[1]);
+    expect(edited.snapshot.requests).toBeUndefined();
+    const reopened = cold(edited.snapshot);
+    delete settings.urban!.buildings;
+    const reset = await generateRustTown(world, settings, 'main', undefined, { localEdit: 'buildings' });
+    expect(reset.snapshot.scene!.buildings[0]).toEqual(first.snapshot.scene!.buildings[0]);
+    expect(reset.snapshot.scene!.buildings[1]).toBe(reopened.scene!.buildings[1]);
+    expect(recovered).toEqual([['p0', 'p1'], ['p0'], ['p0']]);
+    expect(native.plan.mock.calls.map(([batch]) => batch.requests.map((r: PlacementRequest) => r.id))).toEqual([['p0/request'], ['p0/request']]);
   });
   it('hides downstream display at an earlier stop and preserves retained products; failures cannot mutate the previous snapshot', async () => {
     const { world, settings } = fixture(),

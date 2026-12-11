@@ -1,5 +1,6 @@
 import type { World, Settlement, Options, SiteArchetype, SiteLayer } from '../gen/types';
 import type { SettlementOutput, RoadOutput, SettlementRaster, RoadSite } from '../../../rust/bridge/settlements';
+import { CAVE_ROCK_DEPTH } from '../../../rust/bridge/settlements';
 import { roadSitesOf } from '../../../rust/bridge/roadSites';
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import { Rng } from '../gen/core/rng';
@@ -40,6 +41,7 @@ export function resampleRegionalRaster(source: SettlementRaster, n: number): Set
     riverWidth = height.slice(),
     water = new Uint8Array(n * n),
     riverIds = new Int32Array(n * n);
+  const rock = source.rock && new Uint8Array(n * n);
   const h = data(source.height),
     levels = data(source.waterLevel);
   for (let y = 0; y < n; y++)
@@ -49,12 +51,14 @@ export function resampleRegionalRaster(source: SettlementRaster, n: number): Set
         wy = (y + 0.5) * cell;
       const j = Math.min(source.n - 1, Math.floor(((y + 0.5) * source.n) / n)) * source.n + Math.min(source.n - 1, Math.floor(((x + 0.5) * source.n) / n));
       height[i] = sampleGrid(h, wx, wy);
-      waterLevel[i] = sampleGrid(levels, wx, wy);
+      if (rock) rock[i] = source.rock![j];
+      // A rock cell carries a depth marker, never a lake level to interpolate across its wall.
+      waterLevel[i] = rock?.[i] ? height[i] - CAVE_ROCK_DEPTH : source.rock ? source.waterLevel[j] : sampleGrid(levels, wx, wy);
       water[i] = source.water[j];
       riverIds[i] = source.riverIds[j];
       riverWidth[i] = source.riverWidth[j];
     }
-  return { ...source, n, height, waterLevel, riverWidth, water, riverIds };
+  return { ...source, n, height, waterLevel, riverWidth, water, riverIds, rock };
 }
 async function regionalRaster(world: World, resolution: number, settings: V2Settings): Promise<SettlementRaster> {
   const native = (world.terrain as typeof world.terrain & { v2NativeTerrain?: TerrainData }).v2NativeTerrain;

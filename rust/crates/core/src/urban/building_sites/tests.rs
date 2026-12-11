@@ -51,7 +51,7 @@ fn native_fits(
         .collect()
 }
 
-fn paging_fixture() -> (Vec<Layout>, Vec<Partition>) {
+pub(super) fn paging_fixture() -> (Vec<Layout>, Vec<Partition>) {
     let shape = |x: f64, y: f64, w: f64, d: f64| {
         json!({
             "outer":[{"x":x,"y":y},{"x":x+w,"y":y},{"x":x+w,"y":y+d},{"x":x,"y":y+d}],
@@ -165,6 +165,42 @@ fn local_house_styles_override_the_parcel_quarter_and_city_independently() {
     assert_eq!(request["config"]["recipe"],Value::Null);
     assert_eq!(request["culture"]["pack"],"AS-CHI");
     assert!(request.get("native_minimum_candidates").is_none());
+}
+
+#[test]
+fn scoped_site_preparation_preserves_rows_neighbours_order_and_validation() {
+    let (mut layouts, mut partitions) = paging_fixture();
+    let block = layouts[0].blocks[0].clone();
+    layouts[0].blocks.push(block);
+    for parcel in partitions[0].parcels.iter_mut().step_by(2) {
+        parcel.block = 1;
+    }
+    let scope = BTreeMap::from([(partitions[0].key.clone(), std::collections::BTreeSet::from([1]))]);
+    let full = BuildingSiteIndex::prepare(&layouts, &partitions, &[0, 1]).unwrap();
+    let scoped = BuildingSiteIndex::prepare_blocks(&layouts, &partitions, &[0, 1], Some(&scope)).unwrap();
+    assert_eq!(scoped.layouts.len(), 1);
+    assert_eq!(scoped.partitions.len(), 1);
+    let kept: Vec<_> = full.sites.iter().enumerate()
+        .filter(|(_, site)| site.partition == 0 && partitions[0].parcels[site.parcel].block == 1)
+        .map(|(i, _)| i).collect();
+    assert!(!kept.is_empty() && kept.len() < full.total());
+    assert_eq!(scoped.total(), kept.len());
+    let heights = vec![20.; 16 * 16];
+    let water = vec![0; heights.len()];
+    let surface = Surface {
+        geometry: None, width: 512., n: 16, height: &heights, water: &water,
+        interpolation: Default::default(),
+    };
+    for (i, j) in kept.into_iter().enumerate() {
+        let row = |index: &BuildingSiteIndex, offset| index.request_site(
+            offset, "scoped", &layouts, &partitions, surface, &heights, None, false,
+        ).unwrap();
+        assert_eq!(row(&scoped, i), row(&full, j));
+    }
+    partitions[1].programme.as_mut().unwrap().allocations[0].parcel_id = "missing".into();
+    let old = BuildingSiteIndex::prepare(&layouts, &partitions, &[0, 1]).err();
+    assert!(old.is_some());
+    assert_eq!(BuildingSiteIndex::prepare_blocks(&layouts, &partitions, &[0, 1], Some(&scope)).err(), old);
 }
 
 #[test]

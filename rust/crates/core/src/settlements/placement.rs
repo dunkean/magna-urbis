@@ -318,6 +318,7 @@ fn score(f: &Fields, i: usize, s: &SettlementSpec, prep: &SitePrep, cfg: &Config
             height_above_water: hab,
             spacing_relaxation: 1.0,
             manual: s.position.is_some(),
+            outpost_floor: vec![],
         },
         valid,
     )
@@ -847,6 +848,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
     let mut statics: BTreeMap<String, Vec<Option<f32>>> = BTreeMap::new();
     let mut penalty: Vec<Vec<f32>> = (0..BAND_REPS.len()).map(|_| vec![0.0f32; n * n]).collect();
     let requested_places = requests.len() as f64;
+    let outpost_sites = std::cell::OnceCell::new();
     let mut dropped_underground = 0usize;
     for (index, mut s) in requests.into_iter().enumerate() {
         if s.key.is_empty() {
@@ -977,8 +979,29 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
         // Underdark: never forced into the rock or over another place. The request takes the
         // largest place its room still holds, announced; with no open floor left it is not placed.
         let mut forced = false;
+        let mut outpost = false;
         if chosen.is_none() && s.position.is_none() && f.cave.is_some() {
-            if let Some((i, room)) = cave_room(f, &s, cfg, &noise, &out.settlements, &candidates, &land) {
+            let room = cave_room(f, &s, cfg, &noise, &out.settlements, &candidates, &land).or_else(|| {
+                // A single outpost needs its usable yard and the settlement extent inside the
+                // requested border. The ordinary extra 40 m of open approach is optional here.
+                let pop = s.population.min(8);
+                let spec = SettlementSpec { population: pop, ..s.clone() };
+                let prep = SitePrep::new(&spec, cfg, false);
+                let frame = cfg.edge_margin * f.r.width + 0.8 * extent_radius(pop);
+                outpost = true;
+                outpost_sites.get_or_init(|| super::cave_outposts::sites(f)).centers.iter().copied()
+                    .filter(|&i| {
+                        let p = f.pos(i);
+                        p.x.min(p.y).min(f.r.width - p.x).min(f.r.width - p.y) >= frame
+                            && land.admits(f, i, &spec, index)
+                            && out.settlements.iter().all(|o| p.distance(o.center) >= extent_gap(pop, o.spec.population))
+                    })
+                    .map(|i| (i, score(f, i, &spec, &prep, cfg, &noise, &land).0.total
+                        + cluster_bonus(cfg, &out.settlements, pop, f.pos(i))))
+                    .max_by(|a, b| a.1.total_cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+                    .map(|(i, _)| (i, pop))
+            });
+            if let Some((i, room)) = room {
                 if room < requested {
                     out.warnings.push(warnings::cave_population_reduced(&s.key, requested, room));
                     lowered = Some(room);
@@ -1024,6 +1047,11 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
         p.y = p.y.clamp(0.5, f.r.width - 0.5);
         let final_i = f.index(p);
         let (mut scores, valid) = score(f, final_i, &s, &prep, cfg, &noise, &land);
+        if outpost {
+            if let Some(shelves) = outpost_sites.get() {
+                scores.outpost_floor = shelves.floor(f, final_i, 2.0 * ext);
+            }
+        }
         if let Some((value, reference)) = reference {
             scores.ranking_score = Some(value);
             scores.ranking_population = Some(reference);

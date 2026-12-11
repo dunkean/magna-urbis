@@ -107,6 +107,7 @@
     "indus-planned": { "traits": { "tradition": { "roof": "flat", "pitch": 0, "storeys": [1, 2], "cover": "earth", "wall": "brick" }, "flavor": "levant" } },
     "italian-comune": { "traits": { "tradition": { "roof": "hip", "pitch": 22, "storeys": [3, 5], "cover": "tile", "wall": "brick" }, "mediterranean": true } },
     "javanese-courts": { "traits": { "tradition": { "roof": "pyramid", "pitch": 34, "storeys": [1, 1], "cover": "tile", "wall": "wood" } } },
+    "khmer": { "traits": { "hillside": { "way": "terrace" } } },
     "ksar-oasis": { "traits": { "tradition": { "roof": "flat", "pitch": 0, "storeys": [2, 3], "cover": "earth", "wall": "earth" }, "flavor": "maghreb" } },
     "levantine-tell": { "traits": { "tradition": { "roof": "flat", "pitch": 0, "storeys": [1, 2], "cover": "earth", "wall": "earth" }, "mediterranean": true, "flavor": "levant" } },
     "lizardfolk-swamp": { "traits": { "tradition": { "roof": "cone", "pitch": 40, "storeys": [1, 1], "cover": "thatch", "wall": "stone" }, "piles": true } },

@@ -23,6 +23,7 @@ import { ambienceLook } from '../../style/ambience';
 import type { CityGlDrawOptions, CityGlSharedRenderer } from '../gl/contract';
 import { createCityGlRendererOn } from '../gl/renderer';
 import { cityBuildingAppearance } from '../../cityDrawOptions';
+import { farTownLightKey } from '../../cityFarRaster';
 import { townWaterColour } from '../../townWater';
 import { CoverGrainTexture } from '../../world/buildingsGrain';
 import type { YardBoundary } from '../../cityLotEnclosures';
@@ -33,7 +34,7 @@ import type { CityCanopy } from '../../cityGrove';
 import { NightLamps } from './nightLamps';
 import { FarRasters } from './farRasters';
 import { LiveHouseShadows } from './houseShadows';
-import { HOUSE_SHADOW_MAX_MPP, houseShadowMode, type HouseShadowMode } from '../houseShadows';
+import { HOUSE_SHADOW_MAX_MPP, houseShadowMode, type HouseShadowLight, type HouseShadowMode } from '../houseShadows';
 import type { LiveCityLayer, LiveCityTowns } from './contract';
 import { countWork } from '../../workCount';
 import { GpuStageError, type GpuStage } from '../../gpu/submission';
@@ -54,8 +55,8 @@ interface Look {
   treeArt: 'painted' | 'inked';
   /** Lamps are replayed as light over the town and the drape. */
   lamps: boolean;
-  /** How the houses shade the ground (city/houseShadows.ts). The sun of a solar mode is not part of the look key: a
-   * new sun keeps the look, its tables and its far rasters' meshes, and only repaints. */
+  /** How the houses shade the ground (city/houseShadows.ts). A new sun keeps the look and its tables, and repaints
+   * the far rasters and drape tiles. */
   shadows: HouseShadowMode;
   /** Options of every frame of this look but the view, the level of detail, the water and the target. */
   base: Omit<CityGlDrawOptions, 'viewport' | 'metresPerPixel'>;
@@ -508,7 +509,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   /** The town and any canopy drawn above it, from retained data. Warm-up draws every eligible pass. */
   function paint(frame: LiveFrame, l: Look, options: CityGlDrawOptions, mpp: number, warmup: boolean): void {
     const roofs = l.farTown && resident && (warmup || mpp > FAR_TOWN_FADE[0]) ? resident.towns.farTowns() : undefined;
-    const rasterKey = roofs && farKey(l, options);
+    const rasterKey = roofs && farKey(l, options, farLight(l));
     const rasterReady = !!roofs && !!rasterKey && !far.missingIn(roofs, rasterKey, options.viewport);
     // The exact vectors cover the view until every visible roof raster belongs to this paint.
     const f = renderer!.draw(roofs && !rasterReady ? { ...options, hideOverviewRoofs: false } : options);
@@ -538,7 +539,8 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (crowns && l.trees) stamps.draw(frame.worldToClip, l.trees, !!l.base.live?.night, stats, l.treeArt);
     if (crowns) canopy.draw(frame, l.base.palette ?? 'parchment', !!l.base.live?.night, mpp, stats);
   }
-  const farKey = (l: Look, options: CityGlDrawOptions): string => JSON.stringify([renderer!.roofPaintKey(options), shadowKey(l.shadows), l.shadows.kind === 'solar' && shadowsUsable()]);
+  const farLight = (l: Look): HouseShadowLight | undefined => (l.shadows.kind === 'solar' && shadowsUsable() ? l.shadows.light : undefined);
+  const farKey = (l: Look, options: CityGlDrawOptions, light: HouseShadowLight | undefined): string => JSON.stringify([renderer!.roofPaintKey(options), l.shadows.kind, farTownLightKey(light)]);
   /** One level of detail drawn into a small offscreen target of the group's format (RGBA8 + depth24/stencil8,
    * multisampled), over the whole town so every chunk kind is drawn: the driver builds the shader variants now, in
    * work, instead of in the first real frame of that level. */
@@ -1132,9 +1134,19 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
           if (renderer.check(options)) return true;
         }
         if (!moving && resident && l.farTown && renderer.buildingsReady && mpp > FAR_TOWN_FADE[0]) {
-          const baked = far.work(resident.towns.farTowns(), farKey(l, options), viewportOf(frame), (viewport, target) => {
-            renderer!.draw({ ...options, viewport, target, overviewTile: true });
-          });
+          if (shadowStep(l, moving, start, budgetMs)) return true;
+          const light = farLight(l);
+          const baked = far.work(
+            resident.towns.farTowns(),
+            farKey(l, options, light),
+            viewportOf(frame),
+            (viewport, target) => {
+              // Bake the sun at tile resolution. The on-screen pass has a camera-scale cutoff.
+              const houseShadowPass = light ? (box: Box) => houseShadows.draw(box, light) : l.shadows.kind === 'solar' ? 'none' : options.houseShadows;
+              renderer!.draw({ ...options, viewport, target, overviewTile: true, houseShadows: houseShadowPass });
+            },
+            light,
+          );
           stats.farExamined = far.examined;
           if (baked) {
             submitted = true;

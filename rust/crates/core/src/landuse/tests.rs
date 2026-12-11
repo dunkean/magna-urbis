@@ -1,4 +1,4 @@
-use super::geom::{area, inside, p, piece, rect, region_area};
+use super::geom::{area, contains, inside, p, piece, rect, region_area};
 use super::*;
 fn fixture() -> Value {
     serde_json::from_str(include_str!("../../tests/fixtures/landuse-ts.json")).unwrap()
@@ -806,6 +806,67 @@ fn overlay_sanitizes_degenerate_rings_and_keeps_horticulture_seed() {
         for (a, b) in a.region.outer.iter().zip(ring) {
             assert!(dist(*a, b) < 0.002);
         }
+    }
+}
+
+#[test]
+fn seed_one_thin_reserves_stay_unpainted_in_layer_and_landscape_ground() {
+    // Original seed-1 main-city back-land snapshots. Area and interior probes come
+    // from an independent planar difference on the unrounded polygons.
+    let cases: Value =
+        serde_json::from_str(include_str!("../../tests/fixtures/landuse-thin-reserves.json")).unwrap();
+    for case in arr(&cases) {
+        let mut i = input(&fixture());
+        i.geometry["urban"] = serde_json::json!({
+            "blocks": [case["block"]],
+            "blockInfo": [{"kind":"block"}],
+            "backLand": case["reserves"],
+        });
+        let layer = ground::operation(
+            &i,
+            &serde_json::json!({"operation": "layer-ground", "urban": i.geometry["urban"]}),
+        )
+        .unwrap();
+        let landscape = urban_landscape_ground(&i, false);
+        // The render cache dries an already-cut layer, or cuts a macro quarter directly.
+        let cached_layer = ground::dry_ground(&serde_json::json!({
+            "source": layer, "protection": [], "water": [],
+        }));
+        let cached_quarter = ground::dry_ground(&serde_json::json!({
+            "source": [{"outer": case["block"], "holes": []}],
+            "protection": case["reserves"], "water": [],
+        }));
+        let ground_point = serde_json::from_value::<Point>(case["groundPoint"].clone()).unwrap();
+        let reserve_point = serde_json::from_value::<Point>(case["reservePoint"].clone()).unwrap();
+        let painted = |regions: &[Region], point| {
+            regions.iter().any(|region| {
+                contains(&region.outer, point)
+                    && !region.holes.iter().any(|hole| contains(hole, point))
+            })
+        };
+        for result in [&layer, &landscape, &cached_layer, &cached_quarter] {
+            assert!(!painted(result, reserve_point), "reserve {}", case["target"]);
+            assert!(painted(result, ground_point), "dry ground beside {}", case["target"]);
+            let painted_area: f64 = result.iter().map(region_area).sum();
+            let expected = num(&case["expectedArea"]);
+            assert!(
+                (painted_area - expected).abs() < 0.01,
+                "reserve {} painted {painted_area} m², expected {expected} m²",
+                case["target"]
+            );
+        }
+        let roof = [
+            p(ground_point.x - 0.5, ground_point.y - 0.5),
+            p(ground_point.x + 0.5, ground_point.y - 0.5),
+            p(ground_point.x + 0.5, ground_point.y + 0.5),
+            p(ground_point.x - 0.5, ground_point.y + 0.5),
+        ];
+        i.geometry["urban"]["buildings"] = serde_json::json!([{"poly": roof}]);
+        let covered = landscape_cover_ground(&i, &landscape);
+        assert!(!painted(&covered, reserve_point));
+        assert!(!painted(&covered, ground_point));
+        let covered_area: f64 = covered.iter().map(region_area).sum();
+        assert!((covered_area - (num(&case["expectedArea"]) - 1.0)).abs() < 0.01);
     }
 }
 

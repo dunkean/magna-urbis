@@ -6,6 +6,7 @@ import type { Partition } from '../../../rust/bridge/urban';
 import { packOf, partitionsFromPack } from '../../../rust/bridge/urbanParcelPack';
 import { decodeCitySiteVisuals, siteVisualsPackOf } from '../render/cityDisplayBuffers';
 import { siteVisualScene, siteVisualSceneSource } from '../ui/urbanSilhouettes';
+import { sameContent } from './terrainIntern';
 import { nativeCityRecords } from './nativeProducts';
 import { editedTownRegions, rememberLocalEditRegions, type EditRect } from './localEditRegion';
 
@@ -56,10 +57,12 @@ function copyPack(source: ArrayBuffer, transfer: Transfer): ArrayBuffer {
 
 function difference(old: unknown, next: unknown, transfer: Transfer, field?: string): Patch | undefined {
   if (Object.is(old, next)) return;
+  if (ArrayBuffer.isView(old) && ArrayBuffer.isView(next) && sameContent(old, next)) return;
   if (Array.isArray(next)) {
     if (field === 'sites') {
       const source = siteVisualsPackOf(next);
-      if (source) return { sites: copyPack(source, transfer) };
+      // A retained site list is patched record by record; a whole pack is sent only for a new list.
+      if (source && (!Array.isArray(old) || !old.length)) return { sites: copyPack(source, transfer) };
     }
     const pack = packOf(next as Partition[]);
     if (pack) return { partitions: copyPack(pack, transfer) };

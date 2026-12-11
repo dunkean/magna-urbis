@@ -316,6 +316,40 @@ fn quarter_salt_redraws_only_that_quarter() {
     }
 }
 
+#[test]
+fn quarter_reroll_preserves_the_displayed_neighbourhood() {
+    let mut base = town(&LayoutConfig::default());
+    let q = busiest(&base);
+    // An actual prior change to the displayed neighbour must survive even when
+    // replaying the canonical recipe produces a different block at that location.
+    // Finishing can trim the two versions of the same quarter differently.
+    let center = g::centroid(&base.quarters[q].shape);
+    for point in &mut base.quarters[q].shape.outer {
+        point.x = center.x + (point.x - center.x) * 0.97;
+        point.y = center.y + (point.y - center.y) * 0.97;
+    }
+    let displayed_shape = base.quarters[q].shape.clone();
+    let other = base.blocks.iter_mut().find(|b| b.quarter != q).unwrap();
+    other.kind = "reserve".into();
+    let held = blocks_of(&base, |i| i != q);
+    let old = blocks_of(&base, |i| i == q);
+    let exterior = lots(&base, &ParcelConfig::default());
+    let keep: BTreeSet<_> = exterior.parcels.iter().filter(|p| base.blocks[p.block].quarter != q)
+        .flat_map(|p| p.contacts.iter().map(|c| c.street).chain(p.access.as_ref().and_then(|a| a.street))).collect();
+    let streets: Vec<_> = keep.iter().map(|&i| json(&base.streets[i])).collect();
+    let mut config = with_quarter(q, QuarterOverride { salt: Some(18), ..Default::default() });
+    config.retained_quarter_plan = Some(Box::new(super::super::config::RetainedQuarterPlan {
+        layout: base, quarters: vec![q], keep_streets: keep.into_iter().collect(),
+    }));
+    let output = town(&config);
+    assert_eq!(output.quarters[q].shape, displayed_shape);
+    assert_eq!(blocks_of(&output, |i| i != q), held);
+    assert_ne!(blocks_of(&output, |i| i == q), old);
+    let actual: BTreeSet<_> = output.streets.iter().map(json).collect();
+    assert!(streets.iter().all(|s| actual.contains(s)));
+    assert!(output.config.unwrap().retained_quarter_plan.is_none());
+}
+
 /// I8, I7: a deleted quarter keeps its outline, owns no block nor lot; main
 /// streets stay; the programme still runs; deleting everything never panics.
 #[test]

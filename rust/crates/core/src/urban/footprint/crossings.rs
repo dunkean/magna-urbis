@@ -239,24 +239,28 @@ fn flip(
         y: p.y + u.1 * t,
     };
     let h = (surface.width / surface.n as f64 * 0.2).clamp(0.5, 2.0);
-    let mut a = lo;
-    while a < hi {
-        let b = (a + h).min(hi);
-        if surface.wet(at(b)) != from {
-            let (mut l, mut r) = (a, b);
-            for _ in 0..10 {
-                let m = (l + r) * 0.5;
-                if surface.wet(at(m)) != from {
-                    r = m;
-                } else {
-                    l = m;
-                }
-            }
-            return Some(r);
-        }
-        a = b;
+    let changed = |t| surface.wet(at(t)) != from;
+    Some(refine_flip(flip_bracket(lo, hi, hi, h, changed)?, changed))
+}
+
+// The cutoff stops *between* sample intervals. Shortening the last interval
+// would move the ten bisection probes, even if they find the same shoreline.
+fn flip_bracket(mut lo: f64, hi: f64, cutoff: f64, step: f64, changed: impl Fn(f64) -> bool) -> Option<(f64, f64)> {
+    let cutoff = cutoff.min(hi);
+    while lo < cutoff {
+        let next = (lo + step).min(hi);
+        if changed(next) { return Some((lo, next)); }
+        lo = next;
     }
     None
+}
+
+fn refine_flip((mut lo, mut hi): (f64, f64), changed: impl Fn(f64) -> bool) -> f64 {
+    for _ in 0..10 {
+        let mid = (lo + hi) * 0.5;
+        if changed(mid) { hi = mid; } else { lo = mid; }
+    }
+    hi
 }
 
 /// Water kind of the planning raster under a wet point (regional codes: 1 sea,
@@ -300,54 +304,90 @@ pub(in crate::urban) fn over_still_water(surface: Surface<'_>, a: Point, b: Poin
 /// oblique span runs along a watercourse or over a basin.
 const DECK_SPAN_PER_WIDTH: f64 = 2.5;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct DeckChord {
+    normal: (f64, f64),
+    a: f64,
+    b: f64,
+}
+impl DeckChord {
+    fn span(self) -> f64 { self.a + self.b }
+
+    fn center(self, middle: Point) -> Point {
+        Point { x: middle.x + self.normal.0 * (self.b - self.a) * 0.5,
+                y: middle.y + self.normal.1 * (self.b - self.a) * 0.5 }
+    }
+}
+
+/// A chord must beat the incumbent span strictly. The last wet sample on
+/// each ray is a lower bound even when a seam or island hides the usable bank.
+fn deck_chord(surface: Surface<'_>, middle: Point, normal: (f64, f64), best: f64) -> Option<DeckChord> {
+    const REACH: f64 = 2000.0;
+    let cell = surface.width / surface.n as f64;
+    let step = (cell * 0.2).clamp(0.5, 2.0);
+    let landing = (cell * 0.5).clamp(1.0, 4.0);
+    let at = |u: (f64, f64), t| Point { x: middle.x + u.0 * t, y: middle.y + u.1 * t };
+    let bracket = |u, start, cutoff, from| {
+        flip_bracket(start, REACH, cutoff, step, |t| surface.wet(at(u, t)) != from)
+    };
+    // Round the remaining budget outwards. The final sum below decides ties.
+    let cutoff = |other: f64| (best - other).next_up();
+    let back = (-normal.0, -normal.1);
+    let left = bracket(back, 0.0, cutoff(0.0), true)?;
+    let right = bracket(normal, 0.0, cutoff(left.0), true)?;
+    if left.0 + right.0 >= best { return None; }
+    let bank = |u: (f64, f64), mut dry: (f64, f64), limit| {
+        loop {
+            let t = refine_flip(dry, |t| !surface.wet(at(u, t)));
+            if t > limit { return None; }
+            let p = at(u, t + landing);
+            let broad = [-0.5, 0.0, 0.5].iter().all(|&s| !surface.wet(Point { x: p.x - u.1 * landing * s, y: p.y + u.0 * landing * s }));
+            if broad && routing::segment_clear(surface, at(u, t + 0.02), p, f64::INFINITY) { return Some(t); }
+            let mut from = t + 0.02;
+            if !surface.wet(at(u, from)) {
+                let wet = bracket(u, from, limit, false)?;
+                from = refine_flip(wet, |t| surface.wet(at(u, t))) + 0.02;
+            }
+            dry = bracket(u, from, limit, true)?;
+        }
+    };
+    let a = bank(back, left, cutoff(right.0))?;
+    let b = bank(normal, right, cutoff(a))?;
+    (a + b < best).then_some(DeckChord { normal, a, b })
+}
+
 /// Channel normal from the wet raster/vector mask. A covariance fit over a
 /// few channel widths smooths raster stairs without following an oblique road.
 /// `None` over still water (sea, lake, harbour basin): a deck spans rivers only.
 pub(in crate::urban) fn deck(surface: Surface<'_>, middle: Point) -> Option<[Point; 2]> {
-    if surface.wet(middle) && !surface.solid(middle) && still_cell(surface, middle) == Some(true) { return None; }
+    if !surface.wet(middle) || surface.solid(middle) || still_cell(surface, middle) == Some(true) { return None; }
     let ends = deck_at(surface, middle, 2)?;
     (!over_still_water(surface, ends[0], ends[1])).then_some(ends)
 }
 fn deck_at(surface: Surface<'_>, middle: Point, center_passes: u8) -> Option<[Point; 2]> {
-    // Underdark cave rock is an obstacle, not a channel: no deck spans it.
-    if !surface.wet(middle) || surface.solid(middle) { return None; }
     let cell = surface.width / surface.n as f64;
-    let bank = |u: (f64, f64)| -> Option<f64> {
-        let at = |t: f64| Point { x: middle.x + u.0 * t, y: middle.y + u.1 * t };
-        let landing = (cell * 0.5).clamp(1.0, 4.0);
-        let mut from = 0.0;
-        while from < 2000.0 {
-            let t = flip(surface, middle, u, from, 2000.0, true)?;
-            let p = at(t + landing);
-            let broad = [-0.5, 0.0, 0.5].iter().all(|&s| !surface.wet(Point { x: p.x - u.1 * landing * s, y: p.y + u.0 * landing * s }));
-            if broad && routing::segment_clear(surface, at(t + 0.02), p, f64::INFINITY) { return Some(t); }
-            // A raster/vector seam or a tiny island is not a bank landing.
-            from = t + 0.02;
-            if !surface.wet(at(from)) { from = flip(surface, middle, u, from, 2000.0, false)? + 0.02; }
-        }
-        None
-    };
-    let banks = |u: (f64, f64)| -> Option<(f64, f64)> {
-        Some((bank((-u.0, -u.1))?, bank(u)?))
-    };
-    // The shortest chord wins, the first on ties. Both ends are positive, so once the
-    // first end alone is longer than the best chord the other cannot matter.
-    let mut best: Option<(f64, (f64, f64))> = None;
+    let mut best = None;
     for i in 0..36 {
         let angle = i as f64 * std::f64::consts::PI / 36.0;
-        let u = (angle.cos(), angle.sin());
-        let Some(a) = bank((-u.0, -u.1)) else { continue; };
-        if best.is_some_and(|(sum, _)| a > sum) { continue; }
-        let Some(b) = bank(u) else { continue; };
-        if best.is_none_or(|(sum, _)| (a + b).total_cmp(&sum).is_lt()) { best = Some((a + b, u)); }
+        let limit = best.map_or(f64::INFINITY, DeckChord::span);
+        if let Some(chord) = deck_chord(surface, middle, (angle.cos(), angle.sin()), limit) { best = Some(chord); }
     }
-    let (shortest, mut normal) = best?;
-    let (a, b) = banks(normal)?;
-    let center = Point { x: middle.x + normal.0 * (b - a) * 0.5, y: middle.y + normal.1 * (b - a) * 0.5 };
+    let mut chord = best?;
+    let shortest = chord.span();
+    let first_center = chord.center(middle);
+    let recenter = |center| {
+        if center_passes > 0 && distance(middle, center) > cell.min(5.0) * 0.1 && surface.wet(center) && !surface.solid(center) {
+            deck_at(surface, center, center_passes - 1)
+        } else { None }
+    };
     // Establish the channel width at its centre before choosing a fit window.
     // A chord grazing the inside of a bend must not shrink that window.
-    if center_passes > 0 && distance(middle, center) > cell.min(5.0) * 0.1 && surface.wet(center)
-        && let Some(ends) = deck_at(surface, center, center_passes - 1) { return Some(ends); }
+    if let Some(ends) = recenter(first_center) { return Some(ends); }
+    let refit = |u: (f64, f64), previous: DeckChord| {
+        if (u.0.to_bits(), u.1.to_bits()) == (previous.normal.0.to_bits(), previous.normal.1.to_bits()) {
+            Some(previous)
+        } else { deck_chord(surface, middle, u, f64::INFINITY) }
+    };
     // A point beside a bend can have an arbitrarily short grazing chord.
     // Grow the fit until it sees an elongated channel, not just a shore cell.
     let (mut radius, mut best_fit) = ((shortest * 2.0).max(cell * 3.0).clamp(4.0, 600.0), 0.2);
@@ -365,15 +405,15 @@ fn deck_at(surface: Surface<'_>, middle: Point, center_passes: u8) -> Option<[Po
             xx -= sx * sx / count; xy -= sx * sy / count; yy -= sy * sy / count;
             let fit = (xx - yy).hypot(2.0 * xy) / (xx + yy).max(1e-9);
             let flow = 0.5 * (2.0 * xy).atan2(xx - yy); let u = (-flow.sin(), flow.cos());
-            if fit > best_fit && banks(u).is_some() { normal = u; best_fit = fit; }
+            if fit > best_fit && let Some(fitted) = refit(u, chord) { chord = fitted; best_fit = fit; }
         }
         if best_fit >= 0.7 || radius >= 600.0 { break; }
         radius = (radius * 2.0).min(600.0);
     }
     // Fit the centreline across two widths upstream and downstream. Bank
     // notches can rotate a local shore segment without changing this axis.
-    let (a, b) = banks(normal)?;
-    let width = (a + b).max(cell);
+    let normal = chord.normal;
+    let width = chord.span().max(cell);
     let mut centers = vec![];
     for i in -4..=4 {
         let t = i as f64 * width * 0.5;
@@ -402,12 +442,11 @@ fn deck_at(surface: Surface<'_>, middle: Point, center_passes: u8) -> Option<[Po
         });
         let flow = 0.5 * (2.0 * xy).atan2(xx - yy);
         let u = (-flow.sin(), flow.cos());
-        if banks(u).is_some() { normal = u; }
+        if let Some(fitted) = refit(u, chord) { chord = fitted; }
     }
-    let (a, b) = banks(normal)?;
-    let center = Point { x: middle.x + normal.0 * (b - a) * 0.5, y: middle.y + normal.1 * (b - a) * 0.5 };
-    if center_passes > 0 && distance(middle, center) > cell.min(5.0) * 0.1 && surface.wet(center)
-        && let Some(ends) = deck_at(surface, center, center_passes - 1) { return Some(ends); }
+    let DeckChord { normal, a, b } = chord;
+    let center = chord.center(middle);
+    if center != first_center && let Some(ends) = recenter(center) { return Some(ends); }
     if a + b > DECK_SPAN_PER_WIDTH * shortest.max(cell * 0.5) { return None; }
     // Land beyond the bank's interpolated height ramp, without reaching a
     // neighbouring canal. The approaches must not climb out of the river bed.
@@ -732,6 +771,54 @@ mod tests {
             let [a, b] = deck(surface, Point { x: 500.0, y: 500.0 }).unwrap();
             let cos = ((b.x - a.x) * nx + (b.y - a.y) * ny).abs() / distance(a, b);
             assert!(cos >= 15.0_f64.to_radians().cos(), "angle={angle}, deck={a:?}/{b:?}");
+        }
+    }
+
+    #[test]
+    fn deck_chord_pruning_matches_the_full_bank_search() {
+        use super::{DeckChord, deck_chord, flip};
+        let n = 120;
+        let height = vec![20.0; n * n];
+        let water = vec![3; n * n];
+        // The 1.4 m strip cannot take every landing. Oblique rays can miss
+        // it, land on it, or search on past it. The sample step is fractional.
+        let geography = crate::urban::Geography::new(crate::urban::VectorGeography {
+            land: vec![g::rectangle(0.0, 0.0, 500.0, 500.0).outer],
+            water: vec![vec![g::rectangle(160.3, 0.0, 192.4, 500.0).outer],
+                        vec![g::rectangle(193.8, 0.0, 228.1, 500.0).outer]],
+            ..Default::default()
+        }, 500.0).unwrap();
+        let surface = Surface { geometry: Some(&geography), width: 500.0, n, height: &height, water: &water, interpolation: Default::default() };
+        for middle in [Point { x: 191.9, y: 170.0 }, Point { x: 215.4, y: 495.0 }] {
+            // Exhaust the original 2 km rays and validate each landing before
+            // comparing spans. This oracle has no incumbent or bracket pruning.
+            let bank = |u: (f64, f64)| {
+                let at = |t| Point { x: middle.x + u.0 * t, y: middle.y + u.1 * t };
+                let landing = (surface.width / n as f64 * 0.5).clamp(1.0, 4.0);
+                let mut from = 0.0;
+                while from < 2000.0 {
+                    let t = flip(surface, middle, u, from, 2000.0, true)?;
+                    let p = at(t + landing);
+                    let broad = [-0.5, 0.0, 0.5].iter().all(|&s| !surface.wet(Point { x: p.x - u.1 * landing * s, y: p.y + u.0 * landing * s }));
+                    if broad && routing::segment_clear(surface, at(t + 0.02), p, f64::INFINITY) { return Some(t); }
+                    from = t + 0.02;
+                    if !surface.wet(at(from)) { from = flip(surface, middle, u, from, 2000.0, false)? + 0.02; }
+                }
+                None
+            };
+            let mut best = f64::INFINITY;
+            for i in 0..36 {
+                let angle = i as f64 * std::f64::consts::PI / 36.0;
+                let normal = (angle.cos(), angle.sin());
+                let reference = bank((-normal.0, -normal.1)).zip(bank(normal)).map(|(a, b)| DeckChord { normal, a, b });
+                assert_eq!(deck_chord(surface, middle, normal, best), reference.filter(|c| c.span() < best));
+                if let Some(c) = reference {
+                    assert_eq!(deck_chord(surface, middle, normal, c.span()), None, "first chord wins ties");
+                    assert_eq!(deck_chord(surface, middle, normal, c.span().next_up()), Some(c), "one ULP shorter");
+                    best = best.min(c.span());
+                }
+            }
+            assert!(best.is_finite());
         }
     }
 

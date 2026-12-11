@@ -178,20 +178,25 @@ pub(super) fn complete(
             trial.settlement_form = Kind::NucleatedVillage.id().into();
         }
         trial.axis_alignment = "culture".into();
-        trial.programme.slope_relax = trial.programme.slope_relax.max(TERRACE_RELAX);
-        if let Ok(terraces) = lay(&trial) {
+        // The most permissive cut can spend a town's budget on disconnected, steep strips. If that
+        // plan falls short, try the same terrace streets on firmer ground and compare actual homes.
+        let first = base.programme.slope_relax.max(TERRACE_RELAX);
+        let firmer = base.programme.slope_relax.max(STREET_RELAX[1]);
+        for relax in std::iter::once(first).chain((firmer < first).then_some(firmer)) {
+            trial.programme.slope_relax = relax;
+            let Ok(terraces) = lay(&trial) else { continue };
             let mut candidate = best.clone();
             let grafted = (graft(&mut candidate, &terraces, site, surface, roads, others)
                 && retail(&mut candidate, &context(&best), false).is_ok())
                 .then(|| better(&candidate, housed)).flatten();
-            // The whole terrace layout replaces the town only when it houses
-            // more than the grafted wards (a town that kept little useful land).
+            // Keep the existing town when its grafted wards house as many households as a replacement.
             let whole = better(&terraces, housed).filter(|&w| grafted.is_none_or(|g| w > g));
             if let Some(found) = whole {
-                (best, housed, terraced) = (terraces, found, true);
+                (best, housed, terraced, warded) = (terraces, found, true, false);
             } else if let Some(found) = grafted {
                 (best, housed, terraced, warded) = (candidate, found, true, true);
             }
+            if housed >= goal { break; }
         }
     }
     // Then terraced frontage along the existing roads (switchbacks unchanged).

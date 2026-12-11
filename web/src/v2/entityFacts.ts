@@ -17,6 +17,7 @@ import { numberLocale, registerMessages, translate } from './i18n';
 import { localFacts } from './localFacts';
 import { featureDisplayName, settlementDisplayName } from './mapPresentation';
 import { nativeCityRecords } from './nativeProducts';
+import { subdivisionLabelIds, subdivisionNameEntry } from './subdivisionLabel';
 import { displayUnit, formatDistance, getDistanceUnit, unitFactor } from './units';
 import { urbanRoleChoices } from './urbanRoleNames';
 import { activityKindLabel, activitySiteLabel, urbanCultureLabel } from './urbanLabelNames';
@@ -27,6 +28,7 @@ registerMessages(
       Settlement: 'Localité',
       'Special building': 'Bâtiment remarquable',
       Building: 'Bâtiment',
+      Parcel: 'Parcelle',
       Block: 'Îlot',
       Quarter: 'Quartier',
       Street: 'Rue',
@@ -87,8 +89,10 @@ export interface EntityFacts {
   title: string;
   /** Label and value, translated; empty values are left out. */
   facts: [string, string][];
-  /** The map name the sheet can rename. */
-  name?: { id: string; town?: string };
+  /** The map name the sheet can rename: the entity's name entry, else (`unnamed`) the label a typed name creates (a
+   * `free:` id: an author label bound to the entity, which has no candidate). `town`: a settlement's name; `kind`: the
+   * label kind of a city object. */
+  name?: { id: string; town?: string; kind?: string; unnamed?: boolean };
 }
 export interface EntityFactsInput {
   world: World;
@@ -109,6 +113,7 @@ const TYPES: Record<EntityKind, string> = {
   river: 'River',
   lake: 'Lake',
   sea: 'Sea',
+  parcel: 'Parcel',
   block: 'Block',
   quarter: 'Quarter',
   settlement: 'Settlement',
@@ -146,11 +151,23 @@ export function buildingParcel(world: World, hit: TownHit): Polygon | undefined 
   return projected && { outer: projected.poly, holes: [] };
 }
 
-/** The map name of an entity: the entry of its kind that runs along it, or stands inside its outline. */
-function nameEntry(world: World, entity: Entity): NameEntry | undefined {
+const isSubdivision = (kind: EntityKind): kind is 'quarter' | 'block' | 'parcel' => kind === 'quarter' || kind === 'block' || kind === 'parcel';
+
+/** The map name of an entity: a subdivision's own label, a road's or river's entry by its name key, else the entry of its
+ * kind that runs along it or stands inside its outline. */
+export function entityNameEntry(world: World, entity: Entity): NameEntry | undefined {
+  if (entity.town && isSubdivision(entity.kind)) {
+    const exact = subdivisionNameEntry(world, entity.town, entity.kind, entity.index);
+    if (exact) return exact;
+  }
   const kinds = NAME_KINDS[entity.kind],
     ring = entity.rings[0];
   if (!kinds) return undefined;
+  if (entity.kind === 'road' || entity.kind === 'river') {
+    // Two roads may share a stretch: the clicked one's name, not the nearest label.
+    const key = (entity.kind === 'road' ? world.roads?.[entity.index] : world.terrain.rivers[entity.index])?.nameKey;
+    if (key) return world.names?.entries.find(entry => kinds.includes(entry.kind) && entry.entityKey === key);
+  }
   let best: { entry: NameEntry; distance: number } | undefined;
   for (const entry of world.names?.entries ?? []) {
     if (!kinds.includes(entry.kind)) continue;
@@ -175,10 +192,10 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       if (value !== undefined && value !== '') facts.push([translate(label), typeof value === 'number' ? number(value) : value]);
     };
   const placeName = (key: string | undefined): string | undefined => (key ? (settlementDisplayName(world, key, settings) ?? key) : undefined);
-  const entry = nameEntry(world, entity);
+  const entry = entityNameEntry(world, entity);
   let type = translate(TYPES[entity.kind]),
     title = (entry && featureDisplayName(world, entry.id, settings)) || '';
-  let name: EntityFacts['name'] = entry && { id: entry.id };
+  let name: EntityFacts['name'] = entry ? { id: entry.id, ...(title ? {} : { unnamed: true }) } : unnamedLabel(world, entity);
 
   /** The shared facts of a town or one of its quarters and blocks. */
   const local = (place: Settlement, selection?: { kind: 'quarter' | 'block'; index: number }) => localFacts({ settlement: place, urban, native, selection });
@@ -199,6 +216,12 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       add('Quarters', own.quarters);
       add('Buildings', own.buildings);
       add('Area', own.area === undefined ? undefined : surface(own.area));
+      break;
+    }
+    case 'parcel': {
+      title ||= `${type} ${entity.index + 1}`;
+      add('Use', humanise(urban?.parcels[entity.index]?.use));
+      add('Area', surface(areaOf(entity.rings)));
       break;
     }
     case 'quarter':
@@ -334,7 +357,27 @@ function roleName(role: string, district = false): string {
 /** The short name of a parent in the sheet's breadcrumb. */
 export function entityLabel(entity: Entity, input: EntityFactsInput): string {
   if (entity.kind === 'settlement' && entity.town) return settlementDisplayName(input.world, entity.town, input.settings) ?? entity.town;
-  const entry = nameEntry(input.world, entity);
+  const entry = entityNameEntry(input.world, entity);
   const named = entry && featureDisplayName(input.world, entry.id, input.settings);
-  return named || `${translate(TYPES[entity.kind])}${['block', 'quarter', 'building'].includes(entity.kind) ? ` ${entity.index + 1}` : ''}`;
+  return named || `${translate(TYPES[entity.kind])}${['parcel', 'block', 'quarter', 'building'].includes(entity.kind) ? ` ${entity.index + 1}` : ''}`;
+}
+/** The label a name typed for an unnamed entity goes to: the native or generated candidate of a quarter, parcel or
+ * building (the names panel lists the same), an author label bound to a block, the name key of a road or river. */
+function unnamedLabel(world: World, entity: Entity): EntityFacts['name'] {
+  const { kind, town, index } = entity;
+  if (town && isSubdivision(kind)) {
+    const { candidate, attached } = subdivisionLabelIds(world, town, kind, index);
+    return candidate ? { id: candidate, kind, unnamed: true } : { id: attached, unnamed: true };
+  }
+  if (kind === 'building' && town && entity.hit) {
+    const nativeId = (entity.hit.building as { nativeId?: string }).nativeId;
+    if (nativeCityRecords(world)?.[town]) return nativeId ? { id: `urban:${encodeURIComponent(town)}:building:${encodeURIComponent(nativeId)}`, kind, unnamed: true } : undefined;
+    const host = town === 'main' || world.settlements?.some(s => s.key === town && s.main) ? 'classic' : `classic:${encodeURIComponent(town)}`;
+    return { id: `${host}:building:${entity.hit.index}`, kind, unnamed: true };
+  }
+  if (kind === 'road' || kind === 'river') {
+    const feature = kind === 'road' ? world.roads?.[index] : world.terrain.rivers[index];
+    // Town streets projected as roads are named by their town.
+    if (feature?.nameKey && !(feature as { urban?: unknown }).urban) return { id: feature.nameKey, kind, unnamed: true };
+  }
 }

@@ -92,6 +92,43 @@ export function editTarget(before: TownEditState | undefined, after: TownEditSta
   return blockCount(target.blocks) || target.parcels.size ? target : undefined;
 }
 
+/** A changed quarter's former and current block indices belong to different plans.
+ * Pin the outside cadastral roads, including those used by an earlier local parcel edit. */
+export function retainedQuarterPlan(previous: RustTownSnapshot, before: TownEditState, overrides: Record<string, unknown> | undefined): import('../../../rust/bridge/urbanConfig').LayoutConfig['retainedQuarterPlan'] {
+  const ids = changed(before.quarters, prints(overrides));
+  if (!ids.length || previous.layouts.length !== 1 || !ids.every(id => /^\d+$/.test(id))) return;
+  const layout = previous.layouts[0];
+  // Outline edits can explicitly take a neighbour's ground. Their native shape/split
+  // operation owns those dependencies; a regeneration on existing outlines does not.
+  for (const id of ids) {
+    const shape = (entry: string | undefined) => {
+      const { shape, parts, deletedParts } = JSON.parse(entry || '{}');
+      return stable([shape, parts, deletedParts]);
+    };
+    if (shape(before.quarters[id]) !== shape(stable(overrides?.[id]))) return;
+  }
+  const quarters = ids.map(Number);
+  const selected = new Set(quarters);
+  const keep = new Set<number>();
+  for (const list of new Set([previous.partitions, previous.programmePartitions, previous.cadastralPartitions])) {
+    for (const partition of list ?? []) {
+      for (const parcel of partition.parcels) {
+        if (selected.has(layout.blocks[parcel.block]?.quarter)) continue;
+        for (const contact of parcel.contacts ?? []) keep.add(contact.street);
+        if (parcel.access?.street != null) keep.add(parcel.access.street);
+      }
+      for (const r of partition.programme?.reservations ?? []) if (!selected.has(layout.blocks[r.block]?.quarter)) keep.add(r.street);
+    }
+  }
+  for (const edit of previous.streetEdits ?? []) for (const { street } of edit.parts) {
+    const at = layout.streets.findIndex(s => s === street || near(s, street));
+    if (at >= 0) keep.add(at);
+  }
+  // The old quarter baseline serves a whole-town replay. This request supplies its actual displayed neighbourhood.
+  const source = layout.structure?.quarterBaseline ? { ...layout, structure: { ...layout.structure, quarterBaseline: undefined } } : layout;
+  return { layout: source, quarters, keepStreets: [...keep] };
+}
+
 /** Deep equality, numbers within `eps` (1 mm for geometry checks, 0 for identity reuse). */
 function near(a: unknown, b: unknown, eps = 1e-3): boolean {
   if (a === b) return true;
@@ -144,6 +181,88 @@ export function spliceByGroup<T>(old: readonly T[], next: readonly T[], group: (
 }
 
 const blockGeometry = (block: Layout['blocks'][number] | undefined) => block && [block.shape, block.kind, block.quarter];
+/** Rebase the retained parcel indices onto the native quarter splice. Rust preserves
+ * the ordered exterior blocks and the streets still used outside the selected quarter.
+ * Verify both contracts before retaining a single lot or building. */
+export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnapshot, quarterIds: readonly number[]) {
+  const old = previous.layouts[0], now = fresh.layouts[0];
+  const selected = new Set(quarterIds);
+  if (!old || !now || old.key !== now.key || old.quarters.length !== now.quarters.length)
+    throw new Error('The quarter edit could not retain its surrounding town.');
+  const outside = (layout: Layout) => layout.blocks.flatMap((block, i) => selected.has(block.quarter) ? [] : [i]);
+  const before = outside(old), after = outside(now);
+  const blocks = new Map<number, number>();
+  const keptBlocks = now.blocks.slice();
+  if (before.length !== after.length) throw new Error('The quarter edit changed the number of neighbouring blocks.');
+  before.forEach((id, i) => {
+    const next = after[i];
+    if (!near(blockGeometry(old.blocks[id]), blockGeometry(now.blocks[next]))) throw new Error('The quarter edit moved a neighbouring block.');
+    blocks.set(id, next);
+    keptBlocks[next] = old.blocks[id];
+  });
+  // The splice removes local roads and appends new ones. Its retained streets have their
+  // original paths/widths; duplicate paths consume distinct slots in their original order.
+  const streetKey = (s: Layout['streets'][number]) => JSON.stringify([s.rank, s.role, s.path.map(p => [Math.round(p.x * 1000), Math.round(p.y * 1000)]), s.widths.map(w => Math.round(w * 1000))]);
+  const byPath = new Map<string, number[]>();
+  now.streets.forEach((s, i) => { const key = streetKey(s); const ids = byPath.get(key); if (ids) ids.push(i); else byPath.set(key, [i]); });
+  const streets = new Map<number, number>();
+  const keptStreets = now.streets.slice();
+  old.streets.forEach((s, i) => {
+    const id = byPath.get(streetKey(s))?.shift();
+    if (id !== undefined && near(s, now.streets[id])) { streets.set(i, id); keptStreets[id] = s; }
+  });
+  const street = (id: number): number => {
+    const mapped = streets.get(id);
+    if (mapped === undefined) throw new Error('The quarter edit removed a street used by a neighbouring parcel.');
+    return mapped;
+  };
+  const quarters = now.quarters.map((q, i) => {
+    if (near(old.quarters[i], q)) return old.quarters[i];
+    if (!selected.has(i)) throw new Error('The quarter edit changed a neighbouring outline.');
+    return q;
+  });
+  const layouts = [{ ...now, streets: keptStreets, blocks: keptBlocks, quarters }];
+  const oldLots = new Set<string>();
+  const cache = new Map<Partition[], Partition[]>();
+  const align = (list: Partition[] | undefined): Partition[] | undefined => {
+    if (!list || !list.length) return list;
+    const cached = cache.get(list);
+    if (cached) return cached;
+    const result = list.map(p => {
+      const parcels = p.parcels.map(lot => {
+        const block = blocks.get(lot.block);
+        if (block === undefined) {
+          if (lot.id) oldLots.add(lot.id);
+          // This record is removed by id. Never compare its former block index to new indices.
+          return { ...lot, block: -1 };
+        }
+        const access = lot.access?.street != null && street(lot.access.street) !== lot.access.street ? { ...lot.access, street: street(lot.access.street) } : lot.access;
+        const contacts = lot.contacts?.some(c => street(c.street) !== c.street) ? lot.contacts.map(c => ({ ...c, street: street(c.street) })) : lot.contacts;
+        return block === lot.block && access === lot.access && contacts === lot.contacts ? lot : { ...lot, block, access, contacts };
+      });
+      const pr = p.programme;
+      const programme = pr && {
+        ...pr,
+        environment: pr.environment.flatMap(e => blocks.has(e.block) ? [{ ...e, block: blocks.get(e.block)! }] : []),
+        reservations: pr.reservations.flatMap(r => blocks.has(r.block) ? [{ ...r, block: blocks.get(r.block)!, street: street(r.street) }] : []),
+      };
+      return { ...p, parcels, programme };
+    });
+    cache.set(list, result);
+    return result;
+  };
+  const blockEdits = Object.fromEntries(Object.entries(previous.editState?.blocks ?? {}).flatMap(([id, edit]) => {
+    const [source, part] = id.split('/');
+    const index = blocks.get(Number(source));
+    return index === undefined ? [] : [[part === undefined ? String(index) : index + '/' + part, edit]];
+  }));
+  const baseline = { ...previous, editState: previous.editState && { ...previous.editState, blocks: blockEdits }, layouts, partitions: align(previous.partitions), cadastralPartitions: align(previous.cadastralPartitions), programmePartitions: align(previous.programmePartitions) };
+  // Use fresh-block coordinates for both halves of editTarget, but compare the actual
+  // previous district assignments for a role/wealth transfer.
+  const addressed = [{ ...old, blocks: now.blocks }];
+  return { baseline, layouts, oldLots, addressed };
+}
+
 /** Retained layouts with the fresh target blocks and quarters, or why they cannot be kept (geometry changed outside). */
 function mergeLayouts(previous: Layout[], fresh: Layout[], blocks: TownBlocks): Layout[] | string {
   if (previous === fresh) return previous;
@@ -174,7 +293,7 @@ function mergeLayouts(previous: Layout[], fresh: Layout[], blocks: TownBlocks): 
   return out.every((layout, i) => layout === previous[i]) ? previous : out;
 }
 
-function mergeProgramme(old: UrbanProgramme | undefined, now: UrbanProgramme | undefined, lots: Set<string>, blocks: Set<number> | undefined): UrbanProgramme | undefined {
+function mergeProgramme(old: UrbanProgramme | undefined, now: UrbanProgramme | undefined, lots: Set<string>, blocks: Set<number> | undefined, parcelIds: Set<string | undefined>): UrbanProgramme | undefined {
   if (!old || !now || old === now) return now;
   // A programme without allocations (an engine reply that only carries demands) has nothing to merge.
   if (!old.allocations || !now.allocations) return now;
@@ -186,9 +305,10 @@ function mergeProgramme(old: UrbanProgramme | undefined, now: UrbanProgramme | u
     exact,
   );
   const own = (block: number): boolean => !!blocks?.has(block);
-  const adjacency = [...old.adjacency.filter(a => !lots.has(a.a) && !lots.has(a.b)), ...now.adjacency.filter(a => lots.has(a.a) || lots.has(a.b))];
+  const adjacency = [...old.adjacency.filter(a => !lots.has(a.a) && !lots.has(a.b)), ...now.adjacency.filter(a => (lots.has(a.a) || lots.has(a.b)) && parcelIds.has(a.a) && parcelIds.has(a.b))];
   // The engine reads the environment by block index.
-  const environment = now.environment.map((entry, i) => (own(entry.block) || old.environment[i]?.block !== entry.block ? entry : old.environment[i]));
+  const oldEnvironment = new Map(old.environment.map(entry => [entry.block, entry]));
+  const environment = now.environment.map(entry => own(entry.block) ? entry : oldEnvironment.get(entry.block) ?? entry);
   const reservations = [...old.reservations.filter(r => !own(r.block)), ...now.reservations.filter(r => own(r.block))];
   // Demand totals follow the merged allocations; no other allocation changes.
   const capacity = (list: UrbanProgramme['allocations'], id: string): number => list.reduce((n, a) => (a.demandId === id ? n + a.capacity : n), 0);
@@ -218,7 +338,7 @@ function mergePartitions(previous: Partition[] | undefined, fresh: Partition[] |
       id => lots.has(id),
       exact,
     );
-    return { ...now, parcels, programme: mergeProgramme(old.programme, now.programme, lots, blocks.get(now.key)) };
+    return { ...now, parcels, programme: mergeProgramme(old.programme, now.programme, lots, blocks.get(now.key), new Set(parcels.map(p => p.id))) };
   });
 }
 

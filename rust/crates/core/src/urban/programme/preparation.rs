@@ -6,8 +6,19 @@ use std::collections::BTreeSet;
 use super::{ProgrammeContext, UrbanProgramme, demand::initial_demands, environment::{BlockTerrain, measure},
     reservations::reserve_blocks};
 
+#[derive(Clone, Copy)]
+enum Scope {
+    Town { reconcile_walls: bool },
+    Quarter { keep_districts: bool },
+}
+
 pub fn prepare(layout: &mut Layout, population: u32, context: &ProgrammeContext, surface: Surface<'_>) -> Result<(), String> {
-    prepare_inner(layout, population, context, surface, None, true)
+    prepare_inner(layout, population, context, surface, None, Scope::Town { reconcile_walls: true })
+}
+
+/// The retained town already owns its port quarters and built circuits.
+pub(in crate::urban) fn prepare_retained(layout: &mut Layout, population: u32, context: &ProgrammeContext, surface: Surface<'_>, keep_districts: bool) -> Result<(), String> {
+    prepare_inner(layout, population, context, surface, None, Scope::Quarter { keep_districts })
 }
 
 pub(in crate::urban) fn prepare_with_terrain(
@@ -16,7 +27,7 @@ pub(in crate::urban) fn prepare_with_terrain(
     context: &ProgrammeContext,
     terrain: &BlockTerrain<'_>,
 ) -> Result<(), String> {
-    prepare_inner(layout, population, context, terrain.surface, Some(terrain), true)
+    prepare_inner(layout, population, context, terrain.surface, Some(terrain), Scope::Town { reconcile_walls: true })
 }
 
 fn prepare_inner(
@@ -25,7 +36,7 @@ fn prepare_inner(
     context: &ProgrammeContext,
     surface: Surface<'_>,
     terrain: Option<&BlockTerrain<'_>>,
-    reconcile_walls: bool,
+    scope: Scope,
 ) -> Result<(), String> {
     if !(context.intent == "settlement" || roles::is_isolated(&context.intent))
         || roles::state(&context.state).is_none()
@@ -112,12 +123,24 @@ fn prepare_inner(
         }
     }
     lap("environment");
-    let block_district = roles::assign(layout, population, navigable, &environment);
+    let block_district = if matches!(scope, Scope::Quarter { keep_districts: true }) {
+        let mut by_quarter = vec![None; layout.quarters.len()];
+        if let Some(structure) = &layout.structure {
+            for (id, district) in structure.districts.iter().enumerate() {
+                for q in &district.quarters {
+                    if let Some(owner) = by_quarter.get_mut(*q) { *owner = Some(id); }
+                }
+            }
+        }
+        layout.blocks.iter().map(|block| by_quarter.get(block.quarter).copied().flatten()).collect()
+    } else {
+        roles::assign_with_quarters(layout, population, navigable, &environment, matches!(scope, Scope::Quarter { .. }))
+    };
     // Exact port quarters now exist; rebuild environment/reservations once if
     // their enclosure changes the block reserve. No stale block indices survive.
-    if reconcile_walls && let Some(cfg) = layout.config.clone()
+    if matches!(scope, Scope::Town { reconcile_walls: true }) && let Some(cfg) = layout.config.clone()
         && crate::urban::fortification::port_walls(layout, &cfg, surface) {
-        return prepare_inner(layout, population, context, surface, terrain, false);
+        return prepare_inner(layout, population, context, surface, terrain, Scope::Town { reconcile_walls: false });
     }
     lap("districts");
     for (e, d) in environment.iter_mut().zip(block_district) {

@@ -126,7 +126,7 @@ fn spliced_quarters(
         layout: mut spliced,
         origin,
         edited,
-    } = splice(&l0, l1.as_ref(), &edits, &mut warnings);
+    } = splice(&l0, l1.as_ref(), &edits, &BTreeSet::new(), &mut warnings);
     spliced.programme = None;
     let freeze_inputs = FreezeInputs::new(&spliced, &l0, &origin);
     // Both finishes are independent; errors keep the serial order.
@@ -165,6 +165,80 @@ fn spliced_quarters(
     }
     let baseline = (!edited.is_empty() && origin.iter().any(Option::is_some)).then_some(l0);
     Ok((spliced, baseline))
+}
+
+/// Use the same morphology and clipping as a full regeneration, but splice the
+/// selected interiors onto the *displayed* neighbourhood (including previous edits).
+/// Recompute the district and reservation inputs against those actual block/street indices.
+pub(in crate::urban) fn redraw_retained(
+    retained: &super::super::config::RetainedQuarterPlan,
+    mut variant: Layout,
+    config: &LayoutConfig,
+    population: u32,
+    surface: Surface<'_>,
+) -> Result<Layout, String> {
+    let restored = blocks::restore(&retained.layout);
+    let held = restored.as_ref().unwrap_or(&retained.layout);
+    let mut base = super::super::shanty::formal_layout(held).into_owned();
+    if let Some(s) = base.structure.as_mut() { s.quarter_baseline = None; }
+    let mut edits = BTreeMap::new();
+    for &q in &retained.quarters {
+        let old = base.quarters.get(q).ok_or("The selected quarter is missing from the retained town.")?;
+        let new = variant.quarters.get(q).ok_or("The regenerated plan lost the selected quarter.")?;
+        // Finishing the canonical plan can retrim the edge of this quarter.
+        // Identify it by the majority of *both* footprints, then constrain all
+        // variant streets and blocks to the boundary the user actually selected.
+        let shared = overlap_area(std::slice::from_ref(&new.shape), &old.shape);
+        if shared <= 0.5 * g::area(&old.shape).max(1.0) || shared <= 0.5 * g::area(&new.shape).max(1.0)
+            || variant.quarters.iter().enumerate().any(|(i, other)| i != q && overlap_area(std::slice::from_ref(&other.shape), &old.shape) >= shared)
+            || base.quarters.iter().enumerate().any(|(i, other)| i != q && overlap_area(std::slice::from_ref(&other.shape), &new.shape) >= shared) {
+            return Err(format!("The regenerated plan could not identify the selected quarter {q}."));
+        }
+        variant.quarters[q].shape = old.shape.clone();
+        edits.insert(q, QuarterEdit {
+            deleted: config.overrides.quarters.get(&q.to_string()).is_some_and(|o| o.deleted == Some(true)),
+            salt: true, shape: false,
+        });
+    }
+    // An edited culture can add a phase. Append it once without changing the
+    // phase index of any retained neighbour; splice maps variant block phases by identity.
+    for phase in &variant.phases {
+        if !base.phases.iter().any(|old| same_phase(old, phase)) {
+            base.phases.push(phase.clone());
+        }
+    }
+    let keep = retained.keep_streets.iter().copied().collect();
+    let mut warnings = vec![];
+    let Splice { mut layout, origin, .. } = splice(&base, Some(&variant), &edits, &keep, &mut warnings);
+    for &q in &retained.quarters {
+        if let Some(phase) = variant.phases.get(variant.quarters[q].phase)
+            && let Some(index) = layout.phases.iter().position(|p| same_phase(p, phase)) {
+            layout.quarters[q].phase = index;
+        }
+        layout.quarters[q].zone = variant.quarters[q].zone.clone();
+    }
+    let keep_districts = edits.keys().all(|q| {
+        let id = q.to_string();
+        let before = base.config.as_ref().and_then(|c| c.overrides.quarters.get(&id));
+        let after = config.overrides.quarters.get(&id);
+        before.and_then(|e| e.role.as_ref()) == after.and_then(|e| e.role.as_ref())
+            && before.and_then(|e| e.wealth) == after.and_then(|e| e.wealth)
+    });
+    let cfg = layout.config.get_or_insert_with(Default::default);
+    cfg.overrides = config.overrides.clone();
+    let mapping = FreezeInputs::new(&layout, &base, &origin);
+    super::super::programme::prepare_retained(&mut layout, population, &config.programme, surface, keep_districts)?;
+    let (origin, streets, kinds) = mapping.remap(&layout, &base);
+    // An explicit role/wealth edit can move a unique town-wide role. Keep
+    // those assignments and let the caller update both ends of the transfer.
+    let districts = (!keep_districts).then(|| layout.structure.as_ref().map(|s| s.districts.clone())).flatten();
+    freeze(&mut layout, &base, &origin, &streets, &kinds, &mut warnings);
+    if let (Some(structure), Some(districts)) = (&mut layout.structure, districts) {
+        structure.districts = districts;
+    }
+    layout.warnings.extend(warnings);
+    super::super::shanty::retain_pockets(held, &mut layout)?;
+    Ok(layout)
 }
 
 /// Finishing can split/reorder blocks (deep lanes, source-site ground) and prune or subdivide streets. Splice indices
@@ -226,6 +300,7 @@ fn splice(
     l0: &Layout,
     l1: Option<&Layout>,
     edits: &BTreeMap<usize, QuarterEdit>,
+    keep_streets: &BTreeSet<usize>,
     warnings: &mut Vec<String>,
 ) -> Splice {
     let mut s = l0.clone();
@@ -345,7 +420,7 @@ fn splice(
     let removed: BTreeSet<usize> = inner
         .iter()
         .zip(&still_fronted)
-        .filter(|(_, f)| !**f)
+        .filter(|(index, fronted)| !**fronted && !keep_streets.contains(*index))
         .map(|(k, _)| *k)
         .collect();
     let mut streets: Vec<Street> = vec![];

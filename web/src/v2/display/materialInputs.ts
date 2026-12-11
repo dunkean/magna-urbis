@@ -1,5 +1,6 @@
 import { climateOf, type TerrainData, type TerrainSettings } from '../../../../rust/bridge/terrain';
 import { seedHash } from '../../../../rust/bridge/terrainAdjust';
+import { retainedCaveField } from '../../../../rust/bridge/terrainCave';
 import type { ForestField, ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { shoreRingFor } from '../../../../rust/bridge/terrainForestBeach';
 import { hydrologySegments } from '../../../../rust/bridge/hydrologyRender';
@@ -42,7 +43,8 @@ export function materialCaveRaster(t: TerrainData, terrain?: World['terrain']): 
   const frame = { x: t.x, y: t.y, width: t.width };
   const detail = t.field?.cave;
   if (detail?.length && t.field) return { ...frame, n: t.field.n, data: detail };
-  if (t.caveMask?.length) return { ...frame, n: t.resolution, data: t.caveMask };
+  // A retained overview holds a binary mask (1 = rock): its soft field keeps 128 on the wall like the physical one.
+  if (t.caveMask?.length) return { ...frame, n: t.resolution, data: retainedCaveField(t.caveMask, t.resolution) };
   const mask = terrain?.caverns?.mask;
   if (!mask?.length || !terrain) return undefined;
   const { w, h, cell } = terrain.height;

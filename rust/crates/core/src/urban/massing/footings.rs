@@ -14,10 +14,12 @@ pub(in crate::urban) struct Hillside {
 /// Masonry on a stepped plinth takes 2.5 m, light walls (timber, wood, bamboo,
 /// wattle, hide) 1.5 m, stilts and terraces with their retaining wall 4 m. The
 /// culture's `traits.hillside` names its way (terracing peoples) and may set
-/// its own drop; pile cultures stand on stilts.
-pub(in crate::urban) fn hillside(culture: &str, arch: &Value) -> Hillside {
+/// its own drop. Pile houses over water stay on posts even when their culture
+/// builds terraces on dry slopes.
+pub(in crate::urban) fn hillside(culture: &str, arch: &Value, wet: bool) -> Hillside {
     let declared = super::super::forms::kit::traits(culture).hillside.as_ref();
     let way = match declared.map(|h| h.way.as_str()) {
+        Some("terrace") if wet && pile_house(culture, arch) => "stilts",
         Some("terrace") => "terrace",
         Some("stilts") => "stilts",
         Some("plinth") => "plinth",

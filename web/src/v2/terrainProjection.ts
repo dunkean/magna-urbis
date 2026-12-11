@@ -1,5 +1,6 @@
 /** Project the retained terrain, drainage and water overview onto the V2 map. */
 import type { TerrainData } from '../../../rust/bridge/terrain';
+import { retainedCaveField } from '../../../rust/bridge/terrainCave';
 import type { ForestField } from '../../../rust/bridge/terrainForest';
 import type { TerrainLayer, World, Polygon, River } from '../gen/types';
 import { slopeGrid } from '../gen/core/grid';
@@ -144,6 +145,13 @@ function polygons(mask: Uint8Array, n: number, cell: number): { outer: Polygon; 
 /** Exact iso regions (value > .5) of a soft field sampled at cell centres, as outer rings with their holes.
  * No blur: the cave walls drawn by the map overlay meet the GPU ground's cut of the same field. `pad`: the value
  * beyond the map edge. */
+/** Cave geometry in the physical field when available, otherwise in the overview's own frame (a soft field rebuilt from
+ * the binary mask). 3D wall/roof sampling and the 2D isoline both read 128 as the wall. */
+export function caveGeometryGrid(data: TerrainData): { n: number; data: Float32Array; cave: Uint8Array } | undefined {
+  if (data.field?.cave && data.field.cave.length === data.field.n ** 2) return { n: data.field.n, data: data.field.data, cave: data.field.cave };
+  if (data.caveMask.length === data.resolution ** 2) return { n: data.resolution, data: data.height, cave: retainedCaveField(data.caveMask, data.resolution) };
+  return undefined;
+}
 function isoRegions(field: Float32Array, n: number, cell: number, pad: number): { outer: Polygon; holes: Polygon[] }[] {
   const m = n + 2,
     padded = new Float32Array(m * m).fill(pad);
@@ -399,12 +407,12 @@ export function projectEngineTerrain(data: TerrainData): V2TerrainLayer {
   };
   if (cave.length) {
     const solid = Uint8Array.from(cave, value => (value ? 1 : 0));
-    // Walls follow the soft physical cave field (128 on the wall) when present: interpolated contours, no grid staircase.
-    const soft = data.field?.cave && data.field.cave.length === data.field.n ** 2 ? data.field : undefined;
-    const fn = soft ? soft.n : n,
+    // Walls follow the soft cave field (128 on the wall): interpolated contours, no grid staircase.
+    const soft = caveGeometryGrid(data)!;
+    const fn = soft.n,
       fcell = width / fn;
-    const rock = soft ? Float32Array.from(soft.cave!, v => v / 255) : Float32Array.from(solid);
-    const regions = (field: Float32Array, pad: number) => (!field.some(v => v > 0.5) ? [] : soft ? isoRegions(field, fn, fcell, pad) : vectorizeRegions(field, fn, fn, fcell, fcell * fcell * 0.1, { x0: 0, y0: 0, x1: fn - 1, y1: fn - 1 }));
+    const rock = Float32Array.from(soft.cave, v => v / 255);
+    const regions = (field: Float32Array, pad: number) => (!field.some(v => v > 0.5) ? [] : isoRegions(field, fn, fcell, pad));
     const tunnels = parseCaveTunnels(data.field?.tunnels);
     terrain.caverns = {
       floor: regions(

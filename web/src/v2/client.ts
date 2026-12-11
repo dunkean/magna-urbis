@@ -8,7 +8,7 @@ import { internGenerationProducts } from './terrainIntern';
 import { internLocalEdit } from './localEditIntern';
 import { createViewer, type Viewer } from '../ui/viewer';
 import type { World } from '../gen/types';
-import type { V2Settings, V2Progress, V2TownStage, V2WorkerResponse } from './contracts';
+import type { V2Settings, V2Progress, V2TownStage, V2WorkerResponse, V2RetainedNamesRequest } from './contracts';
 import type { ResourcePayload } from '../../../rust/bridge/resources';
 import { generationWorldInput } from './workerWorld';
 import { unpackWorldLanduse } from './landusePack';
@@ -321,6 +321,14 @@ export class StudioClient {
   /** End a background pass without dropping the worker's retained map. FIFO behind its last batch. */
   releaseUrbanLanes(): void {
     this.engine.postMessage({ type: 'release-urban-lanes' });
+  }
+  /** A rename replaced the retained world by `named` (same geometry, new names): the worker's snapshot takes the names, so
+   * the next scoped run still sends its id instead of the whole world. */
+  updateRetainedNames(previous: World, named: World): void {
+    const retained = this.retained;
+    if (retained?.world !== previous) return;
+    this.engine.postMessage({ type: 'retained-names', id: retained.id, names: named.names } satisfies V2RetainedNamesRequest);
+    this.retained = { id: retained.id, world: named };
   }
   /** Imported projects replace the old worker source; release its heavyweight archives. */
   invalidateRetained(): void {

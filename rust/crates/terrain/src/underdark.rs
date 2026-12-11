@@ -647,6 +647,47 @@ fn gut_soft_field(sdf: &[f32], open: &[bool], guts: &Guts, n: usize) -> Vec<f32>
             _ => s.max(0.05),
         };
     }
+    // A thin oblique tube can pass between floor-cell centres. Keeping those cells open
+    // individually does not ensure that the interpolated wall leaves a walkable line between them.
+    // Constrain the two sides and axis of the inner half of the bore on the same field sampled by
+    // rock_at and the display. Only already-open support cells deepen; sealed partitions stay rock.
+    for line in &guts.lines {
+        for segment in line.windows(2) {
+            let (a, b) = (segment[0], segment[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let length = dx.hypot(dy);
+            if length == 0.0 { continue; }
+            let steps = (length / 0.2).ceil() as usize;
+            for k in 0..=steps {
+                let t = k as f32 / steps as f32;
+                let r = a.2 + (b.2 - a.2) * t;
+                for offset in [-0.5 * r, 0.0, 0.5 * r] {
+                    let x = (a.0 + dx * t - dy / length * offset - 0.5).clamp(0.0, (n - 1) as f32);
+                    let y = (a.1 + dy * t + dx / length * offset - 0.5).clamp(0.0, (n - 1) as f32);
+                    let (ix, iy) = (x as usize, y as usize);
+                    let (jx, jy) = ((ix + 1).min(n - 1), (iy + 1).min(n - 1));
+                    let (u, v) = (x - ix as f32, y - iy as f32);
+                    let corners = [
+                        (iy * n + ix, (1.0 - u) * (1.0 - v)),
+                        (iy * n + jx, u * (1.0 - v)),
+                        (jy * n + ix, (1.0 - u) * v),
+                        (jy * n + jx, u * v),
+                    ];
+                    let distance: f32 = corners.iter().map(|&(i, weight)| weight * out[i]).sum();
+                    if distance <= -0.06 { continue; }
+                    let support: f32 = corners.iter().filter(|&&(i, _)| open[i]).map(|&(_, weight)| weight).sum();
+                    if support == 0.0 { continue; }
+                    let correction = (distance + 0.06) / support;
+                    for (i, weight) in corners {
+                        // -1.3 cells is just inside the clamp of the u8 display encoding.
+                        if weight > 0.0 && open[i] && out[i] > -1.3 {
+                            out[i] = (out[i] - correction).max(-1.3);
+                        }
+                    }
+                }
+            }
+        }
+    }
     out
 }
 

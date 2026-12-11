@@ -219,9 +219,33 @@ export function cavernField(layer: CaveLayer, clearance: number): CavernField | 
     texels[i * 4 + 2] = open(i) ? smooth(0, 1, (toRock[i] * cell) / 250) : 0;
     texels[i * 4 + 3] = local[i];
   }
-  // A mass rises to the roof from 1 to 2.5 cells inside it; a grain of rock (no cell that deep) stays a low ledge.
+  // Measure the wall ramp from the continuous rock boundary. Distance to a floor cell centre
+  // alone gives every boundary cell the same height and puts square steps along a diagonal gallery.
   const wall = new Float32Array(n * n);
-  for (let i = 0; i < n * n; i++) wall[i] = open(i) ? 0 : smooth(1, 2.5, opening.dist[i]);
+  for (let i = 0; i < wall.length; i++) {
+    if (open(i)) continue;
+    const floorCell = toOpen[i];
+    if (floorCell < 0 || opening.dist[i] >= 3.5) {
+      wall[i] = 1;
+      continue;
+    }
+    const x = i % n, y = Math.floor(i / n);
+    const fx = floorCell % n, fy = Math.floor(floorCell / n);
+    const dx = x - fx, dy = y - fy;
+    const distance = Math.hypot(dx, dy);
+    // Find the 127.5 crossing along this short ray in the same bilinear mask used by the ground.
+    let lo = 0, hi = 1;
+    for (let k = 0; k < 6; k++) {
+      const u = (lo + hi) / 2, px = fx + u * dx, py = fy + u * dy;
+      const ix = Math.floor(px), iy = Math.floor(py), tx = px - ix, ty = py - iy;
+      const jx = Math.min(n - 1, ix + 1), jy = Math.min(n - 1, iy + 1);
+      const top = cave[iy * n + ix] * (1 - tx) + cave[iy * n + jx] * tx;
+      const bottom = cave[jy * n + ix] * (1 - tx) + cave[jy * n + jx] * tx;
+      if (top * (1 - ty) + bottom * ty < 127.5) lo = u;
+      else hi = u;
+    }
+    wall[i] = smooth(0.5, 2, distance * (1 - (lo + hi) / 2));
+  }
   return { n, x: layer.x, y: layer.y, width: layer.width, base, roof, texels, wall };
 }
 

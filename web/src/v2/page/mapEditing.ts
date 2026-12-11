@@ -24,6 +24,8 @@ import { restoreTerrainPreviewBase } from './view3d';
 import { renameMap } from '../mapNaming';
 import { $ } from './dom';
 import { mountSettlementAdd } from './settlementAdd';
+import { editNetworkEntity } from './entitySheet';
+import { inspectUrbanLabel } from '../urbanLabelInspector';
 
 export function createMapEditingActions(state: PageState, actions: PageActions) {
   function syncNameOrigins(): void {
@@ -45,7 +47,9 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
           actions.syncNameOrigins();
           return;
         }
-        state.pristine = renameMap(state.pristine ?? state.world, state.settings, getLanguage());
+        const previous = state.pristine ?? state.world;
+        state.pristine = renameMap(previous, state.settings, getLanguage());
+        state.client.updateRetainedNames(previous, state.pristine);
         state.world = applyBuildingEdits(state.pristine, state.mods).world;
         await state.client.show(state.world, true);
         if (revision === state.namingRevision) {
@@ -156,6 +160,10 @@ async function applyContourEdit(state: PageState, actions: PageActions, edit: Co
 }
 
 export function mountMapEditing(state: PageState, actions: PageActions): void {
+  const focus = (point: { x: number; y: number }) => {
+    const view = state.client.viewer.getView();
+    state.client.viewer.setView({ ...view, cx: point.x, cy: point.y });
+  };
   state.labelEditor = mountMapLabelEditor($('#edit-labels'), {
     getWorld: () => (state.previewBase ? undefined : state.world),
     getSettings: () => state.settings,
@@ -173,12 +181,24 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
       actions.syncCitySelection();
       document.querySelectorAll<HTMLButtonElement>('[data-town]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.town === key)));
     },
+    // A name's editor opens in its section of the Edit tab: City content for places and city objects, Paths for roads
+    // and rivers.
+    editPlace: key => actions.showInspector(key, true),
+    editNetwork: (kind, key) => {
+      const world = state.world;
+      if (!world || state.busy) return;
+      const features: readonly { nameKey?: string; path: readonly { x: number; y: number }[] }[] = kind === 'road' ? (world.roads ?? []) : world.terrain.rivers,
+        index = features.findIndex(feature => feature.nameKey === key),
+        path = features[index]?.path;
+      if (path?.length) editNetworkEntity(state, kind, path[Math.floor(path.length / 2)], index, true);
+      else actions.toast('No geometry at this location. Build this stage first.');
+    },
+    editUrban: address => {
+      if (state.world && !state.busy && !inspectUrbanLabel(state.world, address, actions, focus)) actions.toast('No geometry at this location. Build this stage first.');
+    },
     map: $('#map'),
     getView: () => state.client.viewer.getView(),
-    focus: point => {
-      const view = state.client.viewer.getView();
-      state.client.viewer.setView({ ...view, cx: point.x, cy: point.y });
-    },
+    focus,
   });
 
   state.labelEditor.sync();

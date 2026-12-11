@@ -14,6 +14,7 @@ import { mapGroundSnow, roofSeasonKey } from './seasonPalette';
 import { TURF_LOOK, turfCover, turfFarTone } from './city/turfLook';
 import { GROUND_SHADOW_EAST_PER_METRE } from './cityMassing';
 import { SATELLITE_SHADOW_OPACITY } from './city/buildingLook';
+import { HOUSE_SHADOW_REACH, type HouseShadowLight } from './city/houseShadows';
 
 // The fade band is the look's (city/farTown.ts); re-exported for the hosts and tests that read it from here.
 export { FAR_TOWN_FADE, farTownAlpha, farTownBuildingsShown } from './city/look';
@@ -33,6 +34,7 @@ const BLOCK_MOTTLE = 0.02,
 type Source = HTMLCanvasElement | OffscreenCanvas;
 export interface FarRaster {
   key: string;
+  lightKey: string;
   x0: number;
   y0: number;
   cell: number;
@@ -41,6 +43,18 @@ export interface FarRaster {
   levels: Source[];
   ms: number;
 }
+
+export interface FarTownLook {
+  palette: CityPalette;
+  night: boolean;
+  /** One ink for every building (custom or night building colour). */
+  custom?: string;
+  /** Omit for fixed shadows, or pass null to disable shadows. */
+  houseShadows?: HouseShadowLight | null;
+}
+
+export const farTownLightKey = (light: FarTownLook['houseShadows']): string => JSON.stringify(light) ?? '';
+
 const rasters = new WeakMap<CityBuildings, FarRaster>();
 const pending = new WeakSet<CityBuildings>();
 /** Last build time of a town raster (ms), for the shot harness and the report. */
@@ -99,7 +113,11 @@ function buildingTone(b: CityBuilding, palette: CityPalette, custom?: string): [
   return c;
 }
 
-function buildRaster(scene: CityScene, b: CityBuildings, palette: CityPalette, night: boolean, custom: string | undefined, key: string): FarRaster | undefined {
+function buildRaster(scene: CityScene, b: CityBuildings, look: FarTownLook, key: string, lightKey: string): FarRaster | undefined {
+  const { palette, night, custom, houseShadows } = look;
+  const shadowLength = houseShadows ? Math.min(HOUSE_SHADOW_REACH, 8 * houseShadows.lengthPerMetre) : 0,
+    shadowX = houseShadows === undefined ? SHADOW_EAST : (houseShadows?.direction[0] ?? 0) * shadowLength,
+    shadowY = houseShadows === undefined ? SHADOW_SOUTH : (houseShadows?.direction[1] ?? 0) * shadowLength;
   const started = performance.now();
   let minX = Infinity,
     minY = Infinity,
@@ -113,11 +131,13 @@ function buildRaster(scene: CityScene, b: CityBuildings, palette: CityPalette, n
       maxY = Math.max(maxY, box.maxY);
     }
   if (!(maxX > minX && maxY > minY)) return undefined;
-  const cell = Math.max(MIN_CELL, Math.max(maxX - minX + SHADOW_EAST, maxY - minY + SHADOW_SOUTH) / (MAX_CELLS - 4));
-  const x0 = minX - 2 * cell,
-    y0 = minY - 2 * cell,
-    w = Math.ceil((maxX - minX + SHADOW_EAST) / cell) + 4,
-    h = Math.ceil((maxY - minY + SHADOW_SOUTH) / cell) + 4;
+  const spanX = maxX - minX + Math.abs(shadowX),
+    spanY = maxY - minY + Math.abs(shadowY);
+  const cell = Math.max(MIN_CELL, Math.max(spanX, spanY) / (MAX_CELLS - 4));
+  const x0 = minX + Math.min(0, shadowX) - 2 * cell,
+    y0 = minY + Math.min(0, shadowY) - 2 * cell,
+    w = Math.ceil(spanX / cell) + 4,
+    h = Math.ceil(spanY / cell) + 4;
   const level0 = surface(w, h);
   if (!level0) return undefined;
   const ctx0 = level0.getContext('2d', { willReadFrequently: true }) as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null;
@@ -163,26 +183,33 @@ function buildRaster(scene: CityScene, b: CityBuildings, palette: CityPalette, n
     ctx0.stroke(g.path);
   }
   ctx0.setTransform(1, 0, 0, 1, 0, 0);
-  const shadeAlpha = night ? 0.3 : SATELLITE_SHADOW_OPACITY,
+  const shadeAlpha = houseShadows === undefined ? (night ? 0.3 : SATELLITE_SHADOW_OPACITY) : (houseShadows?.tint[3] ?? 0),
+    shadeRed = 255 * (houseShadows?.tint[0] ?? 0),
+    shadeGreen = 255 * (houseShadows?.tint[1] ?? 0),
+    shadeBlue = 255 * (houseShadows?.tint[2] ?? 0),
     image = ctx0.getImageData(0, 0, w, h),
     data = image.data,
-    seed = Math.floor(hash(Math.round(x0), Math.round(y0)) * 4096);
+    seed = Math.floor(hash(Math.round(minX - 2 * cell), Math.round(minY - 2 * cell)) * 4096);
   const builtAt = new Float32Array(w * h);
   for (let k = 0; k < w * h; k++) builtAt[k] = data[k * 4 + 3] / 255;
-  // The ground of a cell lies in the cast shadow of the buildings north-west of it (full and half offset).
-  const dx = Math.max(1, Math.round(SHADOW_EAST / cell)),
-    dy = Math.max(1, Math.round(SHADOW_SOUTH / cell));
-  const cast = (x: number, y: number): number => (x < 0 || y < 0 ? 0 : builtAt[y * w + x]);
+  // Sample an average house's full and half shadow reach.
+  const dx = houseShadows === undefined ? Math.max(1, Math.round(shadowX / cell)) : Math.round(shadowX / cell),
+    dy = houseShadows === undefined ? Math.max(1, Math.round(shadowY / cell)) : Math.round(shadowY / cell),
+    halfX = Math.trunc(dx / 2),
+    halfY = Math.trunc(dy / 2);
+  const cast = (x: number, y: number): number => (x < 0 || y < 0 || x >= w || y >= h ? 0 : builtAt[y * w + x]);
   for (let y = 0, k = 0; y < h; y++)
     for (let x = 0; x < w; x++, k++) {
       const o = k * 4,
         built = builtAt[k],
-        shadow = Math.max(cast(x - dx, y - dy), cast(x - (dx >> 1), y - (dy >> 1)));
+        shadow = shadeAlpha ? Math.max(cast(x - dx, y - dy), cast(x - halfX, y - halfY)) : 0;
       if (built <= 0.004 && shadow <= 0.004) continue;
       const shade = (1 - built) * shadow * shadeAlpha,
         alpha = built + shade;
       if (built <= 0.004) {
-        data[o] = data[o + 1] = data[o + 2] = 0;
+        data[o] = shadeRed;
+        data[o + 1] = shadeGreen;
+        data[o + 2] = shadeBlue;
         data[o + 3] = Math.round(shade * 255);
         continue;
       }
@@ -199,11 +226,10 @@ function buildRaster(scene: CityScene, b: CityBuildings, palette: CityPalette, n
         g = 15 + g * 0.23;
         bl = 24 + bl * 0.29;
       }
-      // The roofs and the black of their cast shadows on the ground between them, as one colour over that ground.
-      const f = built / alpha;
-      data[o] = r * f;
-      data[o + 1] = g * f;
-      data[o + 2] = bl * f;
+      // Combine the roof and the shadow on the ground between roofs into one straight RGBA pixel.
+      data[o] = (r * built + shadeRed * shade) / alpha;
+      data[o + 1] = (g * built + shadeGreen * shade) / alpha;
+      data[o + 2] = (bl * built + shadeBlue * shade) / alpha;
       data[o + 3] = Math.round(Math.min(1, alpha) * 255);
     }
   ctx0.putImageData(image, 0, 0);
@@ -223,7 +249,7 @@ function buildRaster(scene: CityScene, b: CityBuildings, palette: CityPalette, n
   const ms = performance.now() - started;
   farTownStats.buildMs = ms;
   farTownStats.builds++;
-  return { key, x0, y0, cell, w, h, levels, ms };
+  return { key, lightKey, x0, y0, cell, w, h, levels, ms };
 }
 
 /** Draws the far raster of a town (`buildings`: the whole town, not a visible subset) in a context set to world
@@ -233,21 +259,23 @@ export function drawFarTown(
   ctx: CanvasRenderingContext2D,
   scene: CityScene,
   buildings: CityBuildings,
-  o: { viewport: { minX: number; minY: number; maxX: number; maxY: number }; mpp: number; dpr: number; palette: CityPalette; night: boolean; /** One ink for every building (custom or night building colour). */ custom?: string; alpha: number; onReady?: () => void },
+  o: FarTownLook & { viewport: { minX: number; minY: number; maxX: number; maxY: number }; mpp: number; dpr: number; alpha: number; onReady?: () => void },
 ): boolean {
   if (!(o.alpha > 0) || !buildings.items.length) return false;
-  const keyNow = (): string => `${roofSeasonKey()}|${o.palette}|${o.night ? 1 : 0}|${o.custom ?? ''}`,
+  const lightKey = farTownLightKey(o.houseShadows),
+    keyNow = (): string => `${roofSeasonKey()}|${o.palette}|${o.night ? 1 : 0}|${o.custom ?? ''}|${lightKey}`,
     key = keyNow();
   let raster = rasters.get(buildings);
-  if (!raster) {
-    raster = buildRaster(scene, buildings, o.palette, o.night, o.custom, key);
+  if (!raster || raster.lightKey !== lightKey) {
+    raster = buildRaster(scene, buildings, o, key, lightKey);
     if (!raster) return false;
     rasters.set(buildings, raster);
   } else if (raster.key !== key && !pending.has(buildings)) {
     pending.add(buildings);
     setTimeout(() => {
       pending.delete(buildings);
-      const next = buildRaster(scene, buildings, o.palette, o.night, o.custom, keyNow());
+      if (rasters.get(buildings) !== raster) return;
+      const next = buildRaster(scene, buildings, o, keyNow(), lightKey);
       if (next) {
         rasters.set(buildings, next);
         o.onReady?.();

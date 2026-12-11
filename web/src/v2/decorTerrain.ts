@@ -2,12 +2,13 @@
 // Relief, water mask, water levels and river widths are the decor's own cells; nothing is regenerated.
 // The decor raster itself stays on the terrain (`v2DecorRaster`): placement, roads and towns read it as is
 // (rustSettlementRaster).
-import type { TerrainLayer, River, Polygon } from '../gen/types';
+import type { TerrainLayer, River, Polygon, Vec2 } from '../gen/types';
 import { CAVE_ROCK_DEPTH, type SettlementRaster } from '../../../rust/bridge/settlements';
 import { slopeGrid } from '../gen/core/grid';
 import { vectorizeRegions } from '../../../rust/bridge/landuseNative';
 import { loadCoreWasm } from '../../../rust/bridge/wasmRuntime';
 import { decodeDecor, type Decor } from '../ui/decor';
+import { alignDecorEstuaries } from './decorEstuary';
 import type { V2TerrainLayer } from './terrainProjection';
 
 export interface DecorTerrainLayer extends V2TerrainLayer {
@@ -30,6 +31,42 @@ const NEIGHBOURS = [
   [0, 1],
   [1, 1],
 ] as const;
+
+/** Every cell crossed by the segment must belong to this river. At a grid corner only the diagonal cells
+ * carry a positive length. */
+function channelContains(r: SettlementRaster, id: number, a: Vec2, b: Vec2): boolean {
+  const cell = r.width / r.n,
+    ax = a.x / cell,
+    ay = a.y / cell,
+    bx = b.x / cell,
+    by = b.y / cell;
+  const dx = bx - ax,
+    dy = by - ay,
+    sx = Math.sign(dx),
+    sy = Math.sign(dy);
+  let x = Math.floor(ax),
+    y = Math.floor(ay);
+  const endX = Math.floor(bx),
+    endY = Math.floor(by),
+    stepX = dx ? 1 / Math.abs(dx) : Infinity,
+    stepY = dy ? 1 / Math.abs(dy) : Infinity;
+  let crossX = dx ? ((sx > 0 ? x + 1 : x) - ax) / dx : Infinity,
+    crossY = dy ? ((sy > 0 ? y + 1 : y) - ay) / dy : Infinity;
+  for (;;) {
+    const i = y * r.n + x;
+    if (r.water[i] !== 3 || r.riverIds[i] !== id) return false;
+    if (x === endX && y === endY) return true;
+    const next = Math.min(x === endX ? Infinity : crossX, y === endY ? Infinity : crossY);
+    if (x !== endX && crossX <= next + 1e-12) {
+      x += sx;
+      crossX += stepX;
+    }
+    if (y !== endY && crossY <= next + 1e-12) {
+      y += sy;
+      crossY += stepY;
+    }
+  }
+}
 
 /** Centre lines of the decor's river cells, one polyline per connected component of a river id, upstream first. */
 function riverLines(r: SettlementRaster): River[] {
@@ -91,7 +128,7 @@ function riverLines(r: SettlementRaster): River[] {
       for (let k = 0; k < chain.length; k += step) picks.push(k);
       if (picks.at(-1) !== chain.length - 1) picks.push(chain.length - 1);
       const at = (k: number) => ({ x: ((chain[k] % n) + 0.5) * cell, y: (Math.floor(chain[k] / n) + 0.5) * cell });
-      const path = picks.map((k, j) => {
+      const smoothed = picks.map((k, j) => {
         if (j === 0 || j === picks.length - 1) return at(k);
         let x = 0,
           y = 0,
@@ -102,9 +139,26 @@ function riverLines(r: SettlementRaster): River[] {
           y += p.y;
           c++;
         }
-        return { x: x / c, y: y / c };
+        const mean = { x: x / c, y: y / c };
+        return channelContains(r, id, at(k - 1), mean) && channelContains(r, id, mean, at(k + 1)) ? mean : at(k);
       });
-      const width = picks.map(k => {
+      const path: Vec2[] = [],
+        indices: number[] = [];
+      const append = (k: number, point: Vec2): void => {
+        const last = path.at(-1);
+        if (last && last.x === point.x && last.y === point.y) return;
+        path.push(point);
+        indices.push(k);
+      };
+      append(0, smoothed[0]);
+      for (let j = 1; j < picks.length; j++) {
+        if (!channelContains(r, id, smoothed[j - 1], smoothed[j])) {
+          // Keep the cell-centre path through bends that the smoothed line would cut across.
+          for (let k = picks[j - 1] + 1; k < picks[j]; k++) append(k, at(k));
+        }
+        append(picks[j], smoothed[j]);
+      }
+      const width = indices.map(k => {
         let w = 0;
         for (let d = -step; d <= step; d++) w = Math.max(w, r.riverWidth[chain[Math.max(0, Math.min(chain.length - 1, k + d))]]);
         return Math.max(1, w);
@@ -207,7 +261,7 @@ export async function decorTerrainLayer(decor: Decor, id: string): Promise<Decor
     coastline: seaRegions.map(p => p.outer),
     islands: seaRegions.flatMap(p => p.holes),
     lakes,
-    rivers: riverLines(r),
+    rivers: alignDecorEstuaries(riverLines(r), r, decor.meta.waterSvg),
     downSide: side,
     seaSide: seaCells ? side : null,
     v2DecorRaster: r,

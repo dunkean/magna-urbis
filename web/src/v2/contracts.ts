@@ -182,6 +182,12 @@ export interface V2ResourceRequest {
   world?: World;
   retainedWorldId?: number;
 }
+/** A rename on the page: the worker's retained snapshot takes the new names and keeps its geometry addressable. */
+export interface V2RetainedNamesRequest {
+  type: 'retained-names';
+  id: number;
+  names: World['names'];
+}
 export type V2WorkerResponse =
   | { id: number; type: 'progress'; progress: V2Progress }
   | { id: number; type: 'resources'; payload?: import('../../../rust/bridge/resources').ResourcePayload }

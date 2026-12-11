@@ -5,6 +5,7 @@
  */
 import type { PageActions, PageState } from './contract';
 import type { Vec2 } from '../../gen/types';
+import { inscribed } from '../../gen/geo/poly';
 import { entitiesAt, type Entity, type EntityKind, type TownHit } from '../entityPick';
 import { entityFacts, entityLabel, type EntityFacts, type EntityFactsInput } from '../entityFacts';
 import { lineIcon } from '../editorIcons';
@@ -49,29 +50,33 @@ export interface EntityEditors {
   walls(entity: Entity): boolean;
 }
 /** The editor of each kind; a kind without one shows no Edit. */
-const EDITORS: Partial<Record<EntityKind, keyof EntityEditors>> = { building: 'building', block: 'subdivision', quarter: 'subdivision', settlement: 'settlement', road: 'road', river: 'river', wall: 'walls' };
+const EDITORS: Partial<Record<EntityKind, keyof EntityEditors>> = { building: 'building', parcel: 'subdivision', block: 'subdivision', quarter: 'subdivision', settlement: 'settlement', road: 'road', river: 'river', wall: 'walls' };
 export const entityEditor = (kind: EntityKind): keyof EntityEditors | undefined => EDITORS[kind];
 
-/** The existing inspectors and map editors, opened on the picked entity: the road tool with the road selected, the river
+/** The road or river tool of the Edit tab's Paths on road or river `index` of the displayed world, from a map pick or a
+ * name search (`centre`: the camera comes over the point). The map editors work on the top view: a tilted camera comes
+ * down over the point first. */
+export function editNetworkEntity(state: PageState, kind: 'road' | 'river', point: Vec2, index: number, centre = false): boolean {
+  if (state.chain.family() !== 'map') state.chain.selectFamily('map');
+  if (centre || !atTopView(state)) state.client.viewer.setView({ cx: point.x, cy: point.y, scale: state.client.viewer.getView().scale, pitch: 0, yaw: 0 });
+  return kind === 'road' ? state.roadEditor.start('roads', point, index) : state.riverEditor.start('rivers', point, index);
+}
+
+/** The existing inspectors and map editors, opened on the picked entity: the road tool with that road selected, the river
  * tool with the river's deletion plan, and the chosen circuit's own editor. */
 export function entityEditors(state: PageState, actions: PageActions): EntityEditors {
-  /** The map editors work on the top view: a tilted camera comes down over the entity first. */
-  const onTopView = (entity: Entity): Entity => {
-    if (!atTopView(state)) state.client.viewer.setView({ cx: entity.point.x, cy: entity.point.y, scale: state.client.viewer.getView().scale, pitch: 0, yaw: 0 });
-    return entity;
-  };
   return {
     building: entity => {
       actions.showBuilding(entity.hit!);
       return true;
     },
-    subdivision: entity => actions.inspectSubdivision(entity.kind as 'block' | 'quarter', entity.point, entity.town),
+    subdivision: entity => actions.inspectSubdivision(entity.kind as 'parcel' | 'block' | 'quarter', entity.point, entity.town),
     settlement: entity => {
       actions.showInspector(entity.town!);
       return true;
     },
-    road: entity => state.roadEditor.start('roads', onTopView(entity).point),
-    river: entity => state.riverEditor.start('rivers', onTopView(entity).point, entity.index),
+    road: entity => editNetworkEntity(state, 'road', entity.point, entity.index),
+    river: entity => editNetworkEntity(state, 'river', entity.point, entity.index),
     walls: entity => !!entity.town && actions.editWall(entity.town, entity.index),
   };
 }
@@ -129,18 +134,27 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     node.onclick = run;
     return node;
   }
-  function rename(heading: HTMLElement, facts: EntityFacts): void {
+  /** The title becomes a name field. An unnamed entity starts empty: the typed name goes to the label that names it. */
+  function rename(heading: HTMLElement, entity: Entity, facts: EntityFacts): void {
+    const name = facts.name!,
+      current = name.unnamed ? '' : facts.title;
     const field = document.createElement('input');
     field.type = 'text';
     field.className = 'place-title-input';
     field.maxLength = TOPONYM_MAX_LENGTH;
-    field.value = facts.title;
-    field.setAttribute('aria-label', translate('Rename'));
+    field.value = current;
+    field.placeholder = translate('Type a name');
+    field.setAttribute('aria-label', translate(name.unnamed ? 'Name it' : 'Rename'));
     let done = false;
     const finish = (commit: boolean): void => {
       if (done) return;
       done = true;
-      if (commit && field.value.trim() !== facts.title && renameToponym(state.settings, facts.name!, field.value)) void actions.redrawNames();
+      if (commit && field.value.trim() !== current && renameToponym(state.settings, name, field.value)) {
+        // An author label bound to the entity (a block) stands inside it.
+        const edit = name.id.startsWith('free:') ? state.settings.naming?.labels?.[name.id] : undefined;
+        if (edit && !edit.anchor && entity.rings[0]?.length) edit.anchor = inscribed(entity.rings[0], entity.rings.slice(1)).c;
+        void actions.redrawNames();
+      }
       render();
     };
     field.onkeydown = event => {
@@ -173,7 +187,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     const points = entity.rings.flat(),
       xs = points.map(p => p.x),
       ys = points.map(p => p.y);
-    const near = ['building', 'gate', 'wall', 'bridge', 'harbour', 'farm', 'isolated', 'block', 'quarter', 'settlement', 'lake'].includes(entity.kind) && points.length > 0;
+    const near = ['building', 'gate', 'wall', 'bridge', 'harbour', 'farm', 'isolated', 'parcel', 'block', 'quarter', 'settlement', 'lake'].includes(entity.kind) && points.length > 0;
     const view = state.client.viewer.getView(),
       focus: Vec2 = near ? { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 } : entity.point,
       span = near ? Math.max(30, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) : 0;
@@ -208,9 +222,9 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
       pencil.type = 'button';
       pencil.className = 'place-title-rename';
       pencil.append(lineIcon('pencil'));
-      pencil.title = translate('Rename');
+      pencil.title = translate(facts.name.unnamed ? 'Name it' : 'Rename');
       pencil.setAttribute('aria-label', pencil.title);
-      pencil.onclick = () => rename(title, facts);
+      pencil.onclick = () => rename(title, entity, facts);
       title.append(pencil);
     }
     root.append(shut, type, title);
@@ -218,7 +232,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
       const path = document.createElement('nav');
       path.className = 'entity-sheet-parents';
       path.dataset.l10nKeep = '';
-      // Largest first, as an address: settlement, quarter, block.
+      // Largest first, as an address: settlement, quarter, block, parcel.
       [...parents].reverse().forEach((parent, i) => {
         if (i) path.append(' › ');
         const link = button('', () => {
@@ -246,7 +260,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     const bar = document.createElement('div');
     bar.className = 'entity-sheet-actions';
     if (entityEditor(entity.kind) && (entity.kind !== 'wall' || nativeCityRecords(state.world)?.[entity.town!]?.layouts[0]?.enclosures?.[entity.index]?.edit_key)) bar.append(button('Edit', () => void edit(entity)));
-    if (['block', 'quarter', 'settlement'].includes(entity.kind)) bar.append(button('Redraw', () => redraw(entity), 'Redraw this place or area differently'));
+    if (['parcel', 'block', 'quarter', 'settlement'].includes(entity.kind)) bar.append(button('Redraw', () => redraw(entity), 'Redraw this place or area differently'));
     bar.append(
       button('Centre', () => centre(entity)),
       button('Add pin', () => pin(entity)),
@@ -268,7 +282,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     }
     // Only what holds the picked entity is its address: the town levels, whatever line crosses the same point.
     const [first, ...others] = found,
-      levels = ['block', 'quarter', 'settlement'];
+      levels = ['parcel', 'block', 'quarter', 'settlement'];
     chain = [first, ...others.filter(e => levels.includes(e.kind) && (first.town === undefined || e.town === first.town) && levels.indexOf(e.kind) > levels.indexOf(first.kind))];
     render();
     root.scrollTop = 0;

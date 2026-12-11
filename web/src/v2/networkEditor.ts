@@ -45,7 +45,7 @@ import { pickRadius } from './pickRadius';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
 import { editableRuralRoads } from './ruralRoadEditing';
 import { editableUrbanRoads, syncUrbanRoadEdits, adoptUrbanRoad } from './urbanRoadEditing';
-import { identifyRoads, roadControlSegment, translatedRoadSegment, insertRoadControlGeometry, deleteRoadControlSegment } from './roadGestures';
+import { editableRoadIndex, identifyRoads, roadControlSegment, translatedRoadSegment, insertRoadControlGeometry, deleteRoadControlSegment } from './roadGestures';
 import { nativeTerrainLayer } from './nativeProducts';
 
 export type NetworkTool = 'off' | 'roads' | 'draw' | 'rivers' | 'riverDraw' | 'addRiver';
@@ -76,8 +76,9 @@ export interface NetworkEditorHost {
 export interface NetworkEditor {
   /** Revalidate the selection against the current world and refresh the panel (call after any world change). */
   sync(): void;
-  /** Focus a network tool at a point, preserving the entity sheet's exact river selection when supplied. */
-  start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, riverIndex?: number): boolean;
+  /** Focus a network tool at a point. `featureIndex`: the road or river of the displayed world to select (the entity
+   * sheet's or name search's exact pick), else the one nearest the point. */
+  start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, featureIndex?: number): boolean;
   stop(): void;
   active(): boolean;
   pending(): boolean;
@@ -894,7 +895,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   }
 
   // ---- tools
-  function start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, riverIndex?: number): boolean {
+  function start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, featureIndex?: number): boolean {
     if (host.busy?.() || host.topView?.() === false) return false;
     const source = host.getWorld();
     if (!source) {
@@ -929,10 +930,11 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     // The same picks as a click on the map with the tool open.
     const w = knownWorld;
     if (focus && w && tool === 'roads') {
-      selected = roadAt(w, focus, pickTolerance(undefined, scale()))?.index ?? selected;
-      announce(T.lineSelected);
+      // The editable graph may split and renumber the displayed road: follow its identity, not the nearest line.
+      selected = featureIndex === undefined ? (roadAt(w, focus, pickTolerance(undefined, scale()))?.index ?? selected) : editableRoadIndex(source, w, featureIndex, focus);
+      if (selected >= 0) announce(T.lineSelected);
     } else if (focus && w && tool === 'rivers') {
-      const index = riverIndex ?? riverAt(w, focus, pickTolerance(undefined, scale()))?.index;
+      const index = featureIndex ?? riverAt(w, focus, pickTolerance(undefined, scale()))?.index;
       try {
         if (index !== undefined) plan = { world: w, plan: planRiverDeletion(w, index, { throughLakes }) };
       } catch (error) {

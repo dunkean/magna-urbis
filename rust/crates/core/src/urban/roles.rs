@@ -232,11 +232,21 @@ pub fn assign(
     navigable: bool,
     env: &[BlockEnvironment],
 ) -> Vec<Option<usize>> {
+    assign_with_quarters(layout, population, navigable, env, false)
+}
+
+pub(in crate::urban) fn assign_with_quarters(
+    layout: &mut Layout,
+    population: u32,
+    navigable: bool,
+    env: &[BlockEnvironment],
+    retain_quarters: bool,
+) -> Vec<Option<usize>> {
     let sheltered = layout.config.as_ref().is_some_and(super::macroplan::harbour::parameterized);
     // Port refinement moves blocks between quarters but never reshapes a
     // block or a street, so one measure of the quay contacts serves it all.
     let contact = quay_contacts(layout);
-    if population >= 800 && navigable { port_quarters(layout, env, &contact); }
+    if !retain_quarters && population >= 800 && navigable { port_quarters(layout, env, &contact); }
     let frame = Frame::with_quay(layout, env, contact);
     let Some(structure) = layout.structure.as_ref() else {
         return vec![None; layout.blocks.len()];

@@ -1024,6 +1024,7 @@ pub(super) struct Choice {
 /// is `LayoutConfig::port_type`: a type id forces that type, anything else
 /// draws from the types the culture family builds on this water at this size.
 pub(super) fn choose(seed: &str, culture: &str, population: u32, wanted: &str, site: &str) -> Choice {
+    let culture = super::contributor_cultures::base(culture);
     let families = &data()["families"];
     let family: &'static str = families
         .as_object()

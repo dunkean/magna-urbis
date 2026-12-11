@@ -6,6 +6,7 @@ mod fields;
 mod geom;
 mod ground;
 mod hash;
+mod holding_split;
 mod par;
 mod raster;
 mod rural;

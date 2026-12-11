@@ -1,5 +1,5 @@
 /** What a click of the selection tool means: the entities of the map at a ground point, from the smallest to the largest
- * (a house, its block, its quarter, its settlement). Pure reads of the displayed world; the sheet (entitySheet.ts) shows
+ * (a house, its parcel, block, quarter and settlement). Pure reads of the displayed world; the sheet (entitySheet.ts) shows
  * the first one and offers the others as its parents. */
 import type { Settlement, UrbanLayer, Vec2, World } from '../gen/types';
 import { distToSeg, pointInRing } from '../gen/geo/poly';
@@ -7,13 +7,13 @@ import { activitySitesOf } from './activitySites';
 import { buildingAt, townUrban } from './edits';
 import { nativeCityRecords } from './nativeProducts';
 
-export type EntityKind = 'building' | 'gate' | 'wall' | 'bridge' | 'harbour' | 'farm' | 'isolated' | 'street' | 'road' | 'river' | 'lake' | 'sea' | 'block' | 'quarter' | 'settlement';
+export type EntityKind = 'building' | 'gate' | 'wall' | 'bridge' | 'harbour' | 'farm' | 'isolated' | 'street' | 'road' | 'river' | 'lake' | 'sea' | 'parcel' | 'block' | 'quarter' | 'settlement';
 export type TownHit = { settlement: string; index: number; building: UrbanLayer['buildings'][number] };
 export interface Entity {
   kind: EntityKind;
   /** The town it belongs to. */
   town?: string;
-  /** Its index in its collection: building, block, quarter, wall, street, road, river, lake, farm, quay, isolated site. */
+  /** Its index in its collection: building, parcel, block, quarter, wall, street, road, river, lake, farm, quay, isolated site. */
   index: number;
   /** Outline shown on the map (a line is drawn as a flat ring). */
   rings: Vec2[][];
@@ -73,7 +73,7 @@ function townAt(world: World, p: Vec2, reach: number): Settlement | undefined {
   const towns = [...(world.settlements ?? [])].sort((a, b) => distance(a) - distance(b));
   return towns.find(s => townUrban(world, s.key)?.footprintH?.some(shape => inside(shape, p))) ?? towns.find(s => distance(s) <= Math.max(s.radius, reach));
 }
-/** Buildings, defences, quays and streets of one town at the point, then its block and quarter. */
+/** Buildings, defences, quays and streets of one town at the point, then its parcel, block and quarter. */
 function townEntities(world: World, town: Settlement, p: Vec2, tolerance: number, detail: boolean, picked?: TownHit): { own: Entity[]; land: Entity[] } {
   const own: Entity[] = [],
     land: Entity[] = [],
@@ -92,7 +92,8 @@ function townEntities(world: World, town: Settlement, p: Vec2, tolerance: number
       const path = wall.closed && wall.path.length ? [...wall.path, wall.path[0]] : wall.path;
       if (nearestSegment(p, path).distance <= wall.thickness / 2 + Math.min(tolerance, 4)) own.push(entity('wall', index, [lineRing(wall.path, wall.closed)]));
     });
-    const quays = nativeCityRecords(world)?.[town.key]?.layouts?.[0]?.structure?.quays;
+    const native = nativeCityRecords(world)?.[town.key],
+      quays = native?.layouts?.[0]?.structure?.quays;
     if (quays) quays.forEach((quay, index) => inside(quay.shape, p) && own.push(entity('harbour', index, [quay.shape.outer])));
     else (urban.quays ?? []).forEach((ring, index) => ring.length >= 4 && pointInRing(ring, p) && own.push(entity('harbour', index, [ring])));
     const reach = block >= 0 ? 0 : tolerance,
@@ -104,6 +105,15 @@ function townEntities(world: World, town: Settlement, p: Vec2, tolerance: number
             i => urban.streets[i].width / 2 + reach,
           );
     if (street) own.push(entity('street', street.index, [lineRing(urban.streets[street.index].path)]));
+    // The lot under the point (a courtyard hole of a native lot is not the lot).
+    const lots = native?.partitions?.[0]?.parcels;
+    for (const [index, parcel] of urban.parcels.entries()) {
+      if (parcel.poly.length < 3 || !pointInRing(parcel.poly, p)) continue;
+      const holes = lots?.[index]?.shape.holes ?? [];
+      if (holes.some(hole => pointInRing(hole, p))) continue;
+      land.push(entity('parcel', index, [parcel.poly, ...holes]));
+      break;
+    }
     if (block >= 0) land.push(entity('block', block, [urban.blocks[block]]));
   }
   if (quarter >= 0 && urban.quarters[quarter]) land.push(entity('quarter', quarter, [urban.quarters[quarter].poly.outer, ...urban.quarters[quarter].poly.holes]));

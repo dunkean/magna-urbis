@@ -430,12 +430,12 @@ fn a_bare_port_and_a_dry_quay_get_no_furniture() {
 }
 
 /// The catalogue is closed: families name known types, boat classes and
-/// cultures; every culture of the urban catalogue belongs to one family.
+/// cultures; contributed cultures inherit the harbour family of their base.
 #[test]
 fn the_harbour_catalogue_is_consistent() {
     let (types, boats) = (&data()["types"], &data()["boats"]);
     let cultures = &super::super::catalogue()["cultures"];
-    let mut listed = std::collections::BTreeSet::new();
+    let mut listed = std::collections::BTreeMap::new();
     for (name, family) in data()["families"].as_object().unwrap() {
         for (kind, weight) in family["types"].as_object().unwrap() {
             assert!(types[kind].is_object() && weight.as_f64().is_some_and(|w| w > 0.0), "{name}: type {kind}");
@@ -447,7 +447,7 @@ fn the_harbour_catalogue_is_consistent() {
         for culture in family["cultures"].as_array().unwrap() {
             let culture = culture.as_str().unwrap();
             assert!(cultures[culture].is_object(), "{name}: unknown culture {culture}");
-            assert!(listed.insert(culture.to_string()), "{culture} is in two families");
+            assert!(listed.insert(culture, name.as_str()).is_none(), "{culture} is in two families");
         }
     }
     for (kind, recipe) in types.as_object().unwrap() {
@@ -459,7 +459,8 @@ fn the_harbour_catalogue_is_consistent() {
     }
     for culture in cultures.as_object().unwrap().keys() {
         let base = super::super::contributor_cultures::base(culture);
-        assert!(listed.contains(base), "{culture} has no harbour family");
+        let family = listed.get(base).unwrap_or_else(|| panic!("{culture} has no harbour family"));
         assert!(std::ptr::eq(family_of(culture), family_of(base)), "{culture}: harbour family differs from its declared base");
+        assert_eq!(choose("catalogue", culture, 10_000, "auto", "sea").family, *family, "{culture}");
     }
 }

@@ -41,7 +41,7 @@ pub use built_capacity::{
 pub use functions::{ProgrammeFunctions, PROGRAMME_FUNCTIONS_VERSION};
 pub use model::{Adjacency, Allocation, BlockEnvironment, CountOutcome, Demand, ProgrammeContext, Reservation, UrbanProgramme};
 pub use preparation::prepare;
-pub(super) use preparation::prepare_with_terrain;
+pub(super) use preparation::{prepare_retained, prepare_with_terrain};
 pub(super) use reservations::clear_probe_cache;
 pub(in crate::urban) use reservations::reserve_urban_garrison;
 

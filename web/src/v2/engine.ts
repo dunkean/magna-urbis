@@ -624,14 +624,14 @@ async function buildTown(
   settings: V2Settings,
   key: string,
   onProgress?: ProgressCallback,
-  through?: V2TownStage,
+  through?: V2TownStage | { localEdit: V2TownStage },
   /** Native city already computed (or being computed) concurrently from the pre-loop world; only applied here. */
   precomputed?: Promise<Awaited<ReturnType<typeof import('./rustUrban').generateRustTown>>>,
 ): Promise<void> {
   const settlement = world.settlements!.find(s => s.key === key);
   if (!settlement) throw new Error(`Lieu inconnu : ${key}`);
   const backend = settings.urban?.backend ?? settings.runtime?.backend ?? 'typescript';
-  const requestedStage = through ?? settings.urban?.local?.[key]?.through ?? settings.urban?.through ?? 'buildings';
+  const requestedStage = (typeof through === 'object' ? through.localEdit : through) ?? settings.urban?.local?.[key]?.through ?? settings.urban?.through ?? 'buildings';
   if (settlement.detail === 'farmstead' && backend === 'typescript') return;
   assertUrbanPhysicalCapability(world, backend);
   const override = settings.local[key] ?? {};
@@ -652,7 +652,7 @@ async function buildTown(
   world.debug ??= {};
   const townBridges = (world.debug.v2TownBridges ??= {}) as Record<string, NonNullable<World['bridges']>>;
   if (backend !== 'typescript') {
-    const result = await (precomputed ?? (await import('./rustUrban')).generateRustTown(world, settings, key, onProgress, requestedStage));
+    const result = await (precomputed ?? (await import('./rustUrban')).generateRustTown(world, settings, key, onProgress, through ?? requestedStage));
     if (settlement.main) world.urban = result.urban;
     settlement.urban = result.urban;
     if (!settlement.main) settlement.detail = 'eager';
@@ -991,7 +991,7 @@ export async function updateLocalTown(source: World, settings: V2Settings, key: 
     stats: { ...source.stats },
     debug: { ...source.debug, v2TownBridges: { ...(source.debug?.v2TownBridges as object) }, ...(cities ? { v2RustCities: { ...cities } } : {}) },
   };
-  await buildTown(world, settings, key, onProgress, cities?.[key]?.stage ?? 'buildings');
+  await buildTown(world, settings, key, onProgress, { localEdit: cities?.[key]?.stage ?? 'buildings' });
   // The native engine only refreshes the cached city ground metadata on the terrain copy.
   return { ...world, terrain: source.terrain, landuse: source.landuse };
 }

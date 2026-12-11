@@ -1,5 +1,27 @@
 ## Alpha 0.3.18
 
+- Rerolling a quarter regenerates only its interior on the displayed town: neighbouring blocks, merged blocks, earlier edits, streets and informal pockets stay in place. After a native engine update, rerolling a house in a saved town keeps the surrounding buildings and lots.
+
+- Local town edits keep the published 3D ground and unchanged building meshes until the new scene is ready.
+
+- Open the inspector of a town, quarter, block, parcel or building, or the road or river editor, from its name in the Names panel. Inspectors show the names you gave, and the selection sheet's pencil names unnamed quarters, blocks, parcels, buildings, roads and rivers.
+
+- Map selection has a parcel level between house and block. Editing a road from its sheet or name selects that road, not a crossing one.
+
+- Khmer buildings on slopes stand on terraces with downhill retaining walls, stilt houses over water keep their posts, and hillside towns try firmer terrace sites when households lack a home.
+
+- Contributor-defined cultures inherit the harbour styles of their base culture.
+
+- Peripheral roads can cross dry notches of a stepped town boundary on a diagonal between street junctions. River bridge planning is faster.
+
+- Adjacent farm holdings share exact boundaries, small gardens and orchards keep their plot corners, and thin gardens and back lots stay visible where urban ground meets them.
+
+- Single Underdark outposts stand on flood-safe cave shelves; Underdark galleries stay open and cave walls follow smooth outlines.
+
+- Editable rivers restored from saved terrain stay inside their channels through tight bends and reconnect across split estuaries.
+
+- Distant towns in Satellite cast shadows that follow the scene's sun.
+
 - The Edit tab has three sections: City content, Paths and Names. The selected city stays selected when you switch tabs. Shift+click selects several quarters, blocks or parcels, and Merge joins contiguous blocks or parcels. A New houses button rerolls only the houses of a quarter, block or parcel. Building edits are kept after a direct map edit.
 
 - Roads and rivers are easier to select: a wider hit area, hover highlight, and Shift+click for one segment. Right-click removes a control point. River waypoints insert where you click, can be dragged, and preview the downhill course. A new river stays selected so it can be deleted or undone at once.

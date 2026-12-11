@@ -3,6 +3,7 @@
 //! road options never move a settlement, and a moved settlement only reroutes.
 //! No buildings or urban geometry are generated.
 pub mod activities;
+mod cave_outposts;
 mod countryside;
 pub mod demographics;
 mod grid;
@@ -175,6 +176,9 @@ pub struct Scores {
     pub height_above_water: f64,
     pub spacing_relaxation: f64,
     pub manual: bool,
+    /// Flood-safe land available to the exceptional single-house settlement.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outpost_floor: Vec<[f64; 4]>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

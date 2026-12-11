@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { World } from '../../src/gen/types';
-import { identifyRoads, insertRoadControlGeometry, roadControlSegment, translatedRoadSegment, deleteRoadControlSegment } from '../../src/v2/roadGestures';
+import { editableRoadIndex, identifyRoads, insertRoadControlGeometry, roadControlSegment, translatedRoadSegment, deleteRoadControlSegment } from '../../src/v2/roadGestures';
 import { addRoadEntries, commitRoutedRoads, connectedRoadControls, cutRoadControl, roadOutput, roadExitReports } from '../../src/v2/roadEditing';
 import { editableRoadGeometry, roadGeometry } from '../../src/v2/roadControlModel';
 import { editableUrbanRoads, syncUrbanRoadEdits } from '../../src/v2/urbanRoadEditing';
@@ -29,6 +29,21 @@ function fixture(): World {
   } as unknown as World);
 }
 describe('road point, segment and line gestures', () => {
+  it('selects the matching piece after the editable graph splits and renumbers a displayed road', () => {
+    const displayed = fixture(),
+      [road, crossing] = displayed.roads!,
+      graph = {
+        ...displayed,
+        roads: [
+          { ...crossing, path: [p(350, 100), p(350, 300)] },
+          { ...road, editorId: `${road.editorId}:0`, path: road.path.slice(0, 3) },
+          { ...road, editorId: `${road.editorId}:1`, path: road.path.slice(2) },
+        ],
+      };
+    expect(editableRoadIndex(displayed, graph, 0, p(250, 200))).toBe(1);
+    expect(editableRoadIndex(displayed, graph, 0, p(350, 200))).toBe(2);
+    expect(editableRoadIndex(displayed, { ...graph, roads: graph.roads.slice(0, 1) }, 0, p(350, 200))).toBe(-1);
+  });
   it('adds a constraint without changing the routed shape or losing the selected line identity', () => {
     const w = fixture(),
       added = insertRoadControlGeometry(w, 0, p(250, 200)),

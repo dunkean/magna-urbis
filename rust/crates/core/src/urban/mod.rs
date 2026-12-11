@@ -122,6 +122,15 @@ pub fn generate_quarters(
     surface: Surface<'_>,
     roads: &[Street],
 ) -> Result<Vec<Layout>, String> {
+    if let Some(retained) = &config.retained_quarter_plan {
+        let [site] = sites else { return Err("A local quarter edit requires one settlement.".into()) };
+        if site.key != retained.layout.key || retained.quarters.is_empty() {
+            return Err("The selected quarters do not belong to the retained settlement.".into());
+        }
+        let config = LayoutConfig { retained_quarter_plan: None, ..config.clone() };
+        let mut variant = generate_quarters(seed, sites, &config, surface, roads)?;
+        return Ok(vec![edits::redraw_retained(retained, variant.remove(0), &config, site.population, surface)?]);
+    }
     pipeline::validate(config, surface, roads, sites)?;
     // Repeated programme/cadastre probes share exact sub-results (`probe_cache`).
     let _probe_scope = probe_cache::Scope::open();

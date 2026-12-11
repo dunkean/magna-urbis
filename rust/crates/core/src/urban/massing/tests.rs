@@ -2,6 +2,26 @@ use super::*;
 fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Shape {
     super::super::geometry::rectangle(x0, y0, x1, y1)
 }
+
+#[test]
+fn khmer_hillside_houses_get_retaining_walls_and_wet_houses_keep_their_posts() {
+    let arch = &super::super::catalogue()["presets"]["khmer/core"]["params"]["arch"];
+    let house = rect(2.0, 2.0, 8.0, 8.0);
+    let lot = rect(0.0, 0.0, 10.0, 10.0);
+    let uphill = Point { x: 1.0, y: 0.0 };
+    let slope = |p: Point| 0.5 * p.x;
+    let dry = hillside("khmer", arch, false);
+    let foundation = footing(dry.way, &house.outer, uphill, &lot, &slope, 1.0, 4.0).unwrap();
+    let terrace = &foundation["terrace"];
+    assert!(terrace["ring"].as_array().unwrap().len() >= 3);
+    assert!(terrace["wall_m"].as_f64().unwrap() >= 3.0);
+    assert!(footing(dry.way, &house.outer, uphill, &lot, &|_| 1.0, 1.0, 1.0).is_none());
+
+    let wet = hillside("khmer", arch, true);
+    let posts = footing(wet.way, &house.outer, uphill, &lot, &slope, 1.0, 4.0).unwrap();
+    assert_eq!(posts["way"], "stilts");
+    assert!(posts.get("terrace").is_none());
+}
 fn input<'a>(parts: &'a [(Shape, &'static str)], arch: &'a Value, fronts: &'a [[Point; 2]], seed: &'a str) -> Input<'a> {
     Input { parts, arch, culture: "european-organic", zone: "core", role: "dwelling.row", function: "domestic",
         landmark: false, wealth: 0.5, pressure: 0.8, small_home: false, population: 0, fronts, seed, low_rural: true, distance: 0.0, archetype: "", complex: false, user_core: false }

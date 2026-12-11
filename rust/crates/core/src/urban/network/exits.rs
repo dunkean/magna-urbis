@@ -2,6 +2,7 @@
 
 use super::analysis::Graph;
 use super::curtains::{Curtains, inner_ring};
+use super::ring_fit;
 use super::spatial::{BoxGrid, EPS, distance, key, lerp, segment_box};
 use super::street::{private, protected, width};
 use crate::urban::{Enclosure, Layout, LayoutConfig, Point, Quarter, Street, Surface, warnings};
@@ -102,15 +103,15 @@ pub(in crate::urban) fn resolve_exits(
     // Circumferential sections connect pairs of actual streets. No ornamental
     // circle and no arc can be left attached at only one end.
     if cfg.exit_treatment != "closed" && cfg.peripheral_road != "none" {
-        // Segments a section vertex may move onto (a close parallel corridor):
-        // the streets as they stand before any section is laid, by box grown
-        // by the farthest reach (half their width, the widest ring half width
-        // of 4 m and 2 m), then the sections laid so far; in street order.
-        let corridor = |s: &Street| !private(s) && s.role != "stairs";
+        // Index all streets for junctions and clearances. Only public corridors
+        // can carry part of a peripheral road. The widest ring half-width is 4 m.
+        let fit_mode = ring_fit::Mode::for_generation();
+        let fitting = fit_mode.is_some();
+        let corridors: Vec<_> = streets.iter().map(|s| !private(s) && s.role != "stairs").collect();
         let fixed: Vec<(usize, usize)> = streets
             .iter()
             .enumerate()
-            .filter(|(_, s)| corridor(s))
+            .filter(|(i, _)| fitting || corridors[*i])
             .flat_map(|(i, s)| (0..s.path.len().saturating_sub(1)).map(move |k| (i, k)))
             .collect();
         let fixed_grid = BoxGrid::new(
@@ -118,16 +119,27 @@ pub(in crate::urban) fn resolve_exits(
                 .iter()
                 .map(|&(i, k)| {
                     let s = &streets[i];
-                    segment_box(s.path[k], s.path[k + 1], width(s, k) * 0.5 + 4.0 + 2.0)
+                    let w = if fitting { width(s, k).max(width(s, k + 1)) } else { width(s, k) };
+                    segment_box(s.path[k], s.path[k + 1], w * 0.5 + 4.0 + 2.0)
                 })
                 .collect::<Vec<_>>(),
             32.0,
         );
         let first_section = streets.len();
+        let surroundings = ring_fit::Surroundings {
+            fixed: &fixed,
+            fixed_grid: &fixed_grid,
+            first_section,
+            edges: &domain_edges,
+            edge_grid: &edge_grid,
+            curtains: &curtains,
+            surface,
+            max_grade: cfg.max_street_grade,
+        };
         for domain in &domains {
-            // The centreline follows the actual land boundary. Its inner half
-            // is carved from the blocks, so frontage touches the road exactly.
+            // Start on the land boundary. A fitted section may cross a dry raster notch.
             for ring in std::iter::once(&domain.outer) {
+                let fit_side = fit_mode.as_ref().map(|mode| mode.side(g::signed(ring) > 0.0));
                 let mut stations = vec![0.0];
                 for j in 0..ring.len() {
                     stations.push(stations[j] + distance(ring[j], ring[(j + 1) % ring.len()]));
@@ -211,6 +223,9 @@ pub(in crate::urban) fn resolve_exits(
                                 .chain(laid)
                                 .filter_map(|(si, i)| {
                                     let s = &streets[si];
+                                    if si < first_section && !corridors[si] {
+                                        return None;
+                                    }
                                     let pair = [s.path[i], s.path[i + 1]];
                                     let sx = pair[1].x - pair[0].x;
                                     let sy = pair[1].y - pair[0].y;
@@ -229,6 +244,15 @@ pub(in crate::urban) fn resolve_exits(
                                 path[j] = q;
                             }
                         }
+                    }
+                    // Fit after corridor snapping so its existing junctions stay fixed.
+                    let last = path.len() - 1;
+                    if let Some(side) = fit_side
+                        && let Some(fitted) = surroundings.fit_section(
+                            &path[1..last], ring, [a.1, b.1], side, streets, ring_width,
+                        )
+                    {
+                        path.splice(1..last, fitted);
                     }
                     path.dedup_by(|a, b| distance(*a, *b) < 1e-6);
                     // A section along a circuit would ride its curtain and

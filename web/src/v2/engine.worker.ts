@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { generateTerrain, planRegion, rerouteRegion, generateTowns, generateTown, generateTownStage, updateRoadTowns, updateLocalTown, clearTerrainPreviews, namesRenamedAfterActions } from './engine';
-import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, ProgressCallback } from './contracts';
+import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2RetainedNamesRequest, ProgressCallback } from './contracts';
 import { WorkerWorld } from './workerWorld';
 import { renameLocalTown, renameMap } from './mapNaming';
 import { packLocalEdit } from './localEditIntern';
@@ -18,7 +18,11 @@ let queue = Promise.resolve();
 const retained = new WorkerWorld();
 // Results are named after generation, so the town stage can skip its own names pass.
 namesRenamedAfterActions();
-scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | { type: 'release' | 'release-urban-lanes' }>) => {
+scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2RetainedNamesRequest | { type: 'release' | 'release-urban-lanes' }>) => {
+  if ('type' in request && request.type === 'retained-names') {
+    queue = queue.then(() => retained.updateNames(request.id, request.names));
+    return;
+  }
   if ('type' in request && request.type === 'resources') {
     const { id, settings } = request;
     queue = queue.then(async () => {

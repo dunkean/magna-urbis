@@ -20,6 +20,8 @@ const surfaceArea = (surface: Surface): number => surface.reduce((sum, shape) =>
 export function silhouetteScene(requests: CityPlacementRequest[]): PlacementBatch {
   return siteVisualScene(requests.map(projectUrbanSite));
 }
+/** A retained site has the same silhouette in every composition of its town. */
+const siteBuildings = new WeakMap<UrbanSiteVisual, CityBuilding>();
 /** The sites each unedited silhouette scene was built from: a worker/page hop rebuilds the scene from them (v2/urbanPack.ts). */
 const sceneSites = new WeakMap<PlacementBatch, UrbanSiteVisual[]>();
 export const siteVisualSceneSource = (scene: PlacementBatch): UrbanSiteVisual[] | undefined => sceneSites.get(scene);
@@ -42,7 +44,12 @@ function buildSiteVisualScene(sites: UrbanSiteVisual[]): PlacementBatch {
     }
     const footprint = request.surface;
     if (!footprint.length) continue;
-    buildings.push({
+    const held = siteBuildings.get(request);
+    if (held) {
+      buildings.push(held);
+      continue;
+    }
+    const building: CityBuilding = {
       id: request.id,
       parcel_id: request.parcel_id,
       function: request.function,
@@ -65,7 +72,9 @@ function buildSiteVisualScene(sites: UrbanSiteVisual[]): PlacementBatch {
       diagnostics: [request.preview ? 'silhouette:preview' : 'silhouette'],
       resolved: null,
       ...(request.programme ? { programme: request.programme } : {}),
-    });
+    };
+    siteBuildings.set(request, building);
+    buildings.push(building);
   }
   return { schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces };
 }

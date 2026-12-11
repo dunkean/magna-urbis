@@ -1630,7 +1630,13 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             ..mk_ctx(true)
         };
         let mut rng = rr.fork(&format!("horticulture:{}:{}", r.outer[0].x, r.outer[0].y));
-        fields::partition(r, &ctx, &mut rng, &mut plots);
+        fields::partition_with_boundaries(
+            r,
+            &ctx,
+            &mut rng,
+            &mut plots,
+            fields::HorticultureBoundary::SharedStations,
+        );
         for fl in plots.furlongs {
             let mut a = Area::new(KINDS[*k as usize], fl.region);
             a.strip_angle = Some(fl.row_angle);

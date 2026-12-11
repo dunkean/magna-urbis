@@ -17,6 +17,7 @@ import { mountParameterForm } from './parameterForm';
 import { CULTURE_LABELS } from '../gen/options';
 import { editorButtonIcon } from './editorIcons';
 import { mountRpgPinEditor } from './rpgPinEditor';
+import { urbanLabelAddress, type UrbanLabelAddress } from './urbanLabelInspector';
 import { hasToponymOverride, renameToponym, resetToponymName, setToponymHidden, toggleToponymVisibility, toponymHidden, TOPONYM_MAX_LENGTH, type ToponymTarget } from './toponymOverrides';
 
 const copy = (en: string, fr: string): string => {
@@ -63,6 +64,8 @@ const T = {
   shownEye: copy('Name enabled · click to hide it', 'Nom activé · cliquer pour le masquer'),
   hiddenEye: copy('Hidden by you · click to show it at every zoom', 'Masqué par vous · cliquer pour l’afficher à tous les zooms'),
   restoreName: copy('Restore the generated name and automatic visibility', 'Rétablir le nom généré et la visibilité automatique'),
+  // Translations in editingMessages.ts.
+  openEditor: 'Select it on the map and open its editor',
   restoreNamed: copy('Restore the generated name ({name}) and automatic visibility', 'Rétablir le nom généré ({name}) et la visibilité automatique'),
   unnamed: copy('Unnamed · type a name', 'Sans nom · saisir un nom'),
   culture: copy('Toponym culture', 'Culture des toponymes'),
@@ -184,6 +187,11 @@ export function mountMapLabelEditor(
     onNames?(): void;
     /** A settlement picked on the map: shared with the Places selection. */
     onPlace?(key: string): void;
+    /** Open the editor of the object a name belongs to: a settlement's inspector, the road or river tool (`key`: the
+     * feature's name key), the inspector of a city object. */
+    editPlace?(key: string): void;
+    editNetwork?(kind: 'road' | 'river', key: string): void;
+    editUrban?(address: UrbanLabelAddress): void;
     map?: HTMLElement;
     getView?(): View;
     focus?(point: Vec2): void;
@@ -549,7 +557,33 @@ export function mountMapLabelEditor(
       renamed();
     };
     row.append(field, eye, restore);
+    const open = editorOf(c);
+    if (open) {
+      const edit = button('map-label-icon map-label-edit');
+      edit.append(lineIcon('crosshair'));
+      edit.title = translate(T.openEditor);
+      edit.setAttribute('aria-label', edit.title);
+      edit.onclick = () => {
+        highlight(c.id);
+        open();
+      };
+      row.append(edit);
+    } else row.append(el('span'));
     return row;
+  }
+  /** The editor of the object a name belongs to, found by the object's identity (its label may stand elsewhere). */
+  function editorOf(c: LabelCandidate): (() => void) | undefined {
+    const entry = entries.get(c.id),
+      town = entry && settlementKeyOf(entry);
+    if (town) return api.editPlace && (() => api.editPlace!(town));
+    if (c.kind === 'road' || c.kind === 'river') {
+      // A generated name carries its feature's key; an unnamed feature's candidate is that key.
+      const kind = c.kind,
+        key = entry ? entry.entityKey : c.id;
+      return key && api.editNetwork ? () => api.editNetwork!(kind, key) : undefined;
+    }
+    const address = urbanLabelAddress(c.id);
+    return address && api.editUrban && (() => api.editUrban!(address));
   }
   /** Automatic and explicitly shown both enable the name. */
   function paintEye(eye: HTMLButtonElement, c: LabelCandidate, kind: string): void {

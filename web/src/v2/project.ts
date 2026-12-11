@@ -334,7 +334,12 @@ function parsedProject(project: unknown): V2Project {
   migrateTerrainClimate((project.settings as { terrain?: { climate?: unknown } }).terrain);
   // Hand-edited or older recipes reach the engine with one coherent backend combination.
   if ((project.settings as V2Settings).runtime) normalizeRuntime(project.settings as V2Settings);
-  if (project.world !== undefined) validateWorld(project.world);
+  if (project.world !== undefined) {
+    validateWorld(project.world);
+    // A file owns its saved sites and partitions. Native offsets refer to the exporting process's session.
+    const cities = project.world.debug?.v2RustCities;
+    if (isRecord(cities)) for (const city of Object.values(cities)) if (isRecord(city)) delete city.siteQuery;
+  }
   validateModifications(project.mods);
   return project as unknown as V2Project;
 }

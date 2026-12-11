@@ -1,7 +1,7 @@
 import './vectorWaterWasm';
 import { computeLakeField } from '../../rust/bridge/waterNative';
 import { describe, expect, it } from 'vitest';
-import { settlementRaster, validatePhysicalTerrain } from '../../rust/bridge/settlements';
+import { defaultSettlementConfig, runSettlementRequest, settlementRaster, validatePhysicalTerrain } from '../../rust/bridge/settlements';
 import type { TerrainData } from '../../rust/bridge/terrain';
 import type { VectorWater } from '../src/ui/vectorWater';
 
@@ -39,9 +39,23 @@ describe('completed terrain adapter for Rust settlements', () => {
     const t = terrain();
     t.caveMask = new Uint8Array(1024);
     t.caveMask[100] = 1;
+    t.height.fill(-30);
     const result = settlementRaster(t);
     expect(result.water[100]).toBe(2);
     expect(result.water[101]).toBe(0);
+  });
+  it('places a fresh underground village on a dry floor below the surface datum', async () => {
+    const t = terrain(64);
+    t.height.fill(-30);
+    t.caveMask = Uint8Array.from(t.height, (_, i) => Number(i % 64 < 8 || i % 64 >= 56));
+    const result = await runSettlementRequest({
+      id: 1, seed: 'underdark-below-datum', raster: settlementRaster(t), roads: null,
+      place: { ...defaultSettlementConfig(), mode: 'list', list: [{ ...defaultSettlementConfig().main, key: 'main', population: 250, culture: 'drow-enclave' }] },
+    });
+    if ('error' in result) throw new Error(result.error);
+    expect(result.settlements?.settlements).toHaveLength(1);
+    const p = result.settlements!.settlements[0].center;
+    expect(t.caveMask[Math.floor(p.y / 50) * 64 + Math.floor(p.x / 50)]).toBe(0);
   });
   it('adapts displayed lake shores and channel widths, keeping sea and lakes blocked', async () => {
     const t = terrain(),

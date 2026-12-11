@@ -5,6 +5,16 @@ use super::{BlockEdits, ParcelOverrides, PhaseOverride, ProgrammeContext, Quarte
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// Runtime input of a local quarter edit. The finished town owns the neighbourhood
+/// and all streets its remaining parcels still use. Never embedded in output configs.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetainedQuarterPlan {
+    pub layout: super::Layout,
+    pub quarters: Vec<usize>,
+    pub keep_streets: Vec<usize>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct LayoutConfig {
@@ -274,6 +284,8 @@ pub struct LayoutConfig {
     /// (`edits/quarter_parts.rs`); never read as an input.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub quarter_edits: Option<QuarterEdits>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retained_quarter_plan: Option<Box<RetainedQuarterPlan>>,
     /// Yield correction of the adaptive-capacity plan, set only by the closed
     /// loop of `quarters::generate` (0 = none). Internal, never serialized.
     #[serde(skip)]
@@ -392,6 +404,7 @@ impl Default for LayoutConfig {
             overrides: UrbanOverrides::default(),
             block_edits: None,
             quarter_edits: None,
+            retained_quarter_plan: None,
             capacity_yield: 0.0,
             capacity_floor: 0.0,
             hillside_groups: 0,

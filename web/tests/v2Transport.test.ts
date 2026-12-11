@@ -34,6 +34,21 @@ describe('V2 bounded worker state and render transport', () => {
     expect(() => state.resolve(2, undefined)).toThrow();
     expect(state.resolve(undefined, undefined)).toBeUndefined();
   });
+  it('updates only the retained worker names before the next scoped edit', () => {
+    const worker = new WorkerWorld();
+    const base = { terrain: { height: new Float32Array(4) }, names: { town: 'Old', entries: [] } } as unknown as World;
+    worker.retain(7, base);
+    const named = { ...base, names: { ...base.names!, town: 'New' } };
+    worker.updateNames(7, named.names);
+    expect(generationWorldInput('town', named, { id: 7, world: named })).toEqual({ retainedWorldId: 7 });
+    expect(worker.resolve(7, undefined)?.names).toBe(named.names);
+    expect(worker.resolve(7, undefined)?.terrain).toBe(base.terrain);
+    expect(base.names?.town).toBe('Old');
+
+    worker.retain(8, base);
+    worker.updateNames(7, named.names);
+    expect(worker.resolve(8, undefined)).toBe(base);
+  });
   it('keeps every SVG geometry and label while omitting native archives and input buffers', async () => {
     const settings = defaultSettings();
     settings.runtime = { backend: 'typescript', compute: 'cpu', source: 'procedural' };

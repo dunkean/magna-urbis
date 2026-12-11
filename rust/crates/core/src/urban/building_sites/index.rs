@@ -79,6 +79,15 @@ impl BuildingSiteIndex {
         partitions: &[Partition],
         selected_partition_indices: &[usize],
     ) -> Result<Self, String> {
+        Self::prepare_blocks(layouts, partitions, selected_partition_indices, None)
+    }
+
+    pub(super) fn prepare_blocks(
+        layouts: &[Layout],
+        partitions: &[Partition],
+        selected_partition_indices: &[usize],
+        blocks: Option<&BTreeMap<String, std::collections::BTreeSet<usize>>>,
+    ) -> Result<Self, String> {
         let mut index = Self {
             layouts: Vec::new(),
             partitions: Vec::new(),
@@ -107,20 +116,8 @@ impl BuildingSiteIndex {
             let Some(pr) = &partition.programme else {
                 continue;
             };
-            let prepared = partition.prepared.as_ref().map(|_| super::super::partition_layout(&layouts[layout_id], partition));
-            let layout = prepared.as_ref().unwrap_or(&layouts[layout_id]);
-            let layout_slot = *layout_indices.entry(layout_id).or_insert_with(|| {
-                let slot = index.layouts.len();
-                index.layouts.push(LayoutIndex {
-                    prepared: prepared.clone(),
-                    layout: layout_id,
-                    frontages: super::super::parcels::FrontageIndex::new(&super::super::shanty::formal_layout(layout)),
-                    districts: district_programmes(layout),
-                    radius: std::sync::OnceLock::new(),
-                    enclosures: std::sync::OnceLock::new(),
-                });
-                slot
-            });
+            let selected_blocks = blocks.and_then(|scope| scope.get(&partition.key));
+            let includes = |block| blocks.is_none() || selected_blocks.is_some_and(|ids| ids.contains(&block));
             // Last duplicate parcel/culture ID wins, as in the previous maps.
             let parcels = partition
                 .parcels
@@ -134,15 +131,6 @@ impl BuildingSiteIndex {
                 .enumerate()
                 .map(|(i, c)| (c.culture.as_str(), i))
                 .collect::<BTreeMap<_, _>>();
-            let mut adjacent = vec![Vec::new(); partition.parcels.len()];
-            for edge in &pr.adjacency {
-                if let (Some(&a), Some(&b)) =
-                    (parcels.get(edge.a.as_str()), parcels.get(edge.b.as_str()))
-                {
-                    adjacent[a].push(b);
-                    adjacent[b].push(a);
-                }
-            }
             let partition_slot = index.partitions.len();
             let mut tissue_indices = BTreeMap::new();
             let mut tissues = Vec::new();
@@ -162,6 +150,8 @@ impl BuildingSiteIndex {
                 cultures
                     .get(allocation.culture.as_str())
                     .ok_or("Missing applied cultural mapping")?;
+                // Validate even out-of-scope allocations, as the full projection does.
+                if !includes(parcel.block) { continue; }
                 let tissue = *tissue_indices
                     .entry((parcel.block, allocation.culture.as_str()))
                     .or_insert_with(|| {
@@ -175,6 +165,34 @@ impl BuildingSiteIndex {
                     parcel: parcel_id,
                     tissue,
                 });
+            }
+            if blocks.is_some() && selected_blocks.is_none_or(|ids| ids.is_empty()) {
+                continue;
+            }
+            // A shared layout takes its prepared blocks from the first programmed partition
+            // of its key, even when that partition contributes no selected sites.
+            let layout_slot = *layout_indices.entry(layout_id).or_insert_with(|| {
+                let prepared = partition.prepared.as_ref().map(|_| super::super::partition_layout(&layouts[layout_id], partition));
+                let layout = prepared.as_ref().unwrap_or(&layouts[layout_id]);
+                let slot = index.layouts.len();
+                index.layouts.push(LayoutIndex {
+                    frontages: super::super::parcels::FrontageIndex::new(&super::super::shanty::formal_layout(layout)),
+                    districts: district_programmes(layout),
+                    prepared,
+                    layout: layout_id,
+                    radius: std::sync::OnceLock::new(),
+                    enclosures: std::sync::OnceLock::new(),
+                });
+                slot
+            });
+            let mut adjacent = vec![Vec::new(); partition.parcels.len()];
+            for edge in &pr.adjacency {
+                if let (Some(&a), Some(&b)) =
+                    (parcels.get(edge.a.as_str()), parcels.get(edge.b.as_str()))
+                {
+                    if includes(partition.parcels[a].block) { adjacent[a].push(b); }
+                    if includes(partition.parcels[b].block) { adjacent[b].push(a); }
+                }
             }
             index.partitions.push(PartitionIndex {
                 partition: partition_id,
@@ -420,7 +438,8 @@ impl BuildingSiteIndex {
             + (center.x / surface.width * surface.n as f64)
                 .floor()
                 .clamp(0.0, (surface.n - 1) as f64) as usize;
-        let water = if surface.wet(center) {
+        let wet = surface.wet(center);
+        let water = if wet {
             water_level.get(index).map(|h| f64::from(*h))
         } else {
             None
@@ -766,7 +785,7 @@ impl BuildingSiteIndex {
         // A home whose ground drops more than its culture's way of building
         // takes is turned along the contour or made shallower (hillside.rs),
         // before its farmstead is laid around it.
-        let hill = super::super::massing::hillside(building_culture, arch);
+        let hill = super::super::massing::hillside(building_culture, arch, wet);
         if domestic && !parts.is_empty() && !programme["landmark"].as_bool().unwrap_or(false) {
             let ways: Vec<[super::super::Point; 2]> = accesses
                 .iter()
@@ -1104,4 +1123,24 @@ impl BuildingSiteIndex {
         funerary::apply(&mut request, &parcel.shape, parcel.axis);
         Ok(request)
     }
+}
+
+#[test]
+fn scoped_shared_layout_keeps_first_prepared_owner_without_selected_sites() {
+    let (layouts, mut partitions) = super::tests::paging_fixture();
+    partitions[1].key = partitions[0].key.clone();
+    for parcel in &mut partitions[1].parcels {
+        parcel.block = 1;
+    }
+    for (i, partition) in partitions.iter_mut().enumerate() {
+        partition.prepared = Some(super::super::PreparedBlocks {
+            blocks: vec![layouts[0].blocks[0].clone(); 2 + i],
+            edits: None,
+        });
+    }
+    let scope = BTreeMap::from([(partitions[0].key.clone(), std::collections::BTreeSet::from([1]))]);
+    let index = BuildingSiteIndex::prepare_blocks(&layouts, &partitions, &[0, 1], Some(&scope)).unwrap();
+    assert_eq!(index.layouts.len(), 1);
+    assert_eq!(index.layouts[0].prepared.as_ref().unwrap().blocks.len(), 2);
+    assert!(index.total() > 0 && index.sites.iter().all(|s| s.partition == 1));
 }

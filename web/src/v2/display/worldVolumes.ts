@@ -217,6 +217,9 @@ export class WorldVolumes {
   /** The meshes made for the buildings on one relief and ground options, kept across compositions: a local edit gives
    * back the objects of the buildings it did not change (localEditIntern.ts), which keep their meshes, and the other
    * volumes can keep their previous objects too. The buildings layer adopts compatible blocks (buildingsCache.ts). */
+  /** A private view of the relief that seats the next town while the viewer still draws the published ground: it shares
+   * the immutable natural grid and its sampler, with its own shaped ground until the job publishes its scene. */
+  private seating?: { source: TerrainHeights; relief: TerrainHeights };
   private meshReuse?: { heights: TerrainHeights; terraces: boolean; levelled: boolean; underdark: boolean; buildings: City3dReuse; extras: Map<string, Building3dVisual>; farms: Map<string, Building3dVisual> };
   private reuseFor(heights: TerrainHeights, terraces: boolean, levelled: boolean, underdark: boolean): NonNullable<WorldVolumes['meshReuse']> {
     const held = this.meshReuse;
@@ -590,7 +593,6 @@ export class WorldVolumes {
       sameV2NativeInputs(meshes.inputs.cities, cities, 'scene') &&
       sameV2NativeInputs(meshes.inputs.cities, cities, 'layouts') &&
       sameV2NativeInputs(meshes.inputs.cities, cities, 'partitions');
-    if (sameTown) heights.shape = meshes!.shape;
     if (sameTown && meshes!.city !== city) {
       meshes!.city = city;
       meshes!.scenes.clear();
@@ -600,14 +602,18 @@ export class WorldVolumes {
       meshes!.scenes.delete(key);
       meshes!.scenes.set(key, kept);
       this.townOf = next;
+      heights.shape = meshes!.shape;
       this.display = kept.display;
       this.paintGrove();
       return;
     }
+    if (this.seating?.source !== heights) this.seating = { source: heights, relief: Object.create(heights) as TerrainHeights };
+    const seating = this.seating.relief;
+    seating.shape = sameTown ? meshes!.shape : undefined;
     // The scene holds real heights; the layer seats it on the relief as drawn.
     const unit = heights.exaggeration > 0 ? 1 / heights.exaggeration : 1,
       naturalAt = (x: number, y: number): number => heights.naturalAt(x, y) * unit,
-      heightAt = city3dWorldHeight(heights);
+      heightAt = city3dWorldHeight(seating);
     const { layouts, source } = this.townSource(world, cities);
     if (!sameTown) {
       countWork('volumes.compose');
@@ -647,11 +653,11 @@ export class WorldVolumes {
                 steepRoads.filter(road => road.role === 'regional'),
               );
       }
-      // Everything below stands on this ground, the terrain mesh included.
-      heights.shape = shape;
+      // Everything below stands on this ground; the terrain mesh takes it when the scene is published.
+      seating.shape = shape;
       const reuse = this.reuseFor(heights, r.city.terraces, levelled, !!r.underdark);
       const display = yield* city3dBuildingsSteps(source, { heightAt, ground, terraces: r.city.terraces }, reuse.buildings);
-      meshes = this.townMeshes = { inputs: next, terraces: r.city.terraces, levelled, city, shape, display, farms: city3dFarmBuildings(farms, { heightAt, ground }).map(this.compareVolumes('farms', reuse)), scenes: new Map() };
+      meshes = { inputs: next, terraces: r.city.terraces, levelled, city, shape, display, farms: city3dFarmBuildings(farms, { heightAt, ground }).map(this.compareVolumes('farms', reuse)), scenes: new Map() };
     }
     const display = meshes!.display;
     yield;
@@ -676,6 +682,8 @@ export class WorldVolumes {
     yield;
     // Published whole, once made: the buildings layer starts its blocks again for a new scene object.
     this.townOf = next;
+    this.townMeshes = meshes;
+    heights.shape = meshes!.shape;
     const compare = this.compareVolumes('extras');
     const extras = [...(structures?.bridges.map(compare) ?? []), ...(structures?.walls ?? []), ...(structures?.quays.map(compare) ?? []), ...(structures?.boardwalks.map(compare) ?? []), ...stairs.map(compare), ...enclosures, ...ornaments.map(compare)];
     this.display = city3dWithExtras(display, [...extras, ...(grove?.buildings ?? []), ...meshes!.farms], grove?.instances);

@@ -92,7 +92,7 @@ export interface Settlement extends SettlementSpec {
   cls: string;
   archetype: string;
   radius: number;
-  scores: Record<'total' | ScoreTerm | 'buildableFraction' | 'waterDistance' | 'slope' | 'heightAboveWater' | 'spacingRelaxation', number> & { manual: boolean; rankingScore: number | null; candidateRank: number | null; rankingPopulation: number | null };
+  scores: Record<'total' | ScoreTerm | 'buildableFraction' | 'waterDistance' | 'slope' | 'heightAboveWater' | 'spacingRelaxation', number> & { outpostFloor?: [number, number, number, number][]; manual: boolean; rankingScore: number | null; candidateRank: number | null; rankingPopulation: number | null };
 }
 /** One building of an activity site: footprint ring and its `urban/massing.rs` pieces (archetype look). */
 export interface ActivityBuilding {
@@ -384,7 +384,7 @@ export function settlementRaster(t: TerrainData, maxResolution = 512, upsample =
         py = (y + 0.5) * cell;
       height[i] = groundAt(x, y);
       waterLevel[i] = height[i];
-      if (!paintSea && height[i] <= 0) water[i] = 1;
+      if (!paintSea && !t.caveMask.length && !t.field?.cave?.length && height[i] <= 0) water[i] = 1;
       if (t.caveMask.length || t.field?.cave?.length) {
         const cave = t.field?.cave ?? t.caveMask,
           cn = t.field?.cave ? t.field.n : t.resolution;
@@ -394,6 +394,7 @@ export function settlementRaster(t: TerrainData, maxResolution = 512, upsample =
           water[i] = 2;
           waterLevel[i] = height[i] - CAVE_ROCK_DEPTH;
           (rock ??= new Uint8Array(n * n))[i] = 1;
+          continue;
         }
       }
       if (vector) {

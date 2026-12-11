@@ -3,7 +3,8 @@ import { partitionRegion, type FieldNet } from '../../rust/bridge/landuseTools';
 import { Rng } from '../src/gen/core/rng';
 import { Noise2D } from '../src/gen/core/noise';
 import { polygonArea, bbox } from '../src/gen/core/geom';
-import { intersectionS, unionS, mpArea } from '../src/gen/geo/bool';
+import polygonClipping from '../src/vendor/polygonClipping';
+import { fromGeom, toGeom, intersectionS, mpArea, type MultiPoly } from '../src/gen/geo/bool';
 import type { Polygon } from '../src/gen/types';
 const box = (x: number, y: number, w: number, h = w): Polygon => [
   { x, y },
@@ -78,10 +79,31 @@ describe('compact agricultural holdings', () => {
   it('keeps holdings and margins out of the hole', () => {
     expect(mpArea(intersectionS(holedPieces(), hole))).toBeLessThan(0.001);
   });
-  it('conserves the complete holed agricultural area without overlapping holdings', () => {
-    const all = holedPieces();
-    // Same 1 mm snapping tolerance as the flat holding area.
-    expect.soft(mpArea(all)).toBeCloseTo(mpArea(unionS(all)), 1);
-    expect.soft(mpArea(all)).toBeCloseTo(810000 - 65 * 85, 1);
+  // Invoke polygon-clipping directly. The unary unionS wrapper only snaps and
+  // cleans each input ring, so even an overlap stays counted twice.
+  const geo = polygonClipping as {
+    union(a: ReturnType<typeof toGeom>): ReturnType<typeof toGeom>;
+    difference(a: ReturnType<typeof toGeom>, b: ReturnType<typeof toGeom>): ReturnType<typeof toGeom>;
+    intersection(a: ReturnType<typeof toGeom>, b: ReturnType<typeof toGeom>): ReturnType<typeof toGeom>;
+  };
+  const exactArea = (geom: ReturnType<typeof toGeom>) => mpArea(fromGeom(geom, 0, false, true));
+  it.each([
+    ['flat-holdings', undefined],
+    ['flat-holdings', 200],
+    ['hole', undefined],
+    ['hole', 200],
+  ] as const)('tiles the usable ground without gaps or overlap (%s, minimum %s)', (seed, minArea) => {
+    const holes = seed === 'hole' ? [hole] : [];
+    const outer = box(0, 0, 900);
+    const result = minArea === undefined ? (holes.length ? holed : flat) : net();
+    if (minArea !== undefined) partitionRegion(outer, holes, { ...ctx(seed), ...(holes.length ? { dirAt: () => 0 } : {}), minArea }, result);
+    const pieces: MultiPoly = [...result.furlongs.map(f => ({ outer: f.outer, holes: f.holes ?? [] })), ...(result.margins ?? [])];
+    const expected = toGeom({ outer, holes });
+    const joined = geo.union(toGeom(pieces));
+    expect.soft(Math.abs(mpArea(pieces) - exactArea(joined))).toBeLessThan(0.0005);
+    expect.soft(Math.abs(mpArea(pieces) - (810000 - (holes.length ? 65 * 85 : 0)))).toBeLessThan(0.0005);
+    expect.soft(exactArea(geo.difference(expected, joined))).toBeLessThan(0.0005);
+    expect.soft(exactArea(geo.difference(joined, expected))).toBeLessThan(0.0005);
+    if (holes.length) expect.soft(exactArea(geo.intersection(joined, toGeom(hole)))).toBeLessThan(0.0005);
   });
 });

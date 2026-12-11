@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generate } from '../src/gen/pipeline';
 import { makeOptions } from '../src/gen/options';
 import { urbanLandscapeGround } from '../src/gen/landuse/landscapeGround';
-import { intersectionS, differenceSafeS, unionMany, mpArea } from '../src/gen/geo/bool';
+import { intersectionS, differenceSafeS, mpArea } from '../src/gen/geo/bool';
 import { area, isSimple, obb, distToRing } from '../src/gen/geo/poly';
 import { offsetRibbon } from '../src/gen/core/geom';
 import { blockReach } from '../src/gen/urban/access';
@@ -110,28 +110,26 @@ describe('landscape permission and informal-settlement siting', () => {
         ];
       }),
     );
-    const protectedLand = unionMany(
-      [
-        ...u.parcels.filter(p => p.use !== 'plot' && p.use !== 'hut-lot').map(p => ({ outer: p.poly, holes: [] })),
-        ...u.backLand,
-        ...u.squares.map(outer => ({ outer, holes: [] })),
-        ...(u.water ?? []),
-        ...(u.ruralReserve ?? []),
-        ...u.landmarks.filter(l => l.kind !== 'camp-ground').map(l => ({ outer: l.poly, holes: [] })),
-        ...w.terrain.lakes.map(outer => ({ outer, holes: [] })),
-        ...lakeBanks,
-        // The full visible river casing is protected after opaque replay, including its tapered headwater.
-        ...w.terrain.rivers.map(r => ({
-          outer: offsetRibbon(
-            r.path,
-            r.width.map((width, i) => Math.max((1.1 * w.mapSize) / 1600, width * (r.main || r.edgeFed ? 1 : Math.min(1, 0.35 + (0.65 * i) / 7))) + (3.4 * w.mapSize) / 1600),
-          ),
-          holes: [],
-        })),
-      ],
-      24,
-      true,
-    );
+    // The booleans accept overlapping pieces as one operand. A snapped intermediate union
+    // moves thin back-lot boundaries before the coverage check.
+    const protectedLand = [
+      ...u.parcels.filter(p => p.use !== 'plot' && p.use !== 'hut-lot').map(p => ({ outer: p.poly, holes: [] })),
+      ...u.backLand,
+      ...u.squares.map(outer => ({ outer, holes: [] })),
+      ...(u.water ?? []),
+      ...(u.ruralReserve ?? []),
+      ...u.landmarks.filter(l => l.kind !== 'camp-ground').map(l => ({ outer: l.poly, holes: [] })),
+      ...w.terrain.lakes.map(outer => ({ outer, holes: [] })),
+      ...lakeBanks,
+      // The full visible river casing is protected after opaque replay, including its tapered headwater.
+      ...w.terrain.rivers.map(r => ({
+        outer: offsetRibbon(
+          r.path,
+          r.width.map((width, i) => Math.max((1.1 * w.mapSize) / 1600, width * (r.main || r.edgeFed ? 1 : Math.min(1, 0.35 + (0.65 * i) / 7))) + (3.4 * w.mapSize) / 1600),
+        ),
+        holes: [],
+      })),
+    ];
     const blocks = u.blocks.map((poly, i) => ({ poly, i })).filter(({ i }) => u.blockInfo[i].kind === 'shanty');
     expect(blocks.length).toBeGreaterThan(0);
     for (const { poly, i } of blocks) {

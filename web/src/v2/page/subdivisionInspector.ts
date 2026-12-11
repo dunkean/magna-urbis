@@ -17,6 +17,8 @@ import { quarterEditKey } from '../../../../rust/bridge/urbanQuarterEdits';
 import { editableContours } from '../contourEdits';
 import { pointInRing } from '../../gen/geo/poly';
 import { townUrban } from '../edits';
+import { featureDisplayName } from '../mapPresentation';
+import { entityNameEntry } from '../entityFacts';
 import { mountUrbanControls } from '../urbanControls';
 import { mountSubdivisionActions } from '../localUrbanEditor';
 import { extendSelection, mergeRefusal, mergeSubdivisions, rerollSubdivisionBuildings, resetSubdivisionChildren, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
@@ -213,7 +215,9 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       state.selectedSubdivision = { key: settlement.key, kind, id: nativeId ?? String(item.index), point: p };
       const rings = [item.shape.outer, ...(item.shape.holes ?? [])];
       state.selectionOutline.set(rings);
-      const title = translate(kind === 'quarter' ? 'Quarter' : kind === 'block' ? 'Block' : 'Parcel') + ' ' + (item.index + 1);
+      // The user's (or the generator's) name of this very area, wherever its label stands.
+      const name = entityNameEntry(state.world, { kind, town: settlement.key, index: item.index, point: p, rings }),
+        title = (name && featureDisplayName(state.world, name.id, state.settings)) || translate(kind === 'quarter' ? 'Quarter' : kind === 'block' ? 'Block' : 'Parcel') + ' ' + (item.index + 1);
       setHTML(
         $('#building-inspector'),
         `<div class="edit-building"><h3 data-l10n-keep>${esc(title)}</h3><p class="hint" data-i18n="Regenerate this area and its descendants. Display settings stay unchanged.">${translate('Regenerate this area and its descendants. Display settings stay unchanged.')}</p><div id="subdivision-actions" class="v2-edit-actions"><button id="subdivision-apply" class="small selection-rebuild">↻ <span data-i18n="Regenerate area">${translate('Regenerate area')}</span></button><button id="subdivision-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button></div><p id="selection-status" class="hint selection-status" role="status" data-i18n="Regenerate keeps the seed. The dice creates a new random layout and descendants.">${translate('Regenerate keeps the seed. The dice creates a new random layout and descendants.')}</p><div id="subdivision-controls"></div></div>`,

@@ -21,7 +21,9 @@ use super::{
     Rng,
     boolean::{self as bo, Op},
     geom::*,
+    holding_split::{self, HoldingEdges},
 };
+use std::cell::RefCell;
 use std::f64::consts::PI;
 #[derive(Clone)]
 pub struct Furlong {
@@ -220,6 +222,8 @@ pub(super) fn extend(a: &[Point], d: f64) -> Polygon {
     o
 }
 struct Cutter<'a, 'b> {
+    /// Source edges shared by the regular holdings of one partition.
+    edges: &'a RefCell<HoldingEdges>,
     ctx: &'a Context<'b>,
     root_angle: f64,
     natural: bool,
@@ -297,17 +301,8 @@ impl Cutter<'_, '_> {
             } else {
                 vec![q(-span, 0.0), q(span, 0.0)]
             };
-            let mut pcs = vec![];
-            for sign in [-1.0, 1.0] {
-                let mut side = line.clone();
-                side.push(q(span, sign * span));
-                side.push(q(-span, sign * span));
-                let clip = piece(side);
-                pcs.extend(bo::exact(&[r.clone()], &[clip], Op::Intersection).ok()?);
-            }
-            if pcs.len() < 2 {
-                return None;
-            }
+            let split = holding_split::divide(r, &line, p(dx, dy), &self.edges.borrow())?;
+            let pcs = split.pieces;
             let minimum = self.ctx.min_area.unwrap_or(1000.0);
             let min_width = if minimum < 500.0 { 7.0 } else { 18.0 };
             if pcs.iter().any(|r| {
@@ -316,6 +311,10 @@ impl Cutter<'_, '_> {
                 a < minimum || a / (u1 - u0).max(v1 - v0).max(1.0) < min_width
             }) {
                 return None;
+            }
+            let mut edges = self.edges.borrow_mut();
+            for (a, b, stations) in split.stations {
+                edges.accept(a, b, &stations);
             }
             bucket.extend(clip_line(&line, r));
             return Some(pcs);
@@ -409,16 +408,38 @@ impl Cutter<'_, '_> {
         (c, l, wb.min(area / l.max(1.0)), area / (l * wb).max(1.0))
     }
 }
+/// How horticultural plots expose their boundary stations.
+pub(super) enum HorticultureBoundary {
+    /// The field tool shows a garden's own corners only.
+    PlotCorners,
+    /// Ground clipping rounds each boundary and needs every neighbour's junction on both sides.
+    SharedStations,
+}
+
 pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net: &mut Net) {
+    partition_with_boundaries(region, ctx, rng, net, HorticultureBoundary::PlotCorners);
+}
+
+pub(super) fn partition_with_boundaries(
+    region: &Region,
+    ctx: &Context,
+    rng: &mut impl FieldRandom,
+    net: &mut Net,
+    horticulture: HorticultureBoundary,
+) {
     let regular = ctx.regular;
     let closed = ctx.closed;
     let c = centroid(&region.outer);
+    let shared = RefCell::default();
     let cutter = Cutter {
+        edges: &shared,
         ctx,
         root_angle: (ctx.dir)(c.x, c.y),
         natural: false,
     };
     let agricultural = ctx.min_area.unwrap_or(1000.0) >= 500.0;
+    let include_junctions = regular
+        && (!closed || agricultural || matches!(horticulture, HorticultureBoundary::SharedStations));
     let mut blocks: Vec<(Region, f64)> = vec![];
     let mut leaves = vec![];
     if closed && !regular {
@@ -584,10 +605,11 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
         }
         leaves.extend(stack.into_iter().map(|(r, rot, _)| (r, rot, row_angle)));
     }
-    for (r, rot, row_angle) in leaves {
+    for (mut r, rot, row_angle) in leaves {
         let a = region_area(&r);
         if a < ctx.min_area.unwrap_or(1400.0) {
             if regular {
+                shared.borrow().materialize(&mut r);
                 net.margins.push(r);
             }
             continue;
@@ -603,8 +625,12 @@ pub fn partition(region: &Region, ctx: &Context, rng: &mut impl FieldRandom, net
                     18.0
                 }
         {
+            shared.borrow().materialize(&mut r);
             net.margins.push(r);
             continue;
+        }
+        if include_junctions {
+            shared.borrow().materialize(&mut r);
         }
         let mut fl = Furlong {
             region: r,
@@ -1038,6 +1064,7 @@ mod tests {
             strips_at: None,
         };
         let cutter = Cutter {
+            edges: &Default::default(),
             ctx: &ctx,
             root_angle: 0.0,
             natural: true,
@@ -1098,6 +1125,7 @@ mod tests {
             assert_eq!(a.row_angle, row_angle);
             assert_eq!(b.row_angle, row_angle);
             let (_, length, breadth, _) = Cutter {
+                edges: &Default::default(),
                 ctx: &ctx,
                 root_angle: 0.0,
                 natural: true,

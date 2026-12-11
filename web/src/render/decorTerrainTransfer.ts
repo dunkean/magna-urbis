@@ -1,3 +1,6 @@
+import { retainedCaveField } from '../../../rust/bridge/terrainCave';
+import { CAVE_ROCK_DEPTH } from '../../../rust/bridge/settlements';
+import { decorBiome } from '../ui/decorClimate';
 import { decodeWaterField } from './terrainWater';
 import { intersection } from '../gen/geo/bool';
 import type { VectorGeography } from '../../../rust/bridge/urbanGeography';
@@ -77,7 +80,8 @@ export function terrainFromDecor(decor: Decor): TerrainData {
       normalY[i] = -dy / norm;
       normalZ[i] = 1 / norm;
     }
-  const caveMask = decor.meta.tags.relief === 'cavern' ? Uint8Array.from(r.water, value => (value === 2 ? 1 : 0)) : new Uint8Array();
+  // An Underdark raster marks rock with a deep depth marker; a cave lake keeps its own level.
+  const caveMask = decorBiome(decor.meta) === 'underdark' || decor.meta.tags.relief === 'cavern' ? Uint8Array.from(r.water, (value, i) => Number(value === 2 && r.height[i] - r.waterLevel[i] > CAVE_ROCK_DEPTH / 2)) : new Uint8Array();
   const material = decor.meta.waterMaterial;
   const waterSurface = material?.sea ? { distance: decodeWaterField(material.sea.distance), n: material.sea.n, width: material.width, x: -(material.x ?? 0), y: -(material.y ?? 0), referenceWidth: material.referenceWidth } : undefined;
   return {
@@ -97,6 +101,6 @@ export function terrainFromDecor(decor: Decor): TerrainData {
     globalMaxHeight: decor.meta.terrainDisplay?.globalMaxHeight ?? decor.meta.stats.maxHeight,
     motifSize: decor.meta.terrainDisplay?.motifSize ?? r.width,
     generationMs: 0,
-    field: { n: r.n, data: r.height, exact: true, floor: decor.meta.terrainDisplay?.floor ?? 0, cave: caveMask.length ? caveMask : undefined },
+    field: { n: r.n, data: r.height, exact: true, floor: decor.meta.terrainDisplay?.floor ?? 0, cave: caveMask.length ? retainedCaveField(caveMask, r.n) : undefined },
   };
 }

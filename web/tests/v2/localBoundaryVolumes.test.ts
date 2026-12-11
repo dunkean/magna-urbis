@@ -7,6 +7,7 @@ import { TerrainHeights } from '../../src/render/world/heights';
 import { resolveSettingsAppearance } from '../../src/v2/appearance';
 import { MapState } from '../../src/v2/display/mapState';
 import { WorldVolumes } from '../../src/v2/display/worldVolumes';
+import { rememberLocalEditRegions } from '../../src/v2/localEditRegion';
 import { defaultSettings } from '../../src/v2/settings';
 
 it('publishes fresh boundaries and flights after an interrupted local edit and a night look change', () => {
@@ -114,6 +115,22 @@ it('publishes fresh boundaries and flights after an interrupted local edit and a
     const local = finish(active);
     expect(get(local, 'yard:')).toBe(yard);
     expect(get(local, 'city3d-wall:')).toBe(wall);
+    // Publish an ordinary edit of one curtain. Paint callbacks between composition slices continue
+    // drawing the old scene. A fully unrelated roof/yard stays the same mesh in the successor.
+    const originalWorld = map.world!;
+    map.world = world([{ ...layout, enclosures: [{ ...circuit, height_m: 8 }] }]);
+    rememberLocalEditRegions(originalWorld, map.world, [{ x0: 300, y0: 240, x1: 420, y1: 350 }]);
+    const originalGround = relief.shape;
+    begin(active);
+    expect(active.pending()).toBe(true);
+    expect(active.buildings.scene()!.buildings).toBe(local);
+    callbacks.shift()!();
+    expect(active.buildings.scene()!.buildings).toBe(local);
+    expect(relief.shape).toBe(originalGround);
+    const edited = finish(active);
+    expect(get(edited, 'city3d-wall:')).not.toBe(wall);
+    expect(get(edited, 'yard:')).toBe(yard);
+    expect(get(edited, 'city3d-stairs:')).toBe(stairs);
     // A wall has been composed for the pending layout when the yard solver yields.
     map.world = world([{ ...layout, enclosures: [{ ...circuit, height_m: 12 }] }]);
     begin(active);

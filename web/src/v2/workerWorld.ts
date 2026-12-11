@@ -13,6 +13,10 @@ export class WorkerWorld {
   retain(id: number, world: World): void {
     this.current = { id, world };
   }
+  /** Names edited on the page (geometry unchanged): the next run still resolves this snapshot by its id. */
+  updateNames(id: number, names: World['names']): void {
+    if (this.current?.id === id) this.current = { id, world: { ...this.current.world, names } };
+  }
   clear(): void {
     this.current = undefined;
   }
