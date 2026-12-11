@@ -113,7 +113,9 @@ export class LiveHouseShadows {
         cell = cells.get(key);
       let page = this.pages.get(pageKey);
       if (!page && !cell) continue;
-      if (!page) this.pages.set(pageKey, (page = { instances: new InstanceRanges(this.gl, 5, 'town:shadows', 'optional'), cells: new Map(), bounds: { ...EMPTY } }));
+      // Required: a few hundred kB for a whole map, while the ground pages fill the ledger to its limit. As optional
+      // they were refused after a second generation and the town lost its shadows for good (shadowFailure).
+      if (!page) this.pages.set(pageKey, (page = { instances: new InstanceRanges(this.gl, 5, 'town:shadows', 'required'), cells: new Map(), bounds: { ...EMPTY } }));
       page.instances.replace(String(key), cell?.edges ?? []);
       if (cell) page.cells.set(key, cell.bounds);
       else page.cells.delete(key);

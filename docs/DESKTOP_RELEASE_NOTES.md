@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Satellite houses keep their sun shadows after a second full generation on a large map; the shadows no longer give way to ground detail when graphics memory runs short.
+
 - Refined land-use classes have their own look in every style: vineyards, olive groves, palm gardens, market gardens, huertas, rice paddies, terraces, swidden, reed beds, hay meadows, paddocks, common grazing and summer pastures. Satellite and Painted map paint each as its own ground material with smooth edges; Parchment hatches it; Atlas, Minimal and Illustration tint it; Cadastre and Topographic also outline it. The legend lists the classes a style draws.
 
 - Changing the climate zone of a generated map repaints it at once again; the next relief or full generation draws the terrain in that climate.
