@@ -7,7 +7,7 @@ import type { PageActions, PageState } from './contract';
 import type { V2Progress } from '../contracts';
 import { setDynamicText, setText, translate, registerMessages } from '../i18n';
 import { progressPresentation } from '../progressPresentation';
-import { firstPendingGeneration, runRemainingGeneration } from '../fullGeneration';
+import { firstPendingGeneration, placementPending, runRemainingGeneration } from '../fullGeneration';
 import type { Options } from '../../gen/options';
 import type { V2TownStage, UrbanSeedStage } from '../contracts';
 import type { BuildingEdit } from '../edits';
@@ -47,8 +47,10 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
 
   async function rerollCityStep(stage: UrbanSeedStage, keys: string[], output?: string): Promise<boolean> {
     if (state.busy || !keys.length) return false;
+    // New town entrances reroute the regional roads: only on a current placement, never applying pending Settlements changes.
+    const placed = !!state.pristine && !placementPending(state.settings, state.pristine);
     rerollUrbanSeeds(state.settings, keys, stage);
-    const entrances = (stage === 'composition' || stage === 'streets') && rerollTownEntrances(state.settings, state.world, keys);
+    const entrances = (stage === 'composition' || stage === 'streets') && placed && rerollTownEntrances(state.settings, state.world, keys);
     actions.touchRecipe();
     state.urbanControls.sync();
     state.inspectorForms.forEach(form => form.sync());

@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { firstPendingGeneration, runRemainingGeneration, type FullGenerationAction } from '../src/v2/fullGeneration';
+import { firstPendingGeneration, placementPending, runRemainingGeneration, type FullGenerationAction } from '../src/v2/fullGeneration';
 import { generateTerrain, planRegion, generateTowns } from '../src/v2/engine';
 import { defaultSettings } from '../src/v2/settings';
 import { TerrainCache } from '../src/v2/cache';
@@ -110,6 +110,20 @@ describe('full generation uses product validity from any tab', () => {
     await runRemainingGeneration('cities', api);
     expect(api.generate.mock.calls).toEqual([['region'], ['towns', ['main'], 'buildings']]);
     expect(api.world().terrain.height.data).toBe(height);
+  });
+
+  it('builds cities on the placed settlements while changed Settlements settings stay pending', async () => {
+    const settings = structuredClone(recipe);
+    settings.options.population = 100;
+    settings.options.roads = 2;
+    expect(placementPending(settings, region)).toBe(true);
+    const world = await generateTowns(region, settings, undefined, ['main'], 'buildings');
+    expect(world.urban).toBeDefined();
+    expect(world.settlements!.map(place => [place.key, place.center])).toEqual(region.settlements!.map(place => [place.key, place.center]));
+    expect(world.roads).toEqual(region.roads);
+    for (const stage of ['settle-sites', 'settle-hierarchy', 'settle-roads']) expect(world.stats[`v2.valid:${stage}`]).toBe(region.stats[`v2.valid:${stage}`]);
+    expect(placementPending(settings, world)).toBe(true);
+    expect(firstPendingGeneration(settings, world)?.id).toBe('settle-sites');
   });
 
   it.each(['region', 'settlements', 'cities', 'map'] as const)('runs only missing cities from %s', async family => {

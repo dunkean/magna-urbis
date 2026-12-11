@@ -283,3 +283,16 @@ export function setV2Style(page, style) {
     select.dispatchEvent(new Event('change', { bubbles: true }));
   }, style);
 }
+
+/** Starts the V2 dev server (the only one that serves /decors/*.decor) on a free port. Vite treats port 0 as unset and
+ * falls back to its default port, so the port is picked here. Close `server` in finally. */
+export async function startV2DevServer() {
+  const [{ createServer }, { createServer: createSocket }] = await Promise.all([import('vite'), import('node:net')]);
+  const socket = createSocket();
+  await new Promise((resolve, reject) => socket.once('error', reject).listen(0, '127.0.0.1', resolve));
+  const { port } = socket.address();
+  await new Promise(resolve => socket.close(resolve));
+  const server = await createServer({ configFile: fileURLToPath(new URL('../vite.v2.config.ts', import.meta.url)), logLevel: 'warn', server: { host: '127.0.0.1', port, strictPort: true, hmr: false, watch: null } });
+  await server.listen();
+  return { server, base: `http://127.0.0.1:${port}` };
+}

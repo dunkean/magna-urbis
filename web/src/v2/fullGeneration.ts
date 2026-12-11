@@ -38,6 +38,12 @@ export function firstPendingGeneration(settings: V2Settings, world?: World, targ
   return stagesOf('cities').find(stage => cityKeys.some(([town, current]) => savedGenerationKey(world, stage.id, town) !== current.get(stage.id)));
 }
 
+/** Settlements settings changed since the placed sites and roads were made: they stay pending, and city actions keep that placement. */
+export function placementPending(settings: V2Settings, world: World): boolean {
+  const keys = generationValidityKeys(settings, world);
+  return stagesOf('settlements').some(stage => savedGenerationKey(world, stage.id) !== keys.get(stage.id));
+}
+
 /** Recheck after each action: terrain and placement replace downstream products,
  * and the city target list may change when placement is regenerated. */
 export async function runRemainingGeneration(

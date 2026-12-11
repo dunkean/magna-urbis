@@ -1,11 +1,10 @@
-import { capturePage } from './v2_browser_driver.mjs';
+import { capturePage, startV2DevServer } from './v2_browser_driver.mjs';
 // From web/: node scripts/v2_editor_levels_check.mjs [--base http://127.0.0.1:5173] [--out out/editor-fix]
 // Real V2 editor on the shared native :8791 engine (Chrome on the RTX 4090, see webgpu_headless.mjs):
 // pick a parcel, set its content to a tavern then to housing, regenerate, read the native programme;
 // pick a house, change its roof, regenerate, read the native scene; "Select on map" stays on throughout.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
 
 const args = process.argv.slice(2);
@@ -23,9 +22,9 @@ const check = (name, ok, detail) => {
 let browser, dev;
 try {
   // A private dev server without file watching: edits by other sessions must not reload the page mid-run.
-  dev = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
-  await dev.listen();
-  const base = option('base', `http://127.0.0.1:${dev.httpServer.address().port}`);
+  let base;
+  ({ server: dev, base } = await startV2DevServer());
+  base = option('base', base);
   browser = await launchWebGpuChrome({ viewport: { width: 1600, height: 1000 }, locale: 'en-US' });
   const page = await capturePage(browser);
   page.setDefaultTimeout(120000);

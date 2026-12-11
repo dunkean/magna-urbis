@@ -583,10 +583,10 @@ export async function rerouteRegion(source: World, settings: V2Settings, onProgr
 function localOverrides(options: Partial<Options>): SettlementOverrides {
   return Object.fromEntries(SETTLEMENT_OVERRIDE_KEYS.filter(key => options[key] !== undefined).map(key => [key, options[key]]));
 }
+/** Cities build on the placed sites and roads as they are: changed Settlements settings stay pending until that stage is rerun. */
 function assertRegion(world: World, settings: V2Settings): void {
   assertTerrain(world, settings);
   if (!world.site || !world.settlements?.length) throw new Error('Place the settlement sites and roads first.');
-  if (!matchesRustTransport(settings, regionKey, world.stats['v2.planKey'])) throw new Error('Placement settings have changed. Recalculate settlement sites and roads.');
 }
 
 /** Independent native cities computed at once (the engine has one thread per connection). */

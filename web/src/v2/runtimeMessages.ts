@@ -102,7 +102,6 @@ const entries: readonly (readonly [string, string])[] = [
   ['Connexion des lieux par le réseau routier…', 'Connecting settlements with the road network…'],
   ['Implantations et routes prêtes', 'Settlement sites and roads ready'],
   ['Implantez d’abord les lieux et les routes.', 'Place the settlement sites and roads first.'],
-  ['Les paramètres d’implantation ont changé. Recalculez les lieux et les routes.', 'Placement settings have changed. Recalculate settlement sites and roads.'],
   ['Les étapes urbaines indépendantes requièrent le moteur Rust. Le moteur classique génère le plan complet.', 'Independent urban stages require the Rust engine. The classic engine generates the complete plan.'],
   ['Mise à jour des terres cultivées et des noms…', 'Updating cultivated land and names…'],
   ['Lieux générés', 'Settlements generated'],

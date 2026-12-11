@@ -1,6 +1,5 @@
 /** Real V2 block editing, contextual options, propagation intent and selection lifecycle. */
-import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
-import { createServer } from 'vite';
+import { capturePage, launchV2Chrome, startV2DevServer } from './v2_browser_driver.mjs';
 import { spawn } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
@@ -29,13 +28,13 @@ try {
     });
     engine.once('error', reject);
   });
-  dev = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
-  await dev.listen();
+  let base;
+  ({ server: dev, base } = await startV2DevServer());
   browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 } });
   page = await capturePage(browser);
   page.setDefaultTimeout(90000);
   page.on('pageerror', error => errors.push(error.stack ?? error.message));
-  await page.goto(`http://127.0.0.1:${dev.httpServer.address().port}/v2.html?empty&test=1&lang=en&profile=local&localServer=${encodeURIComponent(`http://127.0.0.1:${port}`)}`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/v2.html?empty&test=1&lang=en&profile=local&localServer=${encodeURIComponent(`http://127.0.0.1:${port}`)}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__v2Test?.ready);
   console.log('Preparing editor fixture');
   await page.evaluate(() => window.__v2Test.prepare({ decor: 'city-temperate-river-s', culture: 'european-organic', population: 100, seed: 'editor-contract', fortification: 'none' }));

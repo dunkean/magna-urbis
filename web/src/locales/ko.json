@@ -814,7 +814,6 @@
   "Connecting settlements with the road network…": "도로망으로 정착지 연결 중…",
   "Settlement sites and roads ready": "정착지 부지와 도로 준비 완료",
   "Place the settlement sites and roads first.": "먼저 정착지 부지와 도로를 배치하세요.",
-  "Placement settings have changed. Recalculate settlement sites and roads.": "배치 설정이 변경되었습니다. 정착지 부지와 도로를 다시 계산하세요.",
   "Independent urban stages require the Rust engine. The classic engine generates the complete plan.": "독립 도시 단계는 Rust 엔진이 필요합니다. 클래식 엔진은 전체 계획을 생성합니다.",
   "Updating cultivated land and names…": "경작지와 명칭 업데이트 중…",
   "Settlements generated": "정착지 생성 완료",

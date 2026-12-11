@@ -48,8 +48,9 @@ export class MapView implements AppearanceListener, ViewStatus {
   private presenter: Presenter = 'none';
   /** The last compositor frame stays at its original camera while the appearance passes run. */
   private frozen?: FrozenPicture;
-  /** The captured frame covers the view through late invalidations until the camera moves. */
-  private captured?: ViewFrame;
+  /** The captured frame covers the view through late invalidations until the camera moves or another render is asked
+   * (an edit or a new look): that frame must be drawn, or the compositor would hold its work and the next capture. */
+  private captured?: ViewFrame & { request?: number };
   private exporting = false;
   /** The last frame presented (drawnFrame). */
   private presented?: DrawnFrame;
@@ -99,7 +100,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     // A failed program is reported by settled()/exactReady() (the appearance status); the view keeps its picture.
     if (map.preparing) return;
     if (this.captured) {
-      if (sameFrame(this.captured, view, w, h, dpr)) return;
+      if (sameFrame(this.captured, view, w, h, dpr) && this.captured.request === map.request?.id) return;
       this.releaseCapture();
     }
     const now = performance.now(),
@@ -307,7 +308,7 @@ export class MapView implements AppearanceListener, ViewStatus {
     if (!frame || !this.captureView(canvas)) return false;
     canvas.style.cssText = `position:absolute;left:0;top:0;z-index:1;width:${frame.w}px;height:${frame.h}px`;
     this.element.append(canvas);
-    this.captured = { view: { ...frame.view }, w: frame.w, h: frame.h, dpr: frame.dpr };
+    this.captured = { view: { ...frame.view }, w: frame.w, h: frame.h, dpr: frame.dpr, request: this.map.request?.id };
     return true;
   }
   /** The settled presentation at its displayed pixel ratio. */

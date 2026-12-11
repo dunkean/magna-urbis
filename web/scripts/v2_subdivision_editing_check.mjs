@@ -2,12 +2,11 @@
  * Scope check: each selection edit (house roof, house reroll, parcel content, block density, quarter wealth) must change only
  * its element, and for a parcel/block the buildings on it: no street, other block, parcel, building or town changes.
  * Per-edit counts and regenerate wall times: web/out/subdivision-editing/report.json. */
-import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, startV2DevServer } from './v2_browser_driver.mjs';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
 
 const out = fileURLToPath(new URL('../out/subdivision-editing/', import.meta.url));
 await mkdir(out, { recursive: true });
@@ -38,7 +37,8 @@ try {
       reject(new Error(`Native engine exited: ${code}`));
     });
   });
-  browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 } });
+  // The capture timing needs the WebGL compositor: SwiftShader gets the Canvas fallback, which cannot be held for a capture.
+  browser = await launchV2Chrome({ gpu: true, viewport: { width: 1500, height: 1000 } });
   page = await capturePage(browser);
   page.setDefaultTimeout(90000);
   page.on('pageerror', error => {
@@ -46,11 +46,7 @@ try {
     console.error(error.stack ?? error.message);
   });
   let base = process.env.MAGNA_V2_URL;
-  if (!base) {
-    dev = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
-    await dev.listen();
-    base = `http://127.0.0.1:${dev.httpServer.address().port}`;
-  }
+  if (!base) ({ server: dev, base } = await startV2DevServer());
   await page.goto(`${base}/v2.html?empty&test=1&lang=fr&profile=local&localServer=${encodeURIComponent(`http://127.0.0.1:${port}`)}`, { waitUntil: 'domcontentloaded', timeout: 240000 });
   await page.waitForFunction(() => window.__v2Test?.ready, undefined, { timeout: 240000 });
   monitor = setInterval(
@@ -95,6 +91,11 @@ try {
           streets: (layout?.streets ?? []).map(s => hash([s.path, s.widths, s.rank, s.role])),
           blocks: (layout?.blocks ?? []).map(b => hash([b.shape, b.kind, b.quarter])),
           blockQuarter: (layout?.blocks ?? []).map(b => b.quarter),
+          // The town-wide district pass assigns role, wealth, tissue... per quarter (urbanEditMerge.ts districtAssignments).
+          blockDistrict: (layout?.blocks ?? []).map(b => {
+            const d = layout.structure?.districts?.find(d => d.quarters.includes(b.quarter));
+            return d ? JSON.stringify([d.id, d.role, d.wealth, d.tissue, d.phase, d.center]) : '';
+          }),
           quarters: (layout?.quarters ?? []).map(q => hash(q.shape)),
           parcels,
           buildings,
@@ -209,7 +210,9 @@ try {
       window.__regenObs.disconnect();
       const idle = r.idle ?? r.start;
       const capture = performance.now();
-      await Promise.race([window.__v2Test.prepareCapture?.(), new Promise(resolve => setTimeout(resolve, 60000))]);
+      // The edit's frame must be drawn before it is held for the capture (settled() before every screenshot).
+      await window.__v2Test.settled({ timeout: 60000 });
+      await window.__v2Test.prepareCapture();
       return { busySeen: r.seen, busyMs: Math.round(idle - r.start), readyMs: Math.round(idle - r.start + performance.now() - capture) };
     });
   };
@@ -219,7 +222,7 @@ try {
     const before = await snapshot(true);
     const time = await regenerate(click);
     const after = await snapshot();
-    const diff = await compare(before, after, mainKey, typeof scope === 'function' ? scope(before[mainKey]) : scope);
+    const diff = await compare(before, after, mainKey, typeof scope === 'function' ? scope(before[mainKey], after[mainKey]) : scope);
     const outside = (diff.streetsChanged ? 1 : 0) + diff.blocksOutside + diff.parcelsOutside + diff.buildingsOutside + diff.otherTownsChanged;
     const buildingRequests = await page.evaluate(key => window.__v2Test.world().debug.v2RustCities[key].lastBuildingRequests, mainKey);
     const entry = { strict, time, buildingRequests, ...diff, ok: outside === 0 };
@@ -388,16 +391,24 @@ try {
   await setField(density, '1.6');
   await scopedEdit('d-block-density', { blocks: new Set([place.block]) }, () => page.locator('#subdivision-apply').click());
 
-  // (e) Quarter wealth: only the blocks of that quarter (their lots and buildings) may change.
+  // (e) Quarter wealth: only the blocks of that quarter (their lots and buildings) may change, and those of the quarters
+  // whose district assignment the town-wide district pass changed ("Editing a quarter updates buildings in other quarters
+  // when the town reassigns a district role", urbanEditMerge.ts editTarget).
+  let reassigned = [];
   await pickLevel('quarter', house);
   const wealth = '#subdivision-controls [data-setting-path="wealth"]';
   await page.locator(wealth).waitFor({ state: 'attached' });
   await setField(wealth, '0.9');
   await scopedEdit(
     'e-quarter-wealth',
-    town => ({ blocks: new Set(town.blockQuarter.flatMap((q, i) => (q === place.quarter ? [i] : []))) }),
+    (town, next) => {
+      reassigned = town.blockDistrict.flatMap((d, i) => (d !== next.blockDistrict[i] && town.blockQuarter[i] !== place.quarter ? [i] : []));
+      return { blocks: new Set([...town.blockQuarter.flatMap((q, i) => (q === place.quarter ? [i] : [])), ...reassigned]) };
+    },
     () => page.locator('#subdivision-apply').click(),
   );
+  report.edits['e-quarter-wealth'].reassignedBlocks = reassigned;
+  console.log('e-quarter-wealth: blocks of reassigned districts', JSON.stringify(reassigned));
   await page.locator('#map-advanced-open').click();
   await page.locator('#name-visibility-controls').waitFor();
   assert.equal(await page.locator('[data-name-category="buildings"]').isChecked(), false);

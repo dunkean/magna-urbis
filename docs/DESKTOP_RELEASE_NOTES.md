@@ -2,6 +2,8 @@
 
 - Full generation uses the biome chosen in the Relief tab, and Reroll relief generates a new terrain variation in that biome.
 
+- City actions work on the settlements and roads already placed when Settlements or Roads settings changed without a rerun; those stages stay marked as pending.
+
 - Orchards are back around villages and farms on well-drained temperate and Mediterranean land.
 
 - A quarter set to Garrison fort now builds its fort in villages and hamlets too, and the quarter panel says when no block has room for it. Buildings have a Height field, and selecting a building updates both its sheet and the Edit tab.
