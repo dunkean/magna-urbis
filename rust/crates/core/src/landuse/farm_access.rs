@@ -32,13 +32,86 @@ pub(super) struct FarmAccess {
     goal: Vec<u8>,
     /// Lots of placed farms: a drive never crosses another farm's yard.
     lots: Vec<u8>,
-    roads: Vec<Vec<Point>>,
-    drives: Vec<Vec<Point>>,
+    roads: Lines,
+    drives: Lines,
     // Search state, allocated on the first route and reused (epoch stamps).
     cost: Vec<f32>,
     prev: Vec<u32>,
     stamp: Vec<u32>,
     epoch: u32,
+}
+
+/// Network lines in a uniform grid over the raster: the nearest point of a line without scanning every road and
+/// drive of the map (that scan, once per routed farm, was most of the demand farms' time). Segments keep their
+/// insertion order as ids, so ties go to the first one, as in the plain scan. A segment off the raster sits in the
+/// border cells, never farther from a query on the raster than it is.
+struct Lines {
+    w: i64,
+    h: i64,
+    cells: Vec<Vec<u32>>,
+    segments: Vec<(Point, Point)>,
+}
+
+impl Lines {
+    const CELL: f64 = 200.0;
+
+    fn new(width: f64, height: f64) -> Self {
+        let (w, h) = (((width / Self::CELL).ceil() as i64).max(1), ((height / Self::CELL).ceil() as i64).max(1));
+        Lines { w, h, cells: vec![vec![]; (w * h) as usize], segments: vec![] }
+    }
+
+    fn at(v: f64, n: i64) -> i64 {
+        ((v / Self::CELL).floor() as i64).clamp(0, n - 1)
+    }
+
+    fn push(&mut self, line: &[Point]) {
+        for s in line.windows(2) {
+            let (a, b) = (s[0], s[1]);
+            if ![a.x, a.y, b.x, b.y].iter().all(|v| v.is_finite()) {
+                continue;
+            }
+            let id = self.segments.len() as u32;
+            self.segments.push((a, b));
+            for y in Self::at(a.y.min(b.y), self.h)..=Self::at(a.y.max(b.y), self.h) {
+                for x in Self::at(a.x.min(b.x), self.w)..=Self::at(a.x.max(b.x), self.w) {
+                    self.cells[(y * self.w + x) as usize].push(id);
+                }
+            }
+        }
+    }
+
+    /// The first nearest point of the lines to `q` (`q` itself without lines), `q` on the raster.
+    fn nearest(&self, q: Point) -> Point {
+        let mut best = (f64::INFINITY, u32::MAX, q);
+        if self.segments.is_empty() {
+            return q;
+        }
+        let (cx, cy) = (Self::at(q.x, self.w), Self::at(q.y, self.h));
+        let visit = |x: i64, y: i64, best: &mut (f64, u32, Point)| {
+            for &id in &self.cells[(y * self.w + x) as usize] {
+                let (a, b) = self.segments[id as usize];
+                let n = nearest(q, a, b);
+                let d = dist(n, q);
+                if d < best.0 || (d == best.0 && id < best.1) {
+                    *best = (d, id, n);
+                }
+            }
+        };
+        // Rings of cells around q: after ring r, any segment not yet seen is more than r cells away.
+        for r in 0..=cx.max(self.w - 1 - cx).max(cy).max(self.h - 1 - cy) {
+            for y in (cy - r).max(0)..=(cy + r).min(self.h - 1) {
+                if y == cy - r || y == cy + r {
+                    ((cx - r).max(0)..=(cx + r).min(self.w - 1)).for_each(|x| visit(x, y, &mut best));
+                } else {
+                    [cx - r, cx + r].into_iter().filter(|&x| x >= 0 && x < self.w).for_each(|x| visit(x, y, &mut best));
+                }
+            }
+            if best.0 < r as f64 * Self::CELL {
+                break;
+            }
+        }
+        best.2
+    }
 }
 
 impl FarmAccess {
@@ -50,7 +123,7 @@ impl FarmAccess {
         roads: impl IntoIterator<Item = (&'a [Point], f64)>,
     ) -> Self {
         let mut goal = vec![0_u8; w * h];
-        let mut lines = vec![];
+        let mut lines = Lines::new(w as f64 * cell, h as f64 * cell);
         for (path, width) in roads {
             if path.len() < 2 {
                 continue;
@@ -58,7 +131,7 @@ impl FarmAccess {
             near_line(path, w, h, cell, (width / 2.0).max(0.75 * cell), |i| {
                 goal[i] = ROAD
             });
-            lines.push(path.to_vec());
+            lines.push(path);
         }
         FarmAccess {
             w,
@@ -67,7 +140,7 @@ impl FarmAccess {
             goal,
             lots: vec![0; w * h],
             roads: lines,
-            drives: vec![],
+            drives: Lines::new(w as f64 * cell, h as f64 * cell),
             cost: vec![],
             prev: vec![],
             stamp: vec![],
@@ -87,7 +160,7 @@ impl FarmAccess {
                     goal[i] = DRIVE;
                 }
             });
-            self.drives.push(drive.to_vec());
+            self.drives.push(drive);
         }
     }
 
@@ -104,24 +177,9 @@ impl FarmAccess {
             .then(|| y as usize * self.w + x as usize)
     }
 
-    /// The point of the network line of `kind` nearest to `q`.
+    /// The point of the network line of `kind` nearest to `q`, a point of the raster.
     fn snap(&self, q: Point, kind: u8) -> Point {
-        let lines = if kind == DRIVE {
-            &self.drives
-        } else {
-            &self.roads
-        };
-        let mut best = (f64::INFINITY, q);
-        for line in lines {
-            for s in line.windows(2) {
-                let n = nearest(q, s[0], s[1]);
-                let d = dist(n, q);
-                if d < best.0 {
-                    best = (d, n);
-                }
-            }
-        }
-        best.1
+        if kind == DRIVE { self.drives.nearest(q) } else { self.roads.nearest(q) }
     }
 
     /// The drive of a farm whose gate is `from`, from the network point it joins to the gate
@@ -596,6 +654,39 @@ mod tests {
                 .route(&height, &water, p(555.0, 305.0), &[], 1500.0, 0.0)
                 .is_none()
         );
+    }
+
+    /// The grid answers as the plain scan of every segment in order, ties and lines off the raster included.
+    #[test]
+    fn lines_grid_matches_the_plain_scan() {
+        let mut rng = magna_urbis_random::Rng::new("lines-grid");
+        let mut paths = vec![];
+        for k in 0..40 {
+            let mut path = vec![p(rng.float() * 3000.0 - 200.0, rng.float() * 3000.0 - 200.0)];
+            for _ in 0..(2 + k % 7) {
+                let last = *path.last().unwrap();
+                let step = if k % 5 == 0 { 1500.0 } else { 90.0 };
+                path.push(p(last.x + (rng.float() - 0.5) * step, last.y + (rng.float() - 0.5) * step));
+            }
+            paths.push(path);
+        }
+        paths.push(paths[3].clone());
+        let mut lines = Lines::new(2600.0, 2600.0);
+        for path in &paths {
+            lines.push(path);
+        }
+        for _ in 0..2000 {
+            let q = p(rng.float() * 2600.0, rng.float() * 2600.0);
+            let mut best = (f64::INFINITY, q);
+            for s in paths.iter().flat_map(|l| l.windows(2)) {
+                let n = nearest(q, s[0], s[1]);
+                if dist(n, q) < best.0 {
+                    best = (dist(n, q), n);
+                }
+            }
+            assert_eq!(lines.nearest(q), best.1, "{q:?}");
+        }
+        assert_eq!(Lines::new(100.0, 100.0).nearest(p(5.0, 5.0)), p(5.0, 5.0));
     }
 
     #[test]

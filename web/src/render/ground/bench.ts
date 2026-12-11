@@ -20,6 +20,7 @@ import type { MaterialRecipe } from '../style/spec';
 import { assembleFamily, type GroundFamily, type GroundTargetFormat } from './assemble';
 import { BAKE_VERTEX, GroundBaker, type GroundTiming } from './baker';
 import type { AnyGroundBakeContext } from './module';
+import { PAGE_MIP_LEVELS } from './pageMips';
 
 export interface GroundBenchTile {
   level: number;
@@ -77,7 +78,7 @@ function checkFramebuffer(gl: WebGL2RenderingContext, framebuffer: WebGLFramebuf
 }
 
 function texture(gl: WebGL2RenderingContext, format: GroundTargetFormat, side: number, layers?: number) {
-  const made = createTexture(gl, { owner: layers ? 'bench:page' : 'bench:first-draw', format: format.toUpperCase() as GpuFormat, width: side, height: side, layers, filter: 'nearest' });
+  const made = createTexture(gl, { owner: layers ? 'bench:page' : 'bench:first-draw', format: format.toUpperCase() as GpuFormat, width: side, height: side, layers, levels: layers ? PAGE_MIP_LEVELS : 1, filter: 'nearest' });
   if (!made.ok) throw new Error(`Ground bench: could not allocate ${format} texture (${made.reason})`);
   return {
     handle: made.handle,
@@ -268,7 +269,7 @@ export async function groundBench(bake: { context: AnyGroundBakeContext; family:
       }
     }
     page = texture(gl, 'rgba8', side, 3);
-    const target = { page: page.handle, layer: 0, stride: 1 };
+    const target = { page: page.handle, layer: 0, stride: 1, levels: PAGE_MIP_LEVELS };
     const first: Uint8Array[][] = [],
       last: Uint8Array[][] = [];
     const passes: GroundBenchResult['passes'] = [],

@@ -1,5 +1,9 @@
 ## Alpha 0.3.18
 
+- Far ground in tilted views is now filtered: distant slopes no longer shimmer or sparkle when the camera moves.
+
+- Farm placement in rural land use is about five times faster on large maps, with the same result.
+
 - Towns generate faster, most of all in high mountains and for walled towns on rivers and coasts; forest clearings around towns are prepared much faster for display.
 
 - A town wall drawn back to the built area no longer leaves deep, narrow bays: it closes them as the first trace does.

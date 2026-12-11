@@ -155,6 +155,9 @@ vec3 caveGround(vec3 rgb, vec3 normal) {
   return rgb * (vec3(0.92, 0.97, 1.05) * ambient + lamps * mix(0.45, 0.9, dark));
 }
 void main() {
+  // The far ground is minified: the tile's mip levels and anisotropic taps follow the pixel's footprint, taken before
+  // any fragment of the quad is discarded.
+  vec4 tileGrad = vec4(dFdx(vUv.xy), dFdy(vUv.xy));
   // A square the standing trees cover in part is drawn twice, crown-free within their reach and crowned beyond: the
   // handover follows the trees' own fade per pixel, not the squares, so splitting or merging them changes nothing.
   if (vCrownCut != 0.0) {
@@ -166,7 +169,7 @@ void main() {
   vec2 push = vec2(0.0);
   if (uSqueezeSide > 0) push = roadSqueeze(vWorld.xy, uGrid.w);
   vec2 drapeUv = vDrapeUv.xy + push * vPerMetre.y;
-  vec3 rgb = lightMaterial(vUv, vPerMetre.x, uEye + uTarget - vWorld);
+  vec3 rgb = lightMaterial(vUv, vPerMetre.x, uEye + uTarget - vWorld, tileGrad);
   if (uSurveyContour.x > 0.0) {
     float h = contourHeight(uHeights, vWorld.xy * (uGrid.x / uGrid.y));
     float gradient = length(vec2(dFdx(h), dFdy(h)));

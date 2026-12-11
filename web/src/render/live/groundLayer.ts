@@ -19,6 +19,7 @@ import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
 import { groundBaker, type GroundBaker } from '../ground/baker';
 import { groundGeometry, groundGeometryChanged } from '../ground/inputs';
+import { PAGE_MIP_LEVELS } from '../ground/pageMips';
 import { PREWARM_FAMILIES } from '../ground/registry';
 import type { GroundFamily } from '../ground/assemble';
 import { createMaterialLightResolver, materialLightKey, materialLightUniforms, noteMaterialLightLink, MATERIAL_CAVE_LAMPS_GLSL, MATERIAL_LIGHT_GLSL, RESOLVED_MATERIAL_GLSL, type MaterialLight } from './materialLight';
@@ -94,7 +95,7 @@ flat in float vPerMetre; in vec2 vWorld; ${MATERIAL_LIGHT_GLSL}${MATERIAL_CAVE_L
 void main() {
   bool resolved = vAlpha > 1.;
   float alpha = resolved ? vAlpha - 2. : vAlpha;
-  vec3 color = resolved ? sampleResolvedMaterial(uLitTiles, vUv) : lightMaterial(vUv, vPerMetre, vec3(0., 0., 1.));
+  vec3 color = resolved ? sampleResolvedMaterial(uLitTiles, vUv) : lightMaterial(vUv, vPerMetre, vec3(0., 0., 1.), vec4(0.));
   outColor = vec4(lightCavernTowns(color, vWorld) * alpha, alpha);
 }`;
 
@@ -489,7 +490,7 @@ export function createLiveGroundLayer(
    * coarser, its centre sharp from finer stand-ins and its edges blurred until the next move (fb5 V2). Bounded by
    * `viewPageBytes`. */
   function viewPages(frame: LiveFrame): number {
-    const ceiling = Math.floor(viewPageBytes(gpuContext(gl).renderer()) / ((pages.pageBytes * 4) / 3));
+    const ceiling = Math.floor(viewPageBytes(gpuContext(gl).renderer()) / ((pages.baseBytes * 4) / 3));
     if (frame.camera.tilted) return Math.min(ceiling, PAGE_CAP.tilted * (coverage ? 2 : 1));
     const columns = Math.ceil((2 * frame.width) / TILE) + 2,
       rows = Math.ceil((2 * frame.height) / TILE) + 2,
@@ -746,10 +747,11 @@ export function createLiveGroundLayer(
     copyFrame ??= gl.createFramebuffer();
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, copyFrame);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, to);
-    for (let plane = 0; plane < 3; plane++) {
-      gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, from, 0, (tile.slot % LAYERS) + plane * LAYERS);
-      gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, (slot % LAYERS) + plane * LAYERS, 0, 0, TILE_SIDE, TILE_SIDE);
-    }
+    for (let plane = 0; plane < 3; plane++)
+      for (let level = 0; level < PAGE_MIP_LEVELS; level++) {
+        gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, from, level, (tile.slot % LAYERS) + plane * LAYERS);
+        gl.copyTexSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, (slot % LAYERS) + plane * LAYERS, 0, 0, TILE_SIDE >> level, TILE_SIDE >> level);
+      }
     gl.framebufferTextureLayer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, null, 0, 0);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
@@ -1272,7 +1274,7 @@ export function createLiveGroundLayer(
       slot = shown ? (shown.slot + 1) % ROOT_SLOTS : 0;
     // The attempted draw can touch this slot even if it fails.
     parkedOverview = undefined;
-    const code = checkedRun(gl, () => baker!.bake(gpu.context, gpu.family, { page: pages.textures[0]!, layer: slot, stride: ROOT_SLOTS }, { level: 0, x: 0, y: 0, pixels: MATERIAL_ROOT_PIXELS, gutter: MATERIAL_TILE_GUTTER }));
+    const code = checkedRun(gl, () => baker!.bake(gpu.context, gpu.family, { page: pages.textures[0]!, layer: slot, stride: ROOT_SLOTS, levels: PAGE_MIP_LEVELS }, { level: 0, x: 0, y: 0, pixels: MATERIAL_ROOT_PIXELS, gutter: MATERIAL_TILE_GUTTER }));
     if (gl.isContextLost()) return false;
     if (code !== gl.NO_ERROR) throw new GpuStageError('bake', 'ground', `The ${gpu.family.name} root bake raised GL error 0x${code.toString(16)}`, contextGeneration(gl), seenRevision, code);
     if (directIdle && tiledMaterial && shown) {
@@ -1393,7 +1395,7 @@ export function createLiveGroundLayer(
         try {
           const page = Math.floor(slot / LAYERS);
           if (!crownFree && foundTier <= PINNED_TIER) parkedOverview = undefined;
-          baker!.bake(gpu.context, gpu.family, { page: pages.textures[page]!, layer: slot % LAYERS, stride: pageStride(page) }, { level: foundTier, x: foundX, y: foundY, pixels: TILE, gutter: MATERIAL_TILE_GUTTER }, crownFree, visible);
+          baker!.bake(gpu.context, gpu.family, { page: pages.textures[page]!, layer: slot % LAYERS, stride: pageStride(page), levels: PAGE_MIP_LEVELS }, { level: foundTier, x: foundX, y: foundY, pixels: TILE, gutter: MATERIAL_TILE_GUTTER }, crownFree, visible);
         } catch (error) {
           if (!(error instanceof GroundStorageError && error.owner === 'bake:scratch' && error.reason === 'budget')) throw error;
           // Refused before any draw: the slot holds nothing new, the root and the tiles on screen stay.

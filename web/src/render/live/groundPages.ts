@@ -9,11 +9,15 @@
  * per plane. The remaining pages hold LAYERS tiles each.
  * A slot is still addressed by page and layer with a stride of LAYERS in the slot table.
  *
+ * Every page holds PAGE_MIP_LEVELS levels, written per tile after its bake (ground/pageMips.ts), and filters them
+ * trilinearly and anisotropically for the far ground of tilted views; the top view reads level 0.
+ *
  * The primary tiers 0–2 are required. The wider cover and crown-free cover need room in the ledger. Fine pages
  * are reclaimed from the end of the atlas, independently of coarse coverage.
  */
 import { shapeBytes, type Allocation } from '../gpu/allocation';
 import { createTexture, type TargetFailure } from '../gpu/targets';
+import { PAGE_ANISOTROPY, PAGE_MIP_LEVELS } from '../ground/pageMips';
 import { GROUND_PAGE_LAYERS as LAYERS } from '../world/contract';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
 
@@ -40,8 +44,10 @@ export class GroundPages {
 
   constructor(private readonly gl: WebGL2RenderingContext) {}
 
+  /** Bytes of the base level of one refinement page: the view's page ceiling counts tiles, their mip levels come on top. */
+  readonly baseBytes = shapeBytes({ format: 'RGBA8', width: TILE_SIDE, height: TILE_SIDE, layers: 3 * LAYERS });
   /** Charged bytes of one refinement page. */
-  readonly pageBytes = shapeBytes({ format: 'RGBA8', width: TILE_SIDE, height: TILE_SIDE, layers: 3 * LAYERS });
+  readonly pageBytes = shapeBytes({ format: 'RGBA8', width: TILE_SIDE, height: TILE_SIDE, layers: 3 * LAYERS, levels: PAGE_MIP_LEVELS });
 
   get refinementPages(): number {
     return this.textures.length - FIRST_FINE_PAGE;
@@ -151,7 +157,7 @@ export class GroundPages {
   }
 
   private add(index: number, page: { owner: string; priority: 'required' | 'optional'; width: number; layers: number }): TargetFailure | undefined {
-    const made = createTexture(this.gl, { owner: page.owner, priority: page.priority, format: 'RGBA8', width: page.width, height: page.width, layers: page.layers, filter: 'linear' });
+    const made = createTexture(this.gl, { owner: page.owner, priority: page.priority, format: 'RGBA8', width: page.width, height: page.width, layers: page.layers, levels: PAGE_MIP_LEVELS, filter: 'mipmap', anisotropy: PAGE_ANISOTROPY });
     if (!made.ok) return made.reason;
     this.textures[index] = made.handle;
     this.charges[index] = made.allocation;

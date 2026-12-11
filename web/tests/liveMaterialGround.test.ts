@@ -245,9 +245,9 @@ describe('live material ground', () => {
     expect(layer.ready(frame)).toBe(false);
     work();
     expect(layer.ready(frame)).toBe(true);
-    // The root page holds the shown root and the candidate of the next revision.
-    expect(get('texStorage3D').mock.calls[0].slice(3)).toEqual([ROOT_SIDE, ROOT_SIDE, 6]);
-    expect(gpuContext(gl).ledger.stats().owners['ground:root'].bytes).toBe(ROOT_SIDE * ROOT_SIDE * 6 * 4);
+    // The root page holds the shown root and the candidate of the next revision, each with two mip levels below it.
+    expect(get('texStorage3D').mock.calls[0].slice(1)).toEqual([3, expect.anything(), ROOT_SIDE, ROOT_SIDE, 6]);
+    expect(gpuContext(gl).ledger.stats().owners['ground:root'].bytes).toBe((ROOT_SIDE ** 2 + (ROOT_SIDE / 2) ** 2 + (ROOT_SIDE / 4) ** 2) * 6 * 4);
     // Read into a pixel-pack buffer (offset 0), never into client memory in the slice that bakes.
     expect(get('readPixels').mock.calls[0][6]).toBe(0);
     expect(get('getBufferSubData')).toHaveBeenCalledTimes(1);

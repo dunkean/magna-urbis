@@ -11,6 +11,7 @@ import { GroundInputs } from './inputs';
 import type { AnyGroundBakeContext, AnyGroundModule, GroundInput, GroundUniformValue } from './module';
 import { acquireGroundPrograms, setGroundUniform, type GroundProgram, type GroundPrograms, type GroundSampler } from './programs';
 import { scratchSlots, type ScratchSlot } from './scratch';
+import { PageMips } from './pageMips';
 import { checkBatch, GroundStorageError, type BakeTexture } from './storage';
 import { BakeTargets, type ScratchTarget } from './targets';
 import { GroundTimer, type GroundBakeDiagnostics } from './timing';
@@ -36,6 +37,8 @@ export interface BakeTarget {
   page: WebGLTexture;
   layer: number;
   stride: number;
+  /** Mip levels of the page (pageMips.ts): the tile's lower levels are downsampled from its bake. One by default. */
+  levels?: number;
 }
 
 export interface BakeAddress {
@@ -114,6 +117,7 @@ export class GroundBaker {
   private crownFree?: { source: AnyGroundBakeContext; base: object; view: AnyGroundBakeContext; binding: object; values: Record<string, GroundUniformValue> };
   private submitted = 0;
   private readonly boundTextures: (WebGLTexture | null | undefined)[] = [];
+  private mips?: PageMips;
   private nextReclaim = 0;
   private budget = 0;
 
@@ -309,6 +313,17 @@ export class GroundBaker {
         if (frame) this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, frame);
         else this.targets.bindPage(target.page, target.layer, target.stride);
         this.draw(program, metres, pixel, reads, world, false, variant);
+      }
+      if ((target.levels ?? 1) > 1) {
+        const mips = (this.mips ??= new PageMips(this.gl)),
+          pass = this.timer.beginPass(family.name, 'mips');
+        let drawn = false;
+        try {
+          mips.downsample(target.page, target.layer, target.stride, side, target.levels!);
+          drawn = true;
+        } finally {
+          this.timer.end(pass, drawn);
+        }
       }
       complete = true;
     } finally {
@@ -551,6 +566,8 @@ export class GroundBaker {
     this.gl.canvas?.removeEventListener?.('webglcontextlost', this.onLoss);
     this.programCache.release(lost);
     this.targets.dispose(lost);
+    this.mips?.dispose(lost);
+    this.mips = undefined;
     this.timer.dispose(lost);
     this.inputs.dispose();
     for (const fields of this.worlds.values()) this.releaseWorld(fields);

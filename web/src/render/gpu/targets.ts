@@ -17,6 +17,8 @@ export interface TextureRequest extends TextureShape {
   array?: boolean;
   /** Sampling; integer formats must use 'nearest'. 'mipmap' is trilinear over `levels`. Default 'linear'. */
   filter?: 'nearest' | 'linear' | 'mipmap';
+  /** Maximum anisotropic taps, where EXT_texture_filter_anisotropic exists (bounded by the device). */
+  anisotropy?: number;
 }
 
 export interface RenderbufferRequest {
@@ -94,6 +96,8 @@ export function createTexture(gl: WebGL2RenderingContext, request: TextureReques
       gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, filter);
       gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const anisotropic = request.anisotropy ? gl.getExtension('EXT_texture_filter_anisotropic') : null;
+      if (anisotropic) gl.texParameterf(target, anisotropic.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(request.anisotropy!, Number(gl.getParameter(anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT))));
       return undefined;
     },
     unbind: () => gl.bindTexture(target, null),

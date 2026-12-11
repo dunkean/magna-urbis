@@ -98,18 +98,29 @@ vec3 materialLand(vec3 rgb, vec3 normal, vec3 sun, float roughness, float canopy
   float peak = max(displayRgb.r, max(displayRgb.g, displayRgb.b));
   return peak <= .8 ? displayRgb : displayRgb * ((.8 + .2 * (1. - exp(-(peak - .8) / .2))) / peak);
 }
-vec4 materialPlane(vec3 p, int stride, int plane, vec2 offset) {
-  return textureLod(uTiles, vec3(p.xy + offset, p.z + float(plane * stride)), 0.);
+// A plane filtered over the pixel's footprint: its gradients pick the page's mip level and anisotropic taps.
+vec4 materialPlane(vec3 p, int stride, int plane, vec4 grad) {
+  return textureGrad(uTiles, vec3(p.xy, p.z + float(plane * stride)), grad.xy, grad.zw);
 }
-vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye) {
+vec4 materialTap(vec3 p, int stride, int plane, vec2 offset, float lod) {
+  return textureLod(uTiles, vec3(p.xy + offset, p.z + float(plane * stride)), lod);
+}
+// tileGrad: screen derivatives of tile.xy (dFdx, dFdy), zero for one level-0 sample (the top view and its resolved tiles).
+vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye, vec4 tileGrad) {
   ivec3 size = textureSize(uTiles, 0);
   int layers = size.z / 3;
   float side = float(size.x);
   float px = side - ${2 * MATERIAL_TILE_GUTTER}.;
   vec3 p = vec3((tile.xy * px + ${MATERIAL_TILE_GUTTER}.) / side, round(tile.z));
-  vec4 surface = materialPlane(p, layers, 0, vec2(0.));
+  vec4 grad = tileGrad * (px / side);
+  // The level the anisotropic filter reads (its taps cover the major axis up to four times the minor one), in the
+  // page's three levels: the shadow march and the crown normal filter work at the resolution actually sampled.
+  vec2 texels = vec2(length(tileGrad.xy), length(tileGrad.zw)) * px;
+  float lod = clamp(log2(max(max(texels.x, texels.y) * .25, max(min(texels.x, texels.y), 1.))), 0., 2.);
+  float sampled = exp2(lod);
+  vec4 surface = materialPlane(p, layers, 0, grad);
   if (uMaterialMode == 0) return gradeMaterial(surface.rgb);
-  vec4 relief = materialPlane(p, layers, 1, vec2(0.));
+  vec4 relief = materialPlane(p, layers, 1, grad);
   vec3 normal = materialNormal(relief.rg);
   vec3 sun = normalize(uMaterialSun.xyz);
   if (uMaterialMode == 1) {
@@ -118,15 +129,16 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye) {
     vec3 rgb = surface.rgb * pow(gain, 1. / 2.2);
     return gradeMaterial(rgb);
   }
-  vec4 masks = materialPlane(p, layers, 2, vec2(0.));
+  vec4 masks = materialPlane(p, layers, 2, grad);
   surface.rgb = paperMaterial(surface.rgb, masks.r, surface.a);
   float height = materialHeight(relief), shadow = 0.;
-  float footprint = 1. / (px * uvPerMetre);
+  // Metres per texel of the level read.
+  float footprint = sampled / (px * uvPerMetre);
   float stepMetres = 1.4 * footprint;
-  vec2 stride = sun.xy * (1.4 / side);
+  vec2 stride = sun.xy * (1.4 * sampled / side);
   for (int i = 1; i <= uMaterialSteps; ++i) {
     float t = float(i);
-    vec4 tap = materialPlane(p, layers, 1, t * stride);
+    vec4 tap = materialTap(p, layers, 1, t * stride, lod);
     float rise = (materialHeight(tap) - height) * uMaterialRelief.z;
     shadow = max(shadow, smoothstep(1., 5., rise - t * stepMetres * sun.z));
   }
@@ -139,10 +151,10 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye) {
   if (canopyFilter > .001) {
     vec3 reliefAddress = p + vec3(0., 0., float(layers));
     vec2 meanSlope = .25 * (
-      textureLodOffset(uTiles, reliefAddress, 0., ivec2(-2, 0)).rg +
-      textureLodOffset(uTiles, reliefAddress, 0., ivec2(2, 0)).rg +
-      textureLodOffset(uTiles, reliefAddress, 0., ivec2(0, -2)).rg +
-      textureLodOffset(uTiles, reliefAddress, 0., ivec2(0, 2)).rg
+      textureLodOffset(uTiles, reliefAddress, lod, ivec2(-2, 0)).rg +
+      textureLodOffset(uTiles, reliefAddress, lod, ivec2(2, 0)).rg +
+      textureLodOffset(uTiles, reliefAddress, lod, ivec2(0, -2)).rg +
+      textureLodOffset(uTiles, reliefAddress, lod, ivec2(0, 2)).rg
     );
     landNormal = materialNormal(mix(relief.rg, meanSlope, canopyFilter));
   }
@@ -189,7 +201,7 @@ ${MATERIAL_LIGHT_GLSL}
 void main() {
   float interior = float(textureSize(uTiles, 0).x) - ${2 * MATERIAL_TILE_GUTTER}.;
   vec2 uv = (gl_FragCoord.xy - ${MATERIAL_TILE_GUTTER}.) / interior;
-  color = vec4(lightMaterial(vec3(uv, uResolve.x), uResolve.y, vec3(0., 0., 1.)), 1.);
+  color = vec4(lightMaterial(vec3(uv, uResolve.x), uResolve.y, vec3(0., 0., 1.), vec4(0.)), 1.);
 }`;
 
 type MaterialQuality = 'full' | 'light';
