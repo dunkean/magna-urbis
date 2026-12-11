@@ -70,7 +70,7 @@ export interface LandDetail {
   n: number;
   rgba: Uint8Array;
   key: string;
-  /** Quantized parcel frames, matching GB. */ orchards?: { poly: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; along: [number, number] }[];
+  /** Quantized parcel frames, matching the angle byte (G). */ orchards?: { poly: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; along: [number, number] }[];
 }
 /** RGBA8 world raster on the height layer's square: R canopy cover 0..1,
  * G potential canopy height 0..50 m (also where cover is 0), B needleleaf

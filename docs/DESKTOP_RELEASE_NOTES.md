@@ -4,7 +4,7 @@
 
 - City actions work on the settlements and roads already placed when Settlements or Roads settings changed without a rerun; those stages stay marked as pending.
 
-- Orchards are back around villages and farms on well-drained temperate and Mediterranean land.
+- Orchards are back around villages and farms on well-drained temperate and Mediterranean land, with their rows of fruit trees in the 3D view and on the Satellite ground.
 
 - A quarter set to Garrison fort now builds its fort in villages and hamlets too, and the quarter panel says when no block has room for it. Buildings have a Height field, and selecting a building updates both its sheet and the Edit tab.
 

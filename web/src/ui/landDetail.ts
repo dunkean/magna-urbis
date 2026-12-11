@@ -3,7 +3,7 @@ import type { LandArea, LandUseLayer, World } from '../gen/types';
 import type { ForestOccupation, LandDetail } from '../../../rust/bridge/terrainForest';
 import { fillRings } from './forestOccupation';
 import { cultureEra } from '../gen/options';
-import { orchardAxis, rowDirection } from '../render/orchardRows';
+import { orchardAxis, rowAngleByte, rowDirection } from '../render/orchardRows';
 const details = new WeakMap<LandUseLayer, Map<string, LandDetail | undefined>>();
 
 /**
@@ -338,7 +338,7 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
   const limit = holdingLimits(owner, outlines, stampSegment, x, y, cell, n, R);
   const rgba = new Uint8Array(n * n * 4),
     scale = 127.5 / R;
-  const angleByte = angle.map(a => Math.round(128 + (256 * a) / Math.PI) & 255),
+  const angleByte = angle.map(rowAngleByte),
     tone = crop.map(c => Math.round(c * 255));
   // Crops meet at the true edge: a texel across from another strip takes its share, so filtering draws a straight line.
   // Only on fine rasters: on a coarse one the shader reads each holding from its inside (landDetailInside) and a shared

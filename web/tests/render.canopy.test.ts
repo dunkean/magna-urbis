@@ -11,7 +11,7 @@ import { buildNearTrees, buildNearTreesSteps, TREE_STRIDE, treeLimits, type Tree
 import { forestOccupation } from '../src/ui/forestOccupation';
 import { withLandDetail } from '../src/ui/landDetail';
 import { ForestRoom } from '../src/render/forestRoom';
-import { orchardAxis } from '../src/render/orchardRows';
+import { orchardAxis, rowAxisOfByte } from '../src/render/orchardRows';
 import { seedHash } from '../../rust/bridge/terrainAdjust';
 
 const pal = biomePalette('parchment', 'temperate');
@@ -84,7 +84,12 @@ describe('individual canopy stamps', () => {
     const inputs: TreeInputs = { field: { x: 0, y: 0, width: 640, n: 32, rgba, key: 'dense' }, occupation, seed: 98, climate: { temperature: 16, precipitation: 1200 }, renderV2: 1, zone: 1, season: 0.5, water: () => 0, height: () => 20 };
     const view = { x: 250, y: 0, forwardX: 0, forwardY: 1 },
       trees = buildNearTrees(inputs, view);
-    const rows = occupation.detail!.orchards![0].along;
+    const detail = occupation.detail!,
+      rows = detail.orchards![0].along;
+    // The parcel frame is the one the raster's angle byte (green) decodes to, as the 3D trees and the ground shader read it.
+    const centre = rotate([{ x: 24, y: 24 }])[0],
+      texel = (Math.floor(((centre.y - detail.y) / detail.width) * detail.n) * detail.n + Math.floor(((centre.x - detail.x) / detail.width) * detail.n)) * 4;
+    expect(rowAxisOfByte(detail.rgba[texel + 1])).toEqual(rows);
     let fruit = 0;
     for (let i = 0; i < trees.length; i += TREE_STRIDE) {
       const [x, y] = trees.slice(i, i + 2);
@@ -109,8 +114,7 @@ describe('individual canopy stamps', () => {
     expect(step.value).toEqual(trees);
     // Vector forest brush/symbol roots obey the same exclusion and preserve the parcel's hole.
     const room = new ForestRoom([], [orchard]);
-    const centre = rotate([{ x: 24, y: 24 }])[0],
-      hole = rotate([{ x: 60, y: 60 }])[0];
+    const hole = rotate([{ x: 60, y: 60 }])[0];
     expect(room.keeps(centre.x, centre.y, 0.5)).toBe(false);
     expect(room.keeps(hole.x, hole.y, 0.5)).toBe(true);
   });

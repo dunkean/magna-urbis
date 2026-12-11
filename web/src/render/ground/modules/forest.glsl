@@ -79,7 +79,7 @@ ForestStand standState(float state) {
 }
 
 // The fruit tree over this pixel, on the one orchard lattice (orchardRows.ts orchardTree, the 3D trees' and the 2D marks'):
-// the 8 m lattice of the holding's quantised row frame (land detail green and blue), the jitter and radius of hash 877,
+// the 8 m lattice of the holding's quantised row frame (land detail green, the angle byte), the jitter and radius of hash 877,
 // a tree only where its centre's texel holds the same frame, clears the holding limit (alpha) and lies in an orchard
 // class, as terrain3dTrees.ts plants them. Returns (cover, crown surface 0..1, radius); zero cover outside every crown.
 vec3 orchardCrown(vec2 world, float fp) {
@@ -87,7 +87,7 @@ vec3 orchardCrown(vec2 world, float fp) {
   int n = textureSize(uLandDetail, 0).x;
   float cell = byteCell(uLandDetail, uLandDetailRect);
   uvec4 here = texelFetch(uLandDetail, clamp(ivec2((world - uLandDetailRect.xy) / cell), 0, n - 1), 0);
-  float angle = 0.5 * atan(float(here.b) / 255.0 * 2.0 - 1.0, float(here.g) / 255.0 * 2.0 - 1.0);
+  float angle = (float(here.g) / 256.0 - 0.5) * 3.14159265;
   vec2 axis = vec2(cos(angle), sin(angle));
   vec2 uv = vec2(dot(world, axis), dot(world, vec2(-axis.y, axis.x))) / 8.0;
   ivec2 c0 = ivec2(floor(uv));
@@ -102,7 +102,7 @@ vec3 orchardCrown(vec2 world, float fp) {
     float edge = 0.5 * fp / radius;
     if (d > 1.0 + edge) continue;
     uvec4 at = texelFetch(uLandDetail, clamp(ivec2((centre - uLandDetailRect.xy) / cell), 0, n - 1), 0);
-    float a = 0.5 * atan(float(at.b) / 255.0 * 2.0 - 1.0, float(at.g) / 255.0 * 2.0 - 1.0);
+    float a = (float(at.g) / 256.0 - 0.5) * 3.14159265;
     if (cos(a - angle) <= 0.9999 || float(at.a) / 255.0 * 6.0 <= radius * 1.2 || occAt(centre).cls != 4) continue;
     float cover = 1.0 - sm(1.0 - edge, 1.0 + edge, d);
     if (cover > best.x) best = vec3(cover, sqrt(max(1.0 - d * d, 0.0)), radius);

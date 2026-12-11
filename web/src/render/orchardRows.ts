@@ -2,7 +2,7 @@
  * The one orchard lattice. The 2D marks (scene.ts orchardMarks), the 3D tree instances (terrain3dTrees.ts) and the
  * ground shader's crowns (rust/bridge/terrainForest.ts orchardCrown) plant fruit trees on the same points:
  * - the row direction is the parcel's (strip angle, else its longest edge), quantised as the land detail raster
- *   stores it (green: cos 2a, blue: sin 2a, one byte each), so a parcel has one exact frame everywhere;
+ *   stores it (green: the angle modulo π in one byte), so a parcel has one exact frame everywhere;
  * - the 8 m lattice of that frame, with the shader's hashes (877, 878) for the jitter, crown radius and height;
  * - one edge clearance, written on the raster's edge share (alpha: .5 + d / 2R).
  */
@@ -33,21 +33,18 @@ function longestEdgeAngle(ring: Ring): number {
 /** The row direction of a holding, before quantisation. */
 export const rowDirection = (area: { poly: Ring; stripAngle?: number }): number => area.stripAngle ?? longestEdgeAngle(area.poly);
 
-/** The two bytes the land detail raster stores for a row direction: cos 2a and sin 2a. */
-export function rowBytes(angle: number): [number, number] {
-  return [Math.round((Math.cos(2 * angle) * 0.5 + 0.5) * 255), Math.round((Math.sin(2 * angle) * 0.5 + 0.5) * 255)];
-}
+/** The byte the land detail raster stores for a row direction (green): the angle modulo π. */
+export const rowAngleByte = (angle: number): number => Math.round(128 + (256 * angle) / Math.PI) & 255;
 
-/** The unit row axis decoded from the raster bytes, as the shader decodes them (orchardRows). */
-export function rowAxisOfBytes(cos2: number, sin2: number): [number, number] {
-  const a = 0.5 * Math.atan2((sin2 / 255) * 2 - 1, (cos2 / 255) * 2 - 1);
+/** The unit row axis decoded from the raster's angle byte, as the shaders decode it (crops.glsl cropAcross, forest.glsl orchardCrown). */
+export function rowAxisOfByte(byte: number): [number, number] {
+  const a = (byte / 256 - 0.5) * Math.PI;
   return [Math.cos(a), Math.sin(a)];
 }
 
 /** The quantised row axis of a holding: the frame its trees stand in, in 2D, in 3D and in the shader. */
 export function orchardAxis(area: { poly: Ring; stripAngle?: number }): [number, number] {
-  const [cos2, sin2] = rowBytes(rowDirection(area));
-  return rowAxisOfBytes(cos2, sin2);
+  return rowAxisOfByte(rowAngleByte(rowDirection(area)));
 }
 
 const u8 = (h: number, shift: number): number => (((h >>> shift) & 255) + 0.5) / 256;

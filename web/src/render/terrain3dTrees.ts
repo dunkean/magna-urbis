@@ -12,7 +12,7 @@ import { ForestRoom, forestCrownSetback, type ForestCorridor } from './forestRoo
 import { calendarSeason, seasonWeights, type SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
 import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, FOREST_GIANT_PAINTED, FOREST_HEDGE_WIDEN, FOREST_LANDMARK, FOREST_LANDMARK_MAX, FOREST_LONE_WIDEN, forestBiomeRow, forestGiant, forestSocial, type ForestBiome, type ForestSocial } from '../../../rust/bridge/terrainForestStature';
-import { ORCHARD_SPACING, orchardClears, orchardTree, rowAxisOfBytes, type OrchardTree } from './orchardRows';
+import { ORCHARD_SPACING, orchardClears, orchardTree, rowAxisOfByte, type OrchardTree } from './orchardRows';
 import { FOREST_CROWN_PIGMENTS, FOREST_FIELD, FOREST_TAU_TABLE, forestHash, type ForestField, type ForestOccupation } from '../../../rust/bridge/terrainForest';
 
 /** Render distance of the near trees (m), adjustable: full trees within `near` (2/3 of it), none beyond `far`. */
@@ -741,7 +741,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           dj = clamp(Math.floor(((y - detail!.y) / detail!.width) * detail!.n), 0, detail!.n - 1);
         const d = (dj * detail!.n + di) * 4;
         // The texel must hold this parcel's frame (a neighbour holding has its own), and the crown clear its limit.
-        const [ta, tb] = rowAxisOfBytes(detail!.rgba[d + 1], detail!.rgba[d + 2]);
+        const [ta, tb] = rowAxisOfByte(detail!.rgba[d + 1]);
         if (ta * ca + tb * sa <= 0.9999 || !orchardClears(detail!.rgba[d + 3] / 255, radius)) continue;
         if (clearingRoom && !clearingRoom.keeps(x, y, radius)) continue;
         if (heightGate(fieldAt(x, y)?.height ?? 0) <= 0.5 || inputs.water(x, y) >= 0.05) continue;
