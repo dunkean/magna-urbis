@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Towns, cities and fishing villages settle on sea coasts again: a low shore no longer counts as flood land, the sea no longer counts as missing building land, and seafaring cultures put a share of their villages and hamlets on the shore.
+
 - Town walls look more like real fortifications: deep narrow bays, pinched necks, thin lobes and sharp re-entrant corners are straightened, except where water or a steep slope justifies them. A thin outlying lobe is left outside as a suburb.
 
 - Walled towns on a river follow each culture's habits: a small town is walled on its main bank with its quays outside, while larger towns cross the river with water gates and chain towers. Walls no longer run down both banks into the town.

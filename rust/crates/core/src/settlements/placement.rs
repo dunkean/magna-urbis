@@ -212,8 +212,13 @@ fn score(f: &Fields, i: usize, s: &SettlementSpec, prep: &SitePrep, cfg: &Config
     let cap_s = 0.11 + 0.18 * mountain + 0.06 * wood + 0.18 * rural;
     let cap_s = if prep.terraces { cap_s.max(1.0) } else { cap_s };
     let cap_r = raw_grade_limit(s, prep);
-    let bf = if prep.terraces { f.terrace_fraction(p, (0.8 * ext).max(f.cell)) }
-        else { f.fraction(p, (0.8 * ext).max(f.cell)) };
+    let rad = (0.8 * ext).max(f.cell);
+    let bf = if prep.terraces { f.terrace_fraction(p, rad) } else { f.fraction(p, rad) };
+    // The sea in the square is the port's water, not land the town lacks (its room is checked
+    // apart, `site_room`): a sea front `ds` from the shore counts its land share of the square,
+    // (rad + ds) / 2 rad for a straight coast.
+    let sea_share = 1.0 - ((rad + f.ds[i]) / (2.0 * rad)).min(1.0);
+    let bf = if sea_share > 0.0 { (bf / (1.0 - sea_share)).min(1.0) } else { bf };
     let dw = f.place_dw(i);
     let sl = f.slope_s[i] as f64;
     let hab = f.place_hab(i);
@@ -244,8 +249,11 @@ fn score(f: &Fields, i: usize, s: &SettlementSpec, prep: &SitePrep, cfg: &Config
     } * cfg.coast_weight
         * prep.shore;
     let water_site = pop >= 150 && (f.ds[i] < ext + 80.0 || (f.db[i] < ext + 120.0 && hab > 2.0));
+    // Floods are a river's (metres of seasonal rise); the sea stays at its level, so a sea front
+    // is safe from about 2 m above it (storm and tide).
+    let safe = if f.ds[i] <= dw + 0.5 { smooth(hab, 1.0, 2.0) } else { smooth(hab, 1.5, 4.0) };
     let flood = if dw < 250.0 {
-        -0.6 * (1.0 - smooth(hab, 1.5, 4.0))
+        -0.6 * (1.0 - safe)
     } else {
         0.0
     } * cfg.flood_weight;
@@ -720,6 +728,42 @@ fn band_of(pop: u32) -> usize {
         4
     }
 }
+/// Fishing places: a share of the villages and hamlets a port-building culture asks with no site
+/// of their own front the sea, one per `FISHING_COAST_M` of sea coast, at most `FISHING_SHARE`
+/// of them (at least one when the map has a coast). Spread over the sizes, largest first.
+const FISHING_COAST_M: f64 = 3000.0;
+const FISHING_SHARE: f64 = 0.4;
+fn fishing_places(f: &Fields, cfg: &Config, requests: &[SettlementSpec]) -> Vec<bool> {
+    let mut fishing = vec![false; requests.len()];
+    if f.cave.is_some() {
+        return fishing;
+    }
+    let n = f.r.n;
+    let sea = |j: usize| f.r.water[j] == 1;
+    let coast = (0..n * n)
+        .filter(|&i| {
+            let (x, y) = (i % n, i / n);
+            f.r.water[i] == 0 && ((x > 0 && sea(i - 1)) || (x + 1 < n && sea(i + 1)) || (y > 0 && sea(i - n)) || (y + 1 < n && sea(i + n)))
+        })
+        .count() as f64
+        * f.cell;
+    let eligible: Vec<usize> = (1..requests.len())
+        .filter(|&k| {
+            let s = &requests[k];
+            s.site_type == "auto" && s.position.is_none() && (15..1000).contains(&s.population)
+                && site_weight(s, cfg, "harbor") >= INLAND_HARBOUR_WEIGHT
+        })
+        .collect();
+    let quota = ((FISHING_SHARE * eligible.len() as f64).ceil()).min((coast / FISHING_COAST_M).floor().max(1.0));
+    if coast < f.cell || quota < 1.0 {
+        return fishing;
+    }
+    let quota = quota as usize;
+    for (j, &k) in eligible.iter().enumerate() {
+        fishing[k] = (j + 1) * quota / eligible.len() > j * quota / eligible.len();
+    }
+    fishing
+}
 /// The next smaller size tried for a place no cell can hold, down to one household: a continuous scale, so that the
 /// reduced place fills its site whatever its class.
 fn shrink(pop: u32) -> Option<u32> {
@@ -820,6 +864,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
     if requests.len() > 2 {
         requests[1..].sort_by(|a, b| b.population.cmp(&a.population));
     }
+    let fishing = fishing_places(f, cfg, &requests);
     let mut out = Output {
         settlements: vec![],
         warnings: vec![],
@@ -859,6 +904,9 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
         }
         let requested = s.population;
         let explicit = s.site_type != "auto";
+        // The site a first attempt requires: the request's own, or the shore of a fishing place
+        // (which falls back silently to an ordinary site).
+        let required = if explicit { s.site_type.clone() } else if fishing[index] { "harbor".into() } else { String::new() };
         let mut chosen: Option<(usize, Point)> = None;
         let mut reference: Option<(f64, u32)> = None;
         let mut lowered = None;
@@ -887,7 +935,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
                     if terraces && (pop < 1000 || f.cave.is_some()) {
                         continue;
                     }
-                    if explicit && pop == requested {
+                    if !required.is_empty() && pop == requested {
                         attempts.push((pop, true, terraces));
                     }
                     attempts.push((pop, false, terraces));
@@ -923,7 +971,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
                     }
                     let p = f.pos(i);
                     if p.x.min(p.y).min(f.r.width - p.x).min(f.r.width - p.y) < frame
-                        || (require_site && !matches(f, i, &spec))
+                        || (require_site && !site_matches(f, i, &required, pop))
                     {
                         return None;
                     }
