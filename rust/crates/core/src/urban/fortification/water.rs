@@ -76,46 +76,51 @@ fn water(surface: Surface<'_>, p: Point) -> bool {
     surface.wet(p) && !surface.solid(p)
 }
 
-/// The water round one circuit, read once: one `wet_in` of a box that holds every zone the water rule
-/// reads there (the band, the beaches, the pond windows, the pockets, the slits), each zone then cut
-/// from it. A read costs the land and water pieces of the map that the zone meets, whatever its size,
-/// so the many small zones of a circuit along several waters cost one read and small overlays. A zone
-/// outside the box is read on its own.
+/// The water round one circuit, read by tiles of `TILE` m on first need: one `wet_in` per tile, each
+/// zone then cut from the tiles it meets. A read costs the land and water pieces of the map that the
+/// zone meets, whatever its size, so the many small zones of a circuit along several waters (the band,
+/// the beaches, the pond windows, the pockets, the slits) share a few reads, and a circuit that reads
+/// one corner pays for that corner only, not for its whole box.
 struct Waters<'a> {
     surface: Surface<'a>,
-    bounds: Box2,
-    wet: std::cell::OnceCell<Vec<(Shape, Box2)>>,
+    tiles: std::cell::RefCell<std::collections::HashMap<(i64, i64), std::rc::Rc<Vec<(Shape, Box2)>>>>,
 }
 
+/// Side (m) of a `Waters` tile.
+const TILE: f64 = 160.0;
+
 impl<'a> Waters<'a> {
-    fn around(ring: &Shape, margin: f64, surface: Surface<'a>) -> Self {
-        let (x0, y0, x1, y1) = g::bbox(ring);
-        Self { surface, bounds: (x0 - margin, y0 - margin, x1 + margin, y1 + margin), wet: std::cell::OnceCell::new() }
+    fn new(surface: Surface<'a>) -> Self {
+        Self { surface, tiles: Default::default() }
     }
 
-    /// The water of `zone`, as `wet_in` reads it.
+    fn tile(&self, key: (i64, i64)) -> std::rc::Rc<Vec<(Shape, Box2)>> {
+        if let Some(t) = self.tiles.borrow().get(&key) { return t.clone(); }
+        let (x0, y0) = (key.0 as f64 * TILE, key.1 as f64 * TILE);
+        let wet = wet_in(self.surface, &g::rectangle(x0, y0, x0 + TILE, y0 + TILE)).into_iter().map(|w| { let b = g::bbox(&w); (w, b) }).collect();
+        self.tiles.borrow_mut().entry(key).or_insert_with(|| std::rc::Rc::new(wet)).clone()
+    }
+
+    /// The water of `zone`, as `wet_in` reads it: the pieces of a zone over several tiles are joined
+    /// again across the tile sides.
     fn of(&self, zone: &Shape) -> Vec<Shape> {
         let b = g::bbox(zone);
-        let (x0, y0, x1, y1) = self.bounds;
-        if !(b.0 >= x0 && b.1 >= y0 && b.2 <= x1 && b.3 <= y1) {
-            return wet_in(self.surface, zone);
+        let cell = |v: f64| (v / TILE).floor() as i64;
+        let (mut out, mut tiles) = (vec![], 0);
+        for i in cell(b.0)..=cell(b.2) {
+            for j in cell(b.1)..=cell(b.3) {
+                let before = out.len();
+                out.extend(self.tile((i, j)).iter().filter(|(_, w)| overlaps(*w, b, 0.0)).flat_map(|(w, _)| g::intersection(zone, w)));
+                tiles += usize::from(out.len() > before);
+            }
         }
-        let wet = self.wet.get_or_init(|| wet_in(self.surface, &g::rectangle(x0, y0, x1, y1)).into_iter().map(|w| { let b = g::bbox(&w); (w, b) }).collect());
-        wet.iter().filter(|(_, w)| overlaps(*w, b, 0.0)).flat_map(|(w, _)| g::intersection(zone, w)).collect()
+        if tiles > 1 { g::union(&out) } else { out }
     }
 
     /// The water area (m²) of `zone`: its area less that of its `dry_clip`.
     fn area_in(&self, zone: &Shape) -> f64 {
         area(&self.of(zone))
     }
-}
-
-/// Margin (m) round a circuit that holds every zone its water rule reads: the beach zones (cells within
-/// a beach of the ring, read a beach and a half span further), the pond windows round a crossing, and
-/// the slits the first trace closes over (up to half a span out).
-fn read_margin(setback: f64) -> f64 {
-    let depth = setback + BEACH;
-    (2.0 * depth + BAND + WATER_GATE_SPAN).max(POND.1 + 10.0) + WATER_GATE_SPAN
 }
 
 /// The circuits `shapes` on dry land: each ring stands `face` + a wall walk back from the water and
@@ -144,7 +149,7 @@ fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: S
     }
     let bounds = g::bbox(&plain);
     let mut laps = Lap::new("dry_circuits");
-    let reader = Waters::around(&plain, read_margin(setback), surface);
+    let reader = Waters::new(surface);
     // A front counts when the circuit holds real land of it, not the sliver a simplified ring leaves.
     let fronts: Vec<Shape> = harbour.iter()
         .filter(|h| overlaps(g::bbox(h), bounds, setback) && area(&g::intersection(&plain, h)) > 50.0)
@@ -356,7 +361,7 @@ fn over_slits(plain: Shape, cells: &std::collections::BTreeSet<(i64, i64)>, read
 
 /// `ring` with each of its inlets crossed at the mouth (`is_inlet`).
 pub(in super::super) fn over_inlets(ring: &Shape, barred: &[Shape], surface: Surface<'_>) -> Shape {
-    inlets_crossed(ring, barred, &Waters::around(ring, POND.1 + 10.0 + STEP, surface))
+    inlets_crossed(ring, barred, &Waters::new(surface))
 }
 
 /// `over_inlets`, its water read by `reader`.

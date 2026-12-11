@@ -6,7 +6,7 @@ use super::super::build::build;
 use super::super::geometry::{closed, pt};
 use super::super::style::styled;
 use super::super::test_fixtures::{N, W, predicted, river, surface};
-use super::{STEP, WATER_GATE_SPAN, WaterAudit, Waters, audit, kept_fronts, read_margin, water_fronts, wet_in, wet_runs};
+use super::{STEP, WATER_GATE_SPAN, WaterAudit, Waters, audit, kept_fronts, water_fronts, wet_in, wet_runs};
 
 const FACE: f64 = 1.5;
 
@@ -14,7 +14,7 @@ const FACE: f64 = 1.5;
 fn the_water_read_once_round_a_circuit_is_the_water_of_each_zone() {
     let (height, water) = (vec![10.0f32; N * N], river(1000.0, 1024.0));
     let s = surface(&height, &water);
-    let reader = Waters::around(&town(), read_margin(FACE + 5.0), s);
+    let reader = Waters::new(s);
     let wet = |v: &[Shape]| v.iter().map(g::area).sum::<f64>();
     for zone in [g::rectangle(950.0, 700.0, 1100.0, 760.0), g::rectangle(560.0, 560.0, 640.0, 640.0), g::rectangle(990.0, 1380.0, 1040.0, 1500.0)] {
         let (once, own) = (wet(&reader.of(&zone)), wet(&wet_in(s, &zone)));
