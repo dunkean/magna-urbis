@@ -171,6 +171,14 @@ export class Curtain {
     }
     return lo;
   }
+  /** Unit direction of the path at arc length s. */
+  tangentAt(s: number): Point {
+    const i = this.segment(((s % this.length) + this.length) % this.length),
+      a = this.pts[i],
+      b = this.pts[(i + 1) % this.pts.length],
+      length = this.cum[i + 1] - this.cum[i] || 1e-9;
+    return { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
+  }
   /** Point and outward offset direction at arc length s (the miter on vertices). */
   at(s: number): { p: Point; o: Point } {
     const L = this.length;

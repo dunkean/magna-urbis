@@ -1397,8 +1397,13 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
             announce(T.lineSelected);
             drawOverlay();
             render();
-          } else addWaypointAt(toWorld(done.start.x, done.start.y));
-          return;
+            return;
+          }
+          // A line tap then a tap on a handle selects that point: only a double click on the line inserts a constraint.
+          if (done.kind !== 'vertex') {
+            addWaypointAt(toWorld(done.start.x, done.start.y));
+            return;
+          }
         }
         announce(activeSegment >= 0 ? T.segmentSelected : activeVertex >= 0 ? T.pointSelected : T.lineSelected);
       } else lastLineTap = undefined;

@@ -171,6 +171,32 @@ fn gatehouses_straddle_street_crossings_and_streets_stay_open() {
     }
 }
 
+#[test]
+fn first_built_gate_leaves_its_passage_open_where_the_street_turns() {
+    let gate = pt(600.0, 1000.0);
+    let mut wall = Enclosure {
+        path: super::geometry::closed(&g::rectangle(600.0, 600.0, 1400.0, 1400.0).outer),
+        gates: vec![gate],
+        kind: "wall".into(),
+        ..Default::default()
+    };
+    let height = vec![10.0; N * N];
+    let water = vec![0; N * N];
+    // Cross the curtain on a straight approach, then turn inside the gate block.
+    let road = street(&[(650.0, 1000.0), (598.0, 1000.0), (550.0, 1008.0)], 1, 7.0);
+    build(
+        &mut wall, 1, &[], &[road], surface(&height, &water),
+        &styled("rammed-earth", "medina", 10_000), 10_000, &predicted(), &Rng::new("bent-approach"),
+    );
+    let house = &wall.gatehouses[0];
+    let [a, b] = house.passage;
+    assert_eq!(house.gate, 0);
+    assert_eq!(house.masses.len(), 2);
+    let passage = g::ribbon(&[a, b], &[house.passage_width_m; 2]);
+    let sides = super::geometry::Cut::new(house.masses.clone());
+    assert!(passage.iter().map(|s| sides.hits(s)).sum::<f64>() < 0.001);
+}
+
 /// I5: across a river, no tower, gatehouse or bastion has a wet vertex or
 /// centre; the curtain opens on paired water gates.
 #[test]

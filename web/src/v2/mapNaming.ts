@@ -294,6 +294,8 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
   }
   for (const entry of world.names.entries) if (entry.reference?.form === 'name') setSettlementName(world, entry.reference.key, manual.get(entry.reference.key) ?? entry.parts?.proper ?? entry.text);
   world.names.region = world.names.regionParts ? presentName(world.names.regionParts, presentation) : world.names.region;
+  // Without a main settlement no place owns the town name: an imported or typed title stays instead of a fresh draw.
+  if (!main && source.names?.town) world.names.town = source.names.town;
   if (settings.naming?.title?.trim()) world.names.town = settings.naming.title.trim();
   // Migrate ordinal label edits against the old retained feature's type and anchor, never its new ordinal.
   const edits = settings.naming?.labels;

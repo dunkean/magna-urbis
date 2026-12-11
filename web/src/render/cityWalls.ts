@@ -14,6 +14,7 @@ import { polygonArea } from '../gen/core/geom';
 import type { Box, CityLod, CityPalette, CityScene } from './city/model/contract';
 import { orderedStrokes, META, STROKE_STRIDE, type CityGlStrokes } from './cityGlBuild';
 import { earcut } from './cityGlEarcut';
+import { gatePassageCut } from './gatePassage';
 import { moatPlan, type MoatLevel } from './moatLine';
 import { MOAT_FIXED_PARTS, MOAT_PARTS, moatFormId, moatFormOf, moatInk, moatPlanInk, moatState, type MoatForm, type MoatPart, type MoatState } from './moatModel';
 import { mapSeasonKey } from './seasonPalette';
@@ -240,25 +241,24 @@ function curtainPlan(e: Enclosure, r: Ring, offset: number, legacy = false): Pic
       else cuts.push({ a: sb, b: sb + r.length - ab, kind: g.kind === 'shore' ? 'shore' : 'water' });
       waterEnds.push(sa, sb);
     }
-  // Land gates: the passage of the gatehouse (street width + 1), measured along the curtain.
+  // Land gates: the gatehouse passage (street width + 1) where it crosses both curtain faces, measured along the curtain.
+  const inner = e.kind === 'wall' ? -1.5 : -0.75,
+    outer = inner + (e.curtain_width_m || (e.kind === 'wall' ? 3 : 1.5));
   e.gates.forEach((gate, i) => {
     const at = project(r, gate);
     if (waterEnds.some(s => Math.min(wrap(r, s - at.s), wrap(r, at.s - s)) < 2)) return;
-    let half = legacy ? 6 : 3,
+    const half = legacy ? 6 : 3;
+    let cut: [number, number] = [-half, half],
       best = Infinity;
     for (const g of e.gatehouses ?? [])
       if (g.gate === i && !['water', 'shore'].includes(g.kind) && g.passage?.length === 2) {
         const near = dist(g.passage[0], gate);
         if (near >= best) continue;
-        const sx = g.passage[1].x - g.passage[0].x,
-          sy = g.passage[1].y - g.passage[0].y,
-          sl = Math.hypot(sx, sy) || 1;
-        const sin = Math.abs(sx * at.tangent.y - sy * at.tangent.x) / sl;
-        half = (g.passage_width_m > 0 ? g.passage_width_m : 6) / 2 / Math.max(0.5, sin);
+        cut = gatePassageCut(g, gate, at.tangent, inner, outer);
         best = near;
       }
-    const gap = half + (legacy ? 0 : 0.25);
-    cuts.push({ a: at.s - gap, b: at.s + gap, kind: 'gate' });
+    const margin = legacy ? 0 : 0.25;
+    cuts.push({ a: at.s + cut[0] - margin, b: at.s + cut[1] + margin, kind: 'gate' });
   });
   const pieces: WallPiece[] = [],
     gates: [Point, Point][] = [];

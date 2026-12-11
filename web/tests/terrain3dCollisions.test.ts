@@ -4,6 +4,7 @@ import type { Enclosure } from '../../rust/bridge/urban';
 import type { PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import type { Building3dVisual } from '../src/render/urbanBuildingGeometry';
 import { city3dWalls } from '../src/render/city3d/walls';
+import { enclosureSightLines } from '../src/render/cityWalls';
 import { silhouetteBuilding } from '../src/render/city3d/silhouette';
 import { projectNativeBuilding } from '../src/ui/urbanBuildingProjection';
 import { Terrain3dCollisions, WALK_RADIUS } from '../src/render/world/terrain3dCollisions';
@@ -123,6 +124,27 @@ describe('walk exterior collisions', () => {
     expect(world(house(rect(0, 0, 0.05, 10))).move(-10, 5, 50, 0)[0]).toBeCloseTo(-WALK_RADIUS, 4);
     const alley = world(house(rect(0, -10, 10, 20)), house(rect(-11, -10, 10, 20), 'second'));
     expect(alley.move(-0.5, -15, 0, 30)).toEqual([-0.5, 15]);
+  });
+
+  it('leaves the full oblique gate passage open across the thickness of a curtain', () => {
+    const gate = { x: 50, y: 0 };
+    const enclosure: Enclosure = {
+      kind: 'wall',
+      style: 'rammed-earth',
+      path: rect(0, 0, 100, 100)[0].outer,
+      gates: [gate],
+      curtain_width_m: 5,
+      height_m: 9,
+      gatehouses: [{ gate: 0, kind: 'bab', passage: [{ x: 47, y: 3 }, { x: 62, y: -12 }], passage_width_m: 6, height_m: 12, shape: rect(42, -15, 23, 21)[0], masses: [] }],
+    };
+    const [opening] = enclosureSightLines(enclosure).gates;
+    // At y = -3.5 the right jamb must clear x = 53.5 + 3 * sqrt(2).
+    expect(Math.max(opening[0].x, opening[1].x)).toBeGreaterThan(57.74);
+    const collisions = world(...city3dWalls([enclosure], () => 0));
+    // Walk parallel to the passage, two metres to the right of its axis.
+    const x = 45 + 2 * Math.SQRT2;
+    expect(collisions.move(x, 5, 15, -15)).toEqual([x + 15, -10]);
+    expect(collisions.move(70, 10, 0, -20)[1]).toBeGreaterThan(0);
   });
 
   it('blocks real curtain and gatehouse masses but walks under their lintels, also on raised terrain', () => {

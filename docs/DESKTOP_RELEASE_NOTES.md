@@ -1,5 +1,11 @@
 ## Alpha 0.3.18
 
+- Gatehouses on short main-road approaches keep their passage open all the way through the wall, and bent or oblique gate passages stay open across both faces of the curtain, in 2D and 3D.
+
+- Clicking a road's handle right after selecting the road no longer adds a duplicate point on top of it.
+
+- An imported map title is kept when names are redrawn on a map without a main town.
+
 - Rerolling a quarter regenerates only its interior on the displayed town: neighbouring blocks, merged blocks, earlier edits, streets and informal pockets stay in place. After a native engine update, rerolling a house in a saved town keeps the surrounding buildings and lots.
 
 - Local town edits keep the published 3D ground and unchanged building meshes until the new scene is ready.

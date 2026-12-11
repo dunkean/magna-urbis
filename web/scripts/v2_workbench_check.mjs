@@ -89,8 +89,12 @@ try {
   assert(!/Échec/.test(await page.locator('#job-log').innerText()), await page.locator('#job-log').innerText());
   assert.equal(await page.locator('#labels-open').isEnabled(), true);
   await page.screenshot({ path: fileURLToPath(new URL('01-workshop.png', out)) });
-  await page.locator('#inspect-mode').check();
+  // The editor dock lives in the Edit tab (wave 3), which hides "Select on map": City content turns selection on.
+  await page.locator('#family-tab-map').click();
   assert.equal(await page.locator('#editor-dock').isVisible(), true);
+  await page.locator('[data-editor-open="city"]').click();
+  assert.equal(await page.locator('#inspect-mode').isChecked(), true);
+  assert.equal(await page.locator('#edit-buildings').isVisible(), true);
   await page.locator('[data-network-quick="roads"]').click();
   assert.equal(await page.locator('#inspect-mode').isChecked(), false);
   assert.equal(await page.locator('#edit-roads').isVisible(), true);
@@ -105,32 +109,31 @@ try {
   // The Edit tab keeps its three sections listed; closing collapses the active one.
   assert.equal(await page.locator('#edit-labels').isVisible(), false);
   assert.equal(await page.locator('[data-editor-open][aria-expanded="true"]').count(), 0);
-  await page.locator('#inspect-mode').check();
+  await page.locator('[data-editor-open="city"]').click();
+  assert.equal(await page.locator('#inspect-mode').isChecked(), true);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#inspect-mode').isChecked(), false);
   await page.locator('#hardware-open').click();
-  await page.locator('#exec-engine').selectOption('rust');
+  // The web profile offers Automatic / WebGPU / CPU (Rust engine choices are for the local profile).
+  await page.locator('#exec-engine').selectOption('cpu');
   await page.waitForFunction(() => document.querySelector('[data-process="Terrain generation"]').textContent.includes('Rust'));
   const relief = await page.locator('[data-process="Terrain generation"]').innerText();
-  assert.match(relief, /Rust/);
-  assert.match(relief, /TypeScript/);
+  // Configured route, then the evidence retained from the generated world (the compute that actually ran).
+  const [, configured, actual] = relief.split('\t');
+  assert.match(configured, /Rust/);
+  assert(actual && !/enregistr|recorded|—/i.test(actual), relief);
   await page.screenshot({ path: fileURLToPath(new URL('03-engines.png', out)) });
   await page.locator('#hardware-dialog [data-close]').first().click();
-  await page.locator('.illustration-trigger').click();
-  await page.locator('.workbench-illustration').waitFor({ state: 'visible' });
-  assert.equal(await page.locator('.workbench-illustration').evaluate(element => getComputedStyle(element).backgroundColor), 'rgb(37, 39, 31)');
-  const generate = await page.locator('.workbench-illustration [data-generate]').boundingBox();
-  assert(generate && generate.y > 0 && generate.y + generate.height < 960, 'Illustration action remains visible');
-  await page.screenshot({ path: fileURLToPath(new URL('04-illustration.png', out)) });
-  await page.locator('[data-illustration-close]').click();
+  // The top-bar Illustrate button was withdrawn from the V2 on 2026-11-17 (illustration.ts): nothing to open here.
+  assert.equal(await page.locator('.illustration-trigger').isVisible(), false);
   for (const width of [1024, 768, 390]) {
     await page.setViewportSize({ width, height: 844 });
+    await page.screenshot({ path: fileURLToPath(new URL(`05-width-${width}.png`, out)) });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Page overflows at ${width}px`);
     for (const selector of ['#scene-season', '.scene-compass', '#scene-elevation', '#scene-strength', '#scene-day', '#scene-night', '#import-open', '#export-open', '#hardware-open']) {
       const box = await page.locator(selector).boundingBox();
-      assert(box && box.x >= 0 && box.x + box.width <= width + 1, `${selector} clipped at ${width}px`);
+      assert(box && box.x >= 0 && box.x + box.width <= width + 1, `${selector} clipped at ${width}px: ${JSON.stringify(box)}`);
     }
-    await page.screenshot({ path: fileURLToPath(new URL(`05-width-${width}.png`, out)) });
   }
   await page.locator('#labels-open').click();
   const dock = await page.locator('#editor-dock').boundingBox();
@@ -150,7 +153,7 @@ try {
   assert.equal(await page.locator('#scene-elevation').inputValue(), '45');
   assert.equal(await page.locator('#scene-strength').inputValue(), '1');
   assert.deepEqual(errors, []);
-  console.log('Workbench verified: 12 seasonal steps, generated icons, day/night, light direction with pointer and keyboard, height, shading, presets, project round trip, generation, exclusive tools, engine evidence, illustration theme, French/English, 1440/1024/768/390px.');
+  console.log('Workbench verified: 12 seasonal steps, generated icons, day/night, light direction with pointer and keyboard, height, shading, presets, project round trip, generation, exclusive tools, engine evidence, French/English, 1440/1024/768/390px.');
 } finally {
   await browser.close();
 }

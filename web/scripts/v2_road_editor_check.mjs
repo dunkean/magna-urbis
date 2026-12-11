@@ -216,13 +216,11 @@ try {
   await action('remove-control').click();
   await ready();
   assert.equal(await handles().count(), 3);
-  // Scissors show the cut first, then commit two separate tips. Undo/redo includes the whole operation.
+  // Scissors cut at once into two separate tips (no preview step since 2026-11-18). Undo/redo includes the whole operation.
   await handle(0, 1).click();
   await action('cut-control').click();
-  assert.match(await page.locator('.v2-network-banner:not([hidden])').innerText(), /red gap/);
-  await page.screenshot({ path: `${out}/cut-preview.png` });
-  await action('cut-control').click();
   await ready();
+  await page.screenshot({ path: `${out}/cut.png` });
   const cut = await save('cut');
   assert.equal(cut.world.roads.length, 5);
   assert(Math.hypot(cut.world.roads[0].path.at(-1).x - cut.world.roads[4].path[0].x, cut.world.roads[0].path.at(-1).y - cut.world.roads[4].path[0].y) > 1);

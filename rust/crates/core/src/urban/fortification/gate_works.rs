@@ -128,8 +128,11 @@ pub(super) fn land_gatehouses(
         let Some(shape) = shape else { continue };
         // Rule 2 then rule 4: the side masses keep off every street and every
         // structure already placed; a gatehouse with no mass left is not built.
+        // A street may bend or end within the gatehouse: the straight passage
+        // stays clear across its full width as well.
+        let passage = quad(q, info.s, across, [-back, depth], [-pw * 0.5, pw * 0.5]);
         let masses: Vec<Shape> = clear
-            .from(vec![shape.clone()])
+            .from(g::difference(&shape, &passage))
             .into_iter()
             .filter(|m| g::area(m) >= 4.0)
             .collect();

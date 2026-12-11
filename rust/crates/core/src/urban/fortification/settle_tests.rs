@@ -118,6 +118,40 @@ fn walls16_main_road_crossing_gets_a_gatehouse() {
     assert!(bare.gatehouses.is_empty());
 }
 
+#[test]
+fn reconciled_medina_gatehouse_keeps_the_passage_open_beyond_a_short_approach() {
+    let height = vec![10.0; N * N];
+    let water = vec![0; N * N];
+    let path = closed(&g::rectangle(600.0, 600.0, 1400.0, 1400.0).outer);
+    let gate = pt(600.0, 1000.0);
+    let mut enclosure = Enclosure {
+        path: path.clone(), gates: vec![gate], kind: "wall".into(),
+        style: "rammed-earth".into(), curtain_width_m: 4.0, height_m: 8.0,
+        ..Default::default()
+    };
+    // The Medina's oblique gate street runs only 2.1 m beyond the curtain.
+    let mut road = street(&[(603.2, 997.6), (600.0, 1000.0), (598.32, 1001.26)], 1, 4.4);
+    road.role = "gate-street".into();
+    let ribbons = Cut::new(g::ribbon(&road.path, &[5.4; 3]));
+    guard_main_gates(&mut enclosure, &[&road], &ribbons, "medina", 10_000, surface(&height, &water));
+
+    assert_eq!(enclosure.path, path);
+    assert_eq!(enclosure.gates, vec![gate]);
+    assert_eq!(enclosure.gatehouses.len(), 1);
+    let house = &enclosure.gatehouses[0];
+    assert_eq!(house.kind, "bab");
+    assert_eq!(house.masses.len(), 2);
+    let [start, end] = house.passage;
+    let direction = super::geometry::dir(start, end);
+    let half_width = house.passage_width_m * 0.5;
+    let passage = super::geometry::quad(start, direction, (-direction.1, direction.0),
+        [0.0, dist(start, end)], [-half_width, half_width]);
+    assert!((dist(gate, end) - 16.0).abs() < 0.001);
+    assert!((house.passage_width_m - 5.4).abs() < 0.001);
+    let sides = Cut::new(house.masses.clone());
+    assert!(sides.hits(&passage) < 0.001);
+}
+
 /// Invariant (curtains meet the network and the water on its terms): in
 /// the final layout a street crosses a curtain only at a gate, and the
 /// curtain runs in water only along a water gate's passage.

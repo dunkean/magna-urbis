@@ -10,6 +10,7 @@ import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { MaterialPattern, MaterialSlots, Point } from '../../../../rust/bridge/housesContract';
 import type { Enclosure } from '../../../../rust/bridge/urban';
 import { buildingTint } from '../buildingPalette';
+import { gatePassageCut } from '../gatePassage';
 import { City3dHeight } from './types';
 import { tinted, hex6, mat, roofMat } from './materials';
 import { Curtain, WALL_CHUNK, WallMesh, wallPiece, WallShape, centroid } from './wallGeometry';
@@ -88,17 +89,9 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
       if (gatehouses.some(gh => ['water', 'shore'].includes(gh.kind) && gh.passage.some(p => Math.hypot(p.x - q.x, p.y - q.y) < 2))) return;
       const gh = gatehouses.find(x => x.gate === gi && x.kind !== 'water' && x.kind !== 'shore'),
         s = curtain.project(q);
-      // An oblique street crosses the curtain over passage / sin(angle) of its length.
-      let sin = 1;
-      if (gh) {
-        const dx = gh.passage[1].x - gh.passage[0].x,
-          dy = gh.passage[1].y - gh.passage[0].y,
-          l = Math.hypot(dx, dy) || 1,
-          o = curtain.at(s).o;
-        sin = Math.max(0.5, Math.abs(dx * o.x + dy * o.y) / l);
-      }
-      const w = (gh?.passage_width_m ?? 5) / 2 / sin + 0.3;
-      cuts.push([s - w, s + w]);
+      // The passage where it crosses the inner and outer faces of the curtain (oblique or bent streets).
+      const [lo, hi] = gh ? gatePassageCut(gh, q, curtain.tangentAt(s), -h, c - h) : [-2.5, 2.5];
+      cuts.push([s + lo - 0.3, s + hi + 0.3]);
     });
     const norm = cuts
       .flatMap(([a, b]): [number, number][] => {

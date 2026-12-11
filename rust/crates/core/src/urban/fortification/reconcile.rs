@@ -81,13 +81,16 @@ pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &C
         let half = pw * 0.5 + mass;
         // The block keeps off the street ribbons, to the dry land (on a bank, a bridge approach) and out
         // of the ditch, which runs on in front of it (the gate street crosses it: `resolve_moats`
-        // records that crossing): the deepest block that keeps masses there, else none.
+        // records that crossing): the deepest block that keeps masses there, else none. The street can
+        // end just past the curtain, its ribbon then clears only the mouth of the gatehouse: the masses
+        // are the two sides of the full passage.
         let Some((depth, block, masses)) = [depth, depth * 0.5, c - h + 1.0].into_iter().find_map(|d| {
             let block = quad(q, s, across, [-back, d], [-half, half]);
             if block.outer.iter().any(|&p| surface.wet(p)) {
                 return None;
             }
-            let masses: Vec<Shape> = moat.from(clear.from(vec![block.clone()])).into_iter().filter(|m| g::area(m) >= 4.0).collect();
+            let sides = [[-half, -pw * 0.5], [pw * 0.5, half]].map(|span| quad(q, s, across, [-back, d], span));
+            let masses: Vec<Shape> = moat.from(clear.from(Vec::from(sides))).into_iter().filter(|m| g::area(m) >= 4.0).collect();
             (!masses.is_empty()).then_some((d, block, masses))
         }) else {
             continue;

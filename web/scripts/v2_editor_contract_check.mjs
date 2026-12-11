@@ -37,7 +37,7 @@ try {
   await page.goto(`${base}/v2.html?empty&test=1&lang=en&profile=local&localServer=${encodeURIComponent(`http://127.0.0.1:${port}`)}`, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__v2Test?.ready);
   console.log('Preparing editor fixture');
-  await page.evaluate(() => window.__v2Test.prepare({ decor: 'city-temperate-river-s', culture: 'european-organic', population: 100, seed: 'editor-contract', fortification: 'none' }));
+  await page.evaluate(() => window.__v2Test.prepare({ decor: 'city-temperate-river-s', culture: 'european-organic', population: 100, seed: 'edc0nt', fortification: 'none' }));
   await page.locator('#map-style').selectOption('parchment');
   await page.evaluate(() => window.__v2Test.run());
   const codeModule = '/@fs/' + fileURLToPath(new URL('../src/v2/cityCode.ts', import.meta.url)).replaceAll('\\', '/');
@@ -71,7 +71,7 @@ try {
   assert(await page.locator('#subdivision-apply').isVisible());
   assert.equal(await page.locator('#subdivision-controls [data-setting-path="houseConfig.pack"]').isVisible(), false);
   assert.equal(await page.locator('#subdivision-controls [data-setting-path^="shape."]').count(), 0);
-  assert.equal(await page.locator('#building-inspector .advanced-open:visible').count(), 1);
+  assert.equal(await page.locator('#building-inspector :is(.advanced-open, details.urban-advanced):visible').count(), 1);
   await page.locator('#subdivision-controls [data-setting-path="density"]').fill('0.8');
   assert.match(await page.locator('#selection-status').innerText(), /pending/i);
   console.log('Regenerating one retained block');
@@ -115,7 +115,7 @@ try {
   await pick('house');
   await page.locator('#house-native-controls [data-setting-path="culture"]').waitFor({ state: 'attached' });
   assert.equal(await page.locator('#house-native-controls [data-setting-path="pack"]').isVisible(), false);
-  assert.equal(await page.locator('#building-inspector .advanced-open:visible').count(), 1);
+  assert.equal(await page.locator('#building-inspector :is(.advanced-open, details.urban-advanced):visible').count(), 1);
   assert(await page.locator('#building-inspector [data-setting-path="role"]').isVisible());
   await page.waitForFunction(() => document.querySelector('#house-native-controls [data-setting-path="pack"]')?.options.length > 2);
   await page.screenshot({ path: `${out}/building.png` });
@@ -124,7 +124,7 @@ try {
     console.log('Checking real native farmstead batches');
     await page.goto(page.url(), { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => window.__v2Test?.ready);
-    await page.evaluate(() => window.__v2Test.prepare({ decor: 'city-temperate-river-s', culture: 'european-organic', population: 100, seed: 'small-place-batches', fortification: 'none' }));
+    await page.evaluate(() => window.__v2Test.prepare({ decor: 'city-temperate-river-s', culture: 'european-organic', population: 100, seed: 'sm4pbt', fortification: 'none' }));
     await page.locator('#map-style').selectOption('parchment');
     await page.evaluate(async () => {
       window.__editorBatchWorlds = [];

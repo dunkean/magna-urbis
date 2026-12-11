@@ -15,6 +15,8 @@ import { note } from '../deviceJournal';
 import { acceptResume, offerResume } from '../resumeOffer';
 import { COMPACT_QUERY } from './phoneLayout';
 import { projectWorld } from '../project';
+import { nativeCityRecords } from '../nativeProducts';
+import { blockAddress } from '../../../../rust/bridge/urbanBlockEdits';
 
 const RESUME_OFFER = 'Your last map can be rebuilt.',
   RESUME = 'Resume';
@@ -136,6 +138,10 @@ function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, stat
   mount({
     getSettings: () => state.settings,
     getWorld: () => state.world ?? undefined,
+    blockAddress: (key, saved) => {
+      const layout = nativeCityRecords(state.world)?.[key]?.layouts[0];
+      return layout && blockAddress(layout, saved);
+    },
     isBusy: () => state.busy,
     load: actions.loadProject,
     run: async places => {

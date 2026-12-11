@@ -63,6 +63,7 @@ import type { UrbanSeedStage, V2Settings, V2UrbanControls } from './contracts';
 import type { RustTownSnapshot } from './rustUrban';
 import type { FrameState } from './display/readiness';
 import type { CapturedRequest } from './requestCapture';
+import type { BlockAddress } from './cityCode';
 import { displayRecord } from '../render/displayReport';
 import { styleReport, type StyleReportInput } from '../render/style/report';
 import { TERRAIN_RELIEFS } from './terrainSettings';
@@ -71,6 +72,8 @@ import type { CompositionRecipe, PresetId } from '../render/composition';
 export interface V2TestBindings {
   getSettings(): V2Settings;
   getWorld(): World | undefined;
+  /** The block address resolver of the Share dialog, so code() encodes block edits the same way. */
+  blockAddress?: BlockAddress;
   isBusy(): boolean;
   load(project: { settings: V2Settings; mods: unknown[] }): Promise<void>;
   /** 'all' (default): the whole chain, every place built. 'main': terrain, placement and the main town only;
@@ -387,7 +390,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       settings.local = {};
       // Place the town using the requested site criteria.
       const spec: SettlementSpec = {
-        key: original?.key ?? 'main',
+        key: 'main', // local edits are encoded in the city code only for 'main' or site-N keys
         name: original?.name ?? '',
         population,
         culture,
@@ -454,7 +457,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     /** The V2 short generation code of the prepared town: paste it in the V2 Share dialog to generate it again. */
     async code(): Promise<string> {
       const { encodeCityCode } = await import('./cityCode');
-      return encodeCityCode(bindings.getSettings());
+      return encodeCityCode(bindings.getSettings(), bindings.blockAddress);
     },
     /** The current world, for capture scripts (engine request replays). */
     world: () => bindings.getWorld(),
