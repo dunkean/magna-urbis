@@ -7,7 +7,7 @@ use super::gate_works::GateInfo;
 use super::geometry::{Cut, add, area, cross, dir, dist, dot, quad};
 use super::moat::Moat;
 use super::shore::WallWalk;
-use super::street_clearance::Near;
+use super::wall_index::Near;
 
 /// Gap between a lean-to front and the ribbon of the lane serving it (m).
 const LEAN_GAP: f64 = 0.6;

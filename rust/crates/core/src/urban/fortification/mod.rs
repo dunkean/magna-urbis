@@ -46,6 +46,7 @@ mod style;
 mod towers;
 mod trace;
 mod wall_audit;
+mod wall_index;
 mod water;
 
 pub(super) use build::{build, build_beside};
@@ -106,15 +107,16 @@ pub(super) use heights::{heights_castle, wrap_castle};
 pub(super) use moat_line::add_regional_spans;
 pub(super) use options::{castle_in_citadel, castle_role, citadels, finish_options, keeps_citadel, prepare_options, service_cost};
 pub(super) use parameters::{parameter_trace, port_walls, valid_parameters, wall_extension};
-pub(super) use pockets::{straight_across, without_invaginations};
+pub(super) use pockets::{Credibility, credible, straight_across};
 pub(super) use reserve::{circuit_ground, yield_reserve};
 pub(super) use settle::{resolve_moats, settle, sync_gates};
 pub use moat_audit::{MoatAudit, Uncovered, moat_audit, roads_without_gate};
 pub use wall_audit::{Counters as WallCounters, WallAudit, wall_audit};
-pub(super) use street_clearance::{Near, Predicted};
+pub(super) use street_clearance::Predicted;
+pub(super) use wall_index::{CellMap, Near};
 pub(super) use style::{Inputs, STYLES, family, resolve};
 pub(super) use trace::{
-    bastioned_trace, curtain_trace, hill_trace, square_trace, trace_enclosures, village_trace,
+    bastioned_trace, curtain_trace, hill_trace, square_trace, trace_enclosures, village_trace, without_scrap,
 };
 pub(super) use water::{audit_layout as water_audit, kept_fronts, over_inlets, parted_by_water, walled_on_water, water_fronts};
 

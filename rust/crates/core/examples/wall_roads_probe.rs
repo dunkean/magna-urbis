@@ -7,7 +7,8 @@
 //! drops a capture's physical plane (the planning raster, bilinear: another ground, so another town, but the
 //! height sampling costs what the engine's prepared spline costs, for timings); `AUDIT_JSON=<file>` writes
 //! every town's `WallAudit` findings; `LAYOUTS=<dir>` writes `<dir>/<case>/layouts.json` (for
-//! `web/out/walls-audit/audit.py`). With `URBAN_PROFILE=1` the engine prints its stage laps on stderr.
+//! `web/out/walls-audit/audit.py`); `AUDIT_LAYOUTS=<dir>` audits the layouts saved there instead of generating
+//! them (the counters of an earlier build). With `URBAN_PROFILE=1` the engine prints its stage laps on stderr.
 //!
 //! Per town: generation time and `wall_audit` time; the S-1 columns kept for continuity (`ungated` curtain
 //! crossings away from every gate, `facing` dead ends facing each other across a curtain, `orphans` street
@@ -17,7 +18,8 @@
 //! against the budget; W5 land gates under 50 m; W6 pieces off the main network (built); W7 decks with a
 //! loose end or off the network; W8 gates on a moat without a crossing; W9 loose ends near a curtain serving
 //! nothing / main roads; W10 oblique gates; W11 unjustified deep bays + necks of the curtains (per-circuit
-//! outline numbers in `out.json` and `AUDIT_JSON`); S1 overshoots; S2 acute junctions / parallel streets; S3 regional
+//! outline numbers in `out.json` and `AUDIT_JSON`); W12 curtain length (m) along a river whose far bank is
+//! walled too (per circuit: `bankM`); S1 overshoots; S2 acute junctions / parallel streets; S3 regional
 //! roads ending in town; S4 V turns.
 use magna_urbis_core::urban::{Geography, HeightInterpolation, Layout, LayoutConfig, Point, Shape, Site, Street, Surface, VectorGeography, generate_quarters, wall_audit};
 use serde::Deserialize;
@@ -188,11 +190,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let only = std::env::var("ONLY").ok();
     let planning = std::env::var("SURFACE").as_deref() == Ok("planning");
     let layouts_dir = std::env::var("LAYOUTS").ok().map(std::path::PathBuf::from);
+    let saved_dir = std::env::var("AUDIT_LAYOUTS").ok().map(std::path::PathBuf::from);
     let mut report = vec![];
     let mut findings = serde_json::Map::new();
     println!(
-        "{:<28} {:>6} {:>5} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>8} {:>3} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} | {:>3} {:>7} {:>3} {:>3}",
-        "case", "ms", "audit", "walls", "gates", "ungt", "face", "orph", "dead", "W2", "W3 n/s/p", "W4 l/p/b", "W5", "W6 n/bt", "W7", "W8", "W9 n/m", "W10", "W11", "S1", "S2 a/p", "S3", "S4"
+        "{:<28} {:>6} {:>5} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>8} {:>3} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} {:>5} | {:>3} {:>7} {:>3} {:>3}",
+        "case", "ms", "audit", "walls", "gates", "ungt", "face", "orph", "dead", "W2", "W3 n/s/p", "W4 l/p/b", "W5", "W6 n/bt", "W7", "W8", "W9 n/m", "W10", "W11", "W12", "S1", "S2 a/p", "S3", "S4"
     );
     for c in cases.iter().filter(|c| only.as_ref().is_none_or(|o| c.name.contains(o.as_str()))) {
         let f: Fixture = serde_json::from_slice(&std::fs::read(&c.fixture)?)?;
@@ -210,7 +213,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let surface = Surface { geometry: geography.as_ref(), width: f.width, n: f.n, height, water: &f.water, interpolation };
         let mut best = f64::INFINITY;
         let mut layouts = vec![];
-        for _ in 0..runs {
+        if let Some(dir) = &saved_dir {
+            layouts = serde_json::from_slice(&std::fs::read(dir.join(&c.name).join("layouts.json"))?)?;
+            best = 0.0;
+        }
+        for _ in 0..if saved_dir.is_some() { 0 } else { runs } {
             let t = std::time::Instant::now();
             layouts = generate_quarters(&f.seed, &f.sites, &f.layout_config, surface, &f.roads)?;
             best = best.min(t.elapsed().as_secs_f64() * 1000.0);
@@ -228,16 +235,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let w = audit.counters();
         let budget = audit.budgets.iter().filter_map(|b| b.budget).sum::<usize>();
         println!(
-            "{:<28} {:>6.0} {:>5.1} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>8} {:>3} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} | {:>3} {:>7} {:>3} {:>3}",
+            "{:<28} {:>6.0} {:>5.1} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>8} {:>3} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} {:>5.0} | {:>3} {:>7} {:>3} {:>3}",
             c.name, best, audit_ms, m["walls"], m["gates"], m["ungated"], m["facing"], m["orphans"], m["deadNear"],
             w.w2_ungated, format!("{}/{}/{}", w.w3_no_street, w.w3_stub, w.w3_pocket), format!("{}/{}/{}", w.w4_land_gates, w.w4_plain, budget), w.w5_close_gates,
-            format!("{}/{}", w.w6_pieces, w.w6_built), w.w7_decks, w.w8_uncrossed, format!("{}/{}", w.w9_serving_nothing, w.w9_main_road_ends), w.w10_oblique_gates, w.w11,
+            format!("{}/{}", w.w6_pieces, w.w6_built), w.w7_decks, w.w8_uncrossed, format!("{}/{}", w.w9_serving_nothing, w.w9_main_road_ends), w.w10_oblique_gates, w.w11, w.w12_bank_m,
             w.s1_stubs, format!("{}/{}", w.s2_acute, w.s2_parallel), w.s3_regional_ends, w.s4_vees
         );
         if !m["fort"].is_null() { println!("{:<28} fort {}", "", m["fort"]); }
         findings.insert(c.name.clone(), json!({"summary": w, "audit": audit}));
         report.push(json!({"name": c.name, "ms": best.round(), "auditMs": (audit_ms * 10.0).round() / 10.0, "metrics": m, "audit": w,
-            "walls": audit.shapes.iter().map(|s| json!({"wall": s.wall, "perimeterRatio": s.perimeter_ratio, "areaRatio": s.area_ratio, "bays": s.bays, "necks": s.necks, "sharp": s.sharp})).collect::<Vec<_>>()}));
+            "walls": audit.shapes.iter().map(|s| json!({"wall": s.wall, "perimeterRatio": s.perimeter_ratio, "areaRatio": s.area_ratio, "bays": s.bays, "necks": s.necks, "sharp": s.sharp, "bankM": s.bank_m})).collect::<Vec<_>>()}));
     }
     if let Some(out) = args.get(2) { std::fs::write(out, serde_json::to_string_pretty(&report)?)?; }
     if let Ok(out) = std::env::var("AUDIT_JSON") { std::fs::write(out, serde_json::to_string_pretty(&findings)?)?; }

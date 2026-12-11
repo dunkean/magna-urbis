@@ -1,5 +1,9 @@
 ## Alpha 0.3.18
 
+- Town walls look more like real fortifications: deep narrow bays, pinched necks, thin lobes and sharp re-entrant corners are straightened, except where water or a steep slope justifies them. A thin outlying lobe is left outside as a suburb.
+
+- Walled towns on a river follow each culture's habits: a small town is walled on its main bank with its quays outside, while larger towns cross the river with water gates and chain towers. Walls no longer run down both banks into the town.
+
 - Countryside varies by culture: open strips, closes, bocage, irregular blocks, grids and terraced plots mix by region, with each culture's strip width, boundaries and field orientation.
 
 - Livestock grazing: paddocks around farms, common grazing, summer pastures on high ground and hay meadows, scaled by each culture's farming model (pastoral cultures till little).

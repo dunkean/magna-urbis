@@ -3,7 +3,7 @@
 use crate::urban::{Point, Shape, Surface, composition, geometry as g, par};
 use magna_urbis_geom::difference_many;
 use super::geometry::{Cut, add, area, buffer, closed, dir, dist, pt, turn_at, unit};
-use super::pockets::without_invaginations;
+use super::pockets::{Credibility, credible};
 use super::style::{data, num};
 
 /// A dry bank component must contain founding quarters. If a smoothed circuit
@@ -38,24 +38,36 @@ fn thinned(s: Shape) -> Shape {
     let thin = Shape { outer, holes: s.holes.clone() };
     if thin.outer.len() >= 3 && g::simple(&thin) { thin } else { s }
 }
-pub(in super::super) fn trace_enclosures(shapes: Vec<Shape>, occupied: &[Shape], surface: Surface<'_>) -> Vec<Shape> {
+/// Area (m²) under which a traced ring beside other circuits is scrap.
+const SCRAP: f64 = 5000.0;
+/// The town circuits without scrap rings (under `SCRAP` m² beside a larger circuit): slivers of the
+/// banks left by the trace, not circuits. Dropped once the circuits are decided (the extension
+/// branch counts the traced rings as they come).
+pub(in super::super) fn without_scrap(walls: Vec<Shape>) -> Vec<Shape> {
+    let largest = walls.iter().map(g::area).fold(0.0, f64::max);
+    walls.into_iter().filter(|s| { let a = g::area(s); a >= SCRAP || a >= largest }).collect()
+}
+/// The founding circuits on their occupied banks, made credible (`pockets::credible`) by the rules of
+/// their style (`Credibility::of`).
+pub(in super::super) fn trace_enclosures(shapes: Vec<Shape>, occupied: &[Shape], surface: Surface<'_>, rules: Credibility) -> Vec<Shape> {
     // Bank clipping is independent for each candidate ring. Keep both source
     // and clipped bank order when merging the repaired contours.
     let traced = par::map(&shapes, |_, shape| {
         occupied_banks(shape, occupied, surface)
             .into_iter()
-            .map(|bank| without_invaginations(&thinned(bank), surface))
+            .map(|bank| credible(&thinned(bank), surface, rules))
             .collect::<Vec<_>>()
     }).into_iter().flatten().collect::<Vec<_>>();
     #[cfg(test)]
     TRACE_PAIRS.with(|pairs| {
-        if let Some(pairs) = &mut *pairs.borrow_mut() { pairs.push((shapes, traced.clone())); }
+        if let Some(pairs) = &mut *pairs.borrow_mut() { pairs.push((shapes, traced.clone(), rules)); }
     });
     traced
 }
 #[cfg(test)]
 thread_local! {
-    pub(super) static TRACE_PAIRS: std::cell::RefCell<Option<Vec<(Vec<Shape>, Vec<Shape>)>>> = const { std::cell::RefCell::new(None) };
+    /// Each traced call: the candidate rings, the traced rings and the credibility rules they obey.
+    pub(super) static TRACE_PAIRS: std::cell::RefCell<Option<Vec<(Vec<Shape>, Vec<Shape>, Credibility)>>> = const { std::cell::RefCell::new(None) };
     pub(super) static CONTOUR_PAIRS: std::cell::RefCell<Option<Vec<(Shape, Shape, usize)>>> = const { std::cell::RefCell::new(None) };
 }
 

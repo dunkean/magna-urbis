@@ -892,7 +892,9 @@ pub(in super::super) fn decide_with_gates(wall: &Shape, streets: &mut Vec<Street
     // A water passage already serves its channel before the gatehouses are built.
     let banks = composition::water_gates(&e.path, surface);
     let passages: Vec<_> = water_passages(&banks).collect();
-    close_crossings_at(streets, std::slice::from_ref(&e), true, surface, &passages, |_| c.gates.is_some());
+    let circuit = std::slice::from_ref(&e);
+    let walls = super::wall_index::WallIndex::new(circuit, streets);
+    close_crossings_at(streets, &walls, circuit, true, surface, &passages, |_| c.gates.is_some());
     served("after the other crossings close", &ring, &kept, streets);
     (Shape { outer: ring, holes: wall.holes.clone() }, kept, shut)
 }

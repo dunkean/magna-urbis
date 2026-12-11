@@ -25,7 +25,7 @@ pub(super) struct Curtains {
     /// Obstacle edges on a `KEEP_CELL` grid: (a, b, curtain clearance), the
     /// clearance being 0 for a reserve boundary edge (it takes the half road).
     edges: Vec<(Point, Point, f64)>,
-    grid: BTreeMap<Key, Vec<usize>>,
+    grid: crate::urban::fortification::CellMap<Vec<usize>>,
     /// Outer lean-tos: a lane ending beside one serves it, it is no open edge.
     lean: Vec<Shape>,
     /// Inner lane line of each circuit (`walls[i]`), and the gate passages.
@@ -151,7 +151,7 @@ impl Curtains {
                 )
             })
             .collect();
-        let mut grid: BTreeMap<Key, Vec<usize>> = BTreeMap::new();
+        let mut grid: crate::urban::fortification::CellMap<Vec<usize>> = Default::default();
         for (i, &(a, b, _)) in edges.iter().enumerate() {
             let steps = (distance(a, b) / KEEP_CELL).ceil().max(1.0) as usize;
             for k in 0..=steps {
@@ -197,16 +197,19 @@ impl Curtains {
             (0..r.len()).any(|k| crate::urban::geometry::distance(p, r[k], r[(k + 1) % r.len()]).0 < reach)
         })
     }
+    /// The obstacle edges of the cells within `rings` of the cell of `p`, once each, in index order.
     fn near_edges(&self, p: Point, rings: i64) -> impl Iterator<Item = &(Point, Point, f64)> {
         let (cx, cy) = cell(p);
-        let mut seen = BTreeSet::new();
+        let mut seen = Vec::new();
         for dx in -rings..=rings {
             for dy in -rings..=rings {
                 if let Some(v) = self.grid.get(&(cx + dx, cy + dy)) {
-                    seen.extend(v.iter().copied());
+                    seen.extend_from_slice(v);
                 }
             }
         }
+        seen.sort_unstable();
+        seen.dedup();
         seen.into_iter().map(|i| &self.edges[i])
     }
     /// A road centre point whose half ribbon `hw` keeps off every curtain

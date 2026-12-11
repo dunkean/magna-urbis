@@ -1,10 +1,11 @@
 //! Match gates to street crossings and guard new main gates.
 
-use crate::urban::{Enclosure, Gatehouse, Point, Shape, Street, Surface, composition, geometry as g};
+use crate::urban::{Enclosure, Gatehouse, Point, Shape, Street, Surface, geometry as g};
 use super::gate_budget::GATE_GAP;
 use super::gate_works::gate_params;
 use super::geometry::{Cut, V, add, cross, dir, dist, dot, normals, quad, ribbon_half};
 use super::style::styled;
+use super::wall_index::tol;
 
 /// Invariant (a main road enters through a gatehouse): a land gate whose
 /// street is a main street (rank 0–1) or a regional road, and which no
@@ -119,12 +120,12 @@ pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &C
 
 /// Invariant (a curtain is crossed by a street only at a gate): the gates
 /// are the real crossings of `streets` with the curtain, plus the water
-/// gates (their passage ends) and the ends of regional accesses; a point where
+/// gates (their passage ends) and the ends of regional accesses (`crossings`: the real crossings of
+/// `streets`, `WallIndex::crossings`); a point where
 /// the curtain only touches a bank is no gate (it would cut the river wall). A gate no street crosses any more closes, a
 /// crossing without a gate opens a plain one. Returns the old gate index ->
 /// new index map (for the gatehouses).
-pub(super) fn reconcile_gates(e: &mut Enclosure, streets: &[Street], fixed: bool) -> Vec<Option<usize>> {
-    let crossings = composition::gates(&e.path, streets);
+pub(super) fn reconcile_gates(e: &mut Enclosure, crossings: Vec<Point>, streets: &[Street], fixed: bool) -> Vec<Option<usize>> {
     let water_ends: Vec<Point> = e
         .gatehouses
         .iter()
@@ -144,7 +145,7 @@ pub(super) fn reconcile_gates(e: &mut Enclosure, streets: &[Street], fixed: bool
         let access = streets.iter().filter(|s| matches!(s.role.as_str(), "regional" | "approach"))
             .any(|s| s.path.first().into_iter().chain(s.path.last()).any(|&p|
                 dist(p,q)<s.widths.iter().copied().fold(0.0,f64::max)*0.5+2.0));
-        if crossings.iter().any(|&c| dist(c, q) < 2.0) || referenced.contains(&i) || bank(q) || access {
+        if crossings.iter().any(|&c| dist(c, q) < tol::GATE_LINE) || referenced.contains(&i) || bank(q) || access {
             remap[i] = Some(gates.len());
             gates.push(q);
         } else if std::env::var("URBAN_PROFILE").is_ok() {

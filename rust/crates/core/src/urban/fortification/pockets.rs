@@ -1,11 +1,13 @@
-//! Bridge re-entrant bays and folds while retaining the occupied banks.
+//! A credible curtain (docs/WALLS_ROADS_PLAN.md §3b): bridge re-entrant bays and folds, close pinched
+//! bays, cut thin lobes at their neck, open sharp re-entrant corners and straighten zigzags, while
+//! retaining the occupied banks and every chord over water, too steep ground or off the site.
 
 #[cfg(test)]
 use magna_urbis_geom::simple_around;
 
-use crate::urban::{Point, Shape, Surface, geometry as g, par};
-use super::geometry::{V, area, cross, dir, dist};
-use super::style::{data, num};
+use crate::urban::{Point, Shape, Surface, geometry as g, par, routing};
+use super::geometry::{V, area, cross, dir, dist, dot, pt};
+use super::style::{data, num, regularity, styled};
 
 #[derive(Clone, Copy)]
 pub(super) struct PocketLimits {
@@ -51,22 +53,24 @@ impl Pocket {
         chain
     }
     fn bridge(&self, shape: &Shape) -> Shape {
-        let r = &shape.outer;
-        let count = (self.end + r.len() - self.start) % r.len();
-        let mut outer = vec![];
-        for i in 0..r.len() {
-            let k = (i + r.len() - self.start) % r.len();
-            if k > 0 && k <= count { continue; }
-            outer.push(r[i]);
-            if i == self.start {
-                if dist(r[i], self.a) > 1e-7 { outer.push(self.a); }
-                outer.push(self.b);
-            }
-        }
-        outer.dedup_by(|a, b| dist(*a, *b) < 1e-7);
-        if outer.len() > 1 && dist(outer[0], *outer.last().unwrap()) < 1e-7 { outer.pop(); }
-        Shape { outer, holes: shape.holes.clone() }
+        Shape { outer: spliced(&shape.outer, self.start, self.end, &[self.a, self.b]), holes: shape.holes.clone() }
     }
+}
+/// `r` with its vertices after `start` up to `end` (cyclically) replaced by `via`, in place: the
+/// ring keeps its first vertex unless that one is replaced.
+fn spliced(r: &[Point], start: usize, end: usize, via: &[Point]) -> Vec<Point> {
+    let n = r.len();
+    let count = (end + n - start) % n;
+    let mut outer = Vec::with_capacity(n + via.len());
+    for i in 0..n {
+        let k = (i + n - start) % n;
+        if k > 0 && k <= count { continue; }
+        outer.push(r[i]);
+        if i == start { outer.extend_from_slice(via); }
+    }
+    outer.dedup_by(|a, b| dist(*a, *b) < 1e-7);
+    if outer.len() > 1 && dist(outer[0], *outer.last().unwrap()) < 1e-7 { outer.pop(); }
+    outer
 }
 /// Sides of a simple ring, by exact coordinates: a bridged ring is simple when
 /// its new sides are (`simple_around`), which is linear instead of quadratic.
@@ -419,13 +423,6 @@ fn candidates(
     }
     (repairs, rows)
 }
-/// Keep the founding trace except at a deep re-entrant bay or narrow fold.
-/// Each round repairs the shortest valid pocket: candidates are sorted by
-/// length (stable, discovery order on ties) and only validated in that order,
-/// up to the first that passes.
-pub(in super::super) fn without_invaginations(shape: &Shape, surface: Surface<'_>) -> Shape {
-    fill_pockets(shape, PocketLimits::read(), f64::INFINITY, &|chain| dry_pocket(chain, surface))
-}
 /// Re-entrant bends (deeper than a sixth of their chord, chord under 400 m)
 /// of a joined circuit are cut by straight runs: two circuits made one go
 /// straight across where each used to turn in, never across water.
@@ -507,10 +504,486 @@ fn fill_pockets_inner(shape: &Shape, limits: PocketLimits, max_span: f64, fits: 
     }
 }
 
+/// The rules of a credible curtain at one strictness (`fortifications.json` `credibility`): what an
+/// architect closes (deep narrow bays, pinched bays), cuts (thin lobes, left outside as faubourgs),
+/// opens (re-entrant corners too sharp to flank) and straightens (zigzags shorter than the tower
+/// spacing). At the table's default regularity the pocket limits are `invaginations`.
+#[derive(Clone, Copy)]
+pub(in super::super) struct Credibility {
+    pockets: PocketLimits,
+    /// A neck: two curtain points under `neck_gap` m apart, more than `neck_ratio` times that apart
+    /// along the curtain.
+    neck_gap: f64,
+    neck_ratio: f64,
+    /// The largest share of the circuit a lobe cut off at its neck may hold.
+    lobe_share: f64,
+    /// Re-entrant corners turning more than this (rad) over `sharp_arm` m on each side are opened.
+    sharp_turn: f64,
+    sharp_arm: f64,
+    /// A zigzag: four or more alternate turns (three are a notch, left to the pocket rules) of `zig_turn` (rad) or more, each under `spacing` m
+    /// from the last, straightened within a quarter of `spacing`.
+    zig_turn: f64,
+    spacing: f64,
+    /// The steepest grade a new run of curtain may climb.
+    grade: f64,
+}
+
+impl Credibility {
+    /// The rules at the table's default regularity.
+    #[cfg(test)]
+    pub(in super::super) fn read() -> Self {
+        Self::at(num(&data()["credibility"], "regularity", 0.5), None)
+    }
+    /// The rules of a circuit in style `style` (empty: unknown) of `culture`: its regularity and its
+    /// tower spacing.
+    pub(in super::super) fn of(style: &str, culture: &str) -> Self {
+        let spacing = (!style.is_empty()).then(|| styled(style, culture, 0).tower_spacing).flatten();
+        Self::at(regularity(style, culture), spacing.map(|s| s[0].min(s[1])))
+    }
+    /// Every half step of regularity above the default divides the tolerances by `tolerance`: the
+    /// depth a bay may reach, the run a zigzag may keep; necks and sharp corners by its square root. Below
+    /// the default the rules stay the default's.
+    fn at(regularity: f64, spacing: Option<f64>) -> Self {
+        let v = &data()["credibility"];
+        // An organic town is no laxer than the default: the default limits are W11's, what no architect builds.
+        let f = num(v, "tolerance", 2.0).powf(2.0 * (num(v, "regularity", 0.5) - regularity.clamp(0.0, 1.0))).min(1.0);
+        let base = PocketLimits::read();
+        Self {
+            pockets: PocketLimits { depth_span: base.depth_span * f, min_depth: base.min_depth * f, ..base },
+            neck_gap: num(v, "neckGapM", 40.0) / f.sqrt(),
+            neck_ratio: num(v, "neckRatio", 4.0),
+            lobe_share: num(v, "lobeShare", 0.25),
+            sharp_turn: (num(v, "sharpTurnDeg", 90.0) * f.sqrt()).min(179.0).to_radians(),
+            sharp_arm: num(v, "sharpArmM", 10.0),
+            zig_turn: num(v, "zigTurnDeg", 20.0).to_radians(),
+            spacing: spacing.filter(|s| *s > 0.0).unwrap_or_else(|| num(v, "zigzagM", 40.0)) / f,
+            grade: num(&data()["trace"], "maxGrade", 0.9),
+        }
+    }
+}
+
+/// What a repair does to the land of the circuit.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Adds the land between the chain and its mouth (a bay, a sharp corner).
+    Close,
+    /// Gives a lobe back across its neck.
+    Cut,
+    /// Replaces a zigzag by straighter runs.
+    Straighten,
+}
+/// The ring's vertices after `start` up to `end` replaced by `via`.
+struct Repair {
+    start: usize,
+    end: usize,
+    via: Vec<Point>,
+    kind: Kind,
+}
+
+/// The natural defence `credible` keeps (W11's justification): across the mouth of `chain` (from one
+/// end of the mouth to the other, either way round) no curtain stands (water, too steep, off the site),
+/// a bay holds water, or a lobe is no thin lobe (more than `lobeShare` of the circuit's `whole` area).
+pub(super) fn kept_by_nature(chain: &[Point], lobe: bool, whole: f64, surface: Surface<'_>) -> bool {
+    let v = &data()["credibility"];
+    let (a, b) = (chain[0], chain[chain.len() - 1]);
+    !standing(a, b, surface, num(&data()["trace"], "maxGrade", 0.9))
+        || if lobe { g::signed(chain).abs() > num(v, "lobeShare", 0.25) * whole } else { !dry_pocket(chain, surface) }
+}
+
+/// A new run of curtain from `a` to `b` stands on the site, on dry ground no steeper than `grade`.
+fn standing(a: Point, b: Point, surface: Surface<'_>, grade: f64) -> bool {
+    let on_site = |p: Point| (0.0..=surface.width).contains(&p.x) && (0.0..=surface.width).contains(&p.y);
+    on_site(a) && on_site(b) && routing::segment_clear(surface, a, b, grade)
+}
+
+/// The curtain as an architect would build it on `shape`: `fill_pockets` and the repairs of
+/// `repaired`, in turn, until neither changes it (so `credible` of its own result is that result).
+/// A chord over water (`dry_pocket`), over ground steeper than the wall stands on or off the site is
+/// never drawn: the curtain keeps following the natural defence there.
+pub(in super::super) fn credible(shape: &Shape, surface: Surface<'_>, rules: Credibility) -> Shape {
+    const PASSES: usize = 8;
+    const ROUNDS: usize = 64;
+    let bay = |chain: &[Point]| standing(chain[0], chain[chain.len() - 1], surface, rules.grade) && dry_pocket(chain, surface);
+    // A ring left by an overlay may carry sides of a few micrometres or needles that read as touching
+    // sides: they go (vertices under a centimetre apart are one) before the ring is judged.
+    let cleaned = (!g::simple(shape)).then(|| {
+        let mut ring: Vec<Point> = vec![];
+        for &p in &shape.outer {
+            if ring.last().is_none_or(|&q| dist(q, p) >= 0.01) { ring.push(p); }
+        }
+        while ring.len() > 3 && dist(ring[0], ring[ring.len() - 1]) < 0.01 { ring.pop(); }
+        g::normalized(Shape { outer: g::unneedled(&ring, 1e-6), holes: shape.holes.clone() })
+    });
+    let shape = cleaned.as_ref().unwrap_or(shape);
+    let mut trace = fill_pockets(shape, rules.pockets, f64::INFINITY, &bay);
+    if !g::simple(&trace) { return trace; }
+    // The test of a repair's land, by its exact chain and new runs (it reads nothing else).
+    let mut tested: std::collections::HashMap<Vec<u64>, bool> = Default::default();
+    for _ in 0..PASSES {
+        let mut moved = false;
+        for _ in 0..ROUNDS {
+            let Some(next) = repaired(&trace, surface, &rules, &bay, &mut tested) else { break };
+            trace = next;
+            moved = true;
+        }
+        if !moved { break; }
+        let filled = fill_pockets(&trace, rules.pockets, f64::INFINITY, &bay);
+        if filled == trace { break; }
+        trace = filled;
+    }
+    trace
+}
+
+/// The first valid repair of `trace`: necks (the largest bay or lobe first), then sharp re-entrant
+/// corners (the sharpest first), then zigzags. A repair is valid when the ring stays simple and the
+/// land moves the right way: a closed bay is dry and its mouth stands; a lobe is cut by a standing
+/// chord and holds at most `lobe_share` of the circuit; a straightened run stands.
+fn repaired(trace: &Shape, surface: Surface<'_>, rules: &Credibility, bay: &dyn Fn(&[Point]) -> bool, tested: &mut std::collections::HashMap<Vec<u64>, bool>) -> Option<Shape> {
+    const TRIES: usize = 48;
+    let r = &trace.outer;
+    let n = r.len();
+    // The repairs read the ring counter-clockwise (as `g::normalized` leaves it), like the pockets.
+    if n < 4 || g::signed(r) <= 0.0 { return None; }
+    let whole = g::area(trace);
+    let base = sides(r);
+    let bits = |q: &Point| [q.x.to_bits(), q.y.to_bits()];
+    let candidates = neck_repairs(r, whole, rules).into_iter().take(TRIES)
+        .chain(sharp_repairs(r, rules).into_iter().take(TRIES))
+        .chain(zigzag_repairs(r, rules).into_iter().take(TRIES));
+    for rep in candidates {
+        let count = (rep.end + n - rep.start) % n;
+        if count == 0 || (rep.kind != Kind::Straighten && rep.via.len() != 2) { continue; }
+        let o = spliced(r, rep.start, rep.end, &rep.via);
+        if o.len() < 3 { continue; }
+        let fresh: Vec<usize> = (0..o.len()).filter(|&i| !base.contains(&side_key(o[i], o[(i + 1) % o.len()]))).collect();
+        if g::touching_side(&o, &fresh).is_err() { continue; }
+        let next = Shape { outer: o, holes: trace.holes.clone() };
+        let change = g::area(&next) - whole;
+        let shaped = match rep.kind {
+            Kind::Close => change > 1e-6,
+            Kind::Cut => change < -1e-6 && -change <= rules.lobe_share * whole,
+            Kind::Straighten => true,
+        };
+        if !shaped { continue; }
+        // The old run and the new one, from one kept vertex to the other.
+        let ends = (r[rep.start], r[(rep.end + 1) % n]);
+        let old: Vec<Point> = std::iter::once(ends.0).chain((1..=count).map(|k| r[(rep.start + k) % n])).chain(std::iter::once(ends.1)).collect();
+        let new: Vec<Point> = std::iter::once(ends.0).chain(rep.via.iter().copied()).chain(std::iter::once(ends.1)).collect();
+        let mut key: Vec<u64> = old.iter().chain(&new).flat_map(bits).collect();
+        key.push(rep.kind as u64);
+        let ok = *tested.entry(key).or_insert_with(|| match rep.kind {
+            // The pocket's own chain: from one end of its mouth to the other.
+            Kind::Close => bay(&std::iter::once(rep.via[0]).chain(old[1..old.len() - 1].iter().copied()).chain(std::iter::once(rep.via[1])).collect::<Vec<_>>()),
+            Kind::Cut => standing(rep.via[0], rep.via[1], surface, rules.grade),
+            Kind::Straighten => new.windows(2).all(|w| standing(w[0], w[1], surface, rules.grade)),
+        });
+        if ok { return Some(next); }
+    }
+    None
+}
+
+/// Curtain samples (m) for the neck search, and the gap (m) between the ends of two necks that are one.
+const NECK_STEP: f64 = 4.0;
+const NECK_SAME: f64 = 30.0;
+
+/// A neck of a ring: points `a` on side `start` and `b` on side `end`, the shorter way along the ring
+/// running forward from `a` (`from` m along the ring from its first vertex) to `b`, `along` m.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Neck {
+    pub start: usize,
+    pub end: usize,
+    pub a: Point,
+    pub b: Point,
+    pub from: f64,
+    pub along: f64,
+}
+
+/// Every pair of points of the ring `r` (resampled every `NECK_STEP` m) under `gap` m apart and more
+/// than `ratio` times that apart along the ring: the measure of W11's necks, shared with the repair.
+pub(super) fn necks(r: &[Point], gap: f64, ratio: f64) -> Vec<Neck> {
+    let n = r.len();
+    let mut samples: Vec<(Point, usize, f64)> = vec![];
+    let mut s = 0.0;
+    for k in 0..n {
+        let (a, b) = (r[k], r[(k + 1) % n]);
+        let len = dist(a, b);
+        let steps = (len / NECK_STEP).ceil().max(1.0) as usize;
+        for m in 0..steps {
+            let t = m as f64 / steps as f64;
+            samples.push((pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t), k, s + len * t));
+        }
+        s += len;
+    }
+    let perimeter = s;
+    if !(gap > 0.0) || !perimeter.is_finite() { return vec![]; }
+    let key = |p: Point| ((p.x / gap).floor() as i64, (p.y / gap).floor() as i64);
+    let mut cells: std::collections::HashMap<(i64, i64), Vec<usize>> = Default::default();
+    for (i, &(p, _, _)) in samples.iter().enumerate() {
+        cells.entry(key(p)).or_default().push(i);
+    }
+    let mut out = vec![];
+    for (i, &(p, kp, sp)) in samples.iter().enumerate() {
+        let (cx, cy) = key(p);
+        for x in cx - 1..=cx + 1 {
+            for y in cy - 1..=cy + 1 {
+                for &j in cells.get(&(x, y)).into_iter().flatten() {
+                    let (q, kq, sq) = samples[j];
+                    let d = dist(p, q);
+                    let forward = (sq - sp).rem_euclid(perimeter);
+                    let along = forward.min(perimeter - forward);
+                    if j <= i || d >= gap || along <= ratio * d { continue; }
+                    out.push(if forward <= perimeter * 0.5 {
+                        Neck { start: kp, end: kq, a: p, b: q, from: sp, along }
+                    } else {
+                        Neck { start: kq, end: kp, a: q, b: p, from: sq, along }
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Close a pinched bay at its neck, or cut a thin lobe there (its land stays outside the circuit, a
+/// faubourg, and holds at most `lobe_share` of the circuit's `whole` area): the largest first, by the
+/// signed area of the chain closed by its neck, one per pinch (ends within `NECK_SAME` m). A lobe is
+/// cut whole at its root or not at all: a neck inside a larger lobe (its stretch of curtain within the
+/// lobe's) is never cut, even when the lobe holds too much of the circuit to be cut itself.
+fn neck_repairs(r: &[Point], whole: f64, rules: &Credibility) -> Vec<Repair> {
+    let n = r.len();
+    let mut prefix = vec![0.0; 2 * n + 1];
+    for k in 0..2 * n {
+        let (p, q) = (r[k % n], r[(k + 1) % n]);
+        prefix[k + 1] = prefix[k] + (p.x * q.y - q.x * p.y);
+    }
+    let perimeter: f64 = (0..n).map(|k| dist(r[k], r[(k + 1) % n])).sum();
+    let turn = |p: Point, q: Point| p.x * q.y - q.x * p.y;
+    let mut found: Vec<(f64, Neck, Kind)> = necks(r, rules.neck_gap, rules.neck_ratio).into_iter().filter_map(|k| {
+        let span = (k.end + n - k.start) % n;
+        if span == 0 { return None; }
+        let (first, last) = (k.start + 1, k.start + span);
+        let signed = 0.5 * (prefix[last] - prefix[first] + turn(k.a, r[first % n]) + turn(r[last % n], k.b) + turn(k.b, k.a));
+        Some(if signed < 0.0 { (-signed, k, Kind::Close) } else { (signed, k, Kind::Cut) })
+    }).collect();
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    // The outermost lobes seen so far, largest first.
+    let mut lobes: Vec<Neck> = vec![];
+    let within = |outer: &Neck, k: &Neck| (k.from - outer.from).rem_euclid(perimeter) + k.along <= outer.along + 1e-6;
+    found.retain(|(area, k, kind)| {
+        if *kind == Kind::Close { return true; }
+        if lobes.iter().any(|o| within(o, k)) { return false; }
+        lobes.push(*k);
+        *area <= rules.lobe_share * whole
+    });
+    let mut kept: Vec<Neck> = vec![];
+    found.into_iter().filter_map(|(_, k, kind)| {
+        if kept.iter().any(|o| dist(o.a, k.a) < NECK_SAME && dist(o.b, k.b) < NECK_SAME) { return None; }
+        kept.push(k);
+        Some(Repair { start: k.start, end: k.end, via: vec![k.a, k.b], kind })
+    }).collect()
+}
+
+/// The point `len` m along the ring from vertex `k`, forwards or backwards, and the side it lies on.
+fn walked(r: &[Point], k: usize, len: f64, forward: bool) -> (Point, usize) {
+    let n = r.len();
+    let (mut i, mut left) = (k, len);
+    for _ in 0..n {
+        let (j, side) = if forward { ((i + 1) % n, i) } else { ((i + n - 1) % n, (i + n - 1) % n) };
+        let d = dist(r[i], r[j]);
+        if d >= left {
+            let t = left / d.max(1e-12);
+            return (pt(r[i].x + (r[j].x - r[i].x) * t, r[i].y + (r[j].y - r[i].y) * t), side);
+        }
+        left -= d;
+        i = j;
+    }
+    (r[i], if forward { i } else { (i + n - 1) % n })
+}
+
+/// Signed turn (rad) at vertex `i` of a ring: positive to the left (a salient of a counter-clockwise ring).
+fn signed_turn(r: &[Point], i: usize) -> f64 {
+    let n = r.len();
+    let (u, v) = (dir(r[(i + n - 1) % n], r[i]), dir(r[i], r[(i + 1) % n]));
+    cross(u, v).atan2(dot(u, v))
+}
+
+/// Open a re-entrant corner turning more than `sharp_turn` over `sharp_arm` m on each side (as W11
+/// measures it): its point is cut off by a mouth at least `sharp_arm` wide, so each new corner turns
+/// about half as much, and deep enough to be a pocket (its point at least the pockets' `min_depth`
+/// from the mouth). A corner is concave between the ends of its mouth: a narrow notch (a salient
+/// within the arms) or a shallow one is a pocket, kept or bridged by the pocket rules. The sharpest first.
+fn sharp_repairs(r: &[Point], rules: &Credibility) -> Vec<Repair> {
+    let n = r.len();
+    let mut found: Vec<(f64, usize)> = (0..n).filter_map(|k| {
+        let (q1, _) = walked(r, k, rules.sharp_arm, false);
+        let (q2, _) = walked(r, k, rules.sharp_arm, true);
+        let (u, v) = (dir(q1, r[k]), dir(r[k], q2));
+        let turn = -cross(u, v).atan2(dot(u, v));
+        (turn > rules.sharp_turn + 1e-3).then_some((turn, k))
+    }).collect();
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    found.into_iter().filter_map(|(turn, k)| {
+        let depth = rules.pockets.min_depth;
+        let wide = rules.sharp_arm / (2.0 * ((std::f64::consts::PI - turn) * 0.5).sin()).max(1e-9);
+        let arm = wide.max(depth / (turn * 0.5).sin().max(1e-9)).clamp(rules.sharp_arm, 6.0 * rules.sharp_arm);
+        let ((a, start), (b, end)) = (walked(r, k, arm, false), walked(r, k, arm, true));
+        let chain = 1..=(end + n - start) % n;
+        let concave = chain.clone().all(|i| signed_turn(r, (start + i) % n) <= 1e-9);
+        let deep = chain.into_iter().any(|i| g::distance(r[(start + i) % n], a, b).0 >= depth - 1e-6);
+        (concave && deep).then(|| Repair { start, end, via: vec![a, b], kind: Kind::Close })
+    }).collect()
+}
+
+/// Straighten every zigzag: a run of four or more vertices turning alternately by `zig_turn` or more,
+/// each under `spacing` m from the last, simplified within a quarter of `spacing` between its neighbours.
+fn zigzag_repairs(r: &[Point], rules: &Credibility) -> Vec<Repair> {
+    let n = r.len();
+    let turns: Vec<f64> = (0..n).map(|i| signed_turn(r, i)).collect();
+    let zig = |i: usize| turns[i].abs() >= rules.zig_turn;
+    let linked = |i: usize| {
+        let j = (i + n - 1) % n;
+        zig(i) && zig(j) && turns[i] * turns[j] < 0.0 && dist(r[j], r[i]) < rules.spacing
+    };
+    if (0..n).all(|i| linked(i)) { return vec![]; }
+    (0..n).filter(|&s| zig(s) && !linked(s)).filter_map(|s| {
+        let mut m = 1;
+        while m + 2 < n && linked((s + m) % n) { m += 1; }
+        if m < 4 { return None; }
+        let before = (s + n - 1) % n;
+        let chain: Vec<Point> = (0..m + 2).map(|k| r[(before + k) % n]).collect();
+        let kept = g::simplify(&chain, rules.spacing * 0.25, |_| false);
+        (kept.len() < chain.len()).then(|| Repair { start: before, end: (s + m - 1) % n, via: kept[1..kept.len() - 1].to_vec(), kind: Kind::Straighten })
+    }).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::urban::fortification::geometry::pt;
+    use crate::urban::fortification::test_fixtures::{N, surface};
+
+    fn ring(points: &[(f64, f64)]) -> Shape {
+        g::normalized(Shape { outer: points.iter().map(|&(x, y)| pt(x, y)).collect(), holes: vec![] })
+    }
+    /// One rule of `credible` alone, at the default regularity.
+    fn only(rule: &str) -> Credibility {
+        let all = Credibility::read();
+        let none = Credibility {
+            // No pocket is ever deep enough for its mouth; the sharp corners keep their depth.
+            pockets: PocketLimits { depth_span: f64::INFINITY, fold_gap: 0.0, ..all.pockets },
+            neck_gap: 0.0,
+            sharp_turn: 4.0,
+            zig_turn: f64::INFINITY,
+            ..all
+        };
+        match rule {
+            "neck" => Credibility { neck_gap: all.neck_gap, ..none },
+            "sharp" => Credibility { sharp_turn: all.sharp_turn, ..none },
+            "zigzag" => Credibility { zig_turn: all.zig_turn, ..none },
+            _ => all,
+        }
+    }
+    const SQUARE: f64 = 160_000.0;
+    /// A 400 m square with a keyhole bay (20 m neck, chamber 120 × 120 m) in its north front.
+    fn keyhole() -> Shape {
+        ring(&[(400.0, 400.0), (800.0, 400.0), (800.0, 800.0), (610.0, 800.0), (610.0, 760.0), (660.0, 760.0), (660.0, 640.0),
+            (540.0, 640.0), (540.0, 760.0), (590.0, 760.0), (590.0, 800.0), (400.0, 800.0)])
+    }
+
+    #[test]
+    fn credible_closes_a_deep_narrow_bay_by_its_chord_and_strictness_follows_regularity() {
+        let (height, water) = (vec![10.0; N * N], vec![0; N * N]);
+        let s = surface(&height, &water);
+        let notch = |depth: f64| ring(&[(400.0, 400.0), (800.0, 400.0), (800.0, 800.0), (650.0, 800.0), (650.0, 800.0 - depth),
+            (550.0, 800.0 - depth), (550.0, 800.0), (400.0, 800.0)]);
+        assert!((g::area(&credible(&notch(160.0), s, Credibility::read())) - SQUARE).abs() < 1e-6);
+        // Depth / mouth 0.3: kept at the default (0.4), closed by a planned town (0.2), kept by an organic one.
+        let shallow = notch(30.0);
+        assert_eq!(credible(&shallow, s, Credibility::read()), shallow);
+        assert_eq!(credible(&shallow, s, Credibility::at(0.0, None)), shallow);
+        assert!((g::area(&credible(&shallow, s, Credibility::at(1.0, None))) - SQUARE).abs() < 1e-6);
+    }
+
+    #[test]
+    fn credible_closes_a_pinched_bay_at_its_neck() {
+        let (height, water) = (vec![10.0; N * N], vec![0; N * N]);
+        let s = surface(&height, &water);
+        let out = credible(&keyhole(), s, only("neck"));
+        assert!(g::simple(&out));
+        assert!((g::area(&out) - SQUARE).abs() < 1.0, "{}", g::area(&out));
+    }
+
+    #[test]
+    fn credible_cuts_a_thin_lobe_at_its_neck_and_leaves_its_land_outside() {
+        let (height, water) = (vec![10.0; N * N], vec![0; N * N]);
+        let s = surface(&height, &water);
+        let finger = ring(&[(400.0, 400.0), (800.0, 400.0), (800.0, 580.0), (1000.0, 580.0), (1000.0, 610.0), (800.0, 610.0),
+            (800.0, 800.0), (400.0, 800.0)]);
+        let out = credible(&finger, s, only("neck"));
+        assert!((g::area(&out) - SQUARE).abs() < 1.0, "{}", g::area(&out));
+        assert!(out.outer.iter().all(|p| p.x <= 800.0 + 1e-6));
+        // A lobe holding more than `lobe_share` of the circuit stays.
+        assert_eq!(credible(&finger, s, Credibility { lobe_share: 0.01, ..only("neck") }), finger);
+    }
+
+    #[test]
+    fn credible_opens_a_sharp_re_entrant_corner() {
+        let (height, water) = (vec![10.0; N * N], vec![0; N * N]);
+        let s = surface(&height, &water);
+        // A V notch in the south front: its apex turns about 143°.
+        let v = ring(&[(400.0, 400.0), (580.0, 400.0), (600.0, 460.0), (620.0, 400.0), (800.0, 400.0), (800.0, 800.0), (400.0, 800.0)]);
+        let rules = only("sharp");
+        let out = credible(&v, s, rules);
+        assert!(g::simple(&out));
+        assert!(g::area(&out) > g::area(&v));
+        assert!(!out.outer.contains(&pt(600.0, 460.0)));
+        assert!(sharp_repairs(&out.outer, &rules).is_empty());
+    }
+
+    #[test]
+    fn credible_straightens_a_zigzag_shorter_than_the_tower_spacing() {
+        let (height, water) = (vec![10.0; N * N], vec![0; N * N]);
+        let s = surface(&height, &water);
+        let saw = ring(&[(400.0, 400.0), (800.0, 400.0), (800.0, 800.0), (650.0, 800.0), (640.0, 806.0), (630.0, 800.0),
+            (620.0, 806.0), (610.0, 800.0), (400.0, 800.0)]);
+        let out = credible(&saw, s, only("zigzag"));
+        assert!((g::area(&out) - SQUARE).abs() < 1e-6);
+        assert!(out.outer.iter().all(|p| p.y <= 800.0));
+    }
+
+    #[test]
+    fn credible_keeps_bays_over_water_or_steep_ground() {
+        let flat = vec![10.0; N * N];
+        // The keyhole's chamber holds a pond: the bay is a natural defence.
+        let cell = 2048.0 / N as f64;
+        let mut pond = vec![0u8; N * N];
+        for y in 0..N {
+            for x in 0..N {
+                let (cx, cy) = ((x as f64 + 0.5) * cell, (y as f64 + 0.5) * cell);
+                if (560.0..640.0).contains(&cx) && (660.0..740.0).contains(&cy) { pond[y * N + x] = 1; }
+            }
+        }
+        assert_eq!(credible(&keyhole(), surface(&flat, &pond), Credibility::read()), keyhole());
+        // Ground rising 2 m per metre eastward: no chord across the neck stands on it.
+        let steep: Vec<f32> = (0..N * N).map(|i| ((i % N) as f64 * cell * 2.0) as f32).collect();
+        assert_eq!(credible(&keyhole(), surface(&steep, &vec![0; N * N]), Credibility::read()), keyhole());
+    }
+
+    #[test]
+    fn credible_is_idempotent() {
+        let (height, water) = (vec![10.0; N * N], vec![0; N * N]);
+        let s = surface(&height, &water);
+        // Every defect at once: a V notch, a finger, a keyhole bay and a sawtooth.
+        let messy = ring(&[(400.0, 400.0), (580.0, 400.0), (600.0, 460.0), (620.0, 400.0), (800.0, 400.0),
+            (800.0, 580.0), (1000.0, 580.0), (1000.0, 610.0), (800.0, 610.0), (800.0, 800.0),
+            (610.0, 800.0), (610.0, 760.0), (660.0, 760.0), (660.0, 640.0), (540.0, 640.0), (540.0, 760.0), (590.0, 760.0), (590.0, 800.0),
+            (400.0, 800.0), (400.0, 650.0), (394.0, 640.0), (400.0, 630.0), (394.0, 620.0), (400.0, 610.0)]);
+        for rules in [Credibility::read(), Credibility::at(0.0, None), Credibility::at(1.0, None)] {
+            let once = credible(&messy, s, rules);
+            assert!(g::simple(&once));
+            assert_ne!(once, messy);
+            assert_eq!(credible(&once, s, rules), once);
+        }
+    }
 
     #[test]
     fn fold_area_certifies_only_scalar_rejections_after_dedup() {

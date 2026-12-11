@@ -458,6 +458,7 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
         if !open { result.push(e); continue; }
         let old = g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] });
         let (area, (x0, y0, x1, y1)) = (g::area(&old), g::bbox(&old));
+        let rules = fortification::Credibility::of(&e.style, &layout.culture);
         let near: Vec<Shape> = occupied.iter().filter(|(_, b)| b.0 <= x1 && b.2 >= x0 && b.1 <= y1 && b.3 >= y0)
             .map(|(s, _)| s.clone()).collect();
         laps.lap("near");
@@ -495,9 +496,9 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
                 let plain = g::normalized(Shape { outer: g::unneedled(&ring, SLIVER), holes: vec![] });
                 let trace = if g::simple(&plain) { plain } else { fortification::curtain_trace(&Shape { outer: piece.outer, holes: vec![] }) };
                 if trace.outer.len() < 3 || !g::simple(&trace) { refit.clear(); break; }
-                // The refitted front obeys the pocket rule of the first trace: no deep bay or narrow fold
-                // that an architect would close (stopgap until `revise_walls`, docs/WALLS_ROADS_PLAN.md §3b).
-                let trace = fortification::without_invaginations(&trace, surface);
+                // The refitted front stays credible at its style's regularity (docs/WALLS_ROADS_PLAN.md §3b):
+                // no deep or pinched bay, thin lobe, sharp re-entrant corner or zigzag an architect would not build.
+                let trace = fortification::credible(&trace, surface, rules);
                 refit.push(closed(&fortification::over_inlets(&trace, &barred, surface).outer));
             }
             // Hardly any land given back once its strips are walled in: the curtain stays.

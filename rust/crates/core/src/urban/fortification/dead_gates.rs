@@ -1,9 +1,10 @@
 //! Close gates that no longer carry access to the town or suburbs.
 
-use crate::urban::{Layout, Point, Shape, Street, composition, geometry as g};
+use crate::urban::{Layout, Point, Shape, Street, geometry as g};
 use super::gate_budget::DEAD_END;
 use super::geometry::{Box2, add, curtain_body, dir, dist, pt, ribbon_half};
 use super::reserve::{gate_masses, release_gate_reserve};
+use super::wall_index::{StreetGrid, WallIndex, tol};
 
 /// Last of the pipeline. A gate must lead somewhere:
 /// - a gate point no street crosses or reaches any more (the street was pruned, moved off the water,
@@ -20,29 +21,14 @@ use super::reserve::{gate_masses, release_gate_reserve};
 /// curtain's again.
 pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
     // A bridge cut off at a wall leads nowhere: it goes first, so its gate is judged without it.
-    super::crossings::drop_cut_off(&mut layout.streets, &layout.enclosures);
+    // The curtains do not move here: one index for the whole pass.
+    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+    super::crossings::drop_cut_off(&mut layout.streets, &walls);
     let old_masses = gate_masses(layout);
     // Street segments on a grid, for the walks outside the gates.
-    const CELL: f64 = 16.0;
-    let mut grid: std::collections::HashMap<(i64, i64), Vec<(usize, usize)>> = Default::default();
-    for (si, s) in layout.streets.iter().enumerate() {
-        for k in 0..s.path.len().saturating_sub(1) {
-            let (a, b) = (s.path[k], s.path[k + 1]);
-            for x in ((a.x.min(b.x) - 1.0) / CELL).floor() as i64..=((a.x.max(b.x) + 1.0) / CELL).floor() as i64 {
-                for y in ((a.y.min(b.y) - 1.0) / CELL).floor() as i64..=((a.y.max(b.y) + 1.0) / CELL).floor() as i64 {
-                    grid.entry((x, y)).or_default().push((si, k));
-                }
-            }
-        }
-    }
-    let touching = |streets: &[Street], p: Point, reach: f64| -> Vec<(usize, usize)> {
-        let mut out: Vec<(usize, usize)> = grid
-            .get(&((p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64))
-            .into_iter()
-            .flatten()
-            .copied()
-            .filter(|&(si, k)| g::distance(p, streets[si].path[k], streets[si].path[k + 1]).0 < reach)
-            .collect();
+    let grid = StreetGrid::new(&layout.streets);
+    let touching = |p: Point, reach: f64| -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = grid.at(p).iter().filter(|s| g::distance(p, s.a, s.b).0 < reach).map(|s| (s.street, s.k)).collect();
         out.sort_unstable();
         out.dedup();
         out
@@ -70,11 +56,12 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
         .iter()
         .map(|e| (e.path.len() >= 4).then(|| g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] })))
         .collect();
-    for (ei, e) in layout.enclosures.iter_mut().enumerate().filter(|(_, e)| !e.style.is_empty() && e.path.len() >= 4) {
+    for c in &walls.curtains {
+        let ei = c.enclosure;
+        let e = &mut layout.enclosures[ei];
         let streets = &layout.streets;
-        let ring = g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] });
-        let inside = |p: Point| g::contains(&ring, p);
-        let half = ribbon_half(&e.kind).max(e.curtain_width_m * 0.5);
+        let inside = |p: Point| c.contains(p);
+        let half = c.body_half;
         // The length of street a ditch takes before the road is outside the works.
         let band = e.moat.as_ref().filter(|m| !m.runs.is_empty()).map_or(0.0, |m| 2.0 * m.width_m);
         // Blocks outside this circuit (the town's own blocks inside do not make a gate lead anywhere).
@@ -88,7 +75,7 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
                 })
         })
         };
-        let crossings = composition::gates(&e.path, streets);
+        let crossings = walls.crossings(c, streets);
         let water: Vec<usize> = e.gatehouses.iter().filter(|gh| matches!(gh.kind.as_str(), "water" | "shore")).map(|gh| gh.gate).collect();
         let ends: Vec<Point> = e.gatehouses.iter().filter(|gh| matches!(gh.kind.as_str(), "water" | "shore")).flat_map(|gh| gh.passage).collect();
         let entering = |q: Point| {
@@ -107,11 +94,11 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
         for (i, &q) in e.gates.iter().enumerate() {
             let kept = if water.contains(&i) || ends.iter().any(|&p| dist(p, q) < 1.0) || entering(q) {
                 true
-            } else if !crossings.iter().any(|&c| dist(c, q) < 8.0) {
+            } else if !crossings.iter().any(|&x| dist(x, q) < tol::GATE_REACH) {
                 false
             } else {
                 // Walk the streets outside from the gate: does the road lead somewhere?
-                let start: Vec<(usize, usize)> = touching(streets, q, 8.0)
+                let start: Vec<(usize, usize)> = touching(q, tol::GATE_REACH)
                     .into_iter()
                     .filter(|&(si, k)| inside(streets[si].path[k]) != inside(streets[si].path[k + 1]))
                     .collect();
@@ -127,7 +114,7 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
                 }
                 while !alive {
                     let Some(p) = stack.pop() else { break };
-                    for (si, k) in touching(streets, p, 1.0) {
+                    for (si, k) in touching(p, 1.0) {
                         if !seen.insert((si, k)) {
                             continue;
                         }

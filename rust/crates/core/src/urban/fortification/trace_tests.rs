@@ -8,7 +8,7 @@ use crate::urban::{
 };
 use super::build::build;
 use super::geometry::{area, disc, dist, pt};
-use super::pockets::{PocketLimits, pockets, without_invaginations};
+use super::pockets::{Credibility, PocketLimits, credible, pockets};
 use super::style::styled;
 use super::trace::{
     CONTOUR_PAIRS, TRACE_PAIRS, bastioned_trace, curtain_trace, hill_trace, trace_enclosures, wet_length,
@@ -20,6 +20,16 @@ fn notch(depth: f64, width: f64) -> Shape {
         pt(700.0, 700.0), pt(550.0 + width * 0.5, 700.0),
         pt(550.0 + width * 0.5, 700.0 - depth), pt(550.0 - width * 0.5, 700.0 - depth),
         pt(550.0 - width * 0.5, 700.0), pt(400.0, 700.0)], holes: vec![] })
+}
+
+/// The credible curtain at the default regularity, as the first trace draws it.
+fn credible_trace(shape: &Shape, s: Surface<'_>) -> Shape {
+    credible(shape, s, Credibility::read())
+}
+
+/// The candidate and traced rings of `TRACE_PAIRS`, for the probe files.
+fn traced(pairs: &[(Vec<Shape>, Vec<Shape>, Credibility)]) -> Vec<(&Vec<Shape>, &Vec<Shape>)> {
+    pairs.iter().map(|(a, b, _)| (a, b)).collect()
 }
 
 fn boundary_gap(p: Point, shape: &Shape) -> f64 {
@@ -74,8 +84,8 @@ fn head_trace_is_exact_without_large_invaginations() {
     }).collect(), holes: vec![] };
     for raw in [disc(pt(1000.0, 1000.0), 250.0, 64, 0.0), wavy, notch(20.0, 160.0), notch(8.0, 6.0)] {
         for base in [raw.clone(), hill_trace(&raw, W / N as f64)] {
-            assert_eq!(without_invaginations(&base, s), base);
-            assert_eq!(trace_enclosures(vec![base.clone()], &[base.clone()], s), vec![base]);
+            assert_eq!(credible_trace(&base, s), base);
+            assert_eq!(trace_enclosures(vec![base.clone()], &[base.clone()], s, Credibility::read()), vec![base]);
         }
     }
 }
@@ -86,13 +96,13 @@ fn deep_pockets_are_bridged_without_moving_the_other_fronts() {
     let water = vec![0; N * N];
     let s = surface(&height, &water);
     for base in [notch(160.0, 100.0), notch(80.0, 6.0)] {
-        let trace = without_invaginations(&base, s);
+        let trace = credible_trace(&base, s);
         assert!(g::simple(&trace));
         assert!(g::area(&trace) > g::area(&base));
         assert!(area(&g::difference(&base, &trace)) < 1e-6);
         assert!(pockets(&trace, PocketLimits::read()).is_empty());
         assert_eq!(trace.outer, base.outer[..4].iter().chain(&base.outer[6..]).copied().collect::<Vec<_>>());
-        assert_eq!(without_invaginations(&trace, s), trace);
+        assert_eq!(credible_trace(&trace, s), trace);
     }
 }
 
@@ -104,7 +114,7 @@ fn narrow_fold_inside_a_shallow_bay_is_bridged_locally() {
     let base = g::normalized(Shape { outer: vec![pt(300.0, 300.0), pt(1300.0, 300.0),
         pt(1300.0, 900.0), pt(1000.0, 850.0), pt(804.0, 850.0), pt(804.0, 800.0),
         pt(800.0, 800.0), pt(800.0, 850.0), pt(600.0, 850.0), pt(300.0, 900.0)], holes: vec![] });
-    let trace = without_invaginations(&base, s);
+    let trace = credible_trace(&base, s);
     assert!(g::area(&trace) > g::area(&base));
     assert!(g::area(&trace) - g::area(&base) < 250.0);
     assert!(pockets(&trace, PocketLimits::read()).is_empty());
@@ -119,7 +129,7 @@ fn pocket_repair_keeps_towers_and_gates_on_unaffected_fronts() {
     let water = vec![0; N * N];
     let s = surface(&height, &water);
     let base = notch(160.0, 100.0);
-    let trace = without_invaginations(&base, s);
+    let trace = credible_trace(&base, s);
     let roads = vec![street(&[(300.0, 450.0), (800.0, 450.0)], 1, 6.0)];
     let make = |shape: &Shape| {
         let mut path = shape.outer.clone();
@@ -153,25 +163,25 @@ fn river_circuit_follows_the_occupied_bank_or_encloses_both_banks() {
     let s = surface(&height, &water);
     let trace = g::normalized(g::rectangle(600.0, 600.0, 1100.0, 1200.0));
     let near = g::normalized(g::rectangle(610.0, 610.0, 1000.0, 1190.0));
-    let bank = trace_enclosures(vec![trace.clone()], &[near.clone()], s);
+    let bank = trace_enclosures(vec![trace.clone()], &[near.clone()], s, Credibility::read());
     assert_eq!(bank.len(), 1);
     assert!(g::bbox(&bank[0]).2 <= 1000.0);
     assert!((g::area(&bank[0]) - area(&g::dry_clip(&s, &bank[0]))).abs() < 1.0);
     let far = g::normalized(g::rectangle(1064.0, 610.0, 1095.0, 1190.0));
-    assert_eq!(trace_enclosures(vec![trace.clone()], &[near, far], s), vec![trace]);
+    assert_eq!(trace_enclosures(vec![trace.clone()], &[near, far], s, Credibility::read()), vec![trace]);
     let mut water = river(800.0, 864.0);
     for (wet, other) in water.iter_mut().zip(river(1000.0, 1064.0)) { *wet |= other; }
     let s = surface(&height, &water);
     let circuit = g::normalized(g::rectangle(400.0, 600.0, 1100.0, 1200.0));
     let town = [g::normalized(g::rectangle(410.0, 610.0, 795.0, 1190.0)),
         g::normalized(g::rectangle(870.0, 610.0, 995.0, 1190.0))];
-    let bank = trace_enclosures(vec![circuit], &town, s);
+    let bank = trace_enclosures(vec![circuit], &town, s, Credibility::read());
     assert_eq!(bank.len(), 1, "occupied banks keep their crossing");
     assert!(g::bbox(&bank[0]).2 <= 1000.0, "empty third bank is excluded");
     let pocket = notch(160.0, 100.0);
     let water = river(536.0, 568.0);
     let s = surface(&height, &water);
-    assert_eq!(without_invaginations(&pocket, s), pocket, "no cut may enclose a new empty far bank");
+    assert_eq!(credible_trace(&pocket, s), pocket, "no cut may enclose a new empty far bank");
 }
 
 #[test]
@@ -196,12 +206,12 @@ fn head_comparison_across_cultures_and_scales() {
                 let c = composition::generate("walls3-head", &site, &cfg, s, &streets(), site.radius).unwrap();
                 let pairs = TRACE_PAIRS.with(|p| p.borrow_mut().take().unwrap());
                 let contours = CONTOUR_PAIRS.with(|p| p.borrow_mut().take().unwrap());
-                let different = pairs.iter().any(|(a, b)| a != b);
+                let different = pairs.iter().any(|(a, b, _)| a != b);
                 if different { changed.insert(format!("{culture}/{pop}/{}", if river_site { "river" } else { "dry" })); }
-                for (before, after) in &pairs {
+                for (before, after, rules) in &pairs {
                     for trace in after {
                         assert!(before.iter().any(|s| !g::simple(s)) || g::simple(trace), "{culture}/{pop}: invalid circuit");
-                        assert_eq!(without_invaginations(trace, s), *trace, "{culture}/{pop}: residual pocket");
+                        assert_eq!(credible(trace, s, *rules), *trace, "{culture}/{pop}: residual pocket");
                     }
                     if !different { assert_eq!(before, after); }
                 }
@@ -209,7 +219,7 @@ fn head_comparison_across_cultures_and_scales() {
                     std::fs::create_dir_all(&out).unwrap();
                     let label = format!("{culture}-{pop}-{}", if river_site { "river" } else { "dry" });
                     std::fs::write(std::path::Path::new(&out).join(format!("{label}.json")),
-                        serde_json::to_vec(&serde_json::json!({"pairs": pairs, "contours": contours, "phases": c.phases, "quarters": c.plan.quarters,
+                        serde_json::to_vec(&serde_json::json!({"pairs": traced(&pairs), "contours": contours, "phases": c.phases, "quarters": c.plan.quarters,
                             "enclosures": c.plan.enclosures})).unwrap()).unwrap();
                 }
             }
@@ -239,16 +249,16 @@ fn reviewed_wall_fixture() {
         if let Ok(out) = std::env::var("WALLS3_PROBE_DIR") {
             std::fs::create_dir_all(&out).unwrap();
             std::fs::write(std::path::Path::new(&out).join(format!("{}-real-river.json", site.culture)),
-                serde_json::to_vec(&serde_json::json!({"pairs": pairs, "contours": contours,
+                serde_json::to_vec(&serde_json::json!({"pairs": traced(&pairs), "contours": contours,
                     "phases": c.phases, "quarters": c.plan.quarters, "enclosures": c.plan.enclosures})).unwrap()).unwrap();
         }
-        for (before, after) in &pairs {
+        for (before, after, rules) in &pairs {
             for trace in after {
                 assert!(g::simple(&Shape { outer: trace.outer.clone(), holes: vec![] }),
                     "{}: invalid outer circuit", site.culture);
                 assert!(before.iter().any(|s| !g::simple(s)) || g::simple(trace),
                     "{}: invalid circuit", site.culture);
-                assert_eq!(without_invaginations(trace, s), *trace, "{}: residual pocket", site.culture);
+                assert_eq!(credible(trace, s, *rules), *trace, "{}: residual pocket", site.culture);
             }
         }
     }
@@ -268,7 +278,7 @@ fn bastide_river_fixture_has_no_empty_far_bank() {
     TRACE_PAIRS.with(|p| *p.borrow_mut() = Some(vec![]));
     let c = composition::generate(&f.seed, site, &f.layout_config, s, &f.roads, site.radius).unwrap();
     let pairs = TRACE_PAIRS.with(|p| p.borrow_mut().take().unwrap());
-    for (_, after) in &pairs {
+    for (_, after, _) in &pairs {
         for trace in after {
             for bank in g::dry_clip(&s, trace) {
                 if g::area(&bank) < 1.0 { continue; }
@@ -280,7 +290,7 @@ fn bastide_river_fixture_has_no_empty_far_bank() {
     if let Ok(out) = std::env::var("WALLS3_PROBE_DIR") {
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(std::path::Path::new(&out).join("bastide-real-river.json"),
-            serde_json::to_vec(&serde_json::json!({"pairs": pairs, "quarters": c.plan.quarters,
+            serde_json::to_vec(&serde_json::json!({"pairs": traced(&pairs), "quarters": c.plan.quarters,
                 "enclosures": c.plan.enclosures})).unwrap()).unwrap();
     }
 }

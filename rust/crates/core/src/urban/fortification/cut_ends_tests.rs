@@ -42,7 +42,8 @@ fn a_street_cut_by_a_wall_reaches_a_gate_road_a_junction_or_its_lots() {
         street(&[(200.0, 300.0), (400.0, 300.0)], "street"),
     ];
     let blocks = vec![block(250.0, 120.0, 296.0, 296.0), block(304.0, 120.0, 350.0, 296.0)];
-    resolve_cut_ends(&mut streets, &[wall()], &blocks, surface);
+    let walls = [wall()];
+    resolve_cut_ends(&mut streets, &super::super::wall_index::WallIndex::new(&walls, &[]), &walls, &blocks, surface);
     // The stub near the gate road now meets it.
     let s = streets.iter().position(|s| s.path.iter().any(|p| dist(*p, pt(700.0, 340.0)) < 1e-6)).expect("stub kept");
     let end = streets[s].path.iter().copied().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap();

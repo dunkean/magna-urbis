@@ -6,6 +6,7 @@ use super::geometry::{V, add, cross, dir, dist, dot, pt, quad};
 use super::shore::{WallWalk, water_passages};
 use super::street_clearance::final_width;
 use super::towers::tower_at;
+use super::water::WATER_GATE_SPAN;
 
 pub(super) struct GateInfo {
     /// A regional road (or its approach) crosses here: it enters the town
@@ -197,6 +198,7 @@ pub(super) fn water_gatehouses(
     let Works { towers, gatehouses, occupied, .. } = works;
     // --- water gates: pair each entry into the water with the next exit. On the surface every
     // passage is a channel a gate spans (`water::gate_spans`); in a cave a rock face stays open (`shore`).
+    // A river too wide for a plain gate is closed by a chain between two towers, whatever the style.
     let has_towers = style.corner_turn.is_some() || style.tower_spacing.is_some();
     if !banks.is_empty() {
         for (a, b) in water_passages(banks) {
@@ -234,6 +236,7 @@ pub(super) fn water_gatehouses(
             // The curtain always opens over the water between the two banks
             // (the span is the gate); each bank gets an abutment where dry
             // land allows one.
+            let chained = dist(a, b) > WATER_GATE_SPAN;
             let mut abut = vec![];
             for (bank, sign) in [(a, -1.0), (b, 1.0)] {
                 // Abutment on dry land, back from the bank along the curtain.
@@ -266,7 +269,7 @@ pub(super) fn water_gatehouses(
                     [0.0, 5.0],
                     [-h, face + 1.0],
                 ));
-                if has_towers {
+                if has_towers || chained {
                     let r = style.tower_radius[1];
                     if let Some(tw) = [1.5, 4.0, 8.0].into_iter().filter(|&b| back + 2.0 * r + b <= avail).find_map(|b| {
                         tower_at(

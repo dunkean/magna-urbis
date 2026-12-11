@@ -54,7 +54,23 @@ touched modules, then replay of the 24 + 1 walled towns and the two profile capt
 (lot P must not change a counter), `URBAN_PROFILE` stage table before/after. Then one profile run per scenario
 (`web/scripts/v2_profile_run.mjs`, MODE=clean) for wall time. Commit and push.
 
-### Wave B: lot 1 then lot 2
+### Owner rule on outside quarters (2026-12-11)
+
+Faubourgs and other quarters outside the walls are wanted and must stay possible; what is not acceptable is a
+quarter cut off from the network. So W6 is fixed by **connecting** an outside quarter (to a gate or a regional
+road), and only an unreachable one is released; a lobe cut off by the credibility rule becomes a faubourg with
+its gate, not removed land.
+
+### Wave B (launched 2026-12-11): lot 1, credibility, river policy in parallel; then lot 2 core
+
+- B-L1 (Opus): lot 1 below.
+- B-C (Opus): `credible()` of §3b in `pockets.rs`, per-style `regularity` in `fortifications.json`, applied after
+  the trace and the water fronts and in place of the stopgap in `fit_to_built`.
+- B-R (Fable): the river policy of §3c (edge / crossing / bridgehead by culture, size, river width), quays outside
+  the curtain on an edge, water gates where the curtain crosses a river, counter W12.
+- Then lot 2 core (gate identity, closed gate set, gate count by population) on top of lot 1.
+
+### Lot 1 then lot 2
 
 - **Lot 1** `WallIndex` + one street grid shared by the wall passes (replaces `crossings::Zone`,
   `cut_ends::Wall`, `network::Curtains`, `obey::Works`, the `dead_gates` grid, `street_clearance::Near`, the

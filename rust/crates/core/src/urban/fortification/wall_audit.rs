@@ -11,6 +11,7 @@
 //! street list with role `request` (they connect, they are never reported).
 
 use super::gate_budget::{VILLAGE, gate_budget};
+use super::pockets::kept_by_nature;
 use crate::urban::{Layout, Point, Street, Surface};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -76,6 +77,16 @@ const NECK_STEP: f64 = 4.0;
 const NECK_SAME: f64 = 30.0;
 const SHARP_TURN: f64 = 90.0;
 const SHARP_ARM: f64 = 8.0;
+/// W12: a curtain sample (one every `BANK_STEP` m) frames a river when it stands on dry ground with river
+/// water (class 3: not the sea, a lake or the edge of the map) within `BANK_REACH` m of its outer face,
+/// and the land across that water, at most `FRAME_REACH` m away, is walled within `FAR_BANK` m of its bank
+/// (a quay and its yard may lie before the far curtain): the wall runs along a river whose two banks are
+/// walled. A town on one bank, its far bank outside every wall, counts nothing; the samples in the water
+/// are crossings.
+const BANK_STEP: f64 = 4.0;
+const BANK_REACH: f64 = 25.0;
+const FRAME_REACH: f64 = 150.0;
+const FAR_BANK: f64 = 60.0;
 
 /// A point rounded to the metre, as the findings report it.
 type At = [f64; 2];
@@ -114,11 +125,11 @@ pub struct WallAudit {
     pub regional_ends: Vec<Finding>,
     /// S4.
     pub vees: Vec<Finding>,
-    /// W11 per circuit.
+    /// W11 and W12 per circuit.
     pub shapes: Vec<WallShape>,
 }
 
-/// W11, the credibility of a curtain's outline.
+/// W11, the credibility of a curtain's outline, and W12, its length along a river inside the town.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WallShape {
@@ -132,6 +143,9 @@ pub struct WallShape {
     pub necks: Vec<Neck>,
     /// Re-entrant corners sharper than `SHARP_TURN`° (value: the turn, °).
     pub sharp: Vec<Finding>,
+    /// W12: curtain length (m) along a river whose far bank is walled too (docs/WALLS_ROADS_PLAN.md §3c);
+    /// 0 without a surface.
+    pub bank_m: f64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -144,7 +158,8 @@ pub struct Bay {
     pub ratio: f64,
     /// Deep (`BAY_DEPTH`) and narrow (`BAY_RATIO`).
     pub flagged: bool,
-    /// The mouth chord crosses water; unknown without a surface.
+    /// A natural defence the curtain keeps (`pockets::kept_by_nature`: no curtain stands across the mouth,
+    /// or the bay holds water); unknown without a surface.
     pub justified: Option<bool>,
 }
 
@@ -155,6 +170,10 @@ pub struct Neck {
     pub b: At,
     pub gap_m: f64,
     pub along_m: f64,
+    /// The stretch between the two points holds land (a lobe) rather than a bay.
+    pub lobe: bool,
+    /// As `Bay::justified`; a lobe is also justified when it is no thin lobe (over `lobeShare` of the circuit).
+    pub justified: Option<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -331,11 +350,13 @@ pub struct Counters {
     pub s2_parallel: usize,
     pub s3_regional_ends: usize,
     pub s4_vees: usize,
-    /// Unjustified flagged bays plus necks; the two parts and the sharp re-entrant corners.
+    /// Unjustified flagged bays plus unjustified necks; the two parts and the sharp re-entrant corners.
     pub w11: usize,
     pub w11_bays: usize,
     pub w11_necks: usize,
     pub w11_sharp: usize,
+    /// Curtain length (m) along a river whose far bank is walled too, summed over the circuits.
+    pub w12_bank_m: f64,
 }
 
 impl WallAudit {
@@ -343,12 +364,13 @@ impl WallAudit {
         let count = |f: fn(&GateAudit) -> bool| self.gates.iter().filter(|g| f(g)).count();
         let built = self.pieces.iter().filter(|p| p.built);
         let bays = self.shapes.iter().flat_map(|s| &s.bays).filter(|b| b.flagged && b.justified != Some(true)).count();
-        let necks = self.shapes.iter().map(|s| s.necks.len()).sum::<usize>();
+        let necks = self.shapes.iter().flat_map(|s| &s.necks).filter(|n| n.justified != Some(true)).count();
         Counters {
             w11: bays + necks,
             w11_bays: bays,
             w11_necks: necks,
             w11_sharp: self.shapes.iter().map(|s| s.sharp.len()).sum(),
+            w12_bank_m: self.shapes.iter().map(|s| s.bank_m).sum(),
             i1_ungated: self.ungated.len(),
             i2_gate_problems: count(|g| !g.problems.is_empty()),
             gates: self.gates.len(),
@@ -966,7 +988,45 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
 
     street_counters(&net, layout, &near_gate, surface, &mut out);
     out.shapes = walls.iter().map(|w| wall_shape(w, surface)).collect();
+    if let Some(surface) = surface {
+        for (shape, wall) in out.shapes.iter_mut().zip(&walls) {
+            shape.bank_m = framed_bank(wall, &walls, surface);
+        }
+    }
     out
+}
+
+/// W12 on one circuit: the length (m) of its curtain that frames a river with a walled far bank.
+fn framed_bank(wall: &Wall<'_>, walls: &[Wall<'_>], surface: Surface<'_>) -> f64 {
+    let ring = wall.ring;
+    let n = ring.len();
+    let orient = ring_area(ring).signum();
+    let river = |p: Point| surface.wet(p) && !surface.solid(p) && surface.classify_water(p) == 3;
+    let mut framed = 0.0;
+    for k in 0..n {
+        let (a, b) = (ring[k], ring[(k + 1) % n]);
+        let len = dist(a, b);
+        if len < 1e-9 {
+            continue;
+        }
+        let t = dir(a, b);
+        let out = (t.1 * orient, -t.0 * orient);
+        let beyond = |p: Point, d: f64| Point { x: p.x + out.0 * d, y: p.y + out.1 * d };
+        let steps = (len / BANK_STEP).ceil().max(1.0) as usize;
+        for m in 0..steps {
+            let p = lerp(a, b, (m as f64 + 0.5) / steps as f64);
+            if surface.wet(p) {
+                continue;
+            }
+            let Some(bank) = (1..=5).map(|r| BANK_REACH * f64::from(r) / 5.0).find(|&d| river(beyond(p, d))) else { continue };
+            let far = (1..).map(|r| bank + BANK_STEP * f64::from(r)).take_while(|&d| d <= FRAME_REACH).find(|&d| !surface.wet(beyond(p, d)));
+            let walled = |d: f64| (1..=6).any(|r| walls.iter().any(|w| w.contains(beyond(p, d + FAR_BANK * f64::from(r) / 6.0))));
+            if far.is_some_and(walled) {
+                framed += len / steps as f64;
+            }
+        }
+    }
+    framed.round()
 }
 
 /// Ring vertex indices on the convex hull (monotone chain), counter-clockwise.
@@ -996,7 +1056,7 @@ fn ring_area(r: &[Point]) -> f64 {
     (0..r.len()).map(|k| { let (a, b) = (r[k], r[(k + 1) % r.len()]); a.x * b.y - b.x * a.y }).sum::<f64>() * 0.5
 }
 
-/// W11 on one circuit.
+/// W11 on one circuit (W12, `bank_m`, is filled by `framed_bank`).
 fn wall_shape(wall: &Wall<'_>, surface: Option<Surface<'_>>) -> WallShape {
     let ring = wall.ring;
     let n = ring.len();
@@ -1010,6 +1070,7 @@ fn wall_shape(wall: &Wall<'_>, surface: Option<Surface<'_>>) -> WallShape {
         bays: vec![],
         necks: vec![],
         sharp: vec![],
+        bank_m: 0.0,
     };
     // Bays: the ring between two consecutive hull vertices (in ring order) with vertices off the hull.
     let mut on: Vec<usize> = h.clone();
@@ -1029,15 +1090,18 @@ fn wall_shape(wall: &Wall<'_>, surface: Option<Surface<'_>>) -> WallShape {
             if depth <= BAY_DEPTH {
                 continue;
             }
-            let steps = (mouth / 2.0).ceil().max(1.0) as usize;
-            let justified = surface.map(|s| (1..steps).any(|m| s.wet(lerp(pa, pb, m as f64 / steps as f64))));
+            let chain: Vec<Point> = (a..=b).map(|k| ring[k % n]).collect();
+            let justified = surface.map(|s| kept_by_nature(&chain, false, area.abs(), s));
             shape.bays.push(Bay { at: at(lerp(pa, pb, 0.5)), depth_m: depth.round(), mouth_m: mouth.round(), ratio: (ratio * 100.0).round() / 100.0, flagged, justified });
         }
     }
     // Necks: the curtain resampled, pairs on a grid of NECK_GAP cells, the narrowest first.
     let mut samples: Vec<(Point, f64)> = vec![];
+    // The position (m) along the curtain of every vertex.
+    let mut stations: Vec<f64> = Vec::with_capacity(n);
     let mut s = 0.0;
     for k in 0..n {
+        stations.push(s);
         let (a, b) = (ring[k], ring[(k + 1) % n]);
         let len = dist(a, b);
         let steps = (len / NECK_STEP).ceil().max(1.0) as usize;
@@ -1065,8 +1129,8 @@ fn wall_shape(wall: &Wall<'_>, surface: Option<Surface<'_>>) -> WallShape {
                     if j > i && gap < NECK_GAP && along > NECK_RATIO * gap {
                         // The shorter arc between the two points: (start, length) along the curtain.
                         let d = (sq - sp).rem_euclid(perimeter);
-                        let arc = if d <= perimeter * 0.5 { (sp, d) } else { (sq, perimeter - d) };
-                        pairs.push((gap, p, q, arc));
+                        let (arc, ends) = if d <= perimeter * 0.5 { ((sp, d), (p, q)) } else { ((sq, perimeter - d), (q, p)) };
+                        pairs.push((gap, p, q, arc, ends));
                     }
                 }
             }
@@ -1077,17 +1141,24 @@ fn wall_shape(wall: &Wall<'_>, surface: Option<Surface<'_>>) -> WallShape {
     pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
     let nested = |a: (f64, f64), b: (f64, f64)| (b.0 - a.0).rem_euclid(perimeter) + b.1 <= a.1 + 1e-6;
     let mut kept: Vec<(Point, Point, (f64, f64))> = vec![];
-    for (gap, p, q, arc) in pairs {
+    let orient = area.signum();
+    for (gap, p, q, arc, (first, last)) in pairs {
         let same = |&(u, v, k): &(Point, Point, (f64, f64))| {
             nested(k, arc) || nested(arc, k) || (dist(u, p) < NECK_SAME && dist(v, q) < NECK_SAME) || (dist(u, q) < NECK_SAME && dist(v, p) < NECK_SAME)
         };
         if !kept.iter().any(same) {
             kept.push((p, q, arc));
-            shape.necks.push(Neck { a: at(p), b: at(q), gap_m: gap.round(), along_m: arc.1.round() });
+            // The stretch of curtain between the two points, from the one where the arc starts: is it land
+            // (a lobe) or a bay, and does the curtain keep it as a natural defence?
+            let mut inner: Vec<(f64, Point)> = (0..n).map(|k| ((stations[k] - arc.0).rem_euclid(perimeter), ring[k])).filter(|&(o, _)| o > 0.0 && o < arc.1).collect();
+            inner.sort_by(|x, y| x.0.total_cmp(&y.0));
+            let chain: Vec<Point> = std::iter::once(first).chain(inner.into_iter().map(|(_, v)| v)).chain(std::iter::once(last)).collect();
+            let lobe = ring_area(&chain) * orient > 0.0;
+            let justified = surface.filter(|_| chain.len() >= 3).map(|s| kept_by_nature(&chain, lobe, area.abs(), s));
+            shape.necks.push(Neck { a: at(p), b: at(q), gap_m: gap.round(), along_m: arc.1.round(), lobe, justified });
         }
     }
     // Sharp re-entrant corners: a turn against the ring's orientation, over SHARP_ARM m each side.
-    let orient = area.signum();
     let mut last: Option<Point> = None;
     for k in 0..n {
         let p = ring[k];

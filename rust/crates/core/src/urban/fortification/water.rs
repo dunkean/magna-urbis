@@ -5,12 +5,18 @@
 //! every refit: set back from every shore, bank and harbour front, round a pond, crossing water only
 //! on a channel a water gate spans, square to the flow, and one ring per bank of a wider one.
 //! On a sea or lake shore the curtain leaves the beach bare (`beach`).
+//! A river that runs through the land of a circuit is met by one policy, drawn once at the first trace
+//! (`RiverPolicy`, docs/WALLS_ROADS_PLAN.md §3c): the circuit stands on its main bank behind its quays
+//! (edge), takes both banks and crosses the river upstream and downstream between chain towers, its
+//! quays inside (crossing), or gives a built far bank a circuit of its own (bridgehead). No curtain
+//! follows the two banks of a river into the town.
 //! An inlet is crossed at its mouth: a ring never runs up one bank of a narrow creek and back down
 //! the other (`over_inlets`). A stream entered a walled town by a water gate or a culvert: the Ngu Ha
 //! canal passes through the citadel of Hue under two of them.
 //! `gate_spans` lets `build` open water gates on those crossings only, and `audit` measures what is
 //! left of the rule on a finished circuit.
 
+use crate::rng::Rng;
 use crate::urban::{Enclosure, Layout, Point, Shape, Street, Surface, composition, geometry as g};
 use crate::urban::profile::Lap;
 use magna_urbis_geom::difference_many;
@@ -18,8 +24,10 @@ use super::geometry::{Box2, Cut, V, add, area, buffer, buffer_all, closed, cross
 use super::gate_budget::{CORNER_TURN, STRAIGHT};
 use super::pockets::{closed_at_mouth, pocket_land};
 use super::shore::{WallWalk, water_passages};
+use super::style::{culture_override, data, group, num};
 
-/// Widest water (m) a water gate spans. A wider channel leaves each bank its own circuit.
+/// Widest water (m) a water gate spans. A wider channel leaves each bank its own circuit, unless the
+/// circuit crosses its river between chain towers (`RiverPolicy::Crossing`, up to `chain_span`).
 pub(super) const WATER_GATE_SPAN: f64 = 35.0;
 /// Wall walk (m) kept between the outer face of a curtain and the waterline.
 const WALK: f64 = 5.0;
@@ -65,9 +73,9 @@ const FINGER: f64 = 30.0;
 const CORNER: f64 = 400.0;
 /// Water thinner than this (m) is a seam of the clipped land, not water.
 const THIN: f64 = 1.0;
-/// Half the width (m) from which a stretch of water is too wide for a gate: a little under half the
-/// span, for the round end of the cut.
-const BROAD: f64 = 14.5;
+/// What half the span of a crossing (m) exceeds the half width from which a stretch of water is too
+/// wide for it: a little, for the round end of the cut.
+const BROAD_END: f64 = 3.0;
 /// Length (m) of curtain a gate point without a gate leaves open in the drawn wall.
 const BARE_GATE: f64 = 6.5;
 
@@ -123,48 +131,108 @@ impl<'a> Waters<'a> {
     }
 }
 
+/// How a circuit meets a river that runs through its land (`fortifications.json` `riverPolicy`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RiverPolicy {
+    /// The circuit stands on its main bank, its curtain along the river behind the quays; the far bank
+    /// stays outside the walls.
+    Edge,
+    /// One circuit over both banks: the curtain crosses the river upstream and downstream, between chain
+    /// towers where no plain water gate spans it; the quays stand inside and no curtain follows the banks.
+    Crossing,
+    /// `Edge`, and a circuit of its own for every far bank that carries a faubourg.
+    Bridgehead,
+}
+
+impl RiverPolicy {
+    /// The policy of a circuit of a town of `culture` and `pop` inhabitants, parted by a river `width` m
+    /// wide where its trace crosses it, `far` being the share of its occupied land off the main bank.
+    /// A stream is crossed whatever the town, a far bank too thin for a faubourg is left out, and a river
+    /// no chain spans is never crossed; otherwise the culture draws by its weights for the size of the
+    /// town, on a fork of `rng` (the `fortification` stream of the site).
+    pub(super) fn draw(culture: &str, pop: u32, rng: &Rng, width: f64, far: f64) -> Self {
+        let table = &data()["riverPolicy"];
+        if width <= num(table, "streamM", 15.0) {
+            return Self::Crossing;
+        }
+        if far < far_bank_share() {
+            return Self::Edge;
+        }
+        let size = if f64::from(pop) < num(table, "largePop", 8000.0) { "small" } else { "large" };
+        let [own, catalogue] = culture_override(culture);
+        let weights = [catalogue, own, group(culture)].into_iter().map(|v| &v["riverPolicy"][size]).find(|v| v.is_object()).unwrap_or(&table[size]);
+        let options = [(Self::Edge, "edge"), (Self::Crossing, "crossing"), (Self::Bridgehead, "bridgehead")];
+        let drawn: Vec<u32> = options.iter().map(|&(policy, key)| if policy == Self::Crossing && width > chain_span() { 0 } else { weights[key].as_u64().unwrap_or(0) as u32 }).collect();
+        rng.fork("river-policy").weighted_index(&drawn).map_or(Self::Edge, |i| options[i].0)
+    }
+}
+
+/// Widest river (m) a curtain crosses between chain towers (`riverPolicy.chainSpanM`).
+fn chain_span() -> f64 {
+    num(&data()["riverPolicy"], "chainSpanM", 90.0)
+}
+
+/// Share of the occupied land of a circuit from which a far bank carries a faubourg
+/// (`riverPolicy.farBankShare`).
+fn far_bank_share() -> f64 {
+    num(&data()["riverPolicy"], "farBankShare", 0.15)
+}
+
 /// The circuits `shapes` on dry land: each ring stands `face` + a wall walk back from the water and
 /// behind the `harbour` fronts (`macroplan::harbour::fronts`). A channel a water gate spans stays
-/// inside its ring (the curtain crosses it once on each side of the town, square to the flow); a wider
-/// one leaves each occupied bank its own closed ring; a pond the ring meets is gone round. A ring
-/// with no water within its wall walk and no inlet (`is_inlet`) is returned as it is.
-pub(in super::super) fn water_fronts(shapes: Vec<Shape>, occupied: &[Shape], harbour: &[Shape], surface: Surface<'_>, face: f64) -> Vec<Shape> {
+/// inside its ring (the curtain crosses it once on each side of the town, square to the flow); a pond
+/// the ring meets is gone round. A river through the land of a circuit is met by the policy its town
+/// draws (`RiverPolicy::draw`, from `culture`, `pop` and `rng`); any other water too wide for a gate
+/// leaves each occupied bank its own closed ring. A ring with no water within its wall walk and no
+/// inlet (`is_inlet`) is returned as it is.
+#[allow(clippy::too_many_arguments)]
+pub(in super::super) fn water_fronts(shapes: Vec<Shape>, occupied: &[Shape], harbour: &[Shape], surface: Surface<'_>, face: f64, culture: &str, pop: u32, rng: &Rng) -> Vec<Shape> {
     let setback = face.max(1.0) + WALK;
-    shapes.iter().flat_map(|s| dry_circuits(s, occupied, harbour, surface, setback, false)).collect()
+    let policy = |width: f64, far: f64| RiverPolicy::draw(culture, pop, rng, width, far);
+    shapes.iter().flat_map(|s| dry_circuits(s, occupied, harbour, surface, setback, Some(&policy))).collect()
 }
 
 /// The same rule on circuits whose water gates are already placed (a refit, a forced footprint, a
-/// circuit `settle` is about to build): each crossing a gate spans keeps its line, only the rest of
-/// the ring is read. A ring that obeys the rule is returned as it is, so the rule can be applied at
-/// every stage without moving a wall.
+/// circuit `settle` is about to build): each crossing a gate or a chain spans keeps its line with the
+/// river quays it holds, only the rest of the ring is read. A ring that obeys the rule is returned as
+/// it is, so the rule can be applied at every stage without moving a wall.
 pub(in super::super) fn kept_fronts(shapes: Vec<Shape>, occupied: &[Shape], harbour: &[Shape], surface: Surface<'_>, face: f64) -> Vec<Shape> {
     let setback = face.max(1.0) + WALK;
-    shapes.iter().flat_map(|s| dry_circuits(s, occupied, harbour, surface, setback, true)).collect()
+    shapes.iter().flat_map(|s| dry_circuits(s, occupied, harbour, surface, setback, None)).collect()
 }
 
-fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: Surface<'_>, setback: f64, placed: bool) -> Vec<Shape> {
+/// The dry circuits of `shape`. At the first trace `policy` answers how the circuit meets a river
+/// through its land, from the width of the river and the share of the occupied land off its main bank;
+/// without one the ring is placed (`kept_fronts`).
+fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: Surface<'_>, setback: f64, policy: Option<&dyn Fn(f64, f64) -> RiverPolicy>) -> Vec<Shape> {
     let plain = Shape { outer: shape.outer.clone(), holes: vec![] };
     if plain.outer.len() < 3 {
         return vec![shape.clone()];
     }
+    let placed = policy.is_none();
     let bounds = g::bbox(&plain);
     let mut laps = Lap::new("dry_circuits");
     let reader = Waters::new(surface);
+    // A placed ring astride a river keeps the quays of that river inside it.
+    let mut harbour: Vec<Shape> = harbour.iter().filter(|h| !(placed && quay_inside(h, &plain, &reader))).cloned().collect();
     // A front counts when the circuit holds real land of it, not the sliver a simplified ring leaves.
-    let fronts: Vec<Shape> = harbour.iter()
-        .filter(|h| overlaps(g::bbox(h), bounds, setback) && area(&g::intersection(&plain, h)) > 50.0)
-        .cloned().collect();
+    let held_fronts = |harbour: &[Shape], plain: &Shape| -> Vec<Shape> {
+        harbour.iter().filter(|h| overlaps(g::bbox(h), bounds, setback) && area(&g::intersection(plain, h)) > 50.0).cloned().collect()
+    };
+    let mut fronts = held_fronts(&harbour, &plain);
     // Placed crossings, as (arc, length) with the approach on each bank: their water is not read again.
     let gates: Vec<(f64, f64)> = if placed {
         placed_gates(&plain.outer, surface, setback)
     } else {
         vec![]
     };
+    // The widest water the curtain crosses: a placed ring keeps a chain it was given.
+    let mut span = if placed { chain_span() } else { WATER_GATE_SPAN };
     let mut cells = water_cells(&plain.outer, setback - SLACK, &gates, |q| water(surface, q));
-    if cells.is_empty() && fronts.is_empty() && beach(&plain, harbour, &reader, setback, &gates).is_empty() {
+    if cells.is_empty() && fronts.is_empty() && beach(&plain, &harbour, &reader, setback, &gates).is_empty() {
         // Nothing to set back from; the outline may still go round a creek farther off.
-        let ring = if placed { shape.clone() } else { inlets_crossed(shape, harbour, &reader) };
-        let ring = square_spans(ring, &plain, harbour, surface, setback, placed);
+        let ring = if placed { shape.clone() } else { inlets_crossed(shape, &harbour, &reader) };
+        let ring = square_spans(ring, &plain, &harbour, surface, setback, span, placed);
         laps.lap("dry");
         return vec![ring];
     }
@@ -176,21 +244,50 @@ fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: S
     }
     let band = opened(&band_water(&cells, &reader, setback), setback);
     laps.lap("band");
-    // The circuit less the water band, the harbour fronts and the water `left` out: one overlay.
-    let land = |left: &[Shape]| -> Vec<Shape> {
-        let cutters = g::union(&band.iter().chain(&fronts).chain(left).cloned().collect::<Vec<_>>());
+    // The circuit less the water band, the harbour `fronts` and the water `left` out: one overlay.
+    let land = |fronts: &[Shape], left: &[Shape]| -> Vec<Shape> {
+        let cutters = g::union(&band.iter().chain(fronts).chain(left).cloned().collect::<Vec<_>>());
         if cutters.is_empty() { vec![plain.clone()] } else { difference_many(&plain, &cutters) }
     };
     let crossings = |pieces: &[Shape]| -> Vec<WetRun> { banks(pieces, occupied).iter().flat_map(|r| wet_runs(&closed(&r.outer), surface)).collect() };
-    let wide = |run: &WetRun| run.length > WATER_GATE_SPAN + STEP;
     let mut left: Vec<Shape> = vec![];
-    let mut pieces = land(&left);
+    let mut pieces = land(&fronts, &left);
     // The crossings of the current pieces.
     let mut met = crossings(&pieces);
-    // The water of the whole circuit, read only for a crossing no gate spans, and how far each
-    // piece of it has left the circuit (1: its broad stretch, 2: all of it).
+    // The water of the whole circuit, read only for a river through it or a crossing no gate spans,
+    // and how far each piece of it has left the circuit (1: its broad stretch, 2: all of it).
     let mut waters: Option<Vec<Shape>> = None;
     let mut gone: Vec<u8> = vec![];
+    // A river through the circuit: its policy is drawn here, once.
+    let mut river: Option<RiverPolicy> = None;
+    if let Some(policy) = policy && met.iter().any(|run| !open_water(surface, run.middle)) {
+        let read = reader.of(&plain);
+        gone = vec![0; read.len()];
+        if let Some(through) = river_through(&met, &read, &|left| land(&fronts, left), occupied, surface, setback) {
+            let drawn = policy(through.width, through.far);
+            if drawn == RiverPolicy::Crossing {
+                // The river stays inside with its quays: no curtain passes behind them.
+                span = chain_span();
+                harbour.retain(|h| !quay_inside(h, &plain, &reader));
+                fronts = held_fronts(&harbour, &plain);
+            } else {
+                // The river leaves the circuit down to its streams, which stay inside on water gates:
+                // each bank closes on its own shore.
+                let stream = num(&data()["riverPolicy"], "streamM", 15.0) * 0.5;
+                for &k in &through.water {
+                    gone[k] = 1;
+                    left.extend(buffer_all(&buffer_all(std::slice::from_ref(&read[k]), -stream), stream + setback));
+                }
+            }
+            river = Some(drawn);
+            pieces = land(&fronts, &left);
+            met = crossings(&pieces);
+        }
+        waters = Some(read);
+        laps.lap("river");
+    }
+    let wide = |run: &WetRun| run.length > span + STEP;
+    let broad = span * 0.5 - BROAD_END;
     for round in 0..4 {
         // A pond the ring meets once leaves the circuit: the ring goes round it.
         let mut more: Vec<Shape> = met.iter().filter(|run| !wide(run)).filter_map(|run| pond_at(run, &met, &reader)).flat_map(|pond| buffer_all(&[pond], setback)).collect();
@@ -208,12 +305,12 @@ fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: S
                     continue;
                 }
                 gone[k] += 1;
-                let broad = if gone[k] == 1 { buffer_all(&buffer_all(std::slice::from_ref(piece), -BROAD), BROAD + setback) } else { vec![] };
-                if broad.is_empty() {
+                let stretch = if gone[k] == 1 { buffer_all(&buffer_all(std::slice::from_ref(piece), -broad), broad + setback) } else { vec![] };
+                if stretch.is_empty() {
                     gone[k] = 2;
                     more.extend(opened(std::slice::from_ref(piece), setback));
                 } else {
-                    more.extend(broad);
+                    more.extend(stretch);
                 }
             }
         }
@@ -222,7 +319,7 @@ fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: S
             break;
         }
         left.extend(more);
-        pieces = land(&left);
+        pieces = land(&fronts, &left);
         met = crossings(&pieces);
         laps.lap(&format!("round{round}"));
     }
@@ -230,23 +327,27 @@ fn dry_circuits(shape: &Shape, occupied: &[Shape], harbour: &[Shape], surface: S
     if met.iter().any(|run| wide(run)) {
         let all = waters.unwrap_or_else(|| reader.of(&plain));
         left.extend(opened(&all, setback));
-        pieces = land(&left);
+        pieces = land(&fronts, &left);
         laps.lap("all_water");
     }
     // Then the beaches, where they cost no crossing a gate cannot span.
     let bare: Vec<Shape> = pieces.iter().flat_map(|piece| {
         let own = if placed { placed_gates(&piece.outer, surface, setback) } else { vec![] };
-        let shore = beach(piece, harbour, &reader, setback, &own);
+        let shore = beach(piece, &harbour, &reader, setback, &own);
         if shore.is_empty() { vec![piece.clone()] } else { difference_many(piece, &shore) }
     }).collect();
     let pieces = if crossings(&bare).iter().any(|run| wide(run)) || banks(&bare, occupied).is_empty() { pieces } else { bare };
     laps.lap("beach");
     let cut = finished(pieces, occupied);
+    let cut = match river {
+        Some(policy) if policy != RiverPolicy::Crossing => kept_banks(cut, occupied, policy),
+        _ => cut,
+    };
     let traced: Vec<Shape> = (0..cut.len()).map(|i| {
         let others: Vec<Shape> = harbour.iter().chain(&cut[..i]).chain(&cut[i + 1..]).cloned().collect();
         inlets_crossed(&cut[i], &others, &reader)
     }).collect();
-    let traced: Vec<Shape> = traced.into_iter().map(|ring| square_spans(ring, &plain, harbour, surface, setback, placed)).collect();
+    let traced: Vec<Shape> = traced.into_iter().map(|ring| square_spans(ring, &plain, &harbour, surface, setback, span, placed)).collect();
     laps.lap("finish");
     if traced.is_empty() { vec![shape.clone()] } else { traced }
 }
@@ -256,9 +357,62 @@ fn open_water(surface: Surface<'_>, p: Point) -> bool {
     water(surface, p) && matches!(surface.classify_water(p), 1 | 2)
 }
 
-/// The crossings of a ring a gate spans, as (arc, length) with the approach on each bank.
+/// The river that parts the land of a circuit, as its first trace meets it.
+struct Through {
+    /// Its pieces among the water of the circuit, tributaries included.
+    water: Vec<usize>,
+    /// Its width (m) where the trace crosses it, at the widest crossing.
+    width: f64,
+    /// The share of the occupied land of the circuit off its main bank.
+    far: f64,
+}
+
+/// The river among the `waters` of a circuit that the crossings `met` of its trace stand on and that
+/// parts its land, `dry` giving the land of the circuit less what is left out. `None` when the trace
+/// crosses no river, or one that only grazes the circuit or ends in it: there is no second bank.
+fn river_through(met: &[WetRun], waters: &[Shape], dry: &dyn Fn(&[Shape]) -> Vec<Shape>, occupied: &[Shape], surface: Surface<'_>, setback: f64) -> Option<Through> {
+    let crossed = |w: &Shape| met.iter().filter(|run| !open_water(surface, run.middle) && g::contains(w, run.middle)).map(|run| run.length).fold(0.0, f64::max);
+    let widths: Vec<f64> = waters.iter().map(crossed).collect();
+    let water: Vec<usize> = (0..waters.len()).filter(|&k| widths[k] > 0.0).collect();
+    if water.is_empty() {
+        return None;
+    }
+    let out = opened(&water.iter().map(|&k| waters[k].clone()).collect::<Vec<_>>(), setback);
+    let held: Vec<f64> = banks(&dry(&out), occupied).iter().map(|bank| holding(bank, occupied)).collect();
+    let (total, main) = (held.iter().sum::<f64>(), held.iter().copied().fold(0.0, f64::max));
+    (held.len() >= 2 && total > 0.0).then(|| Through { water, width: widths.iter().copied().fold(0.0, f64::max), far: 1.0 - main / total })
+}
+
+/// The occupied land (m²) that `s` holds.
+fn holding(s: &Shape, occupied: &[Shape]) -> f64 {
+    let b = g::bbox(s);
+    occupied.iter().filter(|q| overlaps(g::bbox(q), b, 0.0)).map(|q| area(&g::intersection(s, q))).sum()
+}
+
+/// The banks a circuit keeps of the `rings` a river parts it into: its main bank (the most occupied
+/// land), and under `Bridgehead` every other bank that carries a faubourg (`far_bank_share`). The
+/// banks left out stay outside the walls, reached by the bridges of the town.
+fn kept_banks(rings: Vec<Shape>, occupied: &[Shape], policy: RiverPolicy) -> Vec<Shape> {
+    let held: Vec<f64> = rings.iter().map(|ring| holding(ring, occupied)).collect();
+    let main = (0..rings.len()).max_by(|&a, &b| held[a].total_cmp(&held[b]).then(b.cmp(&a)));
+    let faubourg = if policy == RiverPolicy::Bridgehead { far_bank_share() * held.iter().sum::<f64>() } else { f64::INFINITY };
+    rings.into_iter().enumerate().filter(|(i, _)| Some(*i) == main || held[*i] >= faubourg).map(|(_, ring)| ring).collect()
+}
+
+/// The harbour front `front` is the quay of a river that the circuit `town` holds whole, water and
+/// banks: a quay inside a town astride its river, not a harbour the curtain passes behind.
+fn quay_inside(front: &Shape, town: &Shape, reader: &Waters<'_>) -> bool {
+    if !overlaps(g::bbox(front), g::bbox(town), 0.0) || area(&g::intersection(town, front)) < 0.9 * g::area(front) {
+        return false;
+    }
+    let wet = reader.of(front);
+    let river: f64 = wet.iter().filter(|w| !open_water(reader.surface, g::interior_point(w))).map(g::area).sum();
+    river > 1.0 && river >= 0.5 * area(&wet)
+}
+
+/// The crossings of a ring a gate or a chain spans, as (arc, length) with the approach on each bank.
 fn placed_gates(ring: &[Point], surface: Surface<'_>, setback: f64) -> Vec<(f64, f64)> {
-    wet_runs(&closed(ring), surface).iter().filter(|run| run.length <= WATER_GATE_SPAN + STEP)
+    wet_runs(&closed(ring), surface).iter().filter(|run| run.length <= chain_span() + STEP)
         .map(|run| (run.from - setback - FINGER, run.length + 2.0 * (setback + FINGER))).collect()
 }
 
@@ -373,8 +527,12 @@ fn inlets_crossed(ring: &Shape, barred: &[Shape], reader: &Waters<'_>) -> Shape 
 /// `INLET` m wide on average (the land it adds against the wall it saves), holding no more water than
 /// a channel a gate spans, its mouth crossed by at most one such channel, and clear of the `barred`
 /// land (harbour fronts, other circuits). A pond at the mouth is gone round (`pond_at`).
+/// A pocket whose own chain crosses its water is the bay of a ring astride a river, its curtain up
+/// both banks to a crossing inside the town: the crossing moves to the mouth, between chain towers
+/// where no plain gate spans it.
 fn is_inlet(chain: &[Point], barred: &[Shape], reader: &Waters<'_>) -> bool {
     let surface = reader.surface;
+    let span = if wet_runs(chain, surface).is_empty() { WATER_GATE_SPAN } else { chain_span() };
     let (a, b) = (chain[0], chain[chain.len() - 1]);
     let saved = chain.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() - dist(a, b);
     let land = pocket_land(chain);
@@ -385,13 +543,13 @@ fn is_inlet(chain: &[Point], barred: &[Shape], reader: &Waters<'_>) -> bool {
     let runs = wet_runs(&[a, b], surface);
     let spanned = match runs.as_slice() {
         [] => true,
-        [run] => single_span(a, b, surface).is_some_and(|(before, wet, after)| wet <= WATER_GATE_SPAN && before.min(after) >= ABUTMENT) && pond_at(run, &runs, reader).is_none(),
+        [run] => single_span(a, b, surface).is_some_and(|(before, wet, after)| wet <= span && before.min(after) >= ABUTMENT) && pond_at(run, &runs, reader).is_none(),
         _ => false,
     };
     let bounds = g::bbox(&land);
     spanned
         && !barred.iter().any(|s| overlaps(g::bbox(s), bounds, 0.0) && area(&g::intersection(&land, s)) > 50.0)
-        && reader.area_in(&land) <= 0.6 * WATER_GATE_SPAN * saved
+        && reader.area_in(&land) <= 0.6 * span * saved
 }
 
 /// Cells (`BAND` m) that hold water (`wet`) within `reach` of the closed `ring`, outside its `placed`
@@ -569,9 +727,9 @@ fn single_span(p: Point, q: Point, surface: Surface<'_>) -> Option<(f64, f64, f6
 }
 
 /// The ring with each of its water crossings straight to its banks and square to the flow (`squared`),
-/// inside the ring as traced or its founding land, or close by. A `placed` crossing that does not fold
-/// its curtain keeps its line.
-fn square_spans(ring: Shape, founding: &Shape, harbour: &[Shape], surface: Surface<'_>, setback: f64, placed: bool) -> Shape {
+/// inside the ring as traced or its founding land, or close by, over at most `span` m of water. A
+/// `placed` crossing that does not fold its curtain keeps its line.
+fn square_spans(ring: Shape, founding: &Shape, harbour: &[Shape], surface: Surface<'_>, setback: f64, span: f64, placed: bool) -> Shape {
     let within = [founding.clone(), ring.clone()];
     let mut ring = ring;
     // Middles of the crossings already handled, squared or left as traced.
@@ -580,7 +738,7 @@ fn square_spans(ring: Shape, founding: &Shape, harbour: &[Shape], surface: Surfa
         let path = closed(&ring.outer);
         let Some(run) = wet_runs(&path, surface).into_iter().find(|run| done.iter().all(|&d| dist(d, run.middle) > run.length * 0.5 + 6.0)) else { break };
         done.push(run.middle);
-        if let Some((squared, middle)) = squared(&path, &run, &within, harbour, surface, setback, placed) {
+        if let Some((squared, middle)) = squared(&path, &run, &within, harbour, surface, setback, span, placed) {
             ring = squared;
             done.push(middle);
         }
@@ -590,12 +748,13 @@ fn square_spans(ring: Shape, founding: &Shape, harbour: &[Shape], surface: Surfa
 
 /// The closed `path` with its wet stretch `run` re-placed: each end moves along the ring by up to
 /// `SQUARE_REACH`, and the crossing becomes the straight line between the two ends that leaves no sharp
-/// corner by its gate (`CORNER_TURN`, within `STRAIGHT` m of its banks) and crosses the least water, with
-/// `ABUTMENT` m of dry ground on each bank, inside the land `within` or `ASIDE` m from the ring, off the
+/// corner by its gate (`CORNER_TURN`, within `STRAIGHT` m of its banks) and crosses the least water (at
+/// most `span` m), with `ABUTMENT` m of dry ground on each bank, inside the land `within` or `ASIDE` m from the ring, off the
 /// `harbour` fronts. Where a corner is left on every line the first trace takes the gentlest, and a
 /// `placed` crossing, moved only when it folds its curtain, stays. Returns the ring and the middle of
 /// the span.
-fn squared(path: &[Point], run: &WetRun, within: &[Shape], harbour: &[Shape], surface: Surface<'_>, setback: f64, placed: bool) -> Option<(Shape, Point)> {
+#[allow(clippy::too_many_arguments)]
+fn squared(path: &[Point], run: &WetRun, within: &[Shape], harbour: &[Shape], surface: Surface<'_>, setback: f64, span: f64, placed: bool) -> Option<(Shape, Point)> {
     let n = path.len() - 1;
     let cum: Vec<f64> = std::iter::once(0.0).chain(path.windows(2).scan(0.0, |acc, w| { *acc += dist(w[0], w[1]); Some(*acc) })).collect();
     let total = cum[n];
@@ -640,7 +799,7 @@ fn squared(path: &[Point], run: &WetRun, within: &[Shape], harbour: &[Shape], su
                 break;
             }
             let Some((before, wet, after)) = single_span(p, q, surface) else { continue };
-            if wet > WATER_GATE_SPAN || before.min(after) < ABUTMENT {
+            if wet > span || before.min(after) < ABUTMENT {
                 continue;
             }
             // A gate never folds its curtain: a sharp corner by it outweighs any water, a gentle turn a
@@ -674,12 +833,13 @@ fn squared(path: &[Point], run: &WetRun, within: &[Shape], harbour: &[Shape], su
     (ring.outer.len() >= 4 && g::simple(&ring)).then(|| (ring, pt((p.x + q.x) * 0.5, (p.y + q.y) * 0.5)))
 }
 
-/// The water gates of a curtain: the wet stretches a gate spans, as entry and exit banks in path
-/// order. A longer wet stretch opens nothing: no trace of `water_fronts` holds one, and a circuit
+/// The water gates of a curtain: the wet stretches a gate or a chain spans, as entry and exit banks in
+/// path order. A longer wet stretch opens nothing: no trace of `water_fronts` holds one, and a circuit
 /// that came another way keeps its curtain whole (`audit` reports it).
 pub(super) fn gate_spans(walk: &WallWalk<'_>, banks: &[(Point, bool)]) -> Vec<(Point, bool)> {
+    let span = chain_span();
     water_passages(banks)
-        .filter(|&(a, b)| (walk.arc(b) - walk.arc(a)).rem_euclid(walk.total) <= WATER_GATE_SPAN + 2.0 * STEP)
+        .filter(|&(a, b)| (walk.arc(b) - walk.arc(a)).rem_euclid(walk.total) <= span + 2.0 * STEP)
         .flat_map(|(a, b)| [(a, true), (b, false)])
         .collect()
 }

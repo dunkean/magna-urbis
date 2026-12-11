@@ -3,7 +3,7 @@
 use std::sync::OnceLock;
 use crate::urban::{Block, Enclosure, Layout, Point, Quarter, Shape, geometry as g, par, parcels};
 use super::geometry::{Box2, Cut, area, curtain_body, dist, overlaps, pt, ribbon_half};
-use super::street_clearance::Near;
+use super::wall_index::Near;
 
 /// Ground unavailable to a new ward or an edited block, including the streets through the reserve.
 pub(in super::super) fn circuit_ground(e: &Enclosure) -> Vec<Shape> {

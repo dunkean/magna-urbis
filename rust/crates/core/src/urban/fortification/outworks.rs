@@ -10,7 +10,8 @@ use super::geometry::{
     unit,
 };
 use super::moat::Moat;
-use super::street_clearance::{Near, final_width};
+use super::street_clearance::final_width;
+use super::wall_index::Near;
 use super::towers::bastion;
 use super::water::{MOAT_SHORT, near_water};
 

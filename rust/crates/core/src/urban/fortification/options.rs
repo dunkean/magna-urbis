@@ -192,6 +192,11 @@ pub(in super::super) fn finish_options(layout:&mut Layout,cfg:&LayoutConfig,surf
     for (shape,purpose,street) in estates {
         if g::area(&shape)<500.0 {continue;}
         let Some(inner)=buffer(&shape,-2.0).into_iter().max_by(|a,b|g::area(a).total_cmp(&g::area(b))) else {continue;};
+        // The estate's outline is no curtain yet: no spike, pinched bay or thin lobe an architect would not build.
+        let inner=super::credible(&g::normalized(Shape {outer:g::unneedled(&inner.outer,0.5),holes:vec![]}),surface,super::Credibility::of("curtain",&layout.culture));
+        // A strip of land (isoperimetric quotient under 0.2: a band ten times longer than wide) is no precinct.
+        let perimeter:f64=inner.outer.iter().zip(inner.outer.iter().cycle().skip(1)).map(|(&a,&b)|dist(a,b)).sum();
+        if 4.0*std::f64::consts::PI*g::area(&inner)<0.2*perimeter*perimeter {continue;}
         let mut path=inner.outer.clone();path.push(path[0]);
         let gate=layout.streets.get(street).and_then(|s|path.windows(2)
             .filter(|w|dist(w[0],w[1])>6.0).map(|w|pt((w[0].x+w[1].x)*0.5,(w[0].y+w[1].y)*0.5))

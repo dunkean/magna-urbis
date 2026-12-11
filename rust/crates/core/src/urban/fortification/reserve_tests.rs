@@ -10,7 +10,7 @@ use super::geometry::{Cut, closed, curtain_body, pt, ribbon_half};
 use super::moat::embedded;
 use super::reserve::fronted;
 use super::settle::settle;
-use super::street_clearance::Near;
+use super::wall_index::Near;
 use super::style::styled;
 use super::test_fixtures::{
     N, octagon, predicted, river, street, streets,

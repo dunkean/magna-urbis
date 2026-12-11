@@ -29,7 +29,7 @@ fn a_bridge_cut_off_at_a_wall_goes_with_its_stub() {
         street(&[(520.0, 300.0), (560.0, 300.0)], "lane"),
         street(&[(560.0, 300.0), (620.0, 300.0)], "bridge"),
     ];
-    drop_cut_off(&mut streets, &[square_wall()]);
+    drop_cut_off(&mut streets, &super::super::wall_index::WallIndex::new(&[square_wall()], &[]));
     let roles: Vec<&str> = streets.iter().map(|s| s.role.as_str()).collect();
     assert_eq!(roles, ["street", "regional", "bridge", "regional"], "{roles:?}");
 }
@@ -43,7 +43,8 @@ fn a_street_cut_at_a_wall_stops_short_on_both_sides() {
     let wall = square_wall();
     let half = super::super::geometry::ribbon_half(&wall.kind).max(wall.curtain_width_m * 0.5);
     let mut streets = vec![street(&[(300.0, 300.0), (700.0, 300.0)], "lane")];
-    super::close_crossings_at(&mut streets, std::slice::from_ref(&wall), true, surface, &[], |_| false);
+    let walls = std::slice::from_ref(&wall);
+    super::close_crossings_at(&mut streets, &super::super::wall_index::WallIndex::new(walls, &[]), walls, true, surface, &[], |_| false);
     assert_eq!(streets.len(), 2);
     for s in &streets {
         let face = [s.path[0], *s.path.last().unwrap()].iter().map(|p| (p.x - 500.0).abs()).fold(f64::INFINITY, f64::min);

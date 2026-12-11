@@ -24,9 +24,10 @@ fn review_water_edges_and_timber_are_standard() {
     assert_eq!(timber.kind, "palisade");
     assert_eq!(timber.material, "timber-earth");
     assert!(timber.curtain_width <= 3.0 && timber.height <= 3.5);
-    // A channel a gate spans opens on water gates whatever its water class; a wider one opens
+    // A channel a gate spans opens on water gates whatever its water class, and so does a river up to
+    // the chain span (`riverPolicy.chainSpanM`, a chain between two towers); a wider water opens
     // nothing: the curtain stays whole (the trace keeps it off the water).
-    for (code, x1, expected) in [(1, 1196.0, 2), (3, 1196.0, 2), (3, 1260.0, 0)] {
+    for (code, x1, expected) in [(1, 1196.0, 2), (3, 1196.0, 2), (3, 1228.0, 2), (3, 1400.0, 0)] {
         let height = vec![10.0f32; N*N];
         let water: Vec<_> = river(1180.0,x1).into_iter().map(|w| if w != 0 { code } else { 0 }).collect();
         let surface = surface(&height,&water);

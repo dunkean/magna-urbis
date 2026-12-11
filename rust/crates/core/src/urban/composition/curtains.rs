@@ -266,13 +266,16 @@ pub(super) fn closed(ring: &[Point]) -> Vec<Point> {
 /// passing through it, or street ends meeting on it from both sides. A street
 /// that only ends on the curtain (a lane run up to the wall) opens no gate.
 pub(in crate::urban) fn gates(path: &[Point], streets: &[Street]) -> Vec<Point> {
+    gates_on(path, &fortification::Near::new(path, 40.0), streets)
+}
+/// `gates` with the curtain segments of `path` already on a 40 m grid (`fortification::WallIndex`).
+pub(in crate::urban) fn gates_on(path: &[Point], near: &fortification::Near, streets: &[Street]) -> Vec<Point> {
     const THROUGH: u8 = 3;
     let d = |a: Point, b: Point| (a.x - b.x).hypot(a.y - b.y);
     // (point, sides): 1 and 2 are the two sides of the curtain a street end
     // comes from; a through crossing holds both.
     let mut hits: Vec<(Point, u8)> = vec![];
     // Curtain segments on a grid: each street segment tests the few it passes.
-    let near = fortification::Near::new(path, 40.0);
     for st in streets.iter().filter(|s| s.role != "wall-lane") {
         let n = st.path.len();
         if n < 2 {
@@ -477,9 +480,12 @@ pub(super) fn fortify(
     } else {
         walls
     };
+    let rules = fortification::Credibility::of(&style.id, culture);
+    // The culture's stiff runs and the terrain push move the credible trace: it is made credible again.
+    let fitted = |s: Shape| fortification::credible(&fortification::parameter_trace(s, surface, cfg, culture, style.curtain_width), surface, rules);
     let walls = fortification::trace_enclosures(walls, &plan.quarters.iter()
-        .map(|q| q.shape.clone()).collect::<Vec<_>>(), surface);
-    let walls = walls.into_iter().map(|s| fortification::parameter_trace(s, surface, cfg, culture, style.curtain_width)).collect::<Vec<_>>();
+        .map(|q| q.shape.clone()).collect::<Vec<_>>(), surface, rules);
+    let walls = walls.into_iter().map(|s| fitted(s)).collect::<Vec<_>>();
     laps.lap("trace");
     // The harbour of a walled port is decided before its walls, on the shore they reach.
     let yards = macroplan::harbour::town_port(&mut plan.quarters, &mut plan.streets, &walls, surface, cfg, site, culture, morph, harbour_inside(culture, cfg));
@@ -492,7 +498,9 @@ pub(super) fn fortify(
     if crate::urban::lagoon::canal_town(culture, cfg) {
         harbour.extend(water_side(&walls));
     }
-    let dry = |walls: Vec<Shape>, width: f64| fortification::water_fronts(walls, &founding, &harbour, surface, width - fortification::ribbon_half(kind));
+    // A river through the land of a circuit is met by the policy the town draws for it (edge, crossing
+    // or bridgehead, `fortifications.json` `riverPolicy`): no curtain follows both banks into the town.
+    let dry = |walls: Vec<Shape>, width: f64| fortification::water_fronts(walls, &founding, &harbour, surface, width - fortification::ribbon_half(kind), culture, site.population, &base);
     let walls = dry(walls, style.curtain_width);
     laps.lap("water_fronts");
     // Lopsided growth builds the second enclosure against the old one: the old
@@ -505,8 +513,8 @@ pub(super) fn fortify(
     {
         Some(old) => {
             let quarters: Vec<Shape> = plan.quarters.iter().map(|q| q.shape.clone()).collect();
-            let old = fortification::trace_enclosures(old, &quarters, surface);
-            let old = old.first().map(|o| fortification::parameter_trace(o.clone(), surface, cfg, culture, style.curtain_width));
+            let old = fortification::trace_enclosures(old, &quarters, surface, rules);
+            let old = old.first().map(|o| fitted(o.clone()));
             match old {
                 Some(o) if extension == "attached" || fortification::lopsided(&o, &walls[0]) => {
                     // The old circuit obeys the water rule like the new one, as one ring.
@@ -533,6 +541,8 @@ pub(super) fn fortify(
             walls
         }
     };
+    // The circuits decided, the scrap rings of the trace go (`without_scrap`).
+    let walls = fortification::without_scrap(walls);
     // A knoll in or at the rim of the town carries its castle, in its own
     // contour circuit; the town wall runs round it where it stands astride.
     let occupied: Vec<Shape> = plan.quarters.iter().map(|q| q.shape.clone()).collect();
@@ -541,7 +551,14 @@ pub(super) fn fortify(
     let seated = cfg.old_enclosure_citadel && fortification::keeps_citadel(culture) && cfg.heights_castle != "force"
         && fortification::castle_in_citadel(&site.key, site.center);
     let castle = if seated { None } else { fortification::heights_castle(&walls, &occupied, &plan.streets, surface, cfg, culture, site.population, &base) };
-    let walls = match &castle { Some(c) => fortification::wrap_castle(walls, c), None => walls };
+    // The wall wrapped round the castle is made credible again (no bay at its flanks), the castle kept inside.
+    let walls = match &castle {
+        Some(c) => fortification::wrap_castle(walls, c).into_iter().map(|w| {
+            let t = fortification::credible(&w, surface, rules);
+            if g::intersection(&w, c).iter().map(g::area).sum::<f64>() - g::intersection(&t, c).iter().map(g::area).sum::<f64>() < 1.0 { t } else { w }
+        }).collect(),
+        None => walls,
+    };
     // Underdark: the chamber's rock is the enceinte; one circuit closes the passages into it (barrier
     // walls between the rock faces). A surface town keeps its circuits unchanged.
     let (walls, cave) = fortification::cave_circuits(walls, surface);
@@ -635,12 +652,13 @@ pub(super) fn fortify(
                 old
             };
             let old = fortification::trace_enclosures(old, &plan.quarters.iter()
-                .map(|q| q.shape.clone()).collect::<Vec<_>>(), surface);
+                .map(|q| q.shape.clone()).collect::<Vec<_>>(), surface, fortification::Credibility::of(&inner_style.id, culture));
             partition(&mut plan.quarters, &old);
             // An older circuit parted by a wide water stood on its main bank only.
             inner_walls.extend(old.into_iter().filter_map(|s| {
                 let trace = fortification::parameter_trace(s, surface, cfg, culture, inner_style.curtain_width);
                 dry(vec![trace], inner_style.curtain_width).into_iter().max_by(|a, b| g::area(a).total_cmp(&g::area(b)))
+                    .map(|t| fortification::credible(&t, surface, fortification::Credibility::of(&inner_style.id, culture)))
             }));
         }
     }

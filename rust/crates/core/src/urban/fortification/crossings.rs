@@ -2,9 +2,10 @@
 
 use crate::urban::{Enclosure, Layout, Point, Shape, Street, Surface, geometry as g, network};
 use super::gate_budget;
-use super::geometry::{Box2, cross, dir, dist, pt, ribbon_half};
+use super::geometry::{Box2, cross, dir, dist, pt};
 use super::moat_line;
-use super::street_clearance::Near;
+use super::wall_index::{Curtain, Near, Seg, StreetGrid, WallIndex, tol};
+use std::sync::Arc;
 
 #[cfg(test)]
 #[path = "crossings_tests.rs"]
@@ -12,8 +13,7 @@ mod tests;
 
 /// Shortest street (m) a dead end cut back at the wall face may leave.
 const MIN_STUB: f64 = 4.0;
-/// An end this close (m) to another street's segment meets it (a T junction).
-const T_JOIN: f64 = 0.5;
+use tol::{FLOAT_REACH, T_JOIN};
 /// Longest straight link (m) from an inner end cut at the wall to the wall-lane or a gate street.
 const LINK_REACH: f64 = 20.0;
 /// Shortest spur (m) off its last junction an unlinked inner end cut at the wall keeps.
@@ -29,9 +29,6 @@ const LIP_MARGIN: f64 = 3.0;
 /// Longest link (m) from an outer end cut back at the wall to a gate street outside, and longest spur
 /// it goes back to its last junction without one.
 const OUT_REACH: f64 = 60.0;
-/// A street joined to nothing whose ends both lie within this distance (m) of a curtain is a leftover
-/// of the wall cuts.
-const FLOAT_REACH: f64 = 40.0;
 
 /// The point `s` m along `path`, if the path is that long.
 fn point_along(path: &[Point], s: f64) -> Option<Point> {
@@ -69,29 +66,29 @@ fn point_along(path: &[Point], s: f64) -> Option<Point> {
 /// a main road cut back joins the nearest gate street beyond the moat
 /// (`OUT_REACH`), else goes back to its last junction within that reach. A
 /// street joined to nothing with both ends near a curtain (`FLOAT_REACH`) goes.
-pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, enclosures: &mut [Enclosure], surface: Surface<'_>, links: bool) {
+pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &mut [Enclosure], surface: Surface<'_>, links: bool) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
-    let ends = streets.len().saturating_mul(2);
-    struct Zone {
-        near: Near,
-        wide: Near,
+    struct Zone<'w> {
+        near: Arc<Near>,
+        wide: Arc<Near>,
         half: f64,
         reserve: Vec<(Shape, Box2)>,
         moat: Vec<(Shape, Box2)>,
         lean: Vec<Shape>,
         body: Vec<Shape>,
-        ring: Shape,
+        ring: &'w Shape,
         gatehouses: Vec<Shape>,
         masses: Vec<(Shape, Box2)>,
     }
     let zones: Vec<Option<Zone>> = enclosures
         .iter()
-        .map(|e| {
-            (!e.style.is_empty() && e.path.len() >= 4).then(|| {
-                let half = ribbon_half(&e.kind);
+        .enumerate()
+        .map(|(i, e)| {
+            walls.of(i).map(|c: &Curtain| {
+                let half = c.half;
                 Zone {
-                    near: Near::with_queries(&e.path, 8.0, ends),
-                    wide: Near::with_queries(&e.path, FLOAT_REACH, ends),
+                    near: c.near(tol::BODY_CELL),
+                    wide: c.near(FLOAT_REACH),
                     half,
                     reserve: e.reserve.iter().map(|s| (s.clone(), g::bbox(s))).collect(),
                     moat: e
@@ -112,10 +109,7 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, enclosures: &mut [Encl
                         .map(|a| a.shape.clone())
                         .collect(),
                     body: g::ribbon(&e.path, &[2.0 * half]),
-                    ring: g::normalized(Shape {
-                        outer: e.path[..e.path.len() - 1].to_vec(),
-                        holes: vec![],
-                    }),
+                    ring: &c.ring,
                     gatehouses: e.gatehouses.iter().map(|gh| gh.shape.clone()).collect(),
                     masses: e
                         .gatehouses
@@ -145,23 +139,9 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, enclosures: &mut [Encl
     }
     // Street segments by cell (a snapshot), and the streets an inner end may link to: the wall-lanes
     // and the streets through a curtain (gate streets).
-    const CELL: f64 = 16.0;
-    let cell = |p: Point| ((p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64);
-    let mut grid: std::collections::HashMap<(i64, i64), Vec<(usize, Point, Point)>> = Default::default();
-    for (i, s) in streets.iter().enumerate() {
-        for w in s.path.windows(2) {
-            let (lo, hi) = (cell(pt(w[0].x.min(w[1].x) - 1.0, w[0].y.min(w[1].y) - 1.0)), cell(pt(w[0].x.max(w[1].x) + 1.0, w[0].y.max(w[1].y) + 1.0)));
-            for x in lo.0..=hi.0 {
-                for y in lo.1..=hi.1 {
-                    grid.entry((x, y)).or_default().push((i, w[0], w[1]));
-                }
-            }
-        }
-    }
+    let grid = StreetGrid::new(streets);
     // Streets meeting `p` on a segment (not `i`).
-    let on_segments = |i: usize, p: Point| -> Vec<usize> {
-        grid.get(&cell(p)).into_iter().flatten().filter(|&&(j, a, b)| j != i && g::distance(p, a, b).0 < T_JOIN).map(|&(j, _, _)| j).collect()
-    };
+    let on_segments = |i: usize, p: Point| grid.meeting(i, p);
     let on_other = |i: usize, p: Point| !on_segments(i, p).is_empty();
     let lane: Vec<bool> = streets.iter().map(|s| s.role == "wall-lane").collect();
     let target: Vec<bool> = streets
@@ -192,29 +172,23 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, enclosures: &mut [Encl
     // the foot of the perpendicular, and points every metre along each segment (the foot may lie in a
     // gatehouse passage; the street behind it does not).
     let near_targets = |i: usize, q: Point, reach: f64, lanes: bool| -> Vec<(f64, usize, Point)> {
-        let r = (reach / CELL).ceil() as i64 + 1;
-        let (cx, cy) = cell(q);
         let mut seen = std::collections::HashSet::new();
         let mut options: Vec<(f64, usize, Point)> = vec![];
-        for x in cx - r..=cx + r {
-            for y in cy - r..=cy + r {
-                for &(j, a, b) in grid.get(&(x, y)).into_iter().flatten() {
-                    if j == i || !target[j] || lane[j] && !lanes || !seen.insert((j, key(a), key(b))) {
-                        continue;
-                    }
-                    let (d, _, p) = g::distance(q, a, b);
-                    if d > reach {
-                        continue;
-                    }
-                    options.push((d, j, p));
-                    let steps = dist(a, b).floor() as usize;
-                    options.extend((0..=steps).map(|k| {
-                        let t = if steps == 0 { 0.0 } else { k as f64 / steps as f64 };
-                        let p = pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-                        (dist(q, p), j, p)
-                    }).filter(|o| o.0 <= reach));
-                }
+        for &Seg { street: j, a, b, .. } in grid.around(q, reach) {
+            if j == i || !target[j] || lane[j] && !lanes || !seen.insert((j, key(a), key(b))) {
+                continue;
             }
+            let (d, _, p) = g::distance(q, a, b);
+            if d > reach {
+                continue;
+            }
+            options.push((d, j, p));
+            let steps = dist(a, b).floor() as usize;
+            options.extend((0..=steps).map(|k| {
+                let t = if steps == 0 { 0.0 } else { k as f64 / steps as f64 };
+                let p = pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+                (dist(q, p), j, p)
+            }).filter(|o| o.0 <= reach));
         }
         options.sort_by(|a, b| a.0.total_cmp(&b.0));
         options
@@ -491,7 +465,7 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, enclosures: &mut [Encl
             .collect();
         enclosures[z].reserve.extend(back);
     }
-    drop_cut_off(streets, enclosures);
+    drop_cut_off(streets, walls);
 }
 
 /// A piece of network this short (m), cut off from the town's network beside a curtain, is a leftover of
@@ -506,12 +480,8 @@ const ORPHAN: f64 = 150.0;
 /// - a piece of network under `ORPHAN` m, joined to the rest by nothing, within `FLOAT_REACH` m of a
 ///   curtain, holding a deck or made of wall-lanes only (a deck and its stub between a wall and the
 ///   water, a wall-lane shred) goes whole. Other lanes keep their piece: they serve their lots.
-pub(super) fn drop_cut_off(streets: &mut Vec<Street>, enclosures: &[Enclosure]) {
-    let walls: Vec<Near> = enclosures
-        .iter()
-        .filter(|e| !e.style.is_empty() && e.path.len() >= 4)
-        .map(|e| Near::with_queries(&e.path, FLOAT_REACH, streets.len() * 2))
-        .collect();
+pub(super) fn drop_cut_off(streets: &mut Vec<Street>, walls: &WallIndex) {
+    let walls: Vec<Arc<Near>> = walls.curtains.iter().map(|c| c.near(FLOAT_REACH)).collect();
     if walls.is_empty() {
         return;
     }
@@ -519,26 +489,10 @@ pub(super) fn drop_cut_off(streets: &mut Vec<Street>, enclosures: &[Enclosure]) 
     let deck = |s: &Street| matches!(s.role.as_str(), "bridge" | "ford" | "causeway");
     // Bounded: each round removes at least one street.
     for _ in 0..8 {
-        const CELL: f64 = 16.0;
-        let cell = |p: Point| ((p.x / CELL).floor() as i64, (p.y / CELL).floor() as i64);
-        let mut grid: std::collections::HashMap<(i64, i64), Vec<(usize, Point, Point)>> = Default::default();
-        for (i, s) in streets.iter().enumerate() {
-            for w in s.path.windows(2) {
-                let (lo, hi) = (cell(pt(w[0].x.min(w[1].x) - 1.0, w[0].y.min(w[1].y) - 1.0)), cell(pt(w[0].x.max(w[1].x) + 1.0, w[0].y.max(w[1].y) + 1.0)));
-                for x in lo.0..=hi.0 {
-                    for y in lo.1..=hi.1 {
-                        grid.entry((x, y)).or_default().push((i, w[0], w[1]));
-                    }
-                }
-            }
-        }
+        // The streets are renumbered after each round: their grid is built again.
+        let grid = StreetGrid::new(streets);
         // Streets other than `i` with a segment within `T_JOIN` of `p`.
-        let meeting = |i: usize, p: Point| -> Vec<usize> {
-            let mut out: Vec<usize> = grid.get(&cell(p)).into_iter().flatten().filter(|&&(j, a, b)| j != i && g::distance(p, a, b).0 < T_JOIN).map(|&(j, _, _)| j).collect();
-            out.sort_unstable();
-            out.dedup();
-            out
-        };
+        let meeting = |i: usize, p: Point| grid.meeting(i, p);
         let loose = |i: usize, p: Point| meeting(i, p).is_empty();
         // Pieces of the network: streets meeting at a vertex or a T.
         let mut parent: Vec<usize> = (0..streets.len()).collect();
@@ -641,10 +595,10 @@ pub(super) fn drop_cut_off(streets: &mut Vec<Street>, enclosures: &[Enclosure]) 
 /// The street rules at the works, in order, on the circuits as they now stand: gate streets pass their
 /// gate passages (`obey::seat_gate_streets`), other crossings of a curtain close (`close_crossings`),
 /// no street but a gate street stays in a moat band (`obey::obey_moats`). `stop_at_curtains` follows.
-pub(super) fn close_at_works(streets: &mut Vec<Street>, enclosures: &[Enclosure], blocks: &[crate::urban::Block], main_too: bool, surface: Surface<'_>, config: Option<&crate::urban::LayoutConfig>) {
-    super::obey::seat_gate_streets(streets, enclosures, surface);
-    close_crossings(streets, enclosures, main_too, surface, config);
-    super::obey::obey_moats(streets, enclosures, blocks, surface);
+pub(super) fn close_at_works(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], blocks: &[crate::urban::Block], main_too: bool, surface: Surface<'_>, config: Option<&crate::urban::LayoutConfig>) {
+    super::obey::seat_gate_streets(streets, walls, enclosures, surface);
+    close_crossings(streets, walls, enclosures, main_too, surface, config);
+    super::obey::obey_moats(streets, walls, enclosures, blocks, surface);
 }
 
 /// A wall with an explicit gate count keeps the passages selected by its budget.
@@ -655,8 +609,7 @@ pub(super) fn fixed_gates(e: &Enclosure, config: Option<&crate::urban::LayoutCon
 /// A street cut at a curtain away from a gate stops this far (m) short of its face on both sides, so
 /// the two ends do not read as a road under the wall with its gate missing.
 const STOP_SHORT: f64 = 10.0;
-/// A crossing within this distance (m) of a gate or of a water passage is that gate's street.
-const GATE_REACH: f64 = 8.0;
+use tol::GATE_REACH;
 /// A street that crosses a curtain within this distance (m) of a bridge deck is the way of that
 /// bridge into the town. A curtain stands on every bank, so the crossing is kept and
 /// `reconcile_gates` opens its gate: a bridge never leads to a blank wall.
@@ -677,22 +630,22 @@ const BRIDGE_GATE_SPACING: f64 = 60.0;
 /// its gate.
 ///
 /// A cut ramp keeps its approach role only on the piece that meets its bridge.
-pub(super) fn close_crossings(streets: &mut Vec<Street>, enclosures: &[Enclosure], main_too: bool, surface: Surface<'_>, config: Option<&crate::urban::LayoutConfig>) {
+pub(super) fn close_crossings(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], main_too: bool, surface: Surface<'_>, config: Option<&crate::urban::LayoutConfig>) {
     let passages: Vec<_> = enclosures.iter().flat_map(|e| &e.gatehouses)
         .filter(|gh| matches!(gh.kind.as_str(), "water" | "shore"))
         .map(|gh| (gh.passage[0], gh.passage[1]))
         .collect();
-    close_crossings_at(streets, enclosures, main_too, surface, &passages, |e| fixed_gates(e, config));
+    close_crossings_at(streets, walls, enclosures, main_too, surface, &passages, |e| fixed_gates(e, config));
 }
 
-pub(super) fn close_crossings_at(streets: &mut Vec<Street>, enclosures: &[Enclosure], main_too: bool, surface: Surface<'_>, passages: &[(Point, Point)], fixed: impl Fn(&Enclosure) -> bool) {
-    let queries = std::cell::OnceCell::new();
-    let walls: Vec<_> = enclosures
+/// `walls` indexes `enclosures`.
+pub(super) fn close_crossings_at(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], main_too: bool, surface: Surface<'_>, passages: &[(Point, Point)], fixed: impl Fn(&Enclosure) -> bool) {
+    let walls: Vec<_> = walls
+        .curtains
         .iter()
-        .filter(|e| !e.style.is_empty() && e.path.len() >= 4)
-        .map(|e| {
-            let n = *queries.get_or_init(|| streets.iter().map(|s| s.path.len().saturating_sub(1)).sum());
-            (Near::with_queries(&e.path, 16.0, n), ribbon_half(&e.kind).max(e.curtain_width_m * 0.5), fixed(e), e)
+        .map(|c| {
+            let e = &enclosures[c.enclosure];
+            (c.near(tol::CROSSING_CELL), c.body_half, fixed(e), e)
         })
         .collect();
     if walls.is_empty() {
@@ -701,7 +654,7 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, enclosures: &[Enclos
     let heads: Vec<Point> = streets.iter().filter(|s| s.role == "bridge")
         .flat_map(|s| s.path.first().into_iter().chain(s.path.last()).copied()).collect();
     // Street vertices by 1 m cell, for the streets that meet on a curtain (the last pass, which holds
-    // every street): a point is joined when two vertices or more lie within 0.6 m of it.
+    // every street): a point is joined when two vertices or more lie within `VERTEX_JOIN` m of it.
     let mut vertices: std::collections::HashMap<(i64, i64), Vec<Point>> = Default::default();
     if main_too {
         for &p in streets.iter().flat_map(|s| s.path.iter()) {
@@ -710,7 +663,7 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, enclosures: &[Enclos
     }
     let joined = |p: Point| {
         let (cx, cy) = (p.x.floor() as i64, p.y.floor() as i64);
-        (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (cx + dx, cy + dy))).filter_map(|c| vertices.get(&c)).flatten().filter(|&&q| dist(q, p) < 0.6).count() >= 2
+        (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (cx + dx, cy + dy))).filter_map(|c| vertices.get(&c)).flatten().filter(|&&q| dist(q, p) < tol::VERTEX_JOIN).count() >= 2
     };
     let mut bridge_gates: Vec<Point> = vec![];
     let mut landings = std::collections::HashSet::new();
@@ -753,7 +706,7 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, enclosures: &[Enclos
                     // A street end resting on the curtain is no crossing, unless another street takes it up
                     // there (the last pass): two streets that meet on the curtain cross it together, and a
                     // stub hung through the wall on a street of the other side does too.
-                    let resting = if i == 0 && t * l < 0.6 { Some(w[0]) } else if i + 2 == n && (1.0 - t) * l < 0.6 { Some(w[1]) } else { None };
+                    let resting = if i == 0 && t * l < tol::VERTEX_JOIN { Some(w[0]) } else if i + 2 == n && (1.0 - t) * l < tol::VERTEX_JOIN { Some(w[1]) } else { None };
                     if resting.is_some_and(|end| !joined(end)) {
                         continue;
                     }
@@ -840,8 +793,9 @@ pub(in super::super) fn enforce(layout: &mut Layout, surface: Surface<'_>) {
     if layout.enclosures.iter().all(|e| e.style.is_empty() || e.path.len() < 4) {
         return;
     }
-    close_at_works(&mut layout.streets, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
-    stop_at_curtains(&mut layout.streets, &mut layout.enclosures, surface, true);
+    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
+    stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, true);
     super::trace_gates("enforce", layout);
 }
 
@@ -856,8 +810,9 @@ pub(in super::super) fn tidy_wall_ends(layout: &mut Layout, surface: Surface<'_>
     // A wall is cut only by its gates: whatever the late stages laid across a curtain away from a gate
     // (a path or a lane of informal housing, a street moved off the water) ends at the wall on both
     // sides, a main street too: no gate opens for it any more.
-    close_at_works(&mut layout.streets, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
-    stop_at_curtains(&mut layout.streets, &mut layout.enclosures, surface, false);
+    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
+    stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, false);
     // Each end the walls left resolves: it serves its blocks, runs on along the wall to a street, or goes back.
-    super::cut_ends::resolve_cut_ends(&mut layout.streets, &layout.enclosures, &layout.blocks, surface);
+    super::cut_ends::resolve_cut_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface);
 }

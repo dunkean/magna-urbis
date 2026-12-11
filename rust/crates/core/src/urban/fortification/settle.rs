@@ -13,6 +13,7 @@ use super::reserve::{fronted, gate_masses, release_gate_reserve, trim_blocks};
 use super::street_clearance::{Predicted, near_streets};
 use super::water::kept_fronts;
 use super::style::{Inputs, resolve};
+use super::wall_index::WallIndex;
 
 /// Last word on the gates, once every later stage has moved streets
 /// (bridges, walkways, trims): `settle`'s rule against the final network.
@@ -21,13 +22,15 @@ pub(in super::super) fn sync_gates(layout: &mut Layout, surface: Surface<'_>) {
     let mut laps = Lap::new("sync_gates");
     let old_masses = gate_masses(layout);
     // Late streets (bridgeheads, bank links) obey the same crossing rule.
-    close_at_works(&mut layout.streets, &layout.enclosures, &layout.blocks, false, surface, layout.config.as_ref());
-    stop_at_curtains(&mut layout.streets, &mut layout.enclosures, surface, true);
+    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, false, surface, layout.config.as_ref());
+    stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, true);
     laps.lap("close_minor_crossings");
     let streets = std::mem::take(&mut layout.streets);
-    for e in layout.enclosures.iter_mut().filter(|e| !e.style.is_empty() && e.path.len() >= 4) {
+    for c in &walls.curtains {
+        let e = &mut layout.enclosures[c.enclosure];
         let fixed = fixed_gates(e, layout.config.as_ref());
-        let remap = reconcile_gates(e, &streets, fixed);
+        let remap = reconcile_gates(e, walls.crossings(c, &streets), &streets, fixed);
         e.gatehouses = std::mem::take(&mut e.gatehouses)
             .into_iter()
             .filter_map(|mut gh| {
@@ -137,8 +140,9 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
         return;
     }
     // The gates are decided: a street that crosses a curtain elsewhere ends at the wall.
-    close_at_works(&mut layout.streets, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
-    stop_at_curtains(&mut layout.streets, &mut layout.enclosures, surface, true);
+    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
+    stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, true);
     #[cfg(not(target_arch = "wasm32"))]
     let tick = std::time::Instant::now();
     #[cfg(not(target_arch = "wasm32"))]
@@ -153,15 +157,8 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
     let town_state = layout.config.as_ref().map(|c| c.programme.state.clone()).unwrap_or_default();
     let pop = layout.structure.as_ref().map_or_else(|| layout.phases.iter().map(|p| p.population).sum(),
         |s| s.metrics.planned_population).max(500.0).round() as u32;
-    for e in layout
-        .enclosures
-        .iter_mut()
-        .filter(|e| !e.style.is_empty() && e.path.len() >= 4)
-    {
-        let poly = g::normalized(Shape {
-            outer: e.path[..e.path.len() - 1].to_vec(),
-            holes: vec![],
-        });
+    for c in &walls.curtains {
+        let e = &mut layout.enclosures[c.enclosure];
         // Reach of the structures from the curtain (the citadel, the glacis).
         let reach = e
             .towers_detail
@@ -182,7 +179,7 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
             })
             .fold(0.0, f64::max)
             + 5.0;
-        let (ribbons, segs) = near_streets(&e.path, &streets, reach, &poly);
+        let (ribbons, segs) = near_streets(&e.path, &streets, reach, &c.ring);
         let ribbons = Cut::new(ribbons);
         let on_street = |p: Point, slack: f64| {
             segs.iter()
@@ -190,7 +187,7 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
         };
         // --- gates
         let fixed = fixed_gates(e, layout.config.as_ref());
-        let remap = reconcile_gates(e, &layout.streets, fixed);
+        let remap = reconcile_gates(e, walls.crossings(c, &layout.streets), &layout.streets, fixed);
         // --- structures
         let keep_most = |s: &Shape| -> Option<Shape> {
             let full = g::area(s);

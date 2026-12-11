@@ -6,8 +6,8 @@
 use crate::urban::{Block, Enclosure, Point, Shape, Street, Surface, geometry as g};
 use super::gate_budget;
 use super::geometry::{Box2, add, dir, dist, normals, pt, ribbon_half};
-use super::moat_line;
-use super::street_clearance::Near;
+use super::wall_index::{Curtain, Near, WallIndex, tol};
+use tol::{GATE_PASS, ON_PASSAGE, SEAT_REACH};
 
 /// The envelope of a moat: its band (berm and ditch) and this margin (m) beyond the outer lip.
 const ENVELOPE: f64 = 2.0;
@@ -17,16 +17,9 @@ const BEYOND_LIP: f64 = 3.0;
 /// The least ground (m) beyond the outer lip a carried street lands on.
 const LANDING: f64 = 0.5;
 const LINK_OUT: f64 = 40.0;
-/// A stretch of street in the envelope is a gate's when the street passes within `GATE_LINE` m of the
+/// A stretch of street in the envelope is a gate's when the street passes within `GATE_PASS` m of the
 /// gate point or its passage, within `GATE_WINDOW` m along the street of the stretch.
-const GATE_LINE: f64 = 6.0;
 const GATE_WINDOW: f64 = 30.0;
-/// A gate street within this distance (m) of both ends of its passage (or of a plain gate point) passes
-/// its gate as it is.
-const ON_PASSAGE: f64 = 2.0;
-/// A street crossing the curtain within this distance (m) of a land gate is that gate's street: farther off,
-/// the gate goes to the street (`gate_budget`), not the street to the gate.
-const SEAT_REACH: f64 = 10.0;
 /// A street moved out of a band is redrawn every `PUSH_STEP` m, `PUSH_CLEAR` m beyond the envelope.
 const PUSH_STEP: f64 = 3.0;
 const PUSH_CLEAR: f64 = 0.5;
@@ -129,21 +122,19 @@ fn gate_crossings(street: &Street, curtain: &[Point], near: &Near) -> Vec<GateCr
 /// axis over its gate throat, the ends tapered back to its line. Over a ditch it crosses straight: a
 /// street that strays from the axis inside the band runs along the axis to beyond the outer lip and
 /// meets its old line again outside the works. Streets joined to the moved stretch follow it.
-pub(super) fn seat_gate_streets(streets: &mut [Street], enclosures: &[Enclosure], surface: Surface<'_>) {
-    seat_gate_streets_with::<true>(streets, enclosures, surface);
+pub(super) fn seat_gate_streets(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>) {
+    seat_gate_streets_with::<true>(streets, walls, enclosures, surface);
 }
 
-fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], enclosures: &[Enclosure], surface: Surface<'_>) {
+fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
-    let queries = std::cell::OnceCell::new();
-    for e in enclosures.iter().filter(|e| !e.style.is_empty() && e.path.len() >= 4) {
+    for c in &walls.curtains {
+        let e = &enclosures[c.enclosure];
         let axes = land_axes(e);
         if axes.is_empty() { continue; }
-        let works = Works::new(e);
-        let ring = &works.ring;
+        let ring = &c.ring;
         let band = 3.0 * e.moat.as_ref().map_or(0.0, |m| m.width_m) + 30.0;
-        let n = *queries.get_or_init(|| streets.iter().map(|s| s.path.len().saturating_sub(1)).sum());
-        let near = Near::with_queries(&e.path, 16.0, n);
+        let near = c.near(tol::CROSSING_CELL);
         let mut crossings = if REUSE && streets.len() >= 64 {
             crate::urban::par::map(streets, |_, s| Some(gate_crossings(s, &e.path, &near)))
         } else {
@@ -181,7 +172,7 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], enclosures:
             let out = if inward_first { 1.0 } else { -1.0 };
             // Over a ditch: how far the outer lip lies along the axis, and how far the street strays from
             // the axis while it is in the band.
-            let across = works.across(b, u, band);
+            let across = across(c, b, u, band);
             let stray = across.map_or(0.0, |d| {
                 let mut worst = 0.0_f64;
                 let mut x = 0.0;
@@ -192,7 +183,7 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], enclosures:
                         break;
                     }
                     let p = at(&s.path, &widths, &cum, arc).0;
-                    if x > 4.0 && !works.envelope(p, ENVELOPE) {
+                    if x > 4.0 && !c.envelope(p, ENVELOPE) {
                         break;
                     }
                     worst = worst.max(((p.x - a.x) * u.1 - (p.y - a.y) * u.0).abs());
@@ -218,7 +209,7 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], enclosures:
                     (1..=n).all(|k| {
                         let t = k as f64 / n as f64;
                         let x = pt(outer.x + (p.x - outer.x) * t, outer.y + (p.y - outer.y) * t);
-                        !works.envelope(x, 0.5) && !g::contains(ring, x) && !surface.wet(x)
+                        !c.envelope(x, 0.5) && !g::contains(ring, x) && !surface.wet(x)
                     })
                 };
                 let mut x = reach;
@@ -290,88 +281,42 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], enclosures:
     }
 }
 
-/// One moat run as the streets meet it: the land inside its outer lip and that lip.
-struct Band {
-    fill: Shape,
-    bbox: Box2,
-    lip: Near,
-}
-
-/// The ring of a circuit and the bands of its moat runs.
-struct Works {
-    ring: Shape,
-    bands: Vec<Band>,
-}
-
-impl Works {
-    fn new(e: &Enclosure) -> Self {
-        let ring = g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] });
-        let foot = |p: Point| e.path.windows(2).map(|w| g::distance(p, w[0], w[1])).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(p, |d| d.2);
-        let bands = e.moat.iter().flat_map(|m| m.runs.iter()).filter(|r| r.inner.len() >= 3).map(|r| {
-            // An open run with its berm: from the curtain to the outer lip.
-            let fill = if r.closed {
-                moat_line::outer_fill(r)
-            } else {
-                g::normalized(Shape { outer: r.outer.iter().copied().chain(r.inner.iter().rev().map(|&p| foot(p))).collect(), holes: vec![] })
-            };
-            let bbox = g::bbox(&fill);
-            let mut lip = r.outer.clone();
-            if r.closed {
-                lip.push(r.outer[0]);
-            }
-            Band { fill, bbox, lip: Near::new(&lip, 8.0) }
-        });
-        Self { ring, bands: bands.collect() }
-    }
-    /// In the berm or the ditch of a run (or inside the circuit a closed run surrounds).
-    fn in_fill(&self, p: Point) -> bool {
-        self.bands.iter().any(|b| p.x >= b.bbox.0 && p.x <= b.bbox.2 && p.y >= b.bbox.1 && p.y <= b.bbox.3 && g::contains(&b.fill, p))
-    }
-    /// Distance (m) to the nearest outer lip, infinite beyond 8 m.
-    fn lip_gap(&self, p: Point) -> f64 {
-        self.bands.iter().map(|b| b.lip.distance(p, p)).fold(f64::INFINITY, f64::min)
-    }
-    /// Outside the circuit, in a band or within `margin` m of an outer lip.
-    fn envelope(&self, p: Point, margin: f64) -> bool {
-        !g::contains(&self.ring, p) && (self.in_fill(p) || self.lip_gap(p) < margin)
-    }
-    /// How far (m) from `from` along `u` the ground lies `BEYOND_LIP` m beyond the outer lip of the band that
-    /// faces `from`, within `max` m; none when no band stands there.
-    fn across(&self, from: Point, u: (f64, f64), max: f64) -> Option<f64> {
-        let mut met = false;
-        let mut t = 0.0;
-        while t < max {
-            t += STEP;
-            let p = add(from, u, t);
-            if g::contains(&self.ring, p) {
-                return None;
-            }
-            let inside = self.in_fill(p);
-            met |= inside;
-            if met && !inside && self.lip_gap(p) >= BEYOND_LIP {
-                return Some(t);
-            }
+/// How far (m) from `from` along `u` the ground lies `BEYOND_LIP` m beyond the outer lip of the band of
+/// `c` that faces `from`, within `max` m; none when no band stands there.
+fn across(c: &Curtain, from: Point, u: (f64, f64), max: f64) -> Option<f64> {
+    let mut met = false;
+    let mut t = 0.0;
+    while t < max {
+        t += STEP;
+        let p = add(from, u, t);
+        if c.contains(p) {
+            return None;
         }
-        None
+        let inside = c.in_fill(p);
+        met |= inside;
+        if met && !inside && c.lip_gap(p) >= BEYOND_LIP {
+            return Some(t);
+        }
     }
+    None
 }
 
 /// No street but a gate street stands in a moat band. On the final wall and moat of each circuit:
 /// - a street that runs along the band without reaching the wall (a road led round to a gate) is no
 ///   crossing: where it stands in the berm or the ditch it moves out beyond the outer lip, the streets
 ///   joined to it following; within the margin of the lip it stays;
-/// - a gate street (one passing within `GATE_LINE` m of a land gate or its passage) that ends inside
+/// - a gate street (one passing within `GATE_PASS` m of a land gate or its passage) that ends inside
 ///   the envelope (outer lip + `ENVELOPE` m) runs straight on to `BEYOND_LIP` m beyond the outer lip,
 ///   and on to the nearest street outside within `LINK_OUT` m; it is not carried into water, another
 ///   circuit or a built block;
 /// - every other stretch of street in the envelope goes: the street is cut where it enters it (at the
 ///   outer lip from outside, at the curtain from inside), the dead ends left follow the wall-end rules
 ///   (`stop_at_curtains`), and a street running along the band leaves it.
-pub(super) fn obey_moats(streets: &mut Vec<Street>, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>) {
-    obey_moats_with::<true>(streets, enclosures, blocks, surface);
+pub(super) fn obey_moats(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>) {
+    obey_moats_with::<true>(streets, walls, enclosures, blocks, surface);
 }
 
-fn obey_moats_with<const REUSE: bool>(streets: &mut Vec<Street>, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>) {
+fn obey_moats_with<const REUSE: bool>(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     let rings: Vec<Shape> = enclosures
         .iter()
@@ -381,19 +326,19 @@ fn obey_moats_with<const REUSE: bool>(streets: &mut Vec<Street>, enclosures: &[E
     let built: Vec<(Box2, &Shape)> = blocks.iter().filter(|b| matches!(b.kind.as_str(), "block" | "place")).map(|b| (g::bbox(&b.shape), &b.shape)).collect();
     let in_box = |b: &Box2, p: Point| p.x >= b.0 && p.x <= b.2 && p.y >= b.1 && p.y <= b.3;
     let on_block = |p: Point| built.iter().any(|(b, s)| in_box(b, p) && g::contains(s, p));
-    for e in enclosures.iter().filter(|e| !e.style.is_empty() && e.path.len() >= 4) {
+    for c in &walls.curtains {
+        let e = &enclosures[c.enclosure];
         let Some(m) = e.moat.as_ref().filter(|m| !m.runs.is_empty()) else { continue };
-        let works = Works::new(e);
-        if works.bands.is_empty() {
+        if c.bands().is_empty() {
             continue;
         }
-        let ring = &works.ring;
+        let ring = &c.ring;
         let from_wall = |p: Point| e.path.windows(2).map(|w| g::distance(p, w[0], w[1]).0).fold(f64::INFINITY, f64::min);
         let reach = m.runs.iter().flat_map(|r| r.outer.iter()).map(|&p| from_wall(p)).fold(0.0, f64::max) + ENVELOPE + 1.0;
-        let close = Near::new(&e.path, reach);
-        let in_fill = |p: Point| works.in_fill(p);
-        let lip_gap = |p: Point| works.lip_gap(p);
-        let envelope = |p: Point| works.envelope(p, ENVELOPE);
+        let close = c.near(reach);
+        let in_fill = |p: Point| c.in_fill(p);
+        let lip_gap = |p: Point| c.lip_gap(p);
+        let envelope = |p: Point| c.envelope(p, ENVELOPE);
         let others: Vec<&Shape> = rings.iter().filter(|r| *r != ring).collect();
         let foreign = |p: Point| others.iter().any(|r| g::contains(r, p));
         let half = ribbon_half(&e.kind).max(e.curtain_width_m * 0.5);
@@ -403,7 +348,7 @@ fn obey_moats_with<const REUSE: bool>(streets: &mut Vec<Street>, enclosures: &[E
                 path.windows(2).enumerate().any(|(j, w)| {
                     cum[j + 1] >= a - GATE_WINDOW
                         && cum[j] <= b + GATE_WINDOW
-                        && [e.gates[gi], pa, pb].iter().any(|&q| g::distance(q, w[0], w[1]).0 <= GATE_LINE)
+                        && [e.gates[gi], pa, pb].iter().any(|&q| g::distance(q, w[0], w[1]).0 <= GATE_PASS)
                 })
             })
         };
@@ -808,8 +753,9 @@ mod tests {
         let ground = ground(&h, &w);
         let mut direct = streets.clone();
         let before = serde_json::to_vec(&streets).unwrap();
-        seat_gate_streets_with::<false>(&mut direct, &enclosures, ground);
-        seat_gate_streets(&mut streets, &enclosures, ground);
+        let walls = WallIndex::new(&enclosures, &[]);
+        seat_gate_streets_with::<false>(&mut direct, &walls, &enclosures, ground);
+        seat_gate_streets(&mut streets, &walls, &enclosures, ground);
         let replay = serde_json::to_vec(&streets).unwrap();
         assert_ne!(replay, before);
         assert_eq!(replay, serde_json::to_vec(&direct).unwrap());
@@ -839,8 +785,9 @@ mod tests {
         let ground = ground(&h, &w);
         let mut direct = streets.clone();
         let before = serde_json::to_vec(&streets).unwrap();
-        obey_moats_with::<false>(&mut direct, &enclosures, &[], ground);
-        obey_moats(&mut streets, &enclosures, &[], ground);
+        let walls = WallIndex::new(&enclosures, &[]);
+        obey_moats_with::<false>(&mut direct, &walls, &enclosures, &[], ground);
+        obey_moats(&mut streets, &walls, &enclosures, &[], ground);
         let replay = serde_json::to_vec(&streets).unwrap();
         assert_ne!(replay, before);
         assert_eq!(replay, serde_json::to_vec(&direct).unwrap());

@@ -354,6 +354,15 @@ pub(super) fn group(culture: &str) -> &'static Value {
         .unwrap_or(&groups["default"])
 }
 
+/// How regular a circuit of style `id` in `culture` is drawn, 0 (organic) to 1 (planned), for
+/// `pockets::credible`: the style's own value (a star fort, a square city wall), else the culture's,
+/// its group's, the `credibility` table's default.
+pub(super) fn regularity(id: &str, culture: &str) -> f64 {
+    let [own, cat] = culture_override(culture);
+    [&data()["styles"][id], cat, own, group(culture)].iter().find_map(|v| v["regularity"].as_f64())
+        .unwrap_or_else(|| num(&data()["credibility"], "regularity", 0.5))
+}
+
 /// A preset with the culture's tower shape and overrides, sized for `pop`.
 pub(super) fn styled(id: &str, culture: &str, pop: u32) -> Style {
     let mut s = Style::preset(id).unwrap_or_else(|| Style::preset("curtain").expect("preset"));
