@@ -64,7 +64,8 @@ bool paintWoodsKeep(uint h, float cover, vec2 root) {
 bool paintStampAllowed(bool hedge, uint h, vec2 root, Occupation place, vec3 env) {
   int cls = place.cls;
   if (hedge) return !place.rootless && !(cls >= 7 && cls <= 10);
-  if (!mHasForestField() || place.rootless || (place.open > 0.0 && place.woods < 0.0) || cls == 1 || cls == 4 || cls == 5 || (cls == 7 || cls == 8)) return false;
+  // render/vegetation/placement.ts: classes, open ground and the way width rule on the stamp's crown radius (paintTrees).
+  if (!mHasForestField() || !placementPaintedGate(place, uPaintShape.w * 0.6 * rmix(0.34, 0.84, float((h >> 16) & 255u) / 255.0))) return false;
   return paintWoodsKeep(h, max(env.x, sm(-6.0, 16.0, place.woods) * 0.97), root);
 }
 

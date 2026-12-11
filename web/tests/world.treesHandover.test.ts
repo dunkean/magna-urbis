@@ -6,7 +6,8 @@ import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { TerrainHeights } from '../src/render/world/heights';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { PAINTED_ROCK_DRAW, paintedWoodsRooted } from '../src/render/ground/modules/painted/paintedPlacement';
-import { TREE_STRIDE, forestBeachAt, type TreeInputs } from '../src/render/terrain3dTrees';
+import { TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
+import { forestBeachAt } from '../src/render/vegetation/placement';
 import type { LiveFrame } from '../src/render/live/contract';
 
 function glMock(): WebGL2RenderingContext {
@@ -71,7 +72,7 @@ describe('tree handover between the flat ground and the standing trees', () => {
     expect(read('paperScallops.glsl')).toContain('paperMarkRooted(paperUnitHash(paperFieldHash(c, salt + PAPER_ROCK_DRAW)), point)');
     const source = readFileSync(new URL('../src/render/world/paintedTrees3d.ts', import.meta.url), 'utf8');
     expect(source).toContain('const PAPER_ROCK_DRAW = 1237;');
-    expect(source).toContain('woodsCliffShare(inputs.slope?.(x, y) ?? 0)');
+    expect(source).toContain('gate(inputs, PAPER, x, y, radius, byte(forestHash(cx, cy, PAPER_ROCK_DRAW, salt), 0), o)');
   });
 
   it('keeps the local forest floor, its snow and its finish under both crown representations', () => {

@@ -237,3 +237,82 @@ Use the row for each mechanism named in the preset table. A drawable previous re
 **Boundaries.** Keep V2’s single visible WebGL2 compositor, camera/projection, art, cultures, quality controls, editor/picking semantics, no-WebGL fallback and export formats. Generation, settlement design, simulation, transport and persistence stay with their owners. Land-use and town edit/undo remain test cases in this plan. A new land-boundary or town-edit pipeline, universal feature receipts, GPU-uploaded root blocks and furniture migration are parked until a reproduced defect or measured cost justifies them. Start any root-block experiment on the CPU side, where 3D already enumerates roots. [Local occupation reuse](../web/src/v2/displayForest.ts) · [Live renderer](../web/src/render/live/README.md) · [Tilted world](../web/src/render/world/README.md)
 
 **Terms.** A *source* owns map facts. A *product* is an immutable result from those facts. A *revision* identifies its inputs. A *recipe* chooses what a style draws. A *mechanism* draws it. A *kernel* is its specialised implementation. *Coverage* is the area it can draw this frame. A *handover* changes which mechanism draws that area.
+
+
+## Addendum · Layers and shared tree placement (R-5, 11 December 2026)
+
+This addendum responds to the owner’s request for modular layers reusable across styles and shared tree placement. It refines Lots 1, 2 and 6. Lot 0 (`web/scripts/style_matrix.mjs`) and Lot 3 (`render/live/retained.ts`, nine layers) have landed. Lot 7 has started (`render/retainedWaterGeometry.ts`). `VegetationSnapshot` and Lot 6 are open.
+
+**Layer model.** A layer draws one input product with one output mechanism under recipe parameters. It never assembles its own inputs, so styles reuse it by changing parameters. Lot 2’s `passes` entries gain `input` and `output` kinds.
+
+- **Inputs.** *Raster*: DEM, forest field, occupation, holding grid, material planes. *Vector*: land-use rings, roads, water, town plan, anchors. *Multi-source compute*: products that join owners, such as occupation, water regime and the vegetation snapshot. *Noise*: seeded lattice hashes, `forestHash`, `paintWash` and `clumpNoise`.
+- **Outputs.** *Raster*: ground tiles, direct grid, drape atlas, far roofs. *Vector*: fills, strokes, text. *Brush*: atlas stamps, marks and billboards. *3D*: relief, volumes, instanced trees.
+
+| Layer today | Input → output | Shared / duplicated |
+|---|---|---|
+| Ground material, direct paper, contours | raster + noise → raster | Shared bakers; one family per style |
+| Water | multi-source → vector, raster, clearance | Product started; readers still extract segments (Lot 7) |
+| Land use, roads, towns, labels | vector → vector, drape, raster holding/roofs, 3D | Shared sources |
+| Forest occupation (`v2/displayForest.ts`, `ui/forestOccupation.ts`) | multi-source → raster + exact rooms | Shared product; sync/async assembly duplicated (Lot 1) |
+| **Trees** | raster + noise → brush, raster, 3D, export | **Placement exists in five forms** |
+
+| Lot (each: no slower cell on `style_matrix.mjs` in any preset, render-board before/after, a deletion and a test) | Implements |
+|---|---|
+| **R5-1** Move the stand gate and samplers to `render/vegetation/placement.ts`. CPU families call it. Golden cells keep their roots. | Lot 6 (CPU) |
+| **R5-2** Encode families as data and generate their GLSL lattice and gate. Check numeric CPU/GPU parity on fixed cells, negative coordinates, a clearing and winter. | Lot 6 (GPU) |
+| **R5-3** Share one root-block cache, keyed by snapshot revision, for 3D, export and vector stamps, with dirty-rectangle invalidation. | Lots 1, 6 |
+| **R5-4** `cartography/woods.ts` reads family roots instead of polygon lattices. This needs a look review. | Lot 6 |
+| **R5-5** Add input/output kinds to the resolved recipe and generate the bilingual table. | Lot 2 |
+| **R5-6** (optional) Use one root set: painted and paper marks aggregate physical roots. | Owner decision |
+
+### Shared tree placement
+
+`vegetationAtlas.ts` and `vegetationMix.ts` are already shared: 32 specimens with plan and elevation, plus brush choice by zone. Placement is not.
+
+| Family | Overhead | 3D (export) | Lattice · density · scale |
+|---|---|---|---|
+| Physical: Satellite, Painted satellite | `crowns.glsl`, port of Rust `forest.rs` | CPU port `terrain3dTrees.ts` → meshes (physical) | 7 levels, 2–16 m · stand τ table · radius from height |
+| Painted map | `paintedTrees.glsl` | `paintedPlacement.ts` mirror → billboards (**physical**) | Turned lattice, 0.6 × `crownSpacing` · cover × cluster wash |
+| Parchment family | `paperMarks.glsl` | `paintedTrees3d.ts` `marks()` mirror → billboards (**physical**) | 6 m square · density + glades · 3.2–7.8 m symbols; LOD doubles per octave |
+| Vector canopy, Illustration | `cartography/woods.ts` `canopyMarks` | none | 6 m, 4.5 m crowding · **land-use polygons**, not the field |
+| Orchards, gardens, yards | `orchardRows.ts`, `sheetTreeMarks`, `cityGrove.ts` → `treeStamps.ts` | same; `TreeYards` | Planted anchors, kept |
+
+Verified divergences:
+
+- The samplers are duplicated: `bilinear` in `terrain3dTrees.ts`, and `byteBilinear` and `occupationAt` in `paintedTrees3d.ts`.
+- Only physical placement checks the exact way and clearing room.
+- Export forces `procedural-canopy` (`v2/exportTrees.ts`).
+- Vector woods ignore the forest field.
+
+**Per style versus common.** A `PlacementFamily` spec keeps each style’s lattice, density law, size law, species/brush law and overhead LOD. It takes recipe parameters such as `crownSpacing`, paper density and the conifer, palm and larch shares. All families share the stand gate: field cover and height, treeline, occupation class, rootlessness, woods distance, exact rooms, beach, cliff, water and defined height. They also share samplers, block enumeration, cache, IDs and invalidation.
+
+**API.** `render/vegetation/placement.ts` provides:
+
+- `family(id, params)` returns a spec whose `key` covers placement only.
+- `rootsInBlock(snapshot, family, bx, by)` is a stepwise generator for the 96 m `TREE_VOLUME_BLOCK`. It returns `TREE_STRIDE` records for x, y, radius, brush or species, pigment, leaf-fall draw and flags, with stable `ids`.
+- `gate(snapshot, x, y, cellHash)` is the only CPU gate.
+- `familyGlsl(family)` generates the per-pixel lattice and gate, with its uniforms.
+
+**Determinism.** A root is a pure function of seed, family salt, integer cell and snapshot samples at that root. `forestHash` is identical in TS and GLSL. Roots never depend on view, zoom, block order or date. Season remains a draw uniform. The larch share moves from the placement key to species. The paper LOD keeps a deterministic subset of level-0 cells. CPU roots use `Math.fround`. Parity tolerates a different result only for a trunk within one texel of a raster edge.
+
+**Caching and invalidation.** Blocks are cached per family key and snapshot revision, with LRU eviction by bytes. One in-flight job serves 3D, export and stamps. Ground shaders evaluate procedurally and upload no roots. `treesLayer`’s `TreeSamples` check remains the fine filter. A field change, such as biome, climate or seed, drops every block. An occupation change drops blocks in the edit rectangles, grown by the family’s largest reach plus clearing setback. Those rectangles are `localEditRegions`, old ∪ new road corridors and building-merge rectangles. A recipe parameter drops that family only. A season change drops nothing.
+
+**Wave 4 boundaries.** `displayForest.ts` still produces the field and the network-current occupation (R-2). The module reads `ForestOccupation` as an opaque product and imports `ForestRoom` and `ForestClearingRoom` without editing `forestClearance.ts` or `ui/forestOccupation.ts`. The R-4 per-pixel crown/no-crown cut at the 3D reach stays in `treesLayer.ts`, `groundLayer.ts` and `terrainShader.ts`. The module guarantees that the cut swaps a crown for the same tree.
+
+**Consumption.** Satellite, Painted map and Parchment draw their family overhead, stand the same roots in 3D and export them. Illustration and vector canopy stamp roots from the chosen family after R5-4. Atlas, Topographic, Cadastre and Minimal keep their tints and signs, and use the physical family in 3D and export.
+
+**Open questions.**
+
+1. Should styles share the same trees (R5-6), or the same rules on per-style lattices? Shared rules are recommended first because they keep the look and speed.
+2. Should Painted map and Parchment export their own trees?
+3. Should vector woods follow the forest field? This would change Atlas and Illustration.
+4. Should every family use exact road and clearing tests? Slightly fewer trees would stand along roads.
+
+**Owner decisions (11 December 2026).**
+
+1. Same rules for every style for now. Each style keeps its own lattice, density and brush. R5-6 (one shared root set) stays optional, for later.
+2. Painted map and Parchment will export their own trees (R5-3).
+3. Vector woods will follow the forest field (R5-4).
+4. Exact road and clearing gates apply in every style, under a width rule: the narrower the way, the more crowns may overhang it. Trunks stay off the way's half width (`roadCorridor`: `max(1, width / 2)` for a covered footpath, track or lane; `width / 2 + 2.5` m for a cleared road). A crown may reach `WAY_CROWN_SLACK` = 1 m past that line. A 1.5 m footpath is fully covered, a 3 m track about two thirds per side, a 5 m lane about 40 %. A cleared road keeps its bed and a 1.5 m margin open. Before this rule, Satellite let crowns overhang a cleared road by their radius less 2.5 m.
+
+**R5-1 and R5-2 (landed, 11 December 2026).** `render/vegetation/placement.ts` holds the samplers (`gridBilinear`, `gridByte`, `occupationAt`, `forestBeachAt`), the cliff and beach draw (`woodsCliffShare`, `rockRooted`), the exact rooms (`wayRoomOf`, `clearingRoomOf`, `wayKeeps` on `ForestRoom.keepsCrown`) and the shared CPU `gate`. The families are data in `PLACEMENT_FAMILIES`: rejected occupation classes, open-ground rule and beach draw. `familyGlsl` generates each family's `placement<Family>Gate(Occupation o, float radius)`, appended to `landUse.glsl`. The occupation now carries the root exclusion distance `room`. `crowns.glsl` uses the gate with the stand radius, `paintedTrees.glsl` with the stamp radius, and `paperMarks.glsl` with the mark's true radius. `terrain3dTrees.ts` and `paintedTrees3d.ts` call the same module. Their duplicated samplers and gates are removed. `tests/render.treePlacement.test.ts` evaluates the generated expression on CPU against the CPU gate on a real occupation raster (cleared road, covered track, defensive clearing, negative coordinates). The season never enters the gate. Lattices remain per family. Generating them is left to R5-3 and R5-4.

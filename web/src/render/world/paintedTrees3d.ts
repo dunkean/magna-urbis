@@ -14,14 +14,15 @@
  * height. Both keep trunks off the drawn water; a tree can differ from its ground crown only on a trunk within a texel of it.
  * Both also hold a woods root against forestCrown's beach and cliff draw (paintWoodsRooted), the Satellite crowns' rule.
  */
-import { forestHash, type ForestField, type ForestOccupation, type LandDetail } from '../../../../rust/bridge/terrainForest';
+import { forestHash, type ForestField, type LandDetail } from '../../../../rust/bridge/terrainForest';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import { season } from '../ground/modules/climate';
-import { paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRoot, paintedWoodsRooted, woodsCliffShare } from '../ground/modules/painted/paintedPlacement';
+import { paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRock, paintedWoodsRoot } from '../ground/modules/painted/paintedPlacement';
+import { family, gate, gridByte, occupationAt, onGrid } from '../vegetation/placement';
 import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationPick, vegetationZone } from '../ground/modules/vegetationMix';
 import { inkedTownSpecimen, treeSeason } from '../paintedTrees';
 import type { MaterialRecipe } from '../style/spec';
-import { forestBeachAt, type TreeInputs } from '../terrain3dTrees';
+import type { TreeInputs } from '../terrain3dTrees';
 import { ORCHARD_SPACING, orchardTree, type OrchardTree } from '../orchardRows';
 import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
 import type { CanopyTree, CityCanopy } from '../cityGrove';
@@ -287,23 +288,6 @@ function paperMosaic(x: number, y: number, seed: number): [number, number] {
   return [glade, PATCH_CDF[i] + (PATCH_CDF[i + 1] - PATCH_CDF[i]) * (index - i)];
 }
 
-/** raster.rs Bilinear on a byte grid channel, bytes / 255 (inputs.glsl byteLevel at level 0). */
-function byteBilinear(grid: { x: number; y: number; width: number; n: number; rgba: Uint8Array }, wx: number, wy: number, channel: number): number {
-  const n = grid.n,
-    px = Math.min(Math.max(((wx - grid.x) / grid.width) * n - 0.5, 0), n - 1),
-    py = Math.min(Math.max(((wy - grid.y) / grid.width) * n - 0.5, 0), n - 1),
-    ix = Math.floor(px),
-    iy = Math.floor(py),
-    jx = Math.min(ix + 1, n - 1),
-    jy = Math.min(iy + 1, n - 1),
-    fx = px - ix,
-    fy = py - iy,
-    at = (x: number, y: number) => grid.rgba[(y * n + x) * 4 + channel];
-  const top = at(ix, iy) + (at(jx, iy) - at(ix, iy)) * fx,
-    bottom = at(ix, jy) + (at(jx, jy) - at(ix, jy)) * fx;
-  return (top + (bottom - top) * fy) / 255;
-}
-
 /** Even-odd test of a point in a ring. */
 function insideRing(ring: readonly { x: number; y: number }[], x: number, y: number): boolean {
   let hit = false;
@@ -315,19 +299,8 @@ function insideRing(ring: readonly { x: number; y: number }[], x: number, y: num
   return hit;
 }
 
-const inside = (grid: { x: number; y: number; width: number }, wx: number, wy: number): boolean => wx >= grid.x && wy >= grid.y && wx <= grid.x + grid.width && wy <= grid.y + grid.width;
-
-/** landUse.glsl occAt: signed open / wood distances, nearest class, signed root exclusion. */
-function occupationAt(o: ForestOccupation | undefined, wx: number, wy: number): { open: number; woods: number; cls: number; rootless: boolean } {
-  if (!o || !inside(o, wx, wy)) return { open: -1000, woods: -1000, cls: 0, rootless: false };
-  const cell = o.width / o.n,
-    tx = Math.min(Math.max(Math.floor((wx - o.x) / cell), 0), o.n - 1),
-    ty = Math.min(Math.max(Math.floor((wy - o.y) / cell), 0), o.n - 1);
-  return { open: ((byteBilinear(o, wx, wy, 0) * 255 - 128) * cell) / 16, woods: ((byteBilinear(o, wx, wy, 1) * 255 - 128) * cell) / 16, cls: o.rgba[(ty * o.n + tx) * 4 + 2], rootless: byteBilinear(o, wx, wy, 3) * 255 <= 128 };
-}
-
-/** paperWoods.glsl paperMarkless: orchard, garden and building. */
-const paperMarkless = (cls: number): boolean => cls === 4 || cls === 5 || cls === 8;
+const PAINTED = family('painted'),
+  PAPER = family('paper');
 
 /** The look's map-wide constants for placement and brush choice, prepared once per source. Season-free: a new date keeps the
  * blocks (the season is the palette's). */
@@ -350,8 +323,8 @@ export class PaintedTreePlacement {
 
   /** stand.glsl forestEnvironment without the season: (cover, needle). The foliage follows in the shader from the needle. */
   private environment(field: ForestField, wx: number, wy: number): [number, number] {
-    if (!inside(field, wx, wy)) return [0, 0];
-    return [Math.min(byteBilinear(field, wx, wy, 0) * this.art[0], 1), mix(byteBilinear(field, wx, wy, 2), this.art[1], this.art[2])];
+    if (!onGrid(field, wx, wy)) return [0, 0];
+    return [Math.min(gridByte(field, wx, wy, 0) * this.art[0], 1), mix(gridByte(field, wx, wy, 2), this.art[1], this.art[2])];
   }
 
   /** One Painted map tree: vegetationPick's brush at the 2D crown's size, and the leafless brush the ground lays once it is bare. */
@@ -390,15 +363,14 @@ export class PaintedTreePlacement {
         if (x < minX || y < minY || x >= minX + side || y >= minY + side) continue;
         const place = occupationAt(occupation, x, y),
           cls = place.cls;
-        if (place.rootless || (place.open > 0 && place.woods < 0) || cls === 1 || cls === 4 || cls === 5 || cls === 7 || cls === 8) continue;
-        const [standCover, needle] = this.environment(field, x, y);
         // forestCrown's stand height: no tree above the treeline or outside the forest field, whatever the land use says.
-        if (!inside(field, x, y) || byteBilinear(field, x, y, 1) <= 0) continue;
+        if (!onGrid(field, x, y) || gridByte(field, x, y, 1) <= 0) continue;
+        const [standCover, needle] = this.environment(field, x, y);
         if (!paintedWoodsKeep(h, Math.max(standCover, smooth(-6, 16, place.woods) * 0.97), x, y, seed)) continue;
-        const ground = inputs.height(x, y);
-        if (ground === undefined || !Number.isFinite(ground) || inputs.water(x, y) >= 0.05) continue;
-        // The 2D stamp's beach and cliff draw (paintWoodsRooted), forestCrown's: no brushed tree on sand or a rock face.
-        if (!paintedWoodsRooted(cx, cy, seed, forestBeachAt(field.beach, x, y), inputs.slope?.(x, y) ?? 0)) continue;
+        // The shared root gate (paintStampAllowed, paintWoodsRooted): classes, the way width rule, exact ways and clearings,
+        // dry defined ground, the beach and cliff draw.
+        const ground = gate(inputs, PAINTED, x, y, radius, paintedWoodsRock(cx, cy, seed), place);
+        if (ground === undefined) continue;
         this.paint(out, x, y, ground, radius, cls === 3 || cls === 6 ? 1 : cls === 10 ? 2 : 0, needle, paintedWoodsBrushHash(cx, cy, seed), (h >>> 21) & 3, byte(h, 24) * 2 * Math.PI);
       }
     }
@@ -455,13 +427,13 @@ export class PaintedTreePlacement {
         const size = byte(placement, 16),
           radius = size < 0.22 ? 3.2 + 2.4 * (size / 0.22) : 5.6 + 2.2 * ((size - 0.22) / 0.78),
           o = occupationAt(inputs.occupation, x, y);
-        if (o.woods < radius * 1.2 || o.rootless || paperMarkless(o.cls)) continue;
+        if (o.woods < radius * 1.2) continue;
         const [glade, threshold] = paperMosaic(x, y, seed);
         if (threshold >= mix(0.78, 0.95, smooth(0, 24, o.woods))) continue;
-        // paperWoods.glsl paperMarkRooted, the overhead mark's cliff draw: no engraved tree on a rock face.
-        if (byte(forestHash(cx, cy, PAPER_ROCK_DRAW, salt), 0) < woodsCliffShare(inputs.slope?.(x, y) ?? 0)) continue;
-        const ground = inputs.height(x, y);
-        if (ground === undefined || !Number.isFinite(ground) || inputs.water(x, y) >= 0.05) continue;
+        // The shared root gate (paperMark, paperMarkRooted): classes, the way width rule, exact ways and clearings, dry
+        // defined ground and the cliff draw: no engraved tree on a rock face.
+        const ground = gate(inputs, PAPER, x, y, radius, byte(forestHash(cx, cy, PAPER_ROCK_DRAW, salt), 0), o);
+        if (ground === undefined) continue;
         const pick = byte(species, 24),
           needle = rules.conifer > 0 && byte(species, 8) < Math.min(Math.max(rules.conifer + 0.9 * glade, 0), 1),
           palm = !needle && pick < rules.palm,

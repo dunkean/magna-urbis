@@ -8,6 +8,7 @@
  */
 import { forestHash } from '../../../../../../rust/bridge/terrainForest';
 import { PAINTED_STAMPS } from './painted.params';
+import { rockRooted } from '../../../vegetation/placement';
 
 const P = PAINTED_STAMPS.members;
 const value = (member: keyof typeof P): number => P[member].value as number;
@@ -50,23 +51,13 @@ export const paintedWoodsBrushHash = (cx: number, cy: number, seed: number): num
  * (level * 2 + 37) at level 0, apart from the root (0) and brush (1) hashes of the cell. */
 export const PAINTED_ROCK_DRAW = 37;
 
-/** crowns.glsl forestCrown's cliff share: the rock a ground slope (m/m) carries, from 0.9 to all of it past 1.5. The woods
- * roots of the Painted map and the Parchment marks are drawn against it (paintedWoodsRooted, paperWoods.glsl paperMarkRooted). */
-export function woodsCliffShare(slope: number): number {
-  const t = Math.min(1, Math.max(0, (slope - 0.9) / 0.6));
-  return t * t * (3 - 2 * t);
-}
+/** The woods cell's draw against beach and cliff (forestCommon.glsl draw of the PAINTED_ROCK_DRAW hash). */
+export const paintedWoodsRock = (cx: number, cy: number, seed: number): number => ((forestHash(cx, cy, PAINTED_ROCK_DRAW, (seed + PAINTED_WOODS.woodsSalt) >>> 0) & 255) + 0.5) / 256;
 
-/**
- * paintedTrees.glsl paintWoodsRooted's draw (the stand height test is the caller's): crowns.glsl forestCrown's beach and
- * cliff draw on a woods root. One draw of the cell (forestCommon.glsl draw) against the beach share there
- * (terrain3dTrees.ts forestBeachAt) and the cliff share of the ground slope. The brushed woods then keep off sand and rock
- * faces as the Satellite crowns do.
- */
-export function paintedWoodsRooted(cx: number, cy: number, seed: number, beach: number, slope: number): boolean {
-  const rock = ((forestHash(cx, cy, PAINTED_ROCK_DRAW, (seed + PAINTED_WOODS.woodsSalt) >>> 0) & 255) + 0.5) / 256;
-  return rock >= Math.max(beach, woodsCliffShare(slope));
-}
+/** paintedTrees.glsl paintWoodsRooted's draw (the stand height test is the caller's): forestCrown's beach and cliff draw on a
+ * woods root (render/vegetation/placement.ts rockRooted), so the brushed woods keep off sand and rock faces as the Satellite
+ * crowns do. */
+export const paintedWoodsRooted = (cx: number, cy: number, seed: number, beach: number, slope: number): boolean => rockRooted(paintedWoodsRock(cx, cy, seed), beach, slope);
 
 /** paintedCommon.glsl paintWash: smoothstep value noise in [-1, 1] over forestHash lattice values. */
 export function paintWash(px: number, py: number, seed: number): number {

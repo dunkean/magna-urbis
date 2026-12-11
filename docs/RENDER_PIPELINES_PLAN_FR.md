@@ -237,3 +237,81 @@ Consulter la ligne de chaque mécanisme cité dans le tableau des préréglages.
 **Limites.** Garder l’unique compositeur WebGL2 visible de la V2, caméra/projection, intentions graphiques, cultures, réglages de qualité, sémantique d’édition/sélection, rendu de secours sans WebGL et formats d’export. Génération, conception des agglomérations, simulation, transport et persistance restent sous leurs responsabilités actuelles. La modification et l’annulation de l’occupation du sol et des villes restent des cas de test. Un nouveau pipeline de limites agricoles ou de modification urbaine, des preuves de dessin par objet généralisées, des blocs de pieds transférés au GPU et la migration de l’habillage sont différés jusqu’à ce qu’un défaut reproduit ou un coût mesuré les justifie. Commencer tout essai de blocs de pieds côté CPU, où la 3D énumère déjà les arbres. [Réutilisation locale de l’occupation](../web/src/v2/displayForest.ts) · [Rendu dynamique](../web/src/render/live/README.md) · [Monde incliné](../web/src/render/world/README.md)
 
 **Vocabulaire.** Une *source* porte les données de référence de la carte. Un *produit* est un résultat immuable issu de ces données. Une *révision* identifie ses entrées. Une *recette* choisit ce que dessine le style. Un *mécanisme* le dessine. Un *noyau* en est l’implémentation spécialisée. La *couverture* est la surface qu’il peut dessiner sur cette image. Un *relais* change le mécanisme qui dessine cette surface.
+
+## Addendum · Couches et placement partagé des arbres (R-5, 11 décembre 2026)
+
+Cet addendum répond à la demande du propriétaire : des couches modulaires réutilisables d’un style à l’autre et un placement partagé des arbres. Il précise les lots 1, 2 et 6. Le lot 0 (`web/scripts/style_matrix.mjs`) et le lot 3 (`render/live/retained.ts`, neuf couches) sont intégrés. Le lot 7 a commencé (`render/retainedWaterGeometry.ts`). `VegetationSnapshot` et le lot 6 restent à faire.
+
+**Modèle de couches.** Une couche dessine un produit d’entrée avec un mécanisme de sortie, selon les paramètres de la recette. Elle n’assemble jamais ses propres entrées, si bien que les styles la réutilisent en changeant seulement ses paramètres. Les entrées `passes` du lot 2 reçoivent un type d’entrée (`input`) et un type de sortie (`output`).
+
+- **Entrées.** *Raster* : MNT, champ forestier, occupation, grille des exploitations, plans de matériaux. *Vecteur* : contours d’occupation du sol, routes, eau, plan de ville, ancrages. *Calcul multi-source* : produits qui réunissent plusieurs sources, comme l’occupation, le régime de l’eau et l’instantané de végétation. *Bruit* : hachages de réseau avec graine, `forestHash`, `paintWash` et `clumpNoise`.
+- **Sorties.** *Raster* : tuiles de sol, grille directe, atlas de drapé, toits lointains. *Vecteur* : aplats, traits, texte. *Brosse* : tampons d’atlas, marques et panneaux. *3D* : relief, volumes, arbres instanciés.
+
+| Couche actuelle | Entrée → sortie | Partagé / dupliqué |
+|---|---|---|
+| Matériau du sol, papier direct, courbes de niveau | raster + bruit → raster | Moteurs de cuisson partagés ; une famille par style |
+| Eau | multi-source → vecteur, raster, dégagement | Produit commencé ; les lecteurs extraient encore les segments (lot 7) |
+| Occupation du sol, routes, villes, étiquettes | vecteur → vecteur, drapé, raster des exploitations/toits, 3D | Sources partagées |
+| Occupation forestière (`v2/displayForest.ts`, `ui/forestOccupation.ts`) | multi-source → raster + emprises exactes | Produit partagé ; assemblage sync/async dupliqué (lot 1) |
+| **Arbres** | raster + bruit → brosse, raster, 3D, export | **Placement présent sous cinq formes** |
+
+| Lot (chacun : aucune cellule plus lente dans `style_matrix.mjs`, quel que soit le préréglage ; planche de rendu avant/après, une suppression et un test) | Met en œuvre |
+|---|---|
+| **R5-1** Déplacer le test d’implantation et les lecteurs d’échantillons vers `render/vegetation/placement.ts`. Les familles CPU l’appellent. Les cellules de référence gardent leurs pieds. | Lot 6 (CPU) |
+| **R5-2** Décrire les familles comme données et générer leur réseau GLSL et leur test d’implantation. Vérifier la parité numérique CPU/GPU sur des cellules fixes, des coordonnées négatives, une clairière et l’hiver. | Lot 6 (GPU) |
+| **R5-3** Partager un cache de blocs de pieds, indexé par la révision de l’instantané, entre la 3D, l’export et les tampons vectoriels, avec invalidation par rectangles modifiés. | Lots 1, 6 |
+| **R5-4** `cartography/woods.ts` lit les pieds de la famille au lieu de réseaux par polygone. Cela demande une revue de l’apparence. | Lot 6 |
+| **R5-5** Ajouter les types d’entrée et de sortie à la recette résolue et générer le tableau bilingue. | Lot 2 |
+| **R5-6** (facultatif) Utiliser un seul jeu de pieds : les marques peintes et papier regroupent les pieds physiques. | Décision du propriétaire |
+
+### Placement partagé des arbres
+
+`vegetationAtlas.ts` et `vegetationMix.ts` sont déjà partagés : 32 spécimens en plan et en élévation, plus le choix des brosses selon la zone. Le placement ne l’est pas.
+
+| Famille | Vue de dessus | 3D (export) | Réseau · densité · échelle |
+|---|---|---|---|
+| Physique : Satellite, Satellite peint | `crowns.glsl`, portage de `forest.rs` (Rust) | Portage CPU `terrain3dTrees.ts` → maillages (physique) | 7 niveaux, 2–16 m · table τ du peuplement · rayon selon la hauteur |
+| Carte peinte | `paintedTrees.glsl` | Miroir `paintedPlacement.ts` → panneaux (**physique**) | Réseau tourné, 0,6 × `crownSpacing` · couvert × lavis d’agrégation |
+| Famille Parchemin | `paperMarks.glsl` | Miroir `marks()` de `paintedTrees3d.ts` → panneaux (**physique**) | Carré de 6 m · densité + clairières · symboles de 3,2 à 7,8 m ; le niveau de détail double par octave |
+| Canopée vectorielle, Illustration | `canopyMarks` de `cartography/woods.ts` | aucune | 6 m, espacement minimal de 4,5 m · **polygones d’occupation du sol**, pas le champ |
+| Vergers, jardins, cours | `orchardRows.ts`, `sheetTreeMarks`, `cityGrove.ts` → `treeStamps.ts` | mêmes sources ; `TreeYards` | Points de plantation, conservés |
+
+Divergences vérifiées :
+
+- Les lecteurs d’échantillons sont dupliqués : `bilinear` dans `terrain3dTrees.ts`, `byteBilinear` et `occupationAt` dans `paintedTrees3d.ts`.
+- Seul le placement physique vérifie l’emprise exacte des chemins et des clairières.
+- L’export impose `procedural-canopy` (`v2/exportTrees.ts`).
+- Les bois vectoriels ignorent le champ forestier.
+
+**Propre au style ou commun.** Une spécification `PlacementFamily` conserve, pour chaque style, son réseau, sa loi de densité, sa loi de taille, sa loi d’espèce ou de brosse et le niveau de détail en vue de dessus. Elle prend des paramètres de recette comme `crownSpacing`, la densité papier et les parts de conifères, de palmiers et de mélèzes. Toutes les familles partagent le test d’implantation : couvert et hauteur du champ, limite des arbres, classe d’occupation, absence d’implantation, distance au bois, emprises exactes, plage, falaise, eau et hauteur définie. Elles partagent aussi les lecteurs d’échantillons, le parcours des blocs, le cache, les identifiants et l’invalidation.
+
+**API.** `render/vegetation/placement.ts` fournit :
+
+- `family(id, params)` renvoie une spécification dont la `key` ne couvre que le placement.
+- `rootsInBlock(snapshot, family, bx, by)` est un générateur par étapes pour le bloc `TREE_VOLUME_BLOCK` de 96 m. Il renvoie des enregistrements `TREE_STRIDE` pour x, y, le rayon, la brosse ou l’espèce, le pigment, le tirage de chute des feuilles et les indicateurs, avec des `ids` stables.
+- `gate(snapshot, x, y, cellHash)` est le seul test d’implantation CPU.
+- `familyGlsl(family)` génère le réseau et le test d’implantation évalués par pixel, avec leurs uniformes.
+
+**Déterminisme.** Un pied est une fonction pure de la graine, du sel de famille, de la cellule entière et des échantillons de l’instantané à son emplacement. `forestHash` est identique en TS et en GLSL. Les pieds ne dépendent jamais de la vue, du zoom, de l’ordre des blocs ou de la date. La saison reste un uniforme de dessin. La part de mélèzes passe de la clé de placement à l’espèce. Le niveau de détail papier garde un sous-ensemble déterministe des cellules du niveau 0. Les pieds CPU utilisent `Math.fround`. La parité n’admet un résultat différent que pour un tronc situé à moins d’un texel d’un bord de raster.
+
+**Cache et invalidation.** Les blocs sont mis en cache par clé de famille et révision de l’instantané, avec éviction LRU selon la taille en octets. Une seule tâche en cours sert la 3D, l’export et les tampons. Les shaders du sol évaluent les pieds de façon procédurale et n’en transfèrent aucun. La vérification `TreeSamples` de `treesLayer` reste le filtre fin. Un changement du champ, comme le biome, le climat ou la graine, invalide tous les blocs. Un changement d’occupation invalide les blocs situés dans les rectangles modifiés, agrandis de la plus grande portée de la famille et du recul des clairières. Ces rectangles sont `localEditRegions`, les anciens ∪ nouveaux couloirs routiers et les rectangles de fusion des bâtiments. Un paramètre de recette invalide seulement sa famille. Un changement de saison n’invalide rien.
+
+**Limites avec la vague 4.** `displayForest.ts` produit toujours le champ et l’occupation qui suit le réseau actuel (R-2). Le module lit `ForestOccupation` comme un produit opaque et importe `ForestRoom` et `ForestClearingRoom` sans modifier `forestClearance.ts` ni `ui/forestOccupation.ts`. La coupe par pixel entre couronnes et sol sans couronnes, à la portée de la 3D (R-4), reste dans `treesLayer.ts`, `groundLayer.ts` et `terrainShader.ts`. Le module garantit que cette coupe remplace une couronne par le même arbre.
+
+**Utilisation.** Satellite, Carte peinte et Parchemin dessinent leur famille en vue de dessus, dressent les mêmes pieds en 3D et les exportent. Illustration et la canopée vectorielle tamponnent les pieds de la famille choisie après R5-4. Atlas, Topographique, Cadastre et Minimal gardent leurs teintes et leurs signes, et utilisent la famille physique en 3D et à l’export.
+
+**Questions ouvertes.**
+
+1. Les styles doivent-ils partager les mêmes arbres (R5-6), ou les mêmes règles sur des réseaux propres à chaque style ? Les règles partagées sont recommandées d’abord, car elles conservent l’apparence et la vitesse.
+2. La Carte peinte et le Parchemin doivent-ils exporter leurs propres arbres ?
+3. Les bois vectoriels doivent-ils suivre le champ forestier ? Cela changerait Atlas et Illustration.
+4. Toutes les familles doivent-elles appliquer les tests exacts des routes et des clairières ? Un peu moins d’arbres pousseraient le long des routes.
+
+**Décisions du propriétaire (11 décembre 2026).**
+
+1. Mêmes règles pour tous les styles pour l’instant. Chaque style garde son propre réseau, sa densité et sa brosse. R5-6 (un seul jeu de racines partagé) reste optionnel, pour plus tard.
+2. La Carte peinte et le Parchemin exporteront leurs propres arbres (R5-3).
+3. Les bois vectoriels suivront le champ forestier (R5-4).
+4. Les tests exacts des routes et des clairières s’appliquent dans tous les styles, avec une règle de largeur : plus la voie est étroite, plus les houppiers peuvent la surplomber. Les troncs restent hors de la demi-largeur de la voie (`roadCorridor` : `max(1, largeur / 2)` pour un sentier, une piste ou un chemin couverts ; `largeur / 2 + 2,5` m pour une route dégagée). Un houppier peut dépasser cette ligne de `WAY_CROWN_SLACK` = 1 m. Un sentier de 1,5 m est entièrement couvert, une piste de 3 m aux deux tiers de chaque côté, un chemin de 5 m à environ 40 %. Une route dégagée garde sa chaussée et une marge de 1,5 m ouvertes. Avant cette règle, Satellite laissait les houppiers surplomber une route dégagée de leur rayon moins 2,5 m.
+
+**R5-1 et R5-2 (livrés, 11 décembre 2026).** `render/vegetation/placement.ts` regroupe les échantillonneurs (`gridBilinear`, `gridByte`, `occupationAt`, `forestBeachAt`), le tirage falaise et plage (`woodsCliffShare`, `rockRooted`), les emprises exactes (`wayRoomOf`, `clearingRoomOf`, `wayKeeps` sur `ForestRoom.keepsCrown`) et la `gate` CPU partagée. Les familles sont des données dans `PLACEMENT_FAMILIES` : classes d’occupation exclues, règle du terrain ouvert et tirage de plage. `familyGlsl` génère pour chaque famille `placement<Family>Gate(Occupation o, float radius)`, ajoutée à `landUse.glsl`. L’occupation porte désormais la distance d’exclusion des racines `room`. `crowns.glsl` applique la porte avec le rayon du peuplement, `paintedTrees.glsl` avec le rayon du tampon, et `paperMarks.glsl` avec le rayon réel du signe. `terrain3dTrees.ts` et `paintedTrees3d.ts` appellent le même module. Leurs échantillonneurs et portes dupliqués sont supprimés. `tests/render.treePlacement.test.ts` évalue sur CPU l’expression générée face à la porte CPU, sur un vrai raster d’occupation (route dégagée, piste couverte, clairière défensive, coordonnées négatives). La saison n’entre jamais dans la porte. Les réseaux restent propres à chaque famille. Leur génération est laissée à R5-3 et R5-4.

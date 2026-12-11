@@ -189,6 +189,26 @@ export class ForestRoom {
     }
     return true;
   }
+  /** The tree placement's width rule on the exact ways (render/vegetation/placement.ts wayKeeps): the trunk stays off the
+   * way's half width, and a crown of this radius reaches at most `slack` metres past that line. No jitter, no farms. */
+  keepsCrown(x: number, y: number, radius: number, slack: number): boolean {
+    const s = this.segs,
+      reach = Math.max(0, radius - slack);
+    for (let j = Math.floor((y - reach) / this.cell); j <= Math.floor((y + reach) / this.cell); j++)
+      for (let i = Math.floor((x - reach) / this.cell); i <= Math.floor((x + reach) / this.cell); i++)
+        for (const id of this.cells.get(j * 65536 + i) ?? []) {
+          const o = id * 7,
+            ax = s[o],
+            ay = s[o + 1],
+            dx = s[o + 2] - ax,
+            dy = s[o + 3] - ay,
+            l2 = dx * dx + dy * dy;
+          const t = l2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+          const half = Math.max(0, s[o + 4] + (s[o + 5] - s[o + 4]) * t) + reach;
+          if ((x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2 < half * half) return false;
+        }
+    return true;
+  }
 }
 function inside(ring: Polygon, x: number, y: number): boolean {
   let c = false;

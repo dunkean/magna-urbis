@@ -7,8 +7,8 @@ import { TREE_CELL_BLOCK, TREE_VOLUME_BLOCK } from '../../../rust/bridge/treeOwn
  * form follow the tree's social class in its stand and its biome (terrainForestStature.ts, treeForm), with rare giants. Colours follow the crown palette and its grade per forest type, zone and season approximately (
  * autumn hues, leaf fall, snow load from a climate proxy): the painted crown keeps the exact Render colour. Display only. */
 import { groundSnowAtAltitude } from './seasonPalette';
-import { ForestClearingRoom } from './forestClearance';
-import { ForestRoom, forestCrownSetback, type ForestCorridor } from './forestRoom';
+import { ForestRoom, forestCrownSetback } from './forestRoom';
+import { clearingRoomOf, forestBeachAt, gridBilinear, occupationAt, onGrid, roomKeeps, wayKeeps } from './vegetation/placement';
 import { calendarSeason, seasonWeights, type SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
 import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, FOREST_GIANT_PAINTED, FOREST_HEDGE_WIDEN, FOREST_LANDMARK, FOREST_LANDMARK_MAX, FOREST_LONE_WIDEN, forestBiomeRow, forestGiant, forestSocial, type ForestBiome, type ForestSocial } from '../../../rust/bridge/terrainForestStature';
@@ -88,22 +88,6 @@ export interface TreeInputs {
   slope?(x: number, y: number): number;
   /** Painted map: the woods as atlas sprites on the painted ground's own stamps (world/paintedTrees3d.ts), not modelled trees. */
   painted?: PaintedTreePlacement;
-}
-/** Global forest appearance; a local edit or a camera turn can reuse the other stands. */
-/** forestCommon.glsl beachAt on a forest field's crown-root beach grid (0..1, bilinear; 0 without a grid or outside it):
- * the beach share forestCrown's root draw is held against, read by the Satellite trees and the brushed woods alike. */
-export function forestBeachAt(beach: ForestField['beach'], x: number, y: number): number {
-  if (!beach) return 0;
-  const n = beach.n,
-    u = ((x - beach.x) / beach.width) * n - 0.5,
-    v = ((y - beach.y) / beach.width) * n - 0.5;
-  if (u < -0.5 || v < -0.5 || u > n - 0.5 || v > n - 0.5) return 0;
-  const i = Math.floor(u),
-    j = Math.floor(v),
-    fx = u - i,
-    fy = v - j;
-  const at = (a: number, b: number): number => beach.data[clamp(b, 0, n - 1) * n + clamp(a, 0, n - 1)];
-  return ((at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy) / 255;
 }
 export function treeBiomeKey(inputs: Pick<TreeInputs, 'zone' | 'climateZone' | 'climate'>): string {
   return [inputs.zone, inputs.climateZone, inputs.climate.temperature, inputs.climate.precipitation].join('|');
@@ -290,31 +274,6 @@ function fieldTree(i: number, j: number, level: number, s: number, centreLevel: 
   return Math.floor(tx / s) === i && Math.floor(ty / s) === j;
 }
 
-/** Bilinear RGBA8 sample (0..255 per channel) of a square raster with texel centres at x+(i+.5)·width/n, clamped. */
-function bilinear(rgba: Uint8Array, n: number, x0: number, y0: number, width: number, x: number, y: number, out: Float64Array, channels = 4): boolean {
-  const u = (x - x0) / width,
-    v = (y - y0) / width;
-  if (u < 0 || v < 0 || u > 1 || v > 1) return false;
-  const gx = u * n - 0.5,
-    gy = v * n - 0.5,
-    ix = Math.floor(gx),
-    iy = Math.floor(gy),
-    fx = gx - ix,
-    fy = gy - iy;
-  const i0 = clamp(ix, 0, n - 1) * 4,
-    i1 = clamp(ix + 1, 0, n - 1) * 4,
-    j0 = clamp(iy, 0, n - 1) * n * 4,
-    j1 = clamp(iy + 1, 0, n - 1) * n * 4;
-  for (let c = 0; c < channels; c++) {
-    const a = rgba[j0 + i0 + c],
-      b = rgba[j0 + i1 + c],
-      d = rgba[j1 + i0 + c],
-      e = rgba[j1 + i1 + c];
-    out[c] = (a + (b - a) * fx) * (1 - fy) + (d + (e - d) * fx) * fy;
-  }
-  return true;
-}
-
 /** Same gradients, fades and lattices as forestGradient/forestPerlin/forestGlade. */
 function gradient(cx: number, cy: number, seed: number, out: number[]): void {
   const h = forestHash(cx, cy, 991, (seed ^ 0x6a09e667) >>> 0);
@@ -435,25 +394,12 @@ export function buildNearTrees(inputs: TreeInputs, view: TreeView): Float32Array
   return step.value;
 }
 
-const wayRooms = new WeakMap<object, ForestRoom>();
-/** One point index per list of ways, kept with the occupation that carries it. */
-export function wayRoomOf(ways: NonNullable<ForestOccupation['ways']>): ForestRoom {
-  let room = wayRooms.get(ways);
-  if (!room) wayRooms.set(ways, (room = new ForestRoom(ways as readonly ForestCorridor[], [])));
-  return room;
-}
-const clearingRooms = new WeakMap<object, ForestClearingRoom>(),
-  orchardIndexes = new WeakMap<Orchards, OrchardIndex>();
+const orchardIndexes = new WeakMap<Orchards, OrchardIndex>();
 type Orchards = NonNullable<NonNullable<ForestOccupation['detail']>['orchards']>;
 type TreeArea = NonNullable<TreeView['area']>;
 type OrchardBounds = { patch: Orchards[number]; u0: number; u1: number; v0: number; v1: number };
-/** The point indexes of clearings and orchards, kept with the occupation that carries them: the world view builds
- * its trees in many small blocks, each of which would index the whole map again. */
-function clearingRoomOf(clearings: NonNullable<ForestOccupation['clearings']>): ForestClearingRoom {
-  let room = clearingRooms.get(clearings);
-  if (!room) clearingRooms.set(clearings, (room = new ForestClearingRoom(clearings)));
-  return room;
-}
+/** The point index of the orchards, kept with the occupation that carries it: the world view builds its trees in many
+ * small blocks, each of which would index the whole map again. */
 class OrchardIndex {
   readonly room: ForestRoom;
   private readonly cells = new Map<number, number[]>();
@@ -553,7 +499,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   const rootRadius = (height: number, needle: number): number => radiusOf(height, needle, dry, biome);
   const heightScale = 50 * (zone && inputs.zone === 6 ? 0.35 : 1);
   const fieldAt = (x: number, y: number): Stand | undefined => {
-    if (!bilinear(field.rgba, field.n, field.x, field.y, field.width, x, y, px)) return undefined;
+    if (!gridBilinear(field, x, y, px)) return undefined;
     let cover = px[0] / 255,
       needle = px[2] / 255;
     if (zone) {
@@ -564,14 +510,8 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   };
   const clearingRoom = occ?.clearings?.length ? clearingRoomOf(occ.clearings) : undefined;
   const occCell = occ ? occ.width / occ.n : 1;
-  // Exact ways: no trunk stands on a road or a street, whatever the raster resolution (crowns may still overhang an earth way).
-  const wayRoom = occ?.ways?.length ? wayRoomOf(occ.ways) : undefined;
-  const occAt = (x: number, y: number): [number, number, number, boolean] | undefined => {
-    if (!occ || !bilinear(occ.rgba, occ.n, occ.x, occ.y, occ.width, x, y, px, v2 ? 4 : 2)) return undefined;
-    const i = clamp(Math.floor(((x - occ.x) / occ.width) * occ.n), 0, occ.n - 1),
-      j = clamp(Math.floor(((y - occ.y) / occ.width) * occ.n), 0, occ.n - 1);
-    return [((px[0] - 128) / 16) * occCell, ((px[1] - 128) / 16) * occCell, occ.rgba[(j * occ.n + i) * 4 + 2], v2 && px[3] <= 128];
-  };
+  // render/vegetation/placement.ts occupationAt: open, woods, class and root exclusion distance (undefined off the raster).
+  const occAt = (x: number, y: number) => (occ && onGrid(occ, x, y) ? occupationAt(occ, x, y) : undefined);
   // Field and commons shares of the classed texels of the 2x2 footprint, as the shader's forestOpenShares: wood and
   // unclassified texels do not count, so the rules follow the smooth open distance along a wood edge, not the class
   // texels. Commons are unworked: their crowns follow the natural stand.
@@ -736,7 +676,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           if (d2 > TREE_FAR * TREE_FAR || dx * view.forwardX + dy * view.forwardY < -48) continue;
           if (d2 > full2 && u8(forestHash(i, j, 879, seed), 0) >= full2 / d2) continue;
         }
-        if (!inside(patch.poly, x, y) || patch.holes?.some(hole => inside(hole, x, y)) || occAt(x, y)?.[2] !== 4) continue;
+        if (!inside(patch.poly, x, y) || patch.holes?.some(hole => inside(hole, x, y)) || occAt(x, y)?.cls !== 4) continue;
         const di = clamp(Math.floor(((x - detail!.x) / detail!.width) * detail!.n), 0, detail!.n - 1),
           dj = clamp(Math.floor(((y - detail!.y) / detail!.width) * detail!.n), 0, detail!.n - 1);
         const d = (dj * detail!.n + di) * 4;
@@ -871,7 +811,8 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             if (e2 > full2 && u8(forestHash(i, j, level * 2 + 61, crownSeed), 0) >= full2 / e2) continue;
           }
           if (orchardRoom && !orchardRoom.keeps(cx, cy, 0)) continue;
-          if (wayRoom && !wayRoom.keeps(cx, cy, 0.5)) continue;
+          // Exact ways: no trunk on a road or a street, whatever the raster resolution (the crown's width rule follows below).
+          if (!wayKeeps(occ, cx, cy, 0)) continue;
           const h2 = forestHash(i, j, level * 2 + 1, crownSeed);
           const centre = fieldAt(cx, cy);
           if (!centre) continue;
@@ -888,9 +829,9 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             town = false;
           const o = occAt(cx, cy);
           if (o) {
-            open = o[0];
-            forced = o[1];
-            const cls = v2 && (o[2] === 9 || o[2] === 11 || o[2] === 12) ? 0 : o[2];
+            open = o.open;
+            forced = o.woods;
+            const cls = v2 && (o.cls === 9 || o.cls === 11 || o.cls === 12) ? 0 : o.cls;
             tilledPlot = cls === 5; // kitchen and market-garden plots root no crown
             town = cls === 7;
             if (v2) field = cls === 1;
@@ -902,7 +843,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             allow = (cls === 6 ? 0.12 : cls === 3 ? 0.05 : cls === 2 ? 0.02 : cls === 7 ? 0.03 : 0) * heightGate(height);
             hedge = (cls >= 1 && cls <= 3 ? 0.6 : 0) * sstep(3, 8, height) * (1 - dry);
             if (field || cls === 7 || cls === 8 || cls === 9 || cls === 11) openGallery = 0;
-            occupied = cls === 4 || cls === 8 || cls === 9 || cls === 11 || cls === 12 || (v2 && (tilledPlot || o[3]));
+            occupied = cls === 4 || cls === 8 || cls === 9 || cls === 11 || cls === 12 || (v2 && (tilledPlot || o.room <= 0));
           }
           if (v2 && occupied) continue;
           if (forced > 0) cover = Math.max(cover, 0.25 * heightGate(height));
@@ -929,13 +870,16 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           const dens = density(cover, kappa),
             share = cover / Math.max(dens, 1e-3),
             radius = rootRadius(height, needle);
+          // The width rule of every family (placement.ts; crowns.glsl placementPhysicalGate on the raster, the exact ways here):
+          // a crown of this radius reaches at most WAY_CROWN_SLACK past a way's trunk line.
+          if (v2 && ((o && !roomKeeps(o, radius)) || !wayKeeps(occ, cx, cy, radius))) continue;
           if (!v2 && o && occ && open < 0 && open > -radius) {
             const e = occCell,
-              openAt = (x: number, y: number): number => occAt(x, y)?.[0] ?? -1e3;
+              openAt = (x: number, y: number): number => occAt(x, y)?.open ?? -1e3;
             const gx = openAt(cx + e, cy) - openAt(cx - e, cy),
               gy = openAt(cx, cy + e) - openAt(cx, cy - e),
               gl = Math.max(Math.hypot(gx, gy), 1e-4);
-            const side = occAt(cx + (gx / gl) * (0.5 * e - open), cy + (gy / gl) * (0.5 * e - open))?.[2] ?? 0;
+            const side = occAt(cx + (gx / gl) * (0.5 * e - open), cy + (gy / gl) * (0.5 * e - open))?.cls ?? 0;
             if ((side === 4 || side === 8 || side === 9 || side === 11) && open > -forestCrownSetback(radius, u8(h2, 16))) occupied = true;
           }
           if (occupied) continue;
@@ -948,7 +892,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           const krumm = (1 - sstep(3, 7, height)) * sstep(0.35, 0.7, needle);
           const beyond = open + (u8(Math.imul(h, 0x165667b1) >>> 0, 8) - 0.5) * radius;
           let alive: boolean, edge: number;
-          const lone = beyond > 0 && (!v2 || o?.[2] !== 6);
+          const lone = beyond > 0 && (!v2 || o?.cls !== 6);
           if (lone) {
             const stray = field ? 0 : 0.18 * (1 - sstep(0, 4 * radius, open)) * Math.min(cover * 3, 1);
             alive = !tilledPlot && u8(Math.imul(h2, 0x27d4eb2d) >>> 0, 24) < Math.max(allow + (open < (field ? FOREST_FIELD.hedge : 5) ? hedge : 0) + stray, openGallery * gal);

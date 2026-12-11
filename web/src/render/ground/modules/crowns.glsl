@@ -69,6 +69,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   }
   Occupation occ = occAt(centre);
   int cls = occ.cls;
+  // Cheap early exit; the full gate (with the crown's way width rule) follows once the radius is known.
   if (search && (occ.rootless || cls == 4 || cls == 5 || cls == 8)) return none;
   if (cls == 9 || cls == 11 || cls == 12) cls = 0;
   if (occ.woods > 0.0) st.cover = max(st.cover, 0.25 * sm(2.0, 6.0, st.height));
@@ -92,6 +93,8 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   float density = riparian ? st.cover : standDensity(st);
   float share = st.cover / max(density, 1e-3);
   float radius = standRadius(st);
+  // render/vegetation/placement.ts: the occupation classes and the way width rule on the stand radius (the 3D trees' rule).
+  if (search && !placementPhysicalGate(occ, radius)) return none;
   float centreLevel = clamp(2.0 * log2(radius / rho(tauOf(density)) / 2.0), 0.0, 5.999);
   float weight = 1.0 - abs(centreLevel - float(level));
   if (search && weight <= 0.0) return none;

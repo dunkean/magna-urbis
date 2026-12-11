@@ -8,6 +8,8 @@ struct Occupation {
   int cls;
   bool clearing;
   bool rootless;
+  // Signed root exclusion distance (m, positive outside every way, farm, clearing and lane): placementRoomKeeps.
+  float room;
 };
 
 // ByteTexture::classes: bilinear weights of the four nearest level-0 class bytes. Each class sums its corners with constant
@@ -44,11 +46,12 @@ float tendedShare(float c[13]) {
 // ForestField::occupation: signed open/wood distances (m), clearing flag and the nearest class.
 Occupation occAt(vec2 world) {
   vec4 g = uOccupationRect;
-  if (!mHasOccupation() || !rectContains(g, world)) return Occupation(-1000.0, -1000.0, 0.0, 0, false, false);
+  if (!mHasOccupation() || !rectContains(g, world)) return Occupation(-1000.0, -1000.0, 0.0, 0, false, false, 1e6);
   float cell = byteCell(uOccupation, g);
   vec4 l = mOccupationLevel(world, 0);
   int cls = int(texelFetch(uOccupation, min(ivec2(max((world - g.xy) / cell, 0.0)), textureSize(uOccupation, 0).x - 1), 0).b);
   float open = (l.x * 255.0 - 128.0) * cell / 16.0;
-  bool rootless = l.w * 255.0 <= 128.0;
-  return Occupation(open, (l.y * 255.0 - 128.0) * cell / 16.0, cell, cls, rootless && open >= 0.0, rootless);
+  float room = (l.w * 255.0 - 128.0) * cell / 16.0;
+  bool rootless = room <= 0.0;
+  return Occupation(open, (l.y * 255.0 - 128.0) * cell / 16.0, cell, cls, rootless && open >= 0.0, rootless, room);
 }

@@ -8,7 +8,8 @@
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import { forestHash } from '../../../../rust/bridge/terrainForest';
 import { calendarSeason, seasonWeights } from '../../../../rust/bridge/terrainRenderV2Zones';
-import { wayRoomOf, type TreeInputs } from '../terrain3dTrees';
+import type { TreeInputs } from '../terrain3dTrees';
+import { wayRoomOf } from '../vegetation/placement';
 import type { TreeBuildings } from './treesBuildings';
 
 /** Side of a block (m). */

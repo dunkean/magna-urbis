@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Trees leave roads open by width in Satellite, Painted map and Parchment: footpaths stay under the canopy, tracks and lanes keep a gap, and regional roads stay clear with a margin.
+
 - Far ground in tilted views is now filtered: distant slopes no longer shimmer or sparkle when the camera moves.
 
 - Farm placement in rural land use is about five times faster on large maps, with the same result.

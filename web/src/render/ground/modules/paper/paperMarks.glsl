@@ -73,7 +73,8 @@ PaperMark paperMark(ivec2 cell, vec2 world, float reach, float scale) {
   Occupation o = occAt(centre);
   // Enlarged overview symbols represent a stand. The wood distance saturates at just under eight raster cells.
   float edgeDepth = min(radius * 1.2, max(crownRadius * 1.2, 4.0 * o.cell));
-  if (o.woods < edgeDepth || o.rootless || paperMarkless(o.cls)) return paperNoMark();
+  // render/vegetation/placement.ts: classes and the way width rule on the mark's true crown radius (as its 3D tree).
+  if (o.woods < edgeDepth || !placementPaperGate(o, crownRadius)) return paperNoMark();
   vec2 mosaic = paperMosaic(centre, uPaperSeed);
   float standDepth = min(24.0 * scale, max(24.0, 7.5 * o.cell));
   if (mosaic.y >= rmix(0.78, 0.95, sm(0.0, standDepth, o.woods))) return paperNoMark();
