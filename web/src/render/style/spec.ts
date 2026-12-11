@@ -13,6 +13,7 @@ import type { TextGroup, TextSettings } from '../textLayer';
 import type { WaterStyle } from '../waterStyle';
 import type { UnderdarkCavern3d } from '../underdarkCavern';
 import type { GroundParamOverrides } from '../ground/params';
+import type { LayerKinds } from './layerKinds';
 
 /** Defaults selected by a preset. The recipe can override these choices independently. */
 export interface PresetSpec {
@@ -275,8 +276,10 @@ type PassInputs = {
   furniture: { frame: boolean; legend: boolean; cartouche: boolean };
 };
 
-/** Ordered by paint order. The pass ID narrows its inputs. */
-export type StylePass = { [Id in keyof PassInputs]: Readonly<{ id: Id; inputs: Readonly<PassInputs[Id]> }> }[keyof PassInputs];
+/** A pass before its layer kinds are attached. The pass ID narrows its inputs. */
+export type PassDraft = { [Id in keyof PassInputs]: Readonly<{ id: Id; inputs: Readonly<PassInputs[Id]> }> }[keyof PassInputs];
+/** Ordered by paint order, with what the layer reads and draws (`layerKinds.ts`). */
+export type StylePass = PassDraft & LayerKinds;
 
 export interface ResolvedStyleStack {
   readonly look: ResolvedComposition['recipe']['ground']['look'];

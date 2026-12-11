@@ -57,7 +57,8 @@ import { prepareSatelliteTerrain } from './styles/satellite';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { validateGroundParams } from '../ground/paramRegistry';
 import type { GroundParamOverrides, GroundParamValue } from '../ground/params';
-import { MATERIAL_RECIPE_VERSION, type ResolveStyleFlags, type ResolvedStyle, type ResolvedStyleStack, type StyleMaterialRecipe, type MaterialModule, type MaterialRecipe, type MaterialWorldInputs, type StylePass } from './spec';
+import { MATERIAL_RECIPE_VERSION, type ResolveStyleFlags, type ResolvedStyle, type ResolvedStyleStack, type StyleMaterialRecipe, type MaterialModule, type MaterialRecipe, type MaterialWorldInputs, type PassDraft } from './spec';
+import { passKinds } from './layerKinds';
 import type { LandKind } from '../../gen/types';
 
 const townPlanLayers = (t: TownPlan): Pick<CityLayers, 'quarters' | 'blocks' | 'parcels' | 'parcelOverlay'> => ({ quarters: t.districts, blocks: t.blocks, parcels: t.parcels, parcelOverlay: t.parcels });
@@ -503,11 +504,11 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
     });
   }
 
-  const landusePass: StylePass = {
+  const landusePass: PassDraft = {
     id: 'landuse',
     inputs: { visible: cartography.landuse, rural: cartography.rural, semantic: c.landuse, forestTone: c.vegetation.forestTone, woods, forestOnly: !!preset.forestWashOnly, simple: !!(spec.mapDrawing?.flatLanduse || detail?.flatLanduse) },
   };
-  const waterPass: StylePass = {
+  const waterPass: PassDraft = {
     id: 'water',
     inputs: {
       sea: waterVisible && !seaInMaterial,
@@ -530,7 +531,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
     boxes = !!detail?.boxes && !flags.fullTownAtLight && c.buildings.meshes !== 'none';
   const town = preset.town === 'roads-only' ? { ...city, plan: false, layers: buildingsAndRoadsOnly(city.layers) } : city;
   const buildings = grade.buildingInk && !underdark ? { ...grade.buildingInk, ...r.palette.colors } : r.palette.colors;
-  const passes: StylePass[] = [
+  const passes: PassDraft[] = [
     { id: 'ground', inputs: { lighting: ground.lighting, moonlight } },
     ...(groundPalette.waterAboveLand || spec.shadedLandBackdrop ? [landusePass, waterPass] : [waterPass, landusePass]),
     {
@@ -573,10 +574,8 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
     { id: 'furniture', inputs: { frame: ground.layers.frame && palette.frameKind !== 'none', legend: cartography.legend, cartouche: cartography.cartouche } },
   );
 
-  for (const pass of passes) {
-    Object.freeze(pass.inputs);
-    Object.freeze(pass);
-  }
+  const modules = Object.freeze(materialModules(material));
+  for (const pass of passes) Object.freeze(pass.inputs);
 
   return Object.freeze({
     look,
@@ -590,8 +589,8 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
     palette,
     mapDrawing: MAP_STYLES[palette.name].mapDrawing,
     material,
-    modules: Object.freeze(materialModules(material)),
-    passes: Object.freeze(passes),
+    modules,
+    passes: Object.freeze(passes.map(pass => Object.freeze({ ...pass, ...passKinds(pass, modules, target) }))),
   });
 }
 

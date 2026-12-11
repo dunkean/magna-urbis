@@ -431,8 +431,10 @@ export function urbanField(path: string, value: unknown, section: UrbanControlSe
     if (key === 'singularDensity') field.max = 3;
   }
   if (key === 'density') {
+    // A 0.05 step keeps the neutral 1 and round multipliers exact; 32 free levels over 0.1–10 snapped 0.8 to 0.7387.
     field.min = 0.1;
     field.max = 10;
+    field.step = 0.05;
   }
   if (key === 'salt') field.max = 2147483647;
   if (path.startsWith('layout.programme.functions.')) field.max = 1;

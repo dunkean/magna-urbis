@@ -42,11 +42,15 @@
   #app .app-header :is(.project-actions, .header-tools) > button,
   #app .app-header .city-code-chip > button {
     min-height: 36px;
-    padding: 6px 9px;
+    padding: 6px 7px;
     font-size: 13px;
   }
+  #app .app-header .header-language {
+    margin: 0;
+  }
   #app .app-header #language-select {
-    width: 72px;
+    min-width: 0;
+    width: 64px;
   }
   #app .app-header #phone-more {
     font-size: 20px;

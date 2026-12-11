@@ -1,5 +1,9 @@
 ## Alpha 0.3.18
 
+- The top bar fits narrower windows: below 1440 px the version tag and the Settings label give way to their icons, below 1280 px the app download link becomes an icon, and between 721 and 1023 px the project actions take a second row. On phones the More actions button is no longer cut off.
+
+- Quarter and block density multipliers move in 0.05 steps, so values such as 0.8 or the neutral 1 are kept exactly (they used to snap to 0.74 or 1.06). Share codes made before this change may decode differently.
+
 - 3D export: Painted map and Parchment export their own trees (the brushed woods and wood marks shown on screen) instead of Satellite trees.
 
 - Atlas and Illustration woods follow the forest field: no trees above the treeline, in fields, towns, on roads or in defensive clearings.

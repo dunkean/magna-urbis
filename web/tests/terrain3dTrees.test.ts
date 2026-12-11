@@ -3,6 +3,7 @@ import { buildNearTrees, buildNearTreesSteps, seasonedTree, treeSeasonUniforms, 
 import { CLIMATE_ZONES, CLIMATE_ZONE_VALUES, type ClimateZone } from '../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, forestGiant, forestSocial, type ForestSocial } from '../../rust/bridge/terrainForestStature';
 import { forestHash } from '../../rust/bridge/terrainForest';
+import { rowAngleByte } from '../src/render/orchardRows';
 
 /** A uniform stand: cover, height (x 50 m) and needle share as field bytes, in a climate zone (none: zone 0). */
 function stand(cover: number, height: number, needle: number, zone?: ClimateZone): TreeInputs {
@@ -36,7 +37,7 @@ it('keeps orchard rows continuous across streamed blocks', () => {
     { x: 70, y: 76 },
   ];
   const raster = { x: 0, y: 0, width: 192, n: 1, key: 'orchard' };
-  inputs.occupation = { ...raster, rgba: new Uint8Array([128, 128, 4, 255]), detail: { ...raster, rgba: new Uint8Array([0, 255, 128, 255]), orchards: [{ poly, along: [1, 0] }] } };
+  inputs.occupation = { ...raster, rgba: new Uint8Array([128, 128, 4, 255]), detail: { ...raster, rgba: new Uint8Array([0, rowAngleByte(0), 128, 255]), orchards: [{ poly, along: [1, 0] }] } };
   const roots = (minX: number, maxX: number) => {
     const ids: number[] = [];
     inputs.emittedId = (id, cell) => {

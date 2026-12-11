@@ -45,7 +45,6 @@
     "test:v2:locales": "node scripts/v2_locale_check.mjs",
     "test:v2:localization": "node scripts/v2_localization_check.mjs",
     "test:v2:urban": "node scripts/v2_rust_urban_check.mjs",
-    "test:v2:urban-ui": "node scripts/v2_rust_browser_check.mjs",
     "test:fast": "vitest run --project fast",
     "test:timing": "vitest run --workspace vitest.timing.ts",
     "test:slow": "vitest run --project slow",

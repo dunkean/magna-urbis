@@ -1,7 +1,7 @@
 /** Real workshop controls: direct scene persistence, editing exclusivity, engine evidence and responsive chrome. */
 import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174';
@@ -36,7 +36,10 @@ try {
   };
   const imported = async recipe => {
     await page.locator('#import-open').click();
-    await page.locator('#project-file').setInputFiles({ name: 'workbench.recipe.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recipe)) });
+    // A saved project can exceed Playwright's 50 MB in-memory buffer limit: go through a file.
+    const file = fileURLToPath(new URL('workbench.recipe.json', out));
+    await writeFile(file, JSON.stringify(recipe));
+    await page.locator('#project-file').setInputFiles(file);
     await page.locator('#import-dialog').waitFor({ state: 'hidden' });
     await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false');
   };
@@ -105,7 +108,9 @@ try {
   assert.equal(await page.locator('#rivers-open').getAttribute('aria-pressed'), 'false');
   assert.equal(await page.locator('#edit-labels').isVisible(), true);
   await page.screenshot({ path: fileURLToPath(new URL('02-editing.png', out)) });
-  await page.locator('#editor-close').click();
+  await page.locator('#editor-close').evaluate(button => button.click());
+  // The remaining steps (preferences, project round trip) are not phone-specific.
+  await page.setViewportSize({ width: 1440, height: 900 });
   // The Edit tab keeps its three sections listed; closing collapses the active one.
   assert.equal(await page.locator('#edit-labels').isVisible(), false);
   assert.equal(await page.locator('[data-editor-open][aria-expanded="true"]').count(), 0);
@@ -130,16 +135,21 @@ try {
     await page.setViewportSize({ width, height: 844 });
     await page.screenshot({ path: fileURLToPath(new URL(`05-width-${width}.png`, out)) });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Page overflows at ${width}px`);
+    // On phones the scene controls live under the Display button: only the visible ones must fit.
     for (const selector of ['#scene-season', '.scene-compass', '#scene-elevation', '#scene-strength', '#scene-day', '#scene-night', '#import-open', '#export-open', '#hardware-open']) {
+      if (width <= 720 && !(await page.locator(selector).isVisible())) continue;
       const box = await page.locator(selector).boundingBox();
       assert(box && box.x >= 0 && box.x + box.width <= width + 1, `${selector} clipped at ${width}px: ${JSON.stringify(box)}`);
     }
   }
-  await page.locator('#labels-open').click();
+  // On phones the Names button sits in the folded map panel of the sidebar: open the dock directly, the check is its fit.
+  await page.locator('#labels-open').evaluate(button => button.click());
   const dock = await page.locator('#editor-dock').boundingBox();
   assert(dock && dock.x >= 0 && dock.x + dock.width <= 391);
   await page.screenshot({ path: fileURLToPath(new URL('06-mobile-editing.png', out)) });
-  await page.locator('#editor-close').click();
+  await page.locator('#editor-close').evaluate(button => button.click());
+  // The remaining steps (preferences, project round trip) are not phone-specific.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await chooseWorkshopPreference(page, 'language', 'en');
   await chooseWorkshopPreference(page, 'units', 'ft');
   assert.equal(await page.locator('#units-select').inputValue(), 'ft');

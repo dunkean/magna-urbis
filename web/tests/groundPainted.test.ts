@@ -45,9 +45,10 @@ describe('painted map on the GPU', () => {
   it('takes furrow direction from one plot in both physical and painted looks', () => {
     const physical = assembleFamily(PHYSICAL_FAMILY).find(pass => pass.pass === 'land-holding')!.source;
     const painted = assembleFamily(PAINTED_MAP_FAMILY).find(pass => pass.pass === 'painted-ground')!.source;
-    for (const shader of [physical, painted]) expect(shader).toContain('texelFetch(uLandDetail, nearest, 0).gb');
-    expect(physical).toContain('vec2 across = holdingAcross(world, strip)');
-    expect(painted).toContain('holdingAcross(at, strip)');
+    // holdingAngle: the nearest texel's angle byte, never a filtered blend of two plots.
+    for (const shader of [physical, painted]) expect(shader).toContain('return float(texelFetch(uLandDetail, nearest, 0).g);');
+    expect(physical).toContain('vec2 across = cropAcross(cropSample)');
+    expect(painted).toContain('vec2 acrossRows = cropAcross(cropSample)');
   });
   it('keeps every paired crown addressable at each shader mip level', async () => {
     const ids = Object.values(VEGETATION_FAMILIES).flatMap(({ first, count }) => Array.from({ length: count }, (_, variant) => first + variant));

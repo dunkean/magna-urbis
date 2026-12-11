@@ -35,6 +35,56 @@
   white-space: nowrap;
   color: var(--gold);
 }
+#desktop-download .header-glyph {
+  display: none;
+}
+/* Narrower desktop windows: secondary header labels give way to their icons (tooltips keep the names), so the header fits
+ * at 1024 px in every language. Phones (≤ 720 px) have their own header menu. */
+@media (min-width: 721px) and (max-width: 1439px) {
+  #app .app-header .version,
+  #app .app-header #hardware-caption {
+    display: none;
+  }
+}
+@media (min-width: 721px) and (max-width: 1279px) {
+  #app > .app-header,
+  #app .app-header .header-tools {
+    gap: 6px;
+  }
+  #app .app-header .project-actions > button {
+    padding-inline: 6px;
+  }
+  #app .app-header .header-language {
+    margin-inline-end: 0;
+  }
+  #app .app-header #language-select {
+    min-width: 0;
+    width: 80px;
+  }
+  #app .app-header > #desktop-download .header-label {
+    display: none;
+  }
+  #app .app-header > #desktop-download .header-glyph {
+    display: inline;
+    font-size: 16px;
+  }
+}
+/* Tablet widths: the project actions take a second header row. */
+@media (min-width: 721px) and (max-width: 1023px) {
+  #app > .app-header {
+    height: auto;
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  #app .app-header .header-tools {
+    margin-inline-start: auto;
+  }
+  #app .app-header .project-actions {
+    order: 1;
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}
 #project-links-dialog {
   width: 320px;
 }
