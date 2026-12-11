@@ -125,9 +125,9 @@ export function* bankBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
     plants: number[][] = [];
   const clear = (x: number, y: number): boolean => {
     if (occ) {
-      const i = Math.max(0, Math.min(occ.n - 1, Math.floor(((x - occ.x) / occ.width) * occ.n))),
-        j = Math.max(0, Math.min(occ.n - 1, Math.floor(((y - occ.y) / occ.width) * occ.n)));
-      if (KEPT_CLEAR.has(occ.rgba[(j * occ.n + i) * 4 + 2])) return false;
+      const i = Math.floor(((x - occ.x) / occ.width) * occ.n),
+        j = Math.floor(((y - occ.y) / occ.width) * occ.n);
+      if (i >= 0 && i < occ.n && j >= 0 && j < occ.n && KEPT_CLEAR.has(occ.rgba[(j * occ.n + i) * 4 + 2])) return false;
     }
     return (!ways || ways.keeps(x, y, 0.5)) && (!buildings || buildings.keeps(x, y, 0.5));
   };

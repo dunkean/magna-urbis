@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { forestCorridors, ForestRoom, roadCorridor, streetCorridors } from '../src/render/forestRoom';
-import { forestOccupation } from '../src/ui/forestOccupation';
+import { forestOccupation, withOccupationShapes } from '../src/ui/forestOccupation';
 import { buildScene } from '../src/render/scene';
 import { CANOPY_LEVELS, canopyRuns, roadCanopyRevision, setRoadCanopy } from '../src/render/roadStyle';
 import { roadCanopyRegions } from '../src/render/cartography/roads';
@@ -62,6 +62,26 @@ describe('roads beneath forest canopies', () => {
     const river = new ForestRoom([{ path: path(60), half: 4 }], []);
     expect(river.keeps(200, 67, 0.5, 6)).toBe(true);
     expect(streetCorridors([{ path: path(60), widths: [8, 8], role: 'track' }], ['asphalt'])[0].covered).toBe(true);
+  });
+
+  it('keeps the 2D root mask over a narrow road across a river bank after the occupation grid changes', () => {
+    const road = roadCorridor(path(100), 0.6),
+      base = forestOccupation({ areas: [], reserve: [], farmsteads: [] }, 256, 2, [road])!;
+    const shape = [{ x: 10000, y: 40 }, { x: 10010, y: 40 }, { x: 10010, y: 60 }, { x: 10000, y: 60 }];
+    const merged = withOccupationShapes(base, [{ outer: shape, holes: [] }]);
+    // Sample alpha bilinearly at a gallery crown root, as occAt does in the ground shaders.
+    const sample = (y: number): number => {
+      const cell = merged.width / merged.n,
+        i = Math.floor((200 - merged.x) / cell - 0.5),
+        gy = (y - merged.y) / cell - 0.5,
+        j = Math.floor(gy),
+        f = gy - j,
+        at = (x: number, row: number) => merged.rgba[(row * merged.n + x) * 4 + 3],
+        fx = (200 - merged.x) / cell - 0.5 - i;
+      return (1 - f) * ((1 - fx) * at(i, j) + fx * at(i + 1, j)) + f * ((1 - fx) * at(i, j + 1) + fx * at(i + 1, j + 1));
+    };
+    expect(sample(100)).toBeLessThanOrEqual(128);
+    expect(sample(114)).toBeGreaterThan(128);
   });
 
   it('retains footpath and road widths in the 2D scene, as in the 3D network', () => {

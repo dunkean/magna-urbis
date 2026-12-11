@@ -593,7 +593,7 @@ function streetJunctions(scene: CityScene): ReadonlyMap<number, readonly StreetJ
     const i = indices[piece.street];
     let row = joined.get(i);
     if (!row) joined.set(i, (row = []));
-    row.push({ ring: piece.ring, loose: !!piece.end });
+    row.push({ ring: piece.ring, loose: !!(piece.end || piece.bend) });
   }
   junctionCache.set(scene.streets, joined);
   return joined;
@@ -667,7 +667,7 @@ export function buildStreetStrokes(scene: CityScene, origin: Point, surface = tr
         cy += p.y;
         include(p, 0);
       }
-      const indices = earcut(coords);
+      const indices = ring.length === 3 ? [0, 1, 2] : earcut(coords);
       cx = cx / ring.length - origin.x;
       cy = cy / ring.length - origin.y;
       for (let k = 0; k < indices.length; k += 3) {

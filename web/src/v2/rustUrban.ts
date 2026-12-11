@@ -793,14 +793,23 @@ export async function generateRustTown(
     snapshot.requests = snapshot.sites = snapshot.siteQuery = undefined;
     snapshot.scene = undefined;
   };
-  // Parcel/block override edits of a retained town: only the blocks they touch are recut, programmed and built.
+  // Parcel/block override edits of a retained town: only the blocks they touch or reshape are recut, programmed and built.
   const scopedBlockEdit = async (): Promise<{ requests: number } | undefined> => {
     const partitions = snapshot.programmePartitions ?? snapshot.partitions;
     if (!previous || !partitions || snapshot.parcelKey === parcelKey || snapshot.parcelBaseKey !== parcelBaseKey) return;
-    if (snapshot.layouts.some(layout => layout.config?.blockEdits) || partitions.some(partition => partition.prepared)) return;
     if (stageIndex >= 2 && snapshot.programmeKey !== programmeKeyOf(snapshot.parcelKey)) return;
-    const { parcelEditBlocks, quarterEditBlocks, unionBlocks, blockCount, scopedBlockSettings } = editScope;
-    const blocks = unionBlocks(parcelEditBlocks(snapshot.layouts, partitions, snapshot.parcelEdits, config.parcels.overrides), quarterEditBlocks(snapshot.layouts, snapshot.quarterZones, quarterZones));
+    const { parcelEditBlocks, quarterEditBlocks, unionBlocks, blockCount, scopedBlockSettings, structuralBlockEdits, changedBlocks } = editScope;
+    // Structural block edits: only the blocks around them are prepared (no lot cut elsewhere), then the reshaped blocks rebuilt.
+    let layouts = snapshot.layouts;
+    const [structureBefore, structureAfter] = [snapshot.parcelEdits?.blocks, config.parcels.overrides?.blocks];
+    if (fingerprint(structuralBlockEdits(structureBefore)) !== fingerprint(structuralBlockEdits(structureAfter))) {
+      const preparation = layouts.length === 1 ? editScope.preparationInput(layouts[0], [structureBefore, structureAfter]) : undefined;
+      if (!preparation) return;
+      report('urban-parcels', 'Rust · reshaping the edited blocks…', 1);
+      const cut = required<Partition[]>(await request('parcels', { seed: parcelSeed, layouts: [preparation.layout], parcelConfig: config.parcels }), 'partitions')[0];
+      layouts = [editScope.preparedLayout(layouts[0], preparation, cut?.prepared)];
+    }
+    const blocks = unionBlocks(changedBlocks(snapshot.layouts, layouts), parcelEditBlocks(layouts, partitions, snapshot.parcelEdits, config.parcels.overrides), quarterEditBlocks(layouts, snapshot.quarterZones, quarterZones));
     if (!blocks) return;
     if (stageIndex >= 3) {
       if (!snapshot.scene || !snapshot.sites || snapshot.siteBaseKey !== fingerprint([snapshot.programmeKey, buildingSeed]) || previous.houseSettingsKey !== fingerprint([config.houses, houseSeed])) return;
@@ -813,13 +822,25 @@ export async function generateRustTown(
     if (blockCount(blocks)) {
       report('urban-parcels', `Rust · ${blockCount(blocks)} edited block(s): parcels, programme and buildings…`, 1);
       const { blockScope, rebuildTownBlocks } = await import('./urbanRoadRebuild');
-      const scopes = snapshot.layouts.map(layout => blockScope(layout, layout, blocks.get(layout.key) ?? new Set()));
+      const scopes = snapshot.layouts.map((layout, i) => {
+        const scope = blockScope(layout, layouts[i], blocks.get(layout.key) ?? new Set());
+        // The sub-layout holds prepared blocks as its input: without the marker, the cut never restores or re-applies them.
+        if (scope.layout.config?.blockEdits) {
+          const { blockEdits: _marker, ...config } = scope.layout.config;
+          scope.layout = { ...scope.layout, config };
+        }
+        return scope;
+      });
       const before = snapshot;
-      const { snapshot: rebuilt, result, removed } = await rebuildTownBlocks(world, scopedBlockSettings(settings, key, partitions, blocks, snapshot.layouts), key, snapshot, scopes, target, onProgress);
+      const { snapshot: rebuilt, result, removed } = await rebuildTownBlocks(world, scopedBlockSettings(settings, key, partitions, blocks, layouts), key, snapshot, scopes, target, onProgress);
       const fresh = result?.snapshot;
       const removedSites = new Set((before.sites ?? []).filter(site => removed.has(site.parcel_id)).map(site => site.id));
       const kept = <T>(values: Record<string, T> | undefined): Record<string, T> => Object.fromEntries(Object.entries(values ?? {}).filter(([id]) => !removedSites.has(id)));
       snapshot = { ...rebuilt, houseOverrides: { ...kept(before.houseOverrides), ...fresh?.houseOverrides }, houseBaseline: before.houseBaseline && { key: before.houseBaseline.key, originals: { ...kept(before.houseBaseline.originals), ...fresh?.houseBaseline?.originals } } };
+      if (layouts !== before.layouts) {
+        const prepared = (list: Partition[] | undefined) => list?.map(partition => ({ ...partition, prepared: editScope.preparedOf(layouts.find(layout => layout.key === partition.key) ?? layouts[0]) }));
+        Object.assign(snapshot, { partitions: prepared(snapshot.partitions), cadastralPartitions: prepared(snapshot.cadastralPartitions), programmePartitions: prepared(snapshot.programmePartitions) });
+      }
       const oldRequests = before.sites && wasmSiteRequests.get(before.sites),
         freshRequests = fresh?.sites && wasmSiteRequests.get(fresh.sites);
       if (snapshot.sites && oldRequests) wasmSiteRequests.set(snapshot.sites, [...oldRequests.filter(request => !removed.has(request.parcel_id)), ...(freshRequests ?? [])]);
@@ -832,7 +853,7 @@ export async function generateRustTown(
     else Object.assign(snapshot, { requestKey: undefined, siteBaseKey: undefined, buildingKey: undefined, sites: undefined, requests: undefined, siteQuery: undefined, scene: undefined, houseBaseline: undefined, siteSeeds: undefined });
     return { requests };
   };
-  const scopedEdit = !retainedLayouts && stageIndex >= 1 && !structuralBlocks ? await scopedBlockEdit() : undefined;
+  const scopedEdit = !retainedLayouts && stageIndex >= 1 ? await scopedBlockEdit() : undefined;
   if (stageIndex >= 1 && (!snapshot.partitions || snapshot.parcelKey !== parcelKey || (heldCadastre && snapshot.programmeKey !== programmeKey && !snapshot.cadastralPartitions))) await cadastre(heldCadastre);
   if (stageIndex >= 2 && snapshot.programmeKey !== programmeKey) {
     report('urban-programme', 'Rust · fonctions, besoins, capacités et affectation des parcelles…', 2);

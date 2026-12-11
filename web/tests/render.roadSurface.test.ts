@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { joinStreets, roadSurface, type SurfaceStreet } from '../src/render/roadSurface';
+import { roadPainters } from '../src/render/cartography/roads';
+import type { CartographyContext } from '../src/render/cartography/context';
+import type { FrameBase } from '../src/render/cartography/frame';
+import { buildCityScene } from '../src/render/city/model/scene';
+import { buildStreetStrokes, META, STROKE_STRIDE } from '../src/render/cityGlBuild';
+import { RecordingCanvas, RecordingContext } from '../src/render/gpu/recorder';
+import { RecPath2D } from '../src/render/gpu/path';
+import type { LineLayer } from '../src/render/scene';
 
 const street = (pts: [number, number][], w: number, rank = 2, role = 'street'): SurfaceStreet => ({ path: pts.map(([x, y]) => ({ x, y })), widths: pts.map(() => w), role, rank });
 const area = (r: { x: number; y: number }[]): number => {
@@ -10,6 +18,55 @@ const area = (r: { x: number; y: number }[]): number => {
 const points = (pieces: ReturnType<typeof roadSurface>, street?: number) => pieces.filter(p => street === undefined || p.street === street).flatMap(p => p.ring);
 
 describe('road surface', () => {
+  it('covers a paved bend with one outer bevel and records regional asphalt as shared strokes', () => {
+    const bend = street(
+      [
+        [-20, 0],
+        [0, 0],
+        [0, 20],
+      ],
+      4,
+    );
+    const pieces = roadSurface([bend], { ends: () => 'square', junctionsOnly: true });
+    expect(pieces.filter(p => p.bend)).toEqual([
+      {
+        street: 0,
+        ring: [
+          { x: 0, y: 0 },
+          { x: 0, y: -2 },
+          { x: 2, y: 0 },
+        ],
+        bend: true,
+      },
+    ]);
+    expect(roadSurface([bend], { junctionsOnly: true })).toEqual([]);
+    const center = { x: 0, y: 0 },
+      streets = [{ ...bend, path: [...bend.path], widths: [...bend.widths] }],
+      plan = buildCityScene([{ key: 'paved', culture: 'american-grid', center, streets, quarters: [], blocks: [], warnings: [] }]),
+      packed = buildStreetStrokes(plan, center),
+      words = new Uint32Array(packed.data);
+    const flags = Array.from({ length: packed.count }, (_, i) => words[i * STROKE_STRIDE + 8]);
+    expect(flags.filter(bits => (bits & META.join) === 0)).toHaveLength(2);
+    // Two triangles per end and one triangle at the bend, all in the existing street pass.
+    expect(flags.filter(bits => (bits & (META.paved | META.join | META.loose)) === (META.paved | META.join | META.loose))).toHaveLength(5);
+
+    const ctx = new RecordingContext(new RecordingCanvas(64, 64)),
+      first = new RecPath2D(),
+      second = new RecPath2D();
+    first.moveTo(5, 5);
+    first.lineTo(20, 5);
+    first.lineTo(20, 20);
+    second.moveTo(20, 20);
+    second.lineTo(35, 20);
+    const cartography = { deps: { roadLook: 'natural' } } as CartographyContext;
+    const frame = { ctx, sc: 1, linePaths: () => [first, second] } as unknown as FrameBase;
+    const asphalt = { kind: 'minor', pavement: 'asphalt', width: 4 } as LineLayer;
+    roadPainters(cartography, frame).drawRegionalRoads([asphalt], []);
+    const ops = ctx.finish().ops;
+    expect(ops.length).toBeGreaterThan(0);
+    expect(ops.every(op => op.type === 'stroke' && op.join === 'bevel' && op.sharedCoverage)).toBe(true);
+  });
+
   // Main street along x (6 m), a 3 m lane leaving it at the origin towards +y.
   const tee = [
     street(

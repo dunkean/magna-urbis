@@ -363,6 +363,8 @@ export function createLiveGroundLayer(
   const coveredTiles = new Map<number, boolean>();
   /** `coverage.soon` per square for the same revision: the squares whose crown-free tile is baked ahead (bareSoon). */
   const soonTiles = new Map<number, boolean>();
+  /** `coverage.coversPart` per square for the same revision: the squares the terrain cuts at the trees' reach (bareCut). */
+  const cutTiles = new Map<number, boolean>();
   /** Bumped whenever a tile is baked, dropped or made stale (DrapeTiles.revision). */
   let tileRevision = 0;
   // Scan result of nextRequest.
@@ -387,6 +389,7 @@ export function createLiveGroundLayer(
     coverageRevision = revision;
     coveredTiles.clear();
     soonTiles.clear();
+    cutTiles.clear();
     bareFootprint = footprint;
     tileRevision++;
   }
@@ -404,6 +407,19 @@ export function createLiveGroundLayer(
       coveredTiles.set(key, (covered = coverage.covers(ix * span, iy * span, (ix + 1) * span, (iy + 1) * span)));
     }
     return covered;
+  }
+
+  /** A square the standing trees cover in part (CoverageQuery.coversPart): it shows its crown-free twin within their reach
+   * and the crowned tile beyond, cut per pixel by the terrain (DrapeTile.bareLayer), whatever the size of the square. */
+  function bareCut(tier: number, square: number, ix: number, iy: number): boolean {
+    if (!coverage?.coversPart || !bareFits(tier)) return false;
+    const key = tileKey(square, ix, iy);
+    let cut = cutTiles.get(key);
+    if (cut === undefined) {
+      const span = gridSize / 2 ** square;
+      cutTiles.set(key, (cut = coverage.coversPart(ix * span, iy * span, (ix + 1) * span, (iy + 1) * span)));
+    }
+    return cut;
   }
 
   /** A square the trees are about to cover (CoverageQuery.soon: their blocks still fade in, or the crown mode is about to
@@ -1648,7 +1664,9 @@ export function createLiveGroundLayer(
         ix = sx >> shift,
         iy = sy >> shift;
       const covered = bareTile(tier, squareTier, sx, sy);
-      const ahead = !covered && bareSoon(tier, squareTier, sx, sy);
+      const cut = !covered && bareCut(tier, squareTier, sx, sy);
+      const ahead = !covered && !cut && bareSoon(tier, squareTier, sx, sy);
+      out.bareLayer = -1;
       const standing = covered ? findTile(bare, squareTier, sx, sy, squareTier, previousTreeTile, recentTreeTile, Math.max(1, tier - 1)) : undefined;
       const crownFree = covered;
       const crowned = selectTile(tiles, squareTier, sx, sy, tier, out, exactTile, recentTile, pictureTile);
@@ -1678,6 +1696,16 @@ export function createLiveGroundLayer(
         if (crowned && tile !== crowned) heldDrapeTiles.add(crowned);
       }
       if (!tile) return false;
+      if (cut) {
+        // The crowned tile beyond the trees' reach, its crown-free twin within it: both at the crowned tile's address.
+        const pair = bare.get(tileKey(tile.tier, tile.ix, tile.iy));
+        if (pair && pair.generation === tile.generation && pictureTile(pair)) {
+          out.barePage = Math.floor(pair.slot / LAYERS);
+          out.bareLayer = pair.slot % LAYERS;
+          drawnDrapeTiles.add(pair);
+        } else if (bareFits(tile.tier)) wanted.add(tile.tier, tile.ix, tile.iy, priority, 1);
+        if (tile.tier !== tier || !exactTile(tile)) wanted.add(tier, ix, iy, priority + AHEAD_PRIORITY, 1);
+      }
       // Only what is on screen is kept from eviction: a square the walk keeps off screen must not hold slots the view needs.
       drawnDrapeTiles.add(tile);
       out.crownFree = tile !== crowned;
@@ -1691,6 +1719,7 @@ export function createLiveGroundLayer(
     },
     pageCount: () => (state ? pages.textures.length : 0),
     page: index => pages.textures[index]!,
+    crownReach: () => coverage?.reach?.() ?? 0,
   };
   /** The ground of the tilted frames; made with the first relief or the first tilted frame. */
   let draped: DrapedGround | undefined;

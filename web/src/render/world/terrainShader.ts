@@ -34,8 +34,9 @@ layout(location=1) in vec4 aSquare;
 layout(location=2) in vec3 aTile;
 // The square inside its tile of the map drape: origin, side, layer (negative: no drape tile).
 layout(location=3) in vec4 aDrape;
-// A quadrant drawn with its own textures still uses the merged square's geometry.
-layout(location=4) in float aSplit;
+// x: a quadrant drawn with its own textures still uses the merged square's geometry. y: the part of a square the
+// standing trees cover in part that this instance shows (DrapeTile.bareLayer): 1 within their reach, -1 beyond, 0 all.
+layout(location=4) in vec2 aSplit;
 uniform mat4 uProjection;
 // Anchor of the cell grids, relative to the target (m).
 uniform vec2 uAnchor;
@@ -56,11 +57,12 @@ ${GROUND_SHAPE_GLSL}
 out vec3 vUv; out vec3 vDrapeUv; out vec2 vSlope; out float vDistance; out vec3 vWorld;
 // Texture coordinates per metre of the ground tile and of the drape tile of the square.
 flat out vec2 vPerMetre;
+flat out float vCrownCut;
 const float CELLS = ${LATTICE}.0;
 vec4 weights(float t) { float t2 = t * t, t3 = t2 * t, s = 1.0 - t; return vec4(s * s * s, 3.0 * t3 - 6.0 * t2 + 4.0, -3.0 * t3 + 3.0 * t2 + 3.0 * t + 1.0, t3) / 6.0; }
 vec4 slopes(float t) { float t2 = t * t, s = 1.0 - t; return vec4(-s * s, 3.0 * t2 - 4.0 * t, -3.0 * t2 + 2.0 * t + 1.0, t2) * 0.5; }
 void main() {
-  float cell = aSquare.z, geometryStep = 1.0 + aSplit, range = uLevel.x * cell * geometryStep;
+  float cell = aSquare.z, geometryStep = 1.0 + aSplit.x, range = uLevel.x * cell * geometryStep;
   vec2 grid = floor(aLattice / geometryStep);
   vec2 unmoved = (aSquare.xy + grid * geometryStep) * cell + uAnchor;
   float morph = clamp((length(vec3(unmoved - uEye.xy, uLevel.z)) - uLevel.y * range) / ((1.0 - uLevel.y) * range), 0.0, 1.0);
@@ -101,6 +103,7 @@ void main() {
   vUv = vec3(aTile.xy + lattice / CELLS * aTile.z, aSquare.w);
   vDrapeUv = vec3(aDrape.xy + lattice / CELLS * aDrape.z, aDrape.w);
   vPerMetre = vec2(aTile.z, aDrape.z) / (CELLS * cell);
+  vCrownCut = aSplit.y;
   vSlope = slope * uGrid.w;
   vDistance = length(position - uEye);
   vWorld = vec3(uTarget.xy + place, height * uGrid.w);
@@ -126,6 +129,9 @@ uniform vec4 uGrid;
 ${ROAD_SQUEEZE_FIELD_GLSL}
 in vec3 vUv; in vec3 vDrapeUv; in vec2 vSlope; in float vDistance; in vec3 vWorld;
 flat in vec2 vPerMetre;
+flat in float vCrownCut;
+// Radius (m) within which the standing trees are whole around the target and the ground under the eye (treesFade.ts).
+uniform float uCrownReach;
 out vec4 outColor;
 uniform vec3 uEye;
 uniform vec3 uTarget;
@@ -149,6 +155,12 @@ vec3 caveGround(vec3 rgb, vec3 normal) {
   return rgb * (vec3(0.92, 0.97, 1.05) * ambient + lamps * mix(0.45, 0.9, dark));
 }
 void main() {
+  // A square the standing trees cover in part is drawn twice, crown-free within their reach and crowned beyond: the
+  // handover follows the trees' own fade per pixel, not the squares, so splitting or merging them changes nothing.
+  if (vCrownCut != 0.0) {
+    vec2 p = vWorld.xy - uTarget.xy, q = p - uEye.xy;
+    if ((min(dot(p, p), dot(q, q)) <= uCrownReach * uCrownReach) != (vCrownCut > 0.0)) discard;
+  }
   // Ground seen at a low angle is squeezed along the screen's vertical, and a tile minified there shimmers: four
   // samples along that axis, spread by what the squeeze exceeds the other axis by. Unsqueezed, they are one sample.
   vec2 push = vec2(0.0);

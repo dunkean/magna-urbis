@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { v2ForestOccupation } from '../../src/v2/displayForest';
+import { v2BuildingOccupation, v2ForestOccupation } from '../../src/v2/displayForest';
 import { forestOccupation } from '../../src/ui/forestOccupation';
 import { setRoadPath } from '../../src/v2/networkEdits';
 import { editableRoadGeometry } from '../../src/v2/roadControlModel';
@@ -8,7 +8,7 @@ import type { World } from '../../src/gen/types';
 function sample(t: NonNullable<ReturnType<typeof forestOccupation>>, x: number, y: number) {
   const i = Math.floor(((x - t.x) / t.width) * t.n),
     j = Math.floor(((y - t.y) / t.width) * t.n);
-  if (i < 0 || j < 0 || i >= t.n || j >= t.n) return [0, 0, 0, 0];
+  if (i < 0 || j < 0 || i >= t.n || j >= t.n) return [0, 0, 0, 255];
   return [...t.rgba.slice((j * t.n + i) * 4, (j * t.n + i) * 4 + 4)];
 }
 const path = [
@@ -57,6 +57,23 @@ describe('forest clearings follow edited roads', () => {
     expect(after.key).not.toBe(before.key);
     expect(next.terrain).toBe(w.terrain);
     expect(v2ForestOccupation(w)).toBe(before);
+  });
+  it('uses the edited network even when a differently segmented land-use snapshot still contains the old road', async () => {
+    const w = world();
+    w.landuse = {
+      areas: [],
+      reserve: [],
+      farmsteads: [],
+      forestCorridors: [{ path: [path[0], { x: 500, y: 300 }, path[1]], half: 5.5 }],
+    };
+    const before = await v2BuildingOccupation(w).read();
+    const next = setRoadPath(w, 0, path.map(p => ({ ...p, y: 700 }))).world;
+    expect(next.landuse?.forestCorridors?.some(c => c.path.length === 3)).toBe(true);
+    const after = await v2BuildingOccupation(next).read();
+    expect(sample(before!, 500, 300)[3]).toBeLessThan(128);
+    expect(after!.ways).toHaveLength(1);
+    expect(sample(after!, 500, 300)[3]).toBeGreaterThan(128);
+    expect(sample(after!, 500, 700)[3]).toBeLessThan(128);
   });
   it('does not turn every computed mountain bend into a mandatory waypoint', () => {
     const road = { kind: 'major' as const, width: 5, path: Array.from({ length: 201 }, (_, i) => ({ x: 100 + i * 4, y: 500 + Math.sin(i * 0.4) * 80 })) };

@@ -100,6 +100,11 @@ export interface DrapeTile {
   span: number;
   /** Whether the terrain texture omits the flat crowns. */
   crownFree?: boolean;
+  /** The crown-free twin of a crowned ground tile (same address, so the same part of it), for a square the standing
+   * trees cover only in part: the terrain shows it within their reach (`DrapeTiles.crownReach`) and the crowned tile
+   * beyond. Layer -1: none. */
+  bareLayer?: number;
+  barePage?: number;
   /** Which standing details the vector tile leaves out. */
   coverage?: number;
 }
@@ -124,6 +129,9 @@ export interface DrapeTiles {
   resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile, retainFiner?: boolean): boolean;
   pageCount(): number;
   page(index: number): WebGLTexture;
+  /** Radius (m) around the camera target and the ground under the eye within which the standing trees are drawn whole
+   * (their own fade, treesFade.ts): where a square's `bareLayer` takes over. 0: no standing trees. */
+  crownReach?(): number;
 }
 
 export enum DrapeCoverage {

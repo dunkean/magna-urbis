@@ -1,5 +1,19 @@
 ## Alpha 0.3.18
 
+- Reshaping, splitting or deleting a block rebuilds only that block, and later lot or block edits stay local; the rest of the town is kept as is.
+
+- Land use generates about twice as fast on large maps.
+
+- OpenStreetMap import: the sea and the shore follow the OSM coastline, imported rivers are kept without new rivers or erosion, and imported buildings take priority over Magna Urbis placement rules.
+
+- Distant ground and map ink stay sharp in tilted views at maximum zoom-out, and flat tree crowns no longer flicker in colour at the sides of zoomed-out tilted views.
+
+- Raised farmyards follow the terrain more closely in 3D, and grain silos show their conical roofs.
+
+- Moving a road lets trees return to the old route and clears the new one. Riverside woods leave road crossings open in 2D.
+
+- Asphalt roads keep clean, continuous edges through bends in the terrain render.
+
 - Gatehouses on short main-road approaches keep their passage open all the way through the wall, and bent or oblique gate passages stay open across both faces of the curtain, in 2D and 3D.
 
 - Clicking a road's handle right after selecting the road no longer adds a duplicate point on top of it.

@@ -19,7 +19,7 @@ import { priorityFlood, accumulate } from '../../gen/terrain/hydrology';
 import { cultureHouseLook } from '../../render/farmRoofs';
 import { OSM_ATTRIBUTION, osmProjection, type OsmElement, type OverpassReply } from './osmSources';
 import { HIGHWAY, LANDUSE, NATURAL, RIVER_WIDTH, URBAN_LANDUSE } from './osmTags';
-import { clipOsmArea, clipOsmLine } from './osmCrop';
+import { clipOsmArea, clipOsmLine, osmSeaAreas } from './osmCrop';
 
 export interface OsmImportOptions {
   lat: number;
@@ -95,6 +95,10 @@ const num = (v: unknown): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 const round2 = (v: number): number => Math.round(v * 100) / 100;
+/** Relief under the OSM sea and over its coast (m): the drawn shore is the zero line of the relief, so it follows the
+ * coastline ways instead of the DEM's noise around sea level. */
+const SEA_DEPTH = 2,
+  LAND_FLOOR = 1;
 /** Deterministic 0..1 of a string. */
 const unit = (s: string): number => {
   let h = 2166136261;
@@ -350,7 +354,8 @@ export function importOsm(input: OsmImportInput): OsmImport {
     riverLines: { path: P[]; width: number; name?: string; type: string }[] = [],
     landAreas: { kind: string; poly: P[]; holes?: P[][] }[] = [],
     footprint: Area[] = [],
-    places: { name: string; place: string; p: P }[] = [];
+    places: { name: string; place: string; p: P }[] = [],
+    coastWays: (P | null)[][] = [];
   let roadSerial = 0;
   /** OSM identity and use of each building, for the 3D scene (not written into the world's urban layer). */
   const buildingRoles = new Map<Building, { osmId: string; function: string; curtain: boolean; tower: boolean }>();
@@ -395,7 +400,12 @@ export function importOsm(input: OsmImportInput): OsmImport {
       }
       continue;
     }
-    if (importBuildings && t.building && t.building !== 'no') {
+    if (t.natural === 'coastline' && el.type === 'way' && el.geometry) {
+      coastWays.push(el.geometry.map(point => point && project(point.lat, point.lon)));
+      continue;
+    }
+    // Buildings of the data are kept whatever the mode: the generated mode only fills the gaps between them.
+    if (t.building && t.building !== 'no') {
       for (const a of mapAreas(el, true)) {
         const kind = lookup(KIND, t.building);
         const levels = num(t['building:levels']) ?? (kind === 'workshop' ? 1 : 2);
@@ -520,6 +530,11 @@ export function importOsm(input: OsmImportInput): OsmImport {
   // ---------- terrain ----------
   const height = createGrid(GRID, GRID, cell);
   height.data.set(elevations);
+  const seaAreas = osmSeaAreas(coastWays, SIZE),
+    sea = new Uint8Array(GRID * GRID);
+  for (const a of seaAreas) rasterize(sea, a, 1);
+  if (seaAreas.length) for (let i = 0; i < sea.length; i++) height.data[i] = sea[i] ? Math.min(height.data[i], -SEA_DEPTH) : Math.max(height.data[i], LAND_FLOOR);
+  const relief = Float32Array.from(height.data);
   const water = new Uint8Array(GRID * GRID);
   for (const a of waterAreas) rasterize(water, a, a.river ? 3 : 2);
   // Water surfaces are flat and sit a little below their banks.
@@ -528,9 +543,15 @@ export function importOsm(input: OsmImportInput): OsmImport {
     rasterize(mask, a, 1);
     let low = Infinity;
     for (let i = 0; i < mask.length; i++) if (mask[i]) low = Math.min(low, height.data[i]);
-    if (!a.river && Number.isFinite(low)) for (let i = 0; i < mask.length; i++) if (mask[i]) height.data[i] = low - 0.5;
+    if (!a.river && Number.isFinite(low)) for (let i = 0; i < mask.length; i++) if (mask[i] && !sea[i]) height.data[i] = low - 0.5;
   }
-  const flood = priorityFlood(height, new Uint8Array(GRID * GRID));
+  let seaCells = 0;
+  for (let i = 0; i < sea.length; i++)
+    if (sea[i]) {
+      water[i] = 1;
+      seaCells++;
+    }
+  const flood = priorityFlood(height, sea);
   const receiver = flood.receiver instanceof Int32Array ? flood.receiver : Int32Array.from(flood.receiver);
   const order = flood.order instanceof Int32Array ? flood.order : Int32Array.from(flood.order);
   const counts = accumulate(receiver, order);
@@ -542,7 +563,13 @@ export function importOsm(input: OsmImportInput): OsmImport {
     for (let k = 0; k < GRID; k++) s += height.data[side === 'N' ? k : side === 'S' ? (GRID - 1) * GRID + k : side === 'W' ? k * GRID : k * GRID + GRID - 1];
     return s / GRID;
   };
-  const downSide = (['N', 'E', 'S', 'W'] as const).slice().sort((a, b) => edgeMean(a) - edgeMean(b))[0];
+  const edgeSea = (side: string): number => {
+    let s = 0;
+    for (let k = 0; k < GRID; k++) s += sea[side === 'N' ? k : side === 'S' ? (GRID - 1) * GRID + k : side === 'W' ? k * GRID : k * GRID + GRID - 1];
+    return s;
+  };
+  const seaSide = seaCells ? (['N', 'E', 'S', 'W'] as const).slice().sort((a, b) => edgeSea(b) - edgeSea(a))[0] : null;
+  const downSide = seaSide ?? (['N', 'E', 'S', 'W'] as const).slice().sort((a, b) => edgeMean(a) - edgeMean(b))[0];
 
   // Rivers: OSM waterway lines (the main one is the longest named river), in their drawn (flow) direction.
   riverLines.sort((a, b) => Number(b.type === 'river') - Number(a.type === 'river') || length(b.path) - length(a.path));
@@ -602,7 +629,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
   const network: RiverNetwork = { rivers: lines, oxbows: [], braids: [], distributaries: [], widthScale: 1, meanderRuns: 0, lengthKm: rivers.reduce((s, r) => s + length(r.path), 0) / 1000, meanderKm: 0, braidedKm: 0, avulsions: 0, deltas: 0, ms: 0 };
   const vectorWater: VectorWater = {
     lakeField: lakeFieldOf(lake, GRID),
-    hydro: { n: GRID, width: SIZE, cellArea: cell * cell, height: Float32Array.from(height.data), filled: Float32Array.from(filled), receiver, accumulation: Float32Array.from(counts, v => v * cell * cell), order, basin, sea: new Uint8Array(GRID * GRID), outlets, ms: 0 },
+    hydro: { n: GRID, width: SIZE, cellArea: cell * cell, height: Float32Array.from(height.data), filled: Float32Array.from(filled), receiver, accumulation: Float32Array.from(counts, v => v * cell * cell), order, basin, sea, outlets, ms: 0 },
     lake,
     lakes: waterAreas.filter(a => !a.river).length,
     closedLakes: 0,
@@ -662,15 +689,16 @@ export function importOsm(input: OsmImportInput): OsmImport {
     water,
     flow,
     seaLevel: 0,
-    seaFraction: 0,
-    coastline: [],
+    seaFraction: seaCells / sea.length,
+    coastline: seaAreas.map(a => a.outer),
+    ...(seaAreas.some(a => a.holes.length) ? { islands: seaAreas.flatMap(a => a.holes) } : {}),
     lakes: waterAreas.filter(a => !a.river).map(a => a.outer),
     rivers,
     waterGeometry: waterAreas.map(a => [a.outer, ...a.holes]),
     receiver,
     filled,
     downSide,
-    seaSide: null,
+    seaSide,
     v2NativeTerrain: native,
   };
 
@@ -904,7 +932,9 @@ export function importOsm(input: OsmImportInput): OsmImport {
 
   // ---------- recipe + world ----------
   const settings = defaultSettings();
-  acceptHeightmap(settings, imageHeightmap({ w: GRID, h: GRID, rgba: new Uint8Array(GRID * GRID * 4), elevations: Float32Array.from(elevations), name: 'Terrarium DEM' }), `${NAME} DEM (AWS Terrain Tiles z${ZOOM})`);
+  acceptHeightmap(settings, imageHeightmap({ w: GRID, h: GRID, rgba: new Uint8Array(GRID * GRID * 4), elevations: relief, name: 'Terrarium DEM' }), `${NAME} DEM (AWS Terrain Tiles z${ZOOM})`);
+  // Direct import: a later terrain run keeps this relief as it is, without erosion and without generated rivers.
+  settings.terrain!.heightmap = { ...settings.terrain!.heightmap!, prepareRivers: false };
   settings.extent = SIZE;
   settings.options.mapSize = SIZE;
   settings.options.culture = CULTURE;
@@ -944,6 +974,8 @@ export function importOsm(input: OsmImportInput): OsmImport {
   } as unknown as World;
   recordGenerationValidity(world, settings, 'terrain');
   recordGenerationValidity(world, settings, 'region');
+  // The surveyed buildings are the town as built: no town stage reruns over them unless the recipe changes.
+  if (buildings.length) recordGenerationValidity(world, settings, 'town', 'main', 'buildings');
   const summary = {
     buildings: buildings.length,
     streets: streets.length,
@@ -954,6 +986,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
     gates: walls.reduce((s, w) => s + w.gates.length, 0),
     fences: fences.length,
     waterAreas: waterAreas.length,
+    seaAreas: seaAreas.length,
     rivers: rivers.length,
     landAreas: landAreas.length,
     urbanAreas: footprint.length,

@@ -33,6 +33,12 @@ export const CITY3D_FOOTING_DEPTH_M = 1.5;
 /** Stilts and posts are driven this far below their own ground sample, for the same mesh tolerance, m. */
 export const CITY3D_POST_SINK_M = 0.5;
 
+/** A raised farmyard can take a low bank. Steeper yards leave each building to take its own terrain seat. */
+export function farmPlatformSeat(terrain: { low: number; high: number }, height: number): number | undefined {
+  const top = Math.min(terrain.high + height, terrain.low + 1.5);
+  return top >= terrain.high + 0.15 ? top : undefined;
+}
+
 /** Terrain under a footprint: lowest and highest sample and steepest sample-to-sample slope.
  * Corners first; a large or uneven footprint adds an interior grid (inside its rings, at most
  * 9 × 9) so a cliff between corners is not missed. */

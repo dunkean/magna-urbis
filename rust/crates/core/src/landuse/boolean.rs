@@ -273,11 +273,23 @@ pub fn cut_index(cuts: &[Region]) -> BoxIndex {
 }
 /// `index` is `cut_index(cuts)`: the candidates come in the order of `cuts`, as a linear filter.
 pub fn cuts_touching(r: &Region, cuts: &[Region], index: &BoxIndex) -> Vec<Region> {
-    let rb = bbox(&r.outer);
-    let near: Vec<&Region> = index.query(rb).into_iter().map(|i| &cuts[i]).collect();
+    let near: Vec<&Region> = index.query(bbox(&r.outer)).into_iter().map(|i| &cuts[i]).collect();
     if near.len() <= 16 {
         return near.into_iter().cloned().collect();
     }
+    overlapping(r, near)
+}
+/// The cuts of `index` that overlap `r` (crossing edges, or either inside the other), in their slice order. A large
+/// wood or pasture mass has every nearby water tile in its box, though most lie in its holes or beyond its outline: the
+/// overlay then rebuilt the whole mass for nothing.
+pub fn cuts_overlapping(r: &Region, cuts: &[Region], index: &BoxIndex) -> Vec<Region> {
+    let near: Vec<&Region> = index.query(bbox(&r.outer)).into_iter().map(|i| &cuts[i]).collect();
+    if near.is_empty() {
+        return vec![];
+    }
+    overlapping(r, near)
+}
+fn overlapping(r: &Region, near: Vec<&Region>) -> Vec<Region> {
     let mut grid: super::hash::HashMap<(i32, i32), Vec<(Point, Point)>> =
         super::hash::HashMap::default();
     for ring in std::iter::once(&r.outer).chain(&r.holes) {
@@ -308,7 +320,9 @@ pub fn cuts_touching(r: &Region, cuts: &[Region], index: &BoxIndex) -> Vec<Regio
     let holes: Vec<_> = r.holes.iter().map(|h| BandRing::new(h)).collect();
     near.into_iter()
         .filter(|c| {
-            if c.outer.first().is_some_and(|&p| outer.contains(p) && !holes.iter().any(|h| h.contains(p))) {
+            if c.outer.first().is_some_and(|&p| outer.contains(p) && !holes.iter().any(|h| h.contains(p)))
+                || r.outer.first().is_some_and(|&p| contains(&c.outer, p))
+            {
                 return true;
             }
             let bb = bbox(&c.outer);
@@ -339,6 +353,19 @@ pub fn cuts_touching(r: &Region, cuts: &[Region], index: &BoxIndex) -> Vec<Regio
 /// The edges of one ring by horizontal band, for repeated `geom::contains` tests: the even-odd rule only counts the edges
 /// that span the query height, and they are all in the band of that height. Each edge is tested with the very formula of
 /// `contains` (same operands, same order), so the answer is the same.
+/// A region prepared for many `geom::inside` tests: the same answer, visiting only the edges at the query height.
+pub(crate) struct InsideTest {
+    outer: BandRing,
+    holes: Vec<BandRing>,
+}
+impl InsideTest {
+    pub(crate) fn new(r: &Region) -> Self {
+        Self { outer: BandRing::new(&r.outer), holes: r.holes.iter().map(|h| BandRing::new(h)).collect() }
+    }
+    pub(crate) fn inside(&self, q: Point) -> bool {
+        self.outer.contains(q) && !self.holes.iter().any(|h| h.contains(q))
+    }
+}
 struct BandRing {
     base: i64,
     bands: Vec<Vec<(Point, Point)>>,

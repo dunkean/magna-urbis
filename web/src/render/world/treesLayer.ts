@@ -135,6 +135,8 @@ const gapSquared = (minX: number, minY: number, x: number, y: number): number =>
 
 /** Farthest point of a rectangle from a disc centre. Convexity makes the four corners sufficient. */
 const farthestSquared = (x0: number, y0: number, x1: number, y1: number, x: number, y: number): number => Math.max((x0 - x) ** 2, (x1 - x) ** 2) + Math.max((y0 - y) ** 2, (y1 - y) ** 2);
+/** Nearest point of a rectangle to a disc centre. */
+const nearestSquared = (x0: number, y0: number, x1: number, y1: number, x: number, y: number): number => Math.max(x0 - x, 0, x - x1) ** 2 + Math.max(y0 - y, 0, y - y1) ** 2;
 
 interface Slot {
   content: string;
@@ -991,12 +993,19 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
    * Once the crown mode is established, a block on its way (wanted by this view, not built or still fading in) holds
    * nothing back either. Vetoing, it handed its whole square back to the flat crowns at the end of each zoom-out or pan:
    * the ground baked those crowned tiles at rest, before the new blocks stood, then dropped them again.
-   * Only real reasons bring the crowns back: trees too small or out of range, a budget cut, the mode left. */
-  const coverageFor = (grass: boolean, ahead = false): CoverageQuery => ({
-    revision: queryRevision,
-    covers(minX, minY, maxX, maxY) {
-      const reach = grass ? grassReach() : limits.near;
-      if (!reach || !(crownsAway || (ahead && stats.opacity > 0 && drawable())) || drawFailure || !options.shown() || minX >= maxX || minY >= maxY) return false;
+   * Only real reasons bring the crowns back: trees too small or out of range, a budget cut, the mode left.
+   * The range is an area, not a square: a square reaching past it is covered in part (`coversPart`, 2 here) when the
+   * blocks within reach agree, and the terrain cuts it at `reach` (terrainShader.ts), the radius of the trees' own fade.
+   * Deciding by the farthest corner left whole squares at the sides of a zoomed-out view crowned under standing trees,
+   * and their colour jumped each time the terrain split or merged them. */
+  const coverageFor = (grass: boolean, ahead = false): CoverageQuery => {
+    const reachOf = (): number => (grass ? grassReach() : limits.near);
+    const cover = (minX: number, minY: number, maxX: number, maxY: number): 0 | 1 | 2 => {
+      const reach = reachOf();
+      if (!reach || !(crownsAway || (ahead && stats.opacity > 0 && drawable())) || drawFailure || !options.shown() || minX >= maxX || minY >= maxY) return 0;
+      const reach2 = reach ** 2;
+      let beyond = false,
+        within = false;
       for (let by = Math.floor(minY / TREES_BLOCK); by < Math.ceil(maxY / TREES_BLOCK); by++)
         for (let bx = Math.floor(minX / TREES_BLOCK); bx < Math.ceil(maxX / TREES_BLOCK); bx++) {
           const key = by * 65536 + bx,
@@ -1007,19 +1016,30 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               x1 = Math.min(maxX, (bx + 1) * TREES_BLOCK),
               y0 = Math.max(minY, by * TREES_BLOCK),
               y1 = Math.min(maxY, (by + 1) * TREES_BLOCK);
-            if (farthestSquared(x0, y0, x1, y1, planned.tx, planned.ty) > reach ** 2 && !(planned.eye && farthestSquared(x0, y0, x1, y1, planned.gx, planned.gy) <= reach ** 2)) return false;
+            if (farthestSquared(x0, y0, x1, y1, planned.tx, planned.ty) > reach2 && !(planned.eye && farthestSquared(x0, y0, x1, y1, planned.gx, planned.gy) <= reach2)) {
+              beyond = true;
+              // Wholly out of reach: no standing tree there, nothing to agree on.
+              if (nearestSquared(x0, y0, x1, y1, planned.tx, planned.ty) > reach2 && !(planned.eye && nearestSquared(x0, y0, x1, y1, planned.gx, planned.gy) <= reach2)) continue;
+            }
           }
+          within = true;
           if (!slot || (slot.checked !== revision && slot.drawn !== tick)) {
-            if (!coming && blockSeen(slot, bx, by)) return false;
+            if (!coming && blockSeen(slot, bx, by)) return 0;
             continue;
           }
           const relevant = grass ? slot.count > slot.trees : slot.trees > 0;
           if (relevant && !blockSeen(slot, bx, by)) continue;
-          if (relevant && (slot.drawn !== tick || (!ahead && !coming && slot.installed !== -Infinity) || (!grass && !slot.fullSize) || (slot.range?.all ?? 0) < (grass ? slot.count : slot.trees))) return false;
+          if (relevant && (slot.drawn !== tick || (!ahead && !coming && slot.installed !== -Infinity) || (!grass && !slot.fullSize) || (slot.range?.all ?? 0) < (grass ? slot.count : slot.trees))) return 0;
         }
-      return true;
-    },
-  });
+      return !beyond ? 1 : within ? 2 : 0;
+    };
+    return {
+      revision: queryRevision,
+      covers: (minX, minY, maxX, maxY) => cover(minX, minY, maxX, maxY) === 1,
+      coversPart: (minX, minY, maxX, maxY) => cover(minX, minY, maxX, maxY) === 2,
+      reach: () => (crownsAway && !drawFailure && options.shown() ? reachOf() : 0),
+    };
+  };
   const standingSoon = coverageFor(false, true).covers;
   const coverageQuery: CoverageQuery = { ...coverageFor(false), soon: standingSoon };
   return {

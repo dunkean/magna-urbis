@@ -1661,17 +1661,23 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let mut connectors: Vec<_> = roads.iter().map(|r| (r.path.clone(), r.width)).collect();
     // Farm drives start on a road or on the drive of another farm they join (landuse/farm_access.rs).
     let drives: Vec<Vec<Point>> = farmsteads.iter().map(|f| poly(&f["drive"])).collect();
-    for (k, drive) in drives.iter().enumerate() {
-        if drive.len() >= 2
+    // A drive joins a road or another drive at its start. The boxes (grown by the join distance) skip the far paths
+    // exactly: every farm was tested against every road and every other drive, serially.
+    let road_boxes: Vec<_> = roads.iter().map(|r| bbox(&r.path).grow(r.width / 2.0 + 1.5)).collect();
+    let drive_boxes: Vec<_> = drives.iter().map(|d| bbox(d).grow(1.5)).collect();
+    let joined = par::map(&(0..drives.len()).collect::<Vec<_>>(), |&k| {
+        let drive = &drives[k];
+        drive.len() >= 2
             && dist(drive[0], *drive.last().unwrap()) > 0.5
-            && (roads
-                .iter()
-                .any(|r| line_dist(drive[0], &r.path) <= r.width / 2.0 + 1.5)
+            && (roads.iter().zip(&road_boxes).any(|(r, b)| b.contains(drive[0]) && line_dist(drive[0], &r.path) <= r.width / 2.0 + 1.5)
                 || drives
                     .iter()
+                    .zip(&drive_boxes)
                     .enumerate()
-                    .any(|(j, other)| j != k && other.len() >= 2 && line_dist(drive[0], other) <= 1.5))
-        {
+                    .any(|(j, (other, b))| j != k && other.len() >= 2 && b.contains(drive[0]) && line_dist(drive[0], other) <= 1.5))
+    });
+    for (drive, joined) in drives.iter().zip(joined) {
+        if joined {
             connectors.push((drive.clone(), 3.0));
         }
     }
@@ -1691,14 +1697,16 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             .chain(&activity_reserve)
             .collect();
         let protected_index = BoxIndex::new(protected_land.iter().map(|r| bbox(&r.outer)).collect());
-        let linked = fields::connect(
+        // Every sample of every candidate link is tested against the protected regions near it: whole field and wood
+        // masses of thousands of vertices, scanned edge by edge for each point before.
+        let protected_tests = par::map(&protected_land, |r| bo::InsideTest::new(r));
+        let linked = fields::connect_parallel(
             &mut net,
             &connectors,
             240.0_f64.min(65.0_f64.max(2.5 * cell)),
             |a, b| {
                 let box_ = bbox(&[a, b]);
-                let near: Vec<_> =
-                    protected_index.query(box_).into_iter().map(|i| protected_land[i]).collect();
+                let near: Vec<_> = protected_index.query(box_).into_iter().map(|i| &protected_tests[i]).collect();
                 let steps = (dist(a, b) / 3.0_f64.min(cell / 2.0)).ceil().max(2.0) as usize;
                 for k in 1..steps {
                     let p = lerp(a, b, k as f64 / steps as f64);
@@ -1706,7 +1714,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
                     if input.water[i] != 0
                         || farm_mask[i] == 1
                         || input.slope[i] > 0.3
-                        || near.iter().any(|r| inside(r, p))
+                        || near.iter().any(|t| t.inside(p))
                     {
                         return false;
                     }

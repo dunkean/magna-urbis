@@ -913,10 +913,10 @@ function strokePavedRoad(ctx: CanvasRenderingContext2D, path: RoadPath, rank: Ro
     setRoadPaint(ctx, color);
     ctx.lineWidth = w;
     ctx.globalAlpha = alpha;
-    ctx.lineCap = cap;
+    ctx.lineCap = cap === 'round' ? 'square' : cap;
     draw(w, detailPx);
   };
-  ctx.lineJoin = 'round';
+  ctx.lineJoin = 'bevel';
   if (marks.verge) {
     const rendered = style.look === 'rendered' && !snow && !style.night;
     stroke(rendered ? roadVergePaint(ctx) : marks.verge.color, width + marks.verge.extra, marks.verge.alpha * (rendered ? 1.6 : 1), 'square', 3);
@@ -936,6 +936,7 @@ function strokePavedRoad(ctx: CanvasRenderingContext2D, path: RoadPath, rank: Ro
   ctx.globalAlpha = 1;
   ctx.setLineDash([]);
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
 }
 
 /** One natural road class: shoulder, bed with an uneven edge, wear, and wheel ruts on earth tracks up close. `canopy`
@@ -947,7 +948,7 @@ export function strokeNaturalRoad(ctx: CanvasRenderingContext2D, path: RoadPath,
     const paint = bed ?? roadPaint(ctx, rank, style);
     const alpha = Math.min(1, RENDERED_BED[rank] * emphasisAlpha(style.emphasis)) * roadCanopyOpacity(rank, canopy) * clamp(metres / width, 0.1, 1);
     const feather = roadFeather(rank, width, scale);
-    ctx.lineJoin = 'round';
+    ctx.lineJoin = pavedRank(rank, style.pavement) ? 'bevel' : 'round';
     ctx.lineCap = 'butt';
     ctx.setLineDash([]);
     if (feather) {
@@ -962,6 +963,7 @@ export function strokeNaturalRoad(ctx: CanvasRenderingContext2D, path: RoadPath,
     draw(width - feather);
     ctx.globalAlpha = 1;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     return;
   }
   if (pavedRank(rank, style.pavement)) {

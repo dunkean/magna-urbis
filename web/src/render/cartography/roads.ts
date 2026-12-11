@@ -185,7 +185,7 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
           together(ls, l => {
             if (pavement === 'earth') strokeEarthRoads([l], regionalRank(kind), l.width);
             else
-              strokeNaturalRoad(ctx, f.worldSpace ? linePaths(l) : merged([l]), regionalRank(kind), lookRoadWidth(roadStyle.look, regionalRank(kind), l.width, sc), sc, { ...roadStyle, pavement }, 0, l.width, materialBedSlot(c, roadStyle, false), minimumScale(regionalRank(kind)));
+              strokeNaturalRoad(ctx, ctx instanceof RecordingContext ? linePaths(l) : merged([l]), regionalRank(kind), lookRoadWidth(roadStyle.look, regionalRank(kind), l.width, sc), sc, { ...roadStyle, pavement }, 0, l.width, materialBedSlot(c, roadStyle, false), minimumScale(regionalRank(kind)));
           });
         }
       return;

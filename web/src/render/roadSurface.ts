@@ -2,7 +2,7 @@
  * the Canvas (cityCanvas.ts) and WebGL (cityGl.ts) city renderers.
  *
  * A street is a ribbon following its per-vertex widths (tapers included), with round
- * joins at its bends. Its ends are either loose (cut square at the last vertex unless the
+ * joins or paved bevels at its bends. Its ends are either loose (cut square at the last vertex unless the
  * ground calls for another finish, `ends`) or at a junction, where they stop square at
  * the node and the junction polygon takes
  * over: the corners between consecutive arms, rounded by a curb return (fillet), so
@@ -39,7 +39,7 @@ export interface SurfaceOptions {
    * continuation into a narrower way (a paved street running on as a country track) also narrows over a taper of 15
    * to 40 m instead of stepping at the node. */
   ends?: (street: number) => SurfaceEnd;
-  /** GPU strokes already cover the ribbon and bends. Collect only junctions and end finishes. */
+  /** GPU strokes already cover the ribbon and round bends. Collect junctions, end finishes and paved bevels. */
   junctionsOnly?: boolean;
 }
 /** One ring; `street` owns its style (a junction belongs to its major arm). */
@@ -47,6 +47,7 @@ export interface SurfacePiece {
   street: number;
   ring: Point[];
   end?: true;
+  bend?: true;
 }
 
 /** Ways whose loose ends stop square (decks, quays, moles). */
@@ -248,7 +249,9 @@ export function roadSurface(streets: readonly SurfaceStreet[], options: SurfaceO
     if (pts.length < 2) return;
     const e = extraOf(si),
       h = ws.map(w => w / 2 + e),
-      s = streets[si];
+      s = streets[si],
+      end = options.ends?.(si) ?? 'butt',
+      bevel = end === 'square';
     if (!options.junctionsOnly)
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1],
@@ -256,23 +259,26 @@ export function roadSurface(streets: readonly SurfaceStreet[], options: SurfaceO
           n = left(unit(sub(b, a)));
         out.push({ street: si, ring: ccw([add(a, n, h[i - 1]), add(a, n, -h[i - 1]), add(b, n, -h[i]), add(b, n, h[i])]) });
       }
-    if (!options.junctionsOnly)
+    if (!options.junctionsOnly || bevel)
       for (let i = 1; i < pts.length - 1; i++) {
         const d0 = unit(sub(pts[i], pts[i - 1])),
           d1 = unit(sub(pts[i + 1], pts[i])),
           turn = cross(d0, d1);
-        if (Math.abs(turn) < 0.035 && d0.x * d1.x + d0.y * d1.y > 0) continue;
+        if (bevel ? Math.abs(turn) < 0.005 : Math.abs(turn) < 0.035 && d0.x * d1.x + d0.y * d1.y > 0) continue;
         // Outer side of the bend: the wedge between the two segment normals.
         const side = turn > 0 ? -1 : 1,
           n0 = left(d0),
           n1 = left(d1);
+        if (bevel) {
+          out.push({ street: si, ring: ccw([pts[i], add(pts[i], n0, side * h[i]), add(pts[i], n1, side * h[i])]), bend: true });
+          continue;
+        }
         const a0 = Math.atan2(n0.y * side, n0.x * side);
         let sweep = Math.atan2(n1.y * side, n1.x * side) - a0;
         while (sweep > Math.PI) sweep -= 2 * Math.PI;
         while (sweep < -Math.PI) sweep += 2 * Math.PI;
         out.push({ street: si, ring: ccw([pts[i], ...arc(pts[i], h[i], a0, sweep, tolerance)]) });
       }
-    const end = options.ends?.(si) ?? 'butt';
     for (const [i, j] of [
       [0, 1],
       [pts.length - 1, pts.length - 2],

@@ -176,7 +176,7 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
   }
   float openTreeCover = occAllow(occ, st.height) * 0.7 + min(hedge / max(opened, 0.001), 1.0) * occHedge(occ, st.height, st.climate.dry) * 0.6;
   float openTrees = opened * openTreeCover;
-  float galleryArea = bankCover(world, fp) * (1.0 - mix(0.5, 1.0, field) * opened);
+  float galleryArea = occ.clearing ? 0.0 : bankCover(world, fp) * (1.0 - mix(0.5, 1.0, field) * opened);
   if (st.cover < 0.002 && st.height < 2.0 && galleryArea <= 0.0 && forced <= 0.0 && openTrees <= 0.0) return standState(-1.0);
   float radius = standRadius(st);
   float crownVis = sm(0.9, 2.0, radius / fp);

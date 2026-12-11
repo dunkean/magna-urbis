@@ -99,6 +99,10 @@ const communeSelector = (bbox: string, commune: string) => `relation["boundary"=
 export function barrierQuery(bbox: string): string {
   return `[out:json][timeout:120];(${barrierSelectors(bbox)});out geom;`;
 }
+/** Coastline ways of the square (the sea of the import): a query of its own, so a cached main query stays valid. */
+export function coastlineQuery(bbox: string): string {
+  return `[out:json][timeout:120];way["natural"="coastline"](${bbox});out geom;`;
+}
 /** The admin_level=8 boundary named `commune` crossing the square. */
 export function communeQuery(bbox: string, commune: string): string {
   return `[out:json][timeout:90];${communeSelector(bbox, commune)}out geom;`;
@@ -115,6 +119,7 @@ export function overpassImportQuery(bbox: string, commune?: string, importBuildi
   way["highway"="pedestrian"]["area"="yes"](${bbox});
   ${importBuildings ? `way${building}(${bbox});` : ''}
   way["natural"="water"](${bbox});
+  way["natural"="coastline"](${bbox});
   way${isOneOf('waterway', [...Object.keys(RIVER_WIDTH), 'riverbank'])}(${bbox});
   way${land}(${bbox});
   way${isOneOf('natural', Object.keys(NATURAL))}(${bbox});
@@ -214,8 +219,9 @@ export async function fetchOsmFeatures(square: OsmSquare, options: { commune?: s
   const { bbox } = osmProjection(square);
   const osm = await fetchers.overpass(overpassQuery(bbox), bbox);
   const barriers = await fetchers.overpass(barrierQuery(bbox), `barriers ${bbox}`);
+  const coast = await fetchers.overpass(coastlineQuery(bbox), `coastline ${bbox}`);
   const known = new Set(osm.elements.map(e => `${e.type}/${e.id}`));
-  for (const barrier of barriers.elements) if (!known.has(`${barrier.type}/${barrier.id}`)) osm.elements.push(barrier);
+  for (const extra of [...barriers.elements, ...coast.elements]) if (!known.has(`${extra.type}/${extra.id}`)) osm.elements.push(extra);
   let commune: OsmElement | undefined;
   if (options.commune) {
     const found = await fetchers.overpass(communeQuery(bbox, options.commune), `commune ${options.commune}`);

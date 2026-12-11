@@ -63,7 +63,7 @@ bool paintWoodsKeep(uint h, float cover, vec2 root) {
 // The stamp rules of Painter::stamp / Painter::hedge given the root's occupation and stand (cover, foliage, needle).
 bool paintStampAllowed(bool hedge, uint h, vec2 root, Occupation place, vec3 env) {
   int cls = place.cls;
-  if (hedge) return !(cls >= 7 && cls <= 10);
+  if (hedge) return !place.rootless && !(cls >= 7 && cls <= 10);
   if (!mHasForestField() || place.rootless || (place.open > 0.0 && place.woods < 0.0) || cls == 1 || cls == 4 || cls == 5 || (cls == 7 || cls == 8)) return false;
   return paintWoodsKeep(h, max(env.x, sm(-6.0, 16.0, place.woods) * 0.97), root);
 }

@@ -5,7 +5,8 @@
  * one, its plan, roof kind, storeys and material become one massing piece, by the rules the town massing uses for
  * the same catalogue words (Rust `urban/massing.rs`, `material_style` and `tradition`).
  * Used by the map and its vector exports. */
-import type { FarmBuilding, Farmstead, Polygon, Polyline, Settlement, World } from '../gen/types';
+import type { FarmBuilding, Farmstead, Polygon, Polyline, Settlement, Vec2, World } from '../gen/types';
+import { polygonContains } from '../gen/core/geom';
 import { placeholderUrban } from '../gen/settlements/merge';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import { sampleGrid } from '../gen/core/grid';
@@ -17,7 +18,7 @@ import { readMassing, type MassingPiece, type MassingRoof } from './cityMassing'
 import { FARM_ENCLOSURES, FARM_PLATFORM_EARTH, farmBuildingRidge, farmEnclosureKind } from './farms';
 import { mapGroundSnow } from './seasonPalette';
 import type { UrbanBuildingAppearance } from './urbanBuildingStyle';
-import { footprintTerrain } from './city3d/terrainSeat';
+import { edgeDistance, farmPlatformSeat, footprintTerrain } from './city3d/terrainSeat';
 import { RecordingContext } from './gpu/recorder';
 
 const DWELLING = /house|dwell|cottage|hall|lodge|manor/;
@@ -112,7 +113,7 @@ function farmPiece(b: FarmBuilding, culture: string, tone: number): MassingPiece
   const rise = roof === 'flat' ? 0 : roof === 'dome' || roof === 'barrel' ? half : Math.min(7, Math.tan((pitchOf(cover, culture) * Math.PI) / 180) * half);
   // A pitched roof without a ridge line (a plan that is not a quad, a square hip) rises to its centre.
   const shown: MassingRoof = (roof === 'gable' || roof === 'barrel') && !line ? 'hip' : roof;
-  return { floors, eave_m: eave, rise_m: rise, roof: shown, ridges: line ? [[line[0].x, line[0].y, line[1].x, line[1].y]] : [], cover, wall, tone };
+  return { floors, eave_m: eave, rise_m: rise, roof: shown, ridges: line ? [[line[0].x, line[0].y, line[1].x, line[1].y]] : [], cover, wall, tone, ...(b.use === 'silo' ? { openings: 'none' } : {}) };
 }
 
 /** The farm buildings of the land use as placed buildings carrying their massing. `altitude` gives the ground
@@ -124,9 +125,10 @@ export function farmPlacedBuildings(farmsteads: readonly Farmstead[], altitude: 
       sample = altitude(f.pos.x, f.pos.y),
       ground = Number.isFinite(sample) ? sample : 0;
     const platform = raiseYard ? f.plots?.find(p => p.kind === 'platform' && p.poly.length >= 3) : undefined;
-    const platformGround = platform ? footprintTerrain([{ outer: platform.poly, holes: [] }], altitude) : undefined;
-    const platformBase = platformGround?.low ?? ground;
-    const platformTop = platform ? (platformGround?.high ?? ground) + (platform.heightM ?? 1.5) : undefined;
+    const platformGround = (platform && footprintTerrain([{ outer: platform.poly, holes: [] }], altitude)) ?? { low: ground, high: ground };
+    const platformTop = platform ? farmPlatformSeat(platformGround, platform.heightM ?? 1.5) : undefined;
+    const seatOnPlatform = (poly: Polygon): number | undefined =>
+      platformTop !== undefined && platform && poly.every(p => polygonContains(platform.poly, p) || edgeDistance(platform.poly, p.x, p.y) < 1e-6) ? platformTop : undefined;
     const parts: FarmBuilding[] = f.parts?.length ? f.parts : f.buildings.map(poly => ({ poly, use: 'house', arch: '', roof: 'gable' as const }));
     parts.forEach((b, bi) => {
       if (b.poly.length < 3) return;
@@ -135,6 +137,7 @@ export function farmPlacedBuildings(farmsteads: readonly Farmstead[], altitude: 
       // The engine's own massing of the building when it sends one piece the town painter can read (the same check
       // as for a town building: one piece per plan, eave height, roof kind); else the piece derived from the part.
       const sent = Array.isArray(b.massing) && readMassing({ massing: b.massing }, footprint) ? b.massing : undefined;
+      const seat = seatOnPlatform(b.poly);
       // The farm's culture goes with every building: its roof grain (tile variant, thatch, shingles) and its palette
       // are those of a village of that culture.
       // A silhouette record like a town building's (no volumes of its own): the 2D plan reads its massing, the 3D
@@ -149,7 +152,7 @@ export function farmPlacedBuildings(farmsteads: readonly Farmstead[], altitude: 
         variant_id: b.use,
         sitePart: { use: b.use, form: b.use, passage: b.passage },
         transform: { origin: { x: f.pos.x, y: f.pos.y }, orientation_deg: (Math.atan2(c.y - a.y, c.x - a.x) * 180) / Math.PI },
-        ground_z_m: platformTop ?? ground,
+        ground_z_m: seat ?? ground,
         footprint,
         roof_footprint: footprint,
         courtyards: [],
@@ -163,7 +166,7 @@ export function farmPlacedBuildings(farmsteads: readonly Farmstead[], altitude: 
         simplification: 'recipe_volumes',
         diagnostics: [],
         resolved: null,
-        programme: { massing: sent ?? [farmPiece(b, culture, tone)], ...(platform ? { fixedFarmSeat: true } : {}), ...(f.cultivation === 'fungal' ? { fungalFarm: true } : {}) },
+        programme: { massing: sent ?? [farmPiece(b, culture, tone)], ...(seat !== undefined ? { fixedFarmSeat: true } : {}), ...(f.cultivation === 'fungal' ? { fungalFarm: true } : {}) },
       } as unknown as PlacedBuilding);
     });
     const body = (id: string, use: string, poly: Polygon, piece: MassingPiece, seat?: number, form?: string): void => {
@@ -198,7 +201,7 @@ export function farmPlacedBuildings(farmsteads: readonly Farmstead[], altitude: 
     };
     const flat = (height: number, cover: string, wall: string, tint?: string): MassingPiece => ({ floors: 1, eave_m: height, rise_m: 0, roof: 'flat', ridges: [], cover, wall, tone: 0.5, tint });
     // Short pieces keep each run on its own terrain. Yard paths already have an opening at the gate.
-    const enclosure = (id: string, use: string, path: Polyline, closed: boolean, width: number, piece: MassingPiece, seat?: number, form?: string): void => {
+    const enclosure = (id: string, use: string, path: Polyline, closed: boolean, width: number, piece: MassingPiece, form?: string): void => {
       const h = width / 2;
       for (let k = 0; k < path.length - (closed ? 0 : 1); k++) {
         const a = path[k],
@@ -210,37 +213,34 @@ export function farmPlacedBuildings(farmsteads: readonly Farmstead[], altitude: 
           n = Math.ceil(length / 8);
         for (let j = 0; j < n; j++) {
           const s0 = (length * j) / n,
-            s1 = (length * (j + 1)) / n;
-          body(
-            `${id}:${k}:${j}`,
-            use,
-            [
+            s1 = (length * (j + 1)) / n,
+            poly = [
               { x: a.x + ux * s0 - uy * h, y: a.y + uy * s0 + ux * h },
               { x: a.x + ux * s1 - uy * h, y: a.y + uy * s1 + ux * h },
               { x: a.x + ux * s1 + uy * h, y: a.y + uy * s1 - ux * h },
               { x: a.x + ux * s0 + uy * h, y: a.y + uy * s0 - ux * h },
-            ],
-            piece,
-            seat,
-            form,
-          );
+            ];
+          body(`${id}:${k}:${j}`, use, poly, piece, seatOnPlatform(poly), form);
         }
       }
     };
-    if (platform && platformTop !== undefined) body('platform', 'platform', platform.poly, flat(platformTop - platformBase, 'earth', 'earth', FARM_PLATFORM_EARTH), platformBase);
+    if (platform && platformTop !== undefined) {
+      body('platform', 'platform', platform.poly, { ...flat(platformTop - platformGround.low, 'earth', 'earth', FARM_PLATFORM_EARTH), openings: 'none' }, platformGround.low);
+    }
     const kind = farmEnclosureKind(f);
     if (raiseYard && kind !== 'none' && f.walls?.length) {
       const look = FARM_ENCLOSURES[kind],
         piece = flat(look.height, look.cover, look.wall, look.color);
-      f.walls.forEach((path, i) => enclosure(`yard:${i}`, kind, path, false, look.width, piece, platformTop, kind === 'fence' ? 'farm-rail' : undefined));
+      f.walls.forEach((path, i) => enclosure(`yard:${i}`, kind, path, false, look.width, piece, kind === 'fence' ? 'farm-rail' : undefined));
     }
     // The lot's works stand as bodies too: rail fences round the pens and paddocks (pieces of at most 8 m, each on
     // its own ground), the threshing floor a low beaten-earth disc on a stone rim. Same records as the buildings.
     (f.plots ?? []).forEach((plot, pi) => {
       if (plot.poly.length < 3) return;
-      if (plot.kind === 'threshing-floor') body(`floor:${pi}`, plot.kind, plot.poly, flat(0.25, 'earth', 'stone'), platformTop);
-      if (plot.kind === 'pen' || plot.kind === 'paddock') enclosure(`fence:${pi}`, plot.kind, plot.poly, true, 0.24, { ...flat(1.1, 'shingle', 'wood'), tone: 0.4 }, plot.kind === 'pen' ? platformTop : undefined, 'farm-rail');
+      if (plot.kind === 'threshing-floor') body(`floor:${pi}`, plot.kind, plot.poly, flat(0.25, 'earth', 'stone'), seatOnPlatform(plot.poly));
+      if (plot.kind === 'pen' || plot.kind === 'paddock') enclosure(`fence:${pi}`, plot.kind, plot.poly, true, 0.24, { ...flat(1.1, 'shingle', 'wood'), tone: 0.4 }, 'farm-rail');
     });
+    // Farm trees are not building bodies: the 3D tree layer draws real trees (a domed body read as a silo or shed).
   });
   return out;
 }
@@ -466,6 +466,13 @@ const unit = (a: number, b: number, salt: number): number => {
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
   return (((h ^ (h >>> 13)) >>> 8) & 0xffff) / 0xffff;
 };
+function farmTree(point: Vec2, farm: number, tree: number): Vec2 & { radius: number } {
+  return {
+    x: point.x + 1.2 * (unit(farm, tree, 2) - 0.5),
+    y: point.y + 1.2 * (unit(farm, tree, 3) - 0.5),
+    radius: 1.7 + 1.2 * unit(farm, tree, 1),
+  };
+}
 const centreOf = (p: Polygon): { x: number; y: number } => ({ x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length });
 const ringTo = (path: Path2D, p: Polygon, k = 1): void => {
   if (p.length < 3) return;
@@ -578,9 +585,7 @@ function lotPaths(f: Farmstead, fi: number, Path: new () => Path2D): LotPaths {
   });
   (f.trees ?? []).forEach((t, ti) => {
     // Neither a grid nor one size: each tree stands a little off its mark.
-    const r = 1.7 + 1.2 * unit(fi, ti, 1),
-      x = t.x + 1.2 * (unit(fi, ti, 2) - 0.5),
-      y = t.y + 1.2 * (unit(fi, ti, 3) - 0.5);
+    const { x, y, radius: r } = farmTree(t, fi, ti);
     const disc = (path: Path2D, cx: number, cy: number, radius: number): void => {
       path.moveTo(cx + radius, cy);
       path.arc(cx, cy, radius, 0, Math.PI * 2);

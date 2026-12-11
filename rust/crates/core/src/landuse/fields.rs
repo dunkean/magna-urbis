@@ -900,44 +900,46 @@ pub fn prune(net: &mut Net, connectors: &[(Polygon, f64)], tol: f64) -> (usize, 
     }
     (dropped, demoted)
 }
-pub fn connect(
-    net: &mut Net,
-    connectors: &[(Polygon, f64)],
+/// The connector segments by grid cell, for `link`.
+struct Connectors {
+    cell: f64,
     reach: f64,
-    clear: impl Fn(Point, Point) -> bool,
-) -> usize {
-    let cell = reach.max(64.0);
-    let mut grid = super::hash::HashMap::<(i32, i32), Vec<usize>>::default();
-    let mut segments = vec![];
-    for (path, _) in connectors {
-        for ab in path.windows(2) {
-            let id = segments.len();
-            segments.push((ab[0], ab[1]));
-            let b = bbox(ab);
-            for y in (b.y0 / cell).floor() as i32..=(b.y1 / cell).floor() as i32 {
-                for x in (b.x0 / cell).floor() as i32..=(b.x1 / cell).floor() as i32 {
-                    grid.entry((x, y)).or_default().push(id);
+    grid: super::hash::HashMap<(i32, i32), Vec<usize>>,
+    segments: Vec<(Point, Point)>,
+}
+impl Connectors {
+    fn new(connectors: &[(Polygon, f64)], reach: f64) -> Self {
+        let cell = reach.max(64.0);
+        let mut grid = super::hash::HashMap::<(i32, i32), Vec<usize>>::default();
+        let mut segments = vec![];
+        for (path, _) in connectors {
+            for ab in path.windows(2) {
+                let id = segments.len();
+                segments.push((ab[0], ab[1]));
+                let b = bbox(ab);
+                for y in (b.y0 / cell).floor() as i32..=(b.y1 / cell).floor() as i32 {
+                    for x in (b.x0 / cell).floor() as i32..=(b.x1 / cell).floor() as i32 {
+                        grid.entry((x, y)).or_default().push(id);
+                    }
                 }
             }
         }
+        Self { cell, reach, grid, segments }
     }
-    let mut links = 0;
-    for way in &mut net.ways {
-        if way.is_empty() {
-            continue;
-        }
+    /// The nearest clear link of one way's ends: which end, and the point on a connector.
+    fn link(&self, way: &[Point], clear: &impl Fn(Point, Point) -> bool) -> Option<(bool, Point)> {
+        let (&first, &last) = (way.first()?, way.last()?);
+        let (cell, reach) = (self.cell, self.reach);
         let mut candidates = vec![];
-        for (end, p) in [(true, way[0]), (false, *way.last().unwrap())] {
+        for (end, p) in [(true, first), (false, last)] {
             let mut seen = super::hash::HashSet::default();
             for y in ((p.y - reach) / cell).floor() as i32..=((p.y + reach) / cell).floor() as i32 {
-                for x in
-                    ((p.x - reach) / cell).floor() as i32..=((p.x + reach) / cell).floor() as i32
-                {
-                    for &id in grid.get(&(x, y)).into_iter().flatten() {
+                for x in ((p.x - reach) / cell).floor() as i32..=((p.x + reach) / cell).floor() as i32 {
+                    for &id in self.grid.get(&(x, y)).into_iter().flatten() {
                         if !seen.insert(id) {
                             continue;
                         }
-                        let (a, b) = segments[id];
+                        let (a, b) = self.segments[id];
                         let q = nearest(p, a, b);
                         let d = dist(p, q);
                         if d > 0.01 && d <= reach {
@@ -948,7 +950,13 @@ pub fn connect(
             }
         }
         candidates.sort_by(|a, b| a.3.total_cmp(&b.3));
-        if let Some((end, _, q, _)) = candidates.into_iter().find(|(_, p, q, _)| clear(*p, *q)) {
+        candidates.into_iter().find(|(_, p, q, _)| clear(*p, *q)).map(|(end, _, q, _)| (end, q))
+    }
+}
+fn attach(net: &mut Net, picks: Vec<Option<(bool, Point)>>) -> usize {
+    let mut links = 0;
+    for (way, pick) in net.ways.iter_mut().zip(picks) {
+        if let Some((end, q)) = pick {
             if end {
                 way.insert(0, q);
             } else {
@@ -958,6 +966,18 @@ pub fn connect(
         }
     }
     links
+}
+pub fn connect(net: &mut Net, connectors: &[(Polygon, f64)], reach: f64, clear: impl Fn(Point, Point) -> bool) -> usize {
+    let c = Connectors::new(connectors, reach);
+    let picks = net.ways.iter().map(|way| c.link(way, &clear)).collect();
+    attach(net, picks)
+}
+/// `connect` with a thread-safe test: each way looks for its own link among the fixed connectors, in parallel, and the
+/// links are applied in order (the same result).
+pub fn connect_parallel(net: &mut Net, connectors: &[(Polygon, f64)], reach: f64, clear: impl Fn(Point, Point) -> bool + Sync + Send) -> usize {
+    let c = Connectors::new(connectors, reach);
+    let picks = super::par::map(&net.ways, |way| c.link(way, &clear));
+    attach(net, picks)
 }
 
 #[cfg(test)]

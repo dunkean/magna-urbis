@@ -1,9 +1,9 @@
-import type { Layout, Partition } from '../../../rust/bridge/urban';
-import type { LayoutConfig, QuarterOverride, UrbanEdits } from '../../../rust/bridge/urbanConfig';
+import type { Block, Layout, Partition, PreparedBlocks } from '../../../rust/bridge/urban';
+import type { BlockOverride, LayoutConfig, QuarterOverride, UrbanEdits } from '../../../rust/bridge/urbanConfig';
 import type { PlacementBatchSettings } from '../../../rust/bridge/urbanArchitecture';
 import type { UrbanSiteVisual } from '../ui/urbanSiteStore';
 import { quarterEditKey } from '../../../rust/bridge/urbanQuarterEdits';
-import { BLOCK_POSITION_KEY, blockEditId, blockPositions, inputBlocks } from '../../../rust/bridge/urbanBlockEdits';
+import { blockEditId, blockPositionKey, blockPositions, inputBlocks } from '../../../rust/bridge/urbanBlockEdits';
 import { isMassingEdit, type HouseEditConfig } from '../../../rust/bridge/urbanHouseEdits';
 import type { V2Settings } from './contracts';
 
@@ -96,16 +96,30 @@ export function unionBlocks(...sets: (TownBlocks | undefined)[]): TownBlocks | u
   return blocks;
 }
 
-/** Blocks whose lots depend on the parcel/block overrides that changed between two runtime configurations
- * (`runtimeBlockEdits` keys). Undefined when an edit reshapes the block list (shape, parts, deletion of a block)
- * or names a lot the retained cadastre does not hold: the whole cadastre is then recut. Fence kinds are drawn
- * on the retained yards and never reach the engine. */
+type BlockEdits = Record<string, BlockOverride>;
+/** The settings of a block edit, without its structural fields (outline, split, deletion). */
+const blockSettings = ({ shape: _shape, parts: _parts, deleted: _deleted, deletedParts: _deletedParts, ...settings }: BlockOverride): BlockOverride => settings;
+const settingsOnly = (edits: BlockEdits | undefined): BlockEdits | undefined =>
+  edits && Object.fromEntries(Object.entries(edits).flatMap(([id, edit]) => (Object.keys(blockSettings(edit)).length ? [[id, blockSettings(edit)]] : [])));
+/** The structural fields of runtime block edits (Rust `blocks::structural`), by key. */
+export function structuralBlockEdits(edits: BlockEdits | undefined): BlockEdits {
+  return Object.fromEntries(
+    Object.entries(edits ?? {}).flatMap(([id, { shape, parts, deleted, deletedParts }]) => {
+      const own: BlockOverride = { ...(shape ? { shape } : {}), ...(parts ? { parts } : {}), ...(deleted ? { deleted } : {}), ...(deletedParts?.length ? { deletedParts } : {}) };
+      return Object.keys(own).length ? [[id, own]] : [];
+    }),
+  );
+}
+
+/** Blocks whose lots depend on the parcel/block override settings that changed between two runtime configurations
+ * (`runtimeBlockEdits` keys). Structural block edits (outline, split, deletion) are scoped by the blocks they reshape
+ * (`preparationInput`, `changedBlocks`). Undefined when a setting addresses a split part or a lot the retained cadastre
+ * does not hold: the whole cadastre is then recut. Fence kinds are drawn on the retained yards and never reach the engine. */
 export function parcelEditBlocks(layouts: readonly Layout[], partitions: readonly Partition[], before: UrbanEdits | undefined, after: UrbanEdits | undefined): TownBlocks | undefined {
   const blocks: TownBlocks = new Map(),
     layout = layouts[0];
-  for (const id of changedKeys(before?.blocks, after?.blocks)) {
-    const edits = [before?.blocks?.[id], after?.blocks?.[id]];
-    if (!layout || !/^\d+$/.test(id) || edits.some(edit => edit && (edit.shape || edit.parts || edit.deleted !== undefined || edit.deletedParts?.length))) return;
+  for (const id of changedKeys(settingsOnly(before?.blocks), settingsOnly(after?.blocks))) {
+    if (!layout || !/^\d+$/.test(id)) return;
     add(blocks, layout.key, Number(id));
   }
   const unfenced = (edits: UrbanEdits['parcels']): Record<string, unknown> | undefined => edits && Object.fromEntries(Object.entries(edits).map(([id, { enclosure: _enclosure, ...edit }]) => [id, edit]));
@@ -117,6 +131,66 @@ export function parcelEditBlocks(layouts: readonly Layout[], partitions: readonl
   }
   return blocks;
 }
+
+type Box = [number, number, number, number];
+const boxOf = (shapes: readonly ({ outer: { x: number; y: number }[] } | undefined)[]): Box =>
+  shapes.reduce<Box>((b, s) => (s ? s.outer.reduce<Box>((c, p) => [Math.min(c[0], p.x), Math.min(c[1], p.y), Math.max(c[2], p.x), Math.max(c[3], p.y)], b) : b), [Infinity, Infinity, -Infinity, -Infinity]);
+/** Margin (m) around a structural edit within which blocks stay in its preparation: wider than the obstacle reach of
+ * Rust `blocks::obstacles` (2 m). */
+const PREPARATION_REACH = 5;
+export type Preparation = { layout: Layout; restored: Block[] };
+/** Input of a preparation-only parcel cut of one layout for its structural block edits (`edits`, runtime keys, before
+ * and after): the layout restored to its input blocks, every block out of reach of the edits marked deleted so it holds
+ * no lot (Rust `blocks::prepare` clips an edit only against the blocks around it), without quarter-edit baseline.
+ * Undefined when an edit names no input block. */
+export function preparationInput(layout: Layout, edits: readonly (BlockEdits | undefined)[]): Preparation | undefined {
+  if (!layout.config) return;
+  const restored = inputBlocks(layout),
+    reach: Box[] = [];
+  for (const set of edits)
+    for (const [id, edit] of Object.entries(structuralBlockEdits(set))) {
+      const source = restored[Number(id.split('/')[0])];
+      if (!source) return;
+      reach.push(boxOf([source.shape, edit.shape, ...(edit.parts ?? [])]));
+    }
+  const pad = PREPARATION_REACH,
+    keep = new Set<number>();
+  restored.forEach((block, i) => {
+    const [x0, y0, x1, y1] = boxOf([block.shape]);
+    if (reach.some(r => x0 <= r[2] + pad && r[0] <= x1 + pad && y0 <= r[3] + pad && r[1] <= y1 + pad)) keep.add(i);
+  });
+  const { blockEdits: _marker, ...config } = layout.config;
+  const structure = layout.structure && { ...layout.structure, quarterBaseline: undefined };
+  return { restored, layout: { ...layout, config, structure, blocks: restored.map((block, i) => (keep.has(i) ? block : { ...block, kind: 'deleted' })) } };
+}
+const sameBlock = (a: Block, b: Block | undefined): boolean => !!b && a.kind === b.kind && a.quarter === b.quarter && stable(a.shape) === stable(b.shape);
+/** Rust `blocks::signature` of a prepared block list. */
+export function blockSignature(blocks: readonly Pick<Block, 'kind' | 'quarter'>[]): string {
+  let hash = 0xcbf29ce484222325n;
+  for (const byte of new TextEncoder().encode(blocks.map(b => `${b.kind}|${b.quarter};`).join(''))) hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
+  return `${blocks.length}:${hash.toString(16).padStart(16, '0')}`;
+}
+/** The whole layout prepared with the blocks of a preparation cut: only the blocks its edits produced (`origins`) are
+ * taken from the cut, every other block is the input one; an unchanged block keeps its object; the marker is signed for
+ * the whole block list. */
+export function preparedLayout(layout: Layout, preparation: Preparation, prepared: PreparedBlocks | undefined): Layout {
+  const blocks = [...preparation.restored];
+  for (const { block } of prepared?.edits?.origins ?? []) blocks[block] = prepared!.blocks[block];
+  const kept = blocks.map((block, i) => (sameBlock(block, layout.blocks[i]) ? layout.blocks[i] : block));
+  const { blockEdits: _marker, ...config } = layout.config!;
+  return { ...layout, blocks: kept, config: prepared?.edits ? { ...config, blockEdits: { ...prepared.edits, signature: blockSignature(kept) } } : config };
+}
+/** Blocks (by index of either list) that differ between two plans of the same layouts. */
+export function changedBlocks(before: readonly Layout[], after: readonly Layout[]): TownBlocks {
+  const blocks: TownBlocks = new Map();
+  after.forEach((layout, l) => {
+    const old = before[l]?.blocks ?? [];
+    for (let i = 0; i < Math.max(old.length, layout.blocks.length); i++) if (old[i] !== layout.blocks[i]) add(blocks, layout.key, i);
+  });
+  return blocks;
+}
+/** The prepared blocks a partition of `layout` carries (`Partition.prepared`). */
+export const preparedOf = (layout: Layout): PreparedBlocks | undefined => (layout.config?.blockEdits ? { blocks: layout.blocks, edits: layout.config.blockEdits } : undefined);
 
 /** Blocks whose building sites read an architecture scope that changed between two profiles (quarter, block, lot,
  * building cultures and massing edits). Undefined when anything else in the profile changed: every site reads it. */
@@ -294,8 +368,8 @@ export function mergeSites<T extends { id: string; parcel_id: string }>(old: rea
 }
 
 /** Settings of a scoped block regeneration: the town's lot edits restricted to the lots of these blocks (the others
- * are not in the sub-layout), and block edits saved by position (`block:<quarter>.<rank>`) named by geometry, since
- * ranks change in the sub-layout. */
+ * are not in the sub-layout), and the settings of the block edits (structural fields dropped: the sub-layout holds the
+ * prepared blocks) named by the geometry of their prepared block, a part inheriting its source block's settings. */
 export function scopedBlockSettings(settings: V2Settings, key: string, partitions: readonly Partition[], blocks: TownBlocks, layouts: readonly Layout[]): V2Settings {
   const local = settings.urban?.local?.[key],
     overrides = local?.parcels?.overrides;
@@ -306,13 +380,28 @@ export function scopedBlockSettings(settings: V2Settings, key: string, partition
     const owner = ownerOf(owners, id);
     return !!owner && !!blocks.get(owner[0])?.has(owner[1]);
   };
-  const positions = layout ? blockPositions(layout) : [];
-  const named = (id: string): string => {
-    const match = BLOCK_POSITION_KEY.exec(id),
-      index = match ? positions.findIndex(([quarter, rank]) => quarter === Number(match[1]) && rank === Number(match[2])) : -1;
-    return index < 0 || !layout ? id : blockEditId(layout, inputBlocks(layout)[index].shape);
-  };
   const parcels = overrides.parcels && Object.fromEntries(Object.entries(overrides.parcels).filter(([id]) => owned(id)));
-  const blockEdits = overrides.blocks && Object.fromEntries(Object.entries(overrides.blocks).map(([id, edit]) => [named(id), edit]));
+  let blockEdits: BlockEdits | undefined;
+  if (overrides.blocks && layout) {
+    const sources = new Map(inputBlocks(layout).map((block, i) => [blockEditId(layout, block.shape), i]));
+    blockPositions(layout).forEach(([quarter, rank], i) => sources.set(blockPositionKey(quarter, rank), i));
+    // Settings by [source block, part].
+    const own = new Map<string, BlockOverride>();
+    for (const [id, edit] of Object.entries(overrides.blocks)) {
+      const slash = id.indexOf('/', 'block:'.length),
+        source = sources.get(slash < 0 ? id : id.slice(0, slash));
+      if (source !== undefined) own.set(`${source}/${slash < 0 ? 0 : Number(id.slice(slash + 1))}`, blockSettings(edit));
+    }
+    const marker = layout.config?.blockEdits,
+      origins = new Map(marker?.origins.map(origin => [origin.block, origin]));
+    blockEdits = Object.fromEntries(
+      layout.blocks.flatMap((block, i) => {
+        const { source, part } = origins.get(i) ?? { source: i, part: 0 };
+        if (source >= (marker?.count ?? layout.blocks.length)) return [];
+        const edit = { ...(part ? own.get(`${source}/0`) : {}), ...own.get(`${source}/${part}`) };
+        return Object.keys(edit).length ? [[blockEditId(layout, block.shape), edit]] : [];
+      }),
+    );
+  }
   return { ...settings, urban: { ...settings.urban, local: { ...settings.urban.local, [key]: { ...local, parcels: { ...local.parcels, overrides: { ...overrides, ...(parcels ? { parcels } : {}), ...(blockEdits ? { blocks: blockEdits } : {}) } } } } } };
 }

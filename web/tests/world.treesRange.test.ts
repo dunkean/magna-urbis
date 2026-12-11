@@ -48,6 +48,10 @@ describe('world tree range', () => {
       layer.draw(warm);
       expect(centre()).toBe(true);
       expect(layer.coverage.covers(1200, 1200, 1800, 1201)).toBe(false);
+      // Reaching past the trees' range, it is covered in part: the terrain cuts it at that radius.
+      expect(layer.coverage.coversPart!(1200, 1200, 1800, 1201)).toBe(true);
+      expect(layer.coverage.coversPart!(1199, 1199, 1201, 1201)).toBe(false);
+      expect(layer.coverage.reach!()).toBe(400);
       let highTriangles = 0;
       for (const tier of ['crafted', 'v2', 'flat', 'minimal'] as const) {
         detail = tier;

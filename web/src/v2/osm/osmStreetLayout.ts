@@ -64,6 +64,8 @@ export function osmStreetLayout(world: World, source: Layout, boundary?: Shape[]
     indexShape(exclusions, { outer: ribbon(path, wall.thickness + 1), holes: [] });
   }
   for (const outer of world.urban?.squares ?? []) indexShape(exclusions, { outer, holes: [] });
+  // Imported buildings stay as surveyed: the generated lots only fill the gaps between them.
+  for (const building of world.urban?.buildings ?? []) indexShape(exclusions, { outer: building.poly, holes: [] });
   for (const land of world.landuse?.areas ?? []) {
     if (['forest', 'marsh', 'commons', 'garden'].includes(land.kind)) indexShape(exclusions, { outer: land.poly, holes: land.holes ?? [] });
   }

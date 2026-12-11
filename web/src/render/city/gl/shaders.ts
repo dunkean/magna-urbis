@@ -248,6 +248,11 @@ void main() {
   }
   float len = length(d);
   vec2 dir = len > 1e-6 ? d / len : vec2(1.0, 0.0), n = vec2(-dir.y, dir.x);
+  // The detailed asphalt ribbon meets its outer bevels at butt ends. At thinner display
+  // scales a widened stroke still owns its join, because the bevel is in physical metres.
+  bool bevel = natural && (meta & 4096u) != 0u && uStreetDetail == 1 && uPass == 1 && floorWidth <= min(aShape.x, endWidth)
+    && (!regional || uTownStreet == 4 || max(aShape.x, endWidth) <= (rank <= 1 ? uRegional.z : uRegional.w));
+  if (bevel) meta |= 96u;
   float pad = hw + uDevPx;
   float s0 = (meta & 32u) != 0u ? -uDevPx : -pad, s1 = (meta & 64u) != 0u ? len + uDevPx : len + pad;
   float s = mix(s0, s1, float(gl_VertexID & 1)), t = mix(-pad, pad, float(gl_VertexID >> 1));

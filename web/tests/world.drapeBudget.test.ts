@@ -664,6 +664,64 @@ it('draws the configured mesh relief and casts shadows at the natural terrain sc
   draped.dispose();
 });
 
+it('drapes the whole map at maximum dezoom with the tiles its density needs, not the tier of its squares', () => {
+  const { gl } = drapeGl();
+  const finest = Math.ceil(Math.log2((MAX_SCALE * 2) / (TILE / MAP)) - 1e-9);
+  const asked: { square: number; wanted: number }[] = [];
+  const tiles: DrapeTiles = {
+    tilePixels: TILE,
+    mapSize: () => MAP,
+    finestTier: () => finest,
+    revision: () => 0,
+    begin() {},
+    resolve: (square, _ix, _iy, wanted, _priority, tile) => {
+      asked.push({ square, wanted });
+      Object.assign(tile, { page: 0, layer: 0, u0: 0, v0: 0, span: 1 });
+      return true;
+    },
+    pageCount: () => 1,
+    page: () => ({}),
+  };
+  const draped = new DrapedGround(gl, tiles);
+  // 2560 x 1440 at DPR 2, zoomed out to the limit (view.ts clampView), at 45 degrees: the walk draws 16 squares of tier 2.
+  const { frame } = requests({ cx: MAP / 2, cy: MAP / 2, scale: (0.8 * (1440 - 24)) / MAP, pitch: Math.PI / 4, yaw: 0.4 }, 2560, 1440, 2, 'full');
+  expect(draped.prepare(undefined)).toBe(true);
+  draped.draw(frame, undefined, [1, 1, 1]);
+  expect(asked.every(({ square, wanted }) => wanted <= square)).toBe(true);
+  // Their nearest quadrants need tier 3: drawn split with their own tiles rather than a tier-2 tile magnified twice.
+  expect(Math.max(...asked.map(({ wanted }) => wanted))).toBe(3);
+  expect(draped.stats.patches).toBeGreaterThan(16);
+  draped.dispose();
+});
+
+it('draws a square the standing trees cover in part twice, crowned beyond their reach and crown-free within', () => {
+  const { gl } = drapeGl();
+  let bareLayer = -1;
+  const tiles: DrapeTiles = {
+    tilePixels: TILE,
+    mapSize: () => MAP,
+    finestTier: () => 0,
+    revision: () => bareLayer,
+    begin() {},
+    resolve: (_tier, _ix, _iy, _wanted, _priority, tile) => {
+      Object.assign(tile, { page: 0, layer: 0, u0: 0, v0: 0, span: 1, bareLayer, barePage: 0 });
+      return true;
+    },
+    pageCount: () => 1,
+    page: () => ({}),
+    crownReach: () => 400,
+  };
+  const draped = new DrapedGround(gl, tiles);
+  const { frame } = requests(center, 1600, 1000, 1, 'full');
+  expect(draped.prepare(undefined)).toBe(true);
+  draped.draw(frame, undefined, [1, 1, 1]);
+  const whole = draped.stats.patches;
+  bareLayer = 3;
+  draped.draw(frame, undefined, [1, 1, 1]);
+  expect(draped.stats.patches).toBe(2 * whole);
+  draped.dispose();
+});
+
 it('keeps the terrain instance buffer when a tile revision leaves the selection unchanged', () => {
   const { gl } = drapeGl();
   let version = 0,

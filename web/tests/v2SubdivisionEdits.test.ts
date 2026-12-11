@@ -14,8 +14,31 @@ import { parseProject, serializeProject } from '../src/v2/project';
 import { presetComposition } from '../src/render/composition';
 import { blockEditId, runtimeBlockEdits } from '../../rust/bridge/urbanBlockEdits';
 import { resolveRustUrbanControls } from '../src/v2/rustUrban';
+import { blockSignature, preparationInput, preparedLayout, scopedBlockSettings } from '../src/v2/urbanEditScope';
 
 describe('subdivision architecture inheritance and variations', () => {
+  it('prepares only the reshaped block and scopes its settings by the prepared geometry', () => {
+    const square = (x: number, w = 10) => ({ outer: [{ x, y: 0 }, { x: x + w, y: 0 }, { x: x + w, y: 20 }, { x, y: 20 }], holes: [] });
+    const blocks = [0, 12, 100].map(x => ({ shape: square(x), quarter: 0, kind: 'block', zone: 'core', axis: { x: 1, y: 0 } }));
+    const layout = { key: 'town', quarters: [], streets: [], config: {}, structure: { quarterBaseline: {} }, blocks } as never as import('../../rust/bridge/urban').Layout;
+    const id = blockEditId(layout, blocks[1].shape);
+    const edits = { '1': { shape: square(12, 6) } };
+    const preparation = preparationInput(layout, [undefined, edits])!;
+    // The far block holds no lot in the preparation cut, its neighbours stay obstacles; no quarter-edit baseline is cut.
+    expect(preparation.layout.blocks.map(b => b.kind)).toEqual(['block', 'block', 'deleted']);
+    expect(preparation.layout.structure?.quarterBaseline).toBeUndefined();
+    const reshaped = { ...blocks[1], shape: square(12, 6) };
+    const cut = { blocks: [{ ...blocks[0], shape: square(0.001) }, reshaped, { ...blocks[2], kind: 'deleted' }], edits: { count: 3, signature: 'trimmed', originals: [{ index: 1, block: blocks[1] }], origins: [{ block: 1, source: 1, part: 0, deleted: false }] } };
+    const prepared = preparedLayout(layout, preparation, cut);
+    expect(prepared.blocks[0]).toBe(blocks[0]);
+    expect(prepared.blocks[2]).toBe(blocks[2]);
+    expect(prepared.blocks[1].shape).toEqual(square(12, 6));
+    expect(prepared.config!.blockEdits!.signature).toBe(blockSignature(prepared.blocks));
+    expect(blockSignature([])).toBe('0:cbf29ce484222325');
+    const settings = { ...defaultSettings(), urban: { local: { town: { parcels: { overrides: { blocks: { [id]: { shape: square(12, 6), density: 2 } } } } } } } } as never as V2Settings;
+    const scoped = scopedBlockSettings(settings, 'town', [], new Map([['town', new Set([1])]]), [prepared]).urban!.local!.town.parcels!.overrides!.blocks!;
+    expect(scoped).toEqual({ [blockEditId(prepared, prepared.blocks[1].shape)]: { density: 2 } });
+  });
   it('keeps a saved block edit attached to its geometry when another quarter changes block indices', () => {
     const shape = (x: number) => ({
       outer: [

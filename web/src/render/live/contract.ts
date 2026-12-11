@@ -341,6 +341,11 @@ export interface CoverageQuery {
   /** Where `covers` will answer true once the layer's content now fading in stands whole: what a consumer prepares ahead
    * (the ground bakes those crown-free tiles without showing them), so the handover lands in a single frame. */
   soon?(minX: number, minY: number, maxX: number, maxY: number): boolean;
+  /** Where `covers` is false only because part of the area lies beyond the layer's reach (`reach`): within it, the layer
+   * covers. The consumer cuts the area at that radius itself, so the answer does not depend on how it divides the map. */
+  coversPart?(minX: number, minY: number, maxX: number, maxY: number): boolean;
+  /** Radius (m) around the camera target and the ground under the eye within which the layer covers (0: nowhere). */
+  reach?(): number;
 }
 
 export interface LiveGroundOptions {

@@ -196,16 +196,13 @@ export class DrapedGround {
     this.crownsBefore = previousCrowns;
     currentCrowns.clear();
     const squareCrowns = (t: DrapeTile, ink: DrapeTile | undefined) => Number(!!t.crownFree) | ((ink?.coverage ?? 0) & CROWN_COVERAGE);
-    const add = (tier: number, x: number, y: number, wanted: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean): void => {
+    const put = (tier: number, x: number, y: number, page: number, layer: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean, cut: number): void => {
       const o = count * SQUARE_FLOATS,
-        finer = 2 ** (tier - 1),
-        span = 2 ** (wanted - tier);
-      if (t.span < span) otherTier++;
-      if (ink && ink.span < span) drapeOtherTier++;
+        finer = 2 ** (tier - 1);
       found[o] = x * LATTICE - anchorX * finer;
       found[o + 1] = y * LATTICE - anchorY * finer;
       found[o + 2] = coarsest / finer;
-      found[o + 3] = t.layer;
+      found[o + 3] = layer;
       found[o + 4] = t.u0;
       found[o + 5] = t.v0;
       found[o + 6] = t.span;
@@ -214,18 +211,30 @@ export class DrapedGround {
       found[o + 9] = ink?.span ?? 0;
       found[o + 10] = ink?.layer ?? -1;
       found[o + 11] = Number(split);
+      found[o + 12] = cut;
       const inkPage = ink?.page ?? 0,
-        pages = t.page + MAX_PAGES * inkPage;
+        pages = page + MAX_PAGES * inkPage;
       let batch = this.batches.get(pages);
       if (batch === undefined) {
         batch = this.batches.size;
         this.batches.set(pages, batch);
-        this.ranges[4 * batch] = t.page;
+        this.ranges[4 * batch] = page;
         this.ranges[4 * batch + 1] = inkPage;
         this.ranges[4 * batch + 3] = 0;
       }
       this.ranges[4 * batch + 3]++;
       pageOf[count++] = batch;
+    };
+    /** `after`: instances still to come at the least, kept room for. */
+    const add = (tier: number, x: number, y: number, wanted: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean, after: number): void => {
+      const span = 2 ** (wanted - tier);
+      if (t.span < span) otherTier++;
+      if (ink && ink.span < span) drapeOtherTier++;
+      // A square the standing trees cover in part (DrapeTile.bareLayer): the crowned tile beyond their reach, its
+      // crown-free twin within, each instance discarding the other's pixels (terrainShader.ts).
+      const cut = (t.bareLayer ?? -1) >= 0 && count + 2 + after <= MAX_PATCHES;
+      put(tier, x, y, t.page, t.layer, t, ink, split, cut ? -1 : 0);
+      if (cut) put(tier, x, y, t.barePage ?? 0, t.bareLayer!, t, ink, split, 1);
       const key = tileKey(tier, x, y);
       current.set(key, wanted);
       currentCrowns.set(key, squareCrowns(t, ink));
@@ -260,8 +269,30 @@ export class DrapedGround {
           childTiers = Math.max(childTiers, previous.get(child) ?? -1);
           childCrowns |= previousCrowns.get(child) ?? 0;
         }
-      const old = previous.get(key) ?? (childTiers >= 0 ? Math.min(childTiers, tier) : (previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1));
-      const wanted = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier, finest, old);
+      const old = previous.get(key) ?? (childTiers >= 0 ? Math.min(childTiers, tier + 1) : (previous.get(tileKey(tier - 1, ix >> 1, iy >> 1)) ?? -1));
+      // A square holds one tile of its own tier, but the walk sizes squares by distance, not by texel density: at a high
+      // focal (DPR 2, large screens) and on the whole map at maximum dezoom, every square wanted one tier more and showed
+      // its tile magnified up to twice. Such a square draws its quadrants with their own tiles on its geometry.
+      const needed = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier + 1, finest, old);
+      if (needed > tier && count + list.count - i + 3 <= MAX_PATCHES) {
+        let resolved = true;
+        for (let q = 0; q < 4; q++) {
+          const part = quadrants[q],
+            x = 2 * ix + (q & 1),
+            y = 2 * iy + (q >> 1);
+          part.tier = needed;
+          resolved = tiles.resolve(tier + 1, x, y, needed, priority, part.tile) && part.tile.page < MAX_PAGES && resolved;
+          part.ink = !!drape?.resolve(tier + 1, x, y, needed, priority, part.drape, !!frame.moving);
+        }
+        if (resolved) {
+          for (let q = 0; q < 4; q++) {
+            const part = quadrants[q];
+            add(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1), needed, part.tile, part.ink ? part.drape : undefined, true, list.count - i + 2 - q);
+          }
+          continue;
+        }
+      }
+      const wanted = Math.min(needed, tier);
       const shown = wanted === 0 && tier > 0 && finest > 0 && camera.focal / depth > MATERIAL_ROOT_PIXELS / mapSize ? 1 : wanted;
       if (!tiles.resolve(tier, ix, iy, shown, priority, tile) || tile.page >= MAX_PAGES) continue;
       const ink = drape?.resolve(tier, ix, iy, shown, priority, drapeTile, !!frame.moving) ? drapeTile : undefined;
@@ -288,12 +319,12 @@ export class DrapedGround {
         if (improved) {
           for (let q = 0; q < 4; q++) {
             const part = quadrants[q];
-            add(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1), part.tier, part.tile, part.ink ? part.drape : undefined, true);
+            add(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1), part.tier, part.tile, part.ink ? part.drape : undefined, true, list.count - i + 2 - q);
           }
           continue;
         }
       }
-      add(tier, ix, iy, shown, tile, ink, false);
+      add(tier, ix, iy, shown, tile, ink, false, list.count - i - 1);
     }
     this.stats.otherTier = otherTier;
     this.stats.drapeOtherTier = drapeOtherTier;
@@ -375,6 +406,7 @@ export class DrapedGround {
       gl.uniform4f(u.uSurveyInk, ...survey.rgba);
     } else gl.uniform3f(u.uSurveyContour, 0, 0, 0);
     gl.uniform1i(u.uCanopyOverDrape, Number(canopyOverDrape));
+    gl.uniform1f(u.uCrownReach, this.tiles.crownReach?.() ?? 0);
     gl.uniform1i(u.uShape, SHAPE_UNIT);
     gl.uniform1i(u.uShapeIndex, SHAPE_UNIT + 1);
     gl.uniform1i(u.uShapeSide, this.shape.side);

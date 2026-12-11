@@ -8,8 +8,8 @@ import { terrainFragment, TERRAIN_VS } from './terrainShader';
 import { noteMaterialLightLink, materialLightUniforms } from '../live/materialLight';
 import { startVolumeProgram, uniformsOf, volumeProgramLinked } from './volumes';
 
-/** Floats of an instance: aSquare (4), aTile (3), aDrape (4), aSplit (1). */
-export const SQUARE_FLOATS = 12;
+/** Floats of an instance: aSquare (4), aTile (3), aDrape (4), aSplit (2: split, crown cut). */
+export const SQUARE_FLOATS = 13;
 const INDICES = LATTICE * LATTICE * 6;
 export const SQUARE_TRIANGLES = LATTICE * LATTICE * 2;
 
@@ -27,6 +27,7 @@ const UNIFORMS = [
   'uSurveyContour',
   'uSurveyInk',
   'uCanopyOverDrape',
+  'uCrownReach',
   'uShape',
   'uShapeIndex',
   'uShapeSide',
@@ -142,7 +143,7 @@ export class TerrainMesh {
     gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, first * stride);
     gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, first * stride + 16);
     gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, first * stride + 28);
-    gl.vertexAttribPointer(4, 1, gl.FLOAT, false, stride, first * stride + 44);
+    gl.vertexAttribPointer(4, 2, gl.FLOAT, false, stride, first * stride + 44);
     gl.drawElementsInstanced(gl.TRIANGLES, INDICES, gl.UNSIGNED_SHORT, 0, count);
   }
   unbind(): void {

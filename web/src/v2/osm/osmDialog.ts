@@ -27,7 +27,7 @@ const messages = {
   Buildings: 'Bâtiments',
   'Import OpenStreetMap buildings': 'Reprendre les bâtiments OpenStreetMap',
   'Generate buildings along OpenStreetMap streets': 'Générer les bâtiments le long des rues OpenStreetMap',
-  'The generated option downloads the streets and generates buildings locally.': 'Le mode généré télécharge les rues et construit les bâtiments localement.',
+  'The generated option downloads the streets and generates buildings locally; the buildings of an imported file are kept and the generated ones fill the gaps.': 'Le mode généré télécharge les rues et construit les bâtiments localement ; les bâtiments d’un fichier importé sont conservés et les bâtiments générés comblent les vides.',
   'Limit urban features to a commune (optional)': 'Limiter les éléments urbains à une commune (facultatif)',
   'Enter the exact OSM name of an admin level 8 boundary. Relief, regional roads and water cover the full square.': 'Saisissez le nom OSM exact d’une limite administrative de niveau 8. Le relief, les routes régionales et l’eau couvrent tout le carré.',
   'Relief preview': 'Aperçu du relief',
@@ -166,7 +166,7 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
           <label><span class="label">Square side (0.5–20 km)</span><input name="side" type="number" min="${MIN_KM}" max="${MAX_KM}" step="any" value="4" required></label>
           <p class="hint" id="osm-size-hint" hidden>A 6 km square is suggested for this place. Increase the side length to cover more of the area.</p>
           <label><span class="label">Buildings</span><select name="buildings" aria-describedby="osm-buildings-hint"><option value="osm">Import OpenStreetMap buildings</option><option value="generate">Generate buildings along OpenStreetMap streets</option></select></label>
-          <p class="hint" id="osm-buildings-hint">The generated option downloads the streets and generates buildings locally.</p>
+          <p class="hint" id="osm-buildings-hint">The generated option downloads the streets and generates buildings locally; the buildings of an imported file are kept and the generated ones fill the gaps.</p>
           <label><span class="label">Building style</span><select name="culture">${options(CULTURE_LABELS)}</select></label>
           <label><span class="label">Limit urban features to a commune (optional)</span><input name="commune" maxlength="100" aria-describedby="osm-commune-hint"></label>
           <p class="hint" id="osm-commune-hint">Enter the exact OSM name of an admin level 8 boundary. Relief, regional roads and water cover the full square.</p>

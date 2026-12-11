@@ -8,8 +8,45 @@ import { Rng } from '../src/gen/core/rng';
 import { polygonArea, polygonContains } from '../src/gen/core/geom';
 import { layoutFarm, frameOf, farmRegime, type FarmContext, type FarmType } from '../../rust/bridge/landuseTools';
 import type { World, Farmstead, Polygon, Vec2 } from '../src/gen/types';
+import { farmPlacedBuildings } from '../src/render/farmRoofs';
+import { silhouetteBuilding } from '../src/render/city3d/silhouette';
+import { circlePts } from '../src/gen/urban/camps/kit';
 
 const T = 600000;
+
+it('seats a raised farm without a storey-high yard and meshes its silo, not its trees', () => {
+  const yard = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }],
+    house = yard.map(p => ({ x: 2 + p.x / 4, y: 2 + p.y / 4 })),
+    silo = circlePts({ x: 26, y: 10 }, 2, 12);
+  const farm: Farmstead = {
+    pos: { x: 10, y: 10 },
+    angle: 0,
+    yard,
+    drive: [],
+    buildings: [house, silo],
+    parts: [
+      { poly: house, use: 'house', arch: 'farmhouse', roof: 'gable' },
+      { poly: silo, use: 'silo', arch: 'silo', roof: 'conical', storeys: 3, material: 'steel' },
+    ],
+    plots: [{ kind: 'platform', poly: yard, heightM: 1.5 }],
+    trees: [{ x: 15, y: 15 }],
+  };
+  const height = (x: number) => 10 + x * 0.06;
+  const meshes = (at: typeof height) => farmPlacedBuildings([farm], at).map(b => silhouetteBuilding(b, at));
+  const [dwelling, grainStore, bank, tree] = meshes(height);
+  expect(tree).toBeUndefined();
+  expect(bank.volumes[0].z_m + bank.volumes[0].wall_height_m).toBe(11.5);
+  expect(dwelling.ground_z_m).toBe(11.5);
+  expect(grainStore.ground_z_m).toBeCloseTo(height(28));
+  expect(grainStore.volumes[0]).toMatchObject({ displayRoofForm: 'cone' });
+  expect(grainStore.volumes[0].wall_height_m).toBeCloseTo(8.5);
+
+  const steep = meshes(x => 10 + x * 0.2);
+  expect(steep.map(b => b.variant_id)).toEqual(['house', 'silo']);
+  expect(steep[0].ground_z_m).toBeLessThan(12);
+  expect(farmPlacedBuildings([farm], height, false).map(b => b.variant_id)).toEqual(['house', 'silo']);
+});
+
 const ring = (p: Polygon): [number, number][] => {
   const r = p.map(q => [q.x, q.y] as [number, number]);
   r.push(r[0]);

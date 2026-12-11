@@ -531,11 +531,7 @@ pub(crate) fn exclude_lakes(source: Vec<Region>, lakes: &[Region], index: &BoxIn
     source
         .into_iter()
         .flat_map(|r| {
-            let near: Vec<_> = index
-                .query(bbox(&r.outer))
-                .into_iter()
-                .map(|i| lakes[i].clone())
-                .collect();
+            let near = bo::cuts_overlapping(&r, lakes, index);
             if near.is_empty() { vec![r] } else { bo::safe(&[r], &near, Op::Difference) }
         })
         .collect()
