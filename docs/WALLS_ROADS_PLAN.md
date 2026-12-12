@@ -182,6 +182,11 @@ along a river bank inside the town's hull (bank-following invagination), per cir
 documented cases. Touches `fortification/water.rs`, `gate_works.rs`, `composition/curtains.rs` and the quay
 quarter (`roles/quays.rs`), which no other session owns today.
 
+**Navigable rivers only (owner request, 2026-12-11).** Towns get river ports on dried-up or small rivers, and walls
+bend around those ports. Rule: only a navigable reach (real flow, wide or deep enough, never dry or ephemeral)
+carries a port role, quays, a harbour basin or port walls; sea and lake ports unchanged. Thresholds live in data.
+Stream B-N.
+
 ## 4. Counters (added to the audit in lot 0)
 
 W2–W9 as in the audit, plus:

@@ -12,7 +12,7 @@
 
 use super::gate_budget::{VILLAGE, gate_budget};
 use super::pockets::kept_by_nature;
-use crate::urban::{Layout, Point, Street, Surface};
+use crate::urban::{Layout, Point, Shape, Street, Surface};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
@@ -69,8 +69,8 @@ const VEE_JUNCTION: f64 = 3.0;
 /// W11: a bay deeper than `BAY_DEPTH` m with depth / mouth above `BAY_RATIO`; a neck under `NECK_GAP` m
 /// across and more than `NECK_RATIO` times that along the curtain (curtain resampled every `NECK_STEP` m,
 /// one neck per `NECK_SAME` m); a re-entrant corner turning by more than `SHARP_TURN`° over `SHARP_ARM` m.
-const BAY_DEPTH: f64 = 12.0;
-const BAY_RATIO: f64 = 0.4;
+pub(super) const BAY_DEPTH: f64 = 12.0;
+pub(super) const BAY_RATIO: f64 = 0.4;
 const NECK_GAP: f64 = 40.0;
 const NECK_RATIO: f64 = 4.0;
 const NECK_STEP: f64 = 4.0;
@@ -412,7 +412,7 @@ impl WallAudit {
 fn dist(a: Point, b: Point) -> f64 {
     (a.x - b.x).hypot(a.y - b.y)
 }
-fn seg_dist(p: Point, a: Point, b: Point) -> f64 {
+pub(super) fn seg_dist(p: Point, a: Point, b: Point) -> f64 {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let l2 = dx * dx + dy * dy;
     let t = if l2 == 0.0 { 0.0 } else { (((p.x - a.x) * dx + (p.y - a.y) * dy) / l2).clamp(0.0, 1.0) };
@@ -987,7 +987,11 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
     }
 
     street_counters(&net, layout, &near_gate, surface, &mut out);
-    out.shapes = walls.iter().map(|w| wall_shape(w, surface)).collect();
+    // Built land: a bay holding it is walled in across steep ground (`pockets::kept_by_nature`).
+    let built: Vec<Shape> = layout.blocks.iter().filter(|b| b.kind == "block").map(|b| b.shape.clone()).collect();
+    // A designed precinct (a fort or garrison plan, `defend_precinct`) keeps the re-entrants of its plan.
+    let designed = |e: &crate::urban::Enclosure| matches!(e.purpose.as_str(), "castle" | "urban-garrison") && e.edit_key.starts_with(&format!("{}-", e.purpose));
+    out.shapes = walls.iter().zip(&enclosures).map(|(w, e)| wall_shape(w, surface, &built, designed(e))).collect();
     if let Some(surface) = surface {
         for (shape, wall) in out.shapes.iter_mut().zip(&walls) {
             shape.bank_m = framed_bank(wall, &walls, surface);
@@ -1030,7 +1034,7 @@ fn framed_bank(wall: &Wall<'_>, walls: &[Wall<'_>], surface: Surface<'_>) -> f64
 }
 
 /// Ring vertex indices on the convex hull (monotone chain), counter-clockwise.
-fn hull(pts: &[Point]) -> Vec<usize> {
+pub(super) fn hull(pts: &[Point]) -> Vec<usize> {
     let mut idx: Vec<usize> = (0..pts.len()).collect();
     idx.sort_by(|&a, &b| pts[a].x.total_cmp(&pts[b].x).then(pts[a].y.total_cmp(&pts[b].y)));
     let cross = |o: usize, a: usize, b: usize| (pts[a].x - pts[o].x) * (pts[b].y - pts[o].y) - (pts[a].y - pts[o].y) * (pts[b].x - pts[o].x);
@@ -1057,7 +1061,7 @@ fn ring_area(r: &[Point]) -> f64 {
 }
 
 /// W11 on one circuit (W12, `bank_m`, is filled by `framed_bank`).
-fn wall_shape(wall: &Wall<'_>, surface: Option<Surface<'_>>) -> WallShape {
+fn wall_shape(wall: &Wall<'_>, surface: Option<Surface<'_>>, built: &[Shape], designed: bool) -> WallShape {
     let ring = wall.ring;
     let n = ring.len();
     let h = hull(ring);
@@ -1091,7 +1095,7 @@ fn wall_shape(wall: &Wall<'_>, surface: Option<Surface<'_>>) -> WallShape {
                 continue;
             }
             let chain: Vec<Point> = (a..=b).map(|k| ring[k % n]).collect();
-            let justified = surface.map(|s| kept_by_nature(&chain, false, area.abs(), s));
+            let justified = if designed { Some(true) } else { surface.map(|s| kept_by_nature(&chain, false, area.abs(), s, built)) };
             shape.bays.push(Bay { at: at(lerp(pa, pb, 0.5)), depth_m: depth.round(), mouth_m: mouth.round(), ratio: (ratio * 100.0).round() / 100.0, flagged, justified });
         }
     }
@@ -1154,7 +1158,7 @@ fn wall_shape(wall: &Wall<'_>, surface: Option<Surface<'_>>) -> WallShape {
             inner.sort_by(|x, y| x.0.total_cmp(&y.0));
             let chain: Vec<Point> = std::iter::once(first).chain(inner.into_iter().map(|(_, v)| v)).chain(std::iter::once(last)).collect();
             let lobe = ring_area(&chain) * orient > 0.0;
-            let justified = surface.filter(|_| chain.len() >= 3).map(|s| kept_by_nature(&chain, lobe, area.abs(), s));
+            let justified = if designed { Some(true) } else { surface.filter(|_| chain.len() >= 3).map(|s| kept_by_nature(&chain, lobe, area.abs(), s, built)) };
             shape.necks.push(Neck { a: at(p), b: at(q), gap_m: gap.round(), along_m: arc.1.round(), lobe, justified });
         }
     }

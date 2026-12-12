@@ -501,7 +501,9 @@ pub(super) fn fortify(
     // A river through the land of a circuit is met by the policy the town draws for it (edge, crossing
     // or bridgehead, `fortifications.json` `riverPolicy`): no curtain follows both banks into the town.
     let dry = |walls: Vec<Shape>, width: f64| fortification::water_fronts(walls, &founding, &harbour, surface, width - fortification::ribbon_half(kind), culture, site.population, &base);
-    let walls = dry(walls, style.curtain_width);
+    // The river policy redraws fronts: the ring is made credible again (repro-h83e7z-45k: a thin lobe
+    // left between two streams); its repairs keep to dry land, so the water rule stands.
+    let walls: Vec<Shape> = dry(walls, style.curtain_width).iter().map(|w| fortification::credible(w, surface, rules)).collect();
     laps.lap("water_fronts");
     // Lopsided growth builds the second enclosure against the old one: the old
     // circuit stays whole and the extension shares a stretch of it.
@@ -667,7 +669,10 @@ pub(super) fn fortify(
     if !walls.is_empty() && !inner_walls.is_empty() {
         use geo::Buffer;
         let margin = style.curtain_width + 6.0;
-        let room: Vec<Shape> = walls.iter().flat_map(|w| kernel("inner.room", &|| vec![w.clone()], || g::shapes(g::polygon(w).buffer(-margin))).unwrap_or_default()).collect();
+        // Its ring, not its holes: land the town leaves open inside its wall (a void, a pond) is no outside
+        // the older circuit must keep clear of (persian-citadel-40k: a hole cut the citadel into a C).
+        let room: Vec<Shape> = walls.iter().map(|w| Shape { outer: w.outer.clone(), holes: vec![] })
+            .flat_map(|w| kernel("inner.room", &|| vec![w.clone()], || g::shapes(g::polygon(&w).buffer(-margin))).unwrap_or_default()).collect();
         inner_walls = inner_walls.into_iter().filter_map(|s| {
             let area = g::area(&s);
             room.iter().flat_map(|r| g::intersection(&s, r)).max_by(|a, b| g::area(a).total_cmp(&g::area(b)))

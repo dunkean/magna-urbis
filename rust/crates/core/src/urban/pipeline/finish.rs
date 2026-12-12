@@ -99,6 +99,9 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     }
     laps.lap("protect_navigation");
     fortification::trace_gates("protect_navigation", &layout);
+    // A gate that lost its street keeps it where a quarter would be cut off (`connect_pieces`).
+    fortification::connect_pieces(layout, town.roads, surface, true);
+    laps.lap("connect_pieces");
     fortification::sync_gates(layout, surface);
     laps.lap("sync_gates");
     network::ensure_regional_access(layout, town.roads, physical, config);

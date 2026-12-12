@@ -1,6 +1,6 @@
 //! Shared lot edges, joins and boundary alignment for cadastral repairs.
 
-use super::cut_geometry::{dot, length, sub, unit};
+use super::cut_geometry::{dot, length, sub, unit, unneedled};
 #[cfg(test)]
 use super::shared_predicate_tests;
 use crate::urban::geometry::{area, distance};
@@ -101,7 +101,13 @@ pub(super) fn joined(a: &Shape, b: &Shape) -> Option<Shape> {
     // The overlay solver can abort on a folded ring: a failed join is no
     // join (native builds also survive a solver panic on odd input).
     let overlay = |x: &JoinInput<'_>, y: &JoinInput<'_>| {
-        std::panic::catch_unwind(|| x.polygon().union(y.polygon())).ok()
+        let inputs = || vec![x.shape.clone(), y.shape.clone()];
+        crate::urban::composition::kernel("seams.joined", &inputs, || x.polygon().union(y.polygon())).or_else(|| {
+            // Needles and hairline holes of a conformed seam fold the ring: join the outlines
+            // without them (only then: merges are tuned on the raw outlines).
+            let (a, b) = (unneedled(x.shape), unneedled(y.shape));
+            crate::urban::composition::kernel("seams.joined.unneedled", &|| vec![a.clone(), b.clone()], || crate::urban::geometry::polygon(&a).union(&crate::urban::geometry::polygon(&b)))
+        })
     };
     let mut union = overlay(&left, &right)?;
     if union.0.len() != 1 {
@@ -273,5 +279,17 @@ mod tests {
         let b = Point { x: 0.9, y: 0.0 };
         let p = Point { x: 0.0, y: 0.0 };
         assert_eq!(SeamSide::new(a, b).near(p).map(|d| d.0), Some(0.0));
+    }
+
+    /// Captured S-1 join (`seams.joined`): two neighbours with sub-micron needles and a
+    /// hairline hole made the union panic. The cleaned operands join without a panic.
+    #[test]
+    fn needled_neighbours_join_without_overlay_panic() {
+        let [a, b]: [Shape; 2] = serde_json::from_str(include_str!("fixtures/overlay-needle-join.json")).unwrap();
+        let (a1, b1) = (unneedled(&a), unneedled(&b));
+        let union = crate::urban::geometry::polygon(&a1).union(&crate::urban::geometry::polygon(&b1));
+        let total: f64 = union.unsigned_area();
+        assert!(total >= area(&a).max(area(&b)) - 0.01 && total <= area(&a) + area(&b) + 0.01, "{total}");
+        assert!(joined(&a, &b).is_some());
     }
 }

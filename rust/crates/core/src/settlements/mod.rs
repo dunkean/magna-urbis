@@ -484,6 +484,9 @@ impl Terrain {
     pub fn set_region(&mut self, region: crate::resources::RegionInput) {
         self.region = region;
         self.resources = Default::default();
+        if let Some(geography) = &mut self.urban_geometry {
+            geography.set_climate_zone(&self.region.biome);
+        }
     }
     /// Resource fields (prior, geology, soil), computed on first use and kept with the terrain.
     pub fn resources(&self) -> &crate::resources::ResourceFields {
@@ -524,6 +527,7 @@ impl Terrain {
         let r = &self.raster;
         let mut geography = crate::urban::Geography::with_solid(input, rock, r.width)?;
         geography.set_water_levels(r.n, r.width, &r.water, &r.water_level);
+        geography.set_climate_zone(&self.region.biome);
         self.urban_geometry = Some(geography);
         Ok(())
     }

@@ -135,7 +135,7 @@ pub(super) fn landing(seed: &str, layout: &mut Layout, population: u32, surface:
         while width < 400.0 && surface.wet(add(bank, d, width + 0.5)) {
             width += 0.5;
         }
-        (harbour::water_code(surface, add(bank, d, 1.0)) == 3 && width >= 10.0).then_some((bank, d, width))
+        (harbour::water_code(surface, add(bank, d, 1.0)) == 3 && harbour::river_navigable(surface, width)).then_some((bank, d, width))
     });
     let Some((bridge, d, width)) = crossing else { return false };
     if beam > 0.25 * width {

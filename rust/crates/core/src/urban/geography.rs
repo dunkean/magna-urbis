@@ -43,6 +43,9 @@ pub struct Geography {
     /// Water levels of the terrain raster (side, map width, level per cell, NaN on dry cells), when the
     /// caller has them (`set_water_levels`).
     levels: Option<(usize, f64, Vec<f32>)>,
+    /// Climate zone of the map (`resources::RegionInput::biome`), when the caller has it (`set_climate_zone`): it
+    /// decides which rivers run all year and carry boats (`macroplan::harbour::river_navigable`).
+    climate_zone: Option<String>,
     clip_memo: ClipMemo,
 }
 
@@ -321,6 +324,13 @@ impl Geography {
             self.levels = Some((n, width, water.iter().zip(level).map(|(&w, &l)| if w != 0 { l } else { f32::NAN }).collect()));
         }
     }
+    /// Gives the geography the climate zone of the map (empty: none known, a humid map).
+    pub fn set_climate_zone(&mut self, zone: &str) {
+        self.climate_zone = (!zone.is_empty()).then(|| zone.to_string());
+    }
+    pub(super) fn climate_zone(&self) -> Option<&str> {
+        self.climate_zone.as_deref()
+    }
     /// Level of the water at or beside `p`: the lowest of the wet raster cells within one cell of it.
     pub fn water_level(&self, p: Point) -> Option<f64> {
         let (n, width, levels) = self.levels.as_ref()?;
@@ -391,6 +401,7 @@ impl Geography {
             fine,
             side,
             levels: None,
+            climate_zone: None,
             clip_memo: ClipMemo::default(),
         }
     }

@@ -7,7 +7,8 @@ import type { Claim, Layout, Partition, UrbanResponse, Street, UrbanEngine } fro
 import { nameNeighbourWarning, neighbourClaimsOf, neighbourFingerprint, townPopulationAndRadius } from './townNeighbours';
 import type { LayoutConfig, ParcelConfig } from '../../../rust/bridge/urbanConfig';
 import { defaultParcelConfig, normalizeLayoutConfig, normalizeParcelConfig } from '../../../rust/bridge/urbanConfig';
-import { CAVE_ROCK_DEPTH, settlementRaster, type SettlementRaster } from '../../../rust/bridge/settlements';
+import { CAVE_ROCK_DEPTH, settlementRaster, type SettlementRaster, type SettlementRegion } from '../../../rust/bridge/settlements';
+import { effectiveTerrainSettings } from './terrainSettings';
 import { cityRasterSide, citySiteArchetypes, cityFixedSites, cityTownRoads } from '../render/cityGeneration';
 import type { RustRegionSnapshot } from './region';
 import type { PlacementBatch, PlacementRequest, PlacementBatchSettings } from '../../../rust/bridge/urbanArchitecture';
@@ -268,6 +269,14 @@ export function rustSettlementRaster(world: World): SettlementRaster {
     raster,
   });
   return raster;
+}
+
+/** Climate of the map for the town engine (Rust `resources::RegionInput`): its zone decides which rivers carry boats (`harbours.json` `navigation`). */
+function townRegion(settings: V2Settings, world: World): SettlementRegion {
+  const effective = effectiveTerrainSettings(settings, world.mapSize),
+    climate = effective.climateValues!,
+    native = (world.terrain as typeof world.terrain & { v2NativeTerrain?: import('../../../rust/bridge/terrain').TerrainData }).v2NativeTerrain;
+  return { seed: settings.options.seed, temperature: climate.temperature, precipitation: climate.precipitation, biome: effective.climateZone ?? 'temperate', x: native?.x ?? 0, y: native?.y ?? 0 };
 }
 
 type CityGroundTerrain = World['terrain'] & { v2CityGround?: CityGroundRaster };
@@ -563,7 +572,7 @@ export async function generateRustTown(
         await retained.priming;
         continue;
       }
-      raster = rustSettlementRaster(world);
+      raster = { ...rustSettlementRaster(world), region: townRegion(settings, world) };
       if (floor?.length) {
         const strips = floor.map(([x, y, end, top]): polygonClipping.Polygon => [
           [

@@ -1,6 +1,17 @@
 {
   "version": 1,
   "doc": "Harbour catalogue: harbour types (what a waterfront is furnished with), culture families (which types a culture builds, with weights, its boats, crane and material; `simple`: every port of the family is a plain landing, as a village's) and boat classes (hull plan and rig). A type field `jetties` gives its jetties and finger piers (spacing along the quay, length range for a port of 10 000 people, width, `comb`, `max`), `breakwater` the chance of a breakwater. A family field `yard` is the depth of the port yard behind its quays (34 when absent), which a town wall passes behind. A type field `moles` is the chance that a port of this type keeps the pair of moles of the harbour planner (0 when absent). Read by urban/harbour_furniture.rs (generation) and web/src/render/harbourStyle.ts (2D paint, 3D heights). A culture missing from every family uses `default`. Lengths in metres.",
+  "navigation": {
+    "doc": "Which rivers carry boats (urban/macroplan/harbour/navigation.rs `river_navigable`): no port, quay, landing stage or harbour basin on any other river. A river bed `w` m wide was sized from a catchment of (w / 2.55)^(1 / 0.405) km² (terrain vector_water::rivers::channel_width). It is navigable when that catchment reaches `minCatchmentKm2` (real flow all year) and its running water, `thread` of the bed, is `minWater` m wide. `zones` (the map's climate zone) override both: `thread` is the share of the bed the mean flow fills (sqrt(runoff / 200 mm), web/src/render/waterRegime.ts threadShare), `minCatchmentKm2` the catchment whose mean discharge stays perennial through the dry season under the zone's aridity (waterRegime.ts riverState: mediterranean 0.04 m³/s at 97 mm/yr, savanna 7.7 m³/s at 12 mm/yr, desert 3.5 m³/s at 1.4 mm/yr). A wadi or a seasonal bed fails it.",
+    "minWater": 10,
+    "minCatchmentKm2": 25,
+    "zones": {
+      "mediterranean": { "thread": 0.7, "minCatchmentKm2": 14 },
+      "steppe": { "thread": 0.5 },
+      "savanna": { "thread": 0.25, "minCatchmentKm2": 20000 },
+      "desert": { "thread": 0.08, "minCatchmentKm2": 80000 }
+    }
+  },
   "types": {
     "merchant-quay": {
       "label": ["Merchant quays", "Quais marchands"],

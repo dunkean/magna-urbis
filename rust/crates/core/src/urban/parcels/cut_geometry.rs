@@ -135,11 +135,11 @@ impl HalfFrame {
 }
 
 /// One source polygon reused for both cut sides and across cut positions.
-pub(super) struct HalfCutter<'a>(PreparedSubject<'a>);
+pub(super) struct HalfCutter<'a>(PreparedSubject<'a>, &'a Shape);
 
 impl<'a> HalfCutter<'a> {
     pub(super) fn new(shape: &'a Shape) -> Self {
-        Self(PreparedSubject::new(shape))
+        Self(PreparedSubject::new(shape), shape)
     }
 
     pub(super) fn cut(&self, frame: &HalfFrame, at: f64, below: bool) -> Vec<Shape> {
@@ -147,7 +147,16 @@ impl<'a> HalfCutter<'a> {
     }
 
     fn intersect(&self, frame: &HalfFrame, at: f64, below: bool) -> Vec<Shape> {
-        frame.ring(at, below).map_or_else(Vec::new, |ring| self.0.intersect_ring(&ring))
+        let Some(ring) = frame.ring(at, below) else {
+            return Vec::new();
+        };
+        let retries = magna_urbis_geom::overlay_retries();
+        let pieces = self.0.intersect_ring(&ring);
+        if magna_urbis_geom::overlay_retries() == retries {
+            return pieces;
+        }
+        // The exact overlay panicked on a fold of the outline: cut it without its needles.
+        PreparedSubject::new(&unneedled(self.1)).intersect_ring(&ring)
     }
 }
 
@@ -161,6 +170,81 @@ fn profile_cut(cut: impl FnOnce() -> Vec<Shape>) -> Vec<Shape> {
         HALF_NANOS.fetch_add(start.elapsed().as_nanos() as u64, std::sync::atomic::Ordering::Relaxed);
     }
     pieces
+}
+
+/// A needle: the ring runs out and turns straight back (sides within `NEEDLE_TURN` of
+/// parallel) with its shorter side ending within `NEEDLE_WIDTH` of the longer side's line.
+/// Joins of conformed neighbours and closings leave them with sub-micron offsets; the exact
+/// overlay keeps them (not exactly collinear) and i_overlay's hole extraction fails on the fold.
+const NEEDLE_WIDTH: f64 = 1e-3;
+const NEEDLE_TURN: f64 = 1e-2;
+/// Vertices closer than this are one: the two base points of a sub-micron needle.
+const NEEDLE_BASE: f64 = 1e-6;
+/// Holes thinner than this (m²) are hairlines, not ground.
+const HAIRLINE_HOLE: f64 = 0.02;
+
+fn needle(a: Point, b: Point, c: Point) -> bool {
+    let (u, v) = (sub(b, a), sub(c, b));
+    let cross = (u.x * v.y - u.y * v.x).abs();
+    dot(u, v) < 0.0 && cross <= NEEDLE_WIDTH * length(u).max(length(v)) && cross <= NEEDLE_TURN * length(u) * length(v)
+}
+
+/// `ring` without sub-micron edges and needle tips; other vertices keep their coordinates.
+fn unneedled_ring(ring: &[Point]) -> Vec<Point> {
+    let close = |a: Point, b: Point| length(sub(a, b)) <= NEEDLE_BASE;
+    let mut q: Vec<Point> = Vec::with_capacity(ring.len());
+    for &p in ring {
+        if q.last().is_some_and(|&l| close(l, p)) {
+            continue;
+        }
+        q.push(p);
+        while q.len() >= 3 && needle(q[q.len() - 3], q[q.len() - 2], q[q.len() - 1]) {
+            let c = q.pop().unwrap();
+            q.pop();
+            if !q.last().is_some_and(|&l| close(l, c)) {
+                q.push(c);
+            }
+        }
+    }
+    while q.len() >= 3 {
+        let n = q.len();
+        if close(q[n - 1], q[0]) || needle(q[n - 2], q[n - 1], q[0]) {
+            q.pop();
+        } else if needle(q[n - 1], q[0], q[1]) {
+            q.remove(0);
+        } else {
+            break;
+        }
+    }
+    q
+}
+
+/// A lot outline ready for the overlay, for a retry after the exact overlay panicked (an input
+/// that does not panic is never changed: merges and cuts are tuned on the raw outlines): needle tips and sub-micron edges removed, hairline
+/// holes dropped. A clean shape is returned bit for bit (lot identity derives from it).
+pub(super) fn unneedled(s: &Shape) -> Shape {
+    let outer = unneedled_ring(&s.outer);
+    if outer.len() < 3 {
+        return s.clone();
+    }
+    let holes: Vec<Vec<Point>> = s.holes.iter().map(|h| unneedled_ring(h)).filter(|h| h.len() >= 3 && ring_area(h).abs() >= HAIRLINE_HOLE).collect();
+    if outer.len() == s.outer.len() && holes.len() == s.holes.len() && holes.iter().zip(&s.holes).all(|(h, o)| h.len() == o.len()) {
+        return s.clone();
+    }
+    Shape { outer, holes }
+}
+
+/// `s` with each hole vertex that lies within `NEEDLE_WIDTH` of an outer vertex put on it:
+/// a hole touches the outer ring at a shared vertex, never a hair away from it.
+pub(super) fn holes_on_outer(mut s: Shape) -> Shape {
+    for h in &mut s.holes {
+        for p in h.iter_mut() {
+            if let Some(&o) = s.outer.iter().find(|&&o| length(sub(o, *p)) <= NEEDLE_WIDTH) {
+                *p = o;
+            }
+        }
+    }
+    s
 }
 
 /// Keep points `p` with `dot(n, p) <= c`.
@@ -375,6 +459,19 @@ mod tests {
             }
         }
         assert!(any_piece);
+    }
+
+    /// Captured S-1 cut (`split_share` on a joined pair): out-and-back needles with
+    /// sub-micron offsets made the exact overlay panic. The cut now resolves at once.
+    #[test]
+    fn needled_lot_cuts_without_overlay_panic() {
+        let [subject, clip]: [Shape; 2] = serde_json::from_str(include_str!("fixtures/overlay-needle-halfcut.json")).unwrap();
+        let retries = magna_urbis_geom::overlay_retries();
+        let subject = unneedled(&subject);
+        let pieces = HalfCutter::new(&subject).0.intersect_ring(&clip.outer);
+        assert_eq!(magna_urbis_geom::overlay_retries(), retries);
+        let total: f64 = pieces.iter().map(crate::urban::geometry::area).sum();
+        assert!(total > 0.0 && total <= crate::urban::geometry::area(&subject) + 1e-3, "{total}");
     }
 
     #[test]

@@ -441,9 +441,9 @@ fn lay_quays(
                             .fold(f64::INFINITY, f64::min);
                         let path = g::simplify(&std::mem::take(piece), 0.4, |_| false);
                         let river = river_side(surface, &path);
-                        // A brook or ditch is a bank, not a harbour front:
-                        // no boat berths where the water is not navigable.
-                        if channel_width(surface, &path) >= NAVIGABLE && !rock_side(surface, &path) {
+                        // A brook, a ditch or a dry bed is a bank, not a harbour
+                        // front: no boat berths where the water is not navigable.
+                        if navigable_front(surface, &path) {
                             pieces.push(Piece { path, near, river, kept: false });
                         }
                     } else {
@@ -504,7 +504,7 @@ fn lay_quays(
     }
     // The sea or lake front first, then river quays, nearest the centre.
     {
-        pieces.extend(inherited.into_iter().filter(|s| channel_width(surface,&s.path) >= NAVIGABLE && !rock_side(surface,&s.path))
+        pieces.extend(inherited.into_iter().filter(|s| navigable_front(surface,&s.path))
             .map(|s|Piece {near:s.path.iter().map(|&p|dist(p,site.center)).fold(f64::INFINITY,f64::min),river:river_side(surface,&s.path),path:s.path,kept:!town}));
         if !pieces.is_empty() && !h.fondamenta {
             let reach = Reach::new(surface, site.center, streets);

@@ -88,6 +88,13 @@ pub(in super::super::super) fn sited(
             if !surface.wet(add(q, inland, -open)) || !surface.wet(add(q, inland, -open * 0.5)) {
                 continue;
             }
+            // A river carries boats only where it runs all year, wide enough (`river_navigable`).
+            if w == 3 {
+                let across = (1..800).map(|k| add(bank, inland, -0.5 * k as f64)).skip_while(|&p| !surface.wet(p)).take_while(|&p| surface.wet(p)).count();
+                if !river_navigable(surface, 0.5 * across as f64) {
+                    continue;
+                }
+            }
             // The harbour strip (quay, landing rows: 60 m behind the bank)
             // climbs at most a street grade over every 12 m.
             let gentle = (0..5).all(|k| {

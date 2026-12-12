@@ -2128,3 +2128,18 @@ fn paired_court_home_leaves_surplus_land_open() {
     let mansion: f64 = preview(&p, &home(&morph, "dwelling.mansion", "jadardeson-paired-court")).iter().map(area).sum();
     assert!(mansion > 2.0 * built, "a requested mansion keeps its larger domain");
 }
+
+/// Captured S-1 weld (`legibility::welded`): a house and the ground beside it, whose outline
+/// carries a needle onto a hole touching the outer ring, made the union panic. It now resolves
+/// at once and keeps both areas.
+#[test]
+fn needled_ground_welds_without_overlay_panic() {
+    use crate::urban::geometry::{area, union};
+    let parts: Vec<Shape> = serde_json::from_str(include_str!("../fixtures/overlay-needle-weld.json")).unwrap();
+    let retries = magna_urbis_geom::overlay_retries();
+    let welded = union(&super::legibility::weld_parts(&parts));
+    assert_eq!(magna_urbis_geom::overlay_retries(), retries);
+    let total: f64 = welded.iter().map(area).sum();
+    let largest = parts.iter().map(area).fold(0.0, f64::max);
+    assert!(total >= largest - 0.01 && total <= parts.iter().map(area).sum::<f64>() + 0.01, "{total}");
+}

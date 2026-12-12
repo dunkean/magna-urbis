@@ -757,6 +757,7 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
           else physical.set_physical_height(r.physical.n, r.physical.height);
         }
         if (r.geometry) next.set_urban_geometry(JSON.stringify(r.geometry));
+        if (r.region) next.set_region(r.region.seed, r.region.temperature, r.region.precipitation, r.region.biome, r.region.x, r.region.y);
       } catch (error) {
         next.free();
         throw error;

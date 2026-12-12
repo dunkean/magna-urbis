@@ -193,7 +193,9 @@ pub(in super::super) fn finish_options(layout:&mut Layout,cfg:&LayoutConfig,surf
         if g::area(&shape)<500.0 {continue;}
         let Some(inner)=buffer(&shape,-2.0).into_iter().max_by(|a,b|g::area(a).total_cmp(&g::area(b))) else {continue;};
         // The estate's outline is no curtain yet: no spike, pinched bay or thin lobe an architect would not build.
-        let inner=super::credible(&g::normalized(Shape {outer:g::unneedled(&inner.outer,0.5),holes:vec![]}),surface,super::Credibility::of("curtain",&layout.culture));
+        // No needle before or after the repairs (medina-citadel-30k: a 1 m wide spike hid a thin arm from them).
+        let inner=super::credible(&g::normalized(Shape {outer:g::unneedled(&inner.outer,2.0),holes:vec![]}),surface,super::Credibility::of("curtain",&layout.culture));
+        let inner=g::normalized(Shape {outer:g::unneedled(&inner.outer,2.0),holes:vec![]});
         // A strip of land (isoperimetric quotient under 0.2: a band ten times longer than wide) is no precinct.
         let perimeter:f64=inner.outer.iter().zip(inner.outer.iter().cycle().skip(1)).map(|(&a,&b)|dist(a,b)).sum();
         if 4.0*std::f64::consts::PI*g::area(&inner)<0.2*perimeter*perimeter {continue;}

@@ -616,7 +616,7 @@ use tol::GATE_REACH;
 const BRIDGE_GATE: f64 = 30.0;
 /// Bridge gates stand at least this far (m) from each other and from the gates of the circuit: the
 /// street of a bridge nearer than that to a gate goes through that gate.
-const BRIDGE_GATE_SPACING: f64 = 60.0;
+pub(super) const BRIDGE_GATE_SPACING: f64 = 60.0;
 /// Invariant (every crossing of a curtain is a gate): a street that crosses a
 /// curtain away from its gates and its water passages opens no bare gap in the
 /// wall: it is split there, each side ending clear of the curtain body

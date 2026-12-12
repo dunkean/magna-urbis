@@ -70,6 +70,7 @@ pub fn shapes(p: geo::MultiPolygon<f64>) -> Vec<Shape> {
 
 pub fn intersection(a: &Shape, b: &Shape) -> Vec<Shape> {
     overlay(
+        || vec![a.clone(), b.clone()],
         || span([a, b]),
         |r| intersect_operands(operand(a, r).as_ref(), operand(b, r).as_ref()),
         // Conservative: an unresolvable piece claims no area.
@@ -78,6 +79,7 @@ pub fn intersection(a: &Shape, b: &Shape) -> Vec<Shape> {
 }
 pub fn difference(a: &Shape, b: &Shape) -> Vec<Shape> {
     overlay(
+        || vec![a.clone(), b.clone()],
         || span([a, b]),
         |r| subtract_operands(operand(a, r), operand(b, r).as_ref()),
         // Conservative: never claim area that may lie inside `b`.
@@ -202,6 +204,7 @@ impl PreparedClip {
         op: impl Fn(Option<Polygon<f64>>, Option<&Polygon<f64>>) -> Vec<Shape>,
     ) -> Vec<Shape> {
         overlay(
+            || vec![subject.clone(), self.shape.clone()],
             || self.bounds.include(subject).unit(),
             |reduce| {
                 let subject = operand(subject, reduce);
@@ -236,6 +239,7 @@ impl<'a> PreparedSubject<'a> {
 
     pub fn intersect_ring(&self, clip: &[Point]) -> Vec<Shape> {
         overlay(
+            || vec![self.shape.clone(), Shape { outer: clip.to_vec(), holes: vec![] }],
             || {
                 OperandBounds::EMPTY
                     .include(self.shape)
@@ -261,6 +265,7 @@ impl<'a> PreparedSubject<'a> {
 /// Subtract a region of already unioned polygons in a single overlay.
 pub fn difference_many(subject: &Shape, clips: &[Shape]) -> Vec<Shape> {
     overlay(
+        || std::iter::once(subject).chain(clips).cloned().collect(),
         || span(std::iter::once(subject).chain(clips.iter())),
         |r| {
             let Some(p) = operand(subject, r) else {
@@ -288,6 +293,13 @@ const MIN_RING_AREA: f64 = 0.01;
 static FALLBACKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 pub fn overlay_fallbacks() -> usize {
     FALLBACKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+thread_local! {
+    static RETRIES: Cell<usize> = const { Cell::new(0) };
+}
+/// Overlays on this thread whose exact attempt panicked and went to the retry ladder.
+pub fn overlay_retries() -> usize {
+    RETRIES.with(Cell::get)
 }
 #[derive(Clone, Copy)]
 enum Reduce {
@@ -354,6 +366,7 @@ fn span<'s>(shapes: impl IntoIterator<Item = &'s Shape>) -> f64 {
 /// return `conservative()` (counted by `overlay_fallbacks`). Only the overlay
 /// itself is guarded; with panic=abort (wasm) it is a plain call.
 fn overlay<T>(
+    inputs: impl FnOnce() -> Vec<Shape>,
     unit: impl FnOnce() -> f64,
     op: impl Fn(Reduce) -> T,
     conservative: impl FnOnce() -> T,
@@ -361,6 +374,13 @@ fn overlay<T>(
     if let Ok(out) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| op(Reduce::Exact))) {
         return out;
     }
+    RETRIES.with(|n| n.set(n.get() + 1));
+    #[cfg(not(target_arch = "wasm32"))]
+    if std::env::var("URBAN_PROFILE").is_ok() {
+        report_panic(&inputs());
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = inputs;
     // Only the retry tolerance needs a scan of the original operand bounds.
     let ladder = [
         Reduce::Within(SLIVER_UNITS * unit()),
@@ -374,6 +394,20 @@ fn overlay<T>(
     }
     FALLBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     conservative()
+}
+
+/// `URBAN_PROFILE`: the operands of the first overlays whose exact attempt panicked, as JSON
+/// `Shape`s in the temporary directory (`urban-overlay-panic-geom-<n>.json`), so they can be
+/// replayed in a test.
+#[cfg(not(target_arch = "wasm32"))]
+fn report_panic(shapes: &[Shape]) {
+    static DUMPED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = DUMPED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let ring = |r: &[Point]| format!("[{}]", r.iter().map(|p| format!("{{\"x\":{:?},\"y\":{:?}}}", p.x, p.y)).collect::<Vec<_>>().join(","));
+    let json = shapes.iter().map(|s| format!("{{\"outer\":{},\"holes\":[{}]}}", ring(&s.outer), s.holes.iter().map(|h| ring(h)).collect::<Vec<_>>().join(","))).collect::<Vec<_>>().join(",");
+    let file = (n < 32).then(|| std::env::temp_dir().join(format!("urban-overlay-panic-geom-{n}.json")));
+    let file = file.and_then(|f| std::fs::write(&f, format!("[{json}]")).ok().map(|_| f));
+    eprintln!("  overlay panic in geom: {} shapes{}", shapes.len(), file.map(|f| format!(", input in {}", f.display())).unwrap_or_default());
 }
 
 #[inline]
@@ -529,6 +563,7 @@ fn operand_rings(outer: &[Point], holes: &[Vec<Point>], reduce: Reduce) -> Optio
 /// the (possibly overlapping) inputs themselves, so coverage is never lost.
 pub fn union(shapes: &[Shape]) -> Vec<Shape> {
     overlay(
+        || shapes.to_vec(),
         || span(shapes),
         |r| {
             let ps: Vec<_> = shapes.iter().filter_map(|s| operand(s, r)).collect();

@@ -158,6 +158,22 @@ pub(in crate::urban) fn fit_enclosures(layout: &mut super::super::Layout, popula
 /// when the last pruning left a circuit round land nobody builds on.
 pub(in crate::urban) fn fit_built_circuits(layout: &mut super::super::Layout, population: u32, surface: Surface<'_>, built_lots: &[Shape]) {
     fit_to_built(layout, population, surface, Some(built_lots));
+    close_built_bays(layout, surface, built_lots);
+}
+
+/// The circuits are final: a town circuit walls in a bay that holds built lots, across steep
+/// ground too (`fortification::closed_built_bays`). Each ring is replaced by one ring, so the
+/// number of circuits never changes; the new curtain is settled like a refitted one.
+fn close_built_bays(layout: &mut super::super::Layout, surface: Surface<'_>, built: &[Shape]) {
+    let shapes: Vec<Shape> = layout.enclosures.iter().map(super::curtains::closed_shape).collect();
+    for i in 0..layout.enclosures.len() {
+        let e = &layout.enclosures[i];
+        if !e.purpose.is_empty() || e.path.len() < 4 { continue; }
+        let others: Vec<Shape> = shapes.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, s)| s.clone()).collect();
+        let Some(ring) = fortification::closed_built_bays(&shapes[i], surface, built, &others) else { continue };
+        let path = closed(&ring.outer);
+        layout.enclosures[i] = Enclosure { edit_key: e.edit_key.clone(), gates: fortification::old_gates(e, &path), path, kind: e.kind.clone(), ..Default::default() };
+    }
 }
 
 /// Longest refitted curtain, as a share of the circuit it replaces.

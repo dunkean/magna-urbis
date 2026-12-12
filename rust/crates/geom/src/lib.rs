@@ -11,7 +11,7 @@ pub mod test_support;
 
 pub use overlay::{
     PreparedClip, PreparedSubject, cleaned, difference, difference_many, intersection,
-    overlay_fallbacks, shapes, union,
+    overlay_fallbacks, overlay_retries, shapes, union,
 };
 pub use polygon::{
     area, bbox, centroid, contains, distance, interior_point, normalized, polygon, rectangle,

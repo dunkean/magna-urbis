@@ -632,7 +632,12 @@ fn welded(house: &[Point], near: &[Shape], b: &[Point]) -> Option<Vec<Point>> {
         holes: vec![],
     }];
     parts.extend(near.iter().filter(|g| area(g) >= 0.05).cloned());
+    let retries = magna_urbis_geom::overlay_retries();
     let mut u = super::super::super::geometry::union(&parts);
+    if magna_urbis_geom::overlay_retries() != retries {
+        // The exact union panicked on a fold: weld the parts without their needles.
+        u = super::super::super::geometry::union(&weld_parts(&parts));
+    }
     u.retain(|s| area(s) >= 0.05);
     if u.iter()
         .any(|s| s.holes.iter().any(|h| ring_area(h).abs() >= 0.05))
@@ -661,6 +666,13 @@ fn welded(house: &[Point], near: &[Shape], b: &[Point]) -> Option<Vec<Point>> {
     let outer = largest(clip_inside(r, b));
     let r = dedup(outer);
     (r.len() >= 3).then_some(r)
+}
+
+/// The parts of a weld ready for the union: ground cut along the house leaves needles and
+/// holes a hair off the outer ring, which fold the overlay solver.
+pub(super) fn weld_parts(parts: &[Shape]) -> Vec<Shape> {
+    use super::super::cut_geometry::{holes_on_outer, unneedled};
+    parts.iter().map(|s| holes_on_outer(unneedled(s))).collect()
 }
 
 /// Whether some of the ground `near` lies against `house` (within 5 cm).

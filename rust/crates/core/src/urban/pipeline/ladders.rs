@@ -214,6 +214,12 @@ pub(super) fn slope_wards(
             return programme::prepare_with_terrain(layout, site.population, context, &town.block_terrain);
         }
         fortification::sync_gates(layout, town.surface);
+        // The streets of the new wards were cut at the curtains: the quarters left off the network take
+        // a gate or a path, and the gates settle once more.
+        if fortification::connect_pieces(layout, town.roads, town.surface, true) {
+            fortification::sync_gates(layout, town.surface);
+            fortification::connect_pieces(layout, town.roads, town.surface, false);
+        }
         trim::footprint(layout);
         if springs::reserve(layout, site, town.physical, config) {
             programme::prepare_with_terrain(layout, site.population, context, &town.block_terrain)?;

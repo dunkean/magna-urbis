@@ -635,3 +635,36 @@ fn a_quay_needs_gentle_land_behind_it() {
     assert!(at(&shelf(0.5)));
     assert!(!at(&shelf(3.0)));
 }
+
+/// Invariant: no port on a river that does not carry boats all year (`river_navigable`). The same 24 m bed
+/// keeps its quay on a humid map and on a Mediterranean one, and gets none in a desert (a wadi); a 12 m bed
+/// keeps its quay on a humid map but carries too little water in a Mediterranean summer.
+#[test]
+fn dry_or_small_rivers_get_no_port() {
+    let n = 64;
+    let height = vec![1.0; n * n];
+    let site = Site { key: "port".into(), name: String::new(), population: 2000, culture: "european-organic".into(),
+        center: Point { x: 170.0, y: 128.0 }, radius: 200.0, neighbours: Vec::new() };
+    let mut cfg = LayoutConfig::default();
+    cfg.programme.functions = Some(crate::urban::programme::ProgrammeFunctions { port: 1.0, ..Default::default() });
+    let road = Street { path: vec![Point { x: 175.0, y: 42.0 }, Point { x: 175.0, y: 214.0 }], widths: vec![5.0; 2], rank: 1, role: "street".into() };
+    // A river bed over x in [x0, 140), as the raster and the vector ribbons draw it, under the map's climate zone.
+    let quayed = |x0: f64, zone: &str| {
+        let water: Vec<u8> = (0..n * n).map(|i| if (((i % n) as f64 + 0.5) * 4.0 >= x0) && ((i % n) as f64 + 0.5) * 4.0 < 140.0 { 3 } else { 0 }).collect();
+        let mut geography = crate::urban::Geography::new(crate::urban::VectorGeography {
+            land: vec![g::rectangle(0.0, 0.0, 256.0, 256.0).outer],
+            water: vec![vec![g::rectangle(x0, -10.0, 140.0, 266.0).outer]],
+            ..Default::default()
+        }, 256.0).unwrap();
+        geography.set_climate_zone(zone);
+        let surface = Surface { geometry: Some(&geography), width: 256.0, n, height: &height, water: &water, interpolation: Default::default() };
+        let mut streets = vec![road.clone()];
+        quays(&[g::rectangle(140.0, 40.0, 210.0, 216.0)], &mut streets, surface, &cfg, &site, "european-organic", true);
+        streets.iter().any(|s| s.role == "quay")
+    };
+    assert!(quayed(116.0, ""), "no quay along a 24 m river on a humid map");
+    assert!(quayed(116.0, "mediterranean"), "no quay along a 24 m Mediterranean river");
+    assert!(!quayed(116.0, "desert"), "a quay along a desert wadi");
+    assert!(quayed(128.0, ""), "no quay along a 12 m river on a humid map");
+    assert!(!quayed(128.0, "mediterranean"), "a quay along a 12 m Mediterranean river");
+}

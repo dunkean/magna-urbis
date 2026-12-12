@@ -18,6 +18,7 @@ pub(super) fn trace_key(purpose: &str, path: &[super::Point]) -> String {
 }
 
 mod build;
+mod connect;
 pub(super) mod canal_moat;
 mod cave;
 mod crossings;
@@ -96,9 +97,10 @@ pub(super) fn trace_gates(stage: &str, layout: &crate::urban::Layout) {
         // `!`: no street crosses the curtain within 2 m of the gate point any more.
         let crossings = crate::urban::composition::gates(&e.path, &layout.streets);
         let gates: Vec<String> = e.gates.iter().enumerate().map(|(i, g)| format!("({:.0},{:.0}){}{}", g.x, g.y, e.gatehouses.iter().find(|gh| gh.gate == i).map_or("-".into(), |gh| format!(":{}", gh.kind)), if crossings.iter().any(|&c| geometry::dist(c, *g) < 2.0) { "" } else { "!" })).collect();
-        eprintln!("  gates[{stage}] {} {}: {}", e.edit_key, e.gates.len(), gates.join(" "));
+        eprintln!("  gates[{stage}] {} {} ({} v): {}", e.edit_key, e.gates.len(), e.path.len(), gates.join(" "));
     }
 }
+pub(super) use connect::{connect_pieces, lead_to_gates, settle_ramps};
 pub(super) use dead_gates::drop_dead_gates;
 pub(super) use extension::{attach, dedupe_shared, drop_twins, inner_gates, lopsided, retained, shared_length, trim_shared};
 pub(super) use gate_budget::{Circuit, GATE_GAP, VILLAGE, decide_with_gates, old_gates, decide_reached, divert, reach_through};
@@ -107,7 +109,7 @@ pub(super) use heights::{heights_castle, wrap_castle};
 pub(super) use moat_line::add_regional_spans;
 pub(super) use options::{castle_in_citadel, castle_role, citadels, finish_options, keeps_citadel, prepare_options, service_cost};
 pub(super) use parameters::{parameter_trace, port_walls, valid_parameters, wall_extension};
-pub(super) use pockets::{Credibility, credible, straight_across};
+pub(super) use pockets::{Credibility, closed_built_bays, credible, credible_around, straight_across};
 pub(super) use reserve::{circuit_ground, yield_reserve};
 pub(super) use settle::{resolve_moats, settle, sync_gates};
 pub use moat_audit::{MoatAudit, Uncovered, moat_audit, roads_without_gate};

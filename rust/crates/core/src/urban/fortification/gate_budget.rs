@@ -432,6 +432,34 @@ fn front_across(ring: &[Point], path: &[Point], cum: &[f64], p: &Passage, (from,
 ///   probability `improvisation` (one seeded draw per gate point), and where it cannot turn: the
 ///   passage is then oblique in its straight curtain. So is the passage of a `VILLAGE`, and of a street
 ///   that is already built on.
+/// Widest (m) out-and-back tip of a fitted ring that is a spike of the passages, not a front.
+const SPIKE: f64 = 4.0;
+
+/// The ring without the spikes the passages leave (a tip where the curtain turns back within `SPIKE` m of
+/// its own line, as `g::unneedled`); a vertex at a gate point stays.
+fn despiked(ring: Vec<Point>, gates: &[Point]) -> Vec<Point> {
+    let mut q = ring;
+    let mut changed = true;
+    while changed && q.len() > 3 {
+        changed = false;
+        let mut i = 0;
+        while i < q.len() && q.len() > 3 {
+            let n = q.len();
+            let (a, b, c) = (q[(i + n - 1) % n], q[i], q[(i + 1) % n]);
+            let (u, v) = ((b.x - a.x, b.y - a.y), (c.x - b.x, c.y - b.y));
+            let back = u.0 * v.0 + u.1 * v.1 < 0.0;
+            let tip = back && (u.0 * v.1 - u.1 * v.0).abs() <= SPIKE * u.0.hypot(u.1).max(v.0.hypot(v.1));
+            if tip && !gates.iter().any(|&p| dist(p, b) < 1.0) {
+                q.remove(i);
+                changed = true;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    q
+}
+
 fn fit_passages(mut ring: Vec<Point>, passages: &mut [Passage], previous: &[Point], streets: &mut [Street], c: &Circuit<'_>, surface: Surface<'_>) -> Vec<Point> {
     let turning = c.streets_turn && c.pop >= VILLAGE;
     for i in 0..passages.len() {
@@ -880,6 +908,7 @@ pub(in super::super) fn decide_with_gates(wall: &Shape, streets: &mut Vec<Street
     // A previous gate moved onto its street crossing (`choose`) is fitted no more than it was.
     let held: Vec<Point> = kept.iter().map(|k| k.at).filter(|&a| previous.iter().any(|&q| dist(q, a) < STRAIGHT)).chain(previous.iter().copied()).collect();
     let ring = if c.squared || c.streets_turn { fit_passages(wall.outer.clone(), &mut kept, &held, streets, c, surface) } else { wall.outer.clone() };
+    let ring = despiked(ring, &kept.iter().map(|k| k.at).collect::<Vec<_>>());
     served("after the passages are fitted", &ring, &kept, streets);
     let e = Enclosure {
         path: closed(&ring),

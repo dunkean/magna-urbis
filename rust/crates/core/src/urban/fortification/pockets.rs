@@ -583,11 +583,65 @@ struct Repair {
 /// The natural defence `credible` keeps (W11's justification): across the mouth of `chain` (from one
 /// end of the mouth to the other, either way round) no curtain stands (water, too steep, off the site),
 /// a bay holds water, or a lobe is no thin lobe (more than `lobeShare` of the circuit's `whole` area).
-pub(super) fn kept_by_nature(chain: &[Point], lobe: bool, whole: f64, surface: Surface<'_>) -> bool {
+/// A bay holding `built` land (beyond `BUILT_SHARE` of it) is no natural defence: it is walled in
+/// across ground too steep for a curtain elsewhere.
+pub(super) fn kept_by_nature(chain: &[Point], lobe: bool, whole: f64, surface: Surface<'_>, built: &[Shape]) -> bool {
     let v = &data()["credibility"];
+    if lobe {
+        let (a, b) = (chain[0], chain[chain.len() - 1]);
+        return !standing(a, b, surface, num(&data()["trace"], "maxGrade", 0.9)) || g::signed(chain).abs() > num(v, "lobeShare", 0.25) * whole;
+    }
+    !closable(chain, surface, num(&data()["trace"], "maxGrade", 0.9), built)
+}
+
+/// Share of a bay's land that, built, walls the bay in across steep ground.
+const BUILT_SHARE: f64 = 0.05;
+
+/// A bay the curtain closes by its mouth: dry, its chord on the site and dry, and either no steeper
+/// than `grade` or the bay holding built land (`BUILT_SHARE`): an architect walls the built quarter.
+fn closable(chain: &[Point], surface: Surface<'_>, grade: f64, built: &[Shape]) -> bool {
     let (a, b) = (chain[0], chain[chain.len() - 1]);
-    !standing(a, b, surface, num(&data()["trace"], "maxGrade", 0.9))
-        || if lobe { g::signed(chain).abs() > num(v, "lobeShare", 0.25) * whole } else { !dry_pocket(chain, surface) }
+    dry_pocket(chain, surface)
+        && (standing(a, b, surface, grade) || standing(a, b, surface, f64::INFINITY) && holds_built(chain, built))
+}
+
+/// A finished town circuit walls in its built bays: the run between two hull vertices that makes a
+/// bay (the audit's W11 depth and ratio) gives way to its mouth chord when the land between them is
+/// dry, built on (`BUILT_SHARE`) and clear of `others` (the other circuits), whatever the slope: an
+/// architect walls the built quarter. The chord is a hull edge, so the result is one simple ring;
+/// `None` when no bay is closed.
+pub(in super::super) fn closed_built_bays(shape: &Shape, surface: Surface<'_>, built: &[Shape], others: &[Shape]) -> Option<Shape> {
+    use super::wall_audit::{BAY_DEPTH, BAY_RATIO, hull, seg_dist};
+    let (ring, n) = (&shape.outer, shape.outer.len());
+    if n < 4 || built.is_empty() { return None; }
+    let mut on = hull(ring);
+    on.sort_unstable();
+    on.dedup();
+    if on.len() < 3 { return None; }
+    let (mut out, mut closed) = (vec![], false);
+    for t in 0..on.len() {
+        let (a, b) = (on[t], if t + 1 < on.len() { on[t + 1] } else { on[0] + n });
+        let chain: Vec<Point> = (a..=b).map(|k| ring[k % n]).collect();
+        let (pa, pb) = (chain[0], chain[chain.len() - 1]);
+        let depth = chain.iter().map(|&p| seg_dist(p, pa, pb)).fold(0.0, f64::max);
+        let bay = b - a >= 2 && depth > BAY_DEPTH && depth > BAY_RATIO * dist(pa, pb)
+            && holds_built(&chain, built) && dry_pocket(&chain, surface)
+            && { let land = pocket_land(&chain); others.iter().all(|o| g::intersection(o, &land).iter().all(|p| g::area(p) < 1.0)) };
+        out.push(pa);
+        if bay { closed = true; } else { out.extend_from_slice(&chain[1..chain.len() - 1]); }
+    }
+    let result = g::normalized(Shape { outer: out, holes: vec![] });
+    (closed && result.outer.len() >= 3 && g::simple(&result)).then_some(result)
+}
+
+/// Whether built land covers `BUILT_SHARE` of the land between `chain` and its mouth.
+fn holds_built(chain: &[Point], built: &[Shape]) -> bool {
+    if built.is_empty() { return false; }
+    let land = pocket_land(chain);
+    let (x0, y0, x1, y1) = g::bbox(&land);
+    let held: f64 = built.iter().filter(|s| { let (u0, v0, u1, v1) = g::bbox(s); u0 <= x1 && u1 >= x0 && v0 <= y1 && v1 >= y0 })
+        .flat_map(|s| g::intersection(s, &land)).map(|p| g::area(&p)).sum();
+    held >= BUILT_SHARE * g::area(&land)
 }
 
 /// A new run of curtain from `a` to `b` stands on the site, on dry ground no steeper than `grade`.
@@ -601,9 +655,14 @@ fn standing(a: Point, b: Point, surface: Surface<'_>, grade: f64) -> bool {
 /// A chord over water (`dry_pocket`), over ground steeper than the wall stands on or off the site is
 /// never drawn: the curtain keeps following the natural defence there.
 pub(in super::super) fn credible(shape: &Shape, surface: Surface<'_>, rules: Credibility) -> Shape {
+    credible_around(shape, surface, rules, &[])
+}
+
+/// `credible`, the bays holding `built` land (`holds_built`) walled in across steep ground too.
+pub(in super::super) fn credible_around(shape: &Shape, surface: Surface<'_>, rules: Credibility, built: &[Shape]) -> Shape {
     const PASSES: usize = 8;
     const ROUNDS: usize = 64;
-    let bay = |chain: &[Point]| standing(chain[0], chain[chain.len() - 1], surface, rules.grade) && dry_pocket(chain, surface);
+    let bay = |chain: &[Point]| closable(chain, surface, rules.grade, built);
     // A ring left by an overlay may carry sides of a few micrometres or needles that read as touching
     // sides: they go (vertices under a centimetre apart are one) before the ring is judged.
     let cleaned = (!g::simple(shape)).then(|| {
@@ -966,6 +1025,45 @@ mod tests {
         // Ground rising 2 m per metre eastward: no chord across the neck stands on it.
         let steep: Vec<f32> = (0..N * N).map(|i| ((i % N) as f64 * cell * 2.0) as f32).collect();
         assert_eq!(credible(&keyhole(), surface(&steep, &vec![0; N * N]), Credibility::read()), keyhole());
+        // A built quarter in the chamber is walled in across the steep ground all the same.
+        let quarter = ring(&[(570.0, 670.0), (630.0, 670.0), (630.0, 730.0), (570.0, 730.0)]);
+        let walled = credible_around(&keyhole(), surface(&steep, &vec![0; N * N]), Credibility::read(), &[quarter]);
+        assert!(g::area(&walled) > g::area(&keyhole()), "the built bay is closed");
+    }
+
+    /// A replayed ring (repro-h83e7z-45k outer-0, `pockets_rings.json`, shifted onto the test surface) whose
+    /// thin lobe the audit flagged (W11): credible cuts it. The medina-citadel-30k castle estate is kept in the
+    /// fixture for the record: its arm sits inside a lobe over `lobe_share`, so no neck of it is a repair.
+    #[test]
+    fn credible_cuts_the_lobes_of_replayed_rings() {
+        let data: serde_json::Value = serde_json::from_str(include_str!("pockets_rings.json")).unwrap();
+        let (height, water) = (vec![10.0; N * N], vec![0; N * N]);
+        let s = surface(&height, &water);
+        for (name, at) in [("repro", (1084.5, 2710.0))] {
+            let shift = &data[name]["shift"];
+            let neck = pt(at.0 + shift[0].as_f64().unwrap(), at.1 + shift[1].as_f64().unwrap());
+            let ring = g::normalized(Shape { outer: data[name]["ring"].as_array().unwrap().iter().map(|p| pt(p[0].as_f64().unwrap(), p[1].as_f64().unwrap())).collect(), holes: vec![] });
+            let rules = Credibility::read();
+            let (r, whole) = (&ring.outer, g::area(&ring));
+            let near = |p: Point, q: Point| dist(pt((p.x + q.x) * 0.5, (p.y + q.y) * 0.5), neck) < 30.0;
+            let found: Vec<Neck> = necks(r, rules.neck_gap, rules.neck_ratio).into_iter().filter(|k| near(k.a, k.b)).collect();
+            eprintln!("{name}: {} vertices, area {whole:.0}, necks near: {}", r.len(), found.len());
+            for k in found.iter().take(3) { eprintln!("  neck {:?}", k); }
+            let reps = neck_repairs(r, whole, &rules);
+            eprintln!("  neck repairs {}, near: {:?}", reps.len(), reps.iter().enumerate().filter(|(_, x)| x.via.len() == 2 && near(x.via[0], x.via[1])).map(|(i, x)| (i, x.kind as u8, x.start, x.end)).collect::<Vec<_>>());
+            for rep in reps.iter().filter(|x| x.via.len() == 2 && near(x.via[0], x.via[1])).take(2) {
+                let o = spliced(r, rep.start, rep.end, &rep.via);
+                let base = sides(r);
+                let fresh: Vec<usize> = (0..o.len()).filter(|&i| !base.contains(&side_key(o[i], o[(i + 1) % o.len()]))).collect();
+                let next = Shape { outer: o.clone(), holes: vec![] };
+                eprintln!("  repair {}..{}: touching {:?}, change {:.0} (share {:.0}), standing {}", rep.start, rep.end, g::touching_side(&o, &fresh).is_ok(),
+                    g::area(&next) - whole, rules.lobe_share * whole, standing(rep.via[0], rep.via[1], s, rules.grade));
+            }
+            let out = credible(&ring, s, rules);
+            let left = necks(&out.outer, rules.neck_gap, rules.neck_ratio).into_iter().filter(|k| near(k.a, k.b)).count();
+            eprintln!("  credible: {} -> {} vertices, area {:.0}, necks near left {left}", r.len(), out.outer.len(), g::area(&out));
+            assert_eq!(left, 0, "{name}: the thin lobe is cut");
+        }
     }
 
     #[test]

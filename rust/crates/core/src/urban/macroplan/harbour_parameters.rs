@@ -39,9 +39,9 @@ fn fabric(regions: &[Shape], site: &Site) -> Vec<Shape> {
 /// ordinary navigable rivers (a few to a few tens of metres), the channel sea-going ships worked.
 const ESTUARY_WIDTH: f64 = 120.0;
 
-/// A front on the sea or a lake, or on a river mouth at least `ESTUARY_WIDTH` across.
+/// A front on the sea or a lake, or on a navigable river mouth at least `ESTUARY_WIDTH` across.
 fn open_front(surface: Surface<'_>, path: &[Point]) -> bool {
-    !river_side(surface, path) || channel_width(surface, path) >= ESTUARY_WIDTH
+    !river_side(surface, path) || { let width = channel_width(surface, path); width >= ESTUARY_WIDTH && river_navigable(surface, width) }
 }
 
 /// A town whose own waterfront is open water: a sea or lake site, or (for a port without a
@@ -140,7 +140,7 @@ pub(super) fn select(pieces: &mut Vec<Piece>, regions: &[Shape], streets: &[Stre
             let mut path=sub_path(&piece.path,from,(from+span).min(total));
             let Some(value)=score(&path,&main,surface,site,cfg) else {continue;};
             if landing_streets(&mut path,streets,surface,cfg).is_none() {continue;}
-            let open=!piece.river || (town_open && channel_width(surface,&path)>=ESTUARY_WIDTH);
+            let open=!piece.river || (town_open && channel_width(surface,&path)>=ESTUARY_WIDTH && navigable_front(surface,&path));
             candidates.push((value,path,piece.river,open));
         }
     }

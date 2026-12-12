@@ -28,7 +28,7 @@ pub(super) fn water(surface: Surface<'_>, path: &[Point]) -> Option<Water> {
 }
 
 fn sample_water(surface: Surface<'_>, path: &[Point]) -> Option<Water> {
-    if channel_width(surface, path) < NAVIGABLE { return None; }
+    if !navigable_front(surface, path) { return None; }
     let at = sub_path(path, 0.0, length(path) * 0.5);
     let (&p, &prev) = (at.last()?, at.get(at.len().checked_sub(2)?)?);
     let t = unit(prev, p);

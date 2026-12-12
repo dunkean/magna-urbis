@@ -57,7 +57,7 @@ const MAX_CARGO: usize = 36;
 const MAX_FRONTS: usize = 64;
 const MAX_KERBS: usize = 90;
 
-fn data() -> &'static Value {
+pub(in crate::urban) fn data() -> &'static Value {
     static DATA: OnceLock<Value> = OnceLock::new();
     DATA.get_or_init(|| serde_json::from_str(include_str!("harbours.json")).expect("harbours.json"))
 }
