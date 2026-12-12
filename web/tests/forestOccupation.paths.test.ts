@@ -35,7 +35,8 @@ describe('agricultural lanes in the Render3D occupation', () => {
       expect(pixel[2]).toBe(9);
       expect(pixel[0]).toBeGreaterThan(128);
       expect(pixel[1]).toBeLessThan(128);
-      expect(pixel[3]).toBe(255);
+      // Alpha is the signed root room (128 + 16 d): at or under 128 no crown may root on the lane.
+      expect(pixel[3]).toBeLessThanOrEqual(128);
     }
     expect(sample(200, 100)[1]).toBeGreaterThan(128);
   });
