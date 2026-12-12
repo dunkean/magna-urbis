@@ -24,7 +24,7 @@ import { offsetRibbon, polygonCentroid } from '../gen/core/geom';
 import { pointInRing, orientPos } from '../gen/geo/poly';
 import { TileIndex, boxesOf, chunkPolyline } from './tileindex';
 import { holdingTone } from './furrows';
-import { LAND_CLASS_LOOKS, isLandClass, landClassHatchDegrees, landClassHatchName, landClassParent } from './style/landClasses';
+import { LAND_CLASS_LOOKS, classLayer, isLandClass, landClassHatchDegrees, landClassHatchName } from './style/landClasses';
 import { cropBand, holdingCrops, worldLandCultures } from '../ui/landDetail';
 import { edgeShareOf, latticeRange, orchardAxis, orchardClears, orchardTree, ringsDistance, type OrchardTree } from './orchardRows';
 import { pavementSites, splitByPavement, type RoadPavement } from './roadPavement';
@@ -371,7 +371,7 @@ export function buildScene(world0: World, tileSize = TILE_SIZE, build: SceneBuil
       for (const a of lu.areas) {
         const entry = { poly: a.poly, holes: a.holes, stripAngle: a.stripAngle };
         // A refined class has its own layer (lc-<class>): each style draws it with its own look or its parent's.
-        const own = isLandClass(a.landClass) && landClassParent(a.landClass) !== 'forest' ? a.landClass : undefined;
+        const own = isLandClass(a.landClass) && classLayer(a.landClass) ? a.landClass : undefined;
         const target = own ? byClass : byKind,
           key = own ?? a.kind;
         let l = target.get(key as LandKind);

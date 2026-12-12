@@ -74,22 +74,22 @@ describe('shared tree placement (render/vegetation/placement.ts)', () => {
     expect(cut).toBeGreaterThan(100);
   });
 
-  it('applies the exact way width rule to the Painted map, Parchment and Satellite trees alike', () => {
+  it('roots the Painted map, Parchment and Satellite trees by the raster width rule of the ground crowns', () => {
     const n = 128,
       rgba = new Uint8Array(n * n * 4);
     for (let i = 0; i < rgba.length; i += 4) rgba.set([235, 110, 80, 255], i);
-    // All woods: open far below, woods far inside, no class, free roots; one covered track at y = 300 the raster misses.
-    const occ = new Uint8Array(32 * 32 * 4);
-    for (let i = 0; i < occ.length; i += 4) occ.set([0, 255, 0, 255], i);
-    const half = 1.5,
-      occupation: ForestOccupation = { x: 0, y: 0, width: 2400, n: 32, rgba: occ, key: 'woods', ways: [roadCorridor([{ x: 0, y: 300 }, { x: 2400, y: 300 }], 3)] };
+    // All woods with one 3 m track at y = 300 in the occupation raster (2 m texels). The roots follow the raster's rule, the
+    // one the ground's crowns follow (crowns.glsl placementPhysicalGate): an exact-way test kept roots off tracks the
+    // ground crowned, and the tilted view showed those crowns flat on the track with no tree over them.
+    const forest = { kind: 'forest' as const, poly: [{ x: 0, y: 0 }, { x: 2400, y: 0 }, { x: 2400, y: 2400 }, { x: 0, y: 2400 }] };
+    const occupation = forestOccupation({ areas: [forest], reserve: [], farmsteads: [] }, 1200, 2, [roadCorridor([{ x: 0, y: 300 }, { x: 2400, y: 300 }], 3)], [])!;
     const inputs: TreeInputs = { field: { x: 0, y: 0, width: 2400, n, rgba, key: 'landscape' }, occupation, seed: 5, climate: { temperature: 10, precipitation: 900 }, renderV2: 1, zone: 0, season: 0.5, water: () => 0, height: () => 20 };
     const check = (trees: Float32Array): number => {
       let near = 0;
       for (let i = 0; i < trees.length; i += TREE_STRIDE) {
-        const d = Math.abs(trees[i + 1] - 300);
-        if (d < 12) near++;
-        expect(d).toBeGreaterThanOrEqual(half + Math.max(0, trees[i + 3] - WAY_CROWN_SLACK) - 1e-3);
+        if (Math.abs(trees[i + 1] - 300) < 12) near++;
+        // No trunk inside a way the raster holds.
+        expect(occupationAt(occupation, trees[i], trees[i + 1]).room).toBeGreaterThan(0);
       }
       return near;
     };
@@ -103,11 +103,6 @@ describe('shared tree placement (render/vegetation/placement.ts)', () => {
     const paper = new PaintedTreePlacement({ spacing: 6, palette: {} as never, atlas: 'paper', seed: 5, climate: { temperature: 10, rainfall: 900 }, forest: true, paper: { density: 0.9, conifer: 0.2, palm: 0, larch: 0, zone: 'temperate' } });
     expect(check(run(painted))).toBeGreaterThan(0);
     expect(check(run(paper))).toBeGreaterThan(0);
-    // Satellite: crown radius in float 3 is the modelled width, at most the stand radius the rule held.
-    const satellite = buildNearTrees(inputs, { x: 240, y: 336, forwardX: 0, forwardY: 1, area: { minX: 192, minY: 288, maxX: 288, maxY: 384 } });
-    let near = 0;
-    for (let i = 0; i < satellite.length; i += TREE_STRIDE) if (Math.abs(satellite[i + 1] - 300) < 12) near++;
-    expect(near).toBeGreaterThan(0);
-    for (let i = 0; i < satellite.length; i += TREE_STRIDE) expect(Math.abs(satellite[i + 1] - 300)).toBeGreaterThanOrEqual(half);
+    expect(check(buildNearTrees(inputs, { x: 240, y: 336, forwardX: 0, forwardY: 1, area: { minX: 192, minY: 288, maxX: 288, maxY: 384 } }))).toBeGreaterThan(0);
   });
 });

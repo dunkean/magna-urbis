@@ -143,6 +143,10 @@ export interface LandArea {
   strips?: Polygon[];
   /** One compact holding; furrows and tone cover the holding, respecting holes. */
   fieldLayout?: 'parcel';
+  /** Planting row spacing (m) of an orchard-like class (orchard, vineyard, olive grove, palm garden), rows along `stripAngle`. */
+  rowSpacing?: number;
+  /** Stage of a rotating class: swidden `cleared`, `cropped` or `fallow`; fungal grove `mature`, `regrowth` or `cut`. */
+  stage?: string;
 }
 export type RoofKind = 'gable' | 'hip' | 'flat' | 'dome' | 'pyramidal' | 'pagoda' | 'thatch-round' | 'none' | 'tiled-hip' | 'conical' | 'barrel' | 'terraced';
 export type FarmSize = 'cottage' | 'family' | 'large' | 'manor';

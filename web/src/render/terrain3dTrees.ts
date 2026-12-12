@@ -8,11 +8,12 @@ import { TREE_CELL_BLOCK, TREE_VOLUME_BLOCK } from '../../../rust/bridge/treeOwn
  * autumn hues, leaf fall, snow load from a climate proxy): the painted crown keeps the exact Render colour. Display only. */
 import { groundSnowAtAltitude } from './seasonPalette';
 import { ForestRoom, forestCrownSetback } from './forestRoom';
-import { clearingRoomOf, forestBeachAt, gridBilinear, occupationAt, onGrid, roomKeeps, wayKeeps } from './vegetation/placement';
+import { VINE_FAMILY, clearingRoomOf, forestBeachAt, gridBilinear, occupationAt, occupationGate, onGrid, roomKeeps } from './vegetation/placement';
+import { LAND_CLASSES, ROW_LEVEL_SHIFT, plantsOrchardTrees, rowSpacingLevel } from './style/landClasses';
 import { calendarSeason, seasonWeights, type SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
 import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, FOREST_GIANT_PAINTED, FOREST_HEDGE_WIDEN, FOREST_LANDMARK, FOREST_LANDMARK_MAX, FOREST_LONE_WIDEN, forestBiomeRow, forestGiant, forestSocial, type ForestBiome, type ForestSocial } from '../../../rust/bridge/terrainForestStature';
-import { ORCHARD_SPACING, orchardClears, orchardTree, rowAxisOfByte, type OrchardTree } from './orchardRows';
+import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardClears, orchardKeeps, orchardTree, rowAxisOfByte, type OrchardTree } from './orchardRows';
 import { FOREST_CROWN_PIGMENTS, FOREST_FIELD, FOREST_TAU_TABLE, forestHash, type ForestField, type ForestOccupation } from '../../../rust/bridge/terrainForest';
 
 /** Render distance of the near trees (m), adjustable: full trees within `near` (2/3 of it), none beyond `far`. */
@@ -394,6 +395,31 @@ export function buildNearTrees(inputs: TreeInputs, view: TreeView): Float32Array
   return step.value;
 }
 
+/** Diagnostics of the vine stands since the last reset (v2/testHook.ts vineProbe): lattice points tried inside the
+ * vineyards' bounds, refused by the occupation (class, room, ways) or the ground, stood; the first refused and stood points. */
+export const VINE_PROBE: { calls: number; patches: number; tried: number; gated: number; ground: number; emitted: number; sample?: Record<string, number | undefined>; point?: Record<string, number> } = { calls: 0, patches: 0, tried: 0, gated: 0, ground: 0, emitted: 0 };
+/** Most vine plants one call stands: about 2 ha of vineyard at 2.1 x 1.26 m (a streamed 96 m block holds at most 3,500). */
+export const VINE_MAX = 8_000;
+/** Range [u0, u1, v0, v1] of points (x, y, ...) or {x, y}[] in the frame of axis (ca, sa). */
+function frameRange(points: readonly number[] | readonly { x: number; y: number }[], ca: number, sa: number): [number, number, number, number] {
+  let u0 = Infinity,
+    u1 = -Infinity,
+    v0 = Infinity,
+    v1 = -Infinity;
+  const n = typeof points[0] === 'number' ? points.length / 2 : points.length;
+  for (let k = 0; k < n; k++) {
+    const p = points[k] as { x: number; y: number },
+      x = typeof points[0] === 'number' ? (points[2 * k] as number) : p.x,
+      y = typeof points[0] === 'number' ? (points[2 * k + 1] as number) : p.y;
+    const u = x * ca + y * sa,
+      v = -x * sa + y * ca;
+    u0 = Math.min(u0, u);
+    u1 = Math.max(u1, u);
+    v0 = Math.min(v0, v);
+    v1 = Math.max(v1, v);
+  }
+  return [u0, u1, v0, v1];
+}
 const orchardIndexes = new WeakMap<Orchards, OrchardIndex>();
 type Orchards = NonNullable<NonNullable<ForestOccupation['detail']>['orchards']>;
 type TreeArea = NonNullable<TreeView['area']>;
@@ -649,6 +675,11 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   const tree = {} as OrchardTree;
   const orchardArea = area ?? { minX: view.x - TREE_FAR, minY: view.y - TREE_FAR, maxX: view.x + TREE_FAR, maxY: view.y + TREE_FAR };
   for (const { patch, u0, u1, v0, v1 } of orchards?.inArea(orchardArea) ?? []) {
+    if (!plantsOrchardTrees({ kind: 'orchard', landClass: patch.landClass })) continue;
+    // Olives and palms (orchardRows.ts ORCHARD_CLASS_TREES, forest.glsl orchardCrown): own size, share, height and colour.
+    const shape = ORCHARD_CLASS_TREES[patch.landClass ?? ''],
+      palm = patch.landClass === 'palm-garden',
+      evergreen = !!shape;
     const [ca, sa] = patch.along;
     // The lattice range around the eye, or around the area (its corners in the orchard's frame).
     const corners = area ? [area.minX, area.minY, area.maxX, area.minY, area.minX, area.maxY, area.maxX, area.maxY] : [view.x, view.y],
@@ -666,7 +697,10 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     for (let j = j0; j <= j1; j++) {
       yield;
       for (let i = i0; i <= i1; i++) {
-        const { x, y, radius, height, h2 } = orchardTree(i, j, ca, sa, seed, tree);
+        const { x, y, h, h2 } = orchardTree(i, j, ca, sa, seed, tree);
+        if (!orchardKeeps(patch.landClass, h)) continue;
+        const radius = tree.radius * (shape?.radius ?? 1),
+          height = tree.height * (shape?.height ?? 1);
         const dx = x - view.x,
           dy = y - view.y;
         const d2 = dx * dx + dy * dy;
@@ -689,15 +723,85 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         if (z === undefined || z <= 0) continue;
         const tint = u8(Math.imul(h2, 0x9e3779b9) >>> 0, 0),
           tone = 0.86 + 0.28 * tint;
-        // The spring colour; the draw turns it towards summer, autumn and bare branches (WORLD_TREE_VS fruit).
-        const c = [0.25 * tone, 0.34 * tone, 0.15 * tone];
-        // Standard fruit trees: a 2.4-2.9 m stem under the crown (crown 60 % of the height).
+        // The spring colour; the draw turns it towards summer, autumn and bare branches (WORLD_TREE_VS fruit). Olives stay
+        // grey-green and palms dark green all year (evergreen: no fruit or leafless flag).
+        const c = patch.landClass === 'olive' ? [0.35 * tone, 0.38 * tone, 0.28 * tone] : palm ? [0.14 * tone, 0.22 * tone, 0.1 * tone] : [0.25 * tone, 0.34 * tone, 0.15 * tone];
+        // Standard fruit trees: a 2.4-2.9 m stem under the crown (crown 60 % of the height); olives a low crown (70 %),
+        // palms a flat head of fronds (25 %) on a tall stem.
         inputs.emittedId?.(h2, (i & 255) | ((j & 255) << 8) | (7 << 16));
-        emit(x, y, z, radius, height, 0.6 * height, 0, tint * 6.2831853, c[0], c[1], c[2], TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0));
+        emit(x, y, z, radius, height, (palm ? 0.25 : evergreen ? 0.7 : 0.6) * height, 0, tint * 6.2831853, c[0], c[1], c[2], evergreen ? 0 : TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0));
         if (count >= cap) return out.slice(0, count);
       }
     }
   }
+  // Vines: miniature plants (0.8-1.2 m crowns, about 1.5 m tall) on the vineyard's rows, rows `rowSpacing` apart on the
+  // lines of the ground's vine mark (landClass.glsl mark 1), a plant every 0.6 row spacing along a row, slightly jittered.
+  // A vineyard holds about 3,800 plants a hectare: near the eye they stand only within VINE_FAR (a 1 m crown spans about a
+  // pixel there; beyond, the ground's rows take over), thinned with distance like the trees; a streamed block (`area`, 96 m,
+  // about 3,500 plants when all vineyard) keeps them all, the block draw thins them with the trees. At most VINE_MAX a call.
+  const VINE_FAR = Math.min(TREE_FAR, 320),
+    vineFull2 = Math.min(full2, 120 * 120),
+    vineCap = Math.min(cap, count + VINE_MAX * TREE_STRIDE);
+  const vineArea = area ?? { minX: view.x - VINE_FAR, minY: view.y - VINE_FAR, maxX: view.x + VINE_FAR, maxY: view.y + VINE_FAR };
+  VINE_PROBE.calls++;
+  for (const { patch } of orchards?.inArea(vineArea) ?? []) {
+    if (plantsOrchardTrees({ kind: 'orchard', landClass: patch.landClass }) || count >= vineCap) continue;
+    VINE_PROBE.patches++;
+    const [ca, sa] = patch.along,
+      across = patch.rowSpacing ?? 2.1,
+      along = 0.6 * across,
+      // The class raster byte the ground's vine mark salts its plant hash with (landClass.glsl, ui/landDetail.ts).
+      code = (LAND_CLASSES.indexOf('vineyard') + 1) | (rowSpacingLevel('vineyard', across) << ROW_LEVEL_SHIFT);
+    // Lattice ranges of the area (or the eye's reach) in the row frame: u along the rows, v across them.
+    const corners = [vineArea.minX, vineArea.minY, vineArea.maxX, vineArea.minY, vineArea.minX, vineArea.maxY, vineArea.maxX, vineArea.maxY],
+      [pu0, pu1, pv0, pv1] = frameRange(patch.poly, ca, sa),
+      [au0, au1, av0, av1] = frameRange(corners, ca, sa);
+    const i0 = Math.floor(Math.max(pu0, au0) / along),
+      i1 = Math.ceil(Math.min(pu1, au1) / along),
+      j0 = Math.floor(Math.max(pv0, av0) / across),
+      j1 = Math.ceil(Math.min(pv1, av1) / across);
+    for (let j = j0; j <= j1 && count < vineCap; j++) {
+      yield;
+      for (let i = i0; i <= i1; i++) {
+        // The ground's plant (landClass.glsl mark 1): cell (row j, plant i), centre jittered by 0.03 of the hash bytes.
+        const h = forestHash(j, i, code, 7919),
+          u = (i + 0.5 + (0.03 * ((h >>> 8) & 255)) / 255) * along,
+          v = (j + (0.03 * (h & 255)) / 255) * across;
+        const x = ca * u - sa * v,
+          y = sa * u + ca * v,
+          dx = x - view.x,
+          dy = y - view.y,
+          d2 = dx * dx + dy * dy;
+        if (area) {
+          if (!inArea(x, y)) continue;
+        } else if (d2 > VINE_FAR * VINE_FAR || dx * view.forwardX + dy * view.forwardY < -24 || (d2 > vineFull2 && u8(h, 24) >= vineFull2 / d2)) continue;
+        const radius = 0.4 + 0.2 * u8(h, 16),
+          o = occAt(x, y);
+        VINE_PROBE.tried++;
+        if (!inside(patch.poly, x, y) || patch.holes?.some(hole => inside(hole, x, y))) continue;
+        if (!o || !occupationGate(VINE_FAMILY, o, radius)) {
+          VINE_PROBE.gated++;
+          VINE_PROBE.sample ??= { x, y, cls: o?.cls, room: o?.room, cell: o?.cell };
+          continue;
+        }
+        if (clearingRoom && !clearingRoom.keeps(x, y, radius)) continue;
+        const z = inputs.height(x, y);
+        if (inputs.water(x, y) >= 0.05 || z === undefined || z <= 0) {
+          VINE_PROBE.ground++;
+          continue;
+        }
+        const tone = 0.85 + 0.3 * u8(h, 20),
+          height = 1.3 + 0.4 * u8(h, 12);
+        VINE_PROBE.emitted++;
+        VINE_PROBE.point ??= { x, y, z, cls: o.cls, room: o.room };
+        inputs.emittedId?.(h, (i & 255) | ((j & 255) << 8) | (8 << 16));
+        // A bush, not a small tree: the crown takes 90 % of the height (a 15 cm stock under it).
+        emit(x, y, z, radius, height, 0.9 * height, 0, u8(h, 4) * 6.2831853, 0.17 * tone, 0.25 * tone, 0.1 * tone, TREE_DECIDUOUS | (v2 ? TREE_LEAFLESS : 0));
+        if (count >= vineCap) break;
+      }
+    }
+  }
+  if (count >= cap) return out.slice(0, count);
   const far2 = TREE_FAR * TREE_FAR,
     block = TREE_BLOCK;
   const bx0 = Math.floor((view.x - TREE_FAR) / block),
@@ -811,8 +915,6 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             if (e2 > full2 && u8(forestHash(i, j, level * 2 + 61, crownSeed), 0) >= full2 / e2) continue;
           }
           if (orchardRoom && !orchardRoom.keeps(cx, cy, 0)) continue;
-          // Exact ways: no trunk on a road or a street, whatever the raster resolution (the crown's width rule follows below).
-          if (!wayKeeps(occ, cx, cy, 0)) continue;
           const h2 = forestHash(i, j, level * 2 + 1, crownSeed);
           const centre = fieldAt(cx, cy);
           if (!centre) continue;
@@ -872,7 +974,10 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
             radius = rootRadius(height, needle);
           // The width rule of every family (placement.ts; crowns.glsl placementPhysicalGate on the raster, the exact ways here):
           // a crown of this radius reaches at most WAY_CROWN_SLACK past a way's trunk line.
-          if (v2 && ((o && !roomKeeps(o, radius)) || !wayKeeps(occ, cx, cy, radius))) continue;
+          // The way width rule on the occupation raster alone, as the ground's crowns (crowns.glsl placementPhysicalGate): the
+          // exact ways refused roots beside tracks narrower than a texel that the ground kept, and the tilted view showed those
+          // ground crowns flat on the track with no tree over them.
+          if (v2 && o && !roomKeeps(o, radius)) continue;
           if (!v2 && o && occ && open < 0 && open > -radius) {
             const e = occCell,
               openAt = (x: number, y: number): number => occAt(x, y)?.open ?? -1e3;

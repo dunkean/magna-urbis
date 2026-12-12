@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import contract from '../../rust/crates/core/src/landuse/classes.json';
-import { LAND_CLASSES, LAND_CLASS_LOOKS, landClassUniforms } from '../src/render/style/landClasses';
+import { LAND_CLASSES, LAND_CLASS_LOOKS, ROW_LEVEL_SHIFT, landClassUniforms, rowSpacingOfLevel } from '../src/render/style/landClasses';
 import { landClassRaster } from '../src/ui/landDetail';
 import { PALETTES } from '../src/render/styles';
 import type { LandUseLayer } from '../src/gen/types';
@@ -23,11 +23,15 @@ describe('land-use class looks (LU-5)', () => {
       { x: x + 100, y: 100 },
       { x, y: 100 },
     ];
-    const layer: LandUseLayer = { areas: [{ kind: 'orchard', landClass: 'vineyard', poly: square(0) }, { kind: 'field', poly: square(200) }, { kind: 'pasture', landClass: 'paddock', poly: square(400) }], farmsteads: [], reserve: [] };
+    const layer: LandUseLayer = { areas: [{ kind: 'orchard', landClass: 'vineyard', rowSpacing: 2.6, poly: square(0) }, { kind: 'field', poly: square(200) }, { kind: 'pasture', landClass: 'paddock', poly: square(400) }], farmsteads: [], reserve: [] };
     const raster = landClassRaster(layer)!;
     const at = (x: number, y: number) => raster.data[Math.floor((y - raster.y) / (raster.width / raster.n)) * raster.n + Math.floor((x - raster.x) / (raster.width / raster.n))];
-    expect(at(50, 50)).toBe(LAND_CLASSES.indexOf('vineyard') + 1);
-    expect(at(450, 50)).toBe(LAND_CLASSES.indexOf('paddock') + 1);
+    // Low five bits: the class; top three: the row spacing level (4, the class period, without a spacing).
+    expect(at(50, 50) & 31).toBe(LAND_CLASSES.indexOf('vineyard') + 1);
+    expect(rowSpacingOfLevel('vineyard', at(50, 50) >> ROW_LEVEL_SHIFT)).toBeCloseTo(2.6, 0);
+    // forest.glsl orchardCrown and orchardRows.ts ORCHARD_CLASS_TREES name the olive and palm classes by these ids.
+    expect([LAND_CLASSES.indexOf('olive') + 1, LAND_CLASSES.indexOf('palm-garden') + 1]).toEqual([6, 7]);
+    expect(at(450, 50)).toBe((LAND_CLASSES.indexOf('paddock') + 1) | (4 << ROW_LEVEL_SHIFT));
     expect(at(250, 50)).toBe(0);
   });
 

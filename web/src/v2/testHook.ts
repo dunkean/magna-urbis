@@ -38,8 +38,9 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.capture(stage, { town?, download? })     // JSON text of one request with its raster: a Rust replay fixture
 //   __v2Test.display()                                // backends, GL renderers, WebGPU adapter, fallbacks, losses, programs
 //   __v2Test.style()                                  // requested look and ordered layers of the presented frame, with owners, inputs and existing timings
+//   await __v2Test.vineProbe(reset = true)          // 3D vine stands: points tried, refused (occupation, ground), stood
 //   __v2Test.frameState()                             // read the last frame without requesting a repaint or waiting
-//   await __v2Test.setShotAppearance(preset, season, custom?) // update only the display before framing a capture
+//   await __v2Test.setShotAppearance(preset, season, custom?, trees3d?) // update only the display before framing a capture
 //   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
 //                                                     // drawn complete (FrameState); rejects with the state and its problems
 //   await __v2Test.groundBench({ repeats?, compileRuns?, worldRuns?, tiles?, dump? })
@@ -325,9 +326,11 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     settings: () => structuredClone(bindings.getSettings()),
     loadSettings: (settings: V2Settings) => bindings.load({ settings, mods: [] }),
     groundVariant: () => bindings.getSettings().appearance?.composition?.ground.variant,
-    async setShotAppearance(preset: PresetId, season: number, custom?: { ground: Pick<CompositionRecipe['ground'], 'look' | 'variant'> }) {
+    async setShotAppearance(preset: PresetId, season: number, custom?: { ground: Pick<CompositionRecipe['ground'], 'look' | 'variant'> }, trees3d?: boolean) {
       const { writeAppearanceControl } = await import('./renderControls');
       const settings = bindings.getSettings();
+      // The modelled 3D trees are a user switch, off by default (machineView.ts): a shot of the tilted trees asks for them.
+      if (trees3d !== undefined) writeAppearanceControl(settings, 'appearance.city.trees3d', trees3d);
       writeAppearanceControl(settings, 'appearance.composition.preset', custom ? 'parchment' : preset);
       writeAppearanceControl(settings, 'appearance.composition.effects.season', season);
       writeAppearanceControl(settings, 'appearance.composition.effects.ambience', 'day');
@@ -633,6 +636,14 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     },
     style() {
       return styleReport(bindings.styleReportInput());
+    },
+    /** The 3D vine stands since the last call (terrain3dTrees.ts VINE_PROBE): calls, vineyard patches, points tried, refused
+     * by the occupation or the ground, stood, with a refused and a stood point; `reset` clears it after reading. */
+    async vineProbe(reset = true) {
+      const [{ VINE_PROBE }, { treeRoots }] = await Promise.all([import('../render/terrain3dTrees'), import('../render/vegetation/rootCache')]);
+      const copy = { ...JSON.parse(JSON.stringify(VINE_PROBE)), roots: { ...treeRoots.stats } };
+      if (reset) Object.assign(VINE_PROBE, { calls: 0, patches: 0, tried: 0, gated: 0, ground: 0, emitted: 0, sample: undefined, point: undefined });
+      return copy;
     },
     frameState: () => bindings.frameState(),
     async groundBench(options?: import('../render/ground/bench').GroundBenchOptions) {

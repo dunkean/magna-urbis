@@ -1,6 +1,7 @@
 /**
  * The Cavern family (cavern.rs render): Physical recipes with `terrain: cavern` (Underdark maps). Per tile: walls, vault
- * height and wetness; the lit floor (mineral ground, damp, moss, pebbles); its fungus caps, packed with the floor as the
+ * height and wetness; the lit floor (mineral ground, damp, moss, pebbles); the land-use classes' floor (groves, lichen,
+ * fishponds); its fungus caps, packed with the floor as the
  * LandSite water reads; the rock; the channel, fresh-water and ice passes over the cave-prepared water; then the Cave look composition, paper ramp and rock mix.
  * physical.ts and physical-looks.ts exclude cavern terrain.
  */
@@ -24,7 +25,7 @@ export const CAVERN_FAMILY: GroundFamily = {
   passes: [
     { name: 'cavern-wall', kind: 'tile', modules: ['cavernWall'], main: CAVERN_PASS_MAINS.wall, outputs: words('cavern', 2) },
     { name: 'cavern-ground', kind: 'tile', modules: ['cavernFloor'], main: CAVERN_PASS_MAINS.ground, reads: ['cavern0', 'cavern1'], outputs: words('cavernGround', 1) },
-    { name: 'cavern-floor', kind: 'tile', modules: ['cavernFloor'], main: CAVERN_PASS_MAINS.floor, reads: ['cavern0', 'cavern1', 'cavernGround0'], outputs: [...WATER_SITE_OUTPUTS] },
+    { name: 'cavern-floor', kind: 'tile', modules: ['cavernFloor', 'cavernClass'], main: CAVERN_PASS_MAINS.floor, reads: ['cavern0', 'cavern1', 'cavernGround0'], outputs: [...WATER_SITE_OUTPUTS] },
     { name: 'cavern-rock', kind: 'tile', modules: ['cavernRock'], main: CAVERN_PASS_MAINS.rock, reads: ['cavern0', 'cavern1'], outputs: words('cavernRock', 1) },
     water('water-river'),
     water('water-fresh'),

@@ -5,6 +5,7 @@
  * The underdark relief itself is carved at world generation (underdark.rs) and stays there.
  */
 import type { GroundBakeContext, GroundModule, GroundTextureData, MaterialRecipeJson } from '../../module';
+import classGlsl from './cavernClass.glsl?raw';
 import commonGlsl from './cavernCommon.glsl?raw';
 import composeGlsl from './cavernCompose.glsl?raw';
 import composePass from './cavernCompose.pass.glsl?raw';
@@ -16,6 +17,7 @@ import rockPass from './cavernRock.pass.glsl?raw';
 import wallGlsl from './cavernWall.glsl?raw';
 import wallPass from './cavernWall.pass.glsl?raw';
 import { vaultTexture } from './vault';
+import { LAND_CLASSES } from '../../../style/landClasses';
 
 type CavernTerrain = Extract<NonNullable<MaterialRecipeJson['terrain']>, { kind: 'cavern' }>;
 type Context = GroundBakeContext<MaterialRecipeJson>;
@@ -63,5 +65,8 @@ export const cavernWall: GroundModule = {
 };
 
 export const cavernFloor: GroundModule = { name: 'cavernFloor', glsl: floorGlsl, requires: ['cavernCommon', 'landUse', 'relief', 'rivers', 'land', 'waterSite'], inputs: ['cave', 'occupation'], uniforms: () => ({}) };
+// The Underdark's land-use classes on the floor (cavernClass.glsl): their class raster ids.
+const CAVERN_CLASS = { uCavernClass: (['fungal-grove', 'lichen-grazing', 'cave-fishpond'] as const).map(id => LAND_CLASSES.indexOf(id) + 1) };
+export const cavernClass: GroundModule = { name: 'cavernClass', glsl: classGlsl, requires: ['cavernCommon'], inputs: ['landClass'], uniforms: () => CAVERN_CLASS };
 export const cavernRock: GroundModule = { name: 'cavernRock', glsl: rockGlsl, requires: ['cavernCommon'], inputs: [], uniforms: () => ({}) };
 export const cavernCompose: GroundModule = { name: 'cavernCompose', glsl: composeGlsl, requires: ['cavernCommon', 'waterBase', 'waterSite'], inputs: [], uniforms: () => ({}) };

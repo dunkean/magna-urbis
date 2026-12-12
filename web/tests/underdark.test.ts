@@ -202,7 +202,9 @@ describe('Underdark geometric recipes', () => {
         }
       });
       for (const a of w.landuse!.areas) {
-        expect(['commons', 'garden', 'marsh']).toContain(a.kind);
+        // Giant-fungus groves (LU-4) are the underdark's woods: parent kind forest, fine class fungal-grove.
+        if (a.kind === 'forest') expect(a.landClass).toBe('fungal-grove');
+        else expect(['commons', 'garden', 'marsh']).toContain(a.kind);
         if (a.kind === 'garden') expect(a.cultivation).toBe('fungal');
       }
       for (const f of w.landuse!.farmsteads) {

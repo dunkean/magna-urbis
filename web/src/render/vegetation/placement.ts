@@ -132,13 +132,14 @@ export function clearingRoomOf(clearings: NonNullable<ForestOccupation['clearing
   if (!room) clearingRooms.set(clearings, (room = new ForestClearingRoom(clearings)));
   return room;
 }
-/** The exact width rule on the occupation's ways (the raster misses ways narrower than a texel). */
+/** The exact width rule on the occupation's ways (the raster misses ways narrower than a texel). No root gate uses it any more:
+ * the CPU roots follow the raster rule of the GPU crowns (placementRoomKeeps), or the ground kept crowns no tree covered. */
 export const wayKeeps = (occupation: ForestOccupation | undefined, x: number, y: number, radius: number): boolean => !occupation?.ways?.length || wayRoomOf(occupation.ways).keepsCrown(x, y, radius, WAY_CROWN_SLACK);
 
 /** A tree family's placement description: which occupation classes root none of its trees, and whether open ground with no
  * wood depth rejects it. The lattice, density, size and brush laws stay with the family's module. */
 export interface PlacementFamily {
-  id: 'physical' | 'painted' | 'paper';
+  id: 'physical' | 'painted' | 'paper' | 'vine';
   /** Occupation classes (landUse.glsl) that carry no tree of this family. */
   classes: readonly number[];
   /** Reject open ground outside the woods (open > 0 and woods < 0). */
@@ -148,12 +149,16 @@ export interface PlacementFamily {
 }
 /** Physical: orchard (4), plot (5) and building (8) root no crown (crowns.glsl forestCrown's search). Painted map: fields (1)
  * and towns (7) too, and open ground outside the woods (Painter::stamp). Parchment: orchard, garden and building (paperMarks.glsl marks, paperScallops.glsl far scallops). */
-export const PLACEMENT_FAMILIES: Readonly<Record<PlacementFamily['id'], PlacementFamily>> = {
+export const PLACEMENT_FAMILIES: Readonly<Record<'physical' | 'painted' | 'paper', PlacementFamily>> = {
   physical: { id: 'physical', classes: [4, 5, 8], openGround: false, beach: true },
   painted: { id: 'painted', classes: [1, 4, 5, 7, 8], openGround: true, beach: true },
   paper: { id: 'paper', classes: [4, 5, 8], openGround: false, beach: false },
 };
-export const family = (id: PlacementFamily['id']): PlacementFamily => PLACEMENT_FAMILIES[id];
+export const family = (id: keyof typeof PLACEMENT_FAMILIES): PlacementFamily => PLACEMENT_FAMILIES[id];
+/** Vines: roots only on a vineyard's plot class (5, style/landClasses.ts occupationKind), within its parcel, under the same
+ * raster width rule and clearings as every tree. CPU only (terrain3dTrees.ts); the ground draws its plants as the vine mark
+ * (landClass.glsl), on the class share, so it has no generated GLSL gate. */
+export const VINE_FAMILY: PlacementFamily = { id: 'vine', classes: [0, 1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13], openGround: false, beach: true };
 
 /** The family's occupation gate as one boolean expression valid both in GLSL and in JS, over `o` (an Occupation with open,
  * woods, cls and room) and `radius`, calling `placementRoomKeeps(o, radius)`. */
@@ -190,12 +195,13 @@ export interface RootSnapshot {
 }
 /**
  * The shared root gate past the family's own lattice and density: the family's occupation rule with the width rule on the
- * raster, the exact ways and defensive clearings, dry and defined ground, and the beach and cliff draw `rock` of the root's
+ * raster (the GPU gates' own, so every ground crown has its root), the defensive clearings, dry and defined ground, and the beach and cliff draw `rock` of the root's
  * cell. Returns the ground height, or undefined when no tree of this radius stands here.
  */
 export function gate(snapshot: RootSnapshot, f: PlacementFamily, x: number, y: number, radius: number, rock: number, o = occupationAt(snapshot.occupation, x, y)): number | undefined {
   const occupation = snapshot.occupation;
-  if (!occupationGate(f, o, radius) || !wayKeeps(occupation, x, y, radius)) return undefined;
+  // The raster's width rule only, as the generated GPU gates: an exact-way test here refused roots the ground kept.
+  if (!occupationGate(f, o, radius)) return undefined;
   if (occupation?.clearings?.length && !clearingRoomOf(occupation.clearings).keeps(x, y, radius)) return undefined;
   if (!rockRooted(rock, f.beach ? forestBeachAt(snapshot.field.beach, x, y) : 0, snapshot.slope?.(x, y) ?? 0)) return undefined;
   const ground = snapshot.height(x, y);

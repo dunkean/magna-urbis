@@ -1,7 +1,7 @@
 import { cavernWallFill } from './caverns';
 import { forestLandPaint } from './landuseForestTone';
 import { mixHex } from './cartography/geometry';
-import { LAND_CLASS_LOOKS, landClassParent } from './style/landClasses';
+import { LAND_CLASS_LOOKS, UNDERDARK_LAND_CLASSES, isUnderdarkLandClass, landClassParent } from './style/landClasses';
 import { isUnderdarkBiome } from '../gen/biomes';
 /**
  * Cartouche (town name, population, scale bar) and legend (land use + urban symbology per style),
@@ -394,6 +394,27 @@ export function legendModel(world: World, pal: Palette, semantic: readonly Seman
       if (kinds.has('garden') || kinds.has('field') || kinds.has('orchard')) add('Fungal cultivation', swatch('garden'));
       if (kinds.has('marsh') || kinds.has('forest')) add('Wet fungi', swatch('marsh'));
       if (kinds.has('meadow') || kinds.has('pasture')) add('Lichen', (x, y) => underdarkMark('meadow', x + 12, y + 6, 3, pal));
+      // The Underdark's refined classes the style draws with their own look (style/landClasses.ts): groves under their caps,
+      // lichen pastures under lichen rings, fishponds within their dikes.
+      for (const id of UNDERDARK_LAND_CLASSES) {
+        if (!classes.has(id) || !pal.landClasses.classes.includes(id)) continue;
+        const look = LAND_CLASS_LOOKS[id],
+          fill = mixHex(pal.land[landClassParent(id)], ...look.tint),
+          mark = id === 'fungal-grove' ? 'forest' : id === 'lichen-grazing' ? 'meadow' : undefined;
+        add(
+          look.label[0],
+          mark
+            ? (x, y) => [
+                { t: 'rect', x, y, w: SW, h: SH, fill },
+                ...[
+                  [5, 5],
+                  [12, 8],
+                  [19, 4],
+                ].flatMap(([dx, dy]) => underdarkMark(mark, x + dx, y + dy, 2, pal)),
+              ]
+            : fillSwatch(fill, pal.hedge, 0.9),
+        );
+      }
     } else {
       if (kinds.has('field'))
         add('Fields (strips)', (x, y) => [
@@ -450,7 +471,7 @@ export function legendModel(world: World, pal: Palette, semantic: readonly Seman
       if (kinds.has('garden')) add('Gardens', fillSwatch(pal.land.garden, undefined, 0.9));
       // The refined classes the style draws with their own look (style/landClasses.ts), outlined where it fences them.
       for (const id of pal.landClasses.classes) {
-        if (!classes.has(id)) continue;
+        if (!classes.has(id) || isUnderdarkLandClass(id)) continue;
         const look = LAND_CLASS_LOOKS[id];
         add(look.label[0], fillSwatch(mixHex(pal.land[landClassParent(id)], ...look.tint), look.fence || pal.landClasses.outline ? pal.hedge : undefined, 0.9));
       }

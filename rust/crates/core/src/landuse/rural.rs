@@ -1681,24 +1681,31 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let mut field_area = 0.0;
     let jitter = Noise::new(rr.fork("field-systems"));
     let mut systems: BTreeMap<&str, f64> = BTreeMap::new();
-    for r in &field_regions {
+    // Each region is partitioned on its own random stream (seeded by its first vertex), in parallel, results merged in
+    // order: one shared stream serialised the partition, 5 s of the 15 s of an all-paddy 100 km map.
+    let region_rng = |what: &str, r: &Region| rr.fork(&format!("furlong:{what}:{}:{}", r.outer[0].x, r.outer[0].y));
+    let merge = |net: &mut Net, part: Net| {
+        net.furlongs.extend(part.furlongs);
+        net.ways.extend(part.ways);
+        net.headlands.extend(part.headlands);
+        net.margins.extend(part.margins);
+    };
+    let field_parts = par::map(&field_regions, |r| {
+        let mut part = Net::default();
+        let mut rng = region_rng("field", r);
         if !diversity {
-            field_area += region_area(r);
-            fields::partition(r, &mk_ctx(false), &mut ft_rng, &mut net);
-            continue;
+            fields::partition(r, &mk_ctx(false), &mut rng, &mut part);
+            return (None, None, part);
         }
         // The field system of the region: drawn among the culture's, with regional variation (profile::Culture::system).
         let c = centroid(&r.outer);
         let culture = cultures.at(c);
         let draw = rr.fork(&format!("field-system:{}:{}", r.outer[0].x, r.outer[0].y)).float();
         let (name, system) = culture.system(&biome, c, &jitter, draw);
-        *systems.entry(name).or_default() += 1.0;
         if system.class.as_deref() == Some("pasture") {
             // A pastoral culture grazes the land it does not need for crops.
-            areas.push(Area::new(if biome.allows("common-grazing") > 0.0 { "common-grazing" } else { "pasture" }, r.clone()));
-            continue;
+            return (Some(name), Some(Area::new(if biome.allows("common-grazing") > 0.0 { "common-grazing" } else { "pasture" }, r.clone())), part);
         }
-        field_area += region_area(r);
         let farming = culture.farming;
         let strip = farming.strip;
         let orient: &dyn Fn(f64, f64) -> f64 = match system.orientation.unwrap_or(farming.orientation) {
@@ -1714,42 +1721,61 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             shape: fields::Shape { scale: system.scale, length: (strip.length[0] + strip.length[1]) / 650.0, strip_w: (strip.width[0], strip.width[1]) },
             ..mk_ctx(false)
         };
-        let start = net.furlongs.len();
-        fields::partition(r, &ctx, &mut ft_rng, &mut net);
+        fields::partition(r, &ctx, &mut rng, &mut part);
         let enclosure = system.enclosure.as_deref().unwrap_or(farming.enclosure.as_str());
-        for fl in &mut net.furlongs[start..] {
+        for fl in &mut part.furlongs {
             fl.kind = system.class.as_deref();
             if !system.strips {
                 fl.enclosed = enclosure != "none";
                 fl.enclosure = Some(enclosure);
             }
         }
-    }
-    for r in &close_regions {
+        (Some(name), None, part)
+    });
+    for (r, (name, pasture, part)) in field_regions.iter().zip(field_parts) {
+        if let Some(name) = name {
+            *systems.entry(name).or_default() += 1.0;
+        }
+        if let Some(a) = pasture {
+            areas.push(a);
+            continue;
+        }
         field_area += region_area(r);
-        let start = net.furlongs.len();
-        fields::partition(r, &mk_ctx(true), &mut ft_rng, &mut net);
+        merge(&mut net, part);
+    }
+    let close_parts = par::map(&close_regions, |r| {
+        let mut part = Net::default();
+        fields::partition(r, &mk_ctx(true), &mut region_rng("close", r), &mut part);
         if diversity {
             // The closes by the farms take the boundary of the local culture.
             let farming: &'static profile::Farming = cultures.at(centroid(&r.outer)).farming;
             let enclosure = farming.enclosure.as_str();
-            for fl in &mut net.furlongs[start..] {
+            for fl in &mut part.furlongs {
                 fl.enclosed = enclosure != "none";
                 fl.enclosure = Some(enclosure);
             }
         }
+        part
+    });
+    for (r, part) in close_regions.iter().zip(close_parts) {
+        field_area += region_area(r);
+        merge(&mut net, part);
     }
     // Terrace, paddy and pond regions: parcels along the contours (the system's scale), cut into bands and basins below.
-    for (kind, r) in &contour_regions {
-        field_area += region_area(r);
-        let start = net.furlongs.len();
+    let contour_parts = par::map(&contour_regions, |(kind, r)| {
+        let mut part = Net::default();
         let scale = profile::farming().field_systems[if *kind == "terrace" { "contour-terraces" } else { "paddy-cascade" }].scale;
         let ctx = Context { dir: &dir_slope, shape: fields::Shape { scale, ..fields::Shape::default() }, ..mk_ctx(true) };
-        fields::partition(r, &ctx, &mut ft_rng, &mut net);
-        for fl in &mut net.furlongs[start..] {
+        fields::partition(r, &ctx, &mut region_rng("contour", r), &mut part);
+        for fl in &mut part.furlongs {
             fl.kind = Some(*kind);
             fl.enclosed = false;
         }
+        part
+    });
+    for ((_, r), part) in contour_regions.iter().zip(contour_parts) {
+        field_area += region_area(r);
+        merge(&mut net, part);
     }
     for (name, count) in systems {
         stats.insert(format!("fieldSystem.{name}"), count);
@@ -1930,6 +1956,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         }
     }
     stats.insert("ms.lu.contour".into(), contour_clock.ms());
+    lap.lap("contour");
     let mut risers: Vec<Polygon> = vec![];
     let (mut contour_cells, mut contour_lines) = (0, 0);
     for (mut fl, shape) in net.furlongs.into_iter().zip(shaped) {
@@ -1986,18 +2013,19 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
             areas.push(a);
             continue;
         }
-        // A field system without strips (`farming.json`) sets the boundary of its unenclosed parcels.
-        if planned && fl.enclosure.is_none() {
-            fields::cut_strips(&mut fl, &mut strip_rng, None);
-        }
-        strip_count += fl.strips.len();
-        furlong_count += 1;
         let c = centroid(&fl.region.outer);
         let kind = match fl.kind {
             Some(kind) => kind,
             None if diversity => specials.field(cultures.at(c), &biome, &spot(c), field_max),
             None => "field",
         };
+        // A field system without strips (`farming.json`) sets the boundary of its unenclosed parcels. Only plain fields
+        // keep their strips: paddies, terraces and special crops skip the cut (2 s of strips nobody drew on a rice map).
+        if planned && fl.enclosure.is_none() && kind == "field" {
+            fields::cut_strips(&mut fl, &mut strip_rng, None);
+        }
+        strip_count += fl.strips.len();
+        furlong_count += 1;
         let mut a = Area::new(kind, fl.region);
         a.strip_angle = Some(fl.row_angle);
         if kind == "field" {

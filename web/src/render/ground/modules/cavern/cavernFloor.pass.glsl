@@ -1,4 +1,4 @@
-// Tile pass "cavern-floor": the fungus caps over the floor, then the material and the LandSite render() hands to
+// Tile pass "cavern-floor": the land-use classes' floor (CavernStand) and the fungus caps over it, then the material and the LandSite render() hands to
 // water::apply (LandSite::default plus world, footprint, height, gradient and the cap cover as the resolved crown), packed
 // for C's water passes (oWater0/1).
 void main() {
@@ -10,8 +10,9 @@ void main() {
   bool inside = mass >= 0.0;
   vec4 flr = vec4(0.0);
   if (inside && mass < 1.0) {
-    vec4 g = uintBitsToFloat(tCavernGround0());
-    flr = cavernCaps(world, fp, g.rgb, g.a, uintBitsToFloat(a.z), uCavernFungi * cavernClearance(world, fp));
+    float clear = cavernClearance(world, fp);
+    CavernStand st = cavernStand(world, fp, uintBitsToFloat(tCavernGround0()), clear);
+    flr = cavernCaps(world, fp, st.color, st.grove, uintBitsToFloat(a.z), st.density, st.spacing, st.stand);
   }
   Material m = materialDefault();
   m.albedo = flr.rgb * uCavernShade;

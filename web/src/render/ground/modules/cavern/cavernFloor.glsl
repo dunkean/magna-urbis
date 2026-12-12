@@ -45,8 +45,9 @@ struct CavernCap {
   float shadow;
 };
 
-// cavern.rs mushroom: one fungus cap per lattice cell, rooted on open floor.
-CavernCap cavernMushroom(vec2 world, float fp, float spacing, vec2 phase, float density) {
+// cavern.rs mushroom: one fungus cap per lattice cell, rooted on open floor. `stand` floors the grove noise (a fungal grove
+// of the land use, cavernClass.glsl).
+CavernCap cavernMushroom(vec2 world, float fp, float spacing, vec2 phase, float density, float stand) {
   CavernCap none = CavernCap(vec3(0.0), 0.0, 0.0);
   vec2 p = world / spacing + phase;
   vec2 cell = floor(p), local = p - cell;
@@ -54,7 +55,7 @@ CavernCap cavernMushroom(vec2 world, float fp, float spacing, vec2 phase, float 
   if (cavernHash(cell + vec2(401.0, 77.0)) > min(0.2 * density, 1.0)) return none;
   vec2 centre = cavernJitter(cell, vec4(5.0, 71.0, 61.0, 2.0), 0.56, 0.22);
   vec2 anchor = (cell + centre - phase) * spacing;
-  float grove = sm(0.04, 0.2, cavernFbm(anchor + vec2(-517.0, 233.0), 520.0, 1.0) + 0.2 * sm(0.05, 0.25, cavernFbm(anchor + vec2(191.0, 23.0), 240.0, 1.0) - 0.1) - 0.1);
+  float grove = max(stand, sm(0.04, 0.2, cavernFbm(anchor + vec2(-517.0, 233.0), 520.0, 1.0) + 0.2 * sm(0.05, 0.25, cavernFbm(anchor + vec2(191.0, 23.0), 240.0, 1.0) - 0.1) - 0.1));
   float radius = min(0.95 * min(1.0, min(min(centre.x, 1.0 - centre.x), min(centre.y, 1.0 - centre.y))), 0.16 + 0.2 * cavernHash(cell + vec2(23.0, 9.0))) * spacing;
   float resolved = clamp(radius * 2.0 / fp - 0.5, 0.0, 1.0);
   if (h > 0.7 * grove || resolved == 0.0 || !cavernRooted(anchor, fp)) return none;
@@ -96,15 +97,16 @@ vec4 cavernGround(vec2 world, float fp, vec2 gradient, float wet, float ao) {
   return vec4(color, sm(-0.02, 0.2, cavernFbm(world + vec2(-517.0, 233.0), 520.0, fp) + 0.2 * moss - 0.1));
 }
 
-// cavern.rs floor after its groves: fungus caps, their shadows and the far-zoom haze. (colour, cap cover).
-vec4 cavernCaps(vec2 world, float fp, vec3 color, float grove, float ao, float density) {
+// cavern.rs floor after its groves: fungus caps, their shadows and the far-zoom haze. (colour, cap cover). The two cap
+// lattices are `spacing` (31 and 19 m on the natural floor, closer in a fungal grove: CavernStand).
+vec4 cavernCaps(vec2 world, float fp, vec3 color, float grove, float ao, float density, vec2 spacing, float stand) {
   if (grove == 0.0 || density == 0.0) return vec4(color, 0.0);
-  // Two cap lattices (31 m, and 19 m with a phase) from one rolled call site; the first cap that covers wins.
+  // Two cap lattices (the second with a phase) from one rolled call site; the first cap that covers wins.
   CavernCap cap = CavernCap(vec3(0.0), 0.0, 0.0);
   float shadow = 0.0;
   if (fp < 20.0) {
     for (int i = 0; i < 2 + uLoopZero; i++) {
-      CavernCap next = cavernMushroom(world, fp, i == 0 ? 31.0 : 19.0, i == 0 ? vec2(0.0) : vec2(0.37, 0.61), density);
+      CavernCap next = cavernMushroom(world, fp, i == 0 ? spacing.x : spacing.y, i == 0 ? vec2(0.0) : vec2(0.37, 0.61), density, stand);
       shadow = max(shadow, next.shadow);
       if (i == 0 || cap.cover <= 0.0) cap = next;
     }

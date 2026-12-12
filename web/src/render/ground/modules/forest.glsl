@@ -81,8 +81,10 @@ ForestStand standState(float state) {
 // The fruit tree over this pixel, on the one orchard lattice (orchardRows.ts orchardTree, the 3D trees' and the 2D marks'):
 // the 8 m lattice of the holding's quantised row frame (land detail green, the angle byte), the jitter and radius of hash 877,
 // a tree only where its centre's texel holds the same frame, clears the holding limit (alpha) and lies in an orchard
-// class, as terrain3dTrees.ts plants them. Returns (cover, crown surface 0..1, radius); zero cover outside every crown.
-vec3 orchardCrown(vec2 world, float fp) {
+// class, as terrain3dTrees.ts plants them. `oc` is the refined class (orchardRows.ts ORCHARD_CLASS_TREES): olive (6) crowns
+// 0.85 the size on 60 % of the points, palm (7) crowns a star of six fronds. Returns (cover, crown surface 0..1, radius);
+// zero cover outside every crown.
+vec3 orchardCrown(vec2 world, float fp, int oc) {
   if (!mHasLandDetail() || !rectContains(uLandDetailRect, world)) return vec3(0.0);
   int n = textureSize(uLandDetail, 0).x;
   float cell = byteCell(uLandDetail, uLandDetailRect);
@@ -95,10 +97,12 @@ vec3 orchardCrown(vec2 world, float fp) {
   for (int k = 0; k < 9 + uLoopZero; k++) {
     ivec2 c = c0 + ivec2(k % 3 - 1, k / 3 - 1);
     uint h = fhash(ivec3(c, 877), landSeed());
+    if (oc == 6 && h >> 24 >= 154u) continue;
     vec2 lattice = (vec2(c) + 0.5 + (vec2(float(h & 255u), float((h >> 8) & 255u)) + 0.5) / 256.0 * 0.12 - 0.06) * 8.0;
     vec2 centre = axis * lattice.x + vec2(-axis.y, axis.x) * lattice.y;
-    float radius = 2.3 + 0.4 * (float((h >> 16) & 255u) + 0.5) / 256.0;
-    float d = length(world - centre) / radius;
+    float radius = (2.3 + 0.4 * (float((h >> 16) & 255u) + 0.5) / 256.0) * (oc == 6 ? 0.85 : 1.0);
+    vec2 e = world - centre;
+    float d = length(e) / radius / (oc == 7 ? 0.72 + 0.28 * cos(6.0 * atan(e.y, e.x) + float(h & 63u)) : 1.0);
     float edge = 0.5 * fp / radius;
     if (d > 1.0 + edge) continue;
     uvec4 at = texelFetch(uLandDetail, clamp(ivec2((centre - uLandDetailRect.xy) / cell), 0, n - 1), 0);
@@ -114,21 +118,27 @@ vec3 orchardCrown(vec2 world, float fp) {
 // floor alone in `meanColor` for the tiles under modelled trees. The share is occPaint's polygon share (Paint.orchard),
 // so the orchard ends on its holding's straight limit, not on the class grid's cells. land-cover lays the forest crowns
 // that overhang it on top, as over any open ground.
+// Olive groves and palm gardens (the class raster, landClass.glsl) keep their leaves: grey-green olives, dark palms.
 ForestStand orchardStand(vec2 world, ForestMaterial base, Material material, float share, float crownSnow) {
   float fp = max(bakeFootprint(), 0.02);
-  float leaf = crownShow(uClimateSeason.y);
-  vec3 palette = mix(vec3(0.25, 0.34, 0.15), vec3(0.22, 0.37, 0.16), 0.5 - 0.5 * cos(uClimateSeason.x * 6.2831855));
-  vec3 crown = toLinear(snowed(mix(palette, mix(vec3(0.41, 0.375, 0.34), vec3(0.21, 0.18, 0.16), 0.25), 1.0 - uClimateSeason.y), crownSnow * snowLoad(0.0) * uClimateSeason.y));
+  float inside;
+  int oc = mLandClass(world, inside) & 31;
+  bool evergreen = oc == 6 || oc == 7;
+  float leaf = evergreen ? 1.0 : crownShow(uClimateSeason.y);
+  vec3 palette = oc == 6 ? vec3(0.35, 0.38, 0.28) : oc == 7 ? vec3(0.14, 0.22, 0.1) : mix(vec3(0.25, 0.34, 0.15), vec3(0.22, 0.37, 0.16), 0.5 - 0.5 * cos(uClimateSeason.x * 6.2831855));
+  vec3 crown = toLinear(snowed(mix(palette, mix(vec3(0.41, 0.375, 0.34), vec3(0.21, 0.18, 0.16), 0.25), evergreen ? 0.0 : 1.0 - uClimateSeason.y), crownSnow * snowLoad(0.0) * uClimateSeason.y));
   vec3 under = toLinear(material.albedo);
   vec3 ground = lfloor(base.occupiedOpen, base.floor);
-  // The crowns resolve from about two pixels across; farther out the floor takes their mean (a crown of 2.5 m every 8 m).
+  // The crowns resolve from about two pixels across; farther out the floor takes their mean (a crown of 2.5 m every 8 m;
+  // the sparser, smaller olives and the star palms cover less).
   float resolved = sm(0.9, 2.0, 2.5 / fp);
-  vec3 tree = orchardCrown(world, fp);
-  vec3 lit = mix(mix(ground, crown, 0.31 * leaf), mix(ground, crown * mix(0.62, 1.08, tree.y), tree.x * leaf), resolved);
+  vec3 tree = orchardCrown(world, fp, oc);
+  float mean = oc == 6 ? 0.13 : oc == 7 ? 0.17 : 0.31;
+  vec3 lit = mix(mix(ground, crown, mean * leaf), mix(ground, crown * mix(0.62, 1.08, tree.y), tree.x * leaf), resolved);
   ForestStand orchard = standState(-2.0);
   orchard.albedo = toDisplay(mix(under, lit, share));
   orchard.meanColor = toDisplay(mix(under, ground, share));
-  orchard.canopy = share * leaf * mix(0.31, tree.x, resolved);
+  orchard.canopy = share * leaf * mix(mean, tree.x, resolved);
   return orchard;
 }
 

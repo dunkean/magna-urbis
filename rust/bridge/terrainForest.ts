@@ -70,9 +70,11 @@ export interface LandDetail {
   n: number;
   rgba: Uint8Array;
   key: string;
-  /** Refined land-use class per texel on its own square (web/src/ui/landDetail.ts landClassRaster). */
+  /** Refined land-use class and row spacing level per texel on its own square (web/src/ui/landDetail.ts landClassRaster). */
   classes?: { x: number; y: number; width: number; n: number; data: Uint8Array };
-  /** Quantized parcel frames, matching the angle byte (G). */ orchards?: { poly: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; along: [number, number] }[];
+  /** Quantized parcel frames of the orchard-like holdings, matching the angle byte (G), with their refined class and row
+   * spacing (m, as the class raster quantises it): fruit, olive and palm trees on the orchard lattice, vines on their rows. */
+  orchards?: { poly: { x: number; y: number }[]; holes?: { x: number; y: number }[][]; along: [number, number]; landClass?: string; rowSpacing?: number }[];
 }
 /** RGBA8 world raster on the height layer's square: R canopy cover 0..1,
  * G potential canopy height 0..50 m (also where cover is 0), B needleleaf

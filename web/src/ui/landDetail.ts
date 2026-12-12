@@ -4,7 +4,7 @@ import type { ForestOccupation, LandDetail } from '../../../rust/bridge/terrainF
 import { fillRings } from './forestOccupation';
 import { cultureEra } from '../gen/options';
 import { orchardAxis, rowAngleByte, rowDirection } from '../render/orchardRows';
-import { LAND_CLASSES, isLandClass, type LandClass } from '../render/style/landClasses';
+import { LAND_CLASSES, ROW_LEVEL_SHIFT, fungalStageLevel, isLandClass, rowSpacingLevel, rowSpacingOfLevel, type LandClass } from '../render/style/landClasses';
 const details = new WeakMap<LandUseLayer, Map<string, LandDetail | undefined>>();
 
 /**
@@ -87,6 +87,8 @@ function cropsOf(culture: string | undefined, biome: string | undefined): Crops 
   }
   return crops;
 }
+/** Crop position of a vineyard's soil: stubble-coloured, past the plough lines and short of the crop plants. */
+const VINEYARD_SOIL = 0.21;
 /** Share of the strips of a holding sown apart from it: the open-field mosaic. */
 const STRAY_STRIP = 0.2;
 /** Metres of edge distance held by the alpha channel at fine resolution; the shader reads the same range. */
@@ -211,7 +213,9 @@ export function holdingCrops(landuse: LandUseLayer, cultures?: LandCultures): Ma
       const crops = cropsOf(cultureAt(cx / area.poly.length, cy / area.poly.length), cultures?.biome);
       const [base, , spread] = pickCrop(crops, unit(index * 2 + 1));
       // A garden's crop is jittered like a strip: with its direction it gives each plot its own identity in the shader.
-      const tone = area.kind === 'garden' ? Math.min(1, Math.max(0, base + (unit(index * 2 + 2) * 2 - 1) * spread)) : base;
+      // A vineyard's ground is bare soil between its vine rows (landClass.glsl): the crop position between plough and stubble
+      // (0.21) draws neither furrows nor the painted map's crop plants (paintedGround.glsl plough < 0.2, plants > 0.25).
+      const tone = area.landClass === 'vineyard' ? VINEYARD_SOIL : area.kind === 'garden' ? Math.min(1, Math.max(0, base + (unit(index * 2 + 2) * 2 - 1) * spread)) : base;
       const strips = (area.strips ?? []).map((_, k) => {
         const salt = index * 8191 + k * 2 + 1;
         return unit(salt) < STRAY_STRIP ? pickCrop(crops, unit(salt + 1))[0] : Math.min(1, Math.max(0, base + (unit(salt + 1) * 2 - 1) * spread));
@@ -392,7 +396,10 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
     rgba[o + 3] = Math.max(128, Math.round(127.5 + edge[i] * scale));
     hash = Math.imul(hash ^ id ^ i ^ (rgba[o] << 24) ^ (rgba[o + 1] << 8) ^ (rgba[o + 2] << 16) ^ rgba[o + 3], 0x01000193);
   }
-  const orchards = areas.filter(a => a.kind === 'orchard').map(a => ({ poly: a.poly, holes: a.holes, along: orchardAxis(a) }));
+  // Vineyards plant vines, not fruit trees (style/landClasses.ts plantsOrchardTrees): rows at their spacing as the class raster quantises it.
+  const orchards = areas
+    .filter(a => a.kind === 'orchard')
+    .map(a => ({ poly: a.poly, holes: a.holes, along: orchardAxis(a), landClass: a.landClass, rowSpacing: isLandClass(a.landClass) ? rowSpacingOfLevel(a.landClass, rowSpacingLevel(a.landClass, a.rowSpacing)) : a.rowSpacing }));
   return { x, y, width: n * cell, n, rgba, orchards, classes: landClassRaster(landuse), key: `land:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}` };
 }
 
@@ -400,8 +407,9 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
 const CLASS_CELL = 2;
 const CLASS_MAX_N = 2048;
 /**
- * The refined land-use class of each texel (R8: 1 + index in style/landClasses.ts LAND_CLASSES, 0 none) over the areas that
- * carry one: the GPU ground (landClass.glsl) gives each class its material. Nearest texel, no mips.
+ * The refined land-use class of each texel over the areas that carry one: R8, the low five bits 1 + index in
+ * style/landClasses.ts LAND_CLASSES (0 none), the top three the area's row spacing level (rowSpacingLevel, 0 the class
+ * period; a fungal grove's cutting stage, fungalStageLevel). The GPU ground (landClass.glsl) gives each class its material, rows at the parcel's spacing. Nearest texel, no mips.
  */
 export function landClassRaster(landuse: LandUseLayer): LandDetail['classes'] {
   const areas = landuse.areas.filter(area => isLandClass(area.landClass));
@@ -424,7 +432,7 @@ export function landClassRaster(landuse: LandUseLayer): LandDetail['classes'] {
     y = (Math.floor(minY / cell) - 1) * cell;
   const data = new Uint8Array(n * n);
   for (const area of areas) {
-    const id = LAND_CLASSES.indexOf(area.landClass as LandClass) + 1;
+    const id = (LAND_CLASSES.indexOf(area.landClass as LandClass) + 1) | ((fungalStageLevel(area) ?? rowSpacingLevel(area.landClass as LandClass, area.rowSpacing)) << ROW_LEVEL_SHIFT);
     fillRings([area.poly, ...(area.holes ?? [])], x, y, cell, n, (from, to) => data.fill(id, from, to));
   }
   // A lane or hedge narrower than a cell between two areas of one class leaves a dotted chain of lone texels: they take

@@ -8,6 +8,7 @@ import type { Building3dScene } from '../render/urbanBuildingGeometry';
 import { buildingOccupationSurfaces } from './urbanBuildingProjection';
 import { farmClearings, type ForestCorridor } from '../render/forestRoom';
 import { measureDisplayProduct, productRevision } from '../render/displayProduct';
+import { occupationKind } from '../render/style/landClasses';
 
 export { fillRings };
 
@@ -370,7 +371,8 @@ interface OccupationPlan {
 function occupationPlan(landuse: LandUseLayer, maxN: number, minCell: number, corridors: readonly ForestCorridor[], clearings: readonly ForestClearing[]): OccupationPlan | undefined {
   const shapes: { rings: Polygon[]; cls: number; forest: boolean }[] = [];
   for (const area of landuse.areas) {
-    const cls = area.cultivation === 'fungal' ? FUNGUS_BED : (CLASS[area.kind] ?? 0);
+    // A vineyard takes the garden's class (occupationKind): open rows, no orchard crown.
+    const cls = area.cultivation === 'fungal' ? FUNGUS_BED : (CLASS[occupationKind(area)] ?? 0);
     if (cls || area.kind === 'forest') shapes.push({ rings: [area.poly, ...(area.holes ?? [])], cls, forest: !cls });
   }
   for (const ring of landuse.reserve) shapes.push({ rings: [ring], cls: BUILT, forest: false });

@@ -22,6 +22,7 @@ import { forestLandPaint, FOREST_EDGE_WIDTH, FOREST_EDGE_BLUR } from './landuseF
 import { ruralDetailsSvg } from './ruralDetails';
 import { ForestRoom, farmClearings, forestCorridors } from './forestRoom';
 import { groundRoadLook } from './composition';
+import { plantsOrchardTrees } from './style/landClasses';
 
 /** Land-use tints multiply over the hillshaded terrain so relief stays readable under them (browsers; resvg falls back to plain alpha). Dark styles blend normally. */
 const mul = (pal: Palette): string => (pal.landBlend === 'multiply' ? ' style="mix-blend-mode:multiply"' : '');
@@ -201,7 +202,7 @@ export function landuseLayer(world: Pick<World, 'options' | 'mapSize' | 'landuse
     for (const kind of ['forest', 'orchard'] as const) {
       if (!pal.tex[kind]) continue;
       const marks = canopyAreaMarks(
-        lu.areas.filter(a => a.kind === kind),
+        lu.areas.filter(a => a.kind === kind && (kind === 'forest' || plantsOrchardTrees(a))),
         kind,
         world.mapSize,
         world.seed ?? '',
@@ -223,7 +224,8 @@ function coverAreasSvg(kind: LandKind, list: LandArea[], pal: Palette, s: number
   let out = `<path d="${d}" fill="${tone}" fill-opacity="${alpha}" fill-rule="evenodd" stroke="${tone}" stroke-width="${f1(0.6 * s)}"${mul(pal)}/>`;
   if (!individualTrees) {
     if (brushes && isBrushKind(kind) && brushTextureOn(kind, pal, biome)) out += `<path d="${d}" fill="url(#${brushes.pattern(kind)})" fill-rule="evenodd"/>`;
-    else if (pal.tex[kind]) out += kind === 'orchard' ? list.map(a => `<path d="${ringsD(a)}" fill="url(#p-orchard-${furrowDegrees(a.stripAngle ?? 0)})" fill-rule="evenodd"/>`).join('') : `<path d="${d}" fill="url(#p-${kind})" fill-rule="evenodd"/>`;
+    // A vineyard keeps the orchard's tone and hedge, not its trees (style/landClasses.ts plantsOrchardTrees).
+    else if (pal.tex[kind]) out += kind === 'orchard' ? list.filter(plantsOrchardTrees).map(a => `<path d="${ringsD(a)}" fill="url(#p-orchard-${furrowDegrees(a.stripAngle ?? 0)})" fill-rule="evenodd"/>`).join('') : `<path d="${d}" fill="url(#p-${kind})" fill-rule="evenodd"/>`;
   }
   if (kind === 'orchard' || kind === 'garden') out += `<path d="${d}" fill="none" stroke="${pal.hedge}" stroke-width="${f1(0.8 * s)}" stroke-opacity="0.7"/>`;
   return kind === 'forest' && !isUnderdarkBiome(biome) ? featherForestSvg(list, out) : out;

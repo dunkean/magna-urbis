@@ -216,6 +216,17 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   float inside;
   int lc = mLandClass(world, inside);
   if (lc > 0) target = landClassPaint(lc, inside, world, fp, green, bare, target / micro, landClassShare(lc, w) / covered, 0.0) * micro;
+  // Vine relief (landClass.glsl lcV): each plant a bush lit from the sun side and darker toward its rim, with a soft
+  // shadow on the soil opposite; both fade once a plant nears the pixel. The sun (from the top left of the map) is turned
+  // into the plant frame (across the rows x 1.5, along them x 0.9 / 0.6).
+  if (lcV.x < 9.0) {
+    float a = (holdingAngle(world) / 256.0 - 0.5) * 3.1416;
+    const vec2 SUN = vec2(-0.7071, -0.7071);
+    vec2 sun = normalize(vec2(1.5 * dot(SUN, vec2(-sin(a), cos(a))), 1.5 * dot(SUN, vec2(cos(a), sin(a)))));
+    float lit = 1.06 + 0.2 * dot(lcV.xy, sun) - 0.3 * lcV.z * lcV.z;
+    float shadow = 1.0 - 0.35 * sm(1.15, 0.75, length(lcV.xy + 0.6 * sun));
+    target *= mix(1.0, mix(shadow, lit, sm(1.05, 0.9, lcV.z)), sm(0.7, 0.3, fp) * landClassShare(lc, w) / covered);
+  }
   float fieldShare = field ? w[1] : 0.0;
   float edgeWidth = fieldShare > 0.5 * covered ? max(fp, min(cell * 0.6, 12.0)) : max(fp * 2.0, min(cell * 3.0, 45.0));
   float width = min(edgeWidth * (1.0 + 1.5 * dry), cell * 6.0);

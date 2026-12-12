@@ -1,5 +1,17 @@
 ## Alpha 0.3.18
 
+- Underdark land use has its own cave look: giant-fungus groves grow dense stands of caps by cutting stage (mature, regrowth, freshly cut), lichen pastures show a mottled grazed carpet with faint herd tracks, and blind-fish ponds lie dark and still between dikes with faintly glowing rims. Map styles tint and mark them, and the legend lists them on underdark maps only.
+
+- Vineyards are planted as rows of small vine bushes at their own row spacing and direction: separate shaded stocks in Satellite and Painted map up close, low bushes in 3D, fading into row lines and then a plain tone when zoomed out. They no longer grow orchard trees.
+
+- Olive groves grow smaller, sparser grey-green crowns and palm gardens star-shaped palm heads, in Satellite and in 3D.
+
+- Trees on narrow tracks follow one rule in the flat and 3D views: no more dark flat crown discs left on paths in the tilted view.
+
+- Land use on rice-growing maps is about twice as fast (100 km all-Khmer map: 14.8 s to 7.8 s).
+
+- Editing a block's settings and regenerating that block keeps the settings for the later stages.
+
 - Quarters outside a town wall, and terraces on steep town slopes, are always connected to the street network: a gate opens or a path is laid where a quarter was cut off, and main roads and bridge ramps no longer stop dead against the wall.
 
 - Towns build no port, quay or boat landing on a river that cannot carry boats: dry and seasonal beds of arid climates (wadis) and rivers too small for their climate stay plain banks, and town walls no longer bend around those false ports.
