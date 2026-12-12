@@ -2,6 +2,8 @@
 
 - Town walls can be redrawn on the 2D map: the Wall tool of the editing bar, or "Edit shape and gates" in a wall's dialog, shows handles on the curtain and markers on the land gates. Drag a point or a gate, double-click the wall to add a point, Shift+click to add a gate, right-click to remove one, and turn a gate into a postern. Validate rebuilds the town around the drawn wall; the drawn shape and gates are saved with the project and in the city code, and "Reset shape and gates" returns to the generated ones.
 
+- Moving, adding or removing the gates of a town wall, or changing its gate count, no longer rebuilds the whole town: the streets and quarters stay as they were and only the wall works and the streets at the gates follow (the plan of a 20 000-inhabitant town updates in about a tenth of a second instead of two; its lots and buildings are then laid again as before). A gate you place always stays: a street is led to it on both sides, cutting through a block if needed, and a moved main gate takes its main road with it.
+
 - Fewer sharp V-shaped street folds: dead-end links and gate approaches no longer fold back on their own street, and small wall pieces split off a large enclosure are fitted to their own built area.
 
 - Bridges at walled towns land on a gate or a street that reaches one, small built quarters at the foot of the walls always keep a way to the rest of the town, and walled towns generate a little faster (the walls are fitted to the built area once instead of up to three times).

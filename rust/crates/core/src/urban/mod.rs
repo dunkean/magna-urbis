@@ -124,6 +124,8 @@ pub fn generate_quarters(
     surface: Surface<'_>,
     roads: &[Street],
 ) -> Result<Vec<Layout>, String> {
+    // The digest of the ground the plans of the request are kept under (`pipeline::plan_memo`).
+    let planned_on = pipeline::plan_memo::ground(&surface);
     // The request's own sampled shore ground (`surface::TownGround`), shared by every site and dropped at the end.
     let ground = surface.town_ground();
     let surface = ground.surface(surface);
@@ -146,7 +148,7 @@ pub fn generate_quarters(
     // parallel, and returned in input order. As in a serial loop, the first
     // error in that order wins and an invalid site stops the sites after it.
     let valid = &sites[..pipeline::valid_sites(sites, surface)];
-    let laid = par::map(valid, |_, site| pipeline::lay_out(seed, site, valid, config, surface, roads));
+    let laid = par::map(valid, |_, site| pipeline::lay_out(seed, site, valid, config, surface, roads, planned_on));
     let out = laid.into_iter().collect::<Result<Vec<_>, _>>()?;
     if valid.len() < sites.len() {
         return Err("Settlement urbain invalide".into());

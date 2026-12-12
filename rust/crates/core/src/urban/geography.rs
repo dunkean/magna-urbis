@@ -267,6 +267,17 @@ fn even_odd(rings: Vec<Vec<Point>>) -> Vec<Shape> {
     g::shapes(land)
 }
 impl Geography {
+    /// Every spring and every land, water and rock edge, word by word, for a digest of the ground (the
+    /// plan memo of `pipeline`).
+    pub(super) fn digest(&self, mix: &mut dyn FnMut(u64)) {
+        mix(self.land_edge_count as u64);
+        mix(self.solid_index.len() as u64);
+        for (a, b) in self.springs.iter().map(|p| (p, p)).chain(self.edges.iter().map(|(a, b)| (a, b))) {
+            for v in [a.x, a.y, b.x, b.y] {
+                mix(v.to_bits());
+            }
+        }
+    }
     pub fn new(input: VectorGeography, width: f64) -> Result<Self, String> {
         Self::with_solid(input, vec![], width)
     }

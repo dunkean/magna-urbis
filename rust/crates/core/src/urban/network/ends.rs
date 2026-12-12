@@ -616,6 +616,16 @@ pub(in crate::urban) fn runs_on(path: &[Point], to: Point, improvisation: f64) -
     !vee(path[path.len() - 1], end_turn(path, to), improvisation)
 }
 
+/// A lane's width (m): a way that folds back to within this of a street's own ribbon runs beside it.
+const BESIDE_ITSELF: f64 = 4.0;
+
+/// A way from the last point of `path` (a street `half` m wide each side) on to `to` folds back beside
+/// the street itself: it turns by over `VEE_TURN`° and `to` lies within the street's ribbon and
+/// `BESIDE_ITSELF` m of it. The street already runs there: such a way doubles it and is no link.
+pub(in crate::urban) fn folds_on_itself(path: &[Point], to: Point, half: f64) -> bool {
+    end_turn(path, to) > VEE_TURN && path.windows(2).any(|w| crate::urban::geometry::distance(to, w[0], w[1]).0 < half + BESIDE_ITSELF)
+}
+
 /// How far (m, `reach` at most) back from its last point `path` runs free: no point of it within that
 /// arc meets another street (`joined`, sampled every half metre). A tail cut there leaves no street.
 pub(in crate::urban) fn free_tail(path: &[Point], reach: f64, joined: impl Fn(Point) -> bool) -> f64 {
@@ -767,6 +777,77 @@ pub(in crate::urban) fn open_vees(path: &mut Vec<Point>, widths: &mut Vec<f64>, 
 const STEEP: f64 = 0.10;
 /// Another street within this distance (m) of a vertex makes it a junction, not a V.
 const AT_JUNCTION: f64 = 3.0;
+
+/// An out-and-back spike at an end: at most `SPIKE` m long, it goes out and comes back to within the
+/// street's half width (`SPIKE_GAP` m at least) of the end it left.
+const SPIKE: f64 = 30.0;
+const SPIKE_GAP: f64 = 1.0;
+
+/// A street that leaves an end on a spike and comes back past that end runs on from the end where it
+/// passes it: the spike goes, the end and its junction stay. Only a spike `free` of other streets goes
+/// (given the stretch from the end to where the street runs on). `widths` (one per vertex) follows.
+/// Returns how many spikes it dropped.
+fn drop_spikes(path: &mut Vec<Point>, widths: &mut Vec<f64>, free: impl Fn(&[Point]) -> bool) -> usize {
+    let mut dropped = 0;
+    for _ in 0..2 {
+        let gap = (0.5 * widths[0]).max(SPIKE_GAP);
+        let mut walked = 0.0;
+        for m in 1..path.len().saturating_sub(1) {
+            walked += distance(path[m - 1], path[m]);
+            if walked > SPIKE {
+                break;
+            }
+            if crate::urban::geometry::distance(path[0], path[m], path[m + 1]).0 < gap && (1..=m).any(|v| distance(path[0], path[v]) > gap) {
+                if free(&path[..=m + 1]) {
+                    path.drain(1..=m);
+                    widths.drain(1..=m);
+                    dropped += 1;
+                }
+                break;
+            }
+        }
+        path.reverse();
+        widths.reverse();
+    }
+    dropped
+}
+
+/// A street within this distance (m) of a spike meets it.
+const SPIKE_JOIN: f64 = 0.6;
+
+/// Invariant (no spikes, S4), on the final network: an end spike (`drop_spikes`) that no other street
+/// meets goes from every street but the crossings and the regional roads. Returns how many went.
+pub(in crate::urban) fn drop_end_spikes(streets: &mut [Street]) -> usize {
+    use crate::urban::geometry as g;
+    let mut dropped = 0;
+    for i in 0..streets.len() {
+        let s = &streets[i];
+        if s.path.len() < 3 || s.role == "regional" || CROSSINGS.contains(&s.role.as_str()) {
+            continue;
+        }
+        let (mut path, mut widths) = (s.path.clone(), s.widths.clone());
+        widths.resize(path.len(), widths.last().copied().unwrap_or(4.0));
+        // The stretch meets another street only at its two ends, or on the way that replaces it, and that
+        // way does not run along another street.
+        let free = |stretch: &[Point]| {
+            let (a, b) = (stretch[0], stretch[stretch.len() - 1]);
+            let mid = Point { x: 0.5 * (a.x + b.x), y: 0.5 * (a.y + b.y) };
+            let off = |p: Point| g::distance(p, a, b).0 >= SPIKE_JOIN;
+            let near = |p: Point, line: &[Point]| line.windows(2).any(|w| g::distance(p, w[0], w[1]).0 < SPIKE_JOIN);
+            streets.iter().enumerate().filter(|&(j, _)| j != i).all(|(_, o)| {
+                o.path.iter().all(|&v| !(off(v) && near(v, stretch)))
+                    && stretch[1..stretch.len() - 1].iter().all(|&v| !(off(v) && near(v, &o.path)))
+                    && ![a, mid, b].iter().all(|&p| near(p, &o.path))
+            })
+        };
+        let n = drop_spikes(&mut path, &mut widths, free);
+        if n > 0 {
+            (streets[i].path, streets[i].widths) = (path, widths);
+            dropped += n;
+        }
+    }
+    dropped
+}
 
 /// Invariant (no V streets, S4), on the network the blocks are cut from: a street that folds into a V on
 /// gentle ground, away from any junction, is opened (`open_vees`); a seeded share `improvisation` stays

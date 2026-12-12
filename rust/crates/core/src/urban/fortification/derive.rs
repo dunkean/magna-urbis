@@ -143,13 +143,25 @@ fn keyed(streets: &[Street]) -> HashMap<u64, Vec<usize>> {
 /// stands, each street the last derivation cut whole again where every piece of it is still there (a
 /// street it removed entirely stays out: the stages since have not seen it).
 fn uncut(layout: &mut Layout) -> (Vec<Street>, usize) {
-    let Some(source) = layout.structure.as_ref().and_then(|s| s.wall_source.clone()) else { return (layout.streets.clone(), 0) };
-    // A reserve the last derivation left as it is goes back to what that derivation started from.
-    for (e, (before, after)) in layout.enclosures.iter_mut().zip(&source.reserves) {
-        if e.reserve == *after {
-            e.reserve = before.clone();
+    if let Some(source) = layout.structure.as_ref().and_then(|s| s.wall_source.clone()) {
+        // A reserve the last derivation left as it is goes back to what that derivation started from.
+        for (e, (before, after)) in layout.enclosures.iter_mut().zip(&source.reserves) {
+            if e.reserve == *after {
+                e.reserve = before.clone();
+            }
         }
     }
+    unwound(layout)
+}
+
+/// The network before any wall cut, as `uncut` gives it, read without touching the layout.
+pub(super) fn source_streets(layout: &Layout) -> Vec<Street> {
+    unwound(layout).0
+}
+
+/// The streets of `uncut`.
+fn unwound(layout: &Layout) -> (Vec<Street>, usize) {
+    let Some(source) = layout.structure.as_ref().and_then(|s| s.wall_source.as_ref()) else { return (layout.streets.clone(), 0) };
     let now = &layout.streets;
     if now.len() == source.derived.len() && now.iter().zip(&source.derived).all(|(a, b)| same(a, b)) {
         return (source.uncut.clone(), source.cuts.len());
@@ -229,12 +241,15 @@ fn keep(layout: &mut Layout, mut uncut: Vec<Street>, reserves: Vec<Vec<Shape>>, 
                 way[sg.street] = true;
             }
         }
-        // The streets that meet an end of a way are joined by it.
+        // The streets that meet an end of a way, and those that end on it (a street that met the old
+        // line of a squared way meets the new one), are joined by it.
         let mut joined = way.clone();
-        for (i, s) in derived.iter().enumerate().filter(|(i, _)| way[*i]) {
+        for (i, s) in derived.iter().enumerate() {
             for &p in s.path.first().into_iter().chain(s.path.last()) {
                 for j in grid.meeting(i, p) {
-                    joined[j] = true;
+                    if way[i] || way[j] {
+                        joined[if way[i] { j } else { i }] = true;
+                    }
                 }
             }
         }
@@ -352,7 +367,7 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         laps.lap("connect");
         // Step 4 for the gates a wall edit placed: one no street passes gets its street.
         if works.rounds == 1 {
-            settled.extend(connect::serve_placed(layout, surface));
+            settled.extend(connect::serve_placed(layout, roads, surface));
         }
         if stage == Stage::Final && works.rounds == 1 {
             connect::lead_to_gates(layout, surface);
@@ -395,6 +410,8 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         connect::connect_pieces(layout, roads, surface, false);
         notes.extend(decks);
         reconcile(layout, &walls);
+        // The links and leads above leave no spike at an end (S4).
+        crate::urban::network::drop_end_spikes(&mut layout.streets);
         laps.lap("ends");
         let (squared, oblique) = square_gates(layout, &walls, surface);
         works.squared = squared.len();
@@ -570,6 +587,89 @@ fn fillet(from: Point, c: Point, to: Point) -> Vec<Point> {
     vec![p, pt(0.25 * p.x + 0.5 * c.x + 0.25 * q.x, 0.25 * p.y + 0.5 * c.y + 0.25 * q.y), q]
 }
 
+/// How far (m) from its end a street that met the old stretch of a squared way is looked along for a
+/// crossing of the new way.
+const CROSS_BACK: f64 = 30.0;
+
+/// An end of `t` that met the old stretch of a squared way (`met`), on a street that crosses the new
+/// `way` before it (within `CROSS_BACK` m), stops where it crosses: it does not hook back onto the way.
+/// Returns that junction.
+fn stop_at_way(t: &mut Street, way: &[Point], at_end: bool, met: impl Fn(Point) -> bool) -> Option<Point> {
+    let n = t.path.len();
+    if n < 3 || !met(if at_end { t.path[n - 1] } else { t.path[0] }) {
+        return None;
+    }
+    t.widths.resize(n, t.widths.last().copied().unwrap_or(4.0));
+    if at_end {
+        t.path.reverse();
+        t.widths.reverse();
+    }
+    let end = t.path[0];
+    let mut walked = 0.0;
+    let mut stop = None;
+    for k in 0..n - 1 {
+        let (a, b) = (t.path[k], t.path[k + 1]);
+        let hit = way.windows(2).filter_map(|w| g::segment_hit(a, b, w[0], w[1])).filter(|h| dist(h.1, end) > tol::T_JOIN).min_by(|x, y| x.0.total_cmp(&y.0));
+        if let Some((_, q)) = hit {
+            t.path.drain(..=k);
+            t.widths.drain(..k);
+            t.path.insert(0, q);
+            stop = Some(q);
+            break;
+        }
+        walked += dist(a, b);
+        if walked > CROSS_BACK {
+            break;
+        }
+    }
+    if at_end {
+        t.path.reverse();
+        t.widths.reverse();
+    }
+    stop
+}
+
+/// The leg of the square way of street `si` from its first (`at_end`: its last) point to `corner`, a
+/// fillet point of the way, when another street joined it there (`joints`, the vertices projected onto
+/// the way): the leg is cut back to the joint farthest out. That street carries the way on; the rest of
+/// the leg, laid straight from where the old line ran out, is a stub beside it. Only a quay (its end on
+/// the water) and short ties (`width` m long at most, joined elsewhere) may meet the part dropped; the
+/// ties go with it. Returns the new end and the ties.
+fn cut_stub_leg(layout: &mut Layout, si: usize, corner: Point, joints: &[Point], width: f64, at_end: bool) -> Option<(Point, Vec<usize>)> {
+    let mut path = layout.streets[si].path.clone();
+    if at_end {
+        path.reverse();
+    }
+    let c = path.iter().position(|&p| dist(p, corner) < 1e-6)?;
+    let k = (1..c).find(|&k| joints.iter().any(|&q| dist(q, path[k]) < 1e-6))?;
+    let cut = path[k];
+    let dropped = &path[..=k];
+    let grid = StreetGrid::new(&layout.streets);
+    let on_dropped = |v: Point| dist(v, cut) > tol::T_JOIN && dropped.windows(2).any(|w| g::distance(v, w[0], w[1]).0 < tol::T_JOIN);
+    let joined_elsewhere = |t: usize| layout.streets[t].path.iter().any(|&v| grid.around(v, tol::T_JOIN).any(|sg| sg.street != t && sg.street != si && g::distance(v, sg.a, sg.b).0 < tol::T_JOIN));
+    let mut ties = vec![];
+    for (t, o) in layout.streets.iter().enumerate().filter(|&(t, o)| t != si && o.path.iter().any(|&v| on_dropped(v))) {
+        if matches!(o.role.as_str(), "quay" | "pier" | "landing" | "mole" | "boardwalk") {
+            continue;
+        }
+        if o.path.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() <= width && joined_elsewhere(t) {
+            ties.push(t);
+            continue;
+        }
+        return None;
+    }
+    let s = &mut layout.streets[si];
+    if at_end {
+        let n = s.path.len();
+        s.path.truncate(n - k);
+        s.widths.truncate(n - k);
+    } else {
+        s.path.drain(..k);
+        s.widths.drain(..k);
+    }
+    Some((cut, ties))
+}
+
 /// Step 4 (W10): a through street that meets its curtain at under `GATE_ANGLE` runs along the wall,
 /// `LANE` m from it, and turns square through the gate on a fillet, on both sides; its gatehouse
 /// turns square with it; the blocks give its ribbon up. Where the square way is not clear (water,
@@ -696,16 +796,37 @@ fn square_gates(layout: &mut Layout, walls: &WallIndex, surface: Surface<'_>) ->
             (s.path, s.widths) = (path, widths);
             let to_old = |p: Point| old.windows(2).map(|w| g::distance(p, w[0], w[1]).0).fold(f64::INFINITY, f64::min);
             let mut joints = vec![];
-            for (j, t) in layout.streets.iter_mut().enumerate().filter(|(j, _)| *j != si) {
+            for (_, t) in layout.streets.iter_mut().enumerate().filter(|(j, _)| *j != si) {
+                for at_end in [false, true] {
+                    joints.extend(stop_at_way(t, &way, at_end, |p| to_old(p) < tol::T_JOIN));
+                }
                 for v in t.path.iter_mut().filter(|v| to_old(**v) < tol::T_JOIN) {
                     *v = obey::project(&way, *v);
                     joints.push(*v);
                 }
-                let _ = j;
             }
-            for p in joints {
+            for &p in &joints {
                 obey::insert_vertex(&mut layout.streets[si], p);
             }
+            // A leg that ends the street (the old line ran out on that side) gives way to a street joined on it.
+            let mut way = way;
+            let w = way.len();
+            let mut ties = vec![];
+            // The corners: the middle of each fillet.
+            let (corner_lo, corner_hi) = if w >= 8 { (way[2], way[w - 3]) } else { (way[1], way[w - 2]) };
+            if lo <= 1e-6 && let Some((p, t)) = cut_stub_leg(layout, si, corner_lo, &joints, width, false) {
+                way[0] = p;
+                ties.extend(t);
+            }
+            if hi >= total - 1e-6 && let Some((p, t)) = cut_stub_leg(layout, si, corner_hi, &joints, width, true) {
+                way[w - 1] = p;
+                ties.extend(t);
+            }
+            let mut t = 0;
+            layout.streets.retain(|_| {
+                t += 1;
+                !ties.contains(&(t - 1))
+            });
             clear_blocks(layout, &g::ribbon(&way, &vec![width; way.len()]));
             // The gatehouse turns about the gate onto the square axis.
             if let Some(h) = house.filter(|&h| { let gh = &layout.enclosures[c.enclosure].gatehouses[h]; dist(gh.passage[0], gh.passage[1]) > 0.5 }) {

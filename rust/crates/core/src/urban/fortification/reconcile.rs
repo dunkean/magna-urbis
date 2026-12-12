@@ -13,15 +13,16 @@ use super::wall_index::tol;
 /// gatehouse guards yet (a crossing opened after `build`), gets the culture's
 /// gate block, square to its street, off the street ribbons (`clear`) and off
 /// the other structures. Where no such block fits (water, a tower) the
-/// opening stays as it is.
+/// opening stays as it is. A gate a wall edit placed gets its gatehouse on
+/// whatever street passes it: the culture's minor gate, the main one only on a
+/// main street and never for a postern.
 pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &Cut, culture: &str, pop: u32, surface: Surface<'_>) {
     if e.style.is_empty() || e.path.len() < 4 {
         return;
     }
     let style = styled(&e.style, culture, pop);
-    let kind = if pop >= style.gate_min_pop { style.gate_major.clone() } else { style.gate_minor.clone() };
+    let main_kind = if pop >= style.gate_min_pop { style.gate_major.clone() } else { style.gate_minor.clone() };
     let c = if e.curtain_width_m > 0.0 { e.curtain_width_m } else { style.curtain_width };
-    let Some((depth, mass)) = gate_params(&kind, c) else { return };
     let h = ribbon_half(&e.kind);
     let ns = normals(&e.path);
     // A gate outranks a flanking or corner tower: those give way to its gatehouse (removed below).
@@ -38,10 +39,10 @@ pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &C
     let guarded: Vec<usize> = e.gatehouses.iter().map(|gh| gh.gate).collect();
     for gi in 0..e.gates.len() {
         let q = e.gates[gi];
-        // A postern a wall edit placed is a narrow gate: no main gatehouse, whatever street passes it.
-        if guarded.contains(&gi) || super::gates::record_at(e, q).is_some_and(|r| r.kind == crate::urban::GateKind::Postern && r.origin == GateOrigin::User) {
+        if guarded.contains(&gi) {
             continue;
         }
+        let user = super::gates::record_at(e, q).filter(|r| r.origin == GateOrigin::User).map(|r| r.kind);
         let k = e
             .path
             .windows(2)
@@ -53,9 +54,9 @@ pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &C
         // crosses the curtain (over 30°) wins over one that only meets the gate point along the wall.
         let mut best: Option<(usize, usize, f64, V)> = None;
         for st in streets {
-            let main = (matches!(st.role.as_str(), "regional" | "approach") || st.rank <= 1)
-                && !matches!(st.role.as_str(), "bridge" | "ford" | "causeway" | "quay" | "pier" | "boardwalk" | "landing" | "mole" | "wall-lane");
-            if !main {
+            let deck = matches!(st.role.as_str(), "bridge" | "ford" | "causeway" | "quay" | "pier" | "boardwalk" | "landing" | "mole" | "wall-lane");
+            let main = (matches!(st.role.as_str(), "regional" | "approach") || st.rank <= 1) && !deck;
+            if !main && (user.is_none() || deck) {
                 continue;
             }
             let rank = if matches!(st.role.as_str(), "regional" | "approach") { 0 } else { st.rank };
@@ -70,7 +71,13 @@ pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &C
                 }
             }
         }
-        let Some((_, _, width, mut s)) = best else { continue };
+        let Some((_, rank, width, mut s)) = best else { continue };
+        let kind = match user {
+            Some(crate::urban::GateKind::Postern) => &style.gate_minor,
+            Some(_) if rank > 1 => &style.gate_minor,
+            _ => &main_kind,
+        };
+        let Some((depth, mass)) = gate_params(kind, c) else { continue };
         let n = ns[k];
         if dot(s, n) < 0.0 {
             s = (-s.0, -s.1);

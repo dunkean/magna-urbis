@@ -104,6 +104,16 @@ pub(in super::super) fn closed(e: &mut Enclosure, at: Point, stage: &str, reason
     }
 }
 
+/// `stage` closes the gate `i` of `e`, for `reason`: off `e.gates`, with its gatehouse, recorded.
+pub(in super::super) fn remove(e: &mut Enclosure, i: usize, stage: &str, reason: &str) {
+    closed(e, e.gates[i], stage, reason);
+    e.gates.remove(i);
+    e.gatehouses.retain(|gh| gh.gate != i);
+    for gh in e.gatehouses.iter_mut().filter(|gh| gh.gate > i) {
+        gh.gate -= 1;
+    }
+}
+
 /// The gates of `e` that still lie on the new closed `path` of its circuit, each moved onto it when its
 /// stretch moved by up to `STRAIGHT` m, with their records; a gate left farther off closes, recorded.
 /// Water gates are rebuilt with the works of the new circuit.

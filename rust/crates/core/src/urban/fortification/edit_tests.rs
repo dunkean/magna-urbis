@@ -106,8 +106,7 @@ fn a_gate_moved_along_the_curtain_comes_back_there() {
     let layout = town(edit(set));
     let after = land_gates(outer(&layout));
     assert!(after.iter().any(|g| g.2 == GateOrigin::User && dist(g.0, to) < 8.0), "the moved gate is not at ({:.0},{:.0}): {after:?}", to.x, to.y);
-    // The others stay on their street crossings: the streets of the town around the moved gate are drawn
-    // again, so a crossing may settle a few metres off (`reconcile_gates` keeps a placed gate on it).
+    // The others stay on their street crossings (`reconcile_gates` keeps a placed gate on it).
     assert_eq!(after.len(), gates.len(), "{after:?}");
     for (j, g) in gates.iter().enumerate().filter(|&(j, _)| j != moved) {
         assert!(after.iter().any(|a| a.2 == GateOrigin::User && dist(a.0, g.0) < 8.0), "gate {j} at ({:.0},{:.0}) moved: {after:?}", g.0.x, g.0.y);
@@ -115,6 +114,34 @@ fn a_gate_moved_along_the_curtain_comes_back_there() {
     let path = &outer(&layout).path;
     assert!(path.len() >= 4 && dist(path[0], path[path.len() - 1]) < 1e-9, "W1: the curtain is no closed ring");
     assert_eq!(faults(&layout), [0; 9]);
+}
+
+/// A gate edit is applied to the town planned without it (§6.4): the plan kept from the town without
+/// edits (`pipeline::plan_memo`) and a plan made afresh give the same edited town, byte for byte.
+#[test]
+fn a_gate_edit_on_the_kept_plan_is_the_full_regeneration() {
+    use crate::urban::pipeline::plan_memo;
+    use std::sync::atomic::Ordering;
+    // A seed of its own: no other test keeps this plan.
+    let seeded = |walls| town_edited("walls-kept-plan", "curtain", vec![0u8; N * N], "", walls).remove(0);
+    let base = seeded(BTreeMap::new());
+    let wall = outer(&base);
+    let gates = land_gates(wall);
+    let (moved, to) = (0..gates.len())
+        .map(|i| (i, along(&wall.path, gates[i].0, 30.0)))
+        .find(|&(i, to)| gates.iter().enumerate().all(|(j, g)| j == i || dist(g.0, to) >= 50.0))
+        .expect("a gate with room to move");
+    let set: Vec<GateEdit> = gates.iter().enumerate().map(|(i, g)| placed(if i == moved { to } else { g.0 })).collect();
+    let hits = plan_memo::HITS.load(Ordering::SeqCst);
+    let kept = seeded(edit(set.clone()));
+    assert!(plan_memo::HITS.load(Ordering::SeqCst) > hits, "the edit did not take the kept plan");
+    // The owner moved it: it stands at its new place, a street through it.
+    let at = land_gates(outer(&kept)).into_iter().find(|g| g.2 == GateOrigin::User && dist(g.0, to) < 8.0).unwrap_or_else(|| panic!("the moved gate is not at ({:.0},{:.0})", to.x, to.y)).0;
+    let served = kept.streets.iter().filter(|s| s.role != "wall-lane").any(|s| s.path.windows(2).any(|w| crate::urban::geometry::distance(at, w[0], w[1]).0 < 4.0));
+    assert!(served, "no street passes the moved gate at ({:.0},{:.0})", at.x, at.y);
+    plan_memo::clear();
+    let fresh = seeded(edit(set));
+    assert!(serde_json::to_string(&kept).unwrap() == serde_json::to_string(&fresh).unwrap(), "the kept plan gave another town");
 }
 
 /// `gateCount` keeps the meaning of the former `gates` number (now refused): the budget keeps that many

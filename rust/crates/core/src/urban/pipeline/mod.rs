@@ -18,19 +18,26 @@
 //! profiling laps (`URBAN_PROFILE`) keep one label per stage.
 //!
 //! The parcel chain (`parcels`) cuts the lots of a finished layout.
+//!
+//! A gate edit of the walls does not change the plan: the town is planned without it, the plan is kept
+//! between requests (`plan_memo`), and the edit is applied to it (`fortification::edit_gates`).
 mod complete;
 mod finish;
 mod ladders;
 mod parcels;
 mod plan;
+pub(super) mod plan_memo;
 mod validate;
 
 pub(super) use ladders::{HOUSED_FROM, housable_share};
 pub(super) use parcels::{cut_parcels, probe_parcels, slope_parcels, trim_parcels, validate_parcels};
 pub(super) use validate::{valid_sites, validate};
 
+use std::collections::BTreeMap;
+
 use super::geography::StiltGround;
 use super::kinds::{self, Kind};
+use super::overrides::WallOverride;
 use super::{LayoutConfig, Layout, ParcelConfig, Site, Street, Surface, edits, fortification, geography, neighbours};
 
 /// One settlement as the pipeline plans it, fixed for every stage and every
@@ -81,7 +88,8 @@ impl Town<'_> {
     }
 }
 
-/// The finished layout of one site; `sites` are every valid site of the call.
+/// The finished layout of one site; `sites` are every valid site of the call, `ground` the digest of
+/// the request's ground for the plan memo (`plan_memo::ground`).
 pub(super) fn lay_out(
     seed: &str,
     site: &Site,
@@ -89,7 +97,17 @@ pub(super) fn lay_out(
     config: &LayoutConfig,
     surface: Surface<'_>,
     roads: &[Street],
+    ground: Option<u64>,
 ) -> Result<Layout, String> {
+    // The town is planned without its gate edits, then they are applied to the plan.
+    let unedited;
+    let (gate_edits, config) = if config.overrides.walls.values().any(fortification::edits_gates) {
+        unedited = fortification::without_gate_edits(config);
+        (Some(&config.overrides.walls), &unedited)
+    } else {
+        (None, config)
+    };
+    let key = plan_memo::key(ground, seed, site, sites, config, roads);
     // A town with neighbours starts from free ground, and its roads stop at
     // their land and lead on into their edge streets (`neighbours`). Later
     // places it reserves become cores of land it flows around.
@@ -143,14 +161,44 @@ pub(super) fn lay_out(
         stilt: stilt.as_ref(),
         neighbour_land: neighbours::Mask::of(planned),
     };
-    if let Some(layout) = ladders::hillside_groups(&town) {
-        return Ok(settle_neighbours(&town, layout));
+    let mut layout = match key.as_deref().and_then(plan_memo::get) {
+        Some(layout) => layout,
+        None => {
+            let layout = plan_town(&town)?;
+            if let Some(key) = key {
+                plan_memo::put(key, &layout);
+            }
+            layout
+        }
+    };
+    if let Some(walls) = gate_edits {
+        edit_gates(&town, &mut layout, walls);
     }
-    let relaxed = ladders::relax_slopes(&town)?;
-    let layout = complete::complete(&town, relaxed.layout, relaxed.baseline, &relaxed.chosen);
-    let layout = ladders::slope_wards(&town, layout, &relaxed.chosen, relaxed.ahead, relaxed.retained.as_ref());
-    let layout = ladders::house_households(&town, layout, &relaxed.first);
-    Ok(settle_neighbours(&town, layout))
+    Ok(layout)
+}
+
+/// The plan of the town: the ladders, the completion and the settlement against the neighbours.
+fn plan_town(town: &Town<'_>) -> Result<Layout, String> {
+    if let Some(layout) = ladders::hillside_groups(town) {
+        return Ok(settle_neighbours(town, layout));
+    }
+    let relaxed = ladders::relax_slopes(town)?;
+    let layout = complete::complete(town, relaxed.layout, relaxed.baseline, &relaxed.chosen);
+    let layout = ladders::slope_wards(town, layout, &relaxed.chosen, relaxed.ahead, relaxed.retained.as_ref());
+    let layout = ladders::house_households(town, layout, &relaxed.first);
+    Ok(settle_neighbours(town, layout))
+}
+
+/// The gate edits of `walls` on the planned town, and on the baseline its quarter edits keep (as
+/// `settle_neighbours` does), then its land claim again.
+fn edit_gates(town: &Town<'_>, layout: &mut Layout, walls: &BTreeMap<String, WallOverride>) {
+    let baseline = edits::quarter_baseline::restore(layout, &ParcelConfig::default()).map(|(layout, _)| layout);
+    fortification::edit_gates(layout, walls, town.roads, town.surface);
+    if let Some(mut baseline) = baseline {
+        fortification::edit_gates(&mut baseline, walls, town.roads, town.surface);
+        edits::quarter_baseline::retain(layout, baseline);
+    }
+    layout.claim = neighbours::claim(layout);
 }
 
 /// The town's lots against its neighbours' land (`neighbours::settle`), on the

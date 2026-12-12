@@ -94,7 +94,8 @@ fn exempt(s: &Street) -> bool {
 /// A link that would fold the street into a V (`network::runs_on`, a seeded share `improvisation` left as
 /// drawn) gives way to the next clear one; where every clear link folds, the nearest leaves the street
 /// before the apex (`network::leave_for`, `LEAVE` m back at most, the tail beyond goes), else it is laid
-/// as it is: the end stays joined.
+/// as it is: the end stays joined. A link that folds back beside the street itself
+/// (`network::folds_on_itself`) only doubles it: it is no link.
 ///
 /// A dead end that serves its lots stays as the curtain cut stopped it (`STOP_SHORT` short of the face).
 /// `walls` indexes `enclosures`.
@@ -148,8 +149,9 @@ pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosu
     };
     let linkable: Vec<bool> = streets.iter().map(|s| !exempt(s) || s.role == "wall-lane").collect();
     // Nearest clear point on another street within `reach` of the end `q` of `path` (its segments' feet
-    // and a point every metre): the nearest with no V at the end, else the nearest.
-    let link = |i: usize, path: &[Point], reach: f64| -> Option<(usize, Point)> {
+    // and a point every metre): the nearest with no V at the end, else the nearest that does not fold back
+    // beside the street itself (`network::folds_on_itself`, `half` m wide each side).
+    let link = |i: usize, path: &[Point], half: f64, reach: f64| -> Option<(usize, Point)> {
         let q = path[path.len() - 1];
         let mut options: Vec<(f64, usize, Point)> = vec![];
         for &Seg { street: j, a, b, .. } in grid.around(q, reach) {
@@ -170,9 +172,16 @@ pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosu
         }
         options.sort_by(|a, b| a.0.total_cmp(&b.0));
         options.dedup_by(|a, b| a.1 == b.1 && dist(a.2, b.2) < 1e-6);
-        let mut clear_options = options.into_iter().take(48).filter(|&(_, _, p)| clear(q, p)).map(|(_, j, p)| (j, p)).peekable();
-        let nearest = clear_options.peek().copied();
-        clear_options.find(|&(_, p)| network::runs_on(path, p, improvisation)).or(nearest)
+        let mut nearest = None;
+        for (_, j, p) in options.into_iter().take(48).filter(|&(_, _, p)| clear(q, p)) {
+            if network::runs_on(path, p, improvisation) {
+                return Some((j, p));
+            }
+            if nearest.is_none() && !network::folds_on_itself(path, p, half) {
+                nearest = Some((j, p));
+            }
+        }
+        nearest
     };
     let mut joins: Vec<(usize, Point)> = vec![];
     let mut gone = vec![false; streets.len()];
@@ -226,7 +235,7 @@ pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosu
             } else {
                 None
             };
-            if let Some((j, t)) = touch.or_else(|| link(i, &path, if inside { IN_LINK } else { OUT_LINK })) {
+            if let Some((j, t)) = touch.or_else(|| link(i, &path, half, if inside { IN_LINK } else { OUT_LINK })) {
                 if let Some((k, r)) = network::leave_for(&path, t, network::free_tail(&path, LEAVE, |q| meets(i, q)), improvisation, |r| clear(r, t)).filter(|&(k, _)| k + 1 < path.len()) {
                     let w = widths[k];
                     path.truncate(k + 1);
