@@ -54,7 +54,6 @@ mod water;
 
 pub(super) use build::{build, build_beside};
 pub(super) use cave::cave_circuits;
-pub(super) use crossings::{enforce, tidy_wall_ends};
 
 /// Walls first: the ground between the curtain of `e` and a road laid round it (`approach`, the
 /// diversion of a road shut at the wall) is the wall's cleared ground, not a block. Each stretch of
@@ -104,10 +103,8 @@ pub(super) fn trace_gates(stage: &str, layout: &mut crate::urban::Layout) {
         eprintln!("  gates[{stage}] {} {} ({} v): {}", e.edit_key, e.gates.len(), e.path.len(), gates.join(" "));
     }
 }
-pub(super) use connect::{connect_pieces, lead_to_gates, settle_ramps};
-pub(super) use dead_gates::drop_dead_gates;
-pub(super) use derive::{Stage, derive_wall_works, derived};
-pub use derive::{WallSource, wall_works_again};
+pub(super) use derive::{Stage, derive_wall_works};
+pub use derive::WallSource;
 pub(super) use extension::{attach, dedupe_shared, drop_twins, inner_gates, lopsided, retained, shared_length, trim_shared};
 pub(super) use gate_budget::{Circuit, GATE_GAP, VILLAGE, decide_with_gates, old_gates, decide_reached, divert, reach_through};
 pub(super) use gates::{carried, plan_records};
@@ -116,9 +113,9 @@ pub(super) use heights::{heights_castle, wrap_castle};
 pub(super) use moat_line::add_regional_spans;
 pub(super) use options::{castle_in_citadel, castle_role, citadels, finish_options, keeps_citadel, prepare_options, service_cost};
 pub(super) use parameters::{parameter_trace, port_walls, valid_parameters, wall_extension};
-pub(super) use pockets::{Credibility, closed_built_bays, credible, credible_around, straight_across};
+pub(super) use pockets::{Credibility, closed_built_bays, credible, straight_across};
 pub(super) use reserve::{circuit_ground, yield_reserve};
-pub(super) use settle::{resolve_moats, settle, sync_gates};
+pub(super) use settle::settle;
 pub use moat_audit::{MoatAudit, Uncovered, moat_audit, roads_without_gate};
 pub use wall_audit::{Counters as WallCounters, WallAudit, wall_audit};
 pub(super) use street_clearance::Predicted;
@@ -155,11 +152,13 @@ pub(super) fn defend_precinct(e: &mut super::Enclosure, layout: &mut super::Layo
         style.tower_height = style.tower_height.max(7.5 + 2.5 * garrison);
     }
     e.edit_key = trace_key(&e.purpose, &e.path);
+    // The precinct's gate is part of its plan: it takes its record (the wall works that follow keep it).
+    if e.gate_records.is_empty() {
+        gates::plan_records(e, &[], false);
+    }
     let predicted = Predicted { widths: [9.0, 8.0, 5.0, 3.5, 3.0], arterial: 1, dwelling: [5.0; 2] };
     build(e, e.gates.len(), &[], &layout.streets, surface, &style, pop, &predicted, rng);
-    if derive::derived(layout) {
-        derive::cross_precinct(e, &layout.streets);
-    }
+    derive::cross_precinct(e, &layout.streets);
 }
 
 #[cfg(test)]

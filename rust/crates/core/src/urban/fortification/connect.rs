@@ -18,6 +18,9 @@ const GATE_REACH: f64 = 45.0;
 /// one through a standing gate this much less: a gate is opened only where no path and no gate serve.
 const NEW_GATE: f64 = 40.0;
 const OLD_GATE: f64 = 40.0;
+/// A way round the blocks on the piece's side of the walls may run this many times the straight
+/// distance to the network before a new gate is considered.
+const DETOUR: f64 = 3.0;
 /// A link meets a curtain no flatter than this (sine of the angle).
 const SQUARE: f64 = 0.5;
 /// Lattice step (m) of the ground a link reads, and the reach of a lattice point over the street it joins.
@@ -54,21 +57,24 @@ struct Link {
     cost: f64,
 }
 
-/// Invariant (no quarter is cut off by a wall): every street piece of `PIECE` m or more that is not
-/// on the main network (the streets and the regional `roads`), waterside ways aside, is joined to it
-/// by the cheapest of
-/// - a street through a standing gate whose two sides it finds within `GATE_REACH` m (a gate that lost
-///   its street keeps it, with its gatehouse);
-/// - a path on its own side of the walls, `REACH` m at most, on dry ground, off the blocks, the works,
-///   the curtains and their reserve (open within `GATE_REACH` m of a gate, where it joins the gate
-///   street): straight, or round the blocks where no straight one is clear;
-/// - a street through a new plain gate, square enough to its curtain and `GATE_GAP` m from every
-///   other gate, on a circuit without a fixed gate count; it takes back from the blocks the spans the
-///   wall cut (`CUT`).
+/// Invariant (no quarter is cut off by a wall): every street piece of `PIECE` m or more, and every piece
+/// a block fronts whatever its length, that is not on the main network (the streets and the regional `roads`), waterside ways aside, is joined to it
+/// by, in this order:
+/// - the cheapest way on its own side of the walls: a street through a standing gate whose two sides
+///   it finds within `GATE_REACH` m (a gate that lost its street keeps it, with its gatehouse), or a
+///   path to the network or the lane along the wall, `REACH` m at most, on dry ground, off the blocks,
+///   the works, the curtains and their reserve (open within `GATE_REACH` m of a gate, where it joins the
+///   gate street): straight, or round the blocks up to `DETOUR` times the straight distance;
+/// - a lined piece: across the blocks within `REACH` m, or a clear path within `FAR` m;
+/// - only for a piece outside the walls that none of these reaches: a street through a new plain gate,
+///   square enough to its curtain and `GATE_GAP` m from every other gate, on a circuit without a fixed
+///   gate count; it takes back from the blocks the spans the wall cut (`CUT`). A piece inside the walls
+///   never opens a gate.
 ///
 /// A piece none of these reaches stays as it is when a block fronts it; with no frontage and no deck
-/// it is a way to nothing and goes. The gates, the moats and the works follow in `sync_gates`; after
-/// them the pass runs once more without `gates` (paths only), for the pieces the last cuts left.
+/// it is a way to nothing and goes. The gates, the moats and the works follow in the derivation
+/// (`derive::derive_wall_works`), which runs the pass once more without `gates` (paths only) for the
+/// pieces the last cuts left.
 /// True when a street was laid.
 pub(in super::super) fn connect_pieces(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -> bool {
     if !layout.enclosures.iter().any(walled) {
@@ -164,7 +170,7 @@ const AT_GATE: f64 = 12.0;
 /// over ground a link may take (`Ground::clear`). Where none stands in reach, the ramp of a bridge
 /// (`ramps`) crosses the curtain to the nearest street behind it through a gate of its own, as a
 /// bridge head does (`crossings::BRIDGE_GATE_SPACING`, `new_gate`); any other end stays
-/// (`resolve_cut_ends` then judges it as a dead end).
+/// (`cut_ends::resolve_ends` then judges it as a dead end).
 pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>) {
     if !layout.enclosures.iter().any(walled) {
         return;
@@ -390,9 +396,23 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
         total[root[i]] += length(&net[i]);
     }
     let Some(main) = (0..net.len()).reduce(|best, r| if total[r] > total[best] { r } else { best }) else { return (vec![], vec![]) };
-    let pieces: Vec<usize> = (0..net.len())
-        .filter(|&r| r != main && total[r] >= PIECE && (0..own).any(|i| root[i] == r && net[i].path.len() >= 2 && !afloat(&net[i])))
-        .collect();
+    // A piece of `PIECE` m or more, or a built one of any length (an outside quarter is always joined).
+    let pieces: Vec<usize> = {
+        let blocks: Vec<(&Shape, Box2)> = layout.blocks.iter().map(|b: &Block| &b.shape).filter(|s| s.outer.len() >= 3).map(|s| (s, g::bbox(s))).collect();
+        let mut short = vec![false; net.len()];
+        let mut pieces: Vec<usize> = (0..net.len())
+            .filter(|&r| r != main && (0..own).any(|i| root[i] == r && net[i].path.len() >= 2 && !afloat(&net[i])))
+            .filter(|&r| total[r] >= PIECE || { short[r] = true; false })
+            .collect();
+        let mut built = vec![false; net.len()];
+        for i in 0..own {
+            if short[root[i]] && !built[root[i]] && !afloat(&net[i]) {
+                built[root[i]] = fronted(&blocks, &net[i]);
+            }
+        }
+        pieces.extend((0..net.len()).filter(|&r| built[r]));
+        pieces
+    };
     if pieces.is_empty() {
         return (vec![], vec![]);
     }
@@ -404,7 +424,14 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
     let mut stray = vec![];
     for piece in pieces {
         let mut best: Option<Link> = None;
+        // A new gate is the last resort, for a piece outside the walls with no way on its side.
+        let mut gated: Option<Link> = None;
         let ends: Vec<Point> = (0..own).filter(|&i| root[i] == piece && !afloat(&net[i])).flat_map(|i| net[i].path.iter().copied()).collect();
+        // A new gate opens into a circuit the piece lies outside of, or out of a circuit the main network
+        // does not enter (a walled piece of its own); never from inside a circuit to its own network.
+        let held = walls.curtains.iter().map(|c| (c, ends.iter().filter(|&&p| c.contains(p)).count())).max_by_key(|&(_, n)| n).filter(|&(_, n)| n * 2 >= ends.len()).map(|(c, _)| c);
+        let alone = held.is_some_and(|c| !(0..own).any(|i| root[i] == main && net[i].path.iter().any(|&p| c.contains(p))));
+        let may_open = |gate: &(usize, Point), p: Point| gates && (alone || walls.of(gate.0).is_some_and(|c| !c.contains(p)));
         // A link lands on a street of the main network, the lane along the wall included.
         let on_main = |sg: &Seg| root[sg.street] == main && (!afloat(&net[sg.street]) || net[sg.street].role == "wall-lane");
         // Through a standing gate: the nearest end of the piece on one side, the main network on the other.
@@ -448,8 +475,8 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
                 nearest = nearest.min(d);
                 if ground.clear(p, m, None, false) {
                     offer(&mut best, Link { path: vec![p, m], opens: None, cuts: false, through: false, cost: d });
-                } else if let Some(gate) = new_gate(layout, &walls, &ground, p, m, GATE_GAP, &opened).filter(|_| gates) {
-                    offer(&mut best, Link { path: vec![p, gate.1, m], opens: Some(gate), cuts: false, through: true, cost: d + NEW_GATE });
+                } else if let Some(gate) = new_gate(layout, &walls, &ground, p, m, GATE_GAP, &opened).filter(|gate| may_open(gate, p)) {
+                    offer(&mut gated, Link { path: vec![p, gate.1, m], opens: Some(gate), cuts: false, through: true, cost: d + NEW_GATE });
                 }
             }
             if nearest < REACH {
@@ -460,11 +487,11 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
         if best.is_none() {
             starts.sort_by(|a, b| a.0.total_cmp(&b.0));
             let goal = |q: Point| grid.around(q, GOAL).filter(|sg| on_main(sg)).map(|sg| g::distance(q, sg.a, sg.b)).filter(|d| d.0 < GOAL).min_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.2);
-            for &(_, p) in starts.iter().take(STARTS) {
+            for &(near, p) in starts.iter().take(STARTS) {
                 let Some(path) = ground.route(p, &goal) else { continue };
                 let cost = path.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>();
                 let end = path[path.len() - 1];
-                if cost <= REACH {
+                if cost <= (DETOUR * near).max(REACH) {
                     offer(&mut best, Link { path, opens: None, cuts: false, through: standing.iter().any(|&q| dist(q, end) < GATE_REACH), cost });
                 }
             }
@@ -475,6 +502,7 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
         // row): the nearest street within `REACH` m across the blocks, or one within `FAR` m by a
         // path or a new gate.
         if best.is_none() && !unlined {
+            let mut far_gate: Option<Link> = None;
             let mut ways: Vec<(f64, Point, Point)> = ends
                 .iter()
                 .flat_map(|&p| grid.around(p, FAR).filter(|sg| on_main(sg)).map(move |sg| (g::distance(p, sg.a, sg.b), p)).map(|((d, _, m), p)| (d, p, m)))
@@ -482,14 +510,24 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
                 .collect();
             ways.sort_by(|a, b| a.0.total_cmp(&b.0));
             best = ways.iter().take(TRIES).find_map(|&(cost, p, m)| {
-                if cost <= REACH {
+                // Inside the walls a piece never opens a gate: a street across the blocks, `FAR` m at most.
+                if cost <= REACH || held.is_some() && !alone {
                     ground.across(p, m).then(|| Link { path: vec![p, m], opens: None, cuts: true, through: false, cost })
                 } else if ground.clear(p, m, None, false) {
                     Some(Link { path: vec![p, m], opens: None, cuts: false, through: false, cost })
                 } else {
-                    new_gate(layout, &walls, &ground, p, m, GATE_GAP, &opened).filter(|_| gates).map(|gate| Link { path: vec![p, gate.1, m], opens: Some(gate), cuts: false, through: true, cost })
+                    if far_gate.is_none() {
+                        far_gate = new_gate(layout, &walls, &ground, p, m, GATE_GAP, &opened).filter(|gate| may_open(gate, p)).map(|gate| Link { path: vec![p, gate.1, m], opens: Some(gate), cuts: false, through: true, cost });
+                    }
+                    None
                 }
             });
+            if best.is_none() && gated.is_none() {
+                gated = far_gate;
+            }
+        }
+        if best.is_none() {
+            best = gated;
         }
         match best {
             Some(link) => {
@@ -512,7 +550,7 @@ struct Held<'a> {
 }
 
 /// What a link may not run over.
-struct Ground<'a> {
+pub(super) struct Ground<'a> {
     surface: Surface<'a>,
     blocks: Vec<(&'a Shape, Box2)>,
     held: Vec<Held<'a>>,
@@ -533,7 +571,7 @@ fn within(list: &[(&Shape, Box2)], p: Point) -> bool {
 }
 
 impl<'a> Ground<'a> {
-    fn new(layout: &'a Layout, walls: &'a WallIndex, surface: Surface<'a>) -> Self {
+    pub(super) fn new(layout: &'a Layout, walls: &'a WallIndex, surface: Surface<'a>) -> Self {
         let boxed = |s: &'a Shape| (s, g::bbox(s));
         let works = |e: &'a Enclosure| e.towers_detail.iter().map(|t| &t.footprint).chain(e.gatehouses.iter().flat_map(|gh| gh.masses.iter())).map(boxed).collect();
         Ground {
@@ -561,7 +599,7 @@ impl<'a> Ground<'a> {
         !self.walls.curtains.iter().any(|c| Some(c.enclosure) != through && c.near(tol::CROSSING_CELL).distance(a, b) < c.body_half + 1.0)
     }
     /// The straight way from `a` to `b` over ground a link may take (`free`, `off_curtains`).
-    fn clear(&self, a: Point, b: Point, through: Option<usize>, cut: bool) -> bool {
+    pub(super) fn clear(&self, a: Point, b: Point, through: Option<usize>, cut: bool) -> bool {
         self.off_curtains(a, b, through) && along(a, b, |p| self.free(p, through, cut))
     }
     /// The straight way from `a` to `b` on one side of the walls, over open ground and any block.

@@ -31,7 +31,7 @@ pub(super) use validate::{valid_sites, validate};
 
 use super::geography::StiltGround;
 use super::kinds::{self, Kind};
-use super::{LayoutConfig, Layout, ParcelConfig, Site, Street, Surface, edits, geography, neighbours};
+use super::{LayoutConfig, Layout, ParcelConfig, Site, Street, Surface, edits, fortification, geography, neighbours};
 
 /// One settlement as the pipeline plans it, fixed for every stage and every
 /// rung of the ladders.
@@ -173,8 +173,13 @@ fn settle_neighbours(town: &Town<'_>, mut layout: Layout) -> Layout {
         if can_place_garrison {
             kinds::urban_garrison::finish(&mut baseline, &town.key_seed, town.physical, true);
         }
+        fortification::derive_wall_works(&mut baseline, town.roads, town.surface, fortification::Stage::Final);
         edits::quarter_baseline::retain(&mut layout, baseline);
     }
+    // The wall works follow what the neighbours' land and a city garrison changed (the derivation
+    // returns at once when they changed nothing). A garrison fort's own works come after: its plan is
+    // designed, not derived.
+    fortification::derive_wall_works(&mut layout, town.roads, town.surface, fortification::Stage::Final);
     kinds::finish_garrison(&mut layout, &town.key_seed, town.surface);
     layout.claim = neighbours::claim(&layout);
     layout

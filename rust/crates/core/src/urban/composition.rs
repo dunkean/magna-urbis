@@ -729,14 +729,14 @@ pub(super) fn generate_on(
 mod modern;
 use modern::generate_modern;
 mod curtains;
-pub(super) use curtains::{closing, water_gates, harbour_fronts, join_side_by_side, gates, gates_on, kernel};
+pub(super) use curtains::{closing, water_gates, harbour_fronts, gates, gates_on, kernel};
 use curtains::{closed, fortify};
 #[cfg(test)]
-use curtains::closed_shape;
+use curtains::{closed_shape, join_side_by_side};
 mod built_circuits;
 #[cfg(test)]
-use built_circuits::{VOID_SHARE, VOID_MIN, may_hold_void};
-pub(super) use built_circuits::{enclosed_open, fit_enclosures, fit_built_circuits};
+use built_circuits::{VOID_SHARE, VOID_MIN, fit_enclosures, may_hold_void};
+pub(super) use built_circuits::{enclosed_open, revise_walls};
 #[cfg(test)]
 mod built_fit_tests;
 #[cfg(test)]

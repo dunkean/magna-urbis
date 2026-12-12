@@ -193,8 +193,10 @@ pub(in crate::urban) fn join_side_by_side(layout: &mut super::super::Layout, sur
                 // The joined circuit obeys the water rule as one ring (a channel between the two is
                 // crossed on water gates), or the two stay apart, each on its bank.
                 let Ok([trace]) = <[Shape; 1]>::try_from(fortification::kept_fronts(vec![trace], &banks, &harbour, surface, 0.0)) else { continue; };
-                let kind = if g::area(&closed_shape(a)) >= g::area(&closed_shape(b)) { a.kind.clone() } else { b.kind.clone() };
-                joined = Some((i, j, trace, kind));
+                let larger = if g::area(&closed_shape(a)) >= g::area(&closed_shape(b)) { a } else { b };
+                // The joined curtain is a revised one: credible at the style of the larger circuit.
+                let trace = fortification::credible(&trace, surface, fortification::Credibility::of(&larger.style, &layout.culture));
+                joined = Some((i, j, trace, larger.kind.clone()));
                 break 'pairs;
             }
         }

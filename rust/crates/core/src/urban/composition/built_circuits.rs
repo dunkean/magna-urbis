@@ -100,13 +100,38 @@ pub(in crate::urban) fn enclosed_open(culture: &str, population: u32) -> (&'stat
         open["share"].as_f64().filter(|s| (0.0..1.0).contains(s)).unwrap_or(VOID_SHARE))
 }
 
+/// The one revision of the wall plan (docs/WALLS_ROADS_AUDIT.md §6.3), after the first trim:
+/// - the town circuits are drawn back to the lots built (`fit_enclosures`), each refitted curtain only
+///   as far as it stays credible (`fortification::credible`, docs/WALLS_ROADS_PLAN.md §3b);
+/// - a bay that holds built lots is walled in (`close_built_bays`);
+/// - circuits side by side are joined (`join_side_by_side`), unless the joined curtain would stand on
+///   land `refused` (a neighbour's): then they stay as the fit left them.
+///
+/// Every gate is carried with its record (`fortification::carried`): it keeps its id, moves with its
+/// stretch (recorded), or closes with its reason. A revised circuit carries no works yet:
+/// `fortification::settle` builds it and holds the streets at it from the network before any wall cut.
+pub(in crate::urban) fn revise_walls(layout: &mut super::super::Layout, population: u32, surface: Surface<'_>, built_lots: Option<&[Shape]>, refused: Option<&dyn Fn(&[Point]) -> bool>) {
+    fit_enclosures(layout, population, surface, built_lots);
+    if let Some(built) = built_lots {
+        close_built_bays(layout, surface, built);
+    }
+    let apart = refused.map(|_| layout.enclosures.clone());
+    super::curtains::join_side_by_side(layout, surface);
+    if let (Some(refused), Some(apart)) = (refused, apart)
+        && layout.enclosures.iter().any(|e| refused(&e.path))
+        && !apart.iter().any(|e| refused(&e.path))
+    {
+        layout.enclosures = apart;
+    }
+}
+
 /// Circuits follow the blocks that survived the occupancy trim: a broad land
 /// claim is not a defensive perimeter around an empty field or slope.
 /// Mountain (terrace) towns refit thin circuits to their blocks, then, like every
 /// other town circuit, give back the dry land the allocation left empty
 /// (`fit_to_built`). `built_lots`, when the trim's allocation probe ran, are
 /// the lots that carry a building. Degenerate circuits (no area) are dropped.
-pub(in crate::urban) fn fit_enclosures(layout: &mut super::super::Layout, population: u32, surface: Surface<'_>, built_lots: Option<&[Shape]>) {
+pub(super) fn fit_enclosures(layout: &mut super::super::Layout, population: u32, surface: Surface<'_>, built_lots: Option<&[Shape]>) {
     use geo::Buffer;
     layout.enclosures.retain(|e| !e.purpose.is_empty() || e.path.len() < 4
         || g::area(&Shape { outer: e.path.clone(), holes: vec![] }) >= 50.0);
@@ -145,7 +170,7 @@ pub(in crate::urban) fn fit_enclosures(layout: &mut super::super::Layout, popula
             let mut path = trace.outer;
             path.push(path[0]);
             if result.iter().any(|e:&Enclosure| e.path==path) {continue;}
-            let (gates, gate_records) = fortification::carried(e, &path, "fit_built_circuits");
+            let (gates, gate_records) = fortification::carried(e, &path, "revise_walls");
             result.push(Enclosure {edit_key: if single { e.edit_key.clone() } else { String::new() },gates,gate_records,path,kind:e.kind.clone(),..Default::default()});
         }
     }
@@ -154,17 +179,9 @@ pub(in crate::urban) fn fit_enclosures(layout: &mut super::super::Layout, popula
     fit_to_built(layout, population, surface, built_lots);
 }
 
-/// The town circuits against the lots that show a building on the final
-/// cadastre (`trim::finish`): the same invariant as `fit_to_built`, once more
-/// when the last pruning left a circuit round land nobody builds on.
-pub(in crate::urban) fn fit_built_circuits(layout: &mut super::super::Layout, population: u32, surface: Surface<'_>, built_lots: &[Shape]) {
-    fit_to_built(layout, population, surface, Some(built_lots));
-    close_built_bays(layout, surface, built_lots);
-}
-
-/// The circuits are final: a town circuit walls in a bay that holds built lots, across steep
-/// ground too (`fortification::closed_built_bays`). Each ring is replaced by one ring, so the
-/// number of circuits never changes; the new curtain is settled like a refitted one.
+/// A town circuit walls in a bay that holds built lots, across steep ground too
+/// (`fortification::closed_built_bays`). Each ring is replaced by one ring, so the number of circuits
+/// never changes; the new curtain is settled like a refitted one.
 fn close_built_bays(layout: &mut super::super::Layout, surface: Surface<'_>, built: &[Shape]) {
     let shapes: Vec<Shape> = layout.enclosures.iter().map(super::curtains::closed_shape).collect();
     for i in 0..layout.enclosures.len() {
@@ -535,8 +552,10 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
         let rings = fortification::kept_fronts(rings, &near, &harbour, surface, e.curtain_width_m - fortification::ribbon_half(&e.kind));
         let single = rings.len() == 1;
         for ring in rings {
-            let path = closed(&ring.outer);
-            let (gates, gate_records) = fortification::carried(&e, &path, "fit_enclosures");
+            // The revised curtain stays credible once it obeys the water rule too (the repairs keep to
+            // dry, standing ground, so the water rule still holds).
+            let path = closed(&fortification::credible(&ring, surface, rules).outer);
+            let (gates, gate_records) = fortification::carried(&e, &path, "revise_walls");
             result.push(Enclosure { edit_key: if single { e.edit_key.clone() } else { String::new() }, gates, gate_records, path, kind: e.kind.clone(), ..Default::default() });
         }
     }

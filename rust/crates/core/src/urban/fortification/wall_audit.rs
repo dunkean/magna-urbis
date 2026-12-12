@@ -292,6 +292,8 @@ pub struct DeckAudit {
     pub m: f64,
     pub problems: Vec<String>,
     pub near_wall: bool,
+    /// The reason the derivation recorded for this deck (`Enclosure::wall_notes`, rule `W7`).
+    pub excepted: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -360,6 +362,7 @@ pub struct Counters {
     /// Of the cases of W3 (stub), W9 (main road ends) and W10, those the derivation recorded with a
     /// reason (`Enclosure::wall_notes`): the counters themselves count the unexplained ones.
     pub w3_stub_excepted: usize,
+    pub w7_excepted: usize,
     pub w9_excepted: usize,
     pub w10_excepted: usize,
     /// W8 by the former measure: a run near the gate point (`GateAudit::moat_near`) and no record.
@@ -425,6 +428,7 @@ impl WallAudit {
             w3_no_street: count(GateAudit::no_street),
             w3_stub: count(|g| g.stub() && !g.noted("W3")),
             w3_stub_excepted: count(|g| g.stub() && g.noted("W3")),
+            w7_excepted: self.decks.iter().filter(|d| !d.problems.is_empty() && d.excepted.is_some()).count(),
             w9_excepted: self.wall_ends.iter().filter(|w| w.main_road && w.excepted.is_some()).count(),
             w10_excepted: count(|g| g.oblique() && g.noted("W10")),
             w8_near_uncrossed: count(|g| g.opening() && g.moat_near && g.moat_crossing.is_none()),
@@ -441,7 +445,7 @@ impl WallAudit {
             w6_over_150m: self.pieces.iter().filter(|p| p.length_m >= STUB).count(),
             w6_built: built.clone().count(),
             w6_built_m: built.map(|p| p.length_m).sum(),
-            w7_decks: self.decks.iter().filter(|d| !d.problems.is_empty()).count(),
+            w7_decks: self.decks.iter().filter(|d| !d.problems.is_empty() && d.excepted.is_none()).count(),
             w8_uncrossed: count(GateAudit::uncrossed),
             w9_serving_nothing: self.wall_ends.iter().filter(|w| !w.serves_block).count(),
             w9_main_road_ends: self.wall_ends.iter().filter(|w| w.main_road && w.excepted.is_none()).count(),
@@ -937,7 +941,8 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
             continue;
         }
         let (first, last) = (l.path[0], l.path[l.path.len() - 1]);
-        let mut rec = DeckAudit { role: l.role.into(), from: at(first), to: at(last), m: path_len(l.path).round(), problems: vec![], near_wall: false };
+        let noted = layout.enclosures.iter().flat_map(|e| &e.wall_notes).find(|n| n.rule == "W7" && (dist(n.at, first) < 3.0 || dist(n.at, last) < 3.0)).map(|n| n.reason.clone());
+        let mut rec = DeckAudit { role: l.role.into(), from: at(first), to: at(last), m: path_len(l.path).round(), problems: vec![], near_wall: false, excepted: noted };
         for (p, others) in [(first, &touch[i][0]), (last, &touch[i][l.path.len() - 1])] {
             if others.is_empty() {
                 rec.problems.push(format!("loose end at ({},{})", p.x.round(), p.y.round()));

@@ -215,16 +215,8 @@ pub(super) fn slope_wards(
         }
         // The streets of the new wards were cut at the curtains: the quarters left off the network take
         // a gate or a path, and the gates settle once more.
-        if fortification::derived(layout) {
-            // The adopted layout is final: the whole derivation, as at the end of `complete`.
-            fortification::derive_wall_works(layout, town.roads, town.surface, fortification::Stage::Final);
-        } else {
-            fortification::sync_gates(layout, town.surface);
-            if fortification::connect_pieces(layout, town.roads, town.surface, true) {
-                fortification::sync_gates(layout, town.surface);
-                fortification::connect_pieces(layout, town.roads, town.surface, false);
-            }
-        }
+        // The adopted layout is final: the whole derivation, as at the end of `complete`.
+        fortification::derive_wall_works(layout, town.roads, town.surface, fortification::Stage::Final);
         trim::footprint(layout);
         if springs::reserve(layout, site, town.physical, config) {
             programme::prepare_with_terrain(layout, site.population, context, &town.block_terrain)?;

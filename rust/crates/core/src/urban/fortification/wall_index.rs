@@ -1,5 +1,5 @@
 //! One index of the walls of a layout, shared by the wall passes (`close_at_works`, `stop_at_curtains`,
-//! `drop_cut_off`, `resolve_cut_ends`, `drop_dead_gates`, `reconcile_gates`): per walled circuit its
+//! `resolve_decks`, `resolve_ends`, `close_dead_gates`, `reconcile_gates`): per walled circuit its
 //! ring, its curtain segment grids, its moat bands; one grid of street segments; and the tolerances the
 //! passes use. Built once per pass group on the circuits as they stand (a pass group does not move a
 //! curtain); the street grid is rebuilt when the streets are renumbered.
@@ -19,11 +19,11 @@ pub(super) mod tol {
     /// Two street vertices this close make a junction on a curtain (`close_crossings_at`).
     pub(in super::super) const VERTEX_JOIN: f64 = 0.6;
     /// Gate reach: a curtain crossing this close to a gate or a water passage is that gate's street
-    /// (`close_crossings_at`), a gate with a crossing this close has its street (`drop_dead_gates`).
+    /// (`close_crossings_at`), a gate with a crossing this close has its street (`close_dead_gates`).
     pub(in super::super) const GATE_REACH: f64 = 8.0;
     /// Gate reach of `seat_gate_streets`: a crossing this close to a land gate is moved onto its passage.
     pub(in super::super) const SEAT_REACH: f64 = 10.0;
-    /// Gate reach of `resolve_cut_ends`: a street end this close to a gate belongs to the gate's street.
+    /// Gate reach of `cut_ends::resolve_ends`: a street end this close to a gate belongs to the gate's street.
     pub(in super::super) const GATE_CLEAR: f64 = 12.0;
     /// Gate line: a gate point with a crossing this close still has its street (`reconcile_gates`).
     pub(in super::super) const GATE_LINE: f64 = 2.0;

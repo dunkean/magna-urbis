@@ -157,42 +157,35 @@ fn finish_quarter_pass(
     laps.lap("access.refine");
     fortification::trace_gates("access.refine", &mut layout);
     stop_streets_at_walls(&mut layout, config, town);
-    laps.lap("fortification.enforce");
-    fortification::trace_gates("fortification.enforce", &mut layout);
+    laps.lap("derive_wall_works.plan");
+    fortification::trace_gates("derive_wall_works.plan", &mut layout);
     // Blocks nobody builds on go back to the fields, with their streets.
-    let trimmed = layout.structure.as_ref().is_some_and(|s| s.mechanism != "legacy");
-    // The lots the trim's allocation built: town circuits are fitted to them.
-    let mut built_lots = None;
-    if trimmed {
-        built_lots = trim::first_run(town.seed, &mut layout, config, town.original, site.population, &town.block_terrain);
-        laps.lap("trim.run.1");
-        fortification::trace_gates("trim.run.1", &mut layout);
-    }
-    // Fortifications follow the final streets and blocks.
-    composition::fit_enclosures(&mut layout, site.population, town.surface, built_lots.as_deref());
-    laps.lap("fit_enclosures.1");
-    fortification::trace_gates("fit_enclosures.1", &mut layout);
-    // A join that would stand on a neighbour's land is not made: the circuits stay as they were.
-    let apart = town.neighbour_land.as_ref().map(|mask| (mask, layout.enclosures.clone()));
-    composition::join_side_by_side(&mut layout, town.surface);
-    if let Some((mask, apart)) = apart
-        && layout.enclosures.iter().any(|e| mask.refuses(&e.path))
-        && !apart.iter().any(|e| mask.refuses(&e.path))
-    {
-        layout.enclosures = apart;
-    }
-    laps.lap("join_side_by_side");
-    fortification::trace_gates("join_side_by_side", &mut layout);
-    // A circuit without works is a curtain the fit drew back or joined (or a forced
-    // footprint): `settle` decides its gates and closes the streets it now crosses.
-    let rebuilt = layout.enclosures.iter().any(|e| e.style.is_empty() && e.path.len() >= 4);
+    let trims = layout.structure.as_ref().is_some_and(|s| s.mechanism != "legacy");
+    // The lots of the trim's allocation: town circuits are fitted to the built ones.
+    let trimmed = if trims {
+        let lots = trim::first_run(town.seed, &mut layout, config, town.original, site.population, &town.block_terrain);
+        laps.lap("trim.run");
+        fortification::trace_gates("trim.run", &mut layout);
+        lots
+    } else {
+        None
+    };
+    // The one revision of the wall plan: the circuits drawn back to the lots built, as far as they
+    // stay credible; a join that would stand on a neighbour's land is not made.
+    let refused = town.neighbour_land.as_ref().map(|mask| move |path: &[Point]| mask.refuses(path));
+    composition::revise_walls(&mut layout, site.population, town.surface, trimmed.as_ref().map(|t| t.built.as_slice()), refused.as_ref().map(|f| f as &dyn Fn(&[Point]) -> bool));
+    laps.lap("revise_walls");
+    fortification::trace_gates("revise_walls", &mut layout);
+    // A revised circuit takes its works and its gates are decided again on the streets (the same
+    // records); the streets are held at the walls from the network before any wall cut.
     fortification::settle(&mut layout, town.surface);
-    laps.lap("fortification.settle.1");
-    fortification::trace_gates("fortification.settle.1", &mut layout);
-    // The first trim read the plan with its gates decided: it runs again only when a
-    // circuit was rebuilt after it, which cuts streets and can leave lots without access.
-    if rebuilt && trimmed {
-        retrim(&mut layout, config, site, town, &mut laps);
+    laps.lap("fortification.settle");
+    fortification::trace_gates("fortification.settle", &mut layout);
+    // A street piece the revised curtains left serving no lot goes.
+    if let Some(trimmed) = &trimmed {
+        trim::after_revision(&mut layout, trimmed);
+        laps.lap("trim.after_revision");
+        fortification::trace_gates("trim.after_revision", &mut layout);
     }
     layout
 }
@@ -222,38 +215,13 @@ fn lay_quarters(at: &Attempt<'_, '_>, config: &LayoutConfig, site: &Site) -> Res
 /// The gates were decided with the circuits: a street the quarters drew across a
 /// curtain elsewhere ends at the wall, before the allocation reads the plan.
 fn stop_streets_at_walls(layout: &mut Layout, config: &LayoutConfig, town: &Town<'_>) {
-    if fortification::derived(layout) {
-        fortification::derive_wall_works(layout, town.roads, town.surface, fortification::Stage::Plan);
-    } else {
-        fortification::enforce(layout, town.surface);
-    }
+    fortification::derive_wall_works(layout, town.roads, town.surface, fortification::Stage::Plan);
     // The loose nubs left past a junction (a gate street that stops a few metres
     // beyond the wall, a street cut at a curtain) go now, as the finish would take
     // them: the trim must not count a lot as served by a stub that a later pass removes.
     if config.polish_road_ends && !layout.enclosures.is_empty() {
         let gates: Vec<Point> = layout.enclosures.iter().flat_map(|e| e.gates.iter().copied()).collect();
         network::polish_ends(&mut layout.streets, &gates, config.road_remnants);
-    }
-}
-
-/// The second trim, after a circuit was rebuilt. The trim gave land back with
-/// its streets: a circuit that still holds a big piece of that land gives it
-/// back, and is rebuilt.
-fn retrim(layout: &mut Layout, config: &LayoutConfig, site: &Site, town: &Town<'_>, laps: &mut Lap) {
-    let (released, built_lots) = trim::run(town.seed, layout, config, town.original, site.population, &town.block_terrain);
-    laps.lap("trim.run.2");
-    fortification::trace_gates("trim.run.2", layout);
-    if released == 0 {
-        return;
-    }
-    let before: Vec<_> = layout.enclosures.iter().map(|e| e.path.clone()).collect();
-    composition::fit_enclosures(layout, site.population, town.surface, Some(&built_lots));
-    laps.lap("fit_enclosures.2");
-    fortification::trace_gates("fit_enclosures.2", layout);
-    if layout.enclosures.iter().map(|e| &e.path).ne(before.iter()) {
-        fortification::settle(layout, town.surface);
-        laps.lap("fortification.settle.2");
-        fortification::trace_gates("fortification.settle.2", layout);
     }
 }
 

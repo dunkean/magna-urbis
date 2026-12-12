@@ -99,7 +99,7 @@ pub use surface::PreparedSpline;
 /// What the moat rules measure on a circuit (`examples/moat_probe.rs`).
 pub use fortification::{MoatAudit, Uncovered, moat_audit, roads_without_gate};
 /// Wall and street invariants of a final layout (`examples/wall_roads_probe.rs`).
-pub use fortification::{WallAudit, WallCounters, wall_audit, wall_works_again};
+pub use fortification::{WallAudit, WallCounters, wall_audit};
 #[cfg(feature = "street-topology")]
 pub use street_graph::{street_topology, StreetTopology};
 pub use types::{

@@ -16,9 +16,9 @@
 //!   road with no way round keeps its gate, over the budget (`way_round`), unless a kept gate stands
 //!   within `GATE_GAP`: that gate serves it.
 //!
-//! Streets drawn later open no gate of their own: `enforce` closes whatever crosses a curtain away from
-//! its gates before the first trim reads the plan. `drop_dead_gates`, last of the pipeline, closes every
-//! gate point that no street uses any more, so the drawn curtain opens only at gates and water gates
+//! Streets drawn later open no gate of their own: the derivation of the wall works
+//! (`derive::derive_wall_works`) closes whatever crosses a curtain away from its gates before the first
+//! trim reads the plan, and at its last stage closes every gate point that no street uses any more, so the drawn curtain opens only at gates and water gates
 //! (`water::audit` measures it).
 
 use crate::rng::Rng;

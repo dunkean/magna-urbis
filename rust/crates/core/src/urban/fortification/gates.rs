@@ -113,7 +113,8 @@ pub(in super::super) fn carried(e: &Enclosure, path: &[Point], stage: &str) -> (
     for (i, &p) in e.gates.iter().enumerate() {
         let water = e.gatehouses.iter().any(|gh| matches!(gh.kind.as_str(), "water" | "shore") && (gh.gate == i || gh.passage.iter().any(|&q| dist(q, p) < 1.0)));
         let Some((gap, _, at)) = path.windows(2).map(|w| g::distance(p, w[0], w[1])).min_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
-        let r = records.iter_mut().find(|r| r.state == GateState::Open && dist(r.at, p) < 1e-6);
+        // The record of the gate: `track` leaves a record where it was when its gate moved under `STILL`.
+        let r = records.iter_mut().filter(|r| r.state == GateState::Open && dist(r.at, p) < STILL).min_by(|a, b| dist(a.at, p).total_cmp(&dist(b.at, p)));
         if water {
             if let Some(r) = r {
                 r.state = GateState::Closed;
@@ -123,9 +124,11 @@ pub(in super::super) fn carried(e: &Enclosure, path: &[Point], stage: &str) -> (
         }
         if gap < STRAIGHT {
             gates.push(at);
-            if let Some(r) = r.filter(|_| gap >= STILL) {
+            if let Some(r) = r {
+                if dist(r.at, at) >= STILL {
+                    change(r, "move", at, stage, "moved with its stretch");
+                }
                 r.at = at;
-                change(r, "move", at, stage, "moved with its stretch");
             }
         } else if let Some(r) = r {
             r.state = GateState::Closed;

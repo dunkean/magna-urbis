@@ -1,6 +1,6 @@
 //! Close unserved street crossings and stop dead ends at the curtain face.
 
-use crate::urban::{Enclosure, Layout, Point, Shape, Street, Surface, geometry as g, network};
+use crate::urban::{Enclosure, Point, Shape, Street, Surface, geometry as g, network};
 use super::gate_budget;
 use super::geometry::{Box2, cross, dir, dist, pt};
 use super::moat_line;
@@ -13,7 +13,7 @@ mod tests;
 
 /// Shortest street (m) a dead end cut back at the wall face may leave.
 const MIN_STUB: f64 = 4.0;
-use tol::{FLOAT_REACH, T_JOIN};
+use tol::FLOAT_REACH;
 /// Longest straight link (m) from an inner end cut at the wall to the wall-lane or a gate street.
 const LINK_REACH: f64 = 20.0;
 /// Shortest spur (m) off its last junction an unlinked inner end cut at the wall keeps.
@@ -66,6 +66,8 @@ fn point_along(path: &[Point], s: f64) -> Option<Point> {
 /// a main road cut back joins the nearest gate street beyond the moat
 /// (`OUT_REACH`), else goes back to its last junction within that reach. A
 /// street joined to nothing with both ends near a curtain (`FLOAT_REACH`) goes.
+///
+/// Decks are judged after the streets, in a step of their own (`cut_ends::resolve_decks`).
 pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &mut [Enclosure], surface: Surface<'_>, links: bool) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     struct Zone<'w> {
@@ -465,131 +467,6 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enc
             .collect();
         enclosures[z].reserve.extend(back);
     }
-    drop_cut_off(streets, walls);
-}
-
-/// A piece of network this short (m), cut off from the town's network beside a curtain, is a leftover of
-/// the wall cuts.
-const ORPHAN: f64 = 150.0;
-
-/// Invariant (a bridge joins two kept streets; nothing hangs off the network at a wall), once the walls
-/// have cut the streets:
-/// - a deck (bridge, ford, causeway) with an end no other street meets, within `FLOAT_REACH` m of a curtain (its
-///   approach shut at the wall), spans to nothing: it goes;
-/// - a street left hanging where such a deck landed goes back to its last junction, whole without one;
-/// - a piece of network under `ORPHAN` m, joined to the rest by nothing, within `FLOAT_REACH` m of a
-///   curtain, holding a deck or made of wall-lanes only (a deck and its stub between a wall and the
-///   water, a wall-lane shred) goes whole. Other lanes keep their piece: they serve their lots.
-pub(super) fn drop_cut_off(streets: &mut Vec<Street>, walls: &WallIndex) {
-    let walls: Vec<Arc<Near>> = walls.curtains.iter().map(|c| c.near(FLOAT_REACH)).collect();
-    if walls.is_empty() {
-        return;
-    }
-    let near_wall = |p: Point| walls.iter().any(|w| w.distance(p, p) < FLOAT_REACH);
-    let deck = |s: &Street| matches!(s.role.as_str(), "bridge" | "ford" | "causeway");
-    // Bounded: each round removes at least one street.
-    for _ in 0..8 {
-        // The streets are renumbered after each round: their grid is built again.
-        let grid = StreetGrid::new(streets);
-        // Streets other than `i` with a segment within `T_JOIN` of `p`.
-        let meeting = |i: usize, p: Point| grid.meeting(i, p);
-        let loose = |i: usize, p: Point| meeting(i, p).is_empty();
-        // Pieces of the network: streets meeting at a vertex or a T.
-        let mut parent: Vec<usize> = (0..streets.len()).collect();
-        fn root(parent: &mut [usize], mut i: usize) -> usize {
-            while parent[i] != i {
-                parent[i] = parent[parent[i]];
-                i = parent[i];
-            }
-            i
-        }
-        for (i, s) in streets.iter().enumerate() {
-            for &p in &s.path {
-                for j in meeting(i, p) {
-                    let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-                    parent[a] = b;
-                }
-            }
-        }
-        let mut length: std::collections::HashMap<usize, f64> = Default::default();
-        let roots: Vec<usize> = (0..streets.len()).map(|i| root(&mut parent, i)).collect();
-        for (i, s) in streets.iter().enumerate() {
-            *length.entry(roots[i]).or_default() += s.path.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>();
-        }
-        let main = length.iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(&r, _)| r);
-        let mut near: std::collections::HashSet<usize> = Default::default();
-        for (i, s) in streets.iter().enumerate() {
-            if s.path.iter().any(|&p| near_wall(p)) {
-                near.insert(roots[i]);
-            }
-        }
-        // Pieces holding a deck, and pieces with a street other than a wall-lane or a deck (a lane
-        // serving its lots, a harbour way where boats moor).
-        let (mut decked, mut served): (std::collections::HashSet<usize>, std::collections::HashSet<usize>) = Default::default();
-        for (i, s) in streets.iter().enumerate() {
-            if deck(s) {
-                decked.insert(roots[i]);
-            } else if s.role != "wall-lane" {
-                served.insert(roots[i]);
-            }
-        }
-        let mut gone = vec![false; streets.len()];
-        let mut landings: Vec<Point> = vec![];
-        for (i, s) in streets.iter().enumerate() {
-            let r = roots[i];
-            let orphan = Some(r) != main && near.contains(&r) && (decked.contains(&r) || !served.contains(&r)) && length[&r] < ORPHAN;
-            let ends = s.path.first().into_iter().chain(s.path.last()).copied();
-            if orphan || deck(s) && s.path.len() >= 2 && ends.clone().any(|p| loose(i, p) && near_wall(p)) {
-                gone[i] = true;
-                if deck(s) {
-                    landings.extend(ends);
-                }
-            }
-        }
-        if !gone.iter().any(|&g| g) {
-            return;
-        }
-        // A street that ran onto a deck that went: back to its last junction.
-        for i in 0..streets.len() {
-            if gone[i] || streets[i].path.len() < 2 {
-                continue;
-            }
-            for end in [true, false] {
-                let s = &streets[i];
-                let p = if end { *s.path.last().unwrap() } else { s.path[0] };
-                if !landings.iter().any(|&q| dist(p, q) < T_JOIN) || meeting(i, p).iter().any(|&j| !gone[j]) {
-                    continue;
-                }
-                let s = &mut streets[i];
-                if !end {
-                    s.path.reverse();
-                    s.widths.reverse();
-                }
-                let n = s.path.len();
-                let junction = (0..n - 1).rev().find(|&m| meeting(i, s.path[m]).iter().any(|&j| !gone[j]));
-                match junction {
-                    Some(m) => {
-                        s.path.truncate(m + 1);
-                        s.widths.truncate((m + 1).min(s.widths.len()));
-                        gone[i] = s.path.len() < 2;
-                    }
-                    None => gone[i] = true,
-                }
-                if !end && !gone[i] {
-                    s.path.reverse();
-                    s.widths.reverse();
-                }
-                if gone[i] {
-                    break;
-                }
-            }
-        }
-        let mut k = 0;
-        streets.retain(|_| {
-            k += 1;
-            !gone[k - 1]
-        });
-    }
 }
 
 /// The street rules at the works, in order, on the circuits as they now stand: gate streets pass their
@@ -782,37 +659,4 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, walls: &WallIndex, e
         }
     }
     *streets = out;
-}
-
-/// Invariant (a curtain is crossed only at its gates) on the plan the quarters
-/// drew: the gates were decided on the armature (`gate_budget::decide`); a
-/// street drawn since that crosses a curtain elsewhere ends at the wall on both
-/// sides. Called before the first trim, so the allocation reads the streets the
-/// walls leave.
-pub(in super::super) fn enforce(layout: &mut Layout, surface: Surface<'_>) {
-    if layout.enclosures.iter().all(|e| e.style.is_empty() || e.path.len() < 4) {
-        return;
-    }
-    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
-    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
-    stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, true);
-    super::trace_gates("enforce", layout);
-}
-
-/// Blocks are final here, so no link street is laid (`links` off): an end is cut back or dropped.
-/// Last word on the street ends at the walls, once the dead gates are closed (`drop_dead_gates`): the
-/// rule of `stop_at_curtains` on the final streets, so no stub, leftover close or shut road left by the
-/// late stages ends beside a gate or in a moat.
-pub(in super::super) fn tidy_wall_ends(layout: &mut Layout, surface: Surface<'_>) {
-    if layout.enclosures.iter().all(|e| e.style.is_empty() || e.path.len() < 4) {
-        return;
-    }
-    // A wall is cut only by its gates: whatever the late stages laid across a curtain away from a gate
-    // (a path or a lane of informal housing, a street moved off the water) ends at the wall on both
-    // sides, a main street too: no gate opens for it any more.
-    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
-    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
-    stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, false);
-    // Each end the walls left resolves: it serves its blocks, runs on along the wall to a street, or goes back.
-    super::cut_ends::resolve_cut_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface);
 }

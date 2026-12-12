@@ -2,9 +2,8 @@
 
 use crate::rng::Rng;
 use crate::urban::{Layout, Point, Shape, Street, Surface, Work, composition, geometry as g};
-use crate::urban::profile::Lap;
 use super::build::build;
-use super::crossings::{close_at_works, fixed_gates, stop_at_curtains};
+use super::crossings::fixed_gates;
 use super::gate_budget::{self, Circuit};
 use super::geometry::{Box2, Cut, closed, pt, terrain};
 use super::moat;
@@ -13,44 +12,10 @@ use super::reserve::{fronted, gate_masses, release_gate_reserve, trim_blocks};
 use super::street_clearance::{Predicted, near_streets};
 use super::water::kept_fronts;
 use super::style::{Inputs, resolve};
-use super::wall_index::WallIndex;
 
-/// Last word on the gates, once every later stage has moved streets
-/// (bridges, walkways, trims): `settle`'s rule against the final network.
-/// A gatehouse whose gate closed goes with it. The gate set is closed: a street laid since the
-/// plan, a main road too, ends at the wall away from a gate (`close_at_works` holds every street),
-/// and only a bridge head opens one (`reconcile_gates`).
-pub(in super::super) fn sync_gates(layout: &mut Layout, surface: Surface<'_>) {
-    let mut laps = Lap::new("sync_gates");
-    let old_masses = gate_masses(layout);
-    // Late streets (bridgeheads, bank links, main roads) obey the same crossing rule.
-    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
-    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
-    stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, true);
-    laps.lap("close_minor_crossings");
-    let streets = std::mem::take(&mut layout.streets);
-    for c in &walls.curtains {
-        let e = &mut layout.enclosures[c.enclosure];
-        let fixed = fixed_gates(e, layout.config.as_ref());
-        let remap = reconcile_gates(e, walls.crossings(c, &streets), &streets, fixed, "sync_gates");
-        e.gatehouses = std::mem::take(&mut e.gatehouses)
-            .into_iter()
-            .filter_map(|mut gh| {
-                gh.gate = remap.get(gh.gate).copied().flatten()?;
-                Some(gh)
-            })
-            .collect();
-    }
-    layout.streets = streets;
-    laps.lap("reconcile");
-    release_gate_reserve(layout, old_masses);
-    laps.lap("release");
-    super::trace_gates("sync_gates", layout);
-}
-
-/// Last of the layout, once the dead gates are closed: every moat's crossings, dams, sluices and
+/// Step 7 of the derivation, once the dead gates are closed: every moat's crossings, dams, sluices and
 /// pieces follow the final streets and gates (a closed gate leaves no crossing record).
-pub(in super::super) fn resolve_moats(layout: &mut Layout, surface: Surface<'_>) {
+pub(super) fn resolve_moats(layout: &mut Layout, surface: Surface<'_>) {
     let state = layout.config.as_ref().map(|c| c.programme.state.clone()).unwrap_or_default();
     let built: Vec<(Box2, &Shape)> = layout.blocks.iter()
         .filter(|b| matches!(b.kind.as_str(), "block" | "place"))
@@ -158,14 +123,7 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
         return;
     }
     // The gates are decided: a street that crosses a curtain elsewhere ends at the wall.
-    let walls = if super::derive::derived(layout) {
-        super::derive::hold_plan(layout, surface)
-    } else {
-        let walls = WallIndex::new(&layout.enclosures, &layout.streets);
-        close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
-        stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, true);
-        walls
-    };
+    let walls = super::derive::hold_plan(layout, surface);
     #[cfg(not(target_arch = "wasm32"))]
     let tick = std::time::Instant::now();
     #[cfg(not(target_arch = "wasm32"))]
@@ -307,9 +265,7 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
                 .collect();
         }
     }
-    if super::derive::derived(layout) {
-        super::derive::cross_gates(layout, &walls);
-    }
+    super::derive::cross_gates(layout, &walls);
     let freed = release_gate_reserve(layout, old_masses);
     let reserve_all: Vec<_> = Cut::new(freed).from(reserve_all.into_iter().map(|(s, _)| s).collect()).into_iter()
         .map(|s| { let bb = g::bbox(&s); (s, bb) }).collect();

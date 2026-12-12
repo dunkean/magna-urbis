@@ -17,7 +17,9 @@
 //! 4. serve every land gate: a gate without a crossing or with a leg that leads nowhere closes,
 //!    recorded (`reconcile_gates`, `close_dead_gates`), and its street is held at the wall by one more
 //!    round of 2–3; a through street under 35° to its curtain is squared (`square_gates`, W10);
-//! 6. decks at the walls: the deck rule of `stop_at_curtains` (`drop_cut_off`), until lot 4;
+//! 6. decks at the walls, before the gates are judged and once more on the final ends
+//!    (`cut_ends::resolve_decks`, W7): a deck that lands on the strip between the water and the wall is
+//!    led along it to the network, or goes; a deck that meets no street goes, with what hangs on it;
 //! 7. one moat crossing record per served land gate with a band on its axis (`cross_moats`, W8);
 //! 8. the notes (`Enclosure::wall_notes`) and, with `URBAN_PROFILE`, the audit lines.
 
@@ -91,11 +93,6 @@ const FILLET: f64 = 5.0;
 const SQUARE_REACH: f64 = 90.0;
 /// A moat crossing record this close (m) to a gate axis is that gate's.
 const ON_AXIS: f64 = 6.0;
-
-/// The layout takes the derived path (`LayoutConfig::wall_works`).
-pub(in super::super) fn derived(layout: &Layout) -> bool {
-    layout.config.as_ref().is_some_and(|c| c.wall_works == "derived")
-}
 
 /// The wall plan as a derivation reads it: the circuits, their gates and gatehouses, the blocks.
 fn plan_key(layout: &Layout) -> u64 {
@@ -182,7 +179,9 @@ fn uncut(layout: &mut Layout) -> (Vec<Street>, usize) {
 }
 
 /// Per street of `uncut` that `derived` no longer holds as it was: its pieces, the streets of
-/// `derived` that `uncut` does not hold with a vertex on it (the most vertices win).
+/// `derived` that `uncut` does not hold with two vertices or more on it (the most vertices win). A
+/// street with one vertex on it is a link laid to it (`connect`): the next derivation keeps it as laid
+/// instead of laying it again.
 fn pieces(uncut: &[Street], derived: &[Street]) -> Vec<(usize, Vec<usize>)> {
     let (in_uncut, in_derived) = (keyed(uncut), keyed(derived));
     let changed: Vec<usize> = (0..uncut.len()).filter(|&u| find(&in_derived, derived, &uncut[u]).is_none()).collect();
@@ -203,7 +202,9 @@ fn pieces(uncut: &[Street], derived: &[Street]) -> Vec<(usize, Vec<usize>)> {
                 }
             }
         }
-        if let Some(&(c, _)) = score.iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))) {
+        if let Some(&(c, n)) = score.iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+            && n >= 2
+        {
             cuts[c].1.push(d);
         }
     }
@@ -310,30 +311,6 @@ fn reconcile(layout: &mut Layout, walls: &WallIndex) -> bool {
 /// the plan, the network kept beside them (`WallSource`, else its streets as they stand) the input,
 /// `roads` the regional roads of the request. See the module for the steps.
 pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, stage: Stage) -> WallWorks {
-    let works = derive(layout, roads, surface, stage, std::env::var("DERIVE_FORCE").is_ok());
-    // `DERIVE_TWICE`: the derivation once more from its stored source, without the shortcut on its
-    // own output, and how far the streets drift.
-    if stage == Stage::Final && std::env::var("DERIVE_TWICE").is_ok() {
-        let mut again = layout.clone();
-        derive(&mut again, roads, surface, stage, true);
-        let (a, b) = (keyed(&layout.streets), keyed(&again.streets));
-        let gone = layout.streets.iter().filter(|s| find(&b, &again.streets, s).is_none()).count();
-        let new = again.streets.iter().filter(|s| find(&a, &layout.streets, s).is_none()).count();
-        let gates = |l: &Layout| l.enclosures.iter().map(|e| e.gates.len()).sum::<usize>();
-        eprintln!("  derive twice: {}: streets {} -> {} ({gone} gone, {new} new), gates {} -> {}", layout.key, layout.streets.len(), again.streets.len(), gates(layout), gates(&again));
-        if std::env::var("DERIVE_TWICE").as_deref() == Ok("2") {
-            for (tag, set, at, other) in [("gone", &layout.streets, &b, &again.streets), ("new", &again.streets, &a, &layout.streets)] {
-                for s in set.iter().filter(|s| find(at, other, s).is_none()) {
-                    let (p, q) = (s.path[0], s.path[s.path.len() - 1]);
-                    eprintln!("    {tag}: {} r{} {:.0} m, {} points ({:.1},{:.1}) -> ({:.1},{:.1})", s.role, s.rank, cumulated(&s.path).last().copied().unwrap_or(0.0), s.path.len(), p.x, p.y, q.x, q.y);
-                }
-            }
-        }
-    }
-    works
-}
-
-fn derive(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, stage: Stage, force: bool) -> WallWorks {
     let mut works = WallWorks::default();
     if !layout.enclosures.iter().any(walled) {
         return works;
@@ -344,15 +321,12 @@ fn derive(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, stage: St
         super::trace_gates("derive_wall_works", layout);
         return works;
     }
-    // Its own output on the same plan: the derivation is done (`DERIVE_FORCE` runs it all the same,
-    // from the stored source, to measure how far a second run drifts).
-    if !force {
-        let done = layout.structure.as_ref().and_then(|s| s.wall_source.as_ref()).is_some_and(|source| {
-            source.done == Some((stage, plan_key(layout))) && layout.streets.len() == source.derived.len() && layout.streets.iter().zip(&source.derived).all(|(a, b)| same(a, b))
-        });
-        if done {
-            return works;
-        }
+    // Its own output on the same plan: the derivation is done.
+    let done = layout.structure.as_ref().and_then(|s| s.wall_source.as_ref()).is_some_and(|source| {
+        source.done == Some((stage, plan_key(layout))) && layout.streets.len() == source.derived.len() && layout.streets.iter().zip(&source.derived).all(|(a, b)| same(a, b))
+    });
+    if done {
+        return works;
     }
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     let mut laps = Lap::new("derive_wall_works");
@@ -379,13 +353,16 @@ fn derive(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, stage: St
             connect::lead_to_gates(layout, surface);
             laps.lap("lead");
         }
+        // Step 6: the decks on the streets the walls left, so a gate is judged without a deck to nothing.
+        cut_ends::resolve_decks(layout, &walls, roads, surface);
+        laps.lap("decks");
         if works.rounds == ROUNDS {
             break;
         }
         // Step 4: a gate that lost its street or leads nowhere closes; its street is held next round.
         let mut closed = reconcile(layout, &walls);
         if stage == Stage::Final {
-            closed |= dead_gates::close_dead_gates(layout, roads, false, true).0;
+            closed |= dead_gates::close_dead_gates(layout, roads, true).0;
         }
         laps.lap("gates");
         if !closed {
@@ -398,12 +375,20 @@ fn derive(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, stage: St
         notes.extend(cut_ends::resolve_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface, Some(roads)));
         let laid = layout.streets.len();
         connect::connect_pieces(layout, roads, surface, false);
+        // Step 6 on the final ends: a deck whose landing they cut off is led on or goes, and its ramps
+        // with it (`settle_ramps`).
+        let mut decks = cut_ends::resolve_decks(layout, &walls, roads, surface);
         connect::settle_ramps(layout);
-        // A ramp that went leaves the end of the street it met.
+        // A ramp that went leaves the end of the street it met, and that end the landing of a deck.
         if layout.streets.len() != laid {
             notes.retain(|n| n.1.rule != "W9");
             notes.extend(cut_ends::resolve_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface, Some(roads)));
+            decks = cut_ends::resolve_decks(layout, &walls, roads, surface);
+            connect::settle_ramps(layout);
         }
+        // A built piece these cuts left off the network is led back to it (paths only).
+        connect::connect_pieces(layout, roads, surface, false);
+        notes.extend(decks);
         reconcile(layout, &walls);
         laps.lap("ends");
         let (squared, oblique) = square_gates(layout, &walls, surface);
@@ -411,7 +396,7 @@ fn derive(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, stage: St
         settled.extend(squared);
         notes.extend(oblique);
         // The gates that stay on a short leg outside, read on the streets as they are left.
-        notes.extend(dead_gates::close_dead_gates(layout, roads, false, false).1);
+        notes.extend(dead_gates::close_dead_gates(layout, roads, false).1);
         laps.lap("square");
         works.crossed = cross_moats(layout, &walls, surface);
         laps.lap("moats");
@@ -775,14 +760,6 @@ fn clear_blocks(layout: &mut Layout, shapes: &[Shape]) {
     layout.blocks.extend(parted.into_iter().map(|(_, b)| b));
 }
 
-/// The derivation of the finished `layout` once more, for the idempotence check of the replay probe:
-/// the layout it gives, to compare with `layout`.
-pub fn wall_works_again(layout: &Layout, roads: &[Street], surface: Surface<'_>) -> Layout {
-    let mut again = layout.clone();
-    derive_wall_works(&mut again, roads, surface, Stage::Final);
-    again
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -809,7 +786,7 @@ mod tests {
         let wall = Enclosure { edit_key: "outer-0".into(), path: ring(700.0, 700.0), kind: "wall".into(), gates: vec![pt(500.0, 600.0)], style: "curtain".into(), curtain_width_m: 3.0, ..Default::default() };
         Layout {
             key: "derive".into(),
-            config: Some(LayoutConfig { wall_works: "derived".into(), ..Default::default() }),
+            config: Some(LayoutConfig::default()),
             programme: None,
             culture: "european-organic".into(),
             center: pt(600.0, 600.0),

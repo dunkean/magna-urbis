@@ -3,7 +3,9 @@
 use crate::urban::{Block, Enclosure, Point, Street, geometry as g};
 use super::super::geometry::{dist, pt};
 use super::super::test_fixtures::{N, surface};
-use super::resolve_cut_ends;
+use super::{resolve_decks, resolve_ends};
+use crate::urban::Layout;
+use super::super::wall_index::WallIndex;
 
 fn street(points: &[(f64, f64)], role: &str) -> Street {
     Street { path: points.iter().map(|&(x, y)| pt(x, y)).collect(), widths: vec![5.0; points.len()], rank: 2, role: role.into() }
@@ -43,7 +45,7 @@ fn a_street_cut_by_a_wall_reaches_a_gate_road_a_junction_or_its_lots() {
     ];
     let blocks = vec![block(250.0, 120.0, 296.0, 296.0), block(304.0, 120.0, 350.0, 296.0)];
     let walls = [wall()];
-    resolve_cut_ends(&mut streets, &super::super::wall_index::WallIndex::new(&walls, &[]), &walls, &blocks, surface);
+    resolve_ends(&mut streets, &WallIndex::new(&walls, &[]), &walls, &blocks, surface, None);
     // The stub near the gate road now meets it.
     let s = streets.iter().position(|s| s.path.iter().any(|p| dist(*p, pt(700.0, 340.0)) < 1e-6)).expect("stub kept");
     let end = streets[s].path.iter().copied().min_by(|a, b| a.x.total_cmp(&b.x)).unwrap();
@@ -55,4 +57,69 @@ fn a_street_cut_by_a_wall_reaches_a_gate_road_a_junction_or_its_lots() {
     }
     // The inner lane serves its blocks: it keeps its end.
     assert!(streets.iter().any(|s| s.path.iter().any(|p| dist(*p, pt(300.0, 112.0)) < 1e-6)), "inner close trimmed");
+}
+
+fn town(streets: Vec<Street>, gates: bool) -> Layout {
+    let mut layout: Layout = serde_json::from_value(serde_json::json!({
+        "key": "decks", "culture": "european-organic", "center": {"x": 300.0, "y": 300.0},
+        "streets": [], "quarters": [], "blocks": [], "warnings": []
+    }))
+    .unwrap();
+    let mut e = wall();
+    if !gates {
+        e.gates.clear();
+    }
+    layout.streets = streets;
+    layout.enclosures = vec![e];
+    layout
+}
+
+/// A bridge whose approach a wall shut spans to nothing: it goes, with the street left hanging on it and
+/// a stub-and-bridge piece cut off between the wall and the water; a bridge joined on both banks stays.
+#[test]
+fn a_bridge_cut_off_at_a_wall_goes_with_its_stub() {
+    let (height, water) = (vec![0.0_f32; N * N], vec![0_u8; N * N]);
+    let mut layout = town(
+        vec![
+            street(&[(150.0, 300.0), (450.0, 300.0)], "street"),
+            street(&[(0.0, 600.0), (300.0, 600.0)], "regional"),
+            street(&[(300.0, 600.0), (360.0, 600.0)], "bridge"),
+            street(&[(360.0, 600.0), (800.0, 600.0)], "regional"),
+            // Shut at the wall: loose beside the curtain, landing on a street of the network.
+            street(&[(510.0, 200.0), (560.0, 200.0)], "bridge"),
+            street(&[(560.0, 600.0), (560.0, 200.0)], "approach"),
+            // A stub and its bridge, joined to nothing else.
+            street(&[(520.0, 300.0), (560.0, 300.0)], "lane"),
+            street(&[(560.0, 300.0), (620.0, 300.0)], "bridge"),
+        ],
+        false,
+    );
+    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+    resolve_decks(&mut layout, &walls, &[], surface(&height, &water));
+    let roles: Vec<&str> = layout.streets.iter().map(|s| s.role.as_str()).collect();
+    assert_eq!(roles, ["street", "regional", "bridge", "regional"], "{roles:?}");
+}
+
+/// A bridge that lands on a short lane between the wall and the water is led along the wall to the gate
+/// road on its side: its landing reaches the network, nothing crosses the curtain.
+#[test]
+fn a_deck_on_the_strip_by_the_wall_is_led_to_the_gate_road() {
+    let (height, water) = (vec![0.0_f32; N * N], vec![0_u8; N * N]);
+    let mut layout = town(
+        vec![
+            // The gate road out of the east gate, and the town inside.
+            street(&[(200.0, 300.0), (800.0, 300.0)], "regional"),
+            street(&[(300.0, 150.0), (300.0, 450.0)], "street"),
+            // The strip: a lane 30 m long, 15 m off the east face, and its bridge over the water.
+            street(&[(515.0, 250.0), (545.0, 250.0)], "lane"),
+            street(&[(545.0, 250.0), (545.0, 180.0)], "bridge"),
+            street(&[(545.0, 180.0), (545.0, 0.0), (900.0, 0.0), (900.0, 300.0), (800.0, 300.0)], "street"),
+        ],
+        true,
+    );
+    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+    resolve_decks(&mut layout, &walls, &[], surface(&height, &water));
+    assert!(layout.streets.iter().any(|s| s.role == "bridge"), "the bridge went");
+    let lead = layout.streets.iter().find(|s| s.path.len() == 2 && s.role == "street" && s.path[1].y == 300.0).expect("no way to the gate road");
+    assert!(lead.path.iter().all(|p| p.x > 500.0), "the way crosses the curtain: {:?}", lead.path);
 }

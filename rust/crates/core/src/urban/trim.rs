@@ -738,43 +738,12 @@ fn emit(s: &Street, from: usize, to: usize, out: &mut Vec<Street>) {
 }
 
 
-/// The lots a street still runs along. A lot the pruning left without any
-/// street is not built on: the next cadastre gives its land to the back of
-/// the block.
-fn served(layout: &Layout, lots: Vec<Shape>) -> Vec<Shape> {
-    let mut hash: HashMap<(i64, i64), Vec<(Point, usize)>> = HashMap::new();
-    let mut points = vec![];
-    for (i, lot) in lots.iter().enumerate() {
-        points.clear();
-        outline_points(lot, &mut points);
-        for &q in &points {
-            hash.entry(cell(q)).or_default().push((q, i));
-        }
-    }
-    let mut kept = vec![false; lots.len()];
-    for s in &layout.streets {
-        let reach = s.widths.iter().copied().fold(0., f64::max) * 0.5 + 3.5;
-        for w in s.path.windows(2) {
-            let (x0, y0) = cell(Point { x: w[0].x.min(w[1].x) - reach, y: w[0].y.min(w[1].y) - reach });
-            let (x1, y1) = cell(Point { x: w[0].x.max(w[1].x) + reach, y: w[0].y.max(w[1].y) + reach });
-            for cx in x0..=x1 {
-                for cy in y0..=y1 {
-                    for &(q, i) in hash.get(&(cx, cy)).map_or(&[][..], Vec::as_slice) {
-                        if !kept[i] && g::distance(q, w[0], w[1]).0 <= reach { kept[i] = true; }
-                    }
-                }
-            }
-        }
-    }
-    lots.into_iter().zip(kept).filter(|(_, k)| *k).map(|(lot, _)| lot).collect()
-}
-
 /// Trim before fitting the town circuits. A lone block stays even if empty.
 /// Without walls it cannot turn into a verge, and no circuit reads its lots.
 /// Exclude all street roles the prune can change, including those enabled by
 /// optional strict frontage or village exits. This also excludes the interior
 /// ways whose removal can give a corridor back to the block.
-pub(super) fn first_run(seed: &str, layout: &mut Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, terrain: &programme::BlockTerrain<'_>) -> Option<Vec<Shape>> {
+pub(super) fn first_run(seed: &str, layout: &mut Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, terrain: &programme::BlockTerrain<'_>) -> Option<Trimmed> {
     let one_block = matches!(layout.blocks.as_slice(), [block] if block.kind == "block");
     if one_block && layout.enclosures.is_empty()
         && layout.streets.iter().all(|s| !frontage_road(&s.role) && !strict_frontage_road(&s.role))
@@ -784,12 +753,19 @@ pub(super) fn first_run(seed: &str, layout: &mut Layout, config: &LayoutConfig, 
     Some(run(seed, layout, config, original, population, terrain).1)
 }
 
+/// The lots of the trim's last allocation probe.
+pub(super) struct Trimmed {
+    /// The built lots: `composition::revise_walls` fits the town circuits to them.
+    pub built: Vec<Shape>,
+    /// The occupied lots: the streets along them stay (`after_revision`).
+    occupied: Vec<Shape>,
+}
+
 /// The unbuilt blocks become open land and the streets that served only them go. Returns the
-/// number of blocks released and the built lots of the last allocation probe
-/// (`composition::fit_enclosures` fits the town circuits to them).
-pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, terrain: &programme::BlockTerrain<'_>) -> (usize, Vec<Shape>) {
+/// number of blocks released and the lots of the last allocation probe.
+pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, terrain: &programme::BlockTerrain<'_>) -> (usize, Trimmed) {
     let mut released = 0;
-    let mut built_lots = vec![];
+    let mut lots = Trimmed { built: vec![], occupied: vec![] };
     let mut laps = super::profile::Lap::new("tail.trim.run");
     verges(layout);
     laps.lap("verges");
@@ -800,7 +776,7 @@ pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, origin
         let found = unbuilt(seed, layout, config, original, population, terrain);
         laps.lap("unbuilt");
         let Some((empty, reserved, commons, occupied, built)) = found else { break };
-        built_lots = built;
+        lots.built = built;
         let count = empty.iter().filter(|&&e| e).count();
         let ordinary = layout.blocks.iter().filter(|b| b.kind == "block").count();
         // The place always keeps one built block.
@@ -818,6 +794,7 @@ pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, origin
         let open: Vec<bool> = layout.blocks.iter().enumerate().map(|(i, b)| (b.kind == "reserve" && !reserved.contains(&i)) || commons.contains(&i)).collect();
         let ways = layout.streets.clone();
         prune_settled(layout, &open, &occupied);
+        lots.occupied = occupied;
         return_corridors(layout, &ways);
         laps.lap("prune");
         released += count;
@@ -828,14 +805,21 @@ pub(super) fn run(seed: &str, layout: &mut Layout, config: &LayoutConfig, origin
     if released > 0 {
         layout.warnings.push(warnings::unbuilt_blocks_released(released));
     }
-    (released, built_lots)
+    (released, lots)
+}
+
+/// After the wall revision: the settle held the streets at the revised curtains, and a piece left
+/// serving no lot of the trim (a stub inside a curtain that moved) goes, as the trim's prune takes it.
+pub(super) fn after_revision(layout: &mut Layout, trimmed: &Trimmed) {
+    let reserved: HashSet<usize> = layout.programme.iter().flat_map(|p| &p.reservations).map(|r| r.block).collect();
+    let open: Vec<bool> = layout.blocks.iter().enumerate().map(|(i, b)| b.kind == "reserve" && !reserved.contains(&i)).collect();
+    let ways = layout.streets.clone();
+    prune_settled(layout, &open, &trimmed.occupied);
+    return_corridors(layout, &ways);
 }
 
 /// Bridge/stilt finishing can change the last allocation after the main trim.
-/// Returns the lots that show a building on the final cadastre (a house the
-/// slope refuses is not one): the land a town circuit must hold
-/// (`composition::fit_built_circuits`).
-pub(super) fn finish(seed: &str, layout: &mut Layout, surface: Surface<'_>) -> Vec<Shape> { finish_with(seed, layout, surface, None) }
+pub(super) fn finish(seed: &str, layout: &mut Layout, surface: Surface<'_>) { finish_with(seed, layout, surface, None) }
 
 /// `villageBridgeBudget`, after the bridge stage: the door-based pass again, now
 /// with the decks settled, and the bank ramps within 80 m of a crossing must
@@ -843,12 +827,10 @@ pub(super) fn finish(seed: &str, layout: &mut Layout, surface: Surface<'_>) -> V
 /// last link to the land; the ramps of the imported roads (`roads`) stay.
 pub(super) fn bridgeheads(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: &[Street]) { finish_with(seed, layout, surface, Some(roads)); }
 
-fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Option<&[Street]>) -> Vec<Shape> {
+fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Option<&[Street]>) {
     let bridgeheads = roads.is_some();
     let dry = !surface.water.iter().any(|&w|w != 0);
-    if layout.programme.as_ref().is_none_or(|p| super::roles::is_isolated(&p.context.intent)) { return vec![]; }
-    // The lots of the last pass that show a building.
-    let mut built: Vec<Shape> = vec![];
+    if layout.programme.as_ref().is_none_or(|p| super::roles::is_isolated(&p.context.intent)) { return; }
     let mut laps = super::profile::Lap::new(if bridgeheads { "tail.trim.bridgeheads" } else { "tail.trim.finish" });
     for pass in 0..super::generation_limits::REFINEMENT_PASSES {
         let before = if profiled() { frontage_length(layout) } else { 0.0 };
@@ -872,10 +854,9 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
                     .map(|a|a.parcel_id.as_str()).collect();
             let previewed = super::building_sites::previewed_parcels(&index,seed,layouts,parts,None);
             laps.lap("previews");
-            let Ok(shown) = previewed else { return built };
+            let Ok(shown) = previewed else { return };
             let shown: HashSet<&str> = shown.iter().map(String::as_str).collect();
             let active = |id: &str| explicit.contains(id) || shown.contains(id);
-            built = part.parcels.iter().filter(|p| active(p.id.as_str())).map(|p| p.shape.clone()).collect();
             // A lot justifies the street its door is on, not every street along its
             // sides; without a recorded door (a reserved compound), its main street.
             let mut doors: Vec<Vec<[Point; 2]>> = vec![vec![]; layout.streets.len()];
@@ -909,7 +890,7 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
             }
             laps.lap("prune");
             if profiled() { eprintln!("  tail.trim.finish.pass: n={} (doors) frontage {before:.0} -> {:.0} m", pass + 1, frontage_length(layout)); }
-            return served(layout, built);
+            return;
         }
         // The lots whose building request would show a silhouette, without
         // generating the requests (a failing request leaves the streets as they are).
@@ -918,7 +899,7 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
         // the lazy per-lot `SitePreviews`, failing exactly when it would.
         let previewed = super::building_sites::previewed_parcels(&index,seed,layouts,parts,None);
         laps.lap("previews");
-        let Ok(shown) = previewed else { return built };
+        let Ok(shown) = previewed else { return };
         let shown: HashSet<&str> = shown.iter().map(String::as_str).collect();
         let by_id: HashMap<&str, &super::Parcel> = part.parcels.iter().map(|p| (p.id.as_str(), p)).collect();
         let explicit: HashSet<&str> = part.programme.iter().flat_map(|p|&p.allocations).filter(|a|a.role != "open.garden"
@@ -947,9 +928,8 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
             super::network::remap_reservations(layout, &reserved);
             laps.lap("prune");
             if profiled() { eprintln!("  tail.trim.finish.pass: n={} (dry) frontage {before:.0} -> {:.0} m", pass + 1, frontage_length(layout)); }
-            return served(layout, occupied);
+            return;
         }
-        built = part.parcels.iter().enumerate().filter(|(i, _)| lot(*i)).map(|(_, p)| p.shape.clone()).collect();
         // Outline points of every parcel; a point counts when its lot does.
         let mut hash: HashMap<(i64, i64), Vec<(Point, usize)>> = HashMap::new();
         let mut points = vec![];
@@ -979,7 +959,6 @@ fn finish_with(seed: &str, layout: &mut Layout, surface: Surface<'_>, roads: Opt
         if profiled() { eprintln!("  tail.trim.finish.pass: n={} downgraded={downgraded} streets, frontage {before:.0} -> {:.0} m", pass + 1, frontage_length(layout)); }
         if !changed { break; }
     }
-    built
 }
 
 /// The footprint outline follows the built land: the allocated land within reach of a block that
@@ -1488,8 +1467,8 @@ mod tests {
             assert_eq!(released, 0);
             let kept = first_run("single-trim", &mut layout, &config, &original, 1500, &terrain);
             assert!(kept.is_none());
-            crate::urban::composition::fit_enclosures(&mut reference, 1500, surface, Some(&lots));
-            crate::urban::composition::fit_enclosures(&mut layout, 1500, surface, kept.as_deref());
+            crate::urban::composition::revise_walls(&mut reference, 1500, surface, Some(&lots.built), None);
+            crate::urban::composition::revise_walls(&mut layout, 1500, surface, kept.as_ref().map(|t| t.built.as_slice()), None);
             footprint(&mut reference);
             footprint(&mut layout);
             assert_eq!(serde_json::to_vec(&layout).unwrap(), serde_json::to_vec(&reference).unwrap());

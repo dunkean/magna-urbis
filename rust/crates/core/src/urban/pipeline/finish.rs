@@ -7,7 +7,7 @@ use super::plan::Attempt;
 use crate::urban::network;
 use crate::urban::profile::Lap;
 use crate::urban::{
-    Layout, Point, Shape, access, composition, deep_blocks, fortification, kinds, lagoon, macroplan, neighbours, programme, springs,
+    Layout, Point, access, deep_blocks, fortification, kinds, lagoon, macroplan, neighbours, programme, springs,
     trim,
 };
 
@@ -60,14 +60,7 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     laps.lap("kinds.finish");
     fortification::trace_gates("kinds.finish", layout);
     if layout.structure.as_ref().is_some_and(|s| s.mechanism != "legacy") {
-        let built = trim::finish(town.seed, layout, physical);
-        laps.lap("trim.finish");
-        fortification::trace_gates("trim.finish", layout);
-        if !built.is_empty() && layout.enclosures.iter().any(|e| e.purpose.is_empty()) {
-            refit_built_circuits(at, layout, &built)?;
-            laps.lap("fit_enclosures.final");
-            fortification::trace_gates("fit_enclosures.final", layout);
-        }
+        trim::finish(town.seed, layout, physical);
     }
     laps.lap("trim.finish");
     fortification::trace_gates("trim.finish", layout);
@@ -99,15 +92,9 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     }
     laps.lap("protect_navigation");
     fortification::trace_gates("protect_navigation", layout);
-    // A gate that lost its street keeps it where a quarter would be cut off (`connect_pieces`).
-    if fortification::derived(layout) {
-        fortification::derive_wall_works(layout, town.roads, surface, fortification::Stage::Bridges);
-    } else {
-        fortification::connect_pieces(layout, town.roads, surface, true);
-        laps.lap("connect_pieces");
-        fortification::sync_gates(layout, surface);
-    }
-    laps.lap("sync_gates");
+    // The late streets obey the walls; a quarter cut off takes a path or a gate street.
+    fortification::derive_wall_works(layout, town.roads, surface, fortification::Stage::Bridges);
+    laps.lap("derive_wall_works.bridges");
     network::ensure_regional_access(layout, town.roads, physical, config);
     laps.lap("ensure_regional_access");
     trim::footprint(layout);
@@ -143,22 +130,6 @@ fn keep_regional_spans(layout: &mut Layout, town: &Town<'_>) {
             })
     });
     fortification::add_regional_spans(&layout.enclosures, &mut layout.streets, spans);
-}
-
-/// The lots that show a building are known on the final cadastre: a circuit
-/// that still holds a big empty piece (houses the slope refused, lanes pruned
-/// with them) gives it back and is rebuilt; the services are sited again on
-/// the blocks the works left.
-fn refit_built_circuits(at: &Attempt<'_, '_>, layout: &mut Layout, built: &[Shape]) -> Result<(), String> {
-    let (town, config) = (at.town, at.config);
-    let before: Vec<_> = layout.enclosures.iter().map(|e| e.path.clone()).collect();
-    composition::fit_built_circuits(layout, town.site.population, town.surface, built);
-    if layout.enclosures.iter().map(|e| &e.path).ne(before.iter()) {
-        fortification::settle(layout, town.surface);
-        access::summarize(layout, config);
-        programme::prepare_with_terrain(layout, town.site.population, &config.programme, &town.block_terrain)?;
-    }
-    Ok(())
 }
 
 /// `roadNetworkPrune`: a village whose bank crossings were budgeted, or any

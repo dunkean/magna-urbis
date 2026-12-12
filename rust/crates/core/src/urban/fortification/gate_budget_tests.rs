@@ -1,7 +1,7 @@
 //! Gate selection, diversions and closed crossings.
 
 use crate::urban::{Enclosure, Layout, Point, Shape, Street, Surface, composition, geometry as g};
-use super::super::dead_gates::drop_dead_gates;
+use super::super::{Stage, derive_wall_works};
 use super::{Circuit, STRAIGHT, cumulated, decide, decide_reached, divert, gate_budget, reach_through, round_outside, segment_of, throat};
 use super::super::geometry::{closed, cross, dir, dist, dot, normals, pt};
 
@@ -14,7 +14,8 @@ fn walls17_gate_budget_follows_population() {
 }
 
 /// Walls review 17/11: a gate must lead somewhere. A street leaving through a gate and ending 20 m
-/// outside closes its gate and ends at the wall; one going on into the country keeps its gate.
+/// outside closes its gate and ends at the wall (the derivation's last stage); one going on into the
+/// country keeps its gate.
 #[test]
 fn walls17_a_gate_leading_nowhere_closes() {
     let path = closed(&g::rectangle(600.0, 600.0, 1400.0, 1400.0).outer);
@@ -25,7 +26,7 @@ fn walls17_a_gate_leading_nowhere_closes() {
         quarters: vec![], streets: vec![street((1000.0, 1000.0), (1000.0, 580.0)), street((1000.0, 1000.0), (1000.0, 1900.0))],
         blocks: vec![], warnings: vec![], enclosures: vec![e], phases: vec![], archetype: String::new(), structure: None, claim: Default::default(),
     };
-    drop_dead_gates(&mut layout, &[]);
+    derive_wall_works(&mut layout, &[], flat(), Stage::Final);
     let e = &layout.enclosures[0];
     assert_eq!(e.gates.len(), 1, "the blind gate stays open");
     assert!(dist(e.gates[0], pt(1000.0, 1400.0)) < 1.0);
@@ -34,26 +35,26 @@ fn walls17_a_gate_leading_nowhere_closes() {
     assert!(layout.streets.iter().any(|s| s.path.iter().any(|p| p.y > 1800.0)), "the road into the country was cut");
 }
 
-/// A closed gate leaves no trace: its gatehouse masses leave the reserve and the slot its street cut
-/// through the curtain body is the curtain's again.
+/// A closed gate leaves no trace: its gatehouse and its masses leave the reserve (the derivation then
+/// holds its street at the wall). The north gate leads nowhere (its street ends 20 m outside) and
+/// closes; the south one leads into the country.
 #[test]
 fn a_closed_gate_leaves_a_whole_curtain() {
     use crate::urban::Gatehouse;
     let path = closed(&g::rectangle(600.0, 600.0, 1400.0, 1400.0).outer);
     let masses = vec![g::rectangle(990.0, 594.0, 996.5, 612.0), g::rectangle(1003.5, 594.0, 1010.0, 612.0)];
     let gatehouse = Gatehouse { gate: 0, kind: "tower".into(), shape: g::rectangle(990.0, 594.0, 1010.0, 612.0), masses: masses.clone(), passage: [pt(1000.0, 612.0), pt(1000.0, 594.0)], passage_width_m: 7.0, height_m: 10.0 };
-    let e = Enclosure { path, kind: "wall".into(), style: "curtain".into(), curtain_width_m: 3.0, gates: vec![pt(1000.0, 600.0)], gatehouses: vec![gatehouse], reserve: masses, ..Default::default() };
-    let street = Street { path: vec![pt(1000.0, 1000.0), pt(1000.0, 580.0)], widths: vec![6.0; 2], rank: 1, role: "street".into() };
+    let e = Enclosure { path, kind: "wall".into(), style: "curtain".into(), curtain_width_m: 3.0, gates: vec![pt(1000.0, 600.0), pt(1000.0, 1400.0)], gatehouses: vec![gatehouse], reserve: masses, ..Default::default() };
+    let street = |a: (f64, f64), b: (f64, f64)| Street { path: vec![pt(a.0, a.1), pt(b.0, b.1)], widths: vec![6.0; 2], rank: 1, role: "street".into() };
     let mut layout = Layout {
         config: None, programme: None, key: "gates".into(), culture: "european-organic".into(), center: pt(1000.0, 1000.0),
-        quarters: vec![], streets: vec![street], blocks: vec![], warnings: vec![], enclosures: vec![e], phases: vec![], archetype: String::new(), structure: None, claim: Default::default(),
+        quarters: vec![], streets: vec![street((1000.0, 1000.0), (1000.0, 580.0)), street((1000.0, 1000.0), (1000.0, 1900.0))], blocks: vec![], warnings: vec![], enclosures: vec![e], phases: vec![], archetype: String::new(), structure: None, claim: Default::default(),
     };
-    drop_dead_gates(&mut layout, &[]);
+    let (closed, _) = super::super::dead_gates::close_dead_gates(&mut layout, &[], true);
     let e = &layout.enclosures[0];
-    assert!(e.gates.is_empty() && e.gatehouses.is_empty());
-    let held = |p: Point| e.reserve.iter().any(|s| g::contains(s, p));
-    assert!(held(pt(1000.0, 600.0)), "the street slot in the curtain is filled");
-    assert!(!held(pt(993.0, 608.0)), "the gatehouse mass is released");
+    assert!(closed && e.gates.iter().all(|&q| dist(q, pt(1000.0, 600.0)) > 50.0), "the blind gate closes");
+    assert!(e.gatehouses.is_empty(), "its gatehouse goes");
+    assert!(!e.reserve.iter().any(|s| g::contains(s, pt(993.0, 608.0))), "the gatehouse mass is released");
 }
 
 /// Walls review 17/11: an extra-mural road runs outside the curtain, the short way round.
