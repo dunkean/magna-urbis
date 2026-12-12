@@ -4,7 +4,7 @@
 //! before the quarters are cut along the curtain and before its works are built), the crossings of the
 //! streets with the trace are ranked and the gate budget keeps the most important ones, spaced along the
 //! circuit (`choose`). A historical walled town opens few gates: about 2 to 4 main gates under 5 000
-//! inhabitants, 5 at 10 000, 6 to 8 for a large city, plus at most `POSTERNS` posterns (`gate_budget`).
+//! inhabitants, 5 at 10 000, 6 to 8 for a large city, plus a few posterns (`budget`, data per style).
 //! - Walls and moats first: a main road that stops short of the curtain runs on through it before the
 //!   budget reads the crossings (`reach_through`); the extensions the budget shuts are taken back.
 //! - At a kept passage the curtain stays straight or turns gently and its street turns square to it,
@@ -30,15 +30,33 @@ use super::shore::water_passages;
 /// A walled place under this population is a village: it keeps a gate on each of its few roads, and its
 /// ways pass the hedge, the palisade or the wall as they are trodden.
 pub(in super::super) const VILLAGE: u32 = 2_000;
-/// Posterns a circuit keeps besides its main gates.
-const POSTERNS: usize = 2;
-/// Main gates for `pop` inhabitants: 2 + sqrt(pop / 1500), rounded, 2 to 8 (2 000 → 3, 5 000 → 4,
-/// 10 000 → 5, 20 000 → 6, 40 000 → 7, 70 000 and more → 8). A castle or a citadel keeps two.
-pub(super) fn gate_budget(pop: u32, purpose: &str) -> usize {
-    if !purpose.is_empty() {
-        return 2;
-    }
-    (2.0 + (f64::from(pop) / 1500.0).sqrt()).round().clamp(2.0, 8.0) as usize
+/// The gate budget of a circuit of style `style` (`fortifications.json` `gateBudget`, the style's own
+/// `gateBudget` over the default): main gates by population (`main`, steps `[population, gates]`: the
+/// last step the town reaches; by default 2 under 375 inhabitants, 3 to 3 374, 4 to 9 374, 5 to 18 374,
+/// 6 to 30 374, 7 to 45 374, then 8), posterns and harbour gates besides; a castle or a citadel keeps
+/// `keep` main gates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in super::super) struct Budget {
+    pub(in super::super) main: usize,
+    pub(in super::super) posterns: usize,
+    pub(in super::super) harbour: usize,
+}
+
+pub(in super::super) fn budget(pop: u32, purpose: &str, style: &str) -> Budget {
+    let data = super::style::data();
+    let value = |key: &str| [&data["styles"][style]["gateBudget"][key], &data["gateBudget"][key]].into_iter().find(|v| !v.is_null()).cloned().unwrap_or_default();
+    let count = |key: &str, default: usize| value(key).as_u64().map_or(default, |n| n as usize);
+    let main = if purpose.is_empty() {
+        value("main").as_array().into_iter().flatten().filter_map(|step| Some((step[0].as_f64()?, step[1].as_u64()? as usize))).filter(|&(from, _)| f64::from(pop) >= from).last().map_or(2, |(_, n)| n)
+    } else {
+        count("keep", 2)
+    };
+    Budget { main, posterns: count("posterns", 2), harbour: count("harbour", 3) }
+}
+
+/// Main gates of the budget.
+pub(super) fn gate_budget(pop: u32, purpose: &str, style: &str) -> usize {
+    budget(pop, purpose, style).main
 }
 
 /// Route class of a street at a curtain: 3 regional road, 2 main street, 1 street, 0 lane. The dry ramp
@@ -76,6 +94,26 @@ pub(in super::super) struct Passage {
     harbour: bool,
     /// The exterior part of a clipped road was recovered for this passage.
     reached_road: bool,
+    /// A main street `reach_through` ran through the curtain here.
+    reach: bool,
+    /// A main road kept over the budget: no way round to a kept gate (`way_round`).
+    over: bool,
+}
+
+/// Kind, origin and reason of the gate a kept passage opens (`gates::plan_records`).
+pub(in super::super) fn plan_origin(p: &Passage) -> (crate::urban::GateKind, crate::urban::GateOrigin, &'static str) {
+    use crate::urban::{GateKind, GateOrigin};
+    if p.over {
+        (GateKind::Land, GateOrigin::Budget, "main road with no way round to a kept gate")
+    } else if p.harbour {
+        (GateKind::Land, GateOrigin::Budget, "harbour gate")
+    } else if p.reach {
+        (GateKind::Land, GateOrigin::Reach, "")
+    } else if p.priority >= 2 {
+        (GateKind::Land, GateOrigin::Budget, "")
+    } else {
+        (GateKind::Postern, GateOrigin::Budget, "")
+    }
 }
 
 /// Cumulated lengths of `path`, from 0.
@@ -135,13 +173,12 @@ fn crossings(path: &[Point], cum: &[f64], streets: &[Street], surface: Surface<'
             }
             let (priority, width, rank, along) = best?;
             let k = segment_of(path, p);
-            Some(Passage { at: p, along, width, rank, priority, arc: arc_of(path, cum, p), square: cross(along, dir(path[k], path[k + 1])).abs(), harbour, reached_road: false })
+            Some(Passage { at: p, along, width, rank, priority, arc: arc_of(path, cum, p), square: cross(along, dir(path[k], path[k + 1])).abs(), harbour, reached_road: false, reach: false, over: false })
         })
         .collect()
 }
 
-/// Harbour gates a circuit keeps besides its budget, and their spacing (m) along the curtain.
-const HARBOUR_GATES: usize = 3;
+/// Spacing (m) of the harbour gates along the curtain.
 const HARBOUR_SPACING: f64 = 60.0;
 
 /// A street within about 15° of the curtain line grazes it: no gate stands there while another crossing
@@ -151,9 +188,13 @@ const GRAZING: f64 = 0.26;
 /// The gate budget on the closed `path`: the crossings kept as gates and the ones that close. Main
 /// roads first (regional roads, then main streets, a grazing one last, then the widest), at most the
 /// budget and spaced by about a third of an even share of the circuit, `GATE_SPACING` at most; then
-/// `POSTERNS` lesser streets.
-/// A walled `VILLAGE` keeps a gate on each of its few roads.
-fn choose(path: &[Point], streets: &[Street], pop: u32, purpose: &str, requested: Option<usize>, previous: &[Point], reached: &[Reached], surface: Surface<'_>) -> (Vec<Passage>, Vec<Passage>) {
+/// the budget's posterns among the lesser streets.
+/// A walled `VILLAGE` keeps a gate on each of its few roads, `GATE_GAP` apart.
+///
+/// The gate set of a circuit decided again (`previous` given: a refit, a join) is closed: its gates
+/// move onto their street crossings or stay on their stretch, and no other crossing becomes a gate.
+fn choose(path: &[Point], streets: &[Street], c: &Circuit<'_>, previous: &[Point], reached: &[Reached], surface: Surface<'_>) -> (Vec<Passage>, Vec<Passage>) {
+    let (pop, purpose, requested) = (c.pop, c.purpose, c.gates);
     let cum = cumulated(path);
     let total = cum[path.len() - 1].max(1.0);
     let mut all = crossings(path, &cum, streets, surface);
@@ -170,7 +211,7 @@ fn choose(path: &[Point], streets: &[Street], pop: u32, purpose: &str, requested
         if gap > 1.0 || surface.wet(at) { continue; }
         let tangent = dir(path[k], path[k + 1]);
         all.push(Passage { at, arc: arc_of(path, &cum, at), along: (-tangent.1, tangent.0), width: 4.0,
-            rank: 1, priority: 2, square: 1.0, harbour: false, reached_road: false });
+            rank: 1, priority: 2, square: 1.0, harbour: false, reached_road: false, reach: false, over: false });
         prior_at.push(at);
     }
     let prior = |p: &Passage| prior_at.iter().any(|&q| dist(q, p.at) < 1e-6);
@@ -186,8 +227,12 @@ fn choose(path: &[Point], streets: &[Street], pop: u32, purpose: &str, requested
         let dropped = all.split_off(count.min(all.len()));
         return (all, dropped);
     }
+    for p in all.iter_mut() {
+        p.reach = extended(p);
+    }
     let village = pop < VILLAGE;
-    let (budget, posterns) = if village { (usize::MAX, usize::MAX) } else { (gate_budget(pop, purpose), POSTERNS) };
+    let Budget { main, posterns, harbour } = budget(pop, purpose, c.style);
+    let (budget, posterns) = if village { (usize::MAX, usize::MAX) } else { (main, posterns) };
     // Main roads stand `GATE_SPACING` apart at most; lesser streets keep the wider share of the circuit,
     // so posterns do not multiply.
     let spread = if village { 0.0 } else { (total / budget as f64 * 0.35).clamp(40.0, 250.0) };
@@ -200,10 +245,25 @@ fn choose(path: &[Point], streets: &[Street], pop: u32, purpose: &str, requested
     };
     // Keep surviving entrances first. Count them against their own class when admitting new roads.
     let (mut kept, candidates): (Vec<_>, Vec<_>) = all.into_iter().partition(&prior);
+    if !previous.is_empty() || c.reopen > 0 {
+        // The gates whose stretch left the curtain move to the best street crossings of the new
+        // line: as many as were lost, main roads first, `GATE_GAP` from the others.
+        let mut dropped = vec![];
+        let mut left = c.reopen;
+        for p in candidates {
+            if left > 0 && p.priority >= 2 && kept.iter().all(|k| dist(k.at, p.at) >= GATE_GAP) {
+                kept.push(p);
+                left -= 1;
+            } else {
+                dropped.push(p);
+            }
+        }
+        return (kept, dropped);
+    }
     let mut dropped = vec![];
-    // Outside a village no two gates of any class stand nearer than `GATE_GAP`.
-    let floor = if village { 0.0 } else { GATE_GAP };
-    for (class, limit, gap) in [(0, HARBOUR_GATES, HARBOUR_SPACING.min(spacing.max(1.0))), (1, budget, spacing), (2, posterns, spread * 0.5)] {
+    // No two gates of any class stand nearer than `GATE_GAP`.
+    let floor = GATE_GAP;
+    for (class, limit, gap) in [(0, harbour, HARBOUR_SPACING.min(spacing.max(1.0))), (1, budget, spacing), (2, posterns, spread * 0.5)] {
         let gap = gap.max(floor);
         let group = |p: &Passage| if p.harbour { 0 } else if p.priority >= 2 { 1 } else { 2 };
         let mut count = kept.iter().filter(|p| group(p) == class).count();
@@ -534,6 +594,11 @@ pub(in super::super) struct Circuit<'a> {
     pub(in super::super) streets_turn: bool,
     /// Seed key and share of the gates left as traced (`LayoutConfig::street_improvisation`).
     pub(in super::super) key: &'a str,
+    /// Fortification style id, for its gate budget (`budget`).
+    pub(in super::super) style: &'a str,
+    /// Gates of a rebuilt circuit whose stretch left the new curtain (`gates::carried`): the closed gate
+    /// set moves them to as many street crossings of the new line.
+    pub(in super::super) reopen: usize,
     pub(in super::super) improvisation: f64,
 }
 
@@ -870,7 +935,7 @@ pub(in super::super) fn decide_with_gates(wall: &Shape, streets: &mut Vec<Street
         return (wall.clone(), vec![], vec![]);
     }
     let path = closed(&wall.outer);
-    let (mut kept, dropped) = choose(&path, streets, c.pop, c.purpose, c.gates, previous, reached, surface);
+    let (mut kept, dropped) = choose(&path, streets, c, previous, reached, surface);
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     if profile {
         let show = |ps: &[Passage]| ps.iter().map(|p| format!("({:.0},{:.0}) p{} w{:.1} sq{:.2}", p.at.x, p.at.y, p.priority, p.width, p.square)).collect::<Vec<_>>().join("; ");
@@ -892,7 +957,10 @@ pub(in super::super) fn decide_with_gates(wall: &Shape, streets: &mut Vec<Street
             eprintln!("  gate budget: dropped main ({:.0},{:.0}) crowded {crowded} way round {}", p.at.x, p.at.y, match way { WayRound::Served => "served", WayRound::Blocked => "blocked", WayRound::Road { .. } => "road" });
         }
         match way {
-            WayRound::Blocked if !crowded && c.gates.is_none() && !p.reached_road => kept.push(p),
+            WayRound::Blocked if !crowded && c.gates.is_none() && !p.reached_road && previous.is_empty() => {
+                p.over = true;
+                kept.push(p)
+            }
             _ => shut.push(p),
         }
     }

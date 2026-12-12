@@ -6,20 +6,24 @@ use super::geometry::{Box2, add, curtain_body, dir, dist, pt, ribbon_half};
 use super::reserve::{gate_masses, release_gate_reserve};
 use super::wall_index::{StreetGrid, WallIndex, tol};
 
-/// Last of the pipeline. A gate must lead somewhere:
+/// Last of the pipeline. A gate must lead somewhere, judged by the graph, not by the role of a street
+/// ending on it (docs/WALLS_ROADS_AUDIT.md §5 (a)):
 /// - a gate point no street crosses or reaches any more (the street was pruned, moved off the water,
 ///   trimmed) closes with its gatehouse;
-/// - a gate whose street ends shortly outside (under `DEAD_END` m of street beyond the wall and its ditch, reaching no
-///   regional road, bridge, other gate or block it serves) closes too: its outer stub goes and the inner
-///   street ends at the wall. A stub serving a block is a suburb street: its gate stays, so no block loses
-///   its access this late.
+/// - a gate whose outside leg reaches no regional road (a layout street or one of the request's
+///   `roads`), no deck, no other gate and no built block it fronts, and runs under `DEAD_END` m beyond
+///   the wall and its ditch, closes too: its outer stub goes and the inner street ends at the wall. A
+///   leg fronting a block is a suburb street: its gate stays, so no built piece loses its access this
+///   late; a gate opened to join a piece to the network (`GateOrigin::Connect`) stays for the same
+///   reason.
 ///
-/// Water gates, water fronts and regional roads entering from the network stay.
+/// Water gates, water fronts and regional roads entering from the network stay. Every close is
+/// recorded on the gate (`gates::closed`).
 ///
 /// A closed gate leaves no trace (a curtain is cut only by gates): its gatehouse masses leave the
 /// reserve (`release_gate_reserve`) and the slot its street cut through the curtain body is the
 /// curtain's again.
-pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
+pub(in super::super) fn drop_dead_gates(layout: &mut Layout, roads: &[Street]) {
     // A bridge cut off at a wall leads nowhere: it goes first, so its gate is judged without it.
     // The curtains do not move here: one index for the whole pass.
     let walls = WallIndex::new(&layout.enclosures, &layout.streets);
@@ -33,7 +37,9 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
         out.dedup();
         out
     };
-    let network = |s: &Street| matches!(s.role.as_str(), "regional" | "approach" | "outbound" | "bridge" | "ford" | "causeway");
+    let network = |s: &Street| matches!(s.role.as_str(), "regional" | "outbound" | "bridge" | "ford" | "causeway");
+    let request = StreetGrid::new(roads);
+    let on_road = |p: Point| request.around(p, 1.0).any(|sg| g::distance(p, sg.a, sg.b).0 < 1.0);
     // Built land: a road outside a gate that serves a block leads to a suburb (and its stub keeps the access).
     const SERVES: f64 = 12.0;
     let built: Vec<(Box2, &Shape)> = layout
@@ -62,8 +68,6 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
         let streets = &layout.streets;
         let inside = |p: Point| c.contains(p);
         let half = c.body_half;
-        // The length of street a ditch takes before the road is outside the works.
-        let band = e.moat.as_ref().filter(|m| !m.runs.is_empty()).map_or(0.0, |m| 2.0 * m.width_m);
         // Blocks outside this circuit (the town's own blocks inside do not make a gate lead anywhere).
         let outside: Vec<&(Box2, &Shape)> = built.iter().filter(|(_, s)| !inside(g::interior_point(s))).collect();
         let serves = |a: Point, b: Point| {
@@ -78,11 +82,16 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
         let crossings = walls.crossings(c, streets);
         let water: Vec<usize> = e.gatehouses.iter().filter(|gh| matches!(gh.kind.as_str(), "water" | "shore")).map(|gh| gh.gate).collect();
         let ends: Vec<Point> = e.gatehouses.iter().filter(|gh| matches!(gh.kind.as_str(), "water" | "shore")).flat_map(|gh| gh.passage).collect();
+        // The length of street a ditch takes before the road is outside the works.
+        let band = e.moat.as_ref().filter(|m| !m.runs.is_empty()).map_or(0.0, |m| 2.0 * m.width_m);
+        // A connection gate stays while a street passes it: the only way into its piece.
+        let joins = |q: Point| super::gates::record_at(e, q).is_some_and(|r| r.origin == crate::urban::GateOrigin::Connect)
+            && streets.iter().any(|s| s.path.windows(2).any(|w| g::distance(q, w[0], w[1]).0 < tol::GATE_LINE));
         let entering = |q: Point| {
             // A regional road ending on the curtain enters there (its outer part is the regional network);
             // any other street ending at the wall is a stub and opens nothing.
             let neighbour = |p: Point| rings.iter().enumerate().any(|(j, r)| j != ei && r.as_ref().is_some_and(|r| g::contains(r, p)));
-            streets.iter().filter(|s| matches!(s.role.as_str(), "regional" | "approach") && s.path.len() >= 2).any(|s| {
+            streets.iter().filter(|s| s.role == "regional" && s.path.len() >= 2).any(|s| {
                 let n = s.path.len();
                 [(s.path[0], s.path[1], s.widths.first()), (s.path[n - 1], s.path[n - 2], s.widths.last())]
                     .iter()
@@ -91,10 +100,12 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
         };
         let mut remap = vec![None; e.gates.len()];
         let mut gates = vec![];
+        let mut closings: Vec<(Point, String)> = vec![];
         for (i, &q) in e.gates.iter().enumerate() {
-            let kept = if water.contains(&i) || ends.iter().any(|&p| dist(p, q) < 1.0) || entering(q) {
+            let kept = if water.contains(&i) || ends.iter().any(|&p| dist(p, q) < 1.0) || entering(q) || joins(q) {
                 true
             } else if !crossings.iter().any(|&x| dist(x, q) < tol::GATE_REACH) {
+                closings.push((q, "no street crosses the curtain at the gate".into()));
                 false
             } else {
                 // Walk the streets outside from the gate: does the road lead somewhere?
@@ -109,7 +120,7 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
                     let (a, b) = (streets[si].path[k], streets[si].path[k + 1]);
                     let o = if inside(a) { b } else { a };
                     total += dist(q, o);
-                    alive |= serves(q, o);
+                    alive |= serves(q, o) || on_road(o);
                     stack.push(o);
                 }
                 while !alive {
@@ -120,7 +131,7 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
                         }
                         let (a, b) = (streets[si].path[k], streets[si].path[k + 1]);
                         // Back into the town through another gate, onto the regional network: it leads somewhere.
-                        if network(&streets[si]) || inside(a) || inside(b) || serves(a, b) {
+                        if network(&streets[si]) || inside(a) || inside(b) || serves(a, b) || on_road(a) || on_road(b) {
                             alive = true;
                             break;
                         }
@@ -130,6 +141,7 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
                     alive |= total > DEAD_END + band;
                 }
                 if !alive {
+                    closings.push((q, format!("leads nowhere: {:.0} m of street outside, no regional road, deck, other gate or frontage", total)));
                     for &(si, k) in &seen {
                         let s = &streets[si];
                         let (a, b) = (s.path[k], s.path[k + 1]);
@@ -156,6 +168,9 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout) {
                 remap[i] = Some(gates.len());
                 gates.push(q);
             }
+        }
+        for (q, reason) in closings {
+            super::gates::closed(e, q, "drop_dead_gates", &reason);
         }
         if gates.len() == e.gates.len() {
             continue;

@@ -164,12 +164,8 @@ pub(super) fn redraw(
     if gained.is_empty() && lost.is_empty() {
         return None;
     }
-    let gains: Vec<Shape> = gained
-        .iter()
-        .flat_map(&admit)
-        .filter(|p| g::area(p) >= min_area)
-        .map(clean)
-        .collect();
+    let admitted: Vec<Shape> = gained.iter().flat_map(&admit).filter(|p| g::area(p) >= min_area).collect();
+    let gains: Vec<Shape> = admitted.iter().cloned().map(clean).collect();
     // Gains not admitted are cut back out of the union, like the noise.
     let refused = subtract(gained, &with_boxes(gains.clone()));
     let cut = with_boxes(
@@ -191,10 +187,29 @@ pub(super) fn redraw(
                 .then(g::area(a).total_cmp(&g::area(b)))
         })
         .map(|(k, s)| (k, s.clone()));
+    // An admitted gain that the cut's slivers parted from the kept outline (they border each other within
+    // `tolerance`) joins it again, bridged by its admitted piece (which shares `old`'s edge).
+    let mut joined: BTreeSet<usize> = BTreeSet::new();
+    let kept = kept.map(|(k, mut s)| {
+        joined.insert(k);
+        for (j, p) in pieces.iter().enumerate() {
+            let gain = overlap_area(&gains, p) > 0.5 * g::area(p);
+            let near = || std::iter::once(&p.outer).chain(&p.holes).flatten().any(|&q| boundary_distance(&s, q) <= tolerance);
+            if j == k || !gain || !near() {
+                continue;
+            }
+            let bridges = admitted.iter().filter(|a| overlap_area(std::slice::from_ref(*a), p) > 0.5 * g::area(p));
+            if let Some(u) = single_union(&s, p).or_else(|| bridges.filter_map(|a| single_union(&s, a)).next()) {
+                s = u;
+                joined.insert(j);
+            }
+        }
+        (k, s)
+    });
     // A piece of `old` cut off from the kept outline is given away too.
     let mut leftovers = lost;
     for (k, p) in pieces.iter().enumerate() {
-        if kept.as_ref().is_some_and(|(j, _)| *j != k) {
+        if kept.is_some() && !joined.contains(&k) {
             leftovers.extend(g::intersection(p, old));
         }
     }

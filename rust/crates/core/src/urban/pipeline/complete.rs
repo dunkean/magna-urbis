@@ -42,10 +42,10 @@ pub(super) fn complete(town: &Town<'_>, mut layout: Layout, baseline: Option<Lay
     fortification::lead_to_gates(&mut layout, town.surface);
     laps.lap("connect_pieces");
     fortification::sync_gates(&mut layout, town.surface);
-    fortification::drop_dead_gates(&mut layout);
+    fortification::drop_dead_gates(&mut layout, town.roads);
     laps.lap("drop_dead_gates");
     // The street ends at the walls on the final network: no stub beside a gate, no road in a moat.
-    fortification::trace_gates("drop_dead_gates", &layout);
+    fortification::trace_gates("drop_dead_gates", &mut layout);
     fortification::tidy_wall_ends(&mut layout, town.surface);
     // The pieces the last cuts left take a path, and a ramp the walls cut off from its bridge is a
     // street of its quarter, or goes.
@@ -77,7 +77,7 @@ pub(super) fn complete(town: &Town<'_>, mut layout: Layout, baseline: Option<Lay
         fortification::connect_pieces(&mut baseline, town.roads, town.surface, true);
         fortification::lead_to_gates(&mut baseline, town.surface);
         fortification::sync_gates(&mut baseline, town.surface);
-        fortification::drop_dead_gates(&mut baseline);
+        fortification::drop_dead_gates(&mut baseline, town.roads);
         fortification::tidy_wall_ends(&mut baseline, town.surface);
         fortification::connect_pieces(&mut baseline, town.roads, town.surface, false);
         fortification::settle_ramps(&mut baseline);

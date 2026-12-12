@@ -92,7 +92,7 @@ fn walls16_bank_points_without_a_street_are_no_gates() {
     let hit = crossing.path.windows(2).flat_map(|w| path.windows(2).filter_map(|c| g::segment_hit(w[0], w[1], c[0], c[1]).map(|h| h.1))).next().unwrap();
     let mut e = Enclosure { path, kind: "wall".into(), style: "curtain".into(), gates: vec![hit, bank], ..Default::default() };
     let crossings = composition::gates(&e.path, std::slice::from_ref(&crossing));
-    let remap = reconcile_gates(&mut e, crossings, &[crossing], false);
+    let remap = reconcile_gates(&mut e, crossings, &[crossing], false, "test");
     assert_eq!(remap, vec![Some(0), None]);
     assert!(e.gates.iter().all(|&q| dist(q, bank) > 8.0), "a bank point stayed a gate");
 }

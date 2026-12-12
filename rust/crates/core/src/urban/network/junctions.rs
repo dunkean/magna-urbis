@@ -128,6 +128,81 @@ fn drop_stubs(streets: &mut Vec<Street>) {
     }
 }
 
+/// Longest loose run past a junction that is an overshoot, not a dead-end street (m, from the junction).
+const OVERSHOOT: f64 = 12.0;
+
+/// Invariant (no overshoot), on the final network before the blocks are cut: a
+/// loose end that runs past its last junction by less than `OVERSHOOT` m is cut
+/// back to that junction, and a loose spur that short, hanging from a junction,
+/// goes. Within the junction's footprint (half the widest road there, half its
+/// own, 1.5 m: a nub, such as an access way started past the street axis) it
+/// always goes; past it, a share `improvisation` of them stays as drawn (one
+/// seeded draw per end). Protected roads, crossings and the ends at `keep`
+/// (gates) stay. Returns how many ends were cut.
+pub(in crate::urban) fn cut_overshoots(streets: &mut Vec<Street>, keep: &[Point], improvisation: f64) -> usize {
+    use super::street::CROSSINGS;
+    let fixed = |s: &Street| protected(s) || CROSSINGS.contains(&s.role.as_str()) || s.path.len() < 2;
+    let kept = |p: Point| keep.iter().any(|&g| distance(g, p) < 4.0);
+    let messy = |p: Point| crate::rng::Rng::new(&format!("overshoot:{:.1},{:.1}", p.x, p.y)).float() < improvisation;
+    let mut cut = 0;
+    for _ in 0..3 {
+        let graph = Graph::new(streets);
+        let mut wide: std::collections::HashMap<Key, f64> = Default::default();
+        for s in streets.iter() {
+            for (i, &p) in s.path.iter().enumerate() {
+                let w = wide.entry(key(p)).or_insert(0.0);
+                *w = w.max(width(s, i));
+            }
+        }
+        let mut round = 0;
+        let mut gone = vec![false; streets.len()];
+        for (index, s) in streets.iter_mut().enumerate().filter(|(_, s)| !fixed(s)) {
+            for last in [false, true] {
+                if last {
+                    s.path.reverse();
+                    s.widths.reverse();
+                }
+                let p = s.path[0];
+                // From the loose end (index 0) to the first junction.
+                if graph.degree(p) == 1
+                    && !kept(p)
+                    && let Some(j) = (1..s.path.len()).find(|&i| graph.degree(s.path[i]) >= 3)
+                {
+                    let tail: f64 = s.path[..=j].windows(2).map(|w| distance(w[0], w[1])).sum();
+                    let nub = tail <= 0.5 * wide[&key(s.path[j])] + 0.5 * width(s, j) + 1.5;
+                    if tail < OVERSHOOT && (nub || !messy(p)) {
+                        if j + 1 < s.path.len() {
+                            s.path.drain(..j);
+                            let n = s.widths.len().min(j);
+                            s.widths.drain(..n);
+                        } else {
+                            gone[index] = true;
+                        }
+                        round += 1;
+                    }
+                }
+                if last {
+                    s.path.reverse();
+                    s.widths.reverse();
+                }
+                if gone[index] {
+                    break;
+                }
+            }
+        }
+        let mut k = 0;
+        streets.retain(|_| {
+            k += 1;
+            !gone[k - 1]
+        });
+        cut += round;
+        if round == 0 {
+            break;
+        }
+    }
+    cut
+}
+
 /// Shorten a loose outer end to a useful 16 m access spur after its last real
 /// junction. The retained spur narrows gradually, with a modest flat end cap.
 fn trim_end(s: &mut Street, graph: &Graph, center: Point, radius: f64) {

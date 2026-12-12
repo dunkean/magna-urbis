@@ -1,5 +1,9 @@
 ## Alpha 0.3.18
 
+- Town gates are steadier and fewer: the number of gates follows the population and the wall style (palisades, earthworks and bastioned fronts keep at most four main gates), gates no longer pile up within 50 m of each other, and a gate moves with its stretch of wall instead of vanishing when the wall is redrawn.
+
+- Cleaner street junctions: short street ends that overshot a crossing are trimmed back, and regional roads stop at a gate, a square or another road instead of ending in the middle of the town.
+
 - Underdark land use has its own cave look: giant-fungus groves grow dense stands of caps by cutting stage (mature, regrowth, freshly cut), lichen pastures show a mottled grazed carpet with faint herd tracks, and blind-fish ponds lie dark and still between dikes with faintly glowing rims. Map styles tint and mark them, and the legend lists them on underdark maps only.
 
 - Vineyards are planted as rows of small vine bushes at their own row spacing and direction: separate shaded stocks in Satellite and Painted map up close, low bushes in 3D, fading into row lines and then a plain tone when zoomed out. They no longer grow orchard trees.

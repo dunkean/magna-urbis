@@ -9,8 +9,8 @@ use super::super::geometry::{closed, cross, dir, dist, dot, normals, pt};
 /// 6-8 for large cities) and keeps two for a castle.
 #[test]
 fn walls17_gate_budget_follows_population() {
-    assert_eq!([2_000, 5_000, 10_000, 20_000, 40_000, 200_000].map(|p| gate_budget(p, "")), [3, 4, 5, 6, 7, 8]);
-    assert_eq!(gate_budget(50_000, "castle"), 2);
+    assert_eq!([2_000, 5_000, 10_000, 20_000, 40_000, 200_000].map(|p| gate_budget(p, "", "curtain")), [3, 4, 5, 6, 7, 8]);
+    assert_eq!(gate_budget(50_000, "castle", "curtain"), 2);
 }
 
 /// Walls review 17/11: a gate must lead somewhere. A street leaving through a gate and ending 20 m
@@ -25,7 +25,7 @@ fn walls17_a_gate_leading_nowhere_closes() {
         quarters: vec![], streets: vec![street((1000.0, 1000.0), (1000.0, 580.0)), street((1000.0, 1000.0), (1000.0, 1900.0))],
         blocks: vec![], warnings: vec![], enclosures: vec![e], phases: vec![], archetype: String::new(), structure: None, claim: Default::default(),
     };
-    drop_dead_gates(&mut layout);
+    drop_dead_gates(&mut layout, &[]);
     let e = &layout.enclosures[0];
     assert_eq!(e.gates.len(), 1, "the blind gate stays open");
     assert!(dist(e.gates[0], pt(1000.0, 1400.0)) < 1.0);
@@ -48,7 +48,7 @@ fn a_closed_gate_leaves_a_whole_curtain() {
         config: None, programme: None, key: "gates".into(), culture: "european-organic".into(), center: pt(1000.0, 1000.0),
         quarters: vec![], streets: vec![street], blocks: vec![], warnings: vec![], enclosures: vec![e], phases: vec![], archetype: String::new(), structure: None, claim: Default::default(),
     };
-    drop_dead_gates(&mut layout);
+    drop_dead_gates(&mut layout, &[]);
     let e = &layout.enclosures[0];
     assert!(e.gates.is_empty() && e.gatehouses.is_empty());
     let held = |p: Point| e.reserve.iter().any(|s| g::contains(s, p));
@@ -79,7 +79,7 @@ fn road(points: &[(f64, f64)], rank: usize, role: &str) -> Street {
     Street { path: points.iter().map(|&(x, y)| pt(x, y)).collect(), widths: vec![6.0; points.len()], rank, role: role.into() }
 }
 fn circuit(squared: bool, improvisation: f64) -> Circuit<'static> {
-    Circuit { pop: 10_000, gates: None, purpose: "", kind: "wall", curtain_width: 3.0, moat: 0.0, grade: 0.12, squared, streets_turn: true, key: "gates", improvisation }
+    Circuit { pop: 10_000, gates: None, purpose: "", kind: "wall", curtain_width: 3.0, moat: 0.0, grade: 0.12, squared, streets_turn: true, key: "gates", improvisation, style: "curtain", reopen: 0 }
 }
 /// The town of the tests: a square circuit of 800 m centred on (1000, 1000).
 fn town() -> Shape {

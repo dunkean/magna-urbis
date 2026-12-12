@@ -194,8 +194,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut report = vec![];
     let mut findings = serde_json::Map::new();
     println!(
-        "{:<28} {:>6} {:>5} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>8} {:>3} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} {:>5} | {:>3} {:>7} {:>3} {:>3}",
-        "case", "ms", "audit", "walls", "gates", "ungt", "face", "orph", "dead", "W2", "W3 n/s/p", "W4 l/p/b", "W5", "W6 n/bt", "W7", "W8", "W9 n/m", "W10", "W11", "W12", "S1", "S2 a/p", "S3", "S4"
+        "{:<28} {:>6} {:>5} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>10} {:>3} {:>7} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} {:>5} | {:>3} {:>7} {:>3} {:>3}",
+        "case", "ms", "audit", "walls", "gates", "ungt", "face", "orph", "dead", "W2", "W3 n/s/p", "W4 l/p/b/u", "W5", "sil o/c/m", "W6 n/bt", "W7", "W8", "W9 n/m", "W10", "W11", "W12", "S1", "S2 a/p", "S3", "S4"
     );
     for c in cases.iter().filter(|c| only.as_ref().is_none_or(|o| c.name.contains(o.as_str()))) {
         let f: Fixture = serde_json::from_slice(&std::fs::read(&c.fixture)?)?;
@@ -235,9 +235,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let w = audit.counters();
         let budget = audit.budgets.iter().filter_map(|b| b.budget).sum::<usize>();
         println!(
-            "{:<28} {:>6.0} {:>5.1} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>8} {:>3} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} {:>5.0} | {:>3} {:>7} {:>3} {:>3}",
+            "{:<28} {:>6.0} {:>5.1} {:>5} {:>5} | {:>4} {:>4} {:>4} {:>4} | {:>3} {:>9} {:>10} {:>3} {:>7} {:>7} {:>3} {:>3} {:>7} {:>3} {:>3} {:>5.0} | {:>3} {:>7} {:>3} {:>3}",
             c.name, best, audit_ms, m["walls"], m["gates"], m["ungated"], m["facing"], m["orphans"], m["deadNear"],
-            w.w2_ungated, format!("{}/{}/{}", w.w3_no_street, w.w3_stub, w.w3_pocket), format!("{}/{}/{}", w.w4_land_gates, w.w4_plain, budget), w.w5_close_gates,
+            w.w2_ungated, format!("{}/{}/{}", w.w3_no_street, w.w3_stub, w.w3_pocket), format!("{}/{}/{}/{}", w.w4_land_gates, w.w4_plain, budget, w.w4_unrecorded), w.w5_close_gates,
+            format!("{}/{}/{}", w.gates_silent_open, w.gates_silent_close, w.gates_silent_move),
             format!("{}/{}", w.w6_pieces, w.w6_built), w.w7_decks, w.w8_uncrossed, format!("{}/{}", w.w9_serving_nothing, w.w9_main_road_ends), w.w10_oblique_gates, w.w11, w.w12_bank_m,
             w.s1_stubs, format!("{}/{}", w.s2_acute, w.s2_parallel), w.s3_regional_ends, w.s4_vees
         );

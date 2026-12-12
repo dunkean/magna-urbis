@@ -212,6 +212,8 @@ pub(in super::super) fn finish_options(layout:&mut Layout,cfg:&LayoutConfig,surf
         if edit.is_some_and(|v| v.present == Some(false)) { continue; }
         let mut e = Enclosure {edit_key,path,kind:"wall".into(),style:"curtain".into(),purpose:purpose.into(),
             material:"stone".into(),curtain_width_m:1.2,height_m:5.0,gates:gate.into_iter().collect(),..Default::default()};
+        // The precinct's wall plan: its one entry.
+        super::gates::plan_records(&mut e, &[], false);
         if let Some(v) = edit {
             let pop = layout.structure.as_ref().map_or(1000, |s| s.metrics.planned_population as u32);
             let default = super::style::styled("curtain", &layout.culture, pop);
@@ -221,7 +223,7 @@ pub(in super::super) fn finish_options(layout:&mut Layout,cfg:&LayoutConfig,surf
             if let Some(count) = v.gates {
                 let circuit = super::Circuit { gates: Some(count), pop, purpose, kind: &e.kind, curtain_width: own.curtain_width,
                     moat: own.ditch_width[1], grade: cfg.max_street_grade, squared: false, streets_turn: false,
-                    key: &layout.key, improvisation: cfg.street_improvisation };
+                    key: &layout.key, improvisation: cfg.street_improvisation, style: &own.id, reopen: 0 };
                 let (_, kept, _) = super::decide_with_gates(&inner, &mut layout.streets, &circuit, &e.gates, &[], surface);
                 e.gates = kept.iter().map(|p| p.at).collect();
             }

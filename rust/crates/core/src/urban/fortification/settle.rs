@@ -17,20 +17,22 @@ use super::wall_index::WallIndex;
 
 /// Last word on the gates, once every later stage has moved streets
 /// (bridges, walkways, trims): `settle`'s rule against the final network.
-/// A gatehouse whose gate closed goes with it.
+/// A gatehouse whose gate closed goes with it. The gate set is closed: a street laid since the
+/// plan, a main road too, ends at the wall away from a gate (`close_at_works` holds every street),
+/// and only a bridge head opens one (`reconcile_gates`).
 pub(in super::super) fn sync_gates(layout: &mut Layout, surface: Surface<'_>) {
     let mut laps = Lap::new("sync_gates");
     let old_masses = gate_masses(layout);
-    // Late streets (bridgeheads, bank links) obey the same crossing rule.
+    // Late streets (bridgeheads, bank links, main roads) obey the same crossing rule.
     let walls = WallIndex::new(&layout.enclosures, &layout.streets);
-    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, false, surface, layout.config.as_ref());
+    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
     stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, true);
     laps.lap("close_minor_crossings");
     let streets = std::mem::take(&mut layout.streets);
     for c in &walls.curtains {
         let e = &mut layout.enclosures[c.enclosure];
         let fixed = fixed_gates(e, layout.config.as_ref());
-        let remap = reconcile_gates(e, walls.crossings(c, &streets), &streets, fixed);
+        let remap = reconcile_gates(e, walls.crossings(c, &streets), &streets, fixed, "sync_gates");
         e.gatehouses = std::mem::take(&mut e.gatehouses)
             .into_iter()
             .filter_map(|mut gh| {
@@ -92,8 +94,8 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
             let single = rings.len() == 1;
             rings.into_iter().map(|r| {
                 let path = closed(&r.outer);
-                let gates = gate_budget::old_gates(&e, &path);
-                crate::urban::Enclosure { edit_key: if single { e.edit_key.clone() } else { String::new() }, path, gates, kind: e.kind.clone(), purpose: e.purpose.clone(), ..Default::default() }
+                let (gates, gate_records) = super::gates::carried(&e, &path, "settle.kept_fronts");
+                crate::urban::Enclosure { edit_key: if single { e.edit_key.clone() } else { String::new() }, path, gates, gate_records, kind: e.kind.clone(), purpose: e.purpose.clone(), ..Default::default() }
             }).collect()
         }).collect();
         let pop = layout.structure.as_ref().map_or_else(|| layout.phases.iter().map(|p|p.population).sum(),
@@ -115,12 +117,28 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
             // stand: the streets are built on, so a passage stays oblique in its straight curtain. A gate
             // point it came with that is no street crossing (a regional road ending on it) stays.
             let previous = gate_budget::old_gates(e, &e.path);
+            let reopen = super::gates::left_behind(e);
             let squared = !matches!(style.id.as_str(),"bastioned"|"wengcheng") && e.path.len()>6;
             let (wall,kept,dropped) = gate_budget::decide_with_gates(&Shape {outer:e.path[..e.path.len()-1].to_vec(),holes:vec![]},&mut layout.streets,
                 &Circuit {pop,gates:edit.and_then(|v| v.gates),purpose:&e.purpose,kind:&e.kind,curtain_width:style.curtain_width,moat:style.ditch_width[1],
-                    grade:cfg.max_street_grade,squared,streets_turn:false,key:&layout.key,improvisation:cfg.street_improvisation}, &previous, &[], surface);
+                    grade:cfg.max_street_grade,squared,streets_turn:false,key:&layout.key,improvisation:cfg.street_improvisation,style:&style.id,reopen}, &previous, &[], surface);
             e.path = closed(&wall.outer);
             e.gates = kept.iter().map(|p| p.at).collect();
+            // A circuit with gates keeps its set (`gate_budget::choose`): a gate that found no crossing
+            // and no dry stretch closes, recorded; a circuit that came with none is planned afresh.
+            if previous.is_empty() && reopen == 0 {
+                super::gates::plan_records(e, &kept, edit.is_some_and(|v| v.gates.is_some()));
+            } else {
+                for k in kept.iter().filter(|k| previous.iter().all(|&q| super::geometry::dist(k.at, q) >= gate_budget::STRAIGHT)) {
+                    super::gates::reopened(e, k.at, "settle");
+                }
+            }
+            for &q in &previous {
+                match kept.iter().map(|k| k.at).min_by(|a, b| super::geometry::dist(*a, q).total_cmp(&super::geometry::dist(*b, q))).filter(|&a| super::geometry::dist(a, q) < gate_budget::STRAIGHT) {
+                    Some(at) => super::gates::moved(e, q, at, "settle", "moved onto its street crossing"),
+                    None => super::gates::closed(e, q, "settle", "no street crossing and no dry curtain at the gate"),
+                }
+            }
             let land = e.gates.len();
             let banks = composition::water_gates(&e.path,surface);
             // Access lanes added this late would change the road network.
@@ -187,7 +205,7 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
         };
         // --- gates
         let fixed = fixed_gates(e, layout.config.as_ref());
-        let remap = reconcile_gates(e, walls.crossings(c, &layout.streets), &layout.streets, fixed);
+        let remap = reconcile_gates(e, walls.crossings(c, &layout.streets), &layout.streets, fixed, "settle");
         // --- structures
         let keep_most = |s: &Shape| -> Option<Shape> {
             let full = g::area(s);

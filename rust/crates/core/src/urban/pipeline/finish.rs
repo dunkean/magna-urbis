@@ -26,79 +26,79 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     }
     network::bridge_water_on_ground(&mut layout.streets, surface, physical, config.max_street_grade);
     laps.lap("bridge_water_on_ground");
-    fortification::trace_gates("bridge_water_on_ground", &layout);
+    fortification::trace_gates("bridge_water_on_ground", layout);
     let gates: Vec<Point> = layout.enclosures.iter().flat_map(|e| e.gates.iter().copied()).collect();
     if config.polish_road_ends {
         network::polish_ends(&mut layout.streets, &gates, config.road_remnants);
     }
     laps.lap("polish_ends");
-    fortification::trace_gates("polish_ends", &layout);
+    fortification::trace_gates("polish_ends", layout);
     if config.road_mouths {
         network::seat_mouths(&mut layout.streets);
     }
     laps.lap("seat_mouths");
-    fortification::trace_gates("seat_mouths", &layout);
+    fortification::trace_gates("seat_mouths", layout);
     if config.deep_block_lanes {
         deep_blocks::run(layout);
     }
     laps.lap("deep_blocks");
-    fortification::trace_gates("deep_blocks", &layout);
+    fortification::trace_gates("deep_blocks", layout);
     kinds::precinct::place(layout, &town.original.settlement_form, site.population, surface);
     access::summarize(layout, config);
     laps.lap("access.summarize");
-    fortification::trace_gates("access.summarize", &layout);
+    fortification::trace_gates("access.summarize", layout);
     fortification::prepare_options(layout, config, surface);
     laps.lap("prepare_options");
-    fortification::trace_gates("prepare_options", &layout);
+    fortification::trace_gates("prepare_options", layout);
     programme::prepare_with_terrain(layout, site.population, &config.programme, &town.block_terrain)?;
     laps.lap("programme.prepare.1");
-    fortification::trace_gates("programme.prepare.1", &layout);
+    fortification::trace_gates("programme.prepare.1", layout);
     fortification::finish_options(layout, config, surface);
     laps.lap("finish_options");
-    fortification::trace_gates("finish_options", &layout);
+    fortification::trace_gates("finish_options", layout);
     kinds::finish(layout, at.kind, town.original);
     laps.lap("kinds.finish");
-    fortification::trace_gates("kinds.finish", &layout);
+    fortification::trace_gates("kinds.finish", layout);
     if layout.structure.as_ref().is_some_and(|s| s.mechanism != "legacy") {
         let built = trim::finish(town.seed, layout, physical);
         laps.lap("trim.finish");
-        fortification::trace_gates("trim.finish", &layout);
+        fortification::trace_gates("trim.finish", layout);
         if !built.is_empty() && layout.enclosures.iter().any(|e| e.purpose.is_empty()) {
             refit_built_circuits(at, layout, &built)?;
             laps.lap("fit_enclosures.final");
-            fortification::trace_gates("fit_enclosures.final", &layout);
+            fortification::trace_gates("fit_enclosures.final", layout);
         }
     }
     laps.lap("trim.finish");
-    fortification::trace_gates("trim.finish", &layout);
+    fortification::trace_gates("trim.finish", layout);
     if config.street_frontage {
         network::join_bank_networks(layout, physical);
     }
     laps.lap("join_bank_networks");
-    fortification::trace_gates("join_bank_networks", &layout);
+    fortification::trace_gates("join_bank_networks", layout);
     if config.village_bridge_budget && network::village_crossings(site.population) {
         network::tie_banks_to_road(layout, town.roads, physical, config);
     }
     laps.lap("tie_banks_to_road");
-    fortification::trace_gates("tie_banks_to_road", &layout);
+    fortification::trace_gates("tie_banks_to_road", layout);
     network::select_bridges_graded(layout, site.population, physical, town.roads, config.max_street_grade);
     laps.lap("select_bridges_graded");
-    fortification::trace_gates("select_bridges_graded", &layout);
+    fortification::trace_gates("select_bridges_graded", layout);
     if needs_bridgeheads(at, layout) {
         let reserved = network::reserved_streets(layout);
         trim::bridgeheads(town.seed, layout, physical, town.roads);
         network::remap_reservations(layout, &reserved);
     }
     laps.lap("trim.bridgeheads");
-    fortification::trace_gates("trim.bridgeheads", &layout);
+    fortification::trace_gates("trim.bridgeheads", layout);
     network::bridge_leads(layout, physical, config);
     laps.lap("bridge_leads");
-    fortification::trace_gates("bridge_leads", &layout);
+    fortification::trace_gates("bridge_leads", layout);
     if macroplan::harbour::port_town(config) {
         macroplan::harbour::protect_navigation(layout, physical, town.roads);
     }
     laps.lap("protect_navigation");
-    fortification::trace_gates("protect_navigation", &layout);
+    fortification::trace_gates("protect_navigation", layout);
     // A gate that lost its street keeps it where a quarter would be cut off (`connect_pieces`).
     fortification::connect_pieces(layout, town.roads, surface, true);
     laps.lap("connect_pieces");
@@ -108,6 +108,8 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     laps.lap("ensure_regional_access");
     trim::footprint(layout);
     laps.lap("trim.footprint");
+    network::stop_regional_ends(layout, town.roads);
+    laps.lap("stop_regional_ends");
     if let Some(ground) = town.stilt {
         ground.land_links(&mut layout.streets, physical);
     }

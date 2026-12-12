@@ -37,12 +37,12 @@ pub(super) use crossing_approaches::join_crossings;
 #[cfg(test)]
 pub(super) use deck_clearance::deck_clashes;
 pub(super) use deck_clearance::uncross_decks;
-pub(super) use ends::{polish_ends, seat_mouths, square_ends, weld_ends};
+pub(super) use ends::{polish_ends, seat_mouths, square_ends, stop_regional_ends, weld_ends};
 pub(super) use exits::{ensure_regional_access, resolve_exits};
 pub(super) use hierarchy::{hierarchy, rank_widths, town_roads, town_table};
 #[cfg(test)]
 pub(super) use junctions::clean_with_centers;
-pub(super) use junctions::join_waterfront;
+pub(super) use junctions::{cut_overshoots, join_waterfront};
 pub(super) use parallel::MIN_LAND;
 pub(super) use policy::{bank_dead_ends, junction_triangles};
 pub(super) use reservations::{remap_reservations, reserved_streets};

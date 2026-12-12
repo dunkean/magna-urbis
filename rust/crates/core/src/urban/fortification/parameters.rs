@@ -413,7 +413,7 @@ pub(in super::super) fn port_walls(layout:&mut Layout,cfg:&LayoutConfig,surface:
             .filter(|&q| path.windows(2).any(|w| g::distance(q, w[0], w[1]).0 < 1.0)).collect();
         let gates = if let Some(count) = edit.and_then(|v| v.gates) {
             let circuit = super::Circuit { gates: Some(count), pop, purpose, kind, curtain_width: own.curtain_width, moat: own.ditch_width[1],
-                grade: cfg.max_street_grade, squared: false, streets_turn: false, key: &layout.key, improvisation: cfg.street_improvisation };
+                grade: cfg.max_street_grade, squared: false, streets_turn: false, key: &layout.key, improvisation: cfg.street_improvisation, style: &own.id, reopen: 0 };
             let (_, kept, _) = super::decide_with_gates(&Shape { outer: path[..path.len()-1].to_vec(), holes: vec![] }, &mut layout.streets, &circuit, &previous, &[], surface);
             kept.iter().map(|p| p.at).collect()
         } else {

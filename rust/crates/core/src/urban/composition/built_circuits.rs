@@ -145,7 +145,8 @@ pub(in crate::urban) fn fit_enclosures(layout: &mut super::super::Layout, popula
             let mut path = trace.outer;
             path.push(path[0]);
             if result.iter().any(|e:&Enclosure| e.path==path) {continue;}
-            result.push(Enclosure {edit_key: if single { e.edit_key.clone() } else { String::new() },gates:fortification::old_gates(e, &path),path,kind:e.kind.clone(),..Default::default()});
+            let (gates, gate_records) = fortification::carried(e, &path, "fit_built_circuits");
+            result.push(Enclosure {edit_key: if single { e.edit_key.clone() } else { String::new() },gates,gate_records,path,kind:e.kind.clone(),..Default::default()});
         }
     }
     layout.enclosures = result;
@@ -172,7 +173,8 @@ fn close_built_bays(layout: &mut super::super::Layout, surface: Surface<'_>, bui
         let others: Vec<Shape> = shapes.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, s)| s.clone()).collect();
         let Some(ring) = fortification::closed_built_bays(&shapes[i], surface, built, &others) else { continue };
         let path = closed(&ring.outer);
-        layout.enclosures[i] = Enclosure { edit_key: e.edit_key.clone(), gates: fortification::old_gates(e, &path), path, kind: e.kind.clone(), ..Default::default() };
+        let (gates, gate_records) = fortification::carried(e, &path, "closed_built_bays");
+        layout.enclosures[i] = Enclosure { edit_key: e.edit_key.clone(), gates, gate_records, path, kind: e.kind.clone(), ..Default::default() };
     }
 }
 
@@ -534,7 +536,8 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
         let single = rings.len() == 1;
         for ring in rings {
             let path = closed(&ring.outer);
-            result.push(Enclosure { edit_key: if single { e.edit_key.clone() } else { String::new() }, gates: fortification::old_gates(&e, &path), path, kind: e.kind.clone(), ..Default::default() });
+            let (gates, gate_records) = fortification::carried(&e, &path, "fit_enclosures");
+            result.push(Enclosure { edit_key: if single { e.edit_key.clone() } else { String::new() }, gates, gate_records, path, kind: e.kind.clone(), ..Default::default() });
         }
     }
     layout.enclosures = result;

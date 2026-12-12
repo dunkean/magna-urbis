@@ -307,6 +307,105 @@ pub(in crate::urban) fn seat_mouths(streets: &mut Vec<Street>) -> usize {
     seated
 }
 
+/// Reach (m) of a gate or a place that a regional road may end at (the audit's S3 reach).
+const REGIONAL_END: f64 = 25.0;
+
+/// Invariant (regional roads lead somewhere): a regional road ends at a town
+/// entrance (a gate, or the edge of the built quarters), at a place, or on
+/// another regional road or the territory road (`roads`) it continues. The
+/// stretch of one that runs on into the town and stops away from all of them is
+/// a town street: from its last such anchor to its end it takes the role
+/// `street` (its path and widths stay). Returns how many stretches changed.
+pub(in crate::urban) fn stop_regional_ends(layout: &mut crate::urban::Layout, roads: &[Street]) -> usize {
+    use crate::urban::geometry as g;
+    let places: Vec<&Shape> = layout.blocks.iter().filter(|b| b.kind == "place" && b.shape.outer.len() >= 3).map(|b| &b.shape).collect();
+    let gates: Vec<[Point; 2]> = layout.enclosures.iter().flat_map(|e| e.gates.iter().map(|&q| [q, q]).chain(e.gatehouses.iter().map(|h| h.passage))).collect();
+    let quarters: Vec<&Shape> = layout.quarters.iter().filter(|q| q.shape.outer.len() >= 3).map(|q| &q.shape).collect();
+    let near_ring = |s: &Shape, p: Point| s.outer.iter().zip(s.outer.iter().cycle().skip(1)).any(|(&a, &b)| g::distance(p, a, b).0 < REGIONAL_END);
+    let near_path = |path: &[Point], p: Point, reach: f64| path.windows(2).any(|w| g::distance(p, w[0], w[1]).0 < reach);
+    let mut changed = 0;
+    let mut i = 0;
+    while i < layout.streets.len() {
+        if layout.streets[i].role != "regional" || layout.streets[i].path.len() < 2 {
+            i += 1;
+            continue;
+        }
+        let streets = &layout.streets;
+        let anchored = |p: Point| {
+            !quarters.iter().any(|q| g::contains(q, p))
+                || gates.iter().any(|&[a, b]| g::distance(p, a, b).0 < REGIONAL_END)
+                || places.iter().any(|s| g::contains(s, p) || near_ring(s, p))
+                || streets.iter().enumerate().any(|(j, o)| j != i && o.role == "regional" && near_path(&o.path, p, 2.0))
+                || roads.iter().any(|r| near_path(&r.path, p, 2.0))
+        };
+        let path = &streets[i].path;
+        let n = path.len();
+        // The first loose end (the road is turned to start there), the first anchor along the road from it, and
+        // the point between that anchor and the vertex before it where the anchoring begins (bisection).
+        let Some(last) = [false, true].into_iter().find(|&last| !anchored(if last { path[n - 1] } else { path[0] })) else {
+            i += 1;
+            continue;
+        };
+        let at = |k: usize| if last { path[n - 1 - k] } else { path[k] };
+        let split = (1..n).find(|&k| anchored(at(k))).map(|k| {
+            let (mut lo, mut hi) = (0.0, 1.0);
+            for _ in 0..12 {
+                let t = 0.5 * (lo + hi);
+                if anchored(lerp(at(k - 1), at(k), t)) { hi = t } else { lo = t }
+            }
+            (k, lerp(at(k - 1), at(k), hi))
+        });
+        changed += 1;
+        let s = &mut layout.streets[i];
+        if last {
+            s.path.reverse();
+            s.widths.reverse();
+        }
+        // The regional part keeps a metre at least, else all of it is the town's.
+        let split = split.filter(|&(k, x)| distance(x, s.path[k]) + s.path[k..].windows(2).map(|w| distance(w[0], w[1])).sum::<f64>() >= 1.0);
+        let mut town = s.clone();
+        town.role = "street".into();
+        town.rank = town.rank.max(1);
+        let Some((k, x)) = split else {
+            if last {
+                town.path.reverse();
+                town.widths.reverse();
+            }
+            *s = town;
+            continue;
+        };
+        let wk = width(s, k);
+        town.path.truncate(k);
+        town.widths.truncate(k);
+        if distance(x, town.path[k - 1]) > 0.05 {
+            town.path.push(x);
+            town.widths.push(wk);
+        }
+        s.path.drain(..k);
+        s.widths.drain(..k.min(s.widths.len()));
+        if distance(x, s.path[0]) > 0.05 {
+            s.path.insert(0, x);
+            s.widths.insert(0, wk);
+        }
+        let mut regional = s.clone();
+        for part in [&mut town, &mut regional] {
+            if last {
+                part.path.reverse();
+                part.widths.reverse();
+            }
+        }
+        // The town part takes `i` (a bare point goes); the regional part is checked again at the end of the list.
+        if town.path.len() >= 2 {
+            *s = town;
+            i += 1;
+        } else {
+            layout.streets.remove(i);
+        }
+        layout.streets.push(regional);
+    }
+    changed
+}
+
 /// Invariant (joined ends), behind `roadEndJoins`: a loose street end whose
 /// ribbon reaches another street (its axis within both half widths and 1 m)
 /// is carried onto that axis, which takes the junction as a vertex. Run before

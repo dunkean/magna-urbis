@@ -76,6 +76,64 @@ pub struct Enclosure {
     /// land no quarter, block or lot occupies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reserve: Vec<Shape>,
+    /// Every gate the circuit had since its wall plan: the open ones are the points of `gates`
+    /// (matched by position), the closed ones stay with their history (`fortification::gates`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gate_records: Vec<GateRecord>,
+}
+/// A gate of a circuit with its identity, kind, origin and state.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GateRecord {
+    /// Stable id: the arc position (m) of the gate on the trace it was decided on.
+    pub id: u32,
+    pub at: Point,
+    pub kind: GateKind,
+    pub origin: GateOrigin,
+    pub state: GateState,
+    /// Why the gate stands beyond the budget (`origin` other than `budget`), empty otherwise.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    /// Every open, move and close after the wall plan, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<GateChange>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GateKind {
+    Land,
+    Water,
+    Postern,
+    /// The far end of a water-gate passage: a point of `gates`, not an opening.
+    PassageEnd,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GateOrigin {
+    /// Kept by the gate budget of the wall plan.
+    Budget,
+    /// A main street run through the curtain (`reach_through`).
+    Reach,
+    /// A water passage.
+    Water,
+    /// Placed or counted by a wall edit.
+    User,
+    /// Opened after the plan to keep a quarter, a bridge or a road on the network (`connect`).
+    Connect,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GateState {
+    Open,
+    Closed,
+}
+/// One change of a gate after the wall plan: `open`, `move` or `close`, at which stage and why.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GateChange {
+    pub change: String,
+    pub at: Point,
+    pub stage: String,
+    pub reason: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GarrisonSite {

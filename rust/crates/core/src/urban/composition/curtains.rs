@@ -200,14 +200,15 @@ pub(in crate::urban) fn join_side_by_side(layout: &mut super::super::Layout, sur
         }
         let Some((i, j, trace, kind)) = joined else { break; };
         let path = closed(&trace.outer);
-        let gates = [i, j].into_iter().flat_map(|k| fortification::old_gates(&layout.enclosures[k], &path)).collect();
+        let (gates, gate_records): (Vec<Vec<Point>>, Vec<Vec<crate::urban::GateRecord>>) = [i, j].into_iter().map(|k| fortification::carried(&layout.enclosures[k], &path, "join_side_by_side")).unzip();
+        let (gates, gate_records) = (gates.concat(), gate_records.concat());
         layout.enclosures.remove(j);
         layout.enclosures.remove(i);
         ids.remove(j);
         ids.remove(i);
         ids.insert(i, fresh);
         fresh += 1;
-        layout.enclosures.insert(i, Enclosure { gates, path, kind, ..Default::default() });
+        layout.enclosures.insert(i, Enclosure { gates, gate_records, path, kind, ..Default::default() });
     }
 }
 /// Runs of a closed path that are dry and within street grade, at least 80 m
@@ -574,7 +575,7 @@ pub(super) fn fortify(
     // keep their line.
     let gated = |purpose: &'static str, curtain_width: f64, moat: f64, gates: Option<usize>, squared: bool, streets_turn: bool| fortification::Circuit {
         pop: site.population, gates, purpose, kind, curtain_width, moat, grade: cfg.max_street_grade, squared, streets_turn, key: &site.key,
-        improvisation: cfg.street_improvisation,
+        improvisation: cfg.street_improvisation, style: &style.id, reopen: 0,
     };
     let squared = !(square || attached || cave || style.id == "bastioned");
     // Walls and moats first: a main street that stops short of a curtain, or a road that stops at it
@@ -755,7 +756,7 @@ pub(super) fn fortify(
             found.sort_by_key(|&c| !kept.iter().any(|k| apart(k.at, c) < 8.0));
             let mut gates: Vec<Point> = vec![];
             for c in found {
-                if site.population < fortification::VILLAGE || gates.iter().all(|&q| apart(q, c) >= fortification::GATE_GAP) {
+                if gates.iter().all(|&q| apart(q, c) >= fortification::GATE_GAP) {
                     gates.push(c);
                 }
             }
@@ -771,6 +772,8 @@ pub(super) fn fortify(
             gates,
             ..Default::default()
         };
+        // The wall plan: each gate's record (id, kind, origin); after it the gate set is closed.
+        fortification::plan_records(&mut enclosure, &kept, edit.is_some_and(|v| v.gates.is_some()));
         // Towers, gatehouses, bastions, outworks, ditch and lean-tos, clipped
         // by the same rules; an older inner circuit is one step plainer. The
         // lanes serving the faubourg lean-tos join the plan streets.

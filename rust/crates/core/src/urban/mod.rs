@@ -103,7 +103,7 @@ pub use fortification::{WallAudit, WallCounters, wall_audit};
 #[cfg(feature = "street-topology")]
 pub use street_graph::{street_topology, StreetTopology};
 pub use types::{
-    Attached, Block, CapacityPlan, Enclosure, GarrisonSite, Gatehouse, GrowthPhase, Layout, MoatSpec, Parcel, ParcelAccess, ParcelContact, Partition,
+    Attached, Block, CapacityPlan, Enclosure, GarrisonSite, GateChange, GateKind, GateOrigin, GateRecord, GateState, Gatehouse, GrowthPhase, Layout, MoatSpec, Parcel, ParcelAccess, ParcelContact, Partition,
     PartitionDiagnostics, PortDistrict, PreparedBlocks, Quarter, Site, Street, Tower, UrbanCenter, UrbanDistrict, UrbanEvent,
     UrbanMetrics, UrbanStructure, Work,
 };

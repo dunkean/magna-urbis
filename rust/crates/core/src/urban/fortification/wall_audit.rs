@@ -11,6 +11,8 @@
 //! street list with role `request` (they connect, they are never reported).
 
 use super::gate_budget::{VILLAGE, gate_budget};
+use super::gates::{SILENT, record_at};
+use crate::urban::{GateKind, GateOrigin};
 use super::pockets::kept_by_nature;
 use crate::urban::{Layout, Point, Shape, Street, Surface};
 use serde::Serialize;
@@ -198,6 +200,10 @@ pub struct GateAudit {
     pub wall: String,
     pub gate: usize,
     pub at: At,
+    /// The gate's record (`Enclosure::gate_records`): id, origin and the reason it stands beyond the budget.
+    pub id: Option<u32>,
+    pub origin: Option<GateOrigin>,
+    pub reason: String,
     /// Gatehouse kind, `plain` without one.
     pub kind: String,
     pub class: GateClass,
@@ -244,8 +250,15 @@ pub struct GateBudget {
     pub wall: String,
     pub land_gates: usize,
     pub plain: usize,
-    /// `gate_budget` of the population and purpose; none for a village (a gate on each road).
+    /// `gate_budget` of the population, purpose and style; none for a village (a gate on each road).
     pub budget: Option<usize>,
+    /// Land gates the records call posterns, reach gates or user gates (allowed besides the budget), and
+    /// gates beyond the budget whose record gives a reason.
+    pub posterns: usize,
+    pub reach_or_user: usize,
+    pub excepted: usize,
+    /// Gate changes after the plan that no stage declared (`gates::SILENT`): opened, closed, moved.
+    pub silent: [usize; 3],
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -335,6 +348,12 @@ pub struct Counters {
     pub w4_plain: usize,
     /// Land gates over the budget, summed over the circuits that have one.
     pub w4_over: usize,
+    /// Land gates over the budget, posterns, reach and user gates aside, that no recorded reason explains.
+    pub w4_unrecorded: usize,
+    /// Gate changes after the plan that no stage declared: opened, closed, moved.
+    pub gates_silent_open: usize,
+    pub gates_silent_close: usize,
+    pub gates_silent_move: usize,
     pub w5_close_gates: usize,
     pub w6_pieces: usize,
     pub w6_over_150m: usize,
@@ -388,6 +407,10 @@ impl WallAudit {
             w4_land_gates: self.budgets.iter().map(|b| b.land_gates).sum(),
             w4_plain: self.budgets.iter().map(|b| b.plain).sum(),
             w4_over: self.budgets.iter().filter_map(|b| b.budget.map(|n| b.land_gates.saturating_sub(n))).sum(),
+            w4_unrecorded: self.budgets.iter().filter_map(|b| b.budget.map(|n| b.land_gates.saturating_sub(n + b.posterns + b.reach_or_user + b.excepted))).sum(),
+            gates_silent_open: self.budgets.iter().map(|b| b.silent[0]).sum(),
+            gates_silent_close: self.budgets.iter().map(|b| b.silent[1]).sum(),
+            gates_silent_move: self.budgets.iter().map(|b| b.silent[2]).sum(),
             w5_close_gates: self.close_gates.iter().filter(|c| !c.passage_end).count(),
             w6_pieces: self.pieces.len(),
             w6_over_150m: self.pieces.iter().filter(|p| p.length_m >= STUB).count(),
@@ -730,10 +753,15 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
         let moat = e.moat.as_ref();
         let water = |gi: usize| e.gatehouses.iter().any(|gh| gh.gate == gi && matches!(gh.kind.as_str(), "water" | "shore"));
         let passage_ends: Vec<Point> = e.gatehouses.iter().filter(|gh| matches!(gh.kind.as_str(), "water" | "shore")).flat_map(|gh| gh.passage).collect();
-        let mut budget = GateBudget { wall: e.edit_key.clone(), land_gates: 0, plain: 0, budget: (!(e.purpose.is_empty() && population < VILLAGE)).then(|| gate_budget(population, &e.purpose)) };
+        let silent = |change: &str| e.gate_records.iter().flat_map(|r| &r.history).filter(|h| h.change == change && h.reason == SILENT).count();
+        let mut budget = GateBudget {
+            wall: e.edit_key.clone(), land_gates: 0, plain: 0, budget: (!(e.purpose.is_empty() && population < VILLAGE)).then(|| gate_budget(population, &e.purpose, &e.style)),
+            posterns: 0, reach_or_user: 0, excepted: 0, silent: [silent("open"), silent("close"), silent("move")],
+        };
         for (gi, &q) in e.gates.iter().enumerate() {
             let house = e.gatehouses.iter().find(|gh| gh.gate == gi);
             let kind = house.map_or("plain", |gh| gh.kind.as_str()).to_string();
+            let record = record_at(e, q);
             let class = if water(gi) {
                 GateClass::Water
             } else if house.is_none() && passage_ends.iter().any(|&p| dist(p, q) < PASSAGE_END) {
@@ -742,7 +770,8 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
                 GateClass::Land
             };
             let mut rec = GateAudit {
-                wall: e.edit_key.clone(), gate: gi, at: at(q), kind, class, through: vec![], ends_inside: vec![], ends_outside: vec![], outside_m: 0.0,
+                wall: e.edit_key.clone(), gate: gi, at: at(q), id: record.map(|r| r.id), origin: record.map(|r| r.origin), reason: record.map_or(String::new(), |r| r.reason.clone()),
+                kind, class, through: vec![], ends_inside: vec![], ends_outside: vec![], outside_m: 0.0,
                 reaches_regional: false, reaches_other_gate: false, moat_in_front: false, moat_crossing: None, angle_deg: None, problems: vec![],
             };
             if class == GateClass::Water {
@@ -752,6 +781,12 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
             if class == GateClass::Land {
                 budget.land_gates += 1;
                 budget.plain += usize::from(house.is_none());
+                match record {
+                    Some(r) if r.kind == GateKind::Postern => budget.posterns += 1,
+                    Some(r) if matches!(r.origin, GateOrigin::Reach | GateOrigin::User) => budget.reach_or_user += 1,
+                    Some(r) if !r.reason.is_empty() => budget.excepted += 1,
+                    _ => {}
+                }
             }
             let ins = &wall.inside;
             // Streets through: a segment with its ends on either side of the ring, within THROUGH of the gate.

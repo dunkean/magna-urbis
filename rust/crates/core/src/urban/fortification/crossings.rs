@@ -613,7 +613,7 @@ use tol::GATE_REACH;
 /// A street that crosses a curtain within this distance (m) of a bridge deck is the way of that
 /// bridge into the town. A curtain stands on every bank, so the crossing is kept and
 /// `reconcile_gates` opens its gate: a bridge never leads to a blank wall.
-const BRIDGE_GATE: f64 = 30.0;
+pub(super) const BRIDGE_GATE: f64 = 30.0;
 /// Bridge gates stand at least this far (m) from each other and from the gates of the circuit: the
 /// street of a bridge nearer than that to a gate goes through that gate.
 pub(super) const BRIDGE_GATE_SPACING: f64 = 60.0;

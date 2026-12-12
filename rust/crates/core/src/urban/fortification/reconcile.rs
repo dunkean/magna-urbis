@@ -1,7 +1,8 @@
 //! Match gates to street crossings and guard new main gates.
 
 use crate::urban::{Enclosure, Gatehouse, Point, Shape, Street, Surface, geometry as g};
-use super::gate_budget::GATE_GAP;
+use crate::urban::GateOrigin;
+use super::crossings::{BRIDGE_GATE, BRIDGE_GATE_SPACING};
 use super::gate_works::gate_params;
 use super::geometry::{Cut, V, add, cross, dir, dist, dot, normals, quad, ribbon_half};
 use super::style::styled;
@@ -118,14 +119,15 @@ pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &C
     }
 }
 
-/// Invariant (a curtain is crossed by a street only at a gate): the gates
-/// are the real crossings of `streets` with the curtain, plus the water
-/// gates (their passage ends) and the ends of regional accesses (`crossings`: the real crossings of
-/// `streets`, `WallIndex::crossings`); a point where
-/// the curtain only touches a bank is no gate (it would cut the river wall). A gate no street crosses any more closes, a
-/// crossing without a gate opens a plain one. Returns the old gate index ->
-/// new index map (for the gatehouses).
-pub(super) fn reconcile_gates(e: &mut Enclosure, crossings: Vec<Point>, streets: &[Street], fixed: bool) -> Vec<Option<usize>> {
+/// The gate set is closed (docs/WALLS_ROADS_AUDIT.md §6.1): a gate stays while a street crosses the
+/// curtain at it (`crossings`: the real crossings of `streets`, `WallIndex::crossings`), it is a water
+/// gate or the end of its passage, or a regional road ends on it. A gate whose street now crosses
+/// within `gate_budget::STRAIGHT` m moves onto that crossing; a gate no street crosses any more
+/// closes. Both are recorded with the `stage`. No crossing opens a gate here, but the street of a bridge head
+/// (`crossings::BRIDGE_GATE`): a bridge never leads to a blank wall, so its crossing, kept by
+/// `close_crossings`, opens a plain gate recorded as a connection. Returns the old gate index -> new
+/// index map (for the gatehouses).
+pub(super) fn reconcile_gates(e: &mut Enclosure, crossings: Vec<Point>, streets: &[Street], fixed: bool, stage: &str) -> Vec<Option<usize>> {
     let water_ends: Vec<Point> = e
         .gatehouses
         .iter()
@@ -141,14 +143,23 @@ pub(super) fn reconcile_gates(e: &mut Enclosure, crossings: Vec<Point>, streets:
         .filter(|gh| matches!(gh.kind.as_str(), "water" | "shore"))
         .map(|gh| gh.gate)
         .collect();
-    for (i, &q) in e.gates.iter().enumerate() {
-        let access = streets.iter().filter(|s| matches!(s.role.as_str(), "regional" | "approach"))
+    for (i, q) in e.gates.clone().into_iter().enumerate() {
+        let access = streets.iter().filter(|s| s.role == "regional")
             .any(|s| s.path.first().into_iter().chain(s.path.last()).any(|&p|
                 dist(p,q)<s.widths.iter().copied().fold(0.0,f64::max)*0.5+2.0));
         if crossings.iter().any(|&c| dist(c, q) < tol::GATE_LINE) || referenced.contains(&i) || bank(q) || access {
             remap[i] = Some(gates.len());
             gates.push(q);
-        } else if std::env::var("URBAN_PROFILE").is_ok() {
+        } else if let Some(c) = crossings.iter().copied().filter(|&c| dist(c, q) < super::gate_budget::STRAIGHT
+            && e.gates.iter().chain(&gates).all(|&o| dist(o, c) >= tol::GATE_LINE)).min_by(|a, b| dist(*a, q).total_cmp(&dist(*b, q))) {
+            // Its street now crosses a few metres off: the gate moves onto that crossing with its stretch.
+            remap[i] = Some(gates.len());
+            gates.push(c);
+            super::gates::moved(e, q, c, stage, "moved onto its street crossing");
+        } else {
+            super::gates::closed(e, q, stage, "no street crosses the curtain at the gate");
+        }
+        if remap[i].is_none() && std::env::var("URBAN_PROFILE").is_ok() {
             let crossing = crossings.iter().map(|&c| dist(c, q)).fold(f64::INFINITY, f64::min);
             let near: Vec<String> = streets.iter().filter_map(|s| {
                 let d = s.path.windows(2).map(|w| crate::urban::geometry::distance(q, w[0], w[1]).0).fold(f64::INFINITY, f64::min);
@@ -157,11 +168,11 @@ pub(super) fn reconcile_gates(e: &mut Enclosure, crossings: Vec<Point>, streets:
             eprintln!("  gates: ({:.0},{:.0}) of {} closes, nearest crossing {crossing:.0} m; streets: {}", q.x, q.y, e.edit_key, near.join("; "));
         }
     }
-    // A crossing opens a plain gate only `GATE_GAP` m from every other gate: a street crossing nearer
-    // than that is cut at the wall (`close_crossings`) and led to the gate beside it.
+    let heads: Vec<Point> = streets.iter().filter(|s| s.role == "bridge").flat_map(|s| s.path.first().into_iter().chain(s.path.last()).copied()).collect();
     for c in crossings.into_iter().filter(|_| !fixed) {
-        if !gates.iter().any(|&q| dist(c, q) < GATE_GAP) {
+        if heads.iter().any(|&b| dist(b, c) < BRIDGE_GATE) && gates.iter().all(|&q| dist(c, q) >= BRIDGE_GATE_SPACING) {
             gates.push(c);
+            super::gates::opened(e, c, GateOrigin::Connect, stage, "bridge head: the street of a bridge crosses the curtain");
         }
     }
     e.gates = gates;

@@ -931,7 +931,7 @@ mod tests {
         let water: Vec<_> = (0..N * N).map(|i| u8::from(i % N > 61)).collect();
         let ground = surface(&height, &water);
         apply(&mut layout, &full(), ground);
-        super::super::fortification::drop_dead_gates(&mut layout);
+        super::super::fortification::drop_dead_gates(&mut layout, &[]);
         let e = &layout.enclosures[0];
         assert_eq!(e.path, path);
         let channels: Vec<_> = ways(&layout).iter().filter(|w| w.path.len() == 3).collect();

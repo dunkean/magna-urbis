@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use crate::urban::{Block, Enclosure, Layout, Point, Shape, Street, Surface, geometry as g, network};
+use crate::urban::{Block, Enclosure, GateOrigin, Layout, Point, Shape, Street, Surface, geometry as g, network};
 use super::crossings::{BRIDGE_GATE_SPACING, fixed_gates};
 use super::gate_budget::{self, GATE_GAP};
 use super::geometry::{Box2, cross, dir, dist, pt};
@@ -91,7 +91,9 @@ pub(in super::super) fn connect_pieces(layout: &mut Layout, roads: &[Street], su
                 carve(layout, &link.path, WIDTH);
             }
             if let Some((circuit, at)) = link.opens {
-                layout.enclosures[circuit].gates.push(at);
+                let e = &mut layout.enclosures[circuit];
+                e.gates.push(at);
+                super::gates::opened(e, at, GateOrigin::Connect, "connect_pieces", "a street piece off the network has no path and no standing gate in reach");
             }
             if std::env::var("URBAN_PROFILE").is_ok() {
                 eprintln!("  connect: {} m from ({:.0},{:.0}) to ({:.0},{:.0}){}", link.cost.round(), link.path[0].x, link.path[0].y, link.path[link.path.len() - 1].x, link.path[link.path.len() - 1].y,
@@ -238,7 +240,9 @@ pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>)
         let from = if last { s.path[s.path.len() - 1] } else { s.path[0] };
         if let Some((circuit, at)) = gate {
             carve(layout, &[vec![from], way.clone()].concat(), width);
-            layout.enclosures[circuit].gates.push(at);
+            let e = &mut layout.enclosures[circuit];
+            e.gates.push(at);
+            super::gates::opened(e, at, GateOrigin::Connect, "lead_to_gates", "a bridge ramp ends at the wall with no gate in reach");
         }
         let s = &mut layout.streets[i];
         let per_vertex = s.widths.len() == s.path.len();

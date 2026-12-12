@@ -3,7 +3,7 @@
 use super::street;
 use super::super::analysis::{Graph, dead_ends};
 use super::super::ends::square_ends;
-use super::super::junctions::clean;
+use super::super::junctions::{clean, cut_overshoots};
 use super::super::parallel::drop_narrow_doubles;
 use super::super::spatial::{Segment, candidates, crossings, distance, key};
 use crate::urban::Point;
@@ -301,4 +301,23 @@ fn a_lane_leaving_a_sliver_beside_a_street_is_removed() {
     let mut streets = pair(2.5);
     assert!(!drop_narrow_doubles(&mut streets, &[wall], 200.0));
     assert_eq!(streets.len(), 2);
+}
+
+#[test]
+fn overshoots_are_cut_back_to_their_junction() {
+    // A through street; a lane crossing it 2 m past the axis (a nub), one 8 m past (an overshoot), one 30 m past.
+    let base = || vec![
+        street(&[(0.0, 0.0), (20.0, 0.0), (40.0, 0.0), (60.0, 0.0), (100.0, 0.0)], "street"),
+        street(&[(20.0, 40.0), (20.0, 0.0), (20.0, -2.0)], "lane"),
+        street(&[(40.0, 40.0), (40.0, 0.0), (40.0, -8.0)], "lane"),
+        street(&[(60.0, 40.0), (60.0, 0.0), (60.0, -30.0)], "lane"),
+    ];
+    let end = |s: &[crate::urban::Street], x: f64| s.iter().find(|s| s.path[0].x == x).map(|s| s.path[s.path.len() - 1].y);
+    let mut tidy = base();
+    cut_overshoots(&mut tidy, &[], 0.0);
+    assert_eq!((end(&tidy, 20.0), end(&tidy, 40.0), end(&tidy, 60.0)), (Some(0.0), Some(0.0), Some(-30.0)));
+    // All the mess kept: the nub still goes, the overshoot stays.
+    let mut messy = base();
+    cut_overshoots(&mut messy, &[], 1.0);
+    assert_eq!((end(&messy, 20.0), end(&messy, 40.0)), (Some(0.0), Some(-8.0)));
 }

@@ -28,6 +28,7 @@ mod extension;
 mod faubourg;
 mod gate_budget;
 mod gate_works;
+mod gates;
 mod geometry;
 mod heights;
 mod moat;
@@ -88,8 +89,10 @@ pub(super) fn moat_bands(enclosures: &[crate::urban::Enclosure]) -> Vec<(crate::
         .collect()
 }
 
-/// `URBAN_PROFILE` trace of the gates of every circuit after a stage that may open or close some.
-pub(super) fn trace_gates(stage: &str, layout: &crate::urban::Layout) {
+/// After a stage that may open or close gates: the gate records follow it (`gates::track`), and
+/// with `URBAN_PROFILE` the gates of every circuit are traced.
+pub(super) fn trace_gates(stage: &str, layout: &mut crate::urban::Layout) {
+    gates::track(layout, stage);
     if std::env::var("URBAN_PROFILE").is_err() {
         return;
     }
@@ -104,6 +107,7 @@ pub(super) use connect::{connect_pieces, lead_to_gates, settle_ramps};
 pub(super) use dead_gates::drop_dead_gates;
 pub(super) use extension::{attach, dedupe_shared, drop_twins, inner_gates, lopsided, retained, shared_length, trim_shared};
 pub(super) use gate_budget::{Circuit, GATE_GAP, VILLAGE, decide_with_gates, old_gates, decide_reached, divert, reach_through};
+pub(super) use gates::{carried, plan_records};
 pub(super) use geometry::{ribbon_half, terrain};
 pub(super) use heights::{heights_castle, wrap_castle};
 pub(super) use moat_line::add_regional_spans;

@@ -145,6 +145,9 @@ pub(super) fn finish_streets(
     lap("fringe.narrow");
     warnings.extend(network::clean_options(streets, center, radius, true, &centers, cfg, surface));
     lap("fringe.clean");
+    let gates: Vec<Point> = enclosures.iter().flat_map(|e| e.gates.iter().copied()).collect();
+    network::cut_overshoots(streets, &gates, cfg.street_improvisation);
+    lap("fringe.overshoots");
     path_camp
 }
 
