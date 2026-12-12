@@ -94,20 +94,22 @@ it('shares the farm plan, enclosure gate and platform level across overhead and 
   expect(plan.poly.get('farm-platforms')?.polys).toEqual([platform]);
   expect(plan.lines.find(line => line.name === 'farm-banks')).toMatchObject({ kind: 'bank', lines: [enclosure] });
 
-  const natural = (x: number) => 10 + x / 10;
+  // A gentle slope (0.3 m across the yard): the platform holds; R-1 refuses a plinth over 1.5 m above the low side.
+  const natural = (x: number) => 10 + x / 100;
   const sources = city3dFarmSources([farm], [], natural);
   const tilted = city3dScene({ schema_version: '1', generator_version: 'silhouette', buildings: sources, refusals: [], open_spaces: [] }, { heightAt: natural, ground: { at: natural, cut: true } }).buildings;
   const earth = tilted.find(part => part.variant_id === 'platform')!;
   const top = earth.volumes[0].z_m + earth.volumes[0].wall_height_m;
   expect(earth.footprint[0].outer).toEqual(platform);
-  expect(top).toBeCloseTo(16.5);
+  expect(top).toBeCloseTo(11.7);
   const tower = tilted.find(part => part.variant_id === 'silo')!;
   expect(tower.footprint[0].outer).toEqual(silo);
   expect(tower.volumes[0].wall_height_m).toBeGreaterThan(8);
   expect([tower, tilted.find(part => part.variant_id === 'house')!].map(part => part.ground_z_m)).toEqual([top, top]);
   const banks = tilted.filter(part => part.variant_id === 'bank');
   expect(banks.length).toBeGreaterThan(0);
-  expect(banks.every(part => part.ground_z_m === top && part.volumes[0].wall_height_m < 1)).toBe(true);
+  // Enclosure runs straddle the platform edge: each stands on its own ground (R-1), low.
+  expect(banks.every(part => part.ground_z_m < top && part.volumes[0].wall_height_m < 1)).toBe(true);
   expect(
     banks
       .flatMap(part => part.footprint[0].outer)
@@ -320,7 +322,8 @@ describe('V2 city generation and display', () => {
       const v2 = resolveRustUrbanControls(settings('s1'), 'a', { culture, sprawl: 1, walls: 'auto', suburbs: 'auto', population: 3000 } as unknown as Options);
       // The culture preset uses the site culture.
       const style = applySettlementStyle('culture', normalizeLayoutConfig(defaultCityLayoutConfig()), culture);
-      const expectedLayout = normalizeLayoutConfig(style.layout);
+      // Towns of 1,500 and more vary their quarter infill (rustUrban.ts resolveRustUrbanControls).
+      const expectedLayout = normalizeLayoutConfig({ ...style.layout, programme: { ...style.layout.programme, quarterInfillVariation: 0.1 } as never });
       const expectedParcels = normalizeParcelConfig({ ...defaultParcelConfig(), culture });
       expect(v2.layout).toEqual(expectedLayout);
       expect(v2.layout.zoneDensity).toBe('phases');
@@ -336,7 +339,7 @@ describe('V2 city generation and display', () => {
     current.urban!.local = { a: { layout: { programme } as never } };
     const v2 = resolveRustUrbanControls(current, 'a', { culture: 'west', sprawl: 1, walls: 'auto', suburbs: 'auto', population: 3000 } as unknown as Options).layout;
     const style = applySettlementStyle('culture', normalizeLayoutConfig(defaultCityLayoutConfig()), 'west');
-    const expected = normalizeLayoutConfig({ ...style.layout, programme: { ...style.layout.programme, ...programme } as never });
+    const expected = normalizeLayoutConfig({ ...style.layout, programme: { ...style.layout.programme, quarterInfillVariation: 0.1, ...programme } as never });
     expect(v2.programme).toEqual(expected.programme);
     expect(v2.programme.counts).toEqual({ 'commerce.market': 64, 'defence.keep': 0, 'worship.parish': 4 });
     expect(v2.programme.countMode).toBe('force');
@@ -436,7 +439,7 @@ describe('V2 city generation and display', () => {
     const v2 = read('../../src/v2/display/worldVolumes.ts');
     expect(v2).toContain('const levelled = r.city.groundShaping && !r.underdark,');
     expect(v2).toContain('city3dBuildingsSteps(source, { heightAt, ground, terraces: r.city.terraces }');
-    expect(v2).toContain('heightAt = city3dWorldHeight(heights)');
+    expect(v2).toContain('heightAt = city3dWorldHeight(seating)');
     const heights = new TerrainHeights(new Float32Array(4).fill(10), 2, 512, -Infinity, 2);
     const heightAt = city3dWorldHeight(heights);
     expect(heightAt(0, 0)).toBeCloseTo(10);
