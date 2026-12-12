@@ -473,7 +473,7 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enc
 /// gate passages (`obey::seat_gate_streets`), other crossings of a curtain close (`close_crossings`),
 /// no street but a gate street stays in a moat band (`obey::obey_moats`). `stop_at_curtains` follows.
 pub(super) fn close_at_works(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], blocks: &[crate::urban::Block], main_too: bool, surface: Surface<'_>, config: Option<&crate::urban::LayoutConfig>) {
-    super::obey::seat_gate_streets(streets, walls, enclosures, surface);
+    super::obey::seat_gate_streets(streets, walls, enclosures, surface, config.map_or(0.0, |c| c.street_improvisation));
     close_crossings(streets, walls, enclosures, main_too, surface, config);
     super::obey::obey_moats(streets, walls, enclosures, blocks, surface);
 }

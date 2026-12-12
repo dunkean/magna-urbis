@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Fewer sharp V-shaped street folds: dead-end links and gate approaches no longer fold back on their own street, and small wall pieces split off a large enclosure are fitted to their own built area.
+
 - Bridges at walled towns land on a gate or a street that reaches one, small built quarters at the foot of the walls always keep a way to the rest of the town, and walled towns generate a little faster (the walls are fitted to the built area once instead of up to three times).
 
 - Walls and streets now agree: every gate has a street through it and a crossing over the moat, main roads no longer stop against a wall, and streets meet the gates at a believable angle.

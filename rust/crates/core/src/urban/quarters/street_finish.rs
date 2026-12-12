@@ -148,6 +148,8 @@ pub(super) fn finish_streets(
     let gates: Vec<Point> = enclosures.iter().flat_map(|e| e.gates.iter().copied()).collect();
     network::cut_overshoots(streets, &gates, cfg.street_improvisation);
     lap("fringe.overshoots");
+    network::open_street_vees(streets, surface, cfg.street_improvisation);
+    lap("fringe.vees");
     path_camp
 }
 

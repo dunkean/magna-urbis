@@ -1,6 +1,6 @@
 //! Street ends a curtain cut: each resolves to an end the town could have built with the wall standing.
 
-use crate::urban::{Block, Enclosure, Layout, Point, Shape, Street, Surface, WallNote, geometry as g};
+use crate::urban::{Block, Enclosure, Layout, Point, Shape, Street, Surface, WallNote, geometry as g, network};
 use super::connect::Ground;
 use super::gate_budget;
 use super::geometry::{dist, pt};
@@ -26,6 +26,8 @@ const IN_LINK: f64 = 25.0;
 const MAIN_END: f64 = 34.0;
 /// A street end this near (m) a road of the request runs on along it.
 const ON_ROAD: f64 = 0.6;
+/// A link that folds back leaves the street this far (m) back from its end at most.
+const LEAVE: f64 = 15.0;
 use tol::T_JOIN;
 
 /// Shapes a street end may serve, with their boxes: blocks and outer lean-tos.
@@ -89,6 +91,11 @@ fn exempt(s: &Street) -> bool {
 ///   curtain, its reserve, the blocks and the water; or
 /// - goes back to the last point that serves a block, else to its last junction, else whole.
 ///
+/// A link that would fold the street into a V (`network::runs_on`, a seeded share `improvisation` left as
+/// drawn) gives way to the next clear one; where every clear link folds, the nearest leaves the street
+/// before the apex (`network::leave_for`, `LEAVE` m back at most, the tail beyond goes), else it is laid
+/// as it is: the end stays joined.
+///
 /// A dead end that serves its lots stays as the curtain cut stopped it (`STOP_SHORT` short of the face).
 /// `walls` indexes `enclosures`.
 ///
@@ -99,7 +106,7 @@ fn exempt(s: &Street) -> bool {
 /// serves, no main road any more (a street of rank 2). An end on a road of the request is no loose
 /// end: the road runs on in the regional network. The ramp of a bridge is such a main road: its deck was
 /// judged first (`resolve_decks`), so what is left of it beside a wall is led on or closes like the others.
-pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>, main: Option<&[Street]>) -> Vec<(usize, WallNote)> {
+pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>, main: Option<&[Street]>, improvisation: f64) -> Vec<(usize, WallNote)> {
     struct Wall<'a> {
         near: Arc<Near>,
         half: f64,
@@ -140,8 +147,10 @@ pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosu
             })
     };
     let linkable: Vec<bool> = streets.iter().map(|s| !exempt(s) || s.role == "wall-lane").collect();
-    // Nearest clear point on another street within `reach` of `q` (its segments' feet and a point every metre).
-    let link = |i: usize, q: Point, reach: f64| -> Option<(usize, Point)> {
+    // Nearest clear point on another street within `reach` of the end `q` of `path` (its segments' feet
+    // and a point every metre): the nearest with no V at the end, else the nearest.
+    let link = |i: usize, path: &[Point], reach: f64| -> Option<(usize, Point)> {
+        let q = path[path.len() - 1];
         let mut options: Vec<(f64, usize, Point)> = vec![];
         for &Seg { street: j, a, b, .. } in grid.around(q, reach) {
             if j == i || !linkable[j] {
@@ -161,7 +170,9 @@ pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosu
         }
         options.sort_by(|a, b| a.0.total_cmp(&b.0));
         options.dedup_by(|a, b| a.1 == b.1 && dist(a.2, b.2) < 1e-6);
-        options.into_iter().take(48).find(|&(_, _, p)| clear(q, p)).map(|(_, j, p)| (j, p))
+        let mut clear_options = options.into_iter().take(48).filter(|&(_, _, p)| clear(q, p)).map(|(_, j, p)| (j, p)).peekable();
+        let nearest = clear_options.peek().copied();
+        clear_options.find(|&(_, p)| network::runs_on(path, p, improvisation)).or(nearest)
     };
     let mut joins: Vec<(usize, Point)> = vec![];
     let mut gone = vec![false; streets.len()];
@@ -215,7 +226,14 @@ pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosu
             } else {
                 None
             };
-            if let Some((j, t)) = touch.or_else(|| link(i, p, if inside { IN_LINK } else { OUT_LINK })) {
+            if let Some((j, t)) = touch.or_else(|| link(i, &path, if inside { IN_LINK } else { OUT_LINK })) {
+                if let Some((k, r)) = network::leave_for(&path, t, network::free_tail(&path, LEAVE, |q| meets(i, q)), improvisation, |r| clear(r, t)).filter(|&(k, _)| k + 1 < path.len()) {
+                    let w = widths[k];
+                    path.truncate(k + 1);
+                    widths.truncate(k + 1);
+                    path.push(r);
+                    widths.push(w);
+                }
                 path.push(t);
                 widths.push(half * 2.0);
                 joins.push((j, t));

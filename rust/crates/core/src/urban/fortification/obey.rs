@@ -3,7 +3,7 @@
 //! its gate (`seat_gate_streets`) and runs on beyond the ditch; every other street keeps out of the moat
 //! band (`obey_moats`).
 
-use crate::urban::{Block, Enclosure, Point, Shape, Street, Surface, geometry as g};
+use crate::urban::{Block, Enclosure, Point, Shape, Street, Surface, geometry as g, network};
 use super::gate_budget;
 use super::geometry::{Box2, add, dir, dist, normals, pt, ribbon_half};
 use super::wall_index::{Curtain, Near, WallIndex, tol};
@@ -121,12 +121,14 @@ fn gate_crossings(street: &Street, curtain: &[Point], near: &Near) -> Vec<GateCr
 /// gatehouse masses, or a few metres beside a gate point a rebuilt circuit kept) is moved onto the passage
 /// axis over its gate throat, the ends tapered back to its line. Over a ditch it crosses straight: a
 /// street that strays from the axis inside the band runs along the axis to beyond the outer lip and
-/// meets its old line again outside the works. Streets joined to the moved stretch follow it.
-pub(super) fn seat_gate_streets(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>) {
-    seat_gate_streets_with::<true>(streets, walls, enclosures, surface);
+/// meets its old line again outside the works. Streets joined to the moved stretch follow it. A V where
+/// the passage meets the old line is opened (`network::open_vees`; a seeded share `improvisation` stays
+/// as drawn).
+pub(super) fn seat_gate_streets(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>, improvisation: f64) {
+    seat_gate_streets_with::<true>(streets, walls, enclosures, surface, improvisation);
 }
 
-fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>) {
+fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>, improvisation: f64) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     for c in &walls.curtains {
         let e = &enclosures[c.enclosure];
@@ -247,11 +249,17 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &Wal
                 path.push(s.path[i]);
                 ws.push(widths[i]);
             }
+            let start = path.len();
             ws.extend(std::iter::repeat_n(width, mid.len()));
             path.extend(mid.iter().copied());
             for i in (0..s.path.len()).filter(|&i| cum[i] > hi + 1e-6) {
                 path.push(s.path[i]);
                 ws.push(widths[i]);
+            }
+            // The street keeps its ends; the streets joined to the stretch meet it where it now runs.
+            let ends = (path[0], path[path.len() - 1]);
+            if network::open_vees(&mut path, &mut ws, start, start + mid.len() - 1, improvisation, |p| p != ends.0 && p != ends.1) > 0 {
+                mid = path.clone();
             }
             if profile {
                 eprintln!("  seat: gate ({:.0},{:.0}) of {}: {} moved onto its passage{}", q.x, q.y, e.edit_key, s.role, if straighten { ", straight across the ditch" } else { "" });
@@ -754,8 +762,8 @@ mod tests {
         let mut direct = streets.clone();
         let before = serde_json::to_vec(&streets).unwrap();
         let walls = WallIndex::new(&enclosures, &[]);
-        seat_gate_streets_with::<false>(&mut direct, &walls, &enclosures, ground);
-        seat_gate_streets(&mut streets, &walls, &enclosures, ground);
+        seat_gate_streets_with::<false>(&mut direct, &walls, &enclosures, ground, 0.0);
+        seat_gate_streets(&mut streets, &walls, &enclosures, ground, 0.0);
         let replay = serde_json::to_vec(&streets).unwrap();
         assert_ne!(replay, before);
         assert_eq!(replay, serde_json::to_vec(&direct).unwrap());

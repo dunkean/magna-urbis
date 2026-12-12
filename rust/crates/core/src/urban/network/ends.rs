@@ -569,3 +569,228 @@ fn weld_round(streets: &mut [Street], surface: Surface<'_>) -> usize {
     }
     joins.len()
 }
+
+/// No V streets (S4): a street laid or redrawn turns by at most `VEE_TURN`°, measured as the audit does,
+/// over `VEE_ARM` m on each side. A sharper turn that folds the street back on itself (over `FOLD`°) is
+/// never laid; one between the two stays for a seeded share `improvisation` of them (`vee:x,y`), the
+/// share of the network left as drawn.
+const VEE_TURN: f64 = 110.0;
+const VEE_ARM: f64 = 5.0;
+const FOLD: f64 = 150.0;
+
+/// The turn (°) at `b` from `a` to `c`.
+fn turn(a: Point, b: Point, c: Point) -> f64 {
+    let (u, v) = ((b.x - a.x, b.y - a.y), (c.x - b.x, c.y - b.y));
+    if u.0.hypot(u.1) < EPS || v.0.hypot(v.1) < EPS {
+        return 0.0;
+    }
+    (u.0 * v.1 - u.1 * v.0).atan2(u.0 * v.0 + u.1 * v.1).abs().to_degrees()
+}
+
+/// A turn of `degrees` at `p` is a V to open: over `VEE_TURN`, and not one of the share `improvisation`
+/// left as drawn.
+fn vee(p: Point, degrees: f64, improvisation: f64) -> bool {
+    degrees > VEE_TURN && (degrees > FOLD || crate::rng::Rng::new(&format!("vee:{:.1},{:.1}", p.x, p.y)).float() >= improvisation)
+}
+
+/// The turn (°) at the last point of `path` of a way on to `to`.
+fn end_turn(path: &[Point], to: Point) -> f64 {
+    let Some(&p) = path.last() else { return 0.0 };
+    let mut back = p;
+    let mut left = VEE_ARM;
+    for &q in path.iter().rev().skip(1) {
+        let l = distance(back, q);
+        if l >= left {
+            back = lerp(back, q, left / l);
+            break;
+        }
+        left -= l;
+        back = q;
+    }
+    turn(back, p, to)
+}
+
+/// A way from the last point of `path` on to `to` forms no V (`VEE_TURN`), or is one of the share
+/// `improvisation` left as drawn.
+pub(in crate::urban) fn runs_on(path: &[Point], to: Point, improvisation: f64) -> bool {
+    !vee(path[path.len() - 1], end_turn(path, to), improvisation)
+}
+
+/// How far (m, `reach` at most) back from its last point `path` runs free: no point of it within that
+/// arc meets another street (`joined`, sampled every half metre). A tail cut there leaves no street.
+pub(in crate::urban) fn free_tail(path: &[Point], reach: f64, joined: impl Fn(Point) -> bool) -> f64 {
+    let mut back = 0.0;
+    for k in (0..path.len().saturating_sub(1)).rev() {
+        let (a, b) = (path[k], path[k + 1]);
+        let l = distance(a, b);
+        let steps = (l / 0.5).ceil().max(1.0) as usize;
+        for m in 1..=steps {
+            let d = back + l * m as f64 / steps as f64;
+            if d >= reach {
+                return reach;
+            }
+            if joined(lerp(b, a, m as f64 / steps as f64)) {
+                return (d - 0.5).max(0.0);
+            }
+        }
+        back += l;
+    }
+    reach.min(back)
+}
+
+/// Where a way from `path`, walked to its loose end, on to `to` leaves it with no V: its end when the way
+/// runs on from there (`runs_on`), else the first point back along the street, within `reach` m, from
+/// which it turns by at most `VEE_TURN`° (a T before the apex; the tail beyond goes). Each point is taken
+/// only where `clear` (the way from it). Returns the segment of `path` the point lies on and the point.
+pub(in crate::urban) fn leave_for(path: &[Point], to: Point, reach: f64, improvisation: f64, clear: impl Fn(Point) -> bool) -> Option<(usize, Point)> {
+    let n = path.len();
+    if n < 2 {
+        return None;
+    }
+    if runs_on(path, to, improvisation) {
+        return clear(path[n - 1]).then_some((n - 1, path[n - 1]));
+    }
+    let mut back = 0.0;
+    let mut walked: Vec<Point> = path.to_vec();
+    for k in (0..n - 1).rev() {
+        let (a, b) = (path[k], path[k + 1]);
+        let l = distance(a, b);
+        let steps = l.ceil().max(1.0) as usize;
+        for m in 1..=steps {
+            let d = back + l * m as f64 / steps as f64;
+            if d > reach {
+                return None;
+            }
+            let r = lerp(b, a, m as f64 / steps as f64);
+            walked.truncate(k + 1);
+            walked.push(r);
+            if end_turn(&walked, to) <= VEE_TURN && clear(r) {
+                return Some((k, r));
+            }
+        }
+        back += l;
+    }
+    None
+}
+
+/// A V is opened on a chord `CHAMFER` m from its vertex along both arms, longer by `CHAMFER_STEP` m up to
+/// `MAX_CHAMFER` m until neither end of the chord is a V, and `CHORD` of each side at most. A V that
+/// no chord opens, with a loose end within `FOLD_TAIL` m of it, folds that end back on the street: the
+/// tail goes.
+const CHAMFER: f64 = 6.0;
+const CHAMFER_STEP: f64 = 2.0;
+const MAX_CHAMFER: f64 = 24.0;
+const CHORD: f64 = 0.8;
+const FOLD_TAIL: f64 = 12.0;
+
+/// The point `d` m from vertex `k` of `path`, walked forward or back, and the segment it lies on (the
+/// lower vertex index); none past the end.
+fn walk(path: &[Point], k: usize, forward: bool, d: f64) -> Option<(usize, Point)> {
+    let (mut at, mut left, mut i) = (path[k], d, k);
+    loop {
+        let j = if forward { (i + 1 < path.len()).then_some(i + 1) } else { i.checked_sub(1) }?;
+        let l = distance(at, path[j]);
+        if l >= left {
+            return Some((i.min(j), lerp(at, path[j], left / l)));
+        }
+        left -= l;
+        at = path[j];
+        i = j;
+    }
+}
+
+/// The point `VEE_ARM` m from vertex `k` of `path`, walked forward or back (its end, on a shorter path).
+fn arm(path: &[Point], k: usize, forward: bool) -> Point {
+    walk(path, k, forward, VEE_ARM).map_or(if forward { path[path.len() - 1] } else { path[0] }, |w| w.1)
+}
+
+fn bent(path: &[Point], k: usize) -> f64 {
+    turn(arm(path, k, false), path[k], arm(path, k, true))
+}
+
+/// Opens the Vs (`vee`) of a street at its vertices `from..=last`, where `open` allows (the vertices it
+/// removes and the end it drops): on a chord across the V, a |_| in its place; else, at a fold short of a
+/// loose end, by dropping the tail. `widths` (one per vertex) follows. Returns how many it opened.
+pub(in crate::urban) fn open_vees(path: &mut Vec<Point>, widths: &mut Vec<f64>, from: usize, last: usize, improvisation: f64, open: impl Fn(Point) -> bool) -> usize {
+    let mut last = last;
+    let mut opened = 0;
+    let mut k = from.max(1);
+    while k <= last && k + 1 < path.len() {
+        let p = path[k];
+        if !vee(p, bent(path, k), improvisation) || !open(p) {
+            k += 1;
+            continue;
+        }
+        let back: f64 = path[..=k].windows(2).map(|w| distance(w[0], w[1])).sum();
+        let ahead: f64 = path[k..].windows(2).map(|w| distance(w[0], w[1])).sum();
+        let mut r = CHAMFER;
+        let mut cut: Option<(usize, usize, Vec<Point>)> = None;
+        while cut.is_none() && r <= MAX_CHAMFER && r <= CHORD * back.min(ahead) {
+            if let (Some((sa, a)), Some((sb, b))) = (walk(path, k, false, r), walk(path, k, true, r))
+                && (sa + 1..=sb).all(|v| open(path[v]))
+            {
+                let mut candidate: Vec<Point> = path[..=sa].to_vec();
+                candidate.extend([a, b]);
+                candidate.extend_from_slice(&path[sb + 1..]);
+                if bent(&candidate, sa + 1) <= VEE_TURN && bent(&candidate, sa + 2) <= VEE_TURN {
+                    cut = Some((sa, sb, candidate));
+                }
+            }
+            r += CHAMFER_STEP;
+        }
+        if let Some((sa, sb, candidate)) = cut {
+            let (wa, wb) = (widths[sa], widths[(sb + 1).min(widths.len() - 1)]);
+            widths.splice(sa + 1..=sb, [wa, wb]);
+            *path = candidate;
+            last = (last + 2 + sa).saturating_sub(sb);
+            opened += 1;
+            k = sa + 3;
+        } else if back <= FOLD_TAIL && back < ahead && open(path[0]) {
+            path.drain(..k);
+            widths.drain(..k);
+            last -= k;
+            opened += 1;
+            k = 1;
+        } else if ahead <= FOLD_TAIL && ahead < back && open(path[path.len() - 1]) {
+            path.truncate(k + 1);
+            widths.truncate(k + 1);
+            opened += 1;
+            break;
+        } else {
+            k += 1;
+        }
+    }
+    opened
+}
+
+/// Ground steeper than this (rise over run) keeps its Vs: hairpins climb it.
+const STEEP: f64 = 0.10;
+/// Another street within this distance (m) of a vertex makes it a junction, not a V.
+const AT_JUNCTION: f64 = 3.0;
+
+/// Invariant (no V streets, S4), on the network the blocks are cut from: a street that folds into a V on
+/// gentle ground, away from any junction, is opened (`open_vees`); a seeded share `improvisation` stays
+/// as drawn. Protected roads, crossings and wall-lanes keep their line. Returns how many it opened.
+pub(in crate::urban) fn open_street_vees(streets: &mut [Street], surface: Surface<'_>, improvisation: f64) -> usize {
+    let fixed = |s: &Street| protected(s) || CROSSINGS.contains(&s.role.as_str()) || s.role == "wall-lane" || s.path.len() < 3;
+    let gentle = |p: Point| {
+        let h = |dx: f64, dy: f64| surface.height_at(Point { x: p.x + dx, y: p.y + dy });
+        (h(2.0, 0.0) - h(-2.0, 0.0)).hypot(h(0.0, 2.0) - h(0.0, -2.0)) / 4.0 < STEEP
+    };
+    let mut opened = 0;
+    for i in 0..streets.len() {
+        if fixed(&streets[i]) {
+            continue;
+        }
+        let (mut path, mut widths) = (streets[i].path.clone(), streets[i].widths.clone());
+        widths.resize(path.len(), widths.last().copied().unwrap_or(4.0));
+        let alone = |p: Point| streets.iter().enumerate().all(|(j, o)| j == i || o.path.windows(2).all(|w| crate::urban::geometry::distance(p, w[0], w[1]).0 >= AT_JUNCTION));
+        let last = path.len() - 2;
+        let n = open_vees(&mut path, &mut widths, 1, last, improvisation, |p| gentle(p) && alone(p));
+        if n > 0 {
+            (streets[i].path, streets[i].widths) = (path, widths);
+            opened += n;
+        }
+    }
+    opened
+}

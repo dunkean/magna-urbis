@@ -163,6 +163,8 @@ fn new_gate(layout: &Layout, walls: &WallIndex, ground: &Ground<'_>, p: Point, m
 /// stands within `AT_GATE` m (the wall ends of the audit, W9).
 const AT_WALL: f64 = 33.0;
 const AT_GATE: f64 = 12.0;
+/// The way to a gate leaves a main road this far (m) back from its end at most.
+const LEAVE: f64 = 25.0;
 
 /// Invariant (a main road does not end at a wall): a loose end of a main road (rank 0–1, a regional
 /// road, an approach, an outbound road) beside a curtain, away from its gates, runs on to the mouth
@@ -170,14 +172,17 @@ const AT_GATE: f64 = 12.0;
 /// over ground a link may take (`Ground::clear`). Where none stands in reach, the ramp of a bridge
 /// (`ramps`) crosses the curtain to the nearest street behind it through a gate of its own, as a
 /// bridge head does (`crossings::BRIDGE_GATE_SPACING`, `new_gate`); any other end stays
-/// (`cut_ends::resolve_ends` then judges it as a dead end).
+/// (`cut_ends::resolve_ends` then judges it as a dead end). The way to a mouth behind the end leaves the
+/// road before it, with no V (`network::leave_for`, `LEAVE` m back at most).
 pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>) {
     if !layout.enclosures.iter().any(walled) {
         return;
     }
+    let improvisation = layout.config.as_ref().map_or(0.0, |c| c.street_improvisation);
     let tied = ramps(&layout.streets);
-    // (street, at its last point, the way on, the gate it opens).
-    let mut ways: Vec<(usize, bool, Vec<Point>, Option<(usize, Point)>)> = vec![];
+    // (street, at its last point, where the way leaves it (segment walked to that end, point), the way
+    // on, the gate it opens).
+    let mut ways: Vec<(usize, bool, Option<(usize, Point)>, Vec<Point>, Option<(usize, Point)>)> = vec![];
     {
         let walls = WallIndex::new(&layout.enclosures, &layout.streets);
         let grid = StreetGrid::new(&layout.streets);
@@ -193,8 +198,9 @@ pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>)
                 if grid.at(p).iter().any(|sg| sg.street != i && g::distance(p, sg.a, sg.b).0 < tol::VERTEX_JOIN) {
                     continue;
                 }
+                let walked: Vec<Point> = if last { s.path.clone() } else { s.path.iter().rev().copied().collect() };
                 let mut stopped = false;
-                let mut best: Option<(f64, Point)> = None;
+                let mut best: Option<(f64, Point, (usize, Point))> = None;
                 for c in &walls.curtains {
                     let e = &layout.enclosures[c.enclosure];
                     let at_gate = e.gates.iter().any(|&q| dist(q, p) < AT_GATE) || e.gatehouses.iter().any(|gh| g::distance(p, gh.passage[0], gh.passage[1]).0 < AT_GATE);
@@ -209,14 +215,23 @@ pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>)
                             continue;
                         }
                         let mouth = house.and_then(|gh| gh.passage.into_iter().find(|&m| c.contains(m) == inside)).unwrap_or(q);
-                        let d = dist(p, mouth);
-                        if d > 1.0 && best.is_none_or(|b| d < b.0) && ground.clear(p, mouth, Some(c.enclosure), false) {
-                            best = Some((d, mouth));
+                        if dist(p, mouth) <= 1.0 {
+                            continue;
+                        }
+                        // A tail that passed the gate is led back to it as before (its gate is judged on it).
+                        let Some(leave) = network::leave_for(&walked, mouth, network::free_tail(&walked, LEAVE, |q| grid.around(q, tol::VERTEX_JOIN).any(|sg| sg.street != i && g::distance(q, sg.a, sg.b).0 < tol::VERTEX_JOIN)), improvisation, |r| c.contains(r) == inside && ground.clear(r, mouth, Some(c.enclosure), false))
+                            .or_else(|| ground.clear(p, mouth, Some(c.enclosure), false).then_some((walked.len() - 1, p)))
+                        else {
+                            continue;
+                        };
+                        let d = dist(leave.1, mouth);
+                        if best.is_none_or(|b| d < b.0) {
+                            best = Some((d, mouth, leave));
                         }
                     }
                 }
                 let way = match best {
-                    Some((_, mouth)) => Some((vec![mouth], None)),
+                    Some((_, mouth, leave)) => Some((Some(leave), vec![mouth], None)),
                     None if stopped && tied[i] => {
                         let mut feet: Vec<(f64, Point)> = grid
                             .around(p, GATE_REACH)
@@ -226,24 +241,24 @@ pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>)
                             .map(|d| (d.0, d.2))
                             .collect();
                         feet.sort_by(|a, b| a.0.total_cmp(&b.0));
-                        feet.iter().find_map(|&(_, m)| new_gate(layout, &walls, &ground, p, m, BRIDGE_GATE_SPACING, &opened).map(|gate| (vec![gate.1, m], Some(gate))))
+                        feet.iter().find_map(|&(_, m)| new_gate(layout, &walls, &ground, p, m, BRIDGE_GATE_SPACING, &opened).map(|gate| (None, vec![gate.1, m], Some(gate))))
                     }
                     None => None,
                 };
-                if let Some((way, gate)) = way {
+                if let Some((leave, way, gate)) = way {
                     if std::env::var("URBAN_PROFILE").is_ok() {
                         eprintln!("  connect: {} end at ({:.0},{:.0}) led to ({:.0},{:.0}){}", s.role, p.x, p.y, way[way.len() - 1].x, way[way.len() - 1].y, if gate.is_some() { ", new gate" } else { "" });
                     }
                     opened.extend(gate);
-                    ways.push((i, last, way, gate));
+                    ways.push((i, last, leave, way, gate));
                 }
             }
         }
     }
-    for (i, last, way, gate) in ways {
+    for (i, last, leave, way, gate) in ways {
         let s = &layout.streets[i];
         let width = if last { s.widths.last() } else { s.widths.first() }.copied().unwrap_or(WIDTH);
-        let from = if last { s.path[s.path.len() - 1] } else { s.path[0] };
+        let from = leave.map_or(if last { s.path[s.path.len() - 1] } else { s.path[0] }, |l| l.1);
         if let Some((circuit, at)) = gate {
             carve(layout, &[vec![from], way.clone()].concat(), width);
             let e = &mut layout.enclosures[circuit];
@@ -252,6 +267,24 @@ pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>)
         }
         let s = &mut layout.streets[i];
         let per_vertex = s.widths.len() == s.path.len();
+        // The tail beyond the point the way leaves from goes.
+        if let Some((k, r)) = leave.filter(|&(k, _)| k + 1 < s.path.len()) {
+            let n = s.path.len();
+            if last {
+                s.path.truncate(k + 1);
+                s.path.push(r);
+            } else {
+                s.path.drain(..n - 1 - k);
+                s.path.insert(0, r);
+            }
+            if per_vertex {
+                if last {
+                    s.widths.truncate(k + 2);
+                } else {
+                    s.widths.drain(..n - 2 - k);
+                }
+            }
+        }
         for p in way {
             if last {
                 s.path.push(p);

@@ -426,6 +426,14 @@ pub(super) fn may_hold_void(old: &Shape, held: &[&Shape], floor: f64) -> bool {
     false
 }
 
+/// Rounds of `fit_to_built`: a piece cut from a big circuit is judged again at its own scale.
+const FIT_ROUNDS: usize = 3;
+
+/// The scale a refitted circuit was judged at, the empty pieces under that floor (box, area: only
+/// they can hold an empty piece of a smaller floor), and the works of the circuit it was cut from.
+#[derive(Clone)]
+struct Judged { floor: f64, voids: Vec<((f64, f64, f64, f64), f64)>, style: String, width: f64 }
+
 /// A town circuit holds its town: dry land more than `VOID_MARGIN` from any
 /// built lot, place or programme reservation (open spaces included) is
 /// empty; empty pieces of at least `max(share × circuit, VOID_MIN)` are
@@ -434,6 +442,11 @@ pub(super) fn may_hold_void(old: &Shape, held: &[&Shape], floor: f64) -> bool {
 /// houses of such a strip stand outside the wall. Water is never empty land,
 /// so a circuit keeps its river crossings. The refitted circuit carries no
 /// works yet: `fortification::settle` builds it.
+///
+/// Each circuit holds its town at its own scale: a refitted piece whose own
+/// floor is smaller than the floor of the circuit it was cut from (a walled
+/// quarter cut from a circuit ten times its size) is judged again with its
+/// floor, up to `FIT_ROUNDS` times. A circuit that kept its trace is final.
 ///
 /// With `built_lots` (the allocation probe of the trim), an ordinary block
 /// counts by its built lots only, each by its strip along the streets when it
@@ -460,106 +473,128 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
         .map(|(_, b)| &b.shape)
         .chain(built_lots.unwrap_or_default().iter().filter(|lot| g::area(lot) < BIG_BLOCK))
         .map(|s| (s, g::bbox(s))).collect();
-    let open: Vec<bool> = layout.enclosures.iter().map(|e| e.purpose.is_empty() && e.path.len() >= 4 && {
-        let old = g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] });
-        let (x0, y0, x1, y1) = g::bbox(&old);
-        let held: Vec<&Shape> = whole.iter().filter(|(_, b)| b.0 <= x1 && b.2 >= x0 && b.1 <= y1 && b.3 >= y0).map(|(s, _)| *s).collect();
-        may_hold_void(&old, &held, (share * g::area(&old)).max(VOID_MIN))
-    }).collect();
-    drop(whole);
-    laps.lap("void_bound");
-    if !open.contains(&true) { return; }
-    let reach = street_reach(layout);
-    laps.lap("street_reach");
-    // Per-block and per-lot clips are independent: in parallel, flattened in input order.
-    let occupied: Vec<(Shape, (f64, f64, f64, f64))> = super::super::par::map(&kept, |_, &(held, b)|
-            if b.kind != "block" || held { vec![b.shape.clone()] }
-            else if built_lots.is_some() { vec![] }
-            else { built_part(&b.shape, &reach) })
-        .into_iter().flatten()
-        .chain(super::super::par::map(built_lots.unwrap_or_default(), |_, lot| built_part(lot, &reach)).into_iter().flatten())
-        .map(|s| { let bb = g::bbox(&s); (s, bb) }).collect();
     let safe = |site: &'static str, inputs: &dyn Fn() -> Vec<Shape>, f: &dyn Fn() -> MultiPolygon<f64>| super::curtains::kernel(site, inputs, f);
     let mp = |v: &[Shape]| MultiPolygon(v.iter().map(g::polygon).collect());
-    let mut result = Vec::with_capacity(layout.enclosures.len());
+    let mut occupied: Option<Vec<(Shape, (f64, f64, f64, f64))>> = None;
+    // None: not judged yet; a circuit that kept its trace is judged at floor 0 (final).
+    let mut judged: Vec<Option<Judged>> = vec![None; layout.enclosures.len()];
     let mut refitted = false;
-    // A refitted front obeys the rule of the first trace (dry land, wall walk, harbour side); the
-    // water gates of the circuit keep their place.
-    let harbour = harbour_fronts(layout);
-    // A refitted front goes round no strip narrower than an inlet, harbours and castles excepted.
-    let barred: Vec<Shape> = harbour.iter().cloned().chain(layout.enclosures.iter().filter(|e| !e.purpose.is_empty() && e.path.len() >= 4).map(super::curtains::closed_shape)).collect();
-    laps.lap("occupied");
-    for (e, open) in std::mem::take(&mut layout.enclosures).into_iter().zip(open) {
-        if !open { result.push(e); continue; }
-        let old = g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] });
-        let (area, (x0, y0, x1, y1)) = (g::area(&old), g::bbox(&old));
-        let rules = fortification::Credibility::of(&e.style, &layout.culture);
-        let near: Vec<Shape> = occupied.iter().filter(|(_, b)| b.0 <= x1 && b.2 >= x0 && b.1 <= y1 && b.3 >= y0)
-            .map(|(s, _)| s.clone()).collect();
-        laps.lap("near");
-        let Some(reach) = buffered(&near, VOID_MARGIN) else { result.push(e); continue; };
-        laps.lap("buffer");
-        let dry = mp(&g::dry_clip(&surface, &old));
-        laps.lap("dry_clip");
-        let Some(empty) = safe("fit.empty", &|| g::shapes(dry.clone()).into_iter().chain(g::shapes(reach.clone())).collect::<Vec<_>>(), &|| dry.difference(&reach)) else { result.push(e); continue; };
-        laps.lap("difference");
-        let floor = (share * area).max(VOID_MIN);
-        let big = MultiPolygon(g::shapes(empty).iter().filter(|s| g::area(s) >= floor).map(g::polygon).collect());
-        if big.0.is_empty() { result.push(e); continue; }
-        // A circuit round no built land at all is not raised.
-        if near.iter().all(|s| g::intersection(s, &old).is_empty()) { continue; }
-        let town = g::polygon(&old);
-        // The first cut whose curtain holds built land and does not grow.
-        let mut fitted: Option<Vec<Vec<Point>>> = None;
-        for arm in ARMS {
-            let Some(given) = safe("fit.voids_with_arms", &|| std::iter::once(old.clone()).chain(g::shapes(big.clone())).collect::<Vec<_>>(), &|| voids_with_arms(&town, &big, arm)) else { continue };
-            // The new front runs in straight stretches (10 m tolerance, within the margin).
-            let void: Vec<Shape> = g::shapes(given).into_iter().filter(|s| g::area(s) >= floor)
-                .map(|s| { let mut r = g::simplify(&closed(&s.outer), 10.0, |_| false); r.pop(); g::normalized(Shape { outer: r, holes: vec![] }) })
-                .filter(|s| s.outer.len() >= 3 && g::simple(s)).collect();
-            if void.is_empty() { continue; }
-            let Some(kept) = safe("fit.kept", &|| std::iter::once(old.clone()).chain(void.iter().cloned()).collect::<Vec<_>>(), &|| town.difference(&mp(&void))) else { continue };
-            let mut refit = vec![];
-            for piece in g::shapes(kept) {
-                if g::area(&piece) < floor || !near.iter().any(|s| g::contains(&piece, g::interior_point(s))) { continue; }
-                let piece = without_fingers(piece);
-                // The kept curtain stays where it was; only the cut is new.
-                // Out-and-back runs (the old trace along a bank, a sliver left
-                // between the straightened front and the old trace) are dropped here.
-                let mut ring = g::simplify(&closed(&g::unneedled(&g::cleaned(&piece).outer, SLIVER)), 1.0, |_| false);
-                ring.pop();
-                let plain = g::normalized(Shape { outer: g::unneedled(&ring, SLIVER), holes: vec![] });
-                let trace = if g::simple(&plain) { plain } else { fortification::curtain_trace(&Shape { outer: piece.outer, holes: vec![] }) };
-                if trace.outer.len() < 3 || !g::simple(&trace) { refit.clear(); break; }
-                // The refitted front stays credible at its style's regularity (docs/WALLS_ROADS_PLAN.md §3b):
-                // no deep or pinched bay, thin lobe, sharp re-entrant corner or zigzag an architect would not build.
-                let trace = fortification::credible(&trace, surface, rules);
-                refit.push(closed(&fortification::over_inlets(&trace, &barred, surface).outer));
+    for _ in 0..FIT_ROUNDS {
+        let open: Vec<bool> = layout.enclosures.iter().zip(&judged).map(|(e, judged)| e.purpose.is_empty() && e.path.len() >= 4 && {
+            let old = g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] });
+            let floor = (share * g::area(&old)).max(VOID_MIN);
+            let (x0, y0, x1, y1) = g::bbox(&old);
+            judged.as_ref().is_none_or(|j| floor < j.floor && j.voids.iter().any(|&(b, a)| a >= floor && g::boxes_meet(b, (x0, y0, x1, y1)))) && {
+                let held: Vec<&Shape> = whole.iter().filter(|(_, b)| b.0 <= x1 && b.2 >= x0 && b.1 <= y1 && b.3 >= y0).map(|(s, _)| *s).collect();
+                may_hold_void(&old, &held, floor)
             }
-            // Hardly any land given back once its strips are walled in: the curtain stays.
-            let held: f64 = refit.iter().map(|p| g::area(&Shape { outer: p.clone(), holes: vec![] })).sum();
-            if held > area - 0.5 * floor { continue; }
-            // A curtain that gives land back never grows: tracing round thin arms of houses
-            // would raise a longer, tentacled wall (review 04/11, giant-hold 10k).
-            if refit.is_empty() || refit.iter().map(|p| length(p)).sum::<f64>() > MAX_REFIT_GROWTH * length(&e.path) { continue; }
-            fitted = Some(refit);
-            break;
+        }).collect();
+        laps.lap("void_bound");
+        if !open.contains(&true) { break; }
+        let occupied = occupied.get_or_insert_with(|| {
+            let reach = street_reach(layout);
+            laps.lap("street_reach");
+            // Per-block and per-lot clips are independent: in parallel, flattened in input order.
+            super::super::par::map(&kept, |_, &(held, b)|
+                    if b.kind != "block" || held { vec![b.shape.clone()] }
+                    else if built_lots.is_some() { vec![] }
+                    else { built_part(&b.shape, &reach) })
+                .into_iter().flatten()
+                .chain(super::super::par::map(built_lots.unwrap_or_default(), |_, lot| built_part(lot, &reach)).into_iter().flatten())
+                .map(|s| { let bb = g::bbox(&s); (s, bb) }).collect()
+        });
+        let mut result = Vec::with_capacity(layout.enclosures.len());
+        let mut next: Vec<Option<Judged>> = Vec::with_capacity(layout.enclosures.len());
+        let last = Judged { floor: 0.0, voids: vec![], style: String::new(), width: 0.0 };
+        // A refitted front obeys the rule of the first trace (dry land, wall walk, harbour side); the
+        // water gates of the circuit keep their place.
+        let harbour = harbour_fronts(layout);
+        // A refitted front goes round no strip narrower than an inlet, harbours and castles excepted.
+        let barred: Vec<Shape> = harbour.iter().cloned().chain(layout.enclosures.iter().filter(|e| !e.purpose.is_empty() && e.path.len() >= 4).map(super::curtains::closed_shape)).collect();
+        laps.lap("occupied");
+        for ((e, open), judged) in std::mem::take(&mut layout.enclosures).into_iter().zip(open).zip(std::mem::take(&mut judged)) {
+            // A circuit not judged this round keeps its trace and its scale.
+            let keep = |e: Enclosure, result: &mut Vec<Enclosure>, next: &mut Vec<Option<Judged>>| {
+                next.push(Some(if open { last.clone() } else { judged.clone().unwrap_or_else(|| last.clone()) }));
+                result.push(e);
+            };
+            if !open { keep(e, &mut result, &mut next); continue; }
+            // A piece of a refitted circuit is judged with the works of the circuit it was cut from.
+            let (style, width) = judged.as_ref().map_or((e.style.clone(), e.curtain_width_m), |j| (j.style.clone(), j.width));
+            let old = g::normalized(Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] });
+            let (area, (x0, y0, x1, y1)) = (g::area(&old), g::bbox(&old));
+            let rules = fortification::Credibility::of(&style, &layout.culture);
+            let near: Vec<Shape> = occupied.iter().filter(|(_, b)| b.0 <= x1 && b.2 >= x0 && b.1 <= y1 && b.3 >= y0)
+                .map(|(s, _)| s.clone()).collect();
+            laps.lap("near");
+            let Some(reach) = buffered(&near, VOID_MARGIN) else { keep(e, &mut result, &mut next); continue; };
+            laps.lap("buffer");
+            let dry = mp(&g::dry_clip(&surface, &old));
+            laps.lap("dry_clip");
+            let Some(empty) = safe("fit.empty", &|| g::shapes(dry.clone()).into_iter().chain(g::shapes(reach.clone())).collect::<Vec<_>>(), &|| dry.difference(&reach)) else { keep(e, &mut result, &mut next); continue; };
+            laps.lap("difference");
+            let floor = (share * area).max(VOID_MIN);
+            let pieces: Vec<(Shape, f64)> = g::shapes(empty).into_iter().map(|s| { let a = g::area(&s); (s, a) }).collect();
+            let big = MultiPolygon(pieces.iter().filter(|(_, a)| *a >= floor).map(|(s, _)| g::polygon(s)).collect());
+            let voids: Vec<_> = pieces.iter().filter(|(_, a)| (VOID_MIN..floor).contains(a)).map(|(s, a)| (g::bbox(s), *a)).collect();
+            if big.0.is_empty() { keep(e, &mut result, &mut next); continue; }
+            // A circuit round no built land at all is not raised.
+            if near.iter().all(|s| g::intersection(s, &old).is_empty()) { continue; }
+            let town = g::polygon(&old);
+            // The first cut whose curtain holds built land and does not grow.
+            let mut fitted: Option<Vec<Vec<Point>>> = None;
+            for arm in ARMS {
+                let Some(given) = safe("fit.voids_with_arms", &|| std::iter::once(old.clone()).chain(g::shapes(big.clone())).collect::<Vec<_>>(), &|| voids_with_arms(&town, &big, arm)) else { continue };
+                // The new front runs in straight stretches (10 m tolerance, within the margin).
+                let void: Vec<Shape> = g::shapes(given).into_iter().filter(|s| g::area(s) >= floor)
+                    .map(|s| { let mut r = g::simplify(&closed(&s.outer), 10.0, |_| false); r.pop(); g::normalized(Shape { outer: r, holes: vec![] }) })
+                    .filter(|s| s.outer.len() >= 3 && g::simple(s)).collect();
+                if void.is_empty() { continue; }
+                let Some(kept) = safe("fit.kept", &|| std::iter::once(old.clone()).chain(void.iter().cloned()).collect::<Vec<_>>(), &|| town.difference(&mp(&void))) else { continue };
+                let mut refit = vec![];
+                for piece in g::shapes(kept) {
+                    if g::area(&piece) < floor || !near.iter().any(|s| g::contains(&piece, g::interior_point(s))) { continue; }
+                    let piece = without_fingers(piece);
+                    // The kept curtain stays where it was; only the cut is new.
+                    // Out-and-back runs (the old trace along a bank, a sliver left
+                    // between the straightened front and the old trace) are dropped here.
+                    let mut ring = g::simplify(&closed(&g::unneedled(&g::cleaned(&piece).outer, SLIVER)), 1.0, |_| false);
+                    ring.pop();
+                    let plain = g::normalized(Shape { outer: g::unneedled(&ring, SLIVER), holes: vec![] });
+                    let trace = if g::simple(&plain) { plain } else { fortification::curtain_trace(&Shape { outer: piece.outer, holes: vec![] }) };
+                    if trace.outer.len() < 3 || !g::simple(&trace) { refit.clear(); break; }
+                    // The refitted front stays credible at its style's regularity (docs/WALLS_ROADS_PLAN.md §3b):
+                    // no deep or pinched bay, thin lobe, sharp re-entrant corner or zigzag an architect would not build.
+                    let trace = fortification::credible(&trace, surface, rules);
+                    refit.push(closed(&fortification::over_inlets(&trace, &barred, surface).outer));
+                }
+                // Hardly any land given back once its strips are walled in: the curtain stays.
+                let held: f64 = refit.iter().map(|p| g::area(&Shape { outer: p.clone(), holes: vec![] })).sum();
+                if held > area - 0.5 * floor { continue; }
+                // A curtain that gives land back never grows: tracing round thin arms of houses
+                // would raise a longer, tentacled wall (review 04/11, giant-hold 10k).
+                if refit.is_empty() || refit.iter().map(|p| length(p)).sum::<f64>() > MAX_REFIT_GROWTH * length(&e.path) { continue; }
+                fitted = Some(refit);
+                break;
+            }
+            laps.lap("refit");
+            let Some(refit) = fitted else { keep(e, &mut result, &mut next); continue; };
+            refitted = true;
+            let rings: Vec<Shape> = refit.into_iter().map(|path| Shape { outer: path[..path.len() - 1].to_vec(), holes: vec![] }).collect();
+            let rings = fortification::kept_fronts(rings, &near, &harbour, surface, width - fortification::ribbon_half(&e.kind));
+            let single = rings.len() == 1;
+            for ring in rings {
+                // The revised curtain stays credible once it obeys the water rule too (the repairs keep to
+                // dry, standing ground, so the water rule still holds).
+                let path = closed(&fortification::credible(&ring, surface, rules).outer);
+                let (gates, gate_records) = fortification::carried(&e, &path, "revise_walls");
+                result.push(Enclosure { edit_key: if single { e.edit_key.clone() } else { String::new() }, gates, gate_records, path, kind: e.kind.clone(), ..Default::default() });
+                next.push(Some(Judged { floor, voids: voids.clone(), style: style.clone(), width }));
+            }
         }
-        laps.lap("refit");
-        let Some(refit) = fitted else { result.push(e); continue; };
-        refitted = true;
-        let rings: Vec<Shape> = refit.into_iter().map(|path| Shape { outer: path[..path.len() - 1].to_vec(), holes: vec![] }).collect();
-        let rings = fortification::kept_fronts(rings, &near, &harbour, surface, e.curtain_width_m - fortification::ribbon_half(&e.kind));
-        let single = rings.len() == 1;
-        for ring in rings {
-            // The revised curtain stays credible once it obeys the water rule too (the repairs keep to
-            // dry, standing ground, so the water rule still holds).
-            let path = closed(&fortification::credible(&ring, surface, rules).outer);
-            let (gates, gate_records) = fortification::carried(&e, &path, "revise_walls");
-            result.push(Enclosure { edit_key: if single { e.edit_key.clone() } else { String::new() }, gates, gate_records, path, kind: e.kind.clone(), ..Default::default() });
-        }
+        layout.enclosures = result;
+        judged = next;
     }
-    layout.enclosures = result;
     if !refitted { return; }
     fortification::drop_twins(&mut layout.enclosures);
     // The wall walk of a curtain that was drawn back is an ordinary lane where

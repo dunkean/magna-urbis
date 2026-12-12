@@ -371,8 +371,9 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
     }
     let mut settled: Vec<Point> = vec![];
     if stage == Stage::Final {
+        let improvisation = layout.config.as_ref().map_or(0.0, |c| c.street_improvisation);
         // The ends the walls left, on the final blocks; the pieces and the ramps they leave.
-        notes.extend(cut_ends::resolve_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface, Some(roads)));
+        notes.extend(cut_ends::resolve_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface, Some(roads), improvisation));
         let laid = layout.streets.len();
         connect::connect_pieces(layout, roads, surface, false);
         // Step 6 on the final ends: a deck whose landing they cut off is led on or goes, and its ramps
@@ -382,7 +383,7 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         // A ramp that went leaves the end of the street it met, and that end the landing of a deck.
         if layout.streets.len() != laid {
             notes.retain(|n| n.1.rule != "W9");
-            notes.extend(cut_ends::resolve_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface, Some(roads)));
+            notes.extend(cut_ends::resolve_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface, Some(roads), improvisation));
             decks = cut_ends::resolve_decks(layout, &walls, roads, surface);
             connect::settle_ramps(layout);
         }

@@ -2,7 +2,7 @@
 
 use super::street;
 use super::super::analysis::{Graph, dead_ends};
-use super::super::ends::square_ends;
+use super::super::ends::{open_vees, square_ends};
 use super::super::junctions::{clean, cut_overshoots};
 use super::super::parallel::drop_narrow_doubles;
 use super::super::spatial::{Segment, candidates, crossings, distance, key};
@@ -320,4 +320,29 @@ fn overshoots_are_cut_back_to_their_junction() {
     let mut messy = base();
     cut_overshoots(&mut messy, &[], 1.0);
     assert_eq!((end(&messy, 20.0), end(&messy, 40.0)), (Some(0.0), Some(-8.0)));
+}
+
+#[test]
+fn a_v_opens_on_a_chord_and_a_folded_tail_goes() {
+    let p = |x: f64, y: f64| Point { x, y };
+    let turns = |path: &[Point]| -> f64 {
+        path.windows(3).map(|w| {
+            let (u, v) = ((w[1].x - w[0].x, w[1].y - w[0].y), (w[2].x - w[1].x, w[2].y - w[1].y));
+            (u.0 * v.1 - u.1 * v.0).atan2(u.0 * v.0 + u.1 * v.1).abs().to_degrees()
+        }).fold(0.0, f64::max)
+    };
+    // A V of 135° in the middle of a street: a chord, no turn sharper than the limit left.
+    let mut path = vec![p(0.0, 0.0), p(40.0, 0.0), p(10.0, 30.0)];
+    let mut widths = vec![4.0; 3];
+    assert_eq!(open_vees(&mut path, &mut widths, 1, 1, 0.0, |_| true), 1);
+    assert_eq!(widths.len(), path.len());
+    assert!(turns(&path) <= 110.0, "{path:?}");
+    // A loose end folded back 5 m onto its street: the tail goes.
+    let mut path = vec![p(35.0, 1.0), p(40.0, 0.0), p(0.0, 0.0)];
+    let mut widths = vec![4.0; 3];
+    assert_eq!(open_vees(&mut path, &mut widths, 1, 1, 0.0, |_| true), 1);
+    assert_eq!(path, vec![p(40.0, 0.0), p(0.0, 0.0)]);
+    // Left as drawn: the whole share improvises.
+    let mut path = vec![p(0.0, 0.0), p(40.0, 0.0), p(10.0, 30.0)];
+    assert_eq!(open_vees(&mut path, &mut vec![4.0; 3], 1, 1, 1.0, |_| true), 0);
 }
