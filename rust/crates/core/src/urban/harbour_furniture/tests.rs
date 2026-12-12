@@ -464,3 +464,39 @@ fn the_harbour_catalogue_is_consistent() {
         assert_eq!(choose("catalogue", culture, 10_000, "auto", "sea").family, *family, "{culture}");
     }
 }
+
+/// A declared port (`programme.navigableAccess`: an FMG port burg) on a dry stream bed 2 m wide, too narrow for a
+/// quay, a landing stage or a boat afloat, still gets its port: a few planks on the bank and a boat drawn up beside
+/// them. An undeclared town there gets nothing.
+#[test]
+fn a_declared_port_on_a_two_metre_dry_stream_gets_a_landing() {
+    // The planning raster marks the stream's 4 m cell; the drawn bed is x in [139, 141), between the coarse
+    // samples of `shore_landing`.
+    let (height, water) = raster(3, 137.0, 140.0);
+    let geography = crate::urban::Geography::new(crate::urban::VectorGeography {
+        land: vec![rectangle(0.0, 0.0, WIDTH, WIDTH).outer],
+        water: vec![vec![rectangle(139.0, -10.0, 141.0, WIDTH + 10.0).outer]],
+        ..Default::default()
+    }, WIDTH).unwrap();
+    let surface = Surface { geometry: Some(&geography), ..ground(&height, &water) };
+    let landed = |declared: bool| {
+        let mut layout: Layout = serde_json::from_value(serde_json::json!({
+            "key": "brook", "culture": "hanseatic", "center": {"x": 180.0, "y": 128.0},
+            "quarters": [], "blocks": [], "warnings": [], "structure": {},
+            "streets": [{"path": [{"x": 160.0, "y": 128.0}, {"x": 220.0, "y": 128.0}], "widths": [5.0, 5.0], "rank": 2, "role": "street"}]
+        }))
+        .unwrap();
+        let mut cfg = LayoutConfig::default();
+        cfg.programme.navigable_access = declared;
+        furnish("seed", &mut layout, 3000, &cfg, surface);
+        layout.structure.unwrap().quays
+    };
+    let items = landed(true);
+    let kinds: Vec<&str> = items.iter().map(|q| q.kind.as_str()).collect();
+    assert_eq!(kinds.iter().filter(|&&k| k == "landing").count(), 1, "{kinds:?}");
+    assert!(kinds.iter().any(|&k| k == "boat" || k == "boat-ashore"), "no boat at the landing: {kinds:?}");
+    let strip = items.iter().find(|q| q.kind == "landing").unwrap();
+    let (x0, _, x1, _) = bbox(&strip.shape.outer);
+    assert!(x0 < 141.5 && x1 > 140.5, "planks off the bank: x {x0}..{x1}");
+    assert!(landed(false).is_empty(), "a landing for an undeclared town");
+}

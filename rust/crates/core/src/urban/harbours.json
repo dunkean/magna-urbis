@@ -12,6 +12,12 @@
       "desert": { "thread": 0.08, "minCatchmentKm2": 80000 }
     }
   },
+  "portTiers": {
+    "doc": "How large a harbour its water carries, whatever the town's size (urban/macroplan/harbour/navigation.rs `port_tier`): the harbour (quay budget, piers and moles, harbour types, quay programme) is scaled for at most `population` inhabitants of its tier. `full`: the sea, uncapped. `medium`: a lake linked to the sea on the town's map or whose water covers `largeLakeKm2` there, or a navigable river (`navigation`) at least `waterwayWidth` m wide. `small`: any other river or lake at least `navigation.minWater` m wide, a short quay that the furniture turns into a plain landing (no merchant harbour, basin, mole, shipyard, warehouse quarter or port wall). `landing`: narrower water, only for a declared port (`programme.navigableAccess`): a few planks and a boat.",
+    "largeLakeKm2": 8,
+    "waterwayWidth": 60,
+    "population": { "landing": 0, "small": 2000, "medium": 12000 }
+  },
   "types": {
     "merchant-quay": {
       "label": ["Merchant quays", "Quais marchands"],

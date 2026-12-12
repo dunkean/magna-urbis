@@ -72,17 +72,153 @@ pub(super) fn river_side(surface: Surface<'_>, path: &[Point]) -> bool {
 
 /// Physical water served by a quay, across its embankment apron.
 pub(in super::super::super) fn front_water(surface: Surface<'_>, path: &[Point]) -> Option<(&'static str, f64)> {
+    front_cell(surface, path).map(|(c, q)| (["sea", "lake", "river"][usize::from(c) - 1], surface.height_at(q)))
+}
+
+/// The water code (1 sea, 2 lake, 3 river) and the point of the first water square to the middle of a front.
+fn front_cell(surface: Surface<'_>, path: &[Point]) -> Option<(u8, Point)> {
     let at = sub_path(path, 0.0, length(path) * 0.5);
     let (&p, &previous) = (at.last()?, at.get(at.len().checked_sub(2)?)?);
     let n = left(unit(previous, p));
     let reach = (20.0 + 2.0 * surface.width / surface.n as f64).ceil() as usize;
-    (1..=reach).flat_map(|d| [add(p, n, d as f64), add(p, n, -(d as f64))])
-        .find_map(|q| match code(surface, q) {
-            1 => Some(("sea", surface.height_at(q))),
-            2 => Some(("lake", surface.height_at(q))),
-            3 => Some(("river", surface.height_at(q))),
-            _ => None,
-        })
+    (1..=reach).flat_map(|d| [add(p, n, d as f64), add(p, n, -(d as f64))]).find_map(|q| {
+        let c = code(surface, q);
+        (1..=3).contains(&c).then_some((c, q))
+    })
+}
+
+/// How large a harbour its water carries, whatever the size of its town (`harbours.json` `portTiers`). Ordered:
+/// a town takes the best water its fronts face.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub(in super::super::super) enum PortTier {
+    /// Water narrower than `NAVIGABLE`: a declared port's few planks and a boat, no quay.
+    Landing,
+    /// A river or lake: a short quay, laid out as a plain landing by the furniture.
+    Small,
+    /// A large or sea-linked lake, a navigable waterway: real quays of a medium port.
+    Medium,
+    /// The sea: the harbour scaled to its town.
+    Full,
+}
+impl PortTier {
+    /// Most inhabitants a harbour of this tier is scaled for (`portTiers.population`).
+    fn population(self) -> u32 {
+        let key = match self {
+            Self::Landing => "landing",
+            Self::Small => "small",
+            Self::Medium => "medium",
+            Self::Full => return u32::MAX,
+        };
+        tiers()["population"][key].as_u64().map_or(u32::MAX, |n| n.min(u64::from(u32::MAX)) as u32)
+    }
+}
+fn tiers() -> &'static serde_json::Value {
+    &super::super::super::harbour_furniture::data()["portTiers"]
+}
+
+/// Inhabitants a harbour on water of `tier` is scaled for: the population it serves (`harbour_population`, the
+/// town or its declared hinterland), capped by what its water carries. The one scale of quays, piers, moles,
+/// harbour types and the quay programme.
+pub(in super::super::super) fn port_population(programme: &crate::urban::programme::ProgrammeContext, population: u32, tier: PortTier) -> u32 {
+    programme.harbour_population(population).min(tier.population())
+}
+
+/// The tier of the best water the fronts `paths` face (`Full`, uncapped, when none faces water). The sea is `Full`. A lake is
+/// `Medium` when it meets the sea on the town's map or its water there covers `largeLakeKm2` (flooded on the
+/// planning grid, once per lake), else `Small`. A river is `Medium` when it carries boats under the map's climate
+/// (`river_navigable`, undeclared) and is `waterwayWidth` wide, `Small` from `NAVIGABLE`, else `Landing`.
+pub(in super::super::super) fn port_tier<'a>(surface: Surface<'_>, paths: impl IntoIterator<Item = &'a [Point]>) -> PortTier {
+    let mut best: Option<PortTier> = None;
+    let mut lakes = vec![];
+    for path in paths {
+        let known = best.unwrap_or(PortTier::Landing);
+        let tier = match front_cell(surface, path) {
+            Some((1, _)) => PortTier::Full,
+            Some((2, q)) if known < PortTier::Medium => lake_tier(surface, q, &mut lakes),
+            Some((3, _)) if known < PortTier::Medium => {
+                let width = channel_width(surface, path);
+                let waterway = tiers()["waterwayWidth"].as_f64().unwrap_or(60.0);
+                if width >= waterway && river_navigable(surface, width, false) {
+                    PortTier::Medium
+                } else if width >= NAVIGABLE {
+                    PortTier::Small
+                } else {
+                    PortTier::Landing
+                }
+            }
+            Some(_) => known,
+            None => continue,
+        };
+        best = Some(known.max(tier));
+        if best == Some(PortTier::Full) {
+            break;
+        }
+    }
+    // Fronts on no water the planning grid knows: nothing caps the harbour.
+    best.unwrap_or(PortTier::Full)
+}
+
+/// The tier of the water the quay streets of a plan face.
+pub(in super::super::super) fn quay_tier(surface: Surface<'_>, streets: &[Street]) -> PortTier {
+    port_tier(surface, streets.iter().filter(|s| s.role == "quay" && s.path.len() >= 2).map(|s| s.path.as_slice()))
+}
+
+/// The tier of the lake whose water holds `q`, flooded over the lake cells of the planning grid until it meets
+/// the sea or covers `largeLakeKm2`. `seen` marks the cells already flooded (1 small lake, 2 medium).
+fn lake_tier(surface: Surface<'_>, q: Point, seen: &mut Vec<u8>) -> PortTier {
+    let n = surface.n;
+    if n == 0 || surface.water.len() < n * n {
+        return PortTier::Small;
+    }
+    let cell = surface.width / n as f64;
+    let (x, y) = (((q.x / cell).max(0.0) as usize).min(n - 1), ((q.y / cell).max(0.0) as usize).min(n - 1));
+    // The wet margin of a dry planning cell: the nearest lake cell.
+    let Some(start) = (y.saturating_sub(2)..=(y + 2).min(n - 1))
+        .flat_map(|j| (x.saturating_sub(2)..=(x + 2).min(n - 1)).map(move |i| j * n + i))
+        .filter(|&i| surface.water[i] == 2)
+        .min_by_key(|&i| (i % n).abs_diff(x) + (i / n).abs_diff(y))
+    else {
+        return PortTier::Small;
+    };
+    if seen.is_empty() {
+        *seen = vec![0; n * n];
+    }
+    if seen[start] != 0 {
+        return if seen[start] == 2 { PortTier::Medium } else { PortTier::Small };
+    }
+    let large = tiers()["largeLakeKm2"].as_f64().unwrap_or(8.0) * 1e6 / (cell * cell);
+    let (mut stack, mut flooded, mut linked) = (vec![start], vec![start], false);
+    seen[start] = 1;
+    while let Some(i) = stack.pop() {
+        if flooded.len() as f64 >= large {
+            linked = true;
+            break;
+        }
+        let (x, y) = (i % n, i / n);
+        let next = [(x > 0).then(|| i - 1), (x + 1 < n).then_some(i + 1), (y > 0).then(|| i - n), (y + 1 < n).then_some(i + n)];
+        for j in next.into_iter().flatten() {
+            match (surface.water[j], seen[j]) {
+                (1, _) | (2, 2) => linked = true,
+                (2, 0) => {
+                    seen[j] = 1;
+                    stack.push(j);
+                    flooded.push(j);
+                }
+                _ => {}
+            }
+        }
+        if linked {
+            break;
+        }
+    }
+    if linked {
+        for i in flooded {
+            seen[i] = 2;
+        }
+        PortTier::Medium
+    } else {
+        PortTier::Small
+    }
 }
 
 pub(in super::super::super) fn navigable(layout: &super::super::super::Layout, surface: Surface<'_>) -> bool {

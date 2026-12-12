@@ -16,7 +16,9 @@
 
 - Towns build no port, quay or boat landing on a river that cannot carry boats, unless the town is declared a port (Fantasy Map Generator port burgs, the Site as a port option): dry and seasonal beds of arid climates (wadis) and rivers too small for their climate stay plain banks, and town walls no longer bend around those false ports.
 
-- A Fantasy Map Generator burg marked as a port is always a declared port, on a coast or a river: it keeps its quays and landings whatever its climate.
+- A port is as large as its water allows, whatever the size of its town: full harbours on the sea, medium quays on large or sea-linked lakes and wide navigable rivers, and only a small landing on other rivers and small lakes, with no merchant harbour, moles, warehouse quarter or port walls.
+
+- A Fantasy Map Generator burg marked as a port is always a declared port, on a coast or a river: it always gets a port, even on a narrow or dry stream, where it is a few planks and a boat.
 
 - The ground keeps at most about two thirds of the graphics memory the app allows itself, dropping its least recently seen tiles first: towns, shadows and 3D always find room, and a large map no longer fills the memory to the point of crashing the tab; navigation stays as fast.
 

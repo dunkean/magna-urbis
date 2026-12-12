@@ -6,11 +6,11 @@ use super::*;
 /// not patches of quay along a whole bay. Its piers and jetties make up the berths.
 pub(super) const HARBOUR_REACH: f64 = 120.0;
 
-// A small landing grows linearly with demand; major ports retain longer fronts.
-// Lagoon towns (fondamenta) line every canal: their quays are the street.
-pub(super) fn quay_budget(site: &Site, cfg: &LayoutConfig, h: Harbour) -> f64 {
+// A small landing grows linearly with demand; major ports retain longer fronts, as far as their water
+// carries them (`tier`). Lagoon towns (fondamenta) line every canal: their quays are the street.
+pub(super) fn quay_budget(site: &Site, cfg: &LayoutConfig, h: Harbour, tier: PortTier) -> f64 {
     if h.fondamenta { return f64::INFINITY; }
-    let population = f64::from(cfg.programme.harbour_population(site.population).max(1));
+    let population = f64::from(port_population(&cfg.programme, site.population, tier).max(1));
     let port = cfg.programme.functions.map_or(0.0, |f| f.port).clamp(0.0, 1.0);
     let factor = 1.0 + port.max(if cfg.site_archetype == "harbor" { 0.5 } else { 0.0 });
     (population * 0.035 * factor).clamp(20.0, (h.quay_per_sqrt_pop * population.sqrt()).max(20.0))
@@ -427,12 +427,14 @@ pub(super) fn works_with_minimum(streets: &[Street], surface: Surface<'_>, site:
     out
 }
 
+/// The works of the quays in `streets`, for the port its water carries (`port_population`).
 pub(in super::super::super) fn configured_works(streets: &[Street], surface: Surface<'_>, site: &Site, culture: &str, cfg: &LayoutConfig) -> Vec<Street> {
-    let port_site = Site { population: cfg.programme.harbour_population(site.population), ..site.clone() };
+    let tier = quay_tier(surface, streets);
+    let port_site = Site { population: port_population(&cfg.programme, site.population, tier), ..site.clone() };
     let site = &port_site;
     let out = if parameterized(cfg) {shelter::works(streets,surface,site,culture,declared_port(cfg))}
     else {works(streets,surface,site,culture)};
-    budgeted_works(out, site, culture, cfg)
+    budgeted_works(out, site, culture, cfg, tier)
 }
 
 /// `configured_works` for a town with its own seed (the one its quarters are
@@ -441,20 +443,22 @@ pub(in super::super::super) fn configured_works(streets: &[Street], surface: Sur
 /// piers take the whole front. Requested port parameters (detachment,
 /// shelter) and `port_type: bare` keep the works above.
 pub(in super::super::super) fn typed_works(seed: &str, streets: &[Street], surface: Surface<'_>, site: &Site, culture: &str, cfg: &LayoutConfig) -> Vec<Street> {
-    let port_site = Site { population: cfg.programme.harbour_population(site.population), ..site.clone() };
+    let tier = quay_tier(surface, streets);
+    let port_site = Site { population: port_population(&cfg.programme, site.population, tier), ..site.clone() };
     let site = &port_site;
     if parameterized(cfg) || super::super::super::harbour_furniture::keeps_moles(seed, culture, site.population, &cfg.port_type, streets, surface) {
         return configured_works(streets, surface, site, culture, cfg);
     }
-    budgeted_works(works_with_minimum(streets, surface, site, culture, 40.0, false), site, culture, cfg)
+    budgeted_works(works_with_minimum(streets, surface, site, culture, 40.0, false), site, culture, cfg, tier)
 }
 
-fn budgeted_works(mut out: Vec<Street>, site: &Site, culture: &str, cfg: &LayoutConfig) -> Vec<Street> {
+fn budgeted_works(mut out: Vec<Street>, site: &Site, culture: &str, cfg: &LayoutConfig, tier: PortTier) -> Vec<Street> {
     {
         // One pier or mole per ~80 m of the port's quay budget (its demand).
-        let budget = quay_budget(site, cfg, params(culture));
+        let budget = quay_budget(site, cfg, params(culture), tier);
         let limit = if budget.is_finite() { ((budget / 80.0).ceil() as usize).clamp(1, 20) } else { 20 };
-        out.retain(|s| site.population >= 3000 || s.role != "mole");
+        // Moles enclose a basin of a sea port only.
+        out.retain(|s| site.population >= 3000 && tier == PortTier::Full || s.role != "mole");
         out.truncate(limit);
         if site.population < 1000 {
             for s in &mut out { s.path = sub_path(&s.path, 0.0, 12.0); s.widths = vec![3.0; s.path.len()]; s.role = "landing".into(); }

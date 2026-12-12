@@ -40,7 +40,7 @@ use std::sync::OnceLock;
 mod canals;
 use canals::{canal_boats, mean};
 mod landings;
-use landings::{TOWN_PORT, family_of, landing, shore_landing, simple_landing};
+use landings::{TOWN_PORT, family_of, landing, shore_landing, simple_landing, stream_landing};
 pub(in crate::urban) use landings::yard;
 #[cfg(test)]
 use landings::FOOTPATH_GRADE;

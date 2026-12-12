@@ -193,7 +193,6 @@ fn assemble(ground: Vec<Quay>, items: Vec<Quay>, surface: Surface<'_>) -> Vec<Qu
 }
 
 pub(super) fn furnish_shore(seed: &str, layout: &mut Layout, population: u32, cfg: &LayoutConfig, surface: Surface<'_>) {
-    let population = cfg.programme.harbour_population(population);
     let Some(structure) = layout.structure.as_ref() else { return };
     // A dead place: an abandoned or ruined town keeps its bare works (like
     // `port_type: bare`), without boats, cargo or cranes.
@@ -201,13 +200,22 @@ pub(super) fn furnish_shore(seed: &str, layout: &mut Layout, population: u32, cf
         return;
     }
     // No quay: a river town still lands its boats beside its bridge, an
-    // island settlement or a fishing village on its shore.
+    // island settlement or a fishing village on its shore, and a declared
+    // port on any water, however narrow or dry (`stream_landing`).
     if !layout.streets.iter().any(|s| s.role == "quay") {
+        let population = cfg.programme.harbour_population(population);
         if cfg.port_type != "bare" && !structure.quays.iter().any(|q| matches!(q.kind.as_str(), "kerb" | "post" | "slip" | "quay")) && !landing(seed, layout, population, surface) {
+            let before = layout.structure.as_ref().map_or(0, |s| s.quays.len());
             shore_landing(seed, layout, population, cfg, surface);
+            if harbour::declared_port(cfg) && layout.structure.as_ref().is_some_and(|s| s.quays.len() == before) {
+                stream_landing(seed, layout, surface);
+            }
         }
         return;
     }
+    // The port its water carries (`harbour::port_tier`): a town on a river or a small lake gets a
+    // plain landing, never a merchant harbour.
+    let population = harbour::port_population(&cfg.programme, population, harbour::quay_tier(surface, &layout.streets));
     // A village, or any port of a `simple` family (the Underdark): one plain
     // landing, not quays and works. Towns keep their quays.
     if cfg.port_type != "bare" && (population < TOWN_PORT || family_of(&layout.culture)["simple"].as_bool() == Some(true)) {

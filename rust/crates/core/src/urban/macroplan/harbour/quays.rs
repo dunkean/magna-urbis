@@ -512,7 +512,9 @@ fn lay_quays(
         }
         if parameterized(cfg) { placement::select(&mut pieces,regions,streets,surface,site,cfg); }
     }
-    let mut budget = quay_budget(site, cfg, h).min(cap) - streets
+    // The budget of the port the best water among these fronts carries.
+    let tier = port_tier(surface, pieces.iter().map(|p| p.path.as_slice()));
+    let mut budget = quay_budget(site, cfg, h, tier).min(cap) - streets
         .iter()
         .filter(|s| s.role == "quay")
         .map(|s| length(&s.path))

@@ -121,6 +121,25 @@ fn prepare_inner(
         for d in demands.iter_mut().filter(|d| d.site == "quay") {
             d.reasons.push("No explicit navigable harbour frontage: no port may be inferred from a label or water proximity".into());
         }
+    } else {
+        // The quay programme is that of the port its water carries (`harbour::port_tier`), not of the town: a large
+        // town on a river or a lake gets no warehouse quarter of a merchant harbour it cannot have.
+        let harbour = crate::urban::macroplan::harbour::quay_tier(surface, &layout.streets);
+        let port = crate::urban::macroplan::harbour::port_population(context, population, harbour);
+        if port < population {
+            let share = f64::from(port) / f64::from(population);
+            for d in demands.iter_mut().filter(|d| d.site == "quay") {
+                if d.sites > 0 {
+                    d.sites = ((d.sites as f64 * share).round() as usize).max(1);
+                    d.requested = d.target_area * d.sites as f64;
+                } else {
+                    d.requested *= share;
+                    d.target_area *= share;
+                }
+                d.deficit = d.requested;
+                d.reasons.push(format!("Quay programme of a port of {port} inhabitants: its water carries no larger harbour"));
+            }
+        }
     }
     lap("environment");
     let block_district = if matches!(scope, Scope::Quarter { keep_districts: true }) {

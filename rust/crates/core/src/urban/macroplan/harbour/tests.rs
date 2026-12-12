@@ -6,14 +6,14 @@ fn a_small_declared_port_can_serve_its_hinterland_without_resizing_the_town() {
         culture: "european-organic".into(), center: Point { x: 500.0, y: 500.0 }, radius: 150.0, neighbours: vec![] };
     let mut cfg = LayoutConfig { site_archetype: "harbor".into(), ..Default::default() };
     let h = params(&site.culture);
-    let ordinary = quay_budget(&site, &cfg, h);
+    let ordinary = quay_budget(&site, &cfg, h, PortTier::Full);
     cfg.programme.port_population = Some(2500);
-    assert!(quay_budget(&site, &cfg, h) > ordinary * 1.4);
+    assert!(quay_budget(&site, &cfg, h, PortTier::Full) > ordinary * 1.4);
     assert_eq!(site.population, 530);
     let large = Site { population: 10000, ..site.clone() };
-    let configured = quay_budget(&large, &cfg, h);
+    let configured = quay_budget(&large, &cfg, h, PortTier::Full);
     cfg.programme.port_population = None;
-    assert_eq!(quay_budget(&large, &cfg, h), configured);
+    assert_eq!(quay_budget(&large, &cfg, h, PortTier::Full), configured);
 }
 
 #[test]
@@ -62,11 +62,11 @@ fn timber_landings_are_small_and_all_platforms_need_a_bank_connection() {
 fn review_quay_budget_keeps_villages_short_and_ports_larger() {
     let mut site = Site { key:"landing".into(),name:String::new(),population:500,culture:"hanseatic".into(),center:Point{x:180.0,y:128.0},radius:120.0, neighbours: Vec::new() };
     let cfg = LayoutConfig::default();
-    let village = quay_budget(&site,&cfg,Harbour::default());
+    let village = quay_budget(&site,&cfg,Harbour::default(), PortTier::Full);
     assert_eq!(village,20.0);
     site.population=10_000;
-    let town = quay_budget(&site,&cfg,Harbour::default());
-    let port = quay_budget(&site,&LayoutConfig { site_archetype:"harbor".into(),..cfg },Harbour::default());
+    let town = quay_budget(&site,&cfg,Harbour::default(), PortTier::Full);
+    let port = quay_budget(&site,&LayoutConfig { site_archetype:"harbor".into(),..cfg },Harbour::default(), PortTier::Full);
     assert!(town > village && town <= 350.001 && port > town && port <= 600.0);
 }
 
@@ -344,7 +344,7 @@ fn a_port_waterfront_is_a_continuous_quay_with_piers() {
     let quay: Vec<_> = streets.iter().filter(|s| s.role == "quay").collect();
     assert_eq!(quay.len(), 1, "one continuous quay");
     let l = length(&quay[0].path);
-    let budget = quay_budget(&site, &cfg, params("european-organic"));
+    let budget = quay_budget(&site, &cfg, params("european-organic"), PortTier::Full);
     assert!(
         l > 0.9 * budget.min(200.0) && l <= budget + 1.0,
         "quay {l} m"
@@ -696,4 +696,62 @@ fn a_declared_port_keeps_its_quay_on_a_desert_river() {
     };
     assert!(!quayed(false), "a quay along a desert wadi of an undeclared town");
     assert!(quayed(true), "no quay along the desert river of a declared port");
+}
+
+/// Invariant: a harbour is as large as its water carries, whatever its town (`port_tier`). A 50 000-inhabitant
+/// harbour town on a small lake gets a short quay with landing stages, no pier or mole, and the furniture lays it out
+/// as a plain landing (no quay street left for a port district, its warehouses or its walls); the same town on the
+/// sea keeps a long quay with piers or moles.
+#[test]
+fn a_large_town_on_a_small_lake_gets_a_small_quay_and_on_the_sea_a_harbour() {
+    let (height, sea) = coast(256);
+    let lake: Vec<u8> = sea.iter().map(|&c| c * 2).collect();
+    let cfg = LayoutConfig { site_archetype: "harbor".into(), ..Default::default() };
+    let site = Site { key: "big".into(), name: String::new(), population: 50_000, culture: "hanseatic".into(), center: Point { x: 180.0, y: 128.0 }, radius: 120.0, neighbours: Vec::new() };
+    let harbour = |water: &[u8]| {
+        let surface = Surface { geometry: None, width: 256.0, n: 256, height: &height, water, interpolation: Default::default() };
+        let mut streets = vec![Street { path: vec![Point { x: 180.0, y: 4.0 }, Point { x: 180.0, y: 252.0 }], widths: vec![5.0; 2], rank: 1, role: "street".into() }];
+        quays(&[g::rectangle(128.0, 4.0, 254.0, 252.0)], &mut streets, surface, &cfg, &site, "hanseatic", true);
+        let metres: f64 = streets.iter().filter(|s| s.role == "quay").map(|s| length(&s.path)).sum();
+        let works = configured_works(&streets, surface, &site, "hanseatic", &cfg);
+        (quay_tier(surface, &streets), metres, works, streets)
+    };
+    let (tier, metres, works, streets) = harbour(&lake);
+    assert_eq!(tier, PortTier::Small);
+    assert!(metres > 15.0 && metres <= quay_budget(&site, &cfg, params("hanseatic"), PortTier::Small) + 1.0, "{metres} m of quay on a small lake");
+    assert!(works.iter().all(|s| s.role == "landing"), "{:?} on a small lake", works.iter().map(|s| s.role.as_str()).collect::<Vec<_>>());
+    let surface = Surface { geometry: None, width: 256.0, n: 256, height: &height, water: &lake, interpolation: Default::default() };
+    let mut layout: super::super::super::Layout = serde_json::from_value(serde_json::json!({
+        "key": "big", "culture": "hanseatic", "center": site.center, "quarters": [], "blocks": [], "warnings": [], "structure": {}, "streets": streets
+    })).unwrap();
+    platforms(&mut layout, surface);
+    super::super::super::harbour_furniture::furnish("big", &mut layout, site.population, &cfg, surface);
+    assert!(!layout.streets.iter().any(|s| matches!(s.role.as_str(), "quay" | "mole" | "pier")), "a port district's quay on a small lake");
+    let kinds: Vec<&str> = layout.structure.as_ref().unwrap().quays.iter().map(|q| q.kind.as_str()).collect();
+    assert!(kinds.contains(&"landing") && !kinds.iter().any(|k| matches!(*k, "quay" | "jetty" | "crane" | "basin" | "breakwater" | "shiphouse")), "{kinds:?}");
+    let (tier, sea_metres, works, _) = harbour(&sea);
+    assert_eq!(tier, PortTier::Full);
+    assert!(sea_metres > metres * 1.5, "sea quay {sea_metres} m, lake quay {metres} m");
+    assert!(works.iter().any(|s| s.role == "pier" || s.role == "mole"), "a sea harbour without piers");
+}
+
+/// A lake meeting the sea on the town's map carries a medium port, a closed one a small one.
+#[test]
+fn a_lake_linked_to_the_sea_carries_a_medium_port() {
+    let n = 64;
+    let water = |linked: bool| -> Vec<u8> {
+        (0..n * n).map(|i| match ((i % n) as f64 * 4.0, (i / n) as f64 * 4.0) {
+            (x, _) if x < 64.0 => 2,
+            (x, y) if linked && x < 100.0 && (120.0..136.0).contains(&y) => 2,
+            (x, _) if linked && x >= 100.0 && x < 128.0 => 1,
+            _ => 0,
+        }).collect()
+    };
+    let height = vec![1.0; n * n];
+    let front = [Point { x: 66.0, y: 40.0 }, Point { x: 66.0, y: 200.0 }];
+    for (linked, tier) in [(false, PortTier::Small), (true, PortTier::Medium)] {
+        let water = water(linked);
+        let surface = Surface { geometry: None, width: 256.0, n, height: &height, water: &water, interpolation: Default::default() };
+        assert_eq!(port_tier(surface, [front.as_slice()]), tier);
+    }
 }

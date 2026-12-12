@@ -96,7 +96,47 @@ fn lay_landing(seed: &str, culture: &str, surface: Surface<'_>, bank: Point, n: 
         let bow = if b.rng.chance(0.5) { t } else { neg(t) };
         b.float(class, c, bow);
     }
+    // Water too narrow or too dry to float a boat (a brook, a dry bed): one boat drawn up on the bank behind the strip.
+    let ashore = Obb { c: add(bank, n, -(STRIP.0 + 0.6 + beam * 0.5)), u: t, hl: boat_length * 0.5, hw: beam * 0.5 };
+    if strip_laid && b.boats == 0 && b.boat_cap > 0 && ashore.samples().iter().all(|&p| !surface.wet(p)) && !b.occupied.iter().any(|o| o.overlaps(&ashore)) {
+        b.boat("boat-ashore", class, ashore);
+    }
     b.items
+}
+
+/// Farthest (m) beyond its streets a declared port looks for the water of its landing.
+const STREAM_REACH: f64 = 120.0;
+
+/// A declared port (`harbour::declared_port`: an FMG port burg, the "Site as a port" option) whose water carries
+/// no quay and no boat afloat (a brook, a dry bed of a couple of metres): a few planks on the bank of the water
+/// nearest its centre, within its streets and `STREAM_REACH`, and one boat (drawn up when it cannot float). With no
+/// water there, nothing: the reason is logged.
+pub(super) fn stream_landing(seed: &str, layout: &mut Layout, surface: Surface<'_>) {
+    let centre = layout.center;
+    let reach = layout.streets.iter().flat_map(|s| s.path.iter()).map(|&p| dist(p, centre)).fold(0.0, f64::max) + STREAM_REACH;
+    let n = surface.n;
+    let cell = surface.width / n.max(1) as f64;
+    let at = |i: usize| Point { x: ((i % n) as f64 + 0.5) * cell, y: ((i / n) as f64 + 0.5) * cell };
+    let water = (0..surface.water.len().min(n * n))
+        .filter(|&i| surface.water[i] != 0 && dist(at(i), centre) <= reach && !surface.solid(at(i)))
+        .min_by(|&a, &b| dist(at(a), centre).total_cmp(&dist(at(b), centre)));
+    // The bank: the first drawn water on the way from the centre to that cell (and a cell beyond it).
+    let bank = water.and_then(|i| {
+        let (to, d) = (at(i), dist(at(i), centre));
+        let u = Point { x: (to.x - centre.x) / d.max(1e-9), y: (to.y - centre.y) / d.max(1e-9) };
+        (0..((d + 2.0 * cell) * 2.0) as usize).map(|k| k as f64 * 0.5).find(|&e| surface.wet(add(centre, u, e))).map(|e| (add(centre, u, e), u))
+    });
+    let Some((bank, u)) = bank else {
+        super::super::warnings::log_warning_detail(format_args!(
+            "{}: a declared port without any water within {reach:.0} m of its centre gets no landing.",
+            layout.key
+        ));
+        return;
+    };
+    let items = lay_landing(seed, &layout.culture, surface, bank, u, 6.0, 1, true, None);
+    if let Some(structure) = layout.structure.as_mut() {
+        structure.quays.extend(items);
+    }
 }
 
 /// A town on a navigable river whose planner laid no quay (a village under
