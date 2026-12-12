@@ -573,7 +573,8 @@ fn weld_round(streets: &mut [Street], surface: Surface<'_>) -> usize {
 /// No V streets (S4): a street laid or redrawn turns by at most `VEE_TURN`°, measured as the audit does,
 /// over `VEE_ARM` m on each side. A sharper turn that folds the street back on itself (over `FOLD`°) is
 /// never laid; one between the two stays for a seeded share `improvisation` of them (`vee:x,y`), the
-/// share of the network left as drawn.
+/// share of the network left as drawn. A V whose arms close a small loop is a fault the draw never keeps
+/// (`drop_street_loops`).
 const VEE_TURN: f64 = 110.0;
 const VEE_ARM: f64 = 5.0;
 const FOLD: f64 = 150.0;
@@ -947,6 +948,186 @@ pub(in crate::urban) fn drop_street_spikes(streets: &mut Vec<Street>) -> usize {
             (streets[i].path, streets[i].widths) = (path, widths);
             dropped += n;
         }
+    }
+    let mut k = 0;
+    streets.retain(|_| {
+        k += 1;
+        !gone[k - 1]
+    });
+    dropped
+}
+
+/// A V whose arms close a small loop is a fault, never the mess the improvisation draw keeps (`vee`): its
+/// arms, from the V to the street's end on one side and to its first junction (or its other end) on the
+/// other, end on the same street, or within `LOOP_GAP` m of each other with one of them loose, and enclose
+/// under `LOOP_AREA` m².
+const LOOP_GAP: f64 = 15.0;
+const LOOP_AREA: f64 = 600.0;
+/// The widest half ribbon (m) an arm end is looked for in.
+const RIBBON: f64 = 8.0;
+
+/// The loop V nearest the start of `path` (`LOOP_GAP`, `LOOP_AREA`), given the other streets each point
+/// meets and those whose ribbon an arm end lies in (an end within a street's ribbon is no loose end): its
+/// vertex and the vertex that closes the loop (the first junction past it, else the last).
+fn loop_from_start(path: &[Point], meets: impl Fn(Point) -> Vec<usize>, touches: impl Fn(Point) -> Vec<usize>) -> Option<(usize, usize)> {
+    let n = path.len();
+    let k = (1..n - 1).find(|&k| bent(path, k) > VEE_TURN || !meets(path[k]).is_empty())?;
+    if !meets(path[k]).is_empty() {
+        return None;
+    }
+    let j = (k + 1..n).find(|&j| j == n - 1 || !meets(path[j]).is_empty())?;
+    let (start, end) = (touches(path[0]), touches(path[j]));
+    let closed = start.iter().any(|o| end.contains(o)) || (start.is_empty() || end.is_empty()) && distance(path[0], path[j]) <= LOOP_GAP;
+    let area = 0.5 * (0..=j).map(|m| { let (a, b) = (path[m], path[(m + 1) % (j + 1)]); a.x * b.y - b.x * a.y }).sum::<f64>().abs();
+    (closed && area < LOOP_AREA).then_some((k, j))
+}
+
+/// Invariant (no V closing a loop, S4), on the final network, for every street but the crossings, the
+/// regional roads and the private ways (a close or a derb serves its lots in its own shape): a loop V
+/// (`loop_from_start`) at a street end goes, whatever rule drew it and whatever its improvisation draw.
+/// - From a junction, with the street running on past the loop: it starts at the junction that closes the
+///   loop (the spike past it goes).
+/// - Both ends on the same street, the street being the loop: the street goes, unless it `carries` a gate
+///   or the access to one or to the enclosure.
+/// - From a loose end: the loose arm goes; a main road (`protected`) is never left on a loose end, so
+///   its loop stays.
+///
+/// A leftover shorter than its street's width goes (but a street that `carries`). An end within another
+/// street's ribbon is on that street, no loose end. Only a loop nothing else meets goes, and an end another
+/// street stops on only when a third street meets it there. Returns how many loops went.
+pub(in crate::urban) fn drop_street_loops(streets: &mut Vec<Street>, carries: impl Fn(&Street) -> bool) -> usize {
+    use crate::urban::geometry as g;
+    let mut gone = vec![false; streets.len()];
+    let near = |p: Point, line: &[Point]| line.windows(2).any(|w| g::distance(p, w[0], w[1]).0 < SPIKE_JOIN);
+    // The streets by segment box, as they stand before any loop goes (a loop only removes vertices).
+    let owners: Vec<usize> = streets.iter().enumerate().flat_map(|(j, s)| std::iter::repeat_n(j, s.path.len().saturating_sub(1))).collect();
+    let boxes: Vec<_> = streets.iter().flat_map(|s| s.path.windows(2).map(|w| segment_box(w[0], w[1], SPIKE_JOIN))).collect();
+    let by_box = BoxGrid::new(&boxes, 32.0);
+    let mut dropped = 0;
+    for i in 0..streets.len() {
+        let s = &streets[i];
+        if gone[i] || s.path.len() < 3 || s.role == "regional" || CROSSINGS.contains(&s.role.as_str()) || private(s) {
+            continue;
+        }
+        let (mut path, mut widths) = (s.path.clone(), s.widths.clone());
+        widths.resize(path.len(), widths.last().copied().unwrap_or(4.0));
+        // The other streets within the box (x0, y0, x1, y1).
+        let around = |b: (f64, f64, f64, f64)| {
+            let mut js: Vec<usize> = by_box.query(b.0, b.1, b.2, b.3).into_iter().map(|n| owners[n]).filter(|&j| j != i && !gone[j]).collect();
+            js.sort_unstable();
+            js.dedup();
+            js
+        };
+        let meets = |p: Point| around((p.x, p.y, p.x, p.y)).into_iter().filter(|&j| near(p, &streets[j].path)).collect::<Vec<_>>();
+        let touches = |p: Point| {
+            around((p.x - RIBBON, p.y - RIBBON, p.x + RIBBON, p.y + RIBBON)).into_iter().filter(|&j| {
+                let o = &streets[j];
+                (0..o.path.len().saturating_sub(1)).any(|m| g::distance(p, o.path[m], o.path[m + 1]).0 < (0.5 * width(o, m).max(width(o, m + 1))).max(SPIKE_JOIN))
+            }).collect::<Vec<_>>()
+        };
+        let bbox = |line: &[Point]| line.iter().fold((f64::MAX, f64::MAX, f64::MIN, f64::MIN), |q, p| (q.0.min(p.x), q.1.min(p.y), q.2.max(p.x), q.3.max(p.y)));
+        // Another street meets `j` away from `p`.
+        let met_elsewhere = |j: usize, p: Point| {
+            let o = &streets[j].path;
+            around(bbox(o)).into_iter().filter(|&k| k != j).any(|k| {
+                let q = &streets[k].path;
+                q.iter().any(|&v| distance(v, p) >= SPIKE_JOIN && near(v, o)) || o.iter().any(|&v| distance(v, p) >= SPIKE_JOIN && near(v, q))
+            })
+        };
+        // Another street ends at `p`, and no third street meets it there or elsewhere: it hangs on this one.
+        let holds = |p: Point| {
+            let at = meets(p);
+            at.iter().any(|&j| {
+                let o = &streets[j].path;
+                (distance(p, o[0]) < SPIKE_JOIN || distance(p, o[o.len() - 1]) < SPIKE_JOIN) && !at.iter().any(|&k| k != j) && !met_elsewhere(j, p)
+            })
+        };
+        // No other street meets the stretch but at its two ends.
+        let alone = |stretch: &[Point]| {
+            let (a, b) = (stretch[0], stretch[stretch.len() - 1]);
+            around(bbox(stretch)).into_iter().all(|j| streets[j].path.iter().all(|&v| distance(v, a) < SPIKE_JOIN || distance(v, b) < SPIKE_JOIN || !near(v, stretch)))
+        };
+        let (main, kept) = (protected(s), carries(s));
+        let mut n = 0;
+        let mut whole = false;
+        for _ in 0..2 {
+            path.reverse();
+            widths.reverse();
+            let Some((k, j)) = loop_from_start(&path, &meets, &touches) else { continue };
+            let last = path.len() - 1;
+            let (from, onto) = (touches(path[0]), touches(path[j]));
+            if !alone(&path[..=j]) || !from.is_empty() && holds(path[0]) {
+                continue;
+            }
+            if !from.is_empty() && j < last {
+                // From a junction: the spike past the junction that closes the loop goes.
+                path.drain(..j);
+                widths.drain(..j);
+            } else if !from.is_empty() && !onto.is_empty() {
+                // Both ends on the same street: the street is the loop.
+                if kept || holds(path[last]) {
+                    continue;
+                }
+                whole = true;
+                n += 1;
+                break;
+            } else if main {
+                // A main road is never left on a loose end.
+                continue;
+            } else if from.is_empty() {
+                // A loose start: its arm goes.
+                path.drain(..k);
+                widths.drain(..k);
+            } else {
+                // A loose last point: its arm goes.
+                path.truncate(k + 1);
+                widths.truncate(k + 1);
+            }
+            n += 1;
+        }
+        let length = |line: &[Point]| line.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>();
+        // A leftover shorter than its street's width goes.
+        if n > 0 && !whole && !kept && length(&path) < widths.iter().copied().fold(0.0, f64::max) {
+            whole = true;
+        }
+        // A street that goes cuts the streets it alone held back to their next junction, when that tail is a
+        // short minor way (left loose, it would be a stub); a main road, a gate access, a longer tail or a
+        // street with no junction of its own keeps it, as drawn.
+        let mut held: Vec<(usize, bool, usize)> = vec![];
+        if whole {
+            let line = &streets[i].path;
+            whole = around(bbox(line)).into_iter().all(|j| {
+                let o = &streets[j];
+                let last = o.path.len() - 1;
+                let met = |p: Point| meets(p).iter().any(|&k| k != j);
+                let Some(start) = [true, false].into_iter().find(|&start| { let p = o.path[if start { 0 } else { last }]; near(p, line) && !met(p) }) else { return true };
+                let walk: Vec<usize> = if start { (1..last).collect() } else { (1..last).rev().collect() };
+                let Some(&m) = walk.iter().find(|&&m| met(o.path[m])) else { return false };
+                let tail = if start { length(&o.path[..=m]) } else { length(&o.path[m..]) };
+                let free = !protected(o) && !carries(o) && tail < LOOP_GAP;
+                if free {
+                    held.push((j, start, m));
+                }
+                free
+            });
+        }
+        if whole {
+            gone[i] = true;
+            for (j, start, m) in held {
+                let o = &mut streets[j];
+                o.widths.resize(o.path.len(), o.widths.last().copied().unwrap_or(4.0));
+                if start {
+                    o.path.drain(..m);
+                    o.widths.drain(..m);
+                } else {
+                    o.path.truncate(m + 1);
+                    o.widths.truncate(m + 1);
+                }
+            }
+        } else if n > 0 {
+            (streets[i].path, streets[i].widths) = (path, widths);
+        }
+        dropped += n;
     }
     let mut k = 0;
     streets.retain(|_| {

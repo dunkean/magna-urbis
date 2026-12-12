@@ -93,6 +93,10 @@ const FILLET: f64 = 5.0;
 const SQUARE_REACH: f64 = 90.0;
 /// A moat crossing record this close (m) to a gate axis is that gate's.
 const ON_AXIS: f64 = 6.0;
+/// A street with a point this close (m) to a gate leads to it; this close to a curtain axis, it reaches
+/// the enclosure (`network::drop_street_loops` keeps it whole).
+const GATE_ACCESS: f64 = 20.0;
+const CURTAIN_ACCESS: f64 = 10.0;
 
 /// The wall plan as a derivation reads it: the circuits, their gates and gatehouses, the blocks.
 fn plan_key(layout: &Layout) -> u64 {
@@ -411,9 +415,17 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         connect::connect_pieces(layout, roads, surface, false);
         notes.extend(decks);
         reconcile(layout, &walls);
-        // The links and leads above leave no spike and no glancing tail (S4, S2); the tracks the trim left
-        // open their Vs.
+        // The links and leads above leave no spike, no V closing a loop and no glancing tail (S4, S2); the
+        // tracks the trim left open their Vs.
         crate::urban::network::drop_street_spikes(&mut layout.streets);
+        // A loop street that leads to a gate or reaches the enclosure stays whole.
+        let gates: Vec<Point> = layout.enclosures.iter().flat_map(|e| e.gates.iter().copied()).collect();
+        let curtains: Vec<&[Point]> = layout.enclosures.iter().map(|e| e.path.as_slice()).collect();
+        let carries = |s: &Street| {
+            s.role == "gate-street"
+                || s.path.iter().any(|&p| gates.iter().any(|&q| dist(p, q) < GATE_ACCESS) || curtains.iter().any(|c| c.windows(2).any(|w| g::distance(p, w[0], w[1]).0 < CURTAIN_ACCESS)))
+        };
+        crate::urban::network::drop_street_loops(&mut layout.streets, carries);
         crate::urban::network::open_track_vees(&mut layout.streets, surface, improvisation);
         laps.lap("ends");
         let (squared, oblique) = square_gates(layout, &walls, surface);

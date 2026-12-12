@@ -2,7 +2,7 @@
 
 use super::street;
 use super::super::analysis::{Graph, dead_ends};
-use super::super::ends::{open_vees, square_ends};
+use super::super::ends::{drop_street_loops, open_vees, square_ends};
 use super::super::junctions::{clean, cut_overshoots};
 use super::super::parallel::drop_narrow_doubles;
 use super::super::spatial::{Segment, candidates, crossings, distance, key};
@@ -345,4 +345,21 @@ fn a_v_opens_on_a_chord_and_a_folded_tail_goes() {
     // Left as drawn: the whole share improvises.
     let mut path = vec![p(0.0, 0.0), p(40.0, 0.0), p(10.0, 30.0)];
     assert_eq!(open_vees(&mut path, &mut vec![4.0; 3], 1, 1, 1.0, |_| true), 0);
+}
+
+#[test]
+fn a_v_closing_a_loop_goes_an_open_corner_stays() {
+    let p = |x: f64, y: f64| Point { x, y };
+    let mut streets = vec![
+        street(&[(0.0, 0.0), (60.0, 0.0)], "street"),
+        // Leaves the street, turns back to it 6 m on and runs on: a 30 m² triangle.
+        street(&[(20.0, 0.0), (32.0, -10.0), (26.0, 0.0), (26.0, 40.0)], "lane"),
+        // Leaves the street and turns into another one: an open corner.
+        street(&[(50.0, 0.0), (50.0, -20.0), (44.0, -8.0)], "lane"),
+        street(&[(44.0, -8.0), (44.0, -60.0)], "lane"),
+    ];
+    assert_eq!(drop_street_loops(&mut streets, |_| false), 1);
+    assert_eq!(streets[1].path, vec![p(26.0, 0.0), p(26.0, 40.0)]);
+    assert_eq!(streets[1].widths.len(), 2);
+    assert_eq!(streets[2].path.len(), 3);
 }
