@@ -176,7 +176,7 @@ pub(super) fn generate_once(
         plan.as_ref(), capacity_morph, site, cfg, m, surface, roads, radius, nucleus_radius,
         angle, &rng, &lap,
     )?;
-    let path_camp = finish_streets(
+    let (path_camp, freed) = finish_streets(
         &mut streets, &quarters, &enclosures, structure.as_ref(), &mut warnings,
         open_edge, site, cfg, m, surface, roads, radius, nucleus_radius, &rng, &lap,
     );
@@ -189,6 +189,10 @@ pub(super) fn generate_once(
         pieces, &quarters, &streets, &enclosures, &phases, &walled, cfg, surface,
         center, radius, nucleus_radius, site.population, &lap,
     );
+    if let Some(p) = plan.as_mut() {
+        let land: f64 = blocks.iter().filter(|b| b.kind == "block").map(|b| g::area(&b.shape)).sum();
+        p.narrowed_share = if land > 0.0 { (freed / land).clamp(-0.5, 0.5) } else { 0.0 };
+    }
     let predicted = leave_fringe_fields(
         seed, site, cfg, applied, surface, &quarters, &mut streets, &mut blocks, &phases,
         &enclosures, &archetype, structure.as_ref(), &mut plan, &vacancies, &mut warnings,

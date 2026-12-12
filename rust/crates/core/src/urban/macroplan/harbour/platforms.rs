@@ -14,8 +14,12 @@ const FRONT_GAP: f64 = 40.0;
 /// its lane stand with the quay outside the wall, and the town reaches them through the harbour
 /// gates. `works` is the ground (m) the curtain, its berm and its ditch take in front of it: a front
 /// is deeper by that much, so the yard keeps its own depth. `inside`, the strip is the quay alone: the
-/// curtain stands right behind it.
-pub(in super::super::super) fn fronts(streets: &[Street], inside: bool, culture: &str, works: f64) -> Vec<Shape> {
+/// curtain stands right behind it. A harbour outside the walls has fronts only when it is a real port
+/// (`walled_port`): the landing stages of a small river or lake leave the curtain to the water rule.
+pub(in super::super::super) fn fronts(streets: &[Street], inside: bool, culture: &str, works: f64, surface: Surface<'_>) -> Vec<Shape> {
+    if !inside && !walled_port(surface, streets) {
+        return vec![];
+    }
     let yard = super::super::super::harbour_furniture::yard(culture);
     let ribbons: Vec<Shape> = streets.iter().filter(|s| s.role == "quay" && s.path.len() >= 2)
         .flat_map(|s| {

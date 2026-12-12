@@ -111,9 +111,9 @@ fn harbour_inside(culture: &str, cfg: &LayoutConfig) -> bool {
     cfg.port_enclosure == "inside" || matches!(cfg.port_enclosure.as_str(), "" | "auto") && crate::urban::lagoon::canal_town(culture, cfg)
 }
 /// The harbour fronts of a laid plan, as its walls met them when they were traced.
-pub(in crate::urban) fn harbour_fronts(layout: &super::super::Layout) -> Vec<Shape> {
+pub(in crate::urban) fn harbour_fronts(layout: &super::super::Layout, surface: Surface<'_>) -> Vec<Shape> {
     let inside = layout.config.as_ref().is_some_and(|cfg| harbour_inside(&layout.culture, cfg));
-    let mut fronts = macroplan::harbour::fronts(&layout.streets, inside, &layout.culture, 0.0);
+    let mut fronts = macroplan::harbour::fronts(&layout.streets, inside, &layout.culture, 0.0, surface);
     if layout.config.as_ref().is_some_and(|cfg| crate::urban::lagoon::canal_town(&layout.culture, cfg)) {
         let rings: Vec<Shape> = layout.enclosures.iter().filter(|e| e.purpose.is_empty() && e.path.len() >= 4).map(closed_shape).collect();
         fronts.extend(water_side(&rings));
@@ -149,7 +149,7 @@ pub(in crate::urban) fn join_side_by_side(layout: &mut super::super::Layout, sur
     let grown = |s: &Shape, d: f64| kernel("join.buffer", &|| vec![s.clone()], || g::shapes(g::polygon(s).buffer(d))).unwrap_or_default();
     // A pair refused once is refused again while neither circuit changes:
     // circuits carry ids, a join gives the merged one a new id.
-    let harbour = harbour_fronts(layout);
+    let harbour = harbour_fronts(layout, surface);
     let mut ids: Vec<usize> = (0..layout.enclosures.len()).collect();
     let mut fresh = ids.len();
     let mut refused: std::collections::HashSet<(usize, usize)> = Default::default();
@@ -497,7 +497,7 @@ pub(super) fn fortify(
     // every circuit is a closed ring on dry land behind its wall walk, the harbour outside unless
     // it is asked inside. Nothing later opens the curtain for the water.
     let founding: Vec<Shape> = plan.quarters.iter().map(|q| q.shape.clone()).collect();
-    let mut harbour = macroplan::harbour::fronts(&plan.streets, harbour_inside(culture, cfg), culture, works_depth(style.curtain_width, style.ditch_width[1]));
+    let mut harbour = macroplan::harbour::fronts(&plan.streets, harbour_inside(culture, cfg), culture, works_depth(style.curtain_width, style.ditch_width[1]), surface);
     if crate::urban::lagoon::canal_town(culture, cfg) {
         harbour.extend(water_side(&walls));
     }

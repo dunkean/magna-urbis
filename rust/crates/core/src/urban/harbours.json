@@ -2,9 +2,10 @@
   "version": 1,
   "doc": "Harbour catalogue: harbour types (what a waterfront is furnished with), culture families (which types a culture builds, with weights, its boats, crane and material; `simple`: every port of the family is a plain landing, as a village's) and boat classes (hull plan and rig). A type field `jetties` gives its jetties and finger piers (spacing along the quay, length range for a port of 10 000 people, width, `comb`, `max`), `breakwater` the chance of a breakwater. A family field `yard` is the depth of the port yard behind its quays (34 when absent), which a town wall passes behind. A type field `moles` is the chance that a port of this type keeps the pair of moles of the harbour planner (0 when absent). Read by urban/harbour_furniture.rs (generation) and web/src/render/harbourStyle.ts (2D paint, 3D heights). A culture missing from every family uses `default`. Lengths in metres.",
   "navigation": {
-    "doc": "Which rivers carry boats (urban/macroplan/harbour/navigation.rs `river_navigable`): no port, quay, landing stage or harbour basin on any other river. A river bed `w` m wide was sized from a catchment of (w / 2.55)^(1 / 0.405) km² (terrain vector_water::rivers::channel_width). It is navigable when that catchment reaches `minCatchmentKm2` (real flow all year) and its running water, `thread` of the bed, is `minWater` m wide. `zones` (the map's climate zone) override both: `thread` is the share of the bed the mean flow fills (sqrt(runoff / 200 mm), web/src/render/waterRegime.ts threadShare), `minCatchmentKm2` the catchment whose mean discharge stays perennial through the dry season under the zone's aridity (waterRegime.ts riverState: mediterranean 0.04 m³/s at 97 mm/yr, savanna 7.7 m³/s at 12 mm/yr, desert 3.5 m³/s at 1.4 mm/yr). A wadi or a seasonal bed fails it.",
+    "doc": "Which rivers carry boats (urban/macroplan/harbour/navigation.rs `river_navigable`): no port, quay, landing stage or harbour basin on any other river. A river bed `w` m wide was sized from a catchment of (w / 2.55)^(1 / 0.405) km² (terrain vector_water::rivers::channel_width). It is navigable when that catchment reaches `minCatchmentKm2` (real flow all year) and its running water, `thread` of the bed, is `minWater` m wide. `zones` (the map's climate zone) override both: `thread` is the share of the bed the mean flow fills (sqrt(runoff / 200 mm), web/src/render/waterRegime.ts threadShare), `minCatchmentKm2` the catchment whose mean discharge stays perennial through the dry season under the zone's aridity (waterRegime.ts riverState: mediterranean 0.04 m³/s at 97 mm/yr, savanna 7.7 m³/s at 12 mm/yr, desert 3.5 m³/s at 1.4 mm/yr). A wadi or a seasonal bed fails it. `perennialCatchmentKm2`: where the zone sets no `minCatchmentKm2`, the catchment of a bed that holds water all year (`river_perennial`, about 3.4 m wide): enough for fishermen's boats (`fishingLandings`), not for a port.",
     "minWater": 10,
     "minCatchmentKm2": 25,
+    "perennialCatchmentKm2": 2,
     "zones": {
       "mediterranean": { "thread": 0.7, "minCatchmentKm2": 14 },
       "steppe": { "thread": 0.5 },
@@ -17,6 +18,18 @@
     "largeLakeKm2": 8,
     "waterwayWidth": 60,
     "population": { "landing": 0, "small": 2000, "medium": 12000 }
+  },
+  "fishingLandings": {
+    "doc": "Fishermen's landings of a town on a river that holds water all year (`navigation` `river_perennial`), navigable or not (urban/harbour_furniture/landings.rs `fishing_landings`): furniture only, no port programme, population or basin. `count`: landings by population (the first tier whose `below` the town is under; drawn in [min, max]), less the landings, quay bands and jetties it already has. Each one stands where a street comes within `reach` m of a shelving river bank, `spacing` m from any other water work, `bridgeClearance` m from a bridge, ford or causeway, and `wallClearance` m beyond the curtain, ditch and works of a wall circuit: a timber stage `stage` m long with its posts, and `boats` of the culture's small craft, afloat when their beam is at most `afloatBeamShare` of the river's width, else drawn up on the bank. Water narrower than `minWidth` m gets none.",
+    "count": [{ "below": 150, "min": 1, "max": 1 }, { "below": 2500, "min": 1, "max": 2 }, { "min": 2, "max": 4 }],
+    "stage": [4, 8],
+    "boats": [1, 2],
+    "reach": 25,
+    "spacing": 40,
+    "bridgeClearance": 15,
+    "wallClearance": 10,
+    "afloatBeamShare": 0.25,
+    "minWidth": 2
   },
   "types": {
     "merchant-quay": {

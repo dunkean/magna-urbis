@@ -15,7 +15,8 @@ use super::wall_index::tol;
 /// the other structures. Where no such block fits (water, a tower) the
 /// opening stays as it is. A gate a wall edit placed gets its gatehouse on
 /// whatever street passes it: the culture's minor gate, the main one only on a
-/// main street and never for a postern.
+/// main street and never for a postern. The far end of a water gate's passage is no land gate: a main
+/// road along the bank beside it raises no gatehouse there.
 pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &Cut, culture: &str, pop: u32, surface: Surface<'_>) {
     if e.style.is_empty() || e.path.len() < 4 {
         return;
@@ -37,9 +38,10 @@ pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &C
     );
     let moat = Cut::new(e.ditch.iter().map(|d| d.shape.clone()).collect());
     let guarded: Vec<usize> = e.gatehouses.iter().map(|gh| gh.gate).collect();
+    let passage_ends: Vec<Point> = e.gatehouses.iter().filter(|gh| matches!(gh.kind.as_str(), "water" | "shore")).flat_map(|gh| gh.passage).collect();
     for gi in 0..e.gates.len() {
         let q = e.gates[gi];
-        if guarded.contains(&gi) {
+        if guarded.contains(&gi) || passage_ends.iter().any(|&p| dist(p, q) < 1.0) {
             continue;
         }
         let user = super::gates::record_at(e, q).filter(|r| r.origin == GateOrigin::User).map(|r| r.kind);

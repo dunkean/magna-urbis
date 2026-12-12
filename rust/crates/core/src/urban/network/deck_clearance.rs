@@ -16,6 +16,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// Longest link along a bank to another deck, and room the search for it takes (m).
 const LINK: f64 = 250.0;
+/// Margin (m) beyond half a curtain's width that a way along a bank keeps from it.
+const FOOT_MARGIN: f64 = 1.0;
 const PAD: f64 = 60.0;
 /// Two pieces that continue each other this straight (cosine) over the water are one deck.
 const STRAIGHT: f64 = 0.96;
@@ -215,6 +217,14 @@ fn uncross_once(layout: &mut Layout, surface: Surface<'_>, cfg: &LayoutConfig) -
     true
 }
 
+/// Shortest distance between segments ab and cd (0 when they cross).
+fn segment_gap(a: Point, b: Point, c: Point, d: Point) -> f64 {
+    if g::segment_hit(a, b, c, d).is_some() {
+        return 0.0;
+    }
+    g::distance(a, c, d).0.min(g::distance(b, c, d).0).min(g::distance(c, a, b).0).min(g::distance(d, a, b).0)
+}
+
 /// A way along the bank from a dropped deck's landing to the kept one, outside the blocks and the curtains.
 fn link(layout: &Layout, from: Point, to: Point, span: &Span, reserved: &HashSet<usize>, surface: Surface<'_>, cfg: &LayoutConfig) -> Option<Street> {
     let width = (2.0 * span.half).min(8.0);
@@ -226,8 +236,10 @@ fn link(layout: &Layout, from: Point, to: Point, span: &Span, reserved: &HashSet
     if d > LINK {
         return None;
     }
+    // Neither through a curtain nor under its footprint (half its width plus `FOOT_MARGIN`): a way along the bank
+    // beside a wall runs clear of it, not on its foot.
     let free = |path: &[Point]| {
-        !path.windows(2).any(|w| layout.enclosures.iter().any(|e| e.path.windows(2).any(|c| g::segment_hit(w[0], w[1], c[0], c[1]).is_some())))
+        !path.windows(2).any(|w| layout.enclosures.iter().any(|e| e.path.windows(2).any(|c| g::segment_hit(w[0], w[1], c[0], c[1]).is_some() || (!e.style.is_empty() && segment_gap(w[0], w[1], c[0], c[1]) < 0.5 * (e.curtain_width_m + width) + FOOT_MARGIN))))
             && carved(layout, &[(path.to_vec(), 0.5 * width, f64::INFINITY)], reserved).is_some()
     };
     let grade = 2.0 * cfg.max_street_grade;

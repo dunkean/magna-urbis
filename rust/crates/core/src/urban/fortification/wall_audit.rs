@@ -68,6 +68,10 @@ const VEE_TURN: f64 = 120.0;
 const VEE_ARM: f64 = 5.0;
 const VEE_GRADE: f64 = 0.10;
 const VEE_JUNCTION: f64 = 3.0;
+/// S5: a loose end of a street (rank 2 or under) on dry ground whose ground `WATER_AHEAD` m further along its
+/// last direction is wet, with no deck end within `WATER_DECK` m: a road stopped at the bank of a missing deck.
+const WATER_AHEAD: f64 = 8.0;
+const WATER_DECK: f64 = 15.0;
 /// W11: a bay deeper than `BAY_DEPTH` m with depth / mouth above `BAY_RATIO`; a neck under `NECK_GAP` m
 /// across and more than `NECK_RATIO` times that along the curtain (curtain resampled every `NECK_STEP` m,
 /// one neck per `NECK_SAME` m); a re-entrant corner turning by more than `SHARP_TURN`° over `SHARP_ARM` m.
@@ -127,6 +131,8 @@ pub struct WallAudit {
     pub regional_ends: Vec<Finding>,
     /// S4.
     pub vees: Vec<Finding>,
+    /// S5.
+    pub water_ends: Vec<Finding>,
     /// W11 and W12 per circuit.
     pub shapes: Vec<WallShape>,
 }
@@ -395,6 +401,7 @@ pub struct Counters {
     pub s2_parallel: usize,
     pub s3_regional_ends: usize,
     pub s4_vees: usize,
+    pub s5_water_ends: usize,
     /// Unjustified flagged bays plus unjustified necks; the two parts and the sharp re-entrant corners.
     pub w11: usize,
     pub w11_bays: usize,
@@ -457,6 +464,7 @@ impl WallAudit {
             s2_parallel: self.parallel.len(),
             s3_regional_ends: self.regional_ends.len(),
             s4_vees: self.vees.len(),
+            s5_water_ends: self.water_ends.len(),
         }
     }
 }
@@ -1058,6 +1066,9 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
     }
 
     street_counters(&net, layout, &near_gate, surface, &mut out);
+    if let Some(surface) = surface {
+        water_ends(&net, surface, &mut out);
+    }
     // Built land: a bay holding it is walled in across steep ground (`pockets::kept_by_nature`).
     let built: Vec<Shape> = layout.blocks.iter().filter(|b| b.kind == "block").map(|b| b.shape.clone()).collect();
     // A designed precinct (a fort or garrison plan, `defend_precinct`) keeps the re-entrants of its plan.
@@ -1365,6 +1376,27 @@ fn street_counters(net: &Net<'_>, layout: &Layout, near_gate: &dyn Fn(Point, f64
             if a > VEE_TURN && !net.joined(i, p, VEE_JUNCTION) && gentle(p) {
                 out.vees.push(Finding { role: l.role.into(), at: at(p), value: a.round() });
                 last = Some(p);
+            }
+        }
+    }
+}
+
+/// S5: streets that stop at a bank (`WATER_AHEAD`, `WATER_DECK`).
+fn water_ends(net: &Net<'_>, surface: Surface<'_>, out: &mut WallAudit) {
+    let decks: Vec<Point> = net.s.iter().filter(|l| l.is(&DECK)).flat_map(|l| [l.path[0], l.path[l.path.len() - 1]]).collect();
+    for (i, l) in net.s.iter().enumerate() {
+        if l.is(&DECK) || l.is(&WATERSIDE) || l.is(&["wall-lane", "request"]) || l.rank > 2 {
+            continue;
+        }
+        let m = l.path.len();
+        for (p, q) in [(l.path[0], l.path[1]), (l.path[m - 1], l.path[m - 2])] {
+            let d = dist(p, q);
+            if d < 1e-6 || !net.loose(i, p) || surface.wet(p) || decks.iter().any(|&e| dist(e, p) < WATER_DECK) {
+                continue;
+            }
+            let ahead = Point { x: p.x + (p.x - q.x) / d * WATER_AHEAD, y: p.y + (p.y - q.y) / d * WATER_AHEAD };
+            if surface.wet(ahead) {
+                out.water_ends.push(Finding { role: l.role.into(), at: at(p), value: l.rank as f64 });
             }
         }
     }

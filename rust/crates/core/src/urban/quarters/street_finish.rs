@@ -24,7 +24,7 @@ pub(super) fn finish_streets(
     nucleus_radius: f64,
     rng: &Rng,
     lap: &impl Fn(&str),
-) -> bool {
+) -> (bool, f64) {
     let center = site.center;
     // Slits and snapped endpoints must obey the same physical rules as arterials.
     streets.retain_mut(|s| {
@@ -94,7 +94,7 @@ pub(super) fn finish_streets(
     }
     lap("clean+exits");
     routing::tally("clean+exits");
-    {
+    let freed = {
         // Main centre first; every quarter routes to its nearest centre.
         let mut ordered: Vec<_> = structure.map_or_else(Vec::new, |s| {
             s.centers.iter().map(|c| (c.weight, c.point)).collect()
@@ -128,8 +128,8 @@ pub(super) fn finish_streets(
             // A camp entrance keeps its regional path width at the handover;
             // urban arterial sizing would turn a short curved trail into a road.
             cfg.town_main_road && !path_camp,
-        );
-    }
+        )
+    };
     lap("hierarchy");
     widths::harmonize(streets);
     lap("fringe.harmonize");
@@ -150,7 +150,7 @@ pub(super) fn finish_streets(
     lap("fringe.overshoots");
     network::open_street_vees(streets, surface, cfg.street_improvisation);
     lap("fringe.vees");
-    path_camp
+    (path_camp, freed)
 }
 
 #[allow(clippy::too_many_arguments)]

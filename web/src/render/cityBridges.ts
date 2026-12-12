@@ -1,6 +1,6 @@
 import type { Layout, Point, Street } from '../../../rust/bridge/urban';
 import type { RoadOutput } from '../../../rust/bridge/settlements';
-import { outsideUrbanStreets, urbanRoadOwnership } from '../../../rust/bridge/urbanNetwork';
+import { outsideUrbanStreets, urbanRoadOwnership, wallFaceEnd } from '../../../rust/bridge/urbanNetwork';
 import { moatEnvelopes } from './moatEnvelope';
 
 /** Dry waterLevel cells contain terrain height. Never interpolate those
@@ -60,6 +60,17 @@ function townOwns(layouts: readonly Layout[]): (p: Point) => boolean {
   return owns;
 }
 
+/** Curtain faces away from their gates (memoized per layouts). */
+const WALL_FACES = new WeakMap<readonly Layout[], (p: Point) => boolean>();
+function onWallFace(layouts: readonly Layout[]): (p: Point) => boolean {
+  let face = WALL_FACES.get(layouts);
+  if (!face) WALL_FACES.set(layouts, (face = wallFaceEnd(layouts)));
+  return face;
+}
+
+/** A deck one of whose landings is on a curtain face away from its gates. */
+const wallLanding = (deck: { path: Point[] }, layouts: readonly Layout[]): boolean => [deck.path[0], deck.path[deck.path.length - 1]].some(onWallFace(layouts));
+
 const crossed = (a: Point, b: Point, c: Point, d: Point): boolean => {
   const side = (p: Point, q: Point, r: Point): number => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
@@ -118,13 +129,15 @@ function unmetDecks(streets: Street[]): Street[] {
  * lies where the town draws the roads and no town street meets it there. A deck
  * whose road is still drawn on both banks always stays, except in the band of a moat: a regional deck whose middle lies
  * between a curtain and its counterscarp (plus 6 m, moatEnvelope.ts) is retired, the town's crossing over the ditch is the
- * bridge there. */
+ * bridge there. A regional deck landing on a curtain away from its gates is retired: a road passes a wall only at a
+ * gate, so nothing runs on from that landing. */
 export function urbanReplacesCrossing(street: Street, layouts: readonly Layout[]): boolean {
   if (!crossing(street)) return false;
   if (moatEnvelopes(layouts).holdsDeck(street.path)) return true;
   const a = street.path[0],
-    b = street.path[street.path.length - 1],
-    mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    b = street.path[street.path.length - 1];
+  if (wallLanding(street, layouts)) return true;
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   const owns = townOwns(layouts),
     served = (p: Point): boolean => layouts.some(l => l.streets.some(s => !['bridge', 'ford', 'causeway', 'pier', 'mole', 'landing'].includes(s.role) && s.path.slice(1).some((q, i) => distance(p, s.path[i], q) < 12 + Math.max(0, ...s.widths.filter(Number.isFinite)) / 2)));
   if ([a, b].some(p => owns(p) && !served(p))) return true;
@@ -208,7 +221,8 @@ const shownNetworks = new WeakMap<object, { roads?: readonly RegionalRoad[]; bri
 /** The regional roads and decks a 2D map draws around native towns, owned exactly as the 3D ground and decks are
  * (city3d `outsideUrbanStreets`, `cityBridgeStreets`): a regional road is drawn outside the towns' road ownership only,
  * where the town draws its own approaches bending onto its decks, and a regional deck that a town crossing replaces
- * is not drawn. Town bridge records with a `kind` stay. Memoized per network and layouts, never per frame. */
+ * is not drawn. No regional road ends on a curtain away from its gates or at the landing of a deck retired there: it
+ * goes back to its last junction (urbanNetwork `backToJunctions`). Town bridge records with a `kind` stay. Memoized per network and layouts, never per frame. */
 export function cityRegionalNetwork<R extends RegionalRoad, B extends RegionalBridge>(roads: readonly R[] | undefined, bridges: readonly B[] | undefined, layouts: readonly Layout[]): { roads?: R[]; bridges?: B[] } {
   if (!layouts.length) return { roads: roads as R[] | undefined, bridges: bridges as B[] | undefined };
   const key = (roads ?? bridges) as object | undefined;
@@ -216,11 +230,14 @@ export function cityRegionalNetwork<R extends RegionalRoad, B extends RegionalBr
   const memo = shownNetworks.get(key);
   if (memo && memo.roads === roads && memo.bridges === bridges && memo.layouts.length === layouts.length && memo.layouts.every((l, i) => l === layouts[i])) return memo.out as { roads?: R[]; bridges?: B[] };
   const retired = (bridges ?? []).filter(b => typeof (b as { kind?: unknown }).kind !== 'string' && urbanReplacesCrossing({ path: [b.a, b.b], widths: [b.width, b.width], rank: 0, role: 'bridge' }, layouts));
+  // A deck retired at a wall took the road that led only to it: its pieces go back to their junctions.
+  const landings = retired.filter(b => wallLanding({ path: [b.a, b.b] }, layouts)).flatMap(b => [b.a, b.b]);
   const shown =
     roads &&
     outsideUrbanStreets(
       roads.flatMap((r, i) => withoutRetiredSpans(r.path, retired).map(path => ({ path, widths: path.map(() => r.width), rank: i, role: 'regional' }))),
       layouts as Layout[],
+      landings,
     ).map(s => ({ ...roads[s.rank], path: s.path }));
   const decks = bridges?.filter(b => !retired.includes(b));
   const out = { roads: shown, bridges: decks };

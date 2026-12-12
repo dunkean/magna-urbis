@@ -96,13 +96,7 @@ pub(in crate::urban) fn lay_out(
 /// Also, per block of the layout, the households on it and whether only homes
 /// (or open land) stand there: a block that may go back to the fields.
 fn housed(seed: &str, layout: &Layout, cfg: &LayoutConfig, population: u32, surface: Surface<'_>) -> (f64, Vec<(f64, bool)>) {
-    let seed = seed.rsplit_once("\u{1}settlement:").map_or(seed, |(raw, _)| raw);
-    let mut probe = layout.clone();
-    super::super::access::summarize(&mut probe, cfg);
-    if super::super::programme::prepare(&mut probe, population, &cfg.programme, surface).is_err() {
-        return (0.0, vec![]);
-    }
-    let Ok(part) = super::super::pipeline::probe_parcels(seed, &probe) else { return (0.0, vec![]) };
+    let Some(part) = super::super::trim::village_parcels(seed, layout, cfg, population, surface) else { return (0.0, vec![]) };
     let block_of: std::collections::HashMap<&str, usize> = part.parcels.iter().map(|p| (p.id.as_str(), p.block)).collect();
     let mut blocks = vec![(0.0, true); layout.blocks.len()];
     let mut total = 0.0;
@@ -215,17 +209,20 @@ fn street_village(
             (layout, homes, per_block)
         })
     };
-    let (plan, guess, fill) = fit(need, 1.0)?;
-    let first = build(plan)?;
-    let homes = first.1;
-    // The cut houses `ratio` households per estimated lot: size the string for that.
-    let mut best = first;
-    if !(need * 0.97..=need * 1.07).contains(&homes) {
-        let ratio = (homes / guess.max(1.0)).clamp(0.25, 4.0);
-        if let Some(second) = fit(need / ratio, fill).and_then(|(plan, _, _)| build(plan))
-            && miss(second.1, need) < miss(homes, need)
-        {
-            best = second;
+    let (plan, mut guess, mut fill) = fit(need, 1.0)?;
+    let mut best = build(plan)?;
+    // The cut houses `ratio` households per estimated lot: size the string for
+    // that, again from each better cut (the ratio moves with the string's
+    // street widths and length), while it comes nearer to the households.
+    for _ in 0..2 {
+        if (need * 0.97..=need * 1.07).contains(&best.1) {
+            break;
+        }
+        let ratio = (best.1 / guess.max(1.0)).clamp(0.25, 4.0);
+        let Some((plan, estimate, from)) = fit(need / ratio, fill) else { break };
+        match build(plan) {
+            Some(next) if miss(next.1, need) < miss(best.1, need) => (best, guess, fill) = (next, estimate, from),
+            _ => break,
         }
     }
     // A whole household is 4 % of a small village: a surplus left after the
@@ -260,7 +257,7 @@ fn assemble(site: &Site, cfg: &LayoutConfig, kind: Kind, morph: &Morph, roads: &
         .collect();
     streets.extend(plan.streets);
     if cfg.town_main_road && matches!(kind, Kind::Hamlet | Kind::StreetVillage) {
-        super::super::network::town_roads(&mut streets, &shapes, through);
+        super::super::network::town_roads(&mut streets, &shapes, through, false);
     }
     let area: f64 = shapes.iter().map(g::area).sum();
     let zone = "village".to_string();

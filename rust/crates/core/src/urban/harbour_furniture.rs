@@ -40,7 +40,7 @@ use std::sync::OnceLock;
 mod canals;
 use canals::{canal_boats, mean};
 mod landings;
-use landings::{TOWN_PORT, family_of, landing, shore_landing, simple_landing, stream_landing};
+use landings::{TOWN_PORT, family_of, fishing_landings, landing, shore_landing, simple_landing, stream_landing};
 pub(in crate::urban) use landings::yard;
 #[cfg(test)]
 use landings::FOOTPATH_GRADE;
@@ -1204,10 +1204,14 @@ pub(super) fn plan(seed: &str, culture: &str, population: u32, wanted: &str, str
 /// the one its quarters were laid with): the items join
 /// `structure.quays` (the basin first, under the platforms). Idempotent.
 /// `port_type` other than `bare` or a type id of `harbours.json` means `auto`.
-/// Town canals (`structure.waterways`, urban/lagoon.rs) then get their boats.
+/// Town canals (`structure.waterways`, urban/lagoon.rs) then get their boats,
+/// and a town on a perennial river its fishermen's landings (`fishing_landings`).
 pub(super) fn furnish(seed: &str, layout: &mut Layout, population: u32, cfg: &LayoutConfig, surface: Surface<'_>) {
     furnish_shore(seed, layout, population, cfg, surface);
     if !matches!(cfg.programme.state.as_str(), "abandoned" | "ruined") {
         canal_boats(seed, layout);
+        if cfg.port_type != "bare" {
+            fishing_landings(seed, layout, population, surface);
+        }
     }
 }

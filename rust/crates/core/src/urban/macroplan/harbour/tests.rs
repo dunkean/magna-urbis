@@ -174,9 +174,11 @@ fn coast(n: usize) -> (Vec<f32>, Vec<u8>) {
     /// landing is long; a harbour kept inside gives the wall its quay alone.
     #[test]
     fn a_harbour_front_holds_the_port_yard_behind_its_quay() {
+        let (height, water) = coast(256);
+        let sea = Surface { geometry: None, width: 256.0, n: 256, height: &height, water: &water, interpolation: Default::default() };
         let quay = |l: f64| [Street { path: vec![Point { x: 130.0, y: 0.0 }, Point { x: 130.0, y: l }], widths: vec![6.0; 2], rank: 1, role: "quay".into() }];
         let depth = |l: f64, inside: bool| {
-            let shapes = fronts(&quay(l), inside, "hanseatic", 0.0);
+            let shapes = fronts(&quay(l), inside, "hanseatic", 0.0, sea);
             assert_eq!(shapes.len(), 1);
             let (x0, _, x1, _) = g::bbox(&shapes[0]);
             (x1 - x0) * 0.5 - 3.0
@@ -184,6 +186,22 @@ fn coast(n: usize) -> (Vec<f32>, Vec<u8>) {
         assert!((depth(300.0, false) - super::super::super::harbour_furniture::yard("hanseatic")).abs() < 0.5);
         assert!((depth(24.0, false) - 24.0).abs() < 0.5);
         assert!((depth(300.0, true) - 1.0).abs() < 0.5);
+    }
+
+    /// Only a real port shapes the town wall: the landing stages of a 24 m river (a `Small` port) give the curtain
+    /// no harbour front to pass behind, the quays of a 100 m navigable river (`Medium`) do.
+    #[test]
+    fn only_a_real_port_gives_the_wall_a_harbour_front() {
+        let n = 256;
+        let height = vec![1.0; n * n];
+        let quay = [Street { path: vec![Point { x: 130.0, y: 20.0 }, Point { x: 130.0, y: 236.0 }], widths: vec![6.0; 2], rank: 1, role: "quay".into() }];
+        let fronts_on = |x0: f64| {
+            let water: Vec<u8> = (0..n * n).map(|i| { let x = (i % n) as f64 + 0.5; if (x0..128.0).contains(&x) { 3 } else { 0 } }).collect();
+            let surface = Surface { geometry: None, width: 256.0, n, height: &height, water: &water, interpolation: Default::default() };
+            (quay_tier(surface, &quay), fronts(&quay, false, "hanseatic", 0.0, surface).len(), fronts(&quay, true, "hanseatic", 0.0, surface).len())
+        };
+        assert_eq!(fronts_on(104.0), (PortTier::Small, 0, 1));
+        assert_eq!(fronts_on(28.0), (PortTier::Medium, 1, 1));
     }
 
     /// The quays of a plan that already front the town's own water are its harbour; a quay by a pond

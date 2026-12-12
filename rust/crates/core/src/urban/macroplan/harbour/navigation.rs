@@ -163,6 +163,14 @@ pub(in super::super::super) fn quay_tier(surface: Surface<'_>, streets: &[Street
     port_tier(surface, streets.iter().filter(|s| s.role == "quay" && s.path.len() >= 2).map(|s| s.path.as_slice()))
 }
 
+/// Whether the harbour of a plan's quays shapes its town wall (harbour fronts the curtain passes behind, a port
+/// quarter the circuit reaches out to or walls apart): only a real port, `Medium` or `Full`. The landing stages of
+/// a small river or lake, and the fishing landings, never pull a curtain: they lie inside the town where its wall
+/// already meets the bank, else in a faubourg outside.
+pub(in super::super::super) fn walled_port(surface: Surface<'_>, streets: &[Street]) -> bool {
+    quay_tier(surface, streets) >= PortTier::Medium
+}
+
 /// The tier of the lake whose water holds `q`, flooded over the lake cells of the planning grid until it meets
 /// the sea or covers `largeLakeKm2`. `seen` marks the cells already flooded (1 small lake, 2 medium).
 fn lake_tier(surface: Surface<'_>, q: Point, seen: &mut Vec<u8>) -> PortTier {
@@ -254,6 +262,14 @@ pub(in super::super::super) fn river_navigable(surface: Surface<'_>, bed: f64, d
     bed * rules.thread >= rules.min_water && catchment_km2(bed) >= rules.min_catchment_km2
 }
 
+/// Whether a river bed `bed` m wide holds water all year under the climate zone of the map: its catchment reaches
+/// the zone's perennial threshold (`navigation.zones.<zone>.minCatchmentKm2`, as for `river_navigable`), or
+/// `perennialCatchmentKm2` where the zone sets none (a humid brook flows all year, a wadi or a seasonal bed does
+/// not). Enough for fishermen's boats (`harbour_furniture` fishing landings), not for a port.
+pub(in super::super::super) fn river_perennial(surface: Surface<'_>, bed: f64) -> bool {
+    catchment_km2(bed) >= RiverNavigation::of(surface.geometry.and_then(|g| g.climate_zone())).perennial_km2
+}
+
 /// Catchment (km²) a river bed `bed` m wide was sized from: `channel_width` (terrain `vector_water::rivers`,
 /// 2.55 · km²^0.405 at width scale 1) inverted.
 pub(in super::super::super) fn catchment_km2(bed: f64) -> f64 {
@@ -264,6 +280,8 @@ pub(in super::super::super) fn catchment_km2(bed: f64) -> f64 {
 struct RiverNavigation {
     min_water: f64,
     min_catchment_km2: f64,
+    /// Catchment of a bed that holds water all year (`river_perennial`).
+    perennial_km2: f64,
     thread: f64,
 }
 impl RiverNavigation {
@@ -274,6 +292,7 @@ impl RiverNavigation {
         Self {
             min_water: num(data, "minWater").unwrap_or(NAVIGABLE),
             min_catchment_km2: num(zone, "minCatchmentKm2").or_else(|| num(data, "minCatchmentKm2")).unwrap_or(0.0),
+            perennial_km2: num(zone, "minCatchmentKm2").or_else(|| num(data, "perennialCatchmentKm2")).unwrap_or(0.0),
             thread: num(zone, "thread").unwrap_or(1.0).clamp(0.0, 1.0),
         }
     }

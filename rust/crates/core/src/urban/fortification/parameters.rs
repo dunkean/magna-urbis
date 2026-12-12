@@ -300,7 +300,9 @@ pub(in super::super) fn port_walls(layout:&mut Layout,cfg:&LayoutConfig,surface:
     let _profile=routing::Profile::new("wall.port-enclosures");
     let old:Vec<_>=layout.enclosures.iter().filter(|e|e.purpose.is_empty() && e.path.len()>=4).cloned().collect();
     if old.is_empty() {return false;}
-    let port=port_quarters(layout);
+    // Only a real port (`walled_port`) pulls a circuit out round its quarter or walls it apart; a small
+    // river's landing stays inside the town or in a faubourg outside.
+    let port=if crate::urban::macroplan::harbour::walled_port(surface,&layout.streets) {port_quarters(layout)} else {vec![]};
     let baseline:Vec<_>=old.iter().map(wall_shape).collect();
     let unsafe_wall=old.iter().any(|e|e.path.windows(2).any(|w|!clear_segment(surface,w[0],w[1])));
     let partial=port.iter().any(|&qi|cuts(&baseline,&layout.quarters[qi].shape));

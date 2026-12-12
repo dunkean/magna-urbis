@@ -525,7 +525,7 @@ fn fit_to_built(layout: &mut super::super::Layout, population: u32, surface: Sur
         let last = Judged { floor: 0.0, voids: vec![], style: String::new(), width: 0.0 };
         // A refitted front obeys the rule of the first trace (dry land, wall walk, harbour side); the
         // water gates of the circuit keep their place.
-        let harbour = harbour_fronts(layout);
+        let harbour = harbour_fronts(layout, surface);
         // A refitted front goes round no strip narrower than an inlet, harbours and castles excepted.
         let barred: Vec<Shape> = harbour.iter().cloned().chain(layout.enclosures.iter().filter(|e| !e.purpose.is_empty() && e.path.len() >= 4).map(super::curtains::closed_shape)).collect();
         laps.lap("occupied");

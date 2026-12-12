@@ -113,6 +113,17 @@ fn street_use(p: &super::Parcel, role: &str, layout: &Layout, walls: &[g::Contai
     !role.starts_with("open.") || role != "open.garden" && (matches!(p.use_kind.as_str(),"place"|"market")
         || urban(p,layout,walls))
 }
+
+/// Trial cut shared by street villages and the quarter planner. Both receive
+/// the settlement key seed. The parcel pipeline adds that key itself.
+pub(super) fn village_parcels(seed: &str, layout: &Layout, cfg: &LayoutConfig, population: u32, surface: Surface<'_>) -> Option<super::Partition> {
+    let seed = seed.rsplit_once("\u{1}settlement:").map_or(seed, |(raw, _)| raw);
+    let mut probe = layout.clone();
+    access::summarize(&mut probe, cfg);
+    programme::prepare(&mut probe, population, &cfg.programme, surface).ok()?;
+    super::pipeline::probe_parcels(seed, &probe).ok()
+}
+
 fn unbuilt(seed: &str, layout: &Layout, config: &LayoutConfig, original: &LayoutConfig, population: u32, terrain: &programme::BlockTerrain<'_>) -> Option<Unbuilt> {
     let mut laps = super::profile::Lap::new("tail.trim.unbuilt");
     let mut probe = layout.clone();
@@ -213,11 +224,16 @@ fn frontage_hash(lots: &[Shape]) -> LotFrontageIndex {
     hash
 }
 
-fn touches(hash: &LotFrontageIndex, a: Point, b: Point, reach: f64) -> bool {
+fn touches(hash: &LotFrontageIndex, a: Point, b: Point, reach: f64, at_gate: bool) -> bool {
     let (x0, y0) = cell(Point { x: a.x.min(b.x) - reach, y: a.y.min(b.y) - reach });
     let (x1, y1) = cell(Point { x: a.x.max(b.x) + reach, y: a.y.max(b.y) + reach });
     (x0..=x1).any(|cx| {
-        (y0..=y1).any(|cy| hash.get(&(cx, cy)).is_some_and(|v| v.iter().any(|&p| g::distance(p, a, b).0 <= reach)))
+        (y0..=y1).any(|cy| hash.get(&(cx, cy)).is_some_and(|v| v.iter().any(|&p| {
+            // At a gate the corner behind the junction belongs to the inside
+            // street. Only frontage alongside the passage can keep it open.
+            let (d, t, _) = g::distance(p, a, b);
+            d <= reach && (!at_gate || t > 0.0 && t < 1.0)
+        })))
     })
 }
 
@@ -239,7 +255,7 @@ fn prune(layout: &mut Layout, open: &[bool], lots: &[Shape]) { prune_with(layout
 
 /// `prune` again on its own result, with the same lots, until the streets stop
 /// changing: streets only, no cadastre. One prune is not its own fixed point.
-/// A street end is joined to a street whose side it rests on within that
+/// Outside size-scaled villages a street end joins another street within that
 /// street's half width (+1.5 m), and the prune narrows the streets it turns
 /// into field paths to 2 m (`network::downgrade_path`): an end resting on
 /// such a path is a dead end for the next prune. Its cut streets also have
@@ -289,6 +305,13 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
     // Access ways inside open blocks.
     let open_boxes: Vec<(usize, (f64, f64, f64, f64))> =
         (0..open.len()).filter(|&i| open[i]).map(|i| (i, g::bbox(&layout.blocks[i].shape))).collect();
+    let small = layout.structure.as_ref().is_some_and(|s| s.metrics.planned_population < 5000.0)
+        && layout.config.as_ref().is_some_and(|c| c.road_width_by_size);
+    let gates: Vec<_> = if small && doors.is_none() {
+        layout.enclosures.iter().flat_map(|e| e.gates.iter().copied()).collect()
+    } else {
+        vec![]
+    };
     let strict = layout.config.as_ref().is_some_and(|c| c.street_frontage);
     // `villageStreets`: a village exit that serves no lot and ends in nothing (no
     // road, street or crossing at its far end) is a street leading nowhere: it goes
@@ -337,7 +360,10 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
     let mut nodes: HashMap<(i64, i64), usize> = HashMap::new();
     let mut pos: Vec<Point> = vec![];
     let mut node = |p: Point| {
-        *nodes.entry(((p.x * 2.0).round() as i64, (p.y * 2.0).round() as i64)).or_insert_with(|| {
+        // Preserve even a short piece between the new lane and track ends.
+        // A loop on a rounded node leaves a gap for the exact graph in polish_ends.
+        let key = if small { super::network::key(p) } else { ((p.x * 2.0).round() as i64, (p.y * 2.0).round() as i64) };
+        *nodes.entry(key).or_insert_with(|| {
             pos.push(p);
             pos.len() - 1
         })
@@ -380,7 +406,11 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
             });
             match (&fronts, &front_index) {
                 (Some((d, sd)), Some((di, sdi))) => (near(d, di), near(sd, sdi)),
-                _ => { let t = touches(lot_frontages, p, q, reach); (t, t) }
+                _ => {
+                    let at_gate = gates.iter().any(|&gate| g::distance(gate, p, q).0 <= reach);
+                    let lined = touches(lot_frontages, p, q, reach, at_gate);
+                    (lined, lined)
+                }
             }
         }).collect()
     });
@@ -429,7 +459,11 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
                         }
                         let w = layout.streets[sg.street].widths.first().copied().unwrap_or(4.0);
                         let d = g::distance(p, pos[sg.a], pos[sg.b]).0;
-                        if d <= w * 0.5 + 1.5 && best.is_none_or(|(bd, _)| d < bd) {
+                        // Village mouths already reach the axis (reattach_ends).
+                        // Only an actual T can stand in for a shared vertex.
+                        // A nearby ribbon would give the loop search a false detour.
+                        let join = if small { super::network::EPS } else { w * 0.5 + 1.5 };
+                        if d <= join && best.is_none_or(|(bd, _)| d < bd) {
                             best = Some((d, k));
                         }
                     }
@@ -1524,6 +1558,21 @@ mod tests {
         return_corridors(&mut l, &before);
         assert_eq!(l.blocks.len(), 1);
         assert!((g::area(&l.blocks[0].shape) - 80. * 87.).abs() < 1.0, "the strip is left: {}", g::area(&l.blocks[0].shape));
+    }
+
+    #[test]
+    fn pruning_a_village_keeps_the_short_link_to_an_occupied_lane() {
+        let mut l = layout(json!([
+            {"path":[{"x":-20.,"y":0.},{"x":0.,"y":0.},{"x":20.,"y":0.}],"widths":[4.,4.,4.],"rank":1,"role":"regional"},
+            {"path":[{"x":0.,"y":0.},{"x":0.,"y":2.9},{"x":0.,"y":3.},{"x":0.,"y":12.},{"x":0.,"y":20.}],"widths":[3.],"rank":3,"role":"lane"}
+        ]));
+        l.config = Some(LayoutConfig { road_width_by_size: true, ..Default::default() });
+        l.structure = Some(serde_json::from_value(json!({"metrics":{"plannedPopulation":200}})).unwrap());
+        prune_settled(&mut l, &[], &[g::rectangle(2., 10., 8., 21.)]);
+        super::super::network::polish_ends(&mut l.streets, &[], true);
+        let lane = l.streets.iter().find(|s| s.role == "lane").unwrap();
+        assert_eq!(lane.path[0], Point { x: 0., y: 0. });
+        assert_eq!(lane.path.last().unwrap().y, 20.);
     }
 
     #[test]

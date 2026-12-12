@@ -6,6 +6,12 @@
 
 - Moving, adding or removing the gates of a town wall, or changing its gate count, no longer rebuilds the whole town: the streets and quarters stay as they were and only the wall works and the streets at the gates follow (the plan of a 20 000-inhabitant town updates in about a tenth of a second instead of two; its lots and buildings are then laid again as before). A gate you place always stays and gets its crossing over the moat: a street is led to it on both sides, along the wall or round the blocks where it can, and across the blocks only as a last resort, at their narrowest and without leaving slivers of lots; a moved main gate takes its main or regional road with it, and the old stretch of road to the closed gate goes, or stays as a plain street where houses line it.
 
+- Villages and hamlets get narrower streets and far fewer main streets: a village keeps one main street (the road through it, or the one to its centre) and no avenue, a hamlet has no street wider than a plain street, and the road through a village narrows to its main street. Small towns under 5 000 inhabitants follow the same curve more gently; larger towns are unchanged.
+
+- Village lanes keep their connections when unused streets are trimmed. A home inside the wall no longer keeps a dead end open across the moat. Small open villages check how many households fit on the remaining plots before accepting the plan.
+
+- Roads and bridges no longer run into a town wall where it has no gate: a road between towns stops at its last junction outside the walls, a bridge that would land on the wall is dropped with the road that led only to it, and a road whose bridge was dropped no longer stops at the river bank.
+
 - Fewer sharp V-shaped street folds: dead-end links and gate approaches no longer fold back on their own street, and small wall pieces split off a large enclosure are fitted to their own built area.
 
 - Bridges at walled towns land on a gate or a street that reaches one, small built quarters at the foot of the walls always keep a way to the rest of the town, and walled towns generate a little faster (the walls are fitted to the built area once instead of up to three times).
@@ -35,6 +41,10 @@
 - A port is as large as its water allows, whatever the size of its town: full harbours on the sea, medium quays on large or sea-linked lakes and wide navigable rivers, and only a small landing on other rivers and small lakes, with no merchant harbour, moles, warehouse quarter or port walls.
 
 - A Fantasy Map Generator burg marked as a port is always a declared port, on a coast or a river: it always gets a port, even on a narrow or dry stream, where it is a few planks and a boat.
+
+- Towns and villages on a river that holds water all year get a few small fishing landings, even where big boats cannot sail: a short timber stage with one or two small boats, moored or pulled up on the bank of a narrow stream, near the streets that reach the water and away from bridges, walls and quays. The landing beside a bridge is laid only at the town's own bridge, never at a crossing far out in the country. Dry and seasonal beds still get none.
+
+- Only a real port shapes a town wall: on a small or barely navigable river the wall no longer reaches out round a waterside quarter, or walls one apart, for a landing with a boat or two; the landing lies inside the town where its wall meets the bank, or in a faubourg outside. A wall along such a bank opens no gate without a street, and the faubourg streets across the stream no longer end loose against it.
 
 - The ground keeps at most about two thirds of the graphics memory the app allows itself, dropping its least recently seen tiles first: towns, shadows and 3D always find room, and a large map no longer fills the memory to the point of crashing the tab; navigation stays as fast.
 

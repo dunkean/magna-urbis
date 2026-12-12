@@ -9,7 +9,7 @@ use super::subdivision::split_quarter;
 use super::vacancy::{drop_vacant_quarters, peel_vacant_edges};
 use crate::urban::{
     Block, Layout, LayoutConfig, Morph, Point, Quarter, Shape, Site, Street, edits,
-    footprint::{GrowthGround, capacity}, fortification, geometry as g, kinds, macroplan, par, profile::Lap, roles, warnings,
+    footprint::{GrowthGround, capacity}, fortification, geometry as g, kinds, macroplan, par, profile::Lap, trim, warnings,
 };
 use crate::{noise::Noise, rng::Rng};
 use std::sync::{Arc, Mutex};
@@ -142,6 +142,12 @@ pub(in crate::urban) fn generate_on(
     }
     Ok(Drawing { layout, retry_source })
 }
+/// Households a drawing misses with its streets at their laid widths: a place
+/// under 5 000 chooses and sizes its plan as laid (`CapacityPlan::narrowed_share`).
+fn laid_shortfall(p: &crate::urban::CapacityPlan) -> f64 {
+    if p.narrowed_share == 0.0 { p.shortfall } else { (p.required - p.predicted * (1.0 - p.narrowed_share)).max(0.0) }
+}
+
 fn generate_planned(
     seed: &str,
     site: &Site,
@@ -195,13 +201,32 @@ fn generate_planned(
     // must not buy a second plan of the whole town.
     let share = if fortification::walled_on_water(&first, surface) { 0.10 } else { 0.05 };
     let tolerance = (share * p.required).max(if cfg.small_place_capacity { 8.0 } else { 0.0 });
-    if cfg.capacity_yield > 0.0
-        || p.forecast <= 0.0
-        || p.shortfall <= tolerance
-        || p.measured_plan <= 0.0
-    {
+    // Measured as laid: the households a place under 5 000 gained from its
+    // narrower streets do not shrink its land (`CapacityPlan::narrowed_share`).
+    let laid = 1.0 - p.narrowed_share;
+    if cfg.capacity_yield > 0.0 || p.forecast <= 0.0 || p.measured_plan <= 0.0 {
         return Ok(first.into());
     }
+    // Open villages give surplus blocks back to the fields (leave_fringe_fields).
+    // A sample of the original blocks can overstate what remains after that
+    // cut, squares and reservations. Check the real allocation before accepting.
+    let housed = |layout: &Layout| {
+        let part = trim::village_parcels(seed, layout, cfg, site.population, surface)?;
+        Some(part.programme?.allocations.iter().map(|a| a.households).sum::<f64>())
+    };
+    let shortfall = laid_shortfall(p);
+    let actual = if shortfall <= tolerance {
+        if site.population >= 1200 || !first.enclosures.is_empty() || !cfg.road_width_by_size
+            || cfg.programme.intent != "settlement" || matches!(cfg.programme.state.as_str(), "abandoned" | "ruined")
+        {
+            return Ok(first.into());
+        }
+        let Some(homes) = housed(&first) else { return Ok(first.into()) };
+        if homes >= p.households || p.required - homes <= tolerance { return Ok(first.into()); }
+        Some(homes)
+    } else {
+        None
+    };
     // Probe and measure at the same densification: the lots as finally
     // densified on the real blocks, against the probed forecast at that level.
     let planned = p.network_densify.clamp(0.0, 1.0);
@@ -211,11 +236,9 @@ fn generate_planned(
     } else {
         p.forecast
     };
-    let measured = if t > planned {
-        p.predicted
-    } else {
-        p.measured_plan
-    };
+    // Only extrapolated yields need the land adjustment. The allocation
+    // already counted the households on the retained plots.
+    let measured = actual.unwrap_or(laid * if t > planned { p.predicted } else { p.measured_plan });
     // On a fully extended, fully densified plan, a sample within the planning
     // tolerance confirms the forecast. Recalibrate only for a new deficit or
     // when the measured blocks cannot accommodate the households themselves.
@@ -238,8 +261,11 @@ fn generate_planned(
         generate_once(seed, site, &again, m, ground, roads)?.into()
     };
     laps.lap("redraw");
-    let short = |l: &Layout| capacity::of(l).map_or(f64::INFINITY, |p| p.shortfall);
-    Ok(if short(&second.layout) < short(&first) {
+    let better = match actual {
+        Some(homes) => housed(&second.layout).is_some_and(|next| next > homes),
+        None => capacity::of(&second.layout).is_some_and(|next| laid_shortfall(next) < shortfall),
+    };
+    Ok(if better {
         second
     } else {
         first.into()

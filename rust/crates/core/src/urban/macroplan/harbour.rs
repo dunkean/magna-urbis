@@ -22,7 +22,7 @@ use quays::gentle_behind;
 pub(in super::super) use quays::{quays, seaward};
 mod navigation;
 use navigation::{NAVIGABLE, channel_width, navigable_front, river_side, rock_side};
-pub(in super::super) use navigation::{PortTier, crosses_sea, declared_port, front_water, keep_sea_access, navigable, port_population, protect_navigation, quay_tier, river_navigable};
+pub(in super::super) use navigation::{PortTier, crosses_sea, declared_port, front_water, keep_sea_access, navigable, port_population, protect_navigation, quay_tier, river_navigable, river_perennial, walled_port};
 mod works;
 use works::{HARBOUR_REACH, centred, densify, landing_links, landing_streets, quay_budget, sub_path, touching, unlaid, untangled, works_with_minimum};
 pub(in super::super) use works::{configured_works, typed_works, works};
@@ -282,7 +282,7 @@ pub(in super::super) fn town_port(
         return vec![];
     }
     let reach = Reach::new(surface, site.center, streets);
-    let mut yards: Vec<Shape> = fronts(streets, false, culture, 0.0).iter().flat_map(|s| g::dry_clip(&surface, s)).collect();
+    let mut yards: Vec<Shape> = fronts(streets, false, culture, 0.0, surface).iter().flat_map(|s| g::dry_clip(&surface, s)).collect();
     yards.retain(|s| g::area(s) > 200.0 && reach.holds(g::interior_point(s)));
     let Some((phase, zone)) = quarters.iter().max_by_key(|q| q.phase).map(|q| (q.phase, q.zone.clone())) else { return vec![] };
     // A yard is one quarter from the quay to the wall: the quarters give up what they hold of it, so no

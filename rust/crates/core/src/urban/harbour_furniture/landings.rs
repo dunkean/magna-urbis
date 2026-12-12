@@ -33,28 +33,49 @@ const STRIP: (f64, f64) = (2.0, 0.5);
 /// Height of a plain landing's deck above its water (m).
 const LANDING_DECK: f64 = 0.3;
 
+/// What a plain landing lays (`lay_landing`).
+#[derive(Clone, Copy)]
+struct Stage {
+    /// Length of the strip along the bank (m).
+    length: f64,
+    /// Most small boats (three at most).
+    boats: usize,
+    /// The strip and its posts; without (a steep bank with no shelf), the boats alone, moored at its foot.
+    strip: bool,
+    /// The boats moored afloat; without (water too narrow for them), drawn up on the bank.
+    afloat: bool,
+    /// The strip's material; `None`: the family's (stone for a stone family, else timber).
+    material: Option<&'static str>,
+    /// Nothing is moored there.
+    keep_out: Option<Obb>,
+}
+impl Stage {
+    fn new(length: f64, boats: usize) -> Self {
+        Self { length, boats, strip: true, afloat: true, material: None, keep_out: None }
+    }
+}
+
 /// A plain landing on the bank at `bank` (the first water), its water side
-/// `n`: one strip `length` m long along the bank, flush with it (a timber
-/// deck, or stone for a stone family) 0.3 m above the water, a post
-/// at each end and one in the middle, and up to `boats` small boats moored
-/// alongside, parallel to the bank. Nothing else: no coping stroke, jetty or
-/// shed. Without `strip` (a steep bank with no shelf), the boats alone, moored
-/// at its foot. Nothing is moored on `keep_out`.
-#[allow(clippy::too_many_arguments)]
-fn lay_landing(seed: &str, culture: &str, surface: Surface<'_>, bank: Point, n: Point, length: f64, boats: usize, strip_laid: bool, keep_out: Option<Obb>) -> Vec<Quay> {
+/// `n`: one strip along the bank, flush with it, 0.3 m above the water, a
+/// post at each end (and one in the middle of a strip of 10 m or more), and
+/// up to `stage.boats` small boats moored alongside, parallel to the bank, or
+/// drawn up on the bank behind the strip. Nothing else: no coping stroke,
+/// jetty or shed.
+fn lay_landing(seed: &str, culture: &str, surface: Surface<'_>, bank: Point, n: Point, stage: Stage) -> Vec<Quay> {
     let Some((class, boat_length, beam)) = small_craft(culture) else { return vec![] };
-    let material = if text(family_of(culture), "material", "auto") == "stone" { "stone" } else { "timber" };
+    let material = stage.material.unwrap_or(if text(family_of(culture), "material", "auto") == "stone" { "stone" } else { "timber" });
+    let (length, strip_laid) = (stage.length, stage.strip);
     let mut b = Builder {
         surface,
         platforms: vec![],
         solid: vec![],
-        occupied: keep_out.into_iter().collect(),
+        occupied: stage.keep_out.into_iter().collect(),
         items: vec![],
         rng: Rng::new(&format!("{seed}\u{1}harbour-landing-v1")),
         stone: material == "stone",
         has_mole: false,
         boats: 0,
-        boat_cap: boats.min(3),
+        boat_cap: stage.boats.min(3),
         posts: 0,
         cargo: 0,
         level_at: None,
@@ -83,11 +104,16 @@ fn lay_landing(seed: &str, culture: &str, surface: Surface<'_>, bank: Point, n: 
     // Mooring posts a metre above the deck: a post stands 2.1 m above the
     // water its deck height names (`harbourStyle.ts`), so it names a water
     // 0.8 m lower.
-    for k in if strip_laid { [-1.0, 0.0, 1.0].as_slice() } else { [].as_slice() } {
+    let posts: &[f64] = match (strip_laid, length >= 10.0) {
+        (false, _) => &[],
+        (true, false) => &[-1.0, 1.0],
+        (true, true) => &[-1.0, 0.0, 1.0],
+    };
+    for k in posts {
         let post = Obb { c: add(add(bank, t, *k * (half - 0.6)), n, STRIP.1 + 0.3), u: t, hl: 0.25, hw: 0.25 };
         b.push("post", "timber", post.shape(), water + 1.0 - 0.8);
     }
-    for k in 0..b.boat_cap {
+    for k in 0..if stage.afloat { b.boat_cap } else { 0 } {
         let along = -half + boat_length * 0.5 + 0.5 + k as f64 * (boat_length + 1.5);
         if along + boat_length * 0.5 > half + 2.0 {
             break;
@@ -96,10 +122,13 @@ fn lay_landing(seed: &str, culture: &str, surface: Surface<'_>, bank: Point, n: 
         let bow = if b.rng.chance(0.5) { t } else { neg(t) };
         b.float(class, c, bow);
     }
-    // Water too narrow or too dry to float a boat (a brook, a dry bed): one boat drawn up on the bank behind the strip.
-    let ashore = Obb { c: add(bank, n, -(STRIP.0 + 0.6 + beam * 0.5)), u: t, hl: boat_length * 0.5, hw: beam * 0.5 };
-    if strip_laid && b.boats == 0 && b.boat_cap > 0 && ashore.samples().iter().all(|&p| !surface.wet(p)) && !b.occupied.iter().any(|o| o.overlaps(&ashore)) {
-        b.boat("boat-ashore", class, ashore);
+    // Water too narrow or too dry to float a boat (a brook, a dry bed): one boat, or two side by side, drawn up on
+    // the bank behind the strip.
+    for k in 0..if strip_laid && b.boats == 0 { b.boat_cap.min(2) } else { 0 } {
+        let ashore = Obb { c: add(bank, n, -(STRIP.0 + 0.6 + beam * 0.5 + k as f64 * (beam + 0.6))), u: t, hl: boat_length * 0.5, hw: beam * 0.5 };
+        if ashore.samples().iter().all(|&p| !surface.wet(p)) && !b.occupied.iter().any(|o| o.overlaps(&ashore)) {
+            b.boat("boat-ashore", class, ashore);
+        }
     }
     b.items
 }
@@ -133,10 +162,20 @@ pub(super) fn stream_landing(seed: &str, layout: &mut Layout, surface: Surface<'
         ));
         return;
     };
-    let items = lay_landing(seed, &layout.culture, surface, bank, u, 6.0, 1, true, None);
+    let items = lay_landing(seed, &layout.culture, surface, bank, u, Stage::new(6.0, 1));
     if let Some(structure) = layout.structure.as_mut() {
         structure.quays.extend(items);
     }
+}
+
+/// How far (m) from the built area a bridge still carries the town's landing.
+const BRIDGE_LANDING_REACH: f64 = 100.0;
+
+/// Whether `p` lies within `BRIDGE_LANDING_REACH` m of the block outline `ring`.
+fn near_built(ring: &[Point], p: Point) -> bool {
+    let r = BRIDGE_LANDING_REACH;
+    let (x0, y0, x1, y1) = bbox(ring);
+    p.x > x0 - r && p.x < x1 + r && p.y > y0 - r && p.y < y1 + r && (inside(ring, p) || (0..ring.len()).any(|i| super::shore::segment_distance(p, ring[i], ring[(i + 1) % ring.len()]) < r))
 }
 
 /// A town on a navigable river whose planner laid no quay (a village under
@@ -144,7 +183,8 @@ pub(super) fn stream_landing(seed: &str, layout: &mut Layout, surface: Surface<'
 /// boats: on the town bank beside its first bridge over the river, a coping
 /// strip of 12 m along the bank, three mooring posts and one to three small
 /// boats moored alongside, parallel to the flow. False when there is no
-/// such bridge.
+/// such bridge. The bridge is the town's: its first water lies within
+/// `BRIDGE_LANDING_REACH` m of a block, never a crossing of the region far out.
 pub(super) fn landing(seed: &str, layout: &mut Layout, population: u32, surface: Surface<'_>) -> bool {
     let Some((_, _, beam)) = small_craft(&layout.culture) else { return false };
     // The first bridge over water, walked from its end nearer the centre to the first water.
@@ -172,6 +212,9 @@ pub(super) fn landing(seed: &str, layout: &mut Layout, population: u32, surface:
         };
         let first = (0..(total * 2.0) as usize).map(|k| k as f64 * 0.5).find(|&d| surface.wet(at(d).0))?;
         let (bank, d) = at(first);
+        if !layout.blocks.iter().any(|b| near_built(&b.shape.outer, bank)) {
+            return None;
+        }
         let mut width = 0.0;
         while width < 400.0 && surface.wet(add(bank, d, width + 0.5)) {
             width += 0.5;
@@ -192,11 +235,149 @@ pub(super) fn landing(seed: &str, layout: &mut Layout, population: u32, surface:
     };
     // Nothing moored under or against the bridge.
     let bridge_water = Obb { c: add(bridge, d, width * 0.5), u: d, hl: width * 0.5 + 2.0, hw: 8.0 };
-    let items = lay_landing(seed, &layout.culture, surface, bank, d, 12.0, if population < 150 { 1 } else { 2 }, true, Some(bridge_water));
+    let items = lay_landing(seed, &layout.culture, surface, bank, d, Stage { keep_out: Some(bridge_water), ..Stage::new(12.0, if population < 150 { 1 } else { 2 }) });
     let Some(structure) = layout.structure.as_mut() else { return false };
     let landed = !items.is_empty();
     structure.quays.extend(items);
     landed
+}
+
+/// Street roles that stand on or over the water, or along a curtain: no fishing landing is reached from them.
+const OFF_BANK: [&str; 8] = ["bridge", "pier", "landing", "mole", "boardwalk", "causeway", "ford", "wall-lane"];
+
+/// A place on a river bank for a fishing landing: the bank (first water), the unit normal towards the water and the
+/// width of the river across it (m).
+#[derive(Clone, Copy)]
+struct Berth {
+    bank: Point,
+    n: Point,
+    width: f64,
+}
+
+/// Fishermen's landings on a river that holds water all year (`harbour::river_perennial`), navigable or not
+/// (`harbours.json` `fishingLandings`): whoever lives on a river keeps a few small boats. As many as the town's
+/// size asks (`count`) less the landings, quay bands and jetties it already has, spread along its own banks where
+/// a street comes within `reach` of a shelving bank: a short timber stage with its posts and one or two small craft
+/// of its culture, afloat when the river is wide enough for them, else drawn up on the bank. Never under or beside
+/// a bridge, on a wall circuit (curtain, ditch, works) or near another water work. Furniture only: no port
+/// programme, population or basin. Idempotent.
+pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32, surface: Surface<'_>) {
+    let rules = &data()["fishingLandings"];
+    let Some(structure) = layout.structure.as_ref() else { return };
+    // A canal town's boats lie in its canals (`canal_boats`).
+    if !structure.waterways.is_empty() || surface.n == 0 {
+        return;
+    }
+    let Some((_, _, beam)) = small_craft(&layout.culture) else { return };
+    let mut rng = Rng::new(&format!("{seed}\u{1}fishing-landings-v1"));
+    let span = |key: &str, lo: f64, hi: f64| (rules[key][0].as_f64().unwrap_or(lo), rules[key][1].as_f64().unwrap_or(hi));
+    let whole = |rng: &mut Rng, (lo, hi): (f64, f64)| (lo + (rng.unit() * (hi - lo + 1.0)).floor()).min(hi).max(0.0) as usize;
+    let tier = rules["count"].as_array().and_then(|tiers| tiers.iter().find(|t| t["below"].as_u64().is_none_or(|b| u64::from(population) < b)));
+    let wanted = tier.map_or(0, |t| whole(&mut rng, (num(t, "min", 0.0), num(t, "max", 0.0))));
+    let held = structure.quays.iter().filter(|q| matches!(q.kind.as_str(), "landing" | "quay" | "jetty")).count();
+    if held >= wanted {
+        return;
+    }
+    let (reach, spacing) = (num(rules, "reach", 25.0), num(rules, "spacing", 40.0));
+    let (bridge_clear, wall_clear) = (num(rules, "bridgeClearance", 15.0), num(rules, "wallClearance", 10.0));
+    let near_ring = |ring: &[Point], p: Point, r: f64| {
+        let (x0, y0, x1, y1) = bbox(ring);
+        p.x > x0 - r && p.x < x1 + r && p.y > y0 - r && p.y < y1 + r && (inside(ring, p) || (0..ring.len()).any(|i| super::shore::segment_distance(p, ring[i], ring[(i + 1) % ring.len()]) < r))
+    };
+    let bridges: Vec<&[Point]> = layout.streets.iter().filter(|s| matches!(s.role.as_str(), "bridge" | "causeway" | "ford")).map(|s| s.path.as_slice()).collect();
+    // The curtain lines, with their half bodies and the clearance, and every shape of the circuits (curtain body,
+    // works outside it, ditch pieces).
+    let curtains: Vec<(&[Point], f64)> = layout.enclosures.iter().filter(|e| e.path.len() >= 2).map(|e| (e.path.as_slice(), e.curtain_width_m * 0.5 + wall_clear)).collect();
+    let circuits: Vec<&Shape> = layout.enclosures.iter().flat_map(|e| e.reserve.iter().chain(e.ditch.iter().map(|w| &w.shape))).collect();
+    let free = |p: Point| {
+        !bridges.iter().any(|path| path.windows(2).any(|w| super::shore::segment_distance(p, w[0], w[1]) < bridge_clear))
+            && !curtains.iter().any(|(ring, r)| near_ring(ring, p, *r))
+            && !circuits.iter().any(|s| near_ring(&s.outer, p, wall_clear))
+            && !structure.quays.iter().any(|q| near_ring(&q.shape.outer, p, spacing))
+            && !layout.blocks.iter().any(|b| near_ring(&b.shape.outer, p, 0.0))
+    };
+    // The nearest river cell of the planning grid within `reach` of a point (its centre).
+    let cell = surface.width / surface.n as f64;
+    let side = surface.n as isize;
+    let river_cell = |p: Point| {
+        let (cx, cy, r) = ((p.x / cell).floor() as isize, (p.y / cell).floor() as isize, (reach / cell).ceil() as isize + 1);
+        (cy - r..=cy + r)
+            .flat_map(|y| (cx - r..=cx + r).map(move |x| (x, y)))
+            .filter(|&(x, y)| x >= 0 && y >= 0 && x < side && y < side && surface.water[(y * side + x) as usize] == 3)
+            .map(|(x, y)| Point { x: (x as f64 + 0.5) * cell, y: (y as f64 + 0.5) * cell })
+            .filter(|&q| dist(p, q) <= reach + cell)
+            .min_by(|a, b| dist(p, *a).total_cmp(&dist(p, *b)))
+    };
+    // A berth from a street point `p` towards the river cell `q`: the first water on the way, within `reach`; the
+    // water side there (the mean of the directions that find water 3 m out) and the waterline square to it; a river
+    // bed wide enough and perennial; a shelving bank, clear of bridges, walls, works and blocks.
+    let berth = |p: Point, q: Point| -> Option<Berth> {
+        let d = dist(p, q).max(1e-9);
+        let u = Point { x: (q.x - p.x) / d, y: (q.y - p.y) / d };
+        let e = (0..=((d + cell) * 2.0) as usize).map(|k| k as f64 * 0.5).find(|&e| surface.wet(add(p, u, e)))?;
+        if e > reach {
+            return None;
+        }
+        let first = add(p, u, e);
+        let side = (0..16).map(|k| rotate(Point { x: 1.0, y: 0.0 }, k as f64 * std::f64::consts::PI / 8.0)).filter(|&v| surface.wet(add(first, v, 3.0))).fold(Point { x: 0.0, y: 0.0 }, |s, v| Point { x: s.x + v.x, y: s.y + v.y });
+        let l = side.x.hypot(side.y);
+        if l < 1e-6 {
+            return None;
+        }
+        let n = Point { x: side.x / l, y: side.y / l };
+        let from = add(first, n, -4.0);
+        let bank = add(from, n, (0..=16).map(|k| k as f64 * 0.5).find(|&e| surface.wet(add(from, n, e)))?);
+        if surface.solid(bank) || harbour::water_code(surface, add(bank, n, 1.0)) != 3 {
+            return None;
+        }
+        let mut width = 0.0;
+        while width < 400.0 && surface.wet(add(bank, n, width + 0.5)) {
+            width += 0.5;
+        }
+        let shelving = foot(surface, bank, n) == Foot::Shelf;
+        let clear = [add(bank, n, -STRIP.0), bank, add(bank, n, (width * 0.5).min(8.0))].into_iter().all(&free);
+        (width >= num(rules, "minWidth", 2.0) && harbour::river_perennial(surface, width) && shelving && clear).then_some(Berth { bank, n, width })
+    };
+    let centre = layout.center;
+    let mut claimed: Vec<Point> = vec![];
+    let mut berths: Vec<Berth> = vec![];
+    for s in layout.streets.iter().filter(|s| !OFF_BANK.contains(&s.role.as_str())) {
+        for w in s.path.windows(2) {
+            let steps = (dist(w[0], w[1]) / 8.0).ceil().max(1.0) as usize;
+            for k in 0..=steps {
+                let p = Point { x: w[0].x + (w[1].x - w[0].x) * k as f64 / steps as f64, y: w[0].y + (w[1].y - w[0].y) * k as f64 / steps as f64 };
+                // One try per stretch of bank: a river cell another street point already tried is passed.
+                let Some(q) = river_cell(p) else { continue };
+                if claimed.iter().any(|&c| dist(c, q) < spacing * 0.5) {
+                    continue;
+                }
+                claimed.push(q);
+                berths.extend(berth(p, q));
+            }
+        }
+    }
+    // Spread along the banks: the first near the centre, then each as far from the chosen ones as it can (up to
+    // 200 m) and still near the centre, `spacing` apart; a seeded jitter varies the choice between towns.
+    let jitter: Vec<f64> = berths.iter().map(|_| rng.range(0.0, 30.0)).collect();
+    let mut chosen: Vec<usize> = vec![];
+    for _ in held..wanted {
+        let gap = |i: usize| chosen.iter().map(|&j| dist(berths[i].bank, berths[j].bank)).fold(f64::INFINITY, f64::min);
+        let score = |i: usize| if chosen.is_empty() { 0.0 } else { gap(i).min(200.0) } - 0.3 * dist(berths[i].bank, centre) + jitter[i];
+        let Some(best) = (0..berths.len()).filter(|&i| gap(i) >= spacing).max_by(|&a, &b| score(a).total_cmp(&score(b))) else { break };
+        chosen.push(best);
+    }
+    let stage = span("stage", 4.0, 8.0);
+    let boats = span("boats", 1.0, 2.0);
+    let share = num(rules, "afloatBeamShare", 0.25);
+    let culture = layout.culture.clone();
+    let Some(structure) = layout.structure.as_mut() else { return };
+    for (k, &i) in chosen.iter().enumerate() {
+        let Berth { bank, n, width } = berths[i];
+        let length = rng.range(stage.0, stage.1);
+        let boats = whole(&mut rng, boats);
+        let laid = Stage { afloat: beam <= share * width, material: Some("timber"), ..Stage::new(length, boats) };
+        structure.quays.extend(lay_landing(&format!("{seed}\u{1}fishing-{k}"), &culture, surface, bank, n, laid));
+    }
 }
 
 /// The land around a point on a coarse grid of the drawn water (cells of
@@ -385,7 +566,7 @@ pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cf
         150..TOWN_PORT => (14.0, 2),
         _ => (24.0, 3),
     };
-    let items = lay_landing(seed, &layout.culture, surface, bank, n, length, boats, shore_foot == Foot::Shelf, None);
+    let items = lay_landing(seed, &layout.culture, surface, bank, n, Stage { strip: shore_foot == Foot::Shelf, ..Stage::new(length, boats) });
     if items.is_empty() {
         return;
     }
@@ -471,6 +652,6 @@ pub(super) fn simple_landing(seed: &str, layout: &mut Layout, population: u32, s
     structure.quays.clear();
     let Some((bank, f)) = landing else { return };
     let (length, boats) = if population < TOWN_PORT { (if population < 150 { 8.0 } else { 14.0 }, if population < 150 { 1 } else { 2 }) } else { ((14.0 + population as f64 / 250.0).min(40.0), 3) };
-    let items = lay_landing(seed, &layout.culture, surface, bank, f.n, length.min(f.len.max(8.0)), boats, true, None);
+    let items = lay_landing(seed, &layout.culture, surface, bank, f.n, Stage::new(length.min(f.len.max(8.0)), boats));
     structure.quays.extend(items);
 }

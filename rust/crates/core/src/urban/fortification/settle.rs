@@ -50,7 +50,7 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
         // trace before it is built: dry land behind its wall walk, one ring per bank of a wide
         // water. A circuit that already does is not moved; a gate point off the new line goes.
         let occupied: Vec<Shape> = layout.quarters.iter().map(|q| q.shape.clone()).collect();
-        let harbour = composition::harbour_fronts(layout);
+        let harbour = composition::harbour_fronts(layout, surface);
         layout.enclosures = std::mem::take(&mut layout.enclosures).into_iter().flat_map(|e| -> Vec<crate::urban::Enclosure> {
             if !e.style.is_empty() || e.path.len() < 4 { return vec![e]; }
             let ring = Shape { outer: e.path[..e.path.len() - 1].to_vec(), holes: vec![] };

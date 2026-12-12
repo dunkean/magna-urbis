@@ -82,6 +82,26 @@ fn all_port_modes_keep_entire_quarters_on_one_side() {
     }
 }
 
+/// A quay on a small river (32 m, a `Small` port: landing stages) gets no circuit of its own and pulls no wall
+/// round its quarter, even when asked a separate port enclosure; a 96 m navigable river carries a real port.
+#[test]
+fn a_small_river_landing_never_pulls_a_wall() {
+    let h=vec![10.0;N*N];
+    let river=|rows:usize|->Vec<u8> {(0..N*N).map(|i|u8::from(i%N>=66 && (60..60+rows).contains(&(i/N)))*3).collect()};
+    // The quay on the bank outside the town wall, its middle over the river.
+    let port=||{let mut l=layout();l.streets[0].path=vec![pt(1100.0,950.0),pt(1210.0,950.0)];l};
+    let real=river(6);
+    assert!(crate::urban::macroplan::harbour::walled_port(surface(&h,&real),&port().streets));
+    let small=river(2);let s=surface(&h,&small);
+    assert!(!crate::urban::macroplan::harbour::walled_port(s,&port().streets));
+    let mut l=port();let shape=g::rectangle(560.0,560.0,1040.0,1240.0);
+    l.enclosures.push(Enclosure {path:ring(&shape),kind:"wall".into(),style:"flanked".into(),..Default::default()});
+    let before=serde_json::to_vec(&l.enclosures).unwrap();
+    port_walls(&mut l,&LayoutConfig {port_enclosure:"separate".into(),..Default::default()},s);
+    assert!(!l.enclosures.iter().any(|e|e.purpose=="port"),"a port circuit round a small river landing");
+    assert_eq!(serde_json::to_vec(&l.enclosures).unwrap(),before,"the town wall moved for a small river landing");
+}
+
 /// Replays production quarters against the exact reviewed decor and site pairs.
 #[test]
 fn reviewed_witness_matrix() {

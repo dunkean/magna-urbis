@@ -71,6 +71,8 @@ function oriented(ring: Point[], positive: boolean): Point[] {
 export function urbanRoadOwnership(layouts: Layout[]): Shape[] {
   const shapes: Shape[] = [];
   for (const layout of layouts) {
+    // Within its walls the town draws every road: a regional road never runs inside a curtain.
+    for (const curtain of curtainsOf([layout])) shapes.push({ outer: oriented(curtain.ring, true), holes: [] });
     const allocated = layout.structure && layout.structure.mechanism !== 'legacy' ? layout.structure.allocated : layout.quarters.map(q => q.shape);
     for (const shape of allocated)
       if (shape.outer.length >= 3) {
@@ -121,6 +123,93 @@ export function urbanRoadOwnership(layouts: Layout[]): Shape[] {
     }
   }
   return shapes;
+}
+
+/** A regional road end this near (m) a curtain face, and farther than `GATE_REACH` m from its gates, ends on the wall. */
+const WALL_FACE = 12;
+const GATE_REACH = 20;
+/** A road meets a street, another road or a deck within `JUNCTION` m. */
+const JUNCTION = 1.5;
+/** A road end this near (m) the landing of a deck that went led only to it (the span cut, `cityBridges.withoutRetiredSpans`). */
+const LANDING = 8;
+/** A line meeting a road at a sine under this (about 20°) runs along it. */
+const ALONG = 0.34;
+
+/** The walled circuits (a styled curtain with a closed path, as Rust `fortification::walled`). */
+function curtainsOf(layouts: readonly Layout[]): { ring: Point[]; gates: Point[]; half: number }[] {
+  return layouts.flatMap(layout =>
+    (layout.enclosures ?? [])
+      .filter(e => e.style && e.path.length >= 4)
+      .map(e => ({ ring: same(e.path[0], e.path[e.path.length - 1]) ? e.path.slice(0, -1) : e.path, gates: e.gates, half: Math.max(1.5, (e.curtain_width_m ?? 3) * 0.5) })),
+  );
+}
+
+/** Whether `p` lies on a curtain face away from its gates: a road may meet a wall only at a gate. */
+export function wallFaceEnd(layouts: readonly Layout[]): (p: Point) => boolean {
+  const curtains = curtainsOf(layouts).map(c => ({ ...c, box: bounds(c.ring) }));
+  return p =>
+    curtains.some(c => {
+      const reach = c.half + WALL_FACE;
+      if (p.x < c.box[0] - reach || p.x > c.box[2] + reach || p.y < c.box[1] - reach || p.y > c.box[3] + reach) return false;
+      return c.ring.some((q, i) => segmentDistance(p, q, c.ring[(i + 1) % c.ring.length]) <= reach) && c.gates.every(g => Math.hypot(g.x - p.x, g.y - p.y) > GATE_REACH);
+    });
+}
+
+/** Invariant: a regional road never ends on a curtain away from its gates, nor at a `blind` point (the landing of
+ * a deck that went). Such an end goes back to the road's last junction (a town street, another road, a deck) beyond
+ * the blind stretch; a road with none goes whole. */
+function backToJunctions(roads: Street[], layouts: readonly Layout[], blind: (p: Point) => boolean): Street[] {
+  const lines = [...layouts.flatMap(l => l.streets.map(s => s.path)), ...roads.map(r => r.path)];
+  const owner = lines.map((_, i) => i - (lines.length - roads.length));
+  const segments: { a: Point; b: Point; line: number }[] = [];
+  lines.forEach((path, line) => path.forEach((p, i) => i && segments.push({ a: path[i - 1], b: p, line })));
+  const near = boxGrid(segments.map(s => [Math.min(s.a.x, s.b.x), Math.min(s.a.y, s.b.y), Math.max(s.a.x, s.b.x), Math.max(s.a.y, s.b.y)]));
+  /** Distance (m) to the nearest street, road or deck other than `road` within `JUNCTION` m that leaves it, else
+   * infinity. A line along the road (`ALONG`, from the road's direction `u`) is no junction: the town's piece of the
+   * same road, a lane beside it. */
+  const gap = (road: number, p: Point, u: Point): number =>
+    near([p.x, p.y, p.x, p.y], JUNCTION).reduce((best, k) => {
+      const { a, b, line } = segments[k],
+        l = Math.hypot(b.x - a.x, b.y - a.y);
+      if (owner[line] === road || (l > EPS && Math.abs(((b.x - a.x) * u.y - (b.y - a.y) * u.x) / l) < ALONG)) return best;
+      return Math.min(best, segmentDistance(p, a, b));
+    }, Infinity);
+  /** The road from its first point to its last junction walked from its last point; undefined without one. */
+  const trimEnd = (road: number, path: Point[], widths: number[]): { path: Point[]; widths: number[] } | undefined => {
+    let clear = false,
+      best: { i: number; q: Point; gap: number } | undefined;
+    for (let i = path.length - 1; i > 0; i--) {
+      const a = path[i],
+        b = path[i - 1],
+        length = Math.hypot(b.x - a.x, b.y - a.y),
+        u = { x: (b.x - a.x) / (length || 1), y: (b.y - a.y) / (length || 1) },
+        steps = Math.max(1, Math.ceil(length * 4));
+      for (let k = i === path.length - 1 ? 1 : 0; k <= steps; k++) {
+        const q = interpolate(a, b, k / steps);
+        if (!clear) {
+          clear = !blind(q);
+          continue;
+        }
+        // The junction: the nearest point to the street met, walked on while it gets nearer.
+        const d = gap(road, q, u);
+        if (best && !(d < best.gap)) break;
+        if (d < Infinity) best = { i, q, gap: d };
+      }
+      if (best && i > 1 && !(gap(road, path[i - 1], u) < best.gap)) break;
+    }
+    if (!best) return undefined;
+    const kept = [...path.slice(0, best.i), best.q];
+    return kept.some((p, j) => j && !same(p, kept[j - 1])) ? { path: kept, widths: [...widths.slice(0, best.i), widths[best.i - 1] ?? widths[0]] } : undefined;
+  };
+  return roads.flatMap((road, i) => {
+    let piece: { path: Point[]; widths: number[] } | undefined = { path: road.path, widths: road.widths };
+    if (blind(road.path[road.path.length - 1])) piece = trimEnd(i, piece.path, piece.widths);
+    if (piece && blind(piece.path[0])) {
+      const back = trimEnd(i, [...piece.path].reverse(), [...piece.widths].reverse());
+      piece = back && { path: back.path.reverse(), widths: back.widths.reverse() };
+    }
+    return piece ? [{ ...road, ...piece }] : [];
+  });
 }
 
 function segmentDistance(p: Point, a: Point, b: Point): number {
@@ -225,14 +314,14 @@ function uncovered(a: Point, b: Point, covered: Map<string, [number, number][]>)
  * This is a downstream view; neither RoadOutput nor the generation inputs change.
  * Type-only imports keep this adapter usable without loading the Rust WASM engine.
  */
-export function outsideUrbanStreets(streets: Street[], layouts: Layout[]): Street[] {
-  return prepareUrbanRoadClip(layouts)(streets);
+export function outsideUrbanStreets(streets: Street[], layouts: Layout[], landings: readonly Point[] = []): Street[] {
+  return prepareUrbanRoadClip(layouts)(streets, landings);
 }
 
 /** Prepare an immutable layout snapshot once for all regional roads and display styles.
  * Each call retains its own duplicate coverage, including independent bridge artwork.
  */
-export function prepareUrbanRoadClip(layouts: Layout[]): (streets: Street[]) => Street[] {
+export function prepareUrbanRoadClip(layouts: Layout[]): (streets: Street[], landings?: readonly Point[]) => Street[] {
   const masks = urbanRoadOwnership(layouts).map(shape => ({ shape, bounds: bounds(shape.outer) }));
   // A regional piece lying wholly inside the cadastre's blocks is a retired
   // trajectory (e.g. through plots released by the occupancy trim): the plan
@@ -245,7 +334,14 @@ export function prepareUrbanRoadClip(layouts: Layout[]): (streets: Street[]) => 
       return p.x >= b.bounds[0] && p.x <= b.bounds[2] && p.y >= b.bounds[1] && p.y <= b.bounds[3] && inShape(p, b.shape);
     });
   const retired = (s: Street): boolean => s.path.every((p, i) => i === 0 || [0.02, 0.5, 0.98].every(t => inBlock(interpolate(s.path[i - 1], p, t))));
-  return streets => clipUrbanStreets(streets, masks).filter(s => !blocks.length || !retired(s));
+  const onWall = wallFaceEnd(layouts),
+    walled = curtainsOf(layouts).length > 0;
+  return (streets, landings = []) => {
+    const clipped = clipUrbanStreets(streets, masks).filter(s => !blocks.length || !retired(s));
+    if (!walled && !landings.length) return clipped;
+    const blind = (p: Point): boolean => onWall(p) || landings.some(q => Math.hypot(q.x - p.x, q.y - p.y) <= LANDING);
+    return backToJunctions(clipped, layouts, blind);
+  };
 }
 
 function clipUrbanStreets(streets: Street[], masks: { shape: Shape; bounds: Bounds }[]): Street[] {

@@ -398,14 +398,16 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         let improvisation = layout.config.as_ref().map_or(0.0, |c| c.street_improvisation);
         // The ends the walls left, on the final blocks; the pieces and the ramps they leave.
         notes.extend(cut_ends::resolve_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface, Some(roads), improvisation));
-        let laid = layout.streets.len();
+        let laid = layout.streets.clone();
         connect::connect_pieces(layout, roads, surface, false);
         // Step 6 on the final ends: a deck whose landing they cut off is led on or goes, and its ramps
         // with it (`settle_ramps`).
         let mut decks = cut_ends::resolve_decks(layout, &walls, roads, surface);
         connect::settle_ramps(layout);
-        // A ramp that went leaves the end of the street it met, and that end the landing of a deck.
-        if layout.streets.len() != laid {
+        // A deck or a ramp that went, or a street they shortened, leaves the end of the street it met:
+        // the ends are resolved again whenever the network changed, not only when it lost or gained a
+        // street (a lead laid and a deck dropped leave the count as it was).
+        if layout.streets.len() != laid.len() || !layout.streets.iter().zip(&laid).all(|(a, b)| same(a, b)) {
             notes.retain(|n| n.1.rule != "W9");
             notes.extend(cut_ends::resolve_ends(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, surface, Some(roads), improvisation));
             decks = cut_ends::resolve_decks(layout, &walls, roads, surface);

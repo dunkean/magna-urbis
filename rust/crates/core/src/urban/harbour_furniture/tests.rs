@@ -144,7 +144,9 @@ fn a_river_town_without_quay_lands_its_boats_beside_its_bridge() {
     let surface = ground(&height, &water);
     let mut layout: Layout = serde_json::from_value(serde_json::json!({
         "key": "village", "culture": "hanseatic", "center": {"x": 200.0, "y": 128.0},
-        "quarters": [], "blocks": [], "warnings": [], "structure": {},
+        "quarters": [], "warnings": [], "structure": {},
+        // The town's own bridge: a block stands 30 m from its town end.
+        "blocks": [{"shape": {"outer": [{"x": 160.0, "y": 150.0}, {"x": 200.0, "y": 150.0}, {"x": 200.0, "y": 180.0}, {"x": 160.0, "y": 180.0}], "holes": []}, "quarter": 0, "kind": "core", "axis": {"x": 1.0, "y": 0.0}}],
         "streets": [{"path": [{"x": 160.0, "y": 128.0}, {"x": 60.0, "y": 128.0}], "widths": [5.0, 5.0], "rank": 2, "role": "bridge"}]
     }))
     .unwrap();
@@ -499,4 +501,84 @@ fn a_declared_port_on_a_two_metre_dry_stream_gets_a_landing() {
     let (x0, _, x1, _) = bbox(&strip.shape.outer);
     assert!(x0 < 141.5 && x1 > 140.5, "planks off the bank: x {x0}..{x1}");
     assert!(landed(false).is_empty(), "a landing for an undeclared town");
+}
+
+/// A village on a river bed over x in [x0, 140) (raster and vector ribbons) under the climate `zone`: a street along
+/// x = 160 and one towards the water at y = 128. The items its furniture lays, twice (idempotent).
+fn river_village(x0: f64, zone: &str, population: u32) -> Vec<Quay> {
+    let (height, water) = raster(3, x0, 140.0);
+    let mut geography = crate::urban::Geography::new(crate::urban::VectorGeography {
+        land: vec![rectangle(0.0, 0.0, WIDTH, WIDTH).outer],
+        water: vec![vec![rectangle(x0, -10.0, 140.0, WIDTH + 10.0).outer]],
+        ..Default::default()
+    }, WIDTH).unwrap();
+    geography.set_climate_zone(zone);
+    let surface = Surface { geometry: Some(&geography), ..ground(&height, &water) };
+    let mut layout: Layout = serde_json::from_value(serde_json::json!({
+        "key": "river", "culture": "hanseatic", "center": {"x": 170.0, "y": 128.0},
+        "quarters": [], "blocks": [], "warnings": [], "structure": {},
+        "streets": [
+            {"path": [{"x": 160.0, "y": 20.0}, {"x": 160.0, "y": 236.0}], "widths": [5.0, 5.0], "rank": 2, "role": "street"},
+            {"path": [{"x": 160.0, "y": 128.0}, {"x": 145.0, "y": 128.0}], "widths": [4.0, 4.0], "rank": 3, "role": "street"}
+        ]
+    }))
+    .unwrap();
+    furnish("seed", &mut layout, population, &LayoutConfig::default(), surface);
+    let items = layout.structure.as_ref().unwrap().quays.clone();
+    furnish("seed", &mut layout, population, &LayoutConfig::default(), surface);
+    assert_eq!(layout.structure.as_ref().unwrap().quays.len(), items.len(), "a second pass adds landings");
+    items
+}
+
+/// A hamlet and a village on an 8 m perennial river, too narrow for a port (`river_navigable`), still keep their
+/// fishing boats: one landing for the hamlet, one or two for the village, each a short timber stage on the town
+/// bank with one or two small boats; no quay, jetty or crane.
+#[test]
+fn a_village_on_a_small_perennial_river_gets_fishing_landings() {
+    for (population, most) in [(100, 1), (600, 2)] {
+        let items = river_village(132.0, "", population);
+        let of = |kind: &str| items.iter().filter(|q| q.kind == kind).collect::<Vec<_>>();
+        let stages = of("landing");
+        assert!((1..=most).contains(&stages.len()), "{population}: {} landings", stages.len());
+        for stage in &stages {
+            let (x0, y0, x1, y1) = bbox(&stage.shape.outer);
+            assert!(x0 > 139.0 && x1 < 143.0, "{population}: a stage off the town bank: x {x0}..{x1}");
+            assert!((3.9..=8.1).contains(&(y1 - y0)) && stage.material == "timber", "{population}: stage {:.1} m of {}", y1 - y0, stage.material);
+        }
+        for pair in stages.windows(2) {
+            assert!(dist(mean(&pair[0].shape.outer), mean(&pair[1].shape.outer)) >= 40.0, "{population}: landings side by side");
+        }
+        let boats = of("boat").len() + of("boat-ashore").len();
+        assert!((stages.len()..=2 * stages.len()).contains(&boats), "{population}: {boats} boats at {} landings", stages.len());
+        assert!(of("boat").iter().all(|b| b.shape.outer.iter().all(|p| p.x > 132.0 && p.x < 140.0)), "{population}: a boat out of the river");
+        assert!(["quay", "jetty", "crane", "kerb", "basin"].iter().all(|k| of(k).is_empty()), "{population}: harbour works on a small river");
+    }
+}
+
+/// The same bed in a desert is a wadi with no water all year: no landing, no boat.
+#[test]
+fn a_dry_river_bed_gets_no_fishing_landing() {
+    assert!(river_village(132.0, "desert", 600).is_empty());
+}
+
+/// A town on a 100 m navigable river keeps its quay band and works; a fishing landing, if any, stands clear of them.
+#[test]
+fn a_navigable_river_town_keeps_its_quays() {
+    let (height, water) = raster(3, 40.0, 140.0);
+    let surface = ground(&height, &water);
+    let (streets, platforms) = quay(144.0);
+    let mut layout: Layout = serde_json::from_value(serde_json::json!({
+        "key": "port", "culture": "hanseatic", "center": {"x": 180.0, "y": 128.0},
+        "quarters": [], "blocks": [], "warnings": [], "structure": {"quays": platforms}, "streets": streets
+    }))
+    .unwrap();
+    furnish("seed", &mut layout, 10_000, &LayoutConfig::default(), surface);
+    let bands = of(&layout, "quay");
+    assert!(!bands.is_empty(), "the quay band is gone");
+    assert!(layout.streets.iter().any(|s| s.role == "quay"));
+    for stage in of(&layout, "landing") {
+        let c = mean(&stage.shape.outer);
+        let ring = |b: &Quay| (0..b.shape.outer.len()).map(|i| shore::segment_distance(c, b.shape.outer[i], b.shape.outer[(i + 1) % b.shape.outer.len()])).fold(f64::INFINITY, f64::min);
+        assert!(bands.iter().all(|b| !inside(&b.shape.outer, c) && ring(b) > 20.0), "a landing on the quay band at {c:?}");
+    }
 }

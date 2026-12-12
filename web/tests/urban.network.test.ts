@@ -167,6 +167,22 @@ describe('regional geometry outside native urban quarters', () => {
     expect(outsideUrbanStreets([road(), road()], [])).toHaveLength(1);
   });
 
+  it('never draws a regional road inside a curtain nor up to it away from its gates: it goes back to its junction', () => {
+    const ring = rectangle(0, 0, 100, 100).outer;
+    const walled: Layout = { ...layout(), enclosures: [{ path: [...ring, ring[0]], kind: 'wall', style: 'curtain', curtain_width_m: 3, gates: [{ x: 0, y: 20 }] }] };
+    // A side road joins the regional road at x = -40; the regional road runs on through the curtain at y = 50.
+    const side: Street = { path: [{ x: -40, y: 50 }, { x: -40, y: 120 }], widths: [4, 4], rank: 2, role: 'regional' };
+    const through: Street = { path: [{ x: -80, y: 50 }, { x: 50, y: 50 }], widths: [4, 4], rank: 1, role: 'regional' };
+    const shown = outsideUrbanStreets([through, side], [walled]);
+    expect(xPaths(shown)).toEqual([
+      [-80, -40],
+      [-40, -40],
+    ]);
+    // Through the gate the road is kept up to the curtain.
+    const gated = outsideUrbanStreets([{ ...through, path: [{ x: -80, y: 20 }, { x: 50, y: 20 }] }], [walled]);
+    expect(xPaths(gated)).toEqual([[-80, 0]]);
+  });
+
   it('converts regional roads with type-only imports and accepts no road network', () => {
     expect(regionalOutsideUrban(undefined, [])).toEqual([]);
     const roads: RoadOutput = {

@@ -79,6 +79,30 @@ fn ring_distance(ring: &[Point], p: Point) -> f64 {
 }
 
 /// Streets that pass a curtain on a deck or along the water, and the wall-lanes: never cut ends.
+/// Reach (m) around a street end or a landing within which a road of the request is read for a curtain
+/// crossing: an end the wall left (`MAIN_END`, `FLOAT_REACH`) and the curtain beyond it.
+const THROUGH: f64 = 45.0;
+
+/// A road of the request near `p` crosses a curtain away from its gates within `THROUGH` m: it does not
+/// run on in the regional network from there. The network passes a wall only at a gate (the page draws
+/// no regional road through a curtain), so an end or a landing on that road is judged as a loose one.
+fn request_through_wall(request: &StreetGrid, walls: &WallIndex, enclosures: &[Enclosure], p: Point) -> bool {
+    request.around(p, THROUGH).filter(|sg| g::distance(p, sg.a, sg.b).0 <= THROUGH).any(|sg| {
+        walls.curtains.iter().any(|c| {
+            let e = &enclosures[c.enclosure];
+            c.path.windows(2).filter_map(|w| g::segment_hit(sg.a, sg.b, w[0], w[1])).any(|(_, q)| dist(q, p) <= THROUGH && !gated(e, q))
+        })
+    })
+}
+
+/// Within `GATE_CLEAR` m of a gate or a gatehouse passage of `e`.
+fn gated(e: &Enclosure, q: Point) -> bool {
+    e.gates.iter().any(|&o| dist(o, q) < GATE_CLEAR) || e.gatehouses.iter().any(|gh| g::distance(q, gh.passage[0], gh.passage[1]).0 < GATE_CLEAR)
+}
+
+/// Margin (m) beyond half a curtain's body that a deck's ribbon keeps from it, away from the gates.
+const FOOT_MARGIN: f64 = 1.0;
+
 fn exempt(s: &Street) -> bool {
     gate_budget::water_way(s, false) || matches!(s.role.as_str(), "causeway")
 }
@@ -115,6 +139,7 @@ pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosu
         e: &'a Enclosure,
         enclosure: usize,
     }
+    let walls_index = walls;
     let walls: Vec<Wall> = walls
         .curtains
         .iter()
@@ -125,7 +150,7 @@ pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosu
         return notes;
     }
     let request = main.map(StreetGrid::new);
-    let on_road = |p: Point| request.as_ref().is_some_and(|r| r.around(p, ON_ROAD).any(|sg| g::distance(p, sg.a, sg.b).0 < ON_ROAD));
+    let on_road = |p: Point| request.as_ref().is_some_and(|r| r.around(p, ON_ROAD).any(|sg| g::distance(p, sg.a, sg.b).0 < ON_ROAD) && !request_through_wall(r, walls_index, enclosures, p));
     // Ends that become the close of their lots: (street, at its last point).
     let mut closes: Vec<(usize, bool)> = vec![];
     let frontage = Frontage::new(blocks, enclosures);
@@ -367,7 +392,8 @@ fn deck(s: &Street) -> bool {
     matches!(s.role.as_str(), "bridge" | "ford" | "causeway")
 }
 
-/// A main road: the hang of a deck that went does not take it back (`resolve_ends` judges its end).
+/// A main road: beside a curtain, the hang of a deck that went does not take it back (`resolve_ends` judges
+/// its end).
 fn main_road(s: &Street) -> bool {
     s.rank <= 1 || matches!(s.role.as_str(), "regional" | "outbound")
 }
@@ -382,22 +408,29 @@ fn main_road(s: &Street) -> bool {
 ///   piece (an exception);
 /// - away from the walls, a deck end that meets no street goes with its deck;
 /// - a street left hanging where a deck that went landed goes back to its last junction, whole without
-///   one (a main road stays: `resolve_ends` judges its end);
+///   one (a main road within `MAIN_END` m of a curtain stays: `resolve_ends` judges its end); a road
+///   reaches water only over a deck;
 /// - a piece under `ORPHAN` m joined to nothing, beside a curtain, holding a deck or made of wall-lanes
-///   only, goes whole.
+///   only, goes whole;
+/// - a deck whose ribbon lands under a curtain's footprint (half its body plus `FOOT_MARGIN`) away from its
+///   gates goes: only a wall crossing at a gate lies under a curtain.
 ///
 /// A deck these rules leave with a problem (it lands on a dead end or an island away from the walls, or
-/// on a road of the request only) is returned per nearest circuit as an exception.
+/// on a road of the request only) is returned per nearest circuit as an exception. A road of the request
+/// that runs on through a curtain away from its gates (`request_through_wall`) is no way on.
 pub(super) fn resolve_decks(layout: &mut Layout, walls: &WallIndex, roads: &[Street], surface: Surface<'_>) -> Vec<(usize, WallNote)> {
     let near: Vec<(Arc<Near>, usize)> = walls.curtains.iter().map(|c| (c.near(tol::FLOAT_REACH), c.enclosure)).collect();
     if near.is_empty() {
         return vec![];
     }
     let at_wall = |p: Point| near.iter().any(|(w, _)| w.distance(p, p) < tol::FLOAT_REACH);
+    // The footprint of each curtain: its line, half its body plus `FOOT_MARGIN`, its circuit.
+    let foot: Vec<(Arc<Near>, f64, usize)> = walls.curtains.iter().map(|c| (c.near(tol::FLOAT_REACH), c.body_half + FOOT_MARGIN, c.enclosure)).collect();
     let nearest_circuit = |p: Point| {
         walls.curtains.iter().map(|c| (c.path.windows(2).map(|w| g::distance(p, w[0], w[1]).0).fold(f64::INFINITY, f64::min), c.enclosure)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(0, |d| d.1)
     };
     let length = |s: &Street| s.path.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>();
+    let request = StreetGrid::new(roads);
     // Bounded: each round removes a deck or a street, or lays a way that joins a piece to the network.
     for _ in 0..8 {
         let own = layout.streets.len();
@@ -442,7 +475,8 @@ pub(super) fn resolve_decks(layout: &mut Layout, walls: &WallIndex, roads: &[Str
         let main = held.iter().max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))).map(|(&r, _)| r);
         // From the streets `from` meets, without the deck `i`: the street walked (`DECK_WALK` m at most)
         // and the streets walked.
-        let walk = |i: usize, from: Vec<usize>| -> (f64, Vec<usize>) {
+        // `own_only`: the roads of the request are no way on (one that runs through a curtain off its gates).
+        let walk = |i: usize, from: Vec<usize>, own_only: bool| -> (f64, Vec<usize>) {
             let mut seen: std::collections::HashSet<usize> = [i].into();
             let (mut frontier, mut total, mut piece) = (from, 0.0, vec![]);
             while let Some(j) = frontier.pop() {
@@ -454,7 +488,7 @@ pub(super) fn resolve_decks(layout: &mut Layout, walls: &WallIndex, roads: &[Str
                 if total > DECK_WALK {
                     break;
                 }
-                frontier.extend(adjacent[j].iter().copied().filter(|k| !seen.contains(k)));
+                frontier.extend(adjacent[j].iter().copied().filter(|&k| !seen.contains(&k) && (!own_only || k < own)));
             }
             (total, piece)
         };
@@ -494,22 +528,34 @@ pub(super) fn resolve_decks(layout: &mut Layout, walls: &WallIndex, roads: &[Str
         for i in (0..own).filter(|&i| deck(&net[i]) && net[i].path.len() >= 2) {
             let s = &net[i];
             let ends = [s.path[0], s.path[s.path.len() - 1]];
+            // A deck whose ribbon lands under a curtain's footprint away from its gates goes, and the streets that
+            // led only to it go back: only a wall crossing at a gate lies under a curtain.
+            let half = s.widths.iter().copied().fold(0.0, f64::max) * 0.5;
+            if ends.iter().any(|&p| foot.iter().any(|(w, reach, e)| w.distance(p, p) < reach + half && !gated(&layout.enclosures[*e], p))) {
+                gone[i] = true;
+                landings.extend(ends);
+                continue;
+            }
             let mut judged = false;
             for (k, p) in ends.into_iter().enumerate() {
                 let others = touch(i, p);
                 // On a road of the request only (as joined to the neighbours): the road runs on in the
-                // regional network, which the layout does not hold.
-                if !others.is_empty() && others.iter().all(|&j| j >= own) {
+                // regional network, which the layout does not hold; not where that road runs on through a
+                // curtain away from its gates.
+                let through = request_through_wall(&request, walls, &layout.enclosures, p);
+                if !others.is_empty() && others.iter().all(|&j| j >= own) && !through {
                     judged = true;
                     notes.push((nearest_circuit(p), WallNote { rule: "W7".into(), at: p, reason: format!("the {} lands on a road of the request (as joined to the neighbours): it runs on in the regional network", s.role) }));
                     continue;
                 }
+                // Through a curtain, the road of the request is no way on: only the town's streets are.
+                let others: Vec<usize> = if through { others.into_iter().filter(|&j| j < own).collect() } else { others };
                 let loose = others.is_empty();
-                let (total, piece) = if loose { (0.0, vec![]) } else { walk(i, others) };
+                let (total, piece) = if loose { (0.0, vec![]) } else { walk(i, others, through) };
                 // What it lands on joins a road of the request (as joined to the neighbours), which runs on
                 // in the regional network the layout does not hold.
                 let own_street: f64 = piece.iter().filter(|&&j| j < own).map(|&j| length(&net[j])).sum::<f64>() + 0.0;
-                if !loose && own_street <= DECK_DEAD_END && total > DECK_DEAD_END && piece.iter().any(|&j| j >= own) {
+                if !loose && !through && own_street <= DECK_DEAD_END && total > DECK_DEAD_END && piece.iter().any(|&j| j >= own) {
                     judged = true;
                     notes.push((nearest_circuit(p), WallNote { rule: "W7".into(), at: p, reason: format!("the {} lands on {own_street:.0} m of street that joins a road of the request (as joined to the neighbours): it runs on in the regional network", s.role) }));
                     continue;
@@ -587,14 +633,17 @@ pub(super) fn resolve_decks(layout: &mut Layout, walls: &WallIndex, roads: &[Str
         // A street that ran onto a deck that went: back to its last junction.
         let streets = &mut layout.streets;
         let alive = |gone: &[bool], j: usize| j >= own || !gone[j];
+        // A main road beside a curtain stays (`resolve_ends` leads it on or closes it); away from the walls
+        // nothing else judges its end, so it goes back too: a road reaches water only over a deck.
+        let wall_end = |p: Point| walls.curtains.iter().any(|c| c.near(MAIN_END + c.body_half).distance(p, p) < MAIN_END + c.body_half);
         for i in 0..own {
-            if gone[i] || streets[i].path.len() < 2 || main_road(&streets[i]) {
+            if gone[i] || streets[i].path.len() < 2 {
                 continue;
             }
             for end in [true, false] {
                 let s = &streets[i];
                 let p = if end { *s.path.last().unwrap() } else { s.path[0] };
-                if !landings.iter().any(|&q| dist(p, q) < tol::T_JOIN) || touch(i, p).iter().any(|&j| alive(&gone, j)) {
+                if (main_road(s) && wall_end(p)) || !landings.iter().any(|&q| dist(p, q) < tol::T_JOIN) || touch(i, p).iter().any(|&j| alive(&gone, j)) {
                     continue;
                 }
                 let s = &mut streets[i];

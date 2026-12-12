@@ -471,6 +471,11 @@ pub struct CapacityPlan {
     /// Households the real blocks hold with the tissue as planned (before
     /// any lot densification or fringe reduction of the quarter stage).
     pub measured_plan: f64,
+    /// Share of the block land that a place under 5 000 gained from its
+    /// narrower streets (`network::hierarchy`). The closed loop takes it back
+    /// out of the measure: the probe forecasts with the culture's laid widths,
+    /// so the land and the network stay planned on them.
+    pub narrowed_share: f64,
     /// Households predicted on the final blocks.
     pub predicted: f64,
     /// Households still predicted missing (terrain or bounds reached).
