@@ -18,8 +18,20 @@ const CASTLES: [&str; 4] = [
 
 /// A quarter the user set to `fortified-garrison` gets its fort in any
 /// settlement, or a `garrison_no_site` warning; `automatic` lets a town draw
-/// one on a castle reservation when no quarter asks for it.
-pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface<'_>, automatic: bool) {
+/// one on a castle reservation when no quarter asks for it. `kept`: the forts of
+/// the town planned without its drawn curtains (a drawn curtain plans the town
+/// again): each stands where it stood, with its plan and so its key, on the
+/// block that holds its entry; one the new blocks or the drawn curtain leave no
+/// room for goes, with a warning. No other fort is drawn then.
+pub(in crate::urban) fn finish(layout: &mut Layout, seed: &str, surface: Surface<'_>, automatic: bool, kept: &[GarrisonSite]) {
+    if !kept.is_empty() {
+        for site in kept {
+            if !keep(layout, site, surface) {
+                layout.warnings.push(crate::urban::warnings::garrison_not_kept(site.entry));
+            }
+        }
+        return;
+    }
     let Some(pr) = &layout.programme else { return };
     let population = pr.population;
     let Some(config) = &layout.config else { return };
@@ -162,72 +174,111 @@ fn place(
                     seed: seed.clone(),
                     compact,
                 };
-                let Some(plan) = Fort::urban(&site, &surface) else {
-                    continue;
-                };
-                let mut path = plan.perimeter();
-                if !fits(
-                    &land,
-                    &Shape {
-                        outer: path.clone(),
-                        holes: vec![],
-                    },
-                    surface,
-                ) {
-                    continue;
+                if build(layout, block, reservation, &role, &land, site, street, junction, surface) {
+                    return true;
                 }
-                let Some(yard) = plan.pack(&culture, &seed, &surface) else {
-                    continue;
-                };
-                let mut lanes = plan.lanes();
-                let Some(mut entrance) = lanes.next() else {
-                    continue;
-                };
-                let gate = entrance[0];
-                let approach = unit(junction, gate);
-                let run = dist(junction, gate);
-                if (0..=8).any(|i| surface.wet(at(junction, approach, run * f64::from(i) / 8.0))) {
-                    continue;
-                }
-                entrance.insert(0, junction);
-                path.push(path[0]);
-                let mut wall = Enclosure {
-                    path,
-                    gates: vec![gate],
-                    kind: "wall".into(),
-                    purpose: PURPOSE.into(),
-                    urban_garrison: Some(site),
-                    ..Default::default()
-                };
-                let roads_at_start = layout.streets.len();
-                let warnings_at_start = layout.warnings.len();
-                layout
-                    .streets
-                    .extend(std::iter::once(entrance).chain(lanes).map(super::lane));
-                fortification::defend_precinct(&mut wall, layout, men, surface, &Rng::new(&seed));
-                if wall.reserve.iter().any(|work| !within(&land, work)) {
-                    layout.streets.truncate(roads_at_start);
-                    layout.warnings.truncate(warnings_at_start);
-                    continue;
-                }
-                layout.enclosures.retain(|e| !old_estate(e));
-                layout.enclosures.push(wall);
-                precinct::mark(&mut layout.blocks[block], &role);
-                if let Some(i) = reservation {
-                    layout
-                        .programme
-                        .as_mut()
-                        .expect("programme finished")
-                        .reservations[i]
-                        .street = street;
-                } else {
-                    programme::reserve_urban_garrison(layout, block, street, men, yard.area());
-                }
-                return true;
             }
         }
     }
     false
+}
+
+/// The fort of `site` again (`finish`, `kept`): on the block that holds its
+/// entry (on that block's castle reservation when it has one), its entrance from
+/// the street its frontage met (`frontages`).
+fn keep(layout: &mut Layout, site: &GarrisonSite, surface: Surface<'_>) -> bool {
+    // The block may be reserved for the programme by now (`reserve:programme`): the fort takes it as it took its castle.
+    let Some(block) = layout.blocks.iter().position(|b| g::contains(&b.shape, site.entry)) else {
+        return false;
+    };
+    let Some(pr) = &layout.programme else { return false };
+    let castle = |r: &programme::Reservation| pr.demands.iter().find(|d| d.id == r.demand_id).filter(|d| CASTLES.contains(&d.role.as_str()));
+    let reservation = pr.reservations.iter().position(|r| r.block == block && castle(r).is_some());
+    let role = reservation.and_then(|i| castle(&pr.reservations[i])).map_or("defence.fort", |d| d.role.as_str()).to_owned();
+    let land = reservation.map_or(&layout.blocks[block].shape, |i| &pr.reservations[i].shape).clone();
+    let inward = Point { x: -site.angle.sin(), y: site.angle.cos() };
+    let Some(near) = [8.0, 15.0, 23.0, 32.0].into_iter().find_map(|setback| nearest(at(site.entry, inward, -setback), &layout.streets, 15.0)) else {
+        return false;
+    };
+    build(layout, block, reservation, &role, &land, site.clone(), near.road, near.point, surface)
+}
+
+/// The fort of `site` on the block `block` (its castle `reservation`, else the
+/// whole block, is `land`), its entrance from `junction` on street `street`: an
+/// enclosure, its lanes, the block marked. False, and nothing changed, when it
+/// does not fit.
+#[allow(clippy::too_many_arguments)]
+fn build(layout: &mut Layout, block: usize, reservation: Option<usize>, role: &str, land: &Shape, site: GarrisonSite, street: usize, junction: Point, surface: Surface<'_>) -> bool {
+    let (seed, culture, men) = (site.seed.clone(), site.culture.clone(), site.population);
+    let old_estate = |e: &Enclosure| {
+        e.purpose == "urban-castle"
+            && e.path.first().is_some_and(|&p| g::contains(land, p))
+            && e.path
+                .windows(2)
+                .all(|p| g::segment_within(land, p[0], p[1]))
+    };
+    let Some(plan) = Fort::urban(&site, &surface) else {
+        return false;
+    };
+    let mut path = plan.perimeter();
+    if !fits(
+        land,
+        &Shape {
+            outer: path.clone(),
+            holes: vec![],
+        },
+        surface,
+    ) {
+        return false;
+    }
+    let Some(yard) = plan.pack(&culture, &seed, &surface) else {
+        return false;
+    };
+    let mut lanes = plan.lanes();
+    let Some(mut entrance) = lanes.next() else {
+        return false;
+    };
+    let gate = entrance[0];
+    let approach = unit(junction, gate);
+    let run = dist(junction, gate);
+    if (0..=8).any(|i| surface.wet(at(junction, approach, run * f64::from(i) / 8.0))) {
+        return false;
+    }
+    entrance.insert(0, junction);
+    path.push(path[0]);
+    let mut wall = Enclosure {
+        path,
+        gates: vec![gate],
+        kind: "wall".into(),
+        purpose: PURPOSE.into(),
+        urban_garrison: Some(site),
+        ..Default::default()
+    };
+    let roads_at_start = layout.streets.len();
+    let warnings_at_start = layout.warnings.len();
+    layout
+        .streets
+        .extend(std::iter::once(entrance).chain(lanes).map(super::lane));
+    fortification::defend_precinct(&mut wall, layout, men, surface, &Rng::new(&seed));
+    if wall.reserve.iter().any(|work| !within(land, work)) {
+        layout.streets.truncate(roads_at_start);
+        layout.warnings.truncate(warnings_at_start);
+        return false;
+    }
+    layout.enclosures.retain(|e| !old_estate(e));
+    layout.enclosures.push(wall);
+    precinct::mark(&mut layout.blocks[block], role);
+    if let Some(i) = reservation {
+        layout
+            .programme
+            .as_mut()
+            .expect("programme finished")
+            .reservations[i]
+            .street = street;
+    } else {
+        programme::reserve_urban_garrison(layout, block, street, men, yard.area());
+    }
+    true
 }
 
 fn within(land: &Shape, piece: &Shape) -> bool {

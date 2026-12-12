@@ -57,6 +57,12 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   await __v2Test.wallShapeValidate()                // Validate: writes the override, rebuilds the town, waits for the page
 //                                                     // -> { changed, override } (the circuit's saved WallOverride)
 //   __v2Test.wallShapeCancel()                        // Cancel: nothing written
+//   __v2Test.wallShapeMoveVertex(index, { x, y })     // drags curtain vertex `index` of the draft
+//   __v2Test.wallShapeAddGate({ x, y }, kind?)        // adds a gate ('gate' | 'postern') at the nearest curtain point
+//   __v2Test.wallShapeGate(id, 'remove' | 'toggle')   // removes a gate, or turns it into a postern and back
+//   await __v2Test.wallShapeReset(town, key)          // the wall dialog's "Reset shape and gates" -> { override } after the rebuild
+//   await __v2Test.projectRoundTrip()                 // Save (.muproj with the world) then Open, as the page does -> { bytes }
+//   await __v2Test.decodeCode(code)                   // the recipe a generation code opens: { settings, mods }
 // `?debug=display` and `?debug=style` (any page load) show these reports in a corner overlay.
 //
 // The world is the saved decor (web/decors/<id>.decor): relief, sea, lakes and rivers with their widths
@@ -116,8 +122,20 @@ export interface V2TestBindings {
   renderRequest(): number | undefined;
   setCapture(on: boolean): void;
   captured(): CapturedRequest[] | undefined;
-  /** The wall shape tool of the page (wallShapeEditor.ts). */
-  wallShape?: { start(town: string, key: string): boolean; session(): unknown; moveGate(id: number, p: { x: number; y: number }): boolean; validate(): Promise<boolean>; stop(): void };
+  /** The project as the page's Save writes it (binary `.muproj`, with the world). */
+  saveProject?(): Promise<ArrayBuffer>;
+  /** The wall shape tool of the page (wallShapeEditor.ts), and the wall dialog's "Reset shape and gates". */
+  wallShape?: {
+    start(town: string, key: string): boolean;
+    session(): unknown;
+    moveGate(id: number, p: { x: number; y: number }): boolean;
+    moveVertex(index: number, p: { x: number; y: number }): boolean;
+    addGate(p: { x: number; y: number }, kind?: 'gate' | 'postern'): boolean;
+    gate(id: number, action: 'remove' | 'toggle'): boolean;
+    validate(): Promise<boolean>;
+    reset(town: string, key: string): Promise<void>;
+    stop(): void;
+  };
 }
 interface V2TestRegionPatch {
   options?: Record<string, unknown>;
@@ -644,6 +662,38 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       return { changed, override: structuredClone(bindings.getSettings().urban?.local?.[session.town]?.layout?.overrides?.walls?.[session.key]) };
     },
     wallShapeCancel: () => bindings.wallShape?.stop(),
+    wallShapeMoveVertex(index: number, point: { x: number; y: number }): void {
+      if (!bindings.wallShape?.moveVertex(index, point)) throw new Error(`No vertex ${index} in the open wall session`);
+    },
+    wallShapeAddGate(point: { x: number; y: number }, kind: 'gate' | 'postern' = 'gate'): void {
+      if (!bindings.wallShape?.addGate(point, kind)) throw new Error('No wall circuit open: wallShapeStart() first');
+    },
+    wallShapeGate(id: number, action: 'remove' | 'toggle'): void {
+      if (!bindings.wallShape?.gate(id, action)) throw new Error(`No gate ${id} in the open wall session`);
+    },
+    /** "Reset shape and gates" of the wall dialog; resolves once the town is rebuilt and the display caught up. */
+    async wallShapeReset(town: string, key: string): Promise<{ override?: unknown }> {
+      await bindings.wallShape?.reset(town, key);
+      while (bindings.isBusy()) await new Promise(resolve => setTimeout(resolve, 20));
+      await bindings.displaySettled?.();
+      return { override: structuredClone(bindings.getSettings().urban?.local?.[town]?.layout?.overrides?.walls?.[key]) };
+    },
+    /** Saves the project as the page's Save does (binary `.muproj` with the world) and opens it again as Open does. */
+    async projectRoundTrip(): Promise<{ bytes: number }> {
+      const buffer = await bindings.saveProject?.();
+      if (!buffer) throw new Error('The page cannot save its project');
+      const bytes = buffer.byteLength;
+      const { parseProjectBinary } = await import('./projectBinary');
+      await bindings.load(await parseProjectBinary(buffer));
+      await bindings.displaySettled?.();
+      return { bytes };
+    },
+    /** The recipe a generation code decodes to, as the Share dialog's Open reads it. */
+    async decodeCode(code: string): Promise<{ settings: V2Settings; mods: unknown[] }> {
+      const { decodeCityCode } = await import('./cityCode');
+      const { settings, mods } = decodeCityCode(code);
+      return { settings, mods };
+    },
     /** One request of the last run as JSON (typed arrays as plain arrays): the request fields and its raster's fields, the
      * fixture of the Rust replay examples. `download`: also saved as `v2-<stage>[-<town>].json`. */
     capture(stage: string, options: { town?: string; download?: boolean } = {}): string {

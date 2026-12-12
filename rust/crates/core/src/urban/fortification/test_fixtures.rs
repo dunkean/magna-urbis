@@ -168,6 +168,11 @@ pub(super) fn town_seeded(seed: &str, style: &str, water: Vec<u8>, moat: &str) -
 
 /// `town_seeded` with wall edits (`UrbanOverrides::walls`).
 pub(super) fn town_edited(seed: &str, style: &str, water: Vec<u8>, moat: &str, walls: std::collections::BTreeMap<String, crate::urban::overrides::WallOverride>) -> Vec<Layout> {
+    town_overridden(seed, style, water, moat, crate::urban::overrides::UrbanOverrides { walls, ..Default::default() })
+}
+
+/// `town_seeded` with any edits (`UrbanOverrides`).
+pub(super) fn town_overridden(seed: &str, style: &str, water: Vec<u8>, moat: &str, overrides: crate::urban::overrides::UrbanOverrides) -> Vec<Layout> {
     let height = vec![10.0f32; N * N];
     let roads = town_roads();
     let mut cfg = LayoutConfig {
@@ -181,7 +186,7 @@ pub(super) fn town_edited(seed: &str, style: &str, water: Vec<u8>, moat: &str, w
         exit_treatment: "legacy".into(),
         ..LayoutConfig::default()
     };
-    cfg.overrides.walls = walls;
+    cfg.overrides = overrides;
     let site = Site {
         key: "walls-town".into(),
         name: String::new(),

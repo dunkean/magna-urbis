@@ -352,6 +352,11 @@ pub(crate) fn garrison_no_site(quarter: usize) -> String {
     format!("Aucun îlot constructible desservi par une rue ne peut accueillir de fort de garnison dans le quartier {}", quarter + 1)
 }
 
+/// A garrison fort of the town before its curtain was drawn that the drawn curtain or the new blocks leave no room for.
+pub(crate) fn garrison_not_kept(at: super::Point) -> String {
+    format!("The garrison fort at ({:.0}, {:.0}) was removed: the redrawn wall or the blocks laid along it leave no room for it", at.x, at.y)
+}
+
 pub(crate) fn quarter_role_missing(key: &str) -> String {
     log_warning_detail(format_args!(
         "The role override for quarter “{key}” was skipped because the quarter could not be found."

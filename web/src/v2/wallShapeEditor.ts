@@ -556,6 +556,26 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
       edit(moveGate(draft, index, p), { kind: 'gate', index });
       return true;
     },
+    /** Moves curtain vertex `index` of the draft to `p` (one undo step), as a drag does. */
+    moveVertex(index: number, p: XY): boolean {
+      if (!draft?.ring[index]) return false;
+      edit(moveVertex(draft, index, p), { kind: 'vertex', index });
+      return true;
+    },
+    /** Adds a gate at the curtain point nearest to `p`, as Shift+click does. */
+    addGate(p: XY, kind: 'gate' | 'postern' = 'gate'): boolean {
+      if (!draft) return false;
+      const added = addGate(draft, p, kind);
+      edit(added.shape, { kind: 'gate', index: added.index });
+      return true;
+    },
+    /** Removes the gate with the engine id `id`, or turns it into a postern and back (`toggle`). */
+    gate(id: number, action: 'remove' | 'toggle'): boolean {
+      const index = draft?.gates.findIndex(gate => gate.id === id) ?? -1;
+      if (!draft || index < 0) return false;
+      edit(action === 'remove' ? removeGate(draft, index) : toggleGateKind(draft, index), action === 'remove' ? undefined : { kind: 'gate', index });
+      return true;
+    },
     destroy() {
       stop();
       off();

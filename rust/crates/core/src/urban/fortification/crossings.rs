@@ -16,6 +16,10 @@ const MIN_STUB: f64 = 4.0;
 use tol::FLOAT_REACH;
 /// Longest straight link (m) from an inner end cut at the wall to the wall-lane or a gate street.
 const LINK_REACH: f64 = 20.0;
+/// A link that folds the street into a V leaves it this far (m) back from its end at most.
+const LEAVE: f64 = 15.0;
+/// A link meeting its target street at under this angle (°) runs along it and is no link.
+const ACUTE: f64 = 20.0;
 /// Shortest spur (m) off its last junction an unlinked inner end cut at the wall keeps.
 const MIN_SPUR: f64 = 30.0;
 /// An inner dead end this close (m) to a gatehouse mass or to the curtain face stands beside the wall.
@@ -61,14 +65,19 @@ fn point_along(path: &[Point], s: f64) -> Option<Point> {
 /// gatehouse (`BESIDE`) and a spur under `MIN_SPUR` m ending beside the curtain
 /// join the nearest wall-lane or gate street by a straight link (`LINK_REACH`,
 /// else a point of the gate street behind its gatehouse) inside the circuit,
-/// off the reserve, the gatehouses and the water; with no such link a spur
+/// off the reserve, the gatehouses and the water, as `cut_ends::resolve_ends`
+/// chooses its links: the nearest with no V (`network::runs_on`, a seeded share
+/// `links` left as drawn), else the nearest that does not fold back beside the
+/// street itself (`network::folds_on_itself`), which leaves the street before
+/// the apex (`network::leave_for`, `LEAVE` m back at most); with no such link a spur
 /// under `MIN_SPUR` m off its last junction goes back to that junction. Outside,
 /// a main road cut back joins the nearest gate street beyond the moat
 /// (`OUT_REACH`), else goes back to its last junction within that reach. A
 /// street joined to nothing with both ends near a curtain (`FLOAT_REACH`) goes.
+/// `links`: the improvisation share when links are laid, none when they are not.
 ///
 /// Decks are judged after the streets, in a step of their own (`cut_ends::resolve_decks`).
-pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &mut [Enclosure], surface: Surface<'_>, links: bool) {
+pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &mut [Enclosure], surface: Surface<'_>, links: Option<f64>) {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     struct Zone<'w> {
         near: Arc<Near>,
@@ -233,21 +242,59 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enc
         }
         out
     };
-    let link_in = |z: &Zone, i: usize, q: Point| -> Option<(usize, Point)> {
-        if !links {
-            return None;
-        }
-        near_targets(i, q, LINK_REACH, true)
-            .into_iter()
-            .find(|&(_, _, p)| clear(z, q, p, true))
-            .map(|(_, j, p)| (j, p))
-            .or_else(|| behind_gates(z, i, q).into_iter().filter(|&(_, p)| dist(q, p) <= GATE_DEPTH).find(|&(_, p)| clear(z, q, p, true)))
+    // A link from `q` to `p` on its target street `j` meets every arm of `j` at `p` at `ACUTE`° or more.
+    let square = |q: Point, j: usize, p: Point| {
+        grid.around(p, 0.01).filter(|sg| sg.street == j && g::distance(p, sg.a, sg.b).0 < 1e-6).all(|sg| {
+            [sg.a, sg.b].iter().all(|&e| dist(e, p) < 1e-6 || {
+                let (u, v) = ((q.x - p.x, q.y - p.y), (e.x - p.x, e.y - p.y));
+                (u.0 * v.1 - u.1 * v.0).atan2(u.0 * v.0 + u.1 * v.1).abs().to_degrees() >= ACUTE
+            })
+        })
     };
-    let link_out = |z: &Zone, i: usize, q: Point| -> Option<(usize, Point)> {
-        if !links {
-            return None;
+    // From the end of `path` (a street `half` m wide each side): the nearest clear link with no V, else the
+    // nearest clear one that neither folds back beside the street itself nor runs along its target; the
+    // street leaves for it before its apex where it can (the tail beyond goes). Returns the street it
+    // joins and the point.
+    let link_in = |z: &Zone, i: usize, path: &mut Vec<Point>, widths: &mut Vec<f64>| -> Option<(usize, Point)> {
+        let improvisation = links?;
+        let q = path[path.len() - 1];
+        let half = widths[widths.len() - 1] * 0.5;
+        let mut nearest = None;
+        let mut target = None;
+        for (_, j, p) in near_targets(i, q, LINK_REACH, true).into_iter().filter(|&(_, _, p)| clear(z, q, p, true)) {
+            if network::runs_on(path, p, improvisation) {
+                target = Some((j, p));
+                break;
+            }
+            if nearest.is_none() && !network::folds_on_itself(path, p, half) && square(q, j, p) {
+                nearest = Some((j, p));
+            }
         }
-        near_targets(i, q, OUT_REACH, false).into_iter().find(|&(_, _, p)| clear(z, q, p, false)).map(|(_, j, p)| (j, p))
+        let (j, t) = target.or(nearest).or_else(|| behind_gates(z, i, q).into_iter().filter(|&(_, p)| dist(q, p) <= GATE_DEPTH).find(|&(_, p)| clear(z, q, p, true)))?;
+        if let Some((k, r)) = network::leave_for(path, t, network::free_tail(path, LEAVE, |p| on_other(i, p)), improvisation, |r| clear(z, r, t, true)).filter(|&(k, _)| k + 1 < path.len()) {
+            let w = widths[k];
+            path.truncate(k + 1);
+            widths.truncate(k + 1);
+            path.push(r);
+            widths.push(w);
+        }
+        Some((j, t))
+    };
+    // From the end of `path` outside: the nearest clear link with no V, else the nearest clear one; the
+    // street leaves for it before its apex where it can, as `link_in`.
+    let link_out = |z: &Zone, i: usize, path: &mut Vec<Point>, widths: &mut Vec<f64>| -> Option<(usize, Point)> {
+        let improvisation = links?;
+        let q = path[path.len() - 1];
+        let options: Vec<(usize, Point)> = near_targets(i, q, OUT_REACH, false).into_iter().filter(|&(_, _, p)| clear(z, q, p, false)).map(|(_, j, p)| (j, p)).collect();
+        let (j, t) = options.iter().copied().find(|&(_, p)| network::runs_on(path, p, improvisation)).or(options.first().copied())?;
+        if let Some((k, r)) = network::leave_for(path, t, network::free_tail(path, LEAVE, |p| on_other(i, p)), improvisation, |r| clear(z, r, t, false)).filter(|&(k, _)| k + 1 < path.len()) {
+            let w = widths[k];
+            path.truncate(k + 1);
+            widths.truncate(k + 1);
+            path.push(r);
+            widths.push(w);
+        }
+        Some((j, t))
     };
     // The last junction of a street walked from its end: its vertex, and the spur beyond it (m).
     let junction = |i: usize, path: &[Point]| -> Option<(usize, f64)> {
@@ -314,7 +361,7 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enc
                 // street of the tissue ending near the curtain serves its block and stays.
                 let short = spur.is_some_and(|(_, l)| l < MIN_SPUR) && gate_budget::priority(s) >= 2;
                 if short || beside_mass(zone, p) {
-                    if let Some((j, t)) = link_in(zone, i, p) {
+                    if let Some((j, t)) = link_in(zone, i, &mut s.path, &mut s.widths) {
                         let w = *s.widths.last().unwrap();
                         s.path.push(t);
                         s.widths.push(w);
@@ -391,7 +438,7 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enc
                         gone[i] = true;
                     } else if g::contains(&zone.ring, q) {
                         // Inside: no cul-de-sac against the wall.
-                        if let Some((j, t)) = link_in(zone, i, q) {
+                        if let Some((j, t)) = link_in(zone, i, &mut s.path, &mut s.widths) {
                             s.path.push(t);
                             s.widths.push(w);
                             joins.push((j, t));
@@ -408,7 +455,7 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enc
                         }
                     } else if gate_budget::priority(s) >= 2 {
                         // Outside, a main road shut at the wall joins a gate street beyond the moat.
-                        if let Some((j, t)) = link_out(zone, i, q) {
+                        if let Some((j, t)) = link_out(zone, i, &mut s.path, &mut s.widths) {
                             s.path.push(t);
                             s.widths.push(w);
                             joins.push((j, t));

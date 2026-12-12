@@ -105,7 +105,7 @@ pub(super) fn trace_gates(stage: &str, layout: &mut crate::urban::Layout) {
     }
 }
 pub(super) use derive::{Stage, derive_wall_works};
-pub(super) use gate_edits::{edit_gates, edits_gates, without_gate_edits};
+pub(super) use gate_edits::{edit_gates, edits_gates, without_drawn_curtains, without_gate_edits};
 pub use derive::WallSource;
 pub(super) use extension::{attach, dedupe_shared, drop_twins, inner_gates, lopsided, retained, shared_length, trim_shared};
 pub(super) use gate_budget::{Circuit, GATE_GAP, VILLAGE, decide_with_gates, old_gates, decide_reached, divert, reach_through};

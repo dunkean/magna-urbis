@@ -75,6 +75,8 @@ pub(super) struct Town<'a> {
     pub roads: &'a [Street],
     pub stilt: Option<&'a StiltGround>,
     pub neighbour_land: Option<neighbours::Mask>,
+    /// The garrison forts of the town planned without its drawn curtains (`lay_out`).
+    pub kept_garrisons: Vec<crate::urban::types::GarrisonSite>,
 }
 
 impl Town<'_> {
@@ -108,6 +110,12 @@ pub(super) fn lay_out(
         (None, config)
     };
     let key = plan_memo::key(ground, seed, site, sites, config, roads);
+    // A drawn curtain plans the town again: the garrison forts of the town without drawn curtains stand where
+    // they stood, with their keys (`kinds::urban_garrison::finish`).
+    let kept_garrisons = match fortification::without_drawn_curtains(config) {
+        Some(undrawn) => lay_out(seed, site, sites, &undrawn, surface, roads, ground)?.enclosures.into_iter().filter_map(|e| e.urban_garrison).collect(),
+        None => vec![],
+    };
     // A town with neighbours starts from free ground, and its roads stop at
     // their land and lead on into their edge streets (`neighbours`). Later
     // places it reserves become cores of land it flows around.
@@ -160,6 +168,7 @@ pub(super) fn lay_out(
         roads,
         stilt: stilt.as_ref(),
         neighbour_land: neighbours::Mask::of(planned),
+        kept_garrisons,
     };
     let mut layout = match key.as_deref().and_then(plan_memo::get) {
         Some(layout) => layout,
@@ -215,11 +224,11 @@ fn settle_neighbours(town: &Town<'_>, mut layout: Layout) -> Layout {
     };
     neighbours::settle(town.seed, &mut layout, town.site, town.surface);
     // A fort asked for a quarter is built in any settlement; a drawn one only in a town.
-    kinds::urban_garrison::finish(&mut layout, &town.key_seed, town.physical, can_place_garrison);
+    kinds::urban_garrison::finish(&mut layout, &town.key_seed, town.physical, can_place_garrison, &town.kept_garrisons);
     if let Some(mut baseline) = baseline {
         neighbours::settle(town.seed, &mut baseline, town.site, town.surface);
         if can_place_garrison {
-            kinds::urban_garrison::finish(&mut baseline, &town.key_seed, town.physical, true);
+            kinds::urban_garrison::finish(&mut baseline, &town.key_seed, town.physical, true, &town.kept_garrisons);
         }
         fortification::derive_wall_works(&mut baseline, town.roads, town.surface, fortification::Stage::Final);
         edits::quarter_baseline::retain(&mut layout, baseline);

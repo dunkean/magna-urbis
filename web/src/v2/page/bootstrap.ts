@@ -175,11 +175,19 @@ function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, stat
       state.client.captureRequests = on;
     },
     captured: () => state.client.capturedRequests,
+    saveProject: async () => (await (await import('../projectBinary')).serializeProjectBinary(state.settings, projectWorld(state), state.mods)).arrayBuffer(),
     wallShape: {
       start: (town, key) => state.wallShapeEditor.start(town, key),
       session: () => state.wallShapeEditor.session(),
       moveGate: (id, p) => state.wallShapeEditor.moveGate(id, p),
+      moveVertex: (index, p) => state.wallShapeEditor.moveVertex(index, p),
+      addGate: (p, kind) => state.wallShapeEditor.addGate(p, kind),
+      gate: (id, action) => state.wallShapeEditor.gate(id, action),
       validate: () => state.wallShapeEditor.validate(),
+      reset: async (town, key) => {
+        const [{ applyWallOverride }, { wallOverride, withoutWallShape }] = await Promise.all([import('./wallEditor'), import('../wallShape')]);
+        await applyWallOverride(state, actions, town, key, withoutWallShape(wallOverride(state.settings, town, key)));
+      },
       stop: () => {
         state.wallShapeEditor.stop();
         window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));

@@ -37,7 +37,7 @@ pub(super) use crossing_approaches::join_crossings;
 #[cfg(test)]
 pub(super) use deck_clearance::deck_clashes;
 pub(super) use deck_clearance::uncross_decks;
-pub(super) use ends::{drop_end_spikes, folds_on_itself, free_tail, leave_for, open_street_vees, open_vees, polish_ends, runs_on, seat_mouths, square_ends, stop_regional_ends, weld_ends};
+pub(super) use ends::{drop_street_spikes, folds_on_itself, free_tail, leave_for, open_street_vees, open_track_vees, open_vees, polish_ends, runs_on, seat_mouths, square_ends, stop_regional_ends, weld_ends};
 pub(super) use exits::{ensure_regional_access, resolve_exits};
 pub(super) use hierarchy::{hierarchy, rank_widths, town_roads, town_table};
 #[cfg(test)]

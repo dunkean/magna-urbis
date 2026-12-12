@@ -367,7 +367,7 @@ fn dead_ends_stop_at_the_wall_face() {
     ];
     let before = streets.clone();
     let (h, w) = (vec![10.0; N * N], vec![0; N * N]);
-    stop_at_curtains(&mut streets, &WallIndex::new(&enclosures, &[]), &mut enclosures, surface(&h, &w), true);
+    stop_at_curtains(&mut streets, &WallIndex::new(&enclosures, &[]), &mut enclosures, surface(&h, &w), Some(0.0));
     let end = |s: &Street| *s.path.last().unwrap();
     assert!(
         (end(&streets[0]).x - 198.5).abs() < 0.3,
@@ -399,7 +399,7 @@ fn a_dead_end_cut_back_to_a_stub_goes() {
     let host = street(&[(184.0, 10.0), (184.0, 190.0)], 2, 4.0);
     let mut streets = vec![host.clone(), street(&[(184.0, 100.0), (196.0, 100.0)], 4, 3.0)];
     let (h, w) = (vec![10.0; N * N], vec![0; N * N]);
-    stop_at_curtains(&mut streets, &WallIndex::new(&enclosures, &[]), &mut enclosures, surface(&h, &w), true);
+    stop_at_curtains(&mut streets, &WallIndex::new(&enclosures, &[]), &mut enclosures, surface(&h, &w), Some(0.0));
     assert_eq!(streets.len(), 1, "a stub is left: {:?}", streets.iter().map(|s| &s.path).collect::<Vec<_>>());
     assert_eq!(streets[0].path, host.path);
 }
@@ -417,7 +417,7 @@ fn an_end_shut_at_the_wall_joins_the_gate_street() {
     let tee = street(&[(150.0, 60.0), (199.0, 99.7)], 2, 4.0);
     let mut streets = vec![gate.clone(), shut, tee.clone()];
     let (h, w) = (vec![10.0; N * N], vec![0; N * N]);
-    stop_at_curtains(&mut streets, &WallIndex::new(&enclosures, &[]), &mut enclosures, surface(&h, &w), true);
+    stop_at_curtains(&mut streets, &WallIndex::new(&enclosures, &[]), &mut enclosures, surface(&h, &w), Some(0.0));
     let end = *streets[1].path.last().unwrap();
     assert!((end.y - 100.0).abs() < 1e-6 && end.x < 198.0, "the shut street joins the gate street: {:?}", streets[1].path);
     assert!(streets[0].path.contains(&end), "the junction is a vertex of the gate street");
@@ -449,7 +449,7 @@ fn a_road_shut_at_the_wall_stays_out_of_the_moat() {
     let shut = street(&[(300.0, 140.0), (205.0, 140.0)], 1, 4.0);
     let mut streets = vec![gate.clone(), shut];
     let (h, w) = (vec![10.0; N * N], vec![0; N * N]);
-    stop_at_curtains(&mut streets, &WallIndex::new(&enclosures, &[]), &mut enclosures, surface(&h, &w), true);
+    stop_at_curtains(&mut streets, &WallIndex::new(&enclosures, &[]), &mut enclosures, surface(&h, &w), Some(0.0));
     let end = *streets[1].path.last().unwrap();
     assert!((end.y - 100.0).abs() < 1e-6 && end.x > 220.0 && end.x < 224.0, "the shut road joins the gate street beyond the lip: {:?}", streets[1].path);
     assert!(streets[1].path.iter().all(|p| p.x > 220.0), "the shut road enters the moat: {:?}", streets[1].path);

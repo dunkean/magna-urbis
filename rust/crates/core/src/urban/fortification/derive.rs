@@ -279,7 +279,8 @@ fn keep(layout: &mut Layout, mut uncut: Vec<Street>, reserves: Vec<Vec<Shape>>, 
 /// Steps 2–3: every street is held at the works of the circuits as they stand.
 fn hold(layout: &mut Layout, walls: &WallIndex, surface: Surface<'_>) {
     close_at_works(&mut layout.streets, walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
-    stop_at_curtains(&mut layout.streets, walls, &mut layout.enclosures, surface, true);
+    let improvisation = layout.config.as_ref().map_or(0.0, |c| c.street_improvisation);
+    stop_at_curtains(&mut layout.streets, walls, &mut layout.enclosures, surface, Some(improvisation));
 }
 
 /// The streets of `layout` end at its walls (stage `Plan`, and the street part of `settle`): the
@@ -410,8 +411,10 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         connect::connect_pieces(layout, roads, surface, false);
         notes.extend(decks);
         reconcile(layout, &walls);
-        // The links and leads above leave no spike at an end (S4).
-        crate::urban::network::drop_end_spikes(&mut layout.streets);
+        // The links and leads above leave no spike and no glancing tail (S4, S2); the tracks the trim left
+        // open their Vs.
+        crate::urban::network::drop_street_spikes(&mut layout.streets);
+        crate::urban::network::open_track_vees(&mut layout.streets, surface, improvisation);
         laps.lap("ends");
         let (squared, oblique) = square_gates(layout, &walls, surface);
         works.squared = squared.len();
@@ -510,7 +513,7 @@ fn cross_moats(layout: &mut Layout, walls: &WallIndex, surface: Surface<'_>) -> 
     cross_gates(layout, walls)
 }
 
-/// Every served land gate with a moat band on its axis has exactly one crossing record: the record
+/// Every served land gate, and every gate the user placed, with a moat band on its axis has exactly one crossing record: the record
 /// of its street (`moat_line::crossings`), else a record without a gate that lies on the axis, else
 /// one built from the axis (a regional road that enters at the gate runs on outside the layout, a
 /// ramp crosses the curtain just past the end of a run: the span is the gate's). Returns how many
@@ -531,12 +534,17 @@ pub(super) fn cross_precinct(e: &mut Enclosure, streets: &[Street]) -> usize {
 
 fn cross_circuit(e: &mut Enclosure, c: &Curtain, streets: &[Street], grid: &StreetGrid) -> usize {
     let axes = obey::land_axes(e);
+    // A gate the user placed is crossed even before a street is led to it (it never closes: W3 alone notes it).
+    let placed: Vec<bool> = e.gates.iter().map(|&q| super::gates::placed(e, q)).collect();
     let Some(m) = e.moat.as_mut().filter(|m| !m.runs.is_empty()) else { return 0 };
     let outlines: Vec<Shape> = m.runs.iter().map(moat_line::run_outline).collect();
     let reach = band_reach(m.width_m);
     let mut built = 0;
     for (gi, a, b) in axes {
-        let Some((si, k)) = through(streets, grid, c, e.gates[gi]) else { continue };
+        let street = through(streets, grid, c, e.gates[gi]);
+        if street.is_none() && !placed[gi] {
+            continue;
+        }
         let u = dir(a, b);
         let Some((ri, t0, t1)) = band_ahead(&outlines, &c.ring, b, u, reach) else { continue };
         let end = add(b, u, reach);
@@ -556,7 +564,7 @@ fn cross_circuit(e: &mut Enclosure, c: &Curtain, streets: &[Street], grid: &Stre
             continue;
         }
         let kind = m.crossings.iter().find(|x| x.run == ri).map_or("bridge", |x| x.kind.as_str()).to_string();
-        let half = streets[si].widths.get(k).or(streets[si].widths.first()).copied().unwrap_or(4.0) * 0.5 + 0.5;
+        let half = street.map_or(4.0, |(si, k)| streets[si].widths.get(k).or(streets[si].widths.first()).copied().unwrap_or(4.0)) * 0.5 + 0.5;
         m.crossings.push(MoatCrossing { run: ri, path: vec![add(b, u, t0 - 1.0 - CROSS_IN), add(b, u, t1 + CROSS_OUT)], half_width_m: half, kind, gate: Some(gi) });
         built += 1;
     }

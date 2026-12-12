@@ -51,6 +51,20 @@ pub(in super::super) fn without_gate_edits(config: &LayoutConfig) -> LayoutConfi
     c
 }
 
+/// `config` without its drawn curtains (`WallOverride::path`): the town whose garrison forts a town with drawn
+/// curtains keeps (`kinds::urban_garrison::finish`). None when no curtain is drawn.
+pub(in super::super) fn without_drawn_curtains(config: &LayoutConfig) -> Option<LayoutConfig> {
+    if !config.overrides.walls.values().any(|w| w.path.is_some()) {
+        return None;
+    }
+    let mut c = config.clone();
+    for w in c.overrides.walls.values_mut() {
+        w.path = None;
+    }
+    c.overrides.walls.retain(|_, w| *w != WallOverride::default());
+    Some(c)
+}
+
 /// The gate edits of `walls` on the town `layout` planned without them, in place. The layout's
 /// configuration takes the edits (the derivation and the parcel stage read them).
 pub(in super::super) fn edit_gates(layout: &mut Layout, walls: &BTreeMap<String, WallOverride>, roads: &[Street], surface: Surface<'_>) {

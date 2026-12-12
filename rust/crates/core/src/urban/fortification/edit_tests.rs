@@ -144,6 +144,58 @@ fn a_gate_edit_on_the_kept_plan_is_the_full_regeneration() {
     assert!(serde_json::to_string(&kept).unwrap() == serde_json::to_string(&fresh).unwrap(), "the kept plan gave another town");
 }
 
+/// The main gate moved 40 m along its curtain takes the regional road with it: the road's way outside
+/// leads to the new gate with its rank and role, and no main road of the town ends outside at the
+/// closed gate.
+#[test]
+fn a_moved_main_gate_takes_the_regional_road() {
+    use crate::urban::geometry::{contains, distance};
+    use crate::urban::{Shape, Street};
+    let near = |s: &Street, p: Point| s.path.windows(2).map(|w| distance(p, w[0], w[1]).0).fold(f64::INFINITY, f64::min);
+    let regional = |l: &Layout| l.streets.iter().filter(|s| s.role == "regional" && s.rank <= 1).cloned().collect::<Vec<Street>>();
+    let base = town(BTreeMap::new());
+    let wall = outer(&base);
+    let gates = land_gates(wall);
+    let (main, to) = (0..gates.len())
+        .filter(|&i| regional(&base).iter().any(|s| near(s, gates[i].0) < 4.0))
+        .map(|i| (i, along(&wall.path, gates[i].0, 40.0)))
+        .find(|&(i, to)| gates.iter().enumerate().all(|(j, g)| j == i || dist(g.0, to) >= 50.0))
+        .expect("a main gate with room to move");
+    let set: Vec<GateEdit> = gates.iter().enumerate().map(|(i, g)| GateEdit { at: if i == main { [to.x, to.y] } else { [g.0.x, g.0.y] }, kind: if g.1 == GateKind::Postern { GateEditKind::Postern } else { GateEditKind::Gate } }).collect();
+    let layout = town(edit(set));
+    let at = land_gates(outer(&layout)).into_iter().find(|g| g.2 == GateOrigin::User && dist(g.0, to) < 8.0).unwrap_or_else(|| panic!("the moved gate is not at ({:.0},{:.0})", to.x, to.y)).0;
+    assert!(regional(&layout).iter().any(|s| near(s, at) < 4.0), "no regional street through the moved gate at ({:.0},{:.0})", at.x, at.y);
+    let path = &outer(&layout).path;
+    let ring = Shape { outer: path[..path.len() - 1].to_vec(), holes: vec![] };
+    let old = gates[main].0;
+    let stub: Vec<Point> = layout.streets.iter().filter(|s| s.path.len() >= 2 && super::gate_budget::priority(s) >= 2).flat_map(|s| [s.path[0], s.path[s.path.len() - 1]]).filter(|&p| dist(p, old) < 30.0 && !contains(&ring, p)).collect();
+    assert!(stub.is_empty(), "a main road still ends outside at the closed gate ({:.0},{:.0}): {stub:?}", old.x, old.y);
+    assert_eq!(faults(&layout), [0; 9]);
+}
+
+/// A drawn curtain plans the town again, but the other circuits stay: a town with its wall and a garrison fort,
+/// the wall drawn 6 % farther out, keeps the fort where it stood, with the same key.
+#[test]
+fn a_drawn_curtain_keeps_the_other_circuits() {
+    use crate::urban::overrides::{QuarterOverride, UrbanOverrides};
+    let garrison = |quarter: usize, walls: BTreeMap<String, WallOverride>| {
+        let quarters = BTreeMap::from([(quarter.to_string(), QuarterOverride { role: Some("fortified-garrison".into()), ..Default::default() })]);
+        super::test_fixtures::town_overridden("walls-garrison", "curtain", vec![0u8; N * N], "", UrbanOverrides { quarters, walls }).remove(0)
+    };
+    let (quarter, base) = (0..12).map(|q| (q, garrison(q, BTreeMap::new()))).find(|(_, l)| l.enclosures.len() >= 2).expect("a quarter that takes a garrison fort");
+    let ring = &outer(&base).path;
+    let n = (ring.len() - 1) as f64;
+    let c = ring[..ring.len() - 1].iter().fold(pt(0.0, 0.0), |a, p| pt(a.x + p.x / n, a.y + p.y / n));
+    let drawn: Vec<[f64; 2]> = ring[..ring.len() - 1].iter().map(|p| [c.x + (p.x - c.x) * 1.06, c.y + (p.y - c.y) * 1.06]).collect();
+    let layout = garrison(quarter, BTreeMap::from([("outer-0".to_string(), WallOverride { path: Some(drawn), ..Default::default() })]));
+    let keys = |l: &Layout| l.enclosures.iter().map(|e| e.edit_key.clone()).collect::<Vec<_>>();
+    for e in base.enclosures.iter().filter(|e| e.edit_key != "outer-0") {
+        let kept = layout.enclosures.iter().find(|k| k.edit_key == e.edit_key).unwrap_or_else(|| panic!("{} is gone after the curtain edit: {:?} -> {:?}", e.edit_key, keys(&base), keys(&layout)));
+        assert_eq!(kept.path.len(), e.path.len());
+        assert!(kept.path.iter().zip(&e.path).all(|(a, b)| dist(*a, *b) < 1e-6), "{} moved", e.edit_key);
+    }
+}
+
 /// `gateCount` keeps the meaning of the former `gates` number (now refused): the budget keeps that many
 /// land gates, the user's.
 #[test]
