@@ -52,8 +52,8 @@ const PUSH_WIDTHS: f64 = 4.0;
 /// How far (m beyond the nominal outer lip) an island in the ditch is looked for along a station normal.
 const ISLAND_RAY: f64 = 60.0;
 /// A crossing record runs from this far (m) inside the inner lip to this far beyond the outer one.
-const CROSS_IN: f64 = 1.0;
-const CROSS_OUT: f64 = 3.0;
+pub(super) const CROSS_IN: f64 = 1.0;
+pub(super) const CROSS_OUT: f64 = 3.0;
 /// A street with more than this many ditch widths of its length inside one run runs along it.
 const ALONG_WIDTHS: f64 = 2.5;
 /// A gatehouse passage end this near (m) the start of a crossing is its gate; else the gate whose point

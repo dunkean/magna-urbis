@@ -158,9 +158,14 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
         return;
     }
     // The gates are decided: a street that crosses a curtain elsewhere ends at the wall.
-    let walls = WallIndex::new(&layout.enclosures, &layout.streets);
-    close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
-    stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, true);
+    let walls = if super::derive::derived(layout) {
+        super::derive::hold_plan(layout, surface)
+    } else {
+        let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+        close_at_works(&mut layout.streets, &walls, &layout.enclosures, &layout.blocks, true, surface, layout.config.as_ref());
+        stop_at_curtains(&mut layout.streets, &walls, &mut layout.enclosures, surface, true);
+        walls
+    };
     #[cfg(not(target_arch = "wasm32"))]
     let tick = std::time::Instant::now();
     #[cfg(not(target_arch = "wasm32"))]
@@ -301,6 +306,9 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
                 .filter(|s| g::area(s) > 0.5)
                 .collect();
         }
+    }
+    if super::derive::derived(layout) {
+        super::derive::cross_gates(layout, &walls);
     }
     let freed = release_gate_reserve(layout, old_masses);
     let reserve_all: Vec<_> = Cut::new(freed).from(reserve_all.into_iter().map(|(s, _)| s).collect()).into_iter()

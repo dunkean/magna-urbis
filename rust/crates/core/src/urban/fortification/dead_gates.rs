@@ -1,6 +1,6 @@
 //! Close gates that no longer carry access to the town or suburbs.
 
-use crate::urban::{Layout, Point, Shape, Street, geometry as g};
+use crate::urban::{Layout, Point, Shape, Street, WallNote, geometry as g};
 use super::gate_budget::DEAD_END;
 use super::geometry::{Box2, add, curtain_body, dir, dist, pt, ribbon_half};
 use super::reserve::{gate_masses, release_gate_reserve};
@@ -23,11 +23,26 @@ use super::wall_index::{StreetGrid, WallIndex, tol};
 /// A closed gate leaves no trace (a curtain is cut only by gates): its gatehouse masses leave the
 /// reserve (`release_gate_reserve`) and the slot its street cut through the curtain body is the
 /// curtain's again.
+/// A gate kept on less than this length (m) of street outside that leads no further is a stub of the
+/// audit (W3): it is kept for the lots along it, and noted.
+const SUBURB: f64 = 150.0;
+
 pub(in super::super) fn drop_dead_gates(layout: &mut Layout, roads: &[Street]) {
+    close_dead_gates(layout, roads, true, true);
+}
+
+/// `drop_dead_gates`. Without `surgery` the streets are left as they are (the derivation holds them at
+/// the wall afterwards, `derive::derive_wall_works`). Without `close` nothing changes: the pass only
+/// reads, per circuit, the gates that stand on a leg the audit calls a stub (W3), with the reason they
+/// are kept. Returns whether a gate closed, and those notes.
+pub(super) fn close_dead_gates(layout: &mut Layout, roads: &[Street], surgery: bool, close: bool) -> (bool, Vec<(usize, WallNote)>) {
+    let mut notes: Vec<(usize, WallNote)> = vec![];
     // A bridge cut off at a wall leads nowhere: it goes first, so its gate is judged without it.
     // The curtains do not move here: one index for the whole pass.
     let walls = WallIndex::new(&layout.enclosures, &layout.streets);
-    super::crossings::drop_cut_off(&mut layout.streets, &walls);
+    if close {
+        super::crossings::drop_cut_off(&mut layout.streets, &walls);
+    }
     let old_masses = gate_masses(layout);
     // Street segments on a grid, for the walks outside the gates.
     let grid = StreetGrid::new(&layout.streets);
@@ -98,11 +113,55 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout, roads: &[Street]) {
                     .any(|&(p, body, w)| dist(p, q) < w.copied().unwrap_or(4.0) * 0.5 + 2.0 && !neighbour(body))
             })
         };
+        // The street length outside a gate, when it is all the gate leads to (the audit's stub, W3): no
+        // regional road, no way back in through another gate, under `SUBURB` m.
+        let stub = |q: Point| -> Option<f64> {
+            let start: Vec<(usize, usize)> = touching(q, tol::GATE_REACH).into_iter().filter(|&(si, k)| inside(streets[si].path[k]) != inside(streets[si].path[k + 1])).collect();
+            if start.is_empty() || start.iter().any(|&(si, _)| streets[si].role == "regional") {
+                return None;
+            }
+            let mut walked: std::collections::HashSet<(usize, usize)> = start.iter().copied().collect();
+            let (mut all, mut stack): (f64, Vec<Point>) = (0.0, vec![]);
+            for &(si, k) in &start {
+                let (a, b) = (streets[si].path[k], streets[si].path[k + 1]);
+                let o = if inside(a) { b } else { a };
+                if on_road(o) {
+                    return None;
+                }
+                all += dist(q, o);
+                stack.push(o);
+            }
+            while let Some(p) = stack.pop() {
+                for (si, k) in touching(p, 1.0) {
+                    if !walked.insert((si, k)) {
+                        continue;
+                    }
+                    let (a, b) = (streets[si].path[k], streets[si].path[k + 1]);
+                    // Back in through another gate, it leads on; through the gate it left by, the street
+                    // only bulges out of it.
+                    if inside(a) || inside(b) {
+                        if inside(a) != inside(b) && e.gates.iter().any(|&o| dist(o, q) > 1.0 && g::distance(o, a, b).0 < tol::GATE_REACH) {
+                            return None;
+                        }
+                        continue;
+                    }
+                    if streets[si].role == "regional" || on_road(a) || on_road(b) {
+                        return None;
+                    }
+                    all += dist(a, b);
+                    if all >= SUBURB {
+                        return None;
+                    }
+                    stack.extend([a, b].into_iter().filter(|&o| dist(o, p) > 0.5));
+                }
+            }
+            Some(all)
+        };
         let mut remap = vec![None; e.gates.len()];
         let mut gates = vec![];
         let mut closings: Vec<(Point, String)> = vec![];
         for (i, &q) in e.gates.iter().enumerate() {
-            let kept = if water.contains(&i) || ends.iter().any(|&p| dist(p, q) < 1.0) || entering(q) || joins(q) {
+            let kept = if !close || water.contains(&i) || ends.iter().any(|&p| dist(p, q) < 1.0) || entering(q) || joins(q) {
                 true
             } else if !crossings.iter().any(|&x| dist(x, q) < tol::GATE_REACH) {
                 closings.push((q, "no street crosses the curtain at the gate".into()));
@@ -164,6 +223,16 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout, roads: &[Street]) {
                 }
                 alive
             };
+            if let Some(all) = Some(q).filter(|_| !close && !water.contains(&i)).and_then(&stub) {
+                let reason = if joins(q) {
+                    format!("a connection gate (W6): the built piece outside, {all:.0} m of street, has no other way to the network")
+                } else if touching(q, tol::GATE_REACH).into_iter().any(|(si, _)| network(&streets[si])) {
+                    format!("the gate opens on a deck or an outbound road, {all:.0} m of it in the layout")
+                } else {
+                    format!("the gate serves {all:.0} m of suburb street that leads no further: the lots along it have no other access")
+                };
+                notes.push((ei, WallNote { rule: "W3".into(), at: q, reason }));
+            }
             if kept {
                 remap[i] = Some(gates.len());
                 gates.push(q);
@@ -189,7 +258,7 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout, roads: &[Street]) {
     if closed {
         release_gate_reserve(layout, old_masses);
     }
-    for (ei, a, b, w) in slots {
+    for (ei, a, b, w) in slots.into_iter().filter(|_| surgery) {
         let e = &mut layout.enclosures[ei];
         let body = curtain_body(&e.path, e.curtain_width_m, ribbon_half(&e.kind));
         let back: Vec<Shape> = g::ribbon(&[a, b], &[w + 1.0, w + 1.0])
@@ -199,8 +268,8 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout, roads: &[Street]) {
             .collect();
         e.reserve.extend(back);
     }
-    if dropped.is_empty() && stops.is_empty() {
-        return;
+    if !surgery || dropped.is_empty() && stops.is_empty() {
+        return (closed, notes);
     }
     // Rebuild the streets without the dropped segments, the crossings stopped at the wall.
     let mut out: Vec<Street> = Vec::with_capacity(layout.streets.len());
@@ -253,4 +322,5 @@ pub(in super::super) fn drop_dead_gates(layout: &mut Layout, roads: &[Street]) {
         flush(&mut path, &mut widths, &mut out);
     }
     layout.streets = out;
+    (closed, notes)
 }

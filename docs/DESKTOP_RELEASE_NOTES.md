@@ -1,5 +1,7 @@
 ## Alpha 0.3.18
 
+- Walls and streets now agree: every gate has a street through it and a crossing over the moat, main roads no longer stop against a wall, and streets meet the gates at a believable angle.
+
 - Town gates are steadier and fewer: the number of gates follows the population and the wall style (palisades, earthworks and bastioned fronts keep at most four main gates), gates no longer pile up within 50 m of each other, and a gate moves with its stretch of wall instead of vanishing when the wall is redrawn.
 
 - Cleaner street junctions: short street ends that overshot a crossing are trimmed back, and regional roads stop at a gate, a square or another road instead of ending in the middle of the town.

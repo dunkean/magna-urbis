@@ -38,23 +38,13 @@ pub(super) fn complete(town: &Town<'_>, mut layout: Layout, baseline: Option<Lay
     // laid decks and informal housing): the streets obey the works, a bridge head opens its gate, a gate
     // whose street cannot cross its ditch closes; then a gate no street uses any more closes.
     // No quarter stays cut off by a wall: its streets are joined to the network before the gates settle.
-    fortification::connect_pieces(&mut layout, town.roads, town.surface, true);
-    fortification::lead_to_gates(&mut layout, town.surface);
-    laps.lap("connect_pieces");
-    fortification::sync_gates(&mut layout, town.surface);
-    fortification::drop_dead_gates(&mut layout, town.roads);
-    laps.lap("drop_dead_gates");
-    // The street ends at the walls on the final network: no stub beside a gate, no road in a moat.
-    fortification::trace_gates("drop_dead_gates", &mut layout);
-    fortification::tidy_wall_ends(&mut layout, town.surface);
-    // The pieces the last cuts left take a path, and a ramp the walls cut off from its bridge is a
-    // street of its quarter, or goes.
-    fortification::connect_pieces(&mut layout, town.roads, town.surface, false);
-    fortification::settle_ramps(&mut layout);
-    laps.lap("tidy_wall_ends");
-    // The moats follow the final gates and streets: a closed gate leaves no crossing record.
-    fortification::resolve_moats(&mut layout, town.surface);
-    laps.lap("resolve_moats");
+    let derived = fortification::derived(&layout);
+    if derived {
+        fortification::derive_wall_works(&mut layout, town.roads, town.surface, fortification::Stage::Final);
+        laps.lap("derive_wall_works");
+    } else {
+        classic_wall_works(&mut layout, town, &mut laps);
+    }
     // The wall and water rule on the finished town (`URBAN_PROFILE`): only a gate interrupts a
     // curtain and none stands in water. Every line should read "gaps 0 (0 m), wet curtain 0 m".
     if std::env::var("URBAN_PROFILE").is_ok() {
@@ -74,15 +64,34 @@ pub(super) fn complete(town: &Town<'_>, mut layout: Layout, baseline: Option<Lay
         network::clear_water(&mut baseline, population, town.physical, reclaimed, config.max_street_grade);
         network::uncross_decks(&mut baseline, town.physical, config);
         harbour_furniture::furnish(&town.key_seed, &mut baseline, population, config, town.physical);
-        fortification::connect_pieces(&mut baseline, town.roads, town.surface, true);
-        fortification::lead_to_gates(&mut baseline, town.surface);
-        fortification::sync_gates(&mut baseline, town.surface);
-        fortification::drop_dead_gates(&mut baseline, town.roads);
-        fortification::tidy_wall_ends(&mut baseline, town.surface);
-        fortification::connect_pieces(&mut baseline, town.roads, town.surface, false);
-        fortification::settle_ramps(&mut baseline);
-        fortification::resolve_moats(&mut baseline, town.surface);
+        if derived {
+            fortification::derive_wall_works(&mut baseline, town.roads, town.surface, fortification::Stage::Final);
+        } else {
+            classic_wall_works(&mut baseline, town, &mut Lap::new("baseline"));
+        }
         edits::quarter_baseline::retain(&mut layout, baseline);
     }
     layout
+}
+
+/// The wall passes of the last stage as they ran before `fortification::derive_wall_works`
+/// (`LayoutConfig::wall_works` = `classic`), kept for comparison until lot 5 of docs/WALLS_ROADS_AUDIT.md.
+fn classic_wall_works(layout: &mut Layout, town: &Town<'_>, laps: &mut Lap) {
+    fortification::connect_pieces(layout, town.roads, town.surface, true);
+    fortification::lead_to_gates(layout, town.surface);
+    laps.lap("connect_pieces");
+    fortification::sync_gates(layout, town.surface);
+    fortification::drop_dead_gates(layout, town.roads);
+    laps.lap("drop_dead_gates");
+    // The street ends at the walls on the final network: no stub beside a gate, no road in a moat.
+    fortification::trace_gates("drop_dead_gates", layout);
+    fortification::tidy_wall_ends(layout, town.surface);
+    // The pieces the last cuts left take a path, and a ramp the walls cut off from its bridge is a
+    // street of its quarter, or goes.
+    fortification::connect_pieces(layout, town.roads, town.surface, false);
+    fortification::settle_ramps(layout);
+    laps.lap("tidy_wall_ends");
+    // The moats follow the final gates and streets: a closed gate leaves no crossing record.
+    fortification::resolve_moats(layout, town.surface);
+    laps.lap("resolve_moats");
 }

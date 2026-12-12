@@ -198,7 +198,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "case", "ms", "audit", "walls", "gates", "ungt", "face", "orph", "dead", "W2", "W3 n/s/p", "W4 l/p/b/u", "W5", "sil o/c/m", "W6 n/bt", "W7", "W8", "W9 n/m", "W10", "W11", "W12", "S1", "S2 a/p", "S3", "S4"
     );
     for c in cases.iter().filter(|c| only.as_ref().is_none_or(|o| c.name.contains(o.as_str()))) {
-        let f: Fixture = serde_json::from_slice(&std::fs::read(&c.fixture)?)?;
+        let mut f: Fixture = serde_json::from_slice(&std::fs::read(&c.fixture)?)?;
+        // `WALL_WORKS=classic|derived`: the wall path, whatever the capture asked.
+        if let Ok(works) = std::env::var("WALL_WORKS") {
+            f.layout_config.wall_works = works;
+        }
         let geography = f.geometry.map(|g| Geography::new(g, f.width)).transpose()?;
         // As the engine's `urban_surface`, with the public (unprepared) B-spline: the physical plane when the
         // capture has one (no cave test: a capture has no cave field). Same heights as the engine, slower.
@@ -243,6 +247,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             w.s1_stubs, format!("{}/{}", w.s2_acute, w.s2_parallel), w.s3_regional_ends, w.s4_vees
         );
         if !m["fort"].is_null() { println!("{:<28} fort {}", "", m["fort"]); }
+        println!("{:<28} excepted W3 {} W9 {} W10 {} | W8 by the run near the gate {}", "", w.w3_stub_excepted, w.w9_excepted, w.w10_excepted, w.w8_near_uncrossed);
+        // `AGAIN=1`: the derivation once more on its own output; the streets and gates that differ.
+        if std::env::var("AGAIN").is_ok() {
+            let again = magna_urbis_core::urban::wall_works_again(l, &f.roads, surface);
+            let line = |s: &Street| serde_json::to_string(s).unwrap();
+            let (a, b): (std::collections::HashSet<String>, std::collections::HashSet<String>) = (l.streets.iter().map(line).collect(), again.streets.iter().map(line).collect());
+            let gates = |l: &Layout| l.enclosures.iter().flat_map(|e| e.gates.iter().map(|g| (g.x.to_bits(), g.y.to_bits()))).collect::<Vec<_>>();
+            if std::env::var("AGAIN").as_deref() == Ok("2") {
+                for (tag, set, other) in [("gone", &l.streets, &b), ("new", &again.streets, &a)] {
+                    for s in set.iter().filter(|s| !other.contains(&line(s))) {
+                        let len: f64 = s.path.windows(2).map(|w| ((w[0].x - w[1].x).powi(2) + (w[0].y - w[1].y).powi(2)).sqrt()).sum();
+                        println!("    {tag}: {} r{} {:.0} m ({:.0},{:.0}) -> ({:.0},{:.0})", s.role, s.rank, len, s.path[0].x, s.path[0].y, s.path[s.path.len() - 1].x, s.path[s.path.len() - 1].y);
+                    }
+                }
+            }
+            println!("{:<28} again: streets {} -> {} ({} gone, {} new), gates {} -> {}{}", "", l.streets.len(), again.streets.len(), a.difference(&b).count(), b.difference(&a).count(), gates(l).len(), gates(&again).len(), if gates(l) == gates(&again) { "" } else { " (moved)" });
+        }
         findings.insert(c.name.clone(), json!({"summary": w, "audit": audit}));
         report.push(json!({"name": c.name, "ms": best.round(), "auditMs": (audit_ms * 10.0).round() / 10.0, "metrics": m, "audit": w,
             "walls": audit.shapes.iter().map(|s| json!({"wall": s.wall, "perimeterRatio": s.perimeter_ratio, "areaRatio": s.area_ratio, "bays": s.bays, "necks": s.necks, "sharp": s.sharp, "bankM": s.bank_m})).collect::<Vec<_>>()}));

@@ -1,6 +1,6 @@
 //! Street ends a curtain cut: each resolves to an end the town could have built with the wall standing.
 
-use crate::urban::{Block, Enclosure, Point, Shape, Street, Surface, geometry as g};
+use crate::urban::{Block, Enclosure, Point, Shape, Street, Surface, WallNote, geometry as g};
 use super::gate_budget;
 use super::geometry::{dist, pt};
 use super::wall_index::{Curtain, Near, Seg, StreetGrid, WallIndex, tol};
@@ -21,6 +21,10 @@ use tol::GATE_CLEAR;
 /// inner end (a short close along the wall, a wall-lane).
 const OUT_LINK: f64 = 60.0;
 const IN_LINK: f64 = 25.0;
+/// A main road's loose end this near (m) a curtain line is a wall end of the audit (W9).
+const MAIN_END: f64 = 34.0;
+/// A street end this near (m) a road of the request runs on along it.
+const ON_ROAD: f64 = 0.6;
 use tol::T_JOIN;
 
 /// Shapes a street end may serve, with their boxes: blocks and outer lean-tos.
@@ -87,20 +91,38 @@ fn exempt(s: &Street) -> bool {
 /// A dead end that serves its lots stays as the curtain cut stopped it (`STOP_SHORT` short of the face).
 /// `walls` indexes `enclosures`.
 pub(in super::super) fn resolve_cut_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>) {
+    resolve_ends(streets, walls, enclosures, blocks, surface, None);
+}
+
+/// `resolve_cut_ends`; with `main` (the regional roads of the request), a main road never ends at a
+/// wall either (W9): the loose end of a main street (rank 0–1), a regional road, an approach or an
+/// outbound road beside a curtain runs on to the nearest street on its side like any other end, lots
+/// or not; where no link is clear, the stretch beyond its last junction is the close of the lots it
+/// serves, no main road any more (a street of rank 2). An end on a road of the request is no loose
+/// end: the road runs on in the regional network. The ramp of a bridge keeps its role: it is returned
+/// per circuit as an exception (decks at the walls are lot 4 of docs/WALLS_ROADS_AUDIT.md).
+pub(super) fn resolve_ends(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], blocks: &[Block], surface: Surface<'_>, main: Option<&[Street]>) -> Vec<(usize, WallNote)> {
     struct Wall<'a> {
         near: Arc<Near>,
         half: f64,
         ring: &'a Shape,
         e: &'a Enclosure,
+        enclosure: usize,
     }
     let walls: Vec<Wall> = walls
         .curtains
         .iter()
-        .map(|c: &Curtain| Wall { near: c.near(c.body_half + NEAR_WALL.max(OUT_LINK)), half: c.body_half, ring: &c.ring, e: &enclosures[c.enclosure] })
+        .map(|c: &Curtain| Wall { near: c.near(c.body_half + NEAR_WALL.max(OUT_LINK)), half: c.body_half, ring: &c.ring, e: &enclosures[c.enclosure], enclosure: c.enclosure })
         .collect();
+    let mut notes: Vec<(usize, WallNote)> = vec![];
     if walls.is_empty() {
-        return;
+        return notes;
     }
+    let tied = if main.is_some() { super::connect::ramps(streets) } else { vec![] };
+    let request = main.map(StreetGrid::new);
+    let on_road = |p: Point| request.as_ref().is_some_and(|r| r.around(p, ON_ROAD).any(|sg| g::distance(p, sg.a, sg.b).0 < ON_ROAD));
+    // Ends that become the close of their lots: (street, at its last point).
+    let mut closes: Vec<(usize, bool)> = vec![];
     let frontage = Frontage::new(blocks, enclosures);
     // Street segments by cell (a snapshot: the ends are cut below).
     let grid = StreetGrid::new(streets);
@@ -160,8 +182,13 @@ pub(in super::super) fn resolve_cut_ends(streets: &mut Vec<Street>, walls: &Wall
             if meets(i, p) || s.path[1..n - 1].iter().any(|&q| dist(q, p) < T_JOIN) {
                 continue;
             }
-            let Some(w) = walls.iter().find(|w| w.near.distance(p, p) < w.half + NEAR_WALL) else { continue };
+            let high = main.is_some() && (s.rank <= 1 || matches!(s.role.as_str(), "regional" | "approach" | "outbound"));
+            let Some(w) = walls.iter().find(|w| w.near.distance(p, p) < if high { (w.half + NEAR_WALL).max(MAIN_END) } else { w.half + NEAR_WALL }) else { continue };
             if walls.iter().any(|w| near_gate(w, p)) {
+                continue;
+            }
+            if high && on_road(p) {
+                notes.push((w.enclosure, WallNote { rule: "W9".into(), at: p, reason: "the street ends on a road of the request (as joined to the neighbours): it runs on in the regional network".into() }));
                 continue;
             }
             // Walked from this end.
@@ -173,14 +200,36 @@ pub(in super::super) fn resolve_cut_ends(streets: &mut Vec<Street>, walls: &Wall
                 widths.reverse();
             }
             let half = widths.last().copied().unwrap_or(4.0) * 0.5;
-            if frontage.serves(&path, half) {
+            let serves = frontage.serves(&path, half);
+            if serves && !high {
                 continue;
             }
+            let ramp = high && tied[i];
             let inside = g::contains(w.ring, p);
-            if let Some((j, t)) = link(i, p, if inside { IN_LINK } else { OUT_LINK }) {
+            // The ribbon of a main road already touches a street on its side of every curtain (an end led
+            // to a gate that closed since): it joins it, nothing new is laid on the ground.
+            let touch = if high && !ramp {
+                let before = path[path.len() - 2];
+                grid.around(p, half + 1.0)
+                    .filter(|sg| sg.street != i && linkable[sg.street])
+                    .map(|sg| (g::distance(p, sg.a, sg.b), sg.street))
+                    .filter(|(d, _)| d.0 <= half + 1.0 && walls.iter().all(|w| g::contains(w.ring, d.2) == g::contains(w.ring, before)))
+                    .min_by(|a, b| a.0.0.total_cmp(&b.0.0))
+                    .map(|(d, j)| (j, d.2))
+            } else {
+                None
+            };
+            if let Some((j, t)) = touch.or_else(|| link(i, p, if inside { IN_LINK } else { OUT_LINK }).filter(|_| !ramp || !serves)) {
                 path.push(t);
                 widths.push(half * 2.0);
                 joins.push((j, t));
+            } else if serves {
+                if ramp {
+                    notes.push((w.enclosure, WallNote { rule: "W9".into(), at: p, reason: "the ramp of a bridge ends on the strip between the water and the wall, where it serves lots: decks at the walls are lot 4".into() }));
+                } else {
+                    closes.push((i, end));
+                }
+                continue;
             } else {
                 // Back to the last point that serves a block or meets another street.
                 let mut cut: Option<(usize, Point)> = None;
@@ -206,6 +255,10 @@ pub(in super::super) fn resolve_cut_ends(streets: &mut Vec<Street>, walls: &Wall
                             widths.push(wq);
                         }
                         gone[i] = path.len() < 2 || path.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>() < 1.0;
+                        // Cut back to the lots it serves, not to a junction: their close.
+                        if high && !gone[i] && !meets(i, q) {
+                            closes.push((i, end));
+                        }
                     }
                     None => gone[i] = true,
                 }
@@ -233,9 +286,49 @@ pub(in super::super) fn resolve_cut_ends(streets: &mut Vec<Street>, walls: &Wall
             s.widths.insert(m + 1, w);
         }
     }
+    // The close of its lots: the stretch beyond the last junction is no main road.
+    let mut spurs: Vec<Street> = vec![];
+    for (i, end) in closes {
+        if gone[i] || streets[i].path.len() < 2 {
+            continue;
+        }
+        let s = &mut streets[i];
+        s.widths.resize(s.path.len(), s.widths.last().copied().unwrap_or(4.0));
+        if !end {
+            s.path.reverse();
+            s.widths.reverse();
+        }
+        let n = s.path.len();
+        // The grid is a snapshot: a vertex of the street as it was meets what it met.
+        let junction = (1..n - 1).rev().find(|&k| meets(i, s.path[k]));
+        let role = if matches!(s.role.as_str(), "lane" | "close" | "street") { s.role.clone() } else { "street".into() };
+        let rank = s.rank.max(2);
+        match junction {
+            Some(m) => {
+                spurs.push(Street { path: s.path[m..].to_vec(), widths: s.widths[m..].to_vec(), rank, role });
+                s.path.truncate(m + 1);
+                s.widths.truncate(m + 1);
+            }
+            // The whole street beyond its far junction; a street that joins no other is the network of
+            // its piece (the one street of a village), no close of anything.
+            None if meets(i, s.path[0]) => (s.rank, s.role) = (rank, role),
+            None => {
+                if let Some(w) = walls.iter().min_by(|a, b| a.near.distance(s.path[n - 1], s.path[n - 1]).total_cmp(&b.near.distance(s.path[n - 1], s.path[n - 1]))) {
+                    notes.push((w.enclosure, WallNote { rule: "W9".into(), at: s.path[n - 1], reason: "the street joins no other street: it is the whole network of its piece, not the close of a main road".into() }));
+                }
+            }
+        }
+        if !end {
+            let s = &mut streets[i];
+            s.path.reverse();
+            s.widths.reverse();
+        }
+    }
     let mut k = 0;
     streets.retain(|_| {
         k += 1;
         !gone[k - 1]
     });
+    streets.extend(spurs);
+    notes
 }

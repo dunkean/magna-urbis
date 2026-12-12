@@ -222,7 +222,11 @@ fn lay_quarters(at: &Attempt<'_, '_>, config: &LayoutConfig, site: &Site) -> Res
 /// The gates were decided with the circuits: a street the quarters drew across a
 /// curtain elsewhere ends at the wall, before the allocation reads the plan.
 fn stop_streets_at_walls(layout: &mut Layout, config: &LayoutConfig, town: &Town<'_>) {
-    fortification::enforce(layout, town.surface);
+    if fortification::derived(layout) {
+        fortification::derive_wall_works(layout, town.roads, town.surface, fortification::Stage::Plan);
+    } else {
+        fortification::enforce(layout, town.surface);
+    }
     // The loose nubs left past a junction (a gate street that stops a few metres
     // beyond the wall, a street cut at a curtain) go now, as the finish would take
     // them: the trim must not count a lot as served by a stub that a later pass removes.

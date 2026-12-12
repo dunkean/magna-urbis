@@ -24,6 +24,7 @@ mod cave;
 mod crossings;
 mod cut_ends;
 mod dead_gates;
+mod derive;
 mod extension;
 mod faubourg;
 mod gate_budget;
@@ -105,6 +106,8 @@ pub(super) fn trace_gates(stage: &str, layout: &mut crate::urban::Layout) {
 }
 pub(super) use connect::{connect_pieces, lead_to_gates, settle_ramps};
 pub(super) use dead_gates::drop_dead_gates;
+pub(super) use derive::{Stage, derive_wall_works, derived};
+pub use derive::{WallSource, wall_works_again};
 pub(super) use extension::{attach, dedupe_shared, drop_twins, inner_gates, lopsided, retained, shared_length, trim_shared};
 pub(super) use gate_budget::{Circuit, GATE_GAP, VILLAGE, decide_with_gates, old_gates, decide_reached, divert, reach_through};
 pub(super) use gates::{carried, plan_records};
@@ -154,6 +157,9 @@ pub(super) fn defend_precinct(e: &mut super::Enclosure, layout: &mut super::Layo
     e.edit_key = trace_key(&e.purpose, &e.path);
     let predicted = Predicted { widths: [9.0, 8.0, 5.0, 3.5, 3.0], arterial: 1, dwelling: [5.0; 2] };
     build(e, e.gates.len(), &[], &layout.streets, surface, &style, pop, &predicted, rng);
+    if derive::derived(layout) {
+        derive::cross_precinct(e, &layout.streets);
+    }
 }
 
 #[cfg(test)]

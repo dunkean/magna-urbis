@@ -99,11 +99,11 @@ pub use surface::PreparedSpline;
 /// What the moat rules measure on a circuit (`examples/moat_probe.rs`).
 pub use fortification::{MoatAudit, Uncovered, moat_audit, roads_without_gate};
 /// Wall and street invariants of a final layout (`examples/wall_roads_probe.rs`).
-pub use fortification::{WallAudit, WallCounters, wall_audit};
+pub use fortification::{WallAudit, WallCounters, wall_audit, wall_works_again};
 #[cfg(feature = "street-topology")]
 pub use street_graph::{street_topology, StreetTopology};
 pub use types::{
-    Attached, Block, CapacityPlan, Enclosure, GarrisonSite, GateChange, GateKind, GateOrigin, GateRecord, GateState, Gatehouse, GrowthPhase, Layout, MoatSpec, Parcel, ParcelAccess, ParcelContact, Partition,
+    Attached, Block, CapacityPlan, Enclosure, GarrisonSite, GateChange, GateKind, GateOrigin, GateRecord, GateState, Gatehouse, GrowthPhase, Layout, MoatSpec, WallNote, Parcel, ParcelAccess, ParcelContact, Partition,
     PartitionDiagnostics, PortDistrict, PreparedBlocks, Quarter, Site, Street, Tower, UrbanCenter, UrbanDistrict, UrbanEvent,
     UrbanMetrics, UrbanStructure, Work,
 };

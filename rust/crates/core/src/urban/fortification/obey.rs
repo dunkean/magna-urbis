@@ -27,12 +27,12 @@ const PUSH_CLEAR: f64 = 0.5;
 const STEP: f64 = 1.0;
 const MIN_PIECE: f64 = 4.0;
 
-fn cumulated(path: &[Point]) -> Vec<f64> {
+pub(super) fn cumulated(path: &[Point]) -> Vec<f64> {
     std::iter::once(0.0).chain(path.windows(2).scan(0.0, |acc, w| { *acc += dist(w[0], w[1]); Some(*acc) })).collect()
 }
 
 /// The point `s` m along `path` (clamped) and its width on `widths`.
-fn at(path: &[Point], widths: &[f64], cum: &[f64], s: f64) -> (Point, f64) {
+pub(super) fn at(path: &[Point], widths: &[f64], cum: &[f64], s: f64) -> (Point, f64) {
     let n = path.len();
     let s = s.clamp(0.0, cum[n - 1]);
     let i = (0..n - 1).find(|&i| cum[i + 1] >= s).unwrap_or(n - 2);
@@ -42,7 +42,7 @@ fn at(path: &[Point], widths: &[f64], cum: &[f64], s: f64) -> (Point, f64) {
 }
 
 /// Nearest point of the polyline `line` to `p`.
-fn project(line: &[Point], p: Point) -> Point {
+pub(super) fn project(line: &[Point], p: Point) -> Point {
     line.windows(2).map(|w| g::distance(p, w[0], w[1])).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(p, |d| d.2)
 }
 
@@ -51,7 +51,7 @@ fn to_line(line: &[Point], p: Point) -> f64 {
 }
 
 /// Make `p`, a point on `s`, a vertex of it: streets that meet share a vertex.
-fn insert_vertex(s: &mut Street, p: Point) {
+pub(super) fn insert_vertex(s: &mut Street, p: Point) {
     even_widths(s);
     if s.path.len() < 2 || s.path.iter().any(|&q| dist(q, p) < 1e-6) {
         return;
@@ -73,7 +73,7 @@ fn even_widths(s: &mut Street) {
 
 /// The land gates of `e` with their passage axis (inner end, outer end): the gatehouse passage, else
 /// the curtain normal through the gate point.
-fn land_axes(e: &Enclosure) -> Vec<(usize, Point, Point)> {
+pub(super) fn land_axes(e: &Enclosure) -> Vec<(usize, Point, Point)> {
     let ns = normals(&e.path);
     let half = ribbon_half(&e.kind).max(e.curtain_width_m * 0.5) + 1.0;
     (0..e.gates.len())
@@ -283,7 +283,7 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &Wal
 
 /// How far (m) from `from` along `u` the ground lies `BEYOND_LIP` m beyond the outer lip of the band of
 /// `c` that faces `from`, within `max` m; none when no band stands there.
-fn across(c: &Curtain, from: Point, u: (f64, f64), max: f64) -> Option<f64> {
+pub(super) fn across(c: &Curtain, from: Point, u: (f64, f64), max: f64) -> Option<f64> {
     let mut met = false;
     let mut t = 0.0;
     while t < max {

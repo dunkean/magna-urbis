@@ -80,6 +80,18 @@ pub struct Enclosure {
     /// (matched by position), the closed ones stay with their history (`fortification::gates`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gate_records: Vec<GateRecord>,
+    /// Where the wall derivation could not hold an invariant, and why (`fortification::derive`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wall_notes: Vec<WallNote>,
+}
+/// One place where a wall invariant (W3, W8, W9, W10 of docs/WALLS_ROADS_AUDIT.md) is not held, with
+/// the reason the derivation recorded.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WallNote {
+    pub rule: String,
+    pub at: Point,
+    pub reason: String,
 }
 /// A gate of a circuit with its identity, kind, origin and state.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -331,6 +343,9 @@ pub struct UrbanStructure {
     /// Pending local cuts, applied after the inherited streets and trim.
     #[serde(skip)]
     pub gate_village_lanes: Vec<Street>,
+    /// The network before any wall cut, kept beside the wall plan (`fortification::derive`).
+    #[serde(skip)]
+    pub wall_source: Option<std::sync::Arc<super::fortification::WallSource>>,
     /// Built waterfront platforms, retained independently from street centrelines.
     pub quays: Vec<macroplan::harbour::Quay>,
     #[serde(skip_serializing_if = "Vec::is_empty")]

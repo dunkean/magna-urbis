@@ -216,11 +216,17 @@ pub struct GateAudit {
     pub outside_m: f64,
     pub reaches_regional: bool,
     pub reaches_other_gate: bool,
+    /// W8: a moat band lies on the gate's axis (`derive::bands_ahead`); `moat_near`: a run within
+    /// 2.5 ditch widths (20 m at least) of the gate point, on its axis or beside it.
     pub moat_in_front: bool,
+    pub moat_near: bool,
     pub moat_crossing: Option<String>,
     /// W10: smallest angle (°) between a through street and the curtain over 15 m each side.
     pub angle_deg: Option<f64>,
     pub problems: Vec<String>,
+    /// The rules (`W3`, `W10`) the derivation could not hold at this gate, each with its recorded
+    /// reason (`Enclosure::wall_notes`).
+    pub excepted: Vec<(String, String)>,
 }
 
 impl GateAudit {
@@ -235,6 +241,12 @@ impl GateAudit {
     }
     fn stub(&self) -> bool {
         self.opening() && !self.through.is_empty() && !self.led() && self.outside_m < STUB
+    }
+    fn noted(&self, rule: &str) -> bool {
+        self.excepted.iter().any(|e| e.0 == rule)
+    }
+    fn oblique(&self) -> bool {
+        self.opening() && self.angle_deg.is_some_and(|a| a < GATE_ANGLE)
     }
     fn pocket(&self) -> bool {
         self.opening() && !self.through.is_empty() && !self.led() && self.outside_m >= STUB
@@ -307,6 +319,8 @@ pub struct WallEnd {
     pub serves_block: bool,
     /// Rank 1 or less, or a regional, approach or outbound road.
     pub main_road: bool,
+    /// The reason the derivation recorded for this end (`Enclosure::wall_notes`, rule `W9`).
+    pub excepted: Option<String>,
 }
 
 /// A street finding: where, which role, and a measure (length or angle) when it has one.
@@ -343,6 +357,13 @@ pub struct Counters {
     /// Land gates with no street through, with an outside stub under 150 m, serving only an outside pocket.
     pub w3_no_street: usize,
     pub w3_stub: usize,
+    /// Of the cases of W3 (stub), W9 (main road ends) and W10, those the derivation recorded with a
+    /// reason (`Enclosure::wall_notes`): the counters themselves count the unexplained ones.
+    pub w3_stub_excepted: usize,
+    pub w9_excepted: usize,
+    pub w10_excepted: usize,
+    /// W8 by the former measure: a run near the gate point (`GateAudit::moat_near`) and no record.
+    pub w8_near_uncrossed: usize,
     pub w3_pocket: usize,
     pub w4_land_gates: usize,
     pub w4_plain: usize,
@@ -402,7 +423,11 @@ impl WallAudit {
             i7_close_gates: self.close_gates.len(),
             w2_ungated: self.ungated.len(),
             w3_no_street: count(GateAudit::no_street),
-            w3_stub: count(GateAudit::stub),
+            w3_stub: count(|g| g.stub() && !g.noted("W3")),
+            w3_stub_excepted: count(|g| g.stub() && g.noted("W3")),
+            w9_excepted: self.wall_ends.iter().filter(|w| w.main_road && w.excepted.is_some()).count(),
+            w10_excepted: count(|g| g.oblique() && g.noted("W10")),
+            w8_near_uncrossed: count(|g| g.opening() && g.moat_near && g.moat_crossing.is_none()),
             w3_pocket: count(GateAudit::pocket),
             w4_land_gates: self.budgets.iter().map(|b| b.land_gates).sum(),
             w4_plain: self.budgets.iter().map(|b| b.plain).sum(),
@@ -419,8 +444,8 @@ impl WallAudit {
             w7_decks: self.decks.iter().filter(|d| !d.problems.is_empty()).count(),
             w8_uncrossed: count(GateAudit::uncrossed),
             w9_serving_nothing: self.wall_ends.iter().filter(|w| !w.serves_block).count(),
-            w9_main_road_ends: self.wall_ends.iter().filter(|w| w.main_road).count(),
-            w10_oblique_gates: self.gates.iter().filter(|g| g.opening() && g.angle_deg.is_some_and(|a| a < GATE_ANGLE)).count(),
+            w9_main_road_ends: self.wall_ends.iter().filter(|w| w.main_road && w.excepted.is_none()).count(),
+            w10_oblique_gates: count(|g| g.oblique() && !g.noted("W10")),
             s1_stubs: self.stubs.len(),
             s2_acute: self.acute.len(),
             s2_parallel: self.parallel.len(),
@@ -758,6 +783,7 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
             wall: e.edit_key.clone(), land_gates: 0, plain: 0, budget: (!(e.purpose.is_empty() && population < VILLAGE)).then(|| gate_budget(population, &e.purpose, &e.style)),
             posterns: 0, reach_or_user: 0, excepted: 0, silent: [silent("open"), silent("close"), silent("move")],
         };
+        let ahead = super::derive::bands_ahead(e);
         for (gi, &q) in e.gates.iter().enumerate() {
             let house = e.gatehouses.iter().find(|gh| gh.gate == gi);
             let kind = house.map_or("plain", |gh| gh.kind.as_str()).to_string();
@@ -772,7 +798,8 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
             let mut rec = GateAudit {
                 wall: e.edit_key.clone(), gate: gi, at: at(q), id: record.map(|r| r.id), origin: record.map(|r| r.origin), reason: record.map_or(String::new(), |r| r.reason.clone()),
                 kind, class, through: vec![], ends_inside: vec![], ends_outside: vec![], outside_m: 0.0,
-                reaches_regional: false, reaches_other_gate: false, moat_in_front: false, moat_crossing: None, angle_deg: None, problems: vec![],
+                reaches_regional: false, reaches_other_gate: false, moat_in_front: false, moat_near: false, moat_crossing: None, angle_deg: None, problems: vec![],
+                excepted: e.wall_notes.iter().filter(|n| dist(n.at, q) < 2.0).map(|n| (n.rule.clone(), n.reason.clone())).collect(),
             };
             if class == GateClass::Water {
                 out.gates.push(rec);
@@ -873,7 +900,8 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
             rec.reaches_other_gate = other_gate;
             // A moat run in front of the gate, and its crossing record.
             let width = moat.map_or(0.0, |m| m.width_m);
-            rec.moat_in_front = moat.is_some_and(|m| m.runs.iter().any(|run| run.inner.iter().map(|&p| dist(q, p)).fold(1e9, f64::min) < (2.5 * width).max(20.0)));
+            rec.moat_near = moat.is_some_and(|m| m.runs.iter().any(|run| run.inner.iter().map(|&p| dist(q, p)).fold(1e9, f64::min) < (2.5 * width).max(20.0)));
+            rec.moat_in_front = ahead.iter().any(|&(g, band)| g == gi && band);
             rec.moat_crossing = moat.and_then(|m| m.crossings.iter().find(|c| c.gate == Some(gi)).map(|c| c.kind.clone()));
             let led = regional || other_gate;
             if through.is_empty() {
@@ -1017,7 +1045,7 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
                 }
             }
             let main_road = l.rank <= 1 || l.is(&["regional", "approach", "outbound"]);
-            out.wall_ends.push(WallEnd { role: l.role.into(), rank: l.rank, at: at(p), inside: inside_any(p), to_wall_m: d.round(), serves_block: serves, main_road });
+            out.wall_ends.push(WallEnd { role: l.role.into(), rank: l.rank, at: at(p), inside: inside_any(p), to_wall_m: d.round(), serves_block: serves, main_road, excepted: layout.enclosures.iter().flat_map(|e| &e.wall_notes).find(|n| n.rule == "W9" && dist(n.at, p) < 3.0).map(|n| n.reason.clone()) });
         }
     }
 

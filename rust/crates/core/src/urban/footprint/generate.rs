@@ -510,6 +510,7 @@ pub(in crate::urban) fn generate_on(
         spring_sites: vec![],
         gate_village_centers: vec![],
         gate_village_lanes: vec![],
+        wall_source: None,
         quays: vec![],
         waterways: vec![],
         port_districts: vec![],

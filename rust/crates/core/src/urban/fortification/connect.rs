@@ -260,7 +260,7 @@ pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>)
 }
 
 /// Per street: a bridge ramp (`approach`) that still meets a deck, directly or through other ramps.
-fn ramps(streets: &[Street]) -> Vec<bool> {
+pub(super) fn ramps(streets: &[Street]) -> Vec<bool> {
     let grid = StreetGrid::new(streets);
     let deck = |s: &Street| matches!(s.role.as_str(), "bridge" | "causeway" | "ford" | "boardwalk");
     let ramp = |s: &Street| s.role == "approach";

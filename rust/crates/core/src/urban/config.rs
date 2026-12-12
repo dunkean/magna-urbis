@@ -154,6 +154,9 @@ pub struct LayoutConfig {
     /// Final pass trimming tails that overshoot a junction and spurs that
     /// never leave their host road.
     pub polish_road_ends: bool,
+    /// How the streets meet the walls: `classic` (the wall passes of each stage) or `derived` (one
+    /// derivation from the network before any wall cut, `fortification::derive_wall_works`).
+    pub wall_works: String,
     /// Remove unused bank-ended branches after the final bridge selection.
     pub river_spur_filter: bool,
     /// Keep bridge decks outside the navigable water in front of a port.
@@ -368,6 +371,7 @@ impl Default for LayoutConfig {
             road_width_by_size: true,
             town_main_road: true,
             polish_road_ends: true,
+            wall_works: "derived".into(),
             river_spur_filter: true,
             harbour_bridge_clearance: true,
             wall_gate_policy: true,
