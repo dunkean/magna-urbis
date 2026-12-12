@@ -6,11 +6,13 @@ use super::*;
 /// not patches of quay along a whole bay. Its piers and jetties make up the berths.
 pub(super) const HARBOUR_REACH: f64 = 120.0;
 
-// A small landing grows linearly with demand; major ports retain longer fronts, as far as their water
-// carries them (`tier`). Lagoon towns (fondamenta) line every canal: their quays are the street.
-pub(super) fn quay_budget(site: &Site, cfg: &LayoutConfig, h: Harbour, tier: PortTier) -> f64 {
+// A small landing grows linearly with demand; major ports retain longer fronts.
+// Lagoon towns (fondamenta) line every canal: their quays are the street.
+// The quay line is the town's bank street: what its water carries (`port_tier`) caps the works, the
+// furniture and the quay programme built on it, never the line itself (the streets and decks it joins).
+pub(super) fn quay_budget(site: &Site, cfg: &LayoutConfig, h: Harbour) -> f64 {
     if h.fondamenta { return f64::INFINITY; }
-    let population = f64::from(port_population(&cfg.programme, site.population, tier).max(1));
+    let population = f64::from(cfg.programme.harbour_population(site.population).max(1));
     let port = cfg.programme.functions.map_or(0.0, |f| f.port).clamp(0.0, 1.0);
     let factor = 1.0 + port.max(if cfg.site_archetype == "harbor" { 0.5 } else { 0.0 });
     (population * 0.035 * factor).clamp(20.0, (h.quay_per_sqrt_pop * population.sqrt()).max(20.0))
@@ -455,7 +457,7 @@ pub(in super::super::super) fn typed_works(seed: &str, streets: &[Street], surfa
 fn budgeted_works(mut out: Vec<Street>, site: &Site, culture: &str, cfg: &LayoutConfig, tier: PortTier) -> Vec<Street> {
     {
         // One pier or mole per ~80 m of the port's quay budget (its demand).
-        let budget = quay_budget(site, cfg, params(culture), tier);
+        let budget = quay_budget(site, cfg, params(culture));
         let limit = if budget.is_finite() { ((budget / 80.0).ceil() as usize).clamp(1, 20) } else { 20 };
         // Moles enclose a basin of a sea port only.
         out.retain(|s| site.population >= 3000 && tier == PortTier::Full || s.role != "mole");

@@ -22,7 +22,7 @@ use quays::gentle_behind;
 pub(in super::super) use quays::{quays, seaward};
 mod navigation;
 use navigation::{NAVIGABLE, channel_width, navigable_front, river_side, rock_side};
-pub(in super::super) use navigation::{PortTier, crosses_sea, declared_port, front_water, keep_sea_access, navigable, port_population, port_tier, protect_navigation, quay_tier, river_navigable};
+pub(in super::super) use navigation::{PortTier, crosses_sea, declared_port, front_water, keep_sea_access, navigable, port_population, protect_navigation, quay_tier, river_navigable};
 mod works;
 use works::{HARBOUR_REACH, centred, densify, landing_links, landing_streets, quay_budget, sub_path, touching, unlaid, untangled, works_with_minimum};
 pub(in super::super) use works::{configured_works, typed_works, works};
@@ -233,7 +233,7 @@ const SHORE_REACH: f64 = 60.0;
 pub(in super::super) fn own_front(streets: &[Street], surface: Surface<'_>, cfg: &LayoutConfig, site: &Site, culture: &str) -> bool {
     let open = matches!(cfg.site_archetype.as_str(), "harbor" | "lakeshore");
     let own: f64 = streets.iter().filter(|s| s.role == "quay" && near_centre(s, site) && !(open && river_side(surface, &s.path))).map(|s| length(&s.path)).sum();
-    own >= (0.4 * quay_budget(site, cfg, params(culture), quay_tier(surface, streets))).min(80.0)
+    own >= (0.4 * quay_budget(site, cfg, params(culture))).min(80.0)
 }
 fn near_centre(s: &Street, site: &Site) -> bool {
     s.path.windows(2).any(|w| g::distance(site.center, w[0], w[1]).0 <= site.radius)

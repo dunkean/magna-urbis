@@ -93,7 +93,7 @@ fn front_cell(surface: Surface<'_>, path: &[Point]) -> Option<(u8, Point)> {
 pub(in super::super::super) enum PortTier {
     /// Water narrower than `NAVIGABLE`: a declared port's few planks and a boat, no quay.
     Landing,
-    /// A river or lake: a short quay, laid out as a plain landing by the furniture.
+    /// A river or lake: landing stages, laid out as a plain landing by the furniture (its quay line a bank street).
     Small,
     /// A large or sea-linked lake, a navigable waterway: real quays of a medium port.
     Medium,
@@ -117,8 +117,8 @@ fn tiers() -> &'static serde_json::Value {
 }
 
 /// Inhabitants a harbour on water of `tier` is scaled for: the population it serves (`harbour_population`, the
-/// town or its declared hinterland), capped by what its water carries. The one scale of quays, piers, moles,
-/// harbour types and the quay programme.
+/// town or its declared hinterland), capped by what its water carries. The one scale of piers, moles, harbour
+/// types and the quay programme; the quay line (`quay_budget`) is the bank street and stays uncapped.
 pub(in super::super::super) fn port_population(programme: &crate::urban::programme::ProgrammeContext, population: u32, tier: PortTier) -> u32 {
     programme.harbour_population(population).min(tier.population())
 }
@@ -127,7 +127,7 @@ pub(in super::super::super) fn port_population(programme: &crate::urban::program
 /// `Medium` when it meets the sea on the town's map or its water there covers `largeLakeKm2` (flooded on the
 /// planning grid, once per lake), else `Small`. A river is `Medium` when it carries boats under the map's climate
 /// (`river_navigable`, undeclared) and is `waterwayWidth` wide, `Small` from `NAVIGABLE`, else `Landing`.
-pub(in super::super::super) fn port_tier<'a>(surface: Surface<'_>, paths: impl IntoIterator<Item = &'a [Point]>) -> PortTier {
+fn port_tier<'a>(surface: Surface<'_>, paths: impl IntoIterator<Item = &'a [Point]>) -> PortTier {
     let mut best: Option<PortTier> = None;
     let mut lakes = vec![];
     for path in paths {
