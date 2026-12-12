@@ -425,6 +425,9 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         laps.lap("square");
         works.crossed = cross_moats(layout, &walls, surface);
         laps.lap("moats");
+        // S3 on the final streets: a regional road these steps left ending inside the town (a stretch
+        // the ends, leads or gates cut) stops at its last gate, place or road; the rest is a street.
+        crate::urban::network::stop_regional_ends(layout, roads);
     }
     // A gate this derivation opened comes with its street.
     settled.extend(layout.enclosures.iter().flat_map(|e| e.gates.iter().copied()).filter(|q| !gates_before.contains(q)));
