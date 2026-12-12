@@ -22,6 +22,7 @@
 //! (`water::audit` measures it).
 
 use crate::rng::Rng;
+use crate::urban::overrides::{GateEdit, GateEditKind};
 use crate::urban::{Enclosure, Point, Shape, Street, Surface, composition, geometry as g, routing};
 use super::crossings::close_crossings_at;
 use super::geometry::{V, add, closed, cross, dir, dist, dot, normals, pt};
@@ -98,12 +99,16 @@ pub(in super::super) struct Passage {
     reach: bool,
     /// A main road kept over the budget: no way round to a kept gate (`way_round`).
     over: bool,
+    /// A gate a wall edit placed (`placed_gates`), of this kind.
+    user: Option<crate::urban::GateKind>,
 }
 
 /// Kind, origin and reason of the gate a kept passage opens (`gates::plan_records`).
 pub(in super::super) fn plan_origin(p: &Passage) -> (crate::urban::GateKind, crate::urban::GateOrigin, &'static str) {
     use crate::urban::{GateKind, GateOrigin};
-    if p.over {
+    if let Some(kind) = p.user {
+        (kind, GateOrigin::User, "")
+    } else if p.over {
         (GateKind::Land, GateOrigin::Budget, "main road with no way round to a kept gate")
     } else if p.harbour {
         (GateKind::Land, GateOrigin::Budget, "harbour gate")
@@ -173,7 +178,7 @@ fn crossings(path: &[Point], cum: &[f64], streets: &[Street], surface: Surface<'
             }
             let (priority, width, rank, along) = best?;
             let k = segment_of(path, p);
-            Some(Passage { at: p, along, width, rank, priority, arc: arc_of(path, cum, p), square: cross(along, dir(path[k], path[k + 1])).abs(), harbour, reached_road: false, reach: false, over: false })
+            Some(Passage { at: p, along, width, rank, priority, arc: arc_of(path, cum, p), square: cross(along, dir(path[k], path[k + 1])).abs(), harbour, reached_road: false, reach: false, over: false, user: None })
         })
         .collect()
 }
@@ -194,7 +199,7 @@ const GRAZING: f64 = 0.26;
 /// The gate set of a circuit decided again (`previous` given: a refit, a join) is closed: its gates
 /// move onto their street crossings or stay on their stretch, and no other crossing becomes a gate.
 fn choose(path: &[Point], streets: &[Street], c: &Circuit<'_>, previous: &[Point], reached: &[Reached], surface: Surface<'_>) -> (Vec<Passage>, Vec<Passage>) {
-    let (pop, purpose, requested) = (c.pop, c.purpose, c.gates);
+    let (pop, purpose, requested) = (c.pop, c.purpose, c.gate_count);
     let cum = cumulated(path);
     let total = cum[path.len() - 1].max(1.0);
     let mut all = crossings(path, &cum, streets, surface);
@@ -211,7 +216,7 @@ fn choose(path: &[Point], streets: &[Street], c: &Circuit<'_>, previous: &[Point
         if gap > 1.0 || surface.wet(at) { continue; }
         let tangent = dir(path[k], path[k + 1]);
         all.push(Passage { at, arc: arc_of(path, &cum, at), along: (-tangent.1, tangent.0), width: 4.0,
-            rank: 1, priority: 2, square: 1.0, harbour: false, reached_road: false, reach: false, over: false });
+            rank: 1, priority: 2, square: 1.0, harbour: false, reached_road: false, reach: false, over: false, user: None });
         prior_at.push(at);
     }
     let prior = |p: &Passage| prior_at.iter().any(|&q| dist(q, p.at) < 1e-6);
@@ -277,6 +282,69 @@ fn choose(path: &[Point], streets: &[Street], c: &Circuit<'_>, previous: &[Point
         }
     }
     (kept, dropped)
+}
+
+/// A placed gate takes the street crossing within this distance (m) as its passage; farther off, the
+/// nearest crossing within `LEAD` m turns through it. The gates of a generated town stand on its final
+/// ring, up to ~13 m from the crossings of the trace they were decided on (the gate fronts and the
+/// derivation move them): sent back unchanged, they find their crossings again.
+const AT_PLACED: f64 = 15.0;
+const LEAD: f64 = 2.0 * MOVE;
+
+/// The land gates of a wall edit (`WallOverride::gates`) on the closed `path`, in place of the budget:
+/// - each gate snaps to the nearest point of the curtain;
+/// - a street crossing within `AT_PLACED` m is its passage, and the gate stands on it;
+/// - else the nearest crossing within `LEAD` m whose street may serve it (a lesser street for a postern:
+///   never a main street), not taken by another gate nor laid by `reach_through`, turns through the
+///   gate (`turned_street`);
+/// - else the gate stands without a street: the derivation leads one to it (`connect::serve_placed`), or
+///   records why it cannot.
+///
+/// Every other crossing is dropped: it closes, and a main road shut there goes round to a kept gate.
+fn placed_gates(path: &[Point], streets: &mut [Street], placed: &[GateEdit], reached: &[Reached], c: &Circuit<'_>, surface: Surface<'_>) -> (Vec<Passage>, Vec<Passage>) {
+    use crate::urban::GateKind;
+    let cum = cumulated(path);
+    let ns = normals(path);
+    let mut all = crossings(path, &cum, streets, surface);
+    let mut gates: Vec<(Passage, usize)> = placed
+        .iter()
+        .map(|edit| {
+            let q = pt(edit.at[0], edit.at[1]);
+            let k = segment_of(path, q);
+            let at = g::distance(q, path[k], path[k + 1]).2;
+            let postern = edit.kind == GateEditKind::Postern;
+            let kind = if postern { GateKind::Postern } else { GateKind::Land };
+            let p = Passage { at, along: ns[k], width: 4.0, rank: 2, priority: if postern { 1 } else { 2 }, arc: arc_of(path, &cum, at), square: 1.0,
+                harbour: false, reached_road: false, reach: false, over: false, user: Some(kind) };
+            (p, k)
+        })
+        .collect();
+    // The crossings at the gates first: no gate takes the street of another.
+    let mut bare = vec![];
+    for (i, (gate, _)) in gates.iter_mut().enumerate() {
+        match all.iter().enumerate().filter(|(_, x)| dist(x.at, gate.at) < AT_PLACED).min_by(|a, b| dist(a.1.at, gate.at).total_cmp(&dist(b.1.at, gate.at))).map(|(j, _)| j) {
+            Some(j) => *gate = Passage { user: gate.user, ..all.remove(j) },
+            None => bare.push(i),
+        }
+    }
+    for i in bare {
+        let (gate, k) = gates[i];
+        let postern = gate.user == Some(GateKind::Postern);
+        let mut near: Vec<usize> = (0..all.len())
+            .filter(|&j| dist(all[j].at, gate.at) < LEAD && (!postern || all[j].priority < 2) && !reached.iter().any(|r| dist(r.at, all[j].at) < 8.0))
+            .collect();
+        near.sort_by(|&a, &b| dist(all[a].at, gate.at).total_cmp(&dist(all[b].at, gate.at)));
+        let led = near.into_iter().find_map(|j| turned_street(streets, path, &all[j], gate.at, ns[k], surface, c.grade).map(|turn| (j, turn)));
+        if let Some((j, (si, line, widths, along))) = led {
+            streets[si].path = line;
+            streets[si].widths = widths;
+            let from = all.remove(j);
+            gates[i].0 = Passage { at: gate.at, arc: gate.arc, along, square: 1.0, user: gate.user, ..from };
+        } else if std::env::var("URBAN_PROFILE").is_ok() {
+            eprintln!("  gate budget: placed gate ({:.0},{:.0}) has no street within {LEAD} m that turns through it", gate.at.x, gate.at.y);
+        }
+    }
+    (gates.into_iter().map(|(p, _)| p).collect(), all)
 }
 
 /// A street within this angle (rad, 15°) of square to its curtain passes the gate as it is.
@@ -538,7 +606,8 @@ fn fit_passages(mut ring: Vec<Point>, passages: &mut [Passage], previous: &[Poin
         if !gentle(&path, &cum, s, p.width, ROOM) {
             let cut = if c.squared { cut_corner(&ring, &p, &others, streets, surface, false) } else { None };
             let ns = normals(&path);
-            let moved = if cut.is_none() && turning {
+            // A gate a wall edit placed does not move along its curtain: a front may be cut across its corner.
+            let moved = if cut.is_none() && turning && p.user.is_none() {
                 (1..=(MOVE / 4.0) as i32).flat_map(|m| [4.0, -4.0].map(|step| s + f64::from(m) * step)).find_map(|t| {
                     let (gate, k) = at_arc(&path, &cum, t);
                     (gentle(&path, &cum, t, p.width, FRONT) && apart(t) && !surface.wet(gate)).then(|| turned_street(streets, &path, &p, gate, ns[k], surface, c.grade).map(|street| (gate, street)))?
@@ -579,7 +648,10 @@ fn fit_passages(mut ring: Vec<Point>, passages: &mut [Passage], previous: &[Poin
 /// What `decide` needs to know of a circuit.
 pub(in super::super) struct Circuit<'a> {
     pub(in super::super) pop: u32,
-    pub(in super::super) gates: Option<usize>,
+    /// A wall edit's gate count (`WallOverride::gate_count`): the budget keeps that many.
+    pub(in super::super) gate_count: Option<usize>,
+    /// A wall edit's land gates (`WallOverride::gates`): they replace the budget (`placed_gates`).
+    pub(in super::super) placed: Option<&'a [GateEdit]>,
     /// "" for a town circuit, else `castle` or `citadel`.
     pub(in super::super) purpose: &'a str,
     pub(in super::super) kind: &'a str,
@@ -935,11 +1007,16 @@ pub(in super::super) fn decide_with_gates(wall: &Shape, streets: &mut Vec<Street
         return (wall.clone(), vec![], vec![]);
     }
     let path = closed(&wall.outer);
-    let (mut kept, dropped) = choose(&path, streets, c, previous, reached, surface);
+    let (mut kept, dropped) = match c.placed {
+        Some(placed) => placed_gates(&path, streets, placed, reached, c, surface),
+        None => choose(&path, streets, c, previous, reached, surface),
+    };
+    // A wall edit fixes the land gates: none is added over them, and the other crossings close.
+    let fixed = c.gate_count.is_some() || c.placed.is_some();
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     if profile {
         let show = |ps: &[Passage]| ps.iter().map(|p| format!("({:.0},{:.0}) p{} w{:.1} sq{:.2}", p.at.x, p.at.y, p.priority, p.width, p.square)).collect::<Vec<_>>().join("; ");
-        eprintln!("  gate budget: pop {} requested {:?} candidates {} | kept {} | dropped {}", c.pop, c.gates, composition::gates(&path, streets).len(), show(&kept), show(&dropped));
+        eprintln!("  gate budget: pop {} requested {:?} placed {:?} candidates {} | kept {} | dropped {}", c.pop, c.gate_count, c.placed.map(<[GateEdit]>::len), composition::gates(&path, streets).len(), show(&kept), show(&dropped));
     }
     if kept.is_empty() && dropped.is_empty() {
         take_back(streets, reached, &[], &mut vec![]);
@@ -957,7 +1034,7 @@ pub(in super::super) fn decide_with_gates(wall: &Shape, streets: &mut Vec<Street
             eprintln!("  gate budget: dropped main ({:.0},{:.0}) crowded {crowded} way round {}", p.at.x, p.at.y, match way { WayRound::Served => "served", WayRound::Blocked => "blocked", WayRound::Road { .. } => "road" });
         }
         match way {
-            WayRound::Blocked if !crowded && c.gates.is_none() && !p.reached_road && previous.is_empty() => {
+            WayRound::Blocked if !crowded && !fixed && !p.reached_road && previous.is_empty() => {
                 p.over = true;
                 kept.push(p)
             }
@@ -991,7 +1068,7 @@ pub(in super::super) fn decide_with_gates(wall: &Shape, streets: &mut Vec<Street
     let passages: Vec<_> = water_passages(&banks).collect();
     let circuit = std::slice::from_ref(&e);
     let walls = super::wall_index::WallIndex::new(circuit, streets);
-    close_crossings_at(streets, &walls, circuit, true, surface, &passages, |_| c.gates.is_some());
+    close_crossings_at(streets, &walls, circuit, true, surface, &passages, |_| fixed);
     served("after the other crossings close", &ring, &kept, streets);
     (Shape { outer: ring, holes: wall.holes.clone() }, kept, shut)
 }

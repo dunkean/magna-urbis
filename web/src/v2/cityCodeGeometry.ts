@@ -1,4 +1,4 @@
-import type { EditShape } from '../../../rust/bridge/urbanConfig';
+import type { EditShape, WallGateOverride } from '../../../rust/bridge/urbanConfig';
 import { digit, digitValue } from './cityCodeFormat';
 
 /** Each digit carries four bits and a continuation bit. Small counts and deltas take one digit. */
@@ -20,11 +20,19 @@ interface Geometry {
   shape: EditShape;
   parts: EditShape[];
   deletedParts: number[];
+  path: [number, number][];
+  gates: WallGateOverride[];
 }
+/** Outlines of quarters, blocks and lots. */
 export const GEOMETRY_KEYS = ['shape', 'parts', 'deletedParts'] as const;
+/** The curtain ring and the land gates of a wall override (`WallOverride.path`, `.gates`). */
+export const WALL_GEOMETRY_KEYS = ['path', 'gates'] as const;
 type GeometryKey = keyof Geometry;
+/** Gate kind digit: 0 absent, 1 `gate`, 2 `postern`. */
+const GATE_KINDS = [undefined, 'gate', 'postern'] as const;
 
-/** Paths share a cursor from the first ring of a record. Zero encodes absent holes, one an empty holes array. */
+/** Paths share a cursor from the first ring of a record. Zero encodes absent holes, one an empty holes array. A wall
+ * path is a ring of pairs; a gate is a point of the same cursor followed by its kind digit. */
 export function writeGeometry(key: GeometryKey, value: Geometry[GeometryKey], exact = false): string {
   let x = 0,
     y = 0;
@@ -38,20 +46,26 @@ export function writeGeometry(key: GeometryKey, value: Geometry[GeometryKey], ex
     bits.setFloat64(8, coordinate);
     return 'X' + writeVar((bits.getUint32(0) ^ bits.getUint32(8)) >>> 0) + writeVar((bits.getUint32(4) ^ bits.getUint32(12)) >>> 0);
   };
-  const ring = (points: EditShape['outer']) => {
-    let code = writeVar(points.length);
-    for (const point of points) {
-      const nextX = halfMetres(point.x),
-        nextY = halfMetres(point.y);
-      code += writeVar(zigzag(nextX - x)) + correction(point.x, nextX) + writeVar(zigzag(nextY - y)) + correction(point.y, nextY);
-      x = nextX;
-      y = nextY;
-    }
+  const point = ([px, py]: readonly [number, number]) => {
+    const nextX = halfMetres(px),
+      nextY = halfMetres(py),
+      code = writeVar(zigzag(nextX - x)) + correction(px, nextX) + writeVar(zigzag(nextY - y)) + correction(py, nextY);
+    x = nextX;
+    y = nextY;
     return code;
   };
-  const shape = ({ outer, holes }: EditShape) => ring(outer) + (holes ? writeVar(holes.length + 1) + holes.map(ring).join('') : '0');
+  const ring = (points: readonly (readonly [number, number])[]) => writeVar(points.length) + points.map(point).join('');
+  const xy = (points: EditShape['outer']) => points.map(p => [p.x, p.y] as const);
+  const shape = ({ outer, holes }: EditShape) => ring(xy(outer)) + (holes ? writeVar(holes.length + 1) + holes.map(hole => ring(xy(hole))).join('') : '0');
+  const gate = (gate: WallGateOverride) => {
+    const kind = GATE_KINDS.indexOf(gate.kind);
+    if (kind < 0) throw new Error('Invalid gate kind');
+    return point(gate.at) + digit(kind);
+  };
   if (key === 'shape') return shape(value as EditShape);
   if (key === 'parts') return writeVar((value as EditShape[]).length) + (value as EditShape[]).map(shape).join('');
+  if (key === 'path') return ring(value as [number, number][]);
+  if (key === 'gates') return writeVar((value as WallGateOverride[]).length) + (value as WallGateOverride[]).map(gate).join('');
   return writeVar((value as number[]).length) + (value as number[]).map(writeVar).join('');
 }
 
@@ -87,18 +101,26 @@ export function readGeometry(key: GeometryKey, code: string, at: number): [Geome
     if (!Number.isFinite(result) || halfMetres(result) !== grid) throw new Error('Invalid geometry correction');
     return result;
   };
-  const ring = () =>
-    list(integer(), 2, () => {
-      x += unzigzag(integer());
-      const pointX = coordinate(x);
-      y += unzigzag(integer());
-      return { x: pointX, y: coordinate(y) };
-    });
-  const shape = (): EditShape => {
-    const outer = ring(),
-      holes = integer();
-    return holes ? { outer, holes: list(holes - 1, 1, ring) } : { outer };
+  const point = (): [number, number] => {
+    x += unzigzag(integer());
+    const pointX = coordinate(x);
+    y += unzigzag(integer());
+    return [pointX, coordinate(y)];
   };
-  const value = key === 'shape' ? shape() : key === 'parts' ? list(integer(), 2, shape) : list(integer(), 1, integer);
+  const ring = () => list(integer(), 2, point);
+  const outline = () => ring().map(([px, py]) => ({ x: px, y: py }));
+  const shape = (): EditShape => {
+    const outer = outline(),
+      holes = integer();
+    return holes ? { outer, holes: list(holes - 1, 1, outline) } : { outer };
+  };
+  const gate = (): WallGateOverride => {
+    const position = point(),
+      n = digitValue(code.charAt(at++));
+    if (!(n >= 0 && n < GATE_KINDS.length)) throw new Error('Invalid gate kind');
+    const kind = GATE_KINDS[n];
+    return kind ? { at: position, kind } : { at: position };
+  };
+  const value = key === 'shape' ? shape() : key === 'parts' ? list(integer(), 2, shape) : key === 'path' ? ring() : key === 'gates' ? list(integer(), 3, gate) : list(integer(), 1, integer);
   return [value, at];
 }

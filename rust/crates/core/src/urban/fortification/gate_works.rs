@@ -101,9 +101,11 @@ pub(super) fn land_gatehouses(
         let info = &infos[gi];
         let q = e.gates[gi];
         gate_clear[gi] = info.width * 0.5 + 4.0;
-        let kind = if info.major && pop >= style.gate_min_pop {
+        // A postern a wall edit placed takes the minor gate, whatever street passes it.
+        let major = info.major && !super::gates::record_at(e, q).is_some_and(|r| r.kind == crate::urban::GateKind::Postern && r.origin == crate::urban::GateOrigin::User);
+        let kind = if major && pop >= style.gate_min_pop {
             style.gate_major.as_str()
-        } else if info.major {
+        } else if major {
             // Below the gatehouse population a main road still passes a built
             // gate (the minor one), never a bare gap in the curtain.
             if gate_params(&style.gate_minor, c).is_some() { style.gate_minor.as_str() } else { "opening" }

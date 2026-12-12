@@ -147,10 +147,9 @@ pub(super) fn town_with(style: &str, water: Vec<u8>, moat: &str) -> Vec<Layout> 
     town_seeded("walls", style, water, moat)
 }
 
-/// `town_with` on another seed: the draws of a circuit (faubourg fronts, towers) differ.
-pub(super) fn town_seeded(seed: &str, style: &str, water: Vec<u8>, moat: &str) -> Vec<Layout> {
-    let height = vec![10.0f32; N * N];
-    let roads: Vec<Street> = [
+/// The regional roads of the test town: a cross through its centre.
+pub(super) fn town_roads() -> Vec<Street> {
+    [
         [(100.0, 1030.0), (1950.0, 1010.0)],
         [(1020.0, 100.0), (1030.0, 1950.0)],
     ]
@@ -159,8 +158,19 @@ pub(super) fn town_seeded(seed: &str, style: &str, water: Vec<u8>, moat: &str) -
         role: "regional".into(),
         ..street(p, 1, 6.0)
     })
-    .collect();
-    let cfg = LayoutConfig {
+    .collect()
+}
+
+/// `town_with` on another seed: the draws of a circuit (faubourg fronts, towers) differ.
+pub(super) fn town_seeded(seed: &str, style: &str, water: Vec<u8>, moat: &str) -> Vec<Layout> {
+    town_edited(seed, style, water, moat, Default::default())
+}
+
+/// `town_seeded` with wall edits (`UrbanOverrides::walls`).
+pub(super) fn town_edited(seed: &str, style: &str, water: Vec<u8>, moat: &str, walls: std::collections::BTreeMap<String, crate::urban::overrides::WallOverride>) -> Vec<Layout> {
+    let height = vec![10.0f32; N * N];
+    let roads = town_roads();
+    let mut cfg = LayoutConfig {
         fortification: "wall".into(),
         fortification_style: style.into(),
         phases: 3,
@@ -171,6 +181,7 @@ pub(super) fn town_seeded(seed: &str, style: &str, water: Vec<u8>, moat: &str) -
         exit_treatment: "legacy".into(),
         ..LayoutConfig::default()
     };
+    cfg.overrides.walls = walls;
     let site = Site {
         key: "walls-town".into(),
         name: String::new(),

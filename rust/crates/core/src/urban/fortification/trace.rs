@@ -25,6 +25,33 @@ fn occupied_banks(shape: &Shape, occupied: &[Shape], surface: Surface<'_>) -> Ve
         .flat_map(|gap| water.iter().flat_map(move |wet| g::intersection(gap, wet))).collect();
     g::union(&kept.into_iter().chain(links).collect::<Vec<_>>())
 }
+/// Within this distance (m) a vertex of a drawn curtain is the vertex of the trace it was drawn from: a
+/// stretch the owner did not move keeps the trace exactly (the page rounds and simplifies what it sends).
+const SNAP: f64 = 2.0;
+/// The curtain a wall edit draws (`WallOverride::path`, a simple ring: `edits::validate_quarters`), as
+/// the trace's output would be: each vertex within `SNAP` m of a vertex of the `generated` trace takes
+/// it; the ring is clipped to the site and kept on the dry banks that hold founding quarters
+/// (`occupied_banks`), the largest piece when it parts. A ring that keeps nothing there leaves the trace.
+pub(in super::super) fn edited_curtain(ring: &[[f64; 2]], generated: &Shape, occupied: &[Shape], surface: Surface<'_>) -> Shape {
+    let snap = |p: Point| generated.outer.iter().copied().filter(|&q| dist(p, q) < SNAP).min_by(|a, b| dist(*a, p).total_cmp(&dist(*b, p))).unwrap_or(p);
+    let mut outer: Vec<Point> = ring.iter().map(|&[x, y]| snap(pt(x, y))).collect();
+    outer.dedup_by(|a, b| dist(*a, *b) < 0.05);
+    if outer.len() > 1 && dist(outer[0], outer[outer.len() - 1]) < 0.05 {
+        outer.pop();
+    }
+    if outer.len() < 3 {
+        return generated.clone();
+    }
+    let drawn = g::normalized(Shape { outer, holes: vec![] });
+    let site = g::rectangle(0.0, 0.0, surface.width, surface.width);
+    g::intersection(&drawn, &site)
+        .iter()
+        .flat_map(|s| occupied_banks(s, occupied, surface))
+        .filter(|s| s.outer.len() >= 3 && g::area(s) > 1.0)
+        .max_by(|a, b| g::area(a).total_cmp(&g::area(b)))
+        .map(|s| if g::area(&s) >= g::area(&drawn) - 1.0 { drawn } else { g::normalized(s) })
+        .unwrap_or_else(|| generated.clone())
+}
 /// Vertices from which a circuit is read within a metre by the pocket search.
 const DETAILED: usize = 400;
 /// A bank cut on the water keeps every vertex of its shoreline: the pocket search, quadratic in

@@ -27,6 +27,7 @@ const PARTS: readonly (keyof PageParts)[] = [
   'riverEditor',
   'roadEditor',
   'contourEditor',
+  'wallShapeEditor',
   'townMover',
   'nativeNeuralManager',
   'neuralModelManager',

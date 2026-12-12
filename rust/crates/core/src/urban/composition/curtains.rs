@@ -575,11 +575,18 @@ pub(super) fn fortify(
     // other crossings close. The quarters are then cut along curtains whose gates are final. A
     // planned rectangle, a bastioned front, a cave barrier and a stretch shared by two circuits
     // keep their line.
-    let gated = |purpose: &'static str, curtain_width: f64, moat: f64, gates: Option<usize>, squared: bool, streets_turn: bool| fortification::Circuit {
-        pop: site.population, gates, purpose, kind, curtain_width, moat, grade: cfg.max_street_grade, squared, streets_turn, key: &site.key,
+    let gated = |purpose: &'static str, curtain_width: f64, moat: f64, gate_count: Option<usize>, squared: bool, streets_turn: bool| fortification::Circuit {
+        pop: site.population, gate_count, placed: None, purpose, kind, curtain_width, moat, grade: cfg.max_street_grade, squared, streets_turn, key: &site.key,
         improvisation: cfg.street_improvisation, style: &style.id, reopen: 0,
     };
     let squared = !(square || attached || cave || style.id == "bastioned");
+    // A curtain the owner drew replaces its trace (`edited_curtain`); its line is kept as drawn.
+    let drawn = |key: &str, wall: Shape| match cfg.overrides.walls.get(key).and_then(|e| e.path.as_deref()) {
+        Some(ring) => fortification::edited_curtain(ring, &wall, &occupied, surface),
+        None => wall,
+    };
+    let walls: Vec<Shape> = walls.into_iter().enumerate().map(|(i, w)| drawn(&format!("outer-{i}"), w)).collect();
+    let castle = castle.map(|c| drawn("castle", c));
     // Walls and moats first: a main street that stops short of a curtain, or a road that stops at it
     // outside, runs on through it before the gates are decided (`reach_through`), as far as the
     // works of the wall and the moat reach.
@@ -596,8 +603,10 @@ pub(super) fn fortify(
         let own = style.for_wall(edit, cfg, culture, site.population);
         let others: Vec<Shape> = traced.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, s)| s.clone()).collect();
         let beyond = own.curtain_width + own.berm + own.ditch_width[1] + 20.0;
-        let reached = if cave { vec![] } else { fortification::reach_through(&wall, &mut plan.streets, beyond, &others, roads, edit.and_then(|v| v.gates), surface) };
-        let (wall, kept, shut) = fortification::decide_reached(&wall, &mut plan.streets, &gated("", own.curtain_width, own.ditch_width[1], edit.and_then(|e| e.gates), squared, !(attached || cave)), &reached, surface);
+        let reached = if cave { vec![] } else { fortification::reach_through(&wall, &mut plan.streets, beyond, &others, roads, edit.and_then(|v| v.gate_count), surface) };
+        let fitted = squared && !edit.is_some_and(|e| e.path.is_some());
+        let circuit = fortification::Circuit { placed: edit.and_then(|e| e.gates.as_deref()), ..gated("", own.curtain_width, own.ditch_width[1], edit.and_then(|e| e.gate_count), fitted, !(attached || cave)) };
+        let (wall, kept, shut) = fortification::decide_reached(&wall, &mut plan.streets, &circuit, &reached, surface);
         passages.push((kept, shut));
         decided.push(wall);
     }
@@ -686,6 +695,14 @@ pub(super) fn fortify(
             inner_walls = fortification::retained(inner_walls, &walls);
         }
     }
+    // An older circuit the owner drew stands on its ring, and its quarters are cut along it.
+    for (i, wall) in inner_walls.iter_mut().enumerate() {
+        let key = format!("inner-{i}");
+        if cfg.overrides.walls.get(&key).is_some_and(|e| e.path.is_some()) {
+            *wall = drawn(&key, wall.clone());
+            partition(&mut plan.quarters, std::slice::from_ref(wall));
+        }
+    }
     // The port yards outside the walls belong to the youngest epoch.
     if let Some(last) = phases.last_mut() {
         last.shapes.extend(yards);
@@ -740,15 +757,16 @@ pub(super) fn fortify(
             // An inner ring is reached through like the town wall; a castle keeps its own two gates.
             let reached = if i < castle_at && !cave {
                 let others: Vec<Shape> = circuits.iter().enumerate().filter(|&(j, _)| j != i).map(|(_, s)| s.clone()).collect();
-                fortification::reach_through(wall, &mut plan.streets, own.curtain_width + own.berm + own.ditch_width[1] + 20.0, &others, roads, edit.and_then(|v| v.gates), surface)
+                fortification::reach_through(wall, &mut plan.streets, own.curtain_width + own.berm + own.ditch_width[1] + 20.0, &others, roads, edit.and_then(|v| v.gate_count), surface)
             } else {
                 vec![]
             };
-            let (_, kept, shut) = fortification::decide_reached(wall, &mut plan.streets, &gated(purpose, own.curtain_width, own.ditch_width[1], edit.and_then(|e| e.gates), false, false), &reached, surface);
+            let circuit = fortification::Circuit { placed: edit.and_then(|e| e.gates.as_deref()), ..gated(purpose, own.curtain_width, own.ditch_width[1], edit.and_then(|e| e.gate_count), false, false) };
+            let (_, kept, shut) = fortification::decide_reached(wall, &mut plan.streets, &circuit, &reached, surface);
             (kept, shut)
         };
         let path = closed(&wall.outer);
-        let gates = if edit.is_some_and(|v| v.gates.is_some()) {
+        let gates = if edit.is_some_and(|v| v.gate_count.is_some() || v.gates.is_some()) {
             kept.iter().map(|p| p.at).collect()
         } else {
             // One gate per front: a crossing within `GATE_GAP` of another (two streets through one
@@ -775,7 +793,7 @@ pub(super) fn fortify(
             ..Default::default()
         };
         // The wall plan: each gate's record (id, kind, origin); after it the gate set is closed.
-        fortification::plan_records(&mut enclosure, &kept, edit.is_some_and(|v| v.gates.is_some()));
+        fortification::plan_records(&mut enclosure, &kept, edit.is_some_and(|v| v.gate_count.is_some() && v.gates.is_none()));
         // Towers, gatehouses, bastions, outworks, ditch and lean-tos, clipped
         // by the same rules; an older inner circuit is one step plainer. The
         // lanes serving the faubourg lean-tos join the plan streets.

@@ -15,7 +15,7 @@
 import { CODE_BASE, CODE_DIGITS, digit, digitValue, isCodeDigit, readInt, readParamId, writeInt, writeParamId } from './cityCodeFormat';
 import { readSettingPath, writeSettingPath } from './parameterForm';
 import { scalarLeaves } from './urbanControlSchema';
-import { GEOMETRY_KEYS, readGeometry, writeGeometry } from './cityCodeGeometry';
+import { GEOMETRY_KEYS, WALL_GEOMETRY_KEYS, readGeometry, writeGeometry } from './cityCodeGeometry';
 
 /** What the short code deliberately leaves out, in one place. The project file (.muproj) carries all of it. */
 export const NOT_IN_CODE = {
@@ -84,10 +84,11 @@ export const RECORD_KEYS: readonly string[] = [
   'present',
   'style',
   'moat',
-  'gates',
+  'gateCount',
+  ...WALL_GEOMETRY_KEYS,
 ];
 const KEY_ID = new Map(RECORD_KEYS.map((key, id) => [key, id]));
-const geometryKey = (key: string): key is (typeof GEOMETRY_KEYS)[number] => (GEOMETRY_KEYS as readonly string[]).includes(key);
+const geometryKey = (key: string): key is (typeof GEOMETRY_KEYS)[number] | (typeof WALL_GEOMETRY_KEYS)[number] => (GEOMETRY_KEYS as readonly string[]).includes(key) || (WALL_GEOMETRY_KEYS as readonly string[]).includes(key);
 
 // ---------------------------------------------------------------- text
 

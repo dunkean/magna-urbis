@@ -85,17 +85,20 @@ pub(in super::super) fn settle(layout: &mut Layout, surface: Surface<'_>) {
             let reopen = super::gates::left_behind(e);
             let squared = !matches!(style.id.as_str(),"bastioned"|"wengcheng") && e.path.len()>6;
             let (wall,kept,dropped) = gate_budget::decide_with_gates(&Shape {outer:e.path[..e.path.len()-1].to_vec(),holes:vec![]},&mut layout.streets,
-                &Circuit {pop,gates:edit.and_then(|v| v.gates),purpose:&e.purpose,kind:&e.kind,curtain_width:style.curtain_width,moat:style.ditch_width[1],
+                &Circuit {pop,gate_count:edit.and_then(|v| v.gate_count),placed:edit.and_then(|v| v.gates.as_deref()),purpose:&e.purpose,kind:&e.kind,curtain_width:style.curtain_width,moat:style.ditch_width[1],
                     grade:cfg.max_street_grade,squared,streets_turn:false,key:&layout.key,improvisation:cfg.street_improvisation,style:&style.id,reopen}, &previous, &[], surface);
             e.path = closed(&wall.outer);
             e.gates = kept.iter().map(|p| p.at).collect();
             // A circuit with gates keeps its set (`gate_budget::choose`): a gate that found no crossing
             // and no dry stretch closes, recorded; a circuit that came with none is planned afresh.
             if previous.is_empty() && reopen == 0 {
-                super::gates::plan_records(e, &kept, edit.is_some_and(|v| v.gates.is_some()));
+                super::gates::plan_records(e, &kept, edit.is_some_and(|v| v.gate_count.is_some() && v.gates.is_none()));
             } else {
                 for k in kept.iter().filter(|k| previous.iter().all(|&q| super::geometry::dist(k.at, q) >= gate_budget::STRAIGHT)) {
-                    super::gates::reopened(e, k.at, "settle");
+                    match edit.and_then(|v| v.gates.as_ref()) {
+                        Some(_) => super::gates::opened(e, k.at, crate::urban::GateOrigin::User, "settle", "placed by a wall edit"),
+                        None => super::gates::reopened(e, k.at, "settle"),
+                    }
                 }
             }
             for &q in &previous {

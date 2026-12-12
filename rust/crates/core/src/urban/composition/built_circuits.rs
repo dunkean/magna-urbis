@@ -110,7 +110,24 @@ pub(in crate::urban) fn enclosed_open(culture: &str, population: u32) -> (&'stat
 /// Every gate is carried with its record (`fortification::carried`): it keeps its id, moves with its
 /// stretch (recorded), or closes with its reason. A revised circuit carries no works yet:
 /// `fortification::settle` builds it and holds the streets at it from the network before any wall cut.
+/// A curtain the owner drew (`WallOverride::path`) is not revised: it is set aside and put back at its place.
 pub(in crate::urban) fn revise_walls(layout: &mut super::super::Layout, population: u32, surface: Surface<'_>, built_lots: Option<&[Shape]>, refused: Option<&dyn Fn(&[Point]) -> bool>) {
+    let drawn = |e: &Enclosure| layout.config.as_ref().is_some_and(|c| c.overrides.walls.get(&e.edit_key).is_some_and(|w| w.path.is_some()));
+    let kept: Vec<(usize, Enclosure)> = layout.enclosures.iter().enumerate().filter(|(_, e)| drawn(e)).map(|(i, e)| (i, e.clone())).collect();
+    if !kept.is_empty() {
+        let mut i = 0;
+        layout.enclosures.retain(|_| {
+            i += 1;
+            !kept.iter().any(|k| k.0 == i - 1)
+        });
+    }
+    revise(layout, population, surface, built_lots, refused);
+    for (i, e) in kept {
+        layout.enclosures.insert(i.min(layout.enclosures.len()), e);
+    }
+}
+
+fn revise(layout: &mut super::super::Layout, population: u32, surface: Surface<'_>, built_lots: Option<&[Shape]>, refused: Option<&dyn Fn(&[Point]) -> bool>) {
     fit_enclosures(layout, population, surface, built_lots);
     if let Some(built) = built_lots {
         close_built_bays(layout, surface, built);

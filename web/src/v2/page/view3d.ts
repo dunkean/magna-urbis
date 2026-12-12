@@ -42,6 +42,7 @@ function mountTiltButton(state: PageState, actions: PageActions): void {
     if (tilted) window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: $<HTMLInputElement>('#inspect-mode').checked ? 'buildings' : '3d' }));
     state.editingTools.sync();
     state.contourEditor.sync();
+    state.wallShapeEditor.sync();
   });
   button.onclick = () => {
     if (button.disabled) return;

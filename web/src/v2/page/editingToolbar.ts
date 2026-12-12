@@ -32,7 +32,8 @@ export function mountEditingToolbar(state: PageState): void {
   );
 
   const canSelect = (): boolean => !!state.world && !state.busy && !state.previewBase;
-  // A road session is finished (one rebuild of the affected towns) or cancelled from the bar's Finish and Close.
+  // A road session is finished (one rebuild of the affected towns) or cancelled from the bar's Finish and Close; a wall
+  // shape session is validated by Finish and cancelled by Close.
   state.editingTools = mountEditingTools({
     canSelect,
     canEditLabels: () => canSelect() && atTopView(state),
@@ -41,6 +42,8 @@ export function mountEditingToolbar(state: PageState): void {
     roadSession: () => state.roadEditor.active() || state.roadEditor.pending(),
     finishRoads: () => state.roadEditor.validate(),
     cancelRoads: () => state.roadEditor.cancel(),
+    wallSession: () => state.wallShapeEditor.active(),
+    finishWalls: () => state.wallShapeEditor.validate(),
   });
 }
 

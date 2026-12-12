@@ -478,9 +478,10 @@ pub(super) fn close_at_works(streets: &mut Vec<Street>, walls: &WallIndex, enclo
     super::obey::obey_moats(streets, walls, enclosures, blocks, surface);
 }
 
-/// A wall with an explicit gate count keeps the passages selected by its budget.
+/// A wall with an explicit gate count keeps the passages selected by its budget. A wall whose gates an
+/// edit placed is not fixed here: bridge heads and connections open their gates as on any circuit.
 pub(super) fn fixed_gates(e: &Enclosure, config: Option<&crate::urban::LayoutConfig>) -> bool {
-    config.and_then(|c| c.overrides.walls.get(&e.edit_key)).and_then(|w| w.gates).is_some()
+    config.and_then(|c| c.overrides.walls.get(&e.edit_key)).is_some_and(|w| w.gate_count.is_some() && w.gates.is_none())
 }
 
 /// A street cut at a curtain away from a gate stops this far (m) short of its face on both sides, so

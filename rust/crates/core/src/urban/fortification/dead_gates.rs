@@ -138,11 +138,17 @@ pub(super) fn close_dead_gates(layout: &mut Layout, roads: &[Street], close: boo
             }
             Some(all)
         };
+        // A gate a wall edit placed never closes: where no street serves it, the reason is noted.
+        let user = |q: Point| super::gates::placed(e, q);
         let mut remap = vec![None; e.gates.len()];
         let mut gates = vec![];
         let mut closings: Vec<(Point, String)> = vec![];
         for (i, &q) in e.gates.iter().enumerate() {
-            let kept = if !close || water.contains(&i) || ends.iter().any(|&p| dist(p, q) < 1.0) || entering(q) || joins(q) {
+            if !close && user(q) && !crossings.iter().any(|&x| dist(x, q) < tol::GATE_REACH) {
+                let reason = "a gate the wall edit placed where no street passes: no street within reach could be led through it".to_string();
+                notes.push((ei, WallNote { rule: "W3".into(), at: q, reason }));
+            }
+            let kept = if !close || water.contains(&i) || ends.iter().any(|&p| dist(p, q) < 1.0) || entering(q) || joins(q) || user(q) {
                 true
             } else if !crossings.iter().any(|&x| dist(x, q) < tol::GATE_REACH) {
                 closings.push((q, "no street crosses the curtain at the gate".into()));

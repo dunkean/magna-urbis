@@ -220,12 +220,13 @@ pub(in super::super) fn finish_options(layout:&mut Layout,cfg:&LayoutConfig,surf
             let mut own = default.for_wall(Some(v), cfg, &layout.culture, pop).into_owned();
             own.attached = 0.0;
             e.kind = own.kind.clone();
-            if let Some(count) = v.gates {
-                let circuit = super::Circuit { gates: Some(count), pop, purpose, kind: &e.kind, curtain_width: own.curtain_width,
+            if v.gate_count.is_some() || v.gates.is_some() {
+                let circuit = super::Circuit { gate_count: v.gate_count, placed: v.gates.as_deref(), pop, purpose, kind: &e.kind, curtain_width: own.curtain_width,
                     moat: own.ditch_width[1], grade: cfg.max_street_grade, squared: false, streets_turn: false,
                     key: &layout.key, improvisation: cfg.street_improvisation, style: &own.id, reopen: 0 };
                 let (_, kept, _) = super::decide_with_gates(&inner, &mut layout.streets, &circuit, &e.gates, &[], surface);
                 e.gates = kept.iter().map(|p| p.at).collect();
+                super::gates::plan_records(&mut e, &kept, v.gates.is_none());
             }
             if v.style.is_some() || v.moat.is_some() {
                 let predicted = super::Predicted {widths:[9.0,8.0,5.0,3.5,3.0],arterial:1,dwelling:[5.0;2]};

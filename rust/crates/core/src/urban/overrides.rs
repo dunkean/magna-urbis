@@ -30,9 +30,42 @@ pub struct WallOverride {
     pub style: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moat: Option<String>,
-    /// Requested land passages. Water gates and indispensable accesses stay open.
+    /// Requested number of land passages: the budget keeps that many. Water gates and indispensable
+    /// accesses stay open. Ignored when `gates` places them.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub gates: Option<usize>,
+    pub gate_count: Option<usize>,
+    /// The curtain as drawn: a closed ring of at least 3 points in town-plane metres (the frame of
+    /// `Enclosure::path`). The circuit skips its trace and stands on this ring, snapped to the
+    /// generated trace and clipped to the site (`fortification::edited_curtain`); the quarters are
+    /// cut along it and `revise_walls` leaves it as drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<Vec<[f64; 2]>>,
+    /// The full land-gate set of the circuit, in place of the budget's: each gate snaps to the
+    /// nearest curtain point and takes a record of origin `user` (`fortification::gate_budget`).
+    /// Water gates and connection gates still follow their own rules.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gates: Option<Vec<GateEdit>>,
+}
+/// One land gate a wall edit places.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GateEdit {
+    pub at: [f64; 2],
+    #[serde(default, skip_serializing_if = "GateEditKind::is_gate")]
+    pub kind: GateEditKind,
+}
+/// A gate takes a street through it; a postern is a narrow gate with a path, never a main street.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum GateEditKind {
+    #[default]
+    Gate,
+    Postern,
+}
+impl GateEditKind {
+    fn is_gate(&self) -> bool {
+        *self == GateEditKind::Gate
+    }
 }
 /// Plan recipe of one growth zone; an empty field keeps the settlement's own.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -223,6 +223,12 @@ pub(in super::super) fn track(layout: &mut Layout, stage: &str) {
     }
 }
 
+/// Whether the gate point `q` of `e` is one a wall edit placed (origin `user`): the derivation serves it
+/// and never closes it.
+pub(in super::super) fn placed(e: &Enclosure, q: Point) -> bool {
+    e.gate_records.iter().any(|r| r.state == GateState::Open && r.origin == GateOrigin::User && dist(r.at, q) < STILL)
+}
+
 /// The open record of the gate point `q` of `e`, once `track` has run.
 pub(in super::super) fn record_at(e: &Enclosure, q: Point) -> Option<&GateRecord> {
     e.gate_records.iter().find(|r| r.state == GateState::Open && dist(r.at, q) < 1e-6)

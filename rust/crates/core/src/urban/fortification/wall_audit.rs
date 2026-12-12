@@ -281,6 +281,8 @@ pub struct ClosePair {
     pub m: f64,
     pub at: At,
     pub passage_end: bool,
+    /// Both gates were placed by a wall edit: W5 does not hold for them.
+    pub placed: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -440,7 +442,7 @@ impl WallAudit {
             gates_silent_open: self.budgets.iter().map(|b| b.silent[0]).sum(),
             gates_silent_close: self.budgets.iter().map(|b| b.silent[1]).sum(),
             gates_silent_move: self.budgets.iter().map(|b| b.silent[2]).sum(),
-            w5_close_gates: self.close_gates.iter().filter(|c| !c.passage_end).count(),
+            w5_close_gates: self.close_gates.iter().filter(|c| !c.passage_end && !c.placed).count(),
             w6_pieces: self.pieces.len(),
             w6_over_150m: self.pieces.iter().filter(|p| p.length_m >= STUB).count(),
             w6_built: built.clone().count(),
@@ -929,7 +931,8 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
                 if d < GATE_GAP {
                     let end = |gi: usize| out.gates.iter().any(|g| g.wall == e.edit_key && g.gate == gi && g.class == GateClass::PassageEnd);
                     let passage_end = end(ga) || end(gb);
-                    out.close_gates.push(ClosePair { wall: e.edit_key.clone(), gates: [ga, gb], m: d.round(), at: at(pa), passage_end });
+                    let placed = super::gates::placed(e, pa) && super::gates::placed(e, pb);
+                    out.close_gates.push(ClosePair { wall: e.edit_key.clone(), gates: [ga, gb], m: d.round(), at: at(pa), passage_end, placed });
                 }
             }
         }

@@ -48,6 +48,15 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //                                                     // the ground bake of the look last shown, again on a WebGL2 context of its own:
 //                                                     // cold link and first draw per program, world pass and per-pass/tile GPU ms,
 //                                                     // the three planes of the first `dump` tiles (base64 RGBA8)
+//
+// Wall shape tool (wallShapeEditor.ts), on the 2D map:
+//   __v2Test.walls(town?)                             // editable circuits: { town, key, index, ring, gates: [{ id, at, kind }] }
+//   __v2Test.wallShapeStart(town, key)                // opens the tool on that circuit (throws when it cannot)
+//   __v2Test.wallShapeSession()                       // { town, key, ring, gates, changed: { path, gates } } of the draft
+//   __v2Test.wallShapeMoveGate(id, { x, y })          // moves the gate of engine id `id` to the nearest curtain point
+//   await __v2Test.wallShapeValidate()                // Validate: writes the override, rebuilds the town, waits for the page
+//                                                     // -> { changed, override } (the circuit's saved WallOverride)
+//   __v2Test.wallShapeCancel()                        // Cancel: nothing written
 // `?debug=display` and `?debug=style` (any page load) show these reports in a corner overlay.
 //
 // The world is the saved decor (web/decors/<id>.decor): relief, sea, lakes and rivers with their widths
@@ -107,6 +116,8 @@ export interface V2TestBindings {
   renderRequest(): number | undefined;
   setCapture(on: boolean): void;
   captured(): CapturedRequest[] | undefined;
+  /** The wall shape tool of the page (wallShapeEditor.ts). */
+  wallShape?: { start(town: string, key: string): boolean; session(): unknown; moveGate(id: number, p: { x: number; y: number }): boolean; validate(): Promise<boolean>; stop(): void };
 }
 interface V2TestRegionPatch {
   options?: Record<string, unknown>;
@@ -609,6 +620,30 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     /** The engine requests of the last run: stage (`sites`, `roads`, `quarters`, `parcels`, `programme`, `buildingSites`,
      * `builtCapacity`, `landuse`), town, and the fields of each. */
     captured: () => (bindings.captured() ?? []).map(entry => ({ stage: entry.stage, ...(entry.town ? { town: entry.town } : {}), fields: Object.keys(entry.request) })),
+    /** The circuits the wall shape tool can edit (all towns, or `town`), with their land gates and engine gate ids. */
+    async walls(town?: string) {
+      const { editableWalls } = await import('./wallShape');
+      return editableWalls(bindings.getWorld())
+        .filter(wall => !town || wall.town === town)
+        .map(wall => ({ town: wall.town, key: wall.key, index: wall.index, ring: wall.source.ring, gates: wall.source.gates }));
+    },
+    wallShapeStart(town: string, key: string): void {
+      if (!bindings.wallShape?.start(town, key)) throw new Error(`The wall tool cannot open ${town}/${key}: no such circuit, the page is busy or the view is tilted`);
+    },
+    wallShapeSession: () => bindings.wallShape?.session(),
+    wallShapeMoveGate(id: number, point: { x: number; y: number }): void {
+      if (!bindings.wallShape?.moveGate(id, point)) throw new Error(`No gate ${id} in the open wall session`);
+    },
+    /** Validate as the panel's button does; resolves once the town is rebuilt and the display caught up. */
+    async wallShapeValidate(): Promise<{ changed: boolean; override?: unknown }> {
+      const session = bindings.wallShape?.session() as { town?: string; key?: string } | undefined;
+      if (!session?.town || !session.key) throw new Error('No wall circuit open: wallShapeStart() first');
+      const changed = (await bindings.wallShape?.validate()) ?? false;
+      while (bindings.isBusy()) await new Promise(resolve => setTimeout(resolve, 20));
+      await bindings.displaySettled?.();
+      return { changed, override: structuredClone(bindings.getSettings().urban?.local?.[session.town]?.layout?.overrides?.walls?.[session.key]) };
+    },
+    wallShapeCancel: () => bindings.wallShape?.stop(),
     /** One request of the last run as JSON (typed arrays as plain arrays): the request fields and its raster's fields, the
      * fixture of the Rust replay examples. `download`: also saved as `v2-<stage>[-<town>].json`. */
     capture(stage: string, options: { town?: string; download?: boolean } = {}): string {

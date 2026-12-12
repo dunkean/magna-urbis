@@ -48,7 +48,18 @@ export function stickySelection(token: string, selecting: boolean): boolean {
 }
 
 /** One place for activation, one contextual dock. Existing tools keep ownership of their edits. */
-export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): boolean; canEditNetwork(): boolean; networkHint(): string; roadSession?(): boolean; finishRoads?(): Promise<boolean>; cancelRoads?(): Promise<boolean> }): { sync(): void; openTab(): void } {
+export function mountEditingTools(api: {
+  canEditLabels(): boolean;
+  canSelect(): boolean;
+  canEditNetwork(): boolean;
+  networkHint(): string;
+  roadSession?(): boolean;
+  finishRoads?(): Promise<boolean>;
+  cancelRoads?(): Promise<boolean>;
+  /** An open wall shape session: Finish validates it (wallShapeEditor.ts). */
+  wallSession?(): boolean;
+  finishWalls?(): Promise<boolean>;
+}): { sync(): void; openTab(): void } {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
   const dock = $('#editor-dock'),
     inspect = $<HTMLInputElement>('#inspect-mode'),
@@ -98,7 +109,7 @@ export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): 
     target.disabled = !selectable || !inspect.checked;
     level.value = target.value;
     level.disabled = !selectable;
-    setText($('#edit-done'), api.roadSession?.() ? 'Validate road edits' : 'Finish editing');
+    setText($('#edit-done'), api.roadSession?.() ? 'Validate road edits' : api.wallSession?.() ? 'Validate wall edits' : 'Finish editing');
   }
   function show(next: string): void {
     mode = next;
@@ -114,21 +125,23 @@ export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): 
     const label =
       next === 'contours'
         ? 'Edit outline'
-        : open === 'city'
-          ? 'City content'
-          : next.startsWith('network:roads')
-            ? 'Network editing'
-            : next === 'network:rivers'
-              ? 'Rivers'
-              : open === 'paths'
-                ? 'Paths'
-                : open === 'names'
-                  ? 'Names & labels'
-                  : next === 'town-move'
-                    ? 'Move towns'
-                    : next === 'placement'
-                      ? 'Choose a position on the map'
-                      : 'Navigate';
+        : next === 'walls'
+          ? 'Edit wall shape and gates'
+          : open === 'city'
+            ? 'City content'
+            : next.startsWith('network:roads')
+              ? 'Network editing'
+              : next === 'network:rivers'
+                ? 'Rivers'
+                : open === 'paths'
+                  ? 'Paths'
+                  : open === 'names'
+                    ? 'Names & labels'
+                    : next === 'town-move'
+                      ? 'Move towns'
+                      : next === 'placement'
+                        ? 'Choose a position on the map'
+                        : 'Navigate';
     setText($('#editor-title'), label);
     setText($('#active-tool'), label);
     const closeLabel = next.startsWith('network:roads') ? 'Cancel road edits' : 'Close';
@@ -161,6 +174,7 @@ export function mountEditingTools(api: { canEditLabels(): boolean; canSelect(): 
   $('#edit-navigate').onclick = cancelPlacement.onclick = finish;
   $('#edit-done').onclick = async () => {
     if (api.roadSession?.() && api.finishRoads && !(await api.finishRoads())) return;
+    if (api.wallSession?.() && api.finishWalls) await api.finishWalls();
     finish();
   };
   $('#editor-close').onclick = async () => {

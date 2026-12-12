@@ -122,7 +122,7 @@ pub(super) use street_clearance::Predicted;
 pub(super) use wall_index::{CellMap, Near};
 pub(super) use style::{Inputs, STYLES, family, resolve};
 pub(super) use trace::{
-    bastioned_trace, curtain_trace, hill_trace, square_trace, trace_enclosures, village_trace, without_scrap,
+    bastioned_trace, curtain_trace, edited_curtain, hill_trace, square_trace, trace_enclosures, village_trace, without_scrap,
 };
 pub(super) use water::{audit_layout as water_audit, kept_fronts, over_inlets, parted_by_water, walled_on_water, water_fronts};
 
@@ -161,6 +161,8 @@ pub(super) fn defend_precinct(e: &mut super::Enclosure, layout: &mut super::Layo
     derive::cross_precinct(e, &layout.streets);
 }
 
+#[cfg(test)]
+mod edit_tests;
 #[cfg(test)]
 mod reserve_tests;
 #[cfg(test)]

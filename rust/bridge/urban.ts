@@ -98,6 +98,17 @@ export interface Enclosure {
   moat?: MoatSpec;
   attached?: { kind: 'lean-to' | string; side: 'out' | string; shape: Shape; height_m: number }[];
   reserve?: Shape[];
+  /** Every gate the circuit had since its wall plan (Rust `urban::types::GateRecord`); the open ones are points of `gates`. */
+  gate_records?: GateRecord[];
+}
+/** A gate of a circuit with its identity, kind, origin and state. `id`: the arc position (m) on the trace it was decided on. */
+export interface GateRecord {
+  id: number;
+  at: Point;
+  kind: 'land' | 'water' | 'postern' | 'passage-end';
+  origin: 'budget' | 'reach' | 'water' | 'user' | 'connect';
+  state: 'open' | 'closed';
+  reason?: string;
 }
 export interface GrowthPhase {
   culture?: string;

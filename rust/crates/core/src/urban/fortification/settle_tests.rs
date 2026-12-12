@@ -49,7 +49,7 @@ fn wall_override_follows_its_circuit_when_a_sibling_is_removed() {
     let kept = super::trace_key("trace", &layout.enclosures[1].path);
     let cfg = layout.config.get_or_insert_with(Default::default);
     cfg.overrides.walls.insert(hidden, WallOverride { present: Some(false), ..Default::default() });
-    cfg.overrides.walls.insert(kept.clone(), WallOverride { style: Some("palisade".into()), moat: Some("none".into()), gates: Some(1), ..Default::default() });
+    cfg.overrides.walls.insert(kept.clone(), WallOverride { style: Some("palisade".into()), moat: Some("none".into()), gate_count: Some(1), ..Default::default() });
     settle(&mut layout,surface(&h,&w));
     assert_eq!(layout.enclosures.len(), 1);
     let wall = &layout.enclosures[0];

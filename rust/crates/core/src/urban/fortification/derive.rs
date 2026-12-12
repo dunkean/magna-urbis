@@ -342,6 +342,7 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
     let walls = WallIndex::new(&layout.enclosures, &layout.streets);
     laps.lap("source");
     let mut notes: Vec<(usize, WallNote)> = vec![];
+    let mut settled: Vec<Point> = vec![];
     loop {
         works.rounds += 1;
         hold(layout, &walls, surface);
@@ -349,6 +350,10 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         // Step 5: no quarter stays cut off; a gate opens for one only in the first round.
         connect::connect_pieces(layout, roads, surface, works.rounds == 1);
         laps.lap("connect");
+        // Step 4 for the gates a wall edit placed: one no street passes gets its street.
+        if works.rounds == 1 {
+            settled.extend(connect::serve_placed(layout, surface));
+        }
         if stage == Stage::Final && works.rounds == 1 {
             connect::lead_to_gates(layout, surface);
             laps.lap("lead");
@@ -369,7 +374,6 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
             break;
         }
     }
-    let mut settled: Vec<Point> = vec![];
     if stage == Stage::Final {
         let improvisation = layout.config.as_ref().map_or(0.0, |c| c.street_improvisation);
         // The ends the walls left, on the final blocks; the pieces and the ramps they leave.

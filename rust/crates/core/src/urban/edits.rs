@@ -98,11 +98,17 @@ fn valid_shape(s: &Shape) -> bool {
 /// Malformed quarter edits are refused (the UI withdraws them); impossible
 /// but well-formed ones only warn.
 pub(super) fn validate_quarters(cfg: &LayoutConfig) -> Result<(), String> {
+    let coordinate = |v: &f64| v.is_finite() && v.abs() <= MAX_COORDINATE;
     for (key, wall) in &cfg.overrides.walls {
         if key.is_empty() || key.len() > 128
             || wall.style.as_deref().is_some_and(|s| !super::fortification::STYLES.contains(&s))
             || wall.moat.as_deref().is_some_and(|m| !matches!(m, "none" | "dry" | "wet"))
-            || wall.gates.is_some_and(|n| n > 64)
+            || wall.gate_count.is_some_and(|n| n > 64)
+            || wall.path.as_ref().is_some_and(|p| {
+                !(3..=MAX_VERTICES + 1).contains(&p.len()) || !p.iter().flatten().all(coordinate)
+                    || !g::simple(&Shape { outer: p[..p.len() - usize::from(p.first() == p.last())].iter().map(|&[x, y]| Point { x, y }).collect(), holes: vec![] })
+            })
+            || wall.gates.as_ref().is_some_and(|gates| gates.len() > 64 || !gates.iter().flat_map(|g| &g.at).all(coordinate))
         {
             return Err("Invalid enclosure override.".into());
         }

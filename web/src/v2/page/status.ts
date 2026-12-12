@@ -145,6 +145,7 @@ export function createStatusActions(state: PageState, actions: PageActions) {
     state.riverEditor.sync();
     state.roadEditor.sync();
     state.contourEditor.sync();
+    state.wallShapeEditor.sync();
     state.townMover.sync();
     state.editingTools.sync();
     state.workbenchLayout?.sync();

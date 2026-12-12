@@ -175,5 +175,15 @@ function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, stat
       state.client.captureRequests = on;
     },
     captured: () => state.client.capturedRequests,
+    wallShape: {
+      start: (town, key) => state.wallShapeEditor.start(town, key),
+      session: () => state.wallShapeEditor.session(),
+      moveGate: (id, p) => state.wallShapeEditor.moveGate(id, p),
+      validate: () => state.wallShapeEditor.validate(),
+      stop: () => {
+        state.wallShapeEditor.stop();
+        window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));
+      },
+    },
   });
 }

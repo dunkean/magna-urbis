@@ -80,7 +80,7 @@ fn road(points: &[(f64, f64)], rank: usize, role: &str) -> Street {
     Street { path: points.iter().map(|&(x, y)| pt(x, y)).collect(), widths: vec![6.0; points.len()], rank, role: role.into() }
 }
 fn circuit(squared: bool, improvisation: f64) -> Circuit<'static> {
-    Circuit { pop: 10_000, gates: None, purpose: "", kind: "wall", curtain_width: 3.0, moat: 0.0, grade: 0.12, squared, streets_turn: true, key: "gates", improvisation, style: "curtain", reopen: 0 }
+    Circuit { pop: 10_000, gate_count: None, placed: None, purpose: "", kind: "wall", curtain_width: 3.0, moat: 0.0, grade: 0.12, squared, streets_turn: true, key: "gates", improvisation, style: "curtain", reopen: 0 }
 }
 /// The town of the tests: a square circuit of 800 m centred on (1000, 1000).
 fn town() -> Shape {
@@ -196,8 +196,8 @@ fn a_regional_road_clipped_on_the_wall_goes_round_to_the_existing_gate() {
 fn a_requested_postern_can_use_a_lesser_street_short_of_the_wall() {
     let mut streets = vec![road(&[(1000.0, 1000.0), (1000.0, 300.0)], 1, "regional"),
         road(&[(1200.0, 1000.0), (1200.0, 620.0)], 2, "street")];
-    let c = Circuit { gates: Some(2), ..circuit(false, 0.0) };
-    let reached = reach_through(&town(), &mut streets, 75.0, &[], &[], c.gates, flat());
+    let c = Circuit { gate_count: Some(2), ..circuit(false, 0.0) };
+    let reached = reach_through(&town(), &mut streets, 75.0, &[], &[], c.gate_count, flat());
     let (_, kept, _) = decide_reached(&town(), &mut streets, &c, &reached, flat());
     assert_eq!(kept.len(), 2);
     assert!(kept.iter().any(|p| dist(p.at, pt(1200.0, 600.0)) < 1.0));

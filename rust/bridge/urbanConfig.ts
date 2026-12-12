@@ -210,14 +210,25 @@ export function styleSheetEmpty(sheet?: StyleSheet): boolean {
     })
   );
 }
-/** User edits of single quarters (keyed by quarter index, Rust `UrbanOverrides`)
- * and single lots (keyed by parcel id, Rust `ParcelOverrides`). */
+/** One generated circuit, keyed by its `edit_key` (Rust `urban::overrides::WallOverride`). `path` and `gates` are in
+ * town-plane metres, the frame of the enclosure rings in the layout output. */
 export interface WallOverride {
   present?: boolean;
   style?: Exclude<FortificationStyle, 'auto'>;
   moat?: 'none' | 'dry' | 'wet';
-  gates?: number;
+  /** Requested land gate count. */
+  gateCount?: number;
+  /** The curtain as a closed ring (first point not repeated). */
+  path?: [number, number][];
+  /** The full land-gate set of this circuit. */
+  gates?: WallGateOverride[];
 }
+export interface WallGateOverride {
+  at: [number, number];
+  kind?: 'gate' | 'postern';
+}
+/** User edits of single quarters (keyed by quarter index, Rust `UrbanOverrides`)
+ * and single lots (keyed by parcel id, Rust `ParcelOverrides`). */
 export interface UrbanEdits {
   walls?: Record<string, WallOverride>;
   quarters?: Record<string, QuarterOverride>;

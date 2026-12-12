@@ -11,6 +11,8 @@ import { randomInitialSettings } from '../../src/v2/startup';
 import { blockAddress, blockEditId, runtimeBlockEdits } from '../../../rust/bridge/urbanBlockEdits';
 import { effectiveRegionalExits } from '../../src/v2/regionalExits';
 import { renameToponym } from '../../src/v2/toponymOverrides';
+import { parseProject, serializeProject } from '../../src/v2/project';
+import type { WallOverride } from '../../../rust/bridge/urbanConfig';
 
 const same = (code: string) => expect(encodeCityCode(decodeCityCode(code).settings)).toBe(code);
 const outline = (x: number, y: number) => ({
@@ -336,11 +338,33 @@ describe('short city code', () => {
   });
   it('restores sparse wall overrides by enclosure key', () => {
     const settings = codeBaseline();
-    const walls = { 'outer-0': { present: false }, 'inner-1': { style: 'palisade' as const, moat: 'dry' as const, gates: 0 }, castle: { present: true, gates: 64 } };
+    const walls = { 'outer-0': { present: false }, 'inner-1': { style: 'palisade' as const, moat: 'dry' as const, gateCount: 0 }, castle: { present: true, gateCount: 64 } };
     settings.urban = { backend: 'rust', local: { 'site-2': { layout: { overrides: { walls } } } } };
     const code = encodeCityCode(settings);
     expect(decodeCityCode(code).settings.urban!.local!['site-2'].layout!.overrides!.walls).toEqual(walls);
     same(code);
+  });
+  it('restores a drawn curtain and gate set of a wall override', () => {
+    const settings = codeBaseline();
+    const walls: Record<string, WallOverride> = {
+      'outer-0': {
+        style: 'curtain',
+        path: [
+          [1200.5, 3400],
+          [1450, 3380.5],
+          [1500, 3650],
+          [1180, 3700],
+        ],
+        gates: [{ at: [1325, 3390] }, { at: [1475, 3515], kind: 'postern' }, { at: [1190.5, 3550], kind: 'gate' }],
+      },
+      'inner-1': { gates: [] },
+    };
+    settings.urban = { backend: 'rust', local: { main: { layout: { overrides: { walls } } } } };
+    const code = encodeCityCode(settings);
+    expect(decodeCityCode(code).settings.urban!.local!.main.layout!.overrides!.walls).toEqual(walls);
+    same(code);
+    // A saved project keeps them as written.
+    expect(parseProject(serializeProject(decodeCityCode(code).settings)).settings.urban!.local!.main.layout!.overrides!.walls).toEqual(walls);
   });
   it('rejects malformed codes and normalises typed seeds', () => {
     expect(() => decodeCityCode('magnas_')).toThrow();

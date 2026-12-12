@@ -23,6 +23,7 @@ import type { mountNameOriginControls } from '../nameOriginControls';
 import type { mountMapLabelEditor } from '../mapLabelEditor';
 import type { mountNetworkEditor } from '../networkEditor';
 import type { mountContourEditor } from '../contourEditor';
+import type { mountWallShapeEditor } from '../wallShapeEditor';
 import type { mountTownMoveEditor } from '../townMoveEditor';
 import type { createSelectionOverlay } from '../selectionOverlay';
 import type { mountViewLoadingIndicator } from '../viewLoadingIndicator';
@@ -124,7 +125,7 @@ export interface PageWork {
  * earlier throws (`state.ts`), it never yields undefined. Written once, by:
  * mapClient (canvas, client, selectionOutline), appearance (viewLoading, sceneControls, renderControls),
  * stageChain (terrainControls, regionControls; then chain, mapControls), runtime (backendBindings, settingsPanel;
- * then nativeNeuralManager, neuralModelManager), mapEditing (labelEditor, riverEditor, roadEditor, contourEditor, townMover),
+ * then nativeNeuralManager, neuralModelManager), mapEditing (labelEditor, riverEditor, roadEditor, contourEditor, wallShapeEditor, townMover),
  * toolbar (editingTools), projects (cityCodeSharing).
  */
 export interface PageParts {
@@ -144,6 +145,7 @@ export interface PageParts {
   riverEditor: ReturnType<typeof mountNetworkEditor>;
   roadEditor: ReturnType<typeof mountNetworkEditor>;
   contourEditor: ReturnType<typeof mountContourEditor>;
+  wallShapeEditor: ReturnType<typeof mountWallShapeEditor>;
   townMover: ReturnType<typeof mountTownMoveEditor>;
   nativeNeuralManager: ReturnType<typeof mountDesktopNeural>;
   neuralModelManager: { dispose(): void };

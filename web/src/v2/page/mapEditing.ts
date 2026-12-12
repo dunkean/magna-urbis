@@ -1,6 +1,7 @@
 /**
  * Direct edits of the map: the names and labels editor (and the name redraw, serialized and superseded by revision),
- * the river and road editors, the outline editor of quarters, blocks and parcels, and the town mover. Each edit
+ * the river and road editors, the outline editor of quarters, blocks and parcels, the wall shape tool, and the town
+ * mover. Each edit
  * replaces the displayed world through `applyDirectMapEdit`.
  */
 import type { PageActions, PageState } from './contract';
@@ -15,6 +16,8 @@ import { commitTownMoves } from '../townMove';
 import { roadAffectedTowns, roadTownNeedsChoice } from '../roadTownAccess';
 import { withRoadEditChanges } from '../urbanRoadEditing';
 import { mountContourEditor } from '../contourEditor';
+import { mountWallShapeEditor } from '../wallShapeEditor';
+import { commitWallShape } from './wallEditor';
 import { editableContours, settingsForContourEdit, controlledContour, type ContourEdit, type ContourState } from '../contourEdits';
 import { chooseAction } from '../actionDialog';
 import { validateSettings } from '../project';
@@ -252,6 +255,16 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
       await actions.applyDirectMapEdit(snapshot.world);
     },
     apply: edit => applyContourEdit(state, actions, edit),
+  });
+  state.wallShapeEditor = mountWallShapeEditor({
+    map: $('#map'),
+    toolbar: contourTools,
+    getView: networkHost.getView,
+    topView: networkHost.topView,
+    busy: () => state.busy,
+    world: networkHost.getWorld,
+    toast: actions.toast,
+    commit: (target, draft) => commitWallShape(state, actions, target, draft),
   });
 
   mountSettlementAdd(state, actions, $('.v2-network-shortcuts'));

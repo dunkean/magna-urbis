@@ -37,10 +37,11 @@ pub(super) fn guard_main_gates(e: &mut Enclosure, streets: &[&Street], clear: &C
     let moat = Cut::new(e.ditch.iter().map(|d| d.shape.clone()).collect());
     let guarded: Vec<usize> = e.gatehouses.iter().map(|gh| gh.gate).collect();
     for gi in 0..e.gates.len() {
-        if guarded.contains(&gi) {
+        let q = e.gates[gi];
+        // A postern a wall edit placed is a narrow gate: no main gatehouse, whatever street passes it.
+        if guarded.contains(&gi) || super::gates::record_at(e, q).is_some_and(|r| r.kind == crate::urban::GateKind::Postern && r.origin == GateOrigin::User) {
             continue;
         }
-        let q = e.gates[gi];
         let k = e
             .path
             .windows(2)
@@ -147,15 +148,22 @@ pub(super) fn reconcile_gates(e: &mut Enclosure, crossings: Vec<Point>, streets:
         let access = streets.iter().filter(|s| s.role == "regional")
             .any(|s| s.path.first().into_iter().chain(s.path.last()).any(|&p|
                 dist(p,q)<s.widths.iter().copied().fold(0.0,f64::max)*0.5+2.0));
+        // A gate a wall edit placed stays where it was put: it moves only onto a crossing within reach of
+        // it, and without one it stays to be served (`connect::serve_placed`).
+        let user = super::gates::placed(e, q);
+        let shift = if user { tol::GATE_REACH } else { super::gate_budget::STRAIGHT };
         if crossings.iter().any(|&c| dist(c, q) < tol::GATE_LINE) || referenced.contains(&i) || bank(q) || access {
             remap[i] = Some(gates.len());
             gates.push(q);
-        } else if let Some(c) = crossings.iter().copied().filter(|&c| dist(c, q) < super::gate_budget::STRAIGHT
+        } else if let Some(c) = crossings.iter().copied().filter(|&c| dist(c, q) < shift
             && e.gates.iter().chain(&gates).all(|&o| dist(o, c) >= tol::GATE_LINE)).min_by(|a, b| dist(*a, q).total_cmp(&dist(*b, q))) {
             // Its street now crosses a few metres off: the gate moves onto that crossing with its stretch.
             remap[i] = Some(gates.len());
             gates.push(c);
             super::gates::moved(e, q, c, stage, "moved onto its street crossing");
+        } else if user {
+            remap[i] = Some(gates.len());
+            gates.push(q);
         } else {
             super::gates::closed(e, q, stage, "no street crosses the curtain at the gate");
         }
