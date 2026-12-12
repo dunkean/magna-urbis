@@ -47,6 +47,21 @@ function mergeProgramme(old: UrbanProgramme | undefined, delta: UrbanProgramme |
     warnings: [...new Set([...old.warnings, ...delta.warnings])],
   };
 }
+/** The town's parcel settings after a scoped rebuild: the scoped blocks and their parcels take the overrides the
+ * regeneration ran with (sub-layout block keys mapped back to the town's), so later stages that read
+ * `partition.config` (block culture, house settings, salts, allocation) still see the edit. */
+function mergeConfig(old: Partition['config'], delta: Partition['config'], scope: Scope, removed: Set<string>): Partition['config'] {
+  if (!old || !delta) return old ?? delta;
+  const town = (key: string): string => {
+    const [local, ...part] = key.split('/'),
+      index = scope.indices[Number(local)];
+    return /^\d+$/.test(local) && index !== undefined ? [index, ...part].join('/') : key;
+  };
+  const kept = Object.entries(old.overrides?.blocks ?? {}).filter(([key]) => !/^\d+/.test(key) || !scope.affected.has(Number.parseInt(key, 10)));
+  const blocks = Object.fromEntries([...kept, ...Object.entries(delta.overrides?.blocks ?? {}).map(([key, edit]) => [town(key), edit] as const)]);
+  const parcels = { ...Object.fromEntries(Object.entries(old.overrides?.parcels ?? {}).filter(([id]) => !removed.has(id))), ...delta.overrides?.parcels };
+  return { ...old, overrides: { ...old.overrides, blocks, parcels } };
+}
 function mergePartitions(old: Partition[] | undefined, delta: Partition[] | undefined, scopes: Scope[]): Partition[] | undefined {
   // Scoped partitions index the blocks of their sub-layout: without the retained stage there is nothing to complete.
   if (!old) return undefined;
@@ -57,6 +72,7 @@ function mergePartitions(old: Partition[] | undefined, delta: Partition[] | unde
     const removed = new Set(partition.parcels.filter(p => scope.affected.has(p.block)).flatMap(p => (p.id ? [p.id] : [])));
     return {
       ...partition,
+      config: mergeConfig(partition.config, fresh?.config, scope, removed),
       parcels: [...partition.parcels.filter(p => !scope.affected.has(p.block)), ...(fresh?.parcels ?? []).map(p => ({ ...p, block: scope.indices[p.block] }))],
       programme: mergeProgramme(partition.programme, fresh?.programme, scope, removed),
       diagnostics: undefined,

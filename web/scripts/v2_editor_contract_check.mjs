@@ -47,15 +47,19 @@ try {
       return decodeCityCode(await window.__v2Test.code()).settings;
     }, codeModule);
   const original = await recipe();
-  const view = await page.evaluate(() => window.__v2Test.view('2d-core')),
-    box = await page.locator('#map').boundingBox();
-  const houses = await page.evaluate(() =>
-    window.__v2Test
-      .world()
-      .urban.buildings.filter(b => b.nativeRequestId)
-      .map(b => ({ x: b.poly.reduce((sum, p) => sum + p.x / b.poly.length, 0), y: b.poly.reduce((sum, p) => sum + p.y / b.poly.length, 0) })),
-  );
-  const point = houses.map(p => ({ x: box.x + box.width / 2 + (p.x - view.cx) * view.scale, y: box.y + box.height / 2 + (p.y - view.cy) * view.scale })).find(p => p.x > box.x + 50 && p.x < box.x + box.width * 0.55 && p.y > box.y + 100 && p.y < box.y + box.height - 70);
+  // Screen point of a visible native house (the block reroll below replaces the houses of its block).
+  const housePoint = async () => {
+    const view = await page.evaluate(() => window.__v2Test.view('2d-core')),
+      box = await page.locator('#map').boundingBox();
+    const houses = await page.evaluate(() =>
+      window.__v2Test
+        .world()
+        .urban.buildings.filter(b => b.nativeRequestId)
+        .map(b => ({ x: b.poly.reduce((sum, p) => sum + p.x / b.poly.length, 0), y: b.poly.reduce((sum, p) => sum + p.y / b.poly.length, 0) })),
+    );
+    return houses.map(p => ({ x: box.x + box.width / 2 + (p.x - view.cx) * view.scale, y: box.y + box.height / 2 + (p.y - view.cy) * view.scale })).find(p => p.x > box.x + 50 && p.x < box.x + box.width * 0.55 && p.y > box.y + 100 && p.y < box.y + box.height - 70);
+  };
+  let point = await housePoint();
   assert(point, 'an editable building is visible');
   const pick = async target => {
     await page.evaluate(target => {
@@ -112,6 +116,8 @@ try {
   const parcelTypes = await page.locator('#subdivision-controls [data-setting-path="role"] option').allTextContents();
   assert(parcelTypes.length > 1);
   assert(!parcelTypes.some(text => /Tour du mage|Église|Entrepôt/.test(text)), 'English parcel options contain no hardcoded French labels');
+  point = await housePoint();
+  assert(point, 'an editable building is still visible after the block reroll');
   await pick('house');
   await page.locator('#house-native-controls [data-setting-path="culture"]').waitFor({ state: 'attached' });
   assert.equal(await page.locator('#house-native-controls [data-setting-path="pack"]').isVisible(), false);
