@@ -86,14 +86,21 @@ pub(in super::super::super) fn front_water(surface: Surface<'_>, path: &[Point])
 }
 
 pub(in super::super::super) fn navigable(layout: &super::super::super::Layout, surface: Surface<'_>) -> bool {
-    layout.streets.iter().any(|s| s.role == "quay" && navigable_front(surface, &s.path))
+    let declared = layout.config.as_ref().is_some_and(declared_port);
+    layout.streets.iter().any(|s| s.role == "quay" && navigable_front(surface, &s.path, declared))
+}
+
+/// A town declared a port (`programme.navigable_access`: the "Site as a port" option, a Fantasy Map Generator port
+/// burg) berths on any real river water: `river_navigable` lifts its climate and flow rule for it.
+pub(in super::super::super) fn declared_port(cfg: &LayoutConfig) -> bool {
+    cfg.programme.navigable_access
 }
 
 /// Whether boats berth along this front: the water beside it is `NAVIGABLE` wide, it is no cave rock, and a river
 /// there carries enough water all year (`river_navigable`). Sea and lake fronts keep the width rule alone.
-pub(super) fn navigable_front(surface: Surface<'_>, path: &[Point]) -> bool {
+pub(super) fn navigable_front(surface: Surface<'_>, path: &[Point], declared: bool) -> bool {
     let width = channel_width(surface, path);
-    width >= NAVIGABLE && !rock_side(surface, path) && (!river_side(surface, path) || river_navigable(surface, width))
+    width >= NAVIGABLE && !rock_side(surface, path) && (!river_side(surface, path) || river_navigable(surface, width, declared))
 }
 
 /// The one navigability test of a river reach whose bed is `bed` m wide (as the water raster and the vector ribbons
@@ -101,8 +108,12 @@ pub(super) fn navigable_front(surface: Surface<'_>, path: &[Point]) -> bool {
 /// flow (the catchment its bed was sized from, `vector_water::rivers::channel_width` inverted, reaches the zone's
 /// perennial threshold, `harbours.json` `navigation`) and its running water, the zone's `thread` share of the bed,
 /// is `minWater` wide. A dry or seasonal bed of an arid zone (a wadi) fails the catchment rule: no port, quay or
-/// landing stage stands on it; its fords, mills and washing places are not this test's business.
-pub(in super::super::super) fn river_navigable(surface: Surface<'_>, bed: f64) -> bool {
+/// landing stage stands on it; its fords, mills and washing places are not this test's business. A `declared` port
+/// (`declared_port`) passes whatever its climate and flow: the caller still finds real water to berth on.
+pub(in super::super::super) fn river_navigable(surface: Surface<'_>, bed: f64, declared: bool) -> bool {
+    if declared {
+        return true;
+    }
     let rules = RiverNavigation::of(surface.geometry.and_then(|g| g.climate_zone()));
     bed * rules.thread >= rules.min_water && catchment_km2(bed) >= rules.min_catchment_km2
 }

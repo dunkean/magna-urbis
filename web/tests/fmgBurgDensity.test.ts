@@ -30,6 +30,10 @@ describe('seeded FMG density', () => {
     expect(shared?.portPopulation).toBe(2500);
     expect(fmgBurgSettings({ ...hints, population: 2000, port: true, coast: 'E', shoreBearing: 0 }).urban?.layout?.programme?.portPopulation).toBeUndefined();
     expect(fmgBurgSettings({ ...hints, port: false }).urban?.layout?.programme?.portPopulation).toBeUndefined();
+    // A port burg is a declared port on a coast or a river alike; other burgs keep the measured navigability.
+    expect(port.urban?.layout?.programme?.navigableAccess).toBe(true);
+    expect(fmgBurgSettings({ ...hints, port: true, river: 'river', coast: 'none' }).urban?.layout?.programme?.navigableAccess).toBe(true);
+    expect(imported.urban?.layout?.programme?.navigableAccess).toBe(false);
     expect(imported.urban?.layout?.density).toBeGreaterThanOrEqual(0.7);
     for (const size of ['normal', 'wide', 'large'] as const) expect(cityEmbedSettings(hints, false, 'compact', { size }).urban?.layout?.density).toBe(imported.urban?.layout?.density);
     expect(fmgBurgSettings({ ...hints, walls: true }).urban?.layout?.density).toBeUndefined();

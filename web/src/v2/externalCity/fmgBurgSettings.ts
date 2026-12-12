@@ -31,6 +31,8 @@ export function fmgBurgSettings(hints: ExternalCityHints, options?: EmbedOptions
         ...settings.urban?.layout?.programme,
         minHousingOccupancy: 6,
         ...(variedTown ? { quarterInfillVariation: 0.14 } : {}),
+        // An FMG port burg is a declared port, on a coast or a river: its quays skip the river navigability rule.
+        ...(hints.port ? { navigableAccess: true } : {}),
         ...(hints.port && hints.coast && hints.coast !== 'none' && (hints.population ?? 2500) < 2000 ? { portPopulation: Math.max(2500, Math.round((hints.population ?? 2500) * 1.5)) } : {}),
       },
     },

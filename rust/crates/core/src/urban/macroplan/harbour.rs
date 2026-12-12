@@ -22,7 +22,7 @@ use quays::gentle_behind;
 pub(in super::super) use quays::{quays, seaward};
 mod navigation;
 use navigation::{NAVIGABLE, channel_width, navigable_front, river_side, rock_side};
-pub(in super::super) use navigation::{crosses_sea, front_water, keep_sea_access, navigable, protect_navigation, river_navigable};
+pub(in super::super) use navigation::{crosses_sea, declared_port, front_water, keep_sea_access, navigable, protect_navigation, river_navigable};
 mod works;
 use works::{HARBOUR_REACH, centred, densify, landing_links, landing_streets, quay_budget, sub_path, touching, unlaid, untangled, works_with_minimum};
 pub(in super::super) use works::{configured_works, typed_works, works};

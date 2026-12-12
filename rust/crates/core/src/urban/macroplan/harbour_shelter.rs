@@ -18,17 +18,17 @@ fn wet(surface: Surface<'_>, p: Point) -> bool {
 
 // Clearance is a depth proxy, not a claim to bathymetry. Wide water away
 // from a bank gets a better score than a shallow margin or a narrow stream.
-pub(super) fn water(surface: Surface<'_>, path: &[Point]) -> Option<Water> {
+pub(super) fn water(surface: Surface<'_>, path: &[Point], declared: bool) -> Option<Water> {
     let total=length(path);
     let samples:Vec<_>=[0.25,0.5,0.75].into_iter().map(|f| {
-        sample_water(surface,&sub_path(path,total*(f-0.08),total*(f+0.08)))
+        sample_water(surface,&sub_path(path,total*(f-0.08),total*(f+0.08)),declared)
     }).collect::<Option<_>>()?;
     Some(Water {exposure:samples.iter().map(|w|w.exposure).fold(0.0,f64::max),
         depth:samples.iter().map(|w|w.depth).fold(60.0,f64::min),sheltered:samples.iter().all(|w|w.sheltered)})
 }
 
-fn sample_water(surface: Surface<'_>, path: &[Point]) -> Option<Water> {
-    if !navigable_front(surface, path) { return None; }
+fn sample_water(surface: Surface<'_>, path: &[Point], declared: bool) -> Option<Water> {
+    if !navigable_front(surface, path, declared) { return None; }
     let at = sub_path(path, 0.0, length(path) * 0.5);
     let (&p, &prev) = (at.last()?, at.get(at.len().checked_sub(2)?)?);
     let t = unit(prev, p);
@@ -83,7 +83,7 @@ fn approach(surface: Surface<'_>, from: Point) -> bool {
     false
 }
 
-pub(super) fn rank_banks(banks:&mut Vec<(f64,Point,Point)>, surface:Surface<'_>, site:&Site) {
+pub(super) fn rank_banks(banks:&mut Vec<(f64,Point,Point)>, surface:Surface<'_>, site:&Site, declared:bool) {
     let mut sampled:Vec<(f64,Point,Point)>=vec![];
     for &bank in banks.iter() {
         if sampled.iter().any(|b|dist(b.1,bank.1)<60.0) {continue;}
@@ -91,7 +91,7 @@ pub(super) fn rank_banks(banks:&mut Vec<(f64,Point,Point)>, surface:Surface<'_>,
     }
     let mut scored:Vec<_>=sampled.into_iter().filter_map(|b| {
         let t=left(unit(b.1,b.2));
-        let w=water(surface,&[add(b.2,t,-30.0),add(b.2,t,30.0)])?;
+        let w=water(surface,&[add(b.2,t,-30.0),add(b.2,t,30.0)],declared)?;
         Some((!w.sheltered,w.exposure-w.depth/600.0+b.0/site.radius.max(100.0)*0.03,b))
     }).collect();
     scored.sort_by(|a,b|a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
@@ -162,7 +162,7 @@ pub(super) fn select(pieces:&mut Vec<Piece>, streets:&[Street], surface:Surface<
             let at=total*(k as f64+0.5)/stations as f64;
             let from=(at-span*0.5).clamp(0.0,(total-span).max(0.0));
             let mut path=sub_path(&piece.path,from,(from+span).min(total));
-            let Some(w)=water(surface,&path) else {continue;};
+            let Some(w)=water(surface,&path,declared_port(cfg)) else {continue;};
             let artificial=!w.sheltered;
             if artificial {
                 let protected=(f64::from(site.population.max(1)).sqrt()*1.3).clamp(36.0,260.0);
@@ -182,12 +182,12 @@ pub(super) fn select(pieces:&mut Vec<Piece>, streets:&[Street], surface:Surface<
     }
 }
 
-pub(super) fn works(streets:&[Street], surface:Surface<'_>, site:&Site, culture:&str)->Vec<Street> {
+pub(super) fn works(streets:&[Street], surface:Surface<'_>, site:&Site, culture:&str, declared:bool)->Vec<Street> {
     let streets:Vec<_>=streets.iter().filter(|s|s.role!="quay"||shore_front(&s.path,surface)).cloned().collect();
     let fronts:Vec<_>=streets.iter().filter(|s|s.role=="quay"&&s.path.len()>=2).collect();
     let mut out=vec![];
     for q in &fronts {
-        let Some(w)=water(surface,&q.path) else {continue;};
+        let Some(w)=water(surface,&q.path,declared) else {continue;};
         if !w.sheltered {
             if let Some(moles)=safe_basin(surface,&q.path,site.population,&streets) {out.extend(moles);}
         }
@@ -209,7 +209,7 @@ mod tests {
         let quay=Street {path:vec![Point{x:990.0,y:980.0},Point{x:990.0,y:1018.0}],widths:vec![5.0;2],rank:1,role:"quay".into()};
         let site=Site{key:"short".into(),name:String::new(),culture:"venetian-lagoon".into(),population:10000,center:Point{x:900.0,y:1000.0},radius:400.0, neighbours: Vec::new()};
         assert!(super::super::works(std::slice::from_ref(&quay),surface,&site,&site.culture).is_empty());
-        let on=works(&[quay],surface,&site,&site.culture);
+        let on=works(&[quay],surface,&site,&site.culture,false);
         assert_eq!(on.len(),1);assert_eq!(on[0].role,"landing");
     }
     #[test]
@@ -238,13 +238,13 @@ mod tests {
         let open:Vec<u8>=(0..n*n).map(|i|u8::from(i%n>=100)).collect();
         let surface=Surface{geometry:None,n,width,height:&height,water:&open, interpolation: Default::default(),};
         let path=vec![Point{x:990.0,y:800.0},Point{x:990.0,y:1200.0}];
-        let exposed=water(surface,&path).unwrap();assert!(!exposed.sheltered,"{exposed:?}");
+        let exposed=water(surface,&path,false).unwrap();assert!(!exposed.sheltered,"{exposed:?}");
         let cove:Vec<u8>=(0..n*n).map(|i|u8::from(i%n>=100 && (i%n>=140 || (80..=120).contains(&(i/n))))).collect();
         let surface=Surface{water:&cove,..surface};
-        let sheltered=water(surface,&path).unwrap();assert!(sheltered.sheltered,"{sheltered:?}");
+        let sheltered=water(surface,&path,false).unwrap();assert!(sheltered.sheltered,"{sheltered:?}");
         assert!(sheltered.exposure<exposed.exposure);
         let pond:Vec<u8>=(0..n*n).map(|i|u8::from((100..=106).contains(&(i%n)) && (96..=104).contains(&(i/n)))).collect();
-        assert!(water(Surface{water:&pond,..surface},&path).is_none());
+        assert!(water(Surface{water:&pond,..surface},&path,false).is_none());
     }
     #[test]
     fn exposed_coast_gets_population_sized_moles_on_existing_water() {
@@ -263,8 +263,8 @@ mod tests {
         let surface=Surface{geometry:None,n,width,height:&height,water:&water, interpolation: Default::default(),};
         let site=Site{key:"shore".into(),name:String::new(),culture:"swahili-stone-town".into(),population:10000,center:Point{x:900.0,y:1000.0},radius:400.0, neighbours: Vec::new()};
         let front=|x|Street{path:vec![Point{x,y:800.0},Point{x,y:1200.0}],widths:vec![6.0;2],rank:1,role:"quay".into()};
-        assert!(works(&[front(1010.0)],surface,&site,&site.culture).is_empty());
-        let attached=works(&[front(990.0)],surface,&site,&site.culture);
+        assert!(works(&[front(1010.0)],surface,&site,&site.culture,false).is_empty());
+        let attached=works(&[front(990.0)],surface,&site,&site.culture,false);
         assert!(attached.iter().any(|s|s.role=="mole"));
         assert!(attached.iter().all(|s|!surface.wet(s.path[0])&&s.path.iter().any(|&p|surface.wet(p))));
     }

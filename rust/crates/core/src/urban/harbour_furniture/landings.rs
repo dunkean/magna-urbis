@@ -109,7 +109,8 @@ pub(super) fn landing(seed: &str, layout: &mut Layout, population: u32, surface:
     let Some((_, _, beam)) = small_craft(&layout.culture) else { return false };
     // The first bridge over water, walked from its end nearer the centre to the first water.
     let centre = layout.center;
-    let crossing = layout.streets.iter().filter(|s| s.role == "bridge" && s.path.len() >= 2).find_map(|s| {
+    let declared = layout.config.as_ref().is_some_and(harbour::declared_port);
+    let crossing =layout.streets.iter().filter(|s| s.role == "bridge" && s.path.len() >= 2).find_map(|s| {
         let mut path = s.path.clone();
         if dist(path[0], centre) > dist(*path.last()?, centre) {
             path.reverse();
@@ -135,7 +136,7 @@ pub(super) fn landing(seed: &str, layout: &mut Layout, population: u32, surface:
         while width < 400.0 && surface.wet(add(bank, d, width + 0.5)) {
             width += 0.5;
         }
-        (harbour::water_code(surface, add(bank, d, 1.0)) == 3 && harbour::river_navigable(surface, width)).then_some((bank, d, width))
+        (harbour::water_code(surface, add(bank, d, 1.0)) == 3 && harbour::river_navigable(surface, width, declared)).then_some((bank, d, width))
     });
     let Some((bridge, d, width)) = crossing else { return false };
     if beam > 0.25 * width {

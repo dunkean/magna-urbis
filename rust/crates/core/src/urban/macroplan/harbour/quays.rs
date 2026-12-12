@@ -443,7 +443,7 @@ fn lay_quays(
                         let river = river_side(surface, &path);
                         // A brook, a ditch or a dry bed is a bank, not a harbour
                         // front: no boat berths where the water is not navigable.
-                        if navigable_front(surface, &path) {
+                        if navigable_front(surface, &path, declared_port(cfg)) {
                             pieces.push(Piece { path, near, river, kept: false });
                         }
                     } else {
@@ -504,7 +504,7 @@ fn lay_quays(
     }
     // The sea or lake front first, then river quays, nearest the centre.
     {
-        pieces.extend(inherited.into_iter().filter(|s| navigable_front(surface,&s.path))
+        pieces.extend(inherited.into_iter().filter(|s| navigable_front(surface,&s.path,declared_port(cfg)))
             .map(|s|Piece {near:s.path.iter().map(|&p|dist(p,site.center)).fold(f64::INFINITY,f64::min),river:river_side(surface,&s.path),path:s.path,kept:!town}));
         if !pieces.is_empty() && !h.fondamenta {
             let reach = Reach::new(surface, site.center, streets);

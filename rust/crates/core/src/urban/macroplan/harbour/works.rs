@@ -430,7 +430,7 @@ pub(super) fn works_with_minimum(streets: &[Street], surface: Surface<'_>, site:
 pub(in super::super::super) fn configured_works(streets: &[Street], surface: Surface<'_>, site: &Site, culture: &str, cfg: &LayoutConfig) -> Vec<Street> {
     let port_site = Site { population: cfg.programme.harbour_population(site.population), ..site.clone() };
     let site = &port_site;
-    let out = if parameterized(cfg) {shelter::works(streets,surface,site,culture)}
+    let out = if parameterized(cfg) {shelter::works(streets,surface,site,culture,declared_port(cfg))}
     else {works(streets,surface,site,culture)};
     budgeted_works(out, site, culture, cfg)
 }

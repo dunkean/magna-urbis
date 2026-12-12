@@ -40,8 +40,8 @@ fn fabric(regions: &[Shape], site: &Site) -> Vec<Shape> {
 const ESTUARY_WIDTH: f64 = 120.0;
 
 /// A front on the sea or a lake, or on a navigable river mouth at least `ESTUARY_WIDTH` across.
-fn open_front(surface: Surface<'_>, path: &[Point]) -> bool {
-    !river_side(surface, path) || { let width = channel_width(surface, path); width >= ESTUARY_WIDTH && river_navigable(surface, width) }
+fn open_front(surface: Surface<'_>, path: &[Point], declared: bool) -> bool {
+    !river_side(surface, path) || { let width = channel_width(surface, path); width >= ESTUARY_WIDTH && river_navigable(surface, width, declared) }
 }
 
 /// A town whose own waterfront is open water: a sea or lake site, or (for a port without a
@@ -66,7 +66,7 @@ fn open_water_town(site: &Site, surface: Surface<'_>, cfg: &LayoutConfig) -> boo
 
 fn score(path: &[Point], main: &[Shape], surface: Surface<'_>, site: &Site, cfg: &LayoutConfig) -> Option<f64> {
     if !shore_front(path,surface) {return None;}
-    let water=shelter::water(surface,path)?;
+    let water=shelter::water(surface,path,declared_port(cfg))?;
     let p=*sub_path(path,0.0,length(path)*0.5).last()?;
     let distance=gap(p,main);
     if distance>35.0+reach(site) {return None;}
@@ -140,7 +140,7 @@ pub(super) fn select(pieces: &mut Vec<Piece>, regions: &[Shape], streets: &[Stre
             let mut path=sub_path(&piece.path,from,(from+span).min(total));
             let Some(value)=score(&path,&main,surface,site,cfg) else {continue;};
             if landing_streets(&mut path,streets,surface,cfg).is_none() {continue;}
-            let open=!piece.river || (town_open && channel_width(surface,&path)>=ESTUARY_WIDTH && navigable_front(surface,&path));
+            let open=!piece.river || (town_open && channel_width(surface,&path)>=ESTUARY_WIDTH && navigable_front(surface,&path,declared_port(cfg)));
             candidates.push((value,path,piece.river,open));
         }
     }
@@ -197,7 +197,7 @@ pub(in super::super::super) fn extend(regions: &[Shape], streets: &mut Vec<Stree
               for path in fronts {
                 if length(&path)<40.0 || rock_side(surface,&path) {continue;}
                 let Some(value)=score(&path,&main,surface,site,cfg) else {continue;};
-                let open=!town_open || open_front(surface,&path);
+                let open=!town_open || open_front(surface,&path,declared_port(cfg));
                 candidates.push((value,path,region.clone(),open));
               }
             }
@@ -208,7 +208,7 @@ pub(in super::super::super) fn extend(regions: &[Shape], streets: &mut Vec<Stree
             let p=*sub_path(&quay.path,0.0,length(&quay.path)*0.5).last().unwrap();
             let region=regions.iter().min_by(|a,b|gap(p,std::slice::from_ref(*a)).total_cmp(&gap(p,std::slice::from_ref(*b))));
             if let (Some(value),Some(region))=(score(&quay.path,&main,surface,site,cfg),region) {
-                let open=!town_open || open_front(surface,&quay.path);
+                let open=!town_open || open_front(surface,&quay.path,declared_port(cfg));
                 candidates.push((value-1e-6,quay.path.clone(),region.clone(),open));
             }
         }
@@ -218,7 +218,7 @@ pub(in super::super::super) fn extend(regions: &[Shape], streets: &mut Vec<Stree
     let open_only=town_open && candidates.iter().any(|c|c.3);
     if open_only {candidates.retain(|c|c.3);}
     candidates.sort_by(|a,b|a.0.total_cmp(&b.0));
-    let current=streets.iter().filter(|s|s.role=="quay" && (!open_only || open_front(surface,&s.path)))
+    let current=streets.iter().filter(|s|s.role=="quay" && (!open_only || open_front(surface,&s.path,declared_port(cfg))))
         .filter_map(|s|score(&s.path,&main,surface,site,cfg)).fold(f64::INFINITY,f64::min);
     if std::env::var_os("URBAN_PROFILE").is_some() {
         eprintln!("port extension banks={bank_count} candidates={} current={current:.6} open_only={open_only}",candidates.len());

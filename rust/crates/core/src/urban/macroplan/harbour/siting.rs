@@ -91,7 +91,7 @@ pub(in super::super::super) fn sited(
             // A river carries boats only where it runs all year, wide enough (`river_navigable`).
             if w == 3 {
                 let across = (1..800).map(|k| add(bank, inland, -0.5 * k as f64)).skip_while(|&p| !surface.wet(p)).take_while(|&p| surface.wet(p)).count();
-                if !river_navigable(surface, 0.5 * across as f64) {
+                if !river_navigable(surface, 0.5 * across as f64, declared_port(cfg)) {
                     continue;
                 }
             }
@@ -136,7 +136,7 @@ pub(in super::super::super) fn sited(
     if cfg.sheltered_harbour {chosen.extend(std::mem::take(&mut banks[1-kind]));}
     let mut banks = chosen;
     banks.sort_by(|a, b| a.0.total_cmp(&b.0));
-    if cfg.sheltered_harbour {shelter::rank_banks(&mut banks,surface,site);}
+    if cfg.sheltered_harbour {shelter::rank_banks(&mut banks,surface,site,declared_port(cfg));}
     if std::env::var("URBAN_PROFILE").is_ok() { eprintln!("harbour banks={} nearest={:?}", banks.len(), banks.first().map(|b|b.0)); }
     // Within about a block of the water the town already fronts it.
     if banks.first().is_none_or(|b| b.0 <= reach.max(120.0)) {

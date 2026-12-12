@@ -14,7 +14,9 @@
 
 - Quarters outside a town wall, and terraces on steep town slopes, are always connected to the street network: a gate opens or a path is laid where a quarter was cut off, and main roads and bridge ramps no longer stop dead against the wall.
 
-- Towns build no port, quay or boat landing on a river that cannot carry boats: dry and seasonal beds of arid climates (wadis) and rivers too small for their climate stay plain banks, and town walls no longer bend around those false ports.
+- Towns build no port, quay or boat landing on a river that cannot carry boats, unless the town is declared a port (Fantasy Map Generator port burgs, the Site as a port option): dry and seasonal beds of arid climates (wadis) and rivers too small for their climate stay plain banks, and town walls no longer bend around those false ports.
+
+- A Fantasy Map Generator burg marked as a port is always a declared port, on a coast or a river: it keeps its quays and landings whatever its climate.
 
 - The ground keeps at most about two thirds of the graphics memory the app allows itself, dropping its least recently seen tiles first: towns, shadows and 3D always find room, and a large map no longer fills the memory to the point of crashing the tab; navigation stays as fast.
 

@@ -668,3 +668,32 @@ fn dry_or_small_rivers_get_no_port() {
     assert!(quayed(128.0, ""), "no quay along a 12 m river on a humid map");
     assert!(!quayed(128.0, "mediterranean"), "a quay along a 12 m Mediterranean river");
 }
+
+/// A declared port (`programme.navigable_access`: the "Site as a port" option, a Fantasy Map Generator port burg)
+/// lifts the climate rule of `river_navigable`: the desert 24 m bed gets its quay once the town is declared a port.
+#[test]
+fn a_declared_port_keeps_its_quay_on_a_desert_river() {
+    let n = 64;
+    let height = vec![1.0; n * n];
+    let site = Site { key: "port".into(), name: String::new(), population: 2000, culture: "european-organic".into(),
+        center: Point { x: 170.0, y: 128.0 }, radius: 200.0, neighbours: Vec::new() };
+    let water: Vec<u8> = (0..n * n).map(|i| { let x = ((i % n) as f64 + 0.5) * 4.0; if (116.0..140.0).contains(&x) { 3 } else { 0 } }).collect();
+    let mut geography = crate::urban::Geography::new(crate::urban::VectorGeography {
+        land: vec![g::rectangle(0.0, 0.0, 256.0, 256.0).outer],
+        water: vec![vec![g::rectangle(116.0, -10.0, 140.0, 266.0).outer]],
+        ..Default::default()
+    }, 256.0).unwrap();
+    geography.set_climate_zone("desert");
+    let surface = Surface { geometry: Some(&geography), width: 256.0, n, height: &height, water: &water, interpolation: Default::default() };
+    let road = Street { path: vec![Point { x: 175.0, y: 42.0 }, Point { x: 175.0, y: 214.0 }], widths: vec![5.0; 2], rank: 1, role: "street".into() };
+    let quayed = |declared: bool| {
+        let mut cfg = LayoutConfig::default();
+        cfg.programme.functions = Some(crate::urban::programme::ProgrammeFunctions { port: 1.0, ..Default::default() });
+        cfg.programme.navigable_access = declared;
+        let mut streets = vec![road.clone()];
+        quays(&[g::rectangle(140.0, 40.0, 210.0, 216.0)], &mut streets, surface, &cfg, &site, "european-organic", true);
+        streets.iter().any(|s| s.role == "quay")
+    };
+    assert!(!quayed(false), "a quay along a desert wadi of an undeclared town");
+    assert!(quayed(true), "no quay along the desert river of a declared port");
+}
