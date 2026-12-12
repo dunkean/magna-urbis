@@ -567,7 +567,9 @@ export function encodeCityCode(settings: V2Settings, blockAddress?: BlockAddress
 }
 export function settingsFromModel(model: CodeModel): V2Settings {
   const settings = headerSettings(model.seed, model.header);
-  const urbanRoot = () => (settings.urban ??= { backend: settings.runtime?.backend ?? 'rust' });
+  // No engine choice in the recipe: the town follows the opening page's engine (`runtime.backend`), as the shared
+  // town did. A `backend` written here would pin every town of a code with edits to the browser engine.
+  const urbanRoot = () => (settings.urban ??= {});
   applyParams({ settings: () => settings, options: () => settings.options, urban: urbanRoot }, model.params);
   const variations: Record<string, number> = {};
   for (const edit of model.edits) {
