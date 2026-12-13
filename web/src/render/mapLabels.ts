@@ -1,4 +1,4 @@
-import { DEFAULT_TEXT, styleTextLabels, type TextSettings } from './textLayer';
+import { DEFAULT_TEXT, styleTextLabels, type CategoryTypography, type TextSettings } from './textLayer';
 /**
  * Map label engine (M5a): names and opt-in RPG/landmark annotations; point, area and curved path labels,
  * greedy collision avoidance with priority by kind/rank and zoom. Pure: text widths come from
@@ -9,14 +9,35 @@ import type { MapStyle, Palette } from './styles';
 import { KindStyle, kindStyles, streetRankStyle } from './labelStyles';
 import { View, worldToScreen } from './view';
 
-export const RPG_PIN_KINDS = { stable: 'Stables', cave: 'Cave entrance', inn: 'Inn', quest: 'Quest', label: 'Label' };
+export const RPG_PIN_KINDS = { stable: 'Stables', cave: 'Cave entrance', inn: 'Inn', quest: 'Quest', label: 'Label', bench: 'Bench', fountain: 'Fountain', lamp: 'Lamp' };
 export type RpgPinKind = keyof typeof RPG_PIN_KINDS;
+export const ANNOTATION_MAX_LENGTH = 1000;
+export interface LabelZoomRange {
+  /** Map zoom in CSS pixels per metre. */
+  minScale?: number;
+  maxScale?: number;
+}
+export interface PopulationMarkerSettings extends LabelZoomRange {
+  enabled?: boolean;
+}
+export const POPULATION_MARKER_ZOOM = { minScale: 0, maxScale: 1 };
+export const withinLabelZoom = (zoom: LabelZoomRange, scale: number): boolean => scale >= (zoom.minScale ?? 0) && scale <= (zoom.maxScale ?? Infinity);
+export function isLabelZoomRange(value: unknown): value is LabelZoomRange {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { minScale, maxScale } = value as Record<string, unknown>;
+  return [minScale, maxScale].every(n => n === undefined || (typeof n === 'number' && Number.isFinite(n) && n >= 0))
+    && (minScale === undefined || maxScale === undefined || Number(minScale) <= Number(maxScale));
+}
 export interface RpgPin {
   id: string;
   kind: RpgPinKind;
   text: string;
   x: number;
   y: number;
+  description?: string;
+  zoom?: LabelZoomRange;
+  /** A placed offset from an object with a stable name ID, in world metres. */
+  place?: { id: string; dx: number; dy: number };
 }
 /** The well-formed pins of an imported list (project, share code), each with a unique id: malformed entries are dropped,
  * a missing or repeated id is replaced; undefined when nothing is left. */
@@ -26,18 +47,27 @@ export function normalizeRpgPins(value: unknown): RpgPin[] | undefined {
     pins: RpgPin[] = [];
   for (const p of value) {
     if (!p || typeof p !== 'object') continue;
-    const { id, kind, text, x, y } = p as Record<string, unknown>;
+    const { id, kind, text, x, y, description, place, zoom } = p as Record<string, unknown>;
     if (typeof kind !== 'string' || !Object.hasOwn(RPG_PIN_KINDS, kind) || typeof text !== 'string' || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)) continue;
     let key = typeof id === 'string' && id && id.length <= 100 && !ids.has(id) ? id : '';
     for (let n = pins.length; !key; n++) if (!ids.has(`rpg-${n}`)) key = `rpg-${n}`;
     ids.add(key);
-    pins.push({ id: key, kind: kind as RpgPinKind, text: text.slice(0, 120), x, y });
+    const pin: RpgPin = { id: key, kind: kind as RpgPinKind, text: text.slice(0, 120), x, y };
+    if (typeof description === 'string' && description.trim()) pin.description = description.slice(0, ANNOTATION_MAX_LENGTH);
+    if (isLabelZoomRange(zoom)) pin.zoom = { minScale: zoom.minScale, maxScale: zoom.maxScale };
+    if (place && typeof place === 'object') {
+      const { id, dx, dy } = place as Record<string, unknown>;
+      if (typeof id === 'string' && id && id.length <= 500 && typeof dx === 'number' && Number.isFinite(dx) && typeof dy === 'number' && Number.isFinite(dy)) pin.place = { id, dx, dy };
+    }
+    pins.push(pin);
   }
   return pins.length ? pins : undefined;
 }
 export interface MapAnnotations {
   enabled: boolean;
   pins?: RpgPin[];
+  typography?: CategoryTypography;
+  population?: { zoom: LabelZoomRange; places: { key: string; name?: string; population: number; x: number; y: number }[] };
 }
 export type MapLabelWorld = Pick<World, 'names'> & { site?: { center: Vec2 }; urban?: unknown; mapAnnotations?: MapAnnotations; options?: { labels?: boolean; distanceUnit?: import('../gen/units').DistanceUnit } };
 
@@ -46,6 +76,13 @@ export interface MapLabel {
   kind: string;
   text: string;
   st: KindStyle;
+  category?: string;
+  typography?: import('./labelStyles').LabelTypography;
+  description?: string;
+  activity?: string;
+  zoom?: LabelZoomRange;
+  markerRadius?: number;
+  pointOffsetY?: number;
   detail?: number;
   x: number;
   y: number;
@@ -88,6 +125,10 @@ export function buildMapLabels(world: MapLabelWorld, style: MapStyle, pal: Palet
       kind: e.kind === 'building' && (e.detail ?? 1) < 0.2 ? 'landmark' : e.kind,
       text: e.text,
       st,
+      category: e.sub === 'free' || e.sub === 'parcel' ? e.sub : undefined,
+      typography: e.labelStyle,
+      description: e.description,
+      activity: e.activity,
       x: anchor.x,
       y: anchor.y,
       path: e.labelAnchor ? undefined : e.path,
@@ -102,18 +143,21 @@ export function buildMapLabels(world: MapLabelWorld, style: MapStyle, pal: Palet
   if (world.mapAnnotations?.enabled) {
     for (const p of world.mapAnnotations.pins ?? []) {
       if (!p.text.trim()) continue;
-      const symbol = ({ stable: 'square', cave: 'tri', inn: 'ring', quest: 'cross', label: undefined } as const)[p.kind];
+      const symbol = ({ stable: 'square', cave: 'tri', inn: 'ring', quest: 'cross', label: undefined, bench: 'square', fountain: 'ring', lamp: 'dot' } as const)[p.kind];
       out.push({ ...p, id: `rpg:${p.id}`, kind: `rpg:${p.kind}`, manual: true, st: { ...styles.gate, minScale: 0, maxScale: Infinity, priority: 110, italic: false, color: pal.ink, symbol } });
     }
   }
+  const population = world.mapAnnotations?.population;
+  if (population) for (const p of population.places) {
+    const text = Math.round(p.population).toLocaleString(names?.presentation?.language ?? 'en');
+    out.push({
+      ...p, id: `population:${p.key}`, kind: 'population', text, manual: true, author: true,
+      description: p.name, zoom: population.zoom, markerRadius: Math.max(2.5, Math.min(7, Math.log10(p.population + 1) * 1.4)), pointOffsetY: 32,
+      st: { ...styles.village, symbol: 'dot', minScale: 0, maxScale: Infinity, sizeM: 0, minPx: 10, maxPx: 10, priority: 68 },
+    });
+  }
   if (world.site && !world.urban) out.push({ id: 'site', kind: 'site', text: ' ', ...world.site.center, st: { ...styles.village, symbol: 'ring', minPx: 18, maxPx: 18, minScale: 0, maxScale: Infinity, priority: 105 } }); // fixed px size: the ring never follows the zoom
-  const edits = new Map((names?.entries ?? []).filter(e => e.labelStyle).map(e => [e.id, e.labelStyle!]));
-  const result = styleTextLabels(out, text, pal).map(l => {
-    const edit = edits.get(l.id);
-    if (!edit) return l;
-    const factor = edit.size ?? 1;
-    return { ...l, st: { ...l.st, color: edit.color ?? l.st.color, bold: edit.bold ?? l.st.bold, italic: edit.italic ?? l.st.italic, sizeM: l.st.sizeM * factor, minPx: l.st.minPx * factor, maxPx: l.st.maxPx * factor } };
-  });
+  const result = styleTextLabels(out, text, pal, world.mapAnnotations?.typography);
   labelCache.set(world, { key, labels: result });
   return result;
 }
@@ -138,7 +182,7 @@ export interface PlacedMapLabel {
   width: number;
   /** Curved labels: the smoothed screen-space window the text follows (reading direction). */
   path?: [number, number][];
-  symbol?: { x: number; y: number; r: number };
+  symbol?: { x: number; y: number; r: number; anchor?: Vec2 };
 }
 interface Box {
   x0: number;
@@ -235,6 +279,7 @@ export function placeMapLabels(labels: MapLabel[], view: View, w: number, h: num
   const cands: { l: MapLabel; i: number }[] = [];
   labels.forEach((l, i) => {
     if (vis < l.st.minScale || vis > l.st.maxScale) return;
+    if (l.zoom && !withinLabelZoom(l.zoom, sc)) return;
     cands.push({ l, i });
   });
   const kept = (l: MapLabel): number => (o.previous?.has(l) ? 1 : 0);
@@ -252,7 +297,17 @@ export function placeMapLabels(labels: MapLabel[], view: View, w: number, h: num
     if (placed.length >= maxLabels) break;
     const st = l.st;
     const size0 = Math.max(st.minPx, Math.min(st.maxPx, st.sizeM * sc));
-    const [sx, sy] = worldToScreen(view, w, h, l.x, l.y);
+    const [sx, anchorY] = worldToScreen(view, w, h, l.x, l.y);
+    let sy = anchorY + (l.pointOffsetY ?? 0);
+    if (l.pointOffsetY) {
+      const name = placed.find(p => !p.label.pointOffsetY && p.label.x === l.x && p.label.y === l.y);
+      if (name) {
+        const labelBottom = name.cy + name.size * 0.62 + pad * 0.6;
+        const symbolBottom = name.symbol ? name.symbol.y + name.symbol.r + 1 : -Infinity;
+        const markerTop = Math.max(size0 * 0.62 + pad * 0.6, (l.markerRadius ?? 0) + 1);
+        sy = Math.max(sy, Math.max(labelBottom, symbolBottom) + markerTop + 1);
+      }
+    }
     // A point label (or its symbol) must fit inside the margins around its anchor: reject before laying the text out.
     if (st.shape !== 'path' && st.shape !== 'area' && (sx < margin || sx > w - margin || sy < margin || sy > h - margin)) continue;
     let res: PlacedMapLabel | null = null;
@@ -293,7 +348,7 @@ export function placeMapLabels(labels: MapLabel[], view: View, w: number, h: num
       // point label: with a symbol try right / left / above / below of it, otherwise centred
       const size = size0;
       const lay = layoutGlyphs(l.text, st, size, size * st.spacing, measure);
-      const r = st.symbol ? Math.max(2.2, size * 0.26) : 0;
+      const r = st.symbol ? l.markerRadius ?? Math.max(2.2, size * 0.26) : 0;
       const tries: { x0: number; y: number }[] = st.symbol
         ? [
             { x0: sx + r + 3, y: sy },
@@ -302,7 +357,7 @@ export function placeMapLabels(labels: MapLabel[], view: View, w: number, h: num
             { x0: sx - lay.total / 2, y: sy + r + size * 0.8 },
           ]
         : [{ x0: sx - lay.total / 2, y: sy }];
-      const sym = st.symbol ? { x: sx, y: sy, r } : undefined;
+      const sym = st.symbol ? { x: sx, y: sy, r, ...(l.pointOffsetY ? { anchor: { x: l.x, y: l.y } } : {}) } : undefined;
       const symBox: Box | null = sym ? { x0: sx - r - 1, y0: sy - r - 1, x1: sx + r + 1, y1: sy + r + 1 } : null;
       if (symBox && (!onScreen(symBox) || !free([symBox]))) continue;
       for (const t of tries) {

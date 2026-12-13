@@ -1,7 +1,7 @@
 import type { World } from '../gen/types';
 import type { V2Project, V2Settings } from './contracts';
 import { V2_ENGINE_VERSION } from './cache';
-import { parseProjectValue, validateSettings, validateWorld } from './project';
+import { parseProjectValue, validateModifications, validateSettings, validateWorld } from './project';
 
 // All offsets (including block alignment) are relative to the decompressed payload.
 const MAGIC = new Uint8Array([0x4d, 0x55, 0x50, 0x52, 0x4f, 0x4a, 0, 1]);
@@ -42,6 +42,7 @@ function reverseElements(bytes: Uint8Array, width: number): void {
 export async function serializeProjectBinary(settings: V2Settings, world?: World, mods: unknown[] = []): Promise<Blob> {
   validateSettings(settings);
   if (world) validateWorld(world);
+  validateModifications(mods);
   if (typeof CompressionStream === 'undefined') throw new Error('Gzip compression is unavailable in this runtime.');
   const project: V2Project = { format: 'magna-urbis-v2', version: 1, engine: V2_ENGINE_VERSION, settings, ...(world ? { world } : {}), mods };
   const indices = new Map<object, number>(),

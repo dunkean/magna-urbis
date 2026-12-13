@@ -1,0 +1,233 @@
+/**
+ * Building edits (backlog E19) carried to the native 3D scene. The 2D town layer shows moved, rotated, deleted,
+ * copied and reinstated (protected) houses through edits.ts; the volumes of the tilted map read the engine's retained
+ * scene (`world.debug.v2RustCities[key].scene`), which the edits never touch. This module derives, for display only,
+ * the scene with the same edits, so no house stays at its old place (ghost) or is missing in 3D.
+ *
+ * The retained native products are never modified: the edited scene is a memoized derivation, and unchanged buildings
+ * keep their object identity (the 3D mesh reuse and the ground shaping key on it).
+ */
+import type { Polygon, UrbanBuilding, UrbanLayer, Vec2, World } from '../gen/types';
+import type { PlacementBatch, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
+import type { RustTownSnapshot } from './rustUrban';
+import { pointInRing } from '../gen/geo/poly';
+import { ringCentroid, type BuildingTransform } from './buildingPlacement';
+
+/** One rigid move, as edits.ts applied it to the 2D footprint: `t` about `pivot`. */
+export interface NativeMove {
+  t: BuildingTransform;
+  pivot: Vec2;
+}
+/** The building edits of one town, by native building id (rustTownProjection.ts `nativeId`). */
+export interface NativeSceneEdits {
+  /** Rigid moves of native buildings, in the order they were applied. */
+  moves: Map<string, NativeMove[]>;
+  /** Footprint rings (generated geometry) of removed projected pieces: deleted, or displaced by a reinstated house. */
+  removed: Map<string, Polygon[]>;
+  /** Copies: the source native building moved by `move`, with a new id; `shown` is the 2D copy (stand-in source). */
+  copies: { nativeId?: string; copyId: string; move: NativeMove; shown: UrbanBuilding }[];
+  /** Protected houses a regeneration removed or reshaped, reinstated in 2D: `shown` is their final 2D building. */
+  reinstated: { nativeId?: string; key: string; shown: UrbanBuilding }[];
+  /** Ids of protected houses still generated: their native model is remembered to reinstate it after a regeneration. */
+  protectedIds: Set<string>;
+  /** Footprints reshaped by a patch: the native model no longer fits, a stand-in volume is drawn from the 2D shape. */
+  reshaped: Map<string, UrbanBuilding>;
+}
+export const emptyNativeSceneEdits = (): NativeSceneEdits => ({ moves: new Map(), removed: new Map(), copies: [], reinstated: [], protectedIds: new Set(), reshaped: new Map() });
+export const hasNativeSceneEdits = (e: NativeSceneEdits): boolean => !!(e.moves.size || e.removed.size || e.copies.length || e.reinstated.length || e.protectedIds.size || e.reshaped.size);
+
+/** Edited town layer -> the edits its native scene must show. Set by edits.ts applyBuildingEdits. */
+const layerEdits = new WeakMap<UrbanLayer, NativeSceneEdits>();
+export function setNativeSceneEdits(layer: UrbanLayer, edits: NativeSceneEdits): void {
+  if (hasNativeSceneEdits(edits)) layerEdits.set(layer, edits);
+  else layerEdits.delete(layer);
+}
+export function nativeSceneEditsOf(layer: UrbanLayer | undefined): NativeSceneEdits | undefined {
+  return layer ? layerEdits.get(layer) : undefined;
+}
+
+/** Native models of protected houses, by `town|id`, as last generated: reinstated after a regeneration that lost them.
+ * Session memory only; a reopened project falls back to a stand-in volume from the protected footprint. */
+const protectedModels = new Map<string, PlacedBuilding>();
+const PROTECTED_MODELS_MAX = 4096;
+function rememberProtected(key: string, building: PlacedBuilding): void {
+  protectedModels.delete(key);
+  protectedModels.set(key, building);
+  if (protectedModels.size > PROTECTED_MODELS_MAX) protectedModels.delete(protectedModels.keys().next().value!);
+}
+
+// ------------------------------------------------------------------------------------------------ rigid geometry
+
+/** Keys whose values are opaque or not world-space geometry: kept as they are. */
+const OPAQUE_KEYS = new Set(['resolved', 'materials', 'diagnostics', 'programme_outcome']);
+const isPoint = (v: object): v is Vec2 => typeof (v as Vec2).x === 'number' && typeof (v as Vec2).y === 'number';
+
+/**
+ * The building moved as one rigid body: every world-space point (footprints, volumes, levels, roof meshes, features,
+ * foundations, ridges, entrance, origin) turns by `t.angle` about `pivot` then shifts by (dx, dy); face normals turn;
+ * heights stay. `id` renames it (a copy). The opaque retained plan (`resolved`) is kept as it is.
+ */
+export function transformPlacedBuilding(building: PlacedBuilding, t: BuildingTransform, pivot: Vec2, id?: string): PlacedBuilding {
+  const r = (t.angle * Math.PI) / 180,
+    c = Math.cos(r),
+    s = Math.sin(r);
+  const point = (x: number, y: number): [number, number] => {
+    const u = x - pivot.x,
+      v = y - pivot.y;
+    return [pivot.x + u * c - v * s + t.dx, pivot.y + u * s + v * c + t.dy];
+  };
+  const walk = (value: unknown, key?: string): unknown => {
+    if (value === null || typeof value !== 'object' || ArrayBuffer.isView(value)) return value;
+    if (Array.isArray(value)) {
+      if (key === 'normal' && value.length === 3 && value.every(n => typeof n === 'number')) return [value[0] * c - value[1] * s, value[0] * s + value[1] * c, value[2]];
+      return value.map(item => walk(item));
+    }
+    if (isPoint(value)) {
+      const [x, y] = point(value.x, value.y);
+      return { ...value, x, y };
+    }
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (OPAQUE_KEYS.has(k)) out[k] = v;
+      else if (k === 'orientation_deg' && typeof v === 'number') out[k] = v + t.angle;
+      else out[k] = walk(v, k);
+    }
+    return out;
+  };
+  const moved = walk(building) as PlacedBuilding;
+  if (id !== undefined) moved.id = id;
+  return moved;
+}
+
+/** The building without the footprint pieces whose centre lies in a removed ring; undefined when nothing is left. */
+export function withoutPieces(building: PlacedBuilding, rings: readonly Polygon[]): PlacedBuilding | undefined {
+  const removed = (outer: Vec2[] | undefined): boolean => {
+    if (!outer || outer.length < 3) return false;
+    const c = ringCentroid(outer);
+    return rings.some(ring => ring.length >= 3 && pointInRing(ring, c));
+  };
+  const footprint = building.footprint.filter(piece => !removed(piece.outer));
+  if (!footprint.length) return undefined;
+  if (footprint.length === building.footprint.length) return building;
+  return {
+    ...building,
+    footprint,
+    roof_footprint: building.roof_footprint.filter(piece => !removed(piece.outer)),
+    volumes: building.volumes.filter(volume => !removed(volume.footprint[0]?.outer)),
+  };
+}
+
+/** A plain volume standing on a 2D footprint, for an edited house whose native model is unknown or no longer fits. */
+export function standInPlacedBuilding(shown: UrbanBuilding, id: string, template?: PlacedBuilding): PlacedBuilding {
+  const ring = (r: Vec2[]) => r.map(p => ({ x: p.x, y: p.y }));
+  const footprint = [{ outer: ring(shown.poly), holes: (shown.courtyards ?? []).map(ring) }];
+  const centre = ringCentroid(shown.poly);
+  const programme = (template as (PlacedBuilding & { programme?: { role?: string; wealth?: number; landmark?: boolean } }) | undefined)?.programme;
+  const out: PlacedBuilding & { programme?: { role?: string; wealth?: number; landmark?: boolean } } = {
+    id,
+    parcel_id: template?.parcel_id ?? '',
+    function: template?.function ?? 'domestic',
+    culture: template?.culture ?? ({ culture: shown.arch ?? '', pack: '', mode: 'historical', borrowing: null } as unknown as PlacedBuilding['culture']),
+    recipe_id: 'silhouette',
+    variant_id: 'edited',
+    transform: { origin: centre, orientation_deg: ((shown.orientation ?? 0) * 180) / Math.PI },
+    ground_z_m: template?.ground_z_m ?? 0,
+    footprint,
+    roof_footprint: footprint,
+    courtyards: [],
+    circulation: [],
+    entrance: centre,
+    access_id: template?.access_id ?? '',
+    volumes: [],
+    useful_area_m2: 0,
+    domestic_units: 0,
+    structural_features: [],
+    simplification: 'recipe_volumes',
+    diagnostics: ['edited house: stand-in volume'],
+    ...(shown.height ? { cartographic: { height_m: shown.height, ridges: [], validation: 'plan_only' as const } } : {}),
+    resolved: null,
+  };
+  if (programme) out.programme = { role: programme.role, wealth: programme.wealth, landmark: programme.landmark };
+  return out;
+}
+
+const moveAll = (building: PlacedBuilding, moves: readonly NativeMove[] | undefined): PlacedBuilding => (moves ?? []).reduce((b, m) => transformPlacedBuilding(b, m.t, m.pivot), building);
+export const copyBuildingId = (sourceId: string, copyId: string): string => `${sourceId}~copy~${copyId}`;
+
+/** The native scene of town `town` with its building edits. Unchanged buildings are the scene's own objects. */
+export function applyNativeSceneEdits(scene: PlacementBatch, edits: NativeSceneEdits, town: string): PlacementBatch {
+  const byId = new Map(scene.buildings.map(b => [b.id, b]));
+  const reinstatedIds = new Set(edits.reinstated.map(r => r.nativeId).filter((id): id is string => !!id));
+  const template = scene.buildings.find(b => b.recipe_id !== 'silhouette') ?? scene.buildings[0];
+  const buildings: PlacedBuilding[] = [];
+  for (const b of scene.buildings) {
+    if (edits.protectedIds.has(b.id)) rememberProtected(`${town}|${b.id}`, b);
+    // A reinstated protected house replaces the regenerated building of the same id.
+    if (reinstatedIds.has(b.id)) continue;
+    const reshaped = edits.reshaped.get(b.id);
+    if (reshaped) {
+      buildings.push(standInPlacedBuilding(reshaped, b.id, b));
+      continue;
+    }
+    const gone = edits.removed.get(b.id);
+    const kept = gone ? withoutPieces(b, gone) : b;
+    if (kept) buildings.push(moveAll(kept, edits.moves.get(b.id)));
+  }
+  for (const r of edits.reinstated) {
+    const model = r.nativeId ? protectedModels.get(`${town}|${r.nativeId}`) : undefined;
+    // The remembered native model follows the later moves; a stand-in already stands where the 2D house is.
+    buildings.push(model ? moveAll(model, edits.moves.get(model.id)) : standInPlacedBuilding(r.shown, r.nativeId ?? r.key, (r.nativeId && byId.get(r.nativeId)) || template));
+  }
+  for (const copy of edits.copies) {
+    const source = copy.nativeId ? (byId.get(copy.nativeId) ?? protectedModels.get(`${town}|${copy.nativeId}`)) : undefined;
+    const id = copyBuildingId(copy.nativeId ?? 'house', copy.copyId);
+    buildings.push(source ? transformPlacedBuilding(source, copy.move.t, copy.move.pivot, id) : standInPlacedBuilding(copy.shown, id, template));
+  }
+  return { ...scene, buildings };
+}
+
+// ------------------------------------------------------------------------------------------------ display wiring
+
+const sceneMemo = new WeakMap<PlacementBatch, { edits: NativeSceneEdits; scene: PlacementBatch }>();
+const snapshotMemo = new WeakMap<RustTownSnapshot, { scene: PlacementBatch; snapshot: RustTownSnapshot }>();
+function townLayer(world: World, key: string): UrbanLayer | undefined {
+  const place = world.settlements?.find(s => s.key === key);
+  return key === 'main' || place?.main ? (world.urban ?? place?.urban) : place?.urban;
+}
+
+/**
+ * The native towns of `world` as the 3D volumes must draw them: each town scene with the building edits of its
+ * displayed layer. The same array when no town is edited; the same snapshot and scene objects for the same edits.
+ */
+export function editedNativeCities(world: World | undefined, cities: readonly RustTownSnapshot[], records: Readonly<Record<string, RustTownSnapshot>> | undefined): readonly RustTownSnapshot[] {
+  if (!world || !cities.length || !records) return cities;
+  let keyOfScene: Map<PlacementBatch, string> | undefined;
+  let changed = false;
+  const out = cities.map(city => {
+    const scene = city.scene;
+    if (!scene) return city;
+    keyOfScene ??= new Map(Object.entries(records).flatMap(([key, record]) => (record.scene ? [[record.scene, key] as const] : [])));
+    const key = keyOfScene.get(scene);
+    const edits = key !== undefined ? nativeSceneEditsOf(townLayer(world, key)) : undefined;
+    if (!edits) return city;
+    let memo = sceneMemo.get(scene);
+    if (memo?.edits !== edits) sceneMemo.set(scene, (memo = { edits, scene: applyNativeSceneEdits(scene, edits, key!) }));
+    let held = snapshotMemo.get(city);
+    if (held?.scene !== memo.scene) snapshotMemo.set(city, (held = { scene: memo.scene, snapshot: { ...city, scene: memo.scene } }));
+    changed = true;
+    return held.snapshot;
+  });
+  return changed ? out : cities;
+}
+
+/** Buildings present in one list of town scenes and not in the other (object identity): where the ground under the
+ * towns must be shaped again after a building edit. */
+export function changedSceneBuildings(before: readonly RustTownSnapshot[], after: readonly RustTownSnapshot[]): PlacedBuilding[] {
+  const set = (cities: readonly RustTownSnapshot[]) => new Set(cities.flatMap(city => city.scene?.buildings ?? []));
+  const a = set(before),
+    b = set(after);
+  const out: PlacedBuilding[] = [];
+  for (const x of a) if (!b.has(x)) out.push(x);
+  for (const x of b) if (!a.has(x)) out.push(x);
+  return out;
+}

@@ -6,13 +6,25 @@
 - Open a street’s exact position in the road editor from its map card. Finish drawing a street separately from applying the changes.
 - Draw a river by placing points or generate its course from a source. Reopen drawn rivers to adjust their points or remove them.
 - Undo and redo committed map edits from the editing toolbar.
-- Selection and editing share one inspector. Its parent links let you move from a building to its parcel, block, district or settlement.
+- Selection and editing share one inspector. Its parent links let you move from a building to its parcel, block, quarter or settlement. Browsing the map keeps the cities you selected for generation.
 - Change the architectural style of houses separately from the town plan, or choose to rebuild the selected area.
-- Map names remain selectable in both flat and tilted views, with the same visibility settings in either view.
-- Start interacting with the rebuilt map while some final display details are still loading.
-- Open a building in a larger viewer with an orbiting 3D view and a floor plan.
+- The Names panel keeps the selected label when switching between flat and tilted views. Set typography for individual labels or categories, and choose zoom ranges for name categories and population markers.
+- Local edits update the affected area. Pan the map and inspect objects while final display details load.
+- Open a floor plan and a fast 3D preview in the larger building viewer. Pause the orbit, load exterior detail on demand and retry the 3D view if it fails.
 - Search for places and buildings by name or type, then locate the result on the map or open its inspector.
+- Move, rotate, duplicate, delete or restore a house. Protect individual houses so they survive regeneration of the surrounding area.
+- Select parcels, blocks or quarters with a rectangle or lasso. Filter the selection by type, review the affected area and apply shared changes together.
+- Select houses by area and type to change their roofs or protect them together. The inspector shows mixed roof shapes and explains which houses are excluded from an edit.
+- Generate new houses on the existing street and parcel plan. Delete or restore selected areas and discard pending changes from the inspector.
+- Group adjacent quarters under a shared name and settings, keeping their individual boundaries and the streets between them. Choose whether their parcels and buildings keep their edits or inherit the group settings.
+- Name a new settlement before placing it and optionally connect it to the nearest road. When moving a settlement, choose whether to recalculate its road connections.
+- Grow a town in phases while keeping protected houses and local area edits. Compare the before and after figures and edit the town’s description and activities.
+- Place a building from the 3D viewer outside towns, previewing its footprint and entrance. Move it, turn it or show it in ruins after placement.
 - Review outline edits before applying them. Open the selected gate directly in the wall editor, add posterns, and check nearby streets and ditch crossings before rebuilding.
+- Check the road network for junctions, dead ends and missed connections. Review the crossings, tributaries, quays and places linked to water, then choose a bridge, ford or road end where supported.
+- Toggle diagnostic overlays for quarters, blocks, parcels, land use, terrain water and biomes. Inspect their outlines and preview local land-use and relief edits before applying them.
+- Crop or extend supported maps with a preview of affected objects. The retained relief is copied and the region is rebuilt around the new extent. The operation can be undone.
+- Autosave keeps the last committed map while an edit is in progress. Export and share dialogs explain what a full project, recipe, share code or visual export keeps.
 
 ## Alpha 0.3.18
 

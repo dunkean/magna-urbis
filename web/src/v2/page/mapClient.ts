@@ -8,10 +8,14 @@ import { StudioClient } from '../client';
 import { createSelectionOverlay } from '../selectionOverlay';
 import { mountMeasureTool } from '../measureTool';
 import { mountPinTool } from '../pinTool';
+import { mountZoneLayerTool } from '../zoneLayerTool';
+import type { ScreenProjection } from '../../render/world/camera';
+import type { World } from '../../gen/types';
 import { $ } from './dom';
 
 export function mountMapClient(state: PageState, actions: PageActions): void {
   state.canvas = $<HTMLCanvasElement>('#map-canvas');
+  const map = $('#map');
 
   // The scale label follows the view at most every SCALE_LABEL_MS, and only when its text changes: written in every
   // frame of a gesture, its attribute and text mutations made the page recompute styles and lay the label out per frame.
@@ -19,7 +23,10 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
 
   let scaleLabelText = '',
     scaleLabelAt = 0,
-    scaleLabelTimer: ReturnType<typeof setTimeout> | undefined;
+    scaleLabelTimer: ReturnType<typeof setTimeout> | undefined,
+    zones: ReturnType<typeof mountZoneLayerTool> | undefined,
+    lastProjection: ScreenProjection | undefined,
+    lastWorld: World | undefined;
 
   const writeScaleLabel = (): void => {
     scaleLabelTimer = undefined;
@@ -33,12 +40,19 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
 
   state.client = new StudioClient(
     state.canvas,
-    $('#map'),
+    map,
     $<HTMLCanvasElement>('#minimap'),
     actions.updateProgress,
     e => void actions.reportGenerationFailure(e.message),
     () => {
       state.selectionOutline?.refresh();
+      const projection = state.client.viewer.projection(), world = state.previewBase ? undefined : state.world;
+      if (projection !== lastProjection || world !== lastWorld) {
+        lastProjection = projection;
+        lastWorld = world;
+        zones?.refresh();
+        map.dispatchEvent(new Event('v2-map-view'));
+      }
       if (scaleLabelTimer !== undefined) return;
       const wait = SCALE_LABEL_MS - (performance.now() - scaleLabelAt);
       if (wait <= 0) writeScaleLabel();
@@ -59,6 +73,23 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     getMapSize: () => state.world?.mapSize,
     getSettings: () => state.settings,
     changed: () => actions.touchRecipe(),
+  });
+
+  // E27/E33: diagnostic layers and scoped local land-use / relief edits in the "Terrain and areas" editor section.
+  // Edits go through applyDirectMapEdit, so the edit history undoes them and a run in progress refuses them.
+  zones = mountZoneLayerTool({
+    map: $('#map'),
+    canvas: state.canvas,
+    host: () => document.querySelector<HTMLElement>('#edit-zones') ?? $('.view-strip'),
+    getView: () => state.client.viewer.getView(),
+    projection: () => state.client.viewer.projection(),
+    groundAt,
+    getWorld: () => (state.previewBase ? undefined : state.world),
+    busy: () => state.busy,
+    inspectSubdivision: (kind, p, key) => actions.inspectSubdivision(kind, p, key),
+    inspectEntity: p => actions.inspectEntity(p),
+    apply: next => actions.applyDirectMapEdit(next),
+    toast: (message, error) => actions.toast(message, error),
   });
 
   state.selectionOutline = createSelectionOverlay(

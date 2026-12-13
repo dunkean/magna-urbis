@@ -37,8 +37,7 @@ function mountTiltButton(state: PageState, actions: PageActions): void {
     tilted = !tilted;
     setText(button, tilted ? '2D' : '3D');
     button.setAttribute('aria-pressed', String(tilted));
-    // The editors work on the top view: they end when the camera tilts and are offered again when it is back. "Select
-    // on map" stays on (it picks in a tilted view too).
+    // Plan-only tools stop as the camera tilts. Map selection and the Names panel also work in the tilted view.
     if (tilted) window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: $<HTMLInputElement>('#inspect-mode').checked ? 'buildings' : '3d' }));
     state.editingTools.sync();
     state.contourEditor.sync();

@@ -42,8 +42,9 @@ export function editRegionalPopulation(settings: V2Settings, key: RegionalPopula
 }
 
 /** Drops every chosen count, population and density (and a manual list): the automatic list from the map
- * size, biome and culture applies again, with its floor. The culture-follow choice is kept. */
-export function followEnvironmentPopulation(settings: V2Settings): void {
+ * size, biome and culture applies again, with its floor. The culture-follow choice is kept, and so is the local
+ * population of the towns in `keep` (towns grown by growth phases, `townGrowth.ts`: the author's own work). */
+export function followEnvironmentPopulation(settings: V2Settings, keep?: ReadonlySet<string>): void {
   const region = (settings.region ??= {}),
     followCulture = region.demography?.followCulture;
   region.demography = followCulture === undefined ? {} : { followCulture };
@@ -52,7 +53,7 @@ export function followEnvironmentPopulation(settings: V2Settings): void {
     delete region.placement.list;
     region.placement.mode = 'auto';
   }
-  for (const local of Object.values(settings.local)) delete local.population;
+  for (const [key, local] of Object.entries(settings.local)) if (!keep?.has(key)) delete local.population;
 }
 
 /** No settlement at all: every class count and the regional population are 0. Adding a place afterwards

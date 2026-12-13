@@ -68,6 +68,19 @@ export function paintHeight(values: Float32Array, original: Float32Array, n: num
     values[i] = clamp(next, -12000, 12000);
   });
 }
+/** `paintHeight` that leaves locked cells (water, farm lots) at their value before the stroke. Returns the changed cells. */
+export function paintHeightMasked(values: Float32Array, original: Float32Array, n: number, u: number, v: number, brush: PaintBrush, tool: HeightBrush, locked: (i: number) => boolean, floor = -12000): number {
+  const before = new Map<number, number>();
+  visit(n, u, v, brush, i => before.set(i, values[i]));
+  paintHeight(values, original, n, u, v, brush, tool);
+  let changed = 0;
+  for (const [i, old] of before) {
+    if (locked(i)) values[i] = old;
+    else if (values[i] < floor && old >= floor) values[i] = floor;
+    if (values[i] !== old) changed++;
+  }
+  return changed;
+}
 export function paintZone(weights: Uint8Array, n: number, u: number, v: number, brush: PaintBrush, zone: number): void {
   visit(n, u, v, brush, (i, _x, _y, alpha) => {
     let total = 0;

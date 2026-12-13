@@ -212,7 +212,7 @@ export interface PageActions {
   inspectHardware(): Promise<void>;
   // mapEditing
   syncNameOrigins(): void;
-  redrawNames(): Promise<void>;
+  redrawNames(mode?: 'all' | 'labels'): Promise<void>;
   applyDirectMapEdit(next: World): Promise<void>;
   // settings
   syncUrbanBackend(): void;

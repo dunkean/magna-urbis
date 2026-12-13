@@ -6,6 +6,7 @@ import { payloadOptions } from './cityEmbedOptions';
 import { FMG_EXPORT_SCRIPT } from './externalCity/fmgExport';
 import { mountFmgMapDialog } from './fmg/fmgMapDialog';
 import type { V2Settings } from './contracts';
+import { exportRetentionNotice } from './exportOptions';
 import { insertHTML, setText, registerMessages, translate } from './i18n';
 
 interface CityCodeBindings {
@@ -84,10 +85,12 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
       <p class="warning" id="city-code-error" role="alert"></p>
       <div class="dialog-actions"><button id="city-code-load" class="primary" type="button">${text.load}</button></div>
     </dialog>
-    <dialog id="city-code-copy-dialog" aria-labelledby="city-code-copy-title">
+    <dialog id="city-code-copy-dialog" aria-labelledby="city-code-copy-title" aria-describedby="city-code-copy-scope">
       <div class="dialog-head"><h2 id="city-code-copy-title">${text.copyCode}</h2><button id="city-code-copy-close" type="button" aria-label="${text.close}">×</button></div>
-      <p id="city-code-copy-hint" class="hint">${text.clipboard}</p>
-      <textarea id="city-code-copy-value" aria-labelledby="city-code-copy-title" aria-describedby="city-code-copy-hint" readonly rows="3" spellcheck="false"></textarea>
+      <p id="city-code-copy-scope" class="warning">${exportRetentionNotice('share')}</p>
+      <textarea id="city-code-copy-value" aria-labelledby="city-code-copy-title" readonly rows="3" spellcheck="false"></textarea>
+      <p id="city-code-copy-status" class="hint" role="status"></p>
+      <div class="dialog-actions"><button id="city-code-copy-confirm" type="button" class="primary">${text.copyCode}</button></div>
     </dialog>`,
   );
   insertHTML(find('project-file'), 'beforebegin', `<button id="city-code-import" type="button" aria-haspopup="dialog" aria-controls="city-code-dialog">${text.open}</button>`);
@@ -173,20 +176,32 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
   window.addEventListener('v2-recipe-change', refreshChip);
   const copyDialog = find<HTMLDialogElement>('city-code-copy-dialog');
   const copyInput = find<HTMLTextAreaElement>('city-code-copy-value');
+  const copyStatus = find('city-code-copy-status');
+  const copyButton = find<HTMLButtonElement>('city-code-copy-confirm');
   find('city-code-copy-close').onclick = () => copyDialog.close();
-  const copyChip = async (value: string) => {
+  copyButton.onclick = async () => {
     try {
-      await navigator.clipboard.writeText(value);
+      await navigator.clipboard.writeText(copyInput.value);
+      copyDialog.close();
       bindings.toast?.(text.copied);
     } catch {
-      copyInput.value = value;
-      copyDialog.showModal();
+      setText(copyStatus, text.clipboard);
       copyInput.focus();
       copyInput.select();
     }
   };
-  find('city-code-chip-copy').onclick = () => void copyChip(shown);
-  find('city-code-chip-debug').onclick = () => void copyChip(cityDebugText(bindings.getSettings(), BUILD, bindings.blockAddress));
+  const openCopy = (value: string, label: string) => {
+    if (bindings.busy() || !value) return;
+    setText(find('city-code-copy-title'), label);
+    setText(copyButton, label);
+    setText(copyStatus, '');
+    copyInput.value = value;
+    copyDialog.showModal();
+  };
+  find('city-code-chip-copy').onclick = () => openCopy(shown, text.copyCode);
+  find('city-code-chip-debug').onclick = () => {
+    if (!bindings.busy() && shown) openCopy(cityDebugText(bindings.getSettings(), BUILD, bindings.blockAddress), text.copyDebug);
+  };
   return {
     async restoreFromLocation() {
       const link = new URLSearchParams(location.hash.slice(1));

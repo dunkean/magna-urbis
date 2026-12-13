@@ -107,6 +107,26 @@ export function insertRoadWaypoint(geometry: RoadGeometry, point: Vec2): { contr
   controls.splice(index, 0, { ...hit.point });
   return { controls, index };
 }
+/** Curve edit: a new waypoint at the middle of the span between controls `span` and `span + 1`, pushed `offset` metres
+ * sideways (positive to the left of travel). The router then bends the road through it; both ends stay attached. */
+export function bendRoadSpan(geometry: RoadGeometry, span: number, offset: number, mapSize: number): { controls: Polyline; index: number } {
+  if (!(span >= 0 && span < geometry.controls.length - 1)) throw new Error('Choose a segment of the selected road.');
+  const arcs = roadArcs(geometry.path),
+    from = arcs[geometry.controlIndices[span]],
+    to = arcs[geometry.controlIndices[span + 1]];
+  if (to - from < 1e-3) throw new Error('Choose a segment of the selected road.');
+  const around = sliceRoadPath(geometry.path, (from + to) / 2 - 0.5, (from + to) / 2 + 0.5),
+    a = around[0],
+    b = around.at(-1)!,
+    dx = b.x - a.x,
+    dy = b.y - a.y,
+    len = Math.hypot(dx, dy) || 1;
+  const middle = sliceRoadPath(geometry.path, (from + to) / 2, (from + to) / 2)[0],
+    point = clampRoadPoint({ x: middle.x - (dy / len) * offset, y: middle.y + (dx / len) * offset }, mapSize),
+    controls = geometry.controls.map(p => ({ ...p }));
+  controls.splice(span + 1, 0, point);
+  return { controls, index: span + 1 };
+}
 export function roadCutPieces(geometry: RoadGeometry, control: number, gap: number): [RoadGeometry, RoadGeometry] {
   if (control <= 0 || control >= geometry.controls.length - 1) throw new Error('Choose an interior control point to cut the road.');
   const arcs = roadArcs(geometry.path),

@@ -263,6 +263,7 @@ export function mountEditingTools(api: {
   window.addEventListener('v2-edit-mode', event => {
     const token = (event as CustomEvent<string>).detail;
     if (stickySelection(token, inspect.checked)) return;
+    if (token === '3d' && mode === 'labels') return;
     // Keep the category open when the view changes. The view status supplies the next action.
     if (token === '3d' && (mode.startsWith('network:') || mode === 'paths')) show('paths');
     else show(['busy', 'family', '3d'].includes(token) ? 'navigate' : token);

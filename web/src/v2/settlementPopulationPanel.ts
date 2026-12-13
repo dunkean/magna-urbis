@@ -49,7 +49,17 @@ registerMessages({ 'No settlements': { en: 'None', fr: 'Aucun' } });
 
 const CLASS_TITLES = ['Cities', 'Towns', 'Villages', 'Hamlets', 'Farmsteads'];
 
-export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSettings(): V2Settings; getWorld(): World | undefined; changed(): void; syncForms(): void }) {
+export function mountSettlementPopulationPanel(
+  host: HTMLElement,
+  api: {
+    getSettings(): V2Settings;
+    getWorld(): World | undefined;
+    changed(): void;
+    syncForms(): void;
+    /** Towns grown by growth phases (`townGrowth.ts` grownTowns): "Follow the environment" keeps their population. */
+    grownTowns?(): ReadonlySet<string>;
+  },
+) {
   const root = document.createElement('section');
   root.className = 'regional-population';
   host.append(root);
@@ -177,7 +187,7 @@ export function mountSettlementPopulationPanel(host: HTMLElement, api: { getSett
   };
   const clearAll = listAction('No settlements', 'Remove every settlement: all place counts and the region population become 0.', clearRegionalPopulation);
   clearAll.dataset.regionalList = 'none';
-  const resetAll = listAction('Follow the environment', 'Clear the chosen counts, population and density: the places follow the map size, biome and culture again.', followEnvironmentPopulation);
+  const resetAll = listAction('Follow the environment', 'Clear the chosen counts, population and density: the places follow the map size, biome and culture again.', s => followEnvironmentPopulation(s, api.grownTowns?.()));
   resetAll.dataset.regionalList = 'environment';
   // The sites stage's reroll: the next placement seed (and the default city seeds drawn with it); the generation reads it.
   const reroll = listAction('Reroll the places', 'Draw the places again with the next seed: same counts and population rules, new sizes and sites.', s => {

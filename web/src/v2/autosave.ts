@@ -4,7 +4,7 @@
 import type { World } from '../gen/types';
 import type { V2Settings } from './contracts';
 import { V2_ENGINE_VERSION } from './cache';
-import { validateSettings, validateModifications, validateWorld } from './project';
+import { validateSettings, validateModifications, restoreProjectWorld } from './project';
 import { insertHTML, registerMessages, translate } from './i18n';
 
 const KEY = 'magna-urbis.v2.autosave';
@@ -83,21 +83,28 @@ let storedWorld: WeakRef<World> | undefined;
 let worldStamp: number | undefined;
 let worldAt = 0;
 
-/** Send a changed map to IndexedDB under a new stamp. The recipe entry names the stamp: a map write that never lands
- * leaves a stamp the stored map does not carry, and the resume then rebuilds from the recipe. */
-function storeWorld(world: World | undefined, now: boolean): void {
-  if (world ? storedWorld?.deref() === world : worldStamp === undefined) return;
+/** Send a changed map to IndexedDB under a new stamp. When the map write is deferred, defer the recipe entry too
+ * so a reload cannot pair its edits and seeds with the previous map. */
+function storeWorld(world: World | undefined, now: boolean): boolean {
+  if (world ? storedWorld?.deref() === world : worldStamp === undefined) return true;
   const wait = worldAt + WORLD_INTERVAL_MS - Date.now();
   if (world && !now && wait > 0) {
     clearTimeout(timer);
     timer = setTimeout(write, wait);
-    return;
+    return false;
   }
   storedWorld = world && new WeakRef(world);
   worldAt = Date.now();
   worldStamp = world ? Math.max(worldAt, (worldStamp ?? 0) + 1) : undefined;
-  if (world) void idbPut({ tag: TAG, stamp: worldStamp, world }, WORLD_KEY);
-  else void idbDelete(WORLD_KEY);
+  if (world) {
+    const stamp = worldStamp;
+    void idbPut({ tag: TAG, stamp, world }, WORLD_KEY).then(result => {
+      if (result !== undefined || worldStamp !== stamp) return;
+      storedWorld = undefined;
+      worldAt = 0;
+    });
+  } else void idbDelete(WORLD_KEY);
+  return true;
 }
 
 /** The committed project parts an edit in progress protects (see `holdAutosave`), outermost hold first. */
@@ -144,7 +151,7 @@ function write(now = false): void {
       void idbDelete();
       return;
     }
-    storeWorld(recipe.world, now);
+    if (!storeWorld(recipe.world, now)) return;
     const entry = { tag: TAG, settings: recipe.settings, mods: recipe.mods, world: worldStamp, view: recipe.view, ui: recipe.ui, savedAt: Date.now() };
     // Imported rasters can exceed the localStorage quota by hundreds of megabytes: store the structured entry directly,
     // without allocating a large JSON string first. A recipe over the quota (a large sculpt layer) goes there too.
@@ -181,15 +188,15 @@ async function takeWorld(stamp: unknown): Promise<World | undefined> {
   const stored = await idbGet<{ tag?: unknown; stamp?: unknown; world?: unknown }>(WORLD_KEY);
   if (stored?.tag !== TAG || stored.stamp !== stamp) return undefined;
   try {
-    validateWorld(stored.world);
+    const world = restoreProjectWorld(stored.world);
+    // Until the restored map is replaced, saves keep naming the stored one instead of cloning it again.
+    storedWorld = new WeakRef(world);
+    worldStamp = stamp;
+    return world;
   } catch (e) {
     console.info('Autosaved map discarded:', e instanceof Error ? e.message : e);
     return undefined;
   }
-  // Until the restored map is replaced, saves keep naming the stored one instead of cloning it again.
-  storedWorld = new WeakRef(stored.world);
-  worldStamp = stamp;
-  return stored.world;
 }
 /** Keep a valid recipe throughout restoration: reloads during a slow/failed run must not erase settings. */
 export async function takeAutosave(): Promise<SavedRecipe | undefined> {

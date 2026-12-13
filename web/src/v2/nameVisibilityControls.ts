@@ -3,7 +3,7 @@ import { currentComposition, writeAppearanceControl } from './renderControls';
 import { NAME_LEVELS, TEXT_AMOUNTS, nameLevelValue, type NameLevel, type TextGroup } from '../render/textLayer';
 import { registerMessages, setText, translate, onLanguageChange } from './i18n';
 
-const titles: Record<NameLevel, [string, string]> = {
+export const NAME_CATEGORY_TITLES: Record<NameLevel, [string, string]> = {
   places: ['Cities and localities', 'Villes et lieux-dits'],
   rivers: ['River names', 'Fleuves et rivières'],
   water: ['Seas, lakes and coves', 'Mers, lacs et anses'],
@@ -24,7 +24,7 @@ const copies = {
   'Choose individual names…': 'Choisir les noms individuellement…',
   'House names appear when selected. Enable a category or choose individual names to show more.': 'Les noms de maisons apparaissent à la sélection. Activez une catégorie ou choisissez les noms individuellement pour en voir davantage.',
 };
-registerMessages(Object.fromEntries([...Object.entries(copies), ...Object.values(titles)].map(([en, fr]) => [en, { en, fr }])));
+registerMessages(Object.fromEntries([...Object.entries(copies), ...Object.values(NAME_CATEGORY_TITLES)].map(([en, fr]) => [en, { en, fr }])));
 
 /** Prominent display controls; the recipe remains the shared 2D/3D/export source. */
 export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettings(): V2Settings; onChange(): void }) {
@@ -60,7 +60,7 @@ export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettin
       text = document.createElement('span');
     input.type = 'checkbox';
     input.dataset.nameCategory = key;
-    setText(text, titles[key][0]);
+    setText(text, NAME_CATEGORY_TITLES[key][0]);
     label.append(input, text);
     choices.append(label);
     inputs.set(key, input);

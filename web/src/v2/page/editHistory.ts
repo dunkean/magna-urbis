@@ -92,7 +92,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
   const notify = () => listeners.forEach(listener => listener());
 
   /** The committed map: a stage preview shows another map over it. */
-  const committedWorld = () => state.previewBase?.world ?? state.world;
+  const committedWorld = () => (state.previewBase ?? state).world;
   const committedPristine = () => state.previewBase?.pristine ?? (state.previewBase ? state.previewBase.world : state.pristine);
 
   function snapshot(): ProjectSnapshot {
@@ -315,7 +315,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
   const applyDirectMapEdit = actions.applyDirectMapEdit;
   actions.applyDirectMapEdit = next => transaction('Map edit', () => applyDirectMapEdit(next), { hold: true, rollback: true });
   const redrawNames = actions.redrawNames;
-  actions.redrawNames = () => (state.busy ? redrawNames() : transaction('Names', () => redrawNames(), { hold: true, coalesce: 'names' }));
+  actions.redrawNames = mode => (state.busy ? redrawNames(mode) : transaction('Names', () => redrawNames(mode), { hold: true, coalesce: 'names' }));
   const loadProject = actions.loadProject;
   actions.loadProject = async project => {
     cancelAbsorb();

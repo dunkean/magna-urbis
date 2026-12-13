@@ -16,6 +16,7 @@ import { compatibleBuildingTypes, floorsForHeight, polygonArea } from '../urbanE
 import { massingRoofs, siteQuarter, siteBlock } from '../../../../rust/bridge/urbanHouseEdits';
 import { buildingAt, townUrban, buildingSignature, validateBuildingPatch, isBuildingEdit, sameSourceBuilding, type BuildingEdit } from '../edits';
 import { commitHouseEdit, confirmParcelScope, houseEditTarget, mountHouseEditTools, parcelEditScope } from './houseEditTools';
+import { mountHouseGroupTools } from './houseGroupTools';
 import { mountUrbanControls, writeUrbanControl, type UrbanControlScope } from '../urbanControls';
 import { resetSubdivisionChildren } from '../subdivisionEdits';
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
@@ -309,6 +310,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
       };
     }
     mountHouseEditTools($('#building-inspector'), state, actions, hit);
+    mountHouseGroupTools($('#building-inspector'), state, actions, hit);
     organizeInspector($('#building-inspector'));
     insertHTML($('#building-inspector'), 'afterbegin', '<button id="back-to-city" class="quiet small">← ' + 'Back to city' + '</button>');
     $('#back-to-city').onclick = () => actions.showInspector(hit.settlement);

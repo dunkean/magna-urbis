@@ -29,7 +29,7 @@ function prune(settings: V2Settings, id: string): void {
   const map = settings.naming?.labels;
   const edit = map?.[id];
   if (!map || !edit) return;
-  if (!edit.text && !edit.anchor && !edit.style && edit.hidden === undefined) delete map[id];
+  if (!edit.text && !edit.anchor && !edit.style && !edit.description && !edit.activity && edit.hidden === undefined) delete map[id];
 }
 const clean = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, TOPONYM_MAX_LENGTH);
 

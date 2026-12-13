@@ -28,6 +28,7 @@ import { placeTypeLabel, populationFormat } from './places';
 import { appendRemoveCustomSettlement } from './settlementAdd';
 import { editWall, editRemovedWalls } from './wallEditor';
 import { mountSelectionParents } from './selectionParents';
+import { mountTownGrowthPanel } from './townGrowthPanel';
 
 export function createTownInspector(state: PageState, actions: PageActions) {
   /** A regeneration of this town: its modifications go, except protected houses and all their edits. */
@@ -369,6 +370,11 @@ export function createTownInspector(state: PageState, actions: PageActions) {
       void actions.generate('town', key);
     };
     appendRemoveCustomSettlement(state, actions, rebuildActions, key);
+    // Growth phase and description/activities (E35): after the ordinary settings, which rebuild instead of growing.
+    const growthHost = document.createElement('div');
+    growthHost.id = 'local-town-growth';
+    $('#building-inspector').before(growthHost);
+    state.inspectorForms.push(mountTownGrowthPanel(growthHost, state, actions, key));
     organizeInspector($('#inspector'));
     actions.appendLocalFacts($('#inspector'), key);
     // The camera goes to the place's published centre: its built core when the town stands beside its placed centre.

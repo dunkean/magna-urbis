@@ -2,7 +2,7 @@
 import { mapDrawing } from './style';
 import type { NameKind } from '../gen/names/types';
 import type { MapLabel, PlacedMapLabel } from './mapLabels';
-import { fontString, kindStyles, type KindStyle } from './labelStyles';
+import { applyLabelTypography, fontString, kindStyles, type KindStyle, type LabelTypography } from './labelStyles';
 import type { Palette } from './styles';
 import type { CityScene } from './city/model/contract';
 import { authoredProper } from '../gen/names/roots';
@@ -15,6 +15,7 @@ export const TEXT_GROUPS = ['places', 'water', 'nature', 'countryside', 'city', 
 export type TextGroup = (typeof TEXT_GROUPS)[number];
 export const NAME_LEVELS = ['places', 'rivers', 'water', 'nature', 'districts', 'streets', 'buildings', 'landmarks', 'pins'] as const;
 export type NameLevel = (typeof NAME_LEVELS)[number];
+export type CategoryTypography = Partial<Record<NameLevel, LabelTypography>>;
 const levelDefaults: Record<NameLevel, number> = { places: 70, rivers: 55, water: 70, nature: 55, districts: 0, streets: 30, buildings: 0, landmarks: 1, pins: 0 };
 const quietLimits: Partial<Record<NameLevel, number>> = { places: 10, rivers: 8, water: 6, nature: 8, streets: 3, landmarks: 1 };
 export const TEXT_AMOUNTS = ['few', 'normal', 'many', 'all'] as const;
@@ -62,7 +63,8 @@ export function defaultText(overrides: Partial<TextSettings> = {}): TextSettings
   return { visible: true, groups: { places: true, water: true, nature: true, countryside: true, city: true, landmarks: true, pins: true }, look: 'inherit', size: 1, density: 'normal', halo: 'inherit', levels: { ...levelDefaults }, ...overrides };
 }
 export const DEFAULT_TEXT = defaultText();
-function nameLevel(kind: string): NameLevel {
+export function nameLevel(kind: string): NameLevel {
+  if (kind === 'population') return 'places';
   if (['town', 'village', 'farm'].includes(kind)) return 'places';
   if (kind === 'river') return 'rivers';
   if (['lake', 'sea', 'cove'].includes(kind)) return 'water';
@@ -70,7 +72,7 @@ function nameLevel(kind: string): NameLevel {
   if (['district', 'quarter'].includes(kind)) return 'districts';
   if (['street', 'road', 'bridge'].includes(kind)) return 'streets';
   if (kind === 'building') return 'buildings';
-  if (kind === 'site' || kind.startsWith('rpg:')) return 'pins';
+  if (kind === 'site' || kind === 'free' || kind.startsWith('rpg:')) return 'pins';
   return 'landmarks';
 }
 export function nameLevelValue(text: Readonly<TextSettings>, category: NameLevel): number {
@@ -132,6 +134,7 @@ function labelExtent(l: MapLabel): number {
   return l.path?.reduce((n, p, i, ps) => n + (i ? Math.hypot(p.x - ps[i - 1].x, p.y - ps[i - 1].y) : 0), 0) ?? l.span ?? 0;
 }
 function textGroup(kind: string): TextGroup {
+  if (kind === 'population') return 'places';
   return TEXT_SOURCE_GROUP[kind.startsWith('rpg:') ? 'rpg' : (kind as keyof typeof TEXT_SOURCE_GROUP)] ?? 'landmarks';
 }
 export function textFamily(text: Readonly<TextSettings>, pal: Palette): string {
@@ -155,22 +158,22 @@ export function textStyle(st: KindStyle, text: Readonly<TextSettings>, pal: Pale
     maxScale: st.maxScale / density,
   };
 }
-export function styleTextLabels(labels: MapLabel[], text: Readonly<TextSettings>, pal: Palette): MapLabel[] {
+export function styleTextLabels(labels: MapLabel[], text: Readonly<TextSettings>, pal: Palette, categoryTypography?: CategoryTypography): MapLabel[] {
   if (!text.visible) return [];
   // Author labels are explicit choices: group toggles and importance levels never hide them.
   return selectNameLevels(
     labels.filter(l => l.author || text.groups[textGroup(l.kind)]),
     text,
-  ).map(l => ({ ...l, st: textStyle(l.st, text, pal) }));
+  ).map(l => ({ ...l, st: applyLabelTypography(textStyle(l.st, text, pal), categoryTypography?.[nameLevel(l.category ?? l.kind)], l.typography) }));
 }
 export function textPlacement(text: Readonly<TextSettings>): { maxLabels: number; pad: number } {
   return { maxLabels: text.density === 'low' ? 100 : text.density === 'high' ? 480 : 320, pad: text.density === 'low' ? 6 : text.density === 'high' ? 1.5 : 2.5 };
 }
 const cityCache = new WeakMap<CityScene, { key: string; labels: MapLabel[] }>();
-export function cityTextLabels(scene: CityScene, text: Readonly<TextSettings>, pal: Palette, world?: { names?: import('../gen/names/types').NamesLayer }): MapLabel[] {
+export function cityTextLabels(scene: CityScene, text: Readonly<TextSettings>, pal: Palette, world?: Pick<import('./mapLabels').MapLabelWorld, 'names' | 'mapAnnotations'>): MapLabel[] {
   if (world?.names?.nativeManaged) return [];
   const presentation = world?.names?.presentation ?? { mode: 'localized' as const, language: 'en' as const };
-  const key = JSON.stringify([text, pal.name, pal.ink, pal.lab, presentation]);
+  const key = JSON.stringify([text, pal.name, pal.ink, pal.lab, presentation, world?.mapAnnotations?.typography]);
   const old = cityCache.get(scene);
   if (old?.key === key) return old.labels;
   const styles = kindStyles(pal.name, pal),
@@ -206,7 +209,7 @@ export function cityTextLabels(scene: CityScene, text: Readonly<TextSettings>, p
       st: { ...styles.church, symbol: undefined, minScale: 0.3, maxScale: Infinity },
     });
   }
-  const result = styleTextLabels(labels, text, pal);
+  const result = styleTextLabels(labels, text, pal, world?.mapAnnotations?.typography);
   cityCache.set(scene, { key, labels: result });
   return result;
 }

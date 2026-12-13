@@ -11,6 +11,42 @@ export const FONT_STACKS: Record<MapStyle, string> = Object.fromEntries((Object.
 type LabelShape = 'point' | 'area' | 'path';
 export type Symbol = 'dot' | 'ring' | 'cross' | 'tri' | 'square';
 
+export const LABEL_FONTS = {
+  georgia: "Georgia, 'Times New Roman', serif",
+  times: "'Times New Roman', Georgia, serif",
+  arial: 'Arial, sans-serif',
+  verdana: 'Verdana, Arial, sans-serif',
+  monospace: "'Courier New', monospace",
+} as const;
+export interface LabelTypography {
+  family?: keyof typeof LABEL_FONTS;
+  color?: string;
+  size?: number;
+  bold?: boolean;
+  italic?: boolean;
+  caps?: KindStyle['caps'];
+}
+
+export function isLabelTypography(value: unknown): value is LabelTypography {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const { family, color, size, bold, italic, caps } = value as Record<string, unknown>;
+  return (family === undefined || (typeof family === 'string' && Object.hasOwn(LABEL_FONTS, family)))
+    && (color === undefined || (typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)))
+    && (size === undefined || (typeof size === 'number' && size >= 0.25 && size <= 4))
+    && (bold === undefined || typeof bold === 'boolean') && (italic === undefined || typeof italic === 'boolean')
+    && (caps === undefined || caps === 'none' || caps === 'upper' || caps === 'small');
+}
+
+export function applyLabelTypography(st: KindStyle, category?: LabelTypography, individual?: LabelTypography): KindStyle {
+  if (!category && !individual) return st;
+  const { family, color, size = 1, bold, italic, caps } = { ...category, ...individual };
+  return {
+    ...st, family: family ? LABEL_FONTS[family] : st.family, color: color ?? st.color,
+    bold: bold ?? st.bold, italic: italic ?? st.italic, caps: caps ?? st.caps,
+    sizeM: st.sizeM * size, minPx: st.minPx * size, maxPx: st.maxPx * size,
+  };
+}
+
 export interface KindStyle {
   family?: string;
   halo?: string;

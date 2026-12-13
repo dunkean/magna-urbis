@@ -43,7 +43,19 @@ const hash = (value: unknown) => {
 export const urbanStreetId = (layout: string, street: Street) => `${layout}:${hash([street.path, street.role, street.rank])}`;
 const width = (s: Street) => s.widths.reduce((a, b) => a + b, 0) / Math.max(1, s.widths.length) || 3;
 const kind = (s: Street): Road['kind'] => (['track', 'trail', 'stairs', 'lane'].includes(s.role) || width(s) < 3 ? 'track' : s.rank <= 1 ? 'major' : 'minor');
-const cls = (r: Road) => r.editorClass ?? (r.kind === 'major' ? ('main' as const) : r.kind === 'minor' ? ('local' as const) : ('track' as const));
+const TRACK_ROLES = ['track', 'trail', 'stairs', 'lane'];
+/** Street role and rank after a class edit: the road's kind wins over the generated street when they disagree, so a
+ * street promoted to a main road (or demoted to a lane) keeps its new class through save, replay and rebuild. */
+export function urbanStreetRoleRank(r: Pick<Road, 'kind' | 'width'> & { urban: { role: string; rank: number } }): { role: string; rank: number } {
+  const { role, rank } = r.urban,
+    trackRole = TRACK_ROLES.includes(role);
+  const current: Road['kind'] = trackRole || (r.width < 3 && r.kind === 'track') ? 'track' : rank <= 1 ? 'major' : 'minor';
+  if (current === r.kind) return { role, rank };
+  if (r.kind === 'major') return { role: trackRole ? 'street' : role, rank: 1 };
+  if (r.kind === 'minor') return { role: trackRole ? 'street' : role, rank: Math.max(2, rank) };
+  return { role: 'lane', rank: Math.max(3, rank) };
+}
+const cls = (r: Road) => r.editorClass ??(r.kind === 'major' ? ('main' as const) : r.kind === 'minor' ? ('local' as const) : ('track' as const));
 /** A drawn road entirely inside one settlement belongs to that town's editable street layer. */
 export function adoptUrbanRoad(world: World, index: number): World {
   const r = world.roads?.[index];
@@ -417,7 +429,7 @@ export function syncUrbanRoadEdits(next: World, before: World): World {
       const parts: UrbanRoadPart[] = (groups.get(`${city.key}/${id}`) ?? [])
         .sort((a, b) => a.urban!.part.localeCompare(b.urban!.part))
         .map(r => ({
-          street: { path: r.path, widths: r.path.map(() => r.width), role: r.urban!.role, rank: r.urban!.rank },
+          street: { path: r.path, widths: r.path.map(() => r.width), ...urbanStreetRoleRank(r as Road & { urban: NonNullable<Road['urban']> }) },
           part: r.urban!.part,
           editorId: r.editorId,
           ...(r.controls ? { controls: r.controls, controlIndices: r.controlIndices } : {}),

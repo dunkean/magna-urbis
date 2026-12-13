@@ -1,4 +1,6 @@
 import { writeFile, mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { renameMap } from '../src/v2/mapNaming';
 import { defaultSettings } from '../src/v2/settings';
 import { serializeProject } from '../src/v2/project';
 import type { World } from '../src/gen/types';
@@ -7,6 +9,7 @@ const settings = defaultSettings();
 settings.extent = 1000;
 settings.runtime = { backend: 'rust', compute: 'cpu', source: 'procedural' };
 settings.appearance = { style: 'parchment' };
+settings.naming = { title: 'Editor fixture' };
 const grid = (value: number) => ({ w: 20, h: 20, cell: 50, data: new Float32Array(400).fill(value) });
 const world: World = {
   seed: settings.options.seed,
@@ -65,23 +68,8 @@ const world: World = {
       width: 6,
     },
   ],
-  names: {
-    family: 'english',
-    town: 'Editor fixture',
-    entries: [
-      {
-        id: 'river:1',
-        text: 'Main river',
-        kind: 'river',
-        rank: 0,
-        anchor: { x: 500, y: 550 },
-        path: [
-          { x: 500, y: 200 },
-          { x: 500, y: 900 },
-        ],
-      },
-    ],
-  },
 };
-await mkdir('out/v2-editing', { recursive: true });
-await writeFile('out/v2-editing/fixture.json', serializeProject(settings, world));
+const destination = process.argv[2] ?? 'out/v2-editing/fixture.json';
+// Store the current naming bank and the stable keys on rivers and roads before project import.
+await mkdir(dirname(destination), { recursive: true });
+await writeFile(destination, serializeProject(settings, renameMap(world, settings, 'en')));

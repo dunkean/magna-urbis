@@ -26,6 +26,7 @@ function products() {
   const city = world.debug.v2RustCities[town.key];
   const layout = city.layouts[0];
   const partition = city.partitions[0];
+  const programme = city.programmePartitions?.[0]?.programme ?? partition.programme;
   const urban = town.urban ?? world.urban;
   return {
     stage: city.stage,
@@ -35,10 +36,12 @@ function products() {
     roads: world.roads?.map(({ path, width, kind }) => ({ path, width, kind })),
     quarters: layout.quarters.map(quarter => quarter.shape),
     blocks: layout.blocks.map(({ shape, quarter, kind }) => ({ shape, quarter, kind })),
-    parcels: Object.fromEntries(partition.parcels.map(({ id, shape, block, use }) => [id, { shape, block, use }])),
-    allocation: Object.fromEntries((partition.programme?.allocations ?? []).map(({ parcelId, function: fn, role }) => [parcelId, { fn, role }])),
+    parcels: Object.fromEntries(partition.parcels.map(({ id, shape, block, use, family }) => [id, { shape, block, use, family }])),
+    allocation: Object.fromEntries((programme?.allocations ?? []).map(({ parcelId, function: fn, role }) => [parcelId, { fn, role }])),
     buildings: Object.fromEntries((city.scene?.buildings ?? []).map(building => [building.id, {
       parcel: building.parcel_id,
+      function: building.function,
+      role: building.programme?.role,
       culture: building.culture.culture,
       footprint: building.footprint,
       entrance: building.entrance,
@@ -65,19 +68,24 @@ function targets() {
     }
     return contained;
   };
+  const average = ring => ring.reduce((sum, p) => ({ x: sum.x + p.x / ring.length, y: sum.y + p.y / ring.length }), { x: 0, y: 0 });
+  const inShape = (shape, point) => shape && inside(shape.outer, point) && !shape.holes.some(hole => inside(hole, point));
   const centre = (outer, holes = []) => {
-    const mean = outer.reduce((sum, p) => ({ x: sum.x + p.x / outer.length, y: sum.y + p.y / outer.length }), { x: 0, y: 0 });
+    const mean = average(outer);
     const candidates = [mean, ...outer.map((p, index) => {
       const q = outer[(index + 1) % outer.length];
       return { x: 0.4 * (p.x + q.x) + 0.2 * mean.x, y: 0.4 * (p.y + q.y) + 0.2 * mean.y };
     })];
-    return candidates.find(p => inside(outer, p) && !holes.some(hole => inside(hole, p)));
+    return candidates.find(p => inShape({ outer, holes }, p));
   };
   const houses = (main.urban ?? current.urban).buildings.flatMap(building => {
     const lot = parcels.get(building.nativeParcelId);
     const block = lot && layout.blocks[lot.block];
     const point = centre(building.poly, building.courtyards);
     if (!point || !block || !building.nativeRequestId || !building.kind.includes('domestic')) return [];
+    // The inspector resolves parents at the mean of the selected building ring.
+    const anchor = average(building.poly);
+    if (![lot.shape, block.shape, layout.quarters[block.quarter]?.shape].every(shape => inShape(shape, anchor))) return [];
     return [{ request: building.nativeRequestId, point, block: lot.block, quarter: block.quarter }];
   });
   for (const [level, areas] of [['quarter', layout.quarters], ['block', layout.blocks]]) {
@@ -85,7 +93,7 @@ function targets() {
       if (!houses.some(other => other[level] !== item[level])) continue;
       const area = areas[item[level]];
       const point = area && centre(area.shape.outer, area.shape.holes);
-      if (point) return { house: item, area: { level, index: item[level], point } };
+      if (point) return { town: main.key, house: item, area: { level, index: item[level], point } };
     }
   }
 }
@@ -97,8 +105,42 @@ async function pick(page, level, point) {
   await page.evaluate(({ x, y }) => window.__v2Test.setView({ cx: x, cy: y, scale: 2, pitch: 0, yaw: 0 }), point);
   await settleV2(page);
   const box = await page.locator('#map').boundingBox();
+  assert(box, 'The map has a visible area');
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  if (level === 'any') {
+    const sheet = page.locator('#entity-sheet');
+    await sheet.getByRole('button', { name: 'Edit', exact: true }).click();
+    await sheet.waitFor({ state: 'hidden' });
+  }
   await page.locator('#culture-scope-edit').waitFor({ state: 'visible' });
+}
+
+async function checkParents(page, town) {
+  const inspector = page.locator('#inspector');
+  const nav = inspector.locator('.selection-parents');
+  const parents = [
+    { level: 'settlement', scope: 'This town' },
+    { level: 'quarter', scope: 'This quarter' },
+    { level: 'block', scope: 'This block' },
+    { level: 'parcel', scope: 'This parcel' },
+  ];
+  while (parents.length) {
+    await nav.locator('[aria-current="location"]').waitFor();
+    const links = await nav.locator('button').evaluateAll(buttons => buttons.map(button => button.dataset.parentLevel));
+    assert.deepEqual(links, parents.map(parent => parent.level), 'The current inspector lists its parents from town to nearest');
+    const { level, scope } = parents.pop();
+    await nav.locator(`[data-parent-level="${level}"]`).click();
+    await page.locator(`#inspector[data-scope="${level}"] #culture-scope-target`).waitFor();
+    assert(await inspector.isVisible(), `The same inspector opens the ${level}`);
+    assert.equal(await page.locator('#inspect-target').inputValue(), level, `The ${level} parent updates the map selection level`);
+    assert.equal(await inspector.locator('#culture-scope-target option:checked').textContent(), scope, `The action targets the open ${level}`);
+    if (level !== 'settlement') {
+      await inspector.locator(`[data-subdivision-kind="${level}"][data-subdivision-key="${town}"]`).waitFor();
+    }
+  }
+  await inspector.locator('#local-population').waitFor();
+  assert.equal(await inspector.locator('#local-population').inputValue(), String(population), 'The parent chain ends in the fixture town');
+  assert.equal(await nav.count(), 0, 'The town has no further urban parents');
 }
 
 async function applyCulture(page, mode, choice) {
@@ -122,6 +164,32 @@ const within = (snapshot, parcelId, { level, index }) => {
   if (!lot) return false;
   return level === 'quarter' ? snapshot.blocks[lot.block]?.quarter === index : lot.block === index;
 };
+
+function architectureCoverage(before, styled) {
+  const groups = {};
+  const missed = [];
+  for (const [id, previous] of Object.entries(before.buildings)) {
+    const fn = before.allocation[previous.parcel]?.fn ?? previous.function;
+    const housing = (fn === 'domestic' || fn === 'mixed') && previous.function !== 'open_space';
+    // Shanty lots use a dedicated generator that returns before applying the town house mix.
+    const eligible = housing && before.parcels[previous.parcel]?.family !== 'shanty';
+    const group = eligible ? `housing/${fn}` : housing ? 'housing/shanty' : previous.function === 'open_space' ? 'open space' : `functional/${fn}`;
+    const counts = (groups[group] ??= { total: 0, cultureChanged: 0, styleChanged: 0, missing: 0, outOfUse: 0 });
+    counts.total++;
+    const building = styled.buildings[id];
+    if (building) {
+      if (building.culture !== previous.culture) counts.cultureChanged++;
+      if (json(building.style) !== json(previous.style)) counts.styleChanged++;
+      if (building.function === 'open_space' && previous.function !== 'open_space') counts.outOfUse++;
+    } else counts.missing++;
+    if (eligible && (building?.culture !== architectureCulture || building.function === 'open_space')) {
+      missed.push(`${id} (${previous.role ?? fn}, ${building?.culture ?? 'missing'}${building?.function === 'open_space' ? ', open space' : ''})`);
+    }
+  }
+  console.log('Town architecture coverage', groups);
+  assert(Object.keys(groups).some(group => group.startsWith('housing/') && group !== 'housing/shanty'), 'The fixture has housing eligible for the town culture');
+  assert.equal(missed.length, 0, `${missed.length} eligible houses did not become ${architectureCulture}: ${missed.slice(0, 8).join(', ')}`);
+}
 
 let browser;
 try {
@@ -147,8 +215,14 @@ try {
   const chosen = await page.evaluate(targets);
   assert(chosen && before.projected, 'The fixture has a selectable house and an area with neighbours');
   await page.locator('#family-tab-map').click();
+  const generationTargets = () => page.locator('[data-city-select]:checked').evaluateAll(inputs => inputs.map(input => input.dataset.citySelect));
+  const generationBefore = await generationTargets();
   await pick(page, 'house', chosen.house.point);
   assert.equal(await page.locator('#house-native-controls').getAttribute('data-request-id'), chosen.house.request, 'The map click opened the expected house');
+  await checkParents(page, chosen.town);
+  assert.deepEqual(await generationTargets(), generationBefore, 'Inspecting a house and its parents keeps the generation targets');
+  await pick(page, 'any', chosen.house.point);
+  assert.equal(await page.locator('#house-native-controls').getAttribute('data-request-id'), chosen.house.request, 'The map card opens the same house inspector');
   await page.locator('#culture-scope-target').selectOption({ label: 'The whole town' });
   await applyCulture(page, 'architecture', architectureCulture);
 
@@ -156,6 +230,7 @@ try {
   for (const field of ['population', 'culture', 'roads', 'streets', 'quarters', 'blocks', 'parcels', 'allocation']) {
     assert.deepEqual(styled[field], before[field], `Architecture alone preserves ${field}`);
   }
+  architectureCoverage(before, styled);
   const changedStyles = Object.entries(styled.buildings).filter(([id, building]) => {
     const previous = before.buildings[id];
     return previous && previous.culture !== building.culture && json(previous.style) !== json(building.style);

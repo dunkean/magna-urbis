@@ -16,7 +16,9 @@ import { NAME_FAMILIES } from '../gen/names/types';
 import { TOPONYM_PROFILES } from '../gen/names/profiles';
 import { URBAN_SEED_STAGES } from './urbanSeeds';
 import { seedRoot } from '../../../rust/bridge/generationSeed';
-import { normalizeRpgPins } from '../render/mapLabels';
+import { ANNOTATION_MAX_LENGTH, isLabelZoomRange, normalizeRpgPins, POPULATION_MARKER_ZOOM } from '../render/mapLabels';
+import { isLabelTypography } from '../render/labelStyles';
+import { NAME_LEVELS } from '../render/textLayer';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -143,6 +145,14 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
     if (pins) value.naming.rpgPins = pins;
     else delete value.naming.rpgPins;
     if (value.naming.rpgLabels !== undefined && typeof value.naming.rpgLabels !== 'boolean') delete value.naming.rpgLabels;
+    if (value.naming.labelTypography !== undefined) {
+      const categories = value.naming.labelTypography;
+      if (!isRecord(categories) || Object.entries(categories).some(([key, style]) => !NAME_LEVELS.some(category => key === category) || !isLabelTypography(style))) throw new Error('Typographie des catégories invalide.');
+    }
+    if (value.naming.populationMarkers !== undefined) {
+      const markers = value.naming.populationMarkers;
+      if (!isRecord(markers) || (markers.enabled !== undefined && typeof markers.enabled !== 'boolean') || !isLabelZoomRange({ ...POPULATION_MARKER_ZOOM, ...markers })) throw new Error('Repères de population invalides.');
+    }
     if (value.naming.title !== undefined && (typeof value.naming.title !== 'string' || value.naming.title.length > 200)) throw new Error('Titre de carte invalide.');
     if (value.naming.places !== undefined) {
       if (!isRecord(value.naming.places) || Object.keys(value.naming.places).length > 2000) throw new Error('Noms des lieux invalides.');
@@ -159,12 +169,8 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
           finite(edit.anchor.x, 'position x', -1e9, 1e9);
           finite(edit.anchor.y, 'position y', -1e9, 1e9);
         }
-        if (edit.style !== undefined) {
-          if (!isRecord(edit.style)) throw new Error('Style d’étiquette invalide.');
-          if (edit.style.color !== undefined && (typeof edit.style.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(edit.style.color))) throw new Error('Couleur d’étiquette invalide.');
-          if (edit.style.size !== undefined) finite(edit.style.size, 'taille d’étiquette', 0.25, 4);
-          for (const key of ['bold', 'italic']) if (edit.style[key] !== undefined && typeof edit.style[key] !== 'boolean') throw new Error('Style d’étiquette invalide.');
-        }
+        if (edit.style !== undefined && !isLabelTypography(edit.style)) throw new Error('Style d’étiquette invalide.');
+        for (const key of ['description', 'activity']) if (edit[key] !== undefined && (typeof edit[key] !== 'string' || edit[key].length > ANNOTATION_MAX_LENGTH)) throw new Error('Annotation d’étiquette invalide.');
       }
     }
   }
@@ -292,8 +298,18 @@ export function validateWorld(world: unknown): asserts world is World {
 /** The map a project file or the autosave holds: the generated map under an open stage preview, before building and
  * label edits (the file carries those as `mods` and naming settings and reapplies them when opened). */
 export function projectWorld(state: { previewBase?: { world?: World; pristine?: World }; pristine?: World; world?: World }): World | undefined {
-  return state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world;
+  const base = state.previewBase ?? state;
+  return base.pristine ?? base.world;
 }
+
+/** A saved map owns its sites and partitions. Native query handles belong to the exporting process only. */
+export function restoreProjectWorld(world: unknown): World {
+  validateWorld(world);
+  const cities = world.debug?.v2RustCities;
+  if (isRecord(cities)) for (const city of Object.values(cities)) if (isRecord(city)) delete city.siteQuery;
+  return world;
+}
+
 export function serializeProject(settings: V2Settings, world?: World, mods: unknown[] = []): string {
   return serializeProjectChunks(settings, world, mods).join('');
 }
@@ -301,6 +317,7 @@ export function serializeProject(settings: V2Settings, world?: World, mods: unkn
 export function serializeProjectChunks(settings: V2Settings, world?: World, mods: unknown[] = []): string[] {
   validateSettings(settings);
   if (world) validateWorld(world);
+  validateModifications(mods);
   const project: V2Project = { format: 'magna-urbis-v2', version: 1, engine: V2_ENGINE_VERSION, settings, ...(world ? { world } : {}), mods };
   return projectJsonChunks(project);
 }
@@ -334,12 +351,7 @@ function parsedProject(project: unknown): V2Project {
   migrateTerrainClimate((project.settings as { terrain?: { climate?: unknown } }).terrain);
   // Hand-edited or older recipes reach the engine with one coherent backend combination.
   if ((project.settings as V2Settings).runtime) normalizeRuntime(project.settings as V2Settings);
-  if (project.world !== undefined) {
-    validateWorld(project.world);
-    // A file owns its saved sites and partitions. Native offsets refer to the exporting process's session.
-    const cities = project.world.debug?.v2RustCities;
-    if (isRecord(cities)) for (const city of Object.values(cities)) if (isRecord(city)) delete city.siteQuery;
-  }
+  if (project.world !== undefined) restoreProjectWorld(project.world);
   validateModifications(project.mods);
   return project as unknown as V2Project;
 }

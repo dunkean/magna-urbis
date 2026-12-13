@@ -14,14 +14,14 @@ import type { V2Settings } from '../contracts';
 import { applyBuildingEdits } from '../edits';
 import { isBinaryProject, MAX_BINARY_PROJECT_BYTES } from '../projectBinary';
 import { resolveAutoBackend } from '../runtimeChoices';
-import { applyLabelEdits, applyRpgPins } from '../mapLabels';
-import { renameMap } from '../mapNaming';
+import { restoreMapNames } from '../mapNaming';
 import { mountCityCodeSharing } from '../cityCodeSharing';
 import { nativeCityRecords } from '../nativeProducts';
 import { blockAddress } from '../../../../rust/bridge/urbanBlockEdits';
 import { $ } from './dom';
 import { composeJob, projectJob } from './projectWorkers';
 import { mountOsmImport, osmCredits } from '../osm/osmDialog';
+import { mountMapExtentEditor } from '../mapExtentDialog';
 
 export function createProjectsActions(state: PageState, actions: PageActions) {
   async function loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }): Promise<void> {
@@ -37,12 +37,8 @@ export function createProjectsActions(state: PageState, actions: PageActions) {
     state.selectedCities.clear();
     state.settings = resolveAutoBackend(project.settings);
     state.mods = project.mods;
-    state.pristine = project.world ? renameMap(project.world, state.settings, getLanguage()) : undefined;
+    state.pristine = project.world ? restoreMapNames(project.world, state.settings, getLanguage()) : undefined;
     state.world = state.pristine ? applyBuildingEdits(state.pristine, state.mods).world : undefined;
-    if (state.world) {
-      applyLabelEdits(state.world, state.settings.naming?.labels);
-      applyRpgPins(state.world, state.settings.naming);
-    }
     actions.touchRecipe();
     await actions.syncControls();
     if (state.world) {
@@ -126,6 +122,9 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
   $('#export-open').onclick = () => {
     actions.dialog('#export-dialog');
   };
+
+  // E34: crop / extend the current map (its own dialog, preflight and undo).
+  mountMapExtentEditor(state, actions, $('#expert-open'));
 
   $('#expert-open').onclick = () => {
     const clone = structuredClone(state.settings);

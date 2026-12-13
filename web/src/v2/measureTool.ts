@@ -1,7 +1,7 @@
 import type { View } from '../render/view';
 import { screenToWorld, worldToScreen } from '../render/view';
 import { sampleGrid, type Grid } from '../gen/core/grid';
-import { registerMessages, setText, numberLocale, writeText } from './i18n';
+import { registerMessages, setText, numberLocale, onLanguageChange, writeText } from './i18n';
 import { formatDistance, getDistanceUnit, onUnitsChange } from './units';
 import './measureTool.css';
 
@@ -20,6 +20,7 @@ interface Point {
   x: number;
   y: number;
 }
+type ClientPoint = Pick<PointerEvent, 'clientX' | 'clientY'>;
 export interface MeasureToolApi {
   /** The interactive map container (same element the viewer listens on). */
   map: HTMLElement;
@@ -79,15 +80,13 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
 
   const points: Point[] = [];
   let active = false,
-    cursor: Point | undefined,
+    cursor: ClientPoint | undefined,
+    pointer: ClientPoint | undefined,
     frame = 0;
   let press: { id: number; x: number; y: number } | undefined;
   let drag: { index: number; moved: boolean; x: number; y: number } | undefined;
 
-  const local = (e: MouseEvent): Point => {
-    const r = map.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
-  };
+  const local = (point: ClientPoint, rect = map.getBoundingClientRect()): Point => ({ x: point.clientX - rect.left, y: point.clientY - rect.top });
   const toWorld = (p: Point): Point => {
     const [x, y] = screenToWorld(api.getView(), map.clientWidth, map.clientHeight, p.x, p.y);
     return { x, y };
@@ -101,6 +100,10 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
 
   function draw(): void {
     frame = 0;
+    const rect = pointer || cursor ? map.getBoundingClientRect() : undefined;
+    const ground = pointer && local(pointer, rect);
+    showReadout(ground && api.groundAt(ground.x, ground.y));
+    if (!active) return;
     const view = api.getView(),
       w = map.clientWidth,
       h = map.clientHeight;
@@ -123,7 +126,7 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
       dot.classList.toggle('measure-vertex-first', i === 0);
     });
     const tail = points.at(-1),
-      hover = active && !drag && cursor && tail ? cursor : undefined;
+      hover = !drag && cursor && tail ? toWorld(local(cursor, rect)) : undefined;
     for (const el of [preview, previewHalo]) el.style.display = hover ? '' : 'none';
     if (hover && tail) {
       const [ax, ay] = worldToScreen(view, w, h, tail.x, tail.y),
@@ -148,7 +151,6 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     const totalEl = panel.querySelector('.measure-panel-total')!;
     if (points.length) totalEl.textContent = fmt(total);
     else setText(totalEl, 'Click on the map to start measuring');
-    if (active || points.length) frame = requestAnimationFrame(draw);
   }
   const schedule = (): void => {
     if (!frame) frame = requestAnimationFrame(draw);
@@ -163,6 +165,7 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
       points.length = 0;
       cursor = undefined;
       drag = undefined;
+      press = undefined;
     }
     svg.style.display = active ? '' : 'none';
     panel.hidden = !active;
@@ -170,9 +173,6 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     if (active) {
       window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));
       schedule();
-    } else {
-      cancelAnimationFrame(frame);
-      frame = 0;
     }
   }
   setActive(false);
@@ -211,7 +211,10 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
       const p = local(e);
       press = { id: e.pointerId, ...p };
       // A finger has no hover: the preview starts under it and follows it while it moves (pointermove below).
-      if (e.pointerType === 'touch') cursor = toWorld(p);
+      if (e.pointerType === 'touch') {
+        cursor = { clientX: e.clientX, clientY: e.clientY };
+        schedule();
+      }
     }
   });
   canvas.addEventListener('pointerup', e => {
@@ -251,6 +254,7 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     dot.setPointerCapture(e.pointerId);
     const p = local(e);
     drag = { index: Number(dot.dataset.index), moved: false, ...p };
+    schedule();
   });
   vertices.addEventListener('pointermove', e => {
     if (!drag) return;
@@ -275,19 +279,6 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
   api.readout.dataset.l10nKeep = '';
   api.readout.innerHTML = '<span>X <b data-axis="x">—</b></span><span>Y <b data-axis="y">—</b></span><span>Z <b data-axis="z">—</b></span>';
   const cells = { x: api.readout.querySelector('[data-axis="x"]')!, y: api.readout.querySelector('[data-axis="y"]')!, z: api.readout.querySelector('[data-axis="z"]')! };
-  let last: Point | undefined;
-  let pointer: Point | undefined,
-    client: { x: number; y: number } | undefined,
-    readoutFrame = 0;
-  // A tilted view finds the ground along the pixel's ray: once per frame, however fast the pointer moves. The map's
-  // box is read there too, not in every pointer event of a pan.
-  const readPointer = (): void => {
-    readoutFrame = 0;
-    if (!client) return;
-    const r = map.getBoundingClientRect();
-    pointer = { x: client.x - r.left, y: client.y - r.top };
-    showReadout(api.groundAt(pointer.x, pointer.y));
-  };
   // The cells change at every frame of a pan: their formatters are made once per locale, and their text is written
   // in place (writeText), which restyles nothing.
   let formats: { locale: string; whole: Intl.NumberFormat; tenth: Intl.NumberFormat } | undefined;
@@ -297,7 +288,6 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     return `${(decimals ? formats.tenth : formats.whole).format(metres)} m`;
   };
   function showReadout(p?: Point): void {
-    last = p;
     const height = api.getHeight();
     const ok = !!p && inside(p);
     writeText(cells.x, ok ? n(p!.x) : '—');
@@ -305,24 +295,19 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     writeText(cells.z, ok && height ? n(sampleGrid(height, p!.x, p!.y), 1) : '—');
   }
   map.addEventListener('pointermove', e => {
-    client = { x: e.clientX, y: e.clientY };
-    if (!readoutFrame) readoutFrame = requestAnimationFrame(readPointer);
+    pointer = { clientX: e.clientX, clientY: e.clientY };
     // A second finger (a pinch) does not move the preview.
-    if (active && e.isPrimary) {
-      const p = toWorld((pointer = local(e)));
-      cursor = (e.target as Element).closest('.measure-panel') ? undefined : p;
-      if (drag || !(e.buttons & 1)) schedule();
-    }
+    if (active && e.isPrimary) cursor = (e.target as Element).closest('.measure-panel') ? undefined : pointer;
+    schedule();
   });
   map.addEventListener('pointerleave', () => {
-    pointer = client = undefined;
-    showReadout(undefined);
-    cursor = undefined;
+    pointer = cursor = undefined;
     schedule();
   });
-  onUnitsChange(() => {
-    showReadout(last);
-    schedule();
+  map.addEventListener('v2-map-view', () => {
+    if (pointer || (active && points.length)) schedule();
   });
+  onUnitsChange(schedule);
+  onLanguageChange(schedule);
   return { deactivate: () => setActive(false) };
 }

@@ -24,7 +24,7 @@ import { validateSettings } from '../project';
 import type { RustTownSnapshot } from '../rustUrban';
 import { atTopView } from './editingToolbar';
 import { restoreTerrainPreviewBase } from './view3d';
-import { renameMap } from '../mapNaming';
+import { refreshMapLabelPresentation, renameMap } from '../mapNaming';
 import { withNamesOf } from '../namesOnlyWorld';
 import { $ } from './dom';
 import { mountSettlementAdd } from './settlementAdd';
@@ -40,7 +40,7 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
     state.nameOrigins.forEach(form => form.sync());
   }
 
-  function redrawNames(): Promise<void> {
+  function redrawNames(mode: 'all' | 'labels' = 'all'): Promise<void> {
     if (state.busy) return Promise.resolve();
     state.labelBaseline = undefined;
     const revision = ++state.namingRevision;
@@ -57,7 +57,7 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
         }
         const previous = state.pristine ?? state.world,
           shown = state.world;
-        state.pristine = renameMap(previous, state.settings, getLanguage());
+        state.pristine = mode === 'labels' && previous.names ? refreshMapLabelPresentation(previous, state.settings) : renameMap(previous, state.settings, getLanguage());
         state.client.updateRetainedNames(previous, state.pristine);
         // A names-only edit keeps the geometry on screen and replaces the names overlay alone (top and tilted views,
         // no terrain, town or cartography pass). Anything more falls back to the whole snapshot and show().
@@ -198,9 +198,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
   state.labelEditor = mountMapLabelEditor($('#edit-labels'), {
     getWorld: () => (state.previewBase ? undefined : state.world),
     getSettings: () => state.settings,
-    // Recompose from the frozen generated names before applying the current edits: clearing a moved label or a
-    // free-text replacement therefore restores its original name and placement.
-    onChange: () => void actions.redrawNames(),
+    onChange: () => void actions.redrawNames('labels'),
     onNames: () => {
       void actions.redrawNames();
     },

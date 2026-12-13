@@ -4,7 +4,7 @@ import type { View } from '../render/view';
 import { screenProjection, type ScreenProjection } from '../render/world/camera';
 import { screenLabelDistance, screenOf } from './labelPicking';
 import type { V2Settings } from './contracts';
-import { onLanguageChange, translate, registerMessages } from './i18n';
+import { onLanguageChange, translate, registerMessages, numberLocale } from './i18n';
 import { mapPresentation } from './mapPresentation';
 import { labelCandidates, settlementKeyOf, type LabelCandidate, type LabelEdit } from './mapLabels';
 import { TOPONYM_PROFILES } from '../gen/names/profiles';
@@ -18,6 +18,9 @@ import { drawnLabelIds, onDrawnLabelsChange } from './drawnLabels';
 import { mountParameterForm } from './parameterForm';
 import { CULTURE_LABELS } from '../gen/options';
 import { mountRpgPinEditor } from './rpgPinEditor';
+import { labelField, mountCategoryTypography, mountLabelTypography } from './labelStyleEditor';
+import { ANNOTATION_MAX_LENGTH } from '../render/mapLabels';
+import { roleLabel } from '../render/cityRoles';
 import { urbanLabelAddress, type UrbanLabelAddress } from './urbanLabelInspector';
 import { hasToponymOverride, nextToponymVisibility, renameToponym, resetToponymAnchor, resetToponymName, setToponymVisibility, toponymVisibility, TOPONYM_MAX_LENGTH, type ToponymTarget, type ToponymVisibility } from './toponymOverrides';
 import './mapLabelEditor.css';
@@ -49,9 +52,12 @@ const T = {
   remove: copy('Delete label', 'Supprimer le label'),
   center: copy('Center on label', 'Centrer sur le nom'),
   enableLayer: copy('Enable the text layer', 'Réactiver la couche des textes'),
-  style: copy('Style', 'Style'),
+  description: copy('Description', 'Description'),
+  activity: copy('Activity', 'Activité'),
+  metadata: copy('Description and activity', 'Description et activité'),
+  calculated: copy('Calculated activity: {activity}', 'Activité calculée : {activity}'),
+  population: copy('Calculated population: {population}', 'Population calculée : {population}'),
   colour: copy('Colour', 'Couleur'),
-  size: copy('Size', 'Taille'),
   bold: copy('Bold', 'Gras'),
   italic: copy('Italic', 'Italique'),
   profile: copy('Name profile', 'Profil du nom'),
@@ -254,17 +260,7 @@ export function mountMapLabelEditor(
   actions.append(resetName, move, resetAnchor, other, remove);
   const styleBox = el('details', 'map-label-style'),
     styleTitle = el('summary');
-  const color = el('input'),
-    size = el('input'),
-    bold = el('input'),
-    italic = el('input'),
-    profile = el('select');
-  color.type = 'color';
-  size.type = 'number';
-  size.min = '.25';
-  size.max = '4';
-  size.step = '.1';
-  bold.type = italic.type = 'checkbox';
+  const profile = el('select');
   profile.id = 'map-label-profile';
   function field(control: HTMLElement): [HTMLLabelElement, HTMLSpanElement] {
     const l = el('label', 'map-label-field'),
@@ -272,17 +268,18 @@ export function mountMapLabelEditor(
     l.append(s, control);
     return [l, s];
   }
-  const [colorField, colorText] = field(color),
-    [sizeField, sizeText] = field(size),
-    [boldField, boldText] = field(bold),
-    [italicField, italicText] = field(italic),
-    [profileField, profileText] = field(profile);
-  const styleRow = el('div', 'map-label-style-row');
-  styleRow.append(colorField, sizeField, boldField, italicField);
+  const [profileField, profileText] = field(profile);
   const resetStyle = button();
-  styleBox.append(styleTitle, styleRow, profileField, resetStyle);
+  styleBox.append(styleTitle);
+  const typography = mountLabelTypography(styleBox, style => write({ style }));
+  styleBox.append(resetStyle, profileField);
+  const metadata = el('details', 'map-label-metadata'), metadataTitle = el('summary'), description = el('textarea'), activity = el('input');
+  description.rows = 3;
+  description.maxLength = activity.maxLength = ANNOTATION_MAX_LENGTH;
+  const calculatedActivity = el('small', 'hint'), calculatedPopulation = el('small', 'hint');
+  metadata.append(metadataTitle, labelField(T.description, description), labelField(T.activity, activity), calculatedActivity, calculatedPopulation);
   const empty = el('p', 'hint');
-  card.append(cardHead, nameField, genericRow, visibility, viewActions, actions, styleBox);
+  card.append(cardHead, nameField, genericRow, visibility, viewActions, actions, styleBox, metadata);
   // Full list.
   const listBox = el('section', 'map-label-list'),
     listTitle = el('h3'),
@@ -332,7 +329,9 @@ export function mountMapLabelEditor(
   if (applyNames) observer.observe(applyNames, { attributes: true, attributeFilter: ['aria-busy'] });
   const changed = (): void => redraw.request(api.onChange);
   const renamed = (): void => redraw.request(api.onNames ?? api.onChange);
-  const rpg = mountRpgPinEditor(box, { getSettings: api.getSettings, onChange: changed, focus: api.focus, map: api.map });
+  const categoryHost = el('div');
+  cultureHost.after(categoryHost);
+  const categoryTypography = mountCategoryTypography(categoryHost, { getSettings: api.getSettings, onChange: changed });
   const marker = el('div', 'map-label-marker');
   marker.hidden = true;
   document.body.append(marker);
@@ -362,6 +361,11 @@ export function mountMapLabelEditor(
     return (s.naming.labels ??= {});
   };
   const current = (): LabelCandidate | undefined => candidates.find(c => c.id === selected);
+  const rpg = mountRpgPinEditor(box, {
+    getSettings: api.getSettings, onChange: changed, focus: api.focus, map: api.map,
+    selectedPlace: current, placeById: id => candidates.find(c => c.id === id),
+    onStart: () => { setPick(false); setPicking('select'); },
+  });
   const anchorOf = (c: LabelCandidate): Vec2 => settings().naming?.labels?.[c.id]?.anchor ?? c.anchor;
   const textLayerOn = (): boolean => api.textLayerOn?.() !== false;
   const projectedAnchor: [number, number] = [0, 0];
@@ -400,11 +404,8 @@ export function mountMapLabelEditor(
     remove.textContent = translate(T.remove);
     centerLabel.textContent = translate(T.center);
     enableLayer.textContent = translate(T.enableLayer);
-    styleTitle.textContent = translate(T.style);
-    colorText.textContent = translate(T.colour);
-    sizeText.textContent = translate(T.size);
-    boldText.textContent = translate(T.bold);
-    italicText.textContent = translate(T.italic);
+    styleTitle.textContent = translate('Label typography');
+    metadataTitle.textContent = translate(T.metadata);
     profileText.textContent = translate(T.profile);
     const profileValue = profile.value;
     profile.replaceChildren(new Option(translate(T.inherit), ''), ...TOPONYM_PROFILES.map(p => new Option(translate(nameProfileLabels[p.id] ?? p.id.replaceAll('-', ' ')), p.id)));
@@ -660,7 +661,6 @@ export function mountMapLabelEditor(
     if (picking === 'place') setPicking('select');
     for (const row of Array.from(list.querySelectorAll<HTMLElement>('.map-label-result'))) row.classList.toggle('is-selected', row.dataset.labelId === id);
     fields();
-    track();
   }
 
   function candidatePlace(c: LabelCandidate): string {
@@ -686,8 +686,9 @@ export function mountMapLabelEditor(
       entry = entries.get(selected);
     card.hidden = !c;
     empty.hidden = !!c;
+    rpg.selectionChanged();
+    track();
     if (!c) {
-      marker.hidden = true;
       return;
     }
     const town = entry ? settlementKeyOf(entry) : undefined;
@@ -707,10 +708,15 @@ export function mountMapLabelEditor(
     other.hidden = !entry?.parts || !!entry.manual || !!town;
     profileField.hidden = !entry?.parts || !!town;
     profile.value = settings().naming?.features?.[selected]?.profile ?? '';
-    color.value = edit?.style?.color ?? '#493c2b';
-    size.value = String(edit?.style?.size ?? 1);
-    bold.checked = !!edit?.style?.bold;
-    italic.checked = !!edit?.style?.italic;
+    typography.sync(edit?.style);
+    if (document.activeElement !== description) description.value = edit?.description ?? '';
+    if (document.activeElement !== activity) activity.value = edit?.activity ?? '';
+    const role = entry?.parts?.role;
+    calculatedActivity.hidden = !role;
+    if (role) calculatedActivity.textContent = translate(T.calculated).replace('{activity}', roleLabel(role));
+    const population = town ? api.getWorld()?.settlements?.find(place => place.key === town)?.population : undefined;
+    calculatedPopulation.hidden = population === undefined;
+    if (population !== undefined) calculatedPopulation.textContent = translate(T.population).replace('{population}', population.toLocaleString(numberLocale()));
     resetName.hidden = free;
     resetName.disabled = !hasToponymOverride(settings(), targetOf(c));
     resetAnchor.hidden = free;
@@ -731,7 +737,6 @@ export function mountMapLabelEditor(
     if (picking === 'place') setPicking('select');
     populate();
     fields();
-    track();
     if (focus) {
       input.focus();
       input.select();
@@ -767,11 +772,13 @@ export function mountMapLabelEditor(
   }
 
   function setPicking(next: typeof picking): void {
+    if (next !== 'select') rpg.cancel();
     picking = next;
     if (api.map) api.map.style.cursor = next === 'select' && !pickOn ? '' : 'crosshair';
     paintPicking();
   }
   function setPick(on: boolean): void {
+    if (on) rpg.cancel();
     pickOn = on;
     pickButton.setAttribute('aria-pressed', String(on));
     selectTool.setAttribute('aria-pressed', String(on && open));
@@ -792,7 +799,6 @@ export function mountMapLabelEditor(
       populate();
     }
     fields();
-    track();
     const field = list.querySelector<HTMLInputElement>(`[data-label-id="${CSS.escape(id)}"] .map-label-name`);
     if (field) {
       field.scrollIntoView({ block: 'center' });
@@ -801,15 +807,17 @@ export function mountMapLabelEditor(
     }
   }
 
-  // The marker follows the view while a label is selected and the panel is open.
+  // Name, camera, layout and recipe changes share at most one marker refresh per frame.
   function track(): void {
-    cancelAnimationFrame(frame);
-    const c = current();
-    anchorInView = undefined;
-    let layerOn: boolean | undefined;
-    const step = (): void => {
-      const view = api.getView?.(),
-        map = api.map;
+    if (!open || !current()) {
+      anchorInView = undefined;
+      marker.hidden = true;
+      return;
+    }
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const c = current(), view = api.getView?.(), map = api.map;
       if (!open || !c || !view || !map) {
         marker.hidden = true;
         return;
@@ -821,16 +829,12 @@ export function mountMapLabelEditor(
       const inside = projected && x >= 0 && y >= 0 && x <= rect.width && y <= rect.height;
       marker.hidden = !inside;
       if (inside) marker.style.transform = `translate(${rect.left + x}px, ${rect.top + y}px)`;
-      const layerNow = textLayerOn();
-      if (anchorInView !== inside || layerNow !== layerOn) {
-        anchorInView = inside;
-        layerOn = layerNow;
-        paintViewState(c);
-      }
-      frame = requestAnimationFrame(step);
-    };
-    step();
+      anchorInView = inside;
+      paintViewState(c);
+    });
   }
+  api.map?.addEventListener('v2-map-view', track);
+  window.addEventListener('v2-recipe-change', track);
 
   function nearest(point: Vec2, feature = false): LabelCandidate | undefined {
     const view = api.getView?.(),
@@ -909,7 +913,8 @@ export function mountMapLabelEditor(
   generic.onchange = () => {
     if (edits()[selected]?.text) write({ mode: generic.checked ? 'proper' : 'label' });
   };
-  for (const control of [color, size, bold, italic]) control.addEventListener('change', () => write({ style: { color: color.value, size: Math.max(0.25, Math.min(4, Number(size.value) || 1)), bold: bold.checked, italic: italic.checked } }));
+  description.onchange = () => write({ description: description.value.trim() || undefined });
+  activity.onchange = () => write({ activity: activity.value.trim() || undefined });
   move.onclick = () => setPicking(picking === 'place' ? 'select' : 'place');
   centerLabel.onclick = () => {
     const c = current();
@@ -956,7 +961,6 @@ export function mountMapLabelEditor(
     selected = '';
     populate();
     fields();
-    track();
     add.focus();
     changed();
   };
@@ -1004,7 +1008,9 @@ export function mountMapLabelEditor(
     else if (pickOn) setPick(false);
   });
   window.addEventListener('v2-edit-mode', e => {
-    open = (e as CustomEvent).detail === 'labels';
+    const mode = (e as CustomEvent<string>).detail;
+    if (mode === '3d') return;
+    open = mode === 'labels';
     if (!open) {
       rpg.cancel();
       pickOn = false;
@@ -1012,6 +1018,7 @@ export function mountMapLabelEditor(
       setPicking('select');
       marker.hidden = true;
       cancelAnimationFrame(frame);
+      frame = 0;
     } else {
       sync();
       selectTool.setAttribute('aria-pressed', String(pickOn));
@@ -1044,11 +1051,11 @@ export function mountMapLabelEditor(
     for (const [id, edit] of Object.entries(settings().naming?.labels ?? {})) if (id.startsWith('free:') && !candidates.some(c => c.id === id) && edit.anchor) candidates.push({ id, kind: 'free', text: edit.text ?? '', anchor: edit.anchor });
     if (selected && !candidates.some(c => c.id === selected)) selected = '';
     cultureForm.sync();
+    categoryTypography.sync();
     rpg.sync();
     syncTowns();
     populate();
     fields();
-    track();
   }
   onLanguageChange(() => {
     townKeys = '';
@@ -1086,7 +1093,6 @@ export function mountMapLabelEditor(
       if (picking === 'place') {
         setPicking('select');
         write({ anchor: { x: point.x, y: point.y } });
-        track();
         return;
       }
       if (!pickOn) {

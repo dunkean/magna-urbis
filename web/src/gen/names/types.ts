@@ -34,6 +34,8 @@ export interface NamingSettings extends NamingPolicy {
   features?: Record<string, NamingPolicy>;
   variations?: Record<string, number>;
   labels?: Record<string, import('../../v2/mapLabels').LabelEdit>;
+  labelTypography?: import('../../render/textLayer').CategoryTypography;
+  populationMarkers?: import('../../render/mapLabels').PopulationMarkerSettings;
   /** RPG pins and their switch (render/mapLabels.ts RPG_PIN_KINDS): map labels of the project, off by default. */
   rpgLabels?: boolean;
   rpgPins?: import('../../render/mapLabels').RpgPin[];
@@ -97,7 +99,9 @@ export interface NameEntry {
   /** Free-form tag, e.g. 'exit' for a village named at a regional road exit. */
   sub?: string;
   /** Optional author typography, shared by canvas and vector exports. */
-  labelStyle?: { color?: string; size?: number; bold?: boolean; italic?: boolean };
+  labelStyle?: import('../../render/labelStyles').LabelTypography;
+  description?: string;
+  activity?: string;
   manual?: boolean;
   /** Explicitly hidden labels remain available in the editor. */
   hidden?: boolean;

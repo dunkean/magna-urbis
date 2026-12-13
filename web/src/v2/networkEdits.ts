@@ -494,7 +494,10 @@ function writeRoad(d: Draft, index: number, rawPath: Polyline, options: RoadEdit
   // Routed on raster cells like Rust, then snapped onto the drawn water like region.ts.
   const drawnWater = (terrain as NativeTerrainLayer).v2NativeTerrain?.water,
     routed = roadCrossings(terrain, path, cls);
-  const crossings = drawnWater ? snapRoadCrossings([{ path, crossings: routed }], drawnRiverClearance(drawnWater), 1.5 * terrain.height.cell)[0].crossings : routed;
+  const snappedCrossings = drawnWater ? snapRoadCrossings([{ path, crossings: routed }], drawnRiverClearance(drawnWater), 1.5 * terrain.height.cell)[0].crossings : routed;
+  // A bridge or ford chosen on this road (by the generator or the author) stays on the same water when the road moves;
+  // a class change re-derives it (a highway does not keep a ford).
+  const crossings = oldSegment && (!options.cls || options.cls === oldSegment.class) ? keepCrossingKinds(snappedCrossings, oldSegment.crossings, width + terrain.height.cell) : snappedCrossings;
   const at = index >= 0 ? index : d.roads.length;
   d.roads[at] = road;
   d.changes.push({ old: old?.path, next: road });
@@ -649,6 +652,96 @@ export function deleteRoads(world: World, indices: readonly number[]): World {
     removeRoad(d, index);
   }
   return commit(d);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Crossings (E25): a wet run of a regional road becomes a bridge, a ford, or the road stops at the bank.
+export type CrossingKind = RoadCrossing['kind'];
+export const crossingMid = (crossing: Pick<RoadCrossing, 'path'>): Vec2 => crossing.path[Math.floor(crossing.path.length / 2)];
+/** Keep the kind of an old bridge or ford that spans the same water as a recomputed crossing; causeways stay derived. */
+function keepCrossingKinds(next: RoadCrossing[], old: readonly RoadCrossing[], reach: number): RoadCrossing[] {
+  return next.map(crossing => {
+    if (crossing.kind === 'causeway') return crossing;
+    const mid = crossingMid(crossing),
+      same = old.find(o => o.kind !== 'causeway' && distToPolyline(mid, o.path) <= reach);
+    return same && same.kind !== crossing.kind ? { ...crossing, kind: same.kind } : crossing;
+  });
+}
+/** The wet runs of road `index`: its native crossings, else those derived from the water mask (and its base bridges). */
+export function roadCrossingsOf(world: World, index: number): RoadCrossing[] {
+  roadIndex(world, index);
+  const segment = alignedOutput(world)?.segments[index];
+  if (segment) return segment.crossings;
+  const road = world.roads![index],
+    derived = roadCrossings(world.terrain, road.path, roadClassOf(world, index)),
+    base = (world.debug?.v2BaseBridges as Bridge[] | undefined) ?? world.bridges ?? [];
+  // Without a native segment a crossing is a bridge only while a base bridge spans it.
+  return derived.map(c => (c.kind === 'causeway' ? c : { ...c, kind: base.some(b => ownsBridge(c.path, road.width, b, world.terrain.height.cell)) ? 'bridge' : 'ford' }));
+}
+function crossingAt(world: World, index: number, crossing: number): RoadCrossing {
+  const found = roadCrossingsOf(world, index)[crossing];
+  if (!found || found.path.length < 2) throw new Error('Unknown crossing.');
+  return found;
+}
+/** Turn one river crossing of a regional road into a bridge or a ford. Lake causeways are not switched. */
+export function setRoadCrossingKind(world: World, index: number, crossing: number, kind: 'bridge' | 'ford'): World {
+  const target = crossingAt(world, index, crossing);
+  if (target.kind === 'causeway') throw new Error('A lake causeway cannot become a bridge or a ford.');
+  if (target.kind === kind) return world;
+  const d = draft(world);
+  if (d.output) {
+    const segment = d.output.segments[index];
+    d.output.segments[index] = { ...segment, crossings: segment.crossings.map((c, i) => (i === crossing ? { ...c, kind } : c)) };
+  } else {
+    const road = d.roads[index],
+      cell = world.terrain.height.cell;
+    d.baseBridges = d.baseBridges.filter(b => !ownsBridge(target.path, road.width, b, cell));
+    if (kind === 'bridge') d.baseBridges.push({ a: target.path[0], b: target.path[target.path.length - 1], width: road.width });
+  }
+  return commit(d);
+}
+/** The part of `path` between two distances along it, keeping the original vertices inside. */
+function subPath(path: Polyline, from: number, to: number): Polyline {
+  const out: Polyline = [];
+  let s = 0;
+  const at = (a: Vec2, b: Vec2, t: number): Vec2 => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1],
+      b = path[i],
+      l = dist(a, b);
+    if (!out.length && s + l >= from) out.push(at(a, b, l ? (from - s) / l : 0));
+    if (out.length && s + l >= to) {
+      out.push(at(a, b, l ? (to - s) / l : 0));
+      break;
+    }
+    if (out.length && s + l > from) out.push({ ...b });
+    s += l;
+  }
+  return out.filter((p, i) => i === 0 || !samePoint(out[i - 1], p, 1e-3));
+}
+/** Road pieces shorter than this (m) are dropped when a road stops at a bank. */
+const MIN_ROAD_PIECE = 5;
+/** Stop the road at both banks of one crossing: the wet run and a margin on each side go, leaving two dead ends (or one,
+ * when the crossing is at an end of the road). Junctions away from the water are unchanged. */
+export function endRoadAtCrossing(world: World, index: number, crossing: number, margin?: number): World {
+  const target = crossingAt(world, index, crossing),
+    road = world.roads![index],
+    path = road.path,
+    total = polylineLength(path),
+    gap = margin ?? Math.max(road.width, world.terrain.height.cell);
+  const s = [target.path[0], target.path[target.path.length - 1]].map(p => along(path, nearestOnPolyline(path, p))).sort((a, b) => a - b);
+  const firstEnd = Math.max(0, s[0] - gap),
+    secondStart = Math.min(total, s[1] + gap);
+  const first = firstEnd >= MIN_ROAD_PIECE ? subPath(path, 0, firstEnd) : [],
+    second = total - secondStart >= MIN_ROAD_PIECE ? subPath(path, secondStart, total) : [];
+  const piece = (p: Polyline): RoadGeometry => {
+    const inside = (road.controls ?? []).filter(c => p.slice(1, -1).some(q => samePoint(q, c, 1e-5)));
+    return roadGeometry(p, [p[0], ...inside, p[p.length - 1]]);
+  };
+  if (first.length < 2 && second.length < 2) return deleteRoad(world, index).world;
+  if (first.length < 2) return setRoadPath(world, index, second, { controls: piece(second).controls }).world;
+  if (second.length < 2) return setRoadPath(world, index, first, { controls: piece(first).controls }).world;
+  return splitRoadWithGap(world, index, piece(first), piece(second));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1022,7 +1115,8 @@ export function refreshRiverCrossings(world: World, terrain: NativeTerrainLayer)
   const debug = { ...world.debug };
   let base: Bridge[];
   if (regional) {
-    const segments = regional.segments.map(s => ({ ...s, crossings: crossings(s.path, s.class), grade: roadGrade(terrain, s.path) }));
+    // A chosen bridge or ford stays on water that is still there; new water gets the derived kind.
+    const segments = regional.segments.map(s => ({ ...s, crossings: keepCrossingKinds(crossings(s.path, s.class), s.crossings, s.width + terrain.height.cell), grade: roadGrade(terrain, s.path) }));
     debug.v2RustRegion = { ...source, roads: { ...regional, segments } };
     base = segments.flatMap(bridgesOf);
   } else {

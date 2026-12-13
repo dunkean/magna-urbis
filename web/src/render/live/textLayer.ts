@@ -45,12 +45,20 @@ export interface LiveGlyphAnchor {
 export function liveGlyphAnchor(source: PlacementView, placed: PlacedMapLabel, glyph: GlyphPos, followWorld = !!placed.path || placed.glyphs.some(g => g.a !== 0)): LiveGlyphAnchor {
   const { view, w, h } = source;
   if (followWorld) return { worldX: (glyph.x - w / 2) / view.scale + view.cx, worldY: (glyph.y - h / 2) / view.scale + view.cy, offsetX: 0, offsetY: 0, angle: glyph.a };
+  if (placed.symbol?.anchor) {
+    const anchor = liveSymbolAnchor(source, placed.symbol);
+    return { ...anchor, offsetX: anchor.offsetX + glyph.x - placed.symbol.x, offsetY: anchor.offsetY + glyph.y - placed.symbol.y, angle: glyph.a };
+  }
   const ax = placed.symbol?.x ?? (placed.label.x - view.cx) * view.scale + w / 2;
   const ay = placed.symbol?.y ?? (placed.label.y - view.cy) * view.scale + h / 2;
   return { worldX: placed.symbol ? (ax - w / 2) / view.scale + view.cx : placed.label.x, worldY: placed.symbol ? (ay - h / 2) / view.scale + view.cy : placed.label.y, offsetX: glyph.x - ax, offsetY: glyph.y - ay, angle: glyph.a };
 }
 
 export function liveSymbolAnchor(source: PlacementView, symbol: NonNullable<PlacedMapLabel['symbol']>): LiveGlyphAnchor {
+  if (symbol.anchor) {
+    const { x, y } = symbol.anchor;
+    return { worldX: x, worldY: y, offsetX: symbol.x - ((x - source.view.cx) * source.view.scale + source.w / 2), offsetY: symbol.y - ((y - source.view.cy) * source.view.scale + source.h / 2), angle: 0 };
+  }
   return { worldX: (symbol.x - source.w / 2) / source.view.scale + source.view.cx, worldY: (symbol.y - source.h / 2) / source.view.scale + source.view.cy, offsetX: 0, offsetY: 0, angle: 0 };
 }
 

@@ -93,6 +93,7 @@ export function mountPinTool(api: PinToolApi): void {
         if (label.value.trim()) pin.text = label.value.trim();
         else delete pin.text;
         api.changed();
+        schedule();
       };
       remove.textContent = '×';
       remove.setAttribute('aria-label', translate('Remove pin'));
@@ -104,6 +105,7 @@ export function mountPinTool(api: PinToolApi): void {
         }
         api.changed();
         renderPins();
+        schedule();
       };
       item.append(locate, ' ', label, remove);
       pinList.append(item);
@@ -134,7 +136,7 @@ export function mountPinTool(api: PinToolApi): void {
       // A pin behind a tilted camera has no place on screen.
       group.style.display = projection.project(pin.x, pin.y, at) ? '' : 'none';
       group.setAttribute('transform', `translate(${at[0].toFixed(1)} ${at[1].toFixed(1)})`);
-      group.lastElementChild!.textContent = String(i + 1);
+      group.children[1].textContent = String(i + 1);
       const title = pin.text ? `#${i + 1} ${pin.text}` : `#${i + 1}`;
       if (group.dataset.title !== title) {
         group.dataset.title = title;
@@ -144,17 +146,17 @@ export function mountPinTool(api: PinToolApi): void {
         group.append(tip);
       }
     });
-    // The view moves with gestures and animations: follow it while pins are shown, as the measure overlay does.
-    if (list.length || active) frame = requestAnimationFrame(draw);
   }
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(draw);
   };
+  map.addEventListener('v2-map-view', () => {
+    if (api.getSettings().pins?.length) schedule();
+  });
   const setActive = (on: boolean) => {
     active = on;
     button.setAttribute('aria-pressed', String(on));
     map.querySelector('.canvas-wrap')?.classList.toggle('pinning', on);
-    schedule();
   };
   button.onclick = () => {
     // One map tool at a time.

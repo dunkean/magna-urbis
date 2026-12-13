@@ -6,7 +6,7 @@ import { MAX_REGIONAL_EXITS, REGIONAL_EXIT_CLASSES } from './regionalExits';
 import { defaultProgrammeContext, MAX_ROLE_COUNT, type ProgrammeContext } from '../../../rust/bridge/urbanConfig';
 
 interface Extras {
-  names?: Pick<NonNullable<V2Settings['naming']>, 'title' | 'places' | 'labels' | 'features' | 'variations' | 'rpgLabels' | 'rpgPins'>;
+  names?: Pick<NonNullable<V2Settings['naming']>, 'title' | 'places' | 'labels' | 'features' | 'variations' | 'rpgLabels' | 'rpgPins' | 'labelTypography' | 'populationMarkers'>;
   places?: [string, string][];
   pins?: [number, string][];
   roads?: RoadOverrides;
@@ -16,8 +16,8 @@ interface Extras {
 }
 
 export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Extras['places']>): Extras | undefined {
-  const { title, places, labels, features, variations, rpgLabels, rpgPins } = settings.naming ?? {};
-  const editedLabels = Object.entries(labels ?? {}).filter(([id, edit]) => edit.text !== undefined || (id.startsWith('free:') && edit.anchor));
+  const { title, places, labels, features, variations, rpgLabels, rpgPins, labelTypography, populationMarkers } = settings.naming ?? {};
+  const editedLabels = Object.entries(labels ?? {}).filter(([id, edit]) => edit.text !== undefined || edit.style || edit.description || edit.activity || (id.startsWith('free:') && edit.anchor));
   const names: Extras['names'] = {};
   if (title !== undefined) names.title = title;
   if (Object.keys(places ?? {}).length) names.places = places;
@@ -26,6 +26,8 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   if (Object.keys(variations ?? {}).length) names.variations = variations;
   if (rpgLabels) names.rpgLabels = rpgLabels;
   if (rpgPins?.length) names.rpgPins = rpgPins;
+  if (Object.keys(labelTypography ?? {}).length) names.labelTypography = labelTypography;
+  if (populationMarkers) names.populationMarkers = populationMarkers;
 
   const extras: Extras = {};
   const programme = settings.urban?.layout?.programme;

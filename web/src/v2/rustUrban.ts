@@ -63,6 +63,9 @@ export interface RustTownSnapshot {
   buildingKey?: string;
   /** Reconciled native programme evidence for this exact retained house scene. */
   capacityKey?: string;
+  /** Compact capacity facts and programme signature `partitions` were reconciled from (`urbanCapacityDelta`): data, so
+   * it survives clones, worker transfers and the local-edit merge; a programme that no longer matches ignores it. */
+  capacityBasis?: import('./urbanCapacityDelta').CapacityBasis;
   layouts: Layout[];
   /** Surveyed streets and the cadastral area served by them. Reruns retain this source plan. */
   importedLayout?: Layout;
@@ -802,7 +805,7 @@ export async function generateRustTown(
     snapshot.quarterZones = quarterZones;
     snapshot.programmeKey = undefined;
     snapshot.requests = snapshot.sites = snapshot.siteQuery = undefined;
-    snapshot.scene = undefined;
+    snapshot.scene = snapshot.capacityBasis = undefined;
   };
   // Parcel/block override edits of a retained town: only the blocks they touch or reshape are recut, programmed and built.
   const scopedBlockEdit = async (): Promise<{ requests: number } | undefined> => {
@@ -880,7 +883,7 @@ export async function generateRustTown(
     snapshot.programmeKey = programmeKey;
     snapshot.requests = snapshot.sites = snapshot.siteQuery = undefined;
     snapshot.scene = undefined;
-    snapshot.capacityKey = undefined;
+    snapshot.capacityKey = snapshot.capacityBasis = undefined;
   }
   // A fresh plan can reindex blocks or move a street. Decide whether the existing merge accepts it before
   // generating any sites, and reuse that decision when installing the result.
@@ -1277,13 +1280,18 @@ export async function generateRustTown(
       // authoritative parcel objects instead of installing a second JSON
       // floating-point round trip of their coordinates and access contacts.
       // Unchanged capacity facts reuse the reconciled partitions; a few changed
-      // lots are reconciled alone in Rust (`urbanCapacityDelta`).
+      // lots are reconciled alone in Rust (`urbanCapacityDelta`). The basis travels with the snapshot.
+      // Rust `reconcile_built` reads partitions and scene only: the town layouts are not uploaded with it.
       const { reconcileBuiltCapacity } = await import('./urbanCapacityDelta');
-      const capacity = await reconcileBuiltCapacity(snapshot.partitions!, snapshot.scene, async (partitions, scene) =>
-        required<Partition[]>(await request('builtCapacity', { layouts: snapshot.layouts, partitions, scene, parcelConfig: config.parcels }), 'partitions'),
+      const capacity = await reconcileBuiltCapacity(
+        snapshot.partitions!,
+        snapshot.scene,
+        async (partitions, scene) => required<Partition[]>(await request('builtCapacity', { partitions, scene, parcelConfig: config.parcels }), 'partitions'),
+        snapshot.capacityBasis,
       );
       snapshot.partitions = capacity.partitions;
-      capacityMode = `${capacity.mode}:${capacity.parcels}`;
+      snapshot.capacityBasis = capacity.basis;
+      capacityMode = `${capacity.mode}:${capacity.parcels}${capacity.fallback ? `:${capacity.fallback}` : ''}`;
       snapshot.capacityKey = buildingKey;
     }
   }

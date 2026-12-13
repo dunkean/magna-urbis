@@ -4,7 +4,7 @@
  */
 import { ambienceLook } from '../../render/style/ambience';
 import type { PageActions, PageState } from './contract';
-import { setText, bindTree, translate, registerMessages, numberLocale } from '../i18n';
+import { setText, bindTree, translate, registerMessages, numberLocale, insertHTML } from '../i18n';
 import { mapPresentation } from '../mapPresentation';
 import { ruralSemanticLegend } from '../../render/semanticLayer';
 import { withRuralDetails } from '../../render/ruralDetails';
@@ -21,7 +21,7 @@ import type { ExportRect } from '../../ui/exportCropGeometry';
 import type { World } from '../../gen/types';
 import type { ExportLayers } from '../../render/exportLayers';
 import { chooseExportArea, type ExportArea } from '../../ui/exportCrop';
-import { supportsSvgExport } from '../exportOptions';
+import { exportRetentionNotice, isCompleteProjectExport, supportsSvgExport } from '../exportOptions';
 import { heightmapPng } from '../../ui/terrainHeightmap';
 import ExportWorker from '../export.worker?worker';
 import type { SvgGroundImage } from '../export.worker';
@@ -31,6 +31,7 @@ import { projectWorld } from '../project';
 import { projectJob } from './projectWorkers';
 import { recipeExportRequest } from './recipeSharing';
 import { captureWorldPng } from './worldNavigation';
+import { autosaveHeld } from '../autosave';
 
 export function createExportsActions(state: PageState, actions: PageActions) {
   function download(blob: Blob, name: string): void {
@@ -283,12 +284,9 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     $('#export-mesh-options').hidden = !isMeshExport(format);
     $('#export-metadata-options').hidden = !isMeshExport(format) && !isVttExport(format);
     const explicit: Record<string, string> = {
-      binary: 'The binary project retains the exact map, settings and edits in a compressed file.',
       project: 'The JSON project is a readable interchange format. Use Save map for a smaller file.',
       heightmap: '65,536-level PNG with its elevation range, ready to import again. Save map retains the exact FP32 grids.',
-      recipe: 'The recipe retains settings and edits. Faithful reproduction requires the same engine version.',
-      seed: 'The seed alone contains neither your settings nor your edits.',
-      names: 'Renamed places and edited labels, which the short code does not carry.',
+      recipe: 'Faithful reproduction requires the same engine version.',
       foundry: 'Includes a Foundry 14 scene JSON and its background image.',
       owlbear: 'Includes a PNG for the scene importer and UVTT for Smoke & Spectre!.',
       roll20: 'Import this UVTT from the Roll20 page menu using Upload Background.',
@@ -296,8 +294,15 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       capture3d: 'Capture the current 3D camera at the displayed size.',
       capture2d: 'Capture the current map view at the displayed size.',
     };
-    const visual = available ? 'Visual exports use the current map without rerunning generation.' : 'SVG is unavailable for the current style. Use PNG.';
-    setText($('#export-note'), explicit[format] ?? (isMeshExport(format) ? 'Exports metric meshes and a terrain texture. Resolution controls the texture size.' : visual));
+    const note = explicit[format] ?? (isMeshExport(format) ? 'Exports metric meshes and a terrain texture. Resolution controls the texture size.' : '');
+    setText($('#export-note'), note);
+    const scope = document.getElementById('export-retention');
+    if (scope) {
+      const hasCommittedMap = !!projectWorld(state);
+      scope.classList.toggle('warning', !isCompleteProjectExport(format) || !hasCommittedMap || !!state.previewBase);
+      const kind = isVttExport(format) ? 'vtt' : isMeshExport(format) ? 'mesh' : format;
+      setText(scope, exportRetentionNotice(kind, hasCommittedMap, !!state.previewBase));
+    }
   }
   return { download, svgMapExport, pngMapExport, uvttMapExport, meshMapExport, heightmapBlob, syncExportOptions };
 }
@@ -368,18 +373,31 @@ export function mountExports(state: PageState, actions: PageActions): void {
     'Largeur (m)': { en: 'Width (m)', fr: 'Largeur (m)' },
     'Hauteur (m)': { en: 'Height (m)', fr: 'Hauteur (m)' },
     'Names · JSON': { en: 'Names · JSON', fr: 'Noms · JSON' },
-    'Renamed places and edited labels, which the short code does not carry.': { en: 'Renamed places and edited labels, which the short code does not carry.', fr: 'Les lieux renommés et les étiquettes modifiées, que le code court ne contient pas.' },
+    'Faithful reproduction requires the same engine version.': { en: 'Faithful reproduction requires the same engine version.', fr: 'Une reconstruction fidèle exige la même version du moteur.' },
+    'Wait for the current edit to finish before exporting.': { en: 'Wait for the current edit to finish before exporting.', fr: 'Attendez la fin de la retouche en cours avant d’exporter.' },
   });
 
+  insertHTML($('#export-note'), 'beforebegin', '<p id="export-retention" class="hint" role="status"></p>');
+  $('#export-format').setAttribute('aria-describedby', 'export-retention');
+  $('#export-go').setAttribute('aria-describedby', 'export-retention');
   $<HTMLSelectElement>('#export-format').onchange = actions.syncExportOptions;
   $<HTMLSelectElement>('#export-style').onchange = actions.syncExportOptions;
 
   $('#export-go').onclick = async () => {
     if (state.busy || $<HTMLButtonElement>('#export-go').disabled) return;
     const format = $<HTMLSelectElement>('#export-format').value;
+    if (autosaveHeld()) {
+      actions.toast('Wait for the current edit to finish before exporting.');
+      return;
+    }
+    const savedWorld = projectWorld(state);
+    if (isCompleteProjectExport(format) && !savedWorld) {
+      actions.toast(exportRetentionNotice(format));
+      return;
+    }
     migrateUrbanSeeds(state.settings);
     $<HTMLInputElement>('#seed').value = state.settings.options.seed;
-    if (!state.world && !['recipe', 'seed', 'names'].includes(format)) {
+    if (!isCompleteProjectExport(format) && !state.world && !['recipe', 'seed', 'names'].includes(format)) {
       actions.toast('Create a map first.');
       return;
     }
@@ -390,14 +408,14 @@ export function mountExports(state: PageState, actions: PageActions): void {
     try {
       const name = `magna-urbis-${state.settings.options.seed.replace(/[^\w-]/g, '_').slice(0, 45)}`;
       if (format === 'binary') {
-        const buffer = await projectJob<ArrayBuffer>({ action: 'serialize-binary', settings: state.settings, world: projectWorld(state), mods: state.mods });
+        const buffer = await projectJob<ArrayBuffer>({ action: 'serialize-binary', settings: state.settings, world: savedWorld, mods: state.mods });
         actions.download(new Blob([buffer], { type: 'application/octet-stream' }), `${name}.project.muproj`);
       } else if (format === 'capture3d' || format === 'capture2d') {
         actions.download(await captureWorldPng(state), `${name}.${format === 'capture3d' ? '3d' : 'view'}.png`);
       } else if (format === 'project' || format === 'recipe') {
         actions.download(
           await projectJob<Blob>(
-            format === 'recipe' ? recipeExportRequest(state.settings, state.mods, state.world?.mapSize) : { action: 'serialize', settings: state.settings, world: projectWorld(state), mods: state.mods },
+            format === 'recipe' ? recipeExportRequest(state.settings, state.mods, savedWorld?.mapSize) : { action: 'serialize', settings: state.settings, world: savedWorld, mods: state.mods },
           ),
           `${name}.${format}.json`,
         );

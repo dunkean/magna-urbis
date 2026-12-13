@@ -38,6 +38,50 @@ export function renameMap(source: World, settings: V2Settings, language: Languag
   return nameMap(source, settings, language);
 }
 
+/** A complete map already owns its named features, including the ones created or removed by direct edits. */
+export function restoreMapNames(source: World, settings: V2Settings, language: Language): World {
+  const names = source.names;
+  if (!names) return renameMap(source, settings, language);
+  const naming = settings.naming;
+  const places = Object.entries(naming?.places ?? {}).filter(([key, text]) => {
+    const saved = key === 'main' ? names.town : source.settlements?.find(place => place.key === key)?.name;
+    return text !== saved;
+  });
+  const title = naming?.title?.trim();
+  const edits = naming?.labels;
+  const hasEdits = !!edits && Object.keys(edits).length > 0;
+  const world = { ...source };
+  if (places.length || title || hasEdits) {
+    world.names = { ...names, entries: names.entries.map(entry => ({ ...entry })) };
+    world.settlements = source.settlements?.map(place => ({ ...place }));
+    if (source.urban?.sites) world.urban = { ...source.urban, sites: source.urban.sites.map(site => ({ ...site })) };
+    for (const [key, text] of places) setSettlementName(world, key, text);
+    if (title) world.names.town = title;
+    applyLabelEdits(world, edits);
+  }
+  applyRpgPins(world, naming);
+  return world;
+}
+
+/** Reapply positions, visibility and styling on the retained names after an overlay edit. */
+export function refreshMapLabelPresentation(source: World, settings: V2Settings): World {
+  const world = { ...source };
+  if (source.names) {
+    const pending = { ...settings.naming?.labels };
+    const entries = source.names.entries.flatMap(entry => {
+      const edit = pending[entry.id];
+      delete pending[entry.id];
+      if (!edit && entry.sub === 'free' && entry.id.startsWith('free:')) return [];
+      if (!edit && entry.labelAnchor === undefined && entry.labelStyle === undefined && entry.description === undefined && entry.activity === undefined && !entry.hidden && !entry.forceVisible) return [entry];
+      return [{ ...entry, labelAnchor: edit?.anchor, labelStyle: edit?.style, description: edit?.description, activity: edit?.activity, hidden: edit?.hidden || undefined, forceVisible: edit?.hidden === false || undefined }];
+    });
+    world.names = { ...source.names, entries };
+    applyLabelEdits(world, pending);
+  }
+  applyRpgPins(world, settings.naming);
+  return world;
+}
+
 /** Use the full run's naming inputs and bank for the changed town, with the rest of the map retained. */
 export function renameLocalTown(previous: World, source: World, settings: V2Settings, key: string): World {
   if (source.stats['osm.attribution'] && source.names?.entries.some(entry => entry.id.startsWith('osm:'))) return source;
@@ -56,7 +100,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
       .map(entry => {
         const parts = bank[entry.id]?.parts ?? entry.parts ?? { kind: entry.kind, proper: entry.text, cultural: entry.text, opaque: true };
         bank[entry.id] ??= { parts };
-        return { ...entry, parts, text: presentName(parts, presentation), canonicalText: parts.cultural, hidden: undefined, forceVisible: undefined, labelStyle: undefined, labelAnchor: undefined };
+        return { ...entry, parts, text: presentName(parts, presentation), canonicalText: parts.cultural, hidden: undefined, forceVisible: undefined, labelStyle: undefined, labelAnchor: undefined, description: undefined, activity: undefined };
       });
     const names = { ...source.names, bank, presentation, entries: [...entries, ...generateTerrainToponyms(source, presentation, namingPolicy(settings.naming))] };
     const world = { ...source, settlements: source.settlements?.map(place => ({ ...place })), names };
@@ -290,6 +334,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
       const main = settlements?.find(place => place.key === local.key);
       if (main && source.urban === edited.urban) main.urban = world.urban;
     }
+    applyRpgPins(world, settings.naming);
     return { ...world, options: source.options };
   }
   for (const entry of world.names.entries) if (entry.reference?.form === 'name') setSettlementName(world, entry.reference.key, manual.get(entry.reference.key) ?? entry.parts?.proper ?? entry.text);

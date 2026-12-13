@@ -1,11 +1,11 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
 import { capturePage, captureProfile, launchV2Chrome, openV2, settleV2 } from './v2_browser_driver.mjs';
-import { editFailure, editScreenshot, openEditingCategory } from './v2_editing_qa_helpers.mjs';
+import { editFailure, editScreenshot, generateEditingFixture, openEditingCategory } from './v2_editing_qa_helpers.mjs';
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 
 const out = 'out/v2-editing';
-await mkdir(out, { recursive: true });
+const fixture = generateEditingFixture(`${out}/fixture.json`);
 const browser = await launchV2Chrome({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
 const page = await capturePage(browser);
 const errors = [];
@@ -23,7 +23,7 @@ try {
   await page.locator('#labels-open').waitFor({ state: 'attached' });
   await reveal('#import-open');
   await page.locator('#import-open').click();
-  await page.locator('#project-file').setInputFiles(`${out}/fixture.json`);
+  await page.locator('#project-file').setInputFiles(fixture);
   await page.locator('#import-dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false');
   await settleV2(page);
@@ -73,9 +73,12 @@ try {
   await text.fill('North watch');
   await text.dispatchEvent('change');
   await page.waitForTimeout(350);
-  await labels.locator('.map-label-style summary').click();
-  await labels.locator('input[type=color]').fill('#aa3322');
-  await labels.locator('input[type=color]').dispatchEvent('change');
+  const style = labels.locator('.map-label-card .map-label-style');
+  await style.locator('summary').click();
+  await style.getByRole('checkbox', { name: 'Custom colour' }).check();
+  const color = style.locator('input[type=color]');
+  await color.fill('#aa3322');
+  await color.dispatchEvent('change');
   await page.waitForTimeout(350);
   assert((await page.locator('.map-label-marker:not([hidden])').count()) === 1, 'the selected label is marked on the map');
   const visibility = labels.getByRole('group', { name: 'Name visibility', exact: true });

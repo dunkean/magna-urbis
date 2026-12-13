@@ -8,7 +8,7 @@ import type { CityScene } from '../city/model/contract';
 import { DEFAULT_TEXT, textPlacement, drawMapLabels, cityTextLabels, type TextSettings } from '../textLayer';
 import type { World } from '../../gen/types';
 import { View } from '../view';
-import { buildMapLabels, placeMapLabels, MapLabel, PlacedMapLabel } from '../mapLabels';
+import { buildMapLabels, placeMapLabels, withinLabelZoom, MapLabel, PlacedMapLabel, type LabelZoomRange } from '../mapLabels';
 import { fontString, KindStyle } from '../labelStyles';
 import { compactMapPanels } from '../legend';
 import type { CartographyContext } from './context';
@@ -60,7 +60,8 @@ export function createNames(c: CartographyContext) {
   let placementLast: { labels: MapLabel[]; cx: number; cy: number; scale: number; w: number; h: number; maxLabels: number; pad: number; reserved: boolean; placed: PlacedMapLabel[] } | undefined;
   let textSourcesOf: readonly CityScene[] | undefined,
     textLabelsOf: MapLabel[] | undefined,
-    combinedLabels: MapLabel[] = mapLabels;
+    combinedLabels: MapLabel[] = mapLabels,
+    zoomRanges: LabelZoomRange[] = [];
   /** The last exact placement, for the live text layer (render/live/contract.ts); a new object per placement. */
   let liveTextLast: LiveTextPlacement | undefined,
     liveTextRevision = 0;
@@ -74,13 +75,19 @@ export function createNames(c: CartographyContext) {
       my = (y: number): number => (y - cssH / 2) * k + oy;
     return last.placed.map(pl => {
       const symbol = pl.symbol && { ...pl.symbol, x: mx(pl.symbol.x), y: my(pl.symbol.y) };
+      if (symbol?.anchor) {
+        const x = (symbol.anchor.x - last.cx) * last.scale + cssW / 2;
+        const y = (symbol.anchor.y - last.cy) * last.scale + cssH / 2;
+        symbol.x = mx(x) + pl.symbol!.x - x;
+        symbol.y = my(y) + pl.symbol!.y - y;
+      }
       if (pl.path || pl.glyphs.some(g => g.a !== 0)) {
         return { ...pl, cx: mx(pl.cx), cy: my(pl.cy), symbol, path: pl.path?.map(([x, y]) => [mx(x), my(y)] as [number, number]), glyphs: pl.glyphs.map(g => ({ ...g, x: mx(g.x), y: my(g.y) })) };
       }
       const ax = pl.symbol ? pl.symbol.x : (pl.label.x - last.cx) * last.scale + cssW / 2,
         ay = pl.symbol ? pl.symbol.y : (pl.label.y - last.cy) * last.scale + cssH / 2;
-      const dx = mx(ax) - ax,
-        dy = my(ay) - ay;
+      const dx = (symbol?.x ?? mx(ax)) - ax,
+        dy = (symbol?.y ?? my(ay)) - ay;
       return { ...pl, cx: pl.cx + dx, cy: pl.cy + dy, symbol, glyphs: pl.glyphs.map(g => ({ ...g, x: g.x + dx, y: g.y + dy })) };
     });
   }
@@ -95,6 +102,7 @@ export function createNames(c: CartographyContext) {
       textLabelsOf = mapLabels;
       const replaced = (c.world.names?.entries ?? []).flatMap(e => (e.replacedAnchor ? [e.replacedAnchor] : []));
       combinedLabels = sources?.length ? [...mapLabels, ...sources.flatMap(source => cityTextLabels(source, text, pal, c.world)).filter(label => !replaced.some(p => Math.abs(p.x - label.x) < 0.01 && Math.abs(p.y - label.y) < 0.01))] : mapLabels;
+      zoomRanges = combinedLabels.flatMap(label => label.zoom ? [label.zoom] : []);
     }
     placedLast = [];
     if (!overlays.labels || !combinedLabels.length || !measure) return false;
@@ -105,7 +113,7 @@ export function createNames(c: CartographyContext) {
       last = placementLast;
     if (last && last.labels === combinedLabels && last.cx === view.cx && last.cy === view.cy && last.scale === view.scale && last.w === cssW && last.h === cssH && last.maxLabels === placement.maxLabels && last.pad === placement.pad && !last.reserved === !reserved)
       placedLast = last.placed;
-    else if (moving && last && last.labels === combinedLabels && last.w === cssW && last.h === cssH) placedLast = movedPlacement(last, view, cssW, cssH);
+    else if (moving && last && last.labels === combinedLabels && last.w === cssW && last.h === cssH && !zoomRanges.some(range => withinLabelZoom(range, last.scale) !== withinLabelZoom(range, view.scale))) placedLast = movedPlacement(last, view, cssW, cssH);
     else {
       // Layouts are memoised per (measure, label style, text, size): a pan at a constant zoom lays nothing out again.
       const previous = last?.labels === combinedLabels ? new Set(last.placed.map(pl => pl.label)) : undefined;

@@ -25,6 +25,7 @@ import RoadRouteWorker from '../roadRoute.worker?worker';
 import { options } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { mountBuildingPlaceSearch } from './buildingPlaceSearch';
+import { cancelStandalonePlacement } from './standalonePlacement';
 
 registerMessages({
   'Add settlement': { en: 'Add settlement', fr: 'Ajouter un lieu' },
@@ -297,6 +298,8 @@ export function mountSettlementAdd(state: PageState, actions: PageActions, toolb
     const localConnection = !!state.world.settlements?.length && state.settings.runtime?.backend !== 'typescript' && state.settings.region?.roads !== null;
     const choice = await askSettlement(state.settings.options.culture, localConnection);
     if (!choice || state.busy || !state.world) return;
+    // One map click at a time: a standalone building being placed gives way.
+    cancelStandalonePlacement();
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'placement' }));
     state.pendingRegionPosition = undefined;
     state.pendingSettlement = point => void place(choice, point).catch(error => actions.toast(String(error), true));

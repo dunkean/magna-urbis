@@ -9,12 +9,16 @@ import type { NamingSettings } from '../gen/names/types';
 import { featureNameKey, nameHash } from '../gen/names/identity';
 import { lakeNameRegions } from '../gen/names/terrainFeatures';
 import { polygonArea, polygonCentroid } from '../gen/core/geom';
+import type { LabelTypography } from '../render/labelStyles';
+import { POPULATION_MARKER_ZOOM, type RpgPin } from '../render/mapLabels';
 
 export interface LabelEdit {
   text?: string;
   mode?: 'label' | 'proper';
   anchor?: Vec2;
-  style?: { color?: string; size?: number; bold?: boolean; italic?: boolean };
+  style?: LabelTypography;
+  description?: string;
+  activity?: string;
   /** New free labels and names attached to previously unnamed native city objects. */
   kind?: 'free' | 'quarter' | 'parcel' | 'building';
   /** True hides the name, false forces it on, absent lets the style place it automatically. */
@@ -198,11 +202,32 @@ export function labelCandidates(world: World): LabelCandidate[] {
   addRegionalCandidates(world, found);
   return [...found.values()];
 }
-/** The project's RPG pins on the map label layer (2D, 3D and exports) while their switch is on. */
+export function pinPosition(pin: RpgPin, anchor?: Vec2): Vec2 {
+  return pin.place && anchor ? { x: anchor.x + pin.place.dx, y: anchor.y + pin.place.dy } : { x: pin.x, y: pin.y };
+}
+
+/** Preserve annotation settings independently of regeneration, using the current feature and settlement positions. */
 export function applyRpgPins(world: World, naming: NamingSettings | undefined): void {
-  // The pins were normalised when the settings were read (project.ts validateSettings).
-  if (naming?.rpgLabels) world.mapAnnotations = { enabled: true, pins: naming.rpgPins ?? [] };
-  else delete world.mapAnnotations;
+  if (!naming?.rpgLabels && !naming?.labelTypography && !naming?.populationMarkers?.enabled) {
+    delete world.mapAnnotations;
+    return;
+  }
+  const annotations: NonNullable<World['mapAnnotations']> = { enabled: !!naming.rpgLabels, typography: naming.labelTypography };
+  if (naming.rpgLabels && naming.rpgPins?.length) {
+    const linked = naming.rpgPins.flatMap(pin => pin.place ? [pin.place.id] : []);
+    const anchors = linked.length ? new Map(world.names?.entries.map(c => [c.id, c.anchor])) : undefined;
+    if (anchors && linked.some(id => !anchors.has(id))) for (const candidate of labelCandidates(world)) anchors.set(candidate.id, candidate.anchor);
+    annotations.pins = naming.rpgPins.map(pin => pin.place ? { ...pin, ...pinPosition(pin, anchors?.get(pin.place.id)) } : pin);
+  }
+  if (naming.populationMarkers?.enabled) {
+    const { minScale, maxScale } = naming.populationMarkers;
+    const places = (world.settlements ?? []).filter(p => Number.isFinite(p.population) && p.population > 0);
+    annotations.population = {
+      zoom: { minScale: minScale ?? POPULATION_MARKER_ZOOM.minScale, maxScale: maxScale ?? POPULATION_MARKER_ZOOM.maxScale },
+      places: places.map(p => ({ key: p.key, name: p.name, population: p.population, ...(p.core ?? p.center) })),
+    };
+  }
+  world.mapAnnotations = annotations;
 }
 /** Applied after generation so author text remains independent of display-language recomposition. */
 export function applyLabelEdits(world: World, edits?: Record<string, LabelEdit>, townKey?: string): void {
@@ -242,6 +267,8 @@ export function applyLabelEdits(world: World, edits?: Record<string, LabelEdit>,
       }
       existing.labelAnchor = edit.anchor;
       existing.labelStyle = edit.style;
+      existing.description = edit.description;
+      existing.activity = edit.activity;
       existing.hidden = edit.hidden || undefined;
       existing.forceVisible = edit.hidden === false || undefined;
       continue;
@@ -262,6 +289,8 @@ export function applyLabelEdits(world: World, edits?: Record<string, LabelEdit>,
         forceVisible: edit.hidden === false || undefined,
         hidden: edit.hidden || undefined,
         labelStyle: edit.style,
+        description: edit.description,
+        activity: edit.activity,
         sub: candidate?.kind ?? 'free',
         ...(candidate?.text ? { replacedAnchor: candidate.anchor } : {}),
       };

@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { settleV2 } from './v2_browser_driver.mjs';
+
+export function generateEditingFixture(destination) {
+  const path = resolve(destination);
+  execFileSync(process.execPath, ['--import', './scripts/shaderModuleStubs.mjs', '--import', 'tsx', 'scripts/v2_editing_fixture.ts', path], { cwd: new URL('..', import.meta.url), windowsHide: true });
+  return path;
+}
 
 export async function openEditingCategory(page, category) {
   const control = page.locator(`[data-editor-open="${category}"]`);

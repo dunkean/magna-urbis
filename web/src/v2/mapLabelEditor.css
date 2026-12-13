@@ -21,3 +21,37 @@
   grid-column: 1 / -1;
   padding-inline: 7px;
 }
+
+.map-label-metadata,
+.map-label-rpg li > details {
+  display: grid;
+  gap: 5px;
+}
+
+.map-label-metadata > .map-label-field,
+.map-label-rpg li > details > .map-label-field {
+  display: grid;
+  margin: 4px 0;
+}
+
+.map-label-metadata textarea,
+.map-label-rpg textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.map-label-metadata > small:not([hidden]) {
+  display: block;
+}
+
+.map-label-rpg ol {
+  padding-inline-start: 1.4em;
+}
+
+.map-label-rpg li + li {
+  margin-top: 6px;
+}
+
+.map-label-rpg li > input {
+  max-width: 100%;
+}

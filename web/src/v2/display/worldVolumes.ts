@@ -72,6 +72,8 @@ import { countWork } from '../../render/workCount';
 import { sameContent } from '../terrainIntern';
 import type { NativeCityMap } from '../nativeCityMap';
 import { localEditRegions, meetsRects, type EditRect } from '../localEditRegion';
+import { changedSceneBuildings, editedNativeCities } from '../nativeSceneEdits';
+import { nativeCityRecords } from '../nativeProducts';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
 import { PaintedTreePlacement, TreeYards, type PaintedTreePalette } from '../../render/world/paintedTrees3d';
@@ -92,6 +94,14 @@ function buildingBounds(building: Parameters<typeof buildingOccupationSurfaces>[
         box.y1 = Math.max(box.y1, p.y + pad);
       }
   return box;
+}
+
+/** The regions of a local edit plus the boxes of the buildings a building edit moved, removed or added (the retained
+ * native products are the same, so localEditRegions does not see them): the ground is shaped again there only. */
+function withBuildingEditRegions(region: readonly EditRect[] | undefined, before: readonly RustTownSnapshot[], after: readonly RustTownSnapshot[]): readonly EditRect[] | undefined {
+  if (!region) return region;
+  const changed = changedSceneBuildings(before, after);
+  return changed.length ? [...region, ...changed.map(b => buildingBounds(b, REGION_LOT_REACH))] : region;
 }
 
 type TreeSource = Omit<TreeInputs, 'height'>;
@@ -382,7 +392,9 @@ export class WorldVolumes {
 
     const plan = city3dPlanOptions(r),
       look = plan.appearance,
-      cities = v2NativeCities(world),
+      // The scenes show the building edits of the displayed towns (moved, deleted, copied, reinstated houses):
+      // a changed edit gives a new scene object, which composes the town again.
+      cities = editedNativeCities(world, v2NativeCities(world), nativeCityRecords(world)),
       source = this.townSource(world, cities),
       roads = townRoadStreets(world),
       regional = cityRegionalStreets(r, roads),
@@ -608,7 +620,7 @@ export class WorldVolumes {
       let shape: GroundShape | undefined;
       // A local edit of the town on the same relief and ground options shapes the ground again only where it changed.
       const held = meshes && meshes.inputs.heights === heights && meshes.terraces === r.city.terraces && meshes.levelled === levelled && meshes.inputs.roads === steepRoads && meshes.inputs.activities === next.activities ? meshes : undefined,
-        region = held && !r.underdark ? localEditRegions(held.inputs.world, world) : undefined;
+        region = held && !r.underdark ? withBuildingEditRegions(localEditRegions(held.inputs.world, world), held.inputs.cities, cities) : undefined;
       if (held && region && !region.length) shape = held.shape;
       else if (!r.underdark) {
         // Projections of accepted plans keep their recorded heights: nothing is shaped to them.

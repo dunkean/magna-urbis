@@ -1,0 +1,60 @@
+.town-section {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+}
+.town-section > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.town-growth select,
+.town-metadata textarea,
+.town-metadata input[type='text'] {
+  width: 100%;
+  box-sizing: border-box;
+}
+.town-growth button {
+  margin-top: 6px;
+  margin-right: 6px;
+}
+.town-growth-compare table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.town-growth-compare th,
+.town-growth-compare td {
+  padding: 2px 4px;
+  text-align: right;
+}
+.town-growth-compare th:first-child,
+.town-growth-compare td:first-child {
+  text-align: left;
+}
+.town-growth-compare .is-more {
+  color: var(--accent, #3f7a3a);
+}
+.town-growth-compare .is-less {
+  color: var(--warning, #a5582c);
+}
+.town-growth-phases {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.town-metadata-field {
+  margin-top: 8px;
+}
+.town-metadata-source {
+  margin-left: 6px;
+  opacity: 0.7;
+}
+.town-metadata-field.is-manual .town-metadata-source {
+  opacity: 1;
+  font-weight: 600;
+}
+.town-metadata-computed {
+  margin: 4px 0;
+}

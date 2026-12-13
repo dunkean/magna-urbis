@@ -29,6 +29,7 @@ import { screenToWorld } from '../../render/view';
 import { extendSelection, mergeSubdivisions, planMerge, rerollSubdivisionBuildings, resetSubdivisionChildren, runSettingsTransaction, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
 import { $, esc } from './dom';
 import { mountCultureScopeActions } from '../cultureScopeActions';
+import { mergeQuarters, planQuarterMerge, quarterMergeOf, renameQuarterMerge, syncQuarterMerge, unmergeQuarters, QUARTER_CHOICE_FIELDS, type QuarterCandidate, type QuarterChoiceField } from '../quarterMerge';
 
 registerMessages({
   '{n} areas selected': { en: '{n} areas selected', fr: '{n} zones sélectionnées' },
@@ -85,6 +86,44 @@ registerMessages({
   'Outside the type filter.': { en: 'Outside the type filter.', fr: 'Hors du filtre de type.' },
   'Nothing to apply: no eligible area or no changed value.': { en: 'Nothing to apply: no eligible area or no changed value.', fr: 'Rien à appliquer : aucune zone éligible ou aucune valeur changée.' },
   'Updated {n} areas; their other properties are unchanged.': { en: 'Updated {n} areas; their other properties are unchanged.', fr: '{n} zones modifiées ; leurs autres propriétés sont inchangées.' },
+  'Shift+click or Add to selection gathers adjacent quarters into one merged quarter.': {
+    en: 'Shift+click or Add to selection gathers adjacent quarters into one merged quarter.',
+    fr: 'Maj+clic ou « Ajouter à la sélection » réunit des quartiers voisins en un seul quartier fusionné.',
+  },
+  'A part of a split quarter cannot be merged.': { en: 'A part of a split quarter cannot be merged.', fr: 'Une partie de quartier découpé ne peut pas être fusionnée.' },
+  'These quarters do not touch: select quarters that share a boundary or a street.': {
+    en: 'These quarters do not touch: select quarters that share a boundary or a street.',
+    fr: 'Ces quartiers ne se touchent pas : sélectionnez des quartiers qui partagent une limite ou une rue.',
+  },
+  'Name of the merged quarter': { en: 'Name of the merged quarter', fr: 'Nom du quartier fusionné' },
+  'Function to keep': { en: 'Function to keep', fr: 'Fonction à conserver' },
+  'Tissue to keep': { en: 'Tissue to keep', fr: 'Trame à conserver' },
+  'Culture to keep': { en: 'Culture to keep', fr: 'Culture à conserver' },
+  'Blocks, lots and buildings': { en: 'Blocks, lots and buildings', fr: 'Îlots, lots et bâtiments' },
+  'Keep their own edits': { en: 'Keep their own edits', fr: 'Garder leurs propres retouches' },
+  'Inherit the merged quarter': { en: 'Inherit the merged quarter', fr: 'Hériter du quartier fusionné' },
+  'Boundary: the quarters keep their outlines and the streets between them. The engine does not dissolve a quarter into its neighbour.': {
+    en: 'Boundary: the quarters keep their outlines and the streets between them. The engine does not dissolve a quarter into its neighbour.',
+    fr: 'Limite : les quartiers gardent leurs contours et les rues qui les séparent. Le moteur ne dissout pas un quartier dans son voisin.',
+  },
+  'Result: one quarter of {n} parts, {area} m², {b} building(s) rebuilt. Nothing changes until you confirm.': {
+    en: 'Result: one quarter of {n} parts, {area} m², {b} building(s) rebuilt. Nothing changes until you confirm.',
+    fr: 'Résultat : un quartier en {n} parties, {area} m², {b} bâtiment(s) reconstruit(s). Rien ne change avant validation.',
+  },
+  'Merged {n} quarters into one.': { en: 'Merged {n} quarters into one.', fr: '{n} quartiers fusionnés en un seul.' },
+  'Merged quarter: {name} ({n} parts). Its settings apply to every part.': {
+    en: 'Merged quarter: {name} ({n} parts). Its settings apply to every part.',
+    fr: 'Quartier fusionné : {name} ({n} parties). Ses réglages s’appliquent à chaque partie.',
+  },
+  Rename: { en: 'Rename', fr: 'Renommer' },
+  Unmerge: { en: 'Unmerge', fr: 'Défusionner' },
+  'Split the merged quarter back into its quarters with their former settings.': {
+    en: 'Split the merged quarter back into its quarters with their former settings.',
+    fr: 'Redécouper le quartier fusionné en ses quartiers, avec leurs réglages d’avant.',
+  },
+  'Quarters unmerged.': { en: 'Quarters unmerged.', fr: 'Quartiers défusionnés.' },
+  'Merged quarter renamed.': { en: 'Merged quarter renamed.', fr: 'Quartier fusionné renommé.' },
+  '(generated)': { en: '(generated)', fr: '(généré)' },
 });
 
 export function createSubdivisionInspector(state: PageState, actions: PageActions) {
@@ -149,7 +188,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
   }
   /** Turns "Add to selection" on or off: while on, the map click (toolbar) feeds `state.parcelMerge`. */
   function setPicking(on: boolean): void {
-    picking = on && !!selection && selection.kind !== 'quarter';
+    picking = on && !!selection;
     const current = selection;
     state.parcelMerge =
       picking && current
@@ -458,9 +497,156 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     }
     actions.toast(translate('Merged {n} areas into one.').replace('{n}', String(current.items.length)));
   }
+  /** Display name of quarter `index` of a town: its toponym, else "Quarter n". */
+  function quarterName(key: string, index: number, shape: LotShape, point: { x: number; y: number }): string {
+    const entry = state.world && entityNameEntry(state.world, { kind: 'quarter', town: key, index, point, rings: ringsOf(shape) });
+    return (entry && state.world && featureDisplayName(state.world, entry.id, state.settings)) || `${translate('Quarter')} ${index + 1}`;
+  }
+  /** A selected quarter with its effective values: its saved override over the generated district and phase. */
+  function quarterCandidate(key: string, item: SelectedArea): QuarterCandidate {
+    const layout = state.world && nativeCityRecords(state.world)?.[key]?.layouts[0];
+    const quarter = layout?.quarters[item.index];
+    const district = layout?.structure?.districts?.find(d => d.quarters.includes(item.index));
+    const own = state.settings.urban?.local?.[key]?.layout?.overrides?.quarters?.[item.id];
+    const generated = { role: district?.role, tissue: district?.tissue, wealth: district?.wealth, culture: layout?.phases?.[quarter?.phase ?? 0]?.culture ?? layout?.culture, zone: quarter?.zone };
+    const values = Object.fromEntries(Object.entries({ ...generated, ...own }).filter(([field, v]) => v !== undefined && field !== 'shape' && field !== 'parts' && field !== 'deleted' && field !== 'deletedParts' && field !== 'salt'));
+    return { id: item.id, shape: item.shape, name: quarterName(key, item.index, item.shape, item.point), values };
+  }
+  /** Outline rings of every member of a merged quarter (current world). */
+  function memberRings(key: string, members: readonly string[]) {
+    const urban = state.world && townUrban(state.world, key);
+    return (urban?.quarters ?? []).flatMap(q => (q.nativeId && members.includes(q.nativeId) ? ringsOf(q.poly) : []));
+  }
+  /** Confirms a staged quarter merge with the strategy read from the panel, as one transaction. */
+  async function confirmQuarterMerge(current: AreaSelection, candidates: QuarterCandidate[], strategy: Parameters<typeof mergeQuarters>[3], children: ReturnType<typeof childrenOf>): Promise<void> {
+    if (state.busy) {
+      actions.toast('Wait for the current generation to finish.', true);
+      return;
+    }
+    const next = structuredClone(state.settings);
+    const record = mergeQuarters(next, current.key, candidates, strategy, children);
+    if (!record) {
+      actions.toast(planQuarterMerge(state.settings, current.key, candidates).refusal ?? 'The merge was refused or interrupted. Nothing was changed.', true);
+      return;
+    }
+    const world = state.world;
+    setPicking(false);
+    for (const id of ['#selection-merge', '#selection-add', '#selection-clear']) {
+      const button = document.querySelector<HTMLButtonElement>(id);
+      if (button) button.disabled = true;
+    }
+    const ok = await runLocal(current.key, next, 'The merge was refused or interrupted. Nothing was changed.');
+    if (!ok) {
+      if (state.world === world) {
+        selection = current;
+        selectionWorld = world;
+        showSelection(current);
+      }
+      return;
+    }
+    actions.toast(translate('Merged {n} quarters into one.').replace('{n}', String(record.members.length)));
+    const [first] = current.items;
+    inspectSubdivision('quarter', first.point, current.key, first.id);
+  }
+  /** The staged merge of adjacent quarters: members, name, a choice for each conflicting function, tissue or culture,
+   * the descendants' strategy and the kept boundary. Writes nothing until Merge. */
+  function showQuarterSelection(current: AreaSelection): void {
+    const [first] = current.items;
+    actions.openInspector(current.key, current.kind);
+    state.selectedSubdivision = { key: current.key, kind: current.kind, id: first.id, point: first.point };
+    const candidates = current.items.map(item => quarterCandidate(current.key, item));
+    const plan = planQuarterMerge(state.settings, current.key, candidates),
+      detached = new Set(plan.detached);
+    const children = childrenOf(current.key, 'quarter', current.items.map(item => item.index));
+    const count = current.items.length;
+    state.selectionOutline.set(
+      current.items.flatMap(item => ringsOf(item.shape)),
+      `${count} → 1`,
+    );
+    const area = current.items.reduce((sum, item) => sum + polygonArea(item.shape), 0);
+    const preview = plan.refusal
+      ? ''
+      : translate('Result: one quarter of {n} parts, {area} m², {b} building(s) rebuilt. Nothing changes until you confirm.')
+          .replace('{n}', String(count))
+          .replace('{area}', String(Math.round(area)))
+          .replace('{b}', String(children.requests.length));
+    const labels: Record<QuarterChoiceField, string> = { role: 'Function to keep', tissue: 'Tissue to keep', culture: 'Culture to keep' };
+    const choices = QUARTER_CHOICE_FIELDS.flatMap(field => {
+      const values = plan.conflicts[field];
+      return values ? [`<label class="quarter-merge-choice">${esc(translate(labels[field]))} <select data-quarter-merge-choice="${field}">${values.map(v => `<option value="${esc(v)}" data-l10n-keep>${esc(v)}</option>`).join('')}</select></label>`] : [];
+    }).join('');
+    const hint = picking ? 'Click areas of the same level on the map to add or remove them.' : 'Shift+click or Add to selection gathers adjacent quarters into one merged quarter.';
+    const role = (item: SelectedArea, i: number) => translate(i === 0 ? 'kept' : detached.has(item.id) ? 'not touching' : 'absorbed');
+    setHTML(
+      $('#building-inspector'),
+      `<div class="edit-building area-selection quarter-merge" data-subdivision-kind="quarter" data-subdivision-key="${esc(current.key)}" data-selection-count="${count}"><h3>${esc(translate('{n} areas selected').replace('{n}', String(count)))}</h3><ol class="selection-list">${current.items
+        .map(
+          (item, i) =>
+            `<li data-selection-item="${esc(item.id)}" data-selection-role="${i === 0 ? 'kept' : detached.has(item.id) ? 'detached' : 'absorbed'}"${detached.has(item.id) ? ' class="warning"' : ''}><span data-l10n-keep>${esc(candidates[i].name)}</span> <small class="hint">${esc(role(item, i))}</small><button type="button" class="quiet small" data-selection-remove="${esc(item.id)}" aria-label="${esc(translate('Remove from selection'))}">×</button></li>`,
+        )
+        .join('')}</ol>${
+        plan.refusal
+          ? ''
+          : `<div class="quarter-merge-strategy"><label>${esc(translate('Name of the merged quarter'))} <input id="quarter-merge-name" type="text" maxlength="80" value="${esc(candidates[0].name)}" list="quarter-merge-names"></label><datalist id="quarter-merge-names">${candidates.map(c => `<option value="${esc(c.name)}"></option>`).join('')}</datalist>${choices}<label>${esc(translate('Blocks, lots and buildings'))} <select id="quarter-merge-descendants"><option value="keep">${esc(translate('Keep their own edits'))}</option><option value="inherit">${esc(translate('Inherit the merged quarter'))}</option></select></label><p class="hint">${esc(translate('Boundary: the quarters keep their outlines and the streets between them. The engine does not dissolve a quarter into its neighbour.'))}</p></div>`
+      }<div id="subdivision-actions" class="v2-edit-actions"><button id="selection-merge" type="button" class="small"${plan.refusal ? ` disabled title="${esc(translate(plan.refusal))}"` : ''}>${esc(translate('Merge {n}').replace('{n}', String(count)))}</button><button id="selection-add" type="button" class="small" aria-pressed="${picking}">${esc(translate('Add to selection'))}</button><button id="selection-clear" type="button" class="quiet small">${esc(translate('Cancel'))}</button></div><p id="selection-preview" class="hint"${preview ? '' : ' hidden'}>${esc(preview)}</p><p id="selection-status" class="hint selection-status${plan.refusal ? ' warning' : ''}" role="status">${esc(translate(plan.refusal ?? hint))}</p></div>`,
+    );
+    for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-selection-remove]')))
+      button.onclick = () => {
+        const item = current.items.find(x => x.id === button.dataset.selectionRemove)!;
+        inspectSubdivision(current.kind, item.point, current.key, item.id, true);
+      };
+    $('#selection-add').onclick = () => {
+      setPicking(!picking);
+      if (!plan.refusal) setText($('#selection-status'), picking ? 'Click areas of the same level on the map to add or remove them.' : 'Shift+click or Add to selection gathers adjacent quarters into one merged quarter.');
+    };
+    $('#selection-clear').onclick = () => {
+      picking = false;
+      inspectSubdivision(current.kind, first.point, current.key, first.id);
+    };
+    $('#selection-merge').onclick = () => {
+      const chosen: Partial<Record<QuarterChoiceField, string>> = {};
+      for (const select of Array.from(document.querySelectorAll<HTMLSelectElement>('[data-quarter-merge-choice]'))) chosen[select.dataset.quarterMergeChoice as QuarterChoiceField] = select.value;
+      const name = document.querySelector<HTMLInputElement>('#quarter-merge-name')?.value ?? candidates[0].name;
+      const descendants = document.querySelector<HTMLSelectElement>('#quarter-merge-descendants')?.value === 'inherit' ? 'inherit' : 'keep';
+      void confirmQuarterMerge(current, candidates, { name, descendants, choices: chosen }, children);
+    };
+    setPicking(picking);
+    $('#building-inspector').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  /** The merged quarter holding the open quarter: its name (renamable), its parts outlined, and Unmerge. */
+  function appendQuarterMergeTools(key: string, id: string): void {
+    const record = quarterMergeOf(state.settings, key, id);
+    if (!record) return;
+    state.selectionOutline.set(memberRings(key, record.members));
+    insertHTML(
+      $('#subdivision-controls'),
+      'beforebegin',
+      `<div class="quarter-merge-record" data-quarter-merge="${esc(record.members.join(','))}"><p class="hint" role="status">${esc(translate('Merged quarter: {name} ({n} parts). Its settings apply to every part.').replace('{name}', record.name).replace('{n}', String(record.members.length)))}</p><label>${esc(translate('Name of the merged quarter'))} <input id="quarter-merge-rename" type="text" maxlength="80" value="${esc(record.name)}"></label><div class="v2-edit-actions"><button id="quarter-merge-rename-apply" type="button" class="small">${esc(translate('Rename'))}</button><button id="quarter-unmerge" type="button" class="small" title="${esc(translate('Split the merged quarter back into its quarters with their former settings.'))}">${esc(translate('Unmerge'))}</button></div></div>`,
+    );
+    $('#quarter-merge-rename-apply').onclick = () => {
+      const next = structuredClone(state.settings);
+      if (!renameQuarterMerge(next, key, id, ($('#quarter-merge-rename') as HTMLInputElement).value)) return;
+      // The name is display data only: no regeneration.
+      state.settings = next;
+      actions.touchRecipe();
+      $('#building-inspector h3').textContent = quarterMergeOf(next, key, id)!.name;
+      actions.toast('Merged quarter renamed.');
+    };
+    $('#quarter-unmerge').onclick = async () => {
+      if (state.busy) {
+        actions.toast('Wait for the current generation to finish.', true);
+        return;
+      }
+      const next = structuredClone(state.settings);
+      if (!unmergeQuarters(next, key, id).length) return;
+      setPicking(false);
+      if (await runLocal(key, next)) actions.toast('Quarters unmerged.');
+    };
+  }
   /** The staged merge of several areas: the kept area first, the absorbed ones, the future outline's size and the
    * buildings rebuilt, why it is refused, Merge {n}, Add to selection and Cancel. Writes nothing to the settings. */
   function showSelection(current: AreaSelection): void {
+    if (current.kind === 'quarter') return showQuarterSelection(current);
     const [first] = current.items;
     actions.openInspector(current.key, current.kind);
     state.selectedSubdivision = { key: current.key, kind: current.kind, id: first.id, point: first.point };
@@ -490,7 +676,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         )
         .join(
           '',
-        )}</ol><div id="subdivision-actions" class="v2-edit-actions"><button id="selection-merge" type="button" class="small"${plan.refusal ? ` disabled title="${esc(translate(plan.refusal))}"` : ''}>${esc(translate('Merge {n}').replace('{n}', String(count)))}</button><button id="selection-add" type="button" class="small" aria-pressed="${picking}"${current.kind === 'quarter' ? ' disabled' : ''}>${esc(translate('Add to selection'))}</button><button id="selection-clear" type="button" class="quiet small">${esc(translate('Cancel'))}</button></div><p id="selection-preview" class="hint"${preview ? '' : ' hidden'}>${esc(preview)}</p><p id="selection-status" class="hint selection-status${plan.refusal ? ' warning' : ''}" role="status">${esc(translate(plan.refusal ?? hint))}</p></div>`,
+        )}</ol><div id="subdivision-actions" class="v2-edit-actions"><button id="selection-merge" type="button" class="small"${plan.refusal ? ` disabled title="${esc(translate(plan.refusal))}"` : ''}>${esc(translate('Merge {n}').replace('{n}', String(count)))}</button><button id="selection-add" type="button" class="small" aria-pressed="${picking}">${esc(translate('Add to selection'))}</button><button id="selection-clear" type="button" class="quiet small">${esc(translate('Cancel'))}</button></div><p id="selection-preview" class="hint"${preview ? '' : ' hidden'}>${esc(preview)}</p><p id="selection-status" class="hint selection-status${plan.refusal ? ' warning' : ''}" role="status">${esc(translate(plan.refusal ?? hint))}</p></div>`,
     );
     for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-selection-remove]')))
       button.onclick = () => {
@@ -519,10 +705,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     button.className = 'small';
     button.setAttribute('aria-pressed', String(picking));
     setText(button, 'Add to selection');
-    if (kind === 'quarter') {
-      button.disabled = true;
-      button.title = translate('Quarters cannot be merged. Merge their blocks or parcels instead.');
-    } else button.title = translate('Then click areas of the same level on the map (or Shift+click them) to merge them.');
+    if (kind === 'quarter') button.title = translate('Shift+click or Add to selection gathers adjacent quarters into one merged quarter.');
+    else button.title = translate('Then click areas of the same level on the map (or Shift+click them) to merge them.');
     button.onclick = () => {
       setPicking(!picking);
       setText($('#selection-status'), picking ? 'Click areas of the same level on the map to add or remove them.' : 'Regenerate keeps the seed. The dice creates a new random layout and descendants.');
@@ -591,7 +775,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       state.selectionOutline.set(rings);
       // The user's (or the generator's) name of this very area, wherever its label stands.
       const name = entityNameEntry(state.world, { kind, town: settlement.key, index: item.index, point: p, rings }),
-        title = (name && featureDisplayName(state.world, name.id, state.settings)) || translate(kind === 'quarter' ? 'Quarter' : kind === 'block' ? 'Block' : 'Parcel') + ' ' + (item.index + 1);
+        merged = kind === 'quarter' && nativeId ? quarterMergeOf(state.settings, settlement.key, nativeId) : undefined,
+        title = merged?.name || (name && featureDisplayName(state.world, name.id, state.settings)) || translate(kind === 'quarter' ? 'Quarter' : kind === 'block' ? 'Block' : 'Parcel') + ' ' + (item.index + 1);
       setHTML(
         $('#building-inspector'),
         `<div class="edit-building" data-subdivision-kind="${kind}" data-subdivision-key="${esc(settlement.key)}" data-selection-count="1"><h3 data-l10n-keep>${esc(title)}</h3><p class="hint" data-i18n="Regenerate this area and its descendants. Display settings stay unchanged.">${translate('Regenerate this area and its descendants. Display settings stay unchanged.')}</p><div id="subdivision-actions" class="v2-edit-actions"><button id="subdivision-apply" class="small selection-rebuild">↻ <span data-i18n="Regenerate area">${translate('Regenerate area')}</span></button><button id="subdivision-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button></div><p id="selection-status" class="hint selection-status" role="status" data-i18n="Regenerate keeps the seed. The dice creates a new random layout and descendants.">${translate('Regenerate keeps the seed. The dice creates a new random layout and descendants.')}</p><div id="subdivision-controls"></div></div>`,
@@ -628,6 +813,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
           const entries = (scope.layout.overrides.quarters ??= {});
           if (value) entries[nativeId] = value as QuarterOverride;
           else delete entries[nativeId];
+          // A merged quarter stays one quarter: its other parts take the same settings.
+          syncQuarterMerge(next, settlement.key, nativeId);
         } else {
           scope.parcels ??= {};
           scope.parcels.overrides ??= {};
@@ -741,6 +928,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       // A requested garrison fort the engine could not place says why, where it was asked.
       const garrison = kind === 'quarter' && native ? garrisonWarning([...native.layouts.flatMap(layout => layout.warnings ?? []), ...(native.warnings ?? [])], item.index) : undefined;
       if (garrison) insertHTML(controls, 'beforebegin', `<p class="warning" role="status">${esc(translate(garrison))}</p>`);
+      if (kind === 'quarter') appendQuarterMergeTools(settlement.key, nativeId);
       areaTools = appendAreaTools(settlement.key, kind, nativeId, item.shape, children, () => get() as Record<string, unknown> | undefined);
       organizeInspector($('#building-inspector'));
       actions.appendLocalFacts($('#building-inspector'), settlement.key, { kind, index: item.index });

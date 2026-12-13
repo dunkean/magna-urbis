@@ -148,6 +148,32 @@
 .building-window-generate .control-grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.building-window-place {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  display: grid;
+  gap: 4px;
+}
+.building-window-place[hidden] {
+  display: none;
+}
+.building-window-place h3 {
+  margin: 0;
+}
+.building-window-place select,
+.building-window-place input:not([type='checkbox']),
+.building-window-place-run {
+  width: 100%;
+  min-width: 0;
+}
+.building-window-placed-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.building-window-place-status.error {
+  color: var(--danger, #b3261e);
+}
 .building-window-run {
   width: 100%;
   margin-top: 10px;

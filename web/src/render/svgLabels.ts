@@ -30,7 +30,7 @@ export function placeForExport(world: World & MapLabelWorld, pal: Palette, measu
 }
 
 export function labelsSvg(world: World & MapLabelWorld, pal: Palette, measure?: Measure, legend = false, text: Readonly<TextSettings> = DEFAULT_TEXT): string {
-  if (!world.names && !world.mapAnnotations?.enabled && !world.site) return '';
+  if (!world.names && !world.mapAnnotations?.enabled && !world.mapAnnotations?.population && !world.site) return '';
   const { placed, scale } = placeForExport(world, pal, measure, legend, text);
   return placedMapLabelsSvg(placed, pal, scale);
 }
@@ -59,6 +59,8 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
       else runs.push({ s: g.ch, size: g.size });
     }
     const tspans = runs.map(r => `<tspan${r.size !== pl.size ? ` font-size="${f1(r.size * k)}"` : ''} xml:space="preserve">${esc(r.s)}</tspan>`).join('');
+    const annotation = [pl.label.description, pl.label.activity].filter(Boolean).join('\n');
+    if (annotation) body += `<g><desc>${esc(annotation)}</desc>`;
     const dy = f1(pl.size * 0.34 * k);
     if (pl.path && pl.path.length >= 2) {
       const d = pl.path.map(([x, y], j) => (j ? 'L' : 'M') + f1(x * k) + ' ' + f1(y * k)).join('');
@@ -92,6 +94,7 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
           body += `<circle cx="${f1(X)}" cy="${f1(Y)}" r="${f1(R * 0.75)}" fill="${c}"/>`;
       }
     }
+    if (annotation) body += '</g>';
   });
   return `<g class="layer-labels" font-family="${esc(family)}"><defs>${defs}</defs>${body}</g>`;
 }

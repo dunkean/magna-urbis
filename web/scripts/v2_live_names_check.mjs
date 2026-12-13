@@ -2,7 +2,7 @@
  * Live names overlay (E17 / E31): a name edited in the names editor is redrawn by the vector text layer alone, in the
  * top view and in the tilted 3D view, without a new display of the map (no client.show, no ground or town pass).
  *
- * Imports out/v2-editing/fixture.json, renames a drawn label through the UI in each view and checks:
+ * Imports a fresh editing fixture, renames a drawn label through the UI in each view and checks:
  *  - the names-only path ran (__muNames.updates) and the presented display request did not change;
  *  - the text layer uploaded new glyph instances and draws glyphs; the edited id is reported drawn;
  *  - the map pixels around the label changed (the new glyphs are on screen);
@@ -12,9 +12,10 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { capturePage, launchV2Chrome, require4090, settleV2 } from './v2_browser_driver.mjs';
+import { generateEditingFixture } from './v2_editing_qa_helpers.mjs';
 
 const out = 'out/v2-live-names';
-const fixturePath = process.env.MAGNA_LIVE_NAMES_FIXTURE ?? 'out/v2-editing/fixture.json';
+const fixturePath = process.env.MAGNA_LIVE_NAMES_FIXTURE ?? generateEditingFixture(`${out}/fixture.json`);
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174';
 const controlTimeout = { timeout: 8000 };
 await mkdir(out, { recursive: true });
@@ -39,23 +40,20 @@ try {
   const namesButton = page.locator('#labels-open');
   const labels = page.locator('.map-label-editor');
 
-  async function openNamePanel() {
-    const reopened = !(await labels.isVisible());
-    if (reopened) await namesButton.click(controlTimeout);
-    await labels.waitFor({ state: 'visible', ...controlTimeout });
-    return reopened;
-  }
-  await openNamePanel();
+  if (!(await labels.isVisible())) await namesButton.click(controlTimeout);
+  await labels.waitFor({ state: 'visible', ...controlTimeout });
 
   const target = await page.evaluate(() => {
     const world = window.__v2Test.world();
-    return world.names.entries.find(entry => entry.id === 'river:1' && entry.text) ?? world.names.entries.find(entry => entry.kind === 'river' && entry.text);
+    return world.names.entries.find(entry => entry.id === 'river:1' && entry.text && world.names.bank?.[entry.id])
+      ?? world.names.entries.find(entry => entry.kind === 'river' && entry.text && world.names.bank?.[entry.id]);
   });
-  assert(target, 'the imported fixture has a named river');
+  assert(target, 'the imported fixture has a named river recorded in the name bank');
   const row = labels.locator(`[data-label-id=${JSON.stringify(target.id)}]`);
   const field = row.locator('[data-label-action="text"]');
   const search = labels.getByRole('searchbox', { name: 'Search names' });
   const card = labels.locator('.map-label-card');
+  const activeName = card.getByRole('textbox', { name: 'Object name', exact: true });
   const visibility = card.getByRole('group', { name: 'Name visibility' });
   const rowState = row.locator('.map-label-row-state');
   await search.fill(target.text, controlTimeout);
@@ -112,9 +110,10 @@ try {
     await settleV2(page);
     const framed = await state();
     assertPresented(framed, camera);
-    let panelReopened;
     try {
-      panelReopened = await openNamePanel();
+      assert(await labels.isVisible(), `${viewName}: the Names panel stayed open`);
+      assert(await activeName.isVisible(), `${viewName}: the active name card stayed open`);
+      assert.equal(await activeName.inputValue(controlTimeout), framed.name, `${viewName}: camera changes keep the same active name`);
       await search.fill(framed.name, controlTimeout);
       await field.waitFor({ state: 'visible', ...controlTimeout });
       await field.focus(controlTimeout);
@@ -134,7 +133,7 @@ try {
           targetRowValue: input?.value,
         };
       }, target.id);
-      report.views[viewName] = { panelReopened, controls: details };
+      report.views[viewName] = { controls: details };
       throw new Error(`${viewName}: the name field could not be activated after setting the camera: ${JSON.stringify(details)}`, { cause: error });
     }
     await settleV2(page);
@@ -169,7 +168,7 @@ try {
     await search.fill(text, controlTimeout);
     assert.equal(await field.inputValue(controlTimeout), text);
     assert.match(await rowState.textContent(controlTimeout), /Forced · Drawn in this view/);
-    report.views[viewName] = { id: target.id, text, ms, panelReopened, before, after };
+    report.views[viewName] = { id: target.id, text, ms, before, after };
   }
 
   const top = await page.evaluate(() => window.__v2Test.camera3d());
@@ -191,6 +190,10 @@ try {
   await page.waitForFunction(id => window.__muNames.drawn().includes(id), target.id);
   await settleV2(page);
   assert.match(await rowState.textContent(controlTimeout), /Forced · Drawn in this view/);
+  await page.evaluate(camera => window.__v2Test.setCamera3d(camera), top);
+  await settleV2(page);
+  assert(await labels.isVisible(), 'returning to 2D keeps the Names panel open');
+  assert.equal(await activeName.inputValue(controlTimeout), 'Live Name Tilted');
 
   async function exportText(format) {
     await page.locator('#export-open').click();

@@ -15,6 +15,7 @@ import { polylineLength } from '../gen/core/geom';
 import { clampRoadPoint, editableRoadGeometry, insideRoadMap, roadBorderPoint, sameRoadPoint, type RoadGeometry } from './roadControlModel';
 import {
   addRoadEntries,
+  bendRoadSpan,
   fixedRoadEndpoint,
   commitRoutedRoads,
   connectedRoadControls,
@@ -28,6 +29,7 @@ import {
   translatedRoadControls,
   withRoadExitReports,
 } from './roadEditing';
+import { checkRoadEndpoint, roadClassWidthReason, roadNetworkReport, roadRebuildPlan, type RoadNetworkReport } from './roadNetworkCheck';
 import { effectiveRegionalExits, REGIONAL_EXIT_CLASSES } from './regionalExits';
 import { recordRoadOverrides, type RoadOverrides } from './roadOverrides';
 import { regionKey } from './regionKeys';
@@ -97,6 +99,16 @@ const copy = (en: string, fr: string): string => {
   return en;
 };
 const T = {
+  checkNetwork: copy('Check network', 'Vérifier le réseau'),
+  networkOk: copy('No dead end or loose road found.', 'Aucune impasse ni route isolée.'),
+  networkIssues: copy('{n} network warnings, {s} on this road.', '{n} alertes réseau, dont {s} sur cette route.'),
+  networkJunctions: copy('{n} junctions.', '{n} carrefours.'),
+  bendLeft: copy('Bend left', 'Courber à gauche'),
+  bendRight: copy('Bend right', 'Courber à droite'),
+  endSnapped: copy('Road end joined to the network.', 'Extrémité raccordée au réseau.'),
+  rebuildTitle: copy('Rebuild town blocks', 'Reconstruire des îlots'),
+  rebuildBlocks: copy('{town}: {n} blocks will be rebuilt.', '{town} : {n} îlots seront reconstruits.'),
+  rebuildConfirm: copy('Validate and rebuild', 'Valider et reconstruire'),
   title: copy('Regional network', 'Réseau régional'),
   autoHint: copy(
     'Click the start, then double-click the end (a settlement, a junction or any point): the road is routed between them. Single clicks in between add waypoints. Enter on the map finishes the road. Esc cancels the trace. Click outside the map to finish at a regional entry.',
@@ -315,6 +327,10 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   host.panel.append(box);
   // ---- overlay
   const svg = document.createElementNS(SVG, 'svg');
+  const hoverLayer = svgEl('g', {}),
+    riverDrawLayer = svgEl('g', {}),
+    riverDrawPath = line([], '#75c5df', 4, { 'stroke-dasharray': '6 4' });
+  riverDrawLayer.append(riverDrawPath);
   svg.classList.add('v2-network-overlay');
   svg.setAttribute('preserveAspectRatio', 'none');
   svg.setAttribute('aria-label', translate(T.overlay));
@@ -365,6 +381,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     host.map.parentElement?.append(shortcuts);
   }
 
+  // Network check results, computed only on request and kept for the world they describe (never while dragging/idle).
+  let networkCheck: { world: World; report: RoadNetworkReport } | undefined;
   let current: NetworkTool = 'off',
     selected = -1,
     activeVertex = -1,
@@ -427,6 +445,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   /** The last press on the map, and its pointer type (the pick radius of the click and double click it makes). */
   let downAt: { x: number; y: number; type: string } | undefined,
     frame = 0,
+    overlayDirty = false,
     lastBox = '',
     junctionCache: { world: World; points: ReturnType<typeof junctionPoints> } | undefined;
 
@@ -666,6 +685,17 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       return true;
     }
     const baseline = sessionBefore!;
+    // Towns whose inner streets moved cannot keep their buildings: say which blocks will be rebuilt, and why, first.
+    let forced: ReturnType<typeof roadRebuildPlan> = [];
+    try {
+      forced = roadRebuildPlan(baseline.world, currentWorld).filter(t => !t.keepBuildings);
+    } catch {
+      forced = []; // Plan is advisory; the host's own road-edit preparation still decides.
+    }
+    if (forced.length) {
+      const text = forced.map(t => `${fmt(T.rebuildBlocks, { town: t.name ?? t.key, n: t.blocks })}${t.reason ? ` ${fmt(t.reason, t.values ?? {})}` : ''}`).join('\n');
+      if (!(await confirmAction(text, { id: 'road-rebuild-plan-dialog', title: T.rebuildTitle, confirmLabel: T.rebuildConfirm }))) return false;
+    }
     working = true;
     status = T.working;
     cancelPreview();
@@ -953,7 +983,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     cursor = undefined;
     plan = undefined;
     riverDraft = undefined;
-    riverDrag = hover = undefined;
+    riverDrag = hover = hoverAt = undefined;
     resetRiverPreview();
     creation = undefined;
     drag = undefined;
@@ -981,8 +1011,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     host.map.classList.add('v2-network-active');
     svg.toggleAttribute('hidden', false);
     lastBox = '';
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(follow);
+    scheduleFollow();
     render();
     return true;
   }
@@ -1016,26 +1045,36 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     banner.hidden = true;
     cancelAnimationFrame(frame);
     frame = 0;
+    overlayDirty = false;
     svg.replaceChildren();
     render();
   }
   /** Keep the overlay's world viewBox on the live camera. */
   function follow(): void {
+    frame = 0;
     if (current === 'off') return;
     const view = host.getView(),
       w = host.map.clientWidth || 1,
       h = host.map.clientHeight || 1;
     const next = `${view.cx - w / (2 * view.scale)} ${view.cy - h / (2 * view.scale)} ${w / view.scale} ${h / view.scale}`;
-    if (next !== lastBox) {
+    const viewChanged = next !== lastBox;
+    if (viewChanged) {
       lastBox = next;
       svg.setAttribute('viewBox', next);
-      drawOverlay();
     }
-    if (hoverAt) {
-      updateHover(hoverAt);
-      hoverAt = undefined;
-    }
-    frame = requestAnimationFrame(follow);
+    const at = hoverAt;
+    hoverAt = undefined;
+    const hoverChanged = at && updateHover(at);
+    if (viewChanged || overlayDirty) drawOverlay();
+    else if (hoverChanged) drawHover(world());
+    overlayDirty = false;
+  }
+  function scheduleFollow(): void {
+    if (current !== 'off' && !frame) frame = requestAnimationFrame(follow);
+  }
+  function queueOverlay(): void {
+    overlayDirty = true;
+    scheduleFollow();
   }
   function clearRoadDraft(): void {
     cancelPreview();
@@ -1264,7 +1303,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       -1,
     );
   }
-  function updateHover(at: { p: Vec2; type: string }): void {
+  function updateHover(at: { p: Vec2; type: string }): boolean {
     const w = world(),
       tolerance = pickTolerance(at.type, scale());
     let next: typeof hover;
@@ -1273,10 +1312,10 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         river = current === 'rivers' && !riverDraft ? riverAt(w, at.p, tolerance) : undefined;
       next = road ? { kind: 'road', index: road.index } : river ? { kind: 'river', index: river.index } : undefined;
     }
-    if (next?.kind === hover?.kind && next?.index === hover?.index) return;
+    if (next?.kind === hover?.kind && next?.index === hover?.index) return false;
     hover = next;
     host.map.dataset.networkHover = String(!!hover);
-    drawOverlay();
+    return true;
   }
 
   // ---- map events (capture on the map: overlay handles are its descendants, the viewer pans on the canvas)
@@ -1388,17 +1427,20 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       if (Math.hypot(event.clientX - riverDrag.start.x, event.clientY - riverDrag.start.y) > 3) riverDrag.moved = true;
       if (riverDrag.moved && riverDraft && w && insideRoadMap(p, w.mapSize)) {
         riverDraft.points[riverDrag.index] = p;
-        drawOverlay();
+        queueOverlay();
       } else if (riverDrag.moved && current === 'riverDraw' && w && insideRoadMap(p, w.mapSize) && draft[riverDrag.index]) {
         // A placed point of a drawn river under construction or reopened for editing.
         draft[riverDrag.index] = p;
         cursor = undefined;
-        drawOverlay();
+        queueOverlay();
       }
       event.stopPropagation();
       return;
     }
-    if ((current === 'roads' || current === 'rivers') && !drag && event.pointerType !== 'touch') hoverAt = { p, type: event.pointerType };
+    if ((current === 'roads' || current === 'rivers') && !drag && event.pointerType !== 'touch') {
+      hoverAt = { p, type: event.pointerType };
+      scheduleFollow();
+    }
     if (drag && event.pointerId === drag.pointer) {
       if (Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) > 3) {
         drag.moved = true;
@@ -1429,17 +1471,17 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       } else drag.controls = translatedRoadControls(w, drag.road, drag.base, dx, dy);
       queuePreview();
       event.stopPropagation();
-      drawOverlay();
+      queueOverlay();
       return;
     }
     if (current === 'draw') {
       cursor = p;
       queuePreview();
-      drawOverlay();
+      queueOverlay();
     } else if (current === 'riverDraw') {
       const w = world();
       cursor = w && insideRoadMap(p, w.mapSize) ? p : undefined;
-      drawOverlay();
+      queueOverlay();
     }
   }
   function onPointerUp(event: PointerEvent): void {
@@ -1507,11 +1549,26 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       return;
     }
     lastLineTap = undefined;
-    if (done.controls.length === done.base.length && done.controls.every((p, i) => sameRoadPoint(p, done.base[i]))) {
+    let controls = done.controls;
+    const last = done.base.length - 1,
+      released = world();
+    // Endpoint drags are checked once, on release: snap onto a nearby junction or road, or refuse with the reason.
+    if (released && done.kind === 'vertex' && (done.index === 0 || done.index === last) && controls.length === done.base.length) {
+      const check = checkRoadEndpoint(released, index, done.index === 0 ? 0 : 1, controls[done.index]);
+      if (!check.ok) {
+        announce(check.reason);
+        drawOverlay();
+        render();
+        return;
+      }
+      controls = controls.map((p, k) => (k === done.index ? check.point : p));
+      if (check.joined === 'junction' || check.joined === 'road') announce(T.endSnapped);
+    }
+    if (controls.length === done.base.length && controls.every((p, i) => sameRoadPoint(p, done.base[i]))) {
       drawOverlay();
       return;
     }
-    void rerouteControls(index, done.controls);
+    void rerouteControls(index, controls);
   }
   function onClick(event: MouseEvent): void {
     if (current === 'off') return;
@@ -1861,6 +1918,9 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   host.map.addEventListener('click', onClick, true);
   host.map.addEventListener('dblclick', onDoubleClick, true);
   host.map.addEventListener('contextmenu', onContextMenu, true);
+  host.map.addEventListener('v2-map-view', scheduleFollow);
+  const overlayResize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(scheduleFollow);
+  overlayResize?.observe(host.map);
   svg.addEventListener('wheel', forwardWheel, { passive: false });
   window.addEventListener('keydown', onKey);
   const onMode = (event: Event): void => {
@@ -1908,17 +1968,43 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     });
     return group;
   }
+  function drawHover(w?: World): void {
+    const over = hover, shownPlan = plan?.world === w ? plan?.plan : undefined;
+    const hovered = over?.kind === 'road' && current === 'roads' && over.index !== selected ? w?.roads?.[over.index] : undefined;
+    const hoveredRiver = over?.kind === 'river' && current === 'rivers' && !shownPlan?.rivers.includes(over.index) ? w?.terrain.rivers[over.index] : undefined;
+    if (hovered) hoverLayer.replaceChildren(line(hovered.path, '#fff1c4', Math.max(5, hovered.width * scale() + 3), { opacity: 0.6, 'data-hover': 'road' }));
+    else if (hoveredRiver) hoverLayer.replaceChildren(line(hoveredRiver.path, '#bfe9f7', 6, { opacity: 0.7, 'data-hover': 'river' }));
+    else hoverLayer.replaceChildren();
+  }
+  function drawRiverOverlay(): void {
+    if (riverDrawLayer.parentNode !== svg) svg.replaceChildren(riverDrawLayer);
+    const path = cursor && draft.length ? [...draft, cursor] : draft;
+    riverDrawPath.setAttribute('d', path.length > 1 ? pathData(path) : '');
+    while (riverDrawLayer.childElementCount > draft.length + 1) riverDrawLayer.lastElementChild!.remove();
+    const radius = String(5 / scale());
+    draft.forEach((point, index) => {
+      let handle = riverDrawLayer.children[index + 1];
+      if (!handle) {
+        handle = dot(point, 5, '#75c5df', INK, { 'data-river-point': index });
+        riverDrawLayer.append(handle);
+      }
+      handle.setAttribute('cx', String(point.x));
+      handle.setAttribute('cy', String(point.y));
+      handle.setAttribute('r', radius);
+      handle.setAttribute('data-role', index === draft.length - 1 && draft.length >= 2 ? 'draw-last' : 'river-draw-point');
+    });
+  }
   function drawOverlay(): void {
     if (current === 'off') return;
-    const w = world(),
-      nodes: SVGElement[] = [];
+    const w = world();
+    if (w && current === 'riverDraw') {
+      drawRiverOverlay();
+      return;
+    }
+    const nodes: SVGElement[] = [];
     if (w && (current === 'roads' || current === 'draw')) for (const j of junctions(w)) nodes.push(dot(j.point, j.site ? 3.5 : 2.5, j.site ? GOLD : PAPER, INK, { opacity: 0.75 }));
-    const over = hover,
-      shownPlan = plan?.world === w ? plan?.plan : undefined;
-    const hovered = over?.kind === 'road' && current === 'roads' && over.index !== selected ? w?.roads?.[over.index] : undefined;
-    if (hovered) nodes.push(line(hovered.path, '#fff1c4', Math.max(5, hovered.width * scale() + 3), { opacity: 0.6, 'data-hover': 'road' }));
-    const hoveredRiver = over?.kind === 'river' && current === 'rivers' && !shownPlan?.rivers.includes(over.index) ? w?.terrain.rivers[over.index] : undefined;
-    if (hoveredRiver) nodes.push(line(hoveredRiver.path, '#bfe9f7', 6, { opacity: 0.7, 'data-hover': 'river' }));
+    drawHover(w);
+    nodes.push(hoverLayer);
     if (w && current === 'roads' && selected >= 0) {
       const road = w.roads?.[selected];
       if (road) {
@@ -1963,11 +2049,6 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       draft.forEach((p, i) => nodes.push(dot(p, i === draft.length - 1 && draft.length >= 2 ? 7 : 4.5, i === draft.length - 1 ? GOLD : PAPER, '#8a6a2c', i === draft.length - 1 && draft.length >= 2 ? { 'data-role': 'draw-last' } : {})));
       if (target) nodes.push(dot(target, 9, 'none', GOLD, { 'stroke-width': 2 }));
       if (cursor && !insideRoadMap(cursor, w.mapSize) && target) nodes.push(entryDot(target));
-    }
-    if (w && current === 'riverDraw') {
-      const path = cursor && draft.length ? [...draft, cursor] : draft;
-      if (path.length > 1) nodes.push(line(path, '#75c5df', 4, { 'stroke-dasharray': '6 4' }));
-      draft.forEach((p, i) => nodes.push(dot(p, 5, '#75c5df', INK, { 'data-role': i === draft.length - 1 && draft.length >= 2 ? 'draw-last' : 'river-draw-point', 'data-river-point': i })));
     }
     if (current === 'addRiver' && creation && creation.world === w) {
       const { path } = creation.preview;
@@ -2121,8 +2202,14 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       widthInput.disabled = working;
       const index = selected;
       widthInput.onchange = () => {
-        const value = widthInput.valueAsNumber * unitFactor(getDistanceUnit());
-        if (Number.isFinite(value) && value >= 0.5 && value <= 60) void edit(source => setRoadClass(source, index, roadClassOf(source, index), value).world);
+        const value = widthInput.valueAsNumber * unitFactor(getDistanceUnit()),
+          reason = roadClassWidthReason(roadClassOf(w, index), value);
+        if (reason) {
+          announce(reason);
+          widthInput.value = String(road.width / unitFactor(getDistanceUnit()));
+          return;
+        }
+        void edit(source => setRoadClass(source, index, roadClassOf(source, index), value).world);
       };
       width.append(widthCaption, widthInput);
       const row = el('div', 'v2-network-row');
@@ -2145,12 +2232,58 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         }),
         button(T.deleteRoad, deleteSelectedRoad, { danger: true }),
       );
+      // Curve edit on the selected segment: one waypoint pushed sideways, routed like a dragged point.
+      const bend = (side: 1 | -1) => () => {
+        try {
+          const offset = side * Math.max(8, road.width * 3),
+            bent = bendRoadSpan(geometry, activeSegment, offset, w.mapSize);
+          void rerouteControls(index, bent.controls, () => {
+            activeVertex = bent.index;
+            activeSegment = -1;
+          });
+        } catch (error) {
+          announce(error instanceof Error ? error.message : String(error));
+        }
+      };
+      const bendRow = el('div', 'v2-network-row');
+      bendRow.dataset.role = 'road-bend';
+      bendRow.append(button(T.bendLeft, bend(1), { disabled: activeSegment < 0 }), button(T.bendRight, bend(-1), { disabled: activeSegment < 0 }));
+      // Network warnings: computed on the button only, kept while the world is unchanged.
+      const report = networkCheck?.world === w ? networkCheck.report : undefined,
+        checkRow = el('div', 'v2-network-check');
+      checkRow.dataset.role = 'road-network-check';
+      checkRow.append(
+        button(T.checkNetwork, () => {
+          const now = world();
+          if (!now) return;
+          networkCheck = { world: now, report: roadNetworkReport(now) };
+          render();
+        }),
+      );
+      if (report) {
+        const own = report.issues.filter(i => i.road === index),
+          summary = el('span', 'hint');
+        summary.textContent = `${report.issues.length ? fmt(T.networkIssues, { n: report.issues.length, s: own.length }) : translate(T.networkOk)} ${fmt(T.networkJunctions, { n: report.junctions.filter(j => j.degree > 2).length })}`;
+        checkRow.append(summary);
+        for (const issue of own.slice(0, 4)) {
+          const note = el('span', 'hint');
+          note.dataset.issue = issue.kind;
+          note.textContent = fmt(issue.message, issue.values ?? {});
+          checkRow.append(note);
+        }
+      }
       detail.append(
         title,
         info,
-        classSelect(roadClassOf(w, index), cls => void rerouteControls(index, geometry.controls, undefined, cls)),
+        classSelect(roadClassOf(w, index), cls => {
+          const reason = roadClassWidthReason(cls);
+          if (reason) announce(reason);
+          else void rerouteControls(index, geometry.controls, undefined, cls);
+        }),
         width,
         row,
+        bendRow,
+        checkRow,
       );
     } else if (current === 'draw') {
       const count = el('span', 'hint');
@@ -2342,6 +2475,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       host.map.removeEventListener('click', onClick, true);
       host.map.removeEventListener('dblclick', onDoubleClick, true);
       host.map.removeEventListener('contextmenu', onContextMenu, true);
+      host.map.removeEventListener('v2-map-view', scheduleFollow);
+      overlayResize?.disconnect();
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('v2-edit-mode', onMode);
       svg.remove();

@@ -38,6 +38,8 @@ import type { BuildingTurntable } from '../buildingPreview';
 import { BuildingPreviewDetails } from '../buildingPreviewDetail';
 import { drawBuildingPlan, type BuildingPlan } from '../buildingPreviewPlan';
 import { $ } from './dom';
+import { nextStandaloneId, standaloneBuildingsOf, standaloneShape, checkStandalonePlacement, type StandaloneBuilding } from '../standaloneBuildings';
+import { cancelStandalonePlacement, checkMessage, deleteStandalone, mountStandaloneSync, rotatedPlan, saveStandalone, startStandalonePlacement } from './standalonePlacement';
 import '../buildingWindow.css';
 
 registerMessages(
@@ -92,6 +94,8 @@ registerMessages(
       Storage: 'Entrepôt',
       Collective: 'Collectif',
       Unbuilt: 'Non bâti',
+      'Replace with this building': 'Remplacer par ce bâtiment',
+      'Turn with R / Shift+R while placing.': 'Tournez avec R / Maj+R pendant la pose.',
     }).map(([en, fr]) => [en, { en, fr }]),
   ),
 );
@@ -269,6 +273,8 @@ interface Shown {
   display?: { detail?: PlacedBuilding; scene: ReturnType<typeof city3dScene> };
   plan?: BuildingPlan;
   note?: string;
+  /** The inputs a generated building was made from (standalone placement records them). */
+  made?: { culture: string; role: string; seed: string; lot: [number, number] };
 }
 
 export function mountBuildingWindow(state: PageState, actions: PageActions): void {
@@ -279,6 +285,7 @@ export function mountBuildingWindow(state: PageState, actions: PageActions): voi
   );
   const tool = $<HTMLButtonElement>('#building-window-tool');
   const details = new BuildingPreviewDetails();
+  mountStandaloneSync(state, actions);
   let open: { follow(): void; refresh(): void; close(): void } | undefined;
   let refreshing = false;
   tool.onclick = () => {
@@ -332,6 +339,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
 <p class="hint building-window-note" role="status" data-l10n-keep hidden></p>
 <dl class="local-facts-grid building-window-facts" data-l10n-keep></dl>
 <section class="building-window-generate" hidden><label class="label" for="building-window-role">Building type</label><select id="building-window-role"></select><div class="control-grid"><div><label class="label" for="building-window-width">Lot width (m)</label><input id="building-window-width" type="number" min="4" max="200" step="1"></div><div><label class="label" for="building-window-depth">Lot depth (m)</label><input id="building-window-depth" type="number" min="4" max="200" step="1"></div></div><label class="label" for="building-window-seed">Building seed</label><input id="building-window-seed" type="text" maxlength="200" spellcheck="false"><div class="building-window-form"></div></section>
+<section class="building-window-place" hidden><h3 class="label">Place on the map</h3><label class="checkline"><input id="building-window-ruin" type="checkbox"><span>Ruin</span></label><label class="label" for="building-window-angle">Rotation (°)</label><input id="building-window-angle" type="number" min="-360" max="360" step="15" value="0" title="Turn with R / Shift+R while placing."><button type="button" class="small building-window-place-run" title="Place this building on the map, outside the towns.">Place on the map</button><label class="label" for="building-window-placed">Placed buildings</label><select id="building-window-placed"></select><p class="hint building-window-placed-empty">No building placed yet.</p><div class="building-window-placed-actions"><button type="button" class="small quiet" data-placed="move">Move</button><button type="button" class="small quiet" data-placed="apply">Apply rotation and ruin</button><button type="button" class="small quiet" data-placed="replace">Replace with this building</button><button type="button" class="small quiet" data-placed="delete">Delete</button></div><p class="hint building-window-place-status" role="status" data-l10n-keep hidden></p></section>
 <section class="building-window-inspect" hidden><p class="hint">Select a building on the map with the Select tool to see it here.</p><button type="button" class="small building-window-pick">Select on the map</button></section></div>
 <button type="button" class="primary building-window-run" hidden>Generate the building</button>`,
   );
@@ -514,7 +522,8 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
       return;
     }
     root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(tab => tab.setAttribute('aria-selected', String(tab.dataset.mode === mode)));
-    run.hidden = q<HTMLElement>('.building-window-generate').hidden = mode !== 'generate';
+    run.hidden = q<HTMLElement>('.building-window-generate').hidden = q<HTMLElement>('.building-window-place').hidden = mode !== 'generate';
+    if (mode === 'generate') syncPlacement();
     q<HTMLElement>('.building-window-inspect').hidden = mode !== 'inspect' || !!inspected;
     const shown = active();
     const sheet = shown?.entity && state.world ? entityFacts(shown.entity, { world: state.world, settings: state.settings, reachedPopulation: actions.reachedPopulation }) : undefined,
@@ -565,18 +574,142 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     }
   }
 
-  let drawnPlan: BuildingPlan | undefined, planWidth = 0, planHeight = 0;
+  let drawnPlan: BuildingPlan | undefined, planWidth = 0, planHeight = 0, planAngle = 0;
   function drawPlan(): void {
     if (planCanvas.hidden || !alive) return;
     const plan = active()?.plan,
       width = planCanvas.clientWidth,
-      height = planCanvas.clientHeight;
-    if (!width || !height || (plan === drawnPlan && width === planWidth && height === planHeight)) return;
-    drawBuildingPlan(planCanvas, plan);
+      height = planCanvas.clientHeight,
+      // The generated building is shown turned as it will stand on the map.
+      turn = mode === 'generate' ? placementAngle() : 0;
+    if (!width || !height || (plan === drawnPlan && width === planWidth && height === planHeight && turn === planAngle)) return;
+    drawBuildingPlan(planCanvas, plan && turn ? rotatedPlan(plan, turn, { x: LOT_CENTRE, y: LOT_CENTRE }) : plan);
     drawnPlan = plan;
     planWidth = width;
     planHeight = height;
+    planAngle = turn;
   }
+
+  // Standalone placement (E30): the generated building, intact or in ruins, placed outside the towns.
+  const ruin = q<HTMLInputElement>('#building-window-ruin'),
+    angleInput = q<HTMLInputElement>('#building-window-angle'),
+    placeButton = q<HTMLButtonElement>('.building-window-place-run'),
+    placedList = q<HTMLSelectElement>('#building-window-placed'),
+    placedEmpty = q<HTMLElement>('.building-window-placed-empty'),
+    placedActions = q<HTMLElement>('.building-window-placed-actions'),
+    placeStatus = q<HTMLElement>('.building-window-place-status');
+  let placing = false;
+  function placementAngle(): number {
+    const value = angleInput.valueAsNumber;
+    return Number.isFinite(value) ? Math.max(-360, Math.min(360, value)) : 0;
+  }
+  const placedBuildings = (): StandaloneBuilding[] => standaloneBuildingsOf(state.settings);
+  const selectedPlaced = (): StandaloneBuilding | undefined => placedBuildings().find(b => b.id === placedList.value);
+  const placedLabel = (b: StandaloneBuilding): string => {
+    const type = `${roleLabel(b.role)} · ${translate(urbanCultureLabel(b.culture))}`;
+    return b.ruin ? translate('{type} in ruins').replace('{type}', type) : type;
+  };
+  /** The generated building as a standalone record (no position yet). */
+  function draftOf(id = nextStandaloneId(state.settings)): StandaloneBuilding | undefined {
+    const building = generated?.scene?.buildings[0],
+      made = generated?.made;
+    if (!building || !made) return;
+    const shape = standaloneShape(building, { x: LOT_CENTRE, y: LOT_CENTRE });
+    if (!shape) return;
+    const g = describeUrbanBuilding(building, generated?.rows?.index).geometry;
+    return {
+      id,
+      culture: made.culture,
+      role: made.role,
+      ruin: ruin.checked,
+      seed: made.seed,
+      lot: made.lot,
+      center: { x: 0, y: 0 },
+      angle: placementAngle(),
+      ...shape,
+      ...(g.floors !== null && Number.isFinite(g.floors) ? { storeys: g.floors } : {}),
+      ...(g.heightM !== null && Number.isFinite(g.heightM) ? { height: g.heightM } : {}),
+    };
+  }
+  function syncPlacement(): void {
+    const list = placedBuildings(),
+      current = placedList.value;
+    placedList.replaceChildren(...list.map(b => new Option(placedLabel(b), b.id)));
+    if (list.some(b => b.id === current)) placedList.value = current;
+    placedList.hidden = placedActions.hidden = !list.length;
+    placedEmpty.hidden = !!list.length;
+    const busy = placing || state.busy || !state.world;
+    placeButton.disabled = busy || !draftOf('standalone-check');
+    placedActions.querySelectorAll<HTMLButtonElement>('button').forEach(button => {
+      button.disabled = busy || (button.dataset.placed === 'replace' && !draftOf('standalone-check'));
+    });
+  }
+  const status = (message?: string, error = false): void => {
+    placeStatus.hidden = !message;
+    placeStatus.textContent = message ?? '';
+    placeStatus.classList.toggle('error', error);
+  };
+  function placeInteractively(draft: StandaloneBuilding): void {
+    placing = true;
+    status();
+    syncPlacement();
+    startStandalonePlacement(state, actions, draft, {
+      turned: angle => {
+        if (!alive) return;
+        angleInput.value = String(angle);
+        drawPlan();
+      },
+      done: placed => {
+        placing = false;
+        if (!alive) return;
+        syncPlacement();
+        if (placed) {
+          placedList.value = placed.id;
+          syncPlacement();
+        }
+      },
+    });
+  }
+  placeButton.onclick = () => {
+    const draft = draftOf();
+    if (!draft) status(translate('Generate a building first.'), true);
+    else placeInteractively(draft);
+  };
+  angleInput.onchange = () => drawPlan();
+  placedList.onchange = () => {
+    // The controls edit the selected placed building.
+    const b = selectedPlaced();
+    if (!b) return;
+    angleInput.value = String(b.angle);
+    ruin.checked = b.ruin;
+    status();
+    drawPlan();
+  };
+  placedActions.querySelectorAll<HTMLButtonElement>('[data-placed]').forEach(button => {
+    button.onclick = async () => {
+      const b = selectedPlaced();
+      if (!b || placing || state.busy) return;
+      status();
+      const action = button.dataset.placed;
+      if (action === 'move') placeInteractively({ ...b, angle: placementAngle(), ruin: ruin.checked });
+      else if (action === 'delete') {
+        if (await deleteStandalone(state, actions, b.id)) syncPlacement();
+      } else {
+        const next = action === 'replace' ? draftOf(b.id) : { ...b, angle: placementAngle(), ruin: ruin.checked };
+        if (!next || !state.world) return;
+        next.center = { ...b.center };
+        const check = checkStandalonePlacement(state.world, placedBuildings(), next, b.id);
+        if (!check.ok) {
+          status(checkMessage(check), true);
+          return;
+        }
+        if (await saveStandalone(state, actions, next)) {
+          actions.toast('Building updated.');
+          syncPlacement();
+        }
+      }
+    };
+  });
 
   async function generate(reroll = false): Promise<void> {
     cancelGeneration();
@@ -620,6 +753,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
           scene: { ...batch, buildings: [building] },
           runtime: source,
           rows: { role: kind },
+          made: { culture: chosen, role: kind, seed: request.seed, lot: [lotWidth, lotDepth] },
           plan: { footprint: building.footprint, roof: building.roof_footprint, courtyards: building.courtyards, ridges: building.cartographic?.ridges, parcel: lot, entrance: building.entrance, function: building.function },
         };
         loadStyleIndex(generated);
@@ -761,6 +895,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   function close(): void {
     if (!alive) return;
     alive = false;
+    if (placing) cancelStandalonePlacement();
     cancelGeneration();
     cancelDetail();
     offLanguage();

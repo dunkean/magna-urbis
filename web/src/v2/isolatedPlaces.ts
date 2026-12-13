@@ -6,6 +6,7 @@
  * already counted in those places' population, never added a second time. */
 import type { Farmstead, Settlement, UrbanLayer, Vec2, World } from '../gen/types';
 import { townUrban } from './edits';
+import { STANDALONE_TAG } from './standaloneBuildings';
 
 export interface IsolatedPlace {
   /** Stable identity from the position of its first farm: `isolated:farmstead:x:y` or `isolated:hamlet:x:y`. */
@@ -132,6 +133,13 @@ function inputsOf(world: World): { signature: string; refs: readonly unknown[] }
 }
 const cache = new WeakMap<object, { signature: string; refs: readonly unknown[]; places: readonly IsolatedPlace[] }>();
 const NONE: readonly IsolatedPlace[] = [];
+/** The generated farms of a farm array, the same array object per source array (the list cache is keyed by it). */
+const generatedFarms = new WeakMap<readonly Farmstead[], Farmstead[]>();
+function standaloneFree(all: readonly Farmstead[]): Farmstead[] {
+  let farms = generatedFarms.get(all);
+  if (!farms) generatedFarms.set(all, (farms = all.filter(farm => !farm.tags?.includes(STANDALONE_TAG))));
+  return farms;
+}
 
 function insidePlace(farm: Farmstead, places: readonly Settlement[]): boolean {
   return places.some(place => Math.hypot(farm.pos.x - place.center.x, farm.pos.y - place.center.y) <= Math.max(place.radius, OWN_FARM));
@@ -153,8 +161,11 @@ function nearest(center: Vec2, places: readonly Settlement[]): string | undefine
 /** The isolated inhabited places of `world`, largest first, then by key. Recomputed when the farms, the places
  * (moved, resized, replaced), the regional roads or a town's streets change. */
 export function isolatedPlacesOf(world: World | undefined): readonly IsolatedPlace[] {
-  const farms = world?.landuse?.farmsteads;
-  if (!world || !farms?.length) return NONE;
+  const all = world?.landuse?.farmsteads;
+  if (!world || !all?.length) return NONE;
+  // Standalone buildings placed by hand (standaloneBuildings.ts) ride on the farm layer but house nobody.
+  const farms = all.some(farm => farm.tags?.includes(STANDALONE_TAG)) ? standaloneFree(all) : all;
+  if (!farms.length) return NONE;
   const inputs = inputsOf(world),
     hit = cache.get(farms);
   if (hit && hit.signature === inputs.signature && hit.refs.length === inputs.refs.length && hit.refs.every((r, i) => r === inputs.refs[i])) return hit.places;
