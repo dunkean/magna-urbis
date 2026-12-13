@@ -157,14 +157,37 @@ def inventory(w):
     blocked = union_all([solid.buffer(EPS), barriers])
     land = [path.difference(shore).difference(blocked) for _, _, path in streets]
     hull = boundaries[0]
-    outside = graph([p.difference(hull) for p in land], anchors)
+    # Keep historical anchors exact. Independently test the outer street
+    # currently serving each area. Never add a fictitious edge from an old
+    # coordinate, nor jump to a different street if the chosen one is cut.
+    outer_land = [p.difference(hull) for p in land]
+    roads_out = [(key, part) for (key, role, _), path in zip(streets, outer_land)
+                 if role not in {"wall-lane", "pier", "mole"} for part in parts(path)]
+    current = {}
+    for key in SUBURBS:
+        point = anchors[key]
+        if not roads_out:
+            continue
+        street, path = min(roads_out, key=lambda pair: pair[1].distance(point))
+        q = nearest_points(point, path)[1]
+        if q.distance(point) <= 65:
+            anchors["current-" + key] = q
+            current[key] = (street, q)
+    outside = graph(outer_land, anchors)
     inside = graph([p.intersection(hull) for p in land], anchors)
     full = graph(land, anchors)
     rerouted = []
     for key in SUBURBS:
         enclosed = hull.contains(anchors[key])
         exits = distances(walk(inside if enclosed else outside, key), "M")
-        rerouted.append(dict(origin=key, side="inside" if enclosed else "outside", exits_m=exits))
+        row = dict(origin=key, side="inside" if enclosed else "outside", exits_m=exits,
+                   historical_street=bool(full.degree(key)), current_exits_m={})
+        if key in current:
+            street, q = current[key]
+            row.update(current_street=street, current_x=rounded(q.x), current_y=rounded(q.y),
+                       shift_m=rounded(anchors[key].distance(q)),
+                       current_exits_m=distances(walk(outside, "current-" + key), "M"))
+        rerouted.append(row)
     write("suburbs", rerouted)
     print("Suburbs", rerouted)
     buildings = [(shape([b["poly"]]), b["kind"]) for b in w["buildings"]]
@@ -282,7 +305,12 @@ def inventory(w):
         if opening <= 15:
             issues.append(("reported_cut", site["file"]))
     write("sites", sites)
-    issues.extend(("disconnected_suburb", r["origin"]) for r in rerouted if not r["exits_m"])
+    for r in rerouted:
+        if not r["exits_m"]:
+            reason = "disconnected_suburb" if r["historical_street"] else "moved_street"
+            issues.append((reason, r["origin"]))
+        if not r["current_exits_m"]:
+            issues.append(("no_current_exterior_access", r["origin"]))
     issues.extend(("solid_crossing", k) for k, _, path in streets if path.intersects(solid))
     if len(bridges) < 5:
         issues.append(("lost_bridge", 5 - len(bridges)))

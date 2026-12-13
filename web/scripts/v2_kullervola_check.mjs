@@ -123,8 +123,20 @@ try {
       if (wet(p)) assert.ok(decks.some(d => distToPolyline(p, d) < 0.02), 'FMG crosses open water at ' + JSON.stringify(p));
     }
   }
-  const southeast = decks.find(d => distToPolyline({ x: 4975, y: 4880 }, d) < 10);
-  assert.ok(southeast?.every(p => strokes.some(path => distToPolyline(p, path) < 0.02)), 'The southeast deck lost its route');
+  // A new street plan can move the two landings along the river. Identify
+  // the crossing in the SE district, then follow a single continuous FMG
+  // stroke over the entire deck, including the space between vertices.
+  const southeast = decks.filter(d => distToPolyline({ x: 4975, y: 4880 }, d) < 100);
+  assert.equal(southeast.length, 1, 'Expected one southeast crossing');
+  const deck = southeast[0];
+  assert.ok(deck.some(wet) || segments(deck).some(([a, b]) => wet(lerp(a, b, 0.5))), 'The southeast deck no longer spans water');
+  const follows = path => segments(deck).every(([a, b]) => {
+    const n = Math.max(1, Math.ceil(dist(a, b)));
+    for (let i = 0; i <= n; i++) if (distToPolyline(lerp(a, b, i / n), path) >= 0.02) return false;
+    return true;
+  });
+  assert.ok(strokes.some(follows), 'The southeast deck lost its continuous route');
+  console.log('Southeast deck, both landings on one stroke', deck[0], deck.at(-1));
 } finally {
   await context.close();
 }
