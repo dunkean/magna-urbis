@@ -212,3 +212,26 @@ images of the street track.
   `persian-citadel-40k`, `medina-citadel-30k`), three runs back to back.
 - Look: one before/after sheet per behaviour lot (20k towns, one 2D style, a few 3D views, the repro town);
   the owner judges the images.
+
+## 6. Final crossings and FMG replay (Kullervola)
+
+The plan can reserve a road near a future gate. Once the wall is built, the following checks apply.
+
+| Object | Evidence required | Where to check |
+| --- | --- | --- |
+| Land crossing | The street ribbon fits one opening through both faces. Its width and bends count. The clear span is the gatehouse passage or a 6 m plain opening, with 0.25 m clearance on each side. | Rust `CurtainOpenings`, final street cuts and W2. The web projection is in `curtainPlan.ts`. |
+| Automatic gate | The record identifies the proposed bridge landing or quarter. Follow the final streets on the served side to a landing, road, quay, other served gate or occupied frontage. A through road ending at the entrance can also serve it. | `close_connection_gates` records retirements and removes abandoned branches. `WallSource` retains those cuts across edits. User gates remain under user control. |
+| Bridge | A ramp reaches a deck at a landing, possibly via another ramp. Removing a gate can invalidate that path. | The final derivation rechecks decks and ramps after cuts. The V2 replay checks both ends of each displayed deck. |
+| FMG line | Each highlighted segment belongs to a visible regional road, street or crossing. Decks connect only at their ends. Banks and solid wall runs interrupt the graph. | `fmgRoadInk.ts` routes between the import's endpoints. A disconnected route retains only surviving pieces of the imported road. |
+
+With the current WASM packages and V2 running, run the following from `web`. Set `V2_BASE` for another server.
+
+```sh
+node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_kullervola_check.mjs --capture
+```
+
+The fixture in `scripts/fixtures/kullervola.json` contains the original burg and network.
+The check uses a fresh browser profile, measures the generated plan and inspects the actual SVG.
+It checks the five retired gate locations, western access, the castle, deck endpoints, occupied
+openings and the southeast route. The optional capture writes the geometry and six views to
+`out/kullervola-fix`. The coordinates are fixture assertions only. Generation uses no seed-specific rules.

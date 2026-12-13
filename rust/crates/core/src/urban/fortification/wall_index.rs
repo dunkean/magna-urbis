@@ -4,7 +4,7 @@
 //! passes use. Built once per pass group on the circuits as they stand (a pass group does not move a
 //! curtain); the street grid is rebuilt when the streets are renumbered.
 
-use super::geometry::{Box2, dist, pt, ribbon_half};
+use super::geometry::{Box2, V, add, dir, dist, dot, normals, pt, ribbon_half};
 use super::moat_line;
 use crate::urban::{Enclosure, Point, Shape, Street, composition, geometry as g, types::MoatRun};
 use std::collections::HashMap;
@@ -18,8 +18,7 @@ pub(super) mod tol {
     pub(in super::super) const T_JOIN: f64 = 0.5;
     /// Two street vertices this close make a junction on a curtain (`close_crossings_at`).
     pub(in super::super) const VERTEX_JOIN: f64 = 0.6;
-    /// Gate reach: a curtain crossing this close to a gate or a water passage is that gate's street
-    /// (`close_crossings_at`), a gate with a crossing this close has its street (`close_dead_gates`).
+    /// Search radius for a gate's street and for the provisional crossings in the gate budget.
     pub(in super::super) const GATE_REACH: f64 = 8.0;
     /// Gate reach of `seat_gate_streets`: a crossing this close to a land gate is moved onto its passage.
     pub(in super::super) const SEAT_REACH: f64 = 10.0;
@@ -30,8 +29,6 @@ pub(super) mod tol {
     /// Gate line of `obey_moats`: a stretch of street in the moat envelope is a gate's when it passes
     /// this close to the gate point or its passage.
     pub(in super::super) const GATE_PASS: f64 = 6.0;
-    /// A gate street this close to both ends of its passage passes its gate as it is (`seat_gate_streets`).
-    pub(in super::super) const ON_PASSAGE: f64 = 2.0;
     /// A dead end or a deck end this close to a curtain was left there by the wall cuts.
     pub(in super::super) const FLOAT_REACH: f64 = 40.0;
     /// Curtain grid reaches: crossing tests (`close_crossings_at`, `seat_gate_streets`), the curtain
@@ -277,6 +274,206 @@ impl Curtain {
 /// A circuit the wall passes hold the streets to: a styled curtain with a closed path.
 pub(super) fn walled(e: &Enclosure) -> bool {
     !e.style.is_empty() && e.path.len() >= 4
+}
+
+// Keep the plain opening and masonry margin in sync with web/src/render/curtainPlan.ts.
+const PLAIN_HALF: f64 = 3.0;
+const OPENING_MARGIN: f64 = 0.25;
+const FACE_EPS: f64 = 0.002; // The renderer rounds curtain stations to the millimetre.
+
+#[derive(Clone, Copy)]
+struct Frame {
+    origin: Point,
+    tangent: V,
+    outward: V,
+}
+
+impl Frame {
+    fn coordinates(self, p: Point) -> Point {
+        let delta = (p.x - self.origin.x, p.y - self.origin.y);
+        pt(dot(delta, self.tangent), dot(delta, self.outward))
+    }
+}
+
+/// Vertices of a quadrilateral clipped between the inner and outer faces in curtain coordinates.
+fn slab_vertices<const N: usize>(corners: [Point; N], faces: [f64; 2], mut visit: impl FnMut(Point)) {
+    for (i, &p) in corners.iter().enumerate() {
+        if (faces[0]..=faces[1]).contains(&p.y) {
+            visit(p);
+        }
+        let q = corners[(i + 1) % corners.len()];
+        for y in faces {
+            if (p.y < y) != (q.y < y) {
+                visit(pt(p.x + (q.x - p.x) * (y - p.y) / (q.y - p.y), y));
+            }
+        }
+    }
+}
+
+fn ribbon_corners(a: Point, b: Point, widths: [f64; 2]) -> [Point; 4] {
+    let (x, y) = dir(a, b);
+    let across = (-y, x);
+    [
+        add(a, across, -widths[0] * 0.5),
+        add(b, across, -widths[1] * 0.5),
+        add(b, across, widths[1] * 0.5),
+        add(a, across, widths[0] * 0.5),
+    ]
+}
+
+pub(super) struct LandOpening {
+    pub gate: usize,
+    pub width: f64,
+    frame: Frame,
+    station: f64,
+    cut: [f64; 2],
+    passage: Option<([Point; 2], V)>,
+}
+
+/// Physical curtain openings, computed from the current gates each time the streets are held.
+/// The plan trace is stationary, with the full curtain thickness extending outward from its inner face.
+pub(super) struct CurtainOpenings {
+    stations: Vec<f64>,
+    faces: [f64; 2],
+    land: Vec<LandOpening>,
+    water: Vec<(f64, f64)>,
+}
+
+impl CurtainOpenings {
+    pub(super) fn new(e: &Enclosure) -> Self {
+        let stations = super::obey::cumulated(&e.path);
+        let length = *stations.last().unwrap();
+        let ns = normals(&e.path);
+        let project = |p: Point| {
+            let mut best = (f64::INFINITY, 0, e.path[0], 0.0);
+            for (k, w) in e.path.windows(2).enumerate() {
+                let (d, t, foot) = g::distance(p, w[0], w[1]);
+                let l = stations[k + 1] - stations[k];
+                if l > 1e-6 && d < best.0 {
+                    best = (d, k, foot, stations[k] + t * l);
+                }
+            }
+            (best.1, best.2, best.3)
+        };
+        let half = ribbon_half(&e.kind);
+        let width = if e.curtain_width_m > 0.0 { e.curtain_width_m } else { half * 2.0 };
+        let faces = [-half, width - half];
+        let mut water = Vec::new();
+        let mut water_ends = Vec::new();
+        for gh in e.gatehouses.iter().filter(|gh| matches!(gh.kind.as_str(), "water" | "shore")) {
+            let (_, _, a) = project(gh.passage[0]);
+            let (_, _, b) = project(gh.passage[1]);
+            let span = (b - a).rem_euclid(length);
+            if span >= 1e-3 && length - span >= 1e-3 {
+                water.push(if gh.kind == "shore" || span <= length * 0.5 { (a, span) } else { (b, length - span) });
+                water_ends.extend([a, b]);
+            }
+        }
+        let mut land = Vec::new();
+        for (gate, &q) in e.gates.iter().enumerate() {
+            let (k, foot, station) = project(q);
+            if water_ends.iter().any(|&s| (s - station).rem_euclid(length).min((station - s).rem_euclid(length)) < 2.0) {
+                continue;
+            }
+            let frame = Frame { origin: foot, tangent: dir(e.path[k], e.path[k + 1]), outward: ns[k] };
+            let house = e.gatehouses.iter()
+                .filter(|gh| gh.gate == gate && !matches!(gh.kind.as_str(), "water" | "shore"))
+                .min_by(|a, b| dist(a.passage[0], q).total_cmp(&dist(b.passage[0], q)));
+            let width = house.map_or(2.0 * PLAIN_HALF, |gh| if gh.passage_width_m > 0.0 { gh.passage_width_m } else { 6.0 });
+            let mut cut = [-width * 0.5, width * 0.5];
+            let passage = house.filter(|gh| dist(gh.passage[0], gh.passage[1]) > 1e-6).map(|gh| {
+                let [a, b] = gh.passage;
+                let (ux, uy) = dir(a, b);
+                let house_frame = Frame {
+                    origin: q,
+                    outward: if dot((ux, uy), frame.outward) >= 0.0 { frame.outward } else { (-frame.outward.0, -frame.outward.1) },
+                    ..frame
+                };
+                let mut span = [f64::INFINITY, f64::NEG_INFINITY];
+                slab_vertices(ribbon_corners(a, b, [width; 2]).map(|p| house_frame.coordinates(p)), faces, |p| {
+                    span = [span[0].min(p.x), span[1].max(p.x)];
+                });
+                if span[0].is_finite() {
+                    cut = span;
+                }
+                (gh.passage, (-uy, ux))
+            });
+            cut = [cut[0] - OPENING_MARGIN, cut[1] + OPENING_MARGIN];
+            land.push(LandOpening { gate, width, frame, station, cut, passage });
+        }
+        Self { stations, faces, land, water }
+    }
+
+    fn station(&self, k: usize, curtain_start: Point, point: Point) -> f64 {
+        self.stations[k] + dist(curtain_start, point)
+    }
+
+    pub(super) fn water_at(&self, k: usize, curtain_start: Point, point: Point) -> bool {
+        let at = self.station(k, curtain_start, point);
+        let length = *self.stations.last().unwrap();
+        self.water.iter().any(|&(start, span)| (at - start + FACE_EPS).rem_euclid(length) <= span + 2.0 * FACE_EPS)
+    }
+
+    pub(super) fn land(&self, gate: usize) -> Option<&LandOpening> {
+        self.land.iter().find(|o| o.gate == gate)
+    }
+
+    /// The street ribbon through both faces must fit within one opening. Walk the adjoining street
+    /// segments while they are in the slab, so a vertex between the faces cannot hide a bend.
+    pub(super) fn fitting_gate(&self, k: usize, curtain_start: Point, point: Point, path: &[Point], widths: &[f64], segment: usize) -> Option<usize> {
+        let at = self.station(k, curtain_start, point);
+        let length = *self.stations.last().unwrap();
+        self.land.iter().find_map(|o| {
+            let from = o.station + o.cut[0];
+            ((at - from + FACE_EPS).rem_euclid(length) <= o.cut[1] - o.cut[0] + 2.0 * FACE_EPS
+                && self.fits(o, path, widths, segment)).then_some(o.gate)
+        })
+    }
+
+    fn fits(&self, o: &LandOpening, path: &[Point], widths: &[f64], segment: usize) -> bool {
+        let width_at = |i| widths.get(i).or_else(|| widths.last()).copied().unwrap_or(4.0);
+        let check = |i: usize, end: usize| {
+            let corners = ribbon_corners(path[i], path[i + 1], [width_at(i), width_at(i + 1)]).map(|p| o.frame.coordinates(p));
+            let mut fits = true;
+            let mut verify = |p: Point| {
+                fits &= o.cut[0] - FACE_EPS <= p.x && p.x <= o.cut[1] + FACE_EPS;
+                if let Some(([a, _], axis)) = o.passage {
+                    let a = o.frame.coordinates(a);
+                    let lateral = dot((p.x - a.x, p.y - a.y), (dot(axis, o.frame.tangent), dot(axis, o.frame.outward)));
+                    fits &= lateral.abs() <= o.width * 0.5 + OPENING_MARGIN + FACE_EPS;
+                }
+            };
+            slab_vertices(corners, self.faces, &mut verify);
+            let center = o.frame.coordinates(path[end]);
+            let radius = width_at(end) * 0.5;
+            let interior = end > 0 && end + 1 < path.len();
+            if interior && center.y + radius >= self.faces[0] && center.y - radius <= self.faces[1] {
+                // The street ribbon joins neighboring segment trapezoids with a 12-sided disc.
+                let join: [Point; 12] = std::array::from_fn(|j| {
+                    let angle = j as f64 * std::f64::consts::TAU / 12.0;
+                    o.frame.coordinates(add(path[end], (angle.cos(), angle.sin()), radius))
+                });
+                slab_vertices(join, self.faces, verify);
+                return (fits, true);
+            }
+            let (a, b) = if end == i { (corners[0].y, corners[3].y) } else { (corners[1].y, corners[2].y) };
+            (fits, a.max(b) >= self.faces[0] && a.min(b) <= self.faces[1])
+        };
+        for forward in [false, true] {
+            let mut i = segment;
+            loop {
+                let (fits, go_on) = check(i, if forward { i + 1 } else { i });
+                if !fits {
+                    return false;
+                }
+                if !go_on || (!forward && i == 0) || (forward && i + 2 == path.len()) {
+                    break;
+                }
+                i = if forward { i + 1 } else { i - 1 };
+            }
+        }
+        true
+    }
 }
 
 /// The walled circuits of a layout.

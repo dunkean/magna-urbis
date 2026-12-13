@@ -8,6 +8,8 @@ import type { World } from '../gen/types';
 import type { V2Settings, V2Progress } from './contracts';
 import type { EmbedOptions } from './cityEmbedOptions';
 import type { PlanRelief } from './cityEmbedRelief';
+import type { FmgRoadInk } from './fmgRoadInk';
+export type { FmgRoadInk } from './fmgRoadInk';
 
 export const cityEmbedStartsWithBlocks = (population = 2500): boolean => population >= 20_000;
 
@@ -35,21 +37,6 @@ interface CityPreviewMap {
   plan: TownPlan;
   /** The climate the plan's land paper follows. */
   ground: CityPlanGround;
-}
-export interface FmgRoadInk {
-  roads: string;
-  trails: string;
-}
-
-/** Reuse the generated road geometry, highlighting only routes whose source is FMG. */
-export function fmgRoadInk(world: Pick<World, 'roads'>): FmgRoadInk | undefined {
-  const ink = { roads: '', trails: '' };
-  for (const road of world.roads ?? []) {
-    if (!road.editorSource?.startsWith('draw:fmg-') || road.path.length < 2) continue;
-    const key = road.kind === 'major' ? 'roads' : 'trails';
-    ink[key] += 'M' + road.path.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join('L');
-  }
-  return ink.roads || ink.trails ? ink : undefined;
 }
 export interface CityPlanGround {
   zone: string;

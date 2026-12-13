@@ -2,6 +2,7 @@
 
 use crate::urban::{Enclosure, Gatehouse, Point, Shape, Street, Surface, geometry as g};
 use crate::urban::GateOrigin;
+use crate::urban::types::GatePurpose;
 use super::crossings::{BRIDGE_GATE, BRIDGE_GATE_SPACING};
 use super::gate_works::gate_params;
 use super::geometry::{Cut, V, add, cross, dir, dist, dot, normals, quad, ribbon_half};
@@ -170,7 +171,8 @@ pub(super) fn reconcile_gates(e: &mut Enclosure, crossings: Vec<Point>, streets:
             remap[i] = Some(gates.len());
             gates.push(c);
             super::gates::moved(e, q, c, stage, "moved onto its street crossing");
-        } else if user {
+        } else if user || super::gates::record_at(e, q).is_some_and(|r| r.origin == GateOrigin::Connect) {
+            // Connections are retired by the final destination walk, which also removes their stubs.
             remap[i] = Some(gates.len());
             gates.push(q);
         } else {
@@ -187,9 +189,13 @@ pub(super) fn reconcile_gates(e: &mut Enclosure, crossings: Vec<Point>, streets:
     }
     let heads: Vec<Point> = streets.iter().filter(|s| s.role == "bridge").flat_map(|s| s.path.first().into_iter().chain(s.path.last()).copied()).collect();
     for c in crossings.into_iter().filter(|_| !fixed) {
-        if heads.iter().any(|&b| dist(b, c) < BRIDGE_GATE) && gates.iter().all(|&q| dist(c, q) >= BRIDGE_GATE_SPACING) {
+        let landing = heads.iter().copied().filter(|&b| dist(b, c) < BRIDGE_GATE).min_by(|&a, &b| dist(a, c).total_cmp(&dist(b, c)));
+        if let Some(landing) = landing
+            && gates.iter().all(|&q| dist(c, q) >= BRIDGE_GATE_SPACING)
+            && !super::gates::retired_connection(e, c)
+        {
             gates.push(c);
-            super::gates::opened(e, c, GateOrigin::Connect, stage, "bridge head: the street of a bridge crosses the curtain");
+            super::gates::connected(e, c, GatePurpose::Bridge { landing }, stage, "bridge head: the street of a bridge crosses the curtain");
         }
     }
     e.gates = gates;

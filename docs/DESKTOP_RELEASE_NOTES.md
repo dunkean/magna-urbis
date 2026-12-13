@@ -1,5 +1,10 @@
 ## Alpha 0.3.19
 
+- Streets fit the width of wall openings, and gates left behind by removed bridges close when they no longer serve a destination.
+- Bridge approaches retain a visible road surface across grassy riverbanks.
+- Walled castles and cathedral compounds connect to the street along their frontage when the ground is clear.
+- FMG route highlights follow the town’s streets, gates and surviving bridges. Compact maps show the same wall openings and bridge spans.
+
 - The editing toolbar groups selection, buildings, streets and roads, water, defences, terrain, and names and pins into labelled categories.
 - Names and labels have Auto, Always show and Hide controls. The list shows which names are drawn in the current view, and lets you centre a label, rename the object, move the label anchor or reset each setting separately.
 - Select neighbouring parcels with Shift+click or Add to selection, preview the combined boundary and confirm the merge as one edit.

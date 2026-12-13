@@ -421,7 +421,11 @@ function texture(rank: RoadRank | 'bare', emphasis: number, paved = false, rende
 }
 /** One GPU atlas layer per town road class. Alpha carries local snow for the slush pass. */
 export const TOWN_ROAD_BEDS = ['street', 'lane', 'track', 'asphalt', 'major', 'minor', 'paved-major', 'paved-minor', 'paved-lane', 'regional-track'] as const;
+/** A bridge ramp carries a compacted street surface across the grassy bank.
+ * Keep its traffic rank for widths and paving, and let foot trails retain their dirt bed. */
+export const compactedRamp = (role: string, rank: number): boolean => role === 'approach' && rank <= 2;
 export function streetBedClass(role: string, rank: number, paved: boolean): number {
+  if (!paved && compactedRamp(role, rank)) return 0;
   const approach = regionalStreetKind(role, rank);
   if (approach === 'track') return 9;
   if (role === 'track') return 2;

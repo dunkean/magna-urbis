@@ -10,7 +10,7 @@ import { retryNativeStage } from './runtimeChoices';
 import { townPlanOf } from '../render/composition';
 import { minimalFeatures } from './minimalFeatures';
 import { cityEmbedShowsStreet } from './cityEmbedStreets';
-import { cityEmbedStartsWithBlocks, fmgRoadInk, packMinimalFeatures, type CityPreviewRequest, type CityPreviewResponse } from './cityPreviewMap';
+import { cityEmbedStartsWithBlocks, packMinimalFeatures, type CityPreviewRequest, type CityPreviewResponse } from './cityPreviewMap';
 import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
 import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { wasmThreadsInfo } from '../../../rust/bridge/wasmThreads';
@@ -146,7 +146,8 @@ scope.onmessage = async ({ data: { hints, local, mode, base, layoutKey, studio, 
       const drawn = features(roofs);
       return { bounds: compactTownBounds(drawn) ?? cityEmbedBounds(world), geometry: packMinimalFeatures(drawn) };
     });
-    const map = { bounds, size: world.mapSize, recipe, plan, ground, fmgRoads: fmgRoadInk(world) };
+    const fmgRoads = hints.source === 'azgaar-burg' ? await timed('fmg-road-ink', async () => (await import('./fmgRoadInk')).fmgRoadInk(world, layouts)) : undefined;
+    const map = { bounds, size: world.mapSize, recipe, plan, ground, fmgRoads };
     send({ ...common, mode: 'compact', map: { ...map, geometry }, timing: { ...timing } }, [geometry.rings.buffer, geometry.coords.buffer]);
     if (quick) return;
     // The culture's roof colours come after the first paint: they read the buildings' materials (a separate module).

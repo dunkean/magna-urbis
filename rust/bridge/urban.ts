@@ -108,6 +108,7 @@ export interface GateRecord {
   kind: 'land' | 'water' | 'postern' | 'passage-end';
   origin: 'budget' | 'reach' | 'water' | 'user' | 'connect';
   state: 'open' | 'closed';
+  purpose?: { kind: 'bridge'; landing: Point } | { kind: 'quarter'; anchor: Point };
   reason?: string;
 }
 export interface GrowthPhase {

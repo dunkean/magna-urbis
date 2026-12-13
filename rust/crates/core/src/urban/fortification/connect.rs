@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 
 use crate::urban::{Block, Enclosure, GateKind, GateOrigin, GateState, Layout, Point, Shape, Street, Surface, WallNote, geometry as g, network};
+use crate::urban::types::GatePurpose;
 use super::crossings::{BRIDGE_GATE_SPACING, fixed_gates};
 use super::gate_budget::{self, GATE_GAP};
 use super::geometry::{Box2, cross, dir, dist, pt};
@@ -99,7 +100,7 @@ pub(in super::super) fn connect_pieces(layout: &mut Layout, roads: &[Street], su
             if let Some((circuit, at)) = link.opens {
                 let e = &mut layout.enclosures[circuit];
                 e.gates.push(at);
-                super::gates::opened(e, at, GateOrigin::Connect, "connect_pieces", "a street piece off the network has no path and no standing gate in reach");
+                super::gates::connected(e, at, GatePurpose::Quarter { anchor: link.path[0] }, "connect_pieces", "a street piece off the network has no path and no standing gate in reach");
             }
             if std::env::var("URBAN_PROFILE").is_ok() {
                 eprintln!("  connect: {} m from ({:.0},{:.0}) to ({:.0},{:.0}){}", link.cost.round(), link.path[0].x, link.path[0].y, link.path[link.path.len() - 1].x, link.path[link.path.len() - 1].y,
@@ -391,7 +392,7 @@ fn along_curtain(c: &super::wall_index::Curtain, from: Point, inside: bool, grou
 }
 
 /// The ribbon of the street along `path` leaves the built blocks, and a block it parts stays as two.
-fn carve(layout: &mut Layout, path: &[Point], width: f64) {
+pub(super) fn carve(layout: &mut Layout, path: &[Point], width: f64) {
     carve_clean(layout, path, width, false);
 }
 
@@ -446,6 +447,7 @@ fn new_gate(layout: &Layout, walls: &WallIndex, ground: &Ground<'_>, p: Point, m
     }
     let e = &layout.enclosures[ei];
     let free = !fixed_gates(e, layout.config.as_ref())
+        && !super::gates::retired_connection(e, x)
         && !ground.surface.wet(x)
         && cross(dir(p, m), dir(e.path[k], e.path[k + 1])).abs() >= SQUARE
         && e.gates.iter().copied().chain(opened.iter().filter(|o| o.0 == ei).map(|o| o.1)).all(|q| dist(q, x) >= spacing);
@@ -556,7 +558,7 @@ pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>)
                 }
                 let way = match best {
                     Some((_, mouth, leave, lead)) => Some((Some(leave), if lead { vec![mouth] } else { vec![] }, None)),
-                    None if stopped && tied[i] => {
+                    None if stopped && tied[i].is_some() => {
                         let mut feet: Vec<(f64, Point)> = grid
                             .around(p, GATE_REACH)
                             .filter(|sg| sg.street != i && !afloat(&layout.streets[sg.street]))
@@ -593,7 +595,8 @@ pub(in super::super) fn lead_to_gates(layout: &mut Layout, surface: Surface<'_>)
             carve(layout, &[vec![from], way.clone()].concat(), width);
             let e = &mut layout.enclosures[circuit];
             e.gates.push(at);
-            super::gates::opened(e, at, GateOrigin::Connect, "lead_to_gates", "a bridge ramp ends at the wall with no gate in reach");
+            let landing = tied[i].expect("only a ramp tied to a deck opens a gate");
+            super::gates::connected(e, at, GatePurpose::Bridge { landing }, "lead_to_gates", "a bridge ramp ends at the wall with no gate in reach");
         }
         let s = &mut layout.streets[i];
         let per_vertex = s.widths.len() == s.path.len();
@@ -648,32 +651,35 @@ fn passed_mouth(walked: &[Point], mouth: Point, half: f64, free: f64, junction: 
 }
 
 /// Per street: a bridge ramp (`approach`) that still meets a deck, directly or through other ramps.
-pub(super) fn ramps(streets: &[Street]) -> Vec<bool> {
+fn ramps(streets: &[Street]) -> Vec<Option<Point>> {
     let grid = StreetGrid::new(streets);
     let deck = |s: &Street| matches!(s.role.as_str(), "bridge" | "causeway" | "ford" | "boardwalk");
     let ramp = |s: &Street| s.role == "approach";
     let mut meets: Vec<Vec<usize>> = vec![vec![]; streets.len()];
-    let mut tied = vec![false; streets.len()];
-    for (i, s) in streets.iter().enumerate().filter(|(_, s)| ramp(s) || deck(s)) {
+    let mut tied = vec![None; streets.len()];
+    for (i, s) in streets.iter().enumerate().filter(|(_, s)| ramp(s)) {
         for &p in &s.path {
             for sg in grid.at(p).iter().filter(|sg| sg.street != i && g::distance(p, sg.a, sg.b).0 < tol::VERTEX_JOIN) {
                 let other = &streets[sg.street];
-                if ramp(s) && ramp(other) {
+                if ramp(other) {
                     meets[i].push(sg.street);
                     meets[sg.street].push(i);
-                } else if ramp(s) && deck(other) {
-                    tied[i] = true;
-                } else if deck(s) && ramp(other) {
-                    tied[sg.street] = true;
                 }
             }
         }
     }
-    let mut queue: Vec<usize> = (0..streets.len()).filter(|&i| tied[i]).collect();
+    for s in streets.iter().filter(|s| deck(s)) {
+        for &landing in s.path.first().into_iter().chain(s.path.last()) {
+            for sg in grid.at(landing).iter().filter(|sg| ramp(&streets[sg.street]) && g::distance(landing, sg.a, sg.b).0 < tol::VERTEX_JOIN) {
+                tied[sg.street].get_or_insert(landing);
+            }
+        }
+    }
+    let mut queue: Vec<usize> = (0..streets.len()).filter(|&i| tied[i].is_some()).collect();
     while let Some(i) = queue.pop() {
         for &j in &meets[i] {
-            if !tied[j] {
-                tied[j] = true;
+            if tied[j].is_none() {
+                tied[j] = tied[i];
                 queue.push(j);
             }
         }
@@ -698,7 +704,7 @@ pub(in super::super) fn settle_ramps(layout: &mut Layout) {
             .iter()
             .enumerate()
             .map(|(i, s)| {
-                if s.role != "approach" || tied[i] || s.path.len() < 2 {
+                if s.role != "approach" || tied[i].is_some() || s.path.len() < 2 {
                     return (true, true);
                 }
                 let loose = [s.path[0], s.path[s.path.len() - 1]].into_iter().any(|p| !grid.at(p).iter().any(|sg| sg.street != i && g::distance(p, sg.a, sg.b).0 < tol::VERTEX_JOIN));
@@ -707,7 +713,7 @@ pub(in super::super) fn settle_ramps(layout: &mut Layout) {
             })
             .collect()
     };
-    for (i, s) in layout.streets.iter_mut().enumerate().filter(|(i, s)| s.role == "approach" && !tied[*i]) {
+    for (i, s) in layout.streets.iter_mut().enumerate().filter(|(i, s)| s.role == "approach" && tied[*i].is_none()) {
         if fate[i].1 {
             s.role = if s.rank <= 2 { "street" } else { "lane" }.into();
         } else {

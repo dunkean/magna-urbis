@@ -6,8 +6,8 @@ import type { World } from '../gen/types';
 import type { CityDetailStyle, CityPreviewMode, DetailedCityResult, CityPreviewResult, FmgRoadInk } from './cityPreviewMap';
 
 const build = import.meta.env.VITE_BUILD_COMMIT + ':' + import.meta.env.VITE_BUILD_DATE;
-/** The embed's own generation recipe (cityEmbedGeneration.ts): a change there must not reopen older cached towns. */
-const EMBED_GENERATION = 41;
+/** Version the generation recipe and the cached preview geometry. */
+const EMBED_GENERATION = 42;
 
 export async function compactPreviewKey(hints: ExternalCityHints, threaded: boolean, local = false, options: EmbedOptions = {}): Promise<string | undefined> {
   // The built artifact identifies its renderer, generator and geometry format.

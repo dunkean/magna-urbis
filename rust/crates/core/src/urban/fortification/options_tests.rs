@@ -138,7 +138,7 @@ fn most_citadel_towns_seat_their_castle_in_the_citadel() {
 }
 
 #[test]
-fn inner_estates_keep_a_gate_and_gate_squares_are_real_public_land() {
+fn inner_estates_keep_a_gate_and_join_their_frontage() {
     let water=vec![0;N*N];let height=vec![10.0;N*N];let s=surface(&height,&water);
     let domain=g::rectangle(400.0,400.0,1400.0,1400.0);
     let mut l=layout(domain,vec![street(point(450.0,500.0),point(1200.0,500.0))]);
@@ -159,7 +159,31 @@ fn inner_estates_keep_a_gate_and_gate_squares_are_real_public_land() {
         assert_eq!(e.gates.len(),1);
         assert!(!e.path.contains(&e.gates[0]),"a courtyard gate belongs on a front, not a corner");
     }
-    l.programme=None;l.enclosures.clear();l.quarters[0].zone="faubourg".into();
+    // The frontage is outside the compound. Both doors must remain usable
+    // after the definitive bridge and gate passes, including a repeat.
+    use super::super::{Stage, derive_wall_works, wall_index::WallIndex};
+    for stage in [Stage::Bridges, Stage::Final, Stage::Final] {
+        derive_wall_works(&mut l, &[], s, stage);
+        assert_eq!(l.streets.len(), 3);
+        for e in &l.enclosures {
+            assert_eq!(e.gates.len(), 1);
+            let gate = e.gates[0];
+            assert!(l.streets.iter().any(|s| s.role == "gate-street"
+                && s.path.windows(2).any(|p| g::distance(gate, p[0], p[1]).0 < 0.01)
+                && s.path.iter().any(|p| (p.y - 500.0).abs() < 0.01)));
+        }
+    }
+    l.streets.truncate(1);
+    let flooded = vec![1; N*N];
+    let index = WallIndex::new(&l.enclosures, &l.streets);
+    assert!(super::serve_estates(&mut l, &index, surface(&height, &flooded)).is_empty());
+}
+
+#[test]
+fn gate_squares_are_real_public_land() {
+    let water=vec![0;N*N];let height=vec![10.0;N*N];let s=surface(&height,&water);
+    let mut l=layout(g::rectangle(400.0,400.0,1400.0,1400.0), vec![street(point(450.0,500.0),point(1200.0,500.0))]);
+    l.quarters[0].zone="faubourg".into();
     let center=point(800.0,850.0);
     l.blocks.push(Block {shape:g::rectangle(760.0,810.0,840.0,890.0),
         quarter:0,kind:"block".into(),zone:"faubourg".into(),phase:Some(0),axis:point(1.0,0.0)});

@@ -82,6 +82,15 @@ describe('satellite road materials', () => {
     expect(roadDetailShare(MID_SCALE * 1.25, MID_SCALE)).toBe(1);
   });
 
+  it('continues the compacted street bed to a bridge in both renderers', () => {
+    const ramp = { role: 'approach', rank: 2, width: 5, street: { path: [{ x: 0, y: 0 }, { x: 12, y: 0 }] } } as CityStreet;
+    const frame = streetFrame({ lod: 'close', palette: 'atlas', mpp: 0.25, layers: {}, roadLook: 'rendered' });
+    const surface = streetLook(frame, ramp, { pavement: 'earth' }).surface!;
+    expect(surface.inner?.paint ?? surface.fill.paint).toMatchObject({ road: 'street', style: { urban: true } });
+    expect(streetBedClass('approach', 2, false)).toBe(streetBedClass('street', 2, false));
+    expect(streetBedClass('approach', 3, false)).toBe(streetBedClass('regional', 3, false));
+  });
+
   it('reserves a continuous core and only opens the verge when its width resolves', () => {
     for (const metres of [1.35, 2.7, 4.05, 8]) {
       expect(roadFeather('path', metres, 1 / metres)).toBe(0);

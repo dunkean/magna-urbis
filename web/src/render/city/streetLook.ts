@@ -18,7 +18,7 @@ import { regionalStreetKind, regionalRoadSurface } from '../roadSurfaces';
 import { isBoardwalk } from '../cityGround';
 import { BLEND_ROAD_PX, STRUCTURE_ROLES, blendTone, isBlended, softStreet, type BlendTone } from '../groundBlend';
 import type { SurfaceEnd } from '../roadSurface';
-import { STREET_MIN_PX, cobbleTone, emphasisAlpha, lookRoadWidth, naturalMarks, pavedMarks, pavedRank, roadFeather, quayFill, roadToneAt, sidewalkTone, streetRank, type RoadRank, type RoadStyle } from '../roadStyle';
+import { STREET_MIN_PX, cobbleTone, compactedRamp, emphasisAlpha, lookRoadWidth, naturalMarks, pavedMarks, pavedRank, roadFeather, quayFill, roadToneAt, sidewalkTone, streetRank, type RoadRank, type RoadStyle } from '../roadStyle';
 import { streetTraffic } from './streetTraffic';
 import type { RoadPavement } from '../roadPavement';
 import { streetLayer } from '../buildingMaterials';
@@ -252,7 +252,7 @@ function streetPaint(f: StreetFrame, s: CityStreet, town: StreetContext): Street
       bedAlpha = (traffic ? Math.min(1, 0.91 * emphasisAlpha(f.emphasis)) : marks.bed.alpha) * thin,
       edge = Math.max(px(streetEdgePx('natural', lod)), w * 0.09),
       shoulder = marks.shadow && { ...marks.shadow, alpha: marks.shadow.alpha * 0.8 };
-    const paintRoad: StreetPaint = { road: rank, style: roadStyle };
+    const paintRoad: StreetPaint = compactedRamp(s.role, s.rank) ? { road: 'street', style: { ...roadStyle, urban: true } } : { road: rank, style: roadStyle };
     const snow = f.roadStyle.night ? 0 : land;
     // Rendered surface: the main streets of a town centre are cobbled (weathered setts), lanes stay packed earth.
     const stone = traffic === 'stone' && !f.paintColors?.road;

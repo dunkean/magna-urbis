@@ -8,7 +8,7 @@ import type { V2Settings } from './contracts';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import type { View } from '../render/view';
 import { isTilted } from '../render/world/camera';
-import { fmgRoadInk } from './cityPreviewMap';
+import { fmgRoadInk } from './fmgRoadInk';
 import { createFmgMapFrame } from './fmgMapFrame';
 import type { WorldRelief } from '../render/world/contract';
 import type { Terrain3dCollisions } from '../render/world/terrain3dCollisions';
@@ -54,8 +54,8 @@ export class MapRenderer {
   private readonly miniature: Miniature;
   private lastReadback?: StyleReportInput['readback'];
   private fmgFrame?: ReturnType<typeof createFmgMapFrame>;
-  private fmgFrameSize?: number;
-  private fmgRoads?: World['roads'];
+  private fmgFrameWorld?: World;
+  private fmgFrameRoadsVisible?: boolean;
 
   constructor(invalidate: () => void) {
     // The products tell the view what it retains of them (the events below); the view is built last, from the
@@ -129,6 +129,7 @@ export class MapRenderer {
     if (this.map.preparing || this.map.disposed || !shown || shown.mapSize !== world.mapSize || shown.seed !== world.seed || shown.terrain !== world.terrain) return false;
     if (!this.products.cartography.updateNames(world)) return false;
     this.map.world = world;
+    if (this.fmgFrameWorld === shown) this.fmgFrameWorld = world;
     this.map.stats.namesRevision = Number(this.map.stats.namesRevision ?? 0) + 1;
     noteNamesOnlyUpdate();
     // The picture at rest is due again: it places the names (restFrame / placeTiltedNames read paintRevision).
@@ -145,10 +146,11 @@ export class MapRenderer {
       return;
     }
     const frame = (this.fmgFrame ??= createFmgMapFrame(this.element));
-    if (world.mapSize !== this.fmgFrameSize || world.roads !== this.fmgRoads) {
-      frame.set(world.mapSize, fmgRoadInk(world));
-      this.fmgFrameSize = world.mapSize;
-      this.fmgRoads = world.roads;
+    const roadsVisible = this.map.exportLayers.roads !== false;
+    if (world !== this.fmgFrameWorld || roadsVisible !== this.fmgFrameRoadsVisible) {
+      frame.set(world.mapSize, roadsVisible ? fmgRoadInk(world, this.map.scene?.cities.flatMap(city => city.layouts) ?? []) : undefined);
+      this.fmgFrameWorld = world;
+      this.fmgFrameRoadsVisible = roadsVisible;
     }
     frame.draw(view, w, h, world.mapSize);
   }

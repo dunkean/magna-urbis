@@ -6,8 +6,8 @@
 use crate::urban::{Block, Enclosure, Point, Shape, Street, Surface, geometry as g, network};
 use super::gate_budget;
 use super::geometry::{Box2, add, dir, dist, normals, pt, ribbon_half};
-use super::wall_index::{Curtain, Near, WallIndex, tol};
-use tol::{GATE_PASS, ON_PASSAGE, SEAT_REACH};
+use super::wall_index::{Curtain, CurtainOpenings, Near, WallIndex, tol};
+use tol::{GATE_PASS, SEAT_REACH};
 
 /// The envelope of a moat: its band (berm and ditch) and this margin (m) beyond the outer lip.
 const ENVELOPE: f64 = 2.0;
@@ -96,6 +96,8 @@ pub(super) fn land_axes(e: &Enclosure) -> Vec<(usize, Point, Point)> {
 struct GateCrossing {
     point: Point,
     arc: f64,
+    street_segment: usize,
+    curtain_segment: usize,
 }
 
 /// Preserve street-segment order and `Near`'s curtain-segment order: ties
@@ -110,7 +112,7 @@ fn gate_crossings(street: &Street, curtain: &[Point], near: &Near) -> Vec<GateCr
         for k in near.crossed(w[0], w[1]) {
             let Some((t, point)) = g::segment_hit(w[0], w[1], curtain[k], curtain[k + 1]) else { continue };
             let cum = cum.get_or_init(|| cumulated(&street.path));
-            crossings.push(GateCrossing { point, arc: cum[j] + t * (cum[j + 1] - cum[j]) });
+            crossings.push(GateCrossing { point, arc: cum[j] + t * (cum[j + 1] - cum[j]), street_segment: j, curtain_segment: k });
         }
     }
     crossings
@@ -124,12 +126,15 @@ fn gate_crossings(street: &Street, curtain: &[Point], near: &Near) -> Vec<GateCr
 /// meets its old line again outside the works. Streets joined to the moved stretch follow it. A V where
 /// the passage meets the old line is opened (`network::open_vees`; a seeded share `improvisation` stays
 /// as drawn).
-pub(super) fn seat_gate_streets(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>, improvisation: f64) {
-    seat_gate_streets_with::<true>(streets, walls, enclosures, surface, improvisation);
+pub(super) fn seat_gate_streets(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>, improvisation: f64, built: bool) -> bool {
+    seat_gate_streets_with::<true>(streets, walls, enclosures, surface, improvisation, built)
 }
 
-fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>, improvisation: f64) {
+fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>, improvisation: f64, built: bool) -> bool {
     let profile = std::env::var("URBAN_PROFILE").is_ok();
+    let mut changed = false;
+    let landings: Vec<_> = streets.iter().filter(|s| matches!(s.role.as_str(), "bridge" | "ford"))
+        .flat_map(|s| s.path.first().into_iter().chain(s.path.last()).copied()).collect();
     for c in &walls.curtains {
         let e = &enclosures[c.enclosure];
         let axes = land_axes(e);
@@ -137,28 +142,39 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &Wal
         let ring = &c.ring;
         let band = 3.0 * e.moat.as_ref().map_or(0.0, |m| m.width_m) + 30.0;
         let near = c.near(tol::CROSSING_CELL);
+        let openings = CurtainOpenings::new(e);
+        let through = |s: &Street, x: GateCrossing| {
+            openings.fitting_gate(x.curtain_segment, e.path[x.curtain_segment], x.point, &s.path, &s.widths, x.street_segment)
+        };
         let mut crossings = if REUSE && streets.len() >= 64 {
             crate::urban::par::map(streets, |_, s| Some(gate_crossings(s, &e.path, &near)))
         } else {
             vec![None; streets.len()]
         };
         for (gi, a, b) in axes {
+            let Some(opening) = openings.land(gi) else { continue };
             let q = e.gates[gi];
-            // (priority, distance, street, arc of its crossing)
-            let mut best: Option<(u8, f64, usize, f64)> = None;
+            // A lead ending on the trace can fit perfectly from one side while the actual
+            // entrance still needs to turn. Seat the through street first, then prefer fit.
+            let mut best: Option<((bool, bool, u8), f64, usize, GateCrossing)> = None;
             for (si, (s, previous)) in streets.iter().zip(&mut crossings).enumerate() {
                 if !REUSE { *previous = None; }
                 let pr = gate_budget::priority(s);
-                for &GateCrossing { point, arc } in previous.get_or_insert_with(|| gate_crossings(s, &e.path, &near)).iter() {
-                    let d = dist(point, q);
-                    if d < SEAT_REACH && e.gates.iter().all(|&o| dist(point, o) >= d)
-                        && best.is_none_or(|(bp, bd, _, _)| pr > bp || (pr == bp && d < bd))
-                    {
-                        best = Some((pr, d, si, arc));
+                for &x in previous.get_or_insert_with(|| gate_crossings(s, &e.path, &near)).iter() {
+                    let d = dist(x.point, q);
+                    if d >= SEAT_REACH || e.gates.iter().any(|&o| dist(x.point, o) < d) {
+                        continue;
+                    }
+                    let terminal = (x.street_segment == 0 && dist(s.path[0], x.point) < tol::VERTEX_JOIN)
+                        || (x.street_segment + 2 == s.path.len() && dist(s.path[x.street_segment + 1], x.point) < tol::VERTEX_JOIN);
+                    let score = (built && !terminal, built && through(s, x) == Some(gi), pr);
+                    if best.is_none_or(|(prev, bd, _, _)| score > prev || score == prev && d < bd) {
+                        best = Some((score, d, si, x));
                     }
                 }
             }
-            let Some((_, off, si, cross_at)) = best else { continue };
+            let Some(((_, fitted, _), off, si, crossing)) = best else { continue };
+            let cross_at = crossing.arc;
             let s = &streets[si];
             let mut widths = s.widths.clone();
             if widths.len() != s.path.len() {
@@ -193,13 +209,51 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &Wal
                 worst
             });
             let straighten = across.is_some_and(|d| stray > (0.2 * d).max(4.0));
-            // On its passage; a plain gate keeps an oblique street through its point.
-            let housed = e.gatehouses.iter().any(|gh| gh.gate == gi);
-            if !straighten && ((to_line(&s.path, a) <= ON_PASSAGE && to_line(&s.path, b) <= ON_PASSAGE) || (!housed && off <= ON_PASSAGE)) {
+            let provisional = !built && ((to_line(&s.path, a) <= tol::GATE_LINE && to_line(&s.path, b) <= tol::GATE_LINE)
+                || (off <= tol::GATE_LINE && !e.gatehouses.iter().any(|gh| gh.gate == gi)));
+            if !straighten && (fitted || provisional) {
                 continue;
             }
+            // A centred road can flare before it clears the outer face, even when it fits
+            // at the gate point. Keep bridge landings and junctions in place. Find the
+            // widest local taper that fits the full passage, down to a single cart lane.
+            if built && !straighten && off < tol::VERTEX_JOIN
+                && (width > opening.width || e.gatehouses.iter().any(|gh| gh.gate == gi))
+            {
+                let mut tapered = s.clone();
+                tapered.widths = widths.clone();
+                let span = dist(a, b) + width.max(opening.width);
+                let lo = cum.partition_point(|&d| d < cross_at - span).min(crossing.street_segment);
+                let hi = cum.partition_point(|&d| d <= cross_at + span).max(crossing.street_segment + 2);
+                let mut fits = |cap: f64| {
+                    for i in lo..hi {
+                        tapered.widths[i] = widths[i].min(cap);
+                    }
+                    through(&tapered, crossing) == Some(gi)
+                };
+                let mut upper = opening.width;
+                let mut lower = 2.4_f64.min(upper);
+                let full = fits(upper);
+                if full || fits(lower) {
+                    if !full {
+                        while upper - lower > 0.02 {
+                            let mid = (lower + upper) * 0.5;
+                            if fits(mid) { lower = mid; } else { upper = mid; }
+                        }
+                        fits(lower);
+                    }
+                    streets[si] = tapered;
+                    changed = true;
+                    continue;
+                }
+            }
             let reach = across.filter(|_| straighten).map_or(throat, |d| d.max(throat));
-            let (inner, outer) = (add(a, u, -throat), add(b, u, reach));
+            let (start, end) = (s.path[0], s.path[s.path.len() - 1]);
+            let (near_landing, far_landing) = if inward_first { (start, end) } else { (end, start) };
+            let landing = |p: Point| landings.iter().any(|&q| dist(p, q) < 1e-3);
+            let along = |p: Point, q: Point| (p.x - q.x) * u.0 + (p.y - q.y) * u.1;
+            let inner = add(a, u, if landing(near_landing) { (-throat).max(along(near_landing, a) + 1.0) } else { -throat });
+            let outer = add(b, u, if landing(far_landing) { reach.min(along(far_landing, b) - 1.0) } else { reach });
             if surface.wet(inner) || surface.wet(outer) || !g::contains(ring, inner) || g::contains(ring, outer) {
                 continue;
             }
@@ -231,11 +285,11 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &Wal
             };
             let (lo, hi) = if inward_first { ((cross_at - 2.0 * throat).max(0.0), (cross_at + rejoin).min(total)) } else { ((cross_at - rejoin).max(0.0), (cross_at + 2.0 * throat).min(total)) };
             let mut mid: Vec<Point> = vec![];
-            if lo > 0.0 {
+            if lo > 0.0 || landing(start) {
                 mid.push(at(&s.path, &widths, &cum, lo).0);
             }
             mid.extend(if inward_first { [inner, outer] } else { [outer, inner] });
-            if hi < total {
+            if hi < total || landing(end) {
                 mid.push(at(&s.path, &widths, &cum, hi).0);
             }
             // The stretch replaced, and the vertices other streets may share with it.
@@ -250,7 +304,7 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &Wal
                 ws.push(widths[i]);
             }
             let start = path.len();
-            ws.extend(std::iter::repeat_n(width, mid.len()));
+            ws.extend(std::iter::repeat_n(if built { width.min(opening.width) } else { width }, mid.len()));
             path.extend(mid.iter().copied());
             for i in (0..s.path.len()).filter(|&i| cum[i] > hi + 1e-6) {
                 path.push(s.path[i]);
@@ -261,12 +315,16 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &Wal
             if network::open_vees(&mut path, &mut ws, start, start + mid.len() - 1, improvisation, |p| p != ends.0 && p != ends.1) > 0 {
                 mid = path.clone();
             }
+            let seated = Street { path, widths: ws, rank: s.rank, role: s.role.clone() };
+            if built && !gate_crossings(&seated, &e.path, &near).into_iter().any(|x| through(&seated, x) == Some(gi)) {
+                continue;
+            }
             if profile {
                 eprintln!("  seat: gate ({:.0},{:.0}) of {}: {} moved onto its passage{}", q.x, q.y, e.edit_key, s.role, if straighten { ", straight across the ditch" } else { "" });
             }
             let mut joints: Vec<Point> = vec![];
             for (j, (t, previous)) in streets.iter_mut().zip(&mut crossings).enumerate() {
-                if j == si {
+                if j == si || matches!(t.role.as_str(), "bridge" | "ford") {
                     continue;
                 }
                 let n = t.path.len();
@@ -279,14 +337,15 @@ fn seat_gate_streets_with<const REUSE: bool>(streets: &mut [Street], walls: &Wal
                     }
                 }
             }
-            streets[si].path = path;
-            streets[si].widths = ws;
+            streets[si] = seated;
+            changed = true;
             crossings[si] = None;
             for p in joints {
                 insert_vertex(&mut streets[si], p);
             }
         }
     }
+    changed
 }
 
 /// How far (m) from `from` along `u` the ground lies `BEYOND_LIP` m beyond the outer lip of the band of
@@ -762,8 +821,8 @@ mod tests {
         let mut direct = streets.clone();
         let before = serde_json::to_vec(&streets).unwrap();
         let walls = WallIndex::new(&enclosures, &[]);
-        seat_gate_streets_with::<false>(&mut direct, &walls, &enclosures, ground, 0.0);
-        seat_gate_streets(&mut streets, &walls, &enclosures, ground, 0.0);
+        seat_gate_streets_with::<false>(&mut direct, &walls, &enclosures, ground, 0.0, true);
+        seat_gate_streets(&mut streets, &walls, &enclosures, ground, 0.0, true);
         let replay = serde_json::to_vec(&streets).unwrap();
         assert_ne!(replay, before);
         assert_eq!(replay, serde_json::to_vec(&direct).unwrap());

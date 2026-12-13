@@ -1,6 +1,7 @@
 import type { World, UrbanLayer } from '../gen/types';
 import { offsetRibbon } from '../gen/core/geom';
-import { openRing } from '../gen/urban/camps/kit';
+import { enclosureSightLines } from '../render/curtainPlan';
+import { cityBridgeStreets, cityRegionalNetwork } from '../render/cityBridges';
 import type { Shape, Street } from '../../../rust/bridge/urban';
 import type { RenderScene } from './renderScene';
 import { minimalWaterPolygons, type MinimalFeature } from '../render/flatMapGeometry';
@@ -20,7 +21,14 @@ export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities'
     yield { layer: 'river', closed: true, points: offsetRibbon(river.path, widths) };
   }
   // Town streets the road editor exposes as roads (`urban`) are drawn once, as the streets of their layout.
-  for (const road of world.roads ?? []) if (!road.urban) for (let i = 1; i < road.path.length; i++) yield { layer: road.kind === 'track' ? 'path' : road.kind, points: [road.path[i - 1], road.path[i]] };
+  const layouts = scene.cities.flatMap(city => city.layouts);
+  const regional = cityRegionalNetwork(world.roads?.filter(r => !r.urban), world.bridges, layouts);
+  for (const road of regional.roads ?? []) for (let i = 1; i < road.path.length; i++) yield { layer: road.kind === 'track' ? 'path' : road.kind, points: [road.path[i - 1], road.path[i]] };
+  for (const { a, b, width } of regional.bridges ?? []) yield { layer: 'bridge', points: offsetRibbon([a, b], width), closed: true };
+  for (const street of cityBridgeStreets(layouts, [])) {
+    if (street.role !== 'bridge' || street.path.length < 2 || (showsStreet && !showsStreet(street))) continue;
+    yield { layer: 'bridge', points: offsetRibbon(street.path, street.path.map((_, i) => street.widths[i] ?? street.widths[0] ?? 4)), closed: true };
+  }
   const nativeKeys = new Set(Object.keys(scene.cityByKey));
   for (const city of scene.cities) {
     for (const layout of city.layouts) {
@@ -31,18 +39,13 @@ export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities'
       }
       for (const quarter of layout.quarters) yield polygon('quarter', quarter.shape);
       for (const street of layout.streets) {
-        if (showsStreet && !showsStreet(street)) continue;
+        if (street.role === 'bridge' || (showsStreet && !showsStreet(street))) continue;
         for (let i = 1; i < street.path.length; i++) yield { layer: street.rank <= 1 ? 'streetMajor' : 'streetMinor', points: [street.path[i - 1], street.path[i]] };
       }
       for (const wall of layout.enclosures ?? []) {
-        const garrison = wall.purpose === 'urban-garrison' || (wall.purpose === 'castle' && layout.programme?.context.template === 'garrison_fort');
-        if (garrison && wall.path.length > 3) {
-          const ring = wall.path.slice(0, -1);
-          const gates = wall.gates.map((p, i) => ({ p, width: wall.gatehouses?.find(g => g.gate === i)?.passage_width_m ?? 5 }));
-          for (const points of openRing(ring, gates)) yield { layer: 'wall', points, closed: !gates.length };
-          for (const tower of wall.towers_detail ?? []) yield polygon('wall-work', tower.footprint);
-          for (const gate of wall.gatehouses ?? []) for (const mass of gate.masses ?? []) yield polygon('wall-work', mass);
-        } else yield { layer: 'wall', points: wall.path, closed: true };
+        for (const { points, closed } of enclosureSightLines(wall).pieces) yield { layer: 'wall', points, closed };
+        for (const tower of wall.towers_detail ?? []) yield polygon('wall-work', tower.footprint);
+        for (const gate of wall.gatehouses ?? []) for (const mass of gate.masses ?? []) yield polygon('wall-work', mass);
       }
       for (const waterway of layout.structure?.waterways ?? []) {
         yield polygon('water', waterway.shape);

@@ -227,6 +227,44 @@ fn pieces(uncut: &[Street], derived: &[Street]) -> Vec<(usize, Vec<usize>)> {
     cuts
 }
 
+/// Keep the final pieces of roads trimmed at a retired connection, even if an edit later
+/// unwinds the other wall cuts. Untouched parts of the source still follow the wall plan.
+fn keep_connection_cuts(source: &mut Vec<Street>, before: &[Street], after: &[Street]) {
+    let replaced = pieces(before, after);
+    if replaced.is_empty() {
+        return;
+    }
+    let old = keyed(before);
+    let new = keyed(after);
+    let entrance: HashMap<_, _> = pieces(source, before).into_iter().collect();
+    let exit: HashMap<_, _> = replaced.into_iter().collect();
+    let mut add = vec![false; after.len()];
+    let mut index = 0;
+    source.retain(|s| {
+        let i = index;
+        index += 1;
+        let same = find(&old, before, s);
+        let linked = same.as_slice().iter().chain(entrance.get(&i).into_iter().flatten());
+        if !linked.clone().any(|b| exit.contains_key(b)) {
+            return true;
+        }
+        for &b in linked {
+            if let Some(fresh) = exit.get(&b) {
+                for &j in fresh {
+                    add[j] = true;
+                }
+            } else if let Some(j) = find(&new, after, &before[b]) {
+                add[j] = true;
+            }
+        }
+        false
+    });
+    let existing = keyed(source);
+    let mut replacements: Vec<_> = after.iter().enumerate().filter(|(i, s)| add[*i] && find(&existing, source, s).is_none())
+        .map(|(_, s)| s.clone()).collect();
+    source.append(&mut replacements);
+}
+
 /// Keep the source beside the plan. The street through a gate this derivation opened or squared
 /// (`settled`: the gate points) is part of the plan from now on, with the pieces it joins: they enter
 /// the source as laid, so the next derivation finds the gate served the same way.
@@ -350,7 +388,7 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
     }
     let profile = std::env::var("URBAN_PROFILE").is_ok();
     let mut laps = Lap::new("derive_wall_works");
-    let (source, restored) = uncut(layout);
+    let (mut source, restored) = uncut(layout);
     let reserves = layout.enclosures.iter().map(|e| e.reserve.clone()).collect();
     works.restored = restored;
     layout.streets = source.clone();
@@ -372,6 +410,7 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         laps.lap("connect");
         // Step 4 for the gates a wall edit placed: one no street passes gets its street.
         if works.rounds == 1 {
+            settled.extend(super::options::serve_estates(layout, &walls, surface));
             settled.extend(connect::serve_placed(layout, roads, surface));
         }
         if stage == Stage::Final && works.rounds == 1 {
@@ -415,7 +454,6 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         }
         // A built piece these cuts left off the network is led back to it (paths only).
         connect::connect_pieces(layout, roads, surface, false);
-        notes.extend(decks);
         reconcile(layout, &walls);
         // The links and leads above leave no spike, no V closing a loop and no glancing tail (S4, S2); the
         // tracks the trim left open their Vs.
@@ -433,7 +471,24 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
         let (squared, oblique) = square_gates(layout, &walls, surface);
         works.squared = squared.len();
         settled.extend(squared);
-        notes.extend(oblique);
+        // A squared gate or a new connection can change which streets fit a passage.
+        // Check the final ribbons before following the outside leg. Each gate retirement
+        // can in turn remove an approach or leave another street facing solid masonry.
+        for _ in 0..ROUNDS {
+            let changed = super::crossings::close_final_crossings(&mut layout.streets, &walls, &layout.enclosures, surface, improvisation);
+            let retired = dead_gates::close_connection_gates(layout, roads);
+            if let Some(before) = &retired {
+                keep_connection_cuts(&mut source, before, &layout.streets);
+            } else if !changed {
+                break;
+            }
+            decks = cut_ends::resolve_decks(layout, &walls, roads, surface);
+            connect::settle_ramps(layout);
+            reconcile(layout, &walls);
+        }
+        super::crossings::clear_outer_corners(layout, &walls, surface);
+        notes.extend(oblique.into_iter().filter(|(i, note)| layout.enclosures[*i].gates.iter().any(|&p| dist(p, note.at) < tol::GATE_LINE)));
+        notes.extend(decks);
         // The gates that stay on a short leg outside, read on the streets as they are left.
         notes.extend(dead_gates::close_dead_gates(layout, roads, false).1);
         laps.lap("square");
@@ -981,6 +1036,38 @@ mod tests {
         derive_wall_works(&mut layout, &[], flat(), Stage::Final);
         assert!(last.len() == layout.streets.len() && last.iter().zip(&layout.streets).all(|(a, b)| same(a, b)), "the second final derivation moved a street");
         assert_eq!(gates, layout.enclosures[0].gates);
+    }
+
+    #[test]
+    fn a_shared_corner_outside_the_trace_stays_outside_the_thick_curtain() {
+        let mut layout = town();
+        layout.enclosures[0].curtain_width_m = 6.0;
+        layout.streets = vec![
+            street(&[(499.0, 550.0), (497.0, 555.0), (490.0, 582.0)], "street"),
+            street(&[(450.0, 550.0), (499.0, 550.0)], "track"),
+        ];
+        let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+        super::super::crossings::clear_outer_corners(&mut layout, &walls, flat());
+        assert_eq!(layout.streets[0].path[0], layout.streets[1].path[1]);
+        assert!(layout.streets.iter().all(|s| s.path.iter().all(|p| p.x < 495.5)));
+        assert_eq!(layout.streets[0].path[2], pt(490.0, 582.0));
+    }
+
+    #[test]
+    fn a_retired_connection_does_not_restore_its_outer_leg_from_source() {
+        let mut layout = town();
+        let same_way = |x, y| street(&[(x, y), (x, y + 100.0)], "street");
+        let mut source = vec![same_way(600.0, 660.0), same_way(800.0, 660.0)];
+        let before = vec![source[0].clone(), source[1].clone()];
+        layout.streets = vec![street(&[(600.0, 660.0), (600.0, 695.0)], "street"), before[1].clone()];
+        let reserves = vec![vec![]];
+        keep_connection_cuts(&mut source, &before, &layout.streets);
+        keep(&mut layout, source, reserves, &[], Stage::Final);
+        let unwound = source_streets(&layout);
+        assert_eq!(unwound.len(), 2);
+        assert!(unwound.iter().any(|s| same(s, &layout.streets[0])));
+        assert!(unwound.iter().any(|s| same(s, &before[1])));
+        assert!(!unwound.iter().any(|s| same(s, &before[0])));
     }
 
     #[test]

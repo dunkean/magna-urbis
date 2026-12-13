@@ -2,7 +2,7 @@
 //! docs/WALLS_ROADS_PLAN.md §4): a pure read of the streets, blocks and circuits, ported from
 //! `web/out/walls-audit/audit.py`. Not called by the pipeline: `examples/wall_roads_probe.rs` calls it.
 //!
-//! W2–W9 keep the audit's definitions. `Counters` carries the audit's own summary keys (`I1_ungated` …),
+//! `Counters` carries the audit's own summary keys (`I1_ungated` …),
 //! which count the far end of a water-gate passage as a land gate as the script does, and the W counters,
 //! which tell land gates, water gates and passage ends apart. W10 and S1–S4 are reported only, with
 //! first-guess thresholds.
@@ -14,6 +14,7 @@ use super::gate_budget::{VILLAGE, gate_budget};
 use super::gates::{SILENT, record_at};
 use crate::urban::{GateKind, GateOrigin};
 use super::pockets::kept_by_nature;
+use super::wall_index::CurtainOpenings;
 use crate::urban::{Layout, Point, Shape, Street, Surface};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -26,8 +27,7 @@ const CELL: f64 = 16.0;
 const BAND: f64 = 8.0;
 const DECK: [&str; 3] = ["bridge", "ford", "causeway"];
 const WATERSIDE: [&str; 5] = ["quay", "pier", "boardwalk", "landing", "mole"];
-/// A street passes a gate when the segment crossing the curtain comes this near (m); a crossing farther
-/// from every gate and water passage is ungated (W2).
+/// Search radius for a gate's street (W3, W8, W10).
 const THROUGH: f64 = 8.0;
 /// Loose ends this near (m) a gate stop at it.
 const ENDS_AT_GATE: f64 = 14.0;
@@ -108,7 +108,7 @@ pub struct WallAudit {
     pub walls: usize,
     pub components: usize,
     pub main_length_m: f64,
-    /// W2: street crossings of a curtain 8 m or more from every gate and water passage.
+    /// W2: land street crossings whose width does not fit the curtain opening.
     pub ungated: Vec<Ungated>,
     /// W3, W8, W10, one record per point of `Enclosure::gates`.
     pub gates: Vec<GateAudit>,
@@ -769,13 +769,18 @@ pub fn wall_audit(layout: &Layout, roads: &[Street], population: u32, surface: O
     let to_wall = |p: Point| walls.iter().map(|w| to_path(w.path, p)).fold(1e9, f64::min);
     let mut out = WallAudit { streets: n, walls: walls.len(), components: order.len(), main_length_m: main.map_or(0.0, |m| length[&m]).round(), ..Default::default() };
 
-    // W2: crossings away from every gate and water passage.
-    for l in net.s.iter().filter(|l| !l.is(&["wall-lane", "request"])) {
-        for w in l.path.windows(2) {
+    // W2: use the same physical openings and street widths as the wall cuts.
+    let openings: Vec<_> = enclosures.iter().map(|e| CurtainOpenings::new(e)).collect();
+    for (i, l) in net.s.iter().enumerate().filter(|(_, l)| !l.is(&["wall-lane", "request"]) && !l.is(&WATERSIDE) && !l.is(&["bridge", "ford"])) {
+        for (k, w) in l.path.windows(2).enumerate() {
             for (e, c) in curtains.along(w[0], w[1]) {
                 let path = walls[e].path;
                 if let Some(x) = seg_hit(w[0], w[1], path[c], path[c + 1])
-                    && !near_gate(x, THROUGH)
+                    && !(l.role == "causeway" && surface.is_some_and(|s| s.wet(x)))
+                    && !openings[e].water_at(c, path[c], x)
+                    && openings[e].fitting_gate(c, path[c], x, l.path, l.widths, k).is_none()
+                    && ![(k == 0, w[0]), (k + 2 == l.path.len(), w[1])].into_iter()
+                        .any(|(end, p)| end && dist(p, x) < JOIN && net.loose(i, p))
                     && out.ungated.iter().all(|u| dist(Point { x: u.at[0], y: u.at[1] }, x) > 4.0)
                 {
                     out.ungated.push(Ungated { role: l.role.into(), wall: walls[e].key.into(), at: [x.x, x.y] });

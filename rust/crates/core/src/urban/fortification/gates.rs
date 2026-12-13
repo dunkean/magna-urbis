@@ -8,6 +8,7 @@
 //! down as `silent`, with the stage that made it, so the audit can count it.
 
 use crate::urban::{Enclosure, GateChange, GateKind, GateOrigin, GateRecord, GateState, Layout, Point, geometry as g};
+use crate::urban::types::GatePurpose;
 use super::gate_budget::{Passage, STRAIGHT, plan_origin};
 use super::geometry::dist;
 
@@ -38,7 +39,7 @@ fn record(e: &Enclosure, others: &[GateRecord], at: Point, kind: GateKind, origi
     while e.gate_records.iter().chain(others).any(|r| r.id == id) {
         id += 1;
     }
-    GateRecord { id, at, kind, origin, state: GateState::Open, reason: reason.into(), history: vec![] }
+    GateRecord { id, at, kind, origin, state: GateState::Open, purpose: None, reason: reason.into(), history: vec![] }
 }
 
 /// Kind of the gate point `q` of `e` from its works: a water gatehouse, the far end of a water passage,
@@ -86,6 +87,21 @@ pub(in super::super) fn opened(e: &mut Enclosure, at: Point, origin: GateOrigin,
     e.gate_records.push(r);
 }
 
+/// Open an automatic gate and record the destination which prompted it.
+pub(super) fn connected(e: &mut Enclosure, at: Point, purpose: GatePurpose, stage: &str, reason: &str) {
+    opened(e, at, GateOrigin::Connect, stage, reason);
+    e.gate_records.last_mut().unwrap().purpose = Some(purpose);
+}
+
+/// A connection rejected on the final network does not open again on a restored wall source.
+pub(super) fn retired_connection(e: &Enclosure, at: Point) -> bool {
+    e.gate_records.iter().any(|r| {
+        r.origin == GateOrigin::Connect && r.state == GateState::Closed
+            && dist(r.at, at) < super::wall_index::tol::GATE_REACH
+            && r.history.last().is_some_and(|change| change.stage == "close_dead_gates")
+    })
+}
+
 /// `stage` moved the gate of `e` from `from` to `to` along its curtain, for `reason`.
 pub(in super::super) fn moved(e: &mut Enclosure, from: Point, to: Point, stage: &str, reason: &str) {
     if let Some(r) = e.gate_records.iter_mut().filter(|r| r.state == GateState::Open && dist(r.at, from) < 2.0).min_by(|a, b| dist(a.at, from).total_cmp(&dist(b.at, from))) {
@@ -111,6 +127,10 @@ pub(in super::super) fn remove(e: &mut Enclosure, i: usize, stage: &str, reason:
     e.gatehouses.retain(|gh| gh.gate != i);
     for gh in e.gatehouses.iter_mut().filter(|gh| gh.gate > i) {
         gh.gate -= 1;
+    }
+    e.inner_gates.retain(|&gate| gate != i);
+    for gate in e.inner_gates.iter_mut().filter(|gate| **gate > i) {
+        *gate -= 1;
     }
 }
 

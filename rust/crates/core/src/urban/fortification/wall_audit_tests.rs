@@ -52,6 +52,23 @@ fn a_street_crossing_the_curtain_away_from_the_gate_is_ungated() {
 }
 
 #[test]
+fn w2_detects_a_missed_outer_face_but_not_a_street_bending_through_the_gap() {
+    let oblique = street(&[(-60.0, 76.0), (60.0, 124.0)], "street");
+    let bent = street(&[(-10.0, 100.0), (0.0, 100.0), (30.0, 108.0)], "approach");
+    let mut layout = walled(vec![oblique, bent], vec![]);
+    let audit = wall_audit(&layout, &[], 10_000, None);
+    assert_eq!(audit.counters().w2_ungated, 0);
+
+    // The street axis still passes the gate point. The thicker curtain extends outward
+    // and catches the street's edge as it leaves the opening at an angle.
+    layout.enclosures[0].curtain_width_m = 6.0;
+    let audit = wall_audit(&layout, &[], 10_000, None);
+    assert_eq!(audit.counters().w2_ungated, 1);
+    assert_eq!(audit.ungated[0].role, "street");
+    assert_eq!(audit.ungated[0].at, [0.0, 100.0]);
+}
+
+#[test]
 fn a_deep_narrow_notch_is_one_bay_and_one_neck() {
     let mut layout = walled(vec![], vec![]);
     let mut path: Vec<Point> = [(0.0, 0.0), (200.0, 0.0), (200.0, 200.0), (115.0, 200.0), (115.0, 60.0), (85.0, 60.0), (85.0, 200.0), (0.0, 200.0)].iter().map(|&(x, y)| pt(x, y)).collect();

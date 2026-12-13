@@ -4,7 +4,7 @@ use crate::urban::{Enclosure, Point, Shape, Street, Surface, geometry as g, netw
 use super::gate_budget;
 use super::geometry::{Box2, cross, dir, dist, pt};
 use super::moat_line;
-use super::wall_index::{Curtain, Near, Seg, StreetGrid, WallIndex, tol};
+use super::wall_index::{Curtain, CurtainOpenings, Near, Seg, StreetGrid, WallIndex, tol};
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -520,7 +520,7 @@ pub(super) fn stop_at_curtains(streets: &mut Vec<Street>, walls: &WallIndex, enc
 /// gate passages (`obey::seat_gate_streets`), other crossings of a curtain close (`close_crossings`),
 /// no street but a gate street stays in a moat band (`obey::obey_moats`). `stop_at_curtains` follows.
 pub(super) fn close_at_works(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], blocks: &[crate::urban::Block], main_too: bool, surface: Surface<'_>, config: Option<&crate::urban::LayoutConfig>) {
-    super::obey::seat_gate_streets(streets, walls, enclosures, surface, config.map_or(0.0, |c| c.street_improvisation));
+    super::obey::seat_gate_streets(streets, walls, enclosures, surface, config.map_or(0.0, |c| c.street_improvisation), false);
     close_crossings(streets, walls, enclosures, main_too, surface, config);
     super::obey::obey_moats(streets, walls, enclosures, blocks, surface);
 }
@@ -556,26 +556,134 @@ pub(super) const BRIDGE_GATE_SPACING: f64 = 60.0;
 ///
 /// A cut ramp keeps its approach role only on the piece that meets its bridge.
 pub(super) fn close_crossings(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], main_too: bool, surface: Surface<'_>, config: Option<&crate::urban::LayoutConfig>) {
-    let passages: Vec<_> = enclosures.iter().flat_map(|e| &e.gatehouses)
-        .filter(|gh| matches!(gh.kind.as_str(), "water" | "shore"))
-        .map(|gh| (gh.passage[0], gh.passage[1]))
-        .collect();
-    close_crossings_at(streets, walls, enclosures, main_too, surface, &passages, |e| fixed_gates(e, config));
+    close_crossings_at(streets, walls, enclosures, main_too, surface, &[], |e| fixed_gates(e, config));
 }
 
 /// `walls` indexes `enclosures`.
 pub(super) fn close_crossings_at(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], main_too: bool, surface: Surface<'_>, passages: &[(Point, Point)], fixed: impl Fn(&Enclosure) -> bool) {
+    cut_crossings(streets, walls, enclosures, main_too, surface, passages, fixed, true);
+}
+
+/// A junction outside the plan can still lie inside the built curtain, which grows outward.
+/// Bring the corner and the incident vertices back to the exposed face as one operation.
+/// Leave crossings, grade-separated ways, regional anchors and unsplit T joints alone.
+pub(super) fn clear_outer_corners(layout: &mut crate::urban::Layout, walls: &WallIndex, surface: Surface<'_>) {
+    let streets = &layout.streets;
+    let enclosures = &layout.enclosures;
+    let mut shifts: Vec<(usize, usize, Point)> = Vec::new();
+    let mut moved = vec![false; streets.len()];
+    let grid = StreetGrid::new(streets);
+    let ground = super::connect::Ground::new(layout, walls, surface);
+    let grade = layout.config.as_ref().map_or(f64::INFINITY, |cfg| cfg.max_street_grade);
+    let movable = |s: &Street| matches!(s.role.as_str(), "street" | "lane" | "track" | "close");
+    for c in &walls.curtains {
+        let e = &enclosures[c.enclosure];
+        let face = (e.curtain_width_m - c.half).max(c.half);
+        let near = c.near(face + 4.0);
+        let openings = CurtainOpenings::new(e);
+        for i in 0..streets.len() {
+            let n = streets[i].path.len();
+            if n < 2 || moved[i] || !movable(&streets[i]) {
+                continue;
+            }
+            for end in [0, n - 1] {
+                let p = streets[i].path[end];
+                if near.distance(p, p) >= face || e.gates.iter().any(|&q| dist(q, p) < tol::GATE_REACH) || c.contains(p) {
+                    continue;
+                }
+                let Some((k, (_, _, foot))) = near.crossed(p, p).into_iter()
+                    .map(|k| (k, g::distance(p, c.path[k], c.path[k + 1])))
+                    .min_by(|a, b| a.1.0.total_cmp(&b.1.0)) else { continue };
+                if dist(foot, p) < 1e-6 || openings.water_at(k, c.path[k], foot) {
+                    continue;
+                }
+                let axis = dir(foot, p);
+                let mut arms = vec![];
+                let mut gap = face;
+                let clear = grid.at(p).iter().filter(|sg| g::distance(p, sg.a, sg.b).0 < tol::VERTEX_JOIN).all(|sg| {
+                    let s = &streets[sg.street];
+                    let first = sg.k == 0 && dist(sg.a, p) < 1e-5;
+                    let last = sg.k + 2 == s.path.len() && dist(sg.b, p) < 1e-5;
+                    if moved[sg.street] || !movable(s) || !(first || last) || s.widths.len() != s.path.len() {
+                        return false;
+                    }
+                    gap = gap.max(face + s.widths[if first { 0 } else { s.widths.len() - 1 }] * 0.5);
+                    arms.push((sg.street, first));
+                    true
+                });
+                if !clear || arms.len() < 2 || arms.windows(2).any(|w| w[0].0 == w[1].0) {
+                    continue;
+                }
+                // Fade the displacement over the neighbouring vertices, keeping their order.
+                let offset = gap - dist(p, foot);
+                if offset > LEAVE * 0.5 {
+                    continue;
+                }
+                let mut changes = vec![];
+                let valid = arms.iter().all(|&(si, first)| {
+                    let s = &streets[si];
+                    let mut prev = None;
+                    for j in 0..s.path.len() {
+                        let m = if first { j } else { s.path.len() - 1 - j };
+                        let a = s.path[m];
+                        let shift = offset * (1.0 - dist(a, p) / LEAVE).max(0.0);
+                        let b = super::geometry::add(a, axis, shift);
+                        if prev.is_some_and(|v| near.distance(v, b) < face || !ground.clear(v, b, Some(c.enclosure), true) || !crate::urban::routing::segment_clear(surface, v, b, grade)) {
+                            return false;
+                        }
+                        if shift == 0.0 {
+                            return true;
+                        }
+                        if c.contains(a) || (j != 0 && !grid.meeting(si, a).is_empty()) {
+                            return false;
+                        }
+                        changes.push((si, m, b));
+                        prev = Some(b);
+                    }
+                    false
+                });
+                if valid {
+                    for &(si, _) in &arms {
+                        moved[si] = true;
+                    }
+                    shifts.extend(changes);
+                }
+            }
+        }
+    }
+    for group in shifts.chunk_by(|a, b| a.0 == b.0) {
+        let s = &mut layout.streets[group[0].0];
+        for &(_, m, b) in group {
+            s.path[m] = b;
+        }
+        let start = if group[0].1 == 0 { 0 } else { s.path.len() - group.len() - 1 };
+        let span = start..=start + group.len();
+        let width = s.widths[span.clone()].iter().copied().fold(0.0, f64::max);
+        let path = s.path[span].to_vec();
+        super::connect::carve(layout, &path, width);
+    }
+}
+
+/// Hold the completed streets to the openings that actually exist. At this point no crossing is
+/// reserved for a future bridge-head gate.
+pub(super) fn close_final_crossings(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], surface: Surface<'_>, improvisation: f64) -> bool {
+    let seated = super::obey::seat_gate_streets(streets, walls, enclosures, surface, improvisation, true);
+    cut_crossings(streets, walls, enclosures, true, surface, &[], |_| true, false) || seated
+}
+
+fn cut_crossings(streets: &mut Vec<Street>, walls: &WallIndex, enclosures: &[Enclosure], main_too: bool, surface: Surface<'_>, passages: &[(Point, Point)], fixed: impl Fn(&Enclosure) -> bool, permit_bridge_gate: bool) -> bool {
     let walls: Vec<_> = walls
         .curtains
         .iter()
         .map(|c| {
             let e = &enclosures[c.enclosure];
-            (c.near(tol::CROSSING_CELL), c.body_half, fixed(e), e)
+            (c.near(tol::CROSSING_CELL), c.body_half, fixed(e), e, CurtainOpenings::new(e))
         })
         .collect();
     if walls.is_empty() {
-        return;
+        return false;
     }
+    let mut changed = false;
     let heads: Vec<Point> = streets.iter().filter(|s| s.role == "bridge")
         .flat_map(|s| s.path.first().into_iter().chain(s.path.last()).copied()).collect();
     // Street vertices by 1 m cell, for the streets that meet on a curtain (the last pass, which holds
@@ -602,7 +710,7 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, walls: &WallIndex, e
         let lesser = gate_budget::priority(&s) < 2;
         // A wall-lane runs along its own curtain: one that crosses a curtain (a castle inside the town)
         // away from a gate is cut there like a lane.
-        let lane = !main_too && s.role == "wall-lane";
+        let lane = (!main_too || !permit_bridge_gate) && s.role == "wall-lane";
         let held = lane || !gate_budget::water_way(&s, false) && (main_too || s.role == "approach" || lesser && s.role != "outbound");
         // A street the rule does not hold is still cut where it crosses beside a gate (`GATE_GAP`).
         if (!held && gate_budget::water_way(&s, false)) || s.path.len() < 2 {
@@ -624,10 +732,17 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, walls: &WallIndex, e
         let mut spans: Vec<(f64, f64)> = vec![];
         for (i, w) in s.path.windows(2).enumerate() {
             let l = dist(w[0], w[1]);
-            for (near, half, fixed, e) in &walls {
+            for (near, half, fixed, e, openings) in &walls {
                 for k in near.crossed(w[0], w[1]) {
                     let (a, b) = (e.path[k], e.path[k + 1]);
-                    let Some((t, x)) = g::segment_hit(w[0], w[1], a, b) else { continue };
+                    let hit = g::segment_hit(w[0], w[1], a, b).or_else(|| {
+                        if !permit_bridge_gate && i == 0 && joined(w[0]) {
+                            g::segment_hit(w[1], w[0], a, b).map(|(t, x)| (1.0 - t, x))
+                        } else {
+                            None
+                        }
+                    });
+                    let Some((t, x)) = hit else { continue };
                     // A street end resting on the curtain is no crossing, unless another street takes it up
                     // there (the last pass): two streets that meet on the curtain cross it together, and a
                     // stub hung through the wall on a street of the other side does too.
@@ -635,10 +750,16 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, walls: &WallIndex, e
                     if resting.is_some_and(|end| !joined(end)) {
                         continue;
                     }
-                    if e.gates.iter().any(|&q| dist(q, x) < GATE_REACH)
-                        || passages.iter().any(|&(p, q)| g::distance(x, p, q).0 < GATE_REACH)
+                    // Settle still moves gates and builds their gatehouses. Give these streets
+                    // a chance to acquire a passage before requiring the built width.
+                    let provisional = permit_bridge_gate
+                        && (e.gates.iter().any(|&q| dist(q, x) < GATE_REACH)
+                            || passages.iter().any(|&(p, q)| g::distance(x, p, q).0 < GATE_REACH));
+                    if provisional
+                        || openings.water_at(k, a, x)
+                        || openings.fitting_gate(k, a, x, &s.path, &s.widths, i).is_some()
                         || !lane && gate_budget::water_way(&s, surface.wet(x))
-                        || !fixed && bridge_gates.iter().any(|&q| dist(q, x) < GATE_REACH)
+                        || permit_bridge_gate && !fixed && bridge_gates.iter().any(|&q| dist(q, x) < GATE_REACH)
                     {
                         continue;
                     }
@@ -646,14 +767,15 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, walls: &WallIndex, e
                     if !held && !fixed && e.gates.iter().all(|&q| dist(q, x) >= gate_budget::GATE_GAP) {
                         continue;
                     }
-                    if !fixed && heads.iter().any(|&b| dist(b, x) < BRIDGE_GATE)
+                    if permit_bridge_gate && !fixed && heads.iter().any(|&b| dist(b, x) < BRIDGE_GATE)
                         && e.gates.iter().chain(&bridge_gates).all(|&q| dist(q, x) >= BRIDGE_GATE_SPACING)
                     {
                         bridge_gates.push(x);
                         continue;
                     }
                     let sin = cross(dir(w[0], w[1]), dir(a, b)).abs().max(0.3);
-                    let clear = (half + s.widths[i].max(s.widths[i + 1]) * 0.5) / sin + 0.5 + STOP_SHORT;
+                    let body = if permit_bridge_gate { *half } else { half.max(e.curtain_width_m - super::geometry::ribbon_half(&e.kind)) };
+                    let clear = (body + s.widths[i].max(s.widths[i + 1]) * 0.5) / sin + 0.5 + STOP_SHORT;
                     let at = cum[i] + t * l;
                     spans.push((at - clear, at + clear));
                 }
@@ -663,6 +785,7 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, walls: &WallIndex, e
             out.push(s);
             continue;
         }
+        changed = true;
         spans.sort_by(|a, b| a.0.total_cmp(&b.0));
         let total = cum[n - 1];
         // Kept intervals between the removed spans.
@@ -707,4 +830,5 @@ pub(super) fn close_crossings_at(streets: &mut Vec<Street>, walls: &WallIndex, e
         }
     }
     *streets = out;
+    changed
 }

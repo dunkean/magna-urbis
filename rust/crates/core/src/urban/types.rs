@@ -103,12 +103,21 @@ pub struct GateRecord {
     pub kind: GateKind,
     pub origin: GateOrigin,
     pub state: GateState,
+    /// The destination that prompted an automatic connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<GatePurpose>,
     /// Why the gate stands beyond the budget (`origin` other than `budget`), empty otherwise.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
     /// Every open, move and close after the wall plan, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<GateChange>,
+}
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum GatePurpose {
+    Bridge { landing: Point },
+    Quarter { anchor: Point },
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

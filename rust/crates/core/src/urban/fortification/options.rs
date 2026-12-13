@@ -2,13 +2,14 @@
 
 use crate::rng::Rng;
 use crate::urban::{
-    Enclosure, Layout, LayoutConfig, Point, Shape, Surface, Work,
-    composition, geometry as g, programme,
+    Enclosure, Layout, LayoutConfig, Point, Shape, Street, Surface, Work,
+    composition, geometry as g, programme, routing,
 };
 use super::geometry::{Cut, V, add, buffer, dir, disc, dist, normals, pt, quad};
 use super::settle::settle;
 use super::style::{culture_override, data, group, num};
 use super::parameters;
+use super::wall_index::{WallIndex, tol};
 
 #[cfg(test)]
 #[path = "options_tests.rs"]
@@ -169,8 +170,56 @@ pub(super) fn river_works(layout:&mut Layout,surface:Surface<'_>) {
     }
 }
 
-/// Facility circuits are within their reserved estates, with the existing
-/// street passage; their interiors remain available to buildings and courtyards.
+/// A reserved estate has a frontage but no public street inside the courtyard.
+/// Join the gate to the street on that frontage after the trim, before gates
+/// without a crossing close. The short drive ends just inside the courtyard.
+pub(super) fn serve_estates(layout: &mut Layout, walls: &WallIndex, surface: Surface<'_>) -> Vec<Point> {
+    let mut served = vec![];
+    let grade = layout.config.as_ref().map_or(f64::INFINITY, |cfg| cfg.max_street_grade);
+    for c in &walls.curtains {
+        let e = &layout.enclosures[c.enclosure];
+        if !matches!(e.purpose.as_str(), "urban-castle" | "cathedral-close") || e.gates.is_empty() {
+            continue;
+        }
+        let crossings = walls.crossings(c, &layout.streets);
+        let outward = normals(&e.path);
+        for &gate in &e.gates {
+            if crossings.iter().any(|&p| dist(p, gate) < tol::GATE_LINE) {
+                continue;
+            }
+            let Some((edge, _)) = e.path.windows(2).enumerate()
+                .min_by(|(_, a), (_, b)| g::distance(gate, a[0], a[1]).0.total_cmp(&g::distance(gate, b[0], b[1]).0))
+            else { continue };
+            let axis = outward[edge];
+            let yard = add(gate, axis, -4.0);
+            if !c.contains(yard) || surface.wet(yard) {
+                continue;
+            }
+            // Only the facing street. A farther road behind a neighbouring lot
+            // or on the other side of a second enclosure is not a frontage.
+            let end = add(gate, axis, 16.0);
+            let foot = layout.streets.iter()
+                .filter(|s| !super::gate_budget::water_way(s, true))
+                .flat_map(|s| s.path.windows(2))
+                .filter_map(|w| g::segment_hit(gate, end, w[0], w[1]).map(|(_, p)| p))
+                .filter(|&p| !c.contains(p) && dist(p, gate) > 0.5)
+                .min_by(|&a, &b| dist(a, gate).total_cmp(&dist(b, gate)));
+            let Some(foot) = foot else { continue };
+            if !routing::segment_clear(surface, yard, foot, grade)
+                || !super::connect::Ground::new(layout, walls, surface).clear(yard, foot, Some(c.enclosure), true)
+                || c.path.windows(2).any(|w| g::segment_hit(yard, foot, w[0], w[1]).is_some_and(|(_, p)| dist(p, gate) > 0.01))
+            {
+                continue;
+            }
+            layout.streets.push(Street { path: vec![foot, yard], widths: vec![3.0; 2], rank: 2, role: "gate-street".into() });
+            served.push(gate);
+        }
+    }
+    served
+}
+
+/// Facility circuits sit within their reserved estates. The wall derivation
+/// joins their gates to the frontage with `serve_estates`.
 pub(in super::super) fn finish_options(layout:&mut Layout,cfg:&LayoutConfig,surface:Surface<'_>) {
     // The castle's bailey is the lord's garrison district, whatever the options.
     let castles:Vec<_>=layout.enclosures.iter().filter(|e|e.purpose=="castle")
