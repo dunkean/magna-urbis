@@ -1,8 +1,8 @@
 /**
  * Custom settlements of the Settlements page. Add settlement: a dialog asks for the population and the culture, a
  * click on the map places it. The place becomes a custom place (settlementAdd.ts) and joins the displayed world as it
- * stands: the other places and their towns stay, the new place is joined to the nearest regional road (all roads are
- * rerouted, sites kept, when that fails), then only this town is generated. A run that places the settlements again
+ * stands: the other places and their towns stay, the user may connect the new place to an existing road, then only
+ * this town is generated. A run that places the settlements again
  * asks whether the custom places are kept. The inspector of a custom place can remove it.
  */
 import type { PageActions, PageState } from './contract';
@@ -10,9 +10,9 @@ import type { World, Vec2 } from '../../gen/types';
 import type { V2Settings } from '../contracts';
 import type { RoadGeometry } from '../roadControlModel';
 import type { RoadClass } from '../../../../rust/bridge/settlements';
-import { chooseAction } from '../actionDialog';
+import { chooseAction, confirmAction } from '../actionDialog';
 import { registerMessages, setHTML, setText, translate } from '../i18n';
-import { CULTURE_LABELS } from '../../gen/options';
+import { classOfPop, CULTURE_LABELS } from '../../gen/options';
 import { groupCultureSelector } from '../workbenchLayout';
 import { acceptPlacementEdit, addSettlement, ADDED_SETTLEMENT_POPULATION, discardCustomSettlements, insertSettlement } from '../settlementAdd';
 import { writeUrbanControl } from '../urbanControls';
@@ -24,6 +24,7 @@ import { runtimeWorkerOptions } from '../platform';
 import RoadRouteWorker from '../roadRoute.worker?worker';
 import { options } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
+import { mountBuildingPlaceSearch } from './buildingPlaceSearch';
 
 registerMessages({
   'Add settlement': { en: 'Add settlement', fr: 'Ajouter un lieu' },
@@ -48,11 +49,28 @@ registerMessages({
   Keep: { en: 'Keep', fr: 'Conserver' },
   Discard: { en: 'Discard', fr: 'Abandonner' },
   'Remove this settlement': { en: 'Remove this settlement', fr: 'Supprimer ce lieu' },
+  'Removing this settlement also removes its built plan and local settings.': { en: 'Removing this settlement also removes its built plan and local settings.', fr: 'Supprimer ce lieu efface aussi son plan bâti et ses réglages locaux.' },
+  'Settlement name (optional)': { en: 'Settlement name (optional)', fr: 'Nom du lieu (facultatif)' },
+  'Connect to the nearest road': { en: 'Connect to the nearest road', fr: 'Raccorder à la route la plus proche' },
+  'Settlement added. No route to the existing road network was found.': { en: 'Settlement added. No route to the existing road network was found.', fr: 'Lieu ajouté. Aucun raccord à un accès du réseau routier existant n’a été trouvé.' },
 });
 
-async function askSettlement(culture: string): Promise<{ population: number; culture: string } | undefined> {
+interface SettlementChoice {
+  population: number;
+  culture: string;
+  name: string;
+  connect: boolean;
+}
+
+async function askSettlement(culture: string, localConnection: boolean): Promise<SettlementChoice | undefined> {
   const fields = document.createElement('div');
   fields.className = 'dialog-fields';
+  const nameLabel = document.createElement('label'), name = document.createElement('input');
+  nameLabel.className = 'label';
+  nameLabel.htmlFor = name.id = 'add-settlement-name';
+  name.type = 'text';
+  name.maxLength = 100;
+  setText(nameLabel, 'Settlement name (optional)');
   const populationLabel = document.createElement('label'),
     population = document.createElement('input');
   populationLabel.className = 'label';
@@ -72,8 +90,23 @@ async function askSettlement(culture: string): Promise<{ population: number; cul
   setHTML(cultures, options(CULTURE_LABELS));
   cultures.value = culture;
   groupCultureSelector(cultures);
-  fields.append(populationLabel, population, cultureLabel, cultures);
-  population.oninput = () => population.setCustomValidity('');
+  const category = document.createElement('output');
+  category.className = 'hint';
+  category.htmlFor.add(population.id);
+  const connectLabel = document.createElement('label'), connect = document.createElement('input'), connectCaption = document.createElement('span');
+  connectLabel.className = 'checkline';
+  connect.type = 'checkbox';
+  connect.checked = localConnection;
+  setText(connectCaption, 'Connect to the nearest road');
+  connectLabel.append(connect, connectCaption);
+  fields.append(nameLabel, name, populationLabel, population, category, cultureLabel, cultures);
+  if (localConnection) fields.append(connectLabel);
+  const updateCategory = () => setText(category, Number.isFinite(population.valueAsNumber) ? classOfPop(population.valueAsNumber) : '');
+  updateCategory();
+  population.oninput = () => {
+    population.setCustomValidity('');
+    updateCategory();
+  };
   const result = await chooseAction({
     id: 'add-settlement-dialog',
     title: 'Add a settlement',
@@ -92,7 +125,7 @@ async function askSettlement(culture: string): Promise<{ population: number; cul
       return valid;
     },
   });
-  return result.value === 'place' ? { population: population.valueAsNumber, culture: cultures.value } : undefined;
+  return result.value === 'place' ? { population: population.valueAsNumber, culture: cultures.value, name: name.value.trim(), connect: connect.checked } : undefined;
 }
 
 /** The point of a regional road nearest to the new place, outside every other town (their streets stay as built). */
@@ -204,14 +237,18 @@ function removeCustomSettlement(world: World, settings: V2Settings, key: string)
 /** The "Remove this settlement" button of a custom place's inspector. */
 export function appendRemoveCustomSettlement(state: PageState, actions: PageActions, host: HTMLElement, key: string): void {
   if (!state.settings.region?.customPlaces?.some(place => place.key === key)) return;
+  if (state.world?.settlements?.find(place => place.key === key)?.main) return;
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'quiet small';
   button.id = 'remove-custom-settlement';
   setText(button, 'Remove this settlement');
   button.onclick = async () => {
-    if (state.busy || !state.world) return;
-    const next = acceptPlacementEdit(removeCustomSettlement(state.world, state.settings, key), state.settings, true);
+    const world = state.world;
+    if (state.busy || !world) return;
+    if (!(await confirmAction('Removing this settlement also removes its built plan and local settings.', { id: 'remove-custom-settlement-dialog', title: 'Remove this settlement', confirmLabel: 'Remove this settlement', danger: true }))) return;
+    if (state.busy || state.world !== world) return;
+    const next = acceptPlacementEdit(removeCustomSettlement(world, state.settings, key), state.settings, true);
     state.selectedTown = '';
     await actions.applyDirectMapEdit(next);
   };
@@ -219,6 +256,7 @@ export function appendRemoveCustomSettlement(state: PageState, actions: PageActi
 }
 
 export function mountSettlementAdd(state: PageState, actions: PageActions, toolbar: HTMLElement): void {
+  mountBuildingPlaceSearch(state, actions);
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'add-settlement';
@@ -227,39 +265,37 @@ export function mountSettlementAdd(state: PageState, actions: PageActions, toolb
   setText(button, 'Add settlement');
   toolbar.append(button);
 
-  async function place(choice: { population: number; culture: string }, point: Vec2): Promise<void> {
+  async function place(choice: SettlementChoice, point: Vec2): Promise<void> {
     const world = state.world;
     if (!world || state.busy) return;
     const key = addSettlement(state.settings, world, { ...choice, position: point });
     // As the settlement inspector's culture field: the town's own culture replaces an inherited cultural template.
     const rust = (state.settings.urban?.backend ?? state.settings.runtime?.backend) !== 'typescript';
     if (rust) writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', choice.culture);
-    if (!world.settlements?.length || !world.site || state.settings.runtime?.backend === 'typescript') {
-      // No placement to extend (or the classic engine): the custom place joins a full placement.
+    if (!world.settlements?.length || !world.site) {
+      // With no placement to extend, the custom place joins the initial placement.
       actions.touchRecipe();
       if ((await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true)) && state.world?.settlements?.some(town => town.key === key)) await actions.generate('town', key);
       return;
     }
     let next = insertSettlement(world, state.settings, key);
-    let routed = state.settings.region?.roads === null;
-    if (!routed) {
+    let disconnected = false;
+    if (choice.connect && state.settings.region?.roads !== null) {
       actions.toast('Connecting the new settlement to the roads…');
       const connected = await connectLocally(next, state.settings, key);
       if (state.world !== world) return;
-      if (connected) {
-        next = connected;
-        routed = true;
-      }
+      if (connected) next = connected;
+      else disconnected = true;
     }
-    await actions.applyDirectMapEdit(acceptPlacementEdit(next, state.settings, routed));
-    // No local route: every road is routed again between the retained places.
-    if (!routed && !(await actions.generate('roads'))) return;
-    await actions.generate('town', key);
+    await actions.applyDirectMapEdit(acceptPlacementEdit(next, state.settings, true));
+    await actions.generate('town', key, undefined, undefined, undefined, undefined, false, true);
+    if (disconnected) actions.toast('Settlement added. No route to the existing road network was found.');
   }
 
   button.onclick = async () => {
     if (state.busy || !state.world || state.previewBase) return;
-    const choice = await askSettlement(state.settings.options.culture);
+    const localConnection = !!state.world.settlements?.length && state.settings.runtime?.backend !== 'typescript' && state.settings.region?.roads !== null;
+    const choice = await askSettlement(state.settings.options.culture, localConnection);
     if (!choice || state.busy || !state.world) return;
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'placement' }));
     state.pendingRegionPosition = undefined;

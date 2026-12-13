@@ -13,7 +13,6 @@ import { editableUrbanRoads, urbanStreetEditTarget } from '../urbanRoadEditing';
 import type { NetworkFeatureTarget } from '../networkEditor';
 import { entityFacts, entityLabel, type EntityFacts, type EntityFactsInput } from '../entityFacts';
 import { lineIcon } from '../editorIcons';
-import { nativeCityRecords } from '../nativeProducts';
 import { onLanguageChange, registerMessages, translate } from '../i18n';
 import { renameToponym, TOPONYM_MAX_LENGTH } from '../toponymOverrides';
 import { onUnitsChange } from '../units';
@@ -21,6 +20,7 @@ import { atTopView } from './editingToolbar';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { $ } from './dom';
+import { editFortification } from './wallEditor';
 import '../entitySheet.css';
 
 registerMessages(
@@ -56,7 +56,7 @@ export interface EntityEditors {
   walls(entity: Entity): boolean;
 }
 /** The editor of each kind; a kind without one shows no Edit. */
-const EDITORS: Partial<Record<EntityKind, keyof EntityEditors>> = { building: 'building', parcel: 'subdivision', block: 'subdivision', quarter: 'subdivision', settlement: 'settlement', road: 'road', street: 'street', river: 'river', wall: 'walls' };
+const EDITORS: Partial<Record<EntityKind, keyof EntityEditors>> = { building: 'building', parcel: 'subdivision', block: 'subdivision', quarter: 'subdivision', settlement: 'settlement', road: 'road', street: 'street', river: 'river', wall: 'walls', gate: 'walls', tower: 'walls', moat: 'walls', fort: 'walls' };
 export const entityEditor = (kind: EntityKind): keyof EntityEditors | undefined => EDITORS[kind];
 
 /** The road tool's target for town street `entity`: the editable graph piece of that exact street at the click (the graph
@@ -97,7 +97,14 @@ export function entityEditors(state: PageState, actions: PageActions): EntityEdi
       return editNetworkEntity(state, 'road', target.point, { graphIndex: target.index });
     },
     river: entity => editNetworkEntity(state, 'river', entity.point, entity.index),
-    walls: entity => !!entity.town && actions.editWall(entity.town, entity.index),
+    walls: ({ town, fortification, kind, index, point }) => {
+      if (!town) return false;
+      if (!fortification) return kind === 'wall' && actions.editWall(town, index);
+      if (kind === 'gate') return editFortification(state, actions, town, fortification.key, { kind, id: fortification.gateId }, point);
+      if (kind === 'tower') return editFortification(state, actions, town, fortification.key, { kind, index: fortification.towerIndex ?? -1 }, point);
+      if (kind === 'wall' || kind === 'fort' || kind === 'moat') return editFortification(state, actions, town, fortification.key, { kind }, point);
+      return false;
+    },
   };
 }
 
@@ -120,6 +127,8 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     window.addEventListener('v2-edit-mode', event => {
       if (!KEEPING_MODES.has((event as CustomEvent<string>).detail)) close();
     });
+    // One selection, one panel: the inspector opening (Edit here, a level click, the Places list, a name) takes it over.
+    window.addEventListener('v2-inspector-open', close);
     onLanguageChange(render);
     onUnitsChange(render);
     // A building picked elsewhere (house inspector, buildings tool) becomes the open sheet's entity.
@@ -193,8 +202,10 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
   function edit(entity: Entity): boolean {
     const editor = entityEditor(entity.kind);
     if (!editor || !editors[editor](entity)) return false;
-    // The subdivision inspector outlines its own selection.
-    if (editor !== 'subdivision' && chain[0] === entity) outline();
+    // The inspector took the selection over (this sheet closed as it opened); the town keeps its outline there. The
+    // house and subdivision inspectors outline their own selection.
+    if (editor === 'settlement') state.selectionOutline.set(entity.rings, entityLabel(entity, input()));
+    else if (editor !== 'subdivision' && editor !== 'building' && chain[0] === entity) outline();
     return true;
   }
   function redraw(entity: Entity): void {
@@ -207,7 +218,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     const points = entity.rings.flat(),
       xs = points.map(p => p.x),
       ys = points.map(p => p.y);
-    const near = ['building', 'gate', 'wall', 'bridge', 'harbour', 'farm', 'isolated', 'parcel', 'block', 'quarter', 'settlement', 'lake'].includes(entity.kind) && points.length > 0;
+    const near = ['building', 'gate', 'tower', 'moat', 'fort', 'wall', 'bridge', 'harbour', 'farm', 'isolated', 'parcel', 'block', 'quarter', 'settlement', 'lake'].includes(entity.kind) && points.length > 0;
     const view = state.client.viewer.getView(),
       focus: Vec2 = near ? { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 } : entity.point,
       span = near ? Math.max(30, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) : 0;
@@ -279,7 +290,8 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     }
     const bar = document.createElement('div');
     bar.className = 'entity-sheet-actions';
-    if (entityEditor(entity.kind) && (entity.kind !== 'wall' || nativeCityRecords(state.world)?.[entity.town!]?.layouts[0]?.enclosures?.[entity.index]?.edit_key)) bar.append(button('Edit', () => void edit(entity)));
+    const editor = entityEditor(entity.kind);
+    if (editor && (editor !== 'walls' || entity.fortification)) bar.append(button('Edit', () => void edit(entity)));
     if (['parcel', 'block', 'quarter', 'settlement'].includes(entity.kind)) bar.append(button('Redraw', () => redraw(entity), 'Redraw this place or area differently'));
     bar.append(
       button('Centre', () => centre(entity)),
@@ -292,6 +304,14 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
   function inspectEntity(point: Vec2, picked?: TownHit, metresPerPixel = 1 / state.client.viewer.getView().scale): void {
     if (!state.world) return;
     const root = host();
+    // A new pick is a new selection: an inspector still showing the previous one closes (no two panels, no stale one).
+    const inspector = document.querySelector<HTMLElement>('#inspector');
+    if (inspector && !inspector.hidden) {
+      inspector.hidden = true;
+      state.selectedBuilding = null;
+      state.selectedSubdivision = undefined;
+      actions.disposeInspectorForms();
+    }
     // In a tilted view a pixel spans what it does at the depth the click landed, not at the view's centre.
     tolerance = PICK_PX * metresPerPixel;
     const found = entitiesAt(state.world, point, tolerance, picked);
@@ -313,7 +333,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     const [shown] = chain;
     if (!shown || !state.world) return;
     const found = entitiesAt(state.world, shown.point, tolerance),
-      at = found.findIndex(e => e.kind === shown.kind && e.town === shown.town);
+      at = found.findIndex(e => e.kind === shown.kind && e.town === shown.town && (!shown.fortification || (e.fortification?.key === shown.fortification.key && e.fortification?.gateId === shown.fortification.gateId && e.fortification?.towerIndex === shown.fortification.towerIndex)));
     if (at < 0) {
       close();
       return;

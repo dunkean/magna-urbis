@@ -538,34 +538,24 @@
 .settlement-position-tools button {
   font-size: 11px;
 }
-#city-inspector .inspector {
-  position: static;
-  width: auto;
-  max-width: none;
-  background: none;
-  padding: 0;
-  box-shadow: none;
-  overflow: visible;
+/* The parents of the selection, largest first: each one opens that level in the same inspector. */
+.selection-parents {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  margin: 0 0 8px;
+  font-size: 11px;
 }
-#city-inspector .inspector > .close,
-#city-inspector .breadcrumbs,
-#city-inspector .inspect-note,
-#city-inspector .inspector-selection-section {
-  display: none;
+.selection-parents button {
+  padding: 1px 4px;
+  font-size: 11px;
 }
-#city-inspector h2 {
-  font:
-    24px Georgia,
-    serif;
+.selection-parents [aria-current] {
+  font-weight: 600;
 }
-#family-cities:has(#inspector:not([hidden])) > .family-general {
-  display: none;
-}
-#app #city-inspector .inspector[data-scope]:not([data-scope='settlement']) > :not(#building-inspector) {
-  display: none;
-}
-#app #city-inspector .inspector[data-scope]:not([data-scope='settlement']) #building-inspector {
-  display: block;
+#edit-city-level {
+  margin-bottom: 6px;
 }
 
 /* A single right-hand list selects either every place or one place. */

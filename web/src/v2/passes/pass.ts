@@ -19,7 +19,11 @@ export interface PassSpec {
 }
 /** Declarative contract of every pass (documentation checked by the unit test against passKeys). */
 export const PASSES: Readonly<Record<PassName, PassSpec>> = {
-  terrainLook: { inputs: ['resolved material and light', 'terrain and retained occupation revisions', 'forest settings'], owns: ['GPU material revision and Rust stamp plan'], invalidation: 'material recipe, lighting, terrain, canopy and occupation' },
+  terrainLook: {
+    inputs: ['resolved material and light', 'terrain and retained occupation revisions', 'townGround (towns as the ground reads them)', 'forest settings'],
+    owns: ['GPU material revision and Rust stamp plan'],
+    invalidation: 'material recipe, lighting, terrain, canopy and occupation; a local edit on kept footprints keeps the ground',
+  },
   water: {
     inputs: ['keys.water', 'revisions.terrain|hydrology', 'layers.water', 'mode', 'drawn water regime (climateZone, season, calendar)', 'moat runs of the native towns'],
     owns: ['GPU water/overlay textures', 'water vector SVG'],
@@ -53,6 +57,9 @@ export interface PassInput {
   cityPreview?: string;
   /** The moat runs of the native towns (render/moatEnvelope.ts `moatEnvelopeKey`): a stream a moat takes in ends at its lip. */
   moats?: string;
+  /** What the ground look reads from the towns (display/appearance.ts townGroundRevision): their revisions, kept across a
+   * local edit that changed no occupied surface. Without it the ground follows every city and settlement revision. */
+  townGround?: string;
 }
 const j = (...parts: unknown[]): string => JSON.stringify(parts);
 const rel = (i: PassInput): boolean => i.layers.terrain !== false && i.r.ground.layers.relief;
@@ -62,7 +69,7 @@ export function passKeys(i: PassInput): Record<PassName, string> {
     k = r.keys;
   const cartLayers = j(l.roads, l.landuse, l.city, l.streets, l.labels, l.decor, l.background, l.terrain, l.water, l.decor);
   return {
-    terrainLook: j(i.material, k.terrainLook, k.forest, l.landuse === false, v.terrain, v.hydrology, v.roads, v.landuse, v.cities, v.settlements, i.activities, i.forestEffective),
+    terrainLook: j(i.material, k.terrainLook, k.forest, l.landuse === false, v.terrain, v.hydrology, v.roads, v.landuse, i.townGround ?? j(v.cities, v.settlements), i.activities, i.forestEffective),
     // The date moves the water only through its drawn regime (dry beds, ice): a date that keeps it redraws no water.
     water: j(k.water, v.terrain, v.hydrology, l.water, i.materialWater, rel(i), isResourceDiagnostic(r.diagnostic) ? v.settlements : null, drawnWaterKey({ zone: i.climateZone, season: r.ground.season, calendar: r.ground.calendar }), i.effective, i.moats ?? ''),
     frame: !rel(i) && r.ground.layers.frame && l.decor !== false ? j(r.ground.style, v.terrain) : '',

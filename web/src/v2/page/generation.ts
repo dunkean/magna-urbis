@@ -12,7 +12,7 @@ import type { UrbanBuilding } from '../../gen/types';
 import type { Action } from '../client';
 import type { V2TownStage } from '../contracts';
 import { forcedUseRefusal } from '../urbanEditOptions';
-import { applyBuildingEdits, townUrban, buildingSignature } from '../edits';
+import { applyBuildingEdits, townUrban, buildingSignature, type BuildingEditConflict } from '../edits';
 import { stagesForAction } from '../stageRegistry';
 import { effectiveRegion } from '../regionSettings';
 import { cityStageValidityKeys } from '../stageValidity';
@@ -24,8 +24,21 @@ import { $ } from './dom';
 import { confirmCustomSettlements } from './settlementAdd';
 import { displayedOrHidden } from './visibility';
 import { beginLocalEditTrace } from '../localEditTrace';
+import { createDisplayFollowUp } from '../localEditSettle';
+
+/** Report any generated buildings displaced by protected houses restored after regeneration. */
+function reportProtectedConflicts(actions: PageActions, conflicts: BuildingEditConflict[]): void {
+  const reinstated = conflicts.filter(c => c.reinstated);
+  if (!reinstated.length) return;
+  const displaced = reinstated.reduce((sum, c) => sum + c.displaced, 0);
+  const message = `${reinstated.length} protected house(s) reinstated after regeneration${displaced ? `; ${displaced} generated building(s) in their way were removed` : ''}.`;
+  actions.log(message);
+  if (displaced) actions.toast(message);
+}
 
 export function createGenerationActions(state: PageState, actions: PageActions) {
+  /** E15: local edits unlock before the progressive display ends; the latest run owns the follow-up work. */
+  const displayFollowUp = createDisplayFollowUp();
   function smallPlaceRecipeKey(): string {
     return cityStageValidityKeys(state.settings, state.pristine, JSON.stringify(['all', []])).get('city-houses')!;
   }
@@ -79,7 +92,11 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
     }
     const started = performance.now();
     const revision = state.projectRevision;
+    const token = displayFollowUp.claim();
     let completed = false;
+    // A local edit's progressive display, still running when the page unlocks (E15).
+    let pendingDisplay: Promise<void> | undefined;
+    let showStart: number | undefined;
     if (['terrain', 'region', 'settlements', 'town'].includes(action)) state.chain.clearCityResults();
     state.chain.beginRun(action === 'town' ? [] : stagesForAction(action, townStage, terrainStage, state.settings.terrain?.procedural?.coastAfter));
     setText($('#progress-label'), 'Preparing computation…');
@@ -110,23 +127,31 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       const edited = applyBuildingEdits(result, state.mods);
       state.world = edited.world;
       if (edited.skipped) actions.log(`${edited.skipped} edit(s) no longer match their original building.`);
+      reportProtectedConflicts(actions, edited.conflicts);
       setText($('#progress-label'), 'Drawing the map…');
       actions.showProgressSettlement();
       $<HTMLButtonElement>('#cancel-job').disabled = true;
       actions.log('Preparing the scene and drawing in the render worker…');
       trace?.phase('showStart');
-      const showStart = performance.now();
+      showStart = performance.now();
       await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));
       trace?.phase('showEnd');
+      // A newer show (preference redraw, appearance change) took the map meanwhile: the display waits stay correct
+      // because displaySettled always follows the renderer's last revision.
       state.canvas.hidden = false;
       $('#empty-map').hidden = true;
       // A local edit reopens its inspector below: the open one is not closed in between.
       actions.updateWorld(localEdit);
       trace?.phase('worldUiEnd');
-      // The town-name spinners complement this card: generation owns it until the new picture is presented.
-      await displayedOrHidden(state.client.displaySettled());
-      performance.measure('v2:show', { start: showStart });
-      trace?.phase('displayWaitEnd');
+      // The town-name spinners complement this card: generation owns it until the new picture is presented. A local
+      // edit's revision is already set in the renderer: navigation, inspection and the next edit do not wait for its
+      // progressive display (tiles, volumes, shadows); captures still wait for the exact end (`displaySettled`).
+      if (localEdit) pendingDisplay = displayedOrHidden(state.client.displaySettled());
+      else {
+        await displayedOrHidden(state.client.displaySettled());
+        performance.measure('v2:show', { start: showStart });
+        trace?.phase('displayWaitEnd');
+      }
       if (['region', 'settlements'].includes(action)) actions.selectTab('settlements');
       else if (['all', 'towns'].includes(action)) actions.selectTab('cities');
       setText($('#footer-status'), `Map ready · ${((performance.now() - started) / 1000).toFixed(1)} s`);
@@ -170,13 +195,29 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         } else void actions.reportGenerationFailure(message);
       }
     } finally {
-      ended();
       state.chain.endRun(completed);
       actions.setBusy(false);
       trace?.phase('unlocked');
-      trace?.finish(completed ? 'done' : state.cancelled ? 'cancelled' : 'refused', state.lastRunError, state.client.renderRequest());
+      const request = state.client.renderRequest();
+      const status = completed ? 'done' : state.cancelled ? 'cancelled' : 'refused';
       if (state.projectRevision !== revision) setText($('#footer-status'), 'New settings ready to generate');
-      if (completed) state.smallPlaces?.start();
+      if (pendingDisplay) {
+        // The measurement closes on the exact end of this revision's display; the optional GPU warm-up and the
+        // background places wait for it too, and only for the latest run (a newer edit owns them otherwise).
+        const start = showStart;
+        void displayFollowUp.follow(pendingDisplay, token, (current, error) => {
+          ended();
+          if (error) actions.log(`Display of the edit failed: ${error instanceof Error ? error.message : String(error)}`);
+          if (start !== undefined) performance.measure('v2:show', { start });
+          trace?.phase('displayWaitEnd');
+          trace?.finish(error ? 'refused' : status, error ? String(error) : state.lastRunError, request);
+          if (completed && current && !state.busy) state.smallPlaces?.start();
+        });
+      } else {
+        ended();
+        trace?.finish(status, state.lastRunError, request);
+        if (completed) state.smallPlaces?.start();
+      }
     }
     return completed;
   }
@@ -214,7 +255,9 @@ export function mountBackgroundPlaces(state: PageState, actions: PageActions): v
       applyLabelEdits(result, state.settings.naming?.labels);
       applyRpgPins(result, state.settings.naming);
       state.pristine = result;
-      state.world = applyBuildingEdits(result, state.mods).world;
+      const edited = applyBuildingEdits(result, state.mods);
+      state.world = edited.world;
+      reportProtectedConflicts(actions, edited.conflicts);
       actions.log(`Built in the background: ${keys.map(key => settlementDisplayName(state.world!, key, state.settings) ?? key).join(', ')}`);
       // Same world swap as after a targeted build: the place now has its `urban` layer and detail 'eager'.
       for (const key of keys) window.dispatchEvent(new CustomEvent('v2-place-built', { detail: { key, world: state.world } }));

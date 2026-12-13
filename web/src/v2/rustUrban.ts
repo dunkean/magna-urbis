@@ -536,6 +536,8 @@ export async function generateRustTown(
   // Wall time of each stage request of this run as this realm sees it (engine, transfer, decode): the snapshot's `timings`.
   const stageMs: Record<string, number> = {};
   let wasmMode: string | undefined;
+  /** How this run reconciled built capacity (`reused|delta|full:<parcels>`), when it did. */
+  let capacityMode: string | undefined;
   const request = async (kind: 'quarters' | 'parcels' | 'programme' | 'buildingSites' | 'builtCapacity', extras: Record<string, unknown>): Promise<SiteResponse> => {
     const t0 = performance.now();
     try {
@@ -1271,16 +1273,17 @@ export async function generateRustTown(
     if (quarterTarget) installEdit(quarterTarget);
     if (snapshot.capacityKey !== buildingKey) {
       report('urban-built-capacity', 'Rust · bilan du programme d’après les plans bâtis conservés…', 4);
-      const balanced = required<Partition[]>(await request('builtCapacity', { layouts: snapshot.layouts, partitions: snapshot.partitions, scene: snapshot.scene, parcelConfig: config.parcels }), 'partitions');
       // Reconciliation is an evidence calculation, not a cadastral edit. Keep
       // authoritative parcel objects instead of installing a second JSON
       // floating-point round trip of their coordinates and access contacts.
-      const byKey = new Map(balanced.map(partition => [partition.key, partition]));
-      snapshot.partitions = snapshot.partitions!.map(partition => {
-        const report = byKey.get(partition.key);
-        if (!report) throw new Error(`Missing built-programme report for ${partition.key}.`);
-        return { ...partition, programme: report.programme, warnings: report.warnings };
-      });
+      // Unchanged capacity facts reuse the reconciled partitions; a few changed
+      // lots are reconciled alone in Rust (`urbanCapacityDelta`).
+      const { reconcileBuiltCapacity } = await import('./urbanCapacityDelta');
+      const capacity = await reconcileBuiltCapacity(snapshot.partitions!, snapshot.scene, async (partitions, scene) =>
+        required<Partition[]>(await request('builtCapacity', { layouts: snapshot.layouts, partitions, scene, parcelConfig: config.parcels }), 'partitions'),
+      );
+      snapshot.partitions = capacity.partitions;
+      capacityMode = `${capacity.mode}:${capacity.parcels}`;
       snapshot.capacityKey = buildingKey;
     }
   }
@@ -1321,6 +1324,7 @@ export async function generateRustTown(
       [`v2.urbanRefusals:${key}`]: stageIndex >= 3 ? (snapshot.scene?.refusals.length ?? 0) : 0,
       [`v2.housesRegenerated:${key}`]: stageIndex >= 3 ? (snapshot.lastBuildingRequests ?? 0) : 0,
       ...(scopeNote ? { [`v2.localEditScope:${key}`]: scopeNote } : {}),
+      ...(capacityMode ? { [`v2.builtCapacityMode:${key}`]: capacityMode } : {}),
       [`v2.urbanWarnings:${key}`]: [...new Set(snapshot.warnings)].join(' | '),
       ...(wasmMode ? { [`v2.urbanWasm:${key}`]: wasmMode } : {}),
     },

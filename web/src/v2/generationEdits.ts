@@ -90,7 +90,11 @@ export function resetUrbanChildren(settings: V2Settings, scope: { kind: string; 
           delete p.houseConfig;
           delete p.culture;
         }
-      for (const b of Object.values(record.parcels?.overrides?.blocks ?? {})) if (b) delete b.houseConfig;
+      for (const b of Object.values(record.parcels?.overrides?.blocks ?? {}))
+        if (b) {
+          delete b.houseConfig;
+          delete (b as typeof b & { buildingCulture?: string }).buildingCulture;
+        }
     }
   }
   if (u.buildings) for (const id of Object.keys(u.buildings)) if (scope.kind === 'global' || id.startsWith(`${scope.key}/`)) delete u.buildings[id];

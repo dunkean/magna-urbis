@@ -10,10 +10,33 @@
 import type { World } from '../gen/types';
 import type { View } from '../render/view';
 import { screenToWorld } from '../render/view';
+import { chooseAction } from './actionDialog';
 import { registerMessages, translate, onLanguageChange } from './i18n';
 import { pickRadius } from './pickRadius';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
-import { addGate, editableWalls, gatesChanged, insertVertex, moveGate, moveVertex, nearestOnRing, removeGate, removeVertex, ringChanged, toggleGateKind, wallShapeTarget, type WallShape, type WallShapeTarget, type XY } from './wallShape';
+import {
+  addGate,
+  canDrawCurtain,
+  editableWalls,
+  enclosureOf,
+  gatesChanged,
+  insertVertex,
+  moveGate,
+  moveVertex,
+  nearestOnRing,
+  removeGate,
+  removeVertex,
+  ringChanged,
+  toggleGateKind,
+  wallShapePreview,
+  wallShapeRefusal,
+  wallShapeTarget,
+  type WallShape,
+  type WallShapeRefusal,
+  type WallShapeTarget,
+  type XY,
+} from './wallShape';
+import { gateDitchCrossing } from './wallPassages';
 
 const copy = (en: string, fr: string) => {
   registerMessages({ [en]: { en, fr } });
@@ -32,9 +55,11 @@ const T = {
     'Faites glisser un point ou une porte. Touchez deux fois l’enceinte pour ajouter un point ; Ajouter une porte, puis touchez l’enceinte, pour ajouter une porte. Le bouton − retire la sélection. P change une porte en poterne.',
   ),
   adding: copy('Click the wall where the new gate opens.', 'Cliquez l’enceinte à l’endroit de la nouvelle porte.'),
+  addingPostern: copy('Click the wall where the new postern opens.', 'Cliquez l’enceinte à l’endroit de la nouvelle poterne.'),
   validate: copy('Validate wall edits', 'Valider les modifications de l’enceinte'),
   cancel: copy('Cancel', 'Annuler'),
   addGate: copy('Add gate', 'Ajouter une porte'),
+  addPostern: copy('Add postern', 'Ajouter une poterne'),
   undo: copy('Undo wall edit', 'Annuler la modification de l’enceinte'),
   redo: copy('Redo wall edit', 'Rétablir la modification de l’enceinte'),
   remove: copy('Delete selection', 'Supprimer la sélection'),
@@ -45,6 +70,21 @@ const T = {
   gate: copy('Gate selected', 'Porte sélectionnée'),
   unchanged: copy('No change to apply.', 'Aucune modification à appliquer.'),
   gone: copy('The wall is no longer on the map.', 'L’enceinte n’est plus sur la carte.'),
+  gateOnly: copy('Drag a gate along its circuit, or add a gate or postern. The engine sets this circuit’s outline.', 'Faites glisser une porte sur son enceinte, ou ajoutez une porte ou une poterne. Le moteur fixe le tracé de cette enceinte.'),
+  review: copy('Review fortification changes', 'Vérifier les modifications des fortifications'),
+  reviewMessage: copy('Apply the draft and rebuild this settlement? The engine fits the result to the site.', 'Appliquer les modifications et reconstruire ce lieu ? Le moteur adapte le résultat au site.'),
+  pathImpact: copy('The new curtain can affect nearby blocks, towers, gates and streets.', 'Le nouveau tracé peut modifier les îlots voisins, les tours, les portes et les rues.'),
+  gateImpact: copy('Street approaches on both sides and gatehouses are recalculated.', 'Les accès par les rues des deux côtés et les châtelets sont recalculés.'),
+  moatImpact: copy('The current ditch crossings are shown in blue. The engine recalculates bridges and causeways.', 'Les franchissements actuels de la douve sont affichés en bleu. Le moteur recalcule les ponts et les chaussées.'),
+  keepEditing: copy('Continue editing', 'Continuer à modifier'),
+};
+
+const refusalMessages: Record<WallShapeRefusal, string> = {
+  unsupported: T.gateOnly,
+  'invalid-ring': copy('The outline must enclose an area without touching or crossing itself.', 'Le tracé doit enclore une surface sans se toucher ni se croiser.'),
+  'invalid-gates': copy('Place up to 64 gates and posterns on this circuit.', 'Placez jusqu’à 64 portes et poternes sur cette enceinte.'),
+  'coincident-gates': copy('Separate the gates or posterns that occupy the same position.', 'Écartez les portes ou poternes qui occupent la même position.'),
+  'neighbouring-circuit': copy('Keep neighbouring circuits on the same side of the edited wall.', 'Gardez les enceintes voisines du même côté du mur modifié.'),
 };
 
 export interface WallShapeEditorHost {
@@ -76,7 +116,9 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     target: WallShapeTarget | undefined,
     draft: WallShape | undefined,
     selection: Selection,
-    adding = false,
+    adding: 'gate' | 'postern' | undefined,
+    confirming = false,
+    committing = false,
     feedback = '',
     drag: Drag | undefined,
     tap: { time: number; point: XY } | undefined,
@@ -97,22 +139,24 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
   const validate = document.createElement('button'),
     cancel = document.createElement('button'),
     add = document.createElement('button'),
+    postern = document.createElement('button'),
     undo = document.createElement('button'),
     redo = document.createElement('button'),
     hint = document.createElement('p'),
     message = document.createElement('p');
-  for (const b of [validate, cancel, add, undo, redo]) b.type = 'button';
+  for (const b of [validate, cancel, add, postern, undo, redo]) b.type = 'button';
   validate.className = 'primary';
   validate.dataset.wallValidate = '';
   cancel.dataset.wallCancel = '';
   add.dataset.wallAddGate = '';
+  postern.dataset.wallAddPostern = '';
   undo.dataset.wallUndo = '';
   redo.dataset.wallRedo = '';
   message.dataset.wallFeedback = '';
   message.setAttribute('role', 'status');
   message.setAttribute('aria-live', 'polite');
   const row = document.createElement('div');
-  row.append(cancel, add, undo, redo);
+  row.append(cancel, add, postern, undo, redo);
   panel.append(validate, row, hint, message);
   (host.map.parentElement?.querySelector('.map-bottom') ?? host.map.parentElement)?.append(panel);
   const button = document.createElement('button');
@@ -120,7 +164,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
   button.dataset.wallTool = '';
   host.toolbar.append(button);
   const styles = document.createElement('style');
-  styles.textContent = `.v2-wall-overlay [data-wall-role]{pointer-events:all;cursor:move}.v2-wall-overlay [data-wall-role=curtain],.v2-wall-overlay [data-wall-role=pick]{pointer-events:stroke;cursor:pointer}.v2-wall-overlay[data-adding=true] [data-wall-role=curtain]{cursor:crosshair}.v2-wall-overlay [role=button]{cursor:pointer}.v2-wall-session>div{flex-wrap:wrap}.v2-wall-session>div button{font-size:11px;padding:5px 7px}[data-wall-tool][aria-pressed=true],[data-wall-add-gate][aria-pressed=true]{border-color:#dcb86f;background:#665435;color:#ffdc93}`;
+  styles.textContent = `.v2-wall-overlay [data-wall-role]{pointer-events:all;cursor:move}.v2-wall-overlay [data-wall-role=curtain],.v2-wall-overlay [data-wall-role=pick]{pointer-events:stroke;cursor:pointer}.v2-wall-overlay[data-adding=true] [data-wall-role=curtain]{cursor:crosshair}.v2-wall-overlay [role=button]{cursor:pointer}.v2-wall-session>div{flex-wrap:wrap}.v2-wall-session>div button{font-size:11px;padding:5px 7px}[data-wall-tool][aria-pressed=true],[data-wall-add-gate][aria-pressed=true],[data-wall-add-postern][aria-pressed=true]{border-color:#dcb86f;background:#665435;color:#ffdc93}`;
   document.head.append(styles);
 
   const point = (x: number, y: number): XY => {
@@ -159,6 +203,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
       edit(removeGate(draft, selection.index), undefined);
       return;
     }
+    if (!target || !canDrawCurtain(target.key)) return;
     const next = removeVertex(draft, selection.index);
     if (!next) say(T.minimum);
     edit(next, undefined);
@@ -173,11 +218,14 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     button.setAttribute('aria-pressed', String(open));
     panel.hidden = !open;
     validate.textContent = translate(T.validate);
-    validate.disabled = busy || !target;
+    validate.disabled = busy || !target || confirming || committing;
     cancel.textContent = translate(T.cancel);
     add.textContent = '+ ' + translate(T.addGate);
     add.disabled = busy || !target;
-    add.setAttribute('aria-pressed', String(adding));
+    add.setAttribute('aria-pressed', String(adding === 'gate'));
+    postern.textContent = '+ ' + translate(T.addPostern);
+    postern.disabled = busy || !target;
+    postern.setAttribute('aria-pressed', String(adding === 'postern'));
     undo.textContent = '↶';
     undo.title = translate(T.undo);
     undo.setAttribute('aria-label', translate(T.undo));
@@ -186,10 +234,10 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     redo.title = translate(T.redo);
     redo.setAttribute('aria-label', translate(T.redo));
     redo.disabled = busy || !future.length;
-    hint.textContent = translate(!target ? T.pick : adding ? T.adding : touch ? T.touchHint : T.hint);
+    hint.textContent = translate(!target ? T.pick : adding === 'postern' ? T.addingPostern : adding ? T.adding : !canDrawCurtain(target.key) ? T.gateOnly : touch ? T.touchHint : T.hint);
     message.textContent = feedback;
     message.hidden = !feedback;
-    layer.setAttribute('data-adding', String(adding));
+    layer.setAttribute('data-adding', String(!!adding));
   }
   /** A round button beside a handle, in screen pixels (`dx`, `dy`) from the world point `at`. */
   function badge(at: XY, dx: number, dy: number, role: string, label: string, icon: SVGElement, attrs: Record<string, string | number> = {}) {
@@ -211,19 +259,27 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
         nodes.push(svg('path', { d: closed(wall.source.ring), fill: 'none', stroke: 'transparent', 'stroke-width': 16, 'vector-effect': 'non-scaling-stroke', 'data-wall-role': 'pick', 'data-town': wall.town, 'data-key': wall.key }));
       }
     } else {
-      nodes.push(svg('path', { d: closed(draft.ring), fill: '#e3b65b22', stroke: 'none', 'pointer-events': 'none' }));
+      const shown = wallShapePreview(target.source, draft),
+        wall = enclosureOf(host.world(), target.town, target.key);
+      const crossingLines = wall?.moat?.crossings ?? [];
+      for (const crossing of crossingLines) {
+        if (crossing.path.length < 2) continue;
+        nodes.push(svg('polyline', { points: crossing.path.map(p => `${p.x},${p.y}`).join(' '), fill: 'none', stroke: '#71c9fa', 'stroke-width': 3, 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }));
+      }
+      nodes.push(svg('path', { d: closed(shown.ring), fill: '#e3b65b22', stroke: 'none', 'pointer-events': 'none' }));
       if (ringChanged(target.source.ring, draft.ring)) nodes.push(svg('path', { d: closed(target.source.ring), fill: 'none', stroke: '#fff5dd', 'stroke-width': 1.5, 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }));
-      nodes.push(svg('path', { d: closed(draft.ring), fill: 'none', stroke: '#e7b950', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }));
-      nodes.push(svg('path', { d: closed(draft.ring), fill: 'none', stroke: 'transparent', 'stroke-width': 16, 'vector-effect': 'non-scaling-stroke', 'data-wall-role': 'curtain' }));
-      draft.ring.forEach((p, i) => {
-        const chosen = selection?.kind === 'vertex' && selection.index === i;
-        nodes.push(svg('circle', { cx: p.x, cy: p.y, r: (chosen ? 7 : 5) / s, fill: chosen ? '#e7b950' : '#fff5dd', stroke: '#8a6a2c', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke', 'data-wall-role': 'vertex', 'data-index': i, 'data-selected': String(chosen) }));
-      });
-      draft.gates.forEach((gate, i) => {
+      nodes.push(svg('path', { d: closed(shown.ring), fill: 'none', stroke: '#e7b950', 'stroke-width': 3, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }));
+      nodes.push(svg('path', { d: closed(shown.ring), fill: 'none', stroke: 'transparent', 'stroke-width': 16, 'vector-effect': 'non-scaling-stroke', 'data-wall-role': 'curtain' }));
+      if (canDrawCurtain(target.key))
+        shown.ring.forEach((p, i) => {
+          const chosen = selection?.kind === 'vertex' && selection.index === i;
+          nodes.push(svg('circle', { cx: p.x, cy: p.y, r: (chosen ? 7 : 5) / s, fill: chosen ? '#e7b950' : '#fff5dd', stroke: '#8a6a2c', 'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke', 'data-wall-role': 'vertex', 'data-index': i, 'data-selected': String(chosen) }));
+        });
+      shown.gates.forEach((gate, i) => {
         const chosen = selection?.kind === 'gate' && selection.index === i,
-          hit = nearestOnRing(draft!.ring, gate.at),
-          a = draft!.ring[hit.segment],
-          b = draft!.ring[(hit.segment + 1) % draft!.ring.length],
+          hit = nearestOnRing(shown.ring, gate.at),
+          a = shown.ring[hit.segment],
+          b = shown.ring[(hit.segment + 1) % shown.ring.length],
           angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI,
           postern = gate.kind === 'postern',
           w = (postern ? 9 : 16) / s,
@@ -254,7 +310,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
         text.textContent = 'P';
         nodes.push(badge(gate.at, nx * 22, ny * 22, 'kind', T.posternToggle, text, { 'data-index': i, 'aria-pressed': String(postern), opacity: postern ? 1 : 0.75 }));
       });
-      const chosen = selection && !drag ? (selection.kind === 'vertex' ? draft.ring[selection.index] : draft.gates[selection.index]?.at) : undefined;
+      const chosen = selection && !drag ? (selection.kind === 'vertex' ? shown.ring[selection.index] : shown.gates[selection.index]?.at) : undefined;
       if (chosen) nodes.push(badge(chosen, 0, -28, 'delete', T.remove, svg('path', { d: 'M-5 0H5', stroke: '#333', fill: 'none', 'stroke-width': 1.5, 'pointer-events': 'none' })));
     }
     layer.replaceChildren(...nodes);
@@ -273,29 +329,39 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     }
     frame = requestAnimationFrame(follow);
   }
-  function choose(town: string, key: string): boolean {
+  function choose(town: string, key: string, focus?: { kind: 'gate'; id: number } | { kind: 'vertex'; index: number }): boolean {
     const found = wallShapeTarget(host.world(), town, key);
     if (!found) return false;
+    if (focus?.kind === 'gate') {
+      const index = found.source.gates.findIndex(gate => gate.id === focus.id);
+      if (index < 0) return false;
+      selection = { kind: 'gate', index };
+    } else if (focus?.kind === 'vertex') {
+      if (!canDrawCurtain(key) || !found.source.ring[focus.index]) return false;
+      selection = focus;
+    } else selection = undefined;
     target = found;
     draft = structuredClone(found.source);
-    selection = undefined;
-    adding = false;
+    adding = undefined;
     past.length = future.length = 0;
     feedback = '';
     return true;
   }
   /** Opens the tool: on the circuit `key` of `town`, else in pick mode. */
-  function start(town?: string, key?: string): boolean {
+  function start(town?: string, key?: string, focus?: Parameters<typeof choose>[2]): boolean {
     if (host.busy() || !host.world() || !host.topView()) return false;
-    if (town !== undefined && key !== undefined && !wallShapeTarget(host.world(), town, key)) return false;
+    if (town !== undefined && key !== undefined) {
+      if (!choose(town, key, focus)) return false;
+    } else {
+      target = draft = undefined;
+      selection = undefined;
+      adding = undefined;
+      past.length = future.length = 0;
+      feedback = '';
+    }
     // Open before the mode event, so the editing bar names this session (its Finish validates it).
     open = true;
-    target = draft = undefined;
-    selection = undefined;
-    adding = false;
-    past.length = future.length = 0;
-    feedback = '';
-    if (town !== undefined && key !== undefined) choose(town, key);
+    tap = undefined;
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'walls' }));
     layer.toggleAttribute('hidden', false);
     lastBox = '';
@@ -311,7 +377,8 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     target = draft = undefined;
     selection = undefined;
     drag = undefined;
-    adding = false;
+    adding = undefined;
+    tap = undefined;
     past.length = future.length = 0;
     feedback = '';
     layer.toggleAttribute('hidden', true);
@@ -319,7 +386,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     syncUI();
   }
   async function commit(): Promise<boolean> {
-    if (!open || !target || !draft || host.busy()) return false;
+    if (!open || !target || !draft || host.busy() || confirming || committing) return false;
     if (!changed()) {
       say(T.unchanged);
       stop();
@@ -328,13 +395,54 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     }
     const chosen = target,
       result = draft;
-    stop();
-    window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));
+    const world = host.world(),
+      neighbours = editableWalls(world)
+        .filter(wall => wall.town === chosen.town && wall.key !== chosen.key)
+        .map(wall => wall.source.ring);
+    const refusal = wallShapeRefusal(chosen.source, result, chosen.key, neighbours);
+    if (refusal) {
+      say(refusalMessages[refusal]);
+      draw();
+      return false;
+    }
+    const wall = enclosureOf(world, chosen.town, chosen.key),
+      pathChanged = ringChanged(chosen.source.ring, result.ring);
+    const details = [pathChanged ? T.pathImpact : T.gateImpact];
+    if (pathChanged && gatesChanged(chosen.source.gates, result.gates)) details.push(T.gateImpact);
+    if (wall?.moat) details.push(T.moatImpact);
+    confirming = true;
+    syncUI();
     try {
-      return await host.commit(chosen, result);
+      const answer = await chooseAction({
+        id: 'wall-shape-review',
+        title: T.review,
+        message: T.reviewMessage,
+        details: details.map(message => translate(message)),
+        cancelValue: 'edit',
+        choices: [
+          { value: 'edit', label: T.keepEditing },
+          { value: 'apply', label: 'Apply', primary: true },
+        ],
+      });
+      if (answer.value !== 'apply' || host.busy() || target !== chosen || draft !== result) return false;
+    } finally {
+      confirming = false;
+      syncUI();
+    }
+    committing = true;
+    try {
+      const applied = await host.commit(chosen, result);
+      if (target === chosen) {
+        if (applied) stop();
+        window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: applied ? 'navigate' : 'walls' }));
+      }
+      return applied;
     } catch (e) {
       host.toast(e instanceof Error ? e.message : String(e), true);
       return false;
+    } finally {
+      committing = false;
+      syncUI();
     }
   }
   function down(e: PointerEvent) {
@@ -355,8 +463,8 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     }
     const p = point(e.clientX, e.clientY);
     if (role === 'curtain' && (adding || e.shiftKey)) {
-      const added = addGate(draft, p);
-      adding = false;
+      const added = addGate(draft, p, adding ?? 'gate');
+      adding = undefined;
       edit(added.shape, { kind: 'gate', index: added.index });
       say(T.gate);
       e.stopPropagation();
@@ -372,7 +480,10 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     }
     if (role === 'vertex' || role === 'gate') {
       selection = { kind: role, index };
-      say(role === 'vertex' ? T.point : T.gate);
+      const wall = role === 'gate' ? enclosureOf(host.world(), target.town, target.key) : undefined;
+      const gate = draft.gates[index];
+      const crossing = wall && gate && gateDitchCrossing(wall, gate.at);
+      say(crossing ? T.moatImpact : role === 'vertex' ? T.point : T.gate);
     }
     drag = { pointer: e.pointerId, start: { x: e.clientX, y: e.clientY }, kind: role, index, base: draft, origin: p, moved: false };
     try {
@@ -411,7 +522,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
       edit(moved);
       return;
     }
-    if (done.kind === 'curtain') {
+    if (done.kind === 'curtain' && target && canDrawCurtain(target.key)) {
       const previous = tap;
       tap = { time: e.timeStamp, point: done.start };
       if (previous && e.timeStamp - previous.time < 420 && Math.hypot(previous.point.x - done.start.x, previous.point.y - done.start.y) < pickRadius(e.pointerType, 5)) {
@@ -475,6 +586,9 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     else if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
       consume();
       history(e.key.toLowerCase() === 'y' || e.shiftKey);
+    } else if (e.key.toLowerCase() === 'p' && draft && selection?.kind === 'gate') {
+      consume();
+      edit(toggleGateKind(draft, selection.index));
     } else if (['Delete', 'Backspace'].includes(e.key) && selection) {
       consume();
       removeSelection();
@@ -484,7 +598,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
       if (drag) {
         if (drag.moved) draft = drag.base;
         drag = undefined;
-      } else if (adding) adding = false;
+      } else if (adding) adding = undefined;
       else selection = undefined;
       draw();
     } else if (e.key === 'Enter' && target) {
@@ -494,6 +608,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
   }
   const mode = (e: Event) => {
     const next = (e as CustomEvent<string>).detail;
+    if (committing && next === 'busy') return;
     if (next !== 'walls' && next !== 'family') stop();
   };
   host.map.addEventListener('pointerdown', down, true);
@@ -518,7 +633,11 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));
   };
   add.onclick = () => {
-    adding = !adding;
+    adding = adding === 'gate' ? undefined : 'gate';
+    draw();
+  };
+  postern.onclick = () => {
+    adding = adding === 'postern' ? undefined : 'postern';
     draw();
   };
   undo.onclick = () => history();
@@ -531,7 +650,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     stop,
     /** The world changed: a session whose circuit is gone ends. */
     sync() {
-      if (open && target && !wallShapeTarget(host.world(), target.town, target.key)) {
+      if (open && target && !committing && !wallShapeTarget(host.world(), target.town, target.key)) {
         stop();
         host.toast(translate(T.gone), true);
       }
@@ -540,7 +659,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     active: () => open,
     /** The open session with a draft not yet validated. */
     pending: () => open && changed(),
-    /** Validates the session: writes `path` and `gates` that changed and rebuilds the town. False when nothing changed. */
+    /** Reviews and validates the session, then rebuilds the town. */
     validate: commit,
     /** The session as the test hook reads it: the circuit, its draft and what Validate would write. */
     session() {
@@ -558,7 +677,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     },
     /** Moves curtain vertex `index` of the draft to `p` (one undo step), as a drag does. */
     moveVertex(index: number, p: XY): boolean {
-      if (!draft?.ring[index]) return false;
+      if (!target || !canDrawCurtain(target.key) || !draft?.ring[index]) return false;
       edit(moveVertex(draft, index, p), { kind: 'vertex', index });
       return true;
     },

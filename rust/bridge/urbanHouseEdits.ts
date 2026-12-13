@@ -74,7 +74,8 @@ export function geometryConfigs(layout: LayoutConfig, parcels: ParcelConfig): { 
   if (result.parcels.overrides && parcels.overrides?.blocks)
     result.parcels.overrides.blocks = Object.fromEntries(
       Object.entries(parcels.overrides.blocks).flatMap(([id, edit]) => {
-        const { houseConfig: _house, ...geometry } = edit;
+        // `buildingCulture` is an architecture-only block style (cultureScopeEdit): it never reaches the cadastre.
+        const { houseConfig: _house, buildingCulture: _style, ...geometry } = edit as typeof edit & { buildingCulture?: string };
         return Object.keys(geometry).length ? [[id, geometry]] : [];
       }),
     );
@@ -89,7 +90,10 @@ export function localArchitectureSettings(settings: PlacementBatchSettings, layo
     const culture = edit.buildingCulture || edit.culture;
     if (culture) houses.quarters[id] = single(culture);
   }
-  for (const [id, edit] of Object.entries(parcels.overrides?.blocks ?? {})) if (edit.culture) houses.blocks[id] = single(edit.culture);
+  for (const [id, edit] of Object.entries(parcels.overrides?.blocks ?? {})) {
+    const culture = (edit as typeof edit & { buildingCulture?: string }).buildingCulture || edit.culture;
+    if (culture) houses.blocks[id] = single(culture);
+  }
   for (const [id, edit] of Object.entries(parcels.overrides?.parcels ?? {})) if (edit.culture) houses.parcels[id] = single(edit.culture);
   for (const [id, edit] of Object.entries(buildings)) if (edit.culture) houses.buildings[id] = single(edit.culture);
   if (massing) {

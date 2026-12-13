@@ -14,13 +14,16 @@ import { houseControlDefaults, urbanField } from '../urbanControlSchema';
 import { mountParameterForm } from '../parameterForm';
 import { compatibleBuildingTypes, floorsForHeight, polygonArea } from '../urbanEditOptions';
 import { massingRoofs, siteQuarter, siteBlock } from '../../../../rust/bridge/urbanHouseEdits';
-import { applyBuildingEdits, buildingAt, townUrban, buildingSignature, validateBuildingPatch, type BuildingEdit } from '../edits';
+import { buildingAt, townUrban, buildingSignature, validateBuildingPatch, isBuildingEdit, sameSourceBuilding, type BuildingEdit } from '../edits';
+import { commitHouseEdit, confirmParcelScope, houseEditTarget, mountHouseEditTools, parcelEditScope } from './houseEditTools';
 import { mountUrbanControls, writeUrbanControl, type UrbanControlScope } from '../urbanControls';
 import { resetSubdivisionChildren } from '../subdivisionEdits';
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
 import { $, esc, options } from './dom';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
+import { mountCultureScopeActions } from '../cultureScopeActions';
+import type { CultureEditScope } from '../cultureScopeEdit';
 
 registerMessages({ 'Sets the storeys that reach this height. Regenerate building applies it.': { en: 'Sets the storeys that reach this height. Regenerate building applies it.', fr: 'Règle le nombre d’étages qui atteint cette hauteur. Régénérer le bâtiment l’applique.' } });
 
@@ -45,8 +48,11 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
     $('#house-apply').onclick = () => {
       try {
         if (!state.selectedBuilding || !state.pristine) return;
-        const source = townUrban(state.pristine, hit.settlement)?.buildings[hit.index];
-        if (!source) throw new Error('Source building not found.');
+        // Edits name the generated source building: displayed indices shift once houses are deleted or copied.
+        const target = houseEditTarget(state, hit);
+        if (!target) throw new Error('Source building not found.');
+        if (target.copyId) throw new Error('This house is a copy: move or delete it here; edit the original for other properties.');
+        const source = target.source;
         const json = JSON.parse($<HTMLTextAreaElement>('#house-json').value);
         const patch = validateBuildingPatch({
           ...json,
@@ -55,27 +61,21 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           roof: $<HTMLSelectElement>('#house-roof').value,
           material: $<HTMLInputElement>('#house-material').value,
         });
-        const ids = source as UrbanBuilding & { nativeId?: string; nativeRequestId?: string };
-        const edit: BuildingEdit = { type: 'building', settlement: hit.settlement, index: hit.index, nativeId: ids.nativeId, nativeRequestId: ids.nativeRequestId, signature: buildingSignature(source), patch };
-        state.mods = state.mods.filter(m => !(m && typeof m === 'object' && (m as BuildingEdit).type === 'building' && (m as BuildingEdit).settlement === hit.settlement && (m as BuildingEdit).index === hit.index));
-        state.mods.push(edit);
-        state.world = applyBuildingEdits(state.pristine, state.mods).world;
-        state.client.show(state.world, true);
-        actions.touchRecipe();
-        actions.toast('House edited and retained in the project.');
+        const edit: BuildingEdit = { type: 'building', ...target.edit, patch };
+        // Only this house's metadata edit is replaced: its move, deletion, protection and copies stay.
+        if (state.busy) throw new Error('Wait for the current operation to finish.');
+        const next = [...state.mods.filter(m => !(isBuildingEdit(m) && (m.op ?? 'patch') === 'patch' && sameSourceBuilding(m, edit))), edit];
+        // One transaction: drawn first, recorded as one undo step, the previous state back if the drawing fails.
+        void commitHouseEdit(state, actions, next).then(
+          world => world && actions.toast('House edited and retained in the project.'),
+          error => actions.toast(String(error), true),
+        );
       } catch (e) {
         actions.toast(String(e), true);
       }
     };
-    $('#house-undo').onclick = () => {
-      if (!state.pristine) return;
-      state.mods.pop();
-      state.world = applyBuildingEdits(state.pristine, state.mods).world;
-      state.client.show(state.world, true);
-      actions.touchRecipe();
-      actions.showInspector(hit.settlement);
-      actions.toast('Last edit undone.');
-    };
+    // The common edit history: popping the last mod would undo another house's edit or a hidden protection.
+    $('#house-undo').onclick = () => void actions.undoEdit();
     const requestId = (b as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId;
     if (requestId) {
       // Native houses have one authoritative generation form; the metadata-only
@@ -160,6 +160,11 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
               navigableAccess: city?.layouts[0]?.config?.programme.navigableAccess,
             }),
           setValue: (_path, value) => {
+            // The parcel content belongs to the lot, not to this house: retained edits of its houses would be lost.
+            if (!confirmParcelScope(state, hit.settlement, parcelId)) {
+              form.sync();
+              return;
+            }
             state.settings.urban ??= { backend: state.settings.runtime?.backend ?? 'rust' };
             const local = (state.settings.urban.local ??= {});
             const controls = (local[hit.settlement] ??= {});
@@ -184,6 +189,13 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
           },
         });
         state.inspectorForms.push(form);
+        const lotScope = parcelEditScope(state, hit.settlement, parcelId);
+        if (lotScope.count > 1) {
+          const note = document.createElement('p');
+          note.className = 'hint';
+          note.textContent = translate('Changing the parcel content regenerates the {n} building(s) of this lot.').replace('{n}', String(lotScope.count));
+          typeControl.append(note);
+        }
       }
       const mountHouseControls = () => {
         const actual = city?.scene?.buildings.find(building => building.id === (b as UrbanBuilding & { nativeId?: string }).nativeId);
@@ -239,6 +251,10 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
             { hideReset: true },
           ),
         );
+        const lot = (b as UrbanBuilding & { nativeParcelId?: string }).nativeParcelId;
+        state.inspectorForms.push(
+          mountCultureScopeActions(houseControls, state, actions, scope as CultureEditScope, { children: target => (target.kind === 'building' || !lot ? undefined : { parcels: [lot], requests: [requestId] }), culture: () => (scope.kind === 'building' ? scope.defaults?.culture : undefined) }),
+        );
         organizeInspector($('#building-inspector'));
       };
       if (!state.localEdition || nativeRequest || !site || !city?.siteQuery) mountHouseControls();
@@ -292,6 +308,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         }
       };
     }
+    mountHouseEditTools($('#building-inspector'), state, actions, hit);
     organizeInspector($('#building-inspector'));
     insertHTML($('#building-inspector'), 'afterbegin', '<button id="back-to-city" class="quiet small">← ' + 'Back to city' + '</button>');
     $('#back-to-city').onclick = () => actions.showInspector(hit.settlement);

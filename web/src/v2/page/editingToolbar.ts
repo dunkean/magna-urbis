@@ -1,6 +1,6 @@
 /**
- * The selection tool of the view strip, the inspection level selector next to "Select on map" (the same switch), and the
- * editing tools that switch the map between navigation, selection and the editors of the workbench bar.
+ * The selection tool of the view strip, the one selection level selector (moved into the Editor's selection section by
+ * editingTools.ts), and the editing tools that switch the map between navigation, selection and the editors of the workbench bar.
  */
 import type { PageActions, PageState } from './contract';
 import { insertHTML, registerMessages } from '../i18n';
@@ -37,7 +37,8 @@ export function mountEditingToolbar(state: PageState, actions: PageActions): voi
   // shape session is validated by Finish and cancelled by Close.
   state.editingTools = mountEditingTools({
     canSelect,
-    canEditLabels: () => canSelect() && atTopView(state),
+    // Names are picked through the camera (worldPicking.ts), so the names editor opens in the tilted view too.
+    canEditLabels: canSelect,
     networkAccess: () => networkAccess({ world: !!state.world, busy: state.busy, preview: !!state.previewBase, topView: atTopView(state) }),
     leavePreview: () =>
       restoreTerrainPreviewBase(state, actions).catch(error => {
@@ -56,7 +57,7 @@ export function mountEditingToolbar(state: PageState, actions: PageActions): voi
   });
 }
 
-/** The network, contour and label editors use the flat map. Settlement controls and map selection use camera picking. */
+/** The network and contour editors use the flat map. Names, settlement controls and map selection use camera picking. */
 export function atTopView(state: PageState): boolean {
   return !isTilted(state.client.viewer.getView());
 }

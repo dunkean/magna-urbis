@@ -1,13 +1,13 @@
 /**
- * The two views of the building window: the building turning slowly in 3D, drawn by the town's building pass
- * (render/city3d/buildingPass.ts UrbanBuildingPass: the same meshes, paint and shaders as the 3D town) on a small WebGL2 canvas,
- * and its plan seen from above (footprint, roof outline, ridges, lot) on a 2D canvas. Nothing runs once disposed.
+ * A building preview drawn with the town's meshes, paint and shaders on a WebGL2 canvas.
  */
-import type { Point, Polygon, Surface } from '../../../rust/bridge/housesContract';
 import { UrbanBuildingPass, type BuildingFrame } from '../render/city3d/buildingPass';
+import { roofSeasonKey } from '../render/seasonPalette';
 import { buildingBounds } from '../render/world/buildingsMesh';
 import type { Building3dScene } from '../render/urbanBuildingGeometry';
-import { urbanFunctionColor, type UrbanBuildingAppearance } from '../render/urbanBuildingStyle';
+import { showsCraftedHouses, type UrbanBuildingAppearance } from '../render/urbanBuildingStyle';
+
+export { drawBuildingPlan, type BuildingPlan } from './buildingPreviewPlan';
 
 const FOV = 0.7,
   /** Radians per second of the turntable. */
@@ -36,22 +36,33 @@ function orbitMatrix(eye: Vec3, aspect: number, near: number, far: number): Floa
   return out;
 }
 
+/** Fit a sphere to the tighter field of view, and leave room for it at both clipping planes. */
+export function buildingOrbit(radius: number, aspect: number, zoom: number): { distance: number; near: number; far: number } {
+  const halfAngle = Math.atan(Math.tan(FOV / 2) * Math.min(1, aspect));
+  const distance = Math.max(radius * 1.15, (radius / Math.sin(halfAngle)) * 1.1 * zoom);
+  return { distance, near: Math.max(distance - radius * 1.1, 0.01), far: distance + radius * 1.1 };
+}
+
 /** One building scene on a canvas, turning until paused; drag turns it, the wheel zooms. */
 export class BuildingTurntable {
   private readonly gl: WebGL2RenderingContext;
   private readonly pass: UrbanBuildingPass;
   private readonly abort = new AbortController();
   private readonly resize: ResizeObserver;
+  private readonly intersection: IntersectionObserver;
   private frame = 0;
   private last = 0;
   private yaw = 0.7;
   private pitch = 0.42;
   private zoom = 1;
-  private drag: { x: number; y: number } | undefined;
-  private target = { x: 0, y: 0, z: 0, radius: 0 };
-  private shown = false;
-  private shownId: string | undefined;
-  spinning = true;
+  private drag: { id: number; x: number; y: number } | undefined;
+  private target?: { x: number; y: number; z: number; radius: number };
+  private scene?: Building3dScene;
+  private appearanceKey = '';
+  private crafted = false;
+  private identity: unknown;
+  private visible = false;
+  private spinning = true;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly onError: (error: unknown) => void) {
     const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: true });
@@ -59,13 +70,20 @@ export class BuildingTurntable {
     this.gl = gl;
     this.pass = new UrbanBuildingPass(gl, () => this.request());
     const signal = this.abort.signal;
-    this.resize = new ResizeObserver(() => this.request());
+    this.resize = new ResizeObserver(() => this.updateVisibility());
     this.resize.observe(canvas);
+    this.intersection = new IntersectionObserver(([entry]) => {
+      this.visible = entry.isIntersecting;
+      this.updateVisibility();
+    });
+    this.intersection.observe(canvas);
+    document.addEventListener('visibilitychange', () => this.updateVisibility(), { signal });
     canvas.addEventListener('webglcontextlost', () => this.onError(new Error('The WebGL context was lost.')), { signal });
     canvas.addEventListener(
       'pointerdown',
       event => {
-        this.drag = { x: event.clientX, y: event.clientY };
+        if (event.button !== 0 || this.drag) return;
+        this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
         canvas.setPointerCapture(event.pointerId);
       },
       { signal },
@@ -73,20 +91,23 @@ export class BuildingTurntable {
     canvas.addEventListener(
       'pointermove',
       event => {
-        if (!this.drag) return;
+        if (this.drag?.id !== event.pointerId) return;
         this.yaw -= (event.clientX - this.drag.x) * 0.01;
         this.pitch = Math.min(MAX_PITCH, Math.max(MIN_PITCH, this.pitch + (event.clientY - this.drag.y) * 0.01));
-        this.drag = { x: event.clientX, y: event.clientY };
+        this.drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
         this.request();
       },
       { signal },
     );
-    const release = (): void => {
+    const release = (event: PointerEvent): void => {
+      if (this.drag?.id !== event.pointerId) return;
       this.drag = undefined;
+      this.last = 0;
       this.request();
     };
     canvas.addEventListener('pointerup', release, { signal });
     canvas.addEventListener('pointercancel', release, { signal });
+    canvas.addEventListener('lostpointercapture', release, { signal });
     canvas.addEventListener(
       'wheel',
       event => {
@@ -98,32 +119,64 @@ export class BuildingTurntable {
     );
   }
 
-  /** Shows a display scene (city3dScene of the building), framed on its bounds; the zoom stays for the same building. */
-  show(scene: Building3dScene | undefined, appearance: UrbanBuildingAppearance): void {
+  /** Use the same identity for the compact and detailed scenes of one model. */
+  show(scene: Building3dScene | undefined, appearance: UrbanBuildingAppearance, identity: unknown = scene?.buildings[0]?.id): void {
+    const key = JSON.stringify(appearance) + roofSeasonKey();
+    if (scene === this.scene && key === this.appearanceKey && identity === this.identity) return;
     this.pass.setScene(scene, appearance);
-    const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (const building of scene?.buildings ?? []) {
-      const b = buildingBounds(building);
-      for (let i = 0; i < 3; i++) {
-        box[i] = Math.min(box[i], b[i]);
-        box[i + 3] = Math.max(box[i + 3], b[i + 3]);
+    this.appearanceKey = key;
+    const crafted = showsCraftedHouses(appearance);
+    if (scene !== this.scene || crafted !== this.crafted) {
+      this.scene = scene;
+      this.crafted = crafted;
+      const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (const building of scene?.buildings ?? []) {
+        const bounds = buildingBounds(building, crafted);
+        if (!bounds.every(Number.isFinite)) continue;
+        for (let i = 0; i < 3; i++) {
+          box[i] = Math.min(box[i], bounds[i]);
+          box[i + 3] = Math.max(box[i + 3], bounds[i + 3]);
+        }
       }
+      this.target = Number.isFinite(box[0])
+        ? { x: (box[0] + box[3]) / 2, y: (box[1] + box[4]) / 2, z: (box[2] + box[5]) / 2, radius: Math.max(0.1, Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]) / 2) }
+        : undefined;
     }
-    this.shown = Number.isFinite(box[0]);
-    if (this.shown) this.target = { x: (box[0] + box[3]) / 2, y: (box[1] + box[4]) / 2, z: (box[2] + box[5]) / 2, radius: Math.max(2, Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]) / 2) };
-    const id = scene?.buildings[0]?.id;
-    if (id !== this.shownId) this.zoom = 1;
-    this.shownId = id;
+    if (identity !== this.identity) {
+      this.zoom = 1;
+      this.last = 0;
+    }
+    this.identity = identity;
     this.request();
   }
 
   setSpinning(spinning: boolean): void {
+    if (spinning === this.spinning) return;
     this.spinning = spinning;
-    this.request();
+    this.last = 0;
+    if (spinning) this.request();
+  }
+
+  private canDraw(): boolean {
+    return this.visible && !document.hidden && !this.abort.signal.aborted && this.canvas.clientWidth > 0 && this.canvas.clientHeight > 0;
+  }
+
+  private updateVisibility(): void {
+    if (this.canDraw()) this.request();
+    else {
+      this.cancelFrame();
+      this.drag = undefined;
+    }
+  }
+
+  private cancelFrame(): void {
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.last = 0;
   }
 
   private request(): void {
-    if (!this.frame && !this.abort.signal.aborted)
+    if (!this.frame && this.canDraw())
       this.frame = requestAnimationFrame(time => {
         try {
           this.draw(time);
@@ -135,6 +188,10 @@ export class BuildingTurntable {
 
   private draw(time: number): void {
     this.frame = 0;
+    if (!this.canDraw()) {
+      this.last = 0;
+      return;
+    }
     const gl = this.gl,
       canvas = this.canvas,
       dpr = Math.min(2, devicePixelRatio || 1);
@@ -155,125 +212,26 @@ export class BuildingTurntable {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     let pending = false;
-    if (this.shown) {
+    if (this.target) {
       const t = this.target,
         aspect = width / height,
-        halfAngle = Math.atan(Math.tan(FOV / 2) * Math.min(1, aspect)),
-        distance = (t.radius / Math.sin(halfAngle)) * 1.1 * this.zoom;
+        { distance, near, far } = buildingOrbit(t.radius, aspect, this.zoom);
       const eye: Vec3 = [Math.sin(this.yaw) * Math.cos(this.pitch) * distance, Math.sin(this.pitch) * distance, Math.cos(this.yaw) * Math.cos(this.pitch) * distance];
-      const frame: BuildingFrame = { matrix: orbitMatrix(eye, aspect, distance * 0.02, distance * 4), cameraX: t.x, cameraY: t.y, targetHeight: t.z, exaggeration: 1, focal: height / (2 * Math.tan(FOV / 2)), distance, dpr };
+      const frame: BuildingFrame = { matrix: orbitMatrix(eye, aspect, near, far), cameraX: t.x, cameraY: t.y, targetHeight: t.z, exaggeration: 1, focal: height / (2 * Math.tan(FOV / 2)), distance, dpr };
       pending = this.pass.draw(frame);
     }
-    if (this.shown && (this.spinning || pending)) this.request();
+    if (this.target && ((this.spinning && !this.drag) || pending)) this.request();
     else this.last = 0;
   }
 
   /** Releases the pass, its buffers and programs, and the WebGL context. */
   dispose(): void {
+    if (this.abort.signal.aborted) return;
     this.abort.abort();
     this.resize.disconnect();
-    cancelAnimationFrame(this.frame);
-    this.frame = 0;
+    this.intersection.disconnect();
+    this.cancelFrame();
     this.pass.dispose();
-    this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (!this.gl.isContextLost()) this.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
-}
-
-/** What the plan view draws, in map metres (y down, north up as on the map). */
-export interface BuildingPlan {
-  footprint: Surface;
-  roof?: Surface;
-  courtyards?: Surface;
-  ridges?: [Point, Point][];
-  parcel?: Polygon;
-  entrance?: Point;
-  function?: string;
-}
-
-/** The plan of one building on a small canvas, fitted to its lot (or to the building without one). */
-export function drawBuildingPlan(canvas: HTMLCanvasElement, plan: BuildingPlan | undefined): void {
-  const dpr = Math.min(2, devicePixelRatio || 1),
-    width = Math.max(1, Math.round(canvas.clientWidth * dpr)),
-    height = Math.max(1, Math.round(canvas.clientHeight * dpr));
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.clearRect(0, 0, width, height);
-  if (!plan) return;
-  const rings = [...(plan.parcel ? [plan.parcel.outer] : []), ...plan.footprint.map(p => p.outer), ...(plan.roof ?? []).map(p => p.outer)];
-  const points = rings.flat();
-  if (!points.length) return;
-  const xs = points.map(p => p.x),
-    ys = points.map(p => p.y);
-  const x0 = Math.min(...xs),
-    y0 = Math.min(...ys),
-    span = Math.max(1, Math.max(...xs) - x0, Math.max(...ys) - y0),
-    pad = 10 * dpr,
-    scale = (Math.min(width, height) - 2 * pad) / span,
-    ox = (width - (Math.max(...xs) - x0) * scale) / 2,
-    oy = (height - (Math.max(...ys) - y0) * scale) / 2;
-  const at = (p: Point): [number, number] => [ox + (p.x - x0) * scale, oy + (p.y - y0) * scale];
-  const path = (polygons: readonly Polygon[]): Path2D => {
-    const shape = new Path2D();
-    for (const polygon of polygons)
-      for (const ring of [polygon.outer, ...polygon.holes]) {
-        ring.forEach((p, i) => (i ? shape.lineTo(...at(p)) : shape.moveTo(...at(p))));
-        shape.closePath();
-      }
-    return shape;
-  };
-  const style = getComputedStyle(canvas),
-    gold = style.getPropertyValue('--gold').trim() || '#dcb86f',
-    muted = style.getPropertyValue('--muted').trim() || '#b0ad9b';
-  ctx.lineJoin = 'round';
-  if (plan.parcel) {
-    ctx.fillStyle = '#ffffff0d';
-    ctx.strokeStyle = muted;
-    ctx.lineWidth = dpr;
-    ctx.setLineDash([4 * dpr, 3 * dpr]);
-    const lot = path([plan.parcel]);
-    ctx.fill(lot, 'evenodd');
-    ctx.stroke(lot);
-    ctx.setLineDash([]);
-  }
-  const body = path(plan.footprint);
-  ctx.fillStyle = urbanFunctionColor(plan.function ?? 'domestic');
-  ctx.fill(body, 'evenodd');
-  ctx.strokeStyle = '#2b2418';
-  ctx.lineWidth = 1.4 * dpr;
-  ctx.stroke(body);
-  if (plan.courtyards?.length) {
-    ctx.fillStyle = '#a3b77e99';
-    ctx.fill(path(plan.courtyards), 'evenodd');
-  }
-  if (plan.roof?.length) {
-    ctx.strokeStyle = gold;
-    ctx.lineWidth = dpr;
-    ctx.setLineDash([2 * dpr, 2 * dpr]);
-    ctx.stroke(path(plan.roof));
-    ctx.setLineDash([]);
-  }
-  if (plan.ridges?.length) {
-    ctx.strokeStyle = '#5a3b22';
-    ctx.lineWidth = 1.6 * dpr;
-    ctx.beginPath();
-    for (const [a, b] of plan.ridges) {
-      ctx.moveTo(...at(a));
-      ctx.lineTo(...at(b));
-    }
-    ctx.stroke();
-  }
-  if (plan.entrance) {
-    const [x, y] = at(plan.entrance);
-    ctx.fillStyle = gold;
-    ctx.beginPath();
-    ctx.arc(x, y, 3 * dpr, 0, 2 * Math.PI);
-    ctx.fill();
-  }
-  // North, as on the map.
-  ctx.fillStyle = muted;
-  ctx.font = `${10 * dpr}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.fillText('N', width - 9 * dpr, 12 * dpr);
 }

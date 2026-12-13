@@ -14,7 +14,7 @@ import { populationText, populationShortfallText } from '../../render/cityPopula
 import { validateSettings } from '../project';
 import type { V2TownStage } from '../contracts';
 import { urbanParameterHelp } from '../urbanParameterHelp';
-import { townUrban, type BuildingEdit } from '../edits';
+import { townUrban, retainProtectedBuildingEdits, type BuildingEdit } from '../edits';
 import { mountUrbanControls, writeUrbanControl } from '../urbanControls';
 import { mountProgrammeCounts, programmeCountRows } from '../programmeCounts';
 import { mountNameOriginControls } from '../nameOriginControls';
@@ -23,16 +23,24 @@ import { mountDeletedSubdivisions } from '../localUrbanEditor';
 import { rerollSettlement, rerollTownEntrances } from '../urbanSeeds';
 import { resetUrbanChildren } from '../generationEdits';
 import { $, esc, options, wallStyles } from './dom';
+import { mountCultureScopeActions } from '../cultureScopeActions';
 import { placeTypeLabel, populationFormat } from './places';
 import { appendRemoveCustomSettlement } from './settlementAdd';
 import { editWall, editRemovedWalls } from './wallEditor';
+import { mountSelectionParents } from './selectionParents';
 
 export function createTownInspector(state: PageState, actions: PageActions) {
+  /** A regeneration of this town: its modifications go, except protected houses and all their edits. */
+  function dropTownEdits(key: string): void {
+    const kept = retainProtectedBuildingEdits(state.mods, m => !!m && typeof m === 'object' && (m as BuildingEdit).settlement === key);
+    state.mods = kept.mods;
+    if (kept.dropped) actions.log(`${kept.dropped} building edit(s) dropped by this change; protected houses keep theirs.`);
+  }
   /** A new draw of every stage of one town. */
   async function rerollTown(key: string): Promise<void> {
     if (state.busy) return;
     resetUrbanChildren(state.settings, { kind: 'settlement', key }, 'layout.tissue');
-    state.mods = state.mods.filter(m => !(m && typeof m === 'object' && (m as BuildingEdit).settlement === key));
+    dropTownEdits(key);
     rerollSettlement(state.settings, key);
     const entrances = rerollTownEntrances(state.settings, state.world, [key]);
     $<HTMLInputElement>('#seed').value = state.settings.options.seed;
@@ -40,21 +48,24 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     if (entrances && !(await actions.generate('roads'))) return;
     await actions.generate('town', key);
   }
+  let opened = 0;
+  /** The one inspector, in the Editor's selection section. Every entry (map click, Places list, names, entity sheet,
+   * share links) comes here: the generation scope (the cities ticked for runs) is left as it is. A selection restored
+   * after a run (`state.restoringSelection`) keeps the tab and the tool the user is on. */
   function openInspector(key: string, scope: 'settlement' | 'house' | 'quarter' | 'block' | 'parcel'): void {
-    window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'selection' }));
+    if (!state.restoringSelection) {
+      if (state.chain.family() !== 'map') state.chain.selectFamily('map');
+      window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'selection' }));
+    }
+    // One selection at a time: an entity sheet showing something else hands over to the inspector.
+    window.dispatchEvent(new CustomEvent('v2-inspector-open', { detail: { key, scope } }));
     actions.disposeInspectorForms();
     state.selectedTown = key;
     state.selectedBuilding = null;
     state.selectedSubdivision = undefined;
     state.selectionOutline.set();
-    state.selectedCities.clear();
-    state.selectedCities.add(key);
-    state.cityScope = 'selection';
     actions.syncCitySelection();
     document.querySelectorAll<HTMLButtonElement>('[data-town]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.town === key)));
-    $('#places-panel').hidden = false;
-    // The Edit tab keeps the selection in its City content section; any other tab opens Cities.
-    if (state.chain.family() !== 'cities' && state.chain.family() !== 'map') state.chain.selectFamily('cities');
     const inspector = $('#inspector');
     inspector.dataset.scope = scope;
     inspector.hidden = false;
@@ -63,7 +74,32 @@ export function createTownInspector(state: PageState, actions: PageActions) {
       const child = document.createElement('div');
       child.id = 'building-inspector';
       inspector.replaceChildren(child);
+      // The caller sets the selected house or area right after this call: the address is drawn once it is known.
+      const token = ++opened;
+      queueMicrotask(() => {
+        if (token === opened && inspector.dataset.scope === scope && !inspector.hidden) showParents(key, scope);
+      });
     }
+  }
+  /** Town › quarter › block › lot above the selected house or area; each one opens that level here. */
+  function showParents(key: string, scope: 'house' | 'quarter' | 'block' | 'parcel'): void {
+    const world = state.world,
+      building = state.selectedBuilding?.settlement === key ? state.selectedBuilding.building.poly : undefined,
+      point = scope === 'house' ? building && { x: building.reduce((sum, p) => sum + p.x, 0) / building.length, y: building.reduce((sum, p) => sum + p.y, 0) / building.length } : state.selectedSubdivision?.key === key ? state.selectedSubdivision.point : undefined;
+    if (!world || !point) return;
+    mountSelectionParents($('#inspector'), {
+      world,
+      settings: state.settings,
+      key,
+      current: scope,
+      point,
+      open: (level, at) => {
+        const levelPicker = document.querySelector<HTMLSelectElement>('#inspect-target');
+        if (levelPicker && levelPicker.value !== 'any') levelPicker.value = level;
+        if (level === 'settlement') showInspector(key);
+        else if (level !== 'house' && !actions.inspectSubdivision(level, at, key)) actions.toast('No geometry at this location. Build this stage first.');
+      },
+    });
   }
   function showInspector(key: string, focus = false): void {
     if (!state.world) return;
@@ -119,7 +155,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
         if (input.value === '') delete next[name];
         else next[name] = name === 'population' || name === 'sprawl' ? Number(input.value) : input.value;
         resetUrbanChildren(state.settings, { kind: 'settlement', key }, name === 'culture' || name === 'population' ? 'layout.culture' : 'layout.tissue');
-        state.mods = state.mods.filter(m => !(m && typeof m === 'object' && (m as BuildingEdit).settlement === key));
+        dropTownEdits(key);
         state.settings.local[key] = next;
         if (name === 'culture' && (state.settings.urban?.backend ?? state.settings.runtime?.backend) !== 'typescript') writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', input.value || undefined);
         actions.touchRecipe();
@@ -223,6 +259,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
           { hideReset: true },
         ),
       );
+      state.inspectorForms.push(mountCultureScopeActions(rebuildActions, state, actions, { kind: 'settlement', key }, { culture: () => state.settings.local[key]?.culture ?? s.culture }));
       const native = nativeCityRecords(state.world)?.[key];
       insertHTML($('#local-urban-controls'), 'beforebegin', '<div class="section" id="local-programme-counts"></div>');
       state.inspectorForms.push(

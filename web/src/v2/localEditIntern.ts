@@ -8,7 +8,7 @@ import { decodeCitySiteVisuals, siteVisualsPackOf } from '../render/cityDisplayB
 import { siteVisualScene, siteVisualSceneSource } from '../ui/urbanSilhouettes';
 import { sameContent } from './terrainIntern';
 import { nativeCityRecords } from './nativeProducts';
-import { editedTownRegions, rememberLocalEditRegions, type EditRect } from './localEditRegion';
+import { editedTownScopes, rememberLocalEditRegions, type EditRect } from './localEditRegion';
 
 type Entries = [string, Patch][];
 type Patch = { value: unknown } | { fields: Entries; removed: string[] } | { length: number; kept: number[]; items: [index: number, old: number, patch: Patch][]; siteRecords?: ArrayBuffer } | { partitions: ArrayBuffer } | { sites: ArrayBuffer };
@@ -27,6 +27,8 @@ export interface LocalEditDelta {
   sceneFromSites: boolean;
   /** Undefined when the changed area requires full render products. */
   rects?: readonly EditRect[];
+  /** The part of `rects` whose ground occupation changed ([] for a variant on a kept footprint). */
+  occupationRects?: readonly EditRect[];
 }
 
 function products(world: World, key: string, mainUrban: LocalEditDelta['mainUrban'], sceneFromSites: boolean): Products {
@@ -161,8 +163,8 @@ export function packLocalEdit(previous: World, next: World, key: string): { delt
   const sceneFromSites = !!(snapshot?.scene && sites && sites !== nativeCityRecords(previous)?.[key]?.sites && siteVisualsPackOf(sites) && siteVisualSceneSource(snapshot.scene) === sites);
   const transfer: Transfer = { buffers: [], copies: new Map() };
   const patch = difference(products(previous, key, mainUrban, sceneFromSites), products(next, key, mainUrban, sceneFromSites), transfer);
-  const rects = editedTownRegions(previous, next, key);
-  return { delta: { key, products: patch, mainUrban, sceneFromSites, rects }, transfer: transfer.buffers };
+  const { rects, occupation: occupationRects } = editedTownScopes(previous, next, key);
+  return { delta: { key, products: patch, mainUrban, sceneFromSites, rects, occupationRects }, transfer: transfer.buffers };
 }
 
 export function internLocalEdit(previous: World, delta: LocalEditDelta): World {
@@ -192,6 +194,6 @@ export function internLocalEdit(previous: World, delta: LocalEditDelta): World {
     settlements: changed.settlement !== base.settlement ? previous.settlements?.map(place => (place.key === key ? changed.settlement! : place)) : previous.settlements,
     urban: delta.mainUrban === 'kept' ? previous.urban : delta.mainUrban === 'settlement' ? changed.settlement?.urban : changed.urban,
   };
-  rememberLocalEditRegions(previous, world, delta.rects);
+  rememberLocalEditRegions(previous, world, delta.rects, delta.occupationRects ?? delta.rects);
   return world;
 }

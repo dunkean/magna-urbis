@@ -95,7 +95,7 @@ export function mountPageShell(localEdition: boolean): void {
       <header><h2 id="editor-title" aria-live="polite"><span id="active-tool">Edit map</span></h2><button id="editor-close" type="button" aria-label="Close">×</button></header>
       <div id="editor-content">
         <section class="editor-section" id="editor-city" data-editor-section="city">
-          <div id="edit-buildings" hidden><p class="hint">Select a place, building or area on the map to edit it.</p></div>
+          <div id="edit-buildings" hidden><div id="building-place-search"></div><p class="hint">Select a place, building or area on the map to edit it.</p></div>
         </section>
         <fieldset id="editor-paths" class="editor-network-controls" data-editor-section="paths" aria-label="Network tools" aria-describedby="editor-network-hint" hidden>
           <div id="edit-roads" hidden></div><div id="edit-rivers" hidden></div>

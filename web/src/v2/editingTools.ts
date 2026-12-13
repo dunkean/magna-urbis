@@ -49,9 +49,8 @@ export function editorSection(token: string): EditorSection | undefined {
   if (token === 'labels') return 'names';
 }
 
-export function inspectorHost(editTabOpen: boolean): string {
-  return editTabOpen ? '#edit-buildings' : '#city-inspector';
-}
+/** The single home of the inspector and of the selection level: the Editor's selection section, whatever tab is open. */
+export const INSPECTOR_HOST = '#edit-buildings';
 
 /** Temporary mode changes leave map selection on. */
 export function stickySelection(token: string, selecting: boolean): boolean {
@@ -139,22 +138,19 @@ export function mountEditingTools(api: {
   $('#rivers-open').replaceWith(river);
   river.id = 'rivers-open';
 
-  $('#edit-buildings').append($('#inspector'));
-  const target = $<HTMLSelectElement>('#inspect-target'),
-    level = target.cloneNode(true) as HTMLSelectElement;
-  level.id = 'edit-city-level';
-  level.removeAttribute('style');
-  level.setAttribute('aria-label', 'Selection level');
-  level.onchange = () => {
-    target.value = level.value;
-    target.dispatchEvent(new Event('change'));
-  };
-  $('#edit-buildings').prepend(level);
-  const placeInspector = () => {
-    const inspector = $('#inspector'),
-      host = document.querySelector(inspectorHost(!!document.querySelector('#family-map:not([hidden]) #editor-dock')));
-    if (host && inspector.parentElement !== host) host.append(inspector);
-  };
+  // One inspector and one level selector, moved once into the selection section and never moved again: every entry
+  // (map click, Places list, names, entity sheet, share links) fills the same panel at the same level.
+  const home = $(INSPECTOR_HOST),
+    target = $<HTMLSelectElement>('#inspect-target');
+  home.append($('#inspector'));
+  target.removeAttribute('style');
+  target.setAttribute('aria-label', translate('Selection level'));
+  target.dataset.i18nAriaLabel = 'Selection level';
+  home.prepend(target);
+  // Choosing a level means selecting at that level: it turns map selection on.
+  target.addEventListener('change', () => {
+    if (!inspect.checked && api.canSelect()) openSection('city');
+  });
 
   let section: Category = 'city',
     mode = 'navigate',
@@ -182,9 +178,7 @@ export function mountEditingTools(api: {
     if (!recover.hidden) setText(recover, availability === 'preview' ? 'Close preview' : 'Return to top view');
     inspect.disabled = selectTool.disabled = !selectable;
     selectTool.setAttribute('aria-pressed', String(inspect.checked));
-    target.disabled = !selectable || !inspect.checked;
-    level.value = target.value;
-    level.disabled = !selectable;
+    target.disabled = !selectable;
     const road = !!api.roadSession?.(),
       roadsInContext = mode.startsWith('network:roads') || mode === 'navigate';
     setText(done, road && roadsInContext ? 'Validate road edits' : api.wallSession?.() ? 'Validate wall edits' : 'Finish editing');
@@ -260,17 +254,14 @@ export function mountEditingTools(api: {
     if (mode.startsWith('network:roads') && api.roadSession?.() && api.cancelRoads && !(await api.cancelRoads())) return;
     finish();
   };
-  inspect.onchange = () => {
-    if (inspect.checked && !api.canSelect()) {
-      inspect.checked = false;
-      return;
-    }
+  const setSelecting = (on: boolean): void => {
+    inspect.checked = on && api.canSelect();
     changeMode(inspect.checked ? 'buildings' : 'navigate');
   };
-  selectTool.onclick = () => inspect.click();
+  inspect.onchange = () => setSelecting(inspect.checked);
+  selectTool.onclick = () => setSelecting(!inspect.checked);
   window.addEventListener('v2-edit-mode', event => {
     const token = (event as CustomEvent<string>).detail;
-    placeInspector();
     if (stickySelection(token, inspect.checked)) return;
     // Keep the category open when the view changes. The view status supplies the next action.
     if (token === '3d' && (mode.startsWith('network:') || mode === 'paths')) show('paths');
@@ -294,5 +285,11 @@ export function mountEditingTools(api: {
   });
   onLanguageChange(() => show(mode));
   show('navigate');
-  return { sync, openTab: () => (mode !== 'navigate' && activeCategory(mode, section) ? placeInspector() : openSection(section)) };
+  return {
+    sync,
+    // Back on the Editor tab: the open category (and its selection) stays as it was; otherwise the last one reopens.
+    openTab: () => {
+      if (mode === 'navigate' || !activeCategory(mode, section)) openSection(section);
+    },
+  };
 }

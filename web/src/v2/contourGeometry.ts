@@ -86,6 +86,12 @@ function crosses(a: Point, b: Point, c: Point, d: Point): boolean {
   const orient = (p: Point, q: Point, r: Point) => (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
   return orient(a, b, c) * orient(a, b, d) <= 0 && orient(c, d, a) * orient(c, d, b) <= 0 && Math.max(a.x, b.x) >= Math.min(c.x, d.x) && Math.max(c.x, d.x) >= Math.min(a.x, b.x) && Math.max(a.y, b.y) >= Math.min(c.y, d.y) && Math.max(c.y, d.y) >= Math.min(a.y, b.y);
 }
+/** Indexes of the footprints the cut from `a` to `b` traverses: one of their sides crosses the cut, or the cut runs
+ * inside them. A split reports them, since their lot is cut under them (E20). */
+export function cutCrossings(a: Point, b: Point, footprints: readonly (readonly Point[])[]): number[] {
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  return footprints.flatMap((ring, index) => (ring.length >= 3 && (ring.some((p, i) => crosses(a, b, p, ring[(i + 1) % ring.length])) || pointInRing(ring as Point[], mid)) ? [index] : []));
+}
 /** Two boundary points make two closed surfaces; never an invalid pair of open outlines. */
 export function splitContour(shape: Shape, first: number, second: number): [Shape, Shape] {
   const ring = shape.outer,

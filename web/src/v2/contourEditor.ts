@@ -5,7 +5,9 @@ import { registerMessages, translate, onLanguageChange } from './i18n';
 import { pickRadius } from './pickRadius';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
 import { editableContours, contourAt, type ContourEdit, type ContourKind, type ContourState, type ContourTarget } from './contourEdits';
-import { contourRings, contourPointAt, nearestContour, insertContourPoint, translateContour, removeContourSelection, splitContour, contourProblem, type ContourSelection } from './contourGeometry';
+import { contourRings, contourPointAt, nearestContour, insertContourPoint, translateContour, removeContourSelection, splitContour, contourProblem, cutCrossings, type ContourSelection } from './contourGeometry';
+import { townUrban } from './edits';
+import { shapeProblems } from './subdivisionGroup';
 
 const copy = (en: string, fr: string) => {
   registerMessages({ [en]: { en, fr } });
@@ -27,7 +29,10 @@ const T = {
   applied: copy('Outline applied.', 'Contour appliqué.'),
   removed: copy('Area removed.', 'Zone supprimée.'),
   split: copy('Area split into two closed surfaces.', 'Zone scindée en deux surfaces fermées.'),
+  splitCrossed: copy('Area split into two closed surfaces. {n} building(s) crossed by the cut were rebuilt.', 'Zone scindée en deux surfaces fermées. {n} bâtiment(s) traversé(s) par la coupe ont été reconstruits.'),
   cut: copy('Split area from this point', 'Scinder la zone depuis ce point'),
+  tooSmall: copy('The area is too small.', 'La zone est trop petite.'),
+  invalid: copy('Invalid outline.', 'Contour invalide.'),
   remove: copy('Delete selection', 'Supprimer la sélection'),
   cutHint: copy('Choose a second point on the outer boundary to split the area. Esc cancels the cut.', 'Choisissez un second point sur le bord extérieur pour scinder la zone. Échap annule la coupe.'),
   // Phones and tablets have no keyboard: the touch hints name the on-screen controls instead.
@@ -276,8 +281,9 @@ export function mountContourEditor(host: ContourEditorHost) {
   async function apply(edit: ContourEdit, afterSelection: ContourSelection, messageText: string) {
     const before = historyState();
     if (!before || working || host.busy()) return;
-    if (edit.shape) {
-      const problem = contourProblem(edit.shape);
+    // Every new outline (a reshaped area or each piece of a cut) is checked before any run: nothing is written otherwise.
+    for (const shape of edit.shape ? [edit.shape] : (edit.parts ?? [])) {
+      const problem = contourProblem(shape) ?? shapeProblems(shape, { minArea: 1 })[0];
       if (problem) {
         error(problem);
         draft = undefined;
@@ -368,7 +374,11 @@ export function mountContourEditor(host: ContourEditorHost) {
         first = inserted.shape.outer.findIndex(q => Math.hypot(q.x - cutStart!.x, q.y - cutStart!.y) < 1e-5);
       if (inserted.selection.kind !== 'point' || inserted.selection.ring !== 0) throw new Error(T.cutHint);
       const parts = splitContour(inserted.shape, first, inserted.selection.index);
-      void apply({ target, parts }, { kind: 'line' }, T.split);
+      // Buildings standing across the cut lose their lot: say how many before they are rebuilt.
+      const world = host.capture()?.world,
+        footprints = (world && townUrban(world, target.town)?.buildings.map(b => b.poly as unknown as Point[])) ?? [],
+        crossed = cutCrossings(cutStart, inserted.shape.outer[inserted.selection.index], footprints).length;
+      void apply({ target, parts }, { kind: 'line' }, crossed ? translate(T.splitCrossed).replace('{n}', String(crossed)) : T.split);
     } catch (e) {
       error(e);
     }

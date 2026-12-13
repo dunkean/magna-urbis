@@ -310,12 +310,64 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
     }
   applyLabelEdits(world, settings.naming?.labels);
   applyRpgPins(world, settings.naming);
+  retainUnchangedProducts(world, source);
   retainProductIdentity(world.terrain, source.terrain);
   retainProductIdentity(world.terrain.rivers, source.terrain.rivers);
   retainProductIdentity(world.landuse, source.landuse);
   retainProductIdentity(world.roads, source.roads);
   retainProductIdentity(world.settlements, source.settlements);
   return world;
+}
+
+// The names stage writes on shallow copies of the products. When a copy ends up with the very same field values as
+// its source (an ordinary rename or label edit), the source object is kept, so the snapshot keeps its geometry
+// identity and the names overlay can be replaced alone. A copy that really differs (a river or street renamed in its
+// own metadata, another naming profile) stays a new object and the caller redraws the map.
+type Collapse = (copy: unknown, source: unknown) => unknown;
+type Fields = Record<string, Collapse>;
+
+function sameFields(a: object, b: object): boolean {
+  const ra = a as Record<string, unknown>,
+    rb = b as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(ra), ...Object.keys(rb)])) if (!Object.is(ra[key], rb[key])) return false;
+  return true;
+}
+const isObject = (value: unknown): value is object => !!value && typeof value === 'object';
+const flat: Collapse = (copy, source) => (copy !== source && isObject(copy) && isObject(source) && !Array.isArray(copy) && sameFields(copy, source) ? source : copy);
+const listOf =
+  (item: Collapse): Collapse =>
+  (copy, source) => {
+    if (copy === source || !Array.isArray(copy) || !Array.isArray(source) || copy.length !== source.length) return copy;
+    const out = copy.map((value, i) => item(value, source[i]));
+    return out.every((value, i) => value === source[i]) ? source : out;
+  };
+const recordOf =
+  (fields: Fields): Collapse =>
+  (copy, source) => {
+    if (copy === source || !isObject(copy) || !isObject(source) || Array.isArray(copy)) return copy;
+    const next: Record<string, unknown> = { ...(copy as Record<string, unknown>) };
+    let restored = false;
+    for (const [key, collapse] of Object.entries(fields)) {
+      if (!(key in next)) continue;
+      const value = collapse(next[key], (source as Record<string, unknown>)[key]);
+      if (value === next[key]) continue;
+      next[key] = value;
+      restored = true;
+    }
+    if (sameFields(next, source)) return source;
+    return restored ? next : copy;
+  };
+const urbanNames = recordOf({ streets: listOf(flat), quarters: listOf(flat), sites: listOf(flat), macro: recordOf({ nuclei: listOf(flat) }) });
+const placeNames = recordOf({ urban: urbanNames, options: flat });
+
+/** Restores the source objects that the names stage copied without changing them (see above). */
+export function retainUnchangedProducts(world: World, source: World): void {
+  world.options = flat(world.options, source.options) as World['options'];
+  world.terrain = recordOf({ rivers: listOf(flat) })(world.terrain, source.terrain) as World['terrain'];
+  world.roads = listOf(flat)(world.roads, source.roads) as World['roads'];
+  world.landuse = recordOf({ areas: listOf(flat), farmsteads: listOf(flat) })(world.landuse, source.landuse) as World['landuse'];
+  world.urban = urbanNames(world.urban, source.urban) as World['urban'];
+  world.settlements = listOf(placeNames)(world.settlements, source.settlements) as World['settlements'];
 }
 
 /** A view of the retained names: never regenerate proper names when switching the UI. */

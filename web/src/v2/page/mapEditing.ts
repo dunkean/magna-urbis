@@ -25,6 +25,7 @@ import type { RustTownSnapshot } from '../rustUrban';
 import { atTopView } from './editingToolbar';
 import { restoreTerrainPreviewBase } from './view3d';
 import { renameMap } from '../mapNaming';
+import { withNamesOf } from '../namesOnlyWorld';
 import { $ } from './dom';
 import { mountSettlementAdd } from './settlementAdd';
 import { editNetworkEntity } from './entitySheet';
@@ -54,11 +55,17 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
           actions.syncNameOrigins();
           return;
         }
-        const previous = state.pristine ?? state.world;
+        const previous = state.pristine ?? state.world,
+          shown = state.world;
         state.pristine = renameMap(previous, state.settings, getLanguage());
         state.client.updateRetainedNames(previous, state.pristine);
-        state.world = applyBuildingEdits(state.pristine, state.mods).world;
-        await state.client.show(state.world, true);
+        // A names-only edit keeps the geometry on screen and replaces the names overlay alone (top and tilted views,
+        // no terrain, town or cartography pass). Anything more falls back to the whole snapshot and show().
+        const sameBase = !state.previewBase && shown.terrain === previous.terrain && shown.roads === previous.roads && shown.landuse === previous.landuse;
+        const renamed = sameBase ? withNamesOf(shown, previous, state.pristine) : undefined;
+        state.world = renamed ?? applyBuildingEdits(state.pristine, state.mods).world;
+        if (renamed) await state.client.showNames(state.world);
+        else await state.client.show(state.world, true);
         if (revision === state.namingRevision) {
           actions.updateWorld(true);
           actions.syncNameOrigins();
@@ -197,14 +204,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     onNames: () => {
       void actions.redrawNames();
     },
-    onPlace: key => {
-      state.selectedTown = key;
-      state.selectedCities.clear();
-      state.selectedCities.add(key);
-      state.cityScope = 'selection';
-      actions.syncCitySelection();
-      document.querySelectorAll<HTMLButtonElement>('[data-town]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.town === key)));
-    },
+    // No onPlace: picking a name never changes what the next run generates (selected town and cities, city scope).
     // A name's editor opens in its section of the Edit tab: City content for places and city objects, Paths for roads
     // and rivers.
     editPlace: key => actions.showInspector(key, true),

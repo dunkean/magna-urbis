@@ -367,6 +367,25 @@ export class StudioClient {
     this.world = null;
     ++this.showRequest;
   }
+  /** `world` is the map on screen with only its names changed (a rename, a moved, hidden or styled label): the names
+   * overlay is replaced alone, in the top view and the tilted one, without show(). Falls back to show() whenever the
+   * map shown is not that map (another one, a show or export in flight, no renderer yet). */
+  async showNames(world: World): Promise<void> {
+    const current = this.world,
+      a = current?.settlements,
+      b = world.settlements,
+      samePlaces = a === b || (!!a && !!b && a.length === b.length && a.every((p, i) => p.key === b[i].key && p.urban === b[i].urban && p.center.x === b[i].center.x && p.center.y === b[i].center.y)),
+      sameMap = !!current && samePlaces && current.terrain === world.terrain && current.roads === world.roads && current.urban === world.urban && current.landuse === world.landuse && current.site === world.site && current.options === world.options && current.seed === world.seed && current.mapSize === world.mapSize;
+    if (sameMap && this.map && this.mapActive && !this.mapSetting && !this.exporting && !this.mapPreparing) {
+      const presented = this.presentWorld(world);
+      if (this.map.updateNames(presented)) {
+        this.world = world;
+        this.mapMiniRevision = -1;
+        return;
+      }
+    }
+    await this.show(world, true);
+  }
   async show(world: World, keepView = false, requested?: RenderReadiness): Promise<void> {
     if (this.exporting) await this.exporting.catch(() => {});
     const nextRequest = requested ?? new RenderReadiness('2d');

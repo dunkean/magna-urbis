@@ -108,6 +108,22 @@ export function createCartography(c: CartographyContext, style: MapStyle | Palet
     drawText: names.drawText,
     placeText: names.placeText,
     update,
+    updateNames(nextSource: World): boolean {
+      if (nextSource.mapSize !== c.S || nextSource.seed !== c.sourceWorld.seed) return false;
+      // Built before anything commits: a failure leaves the shown names as they were.
+      const nextNames = cavernDisplayWorld({ ...c.sourceWorld, options: nextSource.options, names: nextSource.names }).names;
+      const nextWorld = { ...c.world, names: nextNames };
+      const nextLabels = names.namesOf(nextWorld);
+      c.sourceWorld = { ...c.sourceWorld, names: nextSource.names };
+      c.world = nextWorld;
+      // New label objects: the next placement (rest frame or tilted placement) lays them out anew and the live text
+      // layer uploads its instances again. Tiles, layers and the scene stay.
+      names.setNames(nextLabels);
+      c.overlays.labels = nextWorld.options.labels !== false;
+      // The cartouche carries the map title (names.town).
+      c.infoPanel = null;
+      return true;
+    },
     setLook(look) {
       const previous = c.pal,
         vegetation = deps.vegetation,

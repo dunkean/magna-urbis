@@ -17,15 +17,18 @@ import type { LotShape } from '../parcelMerge';
 import type { V2Settings } from '../contracts';
 import { blockEditKey } from '../../../../rust/bridge/urbanBlockEdits';
 import { quarterEditKey } from '../../../../rust/bridge/urbanQuarterEdits';
-import { editableContours } from '../contourEdits';
+import { editableContours, settingsForContourEdit } from '../contourEdits';
 import { pointInRing } from '../../gen/geo/poly';
 import { townUrban } from '../edits';
 import { featureDisplayName } from '../mapPresentation';
 import { entityNameEntry } from '../entityFacts';
 import { mountUrbanControls } from '../urbanControls';
-import { mountSubdivisionActions } from '../localUrbanEditor';
+import { mountSubdivisionActions, mountDeletedSubdivisions, mountGroupEditor, pickMapRegion } from '../localUrbanEditor';
+import { affectedFootprint, applyGroupPatch, areasInRegion, deleteAreas, deletedAreas, groupEligibility, groupExclusion, groupValues, NUMERIC_FIELDS, parseGroupInput, pendingFields, restoreArea, ringCentroid, type GroupPatch } from '../subdivisionGroup';
+import { screenToWorld } from '../../render/view';
 import { extendSelection, mergeSubdivisions, planMerge, rerollSubdivisionBuildings, resetSubdivisionChildren, runSettingsTransaction, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
 import { $, esc } from './dom';
+import { mountCultureScopeActions } from '../cultureScopeActions';
 
 registerMessages({
   '{n} areas selected': { en: '{n} areas selected', fr: '{n} zones sélectionnées' },
@@ -62,6 +65,26 @@ registerMessages({
     fr: 'Cliquez ensuite des zones du même niveau sur la carte (ou Maj+clic) pour les fusionner.',
   },
   'Pick an area of the same town and level.': { en: 'Pick an area of the same town and level.', fr: 'Choisissez une zone de la même ville et du même niveau.' },
+  Rectangle: { en: 'Rectangle', fr: 'Rectangle' },
+  Lasso: { en: 'Lasso', fr: 'Lasso' },
+  'Select areas of this level in a rectangle': { en: 'Select areas of this level in a rectangle', fr: 'Sélectionner les zones de ce niveau dans un rectangle' },
+  'Select areas of this level with a lasso': { en: 'Select areas of this level with a lasso', fr: 'Sélectionner les zones de ce niveau au lasso' },
+  'Drag on the map to draw the region. Esc cancels.': { en: 'Drag on the map to draw the region. Esc cancels.', fr: 'Glissez sur la carte pour tracer la région. Échap annule.' },
+  'No area of this level in the region.': { en: 'No area of this level in the region.', fr: 'Aucune zone de ce niveau dans la région.' },
+  'Affected: {a} area(s), {m} m², {l} lot(s), {b} building(s).': { en: 'Affected: {a} area(s), {m} m², {l} lot(s), {b} building(s).', fr: 'Concerné : {a} zone(s), {m} m², {l} lot(s), {b} bâtiment(s).' },
+  'Pending: {f}. Regenerate to apply them, or discard them.': { en: 'Pending: {f}. Regenerate to apply them, or discard them.', fr: 'En attente : {f}. Régénérez pour les appliquer, ou abandonnez-les.' },
+  'Discard pending': { en: 'Discard pending', fr: 'Abandonner les changements' },
+  'Pending changes discarded.': { en: 'Pending changes discarded.', fr: 'Changements en attente abandonnés.' },
+  'Delete area': { en: 'Delete area', fr: 'Supprimer la zone' },
+  'Delete {n}': { en: 'Delete {n}', fr: 'Supprimer {n}' },
+  'New houses ({n})': { en: 'New houses ({n})', fr: 'Nouvelles maisons ({n})' },
+  'New houses on the same plan; streets, blocks and lots stay.': { en: 'New houses on the same plan; streets, blocks and lots stay.', fr: 'Nouvelles maisons sur le même plan ; rues, îlots et lots restent.' },
+  'Deleted areas can be restored from this inspector.': { en: 'Deleted areas can be restored from this inspector.', fr: 'Les zones supprimées peuvent être restaurées depuis cet inspecteur.' },
+  'Deleted area: restore it first.': { en: 'Deleted area: restore it first.', fr: 'Zone supprimée : restaurez-la d’abord.' },
+  'A part of a split area keeps the settings of its source.': { en: 'A part of a split area keeps the settings of its source.', fr: 'Une partie de zone découpée garde les réglages de sa source.' },
+  'Outside the type filter.': { en: 'Outside the type filter.', fr: 'Hors du filtre de type.' },
+  'Nothing to apply: no eligible area or no changed value.': { en: 'Nothing to apply: no eligible area or no changed value.', fr: 'Rien à appliquer : aucune zone éligible ou aucune valeur changée.' },
+  'Updated {n} areas; their other properties are unchanged.': { en: 'Updated {n} areas; their other properties are unchanged.', fr: '{n} zones modifiées ; leurs autres propriétés sont inchangées.' },
 });
 
 export function createSubdivisionInspector(state: PageState, actions: PageActions) {
@@ -141,6 +164,264 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('#selection-add'))) button.setAttribute('aria-pressed', String(picking));
   }
   const ringsOf = (shape: LotShape) => [shape.outer, ...(shape.holes ?? [])];
+  /** Every editable area of one level of a town, in layer order (deterministic), with its edit id. */
+  function areasOfLevel(key: string, kind: 'quarter' | 'block' | 'parcel'): SelectedArea[] {
+    const urban = state.world && townUrban(state.world, key),
+      native = state.world && nativeCityRecords(state.world)?.[key],
+      layout = native?.layouts[0],
+      savedBlocks = state.settings.urban?.local?.[key]?.parcels?.overrides?.blocks;
+    if (!urban) return [];
+    const at = (shape: LotShape) => ringCentroid(shape.outer);
+    const out: SelectedArea[] = [];
+    if (kind === 'quarter')
+      urban.quarters.forEach((q, index) => {
+        const shape = q.poly as unknown as LotShape;
+        if (q.nativeId && shape.outer?.length) out.push({ id: q.nativeId, index, shape, parent: 0, point: at(shape) });
+      });
+    else if (kind === 'block')
+      urban.blocks.forEach((ring, index) => {
+        const block = layout?.blocks[index],
+          id = layout ? blockEditKey(layout, index, savedBlocks) : undefined;
+        if (!id || block?.kind === 'deleted') return;
+        const shape = block?.shape ?? { outer: ring, holes: [] };
+        out.push({ id, index, shape, parent: block?.quarter ?? -1, point: at(shape) });
+      });
+    else
+      urban.parcels.forEach((parcel, index) => {
+        if (!parcel.nativeId) return;
+        const shape = native?.partitions?.[0]?.parcels[index]?.shape ?? { outer: parcel.poly, holes: [] };
+        out.push({ id: parcel.nativeId, index, shape, parent: parcel.block, point: at(shape) });
+      });
+    return out;
+  }
+  /** The type of an area for the group filter: its own role, else the engine's (lots), else "inherited". */
+  function typeOf(key: string, kind: 'quarter' | 'block' | 'parcel', id: string): string {
+    const own = (kind === 'quarter' ? state.settings.urban?.local?.[key]?.layout?.overrides?.quarters : kind === 'block' ? state.settings.urban?.local?.[key]?.parcels?.overrides?.blocks : state.settings.urban?.local?.[key]?.parcels?.overrides?.parcels)?.[id] as { role?: string } | undefined;
+    if (own?.role) return own.role;
+    if (kind === 'parcel') {
+      const native = state.world && nativeCityRecords(state.world)?.[key];
+      const role = native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === id)?.role;
+      if (role) return role;
+    }
+    return 'inherited';
+  }
+  /** "Affected: …" under an edit: the ground of the areas, the lots and the buildings an apply rebuilds. */
+  function footprintText(shapes: LotShape[], children: { parcels: readonly string[]; requests: readonly string[] }): string {
+    const f = affectedFootprint(shapes, children.parcels.length, children.requests.length);
+    return translate('Affected: {a} area(s), {m} m², {l} lot(s), {b} building(s).').replace('{a}', String(f.areas)).replace('{m}', String(Math.round(f.area))).replace('{l}', String(f.lots)).replace('{b}', String(f.buildings));
+  }
+  /** Rectangle or lasso: the areas of the level inside the region join the selection after the ones already picked
+   * (the kept area stays first); the merge, group edit and delete then act on them. */
+  async function pickRegion(key: string, kind: 'quarter' | 'block' | 'parcel', mode: 'rectangle' | 'lasso'): Promise<void> {
+    if (state.busy) {
+      actions.toast('Wait for the current generation to finish.', true);
+      return;
+    }
+    const map = $('#map'),
+      world = state.world;
+    setPicking(false);
+    actions.toast('Drag on the map to draw the region. Esc cancels.');
+    const ring = await pickMapRegion(
+      map,
+      (x, y) => {
+        const r = map.getBoundingClientRect(),
+          [wx, wy] = screenToWorld(state.client.viewer.getView(), r.width, r.height, x - r.left, y - r.top);
+        return { x: wx, y: wy };
+      },
+      mode,
+    );
+    // A run or another map since the region started: its areas no longer hold.
+    if (!ring || state.world !== world) return;
+    const found = areasInRegion(areasOfLevel(key, kind), ring);
+    if (!found.length) {
+      actions.toast('No area of this level in the region.', true);
+      return;
+    }
+    const base = selection?.key === key && selection.kind === kind && selectionWorld === world ? selection.items : [];
+    const items = [...base, ...found.filter(a => !base.some(b => b.id === a.id))];
+    selection = { key, kind, items };
+    selectionWorld = world;
+    if (items.length > 1) showSelection(selection);
+    else inspectSubdivision(kind, items[0].point, key, items[0].id);
+  }
+  /** Rectangle and Lasso buttons for a level. */
+  function regionButtons(host: HTMLElement, key: string, kind: 'quarter' | 'block' | 'parcel'): void {
+    for (const [mode, text, title] of [
+      ['rectangle', 'Rectangle', 'Select areas of this level in a rectangle'],
+      ['lasso', 'Lasso', 'Select areas of this level with a lasso'],
+    ] as const) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'quiet small';
+      b.dataset.regionSelect = mode;
+      setText(b, text);
+      b.title = translate(title);
+      b.onclick = () => void pickRegion(key, kind, mode);
+      host.append(b);
+    }
+  }
+  /** The tools of a multi-selection beyond the merge: affected footprint, New houses for all, Delete, the group form
+   * with mixed values and a type filter, rectangle and lasso. Each apply edits a copy committed by one local run. */
+  function appendGroupTools(current: AreaSelection): void {
+    const root = document.querySelector<HTMLElement>('#building-inspector .area-selection');
+    if (!root) return;
+    const ids = current.items.map(item => item.id);
+    const all = childrenOf(current.key, current.kind, current.items.map(item => item.index));
+    const info = document.createElement('p');
+    info.className = 'hint';
+    info.dataset.affectedFootprint = '';
+    info.textContent = footprintText(
+      current.items.map(item => item.shape),
+      all,
+    );
+    const tools = document.createElement('div');
+    tools.className = 'v2-edit-actions';
+    tools.id = 'selection-group-actions';
+    const houses = document.createElement('button');
+    houses.type = 'button';
+    houses.className = 'small subdivision-reroll-houses';
+    houses.textContent = translate('New houses ({n})').replace('{n}', String(all.requests.length));
+    houses.title = translate('New houses on the same plan; streets, blocks and lots stay.');
+    houses.disabled = !all.requests.length;
+    houses.onclick = () => {
+      if (state.busy) return actions.toast('Wait for the current generation to finish.', true);
+      const next = structuredClone(state.settings);
+      rerollSubdivisionBuildings(next, current.key, all);
+      runEdit(current.key, next);
+    };
+    const deletable = ids.filter(id => !groupExclusion(state.settings, current.key, current.kind, id));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'quiet small';
+    remove.dataset.selectionDelete = '';
+    remove.textContent = translate('Delete {n}').replace('{n}', String(deletable.length));
+    remove.title = translate('Deleted areas can be restored from this inspector.');
+    remove.disabled = !deletable.length;
+    remove.onclick = () => {
+      if (state.busy) return actions.toast('Wait for the current generation to finish.', true);
+      const next = structuredClone(state.settings);
+      if (!deleteAreas(next, current.key, current.kind, deletable).length) return;
+      resetSubdivisionChildren(next, current.key, current.kind, all);
+      runEdit(current.key, next);
+    };
+    tools.append(houses, remove);
+    regionButtons(tools, current.key, current.kind);
+    root.append(info, tools);
+    const types = [...new Set(ids.map(id => typeOf(current.key, current.kind, id)))].sort();
+    const filterOf = (value: string) => (value ? (id: string) => typeOf(current.key, current.kind, id) === value : undefined);
+    const patchOf = (pending: Record<string, string>): GroupPatch => {
+      const patch: GroupPatch = {};
+      for (const [field, raw] of Object.entries(pending)) {
+        const value = parseGroupInput(field, raw);
+        if (value !== undefined) patch[field] = value;
+      }
+      return patch;
+    };
+    mountGroupEditor(root, {
+      french: getLanguage() === 'fr',
+      fields: groupValues(state.settings, current.key, current.kind, ids).map(v => ({ ...v, numeric: NUMERIC_FIELDS.has(v.field) })),
+      filters: types.map(t => ({ value: t, label: t })),
+      describe: (filter, pending) => {
+        const e = groupEligibility(state.settings, current.key, current.kind, ids, filterOf(filter));
+        let fields: string[] = [];
+        try {
+          fields = Object.keys(patchOf(pending));
+        } catch {}
+        return { eligible: e.eligible.length, excluded: e.excluded.map(x => ({ id: x.id, reason: translate(x.reason) })), pending: fields };
+      },
+      apply: (filter, pending) => {
+        if (state.busy) return actions.toast('Wait for the current generation to finish.', true);
+        try {
+          const next = structuredClone(state.settings);
+          const written = applyGroupPatch(next, current.key, current.kind, ids, patchOf(pending), filterOf(filter));
+          if (!written.length) return actions.toast('Nothing to apply: no eligible area or no changed value.', true);
+          setPicking(false);
+          void runLocal(current.key, next).then(ok => ok && actions.toast(translate('Updated {n} areas; their other properties are unchanged.').replace('{n}', String(written.length))));
+        } catch (e) {
+          actions.toast(String(e), true);
+        }
+      },
+    });
+  }
+  /** The tools of one open area beyond regenerate: affected footprint, pending fields of its Edit tab (with Discard,
+   * so no hidden draft rides along with the next run), Delete, restore of the deleted areas of its level, and
+   * rectangle / lasso to start a group from it. */
+  function appendAreaTools(key: string, kind: 'quarter' | 'block' | 'parcel', id: string, shape: LotShape, children: ReturnType<typeof childrenOf>, read: () => Record<string, unknown> | undefined): { changed(): void } {
+    const opened = structuredClone(read());
+    const root = $('#building-inspector');
+    const info = document.createElement('p');
+    info.className = 'hint';
+    info.dataset.affectedFootprint = '';
+    info.textContent = footprintText([shape], children);
+    const pending = document.createElement('p');
+    pending.className = 'hint warning';
+    pending.dataset.pendingFields = '';
+    pending.hidden = true;
+    const discard = document.createElement('button');
+    discard.type = 'button';
+    discard.className = 'quiet small';
+    discard.dataset.discardPending = '';
+    setText(discard, 'Discard pending');
+    discard.hidden = true;
+    const changed = () => {
+      const fields = pendingFields(opened, read());
+      pending.hidden = discard.hidden = !fields.length;
+      pending.textContent = fields.length ? translate('Pending: {f}. Regenerate to apply them, or discard them.').replace('{f}', fields.join(', ')) : '';
+    };
+    discard.onclick = () => {
+      // Only this area's entry goes back to what it was when the inspector opened; the rest of the project stays.
+      const next = structuredClone(state.settings);
+      next.urban ??= { backend: state.settings.runtime?.backend ?? 'rust' };
+      const local = ((next.urban.local ??= {})[key] ??= {});
+      const entries = (kind === 'quarter' ? (((local.layout ??= {}).overrides ??= {}).quarters ??= {}) : kind === 'block' ? (((local.parcels ??= {}).overrides ??= {}).blocks ??= {}) : (((local.parcels ??= {}).overrides ??= {}).parcels ??= {})) as Record<string, unknown>;
+      if (opened) entries[id] = structuredClone(opened);
+      else delete entries[id];
+      state.settings = next;
+      actions.touchRecipe();
+      state.inspectorForms.forEach(form => form.sync());
+      changed();
+      actions.toast('Pending changes discarded.');
+    };
+    const tools = document.createElement('div');
+    tools.className = 'v2-edit-actions';
+    tools.id = 'subdivision-area-tools';
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'quiet small';
+    remove.dataset.subdivisionDelete = '';
+    setText(remove, 'Delete area');
+    remove.title = translate('Deleted areas can be restored from this inspector.');
+    const excluded = groupExclusion(state.settings, key, kind, id);
+    remove.disabled = !!excluded && !id.includes('/');
+    remove.onclick = () => {
+      if (state.busy) return actions.toast('Wait for the current generation to finish.', true);
+      // A split piece goes through the outline edit, which deletes the piece and keeps its siblings.
+      const chosen = id.includes('/') && kind !== 'parcel' && state.world ? editableContours(state.world, kind, state.settings).find(t => t.town === key && t.id === id) : undefined;
+      let next: V2Settings;
+      if (chosen) next = settingsForContourEdit(state.settings, { target: chosen });
+      else {
+        next = structuredClone(state.settings);
+        if (!deleteAreas(next, key, kind, [id]).length) return;
+      }
+      resetSubdivisionChildren(next, key, kind, children);
+      runEdit(key, next);
+    };
+    tools.append(remove, discard);
+    regionButtons(tools, key, kind);
+    root.append(info, pending, tools);
+    mountDeletedSubdivisions(
+      root,
+      getLanguage() === 'fr',
+      deletedAreas(state.settings, key).filter(entry => entry.kind === kind),
+      (k, deletedId, part) => {
+        if (state.busy) return actions.toast('Wait for the current generation to finish.', true);
+        const next = structuredClone(state.settings);
+        if (restoreArea(next, key, { kind: k, id: deletedId, part })) runEdit(key, next);
+      },
+    );
+    changed();
+    return { changed };
+  }
   /** Confirms the staged merge: the settings change only now, on a copy committed by the run (rolled back if it fails). */
   async function confirmMerge(current: AreaSelection, children: ReturnType<typeof childrenOf>): Promise<void> {
     if (state.busy) {
@@ -226,6 +507,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       inspectSubdivision(current.kind, first.point, current.key, first.id);
     };
     $('#selection-merge').onclick = () => void confirmMerge(current, children);
+    appendGroupTools(current);
     setPicking(picking);
     $('#building-inspector').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
@@ -416,6 +698,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         }
       };
       const controls = $('#subdivision-controls');
+      let areaTools: { changed(): void } | undefined;
       const allocation = kind === 'parcel' ? native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === nativeId) : undefined;
       mountMergeActions(kind);
       const quarter = layout?.quarters[quarterIndex];
@@ -446,14 +729,19 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
           () => {
             actions.touchRecipe();
             setText($('#selection-status'), 'Changes pending. Regenerate to apply them to this area and its descendants.');
+            areaTools?.changed();
           },
           { kind, key: settlement.key, id: nativeId, quarter: quarterId, block: blockId, defaults },
           { hideReset: true },
         ),
       );
+      state.inspectorForms.push(
+        mountCultureScopeActions(controls, state, actions, { kind, key: settlement.key, id: nativeId, quarter: quarterId, block: blockId }, { children: target => (target.kind === kind ? childrenOf(settlement.key, kind, [item.index]) : undefined), culture: () => defaults.culture as string | undefined }),
+      );
       // A requested garrison fort the engine could not place says why, where it was asked.
       const garrison = kind === 'quarter' && native ? garrisonWarning([...native.layouts.flatMap(layout => layout.warnings ?? []), ...(native.warnings ?? [])], item.index) : undefined;
       if (garrison) insertHTML(controls, 'beforebegin', `<p class="warning" role="status">${esc(translate(garrison))}</p>`);
+      areaTools = appendAreaTools(settlement.key, kind, nativeId, item.shape, children, () => get() as Record<string, unknown> | undefined);
       organizeInspector($('#building-inspector'));
       actions.appendLocalFacts($('#building-inspector'), settlement.key, { kind, index: item.index });
       insertHTML($('#building-inspector'), 'afterbegin', '<button id="back-to-city" class="quiet small">← ' + translate('Back to city') + '</button>');

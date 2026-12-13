@@ -173,7 +173,7 @@ async function prepareGesture(page, gesture, target) {
   await page.evaluate(({ point, scale }) => window.__v2Test.setView({ cx: point.x, cy: point.y, scale }), { point: target.point, scale });
   await page.evaluate(timeout => window.__v2Test.settled({ timeout }), timeout);
   const level = ['house', 'roof'].includes(gesture) ? 'house' : gesture === 'merge' ? 'parcel' : gesture;
-  const picker = page.locator('#edit-city-level:visible, #inspect-target:visible').first();
+  const picker = page.locator('#inspect-target');
   if (!(await picker.isVisible())) await page.locator('[data-editor-open=city]').click();
   await picker.selectOption(level);
   await clickMap(page, target.point);

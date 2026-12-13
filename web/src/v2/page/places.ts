@@ -15,7 +15,7 @@ import { SETTLEMENT_VARIANTS, type SettlementVariant } from '../../../../rust/br
 import { urbanChoiceNames } from '../urbanControlSchema';
 import { cityReachedPopulation, populationText, populationShortfallText } from '../../render/cityPopulation';
 import { emptyTownWarningKeys, isNeighbourWarning, nameNeighbourWarning } from '../townNeighbours';
-import { townUrban } from '../edits';
+import { buildingAt, townUrban } from '../edits';
 import { TownFirstDisplay } from '../townFirstDisplay';
 import type { StageFamily } from '../stageRegistry';
 import { $, esc } from './dom';
@@ -157,6 +157,39 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     state.inspectorForms = [];
   }
 
+  /** The open selection, found again on the new world (a run, an undo, a rename): same town, same level, same place,
+   * without changing the tab or the tool. False when it no longer exists: the caller closes the inspector. */
+  function reopenSelection(): boolean {
+    const world = state.world,
+      inspector = $('#inspector'),
+      key = state.selectedTown,
+      scope = inspector.dataset.scope;
+    if (inspector.hidden || !world || !key || !world.settlements?.some(place => place.key === key)) return false;
+    const area = state.selectedSubdivision,
+      house = state.selectedBuilding;
+    state.restoringSelection = true;
+    try {
+      if (scope === 'settlement') {
+        actions.showInspector(key);
+        return true;
+      }
+      if (area && area.key === key && scope === area.kind) return actions.inspectSubdivision(area.kind, area.point, key);
+      if (house && house.settlement === key && scope === 'house') {
+        const ring = house.building.poly,
+          hit = buildingAt(world, { x: ring.reduce((sum, p) => sum + p.x, 0) / ring.length, y: ring.reduce((sum, p) => sum + p.y, 0) / ring.length });
+        if (hit?.settlement !== key) return false;
+        actions.showBuilding(hit);
+        return true;
+      }
+      return false;
+    } catch (error) {
+      actions.reportAppearanceError(error);
+      return false;
+    } finally {
+      state.restoringSelection = false;
+    }
+  }
+
   /** `keepInspector`: a background place arrived; the user's open inspector stays as it is. */
   function updateWorld(keepInspector = false): void {
     const world = state.world;
@@ -183,7 +216,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
             .sort((a, b) => classRank(b.cls) - classRank(a.cls) || b.population - a.population)
             .map(
               (s, index, list) =>
-                `${index === 0 || list[index - 1].cls !== s.cls ? `<h3 class="settlement-group">${esc(translate(s.cls))}</h3>` : ''}<div class="settlement-choice"><input type="radio" name="city-target" data-city-select="${esc(s.key)}" aria-label="${esc(translate('Select {name} for generation').replace('{name}', s.name ?? s.key))}" ${state.selectedCities.has(s.key) ? 'checked' : ''}><button class="settlement-item" data-town="${esc(s.key)}" aria-pressed="${state.selectedTown === s.key}"><span class="settlement-dot ${(s.main ? state.world?.urban : s.urban) ? 'ready' : ''}"></span><span class="grow"><span class="settlement-name"><strong>${nameHTML(s.name, s.main ? 'Main settlement' : s.key)}</strong><span class="view-loading town-render-loading" data-town-render-loading="${esc(s.key)}" role="status" aria-busy="${firstDisplay.pending(state.world, s.key)}" aria-label="Loading textures and view…" title="Loading textures and view…"${firstDisplay.pending(state.world, s.key) ? '' : ' hidden'}></span>${((warning: string) => (warning ? `<span class="settlement-warning" role="img" title="${esc(warning)}" aria-label="${esc(warning)}">⚠</span>` : ''))(actions.placeWarningText(s.key, s.population))}</span><small>${actions.populationMarkup(s.key, s.population)} · <span>${esc(placeTypeLabel(state.world, s.key, s.archetype))}</span></small><small class="settlement-stage">${actions.cityStageLabel(s.key)}</small></span><span class="count-badge">${(s.main ? state.world?.urban : s.urban) ? '↗' : '＋'}</span></button></div>`,
+                `${index === 0 || list[index - 1].cls !== s.cls ? `<h3 class="settlement-group">${esc(translate(s.cls))}</h3>` : ''}<div class="settlement-choice"><input type="checkbox" data-city-select="${esc(s.key)}" aria-label="${esc(translate('Select {name} for generation').replace('{name}', s.name ?? s.key))}" ${state.selectedCities.has(s.key) ? 'checked' : ''}><button class="settlement-item" data-town="${esc(s.key)}" aria-pressed="${state.selectedTown === s.key}"><span class="settlement-dot ${(s.main ? state.world?.urban : s.urban) ? 'ready' : ''}"></span><span class="grow"><span class="settlement-name"><strong>${nameHTML(s.name, s.main ? 'Main settlement' : s.key)}</strong><span class="view-loading town-render-loading" data-town-render-loading="${esc(s.key)}" role="status" aria-busy="${firstDisplay.pending(state.world, s.key)}" aria-label="Loading textures and view…" title="Loading textures and view…"${firstDisplay.pending(state.world, s.key) ? '' : ' hidden'}></span>${((warning: string) => (warning ? `<span class="settlement-warning" role="img" title="${esc(warning)}" aria-label="${esc(warning)}">⚠</span>` : ''))(actions.placeWarningText(s.key, s.population))}</span><small>${actions.populationMarkup(s.key, s.population)} · <span>${esc(placeTypeLabel(state.world, s.key, s.archetype))}</span></small><small class="settlement-stage">${actions.cityStageLabel(s.key)}</small></span><span class="count-badge">${(s.main ? state.world?.urban : s.urban) ? '↗' : '＋'}</span></button></div>`,
             )
             .join('')
         : '<p class="hint">Create settlement sites to select a place.</p>',
@@ -236,28 +269,24 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     );
     document.querySelectorAll<HTMLButtonElement>('[data-town]').forEach(
       b =>
-        (b.onclick = () => {
-          state.selectedCities.clear();
-          state.selectedCities.add(b.dataset.town!);
-          state.cityScope = 'selection';
-          actions.syncCitySelection();
-          actions.showInspector(b.dataset.town!, true);
-        }),
+        // The name opens the place in the inspector; the ticked generation scope stays as it is.
+        (b.onclick = () => actions.showInspector(b.dataset.town!, true)),
     );
+    // The boxes are the generation scope only: each one adds or removes its place, the inspector stays on its selection.
     document.querySelectorAll<HTMLInputElement>('[data-city-select]').forEach(
       input =>
         (input.onchange = () => {
           const key = input.dataset.citySelect!;
-          if (!input.checked) return;
-          state.selectedCities.clear();
-          state.selectedCities.add(key);
+          if (state.cityScope === 'all') state.selectedCities.clear();
+          if (input.checked) {
+            state.selectedCities.add(key);
+            state.smallPlaces?.prioritize(key);
+          } else state.selectedCities.delete(key);
           state.cityScope = 'selection';
-          state.smallPlaces?.prioritize(key);
           actions.syncCitySelection();
-          actions.showInspector(key);
         }),
     );
-    if (!keepInspector) {
+    if (!keepInspector && !reopenSelection()) {
       $('#inspector').hidden = true;
       state.selectedBuilding = null;
       state.selectedSubdivision = undefined;
@@ -298,15 +327,10 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
 
 /** The selection buttons and the collapse toggle of the Places panel. */
 export function mountPlaces(state: PageState, actions: PageActions): void {
+  // The generation scope only: the inspected selection stays open.
   $('#cities-select-all').onclick = () => {
     state.selectedCities.clear();
     state.cityScope = 'all';
-    state.selectedTown = '';
-    state.selectedBuilding = null;
-    state.selectedSubdivision = undefined;
-    state.selectionOutline.set();
-    $('#inspector').hidden = true;
-    document.querySelectorAll('[data-town]').forEach(button => button.setAttribute('aria-pressed', 'false'));
     actions.syncCitySelection();
   };
 

@@ -67,6 +67,10 @@
   grid-template-columns: minmax(0, 1fr) clamp(64px, 30%, 116px);
   gap: 6px;
 }
+.building-window[hidden],
+.building-window [hidden] {
+  display: none;
+}
 .building-window-3d {
   position: relative;
   height: 200px;
@@ -77,6 +81,17 @@
 }
 .building-window-views:has(> .building-window-3d[hidden]) {
   grid-template-columns: min(100%, 180px);
+}
+.building-window-views:has(> .building-window-plan[hidden]) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.building-window-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  text-align: center;
 }
 .building-window-3d canvas {
   display: block;
@@ -108,6 +123,12 @@
 .building-window-3d-error {
   margin: 0 0 8px;
   overflow-wrap: anywhere;
+}
+.building-window-3d-error p {
+  margin: 0 0 6px;
+}
+.building-window-detail {
+  margin-top: 8px;
 }
 .building-window .local-facts-grid {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);

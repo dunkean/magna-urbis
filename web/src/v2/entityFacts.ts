@@ -13,6 +13,8 @@ import type { Entity, EntityKind, TownHit } from './entityPick';
 import type { RustRegionSnapshot } from './region';
 import { activitySitesOf } from './activitySites';
 import { townUrban } from './edits';
+import { curtainRing, enclosureOf } from './wallShape';
+import { gateApproaches, gateDitchCrossing } from './wallPassages';
 import { numberLocale, registerMessages, translate } from './i18n';
 import { localFacts } from './localFacts';
 import { featureDisplayName, settlementDisplayName } from './mapPresentation';
@@ -37,6 +39,18 @@ registerMessages(
       'City wall': 'Enceinte',
       'Castle wall': 'Enceinte de château',
       Gate: 'Porte',
+      'Water gate': 'Porte d’eau',
+      'Water passage end': 'Extrémité de passage sur l’eau',
+      Postern: 'Poterne',
+      Tower: 'Tour',
+      Moat: 'Douve',
+      Fort: 'Fort',
+      'Street approaches': 'Rues d’accès',
+      'Both sides': 'Des deux côtés',
+      'Inside only': 'Côté intérieur seulement',
+      'Outside only': 'Côté extérieur seulement',
+      'Ditch crossing': 'Franchissement de la douve',
+      'Ditch crossings': 'Franchissements de la douve',
       River: 'Cours d’eau',
       Lake: 'Lac',
       Sea: 'Mer',
@@ -103,6 +117,9 @@ export interface EntityFactsInput {
 const TYPES: Record<EntityKind, string> = {
   building: 'Building',
   gate: 'Gate',
+  tower: 'Tower',
+  moat: 'Moat',
+  fort: 'Fort',
   wall: 'City wall',
   bridge: 'Bridge',
   harbour: 'Harbour works',
@@ -265,11 +282,40 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       break;
     }
     case 'gate':
+    case 'tower':
+    case 'moat':
+    case 'fort':
     case 'wall': {
       const wall = urban?.walls?.[entity.index];
       if (!wall) break;
-      if (entity.kind === 'wall') {
-        if (wall.role === 'castle') type = translate('Castle wall');
+      const enclosure = entity.town && entity.fortification ? enclosureOf(world, entity.town, entity.fortification.key) : undefined;
+      if (entity.kind === 'gate' && enclosure) {
+        const gate = enclosure.gate_records?.find(g => g.state === 'open' && g.id === entity.fortification?.gateId);
+        if (gate?.kind === 'water') type = translate('Water gate');
+        else if (gate?.kind === 'passage-end') type = translate('Water passage end');
+        else if (gate) {
+          if (gate.kind === 'postern') type = translate('Postern');
+          const access = gateApproaches(native?.layouts[0]?.streets ?? [], curtainRing(enclosure.path), gate.at);
+          add('Street approaches', translate(access.inside && access.outside ? 'Both sides' : access.inside ? 'Inside only' : access.outside ? 'Outside only' : 'None'));
+          const crossing = gateDitchCrossing(enclosure, gate.at);
+          if (crossing) add('Ditch crossing', humanise(crossing.kind));
+        }
+      }
+      if (entity.kind === 'tower') {
+        const tower = enclosure?.towers_detail?.[entity.fortification?.towerIndex ?? -1];
+        if (tower) {
+          add('Height', metres(tower.height_m));
+          add('Area', surface(areaOf(entity.rings)));
+        }
+        break;
+      }
+      if (entity.kind === 'moat') {
+        add('Width', enclosure?.moat?.width_m && metres(enclosure.moat.width_m));
+        add('Ditch crossings', enclosure?.moat?.crossings?.length);
+        break;
+      }
+      if (entity.kind === 'wall' || entity.kind === 'fort') {
+        if (entity.kind === 'wall' && wall.role === 'castle') type = translate('Castle wall');
         add('Length', metres(lengthOf(wall.closed && wall.path.length ? [...wall.path, wall.path[0]] : wall.path)));
         add('Towers', wall.towers.length);
         add('Gates', wall.gates.length);

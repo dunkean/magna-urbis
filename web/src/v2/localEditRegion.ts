@@ -27,42 +27,71 @@ const EDIT_MARGIN = 24;
 const MAX_SHARE = 0.25;
 
 type Building = NonNullable<NonNullable<RustTownSnapshot['scene']>['buildings']>[number];
-const memo = new WeakMap<World, { previous: World; rects: readonly EditRect[] | undefined }>();
-const received = new WeakMap<object, { previous: object; rects: readonly EditRect[] | undefined }>();
+/** Both scopes of one edit: `rects` every changed element (volumes, plans, shaped ground), `occupation` only the
+ * elements whose ground occupation changed (footprints, circulation, structural surfaces, streets, parcels). A roof,
+ * storey or material variant on a kept footprint changes `rects` but leaves `occupation` empty, so the ground bake and
+ * the forest field keep their products. */
+export interface LocalEditScopes {
+  rects: readonly EditRect[] | undefined;
+  occupation: readonly EditRect[] | undefined;
+}
+const memo = new WeakMap<World, { previous: World; scopes: LocalEditScopes }>();
+const received = new WeakMap<object, { previous: object; scopes: LocalEditScopes }>();
 
-/** Derived display worlds share these records with the reconstructed worker result. */
-export function rememberLocalEditRegions(previous: World, next: World, rects: readonly EditRect[] | undefined): void {
+/** Derived display worlds share these records with the reconstructed worker result. Without an occupation scope
+ * (older callers), the occupation is taken as wide as every changed element. */
+export function rememberLocalEditRegions(previous: World, next: World, rects: readonly EditRect[] | undefined, occupation: readonly EditRect[] | undefined = rects): void {
   const before = nativeCityRecords(previous),
     after = nativeCityRecords(next);
-  if (before && after && before !== after) received.set(after, { previous: before, rects });
+  // An occupation scope is never wider than the edit itself, and never defined when the edit is not local.
+  if (before && after && before !== after) received.set(after, { previous: before, scopes: { rects, occupation: rects ? occupation : undefined } });
 }
 
 /** The boxes where `next` differs from `previous` when `next` is a local town edit of it (same terrain, land use,
  * roads and region): [] when no element changed; undefined when it is no local edit or the region covers too much of
  * the map, and the products are made again whole. */
 export function localEditRegions(previous: World | undefined, next: World | undefined): readonly EditRect[] | undefined {
-  if (!previous || !next || previous === next) return undefined;
-  const held = memo.get(next);
-  if (held?.previous === previous) return held.rects;
-  const rects = regions(previous, next);
-  memo.set(next, { previous, rects });
-  return rects;
+  return localEditScopes(previous, next)?.rects;
 }
 
-function regions(previous: World, next: World): readonly EditRect[] | undefined {
-  if (!sameRegion(previous, next)) return undefined;
+/** The boxes where the ground occupation of `next` differs from `previous` (same contract as localEditRegions): [] when
+ * the edit kept every footprint, street and parcel, so the ground and forest occupation stay as they are. */
+export function localOccupationRegions(previous: World | undefined, next: World | undefined): readonly EditRect[] | undefined {
+  return localEditScopes(previous, next)?.occupation;
+}
+
+function localEditScopes(previous: World | undefined, next: World | undefined): LocalEditScopes | undefined {
+  if (!previous || !next || previous === next) return undefined;
+  const held = memo.get(next);
+  if (held?.previous === previous) return held.scopes;
+  const scopes = regions(previous, next);
+  memo.set(next, { previous, scopes });
+  return scopes;
+}
+
+const WHOLE: LocalEditScopes = Object.freeze({ rects: undefined, occupation: undefined });
+const NONE: LocalEditScopes = Object.freeze({ rects: Object.freeze([]) as readonly EditRect[], occupation: Object.freeze([]) as readonly EditRect[] });
+
+function regions(previous: World, next: World): LocalEditScopes {
+  if (!sameRegion(previous, next)) return WHOLE;
   const before = nativeCityRecords(previous),
     after = nativeCityRecords(next);
-  if (!before && !after) return previous.urban === next.urban && previous.settlements === next.settlements ? [] : undefined;
+  if (!before && !after) return previous.urban === next.urban && previous.settlements === next.settlements ? NONE : WHOLE;
   const wire = after && received.get(after);
-  if (wire && wire.previous === before) return wire.rects;
-  const boxes: EditRect[] = [];
+  if (wire && wire.previous === before) return wire.scopes;
+  const boxes: EditRect[] = [],
+    occupation: EditRect[] = [];
   for (const town of new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])) {
     const a = before?.[town],
       b = after?.[town];
-    if (a !== b) townChanges(a, b, boxes);
+    if (a !== b) townChanges(a, b, boxes, occupation);
   }
-  return boundedRegions(boxes, next.mapSize);
+  return scopesOf(boxes, occupation, next.mapSize);
+}
+
+function scopesOf(boxes: EditRect[], occupation: EditRect[], mapSize: number): LocalEditScopes {
+  const rects = boundedRegions(boxes, mapSize);
+  return { rects, occupation: rects ? boundedRegions(occupation, mapSize) : undefined };
 }
 
 const sameRegion = (previous: World, next: World): boolean =>
@@ -76,14 +105,20 @@ const sameRegion = (previous: World, next: World): boolean =>
 
 /** The engine knows which town it edited. Compute the bounds there, before crossing the worker boundary. */
 export function editedTownRegions(previous: World, next: World, key: string): readonly EditRect[] | undefined {
-  if (!sameRegion(previous, next)) return undefined;
+  return editedTownScopes(previous, next, key).rects;
+}
+
+/** Both scopes of the edited town (LocalEditScopes), computed once in the worker. */
+export function editedTownScopes(previous: World, next: World, key: string): LocalEditScopes {
+  if (!sameRegion(previous, next)) return WHOLE;
   const before = nativeCityRecords(previous)?.[key],
     after = nativeCityRecords(next)?.[key];
-  if (!before || !after) return undefined;
-  if (before === after) return [];
-  const boxes: EditRect[] = [];
-  townChanges(before, after, boxes);
-  return boundedRegions(boxes, next.mapSize);
+  if (!before || !after) return WHOLE;
+  if (before === after) return NONE;
+  const boxes: EditRect[] = [],
+    occupation: EditRect[] = [];
+  townChanges(before, after, boxes, occupation);
+  return scopesOf(boxes, occupation, next.mapSize);
 }
 
 function boundedRegions(boxes: EditRect[], mapSize: number): readonly EditRect[] | undefined {
@@ -94,32 +129,66 @@ function boundedRegions(boxes: EditRect[], mapSize: number): readonly EditRect[]
 }
 
 /** The boxes of the elements of a town that differ between two snapshots (either may be absent). */
-function townChanges(a: RustTownSnapshot | undefined, b: RustTownSnapshot | undefined, out: EditRect[]): void {
+function townChanges(a: RustTownSnapshot | undefined, b: RustTownSnapshot | undefined, out: EditRect[], occupation: EditRect[]): void {
   // Buildings by object: the edit gives back the objects of those it kept.
   if (a?.scene?.buildings !== b?.scene?.buildings) {
-    const before = new Set<Building>(a?.scene?.buildings ?? []),
-      after = new Set<Building>(b?.scene?.buildings ?? []);
-    // A fresh native site pack can project the same building as a fresh object. Match the content
-    // of those records before widening a tile edit to every footprint in the town.
-    const oldById = new Map<string, Building>();
-    for (const item of before) if (!after.has(item)) oldById.set(item.id, item);
-    for (const item of after) {
-      if (before.delete(item)) continue;
-      const old = oldById.get(item.id);
-      if (old && before.has(old) && sameContent(old, item) && sameContent(item, old)) before.delete(old);
-      else pushBox(buildingBox(item), out);
+    const before = a?.scene?.buildings ?? [],
+      after = b?.scene?.buildings ?? [];
+    const kept = new Set<Building>(after);
+    // A fresh native site pack can project the same building as a fresh object. Match the content of those records
+    // before widening a tile edit to every footprint in the town. Only the records that left are indexed: a local edit
+    // keeps the objects of almost every building, so the town costs one pass over identities.
+    const oldById = new Map<string, Building | null>();
+    const gone = new Set<Building>();
+    for (const item of before) {
+      if (kept.delete(item)) continue;
+      gone.add(item);
+      // Repeated IDs (several components of one building) never pair by ID.
+      oldById.set(item.id, oldById.has(item.id) ? null : item);
     }
-    for (const item of before) pushBox(buildingBox(item), out);
+    for (const item of kept) {
+      const old = oldById.get(item.id);
+      if (old && gone.has(old)) {
+        gone.delete(old);
+        if (sameContent(old, item) && sameContent(item, old)) continue;
+        const box = union(buildingBox(old), buildingBox(item));
+        pushBox(box, out);
+        // Same occupation surfaces: a roof, storey, material or variant change. Volumes redraw, the ground keeps.
+        if (!sameOccupation(old, item)) pushBox(box, occupation);
+        continue;
+      }
+      const box = buildingBox(item);
+      pushBox(box, out);
+      pushBox(box, occupation);
+    }
+    for (const item of gone) {
+      const box = buildingBox(item);
+      pushBox(box, out);
+      pushBox(box, occupation);
+    }
   }
   if (a?.layouts !== b?.layouts) {
     const layouts = (town: RustTownSnapshot | undefined): unknown[] => (town?.layouts ?? []).flatMap(layout => [...layout.streets, ...layout.blocks.map(block => block.shape), ...(layout.enclosures ?? [])]);
+    const start = out.length;
     changedGeometry(layouts(a), layouts(b), value => value, out);
+    // Streets clear the woods and enclosures cut clearings: every layout change is an occupation change.
+    for (let i = start; i < out.length; i++) occupation.push(out[i]);
   }
   if (a?.partitions !== b?.partitions) {
     type Parcel = NonNullable<RustTownSnapshot['partitions']>[number]['parcels'][number];
     const parcels = (town: RustTownSnapshot | undefined): Parcel[] => (town?.partitions ?? []).flatMap(partition => partition.parcels);
+    const start = out.length;
     changedGeometry(parcels(a), parcels(b), parcel => [parcel.use, parcel.shape], out);
+    for (let i = start; i < out.length; i++) occupation.push(out[i]);
   }
+}
+
+/** Whether two records of one building occupy the same ground (forestOccupation.ts buildingOccupationShapes reads only
+ * these surfaces). */
+function sameOccupation(a: Building, b: Building): boolean {
+  const x = buildingOccupationSurfaces(a),
+    y = buildingOccupationSurfaces(b);
+  return x.length === y.length && sameContent(x, y) && sameContent(y, x);
 }
 
 function changedGeometry<T>(before: T[], after: T[], geometry: (value: T) => unknown, out: EditRect[]): void {

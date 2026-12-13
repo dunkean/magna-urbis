@@ -52,6 +52,9 @@ describe('local edit regions', () => {
       wholeMerge = withOccupationShapes(whole, house(390)),
       regionMerge = withOccupationShapesRegion(merged, whole, house(390), edit)!;
     expect(Buffer.compare(regionMerge.rgba, wholeMerge.rgba)).toBe(0);
+    // Same bytes, same key: the renderer and the 3D trees reuse the whole merge's caches.
+    expect(regionMerge.key).toBe(wholeMerge.key);
+    expect(regionMerge.key).not.toBe(merged.key);
     // The texels outside the dirty rectangles are the previous ones: a renderer holding the previous uploads only those.
     for (const [next, base] of [
       [region, previous],

@@ -1,15 +1,85 @@
 import type { World, UrbanBuilding, UrbanLayer, Settlement, Vec2 } from '../gen/types';
 import { pointInRing } from '../gen/geo/poly';
 import { buildingCandidates } from './buildingPicker';
+import { checkPlacement, footprintsOverlap, transformBuilding, validateTransform, type BuildingTransform } from './buildingPlacement';
 
+/**
+ * One retained building modification (project `mods`). `index`, `nativeId` and `signature` always name the source
+ * building in the generated (pristine) layer, so successive edits of one house chain whatever its current shape.
+ * - `op` absent or 'patch': metadata/footprint `patch`;
+ * - 'transform': rigid move/rotation `transform` about the footprint centroid;
+ * - 'delete': the building is removed (restore = drop this edit);
+ * - 'copy': a new building `copyId`, made from the source as edited so far, placed by `transform`;
+ * - 'protect': `keep` holds the source building; when a parent regeneration removes or reshapes it, it is reinstated
+ *   and the generated buildings it overlaps are displaced (reported in `conflicts`), never silently lost.
+ */
 export interface BuildingEdit {
   type: 'building';
+  op?: 'patch' | 'transform' | 'delete' | 'copy' | 'protect';
   settlement: string;
   index: number;
   nativeId?: string;
   nativeRequestId?: string;
   signature: string;
   patch: Partial<UrbanBuilding>;
+  transform?: BuildingTransform;
+  copyId?: string;
+  keep?: UrbanBuilding;
+}
+/** Where a displayed building comes from: its source index in the generated layer, or the copy edit that made it. */
+export interface BuildingOrigin {
+  settlement: string;
+  sourceIndex: number;
+  signature: string;
+  copyId?: string;
+  reinstated?: boolean;
+}
+export interface BuildingEditConflict {
+  settlement: string;
+  signature: string;
+  /** Generated buildings removed because a protected or edited building now stands on them. */
+  displaced: number;
+  reinstated: boolean;
+}
+const origins = new WeakMap<UrbanBuilding, BuildingOrigin>();
+/** Buildings made by an edit (moved, patched, copied): never part of a generated layer. */
+const editProducts = new WeakSet<UrbanBuilding>();
+/** Edited town layer -> the generated layer it was made from. A direct map edit stores the edited world as its new
+ * pristine: edits then apply to the generated layer again, never on top of their own result. */
+const pristineLayers = new WeakMap<UrbanLayer, UrbanLayer>();
+/** True when this town layer already carries applied building edits that cannot be traced back to its generated
+ * layer (a direct map edit rebuilt the layer object): reapplying the edits would move or copy twice. */
+export function layerHasBakedEdits(layer: UrbanLayer | undefined): boolean {
+  return !!layer && !pristineLayers.has(layer) && layer.buildings.some(b => editProducts.has(b));
+}
+/**
+ * The modifications kept when a parent stage of the `affected` edits is regenerated (town reroll, local setting,
+ * stage form): protected buildings keep their protection and every edit of theirs (moves, patches, copies), the
+ * other affected edits go. `dropped` counts the lost building edits, for the warning shown to the user.
+ */
+export function retainProtectedBuildingEdits(mods: unknown[], affected: (m: unknown) => boolean): { mods: unknown[]; dropped: number; retained: number } {
+  const protectedEdits = mods.filter((m): m is BuildingEdit => isBuildingEdit(m) && m.op === 'protect' && affected(m));
+  let dropped = 0,
+    retained = 0;
+  const next = mods.filter(m => {
+    if (!affected(m)) return true;
+    if (isBuildingEdit(m) && protectedEdits.some(p => sameSourceBuilding(p, m))) {
+      retained++;
+      return true;
+    }
+    if (isBuildingEdit(m)) dropped++;
+    return false;
+  });
+  return { mods: next, dropped, retained };
+}
+/** The origin of a building of an edited world; undefined for an untouched town (its index is the source index). */
+export function buildingOrigin(b: UrbanBuilding): BuildingOrigin | undefined {
+  return origins.get(b);
+}
+export const isBuildingEdit = (m: unknown): m is BuildingEdit => !!m && typeof m === 'object' && (m as BuildingEdit).type === 'building';
+/** Same source building (settlement + native id or source index + signature). */
+export function sameSourceBuilding(a: Pick<BuildingEdit, 'settlement' | 'index' | 'nativeId' | 'signature'>, b: Pick<BuildingEdit, 'settlement' | 'index' | 'nativeId' | 'signature'>): boolean {
+  return a.settlement === b.settlement && a.signature === b.signature && (a.nativeId || b.nativeId ? a.nativeId === b.nativeId : a.index === b.index);
 }
 export function buildingSignature(b: UrbanBuilding): string {
   return b.poly.map(p => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(';');
@@ -17,6 +87,11 @@ export function buildingSignature(b: UrbanBuilding): string {
 export function townUrban(w: World, key: string): UrbanLayer | undefined {
   const place = w.settlements?.find(s => s.key === key);
   return key === 'main' || place?.main ? (w.urban ?? place?.urban) : place?.urban;
+}
+/** The generated layer of a town, through an edited layer that a direct map edit kept as pristine. */
+export function generatedTownUrban(w: World, key: string): UrbanLayer | undefined {
+  const layer = townUrban(w, key);
+  return layer && (pristineLayers.get(layer) ?? layer);
 }
 export function buildingAt(w: World, p: Vec2): { settlement: string; index: number; building: UrbanBuilding } | null {
   const main = w.settlements?.find(s => s.main);
@@ -32,46 +107,201 @@ export function buildingAt(w: World, p: Vec2): { settlement: string; index: numb
   }
   return null;
 }
-export function applyBuildingEdits(source: World, edits: unknown[]): { world: World; applied: number; skipped: number } {
-  if (!edits.length) return { world: source, applied: 0, skipped: 0 };
+export function applyBuildingEdits(source: World, edits: unknown[]): { world: World; applied: number; skipped: number; conflicts: BuildingEditConflict[] } {
+  if (!edits.length) return { world: source, applied: 0, skipped: 0, conflicts: [] };
   // Only the edited towns' settlements are copied: the others keep their identity, which the display caches use.
   const world: World = { ...source, settlements: source.settlements?.slice() };
   let applied = 0,
     skipped = 0;
-  const copied = new Map<string, UrbanLayer>(),
-    geometryChanged = new Set<UrbanLayer>();
-  function writableTown(key: string): UrbanLayer | undefined {
-    if (copied.has(key)) return copied.get(key);
-    const original = townUrban(source, key);
-    if (!original) return;
+  const conflicts: BuildingEditConflict[] = [];
+  interface Town {
+    original: UrbanLayer;
+    layer: UrbanLayer;
+    removed: Set<number>;
+    extra: { building: UrbanBuilding; origin: BuildingOrigin }[];
+    /** Source key (nativeId|index + signature) -> working index, for reinstated protected buildings. */
+    reinstated: Map<string, number>;
+    /** Generated geometry of reinstated buildings, by working index. */
+    pristineAt: Map<number, UrbanBuilding>;
+    geometry: boolean;
+    /** The given layer already shows its edits (see `layerHasBakedEdits`): they are kept as they are, not reapplied. */
+    baked: boolean;
+  }
+  const towns = new Map<string, Town>();
+  function writableTown(key: string): Town | undefined {
+    if (towns.has(key)) return towns.get(key);
+    const given = townUrban(source, key);
+    if (!given) return;
+    if (layerHasBakedEdits(given)) {
+      const town: Town = { original: given, layer: given, removed: new Set(), extra: [], reinstated: new Map(), pristineAt: new Map(), geometry: false, baked: true };
+      towns.set(key, town);
+      return town;
+    }
+    // An edited layer kept by a direct map edit: the edits start again from its generated layer.
+    const original = pristineLayers.get(given) ?? given;
     const layer = { ...original, buildings: original.buildings.slice() };
-    copied.set(key, layer);
+    const town: Town = { original, layer, removed: new Set(), extra: [], reinstated: new Map(), pristineAt: new Map(), geometry: false, baked: false };
+    towns.set(key, town);
     const main = key === 'main' || source.settlements?.some(s => s.key === key && s.main);
     if (main) world.urban = layer;
     const index = world.settlements?.findIndex(s => (main ? s.main || s.key === 'main' : s.key === key)) ?? -1;
     if (index >= 0) world.settlements![index] = { ...world.settlements![index], urban: layer };
-    return layer;
+    return town;
   }
-  for (const value of edits) {
-    if (!value || typeof value !== 'object' || (value as BuildingEdit).type !== 'building') {
+  const sourceKey = (edit: BuildingEdit) => `${edit.nativeId ?? `#${edit.index}`}|${edit.signature}`;
+  /** The working index of an edit's source building, matched in the generated layer (never in its edited copy). */
+  function locate(town: Town, edit: BuildingEdit): number {
+    const kept = town.reinstated.get(sourceKey(edit));
+    if (kept !== undefined) return kept;
+    const index = edit.nativeId ? town.original.buildings.findIndex(b => (b as UrbanBuilding & { nativeId?: string }).nativeId === edit.nativeId && buildingSignature(b) === edit.signature) : edit.index;
+    const building = town.original.buildings[index];
+    return building && buildingSignature(building) === edit.signature ? index : -1;
+  }
+  const valid = edits.filter((value): value is BuildingEdit => {
+    if (isBuildingEdit(value)) return true;
+    skipped++;
+    return false;
+  });
+  // Protected buildings first: a regenerated parent loses them only visibly, and later edits find them again.
+  for (const edit of valid) {
+    if (edit.op !== 'protect') continue;
+    const town = writableTown(edit.settlement);
+    if (!town || !edit.keep?.poly || edit.keep.poly.length < 3) {
       skipped++;
       continue;
     }
-    const edit = value as BuildingEdit;
-    const layer = writableTown(edit.settlement);
-    const index = edit.nativeId ? (layer?.buildings.findIndex(b => (b as UrbanBuilding & { nativeId?: string }).nativeId === edit.nativeId && buildingSignature(b) === edit.signature) ?? -1) : edit.index;
-    const building = layer?.buildings[index];
-    if (!building || buildingSignature(building) !== edit.signature) {
-      skipped++;
+    if (town.baked || locate(town, edit) >= 0) {
+      applied++;
       continue;
     }
-    const patch = validateBuildingPatch(edit.patch);
-    layer!.buildings[index] = { ...building, ...patch };
+    const keep = { ...edit.keep, poly: edit.keep.poly.map(p => ({ x: p.x, y: p.y })) };
+    const sameNative = edit.nativeId ? town.layer.buildings.findIndex(b => (b as UrbanBuilding & { nativeId?: string }).nativeId === edit.nativeId) : -1;
+    let displaced = 0;
+    town.layer.buildings.forEach((b, i) => {
+      if (i === sameNative || town.removed.has(i) || !footprintsOverlap(keep.poly, b.poly)) return;
+      town.removed.add(i);
+      displaced++;
+    });
+    let at: number;
+    if (sameNative >= 0) {
+      town.layer.buildings[sameNative] = keep;
+      at = sameNative;
+    } else {
+      at = town.layer.buildings.length;
+      town.layer.buildings.push(keep);
+    }
+    town.reinstated.set(sourceKey(edit), at);
+    // Not an edit product: it equals a generated house, which an engine run may share with its base map.
+    town.pristineAt.set(at, keep);
+    origins.set(keep, { settlement: edit.settlement, sourceIndex: edit.index, signature: edit.signature, reinstated: true });
+    town.geometry = true;
+    conflicts.push({ settlement: edit.settlement, signature: edit.signature, displaced, reinstated: true });
     applied++;
-    if (patch.poly) geometryChanged.add(layer!);
   }
-  for (const layer of geometryChanged) layer.masses = layer.buildings.map(b => ({ outer: b.poly, holes: b.courtyards ?? [] }));
-  return { world, applied, skipped };
+  for (const edit of valid) {
+    if (edit.op === 'protect') continue;
+    const town = writableTown(edit.settlement);
+    if (town?.baked) {
+      applied++;
+      continue;
+    }
+    const index = town ? locate(town, edit) : -1;
+    const building = town?.layer.buildings[index];
+    if (!town || !building) {
+      skipped++;
+      continue;
+    }
+    try {
+      if (edit.op === 'delete') {
+        town.removed.add(index);
+        town.geometry = true;
+      } else if (edit.op === 'transform') {
+        town.layer.buildings[index] = transformBuilding(building, validateTransform(edit.transform));
+        editProducts.add(town.layer.buildings[index]);
+        town.geometry = true;
+      } else if (edit.op === 'copy') {
+        if (!edit.copyId) throw new Error('Copy without id.');
+        // The copy takes the source's retained properties but its generated placement: its transform is relative to
+        // the source footprint, so moving the original later never moves its copies.
+        const placed = town.pristineAt.get(index) ?? town.original.buildings[index];
+        const copy = transformBuilding({ ...building, poly: placed.poly, courtyards: placed.courtyards, orientation: placed.orientation }, validateTransform(edit.transform));
+        if (!placed.courtyards) delete copy.courtyards;
+        if (placed.orientation === undefined) delete copy.orientation;
+        // A copy is not the engine's house: it carries no native identity that a regeneration could target.
+        const plain = copy as UrbanBuilding & { nativeId?: string; nativeRequestId?: string };
+        delete plain.nativeId;
+        delete plain.nativeRequestId;
+        editProducts.add(copy);
+        town.extra.push({ building: copy, origin: { settlement: edit.settlement, sourceIndex: edit.index, signature: edit.signature, copyId: edit.copyId } });
+        town.geometry = true;
+      } else {
+        const patch = validateBuildingPatch(edit.patch);
+        town.layer.buildings[index] = { ...building, ...patch };
+        editProducts.add(town.layer.buildings[index]);
+        if (patch.poly) town.geometry = true;
+      }
+      applied++;
+    } catch {
+      skipped++;
+    }
+  }
+  for (const [key, town] of towns) {
+    if (town.baked) continue;
+    const kept: UrbanBuilding[] = [];
+    town.layer.buildings.forEach((b, i) => {
+      if (town.removed.has(i)) return;
+      const sourceBuilding = town.original.buildings[i],
+        reinstated = town.pristineAt.get(i);
+      if (reinstated) origins.set(b, origins.get(reinstated)!);
+      else if (sourceBuilding) origins.set(b, { settlement: key, sourceIndex: i, signature: buildingSignature(sourceBuilding) });
+      kept.push(b);
+    });
+    for (const { building, origin } of town.extra) {
+      origins.set(building, origin);
+      kept.push(building);
+    }
+    town.layer.buildings = kept;
+    pristineLayers.set(town.layer, town.original);
+    if (town.geometry) town.layer.masses = kept.map(b => ({ outer: b.poly, holes: b.courtyards ?? [] }));
+  }
+  return { world, applied, skipped, conflicts };
+}
+
+/** Where a building of the displayed world comes from, for an inspector that edits it by its source. */
+export function sourceBuildingOf(pristine: World, world: World, settlement: string, worldIndex: number): { index: number; building: UrbanBuilding; signature: string; copyId?: string } | undefined {
+  const shown = townUrban(world, settlement)?.buildings[worldIndex];
+  const original = generatedTownUrban(pristine, settlement);
+  if (!shown || !original) return;
+  const origin = buildingOrigin(shown);
+  if (origin && origin.settlement === settlement) {
+    const index = origin.sourceIndex,
+      candidate = original.buildings[index];
+    const building = candidate && buildingSignature(candidate) === origin.signature ? candidate : undefined;
+    // A reinstated protected building no longer exists in the generated layer: its edits carry its source identity.
+    return building ? { index, building, signature: origin.signature, copyId: origin.copyId } : origin.reinstated ? { index: origin.sourceIndex, building: shown, signature: origin.signature, copyId: origin.copyId } : undefined;
+  }
+  const building = original.buildings[worldIndex];
+  return building ? { index: worldIndex, building, signature: buildingSignature(building) } : undefined;
+}
+
+/** Checks one building edit before it is retained: collisions and lot boundary, computed on the displayed town. */
+export function previewBuildingPlacement(world: World, settlement: string, worldIndex: number | undefined, candidate: UrbanBuilding, lotOf?: UrbanBuilding) {
+  const layer = townUrban(world, settlement);
+  if (!layer) return undefined;
+  const reference = lotOf ?? (worldIndex !== undefined ? layer.buildings[worldIndex] : undefined);
+  const lot = reference ? lotIndex(layer, reference) : undefined;
+  return checkPlacement(layer, candidate, worldIndex === undefined ? [] : [worldIndex], lot);
+}
+function lotIndex(layer: UrbanLayer, b: UrbanBuilding): number | undefined {
+  if (b.parcel !== undefined && layer.parcels?.[b.parcel]) return b.parcel;
+  const nativeParcel = (b as UrbanBuilding & { nativeParcelId?: string }).nativeParcelId;
+  if (nativeParcel) {
+    const found = layer.parcels?.findIndex(parcel => parcel.nativeId === nativeParcel) ?? -1;
+    if (found >= 0) return found;
+  }
+  const c = b.poly.reduce((s, p) => ({ x: s.x + p.x / b.poly.length, y: s.y + p.y / b.poly.length }), { x: 0, y: 0 });
+  const found = layer.parcels?.findIndex(parcel => parcel.poly.length >= 3 && pointInRing(parcel.poly, c)) ?? -1;
+  return found >= 0 ? found : undefined;
 }
 export function validateBuildingPatch(input: unknown): Partial<UrbanBuilding> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Réglages de bâtiment invalides.');

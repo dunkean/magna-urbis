@@ -256,9 +256,13 @@ function mergeTexels(source: ForestOccupation | undefined, shapes: readonly Occu
   return rgba;
 }
 function mergedOccupation(source: ForestOccupation | undefined, x: number, y: number, cell: number, n: number, rgba: Uint8Array): ForestOccupation {
+  return { x, y, width: n * cell, n, rgba, detail: source?.detail, ways: source?.ways, clearings: source?.clearings, key: mergedKey(source, x, y, cell, n, rgba) };
+}
+/** The key of a merged raster from its bytes: a regional merge with the same bytes as a whole merge has its key. */
+function mergedKey(source: ForestOccupation | undefined, x: number, y: number, cell: number, n: number, rgba: Uint8Array): string {
   let hash = 0x811c9dc5;
   for (let at = 0; at < rgba.length; at += 4) hash = Math.imul(hash ^ rgba[at + 2] ^ rgba[at] ^ rgba[at + 3], 0x01000193);
-  return { x, y, width: n * cell, n, rgba, detail: source?.detail, ways: source?.ways, clearings: source?.clearings, key: `built-occ:${source?.key ?? ''}:${x}:${y}:${n * cell}:${n}:${hash >>> 0}` };
+  return `built-occ:${source?.key ?? ''}:${x}:${y}:${n * cell}:${n}:${hash >>> 0}`;
 }
 
 /** A box of the map (m). */
@@ -284,8 +288,9 @@ function regionWindows(rects: readonly OccupationRect[], x: number, y: number, c
     return [{ ci0, ci1, cj0, cj1, oi, oj, side }];
   });
 }
-/** Keep the previous pixels and key if a regional pass produced the same bytes. */
-function patchOccupationWindows(previous: ForestOccupation, windows: ReturnType<typeof regionWindows>, raster: (w: ReturnType<typeof regionWindows>[number]) => Uint8Array): Pick<ForestOccupation, 'rgba' | 'key' | 'dirty'> {
+/** Keep the previous pixels and key if a regional pass produced the same bytes; otherwise the key of the whole raster
+ * with these bytes (`keyOf`), so a regional and a whole pass of the same inputs share their caches. */
+function patchOccupationWindows(previous: ForestOccupation, windows: ReturnType<typeof regionWindows>, raster: (w: ReturnType<typeof regionWindows>[number]) => Uint8Array, keyOf: (rgba: Uint8Array) => string): Pick<ForestOccupation, 'rgba' | 'key' | 'dirty'> {
   const n = previous.n,
     rects: NonNullable<ForestOccupation['dirty']>['rects'][number][] = [];
   let rgba = previous.rgba;
@@ -314,7 +319,7 @@ function patchOccupationWindows(previous: ForestOccupation, windows: ReturnType<
       }
     if (minX <= maxX) rects.push({ x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 });
   }
-  return { rgba, key: rects.length ? `regional-occ:${productRevision(rgba)}` : previous.key, dirty: { base: previous.key, rects } };
+  return { rgba, key: rects.length ? keyOf(rgba) : previous.key, dirty: { base: previous.key, rects } };
 }
 const grownRects = (rects: readonly OccupationRect[], d: number): OccupationRect[] => rects.map(r => ({ x0: r.x0 - d, y0: r.y0 - d, x1: r.x1 + d, y1: r.y1 + d }));
 
@@ -327,7 +332,12 @@ export function withOccupationShapesRegion(previous: ForestOccupation, source: F
     // A changed source texel moves the distances RANGE texels around and is read bilinearly; a shape clears RANGE cells around it.
     const reach = (RANGE + 2) * Math.max(cell, source ? source.width / source.n : 0),
       windows = regionWindows(grownRects(rects, reach), x, y, cell, n, 1);
-    const patch = patchOccupationWindows(previous, windows, w => mergeTexels(source, shapes, x + w.oi * cell, y + w.oj * cell, cell, w.side));
+    const patch = patchOccupationWindows(
+      previous,
+      windows,
+      w => mergeTexels(source, shapes, x + w.oi * cell, y + w.oj * cell, cell, w.side),
+      rgba => mergedKey(source, x, y, cell, n, rgba),
+    );
     return { ...previous, ...patch, detail: source?.detail, ways: source?.ways, clearings: source?.clearings };
   });
 }
@@ -352,7 +362,12 @@ export function forestOccupationRegion(previous: ForestOccupation, landuse: Land
     const { x, y, cell, n } = plan,
       // A changed texel moves the distances RANGE texels around; the distance transform reads REACH texels beyond.
       windows = regionWindows(grownRects(rects, (RANGE + 1) * cell), x, y, cell, n, REACH + 2);
-    const patch = patchOccupationWindows(previous, windows, w => occupationTexels(plan, x + w.oi * cell, y + w.oj * cell, w.side));
+    const patch = patchOccupationWindows(
+      previous,
+      windows,
+      w => occupationTexels(plan, x + w.oi * cell, y + w.oj * cell, w.side),
+      rgba => occupationKey(plan, rgba),
+    );
     return { ...previous, ...patch, clearings: plan.clearings, ways: plan.ways };
   });
 }
@@ -538,9 +553,14 @@ function occupationTexels(plan: OccupationPlan, x: number, y: number, n: number)
 }
 function occupationResult(plan: OccupationPlan, rgba: Uint8Array): ForestOccupation {
   const { x, y, cell, n, clearings, ways } = plan;
+  return { x, y, width: n * cell, n, rgba, clearings, ways, key: occupationKey(plan, rgba) };
+}
+/** The key of an occupation raster from its grid and bytes: a regional pass with the same bytes has the whole key. */
+function occupationKey(plan: OccupationPlan, rgba: Uint8Array): string {
+  const { x, y, cell, n } = plan;
   let hash = 0x811c9dc5;
-  for (const word of new Uint32Array(rgba.buffer)) hash = Math.imul(hash ^ word, 0x01000193);
-  return { x, y, width: n * cell, n, rgba, clearings, ways, key: `occ:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}` };
+  for (const word of new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength >> 2)) hash = Math.imul(hash ^ word, 0x01000193);
+  return `occ:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}`;
 }
 
 /** The part of segment a-b inside the square [0, size]² (Liang-Barsky); undefined outside it. */

@@ -90,6 +90,7 @@ function initialWork(): PageWork {
     namingWork: Promise.resolve(),
     neuralSelectionRevision: 0,
     parcelMerge: undefined,
+    restoringSelection: false,
     workbenchLayout: undefined,
     smallPlaces: undefined,
     // Seeded by mountRecipeTracking (settings.ts) once the forms have mounted; touchRecipe never runs before.

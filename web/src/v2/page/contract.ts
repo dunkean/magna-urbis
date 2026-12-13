@@ -45,7 +45,9 @@ import type { buildingAt } from '../edits';
  * - projectRevision: incremented by every recipe or appearance change; generation compares it to say "new settings ready".
  * - settings, mods, world, pristine, smallPlaceRecipe, selectedTown are also written back by the edit history (editHistory.ts) on undo/redo and on a failed local edit.
  * - busy: setBusy (status) only. cancelled: generation and the cancel button (toolbar). lastRunError: generation only.
- * - selectedTown, cityScope, selectedCities: places, the town inspector, the label editor (mapEditing), the chain's scope switch, reset.
+ * - selectedTown: the inspected town (town inspector, places, edit history).
+ * - cityScope, selectedCities: the generation scope only: the Places checkboxes, the chain's scope switch, reset. Opening
+ *   an inspector never changes it.
  * - selectedBuilding, selectedSubdivision: the house/subdivision inspectors; cleared by places, settings and reset.
  * - pickedBuilding: the building of the map selection, set by the entity sheet (pick, refresh, close) and the house inspector, read by the building window.
  * - currentTab: selectTab (settings). lastGesture: gesture listeners (generation).
@@ -96,6 +98,7 @@ export interface PageModel {
  * - namingRevision, namingWork: redrawNames (mapEditing), serialized and superseded by revision.
  * - neuralSelectionRevision: inspectNeuralSelection (runtime).
  * - parcelMerge: the parcel merge tool (subdivisionInspector); the map click (toolbar) feeds it.
+ * - restoringSelection: updateWorld (places) around its reopening of the selection; read by openInspector (townInspector).
  * - workbenchLayout: mounted last (preferences); readers before that see undefined.
  * - smallPlaces: the background queue (generation), mounted after the recipe forms.
  */
@@ -116,6 +119,8 @@ export interface PageWork {
   namingWork: Promise<void>;
   neuralSelectionRevision: number;
   parcelMerge: { key: string; id: string; add(p: { x: number; y: number }): void } | undefined;
+  /** True while updateWorld reopens the open selection on the new world: the inspector keeps the user's tab and tool. */
+  restoringSelection: boolean;
   workbenchLayout: ReturnType<typeof mountWorkbenchLayout> | undefined;
   smallPlaces: SmallPlaceQueue | undefined;
   regionalParents: WeakMap<V2Settings, string>;

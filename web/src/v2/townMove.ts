@@ -105,7 +105,7 @@ export function moveTown(source: World, key: string, target: Vec2): World {
   if (cities?.[key]) {
     const original = cities[key],
       snapshot = { ...original };
-    for (const field of ['layouts', 'compositionLayouts', 'partitions', 'cadastralPartitions', 'programmePartitions', 'requests', 'roadSources', 'streetEdits', 'pendingRoadChanges'] as const) {
+    for (const field of ['layouts', 'compositionLayouts', 'importedLayout', 'partitions', 'cadastralPartitions', 'programmePartitions', 'requests', 'sites', 'parcelEdits', 'roadSources', 'streetEdits', 'pendingRoadChanges'] as const) {
       if (original[field]) Object.assign(snapshot, { [field]: translateLand(original[field], dx, dy) });
     }
     if (snapshot.streetEdits) snapshot.streetEdits = snapshot.streetEdits.map(e => ({ ...e, id: e.original ? urbanStreetId(e.layout, e.original) : e.id }));
@@ -155,17 +155,20 @@ export function moveTown(source: World, key: string, target: Vec2): World {
   }
   if (source.names) {
     const local = new Set(['quarter', 'street', 'square', 'church', 'castle', 'gate']);
-    const prefix = `urban:${encodeURIComponent(key)}:`;
+    const encoded = encodeURIComponent(key);
+    const prefixes = [`urban:${encoded}:`, `city:${key}:`, `free:entity:${encoded}:`];
+    const classic = town.main || key === 'main' ? /^classic:(?:quarter|parcel|building):/ : undefined;
     next.names = {
       ...source.names,
       entries: source.names.entries.map(e => {
-        const own =
-          e.id.startsWith(prefix) ||
-          e.id === `settlement:${key}` ||
-          (e.reference?.key === key && e.reference.form === 'name') ||
-          (['town', 'village', 'farm'].includes(e.kind) && Math.hypot(e.anchor.x - (town.core ?? town.center).x, e.anchor.y - (town.core ?? town.center).y) < 1) ||
-          (local.has(e.kind) && pointInRing(town.extent, e.anchor));
-        return own ? { ...e, anchor: point(e.anchor), path: e.path?.map(point), replacedAnchor: e.replacedAnchor && point(e.replacedAnchor) } : e;
+        const addressed = /^(urban:|classic:|city:|free:entity:|settlement:)/.test(e.id);
+        const cityKey = e.cityKey ?? (e.reference?.form === 'name' ? e.reference.key : undefined);
+        const own = addressed
+          ? e.id === `settlement:${key}` || prefixes.some(prefix => e.id.startsWith(prefix)) || e.id.startsWith(`classic:${encoded}:`) || classic?.test(e.id)
+          : cityKey
+            ? cityKey === key
+            : (['town', 'village', 'farm'].includes(e.kind) && Math.hypot(e.anchor.x - (town.core ?? town.center).x, e.anchor.y - (town.core ?? town.center).y) < 1) || (local.has(e.kind) && pointInRing(town.extent, e.anchor));
+        return own ? { ...e, anchor: point(e.anchor), labelAnchor: e.labelAnchor && point(e.labelAnchor), path: e.path?.map(point), replacedAnchor: e.replacedAnchor && point(e.replacedAnchor) } : e;
       }),
     };
   }

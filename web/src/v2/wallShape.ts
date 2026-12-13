@@ -4,6 +4,7 @@
  * Coordinates are the town-plane metres of the layout output, the frame of `WallOverride.path` and `.gates`.
  */
 import type { World } from '../gen/types';
+import { area, distToSeg, pointInRing, segSegT } from '../gen/geo/poly';
 import type { Enclosure } from '../../../rust/bridge/urban';
 import type { WallOverride } from '../../../rust/bridge/urbanConfig';
 import type { V2Settings } from './contracts';
@@ -31,6 +32,19 @@ export interface WallShapeTarget {
   source: WallShape;
 }
 
+export const enclosureOf = (world: World | undefined, town: string, key: string): Enclosure | undefined => nativeCityRecords(world)?.[town]?.layouts[0]?.enclosures?.find(wall => wall.edit_key === key);
+
+/** These circuit keys are the entries consumed by the Rust town curtain planner. */
+export const canDrawCurtain = (key: string): boolean => key === 'castle' || /^(outer|inner)-\d+$/.test(key);
+
+/** A corner tower can be influenced through the curtain vertex it is anchored to. Its placement stays derived. */
+export function towerVertex(wall: Enclosure, towerIndex: number): number | undefined {
+  const tower = wall.towers_detail?.[towerIndex];
+  if (tower?.kind !== 'corner') return undefined;
+  const index = curtainRing(wall.path).findIndex(p => Math.hypot(p.x - tower.anchor.x, p.y - tower.anchor.y) <= 1);
+  return index < 0 ? undefined : index;
+}
+
 /** A closed ring without its repeated first point. */
 export function curtainRing(path: readonly XY[]): XY[] {
   const ring = path.map(p => ({ x: p.x, y: p.y }));
@@ -55,7 +69,10 @@ export function editableWalls(world: World | undefined): (WallShapeTarget & { in
 }
 
 export function wallShapeTarget(world: World | undefined, town: string, key: string): WallShapeTarget | undefined {
-  return editableWalls(world).find(wall => wall.town === town && wall.key === key);
+  const wall = enclosureOf(world, town, key);
+  if (!wall) return undefined;
+  const ring = curtainRing(wall.path);
+  return ring.length >= 3 ? { town, key, source: { ring, gates: landGates(wall) } } : undefined;
 }
 
 /** The nearest point of the closed ring: segment `i` runs from ring[i] to ring[i + 1], `t` along it. */
@@ -142,6 +159,44 @@ export function gatesChanged(before: readonly WallGateDraft[], after: readonly W
 /** Saved coordinates sit on the half-metre grid of the share code, so a project and its code give the same town. */
 const grid = (v: number) => Math.round(v * 2) / 2;
 const saved = (p: XY): [number, number] => [grid(p.x), grid(p.y)];
+const gridPoint = (p: XY): XY => ({ x: grid(p.x), y: grid(p.y) });
+
+/** Where the engine will project the saved gate coordinates on the saved curtain before site constraints. */
+export function wallShapePreview(source: WallShape, draft: WallShape): WallShape {
+  const ring = ringChanged(source.ring, draft.ring) ? draft.ring.map(gridPoint) : draft.ring;
+  const gates = gatesChanged(source.gates, draft.gates) ? draft.gates.map(gate => ({ ...gate, at: nearestOnRing(ring, gridPoint(gate.at)).point })) : draft.gates;
+  return { ring, gates };
+}
+
+const distance = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);
+const segments = (ring: readonly XY[]) => ring.map((a, i) => [a, ring[(i + 1) % ring.length]] as const);
+const touches = (a: XY, b: XY, c: XY, d: XY) => !!segSegT(a, b, c, d) || Math.min(distToSeg(a, c, d), distToSeg(b, c, d), distToSeg(c, a, b), distToSeg(d, a, b)) <= EPSILON;
+
+const neighbourRelation = (ring: XY[], neighbour: XY[]): string => {
+  if (segments(ring).some(([a, b]) => segments(neighbour).some(([c, d]) => touches(a, b, c, d)))) return 'touching';
+  if (pointInRing(ring, neighbour[0])) return 'contains';
+  return pointInRing(neighbour, ring[0]) ? 'inside' : 'separate';
+};
+
+export type WallShapeRefusal = 'unsupported' | 'invalid-ring' | 'invalid-gates' | 'coincident-gates' | 'neighbouring-circuit';
+
+/** Validate the same half-metre coordinates that will be written, without changing the map. */
+export function wallShapeRefusal(source: WallShape, draft: WallShape, key: string, neighbours: readonly XY[][]): WallShapeRefusal | undefined {
+  const validPoint = (p: XY) => Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) <= 1e6 && Math.abs(p.y) <= 1e6;
+  if (ringChanged(source.ring, draft.ring)) {
+    if (!canDrawCurtain(key)) return 'unsupported';
+    const ring = draft.ring.map(gridPoint);
+    if (ring.length < 3 || ring.length > 513 || !ring.every(validPoint) || new Set(ring.map(p => `${p.x},${p.y}`)).size !== ring.length || area(ring) <= EPSILON) return 'invalid-ring';
+    const edges = segments(ring);
+    if (edges.some(([a, b], i) => edges.slice(i + 2, i === 0 ? -1 : undefined).some(([c, d]) => touches(a, b, c, d)))) return 'invalid-ring';
+    if (neighbours.some(other => other.length > 2 && neighbourRelation(source.ring, other) !== neighbourRelation(ring, other))) return 'neighbouring-circuit';
+  }
+  if (gatesChanged(source.gates, draft.gates)) {
+    if (draft.gates.length > 64 || !draft.gates.every(gate => validPoint(gate.at))) return 'invalid-gates';
+    const { gates } = wallShapePreview(source, draft);
+    if (gates.some((gate, index) => gates.slice(index + 1).some(other => distance(gate.at, other.at) <= EPSILON))) return 'coincident-gates';
+  }
+}
 
 /** The override after a shape session: `path` only when the curtain changed, `gates` only when the gate set changed.
  * Undefined when the draft changes nothing. */

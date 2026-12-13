@@ -23,10 +23,13 @@ registerMessages({
   'Apply positions': { en: 'Apply positions', fr: 'Valider les positions' },
   Cancel: { en: 'Cancel', fr: 'Annuler' },
   'Regenerate roads?': { en: 'Regenerate roads?', fr: 'Recalculer les routes ?' },
-  'The existing roads may no longer reach the moved settlements.': { en: 'The existing roads may no longer reach the moved settlements.', fr: 'Les routes actuelles risquent de ne plus desservir les lieux déplacés.' },
+  'The existing roads may no longer reach the moved settlements.': {
+    en: 'Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.',
+    fr: 'Conserver les tracés actuels peut laisser les lieux déplacés sans accès. Recalculer les routes relie à nouveau les implantations fixes.',
+  },
   "Don't ask again": { en: "Don't ask again", fr: 'Ne plus demander' },
-  Yes: { en: 'Yes', fr: 'Oui' },
-  No: { en: 'No', fr: 'Non' },
+  'Keep existing routes': { en: 'Keep existing routes', fr: 'Conserver les tracés existants' },
+  'Recalculate regional routes': { en: 'Recalculate regional routes', fr: 'Recalculer les routes régionales' },
   'Select a place on the map or in Places, then drag it or click its new position. Esc exits.': {
     en: 'Select a place on the map or in Places, then drag it or click its new position. Esc exits.',
     fr: 'Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou cliquez sur sa nouvelle position. Échap pour terminer.',
@@ -51,8 +54,8 @@ export async function askTownMoveRoads(): Promise<TownMoveRoadChoice> {
     message: 'The existing roads may no longer reach the moved settlements.',
     content: label,
     choices: [
-      { value: 'no', label: 'No' },
-      { value: 'yes', label: 'Yes', primary: true },
+      { value: 'yes', label: 'Recalculate regional routes' },
+      { value: 'no', label: 'Keep existing routes', primary: true },
     ],
   });
   return { value, remember: checkbox.checked };

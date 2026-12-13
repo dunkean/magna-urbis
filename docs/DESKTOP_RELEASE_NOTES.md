@@ -6,6 +6,13 @@
 - Open a street’s exact position in the road editor from its map card. Finish drawing a street separately from applying the changes.
 - Draw a river by placing points or generate its course from a source. Reopen drawn rivers to adjust their points or remove them.
 - Undo and redo committed map edits from the editing toolbar.
+- Selection and editing share one inspector. Its parent links let you move from a building to its parcel, block, district or settlement.
+- Change the architectural style of houses separately from the town plan, or choose to rebuild the selected area.
+- Map names remain selectable in both flat and tilted views, with the same visibility settings in either view.
+- Start interacting with the rebuilt map while some final display details are still loading.
+- Open a building in a larger viewer with an orbiting 3D view and a floor plan.
+- Search for places and buildings by name or type, then locate the result on the map or open its inspector.
+- Review outline edits before applying them. Open the selected gate directly in the wall editor, add posterns, and check nearby streets and ditch crossings before rebuilding.
 
 ## Alpha 0.3.18
 

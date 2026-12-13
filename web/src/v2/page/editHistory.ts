@@ -66,6 +66,9 @@ export interface EditHistoryControl {
   onChange(listener: () => void): () => void;
   /** For the test hook. */
   depth(): { undo: number; redo: number };
+  /** One page edit (building edits) as a transaction: held out of the autosave, one undo entry when `run` resolves,
+   * the committed recipe and map restored when it throws (the error is rethrown). */
+  edit<R>(label: string, run: () => Promise<R>): Promise<R>;
 }
 
 const HISTORY_LIMIT = 20;
@@ -340,6 +343,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
       return () => listeners.delete(listener);
     },
     depth: () => history.depth,
+    edit: (label, run) => transaction(label, run, { hold: true, rollback: true }),
   };
   controls.set(state, control);
   return control;

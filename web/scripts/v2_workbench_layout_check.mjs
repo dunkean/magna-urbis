@@ -111,22 +111,28 @@ try {
   const firstChoice = await page.locator('[data-town=main]').boundingBox();
   assert(firstChoice.width > 180 && firstChoice.height < 80, 'settlement rows stay compact and their names remain readable');
   assert((await page.locator('[data-city-select=main]').boundingBox()).width <= 20);
-  await page.locator('[data-town=main]').click();
-  assert.equal(await page.locator('[data-city-select]:checked').count(), 1);
-  assert.equal(await page.locator('[data-city-select=main]').isChecked(), true);
+  // The boxes are the generation scope (several places); the names open the one inspector, in the Editor.
+  await page.locator('[data-city-select=main]').check();
+  await page.locator('[data-city-select=village]').check();
+  assert.equal(await page.locator('[data-city-select]:checked').count(), 2);
   assert.equal(await page.locator('#cities-select-all').getAttribute('aria-pressed'), 'false');
-  assert(await page.locator('#city-inspector #local-culture').isVisible());
+  await page.locator('[data-city-select=main]').uncheck();
+  assert.equal(await page.locator('[data-city-select]:checked').count(), 1);
+  assert(await page.locator('#family-cities > .family-general').isVisible());
+  await page.locator('[data-town=main]').click();
+  assert(await page.locator('#edit-buildings #local-culture').isVisible(), 'the place opens in the Editor inspector');
+  assert.equal(await page.locator('#family-cities #inspector').count(), 0, 'the inspector never moves to the Cities tab');
+  await page.locator('#family-tab-cities').click();
+  assert.equal(await page.locator('[data-city-select=village]').isChecked(), true, 'opening a place keeps the cities ticked for generation');
+  assert.equal(await page.locator('[data-city-select=main]').isChecked(), false);
   await page.locator('#cities-select-all').click();
   assert.equal(await page.locator('#cities-select-all').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('[data-city-select]:checked').count(), 0);
-  assert.equal(await page.locator('#inspector').isVisible(), false);
-  assert(await page.locator('#family-cities > .family-general').isVisible());
-  await page.locator('[data-city-select=village]').check();
-  assert.equal(await page.locator('[data-city-select]:checked').count(), 1);
-  await page.locator('[data-town=main]').click();
+  await page.locator('#family-tab-map').click();
+  assert.equal(await page.locator('#inspector').getAttribute('data-scope'), 'settlement', 'the generation scope leaves the inspected place open');
   await page.screenshot({ path: new URL('cities-selected.png', out).pathname.replace(/^\/(\w:)/, '$1') });
   assert.equal(await page.locator('[data-activity]').count(), 1, 'selecting a city does not duplicate isolated buildings');
-  await page.locator('#inspect-mode').check();
+  await page.locator('[data-editor-open=city]').click();
   await page.evaluate(() => window.__v2Test.setView({ cx: 500, cy: 500, scale: 0.7 }));
   const map = await page.locator('#map').boundingBox();
   const pick = async (target, x, y) => {

@@ -12,7 +12,7 @@ export const ADDED_SETTLEMENT_POPULATION = { min: 1, max: 5000000, initial: 500 
 
 /** Records a place the user added (population, culture, position) as a custom place (`region.customPlaces`): a fixed
  * site that every later placement keeps, the automatic places being drawn around it. Returns its key. */
-export function addSettlement(settings: V2Settings, world: World | undefined, place: { population: number; culture: string; position: Vec2 }): string {
+export function addSettlement(settings: V2Settings, world: World | undefined, place: { population: number; culture: string; position: Vec2; name?: string }): string {
   const population = Math.round(place.population);
   if (!Number.isFinite(population) || population < ADDED_SETTLEMENT_POPULATION.min || population > ADDED_SETTLEMENT_POPULATION.max) throw new Error('Invalid settlement population.');
   if (!(CULTURES as readonly string[]).includes(place.culture)) throw new Error('Unknown settlement culture.');
@@ -25,7 +25,7 @@ export function addSettlement(settings: V2Settings, world: World | undefined, pl
   const key = `place-${index}`,
     // Validation keeps positions strictly inside the map.
     size = (world?.mapSize ?? Infinity) - 0.01;
-  custom.push({ key, name: '', population, culture: place.culture, siteType: 'auto', sitePrefs: {}, position: { x: Math.max(0, Math.min(size, place.position.x)), y: Math.max(0, Math.min(size, place.position.y)) } });
+  custom.push({ key, name: place.name?.trim() ?? '', population, culture: place.culture, siteType: 'auto', sitePrefs: {}, position: { x: Math.max(0, Math.min(size, place.position.x)), y: Math.max(0, Math.min(size, place.position.y)) } });
   return key;
 }
 

@@ -19,8 +19,8 @@
  * at less than about half that scale (far away, towards the horizon), where they would pile up, and are dropped
  * behind the eye. They are not hidden by the relief in front of them.
  *
- * The names belong to the map seen from above: the whole layer, toponyms and labels, fades as the relief rises
- * (`tiltedNamesOpacity`) and is gone once it stands. A turned top view keeps them.
+ * The whole layer, toponyms and labels, softens a little as the relief rises (`tiltedNamesOpacity`) and stays
+ * readable in the full 3D view, where names are edited and picked too. A turned top view keeps them.
  */
 import type { Allocation } from '../gpu/allocation';
 import { gpuContext } from '../gpu/context';
@@ -61,13 +61,16 @@ const ATTRIBUTE_SIZES = [2, 2, 1, 4, 4, 4, 2];
 /** Scale of the ground under a name over the scale at the centre of the view: names fade out between these. */
 const FADE_FROM = 0.58,
   FADE_TO = 0.4;
-/** Share of the relief shown (FrameCamera.rise) between which the names leave a tilting map. */
+/** Share of the relief shown (FrameCamera.rise) between which the names soften on a tilting map. */
 const TILT_FADE_FROM = 0.3,
   TILT_FADE_TO = 0.9;
-/** Opacity of the names at a rise of the relief: 1 in the top view, 0 in the 3D view. */
+/** Opacity the names keep in the full 3D view: they stay readable over the relief, a little softer than from above. */
+export const TILTED_NAMES_FLOOR = 0.85;
+/** Opacity of the names at a rise of the relief: 1 in the top view, TILTED_NAMES_FLOOR in the 3D view; never 0, so the
+ * names (and their edits) are seen and picked in both views. */
 export function tiltedNamesOpacity(rise: number): number {
   const t = Math.max(0, Math.min(1, (TILT_FADE_TO - rise) / (TILT_FADE_TO - TILT_FADE_FROM)));
-  return t * t * (3 - 2 * t);
+  return TILTED_NAMES_FLOOR + (1 - TILTED_NAMES_FLOOR) * t * t * (3 - 2 * t);
 }
 const VERTEX = `#version 300 es
 precision highp float;

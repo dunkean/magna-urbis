@@ -10,7 +10,7 @@ import { progressPresentation } from '../progressPresentation';
 import { firstPendingGeneration, placementPending, runRemainingGeneration } from '../fullGeneration';
 import type { Options } from '../../gen/options';
 import type { V2TownStage, UrbanSeedStage } from '../contracts';
-import type { BuildingEdit } from '../edits';
+import { isBuildingEdit, retainProtectedBuildingEdits } from '../edits';
 import { mountTerrainControls, rerollReliefSeed } from '../terrainControls';
 import { batchUrbanSync, mountUrbanControls, type UrbanControlParts } from '../urbanControls';
 import { mountStageChain } from '../stageChain';
@@ -323,7 +323,10 @@ export function mountUrbanStageForms(state: PageState, actions: PageActions): vo
         host,
         () => state.settings,
         () => {
-          state.mods = state.mods.filter(m => !(m && typeof m === 'object' && (m as BuildingEdit).type === 'building' && (state.cityScope === 'all' || state.selectedCities.has((m as BuildingEdit).settlement))));
+          // A stage form regenerates the targeted towns' buildings: protected houses keep all their edits.
+          const kept = retainProtectedBuildingEdits(state.mods, m => isBuildingEdit(m) && (state.cityScope === 'all' || state.selectedCities.has(m.settlement)));
+          state.mods = kept.mods;
+          if (kept.dropped) actions.log(`${kept.dropped} building edit(s) dropped by this change; protected houses keep theirs.`);
           actions.touchRecipe();
           actions.syncUrbanBackend();
           state.urbanControls.sync();

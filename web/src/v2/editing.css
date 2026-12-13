@@ -101,6 +101,59 @@
   z-index: 6;
   overflow: hidden;
 }
+.building-place-overlay:not([hidden]) {
+  display: block;
+}
+.building-place-overlay circle {
+  fill: #f5ce73;
+  stroke: #342518;
+  stroke-width: 2;
+}
+.building-place-overlay circle.active {
+  fill: #fff7e2;
+  stroke: #9b3f1d;
+  stroke-width: 3;
+}
+.building-place-overlay text {
+  fill: #fff7e2;
+  stroke: #342518;
+  stroke-width: 3;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  font-size: 13px;
+  font-weight: 600;
+}
+#building-place-search details {
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+#building-place-search input {
+  display: block;
+  margin-block: 4px 8px;
+  width: 100%;
+}
+#building-place-search ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+#building-place-search li,
+.building-place-pager:not([hidden]) {
+  display: flex;
+  gap: 4px;
+  margin-block: 4px;
+}
+#building-place-search li button:first-child {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+#building-place-search button[aria-pressed='true'] {
+  border-color: var(--gold);
+}
 body:has(#inspect-mode:not(:checked)) [data-urban-selection],
 body:has(#inspect-mode:not(:checked)) .urban-selection-name {
   display: none !important;

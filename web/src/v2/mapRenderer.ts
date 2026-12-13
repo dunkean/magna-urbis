@@ -27,6 +27,7 @@ import { Miniature } from './display/miniature';
 import { DisplayReadiness, frameProblems, nextFrame, type FrameState } from './display/readiness';
 import { TownProducts } from './display/townProducts';
 import { WaterProducts } from './display/waterProducts';
+import { noteNamesOnlyUpdate } from './drawnLabels';
 
 /** What draws the map now: the 2D ground (GPU backend or CPU raster), the view in charge and the tilted view. */
 export interface MapDisplayReport {
@@ -118,6 +119,21 @@ export class MapRenderer {
   // --- appearance ----------------------------------------------------------------------------------------------------
   set(world: World, settings: V2Settings, r: ResolvedAppearance, layers: Partial<ExportLayers> = {}, request = new RenderReadiness(r.target === 'export' ? 'capture' : '2d')): Promise<void> {
     return this.appearance.apply(world, settings, r, layers, request, this.view);
+  }
+
+  /** Names alone changed on the map shown (same geometry, `world` differs only by `names`): the cartography takes the new
+   * labels and the next rest frame, top or tilted, places them for the live text layer. No pass, tile or layer is
+   * invalidated. False while an appearance is being applied or when no renderer shows this map: call set() instead. */
+  updateNames(world: World): boolean {
+    const shown = this.map.world;
+    if (this.map.preparing || this.map.disposed || !shown || shown.mapSize !== world.mapSize || shown.seed !== world.seed || shown.terrain !== world.terrain) return false;
+    if (!this.products.cartography.updateNames(world)) return false;
+    this.map.world = world;
+    this.map.stats.namesRevision = Number(this.map.stats.namesRevision ?? 0) + 1;
+    noteNamesOnlyUpdate();
+    // The picture at rest is due again: it places the names (restFrame / placeTiltedNames read paintRevision).
+    this.map.repaint();
+    return true;
   }
 
   // --- the view on screen --------------------------------------------------------------------------------------------

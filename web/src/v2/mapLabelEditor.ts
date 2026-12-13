@@ -2,6 +2,7 @@ import type { World, Vec2 } from '../gen/types';
 import type { NameEntry } from '../gen/names/types';
 import type { View } from '../render/view';
 import { screenProjection, type ScreenProjection } from '../render/world/camera';
+import { screenLabelDistance, screenOf } from './labelPicking';
 import type { V2Settings } from './contracts';
 import { onLanguageChange, translate, registerMessages } from './i18n';
 import { mapPresentation } from './mapPresentation';
@@ -835,15 +836,20 @@ export function mountMapLabelEditor(
     const view = api.getView?.(),
       limit = view ? PICK_PX / view.scale : (api.getWorld()?.mapSize ?? 0) * 0.03,
       drawn = drawnLabelIds();
+    // Names are measured where they are drawn: projected anchors and paths in CSS pixels, in the top and tilted views
+    // (a ground distance would be wrong in perspective). Without a projection the top-view ground distance stands.
+    const rect = api.map && view ? api.map.getBoundingClientRect() : undefined,
+      projection = view && rect ? (api.projection?.() ?? screenProjection(view, rect.width, rect.height)) : undefined,
+      click = projection ? screenOf(projection, point) : undefined;
     let best: LabelCandidate | undefined,
-      distance = limit;
+      distance = click ? PICK_PX : limit;
     for (const c of candidates) {
       if (!c.text) continue;
       const edit = edits()[c.id];
       // Picking reads what the map shows: a label counts only where it is drawn.
       if (edit?.hidden || (drawn && !drawn.has(c.id))) continue;
       const anchor = edit?.anchor ?? c.anchor;
-      const d = Math.min(Math.hypot(anchor.x - point.x, anchor.y - point.y), edit?.anchor ? Infinity : pathDistance(c.path, point));
+      const d = click && projection ? screenLabelDistance(projection, click, anchor, edit?.anchor ? undefined : c.path) : Math.min(Math.hypot(anchor.x - point.x, anchor.y - point.y), edit?.anchor ? Infinity : pathDistance(c.path, point));
       // Author labels win ties: they are what the user just placed.
       const score = d * (c.id.startsWith('free:') ? 0.7 : 1);
       if (score < distance) {

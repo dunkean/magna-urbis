@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { editorSection, inspectorHost } from '../src/v2/editingTools';
+import { editorSection, INSPECTOR_HOST } from '../src/v2/editingTools';
+import { levelsAbove, selectionParents } from '../src/v2/page/selectionParents';
 import { extendSelection, mergeRefusal, mergeSubdivisions, type AreaSelection, type SelectedArea } from '../src/v2/subdivisionEdits';
 import { createMapEditingActions } from '../src/v2/page/mapEditing';
 import { polygonArea } from '../src/v2/urbanEditOptions';
@@ -27,9 +28,31 @@ describe('Edit tab sections', () => {
     expect(editorSection('labels')).toBe('names');
     expect(['navigate', 'family', 'busy', 'placement'].map(editorSection)).toEqual([undefined, undefined, undefined, undefined]);
   });
-  it('keeps the selected city in the Edit tab and gives it back to the Cities tab', () => {
-    expect(inspectorHost(true)).toBe('#edit-buildings');
-    expect(inspectorHost(false)).toBe('#city-inspector');
+  it('keeps one inspector in the Edit tab, whatever tab is open', () => {
+    expect(INSPECTOR_HOST).toBe('#edit-buildings');
+  });
+});
+
+describe('selection parents', () => {
+  const at = { x: 5, y: 5 };
+  it('lists the levels above the selection, largest first', () => {
+    expect(levelsAbove('house')).toEqual(['settlement', 'quarter', 'block', 'parcel']);
+    expect(levelsAbove('block')).toEqual(['settlement', 'quarter']);
+    expect(levelsAbove('settlement')).toEqual([]);
+  });
+  it('takes each parent from the same town, always lists the town and skips levels missing at the point', () => {
+    const found = [
+      { kind: 'building' as const, town: 'main' },
+      { kind: 'parcel' as const, town: 'other' },
+      { kind: 'parcel' as const, town: 'main' },
+      { kind: 'quarter' as const, town: 'main' },
+      { kind: 'road' as const },
+    ];
+    const crumbs = selectionParents(found, 'main', 'house', at);
+    expect(crumbs.map(c => c.level)).toEqual(['settlement', 'quarter', 'parcel']);
+    expect(crumbs[2].entity).toBe(found[2]);
+    expect(crumbs.every(c => c.point === at)).toBe(true);
+    expect(selectionParents(found, 'main', 'quarter', at).map(c => c.level)).toEqual(['settlement']);
   });
 });
 

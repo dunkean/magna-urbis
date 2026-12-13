@@ -87,7 +87,11 @@ export class CartographyProducts implements Cartography {
   /** The forest field and occupation the vector woods follow (cartography/woods.ts, R5-4). */
   private woodsForest?: { field: ForestField; occupation?: ForestOccupation };
   private async forestOfWoods(world: World, r: NonNullable<MapState['resolved']>): Promise<{ field: ForestField; occupation?: ForestOccupation } | undefined> {
-    const [field, occupation] = await Promise.all([v2DisplayForest(world, this.map.settings!, woodsLook(r)), v2BuildingOccupation(world).read()]);
+    // The forest field follows the display settings (biome, climate). Without them (a map not yet configured), the
+    // woods draw as plain land-use areas rather than failing the whole overlay pass.
+    const settings = this.map.settings;
+    if (!settings) return undefined;
+    const [field, occupation] = await Promise.all([v2DisplayForest(world, settings, woodsLook(r)), v2BuildingOccupation(world).read()]);
     return field && { field, occupation };
   }
 
@@ -244,6 +248,21 @@ export class CartographyProducts implements Cartography {
     this.map.passes.reset('overlays');
   }
   private cartographyState?: { config: string; content: string; lookKey: string; scene: Scene; world: World; names: number };
+  /** A rename, a moved label, a hidden or styled name on the same map: only the names of the renderer change. The
+   * scene, tiles, live layers and the cartography pass stay; `world` becomes the map's source. False when no
+   * renderer shows this map yet (the caller then runs a whole update). */
+  updateNames(world: World): boolean {
+    const renderer = this.renderer,
+      shown = this.shown,
+      state = this.cartographyState;
+    if (!renderer || !shown || !state || shown.world.mapSize !== world.mapSize) return false;
+    const next: World = { ...shown.world, names: world.names };
+    if (!renderer.updateNames(next)) return false;
+    this.shown = { source: world, key: shown.key, world: next };
+    this.cartographyState = { ...state, world: next };
+    this.map.stats.cartographyUpdate = 'names';
+    return true;
+  }
   overlaysPass(): void {
     const r = this.map.resolved!,
       layers = this.map.exportLayers;

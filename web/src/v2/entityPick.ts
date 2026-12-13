@@ -7,7 +7,7 @@ import { activitySitesOf } from './activitySites';
 import { buildingAt, townUrban } from './edits';
 import { nativeCityRecords } from './nativeProducts';
 
-export type EntityKind = 'building' | 'gate' | 'wall' | 'bridge' | 'harbour' | 'farm' | 'isolated' | 'street' | 'road' | 'river' | 'lake' | 'sea' | 'parcel' | 'block' | 'quarter' | 'settlement';
+export type EntityKind = 'building' | 'gate' | 'tower' | 'moat' | 'fort' | 'wall' | 'bridge' | 'harbour' | 'farm' | 'isolated' | 'street' | 'road' | 'river' | 'lake' | 'sea' | 'parcel' | 'block' | 'quarter' | 'settlement';
 export type TownHit = { settlement: string; index: number; building: UrbanLayer['buildings'][number] };
 export interface Entity {
   kind: EntityKind;
@@ -19,6 +19,7 @@ export interface Entity {
   rings: Vec2[][];
   point: Vec2;
   hit?: TownHit;
+  fortification?: { key: string; gateId?: number; towerIndex?: number };
 }
 
 /** Metres per pixel-tolerance above which a click reads the map from afar: quarters, then whole settlements only. */
@@ -86,14 +87,37 @@ function townEntities(world: World, town: Settlement, p: Vec2, tolerance: number
     const found = picked ?? buildingAt(world, p),
       hit = found?.settlement === town.key ? found : undefined;
     if (hit) own.push(entity('building', hit.index, [hit.building.poly, ...(hit.building.courtyards ?? [])], hit));
-    (urban.walls ?? []).forEach((wall, index) => {
-      const gate = wall.gates.find(g => Math.hypot(g.x - p.x, g.y - p.y) <= Math.max(8, tolerance));
-      if (gate) own.push(entity('gate', index, [box(gate, Math.max(6, wall.thickness * 2))]));
-      const path = wall.closed && wall.path.length ? [...wall.path, wall.path[0]] : wall.path;
-      if (nearestSegment(p, path).distance <= wall.thickness / 2 + Math.min(tolerance, 4)) own.push(entity('wall', index, [lineRing(wall.path, wall.closed)]));
-    });
     const native = nativeCityRecords(world)?.[town.key],
-      quays = native?.layouts?.[0]?.structure?.quays;
+      enclosures = native?.layouts?.[0]?.enclosures;
+    const defences: Entity[] = [];
+    (urban.walls ?? []).forEach((wall, index) => {
+      const enclosure = enclosures?.[index],
+        key = enclosure?.edit_key;
+      const addDefence = (kind: EntityKind, rings: Vec2[][], part?: Omit<NonNullable<Entity['fortification']>, 'key'>) => defences.push({ ...entity(kind, index, rings), ...(key && { fortification: { key, ...part } }) });
+      const distance = (g: Vec2) => Math.hypot(g.x - p.x, g.y - p.y);
+      const gate = wall.gates.filter(g => distance(g) <= Math.max(8, tolerance)).sort((a, b) => distance(a) - distance(b))[0];
+      if (gate) {
+        const record = enclosure?.gate_records?.find(g => g.state === 'open' && Math.hypot(g.at.x - gate.x, g.at.y - gate.y) < 0.1);
+        addDefence('gate', [box(gate, Math.max(6, wall.thickness * 2))], { gateId: record?.id });
+      }
+      const towerIndex = enclosure?.towers_detail?.findIndex(tower => inside(tower.footprint, p)) ?? -1;
+      const tower = enclosure?.towers_detail?.[towerIndex];
+      if (tower) addDefence('tower', [tower.footprint.outer, ...tower.footprint.holes], { towerIndex });
+      const ditch = enclosure?.ditch?.find(reach => inside(reach.shape, p));
+      if (ditch) addDefence('moat', [ditch.shape.outer, ...ditch.shape.holes]);
+      const path = wall.closed && wall.path.length ? [...wall.path, wall.path[0]] : wall.path;
+      if (nearestSegment(p, path).distance <= wall.thickness / 2 + Math.min(tolerance, 4)) {
+        const fort = !!enclosure?.purpose && ['castle', 'urban-castle', 'urban-garrison', 'citadel'].includes(enclosure.purpose);
+        addDefence(fort ? 'fort' : 'wall', [lineRing(wall.path, wall.closed)]);
+      }
+    });
+    const order: EntityKind[] = ['gate', 'tower', 'fort', 'wall', 'moat'];
+    own.push(...defences.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.kind === 'gate' ? distanceToGate(a) - distanceToGate(b) : 0)));
+    function distanceToGate(hit: Entity): number {
+      const [a, , c] = hit.rings[0];
+      return Math.hypot(p.x - (a.x + c.x) / 2, p.y - (a.y + c.y) / 2);
+    }
+    const quays = native?.layouts?.[0]?.structure?.quays;
     if (quays) quays.forEach((quay, index) => inside(quay.shape, p) && own.push(entity('harbour', index, [quay.shape.outer])));
     else (urban.quays ?? []).forEach((ring, index) => ring.length >= 4 && pointInRing(ring, p) && own.push(entity('harbour', index, [ring])));
     const reach = block >= 0 ? 0 : tolerance,

@@ -163,6 +163,10 @@ export interface CanvasRenderer {
   drawCachedMap(target: CanvasLike, box: Rect4): boolean;
   /** Reuse immutable scene tiles and resources after detail arrival. False requires a new renderer. */
   update(world: World, scene: Scene, style?: MapStyle | Palette, sameContent?: boolean): boolean;
+  /** Names alone changed (text, visibility, anchor, style of a name): the labels are built again from `world.names` and
+   * the next placement replaces the live text, nothing else is invalidated. False: `world` is not this renderer's map
+   * (other size or seed), the caller updates the whole renderer instead. */
+  updateNames(world: World): boolean;
   /** Switch the drawing recipe while retaining this scene's geometry and GPU layer. */
   setLook(look: Pick<CanvasRendererDeps, 'palette' | 'colors' | 'brushes' | 'vegetation' | 'mask' | 'fullLanduse' | 'roadLook'>): void;
   setLabels(labels: Label[]): void;

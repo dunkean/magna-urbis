@@ -59,7 +59,7 @@ try {
   assert(generated.counts.parcels > 0, 'the procedural city has parcels to merge');
   await page.locator('#family-tab-map').click();
   await page.locator('[data-editor-open=city]').click();
-  await page.locator('#edit-city-level').selectOption('any');
+  await page.locator('#inspect-target').selectOption('any');
   const view = await page.evaluate(() => window.__v2Test.view('2d-core'));
   await settleV2(page);
   const box = await page.locator('#map').boundingBox();
@@ -123,7 +123,7 @@ try {
   const before = await urbanOf(lots.key);
   // The user's path: inspection on, the Anything target.
   assert(await page.locator('#inspect-mode').isChecked());
-  assert.equal(await page.locator('#edit-city-level').inputValue(), 'any');
+  assert.equal(await page.locator('#inspect-target').inputValue(), 'any');
   const a = toScreen(lots.a.at),
     b = toScreen(lots.b.at),
     c = lots.c && toScreen(lots.c.at);
