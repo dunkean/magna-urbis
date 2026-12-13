@@ -27,6 +27,16 @@ SUBURBS = {
 }
 
 
+# Previous cuts in aligned streets. The measurements use the old endpoints,
+# never a projection across a missing stretch, and exclude water and walls.
+JOURNEYS = [
+    ((4453.33, 3725), (4462.78, 3725)),
+    ((4670.56, 4550), (4680, 4550)),
+    ((3110.67, 3395), (3120.55, 3395)),
+    ((4255, 4100.83), (4255, 4091.67)),
+]
+
+
 def xy(p):
     return p["x"], p["y"]
 
@@ -175,7 +185,16 @@ def inventory(w):
             current[key] = (street, q)
     outside = graph(outer_land, anchors)
     inside = graph([p.intersection(hull) for p in land], anchors)
-    full = graph(land, anchors)
+    checkpoints = {pt: Point(pt) for pair in JOURNEYS for pt in pair}
+    full = graph(land, anchors | checkpoints)
+    journeys = []
+    for a, b in JOURNEYS:
+        trip = walk(full, a).get(b)
+        direct = Point(a).distance(Point(b))
+        journeys.append(dict(start=a, end=b, direct_m=rounded(direct),
+                             trip_m=rounded(trip) if trip is not None else None,
+                             continuous=trip is not None and trip <= direct + 0.1))
+    write("journeys", journeys)
     rerouted = []
     for key in SUBURBS:
         enclosed = hull.contains(anchors[key])
@@ -270,6 +289,9 @@ def inventory(w):
     write("bridges", decks)
     # A regional road beneath a drawn deck can have a slightly curved axis.
     exclusions = union_all([axis.buffer(width / 2, cap_style="flat") for axis, width in spans])
+    # The displayed water polygon can coincide with a bank road over metres.
+    # Record both the raw overlap and the part more than EPS into open water.
+    open_water = shore.buffer(-EPS)
     faults = []
     tails = []
     index = STRtree([p for _, _, p in streets])
@@ -288,12 +310,19 @@ def inventory(w):
         for reason, collision in [("wet_off_deck", path.intersection(shore).difference(exclusions)),
                                   ("curtain_body", path.intersection(body)), ("gate_mass", path.intersection(barriers))]:
             if not collision.is_empty and (reason != "wet_off_deck" or collision.length > EPS):
+                in_water = None
+                if reason == "wet_off_deck":
+                    in_water = collision.intersection(open_water).length
+                    if in_water <= EPS:
+                        reason = "bank_contact"
                 faults.append(dict(street=k, role=role, reason=reason, length=rounded(collision.length),
-                                   x=round(collision.centroid.x), y=round(collision.centroid.y)))
+                                   x=round(collision.centroid.x), y=round(collision.centroid.y),
+                                   open_water_m=rounded(in_water) if in_water is not None else None))
     print("Unmatched records", unmatched, "intersections", faults)
     write("collisions", faults)
     write("tails", tails)
     issues = [("unmatched", unmatched)]
+    issues.extend(("lost_street_link", r["start"]) for r in journeys if not r["continuous"])
     sites = []
     for site in w.get("reported", []):
         p = Point(xy(site))
