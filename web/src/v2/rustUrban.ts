@@ -1042,7 +1042,7 @@ export async function generateRustTown(
           const shape = siteSeeds[request.id] !== undefined && drawn !== undefined && String(drawn) === siteSeeds[request.id] ? rest : patch;
           if (!Object.keys(shape).length) return [];
           if (isMassingEdit(shape)) {
-            if (!massingEditApplied(request.programme, shape)) throw new Error('Update the Rust engine to edit the roof or storeys while retaining the existing footprint.');
+            if (!massingEditApplied(request.programme, shape)) throw new Error('The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.');
             return [];
           }
         }

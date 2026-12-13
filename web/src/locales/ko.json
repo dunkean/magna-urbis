@@ -2964,7 +2964,7 @@
   "Local choices take priority unless replaced. Only affected stages are rebuilt.": "덮어쓰지 않는 한 개별 선택이 우선합니다. 영향받는 단계만 다시 생성됩니다.",
   "House edit refused. The previous buildings have been retained.": "집 편집이 거부되었습니다. 이전 건물이 유지됩니다.",
   "This model does not fit the parcel. The previous building is retained.": "이 모델은 필지에 맞지 않습니다. 이전 건물이 유지됩니다.",
-  "Update the Rust engine to edit the roof or storeys while retaining the existing footprint.": "기존 건물 외곽을 유지한 채 지붕이나 층수를 편집하려면 Rust 엔진을 업데이트하세요.",
+  "The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.": "변경 사항을 적용하면서 기존 건물 외곽을 유지할 수 없었습니다. 다른 지붕이나 층수를 선택하세요.",
   "⚄ Reroll layout & descendants": "⚄ 배치 및 하위 요소 다시 생성",
   "⚄ Reroll parcel & buildings": "⚄ 필지 및 건물 다시 생성",
   "⚄ Reroll buildings only": "⚄ 건물만 다시 생성",

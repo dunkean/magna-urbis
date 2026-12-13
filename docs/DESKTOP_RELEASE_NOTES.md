@@ -13,6 +13,7 @@
 - Open a floor plan and a fast 3D preview in the larger building viewer. Pause the orbit, load exterior detail on demand and retry the 3D view if it fails.
 - Search for places and buildings by name or type, then locate the result on the map or open its inspector.
 - Move, rotate, duplicate, delete or restore a house. Protect individual houses so they survive regeneration of the surrounding area.
+- Roof and storey edits apply to generated houses while keeping their footprint and entrance in place.
 - Select parcels, blocks or quarters with a rectangle or lasso. Filter the selection by type, review the affected area and apply shared changes together.
 - Select houses by area and type to change their roofs or protect them together. The inspector shows mixed roof shapes and explains which houses are excluded from an edit.
 - Generate new houses on the existing street and parcel plan. Delete or restore selected areas and discard pending changes from the inspector.

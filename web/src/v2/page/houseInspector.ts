@@ -13,7 +13,8 @@ import { validateSettings } from '../project';
 import { houseControlDefaults, urbanField } from '../urbanControlSchema';
 import { mountParameterForm } from '../parameterForm';
 import { compatibleBuildingTypes, floorsForHeight, polygonArea } from '../urbanEditOptions';
-import { massingRoofs, siteQuarter, siteBlock } from '../../../../rust/bridge/urbanHouseEdits';
+import { editableMassingBodies, massingRoofs, siteQuarter, siteBlock } from '../../../../rust/bridge/urbanHouseEdits';
+import type { PlacementRequest, PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import { buildingAt, townUrban, buildingSignature, validateBuildingPatch, isBuildingEdit, sameSourceBuilding, type BuildingEdit } from '../edits';
 import { commitHouseEdit, confirmParcelScope, houseEditTarget, mountHouseEditTools, parcelEditScope } from './houseEditTools';
 import { mountHouseGroupTools } from './houseGroupTools';
@@ -199,8 +200,9 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         }
       }
       const mountHouseControls = () => {
-        const actual = city?.scene?.buildings.find(building => building.id === (b as UrbanBuilding & { nativeId?: string }).nativeId);
-        const rawRoof = actual?.volumes[0]?.roof_system ?? actual?.cartographic?.roof_system ?? (actual as { programme?: { massing?: { roof?: string }[] } } | undefined)?.programme?.massing?.[0]?.roof;
+        const actual = city?.scene?.buildings.find(building => building.id === (b as UrbanBuilding & { nativeId?: string }).nativeId) as (PlacedBuilding & Pick<PlacementRequest, 'programme'>) | undefined;
+        const body = editableMassingBodies(actual?.programme ?? site?.programme ?? nativeRequest?.programme)[0];
+        const rawRoof = actual?.volumes[0]?.roof_system ?? body?.roof ?? actual?.cartographic?.roof_system;
         // City volumes name their roof by massing shape ('hip'); the editor offers native roof systems ('RF-HIP').
         const roof = rawRoof && (Object.entries(massingRoofs).find(([, shape]) => shape === rawRoof)?.[0] ?? rawRoof);
         const scope: UrbanControlScope = {

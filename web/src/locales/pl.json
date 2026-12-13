@@ -2964,7 +2964,7 @@
   "Local choices take priority unless replaced. Only affected stages are rebuilt.": "Ustawienia lokalne mają pierwszeństwo, chyba że zostaną zastąpione. Przebudowywane są tylko dotknięte etapy.",
   "House edit refused. The previous buildings have been retained.": "Odrzucono zmianę domu. Zachowano poprzednie budynki.",
   "This model does not fit the parcel. The previous building is retained.": "Ten model nie mieści się na działce. Zachowano poprzedni budynek.",
-  "Update the Rust engine to edit the roof or storeys while retaining the existing footprint.": "Zaktualizuj silnik Rust, aby edytować dach lub kondygnacje z zachowaniem istniejącego rzutu.",
+  "The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.": "Nie udało się zachować istniejącego obrysu budynku. Wybierz inny dach lub inną liczbę kondygnacji.",
   "⚄ Reroll layout & descendants": "⚄ Losuj ponownie układ i elementy podrzędne",
   "⚄ Reroll parcel & buildings": "⚄ Losuj ponownie działkę i budynki",
   "⚄ Reroll buildings only": "⚄ Losuj ponownie tylko budynki",

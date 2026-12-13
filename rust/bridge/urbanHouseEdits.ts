@@ -100,7 +100,7 @@ export function localArchitectureSettings(settings: PlacementBatchSettings, layo
     for (const [id, edit] of Object.entries(layout.overrides?.quarters ?? {})) if (isMassingEdit(edit.houseConfig)) houses.massing[`q:${id}`] = edit.houseConfig!;
     for (const [id, edit] of Object.entries(parcels.overrides?.blocks ?? {})) if (isMassingEdit(edit.houseConfig)) houses.massing[`block:${id}`] = edit.houseConfig!;
     for (const [id, edit] of Object.entries(parcels.overrides?.parcels ?? {})) if (isMassingEdit(edit.houseConfig)) houses.massing[`p:${id}`] = edit.houseConfig!;
-    for (const [id, edit] of Object.entries(buildings)) if (isMassingEdit(edit)) houses.massing[`b:${id}`] = edit;
+    for (const [id, { culture: _culture, ...edit }] of Object.entries(buildings)) if (isMassingEdit(edit)) houses.massing[`b:${id}`] = edit;
   }
   return { ...settings, houses };
 }
@@ -116,12 +116,27 @@ export function isMassingEdit(patch?: Partial<HouseConfig>): boolean {
 }
 /** Roof systems the city-volume renderer (urban/massing.rs) can apply to a retained footprint. */
 export const massingRoofs: Record<string, string> = { 'RF-GABLE': 'gable', 'RF-HIP': 'hip', 'RF-FLAT': 'flat', 'RF-DOME': 'dome', 'RF-PYRAMID': 'pyramid', 'RF-CONICAL': 'cone', 'RF-CONE': 'cone', 'RF-SHED': 'shed', 'RF-BARREL': 'barrel' };
+type MassingBody = { minor?: boolean; form?: string; roof?: string; floors?: number; volumes?: MassingBody[] | null };
+const massingBody = (value: unknown): value is MassingBody => !!value && typeof value === 'object' && !Array.isArray(value);
+/** Details the native in-place edit keeps as they are (urban/massing/edits.rs `fixed_detail`): minor pieces or volumes
+ * (porch, dormer, log pile, bake oven…) and the vault of a snow-house entrance tunnel. */
+const tunnelVault = (body: MassingBody): boolean => body.form === 'igloo' && body.roof === 'barrel';
+/** The bodies whose roof and storeys a native massing edit rewrites: every volume of a composite piece, else the piece
+ * itself, without the fixed details. A snow house edited to a barrel vault keeps its bodies (nothing else to check). */
+export function editableMassingBodies(programme: PlacementRequest['programme']): MassingBody[] {
+  const pieces = (programme as { massing?: unknown } | null | undefined)?.massing;
+  if (!Array.isArray(pieces)) return [];
+  const major = pieces.flatMap(piece => (!massingBody(piece) ? [] : Array.isArray(piece.volumes) ? piece.volumes.filter(massingBody) : [piece])).filter(body => body.minor !== true);
+  const bodies = major.filter(body => !tunnelVault(body));
+  return bodies.length ? bodies : major;
+}
+/** Whether the retained site already carries a roof/storey edit, as urban/massing/edits.rs applies it. */
 export function massingEditApplied(programme: PlacementRequest['programme'], patch: Partial<HouseConfig>): boolean {
-  const pieces = (programme as { massing?: any[] } | undefined)?.massing;
-  const volumes = Array.isArray(pieces) ? pieces.flatMap(piece => piece.volumes?.filter((v: any) => !v.minor) ?? [piece]) : [];
+  const bodies = editableMassingBodies(programme);
   const roof = patch.overrides?.roof,
     floors = patch.overrides?.floors;
-  return volumes.length > 0 && (!roof || (!!massingRoofs[roof] && volumes.every(volume => volume.roof === massingRoofs[roof]))) && (floors == null || volumes.every(volume => volume.floors === floors));
+  const shape = roof ? massingRoofs[roof] : undefined;
+  return bodies.length > 0 && (!roof || (!!shape && bodies.every(body => body.roof === shape))) && (floors == null || bodies.every(body => body.floors === floors));
 }
 export function scopedHouseEdit(layout: LayoutConfig, parcels: ParcelConfig, quarter: string | undefined, parcel: string, own?: HouseEditConfig, block?: string): Partial<HouseConfig> {
   const { culture: _culture, ...house } = own ?? {};

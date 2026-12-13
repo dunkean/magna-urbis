@@ -122,6 +122,16 @@ describe('subdivision architecture inheritance and variations', () => {
     expect(massingEditApplied({ massing: [{ roof: 'hip', floors: 2 }] } as never, patch)).toBe(true);
     expect(massingEditApplied({ massing: [{ roof: 'gable', floors: 2 }] } as never, patch)).toBe(false);
   });
+  it('sends roof and storeys to native massing independently of the house style', () => {
+    const vertical = { overrides: { roof: 'RF-HIP', floors: 2 } as never };
+    const settings = localArchitectureSettings({}, defaultLayoutConfig(), defaultParcelConfig(), {
+      'plain/building': vertical,
+      'styled/building': { ...vertical, culture: 'bastide' },
+    }, true);
+    const { houses } = JSON.parse(architectureProfile(settings)!);
+    expect(houses.buildings).toEqual({ 'styled/building': { styles: [{ culture: 'bastide', weight: 1 }], spread: 'lot' } });
+    expect(houses.massing).toEqual({ 'b:plain/building': vertical, 'b:styled/building': vertical });
+  });
   it('shows localized common nouns in selection titles without changing the proper name or authored labels', () => {
     const world = {
       names: {

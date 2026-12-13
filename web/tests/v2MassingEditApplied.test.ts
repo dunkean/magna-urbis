@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { editableMassingBodies, massingEditApplied } from '../../rust/bridge/urbanHouseEdits';
+
+const patch = { overrides: { roof: 'RF-HIP', floors: 3 } as never };
+const programme = (massing: unknown[]) => ({ massing }) as never;
+
+describe('massingEditApplied follows urban/massing/edits.rs', () => {
+  it('ignores minor pieces the native edit keeps (yard details, porches, dormers)', () => {
+    const edited = programme([
+      { roof: 'hip', floors: 3, eave_m: 9 },
+      { roof: 'flat', floors: 1, minor: true, eave_m: 1.4 },
+      { roof: 'gable', floors: 3, volumes: [{ roof: 'hip', floors: 3 }, { roof: 'shed', floors: 1, minor: true }] },
+    ]);
+    expect(editableMassingBodies(edited)).toHaveLength(2);
+    expect(massingEditApplied(edited, patch)).toBe(true);
+  });
+  it('still reports a body the engine did not edit', () => {
+    expect(massingEditApplied(programme([{ roof: 'hip', floors: 3 }, { roof: 'gable', floors: 3 }]), patch)).toBe(false);
+    expect(massingEditApplied(programme([{ roof: 'hip', floors: 2 }]), patch)).toBe(false);
+    expect(massingEditApplied(programme([{ roof: 'flat', floors: 1, minor: true }]), patch)).toBe(false);
+    expect(massingEditApplied(undefined as never, patch)).toBe(false);
+    expect(massingEditApplied(programme([{ roof: 'hip', floors: 3 }]), { overrides: { roof: 'RF-MANSARD' } as never })).toBe(false);
+  });
+  it('keeps the snow-house tunnel vault and tolerates empty pieces', () => {
+    const igloo = programme([{ form: 'igloo', roof: 'dome', floors: 3 }, { form: 'igloo', roof: 'barrel', floors: 1 }, null]);
+    expect(massingEditApplied(igloo, { overrides: { floors: 3 } as never })).toBe(true);
+    expect(massingEditApplied(programme([{ form: 'igloo', roof: 'barrel', floors: 1 }]), { overrides: { roof: 'RF-BARREL' } as never })).toBe(true);
+  });
+  it('checks storeys alone and roof alone on composite volumes', () => {
+    const composite = programme([{ roof: 'hip', floors: 2, volumes: [{ roof: 'hip', floors: 2 }, { roof: 'hip', floors: 2, base_m: 0 }] }]);
+    expect(massingEditApplied(composite, { overrides: { floors: 2 } as never })).toBe(true);
+    expect(massingEditApplied(composite, { overrides: { roof: 'RF-HIP' } as never })).toBe(true);
+    expect(massingEditApplied(composite, { overrides: { roof: 'RF-GABLE' } as never })).toBe(false);
+  });
+});

@@ -56,9 +56,9 @@ export function mountPageStartup(): void {
     'Reroll house': { en: 'Reroll house', fr: 'Nouvelle variation' },
     'Apply selection': { en: 'Apply selection', fr: 'Appliquer à la sélection' },
     'Choose a style, roof or storeys, then apply.': { en: 'Choose a style, roof or storeys, then apply.', fr: 'Choisissez un style, un toit ou des étages, puis appliquez.' },
-    'Update the Rust engine to edit the roof or storeys while retaining the existing footprint.': {
-      en: 'Update the Rust engine to edit the roof or storeys while retaining the existing footprint.',
-      fr: 'Actualisez le moteur Rust pour modifier le toit ou les étages en conservant l’emprise.',
+    'The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.': {
+      en: 'The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.',
+      fr: 'La modification a échoué à préserver l’emprise du bâtiment. Choisissez un autre toit ou un autre nombre d’étages.',
     },
     'This model does not fit the parcel. The previous building is retained.': { en: 'This model does not fit the parcel. The previous building is retained.', fr: 'Ce modèle ne tient pas dans la parcelle. Le bâtiment précédent est conservé.' },
     'Replace descendant overrides': { en: 'Replace descendant overrides', fr: 'Remplacer les réglages des descendants' },
