@@ -17,6 +17,24 @@ const context = await launchV2Chrome({ freshProfile: true, viewport: { width: 18
 try {
   const page = await capturePage(context);
   console.log(await require4090(page));
+  if (process.argv.includes('--warm')) {
+    // Prime the exact studio link, then check the world on the same origin
+    // and in the same profile. No storage reset between visits.
+    const studio = new URL(url);
+    studio.searchParams.delete('test');
+    const validators = new Map();
+    context.on('response', r => {
+      if (r.request().method() === 'HEAD' && r.headers()['content-type']?.startsWith('application/wasm')) {
+        validators.set(new URL(r.url()).pathname, r.headers().etag);
+      }
+    });
+    await page.goto(studio.href, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => ['road', 'trail'].every(k => document.querySelector('.fmg-' + k + '-line')?.getAttribute('d')?.length > 10), undefined, { timeout: 180000 });
+    console.log('Studio WASM validators', Object.fromEntries(validators));
+    for (const dir of ['wasm', 'wasm-threads']) {
+      assert.ok([...validators].some(([path, tag]) => path.endsWith('/' + dir + '/magna_urbis_wasm_bg.wasm') && tag));
+    }
+  }
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__v2Test?.world()?.settlements?.length, undefined, { timeout: 180000 });
   await settleV2(page);
@@ -68,7 +86,11 @@ try {
   };
   const loose = decks.flatMap(d => [d[0], d.at(-1)]).filter(p => !reachesStreet(p));
   const gates = enclosures.flatMap(e => e.gates);
-  const retired = [[4296, 4258], [4110, 3828], [3843, 3371], [3891, 3552], [4056, 4091]];
+  const reported = [[3882, 4734], [3774, 4716], [3422, 4326], [3283, 4057], [3246, 3820], [3216, 3775]];
+  const retired = [[4296, 4258], [4110, 3828], [3843, 3371], [3891, 3552], [4056, 4091], ...reported];
+  for (const [x, y] of reported) {
+    assert.ok(walls[0].gates.every(pair => distToPolyline({ x, y }, pair) > 15), 'Wall opening at ' + [x, y]);
+  }
   const stale = gates.filter(g => retired.some(([x, y]) => dist(g, { x, y }) < 8));
   const unused = walls.flatMap(w => w.gates).filter(([a, b]) => !routes.some(r => segments(r).some(([p, q]) => segHit(p, q, a, b))));
   console.log({ streets: streets.length, gates: gates.length, decks: decks.length, misses, loose, stale, unused });

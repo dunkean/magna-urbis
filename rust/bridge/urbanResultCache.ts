@@ -7,6 +7,29 @@ const DB_NAME = 'magna-urbis-urban-cache',
   STORE = 'results',
   META = 'metadata';
 
+/** Vite keeps the same server build ID and module URLs across prepare:v2.
+ * The worker may fall back to the single-thread engine. Both files therefore
+ * identify a generation, even when the requested threading mode is unchanged. */
+export async function servedUrbanBuild(base: string): Promise<string> {
+  const tags = await Promise.all(['wasm', 'wasm-threads'].map(async dir => {
+    const url = new URL(`../pkg/${dir}/magna_urbis_wasm_bg.wasm`, base);
+    const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(2000) });
+    const tag = response.headers.get('etag');
+    if (!response.ok || !tag || !response.headers.get('content-type')?.startsWith('application/wasm')) {
+      throw new Error('Unversioned urban engine');
+    }
+    return tag;
+  }));
+  return JSON.stringify(tags);
+}
+
+// Each worker loads its engine once. A reload gets a new identity. A failed
+// probe must skip persistent caches, never fall back to a previous binary.
+let served: Promise<string> | undefined;
+export function devUrbanBuild(): Promise<string> | undefined {
+  if (import.meta.env?.DEV && /^https?:/.test(import.meta.url)) return served ??= servedUrbanBuild(import.meta.url);
+}
+
 export interface UrbanCacheEntryMeta {
   key: string;
   bytes: number;
@@ -51,7 +74,7 @@ export function digestValue(value: unknown): Promise<string> {
 export async function urbanCacheKey(request: Record<string, unknown>, context: { engine: string; terrain?: string; retainedLayouts?: string }): Promise<string> {
   const input: Record<string, unknown> = {};
   for (const [name, value] of Object.entries(request)) if (!IGNORED.has(name) && name !== 'layoutsId' && value !== undefined) input[name] = value;
-  return digestValue({ v: URBAN_CACHE_VERSION, engine: context.engine, terrain: context.terrain ?? null, layouts: context.retainedLayouts ?? null, input });
+  return digestValue({ v: URBAN_CACHE_VERSION, engine: context.engine, served: await devUrbanBuild(), terrain: context.terrain ?? null, layouts: context.retainedLayouts ?? null, input });
 }
 
 /** Least recently used keys to drop so `entries` (plus `incoming` bytes) fit. */

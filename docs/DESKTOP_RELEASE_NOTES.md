@@ -1,5 +1,7 @@
 ## Alpha 0.3.19
 
+- Local web previews and city layouts now refresh after the browser generation engine is rebuilt.
+
 - Nearby roads and small suburbs can share an existing gate instead of opening separate gaps in the town wall.
 - Bridge approaches lose redundant dead ends. Simple gates have visible jambs and the same clear width in plan and satellite views.
 - Streets fit the width of wall openings, and gates left behind by removed bridges close when they no longer serve a destination.

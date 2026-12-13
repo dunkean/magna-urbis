@@ -1,8 +1,29 @@
 import { describe, expect, it, vi } from 'vitest';
-import { planEviction, readUrbanCache, urbanCacheKey, URBAN_CACHE_MAX_BYTES, writeUrbanCache } from '../../rust/bridge/urbanResultCache';
+import { planEviction, readUrbanCache, servedUrbanBuild, urbanCacheKey, URBAN_CACHE_MAX_BYTES, writeUrbanCache } from '../../rust/bridge/urbanResultCache';
 
 describe('urban result cache', () => {
   const ctx = { engine: '1', terrain: 'abc' };
+  it('distinguishes rebuilds of either dev binary and refuses unknown artifacts', async () => {
+    const base = 'http://127.0.0.1:5174/@fs/D:/project/rust/bridge/urbanResultCache.ts?t=2';
+    const tags = { wasm: 'a', 'wasm-threads': 'b' };
+    const fetch = vi.fn(async (url: URL) => {
+      const dir = url.pathname.split('/').at(-2) as keyof typeof tags;
+      return new Response(null, { headers: { etag: tags[dir], 'content-type': 'application/wasm' } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const first = await servedUrbanBuild(base);
+      tags.wasm = 'c';
+      const second = await servedUrbanBuild(base);
+      tags['wasm-threads'] = 'd';
+      expect(new Set([first, second, await servedUrbanBuild(base)]).size).toBe(3);
+      expect(fetch.mock.calls[0][0].pathname).toBe('/@fs/D:/project/rust/pkg/wasm/magna_urbis_wasm_bg.wasm');
+      tags.wasm = '';
+      await expect(servedUrbanBuild(base)).rejects.toThrow('Unversioned urban engine');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('keys ignore id/runtime and track content, typed arrays and engine', async () => {
     const a = await urbanCacheKey({ id: 1, seed: 's', kind: 'quarters', runtime: { profile: 'x' }, raster: { water: new Float32Array([1, 2]) } }, ctx);
     const b = await urbanCacheKey({ id: 9, seed: 's', kind: 'quarters', raster: { water: new Float32Array([1, 2]) } }, ctx);
