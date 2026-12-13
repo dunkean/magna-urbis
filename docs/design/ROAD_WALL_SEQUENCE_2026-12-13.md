@@ -1,10 +1,35 @@
-# Graphe des rues, ponts et enceintes — décision proposée le 13 décembre 2026
+# Graphe des rues, ponts et enceintes — première mise en œuvre du 13 décembre 2026
 
 **Commencer par préserver les jonctions et les trajets utiles.** Fixer les liaisons régionales et les franchissements structurants, esquisser les quartiers, choisir ensemble le périmètre et ses passages, puis compléter la voirie locale sous ces contraintes. Une fois les portes arrêtées, aucune correction de rue ne peut ouvrir le mur.
 
-Cette proposition précise l'ordre de migration du [graphe de rues](STREET_GRAPH_DESIGN_2026-11-20.md) et du [plan des murailles](../WALLS_ROADS_PLAN.md). Les mesures et la gestion du cache sont implémentées. Les changements de génération ci-dessous restent à réaliser.
+Cette proposition précise l'ordre de migration du [graphe de rues](STREET_GRAPH_DESIGN_2026-11-20.md) et du [plan des murailles](../WALLS_ROADS_PLAN.md). Les changements déjà réalisés et les étapes encore proposées sont distingués ci-dessous.
 
-## Kullervola, deux captures V2
+## Ce qui a changé dans le moteur
+
+Le premier lot modifie les décisions qui suppriment une rue, ajustent un circuit et autorisent une ouverture. Il réutilise la génération propre à chaque culture. Les mesures de la section suivante décrivent les deux versions antérieures à ce lot.
+
+- **Dessin du quartier.** Si le profil active `road_end_joins`, une rue publique peut rejoindre un axe en T ou un bout qui lui fait face dans son prolongement, à 12 m maximum. Le raccord doit être praticable sur le terrain et respecter les murs. L'extension de portée est désactivée pour les plans de campement à chemins. Les accès privés et les ouvrages gardent leurs propres règles.
+- **Avant la coupe aux murs.** `pipeline/plan.rs` appelle `street_graph/service.rs` après la desserte. Le petit plan spécialisé, la grammaire des quartiers, le rééquilibrage sur pilotis et les reprises d'édition passent par cette étape. Sur les plans structurés avec enceinte ou axes de transport, le graphe garde les trajets terrestres vers les centres, les axes et les deux culées. Un pont ne sert pas à prouver son propre accès. Les tronçons protégés se retrouvent par position et direction après découpage. Ce graphe temporaire est partagé en mémoire et ne change pas le format des sauvegardes.
+- **Élagage.** `trim_detours.rs` regroupe les échantillons entre changements de desserte et carrefours. Une connexion publique utile de 15 m ou moins exige un autre trajet au moins aussi court. Pour une longueur L supérieure, le plafond est le minimum de 2L + 20 m et L + 100 m. Une voie privée ne justifie pas une coupe publique. Un passage utile sans façade reste admissible comme chemin. Ces budgets portent sur chaque suppression. Ils ne bornent pas le cumul des détours d'une génération.
+- **Enceinte.** Au moment de la révision sur les lots bâtis, `fortification/fringe.rs` repère les groupes de voies extérieures de 115 m au plus à moins de 52 m de l'enceinte. Il rapproche les poches voisines et essaie au plus deux paires de points d'appui, à 126 et 160 m. Il limite l'allongement et la surface ajoutée selon les lots occupés, puis contrôle les rues, l'eau, la pente, les réserves, les voisins et les autres murs. Si la proposition échoue, le tracé précédent reste en place et la desserte extérieure est traitée par les passes existantes. Les circuits manuels et les ouvrages spéciaux sont exclus. Sans estimation d'occupation, notamment dans le mode historique, il n'y a pas d'agrandissement spéculatif.
+- **Après les ponts.** Pour un plan ayant fixé ses passages, la reconnexion de morceaux isolés sait encore utiliser une porte existante. Elle ne peut plus en ouvrir une à cette étape. Les commandes d'édition et la réconciliation des franchissements restent des opérations distinctes.
+- **Affichage V2.** Le découpage régional tient compte des portions colinéaires déjà produites par la ville. Un linteau en bois relie les montants des petites portes simples quand la hauteur le permet. L'audit photographie les six coordonnées même si les identifiants changent et choisit le graphe intérieur ou extérieur selon la position des anciens accès.
+
+### Coût et limites
+
+Deux recherches multisources au plus sur le réseau terrestre, dont la seconde seulement en présence de ponts. Pour les suppressions, les files et les distances temporaires sont réutilisées et les recherches s'arrêtent au plafond de distance. Le contrôle des poches reprend la sonde d'occupation existante. Il reconstruit les composantes extérieures par circuit éligible. Aucun recalcul de ville par tracé candidat.
+
+Le graphe de référence protège les parcours structurants, mais chaque passe d'élagage lit aussi la géométrie courante. L'évaluation locale ne compare pas encore tous les trajets porte à porte depuis chaque parcelle. La migration vers des identifiants persistants partagés par tous les producteurs et la traçabilité exhaustive des suppressions restent ouvertes.
+
+### Validation intermédiaire
+
+Sur le moteur c7658b64, 1 036 tests urbains passent, 25 sont ignorés et un échoue. La composition des circuits parcourt le catalogue de 115 cultures sur terrain sec et avec rivière. Ce test contrôle les contours et ne garantit pas la desserte de chaque parcelle. La suite web sur 38ed0854 passe 104 tests et le contrôle de types.
+
+Le cas restant est `fringe_rows_are_occupied_and_empty_connections_are_paths`, graine `fill3`, `norse-ringfort`, 10 000 habitants et rivière. Dans l'export `FILL3_OUT`, la rue 25 relie les voies 23, 41 et 45 à la voie 387. Son axe va de (2951,87 · 3477,88) à (2959,96 · 3477,88). Le tronçon de 8,09 m touche le bloc 143 en réserve. Le lot occupé le plus proche est à 8,56 m pour un seuil de 6 m. La liaison est utile et sa classe finale de rue à façades est injustifiée. Il reste à identifier le dernier producteur de cette classe et à conserver la liaison comme chemin sans déplacer le raccord.
+
+La vérification du découpage régional seul sur les données enregistrées élimine la copie des 167,15 m du tronçon R11. Elle laisse un résidu de 0,83 m au sud-est. La nouvelle génération complète de Kullervola en V2 reste à qualifier.
+
+## Kullervola, deux captures V2 antérieures au changement de graphe
 
 Le lien FMG publié dans le signalement demande la ville 11, graine 2229461750011, 21 043 habitants, en mode compact, satellite, qualité complète. La première capture de référence a 13 ouvertures extérieures. La génération f30397193 en a six. Les deux ont un accès de château distinct et cinq ponts.
 
@@ -37,7 +62,7 @@ La mesure décrit les axes géométriques des rues de la ville et des routes ré
 
 Depuis la racine, sur les captures déjà enregistrées, exécuter `python web/scripts/v2_kullervola_roads.py web/out/kullervola-openings web/out/kullervola-final`. Chaque dossier reçoit `Jonctions.html`, `road-gaps.csv`, `road-tips.csv` et `road-sites.csv`. Pour une autre exécution, choisir un nouveau dossier via `KULLERVOLA_OUT` avec le script de capture V2, puis le passer au même audit. Les numéros de rues sont locaux à chaque capture.
 
-## Où les décisions se contredisent
+## Diagnostic avant modification
 
 - `urban/network/junctions.rs::clean_terrain` charge `StreetGraph`, traite les contacts et les doublons, exporte les rues puis détruit le graphe. `urban/street_graph/snapshot.rs` offre déjà une vue de contrôle en lecture seule derrière `street-topology`. Ses identifiants sont locaux à la capture.
 - `urban/pipeline/plan.rs::finish_quarter_pass` fait respecter une première enceinte, élague, révise l'enceinte sur les lots bâtis et élague à nouveau. `pipeline/finish.rs` modifie ensuite des entrées, des ponts et des rues. `pipeline/complete.rs` et `pipeline/mod.rs` refont les travaux de mur après d'autres opérations.
@@ -52,7 +77,7 @@ Depuis la racine, sur les captures déjà enregistrées, exécuter `python web/s
 4. **Voirie fine et lots.** Une seule opération valide la rue, ses deux raccords, son emprise, les façades desservies et le passage autorisé. Une rue locale reste du bon côté du mur. Si la desserte est impossible, renvoyer le conflit à l'étape 3 avant la fixation des lots. Garder la correspondance des anciennes arêtes avec les nouvelles après découpe.
 5. **Élagage et livraison.** Décider sur des tronçons fonctionnels entre carrefours, accès ou terminus. Vérifier le coût du trajet de remplacement et le maintien de chaque desserte avant suppression. Après fixation de la muraille, seules les corrections locales respectant les passages existants sont admises. Rejeter une opération invalide en conservant l'état antérieur. Dériver voies, tabliers, murs et symboles de porte de la même version du graphe pour le moteur, V2, les éditeurs et les bancs de test.
 
-## Premier chantier à réaliser
+## Plan de migration initial et contrôles à poursuivre
 
 1. Instrumenter le graphe avant et après `access.refine`, `derive_wall_works.plan`, chaque élagage, `revise_walls`, la sélection des ponts et la dérivation finale. Pour chaque changement enregistrer la phase, l'arête source et son intervalle, les coordonnées, le motif, les destinations affectées et les distances avant/après. Distinguer une rue jamais raccordée d'une jonction détruite.
 2. Migrer en premier la décision de suppression dans `trim`. Réutiliser les nœuds réels du graphe, avec séparation des niveaux. Exiger un chemin de remplacement borné sur les arêtes restantes entre les deux raccords utiles. Une recherche de coût bornée peut s'arrêter dès que le budget est dépassé. Rendre ce budget explicite et le calibrer avec les exemples, sans transférer automatiquement les seuils de la sonde au moteur. Protéger les voies régionales, les deux approches de chaque pont et les accès des lots occupés.
