@@ -981,7 +981,10 @@ impl<'a> SuburbGround<'a> {
         let blocked = layout.blocks.iter().enumerate()
             .filter(|(i, b)| b.kind != "block" || protected.contains(i))
             .map(|(_, b)| &b.shape)
-            .chain(layout.structure.iter().flat_map(|s| s.reserve.iter().chain(s.quays.iter().map(|q| &q.shape))))
+            // UrbanStructure.reserve is the land set aside for the town itself.
+            // Only local reservations, water works and defences block its streets.
+            .chain(layout.structure.iter().flat_map(|s| s.quays.iter().map(|q| &q.shape)
+                .chain(s.waterways.iter().map(|w| &w.shape))))
             .chain(layout.enclosures.iter().flat_map(|e| e.reserve.iter()
                 .chain(e.towers_detail.iter().map(|t| &t.footprint))
                 .chain(e.gatehouses.iter().flat_map(|h| &h.masses))
@@ -1003,7 +1006,7 @@ impl<'a> SuburbGround<'a> {
             || !crate::urban::routing::segment_clear(self.surface, a, b, self.grade)
         { return false; }
         let open = |p| !self.surface.wet(p) && !within(&self.blocked, p)
-            && !self.curtains.iter().any(|(c, _, _)| c.envelope(p, width));
+            && !self.curtains.iter().any(|(c, _, _)| !c.bands().is_empty() && c.envelope(p, width));
         let u = dir(a, b);
         let n = (-u.1, u.0);
         [-width, 0.0, width].into_iter().all(|d| {

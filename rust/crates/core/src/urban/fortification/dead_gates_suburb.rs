@@ -141,7 +141,7 @@ fn openings(layout: &Layout, requested: &StreetGrid, c: &Curtain, outside: &Exte
             || e.inner_gates.contains(&i) || gates::placed(e, at)
             || road(s) || waterfront(s) || s.role == "approach"
             || layout.programme.iter().flat_map(|p| &p.reservations).any(|r| r.street == si)
-            || requested.at(at).iter().any(|r| g::distance(at, r.a, r.b).0 < tol::GATE_REACH)
+            || requested.around(at, tol::GATE_REACH).any(|r| g::distance(at, r.a, r.b).0 < tol::GATE_REACH)
             || landings.iter().any(|&p| dist(p, at) < crossings::BRIDGE_GATE + tol::GATE_REACH)
             || layout.structure.iter().flat_map(|s| &s.gate_village_centers).any(|&p| dist(p, at) < SUBURB)
             || e.gatehouses.iter().any(|h| h.gate == i && matches!(h.kind.as_str(), "water" | "shore"));
@@ -350,6 +350,10 @@ mod tests {
         layout.streets = vec![access, pocket, exit];
         layout.blocks = vec![block];
         layout.enclosures = vec![e];
+        layout.structure = Some(crate::urban::UrbanStructure {
+            reserve: vec![g::rectangle(100.0, 100.0, 1900.0, 1900.0)],
+            ..Default::default()
+        });
         layout
     }
 
@@ -369,6 +373,22 @@ mod tests {
         assert!(link.path[0].x <= 1010.0 && (link.path.last().unwrap().x - 1160.0).abs() < JOIN);
         assert!(g::ribbon(&link.path, &link.widths).iter().all(|r| g::intersection(r, &reserved).is_empty()));
         assert_eq!(layout.blocks[0].shape.outer, reserved.outer);
+    }
+
+    #[test]
+    fn a_short_road_to_two_outside_lots_keeps_their_endpoint_without_a_private_gate() {
+        let height = vec![10.0; N * N];
+        let water = vec![0; N * N];
+        let mut layout = town();
+        layout.streets.remove(1);
+        let tip = pt(1000.0, 590.0);
+        layout.streets[0].path[1] = tip;
+        share_suburb_access(&mut layout, &[], surface(&height, &water));
+        assert_eq!(layout.enclosures[0].gates, [pt(1160.0, 600.0)]);
+        let link = layout.streets.iter().find(|s| s.role == "lane").unwrap();
+        assert_eq!(link.path[0], tip);
+        assert!(layout.streets[0].path.contains(link.path.last().unwrap()));
+        assert!(link.path.iter().all(|p| p.y < 595.0));
     }
 
     #[test]

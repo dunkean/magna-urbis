@@ -1,7 +1,7 @@
 /** Browser (WASM profile) IndexedDB cache of urban results. Every access is
  * best effort: a failure simply behaves as a cache miss. */
 // River channels remain wet for stilt planning; exceptional home footprints are bounded.
-export const URBAN_CACHE_VERSION = 5;
+export const URBAN_CACHE_VERSION = 6;
 export const URBAN_CACHE_MAX_BYTES = 300 * 1024 * 1024;
 const DB_NAME = 'magna-urbis-urban-cache',
   STORE = 'results',
