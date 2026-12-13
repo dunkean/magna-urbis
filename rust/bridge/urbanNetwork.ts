@@ -337,27 +337,74 @@ export function prepareUrbanRoadClip(layouts: Layout[]): (streets: Street[], lan
   // The town may keep part of a regional axis beyond the last parcel.
   // Reserve only those exact intervals. A neighbouring lane or a parallel
   // carriageway still belongs to the regional layer.
-  const townRoads = layouts.flatMap(l => l.streets.filter(s => s.role === 'regional'));
+  const unique = regionalRemainder(layouts);
   const onWall = wallFaceEnd(layouts),
     walled = curtainsOf(layouts).length > 0;
   return (streets, landings = []) => {
-    const clipped = clipUrbanStreets(streets, masks, townRoads).filter(s => !blocks.length || !retired(s));
-    if (!walled && !landings.length) return clipped;
+    const clipped = clipUrbanStreets(streets, masks).filter(s => !blocks.length || !retired(s));
+    if (!walled && !landings.length) return unique(clipped);
     const blind = (p: Point): boolean => onWall(p) || landings.some(q => Math.hypot(q.x - p.x, q.y - p.y) <= LANDING);
-    return backToJunctions(clipped, layouts, blind);
+    // Resolve ends first. Dropping a shared section too early can move the
+    // last junction of a road whose continuation leads to a closed gate.
+    return unique(backToJunctions(clipped, layouts, blind));
   };
 }
 
-function clipUrbanStreets(streets: Street[], masks: { shape: Shape; bounds: Bounds }[], townRoads: Street[]): Street[] {
+/** Project onto the local segment. A global line intercept is too sensitive
+ * to rounding when a distant road was split into many short samples. */
+function regionalRemainder(layouts: Layout[]): (roads: Street[]) => Street[] {
+  const town = layouts.flatMap(l => l.streets.filter(s => s.role === 'regional')
+    .flatMap(s => s.path.slice(1).map((b, i) => ({ a: s.path[i], b }))));
+  if (!town.length) return roads => roads;
+  const near = boxGrid(town.map(({ a, b }) => bounds([a, b])));
+  const tolerance = 0.0001;
+  return roads => roads.flatMap(road => {
+    if (road.role !== 'regional') return [road];
+    const out: Street[] = [];
+    let run: Street | undefined;
+    for (let i = 1; i < road.path.length; i++) {
+      const a = road.path[i - 1], b = road.path[i];
+      const length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (length <= EPS) continue;
+      const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
+      const along = (p: Point) => (p.x - a.x) * ux + (p.y - a.y) * uy;
+      const offset = (p: Point) => Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux);
+      const spans: [number, number][] = [];
+      for (const k of near(bounds([a, b]), tolerance)) {
+        const { a: p, b: q } = town[k];
+        if (offset(p) > tolerance || offset(q) > tolerance) continue;
+        const u = along(p), v = along(q);
+        const lo = Math.max(0, Math.min(u, v)), hi = Math.min(length, Math.max(u, v));
+        if (hi - lo > EPS) spans.push([lo, hi]);
+      }
+      const width = (d: number) => road.widths[i - 1] + (road.widths[i] - road.widths[i - 1]) * (d / length);
+      const emit = (lo: number, hi: number) => {
+        if (hi - lo <= EPS) return;
+        if (!run) {
+          run = { ...road, path: [interpolate(a, b, lo / length)], widths: [width(lo)] };
+          out.push(run);
+        }
+        run.path.push(interpolate(a, b, hi / length));
+        run.widths.push(width(hi));
+      };
+      let from = 0;
+      for (const [lo, hi] of spans.sort((p, q) => p[0] - q[0])) {
+        if (hi <= from) continue;
+        emit(from, lo);
+        from = hi;
+        run = undefined;
+      }
+      emit(from, length);
+    }
+    // Discard only sub-millimetre residue at rounded mask boundaries.
+    return out.filter(s => s.path.some(p => Math.hypot(p.x - s.path[0].x, p.y - s.path[0].y) > tolerance));
+  });
+}
+
+function clipUrbanStreets(streets: Street[], masks: { shape: Shape; bounds: Bounds }[]): Street[] {
   const result: Street[] = [],
     covered = new Map<string, [number, number][]>(),
     maskGrid = boxGrid(masks.map(mask => mask.bounds));
-  // Coverage is per call. Reusing the prepared clip must give the same cut.
-  for (const { path } of townRoads) {
-    for (let i = 1; i < path.length; i++) {
-      if (!same(path[i - 1], path[i])) uncovered(path[i - 1], path[i], covered);
-    }
-  }
   for (const street of streets) {
     let path: Point[] = [],
       widths: number[] = [];
