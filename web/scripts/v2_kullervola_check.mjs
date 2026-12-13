@@ -52,10 +52,10 @@ try {
   const misses = routes.flatMap(segments).filter(crosses);
   // An isolated ramp would satisfy a nearest-street check. Follow its component
   // until it touches an ordinary street, including T junctions in either direction.
-  const reachesStreet = p => {
+  const reachesStreet = (p, target = s => s.role !== 'approach') => {
     const seen = new Set(land.filter(s => distToPolyline(p, s.path) < 0.1));
     for (const s of seen) {
-      if (s.role !== 'approach') return true;
+      if (target(s)) return true;
       const arm = segments(s.path);
       for (const t of land) {
         if (seen.has(t)) continue;
@@ -74,7 +74,15 @@ try {
   console.log({ streets: streets.length, gates: gates.length, decks: decks.length, misses, loose, stale, unused });
   assert.ok(enclosures.some(e => e.purpose === 'urban-castle' && e.gates.length));
   assert.ok(gates.some(g => g.x < 3500 && g.y < 3800), 'The northwest route lost its gate');
-  assert.ok(gates.some(g => g.x < 3500 && g.y > 4200), 'The southwest district lost its gate');
+  // The old southwest gate ended 8.5 m past the wall. Require the homes to
+  // reach another entrance, instead of requiring a breach at that very spot.
+  const town = enclosures[0];
+  const southwest = { x: 3416.5, y: 4331.2 };
+  assert.ok(town.gates.every(g => dist(g, southwest) > 25), 'The southwest stub still has its own gate');
+  assert.ok(reachesStreet(southwest, s => town.gates.some(g => distToPolyline(g, s.path) < 2)), 'Southwest access lost');
+  for (const [i, a] of town.gates.entries()) {
+    for (const b of town.gates.slice(i + 1)) assert.ok(dist(a, b) > 100, 'Two neighbouring gates ' + JSON.stringify([a, b]));
+  }
   assert.ok(decks.length >= 5);
   assert.deepEqual({ misses, loose, stale, unused }, { misses: [], loose: [], stale: [], unused: [] });
 

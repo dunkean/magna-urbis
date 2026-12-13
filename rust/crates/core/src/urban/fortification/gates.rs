@@ -96,9 +96,13 @@ pub(super) fn connected(e: &mut Enclosure, at: Point, purpose: GatePurpose, stag
 /// A connection rejected on the final network does not open again on a restored wall source.
 pub(super) fn retired_connection(e: &Enclosure, at: Point) -> bool {
     e.gate_records.iter().any(|r| {
-        r.origin == GateOrigin::Connect && r.state == GateState::Closed
+        r.state == GateState::Closed
             && dist(r.at, at) < super::wall_index::tol::GATE_REACH
-            && r.history.last().is_some_and(|change| change.stage == "close_dead_gates")
+            && r.history.last().is_some_and(|change| match change.stage.as_str() {
+                "close_dead_gates" => r.origin == GateOrigin::Connect,
+                "share_suburb_access" | "share_regional_access" => true,
+                _ => false,
+            })
     })
 }
 

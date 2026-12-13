@@ -1,5 +1,7 @@
 ## Alpha 0.3.19
 
+- Nearby roads and small suburbs can share an existing gate instead of opening separate gaps in the town wall.
+- Bridge approaches lose redundant dead ends. Simple gates have visible jambs and the same clear width in plan and satellite views.
 - Streets fit the width of wall openings, and gates left behind by removed bridges close when they no longer serve a destination.
 - Bridge approaches retain a visible road surface across grassy riverbanks.
 - Walled castles and cathedral compounds connect to the street along their frontage when the ground is clear.

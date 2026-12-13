@@ -174,6 +174,7 @@ function buildDetail(e: Enclosure): WallDetail | undefined {
   for (const b of e.bastions ?? []) add('bastion', b.shape);
   const towerFamily: Family = family === 'hedge' ? 'timber' : family;
   for (const t of e.towers_detail ?? []) add('tower', t.footprint, towerFamily);
+  for (const jamb of plan.jambs) add('gatehouse', jamb);
   for (const g of e.gatehouses ?? []) {
     const fam: Family = g.kind === 'timber' ? 'timber' : towerFamily;
     // Only the masses are built: the passage between them stays open (no mass, no gatehouse drawn).

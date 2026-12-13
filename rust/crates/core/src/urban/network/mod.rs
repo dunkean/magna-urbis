@@ -2,6 +2,7 @@
 
 mod analysis;
 mod banks;
+mod bridge_access;
 mod bridge_construction;
 mod bridge_leads;
 mod bridge_selection;
@@ -28,6 +29,7 @@ mod tests;
 
 pub(super) use analysis::dead_ends;
 pub(super) use banks::{join_bank_networks, tie_banks_to_road};
+pub(super) use bridge_access::finish_bridge_access;
 pub(super) use bridge_construction::{bridge_water, bridge_water_on_ground};
 pub(super) use bridge_leads::bridge_leads;
 #[cfg(test)]

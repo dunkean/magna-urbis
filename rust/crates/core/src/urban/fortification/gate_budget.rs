@@ -984,6 +984,13 @@ fn take_back(streets: &mut [Street], reached: &[Reached], kept: &[Passage], shut
     }
 }
 
+#[path = "regional_access.rs"]
+mod regional_access;
+
+pub(super) fn share_regional_access(layout: &mut crate::urban::Layout, roads: &[Street], surface: Surface<'_>) -> bool {
+    regional_access::share(layout, roads, surface)
+}
+
 /// The land gates of the circuit `wall`, decided on `streets` as they stand: the budget keeps the
 /// passages (`choose`), a main road it shuts out with no way round keeps its gate all the same
 /// (`way_round`), the gates are fitted to the curtain (`fit_passages`), and every other street crossing

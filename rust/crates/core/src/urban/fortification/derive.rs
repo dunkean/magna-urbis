@@ -230,32 +230,29 @@ fn pieces(uncut: &[Street], derived: &[Street]) -> Vec<(usize, Vec<usize>)> {
 /// Keep the final pieces of roads trimmed at a retired connection, even if an edit later
 /// unwinds the other wall cuts. Untouched parts of the source still follow the wall plan.
 fn keep_connection_cuts(source: &mut Vec<Street>, before: &[Street], after: &[Street]) {
-    let replaced = pieces(before, after);
-    if replaced.is_empty() {
+    if before.len() == after.len() && before.iter().zip(after).all(|(a, b)| same(a, b)) {
         return;
     }
     let old = keyed(before);
     let new = keyed(after);
+    let remaining: Vec<_> = before.iter().map(|s| find(&new, after, s)).collect();
     let entrance: HashMap<_, _> = pieces(source, before).into_iter().collect();
-    let exit: HashMap<_, _> = replaced.into_iter().collect();
-    let mut add = vec![false; after.len()];
+    // A bypass can share only its endpoints with *different* old streets, so
+    // pieces() cannot associate it with a single source. Keep every new link,
+    // including the ones that replace a previously derived connection.
+    let mut add: Vec<_> = after.iter().map(|s| find(&old, before, s).is_none()).collect();
     let mut index = 0;
     source.retain(|s| {
         let i = index;
         index += 1;
         let same = find(&old, before, s);
         let linked = same.as_slice().iter().chain(entrance.get(&i).into_iter().flatten());
-        if !linked.clone().any(|b| exit.contains_key(b)) {
+        if !linked.clone().any(|&b| remaining[b].is_none()) {
             return true;
         }
-        for &b in linked {
-            if let Some(fresh) = exit.get(&b) {
-                for &j in fresh {
-                    add[j] = true;
-                }
-            } else if let Some(j) = find(&new, after, &before[b]) {
-                add[j] = true;
-            }
+        // Also keep the unchanged siblings of the piece being replaced.
+        for j in linked.filter_map(|&b| remaining[b]) {
+            add[j] = true;
         }
         false
     });
@@ -486,6 +483,13 @@ pub(in super::super) fn derive_wall_works(layout: &mut Layout, roads: &[Street],
             connect::settle_ramps(layout);
             reconcile(layout, &walls);
         }
+        // Decide access on the final network. No gate-opening pass may run
+        // after the exterior routes have been shared and the old legs cut.
+        let before = layout.streets.clone();
+        gate_budget::share_regional_access(layout, roads, surface);
+        dead_gates::share_suburb_access(layout, roads, surface);
+        crate::urban::network::finish_bridge_access(layout, roads, surface);
+        keep_connection_cuts(&mut source, &before, &layout.streets);
         super::crossings::clear_outer_corners(layout, &walls, surface);
         notes.extend(oblique.into_iter().filter(|(i, note)| layout.enclosures[*i].gates.iter().any(|&p| dist(p, note.at) < tol::GATE_LINE)));
         notes.extend(decks);
@@ -1051,6 +1055,22 @@ mod tests {
         assert_eq!(layout.streets[0].path[0], layout.streets[1].path[1]);
         assert!(layout.streets.iter().all(|s| s.path.iter().all(|p| p.x < 495.5)));
         assert_eq!(layout.streets[0].path[2], pt(490.0, 582.0));
+    }
+
+    #[test]
+    fn a_new_exterior_link_survives_unwinding_the_wall_cuts() {
+        let mut layout = town();
+        let left = street(&[(600.0, 660.0), (600.0, 760.0)], "gate-street");
+        let right = street(&[(800.0, 660.0), (800.0, 760.0)], "gate-street");
+        let mut source = vec![left.clone(), right.clone()];
+        let link = street(&[(600.0, 760.0), (800.0, 760.0)], "track");
+        layout.streets = vec![link.clone(), right.clone()];
+        keep_connection_cuts(&mut source, &[left, right.clone()], &layout.streets);
+        keep(&mut layout, source, vec![vec![]], &[], Stage::Final);
+        let unwound = source_streets(&layout);
+        assert_eq!(unwound.len(), 2);
+        assert!(unwound.iter().any(|s| same(s, &link)));
+        assert!(unwound.iter().any(|s| same(s, &right)));
     }
 
     #[test]

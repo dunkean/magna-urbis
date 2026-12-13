@@ -5,6 +5,7 @@ All coordinates and lengths in metres. Only the Kullervola fixture is expected.
 """
 import csv
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -12,11 +13,18 @@ import networkx as nx
 from shapely import LineString, Point, Polygon, STRtree, is_ccw, union_all
 from shapely.ops import nearest_points
 
-OUT = Path(__file__).resolve().parents[1] / "out" / "kullervola-openings"
+OUT = Path(__file__).resolve().parents[1] / (os.getenv("KULLERVOLA_OUT") or "out/kullervola-openings")
 EPS = 0.01
 # Review thresholds, never exemptions or generation settings.
 SPACING = 150
 SHORT = 150
+# Points on the original exterior streets, independent of regenerated street
+# numbers. A closed gate must leave a route from the district to another gate.
+SUBURBS = {
+    "old-M7": (3892.5673, 4757.5436), "old-M8": (3765.6918, 4736.3616),
+    "old-M9": (3416.5064, 4331.1602), "old-M10": (3264.1230, 4073.4103),
+    "old-M11": (3216.5194, 3840.7242), "old-M12": (3204.3372, 3773.5207),
+}
 
 
 def xy(p):
@@ -110,11 +118,13 @@ def inventory(w):
     runs = [(line(r["points"]), plan["width"]) for plan in walls for r in plan["pieces"] if not r["water"]]
     solid = union_all([axis for axis, _ in runs])
     body = union_all([axis.buffer(width / 2, cap_style="flat", join_style="mitre") for axis, width in runs])
-    barriers = union_all([shape([m["outer"], *m["holes"]]) for e in [town, castle]
-                          for h in e.get("gatehouses", []) for m in h.get("masses", [])])
+    masses = [m for e in [town, castle] for h in e.get("gatehouses", []) for m in h.get("masses", [])]
+    masses.extend(m for plan in walls for m in plan.get("jambs", []))
+    barriers = union_all([shape([m["outer"], *m["holes"]]) for m in masses])
     gates = []
     anchors = {name + end: Point(deck.coords[i]) for name, deck in bridges.items()
                for end, i in [("a", 0), ("b", -1)]}
+    anchors.update({key: Point(p) for key, p in SUBURBS.items()})
     unmatched = []
     for wi, e in enumerate([town, castle]):
         gaps = [g for g in w["gaps"] if g["wall"] == wi]
@@ -144,12 +154,18 @@ def inventory(w):
         unmatched.extend((wi, i) for i in sorted(indices))
     # Work from the actual intersection of the road with the drawn cut.
     # A vertex touching the cut alone is insufficient to count a through street.
-    land = [path.difference(shore) for _, _, path in streets]
+    blocked = union_all([solid.buffer(EPS), barriers])
+    land = [path.difference(shore).difference(blocked) for _, _, path in streets]
     hull = boundaries[0]
     outside = graph([p.difference(hull) for p in land], anchors)
     inside = graph([p.intersection(hull) for p in land], anchors)
-    blocked = solid.buffer(EPS)
-    full = graph([p.difference(blocked) for p in land], anchors)
+    full = graph(land, anchors)
+    rerouted = []
+    for key in SUBURBS:
+        exits = distances(walk(outside, key), "M")
+        rerouted.append(dict(origin=key, exits_m=exits))
+    write("suburbs", rerouted)
+    print("Suburbs", rerouted)
     buildings = [(shape([b["poly"]]), b["kind"]) for b in w["buildings"]]
     ext = [(b, kind) for b, kind in buildings if not hull.contains(b.centroid)]
     ring = line(town["path"])
@@ -223,7 +239,8 @@ def inventory(w):
                     i = choices[0]
                     street = (normal[i][0], normal[i][1], rounded(d))
                     break
-            row[end] = {"gate": target, "street": street, "end": list(map(rounded, anchors[key].coords[0]))}
+            row[end] = {"gate": target, "street": street, "end": list(map(rounded, anchors[key].coords[0])),
+                        "reach_m": rounded(max(walk(full, key).values()))}
         decks.append(row)
         print(row)
     write("bridges", decks)
@@ -253,6 +270,8 @@ def inventory(w):
     write("collisions", faults)
     write("tails", tails)
     issues = [("unmatched", unmatched)]
+    issues.extend(("disconnected_suburb", r["origin"]) for r in rerouted if not r["exits_m"])
+    issues.extend(("solid_crossing", k) for k, _, path in streets if path.intersects(solid))
     if len(bridges) < 5:
         issues.append(("lost_bridge", 5 - len(bridges)))
     for wi in range(len(walls)):
@@ -265,10 +284,13 @@ def inventory(w):
             issues.append(("short_exterior", r["label"]))
         if r.get("nearby"):
             issues.append(("local_only", r["label"]))
+        if r["label"].startswith("M") and not r["inner_exits_m"]:
+            issues.append(("isolated_inside", r["label"]))
         for other in r.get("close", []):
             if int(other[1:]) > int(r["label"][1:]):
                 issues.append(("spacing", [r["label"], other]))
     issues.extend(("loose_bridge", d["label"]) for d in decks if not all(d[end]["street"] for end in "ab"))
+    issues.extend(("short_bank", d["label"] + end) for d in decks for end in "ab" if d[end]["reach_m"] < 40)
     issues.extend((r["reason"], r["street"]) for r in faults)
     issues.extend(("tail", t["street"]) for t in tails)
     findings = [dict(reason=k, refs=v) for k, v in issues if v]

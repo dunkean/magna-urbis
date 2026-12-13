@@ -1,7 +1,8 @@
 //! Outside quarters stay on the network (owner rule, `docs/WALLS_ROADS_PLAN.md`): a street piece the
 //! walls left off the main network is joined to it again, and a bridge ramp does not end at a wall.
 
-use std::collections::VecDeque;
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, VecDeque};
 
 use crate::urban::{Block, Enclosure, GateKind, GateOrigin, GateState, Layout, Point, Shape, Street, Surface, WallNote, geometry as g, network};
 use crate::urban::types::GatePurpose;
@@ -956,6 +957,147 @@ fn along(a: Point, b: Point, ok: impl Fn(Point) -> bool) -> bool {
 
 fn within(list: &[(&Shape, Box2)], p: Point) -> bool {
     list.iter().any(|(s, bx)| p.x > bx.0 && p.x < bx.2 && p.y > bx.1 && p.y < bx.3 && g::contains(s, p))
+}
+
+/// A suburb link is a lane whose land is taken from ordinary blocks only. Fortification
+/// ground, programme sites and other reserved parcels stay intact.
+pub(super) const SUBURB_LANE: f64 = 3.0;
+const SUBURB_STEP: f64 = 3.0;
+const SUBURB_HOP: f64 = 4.5;
+
+pub(super) struct SuburbGround<'a> {
+    surface: Surface<'a>,
+    exterior: g::ContainmentIndex,
+    curtains: Vec<(&'a super::wall_index::Curtain, std::sync::Arc<super::wall_index::Near>, f64)>,
+    blocked: Vec<(&'a Shape, Box2)>,
+    grade: f64,
+}
+
+impl<'a> SuburbGround<'a> {
+    pub(super) fn new(layout: &'a Layout, walls: &'a WallIndex, surface: Surface<'a>, at: Point, reach: f64) -> Self {
+        let bounds = (at.x - reach, at.y - reach, at.x + reach, at.y + reach);
+        let protected: std::collections::HashSet<_> = layout.programme.iter()
+            .flat_map(|p| &p.reservations).map(|r| r.block).collect();
+        let blocked = layout.blocks.iter().enumerate()
+            .filter(|(i, b)| b.kind != "block" || protected.contains(i))
+            .map(|(_, b)| &b.shape)
+            .chain(layout.structure.iter().flat_map(|s| s.reserve.iter().chain(s.quays.iter().map(|q| &q.shape))))
+            .chain(layout.enclosures.iter().flat_map(|e| e.reserve.iter()
+                .chain(e.towers_detail.iter().map(|t| &t.footprint))
+                .chain(e.gatehouses.iter().flat_map(|h| &h.masses))
+                .chain(e.attached.iter().map(|h| &h.shape))
+                .chain(e.bastions.iter().chain(&e.outworks).chain(&e.ditch).map(|w| &w.shape))))
+            .map(|s| (s, g::bbox(s))).filter(|(_, b)| g::boxes_meet(*b, bounds)).collect();
+        let curtains = walls.curtains.iter().map(|c| {
+            let face = (layout.enclosures[c.enclosure].curtain_width_m - c.half).max(c.half);
+            (c, c.near(face + SUBURB_LANE + 1.0), face)
+        }).collect();
+        let grade = layout.config.as_ref().map_or(0.18, |c| c.max_lane_grade);
+        Self { surface, exterior: g::ContainmentIndex::new(&walls.curtains[0].ring), curtains, blocked, grade }
+    }
+
+    fn clear(&self, a: Point, b: Point) -> bool {
+        let width = SUBURB_LANE * 0.5;
+        if self.exterior.contains(a) || self.exterior.contains(b)
+            || self.curtains.iter().any(|(_, near, face)| near.distance(a, b) < face + width + 0.4)
+            || !crate::urban::routing::segment_clear(self.surface, a, b, self.grade)
+        { return false; }
+        let open = |p| !self.surface.wet(p) && !within(&self.blocked, p)
+            && !self.curtains.iter().any(|(c, _, _)| c.envelope(p, width));
+        let u = dir(a, b);
+        let n = (-u.1, u.0);
+        [-width, 0.0, width].into_iter().all(|d| {
+            let a = super::geometry::add(a, n, d);
+            let b = super::geometry::add(b, n, d);
+            open(a) && open(b) && along(a, b, &open)
+                && self.surface.geometry.is_none_or(|geo| geo.segment_dry(a, b))
+        })
+    }
+
+    pub(super) fn valid(&self, path: &[Point]) -> bool {
+        path.windows(2).all(|p| self.clear(p[0], p[1])) &&
+        g::ribbon(path, &vec![SUBURB_LANE; path.len()]).into_iter().all(|ribbon| {
+            let b = g::bbox(&ribbon);
+            self.blocked.iter().all(|(s, bb)| !g::boxes_meet(b, *bb)
+                || g::intersection(s, &ribbon).iter().map(g::area).sum::<f64>() < 0.01)
+        })
+    }
+}
+
+pub(super) fn suburb_link(
+    ground: &SuburbGround<'_>,
+    starts: &[Point],
+    goals: &[Street],
+    reach: f64,
+) -> Option<Vec<Point>> {
+    let &origin = starts.first()?;
+    let clear = |a, b| ground.clear(a, b);
+    let goals = StreetGrid::new(goals);
+    let hit = |p: Point| goals.around(p, SUBURB_HOP).map(|s| g::distance(p, s.a, s.b))
+        .filter(|&(d, _, _)| d <= SUBURB_HOP)
+        .filter(|&(_, _, q)| clear(p, q))
+        .min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, _, q)| q);
+    let n = (reach / SUBURB_STEP).ceil() as i32;
+    let side = (2 * n + 1) as usize;
+    let at = |i: i32, j: i32| pt(origin.x + f64::from(i) * SUBURB_STEP, origin.y + f64::from(j) * SUBURB_STEP);
+    let index = |i: i32, j: i32| (j + n) as usize * side + (i + n) as usize;
+    let mut previous = vec![usize::MAX; side * side];
+    let mut cost = vec![usize::MAX; side * side];
+    let mut queue = BinaryHeap::new();
+    for (si, &p) in starts.iter().enumerate() {
+        let i = ((p.x - origin.x) / SUBURB_STEP).round() as i32;
+        let j = ((p.y - origin.y) / SUBURB_STEP).round() as i32;
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let (x, y) = (i + dx, j + dy);
+                if x.abs() > n || y.abs() > n { continue; }
+                let q = at(x, y);
+                let k = index(x, y);
+                let d = (dist(p, q) * 100.0).round() as usize;
+                if d < cost[k] && clear(p, q) {
+                    cost[k] = d;
+                    previous[k] = cost.len() + si;
+                    queue.push(Reverse((d, x, y)));
+                }
+            }
+        }
+    }
+    while let Some(Reverse((walked, i, j))) = queue.pop() {
+        let mut k = index(i, j);
+        if walked != cost[k] { continue; }
+        let p = at(i, j);
+        if let Some(q) = hit(p) {
+            let mut path = vec![q];
+            while k < cost.len() {
+                path.push(at((k % side) as i32 - n, (k / side) as i32 - n));
+                k = previous[k];
+            }
+            path.push(starts[k - cost.len()]);
+            path.reverse();
+            path.dedup_by(|a, b| dist(*a, *b) < 1e-6);
+            if path.len() < 2 { return Some(path); }
+            let mut taut = vec![path[0]];
+            let mut k = 0;
+            while k + 1 < path.len() {
+                k = (k + 2..path.len()).rev().find(|&j| clear(path[k], path[j])).unwrap_or(k + 1);
+                taut.push(path[k]);
+            }
+            if ground.valid(&taut) { return Some(taut); }
+            if ground.valid(&path) { return Some(path); }
+        }
+        for (di, dj) in [(1_i32, 0_i32), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            let (x, y) = (i + di, j + dj);
+            if x.abs() > n || y.abs() > n { continue; }
+            let d = walked + if di != 0 && dj != 0 { 424 } else { 300 };
+            let k = index(x, y);
+            if d as f64 <= reach * 100.0 && d < cost[k] && clear(p, at(x, y)) {
+                cost[k] = d;
+                previous[k] = index(i, j);
+                queue.push(Reverse((d, x, y)));
+            }
+        }
+    }
+    None
 }
 
 impl<'a> Ground<'a> {

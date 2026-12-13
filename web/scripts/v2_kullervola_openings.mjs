@@ -8,7 +8,7 @@ import { enclosurePlan } from '../src/render/curtainPlan.ts';
 const payload = await readFile(new URL('./fixtures/kullervola.json', import.meta.url), 'utf8');
 const url = new URL('/v2.html?lang=en&test=1', V2_BASE);
 url.hash = 'city=' + encodeURIComponent(payload.trim()) + '&previewMode=compact&previewStyle=satellite&previewQuality=full';
-const out = 'out/kullervola-openings';
+const out = process.env.KULLERVOLA_OUT || 'out/kullervola-openings';
 await mkdir(out, { recursive: true });
 const browser = await launchV2Chrome({ freshProfile: true, viewport: { width: 1850, height: 1370 } });
 try {
@@ -51,9 +51,9 @@ try {
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, path };
   }).sort((a, b) => a.y - b.y);
   decks.forEach((d, i) => { d.file = 'P' + (i + 1) + '.png'; });
-  // Keep the five original riverbank reports in view even after a gate closes.
+  // Keep the original riverbank, suburb and regional access sites in view after closure.
   const former = data.layouts[0].enclosures[0].gate_records
-    .filter(r => r.state === 'closed' && [4215, 3619, 2983, 3182, 3894].includes(r.id))
+    .filter(r => r.state === 'closed' && [4215, 3619, 2983, 3182, 3894, 3606, 3952, 648, 762, 5408, 1684, 1957, 2014].includes(r.id))
     .map(r => ({ ...r.at, file: 'closed-' + r.id + '.png', scale: 5 }));
   const snapshot = { ...data, gpu, network, walls, gaps, decks, former };
   await writeFile(out + '/snapshot.json', JSON.stringify(snapshot));

@@ -516,6 +516,22 @@ describe('bridge visibility and ownership', () => {
       }
   });
 
+  it('frames both sides of a plain gate without narrowing the opening in the satellite mesh', () => {
+    const enclosure = {
+      kind: 'wall', style: 'curtain', curtain_width_m: 6,
+      path: street([[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]).path,
+      gates: [{ x: 50, y: 0 }],
+    };
+    const plan = wallDetail(enclosure)!;
+    expect(plan.gates[0].map(p => p.x)).toEqual([46.75, 53.25]);
+    const caps = plan.polys.filter(p => p.cat === 'gatehouse').map(p => p.shape);
+    expect(caps).toHaveLength(2);
+    const walls = city3dWalls([enclosure]);
+    expect(walls.filter(b => b.id.includes(':jamb:')).flatMap(b => b.footprint)).toEqual(caps);
+    const ends = walls.flatMap(b => b.footprint).flatMap(s => s.outer).filter(p => Math.abs(p.y) < 6);
+    expect(ends.every(p => Math.abs(p.x - 50) >= 3.25 - 1e-6)).toBe(true);
+  });
+
   it('opens a marine wall at the shore and keeps a river water gate as one span', () => {
     const enclosure = {
       path: [

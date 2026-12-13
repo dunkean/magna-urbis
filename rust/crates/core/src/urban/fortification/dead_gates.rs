@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use crate::urban::{GateOrigin, GateState, Layout, Point, Shape, Street, WallNote, geometry as g};
+use crate::urban::{GateOrigin, GateState, Layout, Point, Shape, Street, Surface, WallNote, geometry as g};
 use crate::urban::types::GatePurpose;
 use super::gate_budget::DEAD_END;
 use super::geometry::{Box2, dist, pt};
@@ -13,6 +13,13 @@ use super::wall_index::{Curtain, Seg, StreetGrid, WallIndex, tol};
 /// audit (W3): it is kept for the lots along it, and noted.
 const SUBURB: f64 = 150.0;
 const FRONTAGE: f64 = 12.0;
+
+#[path = "dead_gates_suburb.rs"]
+mod suburb;
+
+pub(super) fn share_suburb_access(layout: &mut Layout, roads: &[Street], surface: Surface<'_>) {
+    suburb::share(layout, roads, surface);
+}
 
 fn point_on(s: Seg, t: f64) -> Point {
     if t == 0.0 { return s.a; }

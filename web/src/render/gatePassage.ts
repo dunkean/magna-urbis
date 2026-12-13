@@ -2,6 +2,25 @@ import type { Enclosure, Point } from '../../../rust/bridge/urban';
 
 type Gatehouse = NonNullable<Enclosure['gatehouses']>[number];
 
+/** Both the plan and the mesh use the house at the curtain, not a detached work. */
+export function landGate(e: Enclosure, index: number, tangent: Point, inner: number, outer: number, legacy = false) {
+  const gate = e.gates[index];
+  let house: Gatehouse | undefined;
+  let best = Infinity;
+  for (const g of e.gatehouses ?? []) {
+    if (g.gate !== index || ['water', 'shore'].includes(g.kind) || g.passage?.length !== 2) continue;
+    const d = Math.hypot(g.passage[0].x - gate.x, g.passage[0].y - gate.y);
+    if (d < best) {
+      house = g;
+      best = d;
+    }
+  }
+  const half = legacy ? 6 : 3;
+  const [lo, hi] = house ? gatePassageCut(house, gate, tangent, inner, outer) : [-half, half];
+  const margin = legacy ? 0 : 0.25;
+  return { lo: lo - margin, hi: hi + margin, plain: !house?.masses?.length };
+}
+
 /** Distances along the curtain occupied by the land passage between its two wall faces. */
 export function gatePassageCut(house: Gatehouse, gate: Point, tangent: Point, inner: number, outer: number): [number, number] {
   const [a, b] = house.passage;

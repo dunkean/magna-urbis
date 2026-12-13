@@ -1,6 +1,6 @@
 import type { World, UrbanLayer } from '../gen/types';
 import { offsetRibbon } from '../gen/core/geom';
-import { enclosureSightLines } from '../render/curtainPlan';
+import { enclosurePlan } from '../render/curtainPlan';
 import { cityBridgeStreets, cityRegionalNetwork } from '../render/cityBridges';
 import type { Shape, Street } from '../../../rust/bridge/urban';
 import type { RenderScene } from './renderScene';
@@ -43,7 +43,9 @@ export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities'
         for (let i = 1; i < street.path.length; i++) yield { layer: street.rank <= 1 ? 'streetMajor' : 'streetMinor', points: [street.path[i - 1], street.path[i]] };
       }
       for (const wall of layout.enclosures ?? []) {
-        for (const { points, closed } of enclosureSightLines(wall).pieces) yield { layer: 'wall', points, closed };
+        const plan = enclosurePlan(wall);
+        for (const { points, closed } of plan?.pieces ?? []) yield { layer: 'wall', points, closed };
+        for (const jamb of plan?.jambs ?? []) yield polygon('wall-work', jamb);
         for (const tower of wall.towers_detail ?? []) yield polygon('wall-work', tower.footprint);
         for (const gate of wall.gatehouses ?? []) for (const mass of gate.masses ?? []) yield polygon('wall-work', mass);
       }

@@ -1,7 +1,7 @@
 /** Physical curtain runs shared by the studio, lightweight previews and route tracing. */
-import type { Enclosure, Point } from '../../../rust/bridge/urban';
+import type { Enclosure, Point, Shape } from '../../../rust/bridge/urban';
 import { polygonArea } from '../gen/core/geom';
-import { gatePassageCut } from './gatePassage';
+import { landGate } from './gatePassage';
 
 export interface WallPiece {
   points: Point[];
@@ -109,7 +109,7 @@ function offsetLine(points: readonly Point[], d: number, out: number, closed: bo
   });
 }
 
-function curtainPlan(e: Enclosure, r: Ring, offset: number, legacy = false): SightLines {
+function curtainPlan(e: Enclosure, r: Ring, offset: number, legacy = false) {
   // Water spans: the curtain between the two banks of a water gate stands on arches.
   const cuts: Array<{ a: number; b: number; kind: 'water' | 'shore' | 'gate' }> = [],
     waterEnds: number[] = [];
@@ -126,21 +126,14 @@ function curtainPlan(e: Enclosure, r: Ring, offset: number, legacy = false): Sig
   // Land gates: the gatehouse passage (street width + 1) where it crosses both curtain faces, measured along the curtain.
   const inner = e.kind === 'wall' ? -1.5 : -0.75,
     outer = inner + (e.curtain_width_m || (e.kind === 'wall' ? 3 : 1.5));
+  const jambs: Shape[] = [];
+  const plainEnds: number[] = [];
   e.gates.forEach((gate, i) => {
     const at = project(r, gate);
     if (waterEnds.some(s => Math.min(wrap(r, s - at.s), wrap(r, at.s - s)) < 2)) return;
-    const half = legacy ? 6 : 3;
-    let cut: [number, number] = [-half, half],
-      best = Infinity;
-    for (const g of e.gatehouses ?? [])
-      if (g.gate === i && !['water', 'shore'].includes(g.kind) && g.passage?.length === 2) {
-        const near = dist(g.passage[0], gate);
-        if (near >= best) continue;
-        cut = gatePassageCut(g, gate, at.tangent, inner, outer);
-        best = near;
-      }
-    const margin = legacy ? 0 : 0.25;
-    cuts.push({ a: at.s + cut[0] - margin, b: at.s + cut[1] + margin, kind: 'gate' });
+    const { lo, hi, plain } = landGate(e, i, at.tangent, inner, outer, legacy);
+    cuts.push({ a: at.s + lo, b: at.s + hi, kind: 'gate' });
+    if (plain && !legacy && e.kind === 'wall') plainEnds.push(at.s + lo, at.s + hi);
   });
   const pieces: WallPiece[] = [],
     gates: [Point, Point][] = [];
@@ -181,6 +174,23 @@ function curtainPlan(e: Enclosure, r: Ring, offset: number, legacy = false): Sig
     for (const [i, run] of runs.entries()) {
       const line = lines[i];
       if (drawable(run.k)) pieces.push({ points: line, closed: false, water: run.k === 'water' });
+      // Cap the masonry beside a simple opening. Work from the surviving
+      // runs so merged cuts and shore gaps never get free-standing posts.
+      if (run.k === 'curtain' && plainEnds.length) {
+        for (const start of [true, false]) {
+          const s = start ? run.a : run.b;
+          if (!plainEnds.some(t => Math.min(wrap(r, t - s), wrap(r, s - t)) < 0.001)) continue;
+          const a = start ? line[0] : line.at(-1)!;
+          const b = start ? line[1] : line.at(-2)!;
+          const len = dist(a, b);
+          if (len < 0.1) continue;
+          const dx = (b.x - a.x) / len, dy = (b.y - a.y) / len;
+          const depth = Math.min(3, len, (run.b - run.a) / 2);
+          const h = (outer - inner) / 2;
+          const corner = (x: number, y: number) => ({ x: a.x + dx * x - dy * y, y: a.y + dy * x + dx * y });
+          jambs.push({ outer: [corner(0, -h), corner(depth, -h), corner(depth, h), corner(0, h)], holes: [] });
+        }
+      }
       if (run.k !== 'gate') continue;
       const prev = (i + runs.length - 1) % runs.length,
         next = (i + 1) % runs.length;
@@ -189,7 +199,7 @@ function curtainPlan(e: Enclosure, r: Ring, offset: number, legacy = false): Sig
       if (dist(a, b) > 1e-3) gates.push([a, b]);
     }
   }
-  return { pieces, gates };
+  return { pieces, gates, jambs };
 }
 
 export const hasDetail = (e: Enclosure): boolean => !!e.style || (e.curtain_width_m ?? 0) > 0 || !!e.towers_detail?.length;

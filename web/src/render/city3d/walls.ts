@@ -10,7 +10,8 @@ import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { MaterialPattern, MaterialSlots, Point } from '../../../../rust/bridge/housesContract';
 import type { Enclosure } from '../../../../rust/bridge/urban';
 import { buildingTint } from '../buildingPalette';
-import { gatePassageCut } from '../gatePassage';
+import { landGate } from '../gatePassage';
+import { enclosurePlan, hasDetail } from '../curtainPlan';
 import { City3dHeight } from './types';
 import { tinted, hex6, mat, roofMat } from './materials';
 import { Curtain, WALL_CHUNK, WallMesh, wallPiece, WallShape, centroid } from './wallGeometry';
@@ -85,13 +86,14 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         if (gh.kind !== 'shore' && (((b - a) % L) + L) % L > L / 2) [a, b] = [b, a];
         cuts.push([a, a + ((((b - a) % L) + L) % L)]);
       }
+    let plain = false;
     e.gates.forEach((q, gi) => {
       if (gatehouses.some(gh => ['water', 'shore'].includes(gh.kind) && gh.passage.some(p => Math.hypot(p.x - q.x, p.y - q.y) < 2))) return;
-      const gh = gatehouses.find(x => x.gate === gi && x.kind !== 'water' && x.kind !== 'shore'),
-        s = curtain.project(q);
+      const s = curtain.project(q);
       // The passage where it crosses the inner and outer faces of the curtain (oblique or bent streets).
-      const [lo, hi] = gh ? gatePassageCut(gh, q, curtain.tangentAt(s), -h, c - h) : [-2.5, 2.5];
-      cuts.push([s + lo - 0.3, s + hi + 0.3]);
+      const gate = landGate(e, gi, curtain.tangentAt(s), -h, c - h, !hasDetail(e));
+      cuts.push([s + gate.lo, s + gate.hi]);
+      plain ||= gate.plain;
     });
     const norm = cuts
       .flatMap(([a, b]): [number, number][] => {
@@ -234,6 +236,13 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         push(wallPiece(`${id}:curtain:${piece++}`, `${style}:curtain`, mesh, hedge ? 'thatch' : wall ? pattern : 'wood'), [line]);
       }
     }
+    if (wall && plain) {
+      for (const [j, jamb] of (enclosurePlan(e)?.jambs ?? []).entries()) {
+        const mesh = new WallMesh();
+        mesh.prism(jamb, p => g(p) + H - 0.2, p => g(p) + H + 1, side, wood);
+        push(wallPiece(`${id}:jamb:${j}`, `${style}:jamb`, mesh, pattern));
+      }
+    }
     // Towers: a flat platform; a cone on the corner and gate towers of the European round styles.
     (e.towers_detail ?? []).forEach((t, ti) => {
       const ring = t.footprint?.outer;
@@ -349,7 +358,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
       }
       const clear = Math.min(5.5, Math.max(3, zTop - ground - 2));
       if (gh.shape?.outer?.length >= 3) {
-        const lintel = stone?.fineCrenels ? 'city3d:detail:stone-wall-gate-lintel@b9a489' : top;
+        const lintel = stone?.fineCrenels ? 'city3d:detail:stone-wall-gate-lintel@b9a489' : wood;
         mesh.prism(
           gh.shape,
           () => ground + clear,
