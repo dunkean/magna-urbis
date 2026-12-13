@@ -156,7 +156,7 @@ fn finds_share(layout: &Layout, roads: &[Street], surface: Surface<'_>, walls: &
             .chain(&barriers)
             .chain(&decks)
             .all(|(bbox, s)| !g::boxes_meet(b, *bbox) || g::intersection(strip, s).is_empty())
-            && g::dry_clip(surface, strip).iter().map(g::area).sum::<f64>() >= g::area(strip) - 0.01
+            && g::dry_clip(&surface, strip).iter().map(g::area).sum::<f64>() >= g::area(strip) - 0.01
     };
 
     for c in &walls.curtains {
