@@ -19,11 +19,12 @@ import { createSubdivisionInspector } from './subdivisionInspector';
 import { createEntitySheet } from './entitySheet';
 import { createProjectsActions } from './projects';
 import { createExportsActions } from './exports';
+import { installEditHistory } from './editHistory';
 
 export function createPageActions(state: PageState): PageActions {
   // Each owner receives the finished object: its operations call the others only once start-up has run.
   const actions = {} as PageActions;
-  return Object.assign(
+  Object.assign(
     actions,
     createPlacesActions(state, actions),
     createStageChainActions(state, actions),
@@ -40,4 +41,9 @@ export function createPageActions(state: PageState): PageActions {
     createProjectsActions(state, actions),
     createExportsActions(state, actions),
   );
+  // Last: it wraps the committing operations assembled above (transactions, rollback, undo entries) in place.
+  const history = installEditHistory(state, actions);
+  actions.undoEdit = history.undo;
+  actions.redoEdit = history.redo;
+  return actions;
 }

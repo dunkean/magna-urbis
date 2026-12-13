@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TerrainData } from '../../rust/bridge/terrain';
 import type { VectorWater } from '../src/ui/vectorWater';
 import { projectEngineTerrain, type V2TerrainLayer } from '../src/v2/terrainProjection';
-import { addRiver, planRiverDeletion } from '../src/v2/networkEdits';
+import { addRiver, deleteRiver, planRiverDeletion } from '../src/v2/networkEdits';
+import { DRAWN_RIVER_ID_BASE, drawnRiverOf, manualEditsOf } from '../src/v2/riverManualEdits';
 import { defaultSettings } from '../src/v2/settings';
 import { parseProject, serializeProject } from '../src/v2/project';
 import { createRiverCourse, moveRiverReach, riverReachAnchors, savedRiverWaypoints } from '../src/v2/riverWaypoints';
@@ -24,7 +25,8 @@ describe('V2 river waypoints', () => {
       hydro: { n, width, height: heights, filled: heights, receiver: new Int32Array(size).fill(-1), accumulation: new Float32Array(size), sea: new Uint8Array(size) },
       lake: new Uint8Array(size),
       lakeField: { n, values: new Float32Array(size).fill(-4), distance: new Float32Array(size).fill(1e6) },
-      rivers: { rivers: [channel(272)], braids: [], distributaries: [], oxbows: [] },
+      rivers: { rivers: [channel(272)], braids: [], distributaries: [], oxbows: [], lengthKm: 0.992 },
+      riverCells: n,
       editSource: { height: heights, edits: [] },
       widthScale: 1,
       runoff: { r0: 300, e0: 600, aridity: 0.5 },
@@ -111,18 +113,42 @@ describe('V2 river waypoints', () => {
     expect(world.terrain.rivers).toHaveLength(1);
     create.mockRejectedValueOnce(new Error('The new course would enter an existing channel'));
     await expect(createRiverCourse(world, createdIntent, settings)).rejects.toThrow('existing channel');
-    // Manual water is authoritative: a physical replay must never silently discard it.
-    const handDrawn = addRiver(
-      world,
-      [
-        { x: 700, y: 80 },
-        { x: 700, y: 900 },
-      ],
-      4,
-    );
-    expect((handDrawn.terrain as V2TerrainLayer).v2NativeTerrain!.water!.editSource).toBeUndefined();
-    expect(riverReachAnchors(handDrawn, 0)).toEqual([]);
-    expect(water.editSource).toBeDefined();
+    // Both kinds of edits survive reopening and a native replay of the retained source.
+    const deletedCourse = { ...channel(912), id: 2, reachCells: [28, 31 * n + 28], points: [912, 16, 912, 512, 912, 1008] };
+    const twoCourses = { ...output, rivers: { ...output.rivers, lengthKm: 2, rivers: [...output.rivers.rivers, deletedCourse] } };
+    const editable = { ...next, terrain: projectEngineTerrain({ ...edited, water: twoCourses }) };
+    const controls = [{ x: 700, y: 80 }, { x: 700, y: 900 }];
+    const handDrawn = addRiver(editable, controls, 4);
+    const drawnIndex = (map: World) => map.terrain.rivers.findIndex(river => river.id === DRAWN_RIVER_ID_BASE);
+    const drawnPath = handDrawn.terrain.rivers[drawnIndex(handDrawn)].path;
+    expect(drawnRiverOf(handDrawn, drawnIndex(handDrawn))).toMatchObject({ controls, width: 4 });
+    expect(riverReachAnchors(handDrawn, 0)).toEqual(riverReachAnchors(next, 0));
+    const deleted = deleteRiver(handDrawn, handDrawn.terrain.rivers.findIndex(river => river.id === deletedCourse.id)).world;
+    const reopenedManual = parseProject(serializeProject(settings, deleted)).world!;
+    const reopenedWater = (reopenedManual.terrain as V2TerrainLayer).v2NativeTerrain!.water!;
+    expect(reopenedWater.editSource?.edits).toEqual(output.editSource.edits);
+    expect(manualEditsOf(reopenedWater).deletedSources).toEqual([deletedCourse.reachCells[0]]);
+    expect(reopenedManual.terrain.rivers.map(river => river.id)).toEqual([0, DRAWN_RIVER_ID_BASE]);
+    expect(drawnRiverOf(reopenedManual, drawnIndex(reopenedManual))).toMatchObject({ controls, width: 4 });
+    expect(riverReachAnchors(reopenedManual, 0)).toEqual(riverReachAnchors(next, 0));
+    expect(savedRiverWaypoints(reopenedManual, 0, 0)).toEqual(waypoints);
+
+    const laterWaypoints = [{ x: 620, y: 512 }];
+    // The engine replays the deleted course from its physical source and may give it a different stream id.
+    reroute.mockResolvedValueOnce({
+      ...twoCourses,
+      editSource: { ...output.editSource, edits: [{ reachCells, reachIndex: 0, waypoints: laterWaypoints }] },
+      rivers: { ...twoCourses.rivers, rivers: [channel(620), { ...deletedCourse, id: 7 }] },
+    });
+    const replayed = await moveRiverReach(reopenedManual, 0, 0, laterWaypoints, settings);
+    expect(replayed.terrain.rivers.map(river => river.id)).toEqual([0, DRAWN_RIVER_ID_BASE]);
+    expect(replayed.terrain.rivers[drawnIndex(replayed)].path).toEqual(drawnPath);
+    expect(drawnRiverOf(replayed, drawnIndex(replayed))).toMatchObject({ controls, width: 4 });
+    expect(riverReachAnchors(replayed, 0)).toEqual(riverReachAnchors(next, 0));
+    expect(savedRiverWaypoints(replayed, 0, 0)).toEqual(laterWaypoints);
+    expect(manualEditsOf((replayed.terrain as V2TerrainLayer).v2NativeTerrain!.water!).deletedSources).toEqual([deletedCourse.reachCells[0]]);
+    expect(editable.terrain.rivers.map(river => river.id)).toEqual([0, deletedCourse.id]);
+    expect(manualEditsOf(twoCourses)).toEqual({ deletedSources: [], drawn: [] });
     const legacy = { ...world, terrain: { ...world.terrain, v2NativeTerrain: { ...base, water: { ...water, editSource: undefined } } } as V2TerrainLayer };
     const calls = create.mock.calls.length;
     await expect(createRiverCourse(legacy, createdIntent, settings)).rejects.toThrow('no editable river source');

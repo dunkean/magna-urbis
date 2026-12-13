@@ -1,0 +1,16 @@
+/* Undo/Redo of committed map edits (page/editHistory.ts), at the head of the project actions. */
+.edit-history {
+  display: inline-flex;
+  gap: 2px;
+  margin-inline-end: 4px;
+}
+.edit-history-button {
+  min-width: 2.2em;
+  padding-inline: 0.4em;
+  font-size: 1.05em;
+  line-height: 1;
+}
+.edit-history-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

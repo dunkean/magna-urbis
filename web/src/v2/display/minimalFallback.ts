@@ -10,6 +10,11 @@ import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { mixHex } from '../../render/cartography/geometry';
 import { mapWeather } from './mapWeather';
 import { planRelief } from '../cityEmbedRelief';
+import { buildMapLabels, placeMapLabels } from '../../render/mapLabels';
+import { drawMapLabels, textPlacement } from '../../render/textLayer';
+import { fontString } from '../../render/labelStyles';
+import { PALETTES } from '../../render/styles';
+import { reportDrawnLabels } from '../drawnLabels';
 
 const message = 'WebGL2 is unavailable. Showing the simplified Canvas 2D map.';
 registerMessages({ [message]: { en: message, fr: 'WebGL2 est indisponible. Affichage de la carte simplifiée en Canvas 2D.' } });
@@ -93,7 +98,8 @@ export class MinimalFallback {
     this.groundWash = wash;
   }
 
-  drawScene(scene: RenderScene, view: View, w: number, h: number, dpr: number, settings: V2Settings, ground: ResolvedAppearance['ground']): void {
+  drawScene(scene: RenderScene, view: View, w: number, h: number, dpr: number, settings: V2Settings, appearance: ResolvedAppearance, showLabels: boolean): void {
+    const { ground } = appearance;
     if (this.scene !== scene || this.ground !== ground) {
       this.ground = ground;
       this.setWeather(mapWeather(scene.world, settings, ground.season, ground.calendar));
@@ -101,16 +107,25 @@ export class MinimalFallback {
     if (this.scene !== scene || this.showContours !== ground.contours) {
       this.scene = scene;
       this.showContours = ground.contours;
-      const names = new Map(scene.names?.entries.map(name => [name.id, name.text]));
-      const places = (scene.settlements ?? []).flatMap(place => {
-        const name = names.get('settlement:' + place.key) ?? place.name;
-        return name ? [{ name, point: place.core ?? place.center }] : [];
-      });
-      if (!places.length && scene.names?.town && scene.world.site) places.push({ name: scene.names.town, point: scene.world.site.center });
       const features = minimalFeatures(scene.world, scene);
-      this.setMap(scene.world.mapSize, this.showContours ? [...fallbackContours(scene), ...features] : features, places);
+      this.setMap(scene.world.mapSize, this.showContours ? [...fallbackContours(scene), ...features] : features);
     }
-    this.draw(view, w, h, dpr);
+    this.draw(view, w, h, dpr, ctx => {
+      if (!showLabels || !appearance.cartography.labels) {
+        reportDrawnLabels([]);
+        return;
+      }
+      const style = appearance.palette.mapStyle;
+      const palette = PALETTES[style];
+      const text = appearance.composition.text;
+      const labels = buildMapLabels(scene.world, style, palette, text);
+      const placed = placeMapLabels(labels, view, w, h, (value, size, kind) => {
+        ctx.font = fontString(kind, size, palette.fontFamily);
+        return ctx.measureText(value).width;
+      }, textPlacement(text));
+      drawMapLabels(ctx, placed, palette, palette.fontFamily);
+      reportDrawnLabels(placed.map(p => p.label.id));
+    });
   }
 
   setMap(size: number, features: Iterable<MinimalFeature>, places: { name: string; point: MinimalPoint }[] = []): void {
@@ -145,7 +160,7 @@ export class MinimalFallback {
     }
   }
 
-  draw(view: View, w: number, h: number, dpr: number): void {
+  draw(view: View, w: number, h: number, dpr: number, drawNames?: (ctx: CanvasRenderingContext2D) => void): void {
     this.surface.draw(w, h, dpr, ctx => {
       ctx.fillStyle = '#edece5';
       ctx.fillRect(0, 0, w, h);
@@ -192,10 +207,13 @@ export class MinimalFallback {
         ctx.stroke(path);
       }
       ctx.restore();
-      ctx.font = '12px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#30362d';
-      for (const { point, name } of this.places) ctx.fillText(name, point.x * scale + x, point.y * scale + y - 5);
+      if (drawNames) drawNames(ctx);
+      else {
+        ctx.font = '12px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#30362d';
+        for (const { point, name } of this.places) ctx.fillText(name, point.x * scale + x, point.y * scale + y - 5);
+      }
     });
   }
 

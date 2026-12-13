@@ -1,4 +1,36 @@
 /* Map editing shares the workshop's glass, brass and compact form language. */
+.editor-network-controls {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+#header-menu,
+.editor-dock {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.editor-dock :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+#editor-network-exit {
+  display: none;
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  #editor-network-exit:not([hidden]) {
+    position: absolute;
+    inset-block-start: 8px;
+    inset-inline-end: max(12px, env(safe-area-inset-right));
+    z-index: 8;
+    display: block;
+    min-height: 40px;
+    padding: 6px 12px;
+  }
+  #editor-dock :is(.v2-network-tools, .editor-category-tools) button {
+    min-height: 40px;
+  }
+}
 .v2-edit-actions {
   display: flex;
   flex-wrap: wrap;

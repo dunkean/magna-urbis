@@ -263,6 +263,37 @@ function appendInstance(pass: Map<number, number[]>, sprite: AtlasSprite, anchor
   );
 }
 
+/** Check the glyphs in the submitted text batch against that frame's viewport and distance fade. */
+function drawnTextIds(source: LiveTextPlacement, frame: LiveFrame, relief: WorldRelief | undefined): string[] {
+  const { camera, width, height, dpr } = frame;
+  const [sx, sy, tx, ty] = frame.worldToPixel;
+  const matrix = camera.targetViewProjection;
+  const intersects = (anchor: LiveGlyphAnchor, radius: number): boolean => {
+    let x = anchor.worldX * sx + tx;
+    let y = anchor.worldY * sy + ty;
+    if (camera.tilted) {
+      const rx = anchor.worldX - camera.target[0];
+      const ry = anchor.worldY - camera.target[1];
+      const rz = (relief?.heightAt(anchor.worldX, anchor.worldY) ?? 0) * camera.rise - camera.target[2];
+      const depth = matrix[3] * rx + matrix[7] * ry + matrix[11] * rz + matrix[15];
+      if (depth <= 0 || camera.distance / depth <= FADE_TO) return false;
+      x = (1 + (matrix[0] * rx + matrix[4] * ry + matrix[8] * rz + matrix[12]) / depth) * width / 2;
+      y = (1 - (matrix[1] * rx + matrix[5] * ry + matrix[9] * rz + matrix[13]) / depth) * height / 2;
+    }
+    x += anchor.offsetX * dpr;
+    y += anchor.offsetY * dpr;
+    const r = radius * dpr;
+    return x + r >= 0 && x - r <= width && y + r >= 0 && y - r <= height;
+  };
+  const ids = [];
+  for (const placed of source.placed) {
+    const followWorld = !!placed.path || placed.glyphs.some(g => g.a !== 0);
+    if (placed.glyphs.some(g => g.ch !== ' ' && intersects(liveGlyphAnchor(source, placed, g, followWorld), Math.hypot(g.w, g.size) / 2))
+      || (placed.symbol && intersects(liveSymbolAnchor(source, placed.symbol), placed.symbol.r))) ids.push(placed.label.id);
+  }
+  return ids;
+}
+
 export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTextOptions): LiveLayer {
   let submitted = false;
   const noteSubmission = (): void => {
@@ -276,7 +307,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
   let tilted: TiltedProgram | undefined,
     tiltedHandle: WebGLProgram | undefined,
     tiltedFailed = false;
-  const placement = new Retained<number, Pick<TextWork, 'source' | 'batches'>>();
+  const placement = new Retained<number, Pick<TextWork, 'source' | 'batches' | 'relief'>>();
   let pendingTicket = -1;
   let disposed = false;
 
@@ -460,7 +491,7 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
             if (placement.shown) dropBatches(placement.shown.batches, true);
             if (atlas !== state.atlas) atlas.dispose();
             atlas = state.atlas;
-            placement.promote(ticket, { source: state.source, batches: state.batches });
+            placement.promote(ticket, { source: state.source, batches: state.batches, relief: state.relief });
             counters.glyphs = state.glyphs;
             counters.symbols = state.symbols;
             counters.instances = 0;
@@ -525,6 +556,10 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
         counters.triangles += batch.count * 2;
       }
       gl.bindVertexArray(null);
+      if (options.reportDrawn && !frame.exportBackground) {
+        const shown = placement.shown!;
+        options.reportDrawn(drawnTextIds(shown.source, frame, shown.relief));
+      }
       counters.ms = performance.now() - started;
     },
     invalidate(): void {

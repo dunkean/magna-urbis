@@ -1,5 +1,6 @@
 /** Real workshop controls: direct scene persistence, editing exclusivity, engine evidence and responsive chrome. */
-import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
+import { capturePage, captureProfile, launchV2Chrome, openV2 } from './v2_browser_driver.mjs';
+import { editFailure, editScreenshot, openEditingCategory } from './v2_editing_qa_helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -9,12 +10,14 @@ const out = new URL('../out/workbench/', import.meta.url);
 await mkdir(out, { recursive: true });
 const browser = await launchV2Chrome({ backend: 'default', viewport: { width: 1440, height: 960 }, acceptDownloads: true });
 const errors = [];
+let page;
 try {
-  const page = await capturePage(browser);
+  page = await capturePage(browser);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => sessionStorage.setItem('magna-browser-advice-closed', '1'));
-  await page.goto(`${base}/v2.html?empty&test=1&lang=fr`);
+  await openV2(page, base, { lang: 'fr' });
+  await page.evaluate(() => window.__v2Test.editTrace.enable());
   await page.locator('#boot-splash').waitFor({ state: 'hidden' });
   const input = async (selector, value) => {
     const control = page.locator(selector);
@@ -91,27 +94,29 @@ try {
   await page.waitForFunction(() => !!window.__v2Test?.world?.() && document.querySelector('#app').getAttribute('aria-busy') === 'false', null, { timeout: 180000 });
   assert(!/Échec/.test(await page.locator('#job-log').innerText()), await page.locator('#job-log').innerText());
   assert.equal(await page.locator('#labels-open').isEnabled(), true);
-  await page.screenshot({ path: fileURLToPath(new URL('01-workshop.png', out)) });
+  await editScreenshot(page, fileURLToPath(new URL('01-workshop.png', out)));
   // The editor dock lives in the Edit tab (wave 3), which hides "Select on map": City content turns selection on.
   await page.locator('#family-tab-map').click();
   assert.equal(await page.locator('#editor-dock').isVisible(), true);
   await page.locator('[data-editor-open="city"]').click();
   assert.equal(await page.locator('#inspect-mode').isChecked(), true);
   assert.equal(await page.locator('#edit-buildings').isVisible(), true);
+  await openEditingCategory(page, 'paths');
   await page.locator('[data-network-quick="roads"]').click();
   assert.equal(await page.locator('#inspect-mode').isChecked(), false);
   assert.equal(await page.locator('#edit-roads').isVisible(), true);
+  await openEditingCategory(page, 'water');
   await page.locator('#rivers-open').click();
   assert.equal(await page.locator('[data-network-quick="roads"]').getAttribute('aria-pressed'), 'false');
   assert.equal(await page.locator('#edit-rivers').isVisible(), true);
   await page.locator('#labels-open').click();
   assert.equal(await page.locator('#rivers-open').getAttribute('aria-pressed'), 'false');
   assert.equal(await page.locator('#edit-labels').isVisible(), true);
-  await page.screenshot({ path: fileURLToPath(new URL('02-editing.png', out)) });
-  await page.locator('#editor-close').evaluate(button => button.click());
+  await editScreenshot(page, fileURLToPath(new URL('02-editing.png', out)));
+  await page.locator('#editor-close').click();
   // The remaining steps (preferences, project round trip) are not phone-specific.
   await page.setViewportSize({ width: 1440, height: 900 });
-  // The Edit tab keeps its three sections listed; closing collapses the active one.
+  // Closing collapses the active category and leaves the expected commands available.
   assert.equal(await page.locator('#edit-labels').isVisible(), false);
   assert.equal(await page.locator('[data-editor-open][aria-expanded="true"]').count(), 0);
   await page.locator('[data-editor-open="city"]').click();
@@ -127,13 +132,13 @@ try {
   const [, configured, actual] = relief.split('\t');
   assert.match(configured, /Rust/);
   assert(actual && !/enregistr|recorded|—/i.test(actual), relief);
-  await page.screenshot({ path: fileURLToPath(new URL('03-engines.png', out)) });
+  await editScreenshot(page, fileURLToPath(new URL('03-engines.png', out)));
   await page.locator('#hardware-dialog [data-close]').first().click();
   // The top-bar Illustrate button was withdrawn from the V2 on 2026-11-17 (illustration.ts): nothing to open here.
   assert.equal(await page.locator('.illustration-trigger').isVisible(), false);
   for (const width of [1024, 768, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    await page.screenshot({ path: fileURLToPath(new URL(`05-width-${width}.png`, out)) });
+    await editScreenshot(page, fileURLToPath(new URL(`05-width-${width}.png`, out)));
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `Page overflows at ${width}px`);
     // On phones the scene controls live under the Display button: only the visible ones must fit.
     for (const selector of ['#scene-season', '.scene-compass', '#scene-elevation', '#scene-strength', '#scene-day', '#scene-night', '#import-open', '#export-open', '#hardware-open']) {
@@ -142,12 +147,13 @@ try {
       assert(box && box.x >= 0 && box.x + box.width <= width + 1, `${selector} clipped at ${width}px: ${JSON.stringify(box)}`);
     }
   }
-  // On phones the Names button sits in the folded map panel of the sidebar: open the dock directly, the check is its fit.
-  await page.locator('#labels-open').evaluate(button => button.click());
+  // On phones the Names button is reached through the folded workshop.
+  if (!(await page.locator('#labels-open').isVisible())) await page.locator('#mobile-toggle').click();
+  await page.locator('#labels-open').click();
   const dock = await page.locator('#editor-dock').boundingBox();
   assert(dock && dock.x >= 0 && dock.x + dock.width <= 391);
-  await page.screenshot({ path: fileURLToPath(new URL('06-mobile-editing.png', out)) });
-  await page.locator('#editor-close').evaluate(button => button.click());
+  await editScreenshot(page, fileURLToPath(new URL('06-mobile-editing.png', out)));
+  await page.locator('#editor-close').click();
   // The remaining steps (preferences, project round trip) are not phone-specific.
   await page.setViewportSize({ width: 1440, height: 900 });
   await chooseWorkshopPreference(page, 'language', 'en');
@@ -163,7 +169,11 @@ try {
   assert.equal(await page.locator('#scene-elevation').inputValue(), '45');
   assert.equal(await page.locator('#scene-strength').inputValue(), '1');
   assert.deepEqual(errors, []);
+  await writeFile(new URL('report.json', out), JSON.stringify({ ok: true, browser: captureProfile(browser), errors }, null, 2));
   console.log('Workbench verified: 12 seasonal steps, generated icons, day/night, light direction with pointer and keyboard, height, shading, presets, project round trip, generation, exclusive tools, engine evidence, French/English, 1440/1024/768/390px.');
+} catch (error) {
+  console.error({ errors, editor: page && (await editFailure(page).catch(() => null)) });
+  throw error;
 } finally {
   await browser.close();
 }

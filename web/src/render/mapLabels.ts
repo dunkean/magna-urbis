@@ -80,16 +80,18 @@ export function buildMapLabels(world: MapLabelWorld, style: MapStyle, pal: Palet
     if (e.parts?.role === 'terrain.cavern') st = { ...st, symbol: undefined };
     // Underdark tunnels reuse the hill entry and are lettered along their passage like a road.
     if (e.parts?.role?.startsWith('terrain.tunnel.') && styles.road) st = { ...styles.road, symbol: undefined };
+    if (e.labelAnchor) st = { ...st, shape: 'point', symbol: undefined, stretch: 0 };
     if (e.manual || e.forceVisible) st = { ...st, shape: 'point', symbol: undefined, stretch: 0, minScale: 0, maxScale: Infinity, priority: 110 };
+    const anchor = e.labelAnchor ?? e.anchor;
     out.push({
       id: e.id,
       kind: e.kind === 'building' && (e.detail ?? 1) < 0.2 ? 'landmark' : e.kind,
       text: e.text,
       st,
-      x: e.anchor.x,
-      y: e.anchor.y,
-      path: e.path,
-      span: e.span,
+      x: anchor.x,
+      y: anchor.y,
+      path: e.labelAnchor ? undefined : e.path,
+      span: e.labelAnchor ? undefined : e.span,
       rank: e.rank,
       detail: e.detail,
       manual: e.manual || e.forceVisible || undefined,

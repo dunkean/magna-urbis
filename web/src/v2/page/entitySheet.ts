@@ -4,9 +4,13 @@
  * on it, pin it. The sheet follows the displayed world (a run, a rename, another language) and closes with the tool.
  */
 import type { PageActions, PageState } from './contract';
-import type { Vec2 } from '../../gen/types';
+import type { Vec2, World } from '../../gen/types';
 import { inscribed } from '../../gen/geo/poly';
 import { entitiesAt, type Entity, type EntityKind, type TownHit } from '../entityPick';
+import { townUrban } from '../edits';
+import { editableRuralRoads } from '../ruralRoadEditing';
+import { editableUrbanRoads, urbanStreetEditTarget } from '../urbanRoadEditing';
+import type { NetworkFeatureTarget } from '../networkEditor';
 import { entityFacts, entityLabel, type EntityFacts, type EntityFactsInput } from '../entityFacts';
 import { lineIcon } from '../editorIcons';
 import { nativeCityRecords } from '../nativeProducts';
@@ -31,6 +35,7 @@ registerMessages(
       'Add pin': 'Ajouter une épingle',
       'Pin added. Pins are shared with the map code.': 'Épingle ajoutée. Les épingles sont partagées avec le code de la carte.',
       'Redraw this place or area differently': 'Redessiner ce lieu ou cette zone autrement',
+      'This street is not in the editable road network yet. Build the towns first.': 'Cette rue n’est pas encore dans le réseau modifiable. Construisez d’abord les villes.',
       Redraw: 'Redessiner',
     }).map(([en, fr]) => [en, { en, fr }]),
   ),
@@ -46,20 +51,27 @@ export interface EntityEditors {
   subdivision(entity: Entity): boolean;
   settlement(entity: Entity): boolean;
   road(entity: Entity): boolean;
+  street(entity: Entity): boolean;
   river(entity: Entity): boolean;
   walls(entity: Entity): boolean;
 }
 /** The editor of each kind; a kind without one shows no Edit. */
-const EDITORS: Partial<Record<EntityKind, keyof EntityEditors>> = { building: 'building', parcel: 'subdivision', block: 'subdivision', quarter: 'subdivision', settlement: 'settlement', road: 'road', river: 'river', wall: 'walls' };
+const EDITORS: Partial<Record<EntityKind, keyof EntityEditors>> = { building: 'building', parcel: 'subdivision', block: 'subdivision', quarter: 'subdivision', settlement: 'settlement', road: 'road', street: 'street', river: 'river', wall: 'walls' };
 export const entityEditor = (kind: EntityKind): keyof EntityEditors | undefined => EDITORS[kind];
 
-/** The road or river tool of the Edit tab's Paths on road or river `index` of the displayed world, from a map pick or a
- * name search (`centre`: the camera comes over the point). The map editors work on the top view: a tilted camera comes
- * down over the point first. */
-export function editNetworkEntity(state: PageState, kind: 'road' | 'river', point: Vec2, index: number, centre = false): boolean {
+/** The road tool's target for town street `entity`: the editable graph piece of that exact street at the click (the graph
+ * splits streets at junctions and renumbers them) and a point on it that no other line ties. */
+export function streetEditTarget(world: World, entity: Entity): { index: number; point: Vec2 } | undefined {
+  const path = entity.town === undefined ? undefined : townUrban(world, entity.town)?.streets[entity.index]?.path;
+  // The road tool's own graph (networkEditor `editable`), so the pick lands on the same piece.
+  return path && urbanStreetEditTarget(editableUrbanRoads(editableRuralRoads(world)), entity.town!, path, entity.point);
+}
+
+/** Open a network tool on the picked feature and bring a tilted camera down over the point. */
+export function editNetworkEntity(state: PageState, kind: 'road' | 'river', point: Vec2, target?: NetworkFeatureTarget, centre = false): boolean {
   if (state.chain.family() !== 'map') state.chain.selectFamily('map');
   if (centre || !atTopView(state)) state.client.viewer.setView({ cx: point.x, cy: point.y, scale: state.client.viewer.getView().scale, pitch: 0, yaw: 0 });
-  return kind === 'road' ? state.roadEditor.start('roads', point, index) : state.riverEditor.start('rivers', point, index);
+  return kind === 'road' ? state.roadEditor.start('roads', point, target) : state.riverEditor.start('rivers', point, target);
 }
 
 /** The existing inspectors and map editors, opened on the picked entity: the road tool with that road selected, the river
@@ -76,6 +88,14 @@ export function entityEditors(state: PageState, actions: PageActions): EntityEdi
       return true;
     },
     road: entity => editNetworkEntity(state, 'road', entity.point, entity.index),
+    street: entity => {
+      const target = state.world && streetEditTarget(state.world, entity);
+      if (!target) {
+        actions.toast?.('This street is not in the editable road network yet. Build the towns first.', true);
+        return false;
+      }
+      return editNetworkEntity(state, 'road', target.point, { graphIndex: target.index });
+    },
     river: entity => editNetworkEntity(state, 'river', entity.point, entity.index),
     walls: entity => !!entity.town && actions.editWall(entity.town, entity.index),
   };

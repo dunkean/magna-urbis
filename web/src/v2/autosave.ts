@@ -100,10 +100,44 @@ function storeWorld(world: World | undefined, now: boolean): void {
   else void idbDelete(WORLD_KEY);
 }
 
+/** The committed project parts an edit in progress protects (see `holdAutosave`), outermost hold first. */
+type CommittedParts = Pick<SavedRecipe, 'settings' | 'mods' | 'world'>;
+let holds: (() => CommittedParts | undefined)[] = [];
+
+/**
+ * An edit in progress (a local rebuild, a direct map edit) may already have written its draft into the live recipe.
+ * While held, debounced saves wait for the release; a forced save (page hidden or closed) stores the committed parts
+ * the holder returns instead of the draft, with the live view. A holder returning undefined skips that save.
+ * The returned function releases the hold (idempotent) and schedules a save of the then-live state.
+ */
+export function holdAutosave(committed: () => CommittedParts | undefined): () => void {
+  holds.push(committed);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    holds = holds.filter(hold => hold !== committed);
+    if (!holds.length) scheduleAutosave();
+  };
+}
+export function autosaveHeld(): boolean {
+  return holds.length > 0;
+}
+
+/** The recipe to store: the live one, or its committed parts while an edit holds the autosave. */
+function savedRecipe(now: boolean): SavedRecipe | undefined | false {
+  const live = source?.();
+  if (!holds.length) return live;
+  if (!now) return false;
+  const committed = holds[0]();
+  return committed && live ? { ...live, ...committed } : false;
+}
+
 function write(now = false): void {
   if (!armed || !source) return;
   try {
-    const recipe = source();
+    const recipe = savedRecipe(now);
+    if (recipe === false) return;
     if (!recipe) {
       localStorage.removeItem(KEY);
       storeWorld(undefined, true);

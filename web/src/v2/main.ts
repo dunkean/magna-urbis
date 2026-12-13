@@ -35,6 +35,7 @@ import './measureTool';
 import './page/entitySheet';
 import './viewLoadingIndicator';
 import './autosave';
+import './editHistory.css';
 import './settingsReset';
 import './touch.css'; // control sizes on coarse pointers, after every sheet whose sizes it raises
 import './page/phoneLayout'; // last: its compact rules win at equal specificity
@@ -61,6 +62,7 @@ import { mountPageDisposal } from './page/disposal';
 import { mountPreferences } from './page/preferences';
 import { mountPageBoot } from './page/bootstrap';
 import { mountPhoneLayout } from './page/phoneLayout';
+import { mountEditHistory } from './page/editHistory';
 import { startJournal } from './deviceJournal';
 import { onDisplayQualityChange } from '../render/displayQuality';
 import { registerMessages } from './i18n';
@@ -83,7 +85,7 @@ mountMapEditing(state, actions);
 mountUrbanStageForms(state, actions);
 mountNeuralModels(state, actions);
 mountPlaces(state, actions);
-mountEditingToolbar(state);
+mountEditingToolbar(state, actions);
 // Its tool button follows the select tool, before the workbench layout moves the strip into its toolbar row.
 mountBuildingWindow(state, actions);
 // Seeds the regional parent from the recipe as the forms above left it.
@@ -104,4 +106,6 @@ mountPreferences(state, actions);
 startJournal(String(import.meta.env.VITE_BUILD_COMMIT ?? 'local'));
 // After the workbench layout (mounted with the preferences) built the toolbar row and moved the inspector.
 mountPhoneLayout();
+// Undo/Redo before the boot's New button, both ahead of Open; its key listener defers to every editor's own.
+mountEditHistory(state);
 await mountPageBoot(state, actions);

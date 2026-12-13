@@ -171,6 +171,8 @@ export interface V2WorkerRequest {
   /** An edit inside one built town (outline, quarter, block, parcel, building): that town alone is rebuilt, without
    * its neighbours or the countryside. */
   localEdit?: boolean;
+  /** The test hook asks for the worker clock of this local edit. */
+  traceLocalEdit?: true;
   /** Test API (`__v2Test.captureRequests`): keep the engine requests of this run and send them back (requestCapture.ts). */
   captureRequests?: boolean;
 }
@@ -194,8 +196,8 @@ export type V2WorkerResponse =
   /** `heavy`: the town packs moved with the result exceed HEAVY_RESULT_BYTES (urbanPack.ts); the page replaces this worker
    * before unpacking, so the tab's shared JS heap never holds the worker's copy of the town and the page's at once. */
   | { id: number; type: 'result'; world: World; wasm?: WasmThreadsInfo; heavy?: boolean }
-  | { id: number; type: 'local-result'; delta: import('./localEditIntern').LocalEditDelta; wasm?: WasmThreadsInfo; heavy?: boolean }
-  | { id: number; type: 'error'; error: string; wasm?: WasmThreadsInfo }
+  | { id: number; type: 'local-result'; delta: import('./localEditIntern').LocalEditDelta; wasm?: WasmThreadsInfo; heavy?: boolean; trace?: import('./localEditTrace').LocalEditWorkerTrace }
+  | { id: number; type: 'error'; error: string; wasm?: WasmThreadsInfo; trace?: import('./localEditTrace').LocalEditWorkerTrace }
   /** The engine requests of the run (V2WorkerRequest.captureRequests), sent before its result or error. */
   | { id: number; type: 'capture'; requests: import('./requestCapture').CapturedRequest[] };
 

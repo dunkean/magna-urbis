@@ -23,6 +23,7 @@ import { scheduleAutosave } from '../autosave';
 import { $ } from './dom';
 import { confirmCustomSettlements } from './settlementAdd';
 import { displayedOrHidden } from './visibility';
+import { beginLocalEditTrace } from '../localEditTrace';
 
 export function createGenerationActions(state: PageState, actions: PageActions) {
   function smallPlaceRecipeKey(): string {
@@ -41,7 +42,12 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
   /** `local`: an edit made from a selection inside the built town `key` (quarter, block, parcel, building). Only that
    * town is rebuilt: its neighbours, the countryside, the terrain and the land use are kept. */
   async function generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom = false, local = false): Promise<boolean> {
-    if (state.busy) return false;
+    const localEdit = local && action === 'town' && !!key;
+    const trace = localEdit ? beginLocalEditTrace?.({ action: 'town', town: key!, stage: townStage }) : undefined;
+    if (state.busy) {
+      trace?.finish('refused', 'busy');
+      return false;
+    }
     // A new placement keeps or drops the settlements the user added or moved.
     if (!keepCustom && ['all', 'region', 'settlements'].includes(action) && state.world && !terrainStage) {
       if (!(await confirmCustomSettlements(state)) || state.busy) return false;
@@ -58,13 +64,19 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
     if (action !== 'terrain' && action !== 'all' && !state.world) {
       actions.toast('Create the territory first.');
       actions.selectTab('terrain');
+      trace?.finish('refused', 'no-world');
       return false;
     }
     if (['all', 'region', 'settlements'].includes(action)) state.workbenchLayout?.prepareGeneration();
     actions.setBusy(true);
+    trace?.phase('accepted');
     // A user run takes the engine: the background place in flight (if any) completes and is dropped.
     await state.smallPlaces?.stop();
-    if (state.cancelled) return false;
+    trace?.phase('queueStopped');
+    if (state.cancelled) {
+      trace?.finish('cancelled');
+      return false;
+    }
     const started = performance.now();
     const revision = state.projectRevision;
     let completed = false;
@@ -81,11 +93,13 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
     try {
       const retainedSelection = state.selectedBuilding ? { ...state.selectedBuilding } : undefined,
         retainedSubdivision = state.selectedSubdivision;
-      const base = state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world,
-        localEdit = local && action === 'town' && !!key;
+      const base = state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world;
       // A local edit comes back with the objects of `base` it did not change (localEditIntern.ts): the display redoes that town only.
-      const result = await state.client.run(action, state.settings, base, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit);
+      trace?.phase('engineStart');
+      const result = await state.client.run(action, state.settings, base, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
+      trace?.phase('engineEnd');
       if (state.cancelled) return false;
+      trace?.world(base, result);
       if (terrainStage && terrainStage !== 'cover-climate') {
         if (!state.world?.stats['v2.previewStage']) state.previewBase = { world: state.world, pristine: state.pristine };
       } else state.previewBase = undefined;
@@ -100,15 +114,19 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       actions.showProgressSettlement();
       $<HTMLButtonElement>('#cancel-job').disabled = true;
       actions.log('Preparing the scene and drawing in the render worker…');
+      trace?.phase('showStart');
       const showStart = performance.now();
       await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));
+      trace?.phase('showEnd');
       state.canvas.hidden = false;
       $('#empty-map').hidden = true;
       // A local edit reopens its inspector below: the open one is not closed in between.
       actions.updateWorld(localEdit);
+      trace?.phase('worldUiEnd');
       // The town-name spinners complement this card: generation owns it until the new picture is presented.
       await displayedOrHidden(state.client.displaySettled());
       performance.measure('v2:show', { start: showStart });
+      trace?.phase('displayWaitEnd');
       if (['region', 'settlements'].includes(action)) actions.selectTab('settlements');
       else if (['all', 'towns'].includes(action)) actions.selectTab('cities');
       setText($('#footer-status'), `Map ready · ${((performance.now() - started) / 1000).toFixed(1)} s`);
@@ -127,6 +145,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         actions.log(warnings);
         if (!refused) actions.toast(warnings);
       }
+      trace?.phase('inspectorStart');
       if (key && retainedSelection?.settlement === key) {
         const buildings = townUrban(state.world, key)?.buildings ?? [],
           identity = retainedSelection.building as UrbanBuilding & { nativeRequestId?: string; nativeId?: string };
@@ -136,6 +155,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       } else if (key && retainedSubdivision?.key === key) {
         if (!actions.inspectSubdivision(retainedSubdivision.kind, retainedSubdivision.point, key, retainedSubdivision.id)) actions.showInspector(key);
       } else if (key) actions.showInspector(key);
+      trace?.phase('inspectorEnd');
       state.smallPlaceRecipe = ['town', 'towns', 'all'].includes(action) && !cityOutput && !terrainStage ? actions.smallPlaceRecipeKey() : undefined;
       completed = true;
     } catch (e) {
@@ -153,6 +173,8 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       ended();
       state.chain.endRun(completed);
       actions.setBusy(false);
+      trace?.phase('unlocked');
+      trace?.finish(completed ? 'done' : state.cancelled ? 'cancelled' : 'refused', state.lastRunError, state.client.renderRequest());
       if (state.projectRevision !== revision) setText($('#footer-status'), 'New settings ready to generate');
       if (completed) state.smallPlaces?.start();
     }

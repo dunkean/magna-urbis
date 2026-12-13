@@ -1,62 +1,110 @@
 import { registerMessages, setText, onLanguageChange, translate } from './i18n';
 import { handheldDevice } from '../../../rust/bridge/deviceClass';
+import { editorButtonIcon } from './editorIcons';
+import type { IconId } from './stageIcons';
 
-registerMessages({
-  Appearance: { en: 'Appearance', fr: 'Apparence' },
-  'Edit map': { en: 'Edit map', fr: 'Modifier la carte' },
-  Navigate: { en: 'Navigate', fr: 'Explorer' },
-  Buildings: { en: 'Buildings', fr: 'Bâtiments' },
-  'Network editing': { en: 'Road editing', fr: 'Édition des routes' },
-  Rivers: { en: 'Rivers', fr: 'Rivières' },
-  'Return to the 2D view to edit roads or rivers.': { en: 'Return to the 2D view to edit roads or rivers.', fr: 'Revenez à la vue 2D pour modifier les routes ou les rivières.' },
-  'Open the editable map and leave the terrain preview.': { en: 'Open the editable map and leave the terrain preview.', fr: 'Ouvrir la carte modifiable et quitter l’aperçu du relief.' },
-  'Finish editing': { en: 'Finish editing', fr: 'Terminer l’édition' },
-  Cancel: { en: 'Cancel', fr: 'Annuler' },
-  'Preferences & documentation': { en: 'Preferences & documentation', fr: 'Préférences et documentation' },
-  'Select a town, district or building on the map to edit its properties. Shift+click adds an area of the same level.': {
-    en: 'Select a town, district or building on the map to edit its properties. Shift+click adds an area of the same level.',
-    fr: 'Sélectionnez une ville, un quartier ou un bâtiment sur la carte pour modifier ses propriétés. Maj+clic ajoute une zone du même niveau.',
-  },
-  'City content': { en: 'City content', fr: 'Contenu des villes' },
-  Paths: { en: 'Paths', fr: 'Tracés' },
-  Names: { en: 'Names', fr: 'Noms' },
-  'Selection level': { en: 'Selection level', fr: 'Niveau de sélection' },
-  'Choose the engine for each process. Available hardware and the last execution are shown separately.': {
-    en: 'Choose the engine for each process. Available hardware and the last execution are shown separately.',
-    fr: 'Choisissez le moteur de chaque traitement. Le matériel disponible et la dernière exécution sont présentés séparément.',
-  },
-});
+registerMessages(
+  Object.fromEntries(
+    Object.entries({
+      Appearance: 'Apparence',
+      'Edit map': 'Modifier la carte',
+      Navigate: 'Explorer',
+      Buildings: 'Bâtiments',
+      Rivers: 'Rivières',
+      Selection: 'Sélection',
+      'Built environment': 'Bâti',
+      'Streets and roads': 'Rues et routes',
+      Water: 'Eau',
+      Defences: 'Enceintes',
+      'Terrain and areas': 'Terrain et zones',
+      'Names and pins': 'Noms et repères',
+      'Editing categories': 'Catégories d’édition',
+      'Editing controls': 'Commandes d’édition',
+      'Network shortcuts': 'Raccourcis des réseaux',
+      'Network tools': 'Outils des réseaux',
+      'Select a place, building or area on the map to edit it.': 'Sélectionnez un lieu, un bâtiment ou une zone sur la carte pour le modifier.',
+      'Create or open a map to edit roads and rivers.': 'Créez ou ouvrez une carte pour modifier les routes et les rivières.',
+      'Wait for the current operation before editing roads or rivers.': 'Attendez la fin de l’opération en cours pour modifier les routes ou les rivières.',
+      'Return to the top view to edit roads or rivers.': 'Revenez à la vue de dessus pour modifier les routes ou les rivières.',
+      'Close the terrain preview to edit roads or rivers.': 'Quittez l’aperçu du relief pour modifier les routes ou les rivières.',
+      'Return to top view': 'Revenir à la vue de dessus',
+      'Finish editing': 'Terminer l’édition',
+      Cancel: 'Annuler',
+      'Preferences & documentation': 'Préférences et documentation',
+      'City content': 'Contenu des villes',
+      Paths: 'Tracés',
+      Names: 'Noms',
+      'Selection level': 'Niveau de sélection',
+      'Choose the engine for each process. Available hardware and the last execution are shown separately.':
+        'Choisissez le moteur de chaque traitement. Le matériel disponible et la dernière exécution sont présentés séparément.',
+    }).map(([en, fr]) => [en, { en, fr }]),
+  ),
+);
 
-/** The three sections of the Edit tab. City content holds the place inspector; Paths the road (`#edit-roads`) and
- * river (`#edit-rivers`) editors; Names the label editor (`#edit-labels`). */
+/** The inspector and network hosts retained by the existing tools. */
 export type EditorSection = 'city' | 'paths' | 'names';
-/** Section of the Edit tab a map tool token opens (`paths`: the section without an active tool). */
 export function editorSection(token: string): EditorSection | undefined {
   if (token === 'buildings' || token === 'selection') return 'city';
   if (token === 'paths' || token.startsWith('network:')) return 'paths';
   if (token === 'labels') return 'names';
 }
-/** Where the place inspector sits: in the Edit tab's City content while that tab is open (the selected city stays
- * there across tab switches), else in the Cities tab. */
+
 export function inspectorHost(editTabOpen: boolean): string {
   return editTabOpen ? '#edit-buildings' : '#city-inspector';
 }
 
-/** Mode tokens that leave an active map selection untouched (it stays on until the user ends it). */
+/** Temporary mode changes leave map selection on. */
 export function stickySelection(token: string, selecting: boolean): boolean {
   return selecting && (token === 'busy' || token === 'family' || token === 'selection');
 }
 
-/** One place for activation, one contextual dock. Existing tools keep ownership of their edits. */
+export type NetworkAccess = 'empty' | 'busy' | 'preview' | 'tilted' | 'ready';
+
+export function networkAccess({ world, busy, preview, topView }: { world: boolean; busy: boolean; preview: boolean; topView: boolean }): NetworkAccess {
+  if (busy) return 'busy';
+  if (preview) return 'preview';
+  if (!world) return 'empty';
+  return topView ? 'ready' : 'tilted';
+}
+
+const NETWORK_HINTS: Record<NetworkAccess, string> = {
+  empty: 'Create or open a map to edit roads and rivers.',
+  busy: 'Wait for the current operation before editing roads or rivers.',
+  preview: 'Close the terrain preview to edit roads or rivers.',
+  tilted: 'Return to the top view to edit roads or rivers.',
+  ready: '',
+};
+
+const CATEGORIES = {
+  selection: { label: 'Selection', icon: 'display-layers' },
+  city: { label: 'Built environment', icon: 'display-buildings' },
+  paths: { label: 'Streets and roads', icon: 'display-roads' },
+  water: { label: 'Water', icon: 'family-water' },
+  walls: { label: 'Defences', icon: 'family-city' },
+  zones: { label: 'Terrain and areas', icon: 'display-ground' },
+  names: { label: 'Names and pins', icon: 'display-labels' },
+} satisfies Record<string, { label: string; icon: IconId }>;
+type Category = keyof typeof CATEGORIES;
+
+function activeCategory(mode: string, lastCategory: Category): Category | undefined {
+  if (mode === 'paths') return lastCategory;
+  if (mode === 'selection') return 'selection';
+  if (mode === 'network:rivers') return 'water';
+  if (mode === 'walls') return 'walls';
+  if (mode === 'contours') return 'zones';
+  return editorSection(mode);
+}
+
+/** One place for activation and feedback. The existing tools own their edits. */
 export function mountEditingTools(api: {
   canEditLabels(): boolean;
   canSelect(): boolean;
-  canEditNetwork(): boolean;
-  networkHint(): string;
+  networkAccess(): NetworkAccess;
+  leavePreview(): Promise<boolean>;
+  showTopView(): void;
   roadSession?(): boolean;
   finishRoads?(): Promise<boolean>;
   cancelRoads?(): Promise<boolean>;
-  /** An open wall shape session: Finish validates it (wallShapeEditor.ts). */
   wallSession?(): boolean;
   finishWalls?(): Promise<boolean>;
 }): { sync(): void; openTab(): void } {
@@ -64,9 +112,34 @@ export function mountEditingTools(api: {
   const dock = $('#editor-dock'),
     inspect = $<HTMLInputElement>('#inspect-mode'),
     selectTool = $<HTMLButtonElement>('#select-tool'),
-    toolbar = $('#header-menu');
+    toolbar = $('#header-menu'),
+    done = $<HTMLButtonElement>('#edit-done'),
+    close = $<HTMLButtonElement>('#editor-close'),
+    access = $('#editor-network-access'),
+    accessHint = $('#editor-network-hint'),
+    recover = $<HTMLButtonElement>('#editor-network-recover'),
+    shortcuts = $<HTMLFieldSetElement>('#editor-network-shortcuts'),
+    networkPanel = $<HTMLFieldSetElement>('#editor-paths'),
+    roadTools = $('#edit-roads'),
+    waterTools = $('#edit-rivers'),
+    wallTools = $('#edit-walls'),
+    zoneTools = $('#edit-zones'),
+    names = $<HTMLButtonElement>('#labels-open');
+  const categories = (Object.keys(CATEGORIES) as Category[]).map(key => {
+    const button = $<HTMLButtonElement>(`[data-editor-open="${key}"]`);
+    editorButtonIcon(button, CATEGORIES[key].icon);
+    button.onclick = () => openSection(key);
+    return { key, button };
+  });
+  wallTools.append($('[data-wall-tool]'));
+  zoneTools.append($('#contour-tool-slot'));
+  // The permanent road shortcuts expose the same actions. The water panel still exposes its two creation tools.
+  roadTools.querySelector<HTMLElement>('.v2-network-tools')!.hidden = true;
+  const river = $<HTMLButtonElement>('#edit-rivers [data-network-tool="rivers"]');
+  $('#rivers-open').replaceWith(river);
+  river.id = 'rivers-open';
+
   $('#edit-buildings').append($('#inspector'));
-  // The selection level of City content mirrors the one beside "Select on map" (which the Edit tab hides).
   const target = $<HTMLSelectElement>('#inspect-target'),
     level = target.cloneNode(true) as HTMLSelectElement;
   level.id = 'edit-city-level';
@@ -77,18 +150,15 @@ export function mountEditingTools(api: {
     target.dispatchEvent(new Event('change'));
   };
   $('#edit-buildings').prepend(level);
-  let section: EditorSection = 'city';
   const placeInspector = () => {
     const inspector = $('#inspector'),
       host = document.querySelector(inspectorHost(!!document.querySelector('#family-map:not([hidden]) #editor-dock')));
     if (host && inspector.parentElement !== host) host.append(inspector);
   };
-  const river = $<HTMLButtonElement>('#edit-rivers [data-network-tool="rivers"]');
-  $('#rivers-open').replaceWith(river);
-  river.id = 'rivers-open';
-  let mode = 'navigate';
-  // A placement waits for a tap on the map, and Escape ends it. On a phone, Finish editing sits in the closed Workshop
-  // sheet: the map carries a Cancel that ends it the same way.
+
+  let section: Category = 'city',
+    mode = 'navigate',
+    recovering = false;
   const cancelPlacement = document.createElement('button');
   cancelPlacement.type = 'button';
   cancelPlacement.id = 'placement-cancel';
@@ -96,89 +166,98 @@ export function mountEditingTools(api: {
   cancelPlacement.hidden = true;
   setText(cancelPlacement, 'Cancel');
   if (handheldDevice()) document.querySelector('.map-area')?.append(cancelPlacement);
+  const finishRiver = $<HTMLButtonElement>('#editor-network-exit');
+
   function sync(): void {
     const selectable = api.canSelect();
-    $<HTMLButtonElement>('#labels-open').disabled = !api.canEditLabels();
+    names.disabled = !api.canEditLabels();
     $<HTMLButtonElement>('#add-settlement').disabled = !selectable;
-    document.querySelectorAll<HTMLButtonElement>('#rivers-open, [data-network-quick]').forEach(control => {
-      control.disabled = !api.canEditNetwork();
-      control.title = translate(api.networkHint());
-    });
+    const availability = api.networkAccess();
+    const blocked = availability !== 'ready' || recovering;
+    shortcuts.disabled = networkPanel.disabled = blocked;
+    access.hidden = availability === 'ready';
+    setText(accessHint, NETWORK_HINTS[availability]);
+    recover.hidden = availability !== 'preview' && availability !== 'tilted';
+    recover.disabled = recovering;
+    if (!recover.hidden) setText(recover, availability === 'preview' ? 'Close preview' : 'Return to top view');
     inspect.disabled = selectTool.disabled = !selectable;
     selectTool.setAttribute('aria-pressed', String(inspect.checked));
     target.disabled = !selectable || !inspect.checked;
     level.value = target.value;
     level.disabled = !selectable;
-    setText($('#edit-done'), api.roadSession?.() ? 'Validate road edits' : api.wallSession?.() ? 'Validate wall edits' : 'Finish editing');
+    const road = !!api.roadSession?.(),
+      roadsInContext = mode.startsWith('network:roads') || mode === 'navigate';
+    setText(done, road && roadsInContext ? 'Validate road edits' : api.wallSession?.() ? 'Validate wall edits' : 'Finish editing');
+    done.hidden = mode === 'navigate' ? !road : mode === 'paths';
+    done.disabled = availability === 'busy' || (road && roadsInContext && blocked);
+    finishRiver.hidden = mode !== 'network:rivers';
   }
+
+  const changeMode = (next: string) => window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: next }));
   function show(next: string): void {
     mode = next;
-    const open = editorSection(next);
+    const open = activeCategory(next, section);
     if (open) section = open;
-    // The three sections stay listed; the active one is expanded (Paths shows the road or river editor of its tool).
     dock.hidden = false;
-    for (const key of ['city', 'paths', 'names'] as const) $(`[data-editor-open="${key}"]`).setAttribute('aria-expanded', String(key === open));
-    $('#edit-buildings').hidden = open !== 'city';
-    $('#edit-roads').hidden = open !== 'paths' || next === 'network:rivers';
-    $('#edit-rivers').hidden = open !== 'paths' || next.startsWith('network:roads');
+    for (const { key, button } of categories) button.setAttribute('aria-expanded', String(key === open));
+    $('#edit-buildings').hidden = open !== 'city' && open !== 'selection';
+    roadTools.hidden = open !== 'paths';
+    waterTools.hidden = open !== 'water';
+    networkPanel.hidden = roadTools.hidden && waterTools.hidden;
+    wallTools.hidden = open !== 'walls';
+    zoneTools.hidden = open !== 'zones';
     $('#edit-labels').hidden = open !== 'names';
-    const label =
-      next === 'contours'
-        ? 'Edit outline'
-        : next === 'walls'
-          ? 'Edit wall shape and gates'
-          : open === 'city'
-            ? 'City content'
-            : next.startsWith('network:roads')
-              ? 'Network editing'
-              : next === 'network:rivers'
-                ? 'Rivers'
-                : open === 'paths'
-                  ? 'Paths'
-                  : open === 'names'
-                    ? 'Names & labels'
-                    : next === 'town-move'
-                      ? 'Move towns'
-                      : next === 'placement'
-                        ? 'Choose a position on the map'
-                        : 'Navigate';
-    setText($('#editor-title'), label);
+    const label = next === 'contours' ? 'Edit outline' : next === 'walls' ? 'Edit wall shape and gates' : open === 'names' ? 'Names & labels' : open ? CATEGORIES[open].label : next === 'town-move' ? 'Move towns' : next === 'placement' ? 'Choose a position on the map' : 'Navigate';
     setText($('#active-tool'), label);
     const closeLabel = next.startsWith('network:roads') ? 'Cancel road edits' : 'Close';
-    $('#editor-close').setAttribute('aria-label', translate(closeLabel));
-    $('#editor-close').title = translate(closeLabel);
+    close.setAttribute('aria-label', translate(closeLabel));
+    close.title = translate(closeLabel);
     $('#edit-navigate').setAttribute('aria-pressed', String(next === 'navigate'));
-    $('#labels-open').setAttribute('aria-pressed', String(next === 'labels'));
-    $('#edit-done').hidden = next === 'navigate';
+    names.setAttribute('aria-pressed', String(next === 'labels'));
     cancelPlacement.hidden = next !== 'placement';
     if (next !== 'buildings' && next !== 'selection') inspect.checked = false;
     document.body.classList.toggle('editing-map', !!open);
     sync();
   }
-  /** Opens a section of the Edit tab: City content turns map selection on, Names the label editor, Paths lists the
-   * road and river editors (their tools start an edit). */
-  function openSection(key: EditorSection): void {
-    if (key === 'city') {
+
+  function openSection(key: Category): void {
+    section = key;
+    if (key === 'city' || key === 'selection') {
       if (!api.canSelect()) {
-        window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'family' }));
+        changeMode('family');
         return;
       }
       inspect.checked = true;
-      window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'buildings' }));
+      if (key === 'selection') show('selection');
+      changeMode(key === 'city' ? 'buildings' : 'selection');
     } else if (key === 'names') {
-      if (api.canEditLabels()) window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'labels' }));
-    } else window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'paths' }));
+      if (api.canEditLabels()) changeMode(mode === 'labels' ? 'navigate' : 'labels');
+    } else changeMode('paths');
   }
-  for (const key of ['city', 'paths', 'names'] as const) $(`[data-editor-open="${key}"]`).onclick = () => openSection(key);
-  const finish = () => window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));
-  $('#edit-navigate').onclick = cancelPlacement.onclick = finish;
-  $('#edit-done').onclick = async () => {
-    if (api.roadSession?.() && api.finishRoads && !(await api.finishRoads())) return;
+
+  recover.onclick = async () => {
+    const availability = api.networkAccess();
+    if (availability === 'tilted') api.showTopView();
+    else if (availability === 'preview' && !recovering) {
+      recovering = true;
+      sync();
+      try {
+        await api.leavePreview();
+      } finally {
+        recovering = false;
+        sync();
+      }
+    }
+  };
+  const finish = () => changeMode('navigate');
+  $('#edit-navigate').onclick = cancelPlacement.onclick = finishRiver.onclick = finish;
+  done.onclick = async () => {
+    if ((mode.startsWith('network:roads') || mode === 'navigate') && api.roadSession?.() && api.finishRoads && !(await api.finishRoads())) return;
     if (api.wallSession?.() && api.finishWalls) await api.finishWalls();
     finish();
   };
-  $('#editor-close').onclick = async () => {
-    if (api.roadSession?.() && api.cancelRoads && !(await api.cancelRoads())) return;
+  close.onclick = async () => {
+    if (mode.startsWith('network:roads') && api.roadSession?.() && api.cancelRoads && !(await api.cancelRoads())) return;
     finish();
   };
   inspect.onchange = () => {
@@ -186,38 +265,34 @@ export function mountEditingTools(api: {
       inspect.checked = false;
       return;
     }
-    window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: inspect.checked ? 'buildings' : 'navigate' }));
+    changeMode(inspect.checked ? 'buildings' : 'navigate');
   };
   selectTool.onclick = () => inspect.click();
-  $('#labels-open').onclick = () => {
-    if (!api.canEditLabels()) return;
-    window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: mode === 'labels' ? 'navigate' : 'labels' }));
-  };
   window.addEventListener('v2-edit-mode', event => {
     const token = (event as CustomEvent<string>).detail;
     placeInspector();
-    // "Select on map" is sticky: a pick (which opens the Cities tab), a tab change or the regeneration it
-    // triggers keep it on. Only Escape, a second click on the button or another tool end it.
     if (stickySelection(token, inspect.checked)) return;
-    show(['busy', 'family', '3d'].includes(token) ? 'navigate' : token);
+    // Keep the category open when the view changes. The view status supplies the next action.
+    if (token === '3d' && (mode.startsWith('network:') || mode === 'paths')) show('paths');
+    else show(['busy', 'family', '3d'].includes(token) ? 'navigate' : token);
   });
-  // Tools also stop themselves (second click, Escape). Reflect that in the shared state.
-  const observer = new MutationObserver(() => {
-    const network = toolbar.querySelector('[data-network-quick][aria-pressed="true"]');
-    if ((mode.startsWith('network:roads') && !network) || (mode === 'network:rivers' && river.getAttribute('aria-pressed') !== 'true') || (mode === 'town-move' && $('#move-towns').getAttribute('aria-pressed') !== 'true')) show('navigate');
+  // Tools also stop themselves (second click, Escape). Reflect that in the shared state after the tool updates.
+  const observer = new MutationObserver(changes => {
+    if (!changes.some(change => (change.target as Element).matches('[data-network-quick], [data-network-tool], #move-towns'))) return;
+    const roadActive = toolbar.querySelector('[data-network-quick][aria-pressed="true"]');
+    if ((mode.startsWith('network:roads') && !roadActive) || (mode === 'network:rivers' && river.getAttribute('aria-pressed') !== 'true')) show('paths');
+    else if (mode === 'town-move' && $('#move-towns').getAttribute('aria-pressed') !== 'true') show('navigate');
+    else sync();
   });
-  observer.observe(toolbar, { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] });
-  toolbar.addEventListener('click', event => {
-    if ((event.target as Element).closest('[data-network-quick]'))
-      requestAnimationFrame(() => {
-        if (mode.startsWith('network:roads')) show(mode);
-      });
-  });
+  const observeOptions: MutationObserverInit = { subtree: true, attributes: true, attributeFilter: ['aria-pressed'] };
+  observer.observe(toolbar, observeOptions);
+  observer.observe(dock, observeOptions);
+  observer.observe($('#move-towns'), observeOptions);
   window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) finish();
+    const field = (event.target as Element | null)?.closest?.('input, select, textarea, [contenteditable]:not([contenteditable="false"])');
+    if (event.key === 'Escape' && !event.defaultPrevented && !field && !document.querySelector('dialog[open]')) finish();
   });
   onLanguageChange(() => show(mode));
   show('navigate');
-  // Entering the Edit tab reopens its last section.
-  return { sync, openTab: () => openSection(section) };
+  return { sync, openTab: () => (mode !== 'navigate' && activeCategory(mode, section) ? placeInspector() : openSection(section)) };
 }

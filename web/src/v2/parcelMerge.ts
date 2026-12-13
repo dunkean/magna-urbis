@@ -31,7 +31,10 @@ function snapOnto(shape: LotShape, onto: LotShape, tolerance: number): LotShape 
   };
   return { outer: shape.outer.map(snap), holes: (shape.holes ?? []).map(r => r.map(snap)) };
 }
+/** Shortest common side that makes two lots one: lots meeting at a corner (or along a sliver) are not neighbours. */
+export const MIN_SHARED_SIDE = 1;
 const toPolygon = (s: LotShape): [number, number][][] => [s.outer, ...(s.holes ?? [])].map(r => r.map(p => [p.x, p.y] as [number, number]));
+const perimeter = (s: LotShape): number => [s.outer, ...(s.holes ?? [])].reduce((sum, r) => sum + r.reduce((d, p, i) => d + Math.hypot(r[(i + 1) % r.length].x - p.x, r[(i + 1) % r.length].y - p.y), 0), 0);
 function single(parts: LotShape[]): LotShape | undefined {
   const [first, ...rest] = parts.map(toPolygon);
   const union = polygonClipping.union(first, ...rest);
@@ -39,7 +42,10 @@ function single(parts: LotShape[]): LotShape | undefined {
   // polygon-clipping closes its rings; lots keep open rings.
   const ring = (r: [number, number][]) => r.slice(0, r.length > 1 && r[0][0] === r.at(-1)![0] && r[0][1] === r.at(-1)![1] ? -1 : undefined).map(([x, y]) => ({ x, y }));
   const [outer, ...holes] = union[0];
-  return { outer: ring(outer), holes: holes.map(ring) };
+  const merged = { outer: ring(outer), holes: holes.map(ring) };
+  // Each shared metre of side leaves both outlines: half the perimeter lost is the common side.
+  const shared = (parts.reduce((sum, part) => sum + perimeter(part), 0) - perimeter(merged)) / 2;
+  return shared >= MIN_SHARED_SIDE ? merged : undefined;
 }
 /** Outline of `lot` grown over its neighbour `other`, as one polygon: the shared side as drawn, else the
  * selected lot's vertices snapped onto the neighbour (the neighbour keeps its outline, so the engine sees it

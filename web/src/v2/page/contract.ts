@@ -43,6 +43,7 @@ import type { buildingAt } from '../edits';
  * - labelBaseline: cleared by every world replacement (generation, naming, projects, reset).
  * - smallPlaceRecipe: generation (set after a town run), cleared by world replacements and recipe resets.
  * - projectRevision: incremented by every recipe or appearance change; generation compares it to say "new settings ready".
+ * - settings, mods, world, pristine, smallPlaceRecipe, selectedTown are also written back by the edit history (editHistory.ts) on undo/redo and on a failed local edit.
  * - busy: setBusy (status) only. cancelled: generation and the cancel button (toolbar). lastRunError: generation only.
  * - selectedTown, cityScope, selectedCities: places, the town inspector, the label editor (mapEditing), the chain's scope switch, reset.
  * - selectedBuilding, selectedSubdivision: the house/subdivision inspectors; cleared by places, settings and reset.
@@ -243,4 +244,8 @@ export interface PageActions {
   // exports
   download(blob: Blob, name: string): void;
   syncExportOptions(): void;
+  // editHistory: also wraps generate, applyDirectMapEdit, redrawNames and loadProject as transactions (see editHistory.ts)
+  /** Steps back one committed edit; false when nothing was restored (busy, open draft, empty stack, failure). */
+  undoEdit(): Promise<boolean>;
+  redoEdit(): Promise<boolean>;
 }

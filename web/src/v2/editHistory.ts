@@ -1,0 +1,162 @@
+/**
+ * The page's common undo/redo stack over committed project states (backlog E09/E12). Pure: no DOM, no page state.
+ *
+ * The stack holds snapshots, not diffs. `head` is the last committed state; each undo entry is the state before one
+ * operation and carries that operation's label. A snapshot clones the small recipe parts (settings, modifications) and
+ * keeps the maps by reference: a page operation replaces the displayed map with a new object, it never edits a
+ * committed one in place, so consecutive entries share their unchanged data instead of copying it.
+ */
+
+export interface HistoryStep<T> {
+  /** The state to restore. */
+  target: T;
+  /** The operation that is undone or redone. */
+  label: string;
+  redo: boolean;
+}
+
+interface Entry<T> {
+  snapshot: T;
+  label: string;
+}
+
+export class EditHistory<T> {
+  head: T | undefined;
+  private undos: Entry<T>[] = [];
+  private redos: Entry<T>[] = [];
+  private coalesceKey: string | undefined;
+  private coalesceAt = 0;
+
+  constructor(
+    readonly limit = 20,
+    readonly coalesceMs = 1500,
+  ) {}
+
+  /** A project transition (load, new map, full regeneration): the old states do not belong to this project. */
+  reset(head: T | undefined): void {
+    this.head = head;
+    this.undos = [];
+    this.redos = [];
+    this.coalesceKey = undefined;
+  }
+
+  /** The committed state changed without being an operation of its own (recipe form edits, a background build). */
+  replaceHead(head: T): void {
+    this.head = head;
+  }
+
+  /** Record a completed operation. A new operation cuts the redo branch. Successive operations with the same
+   * `coalesce` key within `coalesceMs` (typing a name) form one entry, as long as nothing was undone in between. */
+  commit(next: T, label: string, coalesce?: string, now = Date.now()): void {
+    if (this.head === undefined) {
+      this.reset(next);
+      return;
+    }
+    const merge = coalesce !== undefined && coalesce === this.coalesceKey && now - this.coalesceAt <= this.coalesceMs && !this.redos.length && this.undos.length > 0;
+    if (!merge) {
+      this.undos.push({ snapshot: this.head, label });
+      if (this.undos.length > this.limit) this.undos.splice(0, this.undos.length - this.limit);
+    }
+    this.redos = [];
+    this.head = next;
+    this.coalesceKey = coalesce;
+    this.coalesceAt = now;
+  }
+
+  canUndo(): boolean {
+    return this.undos.length > 0;
+  }
+  canRedo(): boolean {
+    return this.redos.length > 0;
+  }
+  undoLabel(): string | undefined {
+    return this.undos.at(-1)?.label;
+  }
+  redoLabel(): string | undefined {
+    return this.redos.at(-1)?.label;
+  }
+  get depth(): { undo: number; redo: number } {
+    return { undo: this.undos.length, redo: this.redos.length };
+  }
+
+  /** Moves the head back one operation; the caller restores `target`, or calls `revert` when it could not. */
+  undo(): HistoryStep<T> | undefined {
+    const entry = this.undos.pop();
+    if (!entry || this.head === undefined) return undefined;
+    this.redos.push({ snapshot: this.head, label: entry.label });
+    this.head = entry.snapshot;
+    this.coalesceKey = undefined;
+    return { target: entry.snapshot, label: entry.label, redo: false };
+  }
+
+  redo(): HistoryStep<T> | undefined {
+    const entry = this.redos.pop();
+    if (!entry || this.head === undefined) return undefined;
+    this.undos.push({ snapshot: this.head, label: entry.label });
+    this.head = entry.snapshot;
+    this.coalesceKey = undefined;
+    return { target: entry.snapshot, label: entry.label, redo: true };
+  }
+
+  /** Puts back a step whose restoration failed: the stacks are as before the move. */
+  revert(step: HistoryStep<T>): void {
+    const from = step.redo ? this.undos : this.redos,
+      to = step.redo ? this.redos : this.undos;
+    const moved = from.pop();
+    if (!moved) return;
+    to.push({ snapshot: step.target, label: step.label });
+    this.head = moved.snapshot;
+  }
+}
+
+/**
+ * Deep copy of recipe data (settings, modifications) that shares binary payloads: typed arrays and buffers (an imported
+ * heightmap, a sculpt layer) are kept by reference, as the page replaces them instead of writing into them.
+ */
+export function cloneRecipe<T>(value: T, seen = new WeakMap<object, unknown>()): T {
+  if (value === null || typeof value !== 'object') return value;
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return value;
+  if (typeof Blob !== 'undefined' && value instanceof Blob) return value;
+  const known = seen.get(value);
+  if (known !== undefined) return known as T;
+  if (Array.isArray(value)) {
+    const copy: unknown[] = [];
+    seen.set(value, copy);
+    for (const item of value) copy.push(cloneRecipe(item, seen));
+    return copy as T;
+  }
+  if (value instanceof Date) return new Date(value.getTime()) as T;
+  if (value instanceof Map) {
+    const copy = new Map();
+    seen.set(value, copy);
+    value.forEach((item, key) => copy.set(key, cloneRecipe(item, seen)));
+    return copy as T;
+  }
+  if (value instanceof Set) {
+    const copy = new Set();
+    seen.set(value, copy);
+    value.forEach(item => copy.add(cloneRecipe(item, seen)));
+    return copy as T;
+  }
+  const copy: Record<string, unknown> = Object.create(Object.getPrototypeOf(value));
+  seen.set(value, copy);
+  for (const key of Object.keys(value)) copy[key] = cloneRecipe((value as Record<string, unknown>)[key], seen);
+  return copy as T;
+}
+
+/** A focused text control or editable region owns Ctrl/Cmd+Z: it undoes typing, not the map. */
+export function ownsTextUndo(target: EventTarget | null): boolean {
+  const element = target as { tagName?: string; isContentEditable?: boolean; closest?(selector: string): unknown } | null;
+  if (!element || typeof element.tagName !== 'string') return false;
+  if (element.isContentEditable) return true;
+  return !!element.closest?.('input,textarea,select,[contenteditable=""],[contenteditable="true"]');
+}
+
+/** Ctrl/Cmd+Z → undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y → redo; anything else → undefined. */
+export function historyShortcut(event: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean }): 'undo' | 'redo' | undefined {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return undefined;
+  const key = event.key.toLowerCase();
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo';
+  if (key === 'y' && !event.shiftKey) return 'redo';
+  return undefined;
+}

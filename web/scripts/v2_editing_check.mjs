@@ -1,11 +1,12 @@
 import { chooseWorkshopPreference } from './workbench_test_helpers.mjs';
-import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
+import { capturePage, captureProfile, launchV2Chrome, openV2, settleV2 } from './v2_browser_driver.mjs';
+import { editFailure, editScreenshot, openEditingCategory } from './v2_editing_qa_helpers.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 
 const out = 'out/v2-editing';
 await mkdir(out, { recursive: true });
-const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const browser = await launchV2Chrome({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
 const page = await capturePage(browser);
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
@@ -17,17 +18,22 @@ const reveal = selector =>
     }
   });
 try {
-  await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174'}/v2.html?lang=en`);
+  await openV2(page, process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174');
+  await page.evaluate(() => window.__v2Test.editTrace.enable());
   await page.locator('#labels-open').waitFor({ state: 'attached' });
   await reveal('#import-open');
   await page.locator('#import-open').click();
   await page.locator('#project-file').setInputFiles(`${out}/fixture.json`);
   await page.locator('#import-dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false');
+  await settleV2(page);
   await page.locator('#family-tab-map').click();
   const map = await page.locator('#map').boundingBox();
-  const scale = (Math.min(map.width, map.height) - 24) / 1000;
-  const point = (x, y) => ({ x: map.x + map.width / 2 + (x - 500) * scale, y: map.y + map.height / 2 + (y - 500) * scale });
+  const { cx, cy, scale } = await page.evaluate(() => window.__v2Test.getView());
+  const point = (x, y) => ({ x: map.x + map.width / 2 + (x - cx) * scale, y: map.y + map.height / 2 + (y - cy) * scale });
+  await openEditingCategory(page, 'water');
+  assert(await page.locator('[data-network-tool=riverDraw]').isVisible(), 'The free trace command is visible in Water');
+  assert(await page.locator('[data-network-tool=addRiver]').isVisible(), 'The source command is visible in Water');
   await page.locator('[data-network-tool=rivers]').click();
   await page.mouse.click(point(500, 400).x, point(500, 400).y);
   const metricsBeforeDeletion = await page.locator('#map-metrics').textContent();
@@ -38,7 +44,7 @@ try {
   await page.getByRole('button', { name: 'Redo river edit', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('#map-metrics').textContent.startsWith('1 '));
   await page.locator('#family-tab-map').click();
-  await reveal('[data-network-quick=roads]');
+  await openEditingCategory(page, 'paths');
   await page.locator('[data-network-quick=roads]').click();
   await page.mouse.click(point(300, 600).x, point(300, 600).y);
   await page.getByRole('button', { name: 'Delete road', exact: true }).click();
@@ -57,7 +63,7 @@ try {
   await page.mouse.move(h.x + h.width / 2 + 25, h.y + h.height / 2 - 35, { steps: 5 });
   await page.mouse.up();
   await page.waitForTimeout(350);
-  await page.screenshot({ path: `${out}/roads.png` });
+  await editScreenshot(page, `${out}/roads.png`);
   await page.locator('#labels-open').click();
   const labels = page.locator('.map-label-editor');
   // A new label is placed by one click on the map, then typed in place.
@@ -72,6 +78,13 @@ try {
   await labels.locator('input[type=color]').dispatchEvent('change');
   await page.waitForTimeout(350);
   assert((await page.locator('.map-label-marker:not([hidden])').count()) === 1, 'the selected label is marked on the map');
+  const visibility = labels.getByRole('group', { name: 'Name visibility', exact: true });
+  for (const name of ['Hide', 'Always show', 'Auto']) {
+    const option = visibility.getByRole('button', { name, exact: true });
+    await option.click();
+    assert.equal(await option.getAttribute('aria-pressed'), 'true', `The label reports ${name} after the click`);
+    await settleV2(page);
+  }
   await reveal('#expert-open');
   await page.locator('#expert-open').click();
   const settings = JSON.parse(await page.locator('#expert-json').inputValue());
@@ -96,14 +109,15 @@ try {
   assert(saved.world.names.entries.some(e => e.text === 'North watch'));
   if (await page.locator('#export-dialog').isVisible()) await page.locator('[data-close="export-dialog"]').first().click();
   await chooseWorkshopPreference(page, 'language', 'fr');
-  assert.match(await page.locator('#editor-dock').innerText(), /Noms et étiquettes/);
-  await page.screenshot({ path: `${out}/labels.png` });
+  assert.equal((await page.locator('#labels-open').innerText()).trim(), 'Noms et repères');
+  assert.equal((await page.locator('#editor-title').innerText()).trim(), 'Noms et étiquettes');
+  await editScreenshot(page, `${out}/labels.png`);
   assert.deepEqual(errors, []);
-  await writeFile(`${out}/report.json`, JSON.stringify({ labels: true, errors }, null, 2));
+  await writeFile(`${out}/report.json`, JSON.stringify({ labels: true, browser: captureProfile(browser), errors }, null, 2));
   console.log('V2 editing browser check passed');
 } catch (error) {
-  await page.screenshot({ path: `${out}/failure.png` }).catch(() => {});
-  console.error('Browser errors:', errors);
+  console.error('Editing diagnostics:', await editFailure(page).catch(() => null), errors);
+  await editScreenshot(page, `${out}/failure.png`, 5000).catch(() => {});
   throw error;
 } finally {
   await browser.close();

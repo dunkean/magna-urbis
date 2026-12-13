@@ -29,6 +29,7 @@ import { channelArea } from '../ui/riverVectors';
 import type { VectorWater } from '../ui/vectorWater';
 import { roadGeometry, roadPieceGeometry, type RoadGeometry } from './roadControlModel';
 import { pickRadius } from './pickRadius';
+import { manualEditsOf, nextDrawnRiverId, riverCapability, withManualEdits, DRAWN_RIVER_ID_BASE, type DrawnRiver } from './riverManualEdits';
 
 export type RegionalRoad = NonNullable<World['roads']>[number];
 export type Bridge = NonNullable<World['bridges']>[number];
@@ -885,7 +886,22 @@ function nativeAfter(native: TerrainData, removal: NativeRemoval): TerrainData {
       ...(n.lakeLinks ? { lakeLinks: n.lakeLinks.filter(keep) } : {}),
       lengthKm: Math.max(0, n.lengthKm - km),
     };
-    return { ...native, water: { ...native.water!, rivers: network, editedNetwork: true, editSource: undefined } };
+    // Keep the native replay source for the other rivers. The deletion is recorded so every later replay removes the
+    // same courses again (no stale resurrection); a deleted authored source is also dropped from the replay itself.
+    const before = native.water!,
+      edits = manualEditsOf(before),
+      removedIds = new Set<number>(),
+      removedSources = new Set<number>();
+    for (const line of removal.removed) {
+      if (line.id !== undefined) removedIds.add(line.id);
+      if (n.rivers.includes(line) && line.reachCells?.length && (line.id === undefined || line.id < DRAWN_RIVER_ID_BASE)) removedSources.add(line.reachCells[0]);
+    }
+    edits.drawn = edits.drawn.filter(d => !removedIds.has(d.id));
+    // An authored source leaves the replay itself (it can be created again later); a native course is recorded.
+    const created = new Set(before.editSource?.creations?.map(c => c.sourceCell) ?? []);
+    edits.deletedSources.push(...[...removedSources].filter(cell => !created.has(cell)));
+    const source = before.editSource && { ...before.editSource, creations: before.editSource.creations?.filter(c => !removedSources.has(c.sourceCell)) };
+    return { ...native, water: withManualEdits({ ...before, rivers: network, editedNetwork: true, editSource: source }, edits) };
   }
   const h = removal.data,
     rows = h.riverOffsets.length - 1;
@@ -1043,26 +1059,49 @@ export interface RiverDeletionResult {
   plan: RiverDeletionPlan;
 }
 
+/** Vector networks and maps without rivers take drawn channels directly; a grid drainage is converted first. */
 export function canDrawRiver(world: World): boolean {
-  const native = (world.terrain as NativeTerrainLayer).v2NativeTerrain;
-  return !!native && !native.hydrology && (!native.water || !!native.water.rivers);
+  return riverCapability(world).draw !== 'unavailable';
 }
 
 function emptyRiverNetwork(): RiverNetwork {
   return { rivers: [], oxbows: [], braids: [], distributaries: [], lengthKm: 0, meanderRuns: 0, meanderKm: 0, braidedKm: 0, avulsions: 0, deltas: 0, ms: 0 };
 }
 
-/** An authored channel adds water without changing the source elevations. */
-export function addRiver(world: World, points: Polyline, width: number): World {
+/** Vector lines for the projected rivers of a grid drainage, so drawing on it keeps every existing river. */
+function gridNetwork(source: TerrainLayer, widthScale: number): RiverNetwork {
+  const rivers: RiverLine[] = source.rivers
+    .filter(r => r.path.length > 1)
+    .map(r => {
+      const level = r.path.map(p => Math.max(0, sampleGrid(source.height, p.x, p.y)));
+      for (let i = 1; i < level.length; i++) level[i] = Math.min(level[i], level[i - 1]);
+      return {
+        ...(r.id !== undefined ? { id: r.id } : {}),
+        joins: r.host ?? -1,
+        ...(r.reachCells?.length ? { reachCells: r.reachCells.slice() } : {}),
+        points: r.path.flatMap(p => [p.x, p.y]),
+        level,
+        area: r.area?.length === r.path.length ? r.area.slice() : r.width.map(wd => channelArea(Math.max(1, wd), widthScale)),
+        kind: r.path.map(() => 0),
+      };
+    });
+  const lengthKm = source.rivers.reduce((km, r) => km + (r.path.length > 1 ? polylineLength(r.path) / 1000 : 0), 0);
+  return { ...emptyRiverNetwork(), rivers, lengthKm };
+}
+
+/** An authored channel adds water without changing the source elevations. It is recorded as a manual edit, so native
+ * replays of other rivers keep it, and it can be reopened with its control points. `id` replaces a drawn river. */
+export function addRiver(world: World, points: Polyline, width: number, options: { id?: number } = {}): World {
   const source = world.terrain as V2TerrainLayer & NativeTerrainLayer;
   const native = source.v2NativeTerrain;
-  if (!native || !canDrawRiver(world)) throw new Error('Drawing rivers needs a terrain without automatic rivers or with vector hydrology.');
+  const capability = riverCapability(world);
+  if (!native || capability.draw === 'unavailable') throw new Error(capability.reason ?? 'Drawing rivers needs a terrain without automatic rivers or with vector hydrology.');
   if (!Number.isFinite(width) || width < 1 || width > 200 || points.length < 2 || polylineLength(points) < 1) throw new Error('Set a width of 1–200 m and draw at least two distinct points.');
   const { w, h, cell } = source.height;
-  const network = native.water?.rivers ?? emptyRiverNetwork();
+  const network = native.water?.rivers ?? (native.water ? gridNetwork(source, native.water.widthScale ?? 1) : emptyRiverNetwork());
   const path = resample(points, Math.max(2, Math.min(20, cell / 2)));
   const area = channelArea(width, native.water?.widthScale ?? 1);
-  const id = source.rivers.reduce((max, river) => Math.max(max, river.id ?? 0), 0) + 1;
+  const id = options.id ?? nextDrawnRiverId(world);
   const level = path.map(p => Math.max(0, sampleGrid(source.height, p.x, p.y) + 0.02));
   for (let i = 1; i < level.length; i++) level[i] = Math.min(level[i], level[i - 1]);
   const end = path.at(-1)!;
@@ -1108,9 +1147,15 @@ export function addRiver(world: World, points: Polyline, width: number): World {
       balanceMs: 0,
     };
   }
-  const rivers = { ...network, rivers: [...network.rivers, line], lengthKm: network.lengthKm + polylineLength(path) / 1000 };
+  const rivers = { ...network, rivers: [...network.rivers.filter(l => l.id !== id), line], lengthKm: network.lengthKm + polylineLength(path) / 1000 };
   const { v2CityGround: _ground, v2ForestField: _forest, v2NaturalForest: _cover, ...rest } = source;
-  const terrain = { ...rest, water, rivers: [...source.rivers, river], v2NativeTerrain: { ...native, water: { ...vector, editedNetwork: true, editSource: undefined, rivers, riverCells: vector.riverCells + added.reduce((sum, cell) => sum + cell, 0) } } };
+  const edits = manualEditsOf(native.water);
+  const drawn: DrawnRiver = { id, controls: points.map(p => ({ x: p.x, y: p.y })), width, line };
+  edits.drawn = [...edits.drawn.filter(d => d.id !== id), drawn];
+  // A converted grid drainage is authored from now on: a native replay would rebuild it from scratch, so its replay
+  // source is not kept. A vector network keeps its source for reroutes and new sources of the other rivers.
+  const editSource = native.water?.rivers ? native.water.editSource : undefined;
+  const terrain = { ...rest, water, rivers: [...source.rivers.filter(r => r.id !== id), river], v2NativeTerrain: { ...native, water: withManualEdits({ ...vector, editedNetwork: true, editSource, rivers, riverCells: vector.riverCells + added.reduce((sum, cell) => sum + cell, 0) }, edits) } };
   const fields = world.site?.fields;
   let site = world.site;
   if (site && fields?.riverMask?.length === added.length) {
@@ -1229,6 +1274,25 @@ export function deleteRiver(world: World, index: number, options: RiverDeletionO
     next.names = { ...world.names, entries };
   }
   return { world: next, plan };
+}
+
+/** Reshape a drawn river: its old channel is cleared, then the new course is stamped with the same id (names follow). */
+export function replaceDrawnRiver(world: World, index: number, points: Polyline, width: number): World {
+  const river = world.terrain.rivers[index];
+  const id = river?.id;
+  if (id === undefined || river.reachCells?.length || !manualEditsOf((world.terrain as NativeTerrainLayer).v2NativeTerrain?.water).drawn.some(d => d.id === id)) throw new Error('Only a drawn river can be reshaped point by point.');
+  // Validate the new course before clearing the old one: a refusal keeps the previous state.
+  if (!Number.isFinite(width) || width < 1 || width > 200 || points.length < 2 || polylineLength(points) < 1) throw new Error('Set a width of 1–200 m and draw at least two distinct points.');
+  const cleared = deleteRiver(world, index, { throughLakes: false }).world;
+  const next = addRiver(cleared, points, width, { id });
+  if (world.names && next.names) {
+    // Keep the river's name on the reshaped course.
+    const path = next.terrain.rivers.find(r => r.id === id)!.path;
+    const kept = world.names.entries.filter(e => e.kind === 'river' && e.path && (samePath(e.path, river.path) || e.id === `river:${id}`));
+    const others = next.names.entries.filter(e => !kept.some(k => k.id === e.id && k.text === e.text));
+    next.names = { ...next.names, entries: [...others, ...kept.map(e => ({ ...e, path, anchor: pathMid(path) }))] };
+  }
+  return next;
 }
 
 /**

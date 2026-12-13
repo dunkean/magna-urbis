@@ -1,3 +1,12 @@
+## Alpha 0.3.19
+
+- The editing toolbar groups selection, buildings, streets and roads, water, defences, terrain, and names and pins into labelled categories.
+- Names and labels have Auto, Always show and Hide controls. The list shows which names are drawn in the current view, and lets you centre a label, rename the object, move the label anchor or reset each setting separately.
+- Select neighbouring parcels with Shift+click or Add to selection, preview the combined boundary and confirm the merge as one edit.
+- Open a street’s exact position in the road editor from its map card. Finish drawing a street separately from applying the changes.
+- Draw a river by placing points or generate its course from a source. Reopen drawn rivers to adjust their points or remove them.
+- Undo and redo committed map edits from the editing toolbar.
+
 ## Alpha 0.3.18
 
 - Town walls can be redrawn on the 2D map: the Wall tool of the editing bar, or "Edit shape and gates" in a wall's dialog, shows handles on the curtain and markers on the land gates. Drag a point or a gate, double-click the wall to add a point, Shift+click to add a gate, right-click to remove one, and turn a gate into a postern. Validate rebuilds the town around the drawn wall, and its other circuits, such as a garrison fort, stay where they were; the drawn shape and gates are saved with the project and in the city code, and "Reset shape and gates" returns to the generated ones.

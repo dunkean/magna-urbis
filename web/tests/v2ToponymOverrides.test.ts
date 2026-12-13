@@ -3,7 +3,7 @@ import { defaultSettings } from '../src/v2/settings';
 import { parseProject, serializeProject } from '../src/v2/project';
 import { encodeCityCode, decodeCityCode } from '../src/v2/cityCode';
 import { applyLabelEdits, labelCandidates } from '../src/v2/mapLabels';
-import { hasToponymOverride, renameToponym, resetToponymName, setToponymHidden, toponymHidden, toponymOverride } from '../src/v2/toponymOverrides';
+import { hasToponymOverride, renameToponym, resetToponymAnchor, resetToponymName, setToponymHidden, setToponymVisibility, toponymHidden, toponymOverride } from '../src/v2/toponymOverrides';
 import { renameMap } from '../src/v2/mapNaming';
 import { DEFAULTS } from '../src/gen/options';
 import type { World } from '../src/gen/types';
@@ -53,6 +53,22 @@ describe('V2 toponym overrides', () => {
     expect(shared.naming?.places).toEqual({ east: 'Le Gué' });
     expect(shared.naming?.labels).toEqual({ [river.id]: { text: 'Blackwater', mode: 'label' }, 'free:note': { kind: 'free', text: 'Camp', anchor: { x: 1, y: 2 } } });
     expect(settings.naming?.places).toEqual({ east: 'Le Gué' });
+  });
+
+  it('resets the name, anchor and visibility independently after reopening', () => {
+    const settings = base();
+    renameToponym(settings, river, 'Blackwater');
+    setToponymVisibility(settings, river, 'show');
+    const anchor = { x: 150, y: 200 };
+    const style = { italic: true };
+    Object.assign(settings.naming!.labels![river.id], { anchor, style });
+    const restored = parseProject(serializeProject(settings)).settings;
+    resetToponymAnchor(restored, river.id);
+    expect(restored.naming?.labels?.[river.id]).toEqual({ text: 'Blackwater', mode: 'label', hidden: false, style });
+    resetToponymName(restored, river);
+    expect(restored.naming?.labels?.[river.id]).toEqual({ hidden: false, style });
+    setToponymVisibility(restored, river, 'auto');
+    expect(restored.naming?.labels?.[river.id]).toEqual({ style });
   });
 
   it('survives a change of toponym culture; reset gives the name of the current culture', () => {

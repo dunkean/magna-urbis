@@ -40,6 +40,9 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.style()                                  // requested look and ordered layers of the presented frame, with owners, inputs and existing timings
 //   await __v2Test.vineProbe(reset = true)          // 3D vine stands: points tried, refused (occupation, ground), stood
 //   __v2Test.frameState()                             // read the last frame without requesting a repaint or waiting
+//   __v2Test.editTrace.enable()                       // record visible clicks and phase timings of the next local edit
+//   __v2Test.editTrace.arm(selector)                  // correlate the next trusted click on this command (optional)
+//   __v2Test.editTrace.report()                       // click diagnostics, last local run, renderer milestones and counters
 //   await __v2Test.setShotAppearance(preset, season, custom?, trees3d?) // update only the display before framing a capture
 //   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
 //                                                     // drawn complete (FrameState); rejects with the state and its problems
@@ -84,6 +87,7 @@ import { displayRecord } from '../render/displayReport';
 import { styleReport, type StyleReportInput } from '../render/style/report';
 import { TERRAIN_RELIEFS } from './terrainSettings';
 import type { CompositionRecipe, PresetId } from '../render/composition';
+import { editMeasurements, type EditSelection } from './editMeasurements';
 
 export interface V2TestBindings {
   getSettings(): V2Settings;
@@ -91,6 +95,7 @@ export interface V2TestBindings {
   /** The block address resolver of the Share dialog, so code() encodes block edits the same way. */
   blockAddress?: BlockAddress;
   isBusy(): boolean;
+  editSelection?(): EditSelection | undefined;
   load(project: { settings: V2Settings; mods: unknown[] }): Promise<void>;
   /** 'all' (default): the whole chain, every place built. 'main': terrain, placement and the main town only;
    * secondary places stay lazy for the background pass (region.autoBuildPopulation, 0 = never). */
@@ -347,6 +352,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
   }
   const api = {
     ready: true,
+    editTrace: editMeasurements({ isBusy: bindings.isBusy, view: () => bindings.getViewer().getView(), selection: bindings.editSelection }),
     /** Resolved hardware tier (including ?machine= overrides); independent of explicit style protection. */
     machine: () => {
       const decision = machineDecision();

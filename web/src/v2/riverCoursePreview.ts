@@ -2,6 +2,7 @@ import type { Vec2, World } from '../gen/types';
 import type { RiverLine } from '../ui/riverVectors';
 import type { RiverCreation, VectorWater } from '../ui/vectorWater';
 import type { V2TerrainLayer } from './terrainProjection';
+import { manualEditsOf } from './riverManualEdits';
 
 export function creationWater(world?: World): VectorWater | undefined {
   const water = (world?.terrain as V2TerrainLayer | undefined)?.v2NativeTerrain?.water;
@@ -103,7 +104,7 @@ export function previewRiverCourse(water: VectorWater | undefined, source: Vec2)
       path[path.length - 1] = junctionPoint(host, x, y, size);
       return { intent: { sourceCell, terminalCell: cell, receiverSourceCell: host.reachCells![0] }, path, receiver: 'river' };
     }
-    if (accumulation[cell] >= threshold) throw new Error('This drainage channel has no editable receiving river.');
+    if (accumulation[cell] >= threshold) throw new Error(manualEditsOf(water).deletedSources.length ? 'This course runs into the valley of a deleted river. Choose a source that drains to existing water.' : 'This drainage channel has no editable receiving river.');
     if (!Number.isFinite(accumulation[cell]) || accumulation[cell] <= 0) throw new Error('The selected course has no continuous runoff.');
     seen.add(cell);
     const next = receiver[cell];

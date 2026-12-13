@@ -90,6 +90,7 @@ try {
       { t, pair } = candidates[0] ?? {};
     assert(t, `${kind}: splittable real contour`);
     console.log('Testing', kind, t.id, t.shape.outer.length);
+    await page.locator('[data-editor-open=zones]').click();
     await page.locator(`[data-contour-tool=${kind}]`).click();
     await frame(t.shape);
     await click(t.shape.outer[pair.i]);

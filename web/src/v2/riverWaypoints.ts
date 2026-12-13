@@ -12,6 +12,7 @@ import { chooseSiteRust } from '../../../rust/bridge/siteNative';
 import { Rng } from '../gen/core/rng';
 import { sizeForPop } from '../gen/options';
 import { loopbackServer } from './platform';
+import { reapplyManualEdits } from './riverManualEdits';
 
 export function riverReachAnchors(world: World, index: number): Vec2[] {
   const river = world.terrain.rivers[index];
@@ -60,7 +61,8 @@ export async function moveRiverReach(world: World, index: number, reachIndex: nu
   const cells = world.terrain.rivers[index]?.reachCells;
   if (!native || !before?.editSource || !cells || !Number.isInteger(reachIndex) || reachIndex < 0 || reachIndex + 1 >= cells.length || !waypoints.length) throw new Error('Select an editable reach and add a waypoint.');
   const runtime = riverRuntime(settings);
-  const water = await rerouteVectorRiver(before, { reachCells: [...cells], reachIndex, waypoints }, runtime);
+  const water = reapplyManualEdits(await rerouteVectorRiver(before, { reachCells: [...cells], reachIndex, waypoints }, runtime), before);
+  if (!water.rivers?.rivers.some(r => r.reachCells?.[0] === cells[0])) throw new Error('This course now drains into a deleted river. Keep the waypoints closer to the current bed.');
   return applyRiverWater(world, settings, water, runtime);
 }
 
@@ -69,13 +71,17 @@ export async function createRiverCourse(world: World, intent: RiverCreation, set
   const before = (world.terrain as V2TerrainLayer).v2NativeTerrain?.water;
   if (!before?.editSource) throw new Error('This map has no editable river source.');
   const runtime = riverRuntime(settings);
-  return applyRiverWater(world, settings, await createVectorRiver(before, intent, runtime), runtime);
+  // Manual deletions and drawn channels are replayed over the native result, so earlier edits survive.
+  const water = reapplyManualEdits(await createVectorRiver(before, intent, runtime), before);
+  if (!water.rivers?.rivers.some(r => r.reachCells?.[0] === intent.sourceCell)) throw new Error('This source drains into a deleted river. Choose a source that reaches existing water.');
+  return applyRiverWater(world, settings, water, runtime);
 }
 
 async function applyRiverWater(world: World, settings: V2Settings, water: VectorWater, runtime?: ExecutionRuntime): Promise<World> {
   const src = world.terrain as V2TerrainLayer;
   const native = src.v2NativeTerrain!;
   const before = native.water!;
+  water = reapplyManualEdits(water, before);
   const { n, width } = before.hydro;
   if (water.hydro.n !== n || water.hydro.width !== width || water.hydro.height.length !== n * n) throw new Error('Edited river returned a different terrain extent.');
   const delta = water.hydro.height.map((v, i) => v - before.hydro.height[i]);

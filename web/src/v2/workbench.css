@@ -348,9 +348,6 @@
   margin: 0;
   padding: 0;
 }
-.editor-dock .v2-network-tools {
-  display: none;
-}
 .editor-dock .map-label-editor {
   border: 0 !important;
   background: none !important;

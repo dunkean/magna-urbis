@@ -27,6 +27,7 @@ try {
   const target = editableContours(w, 'quarter').find(t => !contourProblem(t.shape));
   assert(target);
   await page.locator('#family-tab-map').click();
+  await page.locator('[data-editor-open=zones]').click();
   await page.locator('[data-contour-tool=quarter]').click();
   const xs = target.shape.outer.map(p => p.x),
     ys = target.shape.outer.map(p => p.y),

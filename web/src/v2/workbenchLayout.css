@@ -730,21 +730,66 @@
 
 #family-map #header-menu {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 0;
-  padding: 0 0 14px;
-  gap: 8px;
-}
-#family-map #header-menu .strip-label,
-#family-map #active-tool,
-#family-map #header-menu .tool-spacer {
-  display: none;
+  padding: 0 0 10px;
+  gap: 10px;
 }
 #family-map #header-menu :is(#network-tool-slot, .v2-network-shortcuts) {
   display: contents;
 }
-#family-map #header-menu > button:is(#edit-navigate, #edit-done) {
-  grid-column: 1/-1;
+#family-map .editor-categories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+#family-map #editor-network-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#family-map #editor-network-shortcuts > button,
+#family-map #editor-network-shortcuts .v2-network-shortcuts > button {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+#family-map .editor-network-access {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  background: #dcb86f0b;
+  border: 1px solid #dcb86f44;
+  border-radius: 7px;
+  padding: 8px 10px;
+}
+#family-map .editor-network-access .hint {
+  margin: 0;
+}
+#family-map #editor-network-recover {
+  min-height: 36px;
+}
+#family-map #header-menu:not(:has(#labels-open[aria-expanded='true'])) + .editor-names-intro {
+  display: none;
+}
+#family-map .editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#family-map .editor-actions > button[data-editor-icon] {
+  flex: 1 1 120px;
+}
+#family-map .editor-category-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#family-map #edit-zones #contour-tool-slot {
+  display: flex;
+  flex-wrap: wrap;
+}
+#family-map #edit-rivers .v2-network-editor > .v2-network-tools {
+  display: flex;
+  margin-block-end: 8px;
 }
 #family-map [data-editor-icon] {
   --editor-icon-size: 22px;
@@ -784,17 +829,20 @@
   pointer-events: none;
 }
 #family-map #header-menu button[data-editor-icon] {
-  --editor-icon-size: 32px;
+  --editor-icon-size: 24px;
   box-sizing: border-box;
   width: 100%;
-  min-height: 62px;
-  padding: 10px;
-  gap: 10px;
+  min-height: 44px;
+  padding: 7px 8px;
+  gap: 7px;
   border-radius: 9px;
   background: #ffffff03;
   font-size: 11px;
 }
-#family-map #header-menu button[data-editor-icon][aria-pressed='true'] {
+#family-map #header-menu :is(.editor-actions, #editor-network-shortcuts) button[data-editor-icon] {
+  width: auto;
+}
+#family-map #header-menu button[data-editor-icon]:is([aria-pressed='true'], [aria-expanded='true']) {
   border-color: #dcb86f88;
   background: #dcb86f12;
   color: var(--gold);
@@ -822,8 +870,12 @@
   overflow: visible;
 }
 #family-map #editor-dock > header {
-  padding: 10px 0;
+  padding: 8px 0;
   background: #24231e;
+}
+#family-map #editor-dock > header h2 {
+  margin: 0;
+  font-size: 18px;
 }
 #family-map #editor-content {
   padding: 10px 0;

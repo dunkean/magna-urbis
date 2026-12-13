@@ -26,7 +26,30 @@ export function mountPageShell(localEdition: boolean): void {
 </header>
 <section class="workbench-bar" aria-label="Scene and editing tools">
   <div class="view-strip"><div class="style-control"><label class="strip-label" for="map-style">Appearance</label><select id="map-style" aria-label="Map style">${PRESET_OPTIONS.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select></div><div id="scene-controls" class="scene-controls"></div></div>
-  <nav class="header-menu" id="header-menu" aria-label="Map tools"><span class="strip-label">Edit map</span><button id="edit-navigate" type="button" aria-pressed="true">Navigate</button><label class="inspector-mode"><input id="inspect-mode" type="checkbox"><span>Select on map</span></label><div id="network-tool-slot"></div><button id="rivers-open" type="button" aria-pressed="false">Rivers</button><button id="labels-open" type="button" aria-pressed="false">Names & labels</button><span class="tool-spacer"></span><output id="active-tool" aria-live="polite">Navigate</output><button id="edit-done" type="button" hidden>Finish editing</button></nav>
+  <nav class="header-menu" id="header-menu" aria-label="Map tools">
+    <div class="editor-categories" role="group" aria-label="Editing categories">
+      <button type="button" data-editor-open="selection" aria-expanded="false" aria-controls="edit-buildings">Selection</button>
+      <button type="button" data-editor-open="city" aria-expanded="false" aria-controls="edit-buildings">Built environment</button>
+      <button type="button" data-editor-open="paths" aria-expanded="false" aria-controls="edit-roads">Streets and roads</button>
+      <button type="button" data-editor-open="water" aria-expanded="false" aria-controls="edit-rivers">Water</button>
+      <button type="button" data-editor-open="walls" aria-expanded="false" aria-controls="edit-walls">Defences</button>
+      <button type="button" data-editor-open="zones" aria-expanded="false" aria-controls="edit-zones">Terrain and areas</button>
+      <button id="labels-open" type="button" data-editor-open="names" aria-expanded="false" aria-pressed="false" aria-controls="edit-labels">Names and pins</button>
+    </div>
+    <label class="inspector-mode"><input id="inspect-mode" type="checkbox"><span>Select on map</span></label>
+    <div id="editor-network-access" class="editor-network-access" hidden>
+      <p class="hint" id="editor-network-hint" role="status"></p>
+      <button type="button" id="editor-network-recover" aria-describedby="editor-network-hint" hidden></button>
+    </div>
+    <fieldset id="editor-network-shortcuts" class="editor-network-controls" aria-label="Network shortcuts" aria-describedby="editor-network-hint">
+      <div id="network-tool-slot"></div>
+      <button id="rivers-open" type="button" aria-pressed="false">Rivers</button>
+    </fieldset>
+    <div class="editor-actions" role="group" aria-label="Editing controls">
+      <button id="edit-navigate" type="button" aria-pressed="true">Navigate</button>
+      <button id="edit-done" type="button" hidden>Finish editing</button>
+    </div>
+  </nav>
 </section>
 <button class="mobile-toggle" id="mobile-toggle" aria-expanded="false" aria-controls="sidebar">☰ Workshop</button>
 <main class="workspace">
@@ -68,8 +91,22 @@ export function mountPageShell(localEdition: boolean): void {
     <button id="terrain-only"></button><button id="region-only"></button><button id="heightmap-import-quick"></button>
   </div>
   <section class="map-area" aria-label="Interactive map">
-    <aside id="editor-dock" class="editor-dock glass" hidden aria-labelledby="editor-title"><header><div><span class="eyebrow">Edit map</span><h2 id="editor-title">Edit map</h2></div><button id="editor-close" type="button" aria-label="Close">×</button></header><div id="editor-content"><section class="editor-section" id="editor-city" data-editor-section="city"><h3><button type="button" class="editor-section-title" data-editor-open="city" aria-expanded="false" aria-controls="edit-buildings">City content</button></h3><div id="edit-buildings" hidden><p class="hint">Select a town, district or building on the map to edit its properties. Shift+click adds an area of the same level.</p></div></section><section class="editor-section" id="editor-paths" data-editor-section="paths"><h3><button type="button" class="editor-section-title" data-editor-open="paths" aria-expanded="false">Paths</button></h3><div id="edit-roads" hidden></div><div id="edit-rivers" hidden></div></section><section class="editor-section" id="editor-names" data-editor-section="names"><h3><button type="button" class="editor-section-title" data-editor-open="names" aria-expanded="false" aria-controls="edit-labels">Names</button></h3><div id="edit-labels" hidden></div></section></div></aside>
+    <aside id="editor-dock" class="editor-dock glass" hidden aria-labelledby="editor-title">
+      <header><h2 id="editor-title" aria-live="polite"><span id="active-tool">Edit map</span></h2><button id="editor-close" type="button" aria-label="Close">×</button></header>
+      <div id="editor-content">
+        <section class="editor-section" id="editor-city" data-editor-section="city">
+          <div id="edit-buildings" hidden><p class="hint">Select a place, building or area on the map to edit it.</p></div>
+        </section>
+        <fieldset id="editor-paths" class="editor-network-controls" data-editor-section="paths" aria-label="Network tools" aria-describedby="editor-network-hint" hidden>
+          <div id="edit-roads" hidden></div><div id="edit-rivers" hidden></div>
+        </fieldset>
+        <section class="editor-section editor-category-tools" id="edit-walls" hidden></section>
+        <section class="editor-section editor-category-tools" id="edit-zones" hidden></section>
+        <section class="editor-section" id="editor-names" data-editor-section="names"><div id="edit-labels" hidden></div></section>
+      </div>
+    </aside>
     <div class="canvas-wrap" id="map"><canvas id="map-canvas" aria-label="Generated map: drag to pan, scroll to zoom"></canvas></div>
+    <button id="editor-network-exit" class="glass" type="button" hidden>Finish editing</button>
     <div class="empty-map" id="empty-map"><div class="serif">Terra incognita</div></div>
     <div class="map-compass" aria-hidden="true"><small>N</small><b>✧</b></div>
     <div class="glass map-tools"><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit-map" aria-label="Fit map" title="Fit map">⛶</button></div>

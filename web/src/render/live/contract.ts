@@ -390,6 +390,7 @@ export interface LiveTextOptions {
   /** The relief the names of a tilted frame stand on; undefined: a flat map. */
   terrain(): WorldRelief | undefined;
   invalidate(): void;
+  reportDrawn?(ids: readonly string[]): void;
 }
 // export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTextOptions): LiveLayer        (render/live/textLayer.ts)
 

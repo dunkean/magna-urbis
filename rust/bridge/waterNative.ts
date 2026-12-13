@@ -219,13 +219,17 @@ export async function createVectorRiver(current: VectorWater, intent: RiverCreat
   if (!cells.every(c => Number.isInteger(c) && c >= 0 && c < total)) throw new Error('Choose a source and an outlet inside this map.');
   if (source.creations?.some(old => old.sourceCell === intent.sourceCell)) throw new Error('This source already has an authored river.');
   const added = await replayRiverEdits(current, source.edits, [...(source.creations ?? []), { ...intent }], runtime);
-  const existing = current.rivers.rivers,
-    result = added.rivers!.rivers;
+  // Every replayed course of the current network must come back unchanged. Manually drawn channels (no reach cells)
+  // and manually deleted courses are not part of the replay; the editor reapplies them over this result.
+  const result = added.rivers!.rivers,
+    reach = (line: { reachCells?: number[] }) => line.reachCells?.join(',') ?? '';
+  const byReach = new Map(result.filter(line => line.reachCells?.length).map(line => [reach(line), line]));
   if (
-    result.length !== existing.length + 1 ||
-    existing.some((line, i) => {
-      const next = result[i];
-      return next.id !== line.id || next.joins !== line.joins || next.reachCells?.length !== line.reachCells?.length || line.reachCells?.some((c, k) => c !== next.reachCells?.[k]);
+    !result.some(line => line.reachCells?.[0] === intent.sourceCell) ||
+    current.rivers.rivers.some(line => {
+      if (!line.reachCells?.length) return false;
+      const next = byReach.get(reach(line));
+      return !next || next.id !== line.id || next.joins !== line.joins;
     })
   )
     throw new Error('The new course would replace an existing river.');

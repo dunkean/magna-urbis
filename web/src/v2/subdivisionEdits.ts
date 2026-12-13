@@ -62,18 +62,22 @@ export function mergeRefusal(selection: AreaSelection): string | undefined {
   if (new Set(items.map(item => item.parent)).size > 1) return kind === 'parcel' ? 'Pick parcels of the same block: a street separates these lots.' : 'Pick blocks of the same quarter.';
   if (kind === 'block' && items.some(item => item.id.includes('/'))) return 'A part of a split block cannot be merged.';
 }
-/** Merges the selected areas into the first one: its outline grows over the others, one touching area at a time. A
- * lot keeps its id and use (the engine absorbs the covered lots, whose edits are dropped); a block takes the land of
- * its neighbours, which are deleted. Returns the merged outline, or undefined (nothing written) when an area touches
- * none of the others. `children` lists the lots and building requests of the absorbed areas (blocks: of every area),
- * whose overrides are reset so the merged area is cut afresh. */
-export function mergeSubdivisions(settings: V2Settings, selection: AreaSelection, children: SubdivisionChildren, role?: string): LotShape | undefined {
+/** The merge a selection would make, computed without writing anything: the future outline of the kept (first) area,
+ * or why it is refused and which areas touch none of the others. Picking order does not matter: A, C then B linking
+ * them grows A over B, then over C. */
+export interface MergePlan {
+  outline?: LotShape;
+  refusal?: string;
+  detached: string[];
+}
+export function planMerge(settings: V2Settings, selection: AreaSelection): MergePlan {
+  const refusal = mergeRefusal(selection);
+  if (refusal) return { refusal, detached: [] };
   const { key, kind, items } = selection;
-  if (mergeRefusal(selection)) return;
   const [first, ...rest] = items;
   const scope = settings.urban?.local?.[key]?.parcels?.overrides;
+  if (kind === 'block' && scope?.blocks?.[first.id]?.parts) return { refusal: 'A part of a split block cannot be merged.', detached: [] };
   const saved = kind === 'parcel' ? scope?.parcels?.[first.id] : scope?.blocks?.[first.id];
-  if (kind === 'block' && scope?.blocks?.[first.id]?.parts) return;
   let outline: LotShape = saved?.shape ?? first.shape,
     pending = rest;
   while (pending.length) {
@@ -83,9 +87,21 @@ export function mergeSubdivisions(settings: V2Settings, selection: AreaSelection
       if (grown) outline = grown;
       else left.push(item);
     }
-    if (left.length === pending.length) return;
+    if (left.length === pending.length) return { refusal: 'These areas do not touch: select areas that share a side.', detached: left.map(item => item.id) };
     pending = left;
   }
+  return { outline, detached: [] };
+}
+/** Merges the selected areas into the first one: its outline grows over the others, one touching area at a time. A
+ * lot keeps its id and use (the engine absorbs the covered lots, whose edits are dropped); a block takes the land of
+ * its neighbours, which are deleted. Returns the merged outline, or undefined (nothing written) when an area touches
+ * none of the others. `children` lists the lots and building requests of the absorbed areas (blocks: of every area),
+ * whose overrides are reset so the merged area is cut afresh. */
+export function mergeSubdivisions(settings: V2Settings, selection: AreaSelection, children: SubdivisionChildren, role?: string): LotShape | undefined {
+  const { key, kind, items } = selection;
+  const { outline } = planMerge(settings, selection);
+  if (!outline) return;
+  const [first, ...rest] = items;
   settings.urban ??= { backend: settings.runtime?.backend ?? 'rust' };
   const local = ((settings.urban.local ??= {})[key] ??= {});
   const overrides = ((local.parcels ??= {}).overrides ??= {});
@@ -103,4 +119,35 @@ export function mergeSubdivisions(settings: V2Settings, selection: AreaSelection
     resetSubdivisionChildren(settings, key, 'block', children);
   }
   return outline;
+}
+
+/** One local edit as a transaction: `next` (a copy edited away from the project) becomes the settings for the run; a
+ * run that is refused, cancelled or throws puts the previous settings back, unless something else replaced them
+ * meanwhile (a loaded project is never overwritten). Resolves with the run's success. */
+export async function runSettingsTransaction(host: { get(): V2Settings; set(settings: V2Settings): void }, next: V2Settings, run: () => Promise<boolean>): Promise<boolean> {
+  const previous = host.get();
+  host.set(next);
+  let ok = false,
+    failure: unknown;
+  try {
+    ok = await run();
+  } catch (e) {
+    failure = e;
+  }
+  if (!ok && host.get() === next) host.set(previous);
+  if (failure !== undefined) throw failure;
+  return ok;
+}
+
+/** Undo of a validated local edit of one town: its local urban scope and its building edits as they were `before`;
+ * other towns and every other setting keep their current value. */
+export function restoreTownEdits(settings: V2Settings, before: V2Settings, key: string): void {
+  settings.urban ??= { backend: settings.runtime?.backend ?? 'rust' };
+  const local = before.urban?.local?.[key];
+  if (local) (settings.urban.local ??= {})[key] = structuredClone(local);
+  else if (settings.urban.local) delete settings.urban.local[key];
+  const was = before.urban?.buildings ?? {},
+    now = (settings.urban.buildings ??= {});
+  for (const id of Object.keys(now)) if (!(id in was) && id.startsWith(`${key}/`)) delete now[id];
+  for (const [id, edit] of Object.entries(was)) if (!(id in now) || id.startsWith(`${key}/`)) now[id] = structuredClone(edit);
 }

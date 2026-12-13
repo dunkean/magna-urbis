@@ -17,7 +17,7 @@ export interface LabelEdit {
   style?: { color?: string; size?: number; bold?: boolean; italic?: boolean };
   /** New free labels and names attached to previously unnamed native city objects. */
   kind?: 'free' | 'quarter' | 'parcel' | 'building';
-  /** Kept in the project and in the names list, never drawn. */
+  /** True hides the name, false forces it on, absent lets the style place it automatically. */
   hidden?: boolean;
 }
 /** The settlement a town or village label names, if any: renaming it renames the settlement. */
@@ -223,9 +223,6 @@ export function applyLabelEdits(world: World, edits?: Record<string, LabelEdit>,
     const existing = originals.get(id),
       candidate = extra.get(id);
     if (existing) {
-      // A renamed toponym keeps its generated placement (river paths, zoom range); only a name given to
-      // an unnamed object, or an explicit "always shown", forces a pinned label.
-      const named = !!existing.text?.trim();
       if (edit.text?.trim()) {
         if (edit.mode === 'proper' && existing.parts) {
           if (existing.reference?.form === 'name') setSettlementName(world, existing.reference.key, edit.text);
@@ -243,19 +240,14 @@ export function applyLabelEdits(world: World, edits?: Record<string, LabelEdit>,
           existing.generated = false;
         }
       }
-      if (edit.anchor) {
-        existing.anchor = edit.anchor;
-        existing.path = undefined;
-        existing.span = undefined;
-        existing.manual = true;
-      }
+      existing.labelAnchor = edit.anchor;
       existing.labelStyle = edit.style;
       existing.hidden = edit.hidden || undefined;
-      existing.forceVisible = edit.hidden === false || (!named && !!edit.text?.trim()) || undefined;
+      existing.forceVisible = edit.hidden === false || undefined;
       continue;
     }
     const text = edit.text?.trim() || candidate?.text;
-    const anchor = edit.anchor ?? candidate?.anchor;
+    const anchor = candidate?.anchor ?? edit.anchor;
     if (text && anchor && (candidate || edit.kind === 'free')) {
       const entry: NameEntry = {
         id,
@@ -263,9 +255,11 @@ export function applyLabelEdits(world: World, edits?: Record<string, LabelEdit>,
         text,
         rank: 0,
         anchor,
-        path: edit.anchor ? undefined : candidate?.path,
+        labelAnchor: candidate ? edit.anchor : undefined,
+        path: candidate?.path,
         cityKey: candidate?.cityKey,
-        manual: true,
+        manual: edit.kind === 'free' || undefined,
+        forceVisible: edit.hidden === false || undefined,
         hidden: edit.hidden || undefined,
         labelStyle: edit.style,
         sub: candidate?.kind ?? 'free',

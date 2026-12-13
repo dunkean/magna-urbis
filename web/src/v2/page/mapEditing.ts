@@ -29,6 +29,10 @@ import { $ } from './dom';
 import { mountSettlementAdd } from './settlementAdd';
 import { editNetworkEntity } from './entitySheet';
 import { inspectUrbanLabel } from '../urbanLabelInspector';
+import { settingsComposition } from '../appearance';
+
+const DIRECT_EDIT_BUSY = 'Wait for the current run to finish, then apply the edit again.';
+registerMessages({ [DIRECT_EDIT_BUSY]: { en: DIRECT_EDIT_BUSY, fr: 'Attendez la fin du calcul en cours, puis appliquez de nouveau la modification.' } });
 
 export function createMapEditingActions(state: PageState, actions: PageActions) {
   function syncNameOrigins(): void {
@@ -68,9 +72,12 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
     return state.namingWork;
   }
 
-  /** Direct map edits replace the current snapshot; the full project saves that result. */
+  /** Direct map edits replace the current snapshot; the full project saves that result. The edit is accepted only once
+   * shown: a refused edit (a run in progress) or a failed display throws, with the previous snapshot restored, so the
+   * calling editor keeps its draft or session instead of believing it committed. */
   async function applyDirectMapEdit(next: World): Promise<void> {
-    if (state.busy) return;
+    if (state.busy) throw new Error(DIRECT_EDIT_BUSY);
+    const previous = { world: state.world, pristine: state.pristine, labelBaseline: state.labelBaseline, previewBase: state.previewBase, smallPlaceRecipe: state.smallPlaceRecipe };
     state.labelBaseline = undefined;
     state.previewBase = undefined;
     if (next.terrain !== state.world?.terrain) next.stats = { ...next.stats, 'v2.waterEditRevision': Math.max(Number(next.stats['v2.waterEditRevision'] ?? 0), Number(state.world?.stats['v2.waterEditRevision'] ?? 0) + 1) };
@@ -80,8 +87,19 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
     state.world = next;
     state.smallPlaceRecipe = undefined;
     state.client.invalidateRetained();
+    try {
+      await state.client.show(next, true);
+    } catch (error) {
+      // Only roll back while nothing newer replaced the snapshot meanwhile.
+      if (state.world === next) {
+        Object.assign(state, previous);
+        state.client.invalidateRetained();
+        if (previous.world) await state.client.show(previous.world, true).catch(actions.reportAppearanceError);
+        actions.updateWorld();
+      }
+      throw error;
+    }
     actions.touchRecipe();
-    await state.client.show(next, true);
     actions.updateWorld();
   }
   return { syncNameOrigins, redrawNames, applyDirectMapEdit };
@@ -90,6 +108,8 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
 /** Finish of a road session: the towns the edited roads reach are rebuilt (only their affected blocks) or keep their
  * buildings and only adapt their accesses, as the user chooses. Undefined: the user goes on editing. */
 async function prepareRoadEdit(state: PageState, actions: PageActions, before: World, next: World): Promise<World | undefined> {
+  // A run already in progress would race the town rebuild: the session stays open (the editor reports the error).
+  if (state.busy) throw new Error(DIRECT_EDIT_BUSY);
   const keys = roadAffectedTowns(before, next);
   if (!keys.length) return { ...next, stats: { ...next.stats, 'v2.roadEditReport': translate('Road edits applied. No settlement needs rebuilding.') } };
   const towns = keys.filter(key => roadTownNeedsChoice(next, key));
@@ -109,6 +129,7 @@ async function prepareRoadEdit(state: PageState, actions: PageActions, before: W
     });
     choice = answer.value ?? 'edit';
     if (choice === 'edit') return undefined;
+    if (state.busy) throw new Error(DIRECT_EDIT_BUSY);
   }
   const rebuild = keys.filter(key => !roadTownNeedsChoice(next, key) || choice === 'rebuild'),
     access = choice === 'rebuild' ? [] : towns;
@@ -201,7 +222,10 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     },
     map: $('#map'),
     getView: () => state.client.viewer.getView(),
+    projection: () => state.client.viewer.projection(),
     focus,
+    textLayerOn: () => state.settings.appearance?.composition?.text.visible ?? settingsComposition(state.settings).text.visible,
+    enableTextLayer: () => actions.writeRecipe('text.visible', true),
   });
 
   state.labelEditor.sync();

@@ -52,11 +52,20 @@ try {
   const map = await page.locator('#map').boundingBox(),
     scale = (Math.min(map.width, map.height) - 24) / 6400;
   const point = (x, y) => ({ x: map.x + map.width / 2 + (x - 3200) * scale, y: map.y + map.height / 2 + (y - 3200) * scale });
-  for (const p of [point(1000, 1300), point(5400, 1300)]) await page.mouse.click(p.x, p.y);
+  const placeWaypoints = async () => {
+    for (const p of [point(1000, 1300), point(5400, 1300)]) await page.mouse.click(p.x, p.y);
+  };
+  const finish = page.getByRole('button', { name: 'Terminer la route', exact: true });
+  await placeWaypoints();
   await page.keyboard.press('Escape');
+  assert(await finish.isDisabled(), 'Escape clears the trace');
+  assert.equal(await page.locator('[data-road-session]').getAttribute('data-pending'), 'false');
+  await placeWaypoints();
+  await finish.press('Enter');
   await page.waitForFunction(() => document.querySelectorAll('.v2-network-overlay:not([hidden]) [data-role=vertex]').length === 2, null, { timeout: 90000 });
   await page.screenshot({ path: `${out}/automatic-route.png` });
-  await page.keyboard.press('Escape');
+  await page.locator('[data-road-validate]').click();
+  await page.locator('[data-road-session]').waitFor({ state: 'hidden', timeout: 90000 });
   await page.locator('#export-open').click();
   await page.locator('#export-format').selectOption('project');
   const downloading = page.waitForEvent('download');

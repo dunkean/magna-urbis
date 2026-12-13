@@ -9,6 +9,7 @@ import type { LabelEdit } from './mapLabels';
  * Stable name-entry ids and settlement keys let project files and share codes restore the authored names.
  */
 export const TOPONYM_MAX_LENGTH = 200;
+export type ToponymVisibility = 'auto' | 'show' | 'hide';
 /** Label kinds whose name is attached to a native city object without a generated name entry. */
 const OBJECT_KINDS = new Set(['quarter', 'parcel', 'building']);
 
@@ -26,8 +27,9 @@ const labels = (settings: V2Settings): Record<string, LabelEdit> => {
 };
 function prune(settings: V2Settings, id: string): void {
   const map = settings.naming?.labels;
-  if (!map?.[id]) return;
-  if (!Object.values(map[id]).some(v => v !== undefined)) delete map[id];
+  const edit = map?.[id];
+  if (!map || !edit) return;
+  if (!edit.text && !edit.anchor && !edit.style && edit.hidden === undefined) delete map[id];
 }
 const clean = (text: string): string => text.replace(/\s+/g, ' ').trim().slice(0, TOPONYM_MAX_LENGTH);
 
@@ -43,7 +45,7 @@ export function hasToponymOverride(settings: V2Settings, target: ToponymTarget):
 
 /** Rename a toponym. Empty text is refused (returns false; the caller shows the previous name again).
  * Typing exactly the generated name clears the override instead of storing a copy. */
-export function renameToponym(settings: V2Settings, target: ToponymTarget, text: string, generated?: string): boolean {
+export function renameToponym(settings: V2Settings, target: ToponymTarget, text: string, generated?: string, mode: LabelEdit['mode'] = 'label'): boolean {
   const value = clean(text);
   if (!value) return false;
   if (generated !== undefined && value === generated && !target.id.startsWith('free:')) {
@@ -62,7 +64,7 @@ export function renameToponym(settings: V2Settings, target: ToponymTarget, text:
     }
     return true;
   }
-  const edit: LabelEdit = { ...labels(settings)[target.id], text: value, mode: 'label' };
+  const edit: LabelEdit = { ...labels(settings)[target.id], text: value, mode };
   if (target.id.startsWith('free:')) edit.kind = 'free';
   else if (target.kind && OBJECT_KINDS.has(target.kind)) edit.kind ??= target.kind as LabelEdit['kind'];
   labels(settings)[target.id] = edit;
@@ -85,7 +87,27 @@ export function resetToponymName(settings: V2Settings, target: ToponymTarget): v
 }
 
 export function toponymHidden(settings: V2Settings, id: string): boolean {
-  return settings.naming?.labels?.[id]?.hidden === true;
+  return toponymVisibility(settings, id) === 'hide';
+}
+
+export function toponymVisibility(settings: V2Settings, id: string): ToponymVisibility {
+  const hidden = settings.naming?.labels?.[id]?.hidden;
+  return hidden === undefined ? 'auto' : hidden ? 'hide' : 'show';
+}
+
+export function resetToponymAnchor(settings: V2Settings, id: string): void {
+  const edit = settings.naming?.labels?.[id];
+  if (!edit || id.startsWith('free:')) return;
+  delete edit.anchor;
+  prune(settings, id);
+}
+
+export function nextToponymVisibility(current: ToponymVisibility, drawn: boolean | undefined): 'show' | 'hide' {
+  return current === 'show' || (current === 'auto' && drawn === true) ? 'hide' : 'show';
+}
+
+export function setToponymVisibility(settings: V2Settings, target: ToponymTarget, visibility: ToponymVisibility): void {
+  setToponymHidden(settings, target, visibility === 'auto' ? undefined : visibility === 'hide');
 }
 /** The visibility choice is independent of where the map last drew the name. */
 export function setToponymHidden(settings: V2Settings, target: ToponymTarget, hidden: boolean | undefined): void {
@@ -101,6 +123,6 @@ export function setToponymHidden(settings: V2Settings, target: ToponymTarget, hi
   edits[target.id] = { ...edits[target.id], hidden };
 }
 
-export function toggleToponymVisibility(settings: V2Settings, target: ToponymTarget): void {
-  setToponymHidden(settings, target, !toponymHidden(settings, target.id));
+export function toggleToponymVisibility(settings: V2Settings, target: ToponymTarget, drawn?: boolean): void {
+  setToponymVisibility(settings, target, nextToponymVisibility(toponymVisibility(settings, target.id), drawn));
 }

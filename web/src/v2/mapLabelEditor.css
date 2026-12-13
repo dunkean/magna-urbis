@@ -1,0 +1,23 @@
+.map-label-editor .map-label-card[hidden],
+.map-label-editor .map-label-view-actions[hidden] {
+  display: none;
+}
+
+.map-label-card > .map-label-field {
+  display: grid;
+}
+
+.map-label-card .map-label-visibility button[aria-pressed='true'] {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: #dcb86f22;
+}
+
+.map-label-editor .map-label-result {
+  grid-template-columns: minmax(0, 1fr) repeat(4, 26px);
+}
+
+.map-label-result .map-label-row-state {
+  grid-column: 1 / -1;
+  padding-inline: 7px;
+}

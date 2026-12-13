@@ -1,5 +1,6 @@
 // node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_urban_road_check.mjs
-import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
+import { capturePage, captureProfile, launchV2Chrome, openV2, settleV2 } from './v2_browser_driver.mjs';
+import { editFailure, editScreenshot, openEditingCategory } from './v2_editing_qa_helpers.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { parseProject, serializeProject } from '../src/v2/project.ts';
@@ -52,7 +53,7 @@ world.stats['v2.terrainKey'] = 'urban-road-flat';
 settings.urban = { backend: 'rust', architecture: 'silhouette', through: 'buildings' };
 settings.region.autoBuildPopulation = 0;
 await writeFile(`${out}/urban-streets.json`, serializeProject(settings, world));
-const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 } }),
+const browser = await launchV2Chrome({ viewport: { width: 1500, height: 1000 } }),
   page = await capturePage(browser),
   errors = [],
   dialogs = [];
@@ -70,7 +71,8 @@ const reveal = selector =>
   });
 const ready = () => page.waitForFunction(() => document.querySelector('.v2-network-banner:not([hidden])')?.getAttribute('aria-busy') === 'false', null, { timeout: 120000 });
 try {
-  await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:4174'}/v2.html?empty&test=1&lang=fr&threads=single`);
+  await openV2(page, process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174', { lang: 'fr', threads: 'single' });
+  await page.evaluate(() => window.__v2Test.editTrace.enable());
   await reveal('#import-open');
   await page.locator('#import-open').click();
   await page.locator('#project-file').setInputFiles(`${out}/urban-streets.json`);
@@ -78,6 +80,8 @@ try {
   await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false');
   await page.locator('#family-tab-map').click();
   await page.evaluate(() => window.__v2Test.setView({ cx: 1400, cy: 3300, scale: 0.65 }));
+  await settleV2(page);
+  await openEditingCategory(page, 'paths');
   await page.locator('[data-network-quick=roads]').click();
   const box = await page.locator('#map').boundingBox(),
     view = await page.evaluate(() => window.__v2Test.getView());
@@ -128,7 +132,8 @@ try {
   assert(result.stats['v2.roadRebuiltBlocks'] >= 1);
   assert.equal(city.layoutKey, 'urban-road-fixture');
   assert(city.streetEdits.length);
-  await page.screenshot({ path: `${out}/urban-streets.png` });
+  await editScreenshot(page, `${out}/urban-streets.png`);
+  await openEditingCategory(page, 'paths');
   await page.locator('[data-network-quick=roads]').click();
   await page.getByRole('button', { name: 'Annuler la modification de route', exact: true }).click();
   await ready();
@@ -138,12 +143,12 @@ try {
   assert.deepEqual((await page.evaluate(() => window.__v2Test.world())).debug.v2RustCities.main.layouts[0], layout);
   assert.deepEqual(errors, []);
   assert.deepEqual(dialogs, []);
-  const report = { ok: true, localBlocks: result.stats['v2.roadRebuiltBlocks'], parcels: city.partitions[0].parcels.length, retainedHouse: true, manualStreet: true };
+  const report = { ok: true, localBlocks: result.stats['v2.roadRebuiltBlocks'], parcels: city.partitions[0].parcels.length, retainedHouse: true, manualStreet: true, browser: captureProfile(browser) };
   await writeFile(`${out}/urban-report.json`, JSON.stringify(report, null, 2));
   console.log(report);
 } catch (error) {
-  await page.screenshot({ path: `${out}/urban-streets-failure.png` });
-  console.error('Toasts:', await page.locator('.toast').allTextContents());
+  console.error({ errors, dialogs, editor: await editFailure(page).catch(() => null) });
+  await editScreenshot(page, `${out}/urban-streets-failure.png`, 5000).catch(() => {});
   throw error;
 } finally {
   await browser.close();

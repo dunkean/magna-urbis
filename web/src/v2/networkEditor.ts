@@ -10,7 +10,7 @@ import { screenToWorld } from '../render/view';
 import type { V2Settings } from './contracts';
 import { getLanguage, numberLocale, onLanguageChange, registerMessages, setText, translate } from './i18n';
 import { getDistanceUnit, formatDistance, unitFactor, onUnitsChange } from './units';
-import { ROAD_CLASS_ORDER, addRiver, addRoad, canDrawRiver, deleteRiver, deleteRoad, junctionPoints, pickTolerance, planRiverDeletion, refreshNaturalForest, riverAt, roadAt, roadClassOf, setRoadClass, splitRoadWithGap, samePath, type RiverDeletionPlan, type RoadClass } from './networkEdits';
+import { ROAD_CLASS_ORDER, addRiver, addRoad, canDrawRiver, deleteRiver, deleteRoad, junctionPoints, pickTolerance, planRiverDeletion, refreshNaturalForest, replaceDrawnRiver, riverAt, roadAt, roadClassOf, setRoadClass, splitRoadWithGap, samePath, type RiverDeletionPlan, type RoadClass } from './networkEdits';
 import { polylineLength } from '../gen/core/geom';
 import { clampRoadPoint, editableRoadGeometry, insideRoadMap, roadBorderPoint, sameRoadPoint, type RoadGeometry } from './roadControlModel';
 import {
@@ -35,6 +35,7 @@ import type { ExitCounts } from '../../../rust/bridge/settlements';
 import RoadRouteWorker from './roadRoute.worker?worker';
 import { wasmWorkerOptions } from '../../../rust/bridge/wasmThreads';
 import { creationWater, previewRiverCourse } from './riverCoursePreview';
+import { drawnRiverOf, riverCapability, RIVER_REASON } from './riverManualEdits';
 import { createRiverCourse, insertRiverWaypoint, previewRiverReach, riverReachAnchors, savedRiverWaypoints, moveRiverReach } from './riverWaypoints';
 import { runtimeWorkerOptions } from './platform';
 import { namePresentation } from './mapPresentation';
@@ -49,6 +50,8 @@ import { editableRoadIndex, identifyRoads, roadControlSegment, translatedRoadSeg
 import { nativeTerrainLayer } from './nativeProducts';
 
 export type NetworkTool = 'off' | 'roads' | 'draw' | 'rivers' | 'riverDraw' | 'addRiver';
+/** A displayed feature index, or the exact piece already located in the editable road graph. */
+export type NetworkFeatureTarget = number | { graphIndex: number };
 export interface NetworkEditorHost {
   /** The element the viewer draws in (`#map`): overlay parent and pointer source. */
   map: HTMLElement;
@@ -76,9 +79,8 @@ export interface NetworkEditorHost {
 export interface NetworkEditor {
   /** Revalidate the selection against the current world and refresh the panel (call after any world change). */
   sync(): void;
-  /** Focus a network tool at a point. `featureIndex`: the road or river of the displayed world to select (the entity
-   * sheet's or name search's exact pick), else the one nearest the point. */
-  start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, featureIndex?: number): boolean;
+  /** Focus a network tool on a known feature or the line nearest the point. */
+  start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, target?: NetworkFeatureTarget): boolean;
   stop(): void;
   active(): boolean;
   pending(): boolean;
@@ -97,8 +99,8 @@ const copy = (en: string, fr: string): string => {
 const T = {
   title: copy('Regional network', 'Réseau régional'),
   autoHint: copy(
-    'Click the start, then double-click the end (a settlement, a junction or any point): the road is routed between them. Single clicks in between add waypoints. Enter or Esc finishes. Click outside the map to finish at a regional entry.',
-    'Cliquez le départ, puis double-cliquez l’arrivée (localité, carrefour ou point libre) : la route est tracée entre les deux. Les clics intermédiaires ajoutent des étapes. Entrée ou Échap termine. Cliquez hors carte pour terminer sur une entrée régionale.',
+    'Click the start, then double-click the end (a settlement, a junction or any point): the road is routed between them. Single clicks in between add waypoints. Enter on the map finishes the road. Esc cancels the trace. Click outside the map to finish at a regional entry.',
+    'Cliquez le départ, puis double-cliquez l’arrivée (localité, carrefour ou point libre) : la route est tracée entre les deux. Les clics intermédiaires ajoutent des étapes. Entrée sur la carte termine la route. Échap annule le tracé. Cliquez hors carte pour terminer sur une entrée régionale.',
   ),
   routing: copy('Calculating the route over the terrain…', 'Calcul du parcours sur le relief…'),
   noRoute: copy('No road route could be found between these points.', 'Aucun parcours praticable entre ces deux points. Choisissez une autre arrivée.'),
@@ -178,6 +180,18 @@ const T = {
   riverRestored: copy('River edit undone.', 'Modification de rivière annulée.'),
   riverDeletedAgain: copy('River edit reapplied.', 'Modification de rivière réappliquée.'),
   riverMapChanged: copy('The map changed. Select the river again.', 'La carte a changé. Sélectionnez à nouveau la rivière.'),
+  finishRoadsFirst: copy('Finish or cancel the road edits before editing rivers.', 'Terminez ou annulez l’édition des routes avant de modifier les rivières.'),
+  editDrawnRiver: copy('Edit drawn course', 'Modifier le tracé'),
+  drawnRiverHint: copy('Click to add points after the last one, drag a point to move it, right-click a point to remove it. Finish replaces the drawn river.', 'Cliquez pour ajouter des points après le dernier, glissez un point pour le déplacer, clic droit sur un point pour le retirer. Terminer remplace la rivière tracée.'),
+  riverReshaped: copy('Drawn river updated.', 'Rivière tracée mise à jour.'),
+  riverConvertHint: copy('Drawing here converts the grid drainage into an editable vector network; the original rivers are kept as lines.', 'Tracer ici convertit le drainage en grille en réseau vectoriel modifiable ; les rivières d’origine sont conservées comme lignes.'),
+  noSourceReason: copy('Rivers from a source need the vector hydrology replay data; regenerate the terrain with vector hydrology to enable them.', 'Les rivières depuis une source demandent les données de rejeu de l’hydrologie vectorielle ; régénérez le relief en hydrologie vectorielle pour les activer.'),
+  packedReason: copy('This map keeps packed legacy hydrology. Regenerate the terrain with vector hydrology to draw or move rivers.', 'Cette carte garde une hydrologie ancienne compactée. Régénérez le relief en hydrologie vectorielle pour tracer ou déplacer des rivières.'),
+  noNativeReason: copy('This map has no retained terrain data. Regenerate the terrain to edit its rivers.', 'Cette carte n’a pas conservé ses données de relief. Régénérez le relief pour modifier ses rivières.'),
+  deletedValley: copy('This course runs into the valley of a deleted river. Choose a source that drains to existing water.', 'Ce cours rejoint la vallée d’une rivière supprimée. Choisissez une source qui se déverse dans une eau existante.'),
+  deletedReceiver: copy('This source drains into a deleted river. Choose a source that reaches existing water.', 'Cette source se déverse dans une rivière supprimée. Choisissez une source qui atteint une eau existante.'),
+  deletedReroute: copy('This course now drains into a deleted river. Keep the waypoints closer to the current bed.', 'Ce cours se déverse désormais dans une rivière supprimée. Rapprochez les points de passage du lit actuel.'),
+  drawnOnly: copy('Only a drawn river can be reshaped point by point.', 'Seule une rivière tracée peut être remodelée point par point.'),
   redo: copy('Redo road edit', 'Rétablir la modification de route'),
   reroll: copy('Reroll route', 'Autre trajet'),
   sameRoute: copy('This search found the same practicable route.', 'Cette recherche a retrouvé le même trajet praticable.'),
@@ -262,8 +276,13 @@ type HistoryState = { world: World; exits: Partial<ExitCounts> | undefined; road
 type RiverDraft = { reach: number; anchors: Vec2[]; points: Vec2[]; selected: number };
 type HistoryEdit = { before: HistoryState; after: HistoryState; riverEdit?: boolean; validated?: boolean; session?: { before: HistoryState; start: number } };
 
+/** One live editor per map and tool family: a second mount replaces the first instead of doubling every gesture. */
+const mountedEditors = new WeakMap<HTMLElement, Map<string, NetworkEditor>>();
 export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   const modeToken = host.tools?.includes('rivers') ? 'network:rivers' : `network:${host.tools?.join('-') ?? 'all'}`;
+  const mountedHere = mountedEditors.get(host.map) ?? new Map<string, NetworkEditor>();
+  mountedEditors.set(host.map, mountedHere);
+  mountedHere.get(modeToken)?.destroy();
   const touch = handheldDevice(),
     autoHint = touch ? T.touchAutoHint : T.autoHint,
     roadsHint = touch ? T.touchRoadsHint : T.roadsHint,
@@ -390,7 +409,10 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   let plan: { world: World; plan: RiverDeletionPlan } | undefined,
     throughLakes = true;
   let creation: { world: World; preview: ReturnType<typeof previewRiverCourse> } | undefined;
-  const isRiverTool = () => current === 'rivers' || current === 'riverDraw' || current === 'addRiver';
+  const isRiverToolName = (tool: NetworkTool) => tool === 'rivers' || tool === 'riverDraw' || tool === 'addRiver';
+  const isRiverTool = () => isRiverToolName(current);
+  /** A drawn river reopened in the draw tool: finishing replaces it instead of adding a second one. */
+  let drawnEdit: { id: number } | undefined;
   let riverDraft: RiverDraft | undefined;
   let riverDrag: { pointer: number; index: number; start: Vec2; moved: boolean } | undefined;
   /** The native reroute of the draft's reach, shown before it is applied. */
@@ -411,8 +433,10 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   const editable = (w: World) => identifyRoads(editableUrbanRoads(editableRuralRoads(w)));
   const world = (): World | undefined => {
     const w = host.getWorld();
-    // Building the editable road graph is only needed while a tool or a pending session uses it.
-    return w && host.tools?.includes('roads') && (current !== 'off' || sessionBefore) ? editable(w) : w;
+    // Building the editable road graph is only needed while a road tool or a pending road session uses it. River tools
+    // edit the displayed world itself: committing the derived road view would make the next sync see a "changed" map
+    // and drop the river undo history.
+    return w && host.tools?.includes('roads') && ((current !== 'off' && !isRiverTool()) || sessionBefore) ? editable(w) : w;
   };
   const scale = (): number => host.getView().scale;
   let riverWidth = 12;
@@ -895,18 +919,29 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   }
 
   // ---- tools
-  function start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, featureIndex?: number): boolean {
+  function start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, target?: NetworkFeatureTarget): boolean {
     if (host.busy?.() || host.topView?.() === false) return false;
     const source = host.getWorld();
     if (!source) {
       host.toast?.(translate(T.noWorld), true);
       return false;
     }
+    const capability = riverCapability(source);
     if (tool === 'riverDraw' && !canDrawRiver(source)) {
-      host.toast?.(translate(T.riverDrawUnavailable), true);
+      host.toast?.(translate(capability.reason ?? T.riverDrawUnavailable), true);
       return false;
     }
-    if (tool === 'addRiver' && (working || !creationWater(source))) return false;
+    if (tool === 'addRiver' && (working || !creationWater(source))) {
+      if (!working) host.toast?.(translate(capability.reason ?? RIVER_REASON.noSource), true);
+      return false;
+    }
+    // Leaving a drawn-river reshape for another tool keeps the drawn river unchanged.
+    if (tool !== 'riverDraw') drawnEdit = undefined;
+    // A pending road session must be finished or cancelled before river edits replace the world under it.
+    if (isRiverToolName(tool) && sessionBefore && pending()) {
+      host.toast?.(translate(T.finishRoadsFirst), true);
+      return false;
+    }
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: modeToken }));
     clearHold();
     cancelPreview();
@@ -931,10 +966,12 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     const w = knownWorld;
     if (focus && w && tool === 'roads') {
       // The editable graph may split and renumber the displayed road: follow its identity, not the nearest line.
-      selected = featureIndex === undefined ? (roadAt(w, focus, pickTolerance(undefined, scale()))?.index ?? selected) : editableRoadIndex(source, w, featureIndex, focus);
+      if (typeof target === 'object') selected = w.roads?.[target.graphIndex] ? target.graphIndex : -1;
+      else if (target !== undefined) selected = editableRoadIndex(source, w, target, focus);
+      else selected = roadAt(w, focus, pickTolerance(undefined, scale()))?.index ?? selected;
       if (selected >= 0) announce(T.lineSelected);
     } else if (focus && w && tool === 'rivers') {
-      const index = featureIndex ?? riverAt(w, focus, pickTolerance(undefined, scale()))?.index;
+      const index = typeof target === 'number' ? target : riverAt(w, focus, pickTolerance(undefined, scale()))?.index;
       try {
         if (index !== undefined) plan = { world: w, plan: planRiverDeletion(w, index, { throughLakes }) };
       } catch (error) {
@@ -965,6 +1002,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (current === 'off') return;
     current = 'off';
     draft = [];
+    drawnEdit = undefined;
     cursor = undefined;
     plan = undefined;
     riverDraft = undefined;
@@ -998,6 +1036,13 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       hoverAt = undefined;
     }
     frame = requestAnimationFrame(follow);
+  }
+  function clearRoadDraft(): void {
+    cancelPreview();
+    draft = [];
+    cursor = undefined;
+    drawOverlay();
+    render();
   }
   async function finishDraft(): Promise<void> {
     const w = world();
@@ -1134,12 +1179,45 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   function clearRiverDraft(): void {
     draft = [];
     cursor = undefined;
+    drawnEdit = undefined;
     drawOverlay();
     render();
   }
   function finishRiver(): void {
     if (draft.length < 2) return;
-    void edit(w => addRiver(w, draft, riverWidth), translate(T.riverAdded), clearRiverDraft);
+    const points = draft.map(p => ({ ...p })),
+      width = riverWidth,
+      target = drawnEdit;
+    if (!target) {
+      void edit(w => addRiver(w, points, width), translate(T.riverAdded), clearRiverDraft);
+      return;
+    }
+    // Reshape the drawn river it came from; a refusal keeps the draft and the river unchanged.
+    void edit(
+      w => {
+        const index = w.terrain.rivers.findIndex(r => r.id === target.id);
+        if (index < 0) throw new Error(T.riverMapChanged);
+        return replaceDrawnRiver(w, index, points, width);
+      },
+      translate(T.riverReshaped),
+      next => {
+        clearRiverDraft();
+        const index = next.terrain.rivers.findIndex(r => r.id === target.id);
+        if (index < 0) return;
+        current = 'rivers';
+        plan = { world: next, plan: planRiverDeletion(next, index, { throughLakes }) };
+      },
+    );
+  }
+  /** Reopen a drawn river in the draw tool with its own points and width. */
+  function editDrawnRiver(w: World, index: number): void {
+    const drawn = drawnRiverOf(w, index);
+    if (!drawn || !start('riverDraw')) return;
+    drawnEdit = { id: drawn.id };
+    draft = drawn.controls.map(p => ({ ...p }));
+    riverWidth = drawn.width;
+    drawOverlay();
+    render();
   }
   function resetRiverPreview(): void {
     riverPreviewToken++;
@@ -1212,6 +1290,17 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     suppressClick = false;
     const handle = inOverlay(event.target),
       w = world();
+    if (current === 'riverDraw' && handle?.dataset.riverPoint !== undefined && event.button === 0 && !working) {
+      // Drag a placed point of the drawn river; a press without movement still acts as a click (finish on the last point).
+      riverDrag = { pointer: event.pointerId, index: Number(handle.dataset.riverPoint), start: { x: event.clientX, y: event.clientY }, moved: false };
+      event.stopPropagation();
+      try {
+        host.map.setPointerCapture(event.pointerId);
+      } catch {
+        /* A synthetic pointer cannot be captured. */
+      }
+      return;
+    }
     if (current === 'rivers' && riverDraft && handle?.dataset.role === 'river-waypoint' && event.button === 0 && !working) {
       const index = Number(handle.dataset.index);
       riverDrag = { pointer: event.pointerId, index, start: { x: event.clientX, y: event.clientY }, moved: false };
@@ -1300,6 +1389,11 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       if (riverDrag.moved && riverDraft && w && insideRoadMap(p, w.mapSize)) {
         riverDraft.points[riverDrag.index] = p;
         drawOverlay();
+      } else if (riverDrag.moved && current === 'riverDraw' && w && insideRoadMap(p, w.mapSize) && draft[riverDrag.index]) {
+        // A placed point of a drawn river under construction or reopened for editing.
+        draft[riverDrag.index] = p;
+        cursor = undefined;
+        drawOverlay();
       }
       event.stopPropagation();
       return;
@@ -1358,6 +1452,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         /* Already released. */
       }
       event.stopPropagation();
+      if (current === 'riverDraw') suppressClick = done.moved;
       if (done.moved && riverDraft) setRiverWaypoints(riverDraft.points, done.index);
       else render();
       drawOverlay();
@@ -1435,6 +1530,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (current === 'riverDraw') {
       const last = draft.at(-1);
       if (handle?.dataset.role === 'draw-last' || (last && draft.length >= 2 && polylineLength([last, p]) <= tolerance)) finishRiver();
+      else if (handle?.dataset.role === 'river-draw-point') return;
       else if (insideRoadMap(p, w.mapSize) && (!last || !sameRoadPoint(last, p))) {
         draft.push(p);
         cursor = undefined;
@@ -1583,9 +1679,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         addingPoint = false;
         render();
         drawOverlay();
-      } else if (current === 'draw' && !working) {
-        if (draft.length >= 2) void finishDraft();
-        else stop();
+      } else if (current === 'draw' && draft.length && !working) {
+        clearRoadDraft();
       } else if (current === 'riverDraw' && draft.length && !working) {
         clearRiverDraft();
       } else if (current === 'addRiver') {
@@ -1602,6 +1697,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       } else stop();
       event.preventDefault();
     } else if (event.key === 'Enter' && (current === 'draw' || current === 'riverDraw')) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || target?.closest?.('button, a[href], summary, [role="button"], [role="link"]')) return;
       if (current === 'draw') void finishDraft();
       else finishRiver();
       event.preventDefault();
@@ -1744,7 +1840,11 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       if (entryForControl(w, selected, activeVertex) >= 0) void deleteActiveEntry();
       else removeActiveVertex();
     } else if (current === 'rivers' && riverDraft && handle.dataset.role === 'river-waypoint') removeRiverWaypoint(Number(handle.dataset.index));
-    else return;
+    else if (current === 'riverDraw' && handle.dataset.riverPoint !== undefined && !working) {
+      draft = draft.filter((_, i) => i !== Number(handle.dataset.riverPoint));
+      drawOverlay();
+      render();
+    } else return;
     event.preventDefault();
     event.stopPropagation();
   }
@@ -1867,7 +1967,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (w && current === 'riverDraw') {
       const path = cursor && draft.length ? [...draft, cursor] : draft;
       if (path.length > 1) nodes.push(line(path, '#75c5df', 4, { 'stroke-dasharray': '6 4' }));
-      draft.forEach((p, i) => nodes.push(dot(p, 5, '#75c5df', INK, i === draft.length - 1 && draft.length >= 2 ? { 'data-role': 'draw-last' } : {})));
+      draft.forEach((p, i) => nodes.push(dot(p, 5, '#75c5df', INK, { 'data-role': i === draft.length - 1 && draft.length >= 2 ? 'draw-last' : 'river-draw-point', 'data-river-point': i })));
     }
     if (current === 'addRiver' && creation && creation.world === w) {
       const { path } = creation.preview;
@@ -1957,9 +2057,14 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     for (const b of toolButtons) {
       const tool = b.dataset.networkTool;
       b.setAttribute('aria-pressed', String(current === tool || (b.id === 'rivers-open' && isRiverTool())));
-      b.disabled = busy || working || !w || (tool === 'riverDraw' && !canDrawRiver(w)) || (tool === 'addRiver' && !creationWater(w));
+      const unavailable = (tool === 'riverDraw' && (!w || !canDrawRiver(w))) || (tool === 'addRiver' && !creationWater(w));
+      b.disabled = busy || working || !w || unavailable;
+      // The reason is readable before the click (and on touch through the label), not only after a refused gesture.
+      const reason = unavailable || (tool === 'riverDraw' && riverCapability(w).draw === 'convert') ? riverCapability(w).reason : undefined;
+      if (reason) b.title = translate(reason);
+      else if (tool === 'riverDraw' || tool === 'addRiver') b.removeAttribute('title');
     }
-    setText(hint, current === 'roads' ? (addingPoint ? addHint : roadsHint) : current === 'draw' ? autoHint : current === 'rivers' ? T.riversHint : current === 'riverDraw' ? T.riverDrawHint : current === 'addRiver' ? T.creationHint : roadSession ? T.roads : T.idle);
+    setText(hint, current === 'roads' ? (addingPoint ? addHint : roadsHint) : current === 'draw' ? autoHint : current === 'rivers' ? T.riversHint : current === 'riverDraw' ? (drawnEdit ? T.drawnRiverHint : T.riverDrawHint) : current === 'addRiver' ? T.creationHint : roadSession ? T.roads : T.idle);
     detail.replaceChildren();
     banner.hidden = current === 'off' || !(status || current === 'roads' || current === 'draw' || current === 'riverDraw' || current === 'addRiver' || (current === 'rivers' && !plan));
     banner.textContent = status
@@ -1971,7 +2076,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
           : current === 'draw'
             ? translate(autoHint)
             : current === 'riverDraw'
-              ? translate(T.riverDrawHint)
+              ? translate(drawnEdit ? T.drawnRiverHint : riverCapability(w).draw === 'convert' ? T.riverConvertHint : T.riverDrawHint)
               : current === 'addRiver'
                 ? translate(T.creationHint)
                 : translate(T.riversHint);
@@ -2056,11 +2161,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
           stop();
           return;
         }
-        cancelPreview();
-        draft = [];
-        cursor = undefined;
-        drawOverlay();
-        render();
+        clearRoadDraft();
       });
       cancel.disabled = working ? !cancelRouting : !draft.length;
       row.append(
@@ -2155,7 +2256,9 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
             setRiverWaypoints(savedRiverWaypoints(w, plan!.plan.selected, 0), -1);
           }),
         );
-      if (anchors.length < 2) {
+      const drawnIndex = plan.plan.selected;
+      if (drawnRiverOf(w, drawnIndex)) row.append(button(T.editDrawnRiver, () => editDrawnRiver(w, drawnIndex)));
+      else if (anchors.length < 2) {
         const unavailable = button(T.rerouteRiver, () => {}, { disabled: true });
         const created = creationWater(w)?.editSource?.creations?.some(c => c.sourceCell === w.terrain.rivers[plan!.plan.selected]?.reachCells?.[0]);
         unavailable.title = translate(created ? T.createdRiverFixed : T.riverReshapeUnavailable);
@@ -2192,6 +2295,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       activeVertex = -1;
       activeSegment = -1;
       draft = [];
+      drawnEdit = undefined;
       drag = undefined;
     }
     knownWorld = w;
@@ -2213,7 +2317,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   });
   const offUnits = onUnitsChange(render);
   render();
-  return {
+  let destroyed = false;
+  const editor: NetworkEditor = {
     sync,
     start,
     stop,
@@ -2224,6 +2329,9 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     tool: () => current,
     toWorld,
     destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      if (mountedHere.get(modeToken) === editor) mountedHere.delete(modeToken);
       stop();
       offLanguage();
       offUnits();
@@ -2243,6 +2351,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       box.remove();
     },
   };
+  mountedHere.set(modeToken, editor);
+  return editor;
 }
 /** Language of the default copy, for hosts that build their own entry button. */
 export const networkEditorLabel = (): string => (getLanguage() === 'fr' ? 'Réseau régional' : 'Regional network');

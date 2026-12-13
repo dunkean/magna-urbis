@@ -1,7 +1,9 @@
 /**
  * The quarter, block and parcel inspector: local overrides of one subdivision (reset of its descendants, regeneration)
- * the parcel merge tool and the selection of several areas (Shift+click) with its Merge. Opened from a map click at those
- * inspection levels and after the runs that kept it.
+ * and the one staged merge: Shift+click, or "Add to selection" then clicks (touch), gathers areas of the same level,
+ * from a level target or from Anything once an area is open. The staging lives here only: the project settings change
+ * when the merge is confirmed, as one transaction in the shared edit history.
+ * Opened from a map click at those inspection levels, from the entity sheet and after the runs that kept it.
  */
 import type { PageActions, PageState } from './contract';
 import { setHTML, insertHTML, setText, translate, getLanguage, registerMessages } from '../i18n';
@@ -11,7 +13,8 @@ import type { UrbanBuilding } from '../../gen/types';
 import { validateSettings } from '../project';
 import type { QuarterOverride, BlockOverride, ParcelOverride } from '../../../../rust/bridge/urbanConfig';
 import { garrisonWarning, polygonArea } from '../urbanEditOptions';
-import { mergedOutline, type LotShape } from '../parcelMerge';
+import type { LotShape } from '../parcelMerge';
+import type { V2Settings } from '../contracts';
 import { blockEditKey } from '../../../../rust/bridge/urbanBlockEdits';
 import { quarterEditKey } from '../../../../rust/bridge/urbanQuarterEdits';
 import { editableContours } from '../contourEdits';
@@ -21,28 +24,53 @@ import { featureDisplayName } from '../mapPresentation';
 import { entityNameEntry } from '../entityFacts';
 import { mountUrbanControls } from '../urbanControls';
 import { mountSubdivisionActions } from '../localUrbanEditor';
-import { extendSelection, mergeRefusal, mergeSubdivisions, rerollSubdivisionBuildings, resetSubdivisionChildren, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
+import { extendSelection, mergeSubdivisions, planMerge, rerollSubdivisionBuildings, resetSubdivisionChildren, runSettingsTransaction, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
 import { $, esc } from './dom';
 
 registerMessages({
   '{n} areas selected': { en: '{n} areas selected', fr: '{n} zones sélectionnées' },
   Merge: { en: 'Merge', fr: 'Fusionner' },
+  'Merge {n}': { en: 'Merge {n}', fr: 'Fusionner {n}' },
+  Cancel: { en: 'Cancel', fr: 'Annuler' },
+  'Add to selection': { en: 'Add to selection', fr: 'Ajouter à la sélection' },
   'Clear selection': { en: 'Clear selection', fr: 'Effacer la sélection' },
   'Remove from selection': { en: 'Remove from selection', fr: 'Retirer de la sélection' },
+  kept: { en: 'kept', fr: 'conservée' },
+  absorbed: { en: 'absorbed', fr: 'absorbée' },
+  'not touching': { en: 'not touching', fr: 'sans contact' },
+  'Result: one area of {area} m², {b} building(s) rebuilt. Nothing changes until you confirm.': {
+    en: 'Result: one area of {area} m², {b} building(s) rebuilt. Nothing changes until you confirm.',
+    fr: 'Résultat : une zone de {area} m², {b} bâtiment(s) reconstruit(s). Rien ne change avant validation.',
+  },
   'Shift+click adds or removes an area of the same level. Merge joins contiguous areas into the first one.': {
     en: 'Shift+click adds or removes an area of the same level. Merge joins contiguous areas into the first one.',
     fr: 'Maj+clic ajoute ou retire une zone du même niveau. Fusionner réunit les zones contiguës dans la première.',
   },
+  'Click areas of the same level on the map to add or remove them.': { en: 'Click areas of the same level on the map to add or remove them.', fr: 'Cliquez des zones du même niveau sur la carte pour les ajouter ou les retirer.' },
   'Shift+click at least two areas to merge them.': { en: 'Shift+click at least two areas to merge them.', fr: 'Sélectionnez au moins deux zones avec Maj+clic pour les fusionner.' },
+  'Pick parcels of the same block: a street separates these lots.': { en: 'Pick parcels of the same block: a street separates these lots.', fr: 'Choisissez des parcelles du même îlot : une rue sépare ces lots.' },
+  'This area cannot be edited locally.': { en: 'This area cannot be edited locally.', fr: 'Cette zone ne peut pas être modifiée localement.' },
+  'Merged {n} areas into one.': { en: 'Merged {n} areas into one.', fr: '{n} zones fusionnées en une seule.' },
+  'The merge was refused or interrupted. Nothing was changed.': { en: 'The merge was refused or interrupted. Nothing was changed.', fr: 'La fusion a été refusée ou interrompue. Rien n’a été modifié.' },
+  'The regeneration failed. The previous settings are restored.': { en: 'The regeneration failed. The previous settings are restored.', fr: 'La régénération a échoué. Les réglages précédents sont rétablis.' },
   'Quarters cannot be merged. Merge their blocks or parcels instead.': { en: 'Quarters cannot be merged. Merge their blocks or parcels instead.', fr: 'Les quartiers ne peuvent pas être fusionnés. Fusionnez plutôt leurs îlots ou leurs parcelles.' },
   'Pick blocks of the same quarter.': { en: 'Pick blocks of the same quarter.', fr: 'Choisissez des îlots du même quartier.' },
   'A part of a split block cannot be merged.': { en: 'A part of a split block cannot be merged.', fr: 'Une partie d’îlot découpé ne peut pas être fusionnée.' },
   'These areas do not touch: select areas that share a side.': { en: 'These areas do not touch: select areas that share a side.', fr: 'Ces zones ne se touchent pas : sélectionnez des zones qui partagent un côté.' },
+  'Then click areas of the same level on the map (or Shift+click them) to merge them.': {
+    en: 'Then click areas of the same level on the map (or Shift+click them) to merge them.',
+    fr: 'Cliquez ensuite des zones du même niveau sur la carte (ou Maj+clic) pour les fusionner.',
+  },
+  'Pick an area of the same town and level.': { en: 'Pick an area of the same town and level.', fr: 'Choisissez une zone de la même ville et du même niveau.' },
 });
 
 export function createSubdivisionInspector(state: PageState, actions: PageActions) {
-  /** The areas selected together; the single selection is a one-item list (Shift+click extends it). */
-  let selection: AreaSelection | undefined;
+  /** The areas selected together; the single selection is a one-item list (Shift+click extends it). The world it was
+   * picked in: a new world (any run) makes its indexes and outlines stale, so the staging starts again. */
+  let selection: AreaSelection | undefined,
+    selectionWorld: unknown;
+  /** "Add to selection" is on: each map click on an area of the selection's level adds or removes it (touch, no Shift). */
+  let picking = false;
   const kindLabel = (kind: 'quarter' | 'block' | 'parcel') => translate(kind === 'quarter' ? 'Quarter' : kind === 'block' ? 'Block' : 'Parcel');
   /** Lots and building requests of some blocks (or lots) of a town: the children a merge or a reroll resets. */
   function childrenOf(key: string, kind: 'quarter' | 'block' | 'parcel', indexes: number[]) {
@@ -62,118 +90,161 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     const savedBlocks = state.settings.urban?.local?.[key]?.parcels?.overrides?.blocks;
     return { blocks: layout ? [...blocks].flatMap(i => blockEditKey(layout, i, savedBlocks) ?? []) : [], parcels: [...parcels], requests };
   }
-  /** A local run of the town's buildings stage with the edited settings (the other towns and stages are kept). */
-  function runLocal(key: string, next: typeof state.settings): void {
-    validateSettings(next);
-    state.settings = next;
-    actions.touchRecipe();
-    void actions.generate('town', key, 'buildings', undefined, undefined, undefined, false, true);
+  /** A local run of the town's buildings stage with an edited copy of the settings (the other towns and stages are
+   * kept), as one transaction: a refused, cancelled or failed run puts the previous settings back. */
+  async function runLocal(key: string, next: V2Settings, failure = 'The regeneration failed. The previous settings are restored.'): Promise<boolean> {
+    let ok = false,
+      thrown = false;
+    try {
+      validateSettings(next);
+      const host = {
+        get: () => state.settings,
+        set: (settings: V2Settings) => {
+          state.settings = settings;
+          actions.touchRecipe();
+        },
+      };
+      ok = await runSettingsTransaction(host, next, () => actions.generate('town', key, 'buildings', undefined, undefined, undefined, false, true));
+    } catch (e) {
+      thrown = true;
+      actions.toast(String(e), true);
+    }
+    if (!ok) {
+      state.inspectorForms.forEach(form => form.sync());
+      if (!thrown) actions.toast(failure, true);
+    }
+    return ok;
   }
-  /** The selection of several areas: their list, Merge and Clear. */
+  /** `runLocal` for an edit of the open area: a failure says the previous settings are back. */
+  function runEdit(key: string, next: V2Settings): void {
+    if (state.busy) {
+      actions.toast('Wait for the current generation to finish.', true);
+      return;
+    }
+    setPicking(false);
+    void runLocal(key, next);
+  }
+  /** Turns "Add to selection" on or off: while on, the map click (toolbar) feeds `state.parcelMerge`. */
+  function setPicking(on: boolean): void {
+    picking = on && !!selection && selection.kind !== 'quarter';
+    const current = selection;
+    state.parcelMerge =
+      picking && current
+        ? {
+            key: current.key,
+            id: current.items[0]?.id ?? '',
+            add: p => {
+              if (!state.busy && !inspectSubdivision(current.kind, p, current.key, undefined, true)) actions.toast('Pick an area of the same town and level.', true);
+            },
+          }
+        : undefined;
+    for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('#selection-add'))) button.setAttribute('aria-pressed', String(picking));
+  }
+  const ringsOf = (shape: LotShape) => [shape.outer, ...(shape.holes ?? [])];
+  /** Confirms the staged merge: the settings change only now, on a copy committed by the run (rolled back if it fails). */
+  async function confirmMerge(current: AreaSelection, children: ReturnType<typeof childrenOf>): Promise<void> {
+    if (state.busy) {
+      actions.toast('Wait for the current generation to finish.', true);
+      return;
+    }
+    const [first] = current.items;
+    const native = state.world && nativeCityRecords(state.world)?.[current.key];
+    const role = current.kind === 'parcel' ? native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === first.id)?.role : undefined;
+    const before = state.settings,
+      next = structuredClone(before);
+    const outline = mergeSubdivisions(next, current, children, role);
+    if (!outline) {
+      actions.toast(planMerge(before, current).refusal ?? 'These areas do not touch: select areas that share a side.', true);
+      return;
+    }
+    const world = state.world;
+    setPicking(false);
+    selection = { ...current, items: [first] };
+    state.selectionOutline.set(ringsOf(outline));
+    for (const id of ['#selection-merge', '#selection-add', '#selection-clear']) {
+      const button = document.querySelector<HTMLButtonElement>(id);
+      if (button) button.disabled = true;
+    }
+    const ok = await runLocal(current.key, next, 'The merge was refused or interrupted. Nothing was changed.');
+    if (!ok) {
+      // The same world is still shown: the staging comes back as it was.
+      if (state.world === world) {
+        selection = current;
+        selectionWorld = world;
+        showSelection(current);
+      }
+      return;
+    }
+    actions.toast(translate('Merged {n} areas into one.').replace('{n}', String(current.items.length)));
+  }
+  /** The staged merge of several areas: the kept area first, the absorbed ones, the future outline's size and the
+   * buildings rebuilt, why it is refused, Merge {n}, Add to selection and Cancel. Writes nothing to the settings. */
   function showSelection(current: AreaSelection): void {
     const [first] = current.items;
     actions.openInspector(current.key, current.kind);
     state.selectedSubdivision = { key: current.key, kind: current.kind, id: first.id, point: first.point };
-    state.selectionOutline.set(current.items.flatMap(item => [item.shape.outer, ...(item.shape.holes ?? [])]));
-    const refusal = mergeRefusal(current);
+    const plan = planMerge(state.settings, current),
+      detached = new Set(plan.detached);
+    const absorbed = current.kind === 'parcel' ? current.items.slice(1) : current.items;
+    const children = childrenOf(current.key, current.kind, absorbed.map(item => item.index));
+    const count = current.items.length;
+    // Every selected area stays outlined; the label counts the merge.
+    state.selectionOutline.set(
+      current.items.flatMap(item => ringsOf(item.shape)),
+      `${count} → 1`,
+    );
+    const role = (item: SelectedArea, i: number) => translate(i === 0 ? 'kept' : detached.has(item.id) ? 'not touching' : 'absorbed');
+    const preview = plan.outline
+      ? translate('Result: one area of {area} m², {b} building(s) rebuilt. Nothing changes until you confirm.')
+          .replace('{area}', String(Math.round(polygonArea(plan.outline))))
+          .replace('{b}', String(children.requests.length))
+      : '';
+    const hint = picking ? 'Click areas of the same level on the map to add or remove them.' : 'Shift+click adds or removes an area of the same level. Merge joins contiguous areas into the first one.';
     setHTML(
       $('#building-inspector'),
-      `<div class="edit-building area-selection"><h3>${esc(translate('{n} areas selected').replace('{n}', String(current.items.length)))}</h3><ol class="selection-list">${current.items.map(item => `<li><span data-l10n-keep>${esc(kindLabel(current.kind))} ${item.index + 1}</span><button type="button" class="quiet small" data-selection-remove="${esc(item.id)}" aria-label="${esc(translate('Remove from selection'))}">×</button></li>`).join('')}</ol><div id="subdivision-actions" class="v2-edit-actions"><button id="selection-merge" type="button" class="small"${refusal ? ` disabled title="${esc(translate(refusal))}"` : ''}>${esc(translate('Merge'))}</button><button id="selection-clear" type="button" class="quiet small">${esc(translate('Clear selection'))}</button></div><p id="selection-status" class="hint selection-status" role="status">${esc(translate(refusal && current.kind === 'quarter' ? refusal : 'Shift+click adds or removes an area of the same level. Merge joins contiguous areas into the first one.'))}</p></div>`,
+      `<div class="edit-building area-selection" data-subdivision-kind="${current.kind}" data-subdivision-key="${esc(current.key)}" data-selection-count="${count}"><h3>${esc(translate('{n} areas selected').replace('{n}', String(count)))}</h3><ol class="selection-list">${current.items
+        .map(
+          (item, i) =>
+            `<li data-selection-item="${esc(item.id)}" data-selection-role="${i === 0 ? 'kept' : detached.has(item.id) ? 'detached' : 'absorbed'}"${detached.has(item.id) ? ' class="warning"' : ''}><span data-l10n-keep>${esc(kindLabel(current.kind))} ${item.index + 1}</span> <small class="hint">${esc(role(item, i))}</small><button type="button" class="quiet small" data-selection-remove="${esc(item.id)}" aria-label="${esc(translate('Remove from selection'))}">×</button></li>`,
+        )
+        .join(
+          '',
+        )}</ol><div id="subdivision-actions" class="v2-edit-actions"><button id="selection-merge" type="button" class="small"${plan.refusal ? ` disabled title="${esc(translate(plan.refusal))}"` : ''}>${esc(translate('Merge {n}').replace('{n}', String(count)))}</button><button id="selection-add" type="button" class="small" aria-pressed="${picking}"${current.kind === 'quarter' ? ' disabled' : ''}>${esc(translate('Add to selection'))}</button><button id="selection-clear" type="button" class="quiet small">${esc(translate('Cancel'))}</button></div><p id="selection-preview" class="hint"${preview ? '' : ' hidden'}>${esc(preview)}</p><p id="selection-status" class="hint selection-status${plan.refusal ? ' warning' : ''}" role="status">${esc(translate(plan.refusal ?? hint))}</p></div>`,
     );
     for (const button of Array.from(document.querySelectorAll<HTMLButtonElement>('[data-selection-remove]')))
       button.onclick = () => {
         const item = current.items.find(x => x.id === button.dataset.selectionRemove)!;
         inspectSubdivision(current.kind, item.point, current.key, item.id, true);
       };
-    $('#selection-clear').onclick = () => inspectSubdivision(current.kind, first.point, current.key, first.id);
-    $('#selection-merge').onclick = () => {
-      if (state.busy) {
-        actions.toast('Wait for the current generation to finish.', true);
-        return;
-      }
-      const absorbed = current.kind === 'parcel' ? current.items.slice(1) : current.items;
-      const children = childrenOf(current.key, current.kind, absorbed.map(item => item.index));
-      const native = state.world && nativeCityRecords(state.world)?.[current.key];
-      const role = current.kind === 'parcel' ? native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === first.id)?.role : undefined;
-      const next = structuredClone(state.settings);
-      const outline = mergeSubdivisions(next, current, children, role);
-      if (!outline) {
-        actions.toast('These areas do not touch: select areas that share a side.', true);
-        return;
-      }
-      selection = { ...current, items: [first] };
-      state.selectionOutline.set([outline.outer, ...(outline.holes ?? [])]);
-      try {
-        runLocal(current.key, next);
-      } catch (e) {
-        actions.toast(String(e), true);
-      }
+    $('#selection-add').onclick = () => {
+      setPicking(!picking);
+      if (!plan.refusal) setText($('#selection-status'), picking ? 'Click areas of the same level on the map to add or remove them.' : 'Shift+click adds or removes an area of the same level. Merge joins contiguous areas into the first one.');
     };
+    // Cancel: back to the kept area alone; nothing was written.
+    $('#selection-clear').onclick = () => {
+      picking = false;
+      inspectSubdivision(current.kind, first.point, current.key, first.id);
+    };
+    $('#selection-merge').onclick = () => void confirmMerge(current, children);
+    setPicking(picking);
     $('#building-inspector').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
-  /** Merge tool of the parcel inspector: while it is on, each map click on a parcel of the same block grows the
-   * selected lot's outline over it (a native lot shape edit: the engine absorbs the covered neighbour, keeps the
-   * selected lot's id and use); Regenerate area applies it. Repeated clicks merge more lots. */
-  function mountParcelMerge(key: string, id: string, index: number, shape: LotShape, currentRole?: string): void {
-    state.parcelMerge = undefined;
+  /** "Add to selection" of a single area is the touch equivalent of Shift+click. */
+  function mountMergeActions(kind: 'quarter' | 'block' | 'parcel'): void {
     const button = document.createElement('button');
     button.type = 'button';
+    button.id = 'selection-add';
     button.className = 'small';
-    button.setAttribute('aria-pressed', 'false');
-    setText(button, 'Merge with neighbour');
-    button.title = translate('Then click adjacent parcels of the same block on the map. Regenerate area applies the merge.');
-    let merged = 0;
-    const status = () => setText($('#selection-status'), merged ? translate('{n} parcel(s) will be merged into this one. Regenerate area to apply.').replace('{n}', String(merged)) : 'Click adjacent parcels of the same block on the map.');
-    const add = (p: { x: number; y: number }) => {
-      if (!state.world || state.busy) return;
-      const urban = townUrban(state.world, key),
-        native = nativeCityRecords(state.world)?.[key];
-      if (!urban) return;
-      const shapeOf = (i: number): LotShape => native?.partitions?.[0]?.parcels[i]?.shape ?? { outer: urban.parcels[i].poly, holes: [] };
-      const hit = urban.parcels.findIndex((_, i) => {
-        const s = shapeOf(i);
-        return pointInRing(s.outer, p) && !s.holes?.some(h => pointInRing(h, p));
-      });
-      const other = hit >= 0 ? urban.parcels[hit] : undefined;
-      if (!other?.nativeId || other.nativeId === id) return;
-      if (other.block !== urban.parcels[index].block) {
-        actions.toast('Pick a parcel of the same block: a street separates these lots.', true);
-        return;
-      }
-      state.settings.urban ??= { backend: state.settings.runtime?.backend ?? 'rust' };
-      const local = ((state.settings.urban.local ??= {})[key] ??= {});
-      local.parcels ??= {};
-      local.parcels.overrides ??= {};
-      const entries = (local.parcels.overrides.parcels ??= {});
-      const own = (entries[id] ??= {});
-      const outline = mergedOutline(own.shape ?? shape, shapeOf(hit));
-      if (!outline) {
-        actions.toast('These parcels do not touch: pick a parcel that shares a side with this one.', true);
-        return;
-      }
-      own.shape = outline;
-      merged++;
-      // The merged lot keeps the selected lot's content unless the content menu says otherwise.
-      if (!own.role && !own.function && currentRole) own.role = currentRole;
-      delete entries[other.nativeId];
-      const requests = [...(native?.sites ?? native?.requests ?? []).filter(site => site.parcel_id === other.nativeId).map(site => site.id)];
-      resetSubdivisionChildren(state.settings, key, 'parcel', { parcels: [other.nativeId], requests });
-      state.selectionOutline.set([outline.outer, ...(outline.holes ?? [])]);
-      actions.touchRecipe();
-      status();
-      state.inspectorForms.forEach(form => form.sync());
-    };
+    button.setAttribute('aria-pressed', String(picking));
+    setText(button, 'Add to selection');
+    if (kind === 'quarter') {
+      button.disabled = true;
+      button.title = translate('Quarters cannot be merged. Merge their blocks or parcels instead.');
+    } else button.title = translate('Then click areas of the same level on the map (or Shift+click them) to merge them.');
     button.onclick = () => {
-      const on = button.getAttribute('aria-pressed') !== 'true';
-      button.setAttribute('aria-pressed', String(on));
-      state.parcelMerge = on ? { key, id, add } : undefined;
-      if (on) status();
+      setPicking(!picking);
+      setText($('#selection-status'), picking ? 'Click areas of the same level on the map to add or remove them.' : 'Regenerate keeps the seed. The dice creates a new random layout and descendants.');
     };
-    // Regenerate applies the merge and ends the picking; map clicks select again.
-    $('#subdivision-apply').addEventListener('click', () => {
-      state.parcelMerge = undefined;
-      button.setAttribute('aria-pressed', 'false');
-    });
     $('#subdivision-actions').append(button);
   }
 
@@ -182,6 +253,10 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
   function inspectSubdivision(kind: 'quarter' | 'block' | 'parcel', p: { x: number; y: number }, settlementKey?: string, selectedId?: string, extend = false): boolean {
     if (!state.world) return false;
     state.parcelMerge = undefined;
+    // A staging picked in another world (any run since) is stale: its indexes and outlines no longer hold.
+    if (selectionWorld !== state.world) selection = undefined;
+    // A plain open (map click, entity sheet, run end, Cancel) ends the picking; staging clicks keep it.
+    if (!extend) picking = false;
     for (const settlement of state.world.settlements ?? []) {
       if (settlementKey && settlement.key !== settlementKey) continue;
       const urban = townUrban(state.world, settlement.key);
@@ -199,18 +274,35 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       if (!item) continue;
       const nativeId = item.id;
       const area: SelectedArea | undefined = nativeId ? { id: nativeId, index: item.index, shape: item.shape, parent: kind === 'parcel' ? urban.parcels[item.index].block : kind === 'block' ? (layout?.blocks[item.index]?.quarter ?? -1) : 0, point: p } : undefined;
-      if (extend && area && selection?.key === settlement.key && selection.kind === kind) {
+      const staging = extend && selection?.key === settlement.key && selection.kind === kind;
+      if (staging && !area) {
+        // An area without an edit id (deleted, or no Rust engine) cannot join: the staging stays as it was.
+        actions.toast('This area cannot be edited locally.', true);
+        setPicking(picking);
+        return true;
+      }
+      if (staging && area) {
         const next = extendSelection(selection, settlement.key, kind, area);
         if (next.items.length > 1) {
           selection = next;
           showSelection(next);
           return true;
         }
-        // Back to one area: its own controls.
+        // Back to one area: its own controls (the picking stays on to add another).
         const [only] = next.items;
-        if (only && only.id !== nativeId) return inspectSubdivision(kind, only.point, settlement.key, only.id);
+        if (only) {
+          const keep = picking;
+          const opened = inspectSubdivision(kind, only.point, settlement.key, only.id);
+          if (keep && opened) {
+            setPicking(true);
+            setText($('#selection-status'), 'Click areas of the same level on the map to add or remove them.');
+          }
+          return opened;
+        }
       }
+      picking = false;
       selection = area ? { key: settlement.key, kind, items: [area] } : undefined;
+      selectionWorld = state.world;
       actions.openInspector(settlement.key, kind);
       state.selectedSubdivision = { key: settlement.key, kind, id: nativeId ?? String(item.index), point: p };
       const rings = [item.shape.outer, ...(item.shape.holes ?? [])];
@@ -220,7 +312,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         title = (name && featureDisplayName(state.world, name.id, state.settings)) || translate(kind === 'quarter' ? 'Quarter' : kind === 'block' ? 'Block' : 'Parcel') + ' ' + (item.index + 1);
       setHTML(
         $('#building-inspector'),
-        `<div class="edit-building"><h3 data-l10n-keep>${esc(title)}</h3><p class="hint" data-i18n="Regenerate this area and its descendants. Display settings stay unchanged.">${translate('Regenerate this area and its descendants. Display settings stay unchanged.')}</p><div id="subdivision-actions" class="v2-edit-actions"><button id="subdivision-apply" class="small selection-rebuild">↻ <span data-i18n="Regenerate area">${translate('Regenerate area')}</span></button><button id="subdivision-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button></div><p id="selection-status" class="hint selection-status" role="status" data-i18n="Regenerate keeps the seed. The dice creates a new random layout and descendants.">${translate('Regenerate keeps the seed. The dice creates a new random layout and descendants.')}</p><div id="subdivision-controls"></div></div>`,
+        `<div class="edit-building" data-subdivision-kind="${kind}" data-subdivision-key="${esc(settlement.key)}" data-selection-count="1"><h3 data-l10n-keep>${esc(title)}</h3><p class="hint" data-i18n="Regenerate this area and its descendants. Display settings stay unchanged.">${translate('Regenerate this area and its descendants. Display settings stay unchanged.')}</p><div id="subdivision-actions" class="v2-edit-actions"><button id="subdivision-apply" class="small selection-rebuild">↻ <span data-i18n="Regenerate area">${translate('Regenerate area')}</span></button><button id="subdivision-reset" class="quiet small selection-reset" data-i18n="Use parent settings">${translate('Use parent settings')}</button></div><p id="selection-status" class="hint selection-status" role="status" data-i18n="Regenerate keeps the seed. The dice creates a new random layout and descendants.">${translate('Regenerate keeps the seed. The dice creates a new random layout and descendants.')}</p><div id="subdivision-controls"></div></div>`,
       );
       if (!nativeId) {
         setText($('#subdivision-controls'), 'Local editing requires the Rust engine.');
@@ -238,6 +330,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         const local = state.settings.urban?.local?.[settlement.key];
         return kind === 'quarter' ? local?.layout?.overrides?.quarters?.[nativeId] : kind === 'block' ? local?.parcels?.overrides?.blocks?.[nativeId] : local?.parcels?.overrides?.parcels?.[nativeId];
       };
+      // Edits are written on a copy; the run commits it, a failed run restores the previous settings.
       const apply = (value: QuarterOverride | BlockOverride | ParcelOverride | undefined) => {
         if (state.busy) {
           actions.toast('Wait for the current generation to finish.', true);
@@ -268,9 +361,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         }
         resetSubdivisionChildren(next, settlement.key, kind, children);
         validateSettings(next);
-        state.settings = next;
-        actions.touchRecipe();
-        void actions.generate('town', settlement.key, 'buildings', undefined, undefined, undefined, false, true);
+        runEdit(settlement.key, next);
       };
       mountSubdivisionActions($('#subdivision-actions'), {
         kind,
@@ -290,11 +381,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
           }
           const next = structuredClone(state.settings);
           rerollSubdivisionBuildings(next, settlement.key, children);
-          try {
-            runLocal(settlement.key, next);
-          } catch (e) {
-            actions.toast(String(e), true);
-          }
+          runEdit(settlement.key, next);
         },
         shape: item.shape,
         map: $('#map'),
@@ -308,6 +395,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       contourButton.onclick = () => {
         const chosen = state.world && editableContours(state.world, kind, state.settings).find(t => t.town === settlement.key && t.id === nativeId);
         if (!chosen) return;
+        setPicking(false);
         state.selectionOutline.set();
         state.contourEditor.edit(chosen);
       };
@@ -329,7 +417,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       };
       const controls = $('#subdivision-controls');
       const allocation = kind === 'parcel' ? native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === nativeId) : undefined;
-      if (kind === 'parcel') mountParcelMerge(settlement.key, nativeId, item.index, item.shape, allocation?.role);
+      mountMergeActions(kind);
       const quarter = layout?.quarters[quarterIndex];
       const defaults: Record<string, unknown> =
         kind === 'quarter'
@@ -369,7 +457,11 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       organizeInspector($('#building-inspector'));
       actions.appendLocalFacts($('#building-inspector'), settlement.key, { kind, index: item.index });
       insertHTML($('#building-inspector'), 'afterbegin', '<button id="back-to-city" class="quiet small">← ' + translate('Back to city') + '</button>');
-      $('#back-to-city').onclick = () => actions.showInspector(settlement.key);
+      $('#back-to-city').onclick = () => {
+        setPicking(false);
+        actions.showInspector(settlement.key);
+      };
+      setPicking(picking);
       $('#building-inspector').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
       return true;
     }

@@ -507,6 +507,51 @@ export function urbanRoadChangedKeys(before: World, next: World): string[] {
   return out;
 }
 
+/** Metres within which a graph piece lies on the street the sheet shows (the drawn path and the graph share samples). */
+const STREET_MATCH = 0.75;
+/** The editable graph piece of town `town`'s drawn street `street` that holds the click, after the graph has split the
+ * street at its crossings and junctions, and a point on that piece clear of every other line: a road-tool pick there
+ * selects that piece alone, never the crossing street. Undefined: the street is not in the editable graph. */
+export function urbanStreetEditTarget(graph: World, town: string, street: Polyline, click: Vec2): { index: number; point: Vec2 } | undefined {
+  if (street.length < 2) return;
+  const roads = graph.roads ?? [],
+    onStreet = (path: Polyline) => path.every(p => nearestOnPolyline(street, p).distance <= STREET_MATCH);
+  let index = -1,
+    distance = Infinity;
+  for (const [i, road] of roads.entries()) {
+    if (road.urban?.key !== town || road.path.length < 2 || !onStreet(road.path)) continue;
+    const near = nearestOnPolyline(road.path, click).distance;
+    if (near < distance) [index, distance] = [i, near];
+  }
+  // A drawn street resampled differently from the graph: the town's piece under the street point nearest the click.
+  if (index < 0) {
+    const anchor = nearestOnPolyline(street, click).point;
+    for (const [i, road] of roads.entries()) {
+      if (road.urban?.key !== town || road.path.length < 2) continue;
+      const near = nearestOnPolyline(road.path, anchor).distance;
+      if (near <= road.width / 2 + STREET_MATCH && near < distance) [index, distance] = [i, near];
+    }
+  }
+  if (index < 0) return;
+  const path = roads[index].path,
+    clearance = (p: Vec2) => roads.reduce((least, road, i) => (i === index || road.path.length < 2 ? least : Math.min(least, nearestOnPolyline(road.path, p).distance)), Infinity);
+  // The click's own spot first, then the middle of each sample span from the nearest: the first one well clear of the
+  // other lines (a junction ties every line meeting there), else the clearest.
+  const hit = nearestOnPolyline(path, click),
+    spans = path
+      .slice(1)
+      .map((b, i) => ({ x: (path[i].x + b.x) / 2, y: (path[i].y + b.y) / 2 }))
+      .sort((a, b) => Math.hypot(a.x - click.x, a.y - click.y) - Math.hypot(b.x - click.x, b.y - click.y));
+  let point = hit.point,
+    best = -1;
+  for (const candidate of [hit.point, ...spans]) {
+    const clear = clearance(candidate);
+    if (clear > 0.5) return { index, point: candidate };
+    if (clear > best) [point, best] = [candidate, clear];
+  }
+  return { index, point };
+}
+
 /** Final batch difference; intermediate drags must never expand the reconstruction scope. */
 export function roadEditChanges(before: World, next: World): RoadChanges {
   const changes = (a: World, b: World): Polyline[] => {

@@ -56,7 +56,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
       .map(entry => {
         const parts = bank[entry.id]?.parts ?? entry.parts ?? { kind: entry.kind, proper: entry.text, cultural: entry.text, opaque: true };
         bank[entry.id] ??= { parts };
-        return { ...entry, parts, text: presentName(parts, presentation), canonicalText: parts.cultural, hidden: undefined, forceVisible: undefined, labelStyle: undefined };
+        return { ...entry, parts, text: presentName(parts, presentation), canonicalText: parts.cultural, hidden: undefined, forceVisible: undefined, labelStyle: undefined, labelAnchor: undefined };
       });
     const names = { ...source.names, bank, presentation, entries: [...entries, ...generateTerrainToponyms(source, presentation, namingPolicy(settings.naming))] };
     const world = { ...source, settlements: source.settlements?.map(place => ({ ...place })), names };

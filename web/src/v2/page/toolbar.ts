@@ -136,12 +136,21 @@ export function mountToolbar(state: PageState, actions: PageActions): void {
     const at = picked.site ?? p,
       owner = picked.building?.settlement;
     const target = $<HTMLSelectElement>('#inspect-target').value;
-    if (target === 'any') {
-      actions.inspectEntity(at, picked.building, picked.metresPerPixel);
+    // An open quarter, block or parcel (from a level, from Anything or from its entity sheet) takes the staging clicks:
+    // Shift+click, or any click while its "Add to selection" is on (touch), adds or removes an area of its level.
+    const open = state.selectedSubdivision,
+      shown = document.querySelector<HTMLElement>('#building-inspector [data-subdivision-kind]'),
+      staging = !!open && !!shown && !shown.closest('[hidden]') && shown.dataset.subdivisionKind === open.kind && (target === 'any' || target === open.kind);
+    if (staging && state.parcelMerge) {
+      state.parcelMerge.add(at);
       return;
     }
-    if (state.parcelMerge && target === 'parcel') {
-      state.parcelMerge.add(at);
+    if (staging && e.shiftKey) {
+      if (!actions.inspectSubdivision(open!.kind, at, open!.key, undefined, true)) actions.toast('Pick an area of the same town and level.', true);
+      return;
+    }
+    if (target === 'any') {
+      actions.inspectEntity(at, picked.building, picked.metresPerPixel);
       return;
     }
     if (target === 'quarter' || target === 'block' || target === 'parcel') {

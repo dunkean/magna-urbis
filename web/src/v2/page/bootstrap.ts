@@ -143,6 +143,16 @@ function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, stat
       return layout && blockAddress(layout, saved);
     },
     isBusy: () => state.busy,
+    editSelection: () => {
+      const area = state.selectedSubdivision;
+      if (area) return { town: area.key, kind: area.kind, id: area.id, point: { ...area.point } };
+      const house = state.selectedBuilding;
+      if (house) {
+        const building = house.building as typeof house.building & { nativeRequestId?: string; nativeId?: string };
+        return { town: house.settlement, kind: 'house', id: building.nativeRequestId ?? building.nativeId ?? String(house.index) };
+      }
+      return state.selectedTown ? { town: state.selectedTown, kind: 'settlement' } : undefined;
+    },
     load: actions.loadProject,
     run: async places => {
       if (places === 'main') await actions.generateMainOnly();

@@ -34,6 +34,7 @@ import { ensureDesktopNeuralServer } from './desktopNeural';
 import { prepareBrowserNeuralDownload } from './neuralDownload';
 import { browserRuntimeSettings, engineIdentityOf, runtimeForRun, RuntimeFallbackState, type ServiceCapabilities } from './runtimeChoices';
 import { markNativeUnavailable } from '../../../rust/bridge/nativeAvailability';
+import type { LocalEditRunTrace } from './localEditTrace';
 
 /** Delay of the miniature after a new live frame (its first frame must not wait for it). */
 const MINI_DELAY_MS = 350;
@@ -72,7 +73,7 @@ export class StudioClient {
   private engine = studioEngineWorker();
   private id = 0;
   /** `local`: a local edit of town `key` made from `base` (`internLocalEdit` keeps the unchanged objects of `base`). */
-  private pending: { id: number; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string } } | null = null;
+  private pending: { id: number; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string }; trace?: LocalEditRunTrace } | null = null;
   private neuralDownload?: AbortController;
   /** Lazy resource payload requests (worker message `resources`), and the payload of the last terrain. */
   private resourceRequests = new Map<number, { resolve: (payload: ResourcePayload | undefined) => void; reject: (error: Error) => void }>();
@@ -126,12 +127,22 @@ export class StudioClient {
   private interned(pending: NonNullable<StudioClient['pending']>, message: Extract<V2WorkerResponse, { type: 'result' | 'local-result' }>): World {
     if (message.type === 'local-result') {
       if (pending.local?.key !== message.delta.key) throw new Error('Local edit result does not match its requested town.');
-      return internLocalEdit(pending.local.base, message.delta);
+      pending.trace?.phase('internStart');
+      try {
+        return internLocalEdit(pending.local.base, message.delta);
+      } finally {
+        pending.trace?.phase('internEnd');
+      }
     }
     return internGenerationProducts(this.world, unpackWorldPartitions(unpackWorldLanduse(message.world)));
   }
   private attachEngine(): void {
     this.engine.onmessage = ({ data: m }) => {
+      const pending = this.pending;
+      if (pending && m.id === pending.id && (m.type === 'local-result' || m.type === 'error') && m.trace) {
+        pending.trace?.phase('workerReceived');
+        pending.trace?.worker(m.trace);
+      }
       if (m.type === 'capture') {
         this.capturedRequests = m.requests;
         return;
@@ -227,6 +238,7 @@ export class StudioClient {
     keepUrbanLanes = false,
     roadEdit?: 'access' | 'rebuild',
     localEdit = false,
+    trace?: LocalEditRunTrace,
   ): Promise<World> {
     if (this.pending) return Promise.reject(new Error('Un calcul est déjà en cours.'));
     // The display's code and GPU preparation do not depend on the result: load them while the engine computes.
@@ -240,7 +252,7 @@ export class StudioClient {
     }
     const id = ++this.id;
     return new Promise((resolve, reject) => {
-      this.pending = { id, resolve, reject, progress, ...(localEdit && world && key ? { local: { base: world, key } } : {}) };
+      this.pending = { id, resolve, reject, progress, ...(localEdit && world && key ? { local: { base: world, key } } : {}), ...(trace ? { trace } : {}) };
       this.runtimePreference = { ...settings, runtime: settings.runtime && { ...settings.runtime }, urban: settings.urban && { ...settings.urban } };
       const dispatch = async () => {
         if (this.runtimeCapabilities && !this.runtimeCapabilities().checked) await this.capabilitiesReady?.();
@@ -265,8 +277,13 @@ export class StudioClient {
         // Cancellation may have replaced the worker while native weights were loading.
         if (this.pending?.id !== id) return;
         // A resent world carries its town partitions packed (copies: the page keeps its objects).
+        trace?.phase('inputPacking');
         const sent = packedWorldInput(action, world, this.retained);
-        this.engine.postMessage({ id, action, settings, ...sent.input, key, keys, townStage, terrainStage, cityOutput, keepUrbanLanes, roadEdit, localEdit, assetBase: document.baseURI, ...(this.captureRequests ? { captureRequests: true } : {}) }, sent.transfer);
+        trace?.phase('workerSent');
+        this.engine.postMessage(
+          { id, action, settings, ...sent.input, key, keys, townStage, terrainStage, cityOutput, keepUrbanLanes, roadEdit, localEdit, assetBase: document.baseURI, ...(this.captureRequests ? { captureRequests: true } : {}), ...(trace ? { traceLocalEdit: true } : {}) },
+          sent.transfer,
+        );
       };
       void dispatch().catch(error => {
         if (this.pending?.id === id) {

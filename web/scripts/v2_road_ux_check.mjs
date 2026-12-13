@@ -1,5 +1,6 @@
 // node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_road_ux_check.mjs
-import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
+import { capturePage, captureProfile, launchV2Chrome, openV2, settleV2 } from './v2_browser_driver.mjs';
+import { editFailure, editScreenshot, openEditingCategory } from './v2_editing_qa_helpers.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { parseProject, serializeProject } from '../src/v2/project.ts';
@@ -25,7 +26,7 @@ project.world.landuse.ways = [
 ];
 project.settings.region.autoBuildPopulation = 0;
 await writeFile(`${out}/rural-ux.json`, serializeProject(project.settings, project.world));
-const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
+const browser = await launchV2Chrome({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true });
 const page = await capturePage(browser),
   errors = [],
   nativeDialogs = [];
@@ -45,13 +46,16 @@ const reveal = selector =>
   });
 const ready = () => page.waitForFunction(() => document.querySelector('.v2-network-banner:not([hidden])')?.getAttribute('aria-busy') === 'false', null, { timeout: 90000 });
 try {
-  await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:4174'}/v2.html?empty&test=1&lang=en`);
+  await openV2(page, process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174');
+  await page.evaluate(() => window.__v2Test.editTrace.enable());
   await reveal('#import-open');
   await page.locator('#import-open').click();
   await page.locator('#project-file').setInputFiles(`${out}/rural-ux.json`);
   await page.locator('#import-dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false');
+  await settleV2(page);
   await page.locator('#family-tab-map').click();
+  await openEditingCategory(page, 'paths');
   await page.locator('[data-network-quick=roads]').click();
   const box = await page.locator('#map').boundingBox(),
     view = await page.evaluate(() => window.__v2Test.getView());
@@ -101,7 +105,7 @@ try {
   await click(4000, 3200);
   await ready();
   assert.equal(await handles().count(), fieldCount + 1);
-  await page.screenshot({ path: `${out}/rural-ux.png` });
+  await editScreenshot(page, `${out}/rural-ux.png`);
   // Regional deletion uses an in-app dialog, including cancellation and Escape, without stopping the editor.
   const quality = page.getByRole('button', { name: 'Full quality', exact: true });
   if (await quality.count()) await quality.click();
@@ -139,11 +143,14 @@ try {
   assert(saved.world.landuse.farmsteads.every(f => f.drive.length === 0));
   assert.deepEqual(nativeDialogs, []);
   assert.deepEqual(errors, []);
-  await writeFile(`${out}/ux-report.json`, JSON.stringify({ ruralPicking: true, clickSelectsRoad: true, plusClick: true, plusDrag: true, explicitAdd: true, undo: true, styledEntryAndResetDialogs: true, save: true, errors, nativeDialogs }, null, 2));
+  await writeFile(
+    `${out}/ux-report.json`,
+    JSON.stringify({ ruralPicking: true, clickSelectsRoad: true, plusClick: true, plusDrag: true, explicitAdd: true, undo: true, styledEntryAndResetDialogs: true, save: true, browser: captureProfile(browser), errors, nativeDialogs }, null, 2),
+  );
   console.log('Road UX check passed.');
 } catch (error) {
-  await page.screenshot({ path: `${out}/ux-failure.png` }).catch(() => {});
-  console.error({ errors, nativeDialogs });
+  console.error({ errors, nativeDialogs, editor: await editFailure(page).catch(() => null) });
+  await editScreenshot(page, `${out}/ux-failure.png`, 5000).catch(() => {});
   throw error;
 } finally {
   await browser.close();

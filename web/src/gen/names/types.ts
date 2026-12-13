@@ -88,6 +88,8 @@ export interface NameEntry {
   rank: number;
   /** World anchor: point features, area label center, or the middle of a linear feature. */
   anchor: Vec2;
+  /** Author-chosen placement for the label alone, leaving the feature's original geometry available. */
+  labelAnchor?: Vec2;
   /** Linear features (rivers, streets, roads): the text runs along this polyline. */
   path?: Polyline;
   /** Area features: approximate free width (m) around the anchor. */

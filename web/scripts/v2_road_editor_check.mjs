@@ -1,5 +1,6 @@
 // Run with: node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_road_editor_check.mjs
-import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
+import { capturePage, captureProfile, launchV2Chrome, openV2, settleV2 } from './v2_browser_driver.mjs';
+import { editFailure, editScreenshot, openEditingCategory } from './v2_editing_qa_helpers.mjs';
 import { preview as previewV2 } from 'vite';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -118,7 +119,7 @@ for (let y = 0; y < n; y++)
 const mountainSettings = structuredClone(settings);
 mountainSettings.region.roads.wobble = 1.2;
 await writeFile(`${out}/mountain-barrier.json`, serializeProject(mountainSettings, mountainWorld));
-const browser = await launchV2Chrome({ gpu: false, viewport: { width: 1500, height: 1000 }, acceptDownloads: true, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0' });
+const browser = await launchV2Chrome({ viewport: { width: 1500, height: 1000 }, acceptDownloads: true, userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0' });
 const page = await capturePage(browser);
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
@@ -148,9 +149,10 @@ async function save(name) {
   return JSON.parse(text);
 }
 try {
-  if (process.env.MAGNA_V2_BUILT === '1') built = await previewV2({ configFile: 'vite.v2.config.ts', preview: { host: '127.0.0.1', port: 0, strictPort: false } });
+  if (!process.env.MAGNA_V2_URL && process.env.MAGNA_V2_BUILT === '1') built = await previewV2({ configFile: 'vite.v2.config.ts', preview: { host: '127.0.0.1', port: 0, strictPort: false } });
   const base = built ? `http://127.0.0.1:${built.httpServer.address().port}` : (process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174');
-  await page.goto(`${base}/v2.html?empty&test=1&lang=en&threads=${encodeURIComponent(process.env.MAGNA_ROAD_THREADS ?? 'auto')}`);
+  await openV2(page, base, { threads: process.env.MAGNA_ROAD_THREADS ?? 'auto' });
+  await page.evaluate(() => window.__v2Test.editTrace.enable());
   await page.locator('#browserAdvice').waitFor();
   assert.match(await page.locator('#browserAdvice').innerText(), /For the best performance/);
   await page.locator('#language-select').selectOption('fr');
@@ -164,7 +166,9 @@ try {
   await page.locator('#project-file').setInputFiles(`${out}/fixture.json`);
   await page.locator('#import-dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false');
+  await settleV2(page);
   await page.locator('#family-tab-map').click();
+  await openEditingCategory(page, 'paths');
   const map = await page.locator('#map').boundingBox(),
     view = await page.evaluate(() => window.__v2Test.getView()),
     scale = view.scale;
@@ -220,7 +224,7 @@ try {
   await handle(0, 1).click();
   await action('cut-control').click();
   await ready();
-  await page.screenshot({ path: `${out}/cut.png` });
+  await editScreenshot(page, `${out}/cut.png`);
   const cut = await save('cut');
   assert.equal(cut.world.roads.length, 5);
   assert(Math.hypot(cut.world.roads[0].path.at(-1).x - cut.world.roads[4].path[0].x, cut.world.roads[0].path.at(-1).y - cut.world.roads[4].path[0].y) > 1);
@@ -252,7 +256,7 @@ try {
   assert(Math.abs(entry.point.x - 3400) < 30);
   assert.equal(entry.connected, true);
   // A click outside the map creates an exact border entry and finishes the route.
-  console.log('Testing waypoint creation, Escape and save/reopen');
+  console.log('Testing waypoint creation, explicit finish and save/reopen');
   await page.locator('[data-network-quick=draw]').click();
   await click(1800, 4900);
   await click(4300, 4900);
@@ -264,12 +268,12 @@ try {
   assert.equal(outside.world.roads[4].path.at(-1).x, size);
   assert.equal(outside.settings.region.roads.exits.local, 1);
   assert.equal(outside.world.debug.v2RustRegion.roads.exits.length, 2);
-  // Escape finishes a multi-waypoint draft; saved controls survive reopening and zoom.
+  // The visible Finish road command keeps the waypoints through reopening and zoom.
   await page.locator('[data-network-quick=draw]').click();
   await click(1300, 5600);
   await click(2100, 5600);
   await click(3300, 5700);
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Finish road', exact: true }).click();
   await ready();
   const final = await save('final');
   assert.equal(final.world.roads.length, 6);
@@ -280,7 +284,7 @@ try {
         road.controlIndices.map(i => road.path[i]),
         road.controls,
       );
-  await page.screenshot({ path: `${out}/editor.png` });
+  await editScreenshot(page, `${out}/editor.png`);
   await reveal('#import-open');
   await page.locator('#import-open').click();
   await page.locator('#project-file').setInputFiles(`${out}/final.json`);
@@ -299,16 +303,17 @@ try {
   await page.locator('#import-dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false');
   await page.locator('#family-tab-map').click();
+  await openEditingCategory(page, 'paths');
   await page.evaluate(v => window.__v2Test.setView(v), view);
   await page.locator('[data-network-quick=draw]').click();
   await click(1000, 1300);
   await click(5400, 1300);
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Finish road', exact: true }).click();
   await ready();
   const detour = await page.evaluate(() => window.__v2Test.world().roads[0]?.path);
   assert(detour?.length > 2);
   assert(Math.max(...detour.map(q => q.y)) > 1700, 'the engine routes around the sea barrier through its dry gap');
-  await page.screenshot({ path: `${out}/water-detour.png` });
+  await editScreenshot(page, `${out}/water-detour.png`);
   // The same UI must avoid an impassable grade, both when creating and when editing an existing route.
   await reveal('#import-open');
   await page.locator('#import-open').click();
@@ -316,13 +321,14 @@ try {
   await page.locator('#import-dialog').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false');
   await page.locator('#family-tab-map').click();
+  await openEditingCategory(page, 'paths');
   await page.evaluate(v => window.__v2Test.setView(v), view);
   await page.locator('[data-network-quick=draw]').click();
   await click(1000, 1300);
   await click(5400, 1300);
   await reveal('[data-road-reroll]');
   await page.locator('[data-road-reroll]').click();
-  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Finish road', exact: true }).click();
   await ready();
   const mountain = await page.evaluate(() => window.__v2Test.world().roads[0]);
   assert.equal(mountain.routingVariant, 1);
@@ -343,16 +349,20 @@ try {
   assert.deepEqual(alternative.controls, editedMountain.controls);
   assert(alternative.routingVariant > editedMountain.routingVariant, 'the die installs a different feasible variant on this terrain');
   assert.notDeepEqual(alternative.path, editedMountain.path);
-  await page.screenshot({ path: `${out}/mountain-edited.png` });
+  await editScreenshot(page, `${out}/mountain-edited.png`);
   assert.deepEqual(errors, []);
   await writeFile(
     `${out}/report.json`,
-    JSON.stringify({ selection: true, rerouting: true, undoRedo: true, cut: true, regionalEntries: true, creation: true, saveReopen: true, localization: true, realWaterDetour: true, realSlopeDetourOnCreationAndEdit: true, routeDice: true, errors }, null, 2),
+    JSON.stringify(
+      { selection: true, rerouting: true, undoRedo: true, cut: true, regionalEntries: true, creation: true, saveReopen: true, localization: true, realWaterDetour: true, realSlopeDetourOnCreationAndEdit: true, routeDice: true, browser: captureProfile(browser), errors },
+      null,
+      2,
+    ),
   );
   console.log('Road editor browser check passed: selection, routing, cutting, entries, history, save/reopen, localization.');
 } catch (error) {
-  await page.screenshot({ path: `${out}/failure.png` }).catch(() => {});
-  console.error('Browser errors:', errors);
+  console.error({ errors, editor: await editFailure(page).catch(() => null) });
+  await editScreenshot(page, `${out}/failure.png`, 5000).catch(() => {});
   throw error;
 } finally {
   await browser.close();

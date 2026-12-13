@@ -30,7 +30,7 @@ describe('V2 authored label persistence and rendering', () => {
     const field = labelCandidates(world).find(candidate => candidate.kind === 'field')!;
     expect(field.text).toBe('');
     renameToponym(settings, field, 'Eastcroft');
-    toggleToponymVisibility(settings, field);
+    toggleToponymVisibility(settings, field, true);
 
     const restored = parseProject(serializeProject(settings)).settings;
     applyLabelEdits(world, restored.naming?.labels);

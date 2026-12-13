@@ -11,6 +11,7 @@ import { HEAVY_RESULT_BYTES, packWorldPartitions, unpackWorldPartitions } from '
 import { retryNativeStage, runtimeForRun, usesNativeRuntime } from './runtimeChoices';
 import type { V2Settings } from './contracts';
 import { beginRequestCapture, endRequestCapture } from './requestCapture';
+import type { LocalEditWorkerTrace } from './localEditTrace';
 
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 // Serialize actions; the procedural cores retain per-thread scratch buffers.
@@ -18,6 +19,7 @@ let queue = Promise.resolve();
 const retained = new WorkerWorld();
 // Results are named after generation, so the town stage can skip its own names pass.
 namesRenamedAfterActions();
+const traceTime = (): number => performance.timeOrigin + performance.now();
 scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2RetainedNamesRequest | { type: 'release' | 'release-urban-lanes' }>) => {
   if ('type' in request && request.type === 'retained-names') {
     queue = queue.then(() => retained.updateNames(request.id, request.names));
@@ -54,7 +56,9 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
     });
     return;
   }
+  const trace: LocalEditWorkerTrace | undefined = request.traceLocalEdit ? { received: traceTime(), retainedInput: request.retainedWorldId !== undefined } : undefined;
   queue = queue.then(async () => {
+    if (trace) trace.started = traceTime();
     const { id, action } = request;
     let settings = request.settings;
     beginRequestCapture(!!request.captureRequests);
@@ -91,9 +95,14 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
       else if (action === 'towns' || action === 'all') world = await stage(effective => generateTowns(world!, effective, progress, action === 'towns' ? request.keys : undefined, action === 'towns' ? request.townStage : undefined, !!request.keepUrbanLanes));
       if (action === 'town') {
         if (!request.key) throw new Error('Choose a settlement.');
-        world = await stage(effective =>
-          request.localEdit ? updateLocalTown(world!, effective, request.key!, progress) : request.townStage ? generateTownStage(world!, effective, request.key!, request.townStage, progress) : generateTown(world!, effective, request.key!, progress),
-        );
+        if (trace) trace.computing = traceTime();
+        try {
+          world = await stage(effective =>
+            request.localEdit ? updateLocalTown(world!, effective, request.key!, progress) : request.townStage ? generateTownStage(world!, effective, request.key!, request.townStage, progress) : generateTown(world!, effective, request.key!, progress),
+          );
+        } finally {
+          if (trace) trace.computed = traceTime();
+        }
       }
       if (!['terrain', 'region', 'roads', 'towns', 'town', 'settlements', 'all'].includes(action)) throw new Error('Unknown action.');
       world = local ? renameLocalTown(local.base, world, settings, local.key) : renameMap(world, settings);
@@ -109,13 +118,21 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
       retained.retain(id, world);
       sendCaptured();
       if (local) {
+        if (trace) trace.packing = traceTime();
         const { delta, transfer } = packLocalEdit(local.base, world, local.key);
-        const heavy = transfer.reduce((sum, buffer) => sum + buffer.byteLength, 0) > HEAVY_RESULT_BYTES;
+        const transferBytes = transfer.reduce((sum, buffer) => sum + buffer.byteLength, 0);
+        const heavy = transferBytes > HEAVY_RESULT_BYTES;
+        if (trace) {
+          trace.packed = traceTime();
+          trace.transferBytes = transferBytes;
+        }
         if (heavy) {
           retained.clear();
           await (await import('./rustUrban')).releaseUrbanLanes();
         }
-        scope.postMessage({ id, type: 'local-result', delta, wasm: wasmThreadsInfo(), ...(heavy ? { heavy } : {}) } satisfies V2WorkerResponse, transfer);
+        const wasm = wasmThreadsInfo();
+        if (trace) trace.sent = traceTime();
+        scope.postMessage({ id, type: 'local-result', delta, wasm, ...(heavy ? { heavy } : {}), ...(trace ? { trace } : {}) } satisfies V2WorkerResponse, transfer);
         return;
       }
       // The WASM mode this worker actually runs (window.magnaWasmThreads on the page).
@@ -132,7 +149,9 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
     } catch (error) {
       sendCaptured();
       await (await import('./rustUrban')).releaseUrbanLanes();
-      send({ id, type: 'error', error: error instanceof Error ? error.message : String(error), wasm: wasmThreadsInfo() });
+      const wasm = wasmThreadsInfo();
+      if (trace) trace.sent = traceTime();
+      send({ id, type: 'error', error: error instanceof Error ? error.message : String(error), wasm, ...(trace ? { trace } : {}) });
     }
   });
 };

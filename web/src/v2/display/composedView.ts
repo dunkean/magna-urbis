@@ -116,6 +116,7 @@ export class ComposedView {
   private tiltTimer?: ReturnType<typeof setTimeout>;
   /** What the names of the tilted view were last placed for (`revision`: MapState.paintRevision; -1: not placed). */
   private readonly tiltedNames = { cx: 0, cy: 0, scale: 0, side: 0, revision: -1 };
+  private frameNames: readonly string[] = [];
 
   private readonly cityEnv: LiveCityEnv;
   /** The town layer last handed to the compositor, which the next town map may adopt. */
@@ -371,7 +372,12 @@ export class ComposedView {
     }
     if (!owners.text) {
       owners.text = true;
-      live.setLayer('text', createLiveTextLayer(gl, { placement: () => cartography.renderer?.liveText(), terrain: () => this.relief(), invalidate: map.compose }));
+      live.setLayer('text', createLiveTextLayer(gl, {
+        placement: () => cartography.renderer?.liveText(),
+        terrain: () => this.relief(),
+        invalidate: map.compose,
+        reportDrawn: ids => { this.frameNames = ids; },
+      }));
     }
     // One pair of volume layers for the page: they read the town and the trees of whichever map is on display.
     if (!map.planarTown && !owners.volumes) {
@@ -568,7 +574,6 @@ export class ComposedView {
     // Names the text layer does not show are not placed.
     if (tiltedNamesOpacity(isFreeEye(view) ? 1 : riseAt(clampPitch(view.pitch))) <= 0) {
       this.tiltedNames.revision = -1;
-      reportDrawnLabels([]);
       return;
     }
     const renderer = this.parts.cartography.renderer,
@@ -582,7 +587,6 @@ export class ComposedView {
     placed.side = side;
     placed.revision = revision;
     renderer.placeText({ cx: view.cx, cy: view.cy, scale: view.scale }, side, side);
-    reportDrawnLabels(renderer.lastPlaced().map(p => p.label.id));
   }
 
   /** Draw the layers of the current view. */
@@ -597,9 +601,13 @@ export class ComposedView {
     live.setLayerShown('text', true);
     live.setLayerShown('city', map.exportLayers.city !== false || map.exportLayers.streets !== false);
     live.setLayerShown('buildings', map.exportLayers.city !== false);
+    this.frameNames = [];
     const drawn = live.draw(view, w, h, ratio, moving);
     // A presented frame ends a series of refusals: a later loss gets every retry again.
-    if (drawn) this.refusals = 0;
+    if (drawn) {
+      this.refusals = 0;
+      reportDrawnLabels(this.frameNames);
+    }
     if (traceStyle) this.paintedGroundWoods = ground.ownsPaperWoods();
     // The rivers are in this frame: the vector water raster, or the GPU ground's own once the tiles of the view are baked
     // A coarse tier or a tile of the previous map may omit them.
@@ -649,10 +657,7 @@ export class ComposedView {
     const renderer = this.parts.cartography.renderer;
     this.motion.restDone();
     this.paintedRevision = this.map.paintRevision;
-    if (renderer) {
-      renderer.placeText(view, w, h);
-      reportDrawnLabels(renderer.lastPlaced().map(p => p.label.id));
-    }
+    renderer?.placeText(view, w, h);
     this.composeFrame(live, view, w, h, dpr, false, now, true);
     this.awaited = (['water', 'overlay', 'city', 'text'] as const).some(layer => live.layerPending(layer));
     this.rest = this.awaited ? 'awaiting' : 'live';

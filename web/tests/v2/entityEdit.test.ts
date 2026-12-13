@@ -87,4 +87,38 @@ describe('Entity sheet Edit', () => {
     // No editor, no Edit button.
     expect(entityEditor('lake')).toBeUndefined();
   });
+
+  it('opens the road tool on the exact graph piece of a picked town street', () => {
+    vi.stubGlobal('document', { querySelector: () => null });
+    const p = (x: number, y: number) => ({ x, y });
+    const street = [p(0, 50), p(50, 50), p(100, 50), p(150, 50), p(200, 50)];
+    const owned = (id: string, part: string) => ({ key: 'main', layout: 'main', id, part, original: null, role: 'street', rank: 2, access: false });
+    // The displayed street, already split by the editable graph at the crossing street (road 0).
+    const world = {
+      mapSize: 300,
+      settlements: [],
+      urban: { streets: [{ path: street, width: 4 }] },
+      roads: [
+        { kind: 'minor', width: 4, path: [p(100, 0), p(100, 50), p(100, 100)], urban: owned('cross', '00000') },
+        { kind: 'minor', width: 4, path: street.slice(0, 3), urban: owned('long', '00001:00000') },
+        { kind: 'minor', width: 4, path: street.slice(2), urban: owned('long', '00001:00001') },
+      ],
+      debug: {},
+    } as unknown as World;
+    const view: View = { cx: 0, cy: 0, scale: 2, pitch: 0, yaw: 0 };
+    const roads = vi.fn(() => true),
+      toast = vi.fn();
+    const state = { world, chain: { family: () => 'map', selectFamily: vi.fn() }, client: { viewer: { getView: () => view, setView: vi.fn() } }, roadEditor: { start: roads } } as unknown as PageState;
+    const editors = entityEditors(state, { toast } as unknown as PageActions);
+    expect(entityEditor('street')).toBe('street');
+    // A click on the junction selects the street's own piece, at a point the crossing street does not tie.
+    expect(editors.street({ kind: 'street', town: 'main', index: 0, rings: [], point: p(100, 50) })).toBe(true);
+    expect(roads).toHaveBeenLastCalledWith('roads', p(75, 50), { graphIndex: 1 });
+    expect(editors.street({ kind: 'street', town: 'main', index: 0, rings: [], point: p(160, 51) })).toBe(true);
+    expect(roads).toHaveBeenLastCalledWith('roads', p(160, 50), { graphIndex: 2 });
+    // A street missing from the graph says so instead of editing a neighbour.
+    expect(editors.street({ kind: 'street', town: 'main', index: 4, rings: [], point: p(160, 51) })).toBe(false);
+    expect(toast).toHaveBeenCalledOnce();
+    expect(roads).toHaveBeenCalledTimes(2);
+  });
 });
