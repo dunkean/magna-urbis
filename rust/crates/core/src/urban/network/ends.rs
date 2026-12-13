@@ -411,11 +411,13 @@ pub(in crate::urban) fn stop_regional_ends(layout: &mut crate::urban::Layout, ro
 /// is carried onto that axis, which takes the junction as a vertex. Run before
 /// the blocks are cut, so they follow. Regional roads, crossings and access
 /// ways keep their ends; one join per street. Returns how many ends joined.
-pub(in crate::urban) fn weld_ends(streets: &mut Vec<Street>, surface: Surface<'_>) -> usize {
+pub(in crate::urban) fn weld_ends(streets: &mut Vec<Street>, surface: Surface<'_>,
+    enclosures: &[crate::urban::Enclosure], grade: f64, extend: bool) -> usize {
+    let barriers = super::curtains::Curtains::new(enclosures);
     let mut total = node_ends(streets);
     // A street moves or hosts once per round; a few rounds join the rest.
     for _ in 0..4 {
-        let joined = weld_round(streets, surface);
+        let joined = weld_round(streets, surface, &barriers, grade, extend);
         total += joined;
         if joined == 0 {
             break;
@@ -469,7 +471,8 @@ fn node_ends(streets: &mut [Street]) -> usize {
     }
     cuts.len()
 }
-fn weld_round(streets: &mut [Street], surface: Surface<'_>) -> usize {
+fn weld_round(streets: &mut [Street], surface: Surface<'_>, walls: &super::curtains::Curtains,
+    grade: f64, extend: bool) -> usize {
     use crate::urban::geometry as g;
     let graph = Graph::new(streets);
     let crossing = |s: &Street| private(s) || s.path.len() < 2
@@ -506,7 +509,10 @@ fn weld_round(streets: &mut [Street], surface: Surface<'_>) -> usize {
             if graph.degree(p) != 1 {
                 continue;
             }
-            let reach = 0.5 * own + 1.0;
+            // A short missing piece of a continuous public street is eligible
+            // before lots are cut. A camp, private way or stairs retain their form.
+            let continuation = extend && matches!(s.role.as_str(), "street"|"ring"|"radial"|"lane");
+            let reach = (0.5 * own + 1.0).max(if continuation { 12.0 } else { 0.0 });
             let best = host_grid.query(p.x - reach, p.y - reach, p.x + reach, p.y + reach).into_iter()
                 .map(|n| hosts[n])
                 .filter(|&(j, _)| j != i && !used.contains(&j))
@@ -515,7 +521,18 @@ fn weld_round(streets: &mut [Street], surface: Surface<'_>) -> usize {
                     let (a, b) = (h.path[k], h.path[k + 1]);
                     let (d, t, q) = g::distance(p, a, b);
                     let half = 0.5 * (width(h, k) + (width(h, k + 1) - width(h, k)) * t);
-                    (d <= half + 0.5 * own + 1.0).then_some((d, half, j, k, q))
+                    if d > half + 0.5 * own + 1.0 {
+                        if !continuation || d > 12. || h.role == "wall-lane" { return None; }
+                        let dot = (p.x-inner.x)*(q.x-p.x)+(p.y-inner.y)*(q.y-p.y);
+                        if dot < 0.97 * distance(inner,p).max(EPS) * d { return None; }
+                        // Either a receiving T, or two facing ends. A parallel
+                        // street beside the tip is not a continuation.
+                        let tangent = ((b.x-a.x)*(q.x-p.x)+(b.y-a.y)*(q.y-p.y))
+                            / (distance(a,b).max(EPS) * d);
+                        if tangent.abs() > 0.6 && !(k == 0 && t <= EPS && tangent > 0.97
+                            || k+2 == h.path.len() && t >= 1.-EPS && tangent < -0.97) { return None; }
+                    }
+                    Some((d, half, j, k, q))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             let Some((d, half, j, k, q)) = best else { continue };
@@ -541,6 +558,9 @@ fn weld_round(streets: &mut [Street], surface: Surface<'_>) -> usize {
             if (!carried && (u.0 * v.0 + u.1 * v.1) / (lu * d) < -0.2) || different_level(surface, p, q) {
                 continue;
             }
+            let start = if carried { inner } else { p };
+            if !walls.segment_clear(start,q,own*0.5)
+                || !crate::urban::routing::segment_clear(surface,start,q,grade) { continue; }
             joins.push((i, last, j, k, q, carried));
             used.insert(i);
             used.insert(j);

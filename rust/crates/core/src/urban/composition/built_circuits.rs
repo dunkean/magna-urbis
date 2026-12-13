@@ -131,6 +131,7 @@ fn revise(layout: &mut super::super::Layout, population: u32, surface: Surface<'
     fit_enclosures(layout, population, surface, built_lots);
     if let Some(built) = built_lots {
         close_built_bays(layout, surface, built);
+        fortification::include_frontages(layout, surface, built, refused);
     }
     let apart = refused.map(|_| layout.enclosures.clone());
     super::curtains::join_side_by_side(layout, surface);

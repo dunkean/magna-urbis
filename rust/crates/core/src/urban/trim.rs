@@ -16,6 +16,9 @@ use crate::urban::warnings;
 use super::{Layout, LayoutConfig, Point, Shape, Street, Surface, access, geometry as g, programme};
 use std::collections::{HashMap, HashSet};
 
+#[path = "trim_detours.rs"]
+mod detours;
+
 /// Metres of frontage streets, for the `URBAN_PROFILE` pass lines.
 fn frontage_length(layout: &Layout) -> f64 {
     layout.streets.iter().filter(|s| frontage_road(&s.role)).flat_map(|s| s.path.windows(2)).map(|w| (w[1].x-w[0].x).hypot(w[1].y-w[0].y)).sum()
@@ -255,11 +258,8 @@ fn prune(layout: &mut Layout, open: &[bool], lots: &[Shape]) { prune_with(layout
 
 /// `prune` again on its own result, with the same lots, until the streets stop
 /// changing: streets only, no cadastre. One prune is not its own fixed point.
-/// Outside size-scaled villages a street end joins another street within that
-/// street's half width (+1.5 m), and the prune narrows the streets it turns
-/// into field paths to 2 m (`network::downgrade_path`): an end resting on
-/// such a path is a dead end for the next prune. Its cut streets also have
-/// new ends, joined afresh to the nearest live segment.
+/// Revisiting a split or downgraded street must not invent a junction
+/// merely because its neighbour became wider.
 fn prune_settled(layout: &mut Layout, open: &[bool], lots: &[Shape]) {
     // Every round only removes, splits or narrows streets, so it settles in a
     // few rounds; the bound guards the loop.
@@ -357,12 +357,10 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
         s.widths = widths;
     }
     // Segment graph; coincident vertices are one node.
-    let mut nodes: HashMap<(i64, i64), usize> = HashMap::new();
+    let mut nodes = HashMap::new();
     let mut pos: Vec<Point> = vec![];
-    let mut node = |p: Point| {
-        // Preserve even a short piece between the new lane and track ends.
-        // A loop on a rounded node leaves a gap for the exact graph in polish_ends.
-        let key = if small { super::network::key(p) } else { ((p.x * 2.0).round() as i64, (p.y * 2.0).round() as i64) };
+    let mut node = |p: Point, deck: bool| {
+        let key = (super::network::key(p), deck);
         *nodes.entry(key).or_insert_with(|| {
             pos.push(p);
             pos.len() - 1
@@ -414,6 +412,7 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
             }
         }).collect()
     });
+    let backbone = layout.structure.as_ref().and_then(|s| s.backbone.as_deref());
     for (si, s) in layout.streets.iter().enumerate() {
         first_seg.push(segs.len());
         // Strict: field paths, gate streets and processional ways must earn their place too.
@@ -424,10 +423,13 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
         for i in 1..s.path.len() {
             let (p, q) = (s.path[i - 1], s.path[i]);
             let (serves, lined) = lined_pieces[si][i - 1];
-            segs.push(Seg { street: si, a: node(p), b: node(q), prunable: can, serves, lined, alive: true, exit });
+            let transit = can && !lined && !interior(&s.role) && backbone.is_some_and(|net| net.carries(p,q));
+            let deck = s.role == "bridge";
+            segs.push(Seg { street: si, a: node(p, deck && i > 1), b: node(q, deck && i+1 < s.path.len()),
+                prunable: can, serves: serves || transit, lined: lined || transit, alive: true, exit });
         }
         if s.path.len() >= 2 {
-            ends.push((si, node(s.path[0]), node(s.path[s.path.len() - 1])));
+            ends.push((si, node(s.path[0],false), node(s.path[s.path.len() - 1],false)));
         }
     }
     first_seg.push(segs.len());
@@ -457,13 +459,11 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
                         if sg.street == si || sg.a == e || sg.b == e {
                             continue;
                         }
-                        let w = layout.streets[sg.street].widths.first().copied().unwrap_or(4.0);
+                        // An actual T on an unsplit host is a contact. Neither
+                        // overlapping ribbons nor a bridge interior create one.
+                        if layout.streets[sg.street].role == "bridge" { continue; }
                         let d = g::distance(p, pos[sg.a], pos[sg.b]).0;
-                        // Village mouths already reach the axis (reattach_ends).
-                        // Only an actual T can stand in for a shared vertex.
-                        // A nearby ribbon would give the loop search a false detour.
-                        let join = if small { super::network::EPS } else { w * 0.5 + 1.5 };
-                        if d <= join && best.is_none_or(|(bd, _)| d < bd) {
+                        if d <= super::network::EPS && best.is_none_or(|(bd, _)| d < bd) {
                             best = Some((d, k));
                         }
                     }
@@ -525,86 +525,7 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
         }
     };
     dead_ends(&mut segs);
-    // A segment on a loop that serves nothing: the network stays connected without it.
-    let mut loops: Vec<usize> = (0..segs.len()).filter(|&k| segs[k].alive && segs[k].prunable && !segs[k].exit && !segs[k].lined).collect();
-    let centre = layout.center;
-    loops.sort_by(|&x, &y| {
-        let far = |k: usize| {
-            let (a, b) = (pos[segs[k].a], pos[segs[k].b]);
-            ((a.x + b.x) * 0.5 - centre.x).hypot((a.y + b.y) * 0.5 - centre.y)
-        };
-        far(y).total_cmp(&far(x))
-    });
-    // Whether removing a loop link cuts two useful places apart: `a` and `b`
-    // no longer connected, and each side holds a useful node. Two breadth
-    // first searches grow from `a` and `b` in turn: they meet close by when
-    // a detour exists; otherwise the smaller side is exhausted first, and
-    // the other side is searched only until its first useful node. Visited
-    // marks are stamped per call instead of cleared.
-    let mut seen = [vec![0u32; n], vec![0u32; n]];
-    let mut stamp = 0u32;
-    let mut queues = [std::collections::VecDeque::new(), std::collections::VecDeque::new()];
-    let useful_node = |segs: &[Seg], v: usize| anchored[v] || adj[v].iter().any(|&k| segs[k].alive && (segs[k].lined || !segs[k].prunable));
-    let mut cut_apart = |segs: &[Seg], a: usize, b: usize| -> bool {
-        stamp += 1;
-        let mut useful = [false, false];
-        for (side, start) in [a, b].into_iter().enumerate() {
-            queues[side].clear();
-            queues[side].push_back(start);
-            seen[side][start] = stamp;
-        }
-        if a == b { return false; }
-        let mut side = 0;
-        loop {
-            let other = 1 - side;
-            if queues[side].is_empty() {
-                // This side is a whole component apart from the other.
-                if !useful[side] { return false; }
-                // The other side: up to its first useful node.
-                if useful[other] { return true; }
-                while let Some(v) = queues[other].pop_front() {
-                    if useful_node(segs, v) { return true; }
-                    let next = adj[v].iter().filter(|&&k| segs[k].alive).map(|&k| if segs[k].a == v { segs[k].b } else { segs[k].a })
-                        .chain(link[v].iter().filter(|&&(_, x, y)| segs[x].alive && segs[y].alive).map(|&(to, _, _)| to));
-                    for w in next {
-                        if seen[other][w] != stamp {
-                            seen[other][w] = stamp;
-                            queues[other].push_back(w);
-                        }
-                    }
-                }
-                return false;
-            }
-            let v = queues[side].pop_front().expect("non-empty queue");
-            useful[side] |= useful_node(segs, v);
-            let next = adj[v].iter().filter(|&&k| segs[k].alive).map(|&k| if segs[k].a == v { segs[k].b } else { segs[k].a })
-                .chain(link[v].iter().filter(|&&(_, x, y)| segs[x].alive && segs[y].alive).map(|&(to, _, _)| to));
-            for w in next {
-                if seen[other][w] == stamp { return false; } // the searches meet: still connected
-                if seen[side][w] != stamp {
-                    seen[side][w] = stamp;
-                    queues[side].push_back(w);
-                }
-            }
-            side = other;
-        }
-    };
-    // A crossing's last link to the land is no loop link either.
-    let last_link = |segs: &[Seg], k: usize| [segs[k].a, segs[k].b].iter().any(|&v|
-        abutment[v] && !adj[v].iter().any(|&j| j != k && segs[j].alive && !deck[j]));
-    for k in loops {
-        if !segs[k].alive || last_link(&segs, k) {
-            continue;
-        }
-        segs[k].alive = false;
-        let (mut a, mut b) = (segs[k].a, segs[k].b);
-        if degree(&segs, a) > degree(&segs, b) { std::mem::swap(&mut a, &mut b); }
-        // A disappearing side-contact may isolate an unused endpoint, rather
-        // than a place. Preserve connectivity between useful places only.
-        if cut_apart(&segs, a, b) {
-            segs[k].alive = true;
-        }
-    }
+    detours::prune(&layout.streets, &mut segs, &pos, &adj, &anchored, &abutment, &contacts, layout.center);
     dead_ends(&mut segs);
     // Streets again, cut where a segment went.
     let old = std::mem::take(&mut layout.streets);
@@ -1458,6 +1379,49 @@ mod tests {
     fn layout(streets: serde_json::Value) -> Layout {
         serde_json::from_value(json!({"key":"trim", "culture":"european-organic",
             "center":{"x":0.,"y":0.},"quarters":[],"blocks":[],"streets":streets,"warnings":[]})).unwrap()
+    }
+
+    #[test]
+    fn cutting_an_unlined_sample_must_not_force_a_long_trip_round_the_block() {
+        let mut town = layout(json!([
+            {"path":[{"x":0.,"y":0.},{"x":40.,"y":0.},{"x":50.,"y":0.},{"x":90.,"y":0.}],"widths":[5.],"rank":2,"role":"street"},
+            {"path":[{"x":0.,"y":0.},{"x":0.,"y":145.},{"x":90.,"y":145.},{"x":90.,"y":0.}],"widths":[6.],"rank":1,"role":"regional"}
+        ]));
+        let occupied = [g::rectangle(0.,2.,32.,15.), g::rectangle(58.,2.,90.,15.)];
+        prune_settled(&mut town,&[],&occupied);
+        assert!(town.streets.iter().any(|s| s.role == "street" && s.path.windows(2)
+            .any(|w| w[0].x < 45. && w[1].x > 45.)), "the aligned gap is still missing");
+    }
+
+    #[test]
+    fn an_overlapping_ribbon_does_not_make_a_junction_through_a_wall() {
+        let mut town = layout(json!([
+            {"path":[{"x":0.,"y":0.},{"x":100.,"y":0.}],"widths":[9.],"rank":1,"role":"regional"},
+            {"path":[{"x":0.,"y":50.},{"x":100.,"y":50.}],"widths":[9.],"rank":1,"role":"regional"},
+            {"path":[{"x":50.,"y":0.},{"x":50.,"y":46.}],"widths":[3.],"rank":3,"role":"lane"}
+        ]));
+        prune(&mut town,&[],&[]);
+        assert!(town.streets.iter().all(|s| s.role != "lane"));
+    }
+
+    #[test]
+    fn backbone_uses_both_banks_and_keeps_cultural_dead_ends_private() {
+        let mut town = layout(json!([
+            {"path":[{"x":0.,"y":0.},{"x":60.,"y":0.}],"widths":[5.],"rank":2,"role":"street"},
+            {"path":[{"x":60.,"y":0.},{"x":80.,"y":0.}],"widths":[5.],"rank":2,"role":"bridge"},
+            {"path":[{"x":80.,"y":0.},{"x":110.,"y":0.}],"widths":[5.],"rank":2,"role":"street"},
+            {"path":[{"x":110.,"y":0.},{"x":200.,"y":0.}],"widths":[5.],"rank":1,"role":"regional"},
+            {"path":[{"x":60.,"y":0.},{"x":60.,"y":40.}],"widths":[3.],"rank":3,"role":"derb"}
+        ]));
+        town.structure = Some(Default::default());
+        super::super::street_graph::service::prepare(&mut town);
+        let b = town.structure.as_ref().unwrap().backbone.as_ref().unwrap();
+        for index in [0,2,4] {
+            let path=&town.streets[index].path;
+            assert_eq!(b.carries(path[0],path[1]),index!=4);
+        }
+        let saved=serde_json::to_string(&town).unwrap();
+        assert!(!saved.contains("backbone"));
     }
 
     #[test]

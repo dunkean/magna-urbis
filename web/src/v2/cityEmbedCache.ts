@@ -7,7 +7,7 @@ import type { CityDetailStyle, CityPreviewMode, DetailedCityResult, CityPreviewR
 
 const build = import.meta.env.VITE_BUILD_COMMIT + ':' + import.meta.env.VITE_BUILD_DATE;
 /** Version the generation recipe and the cached preview geometry. */
-const EMBED_GENERATION = 44;
+const EMBED_GENERATION = 45;
 
 export async function compactPreviewKey(hints: ExternalCityHints, threaded: boolean, local = false, options: EmbedOptions = {}): Promise<string | undefined> {
   // The built artifact identifies its renderer, generator and geometry format.

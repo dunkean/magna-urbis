@@ -12,6 +12,8 @@
 //! A bridge deck (level 1) and the ground below it (level 0) share a node only
 //! where the deck lands.
 
+pub(super) mod service;
+
 use super::network::{EPS, Key, Segment, candidates, crossings, key, private, protected, width};
 use super::{Point, Street};
 use std::collections::{BTreeMap, HashMap};

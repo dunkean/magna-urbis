@@ -4,6 +4,10 @@ use super::*;
 use super::super::{connect, crossings, gates};
 use crate::urban::{GateKind, network};
 
+#[path = "fringe.rs"]
+mod fringe;
+pub(in crate::urban) use fringe::include_frontages;
+
 const REACH: f64 = 430.0;
 const POCKET: f64 = 500.0;
 const JOIN: f64 = 0.01;
@@ -355,6 +359,28 @@ mod tests {
             ..Default::default()
         });
         layout
+    }
+
+    #[test]
+    fn a_compact_fringe_is_drawn_inside_before_works_unless_wet_or_refused() {
+        let height = vec![10.0; N * N];
+        let dry = vec![0; N * N];
+        let mut layout = town();
+        layout.enclosures[0].path = closed(&[pt(600.,600.),pt(900.,600.),pt(1000.,600.),pt(1100.,600.),pt(1400.,600.),pt(1400.,1400.),pt(600.,1400.)]);
+        layout.enclosures[0].gates.clear();
+        layout.enclosures[0].gate_records.clear();
+        layout.streets = vec![street(&[(955.,580.),(1045.,580.)],2,4.)];
+        let lots=[g::rectangle(960.,583.,1040.,595.)];
+        let before=layout.enclosures[0].path.clone();
+        include_frontages(&mut layout,surface(&height,&dry),&lots,Some(&|_|true));
+        assert_eq!(layout.enclosures[0].path,before);
+        let wet=river(980.,1020.);
+        include_frontages(&mut layout,surface(&height,&wet),&lots,None);
+        assert_eq!(layout.enclosures[0].path,before);
+        include_frontages(&mut layout,surface(&height,&dry),&lots,None);
+        let ring=Shape {outer:layout.enclosures[0].path.clone(),holes:vec![]};
+        assert!(layout.streets[0].path.iter().all(|&p|g::contains(&ring,p)));
+        assert!(layout.enclosures[0].gates.is_empty());
     }
 
     #[test]

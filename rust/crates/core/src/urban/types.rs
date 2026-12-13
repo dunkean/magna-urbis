@@ -352,7 +352,9 @@ pub struct UrbanStructure {
     /// Pending local cuts, applied after the inherited streets and trim.
     #[serde(skip)]
     pub gate_village_lanes: Vec<Street>,
-    /// The network before any wall cut, kept beside the wall plan (`fortification::derive`).
+    /// Structural journeys before any wall cut. Shared by retries, never part of a save.
+    #[serde(skip)]
+    pub backbone: Option<std::sync::Arc<super::street_graph::service::Backbone>>,
     #[serde(skip)]
     pub wall_source: Option<std::sync::Arc<super::fortification::WallSource>>,
     /// Built waterfront platforms, retained independently from street centrelines.

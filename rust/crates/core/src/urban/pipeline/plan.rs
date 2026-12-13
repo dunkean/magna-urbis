@@ -156,6 +156,10 @@ fn finish_quarter_pass(
     access::refine(&mut layout, config, &at.morph, town.surface);
     laps.lap("access.refine");
     fortification::trace_gates("access.refine", &mut layout);
+    // Every kind (including the stilt balance and both edit plans) reaches this
+    // boundary with the provisional circuits and the culture's own hierarchy.
+    super::super::street_graph::service::prepare(&mut layout);
+    laps.lap("service.backbone");
     stop_streets_at_walls(&mut layout, config, town);
     laps.lap("derive_wall_works.plan");
     fortification::trace_gates("derive_wall_works.plan", &mut layout);

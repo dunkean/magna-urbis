@@ -64,6 +64,12 @@ pub struct WallSource {
     done: Option<(Stage, u64)>,
 }
 
+impl WallSource {
+    pub(super) fn passages_set(&self) -> bool {
+        self.done.is_some_and(|(stage,_)| stage >= Stage::Bridges)
+    }
+}
+
 /// What a derivation did beside the layout it wrote.
 #[derive(Default)]
 pub(in super::super) struct WallWorks {

@@ -302,6 +302,7 @@ fn assemble(site: &Site, cfg: &LayoutConfig, kind: Kind, morph: &Morph, roads: &
         spring_sites: vec![],
         gate_village_centers: vec![],
         gate_village_lanes: vec![],
+        backbone: None,
         wall_source: None,
         quays: vec![],
         waterways: vec![],

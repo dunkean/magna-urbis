@@ -761,7 +761,8 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
     let own = layout.streets.len();
     let net: Vec<Street> = layout.streets.iter().chain(roads).cloned().collect();
     let grid = StreetGrid::new(&net);
-    // Components: a vertex within `VERTEX_JOIN` of another street's segment joins the two.
+    // Connect actual junctions only. A bridge meets land only at a landing.
+    // Nearby but separate ways need a physical link before they share access.
     let mut parent: Vec<usize> = (0..net.len()).collect();
     fn find(parent: &mut [usize], mut a: usize) -> usize {
         while parent[a] != a {
@@ -771,8 +772,11 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
         a
     }
     for (i, s) in net.iter().enumerate().filter(|(_, s)| s.path.len() >= 2) {
-        for &p in &s.path {
-            for sg in grid.at(p).iter().filter(|sg| sg.street != i && g::distance(p, sg.a, sg.b).0 < tol::VERTEX_JOIN) {
+        for (k,&p) in s.path.iter().enumerate() {
+            if s.role == "bridge" && k>0 && k+1<s.path.len() { continue; }
+            for sg in grid.at(p).iter().filter(|sg| sg.street != i && g::distance(p, sg.a, sg.b).0 < 0.01) {
+                let t = &net[sg.street];
+                if t.role == "bridge" && dist(t.path[0],p).min(dist(*t.path.last().unwrap(),p)) >= 0.01 { continue; }
                 let (a, b) = (find(&mut parent, i), find(&mut parent, sg.street));
                 parent[a.max(b)] = a.min(b);
             }
@@ -789,8 +793,12 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
     let pieces: Vec<usize> = {
         let blocks: Vec<(&Shape, Box2)> = layout.blocks.iter().map(|b: &Block| &b.shape).filter(|s| s.outer.len() >= 3).map(|s| (s, g::bbox(s))).collect();
         let mut short = vec![false; net.len()];
+        let mut eligible = vec![false; net.len()];
+        for i in 0..own {
+            if net[i].path.len() >= 2 && !afloat(&net[i]) { eligible[root[i]] = true; }
+        }
         let mut pieces: Vec<usize> = (0..net.len())
-            .filter(|&r| r != main && (0..own).any(|i| root[i] == r && net[i].path.len() >= 2 && !afloat(&net[i])))
+            .filter(|&r| r != main && eligible[r])
             .filter(|&r| total[r] >= PIECE || { short[r] = true; false })
             .collect();
         let mut built = vec![false; net.len()];
@@ -811,6 +819,10 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
     let mut opened: Vec<(usize, Point)> = vec![];
     let mut out = vec![];
     let mut stray = vec![];
+    // After the transport phase, a late street can still use a portal but
+    // cannot create one. Gate/bridge edits own their explicit passages.
+    let allow_new = gates && !layout.structure.as_ref().and_then(|s|s.wall_source.as_ref())
+        .is_some_and(|s|s.passages_set());
     for piece in pieces {
         let mut best: Option<Link> = None;
         // A new gate is the last resort, for a piece outside the walls with no way on its side.
@@ -820,7 +832,7 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
         // does not enter (a walled piece of its own); never from inside a circuit to its own network.
         let held = walls.curtains.iter().map(|c| (c, ends.iter().filter(|&&p| c.contains(p)).count())).max_by_key(|&(_, n)| n).filter(|&(_, n)| n * 2 >= ends.len()).map(|(c, _)| c);
         let alone = held.is_some_and(|c| !(0..own).any(|i| root[i] == main && net[i].path.iter().any(|&p| c.contains(p))));
-        let may_open = |gate: &(usize, Point), p: Point| gates && (alone || walls.of(gate.0).is_some_and(|c| !c.contains(p)));
+        let may_open = |gate: &(usize, Point), p: Point| allow_new && (alone || walls.of(gate.0).is_some_and(|c| !c.contains(p)));
         // A link lands on a street of the main network, the lane along the wall included.
         let on_main = |sg: &Seg| root[sg.street] == main && (!afloat(&net[sg.street]) || net[sg.street].role == "wall-lane");
         // Through a standing gate: the nearest end of the piece on one side, the main network on the other.
@@ -858,13 +870,13 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
             let mut nearest = f64::INFINITY;
             for sg in grid.around(p, REACH).filter(|sg| on_main(sg)) {
                 let (d, _, m) = g::distance(p, sg.a, sg.b);
-                if d > REACH || d < 0.1 {
+                if d > REACH || d < 0.01 {
                     continue;
                 }
                 nearest = nearest.min(d);
                 if ground.clear(p, m, None, false) {
                     offer(&mut best, Link { path: vec![p, m], opens: None, cuts: false, through: false, cost: d });
-                } else if let Some(gate) = new_gate(layout, &walls, &ground, p, m, GATE_GAP, &opened).filter(|gate| may_open(gate, p)) {
+                } else if allow_new && let Some(gate) = new_gate(layout, &walls, &ground, p, m, GATE_GAP, &opened).filter(|gate| may_open(gate, p)) {
                     offer(&mut gated, Link { path: vec![p, gate.1, m], opens: Some(gate), cuts: false, through: true, cost: d + NEW_GATE });
                 }
             }
@@ -905,7 +917,7 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
                 } else if ground.clear(p, m, None, false) {
                     Some(Link { path: vec![p, m], opens: None, cuts: false, through: false, cost })
                 } else {
-                    if far_gate.is_none() {
+                    if allow_new && far_gate.is_none() {
                         far_gate = new_gate(layout, &walls, &ground, p, m, GATE_GAP, &opened).filter(|gate| may_open(gate, p)).map(|gate| Link { path: vec![p, gate.1, m], opens: Some(gate), cuts: false, through: true, cost });
                     }
                     None

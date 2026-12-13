@@ -24,6 +24,7 @@ mod cave;
 mod crossings;
 mod cut_ends;
 mod dead_gates;
+pub(super) use dead_gates::include_frontages;
 mod derive;
 mod extension;
 mod faubourg;

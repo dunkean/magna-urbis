@@ -165,7 +165,7 @@ pub(super) fn finish_connections(
     lap: &impl Fn(&str),
 ) {
     if cfg.road_end_joins {
-        network::weld_ends(streets, surface);
+        network::weld_ends(streets, surface, enclosures, cfg.max_street_grade, !path_camp);
     }
     lap("harmonize+fringe");
     if path_camp {

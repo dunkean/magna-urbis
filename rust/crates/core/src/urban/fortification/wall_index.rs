@@ -211,7 +211,7 @@ pub(super) struct Curtain {
 }
 
 impl Curtain {
-    fn new(enclosure: usize, e: &Enclosure, queries: usize) -> Self {
+    pub(super) fn new(enclosure: usize, e: &Enclosure, queries: usize) -> Self {
         let half = ribbon_half(&e.kind);
         Curtain {
             enclosure,

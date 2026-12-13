@@ -1,5 +1,7 @@
 ## Alpha 0.3.19
 
+- Town streets keep useful connections around blocks. Walls can include small inhabited fringes, and late street repairs reuse existing gates.
+
 - Local web previews and city layouts now refresh after the browser generation engine is rebuilt.
 
 - Nearby roads and small suburbs can share an existing gate instead of opening separate gaps in the town wall.

@@ -16,6 +16,7 @@ const FRONTAGE: f64 = 12.0;
 
 #[path = "dead_gates_suburb.rs"]
 mod suburb;
+pub(in crate::urban) use suburb::include_frontages;
 
 pub(super) fn share_suburb_access(layout: &mut Layout, roads: &[Street], surface: Surface<'_>) {
     suburb::share(layout, roads, surface);
