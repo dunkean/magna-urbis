@@ -21,13 +21,40 @@ Deux recherches multisources au plus sur le réseau terrestre, dont la seconde s
 
 Le graphe de référence protège les parcours structurants, mais chaque passe d'élagage lit aussi la géométrie courante. L'évaluation locale ne compare pas encore tous les trajets porte à porte depuis chaque parcelle. La migration vers des identifiants persistants partagés par tous les producteurs et la traçabilité exhaustive des suppressions restent ouvertes.
 
-### Validation intermédiaire
+### Validation du 14 décembre 2026
 
-Sur le moteur c7658b64, 1 036 tests urbains passent, 25 sont ignorés et un échoue. La composition des circuits parcourt le catalogue de 115 cultures sur terrain sec et avec rivière. Ce test contrôle les contours et ne garantit pas la desserte de chaque parcelle. La suite web sur 38ed0854 passe 104 tests et le contrôle de types.
+Le moteur cd8acdb89 passe les 248 tests ciblés puis les 1 038 tests urbains actifs, avec 25 tests ignorés dans la suite complète. Les tests de petite ville parcourent les 115 cultures du catalogue. Ceux de composition contrôlent les contours sur terrain sec et avec rivière aux tailles prévues pour chaque culture. Ils ne garantissent pas la desserte de chaque parcelle. La suite web passe 104 tests, le contrôle de types et la construction V2 avec les deux moteurs WASM.
 
-Le cas restant est `fringe_rows_are_occupied_and_empty_connections_are_paths`, graine `fill3`, `norse-ringfort`, 10 000 habitants et rivière. Dans l'export `FILL3_OUT`, la rue 25 relie les voies 23, 41 et 45 à la voie 387. Son axe va de (2951,87 · 3477,88) à (2959,96 · 3477,88). Le tronçon de 8,09 m touche le bloc 143 en réserve. Le lot occupé le plus proche est à 8,56 m pour un seuil de 6 m. La liaison est utile et sa classe finale de rue à façades est injustifiée. Il reste à identifier le dernier producteur de cette classe et à conserver la liaison comme chemin sans déplacer le raccord.
+Le cas nordique avec rivière, graine `fill3`, 10 000 habitants, est corrigé. Les derniers travaux de mur peuvent laisser une courte voie sur une réserve. Après les coupes, `classify_wall_links` conserve le tracé et rétablit la classe chemin au contact de la réserve si aucune porte ni aucun bloc actif ne justifie une rue. L'export confirme que la voie 25 garde ses trois points, ses 8,09 m et ses deux raccords. Sa largeur est passée de 5 à 2 m.
 
-La vérification du découpage régional seul sur les données enregistrées élimine la copie des 167,15 m du tronçon R11. Elle laisse un résidu de 0,83 m au sud-est. La nouvelle génération complète de Kullervola en V2 reste à qualifier.
+### Kullervola sur le serveur V2 local
+
+Capture du lien FMG complet en satellite et contrôle dans le même profil après un premier chargement sans crochet de test. La première capture a pris 57 s de la navigation à la stabilisation, avec la compilation de l'interface en parallèle. Cette durée inclut chargement et rendu et ne mesure pas le surcoût du graphe.
+
+| Mesure | Avant, f30397193 | Après, cd8acdb89 |
+|---|---:|---:|
+| Composantes géométriques, ponts compris | 6 | 1 |
+| Extrémités de degré 1 | 420 | 167 |
+| Rapprochements sans obstacle détecté | 70 | 12 |
+| Dont composantes distinctes | 5 | 0 |
+| Dont détour supérieur à 100 m | 47 | 5 |
+
+Les quatre liaisons témoins ont été mesurées aux coordonnées initiales, sur les axes terrestres après retrait de l'eau et des maçonneries. Les trajets de 361,30 m, 544,23 m, 288,23 m et 382 m passent respectivement à 9,45 m, 9,44 m, 9,88 m et 9,16 m. Une composante unique des axes ne suffit pas à démontrer la praticabilité de toutes les rues.
+
+Les six ouvertures de la ville et celle du château ont une porte et une rue. Aucun axe ne traverse une courtine pleine. Les dix extrémités des cinq ponts rejoignent la voirie. Le pont sud-est a changé d'emplacement. La sonde le repère dans le secteur et vérifie tous les mètres du tablier sur un seul trait FMG avec une tolérance de 2 cm.
+
+| Signalement | Distance à la coupure la plus proche | Trajet extérieur depuis la rue actuelle vers une porte |
+|---|---:|---:|
+| 3882, 4734 | 571 m | 1 360 m |
+| 3774, 4716 | 626 m | 1 259 m |
+| 3422, 4326 | 679 m | 1 204 m |
+| 3283, 4057 | 407 m | 866 m |
+| 3246, 3820 | 188 m | 504 m |
+| 3216, 3775 | 168 m | 486 m |
+
+Le petit groupe au sud reste en partie hors les murs. Ses rues rejoignent le réseau extérieur. Quatre des six points témoins sur les rues anciennes ne tombent plus sur un axe. La mesure conserve ces écarts et suit séparément la rue extérieure actuelle la plus proche, à 65 m au maximum. Les départs ont bougé de 0 à 52 m. Aucun raccord virtuel ne franchit cet écart.
+
+La sonde stricte `v2_kullervola_audit.py --check` reste en échec avec 23 signalements à examiner. Quatre rues ont bougé, deux portes régionales sont à 131 m l'une de l'autre, sept axes touchent l'épaisseur des murs, cinq suivent le bord de l'eau sans pénétrer à plus de 1 cm et six extrémités de desserte restent à examiner. Les seuils de signalement sont conservés. Les résultats locaux sont dans `web/out/kullervola-reseau`, notamment `Jonctions.html`, `journeys.csv`, `suburbs.csv`, `review.csv` et les captures `site-*.png`.
 
 ## Kullervola, deux captures V2 antérieures au changement de graphe
 
