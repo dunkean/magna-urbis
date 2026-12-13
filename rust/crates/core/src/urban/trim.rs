@@ -7,8 +7,8 @@
 //! layout (`unbuilt`); every ordinary block left without a building becomes
 //! open land (`reserve`, which land use turns into fields) and the streets that
 //! served only such blocks are removed (`prune`): a segment that touches no
-//! occupied lot is dropped when it is a dead end, or when it lies on a loop
-//! (the network stays connected), so dead ends created by the removal are
+//! occupied lot is dropped when it is a dead end, or when an acceptable
+//! detour exists between its useful ends, so dead ends created by the removal are
 //! pruned back to the last useful junction. Necessary empty links become field
 //! paths; bridges, quays and gate connections remain. It runs before the fortification is settled,
 //! and the footprint outline follows the built blocks (`footprint`).
@@ -426,7 +426,9 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
             let transit = can && !lined && !interior(&s.role) && backbone.is_some_and(|net| net.carries(p,q));
             let deck = s.role == "bridge";
             segs.push(Seg { street: si, a: node(p, deck && i > 1), b: node(q, deck && i+1 < s.path.len()),
-                prunable: can, serves: serves || transit, lined: lined || transit, alive: true, exit });
+                // Transit protects the connection, but only real frontage
+                // earns a built street rather than a path across open land.
+                prunable: can, serves: serves || transit, lined, alive: true, exit });
         }
         if s.path.len() >= 2 {
             ends.push((si, node(s.path[0],false), node(s.path[s.path.len() - 1],false)));

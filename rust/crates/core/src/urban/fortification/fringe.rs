@@ -120,11 +120,17 @@ pub(in crate::urban) fn include_frontages(
                 group.occupied += p.occupied;
                 false
             });
-            if let Some(next) = proposal(layout, i, &path, &centers, &group, surface, lots, &grid)
-                && refused.is_none_or(|reject| !reject(&next))
-            {
-                path = next;
-                changed = true;
+            // Try the closest shoulders first. A bend may require one
+            // wider pair. Never search combinations across the circuit.
+            for reach in [126., 160.] {
+                if let Some(next) = proposal(
+                    layout, i, &path, &centers, &group, surface, lots, &grid, reach,
+                ) && refused.is_none_or(|reject| !reject(&next))
+                {
+                    path = next;
+                    changed = true;
+                    break;
+                }
             }
         }
         if changed {
@@ -150,11 +156,12 @@ fn proposal(
     surface: Surface<'_>,
     lots: &[Shape],
     grid: &g::BoxGrid,
+    reach: f64,
 ) -> Option<Vec<Point>> {
     let e = &layout.enclosures[i];
     let ring = &path[..path.len() - 1];
     let n = ring.len();
-    let local = |p| centers.iter().any(|&q| dist(p, q) < 126.);
+    let local = |p| centers.iter().any(|&q| dist(p, q) < reach);
     let start = (0..n).find(|&j| local(ring[j]) && !local(ring[(j + n - 1) % n]))?;
     let old: Vec<_> = ring
         .iter()

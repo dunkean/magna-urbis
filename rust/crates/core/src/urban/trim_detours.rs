@@ -137,10 +137,13 @@ pub(super) fn prune(
         }
         let mut drop = a == b || !useful[a] && !useful[b];
         if !drop {
-            if r.through && r.length <= 15_000 {
-                continue;
-            }
-            let limit = (2 * r.length + 20_000).min(r.length + 100_000);
+            // Even a short link may be a second copy of the same axis.
+            // In that case the surviving path must cost no more at all.
+            let limit = if r.through && r.length <= 15_000 {
+                r.length
+            } else {
+                (2 * r.length + 20_000).min(r.length + 100_000)
+            };
             best[a] = 0;
             touched.push(a);
             queue.push(Reverse((0u64, a)));

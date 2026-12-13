@@ -2,7 +2,7 @@
 //! later trim or gate edit can split and reorder streets without transferring
 //! the protection to an unrelated street. No original position can create a
 //! junction in a revised drawing.
-use super::{StreetGraph, distance, key, private};
+use super::{StreetGraph, distance, private};
 use crate::urban::{Layout, Point, geometry as g, network::Key};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
@@ -191,11 +191,15 @@ pub(in crate::urban) fn prepare(layout: &mut Layout) {
     }
     if !landings.is_empty() {
         let mut bank = vec![false; kept.len()];
+        let mut on_deck = vec![false; plan.nodes.len()];
+        for &i in &landings {
+            on_deck[i] = true;
+        }
         // Bridge nodes alone must not qualify as destinations.
         let via = plan.paths(
             centers
                 .into_iter()
-                .chain(artery.into_iter().filter(|&i| !landings.contains(&i))),
+                .chain(artery.into_iter().filter(|&i| !on_deck[i])),
         );
         for i in landings {
             trace(&via, i, &mut bank);
