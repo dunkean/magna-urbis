@@ -235,3 +235,25 @@ The check uses a fresh browser profile, measures the generated plan and inspects
 It checks the five retired gate locations, western access, the castle, deck endpoints, occupied
 openings and the southeast route. The optional capture writes the geometry and six views to
 `out/kullervola-fix`. The coordinates are fixture assertions only. Generation uses no seed-specific rules.
+
+### Checking what a gate serves
+
+The replay above checks intersections. It can pass even when a gate opens onto an 8 m dead end.
+For a complete inventory, run both commands from `web` with V2 running, Chrome on the RTX 4090,
+Python 3.10+, Shapely 2 and NetworkX 3.
+
+```sh
+node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_kullervola_openings.mjs
+python scripts/v2_kullervola_audit.py --check
+```
+
+The first command captures the rendered curtain runs, every break, all decks and the five original
+riverbank sites. The second writes CSV and JSON tables under `out/kullervola-openings`. It clips the
+street network at the drawn perimeter and water, measures reachable exterior branches and checks
+road axes against the full curtain thickness. Distances to homes use real domestic footprints within
+15 and 30 m. Proximity alone cannot establish that a gate is necessary.
+
+The optional `--check` returns 1 for any item requiring review. Local-only access, less than 150 m of
+local streets, pairs within 150 m in a straight line, and loose ends within 40 m of a wall or deck can
+overlap. These thresholds guide inspection of this fixture. A courtyard entrance, for example, can
+legitimately terminate inside the courtyard. Review the images and measurements before editing.
