@@ -334,20 +334,30 @@ export function prepareUrbanRoadClip(layouts: Layout[]): (streets: Street[], lan
       return p.x >= b.bounds[0] && p.x <= b.bounds[2] && p.y >= b.bounds[1] && p.y <= b.bounds[3] && inShape(p, b.shape);
     });
   const retired = (s: Street): boolean => s.path.every((p, i) => i === 0 || [0.02, 0.5, 0.98].every(t => inBlock(interpolate(s.path[i - 1], p, t))));
+  // The town may keep part of a regional axis beyond the last parcel.
+  // Reserve only those exact intervals. A neighbouring lane or a parallel
+  // carriageway still belongs to the regional layer.
+  const townRoads = layouts.flatMap(l => l.streets.filter(s => s.role === 'regional'));
   const onWall = wallFaceEnd(layouts),
     walled = curtainsOf(layouts).length > 0;
   return (streets, landings = []) => {
-    const clipped = clipUrbanStreets(streets, masks).filter(s => !blocks.length || !retired(s));
+    const clipped = clipUrbanStreets(streets, masks, townRoads).filter(s => !blocks.length || !retired(s));
     if (!walled && !landings.length) return clipped;
     const blind = (p: Point): boolean => onWall(p) || landings.some(q => Math.hypot(q.x - p.x, q.y - p.y) <= LANDING);
     return backToJunctions(clipped, layouts, blind);
   };
 }
 
-function clipUrbanStreets(streets: Street[], masks: { shape: Shape; bounds: Bounds }[]): Street[] {
+function clipUrbanStreets(streets: Street[], masks: { shape: Shape; bounds: Bounds }[], townRoads: Street[]): Street[] {
   const result: Street[] = [],
     covered = new Map<string, [number, number][]>(),
     maskGrid = boxGrid(masks.map(mask => mask.bounds));
+  // Coverage is per call. Reusing the prepared clip must give the same cut.
+  for (const { path } of townRoads) {
+    for (let i = 1; i < path.length; i++) {
+      if (!same(path[i - 1], path[i])) uncovered(path[i - 1], path[i], covered);
+    }
+  }
   for (const street of streets) {
     let path: Point[] = [],
       widths: number[] = [];

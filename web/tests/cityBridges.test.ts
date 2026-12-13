@@ -532,6 +532,18 @@ describe('bridge visibility and ownership', () => {
     expect(ends.every(p => Math.abs(p.x - 50) >= 3.25 - 1e-6)).toBe(true);
   });
 
+  it('carries the plain gate lintel above pedestrians, only between its two jambs', () => {
+    const enclosure = {
+      kind: 'wall', style: 'curtain', curtain_width_m: 6,
+      path: street([[0, 0], [100, 0], [100, 100], [0, 100], [0, 0]]).path,
+      gates: [{ x: 50, y: 0 }],
+    };
+    const beams = city3dWalls([enclosure]).filter(b => b.id.includes(':lintel:'));
+    expect(beams).toHaveLength(1);
+    expect(beams[0].ground_z_m).toBeGreaterThanOrEqual(4);
+    expect(city3dWalls([{ ...enclosure, gates: [] }]).some(b => b.id.includes(':lintel:'))).toBe(false);
+  });
+
   it('opens a marine wall at the shore and keeps a river water gate as one span', () => {
     const enclosure = {
       path: [

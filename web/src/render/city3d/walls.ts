@@ -237,10 +237,29 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
       }
     }
     if (wall && plain) {
-      for (const [j, jamb] of (enclosurePlan(e)?.jambs ?? []).entries()) {
+      const plan = enclosurePlan(e);
+      const jambs = plan?.jambs ?? [];
+      for (const [j, jamb] of jambs.entries()) {
         const mesh = new WallMesh();
         mesh.prism(jamb, p => g(p) + H - 0.2, p => g(p) + H + 1, side, wood);
         push(wallPiece(`${id}:jamb:${j}`, `${style}:jamb`, mesh, pattern));
+      }
+      // Only a matched pair of plain jambs can support a timber lintel.
+      // Keep the entire walk solid overhead, including at a sloping approach.
+      const supported = (p: Point) => jambs.some(({ outer: [a, , , b] }) =>
+        Math.hypot((a.x + b.x) / 2 - p.x, (a.y + b.y) / 2 - p.y) < 0.01);
+      for (const [j, [a, b]] of (plan?.gates ?? []).entries()) {
+        const span = Math.hypot(b.x - a.x, b.y - a.y);
+        if (span < 2 || span > 8 || !supported(a) || !supported(b)) continue;
+        const dx = (b.x - a.x) / span, dy = (b.y - a.y) / span;
+        const half = Math.min(1.3, c * 0.35);
+        const point = (x: number, y: number) => ({ x: a.x + dx * x - dy * y, y: a.y + dy * x + dx * y });
+        const outer = [point(-0.3, -half), point(span + 0.3, -half), point(span + 0.3, half), point(-0.3, half)];
+        const base = Math.max(...outer.map(g), g(point(span / 2, 0))) + Math.max(4, H - 0.8);
+        if (base > Math.min(g(a), g(b)) + H + 0.9) continue;
+        const mesh = new WallMesh();
+        mesh.prism({ outer, holes: [] }, () => base, () => base + 1.5, wood, wood, true);
+        push(wallPiece(`${id}:lintel:${j}`, `${style}:lintel`, mesh, 'wood'));
       }
     }
     // Towers: a flat platform; a cone on the corner and gate towers of the European round styles.

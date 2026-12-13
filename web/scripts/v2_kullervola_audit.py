@@ -162,8 +162,9 @@ def inventory(w):
     full = graph(land, anchors)
     rerouted = []
     for key in SUBURBS:
-        exits = distances(walk(outside, key), "M")
-        rerouted.append(dict(origin=key, exits_m=exits))
+        enclosed = hull.contains(anchors[key])
+        exits = distances(walk(inside if enclosed else outside, key), "M")
+        rerouted.append(dict(origin=key, side="inside" if enclosed else "outside", exits_m=exits))
     write("suburbs", rerouted)
     print("Suburbs", rerouted)
     buildings = [(shape([b["poly"]]), b["kind"]) for b in w["buildings"]]
@@ -270,6 +271,17 @@ def inventory(w):
     write("collisions", faults)
     write("tails", tails)
     issues = [("unmatched", unmatched)]
+    sites = []
+    for site in w.get("reported", []):
+        p = Point(xy(site))
+        opening = min((line([g["a"], g["b"]]).distance(p) for g in w["gaps"] if g["wall"] == 0),
+                      default=float("inf"))
+        sites.append(dict(x=p.x, y=p.y, side="inside" if hull.contains(p) else "outside",
+                          nearest_cut_m=rounded(opening), wall_m=rounded(hull.boundary.distance(p)),
+                          image=site["file"]))
+        if opening <= 15:
+            issues.append(("reported_cut", site["file"]))
+    write("sites", sites)
     issues.extend(("disconnected_suburb", r["origin"]) for r in rerouted if not r["exits_m"])
     issues.extend(("solid_crossing", k) for k, _, path in streets if path.intersects(solid))
     if len(bridges) < 5:

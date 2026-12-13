@@ -103,6 +103,20 @@ describe('regional geometry outside native urban quarters', () => {
     expect(JSON.stringify(town)).toBe(saved);
   });
 
+  it('hands a shared regional axis to the town once, with exact ends and independent parallel roads', () => {
+    const town = layout();
+    town.streets = [road(8, 4), road(0, 4)];
+    const clip = prepareUrbanRoadClip([town]);
+    const parallel = road();
+    parallel.path.forEach(p => p.y += 0.1);
+    for (let i = 0; i < 2; i++) {
+      const shown = clip([road(), parallel]);
+      expect(xPaths(shown)).toEqual([[-5, 0], [8, 15], [-5, 15]]);
+      expect(shown[0].widths.at(-1)).toBeCloseTo(5);
+      expect(shown[1].widths[0]).toBeCloseTo(6.6);
+    }
+  });
+
   it('hides a retired regional trace wholly inside the cadastre, not one reaching the fields', () => {
     const town = layout();
     town.structure = { mechanism: 'kind', allocated: [rectangle(0, 0, 3, 10), rectangle(10, 0, 13, 10)] } as unknown as Layout['structure'];

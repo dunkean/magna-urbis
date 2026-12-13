@@ -15,9 +15,12 @@ try {
   const page = await capturePage(browser);
   const gpu = await require4090(page);
   console.log(gpu);
+  const start = performance.now();
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => window.__v2Test?.world()?.settlements?.length, undefined, { timeout: 180000 });
   await settleV2(page);
+  const loadToSettledMs = Math.round(performance.now() - start);
+  console.log('Cold navigation to settled preview (ms)', loadToSettledMs);
   const data = await page.evaluate(async () => {
     const t = window.__v2Test;
     const { key, layouts, raster } = await t.cityProbe({ raster: true });
@@ -55,9 +58,14 @@ try {
   const former = data.layouts[0].enclosures[0].gate_records
     .filter(r => r.state === 'closed' && [4215, 3619, 2983, 3182, 3894, 3606, 3952, 648, 762, 5408, 1684, 1957, 2014].includes(r.id))
     .map(r => ({ ...r.at, file: 'closed-' + r.id + '.png', scale: 5 }));
-  const snapshot = { ...data, gpu, network, walls, gaps, decks, former };
+  // Check geographic sites even if every former gate ID changed.
+  const reported = [[3882, 4734], [3774, 4716], [3422, 4326], [3283, 4057], [3246, 3820], [3216, 3775]]
+    .map(([x, y]) => ({ x, y, file: 'site-' + x + '-' + y + '.png', scale: 5 }));
+  const snapshot = { ...data, gpu, network, walls, gaps, decks, former, reported, loadToSettledMs };
   await writeFile(out + '/snapshot.json', JSON.stringify(snapshot));
   for (const { x, y, file, scale = 4 } of [{ x: 4000, y: 4000, file: 'all.png', scale: 0.43 }, ...gaps, ...decks, ...former,
+    ...reported,
+    { x: 3825, y: 4725, file: 'south-fringe.png', scale: 2.45 },
     { x: 3660, y: 3225, file: 'north.png', scale: 2.25 },
     { x: 4440, y: 4700, file: 'south.png', scale: 2.6 },
     { x: 3180, y: 3920, file: 'west.png', scale: 1.65 },
