@@ -1,6 +1,7 @@
 ## Alpha 0.3.19
 
 - Simple wall gates have overhead timber lintels in the satellite view. Shared regional road sections are drawn once.
+- Short links beside walls stay connected as paths where only open land remains.
 - Town streets keep useful connections around blocks. Walls can include small inhabited fringes, and late street repairs reuse existing gates.
 
 - Local web previews and city layouts now refresh after the browser generation engine is rebuilt.

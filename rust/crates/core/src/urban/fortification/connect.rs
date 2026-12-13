@@ -728,6 +728,49 @@ pub(in super::super) fn settle_ramps(layout: &mut Layout) {
     });
 }
 
+/// Final wall cuts can leave a short public connection entirely on released
+/// land. Keep both junctions, but do not grant it frontage on a reserve.
+/// Use the final blocks, since the trim's lots predate the gate works.
+pub(super) fn classify_wall_links(layout: &mut Layout, walls: &WallIndex) {
+    if walls.curtains.is_empty() || !layout.blocks.iter().any(|b| b.kind == "reserve") {
+        return;
+    }
+    let edges: Vec<_> = walls.curtains.iter().map(|c| c.near(CUT)).collect();
+    let blocks = g::BoxGrid::new(layout.blocks.iter().map(|b| g::bbox(&b.shape)).collect());
+    let gates: Vec<_> = layout.enclosures.iter().flat_map(|e| &e.gates).copied().collect();
+    for s in &mut layout.streets {
+        if !matches!(s.role.as_str(), "street" | "lane") || s.path.len() < 2 || length(&s.path) > CUT {
+            continue;
+        }
+        let reach = s.widths.iter().copied().fold(0., f64::max) * 0.5 + FRONTAGE;
+        if !s.path.windows(2).any(|w| edges.iter().any(|c| c.distance(w[0], w[1]) < reach))
+            || s.path.windows(2).any(|w| gates.iter().any(|&p| g::distance(p, w[0], w[1]).0 < reach))
+        {
+            continue;
+        }
+        let p = s.path[0];
+        let mut released = false;
+        let mut occupied = false;
+        for i in blocks.query((p.x, p.y, p.x, p.y), CUT + reach) {
+            let b = &layout.blocks[i];
+            if !fronted(&[(&b.shape, g::bbox(&b.shape))], s)
+                && !s.path.iter().any(|&q| g::contains(&b.shape, q))
+            {
+                continue;
+            }
+            if b.kind == "reserve" {
+                released = true;
+            } else {
+                occupied = true;
+                break;
+            }
+        }
+        if released && !occupied {
+            network::downgrade_path(s);
+        }
+    }
+}
+
 /// A block stands along the street, within `FRONTAGE` m of its ribbon.
 fn fronted(blocks: &[(&Shape, Box2)], s: &Street) -> bool {
     let reach = s.widths.iter().copied().fold(0.0, f64::max) * 0.5 + FRONTAGE;
@@ -1219,6 +1262,32 @@ impl<'a> Ground<'a> {
 mod tests {
     use super::super::test_fixtures::{N, built, street, surface};
     use super::*;
+
+    #[test]
+    fn short_wall_links_keep_their_axis_but_a_reserve_is_not_frontage() {
+        let mut layout: Layout = serde_json::from_value(serde_json::json!({
+            "key": "links", "culture": "norse-ringfort", "center": {"x": 100.0, "y": 100.0},
+            "streets": [], "quarters": [], "blocks": [], "warnings": []
+        })).unwrap();
+        layout.enclosures.push(Enclosure {
+            path: vec![pt(0.,0.), pt(200.,0.), pt(200.,200.), pt(0.,200.), pt(0.,0.)],
+            style: "curtain".into(), gates: vec![pt(150.,0.)], ..Default::default()
+        });
+        let block = |kind: &str, a, b| Block {
+            shape: g::rectangle(a, 4., b, 25.), kind: kind.into(), quarter: 0,
+            axis: pt(1.,0.), zone: "middle".into(), phase: None,
+        };
+        layout.blocks = vec![block("reserve", 5., 180.), block("block", 60., 80.)];
+        layout.streets = [20., 60., 145.].map(|x| street(&[(x,3.), (x+8.,3.)], 1, 5.)).to_vec();
+        let walls = WallIndex::new(&layout.enclosures, &layout.streets);
+        let path = layout.streets[0].path.clone();
+        classify_wall_links(&mut layout, &walls);
+        assert_eq!(layout.streets[0].path, path);
+        assert_eq!(layout.streets[0].role, "track");
+        assert_eq!(layout.streets[0].widths, [2.,2.]);
+        assert_eq!(layout.streets[1].role, "street");
+        assert_eq!(layout.streets[2].role, "street");
+    }
 
     /// A street outside the wall, 30 m from the road to the gate, is joined to it by a path; one out of
     /// reach, with no block along it, goes.
