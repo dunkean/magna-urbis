@@ -60,6 +60,7 @@ export function planInk(ground: CityPlanGround) {
 export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>, recipe: CompositionRecipe, plan: TownPlan, ground: CityPlanGround, invalidate: () => void, seed: string) {
   const PLAN_INK = planInk(ground);
   const wash = biomeWash(ground, PLAN_INK.paper, seed);
+  const shade = ground.relief?.shade && reliefShade(ground.relief.shade, ground);
   const all: MinimalFeature[] = [...(ground.relief?.contours ?? []).map(({ pts, closed }) => ({ layer: 'contour', points: pts, closed })), ...features];
   const element = document.createElement('div');
   element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
@@ -105,6 +106,8 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
   for (const feature of features) byLayer.get(feature.layer)?.push(feature);
   function paint(ctx: CanvasRenderingContext2D): void {
     ctx.lineJoin = ctx.lineCap = 'round';
+    // The hillshade lies on the paper, under the contours, the town and the water.
+    if (shade) ctx.drawImage(shade, 0, 0, size, size);
     const ring = (points: readonly MinimalPoint[], closed: boolean): void => {
       if (!points.length) return;
       ctx.moveTo(points[0].x, points[0].y);
@@ -193,6 +196,25 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     presented: () => ready && !live.layerPending('overlay'),
     dispose: () => live.dispose(),
   };
+}
+
+/** The relief as one small image in map coordinates: warm shadow on the far slopes, pale light on the near ones. */
+function reliefShade({ side, data }: { side: number; data: Uint8Array }, ground: CityPlanGround): HTMLCanvasElement {
+  const texture = document.createElement('canvas');
+  texture.width = texture.height = side;
+  const image = new ImageData(side, side);
+  const dark = ground.underdark ? [20, 18, 16] : [62, 52, 38];
+  const pale = ground.underdark ? [150, 144, 136] : [255, 252, 238];
+  // Snow keeps its shadows but has little room left for light.
+  const lift = 0.3 * (1 - 0.8 * (ground.snow ?? 0));
+  for (let k = 0; k < side * side; k++) {
+    const tone = (data[k] - 128) / 127;
+    const colour = tone < 0 ? dark : pale;
+    for (let i = 0; i < 3; i++) image.data[k * 4 + i] = colour[i];
+    image.data[k * 4 + 3] = Math.round(255 * (tone < 0 ? 0.42 * -tone : lift * tone));
+  }
+  texture.getContext('2d')!.putImageData(image, 0, 0);
+  return texture;
 }
 
 /** A single 16 KiB image in map coordinates, reused on pan and zoom. */

@@ -26,6 +26,7 @@
 - Toggle diagnostic overlays for quarters, blocks, parcels, land use, terrain water and biomes. Inspect their outlines and preview local land-use and relief edits before applying them.
 - Crop or extend supported maps with a preview of affected objects. The retained relief is copied and the region is rebuilt around the new extent. The operation can be undone.
 - Autosave keeps the last committed map while an edit is in progress. Export and share dialogs explain what a full project, recipe, share code or visual export keeps.
+- The city preview embedded in Fantasy Map Generator shades the relief under its contour lines and shows a larger loading bar.
 
 ## Alpha 0.3.18
 

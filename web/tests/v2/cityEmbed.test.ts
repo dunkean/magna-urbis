@@ -293,6 +293,10 @@ describe('city iframe contract', () => {
     expect(hill.contours.length).toBeGreaterThan(0);
     expect(hill.contours.every(path => path.pts.every(p => p.x >= 0 && p.y >= 0 && p.x <= 1000 && p.y <= 1000))).toBe(true);
     expect(hill.contours.every(path => path.pts.length >= 2)).toBe(true);
+    // Light from the west: the rising west slope is lit, the falling east slope is in shadow.
+    const { side, data } = hill.shade!;
+    expect(data[8 * side + 3]).toBeGreaterThan(128);
+    expect(data[8 * side + 12]).toBeLessThan(128);
   });
   it('crops the relief to the town and its fringe, and stops zooming out near the generated map', () => {
     const hints = read(new URL('https://example.org/embed.html?preview=1&seed=42'));
