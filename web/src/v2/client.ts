@@ -8,10 +8,11 @@ import { internGenerationProducts } from './terrainIntern';
 import { internLocalEdit } from './localEditIntern';
 import { createViewer, type Viewer } from '../ui/viewer';
 import type { World } from '../gen/types';
-import type { V2Settings, V2Progress, V2TownStage, V2WorkerResponse, V2RetainedNamesRequest } from './contracts';
+import type { V2Settings, V2Progress, V2TownStage, V2WorkerRequest, V2ResourceRequest, V2WorkerResponse, V2RetainedNamesRequest } from './contracts';
 import type { ResourcePayload } from '../../../rust/bridge/resources';
 import { generationWorldInput } from './workerWorld';
-import { unpackWorldLanduse } from './landusePack';
+import { restoreWorldResult, type TownBatch } from './worldResult';
+import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { packWorldPartitions, unpackWorldPartitions } from './urbanPack';
 import type { MapDisplayReport, MapRenderer } from './mapRenderer';
 import type { FrameState } from './display/readiness';
@@ -45,13 +46,7 @@ const CAPTURE_FRAMES = 30;
 
 export type Action = 'terrain' | 'region' | 'roads' | 'towns' | 'town' | 'settlements' | 'all';
 
-/** The world input of an engine request: a retained id, or the world with its town partitions packed. */
-function packedWorldInput(action: Action, world: World | undefined, retained?: { id: number; world: World }): { input: ReturnType<typeof generationWorldInput>; transfer: ArrayBuffer[] } {
-  const input = generationWorldInput(action, world, retained);
-  if (!input.world) return { input, transfer: [] };
-  const packed = packWorldPartitions(input.world);
-  return { input: { ...input, world: packed.world }, transfer: packed.transfer };
-}
+type WorldRetry = { retry?: { id: number; send: () => void } };
 
 /** Delay between replacing the engine worker after a heavy result and unpacking it: the terminated worker's heap is released. */
 const HEAVY_RELEASE_MS = 1000;
@@ -73,10 +68,10 @@ export class StudioClient {
   private engine = studioEngineWorker();
   private id = 0;
   /** `local`: a local edit of town `key` made from `base` (`internLocalEdit` keeps the unchanged objects of `base`). */
-  private pending: { id: number; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string }; trace?: LocalEditRunTrace } | null = null;
+  private pending: (WorldRetry & { id: number; base?: World; batches?: TownBatch[]; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string }; trace?: LocalEditRunTrace }) | null = null;
   private neuralDownload?: AbortController;
   /** Lazy resource payload requests (worker message `resources`), and the payload of the last terrain. */
-  private resourceRequests = new Map<number, { resolve: (payload: ResourcePayload | undefined) => void; reject: (error: Error) => void }>();
+  private resourceRequests = new Map<number, WorldRetry & { resolve: (payload: ResourcePayload | undefined) => void; reject: (error: Error) => void }>();
   private resourceCache?: { key: string; payload: Promise<ResourcePayload | undefined> };
   private world: World | null = null;
   private appearanceSettings?: V2Settings;
@@ -134,11 +129,42 @@ export class StudioClient {
         pending.trace?.phase('internEnd');
       }
     }
-    return internGenerationProducts(this.world, unpackWorldPartitions(unpackWorldLanduse(message.world)));
+    const world = restoreWorldResult(message.world, pending.batches, message.reusedTerrain, pending.base);
+    return internGenerationProducts(this.world, unpackWorldPartitions(unpackWorldLanduse(world)));
+  }
+  /** Resend only the original request's world. A queued resource read can outlive that world's token. */
+  private postWorld(request: V2WorkerRequest | V2ResourceRequest, world: World | undefined, owner: WorldRetry, trace?: LocalEditRunTrace): void {
+    const resources = 'type' in request;
+    const input = generationWorldInput(resources ? 'region' : request.action, world, this.retained);
+    const send = () => {
+      const land = packWorldLanduse(resources && world ? townlessWorld(world) : world);
+      const packed = packWorldPartitions(land.world);
+      trace?.phase('workerSent');
+      this.engine.postMessage({ ...request, world: packed.world }, [...land.transfer, ...packed.transfer]);
+    };
+    if (input.retainedWorldId !== undefined) owner.retry = { id: input.retainedWorldId, send };
+    else if (input.world) return send();
+    trace?.phase('workerSent');
+    this.engine.postMessage({ ...request, ...input });
   }
   private attachEngine(): void {
-    this.engine.onmessage = ({ data: m }) => {
+    this.engine.onmessage = ({ data: m }: MessageEvent<V2WorkerResponse>) => {
       const pending = this.pending;
+      const lazy = this.resourceRequests.get(m.id);
+      const owner = lazy ?? (pending?.id === m.id ? pending : undefined);
+      if (m.type === 'error' && owner?.retry && owner.retry.id === m.expiredWorldId) {
+        const { id, send } = owner.retry;
+        owner.retry = undefined;
+        if (this.retained?.id === id) this.retained = undefined;
+        try {
+          send();
+        } catch (error) {
+          if (lazy) this.resourceRequests.delete(m.id);
+          else this.pending = null;
+          owner.reject(error instanceof Error ? error : new Error(String(error)));
+        }
+        return;
+      }
       if (pending && m.id === pending.id && (m.type === 'local-result' || m.type === 'error') && m.trace) {
         pending.trace?.phase('workerReceived');
         pending.trace?.worker(m.trace);
@@ -147,8 +173,7 @@ export class StudioClient {
         this.capturedRequests = m.requests;
         return;
       }
-      if (m.type !== 'progress') publishWasmThreads(m.wasm);
-      const lazy = this.resourceRequests.get(m.id);
+      if ('wasm' in m) publishWasmThreads(m.wasm);
       if (lazy) {
         this.resourceRequests.delete(m.id);
         if (m.type === 'resources') lazy.resolve(m.payload);
@@ -156,7 +181,9 @@ export class StudioClient {
         return;
       }
       if (m.id !== this.pending?.id) return;
-      if (m.type === 'progress') {
+      if (m.type === 'town-batch') {
+        (this.pending!.batches ??= []).push(m.batch);
+      } else if (m.type === 'progress') {
         if (m.progress.stage === 'runtime-fallback') {
           if (m.progress.detail) markNativeUnavailable(m.progress.detail);
           if (this.runtimePreference) this.recordRuntime(browserRuntimeSettings(this.runtimePreference));
@@ -252,7 +279,7 @@ export class StudioClient {
     }
     const id = ++this.id;
     return new Promise((resolve, reject) => {
-      this.pending = { id, resolve, reject, progress, ...(localEdit && world && key ? { local: { base: world, key } } : {}), ...(trace ? { trace } : {}) };
+      this.pending = { id, resolve, reject, progress, base: action === 'towns' || action === 'town' ? world : undefined, ...(localEdit && world && key ? { local: { base: world, key } } : {}), ...(trace ? { trace } : {}) };
       this.runtimePreference = { ...settings, runtime: settings.runtime && { ...settings.runtime }, urban: settings.urban && { ...settings.urban } };
       const dispatch = async () => {
         if (this.runtimeCapabilities && !this.runtimeCapabilities().checked) await this.capabilitiesReady?.();
@@ -278,11 +305,11 @@ export class StudioClient {
         if (this.pending?.id !== id) return;
         // A resent world carries its town partitions packed (copies: the page keeps its objects).
         trace?.phase('inputPacking');
-        const sent = packedWorldInput(action, world, this.retained);
-        trace?.phase('workerSent');
-        this.engine.postMessage(
-          { id, action, settings, ...sent.input, key, keys, townStage, terrainStage, cityOutput, keepUrbanLanes, roadEdit, localEdit, assetBase: document.baseURI, ...(this.captureRequests ? { captureRequests: true } : {}), ...(trace ? { traceLocalEdit: true } : {}) },
-          sent.transfer,
+        this.postWorld(
+          { id, action, settings, key, keys, townStage, terrainStage, cityOutput, keepUrbanLanes, roadEdit, localEdit, assetBase: document.baseURI, ...(this.captureRequests ? { captureRequests: true } : {}), ...(trace ? { traceLocalEdit: true } : {}) },
+          world,
+          this.pending,
+          trace,
         );
       };
       void dispatch().catch(error => {
@@ -319,11 +346,11 @@ export class StudioClient {
     if (this.resourceCache?.key === key) return this.resourceCache.payload;
     const id = ++this.id;
     const payload = new Promise<ResourcePayload | undefined>((resolve, reject) => {
-      this.resourceRequests.set(id, { resolve, reject });
+      const owner = { resolve, reject, retry: undefined };
+      this.resourceRequests.set(id, owner);
       // Resources read the terrain only: a world the worker does not hold goes without its towns.
       try {
-        const sent = packedWorldInput('region', world === this.retained?.world ? world : townlessWorld(world), this.retained);
-        this.engine.postMessage({ type: 'resources', id, settings, ...sent.input }, sent.transfer);
+        this.postWorld({ type: 'resources', id, settings }, world, owner);
       } catch (error) {
         this.resourceRequests.delete(id);
         reject(error instanceof Error ? error : new Error(String(error)));

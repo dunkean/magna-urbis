@@ -1,5 +1,7 @@
 ## Alpha 0.3.19
 
+- Large regions now return towns in smaller batches to reduce memory spikes. City generation automatically retries if the worker loses its copy of the map.
+- High and Extra use less graphics memory for repeated windows, porch supports and wall panels in detailed views.
 - Simple wall gates have overhead timber lintels in the satellite view. Shared regional road sections are drawn once.
 - Short links beside walls stay connected as paths where only open land remains.
 - Town streets keep useful connections around blocks. Walls can include small inhabited fringes, and late street repairs reuse existing gates.

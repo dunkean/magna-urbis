@@ -1,12 +1,13 @@
 /// <reference lib="webworker" />
 import { generateTerrain, planRegion, rerouteRegion, generateTowns, generateTown, generateTownStage, updateRoadTowns, updateLocalTown, clearTerrainPreviews, namesRenamedAfterActions } from './engine';
 import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2RetainedNamesRequest, ProgressCallback } from './contracts';
-import { WorkerWorld } from './workerWorld';
+import { ExpiredWorkerWorld, WorkerWorld } from './workerWorld';
+import { packResultTerrain, sendTownBatches } from './worldResult';
 import { renameLocalTown, renameMap } from './mapNaming';
 import { packLocalEdit } from './localEditIntern';
 import { wasmThreadsInfo } from '../../../rust/bridge/wasmThreads';
 import { showCityStageOutput } from './cityStageOutput';
-import { packWorldLanduse } from './landusePack';
+import { packWorldLanduse, unpackWorldLanduse } from './landusePack';
 import { HEAVY_RESULT_BYTES, packWorldPartitions, unpackWorldPartitions } from './urbanPack';
 import { retryNativeStage, runtimeForRun, usesNativeRuntime } from './runtimeChoices';
 import type { V2Settings } from './contracts';
@@ -17,6 +18,8 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 // Serialize actions; the procedural cores retain per-thread scratch buffers.
 let queue = Promise.resolve();
 const retained = new WorkerWorld();
+const resolveInput = (request: V2WorkerRequest | V2ResourceRequest) => retained.resolve(request.retainedWorldId, unpackWorldPartitions(unpackWorldLanduse(request.world)));
+const failure = (error: unknown) => ({ error: error instanceof Error ? error.message : String(error), ...(error instanceof ExpiredWorkerWorld ? { expiredWorldId: error.id } : {}) });
 // Results are named after generation, so the town stage can skip its own names pass.
 namesRenamedAfterActions();
 const traceTime = (): number => performance.timeOrigin + performance.now();
@@ -29,7 +32,7 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
     const { id, settings } = request;
     queue = queue.then(async () => {
       try {
-        const world = retained.resolve(request.retainedWorldId, unpackWorldPartitions(request.world));
+        const world = resolveInput(request);
         if (!world) throw new Error('No map to process.');
         const selected = await runtimeForRun(settings);
         const payload = await retryNativeStage(
@@ -39,7 +42,7 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
         );
         scope.postMessage({ id, type: 'resources', payload } satisfies V2WorkerResponse);
       } catch (error) {
-        scope.postMessage({ id, type: 'error', error: error instanceof Error ? error.message : String(error) } satisfies V2WorkerResponse);
+        scope.postMessage({ id, type: 'error', ...failure(error) } satisfies V2WorkerResponse);
       }
     });
     return;
@@ -77,7 +80,8 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
     const stage = <T>(run: (effective: V2Settings) => Promise<T>): Promise<T> => retryNativeStage(settings, run, fallback, action);
     try {
       // A world sent by the page carries its town partitions packed (urbanPack.ts).
-      let world = retained.resolve(request.retainedWorldId, unpackWorldPartitions(request.world));
+      let world = resolveInput(request);
+      const base = action === 'towns' || action === 'town' ? world : undefined;
       const local = action === 'town' && request.localEdit && request.key && world ? { key: request.key, base: world } : undefined;
       if (action === 'terrain' || action === 'all') world = await stage(effective => generateTerrain(effective, progress, undefined, request.assetBase, request.terrainStage));
       if (!world) throw new Error('No map to process.');
@@ -115,7 +119,7 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
         delete world.stats['v2.cityOutput'];
         delete world.stats['v2.cityOutputKeys'];
       }
-      retained.retain(id, world);
+      // Packing and postMessage can both throw on a large map. Only advance the page's token after a successful send.
       sendCaptured();
       if (local) {
         if (trace) trace.packing = traceTime();
@@ -126,32 +130,35 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
           trace.packed = traceTime();
           trace.transferBytes = transferBytes;
         }
-        if (heavy) {
-          retained.clear();
-          await (await import('./rustUrban')).releaseUrbanLanes();
-        }
+        if (heavy) await (await import('./rustUrban')).releaseUrbanLanes();
         const wasm = wasmThreadsInfo();
         if (trace) trace.sent = traceTime();
         scope.postMessage({ id, type: 'local-result', delta, wasm, ...(heavy ? { heavy } : {}), ...(trace ? { trace } : {}) } satisfies V2WorkerResponse, transfer);
+        if (heavy) retained.clear();
+        else retained.retain(id, world);
         return;
       }
       // The WASM mode this worker actually runs (window.magnaWasmThreads on the page).
       // Land-use areas and town partitions travel packed (landusePack.ts, urbanPack.ts); the retained world keeps its own objects.
-      const landuse = packWorldLanduse(world),
+      let batchBytes = 0;
+      const rest = sendTownBatches(world, (batch, transfer) => {
+        batchBytes += transfer.reduce((sum, buffer) => sum + buffer.byteLength, 0);
+        scope.postMessage({ id, type: 'town-batch', batch } satisfies V2WorkerResponse, transfer);
+      });
+      const landuse = packWorldLanduse(rest),
         packed = packWorldPartitions(landuse.world);
-      const heavy = packed.transfer.reduce((sum, buffer) => sum + buffer.byteLength, 0) > HEAVY_RESULT_BYTES;
+      const heavy = packed.transfer.reduce((sum, buffer) => sum + buffer.byteLength, batchBytes) > HEAVY_RESULT_BYTES;
       // A heavy result (a town of about a million people): the page replaces this worker, so nothing is retained here.
-      if (heavy) {
-        retained.clear();
-        await (await import('./rustUrban')).releaseUrbanLanes();
-      }
-      scope.postMessage({ id, type: 'result', world: packed.world, wasm: wasmThreadsInfo(), ...(heavy ? { heavy } : {}) } satisfies V2WorkerResponse, [...landuse.transfer, ...packed.transfer]);
+      if (heavy) await (await import('./rustUrban')).releaseUrbanLanes();
+      scope.postMessage({ id, type: 'result', ...packResultTerrain(packed.world, base), wasm: wasmThreadsInfo(), ...(heavy ? { heavy } : {}) } satisfies V2WorkerResponse, [...landuse.transfer, ...packed.transfer]);
+      if (heavy) retained.clear();
+      else retained.retain(id, world);
     } catch (error) {
       sendCaptured();
       await (await import('./rustUrban')).releaseUrbanLanes();
       const wasm = wasmThreadsInfo();
       if (trace) trace.sent = traceTime();
-      send({ id, type: 'error', error: error instanceof Error ? error.message : String(error), wasm, ...(trace ? { trace } : {}) });
+      send({ id, type: 'error', ...failure(error), wasm, ...(trace ? { trace } : {}) });
     }
   });
 };

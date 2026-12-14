@@ -189,10 +189,11 @@ precision highp int;
 // codes no look changes on its length (32: lit window, 33 and 34: side and top of a lot boundary strip, the side it lies
 // on instead; 1024 x the crafted drawing layer); the colour slot (buildingsMesh.ts header); the terrain height under the
 // building, metres as drawn at full relief.
-layout(location=0) in vec3 position;
-layout(location=1) in vec3 normal;
-layout(location=2) in vec3 albedo;
-layout(location=4) in float seat;
+layout(location=0) in vec4 vertex;
+layout(location=1) in vec4 normalOrEnds;
+layout(location=2) in vec4 paintOrHeights;
+layout(location=4) in vec4 seatOrUv;
+layout(location=5) in vec4 panel;
 // The look table of the style on screen (buildingsLookTable.ts): per slot the colour, then snow + 16 x face code.
 uniform highp sampler2D uLook;
 // The selected building (buildingsLayer.ts highlight): its slots marked in a mask laid out as the look table, read only
@@ -222,6 +223,19 @@ out vec3 houseUv;
 out vec3 roofEdge;
 flat out int roofSeams;
 void main(){
+  vec3 position=vertex.xyz,normal=normalOrEnds.xyz,albedo=paintOrHeights.xyz;
+  float seat=seatOrUv.x;
+  // Ordinary positions have the implicit w=1. The shared facade strip has w=0 and
+  // selects exact endpoints, elevations and paint channels from the instance.
+  if(vertex.w==0.){
+    vec2 corner=panel.z>0.?vertex.yx:vertex.xy;
+    bool end=corner.x>0.,high=corner.y>0.;
+    position.xz=end?normalOrEnds.zw:normalOrEnds.xy;
+    position.y=high?paintOrHeights.y:paintOrHeights.x;
+    normal=vec3(paintOrHeights.z,0.,paintOrHeights.w);
+    albedo=vec3(end?seatOrUv.z:seatOrUv.x,high?seatOrUv.w:seatOrUv.y,panel.y);
+    seat=panel.x;
+  }
   n=normalize(normal);
   float code=floor((length(normal)-1.)*32.+.5);
   houseLayer=floor(code/1024.);code-=houseLayer*1024.;

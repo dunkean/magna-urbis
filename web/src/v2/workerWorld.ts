@@ -1,13 +1,19 @@
 import type { World } from '../gen/types';
 import type { V2Action } from './contracts';
 
+export class ExpiredWorkerWorld extends Error {
+  constructor(readonly id: number) {
+    super('The generation worker snapshot expired. Retry with the retained project.');
+  }
+}
+
 /** One bounded worker snapshot. Identity tokens never substitute an imported or edited world. */
 export class WorkerWorld {
   private current?: { id: number; world: World };
   resolve(id: number | undefined, provided: World | undefined): World | undefined {
     if (provided) return provided;
     if (id === undefined) return undefined;
-    if (id !== this.current?.id) throw new Error('The generation worker snapshot expired. Retry with the retained project.');
+    if (id !== this.current?.id) throw new ExpiredWorkerWorld(id);
     return this.current.world;
   }
   retain(id: number, world: World): void {

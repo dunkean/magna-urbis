@@ -3,6 +3,7 @@
 import { BUILDING_STRIDE, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
 import { BLOCK_CELLS, blockPart, type BuildingBlock } from './buildingsBlocks';
 import { expandBuildingPart, indexBuildingPart, shadowReferences, type BuildingPart } from './buildingsIndex';
+import { FacadePanels, type PanelBatch } from './buildingsPanels';
 import { SHAPE_BLOCK } from './groundShape';
 import type { TerrainHeights } from './heights';
 import { countWork } from '../workCount';
@@ -34,6 +35,8 @@ const NEIGHBOURHOOD_SPAN = 2,
  * which sampled two revisions of one tile in different work slices. */
 type GroundTiles = Map<number, Float32Array | undefined> | false;
 export interface BuildingLevel {
+  /** Counts below include six references per panel, in the same cell order. */
+  panels?: PanelBatch;
   vao: WebGLVertexArrayObject;
   buffer: WebGLBuffer;
   indexBuffer?: WebGLBuffer;
@@ -185,6 +188,7 @@ class JobQueue {
 const sameOrder = (a: number, b: number): boolean => a === b || (a !== a && b !== b);
 
 interface BuildingJob {
+  panels?: FacadePanels;
   slot: BuildingSlot;
   level: number;
   next: number;
@@ -222,7 +226,7 @@ interface BuildingJob {
   paint?: BuildingPaint;
   seat?: BuildingSeat;
 }
-const jobBytes = (job: BuildingJob): number => job.partBytes + (job.shadow?.byteLength ?? 0) + (job.charge?.bytes ?? 0);
+const jobBytes = (job: BuildingJob): number => job.partBytes + (job.panels?.data.byteLength ?? 0) + (job.shadow?.byteLength ?? 0) + (job.charge?.bytes ?? 0);
 export class BuildingBlockCache {
   slots: BuildingSlot[] = [];
   blocks: BuildingBlock[] = [];
@@ -496,6 +500,7 @@ export class BuildingBlockCache {
     gl.deleteBuffer(level.buffer);
     if (level.indexBuffer) gl.deleteBuffer(level.indexBuffer);
     gl.deleteVertexArray(level.vao);
+    if (level.panels) gl.deleteVertexArray(level.panels.vao);
     if (level.shadow?.buffer) gl.deleteBuffer(level.shadow.buffer);
     if (level.shadow?.vao) gl.deleteVertexArray(level.shadow.vao);
     level.charge?.release();
@@ -544,7 +549,7 @@ export class BuildingBlockCache {
       job.buffer = gl.createBuffer()!;
       gl.bindBuffer(gl.ARRAY_BUFFER, job.buffer);
       this.noteSubmission?.();
-      const vertexBytes = Math.max(4, (job.indexBytes ? job.unique : job.vertices) * stride);
+      const vertexBytes = Math.max(4, (job.indexBytes ? job.unique : job.vertices) * stride + (job.panels?.bytes ?? 0));
       gl.bufferData(gl.ARRAY_BUFFER, vertexBytes, gl.STATIC_DRAW);
       job.charge = this.charge('buildings:uploads', vertexBytes + job.vertices * job.indexBytes);
     } else {
@@ -554,7 +559,7 @@ export class BuildingBlockCache {
     while (job.uploaded < job.parts.length) {
       const part = job.parts[job.uploaded]!;
       job.parts[job.uploaded++] = undefined;
-      job.partBytes -= part.data.byteLength + part.indices.byteLength;
+      job.partBytes -= part.data.buffer.byteLength + part.indices.byteLength;
       // Parts never straddle a cell: the cells starting here start the part's shadow references too.
       while (job.shadowCell <= CELLS && job.cellFirst[job.shadowCell] <= job.refs) job.shadowFirst[job.shadowCell++] = job.shadowCount;
       if (part.indices.length) {
@@ -589,10 +594,16 @@ export class BuildingBlockCache {
     if (job.uploaded < job.parts.length) return false;
     while (job.shadowCell <= CELLS) job.shadowFirst[job.shadowCell++] = job.shadowCount;
     const vao = this.vertexArray(job.buffer, job.indexBuffer);
-    let bytes = job.vertexOffset + job.indexOffset,
+    const panels = job.panels?.count ? job.panels.upload(gl, job.buffer, job.vertexOffset) : undefined;
+    const vertices = job.vertices + 6 * (job.panels?.count ?? 0);
+    if (panels) {
+      for (let i = 0; i <= CELLS; i++) job.cellFirst[i] += 6 * panels.cellFirst[i];
+      countWork('volumes.facadePanels', job.panels!.count);
+    }
+    let bytes = job.vertexOffset + job.indexOffset + (job.panels?.bytes ?? 0),
       shadow: BuildingLevel['shadow'];
     // The shadow passes draw only the triangles that may cast one, through their own indices into the same vertices.
-    if (job.shadowCount < job.vertices) {
+    if (job.shadowCount < vertices) {
       const indexBytes = (job.indexBytes ? job.unique : job.vertices) <= 65535 ? 2 : 4;
       shadow = { indexBytes, vertices: job.shadowCount, cellFirst: job.shadowFirst };
       if (job.shadowCount) {
@@ -615,7 +626,8 @@ export class BuildingBlockCache {
       buffer: job.buffer,
       indexBuffer: job.indexBuffer,
       indexBytes: job.indexBytes,
-      vertices: job.vertices,
+      panels,
+      vertices,
       cellFirst: job.cellFirst,
       bytes,
       used: tick,
@@ -627,7 +639,7 @@ export class BuildingBlockCache {
     };
     this.bytes += bytes;
     if (job.level === job.slot.levels.length - 1) this.coarseBytes += bytes;
-    this.weigh(job.slot, job.level, job.vertices);
+    this.weigh(job.slot, job.level, vertices);
     countWork('volumes.meshUploadBytes', bytes);
     return true;
   };
@@ -814,10 +826,16 @@ export class BuildingBlockCache {
       const job = this.pending!;
       job.paint ??= paint;
       job.seat ??= seat;
+      // The detailed house level contains the windows and porch meshes. Keep the distant levels
+      // at a single draw per block and skip all structures and lot boundaries.
+      if (job.level === 0 && paint.slots && job.slot.block.key.endsWith('/building')) job.panels ??= new FacadePanels(CELLS);
       const cells = job.slot.block.cells,
         count = job.slot.block.buildings.length;
       while (job.next < count) {
-        while (job.cell < CELLS && job.next >= cells[job.cell + 1]) job.cellFirst[++job.cell] = job.vertices;
+        while (job.cell < CELLS && job.next >= cells[job.cell + 1]) {
+          job.cellFirst[++job.cell] = job.vertices;
+          if (job.panels) job.panels.cellFirst[job.cell] = job.panels.count;
+        }
         // A crafted house can take a millisecond to mesh: a fixed chunk of BUILD_CHUNK held a 3 ms pan slice for 5 to
         // 12 ms. At least one building per slice, so a block always progresses.
         const room = Math.max(1, Math.min(BUILD_CHUNK, Math.floor((deadline - performance.now()) / this.buildingMs))),
@@ -826,20 +844,27 @@ export class BuildingBlockCache {
           part = blockPart(job.slot.block, job.level, paint, seat!, job.next, to);
         this.buildingMs = Math.max(0.02, this.buildingMs * 0.7 + ((performance.now() - chunkStart) / (to - job.next)) * 0.3);
         countWork('volumes.meshBuildingVisits', to - job.next);
-        const indexed = indexBuildingPart(part, job.unique);
+        const indexed = indexBuildingPart(job.panels ? job.panels.extract(part) : part, job.unique);
+        if (job.panels) {
+          indexed.low = Math.min(indexed.low, job.panels.low);
+          indexed.high = Math.max(indexed.high, job.panels.high);
+        }
         job.low = Math.min(job.low, indexed.low);
         job.high = Math.max(job.high, indexed.high);
         if (indexed.low < job.slot.block.low) job.slot.block.low = indexed.low;
         if (indexed.high > job.slot.block.high) job.slot.block.high = indexed.high;
         job.parts.push(indexed);
-        job.partBytes += indexed.data.byteLength + indexed.indices.byteLength;
+        job.partBytes += indexed.data.buffer.byteLength + indexed.indices.byteLength;
         job.unique += indexed.unique;
         job.vertices += indexed.indices.length;
         job.next = to;
         if (performance.now() >= deadline) break;
       }
       if (job.next >= count) {
-        while (job.cell < CELLS) job.cellFirst[++job.cell] = job.vertices;
+        while (job.cell < CELLS) {
+          job.cellFirst[++job.cell] = job.vertices;
+          if (job.panels) job.panels.cellFirst[job.cell] = job.panels.count;
+        }
       }
       if (job.next >= count && performance.now() < deadline && this.uploadStep(job, deadline, tick)) {
         this.pending = undefined;

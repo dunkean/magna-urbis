@@ -32,6 +32,7 @@ import { COVER_GRAIN_MAX_MPP } from '../buildingMaterials';
 import { HouseSurfaceTexture, houseSurfaceCount } from '../houseSurfaceTexture';
 import { CRAFTED_BLOCK_MARGIN } from '../craftedMassingBounds';
 import { BuildingBlockCache, type BuildingLevel as Level, type BuildingSlot as Slot } from './buildingsCache';
+import { drawPanels } from './buildingsPanels';
 import type { VolumeTownLook } from '../city/buildingLook';
 import { BuildingDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagnostics';
 import { buildingTriangleBudget, getViewDepth, VIEW_DEPTH_MAX } from './viewDepth';
@@ -1156,16 +1157,33 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
                     gl.uniform4f(u.uBlock, b.origin[0] - tx, b.origin[1] - ty, -tz, slot.planGround?.lightness ?? -1);
                   }
                   const level = levels[i],
-                    count = counts[i],
                     subset = shadows ? level.shadow : undefined;
+                  let count = counts[i],
+                    first = firsts[i];
                   if (level.dropped || !count) continue;
+                  const panels = level.panels;
+                  if (panels && !shadows) {
+                    // Draws cover contiguous whole cells. Convert logical references back to each stream's range.
+                    const start = level.cellFirst.indexOf(first),
+                      end = level.cellFirst.indexOf(first + count);
+                    const offset = panels.cellFirst[start],
+                      instances = panels.cellFirst[end] - offset;
+                    if (instances) {
+                      drawPanels(gl, level.buffer, panels, offset, instances);
+                      stats.drawCalls++;
+                      stats.triangles += instances * 2;
+                    }
+                    first -= offset * 6;
+                    count -= instances * 6;
+                    if (!count) continue;
+                  }
                   if (subset) {
                     gl.bindVertexArray(subset.vao!);
-                    gl.drawElements(gl.TRIANGLES, count, subset.indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, firsts[i] * subset.indexBytes);
+                    gl.drawElements(gl.TRIANGLES, count, subset.indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, first * subset.indexBytes);
                   } else {
                     gl.bindVertexArray(level.vao);
-                    if (level.indexBytes) gl.drawElements(gl.TRIANGLES, count, level.indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, firsts[i] * level.indexBytes);
-                    else gl.drawArrays(gl.TRIANGLES, firsts[i], count);
+                    if (level.indexBytes) gl.drawElements(gl.TRIANGLES, count, level.indexBytes === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, first * level.indexBytes);
+                    else gl.drawArrays(gl.TRIANGLES, first, count);
                   }
                   stats.drawCalls++;
                   stats.triangles += count / 3;

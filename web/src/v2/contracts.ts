@@ -195,9 +195,10 @@ export type V2WorkerResponse =
   | { id: number; type: 'resources'; payload?: import('../../../rust/bridge/resources').ResourcePayload }
   /** `heavy`: the town packs moved with the result exceed HEAVY_RESULT_BYTES (urbanPack.ts); the page replaces this worker
    * before unpacking, so the tab's shared JS heap never holds the worker's copy of the town and the page's at once. */
-  | { id: number; type: 'result'; world: World; wasm?: WasmThreadsInfo; heavy?: boolean }
+  | { id: number; type: 'result'; world: World; reusedTerrain?: string[]; wasm?: WasmThreadsInfo; heavy?: boolean }
+  | { id: number; type: 'town-batch'; batch: import('./worldResult').TownBatch }
   | { id: number; type: 'local-result'; delta: import('./localEditIntern').LocalEditDelta; wasm?: WasmThreadsInfo; heavy?: boolean; trace?: import('./localEditTrace').LocalEditWorkerTrace }
-  | { id: number; type: 'error'; error: string; wasm?: WasmThreadsInfo; trace?: import('./localEditTrace').LocalEditWorkerTrace }
+  | { id: number; type: 'error'; error: string; expiredWorldId?: number; wasm?: WasmThreadsInfo; trace?: import('./localEditTrace').LocalEditWorkerTrace }
   /** The engine requests of the run (V2WorkerRequest.captureRequests), sent before its result or error. */
   | { id: number; type: 'capture'; requests: import('./requestCapture').CapturedRequest[] };
 
