@@ -43,6 +43,8 @@
 - Autosave keeps the last committed map while an edit is in progress. Export and share dialogs explain what a full project, recipe, share code or visual export keeps.
 - The city preview embedded in Fantasy Map Generator shades the relief under its contour lines and shows a larger loading bar.
 
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference on a physical Mac remains unverified.
+
 ## Alpha 0.3.18
 
 - Town walls can be redrawn on the 2D map: the Wall tool of the editing bar, or "Edit shape and gates" in a wall's dialog, shows handles on the curtain and markers on the land gates. Drag a point or a gate, double-click the wall to add a point, Shift+click to add a gate, right-click to remove one, and turn a gate into a postern. Validate rebuilds the town around the drawn wall, and its other circuits, such as a garrison fort, stay where they were; the drawn shape and gates are saved with the project and in the city code, and "Reset shape and gates" returns to the generated ones.

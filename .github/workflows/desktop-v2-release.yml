@@ -204,7 +204,16 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         shell: bash
         run: |
+          version="${RELEASE_TAG#desktop-v}"
+          awk -v heading="## Alpha $version" '
+            $0 == heading { found = 1; next }
+            found && /^## Alpha / { exit }
+            found { print }
+            END { if (!found) exit 1 }
+          ' docs/DESKTOP_RELEASE_NOTES.md > release-notes.md
+          printf '\n[Full desktop changelog](https://github.com/%s/blob/%s/docs/DESKTOP_RELEASE_NOTES.md)\n' \
+            "$GH_REPO" "$RELEASE_TAG" >> release-notes.md
           gh release create "$RELEASE_TAG" release-v2/* --verify-tag --draft --prerelease \
             --title "Magna Urbis V2 Alpha — $RELEASE_TAG" \
-            --generate-notes --notes-file docs/DESKTOP_RELEASE_NOTES.md
+            --notes-file release-notes.md
           gh release edit "$RELEASE_TAG" --draft=false --prerelease
