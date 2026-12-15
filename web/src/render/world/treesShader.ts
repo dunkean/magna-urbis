@@ -296,7 +296,7 @@ void main(){
     float a=dot(d,d),mid=-dot(start,d)/a;
     vec3 closest=start+mid*d;
     bool fir=crownAxes.w>.5,fruit=crownAxes.w<-.5;
-    float disc=(fir?2.:fruit?1.32:1.)-dot(closest,closest);
+    float disc=(fir?2.:fruit?1.45:1.)-dot(closest,closest);
     if(disc<0.)discard;
     float invSpeed=inversesqrt(a),halfChord=sqrt(disc);
     mat2 turn=mat2(crownRotation.x,crownRotation.y,-crownRotation.y,crownRotation.x);
