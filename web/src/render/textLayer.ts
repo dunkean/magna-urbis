@@ -295,7 +295,13 @@ export function drawMapLabels(ctx: CanvasRenderingContext2D, placed: PlacedMapLa
         case 'city':
         case 'village':
         case 'hamlet':
+          ctx.strokeStyle = st.halo ?? pal.lab.halo;
+          ctx.lineWidth = halo;
+          ctx.globalAlpha = (pl.opacity ?? 1) * (st.haloOpacity ?? pal.lab.haloOp);
           paintSettlementIcon(ctx, st.symbol, x, y, r);
+          ctx.stroke();
+          ctx.globalAlpha = pl.opacity ?? 1;
+          ctx.fill();
           break;
         case 'cross':
           ctx.moveTo(x, y - r * 1.25);

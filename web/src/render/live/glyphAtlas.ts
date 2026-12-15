@@ -157,11 +157,11 @@ export class GlyphAtlas {
     });
   }
 
-  symbol(shape: LabelSymbol | undefined, r: number, dpr: number): readonly AtlasSprite[] {
-    const key = JSON.stringify(['symbol', shape ?? 'dot', r, dpr]),
+  symbol(shape: LabelSymbol | undefined, r: number, dpr: number, halo = 0): readonly AtlasSprite[] {
+    const key = JSON.stringify(['symbol', shape ?? 'dot', r, dpr, halo]),
       hit = this.sprites.get(key);
     if (hit) return hit;
-    const extent = Math.ceil((r * 1.25 + 0.8) * dpr + 2);
+    const extent = Math.ceil((r * 1.25 + 0.8 + halo / 2) * dpr + 2);
     return this.raster(key, -extent, -extent, 2 * extent, 2 * extent, dpr, c => {
       c.lineWidth = 1.1;
       c.lineJoin = 'round';
@@ -174,6 +174,10 @@ export class GlyphAtlas {
         case 'village':
         case 'hamlet':
           paintSettlementIcon(c, shape, 0, 0, r);
+          if (halo > 0) {
+            c.lineWidth = halo;
+            c.stroke();
+          }
           break;
         case 'cross':
           c.moveTo(0, -r * 1.25);

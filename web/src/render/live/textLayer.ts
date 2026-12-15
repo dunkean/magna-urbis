@@ -398,6 +398,11 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       const sprites = atlas.symbol(st.symbol, placed.symbol.r, state.dpr),
         anchor = liveSymbolAnchor(source, placed.symbol),
         height = state.relief ? state.relief.heightAt(anchor.worldX, anchor.worldY) : 0;
+      if (placed.label.kind === 'population') {
+        for (const sprite of atlas.symbol(st.symbol, placed.symbol.r, state.dpr, item.halo)) {
+          appendInstance(state.passes[0], sprite, anchor, item.stroke, source.view, height, false);
+        }
+      }
       for (const sprite of sprites) appendInstance(state.passes[2], sprite, anchor, item.fill, source.view, height, false);
       item.symbolDone = true;
       state.symbols++;
