@@ -1,4 +1,5 @@
 /** Indexed tree silhouettes. All three levels read the same instances, palette and seasonal colours. */
+import fruitCrown from '../ground/modules/fruitCrown.glsl?raw';
 import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PROFILE_GLSL } from '../terrain3dTrees';
 import { TREE_FADE_FS, TREE_FADE_VS } from './treesFade';
@@ -200,7 +201,8 @@ void main(){
   bool firCard=spire&&!trunk&&uSegments==0;
   bool solidCrown=(form==0&&!trunk&&uSegments>=0)||firCard;
   vec2 spread=firCard?vec2(1.):vec2(.96+.04*phase.x,.89+.075*phase.y);
-  crownAxes=solidCrown?vec4(r*spread,.5*(h-bottom)*uRelief.y,float(firCard)):vec4(0.);
+  bool fruit=(int(treeColor.w+.5)&${TREE_FRUIT})!=0;
+  crownAxes=solidCrown?vec4(r*spread,.5*(h-bottom)*uRelief.y,fruit?-1.:float(firCard)):vec4(0.);
   crownCentre=vec3(place,treeBase.z*uRelief.x+uBlock.z+.5*(h+bottom)*uRelief.y);
   crownRotation=vec3(phase,treeShape.w*13.);
   if(solidCrown){
@@ -280,6 +282,7 @@ void clipFace(vec3 n,float limit,vec3 p,vec3 v,inout vec2 span,inout vec3 nearN,
   if(rate<0.&&hit>span.x){span.x=hit;nearN=n;}
   if(rate>0.&&hit<span.y){span.y=hit;farN=n;}
 }
+${fruitCrown}
 const vec3 broadFaces[6]=vec3[6](
   vec3(0.,.52573,.85065),vec3(0.,-.52573,.85065),
   vec3(.52573,.85065,0.),vec3(-.52573,.85065,0.),
@@ -292,15 +295,34 @@ void main(){
     vec3 d=ray/crownAxes.xyz,start=(eye-crownCentre)/crownAxes.xyz;
     float a=dot(d,d),mid=-dot(start,d)/a;
     vec3 closest=start+mid*d;
-    bool fir=crownAxes.w>.5;
-    float disc=(fir?2.:1.)-dot(closest,closest);
+    bool fir=crownAxes.w>.5,fruit=crownAxes.w<-.5;
+    float disc=(fir?2.:fruit?1.32:1.)-dot(closest,closest);
     if(disc<0.)discard;
     float invSpeed=inversesqrt(a),halfChord=sqrt(disc);
     mat2 turn=mat2(crownRotation.x,crownRotation.y,-crownRotation.y,crownRotation.x);
     vec3 v=vec3(turn*d.xy,d.z)*invSpeed,p0=vec3(turn*closest.xy,closest.z);
     vec2 span=vec2(-halfChord,halfChord);
     vec3 nearN=vec3(0.),farN=vec3(0.);
-    if(fir){
+    if(fruit){
+      // First visible tuft on this ray, in the same frame at all three mesh budgets.
+      span=vec2(2.,-2.);
+      for(int i=0;i<5;i++){
+        vec4 tuft=fruitTuft(i,crownRotation.xy);
+        vec3 delta=p0-tuft.xyz;
+        float along=-dot(delta,v);
+        float chord=tuft.w*tuft.w-dot(delta,delta)+along*along;
+        if(chord<0.)continue;
+        float halfWidth=sqrt(chord);
+        if(along-halfWidth<span.x){
+          span.x=along-halfWidth;
+          nearN=(delta+span.x*v)/tuft.w;
+        }
+        if(along+halfWidth>span.y){
+          span.y=along+halfWidth;
+          farN=(delta+span.y*v)/tuft.w;
+        }
+      }
+    }else if(fir){
       // The far silhouette has a horizontal underside and a taper even when viewed obliquely.
       clipFace(vec3(0.,0.,-1.),1.,p0,v,span,nearN,farN);
       vec2 dir=vec2(1.,0.);

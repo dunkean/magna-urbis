@@ -25,9 +25,16 @@ float landClassShare(int lc, float w[13]) {
 // The last vine plant's frame (its oval coordinates and lobed radius, over the width; 9 where none was drawn), which the
 // Satellite paint (occupation.glsl) shades into a lit bush with its shadow.
 vec3 lcV = vec3(9.0);
-float landClassMark(int lc, vec2 world, float fp, float inside) {
+float landClassMark(int lc, vec2 world, float fp, float inside, float stripEdge) {
   vec4 s = uLandClassShape[lc & 31];
   int mark = int(s.x);
+  // The actual risers curve with the hillside. Trace the same strip distance
+  // as the crops, then merge into an average coverage as the steps recede.
+  if (mark == 3 && (lc >> 5) == 7) {
+    float blur = max(0.35, 0.65 * fp);
+    float wall = 1.0 - sm(0.85 - blur, 0.85 + blur, abs(stripEdge));
+    return mix(wall, 0.12, sm(1.5, 6.0, fp));
+  }
   float period = s.y * exp2(float((lc >> 5) - 4) / 6.0), width = s.z, hw = width * 0.5;
   float edge = hw * period;
   if (mark == 8) return sm(edge + max(fp, 0.2), edge, abs(inside - edge)) * sm(6.0, 2.0, fp);
@@ -70,9 +77,9 @@ float landClassMark(int lc, vec2 world, float fp, float inside) {
 // table holds), 0 keeps them.
 // `lc` is the class raster byte: the class, and in its top three bits the row spacing level (style/landClasses.ts
 // rowSpacingLevel: 2^((level - 4) / 6) times the class period).
-vec3 landClassPaint(int lc, float inside, vec2 world, float fp, float green, vec3 bare, vec3 base, float share, float lift) {
+vec3 landClassPaint(int lc, float inside, vec2 world, float fp, float green, vec3 bare, vec3 base, float share, float lift, float stripEdge) {
   if (lc <= 0 || share <= 0.0 || inside <= 0.0) return base;
-  float mark = landClassMark(lc, world, fp, inside);
+  float mark = landClassMark(lc, world, fp, inside, stripEdge);
   lc &= 31;
   vec4 t = uLandClassTint[lc], k = uLandClassInk[lc];
   float soft = sm(0.0, max(fp, 0.45 * uLandClassRect.z / float(textureSize(uLandClass, 0).x)), inside);

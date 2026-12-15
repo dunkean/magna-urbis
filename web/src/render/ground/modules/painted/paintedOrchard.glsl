@@ -17,6 +17,11 @@ vec3 paintOrchard(vec3 fill, vec2 at, float fp) {
     vec2 p = (at - root) / radius;
     if (max(abs(p.x), abs(p.y)) > 1.8 || !orchardRooted(root, axis, radius)) continue;
     Brush brush = paintPick(3, 0.0, foliage, h);
+    // Vary the shoulders of the brush around the planted point. Use the same
+    // coordinates for the shadow so its silhouette follows the foliage.
+    vec2 tilt = vec2(draw(h, 8), draw(h, 0)) * 2.0 - 1.0;
+    vec2 side = clamp(p, -1.0, 1.0);
+    p += tilt * (0.18 * side.yx * side.yx - 0.11 * side.xy * side.yx);
     int level = paintLevel(brush, radius, fp);
     shadow = max(shadow, paintAtlas(max(level - 1, 0), brush, p - PAINT_SHADE_SIDE).w);
     vec4 stamp = paintAtlas(level, brush, p);

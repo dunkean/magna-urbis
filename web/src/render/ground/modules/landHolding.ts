@@ -6,4 +6,4 @@ import pass from './landHolding.pass.glsl?raw';
 export const landHoldingPass = pass;
 
 // occupation.rs holdings.
-export const landHolding: GroundModule = { name: 'landHolding', glsl, requires: ['noise', 'climate', 'relief', 'crops', 'land', 'pack', 'landRead', 'holdingPack'], inputs: ['landDetail'], uniforms: () => ({}) };
+export const landHolding: GroundModule = { name: 'landHolding', glsl, requires: ['noise', 'climate', 'relief', 'crops', 'land', 'pack', 'landRead', 'holdingPack'], inputs: ['landDetail', 'landClass'], uniforms: () => ({}) };

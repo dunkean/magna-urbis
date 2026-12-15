@@ -333,6 +333,9 @@ uniform usampler2D uLandClass;
 uniform vec4 uLandClassRect;
 uniform bool uHasLandClass;
 
+// 1 + the terrace index in style/landClasses.ts (high bits carry strip detail).
+bool terraceClass(int lc) { return (lc & 31) == 11; }
+
 // The pixel's class and its distance inside that class's boundary (m): of the 2x2 texels around the pixel, the class with
 // the largest bilinear share, whose 0.5 share is the boundary. The class looks fade in from it and the paddock fence
 // follows it, so a class ends along a soft curve rather than in the grid's cell steps.

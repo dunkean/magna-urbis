@@ -75,7 +75,7 @@ float paintStroke(float distance, float width, float aa, vec2 along, uint salt) 
 }
 
 // Painter::holdings: town and meadow tints, crop fills with plough lines, plant rows or orchard brushes, the inked parcel edge.
-float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp, out float orchardShare) {
+float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp, bool terraced, out float orchardShare) {
   orchardShare = 0.0;
   if (!mHasOccupation() || !rectContains(uOccupationRect, at)) return 1e9;
   float k[13] = occClasses(at);
@@ -114,6 +114,7 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp, out flo
   // Brush strokes laid along the rows, two widths fading in and out with the footprint: close up the strip reads as one
   // drag of a loaded brush, from afar as a slightly streaked band.
   for (int i = 0; i < 2 + uLoopZero; i++) {
+    if (terraced) break;
     float width = spacingBase * (i == 0 ? 0.9 : 4.2);
     float seen = (i == 0 ? 1.0 : sm(0.04, 0.12, fp / width)) * (1.0 - sm(0.35, 0.8, fp / width));
     if (seen <= 0.0) continue;
@@ -121,7 +122,7 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp, out flo
     float streak = paintWash(local, paintSeed() + uPaintedStrokes_plantSalt + uint(31 + 7 * i));
     fill *= 1.0 + seen * (1.0 - orchard) * (i == 0 ? 0.055 : 0.04) * streak;
   }
-  float fade = 1.0 - sm(0.18, 0.86, fp / spacingBase);
+  float fade = terraced ? 0.0 : 1.0 - sm(0.18, 0.86, fp / spacingBase);
   // Furrows on the turned soil, plough and fallow; plant rows from the stubble on (rows follow crop position, not pigment).
   float plough = (1.0 - sm(0.17, 0.2, crop)) * 0.42 * (1.0 - orchard);
   float plants = (1.0 - orchard) * sm(0.25, 0.29, crop);
@@ -178,11 +179,11 @@ PaintedGround paintedGround(vec2 at, float fp) {
   g.gradient = surface.yz;
   float width = uPaintShape.y * (0.92 + 0.58 * mottle + 0.19 * bloom);
   g.beach = coast > -1e29 ? max(beachAt(at), (1.0 - sm(0.32 * width, width + fp * 0.5, -coast)) * (1.0 - sm(0.13, 0.37, grade))) : 0.0;
-  if (g.beach < 0.98) g.edge = paintHoldings(g.albedo, at, grain + bloom * 0.012, fp, g.orchard);
   // The refined land-use class (vine rows, olive dots, paddy bunds...) over its parent's paint (landClass.glsl).
   float inside;
   int lc = g.beach < 0.98 && mHasOccupation() && rectContains(uOccupationRect, at) ? mLandClass(at, inside) : 0;
-  if (lc > 0) g.albedo = landClassPaint(lc, inside, at, fp, uPaintRows.w, uPaintDryGrass, g.albedo, landClassShare(lc, occClasses(at)) * (1.0 - g.beach), 1.0);
+  if (g.beach < 0.98) g.edge = paintHoldings(g.albedo, at, grain + bloom * 0.012, fp, terraceClass(lc), g.orchard);
+  if (lc > 0) g.albedo = landClassPaint(lc, inside, at, fp, uPaintRows.w, uPaintDryGrass, g.albedo, landClassShare(lc, occClasses(at)) * (1.0 - g.beach), 1.0, g.edge);
   // Snow lies over the ground and the strips; the field limits stay inked through it, as on a winter sheet.
   g.snow = paintSnow(g.height, grade, mottle, bloom) * (1.0 - g.beach);
   if (g.snow > 0.0) {

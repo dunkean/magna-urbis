@@ -234,6 +234,7 @@ const TUFT_HEIGHT = 0.22;
 const packTree = (pigment: number, sheds: boolean, draw: number, high: number, hue: number): number => pigment | (sheds ? 4 : 0) | (draw << 3) | (high << 11) | (hue << 19);
 /** Look up foliage and tint the tree as its inked town stamp does. */
 const INKED_TOWN_TREE = 1 << 21;
+const PAINTED_ORCHARD = 1 << 22;
 /** Instance float 6: the bare brush (integer part) and the brush turn as a share of a full turn. */
 const packTurn = (bare: number, turn: number): number => bare + ((((turn / (2 * Math.PI)) % 1) + 1) % 1);
 /** The parchment marks' lattice (paperWoods.glsl PAPER_SPACING) and salt (paper.params.ts paperMarks.salt). */
@@ -331,7 +332,7 @@ export class PaintedTreePlacement {
   private paint(out: number[], x: number, y: number, ground: number, radius: number, setting: number, needle: number, hash: number, pigment: number, jitter: number): void {
     const pick = vegetationPick(this.zone, setting, needle, hash),
       [r, g, b] = pick.tint;
-    out.push(x, y, ground, radius, radius / VEGETATION_BRUSH_SCALE, (pick.index + 1) * (pick.mirror ? -1 : 1), packTurn(pick.bare, pick.turn), jitter, r, g, b, packTree(pigment, pick.sheds, (hash >>> 24) & 255, Math.round(needle * 255), 0));
+    out.push(x, y, ground, radius, radius / VEGETATION_BRUSH_SCALE, (pick.index + 1) * (pick.mirror ? -1 : 1), packTurn(pick.bare, pick.turn), jitter, r, g, b, packTree(pigment, pick.sheds, (hash >>> 24) & 255, Math.round(needle * 255), 0) | (setting === 3 ? PAINTED_ORCHARD : 0));
   }
 
   /** The trees whose root falls in [minX, minX + side) x [minY, minY + side), as tree-layer instances (world x, y:

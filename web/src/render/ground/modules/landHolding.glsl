@@ -48,7 +48,9 @@ Holding holding(OccSite site, float green, vec3 bare, float dry) {
   color *= 1.0 + mottle * (0.025 * patchy + 0.02 * soil);
   float ridge = (1.0 - sm(2.4, 5.0, fp)) * (1.0 - sm(0.16, 0.24, crop)) * sm(0.35, 0.75, 0.5 + 0.5 * sin(cropByte * 97.0 + 0.4));
   float row = 1.0 - sm(0.35, 0.95, fp);
-  if (ridge > 0.0 || row > 0.0) {
+  // Straight furrows and their relief would cross the hillside's contour walls.
+  float inside;
+  if ((ridge > 0.0 || row > 0.0) && !terraceClass(mLandClass(world, inside))) {
     vec2 across = cropAcross(cropSample);
     float u = dot(world, across);
     float phase = u * 6.2831855 / 10.0;

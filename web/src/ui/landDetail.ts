@@ -204,6 +204,14 @@ export function holdingCrops(landuse: LandUseLayer, cultures?: LandCultures): Ma
   landuse.areas
     .filter(area => DETAILED.has(area.kind))
     .forEach((area, index) => {
+      // The treads of one hillside carry one crop at slightly different stages.
+      // Keep them within the green part of both ramps, away from stray cereal strips.
+      if (area.landClass === 'terrace') {
+        const tone = 0.79 + 0.14 * unit(index * 2 + 1);
+        const strips = (area.strips ?? []).map((_, k) => tone + 0.09 * (unit(index * 8191 + k + 2) - 0.5));
+        deck.set(area, { tone, strips });
+        return;
+      }
       let cx = 0,
         cy = 0;
       for (const p of area.poly) {
@@ -400,7 +408,7 @@ function buildLandDetail(landuse: LandUseLayer, cultures: LandCultures | undefin
   const orchards = areas
     .filter(a => a.kind === 'orchard')
     .map(a => ({ poly: a.poly, holes: a.holes, along: orchardAxis(a), landClass: a.landClass, rowSpacing: isLandClass(a.landClass) ? rowSpacingOfLevel(a.landClass, rowSpacingLevel(a.landClass, a.rowSpacing)) : a.rowSpacing }));
-  return { x, y, width: n * cell, n, rgba, orchards, classes: landClassRaster(landuse), key: `land:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}` };
+  return { x, y, width: n * cell, n, rgba, orchards, classes: landClassRaster(landuse, cell <= MAX_STRIP_CELL), key: `land:${x}:${y}:${n * cell}:${n}:${(hash >>> 0).toString(36)}` };
 }
 
 /** Finest cell and largest side of the class raster: a class names a whole area, its marks are drawn by the shader. */
@@ -411,7 +419,7 @@ const CLASS_MAX_N = 2048;
  * style/landClasses.ts LAND_CLASSES (0 none), the top three the area's row spacing level (rowSpacingLevel, 0 the class
  * period; a fungal grove's cutting stage, fungalStageLevel). The GPU ground (landClass.glsl) gives each class its material, rows at the parcel's spacing. Nearest texel, no mips.
  */
-export function landClassRaster(landuse: LandUseLayer): LandDetail['classes'] {
+export function landClassRaster(landuse: LandUseLayer, stripsRasterized = true): LandDetail['classes'] {
   const areas = landuse.areas.filter(area => isLandClass(area.landClass));
   let minX = Infinity,
     minY = Infinity,
@@ -432,7 +440,12 @@ export function landClassRaster(landuse: LandUseLayer): LandDetail['classes'] {
     y = (Math.floor(minY / cell) - 1) * cell;
   const data = new Uint8Array(n * n);
   for (const area of areas) {
-    const id = (LAND_CLASSES.indexOf(area.landClass as LandClass) + 1) | ((fungalStageLevel(area) ?? rowSpacingLevel(area.landClass as LandClass, area.rowSpacing)) << ROW_LEVEL_SHIFT);
+    // Terraces have no regular row spacing. Level 7 tells landClass.glsl to trace
+    // the contour edges in land detail. Level 4 keeps the coarse fallback.
+    const level = area.landClass === 'terrace'
+      ? stripsRasterized && area.strips?.length ? 7 : 4
+      : fungalStageLevel(area) ?? rowSpacingLevel(area.landClass as LandClass, area.rowSpacing);
+    const id = (LAND_CLASSES.indexOf(area.landClass as LandClass) + 1) | (level << ROW_LEVEL_SHIFT);
     fillRings([area.poly, ...(area.holes ?? [])], x, y, cell, n, (from, to) => data.fill(id, from, to));
   }
   // A lane or hedge narrower than a cell between two areas of one class leaves a dotted chain of lone texels: they take

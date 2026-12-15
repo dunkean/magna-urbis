@@ -63,6 +63,7 @@ flat out ivec2 vCell;        // specimen id, sprite level
 flat out vec3 vCrown;        // the tree's 2D crown colour, as a mean over its crown
 flat out vec3 vArtMean;      // the specimen's foliage art, as a mean
 flat out float vSnow;
+flat out vec2 vFruitTilt;
 ${TREE_FADE_VS}
 const float BASE=${BASE};
 // Away from the light (world x east, y south), and across it.
@@ -84,6 +85,7 @@ void main(){
   gl_Position=uProjection*vec4(pos,1.);
   int bits=int(treeColor.w+.5),pigment=bits&3,high=(bits>>11)&255,hue=(bits>>19)&3;
   bool sheds=(bits&4)!=0,town=(bits&(1<<21))!=0;
+  vFruitTilt=(bits&(1<<22))!=0 ? vec2(cos(treeShape.w),sin(treeShape.w)) : vec2(0.);
   float draw=float((bits>>3)&255)/256.;
   // stand.glsl forestEnvironment's foliage, then the leaf fall of the 2D pick: a shedding tree gives way to its bare specimen.
   float foliage=town?uTownSeason.x:uPaper==1?uSeason.x:mix(uSeason.x,1.,float(high)/255.*(1.-uSeason.y));
@@ -128,6 +130,7 @@ flat in ivec2 vCell;
 flat in vec3 vCrown;
 flat in vec3 vArtMean;
 flat in float vSnow;
+flat in vec2 vFruitTilt;
 uniform highp sampler2D uMasks;
 uniform vec3 uSnowColor;
 uniform int uNight;
@@ -155,7 +158,14 @@ vec4 sprite(vec2 uv,out float bark){
 void main(){
   fadeTree();
   float bark;
-  vec4 t=sprite(vUv,bark);
+  vec2 uv=vUv;
+  if(any(notEqual(vFruitTilt,vec2(0.)))){
+    // Leave the stem planted. Lean the upper canopy and raise one shoulder.
+    float brush=smoothstep(.22,.62,1.-uv.y);
+    uv+=brush*vFruitTilt*vec2(.055,.105*(uv.x-.5));
+    if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))discard;
+  }
+  vec4 t=sprite(uv,bark);
   if(uShadow==1){
     // The cast shadow, premultiplied over the ground (the layer's blend), thinning into the haze.
     float a=t.a*uShadowInk.a*(1.-vFog);

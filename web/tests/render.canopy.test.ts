@@ -42,8 +42,8 @@ describe('individual canopy stamps', () => {
     for (const m of marks) {
       const v = (-m.x * sa + m.y * ca) / 8 - 0.5;
       const offset = Math.abs(v - Math.round(v));
-      expect(offset).toBeLessThan(0.156);
-      if (offset > 0.09) displaced++;
+      expect(offset).toBeLessThan(0.091);
+      if (offset > 0.05) displaced++;
       expect(insideArea(areas[0], m.x, m.y)).toBe(true);
     }
     expect(displaced / marks.length).toBeGreaterThan(0.2);
@@ -100,14 +100,14 @@ describe('individual canopy stamps', () => {
       if (!insideArea(orchard, x, y)) continue;
       fruit++;
       expect(trees[i + 6]).toBe(0); // broadleaf fruit, never a forest conifer
-      expect(trees[i + 4]).toBeGreaterThanOrEqual(4.7);
-      expect(trees[i + 4]).toBeLessThanOrEqual(8.2);
-      expect(trees[i + 3]).toBeGreaterThanOrEqual(1.85);
-      expect(trees[i + 3]).toBeLessThanOrEqual(3.2);
+      expect(trees[i + 4]).toBeGreaterThanOrEqual(6);
+      expect(trees[i + 4]).toBeLessThanOrEqual(7.2);
+      expect(trees[i + 3]).toBeGreaterThanOrEqual(2.3);
+      expect(trees[i + 3]).toBeLessThanOrEqual(2.7);
       const u = (x * rows[0] + y * rows[1]) / 8 - 0.5,
         v = (-x * rows[1] + y * rows[0]) / 8 - 0.5;
-      expect(Math.abs(u - Math.round(u))).toBeLessThan(0.261);
-      expect(Math.abs(v - Math.round(v))).toBeLessThan(0.156);
+      expect(Math.abs(u - Math.round(u))).toBeLessThan(0.121);
+      expect(Math.abs(v - Math.round(v))).toBeLessThan(0.091);
     }
     expect(fruit).toBeGreaterThan(120);
     expect(trees.length / TREE_STRIDE).toBeLessThanOrEqual(treeLimits(600).max);

@@ -714,9 +714,10 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         const place = occAt(x, y);
         if (place?.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail!, x, y, ca, sa, radius) || !orchardFits(patch, x, y, radius)) continue;
         if (clearingRoom && !clearingRoom.keeps(x, y, radius)) continue;
-        if (heightGate(fieldAt(x, y)?.height ?? 0) <= 0.5 || inputs.water(x, y) >= 0.05) continue;
+        // Fruit trees are cultivated even on open ground with zero wild canopy or below sea level.
+        if (inputs.water(x, y) >= 0.05) continue;
         const z = inputs.height(x, y);
-        if (z === undefined || z <= 0) continue;
+        if (z === undefined || !Number.isFinite(z)) continue;
         const tint = u8(Math.imul(h2, 0x9e3779b9) >>> 0, 0),
           tone = 0.86 + 0.28 * tint;
         // The spring colour; the draw turns it towards summer, autumn and bare branches (WORLD_TREE_VS fruit). Olives stay

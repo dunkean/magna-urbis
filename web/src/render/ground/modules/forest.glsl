@@ -97,12 +97,28 @@ vec3 orchardCrown(vec2 world, float fp, int oc) {
     uint h;
     if (!orchardPoint(c, axis, oc, centre, radius, h)) continue;
     vec2 e = world - centre;
-    float d = length(e) / radius / (oc == 7 ? 0.72 + 0.28 * cos(6.0 * atan(e.y, e.x) + float(h & 63u)) : 1.0);
     float edge = 0.5 * fp / radius;
-    if (d > 1.0 + edge) continue;
-    if (!orchardRooted(centre, axis, radius)) continue;
+    float d = length(e) / radius;
+    if (d > 1.12 + edge || !orchardRooted(centre, axis, radius)) continue;
+    float relief;
+    if (oc == 7 || oc == 6) {
+      if (oc == 7) d /= 0.72 + 0.28 * cos(6.0 * atan(e.y, e.x) + float(h & 63u));
+      relief = sqrt(max(1.0 - d * d, 0.0));
+    } else {
+      float angle = 6.2831853 * draw(h * 0x9e3779b9u, 0);
+      vec2 phase = vec2(cos(angle), sin(angle));
+      vec2 local = mat2(phase.x, phase.y, -phase.y, phase.x) * (e / (radius * vec2(.96 + .04 * phase.x, .89 + .075 * phase.y)));
+      d = 10.0;
+      relief = 0.0;
+      for (int j = 0; j < 5 + uLoopZero; j++) {
+        vec4 tuft = fruitTuft(j, phase);
+        vec2 delta = local - tuft.xy;
+        d = min(d, 1.0 + length(delta) - tuft.w);
+        relief = max(relief, tuft.z + sqrt(max(0.0, tuft.w * tuft.w - dot(delta, delta))));
+      }
+    }
     float cover = 1.0 - sm(1.0 - edge, 1.0 + edge, d);
-    if (cover > best.x) best = vec3(cover, sqrt(max(1.0 - d * d, 0.0)) * mix(0.78, 1.17, draw(h, 0)), radius);
+    if (cover > best.x) best = vec3(cover, relief * mix(0.83, 1.14, draw(h, 0)), radius);
   }
   return best;
 }

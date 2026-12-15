@@ -64,12 +64,12 @@ export interface OrchardTree {
 export function orchardTree(i: number, j: number, ca: number, sa: number, seed: number, out: OrchardTree): OrchardTree {
   const h = forestHash(i, j, 877, seed),
     h2 = forestHash(i, j, 878, seed);
-  const u = (i + 0.5 + (u8(h, 0) - 0.5) * 0.52) * ORCHARD_SPACING,
-    v = (j + 0.5 + (u8(h, 8) - 0.5) * 0.31) * ORCHARD_SPACING;
+  const u = (i + 0.5 + (u8(h, 0) - 0.5) * 0.24) * ORCHARD_SPACING,
+    v = (j + 0.5 + (u8(h, 8) - 0.5) * 0.18) * ORCHARD_SPACING;
   out.x = ca * u - sa * v;
   out.y = sa * u + ca * v;
-  out.radius = 1.85 + 1.35 * u8(h, 16);
-  out.height = 4.7 + 3.5 * u8(h2, 16);
+  out.radius = 2.3 + 0.4 * u8(h, 16);
+  out.height = 6 + 1.2 * u8(h2, 16);
   out.h = h;
   out.h2 = h2;
   return out;
@@ -86,7 +86,7 @@ export const ORCHARD_CLASS_TREES: Readonly<Record<string, { radius: number; keep
   'palm-garden': { radius: 1, keep: 1, height: 1.45 },
 };
 /** Whether the lattice tree of hash `h` stands in a holding of class `landClass`. */
-export const orchardKeeps = (landClass: string | undefined, h: number): boolean => u8(h, 24) < (ORCHARD_CLASS_TREES[landClass ?? '']?.keep ?? 0.88);
+export const orchardKeeps = (landClass: string | undefined, h: number): boolean => u8(h, 24) < (ORCHARD_CLASS_TREES[landClass ?? '']?.keep ?? 0.96);
 
 /** Whether a crown of `radius` clears the holding's limit, from the raster edge share (alpha in 0..1). */
 export const orchardClears = (edgeShare: number, radius: number): boolean => edgeShare * 6 > radius * 1.2;

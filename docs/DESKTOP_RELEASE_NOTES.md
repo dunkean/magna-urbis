@@ -2,7 +2,9 @@
 
 - Set map width and height independently when creating a region.
 - Peninsula coastlines vary from narrow hooked spits to broad headlands with sheltered bays and branching inlets.
-- Field edges grow broken hedgerows and small copses. Orchard trees vary in spacing, size and height.
+- Field edges grow broken hedgerows and small copses.
+- Fruit trees keep their rows with varied, branching crowns. Orchards stay visible in 3D on open terrain.
+- Terraced crops follow their hillside bands without the plough lines of ordinary fields.
 - Surf fades at regional scales, with quieter stretches between exposed shores.
 - Planned walled towns keep their regular cores while suburbs grow unevenly along the approaches to the gates.
 - Island villages and towns seek a working harbour, with a trading pier and moored boats where no quay exists.

@@ -52,6 +52,17 @@ it('keeps orchard rows continuous across streamed blocks', () => {
   expect(east.length).toBeGreaterThan(0);
   expect(new Set([...west, ...east])).toEqual(new Set(roots(0, 192)));
   expect(new Set([...west, ...east]).size).toBe(west.length + east.length);
+  const planted = roots(0, 192);
+  inputs.field = stand(0, 0, 0).field;
+  inputs.height = () => 0;
+  expect(roots(0, 192)).toEqual(planted);
+  inputs.height = () => -2;
+  expect(roots(0, 192)).toEqual(planted);
+  inputs.water = () => 1;
+  expect(roots(0, 192)).toEqual([]);
+  inputs.water = () => 0;
+  inputs.height = () => undefined;
+  expect(roots(0, 192)).toEqual([]);
 });
 
 it('keeps the painted gallery roots as low 3D shrubs where canopy stature is zero', () => {
