@@ -5,7 +5,7 @@ import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { TerrainHeights } from '../src/render/world/heights';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { gpuContext } from '../src/render/gpu/context';
-import { ORCHARD_SPACING, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from '../src/render/orchardRows';
+import { ORCHARD_SPACING, ringsDistance, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from '../src/render/orchardRows';
 import type { ForestOccupation, LandDetail } from '../../rust/bridge/terrainForest';
 import { occupationAt } from '../src/render/vegetation/placement';
 import { forestOccupation } from '../src/ui/forestOccupation';
@@ -31,7 +31,7 @@ const rotated = (cx: number, cy: number, w: number, h: number, angle: number): R
     [-w, h],
   ].map(([u, v]) => ({ x: cx + u * Math.cos(angle) - v * Math.sin(angle), y: cy + u * Math.sin(angle) + v * Math.cos(angle) }));
 
-/** The previous placement: every parcel of the map against the whole block's lattice. */
+/** Reference placement: every parcel of the map against the whole block's lattice. */
 function referenceOrchards(occupation: ForestOccupation, detail: LandDetail, seed: number, minX: number, minY: number): number[] {
   const out: number[] = [],
     tree = {} as OrchardTree,
@@ -50,6 +50,9 @@ function referenceOrchards(occupation: ForestOccupation, detail: LandDetail, see
         if (x < minX || y < minY || x >= maxX || y >= maxY || !insideRing(patch.poly, x, y) || patch.holes?.some(hole => insideRing(hole, x, y))) continue;
         const place = occupationAt(occupation, x, y);
         if (place.cls !== 4 || place.room <= 0 || !orchardKeeps(patch.landClass, h) || !orchardRasterRooted(detail, x, y, ca, sa, radius)) continue;
+        // Independent of the spatial index and raster resolution, as in the vector map.
+        const clearance = ringsDistance([patch.poly, ...(patch.holes ?? [])], x, y);
+        if (3 + Math.min(6, clearance) / 2 <= 1.2 * radius) continue;
         out.push(x, y);
       }
   }
