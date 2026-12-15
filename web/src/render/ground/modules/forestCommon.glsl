@@ -70,8 +70,8 @@ vec3 forestNoise(vec2 point, ivec2 offset, uint seed) {
 
 float occHedge(Occupation o, float height, float dry, vec2 world, uint seed) {
   if (o.cls < 1 || o.cls > 3 || height <= 3.0 || dry >= 1.0) return 0.0;
-  float patch = forestNoise(world / 45.0, ivec2(0), seed + 1229u).x;
-  return mix(0.16, 0.94, sm(-0.2, 0.2, patch)) * sm(3.0, 8.0, height) * (1.0 - dry);
+  float hedgeNoise = forestNoise(world / 45.0, ivec2(0), seed + 1229u).x;
+  return mix(0.16, 0.94, sm(-0.2, 0.2, hedgeNoise)) * sm(3.0, 8.0, height) * (1.0 - dry);
 }
 
 float occTrees(Occupation o, float height, float dry, vec2 world, uint seed) {
