@@ -13,7 +13,7 @@ import { LAND_CLASSES, ROW_LEVEL_SHIFT, plantsOrchardTrees, rowSpacingLevel } fr
 import { calendarSeason, seasonWeights, type SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
 import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, FOREST_GIANT_PAINTED, FOREST_HEDGE_WIDEN, FOREST_LANDMARK, FOREST_LANDMARK_MAX, FOREST_LONE_WIDEN, forestBiomeRow, forestGiant, forestSocial, type ForestBiome, type ForestSocial } from '../../../rust/bridge/terrainForestStature';
-import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from './orchardRows';
+import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardFits, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from './orchardRows';
 import { FOREST_CROWN_PIGMENTS, FOREST_FIELD, FOREST_TAU_TABLE, forestHash, type ForestField, type ForestOccupation } from '../../../rust/bridge/terrainForest';
 
 /** Render distance of the near trees (m), adjustable: full trees within `near` (2/3 of it), none beyond `far`. */
@@ -712,7 +712,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         }
         if (!inside(patch.poly, x, y) || patch.holes?.some(hole => inside(hole, x, y))) continue;
         const place = occAt(x, y);
-        if (place?.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail!, x, y, ca, sa, radius)) continue;
+        if (place?.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail!, x, y, ca, sa, radius) || !orchardFits(patch, x, y, radius)) continue;
         if (clearingRoom && !clearingRoom.keeps(x, y, radius)) continue;
         if (heightGate(fieldAt(x, y)?.height ?? 0) <= 0.5 || inputs.water(x, y) >= 0.05) continue;
         const z = inputs.height(x, y);

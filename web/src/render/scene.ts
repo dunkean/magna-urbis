@@ -67,6 +67,7 @@ export interface DensityMap {
   max: number;
 }
 export interface TextureArea {
+  landClass?: string;
   kind: LandKind;
   poly: Polygon;
   holes?: Polygon[];
@@ -366,10 +367,10 @@ export function buildScene(world0: World, tileSize = TILE_SIZE, build: SceneBuil
       const crops = world.landuse ? holdingCrops(world.landuse, worldLandCultures(world)) : undefined;
       const stripTint = (crop: number | undefined, fallback: number): number => (crop === undefined ? fallback : STRIP_TINT_OF_BAND[cropBand(crop)]);
       const byKind = new Map<LandKind, { poly: Polygon; holes?: Polygon[]; stripAngle?: number }[]>();
-      const textured = new Map<LandKind, { poly: Polygon; holes?: Polygon[]; stripAngle?: number }[]>();
+      const textured = new Map<LandKind, Omit<TextureArea, 'kind'>[]>();
       const byClass = new Map<string, { poly: Polygon; holes?: Polygon[]; stripAngle?: number }[]>();
       for (const a of lu.areas) {
-        const entry = { poly: a.poly, holes: a.holes, stripAngle: a.stripAngle };
+        const entry = { poly: a.poly, holes: a.holes, stripAngle: a.stripAngle, landClass: a.landClass };
         // A refined class has its own layer (lc-<class>): each style draws it with its own look or its parent's.
         const own = isLandClass(a.landClass) && classLayer(a.landClass) ? a.landClass : undefined;
         const target = own ? byClass : byKind,
@@ -417,7 +418,7 @@ export function buildScene(world0: World, tileSize = TILE_SIZE, build: SceneBuil
         const l = textured.get(kind);
         if (!l) continue;
         if (TEXTURE_KINDS.includes(kind) || (isUnderdarkBiome(world.options.biome) && (kind === 'garden' || kind === 'field'))) {
-          const areas: TextureArea[] = l.map(x => ({ kind, poly: x.poly, holes: x.holes, stripAngle: x.stripAngle }));
+          const areas: TextureArea[] = l.map(x => ({ kind, ...x }));
           textures.push({ kind, areas, index: new TileIndex(S, tileSize, boxesOf(areas.map(a => a.poly)), 'overlap') });
         }
       }

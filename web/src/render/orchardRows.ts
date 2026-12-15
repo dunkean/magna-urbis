@@ -120,6 +120,12 @@ export function ringsDistance(rings: readonly Ring[], x: number, y: number): num
   return best;
 }
 
+/** Raster sampling may overestimate a root's clearance at sub-texel edges.
+ * The smallest crowns always clear an interior point, so only check the larger ones. */
+export function orchardFits(patch: { poly: Ring; holes?: readonly Ring[] }, x: number, y: number, radius: number): boolean {
+  return orchardClears(0.5, radius) || orchardClears(edgeShareOf(ringsDistance([patch.poly, ...(patch.holes ?? [])], x, y)), radius);
+}
+
 /** Lattice index range of a set of points in the frame `axis`, padded by one cell for the jitter. */
 export function latticeRange(points: readonly number[], ca: number, sa: number): [number, number, number, number] {
   let u0 = Infinity,

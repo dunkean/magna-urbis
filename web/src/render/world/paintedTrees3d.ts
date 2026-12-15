@@ -23,7 +23,7 @@ import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationPick, vegetationZone
 import { inkedTownSpecimen, treeSeason } from '../paintedTrees';
 import type { MaterialRecipe } from '../style/spec';
 import type { TreeInputs } from '../terrain3dTrees';
-import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from '../orchardRows';
+import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardFits, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from '../orchardRows';
 import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
 import type { CanopyTree, CityCanopy } from '../cityGrove';
 import { PAPER_BRUSH_SPAN } from '../ground/modules/paper/paperBrushes';
@@ -535,7 +535,7 @@ export class PaintedTreePlacement {
           const radius = tree.radius * (ORCHARD_CLASS_TREES[patch.landClass ?? '']?.radius ?? 1);
           if (x < minX || y < minY || x >= maxX || y >= maxY || !insideRing(patch.poly, x, y) || patch.holes?.some(hole => insideRing(hole, x, y))) continue;
           const place = occupationAt(occupation, x, y);
-          if (place.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail, x, y, ca, sa, radius)) continue;
+          if (place.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail, x, y, ca, sa, radius) || !orchardFits(patch, x, y, radius)) continue;
           const ground = inputs.height(x, y);
           if (ground === undefined || !Number.isFinite(ground) || inputs.water(x, y) >= 0.05) continue;
           this.paint(out, x, y, ground, radius, 3, 0, h2, (h2 >>> 24) & 3, (((h2 >>> 8) & 255) / 255) * 2 * Math.PI);
