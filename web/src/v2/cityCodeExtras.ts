@@ -1,14 +1,20 @@
 import { deflateSync, inflateSync } from 'fflate';
 import { ROAD_CLASSES, type ExitCounts } from '../../../rust/bridge/settlements';
-import type { V2Settings } from './contracts';
+import type { MapPin, V2Settings } from './contracts';
+import { isLabelTypography } from '../render/labelStyles';
+import { setMapDimensions } from './mapDimensions';
 import type { RoadOverrides } from './roadOverrides';
 import { MAX_REGIONAL_EXITS, REGIONAL_EXIT_CLASSES } from './regionalExits';
 import { defaultProgrammeContext, MAX_ROLE_COUNT, type ProgrammeContext } from '../../../rust/bridge/urbanConfig';
 
+type PinDisplay = Pick<MapPin, 'showText' | 'typography'>;
+
 interface Extras {
+  dimensions?: [number, number];
   names?: Pick<NonNullable<V2Settings['naming']>, 'title' | 'places' | 'labels' | 'features' | 'variations' | 'rpgLabels' | 'rpgPins' | 'labelTypography' | 'populationMarkers'>;
   places?: [string, string][];
   pins?: [number, string][];
+  pinLabels?: [number, PinDisplay][];
   roads?: RoadOverrides;
   exits?: Partial<ExitCounts> | null;
   housing?: Pick<ProgrammeContext, 'minHousingOccupancy' | 'portPopulation' | 'quarterInfillVariation'>;
@@ -30,6 +36,8 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   if (populationMarkers) names.populationMarkers = populationMarkers;
 
   const extras: Extras = {};
+  const size = settings.options.mapDimensions;
+  if (size) extras.dimensions = [size.width, size.height];
   const programme = settings.urban?.layout?.programme;
   if (programme?.counts && Object.keys(programme.counts).length) extras.buildingCounts = { counts: programme.counts, ...(programme.countMode ? { countMode: programme.countMode } : {}) };
   if (programme?.minHousingOccupancy !== undefined || programme?.portPopulation !== undefined || programme?.quarterInfillVariation !== undefined) {
@@ -40,6 +48,10 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   if (namedPlaces.length) extras.places = namedPlaces;
   const pins = (settings.pins ?? []).flatMap((pin, i) => (pin.text !== undefined ? [[i, pin.text] as [number, string]] : []));
   if (pins.length) extras.pins = pins;
+  const pinLabels = (settings.pins ?? []).flatMap(({ showText, typography }, i): [number, PinDisplay][] =>
+    showText !== undefined || typography !== undefined ? [[i, { showText, typography }]] : [],
+  );
+  if (pinLabels.length) extras.pinLabels = pinLabels;
 
   const { routes, towns, exits, fromDisabled } = settings.roadOverrides ?? {};
   if (Object.keys(routes ?? {}).length || Object.values(towns ?? {}).some(edits => edits.length) || Object.keys(exits ?? {}).length || fromDisabled) {
@@ -52,6 +64,7 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
 }
 
 export function applyCityCodeExtras(settings: V2Settings, extras: Extras): void {
+  if (extras.dimensions) setMapDimensions(settings, ...extras.dimensions);
   if (extras.housing) {
     settings.urban ??= {};
     settings.urban.layout = { ...settings.urban.layout, programme: { ...defaultProgrammeContext(), ...settings.urban.layout?.programme, ...extras.housing } };
@@ -70,6 +83,12 @@ export function applyCityCodeExtras(settings: V2Settings, extras: Extras): void 
     const pin = settings.pins?.[index];
     if (!pin || pin.text !== undefined) throw new Error('Invalid pin text index');
     pin.text = text;
+  }
+  for (const [index, { showText, typography }] of extras.pinLabels ?? []) {
+    const pin = settings.pins?.[index];
+    if (!pin || pin.showText !== undefined || pin.typography !== undefined) throw new Error('Invalid pin label index');
+    if (showText !== undefined) pin.showText = showText;
+    if (typography !== undefined) pin.typography = typography;
   }
   if (extras.roads) settings.roadOverrides = extras.roads;
   if (extras.exits !== undefined) {
@@ -106,6 +125,7 @@ const point = (v: unknown) => record(v) && finite(v.x) && finite(v.y);
 const path = (v: unknown) => list(v, point);
 const roadClass = (v: unknown) => (ROAD_CLASSES as readonly unknown[]).includes(v);
 const pair = (v: unknown, a: (value: unknown) => boolean, b: (value: unknown) => boolean) => Array.isArray(v) && v.length === 2 && a(v[0]) && b(v[1]);
+const pinDisplay = (v: unknown) => record(v) && (v.showText !== undefined || v.typography !== undefined) && optional(v.showText, boolean) && optional(v.typography, isLabelTypography);
 const street = (v: unknown) => record(v) && path(v.path) && list(v.widths, finite) && natural(v.rank) && string(v.role);
 const roadPart = (v: unknown) => record(v) && street(v.street) && string(v.part) && optional(v.editorId, string) && optional(v.controls, path) && optional(v.controlIndices, indices => list(indices, natural)) && optional(v.routingVariant, natural);
 const roadPiece = (v: unknown) =>
@@ -140,11 +160,14 @@ export function readExtras(code: string): Extras {
     if (bytes.length !== length) throw new Error('Invalid inflated length');
   }
   const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+  const side = (n: unknown) => natural(n) && Number(n) >= 500 && Number(n) <= 200000;
   if (
     !record(value) ||
+    !optional(value.dimensions, v => pair(v, side, side)) ||
     !optional(value.names, record) ||
     !optional(value.places, v => list(v, p => pair(p, string, string))) ||
     !optional(value.pins, v => list(v, p => pair(p, natural, string))) ||
+    !optional(value.pinLabels, v => list(v, p => pair(p, natural, pinDisplay))) ||
     !optional(value.roads, roadEdits) ||
     !optional(value.exits, v => nullable(v, exitCounts)) ||
     !optional(

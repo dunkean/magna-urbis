@@ -225,6 +225,8 @@ export interface Options {
   // ---- settlement system (M3c, REGION_SETTLEMENTS.md), additive
   /** Custom map extent in meters (600 – 40 000); undefined = the preset, expanded by the pipeline for megacities. */
   mapSize?: number;
+  /** Physical map in metres, centred within the isotropic working grid. Omitted for squares. */
+  mapDimensions?: { width: number; height: number };
   /** Secondary settlements: automatic, none, counts per class, or an explicit list. Default 'auto'. */
   settlements?: SettlementsOpt;
   /** Megacity scaling: main settlements above this population get a macro plan with lazily generated quarters (default 40 000). */

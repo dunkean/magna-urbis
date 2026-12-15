@@ -19,6 +19,11 @@ vec4 waterSurf(LandSite s, uint seed, float open) {
   float exposure = sm(-40.0, 220.0, mCoast(s.world + up * 300.0)) * mix(0.3, 1.0, sm(-40.0, 450.0, mCoast(s.world + up * 900.0))) * uWaterCoast.w;
   if (exposure < 0.01) return surf;
   float slope = max(length(s.gradient), 0.004), fp = s.footprint, l0 = uWaterCoast.z;
+  // At overview scales only exposed stretches carry much surf. Broad variation separates the breakers even on islands
+  // with the same exposure, where each shore would otherwise show the same bright contour.
+  float regional = sm(-0.3, 0.45, noise3(vec3(s.world / (10.0 * l0), 0.0), seed + 776u));
+  float overview = sm(0.7, 3.2, fp);
+  float surfStrength = mix(1.0, mix(0.12, 0.54, regional), overview);
   float depth = mix(min(max(-s.height, 0.0) / slope, 3.0 * cell), max(distance, 0.0), sm(cell, 3.0 * cell, distance));
   float wavelength = max(l0 * sqrt(min(depth, 450.0) / 450.0), 6.0);
   float phase = depth < 450.0 ? 2.0 * sqrt(450.0 * depth) / l0 : (450.0 + depth) / l0;
@@ -28,9 +33,9 @@ vec4 waterSurf(LandSite s, uint seed, float open) {
   if (resolved <= 0.0 && depth >= band) return surf;
   float warp = noise3(vec3(s.world / (5.0 * l0), 0.0), seed + 773u), segment = noise3(vec3(s.world / (2.0 * l0), 0.0), seed + 774u);
   phase = 6.2831855 * (phase + 0.18 * warp);
-  float pieces = sm(-0.15, 0.7, segment), crest = 0.5 + 0.5 * cos(phase);
+  float pieces = sm(mix(-0.15, 0.04, overview), 0.7, segment), crest = 0.5 + 0.5 * cos(phase);
   if (resolved > 0.0) {
-    float strength = (0.15 + 0.85 * pieces) * resolved * sm(0.6, 0.92, gradientLength) * (1.0 - sm(250.0, 800.0, depth)) * sm(0.0, 8.0, depth);
+    float strength = (0.15 + 0.85 * pieces) * resolved * surfStrength * sm(0.6, 0.92, gradientLength) * (1.0 - sm(250.0, 800.0, depth)) * sm(0.0, 8.0, depth);
     surf.x = 0.05 * exposure * (crest * crest - 0.375) * strength * open;
     // A static surface profile for the light pass, following the same crests.
     surf.zw = -normal * sin(phase) * strength * exposure * 0.08;
@@ -40,7 +45,7 @@ vec4 waterSurf(LandSite s, uint seed, float open) {
     float swash = (1.0 - sm(0.1 * band, 0.3 * band, depth)) * sm(-0.1, 0.6, segment + 0.4 * warp) * pieces;
     float keep = 1.0 - sm(0.6, 1.5, fp);
     float holes = keep > 0.0 ? mix(0.45, sm(-0.3, 0.9, noise3(vec3(s.world / 3.5, 0.0), seed + 775u)), keep) : 0.45;
-    surf.y = (1.0 - sm(0.4 * band, band, depth)) * (width / band) * max(0.75 * breaking * pieces, 0.6 * swash) * holes * min(exposure, 1.0);
+    surf.y = (1.0 - sm(0.4 * band, band, depth)) * (width / band) * max(0.75 * breaking * pieces, 0.6 * swash) * holes * min(exposure, 1.0) * surfStrength;
   }
   return surf;
 }

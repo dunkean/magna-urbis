@@ -17,6 +17,7 @@ import { loopbackServer } from './platform';
 import { sampleGrid } from '../gen/core/grid';
 import { stepSeed } from '../../../rust/bridge/generationSeed';
 import { effectiveTerrainSettings } from './terrainSettings';
+import { inMap, mapBounds } from './mapDimensions';
 import type { ResourcePayload, ResourceSoilPayload } from '../../../rust/bridge/resources';
 import { chooseIsolatedSites, regionalPopulation } from './regionalPopulation';
 import { engineIdentityOf, retryNativeStage } from './runtimeChoices';
@@ -134,6 +135,8 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   const t0 = performance.now(),
     { placement, roads: requested, resolution } = effectiveRegion(settings);
   validateRegionSettings({ placement: roadsOnly ? undefined : placement, roads: requested, resolution }, world.mapSize);
+  const dimensions = world.options.mapDimensions;
+  if (dimensions) placement.mapDimensions = [dimensions.width, dimensions.height];
   // The recipe already counts drawn/deleted boundary entries. Route the automatic share once.
   let edits = clipFmgRoadOverrides(world.terrain, settings.roadOverrides);
   let roads = requested;
@@ -253,13 +256,18 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   if (!roadsOnly && response.settlements) response.settlements.activities = chooseIsolatedSites(response.settlements.activities ?? [], populationPlan.isolatedCount, settings.options.seed);
   engine.terrainKey = terrainKey;
   const output = roadsOnly ? retainedPlacement : response.settlements;
-  if (response.roads?.nodes) response.roads.nodes = chooseIsolatedSites(response.roads.nodes, Math.max(0, populationPlan.isolatedCount - (output?.activities?.length ?? 0)), settings.options.seed);
+  if (response.roads?.nodes) response.roads.nodes = chooseIsolatedSites(response.roads.nodes.filter(node => inMap(world, node)), Math.max(0, populationPlan.isolatedCount - (output?.activities?.length ?? 0)), settings.options.seed);
   if (!roadsOnly) {
     if (!output?.settlements.length) throw new Error('No settlement can be placed with this recipe. Adjust the constraints or use a manual list.');
     const regions = voronoiRegions(
       output.settlements.map(s => s.center),
       world.mapSize,
     );
+    if (dimensions) {
+      const { minX, minY, maxX, maxY } = mapBounds(world);
+      const frame = [{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }];
+      for (let i = 0; i < regions.length; i++) regions[i] = clipConvex(regions[i], frame);
+    }
     world.settlements = output.settlements.map((s, index): Settlement => ({
       key: s.key,
       index,

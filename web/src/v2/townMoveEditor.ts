@@ -283,7 +283,7 @@ export function mountTownMoveEditor(api: {
   };
   /** Where a town pressed off its own place jumps: the pressed point, kept on the map. */
   const jump = (w: World, town: Settlement, p: Vec2) => {
-    const target = clampTownPosition(p, w.mapSize);
+    const target = clampTownPosition(p, w);
     return { dx: target.x - town.center.x, dy: target.y - town.center.y };
   };
   /** Touch: fingers down on the map, and a press that may end as a tap. One finger on the selected town drags it; any

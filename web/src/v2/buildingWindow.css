@@ -67,6 +67,15 @@
   grid-template-columns: minmax(0, 1fr) clamp(64px, 30%, 116px);
   gap: 6px;
 }
+/* Keep the house and plan in sight while browsing the culture and type controls. */
+@media (min-height: 740px) and (min-width: 801px) {
+  .building-window-body:has(.building-window-generate:not([hidden])) .building-window-views {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel, #252b2a);
+  }
+}
 .building-window[hidden],
 .building-window [hidden] {
   display: none;

@@ -158,7 +158,7 @@ pub(super) fn generate_modern(
     };
     // The components are planned independently (each from its own seeded
     // stream), in parallel, and merged in component order.
-    let grid_angle = cfg.regular_grid_outline.then(|| footprint::orientation(site, cfg, surface, roads));
+    let grid_angle = footprint.foundation_angle.or_else(|| cfg.regular_grid_outline.then(|| footprint::orientation(site, cfg, surface, roads)));
     let centers = &footprint.structure.centers;
     let parts = super::super::par::map(&domains, |component, domain| {
         if g::area(domain) < 25.0 {
@@ -182,6 +182,11 @@ pub(super) fn generate_modern(
             neighbours: site.neighbours.clone(),
         };
         let mut local_cfg = cfg.clone();
+        // The macro lattice is fitted to the founding plan. Its youngest
+        // extensions must not turn it towards their own bounding box.
+        if footprint.foundation_angle.is_some() {
+            local_cfg.align_enclosed_grid = false;
+        }
         // The macro armature grows with the land: about one quarter per 20 ha,
         // never fewer than the requested share. A metropolis is not 4 sectors.
         local_cfg.count = ((cfg.count as f64 * g::area(domain) / total_area).ceil() as usize)
@@ -273,6 +278,7 @@ pub(super) fn generate_modern(
         &morph,
         small,
         kind == Some(Kind::Metropolis),
+        footprint.foundation_angle,
     );
     if kind == Some(Kind::Metropolis) {
         absorbed_villages(

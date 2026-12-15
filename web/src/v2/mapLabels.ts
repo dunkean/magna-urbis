@@ -208,10 +208,12 @@ export function pinPosition(pin: RpgPin, anchor?: Vec2): Vec2 {
 
 /** Preserve annotation settings independently of regeneration, using the current feature and settlement positions. */
 export function applyRpgPins(world: World, naming: NamingSettings | undefined): void {
-  if (!naming?.rpgLabels && !naming?.labelTypography && !naming?.populationMarkers?.enabled) {
+  const showPopulation = naming?.populationMarkers?.enabled !== false && !!world.settlements?.length;
+  if (!naming?.rpgLabels && !naming?.labelTypography && !showPopulation) {
     delete world.mapAnnotations;
     return;
   }
+  naming ??= {};
   const annotations: NonNullable<World['mapAnnotations']> = { enabled: !!naming.rpgLabels, typography: naming.labelTypography };
   if (naming.rpgLabels && naming.rpgPins?.length) {
     const linked = naming.rpgPins.flatMap(pin => pin.place ? [pin.place.id] : []);
@@ -219,12 +221,21 @@ export function applyRpgPins(world: World, naming: NamingSettings | undefined): 
     if (anchors && linked.some(id => !anchors.has(id))) for (const candidate of labelCandidates(world)) anchors.set(candidate.id, candidate.anchor);
     annotations.pins = naming.rpgPins.map(pin => pin.place ? { ...pin, ...pinPosition(pin, anchors?.get(pin.place.id)) } : pin);
   }
-  if (naming.populationMarkers?.enabled) {
-    const { minScale, maxScale } = naming.populationMarkers;
+  if (showPopulation) {
+    const { minScale, maxScale } = naming.populationMarkers ?? {};
+    const byPlace = new Map<string, NameEntry>();
+    for (const entry of world.names?.entries ?? []) {
+      const key = settlementKeyOf(entry);
+      if (key) byPlace.set(key, entry);
+    }
     const places = (world.settlements ?? []).filter(p => Number.isFinite(p.population) && p.population > 0);
     annotations.population = {
       zoom: { minScale: minScale ?? POPULATION_MARKER_ZOOM.minScale, maxScale: maxScale ?? POPULATION_MARKER_ZOOM.maxScale },
-      places: places.map(p => ({ key: p.key, name: p.name, population: p.population, ...(p.core ?? p.center) })),
+      places: places.flatMap(p => {
+        const entry = byPlace.get(p.key) ?? (p.main ? byPlace.get('main') : undefined);
+        if (entry?.hidden) return [];
+        return [{ key: p.key, nameId: entry?.id, name: entry?.text ?? p.name, population: p.population, ...(entry?.labelAnchor ?? entry?.anchor ?? p.core ?? p.center) }];
+      }),
     };
   }
   world.mapAnnotations = annotations;

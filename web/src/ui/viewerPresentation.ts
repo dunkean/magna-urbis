@@ -1,11 +1,45 @@
 /** Canvas presentation for createViewer: synchronous renderer, worker bitmaps or direct layers, plus the minimap. Owns source requests and canvas resources. */
 import type { CanvasRenderer } from '../render/canvas';
-import { type View, viewRect } from '../render/view';
-import { viewFootprint } from '../render/world/camera';
+import { type View, type Rect4, viewRect } from '../render/view';
+import { viewFootprint, type ScreenProjection } from '../render/world/camera';
 import { liveDevicePixelRatio } from '../render/displayQuality';
 import type { ViewerOptions, FrameSource, DirectFrameSource, PresentedFrame } from './viewer';
 import type { ViewerNavigation } from './viewerNavigation';
 const sameView = (a: View, b: View): boolean => a.cx === b.cx && a.cy === b.cy && a.scale === b.scale;
+/** Clip every live layer together. Sample terrain along tilted edges and cut
+ * edges crossing the near plane before projecting the outline onto the screen. */
+function mapClip({ minX, minY, maxX, maxY }: Rect4, projection: ScreenProjection): string {
+  const corners = [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]];
+  const count = projection.tilted ? 16 : 1;
+  const screen: [number, number] = [0, 0];
+  const points: string[] = [];
+  const append = () => points.push(screen.map(x => Math.round(x * 10) / 10 + 'px').join(' '));
+  let prevX = minX, prevY = minY, visible = projection.project(minX, minY, screen);
+  for (let i = 0; i < 4; i++) {
+    const [ax, ay] = corners[i], [bx, by] = corners[i + 1];
+    for (let j = 1; j <= count; j++) {
+      const x = ax + (bx - ax) * j / count, y = ay + (by - ay) * j / count;
+      const front = projection.project(x, y, screen);
+      if (front !== visible) {
+        let a = front ? 1 : 0, b = 1 - a;
+        const project = (t: number) => projection.project(prevX + (x - prevX) * t, prevY + (y - prevY) * t, screen);
+        for (let k = 0; k < 12; k++) {
+          const mid = (a + b) / 2;
+          if (project(mid)) a = mid;
+          else b = mid;
+        }
+        if (project(a)) append();
+        if (front) projection.project(x, y, screen);
+      }
+      if (front) append();
+      visible = front;
+      prevX = x;
+      prevY = y;
+    }
+  }
+  return points.length < 3 ? 'inset(100%)' : 'polygon(' + points.join(',') + ')';
+}
+
 export function createViewerPresentation(o: ViewerOptions, nav: ViewerNavigation, invalidate: () => void) {
   const { container, canvas, minimap } = o;
   let renderer: CanvasRenderer | null = null,
@@ -115,6 +149,13 @@ export function createViewerPresentation(o: ViewerOptions, nav: ViewerNavigation
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, minimap.width, minimap.height);
     ctx.drawImage(miniBase, 0, 0, minimap.width, minimap.height);
+    if (nav.bounds) {
+      const { minX, minY, maxX, maxY } = nav.bounds;
+      ctx.clearRect(0, 0, minX * k, minimap.height);
+      ctx.clearRect(0, 0, minimap.width, minY * k);
+      ctx.clearRect(maxX * k, 0, minimap.width, minimap.height);
+      ctx.clearRect(0, maxY * k, minimap.width, minimap.height);
+    }
     ctx.strokeStyle = marker;
     ctx.lineWidth = 1.5;
     if (camera === view) {
@@ -152,6 +193,8 @@ export function createViewerPresentation(o: ViewerOptions, nav: ViewerNavigation
           canvas.style.width = w + 'px';
           canvas.style.height = h + 'px';
         }
+        const clip = nav.bounds ? mapClip(nav.bounds, nav.projection()) : '';
+        if (direct.element.style.clipPath !== clip) direct.element.style.clipPath = clip;
         const st = direct.draw({ seq: ++seq, view: { ...camera }, w, h, dpr, mini: minimap ? minimap.width : 0 });
         nav.sourceChanged(tilting);
         nav.tellCamera();
@@ -265,9 +308,10 @@ export function createViewerPresentation(o: ViewerOptions, nav: ViewerNavigation
       invalidate(); // sends the next request if the view moved meanwhile
       return presented;
     },
-    contentChanged(size2: number, keepView: boolean, markerColor?: string) {
+    contentChanged(size2: number, keepView: boolean, markerColor?: string, bounds?: Rect4) {
       if (markerColor) marker = markerColor;
-      nav.contentChanged(size2, keepView);
+      nav.contentChanged(size2, keepView, bounds);
+      miniShown = undefined;
       force = true;
       invalidate();
     },

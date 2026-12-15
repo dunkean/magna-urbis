@@ -1,3 +1,4 @@
+import { inMap, mapBounds } from './mapDimensions';
 import EngineWorker from './engine.worker?worker';
 import { runtimeWorkerOptions } from './platform';
 import { RenderReadiness } from '../render/renderReadiness';
@@ -478,7 +479,7 @@ export class StudioClient {
       this.mapActive = true;
       this.viewer.setDirectSource({ element: this.map.element, draw: frame => this.drawMap(frame) });
     }
-    if (activate || newWorld) this.viewer.contentChanged(world.mapSize, !activate && keepView && !mapChanged);
+    if (activate || newWorld) this.viewer.contentChanged(world.mapSize, !activate && keepView && !mapChanged, undefined, world.options.mapDimensions ? mapBounds(world) : undefined);
     else this.viewer.invalidate();
   }
   private drawMap(frame: FrameRequest): { mini?: HTMLCanvasElement; ms: number; band: number; scale: number } {
@@ -620,11 +621,13 @@ export class StudioClient {
     const view = this.viewer.getView();
     if (!isTilted(view)) {
       const [x, y] = screenToWorld(view, w, h, sx, sy);
-      return { x, y };
+      return this.world && !inMap(this.world, { x, y }) ? undefined : { x, y };
     }
     const relief = this.map?.relief(),
       point: [number, number] = [0, 0];
-    return groundPoint(poseCamera(this.groundPose, view, h, relief), sx, sy, w, h, relief, point) ? { x: point[0], y: point[1] } : undefined;
+    if (!groundPoint(poseCamera(this.groundPose, view, h, relief), sx, sy, w, h, relief, point)) return;
+    const ground = { x: point[0], y: point[1] };
+    return this.world && !inMap(this.world, ground) ? undefined : ground;
   }
   private readonly groundPose = createCameraPose();
   /** What lies under the CSS pixel (sx, sy) of the map: the ground point (map metres) and, in a tilted view, the building
@@ -632,9 +635,12 @@ export class StudioClient {
    * tilted view). */
   pickAt(sx: number, sy: number, w: number, h: number): MapPick | undefined {
     const view = this.viewer.getView();
-    if (this.mapActive && this.map) return this.map.pick(view, w, h, sx, sy);
+    if (this.mapActive && this.map) {
+      const pick = this.map.pick(view, w, h, sx, sy);
+      return pick && this.world && !inMap(this.world, pick) ? undefined : pick;
+    }
     const [x, y] = screenToWorld(view, w, h, sx, sy);
-    return { x, y, metresPerPixel: 1 / view.scale };
+    return this.world && !inMap(this.world, { x, y }) ? undefined : { x, y, metresPerPixel: 1 / view.scale };
   }
   /** Tints the volume of the selected building in the tilted view (its volume id; undefined: none). */
   highlightBuilding(id: string | undefined): void {

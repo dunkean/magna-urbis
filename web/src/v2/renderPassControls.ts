@@ -73,7 +73,7 @@ registerMessages({
 
 /** Settings-only UI: no frame listener, no generated geometry, no new graphics pass. */
 /** `sections`: other cards of the panel the section index lists before the themes, in their place at the top of the grid (the style definition). */
-export function mountRenderPassControls(panel: HTMLElement, api: { getSettings(): V2Settings; onChange(): void; sections?: () => readonly IndexedSection[] }) {
+export function mountRenderPassControls(panel: HTMLElement, api: { getSettings(): V2Settings; onChange(): void; onLabels?(): void; sections?: () => readonly IndexedSection[] }) {
   const grid = panel.querySelector<HTMLElement>(':scope > .advanced-grid')!;
   const introduction = document.createElement('div');
   introduction.className = 'render-pass-introduction';

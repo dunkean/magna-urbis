@@ -48,13 +48,27 @@ const NOISE_BOUND: f64 = 2.1;
 pub struct CoastProfile {
     pub width: f64,
     pub variability: f64,
+    /// Physical east-west span divided by the north-south span.
+    pub aspect: f64,
 }
 impl Default for CoastProfile {
-    fn default() -> Self { Self { width: 250.0, variability: 0.5 } }
+    fn default() -> Self { Self { width: 250.0, variability: 0.5, aspect: 1.0 } }
 }
 impl CoastProfile {
+    /// Fractions of the square grid covered by the map. Mirrored by terrainCoast.wgsl.
+    fn spans(self) -> (f64, f64) {
+        (self.aspect.min(1.0), (1.0 / self.aspect).min(1.0))
+    }
+
+    fn uv(self, x: f64, y: f64) -> (f64, f64, f64) {
+        if self.aspect == 1.0 { return (x, y, 1.0); }
+        let (w, h) = self.spans();
+        (0.5 + (x - 0.5) / w, 0.5 + (y - 0.5) / h, w.min(h))
+    }
+
     pub fn validate(self) -> Result<Self, String> {
         if !self.width.is_finite() || !(0.0..=10000.0).contains(&self.width)
+            || !(0.0025..=400.0).contains(&self.aspect)
             || !self.variability.is_finite() || !(0.0..=1.0).contains(&self.variability) {
             return Err("Invalid coastal smoothing".into());
         }
@@ -112,6 +126,9 @@ impl Coast {
         // GPU vec4 1.xy, mirrored by terrainCoast.wgsl.
         self.parameters[4] = self.profile.width as f32;
         self.parameters[5] = self.profile.variability as f32;
+        let (w, h) = self.profile.spans();
+        self.parameters[10] = w as f32;
+        self.parameters[11] = h as f32;
         // Seeded coast character: a broad warp and noise amplitudes from smooth sandy
         // bights to ragged rocky shores.
         let mut character = self.rng.fork("coast-character");
@@ -181,9 +198,8 @@ impl Coast {
         let peninsula = mode == "peninsula";
         let archipelago = !peninsula
             && (mode == "archipelago" || (mode == "random" && self.rng.fork("mode").float() < 0.5));
-        let mut narrow = false;
         if mask == 255 && peninsula {
-            narrow = self.peninsula(&mut rng);
+            self.peninsula(&mut rng);
         } else if mask == 255 {
             let count = if archipelago {
                 3 + (rng.float() * 5.0) as usize
@@ -241,7 +257,7 @@ impl Coast {
         }
         // Bays could sever a narrow land; islands only take small coves and points.
         let lone_cove = mask.count_ones() == 1 && mask.trailing_zeros() % 2 == 0;
-        if !archipelago && !narrow && !lone_cove {
+        if !archipelago && !(mask == 255 && peninsula) && !lone_cove {
             self.shore_features(&mut rng, false);
         }
         self.islets_from = self.parameters.len();
@@ -261,7 +277,14 @@ impl Coast {
         if n < 2 || heights.len() != n * n || heights.iter().any(|h| !h.is_finite()) {
             return Err("Invalid coast relief samples".into());
         }
-        let relief: Vec<f64> = heights.iter().map(|&h| self.marine_relief(h as f64)).collect();
+        // Fit and place outcrops in map coordinates, sampling only visible relief.
+        let (w, h) = self.profile.spans();
+        let grid = |i: usize, span: f64| {
+            ((i as f64 + 0.5) * span + 0.5 * (1.0 - span) * n as f64) as usize
+        };
+        let relief: Vec<f64> = (0..n*n).map(|i| {
+            self.marine_relief(heights[grid(i / n, h) * n + grid(i % n, w)] as f64)
+        }).collect();
         let mut land: Vec<f64> = relief.iter().copied().filter(|&h| h > 0.0).collect();
         if land.len() < relief.len() / 10 {
             land = relief.clone();
@@ -547,149 +570,24 @@ impl Coast {
         }
     }
 
-    /// A landmass joined to one map edge, of a seeded family: hook, tapering cape, tombolo,
-    /// double lobe, narrow neck, rocky headland, curved spit, broad blunt, claw or winding
-    /// ribbon. The axis, its bends and its widths are seeded too. Returns whether the land is
-    /// too narrow for bays, which could sever it.
-    fn peninsula(&mut self, rng: &mut Rng) -> bool {
-        let side = (rng.float() * 4.0) as usize % 4;
-        let (nx, ny) = [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)][side];
-        let (tx, ty): (f64, f64) = (-ny, nx);
-        let along = rng.range(-0.3, 0.3);
-        // Just beyond the map edge, aiming at the middle of the map.
-        let root: (f64, f64) = (0.5 + tx * along + nx * 0.56, 0.5 + ty * along + ny * 0.56);
-        let aim = (0.5 + rng.range(-0.14, 0.14) - root.0, 0.5 + rng.range(-0.14, 0.14) - root.1);
-        let heading = aim.1.atan2(aim.0) + rng.range(-0.2, 0.2);
-        let phase = rng.range(0.0, 100.0);
-        let turn = if rng.float() < 0.5 { -1.0 } else { 1.0 };
-        let family = (rng.float() * 10.0) as usize;
-        // Narrowest radius near the root: the drowned relief may not sever the land there.
-        let (neck, narrow) = match family {
-            // Hook: an arm bending back on itself near its end.
-            0 => {
-                let (wide, bend) = (rng.range(0.06, 0.10), turn * rng.range(1.7, 2.7));
-                let spine = walk(rng, root, heading - turn * 0.3, 0.95, 7, |t| bend * t * t, |t| wide * (1.0 - 0.6 * t));
-                self.ribbon(&spine, phase);
-                (wide * 0.5, true)
-            }
-            // Tapering cape: a broad root down to a point.
-            1 => {
-                let (wide, tip, bend) = (rng.range(0.15, 0.24), rng.range(0.012, 0.03), turn * rng.range(0.0, 0.8));
-                let (length, taper) = (rng.range(0.6, 0.85), rng.range(0.6, 1.3));
-                let spine = walk(rng, root, heading, length, 6, |t| bend * t, |t| tip + (wide - tip) * (1.0 - t.powf(taper)));
-                self.ribbon(&spine, phase);
-                (wide, false)
-            }
-            // Tombolo: an island tied to the shore by a thin bar.
-            2 => {
-                let (bar, length, bend) = (rng.range(0.013, 0.022), rng.range(0.28, 0.40), turn * rng.range(0.2, 0.9));
-                let spine = walk(rng, root, heading, length, 4, |t| bend * t, |t| bar * (1.3 - 0.4 * t));
-                self.ribbon(&spine, phase);
-                let (x, y, _) = spine[spine.len() - 1];
-                let radius = rng.range(0.17, 0.26);
-                let reach = radius * 0.4 / (x - root.0).hypot(y - root.1).max(1e-6);
-                let (cx, cy) = (x + (x - root.0) * reach, y + (y - root.1) * reach);
-                self.ribbon(&[(x, y, bar), (cx, cy, radius * 0.25)], phase + 80.0);
-                self.body(rng, cx, cy, radius, 1);
-                (bar * 0.7, true)
-            }
-            // Double lobe: two swellings joined by a waist.
-            3 => {
-                let (waist, swell, bend) = (rng.range(0.03, 0.05), rng.range(0.09, 0.15), turn * rng.range(0.0, 0.9));
-                let second = rng.range(0.5, 1.1);
-                let lobes = |t: f64| waist + swell * (TAU * t * 0.95).sin().powi(2) * (if t > 0.5 { second } else { 1.0 });
-                let spine = walk(rng, root, heading, 0.82, 8, |t| bend * t, lobes);
-                self.ribbon(&spine, phase);
-                (waist * 0.8, true)
-            }
-            // Narrow neck: a branched landmass behind a crooked isthmus.
-            4 => {
-                let (isthmus, radius, length) = (rng.range(0.024, 0.04), rng.range(0.24, 0.33), rng.range(0.30, 0.42));
-                let spine = walk(rng, root, heading, length, 4, |t| turn * 0.6 * t, |t| isthmus * (1.3 - 0.4 * t));
-                self.ribbon(&spine, phase);
-                let (x, y, _) = spine[spine.len() - 1];
-                let (cx, cy) = (0.175 + 0.65 * x, 0.175 + 0.65 * y);
-                self.ribbon(&[(x, y, isthmus), (cx, cy, radius * 0.25)], phase + 80.0);
-                let arms = 1 + (rng.float() * 2.0) as usize;
-                self.body(rng, cx, cy, radius, arms);
-                (isthmus * 0.7, true)
-            }
-            // Rocky headland: a broad trunk splaying into points with coves between them.
-            5 => {
-                let (wide, length) = (rng.range(0.14, 0.22), rng.range(0.36, 0.5));
-                let trunk = walk(rng, root, heading, length, 4, |_| 0.0, |t| wide * (1.0 - 0.35 * t));
-                self.ribbon(&trunk, phase);
-                let (x, y, _) = trunk[trunk.len() - 1];
-                let points = 3 + (rng.float() * 3.0) as usize;
-                for k in 0..points {
-                    let fan = heading + (k as f64 / (points - 1) as f64 - 0.5) * 2.6 + rng.range(-0.25, 0.25);
-                    let (length, width) = (rng.range(0.14, 0.30), rng.range(0.035, 0.07));
-                    let arm = walk(rng, (x, y), fan, length, 3, |t| turn * 0.3 * t, |t| width * (1.0 - 0.75 * t));
-                    self.ribbon(&arm, phase + 80.0 * (k + 1) as f64);
-                }
-                (wide, false)
-            }
-            // Curved spit: a long thin arc of sand.
-            6 => {
-                let (width, bend, length) = (rng.range(0.022, 0.038), turn * rng.range(1.1, 2.0), rng.range(0.9, 1.15));
-                let spine = walk(rng, root, heading - bend * 0.35, length, 9, |t| bend * t.powf(1.3), |t| width * (1.1 - 0.45 * t));
-                self.ribbon(&spine, phase);
-                (width * 0.6, true)
-            }
-            // Broad blunt: hardly a neck, a wide square head.
-            7 => {
-                let (wide, flare, length) = (rng.range(0.20, 0.28), rng.range(-0.15, 0.2), rng.range(0.48, 0.66));
-                let spine = walk(rng, root, heading, length, 4, |t| turn * 0.25 * t, |t| wide * (1.0 + flare * t));
-                self.ribbon(&spine, phase);
-                (wide, false)
-            }
-            // Claw: two arms round a bay.
-            8 => {
-                let (wide, length) = (rng.range(0.07, 0.12), rng.range(0.30, 0.40));
-                let trunk = walk(rng, root, heading, length, 3, |_| 0.0, |t| wide * (1.1 - 0.3 * t));
-                self.ribbon(&trunk, phase);
-                let (x, y, _) = trunk[trunk.len() - 1];
-                for way in [-1.0, 1.0] {
-                    let (spread, bend, width) = (rng.range(0.8, 1.2), rng.range(1.2, 2.0), rng.range(0.045, 0.08));
-                    let length = rng.range(0.36, 0.52);
-                    let arm = walk(rng, (x, y), heading + way * spread, length, 5, |t| -way * bend * t, |t| width * (1.0 - 0.6 * t));
-                    self.ribbon(&arm, phase + 120.0 + 60.0 * way);
-                }
-                (wide * 0.7, true)
-            }
-            // Winding ribbon.
-            _ => {
-                let (width, sway, waves) = (rng.range(0.045, 0.085), turn * rng.range(0.6, 1.1), rng.range(0.8, 1.6));
-                let length = rng.range(0.85, 1.05);
-                let spine = walk(rng, root, heading, length, 9, |t| sway * (TAU * waves * t).sin(), |t| width * (1.0 - 0.35 * t));
-                self.ribbon(&spine, phase);
-                (width * 0.6, true)
-            }
-        };
-        self.parameters[DROWNING] = self.parameters[DROWNING].min((neck * 0.5) as f32);
-        // The continent itself mostly lies beyond the frame.
-        let reach = rng.range(0.10, 0.34);
-        let (ox, oy) = (0.5 + tx * along + nx * 0.60, 0.5 + ty * along + ny * 0.60);
-        let (a, b) = (rng.range(0.5, 1.3), rng.range(0.5, 1.3));
-        self.capsule(
-            (ox - tx * reach * a, oy - ty * reach * a),
-            (ox + tx * reach * b, oy + ty * reach * b),
-            0.14,
-            0.14,
-            0.22,
-            phase + 600.0,
-        );
-        narrow
-    }
-
-    /// A chain of capsules along `(x, y, radius)` points. Each one has its own phase: the
-    /// detail noise is cached per phase and scales with the local width.
-    fn ribbon(&mut self, points: &[(f64, f64, f64)], phase: f64) {
-        for (k, pair) in points.windows(2).enumerate() {
-            let (a, b) = (pair[0], pair[1]);
-            let scale = (2.4 * a.2.min(b.2)).clamp(0.03, 0.30);
-            self.capsule((a.0, a.1), (b.0, b.1), a.2, b.2, scale, phase + 3.3 * (k + 1) as f64);
-        }
+    /// One continuous distance field for the mainland and its projecting ridge.
+    /// No seam at the isthmus, nor a new noise phase for every segment of coast.
+    fn peninsula(&mut self, rng: &mut Rng) {
+        let ridge = crate::Peninsula::new(rng);
+        const N: usize = 160;
+        let sea: Vec<bool> = (0..N * N).map(|i| {
+            let x = ((i % N) as f64 + 0.5) / N as f64;
+            let y = ((i / N) as f64 + 0.5) / N as f64;
+            ridge.land(x, y) <= 0.0
+        }).collect();
+        self.parameters[0] = TRACED;
+        self.parameters[FIELD_N] = N as f32;
+        self.parameters.extend(sea_distances(&sea, N));
+        // Preserve the divide but let valleys in the relief open onto the sea.
+        self.parameters[24] *= 0.30;
+        self.parameters[26] *= 0.25;
+        self.parameters[28] *= 0.45;
+        self.parameters[DROWNING] = self.parameters[DROWNING].min(0.022);
     }
 
     /// Seeded bays (negative) and headlands (positive) centred on the shore
@@ -1020,7 +918,7 @@ impl Coast {
     /// average stretch. It grows with the relief it cuts and never falls to the sea floor
     /// steeper than a natural slope. Beyond it the sea floor is flat at `-depth`.
     fn sea_slope(&self, scale: f64, apron: f64, relief: f64, width: f64) -> f64 {
-        let ramp = (self.parameters[2] as f64).max(relief / (width * 0.45)).min(scale * 0.18).max(self.depth() / width);
+        let ramp = (self.parameters[2] as f64 * self.width / width).max(relief / (width * 0.45)).min(scale * 0.18).max(self.depth() / width);
         4.0 * ramp * apron * self.shelf()
     }
 
@@ -1041,6 +939,8 @@ impl Coast {
     /// distance is bounded with each noise at its bound, so no noise is evaluated. The
     /// shore nearest to a cell decides its ramp, and each one clears its own band.
     pub fn open_sea(&self, x: f64, y: f64, width: f64, height: f64) -> bool {
+        let (x, y, short) = self.profile.uv(x, y);
+        let width = width * short;
         let at = |i: usize| self.parameters[i] as f64;
         // Bays and headlands widen the sea or the land by at most their own bump.
         let mut raised = 0.0;
@@ -1147,11 +1047,13 @@ impl Coast {
         // pedestal. Express elevations above the marine datum, with a smooth
         // positive floor so low pockets retain the selected coast geography.
         let height = self.marine_relief(height);
+        let (u, v, short) = self.profile.uv(x / width, y / width);
         let (distance, scale, islet_height, apron) =
-            self.distance(x / width, y / width, footprint / width, height);
+            self.distance(u, v, footprint / width / short, height);
+        let (distance, scale) = (distance * short, scale * short);
         let islet = islet_height > 0.0;
         let height = if islet { islet_height } else { height };
-        let gentle = self.gentleness(x / width, y / width);
+        let gentle = self.gentleness(u, v);
         if distance <= 0.0 {
             let slope = self.sea_slope(scale, apron, height, width) * (0.65 + 1.1 * gentle);
             return -self.depth() * rise(-distance / slope, 0.5);
@@ -1186,33 +1088,6 @@ fn rise(t: f64, toe: f64) -> f64 {
     t * t * (3.0 - 2.0 * t) + toe * t * (1.0 - t) * (1.0 - t)
 }
 
-/// Points `(x, y, radius)` along a path of this `length` and initial `heading`, two per step:
-/// `turn(t)` bends it, `radius(t)` sets its width, both with seeded irregularity. The path
-/// stays inside the map, short of its edges.
-fn walk(
-    rng: &mut Rng,
-    from: (f64, f64),
-    heading: f64,
-    length: f64,
-    steps: usize,
-    turn: impl Fn(f64) -> f64,
-    radius: impl Fn(f64) -> f64,
-) -> Vec<(f64, f64, f64)> {
-    let pieces = steps * 2;
-    let (mut x, mut y) = from;
-    let mut points = vec![(x, y, radius(0.0))];
-    for k in 1..=pieces {
-        let t = k as f64 / pieces as f64;
-        let angle = heading + turn(t) + rng.range(-0.28, 0.28);
-        let step = length / pieces as f64 * rng.range(0.75, 1.25);
-        let width = radius(t) * rng.range(0.74, 1.26);
-        let margin = 0.06 + width * 0.6;
-        x = (x + angle.cos() * step).clamp(margin, 1.0 - margin);
-        y = (y + angle.sin() * step).clamp(margin, 1.0 - margin);
-        points.push((x, y, width));
-    }
-    points
-}
 
 /// Decode the web mask and retain the centre of an edge-replicated, padded exact EDT.
 /// An all-land mask has no coast; an all-sea mask cannot define a landmass.
@@ -1242,6 +1117,10 @@ fn traced_field(mode: &str) -> Result<Option<(usize, Vec<f32>)>, String> {
     if sea_count == 0 {
         return Ok(None);
     }
+    Ok(Some((n, sea_distances(&sea, n))))
+}
+
+fn sea_distances(sea: &[bool], n: usize) -> Vec<f32> {
     let pad = n / 2;
     let padded_n = n + 2 * pad;
     let padded: Vec<bool> = (0..padded_n * padded_n).map(|i| {
@@ -1251,12 +1130,11 @@ fn traced_field(mode: &str) -> Result<Option<(usize, Vec<f32>)>, String> {
     }).collect();
     let to_land = squared_distances(&padded, padded_n, false);
     let to_sea = squared_distances(&padded, padded_n, true);
-    let field = (0..n * n).map(|i| {
+    (0..n * n).map(|i| {
         let j = (i / n + pad) * padded_n + i % n + pad;
         let distance = if sea[i] { to_land[j].sqrt() - 0.5 } else { 0.5 - to_sea[j].sqrt() };
         (distance / n as f64).clamp(-2.0, 2.0) as f32
-    }).collect();
-    Ok(Some((n, field)))
+    }).collect()
 }
 
 /// Exact squared Euclidean distances in O(n*n), by separable lower envelopes of
@@ -1321,7 +1199,7 @@ mod open_sea_tests {
     fn smoothing_width_is_constant_or_slowly_variable_without_changing_geography() {
         let make = |width, variability| {
             let mut coast = Coast::new(Rng::new("coast-width"), 4000.0, 10000.0, 300.0, 0.0);
-            coast.set_profile(CoastProfile { width, variability }).unwrap();
+            coast.set_profile(CoastProfile { width, variability, ..Default::default() }).unwrap();
             coast.configure(255, "island").unwrap();
             coast.fit(&vec![300.0; 64 * 64], 64).unwrap();
             coast
@@ -1349,7 +1227,7 @@ mod open_sea_tests {
 
     #[test]
     fn smoothing_rejects_removed_cliff_profiles_and_invalid_widths() {
-        for profile in [CoastProfile { width: -1.0, variability: 0.0 }, CoastProfile { width: f64::NAN, variability: 0.0 }, CoastProfile { width: 250.0, variability: 1.1 }] {
+        for profile in [CoastProfile { width: -1.0, ..Default::default() }, CoastProfile { width: f64::NAN, ..Default::default() }, CoastProfile { variability: 1.1, ..Default::default() }, CoastProfile { aspect: 0.0, ..Default::default() }] {
             assert!(profile.validate().is_err());
         }
         assert!(serde_json::from_str::<CoastProfile>(r#"{"cliffs":1}"#).is_err());
@@ -1429,6 +1307,37 @@ mod open_sea_tests {
             let differ = pair[0].iter().zip(&pair[1]).filter(|(a, b)| a != b).count();
             assert!(differ * 20 >= n * n, "seeds {k} and {} differ by {differ} cells", k + 1);
         }
+    }
+
+    #[test]
+    fn peninsula_fits_the_frame_and_reaches_the_interior_from_a_single_shore() {
+        const N: usize = 96;
+        let mut coast = Coast::new(Rng::new("rocky-cape"), 9000.0, 10000.0, 300.0, 0.0);
+        coast.set_profile(CoastProfile { aspect: 3.0, ..Default::default() }).unwrap();
+        coast.configure(255, "peninsula").unwrap();
+        coast.fit(&vec![75.0; N * N], N).unwrap();
+        assert_eq!(coast.parameters[10..12], [1.0, 1.0 / 3.0]);
+        let land: Vec<bool> = (0..N*N).map(|i| {
+            let x = (i % N) as f64 + 0.5;
+            let y = (i / N) as f64 + 0.5;
+            coast.apply(9000.0 * x / N as f64, 3000.0 + 3000.0 * y / N as f64, 9000.0, 75.0, 0.0) > 0.0
+        }).collect();
+        let edges = [0, N - 1, (N - 1) * N, 0].into_iter().zip([1, N, 1, N])
+            .map(|(start, step)| (0..N).map(|j| start + j * step).filter(|&i| land[i]).collect::<Vec<_>>());
+        let mut shores = edges.filter(|edge| !edge.is_empty());
+        let mut stack = shores.next().expect("mainland");
+        assert!(shores.next().is_none());
+        let mut seen = vec![false; N * N];
+        while let Some(i) = stack.pop() {
+            if seen[i] || !land[i] { continue; }
+            seen[i] = true;
+            if i % N > 0 { stack.push(i - 1); }
+            if i % N + 1 < N { stack.push(i + 1); }
+            if i >= N { stack.push(i - N); }
+            if i + N < N * N { stack.push(i + N); }
+        }
+        assert!(seen.iter().enumerate().any(|(i, &joined)| joined
+            && (N / 4..3 * N / 4).contains(&(i % N)) && (N / 4..3 * N / 4).contains(&(i / N))));
     }
 
     /// Pack cell-centred sea samples in the web contract's least-significant-bit order.

@@ -125,9 +125,7 @@ pub struct Regional {
     reach: [(f64, f64); 8],
     /// Bays (negative) and capes (positive): centre, radius, amplitude in metres.
     gulfs: Vec<(f64, f64, f64, f64)>,
-    /// Peninsula body (centre, radius) and isthmus (end on the edge, half-width).
-    body: (f64, f64, f64),
-    neck: (f64, f64, f64),
+    peninsula: Option<magna_urbis_core::Peninsula>,
 }
 
 #[derive(Clone, Debug)]
@@ -245,21 +243,8 @@ impl Regional {
                 )
             })
             .collect();
-        let side = (q.next() * 4.0) as usize % 4;
-        let (nx, ny) = [(0.0, -1.0), (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)][side];
-        let along = q.range(-0.2, 0.2) * extent;
-        let body_r = q.range(0.26, 0.33) * extent;
-        let push = q.range(0.04, 0.1) * extent;
-        let body = (
-            extent * 0.5 - nx * push - ny * along * 0.4,
-            extent * 0.5 - ny * push + nx * along * 0.4,
-            body_r,
-        );
-        let neck = (
-            extent * 0.5 + nx * extent * 0.6 - ny * along,
-            extent * 0.5 + ny * extent * 0.6 + nx * along,
-            q.range(3000.0, 4200.0),
-        );
+        let peninsula = (coast_mask == 255 && islands == Islands::Peninsula)
+            .then(|| magna_urbis_core::Peninsula::from_seed(seed));
         Ok(Self {
             family,
             mix: mix.clamp(0.0, 1.0),
@@ -275,8 +260,7 @@ impl Regional {
             isles,
             reach,
             gulfs,
-            body,
-            neck,
+            peninsula,
         })
     }
 
@@ -345,17 +329,9 @@ impl Regional {
                     .fold(f64::NEG_INFINITY, f64::max),
             );
         }
-        if self.coast_mask == 255 && self.islands == Islands::Peninsula {
-            let (bx, by, br) = self.body;
-            let (ex, ey, half) = self.neck;
-            let (sx, sy) = (ex - bx, ey - by);
-            let t = (((x - bx) * sx + (y - by) * sy) / (sx * sx + sy * sy)).clamp(0.0, 1.0);
-            let bend = 1500.0 * self.undulation(x * 3.1, y * 3.1);
-            let isthmus =
-                half + bend * 0.5 - ((x - bx - t * sx).powi(2) + (y - by - t * sy).powi(2)).sqrt();
-            let land = br + 2200.0 * self.undulation(x * 2.3, y * 2.3)
-                - ((x - bx).powi(2) + (y - by).powi(2)).sqrt();
-            return Some(land.max(isthmus));
+        if let Some(ridge) = &self.peninsula {
+            let coast = ridge.land(x / self.extent, y / self.extent);
+            return Some(self.extent * (coast + 0.025 * self.undulation(x * 2.3, y * 2.3)));
         }
         let mut distance = f64::INFINITY;
         for k in 0..8 {

@@ -26,7 +26,7 @@ import { TileIndex, boxesOf, chunkPolyline } from './tileindex';
 import { holdingTone } from './furrows';
 import { LAND_CLASS_LOOKS, classLayer, isLandClass, landClassHatchDegrees, landClassHatchName } from './style/landClasses';
 import { cropBand, holdingCrops, worldLandCultures } from '../ui/landDetail';
-import { edgeShareOf, latticeRange, orchardAxis, orchardClears, orchardTree, ringsDistance, type OrchardTree } from './orchardRows';
+import { edgeShareOf, latticeRange, orchardAxis, orchardClears, orchardKeeps, orchardTree, ringsDistance, ORCHARD_CLASS_TREES, type OrchardTree } from './orchardRows';
 import { pavementSites, splitByPavement, type RoadPavement } from './roadPavement';
 
 export const TILE_SIZE = 250;
@@ -941,8 +941,9 @@ export function orchardMarks(layer: TextureLayer, tile: number, seed: string): M
       for (let i = i0; i <= i1; i++) {
         const { x, y } = orchardTree(i, j, ca, sa, material, tree);
         if (x < rect.minX || x >= rect.maxX || y < rect.minY || y >= rect.maxY || !insideArea(area, x, y)) continue;
-        if (!orchardClears(edgeShareOf(ringsDistance(rings, x, y)), tree.radius)) continue;
-        out.push({ x, y, r: 0.8 + 0.3 * ((tree.radius - 2.3) / 0.4), k: ((tree.h2 & 255) + 0.5) / 256 });
+        const radius = tree.radius * (ORCHARD_CLASS_TREES[area.landClass ?? '']?.radius ?? 1);
+        if (!orchardKeeps(area.landClass, tree.h) || !orchardClears(edgeShareOf(ringsDistance(rings, x, y)), radius)) continue;
+        out.push({ x, y, r: radius / 2.5, k: ((tree.h2 & 255) + 0.5) / 256 });
       }
   }
   return out;

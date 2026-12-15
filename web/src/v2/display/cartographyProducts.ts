@@ -256,7 +256,7 @@ export class CartographyProducts implements Cartography {
       shown = this.shown,
       state = this.cartographyState;
     if (!renderer || !shown || !state || shown.world.mapSize !== world.mapSize) return false;
-    const next: World = { ...shown.world, names: world.names };
+    const next: World = { ...shown.world, names: world.names, mapAnnotations: world.mapAnnotations };
     if (!renderer.updateNames(next)) return false;
     this.shown = { source: world, key: shown.key, world: next };
     this.cartographyState = { ...state, world: next };

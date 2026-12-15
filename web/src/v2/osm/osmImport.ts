@@ -936,6 +936,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
   // Direct import: a later terrain run keeps this relief as it is, without erosion and without generated rivers.
   settings.terrain!.heightmap = { ...settings.terrain!.heightmap!, prepareRivers: false };
   settings.extent = SIZE;
+  delete settings.options.mapDimensions;
   settings.options.mapSize = SIZE;
   settings.options.culture = CULTURE;
   settings.options.population = population;

@@ -9,6 +9,7 @@ struct PaintedGround {
   float beach;
   float edge; // holding edge distance, 1e9 when none
   float snow; // painted snow cover, for the crowns of painted-trees
+  float orchard; // share of the holding occupied by fruit trees
 };
 
 // The snow of the climate's date at this height, as the land stage reckons it (landEnv.glsl environment: the year's swing,
@@ -74,7 +75,8 @@ float paintStroke(float distance, float width, float aa, vec2 along, uint salt) 
 }
 
 // Painter::holdings: town and meadow tints, crop fills with plough lines, plant rows or orchard brushes, the inked parcel edge.
-float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
+float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp, out float orchardShare) {
+  orchardShare = 0.0;
   if (!mHasOccupation() || !rectContains(uOccupationRect, at)) return 1e9;
   float k[13] = occClasses(at);
   float town = k[7] + k[8];
@@ -122,8 +124,7 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
   float fade = 1.0 - sm(0.18, 0.86, fp / spacingBase);
   // Furrows on the turned soil, plough and fallow; plant rows from the stubble on (rows follow crop position, not pigment).
   float plough = (1.0 - sm(0.17, 0.2, crop)) * 0.42 * (1.0 - orchard);
-  float plants = orchard + (1.0 - orchard) * sm(0.25, 0.29, crop);
-  if (uPaintModelledTrees && orchard > 0.0) plants = 0.0;
+  float plants = (1.0 - orchard) * sm(0.25, 0.29, crop);
   if (fade > 0.0 && (plough > 0.0 || plants > 0.0)) {
     float spacing = spacingBase * rmix(0.58, 0.54, orchard);
     float across = dot(at, acrossRows) / spacing;
@@ -137,38 +138,25 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp) {
       uint seed = fhash(ivec3(int(pround(across)), int(pround(along)), 0), paintSeed() + uPaintedStrokes_plantSalt);
       vec4 v = vec4(uvec4(seed, seed >> 8, seed >> 16, seed >> 24) & 255u) / 255.0;
       float x = row + (v.x - 0.5) * 0.16, y = along - pround(along) + (v.y - 0.5) * 0.28;
-      float radius = 1.08 * (rmix(0.18, 0.24, v.z) + 0.03 * orchard);
+      float radius = 1.08 * rmix(0.18, 0.24, v.z);
       float feather = clamp(0.6 * fp / spacing, 0.025, 0.16);
       float wash = plants * fade * rmix(0.82, 1.0, v.w);
-      if (orchard > 0.0) {
-        // Orchard crowns are brushes in world axes, so the shared sun lights and shadows them whatever the row direction.
-        float metres = radius * spacing;
-        vec2 acrossAlong = vec2(x * spacing, y * 0.78 * spacing);
-        vec2 local = vec2(c * acrossAlong.y - s * acrossAlong.x, s * acrossAlong.y + c * acrossAlong.x) / metres;
-        float foliage = uClimateSeason.y;
-        Brush brush = paintPick(3, 0.0, foliage, seed);
-        int level = paintLevel(brush, metres, fp);
-        fill = prmix(fill, uPaintCrownInk, wash * PAINT_SHADOW * paintAtlas(max(level - 1, 0), brush, local - PAINT_SHADE_SIDE).w);
-        fill = paintLay(fill, paintLeafColor(brush, int((seed >> 24) & 3u), foliage), paintAtlas(level, brush, local), wash);
-      } else {
-        // One soft dab of paint per plant, drawn out along its row so the rows read as brushed strokes; the shaded side a
-        // little darker. Inked disks (shadow, outline, highlight) made every plant a small circle.
-        // Grain and yellow crops ripen in their own pigment; the green crops keep the leaf colours.
-        vec3 leaf = prmix(prmix(uPaintCrowns[0], uPaintCrowns[1], v.w * 0.74), pigment * 0.82, 0.6 * (1.0 - sm(0.62, 0.74, crop)) * summer);
-        float dab = 1.0 - sm(max(1.0 - feather / radius, 0.0), 1.0 + feather / radius, length(vec2(x / radius, y / (radius * rmix(1.9, 2.6, v.z)))));
-        fill = prmix(fill, leaf * rmix(0.8, 1.0, sm(-radius, radius, x + 0.4 * y)), wash * dab * 0.85);
-      }
+      // Soft dabs drawn out along each row; grain and yellow crops ripen in their own pigment.
+      vec3 leaf = prmix(prmix(uPaintCrowns[0], uPaintCrowns[1], v.w * 0.74), pigment * 0.82, 0.6 * (1.0 - sm(0.62, 0.74, crop)) * summer);
+      float dab = 1.0 - sm(max(1.0 - feather / radius, 0.0), 1.0 + feather / radius, length(vec2(x / radius, y / (radius * rmix(1.9, 2.6, v.z)))));
+      fill = prmix(fill, leaf * rmix(0.8, 1.0, sm(-radius, radius, x + 0.4 * y)), wash * dab * 0.85);
     }
   }
   // The polygon limit under the built share, as on Satellite (occupation.glsl occPaint): beside a farmstead too.
   float cover = detail ? min(holdingCoverage(at, fp, limit), 1.0 - town) : cultivated;
+  orchardShare = orchard * cover;
   albedo = prmix(albedo, fill + texture, cover);
   albedo = prmix(albedo, uPaintFieldInk, edge * 0.83);
   return distance;
 }
 
 PaintedGround paintedGround(vec2 at, float fp) {
-  PaintedGround g = PaintedGround(false, false, uPaintGrass, 0.0, vec2(0.0), 0.0, 1e9, 0.0);
+  PaintedGround g = PaintedGround(false, false, uPaintGrass, 0.0, vec2(0.0), 0.0, 1e9, 0.0, 0.0);
   if (!mHeightContains(at)) {
     g.outside = true;
     return g;
@@ -190,7 +178,7 @@ PaintedGround paintedGround(vec2 at, float fp) {
   g.gradient = surface.yz;
   float width = uPaintShape.y * (0.92 + 0.58 * mottle + 0.19 * bloom);
   g.beach = coast > -1e29 ? max(beachAt(at), (1.0 - sm(0.32 * width, width + fp * 0.5, -coast)) * (1.0 - sm(0.13, 0.37, grade))) : 0.0;
-  if (g.beach < 0.98) g.edge = paintHoldings(g.albedo, at, grain + bloom * 0.012, fp);
+  if (g.beach < 0.98) g.edge = paintHoldings(g.albedo, at, grain + bloom * 0.012, fp, g.orchard);
   // The refined land-use class (vine rows, olive dots, paddy bunds...) over its parent's paint (landClass.glsl).
   float inside;
   int lc = g.beach < 0.98 && mHasOccupation() && rectContains(uOccupationRect, at) ? mLandClass(at, inside) : 0;

@@ -32,7 +32,7 @@ export function createCartography(c: CartographyContext, style: MapStyle | Palet
     if ((c.brushes || c.canopy) && nextSource.seed !== sourceWorld.seed) return false;
     if (nextSource.mapSize !== c.S || (!c.deps.palette && biomePalette(nextStyle, nextSource.options.biome) !== c.basePalette)) return false;
     // Prepare potentially fallible metadata before committing the replacement.
-    const nextWorld = cavernDisplayWorld(nextScene.renderedWorld ? { ...nextScene.renderedWorld, options: nextSource.options, names: nextSource.names } : renderView(cavernDisplayWorld(nextSource)));
+    const nextWorld = cavernDisplayWorld(nextScene.renderedWorld ? { ...nextScene.renderedWorld, options: nextSource.options, names: nextSource.names, mapAnnotations: nextSource.mapAnnotations } : renderView(cavernDisplayWorld(nextSource)));
     const nextLabels = names.namesOf(nextWorld);
     const terrainChanged = nextSource.terrain !== sourceWorld.terrain;
     // Dirty-region update (a town build or edit on the same terrain): tiles outside the changed areas stay cached,
@@ -111,10 +111,10 @@ export function createCartography(c: CartographyContext, style: MapStyle | Palet
     updateNames(nextSource: World): boolean {
       if (nextSource.mapSize !== c.S || nextSource.seed !== c.sourceWorld.seed) return false;
       // Built before anything commits: a failure leaves the shown names as they were.
-      const nextNames = cavernDisplayWorld({ ...c.sourceWorld, options: nextSource.options, names: nextSource.names }).names;
-      const nextWorld = { ...c.world, names: nextNames };
+      const nextNames = cavernDisplayWorld({ ...c.sourceWorld, options: nextSource.options, names: nextSource.names, mapAnnotations: nextSource.mapAnnotations }).names;
+      const nextWorld = { ...c.world, names: nextNames, mapAnnotations: nextSource.mapAnnotations };
       const nextLabels = names.namesOf(nextWorld);
-      c.sourceWorld = { ...c.sourceWorld, names: nextSource.names };
+      c.sourceWorld = { ...c.sourceWorld, names: nextSource.names, mapAnnotations: nextSource.mapAnnotations };
       c.world = nextWorld;
       // New label objects: the next placement (rest frame or tilted placement) lays them out anew and the live text
       // layer uploads its instances again. Tiles, layers and the scene stay.

@@ -1,3 +1,15 @@
+## Alpha 0.3.20
+
+- Set map width and height independently when creating a region.
+- Peninsula coastlines vary from narrow hooked spits to broad headlands with sheltered bays and branching inlets.
+- Field edges grow broken hedgerows and small copses. Orchard trees vary in spacing, size and height.
+- Surf fades at regional scales, with quieter stretches between exposed shores.
+- Planned walled towns keep their regular cores while suburbs grow unevenly along the approaches to the gates.
+- Island villages and towns seek a working harbour, with a trading pier and moored boats where no quay exists.
+- Place a European castle with towers, a keep and a courtyard. Preview intact or ruined buildings in 3D while choosing a type.
+- Preview lettering for names and pins. Show a numbered pin's message on the map with its own font, style and colour.
+- At a distance, hamlets, villages and towns show distinct icons and population counts below their names. Turn these off in the view settings.
+
 ## Alpha 0.3.19
 
 - Large regions now return towns in smaller batches to reduce memory spikes. City generation automatically retries if the worker loses its copy of the map.

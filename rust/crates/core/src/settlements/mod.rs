@@ -55,6 +55,9 @@ impl Default for SettlementSpec {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
+    /// Optional visible east-west and north-south spans on the square terrain grid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub map_dimensions: Option<[f64; 2]>,
     /// auto | counts | list
     pub mode: String,
     /// Automatic composition: `zipf` (rank-size from the main population) or the legacy `classes` bands.
@@ -101,6 +104,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            map_dimensions: None,
             mode: "auto".into(),
             distribution: "classes".into(),
             main: SettlementSpec {
@@ -548,6 +552,9 @@ impl Terrain {
         }
         let farms = countryside::farms(&out.settlements, self.resources(), fields, &out.activities, cfg.farm_density);
         out.activities.extend(farms);
+        if cfg.map_dimensions.is_some() {
+            out.activities.retain(|a| cfg.edge_distance(Point { x: a.x, y: a.y }, self.raster.width) >= 0.0);
+        }
         Ok(out)
     }
     pub fn roads(
@@ -606,7 +613,25 @@ pub fn generate(seed: &str, raster: Raster<'_>, cfg: &Config) -> Result<Output, 
     Terrain::new(raster)?.place(seed, cfg)
 }
 
+impl Config {
+    fn edge_distance(&self, p: Point, size: f64) -> f64 {
+        let [w, h] = self.map_dimensions.unwrap_or([size, size]);
+        let x = p.x.min(size - p.x) - (size - w) * 0.5;
+        let y = p.y.min(size - p.y) - (size - h) * 0.5;
+        x.min(y)
+    }
+
+    fn margin(&self, size: f64) -> f64 {
+        self.edge_margin * self.map_dimensions.map_or(size, |[w, h]| w.min(h))
+    }
+}
+
 fn validate(cfg: &Config, width: f64) -> Result<(), String> {
+    if let Some([w, h]) = cfg.map_dimensions {
+        if !(w.is_finite() && h.is_finite() && w.min(h) >= 1.0 && w.max(h) == width) {
+            return Err("Invalid settlement map dimensions".into());
+        }
+    }
     let weights = [
         cfg.spread,
         cfg.small_top,

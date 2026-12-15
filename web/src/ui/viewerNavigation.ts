@@ -1,5 +1,5 @@
 /** Camera and navigation for createViewer. Owns orbit, walk/fly, easing and projection so input and presentation share one camera. */
-import { View, fitView, clampView, zoomAt, panBy } from '../render/view';
+import { View, fitView, clampView, zoomAt, panBy, type Rect4 } from '../render/view';
 import { clampLook, clampPitch, panOnGround, screenProjection, turnAtGround, wrapYaw, zoomAtGround, type ScreenProjection } from '../render/world/camera';
 import type { WorldRelief } from '../render/world/contract';
 import type { Terrain3dCollisions } from '../render/world/terrain3dCollisions';
@@ -16,6 +16,7 @@ export const WHEEL_STRIDE_S = 0.25;
 const MOVE_STEP_S = 0.05;
 
 export function createViewerNavigation(capable: () => boolean, invalidate: () => void) {
+  let bounds: Rect4 | undefined;
   let mapSize = 1000,
     view: View = { cx: 500, cy: 500, scale: 0.5 },
     w = 1,
@@ -173,7 +174,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
   }
   const set = (v: View): void => {
     zoomTarget = null;
-    view = clampView(v, mapSize, w, h);
+    view = clampView(v, mapSize, w, h, undefined, bounds);
     invalidate();
   };
   /** The top view at once. */
@@ -185,7 +186,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
   };
   const fit = (): void => {
     level();
-    set(fitView(mapSize, w, h));
+    set(fitView(mapSize, w, h, bounds));
   };
   /** A free eye has no zoom: the zoom buttons and keys step it forward or back. */
   const zoomBy = (f: number, sx = w / 2, sy = h / 2): void => (free() ? stride(Math.sign(Math.log(f)), 0, WHEEL_STRIDE_S) : set(zoomed(view, f, sx, sy)));
@@ -193,7 +194,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
   const easeZoomBy = (f: number, sx = w / 2, sy = h / 2): void => {
     if (free()) return zoomBy(f);
     if (!zoomTarget) zoomStamp = performance.now();
-    zoomTarget = clampView(zoomed(zoomTarget ?? view, f, sx, sy), mapSize, w, h);
+    zoomTarget = clampView(zoomed(zoomTarget ?? view, f, sx, sy), mapSize, w, h, undefined, bounds);
     invalidate();
   };
   /** Tilts and turns the camera at once (a drag follows the pointer). */
@@ -248,6 +249,9 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
     get mapSize() {
       return mapSize;
     },
+    get bounds() {
+      return bounds;
+    },
     get relief() {
       return relief?.();
     },
@@ -284,18 +288,19 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
       w = width;
       h = height;
     },
-    contentChanged(size: number, keepView: boolean) {
-      const changed = size !== mapSize;
+    contentChanged(size: number, keepView: boolean, nextBounds?: Rect4) {
+      const changed = size !== mapSize || bounds?.minX !== nextBounds?.minX || bounds?.minY !== nextBounds?.minY;
       mapSize = size;
+      bounds = nextBounds;
       // Loading content refits only the centre and scale; it keeps the camera's tilt.
       if (!keepView || changed) {
         zoomTarget = null;
-        view = fitView(mapSize, w, h);
+        view = fitView(mapSize, w, h, bounds);
       }
     },
     pan(x0: number, y0: number, x1: number, y1: number) {
       // A drag during an eased zoom moves its target too.
-      const target = zoomTarget && clampView(panned(zoomTarget, x0, y0, x1, y1), mapSize, w, h);
+      const target = zoomTarget && clampView(panned(zoomTarget, x0, y0, x1, y1), mapSize, w, h, undefined, bounds);
       set(panned(view, x0, y0, x1, y1));
       zoomTarget = target;
     },
@@ -303,7 +308,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
       if (zoomTarget) stepZoom(typeof stamp === 'number' ? Math.max(stamp, zoomStamp) : performance.now());
       if (tiltTarget) stepTilt(typeof stamp === 'number' ? Math.max(stamp, tiltStamp) : performance.now());
       if (held.size) stepHeld(typeof stamp === 'number' ? Math.max(stamp, heldStamp) : performance.now());
-      view = clampView(view, mapSize, w, h);
+      view = clampView(view, mapSize, w, h, undefined, bounds);
     },
     sourceChanged(wasTilting: boolean) {
       if (wasTilting !== tilts() && (pitch !== 0 || yaw !== 0 || navigation !== 'orbit')) invalidate();

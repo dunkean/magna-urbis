@@ -72,7 +72,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   // Cheap early exit; the full gate (with the crown's way width rule) follows once the radius is known.
   if (search && (occ.rootless || cls == 4 || cls == 5 || cls == 8)) return none;
   if (cls == 9 || cls == 11 || cls == 12) cls = 0;
-  if (occ.woods > 0.0) st.cover = max(st.cover, 0.25 * sm(2.0, 6.0, st.height));
+  if (occ.woods > 0.0) st.cover = max(st.cover, 0.38 * sm(2.0, 6.0, st.height));
   // One level-0 cubic surface for the treeline, the root test and the cliff test (each mHeightSurface is a 16-tap inlined body).
   float shift = uClimateArt[5].w;
   vec3 root = shift > 0.0 || search ? mHeightSurface(centre, 0) : vec3(0.0);
@@ -114,7 +114,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   if (search && lone) {
     float stray = cls == 1 ? 0.0 : 0.18 * (1.0 - sm(0.0, 4.0 * radius, occ.open)) * min(st.cover * 3.0, 1.0);
     float bank = cls == 1 || cls == 7 ? 0.0 : 0.5 * gal;
-    survives = draw(id * 0x27d4eb2du, 24) < max(occTrees(occ, st.height, st.climate.dry) + stray, bank);
+    survives = draw(id * 0x27d4eb2du, 24) < max(occTrees(occ, st.height, st.climate.dry, centre, landSeed()) + stray, bank);
   }
   // Rivers: C's RiverTile::root_is_dry (true where the tile has no rivers). The modelled trees test the same water
   // (terrain3dTrees.ts, displayForest.ts v2VegetationWater: landWaterAt's coast and lake coverage, the running capsules).
@@ -134,7 +134,7 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   float v = draw(id * 0x85ebca6bu, 24);
   vec2 hw = social(draw(id, 16), v, size, margin, closure, krumm, st.climate.kind.y, lone);
   float giantGate = (1.0 - krumm) * sm(4.0, 10.0, st.height);
-  bool hedge = cls == 7 || occ.open < (cls == 1 ? 2.5 : 5.0);
+  bool hedge = cls == 7 || occ.open < (cls == 1 ? 5.0 : 7.0);
   bool giant = lone ? cls != 1 && !hedge && draw(id, 24) < min(10.0 * uClimateGiant.x, 0.25) * giantGate : giantAt(centre, draw(id, 24), uClimateGiant.x * giantGate, seed);
   float widening = lone ? (hedge ? 0.825 : 1.4) : 1.0 + 0.2 * margin;
   radius = min(rho(tau) * spacing * (0.8 + 0.4 * size) * (giant ? uClimateGiant.y : hw.y) * widening * (1.0 + 0.3 * krumm), 1.14 * spacing);

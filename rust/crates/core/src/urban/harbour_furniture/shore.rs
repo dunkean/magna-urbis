@@ -199,15 +199,23 @@ pub(super) fn furnish_shore(seed: &str, layout: &mut Layout, population: u32, cf
     if matches!(cfg.programme.state.as_str(), "abandoned" | "ruined") {
         return;
     }
+    // The physical island matters even for manually placed towns or a
+    // site classified as a hilltop. Keep the resident population test
+    // independent of the hinterland served by a declared port.
+    let land = landings::island(surface, layout.center);
+    let village = !crate::settlements::demographics::below(population, "village")
+        || matches!(cfg.settlement_form.as_str(), "nucleated-village" | "street-village" | "market-town" | "walled-town" | "city" | "metropolis");
+    let trade = village && (land.is_some() || cfg.site_archetype == "island");
     // No quay: a river town still lands its boats beside its bridge, an
     // island settlement or a fishing village on its shore, and a declared
     // port on any water, however narrow or dry (`stream_landing`).
     if !layout.streets.iter().any(|s| s.role == "quay") {
         let population = cfg.programme.harbour_population(population);
-        if cfg.port_type != "bare" && !structure.quays.iter().any(|q| matches!(q.kind.as_str(), "kerb" | "post" | "slip" | "quay")) && !landing(seed, layout, population, surface) {
+        if (trade || cfg.port_type != "bare") && !structure.quays.iter().any(|q| matches!(q.kind.as_str(), "kerb" | "post" | "slip" | "quay" | "landing"))
+            && (trade || !landing(seed, layout, population, surface)) {
             let before = layout.structure.as_ref().map_or(0, |s| s.quays.len());
-            shore_landing(seed, layout, population, cfg, surface);
-            if harbour::declared_port(cfg) && layout.structure.as_ref().is_some_and(|s| s.quays.len() == before) {
+            shore_landing(seed, layout, population, cfg, surface, land.as_ref(), trade);
+            if cfg.port_type != "bare" && harbour::declared_port(cfg) && layout.structure.as_ref().is_some_and(|s| s.quays.len() == before) {
                 stream_landing(seed, layout, surface);
             }
         }
@@ -216,9 +224,8 @@ pub(super) fn furnish_shore(seed: &str, layout: &mut Layout, population: u32, cf
     // The port its water carries (`harbour::port_tier`): a town on a river or a small lake gets a
     // plain landing, never a merchant harbour.
     let population = harbour::port_population(&cfg.programme, population, harbour::quay_tier(surface, &layout.streets));
-    // A village, or any port of a `simple` family (the Underdark): one plain
-    // landing, not quays and works. Towns keep their quays.
-    if cfg.port_type != "bare" && (population < TOWN_PORT || family_of(&layout.culture)["simple"].as_bool() == Some(true)) {
+    // Even a village keeps the planner's working quay on an island.
+    if cfg.port_type != "bare" && !trade && (population < TOWN_PORT || family_of(&layout.culture)["simple"].as_bool() == Some(true)) {
         simple_landing(seed, layout, population, surface);
         return;
     }
@@ -233,6 +240,18 @@ pub(super) fn furnish_shore(seed: &str, layout: &mut Layout, population: u32, cf
     // (their quarters' port roles read them) and draw as ordinary streets.
     layout.streets.retain(|s| !matches!(s.role.as_str(), "pier" | "landing"));
     let ground = quay_band(&layout.streets, &layout.culture, surface);
+    if trade && ground.is_empty() {
+        // A clipped quay street with no water beside it is not a port.
+        layout.streets.retain(|s| s.role != "mole");
+        for s in layout.streets.iter_mut().filter(|s| s.role == "quay") {
+            s.role = "street".into();
+        }
+        if let Some(structure) = layout.structure.as_mut() {
+            structure.quays.clear();
+        }
+        shore_landing(seed, layout, population, cfg, surface, land.as_ref(), trade);
+        return;
+    }
     let found = plan(seed, &layout.culture, population, &cfg.port_type, &layout.streets, &ground, surface);
     layout.streets.retain(|s| s.role != "mole");
     let Some(structure) = layout.structure.as_mut() else { return };

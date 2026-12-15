@@ -61,7 +61,11 @@ export function createSettingsActions(state: PageState, actions: PageActions) {
   }
 
   function updateExtent(): void {
-    setDynamicText($('#extent-hint'), () => formatDistance(adaptedExtent(state.settings), getDistanceUnit(), numberLocale(), true));
+    setDynamicText($('#extent-hint'), () => {
+      const d = state.settings.options.mapDimensions;
+      const sides = d ? [d.width, d.height] : [adaptedExtent(state.settings)];
+      return sides.map(m => formatDistance(m, getDistanceUnit(), numberLocale(), true)).join(' × ');
+    });
   }
 
   function syncControls(): Promise<void> {

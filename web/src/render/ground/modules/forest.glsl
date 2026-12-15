@@ -79,37 +79,30 @@ ForestStand standState(float state) {
 }
 
 // The fruit tree over this pixel, on the one orchard lattice (orchardRows.ts orchardTree, the 3D trees' and the 2D marks'):
-// the 8 m lattice of the holding's quantised row frame (land detail green, the angle byte), the jitter and radius of hash 877,
+// the 8 m lattice of the holding's quantised row frame (land detail green, the angle byte), with the offsets in orchardRows,
 // a tree only where its centre's texel holds the same frame, clears the holding limit (alpha) and lies in an orchard
 // class, as terrain3dTrees.ts plants them. `oc` is the refined class (orchardRows.ts ORCHARD_CLASS_TREES): olive (6) crowns
 // 0.85 the size on 60 % of the points, palm (7) crowns a star of six fronds. Returns (cover, crown surface 0..1, radius);
 // zero cover outside every crown.
 vec3 orchardCrown(vec2 world, float fp, int oc) {
   if (!mHasLandDetail() || !rectContains(uLandDetailRect, world)) return vec3(0.0);
-  int n = textureSize(uLandDetail, 0).x;
-  float cell = byteCell(uLandDetail, uLandDetailRect);
-  uvec4 here = texelFetch(uLandDetail, clamp(ivec2((world - uLandDetailRect.xy) / cell), 0, n - 1), 0);
-  float angle = (float(here.g) / 256.0 - 0.5) * 3.14159265;
-  vec2 axis = vec2(cos(angle), sin(angle));
+  vec2 axis = orchardAxisAt(orchardHoldingAt(world));
   vec2 uv = vec2(dot(world, axis), dot(world, vec2(-axis.y, axis.x))) / 8.0;
   ivec2 c0 = ivec2(floor(uv));
   vec3 best = vec3(0.0);
   for (int k = 0; k < 9 + uLoopZero; k++) {
     ivec2 c = c0 + ivec2(k % 3 - 1, k / 3 - 1);
-    uint h = fhash(ivec3(c, 877), landSeed());
-    if (oc == 6 && h >> 24 >= 154u) continue;
-    vec2 lattice = (vec2(c) + 0.5 + (vec2(float(h & 255u), float((h >> 8) & 255u)) + 0.5) / 256.0 * 0.12 - 0.06) * 8.0;
-    vec2 centre = axis * lattice.x + vec2(-axis.y, axis.x) * lattice.y;
-    float radius = (2.3 + 0.4 * (float((h >> 16) & 255u) + 0.5) / 256.0) * (oc == 6 ? 0.85 : 1.0);
+    vec2 centre;
+    float radius;
+    uint h;
+    if (!orchardPoint(c, axis, oc, centre, radius, h)) continue;
     vec2 e = world - centre;
     float d = length(e) / radius / (oc == 7 ? 0.72 + 0.28 * cos(6.0 * atan(e.y, e.x) + float(h & 63u)) : 1.0);
     float edge = 0.5 * fp / radius;
     if (d > 1.0 + edge) continue;
-    uvec4 at = texelFetch(uLandDetail, clamp(ivec2((centre - uLandDetailRect.xy) / cell), 0, n - 1), 0);
-    float a = (float(at.g) / 256.0 - 0.5) * 3.14159265;
-    if (cos(a - angle) <= 0.9999 || float(at.a) / 255.0 * 6.0 <= radius * 1.2 || occAt(centre).cls != 4) continue;
+    if (!orchardRooted(centre, axis, radius)) continue;
     float cover = 1.0 - sm(1.0 - edge, 1.0 + edge, d);
-    if (cover > best.x) best = vec3(cover, sqrt(max(1.0 - d * d, 0.0)), radius);
+    if (cover > best.x) best = vec3(cover, sqrt(max(1.0 - d * d, 0.0)) * mix(0.78, 1.17, draw(h, 0)), radius);
   }
   return best;
 }
@@ -133,7 +126,7 @@ ForestStand orchardStand(vec2 world, ForestMaterial base, Material material, flo
   // the sparser, smaller olives and the star palms cover less).
   float resolved = sm(0.9, 2.0, 2.5 / fp);
   vec3 tree = orchardCrown(world, fp, oc);
-  float mean = oc == 6 ? 0.13 : oc == 7 ? 0.17 : 0.31;
+  float mean = oc == 6 ? 0.13 : oc == 7 ? 0.17 : 0.28;
   vec3 lit = mix(mix(ground, crown, mean * leaf), mix(ground, crown * mix(0.62, 1.08, tree.y), tree.x * leaf), resolved);
   ForestStand orchard = standState(-2.0);
   orchard.albedo = toDisplay(mix(under, lit, share));
@@ -177,14 +170,15 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
       wild = c[6] / classed;
     }
   }
-  float hedge = (opened - clamp((occ.open - mix(5.0, 2.5, field)) / openWidth + 0.5, 0.0, 1.0)) * (1.0 - wild);
+  float hedge = (opened - clamp((occ.open - mix(7.0, 5.0, field)) / openWidth + 0.5, 0.0, 1.0)) * (1.0 - wild);
   opened *= 1.0 - wild;
   if (occ.clearing) {
     st.cover = 0.0;
     opened = 1.0;
     forced = 0.0;
   }
-  float openTreeCover = occAllow(occ, st.height) * 0.7 + min(hedge / max(opened, 0.001), 1.0) * occHedge(occ, st.height, st.climate.dry) * 0.6;
+  float openTreeCover = occAllow(occ, st.height) * 0.7;
+  if (hedge > 0.0) openTreeCover += min(hedge / max(opened, 0.001), 1.0) * occHedge(occ, st.height, st.climate.dry, world, seed) * 0.45;
   float openTrees = opened * openTreeCover;
   float galleryArea = occ.clearing ? 0.0 : bankCover(world, fp) * (1.0 - mix(0.5, 1.0, field) * opened);
   if (st.cover < 0.002 && st.height < 2.0 && galleryArea <= 0.0 && forced <= 0.0 && openTrees <= 0.0) return standState(-1.0);
@@ -240,7 +234,7 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
     float cover;
     if (opened + forced > 0.0) {
       cover = mix(macroCover, openTreeCover, opened);
-      cover = mix(cover, max(cover, 0.25 * sm(2.0, 6.0, st.height)), forced) * beachAvailable;
+      cover = mix(cover, max(cover, 0.38 * sm(2.0, 6.0, st.height)), forced) * beachAvailable;
       reference = mix(open, macroCrown, cover);
     } else {
       reference = mix(lfloor(standFloor, base.floor), macroCrown, macroCover);
@@ -257,7 +251,7 @@ ForestStand forestStand(vec2 world, ForestMaterial base, Material material) {
   }
   meanColor = mix(meanColor, toLinear(galleryColor), mix(0.5, 1.0, tileReveal) * galleryShow);
 
-  float cover = mix(st.cover, max(st.cover, 0.25 * sm(2.0, 6.0, st.height)), forced);
+  float cover = mix(st.cover, max(st.cover, 0.38 * sm(2.0, 6.0, st.height)), forced);
   cover = mix(cover, cover * cover, (1.0 - sm(0.38, 0.85, st.climate.humid)) * (1.0 - crownVis));
   Stand dense = st;
   dense.cover = cover;

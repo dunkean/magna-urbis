@@ -59,10 +59,15 @@ function editedProject() {
 describe('complete project exports', () => {
   it('round-trips editable rivers, roads, streets, label anchors and pins', async () => {
     const { settings, world, town, manualRiverEdits } = editedProject();
+    settings.pins = [
+      { x: 450, y: 270, text: 'Point de vue', showText: true, typography: { family: 'times', size: 1.2, italic: true, color: '#422720' } },
+      { x: 1120, y: 710, text: 'Borne cachée' },
+    ];
     const json = parseProject(serializeProject(settings, world));
     const binary = await parseProjectBinary(await (await serializeProjectBinary(settings, world)).arrayBuffer());
     for (const project of [json, binary]) {
       expect(project.settings.naming).toEqual(settings.naming);
+      expect(project.settings.pins).toEqual(settings.pins);
       expect(project.world?.roads).toEqual(world.roads);
       expect(project.world?.terrain.rivers).toEqual(world.terrain.rivers);
       expect(manualEditsOf((project.world?.terrain as V2TerrainLayer).v2NativeTerrain?.water)).toEqual(manualRiverEdits);

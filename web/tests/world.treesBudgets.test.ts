@@ -5,7 +5,11 @@ import { createWorldTreesLayer } from '../src/render/world/treesLayer';
 import { TerrainHeights } from '../src/render/world/heights';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { gpuContext } from '../src/render/gpu/context';
-import { ORCHARD_SPACING, orchardAxis, orchardTree, type OrchardTree } from '../src/render/orchardRows';
+import { ORCHARD_SPACING, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from '../src/render/orchardRows';
+import type { ForestOccupation, LandDetail } from '../../rust/bridge/terrainForest';
+import { occupationAt } from '../src/render/vegetation/placement';
+import { forestOccupation } from '../src/ui/forestOccupation';
+import { landDetail } from '../src/ui/landDetail';
 import { TREE_STRIDE, type TreeInputs } from '../src/render/terrain3dTrees';
 import type { LiveFrame } from '../src/render/live/contract';
 
@@ -28,12 +32,12 @@ const rotated = (cx: number, cy: number, w: number, h: number, angle: number): R
   ].map(([u, v]) => ({ x: cx + u * Math.cos(angle) - v * Math.sin(angle), y: cy + u * Math.sin(angle) + v * Math.cos(angle) }));
 
 /** The previous placement: every parcel of the map against the whole block's lattice. */
-function referenceOrchards(orchards: { poly: Ring; holes?: Ring[]; along: [number, number] }[], seed: number, minX: number, minY: number): number[] {
+function referenceOrchards(occupation: ForestOccupation, detail: LandDetail, seed: number, minX: number, minY: number): number[] {
   const out: number[] = [],
     tree = {} as OrchardTree,
     maxX = minX + TREES_BLOCK,
     maxY = minY + TREES_BLOCK;
-  for (const patch of orchards) {
+  for (const patch of detail.orchards ?? []) {
     const xs = patch.poly.map(p => p.x),
       ys = patch.poly.map(p => p.y);
     if (Math.max(...xs) < minX || Math.max(...ys) < minY || Math.min(...xs) >= maxX || Math.min(...ys) >= maxY) continue;
@@ -42,8 +46,10 @@ function referenceOrchards(orchards: { poly: Ring; holes?: Ring[]; along: [numbe
       vs = [-minX * sa + minY * ca, -maxX * sa + minY * ca, -minX * sa + maxY * ca, -maxX * sa + maxY * ca];
     for (let j = Math.floor(Math.min(...vs) / ORCHARD_SPACING) - 1; j <= Math.ceil(Math.max(...vs) / ORCHARD_SPACING); j++)
       for (let i = Math.floor(Math.min(...us) / ORCHARD_SPACING) - 1; i <= Math.ceil(Math.max(...us) / ORCHARD_SPACING); i++) {
-        const { x, y } = orchardTree(i, j, ca, sa, seed, tree);
+        const { x, y, radius, h } = orchardTree(i, j, ca, sa, seed, tree);
         if (x < minX || y < minY || x >= maxX || y >= maxY || !insideRing(patch.poly, x, y) || patch.holes?.some(hole => insideRing(hole, x, y))) continue;
+        const place = occupationAt(occupation, x, y);
+        if (place.cls !== 4 || place.room <= 0 || !orchardKeeps(patch.landClass, h) || !orchardRasterRooted(detail, x, y, ca, sa, radius)) continue;
         out.push(x, y);
       }
   }
@@ -75,8 +81,9 @@ describe('tree budgets and placement cost', () => {
       // Far parcels the index never visits for these blocks.
       ...Array.from({ length: 200 }, (_, i) => ({ poly: rotated(5000 + (i % 20) * 120, 5000 + Math.floor(i / 20) * 120, 40, 30, i * 0.1) })),
     ];
-    const orchards = areas.map(a => ({ ...a, along: orchardAxis(a) as [number, number] }));
-    const inputs: TreeInputs = { ...stand(), occupation: { x: 0, y: 0, width: 8000, n: 1, rgba: new Uint8Array([128, 128, 4, 255]), key: 'orchards', detail: { x: 0, y: 0, width: 8000, n: 1, rgba: new Uint8Array(4), key: 'detail', orchards } } };
+    const landuse = { areas: areas.map(a => ({ ...a, kind: 'orchard' as const })), reserve: [], farmsteads: [] };
+    const occupation = { ...forestOccupation(landuse, 1024)!, detail: landDetail(landuse, undefined, 1024)! };
+    const inputs: TreeInputs = { ...stand(), occupation };
     const placement = new PaintedTreePlacement({ spacing: 6, palette: {} as never, atlas: 'painted', seed: 5, climate: { temperature: 10, rainfall: 900 }, forest: false });
     const seen = new Set<string>();
     let total = 0,
@@ -88,7 +95,7 @@ describe('tree budgets and placement cost', () => {
         for (; !step.done; step = work.next()) steps++;
         const roots: number[] = [];
         for (let i = 0; i < step.value.length; i += TREE_STRIDE) roots.push(step.value[i], step.value[i + 1]);
-        expect(roots).toEqual(referenceOrchards(orchards, inputs.seed, bx * TREES_BLOCK, by * TREES_BLOCK).map(Math.fround));
+        expect(roots).toEqual(referenceOrchards(occupation, occupation.detail, inputs.seed, bx * TREES_BLOCK, by * TREES_BLOCK).map(Math.fround));
         for (let i = 0; i < roots.length; i += 2) seen.add(`${roots[i]},${roots[i + 1]}`);
         total += roots.length / 2;
       }

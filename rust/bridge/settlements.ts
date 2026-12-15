@@ -26,6 +26,7 @@ export interface SettlementSpec {
 }
 /** Placement only (Rust `settlements::Config`); roads have their own {@link RoadConfig}. */
 export interface SettlementConfig {
+  mapDimensions?: [number, number];
   mode: 'auto' | 'counts' | 'list';
   distribution: 'classes' | 'zipf';
   main: SettlementSpec;

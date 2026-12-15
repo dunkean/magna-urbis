@@ -357,6 +357,7 @@ pub(super) fn fortify(
     morph: &Morph,
     small: bool,
     metropolis: bool,
+    foundation_angle: Option<f64>,
 ) -> (Vec<Point>, Vec<Street>) {
     let profile = profiles::settlement_profile(culture, site.population, cfg.phases);
     let kind = profiles::fortification(profile, &cfg.fortification, site.population);
@@ -364,15 +365,17 @@ pub(super) fn fortify(
         return (vec![], vec![]);
     }
     let epochs = phases.len();
-    // A planned walled culture (square or rectangular founding plan, `wall`)
-    // supersedes the faubourg rule: its rectangle is the walled city, every
-    // epoch inside, each older epoch keeping its own circuit.
+    // A city with an organic extension on the approaches closes the
+    // rectangle immediately before it. Other planned cities enclose
+    // their whole grid.
     let enclosure = &culture_data(culture, site.population)["core"]["enclosure"];
     let planned = matches!(enclosure["shape"].as_str(), Some("square" | "rect"))
         && enclosure["wall"].as_str() == Some("wall");
     let cardinal = enclosure["orientation"].as_str() == Some("cardinal");
     let force_rect = cfg.planned_wall == "rect";
-    let walled = if small || epochs == 1 || planned {
+    let walled = if small || epochs == 1 || planned && foundation_angle.is_none()
+        || cfg.suburbs == "none" && matches!(enclosure["shape"].as_str(), Some("square" | "rect"))
+    {
         epochs
     } else {
         epochs - 1
@@ -380,7 +383,7 @@ pub(super) fn fortify(
     let cell = surface.width / surface.n as f64;
     // A square circuit runs on the axes of the grid it encloses; a cardinal
     // grid keeps the exact compass.
-    let grid = grid_frame(&plan.quarters)
+    let grid = foundation_angle.or_else(|| grid_frame(&plan.quarters))
         .map(|a| if cardinal && a.abs() < 3f64.to_radians() { 0.0 } else { a });
     let mut outlines = std::collections::BTreeMap::new();
     // `trace`: "" (straight runs between corners), "hill" (contour trace) or
@@ -449,7 +452,7 @@ pub(super) fn fortify(
     // Planned cultures (square or rectangular founding plan) on a regular
     // trace keep a square circuit.
     let square = cfg.planned_wall != "follow" && (force_rect || !style.hill)
-        && (planned || style.id == "wengcheng"
+        && (planned || (style.id == "wengcheng" || foundation_angle.is_some())
             && matches!(enclosure["shape"].as_str(), Some("square" | "rect")));
     let walls = if style.hill {
         enclosed(walled, "hill").unwrap_or(walls)
@@ -839,6 +842,9 @@ pub(super) fn fortify(
     }
     for phase in phases.iter_mut().skip(walled) {
         phase.kind = "faubourg".into();
+        if foundation_angle.is_some() && cfg.zone == "auto" {
+            phase.zone = "faubourg".into();
+        }
         if cfg.recipe == "auto" {
             phase.recipe = recipe(culture, site.population, "faubourg");
         }

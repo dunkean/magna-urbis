@@ -14,6 +14,7 @@ import composePass from './paintedCompose.pass.glsl?raw';
 import coverPass from './paintedCover.pass.glsl?raw';
 import groundGlsl from './paintedGround.glsl?raw';
 import groundPass from './paintedGround.pass.glsl?raw';
+import orchardGlsl from './paintedOrchard.glsl?raw';
 import treesGlsl from './paintedTrees.glsl?raw';
 import treesPass from './paintedTrees.pass.glsl?raw';
 import { PAINTED_PIGMENT, PAINTED_STAMPS, PAINTED_STROKES, PAINTED_WASH } from './painted.params';
@@ -113,6 +114,7 @@ export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = {
   inputs: ['forest'],
   uniforms: ({ recipe }) => PAINTED_STAMPS.uniforms(recipe.params),
 };
+export const paintedOrchard: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedOrchard', glsl: orchardGlsl, requires: ['paintedCommon', 'orchardRows'], inputs: ['landClass'], uniforms: none };
 export const paintedCompose: GroundModule<PaintedPhysicalRecipe> = { name: 'paintedCompose', glsl: composeGlsl, requires: ['paintedCommon', 'waterCompose'], inputs: ['height', 'coast'], uniforms: none };
 
 export const PAINTED_PASS_MAINS = { ground: groundPass, cover: coverPass, trees: treesPass, compose: composePass } as const;

@@ -17,13 +17,13 @@
 import { forestHash, type ForestField, type LandDetail } from '../../../../rust/bridge/terrainForest';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import { season } from '../ground/modules/climate';
-import { paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRock, paintedWoodsRoot } from '../ground/modules/painted/paintedPlacement';
+import { PAINTED_HEDGE_GAP, paintedHedgeRoot, paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRock, paintedWoodsRoot } from '../ground/modules/painted/paintedPlacement';
 import { family, gate, gridByte, occupationAt, onGrid } from '../vegetation/placement';
 import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationPick, vegetationZone } from '../ground/modules/vegetationMix';
 import { inkedTownSpecimen, treeSeason } from '../paintedTrees';
 import type { MaterialRecipe } from '../style/spec';
 import type { TreeInputs } from '../terrain3dTrees';
-import { ORCHARD_SPACING, orchardTree, type OrchardTree } from '../orchardRows';
+import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from '../orchardRows';
 import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
 import type { CanopyTree, CityCanopy } from '../cityGrove';
 import { PAPER_BRUSH_SPAN } from '../ground/modules/paper/paperBrushes';
@@ -346,9 +346,39 @@ export class PaintedTreePlacement {
       return Float32Array.from(out);
     }
     this.yards(inputs, minX, minY, side, yards, out);
-    if (this.source.forest) yield* this.woods(inputs, minX, minY, side, out);
+    if (this.source.forest) {
+      yield* this.woods(inputs, minX, minY, side, out);
+      yield* this.hedges(inputs, minX, minY, side, out);
+    }
     yield* this.orchards(inputs, minX, minY, side, out);
     return Float32Array.from(out);
+  }
+
+  /** Field-edge stamps, evaluated in the same 4.4 m cells as the painted ground. */
+  private *hedges(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): Generator<void> {
+    const { occupation } = inputs,
+      detail = occupation?.detail,
+      maxX = minX + side,
+      maxY = minY + side;
+    if (!detail || detail.x + detail.width < minX || detail.y + detail.width < minY || detail.x >= maxX || detail.y >= maxY) return;
+    const gap = PAINTED_HEDGE_GAP,
+      x0 = Math.floor(minX / gap) - 1,
+      y0 = Math.floor(minY / gap) - 1,
+      x1 = Math.floor(maxX / gap) + 1,
+      y1 = Math.floor(maxY / gap) + 1;
+    for (let cy = y0; cy <= y1; cy++) {
+      if (cy > y0 && (cy - y0) % ROW_BAND === 0) yield;
+      for (let cx = x0; cx <= x1; cx++) {
+        const root = paintedHedgeRoot(cx, cy, this.source.seed, detail);
+        if (!root || root.x < minX || root.y < minY || root.x >= maxX || root.y >= maxY) continue;
+        const { x, y, radius, h } = root,
+          place = occupationAt(occupation, x, y);
+        if (place.room <= 0 || (place.cls > 3 && place.cls !== 6) || inputs.water(x, y) >= 0.05) continue;
+        const ground = inputs.height(x, y);
+        if (ground === undefined || !Number.isFinite(ground)) continue;
+        this.paint(out, x, y, ground, radius, 4, 0, h, (h >>> 21) & 3, byte(h, 24) * 2 * Math.PI);
+      }
+    }
   }
 
   /** The painted ground's woods stamps (paintedTrees.glsl paintRoot, paintStampAllowed through paintedPlacement.ts). */
@@ -473,20 +503,20 @@ export class PaintedTreePlacement {
    * root inside both its bounds and the block (orchardsReaching): the same trees in the same order, one parcel per step. */
   private *orchards(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): Generator<void> {
     const occupation = inputs.occupation,
-      patches = occupation?.detail?.orchards;
-    if (!patches?.length) return;
+      detail = occupation?.detail;
+    if (!detail?.orchards?.length) return;
     const seed = inputs.seed,
       tree = {} as OrchardTree,
       maxX = minX + side,
       maxY = minY + side;
     let visited = false;
-    for (const { patch, x0, y0, x1, y1 } of orchardsReaching(patches, minX, minY, side)) {
+    for (const { patch, x0, y0, x1, y1 } of orchardsReaching(detail.orchards, minX, minY, side)) {
       if (x1 < minX || y1 < minY || x0 >= maxX || y0 >= maxY) continue;
       if (visited) yield;
       visited = true;
       // A root passes only inside the block and the ring, hence inside its bounds (padded for the crossing test's rounding).
       // The lattice range of that smaller rectangle is a subset of the block's that still holds every such root (a root
-      // sits within 0.06 cells of its cell centre, the range keeps half a cell or more on each side).
+      // sits within 0.26 cells of its cell centre, the range keeps half a cell or more on each side).
       const rx0 = Math.max(minX, x0 - 1),
         rx1 = Math.min(maxX, x1 + 1),
         ry0 = Math.max(minY, y0 - 1),
@@ -500,9 +530,12 @@ export class PaintedTreePlacement {
         j1 = Math.ceil(Math.max(...vs) / ORCHARD_SPACING);
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
-          const { x, y, radius, h2 } = orchardTree(i, j, ca, sa, seed, tree);
+          const { x, y, h, h2 } = orchardTree(i, j, ca, sa, seed, tree);
+          if (!orchardKeeps(patch.landClass, h)) continue;
+          const radius = tree.radius * (ORCHARD_CLASS_TREES[patch.landClass ?? '']?.radius ?? 1);
           if (x < minX || y < minY || x >= maxX || y >= maxY || !insideRing(patch.poly, x, y) || patch.holes?.some(hole => insideRing(hole, x, y))) continue;
-          if (occupationAt(occupation, x, y).cls !== 4) continue;
+          const place = occupationAt(occupation, x, y);
+          if (place.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail, x, y, ca, sa, radius)) continue;
           const ground = inputs.height(x, y);
           if (ground === undefined || !Number.isFinite(ground) || inputs.water(x, y) >= 0.05) continue;
           this.paint(out, x, y, ground, radius, 3, 0, h2, (h2 >>> 24) & 3, (((h2 >>> 8) & 255) / 255) * 2 * Math.PI);

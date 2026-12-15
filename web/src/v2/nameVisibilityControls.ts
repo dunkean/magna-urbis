@@ -16,6 +16,7 @@ export const NAME_CATEGORY_TITLES: Record<NameLevel, [string, string]> = {
 };
 const copies = {
   'Names shown on the map': 'Noms affichés sur la carte',
+  'Settlement icons and population at a distance': 'Icônes et population des localités au dézoom',
   'Label detail': 'Détail des noms',
   Essential: 'Essentiel',
   Normal: 'Normale',
@@ -27,7 +28,7 @@ const copies = {
 registerMessages(Object.fromEntries([...Object.entries(copies), ...Object.values(NAME_CATEGORY_TITLES)].map(([en, fr]) => [en, { en, fr }])));
 
 /** Prominent display controls; the recipe remains the shared 2D/3D/export source. */
-export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettings(): V2Settings; onChange(): void }) {
+export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettings(): V2Settings; onChange(): void; onLabels?(): void }) {
   const card = document.createElement('section');
   card.className = 'name-visibility-controls';
   card.id = 'name-visibility-controls';
@@ -74,6 +75,18 @@ export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettin
       sync();
     };
   }
+  const markers = document.createElement('input'), markerRow = document.createElement('label'), markerText = document.createElement('span');
+  markers.type = 'checkbox';
+  markers.id = 'settlement-markers';
+  markerRow.className = 'checkline';
+  setText(markerText, 'Settlement icons and population at a distance');
+  markerRow.append(markers, markerText);
+  card.append(markerRow);
+  markers.onchange = () => {
+    const naming = api.getSettings().naming ??= {};
+    naming.populationMarkers = { ...naming.populationMarkers, enabled: markers.checked };
+    (api.onLabels ?? api.onChange)();
+  };
   const hint = document.createElement('p');
   hint.className = 'hint';
   setText(hint, 'House names appear when selected. Enable a category or choose individual names to show more.');
@@ -96,6 +109,7 @@ export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettin
   function sync(): void {
     const text = currentComposition(api.getSettings()).text,
       index = TEXT_AMOUNTS.indexOf(text.amount ?? 'normal');
+    markers.checked = api.getSettings().naming?.populationMarkers?.enabled !== false;
     detail.value = String(index);
     setText(value, ['Essential', 'Normal', 'Detailed', 'All'][index]);
     for (const [key, input] of inputs) input.checked = nameLevelValue(text, key) > 0 && groups[key].some(group => text.groups[group]);

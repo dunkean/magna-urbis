@@ -10,6 +10,7 @@
 // The z of the woods cell hash drawn against beach and cliff (paintedPlacement.ts PAINTED_ROCK_DRAW): forestCrown's own
 // (level * 2 + 37) at level 0, apart from the root (0) and brush (1) hashes of the cell.
 const int PAINT_ROCK_DRAW = 37;
+const float PAINT_HEDGE_GAP = 4.4;
 
 // The woods lattice turned off the map axes (paintedPlacement.ts, shared with the 3D trees): world to lattice and back.
 vec2 paintWoodsTurn() {
@@ -19,7 +20,7 @@ vec2 paintWoodsTurn() {
 // Cell k of the pixel's neighbourhood: 0..8 woods cells (turned lattice), 9..17 hedge cells, both in Rust's (dx, dy) order.
 ivec2 paintCell(vec2 at, int k) {
   vec2 cs = paintWoodsTurn();
-  vec2 q = k >= 9 ? at / 5.2 : rot(at, vec2(cs.x, -cs.y)) / (uPaintShape.w * 0.6);
+  vec2 q = k >= 9 ? at / PAINT_HEDGE_GAP : rot(at, vec2(cs.x, -cs.y)) / (uPaintShape.w * 0.6);
   return ivec2(floor(q)) + ivec2(k % 3 - 1, (k % 9) / 3 - 1);
 }
 
@@ -34,20 +35,20 @@ bool paintRoot(ivec2 cell, bool hedge, out vec2 root, out uint h) {
     root = rot((vec2(cell) + 0.5 * (1.0 - jitter) + jitter * f) * (uPaintShape.w * 0.6), paintWoodsTurn());
     return true;
   }
-  vec2 site = (vec2(cell) + 0.2 + 0.6 * f) * 5.2;
+  vec2 site = (vec2(cell) + 0.2 + 0.6 * f) * PAINT_HEDGE_GAP;
   root = site;
-  if (paintWash(site / uPaintedStamps_hedgeBreakWavelength, seed + uPaintedStamps_hedgeBreakSalt) < 0.06) return false;
+  if (paintWash(site / uPaintedStamps_hedgeBreakWavelength, seed + uPaintedStamps_hedgeBreakSalt) < -0.23) return false;
   // The holding edge at the site, then at +-0.7 m on each axis for its gradient.
   float e[5];
   for (int k = 0; k < 5 + uLoopZero; k++) {
     e[k] = paintHoldingEdge(site + (k == 0 ? vec2(0.0) : vec2(k == 1 ? 0.7 : k == 2 ? -0.7 : 0.0, k == 3 ? 0.7 : k == 4 ? -0.7 : 0.0)));
     if (e[k] > 1e8) return false;
   }
-  if (e[0] < -3.7 || e[0] > 0.0) return false;
+  if (e[0] < -4.5 || e[0] > 0.0) return false;
   vec2 gradient = vec2(e[1] - e[2], e[3] - e[4]);
   float norm = length(gradient);
   if (norm < 0.6) return false;
-  root = site + gradient / norm * (-0.9 - e[0]);
+  root = site + gradient / norm * clamp(-0.55 - 1.15 * float(h >> 24) / 255.0 - e[0], -1.5, 1.5);
   return true;
 }
 
@@ -63,7 +64,7 @@ bool paintWoodsKeep(uint h, float cover, vec2 root) {
 // The stamp rules of Painter::stamp / Painter::hedge given the root's occupation and stand (cover, foliage, needle).
 bool paintStampAllowed(bool hedge, uint h, vec2 root, Occupation place, vec3 env) {
   int cls = place.cls;
-  if (hedge) return !place.rootless && !(cls >= 7 && cls <= 10);
+  if (hedge) return !place.rootless && (cls <= 3 || cls == 6);
   // render/vegetation/placement.ts: classes, open ground and the way width rule on the stamp's crown radius (paintTrees).
   if (!mHasForestField() || !placementPaintedGate(place, uPaintShape.w * 0.6 * rmix(0.34, 0.84, float((h >> 16) & 255u) / 255.0))) return false;
   return paintWoodsKeep(h, max(env.x, sm(-6.0, 16.0, place.woods) * 0.97), root);
@@ -109,12 +110,11 @@ vec3 paintCover(vec2 at, float fp, float edge, out uint bits, out bool clearing)
       }
       clearing = place.clearing;
       pixel = vec3(place.open, place.woods, env.x);
-      // paintTrees' conditions for laying woods stamps and hedges at this pixel. Under modelled trees the woods stand in 3D,
-      // the hedges (which have no 3D form) stay flat.
+      // paintTrees' conditions for laying woods stamps and hedges at this pixel. Both also have standing billboards.
       bool open = clearing || (pixel.x > 9.0 && pixel.y < 0.0);
       // Only a root needs forest ground. Sample crowns over nearby open pixels as well.
       bool nearStand = pixel.y >= -1.2 * uPaintShape.w || pixel.x <= 1.2 * uPaintShape.w;
-      hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
+      hedges = !uPaintModelledTrees && fp < 3.0 && edge >= -5.6 && edge <= 3.5;
       woods = !uPaintModelledTrees && nearStand && fp < uPaintShape.w * 0.86 && (!open || pixel.z > 0.012 || pixel.y >= -1.2 * uPaintShape.w);
     } else if (paintStampAllowed(hedge, h, q, place, env) && landRootIsDry(q) && waterRiverRootIsDry(q) && (hedge || paintWoodsRooted(cell, q))) bits |= 1u << k;
   }
@@ -135,7 +135,7 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
   bump = 0.0;
   bool open = clearing || (pixel.x > 9.0 && pixel.y < 0.0);
   float gap = uPaintShape.w;
-  bool hedges = fp < 3.0 && edge >= -5.0 && edge <= 2.7;
+  bool hedges = !uPaintModelledTrees && fp < 3.0 && edge >= -5.6 && edge <= 3.5;
   if (open && bits == 0u) return;
   float cover = open ? 0.0 : max(pixel.z, sm(-8.0, 15.0, pixel.y) * 0.88);
   // Winter (snow > 0; without snow every term below is the summer one): the crowns hand over to the wood wash sooner, so a
@@ -169,7 +169,7 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
     int cls = hedge ? 0 : occAt(root).cls;
     vec3 env = hedge ? vec3(0.0, uClimateSeason.y, 0.0) : forestEnvironment(root);
     float f16 = float((h >> 16) & 255u) / 255.0;
-    float radius = hedge ? rmix(1.02, 1.55, f16) : gap * 0.6 * rmix(0.34, 0.84, f16);
+    float radius = hedge ? rmix(1.15, 2.1, f16) : gap * 0.6 * rmix(0.34, 0.84, f16);
     vec2 p = (at - root) / radius;
     if (max(abs(p.x), abs(p.y)) > 1.8) continue;
     Brush brush = paintPick(hedge ? 4 : cls == 3 || cls == 6 ? 1 : cls == 10 ? 2 : 0, env.z, env.y, hedge ? h : fhash(ivec3(cell, 1), paintSeed() + uPaintedStamps_brushSalt));

@@ -97,8 +97,8 @@ export function rotatedPlan(plan: BuildingPlan, angle: number, pivot: Vec2): Bui
 async function commit(state: PageState, actions: PageActions, change: () => void, restore: () => void): Promise<boolean> {
   const world = state.world;
   if (!world || state.busy) return false;
-  change();
   try {
+    change();
     await actions.applyDirectMapEdit(withStandaloneBuildings(world, standaloneBuildingsOf(state.settings)));
     return true;
   } catch (error) {

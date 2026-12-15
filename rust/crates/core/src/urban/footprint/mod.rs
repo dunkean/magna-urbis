@@ -75,6 +75,9 @@ impl<'a> GrowthGround<'a> {
 
 pub(super) struct Footprint {
     pub structure: UrbanStructure,
+    /// Orientation of the founding grid when its outer suburbs no longer
+    /// describe the rectangle from which that grid was drawn.
+    pub foundation_angle: Option<f64>,
     /// Chronological, disjoint attributed land. Earlier boundaries survive.
     pub phases: Vec<Vec<Shape>>,
     pub radius: f64,

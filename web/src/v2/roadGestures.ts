@@ -49,7 +49,7 @@ export function translatedRoadSegment(world: World, road: number, segment: numbe
     if (i !== segment && i !== segment + 1) return { ...p };
     if ((i === 0 || i === base.length - 1) && fixedRoadEndpoint(world, road, i === 0 ? 0 : 1)) throw new Error('Road connections to places stay fixed.');
     const moved = { x: p.x + dx, y: p.y + dy };
-    return entryForControl(world, road, i) >= 0 ? roadBorderPoint(moved, world.mapSize) : clampRoadPoint(moved, world.mapSize);
+    return entryForControl(world, road, i) >= 0 ? roadBorderPoint(moved, world) : clampRoadPoint(moved, world);
   });
 }
 /** Inserting an unchanged waypoint preserves the existing routed path exactly. */

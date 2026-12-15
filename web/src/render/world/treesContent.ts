@@ -119,7 +119,8 @@ export class TreeContent {
     raster(hash, field.beach, field.beach?.data, 1, x, y);
     // The clearing-side class probe follows the distance gradient up to one crown radius beyond the trunk.
     raster(hash, occupation, occupation?.rgba, 4, x, y, occupation ? REACH + occupation.width / occupation.n : 0);
-    raster(hash, occupation?.detail, occupation?.detail?.rgba, 4, x, y);
+    // Hedge candidates project into the block from the other side of a holding's edge.
+    raster(hash, occupation?.detail, occupation?.detail?.rgba, 4, x, y, this.inputs.painted ? 7 : 0);
     this.geometry.key(bx, by, hash);
     hash.add(this.yards?.blockKey(bx, by) ?? '');
     const key = hash.value();

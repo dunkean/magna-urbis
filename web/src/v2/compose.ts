@@ -10,7 +10,7 @@ import { validateSettings, validateWorld } from './project';
 import type { V2TerrainLayer } from './terrainProjection';
 
 /** These fields own the territory. Everything else in Options belongs to its use or inhabitants. */
-const TERRAIN_OPTIONS = ['seed', 'relief', 'biome', 'coast', 'river', 'seaLevel', 'lakes', 'importedHeight', 'heightScale', 'importSea', 'mapSize'] as const;
+const TERRAIN_OPTIONS = ['seed', 'relief', 'biome', 'coast', 'river', 'seaLevel', 'lakes', 'importedHeight', 'heightScale', 'importSea', 'mapSize', 'mapDimensions'] as const;
 const URBAN_OPTIONS = [
   'workflow',
   'settlementMode',

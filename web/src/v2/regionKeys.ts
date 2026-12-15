@@ -22,6 +22,7 @@ export function regionKey(settings: V2Settings): string {
   const o = settings.options;
   return stableStringify([
     o.population,
+    ...(o.mapDimensions ? [o.mapDimensions] : []),
     o.culture,
     o.siteType,
     o.sitePrefs,

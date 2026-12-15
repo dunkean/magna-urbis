@@ -343,14 +343,15 @@ function orchardTrees(bounds: PaintBounds, sample: (x: number, y: number) => Pai
     if (![i0, i1, j0, j1, stride].every(Number.isSafeInteger)) continue;
     for (let j = Math.ceil(j0 / stride) * stride; j <= j1; j += stride) {
       for (let i = Math.ceil(i0 / stride) * stride; i <= i1; i += stride) {
-        const u = (i + 0.5) * step + (hash(i, j, seed) - 0.5) * 0.6,
-          v = (j + 0.5) * step + (hash(i, j, seed ^ 71) - 0.5) * 0.6;
+        if (hash(i, j, seed ^ 883) >= 0.88) continue;
+        const u = (i + 0.5) * step + (hash(i, j, seed) - 0.5) * 4.68,
+          v = (j + 0.5) * step + (hash(i, j, seed ^ 71) - 0.5) * 2.79;
         const x = u * c - v * s,
           y = u * s + v * c;
         if (x < x0 || x > x1 || y < y0 || y > y1) continue;
         const p = sample(x, y);
         if (!p || p.landuse !== 'orchard' || p.height <= 0 || p.water || p.occupied || p.cleared) continue;
-        const width = Math.max(5, Math.min(8, 6.5 * (options.size ?? 1) * (0.94 + 0.12 * hash(i, j, seed ^ 319))));
+        const width = Math.max(4.5, Math.min(8.5, 6.5 * (options.size ?? 1) * (0.74 + 0.54 * hash(i, j, seed ^ 319))));
         const h = width * 1.25,
           cy = y - h * 0.45,
           radius = Math.hypot(width / 2, h / 2);

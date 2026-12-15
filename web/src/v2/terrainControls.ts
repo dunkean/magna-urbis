@@ -3,6 +3,7 @@ import { rerollSeed } from '../../../rust/bridge/generationSeed';
 import { openMethodNote } from '../ui/methodNotes';
 import type { V2Settings } from './contracts';
 import { adaptedExtent } from './settings';
+import { mapDimensions, setMapDimensions } from './mapDimensions';
 import { heightmapPixels, setHeightmapDefinition } from './heightmapModel';
 import { canUseTracedCoast, effectiveTerrainSettings, terrainReliefAvailable } from './terrainSettings';
 import { coastTraceMode } from './coastTrace';
@@ -61,13 +62,16 @@ export interface TerrainControls {
 const HANDHELD_WORKING_BYTES = 300 * 2 ** 20;
 const ui = {
   width: copy('Map width', 'Largeur de la carte'),
+  height: copy('Map height', 'Hauteur de la carte'),
+  size: copy('Map width × height', 'Largeur × hauteur de la carte'),
+  square: copy('Square map shortcuts', 'Raccourcis pour une carte carrée'),
   imageResolution: copy('Image resolution: {resolution} {unit} per pixel', 'Résolution de l’image : {resolution} {unit} par pixel'),
   handheldLarge: copy(
     'Large for this device: generation may run out of memory. Reduce the map width or increase the sample spacing.',
     'Carte volumineuse pour cet appareil : la génération risque de manquer de mémoire. Réduisez la largeur de la carte ou augmentez le pas d’échantillonnage.',
   ),
   imagePixels: copy('The image has {pixels} × {pixels} pixels: its size and its resolution go together.', 'L’image a {pixels} × {pixels} pixels : sa taille et sa résolution sont liées.'),
-  extentHelp: copy('Square map. Choose its physical width and generation spacing. Changing spacing can change drainage for the same seed.', 'Carte carrée. Choisissez sa largeur physique et son pas de génération. Changer le pas peut modifier le drainage pour une même graine.'),
+  extentHelp: copy('Set the east–west and north–south distances. The presets and slider set both sides to the same size. Changing spacing can change drainage for the same seed.', 'Réglez les distances est–ouest et nord–sud. Les préréglages et le curseur règlent les deux côtés à la même taille. Changer le pas peut modifier le drainage pour une même graine.'),
   unit: copy('Map distance unit', 'Unité de distance de la carte'),
   coasts: copy('Sea directions', 'Directions de la mer'),
   coastHelp: copy('Combine directions freely. All eight surround the map with sea.', 'Combinez les directions. Les huit entourent la carte de mer.'),
@@ -340,7 +344,7 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
   const extent = document.createElement('fieldset');
   extent.className = 'terrain-extent';
   const extentLegend = document.createElement('legend');
-  setText(extentLegend, ui.width);
+  setText(extentLegend, ui.size);
   extent.append(extentLegend);
   const sizeHelp = document.createElement('details');
   sizeHelp.id = 'terrain-size-help';
@@ -359,6 +363,14 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
   width.dataset.settingPath = 'extent';
   width.setAttribute('aria-label', ui.width);
   width.step = '0.1';
+  const height = document.createElement('input');
+  height.type = 'number';
+  height.id = 'terrain-height';
+  height.dataset.settingPath = 'options.mapDimensions.height';
+  height.setAttribute('aria-label', ui.height);
+  const times = document.createElement('span');
+  times.textContent = '×';
+  times.setAttribute('aria-hidden', 'true');
   const unit = document.createElement('select');
   unit.id = 'terrain-width-unit';
   unit.setAttribute('aria-label', ui.unit);
@@ -370,20 +382,24 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     unit.append(option);
   }
   unit.value = getDistanceUnit() === 'm' ? 'km' : getDistanceUnit();
-  extentRow.append(width, unit);
+  extentRow.append(width, times, height, unit);
   extent.append(extentRow);
   const widthSlider = document.createElement('input');
   widthSlider.type = 'range';
   widthSlider.id = 'terrain-width-slider';
   widthSlider.className = 'parameter-slider';
   widthSlider.dataset.sliderPath = 'extent';
-  widthSlider.setAttribute('aria-label', ui.width);
-  extent.append(widthSlider);
+  const squareLabel = document.createElement('label');
+  squareLabel.htmlFor = widthSlider.id;
+  squareLabel.className = 'hint square-presets-label';
+  setText(squareLabel, ui.square);
+  extent.append(squareLabel, widthSlider);
   const extentHint = document.createElement('p');
   extentHint.id = 'terrain-width-help';
   extentHint.className = 'hint';
   setText(extentHint, ui.extentHelp);
   width.setAttribute('aria-describedby', extentHint.id);
+  height.setAttribute('aria-describedby', extentHint.id);
   sizeHelp.append(extentHint);
   const definitionHint = document.createElement('p');
   definitionHint.id = 'terrain-definition-help';
@@ -394,7 +410,7 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
   presetRow.className = 'terrain-presets';
   for (const metres of [2400, 10000, 40000, 100000, 200000]) {
     const preset = button(presetRow, formatDistance(metres, getDistanceUnit()), () => {
-      bindings.getSettings().extent = metres;
+      setMapDimensions(bindings.getSettings(), metres, metres);
       change();
     });
     preset.dataset.extent = String(metres);
@@ -417,34 +433,40 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
   );
   const scale = quickFields.querySelector<HTMLInputElement>('#terrain-scale')!;
   scale.setAttribute('title', terrainProceduralFields.find(field => field.path === 'terrain.motifSize')!.help!);
-  const onWidth = () => {
-    const metres = Number(width.value) * unitFactor(unit.value as PhysicalUnit);
+  const onWidth = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const metres = Math.round(Number(input.value) * unitFactor(unit.value as PhysicalUnit));
     const settings = bindings.getSettings();
-    const capability = terrainCapability({ ...effectiveTerrainSettings(settings, metres), backend: settings.runtime?.backend });
+    const size = mapDimensions(adaptedExtent(settings), settings.options);
+    const capability = terrainCapability({ ...effectiveTerrainSettings(settings, adaptedExtent(settings)), backend: settings.runtime?.backend });
     const min = capability.minWidth,
       max = capability.maxWidth;
-    if (!width.value.trim() || !Number.isFinite(metres) || metres < min || metres > max) {
-      width.setAttribute('aria-invalid', 'true');
+    if (!input.value.trim() || !Number.isFinite(metres) || metres < min || metres > max) {
+      input.setAttribute('aria-invalid', 'true');
       return;
     }
-    width.removeAttribute('aria-invalid');
-    bindings.getSettings().extent = metres;
+    input.removeAttribute('aria-invalid');
+    setMapDimensions(settings, input === width ? metres : size.width, input === height ? metres : size.height);
     change();
   };
   const onUnit = () => {
-    width.value = String(adaptedExtent(bindings.getSettings()) / unitFactor(unit.value as PhysicalUnit));
     sync();
   };
   const onWidthSlide = () => {
-    bindings.getSettings().extent = Number(widthSlider.value);
-    width.value = String(Number(widthSlider.value) / unitFactor(unit.value as PhysicalUnit));
+    setMapDimensions(bindings.getSettings(), Number(widthSlider.value), Number(widthSlider.value));
     change();
   };
   width.addEventListener('input', onWidth);
+  height.addEventListener('input', onWidth);
+  width.addEventListener('blur', onUnit);
+  height.addEventListener('blur', onUnit);
   unit.addEventListener('change', onUnit);
   widthSlider.addEventListener('input', onWidthSlide);
   cleanup.push(
     () => width.removeEventListener('input', onWidth),
+    () => height.removeEventListener('input', onWidth),
+    () => width.removeEventListener('blur', onUnit),
+    () => height.removeEventListener('blur', onUnit),
     () => unit.removeEventListener('change', onUnit),
     () => widthSlider.removeEventListener('input', onWidthSlide),
   );
@@ -699,18 +721,24 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     const capability = terrainCapability({ ...effective, backend: settings.runtime?.backend });
     const min = capability.minWidth,
       max = capability.maxWidth;
-    width.min = String(min / factor);
-    width.max = String(max / factor);
-    width.step = 'any';
+    const dimensions = mapDimensions(metres, settings.options);
+    for (const [input, side] of [[width, dimensions.width], [height, dimensions.height]] as const) {
+      input.min = String(min / factor);
+      input.max = String(max / factor);
+      input.step = 'any';
+      input.disabled = bindings.disabled?.() ?? false;
+      if (document.activeElement !== input) {
+        input.value = String(unitInputNumber(side / factor));
+        if (side < min || side > max) input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+      }
+    }
     widthSlider.min = String(min);
     widthSlider.max = String(max);
     widthSlider.step = '100';
     widthSlider.disabled = bindings.disabled?.() ?? false;
     if (document.activeElement !== widthSlider) widthSlider.value = String(metres);
-    if (document.activeElement !== width) width.value = String(unitInputNumber(metres / factor));
-    width.disabled = unit.disabled = bindings.disabled?.() ?? false;
-    if (metres < min || metres > max) width.setAttribute('aria-invalid', 'true');
-    else width.removeAttribute('aria-invalid');
+    unit.disabled = bindings.disabled?.() ?? false;
     for (const preset of Array.from(presetRow.querySelectorAll<HTMLButtonElement>('button'))) preset.disabled = Number(preset.dataset.extent) < min || Number(preset.dataset.extent) > max || (bindings.disabled?.() ?? false);
     const spacingControl = root.querySelector<HTMLInputElement>('[data-setting-path="terrain.sampleSpacing"]');
     if (spacingControl) {
@@ -793,7 +821,8 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     waterPanel.hidden = isClassic || waterOption.control.getAttribute('aria-expanded') !== 'true';
     quickOptions.hidden = isClassic;
     const mask = Number(get('terrain.coastMask'));
-    setText(coastOption.badge, traceActive ? ui.traced : mask === 0 ? ui.none : mask === 255 ? (get('terrain.islandMode') === 'archipelago' ? ui.archipelago : ui.island) : `${coastDirections.filter((_, index) => mask & (1 << index)).length} / 8`);
+    const shape = compassMode === 'archipelago' ? ui.archipelago : compassMode === 'peninsula' ? ui.peninsula : ui.island;
+    setText(coastOption.badge, traceActive ? ui.traced : mask === 0 ? ui.none : mask === 255 ? shape : `${coastDirections.filter((_, index) => mask & (1 << index)).length} / 8`);
     const compact = !isNeural && get('terrain.procedural.preset') === 'compact';
     const generationCompute = root.querySelector<HTMLSelectElement>('[data-setting-path="terrain.generationCompute"]');
     if (generationCompute) for (const option of Array.from(generationCompute.options)) option.disabled = compact && !!option.value && !['cpu', 'gpu-erosion', 'native'].includes(option.value);
@@ -846,7 +875,6 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     onLanguageChange(sync),
     onUnitsChange(() => {
       unit.value = getDistanceUnit() === 'm' ? 'km' : getDistanceUnit();
-      width.value = String(adaptedExtent(bindings.getSettings()) / unitFactor(unit.value as PhysicalUnit));
       presetRow.querySelectorAll<HTMLButtonElement>('[data-extent]').forEach(button => (button.textContent = formatDistance(Number(button.dataset.extent), getDistanceUnit())));
       sync();
     }),

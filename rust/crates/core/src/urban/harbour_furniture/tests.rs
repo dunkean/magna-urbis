@@ -195,6 +195,60 @@ fn of<'a>(layout: &'a Layout, kind: &str) -> Vec<&'a Quay> {
     layout.structure.as_ref().unwrap().quays.iter().filter(|q| q.kind == kind).collect()
 }
 
+#[test]
+fn an_inland_village_on_a_large_island_trades_on_the_coast_not_its_pond() {
+    let ((height, mut water), mut layout) = island_village(serde_json::json!([
+        {"path": [{"x": 236.0, "y": 256.0}, {"x": 256.0, "y": 256.0}], "widths": [4.0, 4.0], "rank": 3, "role": "street"}
+    ]));
+    for (i, code) in water.iter_mut().enumerate() {
+        let (x, y) = (i % 128, i / 128);
+        *code = if !(10..118).contains(&x) || !(10..118).contains(&y) { 1 }
+            else if (68..76).contains(&x) && (58..70).contains(&y) { 2 }
+            else { 0 };
+    }
+    let surface = isle(&height, &water);
+    furnish("island-trade", &mut layout, 300, &LayoutConfig::default(), surface);
+    let pier = of(&layout, "pier");
+    assert_eq!(pier.len(), 1);
+    assert!(pier[0].shape.outer.iter().all(|&p| surface.classify_water(p) == 1));
+    assert_eq!(of(&layout, "cargo").len(), 1);
+    assert!(!of(&layout, "boat").is_empty());
+    assert!(layout.streets.iter().any(|s| s.role == "track" && s.path.iter().all(|&p| !surface.wet(p))));
+}
+
+#[test]
+fn an_island_town_above_an_impassable_scarp_keeps_the_berth_without_a_false_track() {
+    let ((mut height, water), mut layout) = island_village(serde_json::json!([
+        {"path": [{"x": 246.0, "y": 256.0}, {"x": 256.0, "y": 256.0}], "widths": [4.0, 4.0], "rank": 3, "role": "street"}
+    ]));
+    for (i, h) in height.iter_mut().enumerate() {
+        let (x, y) = (((i % 128) as f64 + 0.5) * 4.0, ((i / 128) as f64 + 0.5) * 4.0);
+        if (x - 256.0).hypot(y - 256.0) < 24.0 { *h = 120.0; }
+    }
+    let surface = isle(&height, &water);
+    furnish("scarp", &mut layout, 3000, &LayoutConfig::default(), surface);
+    assert_eq!(of(&layout, "landing").len(), 1);
+    assert_eq!(of(&layout, "cargo").len(), 1);
+    assert!(!layout.streets.iter().any(|s| s.role == "track"));
+}
+
+#[test]
+fn an_island_village_keeps_its_working_quay() {
+    let (height, mut water) = raster(1, 0.0, 128.0);
+    for (i, code) in water.iter_mut().enumerate() {
+        if i % N >= N - 4 || !(4..N - 4).contains(&(i / N)) { *code = 1; }
+    }
+    let (streets, platforms) = quay(132.0);
+    let mut layout: Layout = serde_json::from_value(serde_json::json!({
+        "key": "isle", "culture": "hanseatic", "center": {"x": 180.0, "y": 128.0},
+        "quarters": [], "blocks": [], "warnings": [], "structure": {"quays": platforms}, "streets": streets
+    })).unwrap();
+    furnish("island-port", &mut layout, 300, &LayoutConfig::default(), ground(&height, &water));
+    assert!(layout.streets.iter().any(|s| s.role == "quay"));
+    assert!(!of(&layout, "quay").is_empty());
+    assert!(of(&layout, "landing").is_empty());
+}
+
 /// A village in the middle of a small island, its streets 40 m from any
 /// shore, gets a detached landing in the island's cove: one plain strip,
 /// its posts, boats on the water, and a track to the village.

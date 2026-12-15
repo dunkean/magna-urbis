@@ -20,7 +20,7 @@ const regionalSeed = (settings: V2Settings): string => seedSubset(settings.optio
 export function regionalParentKey(settings: V2Settings): string {
   const d = settings.region?.demography,
     p = settings.region?.placement;
-  return JSON.stringify([settings.extent, settings.options.mapSize, cultureEnvironment(settings), settings.options.culture, regionalSeed(settings), d?.density, d?.population, d?.counts, p?.mode, p?.counts, p?.list]);
+  return JSON.stringify([settings.extent, settings.options.mapSize, cultureEnvironment(settings), settings.options.culture, regionalSeed(settings), d?.density, d?.population, d?.counts, p?.mode, p?.counts, p?.list, settings.options.mapDimensions]);
 }
 /** Keys of the automatic plan's slots (regionalPopulation): a list made only of them is a frozen copy of one draw
  * (moved towns, "use the current places"), not a list of places the user added. */

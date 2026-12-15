@@ -121,6 +121,7 @@ export function terrainCacheKey(settings: V2Settings): string {
     settings.generation,
     seedSubset(o.seed, key => /^(relief-|water-)/.test(key)),
     adaptedExtent(settings),
+    ...(o.mapDimensions ? [o.mapDimensions] : []),
     native ? terrain.relief : o.relief,
     o.coast,
     o.river,
@@ -467,7 +468,8 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
     recordGenerationValidity(world, settings, 'region');
     return world;
   }
-  if (settings.runtime?.backend && settings.runtime.backend !== 'typescript') {
+  // Rectangles use the frame-aware Rust placement on either terrain source.
+  if (options.mapDimensions || (settings.runtime?.backend && settings.runtime.backend !== 'typescript')) {
     await (await import('./region')).planRustRegion(world, settings, onProgress, false, deferSite);
     world.stats['v2.planKey'] = regionKey(settings);
     world.stats['v2.placementKey'] = placementKey(settings);

@@ -27,7 +27,7 @@ export const PAINTED_MAP_FAMILY: GroundFamily = {
   passes: [
     { name: 'painted-ground', kind: 'tile', modules: ['paintedGround'], main: PAINTED_PASS_MAINS.ground, outputs: words('pground', 2) },
     { name: 'painted-cover', kind: 'tile', modules: ['paintedTrees'], main: PAINTED_PASS_MAINS.cover, outputs: words('pcover', 1), reads: ['pground0', 'pground1'] },
-    { name: 'painted-trees', kind: 'tile', modules: ['paintedTrees'], main: PAINTED_PASS_MAINS.trees, outputs: [...words('water', 2), ...words('pcrown', 1)], reads: ['pground0', 'pground1', 'pcover0'] },
+    { name: 'painted-trees', kind: 'tile', modules: ['paintedTrees', 'paintedOrchard'], main: PAINTED_PASS_MAINS.trees, outputs: [...words('water', 2), ...words('pcrown', 1)], reads: ['pground0', 'pground1', 'pcover0'] },
     water('water-river'),
     water('water-fresh'),
     water('water-look'),

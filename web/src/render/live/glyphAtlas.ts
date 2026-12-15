@@ -1,5 +1,6 @@
 /** Device-resolution white coverage; colours belong to instances, never to cached sprites. Pages stay RGBA8: Canvas
  * uploads them straight from the raster, where an alpha-only format would need a CPU copy of every sprite. */
+import { paintSettlementIcon } from '../settlementIcon';
 import type { Allocation } from '../gpu/allocation';
 import { gpuContext } from '../gpu/context';
 import type { Symbol as LabelSymbol } from '../labelStyles';
@@ -169,6 +170,11 @@ export class GlyphAtlas {
       c.fillStyle = '#ffffff';
       c.beginPath();
       switch (shape) {
+        case 'city':
+        case 'village':
+        case 'hamlet':
+          paintSettlementIcon(c, shape, 0, 0, r);
+          break;
         case 'cross':
           c.moveTo(0, -r * 1.25);
           c.lineTo(0, r * 1.25);

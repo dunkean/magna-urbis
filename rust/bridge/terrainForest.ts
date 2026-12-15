@@ -20,7 +20,7 @@ export const V2_FOREST_PROFILE_VERSION = 'optical-thinning4';
 /** Trees in a cultivated field (occupation class 1), shared by the shader crowns and the modelled 3D trees:
  * one lone-tree candidate per `cell` metres, accepted with probability `tree` (times the natural potential),
  * and the edge hedge only within `hedge` metres of the field limit. No strays from a nearby wood, no bank gallery. */
-export const FOREST_FIELD = { cell: 150, tree: 0.15, hedge: 2.5 } as const;
+export const FOREST_FIELD = { cell: 150, tree: 0.15, hedge: 2.5, v2Hedge: 5, verge: 7 } as const;
 
 /** Crown pigments shared by the painted forest and modelled trees. */
 export const FOREST_CROWN_PIGMENTS = { broad: [0.21, 0.31, 0.13], tropical: [0.16, 0.3, 0.11], dry: [0.31, 0.32, 0.19], conifer: [0.15, 0.25, 0.16], dryConifer: [0.2, 0.24, 0.15] } as const;

@@ -282,10 +282,10 @@ fn score(f: &Fields, i: usize, s: &SettlementSpec, prep: &SitePrep, cfg: &Config
         * (0.7 * smooth(prominence, 2.0, 25.0) + 0.3 * smooth(f.place_dw(i), 200.0, 1500.0));
     let elevation = cfg.elevation * 0.9 * (2.0 * f.elevation(i) - 1.0);
     let variation = 0.35 * cfg.variation_weight * noise.fbm(p.x / 900.0, p.y / 900.0, 2);
-    let edge = p.x.min(p.y).min(f.r.width - p.x).min(f.r.width - p.y);
+    let edge = cfg.edge_distance(p, f.r.width);
     let min_bf = minimum_buildable_fraction(pop, mountain);
     let valid = f.r.water[i] == 0
-        && edge >= cfg.edge_margin * f.r.width + 0.8 * ext + 40.0
+        && edge >= cfg.margin(f.r.width) + 0.8 * ext + 40.0
         && sl <= cap_s
         && f.slope[i] as f64 <= cap_r
         && dw >= if water_site { 40.0 } else { 25.0_f64.max(0.35 * ext) }
@@ -547,7 +547,7 @@ fn cave_room(
         let spread = super::CAVE_SPREAD * 0.8 * ext;
         let values: Vec<Option<(f64, f64)>> = crate::urban::par::map(candidates, |_, &i| {
             let p = f.pos(i);
-            let edge = p.x.min(p.y).min(f.r.width - p.x).min(f.r.width - p.y);
+            let edge = cfg.edge_distance(p, f.r.width);
             if f.r.water[i] != 0 || edge < frame || f.slope[i] as f64 > grade || f.place_hab(i) < 1.0
                 || !placed.iter().all(|o| p.distance(o.center) >= extent_gap(pop, o.spec.population))
             {
@@ -841,7 +841,8 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
         f.r.water
             .iter()
             .enumerate()
-            .filter(|(i, w)| **w == 0 && f.slope[*i] < 0.3)
+            .filter(|(i, w)| **w == 0 && f.slope[*i] < 0.3
+                && (cfg.map_dimensions.is_none() || cfg.edge_distance(f.pos(*i), f.r.width) >= 0.0))
             .count() as f64
             * f.cell
             * f.cell
@@ -881,7 +882,8 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
     let candidates: Vec<_> = (0..n)
         .step_by(stride)
         .flat_map(|y| (0..n).step_by(stride).map(move |x| y * n + x))
-        .filter(|&i| f.r.water[i] == 0 && f.reached(i))
+        .filter(|&i| f.r.water[i] == 0 && f.reached(i)
+            && (cfg.map_dimensions.is_none() || cfg.edge_distance(f.pos(i), f.r.width) >= 0.0))
         .collect();
     let land = LandMasses::of(f);
     let mut remaining = cfg.main.population;
@@ -916,7 +918,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
             let i = f.index(p);
             // Keep an explicitly chosen dry point exactly, wherever it is (also against another
             // settlement: the urban stage keeps their land apart); never move a user's marker.
-            if f.r.water[i] == 0 {
+            if f.r.water[i] == 0 && cfg.edge_distance(p, f.r.width) >= 0.0 {
                 chosen = Some((i, p));
             } else {
                 out.warnings.push(warnings::manual_site_blocked(&s.key));
@@ -959,7 +961,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
                     })
                 });
                 let ext = extent_radius(pop);
-                let frame = cfg.edge_margin * f.r.width + 0.8 * ext + 40.0;
+                let frame = cfg.margin(f.r.width) + 0.8 * ext + 40.0;
                 let need = site_need(&spec);
                 let temperature = 0.22 + 0.9 * rural_flexibility(pop);
                 let dynamic = &penalty[band];
@@ -970,7 +972,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
                         return None;
                     }
                     let p = f.pos(i);
-                    if p.x.min(p.y).min(f.r.width - p.x).min(f.r.width - p.y) < frame
+                    if cfg.edge_distance(p, f.r.width) < frame
                         || (require_site && !site_matches(f, i, &required, pop))
                     {
                         return None;
@@ -1035,12 +1037,12 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
                 let pop = s.population.min(8);
                 let spec = SettlementSpec { population: pop, ..s.clone() };
                 let prep = SitePrep::new(&spec, cfg, false);
-                let frame = cfg.edge_margin * f.r.width + 0.8 * extent_radius(pop);
+                let frame = cfg.margin(f.r.width) + 0.8 * extent_radius(pop);
                 outpost = true;
                 outpost_sites.get_or_init(|| super::cave_outposts::sites(f)).centers.iter().copied()
                     .filter(|&i| {
                         let p = f.pos(i);
-                        p.x.min(p.y).min(f.r.width - p.x).min(f.r.width - p.y) >= frame
+                        cfg.edge_distance(p, f.r.width) >= frame
                             && land.admits(f, i, &spec, index)
                             && out.settlements.iter().all(|o| p.distance(o.center) >= extent_gap(pop, o.spec.population))
                     })
@@ -1082,6 +1084,7 @@ pub(super) fn place(seed: &str, f: &Fields, cfg: &Config) -> Output {
             };
             let j = f.index(jitter);
             if f.reached(j)
+                && (cfg.map_dimensions.is_none() || cfg.edge_distance(jitter, f.r.width) >= cfg.margin(f.r.width) + 0.8 * ext)
                 && land.admits(f, j, &s, index)
                 && score(f, j, &s, &prep, cfg, &noise, &land).1
                 && out.settlements.iter().all(|o| jitter.distance(o.center) >= extent_gap(pop, o.spec.population))
@@ -1172,6 +1175,28 @@ mod tests {
         let rivers = vec![0.0f32; n * n];
         let ids = vec![-1i32; n * n];
         Fields::new(Raster { width, n, height: &h, water: &water, water_level: &h, river_width: &rivers, river_ids: &ids })
+    }
+
+    #[test]
+    fn rectangular_maps_reserve_the_short_edges_and_count_visible_land() {
+        let fields = flat(96, 6000.0, 100.0);
+        for size in [[6000.0, 2000.0], [2000.0, 6000.0]] {
+            let cfg = Config {
+                map_dimensions: Some(size),
+                mode: "list".into(),
+                list: vec![
+                    SettlementSpec { key: "main".into(), population: 300, ..Default::default() },
+                    SettlementSpec { key: "outside".into(), position: Some(Point { x: 100.0, y: 100.0 }), ..Default::default() },
+                ],
+                ..Default::default()
+            };
+            let output = place("rectangle", &fields, &cfg);
+            assert_eq!(output.usable_km2, 12.0);
+            assert_eq!(output.settlements.len(), 1);
+            let town = &output.settlements[0];
+            assert_eq!(town.spec.key, "main");
+            assert!(cfg.edge_distance(town.center, 6000.0) > cfg.margin(6000.0));
+        }
     }
 
     #[test]

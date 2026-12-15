@@ -38,7 +38,9 @@ import type { BuildingTurntable } from '../buildingPreview';
 import { BuildingPreviewDetails } from '../buildingPreviewDetail';
 import { drawBuildingPlan, type BuildingPlan } from '../buildingPreviewPlan';
 import { $ } from './dom';
-import { nextStandaloneId, standaloneBuildingsOf, standaloneShape, checkStandalonePlacement, type StandaloneBuilding } from '../standaloneBuildings';
+import { farmPlacedBuildings } from '../../render/farmRoofs';
+import { CASTLE, CASTLE_MIN, castlePlan } from '../standaloneCastle';
+import { standaloneFarmstead, nextStandaloneId, standaloneBuildingsOf, standaloneShape, checkStandalonePlacement, type StandaloneBuilding } from '../standaloneBuildings';
 import { cancelStandalonePlacement, checkMessage, deleteStandalone, mountStandaloneSync, rotatedPlan, saveStandalone, startStandalonePlacement } from './standalonePlacement';
 import '../buildingWindow.css';
 
@@ -49,6 +51,8 @@ registerMessages(
       'Building window: generate one building, or see the building selected on the map, in 3D and in plan.': 'Fenêtre bâtiment : générer un bâtiment, ou voir le bâtiment sélectionné sur la carte, en 3D et en plan.',
       'Close the building window': 'Fermer la fenêtre bâtiment',
       Generate: 'Générer',
+      'European castle': 'Château européen',
+      'Castle lots must measure at least 36 m on each side.': 'Le lot du château doit mesurer au moins 36 m de côté.',
       'Selected building': 'Bâtiment sélectionné',
       'Generated building': 'Bâtiment généré',
       'Lot width (m)': 'Largeur du lot (m)',
@@ -157,6 +161,7 @@ function functionOf(culture: string, role: string): ArchitectureFunction {
 }
 /** A lot that holds the type's declared useful area on two storeys, never under 10 x 16 m. */
 function lotOf(culture: string, role: string): [number, number] {
+  if (role === CASTLE) return [52, 64];
   if (role.startsWith('dwelling')) return [12, 18];
   const side = Math.sqrt(((buildingTypeOf(culture, role).area ?? 600) / 2) * 1.6);
   return [Math.max(10, Math.round(side)), Math.max(16, Math.round(side * 1.3))];
@@ -169,7 +174,7 @@ function modelName(info: ReturnType<typeof describeUrbanBuilding>): string {
 }
 const NATIVE_INSPECTED_SKIP = new Set(['Culture', 'Building type', 'Floors', 'Height', 'Footprint']);
 const INSPECTED_SKIP = new Set([...NATIVE_INSPECTED_SKIP, 'Architecture pack', 'Function']);
-const roleLabel = (role: string): string => translate(urbanRoleChoices().find(choice => choice.value === role)?.label ?? role);
+const roleLabel = (role: string): string => role === CASTLE ? translate('European castle') : translate(urbanRoleChoices().find(choice => choice.value === role)?.label ?? role);
 const rectangle = (width: number, depth: number): Polygon => {
   const x0 = LOT_CENTRE - width / 2,
     x1 = LOT_CENTRE + width / 2,
@@ -274,6 +279,8 @@ interface Shown {
   plan?: BuildingPlan;
   note?: string;
   /** The inputs a generated building was made from (standalone placement records them). */
+  castle?: StandaloneBuilding;
+  ruins?: ReturnType<typeof city3dScene>;
   made?: { culture: string; role: string; seed: string; lot: [number, number] };
 }
 
@@ -337,9 +344,9 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
 </div>
 <button type="button" class="small building-window-detail" hidden>Load exterior detail</button>
 <p class="hint building-window-note" role="status" data-l10n-keep hidden></p>
-<dl class="local-facts-grid building-window-facts" data-l10n-keep></dl>
 <section class="building-window-generate" hidden><label class="label" for="building-window-role">Building type</label><select id="building-window-role"></select><div class="control-grid"><div><label class="label" for="building-window-width">Lot width (m)</label><input id="building-window-width" type="number" min="4" max="200" step="1"></div><div><label class="label" for="building-window-depth">Lot depth (m)</label><input id="building-window-depth" type="number" min="4" max="200" step="1"></div></div><label class="label" for="building-window-seed">Building seed</label><input id="building-window-seed" type="text" maxlength="200" spellcheck="false"><div class="building-window-form"></div></section>
 <section class="building-window-place" hidden><h3 class="label">Place on the map</h3><label class="checkline"><input id="building-window-ruin" type="checkbox"><span>Ruin</span></label><label class="label" for="building-window-angle">Rotation (°)</label><input id="building-window-angle" type="number" min="-360" max="360" step="15" value="0" title="Turn with R / Shift+R while placing."><button type="button" class="small building-window-place-run" title="Place this building on the map, outside the towns.">Place on the map</button><label class="label" for="building-window-placed">Placed buildings</label><select id="building-window-placed"></select><p class="hint building-window-placed-empty">No building placed yet.</p><div class="building-window-placed-actions"><button type="button" class="small quiet" data-placed="move">Move</button><button type="button" class="small quiet" data-placed="apply">Apply rotation and ruin</button><button type="button" class="small quiet" data-placed="replace">Replace with this building</button><button type="button" class="small quiet" data-placed="delete">Delete</button></div><p class="hint building-window-place-status" role="status" data-l10n-keep hidden></p></section>
+<dl class="local-facts-grid building-window-facts" data-l10n-keep></dl>
 <section class="building-window-inspect" hidden><p class="hint">Select a building on the map with the Select tool to see it here.</p><button type="button" class="small building-window-pick">Select on the map</button></section></div>
 <button type="button" class="primary building-window-run" hidden>Generate the building</button>`,
   );
@@ -400,7 +407,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     seed = q<HTMLInputElement>('#building-window-seed');
   const fillRoles = (): void => {
     const current = role.value || 'dwelling';
-    role.replaceChildren();
+    role.replaceChildren(new Option(translate('European castle'), CASTLE));
     const groups = new Map<string, HTMLOptGroupElement>();
     for (const choice of compatibleBuildingTypes({ culture: culture(), fallbackCulture: state.settings.options.culture, architecture: 'detailed', pack: pack() })) {
       const option = new Option(translate(choice.label), choice.value);
@@ -551,7 +558,8 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     previewError.querySelector('p')!.textContent = previewError.hidden ? '' : translate('3D preview unavailable: {error}').replace('{error}', translate(turntableError));
     const base = scene?.buildings[0],
       detailLoading = !!detailRequest && detailRequest.shown === shown;
-    detailButton.hidden = !base || city3dKind(base) !== 'compact' || !!shown?.detail;
+    const broken = mode === 'generate' && ruin.checked;
+    detailButton.hidden = broken || !base || city3dKind(base) !== 'compact' || !!shown?.detail;
     detailButton.disabled = detailLoading;
     detailButton.textContent = translate(detailLoading ? 'Loading exterior detail…' : 'Load exterior detail');
     const message = detailLoading ? translate('Loading exterior detail…') : shown?.detailError ? translate('Native detail unavailable: {error}').replace('{error}', shown.detailError) : shown?.note;
@@ -561,11 +569,21 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     drawPlan();
     if (turntable) {
       try {
-        if (scene && shown && (!shown.display || shown.display.detail !== shown.detail)) {
+        if (broken && scene && shown) {
+          if (!shown.ruins) {
+            const draft = draftOf('standalone-preview');
+            if (draft) {
+              draft.center = { x: LOT_CENTRE, y: LOT_CENTRE };
+              draft.angle = 0;
+              const buildings = farmPlacedBuildings([standaloneFarmstead(draft)], () => 0);
+              shown.ruins = city3dScene({ schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] });
+            }
+          }
+        } else if (scene && shown && (!shown.display || shown.display.detail !== shown.detail)) {
           const detail = shown.detail;
           shown.display = { detail, scene: city3dScene(scene, { details: detail && new Map([[detail.id, detail]]) }) };
         }
-        turntable.show(shown?.display?.scene, appearance(), shown);
+        turntable.show(broken ? shown?.ruins : shown?.display?.scene, appearance(), shown);
       } catch (error) {
         showPreviewError(error);
       }
@@ -613,6 +631,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   function draftOf(id = nextStandaloneId(state.settings)): StandaloneBuilding | undefined {
     const building = generated?.scene?.buildings[0],
       made = generated?.made;
+    if (generated?.castle) return { ...generated.castle, id, center: { x: 0, y: 0 }, angle: placementAngle(), ruin: ruin.checked };
     if (!building || !made) return;
     const shape = standaloneShape(building, { x: LOT_CENTRE, y: LOT_CENTRE });
     if (!shape) return;
@@ -675,6 +694,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     if (!draft) status(translate('Generate a building first.'), true);
     else placeInteractively(draft);
   };
+  ruin.onchange = render;
   angleInput.onchange = () => drawPlan();
   placedList.onchange = () => {
     // The controls edit the selected placed building.
@@ -683,7 +703,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     angleInput.value = String(b.angle);
     ruin.checked = b.ruin;
     status();
-    drawPlan();
+    render();
   };
   placedActions.querySelectorAll<HTMLButtonElement>('[data-placed]').forEach(button => {
     button.onclick = async () => {
@@ -724,6 +744,32 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
       house = pack(),
       source = runtime(),
       { culture: _culture, ...edit } = own();
+    width.min = depth.min = String(kind === CASTLE ? CASTLE_MIN : 4);
+    q<HTMLElement>('.building-window-form').hidden = kind === CASTLE;
+    if (kind === CASTLE) {
+      generation = undefined;
+      if (Math.min(lotWidth, lotDepth) < CASTLE_MIN) {
+        generated = { note: translate('Castle lots must measure at least 36 m on each side.') };
+      } else {
+        seed.value = reroll ? Math.floor(Math.random() * 36 ** 8).toString(36).padStart(8, '0') : buildingSeed;
+        const size: [number, number] = [lotWidth, lotDepth];
+        const castle: StandaloneBuilding = {
+          id: 'standalone-preview', center: { x: LOT_CENTRE, y: LOT_CENTRE }, angle: 0,
+          lot: size, role: CASTLE, culture: 'medieval', ruin: false, seed: seed.value,
+          ...castlePlan(size, seed.value),
+        };
+        const farm = standaloneFarmstead(castle);
+        const buildings = farmPlacedBuildings([farm], () => 0);
+        generated = {
+          castle,
+          get title() { return translate('European castle'); },
+          scene: { schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] },
+          plan: { footprint: buildings.flatMap(b => b.footprint), parcel: lot, entrance: farm.entry, function: 'collective' },
+        };
+      }
+      render();
+      return;
+    }
     generated = { note: translate('Generating the building…'), plan: { footprint: [], parcel: lot } };
     render();
     try {
@@ -963,6 +1009,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     render();
   }
   function refresh(): void {
+    if (mode === 'generate') syncPlacement();
     const previous = inspected?.entity?.hit,
       world = state.world;
     if (previous && world !== inspectedWorld) {

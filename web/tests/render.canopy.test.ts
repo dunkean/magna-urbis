@@ -37,12 +37,16 @@ describe('individual canopy stamps', () => {
     const marks = collect(64);
     expect(marks).toEqual(collect(128));
     expect(marks.length).toBeGreaterThan(100);
-    // Rows on the shared 8 m lattice of the quantised frame, within its 0.06-cell jitter.
+    // Rows on the shared 8 m lattice stay readable, with visible movement across them.
+    let displaced = 0;
     for (const m of marks) {
       const v = (-m.x * sa + m.y * ca) / 8 - 0.5;
-      expect(Math.abs(v - Math.round(v))).toBeLessThan(0.061);
+      const offset = Math.abs(v - Math.round(v));
+      expect(offset).toBeLessThan(0.156);
+      if (offset > 0.09) displaced++;
       expect(insideArea(areas[0], m.x, m.y)).toBe(true);
     }
+    expect(displaced / marks.length).toBeGreaterThan(0.2);
   });
 
   it('plants the 2D orchard marks on the points of the 3D fruit trees, far from the world origin', () => {
@@ -59,7 +63,7 @@ describe('individual canopy stamps', () => {
     const inputs: TreeInputs = { field: { x: 3900, y: 2900, width: 640, n: 32, rgba, key: 'dense' }, occupation, seed: seedHash(seed), climate: { temperature: 16, precipitation: 1200 }, renderV2: 1, zone: 1, season: 0.5, water: () => 0, height: () => 20 };
     const trees = buildNearTrees(inputs, { x: 4100, y: 3200, forwardX: 0, forwardY: 1, area: { minX: 3900, minY: 2900, maxX: 4300, maxY: 3400 } });
     const fruit: [number, number][] = [];
-    for (let i = 0; i < trees.length; i += TREE_STRIDE) if (insideArea(orchard, trees[i], trees[i + 1]) && trees[i + 6] === 0 && trees[i + 3] <= 2.7) fruit.push([trees[i], trees[i + 1]]);
+    for (let i = 0; i < trees.length; i += TREE_STRIDE) if (insideArea(orchard, trees[i], trees[i + 1]) && trees[i + 6] === 0 && trees[i + 3] <= 3.2) fruit.push([trees[i], trees[i + 1]]);
     const layer: TextureLayer = { kind: 'orchard', areas: [orchard], index: new TileIndex(8192, 128, boxesOf([orchard.poly]), 'overlap') };
     const marks = layer.index.tilesInRect({ minX: 3900, minY: 2900, maxX: 4300, maxY: 3400 }).flatMap(t => canopyMarks(layer, t, seed));
     const key = (x: number, y: number) => `${x.toFixed(6)},${y.toFixed(6)}`;
@@ -96,14 +100,14 @@ describe('individual canopy stamps', () => {
       if (!insideArea(orchard, x, y)) continue;
       fruit++;
       expect(trees[i + 6]).toBe(0); // broadleaf fruit, never a forest conifer
-      expect(trees[i + 4]).toBeGreaterThanOrEqual(6);
-      expect(trees[i + 4]).toBeLessThanOrEqual(7.2);
-      expect(trees[i + 3]).toBeGreaterThanOrEqual(2.3);
-      expect(trees[i + 3]).toBeLessThanOrEqual(2.7);
+      expect(trees[i + 4]).toBeGreaterThanOrEqual(4.7);
+      expect(trees[i + 4]).toBeLessThanOrEqual(8.2);
+      expect(trees[i + 3]).toBeGreaterThanOrEqual(1.85);
+      expect(trees[i + 3]).toBeLessThanOrEqual(3.2);
       const u = (x * rows[0] + y * rows[1]) / 8 - 0.5,
         v = (-x * rows[1] + y * rows[0]) / 8 - 0.5;
-      expect(Math.abs(u - Math.round(u))).toBeLessThan(0.061);
-      expect(Math.abs(v - Math.round(v))).toBeLessThan(0.061);
+      expect(Math.abs(u - Math.round(u))).toBeLessThan(0.261);
+      expect(Math.abs(v - Math.round(v))).toBeLessThan(0.156);
     }
     expect(fruit).toBeGreaterThan(120);
     expect(trees.length / TREE_STRIDE).toBeLessThanOrEqual(treeLimits(600).max);

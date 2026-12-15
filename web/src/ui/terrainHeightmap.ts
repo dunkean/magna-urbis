@@ -8,6 +8,7 @@ export const HEIGHTMAP_FILE_TYPES = '.png,.jpg,.jpeg,.webp,.json,image/png,image
 export interface HeightmapFile {
   terrain: TerrainSketch;
   width?: number;
+  dimensions?: { width: number; height: number };
   /** Black/white defaults when no metre elevations were embedded. */ elevationRange?: [number, number];
 }
 const signature = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
@@ -39,7 +40,7 @@ function chunk(name: string, data: Uint8Array): Uint8Array {
 }
 
 /** Grayscale 16-bit PNG; its embedded metre range also supports external image tools. */
-export function heightmapPng(s: TerrainSketch, width: number): Uint8Array {
+export function heightmapPng(s: TerrainSketch, width: number, dimensions?: HeightmapFile['dimensions']): Uint8Array {
   let min = Infinity,
     max = -Infinity;
   for (const h of s.heights) {
@@ -47,20 +48,24 @@ export function heightmapPng(s: TerrainSketch, width: number): Uint8Array {
     max = Math.max(max, h);
   }
   const n = s.resolution,
-    stride = n * 2 + 1,
-    raw = new Uint8Array(n * stride);
+    w = dimensions ? Math.max(1, Math.round(n * dimensions.width / width)) : n,
+    h = dimensions ? Math.max(1, Math.round(n * dimensions.height / width)) : n,
+    x0 = Math.floor((n - w) / 2),
+    y0 = Math.floor((n - h) / 2),
+    stride = w * 2 + 1,
+    raw = new Uint8Array(h * stride);
   const samples = new DataView(raw.buffer),
     range = max - min;
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      samples.setUint16(y * stride + 1 + x * 2, range ? Math.round(((s.heights[y * n + x] - min) / range) * 65535) : 0);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      samples.setUint16(y * stride + 1 + x * 2, range ? Math.round(((s.heights[(y + y0) * n + x + x0] - min) / range) * 65535) : 0);
     }
   const header = new Uint8Array(13),
     view = new DataView(header.buffer);
-  view.setUint32(0, n);
-  view.setUint32(4, n);
+  view.setUint32(0, w);
+  view.setUint32(4, h);
   header[8] = 16;
-  const parts = [signature, chunk('IHDR', header), chunk('tEXt', strToU8('magna-urbis\0' + JSON.stringify({ min, max, width, units: 'm', seaLevel: 0 }))), chunk('IDAT', zlibSync(raw)), chunk('IEND', new Uint8Array())];
+  const parts = [signature, chunk('IHDR', header), chunk('tEXt', strToU8('magna-urbis\0' + JSON.stringify({ min, max, width, dimensions, units: 'm', seaLevel: 0 }))), chunk('IDAT', zlibSync(raw)), chunk('IEND', new Uint8Array())];
   const out = new Uint8Array(parts.reduce((sum, p) => sum + p.length, 0));
   let offset = 0;
   for (const p of parts) {
@@ -101,6 +106,7 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
     interlaced = false,
     palette: Uint8Array | undefined,
     width: number | undefined,
+    dimensions: HeightmapFile['dimensions'],
     packed = 0,
     embeddedElevations = false;
   for (let p = 8; p + 12 <= bytes.length;) {
@@ -117,7 +123,7 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
       if (!w || !h || !channels[colour] || bytes[start + 10] || bytes[start + 11] || bytes[start + 12] > 1) throw new Error('En-tête PNG invalide.');
       if (depth < 8 || (depth === 8 && Math.max(w, h) > 4096)) return loadImage();
       if (![8, 16].includes(depth) || (colour === 3 && depth !== 8)) throw new Error('Utilisez un PNG 8 ou 16 bits.');
-      if (Math.min(w, h) < 8 || Math.max(w, h) > 4096) throw new Error('La heightmap PNG doit mesurer entre 8 et 4096 pixels par côté.');
+      if (Math.max(w, h) > 4096) throw new Error('La heightmap PNG doit mesurer entre 8 et 4096 pixels par côté.');
       interlaced = bytes[start + 12] === 1;
     } else if (name === 'PLTE') {
       if (!size || size > 768 || size % 3) throw new Error('Palette PNG invalide.');
@@ -129,6 +135,8 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
         min = meta.min;
         max = meta.max;
         width = validWidth(meta.width);
+        const d = meta.dimensions;
+        if (d && validWidth(d.width) && validWidth(d.height) && Math.max(d.width, d.height) === width) dimensions = { width: d.width, height: d.height };
         embeddedElevations = true;
       }
     } else if (name === 'IDAT') {
@@ -138,6 +146,7 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
     p += size + 12;
   }
   if (!w || !h || !idat.length || (colour === 3 && !palette)) throw new Error('Données PNG invalides.');
+  if ((dimensions ? Math.max(w, h) : Math.min(w, h)) < 8) throw new Error('La heightmap PNG doit mesurer entre 8 et 4096 pixels par côté.');
   if (!Number.isFinite(min) || !Number.isFinite(max) || min > max || min < -12000 || max > 12000) throw new Error('Plage d’altitude invalide (−12 000 à 12 000 m).');
   const compressed = new Uint8Array(packed);
   let offset = 0;
@@ -185,6 +194,17 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
       }
       [row, previous] = [previous, row];
     }
+  }
+  if (dimensions) {
+    // Restore the square simulation grid with replicated margins, leaving
+    // every original sample in the visible frame at its exported position.
+    const n = Math.max(w, h), x0 = Math.floor((n - w) / 2), y0 = Math.floor((n - h) / 2);
+    const heights = Array.from({ length: n * n }, (_, i) => {
+      const x = Math.max(0, Math.min(w - 1, i % n - x0));
+      const y = Math.max(0, Math.min(h - 1, Math.floor(i / n) - y0));
+      return samples[y * w + x];
+    });
+    return { terrain: parseTerrainSketch({ version: 1, resolution: n, heights, processing: 'surface' }, false), width, dimensions };
   }
   const n = Math.min(w, h);
   const heights = Array.from(w === n && h === n ? samples : heightFromElevations(samples, w, h, n, n).data);

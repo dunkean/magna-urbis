@@ -20,6 +20,8 @@ void main() {
     float bloom = paintBloom(at, fp), mottle = paintMottle(at, bloom, fp);
     float grain = uPaintShape.x * paintGrain(at, fp);
     float snow = uintBitsToFloat(b.z);
+    float orchard = uintBitsToFloat(b.w);
+    if (orchard > 0.0) m.albedo = prmix(m.albedo, paintOrchard(m.albedo, at, fp), orchard);
     if (beach < 0.98 && uPaintRows.z > 0.0 && mHasForestField() && beach < 0.66) {
       uvec4 c = tPcover0();
       paintTrees(m, layer, bump, at, fp, mottle, snow, edge, vec3(uintBitsToFloat(c.x), uintBitsToFloat(c.y), uintBitsToFloat(c.z)), (c.w >> 18 & 1u) != 0u, c.w & 0x3ffffu);

@@ -6,7 +6,7 @@
  * - the 8 m lattice of that frame, with the shader's hashes (877, 878) for the jitter, crown radius and height;
  * - one edge clearance, written on the raster's edge share (alpha: .5 + d / 2R).
  */
-import { forestHash } from '../../../rust/bridge/terrainForest';
+import { forestHash, type LandDetail } from '../../../rust/bridge/terrainForest';
 
 export const ORCHARD_SPACING = 8;
 /** Edge range of the land detail alpha on fine rasters (web/src/ui/landDetail.ts LAND_EDGE_RANGE). */
@@ -64,12 +64,12 @@ export interface OrchardTree {
 export function orchardTree(i: number, j: number, ca: number, sa: number, seed: number, out: OrchardTree): OrchardTree {
   const h = forestHash(i, j, 877, seed),
     h2 = forestHash(i, j, 878, seed);
-  const u = (i + 0.5 + (u8(h, 0) - 0.5) * 0.12) * ORCHARD_SPACING,
-    v = (j + 0.5 + (u8(h, 8) - 0.5) * 0.12) * ORCHARD_SPACING;
+  const u = (i + 0.5 + (u8(h, 0) - 0.5) * 0.52) * ORCHARD_SPACING,
+    v = (j + 0.5 + (u8(h, 8) - 0.5) * 0.31) * ORCHARD_SPACING;
   out.x = ca * u - sa * v;
   out.y = sa * u + ca * v;
-  out.radius = 2.3 + 0.4 * u8(h, 16);
-  out.height = 6 + 1.2 * u8(h2, 16);
+  out.radius = 1.85 + 1.35 * u8(h, 16);
+  out.height = 4.7 + 3.5 * u8(h2, 16);
   out.h = h;
   out.h2 = h2;
   return out;
@@ -86,10 +86,20 @@ export const ORCHARD_CLASS_TREES: Readonly<Record<string, { radius: number; keep
   'palm-garden': { radius: 1, keep: 1, height: 1.45 },
 };
 /** Whether the lattice tree of hash `h` stands in a holding of class `landClass`. */
-export const orchardKeeps = (landClass: string | undefined, h: number): boolean => u8(h, 24) < (ORCHARD_CLASS_TREES[landClass ?? '']?.keep ?? 1);
+export const orchardKeeps = (landClass: string | undefined, h: number): boolean => u8(h, 24) < (ORCHARD_CLASS_TREES[landClass ?? '']?.keep ?? 0.88);
 
 /** Whether a crown of `radius` clears the holding's limit, from the raster edge share (alpha in 0..1). */
 export const orchardClears = (edgeShare: number, radius: number): boolean => edgeShare * 6 > radius * 1.2;
+
+/** The root's texel belongs to the same orchard frame and gives the crown room (orchardRows.glsl orchardRooted). */
+export function orchardRasterRooted(detail: LandDetail, x: number, y: number, ca: number, sa: number, radius: number): boolean {
+  const i = Math.floor(((x - detail.x) / detail.width) * detail.n),
+    j = Math.floor(((y - detail.y) / detail.width) * detail.n);
+  if (i < 0 || j < 0 || i >= detail.n || j >= detail.n) return false;
+  const at = (j * detail.n + i) * 4;
+  const [ta, tb] = rowAxisOfByte(detail.rgba[at + 1]);
+  return ta * ca + tb * sa > 0.9999 && orchardClears(detail.rgba[at + 3] / 255, radius);
+}
 
 /** The raster edge share of a signed edge distance (m, positive inside), on a fine raster. */
 export const edgeShareOf = (distance: number): number => Math.max(0.5, Math.min(1, 0.5 + distance / (2 * ORCHARD_EDGE_RANGE)));

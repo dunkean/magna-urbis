@@ -6,13 +6,14 @@
  * Woods cells are `gap` = 0.6 crown spacings wide on a lattice turned `woodsTurn` off the map axes: cell (cx, cy) covers
  * u in [cx, cx + 1) gap, v in [cy, cy + 1) gap with u = x cos + y sin, v = y cos - x sin.
  */
-import { forestHash } from '../../../../../../rust/bridge/terrainForest';
+import { forestHash, type LandDetail } from '../../../../../../rust/bridge/terrainForest';
 import { PAINTED_STAMPS } from './painted.params';
-import { rockRooted } from '../../../vegetation/placement';
+import { gridByte, onGrid, rockRooted } from '../../../vegetation/placement';
 
 const P = PAINTED_STAMPS.members;
 const value = (member: keyof typeof P): number => P[member].value as number;
 export const PAINTED_WOODS = { turn: value('woodsTurn'), jitter: value('woodsJitter'), woodsSalt: value('woodsSalt'), brushSalt: value('brushSalt'), clusterWavelength: value('clusterWavelength'), clusterSalt: value('clusterSalt'), clusterGain: value('clusterGain') } as const;
+export const PAINTED_HEDGE_GAP = 4.4;
 
 /** Woods cell width (m) of a crown spacing (the paint's crownSpacing). */
 export const paintedWoodsGap = (spacing: number): number => spacing * 0.6;
@@ -71,6 +72,32 @@ export function paintWash(px: number, py: number, seed: number): number {
   const top = at(ax, ay) + (at(ax + 1, ay) - at(ax, ay)) * ux,
     bottom = at(ax, ay + 1) + (at(ax + 1, ay + 1) - at(ax, ay + 1)) * ux;
   return top + (bottom - top) * uy;
+}
+
+/** paintedTrees.glsl paintRoot: move the candidate towards the outside edge of the holding. */
+export function paintedHedgeRoot(cx: number, cy: number, seed: number, detail: LandDetail): { x: number; y: number; radius: number; h: number } | undefined {
+  const h = forestHash(cx, cy, 0, (seed + value('hedgeSalt')) >>> 0),
+    x = (cx + 0.2 + 0.6 * byte(h, 0)) * PAINTED_HEDGE_GAP,
+    y = (cy + 0.2 + 0.6 * byte(h, 8)) * PAINTED_HEDGE_GAP;
+  if (!onGrid(detail, x, y)) return;
+  const range = Math.max(2.5 * (detail.width / detail.n), 6);
+  const distance = (x: number, y: number): number => {
+    if (!onGrid(detail, x, y)) return Infinity;
+    const edge = gridByte(detail, x, y, 2);
+    return edge > 0 && edge < 1 ? (2 * edge - 1) * range : Infinity;
+  };
+  const d = distance(x, y);
+  if (d < -4.5 || d > 0) return;
+  const wavelength = value('hedgeBreakWavelength'),
+    growth = paintWash(x / wavelength, y / wavelength, (seed + value('hedgeBreakSalt')) >>> 0);
+  if (growth < -0.23) return;
+  const gx = distance(x + 0.7, y) - distance(x - 0.7, y),
+    gy = distance(x, y + 0.7) - distance(x, y - 0.7),
+    norm = Math.hypot(gx, gy);
+  if (!Number.isFinite(norm) || norm < 0.6) return;
+  // Keep the entire brush inside the three-cell search at each ground pixel.
+  const shift = Math.max(-1.5, Math.min(1.5, -0.55 - 1.15 * byte(h, 24) - d)) / norm;
+  return { x: x + gx * shift, y: y + gy * shift, radius: 1.15 + 0.95 * byte(h, 16), h };
 }
 
 /**

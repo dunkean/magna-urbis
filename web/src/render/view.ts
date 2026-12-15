@@ -29,23 +29,25 @@ export function viewRect(v: View, w: number, h: number, pad = 0): Rect4 {
 export const worldToScreen = (v: View, w: number, h: number, x: number, y: number): [number, number] => [(x - v.cx) * v.scale + w / 2, (y - v.cy) * v.scale + h / 2];
 export const screenToWorld = (v: View, w: number, h: number, sx: number, sy: number): [number, number] => [(sx - w / 2) / v.scale + v.cx, (sy - h / 2) / v.scale + v.cy];
 
-function fitScale(mapSize: number, w: number, h: number, margin = 24): number {
-  return Math.max(1, Math.min(w, h) - margin) / mapSize;
+function fitScale(mapSize: number, w: number, h: number, bounds?: Rect4): number {
+  const width = bounds ? bounds.maxX - bounds.minX : mapSize;
+  const height = bounds ? bounds.maxY - bounds.minY : mapSize;
+  return Math.min(Math.max(1, w - 24) / width, Math.max(1, h - 24) / height);
 }
-export function fitView(mapSize: number, w: number, h: number): View {
-  return { cx: mapSize / 2, cy: mapSize / 2, scale: fitScale(mapSize, w, h) };
+export function fitView(mapSize: number, w: number, h: number, bounds?: Rect4): View {
+  return { cx: mapSize / 2, cy: mapSize / 2, scale: fitScale(mapSize, w, h, bounds) };
 }
 /** Keep scale in range and the view center inside the map. */
-export function clampView(v: View, mapSize: number, w: number, h: number, maxScale = MAX_SCALE): View {
+export function clampView(v: View, mapSize: number, w: number, h: number, maxScale = MAX_SCALE, bounds?: Rect4): View {
   // Zooming out stops a little past the whole-map view: further out the map is a speck with nothing to read.
-  const scale = Math.max(fitScale(mapSize, w, h) * 0.8, Math.min(maxScale, v.scale));
+  const scale = Math.max(fitScale(mapSize, w, h, bounds) * 0.8, Math.min(maxScale, v.scale));
   // A map narrower than the view stays whole on screen: wheel steps past the zoom limit used to keep shifting the
   // centre around the cursor, sliding the map out of view.
-  const axis = (c: number, px: number): number => {
-    const slack = (px / scale - mapSize) / 2;
-    return slack > 0 ? Math.max(mapSize / 2 - slack, Math.min(mapSize / 2 + slack, c)) : Math.max(0, Math.min(mapSize, c));
+  const axis = (c: number, px: number, min = 0, max = mapSize): number => {
+    const slack = (px / scale - (max - min)) / 2;
+    return slack > 0 ? Math.max(mapSize / 2 - slack, Math.min(mapSize / 2 + slack, c)) : Math.max(min, Math.min(max, c));
   };
-  return { cx: axis(v.cx, w), cy: axis(v.cy, h), scale };
+  return { cx: axis(v.cx, w, bounds?.minX, bounds?.maxX), cy: axis(v.cy, h, bounds?.minY, bounds?.maxY), scale };
 }
 /** Zoom by `factor`, keeping the world point under screen (sx, sy) fixed. */
 export function zoomAt(v: View, factor: number, sx: number, sy: number, w: number, h: number): View {

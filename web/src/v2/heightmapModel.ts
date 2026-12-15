@@ -2,6 +2,7 @@ import type { HeightmapFile } from '../ui/terrainHeightmap';
 import { heightFromImage, type ImportedHeight } from '../gen/terrain/import';
 import type { TerrainSketch } from '../../../rust/bridge/terrainSketch';
 import type { V2Settings } from './contracts';
+import { setMapDimensions } from './mapDimensions';
 import { FMG_RIVERS_ONLY } from './externalCity/fmgNetworkRecipe';
 import { DEFAULT_SAMPLE_SPACING, terrainCapability } from '../../../rust/bridge/terrainDefinition';
 
@@ -42,11 +43,13 @@ export function acceptHeightmap(settings: V2Settings, imported: HeightmapFile, n
   delete settings.options.heightScale;
   delete settings.options.importSea;
   delete settings.decor;
+  delete settings.options.mapDimensions;
   if (imported.terrain.processing) {
     const pixels = imported.terrain.resolution;
     const { minWidth, maxWidth } = terrainCapability({ sourceNativeResolution: pixels });
     settings.extent = Math.round(Math.max(minWidth, Math.min(maxWidth, imported.width ?? pixels * DEFAULT_SAMPLE_SPACING)));
   } else if (imported.width !== undefined) settings.extent = imported.width;
+  if (imported.dimensions && imported.width === settings.extent) setMapDimensions(settings, imported.dimensions.width, imported.dimensions.height);
   delete settings.terrain.sampleSpacing;
   rememberHeightmap(imported.terrain, imported, name);
 }
@@ -62,7 +65,10 @@ export function setHeightmapDefinition(settings: V2Settings, metresPerPixel: num
   const width = Math.round(metresPerPixel * pixels);
   const { minWidth, maxWidth } = terrainCapability({ sourceNativeResolution: pixels });
   if (width < minWidth || width > maxWidth) return false;
-  settings.extent = width;
+  const d = settings.options.mapDimensions;
+  const scale = d ? width / Math.max(d.width, d.height) : 1;
+  if (d && Math.min(d.width, d.height) * scale < 500) return false;
+  setMapDimensions(settings, d ? d.width * scale : width, d ? d.height * scale : width);
   // No new recipe field: the native spacing is always extent / pixels.
   return true;
 }

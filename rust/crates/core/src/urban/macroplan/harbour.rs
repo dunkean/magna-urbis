@@ -134,7 +134,7 @@ pub(in super::super) fn params(culture: &str) -> Harbour {
 /// A port: its site archetype, declared port siting or a port function.
 /// Waterfront cultures (`plan.waterfront`) build quays as well.
 pub(in super::super) fn port_town(cfg: &LayoutConfig) -> bool {
-    matches!(cfg.site_archetype.as_str(), "harbor" | "lakeshore" | "bridge")
+    matches!(cfg.site_archetype.as_str(), "harbor" | "lakeshore" | "island" | "bridge")
         || cfg.programme.navigable_access
         || cfg
             .programme
@@ -231,7 +231,7 @@ const SHORE_REACH: f64 = 60.0;
 /// within its radius (on the sea or a lake for a sea or lake site). Their landing rows, and in time the
 /// quarters, are cut to them: they are not laid again.
 pub(in super::super) fn own_front(streets: &[Street], surface: Surface<'_>, cfg: &LayoutConfig, site: &Site, culture: &str) -> bool {
-    let open = matches!(cfg.site_archetype.as_str(), "harbor" | "lakeshore");
+    let open = matches!(cfg.site_archetype.as_str(), "harbor" | "lakeshore" | "island");
     let own: f64 = streets.iter().filter(|s| s.role == "quay" && near_centre(s, site) && !(open && river_side(surface, &s.path))).map(|s| length(&s.path)).sum();
     own >= (0.4 * quay_budget(site, cfg, params(culture))).min(80.0)
 }

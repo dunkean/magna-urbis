@@ -201,7 +201,7 @@ export class CartographyContext {
     private readonly defaultTerrain?: (context: CartographyContext) => CanvasImageSource | null,
   ) {
     this.sourceWorld = world0;
-    const world = (this.world = cavernDisplayWorld(deps.scene?.renderedWorld ? { ...deps.scene.renderedWorld, options: world0.options, names: world0.names } : renderView(cavernDisplayWorld(world0))));
+    const world = (this.world = cavernDisplayWorld(deps.scene?.renderedWorld ? { ...deps.scene.renderedWorld, options: world0.options, names: world0.names, mapAnnotations: world0.mapAnnotations } : renderView(cavernDisplayWorld(world0))));
     this.basePalette = deps.palette?.() ?? biomePalette(style, world.options.biome);
     this.lookId = ++paletteCount;
     const pal = (this.pal = applyRenderColors(this.basePalette, deps.colors));

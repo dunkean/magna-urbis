@@ -9,7 +9,7 @@ import { PALETTES, MapStyle, Palette } from './styles';
 export const FONT_STACKS: Record<MapStyle, string> = Object.fromEntries((Object.keys(PALETTES) as MapStyle[]).map(k => [k, PALETTES[k].fontFamily])) as Record<MapStyle, string>;
 
 type LabelShape = 'point' | 'area' | 'path';
-export type Symbol = 'dot' | 'ring' | 'cross' | 'tri' | 'square';
+export type Symbol = 'city' | 'village' | 'hamlet' | 'dot' | 'ring' | 'cross' | 'tri' | 'square';
 
 export const LABEL_FONTS = {
   georgia: "Georgia, 'Times New Roman', serif",

@@ -316,6 +316,18 @@ describe('short city code', () => {
     delete settings.pins[0].text;
     expect(encodeCityCode(settings)).toBe('magnas!15g3a8005006');
   });
+  it('shares each pin message’s visibility and typography with its position', () => {
+    const settings = codeBaseline();
+    settings.pins = [
+      { x: 1200, y: 3400, text: 'Sentier des îles · 北', showText: true, typography: { family: 'verdana', size: 1.4, bold: true, caps: 'small', color: '#123345' } },
+      { x: 5, y: 6, text: 'Note privée', showText: false, typography: { family: 'georgia', italic: true } },
+      { x: 53, y: 67 },
+    ];
+    const code = encodeCityCode(settings);
+    expect(decodeCityCode(code).settings.pins).toEqual(settings.pins);
+    expect(decodeCityCode(cityDebugText(settings, 'abc123')).settings.pins).toEqual(settings.pins);
+    same(code);
+  });
   it('restores regional and rural road sources, town street edits and exit requests exactly', () => {
     const settings = codeBaseline(),
       a = { x: 154.12345678901234, y: 207.1125 },

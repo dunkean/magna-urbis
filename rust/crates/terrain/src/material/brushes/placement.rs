@@ -927,9 +927,12 @@ fn orchards(
                     gy,
                     salt: seed ^ 11731,
                 };
+                if r.exact(883) >= 0.88 {
+                    continue;
+                }
                 let anchor = world([
-                    ((f64::from(gx) + 0.5) * 9.0 + (r.exact(0) - 0.5) * 0.6) as f32,
-                    ((f64::from(gy) + 0.5) * 9.0 + (r.exact(71) - 0.5) * 0.6) as f32,
+                    ((f64::from(gx) + 0.5) * 9.0 + (r.exact(0) - 0.5) * 4.68) as f32,
+                    ((f64::from(gy) + 0.5) * 9.0 + (r.exact(71) - 0.5) * 2.79) as f32,
                 ]);
                 if !bounds.contains(anchor)
                     || terrain.input.landuse(anchor) != Landuse::Orchard
@@ -937,7 +940,7 @@ fn orchards(
                 {
                     continue;
                 }
-                let width = (6.5 * options.size * (0.94 + 0.12 * r.at(319))).clamp(5.0, 8.0);
+                let width = (6.5 * options.size * (0.74 + 0.54 * r.at(319))).clamp(4.5, 8.5);
                 let height = width * 1.25;
                 let centre = offset(anchor, [0.0, -0.45], height);
                 let radius2 = (width * width + height * height) * 0.25;

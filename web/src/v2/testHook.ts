@@ -344,7 +344,12 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     if (patch.region) settings.region = { ...settings.region, ...patch.region } as V2Settings['region'];
     if (patch.runtime) settings.runtime = { ...settings.runtime, ...patch.runtime } as V2Settings['runtime'];
     if (patch.terrain) settings.terrain = { ...settings.terrain, ...patch.terrain } as V2Settings['terrain'];
-    if (patch.extent) settings.extent = patch.extent;
+    if (patch.extent) {
+      settings.extent = patch.extent;
+      if (!patch.options?.mapDimensions) delete settings.options.mapDimensions;
+    } else if (patch.options?.mapDimensions && settings.options.mapDimensions) {
+      settings.extent = Math.max(settings.options.mapDimensions.width, settings.options.mapDimensions.height);
+    }
     if (patch.settlementCount) settings.settlementCount = patch.settlementCount;
     if (patch.generation) settings.generation = patch.generation;
     request = undefined;
@@ -424,6 +429,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
         forest: cityForestSettings(query),
       };
       settings.extent = width;
+      delete settings.options.mapDimensions;
       settings.settlementCount = 1;
       settings.local = {};
       // Place the town using the requested site criteria.
@@ -530,6 +536,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
         ready: true,
         busy: bindings.isBusy(),
         mapSize: world?.mapSize,
+        mapDimensions: world?.options.mapDimensions,
         decor: world?.stats.decor,
         town: place ? { key: place.key, x: place.center.x, y: place.center.y, radius: place.radius, archetype: place.archetype, buildings: urban?.buildings?.length ?? 0, scores: placed?.scores, layoutArchetype: (layout as any)?.archetype } : null,
         shore,

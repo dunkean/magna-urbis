@@ -119,7 +119,7 @@ export function roadEndAnchors(world: World): { anchor: RoadEndAnchor; on?: numb
       if (fixedRoadEndpoint(world, road, end)) return { anchor: 'place' as const };
       if (exits.has(pointKey(p))) return { anchor: 'entry' as const };
       if (shared.has(`${road}/${end}`)) return { anchor: 'junction' as const };
-      if (Math.min(p.x, p.y, world.mapSize - p.x, world.mapSize - p.y) <= BORDER) return { anchor: 'border' as const };
+      if (!insideRoadMap(p, world, BORDER + 1e-8)) return { anchor: 'border' as const };
       const on = nearestRoad(roads, boxes, p, ON_ROAD, road);
       return on ? { anchor: 'on-road' as const, on: on.road } : { anchor: 'free' as const };
     }),
@@ -197,10 +197,10 @@ export function checkRoadEndpoint(world: World, road: number, end: 0 | 1, target
   if (fixedRoadEndpoint(world, road, end)) return { ok: false, reason: 'Road connections to places stay fixed.' };
   const entry = roadExitReports(world).some(e => e.class && e.point && sameRoadPoint(e.point, current));
   if (entry) {
-    const point = roadBorderPoint(target, world.mapSize);
+    const point = roadBorderPoint(target, world);
     return Math.hypot(point.x - other.x, point.y - other.y) < 1 ? { ok: false, reason: 'Both ends of a road cannot be at the same place.' } : { ok: true, point, joined: 'entry' };
   }
-  if (!insideRoadMap(target, world.mapSize)) return { ok: false, reason: 'A road end must stay inside the map, unless it becomes a regional entry.' };
+  if (!insideRoadMap(target, world)) return { ok: false, reason: 'A road end must stay inside the map, unless it becomes a regional entry.' };
   let point: Vec2 = { ...target },
     joined: 'junction' | 'road' | undefined;
   let best = snap;

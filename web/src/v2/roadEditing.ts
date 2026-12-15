@@ -62,7 +62,7 @@ export function translatedRoadControls(world: World, road: number, controls: Pol
     const end = i === 0 ? 0 : i === controls.length - 1 ? 1 : undefined;
     if (end !== undefined && (fixedRoadEndpoint(world, road, end) || roadEndpointPeers(world, road, end).length)) return { ...p };
     const q = { x: p.x + dx, y: p.y + dy };
-    return end !== undefined && roadExitReports(world).some(e => e.class && e.point && sameRoadPoint(e.point, p)) ? roadBorderPoint(q, world.mapSize) : clampRoadPoint(q, world.mapSize);
+    return end !== undefined && roadExitReports(world).some(e => e.class && e.point && sameRoadPoint(e.point, p)) ? roadBorderPoint(q, world) : clampRoadPoint(q, world);
   });
 }
 /** Moving a junction reroutes all incident edges atomically, rather than detaching one. */
@@ -109,7 +109,7 @@ export function insertRoadWaypoint(geometry: RoadGeometry, point: Vec2): { contr
 }
 /** Curve edit: a new waypoint at the middle of the span between controls `span` and `span + 1`, pushed `offset` metres
  * sideways (positive to the left of travel). The router then bends the road through it; both ends stay attached. */
-export function bendRoadSpan(geometry: RoadGeometry, span: number, offset: number, mapSize: number): { controls: Polyline; index: number } {
+export function bendRoadSpan(geometry: RoadGeometry, span: number, offset: number, mapSize: number | World): { controls: Polyline; index: number } {
   if (!(span >= 0 && span < geometry.controls.length - 1)) throw new Error('Choose a segment of the selected road.');
   const arcs = roadArcs(geometry.path),
     from = arcs[geometry.controlIndices[span]],

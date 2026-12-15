@@ -74,6 +74,7 @@ export function mountPreferences(state: PageState, actions: PageActions): void {
     getWorld: () => state.world,
     view: () => state.client?.viewer.getView(),
     changed: actions.touchRecipe,
+    onLabels: () => void actions.redrawNames('labels'),
     appearance: () => {
       state.projectRevision++;
       void actions.refreshAppearance();

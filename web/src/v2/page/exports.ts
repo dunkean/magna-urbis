@@ -6,6 +6,7 @@ import { ambienceLook } from '../../render/style/ambience';
 import type { PageActions, PageState } from './contract';
 import { setText, bindTree, translate, registerMessages, numberLocale, insertHTML } from '../i18n';
 import { mapPresentation } from '../mapPresentation';
+import { mapRect } from '../mapDimensions';
 import { ruralSemanticLegend } from '../../render/semanticLayer';
 import { withRuralDetails } from '../../render/ruralDetails';
 import { resolveSettingsAppearance, resolvedDisplayOptions } from '../appearance';
@@ -86,7 +87,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
             world: exportWorld(withRuralDetails(mapPresentation(world, settings), layers.landuse === false ? {} : resolved.cartography.rural)),
             options: {
               width,
-              viewport: area && { viewBox: [rect.x, rect.y, rect.width, rect.height], width: frame.width, height: frame.height },
+              viewport: (area || world.options.mapDimensions) && { viewBox: [rect.x, rect.y, rect.width, rect.height], width: frame.width, height: frame.height },
               style: resolved.palette.mapStyle,
               layers,
               roadLook: resolved.composition.networks.roads.look,
@@ -111,7 +112,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     return Object.fromEntries(Array.from($('#export-dialog').querySelectorAll<HTMLInputElement>('[data-layer]')).map(c => [c.dataset.layer, c.checked]));
   }
 
-  function mapExportFrame(world: World, width: number, rect = { x: 0, y: 0, width: world.mapSize, height: world.mapSize }) {
+  function mapExportFrame(world: World, width: number, rect = mapRect(world)) {
     return orthographicExportFrame(rect, width);
   }
 
@@ -165,14 +166,14 @@ export function createExportsActions(state: PageState, actions: PageActions) {
 
   async function mapExportArea(world: World, width: number, appearance: ReturnType<typeof exportAppearance>, layers: Partial<ExportLayers>, validate?: (rect: ExportRect) => string | undefined): Promise<ExportArea | null> {
     setText($('#export-note'), 'Preparing the map preview…');
-    const bounds = { x: 0, y: 0, width: world.mapSize, height: world.mapSize };
+    const bounds = mapRect(world);
     const { settings, resolved } = appearance;
     const png = await state.client.exportMapPng(world, settings, resolved, mapExportFrame(world, 960), layers);
     return chooseExportArea(png, bounds, width, bindTree, validate);
   }
 
   async function mapExportRect(world: World, width: number, crop: boolean, appearance: ReturnType<typeof exportAppearance>, layers: Partial<ExportLayers>): Promise<ExportRect | null> {
-    return crop ? ((await mapExportArea(world, width, appearance, layers))?.rect ?? null) : { x: 0, y: 0, width: world.mapSize, height: world.mapSize };
+    return crop ? ((await mapExportArea(world, width, appearance, layers))?.rect ?? null) : mapRect(world);
   }
 
   function areaName(name: string, area: ExportRect, crop: boolean): string {
@@ -203,7 +204,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       }
       if (universal && pixelsPerGrid > UVTT_MAX_GRID_PIXELS) return translate('Select a larger area, use a lower resolution, or reduce the distance per cell. MapTool supports up to 350 pixels per cell.');
     };
-    const rect = crop ? (await mapExportArea(world, width, appearance, layers, area => gridProblem(uvttFrame(area, width, metres))))?.rect : { x: 0, y: 0, width: world.mapSize, height: world.mapSize };
+    const rect = crop ? (await mapExportArea(world, width, appearance, layers, area => gridProblem(uvttFrame(area, width, metres))))?.rect : mapRect(world);
     if (!rect) return null;
     const frame = uvttFrame(rect, width, metres);
     const problem = gridProblem(frame);
@@ -259,9 +260,11 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       hi = Math.max(hi, value);
     }
     // The same 16-bit file as the relief editor's: its metre range is embedded, an import gives the same altitudes back.
-    const png = heightmapPng({ version: 1, resolution: grid.w, heights: grid.data as unknown as number[] }, state.world.mapSize);
+    const dimensions = state.world.options.mapDimensions;
+    const png = heightmapPng({ version: 1, resolution: grid.w, heights: grid.data as unknown as number[] }, state.world.mapSize, dimensions);
     actions.log(`16-bit heightmap: black ${lo.toFixed(3)} m, white ${hi.toFixed(3)} m. Use a JSON project to retain FP32.`);
-    const metadata = new Blob([JSON.stringify({ format: 'magna-urbis-heightmap', version: 1, width: grid.w, height: grid.h, mapSize: state.world.mapSize, minHeight: lo, maxHeight: hi, seed: state.world.seed }, null, 2)], { type: 'application/json' });
+    const pixels = new DataView(png.buffer, png.byteOffset, png.byteLength);
+    const metadata = new Blob([JSON.stringify({ format: 'magna-urbis-heightmap', version: 1, width: pixels.getUint32(16), height: pixels.getUint32(20), mapSize: state.world.mapSize, dimensions, minHeight: lo, maxHeight: hi, seed: state.world.seed }, null, 2)], { type: 'application/json' });
     return { blob: new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }), metadata };
   }
 

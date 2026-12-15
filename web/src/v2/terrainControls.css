@@ -98,9 +98,17 @@
   gap: 8px;
 }
 .terrain-width-row {
+  align-items: center;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 63px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 63px;
   gap: 7px;
+}
+.terrain-extent > .square-presets-label {
+  grid-column: 1 / -1;
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
 }
 .terrain-controls .hint {
   margin: 9px 0 0;
@@ -270,7 +278,7 @@
 }
 .terrain-quick .terrain-width-row {
   flex-basis: 100%;
-  grid-template-columns: minmax(0, 1fr) 58px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) 58px;
 }
 .terrain-quick .terrain-extent .checkline {
   margin: 0;

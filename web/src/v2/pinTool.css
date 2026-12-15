@@ -18,10 +18,41 @@
     600 10px/1 system-ui,
     sans-serif;
 }
+.pin-message-layout {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+.pin-message {
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 3px 7px;
+  border: 1px solid #392e20a6;
+  border-radius: 4px;
+  background: #fffaedf5;
+  color: #30261b;
+  line-height: 1.2;
+  text-align: start;
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+}
 .map-area .canvas-wrap.pinning canvas {
   cursor: crosshair;
 }
-#pins-dialog input {
-  width: 14em;
-  max-width: 58%;
+#pins-dialog li + li {
+  margin-block-start: 1em;
+}
+#pins-dialog .pin-form-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.4em;
+  align-items: center;
+}
+#pins-dialog .pin-form-row input {
+  width: 100%;
+  box-sizing: border-box;
+}
+#pins-dialog details {
+  margin-block-start: 0.3em;
 }

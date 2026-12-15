@@ -1,3 +1,4 @@
+import { mapBounds } from './mapDimensions';
 import type { Polyline, Vec2, World } from '../gen/types';
 
 export type EditableRoad = NonNullable<World['roads']>[number];
@@ -10,15 +11,26 @@ export interface RoadGeometry {
 const seededGeometry = new WeakMap<EditableRoad, { size: number; geometry: RoadGeometry }>();
 const copy = (p: Vec2): Vec2 => ({ x: p.x, y: p.y });
 export const sameRoadPoint = (a: Vec2, b: Vec2): boolean => Math.hypot(a.x - b.x, a.y - b.y) < 1e-5;
-export const insideRoadMap = (p: Vec2, size: number): boolean => p.x >= 0 && p.y >= 0 && p.x <= size && p.y <= size;
-export const clampRoadPoint = (p: Vec2, size: number): Vec2 => ({ x: Math.max(0, Math.min(size, p.x)), y: Math.max(0, Math.min(size, p.y)) });
+type RoadArea = number | Pick<World, 'options' | 'mapSize'>;
+function limits(area: RoadArea) {
+  return typeof area === 'number' ? { minX: 0, minY: 0, maxX: area, maxY: area } : mapBounds(area);
+}
+export function insideRoadMap(p: Vec2, area: RoadArea, margin = 0): boolean {
+  const { minX, minY, maxX, maxY } = limits(area);
+  return p.x >= minX + margin && p.y >= minY + margin && p.x <= maxX - margin && p.y <= maxY - margin;
+}
+export function clampRoadPoint(p: Vec2, area: RoadArea): Vec2 {
+  const { minX, minY, maxX, maxY } = limits(area);
+  return { x: Math.max(minX, Math.min(maxX, p.x)), y: Math.max(minY, Math.min(maxY, p.y)) };
+}
 /** Geometric nearest border, including corner projections for outside clicks. */
-export function roadBorderPoint(p: Vec2, size: number): Vec2 {
-  const q = clampRoadPoint(p, size);
-  if (!insideRoadMap(p, size)) return q;
-  const distances = [q.x, size - q.x, q.y, size - q.y],
+export function roadBorderPoint(p: Vec2, area: RoadArea): Vec2 {
+  const q = clampRoadPoint(p, area);
+  if (!insideRoadMap(p, area)) return q;
+  const { minX, minY, maxX, maxY } = limits(area);
+  const distances = [q.x - minX, maxX - q.x, q.y - minY, maxY - q.y],
     side = distances.indexOf(Math.min(...distances));
-  return side === 0 ? { x: 0, y: q.y } : side === 1 ? { x: size, y: q.y } : side === 2 ? { x: q.x, y: 0 } : { x: q.x, y: size };
+  return side === 0 ? { x: minX, y: q.y } : side === 1 ? { x: maxX, y: q.y } : side === 2 ? { x: q.x, y: minY } : { x: q.x, y: maxY };
 }
 export function roadArcs(path: readonly Vec2[]): number[] {
   const arcs = [0];

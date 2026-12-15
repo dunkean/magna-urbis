@@ -378,7 +378,7 @@ function headerOf(settings: V2Settings, base: V2Settings): number[] {
     offset(indexOrThrow(RELIEFS, settings.terrain?.relief ?? settings.options.relief, 'relief'), RELIEFS.indexOf(base.options.relief)),
     Math.floor(coastOffset / CODE_BASE),
     coastOffset % CODE_BASE,
-    nearestSize(settings.extent),
+    settings.options.mapDimensions ? SIZE_TABLE.findIndex(size => size !== 'auto' && size * 1000 >= adaptedExtent(settings)) : nearestSize(settings.extent),
     indexOrThrow(RENDERERS, settings.runtime?.source ?? 'procedural', 'renderer'),
   ];
 }

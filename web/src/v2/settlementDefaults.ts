@@ -4,7 +4,7 @@ import { regionalPopulation } from './regionalPopulation';
 
 /** UI suggestions only: explicit recipes and the generation engines keep their own contract. */
 export function settlementEnvironment(settings: V2Settings): string {
-  return [settings.extent, settings.options.culture, JSON.stringify(cultureEnvironment(settings))].join('|');
+  return [settings.extent, settings.options.culture, JSON.stringify(cultureEnvironment(settings)), JSON.stringify(settings.options.mapDimensions)].join('|');
 }
 /** The automatic list of places: it follows the map size, biome and culture; a density only resizes
  * those places (zero empties the region). */

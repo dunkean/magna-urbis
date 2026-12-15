@@ -9,6 +9,8 @@
 import type { Farmstead, FarmBuilding, RoofKind, Vec2, World } from '../gen/types';
 import { pointInRing } from '../gen/geo/poly';
 import { checkPlacement, footprintsOverlap } from './buildingPlacement';
+import { CASTLE, castlePart } from './standaloneCastle';
+import { inMap } from './mapDimensions';
 import { townUrban } from './edits';
 
 export interface StandaloneBuilding {
@@ -279,7 +281,7 @@ export function checkStandalonePlacement(world: World, others: readonly Standalo
   const rings = placedRings(candidate),
     box = boxOf(rings);
   if (!world.landuse) conflicts.add('no-land-use');
-  if (box.x0 < 0 || box.y0 < 0 || box.x1 > world.mapSize || box.y1 > world.mapSize) conflicts.add('outside');
+  if (!inMap(world, { x: box.x0, y: box.y0 }) || !inMap(world, { x: box.x1, y: box.y1 })) conflicts.add('outside');
   const layers = new Set<NonNullable<World['urban']>>();
   if (world.urban) layers.add(world.urban);
   for (const town of world.settlements ?? []) {
@@ -312,7 +314,7 @@ export function checkStandalonePlacement(world: World, others: readonly Standalo
     }
   }
   const wet = waterAt(world, probe);
-  if (wet !== undefined && wet > 0) conflicts.add('water');
+  if ((wet !== undefined && wet > 0) || rings.some(ring => ring.some(p => (waterAt(world, p) ?? 0) > 0))) conflicts.add('water');
   return { ok: !conflicts.size, conflicts: [...conflicts] };
 }
 
@@ -327,7 +329,7 @@ const signatureTag = (b: StandaloneBuilding): string => {
 export function standaloneFarmstead(b: StandaloneBuilding): Farmstead {
   const rings = placedRings(b),
     roof: RoofKind = b.ruin ? 'none' : (b.roof ?? 'gable');
-  const parts: FarmBuilding[] = rings.map(poly => ({
+  const parts: FarmBuilding[] = rings.map((poly, i) => b.role === CASTLE ? castlePart(poly, i, b.ruin, b.seed) : ({
     poly,
     use: b.role,
     arch: b.ruin ? `${b.role}.ruin` : b.role,

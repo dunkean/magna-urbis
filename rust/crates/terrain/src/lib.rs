@@ -2,6 +2,7 @@
 //! The square raster uses cell centers and has its origin at the upper left.
 mod channels;
 mod coast;
+mod peninsula;
 mod engine;
 mod forest;
 mod forest_bank;
@@ -26,6 +27,7 @@ use std::f64::consts::{PI, TAU};
 
 pub use engine::TerrainGenerator;
 pub use coast::CoastProfile;
+pub use peninsula::Peninsula;
 pub use erosion::{EROSION_TUNING, set_erosion_tuning, TerrainPipeline};
 pub use erosion::cut_coast_field;
 pub use generation_noise::{GenerationNoise, GenerationNoisePlan};

@@ -3,6 +3,7 @@ import type { SettlementSpec } from '../../../rust/bridge/settlements';
 import type { V2Settings } from './contracts';
 import { CULTURES, classOfPop } from '../gen/options';
 import { circle, clipConvex, extentRadius, voronoiRegions } from '../gen/settlements/planner';
+import { mapBounds } from './mapDimensions';
 import { customPlacesOf } from './regionalPopulation';
 import { placementKey, regionKey } from './regionKeys';
 import { generationValidityKeys } from './stageValidity';
@@ -24,8 +25,8 @@ export function addSettlement(settings: V2Settings, world: World | undefined, pl
   while (taken.has(`place-${index}`)) index++;
   const key = `place-${index}`,
     // Validation keeps positions strictly inside the map.
-    size = (world?.mapSize ?? Infinity) - 0.01;
-  custom.push({ key, name: place.name?.trim() ?? '', population, culture: place.culture, siteType: 'auto', sitePrefs: {}, position: { x: Math.max(0, Math.min(size, place.position.x)), y: Math.max(0, Math.min(size, place.position.y)) } });
+    bounds = world ? mapBounds(world) : { minX: 0, minY: 0, maxX: Infinity, maxY: Infinity };
+  custom.push({ key, name: place.name?.trim() ?? '', population, culture: place.culture, siteType: 'auto', sitePrefs: {}, position: { x: Math.max(bounds.minX, Math.min(bounds.maxX - 0.01, place.position.x)), y: Math.max(bounds.minY, Math.min(bounds.maxY - 0.01, place.position.y)) } });
   return key;
 }
 

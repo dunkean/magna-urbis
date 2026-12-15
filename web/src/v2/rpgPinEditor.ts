@@ -5,7 +5,7 @@ import type { Vec2 } from '../gen/types';
 import type { V2Settings } from './contracts';
 import { ANNOTATION_MAX_LENGTH, RPG_PIN_KINDS, type RpgPin, type RpgPinKind } from '../render/mapLabels';
 import { onLanguageChange, registerMessages, translate } from './i18n';
-import { labelField, mountLabelZoom } from './labelStyleEditor';
+import { labelField, mountLabelZoom, mountLabelTypography } from './labelStyleEditor';
 import { pinPosition } from './mapLabels';
 
 const copy = (en: string, fr: string): string => {
@@ -100,7 +100,9 @@ export function mountRpgPinEditor(host: HTMLElement, api: {
     attach.disabled = !selected;
     attachField.title = selected?.text ?? '';
   }
+  const disposers: (() => void)[] = [];
   function rows(): void {
+    for (const dispose of disposers.splice(0)) dispose();
     list.replaceChildren(
       ...(api.getSettings().naming?.rpgPins ?? []).map(pin => {
         const li = document.createElement('li'),
@@ -163,6 +165,15 @@ export function mountRpgPinEditor(host: HTMLElement, api: {
           link.textContent = translate(T.linked).replace('{name}', owner()?.text || pin.place.id);
           details.append(link);
         }
+        const typography = mountLabelTypography(details, updated => {
+          const current = livePin(pin.id);
+          if (!current) return;
+          if (updated) current.typography = updated;
+          else delete current.typography;
+          changed();
+        });
+        typography.sync(pin.typography, pin.text, api.getSettings().naming?.labelTypography?.pins);
+        disposers.push(typography.dispose);
         const zoom = mountLabelZoom(details, range => {
           const current = livePin(pin.id);
           if (!current) return;

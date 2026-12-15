@@ -103,6 +103,7 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   // A cropped map keeps the extra room a looser form needs (a street village's ribbon, a spread town).
   const room = crop >= 1 ? 1 : Math.min(1, crop * (form?.room ?? 1)) / crop;
   const extent = (settings.extent = crop === 1 ? full : Math.max(1000, Math.round((full * crop * room) / 100) * 100));
+  delete settings.options.mapDimensions;
   // The shore is laid for the map actually generated. A measured shore beyond it leaves a town that is not a port inland.
   const offMap = !!hints.shore && !hints.port && fmgShoreOffMap(hints.shore, extent);
   if (offMap) o.coast = 'none';

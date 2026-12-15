@@ -6,6 +6,7 @@ import { DEFAULT_TEXT, textPlacement, type TextSettings } from './textLayer';
 import type { World } from '../gen/types';
 import type { Palette } from './styles';
 import { buildMapLabels, placeMapLabels, estimateWidth, Measure, PlacedMapLabel, shapedText, type MapLabelWorld } from './mapLabels';
+import { settlementIcon } from './settlementIcon';
 import { FONT_STACKS } from './labelStyles';
 import { f1 } from './util';
 
@@ -60,6 +61,7 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
     }
     const tspans = runs.map(r => `<tspan${r.size !== pl.size ? ` font-size="${f1(r.size * k)}"` : ''} xml:space="preserve">${esc(r.s)}</tspan>`).join('');
     const annotation = [pl.label.description, pl.label.activity].filter(Boolean).join('\n');
+    if (pl.opacity !== undefined) body += `<g opacity="${pl.opacity}">`;
     if (annotation) body += `<g><desc>${esc(annotation)}</desc>`;
     const dy = f1(pl.size * 0.34 * k);
     if (pl.path && pl.path.length >= 2) {
@@ -78,6 +80,11 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
         R = r * k;
       const c = st.color;
       switch (st.symbol) {
+        case 'city':
+        case 'village':
+        case 'hamlet':
+          for (const ring of settlementIcon(st.symbol, X, Y, R)) body += `<path d="M${ring.map(f1).join(' ')}Z" fill="${c}"/>`;
+          break;
         case 'cross':
           body += `<path d="M${f1(X)} ${f1(Y - R * 1.25)}V${f1(Y + R * 1.25)}M${f1(X - R * 0.85)} ${f1(Y - R * 0.3)}H${f1(X + R * 0.85)}" stroke="${c}" stroke-width="${f1(1.6 * k)}" fill="none"/>`;
           break;
@@ -95,6 +102,7 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
       }
     }
     if (annotation) body += '</g>';
+    if (pl.opacity !== undefined) body += '</g>';
   });
   return `<g class="layer-labels" font-family="${esc(family)}"><defs>${defs}</defs>${body}</g>`;
 }

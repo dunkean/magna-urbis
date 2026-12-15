@@ -59,6 +59,13 @@ function validateOptions(o: unknown, partial = false): asserts o is Options {
   checkEnum(o.castles, ['auto', '0', '1', '2', '3'], 'châteaux');
   checkEnum(o.lakes, ['auto', 'none', 'some'], 'lacs');
   if (o.mapSize !== undefined) finite(o.mapSize, 'taille', TERRAIN_EXTENT_MIN, TERRAIN_EXTENT_MAX);
+  if (o.mapDimensions !== undefined) {
+    if (!isRecord(o.mapDimensions)) throw new Error('Dimensions de carte invalides.');
+    for (const axis of ['width', 'height']) {
+      finite(o.mapDimensions[axis], axis, TERRAIN_EXTENT_MIN, TERRAIN_EXTENT_MAX);
+      if (!Number.isInteger(o.mapDimensions[axis])) throw new Error('Les dimensions sont en mètres entiers.');
+    }
+  }
   if (o.sprawl !== undefined) finite(o.sprawl, 'étalement', 0.5, 2);
   if (o.seaLevel !== undefined) finite(o.seaLevel, 'niveau marin', -10, 10);
   if (o.heightScale !== undefined) finite(o.heightScale, 'amplitude heightmap', 0, 20000);
@@ -84,6 +91,8 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
   if (!isRecord(value)) throw new Error('Projet V2 invalide.');
   validateOptions(value.options);
   if (value.extent !== 'auto') finite(value.extent, 'étendue', TERRAIN_EXTENT_MIN, TERRAIN_EXTENT_MAX);
+  const d = value.options.mapDimensions;
+  if (d && Math.max(d.width, d.height) !== value.extent) throw new Error('Étendue et dimensions de carte incohérentes.');
   if (value.terrain !== undefined) validateTerrainSettings(value.terrain);
   if (value.region !== undefined) validateRegionSettings(value.region);
   if (value.decor !== undefined && (!isRecord(value.decor) || typeof value.decor.id !== 'string' || !/^[\w.-]{1,160}$/.test(value.decor.id) || !(value.decor.bytes instanceof Uint8Array) || value.decor.bytes.length < 12)) throw new Error('Invalid saved decor.');
@@ -113,6 +122,14 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
   } else sourceDefinition(effectiveTerrainSettings(physicalSettings, physicalWidth));
   if (value.appearance !== undefined) validateAppearance(value.appearance);
   if (value.scene !== undefined) validateSceneClock(value.scene);
+  if (value.pins !== undefined) {
+    if (!Array.isArray(value.pins)) throw new Error('Épingles invalides.');
+    for (const pin of value.pins) {
+      if (!isRecord(pin) || typeof pin.x !== 'number' || !Number.isFinite(pin.x) || typeof pin.y !== 'number' || !Number.isFinite(pin.y)
+        || (pin.text !== undefined && typeof pin.text !== 'string') || (pin.showText !== undefined && typeof pin.showText !== 'boolean')
+        || (pin.typography !== undefined && !isLabelTypography(pin.typography))) throw new Error('Épingle invalide.');
+    }
+  }
   if (value.naming !== undefined) {
     if (!isRecord(value.naming)) throw new Error('Nommage invalide.');
     checkEnum(value.naming.toponymCulture, CULTURES, 'culture des toponymes');
@@ -257,6 +274,8 @@ export function validateWorld(world: unknown): asserts world is World {
   if (!isRecord(world) || !isRecord(world.terrain) || !isRecord(world.stats)) throw new Error('Carte du projet invalide.');
   validateOptions(world.options);
   finite(world.mapSize, 'taille de carte', TERRAIN_EXTENT_MIN, TERRAIN_EXTENT_MAX);
+  const d = world.options.mapDimensions;
+  if (d && Math.max(d.width, d.height) !== world.mapSize) throw new Error('Dimensions de carte incohérentes.');
   if (typeof world.seed !== 'string') throw new Error('Graine de carte invalide.');
   const terrain = world.terrain;
   const grid = terrain.height;

@@ -278,6 +278,49 @@ fn scale(s: &Shape, center: Point, factor: f64) -> Shape {
     }
 }
 
+/// The approaches to a rectangular town. The middle of each front carries
+/// the continuation of an axis. A regional road coming in elsewhere also
+/// attracts a quarter, especially on the more accessible sides of the town.
+/// The corners stay bare, so the grid's last enclosed phase keeps its corners.
+fn along_approaches(core: &Shape, extra: f64, roads: &[Street], surface: Surface<'_>, mut rng: Rng) -> Shape {
+    let mut front = vec![];
+    let mut area = 0.0;
+    for (&a, &b) in core.outer.iter().zip(core.outer.iter().cycle().skip(1)) {
+        let length = a.distance(b);
+        let normal = Point { x: (b.y - a.y) / length, y: (a.x - b.x) / length };
+        let width = (0.36 * extra.sqrt()).clamp(0.08 * length, 0.36 * length);
+        let steps = (length / 24.0).ceil().clamp(24.0, 64.0) as usize;
+        // Each side and each bank of a road have their own growth history.
+        let activity = rng.range(0.35, 1.15);
+        let lean = rng.range(-0.25, 0.25);
+        let phase = rng.range(0.0, TAU);
+        for i in 0..steps {
+            let t = i as f64 / steps as f64;
+            let p = Point { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+            let q = Point { x: p.x + normal.x * width * 0.6, y: p.y + normal.y * width * 0.6 };
+            let (dx, dy) = slope(surface, q);
+            let ease = if surface.wet(q) { 0.15 } else { 1.0 / (1.0 + 5.0 * dx.hypot(dy)) };
+            let taper = |d: f64| (1.0 - (d / width).powi(2)).max(0.0).powi(2);
+            let axial = activity * taper((t - 0.5) * length - lean * width);
+            let approach = roads.iter().flat_map(|s| s.path.windows(2))
+                .map(|w| taper(g::distance(q, w[0], w[1]).0)).fold(0.0, f64::max);
+            let corner = (t.min(1.0 - t) * length / width).min(1.0);
+            let variation = 1.0 + 0.18 * (phase + t * 7.0 * PI).sin() + 0.09 * (phase - t * 13.0 * PI).cos();
+            let weight = (axial + 1.3 * approach) * ease * corner * variation;
+            area += weight * length / steps as f64;
+            front.push((p, normal, weight));
+        }
+    }
+    // On each straight front all offsets are parallel and both ends are
+    // fixed. Their trapezoids give the exact area before clipping to water.
+    let depth = extra / area.max(1e-9);
+    let outer = front.into_iter().map(|(p, n, w)| Point {
+        x: p.x + n.x * w * depth,
+        y: p.y + n.y * w * depth,
+    }).collect();
+    Shape { outer, holes: vec![] }
+}
+
 /// Independent nucleus budgets are calibrated on the vector union. This avoids
 /// counting the overlap between nuclei twice while allowing disconnected land.
 #[allow(clippy::too_many_arguments)]
@@ -288,6 +331,7 @@ pub(super) fn planned(
     centers: &[UrbanCenter],
     angle: f64,
     secondary: Option<f64>,
+    approaches: Option<&[Street]>,
     fractions: &[f64],
     surface: Surface<'_>,
     rng: &Rng,
@@ -347,7 +391,7 @@ pub(super) fn planned(
         }
     }
     let factor = (lo + hi) * 0.5;
-    let reserve = build(factor * 1.2);
+    let mut reserve = build(factor * 1.2);
     let mut cumulative: Vec<Shape> = vec![];
     let mut phases = vec![];
     for (epoch, &fraction) in fractions.iter().enumerate() {
@@ -359,9 +403,19 @@ pub(super) fn planned(
                 if family == "composite" && c.id > 0 && epoch == 0 && epochs > 1 {
                     return None;
                 }
-                Some(scale(s, c.point, factor * fraction.sqrt()))
+                let full = scale(s, c.point, factor * fraction.sqrt());
+                if epoch > 0 && epoch + 1 == epochs && let Some(roads) = approaches {
+                    let core = scale(s, c.point, factor * fractions[epoch - 1].sqrt());
+                    let extra = (g::area(&full) - g::area(&core)).max(0.0);
+                    return Some(along_approaches(&core, extra, roads, surface, rng.fork(&format!("approaches:{}", c.id))));
+                }
+                Some(full)
             })
             .collect::<Vec<_>>();
+        if approaches.is_some() && epoch + 1 == epochs {
+            reserve.extend(outlines.iter().cloned());
+            reserve = union(&reserve);
+        }
         let grown = union(&[cumulative.clone(), dry(surface, &union(&outlines))].concat());
         phases.push(subtract(&grown, &cumulative));
         cumulative = grown;

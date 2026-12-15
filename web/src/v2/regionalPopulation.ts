@@ -212,10 +212,11 @@ export function regionalPopulation(settings: V2Settings): RegionalPopulationPlan
     env = cultureEnvironment(settings),
     profile = populationProfile(settings.options.culture);
   const width = typeof settings.extent === 'number' ? settings.extent : (settings.options.mapSize ?? 40000);
-  const areaKm2 = (width * width) / 1e6;
+  const dimensions = settings.options.mapDimensions;
+  const areaKm2 = (dimensions ? dimensions.width * dimensions.height : width * width) / 1e6;
   const environmentFactor = Math.pow((CLIMATE_SETTLEMENT_FACTORS[env.climate] ?? 0.65) * (RELIEF_SETTLEMENT_FACTORS[env.relief] ?? 0.65), profile.resilience) * (env.coast ? 0.82 : 1) * (env.underdark ? 0.3 : 1);
   const realisticPopulation = Math.min(100000000, Math.max(0, Math.round(areaKm2 * profile.density * environmentFactor)));
-  const floor = settlementFloor(width / 1000),
+  const floor = settlementFloor(Math.sqrt(areaKm2)),
     floored = areaKm2 > 0 && realisticPopulation < floor.population,
     estimate = floored ? floor.population : realisticPopulation;
   const manual = settings.region?.placement;

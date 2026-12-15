@@ -1,10 +1,12 @@
-/** Map pins (`settings.pins`): a "Drop pin" toggle in the view strip, numbered markers on the map (SVG overlay, as
- * the measure tool) and `centerOn` for the pin list. Coordinates are integer world metres; they travel in the short
- * code, the optional texts only in the project. */
+/** Numbered map pins and optional messages, projected at their ground positions in both views. */
+import type { World } from '../gen/types';
+import type { LabelTypography } from '../render/labelStyles';
 import type { View } from '../render/view';
 import type { ScreenProjection } from '../render/world/camera';
 import type { V2Settings } from './contracts';
 import { insertHTML, registerMessages, setText, translate } from './i18n';
+import { labelField, mountLabelTypography, styleTypographySample } from './labelStyleEditor';
+import { inMap, mapBounds } from './mapDimensions';
 import './pinTool.css';
 
 registerMessages({
@@ -13,6 +15,8 @@ registerMessages({
   'Pin text': { en: 'Pin text', fr: 'Texte de l’épingle' },
   'Remove pin': { en: 'Remove pin', fr: 'Supprimer l’épingle' },
   'Show on the map': { en: 'Show on the map', fr: 'Afficher sur la carte' },
+  'Show text on the map': { en: 'Show text on the map', fr: 'Afficher le texte sur la carte' },
+  'Pin typography': { en: 'Pin typography', fr: 'Typographie de l’épingle' },
   'Click on the map to drop a pin. Pins are shared with the map code.': { en: 'Click on the map to drop a pin. Pins are shared with the map code.', fr: 'Cliquez sur la carte pour poser une épingle. Les épingles sont partagées avec le code de la carte.' },
 });
 
@@ -25,7 +29,7 @@ export interface PinToolApi {
   /** Where the ground is on screen, in the top view or tilted. */
   projection(): ScreenProjection;
   groundAt(sx: number, sy: number): { x: number; y: number } | undefined;
-  getMapSize(): number | undefined;
+  getWorld(): Pick<World, 'mapSize' | 'options'> | undefined;
   getSettings(): V2Settings;
   /** The pins changed (recipe edit). */
   changed(): void;
@@ -69,13 +73,22 @@ export function mountPinTool(api: PinToolApi): void {
     press: { id: number; x: number; y: number } | undefined;
   const pins = () => api.getSettings().pins ?? [];
   const at: [number, number] = [0, 0];
-  function renderPins(): void {
+  const editors: ReturnType<typeof mountLabelTypography>[] = [];
+  let editedList: V2Settings['pins'];
+  function clearEditors(): void {
+    for (const editor of editors) editor.dispose();
+    editors.length = 0;
+    editedList = undefined;
     pinList.replaceChildren();
-    pins().forEach((pin, index) => {
+  }
+  pinDialog.addEventListener('close', clearEditors);
+  function renderPins(): void {
+    clearEditors();
+    editedList = api.getSettings().pins;
+    editedList?.forEach((pin, index) => {
       const item = document.createElement('li');
-      const locate = document.createElement('button');
-      const label = document.createElement('input');
-      const remove = document.createElement('button');
+      const row = document.createElement('div'), locate = document.createElement('button'), label = document.createElement('input'), remove = document.createElement('button');
+      row.className = 'pin-form-row';
       locate.type = remove.type = 'button';
       locate.className = 'quiet';
       locate.textContent = `#${index + 1} x=${Math.round(pin.x)} y=${Math.round(pin.y)}`;
@@ -95,6 +108,27 @@ export function mountPinTool(api: PinToolApi): void {
         api.changed();
         schedule();
       };
+      const shown = document.createElement('input');
+      shown.type = 'checkbox';
+      shown.checked = pin.showText === true;
+      shown.onchange = () => {
+        if (shown.checked) pin.showText = true;
+        else delete pin.showText;
+        api.changed();
+        schedule();
+      };
+      const details = document.createElement('details'), summary = document.createElement('summary');
+      setText(summary, 'Pin typography');
+      details.append(summary);
+      const typography = mountLabelTypography(details, updated => {
+        if (updated) pin.typography = updated;
+        else delete pin.typography;
+        api.changed();
+        schedule();
+      });
+      editors.push(typography);
+      typography.sync(pin.typography, label.value);
+      label.oninput = () => typography.sync(pin.typography, label.value);
       remove.textContent = '×';
       remove.setAttribute('aria-label', translate('Remove pin'));
       remove.onclick = () => {
@@ -104,10 +138,11 @@ export function mountPinTool(api: PinToolApi): void {
           pinDialog.close();
         }
         api.changed();
-        renderPins();
+        if (pinDialog.open) renderPins();
         schedule();
       };
-      item.append(locate, ' ', label, remove);
+      row.append(locate, label, remove);
+      item.append(row, labelField('Show text on the map', shown), details);
       pinList.append(item);
     });
   }
@@ -115,36 +150,66 @@ export function mountPinTool(api: PinToolApi): void {
     renderPins();
     pinDialog.showModal();
   };
+  const previousTypography = new WeakMap<HTMLDivElement, LabelTypography | undefined>();
+  function styleMessage(message: HTMLDivElement, style?: LabelTypography): void {
+    if (previousTypography.has(message) && previousTypography.get(message) === style) return;
+    previousTypography.set(message, style);
+    styleTypographySample(message, style);
+  }
   function draw(): void {
     frame = 0;
     const projection = api.projection(),
-      list = pins();
+      list = pins(),
+      width = map.clientWidth,
+      height = map.clientHeight;
     while (svg.childElementCount > list.length) svg.lastElementChild!.remove();
     while (svg.childElementCount < list.length) {
       const group = document.createElementNS(ns, 'g'),
         marker = document.createElementNS(ns, 'path'),
-        label = document.createElementNS(ns, 'text');
+        label = document.createElementNS(ns, 'text'),
+        box = document.createElementNS(ns, 'foreignObject'),
+        layout = document.createElement('div'),
+        message = document.createElement('div');
       group.classList.add('pin-marker');
       marker.setAttribute('d', 'M0 0c-5-7-9-11-9-16a9 9 0 0 1 18 0c0 5-4 9-9 16z');
       label.setAttribute('y', '-13');
       label.setAttribute('text-anchor', 'middle');
-      group.append(marker, label);
+      box.classList.add('pin-message-box');
+      layout.className = 'pin-message-layout';
+      message.className = 'pin-message';
+      layout.append(message);
+      box.append(layout);
+      group.append(marker, label, box, document.createElementNS(ns, 'title'));
       svg.append(group);
     }
     list.forEach((pin, i) => {
       const group = svg.children[i] as SVGGElement;
-      // A pin behind a tilted camera has no place on screen.
-      group.style.display = projection.project(pin.x, pin.y, at) ? '' : 'none';
+      const visible = projection.project(pin.x, pin.y, at) && at[0] >= 0 && at[0] <= width && at[1] >= 0 && at[1] <= height;
+      group.style.display = visible ? '' : 'none';
+      if (!visible) return;
       group.setAttribute('transform', `translate(${at[0].toFixed(1)} ${at[1].toFixed(1)})`);
-      group.children[1].textContent = String(i + 1);
+      const number = group.children[1], box = group.children[2] as SVGForeignObjectElement, tip = group.children[3];
+      if (number.textContent !== String(i + 1)) number.textContent = String(i + 1);
       const title = pin.text ? `#${i + 1} ${pin.text}` : `#${i + 1}`;
-      if (group.dataset.title !== title) {
-        group.dataset.title = title;
-        group.querySelector('title')?.remove();
-        const tip = document.createElementNS(ns, 'title');
-        tip.textContent = title;
-        group.append(tip);
-      }
+      if (tip.textContent !== title) tip.textContent = title;
+      const text = pin.showText ? pin.text?.trim() : undefined;
+      box.style.display = text ? '' : 'none';
+      if (!text) return;
+      const layout = box.firstElementChild as HTMLDivElement,
+        message = layout.firstElementChild as HTMLDivElement,
+        left = at[0] > width / 2,
+        above = at[1] > height / 2,
+        boxWidth = Math.max(0, Math.min(350, (left ? at[0] : width - at[0]) - 20));
+      // Flex anchors the message at the near end of the available space without measuring the text.
+      const boxTop = above ? 4 : Math.max(at[1] - 25, 4), boxBottom = above ? at[1] - 8 : height - 4;
+      box.setAttribute('x', String(left ? -boxWidth - 14 : 14));
+      box.setAttribute('y', String(boxTop - at[1]));
+      box.setAttribute('width', String(boxWidth));
+      box.setAttribute('height', String(Math.max(0, boxBottom - boxTop)));
+      layout.style.alignItems = left ? 'flex-end' : 'flex-start';
+      layout.style.justifyContent = above ? 'flex-end' : 'flex-start';
+      if (message.textContent !== text) message.textContent = text;
+      styleMessage(message, pin.typography);
     });
   }
   const schedule = () => {
@@ -179,18 +244,20 @@ export function mountPinTool(api: PinToolApi): void {
     if (moved) return; // A drag pans the map.
     const r = map.getBoundingClientRect(),
       point = api.groundAt(e.clientX - r.left, e.clientY - r.top),
-      size = api.getMapSize();
-    if (!point || size === undefined) return;
-    const { x, y } = point;
-    if (x < 0 || y < 0 || x >= size || y >= size) return;
+      world = api.getWorld();
+    if (!point || !world || !inMap(world, point)) return;
+    const { minX, minY, maxX, maxY } = mapBounds(world),
+      x = Math.max(Math.ceil(minX), Math.min(Math.floor(maxX), Math.round(point.x))),
+      y = Math.max(Math.ceil(minY), Math.min(Math.floor(maxY), Math.round(point.y)));
     const settings = api.getSettings();
-    (settings.pins ??= []).push({ x: Math.round(x), y: Math.round(y) });
+    (settings.pins ??= []).push({ x, y });
     api.changed();
     schedule();
   });
   canvas.addEventListener('pointercancel', () => (press = undefined));
   const syncPins = () => {
     openPins.hidden = pins().length === 0;
+    if (pinDialog.open && editedList !== api.getSettings().pins) renderPins();
     schedule();
   };
   window.addEventListener('v2-recipe-change', syncPins);

@@ -1,4 +1,5 @@
 /** Shared screen-space typography and the single source-to-group table. */
+import { paintSettlementIcon } from './settlementIcon';
 import { mapDrawing } from './style';
 import type { NameKind } from '../gen/names/types';
 import type { MapLabel, PlacedMapLabel } from './mapLabels';
@@ -260,7 +261,7 @@ export function drawMapLabels(ctx: CanvasRenderingContext2D, placed: PlacedMapLa
     const halo = Math.max(2.4, pl.size * (st.haloWidth ?? 0.26));
     const curved = pl.glyphs.some(g => g.a !== 0);
     for (const pass of [0, 1] as const) {
-      ctx.globalAlpha = pass === 0 ? (st.haloOpacity ?? pal.lab.haloOp) : 1;
+      ctx.globalAlpha = (pl.opacity ?? 1) * (pass === 0 ? (st.haloOpacity ?? pal.lab.haloOp) : 1);
       ctx.strokeStyle = st.halo ?? pal.lab.halo;
       ctx.fillStyle = st.color;
       ctx.lineWidth = halo;
@@ -283,7 +284,7 @@ export function drawMapLabels(ctx: CanvasRenderingContext2D, placed: PlacedMapLa
         else ctx.fillText(g.ch, g.x, g.y);
       }
     }
-    ctx.globalAlpha = 1;
+    ctx.globalAlpha = pl.opacity ?? 1;
     if (pl.symbol) {
       const { x, y, r } = pl.symbol;
       ctx.lineWidth = 1.1;
@@ -291,6 +292,11 @@ export function drawMapLabels(ctx: CanvasRenderingContext2D, placed: PlacedMapLa
       ctx.fillStyle = st.color;
       ctx.beginPath();
       switch (st.symbol) {
+        case 'city':
+        case 'village':
+        case 'hamlet':
+          paintSettlementIcon(ctx, st.symbol, x, y, r);
+          break;
         case 'cross':
           ctx.moveTo(x, y - r * 1.25);
           ctx.lineTo(x, y + r * 1.25);
@@ -320,6 +326,7 @@ export function drawMapLabels(ctx: CanvasRenderingContext2D, placed: PlacedMapLa
       }
     }
   }
+  ctx.globalAlpha = 1;
   ctx.direction = 'inherit';
   ctx.textAlign = 'start';
   ctx.textBaseline = 'alphabetic';

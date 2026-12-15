@@ -13,7 +13,7 @@ import { LAND_CLASSES, ROW_LEVEL_SHIFT, plantsOrchardTrees, rowSpacingLevel } fr
 import { calendarSeason, seasonWeights, type SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
 import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, FOREST_GIANT_PAINTED, FOREST_HEDGE_WIDEN, FOREST_LANDMARK, FOREST_LANDMARK_MAX, FOREST_LONE_WIDEN, forestBiomeRow, forestGiant, forestSocial, type ForestBiome, type ForestSocial } from '../../../rust/bridge/terrainForestStature';
-import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardClears, orchardKeeps, orchardTree, rowAxisOfByte, type OrchardTree } from './orchardRows';
+import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from './orchardRows';
 import { FOREST_CROWN_PIGMENTS, FOREST_FIELD, FOREST_TAU_TABLE, forestHash, type ForestField, type ForestOccupation } from '../../../rust/bridge/terrainForest';
 
 /** Render distance of the near trees (m), adjustable: full trees within `near` (2/3 of it), none beyond `far`. */
@@ -710,13 +710,9 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           if (d2 > TREE_FAR * TREE_FAR || dx * view.forwardX + dy * view.forwardY < -48) continue;
           if (d2 > full2 && u8(forestHash(i, j, 879, seed), 0) >= full2 / d2) continue;
         }
-        if (!inside(patch.poly, x, y) || patch.holes?.some(hole => inside(hole, x, y)) || occAt(x, y)?.cls !== 4) continue;
-        const di = clamp(Math.floor(((x - detail!.x) / detail!.width) * detail!.n), 0, detail!.n - 1),
-          dj = clamp(Math.floor(((y - detail!.y) / detail!.width) * detail!.n), 0, detail!.n - 1);
-        const d = (dj * detail!.n + di) * 4;
-        // The texel must hold this parcel's frame (a neighbour holding has its own), and the crown clear its limit.
-        const [ta, tb] = rowAxisOfByte(detail!.rgba[d + 1]);
-        if (ta * ca + tb * sa <= 0.9999 || !orchardClears(detail!.rgba[d + 3] / 255, radius)) continue;
+        if (!inside(patch.poly, x, y) || patch.holes?.some(hole => inside(hole, x, y))) continue;
+        const place = occAt(x, y);
+        if (place?.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail!, x, y, ca, sa, radius)) continue;
         if (clearingRoom && !clearingRoom.keeps(x, y, radius)) continue;
         if (heightGate(fieldAt(x, y)?.height ?? 0) <= 0.5 || inputs.water(x, y) >= 0.05) continue;
         const z = inputs.height(x, y);
@@ -943,12 +939,18 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
               if (wildShare > 0.5) open = -1e3;
             }
             allow = (cls === 6 ? 0.12 : cls === 3 ? 0.05 : cls === 2 ? 0.02 : cls === 7 ? 0.03 : 0) * heightGate(height);
-            hedge = (cls >= 1 && cls <= 3 ? 0.6 : 0) * sstep(3, 8, height) * (1 - dry);
+            if (cls >= 1 && cls <= 3 && height > 3 && dry < 1) {
+              const edge = field ? (v2 ? FOREST_FIELD.v2Hedge : FOREST_FIELD.hedge) : v2 ? FOREST_FIELD.verge : 5;
+              if (open < edge) {
+                const patch = v2 ? perlin(cx / 45, cy / 45, 0, 0, (seed + 1229) >>> 0) : 0;
+                hedge = (v2 ? mix(0.16, 0.94, sstep(-0.2, 0.2, patch)) : 0.6) * sstep(3, 8, height) * (1 - dry);
+              }
+            }
             if (field || cls === 7 || cls === 8 || cls === 9 || cls === 11) openGallery = 0;
             occupied = cls === 4 || cls === 8 || cls === 9 || cls === 11 || cls === 12 || (v2 && (tilledPlot || o.room <= 0));
           }
           if (v2 && occupied) continue;
-          if (forced > 0) cover = Math.max(cover, 0.25 * heightGate(height));
+          if (forced > 0) cover = Math.max(cover, (v2 ? 0.38 : 0.25) * heightGate(height));
           // forestCrown's altitude treeline (uClimateArt[5].w): above it the 2D crowns leave the stand, galleries excepted.
           // The ground height read here is the root's, kept for the test below.
           let ground: number | undefined,
@@ -1000,7 +1002,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           const lone = beyond > 0 && (!v2 || o?.cls !== 6);
           if (lone) {
             const stray = field ? 0 : 0.18 * (1 - sstep(0, 4 * radius, open)) * Math.min(cover * 3, 1);
-            alive = !tilledPlot && u8(Math.imul(h2, 0x27d4eb2d) >>> 0, 24) < Math.max(allow + (open < (field ? FOREST_FIELD.hedge : 5) ? hedge : 0) + stray, openGallery * gal);
+            alive = !tilledPlot && u8(Math.imul(h2, 0x27d4eb2d) >>> 0, 24) < Math.max(allow + hedge + stray, openGallery * gal);
             edge = 1;
             if (!v2 && field && !alive) alive = fieldTree(i, j, level, s, centreLevel, cover, height, crownSeed);
           } else {
@@ -1027,7 +1029,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           // wood edges within 2.5 radii and bank galleries; giants grow in old-growth cores, landmark trees in meadows.
           const margin = Math.max(edge, open > -1e3 ? 1 - sstep(0, 2.5 * radius, -open) : 0, riparian ? 0.6 : 0),
             closure = sstep(0.55, 0.9, dens) * sstep(8, 18, height) * (1 - margin),
-            hedgeRow = town || open < (field ? FOREST_FIELD.hedge : 5);
+            hedgeRow = town || open < (field ? (v2 ? FOREST_FIELD.v2Hedge : FOREST_FIELD.hedge) : v2 ? FOREST_FIELD.verge : 5);
           forestSocial(social, biomeRow, u8(h2, 16), u8(Math.imul(h2, 0x85ebca6b) >>> 0, 24), u8(h, 24), margin, closure, krumm, kind[1], lone);
           const giantGate = (1 - krumm) * sstep(4, 10, height);
           const giant = lone ? !field && !hedgeRow && u8(h2, 24) < Math.min(FOREST_LANDMARK * biome.giant, FOREST_LANDMARK_MAX) * giantGate : forestGiant(cx, cy, u8(h2, 24), biome.giant * giantGate, crownSeed, forestHash);

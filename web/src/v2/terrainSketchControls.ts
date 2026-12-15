@@ -8,6 +8,7 @@ import { acceptHeightmap } from './heightmapModel';
 import { HEIGHTMAP_FILE_TYPES, readHeightmap, heightmapPng } from '../ui/terrainHeightmap';
 import { nativeTerrainOf, nativeTerrainLayer } from './nativeProducts';
 import { adaptedExtent } from './settings';
+import { mapDimensions } from './mapDimensions';
 import { onLanguageChange, registerMessages, setHTML, setText } from './i18n';
 import { paintHeight, transformHeight, grayscaleHeight, terrainPaintDetail, type HeightBrush, type PaintBrush } from './reliefPaint';
 import { coastTraceExtensions, coastTraceLineDistance, lineFromStroke, rasterizeCoastTrace, type CoastTrace } from './coastTrace';
@@ -290,7 +291,15 @@ export function mountTerrainSketchControls(root: HTMLElement, b: Bindings): { sy
     setText($('[data-reset-help]'), kind === 'symbolic' ? 'Clear the map returns all cells to plains.' : 'Reset clears the modification layer and restores the generated terrain underneath. Save or generate to remove all saved edits.');
   }
   function view(): void {
-    size = Math.max(1, Math.min(viewport.clientWidth, viewport.clientHeight) - 24);
+    const { width, height } = mapDimensions(sourceWidth, b.getSettings().options);
+    const sx = width / sourceWidth, sy = height / sourceWidth;
+    size = Math.max(1, Math.min((viewport.clientWidth - 24) / sx, (viewport.clientHeight - 24) / sy));
+    // The paint grids keep their isotropic sample coordinates. Coast traces
+    // use normalized map coordinates with endpoints on the visible edges.
+    surface.style.clipPath = sx === sy ? '' : `inset(${(1 - sy) * 50}% ${(1 - sx) * 50}%)`;
+    Object.assign(overlay.style, kind === 'coast'
+      ? { width: `${sx * 100}%`, height: `${sy * 100}%`, left: `${(1 - sx) * 50}%`, top: `${(1 - sy) * 50}%` }
+      : { width: '', height: '', left: '', top: '' });
     Object.assign(surface.style, { width: `${size}px`, height: `${size}px`, left: `${(viewport.clientWidth - size) / 2 + ox}px`, top: `${(viewport.clientHeight - size) / 2 + oy}px`, transform: `scale(${zoom})` });
     $('[data-zoom]').textContent = `${Math.round(zoom * 100)}%`;
   }
@@ -545,7 +554,7 @@ export function mountTerrainSketchControls(root: HTMLElement, b: Bindings): { sy
     'export-zones': () => download(new Blob([JSON.stringify({ version: 1, resolution: 128, weights: Array.from(weights) })], { type: 'application/json' }), 'terrain-zones.json'),
     'export-png': () => {
       const s: TerrainSketch = { version: 1, resolution: n, heights: Array.from(heights), processing: 'surface' };
-      download(new Blob([new Uint8Array(heightmapPng(s, sourceWidth)).buffer], { type: 'image/png' }), 'terrain-heightmap.png');
+      download(new Blob([new Uint8Array(heightmapPng(s, sourceWidth, b.getSettings().options.mapDimensions)).buffer], { type: 'image/png' }), 'terrain-heightmap.png');
     },
   };
   root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach(button => {

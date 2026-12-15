@@ -36,6 +36,18 @@ fn cultivation_scale(pop: f64) -> f64 {
 pub(crate) fn farmland_share(plan: &Value) -> f64 {
     plan["farmlandShare"].as_f64().filter(|v| v.is_finite()).map_or(1.0, |v| v.clamp(0.05, 1.0))
 }
+
+/// Leave the narrowest scraps open for access, and use the larger uncultivated corners as copses in wooded climates.
+fn field_margin_kind(region: &Region, wooded_climate: bool) -> &'static str {
+    let bounds = bbox(&region.outer);
+    let area = region_area(region);
+    let span = (bounds.x1 - bounds.x0).hypot(bounds.y1 - bounds.y0);
+    if wooded_climate && area >= 100.0 && area >= 4.0 * span {
+        "forest"
+    } else {
+        "pasture"
+    }
+}
 pub(crate) struct Soil<'a> {
     input: &'a Input,
     noise: &'a Noise,
@@ -1675,7 +1687,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         net.headlands.extend(plots.headlands);
         net.ways.extend(plots.ways);
         for r in plots.margins {
-            areas.push(Area::new("pasture", r));
+            let kind = field_margin_kind(&r, climate.slope_wood);
+            areas.push(Area::new(kind, r));
         }
     }
     let mut field_area = 0.0;
@@ -1916,7 +1929,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         field_area = net.furlongs.iter().map(|fl| region_area(&fl.region)).sum();
     }
     for r in &net.margins {
-        areas.push(Area::new("pasture", r.clone()));
+        let kind = field_margin_kind(r, surface && climate.slope_wood);
+        areas.push(Area::new(kind, r.clone()));
     }
     lap.lap("cut-ways");
     let (mut strip_count, mut furlong_count, mut close_count) = (0, 0, 0);
@@ -2326,6 +2340,15 @@ pub(crate) fn claim_holdings(
 #[cfg(test)]
 mod holding_tests {
     use super::*;
+
+    #[test]
+    fn only_wooded_climates_fill_substantial_field_margins_with_copses() {
+        let corner = piece(rect(0.0, 0.0, 18.0, 12.0, 0.7));
+        let verge = piece(rect(0.0, 0.0, 90.0, 2.0, 0.5));
+        assert_eq!(field_margin_kind(&corner, true), "forest");
+        assert_eq!(field_margin_kind(&corner, false), "pasture");
+        assert_eq!(field_margin_kind(&verge, true), "pasture");
+    }
 
     /// A wide zone of suited land (2 km × 2 km, 400 ha) far from every place: each new farm
     /// takes one holding, the farms stop at the households available, and the rest stays

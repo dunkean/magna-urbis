@@ -14,6 +14,7 @@ import { parseTerrainZones } from '../../../rust/bridge/terrainZones';
 import { validateTerrainModification } from '../../../rust/bridge/terrainModification';
 import { validateHarbourApron } from '../../../rust/bridge/terrainHarbour';
 import { DEFAULT_COAST_PROFILE, coastProfile } from '../../../rust/bridge/terrainCoastProfile';
+import { mapDimensions } from './mapDimensions';
 import type { V2Settings } from './contracts';
 import { defaultSourceSpacing } from '../../../rust/bridge/terrainDefinition';
 import { seaCoastInputs, parseCoastTrace, type CoastTrace } from './coastTrace';
@@ -148,6 +149,8 @@ export function effectiveTerrainSettings(settings: V2Settings, width: number): E
   // plain partition prevents this carrier from appearing in unpainted cells.
   const relief = t.zones ? 'hills' : (t.relief ?? settings.options.relief);
   const image = settings.options.importedHeight;
+  const dimensions = mapDimensions(width, settings.options);
+  const aspect = dimensions.width / dimensions.height;
   const sourceNativeResolution = image ? Math.min(8192, image.w, image.h) : undefined;
   const input = { width, source, baseModel: source === 'neural-python' ? t.baseModel : undefined, sketch: t.sketch, sourceNativeResolution };
   // Imported pixels determine native detail; retained engine grids still obey engine limits.
@@ -156,7 +159,7 @@ export function effectiveTerrainSettings(settings: V2Settings, width: number): E
   const sampleSpacing = importedSurface ? defaultSourceSpacing(input) : (t.sampleSpacing ?? defaultSourceSpacing(input));
   const zone: ClimateZone = climateZoneOf(t.climate) ?? BIOME_CLIMATE_ZONE[String(settings.options.biome)] ?? 'temperate';
   const masks = { none: 0, N: 1, E: 4, S: 16, W: 64, random: 255 };
-  const coast = seaCoastInputs(canUseTracedCoast(settings) ? t.zones : undefined, canUseTracedCoast(settings) ? coastTrace : undefined, t.coastMask ?? masks[settings.options.coast], t.islandMode?.startsWith('traced:') ? 'island' : (t.islandMode ?? 'island'));
+  const coast = seaCoastInputs(canUseTracedCoast(settings) ? t.zones : undefined, canUseTracedCoast(settings) ? coastTrace : undefined, t.coastMask ?? masks[settings.options.coast], t.islandMode?.startsWith('traced:') ? 'island' : (t.islandMode ?? 'island'), aspect);
   return {
     ...defaultTerrainSettings(),
     ...t,
@@ -178,7 +181,7 @@ export function effectiveTerrainSettings(settings: V2Settings, width: number): E
     erosion: t.erosion ?? runtime?.erosion ?? 1,
     ...coast,
     ...(preserveHeightmap ? { coastMask: 0, refine: false, modification: undefined, sketch: t.sketch && { ...t.sketch, processing: 'surface' as const } } : {}),
-    coastProfile: coastProfile(t),
+    coastProfile: coastProfile({ coastProfile: { ...t.coastProfile, aspect } }),
     resolution: t.resolution ?? runtime?.resolution ?? 512,
     climateZone: zone,
     climate: CLIMATE_ZONE_BASE[zone],
@@ -332,6 +335,7 @@ export function validateTerrainSettings(value: unknown, allowTracedCoast = false
     coastProfile: { width: [0, 10000], variability: [0, 1] },
     forest: { density: [0, 2], clearings: [0, 1] },
   };
+  if (allowTracedCoast) ranges.coastProfile.aspect = [0.0025, 400];
   for (const [group, fields] of Object.entries(ranges))
     if (value[group] !== undefined) {
       const object = value[group];

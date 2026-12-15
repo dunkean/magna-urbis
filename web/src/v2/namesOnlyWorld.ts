@@ -23,7 +23,7 @@ export function onlyNamesChanged(previous: World, next: World): boolean {
   if (previous === next) return true;
   const keys = new Set([...Object.keys(previous), ...Object.keys(next)] as (keyof World)[]);
   for (const key of keys) {
-    if (key === 'names' || key === 'settlements' || key === 'stats') continue;
+    if (key === 'names' || key === 'mapAnnotations' || key === 'settlements' || key === 'stats') continue;
     if (previous[key] !== next[key]) return false;
   }
   return samePlaces(previous.settlements, next.settlements);
@@ -44,7 +44,7 @@ export function withNamesOf(shown: World, previous: World, renamed: World): Worl
     const name = renamed.settlements![i].name;
     return place.name === name ? place : { ...place, name };
   });
-  return { ...shown, names: renamed.names, settlements, stats: { ...shown.stats, ...pickNameStats(renamed.stats) } };
+  return { ...shown, names: renamed.names, mapAnnotations: renamed.mapAnnotations, settlements, stats: { ...shown.stats, ...pickNameStats(renamed.stats) } };
 }
 
 function pickNameStats(stats: World['stats']): World['stats'] {

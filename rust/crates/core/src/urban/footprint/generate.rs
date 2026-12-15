@@ -82,7 +82,13 @@ pub(in crate::urban) fn generate_on(
         family
     };
     let mechanism = mechanism(cfg, family);
-    let angle = if cfg.footprint.family == "auto" && matches!(family, "elongated" | "composite")
+    let culture = if cfg.culture == "site" { site.culture.as_str() } else { cfg.culture.as_str() };
+    let epochs = cfg.footprint.epochs;
+    let mut fractions = epoch_fractions(&epoch_densities(site, cfg, morph));
+    let gate_growth = family == "rectangle" && super::epochs::gate_growth(cfg, culture, site.population, &mut fractions);
+    let angle = if gate_growth && profiles::settlement_profile(culture, site.population, epochs).orientation == "cardinal" {
+        cfg.footprint.orientation.to_radians()
+    } else if cfg.footprint.family == "auto" && matches!(family, "elongated" | "composite")
         && compatible_foundation(geography, radius)
     {
         orientation(site, cfg, surface, roads) + rng.fork("lowland-growth-direction").range(-PI * 0.45, PI * 0.45)
@@ -104,10 +110,10 @@ pub(in crate::urban) fn generate_on(
     });
     let mut fitted_aspect = None;
     let angle = if !fixed && mechanism == "planned" && family == "rectangle" && centers.len() == 1 && summit_access.is_none() {
-        let culture = if cfg.culture == "site" { &site.culture } else { &cfg.culture };
         let p = profiles::settlement_profile(culture, site.population, cfg.footprint.epochs);
         let aspect = if cfg.footprint.family == "auto" && p.enclosure == "square" { 1.0 } else { cfg.footprint.aspect };
-        let (c, a, _, k) = fit_rectangle(centers[0].point, target, aspect, angle, p.orientation == "cardinal",
+        let enclosed = if gate_growth { target * fractions[epochs - 2] } else { target };
+        let (c, a, _, k) = fit_rectangle(centers[0].point, enclosed, aspect, angle, p.orientation == "cardinal",
             buildable_grade(site, cfg), radius, surface);
         centers[0].point = c;
         fitted_aspect = Some(k);
@@ -119,7 +125,6 @@ pub(in crate::urban) fn generate_on(
     // lower port as well, only across a real dry route within configured grades.
     // Culture data `plan.secondCore` (default 1): the chance that this lower port
     // becomes a second nucleus of its own (rare for a planned Chinese city).
-    let culture = if cfg.culture == "site" { site.culture.as_str() } else { cfg.culture.as_str() };
     let second_core = composition::culture_data(culture, site.population)["plan"]["secondCore"].as_f64()
         .is_none_or(|p| Rng::new(&format!("second-core:{}", site.key)).float() < p);
     let port_access = if second_core && site.population >= 3000 && macroplan::harbour::port_town(cfg) {
@@ -140,8 +145,6 @@ pub(in crate::urban) fn generate_on(
     } else {
         water_affinity
     };
-    let epochs = cfg.footprint.epochs;
-    let fractions = epoch_fractions(&epoch_densities(site, cfg, morph));
     let ribbon_foundation = mechanism == "ribbon" && compatible_foundation(geography, radius);
     let natural = mechanism != "planned" && !ribbon_foundation;
     if natural && !grouped && cfg.suburbs != "none" {
@@ -180,11 +183,6 @@ pub(in crate::urban) fn generate_on(
     if centers.is_empty() {
         warnings.push(warnings::dry_core_missing());
     }
-    let culture = if cfg.culture == "site" {
-        &site.culture
-    } else {
-        &cfg.culture
-    };
     let mut foundation_cfg = cfg.clone();
     if cfg.footprint.family == "auto"
         && profiles::settlement_profile(culture, site.population, cfg.footprint.epochs).enclosure
@@ -213,6 +211,7 @@ pub(in crate::urban) fn generate_on(
             &centers,
             angle,
             secondary,
+            gate_growth.then_some(roads),
             &fractions,
             surface,
             &rng,
@@ -479,6 +478,8 @@ pub(in crate::urban) fn generate_on(
         cumulative = union(&[cumulative, shapes.clone()].concat());
         let kind = if epoch == 0 {
             "foundation"
+        } else if gate_growth && epoch + 1 == epochs {
+            "faubourg"
         } else if mechanism == "planned" {
             "planned-extension"
         } else if mechanism == "fusion" && cumulative.len() < prior_components {
@@ -546,6 +547,7 @@ pub(in crate::urban) fn generate_on(
     }
     Footprint {
         structure,
+        foundation_angle: gate_growth.then_some(angle),
         phases,
         radius,
         warnings,

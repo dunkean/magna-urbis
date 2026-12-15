@@ -869,7 +869,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (!w || !settings || working) return;
     const editing = current === 'roads' && drag?.moved ? drag : undefined;
     if (!editing && (!draft.length || current !== 'draw')) return;
-    const target = cursor && (insideRoadMap(cursor, w.mapSize) ? (snapTarget(w, cursor) ?? cursor) : roadBorderPoint(cursor, w.mapSize));
+    const target = cursor && (insideRoadMap(cursor, w) ? (snapTarget(w, cursor) ?? cursor) : roadBorderPoint(cursor, w));
     const points = editing ? editing.controls : target && !sameRoadPoint(target, draft.at(-1)!) ? [...draft, target] : draft.slice();
     if (points.length < 2) return;
     const token = previewToken,
@@ -1097,7 +1097,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       const result = addRoad(w, geometry.path, { editorSource: 'draw:' + crypto.randomUUID(), snap: SNAP_PX / scale(), cls: drawClass, controls: geometry.controls, routingVariant: drawVariant });
       const ends = ([0, 1] as const).filter(end => {
         const p = end ? points.at(-1)! : points[0];
-        return p.x === 0 || p.y === 0 || p.x === w.mapSize || p.y === w.mapSize;
+        return !insideRoadMap(p, w, 1e-5);
       });
       const next = adoptUrbanRoad(addRoadEntries(result.world, result.road!, ends), result.road!);
       working = false;
@@ -1425,10 +1425,10 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (riverDrag && event.pointerId === riverDrag.pointer) {
       const w = world();
       if (Math.hypot(event.clientX - riverDrag.start.x, event.clientY - riverDrag.start.y) > 3) riverDrag.moved = true;
-      if (riverDrag.moved && riverDraft && w && insideRoadMap(p, w.mapSize)) {
+      if (riverDrag.moved && riverDraft && w && insideRoadMap(p, w)) {
         riverDraft.points[riverDrag.index] = p;
         queueOverlay();
-      } else if (riverDrag.moved && current === 'riverDraw' && w && insideRoadMap(p, w.mapSize) && draft[riverDrag.index]) {
+      } else if (riverDrag.moved && current === 'riverDraw' && w && insideRoadMap(p, w) && draft[riverDrag.index]) {
         // A placed point of a drawn river under construction or reopened for editing.
         draft[riverDrag.index] = p;
         cursor = undefined;
@@ -1459,7 +1459,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
           return;
         }
         const target = { x: drag.base[i].x + dx, y: drag.base[i].y + dy };
-        drag.controls = drag.base.map((q, k) => (k === i ? (entryForControl(w, drag!.road, i) >= 0 ? roadBorderPoint(target, w.mapSize) : clampRoadPoint(target, w.mapSize)) : { ...q }));
+        drag.controls = drag.base.map((q, k) => (k === i ? (entryForControl(w, drag!.road, i) >= 0 ? roadBorderPoint(target, w) : clampRoadPoint(target, w)) : { ...q }));
       } else if (drag.kind === 'segment') {
         try {
           drag.controls = translatedRoadSegment(w, drag.road, drag.index, drag.base, dx, dy);
@@ -1480,7 +1480,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       queueOverlay();
     } else if (current === 'riverDraw') {
       const w = world();
-      cursor = w && insideRoadMap(p, w.mapSize) ? p : undefined;
+      cursor = w && insideRoadMap(p, w) ? p : undefined;
       queueOverlay();
     }
   }
@@ -1588,7 +1588,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       const last = draft.at(-1);
       if (handle?.dataset.role === 'draw-last' || (last && draft.length >= 2 && polylineLength([last, p]) <= tolerance)) finishRiver();
       else if (handle?.dataset.role === 'river-draw-point') return;
-      else if (insideRoadMap(p, w.mapSize) && (!last || !sameRoadPoint(last, p))) {
+      else if (insideRoadMap(p, w) && (!last || !sameRoadPoint(last, p))) {
         draft.push(p);
         cursor = undefined;
         drawOverlay();
@@ -1602,8 +1602,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         void finishDraft();
         return;
       }
-      const outside = !insideRoadMap(p, w.mapSize),
-        point = outside ? roadBorderPoint(p, w.mapSize) : (snapTarget(w, p) ?? p);
+      const outside = !insideRoadMap(p, w),
+        point = outside ? roadBorderPoint(p, w) : (snapTarget(w, p) ?? p);
       if (last && sameRoadPoint(last, point)) return;
       draft.push(point);
       cursor = undefined;
@@ -1652,7 +1652,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (current === 'rivers') {
       if (riverDraft && plan?.world === w) {
         const { anchors, reach, points } = riverDraft;
-        if (insideRoadMap(p, w.mapSize)) {
+        if (insideRoadMap(p, w)) {
           const inserted = insertRiverWaypoint(anchors[reach], anchors[reach + 1], points, p);
           setRiverWaypoints(inserted.points, inserted.index);
         }
@@ -2042,13 +2042,13 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
           nodes.push(entryDot(e.point, { 'data-role': 'vertex', 'data-road': index, 'data-index': i }));
         }
     if (w && current === 'draw') {
-      const target = cursor && (insideRoadMap(cursor, w.mapSize) ? (snapTarget(w, cursor) ?? cursor) : roadBorderPoint(cursor, w.mapSize));
+      const target = cursor && (insideRoadMap(cursor, w) ? (snapTarget(w, cursor) ?? cursor) : roadBorderPoint(cursor, w));
       const intention = target && draft.length ? [...draft, target] : draft,
         path = preview?.path ?? intention;
       if (path.length > 1) nodes.push(line(path, INK, 6, { opacity: 0.4 }), line(path, previewError ? DANGER : GOLD, 3, { 'stroke-dasharray': '6 4' }));
       draft.forEach((p, i) => nodes.push(dot(p, i === draft.length - 1 && draft.length >= 2 ? 7 : 4.5, i === draft.length - 1 ? GOLD : PAPER, '#8a6a2c', i === draft.length - 1 && draft.length >= 2 ? { 'data-role': 'draw-last' } : {})));
       if (target) nodes.push(dot(target, 9, 'none', GOLD, { 'stroke-width': 2 }));
-      if (cursor && !insideRoadMap(cursor, w.mapSize) && target) nodes.push(entryDot(target));
+      if (cursor && !insideRoadMap(cursor, w) && target) nodes.push(entryDot(target));
     }
     if (current === 'addRiver' && creation && creation.world === w) {
       const { path } = creation.preview;
@@ -2236,7 +2236,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       const bend = (side: 1 | -1) => () => {
         try {
           const offset = side * Math.max(8, road.width * 3),
-            bent = bendRoadSpan(geometry, activeSegment, offset, w.mapSize);
+            bent = bendRoadSpan(geometry, activeSegment, offset, w);
           void rerouteControls(index, bent.controls, () => {
             activeVertex = bent.index;
             activeSegment = -1;

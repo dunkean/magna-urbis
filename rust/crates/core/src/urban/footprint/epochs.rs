@@ -12,6 +12,40 @@ pub(in crate::urban) fn enclosed(cfg: &LayoutConfig, culture: &str, population: 
         "wall" | "palisade" | "hedge"
     )
 }
+
+/// A planned centre with a distinct organic suburb in its cultural catalogue.
+/// The older rectangles keep their relative sizes. For a city retaining each
+/// successive enceinte, only a share of the latest expansion spills outside.
+/// A bastide whose old wall became a street budgets the share on the town.
+pub(super) fn gate_growth(cfg: &LayoutConfig, culture: &str, population: u32, fractions: &mut [f64]) -> bool {
+    let epochs = fractions.len();
+    if epochs < 2 || cfg.scope != "settlement" || cfg.suburbs == "none" || crate::settlements::demographics::below(population, "town")
+        || !enclosed(cfg, culture, population)
+        || profiles::settlement_profile(culture, population, epochs).pattern != "grid"
+    {
+        return false;
+    }
+    let recipe = composition::recipe(culture, population, "faubourg");
+    let preset = &crate::urban::catalogue()["presets"][format!("{culture}/{recipe}")];
+    if preset["params"]["streetOp"].as_str() != Some("organic") {
+        return false;
+    }
+    let data = composition::culture_data(culture, population);
+    let previous = fractions[epochs - 2];
+    let retained = data["core"]["enclosure"]["fossil"].as_str() == Some("wall");
+    let base = data["faubShare"][0].as_f64().unwrap_or(0.1);
+    let scale = match cfg.suburbs.as_str() {
+        "few" => 0.5,
+        "many" => 2.4,
+        _ => 1.0,
+    };
+    let share = (base * scale * if retained { 1.0 - previous } else { 1.0 }).min(1.0 - previous);
+    if share <= 0.0 { return false; }
+    for f in &mut fractions[..epochs - 1] {
+        *f *= (1.0 - share) / previous;
+    }
+    true
+}
 /// Zone and recipe of one growth epoch: the founding core, its first extension,
 /// then the periphery. Open villages keep a single village tissue; an enclosed
 /// one is built as the culture's compact core inside its wall. A style with a

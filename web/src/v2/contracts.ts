@@ -13,9 +13,17 @@ import type { V2TerrainSettings } from './terrainSettings';
 import type { V2RegionSettings } from './regionSettings';
 import type { RenderColors } from '../render/customColors';
 import type { ForestSettings } from '../../../rust/bridge/terrainForest';
+import type { LabelTypography } from '../render/labelStyles';
 export type { V2TerrainSettings } from './terrainSettings';
 
 export type V2TownStage = 'layout' | 'parcels' | 'programme' | 'buildings';
+export interface MapPin {
+  x: number;
+  y: number;
+  text?: string;
+  showText?: boolean;
+  typography?: LabelTypography;
+}
 export type UrbanSeedStage = 'composition' | 'streets' | 'parcels' | 'programme' | 'buildings' | 'houses';
 export interface V2UrbanControls {
   /** Legacy imports only. New variation choices are encoded in options.seed. */
@@ -119,8 +127,8 @@ export interface V2Settings {
   appearance?: V2Appearance;
   /** Cartographic names can be edited without regenerating terrain or buildings. */
   naming?: import('../gen/names/types').NamingSettings;
-  /** Map pins in integer world metres. Coordinates and optional text travel in the share code. */
-  pins?: { x: number; y: number; text?: string }[];
+  /** Map pins in integer world metres. Their text and display preferences also travel in the share code. */
+  pins?: MapPin[];
   runtime?: {
     compute: 'auto' | 'cpu' | 'gpu';
     backend: 'typescript' | 'rust' | 'native';

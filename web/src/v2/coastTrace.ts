@@ -168,7 +168,7 @@ export function encodeSeaMask(mask: Uint8Array, n: number): string | undefined {
 }
 
 /** Painted sea and traced sea share one field; compass directions add edge seas. */
-export function seaCoastInputs(zones: TerrainZones | undefined, trace: CoastTrace | undefined, coastMask: number, islandMode: string | undefined): { coastMask: number; islandMode: string | undefined } {
+export function seaCoastInputs(zones: TerrainZones | undefined, trace: CoastTrace | undefined, coastMask: number, islandMode: string | undefined, aspect = 1): { coastMask: number; islandMode: string | undefined } {
   const n = 96;
   let traced: Uint8Array = emptySea,
     painted: Uint8Array = emptySea;
@@ -186,7 +186,7 @@ export function seaCoastInputs(zones: TerrainZones | undefined, trace: CoastTrac
   if (zones) {
     const count = zones.resolution ** 2,
       saved = seaZoneCache.get(zones);
-    let same = saved?.sea.length === count;
+    let same = saved?.sea.length === count && saved.aspect === aspect;
     if (same)
       for (let i = 0; i < count; i++)
         if (saved!.sea[i] !== zones.weights[i * 5]) {
@@ -197,8 +197,10 @@ export function seaCoastInputs(zones: TerrainZones | undefined, trace: CoastTrac
     else {
       const sea = Uint8Array.from({ length: count }, (_, i) => zones.weights[i * 5]);
       painted = new Uint8Array(n * n);
-      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) painted[y * n + x] = sampleZone(zones, (x + 0.5) / n, (y + 0.5) / n, 0) >= 128 ? 1 : 0;
-      seaZoneCache.set(zones, { sea, mask: painted });
+      const sample = (i: number, span: number) => 0.5 + ((i + 0.5) / n - 0.5) * span;
+      const sx = Math.min(1, aspect), sy = Math.min(1, 1 / aspect);
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) painted[y * n + x] = sampleZone(zones, sample(x, sx), sample(y, sy), 0) >= 128 ? 1 : 0;
+      seaZoneCache.set(zones, { sea, mask: painted, aspect });
     }
   }
   if (!seaUnionCache || seaUnionCache.traced !== traced || seaUnionCache.painted !== painted) {
@@ -211,7 +213,7 @@ export function seaCoastInputs(zones: TerrainZones | undefined, trace: CoastTrac
 
 const emptySea = new Uint8Array(96 * 96);
 const seaTraceCache = new WeakMap<CoastTrace, { key: string; mask: Uint8Array }>();
-const seaZoneCache = new WeakMap<TerrainZones, { sea: Uint8Array; mask: Uint8Array }>();
+const seaZoneCache = new WeakMap<TerrainZones, { sea: Uint8Array; mask: Uint8Array; aspect: number }>();
 let seaUnionCache: { traced: Uint8Array; painted: Uint8Array; mode: string | undefined } | undefined;
 
 /** Reject tiny strokes, close near-returning loops, and select the smaller sea

@@ -34,6 +34,16 @@ export function labelField(title: string, control: HTMLElement): HTMLLabelElemen
   return field;
 }
 
+export function styleTypographySample(element: HTMLElement, look: LabelTypography = {}) {
+  element.style.fontFamily = look.family ? LABEL_FONTS[look.family] : LABEL_FONTS.georgia;
+  element.style.fontWeight = look.bold ? '600' : '400';
+  element.style.fontStyle = look.italic ? 'italic' : 'normal';
+  element.style.fontVariant = look.caps === 'small' ? 'small-caps' : 'normal';
+  element.style.textTransform = look.caps === 'upper' ? 'uppercase' : 'none';
+  element.style.fontSize = 17 * (look.size ?? 1) + 'px';
+  element.style.color = look.color ?? '#493c2b';
+}
+
 const fontNames = { georgia: 'Georgia', times: 'Times New Roman', arial: 'Arial', verdana: 'Verdana', monospace: 'Courier New' } satisfies Record<keyof typeof LABEL_FONTS, string>;
 
 export function mountLabelTypography(host: HTMLElement, onChange: (style: LabelTypography | undefined) => void) {
@@ -67,7 +77,20 @@ export function mountLabelTypography(host: HTMLElement, onChange: (style: LabelT
     }
   }
   const asChoice = (value: boolean | undefined): string => value === undefined ? '' : value ? 'yes' : 'no';
-  function sync(style?: LabelTypography): void {
+  const sample = document.createElement('div');
+  sample.className = 'typography-sample';
+  sample.dataset.l10nKeep = '';
+  row.before(sample);
+  let sampleText = 'Aa', inherited: LabelTypography | undefined;
+  function preview(style?: LabelTypography) {
+    const look = { ...inherited, ...style };
+    sample.textContent = sampleText || 'Aa';
+    styleTypographySample(sample, look);
+  }
+  function sync(style?: LabelTypography, text = sampleText, parent = inherited): void {
+    sampleText = text;
+    inherited = parent;
+    preview(style);
     family.value = style?.family ?? '';
     caps.value = style?.caps ?? '';
     bold.value = asChoice(style?.bold);
@@ -77,7 +100,7 @@ export function mountLabelTypography(host: HTMLElement, onChange: (style: LabelT
     color.value = style?.color ?? '#493c2b';
     color.disabled = !customColor.checked;
   }
-  const write = (): void => {
+  const read = (): LabelTypography => {
     const updated: LabelTypography = {};
     if (family.value) updated.family = family.value as LabelTypography['family'];
     if (caps.value) updated.caps = caps.value as LabelTypography['caps'];
@@ -85,14 +108,19 @@ export function mountLabelTypography(host: HTMLElement, onChange: (style: LabelT
     if (italic.value) updated.italic = italic.value === 'yes';
     if (size.value) updated.size = Math.min(4, Math.max(0.25, size.valueAsNumber));
     if (customColor.checked) updated.color = color.value;
+    return updated;
+  };
+  const write = (): void => {
+    const updated = read();
     sync(updated);
     onChange(Object.keys(updated).length ? updated : undefined);
   };
   for (const control of [family, caps, bold, italic, size, customColor, color]) control.addEventListener('change', write);
-  onLanguageChange(localize);
+  color.oninput = size.oninput = () => preview(read());
+  const dispose = onLanguageChange(localize);
   localize();
   sync();
-  return { sync };
+  return { sync, dispose };
 }
 
 export function mountLabelZoom(host: HTMLElement, onChange: (zoom: LabelZoomRange) => void, defaults?: Required<LabelZoomRange>) {
@@ -156,8 +184,8 @@ export function mountCategoryTypography(host: HTMLElement, api: { getSettings():
   };
   function sync(): void {
     const naming = api.getSettings().naming;
-    typography.sync(naming?.labelTypography?.[category.value as NameLevel]);
-    enabled.checked = !!naming?.populationMarkers?.enabled;
+    typography.sync(naming?.labelTypography?.[category.value as NameLevel], category.selectedOptions[0]?.text);
+    enabled.checked = naming?.populationMarkers?.enabled !== false;
     zoom.sync(naming?.populationMarkers);
   }
   function locale(): void {

@@ -62,7 +62,7 @@ export function groupCultureSelector(select: HTMLSelectElement): void {
   select.value = selected;
 }
 
-export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(): World | undefined; view(): View | undefined; changed(): void; appearance(): void; syncForms(): void; toast(message: string, error?: boolean): void }) {
+export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(): World | undefined; view(): View | undefined; changed(): void; onLabels?(): void; appearance(): void; syncForms(): void; toast(message: string, error?: boolean): void }) {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
   const settlements = $('#family-settlements'),
     cities = $('#family-cities'),
@@ -316,7 +316,7 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
     header.insertBefore(capture, header.lastElementChild);
   }
   strip.prepend(toolbar);
-  const passes = mountRenderPassControls(mapAdvanced.panel, { getSettings: api.getSettings, onChange: api.appearance, sections: () => [{ section: definition.card, heading: definition.heading }] });
+  const passes = mountRenderPassControls(mapAdvanced.panel, { getSettings: api.getSettings, onLabels: api.onLabels, onChange: api.appearance, sections: () => [{ section: definition.card, heading: definition.heading }] });
   bindTree(document.body);
   function sync(force = false): void {
     const s = api.getSettings(),

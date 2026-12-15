@@ -52,14 +52,6 @@ float occAllow(Occupation o, float height) {
   return a * sm(2.0, 6.0, height);
 }
 
-float occHedge(Occupation o, float height, float dry) {
-  return o.cls >= 1 && o.cls <= 3 ? 0.6 * sm(3.0, 8.0, height) * (1.0 - dry) : 0.0;
-}
-
-float occTrees(Occupation o, float height, float dry) {
-  return occAllow(o, height) + (o.open < (o.cls == 1 ? 2.5 : 5.0) ? occHedge(o, height, dry) : 0.0);
-}
-
 vec3 forestNoise(vec2 point, ivec2 offset, uint seed) {
   vec2 base = floor(point);
   vec2 p = point - base;
@@ -74,6 +66,16 @@ vec3 forestNoise(vec2 point, ivec2 offset, uint seed) {
   vec2 du = 30.0 * p * p * (p * (p - 2.0) + 1.0);
   vec2 g = a + u.x * (b - a) + u.y * (cc - a) + u.x * u.y * (a - b - cc + d);
   return vec3(n00 + u.x * (n10 - n00) + u.y * (n01 - n00) + u.x * u.y * k, g + du * vec2(n10 - n00 + u.y * k, n01 - n00 + u.x * k));
+}
+
+float occHedge(Occupation o, float height, float dry, vec2 world, uint seed) {
+  if (o.cls < 1 || o.cls > 3 || height <= 3.0 || dry >= 1.0) return 0.0;
+  float patch = forestNoise(world / 45.0, ivec2(0), seed + 1229u).x;
+  return mix(0.16, 0.94, sm(-0.2, 0.2, patch)) * sm(3.0, 8.0, height) * (1.0 - dry);
+}
+
+float occTrees(Occupation o, float height, float dry, vec2 world, uint seed) {
+  return occAllow(o, height) + (o.open < (o.cls == 1 ? 5.0 : 7.0) ? occHedge(o, height, dry, world, seed) : 0.0);
 }
 
 // patch() and, when lobe is true, the 14 m edge lobe noise of ForestTile::apply: one forestNoise call site in a short loop

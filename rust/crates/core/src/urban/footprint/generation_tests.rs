@@ -19,7 +19,7 @@ fn v7_a_secondary_planned_core_takes_the_given_frame() {
         UrbanCenter { id: 1, point: Point { x: 3000., y: 3000. }, weight: 0.4 }];
     let cfg = LayoutConfig { footprint: FootprintConfig { irregularity: 0.0, ..Default::default() }, ..Default::default() };
     let frame = |secondary: Option<f64>, c: Point| {
-        let (_, phases) = planned(400_000., "rectangle", &cfg, &centers, PI / 4., secondary, &[1.0], surface, &Rng::new("v7"));
+        let (_, phases) = planned(400_000., "rectangle", &cfg, &centers, PI / 4., secondary, None, &[1.0], surface, &Rng::new("v7"));
         quarters::outline_frame(phases[0].iter().find(|s| g::contains(s, c)).unwrap())
     };
     assert!((2. * frame(Some(0.0), centers[1].point)).sin().abs() < 0.05, "second core cardinal");
@@ -129,6 +129,59 @@ fn input() -> (Site, Morph) {
         .unwrap(),
     )
 }
+
+#[test]
+fn bastide_faubourgs_grow_on_approaches_and_leave_the_corners_clear() {
+    let height = vec![10.0; 128 * 128];
+    let water = vec![0; height.len()];
+    let surface = Surface { geometry: None, width: 3000., n: 128, height: &height, water: &water, interpolation: Default::default() };
+    let (mut site, _) = input();
+    site.culture = "bastide".into();
+    site.population = 10_000;
+    let mut cfg = LayoutConfig { fortification: "wall".into(), ..Default::default() };
+    cfg.footprint.budget = "radius".into();
+    let morph = resolve("bastide", "culture", "core", "core", 1., &serde_json::json!({}), "quarters").unwrap();
+    let road = Street {
+        path: vec![site.center, Point { x: 2900., y: 1500. }],
+        widths: vec![7.; 2], rank: 0, role: "regional".into(),
+    };
+    let result = generate("gate-growth", &site, &cfg, &morph, surface, &[road], 450.);
+    assert_eq!(result.structure.history.last().unwrap().kind, "faubourg");
+    let interior = super::union(&result.phases[..2].concat());
+    let (x0, y0, x1, y1) = g::bbox(&interior[0]);
+    assert!((area(&interior) / ((x1 - x0) * (y1 - y0)) - 1.0).abs() < 0.001);
+    let outside = result.phases.last().unwrap();
+    let extends = |p| outside.iter().any(|s| g::contains(s, p));
+    assert!(extends(Point { x: x1 + 30., y: site.center.y }));
+    assert!(!extends(Point { x: x1 + 5., y: y1 - 5. }));
+    assert!(outside.iter().all(|s| g::intersection(s, &interior[0]).iter().map(g::area).sum::<f64>() < 0.1));
+    assert!((area(&result.structure.allocated) / result.structure.metrics.target_area - 1.0).abs() < 0.001);
+    cfg.suburbs = "none".into();
+    let enclosed = generate("gate-growth", &site, &cfg, &morph, surface, &[], 450.);
+    assert_eq!(enclosed.structure.allocated[0].outer.len(), 4);
+}
+
+#[test]
+fn chinese_faubourgs_use_their_own_tissue_outside_the_square_circuits() {
+    let height = vec![10.0; 128 * 128];
+    let water = vec![0; height.len()];
+    let surface = Surface { geometry: None, width: 3000., n: 128, height: &height, water: &water, interpolation: Default::default() };
+    let (mut site, _) = input();
+    site.culture = "chinese".into();
+    site.population = 20_000;
+    let mut cfg = LayoutConfig { fortification: "wall".into(), suburbs: "many".into(), align_enclosed_grid: true, ..Default::default() };
+    cfg.footprint.budget = "radius".into();
+    let city = composition::generate("gate-growth", &site, &cfg, surface, &[], 520.).unwrap();
+    let phase = city.phases.last().unwrap();
+    assert_eq!((phase.kind.as_str(), phase.zone.as_str(), phase.recipe.as_str()), ("faubourg", "faubourg", "faubourg"));
+    let wall = city.plan.enclosures.iter().filter(|e| e.purpose.is_empty())
+        .map(|e| crate::urban::Shape { outer: e.path.clone(), holes: vec![] })
+        .max_by(|a, b| g::area(a).total_cmp(&g::area(b))).unwrap();
+    let (x0, y0, x1, y1) = g::bbox(&wall);
+    assert!(g::area(&wall) > 0.95 * (x1 - x0) * (y1 - y0));
+    assert!(city.plan.quarters.iter().any(|q| q.zone == "faubourg" && !g::contains(&wall, g::interior_point(&q.shape))));
+}
+
 #[test]
 fn automatic_population_budget_follows_catalogue_cadence_without_overriding_manual_or_radius() {
     let (mut site, morph) = input();

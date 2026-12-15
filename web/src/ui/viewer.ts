@@ -1,6 +1,6 @@
 /** Viewer entry point used by map pages: coordinates camera input and three canvas presentation modes on a dirty-frame animation loop. */
 import type { CanvasRenderer } from '../render/canvas';
-import type { View } from '../render/view';
+import type { View, Rect4 } from '../render/view';
 import type { ScreenProjection } from '../render/world/camera';
 import type { WorldRelief } from '../render/world/contract';
 import type { Terrain3dCollisions } from '../render/world/terrain3dCollisions';
@@ -56,7 +56,7 @@ export interface Viewer {
   /** Rejecting a current request releases it and closes its bitmaps; replies from detached sources only close their bitmaps. */
   present(f: PresentedFrame, accept?: boolean): boolean;
   /** The drawn content changed (new world snapshot, style...): request a new frame; refit if the map size changed (or `keepView` is false). */
-  contentChanged(mapSize: number, keepView: boolean, markerColor?: string): void;
+  contentChanged(mapSize: number, keepView: boolean, markerColor?: string, bounds?: Rect4): void;
   fit(): void;
   /** Set the view directly (clamped). Debug / scripted screenshots. */
   setView(v: View): void;

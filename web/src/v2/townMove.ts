@@ -1,4 +1,5 @@
 import type { World, Vec2, UrbanLayer } from '../gen/types';
+import { mapBounds } from './mapDimensions';
 import { pointInRing } from '../gen/geo/poly';
 import { translateLand, translateBuildingScene } from '../render/translateTown';
 import type { RustTownSnapshot } from './rustUrban';
@@ -29,9 +30,9 @@ export function setTownMoveRoadPreference(preference: TownMoveRoadPreference): v
 
 export type TownMoveRoadChoice = { value?: 'yes' | 'no'; remember: boolean };
 
-export function clampTownPosition(point: Vec2, mapSize: number): Vec2 {
-  const max = mapSize - 0.01; // A saved custom place must be strictly inside the map.
-  return { x: Math.max(0, Math.min(max, point.x)), y: Math.max(0, Math.min(max, point.y)) };
+export function clampTownPosition(point: Vec2, world: World): Vec2 {
+  const { minX, minY, maxX, maxY } = mapBounds(world);
+  return { x: Math.max(minX, Math.min(maxX - 0.01, point.x)), y: Math.max(minY, Math.min(maxY - 0.01, point.y)) };
 }
 
 /** Apply the new centres and translated city geometry before asking about regional roads. */
@@ -48,7 +49,7 @@ export async function commitTownMoves(
   for (const town of source.settlements ?? []) {
     const center = positions.get(town.key);
     if (!center) continue;
-    const target = clampTownPosition(center, source.mapSize),
+    const target = clampTownPosition(center, source),
       dx = target.x - town.center.x,
       dy = target.y - town.center.y;
     if (!dx && !dy) continue;
@@ -84,7 +85,7 @@ export async function commitTownMoves(
 export function moveTown(source: World, key: string, target: Vec2): World {
   const town = source.settlements?.find(s => s.key === key);
   if (!town || !Number.isFinite(target.x) || !Number.isFinite(target.y)) throw new Error('Invalid town position.');
-  const center = clampTownPosition(target, source.mapSize),
+  const center = clampTownPosition(target, source),
     dx = center.x - town.center.x,
     dy = center.y - town.center.y;
   if (!dx && !dy) return source;

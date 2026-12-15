@@ -70,7 +70,7 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     setView: view => state.client.viewer.setView(view),
     projection: () => state.client.viewer.projection(),
     groundAt,
-    getMapSize: () => state.world?.mapSize,
+    getWorld: () => state.world,
     getSettings: () => state.settings,
     changed: () => actions.touchRecipe(),
   });

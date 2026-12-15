@@ -1,5 +1,6 @@
 import type { World, Vec2 } from '../gen/types';
 import type { NameEntry } from '../gen/names/types';
+import { nameLevel } from '../render/textLayer';
 import type { View } from '../render/view';
 import { screenProjection, type ScreenProjection } from '../render/world/camera';
 import { screenLabelDistance, screenOf } from './labelPicking';
@@ -708,7 +709,7 @@ export function mountMapLabelEditor(
     other.hidden = !entry?.parts || !!entry.manual || !!town;
     profileField.hidden = !entry?.parts || !!town;
     profile.value = settings().naming?.features?.[selected]?.profile ?? '';
-    typography.sync(edit?.style);
+    typography.sync(edit?.style, input.value, settings().naming?.labelTypography?.[nameLevel(free ? 'free' : c.kind)] ?? {});
     if (document.activeElement !== description) description.value = edit?.description ?? '';
     if (document.activeElement !== activity) activity.value = edit?.activity ?? '';
     const role = entry?.parts?.role;
@@ -895,6 +896,7 @@ export function mountMapLabelEditor(
     changed();
   }
 
+  input.addEventListener('input', () => typography.sync(edits()[selected]?.style, input.value));
   input.addEventListener('change', () => {
     const c = current();
     if (!c) return;

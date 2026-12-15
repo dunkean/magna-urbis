@@ -297,6 +297,7 @@ export function extentEditedSettings(settings: V2Settings, plan: ExtentPlan, hei
   // prepareRivers stays on: water is rerouted over the whole new relief so rivers reach the new edges and coasts.
   next.terrain.heightmap = { name, width: Math.round(plan.width) };
   next.extent = Math.round(plan.width);
+  delete next.options.mapDimensions;
   for (const key of ['zones', 'modification', 'coastTrace', 'importedRiver', 'sampleSpacing', 'harbourApron'] as const) delete next.terrain[key];
   delete next.options.importedHeight;
   delete next.options.heightScale;

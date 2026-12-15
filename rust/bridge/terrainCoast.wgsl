@@ -47,7 +47,10 @@ fn coastalHeight(xy:vec2<f32>, terrainHeight:f32)->f32 {
   var height=terrainHeight;
   let datum=coast[1].w;
   if(datum>0.0){let relative=height-datum;height=0.3+0.5*(relative+sqrt(relative*relative+1.0));}
-  let uv=xy/p.values[0].x;let footprint=p.values[2].w/p.values[0].x;
+  let spans=coast[2].zw;let frameScale=min(spans.x,spans.y);
+  let grid=xy/p.values[0].x;
+  let uv=select(vec2<f32>(0.5)+(grid-vec2<f32>(0.5))/spans,grid,spans==vec2<f32>(1.0));
+  let footprint=p.values[2].w/p.values[0].x/frameScale;
   let seaCount=u32(coast[15].z);let fieldN=u32(coast[15].w);
   let fieldBase=16u+2u*seaCount;
   var distance=-2.0;var scale=0.2;var isletHeight=0.0;var apron=1.0;
@@ -108,6 +111,7 @@ fn coastalHeight(xy:vec2<f32>, terrainHeight:f32)->f32 {
     let near=1.0-abs(distance)/0.03;
     if(near>0.0){distance+=coast[2].y*(1.15-gentle)*smooth01(near)*fbm(uv/0.012+vec2<f32>(31.7,-8.3),2u,4u,0.6,footprint/0.012);}
   }
+  distance*=frameScale;scale*=frameScale;
   let width=p.values[0].x;
   let islet=isletHeight>0.0;
   if(islet){height=isletHeight;}
