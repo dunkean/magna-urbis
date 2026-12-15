@@ -16,7 +16,7 @@ const run = (command, args, cwd) =>
     child.on('exit', code => (code === 0 ? resolve() : reject(Error(`${command}: ${code}`))));
   });
 await access(join(earth, 'native/neural-earth/Cargo.toml'));
-await run(process.execPath, ['tools/wasm/prepare-engine.mjs'], earth);
+await run(process.execPath, [fileURLToPath(new URL('./prepare_neural_engine.mjs', import.meta.url))], earth);
 await mkdir(output, { recursive: true });
 await run(join(homedir(), '.cargo/bin/wasm-pack' + (process.platform === 'win32' ? '.exe' : '')), ['build', 'crates/neural-wasm', '--target', 'web', '--out-dir', '../../pkg/neural-web', '--release', '--no-opt'], rust);
 if (!conditioningOnly) {

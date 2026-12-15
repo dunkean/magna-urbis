@@ -77,7 +77,7 @@ jobs:
             rust/pkg/neural-web
             rust/target/release/magna-urbis-local
             rust/target/release/magna-urbis-neural
-          key: macos-arm64-engines-v1-${{ hashFiles('rust/crates/**', 'rust/Cargo.*', 'rust/rust-toolchain.toml', 'rust/.cargo/**', 'rust/scripts/**', 'rust/models/neural-earth/**', 'web/scripts/v2.mjs', 'web/scripts/neural_wasm.mjs', 'web/package-lock.json') }}
+          key: macos-arm64-engines-v1-${{ hashFiles('rust/crates/**', 'rust/Cargo.*', 'rust/rust-toolchain.toml', 'rust/.cargo/**', 'rust/scripts/**', 'rust/models/neural-earth/**', 'web/scripts/v2.mjs', 'web/scripts/neural_wasm.mjs', 'web/scripts/prepare_neural_engine.mjs', 'web/package-lock.json') }}
       # The desktop app generates with the native Rust engine and its WebView is not cross-origin
       # isolated, so the WASM threads package (web deploy only) would never load there.
       - name: Prepare WASM
@@ -168,6 +168,7 @@ jobs:
         shell: bash
         run: |
           node --test scripts/neural_manifest.test.mjs
+          node scripts/v2_neural_sketch_check.mjs
           node scripts/v2_release_check_test.mjs
           npm run typecheck
           npx vitest run tests/v2Illustration.test.ts tests/v2Platform.test.ts tests/v2PythonRuntimeSelection.test.ts tests/v2DesktopUpdates.test.ts tests/v2/desktopNeural.test.ts tests/neuralModels.test.ts

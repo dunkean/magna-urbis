@@ -4,6 +4,7 @@
 //! hills, massifs, valleys, plateaus, shorelines), never local landforms.
 //! Fields are continuous beyond the map because coarse windows see ~490 km.
 use crate::plan::Plan;
+use magna_urbis_core::Peninsula;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Climate {
@@ -125,7 +126,7 @@ pub struct Regional {
     reach: [(f64, f64); 8],
     /// Bays (negative) and capes (positive): centre, radius, amplitude in metres.
     gulfs: Vec<(f64, f64, f64, f64)>,
-    peninsula: Option<magna_urbis_core::Peninsula>,
+    peninsula: Option<Peninsula>,
 }
 
 #[derive(Clone, Debug)]
@@ -244,7 +245,7 @@ impl Regional {
             })
             .collect();
         let peninsula = (coast_mask == 255 && islands == Islands::Peninsula)
-            .then(|| magna_urbis_core::Peninsula::from_seed(seed));
+            .then(|| Peninsula::from_seed(seed));
         Ok(Self {
             family,
             mix: mix.clamp(0.0, 1.0),

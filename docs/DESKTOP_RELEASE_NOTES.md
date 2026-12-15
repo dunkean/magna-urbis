@@ -1,3 +1,11 @@
+## Alpha 0.3.21
+
+- Neural terrain now uses the same range of peninsula shapes as procedural terrain in the browser and desktop apps.
+
+This is the first desktop package since 0.3.19. It includes the map dimensions, orchard and terrace improvements, island harbours, building previews and map labels listed under 0.3.20.
+
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
+
 ## Alpha 0.3.20
 
 - Set map width and height independently when creating a region.

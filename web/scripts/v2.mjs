@@ -226,7 +226,7 @@ async function resources() {
   await copyFile(await nativeBinary(), engine);
   if (!windows) await chmod(engine, 0o755);
   // Shared direct GPU engine, prepared from the pinned Neural Earth integration.
-  await run(process.execPath, ['tools/wasm/prepare-engine.mjs'], resolve(root, '../infinite_map'));
+  await run(process.execPath, [join(web, 'scripts/prepare_neural_engine.mjs')]);
   if (!flags.includes('--no-build')) await run(cargo, ['build', '--locked', '--release', '--manifest-path', 'crates/neural-native/Cargo.toml', '--target-dir', 'target'], rust);
   const neural = join(dir, `magna-urbis-neural${windows ? '.exe' : ''}`);
   await copyFile(join(rust, 'target/release', `magna-urbis-neural${windows ? '.exe' : ''}`), neural);

@@ -1,6 +1,6 @@
 //! A drowned ridge with tributary valleys. Coordinates are fractions of the map,
 //! measured from the attached edge. The procedural and neural sketches share it.
-use crate::{Rng, smooth};
+use super::{Rng, smooth};
 
 #[derive(Clone, Debug)]
 pub struct Peninsula {
