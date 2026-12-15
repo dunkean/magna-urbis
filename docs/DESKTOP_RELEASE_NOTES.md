@@ -12,6 +12,8 @@
 - Preview lettering for names and pins. Show a numbered pin's message on the map with its own font, style and colour.
 - At a distance, hamlets, villages and towns show distinct icons and population counts below their names. Turn these off in the view settings.
 
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
+
 ## Alpha 0.3.19
 
 - Large regions now return towns in smaller batches to reduce memory spikes. City generation automatically retries if the worker loses its copy of the map.
