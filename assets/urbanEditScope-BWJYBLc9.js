@@ -1,4 +1,4 @@
-import{$ as R,a0 as I,a1 as _,a2 as Q,a3 as T,a4 as H}from"./studio-9lXN1N8a.js";import"./__vite-browser-external-DpS5aosc.js";import"./mapLabels-BYFLi8AD.js";import"./preload-helper-B7SoxsF6.js";import"./cityEmbedOptions-DNDCdFHm.js";import"./drawnLabels-DP30QTyY.js";import"./terrain-BsfmFTdL.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
+import{$ as R,a0 as I,a1 as _,a2 as Q,a3 as T,a4 as H}from"./studio-Ag5Spw8S.js";import"./__vite-browser-external-DpS5aosc.js";import"./mapLabels-BYFLi8AD.js";import"./preload-helper-B7SoxsF6.js";import"./cityEmbedOptions-DNDCdFHm.js";import"./drawnLabels-DP30QTyY.js";import"./terrain-BsfmFTdL.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
 The MIT License (MIT)
 
 Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.

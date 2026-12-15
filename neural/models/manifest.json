@@ -2,7 +2,7 @@
   "version": 1,
   "engine": "magna-urbis-neural",
   "engineRevision": "08f3e61a0cbe2090f8933e3070005fb12a5c1ba4",
-  "runtimeSha256": "4405772c7d8a4e5a04876f1864ce16ea8966d5e2cb405a102102ee4faa594610",
+  "runtimeSha256": "b96a110db78da2ef023ff3fee03c7590f7998268371c1946b73971719cdd9e08",
   "precision": "adaptive-fp16-fp32",
   "profile": "coarse4-nf4-b75-t2-distilled-decoder",
   "models": {
@@ -64,5 +64,5 @@
     }
   },
   "upstreamRuntimeSha256": "c9af8f00035c0b92470992e2354af7b03c0300e94624558080521f3e8cbb2eb0",
-  "runtimeJsSha256": "94bb91127280641f33a4dffeabe371311bcc30aed89f00ee2419784a049efff3"
+  "runtimeJsSha256": "071abfac6f892c492d5bd38e37cb22d562caaa23e040f9c5703ad514242ed4b3"
 }
