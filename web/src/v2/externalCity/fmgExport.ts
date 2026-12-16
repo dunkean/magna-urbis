@@ -53,7 +53,8 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
   const km = (distance.scale || NaN) * ({ mi: 1.609344, lg: 4.828032, vr: 1.0668, nmi: 1.852, nlg: 5.556 }[distance.unit] || 1);
   // Rivers reaching the largest map Magna Urbis may generate for this population (its import extent).
   const people = Math.round((b.population || 0) * scale * rate);
-  const extentKm = Math.min(40, Math.max(1.5, Math.round(6 * (people / 2500) ** 0.45) / 2));
+  const target = Number.isInteger(b.populationTarget) && b.populationTarget >= people ? b.populationTarget : people;
+  const extentKm = Math.min(40, Math.max(1.5, Math.round(6 * (target / 2500) ** 0.45) / 2));
   // Rivers as FMG draws them (its meandered course), when the page exposes FMG's river module.
   const R = globalThis.Rivers || F && F.Rivers;
   const meander = R && R.addMeandering ? river => {
@@ -84,7 +85,7 @@ export const FMG_EXPORT_SCRIPT = String.raw`(() => {
 
   const data = {
     format: 'fmg-burg-v1', i: b.i, name: b.name,
-    population: Math.round((b.population || 0) * scale * rate),
+    population: people, populationFrom: b.populationFrom, populationTarget: b.populationTarget,
     group: typeof b.group === 'string' ? b.group : undefined,
     capital: !!b.capital, port: !!b.port, citadel: !!b.citadel, walls: !!b.walls, plaza: !!b.plaza, temple: !!b.temple, shanty: !!b.shanty,
     type: b.type || null,

@@ -118,7 +118,8 @@ describe('Azgaar .map region import', () => {
 
   it('keeps empty terrain selections empty and reports normalized width', () => {
     const map = parseFmgMap(save(modern));
-    expect(fmgCropExtent(map, { x: 0, y: 0, side: 100 })).toEqual({ width: 100000, original: 150000, resized: true });
+    expect(fmgCropExtent(map, { x: 0, y: 0, side: 100 })).toEqual({ width: 150000, original: 150000, resized: false });
+    expect(fmgCropExtent({ metresPerPixel: 2500 }, { x: 0, y: 0, side: 100 })).toEqual({ width: 200000, original: 250000, resized: true });
     const settings = fmgCropSettings(map, { x: 0, y: 0, side: 10 }, 'Coastlands.map');
     expect(() => validateSettings(settings)).not.toThrow();
     expect(effectiveRegion(settings).placement.list).toEqual([]);
