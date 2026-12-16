@@ -113,7 +113,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       return false;
     }
     const started = performance.now();
-    const revision = state.projectRevision;
+    let revision = state.projectRevision;
     const token = displayFollowUp.claim();
     let completed = false;
     // A local edit's progressive display, still running when the page unlocks (E15).
@@ -173,7 +173,12 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       }
       state.pristine = result;
       state.world = edited.world;
-      if (history) actions.touchRecipe();
+      if (history) {
+        // This revision is the recipe just rendered. Keep detecting any
+        // independent changes made while it was running.
+        actions.touchRecipe();
+        revision++;
+      }
       if (edited.skipped) actions.log(`${edited.skipped} edit(s) no longer match their original building.`);
       reportProtectedConflicts(actions, edited.conflicts);
       if (!history) await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));

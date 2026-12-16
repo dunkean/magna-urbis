@@ -115,6 +115,9 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     const growth = state.settings.urban?.local?.[key]?.growth;
     const place = state.world?.settlements?.find(place => place.key === key);
     if (!source || !growth || !place || source.from !== growth.from) return close();
+    // Background updates to other settlements must not discard a number
+    // the user is still typing.
+    if (!pending && active === place.population && Number(slider.max) === growth.target) return;
     active = place.population;
     current.textContent = translate('On the map') + ' · ' + format.format(active);
     const values = timelineStops(source, growth.target);
