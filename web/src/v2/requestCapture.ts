@@ -10,6 +10,8 @@
 export interface CapturedRequest {
   stage: string;
   town?: string;
+  /** Count repeated calls without keeping earlier copies of the raster and plan. */
+  count: number;
   request: Record<string, unknown>;
 }
 
@@ -22,7 +24,9 @@ export const capturingRequests = (): boolean => !!sink;
 /** `raster`: the settlement raster of the request (sent or retained by the engine). */
 export function captureRequest(stage: string, town: string | undefined, request: Record<string, unknown>, raster?: object): void {
   if (!sink) return;
-  sink.set(`${stage}|${town ?? ''}`, { stage, ...(town ? { town } : {}), request: { ...request, ...raster } });
+  const key = `${stage}|${town ?? ''}`;
+  const count = (sink.get(key)?.count ?? 0) + 1;
+  sink.set(key, { stage, ...(town ? { town } : {}), count, request: { ...request, ...raster } });
 }
 /** The requests of the run, and capture off. */
 export function endRequestCapture(): CapturedRequest[] | undefined {

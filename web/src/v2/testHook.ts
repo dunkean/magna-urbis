@@ -649,8 +649,8 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
     /** Keeps the engine requests of the following runs (off by default: no capture cost). */
     captureRequests: (on = true): void => bindings.setCapture(on),
     /** The engine requests of the last run: stage (`sites`, `roads`, `quarters`, `parcels`, `programme`, `buildingSites`,
-     * `builtCapacity`, `landuse`), town, and the fields of each. */
-    captured: () => (bindings.captured() ?? []).map(entry => ({ stage: entry.stage, ...(entry.town ? { town: entry.town } : {}), fields: Object.keys(entry.request) })),
+     * `builtCapacity`, `landuse`), town, number of calls and fields of the last request. */
+    captured: () => (bindings.captured() ?? []).map(entry => ({ stage: entry.stage, ...(entry.town ? { town: entry.town } : {}), count: entry.count, fields: Object.keys(entry.request) })),
     /** The circuits the wall shape tool can edit (all towns, or `town`), with their land gates and engine gate ids. */
     async walls(town?: string) {
       const { editableWalls } = await import('./wallShape');

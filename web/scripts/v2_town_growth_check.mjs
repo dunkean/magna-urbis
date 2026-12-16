@@ -53,7 +53,18 @@ try {
     page.evaluate(async () => {
       const t = window.__v2Test;
       const { layouts, partitions } = await t.cityProbe();
-      return { layout: layouts[0], blocks: partitions[0].parcels.map(p => p.block), population: t.world().settlements.find(s => s.key === 'main').population, calls: t.captured().map(e => e.stage), warnings: t.stageReport().warnings };
+      return {
+        layout: layouts[0],
+        blocks: partitions[0].parcels.map(p => p.block),
+        population: t.world().settlements.find(s => s.key === 'main').population,
+        calls: Object.fromEntries(
+          t
+            .captured()
+            .filter(e => e.town === 'main')
+            .map(e => [e.stage, e.count]),
+        ),
+        warnings: t.stageReport().warnings,
+      };
     });
   await page.evaluate(async decor => {
     const t = window.__v2Test;
@@ -99,8 +110,8 @@ try {
     console.log({ from, target, calls: next.calls, warnings: next.warnings });
     assert.equal(next.layout.structure.growth.from, from);
     assert.equal(next.layout.programme.population, target);
-    assert.equal(next.calls.filter(c => c === 'quarters').length, reuse ? 1 : 2);
-    for (const stage of ['parcels', 'programme', 'buildingSites']) assert.equal(next.calls.filter(c => c === stage).length, 1);
+    assert.equal(next.calls.quarters, reuse ? 1 : 2);
+    for (const stage of ['parcels', 'programme', 'buildingSites']) assert.equal(next.calls[stage], 1);
     if (reuse) retained(town, next);
     if (target === 3200) assert.ok(next.layout.enclosures.some(e => e.gates.length > 0));
     if (target === 6400) {

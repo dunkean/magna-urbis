@@ -65,16 +65,18 @@ describe('frame drawn signal', () => {
 });
 
 describe('request capture', () => {
-  it('costs nothing when off and keeps the last request per stage and town', () => {
+  it('costs nothing when off and counts calls while keeping only the last request per stage and town', () => {
     captureRequest('quarters', 'main', { seed: 'a' });
     expect(endRequestCapture()).toBeUndefined();
     beginRequestCapture(true);
     captureRequest('quarters', 'main', { seed: 'a' }, { n: 2, width: 100 });
     captureRequest('quarters', 'main', { seed: 'b' }, { n: 2, width: 100 });
     captureRequest('parcels', 'main', { seed: 'c' });
+    captureRequest('quarters', 'other', { seed: 'd' });
     expect(endRequestCapture()).toEqual([
-      { stage: 'quarters', town: 'main', request: { seed: 'b', n: 2, width: 100 } },
-      { stage: 'parcels', town: 'main', request: { seed: 'c' } },
+      { stage: 'quarters', town: 'main', count: 2, request: { seed: 'b', n: 2, width: 100 } },
+      { stage: 'parcels', town: 'main', count: 1, request: { seed: 'c' } },
+      { stage: 'quarters', town: 'other', count: 1, request: { seed: 'd' } },
     ]);
     expect(endRequestCapture()).toBeUndefined();
   });
