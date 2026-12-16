@@ -281,8 +281,13 @@ pub(super) fn extend(
     let mut occupied = outline.clone();
     occupied.extend(l.streets.iter().flat_map(street_land));
     let town = crate::settlements::demographics::floor("town");
-    let small_jump = from < town && site.population - from < 4 * town;
-    if enclosed || small_jump {
+    // Only an inherited regional crossing constrains where the first
+    // gates must go. Without one, keep the direct town's street plan.
+    let fixed_approaches = from < town
+        && site.population - from < 4 * town
+        && !roads.is_empty()
+        && l.streets.iter().any(|s| s.role == "regional");
+    if enclosed || fixed_approaches {
         // Fit around the old streets before gate placement and subdivision.
         // For a small open village, a long rural approach should not force
         // an oversized wall. Include it only when it stays near the core.
