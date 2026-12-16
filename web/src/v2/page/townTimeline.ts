@@ -1,4 +1,6 @@
 import type { Point } from '../../../../rust/bridge/urban';
+import type { PageState } from './contract';
+import { clearTownGrowth, setTownGrowth } from '../townGrowth';
 import type { World } from '../../gen/types';
 import { bboxOf, pointInRing } from '../../gen/geo/poly';
 import { GridIndex } from '../../gen/geo/spatial';
@@ -9,6 +11,13 @@ import { timelinePosition, timelineSteps, visitRoofs } from '../townTimeline';
 import './townTimeline.css';
 
 registerMessages({
+  'Show on map': { en: 'Show on map', fr: 'Afficher sur la carte' },
+  'Back to plan': { en: 'Back to plan', fr: 'Retour au plan' },
+  'Computing stage…': { en: 'Computing stage…', fr: 'Calcul de l’étape…' },
+  'Restoring map…': { en: 'Restoring map…', fr: 'Retour à la carte…' },
+  'Reconstructed stage': { en: 'Reconstructed stage', fr: 'Étape reconstituée' },
+  'Read-only map': { en: 'Read-only map', fr: 'Carte en lecture seule' },
+  'Map unavailable while generating.': { en: 'Map unavailable while generating.', fr: 'Carte indisponible pendant la génération.' },
   'Explore growth': { en: 'Explore growth', fr: 'Parcourir la croissance' },
   'Estimated preview': { en: 'Estimated preview', fr: 'Aperçu estimé' },
   'Generated stage': { en: 'Generated stage', fr: 'Étape générée' },
@@ -41,7 +50,7 @@ function path(rings: Point[][], closed = true) {
 
 /** Separate read-only plan. Scrubbing never swaps the editor world, triggers
  * generation, mutates a selection or changes the camera of the working map. */
-export function mountTimelineButton(parent: HTMLElement, world: World, key: string, name: string) {
+export function mountTimelineButton(parent: HTMLElement, state: PageState, world: World, key: string, name: string) {
   const snapshot = nativeCityRecords(world)?.[key];
   const source = snapshot?.growthSource,
     layout = snapshot?.layouts[0];
@@ -182,13 +191,136 @@ export function mountTimelineButton(parent: HTMLElement, world: World, key: stri
     button(head, '−', () => scaleBy(0.7)).ariaLabel = translate('Zoom out');
     button(head, '+', () => scaleBy(1.4)).ariaLabel = translate('Zoom in');
     button(head, 'Fit town', fit);
-    button(head, '×', () => dialog.close()).ariaLabel = translate('Close');
+    const close = button(head, '×', () => void leave(true));
+    close.ariaLabel = translate('Close');
+    const map = button(line, 'Show on map', () => void show());
+    map.id = 'town-history-map';
+    const note = document.createElement('small');
+    note.setAttribute('role', 'status');
+    note.hidden = true;
+    controls.append(note);
+    const toolbar = document.createElement('div');
+    toolbar.className = 'history-map-tools';
+    const caption = document.createElement('strong');
+    toolbar.append(caption);
+    toolbar.hidden = true;
+    dialog.append(toolbar);
+    const viewer = state.client.viewer;
+    let camera: ReturnType<typeof viewer.getView> | undefined;
+    let running = false;
+    function message(text: string) {
+      note.hidden = !text;
+      setText(note, text);
+    }
+    function lock(value: boolean) {
+      running = value;
+      dialog.setAttribute('aria-busy', String(value));
+      dialog.querySelectorAll<HTMLButtonElement | HTMLInputElement>('input,button').forEach(element => (element.disabled = value));
+    }
+    async function restore() {
+      if (!camera) return;
+      await state.client.show(state.world ?? world, true);
+      viewer.setView(camera);
+      await state.client.displaySettled();
+      camera = undefined;
+    }
+    async function leave(end: boolean) {
+      if (running) return;
+      if (camera) {
+        lock(true);
+        setText(caption, 'Restoring map…');
+        try {
+          await restore();
+        } catch (error) {
+          caption.textContent = String(error);
+          return;
+        } finally {
+          lock(false);
+        }
+        toolbar.hidden = true;
+        dialog.classList.remove('on-map');
+        state.smallPlaces?.start();
+        render();
+        slider.focus();
+      }
+      if (end) dialog.close();
+    }
+    async function show() {
+      if (running || camera) return;
+      if (state.busy) return message('Map unavailable while generating.');
+      const n = slider.valueAsNumber;
+      const final = n === steps.at(-1)!.population;
+      lock(true);
+      message('Computing stage…');
+      try {
+        await state.smallPlaces?.stop();
+        const base = state.pristine ?? state.world ?? world;
+        let shown = state.world ?? world;
+        if (!final) {
+          const settings = structuredClone(state.settings);
+          const origin = n >= source!.from ? source!.from : steps[0].population;
+          clearTownGrowth(settings, key);
+          settings.local[key] = { ...settings.local[key], population: n };
+          if (n > origin) setTownGrowth(settings, key, { from: origin, target: n });
+          shown = await state.client.run('town', settings, base, key, 'buildings', undefined, undefined, undefined, p => message(p.label), false, undefined, 'history');
+        }
+        const plan = nativeCityRecords(shown)?.[key]?.layouts[0];
+        if (!plan || plan.programme?.population !== n) throw new Error(translate('Map unavailable while generating.'));
+        camera = { ...viewer.getView() };
+        if (!final) await state.client.show(shown, true);
+        const size = Math.min(state.canvas.clientWidth, state.canvas.clientHeight);
+        const extent = plan.blocks.reduce((r, b) => b.shape.outer.reduce((r, p) => Math.max(r, radius(p)), r), 1);
+        viewer.setView({ cx: plan.center.x, cy: plan.center.y, scale: (0.41 * size) / extent, pitch: camera.pitch, yaw: camera.yaw });
+        await state.client.displaySettled();
+        caption.textContent = format.format(n) + ' · ' + translate(final ? 'Read-only map' : 'Reconstructed stage');
+        toolbar.hidden = false;
+        dialog.classList.add('on-map');
+        message('');
+      } catch (error) {
+        message(String(error));
+        await restore().catch(e => message(String(e)));
+        state.smallPlaces?.start();
+      } finally {
+        lock(false);
+        if (!toolbar.hidden) back.focus();
+      }
+    }
+    function zoomMap(by: number) {
+      const current = viewer.getView();
+      viewer.setView({ ...current, scale: current.scale * by });
+    }
+    button(toolbar, '−', () => zoomMap(0.7)).ariaLabel = translate('Zoom out');
+    button(toolbar, '+', () => zoomMap(1.4)).ariaLabel = translate('Zoom in');
+    const back = button(toolbar, 'Back to plan', () => void leave(false));
+    back.id = 'town-history-back';
+    button(toolbar, '×', () => void leave(true)).ariaLabel = translate('Close');
+    dialog.oncancel = e => {
+      e.preventDefault();
+      void leave(!camera);
+    };
+    dialog.onwheel = e => {
+      if (toolbar.hidden || running) return;
+      e.preventDefault();
+      zoomMap(Math.exp(-e.deltaY * 0.0015));
+    };
+    dialog.onpointerdown = e => {
+      if (e.target === dialog && !toolbar.hidden) dialog.setPointerCapture(e.pointerId);
+    };
+    dialog.onpointermove = e => {
+      if (running || toolbar.hidden || !dialog.hasPointerCapture(e.pointerId)) return;
+      const v = viewer.getView();
+      const a = v.yaw ?? 0;
+      const dx = (e.movementX * Math.cos(a) - e.movementY * Math.sin(a)) / v.scale;
+      const dy = (e.movementX * Math.sin(a) + e.movementY * Math.cos(a)) / v.scale;
+      viewer.setView({ ...v, cx: v.cx - dx, cy: v.cy - dy });
+    };
 
     function render() {
       if (!frame) frame = requestAnimationFrame(draw);
     }
     function draw() {
       frame = 0;
+      if (!toolbar.hidden) return;
       const n = slider.valueAsNumber;
       const { index, progress, stop, blocks: count, streets: ways, walls: circuits } = timelinePosition(steps, n);
       for (const id of cache.keys()) if (id < index - 1 || (id > index && steps[index].roofs)) cache.delete(id);

@@ -182,7 +182,7 @@ export interface V2WorkerRequest {
   roadEdit?: 'access' | 'rebuild';
   /** An edit inside one built town (outline, quarter, block, parcel, building): that town alone is rebuilt, without
    * its neighbours or the countryside. */
-  localEdit?: boolean;
+  localEdit?: boolean | 'history';
   /** The test hook asks for the worker clock of this local edit. */
   traceLocalEdit?: true;
   /** Test API (`__v2Test.captureRequests`): keep the engine requests of this run and send them back (requestCapture.ts). */

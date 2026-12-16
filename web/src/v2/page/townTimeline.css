@@ -132,3 +132,47 @@ dialog.town-timeline[open] {
     font-size: 16px;
   }
 }
+
+#town-history-map {
+  margin-inline-start: auto;
+  background: #edc786;
+  color: #241e14;
+  font-weight: 600;
+}
+.town-timeline[aria-busy='true'] button {
+  opacity: 0.6;
+  cursor: progress;
+}
+dialog.town-timeline.on-map[open] {
+  display: block;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  cursor: grab;
+  touch-action: none;
+}
+.town-timeline.on-map::backdrop {
+  background: transparent;
+}
+.town-timeline.on-map > :not(.history-map-tools) {
+  display: none;
+}
+.town-timeline .history-map-tools:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #23251f;
+  border: 1px solid #736746;
+  border-radius: 9px;
+  width: fit-content;
+  max-width: 95vw;
+  margin: 14px auto;
+  cursor: default;
+  box-shadow: 0 4px 18px #0005;
+}

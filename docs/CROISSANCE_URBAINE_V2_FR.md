@@ -29,11 +29,21 @@ Le [curseur](../web/src/v2/page/townTimeline.ts) affiche un plan en lecture seul
 
 Le [projet](../web/src/v2/townTimeline.ts) conserve les nombres d’îlots, de voies et d’enceintes hérités, ainsi que les contours des bâtiments des étapes passées dans une enveloppe de 8 Mio par ville. Les étapes récentes ont priorité. Si le bâti d’origine manque, par exemple pour une origine calculée jusqu’aux quartiers seulement, la vue estime le bâti à partir des îlots conservés. Une ancienne sauvegarde peut aussi fournir les phases sans le nombre exact de rues. La vue indique alors « Aperçu estimé ».
 
+**Afficher sur la carte** ouvre la population choisie dans le rendu habituel, en lecture seule. La cible finale réutilise la ville déjà affichée. Pour la dernière origine, le moteur reprend son plan enregistré et calcule les lots puis le bâti. Entre cette origine et la cible, il fait croître le plan enregistré. Avant la dernière origine, il repart de la première population connue avec les réglages actuels. Ces reconstitutions peuvent donc différer des anciens paliers. **Retour au plan** ou Échap rétablit la carte et son cadrage. Le projet et les deux populations saisies restent inchangés.
+
 ### Périmètre du premier prototype
 
 Le [formulaire](../web/src/v2/page/townGrowthPanel.ts) enregistre [deux populations](../web/src/v2/townGrowth.ts) dans les réglages du lieu. [L’orchestration V2](../web/src/v2/rustUrban.ts) reprend le plan courant s’il correspond à l’origine ou retrouve l’origine enregistrée dans le projet. Si aucun de ces plans ne convient, le moteur calcule les quartiers d’origine au même emplacement. Seule l’arrivée reçoit la chaîne complète de génération des bâtiments. Mesurer séparément les deux cas.
 
 Le [moteur de croissance](../rust/crates/core/src/urban/transition.rs) garde les quartiers et îlots de départ en tête du plan. Il prolonge les [rues accessibles](../rust/crates/core/src/urban/transition/streets.rs), découpe le terrain neuf et peut poser une [première enceinte](../rust/crates/core/src/urban/transition/walls.rs). La découpe cadastrale est recalculée sur le plan assemblé, avec densification sélective. La conservation exacte des lots, la filiation complète des objets et la réoccupation restent des objectifs ultérieurs. Les retouches qui ne peuvent pas être rattachées avec certitude doivent bloquer la transition.
+
+### Du village à la ville
+
+En zone automatique, un ancien quartier de village devient central à partir du seuil de bourg du catalogue. Sa phase prend la recette centrale de sa culture, sous réserve des réglages explicites. Le classement des îlots tient compte de la façade desservie et de la proximité du centre. Une croissance importante peut désormais sélectionner tous les îlots admissibles. Les places et les emprises de services restent protégées. Mesurer la densité sur le même ensemble d’îlots, en comptant les maisons et leur surface au sol.
+
+Pour un gain d’au moins quatre fois le seuil du bourg (4 000 habitants actuellement), [l’extension](../rust/crates/core/src/urban/transition/city.rs) reprend le dessin culturel de la cible avec sa graine, ses époques et ses enceintes. Le moteur découpe les quartiers et rues qui atteignent le noyau conservé, raccorde les extrémités accessibles et remappe les indices avant le programme. Une enceinte incompatible avec le noyau peut être écartée. Les faibles gains continuent à utiliser les sorties du réseau existant. Ce seuil est expérimental et peut produire une rupture en comparant deux cibles proches de la bascule.
+
+La comparaison directe se fait à site, entrées routières, culture, population finale et graine identiques. Compter les voies de la ville directe reprises sommet pour sommet. Un placement régional relancé à une autre taille peut déplacer le site et changer cette comparaison.
 
 ### Rejouer le prototype dans la V2
 

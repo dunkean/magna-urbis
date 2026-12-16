@@ -248,6 +248,19 @@ fn city_scale_growth_inherits_the_direct_street_plan() {
         city.streets.len()
     );
     assert!(common * 2 > direct.streets.len());
+    let lots = |l: &Layout| {
+        let partition = crate::urban::generate_parcels("growth", std::slice::from_ref(l), &Default::default())
+            .unwrap()
+            .remove(0);
+        partition
+            .parcels
+            .iter()
+            .filter(|p| p.block < village.blocks.len() && p.use_kind == "plot")
+            .count()
+    };
+    let (before, after) = (lots(&village), lots(&city));
+    eprintln!("plots on the same village blocks {before} -> {after}");
+    assert!(after > before);
     assert!(
         city.blocks
             .iter()

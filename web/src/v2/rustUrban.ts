@@ -795,9 +795,10 @@ export async function generateRustTown(
             Object.keys(settings.urban?.buildings ?? {}).some(id => id.startsWith(key + '/')))
         )
           throw new Error(GROWTH_INDEXED_EDITS_ERROR);
-        const layoutConfig = growthSource ? { ...config.layout, fixedSites: [key], growthBase: { from: growthSource.from, layout: growthSource.layout } } : config.layout;
-        const sites = growthSource ? inputs.sites.map(item => ({ ...item, center: growthSource.layout.center })) : inputs.sites;
-        snapshot.compositionLayouts = required<Layout[]>(await request('quarters', { ...inputs, sites, layoutConfig }), 'layouts');
+        // The retained layout supplies the realised centre. The target still
+        // needs exactly the same placement inputs as a direct city drawing.
+        const layoutConfig = growthSource ? { ...config.layout, growthBase: { from: growthSource.from, layout: growthSource.layout } } : config.layout;
+        snapshot.compositionLayouts = required<Layout[]>(await request('quarters', { ...inputs, layoutConfig }), 'layouts');
         if (growthSource && snapshot.compositionLayouts.find(layout => layout.key === key)?.structure?.growth?.from !== growthSource.from) {
           throw new Error(GROWTH_ENGINE_ERROR);
         }

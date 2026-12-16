@@ -215,7 +215,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     historyBuild.dataset.townGrow = 'history';
     setText(historyBuild, 'Generate with this history');
     history.panel.append(historyBuild);
-    mountTimelineButton(history.panel, state.world, key, s.name || translate('Settlement history'));
+    mountTimelineButton(history.panel, state, state.world, key, s.name || translate('Settlement history'));
     const syncHistoryButton = () => {
       historyBuild.hidden = !history.enabled.checked;
     };

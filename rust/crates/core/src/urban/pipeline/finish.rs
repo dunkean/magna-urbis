@@ -17,33 +17,7 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     let (site, surface, physical) = (town.site, town.surface, town.physical);
     // One lap per call, each with its own duration (`URBAN_PROFILE`).
     let mut laps = Lap::new("tail");
-    if let Some(mask) = &town.neighbour_land {
-        neighbours::enforce(layout, mask, true);
-    }
-    keep_regional_spans(layout, town);
-    if let Some(ground) = town.stilt {
-        ground.walkways(&mut layout.streets, physical);
-    }
-    network::bridge_water_on_ground(&mut layout.streets, surface, physical, config.max_street_grade);
-    laps.lap("bridge_water_on_ground");
-    fortification::trace_gates("bridge_water_on_ground", layout);
-    let gates: Vec<Point> = layout.enclosures.iter().flat_map(|e| e.gates.iter().copied()).collect();
-    if config.polish_road_ends {
-        network::polish_ends(&mut layout.streets, &gates, config.road_remnants);
-    }
-    laps.lap("polish_ends");
-    fortification::trace_gates("polish_ends", layout);
-    if config.road_mouths {
-        network::seat_mouths(&mut layout.streets);
-    }
-    laps.lap("seat_mouths");
-    fortification::trace_gates("seat_mouths", layout);
-    if config.deep_block_lanes {
-        deep_blocks::run(layout);
-    }
-    laps.lap("deep_blocks");
-    fortification::trace_gates("deep_blocks", layout);
-    kinds::precinct::place(layout, &town.original.settlement_form, site.population, surface);
+    streets(at, layout, &mut laps);
     access::summarize(layout, config);
     laps.lap("access.summarize");
     fortification::trace_gates("access.summarize", layout);
@@ -141,4 +115,38 @@ fn needs_bridgeheads(at: &Attempt<'_, '_>, layout: &Layout) -> bool {
         && layout.streets.iter().any(|s| matches!(s.role.as_str(), "bridge" | "approach"))
         || config.road_network_prune && network::bank_dead_ends(&layout.streets, physical))
         && layout.structure.as_ref().is_some_and(|s| s.mechanism != "legacy")
+}
+
+/// Shared by the normal finish and the city drawing before it is joined
+/// to the retained neighbourhood. No programme or cadastral pass here.
+pub(super) fn streets(at: &Attempt<'_, '_>, layout: &mut Layout, laps: &mut Lap) {
+    let (town, config) = (at.town, at.config);
+    let (site, surface, physical) = (town.site, town.surface, town.physical);
+    if let Some(mask) = &town.neighbour_land {
+        neighbours::enforce(layout, mask, true);
+    }
+    keep_regional_spans(layout, town);
+    if let Some(ground) = town.stilt {
+        ground.walkways(&mut layout.streets, physical);
+    }
+    network::bridge_water_on_ground(&mut layout.streets, surface, physical, config.max_street_grade);
+    laps.lap("bridge_water_on_ground");
+    fortification::trace_gates("bridge_water_on_ground", layout);
+    let gates: Vec<Point> = layout.enclosures.iter().flat_map(|e| e.gates.iter().copied()).collect();
+    if config.polish_road_ends {
+        network::polish_ends(&mut layout.streets, &gates, config.road_remnants);
+    }
+    laps.lap("polish_ends");
+    fortification::trace_gates("polish_ends", layout);
+    if config.road_mouths {
+        network::seat_mouths(&mut layout.streets);
+    }
+    laps.lap("seat_mouths");
+    fortification::trace_gates("seat_mouths", layout);
+    if config.deep_block_lanes {
+        deep_blocks::run(layout);
+    }
+    laps.lap("deep_blocks");
+    fortification::trace_gates("deep_blocks", layout);
+    kinds::precinct::place(layout, &town.original.settlement_form, site.population, surface);
 }

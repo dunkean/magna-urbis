@@ -102,7 +102,7 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
         if (trace) trace.computing = traceTime();
         try {
           world = await stage(effective =>
-            request.localEdit ? updateLocalTown(world!, effective, request.key!, progress) : request.townStage ? generateTownStage(world!, effective, request.key!, request.townStage, progress) : generateTown(world!, effective, request.key!, progress),
+            request.localEdit ? updateLocalTown(world!, effective, request.key!, progress, request.localEdit === 'history') : request.townStage ? generateTownStage(world!, effective, request.key!, request.townStage, progress) : generateTown(world!, effective, request.key!, progress),
           );
         } finally {
           if (trace) trace.computed = traceTime();

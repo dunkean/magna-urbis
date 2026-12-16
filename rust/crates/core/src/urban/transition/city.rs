@@ -115,7 +115,6 @@ pub(super) fn extend(
     draw.overrides.walls.clear();
     draw.quarter_edits = None;
     draw.block_edits = None;
-    draw.fixed_sites.insert(site.key.clone());
     let mut target = pipeline::growth_drawing(seed, site, &draw, surface, roads)?;
     let mut core: Vec<_> = l.quarters.iter().map(|q| q.shape.clone()).collect();
     let mut protected: Vec<_> = l.blocks.iter().map(|b| b.shape.clone()).collect();

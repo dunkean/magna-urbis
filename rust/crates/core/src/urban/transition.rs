@@ -203,6 +203,7 @@ pub(super) fn grow(
     // handed to a probe, returned to the user or used as a cache key.
     let mut original = input.clone();
     let GrowthBase { from, mut layout } = *original.growth_base.take().unwrap();
+    let requested = site;
     let mut site = site.clone();
     site.center = layout.center;
     let (cfg, kind) = kinds::effective(&site, &original, roads);
@@ -239,7 +240,7 @@ pub(super) fn grow(
     // trunk roads, tissue and walls). Never run both drawing strategies.
     if site.population - from >= 4 * crate::settlements::demographics::floor("town")
     {
-        city::extend(seed, &mut layout, &site, &cfg, surface, roads, from)?;
+        city::extend(seed, &mut layout, requested, &cfg, surface, roads, from)?;
     } else {
         let (zone, recipe_name) = if existing_walls {
             ("faubourg", "faubourg")

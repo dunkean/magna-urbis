@@ -37,7 +37,12 @@ impl Formal {
 
 pub(super) fn growth_drawing(town: &Town<'_>) -> Result<Layout, String> {
     let at = attempt(town, town.config)?;
-    quarter_pass(&at, town.config, town.site)
+    let mut layout = quarter_pass(&at, town.config, town.site)?;
+    super::finish::streets(&at, &mut layout, &mut Lap::new("tail"));
+    network::clear_water(&mut layout, town.site.population, town.physical,
+        town.stilt.map(|_| town.surface), town.config.max_street_grade);
+    network::uncross_decks(&mut layout, town.physical, town.config);
+    Ok(layout)
 }
 
 /// The finished formal plan at `config` and, with structural quarter edits,

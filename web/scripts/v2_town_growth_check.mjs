@@ -143,6 +143,20 @@ try {
       const after = await read();
       assert.equal(after.population, target);
       assert.deepEqual(after.calls, town.calls);
+      await page.locator('#settlement-list [data-town-timeline=main]').click();
+      for (const n of [3200, 4800, 6400]) {
+        await slider.fill(String(n));
+        await page.locator('#town-history-map').click();
+        await modal.locator('.history-map-tools').waitFor({ state: 'visible', timeout: 150_000 });
+        const caption = await modal.locator('.history-map-tools strong').textContent();
+        assert.equal(caption.replace(/\D/g, ''), String(n));
+        assert.equal((await read()).population, target, 'Preview must not replace the editor world');
+        await page.locator('#town-history-back').click();
+        await slider.waitFor({ state: 'visible', timeout: 60_000 });
+      }
+      await page.keyboard.press('Escape');
+      await modal.waitFor({ state: 'detached' });
+      assert.deepEqual((await read()).layout, town.layout);
     }
   }
   assert.deepEqual(errors, []);

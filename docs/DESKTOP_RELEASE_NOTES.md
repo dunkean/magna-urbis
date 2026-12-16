@@ -2,6 +2,7 @@
 
 - Large historical expansions now follow the same cultural street and district patterns as new cities. Former village blocks can become a denser town centre.
 
+- Show any population from the history slider on the main map. Inspect the reconstructed town and return to your original view without changing the project.
 - Explore a town’s growth with a population slider. Jump to saved stages or preview the changes between them without rebuilding the town.
 - Give a town a history by choosing its original and final populations. New districts grow from the earlier streets, and selected blocks gain narrower plots.
 

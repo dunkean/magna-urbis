@@ -984,7 +984,7 @@ export async function generateTownStage(regionWorld: World, settings: V2Settings
 
 /** Edits inside one built town (outline, quarter, block, parcel, building) stay inside it: neither the neighbouring
  * towns nor the countryside are replanned, and the terrain and land use are kept. */
-export async function updateLocalTown(source: World, settings: V2Settings, key: string, onProgress?: ProgressCallback): Promise<World> {
+export async function updateLocalTown(source: World, settings: V2Settings, key: string, onProgress?: ProgressCallback, history = false): Promise<World> {
   validateSettings(settings);
   assertRegion(source, settings);
   const cities = source.debug?.v2RustCities as Record<string, import('./rustUrban').RustTownSnapshot> | undefined;
@@ -995,7 +995,16 @@ export async function updateLocalTown(source: World, settings: V2Settings, key: 
     stats: { ...source.stats },
     debug: { ...source.debug, v2TownBridges: { ...(source.debug?.v2TownBridges as object) }, ...(cities ? { v2RustCities: { ...cities } } : {}) },
   };
-  await buildTown(world, settings, key, onProgress, { localEdit: cities?.[key]?.stage ?? 'buildings' });
+  if (history) {
+    // A milestone has a real street plan, even when it was never taken
+    // through the building stage. Reuse that drawing exactly when present.
+    const origin = cities?.[key]?.growthSource;
+    const retained = origin && settings.local[key]?.population === origin.from && !settings.urban?.local?.[key]?.growth ? [origin.layout] : undefined;
+    const { generateRustTown } = await import('./rustUrban');
+    await buildTown(world, settings, key, onProgress, 'buildings', generateRustTown(world, settings, key, onProgress, 'buildings', undefined, undefined, retained));
+  } else {
+    await buildTown(world, settings, key, onProgress, { localEdit: cities?.[key]?.stage ?? 'buildings' });
+  }
   // The native engine only refreshes the cached city ground metadata on the terrain copy.
   return { ...world, terrain: source.terrain, landuse: source.landuse };
 }
