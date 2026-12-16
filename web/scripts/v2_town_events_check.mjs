@@ -37,7 +37,7 @@ try {
         population: world.settlements.find(s => s.key === 'main').population,
         programme: l.programme.population,
         origin: snapshot.growthSource.digest,
-        culture: l.culture,
+        culture: world.settlements.find(s => s.key === 'main').culture,
         phases: [...new Set(l.phases.map(p => p.culture))],
         streets: hash(l.streets),
         roofs: hash(world.urban.buildings.map(b => b.poly)),
@@ -86,6 +86,7 @@ try {
   const event = await apply(choices.getByRole('button', { name: 'Change culture' }), 1500, 0);
   assert.equal(event.culture, target);
   assert.equal(event.streets, first.streets);
+  assert.equal(event.roofs, first.roofs);
   const peak = await visit(0, 6000);
   assert.ok(peak.phases.includes(target));
   assert.ok(peak.phases.includes(first.culture));

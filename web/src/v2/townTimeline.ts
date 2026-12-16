@@ -97,8 +97,14 @@ export function historyAt(g: TownGrowth) {
     if (event.kind === 'weather') continue;
     if (event.kind === 'use') uses.push(event);
     else {
-      if (event.kind === 'culture') culture = event.culture;
-      milestones.push({ event, peak: Math.max(...points.slice(0, event.leg + 1), event.population) });
+      const boundary = Math.max(...points.slice(0, event.leg + 1), event.population);
+      if (event.kind === 'culture') {
+        culture = event.culture;
+        // The settlement changes culture immediately. Its built fabric
+        // changes only when there is new construction beyond this date.
+        if (boundary === peak) continue;
+      }
+      milestones.push({ event, peak: boundary });
     }
   }
   // A new record high extends the previous peak. Preserve completed

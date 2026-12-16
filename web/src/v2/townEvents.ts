@@ -20,9 +20,7 @@ export async function planWithEvents(from: number, layout: Layout, target: numbe
     if (peak > from) await advance(peak);
     if (event.kind === 'checkpoint') continue;
     if (event.kind === 'culture') {
-      if (layout.culture === event.culture) continue;
       config = { ...config, culture: event.culture, recipe: 'auto', preset: 'culture', tissue: 'culture' };
-      await advance(peak);
     } else if (event.remove) {
       const wall = event.remove;
       if (!layout.enclosures?.some(e => e.edit_key === wall)) throw new Error('The dated wall is missing from this plan.');

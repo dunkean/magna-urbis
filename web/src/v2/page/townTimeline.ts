@@ -70,6 +70,7 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     const layout = nativeCityRecords(state.world)?.[key]?.layouts[0];
     if (!layout) return;
     expand(false);
+    editor.panel.open = false;
     const { x: cx, y: cy } = layout.center;
     const extent = layout.blocks.reduce((r, b) => b.shape.outer.reduce((r, p) => Math.max(r, Math.hypot(p.x - cx, p.y - cy)), r), 1);
     const viewer = state.client.viewer;
@@ -209,7 +210,7 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     revision = JSON.stringify(growth);
     selectedLeg = growth.leg ?? 0;
     const points = endpoints(growth);
-    phases.replaceChildren(...points.slice(1).map((n, i) => new Option(i + 1 + '   ' + format.format(points[i]) + '\u2192' + format.format(n), String(i))));
+    phases.replaceChildren(...points.slice(1).map((n, i) => new Option(i + 1 + '  \u00b7  ' + format.format(points[i]) + ' \u2192 ' + format.format(n), String(i))));
     phases.hidden = points.length === 2;
     phases.value = String(selectedLeg);
     editor.load(growth, nativeCityRecords(world)![key]);

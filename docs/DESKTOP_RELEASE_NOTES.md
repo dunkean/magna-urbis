@@ -3,7 +3,7 @@
 - Use Continue the open burg in the Azgaar importer to add a later population and culture to a matching single-burg project.
 - Append periods of growth, decline and recovery in Explore growth. Revisit the same population at different times and keep the selected stage in your project.
 - Age vacant homes into ruins and open plots. A population drop alone leaves the streets and buildings in place.
-- Change culture, build a first town wall or turn a former circuit into a boulevard at a chosen stage. New districts follow the incoming culture.
+- Change culture, build a first town wall or turn a former circuit into a boulevard at a chosen stage. The culture change keeps existing buildings in place and guides new districts.
 - Set a building lot's use from the current stage onward. Earlier plans stay unchanged.
 - Town growth follows connected roads and adapts to slopes. Some dead ends can now extend into open land.
 - In Satellite, more natural ground shows through empty blocks on the outskirts of towns.

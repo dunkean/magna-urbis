@@ -94,7 +94,7 @@ A use event records the role, native parcel ID and a point inside the original b
 
 ### Culture and fortifications
 
-**Change culture** retains the old phase identities. New quarters use the new culture. Retained blocks take their recipes from their phases, so a change does not reskin the entire town. The engine requests an intermediate drawing at each structural boundary, then computes parcels and buildings only for the selected town.
+**Change culture** updates the settlement immediately while keeping the existing streets and buildings at that date. Further expansion retains the old phase identities. New quarters use the new culture. Retained blocks take their recipes from their phases, so a change does not reskin the entire town. The engine requests an intermediate drawing at each structural boundary, then computes parcels and buildings only for the selected town.
 
 **Build a wall** requests a first automatic circuit at the applied stage. **Convert to boulevard** targets a particular existing circuit. Its dry, connected sections must fit clear of occupied blocks. A failed fit is reported. Further outer circuits are still chosen by the expansion planner. A freehand wall drawn across multiple periods would also need conflict handling for roads, gates, houses and subsequent events.
 

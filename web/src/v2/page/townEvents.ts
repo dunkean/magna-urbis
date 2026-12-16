@@ -53,7 +53,7 @@ export function historyEditor(commit: (growth: TownGrowth) => void) {
   function load(g: TownGrowth, snapshot: RustTownSnapshot) {
     body.replaceChildren();
     const points = endpoints(g);
-    const { leg, population, peak } = historyAt(g);
+    const { leg, population, peak, culture } = historyAt(g);
     const next = document.createElement('input');
     next.type = 'number';
     next.id = 'town-history-next';
@@ -80,11 +80,11 @@ export function historyEditor(commit: (growth: TownGrowth) => void) {
       cultures.ariaLabel = translate('Change culture');
       const layout = snapshot.layouts[0];
       for (const { label, value } of urbanCultureChoices()) cultures.add(new Option(translate(label), value));
-      cultures.value = layout.culture;
+      cultures.value = culture ?? layout.culture;
       row(
         cultures,
         button('Change culture', () => {
-          if (cultures.value && cultures.value !== layout.culture) add({ ...date, kind: 'culture', culture: cultures.value });
+          if (cultures.value && cultures.value !== (culture ?? layout.culture)) add({ ...date, kind: 'culture', culture: cultures.value });
         }),
       );
       const walls = layout.enclosures?.filter(w => !w.purpose && w.edit_key) ?? [];
@@ -100,14 +100,23 @@ export function historyEditor(commit: (growth: TownGrowth) => void) {
         age.type = 'range';
         age.ariaLabel = translate('Weathering');
         age.id = 'town-history-weather';
-        age.value = '75';
+        const weather = g.events?.find(e => e.kind === 'weather' && e.leg === leg && e.population === population);
+        age.value = String(weather?.kind === 'weather' ? Math.round(weather.exposure * 100) : 75);
+        const value = document.createElement('output');
+        value.htmlFor.add(age.id);
+        age.oninput = () => {
+          value.textContent = age.value + '%';
+        };
+        value.textContent = age.value + '%';
         row(
           age,
+          value,
           button('Age vacant buildings', () => add({ ...date, kind: 'weather', exposure: age.valueAsNumber / 100 })),
         );
       }
     }
-    for (const e of g.events ?? []) {
+    const events = [...(g.events ?? [])].sort((a, b) => a.leg - b.leg || Math.sign(points[a.leg + 1] - points[a.leg]) * (a.population - b.population));
+    for (const e of events) {
       const label = e.kind === 'culture' ? e.culture : e.kind === 'use' ? e.role : e.kind === 'wall' ? translate(e.remove ? 'Convert to boulevard' : 'Build a wall') : translate('Weathering') + ' ' + Math.round(e.exposure * 100) + '%';
       const remove = button('×', () => commit({ ...g, events: g.events?.filter(other => other !== e) }));
       remove.ariaLabel = translate('Remove event');

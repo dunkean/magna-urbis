@@ -733,7 +733,7 @@ export async function generateRustTown(
     }
   }
   const anchor = growthSource && timelineAnchor(growthSource, population);
-  if (history?.culture) {
+  if (history?.milestones.some(m => m.event.kind === 'culture')) {
     config.parcels = { ...config.parcels, culture: 'site' };
     const parent = urbanParentControls(settings.urban ?? {}, local ?? {}, key);
     config.houses = merge<PlacementBatchSettings>(parent?.houses, local?.houses);
@@ -1423,6 +1423,10 @@ export async function generateRustTown(
       if (editTarget) installEdit(editTarget);
     }
     snapshot.editState = editState;
+  }
+  if (stageIndex >= 3 && dated) {
+    const built = new Set(snapshot.scene?.buildings.map(b => b.parcel_id));
+    if ([...dated.roles.keys()].some(id => !built.has(id))) throw new Error('The dated building could not be built on the retained lot.');
   }
   // An earlier stopping stage intentionally removes the display of downstream products while retaining them for reuse.
   snapshot.stage = target;

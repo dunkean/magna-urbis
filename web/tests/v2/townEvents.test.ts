@@ -89,7 +89,6 @@ describe('chronological milestones', () => {
     });
     expect(calls).toEqual([
       [200, 8000, 'founding', 'none'],
-      [8000, 8000, 'medina', 'none'],
       [8000, 15000, 'medina', 'none'],
       [15000, 20000, 'medina', 'none'],
       [20000, 20000, 'medina', 'wall'],
@@ -97,6 +96,7 @@ describe('chronological milestones', () => {
     expect(plan.culture).toBe('medina');
     expect(layout.culture).toBe('founding');
     expect(historyAt(selectLeg(g, 0, 7999)).milestones).toEqual([]);
+    expect(historyAt(selectLeg(g, 0, 8000))).toMatchObject({ culture: 'medina', milestones: [] });
   });
   it('requires an interior match after subdivision, even when a native ID is reused', () => {
     const lot = (id: string, x: number) => ({
