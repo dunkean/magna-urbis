@@ -2,6 +2,7 @@ import type { BiomeName } from '../../gen/biomes';
 import type { CoastOpt, Relief, RiverOpt } from '../../gen/options';
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import type { ExternalCityHints } from './types';
+import { fmgGrowth } from './fmgGrowth';
 import { coastSide, parseWatabouUrl } from './watabou';
 import { fmgShoreOffMap, parseFmgShore, type FmgShore } from './fmgCoast';
 import { importExtent } from './apply';
@@ -313,10 +314,12 @@ function parseBurgJson(text: string): ExternalCityHints | null {
   if (!isBurg(burg)) return null;
   const on = (v: unknown) => (typeof v === 'number' ? v > 0 : v === true);
   const cultureName = typeof burg.culture === 'string' ? burg.culture : typeof burg.cultureName === 'string' ? burg.cultureName : undefined;
-  return toHints({
+  const raw = typeof burg.population === 'number' ? burg.population * FMG_POPULATION_SCALE * FMG_URBANIZATION_RATE : undefined;
+  const growth = fmgGrowth(burg, raw === undefined ? undefined : Math.round(raw));
+  const hints = toHints({
     id: String(burg.i),
     name: typeof burg.name === 'string' ? burg.name : undefined,
-    population: typeof burg.population === 'number' ? burg.population * FMG_POPULATION_SCALE * FMG_URBANIZATION_RATE : undefined,
+    population: growth?.target ?? raw,
     group: str(burg.group),
     cultureName,
     type: typeof burg.type === 'string' ? burg.type : undefined,
@@ -331,6 +334,7 @@ function parseBurgJson(text: string): ExternalCityHints | null {
     mfcgSeed: typeof burg.MFCG === 'string' || typeof burg.MFCG === 'number' ? String(burg.MFCG) : undefined,
     tags: Array.isArray(burg.tags) ? burg.tags.filter((t): t is string => typeof t === 'string').map(t => t.trim().toLowerCase()) : [],
   });
+  return growth ? { ...hints, population: growth.at ?? growth.target, growth } : hints;
 }
 
 type Json = Record<string, unknown>;
@@ -342,6 +346,9 @@ const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : 
 
 /** The export script's object: population in people, elevation m, temperature °C, precipitation mm. */
 function parseFmgExport(d: Json): ExternalCityHints {
+  const people = num(d.population);
+  const growth = fmgGrowth(d, people);
+  const target = growth?.target ?? people;
   const culture = obj(d.culture),
     biome = obj(d.biome);
   const coast = d.coast === null ? null : obj(d.coast);
@@ -353,14 +360,14 @@ function parseFmgExport(d: Json): ExternalCityHints {
   let shore = waterfront ? parseFmgShore(sea, coast?.shore) : undefined;
   // FMG marks every land cell beside the ocean as coastal, and its cells are kilometres wide. A town that is not a port
   // is coastal only when FMG measured its shore within the imported map; older exports give no distance.
-  if (side && side !== 'none' && d.port !== true && (shore?.km === undefined || fmgShoreOffMap(shore, importExtent(num(d.population) ?? 2500)))) {
+  if (side && side !== 'none' && d.port !== true && (shore?.km === undefined || fmgShoreOffMap(shore, importExtent(target ?? 2500)))) {
     side = 'none';
     shore = undefined;
   }
-  return toHints({
+  const hints = toHints({
     id: String(d.i ?? '0'),
     name: str(d.name),
-    population: num(d.population),
+    population: target,
     group: str(d.group),
     cultureName: str(culture.name),
     cultureBase: resolveFmgNameBase(culture.baseId, undefined) ?? (typeof culture.base === 'number' ? culture.base : str(culture.base)),
@@ -388,6 +395,7 @@ function parseFmgExport(d: Json): ExternalCityHints {
     mfcgSeed: str(d.mfcgSeed),
     tags: [],
   });
+  return growth ? { ...hints, population: people, growth } : hints;
 }
 
 function isBurg(value: unknown): value is Record<string, unknown> {

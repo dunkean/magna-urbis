@@ -73,9 +73,12 @@ export function effectiveRegion(settings: V2Settings): { placement: SettlementCo
     remotePlaces: 1,
     ...p,
   };
-  const mainPopulation = local.population ?? (o.population > 0 ? o.population : SIZE_SHORTCUT[o.size]);
+  // The list fixes the regional site. A history cursor changes the urban
+  // population only, otherwise opening at another date can move the town.
+  const listedMain = manualList && settings.urban?.local?.main?.growth ? p?.list?.find(spec => spec.key === 'main') : undefined;
+  const mainPopulation = listedMain?.population ?? local.population ?? (o.population > 0 ? o.population : SIZE_SHORTCUT[o.size]);
   placement.main = { ...regionSpec('main', mainPopulation), culture: o.culture, siteType: o.siteType ?? 'auto', position: o.center, sitePrefs: o.sitePrefs ?? {}, ...p?.main, key: 'main' };
-  if (local.population !== undefined) placement.main.population = local.population;
+  if (local.population !== undefined || listedMain) placement.main.population = mainPopulation;
   if (local.culture !== undefined) placement.main.culture = local.culture;
   if (local.siteType !== undefined) placement.main.siteType = local.siteType;
   if (local.center !== undefined) placement.main.position = local.center;
@@ -88,7 +91,7 @@ export function effectiveRegion(settings: V2Settings): { placement: SettlementCo
       ...regionSpec(index ? 'place-' + index : 'main'),
       ...spec,
       ...(overrides.center ? { position: overrides.center } : {}),
-      ...(overrides.population !== undefined ? { population: overrides.population } : {}),
+      ...(overrides.population !== undefined && !settings.urban?.local?.[spec.key]?.growth ? { population: overrides.population } : {}),
       ...(overrides.culture ? { culture: overrides.culture } : {}),
       ...(overrides.siteType ? { siteType: overrides.siteType } : {}),
       ...(overrides.sitePrefs ? { sitePrefs: { ...spec.sitePrefs, ...overrides.sitePrefs, weights: { ...spec.sitePrefs?.weights, ...overrides.sitePrefs.weights } } } : {}),

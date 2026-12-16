@@ -1,3 +1,4 @@
+import { fmgGrowth } from '../externalCity/fmgGrowth';
 import { Delaunay } from 'd3-delaunay';
 import { FMG_POPULATION_SCALE, FMG_URBANIZATION_RATE, resolveFmgNameBase, pickMuCulture } from '../externalCity/azgaarTables';
 
@@ -10,6 +11,7 @@ export interface FmgBurg {
   y: number;
   name: string;
   population: number;
+  growth?: import('../contracts').TownGrowth;
   culture?: string;
   group?: string;
   port?: boolean;
@@ -117,10 +119,11 @@ function readRecords(source: string): FmgMap {
     const base = sourceCulture?.base;
     const nameBase = resolveFmgNameBase(base, text(sourceCulture?.name));
     const people = Math.max(1, Math.round(positive(burg.population, 0) * populationScale * urbanization));
-    const culture = pickMuCulture(nameBase, [text(burg.type), text(sourceCulture?.type)], `mfcg-${burg.MFCG || seed + String(id).padStart(4, '0')}`, { population: people, capital: !!burg.capital });
+    const growth = fmgGrowth(burg, number(burg.population) > 0 ? people : undefined);
+    const culture = pickMuCulture(nameBase, [text(burg.type), text(sourceCulture?.type)], `mfcg-${burg.MFCG || seed + String(id).padStart(4, '0')}`, { population: growth?.target ?? people, capital: !!burg.capital });
     const group = text(burg.group).slice(0, 128);
     const port = burg.port === true || number(burg.port) > 0;
-    burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), culture, ...(group && { group }), ...(port && { port: true }) });
+    burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), ...(growth && { growth }), culture, ...(group && { group }), ...(port && { port: true }) });
   }
 
   const mesh = Delaunay.from(points);

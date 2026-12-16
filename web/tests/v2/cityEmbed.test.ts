@@ -1,3 +1,6 @@
+import { fmgBurgSettings } from '../../src/v2/externalCity/fmgBurgSettings';
+import { effectiveRegion } from '../../src/v2/regionSettings';
+import { parseProject, serializeProject } from '../../src/v2/project';
 import { cityEmbedBounds, cityEmbedSettings, compactTownBounds } from '../../src/v2/cityEmbedGeneration';
 import { effectiveTerrainSettings } from '../../src/v2/terrainSettings';
 import { applyExternalCity } from '../../src/v2/externalCity/apply';
@@ -19,6 +22,42 @@ import { embedCultureChoices, embedOptions, payloadBurg, payloadOptions, resolve
 const read = (url: URL) => cityEmbedHints(cityEmbedSource(url));
 
 describe('city iframe contract', () => {
+  it('keeps the physical recipe and origin across FMG population requests and the studio hand-off', () => {
+    const url = new URL('https://mu.test/embed.html?name=Levant&populationFrom=200&population=20000&cultureBase=English');
+    const end = read(url);
+    const earlier = cityEmbedPopulationUrl(url, 15000);
+    const burg = read(earlier);
+    expect(burg.seed).toBe(end.seed);
+    expect(burg.population).toBe(15000);
+    expect(burg.growth).toEqual({ from: 200, at: 15000, target: 20000 });
+    expect(read(new URL(earlier.href.replace('15000', '200'))).seed).toBe(end.seed);
+    const link = new URL(cityEmbedEditorUrl(earlier));
+    expect(cityEmbedHints(new URLSearchParams(link.hash.slice(1)).get('city')!)).toEqual(burg);
+    const studio = fmgBurgSettings(burg);
+    const frame = cityEmbedSettings(burg, false);
+    const target = cityEmbedSettings(end, false);
+    for (const settings of [frame, studio, parseProject(serializeProject(studio)).settings]) {
+      expect(settings.local.main.population).toBe(15000);
+      expect(settings.urban?.local?.main.growth).toEqual(burg.growth);
+      expect(settings.options.seed).toBe(target.options.seed);
+      expect(settings.extent).toEqual(target.extent);
+      expect(effectiveRegion(settings).placement.list).toEqual(effectiveRegion(target).placement.list);
+      expect(settings.urban?.layout).toEqual(target.urban?.layout);
+    }
+    expect(frame.urban?.through).toBe('buildings');
+    expect(target.urban?.through).toBe('layout');
+  });
+
+  it('keeps FMG history opt-in, uses people in rich payloads and rejects out-of-range dates', () => {
+    const source = { format: 'fmg-burg-v1', i: 8, mfcgSeed: 'seed', name: 'Nacre', population: 2500 };
+    expect(cityEmbedHints(JSON.stringify(source)).growth).toBeUndefined();
+    const growth = { from: 200, target: 2500 };
+    expect(cityEmbedHints(JSON.stringify({ ...source, populationFrom: 200 })).growth).toEqual(growth);
+    for (const params of ['populationFrom=0', 'populationFrom=two', 'populationFrom=2500', 'populationFrom=100&populationTarget=2000', 'populationTarget=3000', 'populationFrom=1.5', 'populationFrom=100&populationTarget=7000000']) {
+      expect(() => read(new URL('https://mu.test/embed.html?seed=foo&population=2500&' + params))).toThrow(/Invalid FMG history/);
+    }
+  });
+
   it('provides localized loading and generation messages for every bundled FMG locale', async () => {
     const catalogues = import.meta.glob<Record<string, string>>('../../src/v2/embedLocales/*.json', { eager: true, import: 'default' });
     const stages = ['unknown', 'terrain', 'roads', 'urban-layout', 'urban-parcels', 'urban-buildings', 'complete'];

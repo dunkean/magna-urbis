@@ -1,6 +1,7 @@
 import type { V2Settings } from '../contracts';
 import { defaultSettings } from '../settings';
 import { embedCrop, type EmbedOptions } from '../cityEmbedOptions';
+import { setTownGrowth } from '../townGrowth';
 import { applyExternalCity } from './apply';
 import type { ExternalCityHints } from './types';
 import { fmgPlainRelief } from './fmgPlainRelief';
@@ -17,6 +18,10 @@ export function fmgBurgDensity(hints: Pick<ExternalCityHints, 'seed' | 'populati
 
 /** One physical recipe for a script import, the FMG frame and its Open in Magna Urbis link. */
 export function fmgBurgSettings(hints: ExternalCityHints, options?: EmbedOptions): V2Settings {
+  const growth = hints.growth;
+  // Freeze the physical recipe at the destination, including relief, site
+  // form and local density. Only the urban stage sees the selected step.
+  if (growth) hints = { ...hints, population: growth.target };
   const settings = applyExternalCity({ ...hints, ...(options?.culture ? { culture: options.culture } : {}), ...(options?.form ? { form: options.form } : {}) }, defaultSettings(), embedCrop(options));
   // Both entry points use the deterministic physical CPU path; backend selection still follows the host.
   settings.runtime!.compute = 'cpu';
@@ -44,5 +49,6 @@ export function fmgBurgSettings(hints: ExternalCityHints, options?: EmbedOptions
     const span = variedTown && settings.options.coast === 'none' ? Math.sqrt(population / 5000) * 410 : 0;
     settings.terrain = { ...settings.terrain, modification: fmgPlainRelief(hints.seed, settings.extent, settings.terrain?.coastTrace, span) };
   }
+  if (growth) setTownGrowth(settings, 'main', growth);
   return settings;
 }

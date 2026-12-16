@@ -4,6 +4,7 @@
 - Large historical expansions now follow the same cultural street and district patterns as new cities. Former village blocks can become a denser town centre.
 
 - The Places list updates a settlement’s size group after you rebuild it with a new population.
+- Open an FMG town or region at a chosen population. Optional populationFrom and populationTarget fields keep the same regional sites as the population changes.
 - Scrub through a collapsible growth preview before applying a population. Intermediate drawings estimate how streets and blocks fill in.
 - Apply a population from the growth slider directly to the town. Save and reopen at that stage, then revisit the original or final population.
 - The timeline now uses the main map for streets, buildings and walls. Zoom, tilt and inspect the town while the slider is open.

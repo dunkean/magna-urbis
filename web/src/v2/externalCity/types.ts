@@ -17,6 +17,8 @@ export interface ExternalCityHints {
   name?: string;
   /** Inhabitants, already scaled to real people. */
   population?: number;
+  /** Optional FMG history. The physical site uses the fixed destination. */
+  growth?: import('../contracts').TownGrowth;
   /** Named FMG burg group, independent of the geographic burg type. */
   group?: string;
   river?: RiverOpt;

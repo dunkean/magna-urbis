@@ -38,10 +38,10 @@ export function cityEmbedSettings(hints: ExternalCityHints, local: boolean, mode
   const backend = local ? 'native' : 'rust';
   settings.generation = 'procedural';
   delete settings.decor;
-  settings.local = {};
+  if (!hints.growth) settings.local = {};
   settings.region = { ...settings.region, autoBuildPopulation: 0 };
   settings.runtime = { backend, autoBackend: false, source: 'procedural', compute: 'cpu' };
-  settings.urban = { ...(settings.urban?.layout && { layout: settings.urban.layout }), backend, architecture: 'silhouette', through: mode === 'compact' && cityEmbedStartsWithBlocks(hints.population) ? 'layout' : 'buildings' };
+  settings.urban = { ...(hints.growth && { local: settings.urban?.local }), ...(settings.urban?.layout && { layout: settings.urban.layout }), backend, architecture: 'silhouette', through: mode === 'compact' && cityEmbedStartsWithBlocks(hints.population) ? 'layout' : 'buildings' };
   const composition = presetComposition('minimal');
   if (hints.season !== undefined) composition.effects.season = hints.season;
   settings.appearance = { style: 'parchment', composition };

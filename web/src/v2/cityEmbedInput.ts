@@ -27,10 +27,20 @@ export function cityEmbedSource(url: URL): string {
     const watabou = new URL('https://watabou.github.io/city-generator/');
     watabou.search = p.toString();
     watabou.searchParams.delete('lang');
+    const history = p.has('populationFrom') || p.has('populationTarget');
+    if (history) {
+      // The fallback seed comes from this URL. A different slider position
+      // must not change its seed when the host omitted an explicit one.
+      watabou.searchParams.delete('populationFrom');
+      watabou.searchParams.delete('populationTarget');
+      if (p.has('populationTarget')) watabou.searchParams.set('population', p.get('populationTarget')!);
+    }
     return JSON.stringify({
       format: 'fmg-burg-v1',
       i: p.get('id') ?? 0,
       mfcg: watabou.href,
+      ...(history && { population: n('population'), populationFrom: n('populationFrom') ?? null }),
+      ...(p.has('populationTarget') && { populationTarget: n('populationTarget') ?? null }),
       group: p.get('group'),
       capital: flag('capital'),
       port: flag('port'),

@@ -30,7 +30,7 @@ try {
     document.getElementById('map')!.remove();
     document.getElementById('status')!.remove();
     document.getElementById('demo-controls')!.hidden = false;
-    mountCityEmbedPopulation(current, hints.population ?? 2500);
+    mountCityEmbedPopulation(current, hints.population ?? 2500, hints.growth);
     document.getElementById('randomize')!.onclick = () => location.assign(randomCityEmbedUrl(current).href);
     document.getElementById('demo-params')!.textContent = hints.name ?? '';
     const frame = document.createElement('iframe');

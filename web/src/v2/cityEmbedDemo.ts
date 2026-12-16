@@ -1,4 +1,5 @@
 /** cityEmbed's demonstration profiles: randomize coherent city inputs while keeping every result shareable as an FMG-style URL. */
+import type { TownGrowth } from './contracts';
 import { cityEmbedHints, cityEmbedSource } from './cityEmbedInput';
 
 const profiles = [
@@ -65,17 +66,25 @@ export function cityEmbedPopulationUrl(current: URL, population: number): URL {
       const { seed } = cityEmbedHints(cityEmbedSource(current));
       next.searchParams.set('seed', seed.slice('mfcg-'.length));
     }
+    if (next.searchParams.has('populationFrom') && !next.searchParams.has('populationTarget')) next.searchParams.set('populationTarget', next.searchParams.get('population')!);
     next.searchParams.set('population', String(population));
   } else {
-    fragment.set('burg', JSON.stringify({ ...JSON.parse(burg), population }));
+    const data = JSON.parse(burg);
+    if (data.populationFrom !== undefined) data.populationTarget ??= data.population;
+    fragment.set('burg', JSON.stringify({ ...data, population }));
     next.hash = fragment.toString();
   }
   return next;
 }
 
-export function mountCityEmbedPopulation(current: URL, population: number): void {
+export function mountCityEmbedPopulation(current: URL, population: number, growth?: TownGrowth): void {
   const form = document.querySelector<HTMLFormElement>('#population-form')!;
   const field = form.querySelector<HTMLInputElement>('#preview-population')!;
+  if (growth) {
+    field.min = String(growth.from);
+    field.max = String(growth.target);
+    field.step = '1';
+  }
   const initial = Math.min(Number(field.max), Math.max(Number(field.min), population));
   field.value = String(initial);
   form.onsubmit = event => {

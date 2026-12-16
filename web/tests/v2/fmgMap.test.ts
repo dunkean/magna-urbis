@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { dragFmgCrop, fmgBurgsInCrop, parseFmgMap, readFmgMapFile } from '../../src/v2/fmg/fmgMap';
 import { fmgCropExtent, fmgCropSettings } from '../../src/v2/fmg/fmgRegion';
 import { parseAzgaarBurg } from '../../src/v2/externalCity/azgaar';
-import { validateSettings } from '../../src/v2/project';
+import { parseProject, serializeProject, validateSettings } from '../../src/v2/project';
 import { effectiveRegion } from '../../src/v2/regionSettings';
 
 function save(options: string, lineEnding = '\r\n', heights = '8,25,8,45'): string {
@@ -100,6 +100,20 @@ describe('Azgaar .map region import', () => {
       { key: 'main', name: 'Eastwatch', population: 3000, position: { x: 37500, y: 69000 } },
       { key: 'fmg:2', name: 'Vík', population: 1500, position: { x: 22500, y: 7500 } },
     ]);
+  });
+
+  it('preserves the sites and main burg when two settlements change rank across dates', () => {
+    const history = save(modern).replace('"population":1.5', '"population":1.5,"populationFrom":300,"populationTarget":6000').replace('"population":3,', '"population":3,"populationFrom":600,"populationTarget":4000,');
+    const crop = { x: 50, y: 20, side: 50 };
+    const settings = fmgCropSettings(parseFmgMap(history), crop, 'Coastlands.map');
+    const later = fmgCropSettings(parseFmgMap(history.replace('"population":1.5', '"population":6')), crop, 'Coastlands.map');
+    const saved = parseProject(serializeProject(settings)).settings;
+    expect(saved.local.main.population).toBe(1500);
+    expect(saved.urban?.local?.main.growth).toEqual({ from: 300, at: 1500, target: 6000 });
+    expect(saved.urban?.local?.['fmg:7'].growth).toEqual({ from: 600, at: 3000, target: 4000 });
+    expect(later.local.main.population).toBe(6000);
+    expect(effectiveRegion(saved).placement.list).toMatchObject([{ key: 'main', name: 'Vík' }, { key: 'fmg:7', name: 'Eastwatch' }]);
+    expect(effectiveRegion(saved).placement.list).toEqual(effectiveRegion(later).placement.list);
   });
 
   it('keeps empty terrain selections empty and reports normalized width', () => {
