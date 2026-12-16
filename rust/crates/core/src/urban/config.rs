@@ -297,6 +297,10 @@ pub struct LayoutConfig {
     pub retained_quarter_plan: Option<Box<RetainedQuarterPlan>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub growth_base: Option<Box<GrowthBase>>,
+    /// Footprint to keep inside a later wall, only during a growth drawing.
+    /// The finished town has no dependency on this temporary geometry.
+    #[serde(skip)]
+    pub growth_clearance: Option<Box<super::Shape>>,
     /// Yield correction of the adaptive-capacity plan, set only by the closed
     /// loop of `quarters::generate` (0 = none). Internal, never serialized.
     #[serde(skip)]
@@ -417,6 +421,7 @@ impl Default for LayoutConfig {
             quarter_edits: None,
             retained_quarter_plan: None,
             growth_base: None,
+            growth_clearance: None,
             capacity_yield: 0.0,
             capacity_floor: 0.0,
             hillside_groups: 0,

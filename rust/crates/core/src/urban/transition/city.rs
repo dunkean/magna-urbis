@@ -207,7 +207,6 @@ pub(super) fn extend(
     draw.overrides.walls.clear();
     draw.quarter_edits = None;
     draw.block_edits = None;
-    let mut target = pipeline::growth_drawing(seed, site, &draw, surface, roads)?;
     let mut core: Vec<_> = l.quarters.iter().map(|q| q.shape.clone()).collect();
     let mut protected: Vec<_> = l.blocks.iter().map(|b| b.shape.clone()).collect();
     let enclosed = l.enclosures.iter().any(|e| e.purpose.is_empty());
@@ -224,6 +223,14 @@ pub(super) fn extend(
     let outline = g::union(&core);
     let mut occupied = outline.clone();
     occupied.extend(l.streets.iter().flat_map(street_land));
+    if enclosed {
+        // Fit the future circuit before gate placement and subdivision.
+        // Include the access roads outside the old gates in its clearance.
+        use geo::{ConvexHull, MultiPolygon};
+        let hull = MultiPolygon(occupied.iter().map(g::polygon).collect()).convex_hull();
+        draw.growth_clearance = g::shapes(MultiPolygon(vec![hull])).pop().map(Box::new);
+    }
+    let mut target = pipeline::growth_drawing(seed, site, &draw, surface, roads)?;
     let held = Obstacles::new(occupied);
     let mut fresh = vec![];
     let mut cuts = vec![];

@@ -299,3 +299,18 @@ fn medina_keeps_its_village_gates_inside_the_new_city_wall() {
     assert!(!crossings.is_empty());
     assert!(crossings.iter().all(|&p| outer.gates.iter().any(|&q| distance(p, q) < 1.0)));
 }
+
+#[test]
+fn a_refused_circuit_never_cuts_the_destination_into_wall_lanes() {
+    let cfg = LayoutConfig {
+        fortification: "wall".into(),
+        growth_clearance: Some(Box::new(g::rectangle(20.0, 20.0, 55.0, 55.0))),
+        ..Default::default()
+    };
+    let medina = Site { culture: "medina".into(), ..site(40000) };
+    let plan = crate::urban::pipeline::growth_drawing("growth", &medina, &cfg, flat(), &[]).unwrap();
+    assert!(plan.warnings.iter().any(|w| w.contains("no outer wall")));
+    assert!(plan.enclosures.iter().all(|e| !e.purpose.is_empty()));
+    assert!(plan.streets.iter().all(|s| s.role != "wall-lane"));
+    assert!(!plan.blocks.is_empty());
+}

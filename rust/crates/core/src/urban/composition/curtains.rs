@@ -493,6 +493,23 @@ pub(super) fn fortify(
         .map(|q| q.shape.clone()).collect::<Vec<_>>(), surface, rules);
     let walls = walls.into_iter().map(|s| fitted(s)).collect::<Vec<_>>();
     laps.lap("trace");
+    // A site can shift toward one bank as the city grows. Where the
+    // target trace would cut through the old town, make room for its
+    // existing streets before the usual water and terrain fitting.
+    let clearance = cfg.growth_clearance.as_ref().and_then(|core| {
+        use geo::Buffer;
+        let margin = style.curtain_width + style.berm + style.ditch_width[1] + 10.0;
+        g::shapes(g::polygon(core).buffer(margin)).pop()
+    });
+    let covers = |wall: &Shape, core: &Shape| g::difference(core, wall).iter().map(g::area).sum::<f64>() < 0.05;
+    let walls = match clearance {
+        Some(core) if !walls.iter().any(|w| covers(w, &core))
+            && core.outer.iter().all(|p| (0.0..=surface.width).contains(&p.x) && (0.0..=surface.width).contains(&p.y)) =>
+        {
+            fortification::wrap_castle(walls, &core)
+        }
+        _ => walls,
+    };
     // The harbour of a walled port is decided before its walls, on the shore they reach.
     let yards = macroplan::harbour::town_port(&mut plan.quarters, &mut plan.streets, &walls, surface, cfg, site, culture, morph, harbour_inside(culture, cfg));
     laps.lap("town_port");
@@ -589,6 +606,13 @@ pub(super) fn fortify(
         None => wall,
     };
     let walls: Vec<Shape> = walls.into_iter().enumerate().map(|(i, w)| drawn(&format!("outer-{i}"), w)).collect();
+    // If geography forced the proposed wall back across the old town,
+    // decline it here. No cut streets, wall lanes or reserved strip should
+    // survive a circuit rejected before it has been built.
+    if cfg.growth_clearance.as_deref().is_some_and(|core| !walls.iter().any(|w| covers(w, core))) {
+        plan.warnings.push("The terrain leaves no outer wall around the retained town and its access roads.".into());
+        return (vec![], vec![]);
+    }
     let castle = castle.map(|c| drawn("castle", c));
     // Walls and moats first: a main street that stops short of a curtain, or a road that stops at it
     // outside, runs on through it before the gates are decided (`reach_through`), as far as the
