@@ -301,6 +301,10 @@ pub struct LayoutConfig {
     /// The finished town has no dependency on this temporary geometry.
     #[serde(skip)]
     pub growth_clearance: Option<Box<super::Shape>>,
+    /// Points and weighted travel from the inherited centre, shared across
+    /// the adaptive footprint probes of one historical extension.
+    #[serde(skip)]
+    pub growth_routes: std::sync::Arc<Vec<(super::Point, f64)>>,
     /// Yield correction of the adaptive-capacity plan, set only by the closed
     /// loop of `quarters::generate` (0 = none). Internal, never serialized.
     #[serde(skip)]
@@ -422,6 +426,7 @@ impl Default for LayoutConfig {
             retained_quarter_plan: None,
             growth_base: None,
             growth_clearance: None,
+            growth_routes: Default::default(),
             capacity_yield: 0.0,
             capacity_floor: 0.0,
             hillside_groups: 0,

@@ -1,5 +1,6 @@
 ## Alpha 0.3.22
 
+- Town growth follows connected roads and adapts to slopes. Some dead ends can now extend into open land.
 - In Satellite, more natural ground shows through empty blocks on the outskirts of towns.
 - Distant terrain in Satellite keeps the local woodland cover and smoother shadows at tile edges. Painted Map uses the climate’s soil and grass colours, including sandy tones in deserts.
 - See the current population in the town inspector and on the growth slider. Opening a saved intermediate stage also prepares the preview up to the final population.

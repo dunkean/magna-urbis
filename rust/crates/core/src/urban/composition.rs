@@ -729,7 +729,7 @@ pub(super) fn generate_on(
 mod modern;
 use modern::generate_modern;
 mod curtains;
-pub(super) use curtains::{closing, water_gates, harbour_fronts, gates, gates_on, kernel};
+pub(super) use curtains::{closing, dry_runs, water_gates, harbour_fronts, gates, gates_on, kernel};
 use curtains::{closed, fortify};
 #[cfg(test)]
 use curtains::{closed_shape, join_side_by_side};

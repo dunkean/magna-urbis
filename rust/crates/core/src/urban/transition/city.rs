@@ -13,6 +13,7 @@ pub(super) fn promote(l: &mut Layout, cfg: &LayoutConfig, population: u32) {
     }
     for (i, phase) in l.phases.iter_mut().enumerate() {
         if phase.zone != "village"
+            || (!phase.culture.is_empty() && phase.culture != l.culture)
             || l.quarters
                 .iter()
                 .enumerate()
@@ -46,6 +47,39 @@ fn street_land(s: &Street) -> Vec<Shape> {
     } else {
         g::ribbon(&s.path, &vec![s.widths.first().copied().unwrap_or(4.0); s.path.len()])
     }
+}
+
+/// A late gate or containment conflict can leave the destination's
+/// curtain strip vacant. Subdivide only released ground, after reconnection
+/// has fixed the streets and any new gatehouses. Never take a claimed lot.
+pub(super) fn recover(
+    l: &mut Layout,
+    released: &[Shape],
+    phase: usize,
+    site: &Site,
+    surface: Surface<'_>,
+    roads: &[Street],
+) {
+    if released.is_empty() || phase >= l.phases.len() {
+        return;
+    }
+    let held = Obstacles::new(
+        l.quarters
+            .iter()
+            .map(|q| q.shape.clone())
+            .chain(l.blocks.iter().map(|b| b.shape.clone()))
+            .chain(
+                l.enclosures
+                    .iter()
+                    .flat_map(crate::urban::fortification::circuit_ground),
+            )
+            .collect(),
+    );
+    let zone = l.phases[phase].zone.clone();
+    let mask = crate::urban::neighbours::Mask::of(site);
+    // The destination phases already include the pre-subdivision land.
+    // Reuse the ordinary dry, slope, street and frontage tests.
+    streets::carve(l, released, &held, &zone, phase, surface, mask.as_ref(), roads, 56.);
 }
 
 /// Trim new streets at the old boundary and connect the cut ends to a
@@ -195,6 +229,7 @@ fn serve_approaches(l: &mut Layout, inherited: usize, cfg: &LayoutConfig, surfac
 pub(super) fn extend(
     seed: &str,
     l: &mut Layout,
+    travel: &crate::urban::street_graph::growth::Travel,
     site: &Site,
     cfg: &LayoutConfig,
     surface: Surface<'_>,
@@ -207,6 +242,10 @@ pub(super) fn extend(
     draw.overrides.walls.clear();
     draw.quarter_edits = None;
     draw.block_edits = None;
+    draw.growth_routes = std::sync::Arc::new(travel.spines(l));
+    if !site.neighbours.is_empty() {
+        draw.fixed_sites.insert(site.key.clone());
+    }
     let mut core: Vec<_> = l.quarters.iter().map(|q| q.shape.clone()).collect();
     let mut protected: Vec<_> = l.blocks.iter().map(|b| b.shape.clone()).collect();
     let enclosed = l.enclosures.iter().any(|e| e.purpose.is_empty());
@@ -303,9 +342,10 @@ pub(super) fn extend(
     // after the new streets have been clipped and joined.
     let inherited = l.enclosures.len();
     let mut outer_proposed = false;
+    let mut released = vec![];
     for e in target.enclosures {
         if enclosed {
-            if !e.purpose.is_empty() || e.gates.is_empty() {
+            if !e.purpose.is_empty() {
                 continue;
             }
             outer_proposed = true;
@@ -313,14 +353,17 @@ pub(super) fn extend(
                 outer: e.path.clone(),
                 holes: vec![],
             });
-            if l.enclosures.iter().filter(|old| old.purpose.is_empty()).any(|old| {
-                let inside = g::normalized(Shape {
-                    outer: old.path.clone(),
-                    holes: vec![],
-                });
-                g::area(&ring) <= g::area(&inside)
-                    || g::difference(&inside, &ring).iter().map(g::area).sum::<f64>() > 0.05
-            }) {
+            if e.gates.is_empty()
+                || l.enclosures.iter().filter(|old| old.purpose.is_empty()).any(|old| {
+                    let inside = g::normalized(Shape {
+                        outer: old.path.clone(),
+                        holes: vec![],
+                    });
+                    g::area(&ring) <= g::area(&inside)
+                        || g::difference(&inside, &ring).iter().map(g::area).sum::<f64>() > 0.05
+                })
+            {
+                released.extend(e.reserve);
                 continue;
             }
         }
@@ -335,6 +378,8 @@ pub(super) fn extend(
             && crossings.iter().all(|&p| e.gates.iter().any(|&q| distance(p, q) < 1.0))
         {
             l.enclosures.push(e);
+        } else if e.purpose.is_empty() {
+            released.extend(e.reserve);
         }
     }
     if outer_proposed && l.enclosures.len() == inherited {
@@ -345,6 +390,9 @@ pub(super) fn extend(
     let phase_offset = l.phases.len();
     let total = target.phases.iter().map(|p| p.population).sum::<f64>().max(1.0);
     for mut phase in target.phases {
+        if phase.culture.is_empty() {
+            phase.culture.clone_from(&l.culture);
+        }
         phase.population *= (site.population - from) as f64 / total;
         phase.shapes = phase.shapes.iter().flat_map(|s| held.subtract(s)).collect();
         l.phases.push(phase);
@@ -393,6 +441,15 @@ pub(super) fn extend(
         if b.kind != "block" || !parcels::block_contacts_indexed(&b.shape, l, &frontage).is_empty() {
             l.blocks.push(b);
         }
+    }
+    if let Some(phase) = l
+        .quarters
+        .iter()
+        .filter(|q| q.phase >= phase_offset)
+        .map(|q| q.phase)
+        .max()
+    {
+        recover(l, &released, phase, site, surface, roads);
     }
     if l.blocks.len() == old_count {
         return Err("No buildable land for the city extension.".into());

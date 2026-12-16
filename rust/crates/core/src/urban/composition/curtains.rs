@@ -215,7 +215,7 @@ pub(in crate::urban) fn join_side_by_side(layout: &mut super::super::Layout, sur
 }
 /// Runs of a closed path that are dry and within street grade, at least 80 m
 /// long. A fully clear ring is returned whole.
-fn dry_runs(path: &[Point], surface: Surface<'_>, grade: f64) -> Vec<Vec<Point>> {
+pub(in crate::urban) fn dry_runs(path: &[Point], surface: Surface<'_>, grade: f64) -> Vec<Vec<Point>> {
     let clear: Vec<bool> = path
         .windows(2)
         .map(|w| {

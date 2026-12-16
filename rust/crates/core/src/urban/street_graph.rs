@@ -13,6 +13,7 @@
 //! where the deck lands.
 
 pub(super) mod service;
+pub(super) mod growth;
 
 use super::network::{EPS, Key, Segment, candidates, crossings, key, private, protected, width};
 use super::{Point, Street};

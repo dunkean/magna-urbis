@@ -3,6 +3,7 @@
 //! search, then exact polygons and the cadastral frontage test decide
 //! what is actually admitted.
 use super::{Layout, LayoutConfig, Point, Rng, Shape, Street, Surface, distance, g, neighbours, parcels, programme};
+use crate::urban::street_graph::growth::Travel;
 use crate::urban::{Block, Morph, Quarter, routing};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap, HashSet};
@@ -66,10 +67,7 @@ impl Network {
         }
     }
 
-    /// End on the first crossing or close a short gap to a neighbour.
-    /// Reject parallel doubles and runs that only graze a junction.
-    fn end(&self, a: Point, mut b: Point, step: f64) -> Option<(Point, Option<usize>)> {
-        let reach = step * 0.33;
+    fn near(&self, a: Point, b: Point, reach: f64) -> Vec<usize> {
         let mut ids: Vec<_> = cells(a, b, reach)
             .filter_map(|c| self.bins.get(&c))
             .flatten()
@@ -77,6 +75,14 @@ impl Network {
             .collect();
         ids.sort_unstable();
         ids.dedup();
+        ids
+    }
+
+    /// End on the first crossing or close a short gap to a neighbour.
+    /// Reject parallel doubles and runs that only graze a junction.
+    fn end(&self, a: Point, mut b: Point, step: f64) -> Option<(Point, Option<usize>)> {
+        let reach = step * 0.33;
+        let ids = self.near(a, b, reach);
         let segments = || ids.iter().map(|&i| self.segments[i]);
         if let Some((d, q)) = segments()
             .flat_map(|s| [s.a, s.b].map(|p| (distance(p, b), p)))
@@ -118,6 +124,107 @@ impl Network {
             }
         }
         Some((b, host))
+    }
+}
+
+/// Open a few public dead ends onto nearby old streets during infill.
+/// A link bends from the existing tangent and adds no displacement to
+/// either frontage. A blocked candidate leaves both old ways untouched.
+pub(super) fn open_lanes(
+    l: &mut Layout,
+    travel: &Travel,
+    prefix: usize,
+    cfg: &LayoutConfig,
+    surface: Surface<'_>,
+    mask: Option<&neighbours::Mask>,
+    roads: &[Street],
+) {
+    let mut network = Network::default();
+    for (i, s) in l.streets.iter().enumerate() {
+        network.insert(i, s);
+    }
+    let mut held: Vec<_> = l.blocks.iter().map(|b| b.shape.clone()).collect();
+    for e in &l.enclosures {
+        held.extend(e.reserve.iter().cloned());
+        held.extend(g::ribbon(&e.path, &vec![2.; e.path.len()]));
+    }
+    for id in cfg.overrides.quarters.keys().filter_map(|s| s.parse::<usize>().ok()) {
+        if let Some(q) = l.quarters.get(id) {
+            held.push(q.shape.clone());
+        }
+    }
+    held.extend(roads.iter().flat_map(|s| g::ribbon(&s.path, &s.widths)));
+    let held = Obstacles::new(held);
+    let mut budget = (1 + prefix / 100).min(6);
+    for i in 0..prefix {
+        if !matches!(l.streets[i].role.as_str(), "lane" | "faubourg-lane") || l.streets[i].rank < 3 {
+            continue;
+        }
+        let n = l.streets[i].path.len();
+        for (u, v) in [(0, 1), (n - 1, n - 2)] {
+            let a = l.streets[i].path[u];
+            let prev = l.streets[i].path[v];
+            if distance(a, prev) < 1. || travel.at(i, a).is_none() {
+                continue;
+            }
+            let ids = network.near(a, a, 34.);
+            let segments = || ids.iter().map(|&id| network.segments[id]);
+            if segments().any(|s| s.street != i && g::distance(a, s.a, s.b).0 < 2.) {
+                continue;
+            }
+            let Some((gap, j, b)) = segments()
+                .filter_map(|s| {
+                    if s.street == i
+                        || s.street >= prefix
+                        || !matches!(
+                            l.streets[s.street].role.as_str(),
+                            "street" | "lane" | "faubourg-lane" | "market"
+                        )
+                    {
+                        return None;
+                    }
+                    let (d, _, b) = g::distance(a, s.a, s.b);
+                    ((6.0..32.0).contains(&d)
+                        && (heading(a, b) - heading(prev, a)).cos() > 0.65
+                        && travel.at(s.street, b).is_some())
+                    .then_some((d, s.street, b))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+            else {
+                continue;
+            };
+            let bend = along(along(a, heading(a, b), gap * 0.40), heading(prev, a), gap * 0.10);
+            let path = vec![a, bend, b];
+            let widths = vec![crate::urban::network::width(&l.streets[i], u).clamp(2., 3.5); 3];
+            if !routing::path_clear(surface, &path, cfg.max_lane_grade)
+                || segments().any(|s| {
+                    g::distance(bend, s.a, s.b).0 < 2.
+                        || path.windows(2).any(|w| {
+                            g::segment_hit(w[0], w[1], s.a, s.b)
+                                .is_some_and(|(_, p)| distance(p, a) > 0.01 && distance(p, b) > 0.01)
+                        })
+                })
+                || g::ribbon(&path, &widths)
+                    .iter()
+                    .any(|s| held.overlaps(s) || mask.is_some_and(|m| m.refuses(&s.outer)))
+            {
+                continue;
+            }
+            junction(&mut l.streets[j], b);
+            let link = Street {
+                path,
+                widths,
+                rank: 3,
+                role: "lane".into(),
+            };
+            network.insert(l.streets.len(), &link);
+            l.streets.push(link);
+            budget -= 1;
+            if budget == 0 {
+                return;
+            }
+            break;
+        }
     }
 }
 
@@ -179,7 +286,7 @@ impl Frontier {
 /// On a long through road offer side branches too. A walled core only
 /// starts from the approaches to its open gates. Later suburbs can grow
 /// again from their own streets.
-fn openings(layout: &Layout, step: f64, out: &mut Frontier) {
+fn openings(layout: &Layout, step: f64, travel: &Travel, out: &mut Frontier) {
     let gates: Vec<_> = layout
         .enclosures
         .iter()
@@ -215,9 +322,9 @@ fn openings(layout: &Layout, step: f64, out: &mut Frontier) {
             continue;
         }
         let mut offer = |point, angle, branch| {
-            let d = distance(point, layout.center);
+            let Some(d) = travel.at(host, point) else { return };
             let gate = gates.iter().map(|&p| distance(p, point)).fold(f64::INFINITY, f64::min);
-            if d > reach || walled && !suburbs && gate > step * 1.8 {
+            if distance(point, layout.center) > reach || walled && !suburbs && gate > step * 1.8 {
                 return;
             }
             let rank = if branch { 2 } else { s.rank.clamp(1, 3) };
@@ -293,6 +400,7 @@ fn account(
 
 pub(super) fn extend(
     layout: &mut Layout,
+    travel: &Travel,
     cfg: &LayoutConfig,
     m: &Morph,
     zone: &str,
@@ -310,7 +418,7 @@ pub(super) fn extend(
         network.insert(i, s);
     }
     let mut frontier = Frontier::default();
-    openings(layout, step, &mut frontier);
+    openings(layout, step, travel, &mut frontier);
     let mut protected: Vec<_> = layout.blocks.iter().map(|b| b.shape.clone()).collect();
     for e in &layout.enclosures {
         protected.extend(e.reserve.iter().cloned());
@@ -336,7 +444,7 @@ pub(super) fn extend(
     let mut bands = vec![];
     let mut found = 0.0;
     let max_runs = ((area / (step * step) * 6.0).ceil() as usize).saturating_add(16);
-    while let Some(Reverse((_, id))) = frontier.queue.pop() {
+    while let Some(Reverse((arrival, id))) = frontier.queue.pop() {
         if found >= area || bands.len() >= max_runs {
             break;
         }
@@ -394,11 +502,24 @@ pub(super) fn extend(
         if other.is_some() {
             continue;
         }
+        // Continue the journey from the host, never restart it at a
+        // straight-line radius. Side lanes pay more than through roads.
+        let rate = match rank {
+            1 => 0.58,
+            2 => 0.88,
+            _ => 1.16,
+        };
+        let travelled =
+            arrival as f64 / 1000. + distance(a, b) * rate + 2. * (surface.height_at(a) - surface.height_at(b)).abs();
         for side in [0.0, -FRAC_PI_2, FRAC_PI_2] {
             let rank = if side == 0.0 { rank } else { (rank + 1).min(3) };
-            let branch = if organic && side != 0.0 { side * rng.range(0.58, 1.12) } else { side };
+            let branch = if organic && side != 0.0 {
+                side * rng.range(0.58, 1.12)
+            } else {
+                side
+            };
             let angle = heading(a, b) + branch;
-            let cost = distance(b, layout.center) + step * (0.12 * rank as f64 + rng.range(0.0, 0.38));
+            let cost = travelled + step * (0.06 * rank as f64 + rng.range(0.0, 0.22));
             frontier.push(
                 Start {
                     point: b,
@@ -410,7 +531,8 @@ pub(super) fn extend(
             );
         }
     }
-    let areas = carve(layout, &bands, &held, zone, surface, mask, roads, step);
+    let phase = layout.phases.len();
+    let areas = carve(layout, &bands, &held, zone, phase, surface, mask, roads, step);
     if areas.is_empty() {
         return Err("No accessible dry extension from the existing streets or gates.".into());
     }
@@ -446,11 +568,12 @@ fn blocks(s: Shape, limit: f64, pieces: &mut Vec<Shape>) {
 /// Through streets delimit quarters. Minor streets subdivide their
 /// interiors. Also reserve regional roads beyond the old clipped network,
 /// without copying their full paths into the town.
-fn carve(
+pub(super) fn carve(
     layout: &mut Layout,
     bands: &[Shape],
     held: &Obstacles,
     zone: &str,
+    phase: usize,
     surface: Surface<'_>,
     mask: Option<&neighbours::Mask>,
     roads: &[Street],
@@ -471,7 +594,6 @@ fn carve(
     let minor = Obstacles::new(minor);
     let index = parcels::FrontageIndex::new(layout);
     let mut shapes = vec![];
-    let phase = layout.phases.len();
     let dry = g::union(bands)
         .into_iter()
         .flat_map(|s| held.subtract(&s))

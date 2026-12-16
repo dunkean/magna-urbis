@@ -7,6 +7,14 @@ use std::collections::{BTreeSet, HashMap};
 use super::{Allocation, UrbanProgramme, adjacency::graph, admission::{ReservedFor, admission_rows},
     camps, districts::ParcelDistricts, dist, housing::{self, prime_frontage}, lots, outcomes, services};
 
+// Repeating the current culture in the parcel request keeps the older
+// phases of a historical town. An explicit third culture is still an override.
+fn replaces_culture(layout: &Layout, cfg: &crate::urban::ParcelConfig) -> bool {
+    cfg.culture != "site" && !(cfg.culture == layout.culture
+        && layout.structure.as_ref().is_some_and(|s| s.growth.is_some())
+        && layout.phases.iter().any(|p| !p.culture.is_empty() && p.culture != layout.culture))
+}
+
 /// Whether applying the parcel configuration to the layout (`allocate`) leaves
 /// it as it is: same morphology inputs, culture and zones. Values compare by
 /// their exact bits or JSON text, so `-0.0` against `0.0` counts as a change.
@@ -20,7 +28,7 @@ fn applies_unchanged(layout: &Layout, cfg: &crate::urban::ParcelConfig) -> bool 
         && config.zone == cfg.zone
         && config.density.to_bits() == cfg.density.to_bits()
         && json(&config.params) == json(&cfg.params)
-        && (cfg.culture == "site"
+        && (!replaces_culture(layout, cfg)
             || (layout.culture == cfg.culture && layout.phases.iter().all(|phase| phase.culture == cfg.culture)))
         && (cfg.zone == "auto" || layout.blocks.iter().all(|block| block.zone == cfg.zone))
 }
@@ -125,7 +133,7 @@ pub(in crate::urban) fn allocate_from_reference(
         config.zone = cfg.zone.clone();
         config.density = cfg.density;
         config.params = cfg.params.clone();
-        if cfg.culture != "site" {
+        if replaces_culture(layout, cfg) {
             local.culture = cfg.culture.clone();
             for phase in &mut local.phases {
                 phase.culture = cfg.culture.clone();
@@ -151,7 +159,7 @@ pub(in crate::urban) fn allocate_from_reference(
         })
         .collect();
     if let Some(cfg) = &partition.config
-        && cfg.culture != "site"
+        && replaces_culture(layout, cfg)
     {
         pr.cultures = crate::urban::culture::mapping_for(&cfg.culture, &pr.context.period)
             .into_iter()

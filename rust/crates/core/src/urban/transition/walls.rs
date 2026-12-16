@@ -4,6 +4,91 @@ use super::{Layout, LayoutConfig, Point, Rng, Shape, Site, Street, Surface, dist
 use crate::urban::{Enclosure, composition, fortification, neighbours, profiles, routing};
 use geo::{Buffer, ConvexHull, MultiPolygon};
 
+fn removed(e: &Enclosure, cfg: &LayoutConfig) -> bool {
+    e.purpose.is_empty()
+        && cfg
+            .overrides
+            .walls
+            .get(&e.edit_key)
+            .is_some_and(|o| o.present == Some(false))
+}
+
+pub(super) fn requested(l: &Layout, cfg: &LayoutConfig) -> bool {
+    l.enclosures.iter().any(|e| removed(e, cfg))
+        || (!l.enclosures.iter().any(|e| e.purpose.is_empty())
+            && matches!(cfg.fortification.as_str(), "wall" | "hedge" | "palisade"))
+}
+
+/// Reuse the old right of way. A curtain may run over water or across a
+/// steep bank, where only its dry connected sections can become streets.
+pub(super) fn retire(l: &mut Layout, cfg: &LayoutConfig, surface: Surface<'_>) -> Result<bool, String> {
+    if !l.enclosures.iter().any(|e| removed(e, cfg)) {
+        return Ok(false);
+    }
+    let (obsolete, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut l.enclosures)
+        .into_iter()
+        .partition(|e| removed(e, cfg));
+    l.enclosures = kept;
+    let fixed = Obstacles::new(
+        l.blocks
+            .iter()
+            .map(|b| b.shape.clone())
+            .chain(l.enclosures.iter().flat_map(|e| e.reserve.iter().cloned()))
+            .collect(),
+    );
+    for wall in obsolete {
+        let before = l.streets.len();
+        let mut path = wall.path;
+        if path.first() != path.last() {
+            path.push(path[0]);
+        }
+        let gates = composition::gates(&path, &l.streets);
+        for path in composition::dry_runs(&path, surface, cfg.max_street_grade) {
+            let crossings: Vec<_> = gates
+                .iter()
+                .copied()
+                .filter(|&p| path.windows(2).any(|w| g::distance(p, w[0], w[1]).0 < 1e-6))
+                .collect();
+            if crossings.is_empty() {
+                continue;
+            }
+            let Some(width) = [7., 5., 3.].into_iter().find(|&width| {
+                let land = g::ribbon(&path, &vec![width; path.len()]);
+                !land.is_empty() && !land.iter().any(|s| fixed.overlaps(s))
+            }) else {
+                continue;
+            };
+            let mut ring = Street {
+                widths: vec![width; path.len()],
+                path,
+                rank: 1,
+                role: "ring".into(),
+            };
+            for p in &crossings {
+                super::streets::junction(&mut ring, *p);
+                for host in &mut l.streets {
+                    super::streets::junction(host, *p);
+                }
+            }
+            if ring.path.first() == ring.path.last() {
+                let start = ring
+                    .path
+                    .iter()
+                    .position(|&p| distance(p, crossings[0]) < 1e-6)
+                    .unwrap_or(0);
+                ring.path.pop();
+                ring.path.rotate_left(start);
+                ring.path.push(ring.path[0]);
+            }
+            l.streets.push(ring);
+        }
+        if before == l.streets.len() {
+            return Err("The old wall has no dry, connected boulevard clear of the retained buildings.".into());
+        }
+    }
+    Ok(true)
+}
+
 /// Continue outward-facing streets far enough past the line to serve
 /// another phase. Never shave a block to force a gate into the plan.
 fn approaches(

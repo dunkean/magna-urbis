@@ -134,9 +134,14 @@ pub(super) struct PreparedBlock<'a> {
 }
 
 fn phase_chosen(layout: &Layout, p: &GrowthPhase) -> bool {
-    layout.config.as_ref().is_some_and(|c| {
+    inherited_culture(layout, p) || layout.config.as_ref().is_some_and(|c| {
         crate::urban::composition::zone_chosen(&c.phase_overrides, &p.zone) && !p.culture.is_empty()
     })
+}
+
+fn inherited_culture(layout: &Layout, p: &GrowthPhase) -> bool {
+    !p.culture.is_empty() && p.culture != layout.culture
+        && layout.structure.as_ref().is_some_and(|s| s.growth.is_some())
 }
 
 fn phase_zone(layout: &Layout, cfg: &ParcelConfig, p: &GrowthPhase) -> String {
@@ -247,7 +252,7 @@ impl<'a> Preparation<'a> {
             // just when the settlement becomes a town.
             if let Some(history) = layout.structure.as_ref().and_then(|s| s.growth.as_ref())
                 && history.origin_population > 0 && history.origin_population < 1200
-                && p.kind != "growth" && zone_of(p) == "village" && !chosen(p)
+                && p.kind != "growth" && zone_of(p) == "village" && (!chosen(p) || inherited_culture(layout, p))
                 && crate::urban::footprint::capacity::parcels_enabled(cfg)
             {
                 let mut inherited = m.clone();

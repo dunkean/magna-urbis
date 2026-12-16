@@ -21,22 +21,27 @@ fn distance(a: Point, b: Point) -> f64 {
 
 fn validate(base: &GrowthBase, site: &Site, cfg: &LayoutConfig, surface: Surface<'_>) -> Result<(), String> {
     let l = &base.layout;
-    if base.from == 0 || site.population <= base.from || site.population > 5_000_000 {
-        return Err("Growth needs a larger population of at most 5,000,000.".into());
+    if base.from == 0 || site.population < base.from || site.population > 5_000_000 {
+        return Err("Growth needs a non-decreasing population of at most 5,000,000.".into());
     }
     let culture = if cfg.culture == "site" {
         &site.culture
     } else {
         &cfg.culture
     };
+    if culture != &l.culture && super::culture::mapping(culture).is_none() {
+        return Err(format!("Unknown growth culture '{culture}'."));
+    }
+    if site.population == base.from && &l.culture == culture && !walls::requested(l, cfg) {
+        return Err("At the same population, choose a wall event or a different culture.".into());
+    }
     if l.key != site.key
-        || &l.culture != culture
         || l.programme.as_ref().is_some_and(|p| p.population != base.from)
         || l.config
             .as_ref()
             .is_some_and(|c| c.growth_base.is_some() || c.retained_quarter_plan.is_some())
     {
-        return Err("The growth source does not match the settlement, culture or population.".into());
+        return Err("The growth source does not match the settlement or population.".into());
     }
     if cfg.scope != "settlement"
         || cfg.programme.intent != "settlement"
@@ -94,7 +99,12 @@ fn infill(l: &Layout, cfg: &LayoutConfig, from: u32, target: u32) -> (Vec<usize>
             dense.push(i);
             continue;
         }
-        if area < 180.0 {
+        if target == from
+            || area < 180.0
+            || l.phases
+                .get(b.phase.unwrap_or(l.quarters[b.quarter].phase))
+                .is_some_and(|p| !p.culture.is_empty() && p.culture != l.culture)
+        {
             continue;
         }
         let contacts = parcels::block_contacts_indexed(&b.shape, l, &index);
@@ -203,11 +213,40 @@ pub(super) fn grow(
     // handed to a probe, returned to the user or used as a cache key.
     let mut original = input.clone();
     let GrowthBase { from, mut layout } = *original.growth_base.take().unwrap();
-    let requested = site;
     let mut site = site.clone();
     site.center = layout.center;
-    let (cfg, kind) = kinds::effective(&site, &original, roads);
-    city::promote(&mut layout, &cfg, site.population);
+    let culture = if original.culture == "site" {
+        &site.culture
+    } else {
+        &original.culture
+    };
+    if &layout.culture != culture {
+        // Empty phase cultures used to mean "the site's culture". Resolve
+        // those defaults while the source still owns its old name.
+        if layout.quarters.iter().any(|q| q.phase >= layout.phases.len())
+            || layout
+                .blocks
+                .iter()
+                .any(|b| b.phase.is_some_and(|i| i >= layout.phases.len()))
+        {
+            return Err("Changing culture requires the original phase of every neighbourhood.".into());
+        }
+        for phase in &mut layout.phases {
+            if phase.culture.is_empty() {
+                phase.culture.clone_from(&layout.culture);
+            }
+        }
+        layout.culture.clone_from(culture);
+    }
+    let (mut cfg, kind) = kinds::effective(&site, &original, roads);
+    if walls::retire(&mut layout, &cfg, surface)? {
+        // A demolished circuit must not be automatically rebuilt at this date.
+        cfg.fortification = "none".into();
+        original.fortification = "none".into();
+    }
+    if site.population > from {
+        city::promote(&mut layout, &cfg, site.population);
+    }
     let (mut dense, gain) = infill(&layout, &cfg, from, site.population);
     let held = layout.blocks.len();
     let quarters = layout.quarters.len();
@@ -236,12 +275,15 @@ pub(super) fn grow(
         || (from, st.metrics.capacity.as_ref().map_or(0.0, |p| p.densify)),
         |r| (r.origin_population, r.origin_densify),
     );
+    let mask = neighbours::Mask::of(&site);
+    let travel = crate::urban::street_graph::growth::Travel::new(&layout, surface);
+    let old_streets = layout.streets.len();
+    let city_scale = site.population - from >= 4 * crate::settlements::demographics::floor("town");
     // A city-scale extension needs the whole cultural plan (epochs,
     // trunk roads, tissue and walls). Never run both drawing strategies.
-    if site.population - from >= 4 * crate::settlements::demographics::floor("town")
-    {
-        city::extend(seed, &mut layout, requested, &cfg, surface, roads, from)?;
-    } else {
+    if city_scale {
+        city::extend(seed, &mut layout, &travel, &site, &cfg, surface, roads, from)?;
+    } else if site.population > from {
         let (zone, recipe_name) = if existing_walls {
             ("faubourg", "faubourg")
         } else {
@@ -278,11 +320,11 @@ pub(super) fn grow(
         st.metrics.target_area = old_area + area;
         st.metrics.gross_density = site.population as f64 * 10_000.0 / st.metrics.target_area.max(1.0);
         let rng = Rng::new(&format!("{seed}\u{1}growth:{}:{from}:{}", site.key, site.population));
-        let mask = neighbours::Mask::of(&site);
         if area > 0.0 {
             let phase = layout.phases.len();
             let shapes = streets::extend(
                 &mut layout,
+                &travel,
                 &cfg,
                 &m,
                 zone,
@@ -317,17 +359,26 @@ pub(super) fn grow(
                 shapes,
             });
         }
-        if !existing_walls && footprint::enclosed(&cfg, &layout.culture, site.population) {
-            walls::fortify(
-                &mut layout,
-                &site,
-                &cfg,
-                surface,
-                mask.as_ref(),
-                roads,
-                &rng.fork("wall"),
-            )?;
-        }
+    }
+    if site.population > from && !dense.is_empty() {
+        streets::open_lanes(&mut layout, &travel, old_streets, &cfg, surface, mask.as_ref(), roads);
+    }
+    let forced = matches!(cfg.fortification.as_str(), "wall" | "hedge" | "palisade");
+    if !existing_walls
+        && !layout.enclosures.iter().any(|e| e.purpose.is_empty())
+        && (forced
+            || (site.population > from && !city_scale && footprint::enclosed(&cfg, &layout.culture, site.population)))
+    {
+        let rng = Rng::new(&format!("{seed}\u{1}growth:{}:{from}:{}", site.key, site.population));
+        walls::fortify(
+            &mut layout,
+            &site,
+            &cfg,
+            surface,
+            mask.as_ref(),
+            roads,
+            &rng.fork("wall"),
+        )?;
     }
     access::summarize(&mut layout, &cfg);
     programme::prepare_retained(&mut layout, site.population, &cfg.programme, surface, false)?;

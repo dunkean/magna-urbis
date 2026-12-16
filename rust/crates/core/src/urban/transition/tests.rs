@@ -189,6 +189,157 @@ fn small_infill_keeps_the_footprint_and_the_realised_centre() {
 }
 
 #[test]
+fn dated_culture_changes_only_future_quarters_and_their_lots() {
+    let mut origin = single_block();
+    origin.phases[0].culture.clear(); // Older saves inherited the site culture.
+    let mut cfg = LayoutConfig {
+        culture: "medina".into(),
+        fortification: "none".into(),
+        growth_base: Some(Box::new(GrowthBase {
+            from: 500,
+            layout: origin.clone(),
+        })),
+        ..Default::default()
+    };
+    let changed = generate_quarters("growth", &[site(500)], &cfg, flat(), &[])
+        .unwrap()
+        .remove(0);
+    assert_eq!(changed.culture, "medina");
+    assert_eq!(changed.phases[0].culture, origin.culture);
+    assert_eq!(changed.blocks.len(), 1);
+    assert_eq!(changed.streets.len(), 1);
+    cfg.growth_base.as_mut().unwrap().layout = changed;
+    let town = generate_quarters("growth", &[site(1500)], &cfg, flat(), &[])
+        .unwrap()
+        .remove(0);
+    assert_eq!(town.blocks[0].shape, origin.blocks[0].shape);
+    assert_eq!(town.blocks[0].zone, "village");
+    assert!(town.quarters.len() > 1);
+    assert!(
+        town.quarters[1..]
+            .iter()
+            .all(|q| town.phases[q.phase].culture == "medina")
+    );
+    let pc = crate::urban::ParcelConfig {
+        culture: "medina".into(),
+        ..Default::default()
+    };
+    let partition = crate::urban::generate_parcels("growth", &[town], &pc)
+        .unwrap()
+        .remove(0);
+    let programme = partition.programme.as_ref().unwrap();
+    for (old, culture) in [(true, "european-organic"), (false, "medina")] {
+        assert!(programme.cultures.iter().any(|c| c.culture == culture));
+        assert!(partition.parcels.iter().any(|p| {
+            (p.block == 0) == old
+                && programme
+                    .allocations
+                    .iter()
+                    .any(|a| a.parcel_id == p.id && a.culture == culture)
+        }));
+    }
+}
+
+#[test]
+fn dated_wall_then_boulevard_preserves_the_town() {
+    let origin = single_block();
+    let mut cfg = LayoutConfig {
+        fortification: "wall".into(),
+        growth_base: Some(Box::new(GrowthBase {
+            from: 500,
+            layout: origin.clone(),
+        })),
+        ..Default::default()
+    };
+    let walled = generate_quarters("growth", &[site(500)], &cfg, flat(), &[])
+        .unwrap()
+        .remove(0);
+    let wall = walled.enclosures.iter().find(|e| e.purpose.is_empty()).unwrap();
+    let gates = wall.gates.clone();
+    assert!(!gates.is_empty());
+    cfg.overrides.walls.entry(wall.edit_key.clone()).or_default().present = Some(false);
+    cfg.fortification = "none".into();
+    cfg.growth_base.as_mut().unwrap().layout = walled;
+    let town = generate_quarters("growth", &[site(500)], &cfg, flat(), &[])
+        .unwrap()
+        .remove(0);
+    assert!(town.enclosures.is_empty());
+    assert_eq!(town.blocks[0].shape, origin.blocks[0].shape);
+    let ring = town.streets.iter().find(|s| s.role == "ring").unwrap();
+    assert!(gates.iter().all(|&p| ring.path.iter().any(|&q| distance(p, q) < 0.01)));
+}
+
+#[test]
+fn street_arrival_follows_the_spine_and_ignores_islands() {
+    let mut l = single_block();
+    let point = |x, y| Point { x, y };
+    let street = |a, b| Street {
+        role: "regional".into(),
+        rank: 1,
+        path: vec![a, b],
+        widths: vec![4.; 2],
+    };
+    let far = point(2180., 2100.);
+    l.streets.push(street(point(2180., 2000.), far));
+    l.streets.push(street(point(2100., 2030.), point(2120., 2030.)));
+    let travel = crate::urban::street_graph::growth::Travel::new(&l, flat());
+    assert!((travel.at(1, far).unwrap() - (80. * 0.52 + 100. * 0.34)).abs() < 0.01);
+    assert!(travel.at(2, point(2100., 2030.)).is_none());
+    assert!(travel.spines(&l).iter().all(|(p, _)| p.x == 2180.));
+}
+
+#[test]
+fn open_a_public_dead_end_only_through_unoccupied_land() {
+    let mut l = single_block();
+    let p = |x, y| Point { x, y };
+    let end = p(2075., 1950.);
+    let seat = p(2075., 1930.);
+    l.streets.push(Street {
+        role: "lane".into(),
+        rank: 3,
+        path: vec![p(2075., 2000.), end],
+        widths: vec![3.; 2],
+    });
+    l.streets.push(Street {
+        role: "street".into(),
+        rank: 2,
+        path: vec![p(2040., 2000.), p(2040., 1930.), p(2110., 1930.)],
+        widths: vec![4.; 3],
+    });
+    let travel = crate::urban::street_graph::growth::Travel::new(&l, flat());
+    let try_link = |l: &mut Layout| streets::open_lanes(l, &travel, 3, &LayoutConfig::default(), flat(), None, &[]);
+    let mut blocked = l.clone();
+    blocked.blocks.push(Block {
+        shape: g::rectangle(2069., 1935., 2080., 1944.),
+        ..l.blocks[0].clone()
+    });
+    try_link(&mut blocked);
+    assert_eq!(blocked.streets.len(), 3);
+    try_link(&mut l);
+    assert_eq!(l.streets.len(), 4);
+    assert_eq!(l.streets[3].path.first(), Some(&end));
+    assert_eq!(l.streets[3].path.last(), Some(&seat));
+    assert!(l.streets[2].path.contains(&seat));
+}
+
+#[test]
+fn released_wall_strip_requires_a_free_street_frontage() {
+    let mut l = single_block();
+    let old = l.blocks[0].shape.clone();
+    let strip = vec![
+        g::rectangle(2060., 1975., 2150., 2010.),
+        g::rectangle(2100., 1900., 2150., 1930.),
+    ];
+    city::recover(&mut l, &strip, 0, &site(1500), flat(), &[]);
+    assert!(l.blocks.len() > 1);
+    assert_eq!(l.blocks[0].shape, old);
+    assert!(l.blocks[1..].iter().all(|b| {
+        let (_, y, _, bottom) = g::bbox(&b.shape);
+        y >= 1974.9 && bottom <= 1998.1
+    }));
+}
+
+#[test]
 fn invalid_or_landlocked_source_is_never_rebuilt() {
     let mut cfg = LayoutConfig {
         growth_base: Some(Box::new(GrowthBase {
@@ -270,15 +421,30 @@ fn city_scale_growth_inherits_the_direct_street_plan() {
 
 #[test]
 fn medina_keeps_its_village_gates_inside_the_new_city_wall() {
-    let medina = |n| Site { culture: "medina".into(), ..site(n) };
+    let medina = |n| Site {
+        culture: "medina".into(),
+        ..site(n)
+    };
     let mut cfg = LayoutConfig {
         fortification: crate::urban::profiles::profile("medina").fortification.into(),
         ..Default::default()
     };
-    let village = generate_quarters("growth", &[medina(700)], &cfg, flat(), &[]).unwrap().remove(0);
-    let inner = village.enclosures.iter().find(|e| e.purpose.is_empty()).expect("village wall").clone();
-    cfg.growth_base = Some(Box::new(GrowthBase { from: 700, layout: village }));
-    let city = generate_quarters("growth", &[medina(40000)], &cfg, flat(), &[]).unwrap().remove(0);
+    let village = generate_quarters("growth", &[medina(700)], &cfg, flat(), &[])
+        .unwrap()
+        .remove(0);
+    let inner = village
+        .enclosures
+        .iter()
+        .find(|e| e.purpose.is_empty())
+        .expect("village wall")
+        .clone();
+    cfg.growth_base = Some(Box::new(GrowthBase {
+        from: 700,
+        layout: village,
+    }));
+    let city = generate_quarters("growth", &[medina(40000)], &cfg, flat(), &[])
+        .unwrap()
+        .remove(0);
     let audit = crate::urban::wall_audit(&city, &[], 40000, Some(flat()));
     let islands: Vec<_> = audit.pieces.iter().filter(|p| p.built).collect();
     assert!(islands.is_empty(), "isolated neighbourhoods: {islands:?}");
@@ -292,12 +458,21 @@ fn medina_keeps_its_village_gates_inside_the_new_city_wall() {
         assert!(served.iter().any(|&p| distance(p, gate) < 1.0));
     }
     assert!(retained.moat.as_ref().is_some_and(|m| !m.crossings.is_empty()));
-    let outer = walls.next().unwrap_or_else(|| panic!("missing city circuit: {:?}", city.warnings));
-    let area = g::normalized(Shape { outer: outer.path.clone(), holes: vec![] });
+    let outer = walls
+        .next()
+        .unwrap_or_else(|| panic!("missing city circuit: {:?}", city.warnings));
+    let area = g::normalized(Shape {
+        outer: outer.path.clone(),
+        holes: vec![],
+    });
     assert!(inner.path.iter().all(|&p| g::contains(&area, p)));
     let crossings = composition::gates(&outer.path, &city.streets);
     assert!(!crossings.is_empty());
-    assert!(crossings.iter().all(|&p| outer.gates.iter().any(|&q| distance(p, q) < 1.0)));
+    assert!(
+        crossings
+            .iter()
+            .all(|&p| outer.gates.iter().any(|&q| distance(p, q) < 1.0))
+    );
 }
 
 #[test]
@@ -307,7 +482,10 @@ fn a_refused_circuit_never_cuts_the_destination_into_wall_lanes() {
         growth_clearance: Some(Box::new(g::rectangle(20.0, 20.0, 55.0, 55.0))),
         ..Default::default()
     };
-    let medina = Site { culture: "medina".into(), ..site(40000) };
+    let medina = Site {
+        culture: "medina".into(),
+        ..site(40000)
+    };
     let plan = crate::urban::pipeline::growth_drawing("growth", &medina, &cfg, flat(), &[]).unwrap();
     assert!(plan.warnings.iter().any(|w| w.contains("no outer wall")));
     assert!(plan.enclosures.iter().all(|e| !e.purpose.is_empty()));

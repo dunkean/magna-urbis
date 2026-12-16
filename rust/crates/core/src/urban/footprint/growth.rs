@@ -99,6 +99,12 @@ pub(super) fn window_key(
         }
     };
     add_roads(&mut k, roads);
+    if !cfg.growth_routes.is_empty() {
+        k.str("inherited").usize(cfg.growth_routes.len());
+        for &(p, arrival) in cfg.growth_routes.iter() {
+            k.point(p).f64(arrival);
+        }
+    }
     // The blocking mask is derived from the original claimed land, with
     // its fixed margin. Existing edge streets can also make the mask nonempty.
     k.usize(site.neighbours.len());
@@ -604,6 +610,22 @@ fn grow(
         }
     }
     centers.retain(|c| active_centers.contains(&c.id));
+    // Historical roads already connect these sites to the occupied core.
+    // Access to their frontage still pays for the ground between road and
+    // cell. Never seed a cell across water or outside the active window.
+    for &(p, travel) in cfg.growth_routes.iter() {
+        let i = grid.nearest(p);
+        let q = grid.point(i);
+        let gap = distance(p, q);
+        let cost = travel + gap * costs[i];
+        if dry_mask[i] && gap <= step && cost < arrivals[i]
+            && !surface.wet(p) && routing::segment_clear(surface, p, q, service.grade)
+        {
+            arrivals[i] = cost;
+            occupied[i] = true;
+            heap.push(Arrival { cost, cell: i });
+        }
+    }
     for (i, c) in centers.iter_mut().enumerate() {
         c.id = i;
     }
