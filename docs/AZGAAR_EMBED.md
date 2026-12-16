@@ -44,6 +44,18 @@ and `sea`. Optional FMG context includes `capital`, `port`, `elevation` (metres)
 Boolean values accept `0`/`1` and `false`/`true`. These flags describe constraints; use the payload
 below to carry measured geographic context.
 
+## Open a town at a growth stage
+
+Set `populationFrom` in the query string or at the root of a `fmg-burg-v1` object to grow the original settlement to `population`. To request multiple dates on the same terrain, keep `populationTarget`, the seed, the geography and the remaining options fixed. Only change `population`.
+
+```text
+embed.html?seed=12340007&name=Brackenford&cultureBase=English&coast=0&river=0&populationFrom=200&populationTarget=20000&population=15000
+```
+
+This opens the studio at 15,000 people with a slider spanning 200 to 20,000. Add `preview=1` for the iframe. The values are whole numbers of people, the current population must fall inside the range and the endpoints must be distinct. Without an explicit target, the current population sets the upper bound. Reopen a saved project to retain manual edits. A fresh link regenerates the town.
+
+For regional imports, supply the optional bounds on each burg. Both bounds are in people. Raw `.map` population still uses FMG points and the source map’s population scale and urbanization rate.
+
 ## Geographic payload
 
 Send the console export's `fmg-burg-v1` JSON in the URL fragment. Coordinates in `network.rivers`

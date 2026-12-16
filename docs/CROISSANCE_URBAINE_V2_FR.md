@@ -8,6 +8,8 @@ Base de lecture `6f64d34d2` · Proposition après revue de Fable (`claude-fable-
 
 Le critère visuel est simple. En alternant deux plans au même cadrage, on doit pouvoir suivre la même rue depuis le pont jusqu’à la place, reconnaître les îlots qui la bordent et voir où de nouvelles maisons se sont installées. À l’étape suivante, cette rue peut mener à une porte, puis à un faubourg.
 
+Voir aussi [l’ouverture d’une ou plusieurs villes depuis FMG, les sauvegardes et la proposition pour dater une édition](HISTORIQUE_FMG_ET_EDITIONS_FR.md).
+
 ## 1. Ce que fait l’utilisateur
 
 La taille désigne la **population en habitants**. Le rayon et la surface restent des conséquences du site, de la culture, de la capacité du tissu et des réglages.
