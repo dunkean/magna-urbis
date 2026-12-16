@@ -26,8 +26,9 @@ describe('winter snow over woods', () => {
 
   it('takes the far woods of a snowed stand from the forest field, as close up', () => {
     const forest = glsl('forest.glsl');
-    expect(forest).toContain('mix(base.woods, mean.cover * beachAvailable, snow)');
-    expect(forest).not.toContain('max(base.woods, mean.cover * beachAvailable), snow)');
+    expect(forest).toContain('float snowStands = mean.cover * beachAvailable * snow;');
+    expect(forest).toContain('float macroCover = mean.cover * show * available;');
+    expect(forest).not.toContain('base.woods');
   });
 
   it('weighs the snowed stand mean by its crown cover instead of painting the crown colour over the stand', () => {
