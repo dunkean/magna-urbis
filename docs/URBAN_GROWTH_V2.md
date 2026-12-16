@@ -8,9 +8,9 @@ The original review used revision `6f64d34d2` and Fable (`claude-fable-5-2` in t
 
 ## 1. Using settlement history
 
-Without history, enter one population. Enable **Settlement history**, set **Original population** and **Final population**, then choose **Generate with this history**. The endpoints are whole numbers between 1 and 5,000,000. The original population must currently be smaller. The inspector reports the population actually on the map.
+Without history, enter one population. Enable **Settlement history**, set **Original population** and **Final population**, then choose **Generate with this history**. The endpoints are whole numbers between 1 and 5,000,000. The endpoints must differ. A higher original population starts a decline. The inspector reports the population actually on the map.
 
-To continue from a built stage, use it as the next origin. Keeping the original village as the origin allows a different branch. The path 500 → 1,500 → 3,200 → 6,400 can differ from 500 → 6,400 because earlier streets, plots and walls constrain later decisions.
+Use **History and events** in **Explore growth** to append another population after the final stage. Keeping the original village as the origin allows a different branch. The path 500 → 1,500 → 3,200 → 6,400 can differ from 500 → 6,400 because earlier streets, plots and walls constrain later decisions.
 
 ### Exploring a history
 
@@ -20,9 +20,11 @@ The [timeline controls](../web/src/v2/page/townTimeline.ts) select [retained pla
 
 ### Growth along street corridors
 
-The preview estimates progression. The generator still needs to grow consistently in depth along the street network. Small extensions order part of the [street frontier](../rust/crates/core/src/urban/transition/streets.rs) by distance from the center. Large extensions borrow the cultural destination plan but do not yet price travel along the inherited network.
+The [travel graph](../rust/crates/core/src/urban/street_graph/growth.rs) measures the journey from the occupied center along the inherited streets. Main routes cost less to follow than local lanes. Both expansion strategies use these distances. The [land allocator](../rust/crates/core/src/urban/footprint/growth.rs) checks terrain, water and local access before admitting new frontage. Some minor dead ends can connect to free land. Existing block boundaries constrain changes to the earlier lanes.
 
-Seed the [land allocation](../rust/crates/core/src/urban/footprint/growth.rs) from connected main streets, regional entrances and accessible gates. Combine network travel cost with distance across buildable frontage, slope, water, crossings and neighboring claims. Let development widen an existing corridor before filling remote gaps. Preserve the differences between a ribbon settlement, a fork, a riverside town and a compact core. Compare those shapes immediately below and above the switch to a city-scale extension.
+### Events and decline
+
+The [history recipe](FMG_HISTORY_AND_DATED_EDITS.md) records each event against a leg and population. Structural milestones are drawings, with one full pipeline for the selected stage. The [decline pass](../web/src/v2/townDecline.ts) replays occupation and exposure from the most recent population peak before projection. Ageing requires an explicit event. The simplified preview estimates the street plan. Apply a stage to inspect the actual condition of its lots.
 
 ### First implementation
 

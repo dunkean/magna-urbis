@@ -152,6 +152,13 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
 
   state.cityCodeSharing = mountCityCodeSharing({
     getSettings: () => state.settings,
+    extendBurg: async hints => {
+      const current = state.world?.settlements?.find(place => place.key === 'main');
+      if (!current || !nativeCityRecords(state.world)?.main) throw new Error('Open the original burg first.');
+      const { continueBurg } = await import('../externalCity/fmgContinuation');
+      const recipe = continueBurg(state.settings, current, hints);
+      if (!(await actions.selectHistoryStage('main', hints.population!, recipe))) throw new Error('The population change was not applied.');
+    },
     blockAddress: (key, saved) => {
       const layout = nativeCityRecords(state.world)?.[key]?.layouts[0];
       return layout && blockAddress(layout, saved);

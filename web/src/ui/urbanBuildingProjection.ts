@@ -12,6 +12,7 @@ export interface NativeBuildingProjection extends CompactBuildingVisual {
   readonly recipe_id: string;
   readonly variant_id: string;
   readonly culture: ArchitectureCulture;
+  readonly historicalCondition?: PlacedBuilding['historicalCondition'];
   readonly useful_area_m2: number;
   readonly domestic_units: number;
   /** Optional native scalar report; it never certifies household capacity. */
@@ -73,6 +74,7 @@ export function projectNativeBuilding(building: PlacedBuilding): NativeBuildingP
     variant_id: building.variant_id,
     culture: Object.freeze({ culture: c.culture, pack: c.pack, mode: c.mode, borrowing: c.borrowing }),
     function: building.function,
+    ...(building.historicalCondition && { historicalCondition: building.historicalCondition }),
     footprint: building.footprint,
     roof_footprint: building.roof_footprint,
     entrance: Object.freeze({ x: building.entrance.x, y: building.entrance.y }),

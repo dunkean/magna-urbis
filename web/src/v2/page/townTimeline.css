@@ -165,3 +165,32 @@
   color: #edc786;
   font-size: 12px;
 }
+
+.town-timeline .growth-track.other-leg::before {
+  display: none;
+}
+.town-timeline .history-editor summary {
+  cursor: pointer;
+  color: #edc786;
+  padding: 4px 0;
+}
+.town-timeline .history-editor fieldset {
+  margin: 0;
+  border: none;
+  padding: 0;
+  min-width: 0;
+}
+.town-timeline .history-editor fieldset > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+  margin-top: 5px;
+}
+.town-timeline .history-editor select {
+  flex: 1;
+  min-width: 100px;
+}
+.town-timeline .history-editor fieldset:disabled {
+  opacity: 0.55;
+}

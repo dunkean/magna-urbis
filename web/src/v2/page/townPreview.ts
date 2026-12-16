@@ -17,7 +17,7 @@ registerMessages({
   },
 });
 
-type Drawing = TownSketch & { buildings?: UrbanBuilding[] };
+type Drawing = TownSketch & { buildings?: UrbanBuilding[]; estimated?: boolean };
 function path(rings: Point[][], closed = true) {
   const result = new Path2D();
   for (const ring of rings) {
@@ -39,13 +39,13 @@ function prepare(plan: Drawing, arrival?: (p: Point) => number) {
     if (!arrival) return [{ line: path([s.path], false), width, at: 0 }];
     return s.path.slice(1).map((p, i) => ({ line: path([[s.path[i], p]], false), width, at: Math.min(time(s.path[i]), time(p)) }));
   });
-  const roofs: { poly: Path2D; at: number }[] = [];
-  function roof(rings: Point[][]) {
+  const roofs: { poly: Path2D; at: number; color: string }[] = [];
+  function roof(rings: Point[][], color = '#87432d') {
     const at = time(rings[0]?.[0]);
     // Spread infill within each block over a fraction of the interval.
-    roofs.push({ poly: path(rings), at: at + (1 - at) * 0.21 * ((roofs.length * 0.618034) % 1) });
+    roofs.push({ poly: path(rings), color, at: at + (1 - at) * 0.21 * ((roofs.length * 0.618034) % 1) });
   }
-  if (plan.buildings) for (const b of plan.buildings) roof([b.poly, ...(b.courtyards ?? [])]);
+  if (plan.buildings) for (const b of plan.buildings) roof([b.poly, ...(b.courtyards ?? [])], b.historicalCondition && b.roof === 'none' ? '#6d665c' : b.historicalCondition === 'vacant' ? '#a68d77' : undefined);
   else if (plan.roofs instanceof Float32Array) visitRoofs(plan.roofs, roof);
   const walls = (plan.enclosures ?? []).map(w => ({ ...w, line: path([w.path], false) }));
   return (ctx: CanvasRenderingContext2D, scale: number, progress: number, opacity: number) => {
@@ -68,8 +68,8 @@ function prepare(plan: Drawing, arrival?: (p: Point) => number) {
       ctx.lineWidth = Math.max(0.9 / scale, s.width);
       ctx.stroke(s.line);
     }
-    ctx.fillStyle = '#87432d';
     for (const r of roofs) {
+      ctx.fillStyle = r.color;
       ctx.globalAlpha = alpha(r.at);
       if (!ctx.globalAlpha) continue;
       ctx.fill(r.poly, 'evenodd');
@@ -115,7 +115,7 @@ export function createTownPreview(key: string) {
     zoom = 1,
     dx = 0,
     dy = 0;
-  function load(world: World, active: number, target: number, destination?: TownSketch) {
+  function load(world: World, active: number, target: number, destination?: TownSketch, peak?: number, currentLeg = true) {
     const snapshot = nativeCityRecords(world)?.[key];
     const source = snapshot?.growthSource;
     const layout = snapshot?.layouts.find(l => l.key === key);
@@ -125,7 +125,24 @@ export function createTownPreview(key: string) {
     drawings.set(source.from, { ...source.layout, population: source.from });
     if (destination?.population === target) drawings.set(target, destination);
     if (source.destination?.population === target) drawings.set(target, source.destination);
-    drawings.set(active, { ...layout, population: active, buildings: townUrban(world, key)?.buildings });
+    if (peak) {
+      // A town in decline retains the peak plan. Avoid interpolating back
+      // towards the village and erasing roads which still exist.
+      const prior = drawings.get(peak);
+      if (prior) {
+        for (const n of drawings.keys()) if (n < peak) drawings.delete(n);
+        drawings.set(1, { ...prior, population: 1, estimated: true });
+      }
+    }
+    if (currentLeg) {
+      const current = { ...layout, population: active, buildings: townUrban(world, key)?.buildings };
+      if (peak) {
+        for (const n of drawings.keys()) if (n <= peak) drawings.delete(n);
+        drawings.set(1, { ...current, population: 1, estimated: true });
+        drawings.set(peak, { ...current, population: peak, estimated: true });
+      }
+      drawings.set(active, current);
+    }
     plans = [...drawings.values()].sort((a, b) => a.population - b.population);
     pair = undefined;
     left = right = layout.center.x;
@@ -152,7 +169,7 @@ export function createTownPreview(key: string) {
       pair = { low, high, first: prepare(low), last: low !== high ? prepare(high, previewArrival(low, high)) : undefined };
     }
     const nearest = low === high && low.population !== value;
-    status.textContent = translate(nearest ? 'Nearest plan' : low === high ? 'Saved plan' : 'Estimated') + ' · ' + format.format(nearest ? low.population : value);
+    status.textContent = translate(nearest ? 'Nearest plan' : low === high && !low.estimated ? 'Saved plan' : 'Estimated') + ' · ' + format.format(nearest ? low.population : value);
     const ratio = Math.min(2, window.devicePixelRatio || 1);
     if (canvas.width !== Math.round(width * ratio)) canvas.width = Math.round(width * ratio);
     if (canvas.height !== Math.round(height * ratio)) canvas.height = Math.round(height * ratio);
@@ -167,7 +184,7 @@ export function createTownPreview(key: string) {
     pair.first(ctx, scale, 1, Math.min(1, (1 - progress) * 4));
     pair.last?.(ctx, scale, progress, 1);
     canvas.dataset.population = String(nearest ? low.population : value);
-    canvas.dataset.kind = nearest ? 'nearest' : low === high ? 'plan' : 'estimate';
+    canvas.dataset.kind = nearest ? 'nearest' : low === high && !low.estimated ? 'plan' : 'estimate';
   }
   function render() {
     if (!frame && !canvas.hidden) frame = requestAnimationFrame(draw);

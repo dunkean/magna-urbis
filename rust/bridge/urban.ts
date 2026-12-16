@@ -330,6 +330,7 @@ export interface UrbanAllocation {
   parcelId: string;
   demandId: string;
   role?: string;
+  landmark?: boolean;
   households?: number;
   residents?: number;
   function: string;

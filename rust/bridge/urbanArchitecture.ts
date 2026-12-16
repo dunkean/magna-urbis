@@ -15,6 +15,7 @@ export interface ArchitectureCulture {
 }
 export type ArchitectureFunction = 'domestic' | 'mixed' | 'workshop' | 'warehouse' | 'collective' | 'open_space';
 export type ArchitectureTypology = 'common' | 'row' | 'courtyard' | 'compound' | 'detached';
+export type HistoricalBuildingCondition = 'occupied' | 'underoccupied' | 'vacant' | 'partial-ruin' | 'ruined' | 'open';
 export type ProgrammeComposition = 'row' | 'detached' | 'courtyard' | 'farm' | 'compound' | 'hall' | 'religious' | 'civic' | 'defence' | 'inn';
 /** Urban preferences. Explicit house controls, source bounds and site rights win. */
 export interface ArchitectureProgramme {
@@ -184,6 +185,8 @@ export interface ArchitectureVolume {
 export interface PlacedBuilding {
   id: string;
   parcel_id: string;
+  /** Occupation of an inherited property in a dated urban stage. */
+  historicalCondition?: HistoricalBuildingCondition;
   function: ArchitectureFunction;
   culture: ArchitectureCulture;
   recipe_id: string;

@@ -4,13 +4,15 @@ import { numberLocale, registerMessages, setText, translate } from '../i18n';
 import { nativeCityRecords } from '../nativeProducts';
 import { setTownGrowth } from '../townGrowth';
 import type { TownSketch } from '../townPreview';
-import { timelineStops } from '../townTimeline';
+import type { TownGrowth } from '../contracts';
+import { historyEditor } from './townEvents';
+import { endpoints, selectLeg, timelineStops } from '../townTimeline';
 import { createTownPreview } from './townPreview';
 import './townTimeline.css';
 
 registerMessages({
   'Explore growth': { en: 'Explore growth', fr: 'Parcourir la croissance' },
-  'Preview': { en: 'Preview', fr: 'Aperçu' },
+  Preview: { en: 'Preview', fr: 'Aperçu' },
   'Current population': { en: 'Current population', fr: 'Population actuelle' },
   'Preparing the final plan…': { en: 'Preparing the final plan…', fr: 'Préparation du plan final…' },
   'The final plan is unavailable. You can still apply a population.': { en: 'The final plan is unavailable. You can still apply a population.', fr: 'Plan final indisponible. Vous pouvez toujours appliquer une population.' },
@@ -25,7 +27,7 @@ registerMessages({
 
 // Draw a missing destination only once, outside the slider input path.
 // The weak key lets closed projects release their plans.
-const destinations = new WeakMap<object, { target: number; drawing: Promise<TownSketch> }>();
+const destinations = new WeakMap<object, { leg: number; target: number; drawing: Promise<TownSketch> }>();
 
 function button(parent: HTMLElement, label: string, run: () => void) {
   const b = document.createElement('button');
@@ -110,20 +112,31 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
   };
   notice.hidden = true;
   let autoFolded = false;
-  let destination: { key: string; target: number; drawing: Promise<TownSketch> } | undefined;
+  let destination: { leg: number; key: string; target: number; drawing: Promise<TownSketch> } | undefined;
   const stops = document.createElement('nav');
   const format = new Intl.NumberFormat(numberLocale());
   let active = 0,
     pending = false;
-  const apply = button(row, 'Apply to town', async () => {
-    if (pending || !amount.reportValidity() || active === amount.valueAsNumber) return;
+  const phases = document.createElement('select');
+  phases.id = 'town-history-leg';
+  phases.ariaLabel = translate('Explore growth');
+  let applied: TownGrowth;
+  let revision = '';
+  let selectedLeg = 0;
+  const editor = historyEditor(recipe => void commit(recipe));
+  const apply = button(row, 'Apply to town', () => {
+    if (!amount.reportValidity() || (active === amount.valueAsNumber && selectedLeg === (applied.leg ?? 0))) return;
+    void commit(selectLeg(applied, selectedLeg, amount.valueAsNumber));
+  });
+  async function commit(recipe: TownGrowth) {
+    if (pending) return;
     if (state.busy) return message('The map is busy. Try again when it is ready.');
-    const requested = amount.valueAsNumber;
+    const requested = recipe.at ?? endpoints(recipe)[(recipe.leg ?? 0) + 1];
     pending = true;
     message('Applying population…');
     update();
     try {
-      const success = await actions.selectHistoryStage(key, requested);
+      const success = await actions.selectHistoryStage(key, requested, recipe);
       const actual = state.world?.settlements?.find(place => place.key === key)?.population;
       if (success && actual === requested) {
         message('');
@@ -139,13 +152,16 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
       pending = false;
       if (bar.isConnected) sync();
     }
-  });
+  }
   apply.id = 'town-history-apply';
   apply.title = translate('The applied population stays in the project when you close this panel.');
   function update() {
     const n = amount.valueAsNumber;
     slider.setAttribute('aria-valuetext', format.format(slider.valueAsNumber));
-    apply.disabled = pending || !amount.validity.valid || active === n;
+    const changed = active !== n || selectedLeg !== (applied.leg ?? 0);
+    apply.disabled = pending || !amount.validity.valid || !changed;
+    phases.disabled = pending;
+    editor.disable(pending, changed);
     slider.disabled = amount.disabled = pending;
     preview.show(slider.valueAsNumber);
     stops.querySelectorAll('button').forEach(b => {
@@ -179,61 +195,100 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     if (!world || !source || !growth || !place || source.from !== growth.from) return close();
     // Background updates to other settlements must not discard a number
     // the user is still typing.
-    if (!pending && active === place.population && Number(slider.max) === growth.target) {
+    if (!pending && active === place.population && revision === JSON.stringify(growth)) {
       // The map can finish syncing before the apply handler releases the controls.
       update();
       return;
     }
     active = place.population;
-    preview.load(world, active, growth.target);
+    if (JSON.stringify(applied?.events) !== JSON.stringify(growth.events)) {
+      destination = undefined;
+      destinations.delete(source);
+    }
+    applied = growth;
+    revision = JSON.stringify(growth);
+    selectedLeg = growth.leg ?? 0;
+    const points = endpoints(growth);
+    phases.replaceChildren(...points.slice(1).map((n, i) => new Option(i + 1 + '   ' + format.format(points[i]) + '\u2192' + format.format(n), String(i))));
+    phases.hidden = points.length === 2;
+    phases.value = String(selectedLeg);
+    editor.load(growth, nativeCityRecords(world)![key]);
+    phases.onchange = () => {
+      selectedLeg = Number(phases.value);
+      showLeg();
+      expand(true);
+    };
+    showLeg();
+  }
+  function showLeg() {
+    const world = state.world!;
+    const source = nativeCityRecords(world)![key].growthSource!;
+    const growth = applied;
+    const points = endpoints(growth);
+    const start = points[selectedLeg],
+      end = points[selectedLeg + 1];
+    const currentLeg = selectedLeg === (growth.leg ?? 0);
+    const descending = start > end;
+    const upper = Math.max(start, end);
+    const low = selectedLeg || descending ? Math.min(start, end) : Math.min(currentLeg ? active : start, timelineStops(source, end)[0]);
+    const stamp = selectedLeg;
+    const peak = Math.max(...points.slice(0, selectedLeg + 1));
+    const retainedPeak = selectedLeg || descending ? peak : undefined;
+    const target = Math.max(peak, upper);
+    preview.load(world, active, target, undefined, retainedPeak, currentLeg);
     current.textContent = translate('Current population') + ' · ' + format.format(active);
-    if (active < growth.target && source.destination?.population !== growth.target) {
-      const target = growth.target;
+    if (!currentLeg && !pending) message('');
+    if ((active < target || !currentLeg) && source.from !== target && source.destination?.population !== target && !(currentLeg && target === peak)) {
       const cached = destinations.get(source);
-      if (!destination || destination.key !== source.key || destination.target !== target) {
+      if (!destination || destination.key !== source.key || destination.leg !== stamp || destination.target !== target) {
         const settings = structuredClone(state.settings);
-        setTownGrowth(settings, key, { from: growth.from, target });
-        const drawing = cached?.target === target ? cached.drawing : state.client.previewTown(state.pristine ?? world, settings, key);
-        destination = { key: source.key, target, drawing };
+        setTownGrowth(settings, key, selectLeg(growth, selectedLeg, upper));
+        const drawing = cached?.target === target && cached.leg === stamp ? cached.drawing : state.client.previewTown(state.pristine ?? world, settings, key);
+        destination = { leg: stamp, key: source.key, target, drawing };
       }
       const { drawing } = destination;
-      destinations.set(source, { target, drawing });
+      destinations.set(source, { leg: stamp, target, drawing });
       if (!pending) message('Preparing the final plan…');
-      const relevant = () => bar.isConnected && active === place.population && destination?.drawing === drawing && nativeCityRecords(state.world)?.[key]?.growthSource === source;
-      void drawing.then(plan => {
-        if (!relevant()) return;
-        preview.load(world, active, target, plan);
-        if (!pending) message('');
-      }).catch(() => {
-        destinations.delete(source);
-        if (!relevant()) return;
-        destination = undefined;
-        if (!pending) message('The final plan is unavailable. You can still apply a population.');
-      });
+      const relevant = () => bar.isConnected && stamp === selectedLeg && destination?.drawing === drawing && nativeCityRecords(state.world)?.[key]?.growthSource === source;
+      void drawing
+        .then(plan => {
+          if (!relevant()) return;
+          preview.load(world, active, target, plan, retainedPeak, currentLeg);
+          if (!pending) message('');
+        })
+        .catch(() => {
+          destinations.delete(source);
+          if (!relevant()) return;
+          destination = undefined;
+          if (!pending) message('The final plan is unavailable. You can still apply a population.');
+        });
     }
-    const values = timelineStops(source, growth.target);
-    if (!values.includes(active)) values.push(active);
-    values.sort((a, b) => a - b);
+    const values = selectedLeg || descending ? [start, end] : timelineStops(source, end);
+    for (const e of growth.events ?? []) if (e.leg === selectedLeg && !values.includes(e.population)) values.push(e.population);
+    if (currentLeg && !values.includes(active)) values.push(active);
+    values.sort((a, b) => (descending ? b - a : a - b));
     stops.replaceChildren();
     for (const n of values) {
       const b = button(stops, format.format(n), () => select(n));
       b.dataset.population = String(n);
-      if (n === active) {
+      if (currentLeg && n === active) {
         b.setAttribute('aria-current', 'step');
         b.title = translate('Current population');
       }
     }
     for (const input of [slider, amount]) {
-      input.min = String(Math.min(active, values[0]));
-      input.max = String(growth.target);
+      input.min = String(low);
+      input.max = String(upper);
       input.step = '1';
       input.required = true;
     }
-    const fraction = (active - values[0]) / Math.max(1, growth.target - values[0]);
+    slider.dir = descending ? 'rtl' : 'ltr';
+    track.classList.toggle('other-leg', !currentLeg);
+    const fraction = (descending ? start - active : active - low) / Math.max(1, upper - low);
     track.style.setProperty('--current-x', 'calc(' + fraction * 100 + '% + ' + (0.5 - fraction) * 16 + 'px)');
-    select(active);
+    select(currentLeg ? active : end);
   }
-  bar.append(header, tools, preview.canvas, row, stops, notice);
+  bar.append(header, phases, tools, preview.canvas, row, stops, editor.panel, notice);
   state.historyDock = { close, sync };
   document.querySelector('.map-area')!.append(bar);
   sync();

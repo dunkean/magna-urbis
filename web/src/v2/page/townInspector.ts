@@ -30,7 +30,7 @@ import { editWall, editRemovedWalls } from './wallEditor';
 import { mountSelectionParents } from './selectionParents';
 import { mountTownHistoryFields, mountTownMetadataPanel } from './townGrowthPanel';
 import { mountTimelineButton } from './townTimeline';
-import { clearTownGrowth, GROWTH_ENGINE_ERROR, GROWTH_STREET_SEED_ERROR, setTownGrowth, townGrowthEditIssue } from '../townGrowth';
+import { townBuildingCount, clearTownGrowth, GROWTH_ENGINE_ERROR, GROWTH_STREET_SEED_ERROR, setTownGrowth, townGrowthEditIssue } from '../townGrowth';
 
 export function createTownInspector(state: PageState, actions: PageActions) {
   /** A regeneration of this town: its modifications go, except protected houses and all their edits. */
@@ -123,7 +123,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
           ['double', 'Double'],
           ['auto', 'Automatic'],
         ],
-      )}</select><label class="label">Fortification style</label><select id="local-wallStyle">${options(wallStyles)}</select><button class="primary" id="build-town">${urban ? 'Rebuild this settlement' : 'Build this settlement'}</button><p class="hint" style="margin-top:8px">${urban ? `${urban.quarters.length} quarters · ${urban.parcels.length} parcels · ${urban.buildings.length} buildings` : 'Site reserved · build on demand'}</p><details class="section"><summary>This settlement’s stages</summary><ol class="pipeline-list"><li>Plan & footprint<span>Population, culture and site.</span></li><li>Quarters & streets<span>Growth, layout and hierarchy.</span></li><li>Blocks & parcels<span>Land, access and occupation.</span></li><li>Buildings & houses<span>Typologies, envelopes and landmarks.</span></li></ol></details><details class="section"><summary>Full local recipe</summary><p class="hint">All exposed urban settings: growth plans, landmarks, defences and preferences. Terrain settings are global.</p><textarea id="local-json" spellcheck="false">${esc(JSON.stringify(local, null, 2))}</textarea><button id="local-apply" class="small">Apply</button><button id="local-reset" class="quiet small">Restore default settings</button></details><div id="building-inspector"></div>`,
+      )}</select><label class="label">Fortification style</label><select id="local-wallStyle">${options(wallStyles)}</select><button class="primary" id="build-town">${urban ? 'Rebuild this settlement' : 'Build this settlement'}</button><p class="hint" style="margin-top:8px">${urban ? `${urban.quarters.length} quarters · ${urban.parcels.length} parcels · ${townBuildingCount(urban.buildings)} buildings` : 'Site reserved · build on demand'}</p><details class="section"><summary>This settlement’s stages</summary><ol class="pipeline-list"><li>Plan & footprint<span>Population, culture and site.</span></li><li>Quarters & streets<span>Growth, layout and hierarchy.</span></li><li>Blocks & parcels<span>Land, access and occupation.</span></li><li>Buildings & houses<span>Typologies, envelopes and landmarks.</span></li></ol></details><details class="section"><summary>Full local recipe</summary><p class="hint">All exposed urban settings: growth plans, landmarks, defences and preferences. Terrain settings are global.</p><textarea id="local-json" spellcheck="false">${esc(JSON.stringify(local, null, 2))}</textarea><button id="local-apply" class="small">Apply</button><button id="local-reset" class="quiet small">Restore default settings</button></details><div id="building-inspector"></div>`,
     );
     for (const [name, helpKey] of Object.entries({ culture: 'culture', population: 'population', sprawl: 'sprawl', walls: 'walls', wallStyle: 'fortificationStyle' })) {
       const input = $<HTMLInputElement | HTMLSelectElement>(`#local-${name}`),
@@ -233,7 +233,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
       if (history.enabled.checked) {
         const growth = history.read();
         if (!growth) return;
-        const changes = old?.at !== undefined || old?.from !== growth.from || old?.target !== growth.target;
+        const changes = old !== growth;
         const issue =
           (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') === 'typescript'
             ? GROWTH_ENGINE_ERROR

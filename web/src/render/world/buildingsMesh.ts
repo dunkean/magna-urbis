@@ -555,7 +555,7 @@ export function slotLooks(slots: BuildingColorSlots, from: number, to: number, p
     if (paint.sun && snow) {
       slopeLight = roofPlaneLight(slot.normal, paint.sun) - 1;
       const cover = /^city3d:cover:([a-z]+)/.exec(slot.raw)?.[1];
-      snow = ink.snow * roofSnowShare(slot.normal, slopeLight, buildingHeat(slot.building.function), cover);
+      snow = ink.snow * roofSnowShare(slot.normal, slopeLight, buildingHeat(slot.building.function, slot.building.historicalCondition), cover);
     }
     // Heavy snow covers the authored swatch. Leave its UVs installed so the next season can show them again.
     const showSwatch = slot.project && snow < 0.4;
@@ -620,14 +620,17 @@ export function buildingBatches(
     const flatDirection = roofCourseDirection([0, 0], building.footprint[0]?.outer ?? []);
     const craftedHouse = house ? patterns : undefined;
     const mapper = craftedHouse ? houseSurfaceMapper(building) : undefined;
-    const glow = house && !textured ? nightGlow(building.function, building3dHeight(building), ((h >>> 8) & 255) / 256, !!programme?.landmark) : 0;
+    const condition = building.historicalCondition;
+    const inhabited = !condition || condition === 'occupied' || condition === 'underoccupied';
+    const glow = house && !textured && inhabited ? nightGlow(building.function, building3dHeight(building), ((h >>> 8) & 255) / 256, !!programme?.landmark) : 0;
     litWalls.length = litOpenings.length = 0;
     const wall = building.id.startsWith('city3d-wall:');
     const canInk = (slots || (paint.roofInk && appearance.diagnostic === 'none')) && (house || (wall && (slots || appearance.stoneWall)));
     // Colour mode: the paint of the building's faces. The world view writes colour slots instead.
     const ink = slots ? undefined : buildingInk(building, paint);
     const paintFace = (face: BuildingTriangle, edges = 0, snow = 0, share = 0): void => {
-      const raw = face.material ?? (face.surface === 'roof' ? face.materials.cladding : face.materials.coating),
+      const sourceMaterial = face.material ?? (face.surface === 'roof' ? face.materials.cladding : face.materials.coating);
+      const raw = inhabited ? sourceMaterial : sourceMaterial.replace(/^city3d:wall:lit(?=@|$)/, 'city3d:wall:opening'),
         tm = materialTint(raw);
       const id = tm ? raw.slice(0, tm.index) : raw;
       // The massing uses the same aperture ID for ordinary windows and entry doors. Both
@@ -769,7 +772,7 @@ export function buildingBatches(
     };
     const snow = appearance.style !== 'silhouette' && appearance.diagnostic === 'none' ? mapGroundSnow(paint.snowAltitudes.get(building.id) ?? building.ground_z_m, appearance.roofSnow) : 0;
     // Slots keep the share of every roof face, whatever the season: the look table lays the snow.
-    const heat = snow || slots ? buildingHeat(building.function) : 0;
+    const heat = snow || slots ? buildingHeat(building.function, building.historicalCondition) : 0;
     const paintTriangle = (face: BuildingTriangle, edges = 0): void => {
       // Tint each pan directly so the snow does not add seams or depth bias.
       const material = face.material ?? face.materials.cladding;

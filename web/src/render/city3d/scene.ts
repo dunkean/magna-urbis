@@ -93,10 +93,12 @@ export function city3dScene(scene: PlacementBatch, options: City3dSceneOptions =
   const lightTrees = scene.buildings.filter(hasTreeDwelling).length > LIGHT_TREES_FROM;
   const { heightAt, waterAt, ground } = options;
   const buildings = scene.buildings.map(source => {
-    const detail = options.details?.get(source.id);
+    const condition = source.historicalCondition;
+    const intact = condition !== 'partial-ruin' && condition !== 'ruined';
+    const detail = intact ? options.details?.get(source.id) : undefined;
     if (detail) {
       kinds.detailed++;
-      return seatPlan(detail, heightAt, ground);
+      return seatPlan(condition ? { ...detail, historicalCondition: condition } : detail, heightAt, ground);
     }
     // Native plans are seated on the terrain like the town volumes (seatPlan).
     const kind = drawnKind(source);

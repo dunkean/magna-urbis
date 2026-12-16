@@ -214,7 +214,7 @@ export function roofPanLighting(f: RoofFrame, item: CityBuilding, roofs: CityRoo
   const pan = f.sun && roofs.shapes[k]?.pan;
   const light = pan ? planFaceLight(pan, f.sun) : roofs.light[k];
   const snow = roofs.snow?.[k] ?? 0;
-  return { light, snow: pan && snow ? roofSnowShare(pan.normal, light, buildingHeat(item.fn), roofs.cover[k]) : snow };
+  return { light, snow: pan && snow ? roofSnowShare(pan.normal, light, buildingHeat(item.fn, item.building.historicalCondition), roofs.cover[k]) : snow };
 }
 
 /** Colour of pan `k` and the share of the grain it takes. On a natural ground a pitched pan takes the capped light of

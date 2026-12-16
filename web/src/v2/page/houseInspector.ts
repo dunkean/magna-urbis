@@ -7,6 +7,8 @@ import { setHTML, insertHTML, translate, nameHTML, registerMessages } from '../i
 import { getDistanceUnit, unitFactor } from '../units';
 import { featureDisplayName } from '../mapPresentation';
 import { organizeInspector } from '../advancedPanel';
+import { houseAnchor } from '../townEvents';
+import { historyAt, withEvent } from '../townTimeline';
 import { nativeCityRecords } from '../nativeProducts';
 import type { UrbanBuilding } from '../../gen/types';
 import { validateSettings } from '../project';
@@ -142,6 +144,16 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
       if (parcelId) {
         const typeControl = document.createElement('div');
         houseControls.before(typeControl);
+        const history = state.settings.urban?.local?.[hit.settlement]?.growth;
+        const dated = document.createElement('input');
+        if (history && city?.growthSource) {
+          dated.type = 'checkbox';
+          dated.checked = true;
+          dated.id = 'town-history-use';
+          const label = document.createElement('label');
+          label.append(dated, ' ' + translate('From this stage onward') + ' (' + historyAt(history).population + ')');
+          typeControl.before(label);
+        }
         const allocation = (city?.programmePartitions ?? city?.partitions)?.[0]?.programme?.allocations.find(a => a.parcelId === parcelId);
         const field = { ...urbanField('role', '', 'parcel'), label: 'Parcel content', emptyLabel: 'From culture', help: 'Changes the use of this parcel and regenerates its buildings.' };
         const form = mountParameterForm(typeControl, [field], {
@@ -165,6 +177,17 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
             // The parcel content belongs to the lot, not to this house: retained edits of its houses would be lost.
             if (!confirmParcelScope(state, hit.settlement, parcelId)) {
               form.sync();
+              return;
+            }
+            if (history && dated.checked) {
+              const { leg, population } = historyAt(history);
+              const recipe =
+                value && value !== 'auto'
+                  ? withEvent(history, { leg, population, kind: 'use', role: String(value), parcelId, ...houseAnchor(b.poly) })
+                  : { ...history, events: history.events?.filter(e => e.kind !== 'use' || e.leg !== leg || e.population !== population || e.parcelId !== parcelId) };
+              void actions.selectHistoryStage(hit.settlement, population, recipe).then(ok => {
+                if (!ok) form.sync();
+              });
               return;
             }
             state.settings.urban ??= { backend: state.settings.runtime?.backend ?? 'rust' };
@@ -256,7 +279,10 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         );
         const lot = (b as UrbanBuilding & { nativeParcelId?: string }).nativeParcelId;
         state.inspectorForms.push(
-          mountCultureScopeActions(houseControls, state, actions, scope as CultureEditScope, { children: target => (target.kind === 'building' || !lot ? undefined : { parcels: [lot], requests: [requestId] }), culture: () => (scope.kind === 'building' ? scope.defaults?.culture : undefined) }),
+          mountCultureScopeActions(houseControls, state, actions, scope as CultureEditScope, {
+            children: target => (target.kind === 'building' || !lot ? undefined : { parcels: [lot], requests: [requestId] }),
+            culture: () => (scope.kind === 'building' ? scope.defaults?.culture : undefined),
+          }),
         );
         organizeInspector($('#building-inspector'));
       };

@@ -41,7 +41,8 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
           const { key } = request;
           const { generateRustTown } = await import('./rustUrban');
           const { destinationSketch } = await import('./townPreview');
-          const target = settings.urban?.local?.[key]?.growth?.target;
+          const growth = settings.urban?.local?.[key]?.growth;
+          const target = growth && (await import('./townTimeline')).historyAt(growth).peak;
           if (!target) throw new Error('Missing settlement history.');
           const result = await retryNativeStage(selected.settings, effective => generateRustTown(world, effective, key, undefined, 'layout'), () => {});
           const layout = result.snapshot.layouts.find(l => l.key === key);

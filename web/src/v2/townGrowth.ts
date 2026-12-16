@@ -1,4 +1,5 @@
 import type { World } from '../gen/types';
+import { endpoints } from './townTimeline';
 import type { TownGrowth, V2Settings } from './contracts';
 import { buildingOrigin, buildingSignature, isBuildingEdit, layerHasBakedEdits, retainProtectedBuildingEdits, townUrban, type BuildingEdit } from './edits';
 
@@ -38,22 +39,27 @@ function ringArea(ring: readonly { x: number; y: number }[]): number {
   return Math.abs(sum) / 2;
 }
 
+export function townBuildingCount(buildings: readonly { historicalCondition?: string }[]): number {
+  const remains = new Set<string>();
+  let total = 0;
+  for (const building of buildings) {
+    const id = (building as { nativeId?: string }).nativeId;
+    if (id && (building.historicalCondition === 'ruined' || building.historicalCondition === 'partial-ruin')) remains.add(id);
+    else total++;
+  }
+  return total + remains.size;
+}
+
 /** Built geometry used by the inspector’s computed description. */
 export function townFacts(world: World | undefined, key: string): TownFacts | undefined {
   const urban = world && townUrban(world, key);
   if (!world || !urban) return undefined;
   const place = world.settlements?.find(s => s.key === key);
   const area = (urban.footprintH ?? []).reduce((sum, poly) => sum + ringArea(poly.outer) - poly.holes.reduce((h, hole) => h + ringArea(hole), 0), 0);
-  return {
-    population: place?.population ?? urban.population,
-    quarters: urban.quarters?.length ?? 0,
-    parcels: urban.parcels?.length ?? 0,
-    buildings: urban.buildings?.length ?? 0,
-    builtHectares: Math.round(area / 100) / 100,
-  };
+  return { population: place?.population ?? urban.population, quarters: urban.quarters?.length ?? 0, parcels: urban.parcels?.length ?? 0, buildings: townBuildingCount(urban.buildings ?? []), builtHectares: Math.round(area / 100) / 100 };
 }
 
-export const GROWTH_POPULATION_ERROR = 'Enter two whole populations from 1 to 5,000,000. The final population must be higher.';
+export const GROWTH_POPULATION_ERROR = 'Enter two whole populations from 1 to 5,000,000. The two populations must differ.';
 export const GROWTH_ENGINE_ERROR = 'Settlement history requires an urban Rust engine that supports it.';
 export const GROWTH_STREET_SEED_ERROR = 'Settlement history requires a shared seed for composition and streets.';
 export const GROWTH_INDEXED_EDITS_ERROR = 'The historical plan cannot safely match this settlement’s existing subdivision, street or house edits.';
@@ -64,16 +70,38 @@ export const GROWTH_PROTECTION_ERROR = 'The historical plan cannot retain a prot
 
 export function validTownGrowth(growth: unknown): growth is TownGrowth {
   if (!isRecord(growth)) return false;
-  const { from, target, at } = growth;
-  if (at !== undefined && (typeof at !== 'number' || !Number.isInteger(at) || at < 1 || typeof target !== 'number' || at > target)) return false;
-  return typeof from === 'number' && typeof target === 'number' && Number.isInteger(from) && Number.isInteger(target) && from >= 1 && target > from && target <= TOWN_POPULATION_LIMIT;
+  if (growth.protectedBuildings !== undefined && (!Array.isArray(growth.protectedBuildings) || growth.protectedBuildings.some(s => typeof s !== 'string'))) return false;
+  const { from, target, at, leg = 0, legs = [], events = [] } = growth;
+  const count = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= TOWN_POPULATION_LIMIT;
+  if (!count(from) || !count(target) || from === target || !Array.isArray(legs) || legs.length > 256 || !Array.isArray(events) || events.length > 2048) return false;
+  const points = [from, target, ...legs];
+  if (points.some((n, i) => !count(n) || n === points[i - 1])) return false;
+  const validLeg = (i: unknown): i is number => typeof i === 'number' && Number.isInteger(i) && i >= 0 && i < points.length - 1;
+  const onLeg = (i: number, n: number) => n >= Math.min(points[i], points[i + 1]) && n <= Math.max(points[i], points[i + 1]);
+  if (!validLeg(leg) || (at !== undefined && (!count(at) || (!(leg === 0 && from < target && at < from) && !onLeg(leg, at))))) return false;
+  const id = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 512 && !Object.hasOwn(Object.prototype, v);
+  return events.every(e => {
+    if (!isRecord(e) || !validLeg(e.leg) || !count(e.population) || !onLeg(e.leg, e.population)) return false;
+    switch (e.kind) {
+      case 'weather':
+        return typeof e.exposure === 'number' && e.exposure >= 0 && e.exposure <= 1;
+      case 'culture':
+        return id(e.culture) && /^[a-z0-9_./-]+$/i.test(e.culture);
+      case 'wall':
+        return e.remove === undefined || id(e.remove);
+      case 'use':
+        return id(e.parcelId) && id(e.role) && /^[a-z0-9_.-]+$/i.test(e.role) && Number.isFinite(e.x) && Number.isFinite(e.y);
+      default:
+        return false;
+    }
+  });
 }
 
 export function setTownGrowth(settings: V2Settings, key: string, growth: TownGrowth): void {
   if (!validTownGrowth(growth)) throw new Error(GROWTH_POPULATION_ERROR);
   const local = ((settings.urban ??= {}).local ??= {});
   local[key] = { ...local[key], growth };
-  settings.local[key] = { ...settings.local[key], population: growth.at ?? growth.target };
+  settings.local[key] = { ...settings.local[key], population: growth.at ?? endpoints(growth)[(growth.leg ?? 0) + 1] };
 }
 
 export function clearTownGrowth(settings: V2Settings, key: string): void {

@@ -109,7 +109,7 @@ export function localFacts(input: LocalFactsInput) {
       : !native && urban
         ? projectedBuildings.reduce((sum, building) => sum + area({ outer: building.poly, holes: building.courtyards }), 0)
         : undefined,
-    households: allocations ? allocations.filter(allocation => allocation.unit === 'domesticUnits').reduce((sum, allocation) => sum + (allocation.households ?? allocation.capacity), 0) : undefined,
+    households: allocations ? allocations.filter(allocation => allocation.unit === 'domesticUnits' || (allocation.role?.startsWith('housing.') && (allocation.households ?? 0) > 0)).reduce((sum, allocation) => sum + (allocation.households ?? allocation.capacity), 0) : undefined,
     residents: allocations?.some(allocation => allocation.residents !== undefined) ? allocations.reduce((sum, allocation) => sum + (allocation.residents ?? 0), 0) : undefined,
     singles: allocations?.filter(allocation => allocation.households === 1 && allocation.residents === 1).length,
     couples: allocations?.filter(allocation => allocation.households === 1 && allocation.residents === 2).length,

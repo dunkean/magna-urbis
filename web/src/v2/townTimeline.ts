@@ -1,5 +1,5 @@
 import type { Layout } from '../../../rust/bridge/urban';
-import type { TownGrowth } from './contracts';
+import type { TownEvent, TownGrowth } from './contracts';
 
 /** Only the previous quarter drawings are needed. Buildings and cadastral
  * products are always derived from the drawing that the main map uses. */
@@ -50,6 +50,75 @@ export function timelineAnchor(source: Source, population: number): TownMileston
 }
 
 export function selectPopulation(growth: TownGrowth, population: number): TownGrowth {
-  const { from, target } = growth;
-  return population === target ? { from, target } : { from, target, at: population };
+  const { at: _at, ...rest } = growth;
+  return population === rest.target && !rest.leg ? rest : { ...rest, at: population };
+}
+
+export const endpoints = (g: TownGrowth) => [g.from, g.target, ...(g.legs ?? [])];
+
+export function selectLeg(g: TownGrowth, leg: number, population = endpoints(g)[leg + 1]): TownGrowth {
+  const { leg: _leg, ...other } = g;
+  return selectPopulation(leg ? { ...other, leg } : other, population);
+}
+
+export function appendLeg(g: TownGrowth, population: number): TownGrowth {
+  const legs = [...(g.legs ?? []), population];
+  return selectLeg({ ...g, legs }, legs.length);
+}
+
+/** Leg order, then travel direction, then insertion order at the same instant.
+ * Never infer age or event membership from the last map the user inspected. */
+export function historyAt(g: TownGrowth) {
+  const points = endpoints(g);
+  const leg = g.leg ?? 0;
+  const population = g.at ?? points[leg + 1];
+  const reached = points.slice(0, leg + 1).concat(population);
+  // Early plans retained from a previous extension predate the current origin.
+  if (!leg && g.from < g.target && population < g.from) reached.shift();
+  const peak = Math.max(...reached);
+  const direction = (i: number) => Math.sign(points[i + 1] - points[i]);
+  const events = (g.events ?? []).filter(e => e.leg < leg || (e.leg === leg && direction(leg) * (e.population - population) <= 0)).sort((a, b) => a.leg - b.leg || direction(a.leg) * (a.population - b.population));
+  const milestones: { event: Exclude<TownEvent, { kind: 'use' | 'weather' }> | { kind: 'checkpoint' }; peak: number }[] = [];
+  const occupation: { population: number; abandonment: number }[] = [];
+  if (population < peak) {
+    for (let i = reached.lastIndexOf(peak); i < reached.length - 1; i++) {
+      let last: number | undefined;
+      for (const event of events)
+        if (event.leg === i && event.kind === 'weather') {
+          occupation.push({ population: event.population, abandonment: event.exposure });
+          last = event.population;
+        }
+      if (last !== reached[i + 1]) occupation.push({ population: reached[i + 1], abandonment: 0 });
+    }
+  }
+  const uses: Extract<TownEvent, { kind: 'use' }>[] = [];
+  let culture: string | undefined;
+  for (const event of events) {
+    if (event.kind === 'weather') continue;
+    if (event.kind === 'use') uses.push(event);
+    else {
+      if (event.kind === 'culture') culture = event.culture;
+      milestones.push({ event, peak: Math.max(...points.slice(0, event.leg + 1), event.population) });
+    }
+  }
+  // A new record high extends the previous peak. Preserve completed
+  // expansion plans without rebuilding their houses, even after recovery.
+  let record = g.from;
+  for (const n of reached.slice(1, -1)) {
+    if (n > record && n < peak && !milestones.some(m => m.peak === n)) milestones.push({ event: { kind: 'checkpoint' }, peak: n });
+    record = Math.max(record, n);
+  }
+  for (const use of uses) {
+    const n = Math.max(...points.slice(0, use.leg + 1), use.population);
+    if (n > g.from && n < peak && !milestones.some(m => m.peak === n)) milestones.push({ event: { kind: 'checkpoint' }, peak: n });
+  }
+  milestones.sort((a, b) => a.peak - b.peak);
+  return { leg, population, peak, reached, milestones, culture, occupation, uses };
+}
+
+export function withEvent(g: TownGrowth, event: TownEvent): TownGrowth {
+  const events = (g.events ?? []).filter(
+    e => e.leg !== event.leg || e.population !== event.population || e.kind !== event.kind || (e.kind === 'use' && event.kind === 'use' && e.parcelId !== event.parcelId) || (e.kind === 'wall' && event.kind === 'wall' && e.remove !== event.remove),
+  );
+  return { ...g, events: [...events, event] };
 }

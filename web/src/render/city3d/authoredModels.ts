@@ -165,7 +165,8 @@ function fitRoleModel(model: RoleModel, volume: ArchitectureVolume, entrance: Pl
 /** Replace the first compatible solid body of an opted-in silhouette, retaining its exact footprint, seats and levels. */
 export function withRoleModel(building: PlacedBuilding, display: PlacedBuilding): PlacedBuilding {
   const programme = (building as PlacedBuilding & { programme?: { role?: string } }).programme;
-  const model = programme?.role && modelsByRole.get(programme.role)?.get(building.culture.culture);
+  const role = building.historicalCondition === 'vacant' ? programme?.role?.replace(/\.abandoned$/, '') : programme?.role;
+  const model = role && modelsByRole.get(role)?.get(building.culture.culture);
   if (!model || proceduralExteriors.has(building)) return display;
   for (let index = 0; index < display.volumes.length; index++) {
     const fit = fitRoleModel(model, display.volumes[index], building.entrance);

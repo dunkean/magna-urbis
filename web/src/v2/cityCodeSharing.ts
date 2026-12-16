@@ -10,6 +10,7 @@ import { exportRetentionNotice } from './exportOptions';
 import { insertHTML, setText, registerMessages, translate } from './i18n';
 
 interface CityCodeBindings {
+  extendBurg?(hints: import('./externalCity/types').ExternalCityHints): Promise<void>;
   getSettings(): V2Settings;
   /** Names a saved block edit by its position in the plan on screen. */
   blockAddress: BlockAddress;
@@ -24,6 +25,12 @@ const copy = (en: string, fr: string): string => {
   return en;
 };
 const text = {
+  extend: copy('Continue the open burg', 'Prolonger le bourg ouvert'),
+  mismatch: copy('The incoming burg must have the same seed as the open project.', 'La graine du bourg doit correspondre à celle du projet ouvert.'),
+  lastStage: copy('Apply the last stage before extending this history.', 'Appliquez la dernière étape avant de prolonger cet historique.'),
+  missing: copy('Open the original burg first.', 'Ouvrez d’abord le bourg d’origine.'),
+  first: copy('A first history needs two different populations.', 'Un premier historique nécessite deux populations différentes.'),
+  whole: copy('Supply a whole population in people.', 'Indiquez un nombre entier d’habitants.'),
   current: copy('Current city code', 'Code de la ville actuelle'),
   copyDebug: copy('Copy for debug', 'Copier pour le débogage'),
   copyCode: copy('Copy code', 'Copier le code'),
@@ -75,7 +82,7 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
         <p id="fmg-input-hint" class="hint">${text.fmgPaste}</p>
         <textarea id="fmg-input" aria-describedby="fmg-input-hint" rows="3" spellcheck="false"></textarea>
         <p class="warning" id="fmg-error" role="alert"></p>
-        <div class="dialog-actions"><button id="fmg-import" class="primary" type="button">${text.fmgImport}</button></div>
+        <div class="dialog-actions"><button id="fmg-extend" type="button">${text.extend}</button><button id="fmg-import" class="primary" type="button">${text.fmgImport}</button></div>
       </details>
     </dialog>
     <dialog id="city-code-dialog" aria-labelledby="city-code-title">
@@ -149,6 +156,12 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
     };
   }
   bindLoad('city-code-load', codeDialog, codeInput, codeError, value => bindings.load(decodeCityCode(value)));
+  find('fmg-extend').hidden = !bindings.extendBurg;
+  bindLoad('fmg-extend', fmgDialog, fmgInput, fmgError, value => {
+    const hints = parseAzgaarBurg(value);
+    if (!hints || !bindings.extendBurg) throw new Error(text.fmgError);
+    return bindings.extendBurg(hints);
+  });
   bindLoad('fmg-import', fmgDialog, fmgInput, fmgError, value => {
     const hints = parseAzgaarBurg(value);
     if (!hints) throw new Error(text.fmgError);

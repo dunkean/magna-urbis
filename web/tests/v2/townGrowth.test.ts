@@ -64,12 +64,13 @@ describe('settlement history', () => {
     expect(new Set([direct, fromVillage, key()]).size).toBe(3);
   });
 
-  it('requires two whole populations in increasing order and in range', () => {
+  it('requires two whole populations in either direction and in range', () => {
+    expect(validTownGrowth({ from: 1200, target: 1000 })).toBe(true);
     expect(validTownGrowth({ from: 1, target: 5_000_000 })).toBe(true);
     for (const [from, target] of [
       [0, 1000],
       [1000, 1000],
-      [1200, 1000],
+
       [500.5, 1000],
       [1, 5_000_001],
     ]) {
@@ -89,13 +90,12 @@ describe('settlement history', () => {
 
 describe('town metadata', () => {
   it('computes activities from sites, landmarks and attached activity sites', () => {
-    expect(computedTownActivities(world(), 'town-1', [{ parent: 'town-1', kind: 'quarry', resource: 'stone' }, { parent: 'other', kind: 'mine' }])).toEqual([
-      'watermill',
-      'market',
-      'market square',
-      'cathedral close',
-      'quarry (stone)',
-    ]);
+    expect(
+      computedTownActivities(world(), 'town-1', [
+        { parent: 'town-1', kind: 'quarry', resource: 'stone' },
+        { parent: 'other', kind: 'mine' },
+      ]),
+    ).toEqual(['watermill', 'market', 'market square', 'cathedral close', 'quarry (stone)']);
   });
 
   it('stores author text apart from regeneration and returns to computed values', () => {

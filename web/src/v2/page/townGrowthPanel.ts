@@ -24,7 +24,8 @@ import { placeTypeLabel } from './places';
 import './townGrowthPanel.css';
 
 registerMessages({
-  [GROWTH_POPULATION_ERROR]: { en: GROWTH_POPULATION_ERROR, fr: 'Saisissez deux populations entières de 1 à 5 000 000 habitants. La population d’arrivée doit être supérieure.' },
+  'Use Explore growth to extend this history.': { en: 'Use Explore growth to extend this history.', fr: 'Utilisez Parcourir la croissance pour prolonger cet historique.' },
+  [GROWTH_POPULATION_ERROR]: { en: GROWTH_POPULATION_ERROR, fr: 'Saisissez deux populations entières de 1 à 5 000 000 habitants, de valeurs distinctes.' },
   [GROWTH_ENGINE_ERROR]: { en: GROWTH_ENGINE_ERROR, fr: 'L’historique du lieu nécessite un moteur urbain Rust compatible.' },
   [GROWTH_STREET_SEED_ERROR]: { en: GROWTH_STREET_SEED_ERROR, fr: 'L’historique du lieu requiert la même graine pour la composition et les rues.' },
   [GROWTH_INDEXED_EDITS_ERROR]: { en: GROWTH_INDEXED_EDITS_ERROR, fr: 'Le plan historique ne peut pas rattacher les retouches de secteurs, de rues ou de maisons de ce lieu.' },
@@ -114,7 +115,16 @@ export function mountTownHistoryFields(populationLabel: HTMLLabelElement, popula
     read(): TownGrowth | undefined {
       if (!enabled.checked) return;
       const growth = { from: origin.valueAsNumber, target: population.valueAsNumber };
-      if (validTownGrowth(growth)) return growth;
+      if (validTownGrowth(growth)) {
+        const saved = options.growth;
+        if (saved?.from === growth.from && saved.target === growth.target) return saved;
+        if (saved?.legs?.length || saved?.events?.length) {
+          population.setCustomValidity(translate('Use Explore growth to extend this history.'));
+          population.reportValidity();
+          return;
+        }
+        return growth;
+      }
       population.setCustomValidity(translate(GROWTH_POPULATION_ERROR));
       population.reportValidity();
     },

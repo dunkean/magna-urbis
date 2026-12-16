@@ -25,11 +25,18 @@ export interface MapPin {
   typography?: LabelTypography;
 }
 export type UrbanSeedStage = 'composition' | 'streets' | 'parcels' | 'programme' | 'buildings' | 'houses';
+export type TownEvent = { leg: number; population: number } & ({ kind: 'weather'; exposure: number } | { kind: 'culture'; culture: string } | { kind: 'wall'; remove?: string } | { kind: 'use'; parcelId: string; x: number; y: number; role: string });
 export interface TownGrowth {
   from: number;
   target: number;
   /** Active project population while the two history endpoints remain unchanged. */
   at?: number;
+  /** Endpoints after the first journey. The same population can recur. */
+  legs?: number[];
+  leg?: number;
+  events?: TownEvent[];
+  /** Computed from project mods for the worker request only. */
+  protectedBuildings?: string[];
 }
 export interface V2UrbanControls {
   /** Legacy imports only. New variation choices are encoded in options.seed. */

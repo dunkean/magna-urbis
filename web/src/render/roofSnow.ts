@@ -1,4 +1,5 @@
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
+import type { HistoricalBuildingCondition } from '../../../rust/bridge/urbanArchitecture';
 import type { PaletteRgb } from './buildingPalette';
 
 /** Retained parcel identities start with their owning layout. Sample one mean
@@ -34,7 +35,8 @@ function roofSnowCover(normal: readonly number[]): number {
 
 /** How much a building melts its own roof snow, by its use alone (one rule for every roof of a town, no draw per
  * building): dwellings and workshops keep a fire, halls and shrines are heated at times, barns and stores are cold. */
-export function buildingHeat(fn = 'domestic'): number {
+export function buildingHeat(fn = 'domestic', condition?: HistoricalBuildingCondition): number {
+  if (condition && condition !== 'occupied' && condition !== 'underoccupied') return 0;
   return fn === 'domestic' || fn === 'mixed' ? 0.65 : fn === 'workshop' ? 0.6 : fn === 'collective' ? 0.18 : 0.08;
 }
 

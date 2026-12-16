@@ -39,7 +39,8 @@ import { extentRadius } from '../gen/settlements/planner';
 import { fingerprintBytes } from './terrainFingerprint';
 import { GROWTH_ENGINE_ERROR, GROWTH_IMPORTED_ERROR, GROWTH_INDEXED_EDITS_ERROR, GROWTH_POPULATION_ERROR, GROWTH_STREET_SEED_ERROR, validTownGrowth } from './townGrowth';
 import { destinationSketch, type TownSketch } from './townPreview';
-import { rememberOrigin, timelineAnchor, type TownMilestone } from './townTimeline';
+import { planWithEvents, datedParcelUses } from './townEvents';
+import { historyAt, rememberOrigin, timelineAnchor, type TownMilestone } from './townTimeline';
 
 type TownGrowthSource = NonNullable<LayoutConfig['growthBase']> & { key: string; digest: string; bytes?: number; steps?: TownMilestone[]; destination?: TownSketch };
 
@@ -51,6 +52,7 @@ export interface RustTownSnapshot {
   compositionLayouts?: Layout[];
   /** Immutable historical origin, stored separately from the active layouts and portable across engine sessions. */
   growthSource?: TownGrowthSource;
+  declineCounts?: import('./townDecline').TownDeclineState['counts'];
   parcelKey?: string;
   /** `parcelKey` without the parcel/block overrides, and the runtime overrides the retained cadastre applied: an
    * override-only change regenerates just the blocks it touches (`parcelEditBlocks`). */
@@ -341,7 +343,7 @@ export function resolveRustUrbanControls(settings: V2Settings, key: string, opti
         culture: options.culture,
         density: 1 / (options.sprawl ?? 1),
         radiusScale: Math.sqrt(options.sprawl ?? 1),
-        ...(options.population >= 1500 ? { programme: { quarterInfillVariation: 0.10 } } : {}),
+        ...(options.population >= 1500 ? { programme: { quarterInfillVariation: 0.1 } } : {}),
         ...layoutFortification(options),
         suburbs: options.suburbs === 'some' ? 'few' : options.suburbs,
         ...(options.cultureMix ? { mixCulture: options.cultureMix.id, mixMode: options.cultureMix.mode, mixShare: options.cultureMix.t } : {}),
@@ -433,6 +435,10 @@ export async function releaseUrbanLanes(): Promise<void> {
     }),
   );
 }
+// One reusable, unweathered snapshot for the current descending branch.
+// Never serialize it or feed a damaged building back into the engine.
+const peaks = new WeakMap<Layout, RustTownSnapshot>();
+
 export async function generateRustTown(
   world: World,
   settings: V2Settings,
@@ -448,7 +454,12 @@ export async function generateRustTown(
   if (!place) throw new Error(`Lieu inconnu : ${key}`);
   const backend = urbanBackend(settings);
   if (backend === 'typescript') throw new Error('Sélectionnez le moteur urbain Rust pour ses étapes indépendantes.');
-  const { population, radius } = townPopulationAndRadius(world, settings, place);
+  const growth = settings.urban?.local?.[key]?.growth;
+  if (growth && !validTownGrowth(growth)) throw new Error(GROWTH_POPULATION_ERROR);
+  const history = growth && historyAt(growth);
+  const selected = townPopulationAndRadius(world, settings, place);
+  const population = history?.peak ?? selected.population;
+  const radius = population === selected.population ? selected.radius : townPopulationAndRadius(world, settings, place, true).radius;
   // An Underdark outpost stands on its flood-safe shelf (`settlements/cave_outposts.rs`): the town sees that floor as its land.
   const floor = (world.debug?.v2RustRegion as RustRegionSnapshot | undefined)?.placement?.settlements.find(s => s.key === key)?.scores?.outpostFloor;
   const shelfKey = floor?.length ? '/cave-shelf/' + JSON.stringify(floor) : '';
@@ -468,7 +479,8 @@ export async function generateRustTown(
     shown = { stage, label, completed, total };
     onProgress?.(shown);
   };
-  const previous = (world.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined)?.[key];
+  const shownPlan = (world.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined)?.[key];
+  const previous = shownPlan?.declineCounts && shownPlan.growthSource ? (peaks.get(shownPlan.growthSource.layout) ?? { ...shownPlan, layoutKey: '', compositionKey: undefined, editState: undefined }) : shownPlan;
   const importedLayout = previous?.importedLayout;
   const roads = townRoadStreets(world);
   const seed = urbanSeed(settings, key, 'composition'),
@@ -481,15 +493,7 @@ export async function generateRustTown(
   const { plan: planLayout, late: quarterLate } = editScope.splitQuarterEdits(config.layout);
   const quarterZones = editScope.quarterField(quarterLate, 'zone'),
     quarterHouses = editScope.quarterField(quarterLate, 'houseConfig');
-  const prefix = [
-    ...(shelfKey ? [shelfKey] : []),
-    'household-mix-1',
-    ...(importedLayout ? ['osm-streets'] : []),
-    world.stats['v2.terrainKey'],
-    ...(world.stats['v2.waterEditRevision'] ? [world.stats['v2.waterEditRevision']] : []),
-    key,
-    backend,
-  ];
+  const prefix = [...(shelfKey ? [shelfKey] : []), 'household-mix-1', ...(importedLayout ? ['osm-streets'] : []), world.stats['v2.terrainKey'], ...(world.stats['v2.waterEditRevision'] ? [world.stats['v2.waterEditRevision']] : []), key, backend];
   const activeBuild = engineIdentityOf(settings, backend);
   // Reuse one terrain handle for this ordered request chain, not one copy for each urban step.
   let engine: UrbanEngine | undefined;
@@ -674,7 +678,7 @@ export async function generateRustTown(
       }
     }
   };
-  const growth = local?.growth;
+
   const site = cityNamedSite({ key, name: place.name, population, culture: options.culture, center: place.center, radius }, world.seed, options.language);
   const inputs = { sites: [neighbours.length ? { ...site, neighbours } : site], roads };
   async function drawOrigin(from: number): Promise<Layout> {
@@ -690,7 +694,6 @@ export async function generateRustTown(
   }
   let growthSource: TownGrowthSource | undefined;
   if (growth) {
-    if (!validTownGrowth(growth)) throw new Error(GROWTH_POPULATION_ERROR);
     if (importedLayout || retainedLayouts) throw new Error(GROWTH_IMPORTED_ERROR);
     if (streetSeed !== seed) throw new Error(GROWTH_STREET_SEED_ERROR);
     const sourceKey = fingerprint(['growth-1', world.stats['v2.terrainKey'], world.stats['v2.waterEditRevision'], shelfKey, key, place.center, seed, options.culture, config.layout.culture, growth.from]);
@@ -698,8 +701,9 @@ export async function generateRustTown(
       growthSource = previous.growthSource;
       // Preserve the upper bound for offline scrubbing after going back.
       // Only capture it on departure, never during full-size generation.
-      const last = previous.layouts.find(l => l.key === key && l.programme?.population === growth.target);
-      if (population === growth.target || growthSource.destination?.population !== growth.target || last) {
+      const hasEvents = !!growth.events?.length;
+      const last = !hasEvents && !previous.declineCounts && previous.layouts.find(l => l.key === key && l.programme?.population === growth.target);
+      if (hasEvents || population === growth.target || growthSource.destination?.population !== growth.target || last) {
         const destination = population !== growth.target && last ? destinationSketch(last, growth.target, previous.scene?.buildings) : undefined;
         if (destination !== growthSource.destination) growthSource = { ...growthSource, destination };
       }
@@ -729,9 +733,15 @@ export async function generateRustTown(
     }
   }
   const anchor = growthSource && timelineAnchor(growthSource, population);
+  if (history?.culture) {
+    config.parcels = { ...config.parcels, culture: 'site' };
+    const parent = urbanParentControls(settings.urban ?? {}, local ?? {}, key);
+    config.houses = merge<PlacementBatchSettings>(parent?.houses, local?.houses);
+  }
   const compositionOf = (plan: LayoutConfig, build: string): string =>
     townCompositionFingerprint([...prefix, build, seed, place.center, radius, options.population, options.culture, plan], roads, [
       ...(neighbours.length ? [neighbourFingerprint(neighbours)] : []),
+      ...(history?.milestones.length ? [history.milestones] : []),
       ...(growthSource ? [{ growth: growthSource.from, source: growthSource.digest, anchor: anchor?.population }] : []),
     ]);
   const parcelSeed = urbanSeed(settings, key, 'parcels'),
@@ -807,8 +817,18 @@ export async function generateRustTown(
             Object.keys(settings.urban?.buildings ?? {}).some(id => id.startsWith(key + '/')))
         )
           throw new Error(GROWTH_INDEXED_EDITS_ERROR);
-        const baseline = anchor && (anchor.layout ?? await drawOrigin(anchor.population));
-        if (anchor && baseline && anchor.population === population) {
+        const baseline = anchor && (anchor.layout ?? (await drawOrigin(anchor.population)));
+        if (anchor && baseline && history?.milestones.length) {
+          snapshot.compositionLayouts = [
+            await planWithEvents(anchor.population, baseline, population, config.layout, history.milestones, async (n, layoutConfig) => {
+              const eventSite = { ...site, population: n, radius: n === population ? radius : extentRadius(n), culture: layoutConfig.culture === 'site' ? site.culture : layoutConfig.culture };
+              const layouts = required<Layout[]>(await request('quarters', { ...inputs, sites: [neighbours.length ? { ...eventSite, neighbours } : eventSite], layoutConfig }), 'layouts');
+              const plan = layouts.find(l => l.key === key);
+              if (!plan) throw new Error('Missing layout at a dated event.');
+              return plan;
+            }),
+          ];
+        } else if (anchor && baseline && anchor.population === population) {
           // Restore the exact streets, gates, phase recipes and walls. A
           // growth request with equal endpoints would be invalid.
           snapshot.compositionLayouts = [baseline];
@@ -835,6 +855,7 @@ export async function generateRustTown(
     }
     snapshot.warnings.push(...snapshot.layouts.flatMap(layout => layout.warnings));
   } else report('urban-layout', 'Rust · plan urbain réutilisé', 1);
+  if (growthSource) snapshot.growthSource = growthSource;
   snapshot.compositionKey ??= compositionKey;
   snapshot.compositionLayouts ??= snapshot.layouts;
   if (quarterLate) snapshot.layouts = editScope.withQuarterLate(snapshot.layouts, quarterLate);
@@ -844,7 +865,7 @@ export async function generateRustTown(
   const parcelKey = parcelKeyOf(config.parcels, quarterZones),
     parcelBaseKey = parcelKeyOf({ ...config.parcels, overrides: undefined });
   const programmeKeyOf = (parcels: string | undefined): string => (programmeSeed === seed ? parcels! : fingerprint([parcels, programmeSeed]));
-  const programmeKey = programmeKeyOf(parcelKey);
+  const programmeKey = history?.uses.length ? fingerprint([programmeKeyOf(parcelKey), history.uses]) : programmeKeyOf(parcelKey);
   const siteBaseKey = fingerprint([programmeKey, buildingSeed]);
   const buildingEdits = Object.fromEntries(
     Object.entries(settings.urban?.buildings ?? {})
@@ -865,14 +886,11 @@ export async function generateRustTown(
   const profile = stageIndex >= 3 ? (await import('../../../rust/bridge/urbanArchitecture')).architectureProfile(architectureSettings) : undefined,
     requestKey = fingerprint([programmeKey, profile, ...(buildingSeed === seed ? [] : [buildingSeed]), ...(quarterHouses && Object.keys(quarterHouses).length ? [quarterHouses] : []), ...(Object.keys(siteSeeds).length ? [siteSeeds] : [])]);
   // Every input but the local edits: when only those changed, the result keeps everything outside their target.
-  const editState = editMerge.townEditState(
-    editRest,
-    { quarters: resolved.layout.overrides?.quarters, blocks: runtimeParcels.overrides?.blocks, parcels: resolved.parcels.overrides?.parcels, buildings: buildingEdits },
-  );
+  const editState = editMerge.townEditState(editRest, { quarters: resolved.layout.overrides?.quarters, blocks: runtimeParcels.overrides?.blocks, parcels: resolved.parcels.overrides?.parcels, buildings: buildingEdits });
   // Native chain through the programme: the cadastre stays in the engine (handle only, no download). A
   // programme rerun needs the cadastre again (the engine then holds the programme), so it recuts the parcels.
   const structuralBlocks = Object.values(config.parcels.overrides?.blocks ?? {}).some(e => e.shape || e.parts || e.deleted === true);
-  const heldCadastre = backend === 'native' && stageIndex >= 2 && !structuralBlocks;
+  const heldCadastre = backend === 'native' && stageIndex >= 2 && !structuralBlocks && !history?.uses.length;
   const cadastre = async (handle: boolean): Promise<void> => {
     report('urban-parcels', 'Rust · découpage des parcelles et accès cadastraux…', 1);
     const response = await request('parcels', { seed: parcelSeed, layouts: snapshot.layouts, parcelConfig: config.parcels, ...(handle ? { reply: 'handle' } : {}) });
@@ -953,10 +971,15 @@ export async function generateRustTown(
     return { requests };
   };
   const scopedEdit = !retainedLayouts && stageIndex >= 1 ? await scopedBlockEdit() : undefined;
-  if (stageIndex >= 1 && (!snapshot.partitions || snapshot.parcelKey !== parcelKey || (heldCadastre && snapshot.programmeKey !== programmeKey && !snapshot.cadastralPartitions))) await cadastre(heldCadastre);
+  if (stageIndex >= 1 && (!snapshot.partitions || snapshot.parcelKey !== parcelKey || ((heldCadastre || history?.uses.length) && snapshot.programmeKey !== programmeKey && !snapshot.cadastralPartitions))) await cadastre(heldCadastre);
+  const dated = stageIndex >= 2 && history?.uses.length ? datedParcelUses(history.uses, (snapshot.cadastralPartitions ?? snapshot.partitions)![0], config.parcels) : undefined;
+  if (dated) config.parcels = dated.config;
   if (stageIndex >= 2 && snapshot.programmeKey !== programmeKey) {
     report('urban-programme', 'Rust · fonctions, besoins, capacités et affectation des parcelles…', 2);
-    const programme = () => request('programme', { seed: programmeSeed, layouts: snapshot.layouts, partitions: snapshot.cadastralPartitions ?? snapshot.partitions, parcelConfig: config.parcels });
+    const programme = () => {
+      const partitions = snapshot.cadastralPartitions ?? snapshot.partitions;
+      return request('programme', { seed: programmeSeed, layouts: snapshot.layouts, partitions: dated ? partitions!.map(p => ({ ...p, config: dated.config })) : partitions, parcelConfig: config.parcels });
+    };
     let response = await programme();
     if (response.error?.includes('[held_partitions]')) {
       await cadastre(false);
@@ -964,6 +987,12 @@ export async function generateRustTown(
     }
     snapshot.partitions = required<Partition[]>(response, 'partitions');
     if (snapshot.cadastralPartitions && heldPartitions.has(snapshot.cadastralPartitions)) snapshot.cadastralPartitions = undefined;
+    if (dated)
+      for (const [id, role] of dated.roles) {
+        if (!snapshot.partitions[0].programme?.allocations.some(a => a.parcelId === id && a.role === role)) {
+          throw new Error(snapshot.partitions[0].warnings.find(w => w.includes('forced_use_refused:')) ?? 'The dated use does not fit this lot.');
+        }
+      }
     snapshot.programmePartitions = snapshot.partitions;
     snapshot.programmeKey = programmeKey;
     snapshot.requests = snapshot.sites = snapshot.siteQuery = undefined;
@@ -974,13 +1003,17 @@ export async function generateRustTown(
   // generating any sites, and reuse that decision when installing the result.
   const aligned = localQuarter && previous ? editMerge.alignQuarterEdit(previous, snapshot, localQuarter.quarters) : undefined;
   const mergeBase = aligned?.baseline ?? previous;
-  const quarterSitesOnly = stageIndex === 3 && architecture === 'silhouette' && previous?.sites && previous.scene &&
-    !Object.keys(previous.houseOverrides ?? {}).length && Object.values(shapeEdits).every(edit => !Object.keys(edit).length) &&
+  const quarterSitesOnly =
+    stageIndex === 3 &&
+    architecture === 'silhouette' &&
+    previous?.sites &&
+    previous.scene &&
+    !Object.keys(previous.houseOverrides ?? {}).length &&
+    Object.values(shapeEdits).every(edit => !Object.keys(edit).length) &&
     !Object.values(resolved.layout.overrides?.quarters ?? {}).some(e => e.houseConfig) &&
     ![...Object.values(resolved.parcels.overrides?.parcels ?? {}), ...Object.values(resolved.parcels.overrides?.blocks ?? {})].some(e => e.role || e.houseConfig);
   const quarterTarget = aligned
-    ? editMerge.editTarget(mergeBase?.editState, editState, [aligned.addressed, snapshot.layouts], [previous?.sites]) ??
-      { blocks: new Map<string, Set<number>>(), parcels: new Set<string>(), reshaped: new Set<string>() }
+    ? (editMerge.editTarget(mergeBase?.editState, editState, [aligned.addressed, snapshot.layouts], [previous?.sites]) ?? { blocks: new Map<string, Set<number>>(), parcels: new Set<string>(), reshaped: new Set<string>() })
     : quarterSitesOnly && previous && !retainedLayouts && previous.layoutKey !== layoutKey
       ? editMerge.editTarget(previousEditState, editState, [previous.layouts, snapshot.layouts], [previous.sites])
       : undefined;
@@ -997,9 +1030,18 @@ export async function generateRustTown(
     } else {
       snapshot = merged.snapshot;
       scopeNote = 'merged ' + merged.lots!.size + ' lot(s)';
-      const before = previous?.sites && wasmSiteRequests.get(previous.sites), after = freshSites && wasmSiteRequests.get(freshSites);
+      const before = previous?.sites && wasmSiteRequests.get(previous.sites),
+        after = freshSites && wasmSiteRequests.get(freshSites);
       if (snapshot.sites && snapshot.sites !== freshSites && before && after)
-        wasmSiteRequests.set(snapshot.sites, editMerge.spliceByGroup(before, after, request => request.parcel_id, id => merged.lots!.has(id)));
+        wasmSiteRequests.set(
+          snapshot.sites,
+          editMerge.spliceByGroup(
+            before,
+            after,
+            request => request.parcel_id,
+            id => merged.lots!.has(id),
+          ),
+        );
     }
   };
   if (stageIndex >= 3) {
@@ -1193,12 +1235,11 @@ export async function generateRustTown(
       const { planUrbanBuildings } = await import('../../../rust/bridge/architecture');
       const houseSettingsKey = fingerprint(houseSeed === seed ? config.houses : [config.houses, houseSeed]),
         baselineKey = fingerprint([requestKey, houseSettingsKey]);
-      const reuseBaseline = !!snapshot.scene && (snapshot.houseBaseline?.key === baselineKey ||
-        (previous?.requestKey === requestKey || styleOnlyChange || !!scopedEdit) && snapshot.houseSettingsKey === houseSettingsKey);
+      const reuseBaseline = !!snapshot.scene && (snapshot.houseBaseline?.key === baselineKey || ((previous?.requestKey === requestKey || styleOnlyChange || !!scopedEdit) && snapshot.houseSettingsKey === houseSettingsKey));
       // A saved detailed scene can outlive both its full placement requests and its native session.
       // Recover complete inputs only for houses that need planning. Keep a partial set out of the town cache.
       if (!reuseBaseline) snapshot.requests ??= await completeSites(new Set(sites.map(site => site.id)));
-      const inputs = snapshot.requests ?? await completeSites(changedOverrides);
+      const inputs = snapshot.requests ?? (await completeSites(changedOverrides));
       const sourceRequests =
         houseSeed === seed
           ? inputs
@@ -1211,8 +1252,7 @@ export async function generateRustTown(
       if (reuseBaseline && snapshot.scene) {
         snapshot.houseBaseline = { key: baselineKey, originals: { ...snapshot.houseBaseline?.originals } };
         let retainedScene = snapshot.scene;
-        const changed = sourceRequests.filter(({ id }) => changedStyles.has(id) ||
-          (changedOverrides.has(id) && snapshot.houseOverrides?.[id] && !snapshot.houseBaseline!.originals[id]));
+        const changed = sourceRequests.filter(({ id }) => changedStyles.has(id) || (changedOverrides.has(id) && snapshot.houseOverrides?.[id] && !snapshot.houseBaseline!.originals[id]));
         if (changed.length) {
           const parcels = new Set(changed.map(request => request.parcel_id));
           const neighbours = retainedScene.buildings.filter(building => !parcels.has(building.parcel_id));
@@ -1368,12 +1408,7 @@ export async function generateRustTown(
       // lots are reconciled alone in Rust (`urbanCapacityDelta`). The basis travels with the snapshot.
       // Rust `reconcile_built` reads partitions and scene only: the town layouts are not uploaded with it.
       const { reconcileBuiltCapacity } = await import('./urbanCapacityDelta');
-      const capacity = await reconcileBuiltCapacity(
-        snapshot.partitions!,
-        snapshot.scene,
-        async (partitions, scene) => required<Partition[]>(await request('builtCapacity', { partitions, scene, parcelConfig: config.parcels }), 'partitions'),
-        snapshot.capacityBasis,
-      );
+      const capacity = await reconcileBuiltCapacity(snapshot.partitions!, snapshot.scene, async (partitions, scene) => required<Partition[]>(await request('builtCapacity', { partitions, scene, parcelConfig: config.parcels }), 'partitions'), snapshot.capacityBasis);
       snapshot.partitions = capacity.partitions;
       snapshot.capacityBasis = capacity.basis;
       capacityMode = `${capacity.mode}:${capacity.parcels}${capacity.fallback ? `:${capacity.fallback}` : ''}`;
@@ -1400,9 +1435,16 @@ export async function generateRustTown(
       ...(scopeNote?.startsWith('whole') ? [`Local edit: the plan changed outside the edited element (${scopeNote.slice('whole town kept: '.length)}); the whole regenerated town is shown.`] : []),
     ]),
   ];
+  if (stageIndex >= 3 && history && growthSource && history.population < history.peak) {
+    peaks.set(growthSource.layout, snapshot);
+    const { declineTown } = await import('./townDecline');
+    const protectedLots = Array.from(dated?.roles.keys() ?? [], parcelId => ({ parcelId }));
+    const result = declineTown(snapshot, { peakPopulation: history.peak, ...history.occupation[history.occupation.length - 1], steps: history.occupation.slice(0, -1), protected: [...protectedLots, ...(growth?.protectedBuildings ?? []).map(buildingId => ({ buildingId }))] });
+    snapshot = { ...result.snapshot, declineCounts: result.state.counts };
+  }
   const projection = stageIndex < 3 ? { ...snapshot, scene: undefined, partitions: stageIndex === 0 ? undefined : stageIndex === 1 ? (snapshot.cadastralPartitions ?? snapshot.partitions) : (snapshot.programmePartitions ?? snapshot.partitions) } : snapshot;
   const projected = performance.now();
-  const urban = projectRustTown(projection, options.population, options.culture);
+  const urban = projectRustTown(projection, selected.population, history?.culture ?? options.culture);
   stageMs.townProjection = performance.now() - projected;
   snapshot.buildingIds = projection.buildingIds;
   snapshot.timings = Object.fromEntries(Object.entries(stageMs).map(([stage, ms]) => [stage, Math.round(ms)]));

@@ -657,6 +657,7 @@ async function buildTown(
   const townBridges = (world.debug.v2TownBridges ??= {}) as Record<string, NonNullable<World['bridges']>>;
   if (backend !== 'typescript') {
     const result = await (precomputed ?? (await import('./rustUrban')).generateRustTown(world, settings, key, onProgress, through ?? requestedStage));
+    if (settings.urban?.local?.[key]?.growth?.events?.some(e => e.kind === 'culture')) options.culture = result.snapshot.layouts[0].culture;
     if (settlement.main) world.urban = result.urban;
     settlement.urban = result.urban;
     if (!settlement.main) settlement.detail = 'eager';

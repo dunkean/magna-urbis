@@ -221,7 +221,7 @@ export function buildCityBuildings(batch: Pick<PlacementBatch, 'buildings'> | un
       continue;
     }
     const owner = items.length - 1,
-      heat = buildingHeat(building.function);
+      heat = buildingHeat(building.function, building.historicalCondition);
     let terraced = false;
     // Explicit pans come out of `planRoof` unchanged (no polygon boolean). A face of a small decorative volume is one
     // polygon carrying its own snow share (no inset snow patch, no ink edge): a third of the draws of a full face.

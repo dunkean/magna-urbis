@@ -53,46 +53,53 @@ Each settlement key connects the project to its generation settings. The followi
 }
 ```
 
-- [setTownGrowth](../web/src/v2/townGrowth.ts) synchronizes the two population values. It accepts a missing `at` at the destination. For a sequence of transitions, `from` starts the most recent leg. The project keeps earlier drawings.
+- [setTownGrowth](../web/src/v2/townGrowth.ts) synchronizes the two population values. It accepts a missing `at` at the destination. The first endpoints stay fixed. Additional endpoints appear in `legs`. The current `leg` starts at zero.
 - [Regional placement](../web/src/v2/regionSettings.ts) uses the population assigned to the site in the list. [Urban generation](../web/src/v2/townNeighbours.ts) uses the requested stage and updates the reach of neighboring claims.
 - The [generator](../web/src/v2/rustUrban.ts) stores the source plan, key, digest and retained milestones in the town's `growthSource`. The [timeline](../web/src/v2/townTimeline.ts) selects a saved plan or the closest earlier drawing. A binary project also contains the active town and its edits. Each town has an 8 MiB allowance for earlier plans and 4 MiB for a lightweight destination drawing.
 - Links, JSON recipes and short codes omit the built world. Short codes also omit the bounds. A fresh request for 15,000 generates the origin and the town at 15,000. Opening the timeline requests the missing destination layout once and keeps a compact drawing in memory. This skips parcel and building generation at 20,000. While the plan loads, or if it exceeds the size limit, the preview identifies the nearest available drawing. Applying a stage still runs the ordinary generation path.
-- Opening a new FMG link reconstructs a project. Reopen the saved `.muproj` to retain manual edits. **Future synchronization** should map a permanent FMG map ID and burg ID to a settlement key in an existing project. Load the project, stage all requested changes on a copy of the recipe, send one batch and validate every protection before publishing the result.
+- A fresh FMG link reconstructs a project. Reopen a saved `.muproj` to retain the selected stage, edits and terrain.
 
-## Proposed dated edits
+## Continuing a burg
+
+In a single-burg project, apply the last stage, paste a new census into the Azgaar importer and choose **Continue the open burg**. The project seed must match the imported seed. Supply the same explicit `mfcgSeed` every time. The existing terrain, settlement location, local edits and regional roads remain in the project. A different incoming culture takes effect at the start of the new interval. The usual import button still opens a fresh project.
+
+The continuation action targets the open main burg. A seed alone cannot distinguish multiple worlds that reuse the same burg seed. Batch updates of a regional crop by world ID and burg ID are still future work. For a regional project use **Explore growth** on each town independently.
+
+## Chronological stages
+
+Select **History and events** in **Explore growth**. **Append stage** adds an endpoint after the last stage. Pick an interval above the preview to revisit an earlier period. The current population reports what is installed. Move the slider, then use **Apply to town** before adding an event. The event controls use the installed stage. A failed operation leaves the preceding project and view available.
+
+This example opens the recovery at 8,000 inhabitants after a decline from 20,000 to 2,000. The same population on leg zero has no weathering.
+
+```json
+{
+  "from": 200,
+  "target": 20000,
+  "legs": [2000, 14000],
+  "leg": 2,
+  "at": 8000,
+  "events": [
+    { "leg": 1, "population": 2000, "kind": "weather", "exposure": 0.8 }
+  ]
+}
+```
+
+Events are inclusive. They take effect in travel order and insertion order within one date. Selecting an earlier stage leaves later events in the recipe. A stage can be removed from view without undoing any later changes. Remove an event with its cross in the event list. The event recipe is then replayed for the selected stage. A maximum of 256 extra intervals and 2,048 events applies per settlement.
 
 ### Founding a church at 15,000 inhabitants
 
-Changing a building type in the [inspector](../web/src/v2/page/houseInspector.ts) currently forces the use of a **parcel**. Several buildings may share that parcel. Movement and protection are [building edits](../web/src/v2/edits.ts). Both kinds of edit currently persist across time. The engine rejects transitions when existing identifiers cannot be matched reliably. Protecting a house cannot set the founding date of a church.
+Apply 15,000. Inspect a house whose parcel can take a church. Leave **From this stage onward** checked and choose the parish church in **Parcel content**. This changes the use of the parcel, including its other buildings. At 14,999 on the first ascent the church has no effect. During a later decline it remains in the programme and its lot is protected from weathering.
 
-For a history from 200 to 20,000, applying a conversion at 15,000 would create a “Church from 15,000” event by default. A slider marker would allow inspection and removal. An “Entire history” option would support permanent corrections. Existing projects would keep their current behavior.
+A use event records the role, native parcel ID and a point inside the original building. The cadastral pass verifies containment, including holes, before assigning a role. After subdivision the child containing that point can inherit the use. Missing lots and incompatible roles cause an error. The building geometry can change to fit a new lot. Preserving an exact custom footprint or a manually sculpted house through arbitrary subdivision remains future work.
 
-| Active population | Expected result |
-| --- | --- |
-| 14,999 | Normal allocation. The future church reserves no land, displaces no houses and creates no protection. |
-| 15,000 | The selected parcel receives the church. The starting threshold is inclusive. |
-| 20,000 | Reserve the site and access before densification. Count the existing church in the service program. |
-| Revisit 200, then 15,000 | The event becomes inactive and then active again. Repeating the visit never creates a duplicate church. |
+### Culture and fortifications
 
-### Building a wall at a selected stage
+**Change culture** retains the old phase identities. New quarters use the new culture. Retained blocks take their recipes from their phases, so a change does not reskin the entire town. The engine requests an intermediate drawing at each structural boundary, then computes parcels and buildings only for the selected town.
 
-**Current behavior.** A large expansion can retain the original wall and adopt a larger circuit from the destination plan if it surrounds the old one and preserves the town and its access. This automatic decision does not record a founding date. A wall edit on the current map has no date either.
+**Build a wall** requests a first automatic circuit at the applied stage. **Convert to boulevard** targets a particular existing circuit. Its dry, connected sections must fit clear of occupied blocks. A failed fit is reported. Further outer circuits are still chosen by the expansion planner. A freehand wall drawn across multiple periods would also need conflict handling for roads, gates, houses and subsequent events.
 
-**Proposed interaction.** At 15,000, draw a wall, place its gates and choose **Build from this stage**. Show the affected streets and plots before confirmation. At 14,999 the map must have no trace of the new wall, including the reserved strip, displaced streets, approaches, towers or moat. At 15,000 the wall and its crossings become constraints. At 20,000 the town may grow through the gates or add another enclosing circuit. Moving back in time keeps the event in the project.
+### Decline and recovery
 
-A wall changes land allocation. Store the event ID, effective stage, world-space path, wall specification, passage anchors and stable references to the roads on both sides. Resolve terrain, existing protected properties and regional access before subdivision. Treat the first valid layout with this wall as a mandatory milestone. A direct jump from 700 to 40,000 must pass through that milestone once, even when the user has never viewed it. Reuse its quarter plan for later requests without building every intermediate population.
+A falling population reduces occupancy and vacates lots on the peak plan. Use **Age vacant buildings** to add exposure to abandoned sites. Greater exposure leaves partial ruins, wall fragments and open lots. During recovery the town reuses serviceable houses before damaged properties. The active project includes the current map. A cold traversal reconstructs the built peak once from the recipe. The worker keeps a reusable peak while its source plan remains available. Chronology comes from the recipe, independently of the order in which the user visits stages.
 
-Editing the path, moving its date or removing the wall invalidates affected plans, sketches, access routes, parcels and buildings from the earliest changed stage onward. Rebuild lazily from the latest valid earlier milestone. Recheck neighboring claims only when their shared boundary changes. Validate connected gates and a route to each inhabited district on the merged street graph. Commit the new event and map together. If validation fails, keep the previous state and identify the conflicting gate, road or property. Never save a reserved strip for a refused event.
-
-### Implementation sequence
-
-1. **Store intent in the project.** Keep versioned events per settlement and history, independent of snapshots and the 8 MiB cache. Record event ID, branch, inclusive start, optional exclusive end and requested operation. Attach later church edits to the event ID. Browsing creates no events.
-2. **Anchor the site at foundation.** Keep block and parcel ancestry, reference boundary, interior point, frontage, access and source building identity. Preserve the accepted church footprint and seed when the author wants the same building. A role alone allows a different design.
-3. **Select events before generation.** Resolve active events even on a direct jump. Start from a neutral earlier plan or a milestone with matching events. Earlier dates must show no vacancy, road or structure caused by a future event. In the lightweight preview, start by marking the founding site.
-4. **Reserve and allocate.** Reserve the site before subdivision. Resolve ancestry first, then overlap, frontage and access. Allow subdivision only if the site remains available in full. Translate the event into a use for the resulting parcel. Check usable area, access, role compatibility and service counts. On ambiguity, retain the previous map and offer to reattach or suspend the event. Never silently pick the nearest house.
-5. **Save and invalidate locally.** Include a digest of active constraints in the affected stage keys. Restart at parcel division or layout when the footprint changes, otherwise at the program stage. Invalidate affected previews. Keep a neutral baseline and apply each event once, skipping intermediate city builds.
-6. **Allow for decline.** A threshold works during monotonic growth. Future decline needs a leg identifier and direction. Viewing a town before the church was founded differs from seeing it shrink to 14,999 after foundation. In the latter case the church survives until abandonment, destruction or explicit conversion.
-
-### Acceptance checks
-
-Compare direct opening, round trips and saves at 14,999, 15,000 and 20,000. Check for one church on the correct site and no trace of it before foundation. Cover parcel splits, a new road, an unavailable site, successive events on one site and two towns at different stages. Count engine calls. Inactive events must neither displace a neighboring town nor trigger a second full build.
+Run [the chronological V2 check](../web/scripts/v2_town_events_check.mjs) with the same environment as the FMG growth check. It covers a new culture, first expansion, declining population, weathering, binary round trip, earlier date, recovery and return to peak.

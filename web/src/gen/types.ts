@@ -292,6 +292,7 @@ export interface UrbanParcel {
 export interface UrbanBuilding {
   poly: Polygon;
   kind: string;
+  historicalCondition?: import('../../../rust/bridge/urbanArchitecture').HistoricalBuildingCondition;
   height?: number;
   parcel?: number;
   // ---- architecture metadata (M3b; drives later rendering / 3D)

@@ -137,10 +137,12 @@ export function planTownRun(seats: readonly TownSeat[], selected: readonly strin
 }
 
 /** A local population edit resizes the urban site while reusing its regional placement. */
-export function townPopulationAndRadius(world: World, settings: V2Settings, place: Settlement): { population: number; radius: number } {
+export function townPopulationAndRadius(world: World, settings: V2Settings, place: Settlement, footprint = false): { population: number; radius: number } {
   const placedPopulation = Number(world.stats[`v2.population:${place.key}`] ?? place.population);
   const growth = settings.urban?.local?.[place.key]?.growth;
-  const population = growth?.at ?? growth?.target ?? settings.local[place.key]?.population ?? placedPopulation;
+  const current = growth?.at ?? (growth?.leg ? growth.legs?.[growth.leg - 1] : growth?.target) ?? settings.local[place.key]?.population ?? placedPopulation;
+  // The serviced footprint continues to claim its land throughout a decline.
+  const population = footprint && growth && (growth.leg || growth.from > growth.target) ? Math.max(current, growth.from, ...[growth.target, ...(growth.legs ?? [])].slice(0, growth.leg ?? 0)) : current;
   return { population, radius: population === placedPopulation ? place.radius : extentRadius(population) };
 }
 
@@ -152,7 +154,7 @@ export function townSeats(world: World, settings: V2Settings): TownSeat[] {
     const layout = { ...settings.urban?.layout, ...settings.urban?.local?.[place.key]?.layout };
     const scale = layout.radiusScale ?? Math.sqrt(local?.sprawl ?? settings.options.sprawl ?? 1);
     const claim = cities?.[place.key]?.layouts?.[0]?.claim;
-    const { population, radius } = townPopulationAndRadius(world, settings, place);
+    const { population, radius } = townPopulationAndRadius(world, settings, place, true);
     return { key: place.key, population, center: place.center, radius, footprint: layout.radius && layout.radius > 0 ? layout.radius : radius * scale, ...(claim ? { claim } : {}), built: !!(place.main ? (world.urban ?? place.urban) : place.urban) };
   });
 }

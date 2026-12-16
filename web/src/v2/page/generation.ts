@@ -137,8 +137,15 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       trace?.phase('engineStart');
       // Stage the recipe separately. A failed or cancelled run must leave
       // both the active map and its saved population untouched.
-      const settings = history ? structuredClone(state.settings) : state.settings;
+      let settings = history ? structuredClone(state.settings) : state.settings;
       if (history && key) setTownGrowth(settings, key, history);
+      for (const [town, control] of Object.entries(settings.urban?.local ?? {})) {
+        if (!control.growth || (key && key !== town)) continue;
+        const protectedBuildings = townBuildingEdits(state.mods, town).flatMap(edit => (edit.op === 'protect' && edit.nativeId ? [edit.nativeId] : []));
+        if (!protectedBuildings.length) continue;
+        if (settings === state.settings) settings = structuredClone(settings);
+        settings.urban!.local![town].growth = { ...control.growth, protectedBuildings };
+      }
       const result = await state.client.run(action, settings, base, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
       trace?.phase('engineEnd');
       if (state.cancelled) return false;
@@ -272,8 +279,8 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
     }
     return completed;
   }
-  async function selectHistoryStage(key: string, population: number): Promise<boolean> {
-    const growth = state.settings.urban?.local?.[key]?.growth;
+  async function selectHistoryStage(key: string, population: number, recipe?: TownGrowth): Promise<boolean> {
+    const growth = recipe ?? state.settings.urban?.local?.[key]?.growth;
     if (!growth || state.busy) return false;
     return generate('town', key, 'buildings', undefined, undefined, undefined, false, false, selectPopulation(growth, population));
   }
