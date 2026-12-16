@@ -133,17 +133,6 @@ pub(super) fn extend(
     let mut occupied = outline.clone();
     occupied.extend(l.streets.iter().flat_map(street_land));
     let held = Obstacles::new(occupied);
-    if !enclosed {
-        for e in target.enclosures {
-            if !e.reserve.iter().any(|s| held.overlaps(s))
-                && composition::gates(&e.path, &l.streets)
-                    .iter()
-                    .all(|&p| e.gates.iter().any(|&q| distance(p, q) < 1.0))
-            {
-                l.enclosures.push(e);
-            }
-        }
-    }
     let mut fresh = vec![];
     let mut cuts = vec![];
     for s in target.streets {
@@ -191,7 +180,40 @@ pub(super) fn extend(
             fresh.push(part);
         }
     }
+    let inherited_streets = l.streets.len();
     l.streets.extend(fresh);
+    // A village wall becomes an inner circuit. Only adopt a later town
+    // wall that encloses every inherited circuit and still has real gates
+    // after the new streets have been clipped and joined.
+    let inherited = l.enclosures.len();
+    let mut outer_proposed = false;
+    for e in target.enclosures {
+        if enclosed {
+            if !e.purpose.is_empty() || e.gates.is_empty() {
+                continue;
+            }
+            outer_proposed = true;
+            let ring = g::normalized(Shape { outer: e.path.clone(), holes: vec![] });
+            if l.enclosures.iter().filter(|old| old.purpose.is_empty()).any(|old| {
+                let inside = g::normalized(Shape { outer: old.path.clone(), holes: vec![] });
+                g::area(&ring) <= g::area(&inside)
+                    || g::difference(&inside, &ring).iter().map(g::area).sum::<f64>() > 0.05
+            }) {
+                continue;
+            }
+        }
+        let roads_to_check = if enclosed { &l.streets[..] } else { &l.streets[..inherited_streets] };
+        let crossings = composition::gates(&e.path, roads_to_check);
+        if !e.reserve.iter().any(|s| held.overlaps(s))
+            && (!enclosed || !crossings.is_empty())
+            && crossings.iter().all(|&p| e.gates.iter().any(|&q| distance(p, q) < 1.0))
+        {
+            l.enclosures.push(e);
+        }
+    }
+    if outer_proposed && l.enclosures.len() == inherited {
+        l.warnings.push("The outer wall could not preserve the earlier town and its access roads.".into());
+    }
     let connections = Obstacles::new(cuts);
     let phase_offset = l.phases.len();
     let total = target.phases.iter().map(|p| p.population).sum::<f64>().max(1.0);

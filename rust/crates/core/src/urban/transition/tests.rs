@@ -267,3 +267,26 @@ fn city_scale_growth_inherits_the_direct_street_plan() {
             .all(|b| b.quarter < city.quarters.len() && b.phase.is_none_or(|i| i < city.phases.len()))
     );
 }
+
+#[test]
+fn medina_keeps_its_village_gates_inside_the_new_city_wall() {
+    let medina = |n| Site { culture: "medina".into(), ..site(n) };
+    let mut cfg = LayoutConfig {
+        fortification: crate::urban::profiles::profile("medina").fortification.into(),
+        ..Default::default()
+    };
+    let village = generate_quarters("growth", &[medina(700)], &cfg, flat(), &[]).unwrap().remove(0);
+    let inner = village.enclosures.iter().find(|e| e.purpose.is_empty()).expect("village wall").clone();
+    cfg.growth_base = Some(Box::new(GrowthBase { from: 700, layout: village }));
+    let city = generate_quarters("growth", &[medina(40000)], &cfg, flat(), &[]).unwrap().remove(0);
+    let mut walls = city.enclosures.iter().filter(|e| e.purpose.is_empty());
+    let retained = walls.next().unwrap();
+    assert_eq!(inner.path, retained.path);
+    assert_eq!(inner.gates, retained.gates);
+    let outer = walls.next().unwrap_or_else(|| panic!("missing city circuit: {:?}", city.warnings));
+    let area = g::normalized(Shape { outer: outer.path.clone(), holes: vec![] });
+    assert!(inner.path.iter().all(|&p| g::contains(&area, p)));
+    let crossings = composition::gates(&outer.path, &city.streets);
+    assert!(!crossings.is_empty());
+    assert!(crossings.iter().all(|&p| outer.gates.iter().any(|&q| distance(p, q) < 1.0)));
+}
