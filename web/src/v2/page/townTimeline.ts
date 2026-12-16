@@ -117,7 +117,11 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     if (!source || !growth || !place || source.from !== growth.from) return close();
     // Background updates to other settlements must not discard a number
     // the user is still typing.
-    if (!pending && active === place.population && Number(slider.max) === growth.target) return;
+    if (!pending && active === place.population && Number(slider.max) === growth.target) {
+      // The map can finish syncing before the apply handler releases the controls.
+      update();
+      return;
+    }
     active = place.population;
     current.textContent = translate('On the map') + ' · ' + format.format(active);
     const values = timelineStops(source, growth.target);

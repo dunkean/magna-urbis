@@ -148,8 +148,9 @@ try {
       const change = async n => {
         await slider.fill(String(n));
         await apply.click();
-        await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false' && document.querySelector('#town-history-slider')?.disabled === false, undefined, { timeout: 150000 });
+        await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false', undefined, { timeout: 150000 });
         await settleV2(page);
+        assert.ok(await slider.isEnabled(), 'The slider must be usable again after applying a stage');
         assert.doesNotMatch(await page.locator('#footer-status').innerText(), /Nouveaux réglages|New settings ready/i);
         const shown = await read();
         assert.equal(shown.population, n);
