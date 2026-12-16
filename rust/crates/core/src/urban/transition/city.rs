@@ -261,6 +261,7 @@ pub(super) fn extend(
             });
         }
     }
+    crate::urban::fortification::reconnect_growth(l, roads, surface, old_count);
     if l.blocks.len() == old_count {
         return Err("No buildable land for the city extension.".into());
     }

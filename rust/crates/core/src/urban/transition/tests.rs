@@ -279,6 +279,9 @@ fn medina_keeps_its_village_gates_inside_the_new_city_wall() {
     let inner = village.enclosures.iter().find(|e| e.purpose.is_empty()).expect("village wall").clone();
     cfg.growth_base = Some(Box::new(GrowthBase { from: 700, layout: village }));
     let city = generate_quarters("growth", &[medina(40000)], &cfg, flat(), &[]).unwrap().remove(0);
+    let audit = crate::urban::wall_audit(&city, &[], 40000, Some(flat()));
+    let islands: Vec<_> = audit.pieces.iter().filter(|p| p.built).collect();
+    assert!(islands.is_empty(), "isolated neighbourhoods: {islands:?}");
     let mut walls = city.enclosures.iter().filter(|e| e.purpose.is_empty());
     let retained = walls.next().unwrap();
     assert_eq!(inner.path, retained.path);

@@ -82,10 +82,21 @@ pub(in super::super) fn connect_pieces(layout: &mut Layout, roads: &[Street], su
     if !layout.enclosures.iter().any(walled) {
         return false;
     }
+    reconnect(layout, roads, surface, gates, None)
+}
+
+/// The splice can cut a previously continuous route at the old town.
+/// Reuse standing gates and cut only new land. Never renumber old streets.
+pub(in crate::urban) fn reconnect_growth(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, retained: usize) {
+    reconnect(layout, roads, surface, true, Some(retained));
+}
+
+fn reconnect(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, gates: bool, retained: Option<usize>) -> bool {
     let mut laid = false;
     for _ in 0..ROUNDS {
-        let (links, stray) = links(layout, roads, surface, gates);
+        let (links, stray) = links(layout, roads, surface, gates, retained);
         if links.is_empty() {
+            if retained.is_some() { break; }
             let mut k = 0;
             layout.streets.retain(|_| {
                 k += 1;
@@ -95,7 +106,9 @@ pub(in super::super) fn connect_pieces(layout: &mut Layout, roads: &[Street], su
         }
         laid = true;
         for link in links {
-            if link.cuts || link.opens.is_some() {
+            if let Some(count) = retained {
+                carve_clean(layout, &link.path, WIDTH, true, count);
+            } else if link.cuts || link.opens.is_some() {
                 carve(layout, &link.path, WIDTH);
             }
             if let Some((circuit, at)) = link.opens {
@@ -281,7 +294,7 @@ pub(in super::super) fn serve_placed(layout: &mut Layout, roads: &[Street], surf
         let across = placed.reaches.iter().any(|r| matches!(r.0, Reach::Across { .. }));
         let built = |layout: &Layout| layout.blocks.iter().filter(|b| b.kind == "block").map(|b| g::area(&b.shape)).sum::<f64>();
         let before = if across { built(layout) } else { 0.0 };
-        carve_clean(layout, &placed.path, WIDTH, true);
+        carve_clean(layout, &placed.path, WIDTH, true, 0);
         let removed = if across { before - built(layout) } else { 0.0 };
         for (side, &(reach, length)) in ["inside", "outside"].into_iter().zip(&placed.reaches) {
             let reason = match reach {
@@ -394,12 +407,12 @@ fn along_curtain(c: &super::wall_index::Curtain, from: Point, inside: bool, grou
 
 /// The ribbon of the street along `path` leaves the built blocks, and a block it parts stays as two.
 pub(super) fn carve(layout: &mut Layout, path: &[Point], width: f64) {
-    carve_clean(layout, path, width, false);
+    carve_clean(layout, path, width, false, 0);
 }
 
 /// `carve`; with `clean`, a piece no lot can take goes (`LOT_AREA`, `LOT_WIDTH`), and a block with no
 /// piece left with it.
-fn carve_clean(layout: &mut Layout, path: &[Point], width: f64, clean: bool) {
+fn carve_clean(layout: &mut Layout, path: &[Point], width: f64, clean: bool, retained: usize) {
     let ribbons: Vec<(Shape, Box2)> = g::ribbon(path, &vec![width; path.len()]).into_iter().map(|r| (g::bbox(&r), r)).map(|(bx, r)| (r, bx)).collect();
     let lot = |p: &Shape| {
         let a = g::area(p);
@@ -408,7 +421,7 @@ fn carve_clean(layout: &mut Layout, path: &[Point], width: f64, clean: bool) {
     };
     let mut parted = vec![];
     let mut gone = vec![false; layout.blocks.len()];
-    for (i, block) in layout.blocks.iter_mut().enumerate().filter(|(_, b)| b.kind == "block") {
+    for (i, block) in layout.blocks.iter_mut().enumerate().skip(retained).filter(|(_, b)| b.kind == "block") {
         let bx = g::bbox(&block.shape);
         if !ribbons.iter().any(|r| g::boxes_meet(bx, r.1)) {
             continue;
@@ -792,15 +805,9 @@ fn afloat(s: &Street) -> bool {
     gate_budget::water_way(s, true) || matches!(s.role.as_str(), "causeway")
 }
 
-fn offer(best: &mut Option<Link>, link: Link) {
-    if best.as_ref().is_none_or(|b| link.cost < b.cost) {
-        *best = Some(link);
-    }
-}
-
 /// One link per piece off the main network, on the layout as it stands, and the streets of the pieces
 /// that no link reaches and no block fronts.
-fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -> (Vec<Link>, Vec<usize>) {
+fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, retained: Option<usize>) -> (Vec<Link>, Vec<usize>) {
     let own = layout.streets.len();
     let net: Vec<Street> = layout.streets.iter().chain(roads).cloned().collect();
     let grid = StreetGrid::new(&net);
@@ -864,8 +871,26 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
     let mut stray = vec![];
     // After the transport phase, a late street can still use a portal but
     // cannot create one. Gate/bridge edits own their explicit passages.
-    let allow_new = gates && !layout.structure.as_ref().and_then(|s|s.wall_source.as_ref())
+    let allow_new = gates && retained.is_none() && !layout.structure.as_ref().and_then(|s|s.wall_source.as_ref())
         .is_some_and(|s|s.passages_set());
+    // A link may borrow a strip from the extension but the entire width
+    // must clear inherited lots and reserved sites, including on bends.
+    let safe = |path: &[Point]| {
+        let Some(count) = retained else { return true };
+        let grade = layout.config.as_ref().map_or(0.0, |cfg| cfg.max_street_grade);
+        crate::urban::routing::path_clear(surface, path, grade)
+            && g::ribbon(path, &vec![WIDTH; path.len()]).iter().all(|r| {
+                let bbox = g::bbox(r);
+                layout.blocks.iter().enumerate().filter(|(i, b)| *i < count || b.kind != "block")
+                    .all(|(_, b)| !g::boxes_meet(bbox, g::bbox(&b.shape))
+                        || g::intersection(r, &b.shape).iter().map(g::area).sum::<f64>() < 0.01)
+            })
+    };
+    let offer = |best: &mut Option<Link>, link: Link| {
+        if best.as_ref().is_none_or(|b| link.cost < b.cost) && safe(&link.path) {
+            *best = Some(link);
+        }
+    };
     for piece in pieces {
         let mut best: Option<Link> = None;
         // A new gate is the last resort, for a piece outside the walls with no way on its side.
@@ -954,6 +979,7 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool) -
                 .collect();
             ways.sort_by(|a, b| a.0.total_cmp(&b.0));
             best = ways.iter().take(TRIES).find_map(|&(cost, p, m)| {
+                if !safe(&[p, m]) { return None; }
                 // Inside the walls a piece never opens a gate: a street across the blocks, `FAR` m at most.
                 if cost <= REACH || held.is_some() && !alone {
                     ground.across(p, m).then(|| Link { path: vec![p, m], opens: None, cuts: true, through: false, cost })
@@ -1287,6 +1313,30 @@ mod tests {
         assert_eq!(layout.streets[0].widths, [2.,2.]);
         assert_eq!(layout.streets[1].role, "street");
         assert_eq!(layout.streets[2].role, "street");
+    }
+
+    #[test]
+    fn growth_rejoins_an_outside_street_without_replacing_the_gate_or_old_roads() {
+        let (water, height) = (vec![0u8; N * N], vec![10.0f32; N * N]);
+        let (e, mut streets) = built("flanked", "wall", &water, 60_000);
+        let gates = e.gates.clone();
+        let inherited = streets.clone();
+        streets.push(street(&[(600.0, 1040.0), (600.0, 1240.0)], 3, 4.0));
+        let mut layout: Layout = serde_json::from_value(serde_json::json!({
+            "key": "growth", "culture": "medina", "center": {"x": 1000.0, "y": 1000.0},
+            "streets": [], "quarters": [], "blocks": [], "warnings": []
+        })).unwrap();
+        layout.streets = streets;
+        layout.enclosures = vec![e];
+        reconnect_growth(&mut layout, &[], surface(&height, &water), 0);
+        assert_eq!(layout.streets.len(), inherited.len() + 2);
+        for (old, present) in inherited.iter().zip(&layout.streets) {
+            assert_eq!(old.path, present.path);
+        }
+        let link = layout.streets.last().unwrap();
+        assert!(dist(link.path[0], pt(600.0, 1040.0)) < 0.1);
+        assert!((link.path.last().unwrap().y - 1008.0).abs() < 2.0);
+        assert_eq!(layout.enclosures[0].gates, gates);
     }
 
     /// A street outside the wall, 30 m from the road to the gate, is joined to it by a path; one out of
