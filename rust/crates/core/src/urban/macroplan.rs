@@ -97,6 +97,9 @@ pub(super) fn regional_axis(p: Point, reach: f64, roads: &[Street]) -> Option<f6
 }
 /// Exact geometric clipping, independent of water: existing crossings survive.
 pub(super) fn clip(st: &Street, shape: &Shape) -> Vec<Street> {
+    clip_side(st, shape, true)
+}
+pub(super) fn clip_side(st: &Street, shape: &Shape, inside: bool) -> Vec<Street> {
     let mut result = vec![];
     let mut path = vec![];
     let mut widths = vec![];
@@ -125,7 +128,7 @@ pub(super) fn clip(st: &Street, shape: &Shape) -> Vec<Street> {
         for t in ts.windows(2) {
             let a = point(w[0], w[1], t[0]);
             let b = point(w[0], w[1], t[1]);
-            if g::contains(shape, point(a, b, 0.5)) {
+            if g::contains(shape, point(a, b, 0.5)) == inside {
                 if path.last().is_some_and(|&p| dist(p, a) > 1e-5) {
                     result.push(Street {
                         path: std::mem::take(&mut path),

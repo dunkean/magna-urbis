@@ -17,7 +17,7 @@ fn along(p: Point, angle: f64, distance: f64) -> Point {
 fn heading(p: Point, q: Point) -> f64 {
     (q.y - p.y).atan2(q.x - p.x)
 }
-fn junction(street: &mut Street, p: Point) {
+pub(super) fn junction(street: &mut Street, p: Point) {
     if street.path.iter().any(|&a| distance(p, a) < 1e-6) {
         return;
     }
@@ -137,13 +137,13 @@ impl Obstacles {
                 .any(|s| g::area(s) > 0.01)
         })
     }
-    fn contains(&self, p: Point) -> bool {
+    pub(super) fn contains(&self, p: Point) -> bool {
         self.grid
             .query((p.x, p.y, p.x, p.y), 0.0)
             .into_iter()
             .any(|i| g::contains(&self.shapes[i], p))
     }
-    fn subtract(&self, s: &Shape) -> Vec<Shape> {
+    pub(super) fn subtract(&self, s: &Shape) -> Vec<Shape> {
         let nearby: Vec<_> = self
             .grid
             .query(g::bbox(s), 0.0)
@@ -345,7 +345,7 @@ pub(super) fn extend(
         if built.contains(a) {
             continue;
         }
-        let turn = if organic { rng.range(-0.19, 0.19) } else { 0.0 };
+        let turn = if organic { rng.range(-0.34, 0.34) } else { 0.0 };
         let run = if organic { step * rng.range(0.80, 1.23) } else { step };
         let width = m.width(rank, rng).clamp(3.0, 9.0);
         let grade = if rank >= 3 {
@@ -396,7 +396,8 @@ pub(super) fn extend(
         }
         for side in [0.0, -FRAC_PI_2, FRAC_PI_2] {
             let rank = if side == 0.0 { rank } else { (rank + 1).min(3) };
-            let angle = heading(a, b) + side;
+            let branch = if organic && side != 0.0 { side * rng.range(0.58, 1.12) } else { side };
+            let angle = heading(a, b) + branch;
             let cost = distance(b, layout.center) + step * (0.12 * rank as f64 + rng.range(0.0, 0.38));
             frontier.push(
                 Start {

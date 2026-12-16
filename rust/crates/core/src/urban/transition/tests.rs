@@ -214,3 +214,43 @@ fn invalid_or_landlocked_source_is_never_rebuilt() {
     cfg.growth_base.as_mut().unwrap().layout.key = "other".into();
     assert!(run(&cfg, 1500, flat()).is_err());
 }
+
+#[test]
+fn city_scale_growth_inherits_the_direct_street_plan() {
+    let draw = |pop| {
+        generate_quarters("growth", &[site(pop)], &LayoutConfig::default(), flat(), &[])
+            .unwrap()
+            .remove(0)
+    };
+    let village = draw(500);
+    let city = grow_from(&village, 500, 21000);
+    let direct = draw(21000);
+    assert_eq!(city.programme.as_ref().unwrap().population, 21000);
+    assert!(city.blocks[..village.blocks.len()].iter().any(|b| b.zone == "core"));
+    for (a, b) in village.blocks.iter().zip(&city.blocks) {
+        assert_eq!(a.shape, b.shape);
+        assert_eq!(a.quarter, b.quarter);
+    }
+    let old = streets::Obstacles::new(village.blocks.iter().map(|b| b.shape.clone()).collect());
+    assert!(
+        city.blocks[village.blocks.len()..]
+            .iter()
+            .all(|b| !old.overlaps(&b.shape))
+    );
+    let common = direct
+        .streets
+        .iter()
+        .filter(|s| city.streets.iter().any(|t| s.path == t.path))
+        .count();
+    eprintln!(
+        "direct streets {}, historical {}, identical {common}",
+        direct.streets.len(),
+        city.streets.len()
+    );
+    assert!(common * 2 > direct.streets.len());
+    assert!(
+        city.blocks
+            .iter()
+            .all(|b| b.quarter < city.quarters.len() && b.phase.is_none_or(|i| i < city.phases.len()))
+    );
+}

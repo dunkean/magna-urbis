@@ -1,6 +1,7 @@
 //! Incremental population changes. The realised town is the immutable
 //! prefix of the result. Only new land is planned, then the whole town
 //! receives one programme and one ordinary cadastral pass.
+mod city;
 mod streets;
 #[cfg(test)]
 mod tests;
@@ -105,7 +106,7 @@ fn infill(l: &Layout, cfg: &LayoutConfig, from: u32, target: u32) -> (Vec<usize>
         }
     }
     ranked.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
-    let share = ((target - from) as f64 / from as f64).clamp(0.05, 0.42);
+    let share = ((target - from) as f64 / from as f64).clamp(0.05, 1.0);
     let mut changed = 0.0;
     for (i, area, _) in ranked {
         if changed >= share * land {
@@ -205,41 +206,12 @@ pub(super) fn grow(
     let mut site = site.clone();
     site.center = layout.center;
     let (cfg, kind) = kinds::effective(&site, &original, roads);
+    city::promote(&mut layout, &cfg, site.population);
     let (mut dense, gain) = infill(&layout, &cfg, from, site.population);
     let held = layout.blocks.len();
     let quarters = layout.quarters.len();
     let old_area: f64 = layout.quarters.iter().map(|q| g::area(&q.shape)).sum();
     let existing_walls = layout.enclosures.iter().any(|e| e.purpose.is_empty());
-    let (zone, recipe_name) = if existing_walls {
-        ("faubourg", "faubourg")
-    } else {
-        footprint::epoch_zone(&cfg, &layout.culture, site.population, 1)
-    };
-    let recipe = composition::recipe(&layout.culture, site.population, recipe_name);
-    let m = with_tissue(
-        composition::phase_morph(
-            &layout.culture,
-            &recipe,
-            zone,
-            &cfg.preset,
-            &cfg.recipe,
-            cfg.density,
-            &cfg.params,
-            "quarters",
-        )?,
-        &cfg.tissue,
-    );
-    let (area, plan) = added_area(&layout, &site, &cfg, from, gain, zone, &recipe, &m);
-    let m = capacity::adapt(
-        m,
-        plan.as_ref(),
-        None,
-        &recipe,
-        zone,
-        site.population,
-        cfg.density,
-        "quarters",
-    );
     let prior = layout.programme.take().map(|p| p.reservations).unwrap_or_default();
     if let Some(previous) = layout.config.take() {
         original.quarter_edits = previous.quarter_edits;
@@ -263,60 +235,98 @@ pub(super) fn grow(
         || (from, st.metrics.capacity.as_ref().map_or(0.0, |p| p.densify)),
         |r| (r.origin_population, r.origin_densify),
     );
-    st.metrics.capacity = plan;
-    st.metrics.planned_population = site.population as f64;
-    st.metrics.target_area = old_area + area;
-    st.metrics.gross_density = site.population as f64 * 10_000.0 / st.metrics.target_area.max(1.0);
-    let rng = Rng::new(&format!("{seed}\u{1}growth:{}:{from}:{}", site.key, site.population));
-    let mask = neighbours::Mask::of(&site);
-    if area > 0.0 {
-        let phase = layout.phases.len();
-        let shapes = streets::extend(
-            &mut layout,
-            &cfg,
-            &m,
+    // A city-scale extension needs the whole cultural plan (epochs,
+    // trunk roads, tissue and walls). Never run both drawing strategies.
+    if site.population - from >= 4 * crate::settlements::demographics::floor("town")
+    {
+        city::extend(seed, &mut layout, &site, &cfg, surface, roads, from)?;
+    } else {
+        let (zone, recipe_name) = if existing_walls {
+            ("faubourg", "faubourg")
+        } else {
+            footprint::epoch_zone(&cfg, &layout.culture, site.population, 1)
+        };
+        let recipe = composition::recipe(&layout.culture, site.population, recipe_name);
+        let m = with_tissue(
+            composition::phase_morph(
+                &layout.culture,
+                &recipe,
+                zone,
+                &cfg.preset,
+                &cfg.recipe,
+                cfg.density,
+                &cfg.params,
+                "quarters",
+            )?,
+            &cfg.tissue,
+        );
+        let (area, plan) = added_area(&layout, &site, &cfg, from, gain, zone, &recipe, &m);
+        let m = capacity::adapt(
+            m,
+            plan.as_ref(),
+            None,
+            &recipe,
             zone,
-            area,
-            surface,
-            mask.as_ref(),
-            roads,
-            &mut rng.fork("streets"),
-        )?;
-        let achieved: f64 = shapes.iter().map(g::area).sum();
+            site.population,
+            cfg.density,
+            "quarters",
+        );
         let st = layout.structure.as_mut().unwrap();
-        st.reserve.extend(shapes.iter().cloned());
-        st.history.push(UrbanEvent {
-            epoch: phase,
-            kind: "growth".into(),
-            center: 0,
-            area: achieved,
-        });
-        if achieved < 0.8 * area {
-            layout.warnings.push(format!(
-                "Growth found {:.0} m² of the planned {:.0} m² of new land.",
-                achieved, area
-            ));
+        st.metrics.capacity = plan;
+        st.metrics.planned_population = site.population as f64;
+        st.metrics.target_area = old_area + area;
+        st.metrics.gross_density = site.population as f64 * 10_000.0 / st.metrics.target_area.max(1.0);
+        let rng = Rng::new(&format!("{seed}\u{1}growth:{}:{from}:{}", site.key, site.population));
+        let mask = neighbours::Mask::of(&site);
+        if area > 0.0 {
+            let phase = layout.phases.len();
+            let shapes = streets::extend(
+                &mut layout,
+                &cfg,
+                &m,
+                zone,
+                area,
+                surface,
+                mask.as_ref(),
+                roads,
+                &mut rng.fork("streets"),
+            )?;
+            let achieved: f64 = shapes.iter().map(g::area).sum();
+            let st = layout.structure.as_mut().unwrap();
+            st.reserve.extend(shapes.iter().cloned());
+            st.history.push(UrbanEvent {
+                epoch: phase,
+                kind: "growth".into(),
+                center: 0,
+                area: achieved,
+            });
+            if achieved < 0.8 * area {
+                layout.warnings.push(format!(
+                    "Growth found {:.0} m² of the planned {:.0} m² of new land.",
+                    achieved, area
+                ));
+            }
+            layout.phases.push(GrowthPhase {
+                culture: layout.culture.clone(),
+                kind: "growth".into(),
+                zone: zone.into(),
+                recipe,
+                population: (site.population - from) as f64,
+                target_area: area,
+                shapes,
+            });
         }
-        layout.phases.push(GrowthPhase {
-            culture: layout.culture.clone(),
-            kind: "growth".into(),
-            zone: zone.into(),
-            recipe,
-            population: (site.population - from) as f64,
-            target_area: area,
-            shapes,
-        });
-    }
-    if !existing_walls && footprint::enclosed(&cfg, &layout.culture, site.population) {
-        walls::fortify(
-            &mut layout,
-            &site,
-            &cfg,
-            surface,
-            mask.as_ref(),
-            roads,
-            &rng.fork("wall"),
-        )?;
+        if !existing_walls && footprint::enclosed(&cfg, &layout.culture, site.population) {
+            walls::fortify(
+                &mut layout,
+                &site,
+                &cfg,
+                surface,
+                mask.as_ref(),
+                roads,
+                &rng.fork("wall"),
+            )?;
+        }
     }
     access::summarize(&mut layout, &cfg);
     programme::prepare_retained(&mut layout, site.population, &cfg.programme, surface, false)?;

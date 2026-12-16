@@ -35,19 +35,16 @@ impl Formal {
     }
 }
 
+pub(super) fn growth_drawing(town: &Town<'_>) -> Result<Layout, String> {
+    let at = attempt(town, town.config)?;
+    quarter_pass(&at, town.config, town.site)
+}
+
 /// The finished formal plan at `config` and, with structural quarter edits,
 /// the baseline plan they were spliced from (`edits::with_quarter_edits`):
 /// without edits this is the quarter pass then the finish.
 pub(super) fn formal(town: &Town<'_>, config: &LayoutConfig) -> Result<Formal, String> {
-    // The kind the attempt asks for: `effective` wrote the resolved kind to
-    // `settlement_form`; the household ladder may gather a hamlet or a string
-    // that found no ground into a clustered plan.
-    let kind = Kind::from_id(&config.settlement_form).unwrap_or(town.kind);
-    // The tissue is resolved for each attempt: the capacity ladder starts with
-    // the culture's normal streets and only later tries contour terraces.
-    let zone = if config.zone == "auto" { "core" } else { &config.zone };
-    let morph = resolve(town.culture, &config.preset, &config.recipe, zone, config.density, &config.params, "quarters")?;
-    let at = Attempt { town, config, kind, morph: with_tissue(morph, &config.tissue) };
+    let at = attempt(town, config)?;
     // The source identity ties equal recalibrated layouts to equal drawing
     // inputs. In the plain workflow only the internal capacity floor and
     // yield can differ between the attempts that arrive at the same drawing.
@@ -259,4 +256,16 @@ mod tests {
         assert!(!uncached.shares_retained_layout(Some(&normal)));
         assert!(!replay.shares_retained_layout(None));
     }
+}
+
+fn attempt<'t, 'a>(town: &'t Town<'a>, config: &'t LayoutConfig) -> Result<Attempt<'t, 'a>, String> {
+    // The kind the attempt asks for: `effective` wrote the resolved kind to
+    // `settlement_form`; the household ladder may gather a hamlet or a string
+    // that found no ground into a clustered plan.
+    let kind = Kind::from_id(&config.settlement_form).unwrap_or(town.kind);
+    // The tissue is resolved for each attempt: the capacity ladder starts with
+    // the culture's normal streets and only later tries contour terraces.
+    let zone = if config.zone == "auto" { "core" } else { &config.zone };
+    let morph = resolve(town.culture, &config.preset, &config.recipe, zone, config.density, &config.params, "quarters")?;
+    Ok(Attempt { town, config, kind, morph: with_tissue(morph, &config.tissue) })
 }
