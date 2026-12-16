@@ -148,8 +148,9 @@ try {
         await slider.fill(String(n));
         await page.locator('#town-history-map').click();
         await modal.locator('.history-map-tools').waitFor({ state: 'visible', timeout: 150_000 });
+        assert.equal(await modal.evaluate(el => getComputedStyle(el, '::backdrop').backdropFilter), 'none');
         const caption = await modal.locator('.history-map-tools strong').textContent();
-        assert.equal(caption.replace(/\D/g, ''), String(n));
+        assert.ok(caption.replace(/\D/g, '').endsWith(String(n)));
         assert.equal((await read()).population, target, 'Preview must not replace the editor world');
         await page.locator('#town-history-back').click();
         await slider.waitFor({ state: 'visible', timeout: 60_000 });

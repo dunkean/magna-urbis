@@ -1,4 +1,5 @@
 import type { Point } from '../../../../rust/bridge/urban';
+import { cityReachedPopulation, populationText } from '../../render/cityPopulation';
 import type { PageState } from './contract';
 import { clearTownGrowth, setTownGrowth } from '../townGrowth';
 import type { World } from '../../gen/types';
@@ -264,15 +265,21 @@ export function mountTimelineButton(parent: HTMLElement, state: PageState, world
           if (n > origin) setTownGrowth(settings, key, { from: origin, target: n });
           shown = await state.client.run('town', settings, base, key, 'buildings', undefined, undefined, undefined, p => message(p.label), false, undefined, 'history');
         }
-        const plan = nativeCityRecords(shown)?.[key]?.layouts[0];
-        if (!plan || plan.programme?.population !== n) throw new Error(translate('Map unavailable while generating.'));
+        const city = nativeCityRecords(shown)?.[key];
+        const plan = city?.layouts[0];
+        if (!city || !plan || plan.programme?.population !== n) throw new Error(translate('Map unavailable while generating.'));
         camera = { ...viewer.getView() };
         if (!final) await state.client.show(shown, true);
         const size = Math.min(state.canvas.clientWidth, state.canvas.clientHeight);
         const extent = plan.blocks.reduce((r, b) => b.shape.outer.reduce((r, p) => Math.max(r, radius(p)), r), 1);
         viewer.setView({ cx: plan.center.x, cy: plan.center.y, scale: (0.41 * size) / extent, pitch: camera.pitch, yaw: camera.yaw });
         await state.client.displaySettled();
-        caption.textContent = format.format(n) + ' · ' + translate(final ? 'Read-only map' : 'Reconstructed stage');
+        const reached = cityReachedPopulation(
+          n,
+          (city.programmePartitions ?? []).map(p => p.programme),
+          city.scene,
+        );
+        caption.textContent = populationText(n, reached, { t: translate, locale: numberLocale() }) + ' · ' + translate(final ? 'Read-only map' : 'Reconstructed stage');
         toolbar.hidden = false;
         dialog.classList.add('on-map');
         message('');

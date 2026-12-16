@@ -157,6 +157,7 @@ dialog.town-timeline.on-map[open] {
 }
 .town-timeline.on-map::backdrop {
   background: transparent;
+  backdrop-filter: none;
 }
 .town-timeline.on-map > :not(.history-map-tools) {
   display: none;

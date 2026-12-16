@@ -9,7 +9,7 @@ import { localFactsHtml, type LocalFactsInput } from '../localFacts';
 import { activitySitesOf } from '../activitySites';
 import { isolatedPlacesOf } from '../isolatedPlaces';
 import { activityKindLabel, activityResourceLabel, activitySiteLabel, urbanCultureLabel } from '../urbanLabelNames';
-import { DEMOGRAPHIC_CLASSES } from '../../../../rust/bridge/settlementDemography';
+import { DEMOGRAPHIC_CLASSES, demographicClass } from '../../../../rust/bridge/settlementDemography';
 import { nativeCityRecords } from '../nativeProducts';
 import { mountTimelineButton } from './townTimeline';
 import { SETTLEMENT_VARIANTS, type SettlementVariant } from '../../../../rust/bridge/urbanConfig';
@@ -207,7 +207,14 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     if (!keepInspector) actions.disposeInspectorForms();
     state.regionControls.sync();
     state.terrainControls.sync();
-    const towns = world?.settlements?.map(place => ({ ...place, name: settlementDisplayName(world, place.key, state.settings) })) ?? [];
+    const towns =
+      world?.settlements?.map(place => ({
+        ...place,
+        // Placement identity stays intact. A built local population can have
+        // outgrown the regional group the place was originally filed under.
+        cls: state.settings.local[place.key]?.population === place.population ? demographicClass(place.population) : place.cls,
+        name: settlementDisplayName(world, place.key, state.settings),
+      })) ?? [];
     setText($('#map-metrics'), world ? `${world.terrain.rivers.length} watercourses\n${towns.length} settlements` : '');
     setText($('#towns-count'), String(towns.length));
     setHTML(

@@ -45,6 +45,22 @@ Pour un gain d’au moins quatre fois le seuil du bourg (4 000 habitants actuell
 
 La comparaison directe se fait à site, entrées routières, culture, population finale et graine identiques. Compter les voies de la ville directe reprises sommet pour sommet. Un placement régional relancé à une autre taille peut déplacer le site et changer cette comparaison.
 
+### Comparaison du 16 décembre 2026 à 21 000 habitants
+
+Dans la V2, ouvrir deux fois le même village de 500 habitants sur le décor `city-temperate-river-s`, site plaine, graine `e35-plaine`, culture européenne organique et route principale active. Dans un cas, fixer directement 21 000 habitants dans la fiche locale. Dans l’autre, activer l’historique de 500 à 21 000.
+
+| Mesure | Directe | Avec historique |
+| --- | ---: | ---: |
+| Population atteinte selon les affectations aux bâtiments | 21 000 | 21 000 |
+| Quartiers | 30 | 34 |
+| Îlots | 356 | 336 |
+| Bâtiments de la scène | 6 156 | 5 937 |
+| Portes | 5 | 4 |
+
+Sur les 14 îlots d’origine, les maisons passent de 151 à 190 et l’emprise mesurée sur les contours extérieurs de 9 603 à 41 945 m². Les deux générations font chacune un appel à chaque étape des quartiers aux sites bâtis. Le plan du village était déjà disponible.
+
+Les découpages des rues changent. Sur 428 voies directes, 37 gardent exactement la même séquence de sommets au millimètre. En échantillonnant chaque segment de la ville directe tous les mètres au plus et en pondérant par la longueur, 92,6 % des 48,6 km du tracé se trouvent à moins d’un mètre d’une voie historique. Ce contrôle géométrique ne garantit ni les mêmes connexions ni les mêmes portes. Ces chiffres décrivent ce cas de test uniquement.
+
 ### Rejouer le prototype dans la V2
 
 Avec la V2 locale démarrée et le décor `city-temperate-river-s` disponible dans `web/decors`, lancer `node scripts/v2_town_growth_check.mjs` depuis `web`. La variable `V2_BASE` permet de viser une prévisualisation du build. Le [scénario navigateur](../web/scripts/v2_town_growth_check.mjs) passe par l’inspecteur, contrôle les sommets des îlots, les voies, les portes et les parcelles, puis rouvre le projet à chaque étape. Il distingue la reprise d’une ville existante du calcul d’une origine absente.
