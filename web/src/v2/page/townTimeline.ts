@@ -3,10 +3,12 @@ import type { PageActions, PageState } from './contract';
 import { numberLocale, registerMessages, setText, translate } from '../i18n';
 import { nativeCityRecords } from '../nativeProducts';
 import { timelineStops } from '../townTimeline';
+import { createTownPreview } from './townPreview';
 import './townTimeline.css';
 
 registerMessages({
   'Explore growth': { en: 'Explore growth', fr: 'Parcourir la croissance' },
+  'Preview': { en: 'Preview', fr: 'Aperçu' },
   'On the map': { en: 'On the map', fr: 'Sur la carte' },
   'Choose population': { en: 'Choose population', fr: 'Population à afficher' },
   'Apply to town': { en: 'Apply to town', fr: 'Appliquer à la ville' },
@@ -45,13 +47,16 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
   current.id = 'town-history-current';
   current.setAttribute('aria-live', 'polite');
   header.append(title, current);
+  const preview = createTownPreview(key);
   function close() {
+    preview.dispose();
     bar.remove();
     state.historyDock = undefined;
   }
   function fit() {
     const layout = nativeCityRecords(state.world)?.[key]?.layouts[0];
     if (!layout) return;
+    expand(false);
     const { x: cx, y: cy } = layout.center;
     const extent = layout.blocks.reduce((r, b) => b.shape.outer.reduce((r, p) => Math.max(r, Math.hypot(p.x - cx, p.y - cy)), r), 1);
     const viewer = state.client.viewer;
@@ -68,6 +73,19 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
   amount.id = 'town-history-value';
   amount.inputMode = 'numeric';
   slider.ariaLabel = amount.ariaLabel = translate('Choose population');
+  const tools = document.createElement('div');
+  tools.className = 'growth-preview-tools';
+  const toggle = button(tools, 'Preview', () => expand(preview.canvas.hidden));
+  toggle.setAttribute('aria-controls', preview.canvas.id);
+  tools.append(preview.status);
+  button(tools, '−', () => preview.scaleBy(0.7)).ariaLabel = translate('Zoom out');
+  button(tools, '+', () => preview.scaleBy(1.4)).ariaLabel = translate('Zoom in');
+  button(tools, 'Fit preview', preview.fit);
+  function expand(open: boolean) {
+    toggle.setAttribute('aria-expanded', String(open));
+    preview.canvas.hidden = !open;
+    if (open) preview.show(slider.valueAsNumber);
+  }
   row.append(slider, amount);
   const stops = document.createElement('nav');
   const format = new Intl.NumberFormat(numberLocale());
@@ -78,7 +96,7 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     pending = true;
     update();
     try {
-      await actions.selectHistoryStage(key, amount.valueAsNumber);
+      if (await actions.selectHistoryStage(key, amount.valueAsNumber)) expand(false);
     } finally {
       pending = false;
       if (bar.isConnected) sync();
@@ -91,6 +109,7 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     slider.setAttribute('aria-valuetext', format.format(slider.valueAsNumber));
     apply.disabled = pending || !amount.validity.valid || active === n;
     slider.disabled = amount.disabled = pending;
+    preview.show(slider.valueAsNumber);
     stops.querySelectorAll('button').forEach(b => {
       b.disabled = pending;
       b.setAttribute('aria-pressed', String(Number(b.dataset.population) === n));
@@ -111,10 +130,11 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     if (e.key === 'Enter' && (e.target === amount || e.target === slider)) apply.click();
   };
   function sync() {
-    const source = nativeCityRecords(state.world)?.[key]?.growthSource;
+    const world = state.world;
+    const source = nativeCityRecords(world)?.[key]?.growthSource;
     const growth = state.settings.urban?.local?.[key]?.growth;
-    const place = state.world?.settlements?.find(place => place.key === key);
-    if (!source || !growth || !place || source.from !== growth.from) return close();
+    const place = world?.settlements?.find(place => place.key === key);
+    if (!world || !source || !growth || !place || source.from !== growth.from) return close();
     // Background updates to other settlements must not discard a number
     // the user is still typing.
     if (!pending && active === place.population && Number(slider.max) === growth.target) {
@@ -123,6 +143,7 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
       return;
     }
     active = place.population;
+    preview.load(world, active, growth.target);
     current.textContent = translate('On the map') + ' · ' + format.format(active);
     const values = timelineStops(source, growth.target);
     stops.replaceChildren();
@@ -138,9 +159,10 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     }
     select(active);
   }
-  bar.append(header, row, stops);
+  bar.append(header, tools, preview.canvas, row, stops);
   state.historyDock = { close, sync };
   document.querySelector('.map-area')!.append(bar);
   sync();
+  expand(true);
   slider.focus();
 }

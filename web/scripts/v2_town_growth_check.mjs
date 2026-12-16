@@ -141,7 +141,28 @@ try {
       assert.equal(await slider.getAttribute('min'), '500');
       assert.equal(await dock.locator('nav button').count(), 3);
       assert.equal(await page.locator('dialog[open]').count(), 0);
-      for (const n of [500, 1650, 3200, 4800, 6400]) await slider.fill(String(n));
+      const preview = page.locator('#town-history-preview');
+      const togglePreview = dock.locator('[aria-controls=town-history-preview]');
+      const scrub = async (n, kind) => {
+        await slider.fill(String(n));
+        await page.waitForFunction(([pop, type]) => {
+          const canvas = document.querySelector('#town-history-preview');
+          return canvas?.dataset.population === String(pop) && canvas.dataset.kind === type;
+        }, [n, kind], { timeout: 5000 });
+        return preview.evaluate(canvas => canvas.toDataURL());
+      };
+      assert.ok(await preview.isVisible());
+      const villageImage = await scrub(500, 'plan');
+      const estimated = await scrub(1650, 'estimate');
+      assert.ok(villageImage !== estimated, 'The estimate must change the plan');
+      await scrub(3200, 'plan');
+      await scrub(4800, 'estimate');
+      const finalImage = await scrub(6400, 'plan');
+      assert.ok(finalImage !== estimated);
+      await togglePreview.click();
+      assert.ok(await preview.isHidden());
+      await togglePreview.click();
+      assert.ok(await preview.isVisible());
       const after = await read();
       assert.equal(after.population, target);
       assert.deepEqual(after.calls, town.calls);
@@ -159,6 +180,7 @@ try {
         return shown;
       };
       const walled = await change(3200);
+      assert.ok(await preview.isHidden());
       assert.ok(walled.layout.enclosures.some(e => e.gates.length));
       const initialScale = await page.evaluate(() => window.__v2Test.camera3d().scale);
       await page.locator('#zoom-in').click();
@@ -180,6 +202,10 @@ try {
       assert.equal(await slider.inputValue(), '4800');
       assert.equal(await slider.getAttribute('max'), '6400');
       assert.equal(await slider.getAttribute('min'), '500');
+      // The upper plan is still available after saving an intermediate population.
+      await scrub(6400, 'plan');
+      await scrub(5500, 'estimate');
+      assert.equal((await read()).population, 4800);
       const origin = await change(500);
       assert.deepEqual(origin.layout.enclosures, village.layout.enclosures);
       assert.deepEqual(origin.layout.streets, village.layout.streets);

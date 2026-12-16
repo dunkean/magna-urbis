@@ -4,6 +4,7 @@
 - Large historical expansions now follow the same cultural street and district patterns as new cities. Former village blocks can become a denser town centre.
 
 - The Places list updates a settlement’s size group after you rebuild it with a new population.
+- Scrub through a collapsible growth preview before applying a population. Intermediate drawings estimate how streets and blocks fill in.
 - Apply a population from the growth slider directly to the town. Save and reopen at that stage, then revisit the original or final population.
 - The timeline now uses the main map for streets, buildings and walls. Zoom, tilt and inspect the town while the slider is open.
 - Give a town a history by choosing its original and final populations. New districts grow from the earlier streets, and selected blocks gain narrower plots.

@@ -16,6 +16,8 @@
 .map-area > .town-timeline {
   position: absolute;
   z-index: 15;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
   bottom: 14px;
   left: 50%;
   transform: translateX(-50%);
@@ -102,4 +104,34 @@
   .town-timeline strong {
     max-width: 110px;
   }
+}
+
+.town-timeline .growth-preview-tools {
+  gap: 5px;
+  font-size: 12px;
+}
+.growth-preview-tools span {
+  margin-right: auto;
+  color: #edc786;
+}
+.growth-preview-tools [aria-expanded]::after {
+  content: ' ▴';
+}
+.growth-preview-tools [aria-expanded='false']::after {
+  content: ' ▾';
+}
+.growth-preview-tools:has([aria-expanded='false']) > :not([aria-expanded]) {
+  display: none;
+}
+#town-history-preview {
+  min-width: 0;
+  width: 100%;
+  height: clamp(135px, 32vh, 360px);
+  border-radius: 6px;
+  background: linear-gradient(160deg, #f8eed5, #e0d1ad);
+  touch-action: none;
+  cursor: grab;
+}
+#town-history-preview:active {
+  cursor: grabbing;
 }

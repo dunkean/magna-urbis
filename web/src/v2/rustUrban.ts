@@ -38,9 +38,10 @@ import { captureRequest, capturingRequests } from './requestCapture';
 import { extentRadius } from '../gen/settlements/planner';
 import { fingerprintBytes } from './terrainFingerprint';
 import { GROWTH_ENGINE_ERROR, GROWTH_IMPORTED_ERROR, GROWTH_INDEXED_EDITS_ERROR, GROWTH_POPULATION_ERROR, GROWTH_STREET_SEED_ERROR, validTownGrowth } from './townGrowth';
+import { destinationSketch, type TownSketch } from './townPreview';
 import { rememberOrigin, timelineAnchor, type TownMilestone } from './townTimeline';
 
-type TownGrowthSource = NonNullable<LayoutConfig['growthBase']> & { key: string; digest: string; bytes?: number; steps?: TownMilestone[] };
+type TownGrowthSource = NonNullable<LayoutConfig['growthBase']> & { key: string; digest: string; bytes?: number; steps?: TownMilestone[]; destination?: TownSketch };
 
 export interface RustTownSnapshot {
   backend: 'rust-wasm-cpu' | 'rust-native-cpu';
@@ -695,6 +696,13 @@ export async function generateRustTown(
     const sourceKey = fingerprint(['growth-1', world.stats['v2.terrainKey'], world.stats['v2.waterEditRevision'], shelfKey, key, place.center, seed, options.culture, config.layout.culture, growth.from]);
     if (previous?.growthSource?.key === sourceKey) {
       growthSource = previous.growthSource;
+      // Preserve the upper bound for offline scrubbing after going back.
+      // Only capture it on departure, never during full-size generation.
+      const last = previous.layouts.find(l => l.key === key && l.programme?.population === growth.target);
+      if (population === growth.target || growthSource.destination?.population !== growth.target || last) {
+        const destination = population !== growth.target && last ? destinationSketch(last, growth.target, previous.scene?.buildings) : undefined;
+        if (destination !== growthSource.destination) growthSource = { ...growthSource, destination };
+      }
     } else {
       const previousLayout = previous?.layouts.find(layout => layout.key === key && layout.programme?.population === growth.from);
       const previousKey = previous?.compositionKey;
