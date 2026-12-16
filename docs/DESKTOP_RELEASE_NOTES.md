@@ -1,7 +1,7 @@
 ## Alpha 0.3.22
 
 - See the current population in the town inspector and on the growth slider. Opening a saved intermediate stage also prepares the preview up to the final population.
-- Growth reconnects separated streets and can open a planned village gate when a new district reaches it.
+- Growth reconnects separated streets and can open a planned village gate when a new district reaches it. New residential blocks require access to the connected streets.
 - Outer wall planning now accounts for existing streets before setting aside land for the new wall.
 - Large expansions can keep an early town wall and add a compatible outer circuit with connected gates.
 - Starting a town history in one go now uses the same placement rules as generating the village first.

@@ -30,7 +30,7 @@ The [population panel](../web/src/v2/page/townGrowthPanel.ts) writes [per-town s
 
 The catalog's town threshold promotes eligible automatic village phases to core phases. Existing frontages can take extra plots. Service sites and explicit overrides constrain the change. Small extensions follow street exits and [gates](../rust/crates/core/src/urban/transition/walls.rs). At a gain of four times the town threshold (currently 4,000 people), [city growth](../rust/crates/core/src/urban/transition/city.rs) clips a regular cultural drawing around the occupied core, then joins streets and adjusts the new plots. Only one of these strategies runs. The threshold is provisional.
 
-A compatible outer wall can surround an existing circuit. After joining the drawings, the [connection pass](../rust/crates/core/src/urban/fortification/connect.rs) looks for isolated groups of streets, including short ones beside blocks. It can reuse gates and take land from new blocks. The inherited block prefix, streets and gates are protected. Link reach and terrain constraints still apply.
+A compatible outer wall can surround an existing circuit. After joining the drawings, the [connection pass](../rust/crates/core/src/urban/fortification/connect.rs) looks for isolated groups of streets, including short ones beside blocks. It can reuse gates, take land from new blocks and open a passage in a new circuit. The inherited block prefix, streets and gates are protected. When terrain or distance prevents a connection, isolated new land streets are removed before the final frontage check. A new block needs a surviving street to receive residential plots.
 
 ### Comparison at 21,000 inhabitants, 16 December 2026
 

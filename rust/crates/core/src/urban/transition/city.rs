@@ -363,7 +363,6 @@ pub(super) fn extend(
             });
         }
     }
-    let frontage = parcels::FrontageIndex::new(l);
     let old_count = l.blocks.len();
     for b in target.blocks {
         for shape in held.subtract(&b.shape).iter().flat_map(|s| connections.subtract(s)) {
@@ -377,9 +376,6 @@ pub(super) fn extend(
             else {
                 continue;
             };
-            if b.kind == "block" && parcels::block_contacts_indexed(&shape, l, &frontage).is_empty() {
-                continue;
-            }
             l.blocks.push(crate::urban::Block {
                 shape,
                 quarter,
@@ -388,7 +384,16 @@ pub(super) fn extend(
             });
         }
     }
-    crate::urban::fortification::reconnect_growth(l, roads, surface, old_count);
+    crate::urban::fortification::reconnect_growth(l, roads, surface, old_count, inherited_streets, inherited);
+    // Evaluate frontage once, on the streets that really survived the
+    // splice. An isolated lane cannot justify building a new block.
+    let frontage = parcels::FrontageIndex::new(l);
+    let extension = l.blocks.split_off(old_count);
+    for b in extension {
+        if b.kind != "block" || !parcels::block_contacts_indexed(&b.shape, l, &frontage).is_empty() {
+            l.blocks.push(b);
+        }
+    }
     if l.blocks.len() == old_count {
         return Err("No buildable land for the city extension.".into());
     }

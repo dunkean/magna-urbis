@@ -85,18 +85,26 @@ pub(in super::super) fn connect_pieces(layout: &mut Layout, roads: &[Street], su
     reconnect(layout, roads, surface, gates, None)
 }
 
-/// The splice can cut a previously continuous route at the old town.
-/// Reuse standing gates and cut only new land. Never renumber old streets.
-pub(in crate::urban) fn reconnect_growth(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, retained: usize) {
-    reconnect(layout, roads, surface, true, Some(retained));
+#[derive(Clone, Copy)]
+struct Prefix {
+    blocks: usize,
+    streets: usize,
+    walls: usize,
 }
 
-fn reconnect(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, gates: bool, retained: Option<usize>) -> bool {
+/// The splice can cut a previously continuous route at the old town.
+/// Reuse standing gates and cut only new land. Never renumber old streets.
+pub(in crate::urban) fn reconnect_growth(
+    layout: &mut Layout, roads: &[Street], surface: Surface<'_>, blocks: usize, streets: usize, walls: usize,
+) {
+    reconnect(layout, roads, surface, true, Some(Prefix { blocks, streets, walls }));
+}
+
+fn reconnect(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, gates: bool, retained: Option<Prefix>) -> bool {
     let mut laid = false;
-    for _ in 0..ROUNDS {
+    for round in 0..ROUNDS + usize::from(retained.is_some()) {
         let (links, stray) = links(layout, roads, surface, gates, retained);
-        if links.is_empty() {
-            if retained.is_some() { break; }
+        if links.is_empty() || round == ROUNDS {
             let mut k = 0;
             layout.streets.retain(|_| {
                 k += 1;
@@ -106,8 +114,8 @@ fn reconnect(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, gates:
         }
         laid = true;
         for link in links {
-            if let Some(count) = retained {
-                carve_clean(layout, &link.path, WIDTH, true, count);
+            if let Some(prefix) = retained {
+                carve_clean(layout, &link.path, WIDTH, true, prefix.blocks);
             } else if link.cuts || link.opens.is_some() {
                 carve(layout, &link.path, WIDTH);
             }
@@ -127,6 +135,9 @@ fn reconnect(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, gates:
                 network::downgrade_path(&mut street);
             }
             layout.streets.push(street);
+            if retained.is_some() && let Some((circuit, _)) = link.opens {
+                super::derive::cross_precinct(&mut layout.enclosures[circuit], &layout.streets);
+            }
         }
     }
     laid
@@ -807,7 +818,7 @@ fn afloat(s: &Street) -> bool {
 
 /// One link per piece off the main network, on the layout as it stands, and the streets of the pieces
 /// that no link reaches and no block fronts.
-fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, retained: Option<usize>) -> (Vec<Link>, Vec<usize>) {
+fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, retained: Option<Prefix>) -> (Vec<Link>, Vec<usize>) {
     let own = layout.streets.len();
     let net: Vec<Street> = layout.streets.iter().chain(roads).cloned().collect();
     let grid = StreetGrid::new(&net);
@@ -860,28 +871,33 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, r
         pieces.extend((0..net.len()).filter(|&r| built[r]));
         pieces
     };
+    // Only the final round consumes this list. Root indices are the
+    // smallest member indices, so a group touching any inherited street
+    // is never discarded. Access by boat is handled separately.
+    let mut stray: Vec<_> = retained.map_or_else(Vec::new, |prefix| {
+        (prefix.streets..own).filter(|&i| root[i] != main && root[i] >= prefix.streets && !afloat(&net[i])).collect()
+    });
     if pieces.is_empty() {
-        return (vec![], vec![]);
+        return (vec![], stray);
     }
     let walls = WallIndex::new(&layout.enclosures, &layout.streets);
     let ground = Ground::new(layout, &walls, surface);
     let standing: Vec<Point> = layout.enclosures.iter().filter(|e| walled(e)).flat_map(|e| e.gates.iter().copied()).collect();
     let mut opened: Vec<(usize, Point)> = vec![];
     let mut out = vec![];
-    let mut stray = vec![];
     // After the transport phase, a late street can still use a portal but
     // cannot create one. Gate/bridge edits own their explicit passages.
-    let allow_new = gates && retained.is_none() && !layout.structure.as_ref().and_then(|s|s.wall_source.as_ref())
+    let allow_new = gates && !layout.structure.as_ref().and_then(|s|s.wall_source.as_ref())
         .is_some_and(|s|s.passages_set());
     // A link may borrow a strip from the extension but the entire width
     // must clear inherited lots and reserved sites, including on bends.
     let safe = |path: &[Point]| {
-        let Some(count) = retained else { return true };
+        let Some(prefix) = retained else { return true };
         let grade = layout.config.as_ref().map_or(0.0, |cfg| cfg.max_street_grade);
         crate::urban::routing::path_clear(surface, path, grade)
             && g::ribbon(path, &vec![WIDTH; path.len()]).iter().all(|r| {
                 let bbox = g::bbox(r);
-                layout.blocks.iter().enumerate().filter(|(i, b)| *i < count || b.kind != "block")
+                layout.blocks.iter().enumerate().filter(|(i, b)| *i < prefix.blocks || b.kind != "block")
                     .all(|(_, b)| !g::boxes_meet(bbox, g::bbox(&b.shape))
                         || g::intersection(r, &b.shape).iter().map(g::area).sum::<f64>() < 0.01)
             })
@@ -900,7 +916,9 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, r
         // does not enter (a walled piece of its own); never from inside a circuit to its own network.
         let held = walls.curtains.iter().map(|c| (c, ends.iter().filter(|&&p| c.contains(p)).count())).max_by_key(|&(_, n)| n).filter(|&(_, n)| n * 2 >= ends.len()).map(|(c, _)| c);
         let alone = held.is_some_and(|c| !(0..own).any(|i| root[i] == main && net[i].path.iter().any(|&p| c.contains(p))));
-        let may_open = |gate: &(usize, Point), p: Point| allow_new && (alone || walls.of(gate.0).is_some_and(|c| !c.contains(p)));
+        let may_open = |gate: &(usize, Point), p: Point| allow_new
+            && retained.is_none_or(|prefix| gate.0 >= prefix.walls && layout.enclosures[gate.0].purpose.is_empty())
+            && (alone || walls.of(gate.0).is_some_and(|c| !c.contains(p)));
         // A link lands on a street of the main network, the lane along the wall included.
         let on_main = |sg: &Seg| root[sg.street] == main && (!afloat(&net[sg.street]) || net[sg.street].role == "wall-lane");
         // Through a standing gate: the nearest end of the piece on one side, the main network on the other.
@@ -1004,7 +1022,7 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, r
                 opened.extend(link.opens);
                 out.push(link);
             }
-            None if unlined => stray.extend(members),
+            None if retained.is_none() && unlined => stray.extend(members),
             None => {}
         }
     }
@@ -1328,7 +1346,7 @@ mod tests {
         })).unwrap();
         layout.streets = streets;
         layout.enclosures = vec![e];
-        reconnect_growth(&mut layout, &[], surface(&height, &water), 0);
+        reconnect_growth(&mut layout, &[], surface(&height, &water), 0, inherited.len(), 1);
         assert_eq!(layout.streets.len(), inherited.len() + 2);
         for (old, present) in inherited.iter().zip(&layout.streets) {
             assert_eq!(old.path, present.path);
@@ -1337,6 +1355,24 @@ mod tests {
         assert!(dist(link.path[0], pt(600.0, 1040.0)) < 0.1);
         assert!((link.path.last().unwrap().y - 1008.0).abs() < 2.0);
         assert_eq!(layout.enclosures[0].gates, gates);
+    }
+
+    #[test]
+    fn growth_leaves_no_street_for_a_lot_beyond_the_reachable_network() {
+        let (water, height) = (vec![0u8; N * N], vec![10.0f32; N * N]);
+        let mut layout: Layout = serde_json::from_value(serde_json::json!({
+            "key": "growth", "culture": "medina", "center": {"x": 1000.0, "y": 1000.0},
+            "streets": [], "quarters": [], "blocks": [], "warnings": []
+        })).unwrap();
+        layout.streets.push(street(&[(900., 800.), (900., 1200.)], 1, 5.));
+        layout.streets.push(street(&[(300., 850.), (300., 940.)], 3, 4.));
+        layout.blocks.push(Block {
+            shape: g::rectangle(302., 860., 345., 930.), kind: "block".into(), quarter: 0,
+            axis: pt(1.,0.), zone: "middle".into(), phase: None,
+        });
+        reconnect_growth(&mut layout, &[], surface(&height, &water), 0, 1, 0);
+        assert_eq!(layout.streets.len(), 1);
+        assert_eq!(layout.streets[0].path[0].x, 900.);
     }
 
     /// A street outside the wall, 30 m from the road to the gate, is joined to it by a path; one out of
