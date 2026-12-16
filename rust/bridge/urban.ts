@@ -448,12 +448,17 @@ export interface UrbanEngine {
  * strict engines remain usable; explicit choices must still reach their validator.
  * UI settings, saved links and returned layouts retain their original config. */
 function nativeLayoutConfig(config: LayoutConfig) {
+  const { growthBase, ...plan } = config;
+  const input = nativePlanConfig(plan);
+  if (!growthBase) return input;
+  const { from, layout } = growthBase;
+  return { ...input, growthBase: { from, layout: nativeLayouts([layout])[0] } };
+}
+
+/** The wire representation may omit automatic defaults, including the wall style. */
+function nativePlanConfig(config: LayoutConfig) {
   // Absent is off; keep the payload of old strict engines unchanged.
   const input: Partial<LayoutConfig> = { ...config };
-  if (input.growthBase) {
-    const { from, layout } = input.growthBase;
-    input.growthBase = { from, layout: nativeLayouts([layout])[0] };
-  }
   if (input.gateVillage === 0 && !input.gateVillages) delete input.gateVillage;
   for (const key of [
     'oldEnclosureCitadel',
@@ -510,9 +515,9 @@ function nativeProgrammeContext(context: ProgrammeContext): ProgrammeContext {
   const { functions: _automatic, ...input } = context;
   return input;
 }
-function nativeLayouts(layouts: Layout[]): Layout[] {
+function nativeLayouts(layouts: Layout[]) {
   return layouts.map(layout => {
-    const config = layout.config ? nativeLayoutConfig({ ...layout.config, growthBase: undefined }) : undefined;
+    const config = layout.config ? nativePlanConfig({ ...layout.config, growthBase: undefined }) : undefined;
     const programme = layout.programme?.context?.functions === null ? { ...layout.programme, context: nativeProgrammeContext(layout.programme.context) } : layout.programme;
     return config !== layout.config || programme !== layout.programme ? { ...layout, ...(config ? { config } : {}), ...(programme ? { programme } : {}) } : layout;
   });
