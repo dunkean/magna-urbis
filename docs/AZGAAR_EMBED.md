@@ -46,6 +46,8 @@ below to carry measured geographic context.
 
 ## Open a town at a growth stage
 
+See [Opening a town at a selected growth stage](FMG_HISTORY_AND_DATED_EDITS.md) for examples, project persistence and the proposed handling of dated edits.
+
 Set `populationFrom` in the query string or at the root of a `fmg-burg-v1` object to grow the original settlement to `population`. To request multiple dates on the same terrain, keep `populationTarget`, the seed, the geography and the remaining options fixed. Only change `population`.
 
 ```text

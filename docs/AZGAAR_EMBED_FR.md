@@ -47,16 +47,6 @@ Les paramètres simples acceptent les champs Watabou existants : `name`, `popula
 `biome`. Les booléens acceptent `0`/`1` et `false`/`true`. Pour transmettre une géographie mesurée,
 utilisez plutôt la charge utile ci-dessous.
 
-## Ouvrir un bourg à une étape de croissance
-
-Dans les paramètres d’URL ou à la racine d’un objet `fmg-burg-v1`, ajouter `populationFrom` pour faire croître un noyau jusqu’à `population`. Pour demander plusieurs étapes sur le même terrain, fixer aussi `populationTarget` et conserver la graine, les autres paramètres et la géographie.
-
-```text
-embed.html?seed=12340007&name=Brackenford&cultureBase=English&coast=0&river=0&populationFrom=200&populationTarget=20000&population=15000
-```
-
-Le studio ouvre la ville à 15 000 habitants. La plage du curseur est de 200 à 20 000 habitants. L’iframe accepte ces mêmes champs avec `preview=1`. Une nouvelle ouverture depuis le lien régénère la ville. Pour conserver des éditions, rouvrir le projet sauvegardé. Voir [le contrat régional et les limites](HISTORIQUE_FMG_ET_EDITIONS_FR.md).
-
 ## Charge utile géographique
 
 Envoyez le JSON `fmg-burg-v1` du script d’export dans le fragment de l’URL. Les coordonnées de
