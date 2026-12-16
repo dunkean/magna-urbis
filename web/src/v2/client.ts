@@ -9,7 +9,7 @@ import { internGenerationProducts } from './terrainIntern';
 import { internLocalEdit } from './localEditIntern';
 import { createViewer, type Viewer } from '../ui/viewer';
 import type { World } from '../gen/types';
-import type { V2Settings, V2Progress, V2TownStage, V2WorkerRequest, V2ResourceRequest, V2WorkerResponse, V2RetainedNamesRequest } from './contracts';
+import type { V2Settings, V2Progress, V2TownStage, V2WorkerRequest, V2ResourceRequest, V2TownPreviewRequest, V2WorkerResponse, V2RetainedNamesRequest } from './contracts';
 import type { ResourcePayload } from '../../../rust/bridge/resources';
 import { generationWorldInput } from './workerWorld';
 import { restoreWorldResult, type TownBatch } from './worldResult';
@@ -47,6 +47,7 @@ const CAPTURE_FRAMES = 30;
 
 export type Action = 'terrain' | 'region' | 'roads' | 'towns' | 'town' | 'settlements' | 'all';
 
+type TownSketch = import('./townPreview').TownSketch;
 type WorldRetry = { retry?: { id: number; send: () => void } };
 
 /** Delay between replacing the engine worker after a heavy result and unpacking it: the terminated worker's heap is released. */
@@ -72,7 +73,11 @@ export class StudioClient {
   private pending: (WorldRetry & { id: number; base?: World; batches?: TownBatch[]; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string }; trace?: LocalEditRunTrace }) | null = null;
   private neuralDownload?: AbortController;
   /** Lazy resource payload requests (worker message `resources`), and the payload of the last terrain. */
-  private resourceRequests = new Map<number, WorldRetry & { resolve: (payload: ResourcePayload | undefined) => void; reject: (error: Error) => void }>();
+  private resourceRequests = new Map<number, WorldRetry & {
+    reject: (error: Error) => void;
+    resolve?: (payload: ResourcePayload | undefined) => void;
+    preview?: (payload: TownSketch) => void;
+  }>();
   private resourceCache?: { key: string; payload: Promise<ResourcePayload | undefined> };
   private world: World | null = null;
   private appearanceSettings?: V2Settings;
@@ -134,9 +139,10 @@ export class StudioClient {
     return internGenerationProducts(this.world, unpackWorldPartitions(unpackWorldLanduse(world)));
   }
   /** Resend only the original request's world. A queued resource read can outlive that world's token. */
-  private postWorld(request: V2WorkerRequest | V2ResourceRequest, world: World | undefined, owner: WorldRetry, trace?: LocalEditRunTrace): void {
-    const resources = 'type' in request;
-    const input = generationWorldInput(resources ? 'region' : request.action, world, this.retained);
+  private postWorld(request: V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest, world: World | undefined, owner: WorldRetry, trace?: LocalEditRunTrace): void {
+    const resources = 'type' in request && request.type === 'resources';
+    const action = 'type' in request ? (resources ? 'region' : 'town') : request.action;
+    const input = generationWorldInput(action, world, this.retained);
     const send = () => {
       const land = packWorldLanduse(resources && world ? townlessWorld(world) : world);
       const packed = packWorldPartitions(land.world);
@@ -177,7 +183,8 @@ export class StudioClient {
       if ('wasm' in m) publishWasmThreads(m.wasm);
       if (lazy) {
         this.resourceRequests.delete(m.id);
-        if (m.type === 'resources') lazy.resolve(m.payload);
+        if (m.type === 'resources') lazy.resolve?.(m.payload);
+        else if (m.type === 'town-preview') lazy.preview?.(m.payload);
         else if (m.type === 'error') lazy.reject(new Error(m.error));
         return;
       }
@@ -338,6 +345,19 @@ export class StudioClient {
     for (const request of this.resourceRequests.values()) request.reject(error);
     this.resourceRequests.clear();
     this.resourceCache = undefined;
+  }
+  previewTown(world: World, settings: V2Settings, key: string): Promise<TownSketch> {
+    const id = ++this.id;
+    return new Promise((preview, reject) => {
+      const owner = { preview, reject, retry: undefined };
+      this.resourceRequests.set(id, owner);
+      try {
+        this.postWorld({ type: 'town-preview', id, settings, key }, world, owner);
+      } catch (error) {
+        this.resourceRequests.delete(id);
+        reject(error);
+      }
+    });
   }
   /** Resource payload of the world's terrain, fetched once per terrain (lazily: only when a resource layer is drawn). */
   resources(world: World): Promise<ResourcePayload | undefined> {

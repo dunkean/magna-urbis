@@ -111,7 +111,7 @@ pub(super) use gate_edits::{edit_gates, edits_gates, without_drawn_curtains, wit
 pub use derive::WallSource;
 pub(super) use extension::{attach, dedupe_shared, drop_twins, inner_gates, lopsided, retained, shared_length, trim_shared};
 pub(super) use gate_budget::{Circuit, GATE_GAP, VILLAGE, decide_with_gates, old_gates, decide_reached, divert, reach_through};
-pub(super) use gates::{carried, plan_records};
+pub(super) use gates::{carried, plan_records, resume};
 pub(super) use geometry::{ribbon_half, terrain};
 pub(super) use heights::{heights_castle, wrap_castle};
 pub(super) use moat_line::add_regional_spans;

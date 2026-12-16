@@ -285,7 +285,13 @@ fn medina_keeps_its_village_gates_inside_the_new_city_wall() {
     let mut walls = city.enclosures.iter().filter(|e| e.purpose.is_empty());
     let retained = walls.next().unwrap();
     assert_eq!(inner.path, retained.path);
-    assert_eq!(inner.gates, retained.gates);
+    assert!(retained.gates.starts_with(&inner.gates));
+    assert!(!retained.gates.is_empty(), "the old town needs a way out");
+    let served = composition::gates(&retained.path, &city.streets);
+    for &gate in &retained.gates {
+        assert!(served.iter().any(|&p| distance(p, gate) < 1.0));
+    }
+    assert!(retained.moat.as_ref().is_some_and(|m| !m.crossings.is_empty()));
     let outer = walls.next().unwrap_or_else(|| panic!("missing city circuit: {:?}", city.warnings));
     let area = g::normalized(Shape { outer: outer.path.clone(), holes: vec![] });
     assert!(inner.path.iter().all(|&p| g::contains(&area, p)));

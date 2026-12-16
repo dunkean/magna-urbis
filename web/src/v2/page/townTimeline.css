@@ -41,6 +41,9 @@
   align-items: center;
   min-width: 0;
 }
+.town-timeline header {
+  flex-wrap: wrap;
+}
 .town-timeline strong {
   font:
     17px Georgia,
@@ -51,7 +54,7 @@
   margin-right: auto;
 }
 .town-timeline output {
-  color: #edc786;
+  color: #a1e5c4;
   white-space: nowrap;
 }
 .town-timeline nav {
@@ -134,4 +137,31 @@
 }
 #town-history-preview:active {
   cursor: grabbing;
+}
+
+.town-timeline .growth-track {
+  flex: 1;
+  position: relative;
+  min-width: 62px;
+  display: flex;
+  padding-block: 5px;
+}
+.town-timeline .growth-track::before {
+  content: '';
+  position: absolute;
+  left: var(--current-x);
+  width: 2px;
+  top: 0;
+  bottom: 0;
+  transform: translateX(-50%);
+  background: #a1e5c4;
+  pointer-events: none;
+}
+.town-timeline nav button[aria-current] {
+  border-color: #a1e5c4;
+  box-shadow: inset 0 -2px #a1e5c4;
+}
+.town-timeline small {
+  color: #edc786;
+  font-size: 12px;
 }

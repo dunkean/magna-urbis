@@ -100,6 +100,98 @@ fn connect(
     }
 }
 
+/// An automatic village gate may have closed for lack of an outside
+/// street. A surviving approach and a new road beyond the moat can now
+/// complete the passage. Never reopen an edited gate or cut an old block.
+fn serve_approaches(l: &mut Layout, inherited: usize, cfg: &LayoutConfig, surface: Surface<'_>, cuts: &mut Vec<Shape>) {
+    use crate::urban::{GateKind, GateOrigin, GateState, fortification};
+    let mut fixed: Vec<_> = l.blocks.iter().map(|b| b.shape.clone()).collect();
+    for wall in &l.enclosures {
+        fixed.extend(wall.towers_detail.iter().map(|t| t.footprint.clone()));
+        fixed.extend(wall.gatehouses.iter().flat_map(|h| h.masses.iter().cloned()));
+    }
+    let built = Obstacles::new(fixed);
+    for i in 0..l.enclosures.len() {
+        let wall = &l.enclosures[i];
+        if !wall.purpose.is_empty() || cfg.overrides.walls.contains_key(&wall.edit_key) {
+            continue;
+        }
+        let ring = g::normalized(Shape {
+            outer: wall.path.clone(),
+            holes: vec![],
+        });
+        for k in 0..wall.gate_records.len() {
+            let wall = &l.enclosures[i];
+            let record = &wall.gate_records[k];
+            let q = record.at;
+            if record.origin != GateOrigin::Budget
+                || record.state != GateState::Closed
+                || record.kind != GateKind::Land
+                || !record.history.last().is_some_and(|h| h.stage == "settle")
+                || wall.gates.iter().any(|&p| distance(p, q) < fortification::GATE_GAP)
+            {
+                continue;
+            }
+            let Some(a) = l.streets[..inherited]
+                .iter()
+                .filter(|s| s.role == "gate-street")
+                .flat_map(|s| [s.path[0], *s.path.last().unwrap()])
+                .filter(|&p| distance(p, q) < 12.0 && g::contains(&ring, p))
+                .min_by(|&a, &b| distance(a, q).total_cmp(&distance(b, q)))
+            else {
+                continue;
+            };
+            let mut candidates: Vec<_> = l
+                .streets
+                .iter()
+                .enumerate()
+                .skip(inherited)
+                .filter(|(_, s)| !matches!(s.role.as_str(), "bridge" | "wall-lane" | "quay"))
+                .filter_map(|(j, s)| {
+                    let (d, _, b) = s
+                        .path
+                        .windows(2)
+                        .map(|w| g::distance(q, w[0], w[1]))
+                        .min_by(|a, b| a.0.total_cmp(&b.0))?;
+                    let alignment = ((q.x - a.x) * (b.x - q.x) + (q.y - a.y) * (b.y - q.y)) / (d * distance(a, q));
+                    (d > 1.0 && d < 60.0 && alignment > 0.45 && !g::contains(&ring, b)).then_some((
+                        d + 12.0 * (1.0 - alignment),
+                        j,
+                        b,
+                    ))
+                })
+                .collect();
+            candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+            for (_, j, b) in candidates {
+                let link = Street {
+                    path: vec![a, q, b],
+                    widths: vec![4.0; 3],
+                    rank: 2,
+                    role: "gate-street".into(),
+                };
+                if !routing::path_clear(surface, &link.path, cfg.max_street_grade)
+                    || l.enclosures.iter().enumerate().any(|(other, e)| {
+                        composition::gates(&e.path, std::slice::from_ref(&link))
+                            .iter()
+                            .any(|&p| other != i || distance(p, q) > 0.1)
+                    })
+                {
+                    continue;
+                }
+                let land = street_land(&link);
+                if land.iter().any(|s| built.overlaps(s)) {
+                    continue;
+                }
+                cuts.extend(land);
+                streets::junction(&mut l.streets[j], b);
+                l.streets.push(link);
+                fortification::resume(&mut l.enclosures[i], k, &l.streets);
+                break;
+            }
+        }
+    }
+}
+
 pub(super) fn extend(
     seed: &str,
     l: &mut Layout,
@@ -160,7 +252,21 @@ pub(super) fn extend(
                 .collect();
         }
         for mut part in parts {
-            if part.path.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>() < 2.0 {
+            let length = part.path.windows(2).map(|w| distance(w[0], w[1])).sum::<f64>();
+            // Clipping at the curtain and again at the moat can strand
+            // a sliver of the destination road between the two works.
+            if length < 2.0
+                || (enclosed
+                    && length < 20.0
+                    && distance(part.path[0], original[0]) > 0.01
+                    && distance(*part.path.last().unwrap(), original[1]) > 0.01
+                    && l.enclosures.iter().any(|e| {
+                        e.moat.is_some()
+                            && e.path
+                                .windows(2)
+                                .any(|w| g::distance(part.path[0], w[0], w[1]).0 < 25.0)
+                    }))
+            {
                 continue;
             }
             if part.widths.len() != part.path.len() {
@@ -182,6 +288,9 @@ pub(super) fn extend(
     }
     let inherited_streets = l.streets.len();
     l.streets.extend(fresh);
+    if enclosed {
+        serve_approaches(l, inherited_streets, cfg, surface, &mut cuts);
+    }
     // A village wall becomes an inner circuit. Only adopt a later town
     // wall that encloses every inherited circuit and still has real gates
     // after the new streets have been clipped and joined.
@@ -193,16 +302,26 @@ pub(super) fn extend(
                 continue;
             }
             outer_proposed = true;
-            let ring = g::normalized(Shape { outer: e.path.clone(), holes: vec![] });
+            let ring = g::normalized(Shape {
+                outer: e.path.clone(),
+                holes: vec![],
+            });
             if l.enclosures.iter().filter(|old| old.purpose.is_empty()).any(|old| {
-                let inside = g::normalized(Shape { outer: old.path.clone(), holes: vec![] });
+                let inside = g::normalized(Shape {
+                    outer: old.path.clone(),
+                    holes: vec![],
+                });
                 g::area(&ring) <= g::area(&inside)
                     || g::difference(&inside, &ring).iter().map(g::area).sum::<f64>() > 0.05
             }) {
                 continue;
             }
         }
-        let roads_to_check = if enclosed { &l.streets[..] } else { &l.streets[..inherited_streets] };
+        let roads_to_check = if enclosed {
+            &l.streets[..]
+        } else {
+            &l.streets[..inherited_streets]
+        };
         let crossings = composition::gates(&e.path, roads_to_check);
         if !e.reserve.iter().any(|s| held.overlaps(s))
             && (!enclosed || !crossings.is_empty())
@@ -212,7 +331,8 @@ pub(super) fn extend(
         }
     }
     if outer_proposed && l.enclosures.len() == inherited {
-        l.warnings.push("The outer wall could not preserve the earlier town and its access roads.".into());
+        l.warnings
+            .push("The outer wall could not preserve the earlier town and its access roads.".into());
     }
     let connections = Obstacles::new(cuts);
     let phase_offset = l.phases.len();

@@ -177,6 +177,7 @@ try {
         assert.equal(shown.population, n);
         assert.equal(shown.layout.programme.population, n);
         assert.equal((await active.textContent()).replace(/\D/g, ''), String(n));
+        assert.equal(await dock.locator('nav [aria-current="step"]').getAttribute('data-population'), String(n));
         return shown;
       };
       const walled = await change(3200);

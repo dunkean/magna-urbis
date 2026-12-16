@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { generateTerrain, planRegion, rerouteRegion, generateTowns, generateTown, generateTownStage, updateRoadTowns, updateLocalTown, clearTerrainPreviews, namesRenamedAfterActions } from './engine';
-import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2RetainedNamesRequest, ProgressCallback } from './contracts';
+import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2TownPreviewRequest, V2RetainedNamesRequest, ProgressCallback } from './contracts';
 import { ExpiredWorkerWorld, WorkerWorld } from './workerWorld';
 import { packResultTerrain, sendTownBatches } from './worldResult';
 import { renameLocalTown, renameMap } from './mapNaming';
@@ -18,23 +18,39 @@ const scope = self as unknown as DedicatedWorkerGlobalScope;
 // Serialize actions; the procedural cores retain per-thread scratch buffers.
 let queue = Promise.resolve();
 const retained = new WorkerWorld();
-const resolveInput = (request: V2WorkerRequest | V2ResourceRequest) => retained.resolve(request.retainedWorldId, unpackWorldPartitions(unpackWorldLanduse(request.world)));
+const resolveInput = (request: V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest) => retained.resolve(request.retainedWorldId, unpackWorldPartitions(unpackWorldLanduse(request.world)));
 const failure = (error: unknown) => ({ error: error instanceof Error ? error.message : String(error), ...(error instanceof ExpiredWorkerWorld ? { expiredWorldId: error.id } : {}) });
 // Results are named after generation, so the town stage can skip its own names pass.
 namesRenamedAfterActions();
 const traceTime = (): number => performance.timeOrigin + performance.now();
-scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2RetainedNamesRequest | { type: 'release' | 'release-urban-lanes' }>) => {
+scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceRequest | V2TownPreviewRequest | V2RetainedNamesRequest | { type: 'release' | 'release-urban-lanes' }>) => {
   if ('type' in request && request.type === 'retained-names') {
     queue = queue.then(() => retained.updateNames(request.id, request.names));
     return;
   }
-  if ('type' in request && request.type === 'resources') {
+  if ('type' in request && (request.type === 'resources' || request.type === 'town-preview')) {
     const { id, settings } = request;
     queue = queue.then(async () => {
       try {
         const world = resolveInput(request);
         if (!world) throw new Error('No map to process.');
         const selected = await runtimeForRun(settings);
+        if (request.type === 'town-preview') {
+          // A cold import at an intermediate date has no final plan. Draw
+          // only its quarters without installing a new worker world.
+          const { key } = request;
+          const { generateRustTown } = await import('./rustUrban');
+          const { destinationSketch } = await import('./townPreview');
+          const target = settings.urban?.local?.[key]?.growth?.target;
+          if (!target) throw new Error('Missing settlement history.');
+          const result = await retryNativeStage(selected.settings, effective => generateRustTown(world, effective, key, undefined, 'layout'), () => {});
+          const layout = result.snapshot.layouts.find(l => l.key === key);
+          if (!layout) throw new Error('Missing destination layout.');
+          const payload = destinationSketch(layout, target);
+          if (!payload) throw new Error('Destination exceeds preview size limit.');
+          scope.postMessage({ id, type: 'town-preview', payload } satisfies V2WorkerResponse);
+          return;
+        }
         const payload = await retryNativeStage(
           selected.settings,
           effective => import('./region').then(module => module.regionResources(world, effective)),

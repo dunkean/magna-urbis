@@ -198,6 +198,10 @@ export interface V2ResourceRequest {
   world?: World;
   retainedWorldId?: number;
 }
+export interface V2TownPreviewRequest extends Omit<V2ResourceRequest, 'type'> {
+  type: 'town-preview';
+  key: string;
+}
 /** A rename on the page: the worker's retained snapshot takes the new names and keeps its geometry addressable. */
 export interface V2RetainedNamesRequest {
   type: 'retained-names';
@@ -205,6 +209,7 @@ export interface V2RetainedNamesRequest {
   names: World['names'];
 }
 export type V2WorkerResponse =
+  | { id: number; type: 'town-preview'; payload: import('./townPreview').TownSketch }
   | { id: number; type: 'progress'; progress: V2Progress }
   | { id: number; type: 'resources'; payload?: import('../../../rust/bridge/resources').ResourcePayload }
   /** `heavy`: the town packs moved with the result exceed HEAVY_RESULT_BYTES (urbanPack.ts); the page replaces this worker

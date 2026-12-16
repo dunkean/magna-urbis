@@ -154,6 +154,12 @@ export function createTownInspector(state: PageState, actions: PageActions) {
       growth: state.settings.urban?.local?.[key]?.growth,
       available: (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') !== 'typescript',
     });
+    const currentPopulation = document.createElement('div');
+    currentPopulation.id = 'town-current-population';
+    currentPopulation.textContent = translate('Current population') + ' · ' + s.population.toLocaleString(populationFormat().locale);
+    history.panel.prepend(currentPopulation);
+    currentPopulation.hidden = !history.enabled.checked;
+    history.enabled.addEventListener('change', () => { currentPopulation.hidden = !history.enabled.checked; });
     for (const name of ['culture', 'population', 'sprawl', 'walls', 'wallStyle']) {
       const input = $<HTMLInputElement | HTMLSelectElement>(`#local-${name}`);
       if (name !== 'population') input.value = String(current[name] ?? '');

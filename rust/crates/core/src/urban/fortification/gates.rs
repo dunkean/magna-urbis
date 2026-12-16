@@ -80,6 +80,17 @@ fn change(r: &mut GateRecord, change: &str, at: Point, stage: &str, reason: &str
     r.history.push(GateChange { change: change.into(), at, stage: stage.into(), reason: reason.into() });
 }
 
+/// Connect an originally planned land gate when development finally
+/// reaches its outside. Keep its stable id and the reason it once closed.
+pub(in crate::urban) fn resume(e: &mut Enclosure, index: usize, streets: &[crate::urban::Street]) {
+    let record = &mut e.gate_records[index];
+    let at = record.at;
+    record.state = GateState::Open;
+    change(record, "open", at, "growth", "the new district now serves both sides of the gate");
+    e.gates.push(at);
+    super::derive::cross_precinct(e, streets);
+}
+
 /// `stage` opened a gate of `e` at `at` (pushed on `e.gates` by the caller), for `reason`.
 pub(in super::super) fn opened(e: &mut Enclosure, at: Point, origin: GateOrigin, stage: &str, reason: &str) {
     let mut r = record(e, &[], at, GateKind::Land, origin, reason);

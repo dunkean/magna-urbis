@@ -115,7 +115,7 @@ export function createTownPreview(key: string) {
     zoom = 1,
     dx = 0,
     dy = 0;
-  function load(world: World, active: number, target: number) {
+  function load(world: World, active: number, target: number, destination?: TownSketch) {
     const snapshot = nativeCityRecords(world)?.[key];
     const source = snapshot?.growthSource;
     const layout = snapshot?.layouts.find(l => l.key === key);
@@ -123,6 +123,7 @@ export function createTownPreview(key: string) {
     const drawings = new Map<number, Drawing>();
     for (const step of source.steps ?? []) if (step.layout) drawings.set(step.population, { ...step.layout, population: step.population });
     drawings.set(source.from, { ...source.layout, population: source.from });
+    if (destination?.population === target) drawings.set(target, destination);
     if (source.destination?.population === target) drawings.set(target, source.destination);
     drawings.set(active, { ...layout, population: active, buildings: townUrban(world, key)?.buildings });
     plans = [...drawings.values()].sort((a, b) => a.population - b.population);
