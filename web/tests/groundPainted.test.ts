@@ -25,6 +25,7 @@ import { ochreHerb } from '../src/render/ground/modules/climate';
 import { PAINTED_WOODS, paintedWoodsCell, paintedWoodsCells, paintedWoodsGap, paintedWoodsKeep, paintedWoodsRoot } from '../src/render/ground/modules/painted/paintedPlacement';
 import type { AnyGroundBakeContext } from '../src/render/ground/module';
 import { paintedCommon, paintedContext, type PaintedMapRecipe } from '../src/render/ground/modules/painted/painted';
+import { ground as paintedMap } from '../src/render/style/styles/painted-map';
 
 // Vite's browser asset plugin inlines these PNGs. Vitest's server transform substitutes path strings.
 const { inlinePng } = vi.hoisted(() => ({
@@ -42,6 +43,44 @@ vi.mock('../src/render/assets/vegetation/painted-inked-crowns.png?inline', () =>
 vi.mock('../src/render/assets/vegetation/painted-inked-billboards.png?inline', () => inlinePng('painted-inked-billboards.png'));
 
 describe('painted map on the GPU', () => {
+  it('uses the filtered local stand for the coarse Satellite canopy even with occupation data', () => {
+    const stand = assembleFamily(PHYSICAL_FAMILY).find(pass => pass.pass === 'land-stand')!.source;
+    expect(stand).toContain('float macroCover = mean.cover * show * available');
+  });
+
+  it('binds warm desert washes to the detailed ground and overview, including recipes without an explicit zone', () => {
+    const paint = paintedMap.paintedMap;
+    const uniforms = (zone?: 'desert' | 'temperate') => {
+      const recipe: PaintedMapRecipe = {
+        schemaVersion: 1,
+        kind: 'paintedMap',
+        paintedMap: {
+          seed: 7,
+          climate: { temperature: 24, rainfall: 80, date: 0.5 },
+          ...(zone && { terrain: { kind: 'surface', zone } }),
+          water: { visible: true, lakes: true, waves: 1, coldOffset: 0, thaw: 0, lakeDrawdown: 0, riverMouths: false, proceduralLakeShore: true, fresh: [0, 0, 0, 0], reach: [0.12, 0.38, 0.3], bed: [0.63, 0.46, 0.28] },
+          forest: true,
+          paint,
+        },
+      };
+      return paintedCommon.uniforms(paintedContext({ recipe } as never));
+    };
+    const dry = uniforms('desert'),
+      inferred = uniforms(),
+      temperate = uniforms('temperate');
+    for (const name of ['uPaintGrass', 'uPaintMoss', 'uPaintDryGrass'] as const) {
+      const [red, green, blue] = dry[name] as readonly number[];
+      expect(red).toBeGreaterThan(green);
+      expect(green).toBeGreaterThan(blue);
+      expect(inferred[name]).toEqual(dry[name]);
+    }
+    expect(temperate.uPaintGrass).toEqual(paint.grass);
+    expect(dry.uPaintCrops).toEqual(temperate.uPaintCrops);
+    const passes = assembleFamily(PAINTED_MAP_FAMILY);
+    expect(passes.find(pass => pass.pass === 'painted-ground')!.source).toContain('uPaintGrass');
+    expect(passes.find(pass => pass.pass === 'painted-compose')!.source).toContain('uPaintGrass * PAINT_MAP_VALUE');
+  });
+
   it('takes furrow direction from one plot in both physical and painted looks', () => {
     const physical = assembleFamily(PHYSICAL_FAMILY).find(pass => pass.pass === 'land-holding')!.source;
     const painted = assembleFamily(PAINTED_MAP_FAMILY).find(pass => pass.pass === 'painted-ground')!.source;

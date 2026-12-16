@@ -134,8 +134,12 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye, vec4 tileGrad) {
   float height = materialHeight(relief), shadow = 0.;
   // Metres per texel of the level read.
   float footprint = sampled / (px * uvPerMetre);
-  float stepMetres = 1.4 * footprint;
-  vec2 stride = sun.xy * (1.4 * sampled / side);
+  // The gutter is measured in level-0 texels. Leave half a texel of the coarsest level sampled
+  // for bilinear taps, and fit the whole ray inside that gutter even at distant mip levels.
+  float shadowMargin = ${MATERIAL_TILE_GUTTER}. - .5 * exp2(ceil(lod));
+  float stepTexels = min(1.4 * sampled, shadowMargin / max(float(uMaterialSteps), 1.));
+  float stepMetres = stepTexels / (px * uvPerMetre);
+  vec2 stride = sun.xy * (stepTexels / side);
   for (int i = 1; i <= uMaterialSteps; ++i) {
     float t = float(i);
     vec4 tap = materialTap(p, layers, 1, t * stride, lod);

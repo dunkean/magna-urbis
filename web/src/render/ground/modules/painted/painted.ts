@@ -5,7 +5,7 @@
  */
 import type { MaterialRecipe } from '../../../style/spec';
 import type { GroundBakeContext, GroundModule, GroundTextureData, MaterialRecipeJson } from '../../module';
-import { ochreHerb, season } from '../climate';
+import { groundBiomeTints, ochreHerb, season } from '../climate';
 import { vegetationFloraTexture, vegetationMix, vegetationZone } from '../vegetationMix';
 import { loadPaintedAtlas } from './paintedAtlas';
 import commonGlsl from './paintedCommon.glsl?raw';
@@ -54,13 +54,18 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
     const { paint, water, seed, climate } = recipe.painted;
     const year = season(context);
     const zone = vegetationZone(recipe.terrain?.kind === 'surface' ? recipe.terrain.zone : undefined, climate.temperature, climate.rainfall);
+    // Both the detailed tiles and the overview use the climate's exposed soil and dry herbs.
+    const { grass, earth, grassCover } = groundBiomeTints(zone);
+    const exposed = 1 - grassCover;
+    const wash = (original: readonly number[], tint: readonly number[], share = exposed, value = 1): number[] =>
+      original.map((channel, i) => channel + (tint[i] * value - channel) * share);
     const mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4);
     return {
-      uPaintGrass: paint.grass,
-      uPaintMoss: paint.moss,
-      uPaintDryGrass: paint.dryGrass,
+      uPaintGrass: wash(paint.grass, grass),
+      uPaintMoss: wash(paint.moss, grass, exposed, 0.88),
+      uPaintDryGrass: wash(paint.dryGrass, earth),
       uPaintStone: paint.stone,
-      uPaintTown: paint.town,
+      uPaintTown: wash(paint.town, earth, 0.55 * exposed),
       uPaintSand: paint.sand,
       uPaintSeaDeep: paint.seaDeep,
       uPaintSeaMiddle: paint.seaMiddle,
