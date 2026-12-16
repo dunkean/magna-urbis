@@ -88,6 +88,7 @@ fn connect(
     original: [crate::urban::Point; 2],
     s: &mut Street,
     old: &mut [Street],
+    travel: &crate::urban::street_graph::growth::Travel,
     built: &Obstacles,
     surface: Surface<'_>,
     cfg: &LayoutConfig,
@@ -108,11 +109,14 @@ fn connect(
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 && d < 42.0
             {
-                options.push((d, index, b));
+                // A slightly longer connection to a through route is worth
+                // more than the shortest jump to an isolated cul-de-sac.
+                let access = travel.at(index, b).map_or(24., |cost| (cost * 0.08).min(12.));
+                options.push((d + access, d, index, b));
             }
         }
         options.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for (d, index, b) in options {
+        for (_, d, index, b) in options {
             if d > 0.01
                 && (!routing::path_clear(surface, &[a, b], cfg.max_street_grade)
                     || g::ribbon(&[a, b], &[width, width]).iter().any(|r| built.overlaps(r)))
@@ -242,13 +246,23 @@ pub(super) fn extend(
     draw.overrides.walls.clear();
     draw.quarter_edits = None;
     draw.block_edits = None;
-    draw.growth_routes = std::sync::Arc::new(travel.spines(l));
+    let enclosed = l.enclosures.iter().any(|e| e.purpose.is_empty());
+    // Always use the same geographic anchor as a direct generation.
+    // Inherited approaches may change land costs around this anchor.
+    // Resampling its already snapped centre would translate the whole
+    // street plan. The retained town and its connections stay in place.
+    if enclosed
+        || !roads.is_empty()
+        || !site.neighbours.is_empty()
+        || l.structure.as_ref().is_some_and(|s| matches!(s.family.as_str(), "linear" | "elongated"))
+    {
+        draw.growth_routes = std::sync::Arc::new(travel.spines(l));
+    }
     if !site.neighbours.is_empty() {
         draw.fixed_sites.insert(site.key.clone());
     }
     let mut core: Vec<_> = l.quarters.iter().map(|q| q.shape.clone()).collect();
     let mut protected: Vec<_> = l.blocks.iter().map(|b| b.shape.clone()).collect();
-    let enclosed = l.enclosures.iter().any(|e| e.purpose.is_empty());
     for e in &l.enclosures {
         protected.extend(e.reserve.iter().cloned());
         core.extend(e.reserve.iter().cloned());
@@ -320,7 +334,7 @@ pub(super) fn extend(
             }
             let start = part.path[0];
             let end = *part.path.last().unwrap();
-            connect(original, &mut part, &mut l.streets, &built, surface, cfg);
+            connect(original, &mut part, &mut l.streets, travel, &built, surface, cfg);
             for (a, b, width) in [
                 (start, part.path[0], part.widths[0]),
                 (end, *part.path.last().unwrap(), *part.widths.last().unwrap()),

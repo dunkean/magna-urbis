@@ -213,6 +213,7 @@ pub(super) fn grow(
     // handed to a probe, returned to the user or used as a cache key.
     let mut original = input.clone();
     let GrowthBase { from, mut layout } = *original.growth_base.take().unwrap();
+    let requested = site;
     let mut site = site.clone();
     site.center = layout.center;
     let culture = if original.culture == "site" {
@@ -282,7 +283,7 @@ pub(super) fn grow(
     // A city-scale extension needs the whole cultural plan (epochs,
     // trunk roads, tissue and walls). Never run both drawing strategies.
     if city_scale {
-        city::extend(seed, &mut layout, &travel, &site, &cfg, surface, roads, from)?;
+        city::extend(seed, &mut layout, &travel, requested, &cfg, surface, roads, from)?;
     } else if site.population > from {
         let (zone, recipe_name) = if existing_walls {
             ("faubourg", "faubourg")
