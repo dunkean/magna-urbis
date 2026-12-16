@@ -108,7 +108,9 @@ export function previewArrival(from: TownSketch, to: TownSketch) {
     }
   }
   const heap = new MinHeap<number>();
-  const distance = new Float32Array(size * size).fill(Infinity);
+  // Compare costs at the same precision as heap keys. Rounding the stored
+  // distance up allows equal routes to enqueue the same cell repeatedly.
+  const distance = new Float64Array(size * size).fill(Infinity);
   for (const { shape } of from.blocks) {
     for (const p of shape.outer) {
       const i = index(p);
