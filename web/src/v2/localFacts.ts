@@ -93,7 +93,7 @@ export function localFacts(input: LocalFactsInput) {
   const area = (polygon: { outer: { x: number; y: number }[]; holes?: { x: number; y: number }[][] }) => areaWithHoles(polygon.outer, polygon.holes);
   return {
     identifier: selection ? (quarter?.nativeId ?? (selection.kind === 'parcel' ? urban?.parcels[selection.index]?.nativeId : layout?.blocks[selection.index] ? blockEditKey(layout, selection.index) : undefined) ?? String(selection.index)) : settlement.key,
-    culture: quarter?.culture ?? (quarter && layout?.phases?.[quarter.phase]?.culture) ?? layout?.culture ?? urban?.culture ?? settlement.culture,
+    culture: quarter?.culture ?? (quarter && layout?.phases?.[quarter.phase]?.culture) ?? (!selection ? urban?.culture : undefined) ?? layout?.culture ?? urban?.culture ?? settlement.culture,
     zone: quarter?.zone ?? (selection?.kind === 'block' ? layout?.blocks[selection.index]?.zone : selection?.kind === 'parcel' ? urban?.parcels[selection.index]?.zone : undefined),
     phase: quarter ? quarter.phase + 1 : undefined,
     area: shape ? area(shape) : urban ? (urban.footprintH?.length ? urban.footprintH : urban.footprint.map(outer => ({ outer }))).reduce((sum, polygon) => sum + area(polygon), 0) : undefined,

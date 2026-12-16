@@ -1,3 +1,4 @@
+import { historyAt } from './townTimeline';
 import { Rng } from '../gen/core/rng';
 import { generateNames, settlementNames, setSettlementName } from '../gen/names';
 import { cleanSettlementName } from '../gen/options';
@@ -139,10 +140,12 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
   const settlements = source.settlements?.map(place => {
     if (local && place.key !== local.key) return place;
     const policy = namingPolicy(settings.naming, place.key);
+    const history = settings.urban?.local?.[place.key]?.growth;
+    const activeCulture = history?.events?.length ? historyAt(history).culture : undefined;
     const spec = source.options.workflow === 'list' && specs && typeof specs === 'object' && 'list' in specs ? specs.list.find((s, index) => (index === 0 ? 'main' : (s.key ?? String(index))) === place.key)?.options : undefined;
     return {
       ...place,
-      culture: settings.local[place.key]?.culture ?? (place.main ? settings.options.culture : place.culture),
+      culture: activeCulture ?? settings.local[place.key]?.culture ?? (place.main ? settings.options.culture : place.culture),
       urban: namedUrban(place.urban),
       options: {
         ...place.options,
@@ -206,7 +209,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
             options: {
               ...namingView.options,
               ...settings.local.main,
-              culture: settings.local.main?.culture ?? main?.culture ?? settings.options.culture,
+              culture: main?.culture ?? settings.local.main?.culture ?? settings.options.culture,
               language: mainPolicy.profile ?? main?.options?.language ?? world.options.language,
               nameSource: mainPolicy.source ?? main?.options?.nameSource ?? world.options.nameSource,
             },
