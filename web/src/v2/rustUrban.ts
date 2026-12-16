@@ -702,14 +702,7 @@ export async function generateRustTown(
         const originSite = { ...site, population: growth.from, radius: extentRadius(growth.from) };
         const originSettings = resolveRustUrbanControls(settings, key, { ...options, population: growth.from });
         const originConfig = geometryConfigs(originSettings.layout, originSettings.parcels);
-        const layoutConfig = {
-          ...originConfig.layout,
-          siteArchetypes: config.layout.siteArchetypes,
-          fixedSites: [key],
-          growthBase: undefined,
-          retainedQuarterPlan: undefined,
-          overrides: undefined,
-        };
+        const layoutConfig = { ...originConfig.layout, siteArchetypes: config.layout.siteArchetypes, fixedSites: [key], growthBase: undefined, retainedQuarterPlan: undefined, overrides: undefined };
         report('urban-layout', 'Rust · planning the original settlement…', 0);
         const layouts = required<Layout[]>(await request('quarters', { ...inputs, sites: [neighbours.length ? { ...originSite, neighbours } : originSite], layoutConfig }), 'layouts');
         completedOrigin = layouts.find(layout => layout.key === key);
@@ -723,11 +716,10 @@ export async function generateRustTown(
     }
   }
   const compositionOf = (plan: LayoutConfig, build: string): string =>
-    townCompositionFingerprint(
-      [...prefix, build, seed, place.center, radius, options.population, options.culture, plan],
-      roads,
-      [...(neighbours.length ? [neighbourFingerprint(neighbours)] : []), ...(growthSource ? [{ growth: growthSource.from, source: growthSource.digest }] : [])],
-    );
+    townCompositionFingerprint([...prefix, build, seed, place.center, radius, options.population, options.culture, plan], roads, [
+      ...(neighbours.length ? [neighbourFingerprint(neighbours)] : []),
+      ...(growthSource ? [{ growth: growthSource.from, source: growthSource.digest }] : []),
+    ]);
   const parcelSeed = urbanSeed(settings, key, 'parcels'),
     programmeSeed = urbanSeed(settings, key, 'programme'),
     buildingSeed = urbanSeed(settings, key, 'buildings'),
@@ -759,9 +751,8 @@ export async function generateRustTown(
   }
   const layoutKey = streetSeed === seed ? compositionKey : fingerprint([compositionKey, streetSeed]);
   const editMerge = await import('./urbanEditMerge');
-  const localQuarter = typeof through === 'object' && !retainedLayouts && !importedLayout && previous && previousEditState?.rest === editRest && previous.layoutKey !== layoutKey
-    ? editMerge.retainedQuarterPlan(previous, previousEditState, resolved.layout.overrides?.quarters)
-    : undefined;
+  const localQuarter =
+    typeof through === 'object' && !retainedLayouts && !importedLayout && previous && previousEditState?.rest === editRest && previous.layoutKey !== layoutKey ? editMerge.retainedQuarterPlan(previous, previousEditState, resolved.layout.overrides?.quarters) : undefined;
   const previousComposition = previous?.compositionKey === compositionKey ? previous.compositionLayouts : !previous?.compositionKey && previous?.layoutKey === compositionKey ? previous.layouts : undefined;
   let snapshot: RustTownSnapshot =
     !retainedLayouts && previous?.layoutKey === layoutKey
@@ -793,16 +784,16 @@ export async function generateRustTown(
         snapshot.compositionLayouts = [{ ...importedLayout, culture: options.culture, programme: osmHousingProgramme(key, options.population) }];
       } else if (!snapshot.compositionLayouts) {
         report('urban-layout', `Rust · urban composition… (${place.name ?? key})`, 0);
-        if (growthSource && (
-          snapshot.streetEdits?.length ||
-          Object.keys(config.layout.overrides?.quarters ?? {}).length ||
-          Object.keys(config.parcels.overrides?.blocks ?? {}).length ||
-          Object.keys(config.parcels.overrides?.parcels ?? {}).length ||
-          Object.keys(settings.urban?.buildings ?? {}).some(id => id.startsWith(key + '/'))
-        )) throw new Error(GROWTH_INDEXED_EDITS_ERROR);
-        const layoutConfig = growthSource
-          ? { ...config.layout, fixedSites: [key], growthBase: { from: growthSource.from, layout: growthSource.layout } }
-          : config.layout;
+        if (
+          growthSource &&
+          (snapshot.streetEdits?.length ||
+            Object.keys(config.layout.overrides?.quarters ?? {}).length ||
+            Object.keys(config.parcels.overrides?.blocks ?? {}).length ||
+            Object.keys(config.parcels.overrides?.parcels ?? {}).length ||
+            Object.keys(settings.urban?.buildings ?? {}).some(id => id.startsWith(key + '/')))
+        )
+          throw new Error(GROWTH_INDEXED_EDITS_ERROR);
+        const layoutConfig = growthSource ? { ...config.layout, fixedSites: [key], growthBase: { from: growthSource.from, layout: growthSource.layout } } : config.layout;
         const sites = growthSource ? inputs.sites.map(item => ({ ...item, center: growthSource.layout.center })) : inputs.sites;
         snapshot.compositionLayouts = required<Layout[]>(await request('quarters', { ...inputs, sites, layoutConfig }), 'layouts');
         if (growthSource && snapshot.compositionLayouts.find(layout => layout.key === key)?.structure?.growth?.from !== growthSource.from) {

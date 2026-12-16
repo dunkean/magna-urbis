@@ -69,7 +69,8 @@ interface SettlementChoice {
 async function askSettlement(culture: string, localConnection: boolean, historyAvailable: boolean): Promise<SettlementChoice | undefined> {
   const fields = document.createElement('div');
   fields.className = 'dialog-fields';
-  const nameLabel = document.createElement('label'), name = document.createElement('input');
+  const nameLabel = document.createElement('label'),
+    name = document.createElement('input');
   nameLabel.className = 'label';
   nameLabel.htmlFor = name.id = 'add-settlement-name';
   name.type = 'text';
@@ -97,16 +98,16 @@ async function askSettlement(culture: string, localConnection: boolean, historyA
   const category = document.createElement('output');
   category.className = 'hint';
   category.htmlFor.add(population.id);
-  const connectLabel = document.createElement('label'), connect = document.createElement('input'), connectCaption = document.createElement('span');
+  const connectLabel = document.createElement('label'),
+    connect = document.createElement('input'),
+    connectCaption = document.createElement('span');
   connectLabel.className = 'checkline';
   connect.type = 'checkbox';
   connect.checked = localConnection;
   setText(connectCaption, 'Connect to the nearest road');
   connectLabel.append(connect, connectCaption);
   fields.append(nameLabel, name, populationLabel, population, category, cultureLabel, cultures);
-  const history = mountTownHistoryFields(populationLabel, population, {
-    id: 'add-settlement', label: 'Inhabitants', origin: ADDED_SETTLEMENT_POPULATION.initial, available: historyAvailable,
-  });
+  const history = mountTownHistoryFields(populationLabel, population, { id: 'add-settlement', label: 'Inhabitants', origin: ADDED_SETTLEMENT_POPULATION.initial, available: historyAvailable });
   if (localConnection) fields.append(connectLabel);
   const updateCategory = () => setText(category, Number.isFinite(population.valueAsNumber) ? classOfPop(population.valueAsNumber) : '');
   updateCategory();

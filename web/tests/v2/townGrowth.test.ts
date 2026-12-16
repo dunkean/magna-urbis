@@ -4,20 +4,7 @@ import { buildingSignature } from '../../src/v2/edits';
 import { cityStageValidityKeys } from '../../src/v2/stageValidity';
 import { defaultSettings } from '../../src/v2/settings';
 import { parseProject, serializeProject } from '../../src/v2/project';
-import {
-  clearTownGrowth,
-  computedTownActivities,
-  GROWTH_HOUSE_EDITS_ERROR,
-  GROWTH_POPULATION_ERROR,
-  parseActivities,
-  setTownGrowth,
-  shownTownProtections,
-  townFacts,
-  townGrowthEditIssue,
-  townMetadata,
-  validTownGrowth,
-  writeTownMetadata,
-} from '../../src/v2/townGrowth';
+import { clearTownGrowth, computedTownActivities, GROWTH_HOUSE_EDITS_ERROR, GROWTH_POPULATION_ERROR, parseActivities, setTownGrowth, shownTownProtections, townFacts, townGrowthEditIssue, townMetadata, validTownGrowth, writeTownMetadata } from '../../src/v2/townGrowth';
 
 const square = (x: number, y: number, s = 10) => [
   { x, y },
@@ -37,7 +24,10 @@ function world(population = 1000, buildings = [square(0, 0), square(20, 0)]): Wo
     squares: [],
     population,
     quarters: [{}, {}],
-    sites: [{ id: 's1', kind: 'watermill', role: 'activity', lot: [], anchor: { x: 0, y: 0 } }, { id: 's2', kind: 'market_square', role: 'market', lot: [], anchor: { x: 0, y: 0 } }],
+    sites: [
+      { id: 's1', kind: 'watermill', role: 'activity', lot: [], anchor: { x: 0, y: 0 } },
+      { id: 's2', kind: 'market_square', role: 'market', lot: [], anchor: { x: 0, y: 0 } },
+    ],
   };
   return { settlements: [{ key: 'town-1', population, culture: 'roman', archetype: 'river', center: { x: 0, y: 0 }, urban }] } as unknown as World;
 }
@@ -76,7 +66,13 @@ describe('settlement history', () => {
 
   it('requires two whole populations in increasing order and in range', () => {
     expect(validTownGrowth({ from: 1, target: 5_000_000 })).toBe(true);
-    for (const [from, target] of [[0, 1000], [1000, 1000], [1200, 1000], [500.5, 1000], [1, 5_000_001]]) {
+    for (const [from, target] of [
+      [0, 1000],
+      [1000, 1000],
+      [1200, 1000],
+      [500.5, 1000],
+      [1, 5_000_001],
+    ]) {
       expect(validTownGrowth({ from, target })).toBe(false);
       expect(() => setTownGrowth(defaultSettings(), 'town-1', { from, target })).toThrow(GROWTH_POPULATION_ERROR);
     }

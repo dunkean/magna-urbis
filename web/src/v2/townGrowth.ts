@@ -83,8 +83,7 @@ export function clearTownGrowth(settings: V2Settings, key: string): void {
   else delete local[key];
 }
 
-export const townBuildingEdits = (mods: readonly unknown[], key: string): BuildingEdit[] =>
-  mods.filter((edit): edit is BuildingEdit => isBuildingEdit(edit) && edit.settlement === key);
+export const townBuildingEdits = (mods: readonly unknown[], key: string): BuildingEdit[] => mods.filter((edit): edit is BuildingEdit => isBuildingEdit(edit) && edit.settlement === key);
 
 export function townGrowthEditIssue(world: World | undefined, mods: readonly unknown[], key: string): string | undefined {
   if (world && layerHasBakedEdits(townUrban(world, key))) return GROWTH_BAKED_ERROR;
@@ -93,7 +92,11 @@ export function townGrowthEditIssue(world: World | undefined, mods: readonly unk
 
 /** Identities of visible protected houses, including houses restored or moved by edits. */
 export function shownTownProtections(world: World | undefined, mods: readonly unknown[], key: string): Set<string> {
-  const signatures = new Set(townBuildingEdits(mods, key).filter(edit => edit.op === 'protect').map(edit => edit.signature));
+  const signatures = new Set(
+    townBuildingEdits(mods, key)
+      .filter(edit => edit.op === 'protect')
+      .map(edit => edit.signature),
+  );
   const shown = new Set<string>();
   if (!world || !signatures.size) return shown;
   for (const building of townUrban(world, key)?.buildings ?? []) {

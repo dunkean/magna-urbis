@@ -214,7 +214,9 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     historyBuild.dataset.townGrow = 'history';
     setText(historyBuild, 'Generate with this history');
     history.panel.append(historyBuild);
-    const syncHistoryButton = () => { historyBuild.hidden = !history.enabled.checked; };
+    const syncHistoryButton = () => {
+      historyBuild.hidden = !history.enabled.checked;
+    };
     history.enabled.addEventListener('change', syncHistoryButton);
     syncHistoryButton();
     build.onclick = historyBuild.onclick = () => {
@@ -224,11 +226,14 @@ export function createTownInspector(state: PageState, actions: PageActions) {
         const growth = history.read();
         if (!growth) return;
         const changes = old?.from !== growth.from || old?.target !== growth.target;
-        const issue = (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') === 'typescript'
-          ? GROWTH_ENGINE_ERROR
-          : urbanSeed(state.settings, key, 'composition') !== urbanSeed(state.settings, key, 'streets')
-            ? GROWTH_STREET_SEED_ERROR
-            : changes ? townGrowthEditIssue(state.world, state.mods, key) : undefined;
+        const issue =
+          (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') === 'typescript'
+            ? GROWTH_ENGINE_ERROR
+            : urbanSeed(state.settings, key, 'composition') !== urbanSeed(state.settings, key, 'streets')
+              ? GROWTH_STREET_SEED_ERROR
+              : changes
+                ? townGrowthEditIssue(state.world, state.mods, key)
+                : undefined;
         if (issue) {
           actions.toast(translate(issue), true);
           return;

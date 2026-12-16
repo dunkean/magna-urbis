@@ -28,6 +28,19 @@ Le [formulaire](../web/src/v2/page/townGrowthPanel.ts) enregistre [deux populati
 
 Le [moteur de croissance](../rust/crates/core/src/urban/transition.rs) garde les quartiers et îlots de départ en tête du plan. Il prolonge les [rues accessibles](../rust/crates/core/src/urban/transition/streets.rs), découpe le terrain neuf et peut poser une [première enceinte](../rust/crates/core/src/urban/transition/walls.rs). La découpe cadastrale est recalculée sur le plan assemblé, avec densification sélective. La conservation exacte des lots, la filiation complète des objets et la réoccupation restent des objectifs ultérieurs. Les retouches qui ne peuvent pas être rattachées avec certitude doivent bloquer la transition.
 
+### Rejouer le prototype dans la V2
+
+Avec la V2 locale démarrée et le décor `city-temperate-river-s` disponible dans `web/decors`, lancer `node scripts/v2_town_growth_check.mjs` depuis `web`. La variable `V2_BASE` permet de viser une prévisualisation du build. Le [scénario navigateur](../web/scripts/v2_town_growth_check.mjs) passe par l’inspecteur, contrôle les sommets des îlots, les voies, les portes et les parcelles, puis rouvre le projet à chaque étape. Il distingue la reprise d’une ville existante du calcul d’une origine absente.
+
+Deux points de comparaison sur ce décor en culture `european-organic`, avec placement automatique et `townMainRoad`, ont été relevés sur la version WebAssembly à un seul fil du 16 décembre 2026.
+
+| Site et graine | Étapes demandées | Ce qu’on peut vérifier |
+| --- | --- | --- |
+| Pont, `e35-croissance` | 500 → 1 500 → 3 200 → 6 400 | Les 20 îlots et 40 voies du village subsistent. Les quatre premiers îlots choisis passent de 76 à 83 parcelles au total. La capacité atteint 1 440 pour 1 500 demandés. Le moteur reporte l’enceinte faute de tracé sûr. |
+| Plaine, `e35-plaine` | 500 → 3 200 → 6 400 | L’enceinte à cinq portes apparaît à 3 200. Les 55 îlots et les portes restent en place à 6 400, avec sept quartiers de faubourg supplémentaires. |
+
+Chaque transition depuis un plan disponible a demandé une seule requête pour chacune des étapes `quarters`, `parcels`, `programme` et `buildingSites`. Cette mesure ne suffit pas à valider l’objectif de temps du § 8.
+
 ## 2. Arbitrages après revue
 
 | Constat vérifié dans le dépôt | Conséquence pour l’essai |

@@ -24,14 +24,7 @@ import { placeTypeLabel } from './places';
 import './townGrowthPanel.css';
 
 registerMessages({
-  'Settlement history': { en: 'Settlement history', fr: 'Historique du lieu' },
-  'Original population': { en: 'Original population', fr: 'Population d’origine' },
-  'Final population': { en: 'Final population', fr: 'Population d’arrivée' },
-  'Generate with this history': { en: 'Generate with this history', fr: 'Générer avec cet historique' },
-  [GROWTH_POPULATION_ERROR]: {
-    en: GROWTH_POPULATION_ERROR,
-    fr: 'Saisissez deux populations entières de 1 à 5 000 000 habitants. La population d’arrivée doit être supérieure.',
-  },
+  [GROWTH_POPULATION_ERROR]: { en: GROWTH_POPULATION_ERROR, fr: 'Saisissez deux populations entières de 1 à 5 000 000 habitants. La population d’arrivée doit être supérieure.' },
   [GROWTH_ENGINE_ERROR]: { en: GROWTH_ENGINE_ERROR, fr: 'L’historique du lieu nécessite un moteur urbain Rust compatible.' },
   [GROWTH_STREET_SEED_ERROR]: { en: GROWTH_STREET_SEED_ERROR, fr: 'L’historique du lieu requiert la même graine pour la composition et les rues.' },
   [GROWTH_INDEXED_EDITS_ERROR]: { en: GROWTH_INDEXED_EDITS_ERROR, fr: 'Le plan historique ne peut pas rattacher les retouches de secteurs, de rues ou de maisons de ce lieu.' },
@@ -45,9 +38,9 @@ registerMessages(
   Object.fromEntries(
     Object.entries({
       'Description and activities': 'Description et activités',
-      'Description': 'Description',
-      'Activities': 'Activités',
-      'Computed': 'Calculé',
+      Description: 'Description',
+      Activities: 'Activités',
+      Computed: 'Calculé',
       'Written by you': 'Saisi par vous',
       'Use the computed value': 'Reprendre la valeur calculée',
       'Separate activities with commas.': 'Séparez les activités par des virgules.',
@@ -63,11 +56,7 @@ const fill = (text: string, values: Record<string, string | number>) => Object.e
 const number = (n: number) => n.toLocaleString(document.documentElement.lang || undefined);
 
 /** Adds an optional historical origin to the existing population input. */
-export function mountTownHistoryFields(
-  populationLabel: HTMLLabelElement,
-  population: HTMLInputElement,
-  options: { id: string; label: string; origin: number; growth?: TownGrowth; available: boolean },
-) {
+export function mountTownHistoryFields(populationLabel: HTMLLabelElement, population: HTMLInputElement, options: { id: string; label: string; origin: number; growth?: TownGrowth; available: boolean }) {
   const panel = document.createElement('div');
   panel.className = 'town-history';
   panel.dataset.townGrowth = options.id;
@@ -99,7 +88,8 @@ export function mountTownHistoryFields(
   if (options.growth) population.value = String(options.growth.target);
   const fields = document.createElement('div');
   fields.className = 'town-history-populations';
-  const original = document.createElement('div'), target = document.createElement('div');
+  const original = document.createElement('div'),
+    target = document.createElement('div');
   original.append(originLabel, origin);
   fields.append(original, target);
   panel.append(label, fields);
