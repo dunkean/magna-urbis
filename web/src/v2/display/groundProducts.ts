@@ -19,6 +19,7 @@ import type { MapState } from './mapState';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { noteDisplayRenderer } from '../../render/displayReport';
 import { MaterialTiles } from './materialTiles';
+import { satelliteFringe } from './satelliteFringe';
 import { materialCaveRaster, materialConfiguration, materialSource, materialTerrainSource } from './materialInputs';
 import type { MaterialConfiguration, MaterialSource } from '../../render/ground/source';
 import type { RenderMilestone } from '../../render/live/contract';
@@ -35,7 +36,7 @@ function warmMaterialFields(world: World, terrain: TerrainData): void {
 
 export class GroundProducts implements Ground {
   private tiles?: MaterialTiles;
-  private materialInput?: { terrain: TerrainData; key: string; forest: string; source: MaterialSource; occupation?: ForestOccupation };
+  private materialInput?: { terrain: TerrainData; key: string; forest: string; satellite: boolean; source: MaterialSource; occupation?: ForestOccupation };
   private materialLook?: { appearance: ResolvedAppearance; terrain: TerrainData; world: World; settings: V2Settings; water: boolean; woods: boolean; key: string; configuration?: MaterialConfiguration };
   private materialPatch?: Promise<void>;
   private materialPatchAbort?: AbortController;
@@ -230,7 +231,8 @@ export class GroundProducts implements Ground {
       fieldKey = JSON.stringify([forestKey, occupation?.key]);
     this.vegetationRevision = needsForest ? fieldKey : undefined;
     const held = this.materialInput?.terrain === terrain ? this.materialInput : undefined;
-    const matching = held?.key === fieldKey;
+    const satellite = style.kind === 'physical' && !style.diagnostic && !cavern && style.land === 'zoned';
+    const matching = held?.key === fieldKey && held.satellite === satellite;
     const source = needsOccupation ? (held?.source ?? terrainSource) : terrainSource;
     const patch = occupation && !matching;
     noteDisplayRenderer('ground', 'GPU ground bake + WebGL2 light');
@@ -250,7 +252,7 @@ export class GroundProducts implements Ground {
     // baked once, then every visible tile again with the new woods (fb5 OPEN biome change).
     // The first look of a world has nothing installed: its bare ground (no woods, no towns' occupation) bakes at once,
     // or the paper showed through until the fields landed (fb5 Painted map first display).
-    const canReuseFields = held ? held.forest === forestKey : !this.materialInput;
+    const canReuseFields = held ? held.forest === forestKey && held.satellite === satellite : !this.materialInput;
     this.waitingForGroundFields = !canReuseFields;
     // The iframe waits for the full detailed view before presenting it; a bare root there would be replaced immediately.
     if (canReuseFields && (held || !map.planarTown)) tiles.configure(source, material, light);
@@ -262,7 +264,8 @@ export class GroundProducts implements Ground {
         cancel.signal.throwIfAborted();
         setRoadCanopy(field, land);
         const source = materialSource(terrainSource, field, land);
-        this.materialInput = { terrain, key: fieldKey, forest: forestKey, source, occupation: land };
+        if (satellite && land && source.occupation) source.occupation.data = satelliteFringe(land, nativeCitiesOf(world));
+        this.materialInput = { terrain, key: fieldKey, forest: forestKey, satellite, source, occupation: land };
         performance.measure('material:retained-inputs', { start: started });
         tiles.configure(source, material, light);
         this.waitingForGroundFields = false;

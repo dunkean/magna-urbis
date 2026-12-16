@@ -144,7 +144,8 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   paintNoise(site, ws, nw, na, nb, nc);
   vec2 broad = nw.xy;
   // Plots keep their surveyed edges. Only the wild colour lookup wanders.
-  float w[13] = occClasses(world);
+  float vacantTown;
+  float w[13] = occClasses(world, vacantTown);
   float hard = w[0] + w[8] + w[12];
   bool detail = mHasLandDetail() && rectContains(uLandDetailRect, world);
   float detailed = w[1] + w[4] + w[5];
@@ -201,7 +202,13 @@ Paint occPaint(vec2 signedDistances, OccSite site, vec3 open, Holding hold) {
   k = w[5] / covered;
   if (k > 0.0) addClass(target, roughness, k, classMaterial(5, site, green, bare, dry, na, nb, nc), micro);
   k = w[7] / covered;
-  if (k > 0.0) addClass(target, roughness, k, classMaterial(7, site, green, bare, dry, na, nb, nc), micro);
+  if (k > 0.0) {
+    vec4 town = classMaterial(7, site, green, bare, dry, na, nb, nc);
+    // Keep a trace of graded earth on undeveloped outskirts. The underlying soil
+    // follows the local climate and season, including where a block was released.
+    town.rgb = mix(town.rgb, bare, 0.4 * vacantTown / w[7]);
+    addClass(target, roughness, k, town, micro);
+  }
   k = w[9] / covered;
   if (k > 0.0) addClass(target, roughness, k, classMaterial(9, site, green, bare, dry, na, nb, nc), micro);
   k = w[2] / covered;

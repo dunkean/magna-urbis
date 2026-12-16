@@ -14,12 +14,21 @@ struct Occupation {
 
 // ByteTexture::classes: bilinear weights of the four nearest level-0 class bytes. Each class sums its corners with constant
 // indices: accumulating into c[class] made an indexable temporary array, which FXC (D3D11) compiles slowly.
-float[13] occClasses(vec2 world) {
+// Satellite marks vacant peripheral land in the high bit of the town class.
+// Filter it with the same four samples as the plot, without changing cover or tree placement.
+float[13] occClasses(vec2 world, out float vacantTown) {
   ivec4 q;
   vec2 f = bilinearAt(world, uOccupationRect, textureSize(uOccupation, 0).x, q);
-  ivec4 cls = min(ivec4(uvec4(texelFetch(uOccupation, q.xy, 0).b, texelFetch(uOccupation, q.zy, 0).b, texelFetch(uOccupation, q.xw, 0).b, texelFetch(uOccupation, q.zw, 0).b)), 12);
+  ivec4 cls = ivec4(uvec4(texelFetch(uOccupation, q.xy, 0).b, texelFetch(uOccupation, q.zy, 0).b, texelFetch(uOccupation, q.xw, 0).b, texelFetch(uOccupation, q.zw, 0).b));
   vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+  vacantTown = dot(w, vec4(cls >> 7));
+  cls = min(cls & 127, 12);
   return float[13](dot(w, vec4(equal(cls, ivec4(0)))), dot(w, vec4(equal(cls, ivec4(1)))), dot(w, vec4(equal(cls, ivec4(2)))), dot(w, vec4(equal(cls, ivec4(3)))), dot(w, vec4(equal(cls, ivec4(4)))), dot(w, vec4(equal(cls, ivec4(5)))), dot(w, vec4(equal(cls, ivec4(6)))), dot(w, vec4(equal(cls, ivec4(7)))), dot(w, vec4(equal(cls, ivec4(8)))), dot(w, vec4(equal(cls, ivec4(9)))), dot(w, vec4(equal(cls, ivec4(10)))), dot(w, vec4(equal(cls, ivec4(11)))), dot(w, vec4(equal(cls, ivec4(12)))));
+}
+
+float[13] occClasses(vec2 world) {
+  float ignored;
+  return occClasses(world, ignored);
 }
 
 // The kind of a holding where the class texels around it hold none: the field, orchard and garden shares of the 4 x 4
@@ -49,7 +58,7 @@ Occupation occAt(vec2 world) {
   if (!mHasOccupation() || !rectContains(g, world)) return Occupation(-1000.0, -1000.0, 0.0, 0, false, false, 1e6);
   float cell = byteCell(uOccupation, g);
   vec4 l = mOccupationLevel(world, 0);
-  int cls = int(texelFetch(uOccupation, min(ivec2(max((world - g.xy) / cell, 0.0)), textureSize(uOccupation, 0).x - 1), 0).b);
+  int cls = int(texelFetch(uOccupation, min(ivec2(max((world - g.xy) / cell, 0.0)), textureSize(uOccupation, 0).x - 1), 0).b) & 127;
   float open = (l.x * 255.0 - 128.0) * cell / 16.0;
   float room = (l.w * 255.0 - 128.0) * cell / 16.0;
   bool rootless = room <= 0.0;

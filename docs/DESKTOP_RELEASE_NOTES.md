@@ -1,5 +1,6 @@
 ## Alpha 0.3.22
 
+- In Satellite, more natural ground shows through empty blocks on the outskirts of towns.
 - Distant terrain in Satellite keeps the local woodland cover and smoother shadows at tile edges. Painted Map uses the climate’s soil and grass colours, including sandy tones in deserts.
 - See the current population in the town inspector and on the growth slider. Opening a saved intermediate stage also prepares the preview up to the final population.
 - Growth reconnects separated streets and can open a planned village gate when a new district reaches it. New residential blocks require access to the connected streets.
