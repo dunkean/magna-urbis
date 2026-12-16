@@ -126,8 +126,8 @@ pub fn generate_quarters(
     surface: Surface<'_>,
     roads: &[Street],
 ) -> Result<Vec<Layout>, String> {
-    // Historical plans depend on the complete realised geometry. They do
-    // not enter the ordinary plan memo or the reconstruction ladders.
+    // A historical plan depends on its complete realised source. Only
+    // cache the final transition, never its intermediate drawing.
     if config.growth_circuit.is_some() && config.growth_base.is_none() {
         return Err("A dated wall needs a historical source layout.".into());
     }
@@ -137,9 +137,11 @@ pub fn generate_quarters(
         if pipeline::valid_sites(sites, surface) != 1 || config.retained_quarter_plan.is_some() {
             return Err("Invalid growth site or simultaneous quarter redraw.".into());
         }
-        let _probe_scope = probe_cache::Scope::open();
-        let ground = surface.town_ground();
-        let layout = transition::grow(seed, site, config, ground.surface(surface), roads)?;
+        let layout = pipeline::plan_memo::transition(seed, site, config, &surface, roads, || {
+            let _probe_scope = probe_cache::Scope::open();
+            let ground = surface.town_ground();
+            transition::grow(seed, site, config, ground.surface(surface), roads)
+        })?;
         return Ok(vec![layout]);
     }
     // The digest of the ground the plans of the request are kept under (`pipeline::plan_memo`).

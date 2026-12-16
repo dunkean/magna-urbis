@@ -280,12 +280,17 @@ pub(super) fn extend(
     let outline = g::union(&core);
     let mut occupied = outline.clone();
     occupied.extend(l.streets.iter().flat_map(street_land));
-    if enclosed {
-        // Fit the future circuit before gate placement and subdivision.
-        // Include the access roads outside the old gates in its clearance.
-        use geo::{ConvexHull, MultiPolygon};
+    let town = crate::settlements::demographics::floor("town");
+    let small_jump = from < town && site.population - from < 4 * town;
+    if enclosed || small_jump {
+        // Fit around the old streets before gate placement and subdivision.
+        // For a small open village, a long rural approach should not force
+        // an oversized wall. Include it only when it stays near the core.
+        use geo::{Area, ConvexHull, MultiPolygon};
         let hull = MultiPolygon(occupied.iter().map(g::polygon).collect()).convex_hull();
-        draw.growth_clearance = g::shapes(MultiPolygon(vec![hull])).pop().map(Box::new);
+        if enclosed || hull.unsigned_area() <= 1.5 * MultiPolygon(outline.iter().map(g::polygon).collect()).convex_hull().unsigned_area() {
+            draw.growth_clearance = g::shapes(MultiPolygon(vec![hull])).pop().map(Box::new);
+        }
     }
     let mut target = pipeline::growth_drawing(seed, site, &draw, surface, roads)?;
     let held = Obstacles::new(occupied);

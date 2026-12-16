@@ -1,5 +1,7 @@
 ## Alpha 0.3.22
 
+- Hand-drawn walls now account for regional roads when fitting and checking gates. A growing village can make room for its old streets before the first wall is drawn.
+- Revisiting an identical fortified plan from a small historical town can reuse its previous calculation.
 - Continue a saved Azgaar region from a later .map census. Review the matching burgs and update their histories together.
 - At village-to-town scale, larger expansions follow the destination culture's street plan. Small lanes can bend within the space left by earlier blocks.
 - New homes on subdivided historic frontages can use the incoming culture alongside older houses.

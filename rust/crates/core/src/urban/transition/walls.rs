@@ -299,16 +299,16 @@ pub(super) fn fortify(
             }
             continue;
         }
-        let mut gates = gates;
-        if drawn {
-            // Regional roads can cross the new circuit beyond the urban
-            // street network. Keep their passages open as well.
-            for gate in composition::gates(&path, roads) {
-                if !gates.iter().any(|&p| distance(p, gate) < 2.) {
-                    gates.push(gate);
-                }
-            }
-        }
+        // Beyond the clipped town streets an approach can be part of a
+        // regional road. Fit and audit gates against that same network.
+        // Never install the world roads as additional urban streets.
+        let urban_end = layout.streets.len();
+        let gates = if drawn && !roads.is_empty() {
+            layout.streets.extend_from_slice(roads);
+            composition::gates(&path, &layout.streets)
+        } else {
+            gates
+        };
         let (relief, _) = fortification::terrain(&[ring], surface);
         let mut style = fortification::resolve(
             kind,
@@ -366,6 +366,7 @@ pub(super) fn fortify(
             layout.enclosures.pop();
             continue;
         }
+        layout.streets.truncate(urban_end);
         fortification::trace_gates("growth", layout);
         layout.warnings.extend(warnings);
         return Ok(());

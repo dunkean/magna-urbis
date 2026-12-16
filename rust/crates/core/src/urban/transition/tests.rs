@@ -302,6 +302,31 @@ fn drawn_wall_has_one_date_and_an_exact_trace() {
 }
 
 #[test]
+fn drawn_wall_checks_regional_gates_without_copying_world_roads() {
+    let source = single_block();
+    let cfg = LayoutConfig {
+        fortification: "wall".into(),
+        growth_circuit: Some(g::rectangle(2010., 1940., 2195., 2095.).outer),
+        growth_base: Some(Box::new(GrowthBase { from: 500, layout: source })),
+        ..Default::default()
+    };
+    let road = Street {
+        role: "regional".into(),
+        path: vec![Point { x: 2100., y: 1800. }, Point { x: 2100., y: 2000. }],
+        widths: vec![5.; 2],
+        rank: 1,
+    };
+    let run = |roads: &[Street]| generate_quarters("growth", &[site(500)], &cfg, flat(), roads).unwrap().remove(0);
+    let with = run(std::slice::from_ref(&road));
+    let crossing = Point { x: 2100., y: 1940. };
+    let opens = |l: &Layout| l.enclosures[0].gates.iter().any(|&p| distance(p, crossing) < 0.01);
+    assert!(opens(&with));
+    assert!(with.streets.iter().all(|s| s.path != road.path));
+    assert!(!opens(&run(&[])), "a different road network cannot reuse the same plan");
+    assert!(opens(&run(&[road])));
+}
+
+#[test]
 fn street_arrival_follows_the_spine_and_ignores_islands() {
     let mut l = single_block();
     let point = |x, y| Point { x, y };

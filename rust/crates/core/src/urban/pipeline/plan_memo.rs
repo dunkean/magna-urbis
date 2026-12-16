@@ -81,6 +81,33 @@ pub(super) fn key(ground: Option<u64>, seed: &str, site: &Site, sites: &[Site], 
     Some(key)
 }
 
+/// Reuse an identical transition after a preview, revisit or repeated
+/// census. The source layout and event inputs are part of the key. Skip
+/// large origins before serializing them and cap extra key memory at 2 MiB
+/// per entry in the existing bounded memo. Internal drawing hints are not
+/// serialized and must never be treated as ordinary incoming parameters.
+pub(in crate::urban) fn transition(
+    seed: &str, site: &Site, config: &LayoutConfig, surface: &Surface<'_>, roads: &[Street],
+    draw: impl FnOnce() -> Result<Layout, String>,
+) -> Result<Layout, String> {
+    let source = &config.growth_base.as_ref().unwrap().layout;
+    if source.blocks.len() > 256 || source.streets.len() > 1024
+        || config.growth_clearance.is_some() || !config.growth_routes.is_empty()
+    {
+        return draw();
+    }
+    let Some(mut id) = key(ground(surface), seed, site, std::slice::from_ref(site), config, roads)
+        .filter(|id| id.len() <= 2 * 1024 * 1024)
+    else { return draw() };
+    // Normal keys start with an eight-byte length. Mark this distinct
+    // namespace so a completed historical layout can never seed lay_out.
+    id[0] = 0xff;
+    if let Some(layout) = get(&id) { return Ok(layout); }
+    let layout = draw()?;
+    put(id, &layout);
+    Ok(layout)
+}
+
 /// The plan kept under `key`.
 pub(super) fn get(key: &[u8]) -> Option<Layout> {
     let mut plans = PLANS.lock().unwrap_or_else(|e| e.into_inner());
