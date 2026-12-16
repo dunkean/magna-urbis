@@ -280,7 +280,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
       const key = b.dataset.town!;
       b.onclick = () => actions.showInspector(key, true);
       if (world && nativeCityRecords(world)?.[key]?.growthSource) {
-        mountTimelineButton(b.parentElement!, state, world, key, settlementDisplayName(world, key, state.settings) || translate('Settlement history'));
+        mountTimelineButton(b.parentElement!, state, actions, world, key, settlementDisplayName(world, key, state.settings) || translate('Settlement history'));
       }
     });
     // The boxes are the generation scope only: each one adds or removes its place, the inspector stays on its selection.
@@ -307,6 +307,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     actions.syncCitySelection();
     actions.syncLocalFacts();
     actions.refreshEntitySheet();
+    state.historyDock?.sync();
     syncFirstDisplay();
     void waitForFirstDisplay();
   }

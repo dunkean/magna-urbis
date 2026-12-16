@@ -139,7 +139,8 @@ export function planTownRun(seats: readonly TownSeat[], selected: readonly strin
 /** A local population edit resizes the urban site while reusing its regional placement. */
 export function townPopulationAndRadius(world: World, settings: V2Settings, place: Settlement): { population: number; radius: number } {
   const placedPopulation = Number(world.stats[`v2.population:${place.key}`] ?? place.population);
-  const population = settings.urban?.local?.[place.key]?.growth?.target ?? settings.local[place.key]?.population ?? placedPopulation;
+  const growth = settings.urban?.local?.[place.key]?.growth;
+  const population = growth?.at ?? growth?.target ?? settings.local[place.key]?.population ?? placedPopulation;
   return { population, radius: population === placedPopulation ? place.radius : extentRadius(population) };
 }
 

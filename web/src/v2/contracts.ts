@@ -28,6 +28,8 @@ export type UrbanSeedStage = 'composition' | 'streets' | 'parcels' | 'programme'
 export interface TownGrowth {
   from: number;
   target: number;
+  /** Active project population while the two history endpoints remain unchanged. */
+  at?: number;
 }
 export interface V2UrbanControls {
   /** Legacy imports only. New variation choices are encoded in options.seed. */
@@ -182,7 +184,7 @@ export interface V2WorkerRequest {
   roadEdit?: 'access' | 'rebuild';
   /** An edit inside one built town (outline, quarter, block, parcel, building): that town alone is rebuilt, without
    * its neighbours or the countryside. */
-  localEdit?: boolean | 'history';
+  localEdit?: boolean;
   /** The test hook asks for the worker clock of this local edit. */
   traceLocalEdit?: true;
   /** Test API (`__v2Test.captureRequests`): keep the engine requests of this run and send them back (requestCapture.ts). */

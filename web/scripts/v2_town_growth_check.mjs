@@ -134,37 +134,57 @@ try {
       await page.locator('#family-tab-cities').click();
       await page.locator('#settlement-list [data-town-timeline=main]').click();
       const slider = page.locator('#town-history-slider');
-      const modal = page.locator('dialog.town-timeline');
+      const dock = page.locator('.town-timeline');
+      const apply = page.locator('#town-history-apply');
+      const active = page.locator('#town-history-current');
       assert.equal(await slider.inputValue(), '6400');
       assert.equal(await slider.getAttribute('min'), '500');
-      assert.equal(await modal.locator('nav button').count(), 3);
-      for (const n of [500, 1650, 3200, 4800, 6400]) {
-        await slider.fill(String(n));
-        await page.waitForFunction(n => document.querySelector('#town-history-slider')?.getAttribute('aria-valuetext')?.replace(/\D/g, '') === String(n), n);
-        assert.equal(await modal.locator('footer span').textContent(), n === 1650 || n === 4800 ? 'Aperçu estimé' : 'Étape générée');
-      }
-      await modal.locator('nav button').first().click();
-      assert.equal(await slider.inputValue(), '500');
-      await page.keyboard.press('Escape');
-      await modal.waitFor({ state: 'detached' });
+      assert.equal(await dock.locator('nav button').count(), 3);
+      assert.equal(await page.locator('dialog[open]').count(), 0);
+      for (const n of [500, 1650, 3200, 4800, 6400]) await slider.fill(String(n));
       const after = await read();
       assert.equal(after.population, target);
       assert.deepEqual(after.calls, town.calls);
-      await page.locator('#settlement-list [data-town-timeline=main]').click();
-      for (const n of [3200, 4800, 6400]) {
+      const change = async n => {
         await slider.fill(String(n));
-        await page.locator('#town-history-map').click();
-        await modal.locator('.history-map-tools').waitFor({ state: 'visible', timeout: 150_000 });
-        assert.equal(await modal.evaluate(el => getComputedStyle(el, '::backdrop').backdropFilter), 'none');
-        const caption = await modal.locator('.history-map-tools strong').textContent();
-        assert.ok(caption.replace(/\D/g, '').endsWith(String(n)));
-        assert.equal((await read()).population, target, 'Preview must not replace the editor world');
-        await page.locator('#town-history-back').click();
-        await slider.waitFor({ state: 'visible', timeout: 60_000 });
-      }
-      await page.keyboard.press('Escape');
-      await modal.waitFor({ state: 'detached' });
-      assert.deepEqual((await read()).layout, town.layout);
+        await apply.click();
+        await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') === 'false' && document.querySelector('#town-history-slider')?.disabled === false, undefined, { timeout: 150000 });
+        await settleV2(page);
+        const shown = await read();
+        assert.equal(shown.population, n);
+        assert.equal(shown.layout.programme.population, n);
+        assert.equal((await active.textContent()).replace(/\D/g, ''), String(n));
+        return shown;
+      };
+      const walled = await change(3200);
+      assert.ok(walled.layout.enclosures.some(e => e.gates.length));
+      const initialScale = await page.evaluate(() => window.__v2Test.camera3d().scale);
+      await page.locator('#zoom-in').click();
+      await page.waitForFunction(scale => window.__v2Test.camera3d().scale > scale, initialScale);
+      await page.locator('#view3d').click();
+      await page.waitForFunction(() => window.__v2Test.camera3d().pitch > 0.4);
+      await settleV2(page);
+      await page.locator('#view3d').click();
+      await page.waitForFunction(() => window.__v2Test.camera3d().pitch === 0);
+      const intermediate = await change(4800);
+      await dock.locator('header button').last().click();
+      await dock.waitFor({ state: 'detached' });
+      await page.evaluate(() => window.__v2Test.projectRoundTrip());
+      await settleV2(page);
+      assert.equal((await read()).population, 4800);
+      assert.deepEqual((await read()).layout.enclosures, intermediate.layout.enclosures);
+      await page.locator('#family-tab-cities').click();
+      await page.locator('#settlement-list [data-town-timeline=main]').click();
+      assert.equal(await slider.inputValue(), '4800');
+      assert.equal(await slider.getAttribute('max'), '6400');
+      assert.equal(await slider.getAttribute('min'), '500');
+      const origin = await change(500);
+      assert.deepEqual(origin.layout.enclosures, village.layout.enclosures);
+      assert.deepEqual(origin.layout.streets, village.layout.streets);
+      const restored = await change(6400);
+      assert.deepEqual(restored.layout.enclosures, town.layout.enclosures);
+      assert.deepEqual(restored.layout.streets, town.layout.streets);
+      await dock.locator('header button').last().click();
     }
   }
   assert.deepEqual(errors, []);

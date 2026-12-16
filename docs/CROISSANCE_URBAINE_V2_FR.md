@@ -19,17 +19,26 @@ La taille désigne la **population en habitants**. Le rayon et la surface resten
 | Passer directement de 500 à 6 400 | Produire une transition depuis le village disponible. Aucune ville intermédiaire cachée. |
 | Passer de 500 à 1 500, puis 3 200 et 6 400 | Chaque étape hérite des décisions précédentes, y compris les murs. Ce chemin peut donner un autre plan à 6 400. |
 | Poursuivre la croissance | Pour partir de la ville à 1 500, saisir 1 500 comme origine et 3 200 comme arrivée. Garder 500 comme origine pour essayer une autre évolution du même village. |
-| Parcourir la croissance | Dans la liste des villes ou dans la fiche du lieu, ouvrir « Parcourir la croissance ». Déplacer le curseur ou cliquer sur une population pour retrouver une étape. La molette et le glisser permettent d’examiner un quartier. La fermeture laisse la carte et la recette intactes. |
+| Parcourir la croissance | Dans la liste des villes ou dans la fiche du lieu, ouvrir « Parcourir la croissance ». Déplacer le curseur, saisir une population précise ou choisir un palier. « Appliquer à la ville » met à jour la carte et le projet. Fermer le panneau conserve cette étape. |
 
-Première livraison limitée aux augmentations, jusqu’à la limite actuelle de 5 000 000. Une cible égale ou inférieure ne lance aucun calcul. La décroissance viendra plus tard (§ 7).
+La simulation de croissance accepte une augmentation de population jusqu’à 5 000 000. Revenir à un palier de l’historique reconstitue un état antérieur. L’abandon et les ruines viendront plus tard (§ 7).
 
 ### Lecture de l’historique
 
-Le [curseur](../web/src/v2/page/townTimeline.ts) affiche un plan en lecture seule. La population indiquée est la cible demandée. Les étapes générées montrent le bâti du moteur avec les rues, les îlots et les enceintes de chaque étape. Entre deux étapes, l’aperçu estime l’ordre de densification et d’extension, sans appeler le moteur. Remonter le curseur ne simule ni abandon ni ruines.
+Le [curseur](../web/src/v2/page/townTimeline.ts) indique séparément la population de la ville active et celle en préparation. Le déplacer ne lance aucun calcul. Le bouton applique le palier à la carte normale avec ses rues, ses maisons et ses enceintes. La caméra, la vue 3D, les outils de mesure et les inspecteurs restent disponibles. La ville affichée peut être enregistrée, fermée et rouverte. Le projet conserve les deux bornes et la population active.
 
-Le [projet](../web/src/v2/townTimeline.ts) conserve les nombres d’îlots, de voies et d’enceintes hérités, ainsi que les contours des bâtiments des étapes passées dans une enveloppe de 8 Mio par ville. Les étapes récentes ont priorité. Si le bâti d’origine manque, par exemple pour une origine calculée jusqu’aux quartiers seulement, la vue estime le bâti à partir des îlots conservés. Une ancienne sauvegarde peut aussi fournir les phases sans le nombre exact de rues. La vue indique alors « Aperçu estimé ».
+Le [projet](../web/src/v2/townTimeline.ts) conserve le dernier plan source, puis les plans de quartiers des origines précédentes dans une enveloppe supplémentaire de 8 Mio par ville. Les étapes récentes ont priorité. Entre deux paliers, le moteur repart du dernier plan disponible en amont et produit le cadastre et les bâtiments pour la population choisie. Si un plan ancien manque, le moteur peut le reconstituer à partir de la graine et des réglages actuels. Un tel palier peut différer d’un ancien dessin. Les anciens projets ne contiennent parfois que les populations et les contours des toits.
 
-**Afficher sur la carte** ouvre la population choisie dans le rendu habituel, en lecture seule. La cible finale réutilise la ville déjà affichée. Pour la dernière origine, le moteur reprend son plan enregistré et calcule les lots puis le bâti. Entre cette origine et la cible, il fait croître le plan enregistré. Avant la dernière origine, il repart de la première population connue avec les réglages actuels. Ces reconstitutions peuvent donc différer des anciens paliers. **Retour au plan** ou Échap rétablit la carte et son cadrage. Le projet et les deux populations saisies restent inchangés.
+### Croissance le long des axes à développer
+
+L’ancien aperçu triait les îlots par distance au centre et dévoilait les voies selon leur rang dans le tableau. La carte utilise maintenant exclusivement la géométrie calculée. Un second biais demeure dans le moteur. Dans [les petites extensions](../rust/crates/core/src/urban/transition/streets.rs), les départs et les nouvelles branches sont tous deux classés par distance au centre. Les grandes extensions utilisent [la composition culturelle](../rust/crates/core/src/urban/footprint/growth.rs) qui tient déjà compte des routes et du relief, mais ne reçoit pas les axes hérités du village comme lignes de croissance.
+
+**Prochaine étape proposée** — mesurer l’épaisseur depuis le réseau structurant plutôt que le rayon depuis le centre.
+
+1. Extraire les rues traversantes, routes d’accès, ponts et portes réellement connectés. Distinguer les axes qui desservent les quartiers de simples segments régionaux lointains. Conserver les branches d’un village en Y, d’une ville-rue et d’un tissu à plusieurs noyaux.
+2. Sur les petites extensions, ordonner les fronts par le coût du trajet depuis ces axes. Favoriser le prolongement de chaque branche puis les rues latérales et le remplissage des vides. Borner la longueur de prolongement par l’échelle de l’habitat pour éviter une bande continue jusqu’au bord de la carte. Aux enceintes, les départs extérieurs restent liés aux portes.
+3. Pour les grandes extensions, intégrer ce même réseau au champ de coût déjà calculé pour la composition, avec la pondération de la culture, les pentes, l’eau et les limites des voisins. Ne pas relancer une ville complète supplémentaire. Conserver une préférence compacte pour les cultures et sites qui le demandent.
+4. Comparer aux mêmes populations un village-rue, une bifurcation, une rive et un noyau compact. Mesurer l’extension longitudinale et transversale, l’occupation de chaque branche, la continuité des accès et les franchissements. Contrôler aussi les deux côtés du seuil de 4 000 habitants supplémentaires et la ressemblance avec la cible directe.
 
 ### Périmètre du premier prototype
 

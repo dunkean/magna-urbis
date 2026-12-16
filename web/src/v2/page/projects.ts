@@ -25,6 +25,7 @@ import { mountMapExtentEditor } from '../mapExtentDialog';
 
 export function createProjectsActions(state: PageState, actions: PageActions) {
   async function loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }): Promise<void> {
+    state.historyDock?.close();
     protectMachineStyle();
     state.labelBaseline = undefined;
     state.smallPlaceRecipe = undefined;

@@ -64,7 +64,8 @@ export const GROWTH_PROTECTION_ERROR = 'The historical plan cannot retain a prot
 
 export function validTownGrowth(growth: unknown): growth is TownGrowth {
   if (!isRecord(growth)) return false;
-  const { from, target } = growth;
+  const { from, target, at } = growth;
+  if (at !== undefined && (typeof at !== 'number' || !Number.isInteger(at) || at < 1 || typeof target !== 'number' || at > target)) return false;
   return typeof from === 'number' && typeof target === 'number' && Number.isInteger(from) && Number.isInteger(target) && from >= 1 && target > from && target <= TOWN_POPULATION_LIMIT;
 }
 
@@ -72,7 +73,7 @@ export function setTownGrowth(settings: V2Settings, key: string, growth: TownGro
   if (!validTownGrowth(growth)) throw new Error(GROWTH_POPULATION_ERROR);
   const local = ((settings.urban ??= {}).local ??= {});
   local[key] = { ...local[key], growth };
-  settings.local[key] = { ...settings.local[key], population: growth.target };
+  settings.local[key] = { ...settings.local[key], population: growth.at ?? growth.target };
 }
 
 export function clearTownGrowth(settings: V2Settings, key: string): void {

@@ -38,9 +38,9 @@ import { captureRequest, capturingRequests } from './requestCapture';
 import { extentRadius } from '../gen/settlements/planner';
 import { fingerprintBytes } from './terrainFingerprint';
 import { GROWTH_ENGINE_ERROR, GROWTH_IMPORTED_ERROR, GROWTH_INDEXED_EDITS_ERROR, GROWTH_POPULATION_ERROR, GROWTH_STREET_SEED_ERROR, validTownGrowth } from './townGrowth';
-import { rememberOrigin, type TownMilestone } from './townTimeline';
+import { rememberOrigin, timelineAnchor, type TownMilestone } from './townTimeline';
 
-type TownGrowthSource = NonNullable<LayoutConfig['growthBase']> & { key: string; digest: string; steps?: TownMilestone[] };
+type TownGrowthSource = NonNullable<LayoutConfig['growthBase']> & { key: string; digest: string; bytes?: number; steps?: TownMilestone[] };
 
 export interface RustTownSnapshot {
   backend: 'rust-wasm-cpu' | 'rust-native-cpu';
@@ -676,6 +676,17 @@ export async function generateRustTown(
   const growth = local?.growth;
   const site = cityNamedSite({ key, name: place.name, population, culture: options.culture, center: place.center, radius }, world.seed, options.language);
   const inputs = { sites: [neighbours.length ? { ...site, neighbours } : site], roads };
+  async function drawOrigin(from: number): Promise<Layout> {
+    const originSite = { ...site, population: from, radius: extentRadius(from) };
+    const originSettings = resolveRustUrbanControls(settings, key, { ...options, population: from });
+    const originConfig = geometryConfigs(originSettings.layout, originSettings.parcels);
+    const layoutConfig = { ...originConfig.layout, siteArchetypes: config.layout.siteArchetypes, fixedSites: config.layout.fixedSites, growthBase: undefined, retainedQuarterPlan: undefined, overrides: undefined };
+    report('urban-layout', 'Rust · planning the original settlement…', 0);
+    const layouts = required<Layout[]>(await request('quarters', { ...inputs, sites: [neighbours.length ? { ...originSite, neighbours } : originSite], layoutConfig }), 'layouts');
+    const plan = layouts.find(layout => layout.key === key);
+    if (!plan) throw new Error('The urban engine did not return the original settlement plan.');
+    return plan;
+  }
   let growthSource: TownGrowthSource | undefined;
   if (growth) {
     if (!validTownGrowth(growth)) throw new Error(GROWTH_POPULATION_ERROR);
@@ -699,28 +710,21 @@ export async function generateRustTown(
         const former = Array.isArray(provenance) && [...provenance.slice(0, prefix.length), provenance[prefix.length + 1], provenance[prefix.length + 2], provenance[prefix.length + 5]];
         if (fingerprint(former) === fingerprint(relevant)) completedOrigin = previousLayout;
       }
-      if (!completedOrigin) {
-        const originSite = { ...site, population: growth.from, radius: extentRadius(growth.from) };
-        const originSettings = resolveRustUrbanControls(settings, key, { ...options, population: growth.from });
-        const originConfig = geometryConfigs(originSettings.layout, originSettings.parcels);
-        const layoutConfig = { ...originConfig.layout, siteArchetypes: config.layout.siteArchetypes, fixedSites: config.layout.fixedSites, growthBase: undefined, retainedQuarterPlan: undefined, overrides: undefined };
-        report('urban-layout', 'Rust · planning the original settlement…', 0);
-        const layouts = required<Layout[]>(await request('quarters', { ...inputs, sites: [neighbours.length ? { ...originSite, neighbours } : originSite], layoutConfig }), 'layouts');
-        completedOrigin = layouts.find(layout => layout.key === key);
-        if (!completedOrigin) throw new Error('The urban engine did not return the original settlement plan.');
-      }
+      completedOrigin ??= await drawOrigin(growth.from);
       const layout = { ...completedOrigin, config: completedOrigin.config && { ...completedOrigin.config }, structure: completedOrigin.structure && { ...completedOrigin.structure } };
       delete layout.config?.growthBase;
       delete layout.config?.retainedQuarterPlan;
       delete layout.structure?.quarterBaseline;
-      const steps = rememberOrigin(layout, growth.from, completedOrigin === previousLayout ? { steps: previous?.growthSource?.steps, buildings: previous?.scene?.buildings } : undefined);
-      growthSource = { from: growth.from, layout, key: sourceKey, digest: fingerprintBytes(new TextEncoder().encode(fingerprint(layout))), steps };
+      const steps = rememberOrigin(growth.from, completedOrigin === previousLayout ? previous?.growthSource : undefined);
+      const encoded = new TextEncoder().encode(fingerprint(layout));
+      growthSource = { from: growth.from, layout, key: sourceKey, digest: fingerprintBytes(encoded), bytes: encoded.byteLength, steps };
     }
   }
+  const anchor = growthSource && timelineAnchor(growthSource, population);
   const compositionOf = (plan: LayoutConfig, build: string): string =>
     townCompositionFingerprint([...prefix, build, seed, place.center, radius, options.population, options.culture, plan], roads, [
       ...(neighbours.length ? [neighbourFingerprint(neighbours)] : []),
-      ...(growthSource ? [{ growth: growthSource.from, source: growthSource.digest }] : []),
+      ...(growthSource ? [{ growth: growthSource.from, source: growthSource.digest, anchor: anchor?.population }] : []),
     ]);
   const parcelSeed = urbanSeed(settings, key, 'parcels'),
     programmeSeed = urbanSeed(settings, key, 'programme'),
@@ -795,12 +799,17 @@ export async function generateRustTown(
             Object.keys(settings.urban?.buildings ?? {}).some(id => id.startsWith(key + '/')))
         )
           throw new Error(GROWTH_INDEXED_EDITS_ERROR);
-        // The retained layout supplies the realised centre. The target still
-        // needs exactly the same placement inputs as a direct city drawing.
-        const layoutConfig = growthSource ? { ...config.layout, growthBase: { from: growthSource.from, layout: growthSource.layout } } : config.layout;
-        snapshot.compositionLayouts = required<Layout[]>(await request('quarters', { ...inputs, layoutConfig }), 'layouts');
-        if (growthSource && snapshot.compositionLayouts.find(layout => layout.key === key)?.structure?.growth?.from !== growthSource.from) {
-          throw new Error(GROWTH_ENGINE_ERROR);
+        const baseline = anchor && (anchor.layout ?? await drawOrigin(anchor.population));
+        if (anchor && baseline && anchor.population === population) {
+          // Restore the exact streets, gates, phase recipes and walls. A
+          // growth request with equal endpoints would be invalid.
+          snapshot.compositionLayouts = [baseline];
+        } else {
+          const layoutConfig = anchor && baseline ? { ...config.layout, growthBase: { from: anchor.population, layout: baseline } } : config.layout;
+          snapshot.compositionLayouts = required<Layout[]>(await request('quarters', { ...inputs, layoutConfig }), 'layouts');
+          if (anchor && snapshot.compositionLayouts.find(layout => layout.key === key)?.structure?.growth?.from !== anchor.population) {
+            throw new Error(GROWTH_ENGINE_ERROR);
+          }
         }
       }
       snapshot.compositionKey = compositionKey;

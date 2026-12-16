@@ -71,6 +71,7 @@ export interface PageModel {
   /** The failure of the last generate() (cleared when one starts), for the test API's stage reports. */
   lastRunError?: string;
   selectedTown: string;
+  historyDock?: { sync(): void; close(): void };
   cityScope: 'all' | 'selection';
   selectedCities: Set<string>;
   selectedBuilding: { settlement: string; index: number; building: UrbanBuilding } | null;
@@ -231,6 +232,7 @@ export interface PageActions {
   // generation
   generateMainOnly(): Promise<void>;
   /** `keepCustom`: a run that places the settlements keeps the custom places without asking. */
+  selectHistoryStage(key: string, population: number): Promise<boolean>;
   generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom?: boolean, local?: boolean): Promise<boolean>;
   smallPlaceRecipeKey(): string;
   // inspectors

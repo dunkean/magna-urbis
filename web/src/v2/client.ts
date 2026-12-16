@@ -265,7 +265,7 @@ export class StudioClient {
     progress?: (p: V2Progress) => void,
     keepUrbanLanes = false,
     roadEdit?: 'access' | 'rebuild',
-    localEdit: boolean | 'history' = false,
+    localEdit = false,
     trace?: LocalEditRunTrace,
   ): Promise<World> {
     if (this.pending) return Promise.reject(new Error('Un calcul est déjà en cours.'));

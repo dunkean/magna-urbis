@@ -215,7 +215,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     historyBuild.dataset.townGrow = 'history';
     setText(historyBuild, 'Generate with this history');
     history.panel.append(historyBuild);
-    mountTimelineButton(history.panel, state, state.world, key, s.name || translate('Settlement history'));
+    mountTimelineButton(history.panel, state, actions, state.world, key, s.name || translate('Settlement history'));
     const syncHistoryButton = () => {
       historyBuild.hidden = !history.enabled.checked;
     };
@@ -227,7 +227,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
       if (history.enabled.checked) {
         const growth = history.read();
         if (!growth) return;
-        const changes = old?.from !== growth.from || old?.target !== growth.target;
+        const changes = old?.at !== undefined || old?.from !== growth.from || old?.target !== growth.target;
         const issue =
           (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') === 'typescript'
             ? GROWTH_ENGINE_ERROR

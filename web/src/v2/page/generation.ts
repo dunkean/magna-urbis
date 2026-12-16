@@ -10,7 +10,7 @@ import { setText } from '../i18n';
 import { settlementDisplayName } from '../mapPresentation';
 import type { UrbanBuilding, World } from '../../gen/types';
 import type { Action } from '../client';
-import type { V2TownStage } from '../contracts';
+import type { TownGrowth, V2TownStage } from '../contracts';
 import { forcedUseRefusal } from '../urbanEditOptions';
 import { applyBuildingEdits, townUrban, buildingSignature, type BuildingEditConflict } from '../edits';
 import { stagesForAction } from '../stageRegistry';
@@ -26,7 +26,8 @@ import { displayedOrHidden } from './visibility';
 import { beginLocalEditTrace } from '../localEditTrace';
 import { createDisplayFollowUp } from '../localEditSettle';
 import type { RustTownSnapshot } from '../rustUrban';
-import { GROWTH_PROTECTION_ERROR, shownTownProtections, townBuildingEdits, townGrowthEditIssue } from '../townGrowth';
+import { selectPopulation } from '../townTimeline';
+import { setTownGrowth, GROWTH_PROTECTION_ERROR, shownTownProtections, townBuildingEdits, townGrowthEditIssue } from '../townGrowth';
 
 function checkHistoricalEdits(before: World | undefined, previous: World | undefined, result: World, mods: unknown[], local: boolean): void {
   const old = previous?.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
@@ -75,7 +76,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
 
   /** `local`: an edit made from a selection inside the built town `key` (quarter, block, parcel, building). Only that
    * town is rebuilt: its neighbours, the countryside, the terrain and the land use are kept. */
-  async function generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom = false, local = false): Promise<boolean> {
+  async function generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom = false, local = false, history?: TownGrowth): Promise<boolean> {
     const localEdit = local && action === 'town' && !!key;
     const trace = localEdit ? beginLocalEditTrace?.({ action: 'town', town: key!, stage: townStage }) : undefined;
     if (state.busy) {
@@ -134,7 +135,11 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       const base = state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world;
       // A local edit comes back with the objects of `base` it did not change (localEditIntern.ts): the display redoes that town only.
       trace?.phase('engineStart');
-      const result = await state.client.run(action, state.settings, base, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
+      // Stage the recipe separately. A failed or cancelled run must leave
+      // both the active map and its saved population untouched.
+      const settings = history ? structuredClone(state.settings) : state.settings;
+      if (history && key) setTownGrowth(settings, key, history);
+      const result = await state.client.run(action, settings, base, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
       trace?.phase('engineEnd');
       if (state.cancelled) return false;
       checkHistoricalEdits(state.world, base, result, state.mods, localEdit);
@@ -145,9 +150,24 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       state.labelBaseline = undefined;
       if (!localEdit) applyLabelEdits(result, state.settings.naming?.labels);
       applyRpgPins(result, state.settings.naming);
-      state.pristine = result;
       const edited = applyBuildingEdits(result, state.mods);
+      if (history && key) {
+        try {
+          await displayedOrHidden(state.client.show(edited.world, true));
+          await displayedOrHidden(state.client.displaySettled());
+          if (state.cancelled) {
+            if (state.world) await state.client.show(state.world, true);
+            return false;
+          }
+        } catch (error) {
+          if (state.world) await state.client.show(state.world, true);
+          throw error;
+        }
+        setTownGrowth(state.settings, key, history);
+      }
+      state.pristine = result;
       state.world = edited.world;
+      if (history) actions.touchRecipe();
       if (edited.skipped) actions.log(`${edited.skipped} edit(s) no longer match their original building.`);
       reportProtectedConflicts(actions, edited.conflicts);
       setText($('#progress-label'), 'Drawing the map…');
@@ -156,7 +176,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       actions.log('Preparing the scene and drawing in the render worker…');
       trace?.phase('showStart');
       showStart = performance.now();
-      await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));
+      if (!history) await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));
       trace?.phase('showEnd');
       // A newer show (preference redraw, appearance change) took the map meanwhile: the display waits stay correct
       // because displaySettled always follows the renderer's last revision.
@@ -193,7 +213,10 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         if (!refused) actions.toast(warnings);
       }
       trace?.phase('inspectorStart');
-      if (key && retainedSelection?.settlement === key) {
+      if (history) {
+        // updateWorld already refreshed any open inspector. Leave the map
+        // controls and the current camera alone while browsing the timeline.
+      } else if (key && retainedSelection?.settlement === key) {
         const buildings = townUrban(state.world, key)?.buildings ?? [],
           identity = retainedSelection.building as UrbanBuilding & { nativeRequestId?: string; nativeId?: string };
         const index = buildings.findIndex(b => (identity.nativeRequestId ? (b as typeof identity).nativeRequestId === identity.nativeRequestId : identity.nativeId ? (b as typeof identity).nativeId === identity.nativeId : buildingSignature(b) === buildingSignature(identity)));
@@ -243,7 +266,12 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
     }
     return completed;
   }
-  return { smallPlaceRecipeKey, generateMainOnly, generate };
+  async function selectHistoryStage(key: string, population: number): Promise<boolean> {
+    const growth = state.settings.urban?.local?.[key]?.growth;
+    if (!growth || state.busy) return false;
+    return generate('town', key, 'buildings', undefined, undefined, undefined, false, false, selectPopulation(growth, population));
+  }
+  return { smallPlaceRecipeKey, generateMainOnly, generate, selectHistoryStage };
 }
 
 export function mountBackgroundPlaces(state: PageState, actions: PageActions): void {
