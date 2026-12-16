@@ -1,9 +1,11 @@
 import type { TownEvent, TownGrowth } from '../contracts';
 import type { RustTownSnapshot } from '../rustUrban';
 import { numberLocale, registerMessages, translate } from '../i18n';
-import { appendLeg, endpoints, historyAt, withEvent } from '../townTimeline';
+import { appendLeg, endpoints, historyAt, removeTownEvent, withEvent } from '../townTimeline';
 import { TOWN_POPULATION_LIMIT, validTownGrowth } from '../townGrowth';
 import { urbanCultureChoices } from '../urbanControlSchema';
+import type { PageState } from './contract';
+import { drawHistoricalWall } from './townWallSketch';
 
 registerMessages(
   Object.fromEntries(
@@ -15,6 +17,18 @@ registerMessages(
       'At current stage': 'À l’étape actuelle',
       'Change culture': 'Changer de culture',
       'Build a wall': 'Construire une enceinte',
+      'Draw a wall': 'Tracer une enceinte',
+      'Edit outline': 'Modifier le tracé',
+      'Suggest outline': 'Proposer un tracé',
+      'Use this outline': 'Utiliser ce tracé',
+      'Click to add corners. Drag a corner to move it. Enclose all blocks and leave space for gates.': 'Cliquez pour ajouter des sommets. Faites-les glisser pour les déplacer. Entourez tous les îlots et laissez de la place aux portes.',
+      'Keep the outline outside all blocks and walls.': 'Gardez le tracé à l’extérieur des îlots et des enceintes.',
+      'Separate the corners and avoid crossing the wall.': 'Espacez les sommets et évitez les croisements.',
+      'No safe wall circuit around the retained blocks and their access roads.': 'Aucune enceinte ne peut entourer les îlots conservés et leurs accès avec ce tracé.',
+      'Draw the wall closer to the town so a street can reach a gate.': 'Rapprochez le tracé de la ville pour qu’une rue puisse rejoindre une porte.',
+      'Leave more space between the drawn wall and existing blocks or walls.': 'Laissez plus de place entre le tracé et les îlots ou enceintes existants.',
+      'Enclose the town centre, all existing blocks and earlier walls.': 'Entourez le centre, tous les îlots et les enceintes existantes.',
+      'Draw a simple closed wall inside the map, with at least one metre between corners.': 'Tracez une enceinte fermée sur la carte, sans croisement et avec au moins un mètre entre les sommets.',
       'Convert to boulevard': 'Transformer en boulevard',
       Wall: 'Enceinte',
       Weathering: 'Dégradation',
@@ -30,7 +44,7 @@ registerMessages(
   ),
 );
 
-export function historyEditor(commit: (growth: TownGrowth) => void) {
+export function historyEditor(commit: (growth: TownGrowth) => void, state: PageState) {
   const panel = document.createElement('details');
   panel.className = 'history-editor';
   const title = document.createElement('summary');
@@ -88,7 +102,21 @@ export function historyEditor(commit: (growth: TownGrowth) => void) {
         }),
       );
       const walls = layout.enclosures?.filter(w => !w.purpose && w.edit_key) ?? [];
-      if (!walls.length) row(button('Build a wall', () => add({ ...date, kind: 'wall' })));
+      const currentTrace = g.events?.find(e => e.kind === 'wall' && e.path && e.leg === leg && e.population === population);
+      const outline = currentTrace?.kind === 'wall' ? currentTrace.path : undefined;
+      const sketch = button(outline ? 'Edit outline' : 'Draw a wall', () => {
+        if (!state.world || body.querySelector('.wall-sketch')) return;
+        const draft = drawHistoricalWall(state.world, layout, population, outline, path => add({ ...date, kind: 'wall', path }));
+        body.append(draft);
+        draft.scrollIntoView({ block: 'nearest' });
+      });
+      sketch.id = 'town-history-draw-wall';
+      if (!walls.length)
+        row(
+          button('Build a wall', () => add({ ...date, kind: 'wall' })),
+          sketch,
+        );
+      else row(sketch);
       walls.forEach((w, i) =>
         row(
           translate('Wall') + ' ' + (i + 1),
@@ -117,8 +145,8 @@ export function historyEditor(commit: (growth: TownGrowth) => void) {
     }
     const events = [...(g.events ?? [])].sort((a, b) => a.leg - b.leg || Math.sign(points[a.leg + 1] - points[a.leg]) * (a.population - b.population));
     for (const e of events) {
-      const label = e.kind === 'culture' ? e.culture : e.kind === 'use' ? e.role : e.kind === 'wall' ? translate(e.remove ? 'Convert to boulevard' : 'Build a wall') : translate('Weathering') + ' ' + Math.round(e.exposure * 100) + '%';
-      const remove = button('×', () => commit({ ...g, events: g.events?.filter(other => other !== e) }));
+      const label = e.kind === 'culture' ? e.culture : e.kind === 'use' ? e.role : e.kind === 'wall' ? translate(e.remove ? 'Convert to boulevard' : e.path ? 'Draw a wall' : 'Build a wall') : translate('Weathering') + ' ' + Math.round(e.exposure * 100) + '%';
+      const remove = button('×', () => commit(removeTownEvent(g, e)));
       remove.ariaLabel = translate('Remove event');
       row(e.leg + 1 + ' · ' + number.format(e.population) + ' · ' + label, remove);
     }

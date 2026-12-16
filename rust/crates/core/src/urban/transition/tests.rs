@@ -1,5 +1,6 @@
 use super::*;
 use crate::urban::{Block, Quarter, UrbanStructure, generate_quarters};
+mod evolution;
 
 fn flat() -> Surface<'static> {
     Surface {
@@ -267,6 +268,37 @@ fn dated_wall_then_boulevard_preserves_the_town() {
     assert_eq!(town.blocks[0].shape, origin.blocks[0].shape);
     let ring = town.streets.iter().find(|s| s.role == "ring").unwrap();
     assert!(gates.iter().all(|&p| ring.path.iter().any(|&q| distance(p, q) < 0.01)));
+}
+
+#[test]
+fn drawn_wall_has_one_date_and_an_exact_trace() {
+    let origin = single_block();
+    let first = g::rectangle(2010., 1965., 2195., 2095.).outer;
+    let build = |layout: Layout, path| {
+        let cfg = LayoutConfig {
+            fortification: "wall".into(),
+            growth_circuit: Some(path),
+            growth_base: Some(Box::new(GrowthBase { from: 500, layout })),
+            ..Default::default()
+        };
+        generate_quarters("growth", &[site(500)], &cfg, flat(), &[]).map(|mut plans| plans.remove(0))
+    };
+    let walled = build(origin.clone(), first.clone()).unwrap();
+    let inner = &walled.enclosures[0];
+    assert_eq!(inner.path[..first.len()], first[..]);
+    assert!(!inner.gates.is_empty());
+    assert!(walled.config.as_ref().unwrap().growth_circuit.is_none());
+    let second = g::rectangle(1970., 1925., 2235., 2135.).outer;
+    let town = build(walled.clone(), second.clone()).unwrap();
+    assert_eq!(town.enclosures.len(), 2);
+    assert_eq!(town.enclosures[0].path, inner.path);
+    assert_eq!(town.enclosures[1].path[..second.len()], second[..]);
+    assert_eq!(town.blocks[0].shape, origin.blocks[0].shape);
+    assert!(build(walled, first.clone()).is_err());
+    let mut crossed = first;
+    crossed.swap(1, 2);
+    assert!(build(origin.clone(), crossed).is_err());
+    assert!(build(origin, g::rectangle(2062., 1990., 2170., 2052.).outer).is_err());
 }
 
 #[test]

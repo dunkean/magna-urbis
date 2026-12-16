@@ -98,25 +98,23 @@ function projectTown(snapshot: RustTownSnapshot, population: number, culture: st
     role: wall.purpose ? 'castle' : 'town',
   }));
   const parcels = partition?.parcels ?? [];
+  const phaseCulture = (quarter: number, phase: number) => layout.config?.overrides?.quarters?.[String(quarter)]?.culture || layout.phases?.[phase]?.culture || layout.culture || culture;
   return {
     footprintH,
     footprint: footprintH.map(p => p.outer),
     population,
     culture,
-    cultures: [culture],
+    cultures: [...new Set([culture, ...layout.quarters.map((q, i) => phaseCulture(i, q.phase))])],
     ...(stiltCulture(layout.culture) && { renderHints: { towerShape: 'round', stilts: true } }),
     archetype: population < 200 ? 'hamlet' : population < 1200 ? 'nucleated-village' : 'town',
     morphology: `rust:${layout.structure?.family ?? layout.culture}`,
     blocks: layout.blocks.map(b => (b.kind === 'deleted' ? [] : b.shape.outer)),
-    blockInfo: layout.blocks.map(b => ({ quarter: b.quarter, phase: b.phase ?? 0, zone: zone(b.zone), kind: b.kind === 'place' || b.kind === 'market' || b.kind === 'church' || b.kind === 'green' || b.kind === 'compound' ? b.kind : 'block', culture })),
-    quarters: layout.quarters.map((q, index) => ({
-      poly: quarterEditSource(layout, index).deleted ? { outer: [], holes: [] } : q.shape,
-      phase: q.phase,
-      zone: zone(q.zone),
-      streetSpace: [],
-      nativeId: quarterEditKey(layout, index),
-      culture: layout.config?.overrides?.quarters?.[String(index)]?.culture ?? layout.phases?.[q.phase]?.culture ?? layout.culture ?? culture,
-    })),
+    blockInfo: layout.blocks.map(b => {
+      const phase = b.phase ?? layout.quarters[b.quarter]?.phase ?? 0;
+      const kind = b.kind === 'place' || b.kind === 'market' || b.kind === 'church' || b.kind === 'green' || b.kind === 'compound' ? b.kind : 'block';
+      return { quarter: b.quarter, phase, zone: zone(b.zone), kind, culture: phaseCulture(b.quarter, phase) };
+    }),
+    quarters: layout.quarters.map((q, index) => ({ poly: quarterEditSource(layout, index).deleted ? { outer: [], holes: [] } : q.shape, phase: q.phase, zone: zone(q.zone), streetSpace: [], nativeId: quarterEditKey(layout, index), culture: phaseCulture(index, q.phase) })),
     phases: (layout.phases ?? []).map((phase, id) => ({ id, kind: phase.kind === 'village' ? 'village' : id === 0 ? 'core' : phase.kind === 'faubourg' ? 'faubourg' : 'ring', zone: zone(phase.zone), region: phase.shapes, walled: false, fossil: false })),
     streets: layout.streets.map(street => ({
       path: street.path,

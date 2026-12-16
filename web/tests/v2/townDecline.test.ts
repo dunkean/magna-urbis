@@ -125,6 +125,20 @@ function builtTown(): RustTownSnapshot {
 }
 
 describe('inherited town decline', () => {
+  it('reoccupies a tower and keeps its collective geometry through vacancy', () => {
+    const peak = builtTown();
+    const partition = peak.partitions![0];
+    const building = peak.scene!.buildings[0];
+    peak.scene!.buildings[0] = Object.assign({ ...building, function: 'collective' as const }, { programme: { role: 'housing.tower', households: 1 } });
+    partition.programme!.allocations[0] = { ...partition.programme!.allocations[0], unit: 'usefulAreaM2', function: 'collective', role: 'housing.tower', households: 1, residents: 0, capacity: 1000 };
+    const aged = declineTown(peak, { population: 0, peakPopulation, abandonment: 1 });
+    const vacant = aged.snapshot.scene!.buildings.find(item => item.id === building.id);
+    expect(vacant?.historicalCondition).toBe('vacant');
+    expect(vacant?.footprint).toBe(building.footprint);
+    const restored = declineTown(peak, { population: 4, peakPopulation, abandonment: 0, previous: aged.state });
+    expect(restored.state.lots[building.parcel_id]).toMatchObject({ residents: 4, condition: 'occupied' });
+    expect(cityReachedPopulation(4, [restored.snapshot.partitions![0].programme], restored.snapshot.scene)?.reached).toBe(4);
+  });
   it('first reduces occupation and keeps the households in existing properties without changing the streets or plots', () => {
     const peak = builtTown();
     const population = peakPopulation - 9;

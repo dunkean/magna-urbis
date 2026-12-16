@@ -335,6 +335,7 @@ export interface LayoutConfig extends Omit<ParcelConfig, 'operator' | 'zoneOpera
   /** Runtime input of a quarter regeneration, consumed by the quarters stage. */
   retainedQuarterPlan?: { layout: import('./urban').Layout; quarters: number[]; keepStreets: number[] };
   /** Runtime input for historical growth. Kept outside the returned layout config. */
+  growthCircuit?: import('./urban').Point[];
   growthBase?: { from: number; layout: import('./urban').Layout };
   programme: ProgrammeContext;
   axisAlignment: 'regional' | 'culture';

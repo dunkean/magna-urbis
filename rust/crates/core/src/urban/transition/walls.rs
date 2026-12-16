@@ -1,6 +1,8 @@
 //! Raise the first town circuit around existing blocks. A later transition
 //! never refits this circuit. Its external streets seed the next extension.
-use super::{Layout, LayoutConfig, Point, Rng, Shape, Site, Street, Surface, distance, g, streets::Obstacles};
+use super::{
+    Layout, LayoutConfig, Point, Rng, Shape, Site, Street, Surface, distance, g, streets::Obstacles,
+};
 use crate::urban::{Enclosure, composition, fortification, neighbours, profiles, routing};
 use geo::{Buffer, ConvexHull, MultiPolygon};
 
@@ -14,14 +16,19 @@ fn removed(e: &Enclosure, cfg: &LayoutConfig) -> bool {
 }
 
 pub(super) fn requested(l: &Layout, cfg: &LayoutConfig) -> bool {
-    l.enclosures.iter().any(|e| removed(e, cfg))
+    cfg.growth_circuit.is_some()
+        || l.enclosures.iter().any(|e| removed(e, cfg))
         || (!l.enclosures.iter().any(|e| e.purpose.is_empty())
             && matches!(cfg.fortification.as_str(), "wall" | "hedge" | "palisade"))
 }
 
 /// Reuse the old right of way. A curtain may run over water or across a
 /// steep bank, where only its dry connected sections can become streets.
-pub(super) fn retire(l: &mut Layout, cfg: &LayoutConfig, surface: Surface<'_>) -> Result<bool, String> {
+pub(super) fn retire(
+    l: &mut Layout,
+    cfg: &LayoutConfig,
+    surface: Surface<'_>,
+) -> Result<bool, String> {
     if !l.enclosures.iter().any(|e| removed(e, cfg)) {
         return Ok(false);
     }
@@ -83,7 +90,10 @@ pub(super) fn retire(l: &mut Layout, cfg: &LayoutConfig, surface: Surface<'_>) -
             l.streets.push(ring);
         }
         if before == l.streets.len() {
-            return Err("The old wall has no dry, connected boulevard clear of the retained buildings.".into());
+            return Err(
+                "The old wall has no dry, connected boulevard clear of the retained buildings."
+                    .into(),
+            );
         }
     }
     Ok(true)
@@ -162,7 +172,10 @@ fn approaches(
                 .streets
                 .iter()
                 .flat_map(|s| s.path.windows(2))
-                .any(|w| g::segment_hit(a, b, w[0], w[1]).is_some() || g::distance(gate, w[0], w[1]).0 < 4.0)
+                .any(|w| {
+                    g::segment_hit(a, b, w[0], w[1]).is_some()
+                        || g::distance(gate, w[0], w[1]).0 < 4.0
+                })
             || g::ribbon(&[a, b], &[width, width])
                 .iter()
                 .any(|r| built.overlaps(r) || mask.is_some_and(|m| m.refuses(&r.outer)))
@@ -180,6 +193,50 @@ fn approaches(
     composition::gates(path, &layout.streets)
 }
 
+fn drawn_ring(
+    outer: Vec<Point>,
+    layout: &Layout,
+    fixed: &mut Vec<Shape>,
+    surface: Surface<'_>,
+) -> Result<Shape, String> {
+    let ring = Shape {
+        outer,
+        holes: vec![],
+    };
+    let points = &ring.outer;
+    if !(3..=512).contains(&points.len())
+        || points
+            .iter()
+            .any(|p| !(0.0..=surface.width).contains(&p.x) || !(0.0..=surface.width).contains(&p.y))
+        || points
+            .iter()
+            .zip(points.iter().cycle().skip(1))
+            .any(|(&a, &b)| distance(a, b) < 1.)
+        || !g::simple(&ring)
+        || g::area(&ring) < 1.
+    {
+        return Err(
+            "Draw a simple closed wall inside the map, with at least one metre between corners."
+                .into(),
+        );
+    }
+    // Keep earlier walls, including their works, inside this new ring.
+    // Checking the edges as well as vertices catches concave crossings.
+    for wall in &layout.enclosures {
+        fixed.extend(wall.reserve.iter().cloned());
+        fixed.extend(g::ribbon(&wall.path, &vec![2.; wall.path.len()]));
+    }
+    if fixed
+        .iter()
+        .flat_map(|s| &s.outer)
+        .any(|&p| !g::contains(&ring, p))
+        || !g::contains(&ring, layout.center)
+    {
+        return Err("Enclose the town centre, all existing blocks and earlier walls.".into());
+    }
+    Ok(ring)
+}
+
 pub(super) fn fortify(
     layout: &mut Layout,
     site: &Site,
@@ -188,26 +245,33 @@ pub(super) fn fortify(
     mask: Option<&neighbours::Mask>,
     roads: &[Street],
     rng: &Rng,
+    circuit: Option<Vec<Point>>,
 ) -> Result<(), String> {
-    let profile = profiles::settlement_profile(&layout.culture, site.population, cfg.footprint.epochs);
+    let profile =
+        profiles::settlement_profile(&layout.culture, site.population, cfg.footprint.epochs);
     let kind = profiles::fortification(profile, &cfg.fortification, site.population);
-    let occupied: Vec<_> = layout.blocks.iter().map(|b| b.shape.clone()).collect();
-    let hull = MultiPolygon(occupied.iter().map(g::polygon).collect()).convex_hull();
-    let built = Obstacles::new(occupied);
+    let mut fixed: Vec<_> = layout.blocks.iter().map(|b| b.shape.clone()).collect();
+    let drawn = circuit.is_some();
+    let custom = circuit
+        .map(|outer| drawn_ring(outer, layout, &mut fixed, surface))
+        .transpose()?;
+    let hull = (!drawn).then(|| MultiPolygon(fixed.iter().map(g::polygon).collect()).convex_hull());
+    let rings = custom
+        .into_iter()
+        .chain([16.0, 32.0, 54.0].into_iter().filter_map(|margin| {
+            let outline = g::shapes(hull.as_ref()?.buffer(margin)).pop()?;
+            Some(fortification::curtain_trace(&outline))
+        }));
+    let built = Obstacles::new(fixed);
     let prefix = layout.streets.len();
     let mut warnings = vec![];
-    for margin in [16.0, 32.0, 54.0] {
+    for ring in rings {
         layout.streets.truncate(prefix);
-        let Some(outline) = g::shapes(hull.buffer(margin)).pop() else {
-            continue;
-        };
-        let ring = fortification::curtain_trace(&outline);
         if ring.outer.len() < 3
             || !g::simple(&ring)
-            || ring
-                .outer
-                .iter()
-                .any(|p| !(0.0..=surface.width).contains(&p.x) || !(0.0..=surface.width).contains(&p.y))
+            || ring.outer.iter().any(|p| {
+                !(0.0..=surface.width).contains(&p.x) || !(0.0..=surface.width).contains(&p.y)
+            })
         {
             continue;
         }
@@ -216,10 +280,34 @@ pub(super) fn fortify(
         if mask.is_some_and(|m| m.refuses(&path)) {
             continue;
         }
+        if drawn
+            && g::ribbon(&path, &vec![2.; path.len()])
+                .iter()
+                .any(|s| built.overlaps(s))
+        {
+            return Err(
+                "Leave more space between the drawn wall and existing blocks or walls.".into(),
+            );
+        }
         let banks = composition::water_gates(&path, surface);
         let gates = approaches(layout, &ring, &path, &built, cfg, surface, mask, roads);
         if gates.is_empty() {
+            if drawn {
+                return Err(
+                    "Draw the wall closer to the town so a street can reach a gate.".into(),
+                );
+            }
             continue;
+        }
+        let mut gates = gates;
+        if drawn {
+            // Regional roads can cross the new circuit beyond the urban
+            // street network. Keep their passages open as well.
+            for gate in composition::gates(&path, roads) {
+                if !gates.iter().any(|&p| distance(p, gate) < 2.) {
+                    gates.push(gate);
+                }
+            }
         }
         let (relief, _) = fortification::terrain(&[ring], surface);
         let mut style = fortification::resolve(
@@ -284,7 +372,7 @@ pub(super) fn fortify(
     }
     layout.streets.truncate(prefix);
     let reason = "No safe wall circuit around the retained blocks and their access roads.";
-    if cfg.fortification != "culture" {
+    if drawn || cfg.fortification != "culture" {
         return Err(reason.into());
     }
     layout.warnings.push(reason.into());

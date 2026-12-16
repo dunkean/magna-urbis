@@ -2,6 +2,9 @@
 //! Only the new runs have a land budget. The coarse count stops the
 //! search, then exact polygons and the cadastral frontage test decide
 //! what is actually admitted.
+mod bends;
+pub(super) use bends::adjust;
+
 use super::{Layout, LayoutConfig, Point, Rng, Shape, Street, Surface, distance, g, neighbours, parcels, programme};
 use crate::urban::street_graph::growth::Travel;
 use crate::urban::{Block, Morph, Quarter, routing};

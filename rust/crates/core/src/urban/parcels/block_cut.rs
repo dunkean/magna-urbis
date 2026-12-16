@@ -69,7 +69,14 @@ pub(super) fn cut_block(
     if let Some(salt) = block_edit.and_then(|e| e.salt).filter(|s| *s > 0) { fork_label.push_str(&format!("/block-salt:{salt}")); }
     // Probe memo (`probe_cache`): the cut below reads exactly the inputs
     // keyed here. Camps read the whole layout and are never memoised.
-    let memoise = crate::urban::probe_cache::enabled() && !(operator.as_str() == "culture" && camp::enabled(morph));
+    let incoming = layout.structure.as_ref().and_then(|s| s.growth.as_ref())
+        .and_then(|history| history.infill_cultures.get(&bi))
+        .filter(|_| operator.as_str() == "culture" && cfg.zone == "auto" && cfg.preset == "culture"
+            && block_edit.is_none() && !cfg.overrides.parcels.keys().any(|id| id.starts_with(block_id.as_str()))
+            && !layout.config.as_ref().is_some_and(|c| c.overrides.quarters.contains_key(&block.quarter.to_string())));
+    // A cross-cultural split reads both cultures' architecture profiles,
+    // beyond the single block recipe in the ordinary probe key.
+    let memoise = incoming.is_none() && crate::urban::probe_cache::enabled() && !(operator.as_str() == "culture" && camp::enabled(morph));
     let inputs = ProbeInputs {
         seed, cfg, layout, fronts: block_fronts, bi, block, block_id: &block_id,
         fork_label: &fork_label, culture, block_culture, period, route_op,
@@ -77,7 +84,7 @@ pub(super) fn cut_block(
         morph, faces, plan, borrowed: *borrowed,
     };
     cut_with_memo(inputs, memoise, covered, || {
-        cut_regular(preparation, &prepared, block, bi, &block_id, root, &fork_label, block_fronts)
+        cut_regular(preparation, &prepared, block, bi, &block_id, root, &fork_label, block_fronts, incoming.map(String::as_str))
     })
 }
 
@@ -90,6 +97,7 @@ fn cut_regular(
     root: &Rng,
     fork_label: &str,
     block_fronts: &[Front],
+    incoming: Option<&str>,
 ) -> BlockCut {
     let Preparation { layout, cfg, plan, .. } = *preparation;
     let PreparedBlock {
@@ -543,6 +551,11 @@ fn cut_regular(
             for p in &mut retry { p.provenance.push("served-block-infill".into()); }
             parcels = retry;
         }
+    }
+    if let Some(incoming) = incoming
+        && !camp && !matches!(morph.text("plotOp"), "wholeBlock" | "garden" | "compound")
+    {
+        super::historical::split_frontages(&mut parcels, layout, &fronts, incoming, floor, &admission, fallback.as_ref());
     }
     for p in &mut parcels {
         p.pressure = occupation;

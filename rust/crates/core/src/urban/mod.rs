@@ -128,6 +128,9 @@ pub fn generate_quarters(
 ) -> Result<Vec<Layout>, String> {
     // Historical plans depend on the complete realised geometry. They do
     // not enter the ordinary plan memo or the reconstruction ladders.
+    if config.growth_circuit.is_some() && config.growth_base.is_none() {
+        return Err("A dated wall needs a historical source layout.".into());
+    }
     if config.growth_base.is_some() {
         pipeline::validate(config, surface, roads, sites)?;
         let [site] = sites else { return Err("Growth requires one settlement.".into()) };

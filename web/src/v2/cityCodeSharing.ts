@@ -4,13 +4,14 @@ import { parseAzgaarBurg } from './externalCity/azgaar';
 import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
 import { payloadOptions } from './cityEmbedOptions';
 import { FMG_EXPORT_SCRIPT } from './externalCity/fmgExport';
-import { mountFmgMapDialog } from './fmg/fmgMapDialog';
+import { mountFmgMapDialog, type FmgRegionUpdateBindings } from './fmg/fmgMapDialog';
 import type { V2Settings } from './contracts';
 import { exportRetentionNotice } from './exportOptions';
 import { insertHTML, setText, registerMessages, translate } from './i18n';
 
 interface CityCodeBindings {
   extendBurg?(hints: import('./externalCity/types').ExternalCityHints): Promise<void>;
+  extendRegion?: FmgRegionUpdateBindings;
   getSettings(): V2Settings;
   /** Names a saved block edit by its position in the plan on screen. */
   blockAddress: BlockAddress;
@@ -110,7 +111,7 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
   const script = find<HTMLTextAreaElement>('fmg-script');
   const scriptStatus = find('fmg-copy-status');
   script.value = FMG_EXPORT_SCRIPT;
-  mountFmgMapDialog(find('fmg-map-import'), { busy: bindings.busy, load: settings => bindings.load({ settings, mods: [] }, 'Azgaar FMG') });
+  const refreshRegionUpdate = mountFmgMapDialog(find('fmg-map-import'), { busy: bindings.busy, load: settings => bindings.load({ settings, mods: [] }, 'Azgaar FMG'), continuation: bindings.extendRegion });
 
   function openCode() {
     setText(codeError, '');
@@ -128,6 +129,7 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
     setText(fmgError, '');
     setText(scriptStatus, '');
     fmgDialog.showModal();
+    refreshRegionUpdate();
   };
   find('fmg-close').onclick = () => fmgDialog.close();
   find('fmg-copy-script').onclick = async () => {

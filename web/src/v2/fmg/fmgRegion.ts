@@ -61,6 +61,11 @@ export function fmgCropSettings(map: FmgMap, crop: FmgCrop, filename: string, cu
   burgs.forEach((burg, index) => {
     if (burg.growth) setTownGrowth(settings, list[index].key, burg.growth);
   });
-  settings.region = { autoBuildPopulation: 0, resolution: RESOLUTION, placement: { mode: 'list', list } };
+  const duplicates = new Set(map.duplicateBurgIds);
+  const fmgSource =
+    map.worldId && map.seed
+      ? { worldId: map.worldId, seed: map.seed, width: map.width, height: map.height, crop, burgs: burgs.flatMap(({ id, x, y, sourceCulture, walls }, index) => (duplicates.has(id) ? [] : [{ key: list[index].key, id, x, y, sourceCulture, walls }])) }
+      : undefined;
+  settings.region = { autoBuildPopulation: 0, resolution: RESOLUTION, placement: { mode: 'list', list }, ...(fmgSource && { fmgSource }) };
   return settings;
 }

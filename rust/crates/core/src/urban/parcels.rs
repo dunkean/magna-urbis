@@ -28,6 +28,7 @@ mod cutting_tests;
 mod depth;
 mod families;
 mod fields;
+mod historical;
 mod identity;
 mod landmark;
 mod lot_envelopes;
@@ -50,6 +51,7 @@ mod strip_placement;
 mod tidy;
 mod wall_lots;
 pub(super) use admission::{compact_fallback, witnessed_by};
+pub(super) use historical::INFILL;
 pub(super) use contacts::{
     Front, FrontageIndex, access_fronts, block_contacts, block_contacts_indexed,
     continuous_frontage, network_contacts,

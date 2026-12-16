@@ -17,6 +17,7 @@ import { resolveAutoBackend } from '../runtimeChoices';
 import { restoreMapNames } from '../mapNaming';
 import { mountCityCodeSharing } from '../cityCodeSharing';
 import { nativeCityRecords } from '../nativeProducts';
+import { continueFmgRegion, FMG_REGION_UPDATE_FAILED } from '../fmg/fmgRegionContinuation';
 import { blockAddress } from '../../../../rust/bridge/urbanBlockEdits';
 import { $ } from './dom';
 import { composeJob, projectJob } from './projectWorkers';
@@ -152,6 +153,20 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
 
   state.cityCodeSharing = mountCityCodeSharing({
     getSettings: () => state.settings,
+    extendRegion: {
+      available: () => !!state.settings.region?.fmgSource && !!state.world?.settlements?.length,
+      plan: map => {
+        const cities = nativeCityRecords(state.world);
+        return continueFmgRegion(
+          state.settings,
+          map,
+          (state.world?.settlements ?? []).map(place => ({ key: place.key, population: place.population, culture: place.culture, walls: cities?.[place.key]?.layouts[0] ? (cities[place.key].layouts[0].enclosures ?? []).filter(wall => !wall.purpose) : undefined })),
+        );
+      },
+      apply: async update => {
+        if (!(await actions.applyFmgRegionUpdate(update))) throw new Error(state.lastRunError || FMG_REGION_UPDATE_FAILED);
+      },
+    },
     extendBurg: async hints => {
       const current = state.world?.settlements?.find(place => place.key === 'main');
       if (!current || !nativeCityRecords(state.world)?.main) throw new Error('Open the original burg first.');

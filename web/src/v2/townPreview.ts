@@ -6,10 +6,18 @@ import { MinHeap } from '../gen/core/pq';
  * earlier stage. Never used as engine input or as a historical baseline. */
 export interface TownSketch {
   population: number;
+  estimated?: boolean;
   blocks: Pick<Layout['blocks'][number], 'shape'>[];
   streets: Layout['streets'];
   enclosures?: Pick<NonNullable<Layout['enclosures']>[number], 'path' | 'gates' | 'towers'>[];
   roofs?: Float32Array;
+}
+
+/** A layout-only sketch below the peak draws the inherited streets. Its request date
+ * and its footprint can have different populations, especially during recovery. */
+export function historicalPreviewSketch(sketch: TownSketch, date: number, peak: number): TownSketch {
+  if (sketch.population !== date) throw new Error('The preview returned a different historical stage.');
+  return date < peak ? { ...sketch, population: peak, estimated: true } : sketch;
 }
 
 export function destinationSketch(layout: Layout, population: number, buildings?: readonly { footprint: Shape[] }[]): TownSketch | undefined {

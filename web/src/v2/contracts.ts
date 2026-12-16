@@ -25,7 +25,9 @@ export interface MapPin {
   typography?: LabelTypography;
 }
 export type UrbanSeedStage = 'composition' | 'streets' | 'parcels' | 'programme' | 'buildings' | 'houses';
-export type TownEvent = { leg: number; population: number } & ({ kind: 'weather'; exposure: number } | { kind: 'culture'; culture: string } | { kind: 'wall'; remove?: string } | { kind: 'use'; parcelId: string; x: number; y: number; role: string });
+export type TownEvent = { leg: number; population: number } & (
+  { kind: 'weather'; exposure: number } | { kind: 'culture'; culture: string } | { kind: 'wall'; remove?: string; path?: { x: number; y: number }[] } | { kind: 'use'; parcelId: string; x: number; y: number; role: string }
+);
 export interface TownGrowth {
   from: number;
   target: number;

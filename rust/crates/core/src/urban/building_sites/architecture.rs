@@ -31,6 +31,14 @@ pub(super) fn drawn_culture(architecture_culture: Option<&str>, seed: &str, layo
     if !matches!(function, "domestic" | "mixed") {
         return None;
     }
+    // A split in a historical quarter keeps its original architecture on
+    // the surviving lot. Only the additional home reads the later style.
+    if let Some(history) = layout.structure.as_ref().and_then(|s| s.growth.as_ref())
+        && let Some(incoming) = history.infill_cultures.get(&parcel.block)
+        && parcel.provenance.iter().any(|tag| tag == super::super::parcels::INFILL)
+    {
+        return Some((incoming.clone(), true));
+    }
     super::super::forms::sheet::houses(layout, seed, &parcel.id, parcel.block, role.starts_with("dwelling.farm")).map(|c| (c.to_owned(), true))
 }
 

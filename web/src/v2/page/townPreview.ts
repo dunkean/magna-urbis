@@ -31,7 +31,7 @@ function path(rings: Point[][], closed = true) {
 
 // Cache paths for just the visible pair. Scrubbing within an interval
 // changes opacity and visibility, without querying the urban engine.
-function prepare(plan: Drawing, arrival?: (p: Point) => number) {
+export function prepareTownDrawing(plan: Drawing, arrival?: (p: Point) => number) {
   const time = (p?: Point) => (p && arrival ? arrival(p) : 0);
   const blocks = plan.blocks.map(({ shape }) => ({ poly: path([shape.outer, ...shape.holes]), at: time(shape.outer[0]) }));
   const streets = plan.streets.flatMap(s => {
@@ -105,7 +105,7 @@ export function createTownPreview(key: string) {
   const format = new Intl.NumberFormat(numberLocale());
   let plans: Drawing[] = [],
     water: Path2D[] = [];
-  let pair: { low: Drawing; high: Drawing; first: ReturnType<typeof prepare>; last?: ReturnType<typeof prepare> } | undefined;
+  let pair: { low: Drawing; high: Drawing; first: ReturnType<typeof prepareTownDrawing>; last?: ReturnType<typeof prepareTownDrawing> } | undefined;
   let left = 0,
     right = 0,
     top = 0,
@@ -123,8 +123,8 @@ export function createTownPreview(key: string) {
     const drawings = new Map<number, Drawing>();
     for (const step of source.steps ?? []) if (step.layout) drawings.set(step.population, { ...step.layout, population: step.population });
     drawings.set(source.from, { ...source.layout, population: source.from });
-    if (destination?.population === target) drawings.set(target, destination);
     if (source.destination?.population === target) drawings.set(target, source.destination);
+    if (destination?.population === target) drawings.set(target, destination);
     if (peak) {
       // A town in decline retains the peak plan. Avoid interpolating back
       // towards the village and erasing roads which still exist.
@@ -166,7 +166,7 @@ export function createTownPreview(key: string) {
     if (!width || !height || !plans.length) return;
     const { low, high, progress } = previewInterval(plans, value);
     if (pair?.low !== low || pair.high !== high) {
-      pair = { low, high, first: prepare(low), last: low !== high ? prepare(high, previewArrival(low, high)) : undefined };
+      pair = { low, high, first: prepareTownDrawing(low), last: low !== high ? prepareTownDrawing(high, previewArrival(low, high)) : undefined };
     }
     const nearest = low === high && low.population !== value;
     status.textContent = translate(nearest ? 'Nearest plan' : low === high && !low.estimated ? 'Saved plan' : 'Estimated') + ' · ' + format.format(nearest ? low.population : value);

@@ -2,6 +2,7 @@ import { insertHTML, numberLocale, registerMessages, setDynamicText, setText, se
 import type { V2Settings } from '../contracts';
 import { dragFmgCrop, fitFmgCrop, fmgBurgsInCrop, FMG_MAP_INVALID, FMG_MAP_TOO_LARGE, readFmgMapFile, type FmgCrop, type FmgMap } from './fmgMap';
 import { fmgCropExtent, fmgCropSettings, FMG_CROP_LIMIT, FMG_CROP_TOO_MANY_BURGS } from './fmgRegion';
+import { FMG_ORIGINAL_REGION, FMG_REGION_UPDATE_FAILED, FMG_UPDATE_ISSUES, FMG_WORLD_MISMATCH, type FmgRegionUpdate } from './fmgRegionContinuation';
 import './fmgMapDialog.css';
 
 const copy = (en: string, fr: string) => {
@@ -28,10 +29,31 @@ const labels = {
   burgs: copy('{count} burgs', '{count} bourgs'),
   width: copy('{width} km wide', '{width} km de large'),
   resized: copy('The source selection is {original} km wide. It will be rescaled to {width} km to fit V2.', 'La sélection d’origine mesure {original} km de large. Elle sera redimensionnée à {width} km pour V2.'),
+  continue: copy('Update towns in the open region', 'Actualiser les villes de la région ouverte'),
+  continuation: copy('The update uses the burgs of your saved crop.', 'La mise à jour reprend les bourgs de votre sélection enregistrée.'),
+  count: copy('Burgs to update · {count}', 'Bourgs à actualiser · {count}'),
+  noUpdates: copy('No burgs to update.', 'Aucun bourg à actualiser.'),
+  more: copy('And {count} more', 'Et {count} autres'),
+  culture: copy('culture', 'culture'),
+  build: copy('build a wall', 'construire une enceinte'),
+  remove: copy('remove the wall', 'retirer l’enceinte'),
 };
 copy(FMG_MAP_INVALID, 'Ce fichier n’est pas une carte Azgaar .map prise en charge.');
 copy(FMG_MAP_TOO_LARGE, 'La carte Azgaar dépasse la limite de 64 Mio.');
 copy(FMG_CROP_TOO_MANY_BURGS, 'Choisissez une zone plus petite. Une région peut contenir jusqu’à 1 000 bourgs.');
+copy(FMG_ORIGINAL_REGION, 'Ouvrez d’abord une région Azgaar générée avec une identité de source enregistrée.');
+copy(FMG_WORLD_MISMATCH, 'Ce fichier .map appartient à un autre monde Azgaar ou utilise un autre système de coordonnées.');
+copy(FMG_REGION_UPDATE_FAILED, 'La mise à jour de la région a échoué.');
+copy(FMG_UPDATE_ISSUES.ambiguous, 'Identifiant de bourg en double dans la carte source');
+copy(FMG_UPDATE_ISSUES.missing, 'Bourg absent de la nouvelle carte');
+copy(FMG_UPDATE_ISSUES.moved, 'Le bourg a changé de position sur la carte source');
+copy(FMG_UPDATE_ISSUES.added, 'Nouveau bourg absent de la liste des villes enregistrées');
+copy(FMG_UPDATE_ISSUES.notPlaced, 'Bourg absent de la région ouverte');
+copy(FMG_UPDATE_ISSUES.noCensus, 'Bourg sans population exploitable dans la carte source');
+copy(FMG_UPDATE_ISSUES.earlier, 'Appliquez d’abord la dernière étape de ce bourg');
+copy(FMG_UPDATE_ISSUES.history, 'Un nouvel historique nécessite deux populations différentes');
+copy(FMG_UPDATE_ISSUES.wall, 'Impossible d’identifier l’enceinte actuelle');
+copy(FMG_UPDATE_ISSUES.invalid, 'Le bourg dépasserait les limites de son historique');
 
 interface View {
   x: number;
@@ -86,7 +108,13 @@ function drawTerrain(canvas: HTMLCanvasElement, map: FmgMap, view: View): void {
   }
 }
 
-export function mountFmgMapDialog(host: HTMLElement, bindings: { busy(): boolean; load(settings: V2Settings): Promise<void> }): void {
+export interface FmgRegionUpdateBindings {
+  available(): boolean;
+  plan(map: FmgMap): FmgRegionUpdate;
+  apply(update: FmgRegionUpdate): Promise<void>;
+}
+
+export function mountFmgMapDialog(host: HTMLElement, bindings: { busy(): boolean; load(settings: V2Settings): Promise<void>; continuation?: FmgRegionUpdateBindings }): () => void {
   insertHTML(
     host,
     'afterbegin',
@@ -96,6 +124,12 @@ export function mountFmgMapDialog(host: HTMLElement, bindings: { busy(): boolean
       <p id="fmg-map-error" class="warning" role="alert"></p>
       <div id="fmg-map-selection" hidden>
         <p id="fmg-map-name"></p>
+        <section id="fmg-map-update" hidden>
+          <p class="hint">${labels.continuation}</p>
+          <p id="fmg-map-update-summary" role="status"></p>
+          <ul id="fmg-map-update-list"></ul>
+          <div class="dialog-actions"><button id="fmg-map-continue" type="button">${labels.continue}</button></div>
+        </section>
         <p class="hint" id="fmg-map-draw">${labels.draw}</p>
         <canvas id="fmg-map-canvas" role="img" aria-label="${labels.canvas}" aria-describedby="fmg-map-draw"></canvas>
         <div class="dialog-actions">
@@ -129,6 +163,10 @@ export function mountFmgMapDialog(host: HTMLElement, bindings: { busy(): boolean
   const summary = get('summary');
   const scaleNotice = get('scale');
   const generate = get<HTMLButtonElement>('generate');
+  const continuation = bindings.continuation;
+  const continueButton = get<HTMLButtonElement>('continue');
+  const updateSummary = get('update-summary');
+  const updateList = get('update-list');
   const zoom = get<HTMLButtonElement>('zoom');
   const overview = get<HTMLButtonElement>('overview');
   const customExtent = get<HTMLInputElement>('extent');
@@ -141,6 +179,36 @@ export function mountFmgMapDialog(host: HTMLElement, bindings: { busy(): boolean
   let filename = '';
   let submitting = false;
   let press: { pointerId: number; point: [number, number] } | undefined;
+
+  function reviewUpdate() {
+    const show = !!map && !!continuation?.available();
+    get('update').hidden = !show;
+    continueButton.disabled = true;
+    updateList.replaceChildren();
+    if (!map || !continuation || !show) return;
+    try {
+      const { updates, issues } = continuation.plan(map);
+      const format = new Intl.NumberFormat(numberLocale());
+      updateSummary.textContent = updates.length ? translate(labels.count).replace('{count}', format.format(updates.length)) : translate(labels.noUpdates);
+      const lines = [
+        ...updates.map(item => [item.name, `${format.format(item.from)} → ${format.format(item.to)}`, ...(item.culture ? [translate(labels.culture)] : []), ...(item.wall ? [translate(labels[item.wall])] : [])].join(' · ')),
+        ...issues.map(issue => `${issue.name} · ${translate(FMG_UPDATE_ISSUES[issue.reason])}`),
+      ];
+      for (const line of lines.slice(0, 12)) {
+        const li = document.createElement('li');
+        li.textContent = line;
+        updateList.append(li);
+      }
+      if (lines.length > 12) {
+        const li = document.createElement('li');
+        li.textContent = translate(labels.more).replace('{count}', format.format(lines.length - 12));
+        updateList.append(li);
+      }
+      continueButton.disabled = submitting || !updates.length;
+    } catch (e) {
+      setText(updateSummary, e instanceof Error ? e.message : FMG_REGION_UPDATE_FAILED);
+    }
+  }
 
   function drawSelection() {
     const x = ((crop.x - view.x) * canvas.width) / view.width;
@@ -213,6 +281,7 @@ export function mountFmgMapDialog(host: HTMLElement, bindings: { busy(): boolean
       setUserText(get('name'), loaded.name ?? filename, labels.file);
       showView({ x: 0, y: 0, width: loaded.width, height: loaded.height });
       selection.hidden = false;
+      reviewUpdate();
       setText(error, '');
     } catch (e) {
       file.value = '';
@@ -283,6 +352,25 @@ export function mountFmgMapDialog(host: HTMLElement, bindings: { busy(): boolean
       submitting = false;
       file.disabled = false;
       updateSelection();
+      reviewUpdate();
     }
   };
+  continueButton.onclick = async () => {
+    if (!map || !continuation || submitting || bindings.busy() || continueButton.disabled) return;
+    submitting = true;
+    continueButton.disabled = generate.disabled = file.disabled = true;
+    setText(error, '');
+    try {
+      await continuation.apply(continuation.plan(map));
+      host.closest('dialog')?.close();
+    } catch (e) {
+      setText(error, e instanceof Error ? e.message : FMG_REGION_UPDATE_FAILED);
+    } finally {
+      submitting = false;
+      file.disabled = false;
+      updateSelection();
+      reviewUpdate();
+    }
+  };
+  return reviewUpdate;
 }

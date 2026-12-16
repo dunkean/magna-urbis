@@ -190,6 +190,20 @@ pub(in super::super) fn lot_morph<'a>(
     culture: &str,
     parcel: &super::super::Parcel,
 ) -> Option<(&'a str, super::super::Morph)> {
+    if let Some(history) = layout.structure.as_ref().and_then(|s| s.growth.as_ref())
+        && history.infill_cultures.get(&parcel.block).is_some_and(|c| c == culture)
+        && parcel.provenance.iter().any(|tag| tag == super::super::parcels::INFILL)
+    {
+        // The historical phase recipe may not exist in this culture.
+        let zone = layout.blocks.get(parcel.block)?.zone.as_str();
+        let pop = layout.programme.as_ref().map_or(history.from, |p| p.population);
+        let recipe = super::super::composition::recipe(culture, pop, zone);
+        let density = partition.config.as_ref().map_or(1., |cfg| cfg.density);
+        let morph = super::super::composition::phase_morph(
+            culture, &recipe, zone, "culture", "auto", density, &serde_json::json!({}), "parcels",
+        ).ok()?;
+        return Some((zone, morph));
+    }
     if super::super::zone_blend::lot_zone(layout, parcel).is_none() {
         return parcel_morph(layout, partition, culture, parcel.block);
     }

@@ -4,12 +4,15 @@ import { CULTURES, SITE_ARCHETYPES, SIZE_SHORTCUT } from '../gen/options';
 import { TERRAIN_RELIEFS } from './terrainSettings';
 import { customPlacesOf, regionalPopulation, withCustomPlaces, type RegionalDemography } from './regionalPopulation';
 import { effectiveRegionalExits, REGIONAL_EXIT_CLASSES } from './regionalExits';
+import { validFmgRegionSource, type FmgRegionSource } from './fmg/fmgRegionSource';
 
 export interface V2RegionSettings {
   demography?: RegionalDemography;
   placement?: Partial<SettlementConfig>;
   /** Position of the FMG burg on the imported map. Only this imported pin can move if its terrain is unsuitable. */
   fmgAnchor?: Point;
+  /** Source identity and census markers of a .map crop, independent of placement. */
+  fmgSource?: FmgRegionSource;
   /** Places the user added or moved: fixed sites every placement keeps, the automatic places being drawn around them.
    * Each one has a position. A manual `placement.list` entry with the same key gives way to it. */
   customPlaces?: SettlementSpec[];
@@ -30,8 +33,8 @@ export interface V2RegionSettings {
 export const DEFAULT_AUTO_BUILD_POPULATION = 500;
 /** The regional recipe that generation depends on: the background build limit is a scheduling choice, not a product input. */
 export function generationRegion(region: V2RegionSettings | undefined): V2RegionSettings | undefined {
-  if (!region || region.autoBuildPopulation === undefined) return region;
-  const { autoBuildPopulation: _limit, ...rest } = region;
+  if (!region || (region.autoBuildPopulation === undefined && region.fmgSource === undefined)) return region;
+  const { autoBuildPopulation: _limit, fmgSource: _source, ...rest } = region;
   return rest;
 }
 export const regionSpec = (key = 'main', population = 300): SettlementSpec => ({ key, name: '', population, culture: 'european-organic', siteType: 'auto', sitePrefs: {} });
@@ -182,7 +185,8 @@ export function validateRegionSettings(value: unknown, width = 100000): void {
     }
   };
   const region = object(value, 'regional settings');
-  fields(region, ['demography', 'placement', 'fmgAnchor', 'customPlaces', 'roads', 'resolution', 'cropSurplus', 'farmlandShare', 'farmingIntensity', 'autoBuildPopulation'], 'region');
+  fields(region, ['demography', 'placement', 'fmgAnchor', 'fmgSource', 'customPlaces', 'roads', 'resolution', 'cropSurplus', 'farmlandShare', 'farmingIntensity', 'autoBuildPopulation'], 'region');
+  if (region.fmgSource !== undefined && !validFmgRegionSource(region.fmgSource)) throw new Error('Invalid Azgaar source identity.');
   if (region.fmgAnchor !== undefined) {
     const anchor = object(region.fmgAnchor, 'FMG burg anchor');
     fields(anchor, ['x', 'y'], 'FMG burg anchor');

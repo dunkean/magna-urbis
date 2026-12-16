@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Settlement, World } from '../../src/gen/types';
 import type { Layout } from '../../../rust/bridge/urban';
 import { rememberOrigin, selectPopulation, timelineAnchor, timelineStops } from '../../src/v2/townTimeline';
-import { destinationSketch, previewArrival, previewInterval, visitRoofs } from '../../src/v2/townPreview';
+import { destinationSketch, historicalPreviewSketch, previewArrival, previewInterval, visitRoofs } from '../../src/v2/townPreview';
 import { defaultSettings } from '../../src/v2/settings';
 import { parseProject, serializeProject } from '../../src/v2/project';
 import { setTownGrowth, validTownGrowth } from '../../src/v2/townGrowth';
@@ -54,6 +54,14 @@ describe('population slider', () => {
 });
 
 describe('growth preview', () => {
+  it('uses the fetched street plan when a recovery date draws the older peak', () => {
+    const sketch = destinationSketch(plan(0), 4000)!;
+    const recovered = historicalPreviewSketch(sketch, 4000, 6400);
+    expect(recovered).toMatchObject({ population: 6400, estimated: true });
+    expect(recovered.streets).toBe(sketch.streets);
+    expect(historicalPreviewSketch(sketch, 4000, 4000)).toBe(sketch);
+    expect(() => historicalPreviewSketch(sketch, 2000, 6400)).toThrow('different historical stage');
+  });
   it('distinguishes known plans from the estimated interval and a missing destination', () => {
     const plans = [500, 3200, 6400].map(population => ({ population }));
     expect(previewInterval(plans, 3200)).toEqual({ low: plans[1], high: plans[1], progress: 0 });

@@ -28,6 +28,44 @@ import { createDisplayFollowUp } from '../localEditSettle';
 import type { RustTownSnapshot } from '../rustUrban';
 import { selectPopulation } from '../townTimeline';
 import { setTownGrowth, GROWTH_PROTECTION_ERROR, shownTownProtections, townBuildingEdits, townGrowthEditIssue } from '../townGrowth';
+import type { FmgRegionUpdate } from '../fmg/fmgRegionContinuation';
+import type { FmgRegionSource } from '../fmg/fmgRegionSource';
+import { sameContent } from '../terrainIntern';
+import type { Layout } from '../../../../rust/bridge/urban';
+
+interface HistoryChange {
+  recipes: ReadonlyMap<string, TownGrowth>;
+  source?: FmgRegionSource;
+}
+
+/** Cascaded neighbors can be evaluated against the new claims. Refuse an update
+ * that would change a built origin or redraw a neighbor outside the new census. */
+function checkFmgOrigins(before: World | undefined, after: World, recipes: ReadonlyMap<string, TownGrowth>): void {
+  const old = before?.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
+  const cities = after.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
+  const geometry = (layout: Layout) => [layout.center, layout.streets, layout.quarters.map(quarter => quarter.shape), layout.blocks.map(block => block.shape), (layout.enclosures ?? []).map(wall => [wall.path, wall.gates, wall.towers])];
+  for (const [key, previous] of Object.entries(old ?? {})) {
+    const updated = cities?.[key];
+    if (previous === updated || !previous.layouts[0]) continue;
+    const recipe = recipes.get(key);
+    const origin = recipe ? (previous.growthSource?.layout ?? previous.layouts[0]) : previous.layouts[0];
+    const received = recipe ? updated?.growthSource?.layout : updated?.layouts[0];
+    if (!recipe && previous.layoutKey === updated?.layoutKey) continue;
+    const keptPlan = origin === received || (received && sameContent(geometry(origin), geometry(received), { left: Infinity }));
+    const name = before?.settlements?.find(place => place.key === key)?.name ?? key;
+    if (!keptPlan) throw new Error(`The Azgaar update would redraw the retained plan of ${name}.`);
+    if (recipe && recipe.from > recipe.target && !recipe.events?.length && !previous.growthSource && previous.scene) {
+      const byId = new Map(updated?.scene?.buildings.map(building => [building.id, building]));
+      const keptBuildings =
+        byId.size === previous.scene.buildings.length &&
+        previous.scene.buildings.every(building => {
+          const retained = byId.get(building.id);
+          return retained && sameContent([building.footprint, building.roof_footprint], [retained.footprint, retained.roof_footprint], { left: Infinity });
+        });
+      if (!keptBuildings) throw new Error(`The Azgaar update would change existing building outlines in ${name}.`);
+    }
+  }
+}
 
 function checkHistoricalEdits(before: World | undefined, previous: World | undefined, result: World, mods: unknown[], local: boolean): void {
   const old = previous?.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
@@ -76,7 +114,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
 
   /** `local`: an edit made from a selection inside the built town `key` (quarter, block, parcel, building). Only that
    * town is rebuilt: its neighbours, the countryside, the terrain and the land use are kept. */
-  async function generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom = false, local = false, history?: TownGrowth): Promise<boolean> {
+  async function generate(action: Action, key?: string, townStage?: V2TownStage, terrainStage?: string, keys?: string[], cityOutput?: string, keepCustom = false, local = false, history?: HistoryChange): Promise<boolean> {
     const localEdit = local && action === 'town' && !!key;
     const trace = localEdit ? beginLocalEditTrace?.({ action: 'town', town: key!, stage: townStage }) : undefined;
     if (state.busy) {
@@ -138,7 +176,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       // Stage the recipe separately. A failed or cancelled run must leave
       // both the active map and its saved population untouched.
       let settings = history ? structuredClone(state.settings) : state.settings;
-      if (history && key) setTownGrowth(settings, key, history);
+      if (history) for (const [town, recipe] of history.recipes) setTownGrowth(settings, town, recipe);
       for (const [town, control] of Object.entries(settings.urban?.local ?? {})) {
         if (!control.growth || (key && key !== town)) continue;
         const protectedBuildings = townBuildingEdits(state.mods, town).flatMap(edit => (edit.op === 'protect' && edit.nativeId ? [edit.nativeId] : []));
@@ -150,10 +188,11 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       trace?.phase('engineEnd');
       if (state.cancelled) return false;
       checkHistoricalEdits(state.world, base, result, state.mods, localEdit);
+      if (history?.source) checkFmgOrigins(base, result, history.recipes);
       trace?.world(base, result);
       if (terrainStage && terrainStage !== 'cover-climate') {
         if (!state.world?.stats['v2.previewStage']) state.previewBase = { world: state.world, pristine: state.pristine };
-      } else state.previewBase = undefined;
+      } else if (!history) state.previewBase = undefined;
       state.labelBaseline = undefined;
       if (!localEdit) applyLabelEdits(result, state.settings.naming?.labels);
       applyRpgPins(result, state.settings.naming);
@@ -164,7 +203,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       actions.log('Preparing the scene and drawing in the render worker…');
       trace?.phase('showStart');
       showStart = performance.now();
-      if (history && key) {
+      if (history) {
         try {
           await displayedOrHidden(state.client.show(edited.world, true));
           await displayedOrHidden(state.client.displaySettled());
@@ -176,7 +215,9 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
           if (state.world) await state.client.show(state.world, true);
           throw error;
         }
-        setTownGrowth(state.settings, key, history);
+        for (const [town, recipe] of history.recipes) setTownGrowth(state.settings, town, recipe);
+        if (history.source) state.settings.region = { ...state.settings.region, fmgSource: history.source };
+        state.previewBase = undefined;
       }
       state.pristine = result;
       state.world = edited.world;
@@ -282,9 +323,14 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
   async function selectHistoryStage(key: string, population: number, recipe?: TownGrowth): Promise<boolean> {
     const growth = recipe ?? state.settings.urban?.local?.[key]?.growth;
     if (!growth || state.busy) return false;
-    return generate('town', key, 'buildings', undefined, undefined, undefined, false, false, selectPopulation(growth, population));
+    return generate('town', key, 'buildings', undefined, undefined, undefined, false, false, { recipes: new Map([[key, selectPopulation(growth, population)]]) });
   }
-  return { smallPlaceRecipeKey, generateMainOnly, generate, selectHistoryStage };
+  async function applyFmgRegionUpdate(update: FmgRegionUpdate): Promise<boolean> {
+    if (!update.updates.length || state.busy) return false;
+    const recipes = new Map(update.updates.map(item => [item.key, item.recipe]));
+    return generate('towns', undefined, 'buildings', undefined, [...recipes.keys()], undefined, false, false, { recipes, source: update.source });
+  }
+  return { smallPlaceRecipeKey, generateMainOnly, generate, selectHistoryStage, applyFmgRegionUpdate };
 }
 
 export function mountBackgroundPlaces(state: PageState, actions: PageActions): void {

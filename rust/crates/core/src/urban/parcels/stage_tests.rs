@@ -11,12 +11,64 @@ use crate::urban::geometry::{area, rectangle};
 use std::collections::BTreeMap;
 
 #[test]
+fn growth_only_the_additional_house_uses_the_later_architecture() {
+    use crate::urban::{GrowthRecord, Surface, UrbanStructure, building_sites, culture};
+    use serde_json::json;
+    let (mut layout, _) = two_quarters("core");
+    layout.culture = "medina".into();
+    layout.structure = Some(UrbanStructure {
+        growth: Some(GrowthRecord {
+            from: 500, origin_population: 500, origin_densify: 0.,
+            retained_blocks: vec![0, 1], retained_quarters: vec![0, 1], dense_blocks: vec![],
+            infill_cultures: BTreeMap::from([(0, "medina".into())]),
+            adjusted_lanes: Default::default(),
+        }),
+        ..Default::default()
+    });
+    let block = &layout.blocks[0];
+    let fronts = frontages(&block.shape, &layout, &FrontageIndex::new(&layout));
+    let mut parent = parcel(block.shape.clone(), 0, block.axis, &fronts, "plot");
+    parent.family = "frontage".into();
+    let old = culture::parcel_mapping(&layout, &parent, "european-organic", "domestic").unwrap();
+    let a = &old.admissibility;
+    parent.envelope = super::lot_envelopes::envelope(&parent.shape, &fronts, a.min_frontage, a.min_depth, a.min_access_width);
+    let mut lots = vec![parent.clone()];
+    super::historical::split_frontages(&mut lots, &layout, &fronts, "medina", 0.8, a, None);
+    assert_eq!(lots.len(), 2);
+    assert_eq!(lots[0].id, parent.id);
+    assert_eq!(lots[1].parent_ids, vec![parent.id]);
+    assert!((area(&lots[0].shape) + area(&lots[1].shape) - area(&block.shape)).abs() < 1e-4);
+    assert!(lots.iter().all(|p| p.envelope.is_some() && p.access.as_ref().unwrap().kind == "public"));
+    // Both occupants have the original block's programme. Verify the
+    // architectural choice emitted for the actual native building sites.
+    let allocations: Vec<_> = lots.iter().map(|p| json!({
+        "parcelId":p.id,"demandId":"demand","function":"domestic",
+        "culture":"european-organic","architecturePack":old.architecture_pack,
+        "capacity":1.,"unit":"domesticUnits","score":1.,"reasons":[],"role":"dwelling"
+    })).collect();
+    let programme = json!({"version":1,"population":2500,"context":{},"cultures":[old],
+        "demands":[],"reservations":[],"allocations":allocations,"adjacency":[],
+        "environment":[],"reconciliationPasses":0,"warnings":[]});
+    layout.programme = Some(serde_json::from_value(programme.clone()).unwrap());
+    let part: Partition = serde_json::from_value(json!({"key":layout.key,"config":{},"parcels":lots,
+        "programme":programme,"warnings":[]})).unwrap();
+    let surface = Surface { geometry: None, width: 512., n: 64, height: &[10.; 4096],
+        water: &[0; 4096], interpolation: Default::default() };
+    let requests = building_sites::requests("growth", &[layout], &[part], surface, &[0.;4096], None).unwrap();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0]["culture"]["culture"], "european-organic");
+    assert_eq!(requests[1]["culture"]["culture"], "medina");
+}
+
+#[test]
 fn growth_only_splits_lots_in_selected_blocks_and_respects_edits() {
     let (mut layout, lots) = two_quarters("village");
     let mut structure = crate::urban::UrbanStructure::default();
     structure.metrics.planned_population = 1500.0;
     structure.growth = Some(crate::urban::GrowthRecord {
         from: 500, origin_population: 500, origin_densify: 0.97,
+        infill_cultures: Default::default(),
+        adjusted_lanes: Default::default(),
         retained_blocks: vec![0, 1], retained_quarters: vec![0, 1], dense_blocks: vec![],
     });
     layout.structure = Some(structure);

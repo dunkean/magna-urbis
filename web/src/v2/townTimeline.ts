@@ -122,9 +122,22 @@ export function historyAt(g: TownGrowth) {
   return { leg, population, peak, reached, milestones, culture, occupation, uses };
 }
 
+// A manually drawn circuit is uniquely identified by its founding date.
+export const drawnCircuitKey = (event: Pick<TownEvent, 'leg' | 'population'>) => 'growth-drawn-' + event.leg + '-' + event.population;
+
+export function removeTownEvent(g: TownGrowth, event: TownEvent): TownGrowth {
+  const key = event.kind === 'wall' && event.path && drawnCircuitKey(event);
+  return { ...g, events: g.events?.filter(e => e !== event && !(key && e.kind === 'wall' && e.remove === key)) };
+}
+
 export function withEvent(g: TownGrowth, event: TownEvent): TownGrowth {
+  // Revising the path must keep any same-date retirement after it.
+  if (event.kind === 'wall' && event.path) {
+    const prior = g.events?.find(e => e.kind === 'wall' && e.path && e.leg === event.leg && e.population === event.population);
+    if (prior) return { ...g, events: g.events?.map(e => (e === prior ? event : e)) };
+  }
   const events = (g.events ?? []).filter(
-    e => e.leg !== event.leg || e.population !== event.population || e.kind !== event.kind || (e.kind === 'use' && event.kind === 'use' && e.parcelId !== event.parcelId) || (e.kind === 'wall' && event.kind === 'wall' && e.remove !== event.remove),
+    e => e.leg !== event.leg || e.population !== event.population || e.kind !== event.kind || (e.kind === 'use' && event.kind === 'use' && e.parcelId !== event.parcelId) || (e.kind === 'wall' && event.kind === 'wall' && (e.remove !== event.remove || !!e.path !== !!event.path)),
   );
   return { ...g, events: [...events, event] };
 }

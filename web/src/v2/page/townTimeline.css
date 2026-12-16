@@ -194,3 +194,35 @@
 .town-timeline .history-editor fieldset:disabled {
   opacity: 0.55;
 }
+.town-timeline:has(.history-editor[open] .wall-sketch) {
+  width: min(660px, calc(100% - 24px));
+}
+.town-timeline:has(.history-editor[open] .wall-sketch) > :is(.growth-preview-tools, #town-history-preview, nav, div, select),
+.town-timeline .history-editor fieldset:has(.wall-sketch) > div {
+  display: none;
+}
+.town-timeline .wall-sketch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  justify-items: center;
+  gap: 7px;
+}
+.town-timeline .wall-sketch canvas {
+  width: min(100%, 70vh);
+  height: auto;
+  border-radius: 6px;
+  background: #e9dcba;
+  touch-action: none;
+  cursor: crosshair;
+}
+.town-timeline .wall-sketch div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+}
+#town-history-wall-apply {
+  background: #edc786;
+  color: #241e14;
+}

@@ -1,7 +1,7 @@
 import type { Layout, Partition, Point } from '../../../rust/bridge/urban';
 import type { LayoutConfig, ParcelConfig } from '../../../rust/bridge/urbanConfig';
 import { pointInRing } from '../gen/geo/poly';
-import type { historyAt } from './townTimeline';
+import { drawnCircuitKey, type historyAt } from './townTimeline';
 
 type Stage = ReturnType<typeof historyAt>;
 
@@ -10,8 +10,8 @@ type Stage = ReturnType<typeof historyAt>;
  * previous culture, then apply it to that exact footprint. */
 export async function planWithEvents(from: number, layout: Layout, target: number, base: LayoutConfig, milestones: Stage['milestones'], draw: (n: number, config: LayoutConfig) => Promise<Layout>) {
   let config = base;
-  async function advance(n: number) {
-    const next = await draw(n, { ...config, growthBase: { from, layout } });
+  async function advance(n: number, growthCircuit?: Point[]) {
+    const next = await draw(n, { ...config, ...(growthCircuit && { growthCircuit }), growthBase: { from, layout } });
     if (next.structure?.growth?.from !== from) throw new Error('The urban engine did not apply the historical plan.');
     from = n;
     layout = next;
@@ -30,10 +30,22 @@ export async function planWithEvents(from: number, layout: Layout, target: numbe
       config = { ...config, overrides };
       if (layout.enclosures?.some(e => e.edit_key === wall)) throw new Error('The dated wall could not be removed.');
     } else {
+      // A town may have acquired a circuit automatically on the way to
+      // the new census. Only a drawn outline explicitly asks for another.
+      if (!event.path && layout.enclosures?.some(e => !e.purpose)) continue;
       config = { ...config, fortification: 'wall' };
       const before = layout.enclosures?.length ?? 0;
-      await advance(peak);
-      if ((layout.enclosures?.length ?? 0) <= before) throw new Error('No new enclosure fits the existing settlement.');
+      await advance(peak, event.path);
+      if (!layout.enclosures || layout.enclosures.length <= before) throw new Error('No new enclosure fits the existing settlement.');
+      if (event.path) {
+        const wall = layout.enclosures[before];
+        if (wall.path.length !== event.path.length + 1 || event.path.some((p, i) => Math.hypot(wall.path[i].x - p.x, wall.path[i].y - p.y) > 0.01)) throw new Error('The engine could not preserve the drawn outline.');
+        // Keep later retirement events bound to the same wall when a
+        // corner moves, even though its geometry hash has changed.
+        const enclosures = layout.enclosures.slice();
+        enclosures[before] = { ...wall, edit_key: drawnCircuitKey(event) };
+        layout = { ...layout, enclosures };
+      }
     }
   }
   if (target > from) await advance(target);

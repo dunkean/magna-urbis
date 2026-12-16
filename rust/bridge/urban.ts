@@ -145,7 +145,7 @@ export interface Waterway {
   bankM?: number;
 }
 export interface UrbanStructure {
-  growth?: { from: number; originPopulation: number; originDensify: number; retainedBlocks: number[]; denseBlocks: number[]; retainedQuarters: number[] };
+  growth?: { from: number; originPopulation: number; originDensify: number; retainedBlocks: number[]; denseBlocks: number[]; infillCultures?: Record<string, string>; adjustedLanes?: number[]; retainedQuarters: number[] };
   /** Composition seed retained by the garrison plan for its buildings and works. */
   garrisonSeed?: string;
   /** Engine-owned source data used to retain lots outside a redrawn quarter. */

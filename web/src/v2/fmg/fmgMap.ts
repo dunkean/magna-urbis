@@ -11,19 +11,24 @@ export interface FmgBurg {
   y: number;
   name: string;
   population: number;
+  populationKnown?: boolean;
   growth?: import('../contracts').TownGrowth;
   culture?: string;
+  sourceCulture?: string;
   group?: string;
   port?: boolean;
+  walls?: boolean;
 }
 export interface FmgMap {
   width: number;
   height: number;
   spacing: number;
   seed: string;
+  worldId?: string;
   name: string | undefined;
   metresPerPixel: number | undefined;
   burgs: FmgBurg[];
+  duplicateBurgIds?: number[];
   // Delaunay's point lookup also handles FMG's jittered and non-square sample lattices.
   elevationAt(x: number, y: number): number;
 }
@@ -54,7 +59,8 @@ function readRecords(source: string): FmgMap {
   const records = source.split(/\r?\n/);
   const gridIndex = records.findIndex((line, index) => index >= 5 && /^\{\s*"(?:spacing|cellsX|cellsY|sampling|points)"\s*:/.test(line) && /"points"\s*:\s*\[/.test(line) && /"boundary"\s*:\s*\[/.test(line));
   if (gridIndex < 5 || records.length <= gridIndex + 9) throw new Error(FMG_MAP_INVALID);
-  const [, , , seed = '', savedWidth, savedHeight] = records[0].split('|');
+  const [, , , seed = '', savedWidth, savedHeight, savedWorldId] = records[0].split('|');
+  const worldId = text(savedWorldId);
   const width = Number(savedWidth);
   const height = Number(savedHeight);
   const grid = object(JSON.parse(records[gridIndex]));
@@ -107,23 +113,31 @@ function readRecords(source: string): FmgMap {
   );
   const burgs: FmgBurg[] = [];
   const ids = new Set<number>();
+  const duplicateBurgIds = new Set<number>();
   for (const data of towns) {
     const burg = object(data);
     const id = number(burg.i);
     const x = number(burg.x);
     const y = number(burg.y);
     const name = text(burg.name).slice(0, 300);
-    if (burg.removed || !Number.isSafeInteger(id) || id <= 0 || ids.has(id) || !name || !(x >= 0 && x < width && y >= 0 && y < height)) continue;
+    if (burg.removed || !Number.isSafeInteger(id) || id <= 0 || !name || !(x >= 0 && x < width && y >= 0 && y < height)) continue;
+    if (ids.has(id)) {
+      duplicateBurgIds.add(id);
+      continue;
+    }
     ids.add(id);
-    const sourceCulture = cultureById.get(number(burg.culture));
-    const base = sourceCulture?.base;
-    const nameBase = resolveFmgNameBase(base, text(sourceCulture?.name));
+    const cultureId = number(burg.culture);
+    const source = cultureById.get(cultureId);
+    const base = source?.base;
+    const nameBase = resolveFmgNameBase(base, text(source?.name));
     const people = Math.max(1, Math.round(positive(burg.population, 0) * populationScale * urbanization));
     const growth = fmgGrowth(burg, number(burg.population) > 0 ? people : undefined);
-    const culture = pickMuCulture(nameBase, [text(burg.type), text(sourceCulture?.type)], `mfcg-${burg.MFCG || seed + String(id).padStart(4, '0')}`, { population: growth?.target ?? people, capital: !!burg.capital });
+    const culture = pickMuCulture(nameBase, [text(burg.type), text(source?.type)], `mfcg-${burg.MFCG || seed + String(id).padStart(4, '0')}`, { population: growth?.target ?? people, capital: !!burg.capital });
+    const sourceCulture = source && JSON.stringify([cultureId, nameBase ?? text(source.name).slice(0, 100), text(source.type).slice(0, 100)]);
+    const walls = typeof burg.walls === 'boolean' ? burg.walls : Number.isFinite(number(burg.walls)) ? number(burg.walls) > 0 : undefined;
     const group = text(burg.group).slice(0, 128);
     const port = burg.port === true || number(burg.port) > 0;
-    burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), ...(growth && { growth }), culture, ...(group && { group }), ...(port && { port: true }) });
+    burgs.push({ id, x, y, name, population: Math.min(5000000, people || 1), populationKnown: number(burg.population) > 0, ...(growth && { growth }), culture, sourceCulture, walls, ...(group && { group }), ...(port && { port: true }) });
   }
 
   const mesh = Delaunay.from(points);
@@ -150,7 +164,18 @@ function readRecords(source: string): FmgMap {
     return elevationSum / weightSum;
   }
 
-  return { width, height, spacing, seed: seed.slice(0, 400), name: text(object(options.lore).name).slice(0, 240) || undefined, metresPerPixel: Number.isFinite(scale) ? scale : undefined, burgs, elevationAt };
+  return {
+    width,
+    height,
+    spacing,
+    seed: seed.slice(0, 400),
+    ...(worldId && worldId.length <= 128 && { worldId }),
+    name: text(object(options.lore).name).slice(0, 240) || undefined,
+    metresPerPixel: Number.isFinite(scale) ? scale : undefined,
+    burgs,
+    ...(duplicateBurgIds.size && { duplicateBurgIds: [...duplicateBurgIds] }),
+    elevationAt,
+  };
 }
 
 export function parseFmgMap(source: string): FmgMap {

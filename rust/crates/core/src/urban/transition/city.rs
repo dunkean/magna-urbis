@@ -251,10 +251,14 @@ pub(super) fn extend(
     // Inherited approaches may change land costs around this anchor.
     // Resampling its already snapped centre would translate the whole
     // street plan. The retained town and its connections stay in place.
+    // Regional approaches already influence the destination drawing.
+    // A compact village with those same approaches would count them
+    // twice. Use travel costs at its actual street connections instead.
+    let family = l.structure.as_ref().map_or("", |s| s.family.as_str());
     if enclosed
-        || !roads.is_empty()
         || !site.neighbours.is_empty()
-        || l.structure.as_ref().is_some_and(|s| matches!(s.family.as_str(), "linear" | "elongated"))
+        || matches!(family, "linear" | "elongated")
+        || (!roads.is_empty() && family != "compact")
     {
         draw.growth_routes = std::sync::Arc::new(travel.spines(l));
     }

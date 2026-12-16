@@ -297,6 +297,10 @@ pub struct LayoutConfig {
     pub retained_quarter_plan: Option<Box<RetainedQuarterPlan>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub growth_base: Option<Box<GrowthBase>>,
+    /// A hand-drawn outer circuit at a single chronological milestone.
+    /// Consumed before storing the layout or drawing a later extension.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub growth_circuit: Option<Vec<super::Point>>,
     /// Footprint to keep inside a later wall, only during a growth drawing.
     /// The finished town has no dependency on this temporary geometry.
     #[serde(skip)]
@@ -425,6 +429,7 @@ impl Default for LayoutConfig {
             quarter_edits: None,
             retained_quarter_plan: None,
             growth_base: None,
+            growth_circuit: None,
             growth_clearance: None,
             growth_routes: Default::default(),
             capacity_yield: 0.0,

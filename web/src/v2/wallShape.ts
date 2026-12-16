@@ -180,15 +180,21 @@ const neighbourRelation = (ring: XY[], neighbour: XY[]): string => {
 
 export type WallShapeRefusal = 'unsupported' | 'invalid-ring' | 'invalid-gates' | 'coincident-gates' | 'neighbouring-circuit';
 
+const validPoint = (p: XY) => Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) <= 1e6 && Math.abs(p.y) <= 1e6;
+
+export function simpleWallRing(ring: XY[]): boolean {
+  if (ring.length < 3 || ring.length > 513 || !ring.every(validPoint) || new Set(ring.map(p => `${p.x},${p.y}`)).size !== ring.length || area(ring) <= EPSILON) return false;
+  const edges = segments(ring);
+  if (edges.some(([a, b], i) => edges.slice(i + 2, i === 0 ? -1 : undefined).some(([c, d]) => touches(a, b, c, d)))) return false;
+  return true;
+}
+
 /** Validate the same half-metre coordinates that will be written, without changing the map. */
 export function wallShapeRefusal(source: WallShape, draft: WallShape, key: string, neighbours: readonly XY[][]): WallShapeRefusal | undefined {
-  const validPoint = (p: XY) => Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) <= 1e6 && Math.abs(p.y) <= 1e6;
   if (ringChanged(source.ring, draft.ring)) {
     if (!canDrawCurtain(key)) return 'unsupported';
     const ring = draft.ring.map(gridPoint);
-    if (ring.length < 3 || ring.length > 513 || !ring.every(validPoint) || new Set(ring.map(p => `${p.x},${p.y}`)).size !== ring.length || area(ring) <= EPSILON) return 'invalid-ring';
-    const edges = segments(ring);
-    if (edges.some(([a, b], i) => edges.slice(i + 2, i === 0 ? -1 : undefined).some(([c, d]) => touches(a, b, c, d)))) return 'invalid-ring';
+    if (!simpleWallRing(ring)) return 'invalid-ring';
     if (neighbours.some(other => other.length > 2 && neighbourRelation(source.ring, other) !== neighbourRelation(ring, other))) return 'neighbouring-circuit';
   }
   if (gatesChanged(source.gates, draft.gates)) {

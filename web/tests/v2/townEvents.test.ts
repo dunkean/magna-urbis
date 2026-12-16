@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Layout, Partition } from '../../../rust/bridge/urban';
 import { defaultLayoutConfig, defaultParcelConfig } from '../../../rust/bridge/urbanConfig';
 import { datedParcelUses, houseAnchor, planWithEvents } from '../../src/v2/townEvents';
-import { appendLeg, historyAt, selectLeg, selectPopulation, withEvent } from '../../src/v2/townTimeline';
+import { appendLeg, drawnCircuitKey, historyAt, removeTownEvent, selectLeg, selectPopulation, withEvent } from '../../src/v2/townTimeline';
 import { validTownGrowth, setTownGrowth } from '../../src/v2/townGrowth';
 import type { TownGrowth, V2Settings } from '../../src/v2/contracts';
 import { pointInRing } from '../../src/gen/geo/poly';
@@ -97,6 +97,37 @@ describe('chronological milestones', () => {
     expect(layout.culture).toBe('founding');
     expect(historyAt(selectLeg(g, 0, 7999)).milestones).toEqual([]);
     expect(historyAt(selectLeg(g, 0, 8000))).toMatchObject({ culture: 'medina', milestones: [] });
+  });
+  it('sends a drawn circuit only at its event, then carries the built enclosure into later stages', async () => {
+    const path = [
+      { x: 10, y: 10 },
+      { x: 80, y: 10 },
+      { x: 40, y: 90 },
+    ];
+    const event = { leg: 0, population: 1200, kind: 'wall', path } as const;
+    const g = withEvent(village, event);
+    expect(validTownGrowth(g)).toBe(true);
+    expect(validTownGrowth(withEvent(g, { ...event, path: path.slice(1) }))).toBe(false);
+    expect(validTownGrowth(withEvent(g, { ...event, remove: 'outer-0' }))).toBe(false);
+    expect(validTownGrowth(withEvent(g, { ...event, path: [...path, { x: 0, y: Infinity }] }))).toBe(false);
+    expect(historyAt(selectLeg(g, 0, 1199)).milestones).toEqual([]);
+    const calls: unknown[] = [];
+    const result = await planWithEvents(200, {} as Layout, 20000, defaultLayoutConfig(), historyAt(g).milestones, async (n, config) => {
+      const { from, layout } = config.growthBase!;
+      calls.push([from, n, config.growthCircuit]);
+      return { structure: { growth: { from } }, enclosures: config.growthCircuit ? [{ path: [...path, path[0]] }] : layout.enclosures } as Layout;
+    });
+    expect(calls).toEqual([
+      [200, 1200, undefined],
+      [1200, 1200, path],
+      [1200, 20000, undefined],
+    ]);
+    expect(result.enclosures?.[0].path).toEqual([...path, path[0]]);
+    expect(result.enclosures?.[0].edit_key).toBe(drawnCircuitKey(event));
+    const later = withEvent(g, { leg: 0, population: 5000, kind: 'wall', remove: drawnCircuitKey(event) });
+    expect(removeTownEvent(later, event).events).toEqual([]);
+    expect(withEvent(g, { ...event, path: path.slice().reverse() }).events).toHaveLength(1);
+    expect(withEvent(g, { kind: 'wall', leg: 0, population: 1200 }).events).toHaveLength(2);
   });
   it('requires an interior match after subdivision, even when a native ID is reused', () => {
     const lot = (id: string, x: number) => ({

@@ -88,7 +88,8 @@ export function validTownGrowth(growth: unknown): growth is TownGrowth {
       case 'culture':
         return id(e.culture) && /^[a-z0-9_./-]+$/i.test(e.culture);
       case 'wall':
-        return e.remove === undefined || id(e.remove);
+        if (e.path === undefined) return e.remove === undefined || id(e.remove);
+        return e.remove === undefined && Array.isArray(e.path) && e.path.length >= 3 && e.path.length <= 512 && e.path.every(p => isRecord(p) && Number.isFinite(p.x) && Number.isFinite(p.y));
       case 'use':
         return id(e.parcelId) && id(e.role) && /^[a-z0-9_.-]+$/i.test(e.role) && Number.isFinite(e.x) && Number.isFinite(e.y);
       default:

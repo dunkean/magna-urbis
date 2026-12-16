@@ -1,5 +1,6 @@
 import type { Partition, UrbanAllocation, UrbanProgramme } from '../../../rust/bridge/urban';
 import type { ArchitectureProgramme, HistoricalBuildingCondition, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
+import { allocatedHouseholds, allocatedResidents, housingAllocation } from '../render/cityPopulation';
 import { townRuin } from './townRuin';
 import type { RustTownSnapshot } from './rustUrban';
 
@@ -48,9 +49,7 @@ interface HousingLot {
   frontage: number;
 }
 
-const housing = (allocation: UrbanAllocation): boolean => (allocation.unit === 'domesticUnits' && ['domestic', 'mixed'].includes(allocation.function)) || (!!allocation.role?.startsWith('housing.') && (allocation.households ?? 0) > 0);
 const protectedRole = (role: string | null | undefined): boolean => /^(worship|religious|civic|defen[cs]e|monument|palace|castle|church|temple|funerary)(\.|$)/i.test(role ?? '');
-const populationSize = (value: number | undefined): number => (value !== undefined && Number.isFinite(value) ? Math.max(0, value) : 0);
 const pointMean = (points: readonly { x: number; y: number }[]) => {
   const sum = points.reduce((p, q) => ({ x: p.x + q.x, y: p.y + q.y }), { x: 0, y: 0 });
   const count = Math.max(1, points.length);
@@ -94,13 +93,13 @@ function housingLots(peak: RustTownSnapshot, input: TownDeclineInput): HousingLo
     const blocks = partition.prepared?.blocks ?? layout?.blocks;
     const centers = blocks?.map(block => pointMean(block.shape.outer));
     for (const allocation of programme.allocations) {
-      if (!housing(allocation) || lots.has(allocation.parcelId)) continue;
+      if (!housingAllocation(allocation) || lots.has(allocation.parcelId)) continue;
       const id = allocation.parcelId;
       const parcel = parcels.get(id);
       const members = byParcel.get(id);
       if (!parcel || !members?.some(building => building.function === allocation.function)) continue;
-      const households = populationSize(allocation.households ?? allocation.capacity);
-      const inhabitants = populationSize(allocation.residents ?? households * persons);
+      const households = allocatedHouseholds(allocation);
+      const inhabitants = allocatedResidents(allocation, persons);
       if (!inhabitants) continue;
       const block = blocks?.[parcel.block];
       const center = centers?.[parcel.block] ?? pointMean(parcel.shape.outer);
@@ -213,7 +212,7 @@ function report(lots: HousingLot[], residents: number[], input: TownDeclineInput
 
 function historicProgramme(programme: UrbanProgramme, state: TownDeclineState): UrbanProgramme {
   const allocations = programme.allocations.map(allocation => {
-    if (!housing(allocation)) return allocation;
+    if (!housingAllocation(allocation)) return allocation;
     const lot = state.lots[allocation.parcelId];
     return lot ? { ...allocation, residents: lot.residents, households: lot.households } : { ...allocation, residents: 0, households: 0 };
   });
@@ -222,7 +221,7 @@ function historicProgramme(programme: UrbanProgramme, state: TownDeclineState): 
     const requested = Math.ceil(demand.requested * (state.population / state.peakPopulation));
     let closed = 0;
     for (const allocation of programme.allocations) {
-      if (allocation.demandId !== demand.id || !housing(allocation)) continue;
+      if (allocation.demandId !== demand.id || !housingAllocation(allocation)) continue;
       const condition = state.lots[allocation.parcelId]?.condition;
       if (condition && conditionRank[condition] >= conditionRank['partial-ruin']) closed += allocation.households ?? allocation.capacity;
     }
@@ -263,10 +262,10 @@ export function declineTown(peak: RustTownSnapshot, input: TownDeclineInput): { 
   const buildings = peak.scene.buildings.flatMap(building => {
     const lot = state.lots[building.parcel_id];
     const housingLot = lotsById.get(building.parcel_id);
-    if (!lot || building.function !== housingLot?.allocation.function || protectedUse(building)) return [building];
+    if (!lot || building.function !== housingLot?.allocation.function) return [building];
     if (lot.condition === 'open') return [];
     if (lot.condition === 'partial-ruin' || lot.condition === 'ruined') return [townRuin(building, parcels.get(building.parcel_id), lot.condition)];
-    return [markOccupation(building, lot)];
+    return [markOccupation(building, lot, housingLot?.allocation.role)];
   });
   return {
     state,
@@ -290,9 +289,9 @@ export function declineTown(peak: RustTownSnapshot, input: TownDeclineInput): { 
   };
 }
 
-function markOccupation(building: PlacedBuilding, lot: TownDeclineLot): PlacedBuilding {
+function markOccupation(building: PlacedBuilding, lot: TownDeclineLot, allocationRole?: string): PlacedBuilding {
   if (lot.condition === 'occupied') return building;
   const source = building as PlacedBuilding & { programme?: ArchitectureProgramme };
-  const programme = { ...source.programme, households: lot.households, ...(lot.condition === 'vacant' && { role: `${source.programme?.role ?? 'dwelling'}.abandoned`, state: 'abandoned' }) };
+  const programme = { ...source.programme, households: lot.households, ...(lot.condition === 'vacant' && { role: `${source.programme?.role ?? allocationRole ?? 'dwelling'}.abandoned`, state: 'abandoned' }) };
   return { ...source, historicalCondition: lot.condition, programme } as typeof source;
 }

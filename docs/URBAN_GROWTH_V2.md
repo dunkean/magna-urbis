@@ -30,7 +30,7 @@ The [history recipe](FMG_HISTORY_AND_DATED_EDITS.md) records each event against 
 
 The [population panel](../web/src/v2/page/townGrowthPanel.ts) writes [per-town settings](../web/src/v2/townGrowth.ts). The [Rust bridge](../web/src/v2/rustUrban.ts) requests origin quarters only when no compatible plan exists. Only the selected stage runs the full parcel, programme and building pipeline. The [transition](../rust/crates/core/src/urban/transition.rs) preserves the old quarters and blocks as array prefixes. It redivides plots where density increases.
 
-The catalog's town threshold promotes eligible automatic village phases to core phases. Existing frontages can take extra plots. Service sites and explicit overrides constrain the change. Small extensions follow street exits and [gates](../rust/crates/core/src/urban/transition/walls.rs). At a gain of four times the town threshold (currently 4,000 people), [city growth](../rust/crates/core/src/urban/transition/city.rs) clips a regular cultural drawing around the occupied core, then joins streets and adjusts the new plots. Only one of these strategies runs. The threshold is provisional.
+The catalog's town threshold promotes eligible automatic village phases to core phases. Existing frontages can take extra plots. Service sites and explicit overrides constrain the change. Small extensions follow street exits and [gates](../rust/crates/core/src/urban/transition/walls.rs). For a gain of four times the town threshold (currently 4,000 people), or a jump from an unwalled village below 1,000 to at least 3,000, [city growth](../rust/crates/core/src/urban/transition/city.rs) clips a regular cultural drawing around the occupied core, then joins streets and adjusts the new plots. Only one of these strategies runs. The threshold is provisional.
 
 A compatible outer wall can surround an existing circuit. After joining the drawings, the [connection pass](../rust/crates/core/src/urban/fortification/connect.rs) looks for isolated groups of streets, including short ones beside blocks. It can reuse gates, take land from new blocks and open a passage in a new circuit. The inherited block prefix, streets and gates are protected. When terrain or distance prevents a connection, isolated new land streets are removed before the final frontage check. A new block needs a surviving street to receive residential plots.
 
@@ -87,7 +87,7 @@ Prefer the main square as the anchor, falling back to the closest suitable cross
 
 ### Local changes to minor streets
 
-Allow bounded lane shifts, straightening, new links through courtyards or the opening of a dead end during densification. Preserve protected buildings and every necessary frontage. Roll back a local change if it severs access or violates protection. Measure how much minor streets change separately from the continuity of main roads. Opening dead ends into free land is implemented. Shifting existing lanes inside occupied blocks and measuring those changes remain open.
+Allow bounded lane shifts, straightening, new links through courtyards or the opening of a dead end during densification. Preserve protected buildings and every necessary frontage. Roll back a local change if it severs access or violates protection. Measure how much minor streets change separately from the continuity of main roads. The [lane adjustment](../rust/crates/core/src/urban/transition/streets/bends.rs) can bend one to four suitable minor lanes per expansion by up to 30 cm inside their existing street strips. It keeps intersections, avoids reservations and checks frontage after the change. The growth record lists adjusted lanes to avoid moving them repeatedly. New shortcuts through occupied private land require a separate redevelopment decision.
 
 ## 4. Data and transition contract
 
@@ -137,7 +137,7 @@ Use the culture and the site's fortification settings. For the first circuit, te
 
 On a later step, preserve the [built circuit](../rust/crates/core/src/urban/composition/built_circuits.rs). Start [suburbs](../rust/crates/core/src/urban/composition_faubourgs.rs) from its gates. Check a proposed larger wall for containment, clearance and access. Reconcile `fortify`, `revise_walls` and [settlement of wall works](../rust/crates/core/src/urban/fortification/settle.rs) with the final street graph. Check the actual object, reserved strip and connections together. The city drawing allows space for the retained town before fitting the outer wall to water and terrain. A circuit that still cuts through the old town is deferred before subdivision. Late conflicts with individual gates or the exact reserve can still leave open space. The planner attempts to reclaim unused land when a circuit fails. A dated event can convert an existing circuit to a boulevard where a connected route fits.
 
-A [dated wall event](FMG_HISTORY_AND_DATED_EDITS.md#culture-and-fortifications) requests an automatic first circuit. Freehand paths across stages still need conflict handling.
+A [dated wall event](FMG_HISTORY_AND_DATED_EDITS.md#culture-and-fortifications) can request an automatic first circuit or an exact hand-drawn outline around the existing town.
 
 ## 7. Decline and reoccupation
 

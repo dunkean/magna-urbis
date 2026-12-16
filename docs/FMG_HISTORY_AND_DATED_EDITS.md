@@ -42,6 +42,19 @@ The `.map` reader accepts the two additional fields on each entry in `pack.burgs
 
 Keep the crop and all bounds fixed. The largest destination gets the `main` key, with the burg ID breaking ties. Other burgs use `fmg:<id>`. These keys remain stable when active populations change rank. A burg without history contributes its current population to this ordering. Changing bounds or crop may change the placement. Neighboring claims can still affect extensions at each stage.
 
+### Applying a later regional census
+
+1. Import an Azgaar `.map` with a world ID and seed. Generate a crop and save the project. Its settings keep the source dimensions, crop, burg IDs, original marker positions and source culture and wall entries.
+2. Open the saved project. Apply the last stage of each town you want to update. Select the later `.map` in the Azgaar importer. Review the matching towns and any skipped entries.
+3. Choose **Update towns in the open region**. The update uses the original crop, terrain and regional roads. It preserves keys even when populations change rank. The normal **Generate selected region** action starts a fresh import.
+4. Save the updated project. Use **Explore growth** on any updated town to inspect its earlier stages.
+
+The [matcher](../web/src/v2/fmg/fmgRegionContinuation.ts) requires the same world ID, seed and coordinate frame. It accepts a displacement of at most 0.1 source pixels for rounding. A moved, missing or ambiguous burg needs manual review. Newly appearing burgs are reported separately. An old project without a source identity needs a fresh import of the original map. The importer never infers a match from a name.
+
+A population change starts or appends a leg. An explicit source culture change takes effect at its start and an explicit wall change at its end. At unchanged population, a town needs a history already in place to receive events. An existing circuit satisfies a request for a first wall. If the layout lacks a usable identifier for a wall to remove, the importer reports the conflict and can still update the population. The batch is applied together after checking the retained plans and displaying the result.
+
+Run [the regional census check](../web/scripts/v2_fmg_census_check.mjs) against the built V2 preview to test two changing populations, a culture change, reversed ranks, a different world, reopening and repeated imports.
+
 ## Saved projects and recipes
 
 Each settlement key connects the project to its generation settings. The following fragment belongs inside a complete recipe.
@@ -63,7 +76,7 @@ Each settlement key connects the project to its generation settings. The followi
 
 In a single-burg project, apply the last stage, paste a new census into the Azgaar importer and choose **Continue the open burg**. The project seed must match the imported seed. Supply the same explicit `mfcgSeed` every time. The existing terrain, settlement location, local edits and regional roads remain in the project. A different incoming culture takes effect at the start of the new interval. The usual import button still opens a fresh project.
 
-The continuation action targets the open main burg. A seed alone cannot distinguish multiple worlds that reuse the same burg seed. Batch updates of a regional crop by world ID and burg ID are still future work. For a regional project use **Explore growth** on each town independently.
+The continuation action targets the open main burg. A seed alone cannot distinguish multiple worlds that reuse the same burg seed. For a regional project use [the regional census action](#applying-a-later-regional-census).
 
 ## Chronological stages
 
@@ -94,9 +107,13 @@ A use event records the role, native parcel ID and a point inside the original b
 
 ### Culture and fortifications
 
-**Change culture** updates the settlement immediately while keeping the existing streets and buildings at that date. Further expansion retains the old phase identities. New quarters use the new culture. Retained blocks take their recipes from their phases, so a change does not reskin the entire town. The engine requests an intermediate drawing at each structural boundary, then computes parcels and buildings only for the selected town.
+**Change culture** updates the settlement immediately while keeping the existing streets and buildings at that date. Further expansion retains the old phase identities. New quarters use the new culture. Retained blocks keep their phase recipes. During later growth a broad street frontage can split into two lots. The older lot keeps its architectural tradition. The additional home can use the incoming culture if both lots pass access and building checks. A block can receive at most one extra lot per eight lots, rounded up, in this pass. Explicit architectural choices take precedence. The engine requests an intermediate drawing at each structural boundary, then computes parcels and buildings only for the selected town.
 
-**Build a wall** requests a first automatic circuit at the applied stage. **Convert to boulevard** targets a particular existing circuit. Its dry, connected sections must fit clear of occupied blocks. A failed fit is reported. Further outer circuits are still chosen by the expansion planner. A freehand wall drawn across multiple periods would also need conflict handling for roads, gates, houses and subsequent events.
+**Build a wall** requests a first automatic circuit at the applied stage. **Convert to boulevard** targets a particular existing circuit. Its dry, connected sections must fit clear of occupied blocks. A failed fit is reported. Further outer circuits are still chosen by the expansion planner.
+
+**Draw a wall** opens the applied plan in the timeline. Click to place corners, drag a corner to move it, drag empty ground to pan and use the wheel to zoom. **Suggest outline** fits an editable envelope around the town. **Use this outline** requests an exact circuit. Enclose all existing blocks, the town centre and earlier circuits. Leave clearance for towers and room for a street to reach a gate. The engine rejects unsafe outlines. The draft stays available after a failed attempt.
+
+One hand-drawn circuit can be added per date. Use **Edit outline** at that date to revise it. A later boulevard event refers to the founding date, so moving a corner preserves the association. Removing the construction also removes its dependent retirement. To add a further outer wall, advance to another date and draw again. The event stores an open list of 3 to 512 world-coordinate points in `path`. The engine closes the ring. It recomputes structural milestones as needed without building intervening house scenes. Run the event check with `--draw-wall` for the dated outline scenario.
 
 ### Decline and recovery
 

@@ -3,7 +3,7 @@ import type { PageActions, PageState } from './contract';
 import { numberLocale, registerMessages, setText, translate } from '../i18n';
 import { nativeCityRecords } from '../nativeProducts';
 import { setTownGrowth } from '../townGrowth';
-import type { TownSketch } from '../townPreview';
+import { historicalPreviewSketch, type TownSketch } from '../townPreview';
 import type { TownGrowth } from '../contracts';
 import { historyEditor } from './townEvents';
 import { endpoints, selectLeg, timelineStops } from '../townTimeline';
@@ -27,7 +27,7 @@ registerMessages({
 
 // Draw a missing destination only once, outside the slider input path.
 // The weak key lets closed projects release their plans.
-const destinations = new WeakMap<object, { leg: number; target: number; drawing: Promise<TownSketch> }>();
+const destinations = new WeakMap<object, { date: string; drawing: Promise<TownSketch> }>();
 
 function button(parent: HTMLElement, label: string, run: () => void) {
   const b = document.createElement('button');
@@ -113,7 +113,7 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
   };
   notice.hidden = true;
   let autoFolded = false;
-  let destination: { leg: number; key: string; target: number; drawing: Promise<TownSketch> } | undefined;
+  let destination: { source: object; date: string; drawing: Promise<TownSketch> } | undefined;
   const stops = document.createElement('nav');
   const format = new Intl.NumberFormat(numberLocale());
   let active = 0,
@@ -124,7 +124,7 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
   let applied: TownGrowth;
   let revision = '';
   let selectedLeg = 0;
-  const editor = historyEditor(recipe => void commit(recipe));
+  const editor = historyEditor(recipe => void commit(recipe), state);
   const apply = button(row, 'Apply to town', () => {
     if (!amount.reportValidity() || (active === amount.valueAsNumber && selectedLeg === (applied.leg ?? 0))) return;
     void commit(selectLeg(applied, selectedLeg, amount.valueAsNumber));
@@ -196,7 +196,7 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     if (!world || !source || !growth || !place || source.from !== growth.from) return close();
     // Background updates to other settlements must not discard a number
     // the user is still typing.
-    if (!pending && active === place.population && revision === JSON.stringify(growth)) {
+    if ((!pending || editor.panel.querySelector('.wall-sketch')) && active === place.population && revision === JSON.stringify(growth)) {
       // The map can finish syncing before the apply handler releases the controls.
       update();
       return;
@@ -239,16 +239,17 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
     preview.load(world, active, target, undefined, retainedPeak, currentLeg);
     current.textContent = translate('Current population') + ' · ' + format.format(active);
     if (!currentLeg && !pending) message('');
-    if ((active < target || !currentLeg) && source.from !== target && source.destination?.population !== target && !(currentLeg && target === peak)) {
+    if (!currentLeg || (active < target && target > peak && source.destination?.population !== target)) {
       const cached = destinations.get(source);
-      if (!destination || destination.key !== source.key || destination.leg !== stamp || destination.target !== target) {
+      const date = JSON.stringify([stamp, upper, target, points.slice(0, stamp + 2), growth.events]);
+      if (!destination || destination.source !== source || destination.date !== date) {
         const settings = structuredClone(state.settings);
         setTownGrowth(settings, key, selectLeg(growth, selectedLeg, upper));
-        const drawing = cached?.target === target && cached.leg === stamp ? cached.drawing : state.client.previewTown(state.pristine ?? world, settings, key);
-        destination = { leg: stamp, key: source.key, target, drawing };
+        const drawing = cached?.date === date ? cached.drawing : state.client.previewTown(state.pristine ?? world, settings, key).then(plan => historicalPreviewSketch(plan, upper, target));
+        destination = { date, source, drawing };
       }
       const { drawing } = destination;
-      destinations.set(source, { leg: stamp, target, drawing });
+      destinations.set(source, { date, drawing });
       if (!pending) message('Preparing the final plan…');
       const relevant = () => bar.isConnected && stamp === selectedLeg && destination?.drawing === drawing && nativeCityRecords(state.world)?.[key]?.growthSource === source;
       void drawing
@@ -258,7 +259,7 @@ function openTimeline(state: PageState, actions: PageActions, key: string, name:
           if (!pending) message('');
         })
         .catch(() => {
-          destinations.delete(source);
+          if (destinations.get(source)?.drawing === drawing) destinations.delete(source);
           if (!relevant()) return;
           destination = undefined;
           if (!pending) message('The final plan is unavailable. You can still apply a population.');

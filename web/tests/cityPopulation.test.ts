@@ -20,6 +20,14 @@ describe('reached population', () => {
     expect(cityReachedPopulation(500, [programme], undefined)).toBeUndefined();
     expect(populationText(500, undefined)).toBe('500 inh.');
   });
+  it('counts admitted tower households without treating tower floor area as households', () => {
+    const known = { ...programme.allocations[0], households: 1, residents: 2 };
+    const tower = { ...known, parcelId: 'tower', role: 'housing.tower', unit: 'usefulAreaM2' as const, function: 'collective', households: 3, capacity: 2000, residents: 0 };
+    const other = { ...tower, parcelId: 'unoccupied', households: 0 };
+    const built = scene(['p1']);
+    built.buildings.push({ parcel_id: 'tower', function: 'collective' } as PlacementBatch['buildings'][number], { parcel_id: 'unoccupied', function: 'collective' } as PlacementBatch['buildings'][number]);
+    expect(cityReachedPopulation(500, [{ ...programme, allocations: [known, tower, other] }], built)).toMatchObject({ reached: 17, shortfallHouseholds: 96 });
+  });
   it('counts the households of built parcels and reports the shortfall', () => {
     const r = cityReachedPopulation(500, [programme], scene(['p1', 'p2', 'p3']))!;
     expect(r).toMatchObject({ reached: 300, shortfallHouseholds: 40, shortfall: 200 });

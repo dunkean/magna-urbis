@@ -5,6 +5,8 @@ import { fmgCropExtent, fmgCropSettings } from '../../src/v2/fmg/fmgRegion';
 import { parseAzgaarBurg } from '../../src/v2/externalCity/azgaar';
 import { parseProject, serializeProject, validateSettings } from '../../src/v2/project';
 import { effectiveRegion } from '../../src/v2/regionSettings';
+import { continueFmgRegion, FMG_WORLD_MISMATCH } from '../../src/v2/fmg/fmgRegionContinuation';
+import { setTownGrowth } from '../../src/v2/townGrowth';
 
 function save(options: string, lineEnding = '\r\n', heights = '8,25,8,45'): string {
   const points = [
@@ -49,6 +51,7 @@ describe('Azgaar .map region import', () => {
       width: 100,
       height: 100,
       seed: '400',
+      worldId: '123',
       name: 'Northern Shores',
       metresPerPixel: 1500,
       burgs: [expect.objectContaining({ name: 'Vík', population: 1500 }), expect.objectContaining({ name: 'Eastwatch', population: 3000 }), expect.objectContaining({ name: 'Outside', population: 9000 })],
@@ -112,7 +115,10 @@ describe('Azgaar .map region import', () => {
     expect(saved.urban?.local?.main.growth).toEqual({ from: 300, at: 1500, target: 6000 });
     expect(saved.urban?.local?.['fmg:7'].growth).toEqual({ from: 600, at: 3000, target: 4000 });
     expect(later.local.main.population).toBe(6000);
-    expect(effectiveRegion(saved).placement.list).toMatchObject([{ key: 'main', name: 'Vík' }, { key: 'fmg:7', name: 'Eastwatch' }]);
+    expect(effectiveRegion(saved).placement.list).toMatchObject([
+      { key: 'main', name: 'Vík' },
+      { key: 'fmg:7', name: 'Eastwatch' },
+    ]);
     expect(effectiveRegion(saved).placement.list).toEqual(effectiveRegion(later).placement.list);
   });
 
@@ -132,5 +138,87 @@ describe('Azgaar .map region import', () => {
     const map = parseFmgMap(save(classic.replace(/^[a-z]+/, 'paces')));
     expect(map.metresPerPixel).toBeUndefined();
     expect(fmgCropExtent(map, { x: 0, y: 0, side: 10 }, 2200).width).toBe(2200);
+  });
+});
+
+describe('later Azgaar regional census', () => {
+  const crop = { x: 50, y: 20, side: 50 };
+  const initial = () => parseFmgMap(save(modern).replace('"population":1.5', '"population":1.5,"walls":0').replace('"population":3,', '"population":3,"walls":1,'));
+  const originalSettings = () => fmgCropSettings(initial(), crop, 'Original.map');
+  const originalPlaces = (settings: ReturnType<typeof originalSettings>) => effectiveRegion(settings).placement.list.map(place => ({ ...place, walls: place.key === 'main' ? [{ edit_key: 'old-circuit' }] : undefined }));
+
+  it('retains the original crop and swaps neither main nor seeds when populations change rank after a project round-trip', () => {
+    const settings = parseProject(serializeProject(originalSettings())).settings;
+    expect(settings.region?.fmgSource).toMatchObject({
+      worldId: '123',
+      seed: '400',
+      crop,
+      burgs: [
+        { key: 'main', id: 7 },
+        { key: 'fmg:2', id: 2 },
+      ],
+    });
+    const next = initial();
+    next.burgs = next.burgs.map(burg => (burg.id === 7 ? { ...burg, name: 'Eastwatch-on-Sea', population: 1200, walls: false } : burg.id === 2 ? { ...burg, population: 7000, sourceCulture: 'changed', culture: 'roman', walls: true } : burg));
+    const before = structuredClone(settings);
+    const continuation = continueFmgRegion(settings, next, originalPlaces(settings));
+    expect(continuation.issues).toEqual([]);
+    expect(continuation.updates).toMatchObject([
+      { key: 'main', name: 'Eastwatch-on-Sea', recipe: { from: 3000, target: 1200, events: [{ kind: 'wall', remove: 'old-circuit', leg: 0, population: 1200 }] } },
+      {
+        key: 'fmg:2',
+        recipe: {
+          from: 1500,
+          target: 7000,
+          events: [
+            { kind: 'culture', culture: 'roman', leg: 0, population: 1500 },
+            { kind: 'wall', leg: 0, population: 7000 },
+          ],
+        },
+      },
+    ]);
+    expect(continuation.source.burgs).toMatchObject([
+      { key: 'main', id: 7, walls: false },
+      { key: 'fmg:2', id: 2, walls: true },
+    ]);
+    for (const update of continuation.updates) setTownGrowth(settings, update.key, update.recipe);
+    expect(settings.region?.placement).toEqual(before.region?.placement);
+    expect(settings.options.seed).toBe(before.options.seed);
+    expect(settings.terrain).toEqual(before.terrain);
+  });
+
+  it('rejects another world and skips missing, moved, newly added and ambiguous burgs', () => {
+    const settings = originalSettings();
+    const places = originalPlaces(settings);
+    expect(() => continueFmgRegion(settings, { ...initial(), worldId: '999' }, places)).toThrow(FMG_WORLD_MISMATCH);
+    expect(() => continueFmgRegion(settings, { ...initial(), width: 110 }, places)).toThrow(FMG_WORLD_MISMATCH);
+    const map = initial();
+    const moved = map.burgs.find(burg => burg.id === 2)!;
+    const later = {
+      ...map,
+      burgs: [
+        { ...moved, x: moved.x + 1, population: 9999 },
+        { ...moved, id: 32, name: 'Newburg' },
+      ],
+    };
+    expect(continueFmgRegion(settings, later, places)).toMatchObject({ updates: [], issues: [{ reason: 'missing' }, { reason: 'moved' }, { reason: 'added' }] });
+    expect(continueFmgRegion(settings, { ...map, duplicateBurgIds: [2] }, places).issues).toMatchObject([{ reason: 'ambiguous' }]);
+  });
+
+  it('appends to the latest history and carries a census past an unresolved wall independently', () => {
+    const settings = originalSettings();
+    setTownGrowth(settings, 'main', { from: 800, target: 3000 });
+    const map = initial();
+    map.burgs = map.burgs.map(burg => (burg.id === 7 ? { ...burg, population: 4200, walls: false } : burg));
+    const places = originalPlaces(settings);
+    places[0].walls = [{ edit_key: '' }];
+    const result = continueFmgRegion(settings, map, places);
+    expect(result.updates).toMatchObject([{ key: 'main', recipe: { from: 800, target: 3000, legs: [4200], leg: 1, at: 4200 } }]);
+    expect(result.updates[0].recipe.events).toBeUndefined();
+    expect(result.source.burgs[0].walls).toBe(true);
+    expect(result.issues).toMatchObject([{ reason: 'wall' }]);
+    places[0].population = 2700;
+    expect(continueFmgRegion(settings, map, places).updates).toEqual([]);
+    expect(continueFmgRegion(settings, map, places).issues).toContainEqual(expect.objectContaining({ reason: 'earlier' }));
   });
 });

@@ -342,6 +342,13 @@ pub struct GrowthRecord {
     pub origin_densify: f64,
     pub retained_blocks: Vec<usize>,
     pub dense_blocks: Vec<usize>,
+    /// Only the additional parcels of a successful frontage split use
+    /// this later architectural culture. The block keeps its old phase.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub infill_cultures: std::collections::BTreeMap<usize, String>,
+    /// Old streets form a stable prefix. Each lane can bend only once.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub adjusted_lanes: std::collections::BTreeSet<usize>,
     pub retained_quarters: Vec<usize>,
 }
 
