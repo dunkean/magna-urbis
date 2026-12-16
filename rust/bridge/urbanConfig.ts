@@ -600,6 +600,7 @@ export function normalizeLayoutConfig(saved?: Partial<Omit<LayoutConfig, 'footpr
   if (saved?.siteArchetypes) config.siteArchetypes = { ...saved.siteArchetypes };
   if (saved?.retainedQuarterPlan) config.retainedQuarterPlan = saved.retainedQuarterPlan;
   if (saved?.growthBase) config.growthBase = saved.growthBase;
+  if (saved?.growthBase && saved.growthCircuit) config.growthCircuit = saved.growthCircuit;
   if (saved?.fixedSites) config.fixedSites = [...saved.fixedSites];
   config.footprint = contractFields(defaults.footprint, saved?.footprint);
   // Missing controls in an existing scene retain the former geometry.

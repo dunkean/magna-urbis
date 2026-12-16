@@ -2,7 +2,7 @@ import { defaultSettings } from '../../src/v2/settings';
 import { continueBurg } from '../../src/v2/externalCity/fmgContinuation';
 import { describe, expect, it } from 'vitest';
 import type { Layout, Partition } from '../../../rust/bridge/urban';
-import { defaultLayoutConfig, defaultParcelConfig } from '../../../rust/bridge/urbanConfig';
+import { defaultLayoutConfig, defaultParcelConfig, normalizeLayoutConfig } from '../../../rust/bridge/urbanConfig';
 import { datedParcelUses, houseAnchor, planWithEvents } from '../../src/v2/townEvents';
 import { appendLeg, drawnCircuitKey, historyAt, removeTownEvent, selectLeg, selectPopulation, withEvent } from '../../src/v2/townTimeline';
 import { validTownGrowth, setTownGrowth } from '../../src/v2/townGrowth';
@@ -114,7 +114,7 @@ describe('chronological milestones', () => {
     const calls: unknown[] = [];
     const result = await planWithEvents(200, {} as Layout, 20000, defaultLayoutConfig(), historyAt(g).milestones, async (n, config) => {
       const { from, layout } = config.growthBase!;
-      calls.push([from, n, config.growthCircuit]);
+      calls.push([from, n, normalizeLayoutConfig(config, true).growthCircuit]);
       return { structure: { growth: { from } }, enclosures: config.growthCircuit ? [{ path: [...path, path[0]] }] : layout.enclosures } as Layout;
     });
     expect(calls).toEqual([

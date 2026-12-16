@@ -4,7 +4,7 @@
 - At village-to-town scale, larger expansions follow the destination culture's street plan. Small lanes can bend within the space left by earlier blocks.
 - New homes on subdivided historic frontages can use the incoming culture alongside older houses.
 - Recovery previews keep the street plan from the population peak. Population loss and recovery now include households in apartment buildings.
-- Draw a first or outer town wall at a chosen stage. Adjust a suggested outline or place corners yourself. The planner checks access and clearance before adding gates.
+- Draw a first or outer town wall at a chosen stage. Adjust a suggested outline or place corners yourself. The planner checks access and clearance and only accepts a wall that follows your outline.
 - In growing towns, block details now show the culture of the neighbourhood where each block was founded.
 - Use Continue the open burg in the Azgaar importer to add a later population and culture to a matching single-burg project.
 - Append periods of growth, decline and recovery in Explore growth. Revisit the same population at different times and keep the selected stage in your project.
