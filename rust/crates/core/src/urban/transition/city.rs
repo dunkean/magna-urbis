@@ -112,7 +112,7 @@ pub(super) fn extend(
     let mut draw = l.config.as_ref().unwrap().clone();
     // These edits address the old prefix only.
     draw.overrides.quarters.clear();
-    draw.overrides.blocks.clear();
+    draw.overrides.walls.clear();
     draw.quarter_edits = None;
     draw.block_edits = None;
     draw.fixed_sites.insert(site.key.clone());
