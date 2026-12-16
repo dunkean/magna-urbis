@@ -1,5 +1,6 @@
 ## Alpha 0.3.22
 
+- Explore a town’s growth with a population slider. Jump to saved stages or preview the changes between them without rebuilding the town.
 - Give a town a history by choosing its original and final populations. New districts grow from the earlier streets, and selected blocks gain narrower plots.
 
 ## Alpha 0.3.21

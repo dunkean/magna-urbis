@@ -11,6 +11,7 @@ import { isolatedPlacesOf } from '../isolatedPlaces';
 import { activityKindLabel, activityResourceLabel, activitySiteLabel, urbanCultureLabel } from '../urbanLabelNames';
 import { DEMOGRAPHIC_CLASSES } from '../../../../rust/bridge/settlementDemography';
 import { nativeCityRecords } from '../nativeProducts';
+import { mountTimelineButton } from './townTimeline';
 import { SETTLEMENT_VARIANTS, type SettlementVariant } from '../../../../rust/bridge/urbanConfig';
 import { urbanChoiceNames } from '../urbanControlSchema';
 import { cityReachedPopulation, populationText, populationShortfallText } from '../../render/cityPopulation';
@@ -267,11 +268,14 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
           );
         }),
     );
-    document.querySelectorAll<HTMLButtonElement>('[data-town]').forEach(
-      b =>
-        // The name opens the place in the inspector; the ticked generation scope stays as it is.
-        (b.onclick = () => actions.showInspector(b.dataset.town!, true)),
-    );
+    document.querySelectorAll<HTMLButtonElement>('[data-town]').forEach(b => {
+      // The name opens the place in the inspector; the ticked generation scope stays as it is.
+      const key = b.dataset.town!;
+      b.onclick = () => actions.showInspector(key, true);
+      if (world && nativeCityRecords(world)?.[key]?.growthSource) {
+        mountTimelineButton(b.parentElement!, world, key, settlementDisplayName(world, key, state.settings) || translate('Settlement history'));
+      }
+    });
     // The boxes are the generation scope only: each one adds or removes its place, the inspector stays on its selection.
     document.querySelectorAll<HTMLInputElement>('[data-city-select]').forEach(
       input =>

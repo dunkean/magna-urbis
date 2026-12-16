@@ -38,8 +38,9 @@ import { captureRequest, capturingRequests } from './requestCapture';
 import { extentRadius } from '../gen/settlements/planner';
 import { fingerprintBytes } from './terrainFingerprint';
 import { GROWTH_ENGINE_ERROR, GROWTH_IMPORTED_ERROR, GROWTH_INDEXED_EDITS_ERROR, GROWTH_POPULATION_ERROR, GROWTH_STREET_SEED_ERROR, validTownGrowth } from './townGrowth';
+import { rememberOrigin, type TownMilestone } from './townTimeline';
 
-type TownGrowthSource = NonNullable<LayoutConfig['growthBase']> & { key: string; digest: string };
+type TownGrowthSource = NonNullable<LayoutConfig['growthBase']> & { key: string; digest: string; steps?: TownMilestone[] };
 
 export interface RustTownSnapshot {
   backend: 'rust-wasm-cpu' | 'rust-native-cpu';
@@ -712,7 +713,8 @@ export async function generateRustTown(
       delete layout.config?.growthBase;
       delete layout.config?.retainedQuarterPlan;
       delete layout.structure?.quarterBaseline;
-      growthSource = { from: growth.from, layout, key: sourceKey, digest: fingerprintBytes(new TextEncoder().encode(fingerprint(layout))) };
+      const steps = rememberOrigin(layout, growth.from, completedOrigin === previousLayout ? { steps: previous?.growthSource?.steps, buildings: previous?.scene?.buildings } : undefined);
+      growthSource = { from: growth.from, layout, key: sourceKey, digest: fingerprintBytes(new TextEncoder().encode(fingerprint(layout))), steps };
     }
   }
   const compositionOf = (plan: LayoutConfig, build: string): string =>

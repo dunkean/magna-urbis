@@ -29,6 +29,7 @@ import { appendRemoveCustomSettlement } from './settlementAdd';
 import { editWall, editRemovedWalls } from './wallEditor';
 import { mountSelectionParents } from './selectionParents';
 import { mountTownHistoryFields, mountTownMetadataPanel } from './townGrowthPanel';
+import { mountTimelineButton } from './townTimeline';
 import { clearTownGrowth, GROWTH_ENGINE_ERROR, GROWTH_STREET_SEED_ERROR, setTownGrowth, townGrowthEditIssue } from '../townGrowth';
 
 export function createTownInspector(state: PageState, actions: PageActions) {
@@ -214,6 +215,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     historyBuild.dataset.townGrow = 'history';
     setText(historyBuild, 'Generate with this history');
     history.panel.append(historyBuild);
+    mountTimelineButton(history.panel, state.world, key, s.name || translate('Settlement history'));
     const syncHistoryButton = () => {
       historyBuild.hidden = !history.enabled.checked;
     };

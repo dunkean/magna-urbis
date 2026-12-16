@@ -123,6 +123,27 @@ try {
     await settleV2(page);
     town = await read();
     assert.deepEqual(town.layout.structure.growth, next.layout.structure.growth);
+    if (target === 6400) {
+      await page.locator('#family-tab-cities').click();
+      await page.locator('#settlement-list [data-town-timeline=main]').click();
+      const slider = page.locator('#town-history-slider');
+      const modal = page.locator('dialog.town-timeline');
+      assert.equal(await slider.inputValue(), '6400');
+      assert.equal(await slider.getAttribute('min'), '500');
+      assert.equal(await modal.locator('nav button').count(), 3);
+      for (const n of [500, 1650, 3200, 4800, 6400]) {
+        await slider.fill(String(n));
+        await page.waitForFunction(n => document.querySelector('#town-history-slider')?.getAttribute('aria-valuetext')?.replace(/\D/g, '') === String(n), n);
+        assert.equal(await modal.locator('footer span').textContent(), n === 1650 || n === 4800 ? 'Aperçu estimé' : 'Étape générée');
+      }
+      await modal.locator('nav button').first().click();
+      assert.equal(await slider.inputValue(), '500');
+      await page.keyboard.press('Escape');
+      await modal.waitFor({ state: 'detached' });
+      const after = await read();
+      assert.equal(after.population, target);
+      assert.deepEqual(after.calls, town.calls);
+    }
   }
   assert.deepEqual(errors, []);
 } finally {

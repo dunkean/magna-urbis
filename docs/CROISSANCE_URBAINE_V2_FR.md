@@ -19,8 +19,15 @@ La taille désigne la **population en habitants**. Le rayon et la surface resten
 | Passer directement de 500 à 6 400 | Produire une transition depuis le village disponible. Aucune ville intermédiaire cachée. |
 | Passer de 500 à 1 500, puis 3 200 et 6 400 | Chaque étape hérite des décisions précédentes, y compris les murs. Ce chemin peut donner un autre plan à 6 400. |
 | Poursuivre la croissance | Pour partir de la ville à 1 500, saisir 1 500 comme origine et 3 200 comme arrivée. Garder 500 comme origine pour essayer une autre évolution du même village. |
+| Parcourir la croissance | Dans la liste des villes ou dans la fiche du lieu, ouvrir « Parcourir la croissance ». Déplacer le curseur ou cliquer sur une population pour retrouver une étape. La molette et le glisser permettent d’examiner un quartier. La fermeture laisse la carte et la recette intactes. |
 
 Première livraison limitée aux augmentations, jusqu’à la limite actuelle de 5 000 000. Une cible égale ou inférieure ne lance aucun calcul. La décroissance viendra plus tard (§ 7).
+
+### Lecture de l’historique
+
+Le [curseur](../web/src/v2/page/townTimeline.ts) affiche un plan en lecture seule. La population indiquée est la cible demandée. Les étapes générées montrent le bâti du moteur avec les rues, les îlots et les enceintes de chaque étape. Entre deux étapes, l’aperçu estime l’ordre de densification et d’extension, sans appeler le moteur. Remonter le curseur ne simule ni abandon ni ruines.
+
+Le [projet](../web/src/v2/townTimeline.ts) conserve les nombres d’îlots, de voies et d’enceintes hérités, ainsi que les contours des bâtiments des étapes passées dans une enveloppe de 8 Mio par ville. Les étapes récentes ont priorité. Si le bâti d’origine manque, par exemple pour une origine calculée jusqu’aux quartiers seulement, la vue estime le bâti à partir des îlots conservés. Une ancienne sauvegarde peut aussi fournir les phases sans le nombre exact de rues. La vue indique alors « Aperçu estimé ».
 
 ### Périmètre du premier prototype
 
@@ -70,6 +77,12 @@ Sélectionner les objets sur le plan source **avant** de calculer la cible. Enre
 
 Traiter les extensions anciennes comme candidates au prochain noyau en fonction de leur occupation et de leurs accès. Éviter de figer toutes les franges à chaque étape. Un élargissement qui mord sur un îlot intact est limité à la lisière ou refusé. Un objet protégé reste prioritaire sur une règle de densification ou de fortification.
 
+### Évolution locale des ruelles à étudier
+
+Retour du premier essai en V2. La reprise intégrale des petites voies donne parfois un noyau trop figé. Lors d’une densification, essayer de redresser ou décaler une courte desserte, de prolonger une impasse ou de percer un passage vers une cour. Réserver ces changements aux îlots concernés et conserver les grands axes, le pont, la place, les portes et les voies retouchées par l’utilisateur.
+
+Vérifier que chaque entrée reste desservie et que les lots protégés restent intacts. En cas de conflit, garder le tracé existant. Comparer les deux plans au même cadrage et mesurer le coût de la reprise locale. Le curseur doit alors conserver les anciennes géométries des seuls tronçons modifiés.
+
 ## 4. Données et contrat de transition
 
 Noms proposés pour l’implémentation. Le contrat porte sur un seul lieu et s’applique au moteur natif et à WASM.
@@ -89,7 +102,7 @@ type TownTransition = {
 3. **Identité entre étapes**. Ajouter une table par lieu reliant un identifiant persistant aux indices courants, à l’étape d’apparition et aux éventuels parents. À la première transition, attribuer ces identifiants dans un ordre déterministe. Une conservation garde l’identifiant. Une scission donne des enfants distincts avec filiation. Une fusion conserve les références à ses parents. Les [identifiants cadastraux actuels](../rust/crates/core/src/urban/parcels/identity.rs) restent utiles dans une partition. Un changement de forme ou de numéro d’îlot peut les modifier.
 4. **Éditions**. Remapper quartiers, îlots, lots, rues, portes et signatures de maisons. Garder les suppressions explicites. Une forme déjà intégrée ne doit pas être rejouée une seconde fois. Comparer les ensembles d’objets protégés avant et après, leur position et leur accès. Le seul décompte peut masquer une substitution. Si une retouche ne peut être rattachée sans ambiguïté, refuser la transition en nommant l’objet. Conserver les protections et les refus actuels des retouches intégrées ou non protégées.
 5. **Cache et sauvegarde**. Calculer une empreinte déterministe de la source, de la sélection effective et de la version des règles. L’inclure dans `compositionOf`, [`plan_memo::key`](../rust/crates/core/src/urban/pipeline/plan_memo.rs) et les caches qui dépendent de ces données. Deux sources différentes vers la même cible doivent rester distinctes. Garder les données volumineuses hors des clés et de `Layout.config`. Éviter de les cloner à chaque tentative.
-6. **Après succès**, conserver le nouvel état et sa table d’identité dans le [projet V2](../web/src/v2/project.ts), avec un résumé léger par étape dans `TownGrowthRecord`. L’historique d’annulation gère les états précédents. Une sauvegarde doit permettre de continuer hors ligne sans poignée native ni rejeu. Une recette MU3 limitée à la graine et à la cible ne suffit pas pour reproduire ce parcours. L’indiquer lors du partage.
+6. **Après succès**, conserver le nouvel état dans le [projet V2](../web/src/v2/project.ts), avec un résumé léger par étape dans `growthSource.steps`. Une sauvegarde doit permettre de continuer hors ligne sans poignée native ni rejeu. Une recette MU3 limitée à la graine et à la cible ne suffit pas pour reproduire ce parcours. L’indiquer lors du partage.
 
 ## 5. Construire une étape dans le moteur
 
@@ -164,7 +177,7 @@ Scénario futur de référence — **6 400 → 2 000 → 4 000**. Les faubourgs 
 | --- | --- | --- |
 | 0. Témoin | Capturer dans la V2 un village groupé européen organique de 500 habitants, ses demandes Rust et la génération directe aux cibles. Choisir une vallée avec rivière, pont et route traversante. Fixer la graine et le cadrage. | Mesurer les pertes de continuité actuelles et le coût de référence. |
 | 1. Prototype Rust | Rejouer le village comme source, garder un quartier, ses îlots et son réseau. Faire croître depuis les sorties, assembler les extensions et densifier au moins un îlot admissible. | **500 → 1 500**, sur un site ouvert. Le centre reste dans le noyau, l’extension trouve une sortie et le quartier reste identifiable. Tester aussi un faible gain absorbé entièrement dans le bâti existant. |
-| 2. Continuité et édition | Brancher la cible libre et l’héritage dans la V2 et les deux moteurs Rust. Suivre la filiation des lots, les protections et l’annulation. | Retoucher un quartier, protéger une maison, sauvegarder, rouvrir, continuer. Une cible ou une correspondance invalide laisse l’état initial intact. |
+| 2. Continuité et édition | Brancher la cible libre et l’héritage dans la V2 et les deux moteurs Rust. Suivre la filiation des lots et les protections. Parcourir les étapes au curseur. | Retoucher un quartier, protéger une maison, sauvegarder, rouvrir, continuer. Une cible ou une correspondance invalide laisse l’état initial intact. |
 | 3. Fortifications | Tracer puis hériter du circuit et des portes. Raccorder la croissance extérieure. | **1 500 → 3 200 → 6 400**. Première enceinte puis faubourgs. Comparer les portes et tester les parcours jusqu’au pont à chaque étape. |
 | 4. Élargissement | Couvrir village-rue, voisin contraignant, pentes, graines de rues distinctes et retouches structurelles complexes. Qualifier séparément les plans importés, camps et sites sur pilotis. | Pour chaque cas encore non pris en charge, indiquer la limite avant le calcul. Éviter tout remplacement silencieux par une reconstruction. |
 | 5. Après la croissance | Développer vacance, dédensification, disparition, dégradation et réoccupation. | Parcours du § 7, y compris réouverture au point bas. |
