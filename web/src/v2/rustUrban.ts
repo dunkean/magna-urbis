@@ -35,6 +35,11 @@ import { replayUrbanRoadEdits, type UrbanStreetEdit, type UrbanRoadSources, type
 import { roadBlockScope } from './urbanRoadBlocks';
 import { rasterizeSea } from './terrainProjection';
 import { captureRequest, capturingRequests } from './requestCapture';
+import { extentRadius } from '../gen/settlements/planner';
+import { fingerprintBytes } from './terrainFingerprint';
+import { GROWTH_ENGINE_ERROR, GROWTH_IMPORTED_ERROR, GROWTH_INDEXED_EDITS_ERROR, GROWTH_POPULATION_ERROR, GROWTH_STREET_SEED_ERROR, validTownGrowth } from './townGrowth';
+
+type TownGrowthSource = NonNullable<LayoutConfig['growthBase']> & { key: string; digest: string };
 
 export interface RustTownSnapshot {
   backend: 'rust-wasm-cpu' | 'rust-native-cpu';
@@ -42,6 +47,8 @@ export interface RustTownSnapshot {
   layoutKey: string;
   compositionKey?: string;
   compositionLayouts?: Layout[];
+  /** Immutable historical origin, stored separately from the active layouts and portable across engine sessions. */
+  growthSource?: TownGrowthSource;
   parcelKey?: string;
   /** `parcelKey` without the parcel/block overrides, and the runtime overrides the retained cadastre applied: an
    * override-only change regenerates just the blocks it touches (`parcelEditBlocks`). */
@@ -482,58 +489,6 @@ export async function generateRustTown(
     backend,
   ];
   const activeBuild = engineIdentityOf(settings, backend);
-  const compositionOf = (plan: LayoutConfig, build: string): string =>
-    townCompositionFingerprint([...prefix, build, seed, place.center, radius, options.population, options.culture, plan], roads, neighbours.length ? [neighbourFingerprint(neighbours)] : []);
-  const parcelSeed = urbanSeed(settings, key, 'parcels'),
-    programmeSeed = urbanSeed(settings, key, 'programme'),
-    buildingSeed = urbanSeed(settings, key, 'buildings'),
-    houseSeed = urbanSeed(settings, key, 'houses');
-  const architecture = cityArchitectureOf(settings.urban?.architecture);
-  const { quarters: _quarterEdits, ...planEdits } = planLayout.overrides ?? {};
-  const otherPlanEdits = Object.fromEntries(Object.entries(planEdits).filter(([, entries]) => entries && Object.keys(entries).length));
-  const editPlan = { ...planLayout, overrides: Object.keys(otherPlanEdits).length ? otherPlanEdits : undefined };
-  const restOf = (build: string) => fingerprint([compositionOf(editPlan, build), streetSeed, parcelSeed, programmeSeed, buildingSeed, houseSeed, { ...config.parcels, overrides: undefined }, config.houses, architecture, target]);
-  const previousEditState = previous?.editState;
-  let compositionKey = compositionOf(planLayout, activeBuild),
-    editRest = restOf(activeBuild);
-  // A local action edits the saved town. Qualify its native plan against all current non-local inputs,
-  // including roads, neighbouring claims and stage seeds. A full town run always uses the active binary.
-  if (typeof through === 'object' && previous?.backend === 'rust-native-cpu' && activeBuild.startsWith('native:') && previous.compositionKey && previousEditState && previousEditState.rest !== editRest) {
-    let plan: unknown;
-    try {
-      plan = JSON.parse(previous.compositionKey);
-    } catch {
-      /* An unrecognised provenance requires regeneration. */
-    }
-    const build = Array.isArray(plan) ? plan[prefix.length] : undefined;
-    if (typeof build === 'string' && build.startsWith('native:') && build !== activeBuild && restOf(build) === previousEditState.rest) {
-      // Local products keep the saved plan's build lineage, even when a new quarter is spliced into it.
-      // An explicit whole-town generation can then upgrade every part. All other stage keys still have to match.
-      compositionKey = compositionOf(planLayout, build);
-      editRest = previousEditState.rest;
-    }
-  }
-  const layoutKey = streetSeed === seed ? compositionKey : fingerprint([compositionKey, streetSeed]);
-  const editMerge = await import('./urbanEditMerge');
-  const localQuarter = typeof through === 'object' && !retainedLayouts && !importedLayout && previous && previousEditState?.rest === editRest && previous.layoutKey !== layoutKey
-    ? editMerge.retainedQuarterPlan(previous, previousEditState, resolved.layout.overrides?.quarters)
-    : undefined;
-  const previousComposition = previous?.compositionKey === compositionKey ? previous.compositionLayouts : !previous?.compositionKey && previous?.layoutKey === compositionKey ? previous.layouts : undefined;
-  let snapshot: RustTownSnapshot =
-    !retainedLayouts && previous?.layoutKey === layoutKey
-      ? cloneRustTownSnapshot(previous)
-      : {
-          backend: backend === 'native' ? 'rust-native-cpu' : 'rust-wasm-cpu',
-          stage: 'layout',
-          layoutKey,
-          compositionKey,
-          compositionLayouts: previousComposition,
-          layouts: retainedLayouts ?? [],
-          importedLayout,
-          streetEdits: previous?.streetEdits ?? settings.roadOverrides?.towns?.[key],
-          buildingIds: [],
-          warnings: [],
-        };
   // Reuse one terrain handle for this ordered request chain, not one copy for each urban step.
   let engine: UrbanEngine | undefined;
   // Wall time of each stage request of this run as this realm sees it (engine, transfer, decode): the snapshot's `timings`.
@@ -717,9 +672,114 @@ export async function generateRustTown(
       }
     }
   };
+  const growth = local?.growth;
+  const site = cityNamedSite({ key, name: place.name, population, culture: options.culture, center: place.center, radius }, world.seed, options.language);
+  const inputs = { sites: [neighbours.length ? { ...site, neighbours } : site], roads };
+  let growthSource: TownGrowthSource | undefined;
+  if (growth) {
+    if (!validTownGrowth(growth)) throw new Error(GROWTH_POPULATION_ERROR);
+    if (importedLayout || retainedLayouts) throw new Error(GROWTH_IMPORTED_ERROR);
+    if (streetSeed !== seed) throw new Error(GROWTH_STREET_SEED_ERROR);
+    const sourceKey = fingerprint(['growth-1', world.stats['v2.terrainKey'], world.stats['v2.waterEditRevision'], shelfKey, key, place.center, seed, options.culture, config.layout.culture, growth.from]);
+    if (previous?.growthSource?.key === sourceKey) {
+      growthSource = previous.growthSource;
+    } else {
+      const previousLayout = previous?.layouts.find(layout => layout.key === key && layout.programme?.population === growth.from);
+      const previousKey = previous?.compositionKey;
+      let completedOrigin: Layout | undefined;
+      if (previousLayout && previousKey && previous?.layoutKey === previousKey) {
+        let provenance: unknown;
+        try {
+          provenance = JSON.parse(previousKey);
+        } catch {
+          // A saved layout without matching provenance cannot be used as the historical origin.
+        }
+        const relevant = [...prefix, seed, place.center, options.culture];
+        const former = Array.isArray(provenance) && [...provenance.slice(0, prefix.length), provenance[prefix.length + 1], provenance[prefix.length + 2], provenance[prefix.length + 5]];
+        if (fingerprint(former) === fingerprint(relevant)) completedOrigin = previousLayout;
+      }
+      if (!completedOrigin) {
+        const originSite = { ...site, population: growth.from, radius: extentRadius(growth.from) };
+        const originSettings = resolveRustUrbanControls(settings, key, { ...options, population: growth.from });
+        const originConfig = geometryConfigs(originSettings.layout, originSettings.parcels);
+        const layoutConfig = {
+          ...originConfig.layout,
+          siteArchetypes: config.layout.siteArchetypes,
+          fixedSites: [key],
+          growthBase: undefined,
+          retainedQuarterPlan: undefined,
+          overrides: undefined,
+        };
+        report('urban-layout', 'Rust · planning the original settlement…', 0);
+        const layouts = required<Layout[]>(await request('quarters', { ...inputs, sites: [neighbours.length ? { ...originSite, neighbours } : originSite], layoutConfig }), 'layouts');
+        completedOrigin = layouts.find(layout => layout.key === key);
+        if (!completedOrigin) throw new Error('The urban engine did not return the original settlement plan.');
+      }
+      const layout = { ...completedOrigin, config: completedOrigin.config && { ...completedOrigin.config }, structure: completedOrigin.structure && { ...completedOrigin.structure } };
+      delete layout.config?.growthBase;
+      delete layout.config?.retainedQuarterPlan;
+      delete layout.structure?.quarterBaseline;
+      growthSource = { from: growth.from, layout, key: sourceKey, digest: fingerprintBytes(new TextEncoder().encode(fingerprint(layout))) };
+    }
+  }
+  const compositionOf = (plan: LayoutConfig, build: string): string =>
+    townCompositionFingerprint(
+      [...prefix, build, seed, place.center, radius, options.population, options.culture, plan],
+      roads,
+      [...(neighbours.length ? [neighbourFingerprint(neighbours)] : []), ...(growthSource ? [{ growth: growthSource.from, source: growthSource.digest }] : [])],
+    );
+  const parcelSeed = urbanSeed(settings, key, 'parcels'),
+    programmeSeed = urbanSeed(settings, key, 'programme'),
+    buildingSeed = urbanSeed(settings, key, 'buildings'),
+    houseSeed = urbanSeed(settings, key, 'houses');
+  const architecture = cityArchitectureOf(settings.urban?.architecture);
+  const { quarters: _quarterEdits, ...planEdits } = planLayout.overrides ?? {};
+  const otherPlanEdits = Object.fromEntries(Object.entries(planEdits).filter(([, entries]) => entries && Object.keys(entries).length));
+  const editPlan = { ...planLayout, overrides: Object.keys(otherPlanEdits).length ? otherPlanEdits : undefined };
+  const restOf = (build: string) => fingerprint([compositionOf(editPlan, build), streetSeed, parcelSeed, programmeSeed, buildingSeed, houseSeed, { ...config.parcels, overrides: undefined }, config.houses, architecture, target]);
+  const previousEditState = previous?.editState;
+  let compositionKey = compositionOf(planLayout, activeBuild),
+    editRest = restOf(activeBuild);
+  // A local action edits the saved town. Qualify its native plan against all current non-local inputs,
+  // including roads, neighbouring claims and stage seeds. A full town run always uses the active binary.
+  if (typeof through === 'object' && previous?.backend === 'rust-native-cpu' && activeBuild.startsWith('native:') && previous.compositionKey && previousEditState && previousEditState.rest !== editRest) {
+    let plan: unknown;
+    try {
+      plan = JSON.parse(previous.compositionKey);
+    } catch {
+      /* An unrecognised provenance requires regeneration. */
+    }
+    const build = Array.isArray(plan) ? plan[prefix.length] : undefined;
+    if (typeof build === 'string' && build.startsWith('native:') && build !== activeBuild && restOf(build) === previousEditState.rest) {
+      // Local products keep the saved plan's build lineage, even when a new quarter is spliced into it.
+      // An explicit whole-town generation can then upgrade every part. All other stage keys still have to match.
+      compositionKey = compositionOf(planLayout, build);
+      editRest = previousEditState.rest;
+    }
+  }
+  const layoutKey = streetSeed === seed ? compositionKey : fingerprint([compositionKey, streetSeed]);
+  const editMerge = await import('./urbanEditMerge');
+  const localQuarter = typeof through === 'object' && !retainedLayouts && !importedLayout && previous && previousEditState?.rest === editRest && previous.layoutKey !== layoutKey
+    ? editMerge.retainedQuarterPlan(previous, previousEditState, resolved.layout.overrides?.quarters)
+    : undefined;
+  const previousComposition = previous?.compositionKey === compositionKey ? previous.compositionLayouts : !previous?.compositionKey && previous?.layoutKey === compositionKey ? previous.layouts : undefined;
+  let snapshot: RustTownSnapshot =
+    !retainedLayouts && previous?.layoutKey === layoutKey
+      ? cloneRustTownSnapshot(previous)
+      : {
+          backend: backend === 'native' ? 'rust-native-cpu' : 'rust-wasm-cpu',
+          stage: 'layout',
+          layoutKey,
+          compositionKey,
+          compositionLayouts: previousComposition,
+          ...(growthSource ? { growthSource } : {}),
+          layouts: retainedLayouts ?? [],
+          importedLayout,
+          streetEdits: previous?.streetEdits ?? settings.roadOverrides?.towns?.[key],
+          buildingIds: [],
+          warnings: [],
+        };
   if (!snapshot.layouts.length) {
-    const site = cityNamedSite({ key, name: place.name, population, culture: options.culture, center: place.center, radius }, world.seed, options.language);
-    const inputs = { sites: [neighbours.length ? { ...site, neighbours } : site], roads };
     if (localQuarter) {
       report('urban-layout', 'Rust · regenerating the selected quarter on the retained town plan…', 0);
       const layoutConfig = streetSeed === seed ? config.layout : streetSeedConfig(config.layout, previous!.compositionLayouts ?? previous!.layouts, streetSeed);
@@ -733,7 +793,21 @@ export async function generateRustTown(
         snapshot.compositionLayouts = [{ ...importedLayout, culture: options.culture, programme: osmHousingProgramme(key, options.population) }];
       } else if (!snapshot.compositionLayouts) {
         report('urban-layout', `Rust · urban composition… (${place.name ?? key})`, 0);
-        snapshot.compositionLayouts = required<Layout[]>(await request('quarters', { ...inputs, layoutConfig: config.layout }), 'layouts');
+        if (growthSource && (
+          snapshot.streetEdits?.length ||
+          Object.keys(config.layout.overrides?.quarters ?? {}).length ||
+          Object.keys(config.parcels.overrides?.blocks ?? {}).length ||
+          Object.keys(config.parcels.overrides?.parcels ?? {}).length ||
+          Object.keys(settings.urban?.buildings ?? {}).some(id => id.startsWith(key + '/'))
+        )) throw new Error(GROWTH_INDEXED_EDITS_ERROR);
+        const layoutConfig = growthSource
+          ? { ...config.layout, fixedSites: [key], growthBase: { from: growthSource.from, layout: growthSource.layout } }
+          : config.layout;
+        const sites = growthSource ? inputs.sites.map(item => ({ ...item, center: growthSource.layout.center })) : inputs.sites;
+        snapshot.compositionLayouts = required<Layout[]>(await request('quarters', { ...inputs, sites, layoutConfig }), 'layouts');
+        if (growthSource && snapshot.compositionLayouts.find(layout => layout.key === key)?.structure?.growth?.from !== growthSource.from) {
+          throw new Error(GROWTH_ENGINE_ERROR);
+        }
       }
       snapshot.compositionKey = compositionKey;
       if (streetSeed === seed || importedLayout) snapshot.layouts = snapshot.compositionLayouts;

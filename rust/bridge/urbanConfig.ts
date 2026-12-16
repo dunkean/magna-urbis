@@ -334,6 +334,8 @@ export interface LayoutConfig extends Omit<ParcelConfig, 'operator' | 'zoneOpera
   quarterEdits?: import('./urban').QuarterEdits;
   /** Runtime input of a quarter regeneration, consumed by the quarters stage. */
   retainedQuarterPlan?: { layout: import('./urban').Layout; quarters: number[]; keepStreets: number[] };
+  /** Runtime input for historical growth. Kept outside the returned layout config. */
+  growthBase?: { from: number; layout: import('./urban').Layout };
   programme: ProgrammeContext;
   axisAlignment: 'regional' | 'culture';
   mixCulture: string;
@@ -596,6 +598,7 @@ export function normalizeLayoutConfig(saved?: Partial<Omit<LayoutConfig, 'footpr
   if (saved?.siteArchetype) config.siteArchetype = saved.siteArchetype;
   if (saved?.siteArchetypes) config.siteArchetypes = { ...saved.siteArchetypes };
   if (saved?.retainedQuarterPlan) config.retainedQuarterPlan = saved.retainedQuarterPlan;
+  if (saved?.growthBase) config.growthBase = saved.growthBase;
   if (saved?.fixedSites) config.fixedSites = [...saved.fixedSites];
   config.footprint = contractFields(defaults.footprint, saved?.footprint);
   // Missing controls in an existing scene retain the former geometry.

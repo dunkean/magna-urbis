@@ -1,0 +1,207 @@
+//! Raise the first town circuit around existing blocks. A later transition
+//! never refits this circuit. Its external streets seed the next extension.
+use super::{Layout, LayoutConfig, Point, Rng, Shape, Site, Street, Surface, distance, g, streets::Obstacles};
+use crate::urban::{Enclosure, composition, fortification, neighbours, profiles, routing};
+use geo::{Buffer, ConvexHull, MultiPolygon};
+
+/// Continue outward-facing streets far enough past the line to serve
+/// another phase. Never shave a block to force a gate into the plan.
+fn approaches(
+    layout: &mut Layout,
+    ring: &Shape,
+    path: &[Point],
+    built: &Obstacles,
+    cfg: &LayoutConfig,
+    surface: Surface<'_>,
+    mask: Option<&neighbours::Mask>,
+    roads: &[Street],
+) -> Vec<Point> {
+    let mut gates = composition::gates(path, &layout.streets);
+    let mut ways = vec![];
+    let regional = composition::gates(path, roads);
+    for s in &layout.streets {
+        if !matches!(
+            s.role.as_str(),
+            "street" | "regional" | "approach" | "outbound" | "radial" | "lane"
+        ) {
+            continue;
+        }
+        let n = s.path.len();
+        for (i, j) in [(0, 1), (n - 1, n - 2)] {
+            let (a, p) = (s.path[i], s.path[j]);
+            let len = distance(a, p);
+            if len < 0.5 || !g::contains(ring, a) {
+                continue;
+            }
+            let point = |d| Point {
+                x: a.x + (a.x - p.x) * d / len,
+                y: a.y + (a.y - p.y) * d / len,
+            };
+            let width = s.widths.get(i).copied().unwrap_or(4.0).clamp(3.5, 7.0);
+            // A regional crossing takes priority over an optional radial exit.
+            for &gate in &regional {
+                let gap = distance(a, gate);
+                if (5.0..140.0).contains(&gap) && distance(gate, point(gap)) < gap * 0.65 {
+                    let b = Point {
+                        x: gate.x + 62.0 * (gate.x - a.x) / gap,
+                        y: gate.y + 62.0 * (gate.y - a.y) / gap,
+                    };
+                    ways.push((gap - 150.0, a, b, gate, width));
+                }
+            }
+            let Some((_, gate)) = path
+                .windows(2)
+                .filter_map(|w| g::segment_hit(a, point(115.0), w[0], w[1]))
+                .min_by(|x, y| x.0.total_cmp(&y.0))
+            else {
+                continue;
+            };
+            let gap = distance(a, gate);
+            if gap < 2.0 {
+                continue;
+            }
+            let score = gap + 8.0 * s.rank as f64;
+            ways.push((score, a, point(gap + 62.0), gate, width));
+        }
+    }
+    ways.sort_by(|x, y| x.0.total_cmp(&y.0));
+    for (_, a, b, gate, width) in ways {
+        if gates.len() >= 5 {
+            break;
+        }
+        if gates.iter().any(|&p| distance(p, gate) < 105.0)
+            || !(0.0..=surface.width).contains(&b.x)
+            || !(0.0..=surface.width).contains(&b.y)
+            || !routing::path_clear(surface, &[a, b], cfg.max_street_grade)
+            || layout
+                .streets
+                .iter()
+                .flat_map(|s| s.path.windows(2))
+                .any(|w| g::segment_hit(a, b, w[0], w[1]).is_some() || g::distance(gate, w[0], w[1]).0 < 4.0)
+            || g::ribbon(&[a, b], &[width, width])
+                .iter()
+                .any(|r| built.overlaps(r) || mask.is_some_and(|m| m.refuses(&r.outer)))
+        {
+            continue;
+        }
+        layout.streets.push(Street {
+            path: vec![a, b],
+            widths: vec![width, width],
+            rank: 1,
+            role: "gate-street".into(),
+        });
+        gates.push(gate);
+    }
+    composition::gates(path, &layout.streets)
+}
+
+pub(super) fn fortify(
+    layout: &mut Layout,
+    site: &Site,
+    cfg: &LayoutConfig,
+    surface: Surface<'_>,
+    mask: Option<&neighbours::Mask>,
+    roads: &[Street],
+    rng: &Rng,
+) -> Result<(), String> {
+    let profile = profiles::settlement_profile(&layout.culture, site.population, cfg.footprint.epochs);
+    let kind = profiles::fortification(profile, &cfg.fortification, site.population);
+    let occupied: Vec<_> = layout.blocks.iter().map(|b| b.shape.clone()).collect();
+    let hull = MultiPolygon(occupied.iter().map(g::polygon).collect()).convex_hull();
+    let built = Obstacles::new(occupied);
+    let prefix = layout.streets.len();
+    let mut warnings = vec![];
+    for margin in [16.0, 32.0, 54.0] {
+        layout.streets.truncate(prefix);
+        let Some(outline) = g::shapes(hull.buffer(margin)).pop() else {
+            continue;
+        };
+        let ring = fortification::curtain_trace(&outline);
+        if ring.outer.len() < 3
+            || !g::simple(&ring)
+            || ring
+                .outer
+                .iter()
+                .any(|p| !(0.0..=surface.width).contains(&p.x) || !(0.0..=surface.width).contains(&p.y))
+        {
+            continue;
+        }
+        let mut path = ring.outer.clone();
+        path.push(path[0]);
+        if mask.is_some_and(|m| m.refuses(&path)) {
+            continue;
+        }
+        let banks = composition::water_gates(&path, surface);
+        let gates = approaches(layout, &ring, &path, &built, cfg, surface, mask, roads);
+        if gates.is_empty() {
+            continue;
+        }
+        let (relief, _) = fortification::terrain(&[ring], surface);
+        let mut style = fortification::resolve(
+            kind,
+            &fortification::Inputs {
+                culture: &layout.culture,
+                pop: site.population,
+                period: &cfg.programme.period,
+                state: &cfg.programme.state,
+                archetype: &cfg.site_archetype,
+                forced: &cfg.fortification_style,
+                relief,
+            },
+            rng,
+            &mut warnings,
+        );
+        style.options(cfg);
+        style.attached = 0.0;
+        let mut wall = Enclosure {
+            edit_key: fortification::trace_key("growth", &path),
+            path,
+            kind: kind.into(),
+            gates,
+            ..Default::default()
+        };
+        fortification::plan_records(&mut wall, &[], false);
+        let land = wall.gates.len();
+        let predicted = fortification::Predicted {
+            widths: [9.0, 8.0, 5.0, 3.5, 3.0],
+            arterial: 1,
+            dwelling: [5.0; 2],
+        };
+        fortification::build(
+            &mut wall,
+            land,
+            &banks,
+            &layout.streets,
+            surface,
+            &style,
+            site.population,
+            &predicted,
+            rng,
+        );
+        if wall
+            .reserve
+            .iter()
+            .any(|r| built.overlaps(r) || mask.is_some_and(|m| m.refuses(&r.outer)))
+        {
+            continue;
+        }
+        layout.enclosures.push(wall);
+        if fortification::water_audit(layout, surface)
+            .last()
+            .is_some_and(|a| a.wet_m > 1.0 || a.gaps > 0)
+        {
+            layout.enclosures.pop();
+            continue;
+        }
+        fortification::trace_gates("growth", layout);
+        layout.warnings.extend(warnings);
+        return Ok(());
+    }
+    layout.streets.truncate(prefix);
+    let reason = "No safe wall circuit around the retained blocks and their access roads.";
+    if cfg.fortification != "culture" {
+        return Err(reason.into());
+    }
+    layout.warnings.push(reason.into());
+    Ok(())
+}

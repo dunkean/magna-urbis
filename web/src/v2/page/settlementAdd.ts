@@ -7,7 +7,7 @@
  */
 import type { PageActions, PageState } from './contract';
 import type { World, Vec2 } from '../../gen/types';
-import type { V2Settings } from '../contracts';
+import type { TownGrowth, V2Settings } from '../contracts';
 import type { RoadGeometry } from '../roadControlModel';
 import type { RoadClass } from '../../../../rust/bridge/settlements';
 import { chooseAction, confirmAction } from '../actionDialog';
@@ -26,6 +26,8 @@ import { options } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { mountBuildingPlaceSearch } from './buildingPlaceSearch';
 import { cancelStandalonePlacement } from './standalonePlacement';
+import { mountTownHistoryFields } from './townGrowthPanel';
+import { setTownGrowth } from '../townGrowth';
 
 registerMessages({
   'Add settlement': { en: 'Add settlement', fr: 'Ajouter un lieu' },
@@ -58,12 +60,13 @@ registerMessages({
 
 interface SettlementChoice {
   population: number;
+  growth?: TownGrowth;
   culture: string;
   name: string;
   connect: boolean;
 }
 
-async function askSettlement(culture: string, localConnection: boolean): Promise<SettlementChoice | undefined> {
+async function askSettlement(culture: string, localConnection: boolean, historyAvailable: boolean): Promise<SettlementChoice | undefined> {
   const fields = document.createElement('div');
   fields.className = 'dialog-fields';
   const nameLabel = document.createElement('label'), name = document.createElement('input');
@@ -101,6 +104,9 @@ async function askSettlement(culture: string, localConnection: boolean): Promise
   setText(connectCaption, 'Connect to the nearest road');
   connectLabel.append(connect, connectCaption);
   fields.append(nameLabel, name, populationLabel, population, category, cultureLabel, cultures);
+  const history = mountTownHistoryFields(populationLabel, population, {
+    id: 'add-settlement', label: 'Inhabitants', origin: ADDED_SETTLEMENT_POPULATION.initial, available: historyAvailable,
+  });
   if (localConnection) fields.append(connectLabel);
   const updateCategory = () => setText(category, Number.isFinite(population.valueAsNumber) ? classOfPop(population.valueAsNumber) : '');
   updateCategory();
@@ -108,6 +114,7 @@ async function askSettlement(culture: string, localConnection: boolean): Promise
     population.setCustomValidity('');
     updateCategory();
   };
+  let growth: TownGrowth | undefined;
   const result = await chooseAction({
     id: 'add-settlement-dialog',
     title: 'Add a settlement',
@@ -123,10 +130,12 @@ async function askSettlement(culture: string, localConnection: boolean): Promise
       const valid = Number.isInteger(value) && value >= ADDED_SETTLEMENT_POPULATION.min && value <= ADDED_SETTLEMENT_POPULATION.max;
       population.setCustomValidity(valid ? '' : translate('Population: {min} to {max} inhabitants.').replace('{min}', String(ADDED_SETTLEMENT_POPULATION.min)).replace('{max}', String(ADDED_SETTLEMENT_POPULATION.max)));
       if (!valid) population.reportValidity();
-      return valid;
+      if (!valid) return false;
+      growth = history.read();
+      return !history.enabled.checked || !!growth;
     },
   });
-  return result.value === 'place' ? { population: population.valueAsNumber, culture: cultures.value, name: name.value.trim(), connect: connect.checked } : undefined;
+  return result.value === 'place' ? { population: population.valueAsNumber, growth, culture: cultures.value, name: name.value.trim(), connect: connect.checked } : undefined;
 }
 
 /** The point of a regional road nearest to the new place, outside every other town (their streets stay as built). */
@@ -270,6 +279,7 @@ export function mountSettlementAdd(state: PageState, actions: PageActions, toolb
     const world = state.world;
     if (!world || state.busy) return;
     const key = addSettlement(state.settings, world, { ...choice, position: point });
+    if (choice.growth) setTownGrowth(state.settings, key, choice.growth);
     // As the settlement inspector's culture field: the town's own culture replaces an inherited cultural template.
     const rust = (state.settings.urban?.backend ?? state.settings.runtime?.backend) !== 'typescript';
     if (rust) writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', choice.culture);
@@ -296,7 +306,7 @@ export function mountSettlementAdd(state: PageState, actions: PageActions, toolb
   button.onclick = async () => {
     if (state.busy || !state.world || state.previewBase) return;
     const localConnection = !!state.world.settlements?.length && state.settings.runtime?.backend !== 'typescript' && state.settings.region?.roads !== null;
-    const choice = await askSettlement(state.settings.options.culture, localConnection);
+    const choice = await askSettlement(state.settings.options.culture, localConnection, (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') !== 'typescript');
     if (!choice || state.busy || !state.world) return;
     // One map click at a time: a standalone building being placed gives way.
     cancelStandalonePlacement();

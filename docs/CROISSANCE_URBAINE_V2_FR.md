@@ -1,8 +1,8 @@
 # Faire grandir une ville à partir de son plan existant
 
-Plan d’implémentation V2 · [Édition, E35](BACKLOG_EDITION_CARTE_V2_FR.md) · 15 décembre 2026
+Plan d’implémentation V2 · [Édition, E35](BACKLOG_EDITION_CARTE_V2_FR.md) · 16 décembre 2026
 
-Base de lecture `6f64d34d2` · Proposition après revue de Fable (`claude-fable-5-2`, Claude Code CLI, lecture seule). Aucun temps ni résultat visuel mesuré à ce stade.
+Base de lecture `6f64d34d2` · Proposition après revue de Fable (`claude-fable-5-2`, Claude Code CLI, lecture seule). Les choix du premier prototype sont précisés ci-dessous. Les sections 3 à 8 décrivent la cible et les essais à mener.
 
 **Décision proposée.** À chaque changement de population, reprendre le dernier état construit. Garder des quartiers entiers, des îlots et les rues qui les desservent. Densifier certaines parcelles à l’intérieur de ces îlots. Faire partir les extensions des sorties de rues, puis des portes lorsque la ville s’entoure d’un mur. Une action demande une seule génération de la ville cible et ne rejoue aucune époque antérieure.
 
@@ -14,15 +14,19 @@ La taille désigne la **population en habitants**. Le rayon et la surface resten
 
 | Action | Résultat attendu |
 | --- | --- |
-| Créer le village à partir d’une graine | Génération ordinaire à la taille initiale. Conserver ce résultat comme point de départ. |
-| Faire évoluer un lieu existant | Afficher sa population actuelle en lecture seule et saisir la cible entière. Garder les raccourcis +25 %, +50 % et ×2 pour remplir ce champ. |
+| Créer un lieu | Avec l’historique désactivé, saisir une seule population comme d’habitude. |
+| Donner un historique au lieu | Cocher « Historique du lieu » puis saisir « Population d’origine » et « Population d’arrivée ». Les deux valeurs sont éditables. Dans l’inspecteur, cliquer sur « Générer avec cet historique ». |
 | Passer directement de 500 à 6 400 | Produire une transition depuis le village disponible. Aucune ville intermédiaire cachée. |
 | Passer de 500 à 1 500, puis 3 200 et 6 400 | Chaque étape hérite des décisions précédentes, y compris les murs. Ce chemin peut donner un autre plan à 6 400. |
-| Revenir sur une opération | Annuler restitue exactement l’état précédent. Une cible plus basse déclenchera plus tard une nouvelle étape historique (§ 7). |
+| Poursuivre la croissance | Pour partir de la ville à 1 500, saisir 1 500 comme origine et 3 200 comme arrivée. Garder 500 comme origine pour essayer une autre évolution du même village. |
 
-Première livraison limitée aux augmentations, jusqu’à la limite actuelle de 5 000 000. Une cible égale ne lance aucun calcul. Signaler une cible inférieure comme fonctionnalité à venir. Une création depuis la seule graine demande de construire une première fois le village si l’on veut réellement hériter de son plan. Le coût d’une transition se mesure depuis un village déjà disponible.
+Première livraison limitée aux augmentations, jusqu’à la limite actuelle de 5 000 000. Une cible égale ou inférieure ne lance aucun calcul. La décroissance viendra plus tard (§ 7).
 
-Reprendre [le panneau de croissance](../web/src/v2/page/townGrowthPanel.ts) et [sa transaction](../web/src/v2/townGrowth.ts). Afficher avant et après la population demandée, les ménages logés, les îlots conservés, les parcelles densifiées et la surface d’extension. Distinguer « Faire évoluer » de la reconstruction ordinaire. Une annulation, un conflit de protection ou un échec restaure population, carte, retouches et historique ensemble.
+### Périmètre du premier prototype
+
+Le [formulaire](../web/src/v2/page/townGrowthPanel.ts) enregistre [deux populations](../web/src/v2/townGrowth.ts) dans les réglages du lieu. [L’orchestration V2](../web/src/v2/rustUrban.ts) reprend le plan courant s’il correspond à l’origine ou retrouve l’origine enregistrée dans le projet. Si aucun de ces plans ne convient, le moteur calcule les quartiers d’origine au même emplacement. Seule l’arrivée reçoit la chaîne complète de génération des bâtiments. Mesurer séparément les deux cas.
+
+Le [moteur de croissance](../rust/crates/core/src/urban/transition.rs) garde les quartiers et îlots de départ en tête du plan. Il prolonge les [rues accessibles](../rust/crates/core/src/urban/transition/streets.rs), découpe le terrain neuf et peut poser une [première enceinte](../rust/crates/core/src/urban/transition/walls.rs). La découpe cadastrale est recalculée sur le plan assemblé, avec densification sélective. La conservation exacte des lots, la filiation complète des objets et la réoccupation restent des objectifs ultérieurs. Les retouches qui ne peuvent pas être rattachées avec certitude doivent bloquer la transition.
 
 ## 2. Arbitrages après revue
 

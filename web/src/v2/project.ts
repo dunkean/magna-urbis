@@ -19,6 +19,7 @@ import { seedRoot } from '../../../rust/bridge/generationSeed';
 import { ANNOTATION_MAX_LENGTH, isLabelZoomRange, normalizeRpgPins, POPULATION_MARKER_ZOOM } from '../render/mapLabels';
 import { isLabelTypography } from '../render/labelStyles';
 import { NAME_LEVELS } from '../render/textLayer';
+import { GROWTH_POPULATION_ERROR, validTownGrowth } from './townGrowth';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -216,6 +217,7 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
         validateStageSeeds(local.seeds);
         checkEnum(local.through, stages, 'étape urbaine locale');
         checkEnum(local.architecture, architectures, 'local urban architecture');
+        if (local.growth !== undefined && !validTownGrowth(local.growth)) throw new Error(GROWTH_POPULATION_ERROR);
       }
     }
     if (value.urban.buildings !== undefined && !isRecord(value.urban.buildings)) throw new Error('Contrôles des maisons invalides.');

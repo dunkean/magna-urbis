@@ -1,0 +1,216 @@
+use super::*;
+use crate::urban::{Block, Quarter, UrbanStructure, generate_quarters};
+
+fn flat() -> Surface<'static> {
+    Surface {
+        geometry: None,
+        width: 4000.0,
+        n: 64,
+        height: &[10.0; 4096],
+        water: &[0; 4096],
+        interpolation: Default::default(),
+    }
+}
+fn site(population: u32) -> Site {
+    Site {
+        key: "history".into(),
+        name: String::new(),
+        population,
+        culture: "european-organic".into(),
+        center: Point { x: 2000., y: 2000. },
+        radius: crate::settlements::extent_radius(population),
+        neighbours: vec![],
+    }
+}
+fn grow_from(old: &Layout, from: u32, to: u32) -> Layout {
+    let c = LayoutConfig {
+        growth_base: Some(Box::new(GrowthBase {
+            from,
+            layout: old.clone(),
+        })),
+        ..Default::default()
+    };
+    generate_quarters("growth", &[site(to)], &c, flat(), &[])
+        .unwrap()
+        .remove(0)
+}
+
+#[test]
+fn village_to_town_to_walls_and_suburbs() {
+    let cfg = LayoutConfig {
+        fortification: "none".into(),
+        settlement_form: "nucleated-village".into(),
+        ..Default::default()
+    };
+    let mut previous = generate_quarters("growth", &[site(500)], &cfg, flat(), &[])
+        .unwrap()
+        .remove(0);
+    assert!(previous.structure.as_ref().unwrap().growth.is_none());
+    let mut from = 500;
+    for target in [1500, 3200, 6400] {
+        let next = grow_from(&previous, from, target);
+        assert_eq!(next.center, previous.center);
+        assert_eq!(next.programme.as_ref().unwrap().population, target);
+        assert!(next.config.as_ref().unwrap().growth_base.is_none());
+        let record = next.structure.as_ref().unwrap().growth.as_ref().unwrap();
+        assert_eq!(record.from, from);
+        assert_eq!(record.origin_population, 500);
+        assert_eq!(record.retained_quarters.len(), previous.quarters.len());
+        assert_eq!(record.retained_blocks.len(), previous.blocks.len());
+        assert!(record.dense_blocks.windows(2).all(|p| p[0] < p[1]));
+        if from == 500 {
+            assert!(!record.dense_blocks.is_empty());
+        }
+        for &i in &record.retained_quarters {
+            assert_eq!(next.quarters[i].shape, previous.quarters[i].shape);
+            assert_eq!(next.quarters[i].phase, previous.quarters[i].phase);
+        }
+        for &i in &record.retained_blocks {
+            assert_eq!(next.blocks[i].shape, previous.blocks[i].shape);
+            assert_eq!(next.blocks[i].quarter, previous.blocks[i].quarter);
+            assert_eq!(next.blocks[i].phase, previous.blocks[i].phase);
+        }
+        for (old, new) in previous.streets.iter().zip(&next.streets) {
+            assert_eq!(old.role, new.role);
+            assert!(old.path.iter().all(|p| new.path.contains(p)));
+        }
+        let fresh = &next.streets[previous.streets.len()..];
+        assert!(!fresh.is_empty());
+        for (k, s) in fresh.iter().enumerate() {
+            assert!(
+                next.streets[..previous.streets.len() + k]
+                    .iter()
+                    .any(|first| first.path.iter().any(|&p| distance(p, s.path[0]) < 1e-5)),
+                "unconnected start {:?}",
+                s.path[0]
+            );
+        }
+        assert!(next.blocks.len() > previous.blocks.len());
+        let index = parcels::FrontageIndex::new(&next);
+        for b in &next.blocks[previous.blocks.len()..] {
+            assert!(!parcels::block_contacts_indexed(&b.shape, &next, &index).is_empty());
+            for old in &previous.blocks {
+                if g::boxes_meet(g::bbox(&b.shape), g::bbox(&old.shape)) {
+                    assert!(g::intersection(&b.shape, &old.shape).iter().map(g::area).sum::<f64>() < 0.05);
+                }
+            }
+        }
+        if target == 3200 {
+            let wall = next.enclosures.iter().find(|e| e.purpose.is_empty()).unwrap();
+            let crossings = composition::gates(&wall.path, &next.streets);
+            assert!(!crossings.is_empty());
+            assert!(
+                crossings
+                    .iter()
+                    .all(|&p| wall.gates.iter().any(|&q| distance(p, q) < 1.0))
+            );
+        }
+        if target == 6400 {
+            for (old, new) in previous.enclosures.iter().zip(&next.enclosures) {
+                assert_eq!(old.path, new.path);
+                assert_eq!(old.gates, new.gates);
+            }
+            assert!(
+                next.quarters[previous.quarters.len()..]
+                    .iter()
+                    .all(|q| q.zone == "faubourg")
+            );
+        }
+        from = target;
+        previous = serde_json::from_slice(&serde_json::to_vec(&next).unwrap()).unwrap();
+    }
+}
+
+/// A simple inhabited roadside block with an edited, off-centre position.
+fn single_block() -> Layout {
+    let shape = g::rectangle(2060., 2002., 2150., 2050.);
+    Layout {
+        key: "history".into(),
+        center: Point { x: 2100., y: 2000. },
+        culture: "european-organic".into(),
+        archetype: "nucleated-village".into(),
+        programme: None,
+        config: Some(LayoutConfig::default()),
+        blocks: vec![Block {
+            shape: shape.clone(),
+            quarter: 0,
+            kind: "block".into(),
+            zone: "village".into(),
+            phase: Some(0),
+            axis: Point { x: 1., y: 0. },
+        }],
+        quarters: vec![Quarter {
+            shape: shape.clone(),
+            phase: 0,
+            zone: "village".into(),
+        }],
+        streets: vec![Street {
+            path: vec![Point { x: 2030., y: 2000. }, Point { x: 2180., y: 2000. }],
+            widths: vec![4., 4.],
+            rank: 1,
+            role: "street".into(),
+        }],
+        phases: vec![GrowthPhase {
+            culture: "european-organic".into(),
+            kind: "village".into(),
+            zone: "village".into(),
+            recipe: "village".into(),
+            population: 500.,
+            target_area: g::area(&shape),
+            shapes: vec![shape],
+        }],
+        structure: Some(UrbanStructure::default()),
+        warnings: vec![],
+        enclosures: vec![],
+        claim: Default::default(),
+    }
+}
+
+#[test]
+fn small_infill_keeps_the_footprint_and_the_realised_centre() {
+    let source = single_block();
+    let c = LayoutConfig {
+        fortification: "none".into(),
+        growth_base: Some(Box::new(GrowthBase {
+            from: 500,
+            layout: source.clone(),
+        })),
+        ..Default::default()
+    };
+    let next = generate_quarters("growth", &[site(501)], &c, flat(), &[])
+        .unwrap()
+        .remove(0);
+    assert_eq!(next.center, source.center);
+    assert_eq!(next.streets.len(), 1);
+    assert_eq!(next.quarters.len(), 1);
+    assert_eq!(next.blocks.len(), 1);
+    assert_eq!(next.phases.len(), 1);
+    assert_eq!(next.structure.unwrap().growth.unwrap().retained_blocks, vec![0]);
+}
+
+#[test]
+fn invalid_or_landlocked_source_is_never_rebuilt() {
+    let mut cfg = LayoutConfig {
+        growth_base: Some(Box::new(GrowthBase {
+            from: 500,
+            layout: single_block(),
+        })),
+        ..Default::default()
+    };
+    let run = |cfg: &LayoutConfig, n, s| generate_quarters("growth", &[site(n)], cfg, s, &[]);
+    assert!(run(&cfg, 500, flat()).is_err());
+    assert!(run(&cfg, 400, flat()).is_err());
+    assert!(
+        run(
+            &cfg,
+            1500,
+            Surface {
+                water: &[1; 4096],
+                ..flat()
+            }
+        )
+        .is_err()
+    );
+    cfg.growth_base.as_mut().unwrap().layout.key = "other".into();
+    assert!(run(&cfg, 1500, flat()).is_err());
+}

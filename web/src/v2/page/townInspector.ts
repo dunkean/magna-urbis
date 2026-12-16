@@ -20,7 +20,7 @@ import { mountProgrammeCounts, programmeCountRows } from '../programmeCounts';
 import { mountNameOriginControls } from '../nameOriginControls';
 import { mountPlaceRename } from '../placeRename';
 import { mountDeletedSubdivisions } from '../localUrbanEditor';
-import { rerollSettlement, rerollTownEntrances } from '../urbanSeeds';
+import { rerollSettlement, rerollTownEntrances, urbanSeed } from '../urbanSeeds';
 import { resetUrbanChildren } from '../generationEdits';
 import { $, esc, options, wallStyles } from './dom';
 import { mountCultureScopeActions } from '../cultureScopeActions';
@@ -28,7 +28,8 @@ import { placeTypeLabel, populationFormat } from './places';
 import { appendRemoveCustomSettlement } from './settlementAdd';
 import { editWall, editRemovedWalls } from './wallEditor';
 import { mountSelectionParents } from './selectionParents';
-import { mountTownGrowthPanel } from './townGrowthPanel';
+import { mountTownHistoryFields, mountTownMetadataPanel } from './townGrowthPanel';
+import { clearTownGrowth, GROWTH_ENGINE_ERROR, GROWTH_STREET_SEED_ERROR, setTownGrowth, townGrowthEditIssue } from '../townGrowth';
 
 export function createTownInspector(state: PageState, actions: PageActions) {
   /** A regeneration of this town: its modifications go, except protected houses and all their edits. */
@@ -114,7 +115,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     const current = { ...state.settings.options, sprawl: state.settings.options.sprawl ?? 1, population: s.population, culture: s.culture, ...local } as Record<string, unknown>;
     setHTML(
       $('#inspector'),
-      `<button class="close" aria-label="Close inspector">×</button><span class="eyebrow">Local settings</span><h2>${nameHTML(s.name, s.main ? 'Main settlement' : s.key)}</h2><p class="hint">${actions.reachedPopulation(key, s.population) ? actions.populationMarkup(key, s.population) : `${numberHTML(s.population)} inhabitants`} · <span>${esc(placeTypeLabel(state.world, s.key, s.archetype))}</span></p>${populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()) ? `<p class="warning">${esc(populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()))}</p>` : ''}<div class="breadcrumbs">Territory › ${nameHTML(s.name, s.key)}</div><p class="inspect-note">The fields show the current values. Previous stages and other settlements are retained.</p><label class="label">Culture</label><select id="local-culture">${options(CULTURE_LABELS)}</select><div class="control-grid"><div><label class="label">Population</label><input id="local-population" type="number" min="1" max="5000000" value="${current.population}"></div><div><label class="label">Sprawl</label><input id="local-sprawl" type="number" min="0.5" max="2" step="0.1" value="${current.sprawl ?? 1}"></div></div><label class="label">Fortifications</label><select id="local-walls">${options(
+      `<button class="close" aria-label="Close inspector">×</button><span class="eyebrow">Local settings</span><h2>${nameHTML(s.name, s.main ? 'Main settlement' : s.key)}</h2><p class="hint">${actions.reachedPopulation(key, s.population) ? actions.populationMarkup(key, s.population) : `${numberHTML(s.population)} inhabitants`} · <span>${esc(placeTypeLabel(state.world, s.key, s.archetype))}</span></p>${populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()) ? `<p class="warning">${esc(populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()))}</p>` : ''}<div class="breadcrumbs">Territory › ${nameHTML(s.name, s.key)}</div><p class="inspect-note">The fields show the current values. Previous stages and other settlements are retained.</p><label class="label">Culture</label><select id="local-culture">${options(CULTURE_LABELS)}</select><label class="label">Population</label><input id="local-population" type="number" min="1" max="5000000" value="${current.population}"><label class="label">Sprawl</label><input id="local-sprawl" type="number" min="0.5" max="2" step="0.1" value="${current.sprawl ?? 1}"><label class="label">Fortifications</label><select id="local-walls">${options(
         [
           ['none', 'None'],
           ['single', 'Simple'],
@@ -144,10 +145,19 @@ export function createTownInspector(state: PageState, actions: PageActions) {
       state.selectedSubdivision = undefined;
       state.selectionOutline.set();
     };
+    const population = $<HTMLInputElement>('#local-population');
+    const history = mountTownHistoryFields(population.previousElementSibling as HTMLLabelElement, population, {
+      id: 'local-town',
+      label: 'Population',
+      origin: s.population,
+      growth: state.settings.urban?.local?.[key]?.growth,
+      available: (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') !== 'typescript',
+    });
     for (const name of ['culture', 'population', 'sprawl', 'walls', 'wallStyle']) {
       const input = $<HTMLInputElement | HTMLSelectElement>(`#local-${name}`);
-      input.value = String(current[name] ?? '');
+      if (name !== 'population') input.value = String(current[name] ?? '');
       input.onchange = () => {
+        if (name === 'population' && history.enabled.checked) return;
         if (input instanceof HTMLInputElement && !input.checkValidity()) {
           input.reportValidity();
           return;
@@ -155,6 +165,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
         const next = { ...state.settings.local[key] } as Record<string, unknown>;
         if (input.value === '') delete next[name];
         else next[name] = name === 'population' || name === 'sprawl' ? Number(input.value) : input.value;
+        if (name === 'population') clearTownGrowth(state.settings, key);
         resetUrbanChildren(state.settings, { kind: 'settlement', key }, name === 'culture' || name === 'population' ? 'layout.culture' : 'layout.tissue');
         dropTownEdits(key);
         state.settings.local[key] = next;
@@ -196,7 +207,46 @@ export function createTownInspector(state: PageState, actions: PageActions) {
         },
       }),
     );
-    $('#build-town').onclick = () => void actions.generate('town', key);
+    const build = $<HTMLButtonElement>('#build-town');
+    const historyBuild = document.createElement('button');
+    historyBuild.type = 'button';
+    historyBuild.className = 'primary town-history-generate';
+    historyBuild.dataset.townGrow = 'history';
+    setText(historyBuild, 'Generate with this history');
+    history.panel.append(historyBuild);
+    const syncHistoryButton = () => { historyBuild.hidden = !history.enabled.checked; };
+    history.enabled.addEventListener('change', syncHistoryButton);
+    syncHistoryButton();
+    build.onclick = historyBuild.onclick = () => {
+      if (state.busy) return;
+      const old = state.settings.urban?.local?.[key]?.growth;
+      if (history.enabled.checked) {
+        const growth = history.read();
+        if (!growth) return;
+        const changes = old?.from !== growth.from || old?.target !== growth.target;
+        const issue = (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') === 'typescript'
+          ? GROWTH_ENGINE_ERROR
+          : urbanSeed(state.settings, key, 'composition') !== urbanSeed(state.settings, key, 'streets')
+            ? GROWTH_STREET_SEED_ERROR
+            : changes ? townGrowthEditIssue(state.world, state.mods, key) : undefined;
+        if (issue) {
+          actions.toast(translate(issue), true);
+          return;
+        }
+        if (changes) {
+          setTownGrowth(state.settings, key, growth);
+          actions.touchRecipe();
+        }
+      } else {
+        if (!population.reportValidity()) return;
+        if (old) {
+          clearTownGrowth(state.settings, key);
+          state.settings.local[key] = { ...state.settings.local[key], population: Number.isFinite(population.valueAsNumber) ? population.valueAsNumber : old.target };
+          actions.touchRecipe();
+        }
+      }
+      void actions.generate('town', key);
+    };
     const reroll = document.createElement('button');
     reroll.id = 'reroll-town';
     reroll.type = 'button';
@@ -370,11 +420,9 @@ export function createTownInspector(state: PageState, actions: PageActions) {
       void actions.generate('town', key);
     };
     appendRemoveCustomSettlement(state, actions, rebuildActions, key);
-    // Growth phase and description/activities (E35): after the ordinary settings, which rebuild instead of growing.
-    const growthHost = document.createElement('div');
-    growthHost.id = 'local-town-growth';
-    $('#building-inspector').before(growthHost);
-    state.inspectorForms.push(mountTownGrowthPanel(growthHost, state, actions, key));
+    const metadataHost = document.createElement('div');
+    $('#building-inspector').before(metadataHost);
+    state.inspectorForms.push(mountTownMetadataPanel(metadataHost, state, actions, key));
     organizeInspector($('#inspector'));
     actions.appendLocalFacts($('#inspector'), key);
     // The camera goes to the place's published centre: its built core when the town stands beside its placed centre.

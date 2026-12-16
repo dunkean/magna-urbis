@@ -145,6 +145,7 @@ export interface Waterway {
   bankM?: number;
 }
 export interface UrbanStructure {
+  growth?: { from: number; originPopulation: number; originDensify: number; retainedBlocks: number[]; denseBlocks: number[]; retainedQuarters: number[] };
   /** Composition seed retained by the garrison plan for its buildings and works. */
   garrisonSeed?: string;
   /** Engine-owned source data used to retain lots outside a redrawn quarter. */
@@ -449,6 +450,10 @@ export interface UrbanEngine {
 function nativeLayoutConfig(config: LayoutConfig) {
   // Absent is off; keep the payload of old strict engines unchanged.
   const input: Partial<LayoutConfig> = { ...config };
+  if (input.growthBase) {
+    const { from, layout } = input.growthBase;
+    input.growthBase = { from, layout: nativeLayouts([layout])[0] };
+  }
   if (input.gateVillage === 0 && !input.gateVillages) delete input.gateVillage;
   for (const key of [
     'oldEnclosureCitadel',
@@ -505,9 +510,9 @@ function nativeProgrammeContext(context: ProgrammeContext): ProgrammeContext {
   const { functions: _automatic, ...input } = context;
   return input;
 }
-function nativeLayouts(layouts: Layout[]) {
+function nativeLayouts(layouts: Layout[]): Layout[] {
   return layouts.map(layout => {
-    const config = layout.config ? nativeLayoutConfig(layout.config) : undefined;
+    const config = layout.config ? nativeLayoutConfig({ ...layout.config, growthBase: undefined }) : undefined;
     const programme = layout.programme?.context?.functions === null ? { ...layout.programme, context: nativeProgrammeContext(layout.programme.context) } : layout.programme;
     return config !== layout.config || programme !== layout.programme ? { ...layout, ...(config ? { config } : {}), ...(programme ? { programme } : {}) } : layout;
   });

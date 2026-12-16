@@ -9,6 +9,28 @@ use crate::urban::culture::UrbanAdmissibility;
 use crate::urban::geometry::area;
 use std::collections::BTreeMap;
 
+/// Keep the old plot operator and move its dimensions towards the culture's
+/// urban ranges. Pressure has already enforced the admission floors in both
+/// ranges. A rural plot that was already narrower must never widen on growth.
+fn infill(morph: &mut Morph, zone: &str, fraction: f64) {
+    for (key, smaller) in [("frontage", true), ("houseArea", true), ("coverage", false)] {
+        let Some(zones) = morph.value[key].as_object_mut() else { continue };
+        let pair = |name: &str| {
+            let range = zones.get(name)?.as_array()?;
+            Some([range.first()?.as_f64()?, range.get(1)?.as_f64()?])
+        };
+        let (Some(mut current), Some(core)) = (pair(zone), pair("core")) else { continue };
+        // Even a central block can take narrower lots, within the core range.
+        let limit = if smaller { core[0] } else { core[1] };
+        for value in &mut current {
+            if (smaller && *value > limit) || (!smaller && *value < limit) {
+                *value += fraction * (limit - *value);
+            }
+        }
+        zones.insert(zone.into(), serde_json::json!(current));
+    }
+}
+
 fn cultural_context<'a>(layout: &'a Layout, block: &crate::urban::Block, fallback: &'a str) -> &'a str {
     block
         .phase
@@ -220,6 +242,19 @@ impl<'a> Preparation<'a> {
             |p| p.population,
         );
         let adapt = |m: &Morph, quarter: Option<usize>, p: &crate::urban::GrowthPhase| {
+            // compact_village normally fades out at 1,200 residents. Losing
+            // that compaction on a retained village would merge its old lots
+            // just when the settlement becomes a town.
+            if let Some(history) = layout.structure.as_ref().and_then(|s| s.growth.as_ref())
+                && history.origin_population > 0 && history.origin_population < 1200
+                && p.kind != "growth" && zone_of(p) == "village" && !chosen(p)
+                && crate::urban::footprint::capacity::parcels_enabled(cfg)
+            {
+                let mut inherited = m.clone();
+                crate::urban::footprint::capacity::densify(&mut inherited, history.origin_densify);
+                crate::urban::footprint::capacity::compact_village(&mut inherited, "village", history.origin_population);
+                return inherited;
+            }
             crate::urban::footprint::capacity::adapt(
                 m.clone(),
                 plan,
@@ -472,6 +507,20 @@ impl<'a> Preparation<'a> {
             planned,
             fallback.as_ref().or(admission.as_ref()),
         );
+        if let Some(s) = &layout.structure
+            && let Some(history) = &s.growth
+            && history.dense_blocks.binary_search(&bi).is_ok()
+            && block.kind == "block" && block_edit.is_none() && quarter_edit.is_none()
+            && operator == "culture" && cfg.zone == "auto"
+            && crate::urban::footprint::capacity::parcels_enabled(cfg)
+            && !matches!(route_op.as_str(), "wholeBlock" | "garden")
+        {
+            let target = layout.programme.as_ref().map_or(s.metrics.planned_population, |p| f64::from(p.population));
+            let fraction = 1.0 - f64::from(history.origin_population.max(1)) / target.max(1.0);
+            if fraction > 0.0 {
+                infill(&mut local_morph, zone, fraction.min(0.85));
+            }
+        }
         if dense_souk {
             let minimum = admission.as_ref().map_or(0.0, |p| p.min_depth);
             local_morph.value["plotDepth"][zone] =

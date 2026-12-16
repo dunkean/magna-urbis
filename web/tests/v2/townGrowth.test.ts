@@ -1,21 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import type { World } from '../../src/gen/types';
 import { buildingSignature } from '../../src/v2/edits';
-import { followEnvironmentPopulation } from '../../src/v2/regionalPopulationEdits';
+import { cityStageValidityKeys } from '../../src/v2/stageValidity';
+import { defaultSettings } from '../../src/v2/settings';
+import { parseProject, serializeProject } from '../../src/v2/project';
 import {
-  beginTownGrowth,
+  clearTownGrowth,
   computedTownActivities,
-  finishTownGrowth,
-  grownTowns,
+  GROWTH_HOUSE_EDITS_ERROR,
+  GROWTH_POPULATION_ERROR,
   parseActivities,
-  planTownGrowth,
-  protectedHousesShown,
+  setTownGrowth,
+  shownTownProtections,
   townFacts,
-  townGrowthPhases,
+  townGrowthEditIssue,
   townMetadata,
+  validTownGrowth,
   writeTownMetadata,
 } from '../../src/v2/townGrowth';
-import type { V2Settings } from '../../src/v2/contracts';
 
 const square = (x: number, y: number, s = 10) => [
   { x, y },
@@ -42,57 +44,50 @@ function world(population = 1000, buildings = [square(0, 0), square(20, 0)]): Wo
 const protect = (poly = square(0, 0)) => ({ type: 'building', op: 'protect', settlement: 'town-1', index: 0, signature: buildingSignature({ poly } as never), patch: {} });
 const move = (poly = square(20, 0)) => ({ type: 'building', op: 'transform', settlement: 'town-1', index: 1, signature: buildingSignature({ poly } as never), patch: {}, transform: { dx: 1, dy: 0, rotation: 0 } });
 
-describe('town growth phases', () => {
-  it('reads before facts from the built town', () => {
+describe('settlement history', () => {
+  it('reads facts from the built town', () => {
     expect(townFacts(world(), 'town-1')).toEqual({ population: 1000, quarters: 2, parcels: 3, buildings: 2, builtHectares: 0.99 });
     expect(townFacts(world(), 'missing')).toBeUndefined();
   });
 
-  it('plans the next phase, keeps protected houses and records before/after', () => {
-    const w = world();
-    const mods: unknown[] = [protect(), { type: 'label', text: 'kept' }];
-    const plan = planTownGrowth({ world: w, mods, key: 'town-1', factor: 1.5, keptOverrides: 2 });
-    expect(plan).toMatchObject({ ok: true, phase: 1, from: 1000, target: 1500, protectedHouses: 1, keptOverrides: 2, droppedEdits: 0 });
-    if (!plan.ok) throw new Error('refused');
-    const settings = { local: { 'town-1': { culture: 'roman', sprawl: 1.2 } } } as unknown as V2Settings;
-    const next = beginTownGrowth(settings, mods, plan);
-    expect(settings.local['town-1']).toEqual({ culture: 'roman', sprawl: 1.2, population: 1500 });
-    expect(next.slice(0, 2)).toEqual(mods);
-    const done = finishTownGrowth(next, 'town-1', 1, townFacts(world(1500), 'town-1'));
-    const [phase] = townGrowthPhases(done, 'town-1');
-    expect(phase.before.population).toBe(1000);
-    expect(phase.after?.population).toBe(1500);
-    expect(grownTowns(done)).toEqual(new Set(['town-1']));
-    const second = planTownGrowth({ world: world(1500), mods: done, key: 'town-1', factor: 2 });
-    expect(second).toMatchObject({ ok: true, phase: 2, target: 3000 });
+  it('records absolute populations and restores them on reopen', () => {
+    const settings = defaultSettings();
+    settings.local['town-1'] = { sprawl: 1.2 };
+    setTownGrowth(settings, 'town-1', { from: 500, target: 1500 });
+    const reopened = parseProject(serializeProject(settings)).settings;
+    expect(reopened.local['town-1']).toEqual({ sprawl: 1.2, population: 1500 });
+    expect(reopened.urban?.local?.['town-1']?.growth).toEqual({ from: 500, target: 1500 });
+
+    clearTownGrowth(reopened, 'town-1');
+    expect(reopened.urban?.local?.['town-1']?.growth).toBeUndefined();
+    expect(reopened.local['town-1']).toEqual({ sprawl: 1.2, population: 1500 });
   });
 
-  it('refuses a phase that would lose unprotected house edits unless the author drops them', () => {
+  it('distinguishes direct generation and different origins at the same final population', () => {
+    const settings = defaultSettings();
+    settings.local['town-1'] = { population: 1500 };
+    const key = () => cityStageValidityKeys(settings, undefined, '["selected",["town-1"]]').get('city-quarters');
+    const direct = key();
+    setTownGrowth(settings, 'town-1', { from: 500, target: 1500 });
+    const fromVillage = key();
+    setTownGrowth(settings, 'town-1', { from: 1000, target: 1500 });
+    expect(new Set([direct, fromVillage, key()]).size).toBe(3);
+  });
+
+  it('requires two whole populations in increasing order and in range', () => {
+    expect(validTownGrowth({ from: 1, target: 5_000_000 })).toBe(true);
+    for (const [from, target] of [[0, 1000], [1000, 1000], [1200, 1000], [500.5, 1000], [1, 5_000_001]]) {
+      expect(validTownGrowth({ from, target })).toBe(false);
+      expect(() => setTownGrowth(defaultSettings(), 'town-1', { from, target })).toThrow(GROWTH_POPULATION_ERROR);
+    }
+  });
+
+  it('refuses unmatched house edits and verifies protected identities', () => {
     const mods: unknown[] = [protect(), move()];
-    expect(planTownGrowth({ world: world(), mods, key: 'town-1', factor: 1.25 })).toEqual({ ok: false, reason: 'unprotected-edits', count: 1 });
-    const plan = planTownGrowth({ world: world(), mods, key: 'town-1', factor: 1.25, dropUnprotected: true });
-    if (!plan.ok) throw new Error('refused');
-    const next = beginTownGrowth({ local: {} }, mods, plan);
-    expect(next.filter(m => (m as { type: string }).type === 'building')).toEqual([protect()]);
-    expect(townGrowthPhases(next, 'town-1')[0].droppedEdits).toBe(1);
-  });
-
-  it('refuses unbuilt towns, shrinking and the population limit', () => {
-    expect(planTownGrowth({ world: world(), mods: [], key: 'missing', factor: 2 })).toMatchObject({ ok: false, reason: 'not-built' });
-    expect(planTownGrowth({ world: world(), mods: [], key: 'town-1', factor: 1 })).toMatchObject({ ok: false, reason: 'no-growth' });
-    expect(planTownGrowth({ world: world(4_000_000), mods: [], key: 'town-1', factor: 2 })).toMatchObject({ ok: false, reason: 'over-limit' });
-  });
-
-  it('counts protected houses still standing after a run', () => {
-    expect(protectedHousesShown(world(), [protect()], 'town-1')).toEqual({ expected: 1, shown: 1 });
-    expect(protectedHousesShown(world(1000, [square(50, 50)]), [protect()], 'town-1')).toEqual({ expected: 1, shown: 0 });
-  });
-
-  it('keeps grown towns population when the region follows the environment again', () => {
-    const settings = { local: { 'town-1': { population: 1500 }, 'town-2': { population: 400 } }, region: {} } as unknown as V2Settings;
-    followEnvironmentPopulation(settings, new Set(['town-1']));
-    expect(settings.local['town-1'].population).toBe(1500);
-    expect(settings.local['town-2'].population).toBeUndefined();
+    expect(townGrowthEditIssue(world(), mods, 'town-1')).toBe(GROWTH_HOUSE_EDITS_ERROR);
+    expect(townGrowthEditIssue(world(), [protect()], 'town-1')).toBeUndefined();
+    expect(shownTownProtections(world(), [protect()], 'town-1')).toEqual(new Set([protect().signature]));
+    expect(shownTownProtections(world(1000, [square(50, 50)]), [protect()], 'town-1')).toEqual(new Set());
   });
 });
 

@@ -330,9 +330,26 @@ pub struct Layout {
     #[serde(default)]
     pub claim: neighbours::Claim,
 }
+/// Indices in the assembled plan. Blocks selected for infill retain their
+/// contours and historical phases when their parcel density changes.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GrowthRecord {
+    pub from: u32,
+    #[serde(default)]
+    pub origin_population: u32,
+    #[serde(default)]
+    pub origin_densify: f64,
+    pub retained_blocks: Vec<usize>,
+    pub dense_blocks: Vec<usize>,
+    pub retained_quarters: Vec<usize>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UrbanStructure {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub growth: Option<GrowthRecord>,
     /// The composition draw of a retained garrison. Its buildings and works
     /// replay this draw even when parcels and houses use independent seeds.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -8,7 +8,7 @@ import { noteGenerationRun } from '../../render/generationActivity';
 import type { PageActions, PageState } from './contract';
 import { setText } from '../i18n';
 import { settlementDisplayName } from '../mapPresentation';
-import type { UrbanBuilding } from '../../gen/types';
+import type { UrbanBuilding, World } from '../../gen/types';
 import type { Action } from '../client';
 import type { V2TownStage } from '../contracts';
 import { forcedUseRefusal } from '../urbanEditOptions';
@@ -25,6 +25,27 @@ import { confirmCustomSettlements } from './settlementAdd';
 import { displayedOrHidden } from './visibility';
 import { beginLocalEditTrace } from '../localEditTrace';
 import { createDisplayFollowUp } from '../localEditSettle';
+import type { RustTownSnapshot } from '../rustUrban';
+import { GROWTH_PROTECTION_ERROR, shownTownProtections, townBuildingEdits, townGrowthEditIssue } from '../townGrowth';
+
+function checkHistoricalEdits(before: World | undefined, previous: World | undefined, result: World, mods: unknown[], local: boolean): void {
+  const old = previous?.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
+  const next = result.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
+  for (const [key, plan] of Object.entries(next ?? {})) {
+    const prior = old?.[key];
+    if (!plan.growthSource || plan.compositionKey === prior?.compositionKey) continue;
+    if (local && plan.growthSource.digest === prior?.growthSource?.digest && plan.layouts[0]?.programme?.population === prior?.layouts[0]?.programme?.population) continue;
+    const issue = townGrowthEditIssue(before, mods, key);
+    if (issue) throw new Error(issue);
+    const edits = townBuildingEdits(mods, key);
+    if (!edits.length) continue;
+    const candidate = applyBuildingEdits(result, edits);
+    const kept = shownTownProtections(candidate.world, edits, key);
+    if (candidate.skipped || candidate.conflicts.some(conflict => conflict.reinstated) || [...shownTownProtections(before, edits, key)].some(signature => !kept.has(signature))) {
+      throw new Error(GROWTH_PROTECTION_ERROR);
+    }
+  }
+}
 
 /** Report any generated buildings displaced by protected houses restored after regeneration. */
 function reportProtectedConflicts(actions: PageActions, conflicts: BuildingEditConflict[]): void {
@@ -116,6 +137,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       const result = await state.client.run(action, state.settings, base, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
       trace?.phase('engineEnd');
       if (state.cancelled) return false;
+      checkHistoricalEdits(state.world, base, result, state.mods, localEdit);
       trace?.world(base, result);
       if (terrainStage && terrainStage !== 'cover-climate') {
         if (!state.world?.stats['v2.previewStage']) state.previewBase = { world: state.world, pristine: state.pristine };
@@ -248,7 +270,11 @@ export function mountBackgroundPlaces(state: PageState, actions: PageActions): v
       return Number.isFinite(view.cx) && Number.isFinite(view.cy) ? { x: view.cx, y: view.cy } : undefined;
     },
     // One bounded batch uses the existing parallel targeted-city path; silent progress.
-    build: (base, keys) => state.client.run('towns', state.settings, base, undefined, undefined, undefined, [...keys], undefined, () => undefined, true),
+    build: async (base, keys) => {
+      const result = await state.client.run('towns', state.settings, base, undefined, undefined, undefined, [...keys], undefined, () => undefined, true);
+      checkHistoricalEdits(state.world, base, result, state.mods, false);
+      return result;
+    },
     release: () => state.client.releaseUrbanLanes(),
     apply: async (result, keys) => {
       state.labelBaseline = undefined;

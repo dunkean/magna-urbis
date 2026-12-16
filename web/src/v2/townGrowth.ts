@@ -1,23 +1,7 @@
-/**
- * Town growth phases and town metadata (backlog E35). Pure logic, no DOM: the inspector panel
- * (`page/townGrowthPanel.ts`) drives it.
- *
- * A growth phase is not an ordinary edit. An ordinary population or culture change resets the town's urban child
- * controls and drops its building edits (protected houses excepted). A growth phase raises the population from the
- * current state and keeps everything the author chose: protected houses and all their edits, deleted or overridden
- * quarters and parcels, local urban controls, seeds, names and metadata. Unprotected house edits would not survive
- * the new layout: the phase refuses to run while some exist, unless the author explicitly drops them.
- *
- * Both records live in the project modifications (`state.mods`), so they travel with saves, autosaves and undo:
- * - `town-growth`: one entry per phase, with the facts before and after;
- * - `town-meta`: the author's description and activities. Computed values are never stored: they follow the map.
- * Neither record carries a `settlement` field, so town regenerations (which drop the edits whose `settlement`
- * matches) never remove them.
- */
-import type { World, UrbanBuilding } from '../gen/types';
+import type { World } from '../gen/types';
+import type { TownGrowth, V2Settings } from './contracts';
 import { buildingOrigin, buildingSignature, isBuildingEdit, layerHasBakedEdits, retainProtectedBuildingEdits, townUrban, type BuildingEdit } from './edits';
 
-export const TOWN_GROWTH_FACTORS = [1.25, 1.5, 2] as const;
 export const TOWN_POPULATION_LIMIT = 5_000_000;
 const DESCRIPTION_LIMIT = 4000;
 const ACTIVITY_LIMIT = 40;
@@ -30,18 +14,6 @@ export interface TownFacts {
   buildings: number;
   /** Built footprint in hectares (holes removed). */
   builtHectares: number;
-}
-export interface TownGrowthRecord {
-  type: 'town-growth';
-  town: string;
-  phase: number;
-  from: number;
-  target: number;
-  before: TownFacts;
-  /** Written once the phase has been built. */
-  after?: TownFacts;
-  /** Unprotected house edits the author chose to drop for this phase. */
-  droppedEdits?: number;
 }
 export interface TownMetadataRecord {
   type: 'town-meta';
@@ -58,7 +30,6 @@ export interface TownActivitySource {
 }
 
 const isRecord = (m: unknown): m is Record<string, unknown> => !!m && typeof m === 'object';
-export const isTownGrowthRecord = (m: unknown): m is TownGrowthRecord => isRecord(m) && m.type === 'town-growth' && typeof m.town === 'string';
 export const isTownMetadataRecord = (m: unknown): m is TownMetadataRecord => isRecord(m) && m.type === 'town-meta' && typeof m.town === 'string';
 
 function ringArea(ring: readonly { x: number; y: number }[]): number {
@@ -67,7 +38,7 @@ function ringArea(ring: readonly { x: number; y: number }[]): number {
   return Math.abs(sum) / 2;
 }
 
-/** What the inspector compares before and after a phase. Undefined when the town is not built. */
+/** Built geometry used by the inspector’s computed description. */
 export function townFacts(world: World | undefined, key: string): TownFacts | undefined {
   const urban = world && townUrban(world, key);
   if (!world || !urban) return undefined;
@@ -82,97 +53,54 @@ export function townFacts(world: World | undefined, key: string): TownFacts | un
   };
 }
 
-/** The phases already grown for this town, oldest first. */
-export function townGrowthPhases(mods: readonly unknown[], key: string): TownGrowthRecord[] {
-  return mods.filter((m): m is TownGrowthRecord => isTownGrowthRecord(m) && m.town === key).sort((a, b) => a.phase - b.phase);
-}
-/** Towns grown by at least one phase: their local population is the author's, not the region's. */
-export function grownTowns(mods: readonly unknown[]): Set<string> {
-  return new Set(mods.filter(isTownGrowthRecord).map(m => m.town));
+export const GROWTH_POPULATION_ERROR = 'Enter two whole populations from 1 to 5,000,000. The final population must be higher.';
+export const GROWTH_ENGINE_ERROR = 'Settlement history requires an urban Rust engine that supports it.';
+export const GROWTH_STREET_SEED_ERROR = 'Settlement history requires a shared seed for composition and streets.';
+export const GROWTH_INDEXED_EDITS_ERROR = 'The historical plan cannot safely match this settlement’s existing subdivision, street or house edits.';
+export const GROWTH_IMPORTED_ERROR = 'Settlement history is unavailable for imported or directly replaced layouts.';
+export const GROWTH_BAKED_ERROR = 'This settlement contains direct map edits that cannot be carried into its historical plan.';
+export const GROWTH_HOUSE_EDITS_ERROR = 'Protect this settlement’s edited houses before generating its historical plan.';
+export const GROWTH_PROTECTION_ERROR = 'The historical plan cannot retain a protected house or its edits.';
+
+export function validTownGrowth(growth: unknown): growth is TownGrowth {
+  if (!isRecord(growth)) return false;
+  const { from, target } = growth;
+  return typeof from === 'number' && typeof target === 'number' && Number.isInteger(from) && Number.isInteger(target) && from >= 1 && target > from && target <= TOWN_POPULATION_LIMIT;
 }
 
-const townEdits = (mods: readonly unknown[], key: string) => mods.filter((m): m is BuildingEdit => isBuildingEdit(m) && m.settlement === key);
-/** House edits of this town that a new layout would lose: those of houses that are not protected. */
-export function unprotectedHouseEdits(mods: readonly unknown[], key: string): number {
-  const edits = townEdits(mods, key);
-  return edits.length - retainProtectedBuildingEdits(edits, () => true).retained;
+export function setTownGrowth(settings: V2Settings, key: string, growth: TownGrowth): void {
+  if (!validTownGrowth(growth)) throw new Error(GROWTH_POPULATION_ERROR);
+  const local = ((settings.urban ??= {}).local ??= {});
+  local[key] = { ...local[key], growth };
+  settings.local[key] = { ...settings.local[key], population: growth.target };
 }
 
-/** Protected houses of this town still standing on the map (by source signature, moved or reinstated ones included). */
-export function protectedHousesShown(world: World | undefined, mods: readonly unknown[], key: string): { expected: number; shown: number } {
-  const signatures = new Set(townEdits(mods, key).filter(m => m.op === 'protect').map(m => m.signature));
-  const urban = world && townUrban(world, key);
-  if (!urban || !signatures.size) return { expected: signatures.size, shown: 0 };
-  const found = new Set<string>();
-  for (const b of urban.buildings as UrbanBuilding[]) {
-    const origin = buildingOrigin(b)?.signature;
-    if (origin && signatures.has(origin)) found.add(origin);
-    else {
-      const own = buildingSignature(b);
-      if (signatures.has(own)) found.add(own);
-    }
+export function clearTownGrowth(settings: V2Settings, key: string): void {
+  const local = settings.urban?.local;
+  if (!local?.[key]?.growth) return;
+  const { growth: _growth, ...controls } = local[key];
+  if (Object.keys(controls).length) local[key] = controls;
+  else delete local[key];
+}
+
+export const townBuildingEdits = (mods: readonly unknown[], key: string): BuildingEdit[] =>
+  mods.filter((edit): edit is BuildingEdit => isBuildingEdit(edit) && edit.settlement === key);
+
+export function townGrowthEditIssue(world: World | undefined, mods: readonly unknown[], key: string): string | undefined {
+  if (world && layerHasBakedEdits(townUrban(world, key))) return GROWTH_BAKED_ERROR;
+  if (retainProtectedBuildingEdits(townBuildingEdits(mods, key), () => true).dropped) return GROWTH_HOUSE_EDITS_ERROR;
+}
+
+/** Identities of visible protected houses, including houses restored or moved by edits. */
+export function shownTownProtections(world: World | undefined, mods: readonly unknown[], key: string): Set<string> {
+  const signatures = new Set(townBuildingEdits(mods, key).filter(edit => edit.op === 'protect').map(edit => edit.signature));
+  const shown = new Set<string>();
+  if (!world || !signatures.size) return shown;
+  for (const building of townUrban(world, key)?.buildings ?? []) {
+    const signature = buildingOrigin(building)?.signature ?? buildingSignature(building);
+    if (signatures.has(signature)) shown.add(signature);
   }
-  return { expected: signatures.size, shown: found.size };
-}
-
-export type TownGrowthPlan =
-  | { ok: true; key: string; phase: number; from: number; target: number; before: TownFacts; protectedHouses: number; keptOverrides: number; droppedEdits: number }
-  | { ok: false; reason: TownGrowthRefusal; count?: number };
-export type TownGrowthRefusal = 'not-built' | 'baked-edits' | 'no-growth' | 'over-limit' | 'unprotected-edits';
-
-export interface TownGrowthInput {
-  world: World | undefined;
-  mods: readonly unknown[];
-  key: string;
-  factor: number;
-  /** Count of author overrides (deleted or edited quarters and parcels) kept by the phase, for the preview. */
-  keptOverrides?: number;
-  /** The author accepted to lose the unprotected house edits of this town. */
-  dropUnprotected?: boolean;
-}
-
-/** Checks a growth phase without changing anything. A refusal names its cause; nothing is ever half-applied. */
-export function planTownGrowth(input: TownGrowthInput): TownGrowthPlan {
-  const { world, mods, key, factor } = input;
-  const before = townFacts(world, key);
-  if (!world || !before) return { ok: false, reason: 'not-built' };
-  if (layerHasBakedEdits(townUrban(world, key))) return { ok: false, reason: 'baked-edits' };
-  const from = before.population;
-  const target = Math.round(from * factor);
-  if (!(factor > 1) || target <= from) return { ok: false, reason: 'no-growth' };
-  if (target > TOWN_POPULATION_LIMIT) return { ok: false, reason: 'over-limit' };
-  const unprotected = unprotectedHouseEdits(mods, key);
-  if (unprotected && !input.dropUnprotected) return { ok: false, reason: 'unprotected-edits', count: unprotected };
-  const phases = townGrowthPhases(mods, key);
-  return {
-    ok: true,
-    key,
-    phase: (phases.at(-1)?.phase ?? 0) + 1,
-    from,
-    target,
-    before,
-    protectedHouses: townEdits(mods, key).filter(m => m.op === 'protect').length,
-    keptOverrides: input.keptOverrides ?? 0,
-    droppedEdits: unprotected,
-  };
-}
-
-/**
- * Writes the phase into the recipe: the town's local population becomes the target (its other local settings,
- * urban controls and seeds are left as they are), unprotected house edits go only when the plan accepted it, and the
- * phase record is appended. Returns the new modifications; the caller assigns them and starts the town run.
- */
-export function beginTownGrowth(settings: { local: Record<string, { population?: number }> }, mods: readonly unknown[], plan: Extract<TownGrowthPlan, { ok: true }>): unknown[] {
-  settings.local[plan.key] = { ...settings.local[plan.key], population: plan.target };
-  const kept = plan.droppedEdits ? retainProtectedBuildingEdits([...mods], m => isBuildingEdit(m) && m.settlement === plan.key).mods : [...mods];
-  const record: TownGrowthRecord = { type: 'town-growth', town: plan.key, phase: plan.phase, from: plan.from, target: plan.target, before: plan.before, ...(plan.droppedEdits ? { droppedEdits: plan.droppedEdits } : {}) };
-  return [...kept, record];
-}
-
-/** Completes the phase record with the facts of the built town. */
-export function finishTownGrowth(mods: readonly unknown[], key: string, phase: number, after: TownFacts | undefined): unknown[] {
-  if (!after) return [...mods];
-  return mods.map(m => (isTownGrowthRecord(m) && m.town === key && m.phase === phase ? { ...m, after } : m));
+  return shown;
 }
 
 // ---- metadata

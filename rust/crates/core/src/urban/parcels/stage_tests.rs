@@ -10,6 +10,29 @@ use crate::urban::{Block, Layout, Parcel, ParcelConfig, Partition, Point, Shape,
 use crate::urban::geometry::{area, rectangle};
 use std::collections::BTreeMap;
 
+#[test]
+fn growth_only_splits_lots_in_selected_blocks_and_respects_edits() {
+    let (mut layout, lots) = two_quarters("village");
+    let mut structure = crate::urban::UrbanStructure::default();
+    structure.metrics.planned_population = 1500.0;
+    structure.growth = Some(crate::urban::GrowthRecord {
+        from: 500, origin_population: 500, origin_densify: 0.97,
+        retained_blocks: vec![0, 1], retained_quarters: vec![0, 1], dense_blocks: vec![],
+    });
+    layout.structure = Some(structure);
+    let before = [lots(&layout, 0), lots(&layout, 1)];
+    let select = |l: &mut Layout, indices| l.structure.as_mut().unwrap().growth.as_mut().unwrap().dense_blocks = indices;
+    select(&mut layout, vec![1]);
+    assert_eq!(before[0], lots(&layout, 0));
+    assert!(lots(&layout, 1) > before[1]);
+    layout.config.as_mut().unwrap().overrides.quarters.insert(
+        "1".into(), crate::urban::QuarterOverride { density: Some(0.6), ..Default::default() },
+    );
+    let edited = lots(&layout, 1);
+    select(&mut layout, vec![]);
+    assert_eq!(edited, lots(&layout, 1));
+}
+
 /// A quarter edit (« éditer un quartier ») reaches the lot cutting: a lower
 /// density on the quarter widens its lots, other quarters are unchanged.
 #[test]

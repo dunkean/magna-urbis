@@ -64,7 +64,7 @@ export function cityStageValidityKeys(settings: V2Settings, world: World | undef
     local,
     urban?.backend ?? settings.runtime?.backend,
     urban?.layout,
-    keys.map(key => [urbanSeed(settings, key, 'composition'), urban?.local?.[key]?.layout]),
+    keys.map(key => [urbanSeed(settings, key, 'composition'), urban?.local?.[key]?.layout, ...(urban?.local?.[key]?.growth ? [urban.local[key].growth] : [])]),
   ]);
   const layout = stableKey([composition, keys.map(key => urbanSeed(settings, key, 'streets'))]);
   const parcels = stableKey([layout, urban?.parcels, keys.map(key => [urbanSeed(settings, key, 'parcels'), urban?.local?.[key]?.parcels])]);

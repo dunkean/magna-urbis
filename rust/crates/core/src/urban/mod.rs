@@ -40,6 +40,7 @@ mod shanty;
 mod lagoon;
 mod geometry;
 mod growth;
+mod transition;
 pub use growth::grown_at;
 mod harbour_furniture;
 mod massing;
@@ -86,7 +87,8 @@ mod profile;
 mod surface;
 mod types;
 
-pub use config::{FootprintConfig, LayoutConfig, ParcelConfig, StyleSheet};
+pub use config::{FootprintConfig, GrowthBase, LayoutConfig, ParcelConfig, StyleSheet};
+pub use types::GrowthRecord;
 pub use magna_urbis_geom::{Point, Shape};
 pub use morph::{culture_of_villages, culture_site_pref, culture_site_weight};
 pub use overrides::{
@@ -124,6 +126,19 @@ pub fn generate_quarters(
     surface: Surface<'_>,
     roads: &[Street],
 ) -> Result<Vec<Layout>, String> {
+    // Historical plans depend on the complete realised geometry. They do
+    // not enter the ordinary plan memo or the reconstruction ladders.
+    if config.growth_base.is_some() {
+        pipeline::validate(config, surface, roads, sites)?;
+        let [site] = sites else { return Err("Growth requires one settlement.".into()) };
+        if pipeline::valid_sites(sites, surface) != 1 || config.retained_quarter_plan.is_some() {
+            return Err("Invalid growth site or simultaneous quarter redraw.".into());
+        }
+        let _probe_scope = probe_cache::Scope::open();
+        let ground = surface.town_ground();
+        let layout = transition::grow(seed, site, config, ground.surface(surface), roads)?;
+        return Ok(vec![layout]);
+    }
     // The digest of the ground the plans of the request are kept under (`pipeline::plan_memo`).
     let planned_on = pipeline::plan_memo::ground(&surface);
     // The request's own sampled shore ground (`surface::TownGround`), shared by every site and dropped at the end.

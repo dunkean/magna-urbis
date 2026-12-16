@@ -7,42 +7,23 @@
   cursor: pointer;
   font-weight: 600;
 }
-.town-growth select,
+.town-history-populations.has-origin {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.town-history-populations input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.town-history-generate {
+  margin-top: 8px;
+}
 .town-metadata textarea,
 .town-metadata input[type='text'] {
   width: 100%;
   box-sizing: border-box;
-}
-.town-growth button {
-  margin-top: 6px;
-  margin-right: 6px;
-}
-.town-growth-compare table {
-  width: 100%;
-  margin-top: 8px;
-  border-collapse: collapse;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.town-growth-compare th,
-.town-growth-compare td {
-  padding: 2px 4px;
-  text-align: right;
-}
-.town-growth-compare th:first-child,
-.town-growth-compare td:first-child {
-  text-align: left;
-}
-.town-growth-compare .is-more {
-  color: var(--accent, #3f7a3a);
-}
-.town-growth-compare .is-less {
-  color: var(--warning, #a5582c);
-}
-.town-growth-phases {
-  margin: 6px 0 0;
-  padding-left: 18px;
-  font-size: 12px;
 }
 .town-metadata-field {
   margin-top: 8px;

@@ -296,6 +296,7 @@ fn assemble(site: &Site, cfg: &LayoutConfig, kind: Kind, morph: &Morph, roads: &
         })
         .collect();
     let structure = UrbanStructure {
+        growth: None,
         garrison_seed: None,
         quarter_baseline: None,
         shanty: None,

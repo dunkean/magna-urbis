@@ -28,7 +28,7 @@ import { generateMega } from '../gen/urban/mega/plan';
 import { EAGER_MAIN_POP } from '../gen/urban/mega/types';
 import { getCulture, populationCulture } from '../gen/urban/culture';
 import { generateNames, settlementNames } from '../gen/names';
-import { neighbourClaimsOf, planTownRun, townSeats, type TownRun } from './townNeighbours';
+import { neighbourClaimsOf, planTownRun, townPopulationAndRadius, townSeats, type TownRun } from './townNeighbours';
 import { createTownRunQueue } from './townRunQueue';
 import { builtCore } from './builtCore';
 import type { Claim } from '../../../rust/bridge/urban';
@@ -51,6 +51,7 @@ import { proceduralSignatures, stableKey } from '../../../rust/bridge/terrainChe
 import { TERRAIN_STAGE_OUTPUTS } from './terrainStagePreview';
 import { startTerrainDisplayPreparation } from './displayPrep';
 import { recordGenerationValidity } from './stageValidity';
+import { GROWTH_ENGINE_ERROR } from './townGrowth';
 export { defaultSettings, adaptedExtent } from './settings';
 export type { V2Settings, V2Progress, ProgressCallback, V2Project } from './contracts';
 const forestFields = new Map<string, { field: ForestField; cover: Float32Array }>();
@@ -634,17 +635,18 @@ async function buildTown(
   if (!settlement) throw new Error(`Lieu inconnu : ${key}`);
   const backend = settings.urban?.backend ?? settings.runtime?.backend ?? 'typescript';
   const requestedStage = (typeof through === 'object' ? through.localEdit : through) ?? settings.urban?.local?.[key]?.through ?? settings.urban?.through ?? 'buildings';
+  if (backend === 'typescript' && settings.urban?.local?.[key]?.growth) throw new Error(GROWTH_ENGINE_ERROR);
   if (settlement.detail === 'farmstead' && backend === 'typescript') return;
   assertUrbanPhysicalCapability(world, backend);
   const override = settings.local[key] ?? {};
-  const population = Number(world.stats['v2.population:' + key] ?? settlement.population);
+  const { population } = townPopulationAndRadius(world, settings, settlement);
   const options = {
     ...settings.options,
     ...override,
     mapSize: world.mapSize,
-    population: override.population ?? population,
+    population,
     culture: override.culture ?? String(world.stats['v2.culture:' + key] ?? settlement.culture),
-    size: override.size ?? sizeForPop(override.population ?? population),
+    size: override.size ?? sizeForPop(population),
     workflow: 'list' as const,
     settlements: 'none' as const,
   };

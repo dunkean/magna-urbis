@@ -1,3 +1,7 @@
+## Alpha 0.3.22
+
+- Give a town a history by choosing its original and final populations. New districts grow from the earlier streets, and selected blocks gain narrower plots.
+
 ## Alpha 0.3.21
 
 - Neural terrain now uses the same range of peninsula shapes as procedural terrain in the browser and desktop apps.

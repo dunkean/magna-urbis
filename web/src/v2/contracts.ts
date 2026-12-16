@@ -25,6 +25,10 @@ export interface MapPin {
   typography?: LabelTypography;
 }
 export type UrbanSeedStage = 'composition' | 'streets' | 'parcels' | 'programme' | 'buildings' | 'houses';
+export interface TownGrowth {
+  from: number;
+  target: number;
+}
 export interface V2UrbanControls {
   /** Legacy imports only. New variation choices are encoded in options.seed. */
   seed?: string;
@@ -39,7 +43,7 @@ export interface V2UrbanControls {
 export interface V2UrbanSettings extends V2UrbanControls {
   /** Absent = follows the terrain engine (`runtime.backend`). */
   backend?: 'typescript' | 'rust' | 'native';
-  local?: Record<string, V2UrbanControls>;
+  local?: Record<string, V2UrbanControls & { growth?: TownGrowth }>;
   /** `${settlementKey}/${nativeRequestId}` (shown by the inspector); bare request ids are a global fallback. */
   buildings?: Record<string, import('../../../rust/bridge/urbanHouseEdits').HouseEditConfig>;
 }
