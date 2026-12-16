@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { Settlement, World } from '../../src/gen/types';
 import type { Layout } from '../../../rust/bridge/urban';
 import { rememberOrigin, selectPopulation, timelineAnchor, timelineStops } from '../../src/v2/townTimeline';
 import { defaultSettings } from '../../src/v2/settings';
@@ -6,7 +7,7 @@ import { parseProject, serializeProject } from '../../src/v2/project';
 import { setTownGrowth, validTownGrowth } from '../../src/v2/townGrowth';
 import { townPopulationAndRadius } from '../../src/v2/townNeighbours';
 
-const plan = (walls: number) => ({ streets: [], blocks: [], enclosures: Array(walls) }) as Layout;
+const plan = (walls: number): Layout => ({ key: 'main', culture: 'european-organic', center: { x: 0, y: 0 }, quarters: [], streets: [], blocks: [], enclosures: Array(walls), warnings: [] });
 
 describe('population slider', () => {
   it('retains the range when selecting an earlier stage and saving the project', () => {
@@ -16,7 +17,7 @@ describe('population slider', () => {
     const reopened = parseProject(serializeProject(settings)).settings;
     expect(reopened.local.main.population).toBe(500);
     expect(reopened.urban?.local?.main.growth).toEqual({ ...growth, at: 500 });
-    expect(townPopulationAndRadius({ stats: {} } as never, reopened, { key: 'main', population: 6400 } as never).population).toBe(500);
+    expect(townPopulationAndRadius({ stats: {} } as World, reopened, { key: 'main', population: 6400 } as Settlement).population).toBe(500);
     expect(selectPopulation({ ...growth, at: 500 }, 6400)).toEqual(growth);
     for (const at of [0, -5, 1.2, 6401, NaN, '100']) expect(validTownGrowth({ ...growth, at })).toBe(false);
   });

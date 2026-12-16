@@ -151,6 +151,12 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       if (!localEdit) applyLabelEdits(result, state.settings.naming?.labels);
       applyRpgPins(result, state.settings.naming);
       const edited = applyBuildingEdits(result, state.mods);
+      setText($('#progress-label'), 'Drawing the map…');
+      actions.showProgressSettlement();
+      $<HTMLButtonElement>('#cancel-job').disabled = true;
+      actions.log('Preparing the scene and drawing in the render worker…');
+      trace?.phase('showStart');
+      showStart = performance.now();
       if (history && key) {
         try {
           await displayedOrHidden(state.client.show(edited.world, true));
@@ -170,12 +176,6 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       if (history) actions.touchRecipe();
       if (edited.skipped) actions.log(`${edited.skipped} edit(s) no longer match their original building.`);
       reportProtectedConflicts(actions, edited.conflicts);
-      setText($('#progress-label'), 'Drawing the map…');
-      actions.showProgressSettlement();
-      $<HTMLButtonElement>('#cancel-job').disabled = true;
-      actions.log('Preparing the scene and drawing in the render worker…');
-      trace?.phase('showStart');
-      showStart = performance.now();
       if (!history) await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));
       trace?.phase('showEnd');
       // A newer show (preference redraw, appearance change) took the map meanwhile: the display waits stay correct
@@ -190,7 +190,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       // progressive display (tiles, volumes, shadows); captures still wait for the exact end (`displaySettled`).
       if (localEdit) pendingDisplay = displayedOrHidden(state.client.displaySettled());
       else {
-        await displayedOrHidden(state.client.displaySettled());
+        if (!history) await displayedOrHidden(state.client.displaySettled());
         performance.measure('v2:show', { start: showStart });
         trace?.phase('displayWaitEnd');
       }
@@ -213,18 +213,19 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         if (!refused) actions.toast(warnings);
       }
       trace?.phase('inspectorStart');
-      if (history) {
-        // updateWorld already refreshed any open inspector. Leave the map
-        // controls and the current camera alone while browsing the timeline.
-      } else if (key && retainedSelection?.settlement === key) {
-        const buildings = townUrban(state.world, key)?.buildings ?? [],
-          identity = retainedSelection.building as UrbanBuilding & { nativeRequestId?: string; nativeId?: string };
-        const index = buildings.findIndex(b => (identity.nativeRequestId ? (b as typeof identity).nativeRequestId === identity.nativeRequestId : identity.nativeId ? (b as typeof identity).nativeId === identity.nativeId : buildingSignature(b) === buildingSignature(identity)));
-        if (index >= 0) actions.showBuilding({ settlement: key, index, building: buildings[index] });
-        else actions.showInspector(key);
-      } else if (key && retainedSubdivision?.key === key) {
-        if (!actions.inspectSubdivision(retainedSubdivision.kind, retainedSubdivision.point, key, retainedSubdivision.id)) actions.showInspector(key);
-      } else if (key) actions.showInspector(key);
+      // For history changes updateWorld already refreshed any open
+      // selection. Keep the current tools and camera under user control.
+      if (!history) {
+        if (key && retainedSelection?.settlement === key) {
+          const buildings = townUrban(state.world, key)?.buildings ?? [],
+            identity = retainedSelection.building as UrbanBuilding & { nativeRequestId?: string; nativeId?: string };
+          const index = buildings.findIndex(b => (identity.nativeRequestId ? (b as typeof identity).nativeRequestId === identity.nativeRequestId : identity.nativeId ? (b as typeof identity).nativeId === identity.nativeId : buildingSignature(b) === buildingSignature(identity)));
+          if (index >= 0) actions.showBuilding({ settlement: key, index, building: buildings[index] });
+          else actions.showInspector(key);
+        } else if (key && retainedSubdivision?.key === key) {
+          if (!actions.inspectSubdivision(retainedSubdivision.kind, retainedSubdivision.point, key, retainedSubdivision.id)) actions.showInspector(key);
+        } else if (key) actions.showInspector(key);
+      }
       trace?.phase('inspectorEnd');
       state.smallPlaceRecipe = ['town', 'towns', 'all'].includes(action) && !cityOutput && !terrainStage ? actions.smallPlaceRecipeKey() : undefined;
       completed = true;
