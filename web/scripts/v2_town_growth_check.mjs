@@ -75,10 +75,13 @@ try {
   await settleV2(page);
   let town = await read();
   assert.equal(town.population, 500);
+  const village = town;
   for (const [from, target] of [
     [500, 3200],
     [3200, 6400],
     [600, 1500],
+    // Reconstruct the same village from scratch with the same regional site.
+    [500, 3200],
   ]) {
     const reuse = from === town.population;
     await page.locator('#family-tab-cities').click();
@@ -113,6 +116,10 @@ try {
     assert.equal(next.calls.quarters, reuse ? 1 : 2);
     for (const stage of ['parcels', 'programme', 'buildingSites']) assert.equal(next.calls[stage], 1);
     if (reuse) retained(town, next);
+    else if (from === village.population) {
+      assert.equal(next.layout.structure.growth.retainedBlocks.length, village.layout.blocks.length);
+      retained(village, next);
+    }
     if (target === 3200) assert.ok(next.layout.enclosures.some(e => e.gates.length > 0));
     if (target === 6400) {
       const suburbs = next.layout.quarters.slice(town.layout.quarters.length);

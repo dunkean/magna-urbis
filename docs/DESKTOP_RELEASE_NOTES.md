@@ -1,5 +1,6 @@
 ## Alpha 0.3.22
 
+- Starting a town history in one go now uses the same placement rules as generating the village first.
 - Large historical expansions now follow the same cultural street and district patterns as new cities. Former village blocks can become a denser town centre.
 
 - The Places list updates a settlement’s size group after you rebuild it with a new population.

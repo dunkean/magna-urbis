@@ -703,7 +703,7 @@ export async function generateRustTown(
         const originSite = { ...site, population: growth.from, radius: extentRadius(growth.from) };
         const originSettings = resolveRustUrbanControls(settings, key, { ...options, population: growth.from });
         const originConfig = geometryConfigs(originSettings.layout, originSettings.parcels);
-        const layoutConfig = { ...originConfig.layout, siteArchetypes: config.layout.siteArchetypes, fixedSites: [key], growthBase: undefined, retainedQuarterPlan: undefined, overrides: undefined };
+        const layoutConfig = { ...originConfig.layout, siteArchetypes: config.layout.siteArchetypes, fixedSites: config.layout.fixedSites, growthBase: undefined, retainedQuarterPlan: undefined, overrides: undefined };
         report('urban-layout', 'Rust · planning the original settlement…', 0);
         const layouts = required<Layout[]>(await request('quarters', { ...inputs, sites: [neighbours.length ? { ...originSite, neighbours } : originSite], layoutConfig }), 'layouts');
         completedOrigin = layouts.find(layout => layout.key === key);
