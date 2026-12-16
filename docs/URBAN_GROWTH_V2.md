@@ -54,6 +54,16 @@ From `web`, set `V2_BASE` to the local production server and run [the V2 growth 
 
 On the plain case `e35-plaine`, 500 → 3,200 → 6,400, five gates appeared at 3,200. The next step retained the gates and 55 blocks and added seven suburban quarters. Each warm transition requested quarters, parcels, programme and building sites once each. Account separately for cold origin construction and opening a missing destination preview.
 
+### Checks on the event implementation
+
+The following checks used V2 `7da27e525` and Rust `4d829add7` on 16 December 2026. Browser tests used a local production build on an RTX 4090.
+
+- **Infill and street continuity.** In the [flat Rust fixture](../rust/crates/core/src/urban/transition/tests.rs) with seed `growth`, the original blocks kept their shapes from 500 to 21,000 residents. Their parcel count rose from 125 to 220. Of 496 directly generated street paths, 415 appeared unchanged in the historical town of 469 streets. This fixture uses a different site from the earlier comparison.
+- **Two visits to 1,500.** Run [the event check](../web/scripts/v2_town_events_check.mjs) with the same `V2_BASE`. Brackenford changed culture at 1,500 with identical street and roof hashes. At 6,000 both cultures had quarters. Decline to 1,500 retained the peak streets and roofs, with 336 vacant homes. Full exposure left 44 vacant homes, 72 partial ruins, 98 ruins and 122 open plots. Reopening the project and revisiting this stage reproduced the counts and hashes. Recovery to 4,500 reused homes. Revisiting the original 6,000 reproduced the peak.
+- **Dated edits.** A parish church assigned at 15,000 was absent at 14,999 and returned at 15,000. At 20,000 a successor parcel containing the original point carried the church. A separate check built a first wall, converted it into a boulevard and continued the same burg from an Azgaar import.
+- **Fortifications.** On a flat Medina import (seed `12340007`, walls on, no coast or river), growth from 700 to 40,000 produced two circuits with two and six gates. All eight touched streets. The 1,267 urban streets formed one connected component **including the 11 regional roads**, using centerline intersections within 1 cm. This checks geometric contact only. Six blocks lacked frontage and stayed open. In a separate river case the planner retained the original circuit and reported insufficient room for an outer wall around the town and its access roads.
+- **Cost.** On `e35-plaine` at 3,200, direct generation took a median 6,996 ms through display. Growth from 500 took 7,714 ms (+10.3%). The town stage took 2,520 and 2,645 ms respectively. Eight runs used a fresh project each time and cleared the result cache. Excluding the first run of each mode left three warm samples per mode. The scenes differed substantially at this population (1,067 buildings direct, 1,588 with history). Check smaller towns separately when tuning visual similarity.
+
 ## 2. Decisions from the review
 
 - [Settlement kinds](../rust/crates/core/src/urban/kinds.rs) change with population. The [epoch budget](../rust/crates/core/src/urban/footprint/epochs.rs) cannot reconstruct a particular previous village.
@@ -77,7 +87,7 @@ Prefer the main square as the anchor, falling back to the closest suitable cross
 
 ### Local changes to minor streets
 
-Allow bounded lane shifts, straightening, new links through courtyards or the opening of a dead end during densification. Preserve protected buildings and every necessary frontage. Roll back a local change if it severs access or violates protection. Measure how much minor streets change separately from the continuity of main roads. This remains future work.
+Allow bounded lane shifts, straightening, new links through courtyards or the opening of a dead end during densification. Preserve protected buildings and every necessary frontage. Roll back a local change if it severs access or violates protection. Measure how much minor streets change separately from the continuity of main roads. Opening dead ends into free land is implemented. Shifting existing lanes inside occupied blocks and measuring those changes remain open.
 
 ## 4. Data and transition contract
 
@@ -125,11 +135,11 @@ Check the merged street graph after clipping. Protect retained elements during [
 
 Use the culture and the site's fortification settings. For the first circuit, test the [curtain](../rust/crates/core/src/urban/composition/curtains.rs) around the occupied blocks. Reserve the strip before subdividing new land, then verify each passage against streets on both sides. A wall must preserve protected buildings and regional routes. Defer an unsafe optional circuit with a warning. A required wall that cannot fit should produce an actionable conflict.
 
-On a later step, preserve the [built circuit](../rust/crates/core/src/urban/composition/built_circuits.rs). Start [suburbs](../rust/crates/core/src/urban/composition_faubourgs.rs) from its gates. Check a proposed larger wall for containment, clearance and access. Reconcile `fortify`, `revise_walls` and [settlement of wall works](../rust/crates/core/src/urban/fortification/settle.rs) with the final street graph. Check the actual object, reserved strip and connections together. The city drawing allows space for the retained town before fitting the outer wall to water and terrain. A circuit that still cuts through the old town is deferred before subdivision. Late conflicts with individual gates or the exact reserve can still leave open space. Local recovery of that space and deliberate conversion of an obsolete wall to a boulevard remain open work.
+On a later step, preserve the [built circuit](../rust/crates/core/src/urban/composition/built_circuits.rs). Start [suburbs](../rust/crates/core/src/urban/composition_faubourgs.rs) from its gates. Check a proposed larger wall for containment, clearance and access. Reconcile `fortify`, `revise_walls` and [settlement of wall works](../rust/crates/core/src/urban/fortification/settle.rs) with the final street graph. Check the actual object, reserved strip and connections together. The city drawing allows space for the retained town before fitting the outer wall to water and terrain. A circuit that still cuts through the old town is deferred before subdivision. Late conflicts with individual gates or the exact reserve can still leave open space. The planner attempts to reclaim unused land when a circuit fails. A dated event can convert an existing circuit to a boulevard where a connected route fits.
 
-[User-placed walls at a chosen stage](FMG_HISTORY_AND_DATED_EDITS.md#building-a-wall-at-a-selected-stage) need a mandatory milestone and invalidation of later stages. Earlier plans must remain untouched.
+A [dated wall event](FMG_HISTORY_AND_DATED_EDITS.md#culture-and-fortifications) requests an automatic first circuit. Freehand paths across stages still need conflict handling.
 
-## 7. Decline and reoccupation, later release
+## 7. Decline and reoccupation
 
 Revisiting an earlier population and moving forward through a decline have different meanings. Track chronological steps, first appearance, ancestry, protection, capacity and observed occupancy independently of geometry. Never recycle retired IDs. A history of 6,400 → 2,000 → 4,000 should preserve evidence of the larger town.
 
@@ -165,4 +175,4 @@ Use the [V2 test hook](../web/src/v2/testHook.ts) and wait for the display to se
 
 ### Cost
 
-Compare median warm and cold times separately on identical inputs. Count engine time and end-to-end time, including transfers. Exclude cache hits that reuse an already completed destination. Count quarter requests, `lay_out`, `generate_once`, [retries](../rust/crates/core/src/urban/pipeline/ladders.rs), splices and redivision. Track peak memory, project size and preview overhead separately. The proposed warm median ceiling is 1.15 times direct generation. This remains a target to verify.
+Compare median warm and cold times separately on identical inputs. Count engine time and end-to-end time, including transfers. Exclude cache hits that reuse an already completed destination. Count quarter requests, `lay_out`, `generate_once`, [retries](../rust/crates/core/src/urban/pipeline/ladders.rs), splices and redivision. Track peak memory, project size and preview overhead separately. The proposed warm median ceiling is 1.15 times direct generation. The 3,200-resident check met this target. More seeds, terrain types, larger populations and cold reopening still need measurement.
