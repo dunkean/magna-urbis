@@ -34,6 +34,8 @@ The `embed.html` link opens the studio. Add `preview=1` for the [iframe preview]
 
 Use whole numbers of people from 1 to 5,000,000. The target must exceed the origin. The requested population may equal either endpoint. Changing the target can move the site. For reproducible comparisons, keep the same engine version, explicit seed, options, terrain, coastline, network and culture.
 
+To check an import without a cached destination, point `V2_BASE` at a built preview and run [the FMG growth check](../web/scripts/v2_fmg_growth_check.mjs) from `web` with Node. The check previews 20,000 before applying 17,000, 6,000 and 2,000. It verifies the active population, the street counts, the source identity and the final bound.
+
 ## Regions with several burgs
 
 The `.map` reader accepts the two additional fields on each entry in `pack.burgs`. Both bounds are **always in people**. Raw `burg.population` uses FMG points, converted with the file's population scale and urbanization rate. The `fmg-burg-v1` export converts the current population to people. The host must supply any historical bounds. Older maps contain no reliable indication of the original population.
