@@ -30,6 +30,8 @@
 - The timeline now uses the main map for streets, buildings and walls. Zoom, tilt and inspect the town while the slider is open.
 - Give a town a history by choosing its original and final populations. New districts grow from the earlier streets, and selected blocks gain narrower plots.
 
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
+
 ## Alpha 0.3.21
 
 - Neural terrain now uses the same range of peninsula shapes as procedural terrain in the browser and desktop apps.
