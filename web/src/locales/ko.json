@@ -3314,7 +3314,11 @@
   "Clear the map": "지도 지우기",
   "Keep the map": "지도 유지",
   "Clear the map returns all cells to plains.": "지도 지우기는 모든 셀을 평야로 되돌립니다.",
-  "Keep the map saves your changes. Generate relief applies them to the map. Cancel discards this draft.": "지도 유지는 변경 사항을 저장합니다. 지형 생성은 이를 지도에 적용합니다. 취소하면 이 초안이 삭제됩니다."
+  "Keep the map saves your changes. Generate relief applies them to the map. Cancel discards this draft.": "지도 유지는 변경 사항을 저장합니다. 지형 생성은 이를 지도에 적용합니다. 취소하면 이 초안이 삭제됩니다.",
+  "Places the manor, keep or castle at the town centre, as if the town grew around it, or leaves it on the heights. Automatic draws one per town.": "영주 저택, 주탑 또는 성을 마을 중심에 두어 마을이 그 주위로 자란 것처럼 하거나, 고지대에 남겨 둡니다. 자동은 마을마다 정합니다.",
+  "Castle seat": "성의 위치",
+  "Town centre": "마을 중심",
+  "Heights": "고지대"
  },
  "roles": {
   "bld": {

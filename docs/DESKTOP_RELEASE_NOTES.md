@@ -9,6 +9,8 @@
 - Road, river, outline and wall tools now start from the 3D view and bring the camera down to the top view.
 - Settlement and area fields (quarter, block, parcel) stay a draft until you regenerate: discarding them or leaving keeps the project unchanged.
 - Redraw from the selection sheet rerolls the area directly. A town opened from any entry is outlined on the map.
+- Towns and villages gather round one centre. The market place, town hall, main church and first tavern now stand within a block or two of each other, in large towns too.
+- Some towns grow round their castle: the village manor, then the keep, stands by the main place. Choose this with Castle seat under Fortifications.
 
 ## Alpha 0.3.22
 

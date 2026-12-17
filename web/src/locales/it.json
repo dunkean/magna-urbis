@@ -3314,7 +3314,11 @@
   "Clear the map": "Cancella la mappa",
   "Keep the map": "Mantieni la mappa",
   "Clear the map returns all cells to plains.": "Cancella la mappa riporta tutte le celle a pianura.",
-  "Keep the map saves your changes. Generate relief applies them to the map. Cancel discards this draft.": "Mantieni la mappa salva le modifiche. Genera rilievo le applica alla mappa. Annulla scarta questa bozza."
+  "Keep the map saves your changes. Generate relief applies them to the map. Cancel discards this draft.": "Mantieni la mappa salva le modifiche. Genera rilievo le applica alla mappa. Annulla scarta questa bozza.",
+  "Places the manor, keep or castle at the town centre, as if the town grew around it, or leaves it on the heights. Automatic draws one per town.": "Colloca il maniero, il mastio o il castello al centro della città, come se fosse cresciuta intorno, oppure lo lascia sulle alture. Automatico sceglie per ogni città.",
+  "Castle seat": "Sede del castello",
+  "Town centre": "Centro città",
+  "Heights": "Alture"
  },
  "roles": {
   "bld": {

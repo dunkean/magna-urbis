@@ -9,6 +9,10 @@ use super::{UrbanProgramme, admission::{Memo, ReservedFor, eligible_memo},
 
 pub(super) type ForcedUse = (String, Option<f64>);
 
+/// Plots tried, nearest the heart first, for the first building of a mother
+/// role before it falls back to the ordinary spread rule.
+const MOTHER_TRIES: usize = 24;
+
 /// Assignments kept ahead of shops and housing, and the demand order for reconciliation.
 pub(super) struct EarlyAssignments {
     pub(super) forced: Vec<Option<ForcedUse>>,
@@ -218,6 +222,9 @@ pub(super) fn assign(
         }
         let spacing = frame.radius * 1.6 / (d.sites as f64).sqrt();
         let target = d.target_area.max(1.0);
+        // A role of the centre is measured from the town's heart over the
+        // centre's reach, so it stands by the main place.
+        let central = roles::central_site(&d.site, d.sites);
         // Pure per parcel (the service cost tests the circuits for each): in
         // parallel, in parcel order.
         let free_now = &*assignments;
@@ -235,9 +242,14 @@ pub(super) fn assign(
                 // Open uses (cemeteries, commons, orchards) sit behind the
                 // street wall, never on a main-street lot a house could take.
                 let open_front = d.role.starts_with("open.") && prime[pi];
+                let sited = if central {
+                    roles::site_cost(&d.site, &frame.central(facts[pi], centres[pi]))
+                } else {
+                    roles::site_cost(&d.site, &facts[pi])
+                };
                 (
                     pi,
-                    roles::site_cost(&d.site, &facts[pi]) + size * 0.5
+                    sited + size * 0.5
                         + crate::urban::fortification::service_cost(layout, d, centres[pi])
                         - if district { 1.0 } else { 0.0 }
                         + if open_front { 2.0 } else { 0.0 },
@@ -247,6 +259,36 @@ pub(super) fn assign(
         .into_iter()
         .flatten()
         .collect();
+        // The first building of a mother role (`centreFirst`: the mother
+        // church, the first tavern) stands at the centre: the eligible plot
+        // nearest the heart by the nucleus rule, before the others spread.
+        let mut mother = None;
+        if placed == 0 && (d.explicit || trade_budget > 0) && roles::centre_first(&d.role, &d.site) {
+            let mut by_heart: Vec<(usize, f64)> = candidates
+                .iter()
+                .enumerate()
+                .map(|(k, &(pi, cost))| {
+                    let here = roles::site_cost(&d.site, &facts[pi]);
+                    (k, cost - here + roles::site_cost("nucleus", &frame.central(facts[pi], centres[pi])))
+                })
+                .collect();
+            for _ in 0..MOTHER_TRIES.min(by_heart.len()) {
+                let (at, &(k, _)) = by_heart
+                    .iter()
+                    .enumerate()
+                    .min_by(|a, b| a.1.1.total_cmp(&b.1.1).then(candidates[a.1.0].0.cmp(&candidates[b.1.0].0)))
+                    .expect("candidates remain");
+                by_heart.swap_remove(at);
+                let pi = candidates[k].0;
+                if eligible_memo(layout, pi, &parcels[pi], d, pr, memo) {
+                    mother = Some((k, pi));
+                    break;
+                }
+            }
+        }
+        if let Some((k, _)) = mother {
+            candidates.swap_remove(k);
+        }
         // Only the best few hundred admissible candidates compete for the
         // spread penalty; eligibility is tested in cost order until then, so
         // the candidates leave a heap in (cost, index) order instead of being
@@ -269,9 +311,19 @@ pub(super) fn assign(
         let mut crowd = vec![0.0; kept.len()];
         let mut taken = vec![false; kept.len()];
         let mut chosen: Vec<usize> = vec![];
+        if let Some((_, pi)) = mother {
+            let q = centres[pi];
+            for (j, c) in kept.iter().enumerate() {
+                crowd[j] += (1.0 - dist(centres[c.0], q) / spacing).max(0.0);
+            }
+            chosen.push(pi);
+            if !d.explicit {
+                trade_budget -= 1;
+            }
+        }
         // A forced count is outside the trade budget; automatic trades share what is left.
         let budget = if d.explicit { usize::MAX } else { trade_budget };
-        for _ in 0..d.sites.saturating_sub(placed).min(budget).min(kept.len()) {
+        for _ in 0..d.sites.saturating_sub(placed + chosen.len()).min(budget).min(kept.len()) {
             let best = (0..kept.len())
                 .filter(|&k| !taken[k])
                 .map(|k| (k, kept[k].1 + 3.0 * crowd[k]))

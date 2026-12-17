@@ -96,6 +96,9 @@ struct Catalogue {
     family_district_labels: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default)]
     ruin_share: BTreeMap<String, serde_json::Value>,
+    /// Role prefixes whose first building stands at the centre (`centreFirst`).
+    #[serde(default)]
+    centre_first: Vec<String>,
 }
 fn catalogue() -> &'static Catalogue {
     static CATALOGUE: OnceLock<Catalogue> = OnceLock::new();
@@ -114,6 +117,12 @@ pub fn family(culture: &str) -> &'static str {
 /// (`services.json` ruinShare), whatever the settlement state.
 pub fn ruin_share(culture: &str, class: &str) -> f64 {
     catalogue().ruin_share.get(super::contributor_cultures::base(culture)).and_then(|c| c[class].as_f64()).unwrap_or(0.0).clamp(0.0, 1.0)
+}
+/// Whether the first building of a `spread` role stands at the town's centre
+/// (`services.json` centreFirst): the mother church by the main place, the
+/// following ones out in the quarters.
+pub fn centre_first(role: &str, site: &str) -> bool {
+    site == "spread" && catalogue().centre_first.iter().any(|p| role.starts_with(p.as_str()))
 }
 pub fn state(name: &str) -> Option<&'static StateRule> {
     catalogue().states.get(name)
@@ -216,7 +225,7 @@ pub(super) use quays::{face_quays, quay_water_fronts, clear_probe_cache};
 pub use quays::{QUAY_FRONT, QUAY_MISS, quay_contacts};
 use quays::{served_quay_frontage, port_quarters, carve_port};
 mod siting;
-pub use siting::{SiteFacts, site_cost, Frame, site_admissible, gates};
+pub use siting::{SiteFacts, site_cost, Frame, site_admissible, gates, central_site, CENTRE_REACH};
 use siting::dist;
 /// Target district count: one for a hamlet, 3-5 for a 5k town, ~20 at 100k.
 pub fn district_target(population: u32) -> usize {

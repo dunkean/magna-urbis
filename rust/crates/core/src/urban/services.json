@@ -1,5 +1,7 @@
 {
   "version": 2,
+  "_docCentreFirst": "centreFirst: role prefixes whose first building stands at the town centre when the role is sited spread (the mother church and the first tavern by the main place); the following ones spread over the quarters as before. Roles sited nucleus with one building always gather round the centre.",
+  "centreFirst": ["worship.", "commerce.tavern"],
   "_docCultureServices": "A culture's own buildings, added to its family's list; an entry naming a role of the family replaces that family entry for this culture only.",
   "_docTownPop": "townPop (optional): below minPop, an entry still gives a few landmark buildings from this population on: one at townPop, one more each time the population triples, at most three (roles::services_scaled). It is the culture's verticality: a cyberpunk town keeps a tower or two. Housing towers and slabs below city size hold together only roles::tower_home_share of the households.",
   "cultureServices": {

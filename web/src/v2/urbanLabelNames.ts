@@ -282,6 +282,7 @@ export const urbanExtraFieldNames: Record<string, readonly [string, string]> = {
   wallRelief: ['Wall relief', 'Relief des murs'],
   plannedWall: ['Planned wall', 'Mur planifié'],
   heightsCastle: ['Heights castle', 'Château des hauteurs'],
+  castleSeat: ['Castle seat', 'Siège du château'],
   wallExtension: ['Wall extension', 'Extension des murs'],
   lagoonCanals: ['Canal density (empty: culture)', 'Densité des canaux (vide : culture)'],
   naturalCampApproaches: ['Natural camp approaches', 'Accès naturels du camp'],

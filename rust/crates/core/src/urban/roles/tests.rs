@@ -646,3 +646,33 @@ parcels {} demands {:?}; quarters {quarters_ms} ms, parcels+alloc {parcels_ms} m
             }
         }
     }
+
+    #[test]
+    fn a_town_has_one_centre_and_its_seat_can_stand_there() {
+        // The roles of the centre: one building sited at the nucleus, and by
+        // data the first building of a spread mother role.
+        assert!(central_site("nucleus", 1) && !central_site("nucleus", 3) && !central_site("spread", 1));
+        assert!(centre_first("worship.parish", "spread") && centre_first("commerce.tavern", "spread"));
+        assert!(!centre_first("worship.parish", "edge") && !centre_first("craft.bakery", "spread"));
+        // They are measured from the heart over the centre's reach, not over
+        // the radius of a large town: two blocks off already costs a lot.
+        let origin = Point { x: 0.0, y: 0.0 };
+        let frame = Frame {
+            center: origin, heart: Point { x: 100.0, y: 0.0 }, radius: 900.0, low: 0.0, high: 0.0, max_pressure: 1.0,
+            gates: vec![], river: (0.0, 0.0), wards: vec![], quay: vec![], harbour: false, castles: vec![],
+        };
+        let cost = |x: f64| site_cost("nucleus", &frame.central(SiteFacts::default(), Point { x, y: 0.0 }));
+        assert!(cost(100.0) == 0.0 && cost(160.0) < 1.5 && cost(460.0) > 7.0);
+        let village = Frame { radius: 90.0, ..frame };
+        assert_eq!(village.central(SiteFacts::default(), Point { x: 145.0, y: 0.0 }).core, 0.5, "a village keeps its own radius");
+        // A town that grew round its seat: the manor of the village, then the
+        // keep of the town (the manor stays where it was), is a central role.
+        let seat = |population: u32| {
+            let mut needs = services("european-organic", population);
+            super::service_needs::centre_seat(&mut needs);
+            needs.into_iter().filter(|n| n.entry.site == "nucleus").map(|n| n.entry.role).collect::<Vec<_>>()
+        };
+        assert!(seat(400).contains(&"elite.manor".to_string()));
+        let town = seat(2500);
+        assert!(town.contains(&"defence.keep".to_string()) && !town.contains(&"elite.manor".to_string()));
+    }

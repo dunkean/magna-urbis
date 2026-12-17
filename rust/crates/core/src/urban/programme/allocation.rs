@@ -248,7 +248,11 @@ pub(in crate::urban) fn allocate_from_reference(
     } else {
         crate::urban::par::map(&centres, |_, &c| enclosure_shapes.iter().any(|s| s.contains(c)))
     };
-    let frame = Frame::new(layout, &pr.environment);
+    let mut frame = Frame::new(layout, &pr.environment);
+    // The town's heart is the block its first central role reserved (`reserve_blocks`).
+    if let Some(r) = pr.reservations.iter().find(|r| pr.demands.iter().any(|d| d.id == r.demand_id && crate::urban::roles::central_site(&d.site, d.sites))) {
+        frame.heart = centroid(&r.shape);
+    }
     let facts: Vec<SiteFacts> = {
         let environment = &pr.environment;
         crate::urban::par::map(parcels, |pi, p| frame.facts(centres[pi], environment.get(p.block)))

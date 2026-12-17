@@ -64,9 +64,24 @@ pub fn site_cost(site: &str, f: &SiteFacts) -> f64 {
     }
 }
 
+/// Reach of a town's centre (m). The roles that make the centre stand within
+/// a block or two of its heart whatever the size of the town: over the city
+/// radius alone they drifted hundreds of metres apart in a large one.
+pub const CENTRE_REACH: f64 = 180.0;
+
+/// A role of the town centre: one building, sited at the nucleus (the market
+/// place, the town hall, the cathedral, a castle seated in the town).
+pub fn central_site(site: &str, sites: usize) -> bool {
+    site == "nucleus" && sites == 1
+}
+
 /// City frame shared by district scoring and service siting.
 pub struct Frame {
     pub center: Point,
+    /// Heart of the town: the block its first central role took (the main
+    /// place), the plan's centre until then. The other central roles gather
+    /// round it (`central`), so every town reads one centre.
+    pub heart: Point,
     pub radius: f64,
     pub low: f64,
     pub high: f64,
@@ -120,6 +135,7 @@ impl Frame {
                 .map(|e| super::super::Shape { outer: e.path.clone(), holes: vec![] }).collect(),
             river,
             center,
+            heart: center,
             radius,
             low: if low.is_finite() { low } else { 0.0 },
             high: if high.is_finite() { high } else { 0.0 },
@@ -145,6 +161,13 @@ impl Frame {
             .map(|&w| dist(p, w) / self.radius + 0.25)
             .fold(dist(p, self.center) / self.radius, f64::min)
             .min(1.5)
+    }
+    /// Facts of a block or plot for a role of the centre (`central_site`, a
+    /// mother church): `core` is the distance to the heart over the centre's
+    /// reach, not over the whole city, and ignores the wards.
+    pub fn central(&self, mut facts: SiteFacts, p: Point) -> SiteFacts {
+        facts.core = dist(p, self.heart) / self.radius.min(CENTRE_REACH);
+        facts
     }
     pub fn gate_distance(&self, p: Point) -> f64 {
         self.gates

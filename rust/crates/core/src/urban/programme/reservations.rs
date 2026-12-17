@@ -82,7 +82,10 @@ pub(super) fn reserve_blocks(
     let district_roles: Vec<String> = layout.structure.as_ref().map_or_else(Vec::new, |s| {
         s.districts.iter().map(|d| d.role.clone()).collect()
     });
-    let frame = Frame::new(layout, environment);
+    let mut frame = Frame::new(layout, environment);
+    // Centre invariant: the first central role to reserve a block makes it the
+    // town's heart; the other central roles then gather round it.
+    let mut anchored = false;
     let mut reservations = vec![];
     let mut used = BTreeSet::new();
     let mut reservation_order = demands
@@ -219,6 +222,7 @@ pub(super) fn reserve_blocks(
         .filter_map(|(i, b)| crate::urban::kinds::precinct::role(&b.kind).map(|role| (role.to_string(), i))).collect();
     for di in reservation_order {
         let d = &mut demands[di];
+        let central = roles::central_site(&d.site, d.sites);
         if let Some(bi) = precincts.get(&d.role).copied().filter(|i| !used.contains(i)) {
             let block = &layout.blocks[bi];
             let contact = block_contacts[bi].iter().max_by(|a, b| a.length.total_cmp(&b.length));
@@ -227,6 +231,10 @@ pub(super) fn reserve_blocks(
             }).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(i, _)| i));
             if let Some(street) = street {
                 used.insert(bi);
+                if central && !anchored {
+                    frame.heart = centroids[bi];
+                    anchored = true;
+                }
                 reservations.push(Reservation { id: format!("{}/reserve/{}/{}", layout.key, d.function, bi), demand_id: d.id.clone(), block: bi,
                     shape: block.shape.clone(), street, frontage: contact.map_or(0.0, |c| c.length) });
                 continue;
@@ -263,9 +271,9 @@ pub(super) fn reserve_blocks(
         }
         if !missing_source.is_empty() && source_missing_count==missing_source.len() { continue; }
         let seating = seat_castle && crate::urban::fortification::castle_role(&d.role);
-        let (layout_ref, used_ref, demand) = (&*layout, &used, &*d);
+        let (layout_ref, used_ref, demand, frame_ref) = (&*layout, &used, &*d, &frame);
         let mut options = crate::urban::par::map(&layout_ref.blocks, |bi, b| {
-            let (layout, used, d) = (layout_ref, used_ref, demand);
+            let (layout, used, d, frame) = (layout_ref, used_ref, demand, frame_ref);
             let seat = seating && in_citadel[bi] && areas[bi] >= SEAT_MIN;
             if camp && !camps::supported(layout, population, bi, d, context) { return None; }
             if missing_source.get(bi)==Some(&true) { return None; }
@@ -459,6 +467,7 @@ pub(super) fn reserve_blocks(
             let c = centroids[bi];
             let score = if d.sites > 0 {
                 let facts = frame.facts(c, environment.get(bi));
+                let facts = if central { frame.central(facts, c) } else { facts };
                 // A harbour's port roles stand only on quay-served blocks.
                 if !roles::site_admissible(&d.site, &facts) {
                     return None;
@@ -501,12 +510,24 @@ pub(super) fn reserve_blocks(
             let mut crowd = vec![std::iter::empty::<f64>().sum::<f64>(); options.len()];
             let mut taken = vec![false; options.len()];
             let mut chosen: Vec<(usize, usize, f64)> = vec![];
+            // The first building of a mother role (`centreFirst`) is sited by
+            // the nucleus rule round the heart; the following ones spread.
+            let to_heart: Vec<f64> = if roles::centre_first(&d.role, &d.site) {
+                options.iter().map(|o| {
+                    let c = centroids[o.0];
+                    let facts = frame.facts(c, environment.get(o.0));
+                    roles::site_cost("nucleus", &frame.central(facts, c)) - roles::site_cost(&d.site, &facts)
+                }).collect()
+            } else {
+                vec![]
+            };
             for _ in 0..d.sites.min(options.len()) {
+                let first = chosen.is_empty();
                 let best = options
                     .iter()
                     .enumerate()
                     .filter(|(k, _)| !taken[*k])
-                    .map(|(k, o)| (k, o, o.3 + 3.0 * crowd[k]))
+                    .map(|(k, o)| (k, o, o.3 + 3.0 * crowd[k] + if first { to_heart.get(k).copied().unwrap_or(0.0) } else { 0.0 }))
                     .min_by(|a, b| a.2.total_cmp(&b.2).then(a.1.0.cmp(&b.1.0)));
                 let Some((k, o, _)) = best else { break };
                 taken[k] = true;
@@ -544,6 +565,10 @@ pub(super) fn reserve_blocks(
                 true
             })
             .collect();
+        if central && !anchored && let Some(&(bi, _, _)) = picks.first() {
+            frame.heart = centroids[bi];
+            anchored = true;
+        }
         let mut reserved_capacity = 0.0;
         for &(bi, street, front) in &picks {
             if context.intent == "activity" {

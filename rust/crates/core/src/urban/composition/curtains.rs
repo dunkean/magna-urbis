@@ -575,7 +575,8 @@ pub(super) fn fortify(
     // on a knoll of its own; a forced heights castle still stands.
     let seated = cfg.old_enclosure_citadel && fortification::keeps_citadel(culture) && cfg.heights_castle != "force"
         && fortification::castle_in_citadel(&site.key, site.center);
-    let castle = if seated { None } else { fortification::heights_castle(&walls, &occupied, &plan.streets, surface, cfg, culture, site.population, &base) };
+    // A town that grew round its castle keeps it at its centre (`castle_at_centre`), not on a knoll.
+    let castle = if seated || fortification::castle_at_centre(cfg, &site.key, site.center) { None } else { fortification::heights_castle(&walls, &occupied, &plan.streets, surface, cfg, culture, site.population, &base) };
     // The wall wrapped round the castle is made credible again (no bay at its flanks), the castle kept inside.
     let walls = match &castle {
         Some(c) => fortification::wrap_castle(walls, c).into_iter().map(|w| {

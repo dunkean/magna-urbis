@@ -369,6 +369,8 @@ export interface LayoutConfig extends Omit<ParcelConfig, 'operator' | 'zoneOpera
   portEnclosure: '' | 'auto' | 'inside' | 'separate' | 'outside';
   plannedWall: '' | 'rect' | 'follow';
   heightsCastle: '' | 'none' | 'force';
+  /** Seat of power: '' drawn per town, 'centre' (the town grew round its castle) or 'heights' (the culture's own siting). */
+  castleSeat: '' | 'centre' | 'heights';
   wallExtension: '' | 'auto' | 'concentric' | 'attached';
   /** Moat of the town circuits: '' by culture and site (default, omitted from the native payload), 'none' (no moat: suburbs
    * and fields come up to the wall), 'dry' or 'wet' (one ditch kind for the whole circuit). */
@@ -504,6 +506,7 @@ export const defaultLayoutConfig = (): LayoutConfig => ({
   portEnclosure: '',
   plannedWall: '',
   heightsCastle: '',
+  castleSeat: '',
   wallExtension: '',
   moat: '',
   oldEnclosureCitadel: false,

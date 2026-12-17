@@ -487,7 +487,7 @@ function nativePlanConfig(config: LayoutConfig) {
   ] as const)
     if (input[key] === false || input[key] === undefined) delete input[key];
   for (const key of ['wallStiffness', 'wallTerrain', 'wallRelief', 'wallTowerSpacing', 'ditchWetness', 'lagoonCanals', 'campRingWobble'] as const) if (input[key] == null) delete input[key];
-  for (const key of ['riverControlMode', 'portEnclosure', 'plannedWall', 'heightsCastle', 'wallExtension', 'moat'] as const) if (!input[key]) delete input[key];
+  for (const key of ['riverControlMode', 'portEnclosure', 'plannedWall', 'heightsCastle', 'castleSeat', 'wallExtension', 'moat'] as const) if (!input[key]) delete input[key];
   for (const key of ['roadWidthBySize', 'townMainRoad', 'polishRoadEnds', 'lowRuralHouses', 'riverSpurFilter', 'harbourBridgeClearance', 'wallGatePolicy', 'smallRoadLoops', 'isolatedAccess'] as const) if (input[key] === true || input[key] === undefined) delete input[key];
   if (input.campGrowth === 'ring' || !input.campGrowth) delete input.campGrowth;
   if (input.zoneDensity === 'phases' || !input.zoneDensity) delete input.zoneDensity;

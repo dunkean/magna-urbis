@@ -3314,7 +3314,11 @@
   "Clear the map": "Wyczyść mapę",
   "Keep the map": "Zachowaj mapę",
   "Clear the map returns all cells to plains.": "Wyczyść mapę przywraca wszystkie komórki do stanu równin.",
-  "Keep the map saves your changes. Generate relief applies them to the map. Cancel discards this draft.": "Zachowaj mapę zapisuje zmiany. Generuj ukształtowanie terenu stosuje je na mapie. Anuluj odrzuca ten szkic."
+  "Keep the map saves your changes. Generate relief applies them to the map. Cancel discards this draft.": "Zachowaj mapę zapisuje zmiany. Generuj ukształtowanie terenu stosuje je na mapie. Anuluj odrzuca ten szkic.",
+  "Places the manor, keep or castle at the town centre, as if the town grew around it, or leaves it on the heights. Automatic draws one per town.": "Umieszcza dwór, donżon lub zamek w centrum miasta, jakby miasto wokół niego wyrosło, albo zostawia go na wzniesieniu. Automatycznie losuje dla każdego miasta.",
+  "Castle seat": "Siedziba zamku",
+  "Town centre": "Centrum miasta",
+  "Heights": "Wzniesienie"
  },
  "roles": {
   "bld": {

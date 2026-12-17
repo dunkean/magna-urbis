@@ -115,6 +115,12 @@ pub struct LayoutConfig {
     /// or at the rim of the town), "none", "force" (the highest knoll).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub heights_castle: String,
+    /// Seat of power (the manor of a village, then the keep or castle of the
+    /// town): "" auto (drawn per town, `fortification::castle_at_centre`),
+    /// "centre" (the town grew round it, by its main place) or "heights"
+    /// (the culture's own siting, a knoll's bailey included).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub castle_seat: String,
     /// Second enclosure: "" culture default (fortifications.json `wallExtension`),
     /// "concentric", "attached" (grown on one side, sharing a stretch of the old
     /// wall) or "auto" (attached when the growth is lopsided).
@@ -373,6 +379,7 @@ impl Default for LayoutConfig {
             port_enclosure: String::new(),
             planned_wall: String::new(),
             heights_castle: String::new(),
+            castle_seat: String::new(),
             wall_extension: String::new(),
             moat: String::new(),
             gate_villages: false,

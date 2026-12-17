@@ -258,6 +258,8 @@ export const urbanChoiceNames: Record<string, readonly [string, string]> = {
   curtain: ['Curtain wall', 'Courtine'],
   flanked: ['Flanked wall', 'Muraille flanquée'],
   concentric: ['Concentric enclosures', 'Enceintes concentriques'],
+  centre: ['Town centre', 'Centre de la ville'],
+  heights: ['Heights', 'Hauteurs'],
   'rammed-earth': ['Rammed earth', 'Terre compactée'],
   wengcheng: ['Wengcheng gate court', 'Cour de porte wengcheng'],
   bastioned: ['Bastioned enclosure', 'Enceinte bastionnée'],
@@ -366,6 +368,7 @@ const enums: Record<string, readonly string[]> = {
   fortificationStyle: FORTIFICATION_STYLES,
   riverControlMode: ['', 'none', 'bank-walls', 'bank-walls-chain'],
   moat: ['', 'none', 'dry', 'wet'],
+  castleSeat: ['', 'centre', 'heights'],
   portEnclosure: ['', 'auto', 'inside', 'separate', 'outside'],
   portType: ['auto', 'bare', ...HARBOUR_TYPES],
   tissue: ['culture', 'grid', 'organic', 'radial', 'terraces', 'dendritic', 'clusters'],
@@ -501,7 +504,7 @@ function layoutSection(key: string): UrbanControlSection {
   if (/^(houseComplexity|lowRuralHouses|outbuildings|backBuildings)$/.test(key)) return 'placement';
   if (key === 'footprint') return 'footprint';
   if (/^(programme|singularDensity)$/.test(key)) return 'programme';
-  if (/^(fortification|wall|plannedWall|heightsCastle|powerHighGround|ditch|moat|oldEnclosure|medieval|dryDitches|gateVillage|riverControl)/.test(key)) return 'fortifications';
+  if (/^(fortification|wall|plannedWall|heightsCastle|castleSeat|powerHighGround|ditch|moat|oldEnclosure|medieval|dryDitches|gateVillage|riverControl)/.test(key)) return 'fortifications';
   if (/^(port|sheltered|siteArchetype|lagoonCanals)/.test(key)) return 'ports';
   if (/^(mix|suburbs|shantyScale|phases|rings|campGrowth|campRingWobble|naturalCampApproaches|zoneDensity|smallPlaceCapacity|hideUnusedQuarters)/.test(key)) return 'growth';
   if (
@@ -668,7 +671,7 @@ const fieldOrder: Partial<Record<UrbanControlSection, readonly string[]>> = {
   ],
   parcels: ['operator', 'density', 'culture', 'preset', 'recipe', 'zone', 'plotOp', 'streetOp', 'houseArea', 'coverage', 'frontage', 'plotDepth', 'streetAlignedHomes', 'denserSmallholdings', 'plotEnclosure', 'fieldEnclosure', 'enclosureMaterial', 'deepFill', 'plotTilt', 'wideLotChance', 'lotMergeChance'],
   growth: ['phases', 'suburbs', 'zoneDensity', 'shantyScale', 'mixCulture', 'mixShare', 'mixMode', 'mixAngle', 'rings', 'campGrowth', 'campRingWobble', 'naturalCampApproaches', 'hideUnusedQuarters', 'smallPlaceCapacity'],
-  fortifications: ['fortification', 'fortificationStyle', 'moat', 'heightsCastle', 'powerHighGround', 'plannedWall', 'wallExtension', 'oldEnclosureCitadel', 'wallTerrain', 'wallStiffness', 'wallRelief', 'wallTowerSpacing', 'ditchWetness', 'riverControlMode', 'gateVillage', 'medievalWalls', 'dryDitches', 'riverControl'],
+  fortifications: ['fortification', 'fortificationStyle', 'moat', 'heightsCastle', 'castleSeat', 'powerHighGround', 'plannedWall', 'wallExtension', 'oldEnclosureCitadel', 'wallTerrain', 'wallStiffness', 'wallRelief', 'wallTowerSpacing', 'ditchWetness', 'riverControlMode', 'gateVillage', 'medievalWalls', 'dryDitches', 'riverControl'],
   programme: ['intent', 'template', 'state', 'decay', 'mode', 'period', 'navigableAccess', 'singularDensity', 'functions', 'resources', 'lore'],
   ports: ['portType', 'portEnclosure', 'portDetachment', 'portShelter', 'shelteredHarbour', 'lagoonCanals', 'siteArchetype'],
   placement: ['houseComplexity', 'culture', 'floors', 'typology', 'parcel_fit', 'lowRuralHouses', 'outbuildings', 'backBuildings'],

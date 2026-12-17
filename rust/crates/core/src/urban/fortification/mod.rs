@@ -115,7 +115,7 @@ pub(super) use gates::{carried, plan_records, resume};
 pub(super) use geometry::{ribbon_half, terrain};
 pub(super) use heights::{heights_castle, wrap_castle};
 pub(super) use moat_line::add_regional_spans;
-pub(super) use options::{castle_in_citadel, castle_role, citadels, finish_options, keeps_citadel, prepare_options, service_cost};
+pub(super) use options::{castle_at_centre, castle_in_citadel, castle_role, citadels, finish_options, keeps_citadel, prepare_options, service_cost};
 pub(super) use parameters::{parameter_trace, port_walls, valid_parameters, wall_extension};
 pub(super) use pockets::{Credibility, closed_built_bays, credible, straight_across};
 pub(super) use reserve::{circuit_ground, yield_reserve};

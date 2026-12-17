@@ -262,6 +262,9 @@ pub fn services_for_layout(layout: &Layout, population: u32, functions: super::s
     if layout.config.as_ref().is_some_and(|c| c.power_high_ground) {
         high_ground_services(&mut needs);
     }
+    if seat_at_centre(layout) {
+        centre_seat(&mut needs);
+    }
     if !layout.streets.iter().any(|s| s.role == "quay") { return needs; }
     let mut entries: Vec<ServiceEntry> = needs.iter().map(|n| n.entry.clone()).collect();
     for e in &catalogue().harbour {
@@ -282,6 +285,28 @@ pub fn services_for_layout(layout: &Layout, population: u32, functions: super::s
         if matches!(need.entry.role.as_str(), "civic.customs" | "craft.ropewalk") { need.entry.site = "quay".into(); need.entry.district = "port".into(); }
     }
     needs
+}
+
+/// Whether the place's seat of power stands at its centre (`castleSeat`): no
+/// castle bailey on a knoll and no citadel that seats the castle.
+fn seat_at_centre(layout: &Layout) -> bool {
+    use super::super::fortification as f;
+    layout.config.as_ref().is_some_and(|c| f::castle_at_centre(c, &layout.key, layout.center))
+        && layout.enclosures.iter().all(|e| e.purpose != "castle")
+        && (f::citadels(layout).is_empty() || !f::castle_in_citadel(&layout.key, layout.center))
+}
+/// The town grew round its seat: the castle role (castle, keep or kasbah),
+/// or the manor of a place too small for one, becomes a role of the centre.
+/// Its area still follows the population, so the seat grows with the town
+/// where it stands.
+pub(super) fn centre_seat(needs: &mut [ServiceNeed]) {
+    let castle = needs.iter().any(|n| super::super::fortification::castle_role(&n.entry.role));
+    for need in needs {
+        let e = &mut need.entry;
+        if need.sites == 1 && if castle { super::super::fortification::castle_role(&e.role) } else { e.role == "elite.manor" } {
+            e.site = "nucleus".into();
+        }
+    }
 }
 
 fn high_ground_services(needs: &mut [ServiceNeed]) {

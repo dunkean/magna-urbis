@@ -96,6 +96,7 @@ export const urbanParameterHelp: Record<string, string> = {
   portEnclosure: 'Places the port inside the town wall, in a separate enclosure or outside it. Automatic follows cultural rules.',
   plannedWall: 'Chooses a rectangular planned wall or a wall following the settlement outline. Automatic follows culture.',
   heightsCastle: 'Controls a castle on high ground: automatic, disabled or explicitly requested.',
+  castleSeat: 'Places the manor, keep or castle at the town centre, as if the town grew around it, or leaves it on the heights. Automatic draws one per town.',
   wallExtension: 'Chooses how new walls extend an older enclosure: concentric circuits or an attached extension.',
   shelteredHarbour: 'Favours a sheltered harbour location when the waterfront offers one.',
   portDetachment: 'Controls how far the port can sit apart from the main settlement. Higher values favour greater separation.',

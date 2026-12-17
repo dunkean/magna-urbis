@@ -3314,7 +3314,11 @@
   "Clear the map": "Karte löschen",
   "Keep the map": "Karte behalten",
   "Clear the map returns all cells to plains.": "„Karte löschen“ setzt alle Zellen auf Ebenen zurück.",
-  "Keep the map saves your changes. Generate relief applies them to the map. Cancel discards this draft.": "„Karte behalten“ speichert Ihre Änderungen. „Relief generieren“ wendet sie auf die Karte an. „Abbrechen“ verwirft diesen Entwurf."
+  "Keep the map saves your changes. Generate relief applies them to the map. Cancel discards this draft.": "„Karte behalten“ speichert Ihre Änderungen. „Relief generieren“ wendet sie auf die Karte an. „Abbrechen“ verwirft diesen Entwurf.",
+  "Places the manor, keep or castle at the town centre, as if the town grew around it, or leaves it on the heights. Automatic draws one per town.": "Setzt Herrenhaus, Bergfried oder Burg in die Stadtmitte, als wäre die Stadt um sie herum gewachsen, oder lässt sie auf der Anhöhe. Automatisch entscheidet für jede Stadt.",
+  "Castle seat": "Burgsitz",
+  "Town centre": "Stadtmitte",
+  "Heights": "Anhöhe"
  },
  "roles": {
   "bld": {
