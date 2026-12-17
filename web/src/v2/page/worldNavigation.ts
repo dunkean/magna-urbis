@@ -1,13 +1,13 @@
 /**
  * The controls of the tilted map: a bar of the toolbar, shown while the map is tilted, with its navigation select
  * (orbit, walk, free flight: Viewer.setNavigation, render/world/navigation.ts) and the modelled trees (worldTrees.ts,
- * mounted after this), and the PNG read back from the compositor.
- * While tilted, the measure tool, which reads the map through the 2D mapping, is put away. Mounted by view3d.ts.
+ * mounted after this), and the PNG read back from the compositor, which comes back to the Advanced panel's header in the
+ * top view. Mounted by view3d.ts.
  */
 import { isTilted } from '../../render/world/camera';
 import { setNavigationSpeed, type Navigation } from '../../render/world/navigation';
 import { canvasPng } from '../../ui/canvasExport';
-import { insertHTML, registerMessages, setText, translate } from '../i18n';
+import { insertHTML, registerMessages, translate } from '../i18n';
 import type { PageActions, PageState } from './contract';
 import { $ } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
@@ -28,8 +28,7 @@ registerMessages({
   'Fly up': { en: 'Fly up', fr: 'Monter' },
   'Fly down': { en: 'Fly down', fr: 'Descendre' },
   'Generated map: drag to pan, pinch to zoom': { en: 'Generated map: drag to pan, pinch to zoom', fr: 'Carte générée : glisser pour déplacer, pincer pour zoomer' },
-  '3D PNG': { en: '3D PNG', fr: 'PNG 3D' },
-  'Export the tilted view as PNG': { en: 'Export the tilted view as PNG', fr: 'Exporter la vue inclinée en PNG' },
+  'Export the current view as PNG': { en: 'Export the current view as PNG', fr: 'Exporter la vue actuelle en PNG' },
   'The view is not ready for a capture yet.': { en: 'The view is not ready for a capture yet.', fr: 'La vue n’est pas encore prête pour une capture.' },
 });
 
@@ -62,11 +61,11 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
     select = bar.querySelector<HTMLSelectElement>('[data-navigation]')!,
     speedLabel = bar.querySelector<HTMLElement>('[data-navigation-speed]')!,
     speed = speedLabel.querySelector<HTMLInputElement>('input')!,
-    capture = $<HTMLButtonElement>('#capture3d'),
+    capture = $<HTMLButtonElement>('#capture-view'),
     viewer = state.client.viewer;
-  setText(capture, '3D PNG');
-  capture.setAttribute('data-i18n-title', 'Export the tilted view as PNG');
-  capture.title = translate('Export the tilted view as PNG');
+  capture.dataset.l10nKeep = '';
+  capture.setAttribute('data-i18n-title', 'Export the current view as PNG');
+  capture.title = translate('Export the current view as PNG');
   // A handheld has no Space or C: two buttons over the map, held down, climb and descend in a free flight.
   let flight: HTMLElement | undefined;
   if (handheldDevice()) {
@@ -92,7 +91,8 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
     }
     $('.map-area').append(flight);
   }
-  let tilted = false;
+  let tilted = false,
+    captureHome: { parent: HTMLElement; next: ChildNode | null } | undefined;
   viewer.onCamera(view => {
     select.value = viewer.navigation();
     if (flight) flight.hidden = viewer.navigation() !== 'fly';
@@ -100,18 +100,17 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
     if (tilted === isTilted(view)) return;
     tilted = !tilted;
     // At the end of the toolbar row, before "Advanced". The row is laid out after this
-    // mount (workbenchLayout.ts), so the bar joins it at the first tilt. The PNG button goes at its end: the layout put
-    // it in the Advanced panel, which the tilted row hides.
+    // mount (workbenchLayout.ts), so the bar joins it at the first tilt. The PNG button goes at its end while tilted: the
+    // layout put it in the Advanced panel's header, which the tilted row hides, and it goes back there in the top view.
     const row = document.querySelector('.toolbar-row');
-    if (row && bar.parentElement !== row) {
-      row.insertBefore(bar, row.querySelector(':scope > .advanced-open'));
-      bar.append(capture);
-    }
-    bar.hidden = capture.hidden = !tilted;
-    // The measure tool reads the map through the 2D mapping: away while tilted (the tilt ends a measurement already,
-    // through the edit mode event).
-    const measure = document.querySelector<HTMLButtonElement>('#measure-tool');
-    if (measure) measure.disabled = tilted;
+    if (row && bar.parentElement !== row) row.insertBefore(bar, row.querySelector(':scope > .advanced-open'));
+    if (tilted) {
+      if (capture.parentElement !== bar) {
+        captureHome = capture.parentElement ? { parent: capture.parentElement, next: capture.nextSibling } : undefined;
+        bar.append(capture);
+      }
+    } else if (captureHome && capture.parentElement === bar) captureHome.parent.insertBefore(capture, captureHome.next);
+    bar.hidden = !tilted;
   });
   // The speed slider is a power of two of the base speeds, kept across sessions.
   try {
@@ -137,7 +136,7 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
   };
   capture.onclick = async () => {
     try {
-      actions.download(await captureWorldPng(state), `magna-urbis-${state.settings.options.seed}.3d.png`);
+      actions.download(await captureWorldPng(state), `magna-urbis-${state.settings.options.seed}.view.png`);
     } catch (error) {
       actions.toast(error instanceof Error ? error.message : String(error), true);
     }

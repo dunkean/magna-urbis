@@ -4,6 +4,8 @@ import type { QuarterOverride, BlockOverride, ParcelOverride } from '../../../ru
 import { setText } from './i18n';
 
 type Edit = QuarterOverride | BlockOverride | ParcelOverride;
+/** The next iteration of an area's local draw (its dice): the share code stores its index. */
+export const rerolledArea = (edit: Edit | undefined): Edit => ({ ...edit, salt: (edit?.salt ?? 0) + 1 });
 type Kind = 'quarter' | 'block' | 'parcel';
 const label = (fr: boolean, en: string, french: string): string => (fr ? french : en);
 const button = (host: HTMLElement, text: string, action: () => void): void => {
@@ -23,7 +25,6 @@ export function mountSubdivisionActions(
 ): void {
   const { french, get, apply } = opts;
   host.classList.add('v2-edit-actions');
-  const act = (patch: Edit): void => apply({ ...get(), ...patch });
   const dice = document.createElement('button');
   dice.type = 'button';
   dice.className = 'settlement-reroll subdivision-reroll';
@@ -31,8 +32,7 @@ export function mountSubdivisionActions(
   const title = opts.kind === 'quarter' ? label(french, 'Reroll the quarter: new streets, blocks and houses', 'Relancer le quartier : nouvelles rues, îlots et maisons') : label(french, 'New random layout and descendants', 'Nouveau plan aléatoire et descendants');
   dice.title = title;
   dice.setAttribute('aria-label', title);
-  // Every roll is the next iteration of the local draw: the share code stores its index.
-  dice.onclick = () => act({ salt: (get()?.salt ?? 0) + 1 });
+  dice.onclick = () => apply(rerolledArea(get()));
   host.append(dice);
   if (!opts.rerollBuildings) return;
   // New houses on the same plan: the buildings of the area take new seeds; its streets, blocks and lots stay.

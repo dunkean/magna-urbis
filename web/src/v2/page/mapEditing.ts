@@ -22,7 +22,7 @@ import { editableContours, settingsForContourEdit, controlledContour, type Conto
 import { chooseAction } from '../actionDialog';
 import { validateSettings } from '../project';
 import type { RustTownSnapshot } from '../rustUrban';
-import { atTopView } from './editingToolbar';
+import { showPlanView } from './editingToolbar';
 import { restoreTerrainPreviewBase } from './view3d';
 import { refreshMapLabelPresentation, renameMap } from '../mapNaming';
 import { withNamesOf } from '../namesOnlyWorld';
@@ -241,7 +241,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     getWorld: () => (state.previewBase ? undefined : state.world),
     setWorld: actions.applyDirectMapEdit,
     getView: () => state.client.viewer.getView(),
-    topView: () => atTopView(state),
+    planView: () => showPlanView(state),
     getSettings: () => state.settings,
     busy: () => state.busy,
     toast: actions.toast,
@@ -268,7 +268,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     map: $('#map'),
     toolbar: contourTools,
     getView: networkHost.getView,
-    topView: networkHost.topView,
+    planView: networkHost.planView,
     busy: () => state.busy,
     toast: actions.toast,
     capture: () => (state.world && !state.previewBase ? { world: state.world, settings: state.settings } : undefined),
@@ -282,7 +282,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     map: $('#map'),
     toolbar: contourTools,
     getView: networkHost.getView,
-    topView: networkHost.topView,
+    planView: networkHost.planView,
     busy: () => state.busy,
     world: networkHost.getWorld,
     toast: actions.toast,

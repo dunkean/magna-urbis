@@ -5,7 +5,8 @@
  * The map has one camera: the "3D" button eases it to a tilt and back to the top view, and its label and pressed
  * state follow the camera however it was tilted (`mountTiltButton`); the padlock before it holds the map in the top
  * view (`mountViewLock`, a browser preference, also enforced when 3D is unavailable). While tilted, a bar at the end
- * of the toolbar holds the navigation (worldNavigation.ts), the modelled trees (worldTrees.ts) and the PNG of the view.
+ * of the toolbar holds the navigation (worldNavigation.ts), the modelled trees (worldTrees.ts) and the PNG of the view
+ * (in the Advanced panel's header in the top view).
  */
 import type { PageActions, PageState } from './contract';
 import { insertHTML, registerMessages, setText, setDynamicText, translate } from '../i18n';
@@ -79,7 +80,7 @@ export async function restoreTerrainPreviewBase(state: PageState, actions: PageA
 }
 
 export function mountView3d(state: PageState, actions: PageActions): void {
-  insertHTML($('.style-control'), 'beforeend', '<button id="view3d" type="button" aria-pressed="false">3D</button><button id="capture3d" type="button" hidden>PNG</button>');
+  insertHTML($('.style-control'), 'beforeend', '<button id="view3d" type="button" aria-pressed="false">3D</button><button id="capture-view" type="button">PNG</button>');
 
   insertHTML($('#map-style'), 'afterend', '<button id="preview-close" type="button" class="quiet small" hidden></button>');
 

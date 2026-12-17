@@ -16,7 +16,7 @@ import { lineIcon } from '../editorIcons';
 import { onLanguageChange, registerMessages, translate } from '../i18n';
 import { renameToponym, TOPONYM_MAX_LENGTH } from '../toponymOverrides';
 import { onUnitsChange } from '../units';
-import { atTopView } from './editingToolbar';
+import { showPlanView } from './editingToolbar';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { $ } from './dom';
@@ -71,7 +71,7 @@ export function streetEditTarget(world: World, entity: Entity): { index: number;
 /** Open a network tool on the picked feature and bring a tilted camera down over the point. */
 export function editNetworkEntity(state: PageState, kind: 'road' | 'river', point: Vec2, target?: NetworkFeatureTarget, centre = false): boolean {
   if (state.chain.family() !== 'map') state.chain.selectFamily('map');
-  if (centre || !atTopView(state)) state.client.viewer.setView({ cx: point.x, cy: point.y, scale: state.client.viewer.getView().scale, pitch: 0, yaw: 0 });
+  showPlanView(state, point, centre);
   return kind === 'road' ? state.roadEditor.start('roads', point, target) : state.riverEditor.start('rivers', point, target);
 }
 
@@ -203,17 +203,15 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
   function edit(entity: Entity): boolean {
     const editor = entityEditor(entity.kind);
     if (!editor || !editors[editor](entity)) return false;
-    // The inspector took the selection over (this sheet closed as it opened); the town keeps its outline there. The
-    // house and subdivision inspectors outline their own selection.
-    if (editor === 'settlement') state.selectionOutline.set(entity.rings, entityLabel(entity, input()));
-    else if (editor !== 'subdivision' && editor !== 'building' && chain[0] === entity) outline();
+    // The inspectors took the selection over (this sheet closed as they opened) and outline it themselves, as from any
+    // other entry; a map editor (road, river, wall) keeps the sheet's outline.
+    if (editor !== 'settlement' && editor !== 'subdivision' && editor !== 'building' && chain[0] === entity) outline();
     return true;
   }
   function redraw(entity: Entity): void {
     if (state.busy) return;
     if (entity.kind === 'settlement') actions.rerollTown(entity.town!);
-    // The dice of a quarter or block belongs to its inspector.
-    else if (edit(entity)) document.querySelector<HTMLButtonElement>('#subdivision-actions .subdivision-reroll')?.click();
+    else if (entity.kind === 'quarter' || entity.kind === 'block' || entity.kind === 'parcel') actions.rerollSubdivision(entity.kind, entity.point, entity.town);
   }
   function centre(entity: Entity): void {
     const points = entity.rings.flat(),
@@ -321,13 +319,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     if (!state.world) return;
     const root = host();
     // A new pick is a new selection: an inspector still showing the previous one closes (no two panels, no stale one).
-    const inspector = document.querySelector<HTMLElement>('#inspector');
-    if (inspector && !inspector.hidden) {
-      inspector.hidden = true;
-      state.selectedBuilding = null;
-      state.selectedSubdivision = undefined;
-      actions.disposeInspectorForms();
-    }
+    if (!$('#inspector').hidden) actions.closeInspector();
     // In a tilted view a pixel spans what it does at the depth the click landed, not at the view's centre.
     tolerance = PICK_PX * metresPerPixel;
     const found = entitiesAt(state.world, point, tolerance, picked);

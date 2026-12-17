@@ -104,7 +104,7 @@ dialog.v2-action-dialog button.danger:hover:not(:disabled) {
 .style-control #view-lock2d[aria-pressed='false'] {
   opacity: 0.6;
 }
-.style-control #capture3d {
+.style-control #capture-view {
   font-size: 10px;
   white-space: nowrap;
 }

@@ -28,6 +28,7 @@ import { placeTypeLabel, populationFormat } from './places';
 import { appendRemoveCustomSettlement } from './settlementAdd';
 import { editWall, editRemovedWalls } from './wallEditor';
 import { mountSelectionParents } from './selectionParents';
+import { townOutline } from '../entityPick';
 import { mountTownHistoryFields, mountTownMetadataPanel } from './townGrowthPanel';
 import { mountTimelineButton } from './townTimeline';
 import { townBuildingCount, clearTownGrowth, GROWTH_ENGINE_ERROR, GROWTH_STREET_SEED_ERROR, setTownGrowth, townGrowthEditIssue } from '../townGrowth';
@@ -111,6 +112,8 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     const s = { ...source, name: settlementDisplayName(state.world, key, state.settings) };
     if (!townUrban(state.world, key)) state.smallPlaces?.prioritize(key);
     openInspector(key, 'settlement');
+    // The town is outlined from every entry (map click, Places list, entity sheet, parents path).
+    state.selectionOutline.set(townOutline(state.world, source), s.name);
     const urban = townUrban(state.world, key),
       local = state.settings.local[key] ?? {};
     const current = { ...state.settings.options, sprawl: state.settings.options.sprawl ?? 1, population: s.population, culture: s.culture, ...local } as Record<string, unknown>;
@@ -141,12 +144,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
         target.setAttribute('title', translate(urbanParameterHelp[helpKey]));
       }
     }
-    $('#inspector .close').onclick = () => {
-      $('#inspector').hidden = true;
-      state.selectedBuilding = null;
-      state.selectedSubdivision = undefined;
-      state.selectionOutline.set();
-    };
+    $('#inspector .close').onclick = () => actions.closeInspector();
     const population = $<HTMLInputElement>('#local-population');
     const history = mountTownHistoryFields(population.previousElementSibling as HTMLLabelElement, population, {
       id: 'local-town',

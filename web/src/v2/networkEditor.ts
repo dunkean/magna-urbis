@@ -67,8 +67,8 @@ export interface NetworkEditorHost {
   prepareRoadEdit?(before: World, next: World): Promise<World | undefined>;
   /** Current viewer camera (`client.viewer.getView()`). */
   getView(): View;
-  /** The overlay maps the map through the top view: no tool starts while the camera is tilted or turned. */
-  topView?(): boolean;
+  /** The overlay maps the map through the top view: a tool started from a tilted or turned camera brings it down first. */
+  planView?(): void;
   /** Enables the forest refresh after a river deletion. */
   getSettings?(): V2Settings;
   busy?(): boolean;
@@ -950,7 +950,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
 
   // ---- tools
   function start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, target?: NetworkFeatureTarget): boolean {
-    if (host.busy?.() || host.topView?.() === false) return false;
+    if (host.busy?.()) return false;
     const source = host.getWorld();
     if (!source) {
       host.toast?.(translate(T.noWorld), true);
@@ -972,6 +972,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       host.toast?.(translate(T.finishRoadsFirst), true);
       return false;
     }
+    host.planView?.();
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: modeToken }));
     clearHold();
     cancelPreview();

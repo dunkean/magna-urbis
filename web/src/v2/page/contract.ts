@@ -181,6 +181,7 @@ export interface PageActions {
   cityStageLabel(key: string): string;
   syncPlacesPanel(family?: StageFamily): void;
   disposeInspectorForms(): void;
+  closeInspector(): void;
   updateWorld(keepInspector?: boolean): void;
   syncLocalFacts(): void;
   appendLocalFacts(host: HTMLElement, key: string, selection?: LocalFactsInput['selection']): void;
@@ -243,6 +244,7 @@ export interface PageActions {
   showBuilding(hit: NonNullable<ReturnType<typeof buildingAt>>): void;
   editWall(town: string, index: number): boolean;
   inspectSubdivision(kind: 'quarter' | 'block' | 'parcel', p: { x: number; y: number }, settlementKey?: string, selectedId?: string, extend?: boolean): boolean;
+  rerollSubdivision(kind: 'quarter' | 'block' | 'parcel', p: { x: number; y: number }, settlementKey?: string): boolean;
   // entity sheet
   /** `metresPerPixel`: what a CSS pixel spans where the click landed (the pick distance in a tilted view). */
   inspectEntity(point: { x: number; y: number }, picked?: NonNullable<ReturnType<typeof buildingAt>>, metresPerPixel?: number): void;

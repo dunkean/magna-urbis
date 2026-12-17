@@ -158,6 +158,15 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     state.inspectorForms = [];
   }
 
+  /** Closes the inspector and drops its selection (forms, house or area, outline): the one way every entry closes it. */
+  function closeInspector(): void {
+    disposeInspectorForms();
+    $('#inspector').hidden = true;
+    state.selectedBuilding = null;
+    state.selectedSubdivision = undefined;
+    state.selectionOutline.set();
+  }
+
   /** The open selection, found again on the new world (a run, an undo, a rename): same town, same level, same place,
    * without changing the tab or the tool. False when it no longer exists: the caller closes the inspector. */
   function reopenSelection(): boolean {
@@ -297,12 +306,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
           actions.syncCitySelection();
         }),
     );
-    if (!keepInspector && !reopenSelection()) {
-      $('#inspector').hidden = true;
-      state.selectedBuilding = null;
-      state.selectedSubdivision = undefined;
-      state.selectionOutline.set();
-    }
+    if (!keepInspector && !reopenSelection()) closeInspector();
     actions.syncPlacesPanel();
     actions.syncCitySelection();
     actions.syncLocalFacts();
@@ -334,7 +338,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     host.append(card);
     actions.syncLocalFacts();
   }
-  return { cityTargets, syncCitySelection, reachedPopulation, neighbourWarnings, absorbedBy, placeWarningText, populationMarkup, cityStageLabel, syncPlacesPanel, disposeInspectorForms, updateWorld, syncLocalFacts, appendLocalFacts };
+  return { cityTargets, syncCitySelection, reachedPopulation, neighbourWarnings, absorbedBy, placeWarningText, populationMarkup, cityStageLabel, syncPlacesPanel, disposeInspectorForms, closeInspector, updateWorld, syncLocalFacts, appendLocalFacts };
 }
 
 /** The selection buttons and the collapse toggle of the Places panel. */

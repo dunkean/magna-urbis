@@ -1,5 +1,4 @@
-import type { View } from '../render/view';
-import { screenToWorld, worldToScreen } from '../render/view';
+import type { ScreenProjection } from '../render/world/camera';
 import { sampleGrid, type Grid } from '../gen/core/grid';
 import { registerMessages, setText, numberLocale, onLanguageChange, writeText } from './i18n';
 import { formatDistance, getDistanceUnit, onUnitsChange } from './units';
@@ -29,8 +28,9 @@ export interface MeasureToolApi {
   slot: HTMLElement;
   /** Element that receives the X / Y / Z readout under the cursor. */
   readout: HTMLElement;
-  getView(): View;
-  /** The ground point under a pixel of the map, in the top view or tilted. */
+  /** Where the ground is on screen, in the top view or tilted. */
+  projection(): ScreenProjection;
+  /** The ground point under a pixel of the map, in the top view or tilted; undefined off the map or in the sky. */
   groundAt(sx: number, sy: number): Point | undefined;
   getHeight(): Grid | undefined;
   getMapSize(): number | undefined;
@@ -40,7 +40,8 @@ const RULER_ICON =
   '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" d="M3 16.5 16.5 3 21 7.5 7.5 21z"/><path fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" d="m7 12.5 2 2M9.5 10l1.5 1.5M12 7.5l2 2M14.5 5l1.5 1.5"/></svg>';
 const CLICK_SLOP_PX = 5;
 
-/** Google-Maps-like multi-point ruler on the 2D map, plus the X / Y / Z cursor readout. */
+/** Google-Maps-like multi-point ruler on the map, top view or tilted (distances along the ground plan), plus the X / Y / Z
+ * cursor readout. */
 export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
   const { map, canvas } = api;
   const ns = 'http://www.w3.org/2000/svg';
@@ -87,9 +88,11 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
   let drag: { index: number; moved: boolean; x: number; y: number } | undefined;
 
   const local = (point: ClientPoint, rect = map.getBoundingClientRect()): Point => ({ x: point.clientX - rect.left, y: point.clientY - rect.top });
-  const toWorld = (p: Point): Point => {
-    const [x, y] = screenToWorld(api.getView(), map.clientWidth, map.clientHeight, p.x, p.y);
-    return { x, y };
+  const toWorld = (p: Point): Point | undefined => api.groundAt(p.x, p.y);
+  /** The screen pixel of a ground point; undefined behind the eye of a tilted view. */
+  const toScreen = (projection: ScreenProjection, p: Point): [number, number] | undefined => {
+    const out: [number, number] = [0, 0];
+    return projection.project(p.x, p.y, out) ? out : undefined;
   };
   const inside = (p: Point): boolean => {
     const size = api.getMapSize();
@@ -104,11 +107,10 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     const ground = pointer && local(pointer, rect);
     showReadout(ground && api.groundAt(ground.x, ground.y));
     if (!active) return;
-    const view = api.getView(),
-      w = map.clientWidth,
-      h = map.clientHeight;
-    const screen = points.map(p => worldToScreen(view, w, h, p.x, p.y));
-    const attr = screen.map(([x, y]) => `${x},${y}`).join(' ');
+    const projection = api.projection();
+    // A tilted view draws the ruler where the camera sees the ground; a point behind the eye leaves the line.
+    const screen = points.map(p => toScreen(projection, p));
+    const attr = screen.flatMap(at => (at ? [`${at[0]},${at[1]}`] : [])).join(' ');
     halo.setAttribute('points', attr);
     line.setAttribute('points', attr);
     while (vertices.childElementCount > screen.length) vertices.lastElementChild!.remove();
@@ -118,33 +120,34 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
       dot.setAttribute('r', '5');
       vertices.append(dot);
     }
-    screen.forEach(([x, y], i) => {
+    screen.forEach((at, i) => {
       const dot = vertices.children[i] as SVGCircleElement;
-      dot.setAttribute('cx', String(x));
-      dot.setAttribute('cy', String(y));
+      dot.style.display = at ? '' : 'none';
+      if (!at) return;
+      dot.setAttribute('cx', String(at[0]));
+      dot.setAttribute('cy', String(at[1]));
       dot.dataset.index = String(i);
       dot.classList.toggle('measure-vertex-first', i === 0);
     });
     const tail = points.at(-1),
       hover = !drag && cursor && tail ? toWorld(local(cursor, rect)) : undefined;
-    for (const el of [preview, previewHalo]) el.style.display = hover ? '' : 'none';
-    if (hover && tail) {
-      const [ax, ay] = worldToScreen(view, w, h, tail.x, tail.y),
-        [bx, by] = worldToScreen(view, w, h, hover.x, hover.y);
+    const a = hover && tail && toScreen(projection, tail),
+      b = hover && toScreen(projection, hover);
+    for (const el of [preview, previewHalo]) el.style.display = a && b ? '' : 'none';
+    if (a && b)
       for (const el of [preview, previewHalo]) {
-        el.setAttribute('x1', String(ax));
-        el.setAttribute('y1', String(ay));
-        el.setAttribute('x2', String(bx));
-        el.setAttribute('y2', String(by));
+        el.setAttribute('x1', String(a[0]));
+        el.setAttribute('y1', String(a[1]));
+        el.setAttribute('x2', String(b[0]));
+        el.setAttribute('y2', String(b[1]));
       }
-    }
     const total = length(points);
-    const anchor = hover ?? tail;
-    label.hidden = !anchor;
-    if (anchor) {
-      const [x, y] = worldToScreen(view, w, h, anchor.x, anchor.y);
-      label.style.left = `${x}px`;
-      label.style.top = `${y}px`;
+    const anchor = hover ?? tail,
+      at = anchor && toScreen(projection, anchor);
+    label.hidden = !at;
+    if (anchor && at) {
+      label.style.left = `${at[0]}px`;
+      label.style.top = `${at[1]}px`;
       label.textContent = hover && tail ? fmt(total + Math.hypot(hover.x - tail.x, hover.y - tail.y)) : fmt(total);
       if (!hover && points.length < 2) label.hidden = true;
     }
@@ -185,9 +188,10 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     points.length = 0;
     schedule();
   };
-  // Any other editing tool or the 3D view ends the measurement.
+  // Any other editing tool ends the measurement; tilting the map keeps it.
   window.addEventListener('v2-edit-mode', event => {
-    if ((event as CustomEvent<string>).detail !== 'navigate') setActive(false);
+    const mode = (event as CustomEvent<string>).detail;
+    if (mode !== 'navigate' && mode !== '3d') setActive(false);
   });
   window.addEventListener('keydown', event => {
     if (!active || document.querySelector('dialog[open]')) return;
@@ -224,12 +228,10 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     const p = local(e);
     if (Math.hypot(p.x - start.x, p.y - start.y) > CLICK_SLOP_PX) return;
     const world = toWorld(p);
-    if (!inside(world)) return;
-    const tail = points.at(-1);
-    if (tail) {
-      const [tx, ty] = worldToScreen(api.getView(), map.clientWidth, map.clientHeight, tail.x, tail.y);
-      if (Math.hypot(tx - p.x, ty - p.y) < 3) return;
-    }
+    if (!world || !inside(world)) return;
+    const tail = points.at(-1),
+      at = tail && toScreen(api.projection(), tail);
+    if (at && Math.hypot(at[0] - p.x, at[1] - p.y) < 3) return;
     points.push(world);
     schedule();
   });
@@ -262,7 +264,7 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     if (!drag.moved && Math.hypot(p.x - drag.x, p.y - drag.y) <= CLICK_SLOP_PX) return;
     drag.moved = true;
     const world = toWorld(p);
-    if (inside(world)) points[drag.index] = world;
+    if (world && inside(world)) points[drag.index] = world;
     schedule();
   });
   const release = (e: PointerEvent): void => {

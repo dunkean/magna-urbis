@@ -61,7 +61,7 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
   );
 
   const groundAt = (sx: number, sy: number) => state.client.groundAt(sx, sy, $('#map').clientWidth, $('#map').clientHeight);
-  mountMeasureTool({ map: $('#map'), canvas: state.canvas, slot: $('.view-strip'), readout: $('#cursor-readout'), getView: () => state.client.viewer.getView(), groundAt, getHeight: () => state.world?.terrain.height, getMapSize: () => state.world?.mapSize });
+  mountMeasureTool({ map: $('#map'), canvas: state.canvas, slot: $('.view-strip'), readout: $('#cursor-readout'), projection: () => state.client.viewer.projection(), groundAt, getHeight: () => state.world?.terrain.height, getMapSize: () => state.world?.mapSize });
   mountPinTool({
     map: $('#map'),
     canvas: state.canvas,

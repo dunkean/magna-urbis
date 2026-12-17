@@ -57,8 +57,7 @@ export function exportRetentionNotice(format: string, hasCommittedMap = false, h
     case 'vtt':
     case 'mesh':
       return retention[format];
-    case 'capture2d':
-    case 'capture3d':
+    case 'capture':
       return retention.capture;
     default:
       return retention.visual;

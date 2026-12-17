@@ -60,13 +60,15 @@ try {
     return test.getView();
   });
   assert(tilted.pitch > 0, 'test map supports the tilted view');
-  await access.getByText('Return to the top view to edit roads or rivers.').waitFor();
-  assert(await editRoad.isDisabled());
-  await recover.click();
+  // The tilted view keeps the tools: starting one brings the camera down over the same spot.
+  assert(await access.isHidden());
+  assert(await editRoad.isEnabled());
+  await editRoad.click();
   await page.waitForFunction(() => !window.__v2Test.getView().pitch && !window.__v2Test.getView().yaw);
-  await access.waitFor({ state: 'hidden' });
+  assert.equal(await editRoad.getAttribute('aria-pressed'), 'true');
   const flat = await page.evaluate(() => window.__v2Test.getView());
   assert.deepEqual([flat.cx, flat.cy, flat.scale], [tilted.cx, tilted.cy, tilted.scale]);
+  await page.locator('#edit-done').click();
 
   await page.evaluate(() => window.__v2Test.runStage('relief-source'));
   await access.getByText('Close the terrain preview to edit roads or rivers.').waitFor();
@@ -90,7 +92,7 @@ try {
   await page.locator('#editor-network-exit').click();
   assert.equal(await page.locator('.v2-network-overlay:not([hidden])').count(), 0);
   assert.deepEqual(errors, []);
-  console.log('Network tools verified in the V2 editor: accessible categories, exclusive map modes, preview recovery, top view, phone controls.');
+  console.log('Network tools verified in the V2 editor: accessible categories, exclusive map modes, preview recovery, tools from the tilted view, phone controls.');
 } finally {
   await browser.close();
 }

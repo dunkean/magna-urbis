@@ -4,6 +4,11 @@
 - Choose a walking and flight speed in the 3D view.
 - Choose among five settlement icon styles: houses, dots, squares, diamonds or towers.
 - Dragging over the panels or the map no longer selects interface text.
+- Measure distances and drop pins in the tilted 3D view too.
+- One PNG capture of the current view, top or tilted: from the Advanced panel, the 3D bar or Export.
+- Road, river, outline and wall tools now start from the 3D view and bring the camera down to the top view.
+- Area fields (quarter, block, parcel) stay a draft until you regenerate: discarding them or leaving the area keeps the project unchanged.
+- Redraw from the selection sheet rerolls the area directly. A town opened from any entry is outlined on the map.
 
 ## Alpha 0.3.22
 

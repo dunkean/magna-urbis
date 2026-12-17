@@ -60,10 +60,13 @@ const box = (c: Vec2, r: number): Vec2[] => [
   { x: c.x - r, y: c.y + r },
 ];
 
+/** The outline of a town: its built footprint, else the circle of its site. */
+export function townOutline(world: World, town: Settlement): Vec2[][] {
+  const footprint = townUrban(world, town.key)?.footprint.filter(ring => ring.length >= 3);
+  return footprint?.length ? footprint : [circle(town.core ?? town.center, town.radius)];
+}
 function settlementEntity(world: World, town: Settlement, point: Vec2): Entity {
-  const urban = townUrban(world, town.key),
-    footprint = urban?.footprint.filter(ring => ring.length >= 3);
-  return { kind: 'settlement', town: town.key, index: town.index, rings: footprint?.length ? footprint : [circle(town.core ?? town.center, town.radius)], point };
+  return { kind: 'settlement', town: town.key, index: town.index, rings: townOutline(world, town), point };
 }
 /** The town whose land holds the point: its footprint, else its circle (`reach` metres wider). */
 function townAt(world: World, p: Vec2, reach: number): Settlement | undefined {

@@ -25,9 +25,7 @@ registerMessages(
       'Select a place, building or area on the map to edit it.': 'Sélectionnez un lieu, un bâtiment ou une zone sur la carte pour le modifier.',
       'Create or open a map to edit roads and rivers.': 'Créez ou ouvrez une carte pour modifier les routes et les rivières.',
       'Wait for the current operation before editing roads or rivers.': 'Attendez la fin de l’opération en cours pour modifier les routes ou les rivières.',
-      'Return to the top view to edit roads or rivers.': 'Revenez à la vue de dessus pour modifier les routes ou les rivières.',
       'Close the terrain preview to edit roads or rivers.': 'Quittez l’aperçu du relief pour modifier les routes ou les rivières.',
-      'Return to top view': 'Revenir à la vue de dessus',
       'Finish editing': 'Terminer l’édition',
       Cancel: 'Annuler',
       'Preferences & documentation': 'Préférences et documentation',
@@ -57,20 +55,19 @@ export function stickySelection(token: string, selecting: boolean): boolean {
   return selecting && (token === 'busy' || token === 'family' || token === 'selection');
 }
 
-export type NetworkAccess = 'empty' | 'busy' | 'preview' | 'tilted' | 'ready';
+/** Whether the road and river tools can start. A tilted view does not stop them: they bring the camera down first. */
+export type NetworkAccess = 'empty' | 'busy' | 'preview' | 'ready';
 
-export function networkAccess({ world, busy, preview, topView }: { world: boolean; busy: boolean; preview: boolean; topView: boolean }): NetworkAccess {
+export function networkAccess({ world, busy, preview }: { world: boolean; busy: boolean; preview: boolean }): NetworkAccess {
   if (busy) return 'busy';
   if (preview) return 'preview';
-  if (!world) return 'empty';
-  return topView ? 'ready' : 'tilted';
+  return world ? 'ready' : 'empty';
 }
 
 const NETWORK_HINTS: Record<NetworkAccess, string> = {
   empty: 'Create or open a map to edit roads and rivers.',
   busy: 'Wait for the current operation before editing roads or rivers.',
   preview: 'Close the terrain preview to edit roads or rivers.',
-  tilted: 'Return to the top view to edit roads or rivers.',
   ready: '',
 };
 
@@ -100,7 +97,6 @@ export function mountEditingTools(api: {
   canSelect(): boolean;
   networkAccess(): NetworkAccess;
   leavePreview(): Promise<boolean>;
-  showTopView(): void;
   roadSession?(): boolean;
   finishRoads?(): Promise<boolean>;
   cancelRoads?(): Promise<boolean>;
@@ -173,9 +169,9 @@ export function mountEditingTools(api: {
     shortcuts.disabled = networkPanel.disabled = blocked;
     access.hidden = availability === 'ready';
     setText(accessHint, NETWORK_HINTS[availability]);
-    recover.hidden = availability !== 'preview' && availability !== 'tilted';
+    recover.hidden = availability !== 'preview';
     recover.disabled = recovering;
-    if (!recover.hidden) setText(recover, availability === 'preview' ? 'Close preview' : 'Return to top view');
+    if (!recover.hidden) setText(recover, 'Close preview');
     inspect.disabled = selectTool.disabled = !selectable;
     selectTool.setAttribute('aria-pressed', String(inspect.checked));
     target.disabled = !selectable;
@@ -230,9 +226,7 @@ export function mountEditingTools(api: {
   }
 
   recover.onclick = async () => {
-    const availability = api.networkAccess();
-    if (availability === 'tilted') api.showTopView();
-    else if (availability === 'preview' && !recovering) {
+    if (api.networkAccess() === 'preview' && !recovering) {
       recovering = true;
       sync();
       try {

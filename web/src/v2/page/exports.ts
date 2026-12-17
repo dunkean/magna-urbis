@@ -17,7 +17,6 @@ import { orthographicExportFrame, UVTT_MAX_GRID_PIXELS, UVTT_MIN_GRID_PIXELS, UV
 import { encodeVttMap, isVttExport, type VttExport } from '../vttFormats';
 import { encodeMapMesh, isMeshExport, type MeshExport } from '../meshFormats';
 import { viewRect } from '../../render/view';
-import { isTilted } from '../../render/world/camera';
 import type { ExportRect } from '../../ui/exportCropGeometry';
 import type { World } from '../../gen/types';
 import type { ExportLayers } from '../../render/exportLayers';
@@ -274,12 +273,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     svg.disabled = !available;
     setText(svg, available ? 'SVG vector map' : 'SVG vector map · unavailable for this style');
     const select = $<HTMLSelectElement>('#export-format');
-    const capture = $<HTMLOptionElement>('#export-format option[value="capture3d"]');
-    const overhead = $<HTMLOptionElement>('#export-format option[value="capture2d"]');
-    const tilted = isTilted(state.client.viewer.getView());
-    capture.hidden = capture.disabled = !tilted;
-    overhead.hidden = overhead.disabled = tilted;
-    if ((!available && select.value === 'svg') || (capture.disabled && select.value === 'capture3d') || (overhead.disabled && select.value === 'capture2d')) select.value = 'png';
+    if (!available && select.value === 'svg') select.value = 'png';
     const format = select.value;
     $('#export-map-options').hidden = !['png', 'svg'].includes(format) && !isVttExport(format) && !isMeshExport(format);
     $('#export-vtt-options').hidden = !isVttExport(format);
@@ -294,8 +288,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       owlbear: 'Includes a PNG for the scene importer and UVTT for Smoke & Spectre!.',
       roll20: 'Import this UVTT from the Roll20 page menu using Upload Background.',
       dd2vtt: 'The default grid is 1.5 m per cell. Crop to a town or a district for correctly sized tokens in MapTool.',
-      capture3d: 'Capture the current 3D camera at the displayed size.',
-      capture2d: 'Capture the current map view at the displayed size.',
+      capture: 'Capture the current view, top or tilted, at the displayed size.',
     };
     const note = explicit[format] ?? (isMeshExport(format) ? 'Exports metric meshes and a terrain texture. Resolution controls the texture size.' : '');
     setText($('#export-note'), note);
@@ -359,11 +352,9 @@ export function mountExports(state: PageState, actions: PageActions): void {
     'VTT export downloaded. Set the grid to {distance} m per cell.': { en: 'VTT export downloaded. Set the grid to {distance} m per cell.', fr: 'Export VTT téléchargé. Réglez la grille sur {distance} m par case.' },
     'Encoding PNG…': { en: 'Encoding PNG…', fr: 'Encodage du PNG…' },
     'Overhead map · PNG': { en: 'Overhead map · PNG', fr: 'Carte vue du dessus · PNG' },
-    'Current 3D view · PNG': { en: 'Current 3D view · PNG', fr: 'Vue 3D actuelle · PNG' },
-    'Current map view · PNG': { en: 'Current map view · PNG', fr: 'Vue actuelle de la carte · PNG' },
+    'Current view · PNG': { en: 'Current view · PNG', fr: 'Vue actuelle · PNG' },
     '5,600 px · large': { en: '5,600 px · large', fr: '5 600 px · grand format' },
-    'Capture the current map view at the displayed size.': { en: 'Capture the current map view at the displayed size.', fr: 'Capturez la vue actuelle de la carte à la taille affichée.' },
-    'Capture the current 3D camera at the displayed size.': { en: 'Capture the current 3D camera at the displayed size.', fr: 'Capture la caméra 3D actuelle aux dimensions de la vue affichée.' },
+    'Capture the current view, top or tilted, at the displayed size.': { en: 'Capture the current view, top or tilted, at the displayed size.', fr: 'Capture la vue actuelle, de dessus ou inclinée, à la taille affichée.' },
     'Preparing the map preview…': { en: 'Preparing the map preview…', fr: 'Préparation de l’aperçu de la carte…' },
     'Rendering the export…': { en: 'Rendering the export…', fr: 'Rendu de l’export…' },
     'Recadrer l’export': { en: 'Crop the export', fr: 'Recadrer l’export' },
@@ -413,8 +404,8 @@ export function mountExports(state: PageState, actions: PageActions): void {
       if (format === 'binary') {
         const buffer = await projectJob<ArrayBuffer>({ action: 'serialize-binary', settings: state.settings, world: savedWorld, mods: state.mods });
         actions.download(new Blob([buffer], { type: 'application/octet-stream' }), `${name}.project.muproj`);
-      } else if (format === 'capture3d' || format === 'capture2d') {
-        actions.download(await captureWorldPng(state), `${name}.${format === 'capture3d' ? '3d' : 'view'}.png`);
+      } else if (format === 'capture') {
+        actions.download(await captureWorldPng(state), `${name}.view.png`);
       } else if (format === 'project' || format === 'recipe') {
         actions.download(
           await projectJob<Blob>(

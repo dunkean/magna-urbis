@@ -91,8 +91,8 @@ export interface WallShapeEditorHost {
   map: HTMLElement;
   toolbar: HTMLElement;
   getView(): View;
-  /** The overlay maps the map through the top view: the tool is off while the camera is tilted or turned. */
-  topView(): boolean;
+  /** The overlay maps the map through the top view: the tool started from a tilted or turned camera brings it down first. */
+  planView(): void;
   busy(): boolean;
   /** The editable map; undefined under a terrain preview. */
   world(): World | undefined;
@@ -214,7 +214,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     button.textContent = translate(T.tool);
     button.title = translate(T.toolTitle);
     button.setAttribute('aria-label', translate(T.toolTitle));
-    button.disabled = busy || !host.world() || !host.topView();
+    button.disabled = busy || !host.world();
     button.setAttribute('aria-pressed', String(open));
     panel.hidden = !open;
     validate.textContent = translate(T.validate);
@@ -349,7 +349,8 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
   }
   /** Opens the tool: on the circuit `key` of `town`, else in pick mode. */
   function start(town?: string, key?: string, focus?: Parameters<typeof choose>[2]): boolean {
-    if (host.busy() || !host.world() || !host.topView()) return false;
+    if (host.busy() || !host.world()) return false;
+    host.planView();
     if (town !== undefined && key !== undefined) {
       if (!choose(town, key, focus)) return false;
     } else {

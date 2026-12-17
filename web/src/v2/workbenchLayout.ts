@@ -309,8 +309,9 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   toolbar.className = 'toolbar-row';
   toolbar.append($('.style-control'), $('#scene-controls'));
   for (const child of Array.from(strip.children)) if (child !== mapAdvanced.panel) toolbar.append(child);
-  // The optional 3D capture action stays available without widening the single settings row.
-  const capture = toolbar.querySelector<HTMLElement>('#capture3d');
+  // The PNG of the current view stays available without widening the single settings row (the tilted view's bar takes
+  // it while tilted: worldNavigation.ts).
+  const capture = toolbar.querySelector<HTMLElement>('#capture-view');
   if (capture) {
     const header = mapAdvanced.panel.querySelector(':scope > header')!;
     header.insertBefore(capture, header.lastElementChild);

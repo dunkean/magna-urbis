@@ -120,11 +120,7 @@ export function mountPreferences(state: PageState, actions: PageActions): void {
       state.selectedCities.clear();
       state.cityScope = 'all';
       state.selectedTown = 'main';
-      actions.disposeInspectorForms();
-      $('#inspector').hidden = true;
-      state.selectedBuilding = null;
-      state.selectedSubdivision = undefined;
-      state.selectionOutline.set();
+      actions.closeInspector();
       setText($('#import-height-info'), 'No heightmap imported.');
       actions.touchRecipe();
       await actions.syncControls();

@@ -53,8 +53,8 @@ export interface ContourEditorHost {
   map: HTMLElement;
   toolbar: HTMLElement;
   getView(): View;
-  /** The overlay maps the map through the top view: the tools are off while the camera is tilted or turned. */
-  topView(): boolean;
+  /** The overlay maps the map through the top view: a tool started from a tilted or turned camera brings it down first. */
+  planView(): void;
   capture(): ContourState | undefined;
   apply(edit: ContourEdit): Promise<string | undefined>;
   restore(state: ContourState): Promise<void>;
@@ -172,7 +172,7 @@ export function mountContourEditor(host: ContourEditorHost) {
       b.textContent = translate(k === 'quarter' ? 'Quarter' : k === 'block' ? 'Block' : 'Parcel');
       b.title = translate(T[k]);
       b.setAttribute('aria-label', translate(T[k]));
-      b.disabled = busy || !state || !host.topView();
+      b.disabled = busy || !state;
       b.setAttribute('aria-pressed', String(kind === b.dataset.contourTool));
     });
     panel.hidden = !kind;
@@ -534,7 +534,8 @@ export function mountContourEditor(host: ContourEditorHost) {
     }
   }
   function start(next: ContourKind, chosen?: ContourTarget) {
-    if (host.busy() || !host.capture() || !host.topView()) return;
+    if (host.busy() || !host.capture()) return;
+    host.planView();
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'contours' }));
     kind = next;
     historyOwner = true;

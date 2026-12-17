@@ -39,16 +39,12 @@ export function mountEditingToolbar(state: PageState, actions: PageActions): voi
     canSelect,
     // Names are picked through the camera (worldPicking.ts), so the names editor opens in the tilted view too.
     canEditLabels: canSelect,
-    networkAccess: () => networkAccess({ world: !!state.world, busy: state.busy, preview: !!state.previewBase, topView: atTopView(state) }),
+    networkAccess: () => networkAccess({ world: !!state.world, busy: state.busy, preview: !!state.previewBase }),
     leavePreview: () =>
       restoreTerrainPreviewBase(state, actions).catch(error => {
         actions.reportAppearanceError(error);
         return false;
       }),
-    showTopView: () => {
-      const { cx, cy, scale } = state.client.viewer.getView();
-      state.client.viewer.setView({ cx, cy, scale, pitch: 0, yaw: 0 });
-    },
     roadSession: () => state.roadEditor.active() || state.roadEditor.pending(),
     finishRoads: () => state.roadEditor.validate(),
     cancelRoads: () => state.roadEditor.cancel(),
@@ -57,7 +53,11 @@ export function mountEditingToolbar(state: PageState, actions: PageActions): voi
   });
 }
 
-/** The network and contour editors use the flat map. Names, settlement controls and map selection use camera picking. */
-export function atTopView(state: PageState): boolean {
-  return !isTilted(state.client.viewer.getView());
+/** The network, contour and wall shape editors draw over the flat map; names, settlement controls and map selection use
+ * camera picking. A plan editor started from a tilted or turned view brings the camera down first, at the same scale,
+ * over `focus` when given (the picked feature), else over the same spot; `centre` also centres a top view on `focus`. */
+export function showPlanView(state: PageState, focus?: { x: number; y: number }, centre = false): void {
+  const view = state.client.viewer.getView();
+  if (!isTilted(view) && !(centre && focus)) return;
+  state.client.viewer.setView({ cx: focus?.x ?? view.cx, cy: focus?.y ?? view.cy, scale: view.scale, pitch: 0, yaw: 0 });
 }

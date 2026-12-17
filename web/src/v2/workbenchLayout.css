@@ -1064,7 +1064,7 @@
 .style-studio-param input.style-studio-changed {
   outline: 1px solid var(--gold);
 }
-.workbench-advanced > header > #capture3d {
+.workbench-advanced > header > #capture-view {
   margin-inline-start: auto;
   margin-inline-end: 10px;
 }

@@ -31,11 +31,7 @@ export function createSettingsActions(state: PageState, actions: PageActions) {
         }
       }
     state.chain.clearCityResults();
-    actions.disposeInspectorForms();
-    $('#inspector').hidden = true;
-    state.selectedBuilding = null;
-    state.selectedSubdivision = undefined;
-    state.selectionOutline.set();
+    actions.closeInspector();
     $<HTMLInputElement>('#seed').value = state.settings.options.seed;
     state.urbanControls.sync();
     state.regionControls.sync();

@@ -13,7 +13,7 @@ const { values } = parseArgs({
   options: {
     url: { type: 'string', default: 'http://127.0.0.1:5174/v2.html' },
     project: { type: 'string' },
-    formats: { type: 'string', default: 'png,svg,glb,obj,godot,dd2vtt,unity,capture3d' },
+    formats: { type: 'string', default: 'png,svg,glb,obj,godot,dd2vtt,unity,capture' },
     cdp: { type: 'string' },
     visible: { type: 'boolean' },
     out: { type: 'string', default: 'out' },
@@ -21,14 +21,14 @@ const { values } = parseArgs({
   },
 });
 if (values.help) {
-  console.log('npm run test:v2:exports -- --project <.muproj> [--url http://127.0.0.1:5174/v2.html] [--formats png,svg,glb,obj,godot,dd2vtt,unity,capture3d] [--cdp http://127.0.0.1:9222] [--visible] [--out out]');
+  console.log('npm run test:v2:exports -- --project <.muproj> [--url http://127.0.0.1:5174/v2.html] [--formats png,svg,glb,obj,godot,dd2vtt,unity,capture] [--cdp http://127.0.0.1:9222] [--visible] [--out out]');
   console.log('--visible opens Chrome and leaves the verified imports open in their desktop apps.');
   process.exit(0);
 }
 
 const url = new URL(values.url);
 const formats = values.formats.split(',').map(format => format.trim());
-assert(formats.length && formats.every(format => ['png', 'svg', 'glb', 'obj', 'godot', 'dd2vtt', 'unity', 'capture3d'].includes(format)), 'Unknown export format.');
+assert(formats.length && formats.every(format => ['png', 'svg', 'glb', 'obj', 'godot', 'dd2vtt', 'unity', 'capture'].includes(format)), 'Unknown export format.');
 assert(values.project || values.cdp, 'Use --project for a fresh Chrome session, or --cdp with a Magna Urbis tab containing a map.');
 if (values.cdp) {
   const endpoint = new URL(values.cdp);
@@ -75,7 +75,7 @@ async function unpack(bytes, destination) {
 }
 
 async function checkInApp(format, file, bytes) {
-  if (format === 'png' || format === 'capture3d') return { pixels: pngSize(bytes) };
+  if (format === 'png' || format === 'capture') return { pixels: pngSize(bytes) };
   if (format === 'svg') {
     assert.match(bytes.toString('utf8', 0, 512), /<svg\b[^>]*viewBox=/, 'Missing SVG viewport.');
     if (!existsSync(inkscape)) return { status: 'skipped', reason: 'Inkscape CLI unavailable' };
@@ -204,7 +204,7 @@ try {
 
   const save = async (format, button) => {
     const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120000 }), button.click()]);
-    const suffix = { obj: 'obj.zip', godot: 'godot.zip', unity: 'unitypackage', capture3d: '3d.png' }[format] ?? format;
+    const suffix = { obj: 'obj.zip', godot: 'godot.zip', unity: 'unitypackage', capture: 'view.png' }[format] ?? format;
     const path = join(out, `map.${suffix}`);
     await download.saveAs(path);
     return path;
@@ -212,7 +212,7 @@ try {
   for (const format of formats) {
     // Close the export settings after any failure so the other formats can still be checked.
     try {
-      if (format === 'capture3d') {
+      if (format === 'capture') {
         const tilt = page.locator('#view3d');
         if (await tilt.isDisabled()) {
           report[format] = { status: 'skipped', reason: (await tilt.getAttribute('title')) ?? '3D is disabled' };
@@ -226,13 +226,13 @@ try {
           continue;
         }
         if ((await tilt.getAttribute('aria-pressed')) !== 'true') await tilt.click();
-        const shortcut = page.locator('#capture3d');
+        const shortcut = page.locator('#capture-view');
         await shortcut.waitFor({ state: 'visible' });
         const [download] = await Promise.all([page.waitForEvent('download', { timeout: 45000 }), shortcut.click()]);
-        const shortcutFile = join(out, 'toolbar.3d.png');
+        const shortcutFile = join(out, 'toolbar.view.png');
         await download.saveAs(shortcutFile);
         await page.locator('#export-open').click();
-        await page.locator('#export-format').selectOption('capture3d');
+        await page.locator('#export-format').selectOption('capture');
         assert(!(await page.locator('#export-map-options').isVisible()), '3D capture should use the visible camera without map export options.');
         const file = await save(format, page.locator('#export-go'));
         const result = await checkInApp(format, file, await readFile(file));

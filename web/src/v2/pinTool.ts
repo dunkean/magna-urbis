@@ -228,8 +228,10 @@ export function mountPinTool(api: PinToolApi): void {
     if (!active) window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));
     setActive(!active);
   };
+  // Another editing tool puts the pin tool away; tilting the map keeps it (pins drop in both views).
   window.addEventListener('v2-edit-mode', event => {
-    if ((event as CustomEvent<string>).detail !== 'navigate') setActive(false);
+    const mode = (event as CustomEvent<string>).detail;
+    if (mode !== 'navigate' && mode !== '3d') setActive(false);
   });
   window.addEventListener('keydown', event => {
     if (active && event.key === 'Escape') setActive(false);

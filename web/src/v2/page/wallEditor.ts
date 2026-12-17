@@ -7,7 +7,7 @@ import { canDrawCurtain, enclosureOf, settingsWithWallOverride, towerVertex, wal
 import { wallResultIssues } from '../wallPassages';
 import type { PageState, PageActions } from './contract';
 import { options, tri, wallStyles } from './dom';
-import { atTopView } from './editingToolbar';
+import { showPlanView } from './editingToolbar';
 
 registerMessages({
   'Land gate target': { en: 'Land gate target', fr: 'Nombre de portes terrestres souhaité' },
@@ -80,10 +80,7 @@ type WallPart = { kind: 'gate'; id?: number } | { kind: 'tower'; index: number }
 
 function beginShape(state: PageState, actions: PageActions, town: string, key: string, point?: XY, focus?: Parameters<PageState['wallShapeEditor']['start']>[2]): boolean {
   if (state.chain.family() !== 'map') state.chain.selectFamily('map');
-  if (!atTopView(state)) {
-    const view = state.client.viewer.getView();
-    state.client.viewer.setView({ cx: point?.x ?? view.cx, cy: point?.y ?? view.cy, scale: view.scale, pitch: 0, yaw: 0 });
-  }
+  showPlanView(state, point);
   if (state.wallShapeEditor.start(town, key, focus)) return true;
   actions.toast('This circuit is unavailable for editing in the current view.', true);
   return false;

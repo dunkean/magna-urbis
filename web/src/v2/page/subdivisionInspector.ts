@@ -23,7 +23,7 @@ import { townUrban } from '../edits';
 import { featureDisplayName } from '../mapPresentation';
 import { entityNameEntry } from '../entityFacts';
 import { mountUrbanControls } from '../urbanControls';
-import { mountSubdivisionActions, mountDeletedSubdivisions, mountGroupEditor, pickMapRegion } from '../localUrbanEditor';
+import { mountSubdivisionActions, mountDeletedSubdivisions, mountGroupEditor, pickMapRegion, rerolledArea } from '../localUrbanEditor';
 import { affectedFootprint, applyGroupPatch, areasInRegion, deleteAreas, deletedAreas, groupEligibility, groupExclusion, groupValues, NUMERIC_FIELDS, parseGroupInput, pendingFields, restoreArea, ringCentroid, type GroupPatch } from '../subdivisionGroup';
 import { screenToWorld } from '../../render/view';
 import { extendSelection, mergeSubdivisions, planMerge, rerollSubdivisionBuildings, resetSubdivisionChildren, runSettingsTransaction, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
@@ -133,6 +133,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     selectionWorld: unknown;
   /** "Add to selection" is on: each map click on an area of the selection's level adds or removes it (touch, no Shift). */
   let picking = false;
+  /** The dice of the area the inspector shows, for `rerollSubdivision`. */
+  let rerollOpen: (() => void) | undefined;
   const kindLabel = (kind: 'quarter' | 'block' | 'parcel') => translate(kind === 'quarter' ? 'Quarter' : kind === 'block' ? 'Block' : 'Parcel');
   /** Lots and building requests of some blocks (or lots) of a town: the children a merge or a reroll resets. */
   function childrenOf(key: string, kind: 'quarter' | 'block' | 'parcel', indexes: number[]) {
@@ -383,9 +385,9 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     });
   }
   /** The tools of one open area beyond regenerate: affected footprint, pending fields of its Edit tab (with Discard,
-   * so no hidden draft rides along with the next run), Delete, restore of the deleted areas of its level, and
-   * rectangle / lasso to start a group from it. */
-  function appendAreaTools(key: string, kind: 'quarter' | 'block' | 'parcel', id: string, shape: LotShape, children: ReturnType<typeof childrenOf>, read: () => Record<string, unknown> | undefined): { changed(): void } {
+   * which drops the tab's draft), Delete, restore of the deleted areas of its level, and rectangle / lasso to start a
+   * group from it. */
+  function appendAreaTools(key: string, kind: 'quarter' | 'block' | 'parcel', id: string, shape: LotShape, children: ReturnType<typeof childrenOf>, read: () => Record<string, unknown> | undefined, dropDraft: () => void): { changed(): void } {
     const opened = structuredClone(read());
     const root = $('#building-inspector');
     const info = document.createElement('p');
@@ -408,15 +410,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       pending.textContent = fields.length ? translate('Pending: {f}. Regenerate to apply them, or discard them.').replace('{f}', fields.join(', ')) : '';
     };
     discard.onclick = () => {
-      // Only this area's entry goes back to what it was when the inspector opened; the rest of the project stays.
-      const next = structuredClone(state.settings);
-      next.urban ??= { backend: state.settings.runtime?.backend ?? 'rust' };
-      const local = ((next.urban.local ??= {})[key] ??= {});
-      const entries = (kind === 'quarter' ? (((local.layout ??= {}).overrides ??= {}).quarters ??= {}) : kind === 'block' ? (((local.parcels ??= {}).overrides ??= {}).blocks ??= {}) : (((local.parcels ??= {}).overrides ??= {}).parcels ??= {})) as Record<string, unknown>;
-      if (opened) entries[id] = structuredClone(opened);
-      else delete entries[id];
-      state.settings = next;
-      actions.touchRecipe();
+      // The project was never written: the draft starts again from it.
+      dropDraft();
       state.inspectorForms.forEach(form => form.sync());
       changed();
       actions.toast('Pending changes discarded.');
@@ -793,8 +788,16 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       const blockId = kind === 'block' ? nativeId : kind === 'parcel' && layout ? blockEditKey(layout, urban.parcels[item.index].block, savedBlocks) : undefined;
       const children = childrenOf(settlement.key, kind, [item.index]),
         parcelIds = new Set(children.parcels);
+      // The Edit tab writes on a draft of the settings, never on the project: Regenerate (`apply`) copies this area's entry
+      // into the project and runs it as one transaction; Discard, a refused run or leaving the area keep the project as it
+      // was. A project replaced meanwhile (a run, an undo, another file) starts a new draft.
+      let draft = { base: state.settings, settings: structuredClone(state.settings) };
+      const edited = (): V2Settings => {
+        if (draft.base !== state.settings) draft = { base: state.settings, settings: structuredClone(state.settings) };
+        return draft.settings;
+      };
       const get = (): QuarterOverride | BlockOverride | ParcelOverride | undefined => {
-        const local = state.settings.urban?.local?.[settlement.key];
+        const local = edited().urban?.local?.[settlement.key];
         return kind === 'quarter' ? local?.layout?.overrides?.quarters?.[nativeId] : kind === 'block' ? local?.parcels?.overrides?.blocks?.[nativeId] : local?.parcels?.overrides?.parcels?.[nativeId];
       };
       // Edits are written on a copy; the run commits it, a failed run restores the previous settings.
@@ -803,6 +806,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
           actions.toast('Wait for the current generation to finish.', true);
           return;
         }
+        // The draft's entry, copied: the project and the draft never share it.
+        value = value && structuredClone(value);
         const next = structuredClone(state.settings);
         next.urban ??= { backend: state.settings.runtime?.backend ?? 'rust' };
         const local = (next.urban.local ??= {});
@@ -832,6 +837,7 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         validateSettings(next);
         runEdit(settlement.key, next);
       };
+      rerollOpen = () => apply(rerolledArea(get()));
       mountSubdivisionActions($('#subdivision-actions'), {
         kind,
         french: getLanguage() === 'fr',
@@ -912,9 +918,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       state.inspectorForms.push(
         mountUrbanControls(
           controls,
-          () => state.settings,
+          edited,
           () => {
-            actions.touchRecipe();
             setText($('#selection-status'), 'Changes pending. Regenerate to apply them to this area and its descendants.');
             areaTools?.changed();
           },
@@ -929,7 +934,9 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       const garrison = kind === 'quarter' && native ? garrisonWarning([...native.layouts.flatMap(layout => layout.warnings ?? []), ...(native.warnings ?? [])], item.index) : undefined;
       if (garrison) insertHTML(controls, 'beforebegin', `<p class="warning" role="status">${esc(translate(garrison))}</p>`);
       if (kind === 'quarter') appendQuarterMergeTools(settlement.key, nativeId);
-      areaTools = appendAreaTools(settlement.key, kind, nativeId, item.shape, children, () => get() as Record<string, unknown> | undefined);
+      areaTools = appendAreaTools(settlement.key, kind, nativeId, item.shape, children, () => get() as Record<string, unknown> | undefined, () => {
+        draft = { base: state.settings, settings: structuredClone(state.settings) };
+      });
       organizeInspector($('#building-inspector'));
       actions.appendLocalFacts($('#building-inspector'), settlement.key, { kind, index: item.index });
       insertHTML($('#building-inspector'), 'afterbegin', '<button id="back-to-city" class="quiet small">← ' + translate('Back to city') + '</button>');
@@ -943,5 +950,19 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     }
     return false;
   }
-  return { inspectSubdivision };
+  /** Opens an area and draws it again, as its dice does (the entity sheet's Redraw). */
+  function rerollSubdivision(kind: 'quarter' | 'block' | 'parcel', p: { x: number; y: number }, settlementKey?: string): boolean {
+    rerollOpen = undefined;
+    if (!inspectSubdivision(kind, p, settlementKey)) return false;
+    // Set by the open above, when the area has a native layout to draw again.
+    const reroll = rerollOpen as (() => void) | undefined;
+    if (!reroll) return false;
+    try {
+      reroll();
+    } catch (e) {
+      actions.toast(String(e), true);
+    }
+    return true;
+  }
+  return { inspectSubdivision, rerollSubdivision };
 }
