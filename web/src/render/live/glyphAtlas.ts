@@ -1,6 +1,6 @@
 /** Device-resolution white coverage; colours belong to instances, never to cached sprites. Pages stay RGBA8: Canvas
  * uploads them straight from the raster, where an alpha-only format would need a CPU copy of every sprite. */
-import { paintSettlementIcon } from '../settlementIcon';
+import { paintSettlementIcon, type SettlementIconSet } from '../settlementIcon';
 import type { Allocation } from '../gpu/allocation';
 import { gpuContext } from '../gpu/context';
 import type { Symbol as LabelSymbol } from '../labelStyles';
@@ -157,8 +157,8 @@ export class GlyphAtlas {
     });
   }
 
-  symbol(shape: LabelSymbol | undefined, r: number, dpr: number, halo = 0): readonly AtlasSprite[] {
-    const key = JSON.stringify(['symbol', shape ?? 'dot', r, dpr, halo]),
+  symbol(shape: LabelSymbol | undefined, r: number, dpr: number, halo = 0, iconSet?: SettlementIconSet): readonly AtlasSprite[] {
+    const key = JSON.stringify(['symbol', shape ?? 'dot', r, dpr, halo, iconSet ?? '']),
       hit = this.sprites.get(key);
     if (hit) return hit;
     const extent = Math.ceil((r * 1.25 + 0.8 + halo / 2) * dpr + 2);
@@ -173,7 +173,7 @@ export class GlyphAtlas {
         case 'city':
         case 'village':
         case 'hamlet':
-          paintSettlementIcon(c, shape, 0, 0, r);
+          paintSettlementIcon(c, shape, 0, 0, r, iconSet);
           if (halo > 0) {
             c.lineWidth = halo;
             c.stroke();

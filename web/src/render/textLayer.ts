@@ -298,7 +298,7 @@ export function drawMapLabels(ctx: CanvasRenderingContext2D, placed: PlacedMapLa
           ctx.strokeStyle = st.halo ?? pal.lab.halo;
           ctx.lineWidth = halo;
           ctx.globalAlpha = (pl.opacity ?? 1) * (st.haloOpacity ?? pal.lab.haloOp);
-          paintSettlementIcon(ctx, st.symbol, x, y, r);
+          paintSettlementIcon(ctx, st.symbol, x, y, r, st.iconSet);
           ctx.stroke();
           ctx.globalAlpha = pl.opacity ?? 1;
           ctx.fill();

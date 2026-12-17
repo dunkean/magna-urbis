@@ -7,6 +7,7 @@ import { DEFAULT_TEXT, styleTextLabels, type CategoryTypography, type TextSettin
 import { demographicClass } from '../../../rust/bridge/settlementDemography';
 import type { World, Vec2 } from '../gen/types';
 import type { MapStyle, Palette } from './styles';
+import type { SettlementIconSet } from './settlementIcon';
 import { KindStyle, kindStyles, streetRankStyle, isLabelTypography, type LabelTypography } from './labelStyles';
 import { View, worldToScreen } from './view';
 
@@ -20,6 +21,8 @@ export interface LabelZoomRange {
 }
 export interface PopulationMarkerSettings extends LabelZoomRange {
   enabled?: boolean;
+  /** Icon set of the settlement markers (render/settlementIcon.ts); houses when absent. */
+  icons?: SettlementIconSet;
 }
 export const POPULATION_MARKER_ZOOM = { minScale: 0, maxScale: 0.22 };
 export const withinLabelZoom = (zoom: LabelZoomRange, scale: number): boolean => scale >= (zoom.minScale ?? 0) && scale <= (zoom.maxScale ?? Infinity);
@@ -70,7 +73,7 @@ export interface MapAnnotations {
   enabled: boolean;
   pins?: RpgPin[];
   typography?: CategoryTypography;
-  population?: { zoom: LabelZoomRange; places: { key: string; nameId?: string; name?: string; population: number; x: number; y: number }[] };
+  population?: { zoom: LabelZoomRange; icons?: SettlementIconSet; places: { key: string; nameId?: string; name?: string; population: number; x: number; y: number }[] };
 }
 export type MapLabelWorld = Pick<World, 'names'> & { site?: { center: Vec2 }; urban?: unknown; mapAnnotations?: MapAnnotations; options?: { labels?: boolean; distanceUnit?: import('../gen/units').DistanceUnit } };
 
@@ -163,7 +166,7 @@ export function buildMapLabels(world: MapLabelWorld, style: MapStyle, pal: Palet
     out.push({
       ...p, nameId, id: `population:${p.key}`, kind: 'population', text, manual: true,
       description: p.name, zoom: population.zoom, markerRadius: symbol === 'city' ? 9 : symbol === 'village' ? 8 : 6, pointOffsetY: 1,
-      st: { ...styles.village, symbol, minScale: 0, maxScale: Infinity, sizeM: 0, minPx: 11, maxPx: 11, priority: 74 },
+      st: { ...styles.village, symbol, iconSet: population.icons, minScale: 0, maxScale: Infinity, sizeM: 0, minPx: 11, maxPx: 11, priority: 74 },
     });
   }
   if (world.site && !world.urban) out.push({ id: 'site', kind: 'site', text: ' ', ...world.site.center, st: { ...styles.village, symbol: 'ring', minPx: 18, maxPx: 18, minScale: 0, maxScale: Infinity, priority: 105 } }); // fixed px size: the ring never follows the zoom

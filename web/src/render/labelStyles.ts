@@ -4,6 +4,7 @@
  */
 import type { NameKind } from '../gen/names/types';
 import { PALETTES, MapStyle, Palette } from './styles';
+import type { SettlementIconSet } from './settlementIcon';
 
 /** Label font stack per style (defined with the style tokens in styles.ts). */
 export const FONT_STACKS: Record<MapStyle, string> = Object.fromEntries((Object.keys(PALETTES) as MapStyle[]).map(k => [k, PALETTES[k].fontFamily])) as Record<MapStyle, string>;
@@ -69,6 +70,8 @@ export interface KindStyle {
   maxScale: number;
   priority: number;
   symbol?: Symbol;
+  /** Icon set of a settlement symbol. */
+  iconSet?: SettlementIconSet;
 }
 
 const INF = 1e9;

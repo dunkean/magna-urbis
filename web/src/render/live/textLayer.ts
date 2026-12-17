@@ -395,11 +395,11 @@ export function createLiveTextLayer(gl: WebGL2RenderingContext, options: LiveTex
       return;
     }
     if (placed.symbol && !item.symbolDone) {
-      const sprites = atlas.symbol(st.symbol, placed.symbol.r, state.dpr),
+      const sprites = atlas.symbol(st.symbol, placed.symbol.r, state.dpr, 0, st.iconSet),
         anchor = liveSymbolAnchor(source, placed.symbol),
         height = state.relief ? state.relief.heightAt(anchor.worldX, anchor.worldY) : 0;
       if (placed.label.kind === 'population') {
-        for (const sprite of atlas.symbol(st.symbol, placed.symbol.r, state.dpr, item.halo)) {
+        for (const sprite of atlas.symbol(st.symbol, placed.symbol.r, state.dpr, item.halo, st.iconSet)) {
           appendInstance(state.passes[0], sprite, anchor, item.stroke, source.view, height, false);
         }
       }

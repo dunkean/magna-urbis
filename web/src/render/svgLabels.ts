@@ -83,7 +83,7 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
         case 'city':
         case 'village':
         case 'hamlet':
-          body += `<path d="${settlementIcon(st.symbol, X, Y, R).map(ring => 'M' + ring.map(f1).join(' ') + 'Z').join(' ')}" fill="${c}" stroke="${st.halo ?? pal.lab.halo}" stroke-width="${f1(halo)}" stroke-opacity="${st.haloOpacity ?? pal.lab.haloOp}" stroke-linejoin="round" paint-order="stroke"/>`;
+          body += `<path d="${settlementIcon(st.symbol, X, Y, R, st.iconSet).map(ring => 'M' + ring.map(f1).join(' ') + 'Z').join(' ')}" fill="${c}" stroke="${st.halo ?? pal.lab.halo}" stroke-width="${f1(halo)}" stroke-opacity="${st.haloOpacity ?? pal.lab.haloOp}" stroke-linejoin="round" paint-order="stroke"/>`;
           break;
         case 'cross':
           body += `<path d="M${f1(X)} ${f1(Y - R * 1.25)}V${f1(Y + R * 1.25)}M${f1(X - R * 0.85)} ${f1(Y - R * 0.3)}H${f1(X + R * 0.85)}" stroke="${c}" stroke-width="${f1(1.6 * k)}" fill="none"/>`;

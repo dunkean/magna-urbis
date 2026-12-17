@@ -1,3 +1,10 @@
+## Alpha 0.3.23
+
+- Desert towns no longer get moats unless a river or the sea runs along the wall.
+- Choose a walking and flight speed in the 3D view.
+- Choose among five settlement icon styles: houses, dots, squares, diamonds or towers.
+- Dragging over the panels or the map no longer selects interface text.
+
 ## Alpha 0.3.22
 
 - Hand-drawn walls now account for regional roads when fitting and checking gates. A growing village can make room for inherited regional approaches before the first wall is drawn.

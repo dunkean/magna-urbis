@@ -2,6 +2,7 @@ import type { V2Settings } from './contracts';
 import { currentComposition, writeAppearanceControl } from './renderControls';
 import { NAME_LEVELS, TEXT_AMOUNTS, nameLevelValue, type NameLevel, type TextGroup } from '../render/textLayer';
 import { registerMessages, setText, translate, onLanguageChange } from './i18n';
+import { SETTLEMENT_ICON_SETS, type SettlementIconSet } from '../render/settlementIcon';
 
 export const NAME_CATEGORY_TITLES: Record<NameLevel, [string, string]> = {
   places: ['Cities and localities', 'Villes et lieux-dits'],
@@ -17,6 +18,12 @@ export const NAME_CATEGORY_TITLES: Record<NameLevel, [string, string]> = {
 const copies = {
   'Names shown on the map': 'Noms affichés sur la carte',
   'Settlement icons and population at a distance': 'Icônes et population des localités au dézoom',
+  'Icon style': 'Style des icônes',
+  Houses: 'Maisons',
+  Dots: 'Points',
+  Squares: 'Carrés',
+  Diamonds: 'Losanges',
+  Towers: 'Tours',
   'Label detail': 'Détail des noms',
   Essential: 'Essentiel',
   Normal: 'Normale',
@@ -25,6 +32,7 @@ const copies = {
   'Choose individual names…': 'Choisir les noms individuellement…',
   'House names appear when selected. Enable a category or choose individual names to show more.': 'Les noms de maisons apparaissent à la sélection. Activez une catégorie ou choisissez les noms individuellement pour en voir davantage.',
 };
+const ICON_SET_TITLES: Record<SettlementIconSet, string> = { houses: 'Houses', dots: 'Dots', squares: 'Squares', diamonds: 'Diamonds', towers: 'Towers' };
 registerMessages(Object.fromEntries([...Object.entries(copies), ...Object.values(NAME_CATEGORY_TITLES)].map(([en, fr]) => [en, { en, fr }])));
 
 /** Prominent display controls; the recipe remains the shared 2D/3D/export source. */
@@ -81,10 +89,20 @@ export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettin
   markerRow.className = 'checkline';
   setText(markerText, 'Settlement icons and population at a distance');
   markerRow.append(markers, markerText);
-  card.append(markerRow);
+  const iconRow = document.createElement('label'), iconText = document.createElement('span'), icons = document.createElement('select');
+  iconRow.className = 'checkline';
+  setText(iconText, 'Icon style');
+  iconRow.append(iconText, icons);
+  card.append(markerRow, iconRow);
   markers.onchange = () => {
     const naming = api.getSettings().naming ??= {};
     naming.populationMarkers = { ...naming.populationMarkers, enabled: markers.checked };
+    iconRow.hidden = !markers.checked;
+    (api.onLabels ?? api.onChange)();
+  };
+  icons.onchange = () => {
+    const naming = api.getSettings().naming ??= {};
+    naming.populationMarkers = { ...naming.populationMarkers, icons: icons.value as SettlementIconSet };
     (api.onLabels ?? api.onChange)();
   };
   const hint = document.createElement('p');
@@ -110,6 +128,9 @@ export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettin
     const text = currentComposition(api.getSettings()).text,
       index = TEXT_AMOUNTS.indexOf(text.amount ?? 'normal');
     markers.checked = api.getSettings().naming?.populationMarkers?.enabled !== false;
+    icons.replaceChildren(...SETTLEMENT_ICON_SETS.map(set => new Option(translate(ICON_SET_TITLES[set]), set)));
+    icons.value = api.getSettings().naming?.populationMarkers?.icons ?? 'houses';
+    iconRow.hidden = !markers.checked;
     detail.value = String(index);
     setText(value, ['Essential', 'Normal', 'Detailed', 'All'][index]);
     for (const [key, input] of inputs) input.checked = nameLevelValue(text, key) > 0 && groups[key].some(group => text.groups[group]);

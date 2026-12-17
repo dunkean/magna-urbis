@@ -19,6 +19,11 @@ export const WALK_SPEED = 12,
   FLIGHT_SPEED = 60,
   WALK_FAST = 3;
 const FLIGHT_FAST = 4;
+/** User factor on both speeds (the speed slider of the 3D bar, v2/page/worldNavigation.ts). */
+let speedFactor = 1;
+export function setNavigationSpeed(factor: number): void {
+  speedFactor = Number.isFinite(factor) && factor > 0 ? factor : 1;
+}
 /** Radians per CSS pixel of a look drag. */
 const LOOK_RATE = 0.003;
 /** Pitch of a walker who arrives: just under the horizon (the separate 3D view's 0.08 rad below it). */
@@ -68,7 +73,7 @@ export function moveFreeEye(view: View, mode: 'walk' | 'fly', forward: number, r
     sinYaw = Math.sin(yaw),
     cosYaw = Math.cos(yaw);
   if (mode === 'walk') {
-    const step = (WALK_SPEED * (fast ? WALK_FAST : 1) * seconds) / Math.max(1, Math.hypot(forward, right)),
+    const step = (WALK_SPEED * speedFactor * (fast ? WALK_FAST : 1) * seconds) / Math.max(1, Math.hypot(forward, right)),
       dx = (forward * sinYaw + right * cosYaw) * step,
       dy = (-forward * cosYaw + right * sinYaw) * step;
     let cx = view.cx + dx,
@@ -81,7 +86,7 @@ export function moveFreeEye(view: View, mode: 'walk' | 'fly', forward: number, r
     dx = right * cosYaw + forward * sinYaw * along,
     dy = right * sinYaw - forward * cosYaw * along,
     dz = up - forward * Math.cos(pitch);
-  const step = (FLIGHT_SPEED * (fast ? FLIGHT_FAST : 1) * seconds) / Math.max(1, Math.hypot(dx, dy, dz)),
+  const step = (FLIGHT_SPEED * speedFactor * (fast ? FLIGHT_FAST : 1) * seconds) / Math.max(1, Math.hypot(dx, dy, dz)),
     eye = Math.max(view.eye ?? 0, walkingEye(relief, view.cx, view.cy)) + dz * step;
   let cx = view.cx + dx * step,
     cy = view.cy + dy * step;

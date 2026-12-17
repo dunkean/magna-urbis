@@ -5,12 +5,16 @@
   padding: 0;
   border: 0;
 }
+/* Dragging over the interface or the map never selects its text; fields stay editable. */
 #header-menu,
-.editor-dock {
+.editor-dock,
+.sidebar,
+.workbench-bar,
+.map-area {
   -webkit-user-select: none;
   user-select: none;
 }
-.editor-dock :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
+:is(#header-menu, .editor-dock, .sidebar, .workbench-bar, .map-area) :is(input, textarea, [contenteditable]:not([contenteditable='false'])) {
   -webkit-user-select: text;
   user-select: text;
 }

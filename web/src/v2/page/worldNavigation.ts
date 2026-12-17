@@ -5,7 +5,7 @@
  * While tilted, the measure tool, which reads the map through the 2D mapping, is put away. Mounted by view3d.ts.
  */
 import { isTilted } from '../../render/world/camera';
-import type { Navigation } from '../../render/world/navigation';
+import { setNavigationSpeed, type Navigation } from '../../render/world/navigation';
 import { canvasPng } from '../../ui/canvasExport';
 import { insertHTML, registerMessages, setText, translate } from '../i18n';
 import type { PageActions, PageState } from './contract';
@@ -23,6 +23,8 @@ registerMessages({
     fr: 'Marche et vol : Z Q S D ou flèches, Maj pour aller plus vite, glisser pour regarder ; en vol : Espace ou E pour monter, C pour descendre. Échap : orbite, Origine : carte.',
   },
   'Walk and fly: drag to look, slide two fingers to move (down goes forward).': { en: 'Walk and fly: drag to look, slide two fingers to move (down goes forward).', fr: 'Marche et vol : glisser pour regarder, glisser à deux doigts pour se déplacer (vers le bas pour avancer).' },
+  Speed: { en: 'Speed', fr: 'Vitesse' },
+  'Walking and flight speed': { en: 'Walking and flight speed', fr: 'Vitesse de marche et de vol' },
   'Fly up': { en: 'Fly up', fr: 'Monter' },
   'Fly down': { en: 'Fly down', fr: 'Descendre' },
   'Generated map: drag to pan, pinch to zoom': { en: 'Generated map: drag to pan, pinch to zoom', fr: 'Carte générée : glisser pour déplacer, pincer pour zoomer' },
@@ -30,6 +32,8 @@ registerMessages({
   'Export the tilted view as PNG': { en: 'Export the tilted view as PNG', fr: 'Exporter la vue inclinée en PNG' },
   'The view is not ready for a capture yet.': { en: 'The view is not ready for a capture yet.', fr: 'La vue n’est pas encore prête pour une capture.' },
 });
+
+const SPEED_KEY = 'magna.navigationSpeed';
 
 export async function captureWorldPng({ client }: PageState): Promise<Blob> {
   const image = await client.captureView();
@@ -52,10 +56,12 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
   insertHTML(
     $('#view3d'),
     'afterend',
-    `<div id="world-bar" class="city3d-bar" role="group" aria-label="3D view" hidden><label data-navigation-label title="${hint}"><span data-navigation-caption>Navigation</span><select data-navigation aria-label="Navigation"><option value="orbit">Orbit</option><option value="walk">Walk</option><option value="fly">Free flight</option></select></label></div>`,
+    `<div id="world-bar" class="city3d-bar" role="group" aria-label="3D view" hidden><label data-navigation-label title="${hint}"><span data-navigation-caption>Navigation</span><select data-navigation aria-label="Navigation"><option value="orbit">Orbit</option><option value="walk">Walk</option><option value="fly">Free flight</option></select></label><label data-navigation-speed title="Walking and flight speed" hidden><span>Speed</span><input type="range" min="-2" max="2" step="0.25" value="0" aria-label="Walking and flight speed"></label></div>`,
   );
   const bar = $('#world-bar'),
     select = bar.querySelector<HTMLSelectElement>('[data-navigation]')!,
+    speedLabel = bar.querySelector<HTMLElement>('[data-navigation-speed]')!,
+    speed = speedLabel.querySelector<HTMLInputElement>('input')!,
     capture = $<HTMLButtonElement>('#capture3d'),
     viewer = state.client.viewer;
   setText(capture, '3D PNG');
@@ -90,6 +96,7 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
   viewer.onCamera(view => {
     select.value = viewer.navigation();
     if (flight) flight.hidden = viewer.navigation() !== 'fly';
+    speedLabel.hidden = viewer.navigation() === 'orbit';
     if (tilted === isTilted(view)) return;
     tilted = !tilted;
     // At the end of the toolbar row, before "Advanced". The row is laid out after this
@@ -106,6 +113,22 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
     const measure = document.querySelector<HTMLButtonElement>('#measure-tool');
     if (measure) measure.disabled = tilted;
   });
+  // The speed slider is a power of two of the base speeds, kept across sessions.
+  try {
+    speed.value = localStorage.getItem(SPEED_KEY) ?? '0';
+  } catch {
+    /* storage blocked */
+  }
+  setNavigationSpeed(2 ** Number(speed.value));
+  speed.oninput = () => {
+    setNavigationSpeed(2 ** Number(speed.value));
+    try {
+      localStorage.setItem(SPEED_KEY, speed.value);
+    } catch {
+      /* storage blocked */
+    }
+  };
+  speed.onchange = () => speed.blur();
   select.onchange = () => {
     viewer.setNavigation(select.value as Navigation);
     select.value = viewer.navigation();

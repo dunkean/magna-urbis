@@ -222,7 +222,7 @@ export function applyRpgPins(world: World, naming: NamingSettings | undefined): 
     annotations.pins = naming.rpgPins.map(pin => pin.place ? { ...pin, ...pinPosition(pin, anchors?.get(pin.place.id)) } : pin);
   }
   if (showPopulation) {
-    const { minScale, maxScale } = naming.populationMarkers ?? {};
+    const { minScale, maxScale, icons } = naming.populationMarkers ?? {};
     const byPlace = new Map<string, NameEntry>();
     for (const entry of world.names?.entries ?? []) {
       const key = settlementKeyOf(entry);
@@ -231,6 +231,7 @@ export function applyRpgPins(world: World, naming: NamingSettings | undefined): 
     const places = (world.settlements ?? []).filter(p => Number.isFinite(p.population) && p.population > 0);
     annotations.population = {
       zoom: { minScale: minScale ?? POPULATION_MARKER_ZOOM.minScale, maxScale: maxScale ?? POPULATION_MARKER_ZOOM.maxScale },
+      ...(icons ? { icons } : {}),
       places: places.flatMap(p => {
         const entry = byPlace.get(p.key) ?? (p.main ? byPlace.get('main') : undefined);
         if (entry?.hidden) return [];

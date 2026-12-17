@@ -88,11 +88,15 @@ pub(super) fn choose_moat(ctx: &BuildContext<'_>, dr: &mut Rng, size: f64, dw: f
     let ditch_kind = supply(ditch_kind, style.ditch == "wet" && style.ditch_wetness.is_none(), style.ditch == "wet" && near_water(), row);
     // Underdark: no water moat in a cave (a culture's dry ditch stays, across the passages).
     let ditch_kind = if style.cave && matches!(ditch_kind, Some("wet" | "pool")) { None } else { ditch_kind };
+    // Desert: no moat unless a river or the sea runs along the circuit, and never a rain pool.
+    let desert = surface.geometry.and_then(|g| g.climate_zone()) == Some("desert");
+    let ditch_kind = if desert && !near_water() { None } else { ditch_kind };
     // The water the line may let in: the wetness parameter is the head allowed above a source, a dry
     // style or option never floods, a culture's wet moat pools where no source feeds it.
     let water = row["water"].as_str();
     let (lift, culture_wet) = match style.ditch_wetness {
         _ if water == Some("never") || style.cave => (f64::NEG_INFINITY, false),
+        _ if desert => (DEFAULT_LIFT, false),
         Some(w) if w > 0.0 => (w * WETNESS_LIFT, true),
         Some(_) => (f64::NEG_INFINITY, false),
         None if style.ditch == "wet" => (DEFAULT_LIFT, true),

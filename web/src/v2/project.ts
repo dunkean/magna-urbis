@@ -18,6 +18,7 @@ import { URBAN_SEED_STAGES } from './urbanSeeds';
 import { seedRoot } from '../../../rust/bridge/generationSeed';
 import { ANNOTATION_MAX_LENGTH, isLabelZoomRange, normalizeRpgPins, POPULATION_MARKER_ZOOM } from '../render/mapLabels';
 import { isLabelTypography } from '../render/labelStyles';
+import { isSettlementIconSet } from '../render/settlementIcon';
 import { NAME_LEVELS } from '../render/textLayer';
 import { GROWTH_POPULATION_ERROR, validTownGrowth } from './townGrowth';
 
@@ -169,7 +170,7 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
     }
     if (value.naming.populationMarkers !== undefined) {
       const markers = value.naming.populationMarkers;
-      if (!isRecord(markers) || (markers.enabled !== undefined && typeof markers.enabled !== 'boolean') || !isLabelZoomRange({ ...POPULATION_MARKER_ZOOM, ...markers })) throw new Error('Repères de population invalides.');
+      if (!isRecord(markers) || (markers.enabled !== undefined && typeof markers.enabled !== 'boolean') || !isLabelZoomRange({ ...POPULATION_MARKER_ZOOM, ...markers }) || (markers.icons !== undefined && !isSettlementIconSet(markers.icons))) throw new Error('Repères de population invalides.');
     }
     if (value.naming.title !== undefined && (typeof value.naming.title !== 'string' || value.naming.title.length > 200)) throw new Error('Titre de carte invalide.');
     if (value.naming.places !== undefined) {
