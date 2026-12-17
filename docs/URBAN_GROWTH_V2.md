@@ -64,6 +64,34 @@ The following checks used V2 `7da27e525` and Rust `4d829add7` on 16 December 202
 - **Fortifications.** On a flat Medina import (seed `12340007`, walls on, no coast or river), growth from 700 to 40,000 produced two circuits with two and six gates. All eight touched streets. The 1,267 urban streets formed one connected component **including the 11 regional roads**, using centerline intersections within 1 cm. This checks geometric contact only. Six blocks lacked frontage and stayed open. In a separate river case the planner retained the original circuit and reported insufficient room for an outer wall around the town and its access roads.
 - **Cost.** On `e35-plaine` at 3,200, direct generation took a median 6,996 ms through display. Growth from 500 took 7,714 ms (+10.3%). The town stage took 2,520 and 2,645 ms respectively. Eight runs used a fresh project each time and cleared the result cache. Excluding the first run of each mode left three warm samples per mode. The scenes differed substantially at this population (1,067 buildings direct, 1,588 with history). Check smaller towns separately when tuning visual similarity.
 
+### Follow-up checks on 17 December 2026
+
+The local V2 production build at `4f010b8d5` ran on an RTX 4090. The urban Rust suite passed 1,064 tests with 25 ignored. All 281 tests in the fast web suite passed.
+
+- **Regional history.** The [FMG census check](../web/scripts/v2_fmg_census_check.mjs) reopened a two-town project. One town declined from 1,500 to 600 while the other grew from 800 to 2,400 and adopted Medina culture. The towns kept their positions, terrain and regional roads despite reversing population rank. Repeating the census produced no further update.
+- **Culture, decline and recovery.** In Brackenford, 20 new plots in the inherited blocks received 20 buildings after the culture change. The decline from 6,000 to 1,500 left 333 vacant homes. After exposure, reopening and revisiting that stage reproduced its streets, roofs and condition counts. Recovery to 4,500 left 16 ruins and 110 open plots. The preview selected the recovery leg. The dated parish church again passed the 14,999, 15,000 and 20,000 checks.
+- **Walls and streets.** The [event check](../web/scripts/v2_town_events_check.mjs) with `--draw-wall` retained a 16-corner outline with seven gates, including two regional approaches. There was no wall at 1,400, one at 1,500 and two at 6,000. The separate flat Medina case at 40,000 retained two circuits and eight gates. All gates touched streets and all 1,278 urban and regional centerlines formed one component within 1 cm. This geometric test does not establish routability.
+- **Shape.** At 3,200 on `e35-plaine`, growth retained the 14 original blocks and produced 1,044 buildings against 1,067 direct. The plans still differed in block count (63 versus 92) and gates (three versus four). All 92 historical urban and regional centerlines formed one component. Neither this browser case nor Brackenford exercised a lane bend. The Rust fixtures cover eligible bends and protected streets.
+
+### Short performance review
+
+Each run reopened the same 500-person project and cleared the completed destination cache. The timer started when applying 3,200 and stopped after display settled. One browser kept the Rust plan cache warm. The order was direct, growth, growth, direct, repeated twice. Excluding the first run in each mode left three samples per median. File opening is outside the timer.
+
+| Warm median | Direct | Growth from 500 |
+| --- | ---: | ---: |
+| Apply through display | 6,838 ms | 6,962 ms |
+| Town stage | 2,475 ms | 2,572 ms |
+| Quarter request within town stage | 26 ms | 29 ms |
+
+Growth added 1.8% on this repeated request. The [plan cache](../rust/crates/core/src/urban/pipeline/plan_memo.rs) can reuse an identical fortified transition. It skips source plans above 256 blocks or 1,024 streets and keys above 2 MiB. A first visit, a different destination or a larger source can cost more.
+
+The following priorities come from code review. Only the aggregate times above were measured.
+
+1. **Time outside the town stage.** The gap between the two growth medians is about 4.4 seconds. Separate transfers, land processing, scene construction and display before spending more effort on warm quarter requests. The gap alone cannot identify the slowest operation.
+2. **Large regional updates.** [Generation](../web/src/v2/page/generation.ts) clones settings for history changes. `checkFmgOrigins` can compare every street and block vertex on the main thread, plus building and roof outlines on first decline. Share immutable terrain where possible. Use a digest shortcut only for equivalent, trusted sources. Keep full validation for other cases, moving it to a worker if needed.
+3. **Long histories.** [Event replay](../web/src/v2/townEvents.ts) requests layouts sequentially at structural milestones, passing the previous layout through the bridge each time. It already skips intermediate architecture. Consider retaining the last compatible milestone with a memory bound. Invalidate from the first changed event and on changes to terrain, site, roads or engine.
+4. **Many dated edits.** When subdivision breaks an ID match, `datedParcelUses` can scan all parcels for each edit. If these misses become frequent, index parcel bounds once per town and keep the exact containment and hole checks for candidates.
+
 ## 2. Decisions from the review
 
 - [Settlement kinds](../rust/crates/core/src/urban/kinds.rs) change with population. The [epoch budget](../rust/crates/core/src/urban/footprint/epochs.rs) cannot reconstruct a particular previous village.
