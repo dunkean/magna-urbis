@@ -305,8 +305,6 @@ const entries: readonly (readonly [string, string])[] = [
   ['La région avant les villes', 'The region before towns'],
   ['Sélectionnez un lieu pour le construire ou affiner ses paramètres. Activez l’inspection et zoomez pour choisir une maison.', 'Select a settlement to build it or refine its settings. Enable inspection and zoom in to choose a house.'],
   ['Le paysage est prêt. Passez aux peuplements pour implanter les lieux et tracer leurs routes.', 'The landscape is ready. Continue to Settlements to place sites and route their roads.'],
-  ['Paramètres Rust locaux enregistrés. Choisissez l’étape à reconstruire.', 'Local Rust settings saved. Choose the stage to rebuild.'],
-  ['Recette locale enregistrée. Reconstruisez ce lieu pour l’appliquer.', 'Local recipe saved. Rebuild this settlement to apply it.'],
   ['Maison modifiée et conservée dans le projet.', 'House edited and retained in the project.'],
   ['Dernière modification annulée.', 'Last edit undone.'],
   ['Attente annulée. La carte précédente est conservée ; le service local peut terminer son calcul en arrière-plan.', 'Waiting cancelled. The previous map is retained; the local service may finish its computation in the background.'],

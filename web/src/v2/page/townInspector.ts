@@ -12,7 +12,8 @@ import { CULTURE_LABELS } from '../../gen/options';
 import { nativeCityRecords } from '../nativeProducts';
 import { populationText, populationShortfallText } from '../../render/cityPopulation';
 import { validateSettings } from '../project';
-import type { V2TownStage } from '../contracts';
+import type { V2Settings, V2TownStage } from '../contracts';
+import { runSettingsTransaction } from '../subdivisionEdits';
 import { urbanParameterHelp } from '../urbanParameterHelp';
 import { townUrban, retainProtectedBuildingEdits, type BuildingEdit } from '../edits';
 import { mountUrbanControls, writeUrbanControl } from '../urbanControls';
@@ -33,6 +34,12 @@ import { mountTownHistoryFields, mountTownMetadataPanel } from './townGrowthPane
 import { mountTimelineButton } from './townTimeline';
 import { townBuildingCount, clearTownGrowth, GROWTH_ENGINE_ERROR, GROWTH_STREET_SEED_ERROR, setTownGrowth, townGrowthEditIssue } from '../townGrowth';
 
+registerMessages({
+  'Changes pending. Regenerate to apply them to this settlement.': { en: 'Changes pending. Regenerate to apply them to this settlement.', fr: 'Modifications en attente. Régénérer les applique à ce lieu.' },
+  'Local Rust settings kept as pending changes. Choose the stage to rebuild.': { en: 'Local Rust settings kept as pending changes. Choose the stage to rebuild.', fr: 'Paramètres Rust locaux gardés en attente. Choisissez l’étape à reconstruire.' },
+  'Local recipe kept as pending changes. Regenerate this settlement to apply it.': { en: 'Local recipe kept as pending changes. Regenerate this settlement to apply it.', fr: 'Recette locale gardée en attente. Régénérez ce lieu pour l’appliquer.' },
+});
+
 export function createTownInspector(state: PageState, actions: PageActions) {
   /** A regeneration of this town: its modifications go, except protected houses and all their edits. */
   function dropTownEdits(key: string): void {
@@ -51,6 +58,52 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     actions.touchRecipe();
     if (entrances && !(await actions.generate('roads'))) return;
     await actions.generate('town', key);
+  }
+  /** The town fields of the inspector edit a draft of the settings, never the project: a run of the town copies the
+   * draft's entries of that town into the project as one transaction (a refused or failed run restores the settings and
+   * the building edits). Discard, or leaving the town, keeps the project as it was. A project replaced meanwhile (a run,
+   * an undo, another file) starts a new draft. `dropEdits`: a field that redraws the plan drops the town's building edits
+   * when the run starts. */
+  let draft: { key: string; base: V2Settings; settings: V2Settings; dropEdits: boolean } | undefined;
+  function townDraft(key: string): NonNullable<typeof draft> {
+    if (draft?.key !== key || draft.base !== state.settings) draft = { key, base: state.settings, settings: structuredClone(state.settings), dropEdits: false };
+    return draft;
+  }
+  const townEntries = (settings: V2Settings, key: string): string => JSON.stringify([settings.local[key] ?? null, settings.urban?.local?.[key] ?? null]);
+  const livePending = (key: string): boolean => draft?.key === key && draft.base === state.settings && townEntries(draft.settings, key) !== townEntries(state.settings, key);
+  /** The project with the draft's entries of town `key` (a copy: neither shares them). */
+  function withDraft(key: string): V2Settings {
+    const next = structuredClone(state.settings),
+      edited = draft?.key === key && draft.base === state.settings ? draft.settings : undefined;
+    if (!edited) return next;
+    const local = edited.local[key],
+      urban = edited.urban?.local?.[key];
+    if (local) next.local[key] = structuredClone(local);
+    else delete next.local[key];
+    if (urban) ((next.urban ??= { backend: state.settings.runtime?.backend ?? 'rust' }).local ??= {})[key] = structuredClone(urban);
+    else if (next.urban?.local) delete next.urban.local[key];
+    return next;
+  }
+  /** Runs the town on `next` as one transaction; the town's building edits go first when a plan field changed. */
+  async function runTown(key: string, next: V2Settings, run: () => Promise<boolean>, dropEdits = draft?.key === key && draft.base === state.settings && draft.dropEdits): Promise<boolean> {
+    const mods = state.mods;
+    let ok = false;
+    try {
+      validateSettings(next);
+      if (dropEdits) dropTownEdits(key);
+      const host = {
+        get: () => state.settings,
+        set: (settings: V2Settings) => {
+          state.settings = settings;
+          actions.touchRecipe();
+        },
+      };
+      ok = await runSettingsTransaction(host, next, run);
+    } catch (e) {
+      actions.toast(String(e), true);
+    }
+    if (!ok && state.settings !== next) state.mods = mods;
+    return ok;
   }
   let opened = 0;
   /** The one inspector, in the Editor's selection section. Every entry (map click, Places list, names, entity sheet,
@@ -111,13 +164,16 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     if (!source) return;
     const s = { ...source, name: settlementDisplayName(state.world, key, state.settings) };
     if (!townUrban(state.world, key)) state.smallPlaces?.prioritize(key);
+    // A selection restored after a world update keeps its draft; any other open starts from the project.
+    if (!state.restoringSelection) draft = undefined;
     openInspector(key, 'settlement');
     // The town is outlined from every entry (map click, Places list, entity sheet, parents path).
     state.selectionOutline.set(townOutline(state.world, source), s.name);
+    const shown = townDraft(key).settings;
     const urban = townUrban(state.world, key),
-      local = state.settings.local[key] ?? {};
-    const current = { ...state.settings.options, sprawl: state.settings.options.sprawl ?? 1, population: s.population, culture: s.culture, ...local } as Record<string, unknown>;
-    if (state.settings.urban?.local?.[key]?.growth?.events?.some(e => e.kind === 'culture')) current.culture = s.culture;
+      local = shown.local[key] ?? {};
+    const current = { ...shown.options, sprawl: shown.options.sprawl ?? 1, population: s.population, culture: s.culture, ...local } as Record<string, unknown>;
+    if (shown.urban?.local?.[key]?.growth?.events?.some(e => e.kind === 'culture')) current.culture = s.culture;
     setHTML(
       $('#inspector'),
       `<button class="close" aria-label="Close inspector">×</button><span class="eyebrow">Local settings</span><h2>${nameHTML(s.name, s.main ? 'Main settlement' : s.key)}</h2><p class="hint">${actions.reachedPopulation(key, s.population) ? actions.populationMarkup(key, s.population) : `${numberHTML(s.population)} inhabitants`} · <span>${esc(placeTypeLabel(state.world, s.key, s.archetype))}</span></p>${populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()) ? `<p class="warning">${esc(populationShortfallText(actions.reachedPopulation(key, s.population), populationFormat()))}</p>` : ''}<div class="breadcrumbs">Territory › ${nameHTML(s.name, s.key)}</div><p class="inspect-note">The fields show the current values. Previous stages and other settlements are retained.</p><label class="label">Culture</label><select id="local-culture">${options(CULTURE_LABELS)}</select><label class="label">Population</label><input id="local-population" type="number" min="1" max="5000000" value="${current.population}"><label class="label">Sprawl</label><input id="local-sprawl" type="number" min="0.5" max="2" step="0.1" value="${current.sprawl ?? 1}"><label class="label">Fortifications</label><select id="local-walls">${options(
@@ -146,11 +202,12 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     }
     $('#inspector .close').onclick = () => actions.closeInspector();
     const population = $<HTMLInputElement>('#local-population');
+    const shownGrowth = shown.urban?.local?.[key]?.growth;
     const history = mountTownHistoryFields(population.previousElementSibling as HTMLLabelElement, population, {
       id: 'local-town',
       label: 'Population',
       origin: s.population,
-      growth: state.settings.urban?.local?.[key]?.growth,
+      growth: shownGrowth,
       available: (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') !== 'typescript',
     });
     const currentPopulation = document.createElement('div');
@@ -168,17 +225,18 @@ export function createTownInspector(state: PageState, actions: PageActions) {
           input.reportValidity();
           return;
         }
-        const next = { ...state.settings.local[key] } as Record<string, unknown>;
+        const edit = townDraft(key),
+          settings = edit.settings;
+        const next = { ...settings.local[key] } as Record<string, unknown>;
         if (input.value === '') delete next[name];
         else next[name] = name === 'population' || name === 'sprawl' ? Number(input.value) : input.value;
-        if (name === 'population') clearTownGrowth(state.settings, key);
-        resetUrbanChildren(state.settings, { kind: 'settlement', key }, name === 'culture' || name === 'population' ? 'layout.culture' : 'layout.tissue');
-        dropTownEdits(key);
-        state.settings.local[key] = next;
-        if (name === 'culture' && (state.settings.urban?.backend ?? state.settings.runtime?.backend) !== 'typescript') writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', input.value || undefined);
-        actions.touchRecipe();
-        state.urbanControls.sync();
+        if (name === 'population') clearTownGrowth(settings, key);
+        resetUrbanChildren(settings, { kind: 'settlement', key }, name === 'culture' || name === 'population' ? 'layout.culture' : 'layout.tissue');
+        edit.dropEdits = true;
+        settings.local[key] = next;
+        if (name === 'culture' && (settings.urban?.backend ?? settings.runtime?.backend) !== 'typescript') writeUrbanControl(settings, { kind: 'settlement', key }, 'layout.culture', input.value || undefined);
         state.inspectorForms.forEach(form => form.sync());
+        syncPending();
       };
     }
     groupCultureSelector($<HTMLSelectElement>('#local-culture'));
@@ -226,38 +284,40 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     };
     history.enabled.addEventListener('change', syncHistoryButton);
     syncHistoryButton();
+    // Regenerate applies the draft and the history fields together, in one run of the town.
     build.onclick = historyBuild.onclick = () => {
       if (state.busy) return;
-      const old = state.settings.urban?.local?.[key]?.growth;
-      if (history.enabled.checked) {
-        const growth = history.read();
-        if (!growth) return;
-        const changes = old !== growth;
-        const issue =
-          (state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript') === 'typescript'
-            ? GROWTH_ENGINE_ERROR
-            : urbanSeed(state.settings, key, 'composition') !== urbanSeed(state.settings, key, 'streets')
-              ? GROWTH_STREET_SEED_ERROR
-              : changes
-                ? townGrowthEditIssue(state.world, state.mods, key)
-                : undefined;
-        if (issue) {
-          actions.toast(translate(issue), true);
-          return;
+      const next = withDraft(key);
+      try {
+        if (history.enabled.checked) {
+          const growth = history.read();
+          if (!growth) return;
+          const changes = shownGrowth !== growth;
+          const issue =
+            (next.urban?.backend ?? next.runtime?.backend ?? 'typescript') === 'typescript'
+              ? GROWTH_ENGINE_ERROR
+              : urbanSeed(next, key, 'composition') !== urbanSeed(next, key, 'streets')
+                ? GROWTH_STREET_SEED_ERROR
+                : changes
+                  ? townGrowthEditIssue(state.world, state.mods, key)
+                  : undefined;
+          if (issue) {
+            actions.toast(translate(issue), true);
+            return;
+          }
+          if (changes) setTownGrowth(next, key, growth);
+        } else {
+          if (!population.reportValidity()) return;
+          if (shownGrowth) {
+            clearTownGrowth(next, key);
+            next.local[key] = { ...next.local[key], population: Number.isFinite(population.valueAsNumber) ? population.valueAsNumber : shownGrowth.target };
+          }
         }
-        if (changes) {
-          setTownGrowth(state.settings, key, growth);
-          actions.touchRecipe();
-        }
-      } else {
-        if (!population.reportValidity()) return;
-        if (old) {
-          clearTownGrowth(state.settings, key);
-          state.settings.local[key] = { ...state.settings.local[key], population: Number.isFinite(population.valueAsNumber) ? population.valueAsNumber : old.target };
-          actions.touchRecipe();
-        }
+      } catch (e) {
+        actions.toast(String(e), true);
+        return;
       }
-      void actions.generate('town', key);
+      void runTown(key, next, () => actions.generate('town', key));
     };
     const reroll = document.createElement('button');
     reroll.id = 'reroll-town';
@@ -280,6 +340,28 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     $('#build-town').classList.add('small');
     $('#build-town').textContent = '↻ ' + translate('Regenerate area');
     reroll.onclick = () => void rerollTown(key);
+    const pending = document.createElement('p'),
+      pendingText = document.createElement('span');
+    pending.className = 'hint warning';
+    pending.dataset.townPending = '';
+    setText(pendingText, 'Changes pending. Regenerate to apply them to this settlement.');
+    const discard = document.createElement('button');
+    discard.type = 'button';
+    discard.className = 'quiet small';
+    discard.dataset.discardPending = '';
+    setText(discard, 'Discard pending');
+    // The project was never written: the inspector opens again from it.
+    discard.onclick = () => {
+      draft = undefined;
+      showInspector(key);
+      actions.toast('Pending changes discarded.');
+    };
+    pending.append(pendingText, ' ', discard);
+    rebuildActions.after(pending);
+    function syncPending(): void {
+      pending.hidden = !livePending(key);
+    }
+    syncPending();
     const backend = state.settings.urban?.backend ?? state.settings.runtime?.backend ?? 'typescript';
     if (backend !== 'typescript') {
       insertHTML(
@@ -296,15 +378,16 @@ export function createTownInspector(state: PageState, actions: PageActions) {
             '',
           )}</div><p class="hint">These are actual stopping points in the Rust engine. The map shows only the layers already built.</p></div><details class="section"><summary>Rust settings for this settlement</summary><p class="hint">Current values for this settlement. Plan, parcelling and houses each have their own configuration.</p><textarea id="local-rust-json" spellcheck="false">${esc(JSON.stringify(state.settings.urban?.local?.[key] ?? {}, null, 2))}</textarea><button id="local-rust-apply" class="small">Apply to this settlement</button></details>`,
       );
-      document.querySelectorAll<HTMLButtonElement>('[data-town-stage]').forEach(button => (button.onclick = () => void actions.generate('town', key, button.dataset.townStage as V2TownStage)));
+      document.querySelectorAll<HTMLButtonElement>('[data-town-stage]').forEach(button => (button.onclick = () => void runTown(key, withDraft(key), () => actions.generate('town', key, button.dataset.townStage as V2TownStage))));
       $('#local-rust-apply').onclick = () => {
         try {
           const value = JSON.parse($<HTMLTextAreaElement>('#local-rust-json').value);
-          const candidate = { ...state.settings, urban: { ...state.settings.urban, backend, local: { ...state.settings.urban?.local, [key]: value } } };
-          validateSettings(candidate);
-          state.settings = candidate;
-          actions.touchRecipe();
-          actions.toast('Local Rust settings saved. Choose the stage to rebuild.');
+          const settings = townDraft(key).settings;
+          validateSettings({ ...settings, urban: { ...settings.urban, backend, local: { ...settings.urban?.local, [key]: value } } });
+          ((settings.urban ??= { backend }).local ??= {})[key] = value;
+          state.inspectorForms.forEach(form => form.sync());
+          syncPending();
+          actions.toast('Local Rust settings kept as pending changes. Choose the stage to rebuild.');
         } catch (e) {
           actions.toast(String(e), true);
         }
@@ -313,10 +396,10 @@ export function createTownInspector(state: PageState, actions: PageActions) {
       state.inspectorForms.push(
         mountUrbanControls(
           $('#local-urban-controls'),
-          () => state.settings,
+          () => townDraft(key).settings,
           () => {
-            actions.touchRecipe();
-            $<HTMLTextAreaElement>('#local-rust-json').value = JSON.stringify(state.settings.urban?.local?.[key] ?? {}, null, 2);
+            $<HTMLTextAreaElement>('#local-rust-json').value = JSON.stringify(townDraft(key).settings.urban?.local?.[key] ?? {}, null, 2);
+            syncPending();
           },
           { kind: 'settlement', key, defaults: actions.cityControlDefaults(key) },
           { hideReset: true },
@@ -328,12 +411,12 @@ export function createTownInspector(state: PageState, actions: PageActions) {
       state.inspectorForms.push(
         mountProgrammeCounts($('#local-programme-counts'), {
           key,
-          getSettings: () => state.settings,
-          culture: () => state.settings.local[key]?.culture ?? s.culture,
+          getSettings: () => townDraft(key).settings,
+          culture: () => townDraft(key).settings.local[key]?.culture ?? s.culture,
           rows: () => programmeCountRows((native?.partitions ?? []).map(partition => partition.programme)),
           changed: () => {
-            actions.touchRecipe();
-            $<HTMLTextAreaElement>('#local-rust-json').value = JSON.stringify(state.settings.urban?.local?.[key] ?? {}, null, 2);
+            $<HTMLTextAreaElement>('#local-rust-json').value = JSON.stringify(townDraft(key).settings.urban?.local?.[key] ?? {}, null, 2);
+            syncPending();
           },
         }),
       );
@@ -411,11 +494,11 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     $('#local-apply').onclick = () => {
       try {
         const patch = JSON.parse($<HTMLTextAreaElement>('#local-json').value);
-        const candidate = { ...state.settings, local: { ...state.settings.local, [key]: patch } };
-        validateSettings(candidate);
-        state.settings = candidate;
-        actions.touchRecipe();
-        actions.toast('Local recipe saved. Rebuild this settlement to apply it.');
+        const settings = townDraft(key).settings;
+        validateSettings({ ...settings, local: { ...settings.local, [key]: patch } });
+        settings.local[key] = patch;
+        syncPending();
+        actions.toast('Local recipe kept as pending changes. Regenerate this settlement to apply it.');
       } catch (e) {
         actions.toast(String(e), true);
       }
@@ -425,11 +508,11 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     rebuildActions.append($('#local-reset'));
     $('#local-reset').onclick = () => {
       if (state.busy) return;
-      delete state.settings.local[key];
-      if (state.settings.urban?.local) delete state.settings.urban.local[key];
-      if (state.settings.urban?.buildings) for (const id of Object.keys(state.settings.urban.buildings)) if (id.startsWith(`${key}/`)) delete state.settings.urban.buildings[id];
-      actions.touchRecipe();
-      void actions.generate('town', key);
+      const next = structuredClone(state.settings);
+      delete next.local[key];
+      if (next.urban?.local) delete next.urban.local[key];
+      if (next.urban?.buildings) for (const id of Object.keys(next.urban.buildings)) if (id.startsWith(`${key}/`)) delete next.urban.buildings[id];
+      void runTown(key, next, () => actions.generate('town', key), false);
     };
     appendRemoveCustomSettlement(state, actions, rebuildActions, key);
     const metadataHost = document.createElement('div');
