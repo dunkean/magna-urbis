@@ -10,6 +10,7 @@
  * (rust/crates/core/src/urban/harbours.json). */
 import harbours from '../../../rust/crates/core/src/urban/harbours.json';
 import { quayFill } from './roadStyle';
+import { streetFurnitureKind, streetFurniturePaint, streetFurniturePrism, streetFurnitureShown } from './streetFurnitureStyle';
 
 interface BoatClass {
   length: number;
@@ -43,6 +44,8 @@ export interface HarbourPaint {
 /** Plan paint of one harbour item. `ink` is the caller's ordinary outline colour (parchment ink, or the grey of the other
  * palettes). Platforms keep the look they had before the harbour furniture existed. */
 export function harbourPaint(kind: string, material: string, parchment: boolean, ink: string): HarbourPaint {
+  const street = streetFurniturePaint(kind, material, parchment);
+  if (street) return street;
   const solid = (fill: string, line = DARK, width = 0.8, lineAlpha = 1): HarbourPaint => ({ fill, fillAlpha: 1, line, lineAlpha, width });
   switch (kind) {
     // Sheltered water inside a breakwater: a calm tone, no outline.
@@ -93,7 +96,8 @@ export const harbourPlatform = (kind: string): boolean => PLATFORMS.has(kind);
 const DETAIL = new Set(['mast', 'yard', 'cabin', 'post', 'cargo', 'crane-jib']);
 /** Whether an item is drawn at a level of detail of the plan: furniture too small to read on a town view (masts, yards, cabins,
  * posts, cargo, jibs) on near and close views only, the quay wall from the mid view, everything else at every zoom. */
-export const harbourShown = (kind: string, lod: 'far' | 'mid' | 'near' | 'close'): boolean => (DETAIL.has(kind) ? lod === 'near' || lod === 'close' : kind === 'kerb' ? lod !== 'far' : true);
+export const harbourShown = (kind: string, lod: 'far' | 'mid' | 'near' | 'close'): boolean =>
+  streetFurnitureKind(kind) ? streetFurnitureShown(kind, lod) : DETAIL.has(kind) ? lod === 'near' || lod === 'close' : kind === 'kerb' ? lod !== 'far' : true;
 
 export interface HarbourPrism {
   bottom: number;
@@ -107,6 +111,8 @@ export interface HarbourPrism {
 /** Vertical extent of one harbour item in the 3D city (metres, absolute), or null when it has no volume. `deck` is the
  * item's `deck_z_m`: one metre above its water level, as the generator and the retained water levels set it. */
 export function harbourPrism(kind: string, material: string, deck: number): HarbourPrism | null {
+  // Street furniture stands on its ground: `deck` is the ground height there.
+  if (streetFurnitureKind(kind)) return streetFurniturePrism(kind, material, deck) ?? null;
   const water = deck - 1,
     timber = material === 'timber',
     boat = BOATS[material],

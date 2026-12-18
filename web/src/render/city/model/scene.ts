@@ -91,7 +91,8 @@ export function buildCityScene(layouts: readonly Layout[], partitions: readonly 
   layouts.forEach((layout, li) => {
     // Pilotis reserve space in the town plan, but the water between their posts has no town floor.
     const stilts = stiltCulture(layout.culture);
-    for (const q of layout.structure?.quays ?? []) {
+    // Street furniture is drawn with the harbour items (harbourStyle.ts asks streetFurnitureStyle.ts first).
+    for (const q of [...(layout.structure?.quays ?? []), ...(layout.structure?.furniture ?? [])]) {
       quays.push(q);
       grow(extent, q.shape.outer);
     }

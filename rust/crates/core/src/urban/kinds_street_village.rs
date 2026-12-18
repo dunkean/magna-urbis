@@ -1,4 +1,4 @@
-//! `villageStreets`: a street village read from its site.
+//! `villageStreets` (the default): a street village read from its site.
 //!
 //! A street village (village-rue, Strassendorf, Angerdorf, Waldhufendorf) is a
 //! ribbon of long plots along a road, but the ribbon is not a pattern: the site
@@ -30,7 +30,11 @@
 //! 5. **Strips.** Four fronts grow outward from each knot (both sides, both
 //!    directions), always the least advanced first, farm by farm, within the
 //!    knot's stretch. Near a knot the front is continuous; towards its ends gaps
-//!    open and farms widen. A share of the households (`scatter`) stands as loose
+//!    open and farms widen. The households are conserved: a knot out of road
+//!    hands its remainder to the others, and when the whole road is walked the
+//!    rest take the gaps left between the runs, nearest the knots first (the
+//!    village thins less on a short or cramped road; it stays farm plots).
+//!    A share of the households (`scatter`) stands as loose
 //!    compounds between and beyond the knots. Each farm is its own plot
 //!    (`plotJitter` > 0): its width, depth and back line vary per farm, so the
 //!    village is no row of equal strips; `plotJitter` 0 keeps one strip per run,
@@ -639,6 +643,8 @@ pub(super) fn plan(
     // so that the village still houses its households.
     let mut budget = budget * 1.12;
     let mut back: Option<(bool, f64, f64, Box<dyn Fn(f64) -> f64>)> = None;
+    // The two field lanes a back lane ends on, with the arc length of the joint: they run at least that far.
+    let mut anchors: Vec<(usize, f64)> = vec![];
     if rng.chance((style.back_lane + if overflow > 0.85 { 0.5 } else { 0.0 }).min(1.0)) {
         let mut pairs: Vec<(usize, usize)> = vec![];
         for (i, a) in lanes.iter().enumerate() {
@@ -684,6 +690,7 @@ pub(super) fn plan(
             cuts.extend(g::ribbon(&path, &[lane]));
             streets.push(street(path, lane, 3, "lane"));
             budget -= (b - a) * 0.8;
+            anchors = vec![(i, offset(a)), (j, offset(b))];
             back = Some((left, a, b, Box::new(offset)));
             break;
         }
@@ -773,7 +780,19 @@ pub(super) fn plan(
             .filter(|c| c.live && shares[c.knot] > 0.0)
             .min_by(|a, b| (a.x / a.drive).total_cmp(&(b.x / b.drive)))
         else {
-            break;
+            // The households are conserved: a knot out of road hands those it
+            // could not front to the knots that still have road ahead.
+            let open: Vec<usize> = (0..knots.len()).filter(|&k| fronts.iter().any(|c| c.live && c.knot == k)).collect();
+            if open.is_empty() {
+                break;
+            }
+            let left: f64 = shares.iter().map(|b| b.max(0.0)).sum();
+            shares.iter_mut().for_each(|b| *b = b.min(0.0));
+            let weight: f64 = open.iter().map(|&k| knots[k].1).sum();
+            for &k in &open {
+                shares[k] += left * knots[k].1 / weight;
+            }
+            continue;
         };
         let k = side_k(c.left);
         let (origin, dir) = (c.origin, c.dir);
@@ -851,6 +870,56 @@ pub(super) fn plan(
                 end + rng.range(6.0, 30.0) * (0.6 + (1.0 - f)) * style.spread.max(0.3)
             }
         };
+    }
+    // 5b. The road is walked to both ends and households remain (a short road,
+    //     banks, slopes, neighbours): they take the gaps the fronts left between
+    //     the runs, nearest the knots first, farm by farm as the fronts do. The
+    //     village thins less; it never turns into an even ribbon for that.
+    let mut unhoused: f64 = shares.iter().map(|b| b.max(0.0)).sum();
+    if unhoused > 0.0 {
+        let mut free: Vec<(bool, f64, f64)> = vec![];
+        for side in [true, false] {
+            let k = side_k(side);
+            let mut held: Vec<(f64, f64)> = forbidden[k].clone();
+            held.extend(runs.iter().filter(|r| r.left == side).map(|r| (r.a, r.b)));
+            held.extend(seams[k].iter().map(|&(q, e)| (q - e, q + e)));
+            held.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut s = 6.0;
+            for (a, b) in held.into_iter().chain([(total - 6.0, total)]) {
+                if a - s >= 14.0 {
+                    free.push((side, s, a));
+                }
+                s = s.max(b);
+            }
+        }
+        let mid = |gap: &(bool, f64, f64)| pressure((gap.1 + gap.2) * 0.5);
+        free.sort_by(|x, y| mid(y).total_cmp(&mid(x)));
+        for gap in free {
+            if unhoused <= 0.0 {
+                break;
+            }
+            let (side, a, b) = gap;
+            let f = mid(&gap);
+            let (mut end, mut used, mut cuts) = (a, 0.0, vec![]);
+            loop {
+                let w = farm(f, &mut rng);
+                // A sliver at the gap's end joins the last farm.
+                if end + w >= b - module * 0.6 {
+                    used += per_farm(b - end);
+                    end = b;
+                    break;
+                }
+                end += w;
+                used += per_farm(w);
+                if unhoused - used <= 0.0 {
+                    break;
+                }
+                cuts.push(end);
+            }
+            cuts.retain(|&q| q > a + 4.0 && q < end - 4.0);
+            runs.push(Run { left: side, a, b: end, pressure: f, cuts });
+            unhoused -= used.max(1.0);
+        }
     }
 
     // 6. Blocks: each farm (or each run, without `plotJitter`) a band, its
@@ -982,9 +1051,14 @@ pub(super) fn plan(
     let blocks = built;
     // A lane that no plot touches leads nowhere: drop it. A row lane serves
     // doors only, so it ends at the far side of its last plot, never beyond.
-    for (_, _, path, role) in lanes {
+    for (i, (_, _, path, role)) in lanes.into_iter().enumerate() {
         let near = lane * 0.5 + 3.0;
-        let path = if rows.iter().any(|(row, _)| *row == path) {
+        // A back lane's end lanes reach its joint at least, so it never hangs loose from the street, and end at
+        // their last plot beyond it.
+        let path = if let Some(&(_, joint)) = anchors.iter().find(|a| a.0 == i) {
+            let reach = served_reach(&path, near, &blocks).unwrap_or(0.0).max(joint);
+            if reach < arc(&path).last().copied().unwrap_or(0.0) - 0.25 { cut_at(&path, reach) } else { path }
+        } else if rows.iter().any(|(row, _)| *row == path) {
             let Some(cut) = to_last_plot(&path, near, &blocks) else { continue };
             cut
         } else {

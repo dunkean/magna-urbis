@@ -733,6 +733,8 @@ pub(super) use curtains::{closing, dry_runs, water_gates, harbour_fronts, gates,
 use curtains::{closed, fortify};
 #[cfg(test)]
 use curtains::{closed_shape, join_side_by_side};
+mod planned_edge;
+pub(super) use planned_edge::{planned_edge_morph, planned_edge_pressure, planned_edge_shares};
 mod built_circuits;
 #[cfg(test)]
 use built_circuits::{VOID_SHARE, VOID_MIN, fit_enclosures, may_hold_void};

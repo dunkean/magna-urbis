@@ -244,6 +244,11 @@ pub(in super::super) fn gate_morph(layout:&Layout,bi:usize,morph:&mut Morph) {
     let b=&layout.blocks[bi];let p=g::interior_point(&b.shape);
     if !centers(layout).iter().any(|&q|dist(p,q)<80.0+180.0*strength)
         || layout.enclosures.iter().any(|e|e.purpose.is_empty() && g::contains(&Shape {outer:e.path.clone(),holes:vec![]},p)) {return;}
+    inherited_lots(morph);
+}
+
+/// Lots follow the lanes and the old limits, not a plan's module; court and whole-block plots stay.
+pub(super) fn inherited_lots(morph:&mut Morph) {
     morph.value["streetOp"]=serde_json::json!("organic");
     if !matches!(morph.text("plotOp"),"garden"|"wholeBlock"|"compound"|"courtyard"|"siheyuan"|"machiya") {
         morph.value["plotOp"]=serde_json::json!("inherited");

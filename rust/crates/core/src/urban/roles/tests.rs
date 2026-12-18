@@ -663,6 +663,12 @@ parcels {} demands {:?}; quarters {quarters_ms} ms, parcels+alloc {parcels_ms} m
         };
         let cost = |x: f64| site_cost("nucleus", &frame.central(SiteFacts::default(), Point { x, y: 0.0 }));
         assert!(cost(100.0) == 0.0 && cost(160.0) < 1.5 && cost(460.0) > 7.0);
+        // The seat of power is a role of the centre that stands by the main
+        // place, not on it: a block off the heart costs it nothing, the better
+        // ground there wins, two blocks farther cost as much as any central role.
+        assert!(central_site("seat", 1));
+        let seat_cost = |x: f64, high: f64| site_cost("seat", &frame.central(SiteFacts { high, ..SiteFacts::default() }, Point { x, y: 0.0 }));
+        assert!(seat_cost(100.0, 0.5) == seat_cost(180.0, 0.5) && seat_cost(180.0, 1.0) < seat_cost(100.0, 0.5) && seat_cost(460.0, 1.0) > 5.0);
         let village = Frame { radius: 90.0, ..frame };
         assert_eq!(village.central(SiteFacts::default(), Point { x: 145.0, y: 0.0 }).core, 0.5, "a village keeps its own radius");
         // A town that grew round its seat: the manor of the village, then the
@@ -670,7 +676,7 @@ parcels {} demands {:?}; quarters {quarters_ms} ms, parcels+alloc {parcels_ms} m
         let seat = |population: u32| {
             let mut needs = services("european-organic", population);
             super::service_needs::centre_seat(&mut needs);
-            needs.into_iter().filter(|n| n.entry.site == "nucleus").map(|n| n.entry.role).collect::<Vec<_>>()
+            needs.into_iter().filter(|n| n.entry.site == "seat").map(|n| n.entry.role).collect::<Vec<_>>()
         };
         assert!(seat(400).contains(&"elite.manor".to_string()));
         let town = seat(2500);

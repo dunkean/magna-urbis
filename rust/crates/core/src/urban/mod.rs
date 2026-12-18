@@ -43,6 +43,7 @@ mod growth;
 mod transition;
 pub use growth::grown_at;
 mod harbour_furniture;
+mod street_furniture;
 mod massing;
 pub use geography::{Geography, VectorGeography};
 mod influences;
@@ -126,6 +127,23 @@ pub fn generate_quarters(
     surface: Surface<'_>,
     roads: &[Street],
 ) -> Result<Vec<Layout>, String> {
+    let mut layouts = plan_quarters(seed, sites, config, surface, roads)?;
+    // Last, on every path (plan, growth, quarter redraw, gate edit): the street furniture of the finished plan.
+    // It only adds to `structure.furniture` and is laid again whole, so a kept plan is furnished as a new one.
+    for layout in &mut layouts {
+        let site = sites.iter().find(|s| s.key == layout.key);
+        street_furniture::furnish(seed, layout, site, surface, roads);
+    }
+    Ok(layouts)
+}
+
+fn plan_quarters(
+    seed: &str,
+    sites: &[Site],
+    config: &LayoutConfig,
+    surface: Surface<'_>,
+    roads: &[Street],
+) -> Result<Vec<Layout>, String> {
     // A historical plan depends on its complete realised source. Only
     // cache the final transition, never its intermediate drawing.
     if config.growth_circuit.is_some() && config.growth_base.is_none() {
@@ -155,7 +173,7 @@ pub fn generate_quarters(
             return Err("The selected quarters do not belong to the retained settlement.".into());
         }
         let config = LayoutConfig { retained_quarter_plan: None, ..config.clone() };
-        let mut variant = generate_quarters(seed, sites, &config, surface, roads)?;
+        let mut variant = plan_quarters(seed, sites, &config, surface, roads)?;
         return Ok(vec![edits::redraw_retained(retained, variant.remove(0), &config, site.population, surface)?]);
     }
     pipeline::validate(config, surface, roads, sites)?;

@@ -153,6 +153,9 @@ export interface UrbanStructure {
   waterways?: Waterway[];
   gateVillageCenters?: Point[];
   quays?: Quay[];
+  /** Street furniture of squares, commons and town entries (Rust `urban::street_furniture`): wells, fountains, troughs, monuments,
+   * stalls and their goods; `deck_z_m` is the item's ground height. Looks: web/src/render/streetFurnitureStyle.ts. */
+  furniture?: Quay[];
   portDistricts?: { district: number; role: 'port'; quarters: number[]; shapes: Shape[] }[];
   version: 1;
   mechanism: string;
@@ -500,6 +503,7 @@ function nativePlanConfig(config: LayoutConfig) {
   if (input.shantyScale === 1 || input.shantyScale === undefined) delete input.shantyScale;
   if (!input.organicBranchVariation) delete input.organicBranchVariation;
   if (!input.ribbonWidthVariation) delete input.ribbonWidthVariation;
+  if (!input.plannedEdge) delete input.plannedEdge;
   if (input.portDetachment === 1) delete input.portDetachment;
   if (input.portShelter === 0 && !input.shelteredHarbour) delete input.portShelter;
   if (input.portType === 'auto' || !input.portType) delete input.portType;

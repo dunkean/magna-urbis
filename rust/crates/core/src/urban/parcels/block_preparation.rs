@@ -108,6 +108,8 @@ pub(super) struct Preparation<'a> {
     pub(super) plan: Option<&'a CapacityPlan>,
     fallback_morph: &'a Morph,
     road_pressures: Vec<f64>,
+    /// Edge share of each block of a planned town (`composition::planned_edge_shares`); empty when off.
+    planned_edge: Vec<f64>,
     quarter_infill: Vec<f64>,
     phase_morphs: Vec<Morph>,
     borrowed_morphs: Vec<Morph>,
@@ -335,15 +337,21 @@ impl<'a> Preparation<'a> {
             }
         }
         let zone_blends = crate::urban::zone_blend::blocks(layout);
+        // `plannedEdge`: the outermost blocks of a gridded phase, outside the circuits, lose pressure.
+        let planned_edge = crate::urban::composition::planned_edge_shares(layout, |bi| {
+            let block = &layout.blocks[bi];
+            layout.quarters.get(block.quarter).map(|q| block.phase.unwrap_or(q.phase)).and_then(|pi| phase_morphs.get(pi)).is_some_and(|m| m.text("streetOp") == "grid")
+        });
+        let road_pressures: Vec<f64> = road_pressures.iter().enumerate().map(|(bi, &p)| planned_edge.get(bi).map_or(p, |&share| crate::urban::composition::planned_edge_pressure(p, share))).collect();
         Ok(Self {
-            layout, cfg, culture, plan, fallback_morph: morph, road_pressures, quarter_infill,
+            layout, cfg, culture, plan, fallback_morph: morph, road_pressures, planned_edge, quarter_infill,
             phase_morphs, borrowed_morphs, edited_morphs, block_morphs, zone_blends,
         })
     }
 
     pub(super) fn block(&self, bi: usize, block: &'a Block) -> PreparedBlock<'a> {
         let Self {
-            layout, cfg, culture, plan, fallback_morph, road_pressures, quarter_infill, phase_morphs,
+            layout, cfg, culture, plan, fallback_morph, road_pressures, planned_edge, quarter_infill, phase_morphs,
             borrowed_morphs, edited_morphs, block_morphs, zone_blends,
         } = self;
         let (layout, cfg, culture, plan) = (*layout, *cfg, *culture, *plan);
@@ -491,6 +499,9 @@ impl<'a> Preparation<'a> {
         let admission = route.map(|c| c.admissibility);
         if operator == "culture" && cfg.preset == "culture" && cfg.params.get("plotOp").is_none() {
             crate::urban::composition::gate_morph(layout, bi, &mut local_morph);
+            if let Some(&share) = planned_edge.get(bi) {
+                crate::urban::composition::planned_edge_morph(share, &mut local_morph);
+            }
         }
         let mut occupation = quarter_edit
             .as_ref()

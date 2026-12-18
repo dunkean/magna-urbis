@@ -422,6 +422,8 @@ export interface LayoutConfig extends Omit<ParcelConfig, 'operator' | 'zoneOpera
   villageStreets: boolean;
   organicBranchVariation: number;
   ribbonWidthVariation: number;
+  /** Ragged edge of a planned town, 0..1: outside the circuits the outermost gridded blocks are looser and thinner; 0 keeps the plan to its edge. */
+  plannedEdge: number;
   campRingWobble?: number | null;
   /** Large camps: one ring (default, omitted from the native payload), concentric rows or several daughter camps. */
   campGrowth: 'ring' | 'concentric' | 'clusters';
@@ -549,9 +551,10 @@ export const defaultLayoutConfig = (): LayoutConfig => ({
   villageBridgeBudget: false,
   linksJoinRoads: false,
   roadNetworkPrune: false,
-  villageStreets: false,
+  villageStreets: true,
   organicBranchVariation: 0,
   ribbonWidthVariation: 0,
+  plannedEdge: 0.5,
   campGrowth: 'ring',
   zoneDensity: 'phases',
   regularGridOutline: false,

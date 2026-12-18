@@ -79,7 +79,7 @@ export const urbanFieldNames: Record<string, readonly [string, string]> = {
   roadRemnants: ['Testing · remove road remnants', 'À tester · retirer les restes de routes'],
   roadEndJoins: ['Testing · join street ends', 'À tester · raccorder les bouts de rue'],
   roadNetworkPrune: ['Testing · prune useless roads', 'À tester · élaguer les routes inutiles'],
-  villageStreets: ['Testing · village streets', 'À tester · rues de village'],
+  villageStreets: ['Varied roadside villages', 'Villages-rues variés'],
   smallPlaceCapacity: ['Testing · small-place capacity tolerance', 'À tester · tolérance de capacité des petits lieux'],
   campGrowth: ['Large camps', 'Grands camps'],
   zoneDensity: ['Zone density', 'Densité des zones'],
@@ -410,6 +410,7 @@ const boundedOne = new Set([
   'wealth',
   'variation',
   'courtyard_ratio',
+  'plannedEdge',
 ]);
 const integers = new Set(['count', 'rings', 'phases', 'nuclei', 'epochs', 'floors', 'bodies', 'salt']);
 const readoutUnits: Record<string, string> = {
@@ -432,6 +433,7 @@ export function urbanField(path: string, value: unknown, section: UrbanControlSe
     if (!['orientation', 'mixAngle', 'fieldTwist', 'site_slope_deg'].includes(key)) field.min = 0;
     if (boundedOne.has(key)) field.max = 1;
     if (key === 'singularDensity') field.max = 3;
+    if (key === 'plannedEdge') field.step = 0.05;
   }
   if (key === 'density') {
     // A 0.05 step keeps the neutral 1 and round multipliers exact; 32 free levels over 0.1–10 snapped 0.8 to 0.7387.
@@ -513,7 +515,7 @@ function layoutSection(key: string): UrbanControlSection {
     )
   )
     return 'streets';
-  if (/^(regularGridOutline|ribbonWidthVariation)$/.test(key)) return 'footprint';
+  if (/^(regularGridOutline|ribbonWidthVariation|plannedEdge)$/.test(key)) return 'footprint';
   return 'layout';
 }
 const templates = new Map<string, Record<string, unknown>>();
@@ -661,7 +663,7 @@ export const urbanSectionOrder = Object.keys(urbanSectionNames) as UrbanControlS
 
 const fieldOrder: Partial<Record<UrbanControlSection, readonly string[]>> = {
   layout: ['settlementForm', 'culture', 'density', 'preset', 'recipe', 'scope', 'zone', 'siteAdaptation', 'radiusScale', 'radius', 'monument', 'placement', 'count'],
-  footprint: ['family', 'mechanism', 'budget', 'grossDensity', 'aspect', 'orientation', 'irregularity', 'nuclei', 'separation', 'anisotropy', 'cohesion', 'epochs', 'satellites', 'branchDepth', 'gapSize', 'regularGridOutline', 'ribbonWidthVariation'],
+  footprint: ['family', 'mechanism', 'budget', 'grossDensity', 'aspect', 'orientation', 'irregularity', 'nuclei', 'separation', 'anisotropy', 'cohesion', 'epochs', 'satellites', 'branchDepth', 'gapSize', 'regularGridOutline', 'ribbonWidthVariation', 'plannedEdge'],
   streets: [
     'tissue', 'exitTreatment', 'peripheralRoad', 'townMainRoad', 'axisAlignment', 'accessMode', 'allowStairs', 'maxStreetGrade', 'maxLaneGrade', 'maxStairGrade', 'roadWidthBySize',
     'streetOp', 'gridSpacing', 'laneSpacing', 'blockSize', 'closeOp', 'params.accessDepth', 'accessDepth', 'accessBudget', 'plotDepth', 'wardArea', 'minBlock', 'minWidth',

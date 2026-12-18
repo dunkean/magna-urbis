@@ -383,6 +383,10 @@ pub struct UrbanStructure {
     pub wall_source: Option<std::sync::Arc<super::fortification::WallSource>>,
     /// Built waterfront platforms, retained independently from street centrelines.
     pub quays: Vec<macroplan::harbour::Quay>,
+    /// Street furniture of the squares, greens and town entries (`street_furniture`): wells, fountains, market
+    /// stalls, monuments… Each item is a polygon with a kind and a material; `deck_z_m` is its ground height.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub furniture: Vec<macroplan::harbour::Quay>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub waterways: Vec<lagoon::Waterway>,
     pub version: u32,

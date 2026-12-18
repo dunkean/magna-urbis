@@ -1,6 +1,7 @@
 //! Street network construction and cleanup between the town layout stages.
 
 mod analysis;
+mod bank_ends;
 mod banks;
 mod bridge_access;
 mod bridge_construction;
@@ -28,6 +29,7 @@ mod site_options;
 mod tests;
 
 pub(super) use analysis::dead_ends;
+pub(super) use bank_ends::close_bank_ends;
 pub(super) use banks::{join_bank_networks, tie_banks_to_road};
 pub(super) use bridge_access::finish_bridge_access;
 pub(super) use bridge_construction::{bridge_water, bridge_water_on_ground};

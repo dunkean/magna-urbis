@@ -288,7 +288,7 @@ pub(super) fn massing(
         || is("defence.fort")
         || is("defence.kasbah")
     {
-        castle(&mut x, role, style)?;
+        castle(&mut x, role, style, o.seed)?;
     } else if is("defence.tower") || is("worship.wayside") {
         let s = (0.45 * short).clamp(4.0, 12.0);
         x.bar(m, s, ta + (d - s) * 0.5, ta + (d + s) * 0.5, "tower");
@@ -667,11 +667,33 @@ mod wall_options_tests {
     }
 }
 
-fn castle(x: &mut Site, role: &str, style: &str) -> Option<()> {
+/// A castle grows with its lot (`short`, its short side): a lone keep in its
+/// yard, then a keep in its chemise, then a towered bailey. The keep's site,
+/// gate towers and wall towers are drawn from the parcel seed alone.
+fn castle(x: &mut Site, role: &str, style: &str, seed: &str) -> Option<()> {
+    let mut rng = Rng::new(seed).fork("castle");
     let (w, d, m) = (x.width(), x.depth(), x.mid());
     let (a, b, c, e) = (x.s0 + 0.5, x.s1 - 0.5, x.ta + 0.5, x.t1 - 0.5);
     let short = w.min(d);
     let keep = (0.35 * short).clamp(7.0, if role.contains("keep") { 18.0 } else { 24.0 });
+    if short >= 14.0 && (short < 20.0 || role == "defence.keep" && short < 30.0) {
+        // A keep in its chemise: a low wall round the yard, the keep inside.
+        let r = 1.2_f64.min((b - a) * 0.3).min((e - c) * 0.3);
+        let (s0, s1, t0, t1) = (a + r + 1.5, b - r - 1.5, c + r + 1.5, e - r - 1.5);
+        let k = keep.min(s1 - s0).min(t1 - t0);
+        if k >= 5.0 {
+            x.court([a, b, c, e], 1.2, 3.0, "wall");
+            let site = rng.weighted_index(&[4, 4, 1, 1]).unwrap_or(0);
+            let (t, s) = match site {
+                0 => ((t0 + t1 - k) * 0.5, m - k * 0.5),
+                1 => (t1 - k, m - k * 0.5),
+                2 => (t1 - k, s0),
+                _ => (t1 - k, s1 - k),
+            };
+            x.rect(s, s + k, t, t + k, "keep");
+            return Some(());
+        }
+    }
     if short < 20.0 || role == "defence.keep" && short < 30.0 {
         // A lone keep (donjon, tower house) in its yard.
         x.bar(
@@ -686,32 +708,100 @@ fn castle(x: &mut Site, role: &str, style: &str) -> Option<()> {
     let tw = (0.1 * short).clamp(4.0, 9.0);
     let wall = (0.35 * tw).clamp(1.5, 3.0);
     let round = matches!(style, "western" | "orthodox");
-    for (s, t) in [(a, c), (b - tw, c), (a, e - tw), (b - tw, e - tw)] {
+    let tower = |x: &mut Site, s: f64, t: f64, side: f64| {
         if round {
-            x.disk(s + tw * 0.5, t + tw * 0.5, tw * 0.5, "tower");
+            x.disk(s + side * 0.5, t + side * 0.5, side * 0.5, "tower");
         } else {
-            x.rect(s, s + tw, t, t + tw, "tower");
+            x.rect(s, s + side, t, t + side, "tower");
         }
+    };
+    for (s, t) in [(a, c), (b - tw, c), (a, e - tw), (b - tw, e - tw)] {
+        tower(x, s, t, tw);
     }
-    // Curtain walls between the towers, a gate in the front wall.
+    // Curtain walls between the towers, a gate in the front wall, flanked by
+    // two towers on wide fronts; a tower halfway along each long side wall.
     let gate = 4.0;
     let inset = (tw - wall) * 0.5;
-    x.rect(a + tw, m - gate * 0.5, c + inset, c + inset + wall, "wall");
-    x.rect(m + gate * 0.5, b - tw, c + inset, c + inset + wall, "wall");
+    let gt = if w >= 36.0 && rng.chance(0.6) { (0.7 * tw).clamp(3.0, 6.0) } else { 0.0 };
+    if gt > 0.0 {
+        tower(x, m - gate * 0.5 - gt, c + (tw - gt) * 0.5, gt);
+        tower(x, m + gate * 0.5, c + (tw - gt) * 0.5, gt);
+    }
+    x.rect(a + tw, m - gate * 0.5 - gt, c + inset, c + inset + wall, "wall");
+    x.rect(m + gate * 0.5 + gt, b - tw, c + inset, c + inset + wall, "wall");
     x.rect(a + tw, b - tw, e - inset - wall, e - inset, "wall");
-    x.rect(a + inset, a + inset + wall, c + tw, e - tw, "wall");
-    x.rect(b - inset - wall, b - inset, c + tw, e - tw, "wall");
-    // Keep towards the back, a hall (palas) along one side.
+    let spans = if d >= 70.0 {
+        let tm = (c + e - tw) * 0.5;
+        tower(x, a, tm, tw);
+        tower(x, b - tw, tm, tw);
+        vec![(c + tw, tm), (tm + tw, e - tw)]
+    } else {
+        vec![(c + tw, e - tw)]
+    };
+    for (t0, t1) in spans {
+        x.rect(a + inset, a + inset + wall, t0, t1, "wall");
+        x.rect(b - inset - wall, b - inset, t0, t1, "wall");
+    }
+    // Keep towards the back (centre, or a back corner inside the curtain), a
+    // hall (palas) along the opposite side.
+    let hall = (0.2 * w).clamp(5.0, 10.0);
+    let mut site = rng.weighted_index(&[3, 1, 1]).unwrap_or(0);
+    if w - 2.0 * tw < keep + hall + 2.0 {
+        site = 0;
+    }
     let kt = e - tw - 2.0 - keep;
-    x.bar(m, keep, kt, kt + keep, "keep");
+    let ks = match site {
+        0 => m - keep * 0.5,
+        1 => a + tw,
+        _ => b - tw - keep,
+    };
+    x.rect(ks, ks + keep, kt, kt + keep, "keep");
     if role != "defence.kasbah" && kt - (c + tw + 4.0) > 8.0 {
-        x.rect(
-            a + tw,
-            a + tw + (0.2 * w).clamp(5.0, 10.0),
-            c + tw + 4.0,
-            kt - 2.0,
-            "hall",
-        );
+        let hs = if site == 1 { b - tw - hall } else { a + tw };
+        x.rect(hs, hs + hall, c + tw + 4.0, kt - 2.0, "hall");
     }
     Some(())
+}
+
+#[cfg(test)]
+mod castle_tests {
+    use crate::urban::Morph;
+    use super::*;
+    use super::super::super::geometry::{area, intersection, simple};
+
+    fn parts(role: &str, (w, d): (f64, f64), seed: &str) -> Vec<Part> {
+        let b = vec![Point { x: 0.0, y: 0.0 }, Point { x: w, y: 0.0 }, Point { x: w, y: d }, Point { x: 0.0, y: d }];
+        let f = Frame { u: Point { x: 1.0, y: 0.0 }, n: Point { x: 0.0, y: 1.0 }, t0: 0.0 };
+        let morph: Morph = super::super::super::resolve("medina", "culture", "auto", "core", 1.0, &serde_json::json!({}), "parcels").unwrap();
+        let o = Occupancy { morph: &morph, zone: "core", function: "collective", role, landmark: true,
+            party_walls: false, wealth: 0.9, seed, pack: "EUR-WEST", court_lot: false, court_kept: None };
+        massing(&o, &b, f, (0.0, w, 0.0, d), &mut Rng::new(seed)).unwrap()
+    }
+
+    fn assert_clean(out: &[Part]) {
+        for (i, (a, _, _)) in out.iter().enumerate() {
+            let sa = Shape { outer: a.clone(), holes: vec![] };
+            assert!(simple(&sa));
+            for (b, _, _) in &out[i + 1..] {
+                let overlap: f64 = intersection(&sa, &Shape { outer: b.clone(), holes: vec![] }).iter().map(area).sum();
+                assert!(overlap < 0.01, "overlapping castle parts");
+            }
+        }
+    }
+
+    #[test]
+    fn castle_grows_from_a_keep_in_its_chemise_to_a_towered_bailey() {
+        let small = parts("defence.keep", (16.0, 18.0), "castle-small");
+        assert!(small.iter().any(|p| p.2 == "keep") && small.iter().any(|p| p.2 == "wall"));
+        assert!(!small.iter().any(|p| p.2 == "tower"));
+        let large = parts("defence.castle", (50.0, 80.0), "castle-large");
+        assert!(large.iter().filter(|p| p.2 == "tower").count() >= 4);
+        assert!(large.iter().any(|p| p.2 == "wall"));
+        assert_eq!(large.iter().filter(|p| p.2 == "keep").count(), 1);
+        for out in [&small, &large] {
+            assert_clean(out);
+        }
+        assert_eq!(small, parts("defence.keep", (16.0, 18.0), "castle-small"));
+        assert_eq!(large, parts("defence.castle", (50.0, 80.0), "castle-large"));
+    }
 }

@@ -11,6 +11,11 @@
 - Redraw from the selection sheet rerolls the area directly. A town opened from any entry is outlined on the map.
 - Towns and villages gather round one centre. The market place, town hall, main church and first tavern now stand within a block or two of each other, in large towns too.
 - Some towns grow round their castle: the village manor, then the keep, stands by the main place. Choose this with Castle seat under Fortifications.
+- Castles vary: a small keep stands inside its own wall, large castles get gate towers, wall towers and a keep set at the back or in a corner. A castle on its knoll always keeps its bailey; choose Town centre under Castle seat to move it.
+- Bastides and other planned towns end less sharply: outside the walls their outermost blocks are looser and thinner. Set it with Planned town edge.
+- A main street no longer stops dead at a river bank without a bridge: it ends at its last junction, or carries on as a lane when houses line it.
+- Roadside villages are varied by default: farms of different widths and depths, clusters of houses with gaps between them, a green, field tracks and sometimes a back lane with a second row. Turn off Varied roadside villages for the plain ribbon.
+- Squares and greens are furnished: a well or a fountain, a market cross or column, market stalls with their goods, and wayside crosses or shrines at town entries, by culture, in 2D close views and in 3D.
 
 ## Alpha 0.3.22
 

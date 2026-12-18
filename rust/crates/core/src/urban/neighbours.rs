@@ -675,7 +675,8 @@ pub(super) fn reserve_cores(seed: &str, site: &Site, cfg: &super::LayoutConfig, 
             radius: if r.radius > 0.0 { r.radius } else { crate::settlements::extent_radius(r.population) },
             neighbours: vec![],
         };
-        let layout = super::generate_quarters(seed, std::slice::from_ref(&place), &alone, surface, roads).ok()?.into_iter().next()?;
+        // Only the claimed land is read: the plan alone, without its street furniture.
+        let layout = super::plan_quarters(seed, std::slice::from_ref(&place), &alone, surface, roads).ok()?.into_iter().next()?;
         let held: Vec<Shape> = layout.claim.land.iter().filter(|s| s.outer.len() >= 3).flat_map(grow).collect();
         let area: f64 = layout.claim.land.iter().map(g::area).sum();
         if !(area > 0.0) {

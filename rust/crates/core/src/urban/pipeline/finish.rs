@@ -82,6 +82,14 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     laps.lap("platforms");
     lagoon::apply(layout, config, physical);
     laps.lap("lagoon.apply");
+    // A main road reaches water only over a deck: after the bridge choice and the water works.
+    if config.polish_road_ends {
+        let reserved = network::reserved_streets(layout);
+        if network::close_bank_ends(layout, town.roads, physical) > 0 {
+            network::remap_reservations(layout, &reserved);
+        }
+    }
+    laps.lap("close_bank_ends");
     // Reserve against the final network, after trim and water works.
     // Recompute block indices/environments after the source-site cuts.
     let reserved_sources = springs::reserve(layout, site, physical, config);

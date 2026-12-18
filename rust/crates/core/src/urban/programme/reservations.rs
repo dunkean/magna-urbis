@@ -66,6 +66,10 @@ fn facility_square(shape: &Shape, area: f64) -> bool {
 /// Smallest citadel block (m²) that seats the town's castle (a lone keep in its yard).
 const SEAT_MIN: f64 = 800.0;
 
+/// Cost of each growth epoch between the founding quarters and the block of a
+/// seat of power sited at the centre (`site: seat`): as much as 90 m off the heart.
+const SEAT_EPOCH: f64 = 2.0;
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn reserve_blocks(
     layout: &mut Layout,
@@ -476,9 +480,18 @@ pub(super) fn reserve_blocks(
                     .district
                     .and_then(|i| district_roles.get(i))
                     .is_some_and(|r| !d.district.is_empty() && r.starts_with(&d.district));
+                // The seat a town grew round stands on its oldest ground: a
+                // block of a later growth epoch (`growth::grown_at`) would
+                // make the castle appear after the town it founded.
+                let later = if d.site == "seat" {
+                    SEAT_EPOCH * b.phase.or_else(|| layout.quarters.get(b.quarter).map(|q| q.phase)).unwrap_or(0) as f64
+                } else {
+                    0.0
+                };
                 (if existing_open { -3.0 } else { 0.0 })
                     + (a / target).ln().abs() * 0.7
                     + roles::site_cost(&d.site, &facts)
+                    + later
                     - if district { 1.0 } else { 0.0 }
             } else {
                 (if existing_open { -1_000_000.0 } else { 0.0 })

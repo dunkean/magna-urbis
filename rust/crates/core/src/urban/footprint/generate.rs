@@ -515,6 +515,7 @@ pub(in crate::urban) fn generate_on(
         backbone: None,
         wall_source: None,
         quays: vec![],
+        furniture: vec![],
         waterways: vec![],
         port_districts: vec![],
         version: 1,

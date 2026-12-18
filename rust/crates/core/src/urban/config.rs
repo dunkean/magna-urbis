@@ -262,21 +262,28 @@ pub struct LayoutConfig {
     /// bank (dead ends to the river that serve no door go); bank networks the
     /// regional road joins on land are one bank, and a quota crossing must join
     /// two built banks; before the blocks are cut, small junction triangles and
-    /// doubled runs lose their least important side.
+    /// doubled runs lose their least important side; in a village (under 1 000
+    /// inhabitants) an exit (`outbound`, `peripheral`) that serves no lot and
+    /// ends in nothing is trimmed back to its junction (`trim`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub road_network_prune: bool,
-    /// V7 (round 1114): village streets. A street village draws its cross-lanes
-    /// at an irregular rhythm, staggered, angled and gently curved, its green
-    /// off the middle, and sometimes a back lane drifting away from the main
-    /// street with a small quarter of its own (`kinds::linear`); in a village
-    /// (under 1 000 inhabitants) an exit (`outbound`, `peripheral`) that serves
-    /// no lot and ends in nothing is trimmed back to its junction (`trim`).
+    /// Varied roadside villages (on by default in the app). A street village is
+    /// read from its site (`kinds_street_village`): farm plots of their own
+    /// width and depth, knots of houses with sparser road between them, a
+    /// green, field tracks, row lanes and sometimes a back lane with a second
+    /// row. Off: the plain ribbon of even strips. Only the street village kind
+    /// reads it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub village_streets: bool,
     #[serde(skip_serializing_if = "is_zero")]
     pub organic_branch_variation: f64,
     #[serde(skip_serializing_if = "is_zero")]
     pub ribbon_width_variation: f64,
+    /// Ragged edge of a planned town, 0..1: outside the circuits the outermost
+    /// gridded blocks are less pressed and cut as inherited lots; 0 keeps the
+    /// plan to its edge.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub planned_edge: f64,
     /// How a large camp grows past one figure (ring and court camps, the
     /// legacy nomad ring): `ring` one figure with overflow rows (as drawn),
     /// `concentric` full concentric rows past a capped first ring,
@@ -427,6 +434,7 @@ impl Default for LayoutConfig {
             village_streets: false,
             organic_branch_variation: 0.0,
             ribbon_width_variation: 0.0,
+            planned_edge: 0.0,
             camp_growth: "ring".into(),
             regular_grid_outline: false,
             params: json!({}),

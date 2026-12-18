@@ -296,7 +296,8 @@ fn seat_at_centre(layout: &Layout) -> bool {
         && (f::citadels(layout).is_empty() || !f::castle_in_citadel(&layout.key, layout.center))
 }
 /// The town grew round its seat: the castle role (castle, keep or kasbah),
-/// or the manor of a place too small for one, becomes a role of the centre.
+/// or the manor of a place too small for one, becomes a role of the centre
+/// sited as its `seat` (`roles::site_cost`): by the main place, not on it.
 /// Its area still follows the population, so the seat grows with the town
 /// where it stands.
 pub(super) fn centre_seat(needs: &mut [ServiceNeed]) {
@@ -304,7 +305,7 @@ pub(super) fn centre_seat(needs: &mut [ServiceNeed]) {
     for need in needs {
         let e = &mut need.entry;
         if need.sites == 1 && if castle { super::super::fortification::castle_role(&e.role) } else { e.role == "elite.manor" } {
-            e.site = "nucleus".into();
+            e.site = "seat".into();
         }
     }
 }

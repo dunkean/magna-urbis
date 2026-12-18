@@ -295,6 +295,7 @@ export const urbanExtraFieldNames: Record<string, readonly [string, string]> = {
   linksJoinRoads: ['Links join roads', 'Raccorder les liaisons aux routes'],
   organicBranchVariation: ['Organic branch variation', 'Variation des branches organiques'],
   ribbonWidthVariation: ['Ribbon width variation', 'Variation de largeur du ruban'],
+  plannedEdge: ['Planned town edge', 'Lisière des villes planifiées'],
   shantyScale: ['Shanty scale', 'Échelle des bidonvilles'],
   template: ['Template', 'Modèle'],
 };

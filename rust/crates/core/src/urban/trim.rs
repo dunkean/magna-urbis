@@ -249,7 +249,7 @@ struct Seg {
     /// Lined by an occupied lot (any side): enough to keep a loop link a street.
     lined: bool,
     alive: bool,
-    /// A village exit (`villageStreets`): pruned as a dead end only, never as a loop link.
+    /// A village exit (`roadNetworkPrune`): pruned as a dead end only, never as a loop link.
     exit: bool,
 }
 
@@ -313,10 +313,10 @@ fn prune_with(layout: &mut Layout, open: &[bool], lot_frontages: &LotFrontageInd
         vec![]
     };
     let strict = layout.config.as_ref().is_some_and(|c| c.street_frontage);
-    // `villageStreets`: a village exit that serves no lot and ends in nothing (no
+    // `roadNetworkPrune`: a village exit that serves no lot and ends in nothing (no
     // road, street or crossing at its far end) is a street leading nowhere: it goes
     // back to its junction. An exit joined to a road keeps a linked end and stays.
-    let village_exits = layout.config.as_ref().is_some_and(|c| c.village_streets)
+    let village_exits = layout.config.as_ref().is_some_and(|c| c.road_network_prune)
         && layout.programme.as_ref().is_some_and(|p| p.population < 1000);
     // With doors, exits keep their rank whoever lives on them, and a link between
     // served stretches stays a street (no mid-street downgrade to a field path).
@@ -1619,7 +1619,7 @@ mod tests {
     }
 
     #[test]
-    fn village_streets_trim_an_exit_leading_nowhere_but_keep_one_joined_to_a_road() {
+    fn road_network_prune_trims_a_village_exit_leading_nowhere_but_keeps_one_joined_to_a_road() {
         let streets = json!([
             {"path":[{"x":0.,"y":0.},{"x":100.,"y":0.}],"widths":[4.],"rank":3,"role":"street"},
             {"path":[{"x":100.,"y":0.},{"x":300.,"y":0.}],"widths":[3.],"rank":3,"role":"outbound"},
@@ -1632,7 +1632,7 @@ mod tests {
         doors[0] = vec![[Point{x:5.,y:2.},Point{x:95.,y:2.}]];
         for (on, population) in [(true, 500), (false, 500), (true, 5000)] {
             let mut l = layout(streets.clone());
-            l.config = Some(LayoutConfig { street_frontage: true, village_streets: on, ..Default::default() });
+            l.config = Some(LayoutConfig { street_frontage: true, road_network_prune: on, ..Default::default() });
             let mut p = programme.clone();
             p["population"] = json!(population);
             l.programme = Some(serde_json::from_value(p).unwrap());

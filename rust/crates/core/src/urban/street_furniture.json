@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "doc": "Street furniture catalogue: the small public objects of squares, greens and town entries. `families` are the culture families of activities.json (a culture of no family, or a family missing here, uses `default`); a family lists only what differs from `default`. Family fields: `water` weights of the water point of a square (`well`, `fountain`; a fountain only from `fountainFrom` inhabitants), `wellMaterial`, `monument` the monument of the market place (a `monuments` id, or null), `stall` the market stall (a `stalls` id, or null: goods only), `goods` the cargo kinds stacked by the stalls (harbours cargo palette), `trough` chance of a trough by a well, `wayside` the monument at a town entry (a `monuments` id, or null). `monuments`: a square plinth (`plinth` side, m) under a shaft (`shaft` side, `height`), `tint` and `planTint` sRGB. `stalls`: plan `length` x `depth`, `height` to the eaves, `ridge` above them, `awning` and `frame` sRGB. `limits`: `minSquare` smallest furnished square (m2), `edgeClear` from the edge of the square, `streetClear` beyond a carriageway, `wallClear` from a town wall, `stallArea` square area per stall, `maxStalls` per square, `maxItems` per town, `waterChance` share of ordinary squares with a water point, `waysideChance` and `maxWayside` for town entries, `waysideWallClear` from a wall and its ditch, `marketFrom` inhabitants for a market place. Read by urban/street_furniture.rs (generation) and web/src/render/streetFurnitureStyle.ts (2D paint, 3D heights). Lengths in metres.",
+  "limits": {
+    "minSquare": 80,
+    "edgeClear": 1.6,
+    "streetClear": 1.2,
+    "wallClear": 5,
+    "stallArea": 55,
+    "maxStalls": 12,
+    "maxItems": 80,
+    "waterChance": 0.7,
+    "waysideChance": 0.55,
+    "maxWayside": 3,
+    "waysideWallClear": 32,
+    "marketFrom": 300
+  },
+  "monuments": {
+    "cross": { "plinth": 2.4, "shaft": 0.45, "height": 4.2, "tint": "9c9484", "planTint": "b9b09c" },
+    "column": { "plinth": 2.6, "shaft": 0.8, "height": 7.5, "tint": "b5ad9c", "planTint": "cfc7b4" },
+    "statue": { "plinth": 2.6, "shaft": 1.0, "height": 4.6, "tint": "8f958c", "planTint": "b4b8ad" },
+    "obelisk": { "plinth": 2.8, "shaft": 0.9, "height": 8.5, "tint": "b79f7c", "planTint": "cdb893" },
+    "stele": { "plinth": 1.8, "shaft": 0.7, "height": 2.6, "tint": "8d897f", "planTint": "aaa699" },
+    "lantern": { "plinth": 1.4, "shaft": 0.55, "height": 2.2, "tint": "8f8c84", "planTint": "aeaba1" },
+    "pole": { "plinth": 1.2, "shaft": 0.5, "height": 5.5, "tint": "5a4631", "planTint": "6b5640" },
+    "cairn": { "plinth": 2.6, "shaft": 1.3, "height": 1.5, "tint": "8a857a", "planTint": "a5a094" },
+    "shrine": { "plinth": 2.0, "shaft": 1.3, "height": 2.4, "tint": "a39a86", "planTint": "c0b7a2" }
+  },
+  "stalls": {
+    "canvas": { "length": 3.2, "depth": 2.2, "height": 2.0, "ridge": 0.5, "awning": "c9bb98", "frame": "5a4631" },
+    "striped": { "length": 3.2, "depth": 2.2, "height": 2.1, "ridge": 0.5, "awning": "b98f6e", "frame": "4a3a28" },
+    "thatch": { "length": 3.0, "depth": 2.4, "height": 1.9, "ridge": 0.7, "awning": "a8935c", "frame": "5a4631" },
+    "mat": { "length": 2.8, "depth": 2.0, "height": 1.7, "ridge": 0.0, "awning": "b9a777", "frame": "6b5640" },
+    "timber": { "length": 3.2, "depth": 2.2, "height": 2.1, "ridge": 0.6, "awning": "7a6247", "frame": "4a3a28" }
+  },
+  "default": {
+    "water": { "well": 1 },
+    "fountainFrom": 4000,
+    "wellMaterial": "stone",
+    "monument": null,
+    "stall": "canvas",
+    "goods": ["barrels", "crates", "bales"],
+    "trough": 0.5,
+    "wayside": null
+  },
+  "families": {
+    "european": { "water": { "well": 3, "fountain": 2 }, "fountainFrom": 2500, "monument": "cross", "wayside": "cross" },
+    "classical": { "water": { "well": 1, "fountain": 3 }, "fountainFrom": 1200, "monument": "column", "wayside": "stele" },
+    "islamic": { "water": { "well": 2, "fountain": 3 }, "fountainFrom": 1500, "stall": "striped", "goods": ["bales", "crates"], "wayside": "shrine" },
+    "chinese": { "monument": "stele", "stall": "timber", "wayside": "shrine" },
+    "japanese": { "monument": "lantern", "stall": "timber", "trough": 0.2, "wayside": "lantern" },
+    "indian": { "water": { "well": 3, "fountain": 1 }, "fountainFrom": 6000, "monument": "column", "stall": "thatch", "goods": ["bales", "crates"], "wayside": "shrine" },
+    "insular": { "stall": "thatch", "goods": ["bales", "crates"], "wayside": "shrine" },
+    "mesoamerican": { "monument": "stele", "stall": "mat", "goods": ["bales", "crates"], "trough": 0, "wayside": "stele" },
+    "andean": { "water": { "well": 1, "fountain": 2 }, "fountainFrom": 1500, "monument": "stele", "stall": "mat", "goods": ["bales"], "trough": 0.2, "wayside": "cairn" },
+    "norse": { "wellMaterial": "timber", "monument": "stele", "stall": "timber", "goods": ["barrels", "timber", "bales"], "wayside": "stele" },
+    "steppe": { "stall": "mat", "goods": ["bales"], "trough": 0.9, "wayside": "cairn" },
+    "african": { "wellMaterial": "adobe", "stall": "thatch", "goods": ["bales", "crates"], "trough": 0.3 },
+    "native": { "wellMaterial": "adobe", "monument": "pole", "stall": "mat", "goods": ["bales"], "trough": 0 },
+    "clan": { "wellMaterial": "timber", "monument": "pole", "stall": "mat", "goods": ["bales", "nets"], "trough": 0, "wayside": "pole" },
+    "ancient": { "wellMaterial": "adobe", "monument": "obelisk", "stall": "mat", "goods": ["bales", "crates"], "wayside": "stele" },
+    "fantasy": { "water": { "well": 2, "fountain": 1 }, "fountainFrom": 3000, "monument": "statue", "wayside": "stele" },
+    "industrial": { "water": { "well": 1, "fountain": 3 }, "fountainFrom": 800, "monument": "statue", "stall": "striped", "trough": 0.25 }
+  }
+}

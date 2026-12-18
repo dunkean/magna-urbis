@@ -60,24 +60,10 @@ pub(in crate::urban) fn lay_out(
         Kind::Camp => camp(site, cfg, &near, &obstacles, surface, &mut rng)?,
         Kind::Hamlet => linear(site, cfg, kind, morph, &near, &obstacles, &road_half, roads, surface, &mut rng, 1.0)?,
         Kind::StreetVillage => {
-            let need = wanted_homes(&culture, site.population, cfg);
             // Households first: a street village houses about the homes it
             // asks (95-110 %), counted on the real cut of its lots.
-            let laid = |plan_cfg: &LayoutConfig| {
-                street_village(seed, site, plan_cfg, cfg, morph, &near, &obstacles, &road_half, roads, surface, &culture, need)
-            };
-            let (layout, homes) = laid(cfg)?;
-            // Invariant: the site-read plan (`villageStreets`) never houses fewer
-            // households than the plain ribbon. Short of them, the ribbon lays
-            // the village instead when it houses more (both cut as published).
-            if cfg.village_streets && homes < need * 0.95 {
-                let plain = LayoutConfig { village_streets: false, ..cfg.clone() };
-                if let Some((mut ribbon, more)) = laid(&plain).filter(|(_, h)| *h > homes) {
-                    ribbon.warnings.push(warnings::plain_village_ribbon(homes, need, more));
-                    return Some(ribbon);
-                }
-            }
-            return Some(layout);
+            let need = wanted_homes(&culture, site.population, cfg);
+            return street_village(seed, site, cfg, morph, &near, &obstacles, &road_half, roads, surface, &culture, need).map(|(layout, _)| layout);
         }
         _ => return None,
     };
@@ -152,16 +138,22 @@ fn thin_ends(layout: &mut Layout, per_block: &[(f64, bool)], homes: f64, need: f
 /// times them and sized on an estimate of the lots (`linear_homes`), up to
 /// three lays; the real cut then measures it once and, off target, the
 /// estimate is corrected by the measured ratio and the string sized again and
-/// measured (two cuts at most); a surplus left then thins the string's ends
-/// (`thin_ends`, no further cut). The plan is laid with `cfg`, the layout
-/// carries `published` (what its parcels read). The layout and the households
-/// it houses.
+/// measured (two more cuts at most); a surplus left then thins the string's ends
+/// (`thin_ends`, no further cut). The layout and the households it houses.
+///
+/// `villageStreets` reads the village from its site (`street_village::plan`).
+/// Invariant: it never houses fewer households than the plain ribbon. The
+/// choice is made before any cut, on the lot estimates: where the site-read
+/// string cannot front the households (its road is full: banks, slopes, a
+/// short free stretch) and the ribbon fronts clearly more, the ribbon alone is
+/// cut. A site-read village that the cut still measures short of its
+/// households is the rare case left: the ribbon is then cut too and kept when
+/// it houses more.
 #[allow(clippy::too_many_arguments)]
 fn street_village(
     seed: &str,
     site: &Site,
     cfg: &LayoutConfig,
-    published: &LayoutConfig,
     morph: &Morph,
     near: &Option<Near>,
     obstacles: &[Shape],
@@ -173,18 +165,21 @@ fn street_village(
 ) -> Option<(Layout, f64)> {
     let kind = Kind::StreetVillage;
     let stream = || Rng::new(seed).fork(&format!("settlement-kind:{}", kind.id()));
-    let whole = cfg.village_streets
-        && super::super::catalogue()["cultures"][culture]["village"]["street"]["wholeFarms"].as_bool() == Some(true);
-    let estimate = |plan: &Plan| linear_homes(plan, morph, whole);
+    let whole_farms = super::super::catalogue()["cultures"][culture]["village"]["street"]["wholeFarms"].as_bool() == Some(true);
     // Distance to the target: within 95-110 % the nearest to 102 %; out of it a
     // shortfall always weighs more than a surplus.
     let miss = |h: f64, target: f64| {
         if h < target * 0.95 { 1e6 + target - h } else if h > target * 1.1 { 1e3 + h - target } else { (h - target * 1.02).abs() }
     };
-    // The string whose estimate comes closest to `target`, from `fill`, on the same random stream.
-    let fit = |target: f64, fill: f64| -> Option<(Plan, f64, f64)> {
+    // The string laid with `mode` whose estimate comes closest to `target`,
+    // from `fill`, on the same random stream: (plan, estimate, fill).
+    type Fit = (Plan, f64, f64);
+    // A laid string as its real cut measures it: (layout, households, households per block).
+    type Cut = (Layout, f64, Vec<(f64, bool)>);
+    let fit = |mode: &LayoutConfig, target: f64, fill: f64| -> Option<Fit> {
+        let estimate = |plan: &Plan| linear_homes(plan, morph, mode.village_streets && whole_farms);
         let mut fill = fill;
-        let mut plan = linear(site, cfg, kind, morph, near, obstacles, road_half, roads, surface, &mut stream(), fill)?;
+        let mut plan = linear(site, mode, kind, morph, near, obstacles, road_half, roads, surface, &mut stream(), fill)?;
         let mut best = (estimate(&plan), fill);
         let mut last = best.0;
         for _ in 0..3 {
@@ -192,7 +187,7 @@ fn street_village(
                 break;
             }
             fill = (fill * target * 1.02 / last.max(1.0)).clamp(0.4, 4.0);
-            let Some(next) = linear(site, cfg, kind, morph, near, obstacles, road_half, roads, surface, &mut stream(), fill) else {
+            let Some(next) = linear(site, mode, kind, morph, near, obstacles, road_half, roads, surface, &mut stream(), fill) else {
                 break;
             };
             last = estimate(&next);
@@ -202,32 +197,71 @@ fn street_village(
         }
         Some((plan, best.0, best.1))
     };
-    let build = |plan: Plan| {
-        assemble(site, cfg, kind, morph, roads, culture, plan).map(|mut layout| {
-            layout.config = Some(published.clone());
-            let (homes, per_block) = housed(seed, &layout, published, site.population, surface);
+    // The plan is laid with `mode`; the layout carries `cfg` (what its parcels read).
+    let build = |mode: &LayoutConfig, plan: Plan| -> Option<Cut> {
+        assemble(site, mode, kind, morph, roads, culture, plan).map(|mut layout| {
+            layout.config = Some(cfg.clone());
+            let (homes, per_block) = housed(seed, &layout, cfg, site.population, surface);
             (layout, homes, per_block)
         })
     };
-    let (plan, mut guess, mut fill) = fit(need, 1.0)?;
-    let mut best = build(plan)?;
-    // The cut houses `ratio` households per estimated lot: size the string for
-    // that, again from each better cut (the ratio moves with the string's
-    // street widths and length), while it comes nearer to the households.
-    for _ in 0..2 {
-        if (need * 0.97..=need * 1.07).contains(&best.1) {
-            break;
+    // From a first fit, the string measured on its real cut, `cuts` cuts at
+    // most. The cut houses `ratio` households per estimated lot: size the
+    // string for that, again from each better cut (the ratio moves with the
+    // string's street widths and length), while it comes nearer to the households.
+    let sized = |mode: &LayoutConfig, first: Fit, cuts: usize| -> Option<Cut> {
+        let (plan, mut guess, mut fill) = first;
+        let mut best = build(mode, plan)?;
+        for _ in 1..cuts {
+            if (need * 0.97..=need * 1.07).contains(&best.1) {
+                break;
+            }
+            let ratio = (best.1 / guess.max(1.0)).clamp(0.25, 4.0);
+            let Some((plan, estimate, from)) = fit(mode, need / ratio, fill) else { break };
+            // Short of households, a longer lay that fronts no more lots is a
+            // full road: it would house no more, so it is not cut.
+            if best.1 < need * 0.97 && estimate <= guess {
+                break;
+            }
+            match build(mode, plan) {
+                Some(next) if miss(next.1, need) < miss(best.1, need) => (best, guess, fill) = (next, estimate, from),
+                _ => break,
+            }
         }
-        let ratio = (best.1 / guess.max(1.0)).clamp(0.25, 4.0);
-        let Some((plan, estimate, from)) = fit(need / ratio, fill) else { break };
-        match build(plan) {
-            Some(next) if miss(next.1, need) < miss(best.1, need) => (best, guess, fill) = (next, estimate, from),
-            _ => break,
+        Some(best)
+    };
+    let (mut layout, mut homes, per_block) = if cfg.village_streets {
+        let ribbon_cfg = LayoutConfig { village_streets: false, ..cfg.clone() };
+        let mut varied = fit(cfg, need, 1.0);
+        // Before any cut: the site-read string that cannot front the households
+        // is compared with the ribbon on their estimates.
+        let short = varied.as_ref().is_none_or(|v| v.1 < need * 0.95);
+        let mut ribbon = if short { fit(&ribbon_cfg, need, 1.0) } else { None };
+        let fronted = varied.as_ref().map_or(0.0, |v| v.1);
+        let mut best: Option<Cut> = None;
+        if ribbon.as_ref().is_some_and(|r| r.1 > fronted * 1.1) {
+            best = ribbon.take().and_then(|r| sized(&ribbon_cfg, r, 3)).map(|mut b| {
+                b.0.warnings.push(warnings::plain_village_ribbon(fronted, need, b.1));
+                b
+            });
         }
-    }
+        if best.is_none() {
+            best = varied.take().and_then(|v| sized(cfg, v, 3));
+            // Measured short all the same: the ribbon is cut too, and kept when it houses more.
+            let kept = best.as_ref().map_or(0.0, |b| b.1);
+            if kept < need * 0.95
+                && let Some(mut b) = ribbon.take().or_else(|| fit(&ribbon_cfg, need, 1.0)).and_then(|r| sized(&ribbon_cfg, r, 2)).filter(|b| b.1 > kept)
+            {
+                b.0.warnings.push(warnings::plain_village_ribbon(kept, need, b.1));
+                best = Some(b);
+            }
+        }
+        best?
+    } else {
+        sized(cfg, fit(cfg, need, 1.0)?, 3)?
+    };
     // A whole household is 4 % of a small village: a surplus left after the
-    // two cuts goes back to the fields at the string's ends.
-    let (mut layout, mut homes, per_block) = best;
+    // cuts goes back to the fields at the string's ends.
     if homes > need * 1.07 {
         homes = thin_ends(&mut layout, &per_block, homes, need);
     }
@@ -306,6 +340,7 @@ fn assemble(site: &Site, cfg: &LayoutConfig, kind: Kind, morph: &Morph, roads: &
         backbone: None,
         wall_source: None,
         quays: vec![],
+        furniture: vec![],
         waterways: vec![],
         port_districts: vec![],
         version: 1,

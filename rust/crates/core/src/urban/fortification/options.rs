@@ -43,11 +43,20 @@ pub(in super::super) fn castle_in_citadel(key: &str, center: Point) -> bool {
     Rng::new(&format!("{key}@{:.0},{:.0}", center.x, center.y)).fork("castle-in-citadel").chance(CASTLE_IN_CITADEL)
 }
 
-/// Share of the towns left to the automatic choice whose seat of power stands at their centre.
+/// Share of the towns left to the automatic choice, and without a castle on a knoll, whose seat of
+/// power stands at their centre.
 pub(in super::super) const CASTLE_AT_CENTRE: f64 = 0.35;
 
+/// Whether the seat is asked at the centre outright (`castleSeat: "centre"`). Only then does a town
+/// give up the bailey on its knoll: left to the automatic choice, a town with a knoll worth a castle
+/// keeps it with its wall and streets as they were, and the draw of `castle_at_centre` only tells
+/// which of the towns without one grew round their seat (`roles::services_for_layout`).
+pub(in super::super) fn seat_forced_centre(cfg: &LayoutConfig) -> bool {
+    cfg.castle_seat == "centre" && cfg.heights_castle != "force" && !cfg.power_high_ground
+}
+
 /// Whether the town grew round its seat of power (`castleSeat`): its manor, then its keep or castle,
-/// stands by the main place (`roles::services_for_layout`) and no knoll carries a bailey. Drawn per
+/// stands by the main place (`roles::services_for_layout`) when no knoll carries a bailey. Drawn per
 /// town from its key and its centre, never its population: the seat stays put while the town grows.
 /// An explicit heights castle or power on the high ground keeps the heights.
 pub(in super::super) fn castle_at_centre(cfg: &LayoutConfig, key: &str, center: Point) -> bool {

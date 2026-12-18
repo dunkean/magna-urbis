@@ -188,6 +188,16 @@ fn prepare_inner(
     );
     lap("reservations");
     if let Some(structure) = &mut layout.structure {
+        // The plan furnished its squares before the programme: a square now held for an open use (a burial ground, a
+        // garden, a pen) loses its well, stalls and cross.
+        let held: Vec<&crate::urban::Shape> = reservations
+            .iter()
+            .filter(|r| demands.iter().any(|d| d.id == r.demand_id && d.function == "common"))
+            .filter_map(|r| layout.blocks.get(r.block).map(|b| &b.shape))
+            .collect();
+        if !held.is_empty() {
+            structure.furniture.retain(|item| item.shape.outer.is_empty() || !held.iter().any(|shape| crate::urban::geometry::contains(shape, crate::urban::geometry::centroid(&item.shape))));
+        }
         structure.metrics.reserved_area = layout
             .blocks
             .iter()

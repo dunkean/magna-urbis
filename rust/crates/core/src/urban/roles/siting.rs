@@ -35,6 +35,11 @@ pub fn site_cost(site: &str, f: &SiteFacts) -> f64 {
     let dry = if f.water { 0.0 } else { 1.0 };
     match site {
         "nucleus" => f.core * 4.0 - f.pressure * 0.5,
+        // The seat of power of a town that grew round it stands by the main
+        // place, not on it: every block within `SEAT_RING` of the heart is as
+        // central as another, so the size of the block and the better ground
+        // choose among them, and the busiest block stays to the market.
+        "seat" => (f.core - SEAT_RING).max(0.0) * 4.0 + (1.0 - f.high) * 0.6,
         "gate" => f.gate * 5.0 + (1.0 - f.core) * 0.3,
         "waterfront" => dry * 4.0 + f.core * 0.5,
         "river" if f.river => (1.0 - f.core.min(1.0)) * 0.4,
@@ -69,10 +74,16 @@ pub fn site_cost(site: &str, f: &SiteFacts) -> f64 {
 /// radius alone they drifted hundreds of metres apart in a large one.
 pub const CENTRE_REACH: f64 = 180.0;
 
+/// Share of the centre's reach within which the seat of power (`seat`) is as
+/// central as at the heart itself: a castle stands on the edge of the main
+/// place or a block behind it, where a block of its size is found.
+pub const SEAT_RING: f64 = 0.5;
+
 /// A role of the town centre: one building, sited at the nucleus (the market
-/// place, the town hall, the cathedral, a castle seated in the town).
+/// place, the town hall, the cathedral) or as the seat of power of a town
+/// that grew round its castle (`seat`).
 pub fn central_site(site: &str, sites: usize) -> bool {
-    site == "nucleus" && sites == 1
+    matches!(site, "nucleus" | "seat") && sites == 1
 }
 
 /// City frame shared by district scoring and service siting.

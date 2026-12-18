@@ -210,7 +210,9 @@ export function city3dQuays(layouts: readonly Layout[], heightAt?: City3dHeight,
       furniture: { shape: Shape; volumes: ArchitectureVolume[]; ground: number }[] = [];
     let boat: { material: string; engineDeck: number; deck: number } | undefined;
     let crane: { material: string; engineDeck: number; deck: number } | undefined;
-    (layout.structure?.quays ?? []).forEach((q: Quay, qi) => {
+    // Harbour items, then the street furniture of squares and town entries (`structure.furniture`), drawn the same way.
+    const quays = layout.structure?.quays ?? [];
+    [...quays, ...(layout.structure?.furniture ?? [])].forEach((q: Quay, qi) => {
       if (q.shape.outer.length < 3 || q.kind === 'basin') return;
       const ring = q.shape.outer;
       const centre = ring.reduce((p, v) => ({ x: p.x + v.x / ring.length, y: p.y + v.y / ring.length }), { x: 0, y: 0 });
@@ -225,10 +227,12 @@ export function city3dQuays(layouts: readonly Layout[], heightAt?: City3dHeight,
       // harbour item, including furniture, on the same surface as its quay.
       // On an exposed bed the ground supplies the reference instead of the
       // obsolete planning level. Keep each boat and crane assembly together.
-      const ground = sample(heightAt),
-        water = sample(waterAt);
+      // Street furniture stands on the displayed ground and never reads the water level.
+      const street = qi >= quays.length,
+        ground = sample(heightAt),
+        water = street ? NaN : sample(waterAt);
       const surface = Number.isFinite(water) ? water : ground;
-      let deckZ = Number.isFinite(surface) ? surface + 1 : q.deck_z_m;
+      let deckZ = street ? (Number.isFinite(ground) ? ground : q.deck_z_m) : Number.isFinite(surface) ? surface + 1 : q.deck_z_m;
       if (Number.isFinite(ground) && ['kerb', 'crane', 'crane-jib', 'cargo', 'beacon'].includes(q.kind)) deckZ = ground + 0.02;
       if (Number.isFinite(ground) && q.kind === 'boat-ashore') deckZ = ground + 0.8;
       if (['cabin', 'mast', 'yard'].includes(q.kind) && boat?.material === q.material && boat.engineDeck === q.deck_z_m) deckZ = boat.deck;
