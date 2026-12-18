@@ -133,11 +133,11 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
       right = key('KeyD', 'ArrowRight') - key('KeyA', 'KeyQ', 'ArrowLeft'),
       up = navigation === 'fly' ? key('Space', 'KeyE') - key('KeyC') : 0;
     // Shift alone moves nothing: no frame until a moving key comes.
-    if (forward || right || up) takeEye(moveFreeEye(withTilt(view), navigation as 'walk' | 'fly', forward, right, up, seconds, !!key('ShiftLeft', 'ShiftRight'), relief?.(), navigation === 'walk' ? walkCollisions?.() : undefined));
+    if (forward || right || up) takeEye(moveFreeEye(withTilt(view), navigation as 'walk' | 'fly', forward, right, up, seconds, !!key('ShiftLeft', 'ShiftRight'), relief?.(), walkCollisions?.()));
   }
   /** A step of a free eye forward (negative: back) for `seconds`: the wheel, the zoom buttons and keys, two fingers. */
   const stride = (forward: number, right: number, seconds: number, fast = false): void => {
-    if (forward || right) takeEye(moveFreeEye(withTilt(view), navigation as 'walk' | 'fly', forward, right, 0, seconds, fast, relief?.(), navigation === 'walk' ? walkCollisions?.() : undefined));
+    if (forward || right) takeEye(moveFreeEye(withTilt(view), navigation as 'walk' | 'fly', forward, right, 0, seconds, fast, relief?.(), walkCollisions?.()));
   };
   /** Walk, fly or orbit (Viewer.setNavigation). */
   function setNavigation(mode: Navigation): void {

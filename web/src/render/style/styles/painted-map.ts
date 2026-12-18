@@ -29,7 +29,8 @@ const water = {
 // Match the material sampler's display-space value adjustment.
 const value = 0.94;
 const shade = (color: string): string => mixHex('#000000', color, value);
-const street = { fill: shade('#f0e5c7'), casing: shade('#493f33'), casingAlpha: 0.86, casingPx: 2.65, grain: 0.07 } as const;
+// A soft casing in the map's warm ink: a near-white bed in a near-black outline jumped out of the mid-value greens.
+const street = { fill: shade('#e3d8b6'), casing: shade('#5d5140'), casingAlpha: 0.55, casingPx: 1.8, casingFeatherPx: 1.2, grain: 0.07 } as const;
 const stoneWall = { edge: shade('#49463a'), fill: shade('#e5dfcb'), tower: shade('#966743'), gate: shade('#d8ceb6'), dark: shade('#403d33'), plainCap: true, curtainWidth: 6.8, fineCrenels: true } as const;
 
 export const city = {
@@ -68,7 +69,7 @@ const palette = {
     roadEdge: street.casing,
     roadFill: street.fill,
     trackFill: shade('#c4b995'),
-    rural: { ink: shade('#d3c8a4'), track: 0.8, way: 0.7, headland: 0.52 },
+    rural: { ink: shade('#cfc5a3'), track: 0.62, way: 0.5, headland: 0.36 },
     bridgeDeck: shade('#d8d1b6'),
     bridgeInk: shade('#686354'),
     farmRoof: shade('#aa683b'),
@@ -85,6 +86,8 @@ const paint = {
   moss: rgb(99, 119, 90),
   dryGrass: rgb(160, 162, 133),
   stone: rgb(157, 151, 129),
+  // Arid rock beds (paintedGround.glsl paintRock): the only orange of the rock.
+  strata: rgb(190, 138, 92),
   town: rgb(152, 151, 127),
   sand: rgb(216, 205, 164),
   seaDeep: rgb(41, 79, 105),

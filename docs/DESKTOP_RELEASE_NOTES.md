@@ -18,6 +18,14 @@
 - Squares and greens are furnished: a well or a fountain, a market cross or column, market stalls with their goods, and wayside crosses or shrines at town entries, by culture, in 2D close views and in 3D.
 - A town that grew round its castle gets a real castle as it grows: from about 2,500 inhabitants the keep's block becomes its ward, with a curtain on the block's outline, corner towers, a gate towards the main square and a hall in the yard. Streets, blocks and town walls stay as they were.
 - Streets and squares get a little more life: benches on squares and greens, a cart on market squares, a bench, a trough or stacked goods here and there along main streets, and street lamps only where they belong (industrial-age towns, Japanese stone lanterns, Chinese lantern posts). Close views in 2D, and 3D.
+- Satellite ground no longer shows darker and lighter tiles at strong dezoom or in a low orbit: cast shadows reach the same distance on every tile. Distant massifs keep their relief shading but lose their long cast shadows.
+- Parchment woods keep one tone: under 3D trees and when zoomed out past their tree marks, the wood floor takes the marks' mean colour instead of turning lighter.
+- Painted map: softer roads and tracks, rock painted in the climate's own colour with dabs and beds that follow the contours (warm banded strata in dry lands), and cold mountain swards turn straw in autumn instead of orange.
+- Painted map: shrubs, grass tufts and smaller trees are drawn at their own size in 2D and 3D, instead of every plant at full tree size.
+- Parchment mountains follow the climate: grey hatched rock in the Alps and the north, warm banded outcrops in deserts and savannas, pale terraced limestone around the Mediterranean.
+- In the 3D view, fences, hedges and low yard walls stop a walker (gates stay open), and free flight is stopped by buildings unless it passes above them.
+- Short town codes now carry the castle seat and the planned town edge.
+- Painted map and Parchment trees follow the biome: birches in northern woods, rainforest trees and mangroves in the tropics, weeping willows in wetlands, thorn bushes, succulents and grass tussocks in dry lands, dwarf shrubs on the tundra, in 2D and 3D.
 
 ## Alpha 0.3.22
 

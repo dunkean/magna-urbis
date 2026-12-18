@@ -113,16 +113,20 @@ export const paperCommon: GroundModule<PaperRecipeJson> = {
   uniforms: context => ({ uPaperColor: context.recipe.paper.color, uPaperSeed: context.recipe.paper.seed >>> 0, uPaperSymbols: paperSymbolMode(context) }),
 };
 
+/** Mean share of a wood covered by plain marks (marks of about 125 m2 on the 6 m lattice, brush fill 0.7, mosaic 0.85): the
+ * floor carries this share of the crown pigment wherever the sheet does not paint the marks (paperWoodMean). */
+export const paperMarkCover = (density: number): number => 1 - Math.exp(-2.1 * density);
+
 export const paperWoods: GroundModule<PaperRecipeJson> = {
   name: 'paperWoods',
-  glsl: woods,
+  glsl: treeWash + woods,
   requires: ['paperCommon', 'landUse'],
   // height: the marks' cliff draw (paperMarkRooted).
   inputs: ['occupation', 'height'],
   uniforms: ({ recipe }): Record<string, GroundUniformValue> => {
     const s = recipe.paper.symbols;
     if (!s) return {};
-    return { uPaperWash: [...s.wash, s.washOpacity], uPaperFill: s.fill, uPaperInk: s.ink, uPaperDensity: s.density, uPaperSeason: [s.leaf, s.autumn, s.snow, s.spring], uPaperTrees: [s.conifer, s.palm, s.larch] };
+    return { uPaperWash: [...s.wash, s.washOpacity], uPaperFill: s.fill, uPaperInk: s.ink, uPaperDensity: s.density, uPaperSeason: [s.leaf, s.autumn, s.snow, s.spring], uPaperTrees: [s.conifer, s.palm, s.larch], uPaperCover: paperMarkCover(s.density) };
   },
 };
 
@@ -150,11 +154,14 @@ export const paperGround: GroundModule<PaperRecipeJson> = {
       uPaperCurve: paper.ramp.length && !paper.elevation ? hypsoCurve(source.height.data, Math.max(range[0], 0), range[1]) : 0,
       uPaperElevation: Number(paper.elevation),
       uPaperCoast: Number(!!source.coast && !paper.cavern),
-      uPaperRelief: Number(paper.shade > 0 || !!hatch),
+      uPaperRelief: Number(paper.shade > 0 || !!hatch || !!paper.mount),
       uPaperShade: paper.shade,
       uPaperGrain: [paper.grain, Math.max(f(width / 1024), 0.4)],
       uPaperHatch: hatch ? [...hatch.ink, hatch.amount] : [0, 0, 0, 0],
       uPaperPeriod: Math.max(f(width / 250), 5),
+      uPaperMount: paper.mount ? [...paper.mount.rock, paper.mount.share] : [0, 0, 0, 0],
+      uPaperLedge: paper.mount ? [...paper.mount.ledge, paper.mount.ledgeAmount] : [0, 0, 0, 0],
+      uPaperBed: paper.mount?.bed ?? 0,
       uPaperWinter: paper.winter ? paper.winter.terms : [0, 0, 0, 0],
       uPaperWinterInk: paper.winter ? [...paper.winter.ink, paper.winter.low] : [0, 0, 0, -1],
     };
@@ -169,7 +176,7 @@ const markFamilies = (recipe: PaperRecipeJson): number[] => vegetationMarks(reci
 
 export const paperMarks: GroundModule<PaperRecipeJson> = {
   name: 'paperMarks',
-  glsl: PAPER_MARKS.declarations + treeWash + marks,
+  glsl: PAPER_MARKS.declarations + marks,
   requires: ['paperWoods'],
   inputs: [],
   uniforms: ({ recipe }) => ({ uPaperPatchCdf: PATCH_CDF, uPaperBrushFamily: markFamilies(recipe), uPaperBrushRows: PAPER_BRUSH_ROWS, ...PAPER_MARKS.uniforms(recipe.params) }),

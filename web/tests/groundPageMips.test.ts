@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PAGE_MIP_LEVELS, PageMips, pageMipSteps } from '../src/render/ground/pageMips';
 import { ROOT_SIDE, TILE_SIDE } from '../src/render/live/groundPages';
-import { MATERIAL_TILE_GUTTER } from '../src/render/live/contract';
-import { MATERIAL_LIGHT_GLSL } from '../src/render/live/materialLight';
+import { MATERIAL_LIGHT_GLSL, MATERIAL_SHADOW_REACH } from '../src/render/live/materialLight';
 
 function mockGl() {
   const constants = new Map<string, number>();
@@ -34,10 +33,8 @@ function mockGl() {
 }
 
 describe('ground page mips', () => {
-  it('keeps distant shadow rays inside the gutter at the mip level they read', () => {
-    expect(MATERIAL_LIGHT_GLSL).toContain(`shadowMargin = ${MATERIAL_TILE_GUTTER}. - .5 * exp2(ceil(lod))`);
-    expect(MATERIAL_LIGHT_GLSL).toContain('min(1.4 * sampled, shadowMargin / max(float(uMaterialSteps), 1.))');
-    expect(MATERIAL_LIGHT_GLSL).toContain('vec2 stride = sun.xy * (stepTexels / side)');
+  it('caps shadow rays at one world reach, inside the gutter at the mip level they read', () => {
+    expect(MATERIAL_LIGHT_GLSL).toContain(`float stepTexels = min(min(1.4 * sampled, shadowMargin / steps), ${MATERIAL_SHADOW_REACH}. * px * uvPerMetre / steps);`);
   });
 
   it('halves each tile down to a gutter that stays on whole texels', () => {

@@ -13,6 +13,9 @@ export const PAINTED_WASH = defineParams('paintedWash', 'paintedMap', { broadWav
 /** Painter::grass_strokes: the six stroke scales (each faded in and out by footprint), their salt, the finest wash. */
 export const PAINTED_STROKES = defineParams('paintedStrokes', 'paintedMap', { wavelengths: metresList([2.8, 11, 43, 168, 650, 2500]), salt: salt(260), fineWavelength: metres([4.5, 1.6]), fineSalt: salt(106), plantSalt: salt(496) });
 
+/** Painted rock (paintedGround.glsl paintRock): two isotropic dab wavelengths, then a thick and a thin bed that follow the contours. */
+export const PAINTED_ROCK = defineParams('paintedRock', 'paintedMap', { bedThick: metres(16), bedThin: metres(4), salt: salt(733) });
+
 /**
  * Painter::stamp and Painter::hedge: the stamp lattice salts, the hedge-break wash and the woods brush salt. The woods lattice
  * (paintedPlacement.ts, the one source of the 2D stamps and the 3D trees) is turned `woodsTurn` rad off the map axes and each

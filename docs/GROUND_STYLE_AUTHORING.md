@@ -40,7 +40,7 @@ The final pass writes three [RGBA8 planes](../web/src/render/ground/glsl/planes.
 
 | Recipe kind | Groups |
 |---|---|
-| `paintedMap` | `paintedPigment`, `paintedWash`, `paintedStrokes`, `paintedStamps` |
+| `paintedMap` | `paintedPigment`, `paintedWash`, `paintedStrokes`, `paintedRock`, `paintedStamps` |
 | `paper` | `paperMarks`, `paperScallops`, `paperRock` |
 
 A new colour, wavelength or salt belongs in a plain uniform if the existing shader can use it. If you need new shader code, export a named [GroundModule](../web/src/render/ground/module.ts) from `ground/modules/`. The eager [module registry](../web/src/render/ground/moduleRegistry.ts) rejects duplicate names. Declare the calls into other modules in `requires`, the shared grids in `inputs` and the values in `uniforms(context)`. Use `textures(context)` when the module owns data such as a brush atlas or river capsules. The baker waits for required textures and owns the upload for the active revision. The assembler also includes dependencies implied by GLSL grid accessors. Use the [assembly tests](../web/tests/groundAssemble.test.ts) to check the full sampler set.

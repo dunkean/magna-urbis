@@ -6,6 +6,7 @@ uniform vec3 uPaperInk;
 uniform float uPaperDensity;
 uniform vec4 uPaperSeason; // leaf, autumn, snow, spring
 uniform vec3 uPaperTrees; // conifer, palm, larch
+uniform float uPaperCover; // mean share of a wood covered by marks (paper.ts paperMarkCover)
 
 const float PAPER_SPACING = 6.0;
 
@@ -57,6 +58,14 @@ vec3 paperWash(vec3 color, Occupation o, float fp) {
   color = paperWashLayer(color, inside, sm(10.0 * ds, 30.0 * ds, woods), 0.24);
   color = paperWashLayer(color, inside, sm(18.0 * ds, 54.0 * ds, woods), 0.32);
   return paperWashLayer(color, inside, sm(28.0 * ds, 84.0 * ds, woods), 0.46);
+}
+
+// The marks' mean over the wash, where the sheet does not paint them: under modelled trees and past their footprint. A wood
+// keeps one mean tone whatever draws its crowns.
+vec3 paperWoodMean(vec3 washed, float woods, float share) {
+  float leafy = mix(uPaperSeason.x, 1.0, uPaperTrees.x); // bare winter marks are ink lines only
+  vec3 crown = paperTreeWash(paperMix(uPaperFill, uPaperInk, 0.46), uPaperColor);
+  return paperMix(washed, crown, uPaperCover * mix(0.35, 1.0, leafy) * sm(0.0, 12.0, woods) * share);
 }
 
 // Plain marks fade out over the last quarter before PAPER_MARK_FOOTPRINT.

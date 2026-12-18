@@ -337,5 +337,7 @@
  "block.deleted",
  "terrain.underdarkCaverns",
  "region.farmlandShare",
- "region.farmingIntensity"
+ "region.farmingIntensity",
+ "urban.layout.castleSeat",
+ "urban.layout.plannedEdge"
 ]

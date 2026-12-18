@@ -21,6 +21,10 @@ uniform vec2 uPaperGrain;
 // Hatch ink and amount (0 = no hatch); period in metres (max(width / 250, 5)).
 uniform vec4 uPaperHatch;
 uniform float uPaperPeriod;
+// The climate zone's mountains (parchment.ts): rock tint and share on steep faces, ledge ink and amount, bed height (m, 0 none).
+uniform vec4 uPaperMount;
+uniform vec4 uPaperLedge;
+uniform float uPaperBed;
 // The winter sheet (paper.ts): the date's snow terms (temperature, warm season, supply divisor, precipitation; seasonPalette.ts
 // snowTerms), the calendar's low-ground snow in w of uPaperWinterInk (< 0: no winter), its rgb the hatching ink.
 uniform vec4 uPaperWinter;
@@ -139,6 +143,18 @@ float paperGround(vec2 world, float fp, out vec3 albedo, out vec3 normal, out fl
     float fleck = 2.0 * paperTexture(world, grain, uPaperSeed) - 1.0;
     albedo = albedo * (1.0 + strength * fleck);
   }
+  // Steep faces take the zone's rock tint, and banded ledges where it has them. Both are box-filtered lines or flat tints,
+  // whose mean is their width: the same at every tile footprint.
+  float face = sm(0.45, 0.9, length(gradient));
+  if (face > 0.0 && uPaperMount.a > 0.0) {
+    albedo = paperMix(albedo, uPaperMount.rgb, uPaperMount.a * face);
+    if (uPaperBed > 0.0) {
+      // Ledges follow the contours: the phase is the height, so the lines never shear with the slope direction.
+      float z = height / uPaperBed + 0.35 * (paperTexture(world, 6.0 * uPaperBed, uPaperSeed ^ 0x1ed9eu) - 0.5);
+      float line = paperHatchLine(z, 0.22, fp * (length(gradient) + 0.3) / uPaperBed);
+      albedo = paperMix(albedo, uPaperLedge.rgb, uPaperLedge.a * face * line);
+    }
+  }
   // Intentionally differs from the old Rust bake_paper, which swapped world and gradient (no hatch where x + y > 0): parity on hatched styles differs here.
   if (uPaperHatch.w > 0.0) albedo = paperHatch(albedo, gradient, world, fp);
   // The woods' wash darkens the snow after it: winter woods read grey through the white.
@@ -150,6 +166,9 @@ float paperGround(vec2 world, float fp, out vec3 albedo, out vec3 normal, out fl
     // Deep winter woods were the wash's full dark green over a white sheet. Without snow the wash is unchanged.
     if (paperWooded(o, fp)) {
       vec3 washed = paperWash(albedo, o, fp);
+      // Where the marks are not painted flat (under modelled trees, past their footprint) the floor takes their mean.
+      float share = uPaperSymbols == 3 ? 1.0 : uPaperSymbols == 1 ? 1.0 - paperMarkVisibility(fp) : uPaperSymbols == 2 ? 1.0 - paperScallopVisibility(fp) : 0.0;
+      if (share > 0.0) washed = paperWoodMean(washed, o.woods, share);
       albedo = snow > 0.0 ? paperMix(washed, albedo, 0.6 * snow) : washed;
     }
   }

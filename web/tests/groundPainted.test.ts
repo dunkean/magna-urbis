@@ -7,6 +7,7 @@ import { PAINTED_MAP_FAMILY } from '../src/render/ground/families/painted-map';
 import { illustrationWash, type IllustrationRecipe } from '../src/render/ground/modules/illustration/illustration';
 import { loadPaintedAtlas } from '../src/render/ground/modules/painted/paintedAtlas';
 import { paperBrushAtlas } from '../src/render/ground/modules/paper/paperBrushes';
+import { paperMarkCover } from '../src/render/ground/modules/paper/paper';
 import {
   VEGETATION_BILLBOARD_BASE,
   VEGETATION_BILLBOARD_CELL,
@@ -24,7 +25,7 @@ import { VEGETATION_FAMILY_ROW, vegetationFamilyId, vegetationFloraTexture, vege
 import { ochreHerb } from '../src/render/ground/modules/climate';
 import { PAINTED_WOODS, paintedWoodsCell, paintedWoodsCells, paintedWoodsGap, paintedWoodsKeep, paintedWoodsRoot } from '../src/render/ground/modules/painted/paintedPlacement';
 import type { AnyGroundBakeContext } from '../src/render/ground/module';
-import { paintedCommon, paintedContext, type PaintedMapRecipe } from '../src/render/ground/modules/painted/painted';
+import { paintedCommon, paintedContext, paintedHerb, type PaintedMapRecipe } from '../src/render/ground/modules/painted/painted';
 import { ground as paintedMap } from '../src/render/style/styles/painted-map';
 
 // Vite's browser asset plugin inlines these PNGs. Vitest's server transform substitutes path strings.
@@ -99,7 +100,7 @@ describe('painted map on the GPU', () => {
       [await loadPaintedAtlas('inked'), 4],
       [paperBrushAtlas(), 8],
     ] as const) {
-      expect([atlas.width, atlas.height]).toEqual([1024, 2 * (128 - firstCell)]);
+      expect([atlas.width, atlas.height]).toEqual([1024, VEGETATION_CROWN_ROWS * (128 - firstCell)]);
       const pixels = atlas.data as Uint8Array;
       for (let cell = firstCell; cell <= 64; cell *= 2) {
         const top = VEGETATION_CROWN_ROWS * (cell - firstCell);
@@ -185,6 +186,18 @@ describe('painted map on the GPU', () => {
     expect(vegetationZone(undefined, 26, 2600)).toBe('tropical');
   });
 
+  it('draws shrubs and tufts under tree size, the same in the pick and the flora table', () => {
+    const data = vegetationFloraTexture().data as Float32Array;
+    const sizes = new Map<string, number>();
+    for (let i = 0; i < 64; i++) {
+      const pick = vegetationPick('temperate', 1, 0, (i * 0x9e3779b9) >>> 0);
+      expect(data[((VEGETATION_FAMILY_ROW + vegetationFamilyId(pick.family)) * 5 + 1) * 4 + 3]).toBeCloseTo(pick.size, 6);
+      sizes.set(pick.family, pick.size);
+    }
+    expect(sizes.get('shrub')).toBe(0.45);
+    expect(sizes.get('broadleaf')).toBe(1);
+  });
+
   it('places woods roots inside their turned cells, the same lattice in 2D and 3D', () => {
     const glsl = readFileSync(new URL('../src/render/ground/modules/painted/paintedTrees.glsl', import.meta.url), 'utf8');
     for (const name of ['woodsTurn', 'woodsJitter', 'clusterWavelength', 'clusterSalt', 'clusterGain']) expect(glsl).toContain(`uPaintedStamps_${name}`);
@@ -225,6 +238,18 @@ describe('painted map on the GPU', () => {
     expect(ochreHerb([1.1, 0.906, 0.848])).toEqual([1.1, 0.906, 0.848]);
   });
 
+  it('turns a cold autumn sward straw, not orange, and leaves warm climates alone', () => {
+    const savanna = [1.12 / 0.72, 1.0 / 1.14, 0.74 / 0.74];
+    expect(paintedHerb(savanna, 24)).toEqual(ochreHerb(savanna));
+    const [r, g] = paintedHerb([1.07, 0.9, 0.81], 2);
+    expect(r / g).toBeLessThan(1.1);
+  });
+
+  it('gives a Parchment wood floor the mean cover of its marks', () => {
+    expect(paperMarkCover(0.5)).toBeGreaterThan(0.6);
+    expect(paperMarkCover(0.5)).toBeLessThan(0.7);
+  });
+
   it('prepares the shared Physical recipe and assembles every pass', () => {
     const paint = { grain: 0.02 } as unknown as PaintedMapRecipe['paintedMap']['paint'];
     const recipe = { schemaVersion: 1, kind: 'paintedMap', paintedMap: { seed: 7, climate: { temperature: 12, rainfall: 850, date: 0.5 }, water: { visible: true, lakes: true, waves: 1 }, forest: true, paint } } as unknown as PaintedMapRecipe;
@@ -247,7 +272,7 @@ describe('painted map on the GPU', () => {
   it('binds every module of every pass through the family context hook', () => {
     const grey = [0.5, 0.5, 0.5] as const;
     const paint = {
-      ...Object.fromEntries(['grass', 'moss', 'dryGrass', 'stone', 'town', 'sand', 'seaDeep', 'seaMiddle', 'seaShallow', 'waterLine', 'fieldInk', 'orchard', 'wood', 'crownInk'].map(k => [k, grey])),
+      ...Object.fromEntries(['grass', 'moss', 'dryGrass', 'stone', 'strata', 'town', 'sand', 'seaDeep', 'seaMiddle', 'seaShallow', 'waterLine', 'fieldInk', 'orchard', 'wood', 'crownInk'].map(k => [k, grey])),
       crops: [grey, grey, grey, grey],
       crowns: [grey, grey, grey, grey],
       grain: 0.02,

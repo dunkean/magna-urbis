@@ -45,6 +45,10 @@ vec3 paperWash(vec3 rgb, float liquid, float canopy, vec3 paper) {
   return mix(land, water * tint, liquid);
 }`;
 
+/** Longest cast-shadow ray, in metres: the march shades what a tile resolves as objects (crowns, cliffs, buildings),
+ * the same at every tier. */
+export const MATERIAL_SHADOW_REACH = 32;
+
 /** Both camera projections address the same texture planes. UVs are relative to the interior. */
 export const MATERIAL_LIGHT_GLSL = `// Presentation of material planes
 uniform vec4 uMaterialSun;
@@ -137,7 +141,10 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye, vec4 tileGrad) {
   // The gutter is measured in level-0 texels. Leave half a texel of the coarsest level sampled
   // for bilinear taps, and fit the whole ray inside that gutter even at distant mip levels.
   float shadowMargin = ${MATERIAL_TILE_GUTTER}. - .5 * exp2(ceil(lod));
-  float stepTexels = min(1.4 * sampled, shadowMargin / max(float(uMaterialSteps), 1.));
+  float steps = max(float(uMaterialSteps), 1.);
+  // The ray is at most MATERIAL_SHADOW_REACH metres at every tier, so a world point's cast shadow does not depend on the
+  // tile that carries it; relief at larger scales is shaded by materialLand's form term.
+  float stepTexels = min(min(1.4 * sampled, shadowMargin / steps), ${MATERIAL_SHADOW_REACH}. * px * uvPerMetre / steps);
   float stepMetres = stepTexels / (px * uvPerMetre);
   vec2 stride = sun.xy * (stepTexels / side);
   for (int i = 1; i <= uMaterialSteps; ++i) {

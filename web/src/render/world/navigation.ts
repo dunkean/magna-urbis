@@ -26,6 +26,8 @@ export function setNavigationSpeed(factor: number): void {
 }
 /** Radians per CSS pixel of a look drag. */
 const LOOK_RATE = 0.003;
+/** Half the height of a flyer's body around his eye: he is stopped by buildings and fences it meets. */
+const FLY_BODY = 0.4;
 /** Pitch of a walker who arrives: just under the horizon (the separate 3D view's 0.08 rad below it). */
 const ARRIVAL_PITCH = Math.PI / 2 - 0.08;
 /** Back to the orbit: the ground looked at becomes its centre when it lies within this many viewport heights (at the
@@ -67,7 +69,8 @@ export function leaveFreeEye(view: View, pitch: number, cssW: number, cssH: numb
 
 /** A free eye moved for `seconds` by held keys: `forward` and `right` in -1..1 (and `up` when flying), `fast` with
  * Shift. Walking goes along the ground the eye faces and stays at a person's height over it; flying goes along the look
- * at its altitude, never closer to the ground than a walking eye, and stopped by solid rock (WorldRelief.solidAt). */
+ * at its altitude, never closer to the ground than a walking eye, and stopped by solid rock (WorldRelief.solidAt) and by
+ * the buildings his body meets (he passes over a roof once his body clears its top storey). */
 export function moveFreeEye(view: View, mode: 'walk' | 'fly', forward: number, right: number, up: number, seconds: number, fast: boolean, relief?: WorldRelief, collisions?: Terrain3dCollisions): View {
   const yaw = wrapYaw(view.yaw),
     sinYaw = Math.sin(yaw),
@@ -87,9 +90,14 @@ export function moveFreeEye(view: View, mode: 'walk' | 'fly', forward: number, r
     dy = right * sinYaw - forward * cosYaw * along,
     dz = up - forward * Math.cos(pitch);
   const step = (FLIGHT_SPEED * speedFactor * (fast ? FLIGHT_FAST : 1) * seconds) / Math.max(1, Math.hypot(dx, dy, dz)),
-    eye = Math.max(view.eye ?? 0, walkingEye(relief, view.cx, view.cy)) + dz * step;
-  let cx = view.cx + dx * step,
+    eye0 = Math.max(view.eye ?? 0, walkingEye(relief, view.cx, view.cy));
+  let eye = eye0 + dz * step,
+    cx = view.cx + dx * step,
     cy = view.cy + dy * step;
+  if (collisions) {
+    [cx, cy] = collisions.move(view.cx, view.cy, dx * step, dy * step, undefined, 1, walkPoint, { feet: eye0 - FLY_BODY, tall: 2 * FLY_BODY });
+    if (collisions.solid(cx, cy, eye - FLY_BODY, eye + FLY_BODY)) eye = eye0;
+  }
   // Solid rock (the walls of a cave) stops a flyer below its top: he slides along it instead of being lifted over it,
   // out through the roof. Nothing else stops him; above the rock he flies over it.
   const solid = relief?.solidAt;

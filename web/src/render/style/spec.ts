@@ -65,6 +65,11 @@ export interface LightDetail {
   trees?: false;
 }
 
+/** The relief ink of one climate zone on a paper sheet: a rock tint on steep faces (share of the tint), the lee hatch (amount,
+ * 0 none; its ink, else the sheet's) and ledge lines that follow the contours (bed height in metres). */
+export type PaperMountain = Readonly<{ rock: string; share: number; hatch: number; hatchInk?: string; ledge?: Readonly<{ bed: number; ink: string; amount: number }> }>;
+export type PaperMountains = Readonly<Record<ClimateZone, PaperMountain>>;
+
 /** Choices made by the concrete ground variant, independently of its recipe's base look. */
 export interface GroundSpec {
   definition: TerrainStyleDefinition;
@@ -73,6 +78,8 @@ export interface GroundSpec {
   climateWaterTint?: number;
   groundWoods?: true;
   paperSymbols?: Readonly<{ density: number; fill?: string; ink?: string; drawing?: WoodDrawing }>;
+  /** Mountains drawn per climate zone (paper grounds with relief): replaces the palette's single hatch. */
+  paperMountains?: PaperMountains;
   paperCanopy?: true;
   surveyContours?: true;
   shadedLandBackdrop?: true;
@@ -173,7 +180,7 @@ export type StyleMaterialRecipe =
       /** The Painted map's tree passes over this ground (the FMG embed's detailed view): that style's own material recipe. */
       paintedTrees?: PaintedMapStyleMaterial;
     }>
-  | Readonly<{ kind: 'paper'; paper: Paper; hatchInk?: string; symbols?: PaperSymbols; winter?: Readonly<{ season: MaterialSeason; ink: string }>; cavern?: PaperCavern; params?: GroundParamOverrides }>
+  | Readonly<{ kind: 'paper'; paper: Paper; hatchInk?: string; mountains?: Readonly<{ zones: PaperMountains; biome?: string }>; symbols?: PaperSymbols; winter?: Readonly<{ season: MaterialSeason; ink: string }>; cavern?: PaperCavern; params?: GroundParamOverrides }>
   | Readonly<{ kind: 'illustration'; paper: string; wash?: Readonly<{ atlas: 'color' | 'ink'; season: MaterialSeason }> }>
   | PaintedMapStyleMaterial
   | Readonly<{ kind: 'elevation'; ramp: ColorRamp }>;
@@ -185,7 +192,7 @@ export type MaterialModule = 'relief' | 'hillshade' | 'hypsometry' | 'paper' | '
 export const MATERIAL_RECIPE_VERSION = 1;
 
 type Rgb = readonly [number, number, number];
-const paintedMapColors = ['grass', 'moss', 'dryGrass', 'stone', 'town', 'sand', 'seaDeep', 'seaMiddle', 'seaShallow', 'waterLine', 'fieldInk', 'orchard', 'wood', 'crownInk'] as const;
+const paintedMapColors = ['grass', 'moss', 'dryGrass', 'stone', 'strata', 'town', 'sand', 'seaDeep', 'seaMiddle', 'seaShallow', 'waterLine', 'fieldInk', 'orchard', 'wood', 'crownInk'] as const;
 const paintedMapScaleLimits = { beachWidth: [1, 200], shelfWidth: [10, 1000], crownSpacing: [4, 32], rowSpacing: [1, 64] } as const;
 type ColorQuartet = readonly [Rgb, Rgb, Rgb, Rgb];
 export type PaintedMapPaint = Readonly<Record<(typeof paintedMapColors)[number], Rgb> & Record<keyof typeof paintedMapScaleLimits, number> & { crops: ColorQuartet; crowns: ColorQuartet; grain: number; crownAtlas?: 'inked' }>;
@@ -224,6 +231,8 @@ type PaperPaint = Readonly<{
   elevation: boolean;
   heightRange?: readonly [number, number] | null;
   hatch?: Readonly<{ amount: number; ink: Rgb }> | null;
+  /** The zone's mountain drawing (GroundSpec.paperMountains): rock tint and share on steep faces, ledge ink and amount, bed (m, 0 none). */
+  mount?: Readonly<{ rock: Rgb; share: number; ledge: Rgb; ledgeAmount: number; bed: number }> | null;
   symbols?: Readonly<{ fill: Rgb; ink: Rgb; wash: Rgb; washOpacity: number; density: number; leaf: number; autumn: number; snow: number; spring: number; conifer: number; palm: number; larch: number; zone: ClimateZone; drawing?: WoodDrawing | null }> | null;
   cavern?: Readonly<{ color: Rgb; minerals: PaperCavern['minerals'] }> | null;
   /** The winter sheet: seasonPalette.ts snowTerms of the date, the calendar's low-ground snow and the hatching ink. */

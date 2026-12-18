@@ -156,6 +156,31 @@ float paintHoldings(inout vec3 albedo, vec2 at, float texture, float fp, bool te
   return distance;
 }
 
+// Rock as painted: facets, then beds that follow the contours (the phase is the height, as landGround.glsl's
+// ledges). Past its footprint a bed gives its mean warm share (0.35), so far and near rock keep one colour.
+vec3 paintRock(vec2 at, float fp, float height, float grade, float bloom, float mottle) {
+  float humid = rainfall() / max(20.0 * temperature() + 280.0, 120.0);
+  float arid = 1.0 - sm(0.3, 0.75, humid);
+  float frost = 1.0 - sm(2.0, 10.0, temperature() - 0.0065 * max(height, 0.0));
+  // Facets from the ground's own pigments: no extra noise in this pass (its cold FXC compile is the limit).
+  vec3 stone = uPaintStone * (1.0 + 0.07 * (sm(-0.1, 0.1, mottle - 0.6 * bloom) - 0.5) + 0.06 * mottle);
+  float face = sm(0.35, 0.9, grade) * (0.3 + 0.7 * arid) * (1.0 - 0.5 * frost);
+  if (face <= 0.01) return stone;
+  // A thick inked bed, its tone and warm share; a thin bed adds tone only.
+  float z = height / uPaintedRock_bedThick + 0.35 * mottle + 0.25 * bloom;
+  float keep = 1.0 - sm(0.125, 0.25, fp * (grade + 0.3) / (0.55 * uPaintedRock_bedThick));
+  float bedTone = float(fhash(ivec3(int(floor(z)), 0, 0), paintSeed() + uPaintedRock_salt) & 255u) / 255.0 - 0.5;
+  float thin = height / uPaintedRock_bedThin + 0.35 * mottle;
+  float thinKeep = 1.0 - sm(0.125, 0.25, fp * (grade + 0.3) / (0.55 * uPaintedRock_bedThin));
+  float tone = keep * bedTone + 0.6 * thinKeep * (float(fhash(ivec3(int(floor(thin)), 1, 0), paintSeed() + uPaintedRock_salt) & 255u) / 255.0 - 0.5);
+  float ink = keep * paintLine((fract(z + 0.5) - 0.5) * uPaintedRock_bedThick / max(grade, 0.3), 0.35, max(fp * 0.55, 0.26));
+  float warm = mix(0.35, sm(-0.1, 0.4, bedTone), keep);
+  stone *= 1.0 + 0.22 * face * tone;
+  // The only orange of the rock: arid beds.
+  stone = prmix(stone, uPaintStrata, 0.55 * face * arid * warm);
+  return prmix(stone, uPaintFieldInk, 0.3 * face * ink * (1.0 - sm(4.0, 8.0, fp)));
+}
+
 PaintedGround paintedGround(vec2 at, float fp) {
   PaintedGround g = PaintedGround(false, false, uPaintGrass, 0.0, vec2(0.0), 0.0, 1e9, 0.0, 0.0);
   if (!mHeightContains(at)) {
@@ -174,7 +199,7 @@ PaintedGround paintedGround(vec2 at, float fp) {
   // The season's herb tint (the climate zone's calendar) over the summer-to-dry grass of the date.
   vec3 green = prmix(uPaintDryGrass, uPaintGrass, 0.48 + 0.44 * uPaintRows.w) * prmix(vec3(1.0), uPaintHerb, 0.8);
   vec3 grass = prmix(green, uPaintMoss, sm(-0.15, 0.65, -mottle + 0.31 * bloom) * 0.76);
-  g.albedo = prmix(grass, uPaintStone, sm(0.2, 0.65, grade + 0.1 * mottle) * 0.72) + (0.018 * bloom + grain + paintGrassStrokes(at, bloom, mottle, fp));
+  g.albedo = prmix(grass, paintRock(at, fp, surface.x, grade, bloom, mottle), sm(0.2, 0.65, grade + 0.1 * mottle) * 0.72) + (0.018 * bloom + grain + paintGrassStrokes(at, bloom, mottle, fp));
   g.height = surface.x;
   g.gradient = surface.yz;
   float width = uPaintShape.y * (0.92 + 0.58 * mottle + 0.19 * bloom);

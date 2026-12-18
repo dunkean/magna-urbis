@@ -34,7 +34,7 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
       ['broadleaf', 1],
     ],
     marsh: [
-      ['broadleaf', 2],
+      ['willow', 2],
       ['shrub', 1],
     ],
     orchard: [['orchard', 1]],
@@ -46,7 +46,8 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
   },
   continental: {
     woods: [
-      ['broadleaf', 4],
+      ['broadleaf', 3],
+      ['birch', 1.5],
       ['conifer', 1],
     ],
     needle: [['conifer', 1]],
@@ -68,7 +69,7 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
   nordic: {
     woods: [
       ['conifer', 2],
-      ['broadleaf', 1],
+      ['birch', 1.2],
     ],
     needle: [['conifer', 1]],
     scrub: [
@@ -90,8 +91,8 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
     ],
     needle: [['conifer', 1]],
     scrub: [
-      ['shrub', 2],
-      ['conifer', 1],
+      ['dwarf', 2],
+      ['shrub', 1],
     ],
     marsh: [['shrub', 1]],
     orchard: [['orchard', 1]],
@@ -100,14 +101,14 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
   },
   arctic: {
     woods: [
-      ['conifer', 2],
-      ['shrub', 2],
+      ['dwarf', 2],
+      ['conifer', 1],
       ['dead', 0.3],
     ],
     needle: [['conifer', 1]],
     scrub: [
-      ['shrub', 3],
-      ['grass', 1],
+      ['dwarf', 2],
+      ['tussock', 1.5],
     ],
     marsh: [
       ['shrub', 1],
@@ -155,8 +156,9 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
     ],
     needle: [['conifer', 1]],
     scrub: [
-      ['shrub', 2],
-      ['grass', 1],
+      ['tussock', 2],
+      ['thorn', 1.5],
+      ['shrub', 1],
     ],
     marsh: [
       ['broadleaf', 1],
@@ -173,9 +175,9 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
     ],
     needle: [['savanna', 1]],
     scrub: [
-      ['shrub', 2],
+      ['thorn', 2],
       ['savanna', 1],
-      ['grass', 1],
+      ['tussock', 1],
     ],
     marsh: [
       ['palm', 1],
@@ -196,8 +198,8 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
     ],
     needle: [['savanna', 1]],
     scrub: [
-      ['shrub', 2],
-      ['grass', 1],
+      ['thorn', 2],
+      ['succulent', 1.5],
       ['dead', 0.3],
     ],
     marsh: [['palm', 1]],
@@ -210,7 +212,8 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
   },
   tropical: {
     woods: [
-      ['broadleaf', 5],
+      ['jungle', 4],
+      ['broadleaf', 1.5],
       ['palm', 1],
     ],
     needle: [['broadleaf', 1]],
@@ -219,7 +222,7 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
       ['palm', 0.5],
     ],
     marsh: [
-      ['broadleaf', 1],
+      ['mangrove', 2],
       ['palm', 1],
     ],
     orchard: [
@@ -230,14 +233,17 @@ const ZONES: Readonly<Record<ClimateZone, ZoneMix>> = {
     winterBare: false,
   },
   wetland: {
-    woods: [['broadleaf', 1]],
+    woods: [
+      ['broadleaf', 2],
+      ['willow', 1],
+    ],
     needle: [['conifer', 1]],
     scrub: [
       ['shrub', 2],
       ['grass', 1],
     ],
     marsh: [
-      ['broadleaf', 1],
+      ['willow', 2],
       ['grass', 1],
       ['shrub', 1],
     ],
@@ -257,7 +263,7 @@ export const VEGETATION_FAMILY_ROW = CLIMATE_ZONES.length * VEGETATION_ROWS_PER_
 export const VEGETATION_FAMILY_NAMES = Object.keys(VEGETATION_FAMILIES) as VegetationFamily[];
 export const vegetationFamilyId = (name: VegetationFamily): number => VEGETATION_FAMILY_NAMES.indexOf(name);
 
-const DECIDUOUS: ReadonlySet<VegetationFamily> = new Set(['broadleaf', 'orchard']);
+const DECIDUOUS: ReadonlySet<VegetationFamily> = new Set(['broadleaf', 'orchard', 'birch', 'willow']);
 /** The leaf tint of each family, laid over the brush's shade (the palette's crown colours vary it per tree). */
 const TINTS: Readonly<Record<VegetationFamily, string>> = {
   broadleaf: '#86c878',
@@ -274,6 +280,41 @@ const TINTS: Readonly<Record<VegetationFamily, string>> = {
   olive: '#a6b08c',
   holmOak: '#61804f',
   cypress: '#3f6a4c',
+  // Biome specimens: pale birch, deep jungle, dark mangrove, grey-green willow, blue-green succulent, dusty thorn, straw tussock,
+  // dark dwarf shrub.
+  birch: '#9cc47a',
+  jungle: '#4f8f52',
+  mangrove: '#5f8a5a',
+  willow: '#a3bf7c',
+  succulent: '#7fa37a',
+  thorn: '#9aa07a',
+  tussock: '#b3ad72',
+  dwarf: '#7d9466',
+};
+/** Crown size of each family as a share of the woods lattice radius: a shrub or a grass tuft picked by a scrub or marsh row is
+ * drawn under tree size. Never above 1: each ground pixel searches three cells, a larger crown would be cut. */
+const SIZES: Readonly<Record<VegetationFamily, number>> = {
+  broadleaf: 1,
+  conifer: 0.85,
+  palm: 0.75,
+  savanna: 1,
+  dead: 0.8,
+  leafless: 1,
+  shrub: 0.45,
+  orchard: 1,
+  grass: 0.3,
+  stonePine: 1,
+  olive: 0.7,
+  holmOak: 0.9,
+  cypress: 0.8,
+  birch: 0.85,
+  jungle: 1,
+  mangrove: 0.8,
+  willow: 0.95,
+  succulent: 0.4,
+  thorn: 0.5,
+  tussock: 0.25,
+  dwarf: 0.35,
 };
 /** Crown radius to brush uv: a crown of radius 1 spans 0.85 of its cell (54.5 of 64 px), the share the broad crowns are drawn
  * to; a narrower family (cypress) draws its plan smaller in the same cell. The 3D sprite shares the cell, so its side is the
@@ -306,7 +347,7 @@ let flora: GroundTextureData | undefined;
 /**
  * uPaintedFlora (RGBA32F, 5 texels wide). Row zone * 6 + r (r: woods, scrub, marsh, orchard, hedge, needle woods): texels 0..3
  * (family id, weight), texel 4 (entry count, total weight). Family rows hold the overhead brush range, UV scale,
- * seasonal leaf flag and RGB tint. Static: one table serves every map.
+ * seasonal leaf flag, then RGB tint and crown size. Static: one table serves every map.
  */
 export function vegetationFloraTexture(name = 'uPaintedFlora'): GroundTextureData {
   if (flora && flora.name === name) return flora;
@@ -324,7 +365,7 @@ export function vegetationFloraTexture(name = 'uPaintedFlora'): GroundTextureDat
   VEGETATION_FAMILY_NAMES.forEach((family, id) => {
     const { first, count } = VEGETATION_FAMILIES[family];
     data.set([first, count, VEGETATION_BRUSH_SCALE, DECIDUOUS.has(family) ? 1 : 0], (VEGETATION_FAMILY_ROW + id) * 5 * 4);
-    data.set([...hex(TINTS[family]), 0], ((VEGETATION_FAMILY_ROW + id) * 5 + 1) * 4);
+    data.set([...hex(TINTS[family]), SIZES[family]], ((VEGETATION_FAMILY_ROW + id) * 5 + 1) * 4);
   });
   return (flora = { name, width: 5, height: rows, format: 'rgba32f', data, filter: 'nearest' });
 }
@@ -340,6 +381,8 @@ export interface VegetationBrush {
   tint: readonly [number, number, number];
   sheds: boolean;
   bare: number;
+  /** Crown size as a share of the woods lattice radius (paintPick's Brush.size). */
+  size: number;
 }
 
 const fraction = (bits: number, shift: number): number => ((bits >>> shift) & 255) / 256;
@@ -365,7 +408,7 @@ export function vegetationPick(zone: ClimateZone, setting: number, needle: numbe
   const { first, count } = VEGETATION_FAMILIES[family],
     leafless = VEGETATION_FAMILIES.leafless;
   const tint = hex(TINTS[family]);
-  return { index: first + (more % count), family, turn: (fraction(more, 8) - 0.5) * 0.6, mirror: (more & 65536) !== 0, tint: [tint[0], tint[1], tint[2]], sheds: DECIDUOUS.has(family) && mix.winterBare, bare: leafless.first + (more % leafless.count) };
+  return { index: first + (more % count), family, turn: (fraction(more, 8) - 0.5) * 0.6, mirror: (more & 65536) !== 0, tint: [tint[0], tint[1], tint[2]], sheds: DECIDUOUS.has(family) && mix.winterBare, bare: leafless.first + (more % leafless.count), size: SIZES[family] };
 }
 
 /**

@@ -483,7 +483,8 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
     material = Object.freeze({
       kind: 'paper',
       paper: Object.freeze({ ...paper, color: sheet.paper, ramp: paper.ramp.length ? sheet.hypso : [] }),
-      ...(paper.hatch ? { hatchInk: sheet.ink } : {}),
+      ...(paper.hatch || (relief && !underdark && spec.paperMountains) ? { hatchInk: sheet.ink } : {}),
+      ...(relief && !underdark && spec.paperMountains && { mountains: Object.freeze({ zones: spec.paperMountains, ...(biome ? { biome } : {}) }) }),
       ...(wash &&
         paperSymbols && {
           symbols: Object.freeze({
@@ -650,6 +651,10 @@ function preparePaperMaterial(style: Extract<StyleMaterialRecipe, { kind: 'paper
     return { terms, low: seasonPaint(date, zone, calendar).snow, ink: rgb(ink) };
   };
   const winter = style.kind === 'paper' && style.winter ? prepareWinter(style.winter) : undefined;
+  // The zone's mountain drawing takes the place of the palette's hatch.
+  const mountain = style.kind === 'paper' && style.mountains ? style.mountains.zones[zoneOf(style.mountains.biome)] : undefined;
+  const hatchInk = style.kind === 'paper' ? (mountain?.hatchInk ?? style.hatchInk) : undefined;
+  const hatch = mountain ? mountain.hatch : paper.hatch;
   const prepareSymbols = ({ fill, ink, wash, washOpacity, density, seasonal, season, drawing }: NonNullable<typeof symbols>) => {
     const { biome, calendar, date } = season;
     const zone = zoneOf(biome);
@@ -680,7 +685,8 @@ function preparePaperMaterial(style: Extract<StyleMaterialRecipe, { kind: 'paper
       shade: paper.shade,
       grain: paper.grain,
       elevation: style.kind === 'elevation',
-      ...(style.kind === 'paper' && paper.hatch && style.hatchInk ? { hatch: { amount: paper.hatch, ink: rgb(style.hatchInk) } } : {}),
+      ...(hatch && hatchInk ? { hatch: { amount: hatch, ink: rgb(hatchInk) } } : {}),
+      ...(mountain && { mount: { rock: rgb(mountain.rock), share: mountain.share, ledge: rgb(mountain.ledge?.ink ?? '#000000'), ledgeAmount: mountain.ledge?.amount ?? 0, bed: mountain.ledge?.bed ?? 0 } }),
       ...(symbols && { symbols: prepareSymbols(symbols) }),
       ...(cavern && { cavern: { color: rgb(cavern.color), minerals: cavern.minerals } }),
       ...(winter && { winter }),

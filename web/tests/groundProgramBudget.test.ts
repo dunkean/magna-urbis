@@ -24,7 +24,9 @@ describe('display ground program budget', () => {
 // stripped) plus 10 %. A program that grows past it, or a family that gains passes, gets measured again.
 // Raised on 2026-12-11 for the land-class marks (LU-5): painted-ground 48.5 -> 52.3 kB, FXC cold 1.19 -> 1.44 s
 // (once per session), Vulkan +5 ms; accepted by the owner.
-const STRIPPED_CEILING = 52_500;
+// Raised on 2026-12-18 for the painted rock beds: painted-ground 51.4 -> 53.0 kB, FXC cold interleaved with the previous
+// build 3.08-4.59 s before vs 3.59-4.11 s after (within noise on a loaded machine), Vulkan 33 ms.
+const STRIPPED_CEILING = 53_000;
 const PHYSICAL_PASSES = 16;
 
 describe('GPU ground bake programs', () => {

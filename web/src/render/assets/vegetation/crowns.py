@@ -1,8 +1,8 @@
 """Author overhead crowns and upright billboards that the vegetation atlases lack or draw wrongly.
 
-The runtime atlases (vegetationAtlas.ts) hold 32 brush cells per style: the overhead crown PNGs (16 x 2 cells, levels 4 to 64 px,
-8 to 64 px for Parchment) and the upright billboard PNGs (8 x 4 cells of 128 px). This script rewrites only the cells it owns
-and keeps every other authored cell byte for byte:
+The runtime atlases (vegetationAtlas.ts) hold 48 brush cells per style: the overhead crown PNGs (16 x 3 cells, levels 4 to 64 px,
+8 to 64 px for Parchment) and the upright billboard PNGs (8 x 6 cells of 128 px). This script rewrites only the cells it owns
+and keeps every other authored cell byte for byte (a two-row atlas of 32 cells is first grown to three rows, grow_rows):
 
 - savanna 10-12: round acacia crowns seen from above (flat layered pads of pinnate foliage), replacing the side-view drawings;
 - dead 13 of the inked atlas: the Painted atlas's branched snag seen from above, inked, replacing an upright stick, and as
@@ -17,6 +17,8 @@ composed at 4x supersampling and box-filtered down, so the 64 px level stays sha
 For Painted Map 2, the acacia, albizia, leafless oak and one olive pair come from the ImageGen sheet
 `sheets/inked-acacia-olive-winter.png`. Its top row is the orthographic plan and its bottom row is the matching profile.
 The cypresses (30–31) in all three styles use the paired plans and columnar profiles from `sheets/mediterranean-cypresses.png`.
+The biome specimens (32–47: birch, jungle, mangrove, willow, succulent, thorn, tussock, dwarf shrub) come from the four
+`sheets/biome-*.png` sheets in the same plan-over-profile layout, in all three styles (BIOME_SHEETS).
 
 Run with Python, Pillow and NumPy:  python crowns.py [--output DIR]
 """
@@ -41,6 +43,16 @@ BOARD = 128
 BOARD_COLUMNS = 8
 BOARD_BASE = 120
 BOARD_GUTTER = 8
+# Brush rows of the crown atlas (VEGETATION_CROWN_ROWS) and of the billboard atlas (VEGETATION_BILLBOARD_ROWS).
+ROWS = 3
+BOARD_ROWS = 6
+# The biome sheets: file, brush ids left to right, plan size in the 64 px cell.
+BIOME_SHEETS = (
+    ('biome-cold.png', (32, 33, 46, 47), (52, 52, 40, 40)),
+    ('biome-wet.png', (38, 39, 36, 37), (56, 56, 54, 54)),
+    ('biome-tropical-dry.png', (34, 35, 40, 41), (58, 58, 34, 34)),
+    ('biome-scrub.png', (42, 43, 44, 45), (48, 48, 36, 36)),
+)
 
 # Plan diameter of each family as a share of its 64 px cell (alpha over one half): the 2D crown's drawn size.
 PLAN = {'savanna': 0.87, 'dead': 0.74, 'stonePine': 0.88, 'olive': 0.8, 'holmOak': 0.85}
@@ -306,11 +318,10 @@ def to_cell(canvas, style):
 
 def write_crown(atlas, first, brush, cell):
     """Write a 64 px cell and its coarser levels (2x2 means) into the stacked crown atlas."""
-    rows = 2
     level = cell
     size = CELL
     while size >= first:
-        top = rows * (size - first)
+        top = ROWS * (size - first)
         x0, y0 = (brush % COLUMNS) * size, top + (brush // COLUMNS) * size
         atlas[y0:y0 + size, x0:x0 + size] = np.rint(np.clip(level, 0, 1) * 255).astype(np.uint8)
         if size == first:
@@ -323,7 +334,7 @@ def ink_snag(inked, painted, brush):
     """The painted atlas's overhead snag in the inked convention: the same branches, drawn in ink over a darker shade."""
     size = CELL
     while size >= 4:
-        top = 2 * (size - 4)
+        top = ROWS * (size - 4)
         x0, y0 = (brush % COLUMNS) * size, top + (brush // COLUMNS) * size
         cell = painted[y0:y0 + size, x0:x0 + size].astype(np.float32)
         out = np.zeros_like(cell)
@@ -332,6 +343,27 @@ def ink_snag(inked, painted, brush):
         out[..., 3] = cell[..., 3]
         inked[y0:y0 + size, x0:x0 + size] = np.rint(out).astype(np.uint8)
         size //= 2
+
+
+def grow_rows(atlas, first):
+    """A crown atlas of fewer brush rows in the ROWS layout: each level block keeps its cells, the new rows start empty."""
+    rows = atlas.shape[0] // (2 * CELL - first)
+    if rows == ROWS:
+        return atlas
+    grown = np.zeros((ROWS * (2 * CELL - first), COLUMNS * CELL, 4), np.uint8)
+    size = CELL
+    while size >= first:
+        old, new = rows * (size - first), ROWS * (size - first)
+        grown[new:new + rows * size] = atlas[old:old + rows * size]
+        size //= 2
+    return grown
+
+
+def grow_board(board):
+    """A billboard atlas of fewer rows padded to BOARD_ROWS."""
+    grown = np.zeros((BOARD_ROWS * BOARD, BOARD_COLUMNS * BOARD, 4), np.uint8)
+    grown[:board.shape[0]] = board
+    return grown
 
 
 def fix_premultiplied(atlas):
@@ -417,8 +449,8 @@ def main():
     for style in ('painted', 'painted-inked', 'paper'):
         medium = 'paper' if style == 'paper' else 'painted'
         first = 8 if style == 'paper' else 4
-        crowns = np.array(Image.open(ROOT / f'{style}-crowns.png').convert('RGBA'))
-        if crowns.shape != (2 * (2 * CELL - first), COLUMNS * CELL, 4):
+        crowns = grow_rows(np.array(Image.open(ROOT / f'{style}-crowns.png').convert('RGBA')), first)
+        if crowns.shape != (ROWS * (2 * CELL - first), COLUMNS * CELL, 4):
             raise ValueError(f'Unexpected {style} crown atlas {crowns.shape}')
         for brush, (family, build, styles) in CROWNS.items():
             if style not in styles:
@@ -427,8 +459,8 @@ def main():
             canvas = compose(tree, family, style, sheets[medium], grain[medium])
             write_crown(crowns, first, brush, to_cell(canvas, style))
         if style == 'painted-inked':
-            ink_snag(crowns, np.array(Image.open(ROOT / 'painted-crowns.png').convert('RGBA')), 13)
-        board = np.array(Image.open(ROOT / f'{style}-billboards.png').convert('RGBA'))
+            ink_snag(crowns, grow_rows(np.array(Image.open(ROOT / 'painted-crowns.png').convert('RGBA')), 4), 13)
+        board = grow_board(np.array(Image.open(ROOT / f'{style}-billboards.png').convert('RGBA')))
         for brush, (source, sx, sy) in BOARDS[style].items():
             rgba = derive_board(board, source, sx, sy)
             check_board(rgba, brush)
@@ -438,6 +470,8 @@ def main():
             warm = Image.open(args.sheets / 'inked-acacia-olive-winter.png').convert('RGBA')
             pack_authored_pairs(warm, crowns, board, style, (10, 11, 26, 15), (56,) * 4)
         pack_authored_pairs(cypresses, crowns, board, style, (30, 31), (19, 28), split=0.33)
+        for name, brushes, sizes in BIOME_SHEETS:
+            pack_authored_pairs(Image.open(args.sheets / name).convert('RGBA'), crowns, board, style, brushes, sizes)
         fix_premultiplied(crowns)
         Image.fromarray(crowns).save(args.output / f'{style}-crowns.png', optimize=True)
         Image.fromarray(board).save(args.output / f'{style}-billboards.png', optimize=True)

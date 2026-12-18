@@ -23,6 +23,16 @@ export const VEGETATION_FAMILIES = {
   olive: { first: 26, count: 2 },
   holmOak: { first: 28, count: 2 },
   cypress: { first: 30, count: 2 },
+  // Biome specimens (crowns.py BIOME_SHEETS): birches, rainforest trees, mangroves, weeping willows, desert succulents, thorn
+  // bushes, grass tussocks, arctic dwarf shrubs.
+  birch: { first: 32, count: 2 },
+  jungle: { first: 34, count: 2 },
+  mangrove: { first: 36, count: 2 },
+  willow: { first: 38, count: 2 },
+  succulent: { first: 40, count: 2 },
+  thorn: { first: 42, count: 2 },
+  tussock: { first: 44, count: 2 },
+  dwarf: { first: 46, count: 2 },
 } as const;
 
 export type VegetationFamily = keyof typeof VEGETATION_FAMILIES;
@@ -36,33 +46,33 @@ export type VegetationStyle = 'painted' | 'inked' | 'paper';
 const CROWNS: Record<VegetationStyle, string> = { painted: paintedCrowns, inked: inkedCrowns, paper: paperCrowns };
 const BILLBOARDS: Record<VegetationStyle, string> = { painted: paintedBillboards, inked: inkedBillboards, paper: paperBillboards };
 
-export const VEGETATION_COUNT = 32;
+export const VEGETATION_COUNT = 48;
 export const VEGETATION_CROWN_COLUMNS = 16;
 export const VEGETATION_CROWN_ROWS = Math.ceil(VEGETATION_COUNT / VEGETATION_CROWN_COLUMNS);
 export const VEGETATION_CROWN_CELL = 64;
 export const VEGETATION_BILLBOARD_COLUMNS = 8;
-export const VEGETATION_BILLBOARD_ROWS = 4;
+export const VEGETATION_BILLBOARD_ROWS = 6;
 export const VEGETATION_BILLBOARD_CELL = 128;
 export const VEGETATION_BILLBOARD_BASE = 120;
 const VEGETATION_BILLBOARD_MAX_MIP = 4;
 
 /**
  * The 3D tree sprites (render/world/paintedTreesShader.ts), built from the billboard PNG at load: per level, the authored side
- * views premultiplied (8 columns, 4 rows of 32 specimens), then beside them the bark plane (R: bark x coverage). The levels are
+ * views premultiplied (8 columns, 6 rows of 48 specimens), then beside them the bark plane (R: bark x coverage). The levels are
  * prefiltered here because the tree layer uploads one nearest-filtered level. Two meta rows hold per specimen the mean colour of
  * its foliage art, then the 2D crown's mean shade and ink weights (crownPlans), which tie the 3D foliage to the 2D crown colour,
  * and in blue the billboard's size correction (billboardScale x 128), which ties its width to the 2D crown's diameter.
  */
 export const VEGETATION_SPRITE_WIDTH = 2048;
-export const VEGETATION_SPRITE_HEIGHT = 768;
+export const VEGETATION_SPRITE_HEIGHT = 1152;
 export const VEGETATION_SPRITE_LEVELS = [
   { cell: 128, x: 0, y: 0 },
-  { cell: 64, x: 0, y: 512 },
-  { cell: 32, x: 1024, y: 512 },
-  { cell: 16, x: 1536, y: 512 },
-  { cell: 8, x: 1792, y: 512 },
+  { cell: 64, x: 0, y: 768 },
+  { cell: 32, x: 1024, y: 768 },
+  { cell: 16, x: 1536, y: 768 },
+  { cell: 8, x: 1792, y: 768 },
 ] as const;
-export const VEGETATION_SPRITE_META = { x: 1920, y: 512 } as const;
+export const VEGETATION_SPRITE_META = { x: 1920, y: 768 } as const;
 
 interface AtlasPixels {
   width: number;
@@ -131,7 +141,7 @@ const smooth = (a: number, b: number, x: number): number => {
 /** The share of an authored pixel (straight RGB, 0..1) that is bark, fruit or blossom rather than foliage: warm or neutral
  * (red at least green) and not yellow-green (green well over blue). Dead and leafless specimens are all wood and twigs, grass
  * keeps its authored colour: both stay natural whole. */
-const WHOLE_ART: ReadonlySet<VegetationFamily> = new Set(['dead', 'leafless', 'grass']);
+const WHOLE_ART: ReadonlySet<VegetationFamily> = new Set(['dead', 'leafless', 'grass', 'tussock']);
 const wholeArt = Array.from({ length: VEGETATION_COUNT }, (_, id) => WHOLE_ART.has(vegetationFamilyOf(id)));
 
 /** Coverage at which a texel counts towards a silhouette's width: the billboard's mean discard level (paintedTreesShader.ts). */

@@ -1,7 +1,7 @@
 import type { Palette } from '../../styles';
 import { waterRamp } from '../../waterStyle';
 import { ALL_TEX, mapGround } from '../defaults';
-import type { PresetSpec } from '../spec';
+import type { PaperMountains, PresetSpec } from '../spec';
 import { landClassStyle } from '../landClasses';
 
 // The pencil contours use a fixed elevation interval. The ground can draw engraved
@@ -116,6 +116,24 @@ export const palette: Palette = {
   cart: { fill: '#eee2c3', stroke: '#4e3b28', accent: '#4e3b28', ornate: false, op: 0.9 },
 };
 
+// Mountains per climate zone: a rock tint on steep faces, the lee hatch (sheet ink unless given) and banded ledges that follow
+// the contours. A grey hatched alpine massif, warm banded outcrops in the desert.
+const SHEET_HATCH = { rock: '#d9cdb0', share: 0.25, hatch: 0.3 } as const;
+const COLD_INK = '#5b5f66';
+const mountains: PaperMountains = {
+  temperate: SHEET_HATCH,
+  continental: SHEET_HATCH,
+  wetland: SHEET_HATCH,
+  mediterranean: { rock: '#e3dcc6', share: 0.4, hatch: 0.25, ledge: { bed: 12, ink: '#8a7a5c', amount: 0.2 } },
+  alpine: { rock: '#cfcabd', share: 0.55, hatch: 0.5, hatchInk: COLD_INK, ledge: { bed: 8, ink: COLD_INK, amount: 0.35 } },
+  nordic: { rock: '#d4d3cb', share: 0.45, hatch: 0.35, hatchInk: COLD_INK, ledge: { bed: 10, ink: '#6a6d70', amount: 0.25 } },
+  arctic: { rock: '#d4d3cb', share: 0.45, hatch: 0.35, hatchInk: COLD_INK, ledge: { bed: 10, ink: '#6a6d70', amount: 0.25 } },
+  steppe: { rock: '#d2bd8c', share: 0.3, hatch: 0.2 },
+  savanna: { rock: '#d3b68a', share: 0.35, hatch: 0.15, ledge: { bed: 18, ink: '#9a6a45', amount: 0.3 } },
+  desert: { rock: '#dcb98a', share: 0.5, hatch: 0, ledge: { bed: 14, ink: '#9a6a45', amount: 0.5 } },
+  tropical: { rock: '#b9bf98', share: 0.3, hatch: 0.3, hatchInk: '#5f6a48' },
+};
+
 export const ground = mapGround(
   { ...palette, contourIndexW: 2.15, contourThinW: 1.22, urban: { ...palette.urban, shadow: { color: '#4e3b28', alpha: preset.houseShadows.opacity, dx: 1.9, dy: 2.3, hatch: false } } },
   {
@@ -124,6 +142,7 @@ export const ground = mapGround(
     vegetation: 'canopy',
     groundWoods: true,
     paperSymbols: { density: 0.5, fill: '#89956e' },
+    paperMountains: mountains,
     shadedLandBackdrop: true,
     paperCanopy: true,
     mapDrawing: { engravedVegetation: true },

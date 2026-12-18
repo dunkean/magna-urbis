@@ -1,4 +1,5 @@
 import type { Point, Polygon, Surface } from '../../../../rust/bridge/housesContract';
+import type { BoundaryBuilding } from '../craftedBoundaries';
 import type { Building3dScene, Building3dVisual } from '../urbanBuildingGeometry';
 import { ringContains } from '../ringRows';
 import { WALK_EYE_HEIGHT } from './camera';
@@ -17,6 +18,11 @@ interface Entry {
   scaled: boolean;
   cells: Entry[][];
   seen: number;
+}
+/** A body other than a walker's: its lowest point and height (a flyer, navigation.ts). */
+export interface CollisionBody {
+  feet: number;
+  tall: number;
 }
 interface Hit {
   t: number;
@@ -132,6 +138,28 @@ export class Terrain3dCollisions {
     };
     if (building.walkSolids) {
       for (const solid of building.walkSolids) insert(solid.footprint, solid.z_min_m, solid.z_max_m, true);
+    } else if ('yard' in building) {
+      // Fences, hedges and low walls: one thin quad per segment of each run, seated on the ground under its stations. Runs
+      // stop at gates, and jambs and leaves are not solids, so a gate stays a passage.
+      for (const line of (building as BoundaryBuilding).boundary?.lines ?? []) {
+        const points = line.points,
+          half = Math.max(line.half, 0.05);
+        for (let i = 0; i + 1 < points.length + (line.closed ? 1 : 0); i++) {
+          const a = points[i],
+            b = points[(i + 1) % points.length],
+            length = Math.hypot(b.x - a.x, b.y - a.y);
+          if (length < 1e-6) continue;
+          const ox = (-(b.y - a.y) / length) * half,
+            oy = ((b.x - a.x) / length) * half;
+          const outer = [
+            { x: a.x + ox, y: a.y + oy },
+            { x: b.x + ox, y: b.y + oy },
+            { x: b.x - ox, y: b.y - oy },
+            { x: a.x - ox, y: a.y - oy },
+          ];
+          insert([{ outer, holes: [] }], Math.min(a.g, b.g), Math.max(a.g, b.g) + line.height, true);
+        }
+      }
     } else if (building.recipe_id.startsWith('city3d-') || 'yard' in building) {
       // Quays, bridges and boardwalk decks are walkable ground, not solid lots.
       return;
@@ -177,7 +205,7 @@ export class Terrain3dCollisions {
 
   /** Native storeys keep physical height. Old-view fortifications scale whole;
    * world-view fortifications retain their height above the local terrain. */
-  private overlaps(entry: Entry, feet: number, exaggeration: number): boolean {
+  private overlaps(entry: Entry, feet: number, exaggeration: number, body?: CollisionBody): boolean {
     let low: number, high: number;
     if (this.terrain && entry.scaled) {
       const lift = feet * (1 - (exaggeration > 0 ? 1 / exaggeration : 1));
@@ -190,15 +218,29 @@ export class Terrain3dCollisions {
       low = entry.ground * exaggeration + (entry.low - entry.ground) * (this.terrain && entry.low < entry.ground ? exaggeration : 1);
       high = entry.ground * exaggeration + (entry.high - entry.ground) * (this.terrain && entry.high < entry.ground ? exaggeration : 1);
     }
-    return low < feet + WALK_EYE_HEIGHT && high > feet + 0.1;
+    // A walker steps over anything under 0.1 m; another body is stopped by all it meets.
+    return body ? low < body.feet + body.tall && high > body.feet : low < feet + WALK_EYE_HEIGHT && high > feet + 0.1;
   }
 
   private feetAt(x: number, y: number, heightAt: (x: number, y: number) => number, exaggeration: number): number {
     return this.terrain ? this.terrain.heightAt(x, y) : heightAt(x, y) * exaggeration;
   }
 
-  /** Callers in animation loops supply `out`; all query/contact scratch is retained. */
-  move(x: number, y: number, dx: number, dy: number, heightAt: (x: number, y: number) => number = flatHeight, exaggeration = 1, out: [number, number] = [0, 0]): [number, number] {
+  /** Whether a body from `low` to `high` at (x, y) is inside a solid. */
+  solid(x: number, y: number, low: number, high: number, heightAt: (x: number, y: number) => number = flatHeight, exaggeration = 1): boolean {
+    if (this.terrain) exaggeration = this.terrainExaggeration;
+    const body = { feet: low, tall: high - low },
+      count = this.nearby(x, y);
+    for (let e = 0; e < count; e++) {
+      const entry = this.candidates[e]!;
+      if (inside(entry.shape, x, y) && this.overlaps(entry, this.feetAt(x, y, heightAt, exaggeration), exaggeration, body)) return true;
+    }
+    return false;
+  }
+
+  /** Callers in animation loops supply `out`; all query/contact scratch is retained. `body`: a flyer's instead of a walker's
+   * (feet on the ground, eye height). */
+  move(x: number, y: number, dx: number, dy: number, heightAt: (x: number, y: number) => number = flatHeight, exaggeration = 1, out: [number, number] = [0, 0], body?: CollisionBody): [number, number] {
     if (this.terrain) exaggeration = this.terrainExaggeration;
     // Orbit/fly can place the initial eye inside a building. Move it to the
     // closest free edge rather than leaving the walker trapped behind walls.
@@ -207,7 +249,7 @@ export class Terrain3dCollisions {
       const count = this.nearby(x, y);
       for (let e = 0; e < count; e++) {
         const entry = this.candidates[e]!;
-        if (!this.overlaps(entry, this.feetAt(x, y, heightAt, exaggeration), exaggeration)) continue;
+        if (!this.overlaps(entry, this.feetAt(x, y, heightAt, exaggeration), exaggeration, body)) continue;
         const contained = inside(entry.shape, x, y);
         let best = Infinity,
           qx = x,
@@ -265,7 +307,7 @@ export class Terrain3dCollisions {
             sweep(x, y, dx, dy, ring[j], ring[i], contact);
             if (contact.t >= t) continue;
             const feet = this.feetAt(x + dx * contact.t, y + dy * contact.t, heightAt, exaggeration);
-            if (this.overlaps(entry, feet, exaggeration)) {
+            if (this.overlaps(entry, feet, exaggeration, body)) {
               t = contact.t;
               nx = contact.nx;
               ny = contact.ny;

@@ -84,6 +84,7 @@ const GROUPS: Record<string, string> = {
   paintedPigment: copy('Ground pigment', 'Pigment du sol'),
   paintedWash: copy('Water wash', 'Lavis de l’eau'),
   paintedStrokes: copy('Grass strokes', 'Touches d’herbe'),
+  paintedRock: copy('Painted rock', 'Roche peinte'),
   paintedStamps: copy('Stamps and hedges', 'Tampons et haies'),
 };
 /** Member names are code identifiers: their words, in English and French. A scale or salt word leads in French. */
@@ -101,6 +102,8 @@ const WORDS: Record<string, string> = {
   fracture: 'fractures',
   seam: 'veines',
   bed: 'lits',
+  thick: 'épais',
+  thin: 'minces',
   flecks: 'mouchetures',
   mottle: 'marbrure',
   bloom: 'auréoles',

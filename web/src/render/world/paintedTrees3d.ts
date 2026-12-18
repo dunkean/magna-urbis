@@ -328,10 +328,12 @@ export class PaintedTreePlacement {
     return [Math.min(gridByte(field, wx, wy, 0) * this.art[0], 1), mix(gridByte(field, wx, wy, 2), this.art[1], this.art[2])];
   }
 
-  /** One Painted map tree: vegetationPick's brush at the 2D crown's size, and the leafless brush the ground lays once it is bare. */
-  private paint(out: number[], x: number, y: number, ground: number, radius: number, setting: number, needle: number, hash: number, pigment: number, jitter: number): void {
+  /** One Painted map tree: vegetationPick's brush at the 2D crown's size, and the leafless brush the ground lays once it is bare.
+   * `sized`: a woods tree, whose lattice radius takes its family's size as in paintedTrees.glsl. */
+  private paint(out: number[], x: number, y: number, ground: number, lattice: number, setting: number, needle: number, hash: number, pigment: number, jitter: number, sized = false): void {
     const pick = vegetationPick(this.zone, setting, needle, hash),
-      [r, g, b] = pick.tint;
+      [r, g, b] = pick.tint,
+      radius = sized ? lattice * pick.size : lattice;
     out.push(x, y, ground, radius, radius / VEGETATION_BRUSH_SCALE, (pick.index + 1) * (pick.mirror ? -1 : 1), packTurn(pick.bare, pick.turn), jitter, r, g, b, packTree(pigment, pick.sheds, (hash >>> 24) & 255, Math.round(needle * 255), 0) | (setting === 3 ? PAINTED_ORCHARD : 0));
   }
 
@@ -402,7 +404,7 @@ export class PaintedTreePlacement {
         // dry defined ground, the beach and cliff draw.
         const ground = gate(inputs, PAINTED, x, y, radius, paintedWoodsRock(cx, cy, seed), place);
         if (ground === undefined) continue;
-        this.paint(out, x, y, ground, radius, cls === 3 || cls === 6 ? 1 : cls === 10 ? 2 : 0, needle, paintedWoodsBrushHash(cx, cy, seed), (h >>> 21) & 3, byte(h, 24) * 2 * Math.PI);
+        this.paint(out, x, y, ground, radius, cls === 3 || cls === 6 ? 1 : cls === 10 ? 2 : 0, needle, paintedWoodsBrushHash(cx, cy, seed), (h >>> 21) & 3, byte(h, 24) * 2 * Math.PI, true);
       }
     }
   }

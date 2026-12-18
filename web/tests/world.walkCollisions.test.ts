@@ -32,7 +32,7 @@ describe('single camera walk collisions', () => {
     vi.unstubAllGlobals();
   });
 
-  it('stops wheel/touch strides, slides on held keys and lets the same eye fly through a house', () => {
+  it('stops wheel/touch strides, slides on held keys and stops the same eye flying into a house', () => {
     const collisions = new Terrain3dCollisions({ buildings: [house] }, relief, relief.exaggeration);
     const nav = createViewerNavigation(
       () => true,
@@ -60,8 +60,9 @@ describe('single camera walk collisions', () => {
     nav.setNavigation('fly');
     nav.setView({ ...nav.camera, yaw: Math.PI / 2, pitch: Math.PI / 2 });
     nav.stride(1, 0, 0.1);
-    expect(nav.camera.cx).toBeGreaterThan(105);
-    expect(index).toHaveBeenCalledTimes(reads);
+    // A flyer's body meets the same facade.
+    expect(nav.camera.cx).toBeCloseTo(100 - WALK_RADIUS, 4);
+    expect(index.mock.calls.length).toBeGreaterThan(reads);
   });
 
   it('recovers on entering walk inside a house and reads a replacement town index', () => {
@@ -89,5 +90,18 @@ describe('single camera walk collisions', () => {
     expect(moveFreeEye(view, 'walk', 1, 0, 0, 1, false, relief, wall).cx).toBeCloseTo(100 - WALK_RADIUS, 4);
     const out: [number, number] = [0, 0];
     expect(wall.move(95, 105, 12, 0, undefined, 1, out)).toBe(out);
+  });
+
+  it('stops a walker at a yard fence but not in its gate, and a flyer at a wall he does not clear', () => {
+    const run = (y0: number, y1: number) => ({ kind: 'boards', points: [{ x: 100, y: y0, g: 0 }, { x: 100, y: y1, g: 0 }], height: 1, half: 0.05, side: '', cap: '' });
+    const yard = { ...house, id: 'yard:1', recipe_id: 'city3d-yard', ground_z_m: 0, yard: {}, boundary: { lines: [run(90, 100), run(102, 112)] } } as unknown as Building3dVisual;
+    const fences = new Terrain3dCollisions({ buildings: [yard] });
+    const walker = { cx: 95, cy: 95, scale: 4, pitch: Math.PI / 2, yaw: Math.PI / 2, eye: WALK_EYE_HEIGHT };
+    expect(moveFreeEye(walker, 'walk', 1, 0, 0, 1, false, undefined, fences).cx).toBeCloseTo(100 - 0.05 - WALK_RADIUS, 4);
+    expect(moveFreeEye({ ...walker, cy: 101 }, 'walk', 1, 0, 0, 1, false, undefined, fences).cx).toBeCloseTo(107);
+    const block = new Terrain3dCollisions({ buildings: [{ ...house, id: 'city3d-wall:block', recipe_id: 'city3d-wall', walkSolids: [{ footprint, z_min_m: 0, z_max_m: 6 }] }] });
+    const flyer = { cx: 95, cy: 105, scale: 4, pitch: Math.PI / 2, yaw: Math.PI / 2 };
+    expect(moveFreeEye({ ...flyer, eye: 3 }, 'fly', 1, 0, 0, 0.25, false, undefined, block).cx).toBeCloseTo(100 - WALK_RADIUS, 4);
+    expect(moveFreeEye({ ...flyer, eye: 8 }, 'fly', 1, 0, 0, 0.25, false, undefined, block).cx).toBeGreaterThan(109);
   });
 });

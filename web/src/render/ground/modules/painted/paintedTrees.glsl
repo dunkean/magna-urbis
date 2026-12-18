@@ -173,6 +173,13 @@ void paintTrees(inout Material m, out vec4 layer, out float bump, vec2 at, float
     vec2 p = (at - root) / radius;
     if (max(abs(p.x), abs(p.y)) > 1.8) continue;
     Brush brush = paintPick(hedge ? 4 : cls == 3 || cls == 6 ? 1 : cls == 10 ? 2 : 0, env.z, env.y, hedge ? h : fhash(ivec3(cell, 1), paintSeed() + uPaintedStamps_brushSalt));
+    // A woods crown takes its family's size (a shrub, a tuft under a tree); the cull above kept the lattice radius, so the
+    // number of picks does not change. Hedges keep their own radius.
+    if (!hedge) {
+      radius *= brush.size;
+      p = (at - root) / radius;
+      if (max(abs(p.x), abs(p.y)) > 1.8) continue;
+    }
     int level = paintLevel(brush, radius, fp);
     // The southeast shadow (one level coarser, offset away from the sun), then the crown texel: one atlas call site.
     vec4 t = vec4(0.0);

@@ -1,6 +1,6 @@
 // Painted map helpers shared by its passes: painted_map.rs pigments, water wash and crown laying, tree_brushes.rs brush choice
 // (Flora::pick) and atlas sampling (Atlas::level / Atlas::sample). Rust's mix / mix_color are a + (b - a) t: prmix / rmix.
-uniform vec3 uPaintGrass, uPaintMoss, uPaintDryGrass, uPaintStone, uPaintTown, uPaintSand, uPaintSeaDeep, uPaintSeaMiddle, uPaintSeaShallow;
+uniform vec3 uPaintGrass, uPaintMoss, uPaintDryGrass, uPaintStone, uPaintStrata, uPaintTown, uPaintSand, uPaintSeaDeep, uPaintSeaMiddle, uPaintSeaShallow;
 uniform vec3 uPaintWaterLine, uPaintFieldInk, uPaintOrchard, uPaintWood, uPaintCrownInk, uPaintCrownMean;
 uniform vec3 uPaintCrops[4];
 uniform vec3 uPaintCrowns[4];
@@ -85,6 +85,7 @@ struct Brush {
   bool mirror;
   float scale;
   vec3 tint;
+  float size; // crown size as a share of the woods lattice radius (vegetationMix.ts SIZES)
 };
 
 float paintFraction(uint bits, int shift) {
@@ -109,10 +110,12 @@ Brush paintPick(int setting, float needle, float leaf, uint hash) {
     }
     choice -= entry.y;
   }
+  // A bare tree keeps its summer family's size, as the 3D tree does.
+  float size = texelFetch(uPaintedFlora, ivec2(1, PAINT_FAMILY_ROW + family), 0).a;
   if (texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0).w > 0.0 && uPaintMix.y > 0.0 && paintFraction(hash, 24) >= leaf) family = int(uPaintMix.z);
   vec4 data = texelFetch(uPaintedFlora, ivec2(0, PAINT_FAMILY_ROW + family), 0);
   float angle = (paintFraction(more, 8) - 0.5) * 0.6;
-  return Brush(int(data.x) + int(more % uint(data.y)), vec2(cos(angle), sin(angle)), (more & 65536u) != 0u, data.z, texelFetch(uPaintedFlora, ivec2(1, PAINT_FAMILY_ROW + family), 0).rgb);
+  return Brush(int(data.x) + int(more % uint(data.y)), vec2(cos(angle), sin(angle)), (more & 65536u) != 0u, data.z, texelFetch(uPaintedFlora, ivec2(1, PAINT_FAMILY_ROW + family), 0).rgb, size);
 }
 
 // Atlas::level: the level whose cell fits the crown's pixel size.

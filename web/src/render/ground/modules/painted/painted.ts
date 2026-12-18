@@ -17,7 +17,7 @@ import groundPass from './paintedGround.pass.glsl?raw';
 import orchardGlsl from './paintedOrchard.glsl?raw';
 import treesGlsl from './paintedTrees.glsl?raw';
 import treesPass from './paintedTrees.pass.glsl?raw';
-import { PAINTED_PIGMENT, PAINTED_STAMPS, PAINTED_STROKES, PAINTED_WASH } from './painted.params';
+import { PAINTED_PIGMENT, PAINTED_ROCK, PAINTED_STAMPS, PAINTED_STROKES, PAINTED_WASH } from './painted.params';
 
 export type PaintedMapRecipe = Extract<MaterialRecipe, { kind: 'paintedMap' }>;
 /** The Physical recipe of PaintedMapRecipe::prepare, with the painted recipe and the style's named parameters it came from. */
@@ -42,6 +42,16 @@ export function paintedContext(ctx: GroundBakeContext<PaintedMapRecipe>): Ground
 
 const TAU = 2 * Math.PI;
 
+/** The season's herb ratio to summer as painted: ochreHerb, then drawn toward its own luminance in cold climates (0.6 of the
+ * way below 4 °C, none above 10 °C), so an alpine autumn sward reads straw, not orange; the leaves keep the autumn colour. */
+export function paintedHerb(ratio: readonly number[], temperature: number): [number, number, number] {
+  const ochre = ochreHerb(ratio);
+  const t = Math.min(1, Math.max(0, (temperature - 4) / 6));
+  const cold = 0.6 * (1 - t * t * (3 - 2 * t));
+  const grey = 0.2126 * ochre[0] + 0.7152 * ochre[1] + 0.0722 * ochre[2];
+  return ochre.map(v => v + (grey - v) * cold) as [number, number, number];
+}
+
 const paintedTextures: Partial<Record<'painted' | 'inked', Promise<readonly GroundTextureData[]>>> = {};
 
 export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
@@ -54,8 +64,8 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
     const { paint, water, seed, climate } = recipe.painted;
     const year = season(context);
     const zone = vegetationZone(recipe.terrain?.kind === 'surface' ? recipe.terrain.zone : undefined, climate.temperature, climate.rainfall);
-    // Both the detailed tiles and the overview use the climate's exposed soil and dry herbs.
-    const { grass, earth, grassCover } = groundBiomeTints(zone);
+    // Both the detailed tiles and the overview use the climate's exposed soil, dry herbs and rock.
+    const { grass, earth, rock, grassCover } = groundBiomeTints(zone);
     const exposed = 1 - grassCover;
     const wash = (original: readonly number[], tint: readonly number[], share = exposed, value = 1): number[] =>
       original.map((channel, i) => channel + (tint[i] * value - channel) * share);
@@ -64,7 +74,8 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintGrass: wash(paint.grass, grass),
       uPaintMoss: wash(paint.moss, grass, exposed, 0.88),
       uPaintDryGrass: wash(paint.dryGrass, earth),
-      uPaintStone: paint.stone,
+      uPaintStone: wash(paint.stone, rock, 0.5),
+      uPaintStrata: paint.strata,
       uPaintTown: wash(paint.town, earth, 0.55 * exposed),
       uPaintSand: paint.sand,
       uPaintSeaDeep: paint.seaDeep,
@@ -85,7 +96,7 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintMix: vegetationMix(zone),
       uPaintSeed: [(seed >>> 0) & 0xffff, (seed >>> 0) >>> 16],
       uPaintModelledTrees: Number(!!modelledTrees),
-      uPaintHerb: ochreHerb(year.herb.map((v, i) => v / year.summerHerb[i])),
+      uPaintHerb: paintedHerb(year.herb.map((v, i) => v / year.summerHerb[i]), climate.temperature),
       ...PAINTED_PIGMENT.uniforms(recipe.params),
       ...PAINTED_WASH.uniforms(recipe.params),
     };
@@ -106,10 +117,10 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
 const none = () => ({});
 export const paintedGround: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedGround',
-  glsl: PAINTED_STROKES.declarations + groundGlsl,
+  glsl: PAINTED_STROKES.declarations + PAINTED_ROCK.declarations + groundGlsl,
   requires: ['paintedCommon', 'landUse', 'forestCommon', 'crops', 'snow', 'landClass'],
   inputs: ['height', 'coast'],
-  uniforms: ({ recipe }) => PAINTED_STROKES.uniforms(recipe.params),
+  uniforms: ({ recipe }) => ({ ...PAINTED_STROKES.uniforms(recipe.params), ...PAINTED_ROCK.uniforms(recipe.params) }),
 };
 export const paintedTrees: GroundModule<PaintedPhysicalRecipe> = {
   name: 'paintedTrees',
