@@ -866,23 +866,69 @@ pub(super) fn ward(b: &[Point], fronts: &[Front], heart: Point, role: &str, styl
         let (e, len) = (unit(sub(q, p)), length(sub(q, p)));
         let m = normal(e);
         let strip = [(m, dot(m, p) + h), (scale(m, -1.0), h - dot(m, p))];
-        let mut taken: Vec<(f64, f64)> = towers.iter().chain(&walls)
-            .map(|r| clip(r, &strip))
-            .filter(|r| r.len() >= 3)
-            .map(|r| r.iter().map(|&v| dot(e, sub(v, p))).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| (a.min(s), b.max(s))))
+        let span = |r: &[Point]| r.iter().map(|&v| dot(e, sub(v, p))).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| (a.min(s), b.max(s)));
+        // A tower the curtain line runs through: the wall ends on the face it crosses (outside that face), so a
+        // tower turned to the neighbouring edge at an oblique corner leaves no notch.
+        let through = |t: &[Point]| -> Option<((f64, Plane), (f64, Plane))> {
+            let sign = if ring_area(t) >= 0.0 { 1.0 } else { -1.0 };
+            let mut hits: Vec<(f64, Plane)> = vec![];
+            for k in 0..t.len() {
+                let (v, d) = (t[k], sub(t[(k + 1) % t.len()], t[k]));
+                let (den, r) = (e.x * d.y - e.y * d.x, sub(v, p));
+                let l = length(d);
+                if den.abs() < 1e-9 || l < 1e-9 {
+                    continue;
+                }
+                let lambda = (r.x * e.y - r.y * e.x) / den;
+                if (0.0..=1.0).contains(&lambda) {
+                    let out = Point { x: sign * d.y / l, y: -sign * d.x / l };
+                    hits.push(((r.x * d.y - r.y * d.x) / den, (scale(out, -1.0), -dot(out, v))));
+                }
+            }
+            hits.sort_by(|a, b| a.0.total_cmp(&b.0));
+            (hits.len() >= 2).then(|| (hits[0], hits[hits.len() - 1]))
+        };
+        let mut taken: Vec<(f64, f64, Option<Plane>, Option<Plane>)> = towers
+            .iter()
+            .filter_map(|t| {
+                let inside = clip(t, &strip);
+                (inside.len() >= 3).then(|| match through(t) {
+                    Some(((a, pa), (b, pb))) => (a, b, Some(pa), Some(pb)),
+                    None => { let (a, b) = span(&inside); (a, b, None, None) }
+                })
+            })
+            .chain(walls.iter().map(|r| clip(r, &strip)).filter(|r| r.len() >= 3).map(|r| { let (a, b) = span(&r); (a, b, None, None) }))
             .collect();
         if i == gate {
-            taken.push(((len - GATE) * 0.5, (len + GATE) * 0.5));
+            taken.push(((len - GATE) * 0.5, (len + GATE) * 0.5, None, None));
         }
         taken.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut from = 0.0_f64;
-        for (a, b) in taken.into_iter().chain([(len, len)]) {
-            let a = a.min(len);
-            if a - from >= 2.0 {
-                let at = |s: f64, d: f64| add(add(p, scale(e, s)), scale(m, d));
-                walls.push(vec![at(from, -h), at(a, -h), at(a, h), at(from, h)]);
+        let at = |s: f64, d: f64| add(add(p, scale(e, s)), scale(m, d));
+        // How far an end on a tower face reaches across the strip, at most a tower's width past the curtain line.
+        let reach = |plane: Option<Plane>, s: f64, far: bool| -> f64 {
+            let Some((n, c)) = plane else { return s };
+            let den = dot(n, e);
+            if den.abs() < 1e-6 {
+                return s;
             }
-            from = from.max(b);
+            let ends = [-h, h].map(|d| (c - dot(n, at(0.0, d))) / den);
+            if far { ends[0].max(ends[1]).clamp(s, s + tw) } else { ends[0].min(ends[1]).clamp(s - tw, s) }
+        };
+        let mut from: (f64, Option<Plane>) = (0.0, None);
+        for (a, b, pa, pb) in taken.into_iter().chain([(len, len, None, None)]) {
+            let (a, pa) = if a > len { (len, None) } else { (a, pa) };
+            if a - from.0 >= 2.0 {
+                let (s0, s1) = (reach(from.1, from.0, false), reach(pa, a, true));
+                let quad = vec![at(s0, -h), at(s1, -h), at(s1, h), at(s0, h)];
+                let faces: Vec<Plane> = from.1.into_iter().chain(pa).collect();
+                let piece = if faces.is_empty() { quad } else { clip(&quad, &faces) };
+                if piece.len() >= 3 {
+                    walls.push(piece);
+                }
+            }
+            if b > from.0 {
+                from = (b, pb);
+            }
         }
     }
     let standing = walls.iter().filter(|w| x.poly(&local(w), "wall")).count();
