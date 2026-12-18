@@ -1,15 +1,18 @@
 //! Landmark preview massing keyed by the programme role: a parish church is a
 //! nave, a choir with its apse and a west tower; a mosque a court with arcades,
-//! a prayer hall and a minaret; a castle a keep inside a towered bailey. These
-//! are city-side previews labelled by part, never disguised houses; the houses
-//! engine has no landmark recipe yet (review issue 6).
+//! a prayer hall and a minaret; a castle a keep inside a towered bailey, and the
+//! centre seat's own block in a large town a castle ward filling the block
+//! (`ward`). These are city-side previews labelled by part, never disguised
+//! houses; the houses engine has no landmark recipe yet (review issue 6).
 //!
 //! Pure geometry in the frame of the lot's main frontage (`s` along the street,
-//! `t` inwards, the street at `t = ta`): every part is the buildable lot clipped
-//! by a convex window, so it always lies inside the parcel, and parts are laid
-//! side by side (no overlaps). Deterministic from the parcel seed.
-use super::occupation::{Frame, Occupancy, circle, clip_parts};
-use super::cut_geometry::{Plane, clip, ring_area, add, dot, length, scale, sub};
+//! `t` inwards, the street at `t = ta`; the ward in the frame of its gate edge):
+//! every part is the buildable lot clipped by a convex window, so it always lies
+//! inside the parcel, and parts are laid side by side (no overlaps).
+//! Deterministic from the parcel seed.
+use super::contacts::Front;
+use super::occupation::{Frame, Occupancy, circle, clip_parts, inscribed_by, inset};
+use super::cut_geometry::{Plane, clip, distance, ring_area, add, dot, length, normal, scale, sub, unit};
 use crate::rng::Rng;
 use crate::urban::{Point, Shape};
 
@@ -646,7 +649,7 @@ mod wall_options_tests {
         let mut morph=super::super::super::resolve("medina","culture","auto","core",1.0,&serde_json::json!({}),"parcels").unwrap();
         let preview=|morph:&Morph| {
             let o=Occupancy {morph,zone:"core",function:"collective",role:"defence.kasbah",landmark:true,
-                party_walls:false,wealth:0.9,seed:"kasbah",pack:"AF-MAG",court_lot:false,court_kept:None};
+                party_walls:false,wealth:0.9,seed:"kasbah",pack:"AF-MAG",court_lot:false,court_kept:None,ward:None};
             massing(&o,&b,f,(0.0,60.0,0.0,80.0),&mut Rng::new("kasbah")).unwrap()
         };
         let before=preview(&morph);
@@ -669,7 +672,9 @@ mod wall_options_tests {
 
 /// A castle grows with its lot (`short`, its short side): a lone keep in its
 /// yard, then a keep in its chemise, then a towered bailey. The keep's site,
-/// gate towers and wall towers are drawn from the parcel seed alone.
+/// gate towers and wall towers are drawn from the parcel seed alone. The stage
+/// after the towered bailey is the ward of the centre seat's block (`ward`),
+/// which fills the whole lot instead of its precinct rectangle.
 fn castle(x: &mut Site, role: &str, style: &str, seed: &str) -> Option<()> {
     let mut rng = Rng::new(seed).fork("castle");
     let (w, d, m) = (x.width(), x.depth(), x.mid());
@@ -763,18 +768,187 @@ fn castle(x: &mut Site, role: &str, style: &str, seed: &str) -> Option<()> {
     Some(())
 }
 
+/// The castle ward of the centre seat's own block (`Occupancy::ward`): a
+/// curtain on the lot's outline with a tower at every corner and one in the
+/// middle of every other long edge, one gate on the street-facing edge nearest
+/// `heart` (the main place), flanked by two towers on a wide front, the keep at
+/// the back of the yard and the hall along one side. Sizes follow the lot's
+/// area. `None` where the lot cannot hold it (too small, too few or too many
+/// corners, no street-facing edge long enough for a gate, no room for the keep
+/// or the yard): the castle then takes its precinct form (`castle`).
+pub(super) fn ward(b: &[Point], fronts: &[Front], heart: Point, role: &str, style: &str, seed: &str) -> Option<Vec<Part>> {
+    let lot = ring_area(b).abs();
+    if b.len() < 3 || lot < crate::urban::fortification::seat_ward_min_area() {
+        return None;
+    }
+    let mut rng = Rng::new(seed).fork("ward");
+    let tw = (0.09 * lot.sqrt()).clamp(4.0, 7.0);
+    let wall = (0.35 * tw).clamp(1.6, 2.6);
+    let inward = tw * 0.5 + 0.6;
+    let mut ring = curtain_corners(&inset(b, inward)?, 2.5);
+    if ring.len() > 12 {
+        ring = curtain_corners(&ring, 5.0);
+    }
+    if !(4..=12).contains(&ring.len()) {
+        return None;
+    }
+    if ring_area(&ring) < 0.0 {
+        ring.reverse();
+    }
+    // Every edge holds its two corner towers and a wall between them: shorter
+    // edges merge into their neighbours, else the lot keeps its precinct form.
+    let least = 1.5 * tw + 3.0;
+    let short_edge = |ring: &[Point]| (0..ring.len()).find(|&i| length(sub(ring[(i + 1) % ring.len()], ring[i])) < least);
+    while ring.len() > 4 {
+        let Some(i) = short_edge(&ring) else { break };
+        ring.remove((i + 1) % ring.len());
+    }
+    if short_edge(&ring).is_some() {
+        return None;
+    }
+    let n = ring.len();
+    let edge = |i: usize| (ring[i], ring[(i + 1) % n]);
+    let middle = |i: usize| { let (p, q) = edge(i); scale(add(p, q), 0.5) };
+    let gate = (0..n)
+        .filter(|&i| {
+            let (p, q) = edge(i);
+            length(sub(q, p)) >= 8.0 + 2.0 * tw && fronts.iter().any(|f| distance(middle(i), f.a, f.b) <= inward + 3.0)
+        })
+        .min_by(|&i, &j| length(sub(middle(i), heart)).total_cmp(&length(sub(middle(j), heart))))?;
+    // The gate edge's frame: `u` along it, `n` into the yard (left of a CCW ring).
+    let (ga, gb) = edge(gate);
+    let u = unit(sub(gb, ga));
+    let f = Frame { u, n: normal(u), t0: dot(normal(u), ga) };
+    let (mut s0, mut s1, mut ta, mut t1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for &p in b {
+        (s0, s1) = (s0.min(dot(f.u, p)), s1.max(dot(f.u, p)));
+        (ta, t1) = (ta.min(dot(f.n, p)), t1.max(dot(f.n, p)));
+    }
+    let mut x = Site { b, f, s0, s1, ta, t1, out: vec![] };
+    let local = |ring: &[Point]| ring.iter().map(|&p| (dot(f.u, p), dot(f.n, p))).collect::<Vec<_>>();
+    // Towers: round for western and orthodox castles, square otherwise; each
+    // is turned to its edge.
+    let round = matches!(style, "western" | "orthodox");
+    let tower = |c: Point, side: f64, along: Point| -> Vec<Point> {
+        let (r, across) = (side * 0.5, normal(along));
+        let at = |a: f64, d: f64| add(c, add(scale(along, d * a.cos()), scale(across, d * a.sin())));
+        if round {
+            // The 12-gon round the circle, as `circle`.
+            let step = std::f64::consts::TAU / 12.0;
+            (0..12).map(|k| at((k as f64 + 0.5) * step, r / (step * 0.5).cos())).collect()
+        } else {
+            (0..4).map(|k| at((k as f64 + 0.5) * std::f64::consts::FRAC_PI_2, r * std::f64::consts::SQRT_2)).collect()
+        }
+    };
+    let mut towers: Vec<Vec<Point>> = (0..n).map(|i| { let (p, q) = edge(i); tower(p, tw, unit(sub(q, p))) }).collect();
+    for i in (0..n).filter(|&i| i != gate) {
+        let (p, q) = edge(i);
+        if length(sub(q, p)) > 68.0 {
+            towers.push(tower(middle(i), tw, unit(sub(q, p))));
+        }
+    }
+    const GATE: f64 = 4.0;
+    let (glen, gt) = (length(sub(gb, ga)), (0.7 * tw).clamp(3.0, 5.0));
+    if glen >= (GATE + 2.0 * gt + 1.5 * tw + 5.0).max(24.0) {
+        for side in [-1.0, 1.0] {
+            towers.push(tower(add(middle(gate), scale(u, side * (GATE + gt) * 0.5)), gt, u));
+        }
+    }
+    for t in &towers {
+        x.poly(&local(t), "tower");
+    }
+    // Curtain walls centred on the curtain line, from tower face to tower face:
+    // each edge's strip keeps what no tower, gate or earlier wall takes.
+    let h = wall * 0.5;
+    let mut walls: Vec<Vec<Point>> = vec![];
+    for i in 0..n {
+        let (p, q) = edge(i);
+        let (e, len) = (unit(sub(q, p)), length(sub(q, p)));
+        let m = normal(e);
+        let strip = [(m, dot(m, p) + h), (scale(m, -1.0), h - dot(m, p))];
+        let mut taken: Vec<(f64, f64)> = towers.iter().chain(&walls)
+            .map(|r| clip(r, &strip))
+            .filter(|r| r.len() >= 3)
+            .map(|r| r.iter().map(|&v| dot(e, sub(v, p))).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| (a.min(s), b.max(s))))
+            .collect();
+        if i == gate {
+            taken.push(((len - GATE) * 0.5, (len + GATE) * 0.5));
+        }
+        taken.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut from = 0.0_f64;
+        for (a, b) in taken.into_iter().chain([(len, len)]) {
+            let a = a.min(len);
+            if a - from >= 2.0 {
+                let at = |s: f64, d: f64| add(add(p, scale(e, s)), scale(m, d));
+                walls.push(vec![at(from, -h), at(a, -h), at(a, h), at(from, h)]);
+            }
+            from = from.max(b);
+        }
+    }
+    let standing = walls.iter().filter(|w| x.poly(&local(w), "wall")).count();
+    // The yard: the keep at the back of its squarest rectangle, the hall along
+    // the opposite side from behind the gate.
+    let yard = inset(&ring, tw * 0.5 + 2.0)?;
+    // A wall that does not stand would open the curtain: the lot keeps its precinct form.
+    if standing < 3 || standing < walls.len() || ring_area(&yard).abs() < 0.4 * lot {
+        return None;
+    }
+    let squarest = |w: f64, d: f64| w.min(d) * w.max(d).min(1.5 * w.min(d));
+    let r = inscribed_by(&yard, &f, squarest)?;
+    let (w, d) = (r[1] - r[0], r[3] - r[2]);
+    let short = w.min(d);
+    let keep = (0.3 * short).clamp(8.0, 22.0);
+    if keep > short {
+        return None;
+    }
+    let hall = (0.2 * w).clamp(5.0, 10.0);
+    let mut site = rng.weighted_index(&[3, 1, 1]).unwrap_or(0);
+    if w < keep + hall + 2.0 {
+        site = 0;
+    }
+    let ks = match site {
+        0 => (r[0] + r[1] - keep) * 0.5,
+        1 => r[0],
+        _ => r[1] - keep,
+    };
+    let kt = r[3] - keep;
+    if !x.rect(ks, ks + keep, kt, r[3], "keep") {
+        return None;
+    }
+    let (h0, h1) = ((f.t0 + 4.0).max(r[2]), kt - 2.0);
+    if role != "defence.kasbah" && h1 - h0 >= 8.0 {
+        let hs = if site == 1 { r[1] - hall } else { r[0] };
+        x.rect(hs, hs + hall, h0, h1, "hall");
+    }
+    Some(x.out)
+}
+
+/// The corners of a closed ring: Douglas-Peucker at `tolerance` round the
+/// closed path, as `kinds/fort/urban.rs` `frontages`, without its start
+/// vertex when that lies on the line of its neighbours.
+fn curtain_corners(ring: &[Point], tolerance: f64) -> Vec<Point> {
+    let mut path = ring.to_vec();
+    path.push(ring[0]);
+    let mut out = crate::urban::geometry::simplify(&path, tolerance, |_| false);
+    out.pop();
+    if out.len() > 3 && distance(out[0], out[out.len() - 1], out[1]) < tolerance {
+        out.remove(0);
+    }
+    out
+}
+
 #[cfg(test)]
 mod castle_tests {
     use crate::urban::Morph;
     use super::*;
-    use super::super::super::geometry::{area, intersection, simple};
+    use super::super::super::geometry::{area, contains, difference, intersection, simple};
 
     fn parts(role: &str, (w, d): (f64, f64), seed: &str) -> Vec<Part> {
         let b = vec![Point { x: 0.0, y: 0.0 }, Point { x: w, y: 0.0 }, Point { x: w, y: d }, Point { x: 0.0, y: d }];
         let f = Frame { u: Point { x: 1.0, y: 0.0 }, n: Point { x: 0.0, y: 1.0 }, t0: 0.0 };
         let morph: Morph = super::super::super::resolve("medina", "culture", "auto", "core", 1.0, &serde_json::json!({}), "parcels").unwrap();
         let o = Occupancy { morph: &morph, zone: "core", function: "collective", role, landmark: true,
-            party_walls: false, wealth: 0.9, seed, pack: "EUR-WEST", court_lot: false, court_kept: None };
+            party_walls: false, wealth: 0.9, seed, pack: "EUR-WEST", court_lot: false, court_kept: None, ward: None };
         massing(&o, &b, f, (0.0, w, 0.0, d), &mut Rng::new(seed)).unwrap()
     }
 
@@ -803,5 +977,40 @@ mod castle_tests {
         }
         assert_eq!(small, parts("defence.keep", (16.0, 18.0), "castle-small"));
         assert_eq!(large, parts("defence.castle", (50.0, 80.0), "castle-large"));
+    }
+
+    #[test]
+    fn the_seat_block_becomes_a_ward_with_one_gate_towards_the_place() {
+        let p = |x: f64, y: f64| Point { x, y };
+        let lot = vec![p(0.0, 0.0), p(70.0, 0.0), p(76.0, 36.0), p(30.0, 62.0), p(-6.0, 36.0)];
+        let fronts: Vec<Front> = (0..lot.len())
+            .map(|i| Front { a: lot[i], b: lot[(i + 1) % lot.len()], rank: 1, street: i, shared: false, gate: false })
+            .collect();
+        // The main place lies 40 m south of the south edge.
+        let ward_of = |b: &[Point]| ward(b, &fronts, p(35.0, -40.0), "defence.castle", "western", "seat-ward");
+        let out = ward_of(&lot).unwrap();
+        assert!(out.iter().filter(|q| q.2 == "tower").count() >= 4);
+        assert_eq!(out.iter().filter(|q| q.2 == "keep").count(), 1);
+        assert!(out.iter().any(|q| q.2 == "wall"));
+        assert_clean(&out);
+        let whole = Shape { outer: lot.clone(), holes: vec![] };
+        for (r, _, label) in &out {
+            let outside: f64 = difference(&Shape { outer: r.clone(), holes: vec![] }, &whole).iter().map(area).sum();
+            assert!(outside < 0.01, "{label} outside the lot");
+        }
+        // On the curtain line, the middle of every edge is shut but the south one's, the gate.
+        let inward = (0.09 * ring_area(&lot).abs().sqrt()).clamp(4.0, 7.0) * 0.5 + 0.6;
+        let held = |q: Point, labels: &[&str]| out.iter().any(|(r, _, l)| labels.contains(l) && contains(&Shape { outer: r.clone(), holes: vec![] }, q));
+        for i in 0..lot.len() {
+            let (a, b) = (lot[i], lot[(i + 1) % lot.len()]);
+            let q = add(scale(add(a, b), 0.5), scale(normal(unit(sub(b, a))), inward));
+            if i == 0 {
+                assert!(!out.iter().any(|(r, _, _)| contains(&Shape { outer: r.clone(), holes: vec![] }, q)), "the gate is shut");
+            } else {
+                assert!(held(q, &["wall", "tower"]), "edge {i} is open");
+            }
+        }
+        assert_eq!(out, ward_of(&lot).unwrap());
+        assert!(ward_of(&[p(0.0, 0.0), p(20.0, 0.0), p(20.0, 20.0), p(0.0, 20.0)]).is_none());
     }
 }

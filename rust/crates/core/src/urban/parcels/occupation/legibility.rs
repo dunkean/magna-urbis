@@ -130,7 +130,7 @@ pub(super) fn inscribed(ring: &[Point], f: &Frame) -> Option<[f64; 4]> {
     inscribed_by(ring, f, |w, d| w * d)
 }
 /// `inscribed` for the best `score` of a rectangle's width and depth.
-pub(super) fn inscribed_by(ring: &[Point], f: &Frame, score: impl Fn(f64, f64) -> f64) -> Option<[f64; 4]> {
+pub(in crate::urban::parcels) fn inscribed_by(ring: &[Point], f: &Frame, score: impl Fn(f64, f64) -> f64) -> Option<[f64; 4]> {
     let mut fit = super::frontage::BandFit::new(ring, f);
     let levels = fit.levels;
     let mut best: Option<([f64; 4], f64)> = None;

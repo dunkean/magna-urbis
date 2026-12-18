@@ -124,7 +124,7 @@ pub(super) fn clip_inside(a: &[Point], b: &[Point]) -> Vec<Vec<Point>> {
 
 /// `ring` inset by `d` on every side: the same polygon with each wall moved
 /// in (edge by edge when convex, exact), so a court keeps its house's shape.
-pub(super) fn inset(ring: &[Point], d: f64) -> Option<Vec<Point>> {
+pub(in crate::urban::parcels) fn inset(ring: &[Point], d: f64) -> Option<Vec<Point>> {
     let mut r = ring.to_vec();
     if ring_area(&r) < 0.0 {
         r.reverse();

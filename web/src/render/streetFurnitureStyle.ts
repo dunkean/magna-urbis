@@ -1,13 +1,14 @@
 /** Street furniture vocabulary shared by the 2D plan (Canvas 2D and WebGL2) and the 3D city.
  *
- * The furniture of squares, greens and town entries (`layout.structure.furniture`, Rust `urban::street_furniture`) is a list
- * of polygons with a `kind` and a `material`, as the harbour furniture: wells and fountains, troughs, market stalls (their
- * stacked goods are harbour `cargo`) and monuments on their plinths. harbourStyle.ts asks this module first, so both
+ * The furniture of squares, greens, main streets and town entries (`layout.structure.furniture`, Rust
+ * `urban::street_furniture`) is a list of polygons with a `kind` and a `material`, as the harbour furniture: wells and
+ * fountains, troughs, market stalls (their stacked goods are harbour `cargo`), monuments on their plinths, benches, carts
+ * and their shafts, and street lamps on their posts. harbourStyle.ts asks this module first, so both
  * renderers and every page draw it through the harbour paths:
  *   - `streetFurniturePaint`: fill and outline of an item on the plan;
  *   - `streetFurniturePrism`: its vertical extent and material in 3D, above its ground;
- *   - `streetFurnitureShown`: every item is a near and close view detail.
- * Monument and stall sizes and colours come from the same data file as the generator
+ *   - `streetFurnitureShown`: every item is a near and close view detail, lamps and cart shafts close only.
+ * Monument, stall and lamp sizes and colours come from the same data file as the generator
  * (rust/crates/core/src/urban/street_furniture.json). */
 import catalogue from '../../../rust/crates/core/src/urban/street_furniture.json';
 import type { HarbourPaint, HarbourPrism } from './harbourStyle';
@@ -27,15 +28,26 @@ interface StallType {
   awning: string;
   frame: string;
 }
+interface LampType {
+  height: number;
+  post: number;
+  head: number;
+  tint: string;
+  glass: string;
+  planTint: string;
+}
 const MONUMENTS = catalogue.monuments as unknown as Record<string, MonumentType>;
 const STALLS = catalogue.stalls as unknown as Record<string, StallType>;
+const LAMPS = catalogue.lamps as unknown as Record<string, LampType>;
 
 const DARK = '#2b2015';
-const KINDS = new Set(['well', 'well-shaft', 'fountain', 'fountain-water', 'fountain-core', 'trough', 'plinth', 'monument', 'stall']);
+const KINDS = new Set(['well', 'well-shaft', 'fountain', 'fountain-water', 'fountain-core', 'trough', 'plinth', 'monument', 'stall', 'bench', 'cart', 'cart-shaft', 'lamp-post', 'lamp']);
+/** Thin items drawn on close views only. */
+const CLOSE = new Set(['lamp-post', 'lamp', 'cart-shaft']);
 /** Kinds only the street furniture uses (its stacked goods are harbour `cargo`). */
 export const streetFurnitureKind = (kind: string): boolean => KINDS.has(kind);
-/** Street furniture is drawn on near and close views only. */
-export const streetFurnitureShown = (_kind: string, lod: 'far' | 'mid' | 'near' | 'close'): boolean => lod === 'near' || lod === 'close';
+/** Street furniture is drawn on near and close views only, lamps and cart shafts on close views. */
+export const streetFurnitureShown = (kind: string, lod: 'far' | 'mid' | 'near' | 'close'): boolean => lod === 'close' || (lod === 'near' && !CLOSE.has(kind));
 
 /** Masonry of a well, a basin or a trough: [plan on parchment, plan elsewhere, 3D top, 3D side]. */
 const MASONRY: Record<string, readonly [string, string, string, string]> = {
@@ -71,6 +83,14 @@ export function streetFurniturePaint(kind: string, material: string, parchment: 
       return flat('#3a2c1e');
     case 'stall':
       return solid(`#${STALLS[material]?.awning ?? 'c9bb98'}`, 0.5, 0.7);
+    case 'bench':
+      return solid(stone, 0.4);
+    case 'cart':
+      return solid('#8a6a44', 0.4);
+    case 'cart-shaft':
+      return flat('#5a4631');
+    case 'lamp':
+      return flat(`#${LAMPS[material]?.planTint ?? '3a3a36'}`);
     default:
       return flat(DARK);
   }
@@ -109,6 +129,21 @@ export function streetFurniturePrism(kind: string, material: string, ground: num
       const s = STALLS[material],
         eaves = ground + (s?.height ?? 2);
       return { bottom: eaves - 0.12, top: eaves, timber: true, tint: s?.awning ?? 'c9bb98', side: s?.frame ?? '5a4631', piles: true, ridge: s?.ridge ?? 0 };
+    }
+    // Solid from the ground: the harbour piles would set two odd posts under a slab this small.
+    case 'bench':
+      return { bottom: low, top: ground + (timber ? 0.46 : 0.45), timber, tint: top, side };
+    case 'cart':
+      return { bottom: low, top: ground + 1.05, timber: true, tint: '8a6a44', side: '5a4631' };
+    case 'cart-shaft':
+      return { bottom: ground + 0.6, top: ground + 0.68, timber: true, tint: '5a4631' };
+    case 'lamp-post': {
+      const l = LAMPS[material];
+      return { bottom: low, top: ground + (l ? l.height - l.head : 3), timber: false, tint: l?.tint ?? '2f3336' };
+    }
+    case 'lamp': {
+      const l = LAMPS[material];
+      return { bottom: ground + (l ? l.height - l.head : 3), top: ground + (l?.height ?? 3.5), timber: false, tint: l?.glass ?? 'd9c98a' };
     }
     default:
       return undefined;

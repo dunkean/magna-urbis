@@ -435,7 +435,7 @@ fn fringe_home_request_keeps_preview_area_and_single_storey_massing_together() {
     let preview_of = |site_seed: &str| super::super::parcels::occupation_preview(parcel, &super::super::parcels::Occupancy {
         morph:&morph, zone, function:"domestic", role:"dwelling", landmark:false,
         party_walls:mapping.admissibility.party_walls, wealth:0.9, seed:site_seed,
-        pack:&mapping.architecture_pack, court_lot:false, court_kept:None,
+        pack:&mapping.architecture_pack, court_lot:false, court_kept:None, ward:None,
     }).0;
     // A home that shrinks at the fringe, on a lot whose row draws no closed
     // back court: a row's court is rebuilt without it (`occupation_preview_resolved`),

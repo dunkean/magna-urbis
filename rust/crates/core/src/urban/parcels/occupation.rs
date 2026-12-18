@@ -62,6 +62,10 @@ pub(in super::super) struct Occupancy<'a> {
     /// `building_sites` finally asks (feasibility.rs), when it knows; `None`
     /// falls back to `courts::court_kept`, its approximation from the pack.
     pub court_kept: Option<bool>,
+    /// The lot is the centre seat's own block and the town is large enough
+    /// (`fortification::seat_ward`): its castle fills the block, gate towards
+    /// this point.
+    pub ward: Option<Point>,
 }
 
 pub(in super::super) fn kind(o: &Occupancy) -> Kind {
@@ -217,11 +221,13 @@ fn zoned(m: &Morph, key: &str, zone: &str, fallback: [f64; 2]) -> [f64; 2] {
 
 mod frontage;
 pub(super) use frontage::{Frame, circle, clip_parts};
+pub(super) use ring_geometry::inset;
+pub(super) use legibility::inscribed_by;
 use frontage::{frame_of, convex, base, behind_fronts, largest, fit, fit_any, square_enough, front_range, LEAN, square_backed, street_strip, front_range_why};
 mod ring_geometry;
-use ring_geometry::{smoothed, offset, opened, blunted, blunted_at, clip_inside, inset};
+use ring_geometry::{smoothed, offset, opened, blunted, blunted_at, clip_inside};
 mod legibility;
-use legibility::{polygonal, side_wing, lot_frame, inscribed, inscribed_by, open_corners, open_corners_at, legible, frame_along, best_rectangle, natural, squared_bodies, merged, legible_pieces, odd_corners, corners, sharpest, simple};
+use legibility::{polygonal, side_wing, lot_frame, inscribed, open_corners, open_corners_at, legible, frame_along, best_rectangle, natural, squared_bodies, merged, legible_pieces, odd_corners, corners, sharpest, simple};
 #[cfg(test)]
 use legibility::{rectangular, skew};
 pub(super) use legibility::thickness;
@@ -777,9 +783,19 @@ impl<'a> Domain<'a> {
 /// few stretches of wall around nothing. Its precinct is the squarest one
 /// (a long strip would hold only a lone keep), at most half as long again.
 /// `None` where the role has no massing or nothing of it stands: the lot
-/// then takes its ordinary occupation.
+/// then takes its ordinary occupation. The centre seat's own block in a
+/// large enough town (`o.ward`) is the castle itself: its ward fills the
+/// lot, and only a lot the ward cannot hold takes the precinct form.
 fn landmark(lot: &Site, o: &Occupancy) -> Option<Vec<(Shape, &'static str)>> {
     let (main, b, wing) = (lot.main, lot.ground.as_slice(), lot.wing);
+    if let Some(heart) = o.ward
+        && let Some(parts) = super::landmark::ward(b, &lot.fronts, heart, o.role, super::landmark::family(o.pack), o.seed)
+    {
+        let done = finish(&lot.shape, ruined(o, parts, &lot.seed), wing);
+        if !done.is_empty() {
+            return Some(done);
+        }
+    }
     let (s0, s1, t1) = lot.extent;
     let circuit = o.role.starts_with("defence.");
     // Its own stream, the same for the lot and the precinct massing.

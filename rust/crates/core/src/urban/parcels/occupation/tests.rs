@@ -150,6 +150,7 @@ fn probe_previews() {
             pack: &a.architecture_pack,
             court_lot: false,
             court_kept: Some(true),
+            ward: None,
         };
         if kind(&o) == Kind::Open {
             continue;
@@ -494,6 +495,7 @@ fn curtain_backed_rows_build_against_the_wall() {
                 pack: "EUR-MED",
                 court_lot: false,
                 court_kept: None,
+                ward: None,
             },
         );
         let rear = fp
@@ -536,6 +538,7 @@ fn dense_rows_share_party_walls_and_courtyard_cultures_keep_a_court() {
         pack: "MED-ANT",
         court_lot: false,
         court_kept: None,
+        ward: None,
     };
     let seeds = ["a", "b", "c", "d", "e", "f", "g", "h"];
     let mut built = 0.0;
@@ -693,6 +696,7 @@ fn attached_rows_keep_a_continuous_street_wall_on_bent_streets_and_leaning_walls
                 pack: "EUR-MED",
                 court_lot: false,
                 court_kept: None,
+                ward: None,
             };
             let fp = preview(&p, &o);
             let body = fp.first().expect("street body");
@@ -760,6 +764,7 @@ fn a_home_court_is_previewed_only_where_a_native_court_source_fits() {
             pack: "MED-ANT",
             court_lot: false,
             court_kept: None,
+            ward: None,
         };
         // The small lot is a row (at most with a row's back court).
         let (_, form) = preview_parts(&small, &o);
@@ -793,6 +798,7 @@ fn wide_dense_row_lots_also_build_closed_back_courts() {
             pack: "EUR-MED",
             court_lot: false,
             court_kept: None,
+            ward: None,
         }
     }
     let courts = |w: f64| {
@@ -847,6 +853,7 @@ fn landmark_previews_follow_their_programme() {
         pack,
         court_lot: false,
         court_kept: None,
+        ward: None,
     };
     let church = preview_parts(&site, &o("worship.parish", "EUR-MED")).0;
     let labels: Vec<_> = church.iter().map(|p| p.1).collect();
@@ -961,6 +968,7 @@ fn courts_keep_whole_wings_and_pieces_stay_valid() {
                     pack: "MED-ANT",
                     court_lot: false,
                     court_kept: None,
+                    ward: None,
                 };
                 for (s, label) in preview_parts(l, &o).0 {
                     assert!(
@@ -1014,6 +1022,7 @@ fn farms_have_a_barn_and_ruins_only_walls() {
             pack: "EUR-MED",
             court_lot: false,
             court_kept: None,
+            ward: None,
         };
         for seed in ["a", "b", "c", "d"] {
             let farm = preview_parts(&site, &o("dwelling.farm", seed)).0;
@@ -1057,6 +1066,7 @@ fn home<'a>(morph: &'a Morph, role: &'a str, seed: &'a str) -> Occupancy<'a> {
         pack: "EUR-MED",
         court_lot: false,
         court_kept: None,
+        ward: None,
     }
 }
 fn poly(pts: &[(f64, f64)]) -> Shape {

@@ -16,6 +16,8 @@
 - A main street no longer stops dead at a river bank without a bridge: it ends at its last junction, or carries on as a lane when houses line it.
 - Roadside villages are varied by default: farms of different widths and depths, clusters of houses with gaps between them, a green, field tracks and sometimes a back lane with a second row. Turn off Varied roadside villages for the plain ribbon.
 - Squares and greens are furnished: a well or a fountain, a market cross or column, market stalls with their goods, and wayside crosses or shrines at town entries, by culture, in 2D close views and in 3D.
+- A town that grew round its castle gets a real castle as it grows: from about 2,500 inhabitants the keep's block becomes its ward, with a curtain on the block's outline, corner towers, a gate towards the main square and a hall in the yard. Streets, blocks and town walls stay as they were.
+- Streets and squares get a little more life: benches on squares and greens, a cart on market squares, a bench, a trough or stacked goods here and there along main streets, and street lamps only where they belong (industrial-age towns, Japanese stone lanterns, Chinese lantern posts). Close views in 2D, and 3D.
 
 ## Alpha 0.3.22
 

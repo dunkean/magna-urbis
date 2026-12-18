@@ -3,7 +3,7 @@
 use crate::rng::Rng;
 use crate::urban::{
     Enclosure, Layout, LayoutConfig, Point, Shape, Street, Surface, Work,
-    composition, geometry as g, programme, routing,
+    composition, geometry as g, kinds, programme, roles, routing,
 };
 use super::geometry::{Cut, V, add, buffer, dir, disc, dist, normals, pt, quad};
 use super::settle::settle;
@@ -73,6 +73,36 @@ pub(in super::super) fn castle_at_centre(cfg: &LayoutConfig, key: &str, center: 
 /// The programme roles a citadel seats.
 pub(in super::super) fn castle_role(role: &str) -> bool {
     matches!(role, "defence.castle" | "defence.keep" | "defence.kasbah")
+}
+
+/// The point the gate of the castle ward faces, when the lot of `allocation` on `block` is the
+/// centre seat's own block and the town reached `seatWard.fromPopulation`: its castle then fills
+/// the block (`parcels/landmark.rs` `ward`). The nearest place within `roles::CENTRE_REACH`, else
+/// the town centre. `None` keeps today's form: a ruin or another role, a smaller town, a castle
+/// sited elsewhere, a precinct block, or a block holding a castle or garrison circuit of its own.
+pub(in super::super) fn seat_ward(layout: &Layout, pr: &programme::UrbanProgramme, allocation: &programme::Allocation, block: usize) -> Option<Point> {
+    if !castle_role(&allocation.role) || f64::from(pr.population) < num(&data()["seatWard"], "fromPopulation", 2500.0) {
+        return None;
+    }
+    let seat = pr.demands.iter().any(|d| d.id == allocation.demand_id && d.site == "seat")
+        && pr.reservations.iter().any(|r| r.demand_id == allocation.demand_id && r.block == block);
+    let own = layout.blocks.get(block).filter(|b| seat && kinds::precinct::role(&b.kind).is_none())?;
+    let circuit = |e: &Enclosure| matches!(e.purpose.as_str(), "urban-castle" | "urban-garrison") && e.path.first().is_some_and(|&p| g::contains(&own.shape, p));
+    if layout.enclosures.iter().any(circuit) {
+        return None;
+    }
+    let centre = g::centroid(&own.shape);
+    let place = layout.blocks.iter()
+        .filter(|b| b.kind == "place" && b.shape.outer.len() >= 3)
+        .map(|b| g::centroid(&b.shape))
+        .filter(|&p| dist(p, centre) <= roles::CENTRE_REACH)
+        .min_by(|&a, &b| dist(a, centre).total_cmp(&dist(b, centre)));
+    Some(place.unwrap_or(layout.center))
+}
+
+/// `seatWard.minAreaM2`: the least lot a castle ward fills (`parcels/landmark.rs` `ward`).
+pub(in super::super) fn seat_ward_min_area() -> f64 {
+    num(&data()["seatWard"], "minAreaM2", 1800.0)
 }
 
 pub(in super::super) fn service_cost(layout:&Layout,d:&programme::Demand,p:Point)->f64 {

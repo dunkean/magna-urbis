@@ -40,6 +40,7 @@
     "river-chain": {"widthM": 1.2, "heightM": 0.3},
     "bridgehead": {"radiusM": 20, "wallWidthM": 2, "heightM": 6}
   },
+  "seatWard": {"fromPopulation": 2500, "minAreaM2": 1800, "notes": "options::seat_ward and parcels/landmark.rs ward: a town that grew round its castle (castle role sited at its seat) from fromPopulation inhabitants turns the seat's reserved block into the castle ward, a curtain on the block outline with corner towers, one gate towards the main place, keep and hall in the yard. Occupation form only: streets, blocks, town walls and allocations stay as they are. A block under minAreaM2 keeps the castle in its precinct rectangle."},
   "wallStiffness": {"roman-core": 0.85, "dwarven": 0.85, "duergar-hold": 0.85, "byzantine-greek": 0.75, "russian-kremlin": 0.7, "giant-hold": 0.7, "japanese-jokamachi": 0.5, "wizard-city": 0.4, "elven": 0.2, "korean": 0.2},
   "groups": {
     "european": { "heightsCastle": 0.8, "wallStiffness": 0.6, "wallExtension": "auto",

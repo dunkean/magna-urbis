@@ -45,6 +45,7 @@ pub(in crate::urban) fn parts(role: &str, culture: &str, centre: Point, u: Point
         pack: super::super::culture::architecture_pack(culture).unwrap_or(""),
         court_lot: false,
         court_kept: None,
+        ward: None,
     };
     let mut rng = Rng::new(seed).fork("standalone");
     let laid = super::landmark::massing(&o, &rect, frame, (s0, s1, ta, t1), &mut rng)?;

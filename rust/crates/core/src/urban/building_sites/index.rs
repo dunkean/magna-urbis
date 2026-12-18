@@ -641,6 +641,7 @@ impl BuildingSiteIndex {
                 pack: &culture.architecture_pack,
                 court_lot,
                 court_kept,
+                ward: super::super::fortification::seat_ward(layout, pr, allocation, parcel.block),
             });
         // One occupation choice (role + tissue, then the lot's geometry) feeds
         // both the preview and the wished composition: the realized form when

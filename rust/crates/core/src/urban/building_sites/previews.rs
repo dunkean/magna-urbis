@@ -179,6 +179,7 @@ fn preview_site(
             pack: &culture.architecture_pack,
             court_lot: false,
             court_kept: None,
+            ward: super::super::fortification::seat_ward(layout, pr, allocation, parcel.block),
         };
         // Only a court or insula consumes the native court choice while drawing.
         // Other forms need source feasibility only if their holes require a

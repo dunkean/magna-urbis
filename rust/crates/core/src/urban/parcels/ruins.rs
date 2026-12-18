@@ -345,6 +345,7 @@ mod tests {
                 pack: "EUR-MED",
                 court_lot: false,
                 court_kept: None,
+                ward: None,
             };
             let parts = decayed(&lot, &o, body.clone());
             let roofed: f64 = parts
