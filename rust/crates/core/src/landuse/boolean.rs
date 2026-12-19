@@ -1,8 +1,9 @@
 //! i_overlay geometry adapter; checked cuts distinguish failure from a valid empty result.
 use super::geom::*;
 use i_overlay::{
-    core::{fill_rule::FillRule, overlay_rule::OverlayRule},
-    float::single::SingleFloatOverlay,
+    core::{fill_rule::FillRule, overlay::ShapeType, overlay_rule::OverlayRule},
+    float::{overlay::FloatOverlay, single::SingleFloatOverlay},
+    i_float::{adapter::FloatPointAdapter, float::rect::FloatRect},
 };
 #[derive(Clone, Copy)]
 pub enum Op {
@@ -142,6 +143,18 @@ pub fn checked(
     run(a, b, op, if snapped { 1000.0 } else { 0.0 }, preserve)
 }
 fn run(a: &[Region], b: &[Region], op: Op, snap: f64, preserve: bool) -> Result<Vec<Region>, ()> {
+    run_in(a, b, op, snap, preserve, None)
+}
+/// `frame` = `[min_x, max_x, min_y, max_y]`: build i_overlay's integer grid from this box instead of the operands'
+/// box, so a sequence of overlays inside the box all round on one grid. Every operand must lie inside it.
+fn run_in(
+    a: &[Region],
+    b: &[Region],
+    op: Op,
+    snap: f64,
+    preserve: bool,
+    frame: Option<[f64; 4]>,
+) -> Result<Vec<Region>, ()> {
     let a = sanitize(a, snap);
     let b = sanitize(b, snap);
     if a.is_empty() {
@@ -165,8 +178,18 @@ fn run(a: &[Region], b: &[Region], op: Op, snap: f64, preserve: bool) -> Result<
         Op::Intersection => OverlayRule::Intersect,
         Op::Difference => OverlayRule::Difference,
     };
-    let result =
-        std::panic::catch_unwind(|| aa.overlay(&bb, rule, FillRule::NonZero)).map_err(|_| ())?;
+    let result = std::panic::catch_unwind(|| match frame {
+        None => aa.overlay(&bb, rule, FillRule::NonZero),
+        Some([x0, x1, y0, y1]) => {
+            let adapter = FloatPointAdapter::new(FloatRect::new(x0, x1, y0, y1));
+            let capacity = [&aa, &bb].iter().flat_map(|s| s.iter().flatten()).map(Vec::len).sum();
+            FloatOverlay::with_adapter(adapter, capacity)
+                .unsafe_add_source(&aa, ShapeType::Subject)
+                .unsafe_add_source(&bb, ShapeType::Clip)
+                .overlay(rule, FillRule::NonZero)
+        }
+    })
+    .map_err(|_| ())?;
     let mut out = vec![];
     for rs in result {
         let mut rings = rs.into_iter().map(|r| {
@@ -198,13 +221,17 @@ fn run(a: &[Region], b: &[Region], op: Op, snap: f64, preserve: bool) -> Result<
             .collect();
         out.push(Region { outer, holes });
     }
+    sort_regions(&mut out);
+    Ok(out)
+}
+/// The deterministic region order of every overlay result (first outer vertex, x then y).
+pub fn sort_regions(out: &mut [Region]) {
     out.sort_by(|a, b| {
         a.outer[0]
             .x
             .total_cmp(&b.outer[0].x)
             .then(a.outer[0].y.total_cmp(&b.outer[0].y))
     });
-    Ok(out)
 }
 pub fn safe(a: &[Region], b: &[Region], op: Op) -> Vec<Region> {
     checked(a, b, op, true, false)
@@ -219,6 +246,10 @@ pub fn safe(a: &[Region], b: &[Region], op: Op) -> Vec<Region> {
 }
 pub fn exact(a: &[Region], b: &[Region], op: Op) -> Result<Vec<Region>, ()> {
     checked(a, b, op, false, true)
+}
+/// `exact` on the integer grid of a fixed `frame` (`[min_x, max_x, min_y, max_y]`, holding both operands).
+pub fn exact_in(a: &[Region], b: &[Region], op: Op, frame: [f64; 4]) -> Result<Vec<Region>, ()> {
+    run_in(a, b, op, 0.0, true, Some(frame))
 }
 pub fn union_many(a: &[Region]) -> Vec<Region> {
     union_pruned(a, |_| true)

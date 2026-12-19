@@ -40,7 +40,9 @@ it('keeps disabled native payloads identical to missing options and sends explic
   }
 });
 
-it('exposes the site options as street controls with help text', () => {
+it('exposes the site options as controls in their sections with help text', () => {
+  // 93e268772 regrouped the layout options (urbanControlSchema layoutSection): high ground with fortifications, outline with footprint.
+  const sections = { powerHighGround: 'fortifications', mergeParallelStreets: 'streets', regularGridOutline: 'footprint' } as const;
   const fields = urbanControlFields();
-  for (const key of keys) expect(fields.find(field => field.path === `layout.${key}`)).toMatchObject({ type: 'boolean', section: 'streets', help: expect.any(String) });
+  for (const key of keys) expect(fields.find(field => field.path === `layout.${key}`)).toMatchObject({ type: 'boolean', section: sections[key], help: expect.any(String) });
 });

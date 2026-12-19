@@ -188,6 +188,8 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
     let biome = Biome::of(b, s(&input.options["climate"]));
     let surface = !biome.underground;
     let climate = biome.climate;
+    // Field-margin copses invent no woodland: retained forest controls (Render3D) without any stand give none.
+    let margin_copses = climate.slope_wood && (input.natural_forest.is_empty() || input.natural_forest.iter().any(|&v| v >= 0.22));
     // Seeded variety inside each biome × culture recipe (field systems, grazing, special classes); off, the classes are
     // those of the biome tables alone.
     let diversity = input.options["landuseDiversity"].as_bool().unwrap_or(true) && surface;
@@ -1687,7 +1689,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         net.headlands.extend(plots.headlands);
         net.ways.extend(plots.ways);
         for r in plots.margins {
-            let kind = field_margin_kind(&r, climate.slope_wood);
+            let kind = field_margin_kind(&r, margin_copses);
             areas.push(Area::new(kind, r));
         }
     }
@@ -1929,7 +1931,7 @@ pub fn generate_rural(input: &Input) -> Result<RuralOutput, String> {
         field_area = net.furlongs.iter().map(|fl| region_area(&fl.region)).sum();
     }
     for r in &net.margins {
-        let kind = field_margin_kind(r, surface && climate.slope_wood);
+        let kind = field_margin_kind(r, surface && margin_copses);
         areas.push(Area::new(kind, r.clone()));
     }
     lap.lap("cut-ways");

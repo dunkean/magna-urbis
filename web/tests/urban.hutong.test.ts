@@ -241,7 +241,8 @@ describe('Chinese hutong access', () => {
     const u = w.urban!,
       plots = u.parcels.filter(p => p.use === 'plot');
     // Corrected road, hutong and courtyard foundation, with all physical guards below.
-    expect(createHash('sha256').update(JSON.stringify(u)).digest('hex')).toBe('e47bd4ddb842ebd33835995213ffad79bdabcce19a2ffefeda77805abf11f140');
+    // Refrozen 2026-12-18: run strips reject Sutherland-Hodgman bridges (clipPlot partition) and unserved courtyard parts join a served sibling.
+    expect(createHash('sha256').update(JSON.stringify(u)).digest('hex')).toBe('359ee75e5ada7b780d4a72e9e9ea761aa45b32683217ebc63e78dcf84c421edb');
     // Before hutongs the largest residential plot was 40,274 m² with only 20 m of frontage.
     expect(Math.max(...plots.map(p => area(p.poly)))).toBeLessThan(20000);
     expect(u.streets.filter(s => s.role === 'close').length).toBeGreaterThan(10);

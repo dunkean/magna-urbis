@@ -6,7 +6,8 @@ import { MAX_ASPECT, MIN_BW, shapeOf } from './buildings';
 
 const MIN_ANGLE = (12 * Math.PI) / 180;
 
-/** Bevel the tiny convex tips left where a Persian courtyard/passage cut meets an oblique lot wall.
+/** Bevel the tiny convex tips left where a courtyard/passage cut meets an oblique lot wall (Persian houses and every
+ * other ring-flagged house footprint).
  * Keep the house and all its metadata: only remove local corner triangles, never grow into a court or a lane.
  * At most 50 cm along either adjacent edge, and at most a quarter of its length, so neighbouring bevels
  * cannot consume their shared edge. A failed geometry proof returns the complete original footprint.

@@ -37,7 +37,8 @@ function generation() {
     chain: { clearCityResults: vi.fn(), beginRun: vi.fn(), endRun: vi.fn() },
     canvas: { hidden: true },
     smallPlaces: { stop: vi.fn(), start: vi.fn() },
-    client: { run: vi.fn(async () => world), show: vi.fn(async () => {}), displaySettled: vi.fn(() => display.promise) },
+    // `renderRequest` is read in generate()'s finally block since 78f9ea22a (Client.renderRequest).
+    client: { run: vi.fn(async () => world), show: vi.fn(async () => {}), displaySettled: vi.fn(() => display.promise), renderRequest: vi.fn(() => undefined) },
   };
   const actions = {
     setBusy: vi.fn((value: boolean) => {

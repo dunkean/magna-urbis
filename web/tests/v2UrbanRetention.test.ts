@@ -215,7 +215,9 @@ describe('immutable retained native stages', () => {
     native.plan.mockClear();
     const edited = await generateRustTown(world, settings, 'main');
     expect(native.plan.mock.calls.flatMap(([batch]) => batch.requests.map((request: PlacementRequest) => request.id))).toEqual(['p0/request']);
-    expect(native.run.mock.calls.map(([request]) => request.kind)).toEqual(['buildingSites', 'builtCapacity']);
+    // reconcileBuiltCapacity (urbanCapacityDelta.ts, cde3756ce) reuses the reconciled partitions when no capacity fact (function, area, units) changed.
+    expect(native.run.mock.calls.map(([request]) => request.kind)).toEqual(['buildingSites']);
+    expect(edited.stats['v2.builtCapacityMode:main']).toMatch(/^reused:/);
     expect(edited.snapshot.scene!.buildings.find(b => b.parcel_id === 'p1')).toBe(first.snapshot.scene!.buildings.find(b => b.parcel_id === 'p1'));
   });
   it('replans only the changed house and retains the previous scene when its roof is refused', async () => {
@@ -229,7 +231,9 @@ describe('immutable retained native stages', () => {
     const edited = await generateRustTown(world, settings, 'main');
     expect(native.plan).toHaveBeenCalledTimes(1);
     expect(native.plan.mock.calls[0][0].requests.map((r: PlacementRequest) => r.id)).toEqual(['p0/request']);
-    expect(native.run.mock.calls.map(([r]) => r.kind)).toEqual(['builtCapacity']);
+    // reconcileBuiltCapacity (urbanCapacityDelta.ts, cde3756ce) reuses the reconciled partitions when no capacity fact (function, area, units) changed.
+    expect(native.run.mock.calls.map(([r]) => r.kind)).toEqual([]);
+    expect(edited.stats['v2.builtCapacityMode:main']).toMatch(/^reused:/);
     world.debug = { v2RustCities: { main: freeze(edited.snapshot) } };
     const source = JSON.stringify(edited.snapshot);
     settings.urban!.buildings['main/p0/request'] = { overrides: { roof: 'RF-INVALID' } as never };
@@ -245,7 +249,9 @@ describe('immutable retained native stages', () => {
     native.run.mockClear();
     native.plan.mockClear();
     const edited = await generateRustTown(world, settings, 'main');
-    expect(native.run.mock.calls.map(([r]) => r.kind)).toEqual(['builtCapacity']);
+    // reconcileBuiltCapacity (urbanCapacityDelta.ts, cde3756ce) reuses the reconciled partitions when no capacity fact (function, area, units) changed.
+    expect(native.run.mock.calls.map(([r]) => r.kind)).toEqual([]);
+    expect(edited.stats['v2.builtCapacityMode:main']).toMatch(/^reused:/);
     expect(native.plan.mock.calls[0][0].requests.map((r: PlacementRequest) => r.parcel_id)).toEqual(['p0']);
     expect(edited.snapshot.scene!.buildings.find(b => b.parcel_id === 'p0')!.volumes[0].levels).toHaveLength(3);
   });

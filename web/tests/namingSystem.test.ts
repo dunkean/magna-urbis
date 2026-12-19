@@ -195,7 +195,8 @@ describe('unified names and durable edits', () => {
     before.terrain.filled = before.terrain.height.data;
     const config = settings();
     const after = renameMap(before, config);
-    expect(after.terrain).not.toBe(before.terrain);
+    // retainUnchangedProducts (mapNaming.ts, 78f9ea22a) now restores the source terrain when the names stage left it unchanged.
+    expect(after.terrain).toBe(before.terrain);
     expect(productOwner(after.terrain)).toBe(before.terrain);
     expect(productRevision(after.terrain.rivers)).toBe(productRevision(before.terrain.rivers));
     expect(productRevision(after.landuse)).toBe(productRevision(before.landuse));
@@ -265,7 +266,8 @@ describe('unified names and durable edits', () => {
     expect(street.parts?.opaque).toBe(false);
     expect(street.reference).toBeUndefined();
     expect(presentMapNames(w, 'fr').names!.entries.find(e => e.id === street.id)?.text).toBe('Rue Principale');
-    expect(street.anchor).toEqual({ x: 123, y: 456 });
+    // applyLabelEdits (mapLabels.ts, 78f9ea22a) keeps the feature anchor and stores the moved label position in labelAnchor.
+    expect(street.labelAnchor).toEqual({ x: 123, y: 456 });
   });
   it('distinguishes changing a proper name from replacing a complete label', () => {
     const w = renameMap(fixture(), settings());

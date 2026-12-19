@@ -147,7 +147,8 @@ describe('cityGl scene, picking and styles', () => {
   });
 
   it('keeps minor approaches connected beyond the town LOD with the regional ink and terrain pigment', () => {
-    const approach = { ...scene.streets[0], role: 'approach', rank: 2 };
+    // An unpaved approach of rank 2 or less is a compacted ramp (roadStyle.ts compactedRamp); a regional road keeps the regional bed.
+    const approach = { ...scene.streets[0], role: 'regional', rank: 2 };
     const plan = { ...scene, streets: [approach] };
     const mesh = buildStreetStrokes(plan, { x: 1000, y: 1000 });
     const flags = new Uint32Array(mesh.data)[8];

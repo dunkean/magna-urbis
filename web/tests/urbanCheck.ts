@@ -112,11 +112,14 @@ export function checkWorld(w: World): Report {
       const hw = ((s.widths?.[i - 1] ?? s.width) + (s.widths?.[i] ?? s.width)) / 4;
       const d = distToSeg(p, s.path[i - 1], s.path[i]);
       if (Math.abs(d - hw) < Math.max(0.6, 0.3 * hw) || d < hw) return true;
-      // widened junction disks at street ends
-      const e0 = s.path[0],
-        e1 = s.path[s.path.length - 1];
-      const hwe = (s.widths?.[0] ?? s.width) / 2;
-      if (Math.abs(Math.hypot(p.x - e0.x, p.y - e0.y) - 1.15 * hwe) < 0.4 || Math.abs(Math.hypot(p.x - e1.x, p.y - e1.y) - 1.15 * hwe) < 0.4) return true;
+      // widened junction disks at street ends: radius 1.15 × the half-width at that end, as the generator cuts them
+      // (`buildRibbonIndex` in src/gen/urban/blocks.ts: `disk(st.path[end], (st.widths[end] / 2) * 1.15, 10)`)
+      const last = s.path.length - 1,
+        e0 = s.path[0],
+        e1 = s.path[last];
+      const r0 = (1.15 * (s.widths?.[0] ?? s.width)) / 2,
+        r1 = (1.15 * (s.widths?.[last] ?? s.width)) / 2;
+      if (Math.abs(Math.hypot(p.x - e0.x, p.y - e0.y) - r0) < 0.4 || Math.abs(Math.hypot(p.x - e1.x, p.y - e1.y) - r1) < 0.4) return true;
     }
     return false;
   };

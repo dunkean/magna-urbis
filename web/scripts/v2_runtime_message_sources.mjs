@@ -46,6 +46,8 @@ export const runtimeMessageAllowlist = new Map([
   ['after the passages are fitted', 'Gate-budget console trace phase; not a presentation message.'],
   ['after the other crossings close', 'Gate-budget console trace phase; not a presentation message.'],
   ['{} {:.0} m, ends ({:.0},{:.0}) ({:.0},{:.0})', 'Numeric fortification reconciliation console trace; not a presentation message.'],
+  ['{} {}', 'WKT point coordinates in the curtain-overlay panic dump file; no authored prose.'],
+  ['POLYGON ({})', 'WKT geometry keyword in the curtain-overlay panic dump file; no authored prose.'],
 ]);
 
 function files(directory, extension) {

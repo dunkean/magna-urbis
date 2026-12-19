@@ -215,7 +215,10 @@ describe('V2 retained generation pipeline', () => {
     await expect(generateTown(region, changed, 'main')).rejects.toThrow('topography');
     changed.options.relief = s.options.relief;
     changed.options.population = 500;
-    await expect(generateTown(region, changed, 'main')).rejects.toThrow('Placement settings');
+    // assertRegion (engine.ts, e692cfc5b) no longer refuses changed placement settings: the town keeps the placed sites and roads.
+    const pending = await generateTown(region, changed, 'main');
+    expect(pending.settlements?.map(place => place.population)).toEqual(region.settlements?.map(place => place.population));
+    expect(pending.roads).toEqual(region.roads);
   });
   it('round trips complete worlds, FP32 imports, costs with Infinity and a seed-only recipe', async () => {
     const s = settings(),

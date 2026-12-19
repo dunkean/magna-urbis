@@ -3,7 +3,7 @@
   "version": 1,
   "paletteSource": "web/src/render/styles.ts",
   "sourceFilesSha256": {
-    "web/src/render/styles.ts": "852477e1766bed08f298d9d62f1dfd79da8fdef6438512a6d85c995a2939ad34",
+    "web/src/render/styles.ts": "2cf2b4ab6a5469721e0241441d952aa313daf7b957619f7aa84b2a71b4b2ba28",
     "web/src/render/waterStyle.ts": "1acbd9730ad38970e8ca8243f63fe67b3a8049c2a8f24f40c5cbdc14c43244ce",
     "web/src/render/terrainStyle.ts": "881d6936c0cbed8bfba39587665879595d9cae51d5654f5f81c19ff4f76a94f3"
   },
@@ -77,6 +77,28 @@
       },
       "landOpacity": 0.5,
       "landBlend": "normal",
+      "landClasses": {
+        "classes": [
+          "hay-meadow",
+          "common-grazing",
+          "summer-pasture",
+          "paddock",
+          "vineyard",
+          "olive",
+          "palm-garden",
+          "market-garden",
+          "huerta",
+          "paddy",
+          "terrace",
+          "swidden",
+          "reed",
+          "fungal-grove",
+          "lichen-grazing",
+          "cave-fishpond"
+        ],
+        "hatch": false,
+        "outline": false
+      },
       "tex": {
         "field": false,
         "meadow": false,
@@ -242,6 +264,28 @@
       },
       "landOpacity": 0.62,
       "landBlend": "multiply",
+      "landClasses": {
+        "classes": [
+          "hay-meadow",
+          "common-grazing",
+          "summer-pasture",
+          "paddock",
+          "vineyard",
+          "olive",
+          "palm-garden",
+          "market-garden",
+          "huerta",
+          "paddy",
+          "terrace",
+          "swidden",
+          "reed",
+          "fungal-grove",
+          "lichen-grazing",
+          "cave-fishpond"
+        ],
+        "hatch": true,
+        "outline": false
+      },
       "tex": {
         "field": true,
         "meadow": true,
@@ -433,6 +477,28 @@
       },
       "landOpacity": 0.3,
       "landBlend": "multiply",
+      "landClasses": {
+        "classes": [
+          "hay-meadow",
+          "common-grazing",
+          "summer-pasture",
+          "paddock",
+          "vineyard",
+          "olive",
+          "palm-garden",
+          "market-garden",
+          "huerta",
+          "paddy",
+          "terrace",
+          "swidden",
+          "reed",
+          "fungal-grove",
+          "lichen-grazing",
+          "cave-fishpond"
+        ],
+        "hatch": false,
+        "outline": false
+      },
       "tex": {
         "field": false,
         "meadow": false,
@@ -584,6 +650,28 @@
       },
       "landOpacity": 0.85,
       "landBlend": "normal",
+      "landClasses": {
+        "classes": [
+          "hay-meadow",
+          "common-grazing",
+          "summer-pasture",
+          "paddock",
+          "vineyard",
+          "olive",
+          "palm-garden",
+          "market-garden",
+          "huerta",
+          "paddy",
+          "terrace",
+          "swidden",
+          "reed",
+          "fungal-grove",
+          "lichen-grazing",
+          "cave-fishpond"
+        ],
+        "hatch": false,
+        "outline": false
+      },
       "tex": {
         "field": true,
         "meadow": false,
@@ -741,6 +829,11 @@
       },
       "landOpacity": 0.55,
       "landBlend": "multiply",
+      "landClasses": {
+        "classes": [],
+        "hatch": false,
+        "outline": false
+      },
       "tex": {
         "field": true,
         "meadow": true,
@@ -900,6 +993,28 @@
       },
       "landOpacity": 0.8,
       "landBlend": "multiply",
+      "landClasses": {
+        "classes": [
+          "hay-meadow",
+          "common-grazing",
+          "summer-pasture",
+          "paddock",
+          "vineyard",
+          "olive",
+          "palm-garden",
+          "market-garden",
+          "huerta",
+          "paddy",
+          "terrace",
+          "swidden",
+          "reed",
+          "fungal-grove",
+          "lichen-grazing",
+          "cave-fishpond"
+        ],
+        "hatch": false,
+        "outline": true
+      },
       "tex": {
         "field": true,
         "meadow": false,
@@ -1062,6 +1177,11 @@
       },
       "landOpacity": 0.3,
       "landBlend": "normal",
+      "landClasses": {
+        "classes": [],
+        "hatch": false,
+        "outline": false
+      },
       "tex": {
         "field": true,
         "meadow": true,
@@ -1223,6 +1343,28 @@
       },
       "landOpacity": 0.7,
       "landBlend": "multiply",
+      "landClasses": {
+        "classes": [
+          "hay-meadow",
+          "common-grazing",
+          "summer-pasture",
+          "paddock",
+          "vineyard",
+          "olive",
+          "palm-garden",
+          "market-garden",
+          "huerta",
+          "paddy",
+          "terrace",
+          "swidden",
+          "reed",
+          "fungal-grove",
+          "lichen-grazing",
+          "cave-fishpond"
+        ],
+        "hatch": true,
+        "outline": false
+      },
       "tex": {
         "field": true,
         "meadow": true,
@@ -1356,7 +1498,7 @@
       "riverEdge": "#3d9ac7",
       "waterLines": null,
       "contour": "#9a5524",
-      "contourOpacity": 0.9,
+      "contourOpacity": 0.74,
       "contourIndexW": 2.5,
       "frame": "#262626",
       "frameKind": "ticks",
@@ -1375,6 +1517,28 @@
       },
       "landOpacity": 0.85,
       "landBlend": "multiply",
+      "landClasses": {
+        "classes": [
+          "hay-meadow",
+          "common-grazing",
+          "summer-pasture",
+          "paddock",
+          "vineyard",
+          "olive",
+          "palm-garden",
+          "market-garden",
+          "huerta",
+          "paddy",
+          "terrace",
+          "swidden",
+          "reed",
+          "fungal-grove",
+          "lichen-grazing",
+          "cave-fishpond"
+        ],
+        "hatch": false,
+        "outline": true
+      },
       "tex": {
         "field": true,
         "meadow": false,
@@ -1540,6 +1704,11 @@
       },
       "landOpacity": 0.55,
       "landBlend": "normal",
+      "landClasses": {
+        "classes": [],
+        "hatch": false,
+        "outline": false
+      },
       "tex": {
         "field": true,
         "meadow": true,
@@ -1701,6 +1870,28 @@
         },
         "landOpacity": 0.5,
         "landBlend": "normal",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": false,
+          "outline": false
+        },
         "tex": {
           "field": false,
           "meadow": false,
@@ -1903,6 +2094,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -2127,6 +2340,28 @@
         },
         "landOpacity": 0.3,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": false,
+          "outline": false
+        },
         "tex": {
           "field": false,
           "meadow": false,
@@ -2323,6 +2558,28 @@
         },
         "landOpacity": 0.85,
         "landBlend": "normal",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": false,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": false,
@@ -2513,6 +2770,11 @@
         },
         "landOpacity": 0.55,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [],
+          "hatch": false,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -2705,6 +2967,28 @@
         },
         "landOpacity": 0.8,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": false,
+          "outline": true
+        },
         "tex": {
           "field": true,
           "meadow": false,
@@ -2900,6 +3184,11 @@
         },
         "landOpacity": 0.3,
         "landBlend": "normal",
+        "landClasses": {
+          "classes": [],
+          "hatch": false,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -3094,6 +3383,28 @@
         },
         "landOpacity": 0.7,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -3260,7 +3571,7 @@
         "riverEdge": "#3d9ac7",
         "waterLines": null,
         "contour": "#9a5524",
-        "contourOpacity": 0.9,
+        "contourOpacity": 0.74,
         "contourIndexW": 2.5,
         "frame": "#262626",
         "frameKind": "ticks",
@@ -3279,6 +3590,28 @@
         },
         "landOpacity": 0.85,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": false,
+          "outline": true
+        },
         "tex": {
           "field": true,
           "meadow": false,
@@ -3477,6 +3810,11 @@
         },
         "landOpacity": 0.55,
         "landBlend": "normal",
+        "landClasses": {
+          "classes": [],
+          "hatch": false,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -3678,6 +4016,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -3875,6 +4235,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -4072,6 +4454,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -4265,6 +4669,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -4456,6 +4882,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -4647,6 +5095,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -4838,6 +5308,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -5029,6 +5521,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -5220,6 +5734,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -5415,6 +5951,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -5441,14 +5999,14 @@
         "grass": "#5f7a3c",
         "reed": "#4f7a72",
         "orchardDot": "#55703a",
-        "roadEdge": "#453b30",
-        "roadFill": "#e2d7bb",
+        "roadEdge": "#574c3c",
+        "roadFill": "#d5cbab",
         "trackFill": "#b8ae8c",
         "rural": {
-          "ink": "#c6bc9a",
-          "track": 0.8,
-          "way": 0.7,
-          "headland": 0.52
+          "ink": "#c3b999",
+          "track": 0.62,
+          "way": 0.5,
+          "headland": 0.36
         },
         "bridgeDeck": "#cbc4ab",
         "bridgeInk": "#625d4f",
@@ -5610,6 +6168,11 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [],
+          "hatch": false,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -5800,6 +6363,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": false,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,
@@ -5990,6 +6575,28 @@
         },
         "landOpacity": 0.62,
         "landBlend": "multiply",
+        "landClasses": {
+          "classes": [
+            "hay-meadow",
+            "common-grazing",
+            "summer-pasture",
+            "paddock",
+            "vineyard",
+            "olive",
+            "palm-garden",
+            "market-garden",
+            "huerta",
+            "paddy",
+            "terrace",
+            "swidden",
+            "reed",
+            "fungal-grove",
+            "lichen-grazing",
+            "cave-fishpond"
+          ],
+          "hatch": true,
+          "outline": false
+        },
         "tex": {
           "field": true,
           "meadow": true,

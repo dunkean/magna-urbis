@@ -31,7 +31,8 @@ describe('style tokens', () => {
     expect(isMapStyle('nope')).toBe(false);
   });
   it('every style supplies the common tokens with valid colours and typed optional overrides', () => {
-    const ref = PALETTES.parchment;
+    // Optional overrides are typed below, not common tokens: Parchment sets contourThinW.
+    const { forestTint: _f, contourThinW: _c, furlongAlpha: _a, waterAboveLand: _w, ...ref } = PALETTES.parchment;
     const keysOf = (o: object): string[] => Object.keys(o).sort();
     for (const s of STYLES) {
       const p = PALETTES[s];

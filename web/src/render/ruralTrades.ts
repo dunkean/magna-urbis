@@ -30,7 +30,7 @@ const groups = {
   wheels: 'wheelwright_shop cooper_shop wagon_repair_shop',
   loom: 'basket_workshop mat_weaving_house weaving_house spinning_shed silk_reeling_house cloth_drying_house tailor_shop felt_workshop drow_silk_workshop',
   hides: 'wool_washing_house dyehouse tannery skin_curing_shed leather_workshop parchment_workshop shoemaker_shop saddler_shop',
-  guard: 'tollhouse customs_house checkpoint_guardhouse beach_guard_house fire_watch_house watchtower signal_tower coast_beacon_tower border_guardpost rural_gatehouse roadblock_house military_barracks fortified_outpost watch_hut farm_tower tower gatehouse isolated_tower',
+  guard: 'tollhouse customs_house checkpoint_guardhouse beach_guard_house fire_watch_house watchtower signal_tower coast_beacon_tower border_guardpost rural_gatehouse roadblock_house military_barracks garrison_keep fortified_outpost watch_hut farm_tower tower gatehouse isolated_tower',
   shrine:
     'wayside_shrine ceremonial_hall monastic_main_sanctuary monastic_cloister chapel_nave chapel_belfry country_prayer_hall minaret shinto_shrine buddhist_hall hindu_temple pagoda stupa hof_hall classical_shrine spirit_hall roadside_oratory pilgrim_chapel cemetery_chapel summit_temple cliff_monastery rock_cut_sanctuary shrine isolated_shrine roadside_temple',
   memorial: 'mortuary_house ossuary mausoleum funeral_pyre_shelter marabout_tomb wayside_marker calvary megalith barrow summit_cairn tomb_monument memorial_column sacred_grove',

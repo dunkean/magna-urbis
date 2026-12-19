@@ -460,8 +460,8 @@ export function megaQuarterDetail(world: World, key: number): UrbanLayer | null 
   }
   plots.forEach((_pl, pi) => {
     for (const b of plotBld[pi]) {
-      // Match the eager path: bevel final roofs after access, before read-only containment/mass assembly.
-      const poly = b.kind === 'house' && b.arch === 'persian-courtyard-house' ? chamferPersianHouse(b.poly) : b.poly;
+      // Match the eager path: bevel final ring-flagged house footprints after access, before read-only containment/mass assembly.
+      const poly = b.kind === 'house' && (b.ring || b.arch === 'persian-courtyard-house') ? chamferPersianHouse(b.poly) : b.poly;
       buildings.push({ poly, kind: b.kind, parcel: parcelIndexOfPlot[pi], arch: b.arch, roof: b.roof, storeys: b.storeys, material: b.material, courtyards: b.courtyards, orientation: b.orientation, ...(b.ring ? { ring: true } : {}) });
     }
   });

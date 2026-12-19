@@ -26,6 +26,12 @@
 - In the 3D view, fences, hedges and low yard walls stop a walker (gates stay open), and free flight is stopped by buildings unless it passes above them.
 - Short town codes now carry the castle seat and the planned town edge.
 - Painted map and Parchment trees follow the biome: birches in northern woods, rainforest trees and mangroves in the tropics, weeping willows in wetlands, thorn bushes, succulents and grass tussocks in dry lands, dwarf shrubs on the tundra, in 2D and 3D.
+- Necropolises and other towns with very many walled plots no longer stop generation with an engine crash while the countryside is laid out.
+- Field-corner copses no longer add woodland where the map's forests have none.
+- Chinese hutong and Japanese machiya towns no longer get lots that overlap their lanes; a back lot that only touches the tip of a close joins its neighbour, which builds on it.
+- Courtyard houses no longer have needle-sharp corners by their entrance passage.
+- Garrison keeps get their guard-post fittings in detailed 3D.
+- Newer interface texts (settlement icon styles, name and pin editors, road and river editors, export) are translated in Spanish, Portuguese, Chinese, Arabic, Russian and Japanese, and engine messages from walls, gates and town growth in French.
 
 ## Alpha 0.3.22
 

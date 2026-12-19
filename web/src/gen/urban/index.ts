@@ -1220,9 +1220,9 @@ export function generateUrban(world: World, root: Rng): UrbanResult {
   }
   plots.forEach((pl, pi) => {
     for (const b of plotBld[pi]) {
-      // Passage cuts can create new acute patio corners. Finish only after all access cuts and filters;
+      // Patio and passage cuts can leave acute tips on ring-flagged house footprints. Finish only after all access cuts and filters;
       // subsequent containment checks and mass unions consume these footprints without cutting them again.
-      const poly = b.kind === 'house' && b.arch === 'persian-courtyard-house' ? chamferPersianHouse(b.poly) : b.poly;
+      const poly = b.kind === 'house' && (b.ring || b.arch === 'persian-courtyard-house') ? chamferPersianHouse(b.poly) : b.poly;
       buildings.push({ poly, kind: b.kind, parcel: parcelIndexOfPlot[pi], arch: b.arch, roof: b.roof, storeys: b.storeys, material: b.material, courtyards: b.courtyards, orientation: b.orientation, ...(b.ring ? { ring: true } : {}) });
     }
   });

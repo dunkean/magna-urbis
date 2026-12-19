@@ -18,11 +18,11 @@ import type { MorphologyParams, Zone } from './morphology';
 import type { Streets } from './streets';
 import { MultiPoly, PolyH, intersectionS, differenceS, difference, unionS, tryIntersection, mpArea } from '../geo/bool';
 import { area, interiorAngle, pointInRing, distToSeg, distToRing, inscribed, cleanRing, orientPos, bboxOf, isSimple, convexWidth, convexHull } from '../geo/poly';
-import { clipPlot } from './buildings';
+import { clipPlot, MIN_BW } from './buildings';
 import { truncateAcute } from './blocks';
 import { stitchUnion } from '../geo/stitch';
 import { rayHit, splitByChord, lpoly, isConvex, locate } from '../geo/split';
-import { cutCourtyards } from './courtyards';
+import { cutCourtyards, frontageEdges } from './courtyards';
 import { detectPlotFrame, plotBounds, plotDirection, varyPlotAxis } from './plotAxes';
 import { houseBoundarySides } from './houseFrames';
 
@@ -388,7 +388,7 @@ export function cutPlots(block: Polygon, bi: number, zone: Zone, infill: number,
     // The rear boundary also follows a block axis. Run priority assigns corners
     // by subtracting earlier strips, without introducing diagonal seams.
     const limit = Math.max(...pl.map((p, j) => p.x * inward.x + p.y * inward.y + depth[j]));
-    let T: MultiPoly = clipPlot(B, [{ p: { x: inward.x * limit, y: inward.y * limit }, n: { x: -inward.x, y: -inward.y } }], isConvex(B, 1e-3)).map(outer => ({ outer, holes: [] }));
+    let T: MultiPoly = clipPlot(B, [{ p: { x: inward.x * limit, y: inward.y * limit }, n: { x: -inward.x, y: -inward.y } }], isConvex(B, 1e-3), true).map(outer => ({ outer, holes: [] }));
     if (taken.length) {
       const tb = T.length ? bboxOf(T.flatMap(ph => ph.outer)) : null;
       const prev = tb
@@ -921,6 +921,39 @@ export function cutPlots(block: Polygon, bi: number, zone: Zone, infill: number,
   const refined: Plot[] = [],
     back = [...backF];
   const firstRun = Math.max(-1, ...plotsF.map(p => p.run)) + 1;
+  // A part whose frontage is only a sliver or a narrow arm (exact cuts around a lane end) holds no hall behind any
+  // street edge: its ground joins the served sibling it shares the longest edge with, which builds from its own front.
+  const holdsHall = (q: Plot): boolean =>
+    [q.front, ...(q.streetSides ?? [])].some(([a, b]) => {
+      const l = dist(a, b);
+      if (l < MIN_BW) return false;
+      const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      let n = { x: -(b.y - a.y) / l, y: (b.x - a.x) / l };
+      if (!pointInRing(q.poly, { x: m.x + n.x * 0.05, y: m.y + n.y * 0.05 })) n = { x: -n.x, y: -n.y };
+      return pointInRing(q.poly, { x: m.x + n.x * (MIN_BW + 0.6), y: m.y + n.y * (MIN_BW + 0.6) });
+    });
+  const settleUnserved = (parts: Plot[], parent: Polygon): Plot[] => {
+    const out = parts.slice();
+    for (let k = out.length - 1; k >= 0; k--) {
+      if (holdsHall(out[k])) continue;
+      let best = -1,
+        bl = 0;
+      for (let j = 0; j < out.length; j++) {
+        if (j === k || !holdsHall(out[j])) continue;
+        const sh = shared(out[k].poly, out[j].poly);
+        if (sh > bl) {
+          bl = sh;
+          best = j;
+        }
+      }
+      const u = best >= 0 ? stitchUnion(out[best].poly, out[k].poly) : null;
+      if (!u || !isSimple(u)) continue;
+      // (the merged lot's sides are recomputed as `cutCourtyards` does after its own merges)
+      out[best] = { ...out[best], poly: u, boundarySides: houseBoundarySides(parent, u, out[best].front), streetSides: frontageEdges(orientPos(u), streets).map(e => [e.a, e.b] as [Vec2, Vec2]) };
+      out.splice(k, 1);
+    }
+    return out;
+  };
   for (const [i, p] of plotsF.entries()) {
     const maximum = P.plotOp === 'machiya' ? 15000 : Math.max(1600, P.houseArea[zone][1] * 1.8);
     if (area(p.poly) <= maximum) {
@@ -932,7 +965,7 @@ export function cutPlots(block: Polygon, bi: number, zone: Zone, infill: number,
       refined.push(p);
       continue;
     }
-    refined.push(...parts.plots.map(q => ({ ...q, run: firstRun + i, wealth: p.wealth, fade: p.fade })));
+    refined.push(...settleUnserved(parts.plots, p.poly).map(q => ({ ...q, run: firstRun + i, wealth: p.wealth, fade: p.fade })));
     back.push(...parts.back);
   }
   return { plots: refined, back };

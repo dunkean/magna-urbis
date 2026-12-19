@@ -24,7 +24,8 @@ describe('V2 retained-map render controls', () => {
     vi.stubGlobal('localStorage', { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
     const settings = defaultSettings();
     const start = settings.appearance!.composition!.preset,
-      other = start === 'atlas' ? 'parchment' : 'atlas',
+      // A style whose preset draws no roof edges (Atlas and Painted map declare them).
+      other = start === 'parchment' ? 'topographic' : 'parchment',
       ground = start === 'parchment' ? 'render-v2' : 'parchment';
     writeAppearanceControl(settings, 'appearance.composition.buildings.edges', true);
     expect(settings.appearance?.composition).toMatchObject({ preset: start, buildings: { edges: true } });

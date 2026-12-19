@@ -47,8 +47,12 @@ export const BLD_STATS = { on: false, zone: 'core', plot: 0, raw: 0, norm: 0, fi
 export const MIN_BW = 4.5;
 export const MAX_ASPECT = 3;
 
-/** plot ∩ ⋂ half-planes (exact Sutherland–Hodgman when the plot is convex, polygon-clipping otherwise). */
-export function clipPlot(plot: Polygon, hps: HalfPlane[], convex: boolean): Polygon[] {
+/**
+ * plot ∩ ⋂ half-planes (exact Sutherland–Hodgman when the plot is convex, polygon-clipping otherwise). `partition`:
+ * the result becomes a parcel, so a zero-width bridge along a clip line (see `bridgesAlongClipLines`) is rejected
+ * as well; it would make the parcel overlap its neighbours.
+ */
+export function clipPlot(plot: Polygon, hps: HalfPlane[], convex: boolean, partition = false): Polygon[] {
   // Sutherland–Hodgman against a convex region is exact and never leaves the subject; for a concave subject it
   // may produce a zero-width bridge when the result is disconnected: detect that and use a boolean instead.
   let cur = plot;
@@ -57,7 +61,7 @@ export function clipPlot(plot: Polygon, hps: HalfPlane[], convex: boolean): Poly
     if (cur.length < 3) return [];
   }
   // a concave subject may give a simple result that bridges across a concavity: accept it only when it stays inside
-  if (convex || (isSimple(cur) && polyInside(plot, cur))) return [cur];
+  if (convex || (isSimple(cur) && !(partition && bridgesAlongClipLines(cur, hps)) && polyInside(plot, cur))) return [cur];
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
@@ -80,6 +84,41 @@ export function clipPlot(plot: Polygon, hps: HalfPlane[], convex: boolean): Poly
     if (reg.length < 3) return [];
   }
   return intersection(plot, reg).map(ph => ph.outer);
+}
+
+/**
+ * True when edges of a Sutherland–Hodgman result run over one another along a clip line. The clip joins the
+ * crossings of a concave subject with the line in ring order; when the subject crosses it more than twice, that
+ * order can pair crossings that are not neighbours on the line, leaving zero-width bridges over ground outside the
+ * subject (a lane slot, a through street). `isSimple` sees proper crossings only and `polyInside` samples an edge at
+ * ½, ¼ and ¾, so both can miss them. Chords that do not overlap are necessarily the neighbour pairs, which lie
+ * inside the subject.
+ */
+function bridgesAlongClipLines(ring: Polygon, hps: HalfPlane[]): boolean {
+  const n = ring.length;
+  for (const h of hps) {
+    const l = Math.hypot(h.n.x, h.n.y) || 1;
+    const off = (q: Vec2) => Math.abs((q.x - h.p.x) * h.n.x + (q.y - h.p.y) * h.n.y) / l;
+    const along = (q: Vec2) => (h.n.x * q.y - h.n.y * q.x) / l;
+    const spans: [number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const a = ring[i],
+        b = ring[(i + 1) % n];
+      if (off(a) < 1e-6 && off(b) < 1e-6) {
+        const s = along(a),
+          t = along(b);
+        if (Math.abs(t - s) > 1e-4) spans.push(s < t ? [s, t] : [t, s]);
+      }
+    }
+    if (spans.length < 2) continue;
+    spans.sort((u, v) => u[0] - v[0]);
+    let end = spans[0][1];
+    for (let k = 1; k < spans.length; k++) {
+      if (spans[k][0] < end - 1e-4) return true;
+      end = Math.max(end, spans[k][1]);
+    }
+  }
+  return false;
 }
 
 const dot = (a: Vec2, b: Vec2) => a.x * b.x + a.y * b.y;

@@ -18,16 +18,17 @@ describe('fantasy cartographic placement', () => {
     const opts = { ...options, parcels: [{ kind: 'orchard', poly, holes }], followLanduse: true, vegetation: 'coarse' as const };
     const trees = planPainting(bounds, orchard, opts).filter(t => t.brush === 11);
     expect(trees.length).toBeGreaterThan(180);
-    expect(trees.every(t => t.width >= 5 && t.width <= 8)).toBe(true);
+    // orchardTrees (fantasyPainting.ts, 564264cec) varies crowns (4.5-8.5 m) and jitters them more along and across the rows.
+    expect(trees.every(t => t.width >= 4.5 && t.width <= 8.5)).toBe(true);
     for (const tree of trees) {
       const u = (tree.x - 150) * c + (tree.y - 150) * s,
         v = -(tree.x - 150) * s + (tree.y - 150) * c;
       expect(Math.abs(u)).toBeLessThan(100);
       expect(Math.abs(v)).toBeLessThan(60);
       expect(Math.abs(u) > 18 || Math.abs(v) > 18).toBe(true);
-      // The long parcel edge defines the rows: jitter stays below 0.3 m on each axis.
+      // The long parcel edge defines the rows: the across-row jitter stays within ±1.4 m (2.79 m amplitude).
       const across = -tree.x * s + tree.y * c;
-      expect(Math.abs(across / 9 - 0.5 - Math.round(across / 9 - 0.5))).toBeLessThan(0.034);
+      expect(Math.abs(across / 9 - 0.5 - Math.round(across / 9 - 0.5))).toBeLessThan(1.4 / 9);
     }
     const cropped = planPainting({ x: 80, y: 80, width: 120, height: 120 }, orchard, opts).filter(t => t.brush === 11 && t.x >= 80 && t.x <= 200 && t.y >= 80 && t.y <= 200);
     expect(cropped).toEqual(trees.filter(t => t.x >= 80 && t.x <= 200 && t.y >= 80 && t.y <= 200));

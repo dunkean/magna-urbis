@@ -111,7 +111,9 @@ describe('Urban Bench countryside on retained plans', async () => {
       for (const strip of area.strips ?? []) expect(mpArea(intersectionS(strip, quarters))).toBeLessThan(0.01);
       for (const point of area.poly) {
         expect(Number.isFinite(point.x) && Number.isFinite(point.y)).toBe(true);
-        expect(point.x).toBeGreaterThan(75);
+        // Limits beside raster-only water are straightened (up to 0.6 cell) and warped (WAMP 3 m) since 0d27ec5ee
+        // (rural.rs straighten_traced/warp_ring): on the 20 m rural grid the river band ends at 80 m.
+        expect(point.x).toBeGreaterThan(80 - 0.6 * 20 - 1.25 * 3);
       }
     }
   });

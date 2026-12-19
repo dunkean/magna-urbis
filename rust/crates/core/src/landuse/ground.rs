@@ -253,14 +253,10 @@ fn protected(input: &Input, u: &Value, enabled: bool, material: &Appearance) -> 
 /// the overlapping pieces of each operand as they are. A failed exact overlay would leave no
 /// ground at all, so that error path keeps the snapped hierarchical unions.
 fn cut_ground(source: &[Region], protection: &[Region]) -> Vec<Region> {
-    let exact = match source.split_first() {
-        None => return vec![],
-        Some((first, rest)) if protection.is_empty() => {
-            bo::exact(std::slice::from_ref(first), rest, Op::Union)
-        }
-        Some(_) => bo::exact(source, protection, Op::Difference),
-    };
-    exact.unwrap_or_else(|()| {
+    if source.is_empty() {
+        return vec![];
+    }
+    cut_exact(source, protection).unwrap_or_else(|()| {
         let land = bo::union_many(source);
         if protection.is_empty() {
             land
@@ -268,6 +264,94 @@ fn cut_ground(source: &[Region], protection: &[Region]) -> Vec<Region> {
             bo::safe(&land, &bo::union_many(protection), Op::Difference)
         }
     })
+}
+/// Vertex budget of the operand lists that `cut_ground` hands to one i_overlay call.
+/// i_overlay 4.5.2 can loop in contour extraction on one large overlay, growing a point vector
+/// until allocation fails; that is a process abort (`unreachable` on wasm32), which neither
+/// `catch_unwind` nor the fallback of `cut_ground` sees. Measured 2026-12-18 on necropolis
+/// cities (about 5 000 protected back-land gardens): 22.0k input vertices abort, 21.1k pass,
+/// and the same cut in slices of about 4k vertices takes 40–48 ms with the same area.
+/// Within the budget, one overlay as before. Above it, every call takes one slice of at most half
+/// the budget (whole regions, so one huge region can exceed it) plus one accumulated piece: the
+/// growing union of the source, or one land chunk with the cuts already made in it.
+const OVERLAY_VERTEX_BUDGET: usize = 8_000;
+fn vertices(regions: &[Region]) -> usize {
+    regions.iter().map(|r| r.outer.len() + r.holes.iter().map(Vec::len).sum::<usize>()).sum()
+}
+/// Consecutive slices of `regions`, each of at most `budget` vertices (one region at least).
+fn slices(regions: &[Region], budget: usize) -> Vec<&[Region]> {
+    let mut out = vec![];
+    let (mut start, mut count) = (0, 0);
+    for (i, r) in regions.iter().enumerate() {
+        let n = vertices(std::slice::from_ref(r));
+        if i > start && count + n > budget {
+            out.push(&regions[start..i]);
+            (start, count) = (i, 0);
+        }
+        count += n;
+    }
+    if start < regions.len() {
+        out.push(&regions[start..]);
+    }
+    out
+}
+/// `[min_x, max_x, min_y, max_y]` of the outer rings.
+fn bounds(regions: &[Region]) -> [f64; 4] {
+    let mut b = [f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY];
+    for q in regions.iter().flat_map(|r| &r.outer) {
+        b = [b[0].min(q.x), b[1].max(q.x), b[2].min(q.y), b[3].max(q.y)];
+    }
+    b
+}
+/// `union(source) − protection` with exact overlays (no snap, no cleaning). Within the vertex
+/// budget, one overlay. Above it: the source is united slice by slice, the union is cut into
+/// chunks of bounded size, and each chunk loses, slice by slice, only the protection whose box
+/// meets its own. Every overlay of that sequence rounds on one integer grid, built from the box of
+/// source ∪ protection, so an edge shared by land and protection stays shared from pass to pass.
+/// Chunks are disjoint (they come from one union), so their concatenation is the same area.
+fn cut_exact(source: &[Region], protection: &[Region]) -> Result<Vec<Region>, ()> {
+    if vertices(source) + vertices(protection) <= OVERLAY_VERTEX_BUDGET {
+        return match source.split_first() {
+            Some((first, rest)) if protection.is_empty() => {
+                bo::exact(std::slice::from_ref(first), rest, Op::Union)
+            }
+            _ => bo::exact(source, protection, Op::Difference),
+        };
+    }
+    let half = OVERLAY_VERTEX_BUDGET / 2;
+    let [x0, x1, y0, y1] = bounds(source);
+    let [p0, p1, q0, q1] = bounds(protection);
+    // (1 m margin: results come back from the integer grid and may round just past the box)
+    let frame = [x0.min(p0) - 1.0, x1.max(p1) + 1.0, y0.min(q0) - 1.0, y1.max(q1) + 1.0];
+    let mut land: Vec<Region> = vec![];
+    for slice in slices(source, half) {
+        land = match land.is_empty() {
+            true => bo::exact_in(&slice[..1], &slice[1..], Op::Union, frame)?,
+            false => bo::exact_in(&land, slice, Op::Union, frame)?,
+        };
+    }
+    let boxes: Vec<[f64; 4]> = protection.iter().map(|r| bounds(std::slice::from_ref(r))).collect();
+    let meets = |a: &[f64; 4], b: &[f64; 4]| a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3];
+    let mut out = vec![];
+    for chunk in slices(&land, half) {
+        let cb = bounds(chunk);
+        let near: Vec<Region> = protection
+            .iter()
+            .zip(&boxes)
+            .filter(|(_, b)| meets(b, &cb))
+            .map(|(r, _)| r.clone())
+            .collect();
+        let mut piece = chunk.to_vec();
+        for slice in slices(&near, half) {
+            if piece.is_empty() {
+                break;
+            }
+            piece = bo::exact_in(&piece, slice, Op::Difference, frame)?;
+        }
+        out.extend(piece);
+    }
+    bo::sort_regions(&mut out);
+    Ok(out)
 }
 fn layer(
     input: &Input,
