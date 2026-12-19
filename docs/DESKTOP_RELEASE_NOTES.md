@@ -1,4 +1,4 @@
-## Alpha 0.3.23
+## Alpha 0.3.24
 
 - Desert towns no longer get moats unless a river or the sea runs along the wall.
 - Choose a walking and flight speed in the 3D view.
