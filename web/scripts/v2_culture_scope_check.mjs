@@ -38,15 +38,20 @@ function products() {
     blocks: layout.blocks.map(({ shape, quarter, kind }) => ({ shape, quarter, kind })),
     parcels: Object.fromEntries(partition.parcels.map(({ id, shape, block, use, family }) => [id, { shape, block, use, family }])),
     allocation: Object.fromEntries((programme?.allocations ?? []).map(({ parcelId, function: fn, role }) => [parcelId, { fn, role }])),
-    buildings: Object.fromEntries((city.scene?.buildings ?? []).map(building => [building.id, {
-      parcel: building.parcel_id,
-      function: building.function,
-      role: building.programme?.role,
-      culture: building.culture.culture,
-      footprint: building.footprint,
-      entrance: building.entrance,
-      style: { recipe: building.recipe_id, variant: building.variant_id, volumes: building.volumes, massing: building.programme?.massing },
-    }])),
+    buildings: Object.fromEntries(
+      (city.scene?.buildings ?? []).map(building => [
+        building.id,
+        {
+          parcel: building.parcel_id,
+          function: building.function,
+          role: building.programme?.role,
+          culture: building.culture.culture,
+          footprint: building.footprint,
+          entrance: building.entrance,
+          style: { recipe: building.recipe_id, variant: building.variant_id, volumes: building.volumes, massing: building.programme?.massing },
+        },
+      ]),
+    ),
     projected: urban.buildings.length,
     settings: api.settings().urban?.local?.[town.key],
   };
@@ -63,7 +68,8 @@ function targets() {
   const inside = (ring, point) => {
     let contained = false;
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i], b = ring[j];
+      const a = ring[i],
+        b = ring[j];
       if (a.y > point.y !== b.y > point.y && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) contained = !contained;
     }
     return contained;
@@ -72,10 +78,13 @@ function targets() {
   const inShape = (shape, point) => shape && inside(shape.outer, point) && !shape.holes.some(hole => inside(hole, point));
   const centre = (outer, holes = []) => {
     const mean = average(outer);
-    const candidates = [mean, ...outer.map((p, index) => {
-      const q = outer[(index + 1) % outer.length];
-      return { x: 0.4 * (p.x + q.x) + 0.2 * mean.x, y: 0.4 * (p.y + q.y) + 0.2 * mean.y };
-    })];
+    const candidates = [
+      mean,
+      ...outer.map((p, index) => {
+        const q = outer[(index + 1) % outer.length];
+        return { x: 0.4 * (p.x + q.x) + 0.2 * mean.x, y: 0.4 * (p.y + q.y) + 0.2 * mean.y };
+      }),
+    ];
     return candidates.find(p => inShape({ outer, holes }, p));
   };
   const houses = (main.urban ?? current.urban).buildings.flatMap(building => {
@@ -88,7 +97,10 @@ function targets() {
     if (![lot.shape, block.shape, layout.quarters[block.quarter]?.shape].every(shape => inShape(shape, anchor))) return [];
     return [{ request: building.nativeRequestId, point, block: lot.block, quarter: block.quarter }];
   });
-  for (const [level, areas] of [['quarter', layout.quarters], ['block', layout.blocks]]) {
+  for (const [level, areas] of [
+    ['quarter', layout.quarters],
+    ['block', layout.blocks],
+  ]) {
     for (const item of houses) {
       if (!houses.some(other => other[level] !== item[level])) continue;
       const area = areas[item[level]];
@@ -127,7 +139,11 @@ async function checkParents(page, town) {
   while (parents.length) {
     await nav.locator('[aria-current="location"]').waitFor();
     const links = await nav.locator('button').evaluateAll(buttons => buttons.map(button => button.dataset.parentLevel));
-    assert.deepEqual(links, parents.map(parent => parent.level), 'The current inspector lists its parents from town to nearest');
+    assert.deepEqual(
+      links,
+      parents.map(parent => parent.level),
+      'The current inspector lists its parents from town to nearest',
+    );
     const { level, scope } = parents.pop();
     await nav.locator(`[data-parent-level="${level}"]`).click();
     await page.locator(`#inspector[data-scope="${level}"] #culture-scope-target`).waitFor();
@@ -152,9 +168,15 @@ async function applyCulture(page, mode, choice) {
   const toast = page.locator('#toast:not([hidden])');
   const message = mode === 'architecture' ? 'Architecture applied.' : 'Area rebuilt with the new culture.';
   const finished = toast.filter({ hasText: message }).waitFor({ timeout: 180_000 });
-  await Promise.race([finished, page.locator('#toast[data-error="true"]:not([hidden])').waitFor({ timeout: 180_000 }).then(async () => {
-    throw new Error(await toast.textContent());
-  })]);
+  await Promise.race([
+    finished,
+    page
+      .locator('#toast[data-error="true"]:not([hidden])')
+      .waitFor({ timeout: 180_000 })
+      .then(async () => {
+        throw new Error(await toast.textContent());
+      }),
+  ]);
   await settleV2(page);
 }
 
@@ -187,7 +209,10 @@ function architectureCoverage(before, styled) {
     }
   }
   console.log('Town architecture coverage', groups);
-  assert(Object.keys(groups).some(group => group.startsWith('housing/') && group !== 'housing/shanty'), 'The fixture has housing eligible for the town culture');
+  assert(
+    Object.keys(groups).some(group => group.startsWith('housing/') && group !== 'housing/shanty'),
+    'The fixture has housing eligible for the town culture',
+  );
   assert.equal(missed.length, 0, `${missed.length} eligible houses did not become ${architectureCulture}: ${missed.slice(0, 8).join(', ')}`);
 }
 
@@ -249,7 +274,10 @@ try {
   assert.equal(rebuilt.stage, 'buildings', 'The rebuilt town still displays its complete buildings stage');
   assert(rebuilt.projected > 0, 'The rebuilt buildings are present in the map projection');
   const overrides = chosen.area.level === 'quarter' ? rebuilt.settings?.layout?.overrides?.quarters : rebuilt.settings?.parcels?.overrides?.blocks;
-  assert(Object.values(overrides ?? {}).some(edit => edit.culture === rebuildCulture), 'The selected area records the new culture in the recipe');
+  assert(
+    Object.values(overrides ?? {}).some(edit => edit.culture === rebuildCulture),
+    'The selected area records the new culture in the recipe',
+  );
   const localProducts = snapshot => ({
     parcels: Object.fromEntries(Object.entries(snapshot.parcels).filter(([id]) => within(snapshot, id, chosen.area))),
     buildings: Object.fromEntries(Object.entries(snapshot.buildings).filter(([, building]) => within(snapshot, building.parcel, chosen.area))),

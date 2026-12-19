@@ -93,7 +93,13 @@ export interface Settlement extends SettlementSpec {
   cls: string;
   archetype: string;
   radius: number;
-  scores: Record<'total' | ScoreTerm | 'buildableFraction' | 'waterDistance' | 'slope' | 'heightAboveWater' | 'spacingRelaxation', number> & { outpostFloor?: [number, number, number, number][]; manual: boolean; rankingScore: number | null; candidateRank: number | null; rankingPopulation: number | null };
+  scores: Record<'total' | ScoreTerm | 'buildableFraction' | 'waterDistance' | 'slope' | 'heightAboveWater' | 'spacingRelaxation', number> & {
+    outpostFloor?: [number, number, number, number][];
+    manual: boolean;
+    rankingScore: number | null;
+    candidateRank: number | null;
+    rankingPopulation: number | null;
+  };
 }
 /** One building of an activity site: footprint ring and its `urban/massing.rs` pieces (archetype look). */
 export interface ActivityBuilding {

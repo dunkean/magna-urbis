@@ -82,12 +82,13 @@ describe('Persian courtyard roof corners', () => {
       u = w.urban!;
     // The current road foundation has different lots from the seven historical
     // acute fixtures above. Its complete urban output matches the pre-optimization graph.
-    expect(u.buildings).toHaveLength(290);
+    // 293 (was 290) since courtyard footprints with a corner under 12° fall to two ranges (courtyardHouse acceptance).
+    expect(u.buildings).toHaveLength(293);
     expect(u.parcels).toHaveLength(268);
-    // Geometry is unchanged. The village now retains 96 street keys and six quarter keys.
-    expect(createHash('sha256').update(JSON.stringify(u)).digest('hex')).toBe('58c515115eca39a50e058ba214cfce2b2958acc763954e6412c11600bd248827');
+    // The village retains 96 street keys and six quarter keys; refrozen for the 12° courtyard acceptance.
+    expect(createHash('sha256').update(JSON.stringify(u)).digest('hex')).toBe('2ab2be3f19b5d993a3ed0f33ff8f46c4383f25938dabd3d576feb2f470714370');
     expectInvariants(w); // original angle, width, partition and containment budgets unchanged
-    expect(u.buildings.reduce((sum, b) => sum + (b.courtyards?.length ?? 0), 0)).toBe(198);
+    expect(u.buildings.reduce((sum, b) => sum + (b.courtyards?.length ?? 0), 0)).toBe(196); // 196 (was 198): same 12° courtyard acceptance
     for (const b of u.buildings) {
       expect(b.arch).toBe('persian-courtyard-house');
       expect(b.parcel).toBeDefined();

@@ -216,10 +216,10 @@ export function applyRpgPins(world: World, naming: NamingSettings | undefined): 
   naming ??= {};
   const annotations: NonNullable<World['mapAnnotations']> = { enabled: !!naming.rpgLabels, typography: naming.labelTypography };
   if (naming.rpgLabels && naming.rpgPins?.length) {
-    const linked = naming.rpgPins.flatMap(pin => pin.place ? [pin.place.id] : []);
+    const linked = naming.rpgPins.flatMap(pin => (pin.place ? [pin.place.id] : []));
     const anchors = linked.length ? new Map(world.names?.entries.map(c => [c.id, c.anchor])) : undefined;
     if (anchors && linked.some(id => !anchors.has(id))) for (const candidate of labelCandidates(world)) anchors.set(candidate.id, candidate.anchor);
-    annotations.pins = naming.rpgPins.map(pin => pin.place ? { ...pin, ...pinPosition(pin, anchors?.get(pin.place.id)) } : pin);
+    annotations.pins = naming.rpgPins.map(pin => (pin.place ? { ...pin, ...pinPosition(pin, anchors?.get(pin.place.id)) } : pin));
   }
   if (showPopulation) {
     const { minScale, maxScale, icons } = naming.populationMarkers ?? {};

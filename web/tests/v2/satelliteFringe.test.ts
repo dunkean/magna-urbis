@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { satelliteFringe } from '../../src/v2/display/satelliteFringe';
 
 const rect = (x: number, end = x + 1) => ({
-  outer: [{ x, y: 0 }, { x: end, y: 0 }, { x: end, y: 2 }, { x, y: 2 }],
+  outer: [
+    { x, y: 0 },
+    { x: end, y: 0 },
+    { x: end, y: 2 },
+    { x, y: 2 },
+  ],
   holes: [],
 });
 
@@ -10,16 +15,8 @@ function fixture() {
   const rgba = new Uint8Array(10 * 10 * 4);
   for (let i = 0; i < rgba.length; i += 4) rgba.set([240, 16, 7, 255], i);
   const land = { x: 0, y: 0, width: 10, n: 10, rgba, key: 'reserve' };
-  const layout = {
-    key: 'main',
-    quarters: [{ zone: 'edge', shape: rect(0, 9) }],
-    blocks: ['block', 'block', 'place', 'block', 'block'].map((kind, i) => ({ kind, zone: i === 3 ? 'core' : 'edge', shape: rect(i) })),
-  };
-  const town = {
-    layouts: [layout],
-    partitions: [{ key: 'main', parcels: [{ block: 1, use: 'plot', id: 'house' }], programme: { reservations: [{ block: 4 }] } }],
-    scene: { buildings: [{ parcel_id: 'house' }] },
-  } as unknown as Parameters<typeof satelliteFringe>[1][number];
+  const layout = { key: 'main', quarters: [{ zone: 'edge', shape: rect(0, 9) }], blocks: ['block', 'block', 'place', 'block', 'block'].map((kind, i) => ({ kind, zone: i === 3 ? 'core' : 'edge', shape: rect(i) })) };
+  const town = { layouts: [layout], partitions: [{ key: 'main', parcels: [{ block: 1, use: 'plot', id: 'house' }], programme: { reservations: [{ block: 4 }] } }], scene: { buildings: [{ parcel_id: 'house' }] } } as unknown as Parameters<typeof satelliteFringe>[1][number];
   return { land, town };
 }
 

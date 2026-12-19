@@ -26,7 +26,15 @@ export function addSettlement(settings: V2Settings, world: World | undefined, pl
   const key = `place-${index}`,
     // Validation keeps positions strictly inside the map.
     bounds = world ? mapBounds(world) : { minX: 0, minY: 0, maxX: Infinity, maxY: Infinity };
-  custom.push({ key, name: place.name?.trim() ?? '', population, culture: place.culture, siteType: 'auto', sitePrefs: {}, position: { x: Math.max(bounds.minX, Math.min(bounds.maxX - 0.01, place.position.x)), y: Math.max(bounds.minY, Math.min(bounds.maxY - 0.01, place.position.y)) } });
+  custom.push({
+    key,
+    name: place.name?.trim() ?? '',
+    population,
+    culture: place.culture,
+    siteType: 'auto',
+    sitePrefs: {},
+    position: { x: Math.max(bounds.minX, Math.min(bounds.maxX - 0.01, place.position.x)), y: Math.max(bounds.minY, Math.min(bounds.maxY - 0.01, place.position.y)) },
+  });
   return key;
 }
 

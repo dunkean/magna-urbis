@@ -215,7 +215,9 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     currentPopulation.textContent = translate('Current population') + ' · ' + s.population.toLocaleString(populationFormat().locale);
     history.panel.prepend(currentPopulation);
     currentPopulation.hidden = !history.enabled.checked;
-    history.enabled.addEventListener('change', () => { currentPopulation.hidden = !history.enabled.checked; });
+    history.enabled.addEventListener('change', () => {
+      currentPopulation.hidden = !history.enabled.checked;
+    });
     for (const name of ['culture', 'population', 'sprawl', 'walls', 'wallStyle']) {
       const input = $<HTMLInputElement | HTMLSelectElement>(`#local-${name}`);
       if (name !== 'population') input.value = String(current[name] ?? '');
@@ -323,10 +325,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     reroll.id = 'reroll-town';
     reroll.type = 'button';
     reroll.className = 'settlement-reroll';
-    registerMessages({
-      'Rebuild this settlement differently': { en: 'Rebuild this settlement differently', fr: 'Reconstruire ce lieu autrement' },
-      'Reroll the whole city': { en: 'Reroll the whole city', fr: 'Relancer toute la ville' },
-    });
+    registerMessages({ 'Rebuild this settlement differently': { en: 'Rebuild this settlement differently', fr: 'Reconstruire ce lieu autrement' }, 'Reroll the whole city': { en: 'Reroll the whole city', fr: 'Relancer toute la ville' } });
     // The whole-city reroll: every stage of this town drawn again, named on the button.
     const rerollText = document.createElement('span');
     setText(rerollText, 'Reroll the whole city');

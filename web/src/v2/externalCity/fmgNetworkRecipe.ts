@@ -92,9 +92,7 @@ export function parseFmgNetwork(value: unknown, townConfluence?: boolean): FmgNe
   const parsedRivers = parseFmgRivers((value as Record<string, unknown>).rivers);
   // FMG may supply the next river's orientation even when its drawn course is outside the crop.
   // Only a declared town confluence (or an older payload without the flag) can use that guide alone.
-  const rivers = townConfluence === false && parsedRivers?.some(river => river.town)
-    ? parsedRivers.filter(river => river.town || river.points.length > 0)
-    : parsedRivers;
+  const rivers = townConfluence === false && parsedRivers?.some(river => river.town) ? parsedRivers.filter(river => river.town || river.points.length > 0) : parsedRivers;
   const unitKm = (value as Record<string, unknown>).unitKm;
   const cell = typeof unitKm === 'number' && Number.isFinite(unitKm) && unitKm > 0 && unitKm <= 1e4 ? { unitKm } : {};
   const land = Array.isArray(roads) && roads.length <= 8 ? roads.filter(r => path(r, 9, -2, 2)) : [];

@@ -13,7 +13,10 @@ import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
 
 /** Use the compact painter's complete town shapes, including multi-part roofs and open plots. */
 export function compactTownBounds(features: Iterable<MinimalFeature>): Rect4 | undefined {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  let minX = Infinity,
+    minY = Infinity,
+    maxX = -Infinity,
+    maxY = -Infinity;
   for (const { layer, points } of features) {
     const built = layer === 'building' || layer === 'landmark' || layer.startsWith('building#') || layer.startsWith('landmark#');
     if (!built && layer !== 'block' && layer !== 'reserve' && layer !== 'parcel' && layer !== 'wall' && layer !== 'wall-work') continue;
@@ -41,7 +44,13 @@ export function cityEmbedSettings(hints: ExternalCityHints, local: boolean, mode
   if (!hints.growth) settings.local = {};
   settings.region = { ...settings.region, autoBuildPopulation: 0 };
   settings.runtime = { backend, autoBackend: false, source: 'procedural', compute: 'cpu' };
-  settings.urban = { ...(hints.growth && { local: settings.urban?.local }), ...(settings.urban?.layout && { layout: settings.urban.layout }), backend, architecture: 'silhouette', through: mode === 'compact' && cityEmbedStartsWithBlocks(hints.population) ? 'layout' : 'buildings' };
+  settings.urban = {
+    ...(hints.growth && { local: settings.urban?.local }),
+    ...(settings.urban?.layout && { layout: settings.urban.layout }),
+    backend,
+    architecture: 'silhouette',
+    through: mode === 'compact' && cityEmbedStartsWithBlocks(hints.population) ? 'layout' : 'buildings',
+  };
   const composition = presetComposition('minimal');
   if (hints.season !== undefined) composition.effects.season = hints.season;
   settings.appearance = { style: 'parchment', composition };

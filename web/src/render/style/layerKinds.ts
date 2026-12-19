@@ -15,8 +15,7 @@ export type LayerKinds = Readonly<{ input: readonly LayerInputKind[]; output: re
 const JOINED: readonly MaterialModule[] = ['occupation', 'forest', 'symbols'];
 const SEEDED: readonly MaterialModule[] = ['paper', 'land', 'forest', 'symbols', 'brushes', 'painted-map'];
 
-const kinds = (input: (LayerInputKind | false)[], output: (LayerOutputKind | false)[]): LayerKinds =>
-  Object.freeze({ input: Object.freeze(LAYER_INPUT_KINDS.filter(k => input.includes(k))), output: Object.freeze(LAYER_OUTPUT_KINDS.filter(k => output.includes(k))) });
+const kinds = (input: (LayerInputKind | false)[], output: (LayerOutputKind | false)[]): LayerKinds => Object.freeze({ input: Object.freeze(LAYER_INPUT_KINDS.filter(k => input.includes(k))), output: Object.freeze(LAYER_OUTPUT_KINDS.filter(k => output.includes(k))) });
 
 export function passKinds(pass: PassDraft, modules: readonly MaterialModule[], target: RenderTarget): LayerKinds {
   switch (pass.id) {

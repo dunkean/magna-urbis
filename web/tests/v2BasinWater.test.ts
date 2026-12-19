@@ -34,18 +34,7 @@ function coastalTerrain(): TerrainData {
     height,
     globalMinHeight: -12,
     caveMask: new Uint8Array(0),
-    hydrology: {
-      resolution: n,
-      baseHeight: height,
-      filled,
-      lakeLabels,
-      lakeDepth,
-      waterField,
-      lakeMeta: new Float32Array([1, lakeLevel, 20_000, 7, 450, 450]),
-      lakeOffsets: new Uint32Array([0]),
-      riverOffsets: new Uint32Array([0]),
-      seaMask,
-    },
+    hydrology: { resolution: n, baseHeight: height, filled, lakeLabels, lakeDepth, waterField, lakeMeta: new Float32Array([1, lakeLevel, 20_000, 7, 450, 450]), lakeOffsets: new Uint32Array([0]), riverOffsets: new Uint32Array([0]), seaMask },
   } as TerrainData;
 }
 
@@ -72,8 +61,8 @@ describe('V2 sea and lake classification below zero', () => {
     terrain.hydrology!.seaMask!.set(Uint8Array.from(terrain.height, (_, i) => Number(i % n < 2)));
     const side = 4 * n;
     const field = Float32Array.from({ length: side * side }, (_, i) => {
-      const x = ((i % side) + 0.5) * width / side;
-      const y = (Math.floor(i / side) + 0.5) * width / side;
+      const x = (((i % side) + 0.5) * width) / side;
+      const y = ((Math.floor(i / side) + 0.5) * width) / side;
       return Math.hypot(x - 475, y - 475) < 100 ? -12 : (x - 168) * 0.05;
     });
     terrain.field = { n: side, data: field, exact: true, floor: 0 };

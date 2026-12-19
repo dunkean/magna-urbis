@@ -973,34 +973,40 @@ fn geographic_preferences_move_the_choice_of_sites() {
 }
 
 #[test]
-fn local_access_paths_leave_a_lone_town_and_link_the_open_countryside() {
+fn a_lone_town_routes_tracks_and_trails_only_to_its_countryside_destinations() {
     let map = Map::new();
     let terrain = map.terrain();
     let placed = terrain
         .place("access", &list(vec![fixed("town", 3000, 8000.0, 8000.0)]))
         .unwrap();
-    let tree = terrain
-        .roads(
-            "access",
-            &sites(&placed),
-            &RoadConfig {
-                density: 0.0,
-                ..no_exits()
+    let dense = RoadConfig {
+        density: 1.0,
+        ..no_exits()
+    };
+    // Since 06e8a8d8c countryside tracks lead only to placed destinations: no speculative field tracks.
+    let bare = terrain.roads("access", &sites(&placed), &dense).unwrap();
+    assert!(bare.segments.is_empty());
+    // Activity sites around the town get their own track or trail out of it.
+    let mut with_activities = sites(&placed);
+    for (key, access, angle) in [
+        ("mill", "track", 0.0f64),
+        ("quarry", "track", 120.0),
+        ("pasture", "trail", 240.0),
+    ] {
+        let a = angle.to_radians();
+        with_activities.push(RoadSite {
+            key: key.into(),
+            center: Point {
+                x: 8000.0 + 2500.0 * a.cos(),
+                y: 8000.0 + 2500.0 * a.sin(),
             },
-        )
-        .unwrap();
-    assert!(tree.segments.is_empty());
-    let paths = terrain
-        .roads(
-            "access",
-            &sites(&placed),
-            &RoadConfig {
-                density: 1.0,
-                ..no_exits()
-            },
-        )
-        .unwrap();
-    assert!(paths.routes >= 4);
+            access: Some(access.into()),
+            parent: Some("town".into()),
+            ..Default::default()
+        });
+    }
+    let paths = terrain.roads("access", &with_activities, &dense).unwrap();
+    assert!(paths.routes >= 3);
     assert!(paths.segments.iter().any(|s| s.class == "track"));
     assert!(paths.segments.iter().any(|s| s.class == "trail"));
     let town = paths
@@ -1013,18 +1019,9 @@ fn local_access_paths_leave_a_lone_town_and_link_the_open_countryside() {
         "several paths should leave the town: {}",
         town.degree
     );
-    assert!(
-        paths.junctions.iter().any(
-            |j| j.site.as_deref() == Some("access") && j.point.distance_to(town.point) > 1500.0
-        )
-    );
-    assert!(
-        paths
-            .junctions
-            .iter()
-            .any(|j| j.site.as_deref() == Some("access") && j.degree >= 2),
-        "cross-country paths should join rural access branches"
-    );
+    for j in paths.junctions.iter().filter(|j| j.degree == 1) {
+        assert!(j.site.is_some(), "a road end without a destination at {:?}", j.point);
+    }
     assert_clean_network(&paths, WIDTH / map.n as f64);
 }
 

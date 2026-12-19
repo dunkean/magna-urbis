@@ -51,7 +51,10 @@ function createFallbackSurface(host: HTMLElement) {
   };
 }
 
-const styles = { contour: { stroke: '#8f8a73' }, sea: { fill: '#99c4d2' }, water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, bridge: { fill: '#d1c5a8' }, building: { stroke: '#58504b' }, wall: { stroke: '#49463a' } } satisfies Record<string, { fill?: string; stroke?: string }>;
+const styles = { contour: { stroke: '#8f8a73' }, sea: { fill: '#99c4d2' }, water: { fill: '#99c4d2' }, river: { fill: '#99c4d2' }, road: { stroke: '#806446' }, bridge: { fill: '#d1c5a8' }, building: { stroke: '#58504b' }, wall: { stroke: '#49463a' } } satisfies Record<
+  string,
+  { fill?: string; stroke?: string }
+>;
 type Ink = keyof typeof styles;
 const inks = Object.keys(styles) as Ink[];
 const groundContours = new WeakMap<RenderScene['world']['terrain']['height'], MinimalFeature[]>();
@@ -119,10 +122,17 @@ export class MinimalFallback {
       const palette = PALETTES[style];
       const text = appearance.composition.text;
       const labels = buildMapLabels(scene.world, style, palette, text);
-      const placed = placeMapLabels(labels, view, w, h, (value, size, kind) => {
-        ctx.font = fontString(kind, size, palette.fontFamily);
-        return ctx.measureText(value).width;
-      }, textPlacement(text));
+      const placed = placeMapLabels(
+        labels,
+        view,
+        w,
+        h,
+        (value, size, kind) => {
+          ctx.font = fontString(kind, size, palette.fontFamily);
+          return ctx.measureText(value).width;
+        },
+        textPlacement(text),
+      );
       drawMapLabels(ctx, placed, palette, palette.fontFamily);
       reportDrawnLabels(placed.map(p => p.label.id));
     });
@@ -133,7 +143,9 @@ export class MinimalFallback {
     this.places = places;
     this.roofColors.clear();
     this.wallWorks.length = 0;
-    this.waters.river = []; this.waters.water = []; this.waters.sea = [];
+    this.waters.river = [];
+    this.waters.water = [];
+    this.waters.sea = [];
     for (const key of inks) this.paths[key] = new Path2D();
     for (const { layer, points, holes, closed } of features) {
       if (layer === 'wall-work') {
@@ -144,7 +156,8 @@ export class MinimalFallback {
         continue;
       }
       const [base, color] = layer.split('#');
-      const ink = base === 'contour' || base === 'sea' || base === 'water' || base === 'river' || base === 'wall' || base === 'bridge' ? base : /^(major|minor|path|streetMajor|streetMinor)$/.test(base) ? 'road' : base === 'building' || base === 'landmark' ? 'building' : undefined;
+      const ink =
+        base === 'contour' || base === 'sea' || base === 'water' || base === 'river' || base === 'wall' || base === 'bridge' ? base : /^(major|minor|path|streetMajor|streetMinor)$/.test(base) ? 'road' : base === 'building' || base === 'landmark' ? 'building' : undefined;
       if (!ink) continue;
       const water = ink === 'river' || ink === 'water' || ink === 'sea';
       const path = water ? new Path2D() : this.paths[ink];

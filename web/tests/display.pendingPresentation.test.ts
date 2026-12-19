@@ -28,7 +28,16 @@ it('does not complete first presentation between a finished paint job and its fi
 });
 
 it('does not wait for an unused top-view paint in tilted or fallback rendering', () => {
-  const view = Object.assign(Object.create(ComposedView.prototype), { pitch: 1, yaw: 0, live: { active: () => true, layerPending: () => false }, rest: 'due', motion: { restOwed: false }, awaited: undefined, townPending: false, volumes: { pending: () => false, vegetationPending: () => false } });
+  const view = Object.assign(Object.create(ComposedView.prototype), {
+    pitch: 1,
+    yaw: 0,
+    live: { active: () => true, layerPending: () => false },
+    rest: 'due',
+    motion: { restOwed: false },
+    awaited: undefined,
+    townPending: false,
+    volumes: { pending: () => false, vegetationPending: () => false },
+  });
   expect(view.pendingViewOnly()).toBe(0);
   view.pitch = 0;
   view.live.active = () => false;
@@ -57,7 +66,16 @@ it('keeps visible forest preparation pending only in the active tilted view', ()
 it('waits for the stamps in the active projection', () => {
   const drape = { tiles: 0, pending: 1 };
   vi.spyOn(liveMeasurements, 'liveStats').mockReturnValue({ layers: { stamps: { ready: false } }, drape } as never);
-  const view = Object.assign(Object.create(ComposedView.prototype), { pitch: 1, yaw: 0, onPage: true, live: { active: () => true, layerPending: () => false }, rest: 'live', motion: { restOwed: false }, parts: { ground: { stampProduct: {} } }, volumes: { pending: () => false, vegetationPending: () => false } });
+  const view = Object.assign(Object.create(ComposedView.prototype), {
+    pitch: 1,
+    yaw: 0,
+    onPage: true,
+    live: { active: () => true, layerPending: () => false },
+    rest: 'live',
+    motion: { restOwed: false },
+    parts: { ground: { stampProduct: {} } },
+    volumes: { pending: () => false, vegetationPending: () => false },
+  });
   expect(view.pendingViewOnly()).toBe(1);
   drape.tiles = 4;
   drape.pending = 0;

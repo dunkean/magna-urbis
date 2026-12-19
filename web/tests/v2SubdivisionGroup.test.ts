@@ -1,18 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  affectedFootprint,
-  applyGroupPatch,
-  areasInRegion,
-  deleteAreas,
-  deletedAreas,
-  groupEligibility,
-  groupValues,
-  parseGroupInput,
-  pendingFields,
-  rectangleRing,
-  restoreArea,
-  shapeProblems,
-} from '../src/v2/subdivisionGroup';
+import { affectedFootprint, applyGroupPatch, areasInRegion, deleteAreas, deletedAreas, groupEligibility, groupValues, parseGroupInput, pendingFields, rectangleRing, restoreArea, shapeProblems } from '../src/v2/subdivisionGroup';
 import { runSettingsTransaction } from '../src/v2/subdivisionEdits';
 import { cutCrossings } from '../src/v2/contourGeometry';
 import type { V2Settings } from '../src/v2/contracts';

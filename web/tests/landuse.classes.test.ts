@@ -8,7 +8,14 @@ const BASE: LandKind[] = ['field', 'meadow', 'pasture', 'forest', 'orchard', 'ga
 describe('land-use class contract', () => {
   it('resolves every class to a base kind the styles draw, keeping the refined class', () => {
     for (const kind of Object.keys(contract.classes)) expect(BASE).toContain(parentClass(kind));
-    const layer: LandUseLayer = { areas: [{ kind: 'paddock' as LandKind, poly: [] }, { kind: 'field', poly: [] }], farmsteads: [], reserve: [] };
+    const layer: LandUseLayer = {
+      areas: [
+        { kind: 'paddock' as LandKind, poly: [] },
+        { kind: 'field', poly: [] },
+      ],
+      farmsteads: [],
+      reserve: [],
+    };
     withParentClasses(layer);
     expect(layer.areas.map(a => [a.kind, a.landClass])).toEqual([
       ['pasture', 'paddock'],

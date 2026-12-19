@@ -3,7 +3,15 @@ import type { Partition } from '../../rust/bridge/urban';
 import { achievedPopulation, capacityBasis, capacitySignature, capacitySubset, changedCapacityParcels, capacityFacts, reconcileBuiltCapacity, type CapacityScene } from '../src/v2/urbanCapacityDelta';
 
 type Square = { outer: { x: number; y: number }[]; holes: { x: number; y: number }[][] };
-const square = (x: number, side: number): Square => ({ outer: [{ x, y: 0 }, { x: x + side, y: 0 }, { x: x + side, y: side }, { x, y: side }], holes: [] });
+const square = (x: number, side: number): Square => ({
+  outer: [
+    { x, y: 0 },
+    { x: x + side, y: 0 },
+    { x: x + side, y: side },
+    { x, y: side },
+  ],
+  holes: [],
+});
 const area = (shape: Square): number => Math.abs(shape.outer.reduce((n, p, i) => n + p.x * shape.outer[(i + 1) % shape.outer.length].y - shape.outer[(i + 1) % shape.outer.length].x * p.y, 0)) / 2;
 const PREFIXES = ['Building refusal: ', 'Architectural deficit: '];
 const isShortfall = (w: string): boolean => w.startsWith('Population ') && w.endsWith(' — housing shortfall');
@@ -126,7 +134,14 @@ describe('targeted built-capacity reconciliation', () => {
     expect(results(second.partitions)).toEqual(results(reconcile(partitions, built)));
     expect(second.partitions[0].programme!.demands[0].reasons).toEqual(['original request']);
     // Two refusals around a kept one: lines follow the allocation order, as in Rust.
-    const refused = { ...built, buildings: built.buildings.filter(b => !['p1', 'p7'].includes(b.parcel_id)), refusals: [{ parcel_id: 'p7', message: 'Seven.' }, { parcel_id: 'p1', message: 'One.' }] } as unknown as CapacityScene;
+    const refused = {
+      ...built,
+      buildings: built.buildings.filter(b => !['p1', 'p7'].includes(b.parcel_id)),
+      refusals: [
+        { parcel_id: 'p7', message: 'Seven.' },
+        { parcel_id: 'p1', message: 'One.' },
+      ],
+    } as unknown as CapacityScene;
     const third = await reconcileBuiltCapacity(second.partitions, refused, run, second.basis);
     expect(third.mode).toBe('delta');
     expect(results(third.partitions)).toEqual(results(reconcile(partitions, refused)));

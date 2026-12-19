@@ -29,8 +29,7 @@ export const withinLabelZoom = (zoom: LabelZoomRange, scale: number): boolean =>
 export function isLabelZoomRange(value: unknown): value is LabelZoomRange {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const { minScale, maxScale } = value as Record<string, unknown>;
-  return [minScale, maxScale].every(n => n === undefined || (typeof n === 'number' && Number.isFinite(n) && n >= 0))
-    && (minScale === undefined || maxScale === undefined || Number(minScale) <= Number(maxScale));
+  return [minScale, maxScale].every(n => n === undefined || (typeof n === 'number' && Number.isFinite(n) && n >= 0)) && (minScale === undefined || maxScale === undefined || Number(minScale) <= Number(maxScale));
 }
 export interface RpgPin {
   id: string;
@@ -156,27 +155,35 @@ export function buildMapLabels(world: MapLabelWorld, style: MapStyle, pal: Palet
   }
   const population = world.mapAnnotations?.population;
   const populationNames = new Set<string>();
-  if (population && text.groups.places && (text.levels?.places ?? 1) > 0) for (const p of population.places) {
-    const tier = demographicClass(p.population);
-    if (tier === 'farmstead' || !p.name?.trim()) continue;
-    const symbol = tier === 'hamlet' || tier === 'village' ? tier : 'city';
-    const nameId = p.nameId ?? 'settlement:' + p.key;
-    populationNames.add(nameId);
-    const text = Math.round(p.population).toLocaleString(names?.presentation?.language ?? 'en');
-    out.push({
-      ...p, nameId, id: `population:${p.key}`, kind: 'population', text, manual: true,
-      description: p.name, zoom: population.zoom, markerRadius: symbol === 'city' ? 9 : symbol === 'village' ? 8 : 6, pointOffsetY: 1,
-      st: { ...styles.village, symbol, iconSet: population.icons, minScale: 0, maxScale: Infinity, sizeM: 0, minPx: 11, maxPx: 11, priority: 74 },
-    });
-  }
+  if (population && text.groups.places && (text.levels?.places ?? 1) > 0)
+    for (const p of population.places) {
+      const tier = demographicClass(p.population);
+      if (tier === 'farmstead' || !p.name?.trim()) continue;
+      const symbol = tier === 'hamlet' || tier === 'village' ? tier : 'city';
+      const nameId = p.nameId ?? 'settlement:' + p.key;
+      populationNames.add(nameId);
+      const text = Math.round(p.population).toLocaleString(names?.presentation?.language ?? 'en');
+      out.push({
+        ...p,
+        nameId,
+        id: `population:${p.key}`,
+        kind: 'population',
+        text,
+        manual: true,
+        description: p.name,
+        zoom: population.zoom,
+        markerRadius: symbol === 'city' ? 9 : symbol === 'village' ? 8 : 6,
+        pointOffsetY: 1,
+        st: { ...styles.village, symbol, iconSet: population.icons, minScale: 0, maxScale: Infinity, sizeM: 0, minPx: 11, maxPx: 11, priority: 74 },
+      });
+    }
   if (world.site && !world.urban) out.push({ id: 'site', kind: 'site', text: ' ', ...world.site.center, st: { ...styles.village, symbol: 'ring', minPx: 18, maxPx: 18, minScale: 0, maxScale: Infinity, priority: 105 } }); // fixed px size: the ring never follows the zoom
   const result = styleTextLabels(out, text, pal, world.mapAnnotations?.typography);
   if (population && populationNames.size && text.visible) {
     // At overview scale even a small hamlet needs a name. Let collision placement
     // decide what fits, then return to the ordinary detail budget at street scale.
     const shown = new Set(result.map(l => l.id));
-    const extra = out.filter(l => populationNames.has(l.id) && !shown.has(l.id))
-      .map(l => ({ ...l, manual: true, zoom: population.zoom }));
+    const extra = out.filter(l => populationNames.has(l.id) && !shown.has(l.id)).map(l => ({ ...l, manual: true, zoom: population.zoom }));
     result.push(...styleTextLabels(extra, text, pal, world.mapAnnotations?.typography));
   }
   labelCache.set(world, { key, labels: result });
@@ -369,17 +376,17 @@ export function placeMapLabels(labels: MapLabel[], view: View, w: number, h: num
       // point label: with a symbol try right / left / above / below of it, otherwise centred
       const size = size0;
       const lay = layoutGlyphs(l.text, st, size, size * st.spacing, measure);
-      const r = st.symbol ? l.markerRadius ?? Math.max(2.2, size * 0.26) : 0;
+      const r = st.symbol ? (l.markerRadius ?? Math.max(2.2, size * 0.26)) : 0;
       const tries: { x0: number; y: number }[] = l.pointOffsetY
         ? [{ x0: sx - lay.total / 2 + r + 2, y: sy }]
         : st.symbol
-        ? [
-            { x0: sx + r + 3, y: sy },
-            { x0: sx - r - 3 - lay.total, y: sy },
-            { x0: sx - lay.total / 2, y: sy - r - size * 0.75 },
-            { x0: sx - lay.total / 2, y: sy + r + size * 0.8 },
-          ]
-        : [{ x0: sx - lay.total / 2, y: sy }];
+          ? [
+              { x0: sx + r + 3, y: sy },
+              { x0: sx - r - 3 - lay.total, y: sy },
+              { x0: sx - lay.total / 2, y: sy - r - size * 0.75 },
+              { x0: sx - lay.total / 2, y: sy + r + size * 0.8 },
+            ]
+          : [{ x0: sx - lay.total / 2, y: sy }];
       if (l.pointOffsetY) sx -= (lay.total + 4) / 2;
       const sym = st.symbol ? { x: sx, y: sy, r, ...(l.pointOffsetY ? { anchor: { x: l.x, y: l.y } } : {}) } : undefined;
       const symBox: Box | null = sym ? { x0: sx - r - 1, y0: sy - r - 1, x1: sx + r + 1, y1: sy + r + 1 } : null;
@@ -397,8 +404,9 @@ export function placeMapLabels(labels: MapLabel[], view: View, w: number, h: num
     }
     if (res) {
       if (l.kind === 'population' && l.zoom?.maxScale) {
-        const end = l.zoom.maxScale, start = Math.max(l.zoom.minScale ?? 0, end * .75);
-        if (sc > start && end > start) res.opacity = Math.max(.02, (end - sc) / (end - start));
+        const end = l.zoom.maxScale,
+          start = Math.max(l.zoom.minScale ?? 0, end * 0.75);
+        if (sc > start && end > start) res.opacity = Math.max(0.02, (end - sc) / (end - start));
       }
       placed.push(res);
       for (const b of resBoxes) boxes.push(b);

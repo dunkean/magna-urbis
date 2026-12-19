@@ -127,9 +127,17 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
   if (value.pins !== undefined) {
     if (!Array.isArray(value.pins)) throw new Error('Épingles invalides.');
     for (const pin of value.pins) {
-      if (!isRecord(pin) || typeof pin.x !== 'number' || !Number.isFinite(pin.x) || typeof pin.y !== 'number' || !Number.isFinite(pin.y)
-        || (pin.text !== undefined && typeof pin.text !== 'string') || (pin.showText !== undefined && typeof pin.showText !== 'boolean')
-        || (pin.typography !== undefined && !isLabelTypography(pin.typography))) throw new Error('Épingle invalide.');
+      if (
+        !isRecord(pin) ||
+        typeof pin.x !== 'number' ||
+        !Number.isFinite(pin.x) ||
+        typeof pin.y !== 'number' ||
+        !Number.isFinite(pin.y) ||
+        (pin.text !== undefined && typeof pin.text !== 'string') ||
+        (pin.showText !== undefined && typeof pin.showText !== 'boolean') ||
+        (pin.typography !== undefined && !isLabelTypography(pin.typography))
+      )
+        throw new Error('Épingle invalide.');
     }
   }
   if (value.naming !== undefined) {
@@ -170,7 +178,8 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
     }
     if (value.naming.populationMarkers !== undefined) {
       const markers = value.naming.populationMarkers;
-      if (!isRecord(markers) || (markers.enabled !== undefined && typeof markers.enabled !== 'boolean') || !isLabelZoomRange({ ...POPULATION_MARKER_ZOOM, ...markers }) || (markers.icons !== undefined && !isSettlementIconSet(markers.icons))) throw new Error('Repères de population invalides.');
+      if (!isRecord(markers) || (markers.enabled !== undefined && typeof markers.enabled !== 'boolean') || !isLabelZoomRange({ ...POPULATION_MARKER_ZOOM, ...markers }) || (markers.icons !== undefined && !isSettlementIconSet(markers.icons)))
+        throw new Error('Repères de population invalides.');
     }
     if (value.naming.title !== undefined && (typeof value.naming.title !== 'string' || value.naming.title.length > 200)) throw new Error('Titre de carte invalide.');
     if (value.naming.places !== undefined) {

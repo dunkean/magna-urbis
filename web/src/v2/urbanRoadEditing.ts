@@ -55,7 +55,7 @@ export function urbanStreetRoleRank(r: Pick<Road, 'kind' | 'width'> & { urban: {
   if (r.kind === 'minor') return { role: trackRole ? 'street' : role, rank: Math.max(2, rank) };
   return { role: 'lane', rank: Math.max(3, rank) };
 }
-const cls = (r: Road) => r.editorClass ??(r.kind === 'major' ? ('main' as const) : r.kind === 'minor' ? ('local' as const) : ('track' as const));
+const cls = (r: Road) => r.editorClass ?? (r.kind === 'major' ? ('main' as const) : r.kind === 'minor' ? ('local' as const) : ('track' as const));
 /** A drawn road entirely inside one settlement belongs to that town's editable street layer. */
 export function adoptUrbanRoad(world: World, index: number): World {
   const r = world.roads?.[index];

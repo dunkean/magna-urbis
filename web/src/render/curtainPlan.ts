@@ -184,7 +184,8 @@ function curtainPlan(e: Enclosure, r: Ring, offset: number, legacy = false) {
           const b = start ? line[1] : line.at(-2)!;
           const len = dist(a, b);
           if (len < 0.1) continue;
-          const dx = (b.x - a.x) / len, dy = (b.y - a.y) / len;
+          const dx = (b.x - a.x) / len,
+            dy = (b.y - a.y) / len;
           const depth = Math.min(3, len, (run.b - run.a) / 2);
           const h = (outer - inner) / 2;
           const corner = (x: number, y: number) => ({ x: a.x + dx * x - dy * y, y: a.y + dy * x + dx * y });

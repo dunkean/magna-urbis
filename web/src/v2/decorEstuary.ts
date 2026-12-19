@@ -11,7 +11,11 @@ function mouthAxes(svg: string, raster: SettlementRaster): Station[][] {
     oy = 0;
   // cropWaterSvg can nest crops at the same scale, each with its own viewBox offset.
   for (const [, attrs] of svg.matchAll(/<svg\b([^>]*)>/g)) {
-    const box = /\bviewBox="([^"]+)"/.exec(attrs)?.[1].trim().split(/[,\s]+/).map(Number);
+    const box = /\bviewBox="([^"]+)"/
+      .exec(attrs)?.[1]
+      .trim()
+      .split(/[,\s]+/)
+      .map(Number);
     if (!box || box.length !== 4 || !box.every(Number.isFinite) || box[2] !== Number(/\bwidth="([^"]+)"/.exec(attrs)?.[1]) || box[3] !== Number(/\bheight="([^"]+)"/.exec(attrs)?.[1])) return [];
     ox += box[0];
     oy += box[1];
@@ -70,22 +74,31 @@ export function alignDecorEstuaries(rivers: River[], raster: SettlementRaster, s
     corrected = new Map<River, River>();
   const at = (p: Vec2): number => Math.floor(p.y / cell) * raster.n + Math.floor(p.x / cell);
   for (const axis of mouthAxes(svg, raster)) {
-    const ids = new Set(axis.filter(p => raster.water[at(p)] === 3).map(p => raster.riverIds[at(p)]).filter(id => id >= 0));
+    const ids = new Set(
+      axis
+        .filter(p => raster.water[at(p)] === 3)
+        .map(p => raster.riverIds[at(p)])
+        .filter(id => id >= 0),
+    );
     if (ids.size !== 1) continue;
     const id = ids.values().next().value,
       group = rivers.filter(r => r.id === id);
     if (group.filter(r => r.mouth === 'sea').length < 2) continue;
-    const spans = group.map(r => {
-      let lo = Infinity,
-        hi = -Infinity;
-      const matches = r.path.length >= 2 && r.path.every(p => {
-        const station = projectStation(axis, p);
-        lo = Math.min(lo, station.s);
-        hi = Math.max(hi, station.s);
-        return station.offset <= station.width / 2 + 2 * cell;
-      });
-      return { r, lo, hi, matches };
-    }).sort((a, b) => (a.lo + a.hi) - (b.lo + b.hi));
+    const spans = group
+      .map(r => {
+        let lo = Infinity,
+          hi = -Infinity;
+        const matches =
+          r.path.length >= 2 &&
+          r.path.every(p => {
+            const station = projectStation(axis, p);
+            lo = Math.min(lo, station.s);
+            hi = Math.max(hi, station.s);
+            return station.offset <= station.width / 2 + 2 * cell;
+          });
+        return { r, lo, hi, matches };
+      })
+      .sort((a, b) => a.lo + a.hi - (b.lo + b.hi));
     if (spans.some(p => !p.matches)) continue;
     const cuts = [0, ...spans.slice(1).map((span, i) => (spans[i].hi + span.lo) / 2), axis.at(-1)!.s];
     if (cuts.some((s, i) => i > 0 && s <= cuts[i - 1])) continue;

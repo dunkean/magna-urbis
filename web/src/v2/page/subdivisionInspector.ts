@@ -61,10 +61,7 @@ registerMessages({
   'Pick blocks of the same quarter.': { en: 'Pick blocks of the same quarter.', fr: 'Choisissez des îlots du même quartier.' },
   'A part of a split block cannot be merged.': { en: 'A part of a split block cannot be merged.', fr: 'Une partie d’îlot découpé ne peut pas être fusionnée.' },
   'These areas do not touch: select areas that share a side.': { en: 'These areas do not touch: select areas that share a side.', fr: 'Ces zones ne se touchent pas : sélectionnez des zones qui partagent un côté.' },
-  'Then click areas of the same level on the map (or Shift+click them) to merge them.': {
-    en: 'Then click areas of the same level on the map (or Shift+click them) to merge them.',
-    fr: 'Cliquez ensuite des zones du même niveau sur la carte (ou Maj+clic) pour les fusionner.',
-  },
+  'Then click areas of the same level on the map (or Shift+click them) to merge them.': { en: 'Then click areas of the same level on the map (or Shift+click them) to merge them.', fr: 'Cliquez ensuite des zones du même niveau sur la carte (ou Maj+clic) pour les fusionner.' },
   'Pick an area of the same town and level.': { en: 'Pick an area of the same town and level.', fr: 'Choisissez une zone de la même ville et du même niveau.' },
   Rectangle: { en: 'Rectangle', fr: 'Rectangle' },
   Lasso: { en: 'Lasso', fr: 'Lasso' },
@@ -111,16 +108,10 @@ registerMessages({
     fr: 'Résultat : un quartier en {n} parties, {area} m², {b} bâtiment(s) reconstruit(s). Rien ne change avant validation.',
   },
   'Merged {n} quarters into one.': { en: 'Merged {n} quarters into one.', fr: '{n} quartiers fusionnés en un seul.' },
-  'Merged quarter: {name} ({n} parts). Its settings apply to every part.': {
-    en: 'Merged quarter: {name} ({n} parts). Its settings apply to every part.',
-    fr: 'Quartier fusionné : {name} ({n} parties). Ses réglages s’appliquent à chaque partie.',
-  },
+  'Merged quarter: {name} ({n} parts). Its settings apply to every part.': { en: 'Merged quarter: {name} ({n} parts). Its settings apply to every part.', fr: 'Quartier fusionné : {name} ({n} parties). Ses réglages s’appliquent à chaque partie.' },
   Rename: { en: 'Rename', fr: 'Renommer' },
   Unmerge: { en: 'Unmerge', fr: 'Défusionner' },
-  'Split the merged quarter back into its quarters with their former settings.': {
-    en: 'Split the merged quarter back into its quarters with their former settings.',
-    fr: 'Redécouper le quartier fusionné en ses quartiers, avec leurs réglages d’avant.',
-  },
+  'Split the merged quarter back into its quarters with their former settings.': { en: 'Split the merged quarter back into its quarters with their former settings.', fr: 'Redécouper le quartier fusionné en ses quartiers, avec leurs réglages d’avant.' },
   'Quarters unmerged.': { en: 'Quarters unmerged.', fr: 'Quartiers défusionnés.' },
   'Merged quarter renamed.': { en: 'Merged quarter renamed.', fr: 'Quartier fusionné renommé.' },
   '(generated)': { en: '(generated)', fr: '(généré)' },
@@ -129,8 +120,7 @@ registerMessages({
 export function createSubdivisionInspector(state: PageState, actions: PageActions) {
   /** The areas selected together; the single selection is a one-item list (Shift+click extends it). The world it was
    * picked in: a new world (any run) makes its indexes and outlines stale, so the staging starts again. */
-  let selection: AreaSelection | undefined,
-    selectionWorld: unknown;
+  let selection: AreaSelection | undefined, selectionWorld: unknown;
   /** "Add to selection" is on: each map click on an area of the selection's level adds or removes it (touch, no Shift). */
   let picking = false;
   /** The dice of the area the inspector shows, for `rerollSubdivision`. */
@@ -237,7 +227,8 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
   }
   /** The type of an area for the group filter: its own role, else the engine's (lots), else "inherited". */
   function typeOf(key: string, kind: 'quarter' | 'block' | 'parcel', id: string): string {
-    const own = (kind === 'quarter' ? state.settings.urban?.local?.[key]?.layout?.overrides?.quarters : kind === 'block' ? state.settings.urban?.local?.[key]?.parcels?.overrides?.blocks : state.settings.urban?.local?.[key]?.parcels?.overrides?.parcels)?.[id] as { role?: string } | undefined;
+    const own = (kind === 'quarter' ? state.settings.urban?.local?.[key]?.layout?.overrides?.quarters : kind === 'block' ? state.settings.urban?.local?.[key]?.parcels?.overrides?.blocks : state.settings.urban?.local?.[key]?.parcels?.overrides?.parcels)?.[id] as
+      { role?: string } | undefined;
     if (own?.role) return own.role;
     if (kind === 'parcel') {
       const native = state.world && nativeCityRecords(state.world)?.[key];
@@ -249,7 +240,11 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
   /** "Affected: …" under an edit: the ground of the areas, the lots and the buildings an apply rebuilds. */
   function footprintText(shapes: LotShape[], children: { parcels: readonly string[]; requests: readonly string[] }): string {
     const f = affectedFootprint(shapes, children.parcels.length, children.requests.length);
-    return translate('Affected: {a} area(s), {m} m², {l} lot(s), {b} building(s).').replace('{a}', String(f.areas)).replace('{m}', String(Math.round(f.area))).replace('{l}', String(f.lots)).replace('{b}', String(f.buildings));
+    return translate('Affected: {a} area(s), {m} m², {l} lot(s), {b} building(s).')
+      .replace('{a}', String(f.areas))
+      .replace('{m}', String(Math.round(f.area)))
+      .replace('{l}', String(f.lots))
+      .replace('{b}', String(f.buildings));
   }
   /** Rectangle or lasso: the areas of the level inside the region join the selection after the ones already picked
    * (the kept area stays first); the merge, group edit and delete then act on them. */
@@ -307,7 +302,11 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     const root = document.querySelector<HTMLElement>('#building-inspector .area-selection');
     if (!root) return;
     const ids = current.items.map(item => item.id);
-    const all = childrenOf(current.key, current.kind, current.items.map(item => item.index));
+    const all = childrenOf(
+      current.key,
+      current.kind,
+      current.items.map(item => item.index),
+    );
     const info = document.createElement('p');
     info.className = 'hint';
     info.dataset.affectedFootprint = '';
@@ -552,7 +551,11 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     const candidates = current.items.map(item => quarterCandidate(current.key, item));
     const plan = planQuarterMerge(state.settings, current.key, candidates),
       detached = new Set(plan.detached);
-    const children = childrenOf(current.key, 'quarter', current.items.map(item => item.index));
+    const children = childrenOf(
+      current.key,
+      'quarter',
+      current.items.map(item => item.index),
+    );
     const count = current.items.length;
     state.selectionOutline.set(
       current.items.flatMap(item => ringsOf(item.shape)),
@@ -648,7 +651,11 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
     const plan = planMerge(state.settings, current),
       detached = new Set(plan.detached);
     const absorbed = current.kind === 'parcel' ? current.items.slice(1) : current.items;
-    const children = childrenOf(current.key, current.kind, absorbed.map(item => item.index));
+    const children = childrenOf(
+      current.key,
+      current.kind,
+      absorbed.map(item => item.index),
+    );
     const count = current.items.length;
     // Every selected area stays outlined; the label counts the merge.
     state.selectionOutline.set(
@@ -928,15 +935,29 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         ),
       );
       state.inspectorForms.push(
-        mountCultureScopeActions(controls, state, actions, { kind, key: settlement.key, id: nativeId, quarter: quarterId, block: blockId }, { children: target => (target.kind === kind ? childrenOf(settlement.key, kind, [item.index]) : undefined), culture: () => defaults.culture as string | undefined }),
+        mountCultureScopeActions(
+          controls,
+          state,
+          actions,
+          { kind, key: settlement.key, id: nativeId, quarter: quarterId, block: blockId },
+          { children: target => (target.kind === kind ? childrenOf(settlement.key, kind, [item.index]) : undefined), culture: () => defaults.culture as string | undefined },
+        ),
       );
       // A requested garrison fort the engine could not place says why, where it was asked.
       const garrison = kind === 'quarter' && native ? garrisonWarning([...native.layouts.flatMap(layout => layout.warnings ?? []), ...(native.warnings ?? [])], item.index) : undefined;
       if (garrison) insertHTML(controls, 'beforebegin', `<p class="warning" role="status">${esc(translate(garrison))}</p>`);
       if (kind === 'quarter') appendQuarterMergeTools(settlement.key, nativeId);
-      areaTools = appendAreaTools(settlement.key, kind, nativeId, item.shape, children, () => get() as Record<string, unknown> | undefined, () => {
-        draft = { base: state.settings, settings: structuredClone(state.settings) };
-      });
+      areaTools = appendAreaTools(
+        settlement.key,
+        kind,
+        nativeId,
+        item.shape,
+        children,
+        () => get() as Record<string, unknown> | undefined,
+        () => {
+          draft = { base: state.settings, settings: structuredClone(state.settings) };
+        },
+      );
       organizeInspector($('#building-inspector'));
       actions.appendLocalFacts($('#building-inspector'), settlement.key, { kind, index: item.index });
       insertHTML($('#building-inspector'), 'afterbegin', '<button id="back-to-city" class="quiet small">← ' + translate('Back to city') + '</button>');

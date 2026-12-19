@@ -83,25 +83,29 @@ export function mountNameVisibilityControls(panel: HTMLElement, api: { getSettin
       sync();
     };
   }
-  const markers = document.createElement('input'), markerRow = document.createElement('label'), markerText = document.createElement('span');
+  const markers = document.createElement('input'),
+    markerRow = document.createElement('label'),
+    markerText = document.createElement('span');
   markers.type = 'checkbox';
   markers.id = 'settlement-markers';
   markerRow.className = 'checkline';
   setText(markerText, 'Settlement icons and population at a distance');
   markerRow.append(markers, markerText);
-  const iconRow = document.createElement('label'), iconText = document.createElement('span'), icons = document.createElement('select');
+  const iconRow = document.createElement('label'),
+    iconText = document.createElement('span'),
+    icons = document.createElement('select');
   iconRow.className = 'checkline';
   setText(iconText, 'Icon style');
   iconRow.append(iconText, icons);
   card.append(markerRow, iconRow);
   markers.onchange = () => {
-    const naming = api.getSettings().naming ??= {};
+    const naming = (api.getSettings().naming ??= {});
     naming.populationMarkers = { ...naming.populationMarkers, enabled: markers.checked };
     iconRow.hidden = !markers.checked;
     (api.onLabels ?? api.onChange)();
   };
   icons.onchange = () => {
-    const naming = api.getSettings().naming ??= {};
+    const naming = (api.getSettings().naming ??= {});
     naming.populationMarkers = { ...naming.populationMarkers, icons: icons.value as SettlementIconSet };
     (api.onLabels ?? api.onChange)();
   };

@@ -35,15 +35,7 @@ for (const [kind, en] of Object.entries(RPG_PIN_KINDS)) copy(en, KIND_FR[kind as
 
 type PinPlace = { id: string; text: string; anchor: Vec2 };
 
-export function mountRpgPinEditor(host: HTMLElement, api: {
-  getSettings(): V2Settings;
-  onChange(): void;
-  focus?(point: Vec2): void;
-  map?: HTMLElement;
-  selectedPlace(): PinPlace | undefined;
-  placeById(id: string): PinPlace | undefined;
-  onStart?(): void;
-}) {
+export function mountRpgPinEditor(host: HTMLElement, api: { getSettings(): V2Settings; onChange(): void; focus?(point: Vec2): void; map?: HTMLElement; selectedPlace(): PinPlace | undefined; placeById(id: string): PinPlace | undefined; onStart?(): void }) {
   const box = document.createElement('section');
   box.className = 'map-label-rpg';
   const toggleRow = document.createElement('label'),
@@ -66,7 +58,8 @@ export function mountRpgPinEditor(host: HTMLElement, api: {
   text.maxLength = 120;
   const [kindField, kindText] = field(kind),
     [textField, textText] = field(text);
-  const place = document.createElement('button'), attach = document.createElement('input');
+  const place = document.createElement('button'),
+    attach = document.createElement('input');
   attach.type = 'checkbox';
   const attachField = labelField(T.attach, attach);
   place.type = 'button';
@@ -128,7 +121,7 @@ export function mountRpgPinEditor(host: HTMLElement, api: {
         remove.textContent = '×';
         remove.title = translate(T.remove);
         remove.setAttribute('aria-label', remove.title);
-        const owner = (): PinPlace | undefined => pin.place ? api.placeById(pin.place.id) : undefined;
+        const owner = (): PinPlace | undefined => (pin.place ? api.placeById(pin.place.id) : undefined);
         frame.onclick = () => {
           const current = livePin(pin.id);
           if (current) api.focus?.(pinPosition(current, owner()?.anchor));
@@ -142,7 +135,9 @@ export function mountRpgPinEditor(host: HTMLElement, api: {
           rows();
           changed();
         };
-        const details = document.createElement('details'), summary = document.createElement('summary'), description = document.createElement('textarea');
+        const details = document.createElement('details'),
+          summary = document.createElement('summary'),
+          description = document.createElement('textarea');
         details.open = openDetails.has(pin.id);
         details.ontoggle = () => {
           if (details.open) openDetails.add(pin.id);

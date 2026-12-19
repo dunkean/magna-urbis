@@ -14,7 +14,7 @@ const loadExterior: Loader = async (base, scene, runtime, signal) => {
 const MAX_ENTRIES = 8;
 const MAX_BYTES = 12 * 1024 * 1024;
 type Entry = { base: PlacedBuilding; backend: string; detail: NativeExteriorDetail };
-const backendOf = (runtime?: ExecutionRuntime): string => runtime?.profile === 'local' ? runtime.server : 'wasm';
+const backendOf = (runtime?: ExecutionRuntime): string => (runtime?.profile === 'local' ? runtime.server : 'wasm');
 
 /** Reuse realized geometry for the exact retained building. A dispatched native call may
  * drain on the server after cancellation, so let it finish before dispatching another. */
@@ -44,7 +44,10 @@ export class BuildingPreviewDetails {
     if (cached) return cached;
 
     const pending = this.load(base, scene, runtime, signal);
-    this.draining = pending.then(() => {}, () => {});
+    this.draining = pending.then(
+      () => {},
+      () => {},
+    );
     try {
       const detail = await pending;
       signal.throwIfAborted();

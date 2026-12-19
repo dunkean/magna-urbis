@@ -10,7 +10,27 @@ import { screenToWorld } from '../render/view';
 import type { V2Settings } from './contracts';
 import { getLanguage, numberLocale, onLanguageChange, registerMessages, setText, translate } from './i18n';
 import { getDistanceUnit, formatDistance, unitFactor, onUnitsChange } from './units';
-import { ROAD_CLASS_ORDER, addRiver, addRoad, canDrawRiver, deleteRiver, deleteRoad, junctionPoints, pickTolerance, planRiverDeletion, refreshNaturalForest, replaceDrawnRiver, riverAt, roadAt, roadClassOf, setRoadClass, splitRoadWithGap, samePath, type RiverDeletionPlan, type RoadClass } from './networkEdits';
+import {
+  ROAD_CLASS_ORDER,
+  addRiver,
+  addRoad,
+  canDrawRiver,
+  deleteRiver,
+  deleteRoad,
+  junctionPoints,
+  pickTolerance,
+  planRiverDeletion,
+  refreshNaturalForest,
+  replaceDrawnRiver,
+  riverAt,
+  roadAt,
+  roadClassOf,
+  setRoadClass,
+  splitRoadWithGap,
+  samePath,
+  type RiverDeletionPlan,
+  type RoadClass,
+} from './networkEdits';
 import { polylineLength } from '../gen/core/geom';
 import { clampRoadPoint, editableRoadGeometry, insideRoadMap, roadBorderPoint, sameRoadPoint, type RoadGeometry } from './roadControlModel';
 import {
@@ -194,10 +214,16 @@ const T = {
   riverMapChanged: copy('The map changed. Select the river again.', 'La carte a changé. Sélectionnez à nouveau la rivière.'),
   finishRoadsFirst: copy('Finish or cancel the road edits before editing rivers.', 'Terminez ou annulez l’édition des routes avant de modifier les rivières.'),
   editDrawnRiver: copy('Edit drawn course', 'Modifier le tracé'),
-  drawnRiverHint: copy('Click to add points after the last one, drag a point to move it, right-click a point to remove it. Finish replaces the drawn river.', 'Cliquez pour ajouter des points après le dernier, glissez un point pour le déplacer, clic droit sur un point pour le retirer. Terminer remplace la rivière tracée.'),
+  drawnRiverHint: copy(
+    'Click to add points after the last one, drag a point to move it, right-click a point to remove it. Finish replaces the drawn river.',
+    'Cliquez pour ajouter des points après le dernier, glissez un point pour le déplacer, clic droit sur un point pour le retirer. Terminer remplace la rivière tracée.',
+  ),
   riverReshaped: copy('Drawn river updated.', 'Rivière tracée mise à jour.'),
   riverConvertHint: copy('Drawing here converts the grid drainage into an editable vector network; the original rivers are kept as lines.', 'Tracer ici convertit le drainage en grille en réseau vectoriel modifiable ; les rivières d’origine sont conservées comme lignes.'),
-  noSourceReason: copy('Rivers from a source need the vector hydrology replay data; regenerate the terrain with vector hydrology to enable them.', 'Les rivières depuis une source demandent les données de rejeu de l’hydrologie vectorielle ; régénérez le relief en hydrologie vectorielle pour les activer.'),
+  noSourceReason: copy(
+    'Rivers from a source need the vector hydrology replay data; regenerate the terrain with vector hydrology to enable them.',
+    'Les rivières depuis une source demandent les données de rejeu de l’hydrologie vectorielle ; régénérez le relief en hydrologie vectorielle pour les activer.',
+  ),
   packedReason: copy('This map keeps packed legacy hydrology. Regenerate the terrain with vector hydrology to draw or move rivers.', 'Cette carte garde une hydrologie ancienne compactée. Régénérez le relief en hydrologie vectorielle pour tracer ou déplacer des rivières.'),
   noNativeReason: copy('This map has no retained terrain data. Regenerate the terrain to edit its rivers.', 'Cette carte n’a pas conservé ses données de relief. Régénérez le relief pour modifier ses rivières.'),
   deletedValley: copy('This course runs into the valley of a deleted river. Choose a source that drains to existing water.', 'Ce cours rejoint la vallée d’une rivière supprimée. Choisissez une source qui se déverse dans une eau existante.'),
@@ -438,8 +464,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     riverPreviewToken = 0,
     riverPreviewTimer: ReturnType<typeof setTimeout> | undefined;
   /** The line under the pointer (mouse and pen only), resolved once per frame from the last pointer position. */
-  let hover: { kind: 'road' | 'river'; index: number } | undefined,
-    hoverAt: { p: Vec2; type: string } | undefined;
+  let hover: { kind: 'road' | 'river'; index: number } | undefined, hoverAt: { p: Vec2; type: string } | undefined;
   let suppressClick = false;
   let lastLineTap: { time: number; road: number; point: Vec2; vertex: number } | undefined;
   /** The last press on the map, and its pointer type (the pick radius of the click and double click it makes). */
@@ -1970,7 +1995,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     return group;
   }
   function drawHover(w?: World): void {
-    const over = hover, shownPlan = plan?.world === w ? plan?.plan : undefined;
+    const over = hover,
+      shownPlan = plan?.world === w ? plan?.plan : undefined;
     const hovered = over?.kind === 'road' && current === 'roads' && over.index !== selected ? w?.roads?.[over.index] : undefined;
     const hoveredRiver = over?.kind === 'river' && current === 'rivers' && !shownPlan?.rivers.includes(over.index) ? w?.terrain.rivers[over.index] : undefined;
     if (hovered) hoverLayer.replaceChildren(line(hovered.path, '#fff1c4', Math.max(5, hovered.width * scale() + 3), { opacity: 0.6, 'data-hover': 'road' }));
@@ -2146,7 +2172,26 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       if (reason) b.title = translate(reason);
       else if (tool === 'riverDraw' || tool === 'addRiver') b.removeAttribute('title');
     }
-    setText(hint, current === 'roads' ? (addingPoint ? addHint : roadsHint) : current === 'draw' ? autoHint : current === 'rivers' ? T.riversHint : current === 'riverDraw' ? (drawnEdit ? T.drawnRiverHint : T.riverDrawHint) : current === 'addRiver' ? T.creationHint : roadSession ? T.roads : T.idle);
+    setText(
+      hint,
+      current === 'roads'
+        ? addingPoint
+          ? addHint
+          : roadsHint
+        : current === 'draw'
+          ? autoHint
+          : current === 'rivers'
+            ? T.riversHint
+            : current === 'riverDraw'
+              ? drawnEdit
+                ? T.drawnRiverHint
+                : T.riverDrawHint
+              : current === 'addRiver'
+                ? T.creationHint
+                : roadSession
+                  ? T.roads
+                  : T.idle,
+    );
     detail.replaceChildren();
     banner.hidden = current === 'off' || !(status || current === 'roads' || current === 'draw' || current === 'riverDraw' || current === 'addRiver' || (current === 'rivers' && !plan));
     banner.textContent = status

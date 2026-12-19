@@ -47,6 +47,16 @@ export const CULTURE_CASES: CultureCase[] = [
 
 export const SEEDS = ['1', '2', '3', '4'];
 
+/** The fixed sample run by the smoke tier (MU_TEST_TIER=smoke, docs/TESTING.md): seed 1 of a few representative cases per size (a city costs about 100 s, hence one). */
+const SMOKE_SAMPLE: Partial<Record<SizeName, string[]>> = { hamlet: ['european-organic', 'sahel'], village: ['dwarven', 'necropolis'], town: ['chinese', 'roman-core+european-organic'], city: ['european-organic'] };
+
+/** The (case, seed) pairs of a culture suite: every case and seed, or the smoke sample when MU_TEST_TIER=smoke. */
+export function cultureRuns(size: SizeName): [CultureCase, string][] {
+  const runs = CULTURE_CASES.flatMap(c => (c.seeds ?? SEEDS).map(seed => [c, seed] as [CultureCase, string]));
+  if (process.env.MU_TEST_TIER !== 'smoke') return runs;
+  return runs.filter(([c, seed]) => seed === '1' && SMOKE_SAMPLE[size]?.includes(c.label));
+}
+
 export function generateCase(c: CultureCase, size: SizeName, seed: string): World {
   return generate(makeOptions({ seed, size, culture: c.culture, cultureMix: c.mix ? mixFromString(c.mix) : null, ...(c.relief ? { relief: c.relief } : {}) }));
 }

@@ -255,12 +255,7 @@ function buildRaster(scene: CityScene, b: CityBuildings, look: FarTownLook, key:
 /** Draws the far raster of a town (`buildings`: the whole town, not a visible subset) in a context set to world
  * coordinates, with `alpha` of opacity. The first frame builds it; a later change of the ground tones or the season
  * rebuilds it after the view rests (the previous one is drawn meanwhile, `onReady` asks for the redraw). */
-export function drawFarTown(
-  ctx: CanvasRenderingContext2D,
-  scene: CityScene,
-  buildings: CityBuildings,
-  o: FarTownLook & { viewport: { minX: number; minY: number; maxX: number; maxY: number }; mpp: number; dpr: number; alpha: number; onReady?: () => void },
-): boolean {
+export function drawFarTown(ctx: CanvasRenderingContext2D, scene: CityScene, buildings: CityBuildings, o: FarTownLook & { viewport: { minX: number; minY: number; maxX: number; maxY: number }; mpp: number; dpr: number; alpha: number; onReady?: () => void }): boolean {
   if (!(o.alpha > 0) || !buildings.items.length) return false;
   const lightKey = farTownLightKey(o.houseShadows),
     keyNow = (): string => `${roofSeasonKey()}|${o.palette}|${o.night ? 1 : 0}|${o.custom ?? ''}|${lightKey}`,

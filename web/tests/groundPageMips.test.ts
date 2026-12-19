@@ -35,6 +35,8 @@ function mockGl() {
 describe('ground page mips', () => {
   it('caps shadow rays at one world reach, inside the gutter at the mip level they read', () => {
     expect(MATERIAL_LIGHT_GLSL).toContain(`float stepTexels = min(min(1.4 * sampled, shadowMargin / steps), ${MATERIAL_SHADOW_REACH}. * px * uvPerMetre / steps);`);
+    // The relief's long shadows come from the world-space sun horizon, read by world position whatever the tier.
+    expect(MATERIAL_LIGHT_GLSL).toContain('shadow = max(shadow, reliefShadow(world, sun));');
   });
 
   it('halves each tile down to a gutter that stays on whole texels', () => {

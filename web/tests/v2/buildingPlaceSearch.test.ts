@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import type { UrbanBuilding, World } from '../../src/gen/types';
 import { buildingPlaces, filterBuildingPlaces } from '../../src/v2/buildingPlaceSearch';
 
-const poly = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 0, y: 10 }];
+const poly = [
+  { x: 0, y: 0 },
+  { x: 10, y: 0 },
+  { x: 0, y: 10 },
+];
 const building = (kind: string, extra?: Record<string, string>): UrbanBuilding => ({ poly, kind, ...extra });
 
 describe('building place search', () => {
@@ -10,7 +14,10 @@ describe('building place search', () => {
     const inn = building('commercial', { nativeId: 'native-inn', nativeParcelId: 'parcel-inn' });
     const world = {
       urban: { buildings: [inn, { ...inn }, building('temple')] },
-      settlements: [{ key: 'main', main: true }, { key: 'other', urban: { buildings: [building('palace')] } }],
+      settlements: [
+        { key: 'main', main: true },
+        { key: 'other', urban: { buildings: [building('palace')] } },
+      ],
       debug: { v2RustCities: { main: { partitions: [{ programme: { allocations: [{ parcelId: 'parcel-inn', role: 'commerce.inn', culture: 'andean' }] } }] } } },
     } as unknown as World;
     const index = buildingPlaces(world, 'main', undefined, 'fr');
@@ -22,10 +29,7 @@ describe('building place search', () => {
   });
 
   it('matches existing names and types with accents omitted', () => {
-    const world = {
-      urban: { buildings: [building('church')] },
-      names: { entries: [{ id: 'classic:building:0', text: 'Sainte Élisabeth', hidden: true }] },
-    } as unknown as World;
+    const world = { urban: { buildings: [building('church')] }, names: { entries: [{ id: 'classic:building:0', text: 'Sainte Élisabeth', hidden: true }] } } as unknown as World;
     const index = buildingPlaces(world, 'main', undefined, 'fr');
     expect(filterBuildingPlaces(index, 'eglise elisabeth')).toMatchObject([{ title: 'Sainte Élisabeth' }]);
   });

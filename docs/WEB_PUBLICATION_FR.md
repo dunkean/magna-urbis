@@ -137,7 +137,8 @@ puis le choix par défaut du navigateur ; elle ne contourne pas les blocages du 
 Les identifiants Git doivent permettre de pousser vers le dépôt concerné.
 Le fichier `CNAME`, `.nojekyll`, les licences et la révision de source sont
 inclus dans la publication. La publication à la racine conserve la documentation
-scientifique et retire la galerie de débogage, les aperçus et les anciens fichiers compilés.
+scientifique et la galerie de la grille de débogage (`gallery/v2`, publiée à part par
+`web/scripts/sheets/publish_gallery.mjs`), et retire les aperçus et les anciens fichiers compilés.
 Les publications ne réécrivent pas l'historique de la branche `gh-pages`.
 
 ## Contrôle réel après publication

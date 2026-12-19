@@ -1107,7 +1107,7 @@ describe('retained city environment parity', () => {
       expect(browser.querySelector.mock.calls).toEqual(Array.from({ length: 5 }, () => ['.map-area']));
       expect(browser.page.locator.mock.calls).toEqual([['.map-area'], ['.map-area'], ['.map-area']]);
       expect(fixture.report(row).terrainSeed).toBe(retrySeed);
-      expect(fixture.spawn).not.toHaveBeenCalled();
+      expect(fixture.exportDecor).not.toHaveBeenCalled();
     } finally {
       fixture.dispose();
     }
@@ -1119,12 +1119,14 @@ describe('retained city environment parity', () => {
       const row = debugGridRow('seed-change');
       const decorSeed = `${row.seed}-2`;
       fixture.decor(row, decorSeed, row.seed);
+      const browser = fixture.browser(row);
 
       // The old retry seed matches the new requested seed by coincidence.
       await expect(fixture.capture([{ ...row, seed: decorSeed }])).rejects.toThrow('1 debug grid contexts failed');
 
-      expect(fixture.spawn).toHaveBeenCalledOnce();
-      expect(fixture.launch).not.toHaveBeenCalled();
+      // The export runs in the lane's browser; its failure stops the context before any capture.
+      expect(fixture.exportDecor).toHaveBeenCalledOnce();
+      expect(browser.hook.prepare).not.toHaveBeenCalled();
     } finally {
       fixture.dispose();
     }

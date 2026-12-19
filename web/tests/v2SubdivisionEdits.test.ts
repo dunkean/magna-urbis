@@ -18,7 +18,15 @@ import { blockSignature, preparationInput, preparedLayout, scopedBlockSettings }
 
 describe('subdivision architecture inheritance and variations', () => {
   it('prepares only the reshaped block and scopes its settings by the prepared geometry', () => {
-    const square = (x: number, w = 10) => ({ outer: [{ x, y: 0 }, { x: x + w, y: 0 }, { x: x + w, y: 20 }, { x, y: 20 }], holes: [] });
+    const square = (x: number, w = 10) => ({
+      outer: [
+        { x, y: 0 },
+        { x: x + w, y: 0 },
+        { x: x + w, y: 20 },
+        { x, y: 20 },
+      ],
+      holes: [],
+    });
     const blocks = [0, 12, 100].map(x => ({ shape: square(x), quarter: 0, kind: 'block', zone: 'core', axis: { x: 1, y: 0 } }));
     const layout = { key: 'town', quarters: [], streets: [], config: {}, structure: { quarterBaseline: {} }, blocks } as never as import('../../rust/bridge/urban').Layout;
     const id = blockEditId(layout, blocks[1].shape);
@@ -124,10 +132,7 @@ describe('subdivision architecture inheritance and variations', () => {
   });
   it('sends roof and storeys to native massing independently of the house style', () => {
     const vertical = { overrides: { roof: 'RF-HIP', floors: 2 } as never };
-    const settings = localArchitectureSettings({}, defaultLayoutConfig(), defaultParcelConfig(), {
-      'plain/building': vertical,
-      'styled/building': { ...vertical, culture: 'bastide' },
-    }, true);
+    const settings = localArchitectureSettings({}, defaultLayoutConfig(), defaultParcelConfig(), { 'plain/building': vertical, 'styled/building': { ...vertical, culture: 'bastide' } }, true);
     const { houses } = JSON.parse(architectureProfile(settings)!);
     expect(houses.buildings).toEqual({ 'styled/building': { styles: [{ culture: 'bastide', weight: 1 }], spread: 'lot' } });
     expect(houses.massing).toEqual({ 'b:plain/building': vertical, 'b:styled/building': vertical });

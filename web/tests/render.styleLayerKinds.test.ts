@@ -27,10 +27,7 @@ describe('style layer kinds', () => {
   });
 
   it('keeps the generated bilingual table in step with the recipes', () => {
-    const rows: LayerKindRow[] = PRESET_IDS.map(id => ({
-      style: STYLE_SPECS[id].label,
-      passes: stackOf(id, 'view3d').passes.map(({ id, input, output }) => ({ id, input, output })),
-    }));
+    const rows: LayerKindRow[] = PRESET_IDS.map(id => ({ style: STYLE_SPECS[id].label, passes: stackOf(id, 'view3d').passes.map(({ id, input, output }) => ({ id, input, output })) }));
     for (const lang of ['en', 'fr'] as const) {
       const table = layerKindsTable(rows, lang);
       if (process.env.UPDATE_STYLE_LAYERS) writeFileSync(docs[lang], table);

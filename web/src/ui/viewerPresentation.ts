@@ -9,19 +9,30 @@ const sameView = (a: View, b: View): boolean => a.cx === b.cx && a.cy === b.cy &
 /** Clip every live layer together. Sample terrain along tilted edges and cut
  * edges crossing the near plane before projecting the outline onto the screen. */
 function mapClip({ minX, minY, maxX, maxY }: Rect4, projection: ScreenProjection): string {
-  const corners = [[minX, minY], [maxX, minY], [maxX, maxY], [minX, maxY], [minX, minY]];
+  const corners = [
+    [minX, minY],
+    [maxX, minY],
+    [maxX, maxY],
+    [minX, maxY],
+    [minX, minY],
+  ];
   const count = projection.tilted ? 16 : 1;
   const screen: [number, number] = [0, 0];
   const points: string[] = [];
   const append = () => points.push(screen.map(x => Math.round(x * 10) / 10 + 'px').join(' '));
-  let prevX = minX, prevY = minY, visible = projection.project(minX, minY, screen);
+  let prevX = minX,
+    prevY = minY,
+    visible = projection.project(minX, minY, screen);
   for (let i = 0; i < 4; i++) {
-    const [ax, ay] = corners[i], [bx, by] = corners[i + 1];
+    const [ax, ay] = corners[i],
+      [bx, by] = corners[i + 1];
     for (let j = 1; j <= count; j++) {
-      const x = ax + (bx - ax) * j / count, y = ay + (by - ay) * j / count;
+      const x = ax + ((bx - ax) * j) / count,
+        y = ay + ((by - ay) * j) / count;
       const front = projection.project(x, y, screen);
       if (front !== visible) {
-        let a = front ? 1 : 0, b = 1 - a;
+        let a = front ? 1 : 0,
+          b = 1 - a;
         const project = (t: number) => projection.project(prevX + (x - prevX) * t, prevY + (y - prevY) * t, screen);
         for (let k = 0; k < 12; k++) {
           const mid = (a + b) / 2;

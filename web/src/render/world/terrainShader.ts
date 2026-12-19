@@ -169,7 +169,7 @@ void main() {
   vec2 push = vec2(0.0);
   if (uSqueezeSide > 0) push = roadSqueeze(vWorld.xy, uGrid.w);
   vec2 drapeUv = vDrapeUv.xy + push * vPerMetre.y;
-  vec3 rgb = lightMaterial(vUv, vPerMetre.x, uEye + uTarget - vWorld, tileGrad);
+  vec3 rgb = lightMaterial(vUv, vPerMetre.x, vWorld.xy, uEye + uTarget - vWorld, tileGrad);
   if (uSurveyContour.x > 0.0) {
     float h = contourHeight(uHeights, vWorld.xy * (uGrid.x / uGrid.y));
     float gradient = length(vec2(dFdx(h), dFdy(h)));

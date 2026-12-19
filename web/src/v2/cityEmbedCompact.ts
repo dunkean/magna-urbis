@@ -81,7 +81,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     return kind === 'landmark' ? { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.landmarkEdge, width: 1.2 } : { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.roofEdge, width: 0.8 };
   });
   const ink: { layers: string[]; fill?: string; stroke?: string; width?: number }[] = [
-    { layers: ['contour'], stroke: PLAN_INK.contour, width: size / 1600 * 0.45 },
+    { layers: ['contour'], stroke: PLAN_INK.contour, width: (size / 1600) * 0.45 },
     // Reserve blocks have no fill; they still define part of the opening frame.
     { layers: plan.blocks ? ['block'] : [], fill: PLAN_INK.block },
     { layers: ['river'], fill: PLAN_INK.river },
@@ -237,7 +237,7 @@ function biomeWash(ground: CityPlanGround, paper: string, seed: string): HTMLCan
   for (let y = 0; y < side; y++) {
     for (let x = 0; x < side; x++) {
       // Large patches read at first fit. The second band breaks up their edges without speckling the map.
-      const tone = clamp01(0.58 + 1.15 * noise.fbm(8 * x / side, 8 * y / side, 2, 2.4, 0.26));
+      const tone = clamp01(0.58 + 1.15 * noise.fbm((8 * x) / side, (8 * y) / side, 2, 2.4, 0.26));
       const offset = (y * side + x) * 4;
       for (let i = 0; i < 3; i++) image.data[offset + i] = shade[i] + (light[i] - shade[i]) * tone;
       image.data[offset + 3] = alpha;

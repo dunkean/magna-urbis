@@ -27,12 +27,7 @@ export const GROUP_ROOF_SHAPES = {
 export type GroupRoofShape = keyof typeof GROUP_ROOF_SHAPES;
 
 /** Legacy roofs, native roof systems and massing shapes, read as one of the group shapes. */
-const ROOF_ALIASES: Record<string, GroupRoofShape> = {
-  'tiled-hip': 'hip',
-  pyramid: 'pyramidal',
-  cone: 'conical',
-  'RF-CONICAL': 'conical',
-};
+const ROOF_ALIASES: Record<string, GroupRoofShape> = { 'tiled-hip': 'hip', pyramid: 'pyramidal', cone: 'conical', 'RF-CONICAL': 'conical' };
 export function groupRoofShape(value: string | undefined | null): GroupRoofShape | undefined {
   if (!value) return;
   if (value in GROUP_ROOF_SHAPES) return value as GroupRoofShape;
@@ -52,12 +47,7 @@ export interface GroupHouse {
 
 export type GroupExclusion = 'filtered' | 'copy' | 'no-source' | 'protected';
 /** Why a house does not take a group edit, for the panel. */
-export const GROUP_EXCLUSION_TEXT: Record<GroupExclusion, string> = {
-  filtered: 'Other type than the filter',
-  copy: 'Copy: edit its original house',
-  'no-source': 'Generated source not found: regenerate the town first',
-  protected: 'Protected: remove its protection to edit it',
-};
+export const GROUP_EXCLUSION_TEXT: Record<GroupExclusion, string> = { filtered: 'Other type than the filter', copy: 'Copy: edit its original house', 'no-source': 'Generated source not found: regenerate the town first', protected: 'Protected: remove its protection to edit it' };
 
 const requestIdOf = (b: UrbanBuilding): string | undefined => (b as UrbanBuilding & { nativeRequestId?: string }).nativeRequestId;
 const nativeKey = (settlement: string, requestId: string) => `${settlement}/${requestId}`;
@@ -142,8 +132,7 @@ export function groupEligibility(houses: readonly GroupHouse[], mods: readonly u
   const eligible: GroupHouse[] = [],
     excluded: { house: GroupHouse; reason: GroupExclusion }[] = [];
   for (const house of houses) {
-    const reason: GroupExclusion | undefined =
-      options.kind && (house.building.kind || 'house') !== options.kind ? 'filtered' : !house.target ? 'no-source' : house.target.copyId ? 'copy' : !options.forProtection && isProtected(mods, house.target) ? 'protected' : undefined;
+    const reason: GroupExclusion | undefined = options.kind && (house.building.kind || 'house') !== options.kind ? 'filtered' : !house.target ? 'no-source' : house.target.copyId ? 'copy' : !options.forProtection && isProtected(mods, house.target) ? 'protected' : undefined;
     if (reason) excluded.push({ house, reason });
     else eligible.push(house);
   }

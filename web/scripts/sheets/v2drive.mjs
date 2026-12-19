@@ -1,20 +1,30 @@
 // Browser and engine work for the capture mode in regen.mjs.
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, closeSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
+import { exportGridDecor } from '../export_decors.mjs';
 import { assertV2GroundVariant, capturePage, launchV2Chrome, openV2, require4090, settleV2 } from '../v2_browser_driver.mjs';
 import { frameTown, hideOverlays } from './shot-frame.mjs';
 
 const WEB = fileURLToPath(new URL('../..', import.meta.url));
-const BASE = process.env.V2_BASE ?? 'http://127.0.0.1:5191';
-const LOCAL = 'http://127.0.0.1:8791';
-const AFFINITY = '0xFFFE00';
+// Endpoints: --v2/--engine/--neural flags, else V2_BASE, MAGNA_ENGINE and MAGNA_NEURAL, else these free ports.
+const SERVICES = { v2: process.env.V2_BASE ?? 'http://127.0.0.1:5174', engine: process.env.MAGNA_ENGINE ?? 'http://127.0.0.1:8798', neuralSource: process.env.MAGNA_NEURAL_SOURCE ?? 'neural-wasm', neural: process.env.MAGNA_NEURAL };
+const NEURAL_SOURCES = ['neural-wasm', 'neural', 'neural-python'];
+// Every capture draws Full quality with the Extra building detail (Quality control: RoofMode `crafted`).
+const QUALITY = 'full';
+const DETAIL = 'crafted';
+// Each lane owns one Chrome (own profile) and one working page at a time. Six lanes is the page budget of the machine.
+const MAX_SLOTS = 6;
+// A lane's browser serves the decor export and the capture of up to this many contexts, then restarts to bound memory.
+const CONTEXTS_PER_BROWSER = 10;
+const EXPORT_MS = 60 * 60_000;
 const CAPTURE_MS = 25 * 60_000;
 const VIEW_MS = 8 * 60_000;
+const STORAGE_TYPES = 'local_storage,indexeddb,cache_storage,service_workers,file_systems';
 const MAP_AREA = '.map-area';
 const MAP_ONLY_CSS = `html,body,#app{width:100%!important;height:100%!important;overflow:hidden!important}.app-header,.workbench-bar,#sidebar,.mobile-toggle,.map-topbar,.map-bottom,.map-compass,.map-tools,.map-hint,.inspector-mode,.places-panel,.inspector,.toast,.hint,.legend-strip,.progress-card{visibility:hidden!important;pointer-events:none!important}.workspace{display:block!important;position:fixed!important;inset:0!important;height:100vh!important}.map-area{position:absolute!important;inset:0!important;width:100%!important;height:100%!important}`;
 
@@ -60,7 +70,7 @@ function readDecor(row) {
   }
   const { meta, n } = header;
   if (!Number.isSafeInteger(n) || n < 1 || raw.length !== offset + n * n * 17 || !meta?.tags || !meta?.settlements) return undefined;
-  const source = row.source === 'neural' ? 'neural-python' : row.source;
+  const source = row.source === 'neural' ? SERVICES.neuralSource : row.source;
   // An exporter retry appends -1, -2, etc. Its requested seed identifies the plan
   // even when an actual retry seed happens to match a different plan's seed.
   const seedBase = meta.tags.requestedSeed ?? meta.seed;
@@ -91,27 +101,20 @@ function readDecor(row) {
   return { meta, heightHash };
 }
 
-async function prepareDecor(row, out, captureFlags) {
-  const existing = readDecor(row);
-  if (existing) return existing;
-  const input = join(out, 'state', `${row.key}.terrain-input.json`);
-  writeFileSync(input, JSON.stringify([row]));
-  const args = ['scripts/export_decors.mjs', '--set', 'biome', '--rows', input, '--url', BASE, '--server', LOCAL, '--force', ...captureFlags];
-  // The exporter closes its browser in finally. Await the process before opening the capture page.
-  const exit = await new Promise((resolveExit, reject) => {
-    const child = spawn(process.execPath, args, { cwd: WEB, env: { ...process.env, AFFINITY }, stdio: 'inherit', windowsHide: true });
-    child.once('error', reject);
-    child.once('close', resolveExit);
-  });
-  const result = exit === 0 && readDecor(row);
-  if (!result) throw new Error(`Terrain export failed for ${row.key} (exit ${exit})`);
-  return result;
-}
-
 async function captureViews(browser, row, views, out, decor, result, signal) {
   const page = await capturePage(browser);
-  await openV2(page, BASE, { quality: 'full', source: 'procedural', profile: 'local', localServer: LOCAL });
+  try {
+    await captureOnPage(page, row, views, out, decor, result, signal);
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
+async function captureOnPage(page, row, views, out, decor, result, signal) {
+  await openV2(page, SERVICES.v2, { quality: QUALITY, source: 'procedural', profile: 'local', localServer: SERVICES.engine });
   result.renderer = await require4090(page);
+  const detail = await page.evaluate(mode => window.__v2Test.buildingDetail(mode), DETAIL);
+  if (detail.quality !== QUALITY || detail.effective !== DETAIL) throw new Error(`Expected ${QUALITY} quality and ${DETAIL} building detail, got ${detail.quality}/${detail.effective}`);
   let navigated = false;
   let lost = false;
   page.on('framenavigated', frame => {
@@ -140,7 +143,7 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
   result.settlement = town;
   let appearance;
   for (const shot of row.shots) {
-    const { png, variant, camera, framing } = await bounded(
+    const { png, variant, camera, framing, roof } = await bounded(
       async () => {
         const { camera, pairedWith } = views[shot.view];
         const appearanceKey = JSON.stringify([shot.style, shot.seasonValue, shot.composition]);
@@ -167,9 +170,11 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
           throw new Error(`The settled ${shot.view} frame lost its camera, renderer or settlement`);
         }
         await assertV2GroundVariant(page, appearance.variant);
+        const { presented: roof } = await page.evaluate(() => window.__v2Test.buildingDetail());
+        if (roof !== DETAIL) throw new Error(`The settled ${shot.view} frame drew roof mode ${roof ?? 'none'}, expected ${DETAIL}`);
         const png = await page.locator(MAP_AREA).screenshot({ type: 'png', timeout: 60000 });
         if (navigated || lost) throw new Error(`Lost display during ${shot.view}`);
-        return { png, variant: appearance.variant, camera: state.camera, framing };
+        return { png, variant: appearance.variant, camera: state.camera, framing, roof };
       },
       VIEW_MS,
       `${shot.view} capture`,
@@ -183,21 +188,85 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
     const temporary = `${file}.tmp`;
     writeFileSync(temporary, png);
     renameSync(temporary, file);
-    result.shots.push({ ...shot, variant, camera, ...(framing && { framing }) });
+    result.shots.push({ ...shot, variant, roof, camera, ...(framing && { framing }) });
   }
 }
 
-async function captureContext(row, views, out, decor, options) {
-  const controller = new AbortController();
-  const { signal } = controller;
-  const result = { terrainSeed: decor.seed, shots: [] };
+/** One worker lane: a long-lived Chrome reused across contexts, restarted after a failure or every CONTEXTS_PER_BROWSER contexts. */
+function createLane(id, launchOptions) {
   let launch;
+  let used = 0;
+  const lane = {
+    id,
+    async browser(signal, timing) {
+      if (!launch) {
+        const start = Date.now();
+        launch = launchV2Chrome({ ...launchOptions, signal }).then(async browser => {
+          // Keep the first tab idle so the persistent context never runs out of pages between contexts.
+          await capturePage(browser);
+          timing.launchS = seconds(start);
+          return browser;
+        });
+        launch.catch(() => {});
+      }
+      return launch;
+    },
+    // Each context starts with clean V2 storage, as it did with a fresh browser per context.
+    async resetStorage(browser) {
+      const keeper = browser.pages()[0];
+      const session = await browser.newCDPSession(keeper);
+      try {
+        await session.send('Storage.clearDataForOrigin', { origin: new URL(SERVICES.v2).origin, storageTypes: STORAGE_TYPES });
+      } finally {
+        await session.detach().catch(() => {});
+      }
+    },
+    async finish(failed) {
+      used++;
+      if (failed || used >= CONTEXTS_PER_BROWSER) await lane.close();
+    },
+    async close() {
+      const closing = launch;
+      launch = undefined;
+      used = 0;
+      // Await launch cleanup too. The next context must never overlap a closing browser.
+      const browser = await closing?.catch(() => undefined);
+      await browser?.close().catch(error => console.warn(`Lane ${id}: closing Chrome failed: ${error.message}`));
+    },
+  };
+  return lane;
+}
+
+const seconds = start => Math.round((Date.now() - start) / 100) / 10;
+
+async function exportDecor(lane, row, signal, timing) {
+  const existing = readDecor(row);
+  if (existing) return existing;
+  const start = Date.now();
+  const decor = await bounded(
+    async () => {
+      const browser = await lane.browser(signal, timing);
+      await lane.resetStorage(browser);
+      const stats = await exportGridDecor(browser, row, { url: SERVICES.v2, server: SERVICES.engine, neural: SERVICES.neural, neuralSource: SERVICES.neuralSource, rejectedSeeds: SERVICES.rejectedSeeds, signal });
+      return !stats.failed && readDecor(row);
+    },
+    EXPORT_MS,
+    'Terrain export',
+    signal,
+  );
+  timing.exportS = seconds(start);
+  if (!decor) throw new Error(`Terrain export failed for ${row.key}`);
+  return decor;
+}
+
+async function captureContext(lane, row, views, out, decor, signal, timing) {
+  const result = { terrainSeed: decor.seed, shots: [] };
+  const start = Date.now();
   try {
     await bounded(
       async () => {
-        launch = launchV2Chrome({ ...options, viewport: { width: 1400, height: 1000 }, locale: 'en-US', signal });
-        const browser = await launch;
-        signal.throwIfAborted();
+        const browser = await lane.browser(signal, timing);
+        await lane.resetStorage(browser);
         await captureViews(browser, row, views, out, decor, result, signal);
       },
       CAPTURE_MS,
@@ -207,28 +276,64 @@ async function captureContext(row, views, out, decor, options) {
   } catch (error) {
     result.error = String(error.message ?? error);
     result.skippedViews = row.shots.slice(result.shots.length).map(shot => shot.view);
-  } finally {
-    controller.abort();
-    // Await launch cleanup too. The next row must never overlap a closing browser.
-    const browser = await launch?.catch(() => undefined);
-    await browser?.close();
   }
+  timing.captureS = seconds(start);
   return result;
 }
 
+/** Exports, then captures one pending context in the lane's browser and writes its state file atomically. */
+async function runContext(lane, job, plan, out, heights) {
+  const { row, marker, fingerprint } = job;
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timing = {};
+  const start = Date.now();
+  let report;
+  let terrain;
+  try {
+    await waitForCargo();
+    terrain = await exportDecor(lane, row, signal, timing);
+    const owner = heights.get(terrain.heightHash);
+    if (owner && owner !== row.key) throw new Error(`The terrain height field duplicates ${owner}`);
+    heights.set(terrain.heightHash, row.key);
+    await waitForCargo();
+    report = await captureContext(lane, row, plan.rules.views, out, terrain.meta, signal, timing);
+  } catch (error) {
+    report = { error: String(error.message ?? error), skippedViews: row.shots.map(shot => shot.view) };
+  } finally {
+    controller.abort();
+    await lane.finish(Boolean(report?.error) || !report);
+  }
+  timing.totalS = seconds(start);
+  writeFileSync(`${marker}.tmp`, JSON.stringify({ fingerprint, heightHash: terrain?.heightHash, lane: lane.id, timing, ...report }, null, 2));
+  renameSync(`${marker}.tmp`, marker);
+  return { ...report, timing };
+}
+
 export async function captureGrid(plan, out, values) {
+  SERVICES.v2 = values.v2 ?? SERVICES.v2;
+  SERVICES.engine = values.engine ?? SERVICES.engine;
+  SERVICES.neuralSource = values['neural-source'] ?? SERVICES.neuralSource;
+  SERVICES.neural = values.neural ?? SERVICES.neural;
+  // The in-process export honours the exporter's rejected-seed file (see export_decors.mjs).
+  const rejectFile = process.env.MAGNA_DEBUG_GRID_REJECTED_SEEDS;
+  SERVICES.rejectedSeeds = rejectFile ? JSON.parse(readFileSync(rejectFile, 'utf8')) : {};
+  if (!NEURAL_SOURCES.includes(SERVICES.neuralSource)) throw new Error(`Unknown neural source ${SERVICES.neuralSource}; use ${NEURAL_SOURCES.join(', ')}`);
+  if (SERVICES.neuralSource !== 'neural-wasm' && !SERVICES.neural) throw new Error(`The ${SERVICES.neuralSource} source needs --neural <service URL>`);
+  const slots = Number(values.slots ?? 1);
+  if (!Number.isInteger(slots) || slots < 1 || slots > MAX_SLOTS) throw new Error(`--slots takes 1 to ${MAX_SLOTS} lanes`);
+  console.log(`V2 ${SERVICES.v2}, engine ${SERVICES.engine}, neural ${SERVICES.neuralSource}${SERVICES.neural ? ` at ${SERVICES.neural}` : ' in the capture browser'}, ${QUALITY} quality, ${DETAIL} building detail, ${slots} lane(s)`);
   const keys = values.rows?.split(',');
   const rows = keys ? plan.contexts.filter(row => keys.includes(row.key)) : plan.contexts;
   if (keys?.some(key => !rows.some(row => row.key === key))) throw new Error('Unknown context key in --rows');
   const backend = values.angle ?? (process.platform === 'win32' ? 'd3d11' : 'vulkan');
   if (!['d3d11', 'vulkan'].includes(backend)) throw new Error('The debug grid uses hardware ANGLE d3d11 or vulkan');
-  const captureFlags = [`--angle=${backend}`];
-  if (values['fresh-profile']) captureFlags.push('--fresh-profile');
-  if (values['profile-worker']) captureFlags.push(`--profile-worker=${values['profile-worker']}`);
-  const options = { backend, freshProfile: values['fresh-profile'], profileWorker: values['profile-worker'] };
+  const worker = values['profile-worker'];
+  const laneOptions = i => ({ backend, webgpu: SERVICES.neuralSource === 'neural-wasm', freshProfile: values['fresh-profile'], profileWorker: slots === 1 ? worker : `${worker ?? 'grid'}-${i}`, viewport: { width: 1400, height: 1000 }, locale: 'en-US', acceptDownloads: true });
   const renderer = process.env.MAGNA_DEBUG_GRID_RENDER;
   const captureCode = readFileSync(fileURLToPath(import.meta.url));
   const framingCode = readFileSync(new URL('./shot-frame.mjs', import.meta.url));
+  const exportCode = readFileSync(new URL('../export_decors.mjs', import.meta.url));
 
   const lock = join(WEB, 'out/debug-grid/.capture.lock');
   mkdirSync(dirname(lock), { recursive: true });
@@ -236,38 +341,53 @@ export async function captureGrid(plan, out, values) {
   try {
     writeFileSync(fd, String(process.pid));
     mkdirSync(join(out, 'state'), { recursive: true });
+    // Completed contexts claim their height fields first; pending ones are checked as their terrain arrives.
     const heights = new Map();
-    let failed = 0;
-    for (const [i, row] of rows.entries()) {
+    const pending = [];
+    for (const row of rows) {
       const marker = join(out, 'state', `${row.key}.json`);
       const fingerprint = createHash('sha256')
         .update(captureCode)
         .update(framingCode)
-        .update(JSON.stringify({ row, views: plan.rules.views, backend, renderer }))
+        .update(exportCode)
+        .update(JSON.stringify({ row, views: plan.rules.views, backend, renderer, neuralSource: SERVICES.neuralSource, detail: DETAIL }))
         .digest('hex');
-      try {
-        const previous = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')) : undefined;
-        const done = !values.redo && previous?.fingerprint === fingerprint && !previous.error && previous.heightHash && row.shots.every(shot => existsSync(join(out, shot.image)));
-        if (!done) {
-          if (previous) unlinkSync(marker);
-          console.log(`[${i + 1}/${rows.length}] ${row.key}`);
-          await waitForCargo();
-        }
-        const terrain = done ? previous : await prepareDecor(row, out, captureFlags);
-        const owner = heights.get(terrain.heightHash);
-        if (owner) throw new Error(`The terrain height field duplicates ${owner}`);
-        heights.set(terrain.heightHash, row.key);
-        if (done) continue;
-        await waitForCargo();
-        const report = await captureContext(row, plan.rules.views, out, terrain.meta, options);
-        writeFileSync(`${marker}.tmp`, JSON.stringify({ fingerprint, heightHash: terrain.heightHash, ...report }, null, 2));
-        renameSync(`${marker}.tmp`, marker);
-        if (report.error) throw new Error(report.error);
-      } catch (error) {
-        failed++;
-        console.error(`${row.key}: ${error.message}`);
+      const previous = existsSync(marker) ? JSON.parse(readFileSync(marker, 'utf8')) : undefined;
+      const done = !values.redo && previous?.fingerprint === fingerprint && !previous.error && previous.heightHash && row.shots.every(shot => existsSync(join(out, shot.image)));
+      if (done) {
+        const owner = heights.get(previous.heightHash);
+        if (owner) console.error(`${row.key}: the terrain height field duplicates ${owner}`);
+        heights.set(previous.heightHash, row.key);
+        continue;
       }
+      if (previous) unlinkSync(marker);
+      pending.push({ row, marker, fingerprint });
     }
+    console.log(`${rows.length - pending.length} context(s) complete, ${pending.length} to capture`);
+    let next = 0;
+    let failed = 0;
+    const lanes = Array.from({ length: Math.min(slots, pending.length) }, (_, i) => createLane(i, laneOptions(i)));
+    await Promise.all(
+      lanes.map(async lane => {
+        try {
+          while (next < pending.length) {
+            const index = next++;
+            const job = pending[index];
+            console.log(`[lane ${lane.id}] [${index + 1}/${pending.length}] ${job.row.key}`);
+            const report = await runContext(lane, job, plan, out, heights);
+            const times = Object.entries(report.timing)
+              .map(([step, s]) => `${step.replace(/S$/, '')} ${s} s`)
+              .join(', ');
+            if (report.error) {
+              failed++;
+              console.error(`[lane ${lane.id}] ${job.row.key}: ${report.error} (${times})`);
+            } else console.log(`[lane ${lane.id}] ${job.row.key}: ${report.shots.length} views (${times})`);
+          }
+        } finally {
+          await lane.close();
+        }
+      }),
+    );
     if (failed) throw new Error(`${failed} debug grid contexts failed`);
   } finally {
     closeSync(fd);

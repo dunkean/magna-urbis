@@ -334,7 +334,20 @@ export class PaintedTreePlacement {
     const pick = vegetationPick(this.zone, setting, needle, hash),
       [r, g, b] = pick.tint,
       radius = sized ? lattice * pick.size : lattice;
-    out.push(x, y, ground, radius, radius / VEGETATION_BRUSH_SCALE, (pick.index + 1) * (pick.mirror ? -1 : 1), packTurn(pick.bare, pick.turn), jitter, r, g, b, packTree(pigment, pick.sheds, (hash >>> 24) & 255, Math.round(needle * 255), 0) | (setting === 3 ? PAINTED_ORCHARD : 0));
+    out.push(
+      x,
+      y,
+      ground,
+      radius,
+      radius / VEGETATION_BRUSH_SCALE,
+      (pick.index + 1) * (pick.mirror ? -1 : 1),
+      packTurn(pick.bare, pick.turn),
+      jitter,
+      r,
+      g,
+      b,
+      packTree(pigment, pick.sheds, (hash >>> 24) & 255, Math.round(needle * 255), 0) | (setting === 3 ? PAINTED_ORCHARD : 0),
+    );
   }
 
   /** The trees whose root falls in [minX, minX + side) x [minY, minY + side), as tree-layer instances (world x, y:

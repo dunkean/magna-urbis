@@ -1,6 +1,8 @@
-//! Forest field against a small fixture dumped from the original TypeScript `buildForestField`
-//! (web/out/perf-2026-11-07/port/forest-names/dump_forest_fixture.ts): same hashes and algorithm,
-//! so bytes match up to libm rounding at quantisation edges.
+//! Forest field against a small recorded fixture. Its inputs and layout come from a dump of the
+//! former TypeScript `buildForestField` (web/out/perf-2026-11-07/port/forest-names/dump_forest_fixture.ts);
+//! its rgba and bank planes were re-recorded from the Rust field after d4af32a65 retuned the tree
+//! line (the TS port is gone), so the test guards against unintended drift, up to libm rounding
+//! at quantisation edges.
 
 use magna_urbis_terrain::{ForestParams, build_forest_field, forest_request};
 use serde_json::Value;
@@ -43,7 +45,7 @@ fn close(name: &str, got: &[u8], want: &[u8]) {
 }
 
 #[test]
-fn matches_the_typescript_field() {
+fn matches_the_recorded_field() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/forest_small.json")).unwrap();
     let text = |v: &Value| b64(v.as_str().unwrap());
     let (n, width) = (fixture["n"].as_u64().unwrap() as usize, fixture["width"].as_f64().unwrap());

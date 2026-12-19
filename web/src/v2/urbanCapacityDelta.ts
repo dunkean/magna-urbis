@@ -133,7 +133,14 @@ export function capacitySignature(partitions: readonly Partition[]): string {
     for (const a of programme.allocations ?? []) hash.add(a.parcelId).add(a.demandId).add(a.function);
     hash.add(programme.demands.length);
     for (const d of programme.demands) {
-      hash.add(d.id).add(d.unit).add(d.requested).add(d.builtCapacity).add(d.openCapacity).add(d.deficit).add(d.reasons?.length ?? -1);
+      hash
+        .add(d.id)
+        .add(d.unit)
+        .add(d.requested)
+        .add(d.builtCapacity)
+        .add(d.openCapacity)
+        .add(d.deficit)
+        .add(d.reasons?.length ?? -1);
       for (const reason of d.reasons ?? []) hash.add(reason);
     }
   }
@@ -186,12 +193,7 @@ export function capacityBasis(scene: CapacityLists, signature: string, previous?
 /** The scene restricted to the outcomes of `parcels` (other fields kept, capacity reads only the three lists). */
 function factScene<S extends CapacityScene>(scene: S, facts: Map<string, Facts>, parcels: Set<string>): S {
   const own = [...parcels].map(id => facts.get(id)).filter((fact): fact is Facts => !!fact);
-  return {
-    ...scene,
-    buildings: own.flatMap(fact => (fact.building ? [fact.building as Building] : [])),
-    refusals: own.flatMap(fact => (fact.refusal ? [fact.refusal as Refusal] : [])),
-    open_spaces: own.flatMap(fact => (fact.open ? [fact.open] : [])),
-  };
+  return { ...scene, buildings: own.flatMap(fact => (fact.building ? [fact.building as Building] : [])), refusals: own.flatMap(fact => (fact.refusal ? [fact.refusal as Refusal] : [])), open_spaces: own.flatMap(fact => (fact.open ? [fact.open] : [])) };
 }
 
 /** Partitions with only the allocations of `parcels` (and the parcels they and their adjacency name, as

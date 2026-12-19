@@ -137,11 +137,7 @@ const ALONG = 0.34;
 
 /** The walled circuits (a styled curtain with a closed path, as Rust `fortification::walled`). */
 function curtainsOf(layouts: readonly Layout[]): { ring: Point[]; gates: Point[]; half: number }[] {
-  return layouts.flatMap(layout =>
-    (layout.enclosures ?? [])
-      .filter(e => e.style && e.path.length >= 4)
-      .map(e => ({ ring: same(e.path[0], e.path[e.path.length - 1]) ? e.path.slice(0, -1) : e.path, gates: e.gates, half: Math.max(1.5, (e.curtain_width_m ?? 3) * 0.5) })),
-  );
+  return layouts.flatMap(layout => (layout.enclosures ?? []).filter(e => e.style && e.path.length >= 4).map(e => ({ ring: same(e.path[0], e.path[e.path.length - 1]) ? e.path.slice(0, -1) : e.path, gates: e.gates, half: Math.max(1.5, (e.curtain_width_m ?? 3) * 0.5) })));
 }
 
 /** Whether `p` lies on a curtain face away from its gates: a road may meet a wall only at a gate. */
@@ -353,52 +349,56 @@ export function prepareUrbanRoadClip(layouts: Layout[]): (streets: Street[], lan
 /** Project onto the local segment. A global line intercept is too sensitive
  * to rounding when a distant road was split into many short samples. */
 function regionalRemainder(layouts: Layout[]): (roads: Street[]) => Street[] {
-  const town = layouts.flatMap(l => l.streets.filter(s => s.role === 'regional')
-    .flatMap(s => s.path.slice(1).map((b, i) => ({ a: s.path[i], b }))));
+  const town = layouts.flatMap(l => l.streets.filter(s => s.role === 'regional').flatMap(s => s.path.slice(1).map((b, i) => ({ a: s.path[i], b }))));
   if (!town.length) return roads => roads;
   const near = boxGrid(town.map(({ a, b }) => bounds([a, b])));
   const tolerance = 0.0001;
-  return roads => roads.flatMap(road => {
-    if (road.role !== 'regional') return [road];
-    const out: Street[] = [];
-    let run: Street | undefined;
-    for (let i = 1; i < road.path.length; i++) {
-      const a = road.path[i - 1], b = road.path[i];
-      const length = Math.hypot(b.x - a.x, b.y - a.y);
-      if (length <= EPS) continue;
-      const ux = (b.x - a.x) / length, uy = (b.y - a.y) / length;
-      const along = (p: Point) => (p.x - a.x) * ux + (p.y - a.y) * uy;
-      const offset = (p: Point) => Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux);
-      const spans: [number, number][] = [];
-      for (const k of near(bounds([a, b]), tolerance)) {
-        const { a: p, b: q } = town[k];
-        if (offset(p) > tolerance || offset(q) > tolerance) continue;
-        const u = along(p), v = along(q);
-        const lo = Math.max(0, Math.min(u, v)), hi = Math.min(length, Math.max(u, v));
-        if (hi - lo > EPS) spans.push([lo, hi]);
-      }
-      const width = (d: number) => road.widths[i - 1] + (road.widths[i] - road.widths[i - 1]) * (d / length);
-      const emit = (lo: number, hi: number) => {
-        if (hi - lo <= EPS) return;
-        if (!run) {
-          run = { ...road, path: [interpolate(a, b, lo / length)], widths: [width(lo)] };
-          out.push(run);
+  return roads =>
+    roads.flatMap(road => {
+      if (road.role !== 'regional') return [road];
+      const out: Street[] = [];
+      let run: Street | undefined;
+      for (let i = 1; i < road.path.length; i++) {
+        const a = road.path[i - 1],
+          b = road.path[i];
+        const length = Math.hypot(b.x - a.x, b.y - a.y);
+        if (length <= EPS) continue;
+        const ux = (b.x - a.x) / length,
+          uy = (b.y - a.y) / length;
+        const along = (p: Point) => (p.x - a.x) * ux + (p.y - a.y) * uy;
+        const offset = (p: Point) => Math.abs((p.x - a.x) * uy - (p.y - a.y) * ux);
+        const spans: [number, number][] = [];
+        for (const k of near(bounds([a, b]), tolerance)) {
+          const { a: p, b: q } = town[k];
+          if (offset(p) > tolerance || offset(q) > tolerance) continue;
+          const u = along(p),
+            v = along(q);
+          const lo = Math.max(0, Math.min(u, v)),
+            hi = Math.min(length, Math.max(u, v));
+          if (hi - lo > EPS) spans.push([lo, hi]);
         }
-        run.path.push(interpolate(a, b, hi / length));
-        run.widths.push(width(hi));
-      };
-      let from = 0;
-      for (const [lo, hi] of spans.sort((p, q) => p[0] - q[0])) {
-        if (hi <= from) continue;
-        emit(from, lo);
-        from = hi;
-        run = undefined;
+        const width = (d: number) => road.widths[i - 1] + (road.widths[i] - road.widths[i - 1]) * (d / length);
+        const emit = (lo: number, hi: number) => {
+          if (hi - lo <= EPS) return;
+          if (!run) {
+            run = { ...road, path: [interpolate(a, b, lo / length)], widths: [width(lo)] };
+            out.push(run);
+          }
+          run.path.push(interpolate(a, b, hi / length));
+          run.widths.push(width(hi));
+        };
+        let from = 0;
+        for (const [lo, hi] of spans.sort((p, q) => p[0] - q[0])) {
+          if (hi <= from) continue;
+          emit(from, lo);
+          from = hi;
+          run = undefined;
+        }
+        emit(from, length);
       }
-      emit(from, length);
-    }
-    // Discard only sub-millimetre residue at rounded mask boundaries.
-    return out.filter(s => s.path.some(p => Math.hypot(p.x - s.path[0].x, p.y - s.path[0].y) > tolerance));
-  });
+      // Discard only sub-millimetre residue at rounded mask boundaries.
+      return out.filter(s => s.path.some(p => Math.hypot(p.x - s.path[0].x, p.y - s.path[0].y) > tolerance));
+    });
 }
 
 function clipUrbanStreets(streets: Street[], masks: { shape: Shape; bounds: Bounds }[]): Street[] {

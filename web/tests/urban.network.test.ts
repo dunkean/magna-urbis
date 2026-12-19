@@ -108,10 +108,14 @@ describe('regional geometry outside native urban quarters', () => {
     town.streets = [road(8, 4), road(0, 4)];
     const clip = prepareUrbanRoadClip([town]);
     const parallel = road();
-    parallel.path.forEach(p => p.y += 0.1);
+    parallel.path.forEach(p => (p.y += 0.1));
     for (let i = 0; i < 2; i++) {
       const shown = clip([road(), parallel]);
-      expect(xPaths(shown)).toEqual([[-5, 0], [8, 15], [-5, 15]]);
+      expect(xPaths(shown)).toEqual([
+        [-5, 0],
+        [8, 15],
+        [-5, 15],
+      ]);
       expect(shown[0].widths.at(-1)).toBeCloseTo(5);
       expect(shown[1].widths[0]).toBeCloseTo(6.6);
     }
@@ -185,15 +189,42 @@ describe('regional geometry outside native urban quarters', () => {
     const ring = rectangle(0, 0, 100, 100).outer;
     const walled: Layout = { ...layout(), enclosures: [{ path: [...ring, ring[0]], kind: 'wall', style: 'curtain', curtain_width_m: 3, gates: [{ x: 0, y: 20 }] }] };
     // A side road joins the regional road at x = -40; the regional road runs on through the curtain at y = 50.
-    const side: Street = { path: [{ x: -40, y: 50 }, { x: -40, y: 120 }], widths: [4, 4], rank: 2, role: 'regional' };
-    const through: Street = { path: [{ x: -80, y: 50 }, { x: 50, y: 50 }], widths: [4, 4], rank: 1, role: 'regional' };
+    const side: Street = {
+      path: [
+        { x: -40, y: 50 },
+        { x: -40, y: 120 },
+      ],
+      widths: [4, 4],
+      rank: 2,
+      role: 'regional',
+    };
+    const through: Street = {
+      path: [
+        { x: -80, y: 50 },
+        { x: 50, y: 50 },
+      ],
+      widths: [4, 4],
+      rank: 1,
+      role: 'regional',
+    };
     const shown = outsideUrbanStreets([through, side], [walled]);
     expect(xPaths(shown)).toEqual([
       [-80, -40],
       [-40, -40],
     ]);
     // Through the gate the road is kept up to the curtain.
-    const gated = outsideUrbanStreets([{ ...through, path: [{ x: -80, y: 20 }, { x: 50, y: 20 }] }], [walled]);
+    const gated = outsideUrbanStreets(
+      [
+        {
+          ...through,
+          path: [
+            { x: -80, y: 20 },
+            { x: 50, y: 20 },
+          ],
+        },
+      ],
+      [walled],
+    );
     expect(xPaths(gated)).toEqual([[-80, 0]]);
   });
 

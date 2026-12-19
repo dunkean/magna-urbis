@@ -33,15 +33,7 @@ function world(entries: Entry[], over: Partial<World> = {}): World {
 /** The names of a cartography renderer over a fake context: placement only (no canvas drawing, no tiles). */
 function namesOver(source: World) {
   const measure = { font: '', measureText: (t: string) => ({ width: t.length * 7 }) };
-  const c = {
-    deps: {},
-    makeCanvas: () => ({ getContext: () => measure }),
-    overlays: { labels: true, legend: false, cartouche: false },
-    world: source,
-    sourceWorld: source,
-    pal: PALETTES.parchment,
-    family: 'serif',
-  } as unknown as CartographyContext;
+  const c = { deps: {}, makeCanvas: () => ({ getContext: () => measure }), overlays: { labels: true, legend: false, cartouche: false }, world: source, sourceWorld: source, pal: PALETTES.parchment, family: 'serif' } as unknown as CartographyContext;
   return { c, names: createNames(c) };
 }
 
@@ -127,7 +119,17 @@ function namedFixture(): World {
       height: grid,
       slope: grid,
       water: new Uint8Array(64),
-      rivers: [{ id: 1, main: true, path: [{ x: 0, y: 100 }, { x: 1000, y: 100 }], width: [8, 8] }],
+      rivers: [
+        {
+          id: 1,
+          main: true,
+          path: [
+            { x: 0, y: 100 },
+            { x: 1000, y: 100 },
+          ],
+          width: [8, 8],
+        },
+      ],
       lakes: [],
       seaFraction: 0,
     },
@@ -138,7 +140,18 @@ function namedFixture(): World {
       population: 3000,
       footprint: [],
       quarters: [{ zone: 'core', phase: 0, poly: { outer: square(300, 300), holes: [] }, streetSpace: [] }],
-      streets: [{ path: [{ x: 400, y: 500 }, { x: 600, y: 500 }], rank: 0, role: 'street', width: 8, phase: 0 }],
+      streets: [
+        {
+          path: [
+            { x: 400, y: 500 },
+            { x: 600, y: 500 },
+          ],
+          rank: 0,
+          role: 'street',
+          width: 8,
+          phase: 0,
+        },
+      ],
       squares: [square(600, 600)],
       landmarks: [],
       sites: [{ id: 'keep', kind: 'castle', anchor: { x: 500, y: 500 }, lot: [] }],
@@ -199,7 +212,12 @@ describe('label picking in screen space', () => {
     expect(click[0]).toBeCloseTo(410);
     expect(screenLabelDistance(projection, click, { x: 1000, y: 1000 })).toBeCloseTo(10);
     // Along a path: the distance to the projected segment.
-    expect(screenLabelDistance(projection, click, { x: 0, y: 0 }, [{ x: 1020, y: 900 }, { x: 1020, y: 1100 }])).toBeCloseTo(0);
+    expect(
+      screenLabelDistance(projection, click, { x: 0, y: 0 }, [
+        { x: 1020, y: 900 },
+        { x: 1020, y: 1100 },
+      ]),
+    ).toBeCloseTo(0);
   });
 
   it('uses the perspective projection of a tilted view and ignores points behind the eye', () => {

@@ -27,7 +27,8 @@ const labels = {
 registerMessages(Object.fromEntries(Object.entries(labels).map(([en, fr]) => [en, { en, fr }])));
 
 export function labelField(title: string, control: HTMLElement): HTMLLabelElement {
-  const field = document.createElement('label'), caption = document.createElement('span');
+  const field = document.createElement('label'),
+    caption = document.createElement('span');
   field.className = 'map-label-field';
   setText(caption, title);
   field.append(caption, control);
@@ -49,8 +50,13 @@ const fontNames = { georgia: 'Georgia', times: 'Times New Roman', arial: 'Arial'
 export function mountLabelTypography(host: HTMLElement, onChange: (style: LabelTypography | undefined) => void) {
   const row = document.createElement('div');
   row.className = 'map-label-style-row';
-  const family = document.createElement('select'), caps = document.createElement('select'), bold = document.createElement('select'), italic = document.createElement('select');
-  const customColor = document.createElement('input'), color = document.createElement('input'), size = document.createElement('input');
+  const family = document.createElement('select'),
+    caps = document.createElement('select'),
+    bold = document.createElement('select'),
+    italic = document.createElement('select');
+  const customColor = document.createElement('input'),
+    color = document.createElement('input'),
+    size = document.createElement('input');
   customColor.type = 'checkbox';
   color.type = 'color';
   color.setAttribute('aria-label', translate('Colour'));
@@ -65,8 +71,29 @@ export function mountLabelTypography(host: HTMLElement, onChange: (style: LabelT
   host.append(row);
 
   const selects: [HTMLSelectElement, [string, string][]][] = [
-    [family, Object.entries(fontNames)], [caps, [['none', 'As written'], ['upper', 'Uppercase'], ['small', 'Small capitals']]],
-    [bold, [['yes', 'Bold'], ['no', 'Regular']]], [italic, [['yes', 'Italic'], ['no', 'Upright']]],
+    [family, Object.entries(fontNames)],
+    [
+      caps,
+      [
+        ['none', 'As written'],
+        ['upper', 'Uppercase'],
+        ['small', 'Small capitals'],
+      ],
+    ],
+    [
+      bold,
+      [
+        ['yes', 'Bold'],
+        ['no', 'Regular'],
+      ],
+    ],
+    [
+      italic,
+      [
+        ['yes', 'Italic'],
+        ['no', 'Upright'],
+      ],
+    ],
   ];
   function localize(): void {
     size.placeholder = translate('Inherit');
@@ -76,12 +103,13 @@ export function mountLabelTypography(host: HTMLElement, onChange: (style: LabelT
       select.value = current;
     }
   }
-  const asChoice = (value: boolean | undefined): string => value === undefined ? '' : value ? 'yes' : 'no';
+  const asChoice = (value: boolean | undefined): string => (value === undefined ? '' : value ? 'yes' : 'no');
   const sample = document.createElement('div');
   sample.className = 'typography-sample';
   sample.dataset.l10nKeep = '';
   row.before(sample);
-  let sampleText = 'Aa', inherited: LabelTypography | undefined;
+  let sampleText = 'Aa',
+    inherited: LabelTypography | undefined;
   function preview(style?: LabelTypography) {
     const look = { ...inherited, ...style };
     sample.textContent = sampleText || 'Aa';
@@ -126,10 +154,14 @@ export function mountLabelTypography(host: HTMLElement, onChange: (style: LabelT
 export function mountLabelZoom(host: HTMLElement, onChange: (zoom: LabelZoomRange) => void, defaults?: Required<LabelZoomRange>) {
   const row = document.createElement('div');
   row.className = 'map-label-style-row';
-  const min = document.createElement('input'), max = document.createElement('input');
+  const min = document.createElement('input'),
+    max = document.createElement('input');
   row.append(labelField('Minimum zoom (px/m)', min), labelField('Maximum zoom (px/m)', max));
   host.append(row);
-  for (const [field, key] of [[min, 'minScale'], [max, 'maxScale']] as const) {
+  for (const [field, key] of [
+    [min, 'minScale'],
+    [max, 'maxScale'],
+  ] as const) {
     field.type = 'number';
     field.min = '0';
     field.step = 'any';
@@ -137,7 +169,8 @@ export function mountLabelZoom(host: HTMLElement, onChange: (zoom: LabelZoomRang
     field.onchange = () => {
       let a = min.value === '' ? undefined : Math.max(0, min.valueAsNumber);
       let b = max.value === '' ? undefined : Math.max(0, max.valueAsNumber);
-      const lo = a ?? defaults?.minScale ?? 0, hi = b ?? defaults?.maxScale ?? Infinity;
+      const lo = a ?? defaults?.minScale ?? 0,
+        hi = b ?? defaults?.maxScale ?? Infinity;
       if (lo > hi) {
         if (field === min) b = lo;
         else a = hi;
@@ -155,14 +188,16 @@ export function mountLabelZoom(host: HTMLElement, onChange: (zoom: LabelZoomRang
 }
 
 export function mountCategoryTypography(host: HTMLElement, api: { getSettings(): V2Settings; onChange(): void }) {
-  const details = document.createElement('details'), title = document.createElement('summary'), category = document.createElement('select');
+  const details = document.createElement('details'),
+    title = document.createElement('summary'),
+    category = document.createElement('select');
   details.className = 'map-label-style';
   setText(title, 'Typography by category');
   details.append(title, labelField('Name category', category));
   host.append(details);
   const typography = mountLabelTypography(details, updated => {
-    const naming = api.getSettings().naming ??= {};
-    const categories = naming.labelTypography ??= {};
+    const naming = (api.getSettings().naming ??= {});
+    const categories = (naming.labelTypography ??= {});
     const key = category.value as NameLevel;
     if (updated) categories[key] = updated;
     else delete categories[key];
@@ -172,13 +207,17 @@ export function mountCategoryTypography(host: HTMLElement, api: { getSettings():
   const enabled = document.createElement('input');
   enabled.type = 'checkbox';
   details.append(labelField('Population markers', enabled));
-  const zoom = mountLabelZoom(details, range => {
-    const naming = api.getSettings().naming ??= {};
-    naming.populationMarkers = { ...naming.populationMarkers, ...range };
-    api.onChange();
-  }, POPULATION_MARKER_ZOOM);
+  const zoom = mountLabelZoom(
+    details,
+    range => {
+      const naming = (api.getSettings().naming ??= {});
+      naming.populationMarkers = { ...naming.populationMarkers, ...range };
+      api.onChange();
+    },
+    POPULATION_MARKER_ZOOM,
+  );
   enabled.onchange = () => {
-    const naming = api.getSettings().naming ??= {};
+    const naming = (api.getSettings().naming ??= {});
     naming.populationMarkers = { ...naming.populationMarkers, enabled: enabled.checked };
     api.onChange();
   };

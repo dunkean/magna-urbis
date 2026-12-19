@@ -263,7 +263,9 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const png = heightmapPng({ version: 1, resolution: grid.w, heights: grid.data as unknown as number[] }, state.world.mapSize, dimensions);
     actions.log(`16-bit heightmap: black ${lo.toFixed(3)} m, white ${hi.toFixed(3)} m. Use a JSON project to retain FP32.`);
     const pixels = new DataView(png.buffer, png.byteOffset, png.byteLength);
-    const metadata = new Blob([JSON.stringify({ format: 'magna-urbis-heightmap', version: 1, width: pixels.getUint32(16), height: pixels.getUint32(20), mapSize: state.world.mapSize, dimensions, minHeight: lo, maxHeight: hi, seed: state.world.seed }, null, 2)], { type: 'application/json' });
+    const metadata = new Blob([JSON.stringify({ format: 'magna-urbis-heightmap', version: 1, width: pixels.getUint32(16), height: pixels.getUint32(20), mapSize: state.world.mapSize, dimensions, minHeight: lo, maxHeight: hi, seed: state.world.seed }, null, 2)], {
+      type: 'application/json',
+    });
     return { blob: new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }), metadata };
   }
 
@@ -407,12 +409,7 @@ export function mountExports(state: PageState, actions: PageActions): void {
       } else if (format === 'capture') {
         actions.download(await captureWorldPng(state), `${name}.view.png`);
       } else if (format === 'project' || format === 'recipe') {
-        actions.download(
-          await projectJob<Blob>(
-            format === 'recipe' ? recipeExportRequest(state.settings, state.mods, savedWorld?.mapSize) : { action: 'serialize', settings: state.settings, world: savedWorld, mods: state.mods },
-          ),
-          `${name}.${format}.json`,
-        );
+        actions.download(await projectJob<Blob>(format === 'recipe' ? recipeExportRequest(state.settings, state.mods, savedWorld?.mapSize) : { action: 'serialize', settings: state.settings, world: savedWorld, mods: state.mods }), `${name}.${format}.json`);
       } else if (format === 'names') {
         const naming = state.settings.naming ?? {};
         actions.download(new Blob([JSON.stringify({ format: 'magna-urbis-v2-names', version: 1, places: naming.places ?? {}, labels: naming.labels ?? {} }, null, 2)], { type: 'application/json' }), `${name}.names.json`);

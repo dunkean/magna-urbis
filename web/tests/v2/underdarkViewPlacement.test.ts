@@ -17,7 +17,7 @@ it('places the lowered 5b41vk outpost with its yard above a one-metre cave flood
   vi.stubGlobal('location', new URL('http://localhost/v2.html?profile=web&threads=off'));
   vi.stubGlobal('requestIdleCallback', () => 1);
   let sequence = 6006;
-  const settings = randomInitialSettings(defaultSettings(), () => ((sequence = (Math.imul(sequence, 1664525) + 1013904223) >>> 0) / 4294967296));
+  const settings = randomInitialSettings(defaultSettings(), () => (sequence = (Math.imul(sequence, 1664525) + 1013904223) >>> 0) / 4294967296);
   settings.extent = 500;
   setTerrainClimateChoice(settings, 'underdark');
   settings.runtime = { ...settings.runtime, backend: 'rust', compute: 'cpu', source: 'procedural' };
@@ -28,10 +28,11 @@ it('places the lowered 5b41vk outpost with its yard above a one-metre cave flood
   const { n, water, rock, height, waterLevel } = raster;
   const head = new Float64Array(n * n).fill(-Infinity);
   const queue: number[] = [];
-  for (let i = 0; i < head.length; i++) if (water[i] && !rock?.[i]) {
-    head[i] = waterLevel[i] + 1;
-    queue.push(i);
-  }
+  for (let i = 0; i < head.length; i++)
+    if (water[i] && !rock?.[i]) {
+      head[i] = waterLevel[i] + 1;
+      queue.push(i);
+    }
   for (let k = 0; k < queue.length; k++) {
     const i = queue[k];
     for (const j of [i % n ? i - 1 : -1, i % n < n - 1 ? i + 1 : -1, i - n, i + n]) {
@@ -57,12 +58,20 @@ it('places the lowered 5b41vk outpost with its yard above a one-metre cave flood
   expect(shapes.length).toBeGreaterThan(0);
   for (const shape of shapes) {
     const polygon: polygonClipping.Polygon = [shape.outer, ...(shape.holes ?? [])].map(ring => ring.map(p => [p.x, p.y]));
-    const xs = shape.outer.map(p => p.x / cell), ys = shape.outer.map(p => p.y / cell);
+    const xs = shape.outer.map(p => p.x / cell),
+      ys = shape.outer.map(p => p.y / cell);
     for (let y = Math.floor(Math.min(...ys)); y <= Math.floor(Math.max(...ys)); y++)
       for (let x = Math.floor(Math.min(...xs)); x <= Math.floor(Math.max(...xs)); x++) {
         const i = y * n + x;
         if (water[i] === 0 && !rock?.[i] && !Number.isFinite(head[i])) continue;
-        const tile: polygonClipping.Polygon = [[[x*cell,y*cell],[(x+1)*cell,y*cell],[(x+1)*cell,(y+1)*cell],[x*cell,(y+1)*cell]]];
+        const tile: polygonClipping.Polygon = [
+          [
+            [x * cell, y * cell],
+            [(x + 1) * cell, y * cell],
+            [(x + 1) * cell, (y + 1) * cell],
+            [x * cell, (y + 1) * cell],
+          ],
+        ];
         expect(polygonClipping.intersection(polygon, tile)).toHaveLength(0);
       }
   }

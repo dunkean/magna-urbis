@@ -73,11 +73,7 @@ export class StudioClient {
   private pending: (WorldRetry & { id: number; base?: World; batches?: TownBatch[]; resolve: (world: World) => void; reject: (error: Error) => void; progress?: (p: V2Progress) => void; local?: { base: World; key: string }; trace?: LocalEditRunTrace }) | null = null;
   private neuralDownload?: AbortController;
   /** Lazy resource payload requests (worker message `resources`), and the payload of the last terrain. */
-  private resourceRequests = new Map<number, WorldRetry & {
-    reject: (error: Error) => void;
-    resolve?: (payload: ResourcePayload | undefined) => void;
-    preview?: (payload: TownSketch) => void;
-  }>();
+  private resourceRequests = new Map<number, WorldRetry & { reject: (error: Error) => void; resolve?: (payload: ResourcePayload | undefined) => void; preview?: (payload: TownSketch) => void }>();
   private resourceCache?: { key: string; payload: Promise<ResourcePayload | undefined> };
   private world: World | null = null;
   private appearanceSettings?: V2Settings;
@@ -423,7 +419,17 @@ export class StudioClient {
       a = current?.settlements,
       b = world.settlements,
       samePlaces = a === b || (!!a && !!b && a.length === b.length && a.every((p, i) => p.key === b[i].key && p.urban === b[i].urban && p.center.x === b[i].center.x && p.center.y === b[i].center.y)),
-      sameMap = !!current && samePlaces && current.terrain === world.terrain && current.roads === world.roads && current.urban === world.urban && current.landuse === world.landuse && current.site === world.site && current.options === world.options && current.seed === world.seed && current.mapSize === world.mapSize;
+      sameMap =
+        !!current &&
+        samePlaces &&
+        current.terrain === world.terrain &&
+        current.roads === world.roads &&
+        current.urban === world.urban &&
+        current.landuse === world.landuse &&
+        current.site === world.site &&
+        current.options === world.options &&
+        current.seed === world.seed &&
+        current.mapSize === world.mapSize;
     if (sameMap && this.map && this.mapActive && !this.mapSetting && !this.exporting && !this.mapPreparing) {
       const presented = this.presentWorld(world);
       if (this.map.updateNames(presented)) {

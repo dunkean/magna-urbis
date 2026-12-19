@@ -229,16 +229,26 @@ export function cavernField(layer: CaveLayer, clearance: number): CavernField | 
       wall[i] = 1;
       continue;
     }
-    const x = i % n, y = Math.floor(i / n);
-    const fx = floorCell % n, fy = Math.floor(floorCell / n);
-    const dx = x - fx, dy = y - fy;
+    const x = i % n,
+      y = Math.floor(i / n);
+    const fx = floorCell % n,
+      fy = Math.floor(floorCell / n);
+    const dx = x - fx,
+      dy = y - fy;
     const distance = Math.hypot(dx, dy);
     // Find the 127.5 crossing along this short ray in the same bilinear mask used by the ground.
-    let lo = 0, hi = 1;
+    let lo = 0,
+      hi = 1;
     for (let k = 0; k < 6; k++) {
-      const u = (lo + hi) / 2, px = fx + u * dx, py = fy + u * dy;
-      const ix = Math.floor(px), iy = Math.floor(py), tx = px - ix, ty = py - iy;
-      const jx = Math.min(n - 1, ix + 1), jy = Math.min(n - 1, iy + 1);
+      const u = (lo + hi) / 2,
+        px = fx + u * dx,
+        py = fy + u * dy;
+      const ix = Math.floor(px),
+        iy = Math.floor(py),
+        tx = px - ix,
+        ty = py - iy;
+      const jx = Math.min(n - 1, ix + 1),
+        jy = Math.min(n - 1, iy + 1);
       const top = cave[iy * n + ix] * (1 - tx) + cave[iy * n + jx] * tx;
       const bottom = cave[jy * n + ix] * (1 - tx) + cave[jy * n + jx] * tx;
       if (top * (1 - ty) + bottom * ty < 127.5) lo = u;

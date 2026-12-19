@@ -431,8 +431,7 @@ describe('immutable retained native stages', () => {
         const layout = (await run(request)).layouts[0];
         return { layouts: [{ ...layout, blocks: parcels.map(p => ({ shape: p.shape, quarter: 0, kind: 'block' })) }] };
       }
-      if (request.kind === 'parcels' || request.kind === 'programme' || request.kind === 'builtCapacity')
-        return { partitions: [{ key: 'main', parcels, programme, warnings: [] }] };
+      if (request.kind === 'parcels' || request.kind === 'programme' || request.kind === 'builtCapacity') return { partitions: [{ key: 'main', parcels, programme, warnings: [] }] };
       if (request.kind === 'buildingSites') {
         const ids = (request.partitions[0] as Partition).programme!.allocations.map(a => a.parcelId);
         recovered.push(ids);

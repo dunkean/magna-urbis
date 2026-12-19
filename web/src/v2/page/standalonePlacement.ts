@@ -11,18 +11,7 @@ import type { BuildingPlan } from '../buildingPreviewPlan';
 import { confirmAction } from '../actionDialog';
 import { registerMessages, translate } from '../i18n';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
-import {
-  checkStandalonePlacement,
-  previewRings,
-  putStandaloneBuilding,
-  removeStandaloneBuilding,
-  standaloneBuildingsOf,
-  standaloneOutOfSync,
-  withStandaloneBuildings,
-  type StandaloneBuilding,
-  type StandaloneCheck,
-  type StandaloneConflict,
-} from '../standaloneBuildings';
+import { checkStandalonePlacement, previewRings, putStandaloneBuilding, removeStandaloneBuilding, standaloneBuildingsOf, standaloneOutOfSync, withStandaloneBuildings, type StandaloneBuilding, type StandaloneCheck, type StandaloneConflict } from '../standaloneBuildings';
 
 registerMessages(
   Object.fromEntries(

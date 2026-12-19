@@ -178,10 +178,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   // Reroute: the retained settlements, then the retained activity sites' access points.
   const retainedPlacement = (world.debug?.v2RustRegion as RustRegionSnapshot | undefined)?.placement;
   const sites: RoadSite[] | undefined = roadsOnly
-    ? [
-        ...world.settlements!.map(s => ({ key: s.key, population: s.population, culture: s.culture, center: s.center, radius: s.radius })),
-        ...roadSitesOf({ settlements: [], warnings: [], requested: 0, usableKm2: 0, ms: 0, activities: retainedPlacement?.activities }),
-      ]
+    ? [...world.settlements!.map(s => ({ key: s.key, population: s.population, culture: s.culture, center: s.center, radius: s.radius })), ...roadSitesOf({ settlements: [], warnings: [], requested: 0, usableKm2: 0, ms: 0, activities: retainedPlacement?.activities })]
     : undefined;
   // A failed run may leave the engine without this terrain: the next run sends the raster again.
   const failed = (error: string): Error => {
@@ -256,7 +253,12 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   if (!roadsOnly && response.settlements) response.settlements.activities = chooseIsolatedSites(response.settlements.activities ?? [], populationPlan.isolatedCount, settings.options.seed);
   engine.terrainKey = terrainKey;
   const output = roadsOnly ? retainedPlacement : response.settlements;
-  if (response.roads?.nodes) response.roads.nodes = chooseIsolatedSites(response.roads.nodes.filter(node => inMap(world, node)), Math.max(0, populationPlan.isolatedCount - (output?.activities?.length ?? 0)), settings.options.seed);
+  if (response.roads?.nodes)
+    response.roads.nodes = chooseIsolatedSites(
+      response.roads.nodes.filter(node => inMap(world, node)),
+      Math.max(0, populationPlan.isolatedCount - (output?.activities?.length ?? 0)),
+      settings.options.seed,
+    );
   if (!roadsOnly) {
     if (!output?.settlements.length) throw new Error('No settlement can be placed with this recipe. Adjust the constraints or use a manual list.');
     const regions = voronoiRegions(
@@ -265,7 +267,12 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     );
     if (dimensions) {
       const { minX, minY, maxX, maxY } = mapBounds(world);
-      const frame = [{ x: minX, y: minY }, { x: maxX, y: minY }, { x: maxX, y: maxY }, { x: minX, y: maxY }];
+      const frame = [
+        { x: minX, y: minY },
+        { x: maxX, y: minY },
+        { x: maxX, y: maxY },
+        { x: minX, y: maxY },
+      ];
       for (let i = 0; i < regions.length; i++) regions[i] = clipConvex(regions[i], frame);
     }
     world.settlements = output.settlements.map((s, index): Settlement => ({

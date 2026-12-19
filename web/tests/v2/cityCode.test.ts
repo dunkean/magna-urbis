@@ -382,7 +382,17 @@ describe('short city code', () => {
   it('opens an edited town on the same engine with the same town request settings', () => {
     const settings = codeBaseline();
     settings.runtime = { ...settings.runtime!, backend: 'native' };
-    const walls: Record<string, WallOverride> = { 'outer-0': { path: [[1200.5, 3400], [1450, 3380.5], [1500, 3650], [1180, 3700]], gates: [{ at: [1325, 3390] }, { at: [1475, 3515], kind: 'postern' }] } };
+    const walls: Record<string, WallOverride> = {
+      'outer-0': {
+        path: [
+          [1200.5, 3400],
+          [1450, 3380.5],
+          [1500, 3650],
+          [1180, 3700],
+        ],
+        gates: [{ at: [1325, 3390] }, { at: [1475, 3515], kind: 'postern' }],
+      },
+    };
     settings.urban = { local: { main: { layout: { overrides: { walls } } } } };
     const decoded = decodeCityCode(encodeCityCode(settings)).settings;
     // The recipe of the code on the page's own world and engine (h-l6 page probe, case code-open).

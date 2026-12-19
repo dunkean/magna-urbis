@@ -47,7 +47,11 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
           // drawing at the peak after checking the returned date.
           const target = growth && (await import('./townTimeline')).historyAt(growth).population;
           if (!target) throw new Error('Missing settlement history.');
-          const result = await retryNativeStage(selected.settings, effective => generateRustTown(world, effective, key, undefined, 'layout'), () => {});
+          const result = await retryNativeStage(
+            selected.settings,
+            effective => generateRustTown(world, effective, key, undefined, 'layout'),
+            () => {},
+          );
           const layout = result.snapshot.layouts.find(l => l.key === key);
           if (!layout) throw new Error('Missing destination layout.');
           const payload = destinationSketch(layout, target);

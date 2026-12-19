@@ -5,7 +5,7 @@
 //   npm run neural:serve                     (native neural service, in another terminal)
 //   node scripts/export_decors.mjs [--count 100] [--from 0] [--force] [--cpu]
 //                                  [--url http://127.0.0.1:5174] [--out decors] [--only d004]
-//                                  [--neural http://127.0.0.1:8792]
+//                                  [--neural http://127.0.0.1:8792] [--neural-source neural-wasm|neural|neural-python]
 //   node scripts/export_decors.mjs --index   (rebuild decors/index.json only)
 //   node scripts/export_decors.mjs --set city   ( 15 environments × 2 sizes,
 //        one city at the map centre, neural relief from the Python/CUDA service on :8793)
@@ -16,39 +16,18 @@
 //
 // Decors land in web/decors/ (ignored by git) with a catalogue index.
 // The variation list is deterministic: the same --count gives the same decors.
+// The debug grid capture imports exportGridDecor to export in its own long-lived browser.
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
 import { capturePage, launchV2Chrome, openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'fflate';
 
-const args = process.argv.slice(2);
-const flag = name => args.includes(`--${name}`);
-const option = (name, fallback) => {
-  const i = args.indexOf(`--${name}`);
-  return i >= 0 ? args[i + 1] : fallback;
-};
 const web = fileURLToPath(new URL('..', import.meta.url));
-const out = resolve(web, option('out', 'decors'));
-const base = option('url', V2_BASE).replace(/\/$/, '');
-const set = option('set', 'urban'),
-  biome = set === 'biome',
-  city = set === 'city' || biome;
-const ROWS = option('rows', '') ? JSON.parse(readFileSync(option('rows', ''), 'utf8')) : null;
-if (ROWS && !biome) throw new Error('--rows needs --set biome');
-const rejectFile = process.env.MAGNA_DEBUG_GRID_REJECTED_SEEDS;
-const rejectedSeeds = ROWS && rejectFile ? JSON.parse(readFileSync(rejectFile, 'utf8')) : {};
-// AFFINITY (hex mask): pin this process before the browser starts, so Chrome inherits the budget.
-if (process.env.AFFINITY && process.platform === 'win32') (await import('node:child_process')).execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${process.pid}).ProcessorAffinity = ${process.env.AFFINITY}`]);
-const neural = option('neural', city ? 'http://127.0.0.1:8793' : 'http://127.0.0.1:8792').replace(/\/$/, '');
-const count = ROWS ? ROWS.length : Number(option('count', biome ? 44 : city ? 30 : 100)),
-  from = Number(option('from', 0)),
-  only = option('only', '');
-const neuralSource = city ? 'neural-python' : 'neural';
 // The debug grid plans each retained decor on a 1024 cell grid.
 const ROW_PLANNING = 1024;
-mkdirSync(out, { recursive: true });
+const DEFAULT_NEURAL = { city: 'http://127.0.0.1:8793', urban: 'http://127.0.0.1:8792' };
 
 // ---------------------------------------------------------------- variations
 function prng(seed) {
@@ -119,7 +98,7 @@ const CULTURES = [
   'stilt-town',
 ];
 
-function variation(i, attempt = 0) {
+function variation(cfg, i, attempt = 0) {
   const r = prng(2026 + i * 7919),
     pick = list => list[Math.floor(r() * list.length)];
   const relief = RELIEFS[i % RELIEFS.length],
@@ -140,7 +119,7 @@ function variation(i, attempt = 0) {
   const params = new URLSearchParams({
     engine: 'rust',
     source: 'neural',
-    neural,
+    neural: cfg.neural,
     v: '4',
     seed,
     width: String(width),
@@ -152,11 +131,11 @@ function variation(i, attempt = 0) {
     hydro_main: river,
     hydro_meanders: meanders,
     hydro_lakes: lakes,
-    compute: flag('cpu') ? 'wasm' : 'gpu-f32',
-    generation: flag('cpu') ? 'cpu' : 'gpu-erosion',
+    compute: cfg.cpu ? 'wasm' : 'gpu-f32',
+    generation: cfg.cpu ? 'cpu' : 'gpu-erosion',
     hydro_engine: 'rust',
     hydro_enabled: '1',
-    hydro_compute: flag('cpu') ? 'cpu' : 'auto',
+    hydro_compute: cfg.cpu ? 'cpu' : 'auto',
     fit: 'scale',
     slopes: '1',
   });
@@ -323,9 +302,10 @@ function mountainValleySketch(draw) {
 }
 
 /** `central`: the exact centre is too steep or wet; placement picks the best site of the central area instead. */
-function cityVariation(i, attempt = 0, central = false) {
+function cityVariation(cfg, i, attempt = 0, central = false) {
+  const { biome } = cfg;
   const ENVS = biome ? BIOMES : ENVIRONMENTS,
-    row = ROWS?.[i];
+    row = cfg.rows?.[i];
   const coastal = Boolean(row?.coastForms.length);
   const env = row ? BIOMES.find(b => b.id === `${row.biome}-${coastal ? 'coast' : 'river'}`) : ENVS[i % ENVS.length];
   const sizes = CITY_SIZES[Math.floor(i / ENVS.length) % CITY_SIZES.length];
@@ -338,7 +318,7 @@ function cityVariation(i, attempt = 0, central = false) {
     centred = !coastal && attempt < 3 && !central;
   const draw = prng([...seed].reduce((hash, char) => (Math.imul(hash, 31) + char.charCodeAt(0)) | 0, 0));
   const coast = row ? gridCoast(row.coastForms, draw, attempt) : COASTS.find(c => c.id === env.coast);
-  const source = row?.source === 'procedural' ? 'procedural' : neuralSource,
+  const source = row?.source === 'procedural' ? 'procedural' : cfg.neuralSource,
     culture = row?.culture ?? env.culture;
   const relief = row?.relief ?? env.relief;
   const params = new URLSearchParams({
@@ -346,7 +326,7 @@ function cityVariation(i, attempt = 0, central = false) {
     engine: 'rust',
     profile: biome ? 'local' : 'web',
     source,
-    neural,
+    neural: cfg.neural,
     v: '4',
     seed,
     width: String(width),
@@ -358,11 +338,11 @@ function cityVariation(i, attempt = 0, central = false) {
     hydro_main: row?.river ?? env.river,
     hydro_meanders: 'natural',
     hydro_lakes: env.lakes,
-    compute: flag('cpu') ? 'wasm' : 'gpu-f32',
-    generation: flag('cpu') ? 'cpu' : 'gpu-erosion',
+    compute: cfg.cpu ? 'wasm' : 'gpu-f32',
+    generation: cfg.cpu ? 'cpu' : 'gpu-erosion',
     hydro_engine: 'rust',
     hydro_enabled: '1',
-    hydro_compute: flag('cpu') ? 'cpu' : 'auto',
+    hydro_compute: cfg.cpu ? 'cpu' : 'auto',
     fit: 'scale',
     slopes: '1',
   });
@@ -422,7 +402,7 @@ function headerOf(bytes) {
   if (view.getUint32(0, true) !== 0x4344554d) throw new Error('not a decor');
   return JSON.parse(new TextDecoder().decode(raw.subarray(12, 12 + view.getUint32(8, true)))).meta;
 }
-function writeIndex() {
+function writeIndex(out) {
   const decors = [];
   for (const file of readdirSync(out)
     .filter(f => f.endsWith('.decor'))
@@ -437,171 +417,245 @@ function writeIndex() {
   writeFileSync(join(out, 'index.json'), JSON.stringify({ version: 1, decors }, null, 1));
   console.log(`index.json: ${decors.length} decors in ${out}`);
 }
-if (flag('index')) {
-  writeIndex();
-  process.exit(0);
-}
-
-const browser = flag('cpu') ? await launchV2Chrome({ gpu: false, acceptDownloads: true }) : await launchWebGpuChrome({ acceptDownloads: true });
-let page;
-const newPage = async () => {
+async function openExportPage(browser, base, cpu) {
   const page = await capturePage(browser);
   try {
     await openV2(page, base);
-    if (!flag('cpu')) console.log(await require4090(page));
+    if (!cpu) console.log(await require4090(page));
     return page;
   } catch (error) {
     await page.close();
     throw error;
   }
-};
-async function downloadDecor(page, query, file, variant) {
-  const extra = { id: variant.id, label: variant.label, tags: variant.tags, ...(ROWS ? { planning: ROW_PLANNING } : {}) };
+}
+
+async function downloadDecor(job, query, file, variant) {
+  const { page } = job;
+  const extra = { id: variant.id, label: variant.label, tags: variant.tags, ...(job.cfg.rows ? { planning: ROW_PLANNING } : {}) };
   const [download, entry] = await Promise.all([page.waitForEvent('download', { timeout: 300000 }), page.evaluate(([query, file, extra]) => window.__v2Test.exportDecor(query, file, extra), [query.toString(), file, extra])]);
   const bytes = readFileSync(await download.path());
   await download.delete();
-  return { bytes, entry, header: city && headerOf(bytes) };
+  return { bytes, entry, header: job.cfg.city && headerOf(bytes) };
 }
 
-let done = 0,
-  failed = 0;
-try {
-  page = await newPage();
-  for (let i = from; i < from + count; i++) {
-    const row = ROWS?.[i];
-    const make = city ? cityVariation : variation;
-    const first = make(i),
-      file = `${first.id}.decor`;
-    if (only && !only.split(',').some(o => first.id.startsWith(o))) continue;
-    if (!flag('force') && existsSync(join(out, file))) {
-      const previous = readHeader(join(out, file));
-      if (ROWS && previous.tags?.debugGrid === first.tags.debugGrid && previous.tags?.source === first.tags.source && previous.tags?.hydrology === 'rust' && (previous.tags.requestedSeed ?? previous.seed) === first.tags.requestedSeed) {
-        console.log(`${first.id}: exists (${first.tags.source} + Rust)`);
-        continue;
-      }
-      if (!ROWS && previous.tags?.source?.startsWith('neural') && previous.tags?.hydrology === 'rust') {
-        console.log(`${first.id}: exists (neural + Rust)`);
-        continue;
-      }
-      console.log(`${first.id}: replacing old generators`);
+/** Exports decor `i` of the job's list on `job.page`, retrying seeds; a crashed page is replaced through `job.reopen`. */
+async function exportOne(job, i) {
+  const { cfg, out, stats } = job;
+  const ROWS = cfg.rows,
+    city = cfg.city;
+  const row = ROWS?.[i];
+  const make = (...args) => (city ? cityVariation : variation)(cfg, ...args);
+  const first = make(i),
+    file = `${first.id}.decor`;
+  if (job.only && !job.only.split(',').some(o => first.id.startsWith(o))) return;
+  if (!job.force && existsSync(join(out, file))) {
+    const previous = readHeader(join(out, file));
+    if (ROWS && previous.tags?.debugGrid === first.tags.debugGrid && previous.tags?.source === first.tags.source && previous.tags?.hydrology === 'rust' && (previous.tags.requestedSeed ?? previous.seed) === first.tags.requestedSeed) {
+      console.log(`${first.id}: exists (${first.tags.source} + Rust)`);
+      return;
     }
-    // Another terrain seed when placement fails (steep or drowned maps) or generation stalls.
-    // A central-area site must still hold a town: Rust placement falls back to the best-ranked dry land
-    // when nothing passes its slope and buildable limits.
-    // Such a site moves on to the next seed; after the last one the best site seen is kept.
-    const MIN_BUILDABLE = 0.3,
-      MAX_SLOPE = 0.3;
-    let central = false,
-      best;
-    const save = bytes => {
-      const target = join(out, file);
-      const temporary = `${target}.${process.pid}.tmp`;
-      writeFileSync(temporary, bytes);
-      renameSync(temporary, target);
-      done++;
-    };
-    const keepBest = v => {
-      save(best.bytes);
-      console.log(`${v.id}: no seed gives a buildable site; keeping the best one (${(best.bf * 100).toFixed(0)} % buildable, slope ${best.slope.toFixed(2)}, seed ${best.seed})`);
-    };
-    // City maps use the whole map from seed 3 onwards. Grid rows can search
-    // further when the terrain hasn't accommodated the requested settlement.
-    const excluded = new Set(row ? (rejectedSeeds[row.key] ?? []) : []);
-    const preferredAttempt = city ? STANDARD_CITY_SEEDS - 1 : 3;
-    let lastAttempt = row ? 17 + excluded.size : preferredAttempt;
-    while (row && excluded.has(`${row.seed}-${lastAttempt}`)) lastAttempt++;
-    // A row whose previous terrain failed to build deserves the full search
-    // before accepting another site below the preferred thresholds.
-    const allowFallbackAt = excluded.size ? lastAttempt : preferredAttempt;
-    for (let attempt = 0; attempt <= lastAttempt; attempt++) {
-      const v = make(i, attempt, central),
-        start = Date.now();
-      if (excluded.has(v.tags.seed)) continue;
-      try {
-        const query = new URLSearchParams(v.query);
-        query.set('localServer', option('server', 'http://127.0.0.1:8791'));
-        let { bytes, entry, header } = await downloadDecor(page, query, file, v);
-        const autoSite = header && header.settlements[0];
-        // Fixed-size coastal towns and metropolises may outgrow the automatic
-        // land search. Evaluate the native candidate at the requested radius
-        // before keeping it as an explicitly located settlement.
-        const fixedFootprint = row && (row.population >= 50000 || row.coastForms.length);
-        const explicitSite = fixedFootprint && attempt >= STANDARD_CITY_SEEDS && autoSite?.culture === row.culture && autoSite.population < row.population;
-        if (explicitSite) {
-          const settlements = JSON.parse(query.get('settlements'));
-          settlements.config.list[0].position = { x: autoSite.center.x, y: autoSite.center.y };
-          query.set('settlements', JSON.stringify(settlements));
-          ({ bytes, entry, header } = await downloadDecor(page, query, file, v));
-        }
-        if ((ROWS ? entry.tags.source !== v.tags.source : !entry.tags.source?.startsWith('neural')) || entry.tags.hydrology !== 'rust') throw new Error(`Unexpected terrain or hydrology generator: ${entry.tags.source}/${entry.tags.hydrology}`);
-        const wanted = row?.settlementCount ?? (city ? 1 : 2);
-        if (row && (entry.width !== row.mapSizeM || entry.settlements > wanted)) throw new Error('Decor does not match the planned map size and settlement count');
-        if (row?.coastForms.length && (header.stats.minHeight >= 0 || entry.riverKm <= 0)) throw new Error('No sea or river in the generated coastal map');
-        if (entry.settlements < wanted && attempt < (best ? allowFallbackAt : lastAttempt)) {
-          console.log(`${v.id}: ${entry.settlements} place(s) with seed ${v.tags.seed}, retrying`);
-          central = false;
-          continue;
-        }
-        if (entry.settlements < wanted && best) {
-          keepBest(v);
-          break;
-        }
-        if (entry.settlements < wanted) throw new Error(`Fewer than ${wanted} settlement(s) after all retries`);
-        // A city map must start on buildable land: same terrain, best site of the central area.
-        const site = header && header.settlements[0];
-        if (row && (site?.population !== row.population || site.culture !== row.culture)) {
-          throw new Error(`The terrain placed ${site?.population ?? 0}/${row.population} inhabitants for ${row.culture} (seed ${v.tags.seed})`);
-        }
-        if (site) {
-          const bf = site.scores.buildableFraction,
-            slope = site.scores.slope ?? 0;
-          // Keep the town's frame inside the map even when Rust relaxes the placement edge margin.
-          const c = site.center,
-            edge = Math.min(c.x, c.y, header.width - c.x, header.width - c.y),
-            inside = !ROWS || edge >= 1.25 * site.radius + 60;
-          const good = inside && (row?.coastForms.length || central || attempt >= 3 ? bf >= MIN_BUILDABLE && slope <= MAX_SLOPE : bf >= 0.6);
-          if (explicitSite && !good) throw new Error(`The full settlement site is too steep, wet or near the map edge (seed ${v.tags.seed})`);
-          if (!good) {
-            if (!inside) console.log(`${v.id}: site ${Math.round(edge)} m from the map edge (radius ${Math.round(site.radius)} m)`);
-            const usable = !row || (bf >= 0.05 && slope < 1);
-            const rank = bf - slope - (inside ? 0 : 1) - (bf < 0.05 ? 20 : 0);
-            if (usable && (!best || rank > best.rank)) best = { bytes, bf, slope, rank, seed: v.tags.seed };
-            if (!row?.coastForms.length && !central && attempt < 3) {
-              console.log(`${v.id}: centre ${(bf * 100).toFixed(0)} % buildable, placing in the central area`);
-              central = true;
-              attempt--;
-              continue;
-            }
-            if (attempt < (best ? allowFallbackAt : lastAttempt)) {
-              console.log(`${v.id}: central site ${(bf * 100).toFixed(0)} % buildable, slope ${slope.toFixed(2)} with seed ${v.tags.seed}, retrying`);
-              central = false;
-              continue;
-            }
-            if (!best) throw new Error(`No usable site for ${row.population} inhabitants after ${attempt + 1} seeds`);
-            keepBest(v);
-            break;
-          }
-        }
-        save(bytes);
-        console.log(`${v.id}: ${entry.settlements} places · ${entry.roadKm.toFixed(1)} km roads · ${entry.riverKm.toFixed(1)} km rivers · ${(bytes.length / 1e6).toFixed(2)} MB · ${((Date.now() - start) / 1000).toFixed(0)} s · seed ${v.tags.seed}`);
-        break;
-      } catch (error) {
-        console.warn(`${v.id}: FAILED ${String(error.message ?? error).split('\n')[0]}`);
-        if (/crash|closed|timeout/i.test(String(error.message ?? error))) {
-          await page.close().catch(() => {});
-          page = await newPage();
-        }
-        if (attempt >= allowFallbackAt && best) {
-          keepBest(v);
-          break;
-        }
-        if (attempt === lastAttempt) failed++;
+    if (!ROWS && previous.tags?.source?.startsWith('neural') && previous.tags?.hydrology === 'rust') {
+      console.log(`${first.id}: exists (neural + Rust)`);
+      return;
+    }
+    console.log(`${first.id}: replacing old generators`);
+  }
+  // Another terrain seed when placement fails (steep or drowned maps) or generation stalls.
+  // A central-area site must still hold a town: Rust placement falls back to the best-ranked dry land
+  // when nothing passes its slope and buildable limits.
+  // Such a site moves on to the next seed; after the last one the best site seen is kept.
+  const MIN_BUILDABLE = 0.3,
+    MAX_SLOPE = 0.3;
+  let central = false,
+    best;
+  const save = bytes => {
+    const target = join(out, file);
+    const temporary = `${target}.${process.pid}.tmp`;
+    writeFileSync(temporary, bytes);
+    renameSync(temporary, target);
+    stats.done++;
+  };
+  const keepBest = v => {
+    save(best.bytes);
+    console.log(`${v.id}: no seed gives a buildable site; keeping the best one (${(best.bf * 100).toFixed(0)} % buildable, slope ${best.slope.toFixed(2)}, seed ${best.seed})`);
+  };
+  // City maps use the whole map from seed 3 onwards. Grid rows can search
+  // further when the terrain hasn't accommodated the requested settlement.
+  const excluded = new Set(row ? (job.rejectedSeeds[row.key] ?? []) : []);
+  const preferredAttempt = city ? STANDARD_CITY_SEEDS - 1 : 3;
+  let lastAttempt = row ? 17 + excluded.size : preferredAttempt;
+  while (row && excluded.has(`${row.seed}-${lastAttempt}`)) lastAttempt++;
+  // A row whose previous terrain failed to build deserves the full search
+  // before accepting another site below the preferred thresholds.
+  const allowFallbackAt = excluded.size ? lastAttempt : preferredAttempt;
+  for (let attempt = 0; attempt <= lastAttempt; attempt++) {
+    job.signal?.throwIfAborted();
+    const v = make(i, attempt, central),
+      start = Date.now();
+    if (excluded.has(v.tags.seed)) continue;
+    try {
+      const query = new URLSearchParams(v.query);
+      query.set('localServer', job.server);
+      let { bytes, entry, header } = await downloadDecor(job, query, file, v);
+      const autoSite = header && header.settlements[0];
+      // Fixed-size coastal towns and metropolises may outgrow the automatic
+      // land search. Evaluate the native candidate at the requested radius
+      // before keeping it as an explicitly located settlement.
+      const fixedFootprint = row && (row.population >= 50000 || row.coastForms.length);
+      const explicitSite = fixedFootprint && attempt >= STANDARD_CITY_SEEDS && autoSite?.culture === row.culture && autoSite.population < row.population;
+      if (explicitSite) {
+        const settlements = JSON.parse(query.get('settlements'));
+        settlements.config.list[0].position = { x: autoSite.center.x, y: autoSite.center.y };
+        query.set('settlements', JSON.stringify(settlements));
+        ({ bytes, entry, header } = await downloadDecor(job, query, file, v));
       }
+      if ((ROWS ? entry.tags.source !== v.tags.source : !entry.tags.source?.startsWith('neural')) || entry.tags.hydrology !== 'rust') throw new Error(`Unexpected terrain or hydrology generator: ${entry.tags.source}/${entry.tags.hydrology}`);
+      const wanted = row?.settlementCount ?? (city ? 1 : 2);
+      if (row && (entry.width !== row.mapSizeM || entry.settlements > wanted)) throw new Error('Decor does not match the planned map size and settlement count');
+      if (row?.coastForms.length && (header.stats.minHeight >= 0 || entry.riverKm <= 0)) throw new Error('No sea or river in the generated coastal map');
+      if (entry.settlements < wanted && attempt < (best ? allowFallbackAt : lastAttempt)) {
+        console.log(`${v.id}: ${entry.settlements} place(s) with seed ${v.tags.seed}, retrying`);
+        central = false;
+        continue;
+      }
+      if (entry.settlements < wanted && best) {
+        keepBest(v);
+        break;
+      }
+      if (entry.settlements < wanted) throw new Error(`Fewer than ${wanted} settlement(s) after all retries`);
+      // A city map must start on buildable land: same terrain, best site of the central area.
+      const site = header && header.settlements[0];
+      if (row && (site?.population !== row.population || site.culture !== row.culture)) {
+        throw new Error(`The terrain placed ${site?.population ?? 0}/${row.population} inhabitants for ${row.culture} (seed ${v.tags.seed})`);
+      }
+      if (site) {
+        const bf = site.scores.buildableFraction,
+          slope = site.scores.slope ?? 0;
+        // Keep the town's frame inside the map even when Rust relaxes the placement edge margin.
+        const c = site.center,
+          edge = Math.min(c.x, c.y, header.width - c.x, header.width - c.y),
+          inside = !ROWS || edge >= 1.25 * site.radius + 60;
+        const good = inside && (row?.coastForms.length || central || attempt >= 3 ? bf >= MIN_BUILDABLE && slope <= MAX_SLOPE : bf >= 0.6);
+        if (explicitSite && !good) throw new Error(`The full settlement site is too steep, wet or near the map edge (seed ${v.tags.seed})`);
+        if (!good) {
+          if (!inside) console.log(`${v.id}: site ${Math.round(edge)} m from the map edge (radius ${Math.round(site.radius)} m)`);
+          const usable = !row || (bf >= 0.05 && slope < 1);
+          const rank = bf - slope - (inside ? 0 : 1) - (bf < 0.05 ? 20 : 0);
+          if (usable && (!best || rank > best.rank)) best = { bytes, bf, slope, rank, seed: v.tags.seed };
+          if (!row?.coastForms.length && !central && attempt < 3) {
+            console.log(`${v.id}: centre ${(bf * 100).toFixed(0)} % buildable, placing in the central area`);
+            central = true;
+            attempt--;
+            continue;
+          }
+          if (attempt < (best ? allowFallbackAt : lastAttempt)) {
+            console.log(`${v.id}: central site ${(bf * 100).toFixed(0)} % buildable, slope ${slope.toFixed(2)} with seed ${v.tags.seed}, retrying`);
+            central = false;
+            continue;
+          }
+          if (!best) throw new Error(`No usable site for ${row.population} inhabitants after ${attempt + 1} seeds`);
+          keepBest(v);
+          break;
+        }
+      }
+      save(bytes);
+      console.log(`${v.id}: ${entry.settlements} places · ${entry.roadKm.toFixed(1)} km roads · ${entry.riverKm.toFixed(1)} km rivers · ${(bytes.length / 1e6).toFixed(2)} MB · ${((Date.now() - start) / 1000).toFixed(0)} s · seed ${v.tags.seed}`);
+      break;
+    } catch (error) {
+      job.signal?.throwIfAborted();
+      console.warn(`${v.id}: FAILED ${String(error.message ?? error).split('\n')[0]}`);
+      if (/crash|closed|timeout/i.test(String(error.message ?? error))) await job.reopen();
+      if (attempt >= allowFallbackAt && best) {
+        keepBest(v);
+        break;
+      }
+      if (attempt === lastAttempt) stats.failed++;
     }
   }
-} finally {
-  await browser.close();
 }
-if (!ROWS || flag('index-after')) writeIndex();
-console.log(`${done} exported, ${failed} failed`);
-if (failed) process.exitCode = 1;
+
+function exportJob(browser, cfg, { base, out, server, force, only = '', rejectedSeeds = {}, signal }) {
+  const job = {
+    cfg,
+    out,
+    server,
+    force,
+    only,
+    rejectedSeeds,
+    signal,
+    stats: { done: 0, failed: 0 },
+    page: undefined,
+    async open() {
+      job.page = await openExportPage(browser, base, cfg.cpu);
+    },
+    async reopen() {
+      await job.page?.close().catch(() => {});
+      job.page = undefined;
+      signal?.throwIfAborted();
+      await job.open();
+    },
+  };
+  return job;
+}
+
+/**
+ * Exports one debug grid context (a plan row from regen.mjs) in the caller's browser, which must have been launched
+ * with `webgpu: true` for the neural-wasm source. Opens one page and closes it before returning.
+ */
+export async function exportGridDecor(browser, row, { url = V2_BASE, server, neural = DEFAULT_NEURAL.city, neuralSource, out = join(web, 'decors'), rejectedSeeds = {}, signal }) {
+  const cfg = { biome: true, city: true, rows: [row], neural: neural.replace(/\/$/, ''), neuralSource, cpu: false };
+  mkdirSync(out, { recursive: true });
+  const job = exportJob(browser, cfg, { base: url.replace(/\/$/, ''), out, server, force: true, rejectedSeeds, signal });
+  try {
+    await job.open();
+    await exportOne(job, 0);
+  } finally {
+    await job.page?.close().catch(() => {});
+  }
+  return job.stats;
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  const flag = name => args.includes(`--${name}`);
+  const option = (name, fallback) => {
+    const i = args.indexOf(`--${name}`);
+    return i >= 0 ? args[i + 1] : fallback;
+  };
+  const out = resolve(web, option('out', 'decors'));
+  mkdirSync(out, { recursive: true });
+  if (flag('index')) return writeIndex(out);
+  const set = option('set', 'urban'),
+    biome = set === 'biome',
+    city = set === 'city' || biome;
+  const rows = option('rows', '') ? JSON.parse(readFileSync(option('rows', ''), 'utf8')) : null;
+  if (rows && !biome) throw new Error('--rows needs --set biome');
+  const rejectFile = process.env.MAGNA_DEBUG_GRID_REJECTED_SEEDS;
+  const rejectedSeeds = rows && rejectFile ? JSON.parse(readFileSync(rejectFile, 'utf8')) : {};
+  // AFFINITY (hex mask): pin this process before the browser starts, so Chrome inherits the budget.
+  if (process.env.AFFINITY && process.platform === 'win32') (await import('node:child_process')).execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${process.pid}).ProcessorAffinity = ${process.env.AFFINITY}`]);
+  const cfg = {
+    biome,
+    city,
+    rows,
+    neural: option('neural', city ? DEFAULT_NEURAL.city : DEFAULT_NEURAL.urban).replace(/\/$/, ''),
+    // --neural-source neural-wasm generates the neural relief in this browser's WebGPU (models from the V2 server's /neural/).
+    neuralSource: option('neural-source', city ? 'neural-python' : 'neural'),
+    cpu: flag('cpu'),
+  };
+  const count = rows ? rows.length : Number(option('count', biome ? 44 : city ? 30 : 100)),
+    from = Number(option('from', 0));
+  const browser = cfg.cpu ? await launchV2Chrome({ gpu: false, acceptDownloads: true }) : await launchWebGpuChrome({ acceptDownloads: true });
+  const job = exportJob(browser, cfg, { base: option('url', V2_BASE).replace(/\/$/, ''), out, server: option('server', 'http://127.0.0.1:8791'), force: flag('force'), only: option('only', ''), rejectedSeeds });
+  try {
+    await job.open();
+    for (let i = from; i < from + count; i++) await exportOne(job, i);
+  } finally {
+    await browser.close();
+  }
+  if (!rows || flag('index-after')) writeIndex(out);
+  console.log(`${job.stats.done} exported, ${job.stats.failed} failed`);
+  if (job.stats.failed) process.exitCode = 1;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main();

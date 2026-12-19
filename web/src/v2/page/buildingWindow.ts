@@ -143,9 +143,7 @@ export function refreshedBuildingPick(world: NonNullable<PageState['world']>, hi
   let index = -1;
   for (let i = 0; i < buildings.length; i++) {
     const candidate = buildings[i];
-    const same = before.nativeRequestId
-      ? candidate.nativeRequestId === before.nativeRequestId
-      : !candidate.nativeId && !candidate.nativeRequestId && buildingSignature(candidate) === signature;
+    const same = before.nativeRequestId ? candidate.nativeRequestId === before.nativeRequestId : !candidate.nativeId && !candidate.nativeRequestId && buildingSignature(candidate) === signature;
     if (!same) continue;
     if (index >= 0) return;
     index = i;
@@ -174,7 +172,7 @@ function modelName(info: ReturnType<typeof describeUrbanBuilding>): string {
 }
 const NATIVE_INSPECTED_SKIP = new Set(['Culture', 'Building type', 'Floors', 'Height', 'Footprint']);
 const INSPECTED_SKIP = new Set([...NATIVE_INSPECTED_SKIP, 'Architecture pack', 'Function']);
-const roleLabel = (role: string): string => role === CASTLE ? translate('European castle') : translate(urbanRoleChoices().find(choice => choice.value === role)?.label ?? role);
+const roleLabel = (role: string): string => (role === CASTLE ? translate('European castle') : translate(urbanRoleChoices().find(choice => choice.value === role)?.label ?? role));
 const rectangle = (width: number, depth: number): Polygon => {
   const x0 = LOT_CENTRE - width / 2,
     x1 = LOT_CENTRE + width / 2,
@@ -194,7 +192,9 @@ const rectangle = (width: number, depth: number): Polygon => {
 /** The same single-lot request for an explicit reroll or an edit of the current house. */
 export function generatedBuildingRequest(lot: Polygon, kind: string, culture: string, config: HouseConfig, reroll = false): PlacementRequest {
   if (reroll) {
-    const seed = Math.floor(Math.random() * 36 ** 8).toString(36).padStart(8, '0');
+    const seed = Math.floor(Math.random() * 36 ** 8)
+      .toString(36)
+      .padStart(8, '0');
     config = { ...config, seed: seed === config.seed ? `${seed}-1` : seed };
   }
   const land = [lot],
@@ -445,10 +445,12 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     const key = source?.profile === 'local' ? source.server : 'wasm';
     const cached = styles.get(key);
     if (cached) return cached;
-    const requested = import('../../../../rust/bridge/architecture').then(m => m.architecturalStyleIndex(source)).catch(() => {
-      styles.delete(key);
-      return undefined;
-    });
+    const requested = import('../../../../rust/bridge/architecture')
+      .then(m => m.architecturalStyleIndex(source))
+      .catch(() => {
+        styles.delete(key);
+        return undefined;
+      });
     styles.set(key, requested);
     return requested;
   }
@@ -462,7 +464,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     detailRequest: { shown: Shown; controller: AbortController } | undefined,
     reconciling = false,
     alive = true;
-  const active = (): Shown | undefined => mode === 'generate' ? generated : inspected;
+  const active = (): Shown | undefined => (mode === 'generate' ? generated : inspected);
   function cancelDetail(): void {
     detailRequest?.controller.abort();
     detailRequest = undefined;
@@ -592,7 +594,10 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     }
   }
 
-  let drawnPlan: BuildingPlan | undefined, planWidth = 0, planHeight = 0, planAngle = 0;
+  let drawnPlan: BuildingPlan | undefined,
+    planWidth = 0,
+    planHeight = 0,
+    planAngle = 0;
   function drawPlan(): void {
     if (planCanvas.hidden || !alive) return;
     const plan = active()?.plan,
@@ -751,18 +756,20 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
       if (Math.min(lotWidth, lotDepth) < CASTLE_MIN) {
         generated = { note: translate('Castle lots must measure at least 36 m on each side.') };
       } else {
-        seed.value = reroll ? Math.floor(Math.random() * 36 ** 8).toString(36).padStart(8, '0') : buildingSeed;
+        seed.value = reroll
+          ? Math.floor(Math.random() * 36 ** 8)
+              .toString(36)
+              .padStart(8, '0')
+          : buildingSeed;
         const size: [number, number] = [lotWidth, lotDepth];
-        const castle: StandaloneBuilding = {
-          id: 'standalone-preview', center: { x: LOT_CENTRE, y: LOT_CENTRE }, angle: 0,
-          lot: size, role: CASTLE, culture: 'medieval', ruin: false, seed: seed.value,
-          ...castlePlan(size, seed.value),
-        };
+        const castle: StandaloneBuilding = { id: 'standalone-preview', center: { x: LOT_CENTRE, y: LOT_CENTRE }, angle: 0, lot: size, role: CASTLE, culture: 'medieval', ruin: false, seed: seed.value, ...castlePlan(size, seed.value) };
         const farm = standaloneFarmstead(castle);
         const buildings = farmPlacedBuildings([farm], () => 0);
         generated = {
           castle,
-          get title() { return translate('European castle'); },
+          get title() {
+            return translate('European castle');
+          },
           scene: { schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] },
           plan: { footprint: buildings.flatMap(b => b.footprint), parcel: lot, entrance: farm.entry, function: 'collective' },
         };

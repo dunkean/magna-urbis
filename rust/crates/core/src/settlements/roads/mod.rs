@@ -859,7 +859,13 @@ pub(super) fn route(
         let cells: Vec<usize> = link.vertices.iter().map(|&v| f.index(graph.pos[v])).collect();
         let off = cells.iter().filter(|c| !normal.contains(c)).count();
         let earth = if !earthen.is_empty() && 2 * off > cells.len() {
-            cells.iter().filter_map(|c| earthen.get(c)).copied().min()
+            // The ends are junctions shared with other ways: a trail meeting a track stays a trail.
+            // Without inner earthen cells, the minor end decides (a real track has every cell a track).
+            let ends = || cells.iter().filter_map(|c| earthen.get(c)).copied().max();
+            match cells.len() > 2 {
+                true => cells[1..cells.len() - 1].iter().filter_map(|c| earthen.get(c)).copied().min().or_else(ends),
+                false => ends(),
+            }
         } else {
             None
         };

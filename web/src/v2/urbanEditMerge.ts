@@ -120,10 +120,11 @@ export function retainedQuarterPlan(previous: RustTownSnapshot, before: TownEdit
       for (const r of partition.programme?.reservations ?? []) if (!selected.has(layout.blocks[r.block]?.quarter)) keep.add(r.street);
     }
   }
-  for (const edit of previous.streetEdits ?? []) for (const { street } of edit.parts) {
-    const at = layout.streets.findIndex(s => s === street || near(s, street));
-    if (at >= 0) keep.add(at);
-  }
+  for (const edit of previous.streetEdits ?? [])
+    for (const { street } of edit.parts) {
+      const at = layout.streets.findIndex(s => s === street || near(s, street));
+      if (at >= 0) keep.add(at);
+    }
   // The old quarter baseline serves a whole-town replay. This request supplies its actual displayed neighbourhood.
   const source = layout.structure?.quarterBaseline ? { ...layout, structure: { ...layout.structure, quarterBaseline: undefined } } : layout;
   return { layout: source, quarters, keepStreets: [...keep] };
@@ -185,12 +186,13 @@ const blockGeometry = (block: Layout['blocks'][number] | undefined) => block && 
  * the ordered exterior blocks and the streets still used outside the selected quarter.
  * Verify both contracts before retaining a single lot or building. */
 export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnapshot, quarterIds: readonly number[]) {
-  const old = previous.layouts[0], now = fresh.layouts[0];
+  const old = previous.layouts[0],
+    now = fresh.layouts[0];
   const selected = new Set(quarterIds);
-  if (!old || !now || old.key !== now.key || old.quarters.length !== now.quarters.length)
-    throw new Error('The quarter edit could not retain its surrounding town.');
-  const outside = (layout: Layout) => layout.blocks.flatMap((block, i) => selected.has(block.quarter) ? [] : [i]);
-  const before = outside(old), after = outside(now);
+  if (!old || !now || old.key !== now.key || old.quarters.length !== now.quarters.length) throw new Error('The quarter edit could not retain its surrounding town.');
+  const outside = (layout: Layout) => layout.blocks.flatMap((block, i) => (selected.has(block.quarter) ? [] : [i]));
+  const before = outside(old),
+    after = outside(now);
   const blocks = new Map<number, number>();
   const keptBlocks = now.blocks.slice();
   if (before.length !== after.length) throw new Error('The quarter edit changed the number of neighbouring blocks.');
@@ -204,12 +206,20 @@ export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnap
   // original paths/widths; duplicate paths consume distinct slots in their original order.
   const streetKey = (s: Layout['streets'][number]) => JSON.stringify([s.rank, s.role, s.path.map(p => [Math.round(p.x * 1000), Math.round(p.y * 1000)]), s.widths.map(w => Math.round(w * 1000))]);
   const byPath = new Map<string, number[]>();
-  now.streets.forEach((s, i) => { const key = streetKey(s); const ids = byPath.get(key); if (ids) ids.push(i); else byPath.set(key, [i]); });
+  now.streets.forEach((s, i) => {
+    const key = streetKey(s);
+    const ids = byPath.get(key);
+    if (ids) ids.push(i);
+    else byPath.set(key, [i]);
+  });
   const streets = new Map<number, number>();
   const keptStreets = now.streets.slice();
   old.streets.forEach((s, i) => {
     const id = byPath.get(streetKey(s))?.shift();
-    if (id !== undefined && near(s, now.streets[id])) { streets.set(i, id); keptStreets[id] = s; }
+    if (id !== undefined && near(s, now.streets[id])) {
+      streets.set(i, id);
+      keptStreets[id] = s;
+    }
   });
   const street = (id: number): number => {
     const mapped = streets.get(id);
@@ -243,19 +253,21 @@ export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnap
       const pr = p.programme;
       const programme = pr && {
         ...pr,
-        environment: pr.environment.flatMap(e => blocks.has(e.block) ? [{ ...e, block: blocks.get(e.block)! }] : []),
-        reservations: pr.reservations.flatMap(r => blocks.has(r.block) ? [{ ...r, block: blocks.get(r.block)!, street: street(r.street) }] : []),
+        environment: pr.environment.flatMap(e => (blocks.has(e.block) ? [{ ...e, block: blocks.get(e.block)! }] : [])),
+        reservations: pr.reservations.flatMap(r => (blocks.has(r.block) ? [{ ...r, block: blocks.get(r.block)!, street: street(r.street) }] : [])),
       };
       return { ...p, parcels, programme };
     });
     cache.set(list, result);
     return result;
   };
-  const blockEdits = Object.fromEntries(Object.entries(previous.editState?.blocks ?? {}).flatMap(([id, edit]) => {
-    const [source, part] = id.split('/');
-    const index = blocks.get(Number(source));
-    return index === undefined ? [] : [[part === undefined ? String(index) : index + '/' + part, edit]];
-  }));
+  const blockEdits = Object.fromEntries(
+    Object.entries(previous.editState?.blocks ?? {}).flatMap(([id, edit]) => {
+      const [source, part] = id.split('/');
+      const index = blocks.get(Number(source));
+      return index === undefined ? [] : [[part === undefined ? String(index) : index + '/' + part, edit]];
+    }),
+  );
   const baseline = { ...previous, editState: previous.editState && { ...previous.editState, blocks: blockEdits }, layouts, partitions: align(previous.partitions), cadastralPartitions: align(previous.cadastralPartitions), programmePartitions: align(previous.programmePartitions) };
   // Use fresh-block coordinates for both halves of editTarget, but compare the actual
   // previous district assignments for a role/wealth transfer.
@@ -308,7 +320,7 @@ function mergeProgramme(old: UrbanProgramme | undefined, now: UrbanProgramme | u
   const adjacency = [...old.adjacency.filter(a => !lots.has(a.a) && !lots.has(a.b)), ...now.adjacency.filter(a => (lots.has(a.a) || lots.has(a.b)) && parcelIds.has(a.a) && parcelIds.has(a.b))];
   // The engine reads the environment by block index.
   const oldEnvironment = new Map(old.environment.map(entry => [entry.block, entry]));
-  const environment = now.environment.map(entry => own(entry.block) ? entry : oldEnvironment.get(entry.block) ?? entry);
+  const environment = now.environment.map(entry => (own(entry.block) ? entry : (oldEnvironment.get(entry.block) ?? entry)));
   const reservations = [...old.reservations.filter(r => !own(r.block)), ...now.reservations.filter(r => own(r.block))];
   // Demand totals follow the merged allocations; no other allocation changes.
   const capacity = (list: UrbanProgramme['allocations'], id: string): number => list.reduce((n, a) => (a.demandId === id ? n + a.capacity : n), 0);

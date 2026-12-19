@@ -50,11 +50,7 @@ export const streetFurnitureKind = (kind: string): boolean => KINDS.has(kind);
 export const streetFurnitureShown = (kind: string, lod: 'far' | 'mid' | 'near' | 'close'): boolean => lod === 'close' || (lod === 'near' && !CLOSE.has(kind));
 
 /** Masonry of a well, a basin or a trough: [plan on parchment, plan elsewhere, 3D top, 3D side]. */
-const MASONRY: Record<string, readonly [string, string, string, string]> = {
-  stone: ['#c7bb98', '#989080', '8f8878', '6a6458'],
-  timber: ['#a98a58', '#8a7048', '6b5640', '4f3e2c'],
-  adobe: ['#c9ab80', '#a88a64', 'a88a64', '86694a'],
-};
+const MASONRY: Record<string, readonly [string, string, string, string]> = { stone: ['#c7bb98', '#989080', '8f8878', '6a6458'], timber: ['#a98a58', '#8a7048', '6b5640', '4f3e2c'], adobe: ['#c9ab80', '#a88a64', 'a88a64', '86694a'] };
 const masonry = (material: string): readonly [string, string, string, string] => MASONRY[material] ?? MASONRY.stone;
 const WATER = { parchment: '#9fb7ba', plan: '#5f8792', tint: '4f6f78' };
 

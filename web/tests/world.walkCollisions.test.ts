@@ -93,7 +93,17 @@ describe('single camera walk collisions', () => {
   });
 
   it('stops a walker at a yard fence but not in its gate, and a flyer at a wall he does not clear', () => {
-    const run = (y0: number, y1: number) => ({ kind: 'boards', points: [{ x: 100, y: y0, g: 0 }, { x: 100, y: y1, g: 0 }], height: 1, half: 0.05, side: '', cap: '' });
+    const run = (y0: number, y1: number) => ({
+      kind: 'boards',
+      points: [
+        { x: 100, y: y0, g: 0 },
+        { x: 100, y: y1, g: 0 },
+      ],
+      height: 1,
+      half: 0.05,
+      side: '',
+      cap: '',
+    });
     const yard = { ...house, id: 'yard:1', recipe_id: 'city3d-yard', ground_z_m: 0, yard: {}, boundary: { lines: [run(90, 100), run(102, 112)] } } as unknown as Building3dVisual;
     const fences = new Terrain3dCollisions({ buildings: [yard] });
     const walker = { cx: 95, cy: 95, scale: 4, pitch: Math.PI / 2, yaw: Math.PI / 2, eye: WALK_EYE_HEIGHT };

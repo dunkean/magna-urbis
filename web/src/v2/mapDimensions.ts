@@ -13,7 +13,8 @@ export function mapDimensions(size: number, options: MapWorld['options']): Dimen
 }
 
 export function setMapDimensions(settings: V2Settings, x: number, y: number): void {
-  const width = Math.round(x), height = Math.round(y);
+  const width = Math.round(x),
+    height = Math.round(y);
   settings.extent = Math.max(width, height);
   if (width === height) delete settings.options.mapDimensions;
   else settings.options.mapDimensions = { width, height };
@@ -21,7 +22,8 @@ export function setMapDimensions(settings: V2Settings, x: number, y: number): vo
 
 export function mapBounds({ mapSize, options }: MapWorld): Rect4 {
   const { width, height } = mapDimensions(mapSize, options);
-  const minX = (mapSize - width) / 2, minY = (mapSize - height) / 2;
+  const minX = (mapSize - width) / 2,
+    minY = (mapSize - height) / 2;
   return { minX, minY, maxX: minX + width, maxY: minY + height };
 }
 

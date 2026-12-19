@@ -329,15 +329,19 @@ const signatureTag = (b: StandaloneBuilding): string => {
 export function standaloneFarmstead(b: StandaloneBuilding): Farmstead {
   const rings = placedRings(b),
     roof: RoofKind = b.ruin ? 'none' : (b.roof ?? 'gable');
-  const parts: FarmBuilding[] = rings.map((poly, i) => b.role === CASTLE ? castlePart(poly, i, b.ruin, b.seed) : ({
-    poly,
-    use: b.role,
-    arch: b.ruin ? `${b.role}.ruin` : b.role,
-    roof,
-    // A ruin keeps broken walls about one storey high.
-    ...(b.ruin ? { storeys: 1 } : b.storeys !== undefined ? { storeys: b.storeys } : {}),
-    ...(b.ruin ? { material: RUIN_TAG } : {}),
-  }));
+  const parts: FarmBuilding[] = rings.map((poly, i) =>
+    b.role === CASTLE
+      ? castlePart(poly, i, b.ruin, b.seed)
+      : {
+          poly,
+          use: b.role,
+          arch: b.ruin ? `${b.role}.ruin` : b.role,
+          roof,
+          // A ruin keeps broken walls about one storey high.
+          ...(b.ruin ? { storeys: 1 } : b.storeys !== undefined ? { storeys: b.storeys } : {}),
+          ...(b.ruin ? { material: RUIN_TAG } : {}),
+        },
+  );
   const entrance = placedEntrance(b);
   return {
     pos: { ...b.center },

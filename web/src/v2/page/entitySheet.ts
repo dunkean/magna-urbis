@@ -57,7 +57,21 @@ export interface EntityEditors {
   walls(entity: Entity): boolean;
 }
 /** The editor of each kind; a kind without one shows no Edit. */
-const EDITORS: Partial<Record<EntityKind, keyof EntityEditors>> = { building: 'building', parcel: 'subdivision', block: 'subdivision', quarter: 'subdivision', settlement: 'settlement', road: 'road', street: 'street', river: 'river', wall: 'walls', gate: 'walls', tower: 'walls', moat: 'walls', fort: 'walls' };
+const EDITORS: Partial<Record<EntityKind, keyof EntityEditors>> = {
+  building: 'building',
+  parcel: 'subdivision',
+  block: 'subdivision',
+  quarter: 'subdivision',
+  settlement: 'settlement',
+  road: 'road',
+  street: 'street',
+  river: 'river',
+  wall: 'walls',
+  gate: 'walls',
+  tower: 'walls',
+  moat: 'walls',
+  fort: 'walls',
+};
 export const entityEditor = (kind: EntityKind): keyof EntityEditors | undefined => EDITORS[kind];
 
 /** The road tool's target for town street `entity`: the editable graph piece of that exact street at the click (the graph
@@ -341,7 +355,9 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     const [shown] = chain;
     if (!shown || !state.world) return;
     const found = entitiesAt(state.world, shown.point, tolerance),
-      at = found.findIndex(e => e.kind === shown.kind && e.town === shown.town && (!shown.fortification || (e.fortification?.key === shown.fortification.key && e.fortification?.gateId === shown.fortification.gateId && e.fortification?.towerIndex === shown.fortification.towerIndex)));
+      at = found.findIndex(
+        e => e.kind === shown.kind && e.town === shown.town && (!shown.fortification || (e.fortification?.key === shown.fortification.key && e.fortification?.gateId === shown.fortification.gateId && e.fortification?.towerIndex === shown.fortification.towerIndex)),
+      );
     if (at < 0) {
       close();
       return;

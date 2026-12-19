@@ -46,7 +46,8 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     e => void actions.reportGenerationFailure(e.message),
     () => {
       state.selectionOutline?.refresh();
-      const projection = state.client.viewer.projection(), world = state.previewBase ? undefined : state.world;
+      const projection = state.client.viewer.projection(),
+        world = state.previewBase ? undefined : state.world;
       if (projection !== lastProjection || world !== lastWorld) {
         lastProjection = projection;
         lastWorld = world;

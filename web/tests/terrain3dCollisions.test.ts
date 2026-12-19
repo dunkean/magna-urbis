@@ -135,7 +135,20 @@ describe('walk exterior collisions', () => {
       gates: [gate],
       curtain_width_m: 5,
       height_m: 9,
-      gatehouses: [{ gate: 0, kind: 'bab', passage: [{ x: 47, y: 3 }, { x: 62, y: -12 }], passage_width_m: 6, height_m: 12, shape: rect(42, -15, 23, 21)[0], masses: [] }],
+      gatehouses: [
+        {
+          gate: 0,
+          kind: 'bab',
+          passage: [
+            { x: 47, y: 3 },
+            { x: 62, y: -12 },
+          ],
+          passage_width_m: 6,
+          height_m: 12,
+          shape: rect(42, -15, 23, 21)[0],
+          masses: [],
+        },
+      ],
     };
     const [opening] = enclosureSightLines(enclosure).gates;
     // At y = -3.5 the right jamb must clear x = 53.5 + 3 * sqrt(2).

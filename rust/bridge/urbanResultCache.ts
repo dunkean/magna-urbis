@@ -11,15 +11,17 @@ const DB_NAME = 'magna-urbis-urban-cache',
  * The worker may fall back to the single-thread engine. Both files therefore
  * identify a generation, even when the requested threading mode is unchanged. */
 export async function servedUrbanBuild(base: string): Promise<string> {
-  const tags = await Promise.all(['wasm', 'wasm-threads'].map(async dir => {
-    const url = new URL(`../pkg/${dir}/magna_urbis_wasm_bg.wasm`, base);
-    const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(2000) });
-    const tag = response.headers.get('etag');
-    if (!response.ok || !tag || !response.headers.get('content-type')?.startsWith('application/wasm')) {
-      throw new Error('Unversioned urban engine');
-    }
-    return tag;
-  }));
+  const tags = await Promise.all(
+    ['wasm', 'wasm-threads'].map(async dir => {
+      const url = new URL(`../pkg/${dir}/magna_urbis_wasm_bg.wasm`, base);
+      const response = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: AbortSignal.timeout(2000) });
+      const tag = response.headers.get('etag');
+      if (!response.ok || !tag || !response.headers.get('content-type')?.startsWith('application/wasm')) {
+        throw new Error('Unversioned urban engine');
+      }
+      return tag;
+    }),
+  );
   return JSON.stringify(tags);
 }
 
@@ -27,7 +29,7 @@ export async function servedUrbanBuild(base: string): Promise<string> {
 // probe must skip persistent caches, never fall back to a previous binary.
 let served: Promise<string> | undefined;
 export function devUrbanBuild(): Promise<string> | undefined {
-  if (import.meta.env?.DEV && /^https?:/.test(import.meta.url)) return served ??= servedUrbanBuild(import.meta.url);
+  if (import.meta.env?.DEV && /^https?:/.test(import.meta.url)) return (served ??= servedUrbanBuild(import.meta.url));
 }
 
 export interface UrbanCacheEntryMeta {

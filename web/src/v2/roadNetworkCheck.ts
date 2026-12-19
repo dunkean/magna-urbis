@@ -213,7 +213,13 @@ export function checkRoadEndpoint(world: World, road: number, end: 0 | 1, target
     joined = 'junction';
   }
   if (!joined) {
-    const near = nearestRoad(roads, roads.map(x => boxOf(x.path)), target, snap, road);
+    const near = nearestRoad(
+      roads,
+      roads.map(x => boxOf(x.path)),
+      target,
+      snap,
+      road,
+    );
     if (near) {
       point = { ...near.point };
       joined = 'road';

@@ -13,20 +13,14 @@ import { resetToponymName } from '../src/v2/toponymOverrides';
 const nameId = 'settlement:main';
 const point = { x: 100, y: 120 };
 function fixture(): World {
-  return {
-    names: { family: 'english', town: 'Arches', entries: [{ id: nameId, kind: 'town', rank: 0, text: 'Arches', anchor: { ...point } }] },
-    settlements: [{ key: 'main', name: 'Arches', population: 9500, center: { ...point } }],
-  } as unknown as World;
+  return { names: { family: 'english', town: 'Arches', entries: [{ id: nameId, kind: 'town', rank: 0, text: 'Arches', anchor: { ...point } }] }, settlements: [{ key: 'main', name: 'Arches', population: 9500, center: { ...point } }] } as unknown as World;
 }
 
 describe('V2 map typography and annotations', () => {
   it('lets an individual style override category settings per property across map styles', () => {
     const world = fixture();
     const options = defaultSettings();
-    options.naming = {
-      labelTypography: { places: { family: 'georgia', size: 2, color: '#b02020', bold: true } },
-      labels: { [nameId]: { style: { family: 'monospace', bold: false, caps: 'upper' }, description: 'Harbour & market', activity: 'Trade' } },
-    };
+    options.naming = { labelTypography: { places: { family: 'georgia', size: 2, color: '#b02020', bold: true } }, labels: { [nameId]: { style: { family: 'monospace', bold: false, caps: 'upper' }, description: 'Harbour & market', activity: 'Trade' } } };
     const restored = parseProject(serializeProject(options)).settings;
     const shared = decodeCityCode(encodeCityCode(options)).settings;
     expect(shared.naming?.labels).toEqual(options.naming.labels);
@@ -72,10 +66,7 @@ describe('V2 map typography and annotations', () => {
     const placed = (scale: number) => placeMapLabels(labels, { cx: point.x, cy: point.y, scale }, 700, 500, estimateWidth);
     expect(placed(0.2).map(p => p.label.id)).toEqual([nameId]);
     const visible = placed(0.6);
-    expect(visible).toMatchObject([
-      { label: { id: nameId } },
-      { label: { id: 'population:main', text: '9,500' }, symbol: { anchor: point } },
-    ]);
+    expect(visible).toMatchObject([{ label: { id: nameId } }, { label: { id: 'population:main', text: '9,500' }, symbol: { anchor: point } }]);
     expect(visible[1].symbol!.y).toBeGreaterThan(visible[0].cy + visible[0].size * 0.62 + visible[1].symbol!.r);
     expect(placed(0.7).map(p => p.label.id)).toEqual([nameId]);
   });

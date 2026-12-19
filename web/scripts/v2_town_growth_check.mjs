@@ -145,10 +145,14 @@ try {
       const togglePreview = dock.locator('[aria-controls=town-history-preview]');
       const scrub = async (n, kind) => {
         await slider.fill(String(n));
-        await page.waitForFunction(([pop, type]) => {
-          const canvas = document.querySelector('#town-history-preview');
-          return canvas?.dataset.population === String(pop) && canvas.dataset.kind === type;
-        }, [n, kind], { timeout: 5000 });
+        await page.waitForFunction(
+          ([pop, type]) => {
+            const canvas = document.querySelector('#town-history-preview');
+            return canvas?.dataset.population === String(pop) && canvas.dataset.kind === type;
+          },
+          [n, kind],
+          { timeout: 5000 },
+        );
         return preview.evaluate(canvas => canvas.toDataURL());
       };
       assert.ok(await preview.isVisible());

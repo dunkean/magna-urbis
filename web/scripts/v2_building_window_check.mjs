@@ -4,7 +4,9 @@ import { createHash } from 'node:crypto';
 import { capturePage, launchV2Chrome, openV2, require4090, settleV2 } from './v2_browser_driver.mjs';
 
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174';
-const extent = 4000, population = 1000, culture = 'european-organic';
+const extent = 4000,
+  population = 1000,
+  culture = 'european-organic';
 const recipe = {
   extent,
   options: { population, culture, seed: 'parcel-merge', mapSize: extent },
@@ -35,7 +37,8 @@ try {
         const matrix = Array.from(this.getUniform(program, this.getUniformLocation(program, 'matrix')));
         // All draw calls for this animation frame finish before presentation clears the WebGL framebuffer.
         queueMicrotask(() => {
-          const width = this.drawingBufferWidth, height = this.drawingBufferHeight;
+          const width = this.drawingBufferWidth,
+            height = this.drawingBufferHeight;
           const pixels = new Uint8Array(width * height * 4);
           this.readPixels(0, 0, width, height, this.RGBA, this.UNSIGNED_BYTE, pixels);
           let bytes = '';
@@ -72,7 +75,8 @@ try {
     const inside = (ring, point) => {
       let contained = false;
       for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-        const a = ring[i], b = ring[j];
+        const a = ring[i],
+          b = ring[j];
         if (a.y > point.y !== b.y > point.y && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) contained = !contained;
       }
       return contained;
@@ -81,10 +85,13 @@ try {
       const { nativeId, nativeRequestId, poly, courtyards = [] } = building;
       if (!compact.has(nativeId) || !nativeRequestId) return [];
       const mean = poly.reduce((sum, point) => ({ x: sum.x + point.x / poly.length, y: sum.y + point.y / poly.length }), { x: 0, y: 0 });
-      const samples = [mean, ...poly.map((p, index) => {
-        const q = poly[(index + 1) % poly.length];
-        return { x: 0.4 * (p.x + q.x) + 0.2 * mean.x, y: 0.4 * (p.y + q.y) + 0.2 * mean.y };
-      })];
+      const samples = [
+        mean,
+        ...poly.map((p, index) => {
+          const q = poly[(index + 1) % poly.length];
+          return { x: 0.4 * (p.x + q.x) + 0.2 * mean.x, y: 0.4 * (p.y + q.y) + 0.2 * mean.y };
+        }),
+      ];
       const point = samples.find(p => inside(poly, p) && !courtyards.some(hole => inside(hole, p)));
       return point ? [{ point, request: nativeRequestId }] : [];
     });
@@ -104,13 +111,7 @@ try {
   await picker.selectOption('house');
   const select = page.locator('#select-tool');
   if ((await select.getAttribute('aria-pressed')) !== 'true') await select.click();
-  const view = await page.evaluate(({ a, b }) => window.__v2Test.setView({
-    cx: (a.point.x + b.point.x) / 2 + 150,
-    cy: (a.point.y + b.point.y) / 2 + 45,
-    scale: 2,
-    pitch: 0,
-    yaw: 0,
-  }), { a, b });
+  const view = await page.evaluate(({ a, b }) => window.__v2Test.setView({ cx: (a.point.x + b.point.x) / 2 + 150, cy: (a.point.y + b.point.y) / 2 + 45, scale: 2, pitch: 0, yaw: 0 }), { a, b });
   await settleV2(page);
   const tool = page.locator('#building-window-tool');
   const root = page.locator('#building-window');
@@ -219,19 +220,30 @@ try {
   await canvas.evaluate(element => element.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
   const retry = root.getByRole('button', { name: 'Retry 3D preview' });
   await retry.waitFor();
-  assert(await plan.evaluate(element => element.getContext('2d').getImageData(0, 0, element.width, element.height).data.some((value, i) => i % 4 === 3 && value > 0)));
+  assert(
+    await plan.evaluate(element =>
+      element
+        .getContext('2d')
+        .getImageData(0, 0, element.width, element.height)
+        .data.some((value, i) => i % 4 === 3 && value > 0),
+    ),
+  );
   await retry.click();
   await waitForModel(0);
   assert.equal(await spin.getAttribute('aria-pressed'), 'false', 'context recovery retains pause');
 
   await spin.click();
   await waitForModel(await draws());
-  await root.evaluate(element => { element.hidden = true; });
+  await root.evaluate(element => {
+    element.hidden = true;
+  });
   await afterFrames();
   const hidden = await draws();
   await afterFrames();
   assert.equal(await draws(), hidden, 'a hidden spinning preview stops submitting frames');
-  await root.evaluate(element => { element.hidden = false; });
+  await root.evaluate(element => {
+    element.hidden = false;
+  });
   await waitForModel(hidden);
   await page.setViewportSize({ width: 1500, height: 1000 });
   for (let i = 0; i < 20; i++) {

@@ -96,8 +96,7 @@ export const harbourPlatform = (kind: string): boolean => PLATFORMS.has(kind);
 const DETAIL = new Set(['mast', 'yard', 'cabin', 'post', 'cargo', 'crane-jib']);
 /** Whether an item is drawn at a level of detail of the plan: furniture too small to read on a town view (masts, yards, cabins,
  * posts, cargo, jibs) on near and close views only, the quay wall from the mid view, everything else at every zoom. */
-export const harbourShown = (kind: string, lod: 'far' | 'mid' | 'near' | 'close'): boolean =>
-  streetFurnitureKind(kind) ? streetFurnitureShown(kind, lod) : DETAIL.has(kind) ? lod === 'near' || lod === 'close' : kind === 'kerb' ? lod !== 'far' : true;
+export const harbourShown = (kind: string, lod: 'far' | 'mid' | 'near' | 'close'): boolean => (streetFurnitureKind(kind) ? streetFurnitureShown(kind, lod) : DETAIL.has(kind) ? lod === 'near' || lod === 'close' : kind === 'kerb' ? lod !== 'far' : true);
 
 export interface HarbourPrism {
   bottom: number;

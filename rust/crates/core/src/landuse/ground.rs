@@ -256,7 +256,7 @@ fn cut_ground(source: &[Region], protection: &[Region]) -> Vec<Region> {
     if source.is_empty() {
         return vec![];
     }
-    cut_exact(source, protection).unwrap_or_else(|()| {
+    cut_exact(source, protection, OVERLAY_VERTEX_BUDGET).unwrap_or_else(|()| {
         let land = bo::union_many(source);
         if protection.is_empty() {
             land
@@ -271,9 +271,9 @@ fn cut_ground(source: &[Region], protection: &[Region]) -> Vec<Region> {
 /// `catch_unwind` nor the fallback of `cut_ground` sees. Measured 2026-12-18 on necropolis
 /// cities (about 5 000 protected back-land gardens): 22.0k input vertices abort, 21.1k pass,
 /// and the same cut in slices of about 4k vertices takes 40–48 ms with the same area.
-/// Within the budget, one overlay as before. Above it, every call takes one slice of at most half
-/// the budget (whole regions, so one huge region can exceed it) plus one accumulated piece: the
-/// growing union of the source, or one land chunk with the cuts already made in it.
+/// Within the budget, one overlay as before. Above it, see `cut_exact`: no overlay is fed more
+/// than the budget, unless one region alone reaches it: that region then meets the other side in
+/// slices of half the budget.
 const OVERLAY_VERTEX_BUDGET: usize = 8_000;
 fn vertices(regions: &[Region]) -> usize {
     regions.iter().map(|r| r.outer.len() + r.holes.iter().map(Vec::len).sum::<usize>()).sum()
@@ -303,55 +303,207 @@ fn bounds(regions: &[Region]) -> [f64; 4] {
     }
     b
 }
-/// `union(source) − protection` with exact overlays (no snap, no cleaning). Within the vertex
-/// budget, one overlay. Above it: the source is united slice by slice, the union is cut into
-/// chunks of bounded size, and each chunk loses, slice by slice, only the protection whose box
-/// meets its own. Every overlay of that sequence rounds on one integer grid, built from the box of
-/// source ∪ protection, so an edge shared by land and protection stays shared from pass to pass.
-/// Chunks are disjoint (they come from one union), so their concatenation is the same area.
-fn cut_exact(source: &[Region], protection: &[Region]) -> Result<Vec<Region>, ()> {
-    if vertices(source) + vertices(protection) <= OVERLAY_VERTEX_BUDGET {
+fn index(regions: &[Region]) -> BoxIndex {
+    BoxIndex::new(regions.iter().map(|r| bbox(&r.outer)).collect())
+}
+/// Morton key of the centre of `r`'s box in `frame`: sorting by it makes consecutive slices compact.
+fn morton(r: &Region, frame: [f64; 4]) -> u32 {
+    let [x0, x1, y0, y1] = bounds(std::slice::from_ref(r));
+    let cell = |v: f64, lo: f64, hi: f64| ((v - lo) / (hi - lo) * 65_535.0).clamp(0.0, 65_535.0) as u32;
+    let spread = |v: u32| {
+        let v = (v | v << 8) & 0x00FF_00FF;
+        let v = (v | v << 4) & 0x0F0F_0F0F;
+        let v = (v | v << 2) & 0x3333_3333;
+        (v | v << 1) & 0x5555_5555
+    };
+    spread(cell((x0 + x1) / 2.0, frame[0], frame[1])) | spread(cell((y0 + y1) / 2.0, frame[2], frame[3])) << 1
+}
+/// A point strictly inside `ring`: the middle of the widest span of a horizontal line drawn
+/// between two vertex heights (so it crosses no vertex).
+fn interior(ring: &[Point]) -> Option<Point> {
+    let mut ys: Vec<f64> = ring.iter().map(|q| q.y).collect();
+    ys.sort_by(f64::total_cmp);
+    ys.dedup();
+    let k = ys.len() / 2;
+    let y = (ys.get(k.checked_sub(1)?)? + ys.get(k)?) / 2.0;
+    let mut xs: Vec<f64> = (0..ring.len())
+        .map(|i| (ring[i], ring[(i + 1) % ring.len()]))
+        .filter(|(a, b)| (a.y > y) != (b.y > y))
+        .map(|(a, b)| a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y))
+        .collect();
+    xs.sort_by(f64::total_cmp);
+    xs.chunks_exact(2).max_by(|s, t| (s[1] - s[0]).total_cmp(&(t[1] - t[0]))).map(|s| p((s[0] + s[1]) / 2.0, y))
+}
+#[cfg(test)]
+thread_local!(static BRANCHES: std::cell::Cell<[usize; 4]> = const { std::cell::Cell::new([0; 4]) });
+/// Counts the split branches `local` takes (lone, b halves, a halves, fold), for the tests.
+#[cfg(test)]
+fn hit(k: usize) {
+    BRANCHES.with(|c| c.set({
+        let mut v = c.get();
+        v[k] += 1;
+        v
+    }));
+}
+#[cfg(not(test))]
+fn hit(_: usize) {}
+/// `a op b` (union or difference; regions of `a`, and of `b` for a union, disjoint) on the fixed grid, overlaying
+/// only what can change: the regions of `a` and `b` whose boxes meet one of the other side, without
+/// their holes that meet no fed box of the other side. The rest passes through (for a difference,
+/// the regions of `b` that meet nothing and the far holes of `b` are dropped: no land lies there).
+/// A parked hole meets nothing of the other side, so it stays a hole of the output region that
+/// contains it: the smallest one whose outer ring holds its interior point (outputs are disjoint,
+/// so those rings are nested). Fed above `budget`, a lone region already at the budget meets the
+/// other side in one pass of slices of half the budget (a difference cuts it, or each slice of
+/// `a` by it; a union folds the slices into it), so the overlays stay proportional to the
+/// vertices. Otherwise the overlay splits `b` in halves, then (one region of `b` left) `a`: a
+/// difference cuts each half alone, a union folds slices of `a` into that region, once (`split_a`).
+fn local(a: Vec<Region>, b: &[Region], op: Op, frame: [f64; 4], budget: usize, split_a: bool) -> Result<Vec<Region>, ()> {
+    let union = matches!(op, Op::Union);
+    let (ia, ib) = (index(&a), index(b));
+    let mut out = vec![];
+    let (mut fed_a, mut fed_b) = (vec![], vec![]);
+    for r in a {
+        match ib.query(bbox(&r.outer)).is_empty() {
+            true => out.push(r),
+            false => fed_a.push(r),
+        }
+    }
+    for r in b {
+        match ia.query(bbox(&r.outer)).is_empty() {
+            false => fed_b.push(r.clone()),
+            true if union => out.push(r.clone()),
+            true => {}
+        }
+    }
+    if fed_a.is_empty() {
+        return Ok(out);
+    }
+    let park = |side: &mut [Region], other: &BoxIndex, parked: &mut Vec<Polygon>| {
+        for r in side {
+            let (near, far): (Vec<Polygon>, Vec<Polygon>) = std::mem::take(&mut r.holes).into_iter().partition(|h| !other.query(bbox(h)).is_empty());
+            r.holes = near;
+            parked.extend(far);
+        }
+    };
+    let (ia, ib) = (index(&fed_a), index(&fed_b));
+    let (mut parked, mut dropped) = (vec![], vec![]);
+    park(&mut fed_a[..], &ib, &mut parked);
+    park(&mut fed_b[..], &ia, if union { &mut parked } else { &mut dropped });
+    let lone = |side: &[Region]| side.len() == 1 && vertices(side) >= budget;
+    let mut cut = if vertices(&fed_a) + vertices(&fed_b) <= budget {
+        bo::exact_in(&fed_a, &fed_b, op, frame)?
+    } else if lone(&fed_a) || (union && lone(&fed_b)) {
+        hit(0);
+        let (mut acc, other) = if lone(&fed_a) { (fed_a, fed_b) } else { (fed_b, fed_a) };
+        for s in slices(&other, budget / 2) {
+            acc = bo::exact_in(&acc, s, op, frame)?;
+        }
+        acc
+    } else if lone(&fed_b) {
+        hit(0);
+        let mut pieces = vec![];
+        for s in slices(&fed_a, budget / 2) {
+            pieces.extend(bo::exact_in(s, &fed_b, op, frame)?);
+        }
+        pieces
+    } else if fed_b.len() > 1 {
+        hit(1);
+        let (b1, b2) = fed_b.split_at(fed_b.len() / 2);
+        let half = local(fed_a, b1, op, frame, budget, split_a)?;
+        local(half, b2, op, frame, budget, split_a)?
+    } else if fed_a.len() > 1 && !union {
+        hit(2);
+        let a2 = fed_a.split_off(fed_a.len() / 2);
+        let mut halves = local(fed_a, &fed_b, op, frame, budget, split_a)?;
+        halves.extend(local(a2, &fed_b, op, frame, budget, split_a)?);
+        halves
+    } else if fed_a.len() > 1 && split_a {
+        hit(3);
+        let room = budget.saturating_sub(vertices(&fed_b)).max(1);
+        let mut acc = fed_b;
+        for s in slices(&fed_a, room) {
+            acc = local(acc, s, op, frame, budget, false)?;
+        }
+        acc
+    } else {
+        bo::exact_in(&fed_a, &fed_b, op, frame)?
+    };
+    if !parked.is_empty() {
+        let boxes: Vec<Box2> = cut.iter().map(|r| bbox(&r.outer)).collect();
+        let near = BoxIndex::new(boxes.clone());
+        let size = |i: usize| (boxes[i].x1 - boxes[i].x0) * (boxes[i].y1 - boxes[i].y0);
+        for h in parked {
+            let q = interior(&h).ok_or(())?;
+            let i = near
+                .query(Box2 { x0: q.x, y0: q.y, x1: q.x, y1: q.y })
+                .into_iter()
+                .filter(|&i| super::geom::contains(&cut[i].outer, q))
+                .min_by(|&i, &j| size(i).total_cmp(&size(j)))
+                .ok_or(())?;
+            cut[i].holes.push(h);
+        }
+    }
+    out.extend(cut);
+    Ok(out)
+}
+/// `union(source) − protection` with exact overlays (no snap, no cleaning), after dropping
+/// degenerate regions. Within `budget` vertices, one overlay. Above it, source and protection are
+/// taken in Morton order and in slices: source slices of at most the budget are united alone,
+/// then pairwise (a balanced tree), and each protection slice of at most half the budget is cut
+/// from the union. Every later step is `local`: compact slices meet only nearby land, so each
+/// overlay feeds that land and the holes near the slice instead of re-feeding the whole growing
+/// result, and splits further when that still exceeds the budget. Every overlay rounds on one
+/// integer grid, built from the box of source ∪ protection, so an edge shared by land and
+/// protection stays shared from pass to pass.
+fn cut_exact(source: &[Region], protection: &[Region], budget: usize) -> Result<Vec<Region>, ()> {
+    let solid = |regions: &[Region]| -> Vec<Region> {
+        let ok = |r: &&Region| r.outer.len() >= 3 && area(&r.outer).is_finite() && area(&r.outer) != 0.0;
+        regions.iter().filter(ok).cloned().collect()
+    };
+    let (source, protection) = (solid(source), solid(protection));
+    if vertices(&source) + vertices(&protection) <= budget {
         return match source.split_first() {
+            None => Ok(vec![]),
             Some((first, rest)) if protection.is_empty() => {
                 bo::exact(std::slice::from_ref(first), rest, Op::Union)
             }
-            _ => bo::exact(source, protection, Op::Difference),
+            _ => bo::exact(&source, &protection, Op::Difference),
         };
     }
-    let half = OVERLAY_VERTEX_BUDGET / 2;
-    let [x0, x1, y0, y1] = bounds(source);
-    let [p0, p1, q0, q1] = bounds(protection);
+    let [x0, x1, y0, y1] = bounds(&source);
+    let [p0, p1, q0, q1] = bounds(&protection);
     // (1 m margin: results come back from the integer grid and may round just past the box)
     let frame = [x0.min(p0) - 1.0, x1.max(p1) + 1.0, y0.min(q0) - 1.0, y1.max(q1) + 1.0];
-    let mut land: Vec<Region> = vec![];
-    for slice in slices(source, half) {
-        land = match land.is_empty() {
-            true => bo::exact_in(&slice[..1], &slice[1..], Op::Union, frame)?,
-            false => bo::exact_in(&land, slice, Op::Union, frame)?,
-        };
-    }
-    let boxes: Vec<[f64; 4]> = protection.iter().map(|r| bounds(std::slice::from_ref(r))).collect();
-    let meets = |a: &[f64; 4], b: &[f64; 4]| a[0] <= b[1] && b[0] <= a[1] && a[2] <= b[3] && b[2] <= a[3];
-    let mut out = vec![];
-    for chunk in slices(&land, half) {
-        let cb = bounds(chunk);
-        let near: Vec<Region> = protection
-            .iter()
-            .zip(&boxes)
-            .filter(|(_, b)| meets(b, &cb))
-            .map(|(r, _)| r.clone())
-            .collect();
-        let mut piece = chunk.to_vec();
-        for slice in slices(&near, half) {
-            if piece.is_empty() {
-                break;
-            }
-            piece = bo::exact_in(&piece, slice, Op::Difference, frame)?;
+    let ordered = |mut v: Vec<Region>| {
+        v.sort_by_cached_key(|r| morton(r, frame));
+        v
+    };
+    let (source, protection) = (ordered(source), ordered(protection));
+    let mut parts: Vec<Vec<Region>> = slices(&source, budget)
+        .into_iter()
+        // (a lone region is united with itself: `exact_in` returns an empty operand's other side as is)
+        .map(|s| bo::exact_in(&s[..1], if s.len() > 1 { &s[1..] } else { s }, Op::Union, frame))
+        .collect::<Result<_, _>>()?;
+    while parts.len() > 1 {
+        let mut pairs = parts.into_iter();
+        parts = vec![];
+        while let Some(a) = pairs.next() {
+            parts.push(match pairs.next() {
+                Some(b) => local(a, &b, Op::Union, frame, budget, true)?,
+                None => a,
+            });
         }
-        out.extend(piece);
     }
-    bo::sort_regions(&mut out);
-    Ok(out)
+    let mut land = parts.pop().unwrap_or_default();
+    for slice in slices(&protection, budget / 2) {
+        if land.is_empty() {
+            break;
+        }
+        land = local(land, slice, Op::Difference, frame, budget, true)?;
+    }
+    bo::sort_regions(&mut land);
+    Ok(land)
 }
 fn layer(
     input: &Input,
@@ -1209,4 +1361,70 @@ pub(crate) fn operation(input: &Input, v: &Value) -> Result<Vec<Region>, String>
         }
         _ => vec![],
     })
+}
+#[cfg(test)]
+mod cut_tests {
+    use super::*;
+    fn square(x: f64, y: f64, s: f64) -> Polygon {
+        vec![p(x, y), p(x + s, y), p(x + s, y + s), p(x, y + s)]
+    }
+    fn total(v: &[Region]) -> f64 {
+        v.iter().map(region_area).sum()
+    }
+    /// Same area, and nothing of either outside the other (a misplaced hole would show).
+    fn same(got: &[Region], want: &[Region]) {
+        let tol = 1e-6 * total(want).max(1.0);
+        assert!((total(got) - total(want)).abs() <= tol, "{} vs {}", total(got), total(want));
+        for (x, y) in [(got, want), (want, got)] {
+            let rest = bo::exact(x, y, Op::Difference).unwrap();
+            assert!(total(&rest) <= tol, "misplaced area {}", total(&rest));
+        }
+    }
+    #[test]
+    fn local_branches_match_one_overlay() {
+        // A 12-vertex cross (a lone region at the budget of 12), squares in its arms and across its
+        // edges, four squares in a row with a bar across them, one square holding four small ones.
+        fn squares(v: &[(f64, f64, f64)]) -> Vec<Region> {
+            v.iter().map(|&(x, y, s)| piece(square(x, y, s))).collect()
+        }
+        let cross = [(400, 0), (600, 0), (600, 400), (1000, 400), (1000, 600), (600, 600), (600, 1000), (400, 1000), (400, 600), (0, 600), (0, 400), (400, 400)];
+        let cross = vec![piece(cross.iter().map(|&(x, y)| p(x as f64, y as f64)).collect())];
+        let inside = squares(&[(450.0, 100.0, 50.0), (450.0, 800.0, 50.0), (100.0, 450.0, 50.0), (800.0, 450.0, 50.0)]);
+        let across = squares(&[(380.0, 100.0, 50.0), (570.0, 800.0, 50.0), (100.0, 380.0, 50.0), (800.0, 570.0, 50.0)]);
+        let row = squares(&[(0.0, 0.0, 10.0), (20.0, 0.0, 10.0), (40.0, 0.0, 10.0), (60.0, 0.0, 10.0)]);
+        let bar = vec![piece(vec![p(5.0, -5.0), p(65.0, -5.0), p(65.0, 5.0), p(5.0, 5.0)])];
+        let small = squares(&[(10.0, 10.0, 10.0), (30.0, 30.0, 10.0), (50.0, 50.0, 10.0), (70.0, 70.0, 10.0)]);
+        let big = squares(&[(0.0, 0.0, 100.0)]);
+        let cases: [(&[Region], &[Region], Op, usize); 6] = [
+            (&cross[..], &inside[..], Op::Difference, 0),
+            (&across[..], &cross[..], Op::Difference, 0),
+            (&across[..], &cross[..], Op::Union, 0),
+            (&big[..], &small[..], Op::Difference, 1),
+            (&row[..], &bar[..], Op::Difference, 2),
+            (&row[..], &bar[..], Op::Union, 3),
+        ];
+        for (a, b, op, branch) in cases {
+            BRANCHES.with(|c| c.set([0; 4]));
+            let got = local(a.to_vec(), b, op, [-10.0, 1010.0, -10.0, 1010.0], 12, true).unwrap();
+            assert!(BRANCHES.with(|c| c.get())[branch] > 0, "branch {branch} not taken: {:?}", BRANCHES.with(|c| c.get()));
+            same(&got, &bo::exact(a, b, op).unwrap());
+        }
+    }
+    #[test]
+    fn sliced_cut_matches_one_overlay() {
+        // A holed ring: one hole under the protection, one far from it holding an island; plots
+        // across its edge and beyond; protection over part of it, over plots, and over nothing.
+        let ring = Region { outer: square(0.0, 0.0, 1000.0), holes: vec![square(100.0, 100.0, 100.0), square(700.0, 700.0, 200.0)] };
+        let mut source = vec![ring, piece(square(750.0, 750.0, 100.0))];
+        source.extend((0..12).map(|i| piece(square(-150.0 + 230.0 * i as f64, 950.0 + 20.0 * (i % 3) as f64, 90.0))));
+        let protection: Vec<Region> = [(150.0, 150.0, 150.0), (-100.0, 960.0, 300.0), (1600.0, 1000.0, 120.0), (5000.0, 5000.0, 10.0)]
+            .into_iter()
+            .map(|(x, y, s)| piece(square(x, y, s)))
+            .collect();
+        let one = cut_exact(&source, &protection, usize::MAX).unwrap();
+        let sliced = cut_exact(&source, &protection, 12).unwrap();
+        same(&sliced, &one);
+        let merged = bo::exact(&sliced[..1], &sliced[1..], Op::Union).unwrap();
+        assert!((total(&merged) - total(&sliced)).abs() <= 1e-6 * total(&sliced), "outputs overlap");
+    }
 }

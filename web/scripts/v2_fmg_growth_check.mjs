@@ -27,13 +27,7 @@ try {
     page.evaluate(() => {
       const world = window.__v2Test.world();
       const { growthSource, layouts } = world.debug.v2RustCities.main;
-      return {
-        population: world.settlements.find(s => s.key === 'main').population,
-        programme: layouts[0].programme.population,
-        streets: layouts[0].streets.length,
-        origin: growthSource.from,
-        digest: growthSource.digest,
-      };
+      return { population: world.settlements.find(s => s.key === 'main').population, programme: layouts[0].programme.population, streets: layouts[0].streets.length, origin: growthSource.from, digest: growthSource.digest };
     });
   const initial = await read();
   assert.equal(initial.population, 2000);

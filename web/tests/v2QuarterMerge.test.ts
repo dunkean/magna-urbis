@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { mergeQuarters, planQuarterMerge, pruneQuarterMerges, quarterMergeOf, quartersAdjacent, renameQuarterMerge, syncQuarterMerge, unmergeQuarters, type QuarterCandidate } from '../src/v2/quarterMerge';
 import type { V2Settings } from '../src/v2/contracts';
 
-const square = (x0: number, x1: number, y0 = 0, y1 = 100) => ({ outer: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }] });
+const square = (x0: number, x1: number, y0 = 0, y1 = 100) => ({
+  outer: [
+    { x: x0, y: y0 },
+    { x: x1, y: y0 },
+    { x: x1, y: y1 },
+    { x: x0, y: y1 },
+  ],
+});
 const candidate = (id: string, x0: number, x1: number, values: QuarterCandidate['values'] = {}): QuarterCandidate => ({ id, shape: square(x0, x1), name: `Q${id}`, values });
 const settings = (quarters: Record<string, object> = {}): V2Settings =>
   ({ options: { seed: 's' }, urban: { backend: 'rust', local: { town: { layout: { overrides: { quarters } }, parcels: { overrides: { blocks: { b1: { density: 2 } }, parcels: { p1: { role: 'shop' } } } } } }, buildings: { 'town/r1': { seed: 'x' } } } }) as unknown as V2Settings;

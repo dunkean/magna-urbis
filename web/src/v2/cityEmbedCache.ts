@@ -12,7 +12,7 @@ const EMBED_GENERATION = 45;
 export async function compactPreviewKey(hints: ExternalCityHints, threaded: boolean, local = false, options: EmbedOptions = {}): Promise<string | undefined> {
   // The built artifact identifies its renderer, generator and geometry format.
   if (!globalThis.crypto?.subtle) return undefined;
-  let engine = local ? 'native' : (await devUrbanBuild()) ?? 'web';
+  let engine = local ? 'native' : ((await devUrbanBuild()) ?? 'web');
   if (local) {
     const response = await fetch('http://127.0.0.1:8791/status', { cache: 'no-store', signal: AbortSignal.timeout(1200) });
     const status = await response.json();

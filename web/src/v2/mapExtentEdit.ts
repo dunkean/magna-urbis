@@ -193,7 +193,7 @@ const inside = (p: Point, r: ExtentPlan['keptRect']) => p.x >= r.x0 && p.x < r.x
 const pathCut = (path: readonly Point[], r: ExtentPlan['keptRect']) => {
   let a = false,
     b = false;
-  for (const p of path) (inside(p, r) ? (a = true) : (b = true));
+  for (const p of path) inside(p, r) ? (a = true) : (b = true);
   return a && b;
 };
 
@@ -210,7 +210,13 @@ export interface ExtentPreview {
 export function previewExtentEdit(world: World, settings: V2Settings, plan: ExtentPlan): ExtentPreview {
   const r = plan.keptRect,
     crop = plan.request.mode === 'crop';
-  const lost = <T>(items: readonly T[] | undefined, where: (item: T) => Point | undefined) => (crop ? (items ?? []).filter(item => { const p = where(item); return !!p && !inside(p, r); }) : []);
+  const lost = <T>(items: readonly T[] | undefined, where: (item: T) => Point | undefined) =>
+    crop
+      ? (items ?? []).filter(item => {
+          const p = where(item);
+          return !!p && !inside(p, r);
+        })
+      : [];
   return {
     settlementsLost: lost(world.settlements, s => (s as { center?: Point }).center).map((s, i) => String((s as { name?: string }).name ?? (s as { key?: string }).key ?? i)),
     roadsCut: crop ? (world.roads ?? []).filter(road => pathCut(road.path, r)).length : 0,

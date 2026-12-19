@@ -145,10 +145,11 @@ export function mountHouseGroupTools(host: HTMLElement, state: PageState, action
       render();
     };
     const clear = op('clear');
-    if (clear) clear.onclick = () => {
-      group.keys.clear();
-      render();
-    };
+    if (clear)
+      clear.onclick = () => {
+        group.keys.clear();
+        render();
+      };
     op('all-of-kind')!.onclick = () => {
       for (const b of buildings()) if ((b.kind || 'house') === group.kind) group.keys.add(groupHouseKey(b));
       render();
@@ -226,21 +227,24 @@ export function mountHouseGroupTools(host: HTMLElement, state: PageState, action
       return;
     }
     const left = check.excluded.length ? ` ${t('{n} house(s) left out.', { n: check.excluded.length })}` : '';
-    await transaction(async () => {
-      // Planned again inside the transaction, from the committed state it starts from.
-      const plan = planGroupRoof(state.settings, state.mods, settlement, check.eligible, shape);
-      let world = state.world;
-      if (plan.legacy) world = await commitHouseEdit(state, actions, plan.mods);
-      if (plan.native) {
-        // The per-house overrides, then one regeneration of the town's buildings (nested: the outer edit commits).
-        state.settings = plan.settings;
-        actions.touchRecipe();
-        const ok = await actions.generate('town', settlement, 'buildings', undefined, undefined, undefined, false, true);
-        if (!ok) throw new Error(translate('The buildings were not regenerated; the previous state is kept.'));
-        world = state.world;
-      }
-      return world;
-    }, `${t('Roof changed on {n} house(s).', { n: preview.native + preview.legacy })}${left}`);
+    await transaction(
+      async () => {
+        // Planned again inside the transaction, from the committed state it starts from.
+        const plan = planGroupRoof(state.settings, state.mods, settlement, check.eligible, shape);
+        let world = state.world;
+        if (plan.legacy) world = await commitHouseEdit(state, actions, plan.mods);
+        if (plan.native) {
+          // The per-house overrides, then one regeneration of the town's buildings (nested: the outer edit commits).
+          state.settings = plan.settings;
+          actions.touchRecipe();
+          const ok = await actions.generate('town', settlement, 'buildings', undefined, undefined, undefined, false, true);
+          if (!ok) throw new Error(translate('The buildings were not regenerated; the previous state is kept.'));
+          world = state.world;
+        }
+        return world;
+      },
+      `${t('Roof changed on {n} house(s).', { n: preview.native + preview.legacy })}${left}`,
+    );
   }
 
   async function applyProtection(protect: boolean): Promise<void> {

@@ -59,7 +59,7 @@ export default defineConfig({
       // Windows process utilities and the NVIDIA driver utility come from the host.
       ignoreBinaries: ['^taskkill\\.exe$', '^tasklist$', '^nvidia-smi$'],
       vite: { config: ['vite.config.ts', 'vite.v1.config.ts', 'vite.v2.config.ts', 'vite.v2.check.config.ts'] },
-      vitest: { config: ['vitest.config.ts', 'vitest.workspace.ts', 'vitest.timing.ts'], entry: ['tests/**/*.test.ts', 'tests/setup/coreWasm.ts'] },
+      vitest: { config: ['vitest.config.ts', 'vitest.workspace.ts', 'vitest.timing.ts', 'vitest.smoke.ts'], entry: ['tests/**/*.test.ts', 'tests/setup/coreWasm.ts'] },
     },
   },
   includeEntryExports: true,

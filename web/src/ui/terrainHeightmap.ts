@@ -48,8 +48,8 @@ export function heightmapPng(s: TerrainSketch, width: number, dimensions?: Heigh
     max = Math.max(max, h);
   }
   const n = s.resolution,
-    w = dimensions ? Math.max(1, Math.round(n * dimensions.width / width)) : n,
-    h = dimensions ? Math.max(1, Math.round(n * dimensions.height / width)) : n,
+    w = dimensions ? Math.max(1, Math.round((n * dimensions.width) / width)) : n,
+    h = dimensions ? Math.max(1, Math.round((n * dimensions.height) / width)) : n,
     x0 = Math.floor((n - w) / 2),
     y0 = Math.floor((n - h) / 2),
     stride = w * 2 + 1,
@@ -198,9 +198,11 @@ export async function readHeightmap(file: File, min = 0, max = 1200): Promise<He
   if (dimensions) {
     // Restore the square simulation grid with replicated margins, leaving
     // every original sample in the visible frame at its exported position.
-    const n = Math.max(w, h), x0 = Math.floor((n - w) / 2), y0 = Math.floor((n - h) / 2);
+    const n = Math.max(w, h),
+      x0 = Math.floor((n - w) / 2),
+      y0 = Math.floor((n - h) / 2);
     const heights = Array.from({ length: n * n }, (_, i) => {
-      const x = Math.max(0, Math.min(w - 1, i % n - x0));
+      const x = Math.max(0, Math.min(w - 1, (i % n) - x0));
       const y = Math.max(0, Math.min(h - 1, Math.floor(i / n) - y0));
       return samples[y * w + x];
     });

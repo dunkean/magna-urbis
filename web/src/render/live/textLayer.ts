@@ -288,8 +288,8 @@ function drawnTextIds(source: LiveTextPlacement, frame: LiveFrame, relief: World
       const rz = (relief?.heightAt(anchor.worldX, anchor.worldY) ?? 0) * camera.rise - camera.target[2];
       const depth = matrix[3] * rx + matrix[7] * ry + matrix[11] * rz + matrix[15];
       if (depth <= 0 || camera.distance / depth <= FADE_TO) return false;
-      x = (1 + (matrix[0] * rx + matrix[4] * ry + matrix[8] * rz + matrix[12]) / depth) * width / 2;
-      y = (1 - (matrix[1] * rx + matrix[5] * ry + matrix[9] * rz + matrix[13]) / depth) * height / 2;
+      x = ((1 + (matrix[0] * rx + matrix[4] * ry + matrix[8] * rz + matrix[12]) / depth) * width) / 2;
+      y = ((1 - (matrix[1] * rx + matrix[5] * ry + matrix[9] * rz + matrix[13]) / depth) * height) / 2;
     }
     x += anchor.offsetX * dpr;
     y += anchor.offsetY * dpr;
@@ -299,8 +299,7 @@ function drawnTextIds(source: LiveTextPlacement, frame: LiveFrame, relief: World
   const ids = [];
   for (const placed of source.placed) {
     const followWorld = !!placed.path || placed.glyphs.some(g => g.a !== 0);
-    if (placed.glyphs.some(g => g.ch !== ' ' && intersects(liveGlyphAnchor(source, placed, g, followWorld), Math.hypot(g.w, g.size) / 2))
-      || (placed.symbol && intersects(liveSymbolAnchor(source, placed.symbol), placed.symbol.r))) ids.push(placed.label.id);
+    if (placed.glyphs.some(g => g.ch !== ' ' && intersects(liveGlyphAnchor(source, placed, g, followWorld), Math.hypot(g.w, g.size) / 2)) || (placed.symbol && intersects(liveSymbolAnchor(source, placed.symbol), placed.symbol.r))) ids.push(placed.label.id);
   }
   return ids;
 }

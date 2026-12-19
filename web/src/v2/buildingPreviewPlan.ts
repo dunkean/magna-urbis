@@ -23,7 +23,10 @@ export function drawBuildingPlan(canvas: HTMLCanvasElement, plan: BuildingPlan |
   if (!ctx) return;
   ctx.clearRect(0, 0, width, height);
   if (!plan) return;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  let x0 = Infinity,
+    y0 = Infinity,
+    x1 = -Infinity,
+    y1 = -Infinity;
   for (const polygon of [...(plan.parcel ? [plan.parcel] : []), ...plan.footprint, ...(plan.roof ?? [])])
     for (const p of polygon.outer) {
       x0 = Math.min(x0, p.x);

@@ -69,11 +69,7 @@ export function materialTerrainSource(t: TerrainData, terrain?: World['terrain']
   const lake = water
     ? { data: water.lakeField.values, n: water.lakeField.n, levelAt: (i: number) => (water.lake[i] ? (water.lakeLevel ?? water.hydro.filled)[i] : undefined) }
     : hydrology
-      ? {
-          data: hydrology.waterField,
-          n: hydrology.resolution,
-          levelAt: (i: number) => (hydrology.lakeLabels[i] ? (hydrology.lakeMeta[(hydrology.lakeLabels[i] - 1) * 6 + 1] ?? hydrology.filled[i]) : undefined),
-        }
+      ? { data: hydrology.waterField, n: hydrology.resolution, levelAt: (i: number) => (hydrology.lakeLabels[i] ? (hydrology.lakeMeta[(hydrology.lakeLabels[i] - 1) * 6 + 1] ?? hydrology.filled[i]) : undefined) }
       : terrain?.water.includes(2)
         ? { data: Float32Array.from(terrain.water, kind => (kind === 2 ? 1 : -1)), n: terrain.height.w, levelAt: (i: number) => (terrain.water[i] === 2 ? (decor?.waterLevel ?? terrain.filled)[i] : undefined) }
         : undefined;
@@ -164,18 +160,7 @@ export function materialConfiguration(t: TerrainData, effective: TerrainSettings
     if (t.water) {
       rivers = riverSegments(
         t.water,
-        {
-          style: r.ground.style,
-          showLakes: water.lakes,
-          showOxbows: water.oxbows,
-          riverArea: t.water.riverArea ?? 0.02,
-          riverMode,
-          overlay: 'none',
-          season,
-          material: true,
-          thread: true,
-          cut: envelopes.empty ? undefined : points => envelopes.courseCut(points),
-        },
+        { style: r.ground.style, showLakes: water.lakes, showOxbows: water.oxbows, riverArea: t.water.riverArea ?? 0.02, riverMode, overlay: 'none', season, material: true, thread: true, cut: envelopes.empty ? undefined : points => envelopes.courseCut(points) },
         mouths,
       );
     } else if (t.hydrology) rivers = hydrologySegments(t.hydrology, '#285e62');

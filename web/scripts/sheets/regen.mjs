@@ -30,15 +30,21 @@ const RULES = {
     'coast-far-3d': { label: 'Coast and river · 3D far', pairedWith: 'coast-far-2d' },
     'coast-close-3d': { label: 'Coast and river · 3D close', pairedWith: 'coast-close-2d' },
   },
+  // V2 presets (render/style/index.ts) with their English UI labels. The `illustration` preset is hidden in V2 (no
+  // selector entry, a saved recipe falls back to Parchment), so Illustration keeps the custom Parchment fantasy recipe.
   styles: {
     satellite: { label: 'Satellite' },
+    'satellite-2': { label: 'Painted satellite' },
+    'painted-map': { label: 'Painted map' },
     parchment: { label: 'Parchment' },
     illustration: { label: 'Illustration', recipe: { preset: 'custom', ground: { look: 'parchment', variants: ['fantasy-color', 'fantasy-ink'] } } },
-    'satellite-2': { label: 'Satellite Painted' },
     cadastre: { label: 'Cadastre', restricted: true },
     atlas: { label: 'Atlas', restricted: true },
     topographic: { label: 'Topographic', restricted: true },
+    minimal: { label: 'Minimal', restricted: true },
   },
+  // Every capture: Full quality and the Extra building detail (RoofMode `crafted`), checked on each settled frame.
+  display: { quality: 'full', buildingDetail: 'crafted', label: 'Full quality, Extra building detail' },
   restrictedStyles: { share: 0.1, view: 'inland-far-2d' },
   seasons: { winter: { value: 0, share: 0.2 }, spring: { value: 0.25, share: 0.2 }, summer: { value: 0.5, share: 0.3 }, autumn: { value: 0.75, share: 0.3 } },
   // The eleven V2 climate zones and the snowy custom profile already used by the decor exporter.
@@ -298,6 +304,7 @@ function formatSummary(plan) {
     `- ${s.populations[250]} settlements of 250, ${s.populations[15000]} of 15,000 and ${s.populations[50000]} of 50,000. The 50,000 population applies only to inland towns in the V2 Modern or Futuristic group.`,
     `- ${s.inland.uniquePairs}/${s.inland.expectedPairs} biome × terrain pairs across ${s.inland.contexts} inland maps. ${s.inland.contexts - s.inland.uniquePairs} pairs repeat with distinct seeds.`,
     `- ${s.styles.main} main-style shots (${s.styles.mainPercent}%) and ${s.styles.restricted} restricted-style shots (${s.styles.restrictedPercent}%). All restricted styles are on inland 2D far shots.`,
+    `- Every view uses ${RULES.display.label} (roof mode \`${RULES.display.buildingDetail}\`).`,
     `- Illustration uses the qualification ground look and custom preset, with ${s.illustrationVariants['fantasy-color']} watercolour and ${s.illustrationVariants['fantasy-ink']} ink shots.`,
     '',
     '## Styles and seasons of the 2D views',
@@ -349,17 +356,25 @@ const { values } = parseArgs({
     rows: { type: 'string' },
     redo: { type: 'boolean' },
     angle: { type: 'string' },
+    v2: { type: 'string' },
+    engine: { type: 'string' },
+    'neural-source': { type: 'string' },
+    neural: { type: 'string' },
     'fresh-profile': { type: 'boolean' },
     'profile-worker': { type: 'string' },
+    slots: { type: 'string', default: '1' },
     help: { type: 'boolean' },
   },
 });
 if (values.help || (!values['plan-only'] && !values.capture)) {
-  console.log('Usage: node web/scripts/sheets/regen.mjs --plan-only [--out path] [--gen tag]\n       node web/scripts/sheets/regen.mjs --capture [--rows culture--context,...] [--redo]');
+  console.log(
+    'Usage: node web/scripts/sheets/regen.mjs --plan-only [--out path] [--gen tag]\n       node web/scripts/sheets/regen.mjs --capture [--rows culture--context,...] [--redo] [--slots 1-6] [--profile-worker name] [--v2 url] [--engine url] [--neural-source neural-wasm|neural|neural-python] [--neural url]',
+  );
   process.exit(values.help ? 0 : 1);
 }
 if (values['plan-only'] && values.capture) throw new Error('Choose --plan-only or --capture');
 if (values['plan-only'] && (values.rows || values.redo)) throw new Error('--rows and --redo apply to capture runs');
+if (!/^[1-6]$/.test(values.slots)) throw new Error('--slots takes 1 to 6 capture lanes');
 if (!/^[a-z0-9][a-z0-9-]{0,23}$/.test(values.gen)) throw new Error('Use a lowercase alphanumeric generation tag, with optional hyphens');
 const out = resolve(REPO, values.out);
 const plan = buildPlan(values.gen);
@@ -369,7 +384,7 @@ writeFileSync(join(out, 'PLAN-SUMMARY.md'), formatSummary(plan));
 
 const s = plan.summary;
 console.log(`Debug grid: ${s.cultureCount} cultures, ${s.contextCount} contexts, ${s.shotCount} shots`);
-console.log(`Styles: ${s.styles.mainPercent}% main, ${s.styles.restrictedPercent}% inland far only. All seven styles in every season.`);
+console.log(`Styles: ${s.styles.mainPercent}% main, ${s.styles.restrictedPercent}% inland far only. All ${Object.keys(RULES.styles).length} styles in every season.`);
 console.log(
   `Seasons: ${Object.keys(RULES.seasons)
     .map(season => `${season} ${s.seasons[season]}`)

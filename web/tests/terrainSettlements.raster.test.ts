@@ -49,7 +49,10 @@ describe('completed terrain adapter for Rust settlements', () => {
     t.height.fill(-30);
     t.caveMask = Uint8Array.from(t.height, (_, i) => Number(i % 64 < 8 || i % 64 >= 56));
     const result = await runSettlementRequest({
-      id: 1, seed: 'underdark-below-datum', raster: settlementRaster(t), roads: null,
+      id: 1,
+      seed: 'underdark-below-datum',
+      raster: settlementRaster(t),
+      roads: null,
       place: { ...defaultSettlementConfig(), mode: 'list', list: [{ ...defaultSettlementConfig().main, key: 'main', population: 250, culture: 'drow-enclave' }] },
     });
     if ('error' in result) throw new Error(result.error);

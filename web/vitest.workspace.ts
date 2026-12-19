@@ -78,7 +78,7 @@ const slow = [
   'tests/workflow.test.ts',
 ];
 
-export default defineWorkspace([
-  { extends: './vitest.config.ts', test: { name: 'fast', include: ['tests/**/*.test.ts'], exclude: [...configDefaults.exclude, ...slow, 'tests/timing/**'] } },
-  { extends: './vitest.config.ts', test: { name: 'slow', include: slow } },
-]);
+// Test tiers (smoke, changed, full): docs/TESTING.md.
+export const fast = { extends: './vitest.config.ts', test: { name: 'fast', include: ['tests/**/*.test.ts'], exclude: [...configDefaults.exclude, ...slow, 'tests/timing/**'] } };
+
+export default defineWorkspace([fast, { extends: './vitest.config.ts', test: { name: 'slow', include: slow } }]);

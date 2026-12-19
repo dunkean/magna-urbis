@@ -64,7 +64,10 @@ export class BuildingTurntable {
   private visible = false;
   private spinning = true;
 
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly onError: (error: unknown) => void) {
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly onError: (error: unknown) => void,
+  ) {
     const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: true });
     if (!gl) throw new Error('WebGL2 is unavailable.');
     this.gl = gl;
@@ -138,9 +141,7 @@ export class BuildingTurntable {
           box[i + 3] = Math.max(box[i + 3], bounds[i + 3]);
         }
       }
-      this.target = Number.isFinite(box[0])
-        ? { x: (box[0] + box[3]) / 2, y: (box[1] + box[4]) / 2, z: (box[2] + box[5]) / 2, radius: Math.max(0.1, Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]) / 2) }
-        : undefined;
+      this.target = Number.isFinite(box[0]) ? { x: (box[0] + box[3]) / 2, y: (box[1] + box[4]) / 2, z: (box[2] + box[5]) / 2, radius: Math.max(0.1, Math.hypot(box[3] - box[0], box[4] - box[1], box[5] - box[2]) / 2) } : undefined;
     }
     if (identity !== this.identity) {
       this.zoom = 1;

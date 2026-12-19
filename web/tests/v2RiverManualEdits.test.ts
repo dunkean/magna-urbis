@@ -4,7 +4,15 @@ import type { RiverLine } from '../src/ui/riverVectors';
 import type { World } from '../src/gen/types';
 import { DRAWN_RIVER_ID_BASE, deletedStreams, drawnRiverOf, manualEditsOf, reapplyManualEdits, riverCapability, withManualEdits, type ManualWater } from '../src/v2/riverManualEdits';
 
-const line = (id: number, joins: number, source: number, points: number[]): RiverLine => ({ id, joins, reachCells: [source, source + 1], points, area: points.filter((_, i) => i % 2 === 0).map(() => 1), level: points.filter((_, i) => i % 2 === 0).map(() => 0), kind: points.filter((_, i) => i % 2 === 0).map(() => 0) });
+const line = (id: number, joins: number, source: number, points: number[]): RiverLine => ({
+  id,
+  joins,
+  reachCells: [source, source + 1],
+  points,
+  area: points.filter((_, i) => i % 2 === 0).map(() => 1),
+  level: points.filter((_, i) => i % 2 === 0).map(() => 0),
+  kind: points.filter((_, i) => i % 2 === 0).map(() => 0),
+});
 const network = (rivers: RiverLine[], extra: Partial<NonNullable<VectorWater['rivers']>> = {}) => ({ rivers, oxbows: [], braids: [], distributaries: [], lengthKm: 10, meanderRuns: 0, meanderKm: 0, braidedKm: 0, avulsions: 0, deltas: 0, ms: 0, ...extra });
 const water = (rivers: RiverLine[], extra: Partial<NonNullable<VectorWater['rivers']>> = {}): VectorWater => ({ hydro: { n: 4 }, rivers: network(rivers, extra) }) as unknown as VectorWater;
 
@@ -14,7 +22,15 @@ const A = line(1, -1, 10, [0, 0, 100, 0]),
   C = line(3, 2, 30, [80, 80, 50, 50]),
   D = line(4, -1, 40, [0, 200, 100, 200]);
 const drawnLine: RiverLine = { id: DRAWN_RIVER_ID_BASE, joins: -1, points: [0, 300, 100, 300], area: [1, 1], level: [0, 0], kind: [0, 0] };
-const drawn = { id: DRAWN_RIVER_ID_BASE, controls: [{ x: 0, y: 300 }, { x: 100, y: 300 }], width: 8, line: drawnLine };
+const drawn = {
+  id: DRAWN_RIVER_ID_BASE,
+  controls: [
+    { x: 0, y: 300 },
+    { x: 100, y: 300 },
+  ],
+  width: 8,
+  line: drawnLine,
+};
 
 describe('manual river edits over native replays', () => {
   it('removes a deleted course with its upstream tributaries and keeps unrelated rivers', () => {
@@ -58,7 +74,15 @@ describe('manual river edits over native replays', () => {
 
   it('finds the drawn river behind a projected river and reports capabilities with reasons', () => {
     const vector = { ...withManualEdits(water([A, drawnLine]), { deletedSources: [], drawn: [drawn] }), editSource: { height: new Float32Array(16), creations: [] } };
-    const world = { terrain: { rivers: [{ id: 1, reachCells: [10, 11], path: [], width: [] }, { id: DRAWN_RIVER_ID_BASE, path: [], width: [] }], v2NativeTerrain: { water: vector } } } as unknown as World;
+    const world = {
+      terrain: {
+        rivers: [
+          { id: 1, reachCells: [10, 11], path: [], width: [] },
+          { id: DRAWN_RIVER_ID_BASE, path: [], width: [] },
+        ],
+        v2NativeTerrain: { water: vector },
+      },
+    } as unknown as World;
     expect(drawnRiverOf(world, 1)?.width).toBe(8);
     expect(drawnRiverOf(world, 0)).toBeUndefined();
     expect(riverCapability(world)).toEqual({ draw: 'vector', create: true });

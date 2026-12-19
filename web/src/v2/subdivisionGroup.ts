@@ -18,11 +18,7 @@ import { pointInRing } from '../gen/geo/poly';
 type Pt = { x: number; y: number };
 
 /** The editable fields of each level (shape, parts, deletion and salt have their own commands). */
-export const GROUP_FIELDS: Record<SubdivisionKind, readonly string[]> = {
-  quarter: ['culture', 'buildingCulture', 'tissue', 'role', 'zone', 'density', 'wealth'],
-  block: ['culture', 'role', 'density'],
-  parcel: ['culture', 'role', 'function', 'households', 'enclosure'],
-};
+export const GROUP_FIELDS: Record<SubdivisionKind, readonly string[]> = { quarter: ['culture', 'buildingCulture', 'tissue', 'role', 'zone', 'density', 'wealth'], block: ['culture', 'role', 'density'], parcel: ['culture', 'role', 'function', 'households', 'enclosure'] };
 export const NUMERIC_FIELDS = new Set(['density', 'wealth', 'households']);
 
 type Entries = Record<string, Record<string, unknown>>;
@@ -162,9 +158,7 @@ export interface Footprint {
 }
 export function affectedFootprint(shapes: readonly LotShape[], lots: number, buildings: number): Footprint {
   const points = shapes.flatMap(s => s.outer);
-  const box = points.length
-    ? { minX: Math.min(...points.map(p => p.x)), minY: Math.min(...points.map(p => p.y)), maxX: Math.max(...points.map(p => p.x)), maxY: Math.max(...points.map(p => p.y)) }
-    : undefined;
+  const box = points.length ? { minX: Math.min(...points.map(p => p.x)), minY: Math.min(...points.map(p => p.y)), maxX: Math.max(...points.map(p => p.x)), maxY: Math.max(...points.map(p => p.y)) } : undefined;
   return { areas: shapes.length, area: shapes.reduce((sum, s) => sum + area(s), 0), lots, buildings, box };
 }
 

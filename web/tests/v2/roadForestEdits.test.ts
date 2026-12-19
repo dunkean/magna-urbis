@@ -60,14 +60,13 @@ describe('forest clearings follow edited roads', () => {
   });
   it('uses the edited network even when a differently segmented land-use snapshot still contains the old road', async () => {
     const w = world();
-    w.landuse = {
-      areas: [],
-      reserve: [],
-      farmsteads: [],
-      forestCorridors: [{ path: [path[0], { x: 500, y: 300 }, path[1]], half: 5.5 }],
-    };
+    w.landuse = { areas: [], reserve: [], farmsteads: [], forestCorridors: [{ path: [path[0], { x: 500, y: 300 }, path[1]], half: 5.5 }] };
     const before = await v2BuildingOccupation(w).read();
-    const next = setRoadPath(w, 0, path.map(p => ({ ...p, y: 700 }))).world;
+    const next = setRoadPath(
+      w,
+      0,
+      path.map(p => ({ ...p, y: 700 })),
+    ).world;
     expect(next.landuse?.forestCorridors?.some(c => c.path.length === 3)).toBe(true);
     const after = await v2BuildingOccupation(next).read();
     expect(sample(before!, 500, 300)[3]).toBeLessThan(128);

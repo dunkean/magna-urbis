@@ -44,6 +44,8 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.editTrace.arm(selector)                  // correlate the next trusted click on this command (optional)
 //   __v2Test.editTrace.report()                       // click diagnostics, last local run, renderer milestones and counters
 //   await __v2Test.setShotAppearance(preset, season, custom?, trees3d?) // update only the display before framing a capture
+//   await __v2Test.buildingDetail(mode?)            // Quality control › Detail of this browser ('minimal' | 'flat' | 'v2' | 'crafted' = Low … Extra):
+//                                                     // sets `mode` when given -> { chosen, quality, effective, presented } (roof mode of the look on screen)
 //   await __v2Test.settled({ timeout?, view? })       // resolves once a frame of the last look asked and of the camera is
 //                                                     // drawn complete (FrameState); rejects with the state and its problems
 //   await __v2Test.groundBench({ repeats?, compileRuns?, worldRuns?, tiles?, dump? })
@@ -87,6 +89,7 @@ import { displayRecord } from '../render/displayReport';
 import { styleReport, type StyleReportInput } from '../render/style/report';
 import { TERRAIN_RELIEFS } from './terrainSettings';
 import type { CompositionRecipe, PresetId } from '../render/composition';
+import type { RoofMode } from '../render/roofMode';
 import { editMeasurements, type EditSelection } from './editMeasurements';
 
 export interface V2TestBindings {
@@ -385,6 +388,14 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       }
       await bindings.refreshAppearance();
       return recipe.ground.variant;
+    },
+    /** The building detail level of the toolbar's Quality control, as its Detail select sets it; `effective` is what a live
+     * draw uses (low at Light quality), `presented` the roof mode of the look last presented. */
+    async buildingDetail(mode?: RoofMode) {
+      const { buildingDetailFor, getBuildingDetailPreference, getDisplayQuality, setBuildingDetailPreference } = await import('../render/displayQuality');
+      if (mode) setBuildingDetailPreference(mode);
+      const quality = getDisplayQuality();
+      return { chosen: getBuildingDetailPreference(), quality, effective: buildingDetailFor(quality), presented: bindings.styleReportInput().presentedLook?.composition.buildings.roof };
     },
     /** Generates a catalogue terrain using the shared Rust bridge and exports it without rendering. */
     async exportDecor(query: string, file: string, extra?: import('./testTerrainExport').CatalogDecorOptions) {

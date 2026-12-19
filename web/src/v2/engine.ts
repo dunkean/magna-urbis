@@ -787,14 +787,7 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
       Number(world.stats['v2.regionalRoads'] ?? world.roads?.length ?? 0),
       undefined,
       (world.terrain as V2TerrainLayer).v2NaturalForest
-        ? {
-            footprint: world.urban.footprintH ?? [],
-            population: world.urban.population,
-            naturalForest: (world.terrain as V2TerrainLayer).v2NaturalForest,
-            cropSurplus: region.cropSurplus,
-            farmlandShare: region.farmlandShare,
-            farmingIntensity: region.farmingIntensity,
-          }
+        ? { footprint: world.urban.footprintH ?? [], population: world.urban.population, naturalForest: (world.terrain as V2TerrainLayer).v2NaturalForest, cropSurplus: region.cropSurplus, farmlandShare: region.farmlandShare, farmingIntensity: region.farmingIntensity }
         : undefined,
       soil,
       settings.runtime?.backend === 'native' ? { profile: 'local', server: loopbackServer(settings.runtime.localServer ?? 'http://127.0.0.1:8791') } : undefined,

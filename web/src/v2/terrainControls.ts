@@ -71,7 +71,10 @@ const ui = {
     'Carte volumineuse pour cet appareil : la génération risque de manquer de mémoire. Réduisez la largeur de la carte ou augmentez le pas d’échantillonnage.',
   ),
   imagePixels: copy('The image has {pixels} × {pixels} pixels: its size and its resolution go together.', 'L’image a {pixels} × {pixels} pixels : sa taille et sa résolution sont liées.'),
-  extentHelp: copy('Set the east–west and north–south distances. The presets and slider set both sides to the same size. Changing spacing can change drainage for the same seed.', 'Réglez les distances est–ouest et nord–sud. Les préréglages et le curseur règlent les deux côtés à la même taille. Changer le pas peut modifier le drainage pour une même graine.'),
+  extentHelp: copy(
+    'Set the east–west and north–south distances. The presets and slider set both sides to the same size. Changing spacing can change drainage for the same seed.',
+    'Réglez les distances est–ouest et nord–sud. Les préréglages et le curseur règlent les deux côtés à la même taille. Changer le pas peut modifier le drainage pour une même graine.',
+  ),
   unit: copy('Map distance unit', 'Unité de distance de la carte'),
   coasts: copy('Sea directions', 'Directions de la mer'),
   coastHelp: copy('Combine directions freely. All eight surround the map with sea.', 'Combinez les directions. Les huit entourent la carte de mer.'),
@@ -722,7 +725,10 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     const min = capability.minWidth,
       max = capability.maxWidth;
     const dimensions = mapDimensions(metres, settings.options);
-    for (const [input, side] of [[width, dimensions.width], [height, dimensions.height]] as const) {
+    for (const [input, side] of [
+      [width, dimensions.width],
+      [height, dimensions.height],
+    ] as const) {
       input.min = String(min / factor);
       input.max = String(max / factor);
       input.step = 'any';

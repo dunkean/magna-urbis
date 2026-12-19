@@ -7,7 +7,9 @@ import type { LandUseLayer } from '../src/gen/types';
 
 describe('land-use class looks (LU-5)', () => {
   it('gives every refined class of the contract a look and a GPU slot', () => {
-    const refined = Object.entries(contract.classes as Record<string, { parent?: string }>).filter(([, c]) => c.parent).map(([id]) => id);
+    const refined = Object.entries(contract.classes as Record<string, { parent?: string }>)
+      .filter(([, c]) => c.parent)
+      .map(([id]) => id);
     expect(LAND_CLASSES).toEqual(refined);
     for (const id of LAND_CLASSES) expect(LAND_CLASS_LOOKS[id].label).toHaveLength(2);
     const { uLandClassTint, uLandClassShape } = landClassUniforms();
@@ -23,7 +25,15 @@ describe('land-use class looks (LU-5)', () => {
       { x: x + 100, y: 100 },
       { x, y: 100 },
     ];
-    const layer: LandUseLayer = { areas: [{ kind: 'orchard', landClass: 'vineyard', rowSpacing: 2.6, poly: square(0) }, { kind: 'field', poly: square(200) }, { kind: 'pasture', landClass: 'paddock', poly: square(400) }], farmsteads: [], reserve: [] };
+    const layer: LandUseLayer = {
+      areas: [
+        { kind: 'orchard', landClass: 'vineyard', rowSpacing: 2.6, poly: square(0) },
+        { kind: 'field', poly: square(200) },
+        { kind: 'pasture', landClass: 'paddock', poly: square(400) },
+      ],
+      farmsteads: [],
+      reserve: [],
+    };
     const raster = landClassRaster(layer)!;
     const at = (x: number, y: number) => raster.data[Math.floor((y - raster.y) / (raster.width / raster.n)) * raster.n + Math.floor((x - raster.x) / (raster.width / raster.n))];
     // Low five bits: the class; top three: the row spacing level (4, the class period, without a spacing).

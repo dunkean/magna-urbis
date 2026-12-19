@@ -187,7 +187,8 @@ async function probeWebGpuAdapter(page) {
         const adapter = await Promise.race([
           navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' }),
           new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error('Timed out verifying the WebGPU adapter')), 10_000);
+            // Dawn's D3D12 adapter request has taken about 60 s on the capture machine (2026-12-19).
+            timer = setTimeout(() => reject(new Error('Timed out verifying the WebGPU adapter')), 120_000);
           }),
         ]);
         if (!adapter) throw new Error('WebGPU RTX 4090 adapter unavailable');

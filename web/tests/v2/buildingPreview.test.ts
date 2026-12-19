@@ -37,7 +37,9 @@ it('discards superseded details, serializes dispatch and caches only the exact r
   const scene = { buildings: [a, b] } as PlacementBatch;
   const completed = (building: PlacedBuilding) => ({ building: { ...building }, geometryBytes: 128, vertices: 3, diagnostics: [] });
   let release!: () => void;
-  const first = new Promise<void>(resolve => { release = resolve; });
+  const first = new Promise<void>(resolve => {
+    release = resolve;
+  });
   let calls = 0;
   const load = vi.fn(async (base: PlacedBuilding) => {
     if (++calls === 1) await first;

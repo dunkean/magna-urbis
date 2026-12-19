@@ -15,9 +15,11 @@ type Approach = { source: string; from: Vec2; entry: Vec2; piece: RoadPiece; ser
 function frontage(path: Polyline, center: Vec2, radius: number, world: World, joined: Set<Vec2>, mergeDistance: number) {
   const { height, water } = world.terrain;
   for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i];
+    const a = path[i - 1],
+      b = path[i];
     if (distance(center, a) >= radius || distance(center, b) < radius) continue;
-    const dx = b.x - a.x, dy = b.y - a.y;
+    const dx = b.x - a.x,
+      dy = b.y - a.y;
     const len2 = dx * dx + dy * dy;
     const dot = (a.x - center.x) * dx + (a.y - center.y) * dy;
     const t = (Math.sqrt(dot * dot + len2 * (radius * radius - distance(center, a) ** 2)) - dot) / len2;
@@ -89,10 +91,15 @@ export async function routeFmgRoadGuides(world: World, town: RoadSite, anchor: V
   for (const [i, approach] of ordered.entries()) {
     const central = approach === primary || approach === through || !spines.length;
     const radius = town.radius * (0.72 + 0.1 * Math.min(3, classRank(approach)) + rng.fork(String(i)).range(0, 0.21));
-    const junction = !approach.serves || central || serving.length < 3 ? undefined : spines.flatMap(street => {
-      const crossing = frontage(street.path, town.center, radius, world, joined, Math.max(10, street.width + approach.piece.width));
-      return crossing ? [{ street, ...crossing }] : [];
-    }).sort((a, b) => distance(a.point, approach.entry) - distance(b.point, approach.entry))[0];
+    const junction =
+      !approach.serves || central || serving.length < 3
+        ? undefined
+        : spines
+            .flatMap(street => {
+              const crossing = frontage(street.path, town.center, radius, world, joined, Math.max(10, street.width + approach.piece.width));
+              return crossing ? [{ street, ...crossing }] : [];
+            })
+            .sort((a, b) => distance(a.point, approach.entry) - distance(b.point, approach.entry))[0];
     const branch = junction && distance(junction.point, approach.entry) > world.mapSize / resolution ? await fit(approach, junction.point) : undefined;
     if (branch && junction) {
       // Share a vertex so exit analysis and the city engine see the same connected road graph.

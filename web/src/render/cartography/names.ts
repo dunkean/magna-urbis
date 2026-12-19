@@ -102,7 +102,7 @@ export function createNames(c: CartographyContext) {
       textLabelsOf = mapLabels;
       const replaced = (c.world.names?.entries ?? []).flatMap(e => (e.replacedAnchor ? [e.replacedAnchor] : []));
       combinedLabels = sources?.length ? [...mapLabels, ...sources.flatMap(source => cityTextLabels(source, text, pal, c.world)).filter(label => !replaced.some(p => Math.abs(p.x - label.x) < 0.01 && Math.abs(p.y - label.y) < 0.01))] : mapLabels;
-      zoomRanges = combinedLabels.flatMap(label => label.zoom ? [label.zoom] : []);
+      zoomRanges = combinedLabels.flatMap(label => (label.zoom ? [label.zoom] : []));
     }
     placedLast = [];
     if (!overlays.labels || !combinedLabels.length || !measure) return false;

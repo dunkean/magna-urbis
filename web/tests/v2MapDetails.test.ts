@@ -14,10 +14,7 @@ import { parseProject, serializeProject } from '../src/v2/project';
 import { defaultSettings } from '../src/v2/settings';
 
 const lot: [number, number] = [52, 64];
-const castle = {
-  id: 'standalone-1', center: { x: 1000, y: 1000 }, angle: 30, culture: 'medieval', role: CASTLE,
-  seed: 'test', lot, ...castlePlan(lot, 'test'), ruin: false,
-};
+const castle = { id: 'standalone-1', center: { x: 1000, y: 1000 }, angle: 30, culture: 'medieval', role: CASTLE, seed: 'test', lot, ...castlePlan(lot, 'test'), ruin: false };
 describe('Standalone castle and map limits', () => {
   it('uses the same rotated footprints when toggling ruins, with variable broken walls and no roofs', () => {
     const model = (ruin: boolean) => {
@@ -25,7 +22,8 @@ describe('Standalone castle and map limits', () => {
       const buildings = farmPlacedBuildings([farm], () => 0);
       return city3dScene({ schema_version: '1', generator_version: 'silhouette', buildings, refusals: [], open_spaces: [] }).buildings;
     };
-    const intact = model(false), ruins = model(true);
+    const intact = model(false),
+      ruins = model(true);
     expect(intact.length).toBe(castle.rings.length);
     expect(intact.map(b => b.footprint)).toEqual(ruins.map(b => b.footprint));
     expect(intact.some(b => b.volumes.some(v => v.roof_height_m > 0))).toBe(true);
@@ -49,7 +47,7 @@ describe('Regional labels', () => {
     const world = { settlements, names: { entries: settlements.map(p => ({ id: 'settlement:' + p.key, sub: 'settlement:' + p.key, kind: 'village', text: p.name, anchor: p.center })) } } as unknown as World;
     applyRpgPins(world, undefined);
     const placed = (scale: number) => placeMapLabels(buildMapLabels(world, 'parchment', PALETTES.parchment), { cx: 1200, cy: 800, scale }, 1200, 500, estimateWidth);
-    const visible = placed(.12);
+    const visible = placed(0.12);
     const marks = visible.filter(p => p.label.kind === 'population');
     expect(marks.map(p => p.label.st.symbol)).toEqual(['hamlet', 'village', 'city']);
     for (const mark of marks) {
@@ -58,10 +56,10 @@ describe('Regional labels', () => {
       expect((mark.symbol!.x - mark.symbol!.r + mark.cx + mark.width / 2) / 2).toBeCloseTo(name.cx);
     }
     expect(placedMapLabelsSvg(marks, PALETTES.parchment)).toContain('<path');
-    expect(placed(.2).some(p => (p.opacity ?? 1) < 1)).toBe(true);
-    expect(placed(.5).some(p => p.label.kind === 'population')).toBe(false);
+    expect(placed(0.2).some(p => (p.opacity ?? 1) < 1)).toBe(true);
+    expect(placed(0.5).some(p => p.label.kind === 'population')).toBe(false);
     applyRpgPins(world, { populationMarkers: { enabled: false } });
-    expect(placed(.12).some(p => p.label.kind === 'population')).toBe(false);
+    expect(placed(0.12).some(p => p.label.kind === 'population')).toBe(false);
   });
   it('keeps individual RPG pin typography through project loading and label layout', () => {
     const settings = defaultSettings();

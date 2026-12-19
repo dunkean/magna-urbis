@@ -109,12 +109,7 @@ export function withoutPieces(building: PlacedBuilding, rings: readonly Polygon[
   const footprint = building.footprint.filter(piece => !removed(piece.outer));
   if (!footprint.length) return undefined;
   if (footprint.length === building.footprint.length) return building;
-  return {
-    ...building,
-    footprint,
-    roof_footprint: building.roof_footprint.filter(piece => !removed(piece.outer)),
-    volumes: building.volumes.filter(volume => !removed(volume.footprint[0]?.outer)),
-  };
+  return { ...building, footprint, roof_footprint: building.roof_footprint.filter(piece => !removed(piece.outer)), volumes: building.volumes.filter(volume => !removed(volume.footprint[0]?.outer)) };
 }
 
 /** A plain volume standing on a 2D footprint, for an edited house whose native model is unknown or no longer fits. */

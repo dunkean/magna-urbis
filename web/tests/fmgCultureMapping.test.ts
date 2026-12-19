@@ -42,7 +42,12 @@ it('keeps new FMG name bases distinct from legacy numeric indices and culture la
   expect(resolveFmgNameBase('dovahzul', 'Norse')).toBe('Draconic');
 
   const burg = { format: 'fmg-burg-v1', i: 17, name: 'Test burg', population: 1800 };
-  for (const [baseId, culture] of [['georgian', 'russian-kremlin'], ['khmer', 'khmer'], ['maya', 'maya'], ['tibetan', 'tibetan-monastery']] as const) {
+  for (const [baseId, culture] of [
+    ['georgian', 'russian-kremlin'],
+    ['khmer', 'khmer'],
+    ['maya', 'maya'],
+    ['tibetan', 'tibetan-monastery'],
+  ] as const) {
     expect(parseAzgaarBurg(JSON.stringify({ ...burg, culture: { baseId, base: 'Nordic', name: 'Norse' } }))?.culture).toBe(culture);
   }
 });

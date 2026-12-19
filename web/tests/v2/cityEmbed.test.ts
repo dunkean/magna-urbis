@@ -307,7 +307,14 @@ describe('city iframe contract', () => {
     expect([...minimalFeatures(world, { cities, cityByKey: {} })].map(f => f.layer)).toEqual(['building']);
   });
   it('distinguishes reserves in the lightweight plan without changing its opening bounds', () => {
-    const shape = (x: number) => ({ outer: [{ x, y: 0 }, { x: x + 20, y: 0 }, { x, y: 20 }], holes: [] });
+    const shape = (x: number) => ({
+      outer: [
+        { x, y: 0 },
+        { x: x + 20, y: 0 },
+        { x, y: 20 },
+      ],
+      holes: [],
+    });
     const blocks = [
       { kind: 'block', shape: shape(0) },
       { kind: 'reserve', shape: shape(100) },
@@ -446,7 +453,13 @@ describe('city iframe contract', () => {
       { layer: 'landmark#a8967e', points: [{ x: 750, y: 700 }] },
       { layer: 'parcel', points: [outerPlot] },
       { layer: 'block', points: [otherEdge] },
-      { layer: 'path', points: [{ x: 0, y: 0 }, { x: 1500, y: 1500 }] },
+      {
+        layer: 'path',
+        points: [
+          { x: 0, y: 0 },
+          { x: 1500, y: 1500 },
+        ],
+      },
     ])!;
     const visible = viewRect(cityEmbedView(bounds, 401, 322, 1500), 401, 322);
     for (const { x, y } of [outlyingRoof, outerPlot, otherEdge]) {
@@ -494,11 +507,19 @@ describe('city iframe contract', () => {
   });
 
   it('uses the preview height while keeping both groups of a scattered village in view', () => {
-    const homes = (count: number, x: number, y: number) => Array.from({ length: count }, (_, i) => {
-      const bx = x + (i % 10) * 11;
-      const by = y + Math.floor(i / 10) * 12;
-      return { poly: [{ x: bx, y: by }, { x: bx + 8, y: by }, { x: bx + 8, y: by + 8 }, { x: bx, y: by + 8 }] };
-    });
+    const homes = (count: number, x: number, y: number) =>
+      Array.from({ length: count }, (_, i) => {
+        const bx = x + (i % 10) * 11;
+        const by = y + Math.floor(i / 10) * 12;
+        return {
+          poly: [
+            { x: bx, y: by },
+            { x: bx + 8, y: by },
+            { x: bx + 8, y: by + 8 },
+            { x: bx, y: by + 8 },
+          ],
+        };
+      });
     const town = { mapSize: 2000, urban: { buildings: [...homes(80, 450, 1400), ...homes(20, 870, 180)] } } as unknown as World;
     const view = cityEmbedView(cityEmbedBounds(town), 401, 322, town.mapSize);
     const visible = viewRect(view, 401, 322);

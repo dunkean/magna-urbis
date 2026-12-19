@@ -13,8 +13,28 @@ const N = 40,
 // One main road crosses the river at y = 130.
 function fixture(): World {
   const rivers: River[] = [
-    { id: 0, path: [{ x: 100, y: 0 }, { x: 100, y: 100 }, { x: 100, y: 199 }], width: [8, 8, 8], main: true, mouth: 'edge' },
-    { id: 1, host: 0, path: [{ x: 20, y: 50 }, { x: 60, y: 50 }, { x: 99, y: 50 }], width: [4, 4, 4], mouth: 'river' },
+    {
+      id: 0,
+      path: [
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 100, y: 199 },
+      ],
+      width: [8, 8, 8],
+      main: true,
+      mouth: 'edge',
+    },
+    {
+      id: 1,
+      host: 0,
+      path: [
+        { x: 20, y: 50 },
+        { x: 60, y: 50 },
+        { x: 99, y: 50 },
+      ],
+      width: [4, 4, 4],
+      mouth: 'river',
+    },
   ];
   const water = new Uint8Array(N * N);
   for (const river of rivers)
@@ -22,14 +42,7 @@ function fixture(): World {
       forCellsNearPolyline([river.path[j - 1], river.path[j]], N, N, CELL, Math.max(CELL * 0.6, river.width[j] / 2), i => {
         water[i] = 3;
       });
-  const terrain = {
-    height: { w: N, h: N, cell: CELL, data: new Float32Array(N * N).fill(10) },
-    water,
-    lakes: [],
-    rivers,
-    coastline: [],
-    seaLevel: 0,
-  } as unknown as World['terrain'];
+  const terrain = { height: { w: N, h: N, cell: CELL, data: new Float32Array(N * N).fill(10) }, water, lakes: [], rivers, coastline: [], seaLevel: 0 } as unknown as World['terrain'];
   const road: Vec2[] = [
     { x: 40, y: 130 },
     { x: 170, y: 130 },

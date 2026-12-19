@@ -22,23 +22,29 @@ registerMessages({
 });
 
 export function mountBuildingPlaceSearch(state: PageState, actions: PageActions): void {
-  const host = $('#building-place-search'), map = $('#map');
-  const panel = document.createElement('details'), summary = document.createElement('summary');
+  const host = $('#building-place-search'),
+    map = $('#map');
+  const panel = document.createElement('details'),
+    summary = document.createElement('summary');
   setText(summary, 'Find buildings');
   panel.append(summary);
   const townName = document.createElement('p');
   townName.className = 'hint';
   townName.setAttribute('data-l10n-keep', '');
-  const label = document.createElement('label'), input = document.createElement('input');
+  const label = document.createElement('label'),
+    input = document.createElement('input');
   setText(label, 'Name or type');
   label.htmlFor = input.id = 'building-place-query';
   input.type = 'search';
   input.autocomplete = 'off';
   input.setAttribute('data-i18n-placeholder', 'Inn, temple, palace…');
-  const status = document.createElement('p'), list = document.createElement('ul');
+  const status = document.createElement('p'),
+    list = document.createElement('ul');
   status.className = 'hint';
   status.setAttribute('role', 'status');
-  const pager = document.createElement('div'), previous = document.createElement('button'), next = document.createElement('button');
+  const pager = document.createElement('div'),
+    previous = document.createElement('button'),
+    next = document.createElement('button');
   pager.className = 'building-place-pager';
   previous.type = next.type = 'button';
   setText(previous, 'Previous results');
@@ -53,8 +59,16 @@ export function mountBuildingPlaceSearch(state: PageState, actions: PageActions)
   overlay.setAttribute('hidden', '');
   map.append(overlay);
 
-  let world: World | undefined, town = '', locale = '', page = 0, selected: BuildingPlace | undefined, frame = 0, lastView = '';
-  let catalog: readonly BuildingPlace[] = [], results: readonly BuildingPlace[] = [], visible: readonly BuildingPlace[] = [];
+  let world: World | undefined,
+    town = '',
+    locale = '',
+    page = 0,
+    selected: BuildingPlace | undefined,
+    frame = 0,
+    lastView = '';
+  let catalog: readonly BuildingPlace[] = [],
+    results: readonly BuildingPlace[] = [],
+    visible: readonly BuildingPlace[] = [];
 
   function choose(place: BuildingPlace, inspect: boolean): void {
     if (state.busy || state.previewBase || state.world !== world) return;
@@ -78,7 +92,9 @@ export function mountBuildingPlaceSearch(state: PageState, actions: PageActions)
     if (results.length) setText(status, `${start + 1}–${start + visible.length} / ${results.length}`);
     else setText(status, catalog.length ? 'No building matches this search.' : 'Build a settlement to find its buildings.');
     for (const place of visible) {
-      const row = document.createElement('li'), center = document.createElement('button'), sheet = document.createElement('button');
+      const row = document.createElement('li'),
+        center = document.createElement('button'),
+        sheet = document.createElement('button');
       center.type = sheet.type = 'button';
       center.setAttribute('data-l10n-keep', '');
       center.setAttribute('aria-pressed', String(place === selected));
@@ -105,15 +121,18 @@ export function mountBuildingPlaceSearch(state: PageState, actions: PageActions)
   }
 
   function draw(): void {
-    const viewer = state.client.viewer, view = viewer.getView();
-    const width = map.clientWidth, height = map.clientHeight;
+    const viewer = state.client.viewer,
+      view = viewer.getView();
+    const width = map.clientWidth,
+      height = map.clientHeight;
     const key = `${view.cx}/${view.cy}/${view.scale}/${view.pitch}/${view.yaw}/${view.eye}/${width}/${height}`;
     if (key === lastView) return;
     lastView = key;
     overlay.replaceChildren();
     overlay.setAttribute('viewBox', `0 0 ${width} ${height}`);
     if (!input.value.trim() && !selected) return;
-    const projection = viewer.projection(), screen: [number, number] = [0, 0];
+    const projection = viewer.projection(),
+      screen: [number, number] = [0, 0];
     for (const place of visible) {
       const active = place === selected;
       if ((!input.value.trim() && !active) || !projection.project(place.center.x, place.center.y, screen)) continue;
@@ -149,7 +168,7 @@ export function mountBuildingPlaceSearch(state: PageState, actions: PageActions)
       town = currentTown;
       locale = currentLocale;
       input.placeholder = translate('Inn, temple, palace…');
-      townName.textContent = world ? settlementDisplayName(world, town, state.settings) ?? '' : '';
+      townName.textContent = world ? (settlementDisplayName(world, town, state.settings) ?? '') : '';
       catalog = world ? buildingPlaces(world, town, state.settings, currentLocale) : [];
       filter();
     }
@@ -187,6 +206,14 @@ export function mountBuildingPlaceSearch(state: PageState, actions: PageActions)
       list.querySelector('button')?.focus();
     }
   });
-  previous.onclick = () => { page--; selected = undefined; showPage(); };
-  next.onclick = () => { page++; selected = undefined; showPage(); };
+  previous.onclick = () => {
+    page--;
+    selected = undefined;
+    showPage();
+  };
+  next.onclick = () => {
+    page++;
+    selected = undefined;
+    showPage();
+  };
 }

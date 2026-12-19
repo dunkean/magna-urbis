@@ -87,7 +87,10 @@ export function mountPinTool(api: PinToolApi): void {
     editedList = api.getSettings().pins;
     editedList?.forEach((pin, index) => {
       const item = document.createElement('li');
-      const row = document.createElement('div'), locate = document.createElement('button'), label = document.createElement('input'), remove = document.createElement('button');
+      const row = document.createElement('div'),
+        locate = document.createElement('button'),
+        label = document.createElement('input'),
+        remove = document.createElement('button');
       row.className = 'pin-form-row';
       locate.type = remove.type = 'button';
       locate.className = 'quiet';
@@ -117,7 +120,8 @@ export function mountPinTool(api: PinToolApi): void {
         api.changed();
         schedule();
       };
-      const details = document.createElement('details'), summary = document.createElement('summary');
+      const details = document.createElement('details'),
+        summary = document.createElement('summary');
       setText(summary, 'Pin typography');
       details.append(summary);
       const typography = mountLabelTypography(details, updated => {
@@ -188,7 +192,9 @@ export function mountPinTool(api: PinToolApi): void {
       group.style.display = visible ? '' : 'none';
       if (!visible) return;
       group.setAttribute('transform', `translate(${at[0].toFixed(1)} ${at[1].toFixed(1)})`);
-      const number = group.children[1], box = group.children[2] as SVGForeignObjectElement, tip = group.children[3];
+      const number = group.children[1],
+        box = group.children[2] as SVGForeignObjectElement,
+        tip = group.children[3];
       if (number.textContent !== String(i + 1)) number.textContent = String(i + 1);
       const title = pin.text ? `#${i + 1} ${pin.text}` : `#${i + 1}`;
       if (tip.textContent !== title) tip.textContent = title;
@@ -201,7 +207,8 @@ export function mountPinTool(api: PinToolApi): void {
         above = at[1] > height / 2,
         boxWidth = Math.max(0, Math.min(350, (left ? at[0] : width - at[0]) - 20));
       // Flex anchors the message at the near end of the available space without measuring the text.
-      const boxTop = above ? 4 : Math.max(at[1] - 25, 4), boxBottom = above ? at[1] - 8 : height - 4;
+      const boxTop = above ? 4 : Math.max(at[1] - 25, 4),
+        boxBottom = above ? at[1] - 8 : height - 4;
       box.setAttribute('x', String(left ? -boxWidth - 14 : 14));
       box.setAttribute('y', String(boxTop - at[1]));
       box.setAttribute('width', String(boxWidth));

@@ -99,8 +99,7 @@ export function unionBlocks(...sets: (TownBlocks | undefined)[]): TownBlocks | u
 type BlockEdits = Record<string, BlockOverride>;
 /** The settings of a block edit, without its structural fields (outline, split, deletion). */
 const blockSettings = ({ shape: _shape, parts: _parts, deleted: _deleted, deletedParts: _deletedParts, ...settings }: BlockOverride): BlockOverride => settings;
-const settingsOnly = (edits: BlockEdits | undefined): BlockEdits | undefined =>
-  edits && Object.fromEntries(Object.entries(edits).flatMap(([id, edit]) => (Object.keys(blockSettings(edit)).length ? [[id, blockSettings(edit)]] : [])));
+const settingsOnly = (edits: BlockEdits | undefined): BlockEdits | undefined => edits && Object.fromEntries(Object.entries(edits).flatMap(([id, edit]) => (Object.keys(blockSettings(edit)).length ? [[id, blockSettings(edit)]] : [])));
 /** The structural fields of runtime block edits (Rust `blocks::structural`), by key. */
 export function structuralBlockEdits(edits: BlockEdits | undefined): BlockEdits {
   return Object.fromEntries(

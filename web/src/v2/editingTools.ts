@@ -33,8 +33,7 @@ registerMessages(
       Paths: 'Tracés',
       Names: 'Noms',
       'Selection level': 'Niveau de sélection',
-      'Choose the engine for each process. Available hardware and the last execution are shown separately.':
-        'Choisissez le moteur de chaque traitement. Le matériel disponible et la dernière exécution sont présentés séparément.',
+      'Choose the engine for each process. Available hardware and the last execution are shown separately.': 'Choisissez le moteur de chaque traitement. Le matériel disponible et la dernière exécution sont présentés séparément.',
     }).map(([en, fr]) => [en, { en, fr }]),
   ),
 );
@@ -64,12 +63,7 @@ export function networkAccess({ world, busy, preview }: { world: boolean; busy: 
   return world ? 'ready' : 'empty';
 }
 
-const NETWORK_HINTS: Record<NetworkAccess, string> = {
-  empty: 'Create or open a map to edit roads and rivers.',
-  busy: 'Wait for the current operation before editing roads or rivers.',
-  preview: 'Close the terrain preview to edit roads or rivers.',
-  ready: '',
-};
+const NETWORK_HINTS: Record<NetworkAccess, string> = { empty: 'Create or open a map to edit roads and rivers.', busy: 'Wait for the current operation before editing roads or rivers.', preview: 'Close the terrain preview to edit roads or rivers.', ready: '' };
 
 const CATEGORIES = {
   selection: { label: 'Selection', icon: 'display-layers' },
@@ -197,7 +191,8 @@ export function mountEditingTools(api: {
     wallTools.hidden = open !== 'walls';
     zoneTools.hidden = open !== 'zones';
     $('#edit-labels').hidden = open !== 'names';
-    const label = next === 'contours' ? 'Edit outline' : next === 'walls' ? 'Edit wall shape and gates' : open === 'names' ? 'Names & labels' : open ? CATEGORIES[open].label : next === 'town-move' ? 'Move towns' : next === 'placement' ? 'Choose a position on the map' : 'Navigate';
+    const label =
+      next === 'contours' ? 'Edit outline' : next === 'walls' ? 'Edit wall shape and gates' : open === 'names' ? 'Names & labels' : open ? CATEGORIES[open].label : next === 'town-move' ? 'Move towns' : next === 'placement' ? 'Choose a position on the map' : 'Navigate';
     setText($('#active-tool'), label);
     const closeLabel = next.startsWith('network:roads') ? 'Cancel road edits' : 'Close';
     close.setAttribute('aria-label', translate(closeLabel));

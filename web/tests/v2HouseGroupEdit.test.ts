@@ -21,7 +21,12 @@ const settings = (buildings: Record<string, unknown> = {}) => ({ options: { seed
 describe('house group selection', () => {
   const town = [building(0), building(10, { kind: 'inn' }), building(20), building(100)];
   it('picks houses by rectangle or lasso on their footprint centre', () => {
-    expect(housesInRegion(town, square(-1, -1).map(p => ({ x: p.x * 8, y: p.y * 8 })))).toEqual([0, 1, 2]);
+    expect(
+      housesInRegion(
+        town,
+        square(-1, -1).map(p => ({ x: p.x * 8, y: p.y * 8 })),
+      ),
+    ).toEqual([0, 1, 2]);
     const lasso = [
       { x: 8, y: -5 },
       { x: 30, y: -5 },

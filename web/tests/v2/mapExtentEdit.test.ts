@@ -10,8 +10,28 @@ const data = Float32Array.from({ length: n * n }, (_, i) => (i % n) * 3 - Math.f
 const heights = { n, cell, data };
 const world = (extra: Partial<World> = {}) =>
   ({
-    terrain: { height: { w: n, h: n, cell, data }, rivers: [{ path: [{ x: 100, y: 100 }, { x: 1200, y: 100 }], width: [1, 1] }] },
-    roads: [{ path: [{ x: 10, y: 10 }, { x: 20, y: 20 }], kind: 'minor', width: 4 }],
+    terrain: {
+      height: { w: n, h: n, cell, data },
+      rivers: [
+        {
+          path: [
+            { x: 100, y: 100 },
+            { x: 1200, y: 100 },
+          ],
+          width: [1, 1],
+        },
+      ],
+    },
+    roads: [
+      {
+        path: [
+          { x: 10, y: 10 },
+          { x: 20, y: 20 },
+        ],
+        kind: 'minor',
+        width: 4,
+      },
+    ],
     settlements: [{ center: { x: 1200, y: 1200 }, name: 'Far' }],
     stats: {},
     ...extra,

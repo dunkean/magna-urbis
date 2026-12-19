@@ -3,10 +3,16 @@ import { contextGeneration } from '../gpu/context';
 import { GpuStageError } from '../gpu/submission';
 import { MATERIAL_TILE_GUTTER, resetLiveState } from './contract';
 import { roofSceneSun, type RoofSun } from '../roofPlaneLight';
+import { SUN_HORIZON_UNIT, type SunHorizon } from './sunHorizon';
 import type { TerrainLighting } from '../terrainLighting';
 
 export interface MaterialLight extends RoofSun {
+  /** Vertical exaggeration of the light (Lighting panel). The relief's long cast shadows (`reliefShadow`) use it in every
+   * view, so a massif's shadow keeps its length when the camera tilts. */
   exaggeration: number;
+  /** Exaggeration of the tile's own 32 m shadow march when it is not `exaggeration`: the tilted mesh, which already stands
+   * at its displayed relief, marches in metres (1). */
+  marchExaggeration?: number;
   night: boolean;
   heightMin: number;
   heightSpan: number;
@@ -46,7 +52,7 @@ vec3 paperWash(vec3 rgb, float liquid, float canopy, vec3 paper) {
 }`;
 
 /** Longest cast-shadow ray, in metres: the march shades what a tile resolves as objects (crowns, cliffs, buildings),
- * the same at every tier. */
+ * the same at every tier. Relief-scale cast shadows come from the world-space sun horizon (sunHorizon.ts). */
 export const MATERIAL_SHADOW_REACH = 32;
 
 /** Both camera projections address the same texture planes. UVs are relative to the interior. */
@@ -60,6 +66,9 @@ uniform int uMaterialSteps;
 uniform bool uMaterialNight;
 // Painted satellite paper (rgb) and whether it applies (a).
 uniform vec4 uMaterialPaper;
+// The map's sun horizon (sunHorizon.ts): 1 / map side (m), and the light's exaggeration (0: no horizon).
+uniform highp sampler2D uSunHorizon;
+uniform vec2 uMaterialHorizon;
 ${MOONLIGHT_GLSL}
 ${PAPER_WASH_GLSL}
 vec3 paperMaterial(vec3 rgb, float liquid, float canopy) {
@@ -102,6 +111,16 @@ vec3 materialLand(vec3 rgb, vec3 normal, vec3 sun, float roughness, float canopy
   float peak = max(displayRgb.r, max(displayRgb.g, displayRgb.b));
   return peak <= .8 ? displayRgb : displayRgb * ((.8 + .2 * (1. - exp(-(peak - .8) / .2))) / peak);
 }
+// Cast shadow of the relief at a world point: its horizon towards the sun, raised by the light's exaggeration (the same in
+// both views), against the sun's elevation. Sampled by world position, so it is the same whatever tier or mip carries
+// the point. The horizon is R16F or RG8 high and low bytes: both decode as r + g / 255.
+float reliefShadow(vec2 world, vec3 sun) {
+  if (uMaterialHorizon.y == 0.) return 0.;
+  vec2 packed = textureLod(uSunHorizon, world * uMaterialHorizon.x, 0.).rg;
+  float horizon = min(packed.r + packed.g / 255., .99) * 1.5707963;
+  float rise = atan(uMaterialHorizon.y * tan(horizon)), elevation = atan(sun.z, length(sun.xy));
+  return smoothstep(.005, .035, rise - elevation);
+}
 // A plane filtered over the pixel's footprint: its gradients pick the page's mip level and anisotropic taps.
 vec4 materialPlane(vec3 p, int stride, int plane, vec4 grad) {
   return textureGrad(uTiles, vec3(p.xy, p.z + float(plane * stride)), grad.xy, grad.zw);
@@ -110,7 +129,8 @@ vec4 materialTap(vec3 p, int stride, int plane, vec2 offset, float lod) {
   return textureLod(uTiles, vec3(p.xy + offset, p.z + float(plane * stride)), lod);
 }
 // tileGrad: screen derivatives of tile.xy (dFdx, dFdy), zero for one level-0 sample (the top view and its resolved tiles).
-vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye, vec4 tileGrad) {
+// world: the map position (m) of the point. The light of a world point does not depend on the tier or mip that carries it.
+vec3 lightMaterial(vec3 tile, float uvPerMetre, vec2 world, vec3 eye, vec4 tileGrad) {
   ivec3 size = textureSize(uTiles, 0);
   int layers = size.z / 3;
   float side = float(size.x);
@@ -143,7 +163,7 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye, vec4 tileGrad) {
   float shadowMargin = ${MATERIAL_TILE_GUTTER}. - .5 * exp2(ceil(lod));
   float steps = max(float(uMaterialSteps), 1.);
   // The ray is at most MATERIAL_SHADOW_REACH metres at every tier, so a world point's cast shadow does not depend on the
-  // tile that carries it; relief at larger scales is shaded by materialLand's form term.
+  // tile that carries it; the relief's longer shadows come from the world-space horizon below.
   float stepTexels = min(min(1.4 * sampled, shadowMargin / steps), ${MATERIAL_SHADOW_REACH}. * px * uvPerMetre / steps);
   float stepMetres = stepTexels / (px * uvPerMetre);
   vec2 stride = sun.xy * (stepTexels / side);
@@ -153,6 +173,7 @@ vec3 lightMaterial(vec3 tile, float uvPerMetre, vec3 eye, vec4 tileGrad) {
     float rise = (materialHeight(tap) - height) * uMaterialRelief.z;
     shadow = max(shadow, smoothstep(1., 5., rise - t * stepMetres * sun.z));
   }
+  if (uMaterialSteps > 0) shadow = max(shadow, reliefShadow(world, sun));
   float specular = pow(max(dot(normal, normalize(sun + normalize(eye))), 0.), mix(80., 8., masks.a));
   // Where a texel spans crown flanks, average their normal response before
   // applying the BRDF and the raking relief. The coarse root already stores
@@ -207,19 +228,20 @@ precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray uTiles;
 uniform vec2 uResolve; // source slot, interior UV per world metre
+uniform vec2 uResolveOrigin; // world position of the interior's corner (UV 0, 0), m
 out vec4 color;
 ${MATERIAL_LIGHT_GLSL}
 void main() {
   float interior = float(textureSize(uTiles, 0).x) - ${2 * MATERIAL_TILE_GUTTER}.;
   vec2 uv = (gl_FragCoord.xy - ${MATERIAL_TILE_GUTTER}.) / interior;
-  color = vec4(lightMaterial(vec3(uv, uResolve.x), uResolve.y, vec3(0., 0., 1.), vec4(0.)), 1.);
+  color = vec4(lightMaterial(vec3(uv, uResolve.x), uResolve.y, uResolveOrigin + uv / uResolve.y, vec3(0., 0., 1.), vec4(0.)), 1.);
 }`;
 
 type MaterialQuality = 'full' | 'light';
 
 /** The ground cache owns the tile generation and the light key independently. The top view adds lamps after sampling. */
-export function materialLightKey(light: MaterialLight, quality: MaterialQuality): string {
-  return [light.mode ?? 'physical', ...light.direction, light.strength, ...light.fill, light.heightMin, light.heightSpan, light.exaggeration, Number(light.night), ...(light.paper ?? []), quality].join(',');
+export function materialLightKey(light: MaterialLight, quality: MaterialQuality, horizon?: SunHorizon): string {
+  return [light.mode ?? 'physical', ...light.direction, light.strength, ...light.fill, light.heightMin, light.heightSpan, light.exaggeration, Number(light.night), ...(light.paper ?? []), quality, horizon?.revision ?? 0].join(',');
 }
 
 export interface MaterialResolveTile {
@@ -233,6 +255,9 @@ export interface MaterialResolveTile {
   side: number;
   /** Reciprocal of the tile's world-space side. */
   uvPerMetre: number;
+  /** World position of the tile's interior corner (UV 0, 0), m. */
+  originX: number;
+  originY: number;
 }
 
 /** Overhead lighting of one tile at its texel centres. Submit from ground work before publishing the destination slot. */
@@ -270,21 +295,21 @@ export function createMaterialLightResolver(gl: WebGL2RenderingContext) {
   }
 
   const parallel = gl.getExtension('KHR_parallel_shader_compile');
-  let uniforms: { light: ReturnType<typeof materialLightUniforms>; resolve: WebGLUniformLocation | null; tiles: WebGLUniformLocation | null } | undefined;
+  let uniforms: { light: ReturnType<typeof materialLightUniforms>; resolve: WebGLUniformLocation | null; origin: WebGLUniformLocation | null; tiles: WebGLUniformLocation | null } | undefined;
   const checkedPages = new WeakSet<WebGLTexture>();
   const ready = (): boolean => {
     if (gl.isContextLost()) return false;
     if (uniforms) return true;
     if (parallel && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) return false;
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw fail('program', 'Tile lighting shader: ' + gl.getProgramInfoLog(program));
-    uniforms = { light: materialLightUniforms(gl, program), resolve: gl.getUniformLocation(program, 'uResolve'), tiles: gl.getUniformLocation(program, 'uTiles') };
+    uniforms = { light: materialLightUniforms(gl, program), resolve: gl.getUniformLocation(program, 'uResolve'), origin: gl.getUniformLocation(program, 'uResolveOrigin'), tiles: gl.getUniformLocation(program, 'uTiles') };
     return true;
   };
   return {
     ready,
-    resolve(tile: MaterialResolveTile, light: MaterialLight, quality: MaterialQuality): boolean {
+    resolve(tile: MaterialResolveTile, light: MaterialLight, quality: MaterialQuality, horizon?: SunHorizon): boolean {
       if (!ready()) return false;
-      const { source, sourceLayer, target, targetLayer, side, uvPerMetre } = tile;
+      const { source, sourceLayer, target, targetLayer, side, uvPerMetre, originX, originY } = tile;
       if (source === target) throw new Error('Tile lighting needs a different source and destination texture.');
       resetLiveState(gl, fbo, side, side);
       gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, target, 0, targetLayer);
@@ -299,7 +324,8 @@ export function createMaterialLightResolver(gl: WebGL2RenderingContext) {
         const u = uniforms!;
         gl.uniform1i(u.tiles, 0);
         gl.uniform2f(u.resolve, sourceLayer, uvPerMetre);
-        u.light(light, quality);
+        gl.uniform2f(u.origin, originX, originY);
+        u.light(light, quality, horizon);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
         return !gl.isContextLost();
       } finally {
@@ -321,15 +347,28 @@ export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGL
     night = gl.getUniformLocation(program, 'uMaterialNight'),
     paper = gl.getUniformLocation(program, 'uMaterialPaper'),
     lampCount = gl.getUniformLocation(program, 'uMaterialLampCount'),
-    lamps = gl.getUniformLocation(program, 'uMaterialLamps[0]');
-  return (light: MaterialLight, quality: MaterialQuality): void => {
+    lamps = gl.getUniformLocation(program, 'uMaterialLamps[0]'),
+    horizonMap = gl.getUniformLocation(program, 'uMaterialHorizon'),
+    horizonSampler = gl.getUniformLocation(program, 'uSunHorizon');
+  // The horizon sampler gets its own unit once, at link: left on unit 0, it would clash with the tiles' array sampler
+  // at the first draw, lit or not.
+  const current = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
+  gl.useProgram(program);
+  gl.uniform1i(horizonSampler, SUN_HORIZON_UNIT);
+  gl.useProgram(current);
+  /** `horizon`: the map's sun horizon for this light (sunHorizon.ts), bound to its unit; without one the relief casts no long shadow. */
+  return (light: MaterialLight, quality: MaterialQuality, horizon?: SunHorizon): void => {
     gl.uniform4f(sun, ...light.direction, light.strength);
     gl.uniform3f(fill, ...light.fill);
-    gl.uniform3f(relief, light.heightMin, light.heightSpan, light.exaggeration);
+    gl.uniform3f(relief, light.heightMin, light.heightSpan, light.marchExaggeration ?? light.exaggeration);
     gl.uniform1i(mode, light.mode === 'unlit' ? 0 : light.mode === 'hillshade' ? 1 : 2);
     gl.uniform1i(steps, light.strength > 0 ? (quality === 'light' ? 4 : 8) : 0);
     gl.uniform1i(night, Number(light.night));
     gl.uniform4f(paper, ...(light.paper ?? [0, 0, 0]), light.paper ? 1 : 0);
+    gl.uniform2f(horizonMap, horizon ? 1 / horizon.width : 0, horizon ? light.exaggeration : 0);
+    gl.activeTexture(gl.TEXTURE0 + SUN_HORIZON_UNIT);
+    gl.bindTexture(gl.TEXTURE_2D, horizon?.texture ?? null);
+    gl.activeTexture(gl.TEXTURE0);
     if (lampCount) {
       gl.uniform1i(lampCount, (light.townGlow?.length ?? 0) / 3);
       if (light.townGlow?.length) gl.uniform3fv(lamps, light.townGlow);

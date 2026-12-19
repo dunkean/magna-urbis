@@ -52,12 +52,7 @@ export const CROSSING_REASON = {
   wideMinor: 'Water too wide for a minor way: stop the road at the bank (landing).',
   bridge: 'Permanent water on this road: a bridge.',
 } as const;
-export const CROSSING_INVALID = {
-  dry: 'Crossing over dry ground: the water moved or was removed.',
-  fordMain: 'Ford on a main road or highway.',
-  fordWide: 'Ford over wide water.',
-  missing: 'The road runs through water without a bridge or ford. Repair the crossings.',
-} as const;
+export const CROSSING_INVALID = { dry: 'Crossing over dry ground: the water moved or was removed.', fordMain: 'Ford on a main road or highway.', fordWide: 'Ford over wide water.', missing: 'The road runs through water without a bridge or ford. Repair the crossings.' } as const;
 
 /** Narrowest river width (m) at which a ford still works, as in the Rust router. */
 export const FORD_MAX_WIDTH = 3.5;
@@ -200,7 +195,13 @@ function lakeReview(world: World, index: number, tolerance: number): WaterReview
   const ring = world.terrain.lakes[index];
   if (!ring || ring.length < 3) throw new Error('Unknown lake.');
   const reach = tolerance + world.terrain.height.cell,
-    items: WaterDependency[] = [...riversTouching(world, ring, reach), ...regionalCrossings(world, (mid, width) => ringDistance(mid, ring) <= reach + width), ...townBridges(world, (mid, width) => ringDistance(mid, ring) <= reach + width), ...quaysNear(world, p => ringDistance(p, ring) <= reach + 30), ...settlementsNear(world, p => ringDistance(p, ring), reach)];
+    items: WaterDependency[] = [
+      ...riversTouching(world, ring, reach),
+      ...regionalCrossings(world, (mid, width) => ringDistance(mid, ring) <= reach + width),
+      ...townBridges(world, (mid, width) => ringDistance(mid, ring) <= reach + width),
+      ...quaysNear(world, p => ringDistance(p, ring) <= reach + 30),
+      ...settlementsNear(world, p => ringDistance(p, ring), reach),
+    ];
   return { subject: 'lake', items, invalid: items.filter(i => i.invalid).length };
 }
 function bridgeReview(world: World, index: number, tolerance: number): WaterReview {

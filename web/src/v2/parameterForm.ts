@@ -23,11 +23,7 @@ registerMessages({
 });
 
 /** Reuse the editable number as the slider readout. A checkbox keeps explicit true/false and a separate reset keeps inheritance. */
-export function mountUrbanParameterForm(
-  root: HTMLElement,
-  fields: readonly UrbanParameterReadoutField[],
-  bindings: ParameterFormBindings & { isOverridden?(path: string): boolean },
-): ParameterForm {
+export function mountUrbanParameterForm(root: HTMLElement, fields: readonly UrbanParameterReadoutField[], bindings: ParameterFormBindings & { isOverridden?(path: string): boolean }): ParameterForm {
   const form = mountParameterForm(
     root,
     fields.map(field => (field.type === 'boolean' ? { ...field, optional: false } : field)),

@@ -58,10 +58,7 @@ registerMessages({
     en: '{areas} areas touched, {removed} replaced · stopped by water {water}, farms {farm}, towns {town} · {farms} farms kept',
     fr: '{areas} surfaces touchées, {removed} remplacées · arrêts eau {water}, fermes {farm}, villes {town} · {farms} fermes conservées',
   },
-  '{cells} cells changed; water, farms and towns kept. Drainage is not recomputed.': {
-    en: '{cells} cells changed; water, farms and towns kept. Drainage is not recomputed.',
-    fr: '{cells} cellules modifiées ; eau, fermes et villes conservées. Le drainage n’est pas recalculé.',
-  },
+  '{cells} cells changed; water, farms and towns kept. Drainage is not recomputed.': { en: '{cells} cells changed; water, farms and towns kept. Drainage is not recomputed.', fr: '{cells} cellules modifiées ; eau, fermes et villes conservées. Le drainage n’est pas recalculé.' },
   'No dry, free ground under the brush.': { en: 'No dry, free ground under the brush.', fr: 'Aucun sol sec et libre sous le pinceau.' },
   'Local edit applied': { en: 'Local edit applied', fr: 'Retouche locale appliquée' },
 });
@@ -84,13 +81,7 @@ export interface ZoneLayerToolApi {
 
 type Mode = 'inspect' | 'land' | 'relief';
 const LAYER_LABELS: Record<ZoneLayerId, string> = { quarters: 'Quarters', blocks: 'Blocks', parcels: 'Parcels', landuse: 'Land use', terrain: 'Terrain water', biome: 'Biome' };
-const REFUSALS: Record<NonNullable<LandPaintPlan['refused']>, string> = {
-  water: 'water under the cursor',
-  farm: 'a farm under the cursor',
-  town: 'a town under the cursor',
-  small: 'the free area is too small',
-  'no-landuse': 'no land use generated yet',
-};
+const REFUSALS: Record<NonNullable<LandPaintPlan['refused']>, string> = { water: 'water under the cursor', farm: 'a farm under the cursor', town: 'a town under the cursor', small: 'the free area is too small', 'no-landuse': 'no land use generated yet' };
 const LAND_LABELS: Record<LandKind, string> = { field: 'Field', meadow: 'Meadow', pasture: 'Pasture', forest: 'Forest', orchard: 'Orchard', garden: 'Garden', marsh: 'Marsh', commons: 'Commons' };
 const MAX_SHAPES = 6000;
 const CLICK_SLOP_PX = 5;
@@ -357,12 +348,7 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
         return;
       }
       pending = { plan, base: world, next: applyLandPaint(world, plan) };
-      status.textContent = fill(translate('{areas} areas touched, {removed} replaced · stopped by water {water}, farms {farm}, towns {town} · {farms} farms kept'), {
-        areas: plan.affected.length,
-        removed: plan.removed.length,
-        farms: plan.farms.length,
-        ...plan.cut,
-      });
+      status.textContent = fill(translate('{areas} areas touched, {removed} replaced · stopped by water {water}, farms {farm}, towns {town} · {farms} farms kept'), { areas: plan.affected.length, removed: plan.removed.length, farms: plan.farms.length, ...plan.cut });
     } else {
       const stroke: ReliefStroke = { center: point, radius: r, tool: relief.el.value as HeightBrush, amount: Number(amount.el.value) };
       if (stroke.tool === 'level') {

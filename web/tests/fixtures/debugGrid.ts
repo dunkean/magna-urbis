@@ -1,11 +1,10 @@
-import { EventEmitter } from 'node:events';
 import type { PathLike } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, sep } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { vi } from 'vitest';
 
-const stubs = vi.hoisted(() => ({ out: '', files: new Map<string, string | Buffer>(), decors: new Map<string, Buffer>(), launch: vi.fn(), spawn: vi.fn() }));
+const stubs = vi.hoisted(() => ({ out: '', files: new Map<string, string | Buffer>(), decors: new Map<string, Buffer>(), launch: vi.fn(), exportDecor: vi.fn() }));
 
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>();
@@ -47,7 +46,10 @@ vi.mock('node:fs', async importOriginal => {
   };
 });
 
-vi.mock('node:child_process', async importOriginal => ({ ...(await importOriginal<typeof import('node:child_process')>()), execFileSync: () => '', spawn: stubs.spawn }));
+vi.mock('node:child_process', async importOriginal => ({ ...(await importOriginal<typeof import('node:child_process')>()), execFileSync: () => '' }));
+
+// The driver exports a missing or rejected decor in the lane's browser.
+vi.mock('../../scripts/export_decors.mjs', () => ({ exportGridDecor: stubs.exportDecor }));
 
 vi.mock('../../scripts/v2_browser_driver.mjs', () => ({
   launchV2Chrome: stubs.launch,
@@ -84,11 +86,8 @@ export async function debugGridFixture() {
   const { captureGrid } = await drivers['../../scripts/sheets/v2drive.mjs']();
   const out = join(tmpdir(), 'magna-debug-grid-fixture');
   stubs.out = out;
-  stubs.spawn.mockReset().mockImplementation(() => {
-    const child = new EventEmitter();
-    queueMicrotask(() => child.emit('close', 1));
-    return child;
-  });
+  // A failed export writes no decor, as the exporter does after its last attempt.
+  stubs.exportDecor.mockReset().mockResolvedValue({ done: 0, failed: 1 });
 
   function decor(row: Row, seed = row.seed, requestedSeed?: string) {
     const meta = {
@@ -118,6 +117,7 @@ export async function debugGridFixture() {
       summary: () => ({ town: { x: 1, y: 2, buildings: 10 }, decor: row.decorId, mapSize: row.mapSizeM }),
       world: () => ({ mapSize: row.mapSizeM, settlements: [{ center: { x: 1, y: 2 } }] }),
       setShotAppearance: () => 'render-v2',
+      buildingDetail: () => ({ chosen: 'crafted', quality: 'full', effective: 'crafted', presented: 'crafted' }),
       view: vi.fn((framing: string): { cx: number; cy: number; scale: number } | Promise<never> => {
         camera = { x: 1, y: 2, scale: framing === '2d-core' ? 1.4 : 0.5, pitch: 0 };
         return { cx: camera.x, cy: camera.y, scale: camera.scale };
@@ -130,12 +130,13 @@ export async function debugGridFixture() {
     const viewport = { clientWidth: 1, clientHeight: 1, children: [], getBoundingClientRect: () => ({ width: 1, height: 1 }) };
     const querySelector = vi.fn((_selector: string) => viewport);
     const screenshot = vi.fn(async () => Buffer.from('mock PNG'));
-    const page = { on: () => {}, addStyleTag: vi.fn(async () => {}), evaluate: async (callback: (arg?: unknown) => unknown, arg?: unknown) => callback(arg), locator: vi.fn((_selector: string) => ({ screenshot })) };
+    const page = { on: () => {}, close: vi.fn(async () => {}), addStyleTag: vi.fn(async () => {}), evaluate: async (callback: (arg?: unknown) => unknown, arg?: unknown) => callback(arg), locator: vi.fn((_selector: string) => ({ screenshot })) };
     const close = vi.fn(async () => {});
     stubs.launch.mockImplementationOnce(async () => {
       vi.stubGlobal('window', { __v2Test: hook });
       vi.stubGlobal('document', { querySelector, body: { querySelectorAll: () => [] } });
-      return { page, close };
+      // A lane keeps its first tab idle and clears V2 storage through CDP between contexts.
+      return { page, close, pages: () => [page], newCDPSession: async () => ({ send: async () => {}, detach: async () => {} }) };
     });
     return { hook, page, querySelector, screenshot, close };
   }
@@ -145,7 +146,7 @@ export async function debugGridFixture() {
     decor,
     browser,
     launch: stubs.launch,
-    spawn: stubs.spawn,
+    exportDecor: stubs.exportDecor,
     capture: (contexts: Row[]) => captureGrid({ contexts, rules: { views } }, out, {}),
     report: (row: Row) => JSON.parse(stubs.files.get(join(out, 'state', `${row.key}.json`))!.toString()),
     hasImage: (path: string) => stubs.files.has(join(out, path)),

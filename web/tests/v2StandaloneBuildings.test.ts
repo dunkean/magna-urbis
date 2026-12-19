@@ -31,12 +31,33 @@ function world(): World {
     mapSize: 2000,
     options: {} as World['options'],
     terrain: { height: { w: 20, h: 20, cell: 100, data: new Float32Array(400) }, water: new Uint8Array(400) } as unknown as World['terrain'],
-    roads: [{ path: [{ x: 0, y: 1500 }, { x: 2000, y: 1500 }], kind: 'major', width: 8 }],
+    roads: [
+      {
+        path: [
+          { x: 0, y: 1500 },
+          { x: 2000, y: 1500 },
+        ],
+        kind: 'major',
+        width: 8,
+      },
+    ],
     urban: { footprint: [square(300, 300, 100)], buildings: [{ poly: square(300, 300, 5), kind: 'house' }], parcels: [] } as unknown as World['urban'],
     landuse: {
       areas: [],
       reserve: [],
-      farmsteads: [{ pos: { x: 1000, y: 1000 }, angle: 0, buildings: [square(1000, 1000, 6)], yard: square(1000, 1000, 10), drive: [{ x: 1000, y: 1010 }, { x: 1000, y: 1500 }], culture: 'french' }],
+      farmsteads: [
+        {
+          pos: { x: 1000, y: 1000 },
+          angle: 0,
+          buildings: [square(1000, 1000, 6)],
+          yard: square(1000, 1000, 10),
+          drive: [
+            { x: 1000, y: 1010 },
+            { x: 1000, y: 1500 },
+          ],
+          culture: 'french',
+        },
+      ],
     },
     stats: {},
   } as unknown as World;

@@ -81,10 +81,7 @@ export function orchardTree(i: number, j: number, ca: number, sa: number, seed: 
  * points planted (bits 24-31 of the lattice hash 877), `height` the tree height. Olives: small grey-green crowns (4-5 m),
  * sparser; palms: a dark star of fronds on a tall stem; any other orchard as the fruit trees.
  */
-export const ORCHARD_CLASS_TREES: Readonly<Record<string, { radius: number; keep: number; height: number }>> = {
-  olive: { radius: 0.85, keep: 0.6, height: 0.7 },
-  'palm-garden': { radius: 1, keep: 1, height: 1.45 },
-};
+export const ORCHARD_CLASS_TREES: Readonly<Record<string, { radius: number; keep: number; height: number }>> = { olive: { radius: 0.85, keep: 0.6, height: 0.7 }, 'palm-garden': { radius: 1, keep: 1, height: 1.45 } };
 /** Whether the lattice tree of hash `h` stands in a holding of class `landClass`. */
 export const orchardKeeps = (landClass: string | undefined, h: number): boolean => u8(h, 24) < (ORCHARD_CLASS_TREES[landClass ?? '']?.keep ?? 0.96);
 

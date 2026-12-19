@@ -67,7 +67,12 @@ describe('roads beneath forest canopies', () => {
   it('keeps the 2D root mask over a narrow road across a river bank after the occupation grid changes', () => {
     const road = roadCorridor(path(100), 0.6),
       base = forestOccupation({ areas: [], reserve: [], farmsteads: [] }, 256, 2, [road])!;
-    const shape = [{ x: 10000, y: 40 }, { x: 10010, y: 40 }, { x: 10010, y: 60 }, { x: 10000, y: 60 }];
+    const shape = [
+      { x: 10000, y: 40 },
+      { x: 10010, y: 40 },
+      { x: 10010, y: 60 },
+      { x: 10000, y: 60 },
+    ];
     const merged = withOccupationShapes(base, [{ outer: shape, holes: [] }]);
     // Sample alpha bilinearly at a gallery crown root, as occAt does in the ground shaders.
     const sample = (y: number): number => {

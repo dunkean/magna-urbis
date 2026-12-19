@@ -22,12 +22,23 @@ export function* minimalFeatures(world: World, scene: Pick<RenderScene, 'cities'
   }
   // Town streets the road editor exposes as roads (`urban`) are drawn once, as the streets of their layout.
   const layouts = scene.cities.flatMap(city => city.layouts);
-  const regional = cityRegionalNetwork(world.roads?.filter(r => !r.urban), world.bridges, layouts);
+  const regional = cityRegionalNetwork(
+    world.roads?.filter(r => !r.urban),
+    world.bridges,
+    layouts,
+  );
   for (const road of regional.roads ?? []) for (let i = 1; i < road.path.length; i++) yield { layer: road.kind === 'track' ? 'path' : road.kind, points: [road.path[i - 1], road.path[i]] };
   for (const { a, b, width } of regional.bridges ?? []) yield { layer: 'bridge', points: offsetRibbon([a, b], width), closed: true };
   for (const street of cityBridgeStreets(layouts, [])) {
     if (street.role !== 'bridge' || street.path.length < 2 || (showsStreet && !showsStreet(street))) continue;
-    yield { layer: 'bridge', points: offsetRibbon(street.path, street.path.map((_, i) => street.widths[i] ?? street.widths[0] ?? 4)), closed: true };
+    yield {
+      layer: 'bridge',
+      points: offsetRibbon(
+        street.path,
+        street.path.map((_, i) => street.widths[i] ?? street.widths[0] ?? 4),
+      ),
+      closed: true,
+    };
   }
   const nativeKeys = new Set(Object.keys(scene.cityByKey));
   for (const city of scene.cities) {

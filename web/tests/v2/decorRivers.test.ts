@@ -11,17 +11,28 @@ function savedBend(): Decor {
   const water = new Uint8Array(size),
     riverIds = new Int32Array(size).fill(-1),
     riverWidth = new Float32Array(size);
-  const cells = [[2, 2], [3, 2], [4, 2], [5, 2], [5, 3], [5, 4], [5, 5], [6, 5], [7, 5], [8, 5], [8, 6], [8, 7], [8, 8]];
+  const cells = [
+    [2, 2],
+    [3, 2],
+    [4, 2],
+    [5, 2],
+    [5, 3],
+    [5, 4],
+    [5, 5],
+    [6, 5],
+    [7, 5],
+    [8, 5],
+    [8, 6],
+    [8, 7],
+    [8, 8],
+  ];
   for (const [x, y] of cells) {
     const i = y * n + x;
     water[i] = 3;
     riverIds[i] = 21;
     riverWidth[i] = 1;
   }
-  return {
-    meta: { tags: {}, waterSvg: '<path d="M2,2L5,2L5,5Z" fill="#123456"/>' },
-    raster: { n, width: n, water, riverIds, riverWidth, height: new Float32Array(size), waterLevel: new Float32Array(size) },
-  } as unknown as Decor;
+  return { meta: { tags: {}, waterSvg: '<path d="M2,2L5,2L5,5Z" fill="#123456"/>' }, raster: { n, width: n, water, riverIds, riverWidth, height: new Float32Array(size), waterLevel: new Float32Array(size) } } as unknown as Decor;
 }
 
 describe('rivers restored from a saved decor', () => {
@@ -54,8 +65,20 @@ describe('rivers restored from a saved decor', () => {
       if (x < 7) raster.riverIds[i] = 4;
     }
     const ribbon = '<path data-coastal-mouths="1" d="M2,9L8,9L12,8L17,7L17,14L12,13L8,12L2,12Z"/>';
-    const reaches: River[] = [[{ x: 2, y: 10.5 }, { x: 6, y: 10.5 }], [{ x: 8, y: 9 }, { x: 16, y: 8 }], [{ x: 9, y: 12 }, { x: 17, y: 13 }]]
-      .map(path => ({ path, width: [3, 4], id: 4, mouth: 'sea' }));
+    const reaches: River[] = [
+      [
+        { x: 2, y: 10.5 },
+        { x: 6, y: 10.5 },
+      ],
+      [
+        { x: 8, y: 9 },
+        { x: 16, y: 8 },
+      ],
+      [
+        { x: 9, y: 12 },
+        { x: 17, y: 13 },
+      ],
+    ].map(path => ({ path, width: [3, 4], id: 4, mouth: 'sea' }));
     const corrected = alignDecorEstuaries(reaches, raster, ribbon);
     expect(corrected).toHaveLength(3);
     expect(corrected.map(r => r.mouth)).toEqual(['river', 'river', 'sea']);

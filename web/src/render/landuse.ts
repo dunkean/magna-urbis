@@ -225,7 +225,14 @@ function coverAreasSvg(kind: LandKind, list: LandArea[], pal: Palette, s: number
   if (!individualTrees) {
     if (brushes && isBrushKind(kind) && brushTextureOn(kind, pal, biome)) out += `<path d="${d}" fill="url(#${brushes.pattern(kind)})" fill-rule="evenodd"/>`;
     // A vineyard keeps the orchard's tone and hedge, not its trees (style/landClasses.ts plantsOrchardTrees).
-    else if (pal.tex[kind]) out += kind === 'orchard' ? list.filter(plantsOrchardTrees).map(a => `<path d="${ringsD(a)}" fill="url(#p-orchard-${furrowDegrees(a.stripAngle ?? 0)})" fill-rule="evenodd"/>`).join('') : `<path d="${d}" fill="url(#p-${kind})" fill-rule="evenodd"/>`;
+    else if (pal.tex[kind])
+      out +=
+        kind === 'orchard'
+          ? list
+              .filter(plantsOrchardTrees)
+              .map(a => `<path d="${ringsD(a)}" fill="url(#p-orchard-${furrowDegrees(a.stripAngle ?? 0)})" fill-rule="evenodd"/>`)
+              .join('')
+          : `<path d="${d}" fill="url(#p-${kind})" fill-rule="evenodd"/>`;
   }
   if (kind === 'orchard' || kind === 'garden') out += `<path d="${d}" fill="none" stroke="${pal.hedge}" stroke-width="${f1(0.8 * s)}" stroke-opacity="0.7"/>`;
   return kind === 'forest' && !isUnderdarkBiome(biome) ? featherForestSvg(list, out) : out;

@@ -11,8 +11,7 @@ import type { OsmImport, OsmImportInput, OsmImportOptions } from './osmImport';
 import OsmWorker from './osm.worker?worker';
 import './osmDialog.css';
 
-const osmFileInstructions =
-  'Copy the query, replace the editor contents in Overpass Turbo, and click Run. When results appear, go to Export → Data and click Download next to “raw OSM data”. Choose the saved export.json file here.';
+const osmFileInstructions = 'Copy the query, replace the editor contents in Overpass Turbo, and click Run. When results appear, go to Export → Data and click Download next to “raw OSM data”. Choose the saved export.json file here.';
 
 const messages = {
   Import: 'Importer',
@@ -27,7 +26,8 @@ const messages = {
   Buildings: 'Bâtiments',
   'Import OpenStreetMap buildings': 'Reprendre les bâtiments OpenStreetMap',
   'Generate buildings along OpenStreetMap streets': 'Générer les bâtiments le long des rues OpenStreetMap',
-  'The generated option downloads the streets and generates buildings locally; the buildings of an imported file are kept and the generated ones fill the gaps.': 'Le mode généré télécharge les rues et construit les bâtiments localement ; les bâtiments d’un fichier importé sont conservés et les bâtiments générés comblent les vides.',
+  'The generated option downloads the streets and generates buildings locally; the buildings of an imported file are kept and the generated ones fill the gaps.':
+    'Le mode généré télécharge les rues et construit les bâtiments localement ; les bâtiments d’un fichier importé sont conservés et les bâtiments générés comblent les vides.',
   'Limit urban features to a commune (optional)': 'Limiter les éléments urbains à une commune (facultatif)',
   'Enter the exact OSM name of an admin level 8 boundary. Relief, regional roads and water cover the full square.': 'Saisissez le nom OSM exact d’une limite administrative de niveau 8. Le relief, les routes régionales et l’eau couvrent tout le carré.',
   'Relief preview': 'Aperçu du relief',
@@ -52,7 +52,8 @@ const messages = {
   'Download query': 'Télécharger la requête',
   'Query copied. Paste it into the Overpass Turbo editor.': 'Requête copiée. Collez-la dans l’éditeur Overpass Turbo.',
   'Select and copy the query text, then open Overpass Turbo.': 'Sélectionnez et copiez le texte de la requête, puis ouvrez Overpass Turbo.',
-  'The query uses the current square, building option and optional commune name. Copy it again after changing any of these settings.': 'La requête utilise le carré actuel, le mode de bâtiments et le nom de commune facultatif. Copiez-la de nouveau après toute modification de ces réglages.',
+  'The query uses the current square, building option and optional commune name. Copy it again after changing any of these settings.':
+    'La requête utilise le carré actuel, le mode de bâtiments et le nom de commune facultatif. Copiez-la de nouveau après toute modification de ces réglages.',
   [osmFileInstructions]:
     'Copiez la requête, remplacez le contenu de l’éditeur dans Overpass Turbo et cliquez sur Exécuter. Quand les résultats s’affichent, ouvrez Exporter → Données et cliquez sur « télécharger » à côté de « données brutes de OSM ». Choisissez ici le fichier export.json enregistré.',
   'Remove file': 'Retirer le fichier',

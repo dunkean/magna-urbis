@@ -33,7 +33,15 @@ describe('path editing helpers', () => {
     const reachCells = [3, 40];
     const water = { hydro: { n: 8, width: 800 }, editSource: { edits: [] }, rivers: { rivers: [{ reachCells, points: [0, 0, 400, 400, 800, 800] }] } } as unknown as VectorWater;
     const world = { terrain: { rivers: [{ reachCells, path: [p(0, 0), p(800, 800)] }], v2NativeTerrain: { water } } } as unknown as World;
-    reroute.mockResolvedValueOnce({ ...water, rivers: { rivers: [{ reachCells: [9, 9], points: [0, 0, 1, 1] }, { reachCells, points: [0, 0, 300, 500, 800, 800] }] } });
+    reroute.mockResolvedValueOnce({
+      ...water,
+      rivers: {
+        rivers: [
+          { reachCells: [9, 9], points: [0, 0, 1, 1] },
+          { reachCells, points: [0, 0, 300, 500, 800, 800] },
+        ],
+      },
+    });
     const path = await previewRiverReach(world, 0, 0, [p(300, 500)], defaultSettings());
     expect(path).toEqual([p(0, 0), p(300, 500), p(800, 800)]);
     expect(reroute.mock.calls[0].slice(0, 2)).toEqual([water, { reachCells, reachIndex: 0, waypoints: [p(300, 500)] }]);

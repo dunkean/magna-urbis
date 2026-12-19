@@ -29,7 +29,15 @@ it('joins coastline ways crossing the square and closes them along the edge on t
   expect(area(sea[0].outer)).toBeCloseTo(5000, 6);
   expect(Math.min(...sea[0].outer.map(p => p.y))).toBeCloseTo(50, 6);
   // The same coast drawn westwards puts the sea in the north.
-  const north = osmSeaAreas([[{ x: 150, y: 50 }, { x: -50, y: 50 }]], 100);
+  const north = osmSeaAreas(
+    [
+      [
+        { x: 150, y: 50 },
+        { x: -50, y: 50 },
+      ],
+    ],
+    100,
+  );
   expect(Math.max(...north[0].outer.map(p => p.y))).toBeCloseTo(50, 6);
   // A closed island ring inside the square: sea all around, the island as a hole.
   const island = osmSeaAreas(

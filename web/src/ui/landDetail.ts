@@ -442,9 +442,7 @@ export function landClassRaster(landuse: LandUseLayer, stripsRasterized = true):
   for (const area of areas) {
     // Terraces have no regular row spacing. Level 7 tells landClass.glsl to trace
     // the contour edges in land detail. Level 4 keeps the coarse fallback.
-    const level = area.landClass === 'terrace'
-      ? stripsRasterized && area.strips?.length ? 7 : 4
-      : fungalStageLevel(area) ?? rowSpacingLevel(area.landClass as LandClass, area.rowSpacing);
+    const level = area.landClass === 'terrace' ? (stripsRasterized && area.strips?.length ? 7 : 4) : (fungalStageLevel(area) ?? rowSpacingLevel(area.landClass as LandClass, area.rowSpacing));
     const id = (LAND_CLASSES.indexOf(area.landClass as LandClass) + 1) | (level << ROW_LEVEL_SHIFT);
     fillRings([area.poly, ...(area.holes ?? [])], x, y, cell, n, (from, to) => data.fill(id, from, to));
   }

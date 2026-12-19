@@ -137,11 +137,13 @@ it('keeps a neighbouring house and its frontage when a quarter redraw changes bl
   const street = (x: number) => ({ path: ring(x), widths: [3, 3, 3, 3], rank: 2, role: 'local' });
   const parcel = (id: string, block: number, street: number) => ({ id, block, access: { street }, contacts: [{ street }] });
   const old = {
-    editState: townEditState('town', {}), layouts: [{ key: 'main', quarters, blocks: [block(0, 0), block(1, 200)], streets: [street(0), street(200)] }],
+    editState: townEditState('town', {}),
+    layouts: [{ key: 'main', quarters, blocks: [block(0, 0), block(1, 200)], streets: [street(0), street(200)] }],
     partitions: [{ key: 'main', parcels: [parcel('redrawn', 0, 0), parcel('kept', 1, 1)] }],
     scene: { buildings: [house('redrawn', 0), house('kept', 200)], refusals: [], open_spaces: [] },
   } as unknown as RustTownSnapshot;
-  const other = old.layouts[0].blocks[1], frontage = old.layouts[0].streets[1];
+  const other = old.layouts[0].blocks[1],
+    frontage = old.layouts[0].streets[1];
   const fresh = {
     layouts: [{ key: 'main', quarters, blocks: [block(0, 15), block(0, 50), structuredClone(other)], streets: [structuredClone(frontage), street(15)] }],
     partitions: [{ key: 'main', parcels: [parcel('a', 0, 1), parcel('b', 1, 1), parcel('outside-regenerated', 2, 0)] }],
@@ -179,7 +181,13 @@ it('keeps a merged block and its lot when the neighbouring quarter is rerolled o
   // Displayed town: the cadastre ran on the prepared blocks (merged block grown in place, neighbour kept as `deleted`).
   const oldRuntime = runtimeBlockEdits({ overrides: { blocks: saved } } as never, [input]).overrides!.blocks!;
   expect(Object.keys(oldRuntime).sort()).toEqual(['1', '2']);
-  const oldPrepared = prepared([a, grown, deleted], [{ index: 1, block: b1 }, { index: 2, block: b2 }]);
+  const oldPrepared = prepared(
+    [a, grown, deleted],
+    [
+      { index: 1, block: b1 },
+      { index: 2, block: b2 },
+    ],
+  );
   const old = {
     editState: townEditState('town', { blocks: oldRuntime }),
     layouts: [{ ...input, blocks: oldPrepared.blocks, config: { blockEdits: oldPrepared.edits } }],
@@ -194,10 +202,13 @@ it('keeps a merged block and its lot when the neighbouring quarter is rerolled o
   const freshInput = { ...input, blocks: [block(0, 10), block(0, 40), structuredClone(b1), structuredClone(b2)], streets: [structuredClone(input.streets[1]), street(15)] } as unknown as Layout;
   const freshRuntime = runtimeBlockEdits({ overrides: { blocks: saved } } as never, [freshInput]).overrides!.blocks!;
   expect(Object.keys(freshRuntime).sort()).toEqual(['2', '3']);
-  const freshPrepared = prepared([freshInput.blocks[0], freshInput.blocks[1], structuredClone(grown), { ...structuredClone(b2), kind: 'deleted' }], [
-    { index: 2, block: freshInput.blocks[2] },
-    { index: 3, block: freshInput.blocks[3] },
-  ]);
+  const freshPrepared = prepared(
+    [freshInput.blocks[0], freshInput.blocks[1], structuredClone(grown), { ...structuredClone(b2), kind: 'deleted' }],
+    [
+      { index: 2, block: freshInput.blocks[2] },
+      { index: 3, block: freshInput.blocks[3] },
+    ],
+  );
   const fresh = {
     layouts: [{ ...freshInput, blocks: freshPrepared.blocks, config: { blockEdits: freshPrepared.edits } }],
     partitions: [{ key: 'main', prepared: freshPrepared, parcels: [parcel('x', 0, 1), parcel('y', 1, 1), parcel('merged-recut', 2, 0)] }],

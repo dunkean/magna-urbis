@@ -201,7 +201,13 @@ try {
             }, 0),
           ) / 2;
         const kept = parcels.find(p => p.id === ids[0]);
-        return { kept: kept && area(kept.shape.outer), present: ids.map(id => parcels.some(p => p.id === id)), drawn: ids.map(id => w.urban.parcels.some(p => p.nativeId === id)), warnings: w.debug.v2RustCities[key].partitions[0].warnings ?? [], toast: document.querySelector('#toast')?.textContent };
+        return {
+          kept: kept && area(kept.shape.outer),
+          present: ids.map(id => parcels.some(p => p.id === id)),
+          drawn: ids.map(id => w.urban.parcels.some(p => p.nativeId === id)),
+          warnings: w.debug.v2RustCities[key].partitions[0].warnings ?? [],
+          toast: document.querySelector('#toast')?.textContent,
+        };
       },
       { key: lots.key, ids: ids.map(x => x.id) },
     );
@@ -209,8 +215,16 @@ try {
   console.log(JSON.stringify(merged));
   await screenshot('merged');
   const total = ids.reduce((s, x) => s + x.area, 0);
-  assert.deepEqual(merged.present.slice(1), ids.slice(1).map(() => false), 'the absorbed lots leave the cadastre');
-  assert.deepEqual(merged.drawn.slice(1), ids.slice(1).map(() => false), 'the absorbed lots leave the drawn and picked world');
+  assert.deepEqual(
+    merged.present.slice(1),
+    ids.slice(1).map(() => false),
+    'the absorbed lots leave the cadastre',
+  );
+  assert.deepEqual(
+    merged.drawn.slice(1),
+    ids.slice(1).map(() => false),
+    'the absorbed lots leave the drawn and picked world',
+  );
   assert(Math.abs(merged.kept - total) < 0.05 * total, `the merged lot covers all: ${merged.kept} vs ${total}`);
   await page.locator('#history-undo').click();
   await page.waitForFunction(
@@ -223,8 +237,16 @@ try {
   );
   const undone = await lotState();
   console.log(JSON.stringify(undone));
-  assert.deepEqual(undone.present, ids.map(() => true), 'History Undo brings every lot back');
-  assert.deepEqual(undone.drawn, ids.map(() => true), 'History Undo restores all lots to the displayed world');
+  assert.deepEqual(
+    undone.present,
+    ids.map(() => true),
+    'History Undo brings every lot back',
+  );
+  assert.deepEqual(
+    undone.drawn,
+    ids.map(() => true),
+    'History Undo restores all lots to the displayed world',
+  );
   assert.equal(await urbanOf(lots.key), before, 'History Undo restores the town settings');
   await screenshot('undone');
   assert.deepEqual(errors, []);

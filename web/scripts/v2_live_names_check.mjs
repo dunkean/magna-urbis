@@ -45,8 +45,7 @@ try {
 
   const target = await page.evaluate(() => {
     const world = window.__v2Test.world();
-    return world.names.entries.find(entry => entry.id === 'river:1' && entry.text && world.names.bank?.[entry.id])
-      ?? world.names.entries.find(entry => entry.kind === 'river' && entry.text && world.names.bank?.[entry.id]);
+    return world.names.entries.find(entry => entry.id === 'river:1' && entry.text && world.names.bank?.[entry.id]) ?? world.names.entries.find(entry => entry.kind === 'river' && entry.text && world.names.bank?.[entry.id]);
   });
   assert(target, 'the imported fixture has a named river recorded in the name bank');
   const row = labels.locator(`[data-label-id=${JSON.stringify(target.id)}]`);
@@ -146,11 +145,7 @@ try {
     const started = Date.now();
     await field.fill(text, controlTimeout);
     await field.press('Enter', controlTimeout);
-    await page.waitForFunction(({ previous, id, text }) =>
-      window.__muNames.updates > previous && window.__v2Test.world().names.entries.some(entry => entry.id === id && entry.text === text),
-      { previous: before.updates, id: target.id, text },
-      { timeout: 15000 },
-    );
+    await page.waitForFunction(({ previous, id, text }) => window.__muNames.updates > previous && window.__v2Test.world().names.entries.some(entry => entry.id === id && entry.text === text), { previous: before.updates, id: target.id, text }, { timeout: 15000 });
     await settleV2(page);
     const after = await state();
     const ms = Date.now() - started;

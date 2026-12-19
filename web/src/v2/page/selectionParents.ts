@@ -10,11 +10,7 @@ import { entityLabel } from '../entityFacts';
 import { settlementDisplayName } from '../mapPresentation';
 import { registerMessages, translate } from '../i18n';
 
-registerMessages(
-  Object.fromEntries(
-    Object.entries({ 'Parents of the selection': 'Parents de la sélection', House: 'Maison', Lot: 'Parcelle', Block: 'Îlot', Quarter: 'Quartier' }).map(([en, fr]) => [en, { en, fr }]),
-  ),
-);
+registerMessages(Object.fromEntries(Object.entries({ 'Parents of the selection': 'Parents de la sélection', House: 'Maison', Lot: 'Parcelle', Block: 'Îlot', Quarter: 'Quartier' }).map(([en, fr]) => [en, { en, fr }])));
 
 export type SelectionLevel = 'settlement' | 'quarter' | 'block' | 'parcel' | 'house';
 const ORDER: SelectionLevel[] = ['settlement', 'quarter', 'block', 'parcel', 'house'];

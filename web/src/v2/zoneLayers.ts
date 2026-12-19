@@ -11,12 +11,7 @@ export const ZONE_LAYERS = ['quarters', 'blocks', 'parcels', 'landuse', 'terrain
 export type ZoneLayerId = (typeof ZONE_LAYERS)[number];
 export const LAND_KINDS: readonly LandKind[] = ['field', 'meadow', 'pasture', 'forest', 'orchard', 'garden', 'marsh', 'commons'];
 
-export type ZoneRef =
-  | { kind: 'quarter' | 'block' | 'parcel'; settlement: string; index: number }
-  | { kind: 'landuse'; index: number; land: LandKind }
-  | { kind: 'farm'; index: number }
-  | { kind: 'water'; water: 'sea' | 'lake' }
-  | { kind: 'biome'; biome: string };
+export type ZoneRef = { kind: 'quarter' | 'block' | 'parcel'; settlement: string; index: number } | { kind: 'landuse'; index: number; land: LandKind } | { kind: 'farm'; index: number } | { kind: 'water'; water: 'sea' | 'lake' } | { kind: 'biome'; biome: string };
 
 export interface ZoneShape {
   layer: ZoneLayerId;
@@ -95,7 +90,19 @@ export function collectZoneShapes(world: World, layers: ReadonlySet<ZoneLayerId>
   if (layers.has('biome')) {
     const s = world.mapSize,
       biome = world.options?.biome ?? 'temperate';
-    out.push(shape('biome', [{ x: 0, y: 0 }, { x: s, y: 0 }, { x: s, y: s }, { x: 0, y: s }], { kind: 'biome', biome }, TONES.biome));
+    out.push(
+      shape(
+        'biome',
+        [
+          { x: 0, y: 0 },
+          { x: s, y: 0 },
+          { x: s, y: s },
+          { x: 0, y: s },
+        ],
+        { kind: 'biome', biome },
+        TONES.biome,
+      ),
+    );
   }
   if (layers.has('terrain')) {
     for (const ring of world.terrain.coastline ?? []) if (ring.length > 2) out.push(shape('terrain', ring, { kind: 'water', water: 'sea' }, TONES.sea, world.terrain.islands));
@@ -144,8 +151,14 @@ export function paintBlockers(world: World): PaintBlockers {
     if (x < 0 || y < 0 || x >= g.w || y >= g.h) return true;
     return (t.water[y * g.w + x] ?? 0) !== 0;
   };
-  const farms = (world.landuse?.farmsteads ?? []).map((f, index) => ({ index, ring: f.lot ?? f.yard })).filter(f => f.ring && f.ring.length > 2).map(f => ({ ...f, box: bbox(f.ring) }));
-  const towns = [...urbanLayers(world).flatMap(({ urban }) => [...(urban.footprintH ?? []).map(h => ({ ring: h.outer, holes: h.holes })), ...(urban.footprintH?.length ? [] : (urban.footprint ?? []).map(ring => ({ ring, holes: [] as Polygon[] })))]), ...(world.landuse?.reserve ?? []).map(ring => ({ ring, holes: [] as Polygon[] }))]
+  const farms = (world.landuse?.farmsteads ?? [])
+    .map((f, index) => ({ index, ring: f.lot ?? f.yard }))
+    .filter(f => f.ring && f.ring.length > 2)
+    .map(f => ({ ...f, box: bbox(f.ring) }));
+  const towns = [
+    ...urbanLayers(world).flatMap(({ urban }) => [...(urban.footprintH ?? []).map(h => ({ ring: h.outer, holes: h.holes })), ...(urban.footprintH?.length ? [] : (urban.footprint ?? []).map(ring => ({ ring, holes: [] as Polygon[] })))]),
+    ...(world.landuse?.reserve ?? []).map(ring => ({ ring, holes: [] as Polygon[] })),
+  ]
     .filter(s => s.ring.length > 2)
     .map(s => ({ ...s, box: bbox(s.ring) }));
   const inBox = (p: Vec2, b: [number, number, number, number], m = 0) => p.x >= b[0] - m && p.x <= b[2] + m && p.y >= b[1] - m && p.y <= b[3] + m;

@@ -39,9 +39,7 @@ describe('FMG route highlighting', () => {
 
   it('keeps the plain opening and only one copy of the replacement bridge in the compact map', () => {
     const bridge = street('bridge', point(45, 75), point(55, 75));
-    const town = layout([bridge, bridge], [
-      { kind: 'wall', style: 'curtain', path: [point(5, 5), point(25, 5), point(25, 85), point(5, 85), point(5, 5)], gates: [point(25, 50)] },
-    ]);
+    const town = layout([bridge, bridge], [{ kind: 'wall', style: 'curtain', path: [point(5, 5), point(25, 5), point(25, 85), point(5, 85), point(5, 5)], gates: [point(25, 50)] }]);
     const source = world(river, [{ a: point(45, 50), b: point(55, 50), width: 6 }]);
     Object.assign(source.terrain, { coastline: [], lakes: [], rivers: [] });
     const city = { layouts: [town] } as RustTownSnapshot;

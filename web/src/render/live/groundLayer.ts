@@ -22,6 +22,7 @@ import { groundGeometry, groundGeometryChanged } from '../ground/inputs';
 import { PAGE_MIP_LEVELS } from '../ground/pageMips';
 import { PREWARM_FAMILIES } from '../ground/registry';
 import type { GroundFamily } from '../ground/assemble';
+import { createSunHorizon } from './sunHorizon';
 import { createMaterialLightResolver, materialLightKey, materialLightUniforms, noteMaterialLightLink, MATERIAL_CAVE_LAMPS_GLSL, MATERIAL_LIGHT_GLSL, RESOLVED_MATERIAL_GLSL, type MaterialLight } from './materialLight';
 import { canvasColor } from '../gpu/colors';
 import { contextGeneration, gpuContext } from '../gpu/context';
@@ -103,7 +104,7 @@ flat in float vPerMetre; in vec2 vWorld; ${MATERIAL_LIGHT_GLSL}${MATERIAL_CAVE_L
 void main() {
   bool resolved = vAlpha > 1.;
   float alpha = resolved ? vAlpha - 2. : vAlpha;
-  vec3 color = resolved ? sampleResolvedMaterial(uLitTiles, vUv) : lightMaterial(vUv, vPerMetre, vec3(0., 0., 1.), vec4(0.));
+  vec3 color = resolved ? sampleResolvedMaterial(uLitTiles, vUv) : lightMaterial(vUv, vPerMetre, vWorld, vec3(0., 0., 1.), vec4(0.));
   outColor = vec4(lightCavernTowns(color, vWorld) * alpha, alpha);
 }`;
 
@@ -302,6 +303,8 @@ export function createLiveGroundLayer(
   const heldDrapeTiles = new Set<Tile>();
   const drawnTopTiles = new Set<Tile>();
   let resolver: ReturnType<typeof createMaterialLightResolver> | undefined;
+  /** The relief's long cast shadows for the current terrain and sun, baked from a work slice (sunHorizon.ts). */
+  const sunHorizon = createSunHorizon(gl);
   let resolveFailed = false;
   let resolveRefused: { used: number; limit: number } | undefined;
   let resolveKey: string | undefined;
@@ -667,6 +670,7 @@ export function createLiveGroundLayer(
     miniature.release();
     resolver?.dispose();
     resolver = undefined;
+    sunHorizon.dispose();
     state = undefined;
     rootGeometry = rootFamily = undefined;
     tiledMaterial = parkedOverview = undefined;
@@ -1764,7 +1768,8 @@ export function createLiveGroundLayer(
   function resolveTop(frame: LiveFrame, started: number, budgetMs: number): boolean {
     const lighting = materialLight();
     if (frame.camera.tilted || frame.exportBackground !== undefined || !lighting || lighting.mode === 'unlit' || !drawnTopTiles.size || resolveFailed) return false;
-    const key = materialLightKey(lighting, frame.quality),
+    const horizon = sunHorizon.current(options.terrain(), lighting),
+      key = materialLightKey(lighting, frame.quality, horizon),
       { cx, cy } = frame.view,
       ledger = gpuContext(gl).ledger;
     if (resolveRefused && (ledger.used() < resolveRefused.used || ledger.limit > resolveRefused.limit)) resolveRefused = undefined;
@@ -1796,7 +1801,8 @@ export function createLiveGroundLayer(
           resolveRefused ??= { used: ledger.used(), limit: ledger.limit };
           continue;
         }
-        const ok = resolver.resolve({ source: pages.textures[page]!, sourceLayer: layer, target, targetLayer: layer, side: page ? TILE_SIDE : ROOT_SIDE, uvPerMetre: 2 ** tile.tier / gridSize }, lighting, frame.quality);
+        const span = gridSize / 2 ** tile.tier;
+        const ok = resolver.resolve({ source: pages.textures[page]!, sourceLayer: layer, target, targetLayer: layer, side: page ? TILE_SIDE : ROOT_SIDE, uvPerMetre: 1 / span, originX: tile.ix * span, originY: tile.iy * span }, lighting, frame.quality, horizon);
         if (!ok) return true;
         tile.resolved = { page: target, key, generation: tile.generation };
         submitted = true;
@@ -1983,7 +1989,21 @@ export function createLiveGroundLayer(
       if (baker && baker.submissionCount !== bakerSubmissions) submitted = true;
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame?.target ?? null);
     }
-    if (frame) pending = resolveTop(frame, started, budgetMs) || pending;
+    if (frame) {
+      // A new terrain, sun azimuth or quality bakes the horizon before the lit tiles resolve against it. Its uploads and
+      // bake are this slice's work; a new horizon redraws the view (the tilted mesh reads it directly). While it waits,
+      // the view is not settled and the lit tiles do not resolve against the old one.
+      const terrain = options.terrain(),
+        lighting = frame.materialLight ?? materialLight(),
+        before = sunHorizon.current(terrain, lighting)?.revision;
+      const horizonWaits = sunHorizon.prepare(terrain, lighting, frame.quality);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame.target);
+      if (horizonWaits || sunHorizon.current(terrain, lighting)?.revision !== before) {
+        submitted = true;
+        options.invalidate();
+      }
+      pending = horizonWaits || resolveTop(frame, started, budgetMs) || pending;
+    }
     if (frame && !frame.moving && !frame.camera.tilted && frame.exportBackground === undefined) dropUndrawnLit();
     stats.tiles = tiles.size;
     stats.pages = pages.refinementPages;
@@ -2049,7 +2069,8 @@ export function createLiveGroundLayer(
       if (frame.camera.tilted) {
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
-        draped.draw(frame, options.terrain(), paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.());
+        const terrain = options.terrain();
+        draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting));
         for (const tile of heldDrapeTiles) tile.used = stamp;
         for (const tile of drawnDrapeTiles) markDrawn(tile);
         drawnRevision = tileRevision;
@@ -2074,7 +2095,8 @@ export function createLiveGroundLayer(
         ty = frame.worldToPixel[3];
       const wanted = viewTier(frame);
       const live = frame.exportBackground === undefined;
-      resolveKey = live && lighting && lighting.mode !== 'unlit' ? materialLightKey(lighting, frame.quality) : undefined;
+      const horizon = sunHorizon.current(options.terrain(), lighting);
+      resolveKey = live && lighting && lighting.mode !== 'unlit' ? materialLightKey(lighting, frame.quality, horizon) : undefined;
       if (live) heldTier = wanted;
       const minX = -tx / sx,
         minY = -ty / sy,
@@ -2123,7 +2145,7 @@ export function createLiveGroundLayer(
         topFrame = frame;
         const first = firstTopDraw ? performance.now() : 0;
         gl.useProgram(s.program);
-        if (lighting) s.lightUniforms?.(lighting, frame.quality);
+        if (lighting) s.lightUniforms?.(lighting, frame.quality, horizon);
         topViewUniforms(s, frame);
         gl.uniform1i(s.uTiles, 0);
         gl.uniform1i(s.uLitTiles, 1);
@@ -2197,6 +2219,7 @@ export function createLiveGroundLayer(
       firstTopDraw = true;
       parallelTiltLink = undefined;
       draped?.contextLost();
+      sunHorizon.contextLost();
       wanted.clear();
       tileRevision++;
       tiles.clear();

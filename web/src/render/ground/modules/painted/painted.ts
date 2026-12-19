@@ -67,8 +67,7 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
     // Both the detailed tiles and the overview use the climate's exposed soil, dry herbs and rock.
     const { grass, earth, rock, grassCover } = groundBiomeTints(zone);
     const exposed = 1 - grassCover;
-    const wash = (original: readonly number[], tint: readonly number[], share = exposed, value = 1): number[] =>
-      original.map((channel, i) => channel + (tint[i] * value - channel) * share);
+    const wash = (original: readonly number[], tint: readonly number[], share = exposed, value = 1): number[] => original.map((channel, i) => channel + (tint[i] * value - channel) * share);
     const mean = [0, 1, 2].map(i => paint.crowns.reduce((sum, c) => sum + c[i], 0) / 4);
     return {
       uPaintGrass: wash(paint.grass, grass),
@@ -96,7 +95,10 @@ export const paintedCommon: GroundModule<PaintedPhysicalRecipe> = {
       uPaintMix: vegetationMix(zone),
       uPaintSeed: [(seed >>> 0) & 0xffff, (seed >>> 0) >>> 16],
       uPaintModelledTrees: Number(!!modelledTrees),
-      uPaintHerb: paintedHerb(year.herb.map((v, i) => v / year.summerHerb[i]), climate.temperature),
+      uPaintHerb: paintedHerb(
+        year.herb.map((v, i) => v / year.summerHerb[i]),
+        climate.temperature,
+      ),
       ...PAINTED_PIGMENT.uniforms(recipe.params),
       ...PAINTED_WASH.uniforms(recipe.params),
     };

@@ -41,13 +41,7 @@ describe('selection parents', () => {
     expect(levelsAbove('settlement')).toEqual([]);
   });
   it('takes each parent from the same town, always lists the town and skips levels missing at the point', () => {
-    const found = [
-      { kind: 'building' as const, town: 'main' },
-      { kind: 'parcel' as const, town: 'other' },
-      { kind: 'parcel' as const, town: 'main' },
-      { kind: 'quarter' as const, town: 'main' },
-      { kind: 'road' as const },
-    ];
+    const found = [{ kind: 'building' as const, town: 'main' }, { kind: 'parcel' as const, town: 'other' }, { kind: 'parcel' as const, town: 'main' }, { kind: 'quarter' as const, town: 'main' }, { kind: 'road' as const }];
     const crumbs = selectionParents(found, 'main', 'house', at);
     expect(crumbs.map(c => c.level)).toEqual(['settlement', 'quarter', 'parcel']);
     expect(crumbs[2].entity).toBe(found[2]);

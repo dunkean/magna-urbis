@@ -17,7 +17,13 @@ export interface BuildingPlace {
   search: string;
 }
 
-const normalize = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const normalize = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 const types: Record<string, readonly [string, string]> = {
   inn: ['Inn', 'Auberge'],
   tavern: ['Tavern', 'Taverne'],
@@ -46,7 +52,8 @@ export function buildingPlaces(world: World, town: string, settings: V2Settings 
     const name = entry.parts && (!entry.manual || entry.generated) ? presentName(entry.parts, presentation) : entry.text;
     if (name.trim()) names.set(`${byIndex ? 'index' : 'native'}:${address.identity}`, name);
   }
-  const places: BuildingPlace[] = [], seen = new Set<string>();
+  const places: BuildingPlace[] = [],
+    seen = new Set<string>();
   for (const [index, building] of urban.buildings.entries()) {
     if (building.poly.length < 3) continue;
     const projected = building as UrbanBuilding & { nativeId?: string; nativeParcelId?: string };
@@ -56,9 +63,11 @@ export function buildingPlaces(world: World, town: string, settings: V2Settings 
     const allocation = projected.nativeParcelId ? allocations.get(projected.nativeParcelId) : undefined;
     const kind = building.kind;
     const role = allocation?.role;
-    const keywords = normalize(`${kind} ${role ?? ''}`).split(' ').flatMap(word => types[word] ?? []);
+    const keywords = normalize(`${kind} ${role ?? ''}`)
+      .split(' ')
+      .flatMap(word => types[word] ?? []);
     const known = types[kind];
-    const type = role ? roleLabel(role, locale, allocation?.culture) : known?.[locale === 'fr' ? 1 : 0] ?? functionLabel(kind, locale) ?? kind;
+    const type = role ? roleLabel(role, locale, allocation?.culture) : (known?.[locale === 'fr' ? 1 : 0] ?? functionLabel(kind, locale) ?? kind);
     const name = (nativeId && names.get(`native:${nativeId}`)) || names.get(`index:${index}`);
     const title = name ?? `${type || kind} ${index + 1}`;
     const search = normalize([name, type, kind, role, role && roleLabel(role, 'en'), role && roleLabel(role, 'fr'), building.arch, ...keywords].filter(Boolean).join(' '));

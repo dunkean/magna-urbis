@@ -25,14 +25,17 @@ export function landHeightRange(world: World): [number, number] {
 
 /** A bounded coarse grid and at most 24 levels keep the one-off preview work small. Flat ground stays unmarked. */
 export function planRelief(world: World): PlanRelief | undefined {
-  const grid = world.terrain.height, { w, h } = grid;
+  const grid = world.terrain.height,
+    { w, h } = grid;
   const [min, max] = landHeightRange(world);
   if (w < 3 || h !== w || !(max - min >= 4)) return undefined;
-  const target = Math.max(2, (max - min) / 24), unit = 10 ** Math.floor(Math.log10(target));
+  const target = Math.max(2, (max - min) / 24),
+    unit = 10 ** Math.floor(Math.log10(target));
   const interval = [1, 2, 5, 10].find(step => step * unit >= target)! * unit;
-  const n = Math.min(128, w), cell = world.mapSize / n;
+  const n = Math.min(128, w),
+    cell = world.mapSize / n;
   const source = { ...grid, cell: world.mapSize / w };
-  const heights = Float32Array.from({ length: n * n }, (_, k) => sampleGrid(source, (k % n + 0.5) * cell, (Math.floor(k / n) + 0.5) * cell));
+  const heights = Float32Array.from({ length: n * n }, (_, k) => sampleGrid(source, ((k % n) + 0.5) * cell, (Math.floor(k / n) + 0.5) * cell));
   const contours: ContourPath[] = [];
   for (let level = Math.max(interval, Math.ceil(min / interval) * interval); level < max; level += interval) {
     for (const path of marchingSquares(heights, n, n, level, cell, cell / 2, cell / 2)) {

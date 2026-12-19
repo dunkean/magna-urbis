@@ -1,3 +1,10 @@
+## Alpha 0.3.25
+
+- In Satellite and Painted satellite, mountains cast their long shadows again, alike near and far and at every zoom.
+- Courtyard houses no longer show needle-thin corners: a courtyard footprint with a corner sharper than 12° becomes a straight-passage, two-range or solid house.
+- Large towns compute their ground faster.
+- Countryside trails that join a track keep their trail look instead of turning into tracks.
+
 ## Alpha 0.3.24
 
 - Desert towns no longer get moats unless a river or the sea runs along the wall.

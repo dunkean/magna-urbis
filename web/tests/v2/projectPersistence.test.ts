@@ -10,40 +10,18 @@ import type { V2TerrainLayer } from '../../src/v2/terrainProjection';
 
 function editedProject() {
   const settings = defaultSettings();
-  const path = [{ x: 1, y: 2 }, { x: 3, y: 4 }];
+  const path = [
+    { x: 1, y: 2 },
+    { x: 3, y: 4 },
+  ];
   const id = 1_000_000;
-  const manualRiverEdits: ManualRiverEdits = {
-    deletedSources: [2],
-    drawn: [{ id, controls: path, width: 4, line: { id, points: [1, 2, 3, 4], area: [1, 1], level: [4, 3], kind: [0, 0] } }],
-  };
-  settings.naming = {
-    places: { main: 'East Wharf' },
-    labels: { 'settlement:main': { anchor: { x: 40, y: 50 } } },
-    rpgPins: [{ id: 'inn', kind: 'inn', text: 'Riverside Inn', x: 10, y: 20, place: { id: 'settlement:main', dx: 4, dy: 5 } }],
-  };
+  const manualRiverEdits: ManualRiverEdits = { deletedSources: [2], drawn: [{ id, controls: path, width: 4, line: { id, points: [1, 2, 3, 4], area: [1, 1], level: [4, 3], kind: [0, 0] } }] };
+  settings.naming = { places: { main: 'East Wharf' }, labels: { 'settlement:main': { anchor: { x: 40, y: 50 } } }, rpgPins: [{ id: 'inn', kind: 'inn', text: 'Riverside Inn', x: 10, y: 20, place: { id: 'settlement:main', dx: 4, dy: 5 } }] };
   const data = Float32Array.of(10, 11, 12, 13);
   const grid = { data, w: 2, h: 2, cell: 3000 };
   const street = { path, widths: [4, 4], rank: 2, role: 'street' };
-  const town = {
-    layouts: [{ key: 'main', streets: [street] }],
-    streetEdits: [{ id: 'street-1', layout: 'main', original: null, parts: [{ part: 'a', street, editorId: 'street-1:a', controls: path }] }],
-    siteQuery: { handle: 'source-process' },
-  };
-  const terrain: World['terrain'] = {
-    height: grid,
-    slope: grid,
-    flow: grid,
-    water: new Uint8Array(4),
-    receiver: new Int32Array(4).fill(-1),
-    filled: data,
-    seaLevel: 0,
-    seaFraction: 0,
-    coastline: [],
-    lakes: [],
-    rivers: [{ id, path, width: [4, 4] }],
-    downSide: 'S',
-    seaSide: null,
-  };
+  const town = { layouts: [{ key: 'main', streets: [street] }], streetEdits: [{ id: 'street-1', layout: 'main', original: null, parts: [{ part: 'a', street, editorId: 'street-1:a', controls: path }] }], siteQuery: { handle: 'source-process' } };
+  const terrain: World['terrain'] = { height: grid, slope: grid, flow: grid, water: new Uint8Array(4), receiver: new Int32Array(4).fill(-1), filled: data, seaLevel: 0, seaFraction: 0, coastline: [], lakes: [], rivers: [{ id, path, width: [4, 4] }], downSide: 'S', seaSide: null };
   const world: World = {
     options: settings.options,
     seed: settings.options.seed,

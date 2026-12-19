@@ -150,7 +150,10 @@ export const regionControlFields: ParameterField[] = [
       0,
       100,
       5,
-      copy('At 0, farms stay scattered. At 100, fields join up on suitable land. Clear the value to let the seed vary the landscape.', 'À 0, les fermes restent dispersées. À 100, les champs se rejoignent sur les terres propices. Effacez la valeur pour laisser la graine varier le paysage.'),
+      copy(
+        'At 0, farms stay scattered. At 100, fields join up on suitable land. Clear the value to let the seed vary the landscape.',
+        'À 0, les fermes restent dispersées. À 100, les champs se rejoignent sur les terres propices. Effacez la valeur pour laisser la graine varier le paysage.',
+      ),
     ),
     optional: true,
     placeholder: copy('Auto', 'Auto'),

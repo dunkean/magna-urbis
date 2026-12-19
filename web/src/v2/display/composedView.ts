@@ -372,12 +372,17 @@ export class ComposedView {
     }
     if (!owners.text) {
       owners.text = true;
-      live.setLayer('text', createLiveTextLayer(gl, {
-        placement: () => cartography.renderer?.liveText(),
-        terrain: () => this.relief(),
-        invalidate: map.compose,
-        reportDrawn: ids => { this.frameNames = ids; },
-      }));
+      live.setLayer(
+        'text',
+        createLiveTextLayer(gl, {
+          placement: () => cartography.renderer?.liveText(),
+          terrain: () => this.relief(),
+          invalidate: map.compose,
+          reportDrawn: ids => {
+            this.frameNames = ids;
+          },
+        }),
+      );
     }
     // One pair of volume layers for the page: they read the town and the trees of whichever map is on display.
     if (!map.planarTown && !owners.volumes) {

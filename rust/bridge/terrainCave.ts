@@ -21,7 +21,7 @@ export function retainedCaveField(mask: Uint8Array, n: number): Uint8Array {
       for (let k = -2; k <= 2; k++) sum += weights[k + 2] * horizontal[Math.max(0, Math.min(n - 1, y + k)) * n + x];
       const i = y * n + x;
       // Give even a one-cell spine or partition at least one quarter of a cell on either side.
-      field[i] = mask[i] ? Math.max(170, Math.round(255 * sum / 256)) : Math.min(85, Math.round(255 * sum / 256));
+      field[i] = mask[i] ? Math.max(170, Math.round((255 * sum) / 256)) : Math.min(85, Math.round((255 * sum) / 256));
     }
   retainedFields.set(mask, field);
   return field;

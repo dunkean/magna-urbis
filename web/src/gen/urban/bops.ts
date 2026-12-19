@@ -21,7 +21,7 @@ import type { MorphologyParams, ArchSpec } from './morphology';
 import type { Plot } from './plots';
 import { housePlotNormal } from './houseFrames';
 import { buildPlotExperimental, buildPlot, clipPlot, courtyardRing, rectify, shapeOf, dropOverlaps, MIN_BW, MAX_ASPECT, type Bldg, type HalfPlane, type CourtHint } from './buildings';
-import { area, inscribed, distToRing, orientPos, cleanRing, pointInRing, obb, isSimple } from '../geo/poly';
+import { area, inscribed, distToRing, orientPos, cleanRing, pointInRing, obb, isSimple, minAngle } from '../geo/poly';
 import { difference, union, tryDifference, mpArea } from '../geo/bool';
 import { isConvex, polyInside } from '../geo/split';
 import { stitchUnion } from '../geo/stitch';
@@ -258,13 +258,14 @@ function courtyardHouse(pl: Plot, P: MorphologyParams, rng: Rng, cov = 0.93, sub
   const ring = ringFor(obb(pl.poly).v) ?? ringFor(f.n);
   if (!ring) return solid();
   // one footprint: the lot minus the patio and the entrance passage that joins it to the lane (a C around the
-  // patio); exact, simple and a proper footprint, else the next variant
+  // patio); exact, simple and a proper footprint with no corner under 12° (a passage leg grazing the patio edge leaves a
+  // needle), else the next variant
   for (const bent of [true, false]) {
     const cur = difference(pl.poly, ring.court, ...entranceLegs(ring.court, bent));
     const big = cur.filter(ph => area(ph.outer) > 4);
     if (big.length !== 1 || big[0].holes.length) continue;
     const h = cleanRing(big[0].outer, 0.005, 0.5, 0.002, false);
-    if (h.length < 3 || !isSimple(h) || !polyInside(pl.poly, h) || !okShape(h)) continue;
+    if (h.length < 3 || !isSimple(h) || !polyInside(pl.poly, h) || !okShape(h) || minAngle(orientPos(h)) < (12 * Math.PI) / 180) continue;
     pl.gated = true;
     return [tag({ poly: h, kind: 'house' }, P.arch, rng, { courtyards: [ring.court], orientation: ori, ring: true })];
   }

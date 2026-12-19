@@ -5,7 +5,11 @@ import { LAND_CLASSES, ROW_LEVEL_SHIFT } from '../src/render/style/landClasses';
 import { holdingCrops, landDetail } from '../src/ui/landDetail';
 
 function hillside(): LandUseLayer {
-  const band = (y: number) => [{ x: 0, y }, { x: 50, y: y + 8 }, { x: 100, y }];
+  const band = (y: number) => [
+    { x: 0, y },
+    { x: 50, y: y + 8 },
+    { x: 100, y },
+  ];
   const strips = Array.from({ length: 10 }, (_, i) => [...band(i * 10), ...band((i + 1) * 10).reverse()]);
   const poly = [...band(0), ...band(100).reverse()];
   const layer: LandUseLayer = {

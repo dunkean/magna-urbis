@@ -117,13 +117,19 @@ describe('V2 river waypoints', () => {
     const deletedCourse = { ...channel(912), id: 2, reachCells: [28, 31 * n + 28], points: [912, 16, 912, 512, 912, 1008] };
     const twoCourses = { ...output, rivers: { ...output.rivers, lengthKm: 2, rivers: [...output.rivers.rivers, deletedCourse] } };
     const editable = { ...next, terrain: projectEngineTerrain({ ...edited, water: twoCourses }) };
-    const controls = [{ x: 700, y: 80 }, { x: 700, y: 900 }];
+    const controls = [
+      { x: 700, y: 80 },
+      { x: 700, y: 900 },
+    ];
     const handDrawn = addRiver(editable, controls, 4);
     const drawnIndex = (map: World) => map.terrain.rivers.findIndex(river => river.id === DRAWN_RIVER_ID_BASE);
     const drawnPath = handDrawn.terrain.rivers[drawnIndex(handDrawn)].path;
     expect(drawnRiverOf(handDrawn, drawnIndex(handDrawn))).toMatchObject({ controls, width: 4 });
     expect(riverReachAnchors(handDrawn, 0)).toEqual(riverReachAnchors(next, 0));
-    const deleted = deleteRiver(handDrawn, handDrawn.terrain.rivers.findIndex(river => river.id === deletedCourse.id)).world;
+    const deleted = deleteRiver(
+      handDrawn,
+      handDrawn.terrain.rivers.findIndex(river => river.id === deletedCourse.id),
+    ).world;
     const reopenedManual = parseProject(serializeProject(settings, deleted)).world!;
     const reopenedWater = (reopenedManual.terrain as V2TerrainLayer).v2NativeTerrain!.water!;
     expect(reopenedWater.editSource?.edits).toEqual(output.editSource.edits);
@@ -135,11 +141,7 @@ describe('V2 river waypoints', () => {
 
     const laterWaypoints = [{ x: 620, y: 512 }];
     // The engine replays the deleted course from its physical source and may give it a different stream id.
-    reroute.mockResolvedValueOnce({
-      ...twoCourses,
-      editSource: { ...output.editSource, edits: [{ reachCells, reachIndex: 0, waypoints: laterWaypoints }] },
-      rivers: { ...twoCourses.rivers, rivers: [channel(620), { ...deletedCourse, id: 7 }] },
-    });
+    reroute.mockResolvedValueOnce({ ...twoCourses, editSource: { ...output.editSource, edits: [{ reachCells, reachIndex: 0, waypoints: laterWaypoints }] }, rivers: { ...twoCourses.rivers, rivers: [channel(620), { ...deletedCourse, id: 7 }] } });
     const replayed = await moveRiverReach(reopenedManual, 0, 0, laterWaypoints, settings);
     expect(replayed.terrain.rivers.map(river => river.id)).toEqual([0, DRAWN_RIVER_ID_BASE]);
     expect(replayed.terrain.rivers[drawnIndex(replayed)].path).toEqual(drawnPath);

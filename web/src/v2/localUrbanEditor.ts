@@ -19,10 +19,7 @@ const button = (host: HTMLElement, text: string, action: () => void): void => {
 
 /** The dice of a selected area: the next local draw, other fields of its native override kept. Culture, role and street
  * pattern are fields of the area's Edit tab (`urbanControls`), whose role list is the engine's district catalogue. */
-export function mountSubdivisionActions(
-  host: HTMLElement,
-  opts: { kind: Kind; french: boolean; get: () => Edit | undefined; apply: (value: Edit) => void; rerollBuildings?: () => void; shape: { outer: Pt[]; holes?: Pt[][] }; map: HTMLElement; getView: () => View },
-): void {
+export function mountSubdivisionActions(host: HTMLElement, opts: { kind: Kind; french: boolean; get: () => Edit | undefined; apply: (value: Edit) => void; rerollBuildings?: () => void; shape: { outer: Pt[]; holes?: Pt[][] }; map: HTMLElement; getView: () => View }): void {
   const { french, get, apply } = opts;
   host.classList.add('v2-edit-actions');
   const dice = document.createElement('button');

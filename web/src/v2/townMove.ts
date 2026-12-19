@@ -36,12 +36,7 @@ export function clampTownPosition(point: Vec2, world: World): Vec2 {
 }
 
 /** Apply the new centres and translated city geometry before asking about regional roads. */
-export async function commitTownMoves(
-  source: World,
-  settings: V2Settings,
-  positions: ReadonlyMap<string, Vec2>,
-  actions: { apply(world: World): Promise<void>; askRoads(): Promise<TownMoveRoadChoice>; generate(action: 'roads'): Promise<boolean> },
-): Promise<void> {
+export async function commitTownMoves(source: World, settings: V2Settings, positions: ReadonlyMap<string, Vec2>, actions: { apply(world: World): Promise<void>; askRoads(): Promise<TownMoveRoadChoice>; generate(action: 'roads'): Promise<boolean> }): Promise<void> {
   let next = source;
   for (const [key, center] of positions) next = moveTown(next, key, center);
   if (next === source) return;

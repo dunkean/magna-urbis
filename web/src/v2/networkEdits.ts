@@ -1249,7 +1249,12 @@ export function addRiver(world: World, points: Polyline, width: number, options:
   // A converted grid drainage is authored from now on: a native replay would rebuild it from scratch, so its replay
   // source is not kept. A vector network keeps its source for reroutes and new sources of the other rivers.
   const editSource = native.water?.rivers ? native.water.editSource : undefined;
-  const terrain = { ...rest, water, rivers: [...source.rivers.filter(r => r.id !== id), river], v2NativeTerrain: { ...native, water: withManualEdits({ ...vector, editedNetwork: true, editSource, rivers, riverCells: vector.riverCells + added.reduce((sum, cell) => sum + cell, 0) }, edits) } };
+  const terrain = {
+    ...rest,
+    water,
+    rivers: [...source.rivers.filter(r => r.id !== id), river],
+    v2NativeTerrain: { ...native, water: withManualEdits({ ...vector, editedNetwork: true, editSource, rivers, riverCells: vector.riverCells + added.reduce((sum, cell) => sum + cell, 0) }, edits) },
+  };
   const fields = world.site?.fields;
   let site = world.site;
   if (site && fields?.riverMask?.length === added.length) {

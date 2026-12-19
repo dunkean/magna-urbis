@@ -5,21 +5,22 @@ import { presentMapNames, refreshMapLabelPresentation, restoreMapNames } from '.
 import { defaultSettings } from '../../src/v2/settings';
 
 function editedNetwork() {
-  const path = [{ x: 780, y: 920 }, { x: 2600, y: 2900 }];
-  const unnamed = [{ x: 1640, y: 1510 }, { x: 2300, y: 1750 }];
-  const road: NameEntry = {
-    id: 'road:preserved',
-    kind: 'road',
-    text: 'Alder Road',
-    rank: 0,
-    anchor: path[0],
-    path,
-    parts: { kind: 'road', proper: 'Alder', cultural: 'Alder Road', opaque: false },
-  };
+  const path = [
+    { x: 780, y: 920 },
+    { x: 2600, y: 2900 },
+  ];
+  const unnamed = [
+    { x: 1640, y: 1510 },
+    { x: 2300, y: 1750 },
+  ];
+  const road: NameEntry = { id: 'road:preserved', kind: 'road', text: 'Alder Road', rank: 0, anchor: path[0], path, parts: { kind: 'road', proper: 'Alder', cultural: 'Alder Road', opaque: false } };
   const settings = defaultSettings();
   const world = {
     options: settings.options,
-    roads: [{ path, kind: 'minor', width: 4 }, { path: unnamed, kind: 'track', width: 3 }],
+    roads: [
+      { path, kind: 'minor', width: 4 },
+      { path: unnamed, kind: 'track', width: 3 },
+    ],
     terrain: { rivers: [{ id: 1_000_000, path: unnamed, width: [4, 4] }] },
     names: { family: 'english', town: 'Saved Town', entries: [road] },
     stats: {},

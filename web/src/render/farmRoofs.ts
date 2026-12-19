@@ -127,8 +127,7 @@ export function farmPlacedBuildings(farmsteads: readonly Farmstead[], altitude: 
     const platform = raiseYard ? f.plots?.find(p => p.kind === 'platform' && p.poly.length >= 3) : undefined;
     const platformGround = (platform && footprintTerrain([{ outer: platform.poly, holes: [] }], altitude)) ?? { low: ground, high: ground };
     const platformTop = platform ? farmPlatformSeat(platformGround, platform.heightM ?? 1.5) : undefined;
-    const seatOnPlatform = (poly: Polygon): number | undefined =>
-      platformTop !== undefined && platform && poly.every(p => polygonContains(platform.poly, p) || edgeDistance(platform.poly, p.x, p.y) < 1e-6) ? platformTop : undefined;
+    const seatOnPlatform = (poly: Polygon): number | undefined => (platformTop !== undefined && platform && poly.every(p => polygonContains(platform.poly, p) || edgeDistance(platform.poly, p.x, p.y) < 1e-6) ? platformTop : undefined);
     const parts: FarmBuilding[] = f.parts?.length ? f.parts : f.buildings.map(poly => ({ poly, use: 'house', arch: '', roof: 'gable' as const }));
     parts.forEach((b, bi) => {
       if (b.poly.length < 3) return;
@@ -467,11 +466,7 @@ const unit = (a: number, b: number, salt: number): number => {
   return (((h ^ (h >>> 13)) >>> 8) & 0xffff) / 0xffff;
 };
 function farmTree(point: Vec2, farm: number, tree: number): Vec2 & { radius: number } {
-  return {
-    x: point.x + 1.2 * (unit(farm, tree, 2) - 0.5),
-    y: point.y + 1.2 * (unit(farm, tree, 3) - 0.5),
-    radius: 1.7 + 1.2 * unit(farm, tree, 1),
-  };
+  return { x: point.x + 1.2 * (unit(farm, tree, 2) - 0.5), y: point.y + 1.2 * (unit(farm, tree, 3) - 0.5), radius: 1.7 + 1.2 * unit(farm, tree, 1) };
 }
 const centreOf = (p: Polygon): { x: number; y: number } => ({ x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length });
 const ringTo = (path: Path2D, p: Polygon, k = 1): void => {

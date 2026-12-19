@@ -2,7 +2,24 @@
 import type { PageActions, PageState } from './page/contract';
 import { getLanguage, insertHTML, registerMessages, setText } from './i18n';
 import { $ } from './page/dom';
-import { CROP_RATIOS, EXTEND_RATIOS, EXTENT_ANCHORS, extentCapabilityIssue, extentEditedSettings, extentHeights, extentRevision, extentUndoState, planExtentEdit, preflightExtentEdit, previewExtentEdit, worldHeights, type ExtentAnchor, type ExtentEditRequest, type ExtentMode, type ExtentUndo } from './mapExtentEdit';
+import {
+  CROP_RATIOS,
+  EXTEND_RATIOS,
+  EXTENT_ANCHORS,
+  extentCapabilityIssue,
+  extentEditedSettings,
+  extentHeights,
+  extentRevision,
+  extentUndoState,
+  planExtentEdit,
+  preflightExtentEdit,
+  previewExtentEdit,
+  worldHeights,
+  type ExtentAnchor,
+  type ExtentEditRequest,
+  type ExtentMode,
+  type ExtentUndo,
+} from './mapExtentEdit';
 
 const fr = () => getLanguage() === 'fr';
 const ANCHOR_NAMES: Record<ExtentAnchor, [string, string]> = {
@@ -133,7 +150,13 @@ export function mountMapExtentEditor(state: PageState, actions: PageActions, ope
       actions.toast('The undo was cleared: another map is open since the crop or extension.', true);
       return;
     }
-    if (where === 'changed' && !window.confirm(fr() ? 'La carte a été modifiée depuis le recadrage ou l’extension. Revenir à la carte précédente annulera aussi ces modifications. Continuer ?' : 'The map was edited after the crop or extension. Restoring the previous map also discards those edits. Continue?')) return;
+    if (
+      where === 'changed' &&
+      !window.confirm(
+        fr() ? 'La carte a été modifiée depuis le recadrage ou l’extension. Revenir à la carte précédente annulera aussi ces modifications. Continuer ?' : 'The map was edited after the crop or extension. Restoring the previous map also discards those edits. Continue?',
+      )
+    )
+      return;
     const previous = undo;
     actions.setBusy(true);
     try {
@@ -222,9 +245,18 @@ registerMessages({
   },
   'Create the topography first: the edit starts from the current relief.': { en: 'Create the topography first: the edit starts from the current relief.', fr: 'Créez d’abord la topographie : l’opération part du relief actuel.' },
   'The current relief has no square height raster.': { en: 'The current relief has no square height raster.', fr: 'Le relief actuel n’a pas de grille d’altitudes carrée.' },
-  'Caves and the Underdark cannot be cropped or extended: a surface heightmap cannot keep them.': { en: 'Caves and the Underdark cannot be cropped or extended: a surface heightmap cannot keep them.', fr: 'Les grottes et l’Outreterre ne peuvent être ni recadrées ni étendues : une heightmap de surface ne les conserve pas.' },
-  'Building edits are tied to the current towns: undo or remove them before cropping or extending.': { en: 'Building edits are tied to the current towns: undo or remove them before cropping or extending.', fr: 'Des retouches de bâtiments dépendent des villes actuelles : annulez-les ou supprimez-les avant de recadrer ou d’étendre.' },
-  'Road edits are tied to the current road network: reset them before cropping or extending.': { en: 'Road edits are tied to the current road network: reset them before cropping or extending.', fr: 'Des retouches de routes dépendent du réseau actuel : réinitialisez-les avant de recadrer ou d’étendre.' },
+  'Caves and the Underdark cannot be cropped or extended: a surface heightmap cannot keep them.': {
+    en: 'Caves and the Underdark cannot be cropped or extended: a surface heightmap cannot keep them.',
+    fr: 'Les grottes et l’Outreterre ne peuvent être ni recadrées ni étendues : une heightmap de surface ne les conserve pas.',
+  },
+  'Building edits are tied to the current towns: undo or remove them before cropping or extending.': {
+    en: 'Building edits are tied to the current towns: undo or remove them before cropping or extending.',
+    fr: 'Des retouches de bâtiments dépendent des villes actuelles : annulez-les ou supprimez-les avant de recadrer ou d’étendre.',
+  },
+  'Road edits are tied to the current road network: reset them before cropping or extending.': {
+    en: 'Road edits are tied to the current road network: reset them before cropping or extending.',
+    fr: 'Des retouches de routes dépendent du réseau actuel : réinitialisez-les avant de recadrer ou d’étendre.',
+  },
   'The new map side is outside the engine range for this number of pixels.': { en: 'The new map side is outside the engine range for this number of pixels.', fr: 'Le côté de la nouvelle carte sort de la plage du moteur pour ce nombre de pixels.' },
   'Warning: the road network and every town are regenerated.': { en: 'Warning: the road network and every town are regenerated.', fr: 'Attention : le réseau routier et toutes les villes sont régénérés.' },
   'The undo is only available until the map is edited again.': { en: 'The undo is only available until the map is edited again.', fr: 'L’annulation n’est disponible que tant que la carte n’est pas modifiée à nouveau.' },
@@ -233,9 +265,24 @@ registerMessages({
   'Previous map restored.': { en: 'Previous map restored.', fr: 'Carte précédente rétablie.' },
   'The undo was cleared: another map is open since the crop or extension.': { en: 'The undo was cleared: another map is open since the crop or extension.', fr: 'L’annulation a été effacée : une autre carte est ouverte depuis le recadrage ou l’extension.' },
   'The rebuild of the edited map failed. You can restore the previous map.': { en: 'The rebuild of the edited map failed. You can restore the previous map.', fr: 'La reconstruction de la carte modifiée a échoué. Vous pouvez rétablir la carte précédente.' },
-  'The classic engine cannot load an imported surface: choose the Rust engine before cropping or extending.': { en: 'The classic engine cannot load an imported surface: choose the Rust engine before cropping or extending.', fr: 'Le moteur classique ne charge pas de surface importée : choisissez le moteur Rust avant de recadrer ou d’étendre.' },
-  'Hand-edited rivers and the water structures linked to them follow the current drainage: reset them before cropping or extending.': { en: 'Hand-edited rivers and the water structures linked to them follow the current drainage: reset them before cropping or extending.', fr: 'Les rivières retouchées et les ouvrages d’eau qui en dépendent suivent le drainage actuel : réinitialisez-les avant de recadrer ou d’étendre.' },
-  'Town settings and quarter, block or parcel edits are tied to the current towns: reset them before cropping or extending.': { en: 'Town settings and quarter, block or parcel edits are tied to the current towns: reset them before cropping or extending.', fr: 'Les réglages de villes et les retouches de quartiers, d’îlots ou de parcelles dépendent des villes actuelles : réinitialisez-les avant de recadrer ou d’étendre.' },
-  'Standalone buildings are placed on the current ground: remove them before cropping or extending.': { en: 'Standalone buildings are placed on the current ground: remove them before cropping or extending.', fr: 'Les bâtiments isolés sont posés sur le sol actuel : supprimez-les avant de recadrer ou d’étendre.' },
-  'Painted relief zones, relief modifications, traced coasts and imported rivers cannot follow the new relief: reset them before cropping or extending.': { en: 'Painted relief zones, relief modifications, traced coasts and imported rivers cannot follow the new relief: reset them before cropping or extending.', fr: 'Les zones de relief peintes, les modifications du relief, les côtes tracées et les rivières importées ne peuvent pas suivre le nouveau relief : réinitialisez-les avant de recadrer ou d’étendre.' },
+  'The classic engine cannot load an imported surface: choose the Rust engine before cropping or extending.': {
+    en: 'The classic engine cannot load an imported surface: choose the Rust engine before cropping or extending.',
+    fr: 'Le moteur classique ne charge pas de surface importée : choisissez le moteur Rust avant de recadrer ou d’étendre.',
+  },
+  'Hand-edited rivers and the water structures linked to them follow the current drainage: reset them before cropping or extending.': {
+    en: 'Hand-edited rivers and the water structures linked to them follow the current drainage: reset them before cropping or extending.',
+    fr: 'Les rivières retouchées et les ouvrages d’eau qui en dépendent suivent le drainage actuel : réinitialisez-les avant de recadrer ou d’étendre.',
+  },
+  'Town settings and quarter, block or parcel edits are tied to the current towns: reset them before cropping or extending.': {
+    en: 'Town settings and quarter, block or parcel edits are tied to the current towns: reset them before cropping or extending.',
+    fr: 'Les réglages de villes et les retouches de quartiers, d’îlots ou de parcelles dépendent des villes actuelles : réinitialisez-les avant de recadrer ou d’étendre.',
+  },
+  'Standalone buildings are placed on the current ground: remove them before cropping or extending.': {
+    en: 'Standalone buildings are placed on the current ground: remove them before cropping or extending.',
+    fr: 'Les bâtiments isolés sont posés sur le sol actuel : supprimez-les avant de recadrer ou d’étendre.',
+  },
+  'Painted relief zones, relief modifications, traced coasts and imported rivers cannot follow the new relief: reset them before cropping or extending.': {
+    en: 'Painted relief zones, relief modifications, traced coasts and imported rivers cannot follow the new relief: reset them before cropping or extending.',
+    fr: 'Les zones de relief peintes, les modifications du relief, les côtes tracées et les rivières importées ne peuvent pas suivre le nouveau relief : réinitialisez-les avant de recadrer ou d’étendre.',
+  },
 });

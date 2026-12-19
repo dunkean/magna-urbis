@@ -29,15 +29,9 @@ function products() {
   const urban = town.urban ?? world.urban;
   return {
     town: town.key,
-    native: Object.fromEntries(city.scene.buildings.map(building => [building.id, {
-      recipe: building.recipe_id,
-      culture: building.culture.culture,
-      footprint: building.footprint,
-      entrance: building.entrance,
-      access: building.access_id,
-      massing: building.programme?.massing,
-      volumes: building.volumes,
-    }])),
+    native: Object.fromEntries(
+      city.scene.buildings.map(building => [building.id, { recipe: building.recipe_id, culture: building.culture.culture, footprint: building.footprint, entrance: building.entrance, access: building.access_id, massing: building.programme?.massing, volumes: building.volumes }]),
+    ),
     houses: urban.buildings.map(({ nativeId, nativeRequestId, poly, courtyards, kind }) => ({ nativeId, nativeRequestId, poly, courtyards, kind })),
   };
 }
@@ -45,7 +39,8 @@ function products() {
 function inside(ring, point) {
   let contained = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i], b = ring[j];
+    const a = ring[i],
+      b = ring[j];
     if (a.y > point.y !== b.y > point.y && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) contained = !contained;
   }
   return contained;
@@ -60,10 +55,13 @@ function pickTarget(before) {
     if (volumes.some(volume => !Number.isFinite(volume.eave_m) || !Number.isInteger(volume.floors) || volume.floors < 1 || volume.floors >= 5)) continue;
     const { poly, courtyards = [] } = house;
     const centre = poly.reduce((sum, p) => ({ x: sum.x + p.x / poly.length, y: sum.y + p.y / poly.length }), { x: 0, y: 0 });
-    const candidates = [centre, ...poly.map((p, index) => {
-      const q = poly[(index + 1) % poly.length];
-      return { x: 0.4 * (p.x + q.x) + 0.2 * centre.x, y: 0.4 * (p.y + q.y) + 0.2 * centre.y };
-    })];
+    const candidates = [
+      centre,
+      ...poly.map((p, index) => {
+        const q = poly[(index + 1) % poly.length];
+        return { x: 0.4 * (p.x + q.x) + 0.2 * centre.x, y: 0.4 * (p.y + q.y) + 0.2 * centre.y };
+      }),
+    ];
     const point = candidates.find(p => inside(poly, p) && !courtyards.some(hole => inside(hole, p)));
     if (point) return { house, point, floors: Math.max(...volumes.map(volume => volume.floors)) + 1 };
   }
@@ -86,10 +84,14 @@ async function triggerEdit(page, request, selector) {
     trace.arm(selector);
   }, selector);
   await page.locator(selector).click();
-  await page.waitForFunction(() => {
-    const status = window.__v2Test.editTrace.status();
-    return status && status !== 'running';
-  }, undefined, { timeout: 60_000 });
+  await page.waitForFunction(
+    () => {
+      const status = window.__v2Test.editTrace.status();
+      return status && status !== 'running';
+    },
+    undefined,
+    { timeout: 60_000 },
+  );
   const run = await page.evaluate(() => window.__v2Test.editTrace.report().run);
   assert(run.click?.trusted, `The engine run came from the visible ${selector} command`);
   return run;
@@ -197,15 +199,25 @@ try {
   const roofEdit = await apply(page, nativeRequestId);
   const reRoofed = checkRetained(before, roofEdit, target, 'Roof edit');
   assert.equal(reRoofed.length, original.length, 'The roof edit preserves the number of main volumes');
-  assert(reRoofed.every(volume => volume.roof === 'flat' && volume.rise_m === 0), 'The generated main volumes have flat roofs');
-  assert.deepEqual(reRoofed.map(volume => volume.floors), original.map(volume => volume.floors), 'Changing the roof alone preserves the number of storeys');
+  assert(
+    reRoofed.every(volume => volume.roof === 'flat' && volume.rise_m === 0),
+    'The generated main volumes have flat roofs',
+  );
+  assert.deepEqual(
+    reRoofed.map(volume => volume.floors),
+    original.map(volume => volume.floors),
+    'Changing the roof alone preserves the number of storeys',
+  );
 
   entry = { field: 'overrides.floors', value: target.floors };
   await setFloors(page, entry.value);
   const floorsEdit = await apply(page, nativeRequestId);
   const raised = checkRetained(roofEdit, floorsEdit, target, 'Storey edit');
   assert.equal(raised.length, reRoofed.length, 'The storey edit preserves the number of main volumes');
-  assert(raised.every((volume, index) => volume.floors === target.floors && volume.eave_m > reRoofed[index].eave_m && volume.roof === 'flat'), 'The generated main volumes gained the requested storeys and kept the new roof');
+  assert(
+    raised.every((volume, index) => volume.floors === target.floors && volume.eave_m > reRoofed[index].eave_m && volume.roof === 'flat'),
+    'The generated main volumes gained the requested storeys and kept the new roof',
+  );
 
   entry = { field: 'culture', value: 'bastide' };
   const houseSettings = () => page.evaluate(key => window.__v2Test.settings().urban?.buildings?.[key], `${before.town}/${nativeRequestId}`);
@@ -244,16 +256,21 @@ try {
   const raisedAgain = checkRetained(cultured, afterCulture, target, 'Storey edit after changing culture');
   assert.equal(afterCulture.native[culturedHouse.nativeId].culture, cultureChoice, 'The storey edit keeps the new culture');
   assert.equal(raisedAgain.length, culturedBodies.length, 'The restyled house keeps its main volume count');
-  assert(raisedAgain.every((volume, index) => volume.floors === target.floors && volume.eave_m > culturedBodies[index].eave_m && volume.roof === culturedBodies[index].roof), 'The restyled house gained the requested storeys and kept its roof shape');
+  assert(
+    raisedAgain.every((volume, index) => volume.floors === target.floors && volume.eave_m > culturedBodies[index].eave_m && volume.roof === culturedBodies[index].roof),
+    'The restyled house gained the requested storeys and kept its roof shape',
+  );
 
   assert.deepEqual(errors, [], 'No uncaught browser errors');
   console.log(`V2 roof and storey edits passed for ${before.town}/${nativeRequestId}, including the storey edit after a culture change.`);
 } catch (error) {
   const details = await editFailure(page).catch(() => undefined);
-  const run = await page.evaluate(() => {
-    const latest = window.__v2Test?.editTrace.report().run;
-    return latest && { status: latest.status, error: latest.error, click: latest.click?.target };
-  }).catch(() => undefined);
+  const run = await page
+    .evaluate(() => {
+      const latest = window.__v2Test?.editTrace.report().run;
+      return latest && { status: latest.status, error: latest.error, click: latest.click?.target };
+    })
+    .catch(() => undefined);
   console.error('Roof/storey check failed', { request: target?.house.nativeRequestId, nativeId: target?.house.nativeId, point: target?.point, entry, run, details, errors });
   throw error;
 } finally {

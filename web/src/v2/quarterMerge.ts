@@ -94,7 +94,7 @@ export function planQuarterMerge(settings: V2Settings, key: string, candidates: 
   if (candidates.some(c => own?.[c.id]?.deleted)) return { refusal: 'Deleted area: restore it first.', detached: [], conflicts };
   // Connected through adjacency (picking order does not matter).
   const reached = new Set([0]);
-  for (let grew = true; grew; ) {
+  for (let grew = true; grew;) {
     grew = false;
     candidates.forEach((c, i) => {
       if (!reached.has(i) && [...reached].some(j => quartersAdjacent(candidates[j].shape, c.shape))) {

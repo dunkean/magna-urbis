@@ -15,7 +15,12 @@ import { circlePts } from '../src/gen/urban/camps/kit';
 const T = 600000;
 
 it('seats a raised farm without a storey-high yard and meshes its silo, not its trees', () => {
-  const yard = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 20 }, { x: 0, y: 20 }],
+  const yard = [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 20 },
+      { x: 0, y: 20 },
+    ],
     house = yard.map(p => ({ x: 2 + p.x / 4, y: 2 + p.y / 4 })),
     silo = circlePts({ x: 26, y: 10 }, 2, 12);
   const farm: Farmstead = {

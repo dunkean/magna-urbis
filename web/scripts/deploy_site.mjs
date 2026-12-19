@@ -18,11 +18,8 @@ if (!Object.hasOwn(targets, version)) throw new Error(`Usage: node scripts/deplo
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const target = targets[version];
 const app = version === 'v1' ? 'v1' : 'v2';
-const preserved = new Set([
-  '.git',
-  'scientific',
-  ...(version === 'v2' ? [] : ['gallery', 'next', 'test']),
-]);
+// The Debug grid gallery (gallery/v2) is published separately by web/scripts/sheets/publish_gallery.mjs.
+const preserved = new Set(['.git', 'gallery', 'scientific', ...(version === 'v2' ? [] : ['next', 'test'])]);
 // V2 publishes only the current bundle. V1 keeps its existing cache window.
 const ASSET_RETENTION_DAYS = version === 'v1' ? 3 : 0;
 function run(command, args, cwd = root, capture = false) {

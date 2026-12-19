@@ -52,8 +52,23 @@ describe('shared tree placement (render/vegetation/placement.ts)', () => {
     // Evaluate the generated expression (valid GLSL and JS) on the samples of a real occupation raster with a cleared road, a
     // covered track and a defensive clearing, at negative coordinates, and compare with the CPU gate.
     const ways = [regionalRoadCorridor(line(-40), 8, 'minor'), roadCorridor(line(37), 3)];
-    const ditch = { outer: [{ x: -120, y: -150 }, { x: -60, y: -150 }, { x: -60, y: -90 }, { x: -120, y: -90 }] };
-    const forest = { kind: 'forest' as const, poly: [{ x: -300, y: -300 }, { x: 300, y: -300 }, { x: 300, y: 300 }, { x: -300, y: 300 }] };
+    const ditch = {
+      outer: [
+        { x: -120, y: -150 },
+        { x: -60, y: -150 },
+        { x: -60, y: -90 },
+        { x: -120, y: -90 },
+      ],
+    };
+    const forest = {
+      kind: 'forest' as const,
+      poly: [
+        { x: -300, y: -300 },
+        { x: 300, y: -300 },
+        { x: 300, y: 300 },
+        { x: -300, y: 300 },
+      ],
+    };
     const occupation = forestOccupation({ areas: [forest], reserve: [], farmsteads: [] }, 192, 2, ways, [ditch])!;
     const placementRoomKeeps = (o: OccupationSample, radius: number) => o.room > 0 && o.room >= Math.min(radius - WAY_CROWN_SLACK, 7.5 * o.cell);
     let kept = 0,
@@ -63,7 +78,7 @@ describe('shared tree placement (render/vegetation/placement.ts)', () => {
       for (let y = -200; y < 120; y += 1.37)
         for (let x = -150; x < -40; x += 3.1) {
           const o = occupationAt(occupation, x, y),
-            radius = 1 + ((x * 7.3 + y * 3.1) % 6 + 6) % 6;
+            radius = 1 + ((((x * 7.3 + y * 3.1) % 6) + 6) % 6);
           const cpu = occupationGate(f, o, radius);
           expect(gpu(o, radius, placementRoomKeeps)).toBe(cpu);
           if (cpu) kept++;
@@ -81,8 +96,30 @@ describe('shared tree placement (render/vegetation/placement.ts)', () => {
     // All woods with one 3 m track at y = 300 in the occupation raster (2 m texels). The roots follow the raster's rule, the
     // one the ground's crowns follow (crowns.glsl placementPhysicalGate): an exact-way test kept roots off tracks the
     // ground crowned, and the tilted view showed those crowns flat on the track with no tree over them.
-    const forest = { kind: 'forest' as const, poly: [{ x: 0, y: 0 }, { x: 2400, y: 0 }, { x: 2400, y: 2400 }, { x: 0, y: 2400 }] };
-    const occupation = forestOccupation({ areas: [forest], reserve: [], farmsteads: [] }, 1200, 2, [roadCorridor([{ x: 0, y: 300 }, { x: 2400, y: 300 }], 3)], [])!;
+    const forest = {
+      kind: 'forest' as const,
+      poly: [
+        { x: 0, y: 0 },
+        { x: 2400, y: 0 },
+        { x: 2400, y: 2400 },
+        { x: 0, y: 2400 },
+      ],
+    };
+    const occupation = forestOccupation(
+      { areas: [forest], reserve: [], farmsteads: [] },
+      1200,
+      2,
+      [
+        roadCorridor(
+          [
+            { x: 0, y: 300 },
+            { x: 2400, y: 300 },
+          ],
+          3,
+        ),
+      ],
+      [],
+    )!;
     const inputs: TreeInputs = { field: { x: 0, y: 0, width: 2400, n, rgba, key: 'landscape' }, occupation, seed: 5, climate: { temperature: 10, precipitation: 900 }, renderV2: 1, zone: 0, season: 0.5, water: () => 0, height: () => 20 };
     const check = (trees: Float32Array): number => {
       let near = 0;

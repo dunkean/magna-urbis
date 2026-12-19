@@ -18,6 +18,7 @@ import { drapeFootprintDepth, drapeLevels, drapePriority, drapeTier, SquareRange
 import type { GroundShape } from './groundShape';
 import { GroundShapeTexture } from './groundShapeTexture';
 import type { TerrainHeights } from './heights';
+import type { SunHorizon } from '../live/sunHorizon';
 import { LATTICE, MAX_PATCHES, PatchList, lodEyeHeight, morphStart, patchLevels, patchRatio, selectPatches, shapedPatchLevels, type PatchQuery } from './patches';
 import { SQUARE_FLOATS, SQUARE_TRIANGLES, TerrainMesh } from './terrainMesh';
 import { tileKey } from './tilePyramid';
@@ -350,8 +351,9 @@ export class DrapedGround {
   }
 
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
-   * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. */
-  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource): void {
+   * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. `horizon`: the map's sun horizon for
+   * `lighting` (live/sunHorizon.ts), the relief's long cast shadows. */
+  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource, horizon?: SunHorizon): void {
     const gl = this.gl,
       camera = frame.camera,
       stats = this.stats;
@@ -377,8 +379,9 @@ export class DrapedGround {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     mesh.bind();
-    // The perspective mesh already exposes the relief. Cast terrain shadows in metres, as the natural horizon does.
-    if (lighting) mesh.lightUniforms?.({ ...lighting, exaggeration: 1 }, frame.quality);
+    // The perspective mesh already exposes the relief: the tile's short march casts in metres. The relief's long shadows
+    // keep the light's exaggeration, as in the top view, so they do not shrink when the camera tilts.
+    if (lighting) mesh.lightUniforms?.({ ...lighting, marchExaggeration: 1 }, frame.quality, horizon);
     gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
     gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
     gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);

@@ -535,15 +535,7 @@ export function mountUrbanControls(root: HTMLElement, getSettings: () => V2Setti
   const fields = localFields(scope),
     global = scope.kind === 'global' || scope.kind === 'settlement';
   if (scope.kind === 'global')
-    fields.unshift({
-      path: 'architecture',
-      section: 'placement',
-      label: 'Project architecture',
-      help: urbanParameterHelp.architecture,
-      helpDisplay: 'tooltip',
-      type: 'select',
-      options: CITY_ARCHITECTURES.map(value => ({ value, label: architectureNames[value] })),
-    });
+    fields.unshift({ path: 'architecture', section: 'placement', label: 'Project architecture', help: urbanParameterHelp.architecture, helpDisplay: 'tooltip', type: 'select', options: CITY_ARCHITECTURES.map(value => ({ value, label: architectureNames[value] })) });
   const scopeId = scope.kind === 'global' ? 'global' : `${scope.kind}-${scope.key}-${'id' in scope ? scope.id : ''}`.replace(/[^a-z0-9-]/gi, '-');
   const scopes = (): UrbanControlScope[] => {
     const keys = scope.kind === 'global' ? parts?.targets?.() : undefined;

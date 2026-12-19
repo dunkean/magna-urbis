@@ -59,7 +59,17 @@ describe('authored map labels', () => {
     const source = {
       names: {
         entries: [
-          { id, kind: 'street', text: 'High Street', rank: 1, anchor: { x: 500, y: 500 }, path: [{ x: 0, y: 500 }, { x: 1000, y: 500 }] },
+          {
+            id,
+            kind: 'street',
+            text: 'High Street',
+            rank: 1,
+            anchor: { x: 500, y: 500 },
+            path: [
+              { x: 0, y: 500 },
+              { x: 1000, y: 500 },
+            ],
+          },
         ],
       },
     } as unknown as World;

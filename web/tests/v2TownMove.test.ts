@@ -150,7 +150,10 @@ describe('direct town movement', () => {
       { key: other.key, center: other.center, population: 40, culture: 'european-organic', radius: 20 },
     ]);
     expect(displayed.roads).toEqual([{ path, width: 4, kind: 'minor' }]);
-    expect(displayed.settlements).toMatchObject([{ cls: 'village', center: target }, { cls: 'hamlet', center: other.center }]);
+    expect(displayed.settlements).toMatchObject([
+      { cls: 'village', center: target },
+      { cls: 'hamlet', center: other.center },
+    ]);
     expect(displayed.urban!.buildings[0].poly[0]).toEqual({ x: 300, y: 300 });
   });
 

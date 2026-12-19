@@ -12,10 +12,7 @@ const square = (x: number, y: number, s = 10) => [
 const house = (x: number, roof: UrbanBuilding['roof'] = 'gable'): UrbanBuilding => ({ poly: square(x, 0), kind: 'house', storeys: 1, roof, parcel: 0 });
 /** One lot (0..40 x -5..15) with three terraced houses wall to wall. */
 function lotOfThree(): World {
-  return {
-    urban: { buildings: [house(0), house(10), house(20)], parcels: [{ poly: square(0, -5, 40).map(p => ({ x: p.x, y: Math.min(p.y, 15) })), use: 'plot', block: 0 }] },
-    settlements: [{ key: 'main', main: true }],
-  } as unknown as World;
+  return { urban: { buildings: [house(0), house(10), house(20)], parcels: [{ poly: square(0, -5, 40).map(p => ({ x: p.x, y: Math.min(p.y, 15) })), use: 'plot', block: 0 }] }, settlements: [{ key: 'main', main: true }] } as unknown as World;
 }
 const edit = (w: World, index: number, extra: Partial<BuildingEdit>): BuildingEdit => ({ type: 'building', settlement: 'main', index, signature: buildingSignature(w.urban!.buildings[index]), patch: {}, ...extra });
 
@@ -128,7 +125,16 @@ describe('isolated building edits', () => {
     const keep = structuredClone(w.urban!.buildings[1]);
     const mods: BuildingEdit[] = [edit(w, 1, { op: 'protect', keep }), edit(w, 1, { patch: { roof: 'pagoda' } })];
     // The block is re-subdivided: two wide houses replace the three.
-    const regenerated = { ...w, urban: { ...w.urban!, buildings: [{ ...house(0), poly: square(0, 0, 15) }, { ...house(15), poly: square(15, 0, 15) }] } } as World;
+    const regenerated = {
+      ...w,
+      urban: {
+        ...w.urban!,
+        buildings: [
+          { ...house(0), poly: square(0, 0, 15) },
+          { ...house(15), poly: square(15, 0, 15) },
+        ],
+      },
+    } as World;
     const r = applyBuildingEdits(regenerated, mods);
     const buildings = r.world.urban!.buildings;
     expect(buildings).toHaveLength(1);

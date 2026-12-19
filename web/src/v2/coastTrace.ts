@@ -198,7 +198,8 @@ export function seaCoastInputs(zones: TerrainZones | undefined, trace: CoastTrac
       const sea = Uint8Array.from({ length: count }, (_, i) => zones.weights[i * 5]);
       painted = new Uint8Array(n * n);
       const sample = (i: number, span: number) => 0.5 + ((i + 0.5) / n - 0.5) * span;
-      const sx = Math.min(1, aspect), sy = Math.min(1, 1 / aspect);
+      const sx = Math.min(1, aspect),
+        sy = Math.min(1, 1 / aspect);
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) painted[y * n + x] = sampleZone(zones, sample(x, sx), sample(y, sy), 0) >= 128 ? 1 : 0;
       seaZoneCache.set(zones, { sea, mask: painted, aspect });
     }

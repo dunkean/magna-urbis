@@ -1033,12 +1033,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         }
       return !beyond ? 1 : within ? 2 : 0;
     };
-    return {
-      revision: queryRevision,
-      covers: (minX, minY, maxX, maxY) => cover(minX, minY, maxX, maxY) === 1,
-      coversPart: (minX, minY, maxX, maxY) => cover(minX, minY, maxX, maxY) === 2,
-      reach: () => (crownsAway && !drawFailure && options.shown() ? reachOf() : 0),
-    };
+    return { revision: queryRevision, covers: (minX, minY, maxX, maxY) => cover(minX, minY, maxX, maxY) === 1, coversPart: (minX, minY, maxX, maxY) => cover(minX, minY, maxX, maxY) === 2, reach: () => (crownsAway && !drawFailure && options.shown() ? reachOf() : 0) };
   };
   const standingSoon = coverageFor(false, true).covers;
   const coverageQuery: CoverageQuery = { ...coverageFor(false), soon: standingSoon };

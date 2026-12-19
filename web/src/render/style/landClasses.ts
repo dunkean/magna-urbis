@@ -38,23 +38,69 @@ export const isLandClass = (id: string | undefined): id is LandClass => !!id && 
 
 export const LAND_CLASS_LOOKS: Readonly<Record<LandClass, LandClassLook>> = {
   'hay-meadow': { label: ['Hay meadow', 'Pré de fauche'], tint: ['#d8d49a', 0.3], hatch: { ink: 'grass', spacing: 9, width: 0.45, alpha: 0.1 }, ground: { color: [0.43, 0.45, 0.27], amount: 0.45, mark: 'stripes', ink: [0.48, 0.48, 0.3], period: 8, width: 0.5, strength: 0.55 } },
-  'common-grazing': { label: ['Common grazing', 'Pâtis commun'], tint: ['#c2b98e', 0.35], hatch: { ink: 'grass', spacing: 7, width: 0.14, alpha: 0.14, cross: true }, ground: { color: [0.41, 0.39, 0.27], amount: 0.5, mark: 'tufts', ink: [0.29, 0.32, 0.2], period: 2.6, width: 0.26, strength: 0.6 } },
-  'summer-pasture': { label: ['Summer pasture', 'Estive'], tint: ['#b9cda6', 0.4], hatch: { ink: 'grass', spacing: 10, width: 0.12, alpha: 0.12, cross: true }, ground: { color: [0.37, 0.43, 0.28], amount: 0.5, mark: 'tufts', ink: [0.45, 0.44, 0.38], period: 3.6, width: 0.2, strength: 0.5 } },
+  'common-grazing': {
+    label: ['Common grazing', 'Pâtis commun'],
+    tint: ['#c2b98e', 0.35],
+    hatch: { ink: 'grass', spacing: 7, width: 0.14, alpha: 0.14, cross: true },
+    ground: { color: [0.41, 0.39, 0.27], amount: 0.5, mark: 'tufts', ink: [0.29, 0.32, 0.2], period: 2.6, width: 0.26, strength: 0.6 },
+  },
+  'summer-pasture': {
+    label: ['Summer pasture', 'Estive'],
+    tint: ['#b9cda6', 0.4],
+    hatch: { ink: 'grass', spacing: 10, width: 0.12, alpha: 0.12, cross: true },
+    ground: { color: [0.37, 0.43, 0.28], amount: 0.5, mark: 'tufts', ink: [0.45, 0.44, 0.38], period: 3.6, width: 0.2, strength: 0.5 },
+  },
   paddock: { label: ['Paddock', 'Enclos'], tint: ['#a9c487', 0.28], fence: true, ground: { color: [0.34, 0.42, 0.22], amount: 0.45, mark: 'fence', ink: [0.3, 0.27, 0.2], period: 0.9, width: 1, strength: 0.75 } },
   vineyard: { label: ['Vineyard', 'Vigne'], tint: ['#a8879a', 0.3], hatch: { ink: 'treeInk', spacing: 3.5, width: 0.3, alpha: 0.38 }, ground: { color: [0.47, 0.41, 0.31], amount: 0.85, mark: 'rows', ink: [0.2, 0.29, 0.13], period: 2.1, width: 0.39, strength: 0.85 } },
-  olive: { label: ['Olive grove', 'Oliveraie'], tint: ['#b4b796', 0.4], hatch: { ink: 'orchardDot', spacing: 8, width: 0.28, alpha: 0.3, cross: true }, ground: { color: [0.52, 0.47, 0.36], amount: 0.7, mark: 'dots', ink: [0.34, 0.37, 0.28], period: 9.5, width: 0.28, strength: 0.9 } },
-  'palm-garden': { label: ['Palm garden', 'Palmeraie'], tint: ['#78a463', 0.4], hatch: { ink: 'treeInk', spacing: 9, width: 0.36, alpha: 0.36, cross: true }, ground: { color: [0.4, 0.38, 0.27], amount: 0.6, mark: 'dots', ink: [0.17, 0.26, 0.13], period: 8.5, width: 0.38, strength: 0.95 } },
-  'market-garden': { label: ['Market garden', 'Maraîchage'], tint: ['#a6bd74', 0.3], hatch: { ink: 'furrow', spacing: 5, width: 0.12, alpha: 0.32, cross: true }, ground: { color: [0.36, 0.4, 0.24], amount: 0.6, mark: 'beds', ink: [0.4, 0.34, 0.24], period: 4, width: 0.16, strength: 0.6 } },
+  olive: {
+    label: ['Olive grove', 'Oliveraie'],
+    tint: ['#b4b796', 0.4],
+    hatch: { ink: 'orchardDot', spacing: 8, width: 0.28, alpha: 0.3, cross: true },
+    ground: { color: [0.52, 0.47, 0.36], amount: 0.7, mark: 'dots', ink: [0.34, 0.37, 0.28], period: 9.5, width: 0.28, strength: 0.9 },
+  },
+  'palm-garden': {
+    label: ['Palm garden', 'Palmeraie'],
+    tint: ['#78a463', 0.4],
+    hatch: { ink: 'treeInk', spacing: 9, width: 0.36, alpha: 0.36, cross: true },
+    ground: { color: [0.4, 0.38, 0.27], amount: 0.6, mark: 'dots', ink: [0.17, 0.26, 0.13], period: 8.5, width: 0.38, strength: 0.95 },
+  },
+  'market-garden': {
+    label: ['Market garden', 'Maraîchage'],
+    tint: ['#a6bd74', 0.3],
+    hatch: { ink: 'furrow', spacing: 5, width: 0.12, alpha: 0.32, cross: true },
+    ground: { color: [0.36, 0.4, 0.24], amount: 0.6, mark: 'beds', ink: [0.4, 0.34, 0.24], period: 4, width: 0.16, strength: 0.6 },
+  },
   huerta: { label: ['Huerta', 'Huerta'], tint: ['#8cb67e', 0.35], hatch: { ink: 'waterEdge', spacing: 7, width: 0.1, alpha: 0.38, cross: true }, ground: { color: [0.32, 0.42, 0.22], amount: 0.6, mark: 'beds', ink: [0.24, 0.33, 0.34], period: 6, width: 0.12, strength: 0.7 } },
-  paddy: { label: ['Rice paddy', 'Rizière'], tint: ['#96bfb0', 0.45], hatch: { ink: 'waterEdge', spacing: 18, width: 0.06, alpha: 0.45, cross: true }, ground: { color: [0.3, 0.4, 0.36], amount: 0.75, mark: 'bunds', ink: [0.36, 0.42, 0.24], period: 20, width: 0.06, strength: 0.9 } },
-  terrace: { label: ['Terraced fields', 'Cultures en terrasses'], tint: ['#bdae80', 0.2], hatch: { ink: 'furrow', spacing: 6, width: 0.18, alpha: 0.5 }, ground: { color: [0.42, 0.4, 0.28], amount: 0.35, mark: 'bands', ink: [0.3, 0.27, 0.2], period: 7, width: 0.2, strength: 0.7 } },
+  paddy: {
+    label: ['Rice paddy', 'Rizière'],
+    tint: ['#96bfb0', 0.45],
+    hatch: { ink: 'waterEdge', spacing: 18, width: 0.06, alpha: 0.45, cross: true },
+    ground: { color: [0.3, 0.4, 0.36], amount: 0.75, mark: 'bunds', ink: [0.36, 0.42, 0.24], period: 20, width: 0.06, strength: 0.9 },
+  },
+  terrace: {
+    label: ['Terraced fields', 'Cultures en terrasses'],
+    tint: ['#bdae80', 0.2],
+    hatch: { ink: 'furrow', spacing: 6, width: 0.18, alpha: 0.5 },
+    ground: { color: [0.42, 0.4, 0.28], amount: 0.35, mark: 'bands', ink: [0.3, 0.27, 0.2], period: 7, width: 0.2, strength: 0.7 },
+  },
   swidden: { label: ['Swidden', 'Essart'], tint: ['#8f7f66', 0.4], hatch: { ink: 'furrow', spacing: 12, width: 0.2, alpha: 0.14, cross: true }, ground: { color: [0.3, 0.27, 0.22], amount: 0.6, mark: 'patches', ink: [0.34, 0.42, 0.22], period: 25, width: 0.5, strength: 0.8 } },
   reed: { label: ['Reed beds', 'Roselière'], tint: ['#c0b880', 0.35], hatch: { ink: 'reed', spacing: 2.5, width: 0.2, alpha: 0.3, across: true }, ground: { color: [0.48, 0.45, 0.3], amount: 0.6, mark: 'reeds', ink: [0.36, 0.38, 0.22], period: 1.2, width: 0.4, strength: 0.6 } },
   // Underdark classes (UNDERDARK_LAND_CLASSES): tints on the cave palette (render/biomes.ts), the parent's cap symbols on the
   // groves, a stipple on the lichen, still-water lines and dikes on the ponds; the cavern ground draws its own (cavernClass.glsl).
   'fungal-grove': { label: ['Fungal grove', 'Futaie de champignons'], tint: ['#6f5c86', 0.4], ground: { color: [0.17, 0.13, 0.17], amount: 0.7, mark: 'dots', ink: [0.42, 0.3, 0.4], period: 7, width: 0.42, strength: 0.85 } },
-  'lichen-grazing': { label: ['Lichen grazing', 'Pâture de lichens'], tint: ['#b8b089', 0.45], hatch: { ink: 'grass', spacing: 8, width: 0.12, alpha: 0.16, cross: true }, ground: { color: [0.36, 0.35, 0.25], amount: 0.65, mark: 'patches', ink: [0.22, 0.24, 0.19], period: 14, width: 0.5, strength: 0.45 } },
-  'cave-fishpond': { label: ['Cave fishpond', 'Vivier souterrain'], tint: ['#3d5c68', 0.55], fence: true, hatch: { ink: 'waterEdge', spacing: 5, width: 0.08, alpha: 0.3 }, ground: { color: [0.04, 0.08, 0.09], amount: 0.9, mark: 'bunds', ink: [0.26, 0.25, 0.21], period: 22, width: 0.08, strength: 0.85 } },
+  'lichen-grazing': {
+    label: ['Lichen grazing', 'Pâture de lichens'],
+    tint: ['#b8b089', 0.45],
+    hatch: { ink: 'grass', spacing: 8, width: 0.12, alpha: 0.16, cross: true },
+    ground: { color: [0.36, 0.35, 0.25], amount: 0.65, mark: 'patches', ink: [0.22, 0.24, 0.19], period: 14, width: 0.5, strength: 0.45 },
+  },
+  'cave-fishpond': {
+    label: ['Cave fishpond', 'Vivier souterrain'],
+    tint: ['#3d5c68', 0.55],
+    fence: true,
+    hatch: { ink: 'waterEdge', spacing: 5, width: 0.08, alpha: 0.3 },
+    ground: { color: [0.04, 0.08, 0.09], amount: 0.9, mark: 'bunds', ink: [0.26, 0.25, 0.21], period: 22, width: 0.08, strength: 0.85 },
+  },
 };
 
 /** What a style draws of the refined classes: the classes with their own look (others keep the parent's), whether the

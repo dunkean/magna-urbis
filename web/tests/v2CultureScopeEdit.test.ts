@@ -26,11 +26,7 @@ function project(): V2Settings {
       },
       B: { layout: { overrides: { quarters: { q1: { culture: 'khmer' } } } } },
     },
-    buildings: {
-      'A/r1': { culture: 'roman-core', pack: 'P-ROMAN', recipe: 'R1', seed: 's1', overrides: { roof: 'RF-HIP', floors: 3 } },
-      'A/r2': { culture: 'persian', seed: 's2' },
-      'B/r9': { culture: 'khmer', pack: 'P-KHMER' },
-    },
+    buildings: { 'A/r1': { culture: 'roman-core', pack: 'P-ROMAN', recipe: 'R1', seed: 's1', overrides: { roof: 'RF-HIP', floors: 3 } }, 'A/r2': { culture: 'persian', seed: 's2' }, 'B/r9': { culture: 'khmer', pack: 'P-KHMER' } },
   } as never;
   return settings;
 }

@@ -48,9 +48,7 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
   if (namedPlaces.length) extras.places = namedPlaces;
   const pins = (settings.pins ?? []).flatMap((pin, i) => (pin.text !== undefined ? [[i, pin.text] as [number, string]] : []));
   if (pins.length) extras.pins = pins;
-  const pinLabels = (settings.pins ?? []).flatMap(({ showText, typography }, i): [number, PinDisplay][] =>
-    showText !== undefined || typography !== undefined ? [[i, { showText, typography }]] : [],
-  );
+  const pinLabels = (settings.pins ?? []).flatMap(({ showText, typography }, i): [number, PinDisplay][] => (showText !== undefined || typography !== undefined ? [[i, { showText, typography }]] : []));
   if (pinLabels.length) extras.pinLabels = pinLabels;
 
   const { routes, towns, exits, fromDisabled } = settings.roadOverrides ?? {};
@@ -180,7 +178,12 @@ export function readExtras(code: string): Extras {
     ) ||
     !optional(
       value.housing,
-      v => record(v) && Object.keys(v).every(k => ['minHousingOccupancy', 'portPopulation', 'quarterInfillVariation'].includes(k)) && optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) && optional(v.portPopulation, n => natural(n) && Number(n) <= 5e6) && optional(v.quarterInfillVariation, n => finite(n) && Number(n) >= 0 && Number(n) <= 0.25),
+      v =>
+        record(v) &&
+        Object.keys(v).every(k => ['minHousingOccupancy', 'portPopulation', 'quarterInfillVariation'].includes(k)) &&
+        optional(v.minHousingOccupancy, n => finite(n) && Number(n) >= 0 && Number(n) <= 20) &&
+        optional(v.portPopulation, n => natural(n) && Number(n) <= 5e6) &&
+        optional(v.quarterInfillVariation, n => finite(n) && Number(n) >= 0 && Number(n) <= 0.25),
     )
   )
     throw new Error('Invalid share code payload');

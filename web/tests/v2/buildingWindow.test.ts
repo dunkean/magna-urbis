@@ -9,16 +9,18 @@ import { cityVolumePreview, generatedBuildingRequest } from '../../src/v2/page/b
 vi.mock('../../../rust/bridge/houses', async importOriginal => {
   const actual = await importOriginal<typeof import('../../../rust/bridge/houses')>();
   const { readFile } = await import('node:fs/promises');
-  return {
-    ...actual,
-    compileHousesModule: async () => WebAssembly.compile(await readFile(new URL('../../../rust/pkg/houses/magna_urbis_houses_wasm_bg.wasm', import.meta.url))),
-  };
+  return { ...actual, compileHousesModule: async () => WebAssembly.compile(await readFile(new URL('../../../rust/pkg/houses/magna_urbis_houses_wasm_bg.wasm', import.meta.url))) };
 });
 
 afterEach(() => vi.restoreAllMocks());
 
 const lot: Polygon = {
-  outer: [{ x: 4084, y: 4080 }, { x: 4108, y: 4080 }, { x: 4108, y: 4112 }, { x: 4084, y: 4112 }],
+  outer: [
+    { x: 4084, y: 4080 },
+    { x: 4108, y: 4080 },
+    { x: 4108, y: 4112 },
+    { x: 4084, y: 4112 },
+  ],
   holes: [],
 };
 
@@ -35,11 +37,7 @@ it('gives Generate a fresh seed and a different house on the same lot', async ()
   const second = await planUrbanBuildings({ schema_version: '1', requests: [rerolled] });
   expect(first.buildings, JSON.stringify(first.refusals)).toHaveLength(1);
   expect(second.buildings, JSON.stringify(second.refusals)).toHaveLength(1);
-  const geometry = (building: PlacedBuilding) => ({
-    footprint: building.footprint,
-    roof: building.roof_footprint,
-    bodies: building.volumes.map(v => [v.wall_height_m, v.roof_height_m, v.roof_system]),
-  });
+  const geometry = (building: PlacedBuilding) => ({ footprint: building.footprint, roof: building.roof_footprint, bodies: building.volumes.map(v => [v.wall_height_m, v.roof_height_m, v.roof_system]) });
   expect(geometry(second.buildings[0])).not.toEqual(geometry(first.buildings[0]));
 });
 

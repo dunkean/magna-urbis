@@ -32,14 +32,42 @@ function editedProject(): { settings: V2Settings; world: World; mods: unknown[] 
       coastline: [],
       lakes: [],
       // River edit: a drawn river lives only in the map.
-      rivers: [{ path: [{ x: 100, y: 200 }, { x: 900, y: 1300 }], width: 6, drawn: true }],
+      rivers: [
+        {
+          path: [
+            { x: 100, y: 200 },
+            { x: 900, y: 1300 },
+          ],
+          width: 6,
+          drawn: true,
+        },
+      ],
       downSide: 'S',
       seaSide: null,
     },
     // Road edit: a moved road with its control points; the new settlement's local road (`connectLocally`) is map-only.
     roads: [
-      { path: [{ x: 0, y: 0 }, { x: 6000, y: 6000 }], kind: 'major', width: 8, editorId: 'r1', editorSource: 'src-1', controls: [{ x: 3000, y: 2500 }], controlIndices: [1] },
-      { path: [{ x: 6000, y: 6000 }, { x: 8000, y: 7000 }], kind: 'track', width: 3, editorId: 'local:place-2' },
+      {
+        path: [
+          { x: 0, y: 0 },
+          { x: 6000, y: 6000 },
+        ],
+        kind: 'major',
+        width: 8,
+        editorId: 'r1',
+        editorSource: 'src-1',
+        controls: [{ x: 3000, y: 2500 }],
+        controlIndices: [1],
+      },
+      {
+        path: [
+          { x: 6000, y: 6000 },
+          { x: 8000, y: 7000 },
+        ],
+        kind: 'track',
+        width: 3,
+        editorId: 'local:place-2',
+      },
     ],
     settlements: [town, { ...town, key: 'place-2', name: '', population: 300, center: { x: 8000, y: 7000 } }],
     names: { town: 'Old Town', entries: [{ id: 'settlement:main', kind: 'town', text: 'Old Town', anchor: { x: 6000, y: 6000 } }] },
@@ -53,7 +81,22 @@ function editedProject(): { settings: V2Settings; world: World; mods: unknown[] 
   keepMovedSettlement(settings, town, { x: 6100, y: 5900 });
   settings.local.main = { ...settings.local.main, center: { x: 6100, y: 5900 } };
   // Roads: the rural route recipe the editor records.
-  settings.roadOverrides = { routes: { 'src-1': [{ path: [{ x: 0, y: 0 }, { x: 3000, y: 2500 }, { x: 6000, y: 6000 }], width: 8, cls: 'major' as never, controls: [{ x: 3000, y: 2500 }] }] } };
+  settings.roadOverrides = {
+    routes: {
+      'src-1': [
+        {
+          path: [
+            { x: 0, y: 0 },
+            { x: 3000, y: 2500 },
+            { x: 6000, y: 6000 },
+          ],
+          width: 8,
+          cls: 'major' as never,
+          controls: [{ x: 3000, y: 2500 }],
+        },
+      ],
+    },
+  };
   // Quarters, blocks and parcels: outline overrides of one town.
   const outline = [
     { x: 5900, y: 5900 },
@@ -65,11 +108,7 @@ function editedProject(): { settings: V2Settings; world: World; mods: unknown[] 
   settings.naming = {
     ...settings.naming,
     places: { main: 'New Town' },
-    labels: {
-      'settlement:main': { text: 'New Town', mode: 'proper', anchor: { x: 6050, y: 6020 }, style: { color: '#aa3300', size: 1.5, bold: true } },
-      'river:0': { hidden: true },
-      'free:1': { text: 'Here be dragons', kind: 'free', anchor: { x: 2000, y: 3000 } },
-    },
+    labels: { 'settlement:main': { text: 'New Town', mode: 'proper', anchor: { x: 6050, y: 6020 }, style: { color: '#aa3300', size: 1.5, bold: true } }, 'river:0': { hidden: true }, 'free:1': { text: 'Here be dragons', kind: 'free', anchor: { x: 2000, y: 3000 } } },
   } as V2Settings['naming'];
   settings.pins = [{ x: 1000, y: 2000, text: 'Camp' }];
   // Appearance.

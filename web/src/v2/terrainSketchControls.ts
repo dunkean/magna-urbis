@@ -292,14 +292,13 @@ export function mountTerrainSketchControls(root: HTMLElement, b: Bindings): { sy
   }
   function view(): void {
     const { width, height } = mapDimensions(sourceWidth, b.getSettings().options);
-    const sx = width / sourceWidth, sy = height / sourceWidth;
+    const sx = width / sourceWidth,
+      sy = height / sourceWidth;
     size = Math.max(1, Math.min((viewport.clientWidth - 24) / sx, (viewport.clientHeight - 24) / sy));
     // The paint grids keep their isotropic sample coordinates. Coast traces
     // use normalized map coordinates with endpoints on the visible edges.
     surface.style.clipPath = sx === sy ? '' : `inset(${(1 - sy) * 50}% ${(1 - sx) * 50}%)`;
-    Object.assign(overlay.style, kind === 'coast'
-      ? { width: `${sx * 100}%`, height: `${sy * 100}%`, left: `${(1 - sx) * 50}%`, top: `${(1 - sy) * 50}%` }
-      : { width: '', height: '', left: '', top: '' });
+    Object.assign(overlay.style, kind === 'coast' ? { width: `${sx * 100}%`, height: `${sy * 100}%`, left: `${(1 - sx) * 50}%`, top: `${(1 - sy) * 50}%` } : { width: '', height: '', left: '', top: '' });
     Object.assign(surface.style, { width: `${size}px`, height: `${size}px`, left: `${(viewport.clientWidth - size) / 2 + ox}px`, top: `${(viewport.clientHeight - size) / 2 + oy}px`, transform: `scale(${zoom})` });
     $('[data-zoom]').textContent = `${Math.round(zoom * 100)}%`;
   }

@@ -83,7 +83,17 @@ describe('satellite road materials', () => {
   });
 
   it('continues the compacted street bed to a bridge in both renderers', () => {
-    const ramp = { role: 'approach', rank: 2, width: 5, street: { path: [{ x: 0, y: 0 }, { x: 12, y: 0 }] } } as CityStreet;
+    const ramp = {
+      role: 'approach',
+      rank: 2,
+      width: 5,
+      street: {
+        path: [
+          { x: 0, y: 0 },
+          { x: 12, y: 0 },
+        ],
+      },
+    } as CityStreet;
     const frame = streetFrame({ lod: 'close', palette: 'atlas', mpp: 0.25, layers: {}, roadLook: 'rendered' });
     const surface = streetLook(frame, ramp, { pavement: 'earth' }).surface!;
     expect(surface.inner?.paint ?? surface.fill.paint).toMatchObject({ road: 'street', style: { urban: true } });

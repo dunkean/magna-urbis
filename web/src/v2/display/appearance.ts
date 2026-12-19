@@ -39,7 +39,8 @@ import type { MapState } from './mapState';
 import type { TownProducts } from './townProducts';
 import type { WaterProducts } from './waterProducts';
 
-const GROUND_PASSES: readonly PassName[] = ['terrainLook', 'water', 'frame'];const MAP_PASSES = PASS_ORDER.filter(name => !GROUND_PASSES.includes(name) && name !== 'city');
+const GROUND_PASSES: readonly PassName[] = ['terrainLook', 'water', 'frame'];
+const MAP_PASSES = PASS_ORDER.filter(name => !GROUND_PASSES.includes(name) && name !== 'city');
 
 /** Plan marks and labels can change over the currently visible roofs. */
 function townPicture(r: ResolvedAppearance): string {
@@ -108,7 +109,21 @@ export class AppearancePasses {
       const activities = productRevision(activityScene(world));
       const cityPreview = world.stats['v2.cityOutput'] ? JSON.stringify([world.stats['v2.cityOutput'], world.stats['v2.cityOutputKeys']]) : undefined;
       const townGround = townGroundRevision(previous.world, world, scene.revisions);
-      map.input = () => ({ r, revisions: scene.revisions, layers, material: ground.materialPassKey, materialWater: ground.materialWaterKey, effective: effectiveKey, climateZone: effective.climateZone, forestEffective: forestKey, worldSig, moats, activities, cityPreview, townGround });
+      map.input = () => ({
+        r,
+        revisions: scene.revisions,
+        layers,
+        material: ground.materialPassKey,
+        materialWater: ground.materialWaterKey,
+        effective: effectiveKey,
+        climateZone: effective.climateZone,
+        forestEffective: forestKey,
+        worldSig,
+        moats,
+        activities,
+        cityPreview,
+        townGround,
+      });
       if (r.target === 'view2d' && r.ground.style === 'minimal' && world !== previous.world) ground.warmMinimalMaterials();
       map.paper = terrainStyle(r.styleId, r.palette.colors).palette.paper;
       // What the ground shader itself lays under and around the map (setLook `background`): the live ground tiles' paper.
