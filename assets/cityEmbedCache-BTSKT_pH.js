@@ -1,5 +1,4 @@
-const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./cityEmbed-DG5llxb2.js","./cityEmbedInput-BpiN8Fs8.js","./cityEmbedOptions-DuuW0h9F.js","./mapLabels-7tFbjnQ1.js","./preload-helper-B7SoxsF6.js","./cityEmbedMessages-Cy2e5LCH.js","./cityEmbedPreview-mBVR23lR.js","./cityEmbedCache-G0mHApkt.js","./urbanResultCache-BcnxlNtz.js"])))=>i.map(i=>d[i]);
-import"./__vite-browser-external-DpS5aosc.js";import{_ as i}from"./preload-helper-B7SoxsF6.js";/*! polygon-clipping 0.15.7
+import{d as s,a as c,r as u,t as m,c as d}from"./urbanResultCache-BcnxlNtz.js";import{C as l}from"./cityEmbedOptions-DuuW0h9F.js";/*! polygon-clipping 0.15.7
 The MIT License (MIT)
 
 Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.
@@ -12,4 +11,4 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-*/window.parent===window?await i(()=>import("./cityEmbed-DG5llxb2.js"),__vite__mapDeps([0,1,2,3,4,5]),import.meta.url):await i(()=>import("./cityEmbedPreview-mBVR23lR.js"),__vite__mapDeps([6,4,7,8,2,3,1,5]),import.meta.url);
+*/function y(e){return new Worker(""+new URL("cityEmbed.worker-Ck-gtUN-.js",import.meta.url).href,{type:"module",name:e?.name})}const w="c215def8d:2026-12-19 01:34 UTC",f=45;async function v(e,t,a=!1,o={}){if(!globalThis.crypto?.subtle)return;let r=a?"native":await s()??"web";if(a){const i=await fetch("http://127.0.0.1:8791/status",{cache:"no-store",signal:AbortSignal.timeout(1200)}),n=await i.json();if(!i.ok||typeof n.build!="string")return;r="native:"+n.build}return"fmg-preview:"+await c([w,f,r,t,e,o.size??l])}async function E(e){let t;try{return await Promise.race([u(e),new Promise(a=>{t=window.setTimeout(a,1500)})])}finally{window.clearTimeout(t)}}function g(e,t){return m(e,t,d(t))}export{y as W,v as c,E as r,g as s};

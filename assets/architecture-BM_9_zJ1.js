@@ -1,5 +1,5 @@
 const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./mapLabels-7tFbjnQ1.js","./preload-helper-B7SoxsF6.js"])))=>i.map(i=>d[i]);
-import{c as le,_ as ue,w as fe}from"./houses-N57gYGS_.js";import{n as _e,b as K}from"./mapLabels-7tFbjnQ1.js";import{parseArchitectureResult as T,hasHouseMix as be}from"./urbanArchitecture-IIn8EgAX.js";import{_ as pe}from"./preload-helper-B7SoxsF6.js";import"./studio-FV9gSqiR.js";import"./__vite-browser-external-DpS5aosc.js";import"./cityEmbedOptions-DuuW0h9F.js";import"./drawnLabels-Dj0ppy9T.js";import"./terrain-DumPtbYD.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
+import{c as le,_ as ue,w as fe}from"./houses-y9zfDIGq.js";import{n as _e,b as K}from"./mapLabels-7tFbjnQ1.js";import{parseArchitectureResult as T,hasHouseMix as be}from"./urbanArchitecture-IIn8EgAX.js";import{_ as pe}from"./preload-helper-B7SoxsF6.js";import"./studio-D5KRjRQ0.js";import"./__vite-browser-external-DpS5aosc.js";import"./cityEmbedOptions-DuuW0h9F.js";import"./drawnLabels-Dj0ppy9T.js";import"./terrain-DumPtbYD.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
 The MIT License (MIT)
 
 Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.

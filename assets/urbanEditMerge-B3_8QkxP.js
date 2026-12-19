@@ -1,4 +1,4 @@
-import{addQuarter as H,addBlock as z,siteParcel as R,blockCount as U}from"./urbanEditScope-Cd5OPl-0.js";import"./studio-FV9gSqiR.js";import"./__vite-browser-external-DpS5aosc.js";import"./mapLabels-7tFbjnQ1.js";import"./preload-helper-B7SoxsF6.js";import"./cityEmbedOptions-DuuW0h9F.js";import"./drawnLabels-Dj0ppy9T.js";import"./terrain-DumPtbYD.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
+import{addQuarter as H,addBlock as z,siteParcel as R,blockCount as U}from"./urbanEditScope-DsiQpkw3.js";import"./studio-D5KRjRQ0.js";import"./__vite-browser-external-DpS5aosc.js";import"./mapLabels-7tFbjnQ1.js";import"./preload-helper-B7SoxsF6.js";import"./cityEmbedOptions-DuuW0h9F.js";import"./drawnLabels-Dj0ppy9T.js";import"./terrain-DumPtbYD.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
 The MIT License (MIT)
 
 Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.

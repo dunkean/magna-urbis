@@ -1,4 +1,4 @@
-import{J as x,K as d}from"./studio-FV9gSqiR.js";import{i as m}from"./cityEmbedOptions-DuuW0h9F.js";/*! polygon-clipping 0.15.7
+import{J as x,K as d}from"./studio-D5KRjRQ0.js";import{i as m}from"./cityEmbedOptions-DuuW0h9F.js";/*! polygon-clipping 0.15.7
 The MIT License (MIT)
 
 Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.

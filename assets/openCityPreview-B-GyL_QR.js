@@ -1,4 +1,4 @@
-import{c as h,W as E}from"./cityEmbedCache-G0mHApkt.js";import{c as W}from"./cityEmbedInput-BpiN8Fs8.js";import{s as P,p as b,b as C}from"./cityEmbedOptions-DuuW0h9F.js";import{u as K,a as L}from"./studio-FV9gSqiR.js";import"./urbanResultCache-BcnxlNtz.js";import"./mapLabels-7tFbjnQ1.js";import"./preload-helper-B7SoxsF6.js";import"./__vite-browser-external-DpS5aosc.js";import"./drawnLabels-Dj0ppy9T.js";import"./terrain-DumPtbYD.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
+import{c as h,W as E}from"./cityEmbedCache-BTSKT_pH.js";import{c as W}from"./cityEmbedInput-BpiN8Fs8.js";import{s as P,p as b,b as C}from"./cityEmbedOptions-DuuW0h9F.js";import{u as K,a as L}from"./studio-D5KRjRQ0.js";import"./urbanResultCache-BcnxlNtz.js";import"./mapLabels-7tFbjnQ1.js";import"./preload-helper-B7SoxsF6.js";import"./__vite-browser-external-DpS5aosc.js";import"./drawnLabels-Dj0ppy9T.js";import"./terrain-DumPtbYD.js";import"./webGpuAdapter-CCQpt7QP.js";/*! polygon-clipping 0.15.7
 The MIT License (MIT)
 
 Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.

@@ -1,4 +1,4 @@
-import{aH as w,aI as m,aJ as T,aK as M,aL as L,aM as W}from"./studio-FV9gSqiR.js";import{n as C}from"./mapLabels-7tFbjnQ1.js";/*! polygon-clipping 0.15.7
+import{aH as w,aI as m,aJ as T,aK as M,aL as L,aM as W}from"./studio-D5KRjRQ0.js";import{n as C}from"./mapLabels-7tFbjnQ1.js";/*! polygon-clipping 0.15.7
 The MIT License (MIT)
 
 Copyright (c) 2018 Mike Fogel <mike@fogel.ca> - covers everything not specially attributed to others below.
