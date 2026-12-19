@@ -33,6 +33,8 @@
 - Garrison keeps get their guard-post fittings in detailed 3D.
 - Newer interface texts (settlement icon styles, name and pin editors, road and river editors, export) are translated in Spanish, Portuguese, Chinese, Arabic, Russian and Japanese, and engine messages from walls, gates and town growth in French.
 
+The experimental Apple Silicon DMG is signed ad hoc and distributed without Apple notarization. Native neural GPU inference has not been verified on a physical Mac for this version.
+
 ## Alpha 0.3.22
 
 - Hand-drawn walls now account for regional roads when fitting and checking gates. A growing village can make room for inherited regional approaches before the first wall is drawn.
