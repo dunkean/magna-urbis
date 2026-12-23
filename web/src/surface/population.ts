@@ -139,7 +139,9 @@ export function generateSurfaceCandidates(world: SurfaceWorld, bounds: Bounds, o
           }
           if (random(prefix, 3) >= density) continue;
           if (context.occupation === Occupation.Crop && family !== 'grass') continue;
-          const size = minSize + Math.pow(random(prefix, 4), family === 'boulder' ? 2.5 : 1) * (maxSize - minSize);
+          const draw = random(prefix, 4);
+          // draw^2.5 for boulders: Math.pow rounds differently between JavaScript engines, products and sqrt do not.
+          const size = minSize + (family === 'boulder' ? draw * draw * Math.sqrt(draw) : draw) * (maxSize - minSize);
           const radius = family === 'tree' ? size * TREE_CROWN_RADIUS_RATIO : size;
           const outsideX = Math.max(bounds.minX - x, 0, x - bounds.maxX),
             outsideZ = Math.max(bounds.minZ - z, 0, z - bounds.maxZ);
