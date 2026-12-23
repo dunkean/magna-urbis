@@ -1,6 +1,6 @@
 import { cityWallStrokes } from '../src/render/cityWalls';
 import { CellPageMesh, type MeshCell } from '../src/render/city/gl/cellMesh';
-import { RetainedYardRuns, yardRuns } from '../src/render/yardStyle';
+import { YardStrokeBuilder } from '../src/render/cityGlYards';
 import type { YardBoundary } from '../src/render/cityLotEnclosures';
 import { cityCanopy, LiveCrownCells } from '../src/render/cityGrove';
 import { buildCityBuildings, buildCityScene } from '../src/render/cityCanvas';
@@ -118,25 +118,31 @@ it('relocates only indices when two clean cells change their interleaving and fi
     }),
   ).toBe(false);
 });
-it('retains unrelated yard runs while a gate across the 256 m line opens, closes and reopens', () => {
-  const fence = (a: number, b: number) =>
+it('writes only the edited town again while its gate closes and reopens', () => {
+  const fence = (a: number, b: number, material = 'fence') =>
     ({
-      material: 'fence',
+      material,
       path: [
         { x: a, y: 10 },
         { x: b, y: 10 },
       ],
     }) as YardBoundary;
-  const retained = new RetainedYardRuns(),
-    far = fence(700, 710),
-    left = fence(244, 255);
-  const first = retained.update([far, left, fence(258, 270)]);
-  expect(first.gates).toHaveLength(1);
+  const other = [fence(700, 710), fence(720, 730, 'wall')],
+    left = fence(244, 255),
+    builder = new YardStrokeBuilder(origin);
+  const first = builder.build([other, [left, fence(258, 270)]])!;
+  expect(first.jambs.count).toBe(2);
+  // Hedges, fences, walls: the fences of both towns, then the wall of the first one.
+  expect(first.runs.parts).toHaveLength(3);
   for (const right of [fence(255, 270), fence(258, 270)]) {
-    const list = [{ ...far }, left, right],
-      current = retained.update(list);
-    expect(current).toEqual(yardRuns(list));
-    expect(current.runs[0]).toBe(first.runs[0]);
+    const lists = [other, [left, right]],
+      current = builder.build(lists)!,
+      fresh = new YardStrokeBuilder(origin).build(lists)!;
+    expect(new Uint8Array(current.runs.data)).toEqual(new Uint8Array(fresh.runs.data));
+    expect(new Uint8Array(current.jambs.data)).toEqual(new Uint8Array(fresh.jambs.data));
+    expect(current.runs.parts![0]).toBe(first.runs.parts![0]);
+    expect(current.runs.parts![1]).not.toBe(first.runs.parts![1]);
+    expect(current.runs.parts![2]).toBe(first.runs.parts![2]);
   }
 });
 it('recomputes grove crowns near an edited building and retains the neighbouring crop', () => {

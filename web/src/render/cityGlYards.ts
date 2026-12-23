@@ -6,7 +6,7 @@
 import type { Point } from '../../../rust/bridge/urban';
 import type { CityPalette } from './city/model/contract';
 import type { YardBoundary } from './cityLotEnclosures';
-import { RetainedYardRuns, yardStyle, type YardGate, type YardRun } from './yardStyle';
+import { traceYardRuns, yardStyle, type YardGate, type YardRun } from './yardStyle';
 import { META, orderedStrokes, putPolyline, STROKE_STRIDE, strokeWriter, type CityGlStrokes } from './cityGlBuild';
 
 export interface CityGlYards {
@@ -19,58 +19,82 @@ const MATERIALS: YardBoundary['material'][] = ['hedge', 'fence', 'wall'];
 const JAMB = 0.6,
   CART = 2.4;
 
+/** The strokes of one town: its runs by material, in the order they are painted, and its gate jambs. */
+interface TownYards {
+  source: readonly YardBoundary[];
+  runs: ArrayBuffer[];
+  jambs: ArrayBuffer;
+}
+const NONE = new ArrayBuffer(0);
+/** One buffer per town and material: an edited town writes its own again, the others keep theirs on the GPU. */
 export class YardStrokeBuilder {
-  private towns: RetainedYardRuns[] = [];
+  private towns: (TownYards | undefined)[] = [];
   readonly looks: YardBoundary[] = [];
   private lookIndex = new Map<string, number>();
-  private buffers = new WeakMap<YardRun | YardGate, ArrayBuffer>();
   constructor(private origin: Point) {}
-  private buffer(part: YardRun | YardGate): ArrayBuffer {
-    let data = this.buffers.get(part);
-    if (data) return data;
-    const e = part.source,
-      key = [e.material, e.culture ?? '', e.fenceStyle ?? ''].join('/');
+  private look(e: YardBoundary): number {
+    const key = `${e.material}/${e.culture ?? ''}/${e.fenceStyle ?? ''}`;
     let look = this.lookIndex.get(key);
     if (look === undefined) {
       this.lookIndex.set(key, (look = this.looks.length));
       this.looks.push(e);
     }
-    const style = yardStyle(e.material, e.culture, 'terrain', e.fenceStyle);
-    const w = strokeWriter('path' in part ? part.path.length : 2);
-    if ('path' in part) putPolyline(w, part.closed ? [...part.path, part.path[0]] : part.path, this.origin, style.width, style.minPx, look, e.material === 'fence' ? META.dashed : 0, !part.closed);
-    else {
-      const { a, b } = part,
-        len = Math.hypot(b.x - a.x, b.y - a.y);
-      if (len > 0) {
-        const nx = (-(b.y - a.y) / len) * JAMB,
-          ny = ((b.x - a.x) / len) * JAMB;
-        for (const p of [a, b])
-          putPolyline(
-            w,
-            [
-              { x: p.x - nx, y: p.y - ny },
-              { x: p.x + nx, y: p.y + ny },
-            ],
-            this.origin,
-            style.width * 0.7,
-            1.3,
-            look,
-            len >= CART ? 0 : 1,
-            true,
-          );
-      }
+    return look;
+  }
+  private runs(runs: readonly YardRun[]): ArrayBuffer {
+    if (!runs.length) return NONE;
+    const w = strokeWriter(runs.reduce((n, r) => n + r.path.length, 0));
+    for (const { path, closed, source: e } of runs) {
+      const look = this.look(e),
+        style = yardStyle(e.material, e.culture, 'terrain', e.fenceStyle);
+      putPolyline(w, closed ? [...path, path[0]] : path, this.origin, style.width, style.minPx, look, e.material === 'fence' ? META.dashed : 0, !closed);
     }
-    data = w.buffer.slice(0, w.n * STROKE_STRIDE * 4);
-    this.buffers.set(part, data);
-    return data;
+    return w.buffer.slice(0, w.n * STROKE_STRIDE * 4);
+  }
+  private jambs(gates: readonly YardGate[]): ArrayBuffer {
+    if (!gates.length) return NONE;
+    const w = strokeWriter(gates.length * 2);
+    for (const { a, b, source: e } of gates) {
+      const look = this.look(e),
+        len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (!(len > 0)) continue;
+      const style = yardStyle(e.material, e.culture, 'terrain', e.fenceStyle),
+        nx = (-(b.y - a.y) / len) * JAMB,
+        ny = ((b.x - a.x) / len) * JAMB;
+      for (const p of [a, b])
+        putPolyline(
+          w,
+          [
+            { x: p.x - nx, y: p.y - ny },
+            { x: p.x + nx, y: p.y + ny },
+          ],
+          this.origin,
+          style.width * 0.7,
+          1.3,
+          look,
+          len >= CART ? 0 : 1,
+          true,
+        );
+    }
+    return w.buffer.slice(0, w.n * STROKE_STRIDE * 4);
   }
   build(lists: readonly (readonly YardBoundary[] | undefined)[]): CityGlYards | undefined {
-    const groups = lists.map((list, i) => (this.towns[i] ??= new RetainedYardRuns()).update(list ?? []));
-    this.towns.length = lists.length;
-    const runs = groups.flatMap(g => g.runs).sort((a, b) => MATERIALS.indexOf(a.source.material) - MATERIALS.indexOf(b.source.material));
-    const gates = groups.flatMap(g => g.gates);
-    if (!runs.length && !gates.length) return;
-    return { runs: orderedStrokes(runs.map(r => this.buffer(r))), jambs: orderedStrokes(gates.map(g => this.buffer(g))), looks: this.looks };
+    const traced = lists.map((list, i) => (list?.length && this.towns[i]?.source !== list ? traceYardRuns(list) : undefined)),
+      towns = lists.map((list, i): TownYards | undefined => (!list?.length ? undefined : traced[i] ? { source: list, runs: [], jambs: NONE } : this.towns[i]));
+    // Material by material over the towns, then the gates: the order they are painted in, which numbers the looks.
+    MATERIALS.forEach((material, m) =>
+      traced.forEach((t, i) => {
+        if (t) towns[i]!.runs[m] = this.runs(t.runs.filter(r => r.source.material === material));
+      }),
+    );
+    traced.forEach((t, i) => {
+      if (t) towns[i]!.jambs = this.jambs(t.gates);
+    });
+    this.towns = towns;
+    const runs = MATERIALS.flatMap((_, m) => towns.flatMap(t => (t?.runs[m].byteLength ? [t.runs[m]] : []))),
+      jambs = towns.flatMap(t => (t?.jambs.byteLength ? [t.jambs] : []));
+    if (!runs.length && !jambs.length) return;
+    return { runs: orderedStrokes(runs), jambs: orderedStrokes(jambs), looks: this.looks };
   }
 }
 /** Colour tables of the looks for a palette: the stroke (colour, opacity) and the jambs (opaque). */

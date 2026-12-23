@@ -98,20 +98,31 @@ export class SpatialBins {
       this.seen.fill(0);
       this.stamp = 1;
     }
-    const take = (i: number): void => {
-      if (this.seen[i] !== this.stamp && overlaps(this.boxes[i], box)) {
-        this.seen[i] = this.stamp;
-        result.push(i);
-      }
+    // A cell lists its items in order: only a query over several cells may have to sort.
+    let last = -1,
+      sorted = true;
+    const take = (list: readonly number[]): void => {
+      for (const i of list)
+        if (this.seen[i] !== this.stamp && overlaps(this.boxes[i], box)) {
+          this.seen[i] = this.stamp;
+          result.push(i);
+          if (i < last) sorted = false;
+          last = i;
+        }
     };
     const x0 = Math.floor(box.minX / this.cell),
       x1 = Math.floor(box.maxX / this.cell),
       y0 = Math.floor(box.minY / this.cell),
       y1 = Math.floor(box.maxY / this.cell);
     if ((x1 - x0 + 1) * (y1 - y0 + 1) > this.cells.size) {
-      for (const list of this.cells.values()) for (const i of list) take(i);
-    } else for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) for (const i of this.cells.get((x + 32768) * 65536 + (y + 32768)) ?? []) take(i);
-    for (const i of this.overflow) take(i);
-    return result.sort((a, b) => a - b);
+      for (const list of this.cells.values()) take(list);
+    } else
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) {
+          const list = this.cells.get((x + 32768) * 65536 + (y + 32768));
+          if (list) take(list);
+        }
+    if (this.overflow.length) take(this.overflow);
+    return sorted ? result : result.sort((a, b) => a - b);
   }
 }

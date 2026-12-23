@@ -407,16 +407,17 @@ export class StrokePack {
     dynamic = false,
   ) {
     this.layout = tableLayout(gl);
+    const data = strokes.data;
     this.vbo = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, strokes.data, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, data, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     this.vao = gl.createVertexArray()!;
     if (strokes.streetSlots) this.rangeVaos = new Map();
     this.bind(0);
     this.enableAttributes();
     this.outer = gl.createTexture()!;
     this.inner = gl.createTexture()!;
-    this.bytes = strokes.data.byteLength;
+    this.bytes = data.byteLength;
   }
   /** Reuse contiguous unchanged runs on the GPU, including when a changed gate moves a later run.
    * A relocation uses a second buffer because overlapping copies within one WebGL buffer are invalid. */

@@ -69,9 +69,12 @@ const draw = (id: string, salt: number): number => {
 };
 const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
 function distance(p: Point, a: Point, b: Point): number {
-  const d = minus(b, a),
-    t = Math.max(0, Math.min(1, dot(minus(p, a), d) / (dot(d, d) || 1)));
-  return length(minus(p, lerp(a, b, t)));
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1))),
+    x = p.x - (a.x + (b.x - a.x) * t),
+    y = p.y - (a.y + (b.y - a.y) * t);
+  return Math.sqrt(x * x + y * y);
 }
 const crosses = (a: Point, b: Point, c: Point, d: Point): boolean => {
   const cr = (o: Point, p: Point, q: Point): number => (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
@@ -80,38 +83,44 @@ const crosses = (a: Point, b: Point, c: Point, d: Point): boolean => {
 /** Parameters in [0, 1] of `a`→`b` outside every shape and not running along one of its walls
  * (house walls interrupt a fence or replace it, they are never crossed or doubled). */
 function outside(a: Point, b: Point, shapes: readonly Shape[], walls = true): [number, number][] {
-  const d = minus(b, a),
-    l2 = dot(d, d),
+  const dx = b.x - a.x,
+    dy = b.y - a.y,
+    l2 = dx * dx + dy * dy,
     l = Math.sqrt(l2),
-    cr = (p: Point, q: Point): number => p.x * q.y - p.y * q.x,
     ts = [0, 1],
     along: [number, number][] = [];
-  for (const shape of shapes)
-    for (const ring of [shape.outer, ...shape.holes])
-      for (let i = 0; i < ring.length; i++) {
-        const c = ring[i],
-          f = ring[(i + 1) % ring.length],
-          e = minus(f, c),
-          den = cr(d, e),
-          el = length(e);
-        if (walls && el > 1e-6 && Math.abs(den) < 0.17 * l * el && Math.abs(cr(d, minus(c, a))) < 0.3 * l && Math.abs(cr(d, minus(f, a))) < 0.3 * l) {
-          const t0 = dot(minus(c, a), d) / l2,
-            t1 = dot(minus(f, a), d) / l2,
-            lo = Math.max(0, Math.min(t0, t1)),
-            hi = Math.min(1, Math.max(t0, t1));
-          if (hi > lo) {
-            along.push([lo, hi]);
-            ts.push(lo, hi);
-          }
-          continue;
+  const cut = (ring: readonly Point[]): void => {
+    for (let i = 0; i < ring.length; i++) {
+      const c = ring[i],
+        f = ring[i + 1 === ring.length ? 0 : i + 1],
+        ex = f.x - c.x,
+        ey = f.y - c.y,
+        den = dx * ey - dy * ex,
+        el = Math.sqrt(ex * ex + ey * ey),
+        cx = c.x - a.x,
+        cy = c.y - a.y;
+      if (walls && el > 1e-6 && Math.abs(den) < 0.17 * l * el && Math.abs(dx * cy - dy * cx) < 0.3 * l && Math.abs(dx * (f.y - a.y) - dy * (f.x - a.x)) < 0.3 * l) {
+        const t0 = (cx * dx + cy * dy) / l2,
+          t1 = ((f.x - a.x) * dx + (f.y - a.y) * dy) / l2,
+          lo = Math.max(0, Math.min(t0, t1)),
+          hi = Math.min(1, Math.max(t0, t1));
+        if (hi > lo) {
+          along.push([lo, hi]);
+          ts.push(lo, hi);
         }
-        if (Math.abs(den) < 1e-9) continue;
-        const ca = minus(c, a),
-          t = cr(ca, e) / den,
-          u = cr(ca, d) / den;
-        if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+        continue;
       }
-  ts.sort((x, y) => x - y);
+      if (Math.abs(den) < 1e-9) continue;
+      const t = (cx * ey - cy * ex) / den,
+        u = (cx * dy - cy * dx) / den;
+      if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+    }
+  };
+  for (const shape of shapes) {
+    cut(shape.outer);
+    for (const hole of shape.holes) cut(hole);
+  }
+  if (ts.length > 2) ts.sort((x, y) => x - y);
   const out: [number, number][] = [];
   for (let i = 1; i < ts.length; i++) {
     if (ts[i] - ts[i - 1] < 1e-6) continue;
@@ -180,11 +189,48 @@ interface ParcelRing {
   owner: number;
   ring: readonly Point[];
 }
+/** A graph belongs to its caller: the road pass moves its nodes. */
 interface ParcelGraph {
-  nodes: readonly Point[];
+  nodes: Point[];
   edges: readonly Edge[];
 }
-const parcelGraphs = new WeakMap<CityScene['layouts'], { input: Float64Array; graph: ParcelGraph }>();
+/** A graph in columns: a region's towns hold several hundred thousand edges between two edits. */
+interface GraphColumns {
+  nodes: Float64Array;
+  /** Per edge: its two nodes and the end of its owners in `owners`. */
+  edges: Uint32Array;
+  lengths: Float64Array;
+  owners: Uint32Array;
+}
+function packGraph({ nodes, edges }: ParcelGraph): GraphColumns {
+  const columns: GraphColumns = { nodes: new Float64Array(2 * nodes.length), edges: new Uint32Array(3 * edges.length), lengths: new Float64Array(edges.length), owners: new Uint32Array(edges.reduce((n, e) => n + e.owners.length, 0)) };
+  nodes.forEach((p, i) => {
+    columns.nodes[2 * i] = p.x;
+    columns.nodes[2 * i + 1] = p.y;
+  });
+  let at = 0;
+  edges.forEach((e, i) => {
+    columns.owners.set(e.owners, at);
+    at += e.owners.length;
+    columns.edges[3 * i] = e.a;
+    columns.edges[3 * i + 1] = e.b;
+    columns.edges[3 * i + 2] = at;
+    columns.lengths[i] = e.len;
+  });
+  return columns;
+}
+function unpackGraph(columns: GraphColumns): ParcelGraph {
+  const nodes: Point[] = [],
+    edges: Edge[] = [];
+  for (let i = 0; i < columns.nodes.length; i += 2) nodes.push({ x: columns.nodes[i], y: columns.nodes[i + 1] });
+  for (let i = 0, from = 0; i < columns.lengths.length; i++) {
+    const to = columns.edges[3 * i + 2];
+    edges.push({ a: columns.edges[3 * i], b: columns.edges[3 * i + 1], owners: Array.from(columns.owners.subarray(from, to)), len: columns.lengths[i] });
+    from = to;
+  }
+  return { nodes, edges };
+}
+const parcelGraphs = new WeakMap<CityScene['layouts'], { input: Float64Array; graph: GraphColumns }>();
 /** The snap and T-junction pass reads just the ordered owners and their XY rings, including the
  * ground-clipped rings. Store the coordinates verbatim so a change smaller than the snap tolerance
  * also rebuilds the graph. Each live layout list retains only its last graph. */
@@ -200,54 +246,111 @@ function retainedBoundaryGraph(layouts: CityScene['layouts'], rings: readonly Pa
     }
   }
   const held = parcelGraphs.get(layouts);
-  if (held && held.input.length === input.length && input.every((n, i) => Object.is(n, held.input[i]))) return held.graph;
+  if (held && held.input.length === input.length && input.every((n, i) => Object.is(n, held.input[i]))) return unpackGraph(held.graph);
   const graph = boundaryGraph(rings);
-  parcelGraphs.set(layouts, { input, graph });
+  parcelGraphs.set(layouts, { input, graph: packGraph(graph) });
   return graph;
+}
+const NO_NODES: readonly number[] = [];
+/** Items by grid cell, in insertion order: an open-addressed table over chained lists, for at most `size` items. */
+class CellLists {
+  private readonly mask: number;
+  private readonly xs: Int32Array;
+  private readonly ys: Int32Array;
+  private readonly heads: Int32Array;
+  private readonly tails: Int32Array;
+  private readonly links: Int32Array;
+  constructor(size: number) {
+    const slots = 1 << (32 - Math.clz32(2 * size + 1));
+    this.mask = slots - 1;
+    this.xs = new Int32Array(slots);
+    this.ys = new Int32Array(slots);
+    this.heads = new Int32Array(slots).fill(-1);
+    this.tails = new Int32Array(slots);
+    this.links = new Int32Array(size).fill(-1);
+  }
+  private slot(x: number, y: number): number {
+    const { mask, heads, xs, ys } = this;
+    let h = Math.imul(x, 0x9e3779b1) ^ Math.imul(y, 0x85ebca6b);
+    h = (h ^ (h >>> 15)) & mask;
+    while (heads[h] >= 0 && (xs[h] !== x || ys[h] !== y)) h = (h + 1) & mask;
+    return h;
+  }
+  /** First item of a cell, -1 for none; `next` gives the following ones. */
+  first(x: number, y: number): number {
+    return this.heads[this.slot(x, y)];
+  }
+  next(item: number): number {
+    return this.links[item];
+  }
+  add(x: number, y: number, item: number): void {
+    const h = this.slot(x, y);
+    if (this.heads[h] < 0) {
+      this.xs[h] = x;
+      this.ys[h] = y;
+      this.heads[h] = item;
+    } else this.links[this.tails[h]] = item;
+    this.tails[h] = item;
+  }
 }
 /** The planar graph of parcel limits: vertices snapped into nodes, rings split at the T-junctions, one edge per stretch of limit with its owners. */
 function boundaryGraph(rings: readonly ParcelRing[]): ParcelGraph {
   countWork('town.yardBoundaryGraph');
   const nodes: Point[] = [],
-    fine = new Map<number, number[]>(),
-    coarse = new Map<number, number[]>(),
+    vertices = rings.reduce((n, r) => n + r.ring.length, 0),
+    fine = new CellLists(vertices),
+    coarse = new CellLists(vertices),
     C = 4;
-  const key = (x: number, y: number): number => (x + 32768) * 65536 + (y + 32768);
   const node = (p: Point): number => {
     const cx = Math.floor(p.x),
       cy = Math.floor(p.y),
       fx = p.x - cx,
-      fy = p.y - cy;
-    for (let x = fx < SNAP ? cx - 1 : cx; x <= (fx > 1 - SNAP ? cx + 1 : cx); x++)
-      for (let y = fy < SNAP ? cy - 1 : cy; y <= (fy > 1 - SNAP ? cy + 1 : cy); y++) for (const i of fine.get(key(x, y)) ?? []) if (Math.abs(nodes[i].x - p.x) < SNAP && Math.abs(nodes[i].y - p.y) < SNAP && length(minus(nodes[i], p)) < SNAP) return i;
+      fy = p.y - cy,
+      x1 = fx > 1 - SNAP ? cx + 1 : cx,
+      y1 = fy > 1 - SNAP ? cy + 1 : cy;
+    for (let x = fx < SNAP ? cx - 1 : cx; x <= x1; x++)
+      for (let y = fy < SNAP ? cy - 1 : cy; y <= y1; y++)
+        for (let i = fine.first(x, y); i >= 0; i = fine.next(i)) {
+          const dx = nodes[i].x - p.x,
+            dy = nodes[i].y - p.y;
+          if (Math.abs(dx) < SNAP && Math.abs(dy) < SNAP && Math.sqrt(dx * dx + dy * dy) < SNAP) return i;
+        }
     const i = nodes.length;
     nodes.push({ x: p.x, y: p.y });
-    const k = key(cx, cy),
-      l = fine.get(k);
-    if (l) l.push(i);
-    else fine.set(k, [i]);
-    const q = key(Math.floor(p.x / C), Math.floor(p.y / C)),
-      m = coarse.get(q);
-    if (m) m.push(i);
-    else coarse.set(q, [i]);
+    fine.add(cx, cy, i);
+    coarse.add(Math.floor(p.x / C), Math.floor(p.y / C), i);
     return i;
   };
   const ids = rings.map(r => r.ring.map(node));
-  const found = new Map<number, number[]>(),
-    edges = new Map<number, Edge>(),
-    N = 1 << 26;
+  // The stretches searched and the edges found, chained by their lower node.
+  const stretches: { hi: number; between: readonly number[]; next: number }[] = [],
+    stretchOf = new Int32Array(nodes.length).fill(-1),
+    edges: Edge[] = [],
+    edgeOf = new Int32Array(nodes.length).fill(-1),
+    nextEdge: number[] = [];
   /** Nodes lying on a→b, in order; a stretch met from both sides is searched once. */
-  const between = (a: number, b: number): number[] => {
-    const id = a < b ? a * N + b : b * N + a,
-      seen = found.get(id);
-    if (seen) return a < b ? seen : [...seen].reverse();
+  const between = (a: number, b: number): readonly number[] => {
     const lo = Math.min(a, b),
-      hi = Math.max(a, b),
-      A = nodes[lo],
+      hi = Math.max(a, b);
+    let k = stretchOf[lo];
+    while (k >= 0 && stretches[k].hi !== hi) k = stretches[k].next;
+    let list: readonly number[];
+    if (k >= 0) list = stretches[k].between;
+    else {
+      list = search(lo, hi);
+      stretches.push({ hi, between: list, next: stretchOf[lo] });
+      stretchOf[lo] = stretches.length - 1;
+    }
+    return a < b || list.length < 2 ? list : [...list].reverse();
+  };
+  const search = (lo: number, hi: number): readonly number[] => {
+    const A = nodes[lo],
       B = nodes[hi],
-      d = minus(B, A),
-      L2 = dot(d, d),
+      dx = B.x - A.x,
+      dy = B.y - A.y,
+      L2 = dx * dx + dy * dy,
       L = Math.sqrt(L2),
+      reach = (C * 0.75 + ON_LIMIT) * L,
       hits: [number, number][] = [];
     const x0 = Math.floor((Math.min(A.x, B.x) - ON_LIMIT) / C),
       x1 = Math.floor((Math.max(A.x, B.x) + ON_LIMIT) / C),
@@ -255,40 +358,47 @@ function boundaryGraph(rings: readonly ParcelRing[]): ParcelGraph {
       y1 = Math.floor((Math.max(A.y, B.y) + ON_LIMIT) / C);
     for (let x = x0; x <= x1; x++)
       for (let y = y0; y <= y1; y++) {
-        if (Math.abs(((x + 0.5) * C - A.x) * d.y - ((y + 0.5) * C - A.y) * d.x) > (C * 0.75 + ON_LIMIT) * L) continue; // cell far from the line
-        for (const i of coarse.get(key(x, y)) ?? []) {
-          if (i === a || i === b) continue;
-          const v = minus(nodes[i], A),
-            t = dot(v, d) / L2;
+        if (Math.abs(((x + 0.5) * C - A.x) * dy - ((y + 0.5) * C - A.y) * dx) > reach) continue; // cell far from the line
+        for (let i = coarse.first(x, y); i >= 0; i = coarse.next(i)) {
+          if (i === lo || i === hi) continue;
+          const vx = nodes[i].x - A.x,
+            vy = nodes[i].y - A.y,
+            t = (vx * dx + vy * dy) / L2;
           if (t <= 0 || t >= 1) continue;
-          if (Math.abs(v.x * d.y - v.y * d.x) < ON_LIMIT * L) hits.push([t, i]);
+          if (Math.abs(vx * dy - vy * dx) < ON_LIMIT * L) hits.push([t, i]);
         }
       }
+    if (!hits.length) return NO_NODES;
     hits.sort((p, q) => p[0] - q[0]);
-    const list = hits.map(h => h[1]);
-    found.set(id, list);
-    return a < b ? list : [...list].reverse();
+    return hits.map(h => h[1]);
   };
   const add = (a: number, b: number, owner: number): void => {
     if (a === b) return;
-    const id = a < b ? a * N + b : b * N + a,
-      e = edges.get(id);
-    if (!e) edges.set(id, { a: Math.min(a, b), b: Math.max(a, b), owners: [owner], len: length(minus(nodes[a], nodes[b])) });
-    else if (!e.owners.includes(owner)) e.owners.push(owner);
+    const lo = Math.min(a, b),
+      hi = Math.max(a, b);
+    let k = edgeOf[lo];
+    while (k >= 0 && edges[k].b !== hi) k = nextEdge[k];
+    if (k < 0) {
+      nextEdge.push(edgeOf[lo]);
+      edgeOf[lo] = edges.length;
+      edges.push({ a: lo, b: hi, owners: [owner], len: length(minus(nodes[a], nodes[b])) });
+    } else if (!edges[k].owners.includes(owner)) edges[k].owners.push(owner);
   };
-  ids.forEach((ring, r) =>
-    ring.forEach((a, i) => {
-      const b = ring[(i + 1) % ring.length];
-      if (a === b) return;
+  ids.forEach((ring, r) => {
+    const owner = rings[r].owner;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i],
+        b = ring[i + 1 === ring.length ? 0 : i + 1];
+      if (a === b) continue;
       let prev = a;
       for (const v of between(a, b)) {
-        add(prev, v, rings[r].owner);
+        add(prev, v, owner);
         prev = v;
       }
-      add(prev, b, rings[r].owner);
-    }),
-  );
-  return { nodes, edges: [...edges.values()] };
+      add(prev, b, owner);
+    }
+  });
+  return { nodes, edges };
 }
 /** Douglas-Peucker: the two ends stay, so chains meeting at a node stay joined whatever each one loses. */
 function simplifyChain(path: readonly Point[], tol: number, blocked: (a: Point, b: Point) => boolean): Point[] {
@@ -384,9 +494,9 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   const lots = new Map<number, Lot>(),
     clusters = new Map<string, number[]>(),
     footprints: Shape[] = [];
-  for (const house of houses) {
+  const addHouse = (house: YardHouse): void => {
     const pi = scene.parcelById.get(house.parcel_id);
-    if (pi === undefined || !profiles[scene.parcels[pi].layout]) continue;
+    if (pi === undefined || !profiles[scene.parcels[pi].layout]) return;
     const p = scene.parcels[pi];
     let lot = lots.get(pi);
     if (!lot) {
@@ -424,7 +534,8 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
       lot.size += area(ring);
     }
     if (house.cluster) clusters.set(house.cluster, [...(clusters.get(house.cluster) ?? []), pi]);
-  }
+  };
+  for (const house of houses) addHouse(house);
   if (!lots.size) return result;
   const footprintBins = new SpatialBins(
     footprints.map(f => shapeBox(f)),
@@ -545,10 +656,7 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   scene.parcels.forEach((p, pi) => {
     if (p.use !== 'reserve' && blocks.has(`${p.layout}/${p.block}`)) for (const s of ringsOf(p)) for (const ring of [s.outer, ...s.holes]) if (ring.length >= 3) rings.push({ owner: pi, ring });
   });
-  const graph = retainedBoundaryGraph(scene.layouts, rings),
-    edges = graph.edges,
-    // The road pass moves nodes and publishes some of the points in enclosure paths.
-    nodes = graph.nodes.map(p => ({ ...p }));
+  const { edges, nodes } = retainedBoundaryGraph(scene.layouts, rings);
   // ---- yards: clusters, then merges along the longest shared limit
   const parent = new Map<number, number>();
   const find = (i: number): number => {
@@ -689,6 +797,10 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
     };
   };
   const holes: Shape[] = scene.blocks.flatMap(b => b.shape.holes ?? []).map(h => ({ outer: h, holes: [] }));
+  const holeBins = new SpatialBins(
+    holes.map(h => shapeBox(h)),
+    48,
+  );
   // ---- chains: maximal stretches with the same yards on both sides, between junctions
   interface Fenced {
     e: Edge;
@@ -699,10 +811,10 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   }
   const fenced: Fenced[] = [],
     at = new Map<number, number[]>();
-  for (const e of edges) {
+  const addFence = (e: Edge): void => {
+    if (!e.owners.some(o => closed.has(o))) return;
     const mine = [...new Set(e.owners.filter(o => closed.has(o)).map(find))].sort((a, b) => a - b);
-    if (!mine.length) continue;
-    if (mine.length === 1 && e.owners.length > 1 && e.owners.every(o => closed.has(o))) continue; // inside one yard: the merge removed it
+    if (mine.length === 1 && e.owners.length > 1 && e.owners.every(o => closed.has(o))) return; // inside one yard: the merge removed it
     const others = e.owners.filter(o => !closed.has(o)),
       publicGround = others.some(o => OBSTACLES.has(scene.parcels[o].use));
     const i = fenced.length;
@@ -712,7 +824,8 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
       if (l) l.push(i);
       else at.set(n, [i]);
     }
-  }
+  };
+  edges.forEach(addFence);
   // Every ring is closed, so a leaf of the fence graph can only be a remnant of a merge whose two sides did not share their
   // vertices exactly: a near miss is welded, then what still hangs inside a yard is removed. Fences are made of closed outlines.
   const used = new Uint8Array(fenced.length);
@@ -760,6 +873,13 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
       note('graph', 'hanging');
     }
   }
+  /** The carriageways of `near` that reach a point of a→b. */
+  const ribbonsAlong = (a: Point, b: Point, near: readonly number[]): readonly number[] =>
+    near.filter(i => {
+      const r = ribbons[i],
+        pad = Math.max(0, r.half) + 0.1;
+      return Math.min(r.a.x, r.b.x) - pad <= Math.max(a.x, b.x) && Math.max(r.a.x, r.b.x) + pad >= Math.min(a.x, b.x) && Math.min(r.a.y, r.b.y) - pad <= Math.max(a.y, b.y) && Math.max(r.a.y, r.b.y) + pad >= Math.min(a.y, b.y);
+    });
   /** `p` brought out of the carriageways `near`, to the edge of the ribbon; itself when it stands on none. */
   const outOfRoad = (p: Point, near: readonly number[]): Point => {
     for (let pass = 0; pass < 3; pass++) {
@@ -767,15 +887,19 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
         worst = 0;
       for (const i of near) {
         const r = ribbons[i],
-          d = minus(r.b, r.a),
-          c = lerp(r.a, r.b, clamp(dot(minus(p, r.a), d) / (dot(d, d) || 1), 0, 1)),
-          v = minus(p, c),
-          l = length(v),
+          dx = r.b.x - r.a.x,
+          dy = r.b.y - r.a.y,
+          t = clamp(((p.x - r.a.x) * dx + (p.y - r.a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1),
+          cx = r.a.x + dx * t,
+          cy = r.a.y + dy * t,
+          vx = p.x - cx,
+          vy = p.y - cy,
+          l = Math.sqrt(vx * vx + vy * vy),
           depth = r.half + 0.02 - l;
         if (depth <= worst) continue;
-        const m = l > 1e-3 ? unit(v) : unit({ x: -d.y, y: d.x });
+        const m = l > 1e-3 ? unit({ x: vx, y: vy }) : unit({ x: -dy, y: dx });
         worst = depth;
-        out = { x: c.x + m.x * (r.half + 0.15), y: c.y + m.y * (r.half + 0.15) };
+        out = { x: cx + m.x * (r.half + 0.15), y: cy + m.y * (r.half + 0.15) };
       }
       if (!out) break;
       p = out;
@@ -846,21 +970,26 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
   });
   // ---- simplified once, then cut: nothing below moves a node again
   const pieces: Piece[] = [];
-  let walls: number[] = [],
-    near: number[] = [];
-  const onRoad = (p: Point): boolean => {
-    for (const i of near) if (distance(p, ribbons[i].a, ribbons[i].b) < ribbons[i].half) return true;
+  let walls: readonly number[] = [],
+    near: readonly number[] = [];
+  const onRoad = (p: Point, near: readonly number[], margin = 0): boolean => {
+    for (const i of near) if (distance(p, ribbons[i].a, ribbons[i].b) < ribbons[i].half + margin) return true;
     return false;
   };
   /** A chord may not shortcut through a house, nor on a carriageway. */
   const blocked = (a: Point, b: Point): boolean => {
-    const m = lerp(a, b, 0.5);
+    const m = lerp(a, b, 0.5),
+      box = walls.length ? boxOf([a, b]) : undefined;
     for (const k of walls) {
-      const h = footprints[k].outer;
+      const h = footprints[k].outer,
+        q = footprintBins.boxes[k];
+      if (q.minX > box!.maxX || q.maxX < box!.minX || q.minY > box!.maxY || q.maxY < box!.minY) continue;
       if (polygonContains(h, m)) return true;
       for (let j = 0; j < h.length; j++) if (crosses(a, b, h[j], h[(j + 1) % h.length])) return true;
     }
-    if (near.length) for (let i = 1, n = Math.floor(length(minus(b, a)) / 1.5); i <= n; i++) if (onRoad(lerp(a, b, i / (n + 1)))) return true;
+    const n = near.length ? Math.floor(length(minus(b, a)) / 1.5) : 0,
+      along = n ? ribbonsAlong(a, b, near) : NO_NODES;
+    if (along.length) for (let i = 1; i <= n; i++) if (onRoad(lerp(a, b, i / (n + 1)), along)) return true;
     return false;
   };
   interface Stretch {
@@ -868,7 +997,9 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
     cutA: boolean;
     cutB: boolean;
   }
-  for (const c of live) {
+  // Each loop body that runs per house, limit or chain is a function of its own: inside this long one the engine never
+  // keeps optimised code for it (it leaves it at every inner loop).
+  const traceChain = (c: Chain): void => {
     const first = root(c.ids[0]),
       last = root(c.ids[c.ids.length - 1]);
     const raw = c.ids.map((n, i) => (i === 0 ? (place.get(first) ?? nodes[first]) : i === c.ids.length - 1 ? (place.get(last) ?? nodes[last]) : nodes[n]));
@@ -886,12 +1017,15 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
       for (let i = 1; i < path.length; i++) {
         const a = path[i - 1],
           b = path[i],
-          n = Math.floor(length(minus(b, a)) / 1.5);
-        for (let k = 1; k <= n; k++) {
-          const p = lerp(a, b, k / (n + 1)),
-            q = outOfRoad(p, near);
-          if (q !== p) traced.push(q);
-        }
+          n = Math.floor(length(minus(b, a)) / 1.5),
+          along = n ? ribbonsAlong(a, b, near) : NO_NODES;
+        if (along.length)
+          for (let k = 1; k <= n; k++) {
+            const p = lerp(a, b, k / (n + 1));
+            if (!onRoad(p, along, 0.03)) continue;
+            const q = outOfRoad(p, near);
+            if (q !== p) traced.push(q);
+          }
         traced.push(b);
       }
     }
@@ -903,12 +1037,12 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
         b = traced[i],
         seg = boxOf([a, b], 0.35),
         close: Shape[] = [],
-        barriers: Shape[] = [...holes];
+        barriers: Shape[] = holes.length ? holeBins.query(seg).map(k => holes[k]) : [];
       for (const k of walls) {
         const q = footprintBins.boxes[k];
         if (q.minX <= seg.maxX && q.maxX >= seg.minX && q.minY <= seg.maxY && q.maxY >= seg.minY) close.push(footprints[k]);
       }
-      for (const k of near) if (ribbons[k].half > 0.3 && crosses(a, b, ribbons[k].a, ribbons[k].b)) barriers.push(ribbonShape(ribbons[k])); // what still crosses a street is cut
+      for (const k of near.length ? ribbonsAlong(a, b, near) : NO_NODES) if (ribbons[k].half > 0.3 && crosses(a, b, ribbons[k].a, ribbons[k].b)) barriers.push(ribbonShape(ribbons[k])); // what still crosses a street is cut
       if (!close.length && !barriers.length) {
         if (open) open.path.push(b);
         else stretches.push((open = { path: [a, b], cutA: i > 1, cutB: false }));
@@ -977,7 +1111,8 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
         linked = true;
       }
     }
-  }
+  };
+  live.forEach(traceChain);
   const keep = new Uint8Array(pieces.length).fill(1);
   // ---- lanes: the longer bank keeps its fence, the shorter is left open on the lane
   const lanes = pieces

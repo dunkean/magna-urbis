@@ -598,24 +598,21 @@ function streetJunctions(scene: CityScene): ReadonlyMap<number, readonly StreetJ
   junctionCache.set(scene.streets, joined);
   return joined;
 }
-/** Chunks are immutable, in painter order. A flat CPU buffer is needed only for the first GPU upload. */
+/** Chunks are immutable, in painter order. The flat buffer serves the first GPU upload: made on demand, never kept. */
 export function orderedStrokes(parts: ArrayBuffer[], bytes = parts.reduce((n, p) => n + p.byteLength, 0)): CityGlStrokes {
-  let packed: ArrayBuffer | undefined;
   return {
     parts,
     count: bytes / (STROKE_STRIDE * 4),
     firstWithRank: new Array(16).fill(0),
     get data() {
-      if (!packed) {
-        const out = new Uint8Array(bytes);
-        let offset = 0;
-        for (const p of parts) {
-          out.set(new Uint8Array(p), offset);
-          offset += p.byteLength;
-        }
-        packed = out.buffer;
+      if (parts.length === 1) return parts[0];
+      const out = new Uint8Array(bytes);
+      let offset = 0;
+      for (const p of parts) {
+        out.set(new Uint8Array(p), offset);
+        offset += p.byteLength;
       }
-      return packed;
+      return out.buffer;
     },
   };
 }
