@@ -21,8 +21,10 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::OnceLock;
 
-/// Every document: stable key, built-in text.
-const DOCUMENTS: &[(&str, &str)] = &[
+/// Every document: stable key, built-in text. A `static`: a `const` table is copied, megabytes of text included,
+/// into every codegen unit that reads it.
+const COUNT: usize = 25;
+static DOCUMENTS: [(&str, &str); COUNT] = [
     ("catalogue", include_str!("urban/catalogue.json")),
     ("services", include_str!("urban/services.json")),
     ("activities", include_str!("urban/activities.json")),
@@ -105,7 +107,7 @@ fn builtin(i: usize) -> Value {
 /// (a programming error: keys are this module's).
 pub(crate) fn doc(key: &str) -> &'static Value {
     const CELL: OnceLock<Value> = OnceLock::new();
-    static CELLS: [OnceLock<Value>; DOCUMENTS.len()] = [CELL; DOCUMENTS.len()];
+    static CELLS: [OnceLock<Value>; COUNT] = [CELL; COUNT];
     let i = index(key).unwrap_or_else(|| panic!("unknown data document `{key}`"));
     CELLS[i].get_or_init(|| {
         let installed = INSTALLED.get_or_init(BTreeMap::new);

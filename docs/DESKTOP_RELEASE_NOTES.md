@@ -1,11 +1,9 @@
-## Alpha 0.3.26
+## Alpha 0.3.25
 
+- Desktop, Windows: the map no longer stays empty with recent NVIDIA drivers. Two ground programs (forest crowns, cavern floors) crashed their Vulkan driver.
 - New parcel setting: Minimum street front. House lots are cut at least this wide, except a few irregular ones; 0 keeps the culture's smallest house.
 - The native engine can load culture packs at startup (`--culture-packs`), to adjust or add cultures without rebuilding it.
 - Cultures added through the contribution manifest farm like the culture they start from.
-
-## Alpha 0.3.25
-
 - In Satellite and Painted satellite, mountains cast their long shadows again, alike near and far and at every zoom.
 - Courtyard houses no longer show needle-thin corners: a courtyard footprint with a corner sharper than 12° becomes a straight-passage, two-range or solid house.
 - Large towns compute their ground faster.

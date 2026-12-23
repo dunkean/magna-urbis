@@ -70,7 +70,10 @@ Crown forestCrown(ivec2 cell, int level, float spacing, bool search, bool edgeZe
   Occupation occ = occAt(centre);
   int cls = occ.cls;
   // Cheap early exit; the full gate (with the crown's way width rule) follows once the radius is known.
-  if (search && (occ.rootless || cls == 4 || cls == 5 || cls == 8)) return none;
+  // Two tests, not one: as a single condition it crashes the NVIDIA Vulkan driver (617.24, access violation in the GPU process),
+  // which left the Windows desktop app without a map.
+  if (search && occ.rootless) return none;
+  if (search && (cls == 4 || cls == 5 || cls == 8)) return none;
   if (cls == 9 || cls == 11 || cls == 12) cls = 0;
   if (occ.woods > 0.0) st.cover = max(st.cover, 0.38 * sm(2.0, 6.0, st.height));
   // One level-0 cubic surface for the treeline, the root test and the cliff test (each mHeightSurface is a 16-tap inlined body).

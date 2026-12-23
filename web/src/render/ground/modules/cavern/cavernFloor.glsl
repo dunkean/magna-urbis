@@ -4,7 +4,9 @@
 // Occupation::cave_clearance
 float cavernClearance(vec2 world, float fp) {
   Occupation o = occAt(world);
-  return o.clearing || o.cls == 7 || o.cls == 8 || o.cls == 9 ? 0.0 : 1.0 - sm(-fp, fp, o.open);
+  // Apart from the classes: one condition with all four crashes the NVIDIA Vulkan driver (see forestCrown, crowns.glsl).
+  if (o.clearing) return 0.0;
+  return o.cls == 7 || o.cls == 8 || o.cls == 9 ? 0.0 : 1.0 - sm(-fp, fp, o.open);
 }
 
 // render()'s rooted: open floor, clear of towns, still water and river channels.
