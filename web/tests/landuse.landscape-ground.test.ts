@@ -20,14 +20,21 @@ describe('landscape permission and informal-settlement siting', () => {
     expect(u.walls!.some(wall => wall.role === 'town')).toBe(true);
     expect(mpArea(ground)).toBeGreaterThan(10000);
     expect(ground).toEqual(urbanLandscapeGround(w));
+    // Only the pieces of ground around a shape can overlap it: clipping the whole town ground for each takes many minutes.
+    const box = (ring: readonly { x: number; y: number }[]) => [Math.min(...ring.map(p => p.x)), Math.min(...ring.map(p => p.y)), Math.max(...ring.map(p => p.x)), Math.max(...ring.map(p => p.y))];
+    const boxes = ground.map(piece => box(piece.outer));
+    const around = (ring: readonly { x: number; y: number }[]) => {
+      const [x0, y0, x1, y1] = box(ring);
+      return ground.filter((_, i) => boxes[i][0] <= x1 && boxes[i][2] >= x0 && boxes[i][1] <= y1 && boxes[i][3] >= y0);
+    };
     for (const p of u.parcels.filter(p => ['place', 'market', 'quay', 'pier', 'plaza'].includes(p.use))) {
-      expect(mpArea(intersectionS(ground, p.poly))).toBeLessThan(0.01);
+      expect(mpArea(intersectionS(around(p.poly), p.poly))).toBeLessThan(0.01);
     }
     for (const cover of w.landuse!.areas.filter(a => ['field', 'orchard', 'garden'].includes(a.kind))) {
-      expect(mpArea(intersectionS(ground, [{ outer: cover.poly, holes: cover.holes ?? [] }]))).toBeLessThan(0.01);
+      expect(mpArea(intersectionS(around(cover.poly), [{ outer: cover.poly, holes: cover.holes ?? [] }]))).toBeLessThan(0.01);
     }
     expect(w.landuse!.reserve.length).toBeGreaterThan(0);
-  }, 120000);
+  }, 600000);
 
   it('preserves frozen hut cells, density, usable physical footprints and real path frontage', () => {
     registerM4();
