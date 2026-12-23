@@ -1,0 +1,217 @@
+/**
+ * GLSL of the animated battlemap (renderer.ts). One pass paints the picture with its water, trees, clouds and night;
+ * instanced sprites add the smoke and the birds; the light of the lamps is gathered first, in a small target the ground
+ * pass multiplies by the picture's own colours. Every motion closes over uLoop seconds.
+ */
+const HEAD = `#version 300 es
+precision highp float;
+#define TAU 6.28318530718
+`;
+/** World metres of the viewport: x0, y0, width, height. */
+const VIEW = `uniform vec4 uView;
+vec4 place(vec2 p) { vec2 q = (p - uView.xy) / uView.zw; return vec4(q.x * 2.0 - 1.0, 1.0 - q.y * 2.0, 0.0, 1.0); }
+vec2 corner() { return vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)); }
+`;
+
+export const GROUND_VS = `${HEAD}${VIEW}
+uniform vec4 uFrame;
+out vec2 vWorld;
+void main() { vWorld = uFrame.xy + corner() * uFrame.zw; gl_Position = place(vWorld); }`;
+
+export const GROUND_FS = `${HEAD}
+in vec2 vWorld;
+uniform sampler2D uPicture, uMasks, uNoise, uLight;
+uniform highp sampler2D uGround, uSway;
+uniform vec4 uFrame, uBounds, uFeather;
+uniform vec2 uResolution, uWind;
+uniform float uTime, uLoop, uNight, uBankLod, uSharp;
+uniform float uWater, uTrees, uClouds, uBoats, uLamps;
+out vec4 outColor;
+
+vec2 pictureUv(vec2 p) { return (p - uFrame.xy) / uFrame.zw; }
+float turns(float hz) { return max(1.0, floor(hz * uLoop + 0.5)) * uTime / uLoop; }
+vec2 noise2(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  return texture(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0).rg;
+}
+/** The picture off its own pixels: Catmull-Rom in five bilinear reads, so that what moves stays as crisp as what does not. */
+vec3 picture(vec2 uv) {
+  if (uSharp < 0.5) return texture(uPicture, uv).rgb;
+  vec2 size = vec2(textureSize(uPicture, 0)), at = uv * size, mid = floor(at - 0.5) + 0.5, f = at - mid;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2, near = (mid - 1.0) / size, inner = (mid + w2 / w12) / size, far = (mid + 2.0) / size;
+  float centre = w12.x * w12.y, n = w12.x * w0.y, s = w12.x * w3.y, w = w0.x * w12.y, e = w3.x * w12.y;
+  vec3 sum = textureLod(uPicture, inner, 0.0).rgb * centre + textureLod(uPicture, vec2(inner.x, near.y), 0.0).rgb * n + textureLod(uPicture, vec2(inner.x, far.y), 0.0).rgb * s
+    + textureLod(uPicture, vec2(near.x, inner.y), 0.0).rgb * w + textureLod(uPicture, vec2(far.x, inner.y), 0.0).rgb * e;
+  return clamp(sum / (centre + n + s + w + e), 0.0, 1.0);
+}
+/** Ripples: two octaves of a vector noise around 0. */
+vec2 ripple(vec2 p) { return noise2(p * 1.15) + 0.6 * noise2(p * 2.7 + 31.7) - 0.8; }
+float cloudAt(vec2 p) {
+  float n = 0.55 * noise2(p / 62.0).x + 0.3 * noise2(p / 27.0 + 9.3).x + 0.15 * noise2(p / 11.0 + 4.1).x;
+  return smoothstep(0.5, 0.72, n);
+}
+
+void main() {
+  vec2 p = vWorld, uv = pictureUv(p), fieldUv = (p - uBounds.xy) / uBounds.zw;
+  vec4 ground = texture(uGround, fieldUv), sway = texture(uSway, fieldUv);
+  vec2 masks = texture(uMasks, uv).rg;
+  float wind = length(uWind), crown = max(0.0, ground.a), leaf = masks.g, wet = masks.r;
+  vec2 along = wind > 0.0 ? uWind / wind : vec2(1.0, 0.0), across = vec2(-along.y, along.x);
+
+  // Trees: each crown swings around its foot, pushed by gusts that travel across the map with the wind.
+  float warp = noise2(p / 38.0).x;
+  float gust = 0.5 + 0.5 * sin(TAU * (dot(p, along) / 74.0 + 0.9 * warp - turns(0.11)));
+  gust = (0.3 + 0.7 * gust * gust) * min(1.4, 0.35 + 0.65 * wind);
+  float a = TAU * turns(0.27), b = TAU * turns(0.43);
+  vec2 swing = vec2(sway.x * cos(a) - sway.y * sin(a), sway.z * cos(b) - sway.w * sin(b));
+  float inTree = smoothstep(0.0, 0.06, crown);
+  vec2 shift = inTree * leaf * uTrees * gust * (along * (0.26 * swing.x + 0.24 * crown) + (across * 0.16 + along * 0.1) * swing.y);
+  vec2 own = noise2(p / 0.75), leaves = sin(TAU * (turns(0.9) + 2.0 * own)) * inTree * leaf * uTrees * gust;
+  shift += 0.035 * leaves * crown;
+  // Hulls ride with the water around them.
+  shift += (1.0 - inTree) * uBoats * 0.38 * (across * swing.x + along * 0.6 * swing.y);
+
+  // Water: two copies of the ripples carried by the current take turns, each reset while the other shows.
+  float still = 1.0 - clamp(length(ground.xy) * 1.6 - 0.3, 0.0, 1.0);
+  vec2 current = mix(ground.xy * 0.75, along * 0.22, still);
+  float span = uLoop / max(1.0, floor(uLoop / 2.6 + 0.5)), first = fract(uTime / span), second = fract(first + 0.5), share = abs(1.0 - 2.0 * first);
+  vec2 n = vec2(0.0);
+  if (wet > 0.003 && uWater > 0.0) {
+    n = mix(ripple(p - current * span * (first - 0.5)), ripple(p - current * span * (second - 0.5) + 17.3), share) / sqrt(share * share + (1.0 - share) * (1.0 - share));
+    shift += 0.17 * uWater * wet * n;
+  }
+
+  vec2 source = pictureUv(p - shift);
+  vec3 unmoved = picture(uv), c = picture(source);
+  if (wet > 0.003 && uWater > 0.0) {
+    // A ripple never pulls the bank, a hull or a leaf into the water.
+    c = mix(unmoved, c, max(1.0 - wet, smoothstep(0.5, 0.95, texture(uMasks, source).r)));
+    float slope = dot(n, vec2(0.6, 0.8)), amount = wet * min(1.5, uWater) * (1.0 - 0.6 * uNight);
+    c *= 1.0 + 0.2 * slope * amount;
+    c += vec3(0.62, 0.74, 0.7) * 0.13 * amount * smoothstep(0.42, 0.95, n.x * 0.75 - n.y * 0.65);
+    float bank = (1.0 - smoothstep(0.55, 0.93, textureLod(uMasks, uv, uBankLod).r)) * (1.0 - inTree);
+    c = mix(c, vec3(0.8, 0.87, 0.83), 0.2 * amount * bank * smoothstep(0.0, 0.7, n.y + 0.2));
+  }
+  c *= 1.0 + 0.055 * (leaves.x + 0.5 * leaves.y) * smoothstep(0.05, 0.4, crown);
+
+  if (uClouds > 0.0) {
+    // The clouds of this loop fade into those of the next, one loop upwind.
+    vec2 pace = uWind * 5.0 + along;
+    float shade = mix(cloudAt(p - pace * uTime), cloudAt(p - pace * (uTime - uLoop)), uTime / uLoop);
+    c *= 1.0 - vec3(0.27, 0.24, 0.18) * min(1.6, uClouds) * shade * (1.0 - 0.75 * uNight);
+  }
+
+  // Dusk warms, night drains and cools; the lamps give the picture its own colours back.
+  float dusk = 4.0 * uNight * (1.0 - uNight), luma = dot(c, vec3(0.3, 0.59, 0.11));
+  vec3 lit = c;
+  c *= mix(vec3(1.0), vec3(1.05, 0.88, 0.74), 0.75 * dusk);
+  c = mix(c, mix(vec3(luma), c, 0.5) * vec3(0.25, 0.34, 0.54) + vec3(0.004, 0.008, 0.02), uNight);
+  if (uLamps > 0.0) {
+    vec3 light = texture(uLight, gl_FragCoord.xy / uResolution).rgb * uLamps;
+    float roof = smoothstep(0.1, 0.9, -ground.a);
+    c += (lit * 1.25 + 0.035) * light * mix(1.0, 0.16, roof) * (1.0 - 0.45 * inTree);
+  }
+  // Under one step of the 8-bit output: no bands in the dark pools.
+  c += (texture(uNoise, gl_FragCoord.xy / 256.0).b - 0.5) / 255.0;
+  vec4 edge = vec4(p - uFrame.xy, uFrame.xy + uFrame.zw - p);
+  vec4 fade = mix(vec4(1.0), clamp(edge / max(uFeather, vec4(1e-3)), 0.0, 1.0), step(1e-3, uFeather));
+  outColor = vec4(c, fade.x * fade.y * fade.z * fade.w);
+}`;
+
+/** One instance per light: x, y, reach (m), strength. */
+export const LAMP_VS = `${HEAD}${VIEW}
+layout(location = 0) in vec4 aLamp;
+uniform float uTime, uLoop;
+out vec2 vLocal;
+flat out float vStrength;
+float turns(float hz) { return max(1.0, floor(hz * uLoop + 0.5)) * uTime / uLoop; }
+void main() {
+  float own = fract(sin(dot(aLamp.xy, vec2(12.9898, 78.233))) * 43758.5453), reach = aLamp.z * 2.0;
+  float flicker = 1.0 + 0.07 * sin(TAU * (turns(1.3) + own)) + 0.05 * sin(TAU * (turns(2.9) + own * 7.0)) + 0.04 * sin(TAU * (turns(0.4) + own * 3.0));
+  vLocal = corner() * 2.0 - 1.0;
+  vStrength = aLamp.w * flicker;
+  gl_Position = place(aLamp.xy + vLocal * reach);
+}`;
+export const LAMP_FS = `${HEAD}
+in vec2 vLocal;
+flat in float vStrength;
+uniform float uGain;
+out vec4 outColor;
+void main() {
+  float d = max(0.0, 1.0 - length(vLocal));
+  outColor = vec4(vec3(1.0, 0.64, 0.3) * uGain * vStrength * (0.95 * d * d + 0.9 * pow(d, 7.0)), 1.0);
+}`;
+
+/** One instance per puff: x, y, radius, opacity | seed. */
+export const SMOKE_VS = `${HEAD}${VIEW}
+layout(location = 0) in vec4 aPuff;
+layout(location = 1) in float aSeed;
+out vec2 vLocal;
+flat out float vAlpha, vSeed;
+void main() {
+  vLocal = corner() * 2.0 - 1.0; vAlpha = aPuff.w; vSeed = aSeed;
+  gl_Position = place(aPuff.xy + vLocal * aPuff.z * 1.35);
+}`;
+export const SMOKE_FS = `${HEAD}
+in vec2 vLocal;
+flat in float vAlpha, vSeed;
+uniform sampler2D uNoise;
+uniform float uSmoke, uNight;
+out vec4 outColor;
+void main() {
+  float wisps = texture(uNoise, (vLocal * 1.6 + vSeed * 211.0) / 256.0 + vSeed).r * 0.6 + texture(uNoise, (vLocal * 3.6 + vSeed * 97.0) / 256.0).g * 0.4;
+  float d = length(vLocal) + 0.55 * (wisps - 0.5), alpha = 0.5 * uSmoke * vAlpha * (1.0 - smoothstep(0.1, 0.95, d));
+  outColor = vec4(mix(vec3(0.87, 0.86, 0.84), vec3(0.15, 0.18, 0.26), uNight), 1.0) * alpha;
+}`;
+
+/** One instance per bird: x, y, heading, half span | wing opening. Drawn twice, the first time as its shadow. */
+export const BIRD_VS = `${HEAD}${VIEW}
+layout(location = 0) in vec4 aBird;
+layout(location = 1) in float aOpen;
+uniform vec2 uOffset;
+uniform float uPixel;
+out vec2 vLocal;
+flat out float vOpen, vBlur;
+void main() {
+  vLocal = (corner() * 2.0 - 1.0) * 1.25; vOpen = aOpen; vBlur = uPixel / aBird.w;
+  vec2 u = vec2(cos(aBird.z), sin(aBird.z));
+  gl_Position = place(aBird.xy + uOffset + (u * vLocal.x + vec2(-u.y, u.x) * vLocal.y) * aBird.w);
+}`;
+export const BIRD_FS = `${HEAD}
+in vec2 vLocal;
+flat in float vOpen, vBlur;
+uniform vec4 uInk;
+uniform float uSoft;
+out vec4 outColor;
+void main() {
+  // Swept wings and a slim body, in units of the half span; x forward.
+  float y = abs(vLocal.y) / vOpen, soft = vBlur + uSoft;
+  float middle = 0.14 - 0.42 * y * y + 0.2 * y, chord = 0.17 * (1.0 - 0.85 * y);
+  float wing = (1.0 - smoothstep(-soft, soft, abs(vLocal.x - middle) - chord)) * (1.0 - smoothstep(1.0 - soft, 1.0 + soft, y));
+  float body = 1.0 - smoothstep(-soft, soft, length(vec2(vLocal.x * 0.24, vLocal.y)) - 0.095);
+  outColor = vec4(uInk.rgb, 1.0) * uInk.a * max(wing, body);
+}`;
+
+export const GRID_VS = `${HEAD}${VIEW}
+uniform vec4 uFrame;
+out vec2 vWorld;
+void main() { vWorld = uFrame.xy + corner() * uFrame.zw; gl_Position = place(vWorld); }`;
+/** The tactical grid of illustration/battlemap.py: aligned with the map's metres, flat-top hexagons measured face to face. */
+export const GRID_FS = `${HEAD}
+in vec2 vWorld;
+uniform float uCell, uPixel, uHex;
+out vec4 outColor;
+void main() {
+  float d;
+  if (uHex > 0.5) {
+    vec2 step2 = vec2(1.7320508, 1.0) * uCell;
+    vec2 a = mod(vWorld, step2) - 0.5 * step2, b = mod(vWorld - 0.5 * step2, step2) - 0.5 * step2;
+    vec2 q = abs(dot(a, a) < dot(b, b) ? a : b);
+    d = 0.5 * uCell - max(q.y, q.y * 0.5 + q.x * 0.8660254);
+  } else {
+    vec2 q = abs(fract(vWorld / uCell + 0.5) - 0.5) * uCell;
+    d = min(q.x, q.y);
+  }
+  outColor = vec4(vec3(0.086, 0.114, 0.106), 1.0) * 0.45 * clamp(1.0 - d / uPixel, 0.0, 1.0);
+}`;

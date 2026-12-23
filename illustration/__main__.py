@@ -5,6 +5,7 @@ import os
 import shutil
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+from . import collection
 from .service import IllustrationService
 
 
@@ -15,6 +16,10 @@ def origin_allowed(origin):
     return (parsed.scheme in ("http", "https") and parsed.hostname in ("127.0.0.1", "localhost", "::1")) or origin in {
         "https://dunkean.github.io", "http://tauri.localhost", "https://tauri.localhost", "tauri://localhost",
         *os.environ.get("MAGNA_ILLUSTRATION_ORIGINS", "").split(",")}
+
+
+class TooLarge(Exception):
+    pass
 
 
 def handler_for(service):
@@ -69,6 +74,14 @@ def handler_for(service):
         def do_DELETE(self):
             self.dispatch()
 
+        def read_json(self, megabytes):
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= megabytes * 1024 * 1024:
+                raise TooLarge()
+            if self.headers.get_content_type() != "application/json":
+                raise ValueError("Le service attend application/json.")
+            return json.loads(self.rfile.read(length))
+
         def dispatch(self):
             if not origin_allowed(self.headers.get("Origin")):
                 self.reply(403, {"error": "Origine non autorisée."})
@@ -83,18 +96,14 @@ def handler_for(service):
                     self.reply(200, service.capabilities())
                 elif path == "/v1/illustrations/jobs" and self.command == "GET":
                     self.reply(200, {"jobs": service.history()})
+                elif path == '/v1/battlemaps' or path.startswith('/v1/battlemaps/'):
+                    body = self.read_json(48) if self.command == 'POST' else None
+                    self.reply(200, *collection.route(service, self.command, path.split('/')[3:], body))
                 elif path.startswith('/v1/illustrations/mosaics/') and self.command == 'GET':
                     asset = service.mosaic_asset(path.removeprefix('/v1/illustrations/mosaics/'))
                     self.reply_png_file(asset, 'battlemap-globale.png')
                 elif path in ("/v1/illustrations/jobs", "/v1/illustrations/prompt", "/v1/illustrations/guides", '/v1/illustrations/mosaics') and self.command == "POST":
-                    length = int(self.headers.get("Content-Length", "0"))
-                    limit = (2 if path.endswith("/prompt") else 48) * 1024 * 1024
-                    if not 0 < length <= limit:
-                        self.reply(413, {"error": "Capture trop volumineuse."})
-                        return
-                    if self.headers.get_content_type() != "application/json":
-                        raise ValueError("Le service attend application/json.")
-                    body = json.loads(self.rfile.read(length))
+                    body = self.read_json(2 if path.endswith("/prompt") else 48)
                     if path.endswith('/mosaics'):
                         self.reply(200, service.export_mosaic(body))
                     elif path.endswith("/prompt"):
@@ -122,6 +131,8 @@ def handler_for(service):
                         raise KeyError("Route inconnue.")
                 else:
                     raise KeyError("Route inconnue.")
+            except TooLarge:
+                self.reply(413, {"error": "Capture trop volumineuse."})
             except KeyError:
                 self.reply(404, {"error": "Travail ou fichier introuvable."})
             except (ValueError, TypeError) as error:

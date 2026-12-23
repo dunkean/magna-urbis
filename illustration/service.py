@@ -18,9 +18,9 @@ from .providers import DEFAULT_MODELS
 from .settings import local_settings, CONTROL_PRESETS
 from .battlemap import draw_grid, cell_size, availability
 from .resolution import GENERATION_PIXELS, EXPORT_PIXELS, resolution_settings
-from . import outpaint, mosaic
+from . import collection, outpaint, mosaic
 
-TERMINAL = {"succeeded", "failed", "cancelled"}
+TERMINAL = {"succeeded", "failed", "cancelled", collection.COLLECTED}
 
 
 class Cancelled(Exception):
@@ -70,6 +70,7 @@ class IllustrationService:
                 "gridTypes": ['square', 'hex', 'none'], "cellMetresRange": [.5, 100],
                 'outpainting': ['openai-orthographic'],
                 'mosaicExport': True,
+                'collection': True,
                 "generationPixels": list(GENERATION_PIXELS), "exportPixels": list(EXPORT_PIXELS)}
 
     def preview_prompt(self, body):
@@ -158,6 +159,7 @@ class IllustrationService:
         settings["projection"] = context.get("projection", "orthographic")
         settings["pixels"] = pixels
         settings['cellMetres'] = cell_size(settings)
+        captured = collection.capture_of(body.get('battlemap'))
         compiled = compile_prompt(context, settings)
         continuation = outpaint.validate_continuation(self, body.get('continuation'), context, settings)
         if continuation:
@@ -178,6 +180,9 @@ class IllustrationService:
                "battlemap": compiled['battlemap'] if settings.get('output') == 'battlemap' else None, 'continuation': continuation,
                "sourceSize": list(source.size), "size": list(dimensions(*source.size, pixels)),
                "sourceHash": hashlib.sha256(png(source)).hexdigest()}
+        if captured:
+            job['map'], scene = captured
+            job['frame'] = collection.frame_of(json.loads(scene)['frames'][0])
         credential = str(body.get("apiKey", ""))
         with self.lock:
             active = sum(j["status"] not in TERMINAL for j in self.jobs.values())
@@ -185,6 +190,8 @@ class IllustrationService:
                 raise ValueError("La file est pleine. Attendez ou annulez un travail.")
             self.jobs[job_id] = job
             self._save(job)
+            if captured:
+                (self.output / job_id / 'scene.json').write_text(scene, encoding='utf-8')
             self.queue.put_nowait((job_id, source, supplied, credential))
         return self.get(job_id)
 
@@ -210,11 +217,15 @@ class IllustrationService:
             return job
 
     def history(self):
-        paths = sorted(self.output.glob("*/metadata.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:60]
+        paths = sorted(self.output.glob("*/metadata.json"), key=lambda p: p.stat().st_mtime, reverse=True)
         result = []
         for path in paths:
+            if len(result) == 60:
+                break
             try:
-                result.append(self.get(path.parent.name))
+                job = self.get(path.parent.name)
+                if job['status'] != collection.COLLECTED:
+                    result.append(job)
             except (KeyError, ValueError, OSError):
                 continue
         return result

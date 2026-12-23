@@ -6,6 +6,8 @@ import { illustrationContext } from '../ui/illustrationContext';
 import type { V2Settings } from './contracts';
 import { nativeCitiesOf } from './nativeProducts';
 import { registerMessages, setText, translate } from './i18n';
+import { onGenAi } from './battlemap/preference';
+import { mapIdentity, WIDEST } from './battlemap/capture';
 
 export interface V2IllustrationOptions {
   host: Element;
@@ -58,7 +60,13 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
       });
       // Freeze the GPU ground before captureViewport composites the visible layers.
       options.beforeCapture2d?.();
-      return { image: await captureViewport(element), guides: {}, context };
+      const image = await captureViewport(element);
+      // A plan view keeps its scene beside the picture, so that the battlemap collection can animate it (battlemap/).
+      const { width, height } = { width: element.clientWidth / view.scale, height: element.clientHeight / view.scale };
+      if (view.pitch || view.yaw || Math.max(width, height) > WIDEST) return { image, guides: {}, context };
+      const { captureScene } = await import('./battlemap/captureScene');
+      const scene = await captureScene(world, settings, { x0: view.cx - width / 2, y0: view.cy - height / 2, width, height });
+      return { image, guides: {}, context, battlemap: { map: mapIdentity(world), scene } };
     },
   });
   setText(mounted.button, '✦ Illustrer');
@@ -69,8 +77,10 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
   for (const action of ['[data-generate]', '[data-cancel]']) header.insertBefore(mounted.dialog.querySelector(action)!, close);
   mounted.button.setAttribute('data-i18n-title', 'Créer une illustration de cette vue');
   mounted.button.title = translate('Créer une illustration de cette vue');
-  // The top-bar Illustrate button is withdrawn from the V2 for now (2026-11-17); the workbench stays mounted.
-  mounted.button.hidden = true;
-  mounted.button.style.display = 'none';
+  // Shown while Settings > Generative illustration is on. Nothing contacts a service before the button is used.
+  onGenAi(on => {
+    mounted.button.hidden = !on;
+    mounted.button.style.display = on ? '' : 'none';
+  });
   return mounted;
 }

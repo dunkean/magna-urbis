@@ -224,7 +224,7 @@ export function mountIllustration({ host, capture, prepareBattlemap, navigation,
       finally { navigation.setView(previous); await ready(); }
       const chosen = { ...parent.settings, style: parent.resolvedStyle || parent.settings.style }; delete chosen.promptOverride;
       activeServer = server;
-      const job = await api('/v1/illustrations/jobs', { method:'POST', body:JSON.stringify({ version:1, image:await dataUrl(captured.image), guides:{}, context:captured.context, settings:chosen,
+      const job = await api('/v1/illustrations/jobs', { method:'POST', body:JSON.stringify({ version:1, image:await dataUrl(captured.image), guides:{}, context:captured.context, battlemap:captured.battlemap, settings:chosen,
         continuation:{ parentId:parent.id, direction, neighbours }, apiKey:field('provider').value === 'openai' ? field('apiKey').value : credentials.get('openai') || '' }) }, server);
       activeId = job.id;
       for (;;) {
@@ -399,7 +399,7 @@ export function mountIllustration({ host, capture, prepareBattlemap, navigation,
       if (field('mode').value !== 'cloud' && !info.localDependencies) throw Error('Dépendances de diffusion absentes. Depuis web/, lancez npm run illustration:setup, puis redémarrez le connecteur.');
       const chosen = settings(), guides = {};
       for (const [kind, blob] of Object.entries(snapshot.guides || {})) guides[kind] = await dataUrl(blob);
-      const job = await api('/v1/illustrations/jobs', { method: 'POST', body: JSON.stringify({ version: 1, image: await dataUrl(snapshot.image), guides, context: snapshot.context, settings: chosen, apiKey: field('apiKey').value }) }, activeServer);
+      const job = await api('/v1/illustrations/jobs', { method: 'POST', body: JSON.stringify({ version: 1, image: await dataUrl(snapshot.image), guides, context: snapshot.context, battlemap: snapshot.battlemap, settings: chosen, apiKey: field('apiKey').value }) }, activeServer);
       const stored = { ...chosen, service: activeServer }; delete stored.instruction; delete stored.seed; delete stored.promptOverride; delete stored.negativePrompt;
       try { localStorage.setItem('magna-illustration-settings', JSON.stringify(stored)); } catch {}
       activeId = job.id; await poll();
