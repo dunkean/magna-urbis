@@ -122,7 +122,7 @@ impl Modules {
     }
 }
 
-fn tail(path: &Path) -> String {
+pub(crate) fn tail(path: &Path) -> String {
     let Ok(mut file) = File::open(path) else { return String::new(); };
     if let Ok(length) = file.metadata().map(|m| m.len()) { let _ = file.seek(SeekFrom::Start(length.saturating_sub(12000))); }
     let mut bytes = Vec::new(); let _ = file.take(12000).read_to_end(&mut bytes);

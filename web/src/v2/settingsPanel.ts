@@ -2,6 +2,7 @@
  * generation actually used; unavailable choices stay visible, disabled, with the reason. */
 import { detectPlatform, loopbackServer, runtimeOptions, type PlatformCapabilities } from './platform';
 import { registerMessages, setText, translate, onLanguageChange } from './i18n';
+import { describeDesktopEngine, desktopEngineActions, desktopEngineReport, type DesktopEngineReport } from './desktopEngine';
 import type { World } from '../gen/types';
 import { executionOverview } from './executionOverview';
 import { iconImg, type IconId } from './stageIcons';
@@ -29,7 +30,8 @@ export interface BackendStatus {
   threads: ThreadsMode;
   /** Published by the WASM packaging when it starts (`window.magnaWasmThreads`); absent before. */
   wasmThreads?: unknown;
-  native: { available: boolean; server: string; capabilities: string[]; error?: string };
+  /** `desktop`: what the desktop app knows about its engine, read only when the page cannot reach it. */
+  native: { available: boolean; server: string; capabilities: string[]; error?: string; desktop?: DesktopEngineReport };
   python: { available: boolean; server: string; loaded: boolean; message?: string; error?: string };
   /** Native neural service (:8792), probed in the local profile and on desktop only. */
   nativeNeural?: { available: boolean; server: string; error?: string };
@@ -236,7 +238,7 @@ export async function refreshBackends(bindings: SettingsPanelBindings): Promise<
     isolated: typeof crossOriginIsolated !== 'undefined' && crossOriginIsolated,
     sharedMemory: typeof SharedArrayBuffer !== 'undefined',
     wasmThreads: (window as unknown as { magnaWasmThreads?: unknown }).magnaWasmThreads,
-    native: { available: caps.local.available, server: caps.local.server, capabilities: caps.local.capabilities, error: caps.local.error },
+    native: { available: caps.local.available, server: caps.local.server, capabilities: caps.local.capabilities, error: caps.local.error, desktop: caps.local.available ? undefined : await desktopEngineReport() },
     python: { available: caps.python.available, server: caps.python.server, loaded: caps.python.loaded, message: caps.python.message, error: caps.python.error },
     nativeNeural: local ? { ...caps.nativeNeural } : undefined,
   };
@@ -608,7 +610,8 @@ export function mountSettingsPanel(host: HTMLElement, bindings: SettingsPanelBin
         T.native,
         s.servicesChecked ? (s.native.available ? 'ok' : 'off') : 'wait',
         s.servicesChecked ? (s.native.available ? T.online : T.offline) : T.notChecked,
-        s.native.available ? `${s.native.server} · ${s.native.capabilities.slice(0, 6).join(', ')}` : s.servicesChecked ? `${s.native.server} · ${translate(T.noNative)}` : s.native.server,
+        s.native.available ? `${s.native.server} · ${s.native.capabilities.slice(0, 6).join(', ')}` : s.servicesChecked ? `${s.native.server} · ${s.native.desktop ? describeDesktopEngine(s.native.desktop) : translate(T.noNative)}` : s.native.server,
+        s.native.desktop && desktopEngineActions(s.native.desktop, () => refreshBackends(bindings)),
       );
     if (bindings.getSettings?.().runtime?.source === 'neural-python')
       row(

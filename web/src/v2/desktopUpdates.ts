@@ -97,7 +97,10 @@ export function getLatestDesktopRelease(): Promise<DesktopUpdate | undefined> {
 
 /** Show the three download pages on demand in the web edition. */
 export function mountDesktopReleaseLink(link: HTMLAnchorElement): void {
-  if ('__TAURI_INTERNALS__' in window || /(?:^|\.)tauri\.localhost$/.test(window.location.hostname) || window.location.protocol === 'tauri:') return;
+  if ('__TAURI_INTERNALS__' in window || /(?:^|\.)tauri\.localhost$/.test(window.location.hostname) || window.location.protocol === 'tauri:') {
+    link.hidden = true; // The app has its own update panel in Settings.
+    return;
+  }
   const modal = document.createElement('dialog');
   modal.id = 'desktop-download-dialog';
   modal.setAttribute('aria-labelledby', 'desktop-download-title');

@@ -4,6 +4,7 @@ import { setText, getLanguage, numberLocale } from './i18n';
 import { desktopReleasesUrl, getLatestDesktopRelease } from './desktopUpdates';
 import type { V2Progress } from './contracts';
 import type { ComputePreference } from './platform';
+import { DESKTOP_NEURAL_UNREACHABLE, inDesktopApp } from './desktopEngine';
 import { assertNeuralCompute } from './neuralExecution';
 import { PATIENT_GPU_MS, requestWebGpuAdapter } from '../../../rust/bridge/webGpuAdapter';
 
@@ -19,6 +20,7 @@ export async function confirmNeuralDownload(signal?: AbortSignal, stored?: () =>
     device = await adapter?.requestDevice();
     if (!device) throw new Error('No WebGPU device');
   } catch {
+    if (inDesktopApp()) throw new Error(DESKTOP_NEURAL_UNREACHABLE);
     throw new Error('WebGPU is unavailable. Use a browser with WebGPU and a compatible GPU, or the desktop app. No models were downloaded.');
   } finally {
     device?.destroy();

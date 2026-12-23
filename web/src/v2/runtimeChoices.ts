@@ -510,7 +510,7 @@ export type BackendFailure = 'native' | 'neural-service' | 'webgpu';
 /** Recognises the errors raised when the selected backend is missing (French sources and their English translations). */
 export function backendFailure(message: string): BackendFailure | undefined {
   if (/Moteur (Rust local|natif) inaccessible|local Rust engine is unreachable|native engine is unreachable|Native generation requires the local Rust backend/i.test(message)) return 'native';
-  if (/Neural service unreachable|Service neuronal inaccessible|Could not start the neural service|Impossible de démarrer le service neuronal/i.test(message)) return 'neural-service';
+  if (/Neural service unreachable|Service neuronal inaccessible|Could not start the neural service|Impossible de démarrer le service neuronal|native engine of the app is not reachable|moteur natif de l’application est injoignable/i.test(message)) return 'neural-service';
   if (/WebGPU is unavailable|WebGPU indisponible|nécessitent WebGPU/i.test(message)) return 'webgpu';
   return undefined;
 }

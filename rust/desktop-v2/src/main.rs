@@ -6,6 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+mod engine;
 mod modules;
 mod updates;
 mod neural;
@@ -57,13 +58,8 @@ fn hidden(command: &mut Command) {
     let _ = command;
 }
 
-fn native(binary: PathBuf) -> Result<(Child, u16), Box<dyn std::error::Error>> {
-    let mut command = Command::new(binary);
-    command.args(["--port", "0"]).env("MAGNA_LOCAL_ADDR", "127.0.0.1:0");
-    ready_child(&mut command).map_err(Into::into)
-}
 fn ready_child(command: &mut Command) -> Result<(Child, u16), String> {
-    command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::inherit());
+    command.stdin(Stdio::null()).stdout(Stdio::piped());
     hidden(command);
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().ok_or("Sortie du moteur absente")?;
@@ -101,14 +97,15 @@ fn desktop_smoke_result(app: tauri::AppHandle, report: serde_json::Value) -> Res
 fn main() {
     let builder = tauri::Builder::default();
     #[cfg(all(target_os = "macos", feature = "desktop-smoke"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![modules::desktop_status, modules::desktop_configure, modules::desktop_action, updates::desktop_release_info, updates::desktop_open_download, neural::desktop_neural_status, neural::desktop_neural_download, neural::ensure_neural, graphics::desktop_graphics_environment, desktop_smoke_result]);
+    let builder = builder.invoke_handler(tauri::generate_handler![engine::desktop_engine_status, engine::desktop_engine_restart, modules::desktop_status, modules::desktop_configure, modules::desktop_action, updates::desktop_release_info, updates::desktop_open_download, neural::desktop_neural_status, neural::desktop_neural_download, neural::ensure_neural, graphics::desktop_graphics_environment, desktop_smoke_result]);
     #[cfg(not(all(target_os = "macos", feature = "desktop-smoke")))]
-    let builder = builder.invoke_handler(tauri::generate_handler![modules::desktop_status, modules::desktop_configure, modules::desktop_action, updates::desktop_release_info, updates::desktop_open_download, neural::desktop_neural_status, neural::desktop_neural_download, neural::ensure_neural, graphics::desktop_graphics_environment]);
+    let builder = builder.invoke_handler(tauri::generate_handler![engine::desktop_engine_status, engine::desktop_engine_restart, modules::desktop_status, modules::desktop_configure, modules::desktop_action, updates::desktop_release_info, updates::desktop_open_download, neural::desktop_neural_status, neural::desktop_neural_download, neural::ensure_neural, graphics::desktop_graphics_environment]);
     builder
     .on_window_event(|window, event| {
         #[cfg(windows)]
         if windows_webview::is_reopening(window.app_handle()) { return; }
         if matches!(event, tauri::WindowEvent::Destroyed) {
+            if let Some(engine) = window.try_state::<engine::Engine>() { engine.stop(); }
             if let Some(services) = window.try_state::<Services>() { services.stop(); }
         }
     })
@@ -117,8 +114,13 @@ fn main() {
             else { app.path().resource_dir()?.join("resources") };
         let binary = std::env::var_os("MAGNA_LOCAL_BIN").map(PathBuf::from).unwrap_or_else(||
             resources.join(if cfg!(windows) { "magna-urbis-local.exe" } else { "magna-urbis-local" }));
-        let (engine, port) = native(binary)?;
-        app.manage(Services(Mutex::new(vec![engine])));
+        let engine = engine::Engine::new(binary, app.path().app_local_data_dir()?)?;
+        let port = engine.port;
+        engine.start();
+        app.manage(engine);
+        app.manage(Services(Mutex::new(vec![])));
+        let handle = app.handle().clone();
+        std::thread::spawn(move || handle.state::<engine::Engine>().watch());
         // Optional modules never prevent the procedural application from opening.
         app.manage(neural::Neural::new(resources.clone(), app.path().app_local_data_dir()?));
         app.manage(modules::Modules::new(resources, app.path().app_local_data_dir()?, app.path().app_cache_dir()?));
@@ -147,6 +149,7 @@ fn main() {
         }
         // Tauri can exit without dropping managed state or delivering Destroyed.
         if matches!(event, tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit) {
+            if let Some(engine) = app.try_state::<engine::Engine>() { engine.stop(); }
             if let Some(services) = app.try_state::<Services>() { services.stop(); }
         }
     });
