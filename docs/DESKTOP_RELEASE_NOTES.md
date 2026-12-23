@@ -4,6 +4,7 @@
 - Courtyard houses no longer show needle-thin corners: a courtyard footprint with a corner sharper than 12° becomes a straight-passage, two-range or solid house.
 - Large towns compute their ground faster.
 - Countryside trails that join a track keep their trail look instead of turning into tracks.
+- River landings are always reachable: a path leads to each one from the town's streets, and a landing outside the walls is reached through a gate, never across the wall.
 
 ## Alpha 0.3.24
 

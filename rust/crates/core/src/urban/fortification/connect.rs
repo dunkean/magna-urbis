@@ -818,12 +818,10 @@ fn afloat(s: &Street) -> bool {
 
 /// One link per piece off the main network, on the layout as it stands, and the streets of the pieces
 /// that no link reaches and no block fronts.
-fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, retained: Option<Prefix>) -> (Vec<Link>, Vec<usize>) {
-    let own = layout.streets.len();
-    let net: Vec<Street> = layout.streets.iter().chain(roads).cloned().collect();
-    let grid = StreetGrid::new(&net);
-    // Connect actual junctions only. A bridge meets land only at a landing.
-    // Nearby but separate ways need a physical link before they share access.
+/// The pieces of the network `net` (the town's `own` streets, then the regional roads): per street its
+/// root, and the root of the main network (the longest town length). Actual junctions only: a bridge
+/// meets land only at a landing, and nearby but separate ways need a physical link to share access.
+fn network_roots(net: &[Street], own: usize, grid: &StreetGrid) -> (Vec<usize>, Option<usize>) {
     let mut parent: Vec<usize> = (0..net.len()).collect();
     fn find(parent: &mut [usize], mut a: usize) -> usize {
         while parent[a] != a {
@@ -844,12 +842,52 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, r
         }
     }
     let root: Vec<usize> = (0..net.len()).map(|i| find(&mut parent, i)).collect();
-    let length = |s: &Street| s.path.windows(2).map(|w| dist(w[0], w[1])).sum::<f64>();
     let mut total = vec![0.0; net.len()];
-    for i in 0..own {
-        total[root[i]] += length(&net[i]);
+    for i in 0..own.min(net.len()) {
+        total[root[i]] += length(&net[i].path);
     }
-    let Some(main) = (0..net.len()).reduce(|best, r| if total[r] > total[best] { r } else { best }) else { return (vec![], vec![]) };
+    let main = (0..net.len()).reduce(|best, r| if total[r] > total[best] { r } else { best });
+    (root, main)
+}
+
+/// Per street of `streets`: whether it lies on the town's main network (joined to it by actual
+/// junctions, through the regional `roads` too).
+pub(in crate::urban) fn on_main_network(streets: &[Street], roads: &[Street]) -> Vec<bool> {
+    let net: Vec<Street> = streets.iter().chain(roads).cloned().collect();
+    let (root, main) = network_roots(&net, streets.len(), &StreetGrid::new(&net));
+    (0..streets.len()).map(|i| Some(root[i]) == main).collect()
+}
+
+/// A street with an end on (within `LANDING_REACH` m of) a landing of the town's waterfront: the way
+/// to a port feature, joined to the network like a built piece.
+fn reaches_landing(landings: &[(&Shape, Box2)], s: &Street) -> bool {
+    let r = LANDING_REACH;
+    [s.path.first(), s.path.last()].into_iter().flatten().any(|&p| {
+        landings.iter().any(|(q, bx)| {
+            p.x > bx.0 - r && p.x < bx.2 + r && p.y > bx.1 - r && p.y < bx.3 + r
+                && (0..q.outer.len()).any(|k| g::distance(p, q.outer[k], q.outer[(k + 1) % q.outer.len()]).0 < r)
+        })
+    })
+}
+/// A street end this close (m) to a landing reaches it.
+const LANDING_REACH: f64 = 1.5;
+
+fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, retained: Option<Prefix>) -> (Vec<Link>, Vec<usize>) {
+    let own = layout.streets.len();
+    let net: Vec<Street> = layout.streets.iter().chain(roads).cloned().collect();
+    let grid = StreetGrid::new(&net);
+    let (root, main) = network_roots(&net, own, &grid);
+    let total = {
+        let mut total = vec![0.0; net.len()];
+        for i in 0..own {
+            total[root[i]] += length(&net[i].path);
+        }
+        total
+    };
+    let Some(main) = main else { return (vec![], vec![]) };
+    // The landings of the waterfront: a piece that leads to one is joined like a built piece.
+    let landings: Vec<(&Shape, Box2)> =
+        layout.structure.iter().flat_map(|s| &s.quays).filter(|q| q.kind == "landing" && q.shape.outer.len() >= 3).map(|q| (&q.shape, g::bbox(&q.shape))).collect();
     // A piece of `PIECE` m or more, or a built one of any length (an outside quarter is always joined).
     let pieces: Vec<usize> = {
         let blocks: Vec<(&Shape, Box2)> = layout.blocks.iter().map(|b: &Block| &b.shape).filter(|s| s.outer.len() >= 3).map(|s| (s, g::bbox(s))).collect();
@@ -865,7 +903,7 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, r
         let mut built = vec![false; net.len()];
         for i in 0..own {
             if short[root[i]] && !built[root[i]] && !afloat(&net[i]) {
-                built[root[i]] = fronted(&blocks, &net[i]);
+                built[root[i]] = fronted(&blocks, &net[i]) || reaches_landing(&landings, &net[i]);
             }
         }
         pieces.extend((0..net.len()).filter(|&r| built[r]));
@@ -984,7 +1022,7 @@ fn links(layout: &Layout, roads: &[Street], surface: Surface<'_>, gates: bool, r
             }
         }
         let members: Vec<usize> = (0..own).filter(|&i| root[i] == piece).collect();
-        let unlined = members.iter().all(|&i| !afloat(&net[i]) && !fronted(&ground.blocks, &net[i]));
+        let unlined = members.iter().all(|&i| !afloat(&net[i]) && !fronted(&ground.blocks, &net[i]) && !reaches_landing(&landings, &net[i]));
         // A lined piece with nothing within reach, or with blocks in every way (terraces behind a
         // row): the nearest street within `REACH` m across the blocks, or one within `FAR` m by a
         // path or a new gate.

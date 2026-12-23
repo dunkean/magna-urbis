@@ -40,7 +40,7 @@ use std::sync::OnceLock;
 mod canals;
 use canals::{canal_boats, mean};
 mod landings;
-use landings::{TOWN_PORT, family_of, fishing_landings, landing, shore_landing, simple_landing, stream_landing};
+use landings::{TOWN_PORT, family_of, fishing_landings, landing, lead_to_landings, shore_landing, simple_landing, stream_landing};
 pub(in crate::urban) use landings::yard;
 #[cfg(test)]
 use landings::FOOTPATH_GRADE;
@@ -1205,13 +1205,15 @@ pub(super) fn plan(seed: &str, culture: &str, population: u32, wanted: &str, str
 /// `structure.quays` (the basin first, under the platforms). Idempotent.
 /// `port_type` other than `bare` or a type id of `harbours.json` means `auto`.
 /// Town canals (`structure.waterways`, urban/lagoon.rs) then get their boats,
-/// and a town on a perennial river its fishermen's landings (`fishing_landings`).
-pub(super) fn furnish(seed: &str, layout: &mut Layout, population: u32, cfg: &LayoutConfig, surface: Surface<'_>) {
+/// and a town on a perennial river its fishermen's landings (`fishing_landings`). Last, every landing
+/// gets its way from the town's main network (`lead_to_landings`, with the regional `roads`).
+pub(super) fn furnish(seed: &str, layout: &mut Layout, population: u32, cfg: &LayoutConfig, surface: Surface<'_>, roads: &[Street]) {
     furnish_shore(seed, layout, population, cfg, surface);
     if !matches!(cfg.programme.state.as_str(), "abandoned" | "ruined") {
         canal_boats(seed, layout);
         if cfg.port_type != "bare" {
-            fishing_landings(seed, layout, population, surface);
+            fishing_landings(seed, layout, population, surface, roads);
         }
     }
+    lead_to_landings(layout, roads, surface);
 }

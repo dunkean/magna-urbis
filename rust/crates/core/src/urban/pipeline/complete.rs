@@ -32,7 +32,7 @@ pub(super) fn complete(town: &Town<'_>, mut layout: Layout, baseline: Option<Lay
     laps.lap("shanty.extend");
     // Last: boats, jetties, cranes and the other harbour furniture join the finished waterfront
     // (the town's own seed, as for its quarters: the planner drew the same harbour type).
-    harbour_furniture::furnish(&town.key_seed, &mut layout, population, config, town.physical);
+    harbour_furniture::furnish(&town.key_seed, &mut layout, population, config, town.physical, town.roads);
     laps.lap("harbour.furnish");
     // Last: the gates follow the final network once more (the late stages moved streets off the water,
     // laid decks and informal housing): the streets obey the works, a bridge head opens its gate, a gate
@@ -58,7 +58,7 @@ pub(super) fn complete(town: &Town<'_>, mut layout: Layout, baseline: Option<Lay
     if let Some(mut baseline) = baseline {
         network::clear_water(&mut baseline, population, town.physical, reclaimed, config.max_street_grade);
         network::uncross_decks(&mut baseline, town.physical, config);
-        harbour_furniture::furnish(&town.key_seed, &mut baseline, population, config, town.physical);
+        harbour_furniture::furnish(&town.key_seed, &mut baseline, population, config, town.physical, town.roads);
         fortification::derive_wall_works(&mut baseline, town.roads, town.surface, fortification::Stage::Final);
         edits::quarter_baseline::retain(&mut layout, baseline);
     }

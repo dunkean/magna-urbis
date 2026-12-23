@@ -743,7 +743,7 @@ fn a_large_town_on_a_small_lake_gets_a_landing_and_on_the_sea_a_harbour() {
         "key": "big", "culture": "hanseatic", "center": site.center, "quarters": [], "blocks": [], "warnings": [], "structure": {}, "streets": streets
     })).unwrap();
     platforms(&mut layout, surface);
-    super::super::super::harbour_furniture::furnish("big", &mut layout, site.population, &cfg, surface);
+    super::super::super::harbour_furniture::furnish("big", &mut layout, site.population, &cfg, surface, &[]);
     assert!(!layout.streets.iter().any(|s| matches!(s.role.as_str(), "quay" | "mole" | "pier")), "a port district's quay on a small lake");
     let kinds: Vec<&str> = layout.structure.as_ref().unwrap().quays.iter().map(|q| q.kind.as_str()).collect();
     assert!(kinds.contains(&"landing") && !kinds.iter().any(|k| matches!(*k, "quay" | "jetty" | "crane" | "basin" | "breakwater" | "shiphouse")), "{kinds:?}");

@@ -150,7 +150,7 @@ fn a_river_town_without_quay_lands_its_boats_beside_its_bridge() {
         "streets": [{"path": [{"x": 160.0, "y": 128.0}, {"x": 60.0, "y": 128.0}], "widths": [5.0, 5.0], "rank": 2, "role": "bridge"}]
     }))
     .unwrap();
-    furnish("seed", &mut layout, 2500, &LayoutConfig::default(), surface);
+    furnish("seed", &mut layout, 2500, &LayoutConfig::default(), surface, &[]);
     let items = &layout.structure.as_ref().unwrap().quays;
     let of = |kind: &str| items.iter().filter(|q| q.kind == kind).collect::<Vec<_>>();
     assert_eq!(of("landing").len(), 1, "one plain landing strip");
@@ -165,7 +165,7 @@ fn a_river_town_without_quay_lands_its_boats_beside_its_bridge() {
         assert!(y1 < 120.0 || y0 > 136.0, "boat under the bridge");
     }
     // Idempotent.
-    furnish("seed", &mut layout, 2500, &LayoutConfig::default(), surface);
+    furnish("seed", &mut layout, 2500, &LayoutConfig::default(), surface, &[]);
     assert_eq!(layout.structure.as_ref().unwrap().quays.iter().filter(|q| q.kind == "post").count(), 3);
 }
 
@@ -207,7 +207,7 @@ fn an_inland_village_on_a_large_island_trades_on_the_coast_not_its_pond() {
             else { 0 };
     }
     let surface = isle(&height, &water);
-    furnish("island-trade", &mut layout, 300, &LayoutConfig::default(), surface);
+    furnish("island-trade", &mut layout, 300, &LayoutConfig::default(), surface, &[]);
     let pier = of(&layout, "pier");
     assert_eq!(pier.len(), 1);
     assert!(pier[0].shape.outer.iter().all(|&p| surface.classify_water(p) == 1));
@@ -226,7 +226,7 @@ fn an_island_town_above_an_impassable_scarp_keeps_the_berth_without_a_false_trac
         if (x - 256.0).hypot(y - 256.0) < 24.0 { *h = 120.0; }
     }
     let surface = isle(&height, &water);
-    furnish("scarp", &mut layout, 3000, &LayoutConfig::default(), surface);
+    furnish("scarp", &mut layout, 3000, &LayoutConfig::default(), surface, &[]);
     assert_eq!(of(&layout, "landing").len(), 1);
     assert_eq!(of(&layout, "cargo").len(), 1);
     assert!(!layout.streets.iter().any(|s| s.role == "track"));
@@ -243,7 +243,7 @@ fn an_island_village_keeps_its_working_quay() {
         "key": "isle", "culture": "hanseatic", "center": {"x": 180.0, "y": 128.0},
         "quarters": [], "blocks": [], "warnings": [], "structure": {"quays": platforms}, "streets": streets
     })).unwrap();
-    furnish("island-port", &mut layout, 300, &LayoutConfig::default(), ground(&height, &water));
+    furnish("island-port", &mut layout, 300, &LayoutConfig::default(), ground(&height, &water), &[]);
     assert!(layout.streets.iter().any(|s| s.role == "quay"));
     assert!(!of(&layout, "quay").is_empty());
     assert!(of(&layout, "landing").is_empty());
@@ -258,7 +258,7 @@ fn an_island_village_away_from_its_shore_gets_a_detached_landing_in_a_cove() {
         {"path": [{"x": 236.0, "y": 256.0}, {"x": 256.0, "y": 256.0}], "widths": [4.0, 4.0], "rank": 3, "role": "street"}
     ]));
     let surface = isle(&height, &water);
-    furnish("seed", &mut layout, 300, &LayoutConfig::default(), surface);
+    furnish("seed", &mut layout, 300, &LayoutConfig::default(), surface, &[]);
     let kerbs = of(&layout, "landing");
     assert_eq!(kerbs.len(), 1, "one landing");
     assert!(of(&layout, "kerb").is_empty() && of(&layout, "jetty").is_empty() && of(&layout, "shiphouse").is_empty());
@@ -273,7 +273,7 @@ fn an_island_village_away_from_its_shore_gets_a_detached_landing_in_a_cove() {
     assert!(ends.iter().any(|&p| dist(p, Point { x: 256.0, y: 256.0 }) < 1.0), "the track misses the village: {ends:?}");
     assert!(ends.iter().any(|&p| dist(p, c) < 8.0), "the track misses the landing: {ends:?}");
     // Idempotent: a second pass adds nothing.
-    furnish("seed", &mut layout, 300, &LayoutConfig::default(), surface);
+    furnish("seed", &mut layout, 300, &LayoutConfig::default(), surface, &[]);
     assert_eq!(of(&layout, "landing").len(), 1);
     assert_eq!(layout.streets.iter().filter(|s| s.role == "track").count(), 1);
 }
@@ -286,7 +286,7 @@ fn an_island_village_on_its_shore_lands_on_its_own_waterfront() {
         {"path": [{"x": 256.0, "y": 256.0}, {"x": 176.0, "y": 256.0}], "widths": [4.0, 4.0], "rank": 3, "role": "street"}
     ]));
     let surface = isle(&height, &water);
-    furnish("seed", &mut layout, 300, &LayoutConfig::default(), surface);
+    furnish("seed", &mut layout, 300, &LayoutConfig::default(), surface, &[]);
     let kerbs = of(&layout, "landing");
     assert_eq!(kerbs.len(), 1);
     assert!(mean(&kerbs[0].shape.outer).x < 200.0, "the landing left its waterfront");
@@ -301,7 +301,7 @@ fn a_tiny_island_settlement_gets_one_small_landing() {
         {"path": [{"x": 246.0, "y": 256.0}, {"x": 256.0, "y": 256.0}], "widths": [3.0, 3.0], "rank": 4, "role": "lane"}
     ]));
     let surface = isle(&height, &water);
-    furnish("seed", &mut layout, 15, &LayoutConfig::default(), surface);
+    furnish("seed", &mut layout, 15, &LayoutConfig::default(), surface, &[]);
     let structures: usize = ["landing", "kerb", "jetty", "slip", "shiphouse", "quay", "breakwater", "crane"].iter().map(|k| of(&layout, k).len()).sum();
     assert_eq!(structures, 1, "{:?}", layout.structure.as_ref().unwrap().quays.iter().map(|q| &q.kind).collect::<Vec<_>>());
     assert!(of(&layout, "boat").len() + of(&layout, "boat-ashore").len() <= 3);
@@ -323,7 +323,7 @@ fn villages_and_underdark_ports_land_on_one_plain_strip() {
         }))
         .unwrap();
         layout.streets.push(Street { path: vec![Point { x: 132.0, y: 100.0 }, Point { x: 110.0, y: 100.0 }], widths: vec![3.0; 2], rank: 3, role: "landing".into() });
-        furnish("seed", &mut layout, population, &LayoutConfig::default(), surface);
+        furnish("seed", &mut layout, population, &LayoutConfig::default(), surface, &[]);
         layout
     };
     for (culture, population) in [("hanseatic", 600), ("drow-enclave", 10_000)] {
@@ -346,7 +346,7 @@ fn villages_and_underdark_ports_land_on_one_plain_strip() {
         assert!(x0 < 128.0 && x1 > 126.0 && x1 - x0 < 3.0, "{culture}: strip at x {x0}..{x1}");
         // Idempotent.
         let mut again = layout.clone();
-        furnish("seed", &mut again, population, &LayoutConfig::default(), surface);
+        furnish("seed", &mut again, population, &LayoutConfig::default(), surface, &[]);
         assert_eq!(again.structure.as_ref().unwrap().quays.len(), layout.structure.as_ref().unwrap().quays.len());
     }
     // A town: one quay band on the waterline (4.5 m on the bank, 1 m over
@@ -367,7 +367,7 @@ fn villages_and_underdark_ports_land_on_one_plain_strip() {
             "quarters": [], "blocks": [], "warnings": [], "structure": {"quays": platforms}, "streets": streets
         }))
         .unwrap();
-        furnish("seed", &mut port, 10_000, &LayoutConfig { port_type: "merchant-quay".into(), ..LayoutConfig::default() }, surface);
+        furnish("seed", &mut port, 10_000, &LayoutConfig { port_type: "merchant-quay".into(), ..LayoutConfig::default() }, surface, &[]);
         let piers = of(&port, "jetty").into_iter().filter(|q| bbox(&q.shape.outer).0 < 116.0).count();
         assert!(piers >= 2, "{piers} finger piers");
         assert!(of(&port, "boat").len() >= 3);
@@ -396,7 +396,7 @@ fn port_cfg() -> LayoutConfig {
 fn a_plateau_port_lands_at_the_foot_of_its_slope_with_a_climbing_path() {
     let ((height, water), mut layout) = cliff_port(|x| if x < 112.0 { 1.0 } else { 1.0 + (x - 112.0) * 0.557 });
     let surface = ground(&height, &water);
-    furnish("seed", &mut layout, 1200, &port_cfg(), surface);
+    furnish("seed", &mut layout, 1200, &port_cfg(), surface, &[]);
     let items = &layout.structure.as_ref().unwrap().quays;
     let strip = items.iter().find(|q| q.kind == "landing").expect("no landing at the foot");
     assert!(bbox(&strip.shape.outer).0 < 101.0, "the landing is not at the water");
@@ -415,7 +415,7 @@ fn a_plateau_port_lands_at_the_foot_of_its_slope_with_a_climbing_path() {
 fn a_sheer_cliff_lands_nothing() {
     let ((height, water), mut layout) = cliff_port(|x| (x - 100.0) * 3.5);
     let surface = ground(&height, &water);
-    furnish("seed", &mut layout, 1200, &port_cfg(), surface);
+    furnish("seed", &mut layout, 1200, &port_cfg(), surface, &[]);
     assert!(layout.structure.as_ref().unwrap().quays.is_empty());
     assert!(!layout.streets.iter().any(|s| s.role == "track"));
 }
@@ -426,7 +426,7 @@ fn a_sheer_cliff_lands_nothing() {
 fn a_steep_bank_without_shelf_gets_boats_only() {
     let ((height, water), mut layout) = cliff_port(|x| (x - 100.0) * 0.7);
     let surface = ground(&height, &water);
-    furnish("seed", &mut layout, 1200, &port_cfg(), surface);
+    furnish("seed", &mut layout, 1200, &port_cfg(), surface, &[]);
     let items = &layout.structure.as_ref().unwrap().quays;
     assert!(!items.iter().any(|q| q.kind == "landing" || q.kind == "post"), "a landing on a steep bank");
     let boats: Vec<&Quay> = items.iter().filter(|q| q.kind == "boat").collect();
@@ -448,7 +448,7 @@ fn a_mainland_inland_village_gets_no_landing() {
         "streets": [{"path": [{"x": 290.0, "y": 256.0}, {"x": 310.0, "y": 256.0}], "widths": [4.0, 4.0], "rank": 3, "role": "street"}]
     }))
     .unwrap();
-    furnish("seed", &mut layout, 300, &LayoutConfig::default(), surface);
+    furnish("seed", &mut layout, 300, &LayoutConfig::default(), surface, &[]);
     assert!(layout.structure.as_ref().unwrap().quays.is_empty());
     assert!(!layout.streets.iter().any(|s| s.role == "track"));
 }
@@ -544,7 +544,7 @@ fn a_declared_port_on_a_two_metre_dry_stream_gets_a_landing() {
         .unwrap();
         let mut cfg = LayoutConfig::default();
         cfg.programme.navigable_access = declared;
-        furnish("seed", &mut layout, 3000, &cfg, surface);
+        furnish("seed", &mut layout, 3000, &cfg, surface, &[]);
         layout.structure.unwrap().quays
     };
     let items = landed(true);
@@ -577,9 +577,15 @@ fn river_village(x0: f64, zone: &str, population: u32) -> Vec<Quay> {
         ]
     }))
     .unwrap();
-    furnish("seed", &mut layout, population, &LayoutConfig::default(), surface);
+    furnish("seed", &mut layout, population, &LayoutConfig::default(), surface, &[]);
     let items = layout.structure.as_ref().unwrap().quays.clone();
-    furnish("seed", &mut layout, population, &LayoutConfig::default(), surface);
+    // Every landing is on the network: a street ends on it (`lead_to_landings`).
+    for stage in items.iter().filter(|q| q.kind == "landing") {
+        let ring = &stage.shape.outer;
+        let reach = |p: Point| (0..ring.len()).map(|i| shore::segment_distance(p, ring[i], ring[(i + 1) % ring.len()])).fold(f64::INFINITY, f64::min);
+        assert!(layout.streets.iter().any(|s| s.path.iter().any(|&p| reach(p) < 1.5)), "a landing with no street at {:?}", mean(ring));
+    }
+    furnish("seed", &mut layout, population, &LayoutConfig::default(), surface, &[]);
     assert_eq!(layout.structure.as_ref().unwrap().quays.len(), items.len(), "a second pass adds landings");
     items
 }
@@ -626,7 +632,7 @@ fn a_navigable_river_town_keeps_its_quays() {
         "quarters": [], "blocks": [], "warnings": [], "structure": {"quays": platforms}, "streets": streets
     }))
     .unwrap();
-    furnish("seed", &mut layout, 10_000, &LayoutConfig::default(), surface);
+    furnish("seed", &mut layout, 10_000, &LayoutConfig::default(), surface, &[]);
     let bands = of(&layout, "quay");
     assert!(!bands.is_empty(), "the quay band is gone");
     assert!(layout.streets.iter().any(|s| s.role == "quay"));

@@ -281,8 +281,10 @@ struct Berth {
 /// a street comes within `reach` of a shelving bank: a short timber stage with its posts and one or two small craft
 /// of its culture, afloat when the river is wide enough for them, else drawn up on the bank. Never under or beside
 /// a bridge, on a wall circuit (curtain, ditch, works) or near another water work. Furniture only: no port
-/// programme, population or basin. Idempotent.
-pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32, surface: Surface<'_>) {
+/// programme, population or basin. Idempotent. The street is one of the town's main network (with the regional
+/// `roads`) and the walk from it to the stage stays on its side of the walls, dry and off the blocks
+/// (`clear_walk`): `lead_to_landings` then lays that way.
+pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32, surface: Surface<'_>, roads: &[Street]) {
     let rules = &data()["fishingLandings"];
     let Some(structure) = layout.structure.as_ref() else { return };
     // A canal town's boats lie in its canals (`canal_boats`).
@@ -356,13 +358,14 @@ pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32,
             width += 0.5;
         }
         let shelving = foot(surface, bank, n) == Foot::Shelf;
-        let clear = [add(bank, n, -STRIP.0), bank, add(bank, n, (width * 0.5).min(8.0))].into_iter().all(&free);
+        let clear = [add(bank, n, -STRIP.0), bank, add(bank, n, (width * 0.5).min(8.0))].into_iter().all(&free) && clear_walk(layout, surface, p, add(bank, n, -STRIP.0));
         (width >= num(rules, "minWidth", 2.0) && harbour::river_perennial(surface, width) && shelving && clear).then_some(Berth { bank, n, width })
     };
     let centre = layout.center;
     let mut claimed: Vec<Point> = vec![];
     let mut berths: Vec<Berth> = vec![];
-    for s in layout.streets.iter().filter(|s| !OFF_BANK.contains(&s.role.as_str())) {
+    let main = super::super::fortification::on_main_network(&layout.streets, roads);
+    for (_, s) in layout.streets.iter().enumerate().filter(|&(i, s)| main[i] && !OFF_BANK.contains(&s.role.as_str())) {
         for w in s.path.windows(2) {
             let steps = (dist(w[0], w[1]) / 8.0).ceil().max(1.0) as usize;
             for k in 0..=steps {
@@ -399,6 +402,107 @@ pub(super) fn fishing_landings(seed: &str, layout: &mut Layout, population: u32,
         let laid = Stage { afloat: beam <= share * width, material: Some("timber"), ..Stage::new(length, boats) };
         structure.quays.extend(lay_landing(&format!("{seed}\u{1}fishing-{k}"), &culture, surface, bank, n, laid));
     }
+}
+
+/// A main street this close (m) to a landing reaches it.
+const LANDING_REACHED: f64 = 1.5;
+/// Longest way (m) laid from a landing to the main network.
+const LEAD_REACH: f64 = 60.0;
+/// Width (m) of the way to a landing: a path.
+const LEAD_WIDTH: f64 = 2.0;
+
+/// Whether the straight walk from `a` (on a street) to `b` (at a landing) crosses no curtain, keeps off the
+/// blocks and the wall works (reserve, ditch), stays dry but for its last metre and a half (the bank) and no
+/// steeper than `FOOTPATH_GRADE` (a scarp is no way down).
+fn clear_walk(layout: &Layout, surface: Surface<'_>, a: Point, b: Point) -> bool {
+    let d = dist(a, b);
+    let crosses = |c: Point, e: Point| {
+        let side = |o: Point, p: Point, q: Point| (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
+        let (d1, d2, d3, d4) = (side(c, e, a), side(c, e, b), side(a, b, c), side(a, b, e));
+        d1 * d2 < 0.0 && d3 * d4 < 0.0
+    };
+    if layout.enclosures.iter().any(|e| e.path.windows(2).any(|w| crosses(w[0], w[1]))) {
+        return false;
+    }
+    let steps = d.ceil().max(1.0) as usize;
+    let held = |s: &Shape, p: Point| s.outer.len() >= 3 && inside(&s.outer, p);
+    let at = |k: usize| {
+        let f = k as f64 / steps as f64;
+        Point { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }
+    };
+    let leg = d / steps as f64;
+    (0..=steps).all(|k| {
+        let f = k as f64 / steps as f64;
+        let p = at(k);
+        let ashore = d * (1.0 - f) >= LANDING_REACHED;
+        (!ashore || (!surface.wet(p) && !surface.solid(p)))
+            && (!ashore || k < 2 || (surface.height_at(p) - surface.height_at(at(k - 2))).abs() <= FOOTPATH_GRADE * 2.0 * leg)
+            && !layout.blocks.iter().any(|b| held(&b.shape, p))
+            && !layout.enclosures.iter().flat_map(|e| e.reserve.iter().chain(e.ditch.iter().map(|w| &w.shape))).any(|s| held(s, p))
+    })
+}
+
+/// Invariant (every landing is on the network): a landing of the waterfront (a fishing stage, a plain or a
+/// detached landing) that no street of the town's main network (with the regional `roads`) reaches within
+/// `LANDING_REACHED` m gets a path from the nearest main street, `LEAD_REACH` m at most, on its side of the
+/// walls (a landing outside a wall is reached through one of its gates, by the streets outside), dry and off
+/// the blocks (`clear_walk`). The fortification derivation that follows keeps the piece of such a path on the
+/// network like a built piece. A landing no such path reaches is logged. Idempotent.
+pub(super) fn lead_to_landings(layout: &mut Layout, roads: &[Street], surface: Surface<'_>) {
+    let Some(structure) = layout.structure.as_ref() else { return };
+    let rings: Vec<Vec<Point>> = structure.quays.iter().filter(|q| q.kind == "landing" && q.shape.outer.len() >= 3).map(|q| q.shape.outer.clone()).collect();
+    if rings.is_empty() {
+        return;
+    }
+    let main = super::super::fortification::on_main_network(&layout.streets, roads);
+    let mut laid: Vec<Street> = vec![];
+    for ring in &rings {
+        let edges = || (0..ring.len()).map(|k| (ring[k], ring[(k + 1) % ring.len()]));
+        let to_ring = |p: Point| edges().map(|(a, b)| super::shore::segment_distance(p, a, b)).fold(f64::INFINITY, f64::min);
+        let (x0, y0, x1, y1) = bbox(ring);
+        let near = |s: &Street, r: f64| {
+            let (sx0, sy0, sx1, sy1) = bbox(&s.path);
+            sx0 < x1 + r && sx1 > x0 - r && sy0 < y1 + r && sy1 > y0 - r
+        };
+        let mains = || layout.streets.iter().enumerate().filter(|&(i, s)| main[i] && s.path.len() >= 2).map(|(_, s)| s);
+        let reached = mains().chain(laid.iter()).filter(|s| near(s, LANDING_REACHED)).any(|s| {
+            s.path.iter().any(|&p| to_ring(p) < LANDING_REACHED) || s.path.windows(2).any(|w| ring.iter().any(|&p| super::shore::segment_distance(p, w[0], w[1]) < LANDING_REACHED))
+        });
+        if reached {
+            continue;
+        }
+        let c = Point { x: ring.iter().map(|p| p.x).sum::<f64>() / ring.len() as f64, y: ring.iter().map(|p| p.y).sum::<f64>() / ring.len() as f64 };
+        // Per main segment in reach: its point nearest the landing, and the landing's edge nearest that point.
+        let mut ways: Vec<(f64, Point, Point)> = mains()
+            .filter(|s| !OFF_BANK.contains(&s.role.as_str()) && near(s, LEAD_REACH))
+            .flat_map(|s| s.path.windows(2).map(|w| (w[0], w[1])).collect::<Vec<_>>())
+            .filter_map(|(a, b)| {
+                let (dx, dy) = (b.x - a.x, b.y - a.y);
+                let l2 = dx * dx + dy * dy;
+                let t = if l2 > 1e-12 { (((c.x - a.x) * dx + (c.y - a.y) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+                let m = Point { x: a.x + t * dx, y: a.y + t * dy };
+                let start = edges()
+                    .map(|(p, q)| {
+                        let (ex, ey) = (q.x - p.x, q.y - p.y);
+                        let e2 = ex * ex + ey * ey;
+                        let u = if e2 > 1e-12 { (((m.x - p.x) * ex + (m.y - p.y) * ey) / e2).clamp(0.0, 1.0) } else { 0.0 };
+                        Point { x: p.x + u * ex, y: p.y + u * ey }
+                    })
+                    .min_by(|p, q| dist(*p, m).total_cmp(&dist(*q, m)))?;
+                let d = dist(start, m);
+                (d <= LEAD_REACH).then_some((d, m, start))
+            })
+            .collect();
+        ways.sort_by(|a, b| a.0.total_cmp(&b.0));
+        match ways.into_iter().find(|&(_, m, start)| clear_walk(layout, surface, m, start)) {
+            Some((_, m, start)) => laid.push(Street { path: vec![m, start], widths: vec![LEAD_WIDTH; 2], rank: 4, role: "track".into() }),
+            None => super::super::warnings::log_warning_detail(format_args!(
+                "{}: the landing at ({:.0}, {:.0}) has no clear way to the town's streets within {LEAD_REACH:.0} m.",
+                layout.key, c.x, c.y
+            )),
+        }
+    }
+    layout.streets.extend(laid);
 }
 
 /// The land around a point on a coarse grid of the drawn water (cells of

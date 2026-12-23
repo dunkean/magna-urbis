@@ -19,7 +19,7 @@ pub(super) fn trace_key(purpose: &str, path: &[super::Point]) -> String {
 
 mod build;
 mod connect;
-pub(super) use connect::reconnect_growth;
+pub(super) use connect::{on_main_network, reconnect_growth};
 pub(super) mod canal_moat;
 mod cave;
 mod crossings;
