@@ -8,6 +8,19 @@ export const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 // Exact exclusions only; keep this small and explain why each is not presentation text.
 export const runtimeMessageAllowlist = new Map([
+  ['data packs must be installed once, before the first read', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['pack {pack}: not a JSON object', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['pack {pack}: unknown document `{key}`', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['pack {pack}: patch of `{key}` is not an object', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['pack {pack}: {key}{at}: {reason}', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['pack {pack}: {key}{at}: `$from` {pointer:?} points at nothing', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['unknown directive `{k}`', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['`$append` stands alone', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['`$append` takes an array', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['`$append` on a value that is not an array', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['`$from` takes a JSON pointer string', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['Culture pack {}: {e}', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
+  ['--culture-packs requires a file or a folder', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
   ['{}: {e}', 'Path plus external I/O/decoder error; no authored prose.'],
   ['{address} : {e}', 'Bind address plus external socket error; no authored prose.'],
   ['[{code}] {message}', 'Error envelope; translate its message, retaining the machine-readable code.'],

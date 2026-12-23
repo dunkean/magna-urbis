@@ -196,7 +196,8 @@ vec4 mLakePaint(vec2 world, float footprint) {
   float cell = uLakeCoverageRect.z / float(n);
   vec2 p = (world - uLakeCoverageRect.xy) / cell;
   if (any(lessThan(p, vec2(0.0))) || any(greaterThanEqual(p, vec2(float(n))))) return vec4(0.0);
-  float a = clamp((mLakeLand(world) - 0.5) * cell / max(footprint, 1e-3) + 0.5, 0.0, 1.0);
+  // Sharpen the outline up close only: a pixel wider than a cell would find half a lake everywhere.
+  float a = clamp((mLakeLand(world) - 0.5) * max(cell / max(footprint, 1e-3), 1.0) + 0.5, 0.0, 1.0);
   return vec4(0.0, 0.30 * a, 0.36 * a, a);
 }
 

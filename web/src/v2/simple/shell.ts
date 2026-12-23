@@ -4,6 +4,7 @@
  * full interface, or the page operation behind it, so both faces always show the same project. A browser preference
  * keeps the chosen one; phones have their own layout and never use it.
  */
+import { shoreStrokeApplying } from '../page/reshore';
 import './simple.css';
 import type { PageActions, PageState } from '../page/contract';
 import { numberLocale, onLanguageChange } from '../i18n';
@@ -744,6 +745,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     const token = (event as CustomEvent<string>).detail;
     // Tilting keeps the brushes and the town outline; a run, Escape or another tool ends the tool.
     if (token === '3d' || (token === 'paths' && current().dock)) return later();
+    if (token === 'busy' && shoreStrokeApplying()) return later();
     placer.stop();
     if (tool !== 'hand' && ['navigate', 'busy', 'family'].includes(token)) {
       tool = 'hand';

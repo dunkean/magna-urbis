@@ -516,6 +516,8 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   window.addEventListener('v2-edit-mode', event => {
     const token = (event as CustomEvent<string>).detail;
     mounted();
+    // The roads and towns made again after a stroke are part of it: the brush stays in hand.
+    if (token === 'busy' && applying) return;
     // The brush works in the tilted view as in the top one.
     if (token !== 'paths' && !(token === '3d' && mode !== 'inspect') && mode) setMode(undefined);
   });

@@ -11,6 +11,8 @@ vi.mock('../../illustration/web/index.mjs', () => ({
   },
 }));
 vi.mock('../src/v2/i18n', () => ({ registerMessages() {}, setText() {}, translate: (text: string) => text }));
+// What a battlemap knows of its view has its own tests (battlemap.test.ts); this map has no ground.
+vi.mock('../src/v2/battlemap/captureScene', () => ({ captureScene: () => ({}) }));
 import { mountV2Illustration } from '../src/v2/illustration';
 
 describe('V2 illustration capture', () => {

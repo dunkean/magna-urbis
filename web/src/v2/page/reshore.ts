@@ -10,8 +10,20 @@ const LABEL = 'Computing the shores and rivers…';
 const REFUSED = 'The stroke was undone: the roads or towns it touches could not be computed again.';
 registerMessages({ [LABEL]: { en: LABEL, fr: 'Calcul des rives et des rivières…' }, [REFUSED]: { en: REFUSED, fr: 'Trait annulé : les routes ou les villes touchées n’ont pas pu être recalculées.' }, 'Land and water': { en: 'Land and water', fr: 'Terre et eau' } });
 
+let applying = false;
+/** A stroke and the roads and towns made again after it are under way. */
+export const shoreStrokeApplying = (): boolean => applying;
+
 /** False when the stroke changes nothing. */
 export async function paintShoreOnMap(state: PageState, actions: PageActions, kind: ShorePaint, path: readonly Vec2[], radius: number): Promise<boolean> {
+  applying = true;
+  try {
+    return await applyStroke(state, actions, kind, path, radius);
+  } finally {
+    applying = false;
+  }
+}
+async function applyStroke(state: PageState, actions: PageActions, kind: ShorePaint, path: readonly Vec2[], radius: number): Promise<boolean> {
   const before = state.world;
   if (!before || state.busy) return false;
   const modification = paintShore(before, state.settings, path, radius, kind);

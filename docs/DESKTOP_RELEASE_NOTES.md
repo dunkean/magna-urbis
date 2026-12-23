@@ -12,6 +12,7 @@
 - OpenStreetMap import: large monuments are no longer raised as one block. Mapped building parts give their own heights and roofs, and churches without parts are split into nave, transept, choir and towers when their footprint shows it.
 - Satellite: in a tilted view, the shadows cast by the relief follow the height shown on screen.
 - More pueblo houses get a public way up to their terraces.
+- Maps with lakes keep their colours when seen from afar: the whole ground no longer takes a blue-green veil.
 
 ## Alpha 0.3.25
 
