@@ -3,7 +3,8 @@
 #   pwsh -NoProfile -File rust/scripts/cargo-sync.ps1 test -p magna-urbis-core --lib urban::
 # - one machine-wide lock: concurrent callers queue instead of thrashing the CPU / target dir;
 # - always the shared target dir rust/target (any private CARGO_TARGET_DIR is dropped);
-# - pinned to cores 3-23 (affinity 0xFFFFF8, inherited by cargo/rustc/test binaries), 21 jobs;
+# - pinned to every core but the first three (inherited by cargo/rustc/test binaries), one job per core:
+#   cores 3-23 and 21 jobs on a 24-core machine, cores 3-15 and 13 jobs on a 16-thread one;
 # - prints the wait and build wall-clock time.
 $ErrorActionPreference = 'Stop'
 $rust = Split-Path -Parent $PSScriptRoot
@@ -11,8 +12,9 @@ $cargoArgs = $args
 
 Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
 Remove-Item Env:CARGO_BUILD_TARGET_DIR -ErrorAction SilentlyContinue
-$env:CARGO_BUILD_JOBS = '21'
-[System.Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr]0xFFFFF8
+$cores = [Environment]::ProcessorCount
+$env:CARGO_BUILD_JOBS = "$($cores - 3)"
+[System.Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr](([long]1 -shl $cores) - 8)
 
 $mutex = [System.Threading.Mutex]::new($false, 'Global\magna-urbis-cargo')
 $lockInfo = Join-Path $rust 'target\cargo-sync.owner'
