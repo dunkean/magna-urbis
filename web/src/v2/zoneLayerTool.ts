@@ -78,6 +78,7 @@ registerMessages({
   },
   'Water, farms and towns keep their ground. Rivers are not rerouted.': { en: 'Water, farms and towns keep their ground. Rivers are not rerouted.', fr: 'L’eau, les fermes et les villes gardent leur sol. Les rivières ne changent pas de cours.' },
   'The relief of this map cannot be sculpted.': { en: 'The relief of this map cannot be sculpted.', fr: 'Le relief de cette carte ne peut pas être sculpté.' },
+  'The last stroke is still being applied.': { en: 'The last stroke is still being applied.', fr: 'Le trait précédent est encore en cours d’application.' },
   'No dry, free ground under the brush.': { en: 'No dry, free ground under the brush.', fr: 'Aucun sol sec et libre sous le pinceau.' },
 });
 
@@ -423,7 +424,8 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
       if (painting) return clearPreview();
       const world = api.getWorld(),
         at = pointOf(e);
-      if (!world || !at || applying || api.busy()) return;
+      if (world && (applying || api.busy())) return api.toast(translate('The last stroke is still being applied.'));
+      if (!world || !at) return;
       api.canvas.setPointerCapture(e.pointerId);
       status.textContent = '';
       painting = { world, pointer: e.pointerId, path: [at] };

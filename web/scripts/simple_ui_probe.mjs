@@ -14,7 +14,7 @@ try {
   const page = await capturePage(browser);
   page.on('console', m => m.type() === 'error' && console.log('[error]', m.text().slice(0, 300)));
   page.on('pageerror', e => console.log('[pageerror]', e.message.slice(0, 500)));
-  await page.goto(`${process.env.V2_BASE ?? 'http://127.0.0.1:5188'}/v2.html?test=1&ui=simple&lang=${arg('lang', 'fr')}&quality=full&profile=local&localServer=http://127.0.0.1:8791`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${process.env.V2_BASE ?? 'http://127.0.0.1:5188'}/v2.html?test=1&ui=simple&lang=${arg('lang', 'fr')}&quality=full&profile=local&localServer=${process.env.ENGINE ?? 'http://127.0.0.1:8791'}`, { waitUntil: 'domcontentloaded' });
   await requireCaptureGpu(page);
   await page.waitForFunction(() => window.__v2Test?.ready, null, { timeout: 60000 });
   let t = Date.now();
@@ -32,7 +32,10 @@ try {
   const box = await page.locator('#map-canvas').boundingBox();
   const at = (u, v) => [box.x + box.width * u, box.y + box.height * v];
   if (argv.includes('--paint')) {
-    const idle = () => page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') !== 'true', null, { timeout: 60000 });
+    // A stroke may run several stages in a row: idle means idle for four seconds (the map is shown between two stages).
+    const idle = async () => {
+      for (let quiet = 0; quiet < 20; await page.waitForTimeout(200)) quiet = (await page.evaluate(() => document.querySelector('#app').getAttribute('aria-busy') === 'true')) ? 0 : quiet + 1;
+    };
     const facts = () =>
       page.evaluate(() => {
         const w = window.__v2Test.world();
@@ -86,8 +89,6 @@ try {
       await page.screenshot({ path: path.join(out, `p-${tool}-a.png`) });
       await page.mouse.up();
       await page.waitForTimeout(400);
-      await idle();
-      await page.waitForTimeout(300);
       await idle();
       lap(tool);
       await shot(`p-${tool}-b`);
