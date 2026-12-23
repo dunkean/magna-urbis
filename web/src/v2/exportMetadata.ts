@@ -4,7 +4,11 @@ import type { PlacementBatch } from '../../../rust/bridge/urbanArchitecture';
 import type { ExportRect } from '../ui/exportCropGeometry';
 import type { ExportLayers } from '../render/exportLayers';
 import { activityScene, activitySitesOf } from './activitySites';
-import { nativeCityRecords, nativeCitiesOf } from './nativeProducts';
+import { nativeCityRecords, nativeCitiesOf, townReachedPopulation } from './nativeProducts';
+import type { V2Settings } from './contracts';
+import { computedTownActivities, townMetadata } from './townGrowth';
+import { settlementKeyOf } from './mapLabels';
+import { roleLabel } from '../render/cityRoles';
 
 type Shape = { outer: readonly Vec2[]; holes?: readonly (readonly Vec2[])[] };
 interface Feature {
@@ -17,6 +21,19 @@ interface Feature {
   path?: readonly Vec2[];
   footprint?: readonly Shape[];
   sourceId?: string | number;
+  /** What the author typed. */
+  entered?: Facts;
+  /** What the app derived from the map. */
+  computed?: Omit<Facts, 'description'>;
+}
+interface Facts {
+  description?: string;
+  activities?: string[];
+  population?: number;
+}
+export interface MapAuthoring {
+  settings?: V2Settings;
+  mods?: readonly unknown[];
 }
 
 export interface MapMetadata {
@@ -30,7 +47,69 @@ export interface MapMetadata {
 const pointKey = (p: Vec2): string => `${p.x},${p.y}`;
 const namedKey = (kind: string, source: object, path: readonly Vec2[]): string => featureNameKey({ ...source }, kind, path.map(pointKey).join(';'));
 
-export function mapMetadata(world: World, area: ExportRect, layers: Partial<ExportLayers>): MapMetadata {
+/** The description, activities and population of features by id; a town's label speaks for its settlement. */
+function featureFacts(world: World, { settings, mods = [] }: MapAuthoring): (id: string) => Pick<Feature, 'entered' | 'computed'> {
+  const settlements = new Map((world.settlements ?? []).map(place => [`settlement:${place.key}`, place]));
+  const redirect = new Map<string, string>();
+  const descriptions = new Map<string, Set<string>>();
+  const activities = new Map<string, Set<string>>();
+  const roles = new Map<string, Set<string>>();
+  const note = (map: Map<string, Set<string>>, id: string, value: string | undefined): void => {
+    if (!value) return;
+    const target = redirect.get(id) ?? id;
+    const values = map.get(target) ?? new Set<string>();
+    map.set(target, values.add(value));
+  };
+  const entries = world.names?.entries ?? [];
+  for (const entry of entries) {
+    const key = settlementKeyOf(entry);
+    if (key === undefined || !settlements.has(`settlement:${key}`)) continue;
+    redirect.set(entry.id, `settlement:${key}`);
+    if (entry.entityKey) redirect.set(entry.entityKey, `settlement:${key}`);
+  }
+  for (const [key, place] of settlements) note(descriptions, key, townMetadata(mods, place.key)?.description);
+  for (const [key, place] of settlements) for (const activity of townMetadata(mods, place.key)?.activities ?? []) note(activities, key, activity);
+  for (const entry of entries)
+    for (const id of [entry.id, entry.entityKey]) {
+      if (id === undefined) continue;
+      note(descriptions, id, entry.description);
+      note(activities, id, entry.activity);
+      // Water and relief roles say what a feature is, not what happens there.
+      if (entry.parts?.role && !/^(water|terrain)\./.test(entry.parts.role)) note(roles, id, roleLabel(entry.parts.role, 'en'));
+    }
+  // An object without a name has no entry: its description and activity only live in the label edits.
+  for (const [id, edit] of Object.entries(settings?.naming?.labels ?? {})) {
+    note(descriptions, id, edit.description);
+    note(activities, id, edit.activity);
+  }
+
+  const enteredPopulation = (key: string, main: boolean | undefined): number | undefined => {
+    const own = settings?.local[key]?.population ?? [...(settings?.region?.customPlaces ?? []), ...(settings?.region?.placement?.list ?? [])].find(spec => spec.key === key)?.population;
+    return own ?? (main && settings && settings.options.population > 0 ? settings.options.population : undefined);
+  };
+  const sites = activitySitesOf(world);
+  const residents = new Map(sites.map((site, i) => [`activity:${site.id ?? i}`, site.residents]));
+  const block = <T extends Facts>(facts: T): T | undefined => (Object.values(facts).some(value => value !== undefined) ? facts : undefined);
+  const list = (values: Iterable<string>): string[] | undefined => {
+    const out = [...new Set(values)];
+    return out.length ? out : undefined;
+  };
+  return id => {
+    const place = settlements.get(id);
+    const typed = place ? enteredPopulation(place.key, place.main) : undefined;
+    // Before the houses exist, an automatic town only has the size the map gave it.
+    const population = place ? (townReachedPopulation(world, place.key, place.population)?.reached ?? (typed === undefined ? place.population : undefined)) : residents.get(id);
+    const description = list(descriptions.get(id) ?? [])?.join('\n\n');
+    const own = list(activities.get(id) ?? []);
+    const derived = list([...(roles.get(id) ?? []), ...(place ? computedTownActivities(world, place.key, sites) : [])]);
+    const entered = block<Facts>({ ...(description ? { description } : {}), ...(own ? { activities: own } : {}), ...(typed ? { population: typed } : {}) });
+    const computed = block<Facts>({ ...(population ? { population } : {}), ...(derived ? { activities: derived } : {}) });
+    return { ...(entered ? { entered } : {}), ...(computed ? { computed } : {}) };
+  };
+}
+
+export function mapMetadata(world: World, area: ExportRect, layers: Partial<ExportLayers>, authoring: MapAuthoring = {}): MapMetadata {
+  const factsOf = featureFacts(world, authoring);
   const features: Feature[] = [];
   const known = new Set<string>();
   const names = new Map<string, string>();
@@ -45,7 +124,7 @@ export function mapMetadata(world: World, area: ExportRect, layers: Partial<Expo
     const inArea = paths.some(path => path.length > 0 && !path.every(p => p.x < area.x) && !path.every(p => p.y < area.y) && !path.every(p => p.x > area.x + area.width) && !path.every(p => p.y > area.y + area.height));
     if (!inArea || known.has(record.id)) return;
     known.add(record.id);
-    features.push({ ...record, name: names.get(record.id) ?? record.name ?? null });
+    features.push({ ...record, name: names.get(record.id) ?? record.name ?? null, ...factsOf(record.id) });
   };
   const allNative = nativeCityRecords(world) ?? {};
   const displayedNative = new Map(nativeCitiesOf(world).flatMap(city => city.layouts.map(layout => [layout.key, city] as const)));

@@ -233,7 +233,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const png = await state.client.exportMapPng(world, appearance.settings, appearance.resolved, frame, layers);
     const obstacles = $<HTMLInputElement>('#export-vtt-building-walls').checked;
     const output = uvttDocument(world, frame, '', obstacles, layers.city !== false);
-    const metadata = $<HTMLInputElement>('#export-metadata').checked ? mapMetadata(mapPresentation(world, appearance.settings), rect, layers) : undefined;
+    const metadata = $<HTMLInputElement>('#export-metadata').checked ? mapMetadata(mapPresentation(world, appearance.settings), rect, layers, { settings: state.settings, mods: state.mods }) : undefined;
     const archive = await encodeVttMap(format, output, frame, png, areaName(name, rect, crop), metadata);
     return { ...archive, metres: frame.metresPerGrid };
   }
@@ -255,7 +255,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const { mapMesh } = await import('../mapMesh');
     const resolution = Number($<HTMLSelectElement>('#export-mesh-grid').value);
     const trees = $<HTMLInputElement>('#export-mesh-trees').checked ? await (await import('../exportTrees')).exportTreeInputs(world, appearance.settings) : undefined;
-    const metadata = $<HTMLInputElement>('#export-metadata').checked ? mapMetadata(mapPresentation(world, appearance.settings), area, layers) : undefined;
+    const metadata = $<HTMLInputElement>('#export-metadata').checked ? mapMetadata(mapPresentation(world, appearance.settings), area, layers, { settings: state.settings, mods: state.mods }) : undefined;
     const scene = await mapMesh(world, area, resolution, layers, !appearance.resolved.underdark && appearance.resolved.city.groundShaping, appearance.resolved.city.terraces, trees, metadata);
     if (!scene.parts.length) throw new Error(translate('The selected area and layers contain no 3D meshes.'));
     const { bytes, extension, type } = await encodeMapMesh(scene, format, areaName(name, rect, crop), texture);

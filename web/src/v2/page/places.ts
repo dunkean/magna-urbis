@@ -10,11 +10,11 @@ import { activitySitesOf } from '../activitySites';
 import { isolatedPlacesOf } from '../isolatedPlaces';
 import { activityKindLabel, activityResourceLabel, activitySiteLabel, urbanCultureLabel } from '../urbanLabelNames';
 import { DEMOGRAPHIC_CLASSES, demographicClass } from '../../../../rust/bridge/settlementDemography';
-import { nativeCityRecords } from '../nativeProducts';
+import { nativeCityRecords, townReachedPopulation } from '../nativeProducts';
 import { mountTimelineButton } from './townTimeline';
 import { SETTLEMENT_VARIANTS, type SettlementVariant } from '../../../../rust/bridge/urbanConfig';
 import { urbanChoiceNames } from '../urbanControlSchema';
-import { cityReachedPopulation, populationText, populationShortfallText } from '../../render/cityPopulation';
+import { populationText, populationShortfallText } from '../../render/cityPopulation';
 import { emptyTownWarningKeys, isNeighbourWarning, nameNeighbourWarning } from '../townNeighbours';
 import { buildingAt, townUrban } from '../edits';
 import { TownFirstDisplay } from '../townFirstDisplay';
@@ -101,14 +101,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
 
   /** Population reached by a built town (undefined before its houses exist: the target stays displayed). */
   function reachedPopulation(key: string, target: number) {
-    const native = nativeCityRecords(state.world ?? undefined)?.[key];
-    return native?.stage === 'buildings'
-      ? cityReachedPopulation(
-          target,
-          (native.programmePartitions ?? []).map(p => p.programme),
-          native.scene,
-        )
-      : undefined;
+    return townReachedPopulation(state.world ?? undefined, key, target);
   }
 
   /** The engine's warnings about neighbouring towns, with site keys. */

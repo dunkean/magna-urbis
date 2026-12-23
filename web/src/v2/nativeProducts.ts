@@ -6,12 +6,23 @@ import type { RustTownSnapshot } from './rustUrban';
 import type { V2TerrainLayer } from './terrainProjection';
 import { nativeCityStageView } from './cityStageOutput';
 import { productRevision } from '../render/displayProduct';
+import { cityReachedPopulation, type ReachedPopulation } from '../render/cityPopulation';
 
 const NONE: readonly RustTownSnapshot[] = Object.freeze([]);
 const stageViews = new WeakMap<World, { source: Readonly<Record<string, RustTownSnapshot>>; stage: string; selection: string; cities: readonly RustTownSnapshot[] }>();
 /** Every retained snapshot by settlement key, including those without a layout yet. */
 export function nativeCityRecords(world: World | undefined): Readonly<Record<string, RustTownSnapshot>> | undefined {
   return world?.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined;
+}
+/** Population reached by a built town; undefined before its houses exist. */
+export function townReachedPopulation(world: World | undefined, key: string, target: number): ReachedPopulation | undefined {
+  const native = nativeCityRecords(world)?.[key];
+  if (native?.stage !== 'buildings') return undefined;
+  return cityReachedPopulation(
+    target,
+    (native.programmePartitions ?? []).map(p => p.programme),
+    native.scene,
+  );
 }
 /** Snapshots with a plan to draw. */
 export function nativeCitiesOf(world: World | undefined): readonly RustTownSnapshot[] {

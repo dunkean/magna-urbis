@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import type { World } from '../../src/gen/types';
+import type { V2Settings } from '../../src/v2/contracts';
 import type { TreeInputs } from '../../src/render/terrain3dTrees';
 import { exportTreeParts } from '../../src/v2/exportTrees';
 import { mapMetadata } from '../../src/v2/exportMetadata';
@@ -81,6 +82,24 @@ describe('export options', () => {
     expect(json.meshes[0].primitives[0].extras.features).toEqual(features);
     const zip = unzipSync((await encodeMapMesh(scene, 'obj', 'test')).bytes);
     expect(JSON.parse(strFromU8(zip['map-metadata.json'])).objects[0].features).toEqual(features);
+  });
+
+  it('keeps what the author entered apart from what the app computed, and omits empty blocks', () => {
+    const extent = box(10, 10);
+    const world = {
+      settlements: [{ key: 'main', main: true, cls: 'village', name: 'Rive', population: 400, center: { x: 12, y: 12 }, extent, urban: { sites: [{ role: 'market', kind: 'market-square' }], landmarks: [], buildings: [], quarters: [], streets: [] } }],
+      roads: [],
+      terrain: { rivers: [], lakes: [], coastline: [] },
+      names: { entries: [] },
+    } as unknown as World;
+    const town = (authoring?: Parameters<typeof mapMetadata>[3]) => mapMetadata(world, area, {}, authoring).features.find(f => f.id === 'settlement:main')!;
+    const automatic = town();
+    expect(automatic.entered).toBeUndefined();
+    expect(automatic.computed).toEqual({ population: 400, activities: ['market', 'market square'] });
+    const settings = { options: { population: 400 }, local: {} } as unknown as V2Settings;
+    const authored = town({ settings, mods: [{ type: 'town-meta', town: 'main', description: 'A ford town.', activities: ['tanning'] }] });
+    expect(authored.entered).toEqual({ description: 'A ford town.', activities: ['tanning'], population: 400 });
+    expect(authored.computed).toEqual({ activities: ['market', 'market square'] });
   });
 
   it('turns retained forest crowns into finite triangles and omits them over water', () => {
