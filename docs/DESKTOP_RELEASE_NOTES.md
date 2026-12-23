@@ -6,7 +6,7 @@
 - Paint forests, crops and other land uses by dragging instead of confirming each spot.
 - Place a town by clicking: its outline shows its size, and you can drag it before building.
 - Battlemaps: prepare the framed view, add your repainted picture and watch it come alive with moving water, trees, smoke, birds and night lights. Keep a collection per map, join neighbours, and export a still or an 8-second loop.
-- Generative illustration is back as an option in Settings, off by default. No illustration service is contacted while it is off.
+- Generative illustration is back as an option in Settings, off by default. Illustrate paints the framed view with GPT Image and your own OpenAI API key, straight from the app: no local service to install or start. Seen from above and at most 800 m wide, the picture opens as an animated battlemap; tilted or wider, it stays a still picture. Six painting styles, plus your own wishes.
 - Modify relief no longer shifts cliffs and rivers elsewhere on the map as soon as one change is saved.
 - Exported map metadata (VTT and 3D) now includes descriptions, activities and population, with what you typed kept separate from what the app computed.
 - OpenStreetMap import: large monuments are no longer raised as one block. Mapped building parts give their own heights and roofs, and churches without parts are split into nave, transept, choir and towers when their footprint shows it.

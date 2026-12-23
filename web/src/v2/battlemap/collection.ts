@@ -2,10 +2,12 @@
 import './battlemap.css';
 import { chooseAction, confirmAction } from '../actionDialog';
 import { numberLocale, setText, translate } from '../i18n';
-import { captureBattlemap, mapIdentity, type CaptureHost } from './capture';
+import { animatable, captureBattlemap, captureStill, mapIdentity, type CaptureHost } from './capture';
 import { button, fileName, openDialog, saveFile } from './dom';
 import { T } from './messages';
+import { mountPainter } from './painter';
 import { genAiEnabled } from './preference';
+import { styledPrompt } from './prompt';
 import type { BattlemapPicture } from './renderer';
 import { framesOverlap, mergeScenes, type Frame } from './scene';
 import { serviceStore } from './serviceStore';
@@ -15,6 +17,8 @@ import type { BattlemapViewer } from './viewer';
 export interface BattlemapHost extends CaptureHost {
   /** Frames a rectangle of the map, seen straight down, and outlines it for a moment. */
   showFrame(frame: Frame): void;
+  /** The older dialog of the Python service: local models, mosaics. */
+  openLocalService(): void;
 }
 export interface OpenBattlemaps {
   prepare(): Promise<BattlemapItem | undefined>;
@@ -61,7 +65,6 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
   setText(intro, T.intro);
   bar.className = 'battlemap-actions';
   lists.style.display = 'contents';
-  body.append(intro, bar, lists);
   const guarded = async <R>(work: () => Promise<R>): Promise<R | undefined> => {
     try {
       return await work();
@@ -91,6 +94,36 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
   setText(where, homes[0].home === 'service' ? T.onDisk : T.inBrowser);
   bar.append(prepareButton, stitched, where);
 
+  const painter = mountPainter({
+    tell: (message, error) => dialog.open && tell(message, error),
+    open: () => dialog.open,
+    async run(paint, style, wishes) {
+      const alive = animatable(host),
+        store = alive ? homes[0] : homes[homes.length - 1],
+        draft = await (alive ? captureBattlemap(host) : captureStill(host));
+      draft.prompt = styledPrompt(draft.prompt, style, wishes);
+      const item = await store.create(draft);
+      await refresh();
+      await painted(item, store, await paint(draft.source, draft.prompt));
+    },
+  });
+  /** The picture joins its battlemap and opens, animated when the view allows it. */
+  async function painted(item: BattlemapItem, store: BattlemapStore, picture: Blob): Promise<void> {
+    const placed = await placePicture(store, item, picture);
+    if (!dialog.open) return;
+    tell(translate(T.paintDone));
+    await refresh();
+    await open([placed.item.id]);
+  }
+  const service = button(T.localService, () => {
+    dialog.close();
+    host.openLocalService();
+  });
+  service.className = 'quiet small';
+  service.id = 'illustration-service';
+  painter.element.querySelector('form')!.append(service);
+  body.append(painter.element, intro, bar, lists);
+
   const find = (id: string) => {
     const entry = held.find(e => e.item.id === id);
     if (!entry) throw new Error('This battlemap is no longer in the collection.');
@@ -113,6 +146,7 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
   const open = (ids: readonly string[]): Promise<BattlemapViewer | undefined> =>
     guarded(async () => {
       const entries = ids.map(find).filter(e => e.item.pictureHash);
+      if (entries.length === 1 && entries[0].item.still) return void (await openStill(entries[0].item, entries[0].store));
       if (!entries.length || !contiguous(entries.map(e => e.item.frame)) || entries.some(e => !sameMap(e.item.map, entries[0].item.map))) throw new Error(translate(T.apart));
       const { openViewer } = await import('./viewer');
       const parts = await Promise.all(
@@ -129,6 +163,25 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
       );
     });
 
+  async function openStill(item: BattlemapItem, store: BattlemapStore): Promise<void> {
+    const picture = await store.image(item.id, 'picture');
+    if (!picture) throw new Error('This battlemap lost its picture or its scene.');
+    const url = URL.createObjectURL(picture),
+      shown = openDialog('battlemap-still', T.title, () => URL.revokeObjectURL(url)),
+      heading = shown.dialog.querySelector('h2')!,
+      image = document.createElement('img'),
+      hint = document.createElement('p');
+    heading.removeAttribute('data-i18n');
+    heading.textContent = image.alt = item.name;
+    image.src = url;
+    hint.className = 'hint';
+    setText(hint, T.stillHint);
+    shown.body.append(
+      image,
+      hint,
+      button(T.exportPicture, () => saveFile(picture, `${fileName(item.name)}.png`)),
+    );
+  }
   async function rename(item: BattlemapItem, store: BattlemapStore): Promise<void> {
     const field = document.createElement('input');
     field.value = item.name;
@@ -168,7 +221,7 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
     detail.className = 'hint';
     const metres = `${Math.round(item.frame.width)} × ${Math.round(item.frame.height)} m`,
       date = new Date(item.createdAt).toLocaleString(numberLocale(), { dateStyle: 'medium', timeStyle: 'short' });
-    detail.textContent = [item.place, metres, date].filter(Boolean).join(' · ');
+    detail.textContent = [item.place, item.still ? translate(T.stillPicture) : metres, date].filter(Boolean).join(' · ');
     actions.className = 'battlemap-actions';
     facts.append(name, detail);
     if (ready) {
@@ -185,8 +238,8 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
       };
       setText(text, T.select);
       pick.append(box, text);
-      facts.append(pick);
-      act(T.open, () => open([item.id]));
+      if (!item.still) facts.append(pick);
+      act(item.still ? T.openStill : T.open, () => open([item.id]));
       act(T.exportPicture, async () => {
         const picture = await store.image(item.id, 'picture');
         if (picture) saveFile(picture, `${fileName(item.name)}.${picture.type.split('/')[1] || 'png'}`);
@@ -196,6 +249,13 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
       waiting.className = 'hint';
       setText(waiting, T.waiting);
       facts.append(waiting);
+      act(T.paintThis, () =>
+        painter.start(async (paint, style, wishes) => {
+          const source = await store.image(item.id, 'source');
+          if (!source) throw new Error('This battlemap kept no capture to place a picture on.');
+          await painted(item, store, await paint(source, styledPrompt(item.prompt, style, wishes)));
+        }),
+      );
     }
     const file = document.createElement('input');
     file.type = 'file';
@@ -213,12 +273,13 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
       await navigator.clipboard.writeText(item.prompt);
       tell(translate(T.promptCopied));
     });
-    act(T.showOnMap, async () => {
-      const world = host.getWorld();
-      if (!world || !sameMap(mapIdentity(world), item.map)) throw new Error(translate(T.otherMap));
-      dialog.close();
-      host.showFrame(item.frame);
-    });
+    if (!item.still)
+      act(T.showOnMap, async () => {
+        const world = host.getWorld();
+        if (!world || !sameMap(mapIdentity(world), item.map)) throw new Error(translate(T.otherMap));
+        dialog.close();
+        host.showFrame(item.frame);
+      });
     act(T.rename, () => rename(item, store));
     act(T.remove, () => remove(item, store));
     facts.append(actions, file);

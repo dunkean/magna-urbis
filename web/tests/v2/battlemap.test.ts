@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { bakeFields, distanceTo, fieldGrid, sampleField } from '../../src/v2/battlemap/fields';
 import { birds, BIRD, flocks, smokePuffs } from '../../src/v2/battlemap/motion';
 import { pictureChimneys, pictureMasks, type Pixels } from '../../src/v2/battlemap/pictureMasks';
+import { imageSize, paintWithOpenAi } from '../../src/v2/battlemap/openai';
+import { battlemapPrompt, PAINT_STYLES, styledPrompt } from '../../src/v2/battlemap/prompt';
 import { chimneyPoint, clipRing, emptyScene, mergeScenes, ringArea, unionFrame, type BattlemapScene, type Frame } from '../../src/v2/battlemap/scene';
 import { browserStore, collectionOrder, placePicture, type BattlemapDraft, type KeyValue } from '../../src/v2/battlemap/store';
 
@@ -139,5 +141,62 @@ describe('battlemap collection', () => {
   it('lists the battlemaps of the current map first', () => {
     const item = (id: string, seed: string, createdAt: number) => ({ id, name: id, createdAt, frame, map: { seed, size: 6000 }, prompt: '' });
     expect(collectionOrder([item('x', 'b', 9), item('y', 'a', 1), item('z', 'a', 2)], { seed: 'a', size: 6000 }).map(i => i.id)).toEqual(['z', 'y', 'x']);
+  });
+});
+
+describe('painting with GPT Image from the page', () => {
+  it('asks for sizes the API takes, in the proportions of the source', () => {
+    expect(imageSize(1536, 1024, 1536)).toEqual({ width: 1536, height: 1024 });
+    expect(imageSize(1536, 1536, 1536)).toEqual({ width: 1536, height: 1536 });
+    for (const [w, h] of [
+      [1500, 500],
+      [1024, 1536],
+      [1536, 1536],
+      [1901, 877],
+    ])
+      for (const side of [1536, 2304, 3072]) {
+        const { width, height } = imageSize(w, h, side);
+        expect([width % 16, height % 16]).toEqual([0, 0]);
+        expect(Math.max(width, height)).toBeLessThanOrEqual(3840);
+        expect(width * height).toBeGreaterThanOrEqual(655360);
+        expect(width * height).toBeLessThanOrEqual(8294400);
+        expect(Math.abs(width / height / (w / h) - 1)).toBeLessThan(0.04);
+      }
+    expect(() => imageSize(4000, 1000, 1536)).toThrow();
+  });
+  const request = { key: 'sk-test', model: 'gpt-image-2.6-sunburst', quality: 'high', prompt: 'Repaint', source: new Blob(['source']), size: { width: 1536, height: 1024 } };
+  it('sends the source, the prompt and the key to OpenAI only, and gives the picture back', async () => {
+    const calls: [string, RequestInit][] = [];
+    const picture = await paintWithOpenAi(request, (async (url: string, init: RequestInit) => {
+      calls.push([url, init]);
+      return new Response(JSON.stringify({ data: [{ b64_json: btoa('picture') }] }));
+    }) as unknown as typeof fetch);
+    expect(await picture.text()).toBe('picture');
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe('https://api.openai.com/v1/images/edits');
+    expect(calls[0][1].headers).toEqual({ Authorization: 'Bearer sk-test' });
+    const form = calls[0][1].body as FormData;
+    expect(['model', 'prompt', 'quality', 'size', 'n'].map(name => form.get(name))).toEqual(['gpt-image-2.6-sunburst', 'Repaint', 'high', '1536x1024', '1']);
+    expect(form.getAll('image[]')).toHaveLength(1);
+  });
+  it('says why OpenAI refused, without repeating a refused key', async () => {
+    const refuse = (status: number, message: string) => paintWithOpenAi(request, (async () => new Response(JSON.stringify({ error: { message } }), { status })) as unknown as typeof fetch);
+    await expect(refuse(400, 'Invalid size')).rejects.toThrow('Invalid size (HTTP 400)');
+    await expect(refuse(401, 'Incorrect API key provided: sk-t***est')).rejects.toThrow(/^OpenAI refused this key\. \(HTTP 401\)$/);
+  });
+  it('finds the reason of a refusal that the browser hides', async () => {
+    const hidden = (check: () => Promise<Response>) => paintWithOpenAi(request, (async (url: string) => (url.endsWith('/models') ? check() : Promise.reject(new TypeError('Failed to fetch')))) as unknown as typeof fetch);
+    await expect(hidden(async () => new Response('{}', { status: 401 }))).rejects.toThrow('OpenAI refused this key.');
+    await expect(hidden(async () => new Response('{}'))).rejects.toThrow('OpenAI accepts this key');
+    await expect(hidden(() => Promise.reject(new TypeError('Failed to fetch')))).rejects.toThrow('OpenAI cannot be reached');
+  });
+  it('paints every style over the same locked geometry', () => {
+    const prompt = battlemapPrompt(scene, {});
+    for (const { id, words } of PAINT_STYLES) {
+      const styled = styledPrompt(prompt, id, 'autumn');
+      expect(styled).toContain(`as ${words}, seen strictly from above`);
+      expect(styled).toContain('GEOMETRY IS LOCKED');
+      expect(styled).toContain('autumn');
+    }
   });
 });

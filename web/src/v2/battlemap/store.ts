@@ -21,6 +21,8 @@ export interface BattlemapItem {
   /** Name of the nearest settlement at the capture. */
   place?: string;
   prompt: string;
+  /** A picture of a tilted or wide view: it has no scene to animate and is not placed on the map. */
+  still?: boolean;
   /** SHA-256 of the picture's file; absent while the battlemap is only prepared. */
   pictureHash?: string;
 }
@@ -29,6 +31,7 @@ export interface BattlemapDraft {
   frame: Frame;
   map: MapIdentity;
   place?: string;
+  still?: boolean;
   prompt: string;
   source: Blob;
   scene: BattlemapScene;
@@ -144,8 +147,8 @@ export async function placePicture(store: BattlemapStore, item: BattlemapItem, p
   if (item.pictureHash) {
     const [source, scene] = await Promise.all([store.image(item.id, 'source'), store.scene(item.id)]);
     if (!source || !scene) throw new Error('This battlemap kept no capture to place a picture on.');
-    const { name, frame, map, place, prompt } = item;
-    target = await store.create({ name, frame, map, place, prompt, source, scene });
+    const { name, frame, map, place, still, prompt } = item;
+    target = await store.create({ name, frame, map, place, still, prompt, source, scene });
   }
   return { item: await store.setPicture(target.id, picture, hash), added: true };
 }

@@ -16,6 +16,8 @@ export interface V2IllustrationOptions {
   /** The same DOM viewport and camera used by the V2 viewer. */
   getViewport(): { element: HTMLElement; view: View };
   beforeCapture2d?(): void;
+  /** Opens the painting window, which needs no service (battlemap/painter.ts). */
+  paint(): void;
   navigation?: import('../../../illustration/web/index.mjs').IllustrationNavigation;
 }
 
@@ -75,6 +77,9 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
   const header = mounted.dialog.querySelector('header')!,
     close = mounted.dialog.querySelector('[data-illustration-close]')!;
   for (const action of ['[data-generate]', '[data-cancel]']) header.insertBefore(mounted.dialog.querySelector(action)!, close);
+  // The button paints with the user's own key; the dialog of the Python service opens from there.
+  const openService = mounted.button.onclick as () => void;
+  mounted.button.onclick = () => options.paint();
   mounted.button.setAttribute('data-i18n-title', 'Créer une illustration de cette vue');
   mounted.button.title = translate('Créer une illustration de cette vue');
   // Shown while Settings > Generative illustration is on. Nothing contacts a service before the button is used.
@@ -82,5 +87,8 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
     mounted.button.hidden = !on;
     mounted.button.style.display = on ? '' : 'none';
   });
-  return mounted;
+  return { ...mounted, openService };
 }
+
+/** The view on screen as one picture, tilted or not. */
+export { captureViewport };

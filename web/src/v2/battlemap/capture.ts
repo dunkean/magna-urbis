@@ -10,8 +10,8 @@ import { translate } from '../i18n';
 import { orthographicExportFrame } from '../uvtt';
 import type { ExportFrame } from '../../render/live/readback';
 import { T } from './messages';
-import { battlemapPrompt } from './prompt';
-import type { Frame } from './scene';
+import { battlemapPrompt, viewPrompt } from './prompt';
+import { emptyScene, type Frame } from './scene';
 import type { BattlemapDraft, MapIdentity } from './store';
 
 /** Longest side of the source picture (px): what image tools take and give back. */
@@ -25,6 +25,8 @@ export interface CaptureHost {
   getSettings(): V2Settings;
   /** The view and the size of its element in CSS pixels. */
   getViewport(): { view: View; width: number; height: number };
+  /** The view as it stands on screen, tilted or not, without the page's own controls. */
+  captureView(): Promise<Blob>;
   /** The map drawn over a frame, at any resolution, whatever the tilt of the view. */
   exportPng(world: World, settings: V2Settings, resolved: ResolvedAppearance, frame: ExportFrame, layers: Partial<ExportLayers>): Promise<Blob>;
 }
@@ -42,6 +44,33 @@ export function battlemapFrame(view: View, width: number, height: number, mapSiz
   return { x0: inside(view.cx, size.width), y0: inside(view.cy, size.height), ...size };
 }
 
+/** What the prompt says of the place nearest to the middle of a frame. */
+function factsAt(world: World, settings: V2Settings, frame: Frame) {
+  const middle = { x: frame.x0 + frame.width / 2, y: frame.y0 + frame.height / 2 },
+    far = (town: { center: { x: number; y: number } }): number => Math.hypot(town.center.x - middle.x, town.center.y - middle.y),
+    near = [...(world.settlements ?? [])].sort((a, b) => far(a) - far(b))[0],
+    place = near && far(near) < near.radius + frame.width ? near : undefined;
+  return { middle, place, prompt: { culture: place && CULTURES[place.culture ?? settings.options.culture]?.label, climate: settings.terrain?.climate } };
+}
+/** Whether the view can come alive: seen straight down, at most `WIDEST` across. */
+export function animatable(host: CaptureHost): boolean {
+  const world = host.getWorld(),
+    { view, width, height } = host.getViewport();
+  if (!world || view.pitch || view.yaw) return false;
+  const frame = battlemapFrame(view, width, height, world.mapSize);
+  return Math.max(frame.width, frame.height) <= WIDEST;
+}
+/** The view on screen as a picture to be painted, without animation. */
+export async function captureStill(host: CaptureHost): Promise<BattlemapDraft> {
+  const world = host.getWorld();
+  if (!world) throw new Error(translate(T.noMap));
+  const { view, width, height } = host.getViewport(),
+    rect = viewRect(view, width, height),
+    frame = { x0: rect.minX, y0: rect.minY, width: rect.maxX - rect.minX, height: rect.maxY - rect.minY },
+    { place, prompt } = factsAt(world, host.getSettings(), frame);
+  return { name: place?.name ?? translate(T.viewName), frame, map: mapIdentity(world), place: place?.name, still: true, prompt: viewPrompt(prompt), source: await host.captureView(), scene: emptyScene(frame) };
+}
+
 export async function captureBattlemap(host: CaptureHost): Promise<BattlemapDraft> {
   const world = host.getWorld();
   if (!world) throw new Error(translate(T.noMap));
@@ -54,11 +83,8 @@ export async function captureBattlemap(host: CaptureHost): Promise<BattlemapDraf
   const source = await host.exportPng(world, settings, resolved, picture, { labels: false });
   const { captureScene } = await import('./captureScene');
   const scene = await captureScene(world, settings, frame);
-  const middle = { x: frame.x0 + frame.width / 2, y: frame.y0 + frame.height / 2 },
-    near = [...(world.settlements ?? [])].sort((a, b) => Math.hypot(a.center.x - middle.x, a.center.y - middle.y) - Math.hypot(b.center.x - middle.x, b.center.y - middle.y))[0],
-    place = near && Math.hypot(near.center.x - middle.x, near.center.y - middle.y) < near.radius + frame.width ? near : undefined;
-  const label = place && CULTURES[place.culture ?? settings.options.culture]?.label;
-  const prompt = battlemapPrompt(scene, { culture: label, climate: settings.terrain?.climate });
+  const { middle, place, prompt: facts } = factsAt(world, settings, frame);
+  const prompt = battlemapPrompt(scene, facts);
   const name = `${place?.name ?? 'Battlemap'} · ${Math.round(middle.x)}, ${Math.round(middle.y)}`;
   return { name, frame, map: mapIdentity(world), place: place?.name, prompt, source, scene };
 }

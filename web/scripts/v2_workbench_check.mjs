@@ -134,7 +134,7 @@ try {
   assert(actual && !/enregistr|recorded|—/i.test(actual), relief);
   await editScreenshot(page, fileURLToPath(new URL('03-engines.png', out)));
   await page.locator('#hardware-dialog [data-close]').first().click();
-  // The top-bar Illustrate button was withdrawn from the V2 on 2026-11-17 (illustration.ts): nothing to open here.
+  // The top-bar Illustrate button shows once Settings > Generative illustration is on (illustration.ts).
   assert.equal(await page.locator('.illustration-trigger').isVisible(), false);
   for (const width of [1024, 768, 390]) {
     await page.setViewportSize({ width, height: 844 });

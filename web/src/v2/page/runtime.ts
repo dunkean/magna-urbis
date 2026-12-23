@@ -13,7 +13,7 @@ import { mountDesktopNeural } from '../desktopNeural';
 import { mountDesktopModules } from '../desktopModules';
 import { mountDesktopReleaseLink, mountDesktopUpdates } from '../desktopUpdates';
 import { mountChangelog } from '../changelog';
-import { mountV2Illustration } from '../illustration';
+import { captureViewport, mountV2Illustration } from '../illustration';
 import { frameOnMap, genAiSetting, mountBattlemaps, openBattlemaps } from '../battlemap';
 import { $, esc } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
@@ -123,7 +123,9 @@ export function mountRuntimeSettings(state: PageState, actions: PageActions): vo
 
   mountDesktopReleaseLink($<HTMLAnchorElement>('#desktop-download'));
 
-  mountV2Illustration({
+  const collection = () => void openBattlemaps().catch(error => actions.toast(error instanceof Error ? error.message : String(error), true));
+  const illustration = mountV2Illustration({
+    paint: collection,
     host: $('.header-tools'),
     getWorld: () => state.world,
     getSettings: () => state.settings,
@@ -137,9 +139,15 @@ export function mountRuntimeSettings(state: PageState, actions: PageActions): vo
     getSettings: () => state.settings,
     getViewport: () => ({ view: state.client.viewer.getView(), width: $('#map').clientWidth, height: $('#map').clientHeight }),
     exportPng: (world, settings, resolved, frame, layers) => state.client.exportMapPng(world, settings, resolved, frame, layers),
+    captureView: () => {
+      // Freezes the GPU ground before the visible layers are put together.
+      state.client.prepareViewportCapture();
+      return captureViewport($('#map'));
+    },
+    openLocalService: () => illustration.openService(),
     showFrame: frame => frameOnMap(frame, $('#map'), state.client.viewer),
   });
-  $('#battlemaps-open').onclick = () => void openBattlemaps().catch(error => actions.toast(error instanceof Error ? error.message : String(error), true));
+  $('#battlemaps-open').onclick = collection;
   desktopModulesHost.before(genAiSetting());
 
   // Inserted after the desktop modules host, so it sits between the engines panel and the desktop modules.
