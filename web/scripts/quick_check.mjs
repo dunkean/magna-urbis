@@ -1,4 +1,4 @@
-// One production coverage pass and one fresh-profile cold generation on the RTX 4090.
+// One production coverage pass and one fresh-profile cold generation on the capture card (capture_gpu.mjs).
 import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';

@@ -1,7 +1,7 @@
 /** Run against a running V2 preview with MAGNA_V2_URL or the driver's default URL. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { capturePage, launchV2Chrome, openV2, require4090, settleV2 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, settleV2 } from './v2_browser_driver.mjs';
 
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174';
 const extent = 4000,
@@ -18,7 +18,7 @@ const recipe = {
 const browser = await launchV2Chrome({ viewport: { width: 1500, height: 1000 } });
 try {
   const page = await capturePage(browser);
-  const renderer = await require4090(page);
+  const renderer = await requireCaptureGpu(page);
   page.setDefaultTimeout(30_000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

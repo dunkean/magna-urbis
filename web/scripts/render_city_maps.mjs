@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { capturePage, launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, setV2Style, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, prepareV2City, requireCaptureGpu, runV2Stage, setV2Style, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
@@ -20,7 +20,7 @@ try {
     const path = join(decors, `${id}${style === 'atlas' ? '' : '-' + style}.png`);
     if (!args.includes('--force') && existsSync(path)) continue;
     await openV2(page, option('url', V2_BASE), { quality: 'full', profile: 'web' });
-    await require4090(page);
+    await requireCaptureGpu(page);
     const { mapSize } = await prepareV2City(page, id);
     await page.addStyleTag({ content: '.map-area{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important;z-index:2147483647}.map-area > :not(#map){visibility:hidden!important}' });
     await runV2Stage(page, 'region');

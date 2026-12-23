@@ -7,7 +7,7 @@
 // region as v2_culture_scope_check.mjs (MAGNA_ROUNDTRIP_EXTENT and MAGNA_ROUNDTRIP_SEED override it).
 import assert from 'node:assert/strict';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
-import { capturePage, captureProfile, launchV2Chrome, openV2, require4090, settleV2 } from './v2_browser_driver.mjs';
+import { capturePage, captureProfile, launchV2Chrome, openV2, requireCaptureGpu, settleV2 } from './v2_browser_driver.mjs';
 import { editFailure, openEditingCategory } from './v2_editing_qa_helpers.mjs';
 
 const out = 'out/v2-network-roundtrip';
@@ -230,7 +230,7 @@ async function applyRoadEdits() {
 
 try {
   // GPU gate first, before any generation or drawing.
-  log('renderer', await require4090(page));
+  log('renderer', await requireCaptureGpu(page));
   await openV2(page, process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174', { profile: 'web' });
   await page.evaluate(() => window.__v2Test.editTrace.enable());
 

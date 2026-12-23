@@ -1,7 +1,7 @@
 // CPU profiles, worker replies and navigation latency of a native V2 city.
 // From web/: node scripts/city_perf_browser.mjs [--map <decor id>] [--server <engine URL>] [--gpu] [--architecture compact] [--no-buildings]
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { capturePage, launchV2Chrome, openV2, prepareV2City, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, prepareV2City, requireCaptureGpu, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => (args.includes(`--${name}`) ? args[args.indexOf(`--${name}`) + 1] : fallback);
@@ -41,7 +41,7 @@ try {
   await cdp.send('Profiler.enable');
   await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
   await openV2(page, option('url', V2_BASE), { profile: 'local', localServer: server, quality: 'full' });
-  if (gpu) report.renderer = await require4090(page);
+  if (gpu) report.renderer = await requireCaptureGpu(page);
   await prepareV2City(page, map, { architecture });
   await runV2Stage(page, 'region');
   await runV2Stage(page, 'settlements');

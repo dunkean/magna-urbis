@@ -2,7 +2,7 @@
  * Uses the running V2 preview (MAGNA_V2_URL, default :5174) with the Rust WASM procedural recipe.
  * Use --software to run without the hardware renderer. */
 import assert from 'node:assert/strict';
-import { capturePage, launchV2Chrome, openV2, require4090, settleV2 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, settleV2 } from './v2_browser_driver.mjs';
 
 const base = process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174';
 const gpu = !process.argv.includes('--software');
@@ -220,7 +220,7 @@ let browser;
 try {
   browser = await launchV2Chrome({ gpu, viewport: { width: 1500, height: 1000 } });
   const page = await capturePage(browser);
-  if (gpu) await require4090(page);
+  if (gpu) await requireCaptureGpu(page);
   page.setDefaultTimeout(30_000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

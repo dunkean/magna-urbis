@@ -4,17 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { web } from './inputs.mjs';
+import { captureGpu } from '../capture_gpu.mjs';
 
 const lock = join(tmpdir(), 'magna-glsl-check.lock');
 const powerShell = ['-NoProfile', '-File', fileURLToPath(new URL('./guard.ps1', import.meta.url))];
 const ps = args => execFileSync('powershell.exe', [...powerShell, ...args], { encoding: 'utf8', windowsHide: true }).trim();
 
+/** Pins this process, and the Chrome it will launch, to the capture cores. Returns the capture card and that affinity mask. */
 export function pinChromeHost() {
-  ps(['-NodePid', String(process.pid)]);
-  const luid = execFileSync('powershell.exe', ['-NoProfile', '-File', join(web, 'scripts', 'find-4090.ps1')], { encoding: 'utf8', windowsHide: true }).trim();
-  if (!/^-?\d+,\d+$/.test(luid)) throw Error('No RTX 4090 LUID');
-  return luid;
+  const affinity = ps(['-NodePid', String(process.pid)]);
+  return { gpu: captureGpu(), affinity };
 }
 
 export const chromePids = profile => ps(['-Profile', profile]).split(',').map(Number);
@@ -24,7 +23,7 @@ function stamp() {
   return new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace('T', ' ');
 }
 export function gpuWindow({ register, port, purpose, interrupted, checkInterrupted, onLeaseLost, headed = false }) {
-  const logWindow = (state, run, note) => appendFile(register, `${stamp()} — ${state} GPU ${purpose} ${run}${port ? `, :${port}` : ''}, RTX 4090 0x2684, cores 9–23, ${note}.\r\n`);
+  const logWindow = (state, run, note) => appendFile(register, `${stamp()} — ${state} GPU ${purpose} ${run}${port ? `, :${port}` : ''}, ${captureGpu().name} 0x${captureGpu().device}, capture cores, ${note}.\r\n`);
 
   async function acquireGpu() {
     let nextPeerCheck = 0;
@@ -117,10 +116,10 @@ export function gpuWindow({ register, port, purpose, interrupted, checkInterrupt
         for (let i = builds.length - 1; i >= 0; i--) {
           if (description.toLowerCase().startsWith(builds[i].key)) builds.splice(i, 1);
         }
-        if (/^(?:RTX 4090|GPU|machine) free\b|\bno process left\b/i.test(description)) gpu.clear();
+        if (/^(?:RTX [34]090|GPU|machine) free\b|\bno process left\b/i.test(description)) gpu.clear();
         else gpu.delete(gpuKey);
       } else {
-        if (age < 3 * 3600000 && /GPU|RTX 4090|WebView2|Chrome/i.test(description)) gpu.set(gpuKey, line);
+        if (age < 3 * 3600000 && /GPU|RTX [34]090|WebView2|Chrome/i.test(description)) gpu.set(gpuKey, line);
         if (age < 2 * 3600000 && !/\b(?:no cargo|aucun cargo)\b/i.test(description) && /(?:cargo-sync|supervisor WASM|build.{0,30}WASM|WASM.{0,30}build|compilation.{0,30}WASM)/i.test(description)) {
           const key = description
             .split(/[(,:]|\b(?:wasm|cargo-sync|one cargo|cargo|compilation|build)\b/i)[0]

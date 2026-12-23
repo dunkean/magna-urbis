@@ -32,9 +32,9 @@ Register the capture window in the shared `D:/workspace/self/magna-urbis/BUILD_C
 | --- | --- | --- |
 | V2 dev server (serves `/decors/` and the neural models at `/neural/`) | `http://127.0.0.1:5174` | `--v2 <url>` or `V2_BASE` |
 | Native engine (`magna-urbis-local`) | `http://127.0.0.1:8798` | `--engine <url>` or `MAGNA_ENGINE` |
-| Neural relief | `neural-wasm`: WebGPU in the export browser, pinned to the RTX 4090 | `--neural-source neural-wasm\|neural\|neural-python` or `MAGNA_NEURAL_SOURCE`, with `--neural <url>` or `MAGNA_NEURAL` for a service |
+| Neural relief | `neural-wasm`: WebGPU in the export browser, pinned to the capture card | `--neural-source neural-wasm\|neural\|neural-python` or `MAGNA_NEURAL_SOURCE`, with `--neural <url>` or `MAGNA_NEURAL` for a service |
 
-The default needs no Python or native neural service: the decor exporter runs the NF4 neural models of `rust/pkg/neural-web` in its own Chrome page on the RTX 4090. A service source must run on the RTX 4090 (PCI `01:00.0`, `CUDA_VISIBLE_DEVICES=0` for Python) on a free port such as 8795; the RTX 5090 stays reserved.
+The default needs no Python or native neural service: the decor exporter runs the NF4 neural models of `rust/pkg/neural-web` in its own Chrome page on the capture card: the RTX 4090 or the RTX 3090, whichever the machine has (`web/scripts/capture_gpu.mjs`; `MAGNA_CAPTURE_GPU=4090` or `3090` forces one). A service source must run on that same card (`CUDA_VISIBLE_DEVICES` for Python) on a free port such as 8795; an RTX 5090 is never used.
 
 Serve V2 from the main checkout's `web/` with the existing WASM packages, and start the engine from the supervisor's release build.
 
@@ -43,15 +43,15 @@ npx vite --config vite.v2.config.ts --host 127.0.0.1 --port 5174 --strictPort
 ..\rust\target\release\magna-urbis-local.exe --port 8798
 ```
 
-Run the driver from the repository root. The full grid uses four lanes.
+Run the driver from the repository root. The full grid uses four lanes on the 24-core RTX 4090 machine; use one lane where the card also drives the display.
 
 ```powershell
 node web/scripts/sheets/regen.mjs --capture --gen <tag> --slots 4 --profile-worker grid
 ```
 
-The driver waits for Cargo, exports a decor with a context-specific terrain seed, then captures through the V2 test hook once each frame settles. It uses cores 9–23 and the RTX 4090 (ANGLE device `0x2684`). On Windows it defaults to D3D11. Use `--angle=vulkan` to choose Vulkan and `--fresh-profile` for a cold profile.
+The driver waits for Cargo, exports a decor with a context-specific terrain seed, then captures through the V2 test hook once each frame settles. It uses the cores from 9 up and the capture card. On Windows it defaults to D3D11. Use `--angle=vulkan` to choose Vulkan and `--fresh-profile` for a cold profile.
 
-`--slots N` (1 by default, at most 6) runs N lanes. Each lane takes the next pending context of the plan and owns one Chrome with its own profile (`--profile-worker grid` gives `grid-0` to `grid-<N-1>`; a single lane uses the name as given) and one working page at a time. A lane's Chrome exports the decor and captures the views in the same browser, so the WebGPU adapter request for the RTX 4090 (about 60 s) is paid once per browser rather than once per export. The browser restarts after a failed context and after every 10 contexts to bound memory. V2 storage is cleared before each export and capture. Use another `--profile-worker` when a different capture uses the same Chrome profiles.
+`--slots N` (1 by default, at most 6) runs N lanes. Each lane takes the next pending context of the plan and owns one Chrome with its own profile (`--profile-worker grid` gives `grid-0` to `grid-<N-1>`; a single lane uses the name as given) and one working page at a time. A lane's Chrome exports the decor and captures the views in the same browser, so the WebGPU adapter request (about 60 s on the RTX 4090 machine) is paid once per browser rather than once per export. The browser restarts after a failed context and after every 10 contexts to bound memory. V2 storage is cleared before each export and capture. Use another `--profile-worker` when a different capture uses the same Chrome profiles.
 
 Use `--rows european-organic--village,european-organic--inland,european-organic--coast` for a subset. Run the same command again to resume, or pass `--redo` to reshoot selected contexts. A different `--gen <tag>` generates fresh decors and puts the new PNGs in their own directory. The default generation tag is `01`. Completion and camera reports live in `state/` beside the plan. Stop services by PID and mark the window released in the shared register.
 

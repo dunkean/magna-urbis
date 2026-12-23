@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { benchVerdict, summarise } from './ground-compare/bench-results.mjs';
 import { groundFixture, selectFixtureStyle } from './ground-compare/fixtures.mjs';
+import { captureGpuEnvironment } from './capture_gpu.mjs';
 import { chromePids, gpuWindow, pinChromeHost } from './ground-compare/gpu-window.mjs';
 import { inputHash, LOADED_GENERATION_MS, qualificationRenderer, registerPath, selectedBackends, web } from './ground-compare/inputs.mjs';
 import { comparePlanes, encodePng, planeManifest, planeName, printComparison, styleDirectory } from './ground-compare/planes.mjs';
@@ -74,11 +75,11 @@ const describeError = error => String(error.message ?? error);
 const url = new URL(`http://127.0.0.1:${port}/v2.html`);
 url.search = new URLSearchParams({ test: '1', empty: '1', lang: 'en', quality: 'full', source: 'procedural', renderer: 'webgl' });
 
-async function runBackend(chromium, luid, backend, record) {
+async function runBackend(chromium, gpu, backend, record) {
   const dir = join(out, backend);
   const profile = await mkdtemp(join(tmpdir(), 'ground-bench-'));
-  const env = { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684', MAGNA_GPU_DEVICE_ID: '0x2684' };
-  const args = [`--use-angle=${backend}`, '--enable-gpu', '--ignore-gpu-blocklist', `--use-adapter-luid=${luid}`, '--disable-gpu-shader-disk-cache', '--disable-background-networking'];
+  const env = captureGpuEnvironment(gpu);
+  const args = [`--use-angle=${backend}`, '--enable-gpu', '--ignore-gpu-blocklist', `--use-adapter-luid=${gpu.luid}`, '--disable-gpu-shader-disk-cache', '--disable-background-networking'];
   try {
     activeContext = await chromium.launchPersistentContext(profile, { headless: true, channel: 'chrome', env, args, viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1, handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false });
     checkInterrupted();
@@ -170,7 +171,7 @@ async function runBackend(chromium, luid, backend, record) {
 let server;
 try {
   const register = await registerPath(values.register);
-  const luid = pinChromeHost();
+  const { gpu } = pinChromeHost();
   const withWindow = gpuWindow({ register, port, purpose: 'ground bench', interrupted: () => interrupted, checkInterrupted, onLeaseLost: () => activeContext?.close() });
   const { createServer } = await import('vite');
   const { chromium } = await import('playwright');
@@ -183,7 +184,7 @@ try {
     const planes = join(out, backend, 'planes');
     await mkdir(planes, { recursive: true });
     try {
-      await withWindow(`${backend} ${styles.join('+')}`, () => runBackend(chromium, luid, backend, record));
+      await withWindow(`${backend} ${styles.join('+')}`, () => runBackend(chromium, gpu, backend, record));
     } catch (error) {
       record.status = 'failed';
       record.error = describeError(error);

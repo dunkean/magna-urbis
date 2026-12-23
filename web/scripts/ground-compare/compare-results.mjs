@@ -16,6 +16,7 @@ export function compareVerdict({ backend, styles, runs, trial, steps }, records)
     else if (slots.has(key)) errors.push(`duplicate run ${key}`);
     else slots.set(key, record);
   }
+  if (new Set(records.map(record => record.renderer).filter(Boolean)).size > 1) errors.push('runs come from different graphics cards');
   const display = new Set();
   for (const key of expected) {
     const record = slots.get(key);

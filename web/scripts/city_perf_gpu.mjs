@@ -9,8 +9,8 @@
 // cadence over 16 pans (16.7 ms floor), JS per frame, forced completion (readPixels /
 // getImageData), and for WebGL 10 redraws per vsync (bounds the GPU cost per frame).
 // "webgl+overlay" = GPU plan + drawCity restricted to labels/glyphs on a 2D canvas.
-// --gpu measures the RTX 4090; the default uses SwiftShader.
-import { capturePage, launchV2Chrome, require4090, V2_BASE } from './v2_browser_driver.mjs';
+// --gpu measures the capture card (capture_gpu.mjs); the default uses SwiftShader.
+import { capturePage, launchV2Chrome, requireCaptureGpu, V2_BASE } from './v2_browser_driver.mjs';
 import { execSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -81,7 +81,7 @@ async function launch(useGpu) {
     );
     await page.route(`${V2_BASE}/__perf/data.json`, r => r.fulfill({ contentType: 'application/json', body }));
     await page.goto(`${V2_BASE}/__perf/gpu.html`);
-    const renderer = useGpu ? await require4090(page) : 'SwiftShader';
+    const renderer = useGpu ? await requireCaptureGpu(page) : 'SwiftShader';
     return { browser, page, renderer };
   } catch (error) {
     await browser.close();

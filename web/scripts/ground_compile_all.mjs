@@ -1,4 +1,4 @@
-// Check the bake passes and exact live shader pairs on the RTX 4090.
+// Check the bake passes and exact live shader pairs on the capture card (capture_gpu.mjs).
 import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';

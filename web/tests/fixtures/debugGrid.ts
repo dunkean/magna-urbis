@@ -55,7 +55,7 @@ vi.mock('../../scripts/v2_browser_driver.mjs', () => ({
   launchV2Chrome: stubs.launch,
   capturePage: async (context: { page: unknown }) => context.page,
   openV2: async () => {},
-  require4090: async () => 'RTX 4090',
+  requireCaptureGpu: async () => 'RTX 4090',
   settleV2: async () => ({ compositor: { active: true } }),
   assertV2GroundVariant: async () => {},
 }));

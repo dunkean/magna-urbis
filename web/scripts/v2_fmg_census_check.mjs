@@ -1,6 +1,6 @@
 // Run against the built V2 preview with V2_BASE set.
 import assert from 'node:assert/strict';
-import { capturePage, launchV2Chrome, openV2, require4090, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 function census(later, world = 123) {
   const points = [
@@ -46,7 +46,7 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await openV2(page, V2_BASE, { profile: 'web', lang: 'en' });
-  console.log(await require4090(page));
+  console.log(await requireCaptureGpu(page));
   const select = async buffer => {
     await page.locator('#fmg-map-file').setInputFiles({ name: 'census.map', mimeType: 'application/octet-stream', buffer });
     await page.locator('#fmg-map-selection').waitFor({ state: 'visible' });

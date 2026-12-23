@@ -1,6 +1,6 @@
 // Run against the built V2 preview with V2_BASE set.
 import assert from 'node:assert/strict';
-import { capturePage, launchV2Chrome, openV2, require4090, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const browser = await launchV2Chrome({ gpu: true, backend: 'd3d11', freshProfile: true, viewport: { width: 1600, height: 1000 } });
 try {
@@ -8,7 +8,7 @@ try {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await openV2(page, V2_BASE, { profile: 'web', lang: 'en' });
-  console.log(await require4090(page));
+  console.log(await requireCaptureGpu(page));
   await page.addInitScript(() => {
     if (!location.pathname.endsWith('/v2.html')) return;
     const url = new URL(location.href);
@@ -19,7 +19,7 @@ try {
   await page.goto(V2_BASE + '/embed.html?lang=en&seed=12340007&name=Brackenford&cultureBase=English&coast=0&river=0&populationFrom=200&populationTarget=6000&population=1500', { waitUntil: 'domcontentloaded' });
   await page.waitForURL(/v2\.html/);
   await page.waitForFunction(() => window.__v2Test?.ready, undefined, { timeout: 100000 });
-  console.log(await require4090(page));
+  console.log(await requireCaptureGpu(page));
   await page.waitForFunction(() => window.__v2Test.world()?.urban && document.querySelector('#app')?.getAttribute('aria-busy') === 'false', undefined, { timeout: 180000 });
   await settleV2(page);
   const record = () =>

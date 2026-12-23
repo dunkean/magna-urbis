@@ -1,6 +1,6 @@
 /** Run against a V2 preview (MAGNA_V2_URL, default :5174) with the Rust WASM city-volume renderer. */
 import assert from 'node:assert/strict';
-import { capturePage, launchV2Chrome, openV2, require4090, settleV2 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, settleV2 } from './v2_browser_driver.mjs';
 import { editFailure, openEditingCategory } from './v2_editing_qa_helpers.mjs';
 
 const extent = 4000;
@@ -164,7 +164,7 @@ page.setDefaultTimeout(15_000);
 let target;
 let entry;
 try {
-  if (gpu) await require4090(page);
+  if (gpu) await requireCaptureGpu(page);
   await openV2(page, process.env.MAGNA_V2_URL, { profile: 'web' });
   const report = await page.evaluate(async recipe => {
     const api = window.__v2Test;

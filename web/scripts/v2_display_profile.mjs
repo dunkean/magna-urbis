@@ -1,6 +1,6 @@
-import { capturePage, launchV2Chrome, require4090 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, requireCaptureGpu } from './v2_browser_driver.mjs';
 // V2 display profile: time from a build click to the town on screen and to the complete map, main-thread long tasks,
-// pan/zoom frame times and memory, then 2D shots per style. One headless Chrome page (RTX 4090, ANGLE Vulkan), closed in finally.
+// pan/zoom frame times and memory, then 2D shots per style. One headless Chrome page (capture card, ANGLE Vulkan), closed in finally.
 //   node scripts/v2_display_profile.mjs --decor city-temperate-river-s --pop 2000 --profile web|local [--throttle 4]
 //        [--port 5196] [--out out/display-perf/<case>] [--label before] [--styles parchment,satellite] [--edits 2]
 // Phases: "build" = the whole chain from an empty map; "edit" = a town composition reroll rebuilt alone (the previous map stays).
@@ -45,7 +45,7 @@ try {
     if (m.type() === 'error') errors.push(`console: ${m.text().slice(0, 300)}`);
   });
   await page.goto(`http://127.0.0.1:${port}/v2.html?test=1&lang=en&${query}`, { waitUntil: 'domcontentloaded', timeout: 180000 });
-  await require4090(page);
+  await requireCaptureGpu(page);
   await page.waitForFunction(() => window.__v2Test?.ready, undefined, { timeout: 180000 });
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') !== 'true', undefined, { timeout: 180000 });
   await page.evaluate(() => {

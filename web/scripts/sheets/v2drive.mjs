@@ -7,7 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { exportGridDecor } from '../export_decors.mjs';
-import { assertV2GroundVariant, capturePage, launchV2Chrome, openV2, require4090, settleV2 } from '../v2_browser_driver.mjs';
+import { assertV2GroundVariant, capturePage, launchV2Chrome, openV2, requireCaptureGpu, settleV2 } from '../v2_browser_driver.mjs';
 import { frameTown, hideOverlays } from './shot-frame.mjs';
 
 const WEB = fileURLToPath(new URL('../..', import.meta.url));
@@ -112,7 +112,7 @@ async function captureViews(browser, row, views, out, decor, result, signal) {
 
 async function captureOnPage(page, row, views, out, decor, result, signal) {
   await openV2(page, SERVICES.v2, { quality: QUALITY, source: 'procedural', profile: 'local', localServer: SERVICES.engine });
-  result.renderer = await require4090(page);
+  result.renderer = await requireCaptureGpu(page);
   const detail = await page.evaluate(mode => window.__v2Test.buildingDetail(mode), DETAIL);
   if (detail.quality !== QUALITY || detail.effective !== DETAIL) throw new Error(`Expected ${QUALITY} quality and ${DETAIL} building detail, got ${detail.quality}/${detail.effective}`);
   let navigated = false;

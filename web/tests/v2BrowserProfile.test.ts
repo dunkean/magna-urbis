@@ -12,7 +12,7 @@ const { captureProfile, launchV2Chrome } = await drivers['../scripts/v2_browser_
 const harness = vi.hoisted(() => ({ launch: vi.fn(), close: vi.fn(), beforeRename: vi.fn(), dawn: {} as { vendor?: string; device?: string; architecture?: string }, temp: '' }));
 
 vi.mock('playwright', () => ({ chromium: { launchPersistentContext: harness.launch } }));
-vi.mock('node:child_process', () => ({ execFileSync: () => '0,4090' }));
+vi.mock('node:child_process', () => ({ execFileSync: () => '2684 0,4090' }));
 vi.mock('node:url', async original => {
   const url = await original<typeof import('node:url')>();
   const { mkdtemp } = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');

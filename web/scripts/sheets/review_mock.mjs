@@ -96,7 +96,7 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
 };
 
-const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--disable-gpu', '--use-angle=swiftshader'], env: { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684' } });
+const browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--disable-gpu', '--use-angle=swiftshader'] });
 try {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
   const errors = [];

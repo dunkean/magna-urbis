@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
+import { captureGpu, captureGpuEnvironment, isCaptureRenderer } from './capture_gpu.mjs';
 import { capturePage, captureProfile, launchV2Chrome } from './v2_browser_driver.mjs';
 
 const [configPath, output] = process.argv.slice(2);
@@ -12,8 +13,7 @@ if (!configPath || !output) throw Error('Launch through v7_profile.py with a cam
 const config = JSON.parse(readFileSync(configPath, 'utf8'));
 const now = () => performance.timeOrigin + performance.now();
 const timeout = 300_000;
-const gpuId = 0x2684;
-const gpuEnvironment = { VK_LOADER_DEVICE_ID_FILTER: '0x2684', MAGNA_GPU_DEVICE_ID: '0x2684' };
+const card = captureGpu();
 const decorFiles = new Map(config.cases.map(c => [basename(c.decorFile), c.decorFile]));
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.woff2': 'font/woff2', '.txt': 'text/plain' };
 const traceCategories = ['blink.user_timing', 'devtools.timeline', 'v8', 'disabled-by-default-v8.cpu_profiler', 'disabled-by-default-devtools.timeline', 'gpu', 'viz'];
@@ -77,7 +77,7 @@ function requestKind(request) {
 
 // Rust uses port zero so the profiling service never replaces the local engine.
 async function startEngine() {
-  const engine = spawn(config.engine, ['--port', '0'], { windowsHide: true, env: { ...process.env, ...gpuEnvironment, MAGNA_LOCAL_ADDR: '127.0.0.1:0', RAYON_NUM_THREADS: '12', URBAN_PROFILE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const engine = spawn(config.engine, ['--port', '0'], { windowsHide: true, env: { ...captureGpuEnvironment(card), MAGNA_LOCAL_ADDR: '127.0.0.1:0', RAYON_NUM_THREADS: '12', URBAN_PROFILE: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let port;
   const stdout = createInterface({ input: engine.stdout });
   const stderr = createInterface({ input: engine.stderr });
@@ -283,7 +283,7 @@ try {
       return info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
     });
     report.gpu = { renderer, devices: gpu.devices, attributes: gpu.auxAttributes };
-    if (!gpu.devices.some(d => d.deviceId === gpuId) || !/RTX\s+4090/i.test(renderer ?? '') || /5090|swiftshader/i.test(renderer)) throw Error('Chrome WebGL did not select the RTX 4090: ' + renderer);
+    if (!gpu.devices.some(d => d.deviceId === parseInt(card.device, 16)) || !isCaptureRenderer(renderer, undefined, card)) throw Error(`Chrome WebGL did not select the ${card.name}: ${renderer}`);
     if (config.adapterLuid) report.gpu.webgpu = captureProfile(context).dawnAdapter;
   });
   const url = web + '/v2.html?' + new URLSearchParams({ test: '1', quality: 'full', lang: 'en', profile: 'local', source: 'procedural', localServer: engineOrigin });

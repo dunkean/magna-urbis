@@ -1,6 +1,6 @@
 /** Exercise the deployed workshop through its ordinary controls, exports and imports.
  * MAGNA_V2_URL selects a candidate server; MAGNA_V2_RECIPE accepts a recipe/project file.
- * Uses the shared 4090 Chrome capture profile. Pass --fresh-profile for a cold run.
+ * Uses the shared Chrome capture profile. Pass --fresh-profile for a cold run.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';

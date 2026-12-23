@@ -1,6 +1,6 @@
 // Physical definition check: one seed and width, sources from 256² to 4096², real browser WebGPU.
-// Run from web/ against the V2 dev server, with the RTX 4090 available.
-import { capturePage, openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
+// Run from web/ against the V2 dev server, with a capture card (capture_gpu.mjs) available.
+import { capturePage, openV2, requireCaptureGpu, V2_BASE } from './v2_browser_driver.mjs';
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -131,7 +131,7 @@ try {
     pageErrors = [];
   host.on('pageerror', error => pageErrors.push(error.message));
   await openV2(host, origin);
-  report.renderer = await require4090(host);
+  report.renderer = await requireCaptureGpu(host);
   report.adapter = await host.evaluate(async () => {
     const adapter = await navigator.gpu?.requestAdapter({ powerPreference: 'high-performance' });
     return (

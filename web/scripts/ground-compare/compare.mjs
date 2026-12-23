@@ -10,6 +10,7 @@ import { display, installProbe, loading, navigate } from './probe.mjs';
 import { classifyPrograms } from './sites.mjs';
 import { defaultCadence } from './cadence.mjs';
 import { compareVerdict, usableRun } from './compare-results.mjs';
+import { captureGpuEnvironment } from '../capture_gpu.mjs';
 import { chromePids, gpuWindow, pinChromeHost } from './gpu-window.mjs';
 import { inputHash, loadInputs, LOADED_GENERATION_MS, qualificationRenderer, registerPath, runsDir } from './inputs.mjs';
 
@@ -58,7 +59,7 @@ const checkInterrupted = () => {
   if (interrupted) throw Error('Interrupted');
 };
 const withWindow = gpuWindow({ register, port, purpose: 'ground compare', interrupted: () => interrupted, checkInterrupted, onLeaseLost: () => activeContext?.close() });
-const luid = pinChromeHost();
+const { gpu, affinity } = pinChromeHost();
 await mkdir(out, { recursive: true });
 
 // Hash the production assets so reports never merge repeats from different builds.
@@ -117,7 +118,7 @@ async function cap(task, ms, phase) {
 }
 
 async function session({ style, pass, sample, dir, filename, primeRun, doDisplay }) {
-  const result = { label, backend, style, pass, sample, trial, cadence, launchId, viewport, affinity: '0xFFFE00', shaderDiskCache: pass !== 'cold', primeRun, distDir, distHash, fixtureHash, filename, started: new Date().toISOString(), status: 'failed', errors: [] };
+  const result = { label, backend, style, pass, sample, trial, cadence, launchId, viewport, affinity, shaderDiskCache: pass !== 'cold', primeRun, distDir, distHash, fixtureHash, filename, started: new Date().toISOString(), status: 'failed', errors: [] };
   let context,
     page,
     phase = 'launch';
@@ -164,9 +165,8 @@ async function session({ style, pass, sample, dir, filename, primeRun, doDisplay
     }
   };
   try {
-    const env = { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684', MAGNA_GPU_DEVICE_ID: '0x2684' };
-    delete env.MAGNA_TEST_ADAPTER_LUID;
-    const args = [`--use-angle=${backend}`, '--enable-gpu', '--ignore-gpu-blocklist', `--use-adapter-luid=${luid}`, '--disable-background-networking'];
+    const env = captureGpuEnvironment(gpu);
+    const args = [`--use-angle=${backend}`, '--enable-gpu', '--ignore-gpu-blocklist', `--use-adapter-luid=${gpu.luid}`, '--disable-background-networking'];
     if (pass === 'cold') args.push('--disable-gpu-shader-disk-cache');
     // Browser and GPU process log of this launch, kept next to the record (crash diagnosis).
     result.chromeLog = filename.replace(/\.json$/, '-chrome.log');
@@ -313,7 +313,7 @@ async function session({ style, pass, sample, dir, filename, primeRun, doDisplay
       activeContext = undefined;
       result.ended = new Date().toISOString();
       // Load gauge: world generation (CPU-bound WASM on the Chrome cores) takes 14–20 s on a quiet machine; a longer one
-      // means something else used cores 9–23 and the run's timings are contaminated.
+      // means something else used the capture cores and the run's timings are contaminated.
       if (Number.isFinite(result.requested)) result.load = { generationMs: Math.round(result.requested), loaded: result.requested > LOADED_GENERATION_MS };
       await save();
       console.log(

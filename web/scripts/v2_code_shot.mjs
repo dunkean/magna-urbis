@@ -1,5 +1,5 @@
-import { capturePage, launchV2Chrome, require4090, settleV2 } from './v2_browser_driver.mjs';
-// Shoot a V2 map from a short city code (headless Chrome, RTX 4090, ANGLE Vulkan, native :8791 engine).
+import { capturePage, launchV2Chrome, requireCaptureGpu, settleV2 } from './v2_browser_driver.mjs';
+// Shoot a V2 map from a short city code (headless Chrome, capture card, ANGLE Vulkan, native :8791 engine).
 //   node scripts/v2_code_shot.mjs --code "<code>" --out out/<dir> [--port 5173] [--zooms 0,4,8] [--style satellite|parchment] [--view 2d|3d] [--trees] [--source neural-python]
 // Waits for the V2 to be idle, then saves one screenshot per wheel-zoom level centred on the map.
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ try {
   const params = new URLSearchParams({ city: code });
   // profile=local runs the chain on the native :8791 engine instead of WASM.
   await page.goto(`http://127.0.0.1:${BASEPORT}/v2.html?test=1&quality=full&profile=local#${params}`, { waitUntil: 'domcontentloaded', timeout: 90000 });
-  await require4090(page);
+  await requireCaptureGpu(page);
   const settle = async (delay = 3000) => {
     await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') === 'false', null, { timeout: 600000 });
     await page.waitForTimeout(delay);

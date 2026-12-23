@@ -1,7 +1,7 @@
-import { capturePage, launchV2Chrome, require4090, settleV2 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, requireCaptureGpu, settleV2 } from './v2_browser_driver.mjs';
 // End-to-end V2 town profile: one saved decor + one town (window.__v2Test), the whole chain ("Whole chain"),
 // timed until the map is drawn. Prints the job-log timeline (ms), engine calls (path, ms, bytes) and the
-// v2:* / v2pass:* measures. One headless Chrome page, RTX 4090, ANGLE Vulkan, closed in finally.
+// v2:* / v2pass:* measures. One headless Chrome page, capture card, ANGLE Vulkan, closed in finally.
 //   node scripts/v2_town_profile.mjs --decor city-temperate-river-l --culture european-organic --pop 2000 [--profile local|web]
 //        [--runs 2] [--out out/small-town-perf/<case>] [--shot before.png] [--trace trace.json]
 import fs from 'node:fs';
@@ -46,7 +46,7 @@ try {
     if (m.type() === 'error') errors.push(`console: ${m.text().slice(0, 300)}`);
   });
   await page.goto(`http://127.0.0.1:${port}/v2.html?test=1&lang=en&${query}`, { waitUntil: 'domcontentloaded', timeout: 120000 });
-  await require4090(page);
+  await requireCaptureGpu(page);
   await page.waitForFunction(() => window.__v2Test?.ready, undefined, { timeout: 120000 });
   await page.waitForFunction(() => document.querySelector('#app')?.getAttribute('aria-busy') !== 'true', undefined, { timeout: 120000 });
   const results = [];

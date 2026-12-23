@@ -2,11 +2,12 @@ import { chromium } from 'playwright';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { captureGpuEnvironment } from '../capture_gpu.mjs';
 import { chromePids, gpuWindow, pinChromeHost } from './gpu-window.mjs';
 import { qualificationRenderer } from './inputs.mjs';
 
 export async function inGroundWindow({ register, purpose, run, headed = false }, task) {
-  const luid = pinChromeHost();
+  const { gpu } = pinChromeHost();
   let context,
     interrupted = false;
   const stop = () => {
@@ -24,9 +25,8 @@ export async function inGroundWindow({ register, purpose, run, headed = false },
       task(async ({ backend, cold, viewport, deviceScaleFactor = 1 }, usePage) => {
         checkInterrupted();
         const profile = await mkdtemp(join(tmpdir(), 'magna-compare-'));
-        const env = { ...process.env, VK_LOADER_DEVICE_ID_FILTER: '0x2684', MAGNA_GPU_DEVICE_ID: '0x2684' };
-        delete env.MAGNA_TEST_ADAPTER_LUID;
-        const args = [`--use-angle=${backend}`, '--enable-gpu', '--ignore-gpu-blocklist', `--use-adapter-luid=${luid}`, '--disable-background-networking'];
+        const env = captureGpuEnvironment(gpu);
+        const args = [`--use-angle=${backend}`, '--enable-gpu', '--ignore-gpu-blocklist', `--use-adapter-luid=${gpu.luid}`, '--disable-background-networking'];
         if (cold) args.push('--disable-gpu-shader-disk-cache');
         if (headed) args.push('--kiosk', '--window-position=0,0', `--window-size=${viewport.width},${viewport.height}`);
         try {
@@ -42,7 +42,7 @@ export async function inGroundWindow({ register, purpose, run, headed = false },
             gl?.getExtension('WEBGL_lose_context')?.loseContext();
             return name;
           });
-          if (!qualificationRenderer(renderer, backend)) throw Error(`Wrong renderer: expected RTX 4090/ANGLE ${backend}, got ${renderer ?? 'no WebGL2 renderer'}`);
+          if (!qualificationRenderer(renderer, backend)) throw Error(`Wrong renderer: expected ${gpu.name}/ANGLE ${backend}, got ${renderer ?? 'no WebGL2 renderer'}`);
           return await usePage(page, { renderer, pids });
         } finally {
           try {

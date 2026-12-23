@@ -7,11 +7,11 @@
  *  - the text layer uploaded new glyph instances and draws glyphs; the edited id is reported drawn;
  *  - the map pixels around the label changed (the new glyphs are on screen);
  *  - visibility changes are reflected in the tilted frame, and the project and SVG exports keep the edited text.
- * LOCAL ONLY: MAGNA_V2_URL (default http://127.0.0.1:5174), the RTX 4090 (require4090), ?test=1.
+ * LOCAL ONLY: MAGNA_V2_URL (default http://127.0.0.1:5174), a capture card (requireCaptureGpu), ?test=1.
  */
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { capturePage, launchV2Chrome, require4090, settleV2 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, requireCaptureGpu, settleV2 } from './v2_browser_driver.mjs';
 import { generateEditingFixture } from './v2_editing_qa_helpers.mjs';
 
 const out = 'out/v2-live-names';
@@ -29,7 +29,7 @@ try {
   page.setDefaultTimeout(60000);
   await page.goto(`${base}/v2.html?empty&test=1&lang=en`);
   await page.locator('#boot-splash').waitFor({ state: 'hidden' });
-  report.renderer = await require4090(page);
+  report.renderer = await requireCaptureGpu(page);
   await page.locator('#import-open').click();
   await page.locator('#project-file').setInputFiles(fixturePath);
   await page.locator('#import-dialog').waitFor({ state: 'hidden' });

@@ -1,7 +1,7 @@
 // Run from web with node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_kullervola_openings.mjs
 // Capture every break, even if the generator has no gate record for it.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { capturePage, launchV2Chrome, require4090, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, requireCaptureGpu, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 import { cityRegionalNetwork } from '../src/render/cityBridges.ts';
 import { enclosurePlan } from '../src/render/curtainPlan.ts';
 
@@ -13,7 +13,7 @@ await mkdir(out, { recursive: true });
 const browser = await launchV2Chrome({ freshProfile: true, viewport: { width: 1850, height: 1370 } });
 try {
   const page = await capturePage(browser);
-  const gpu = await require4090(page);
+  const gpu = await requireCaptureGpu(page);
   console.log(gpu);
   const start = performance.now();
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });

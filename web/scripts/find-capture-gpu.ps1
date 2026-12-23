@@ -1,5 +1,7 @@
+# First card present among the given PCI device IDs (hex, in order of preference): prints "<id> <LUID high>,<LUID low>".
 # DXGI adapter enumeration, equivalent to the adapter listing in chrome://gpu.
 # It only reads descriptors, without launching a browser or creating a GPU device.
+param([Parameter(Mandatory)][string]$Devices)
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -27,7 +29,7 @@ public static class CaptureDxgi {
         return Marshal.ReadIntPtr(Marshal.ReadIntPtr(instance), index * IntPtr.Size);
     }
 
-    public static string Luid() {
+    public static string Find(uint device) {
         var iid = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
         IntPtr factory;
         Marshal.ThrowExceptionForHR(CreateDXGIFactory1(ref iid, out factory));
@@ -42,13 +44,17 @@ public static class CaptureDxgi {
                     var getDesc = (GetDesc1)Marshal.GetDelegateForFunctionPointer(Method(adapter, 10), typeof(GetDesc1));
                     AdapterDesc desc;
                     Marshal.ThrowExceptionForHR(getDesc(adapter, out desc));
-                    if (desc.VendorId == 0x10de && desc.DeviceId == 0x2684)
+                    if (desc.VendorId == 0x10de && desc.DeviceId == device)
                         return desc.LuidHigh + "," + desc.LuidLow;
                 } finally { Marshal.Release(adapter); }
             }
         } finally { Marshal.Release(factory); }
-        throw new InvalidOperationException("No DXGI adapter 10DE:2684.");
+        return null;
     }
 }
 '@
-[CaptureDxgi]::Luid()
+foreach ($device in $Devices -split ',') {
+    $luid = [CaptureDxgi]::Find([Convert]::ToUInt32($device, 16))
+    if ($luid) { "$device $luid"; exit }
+}
+throw "No DXGI adapter among 10DE:$Devices."

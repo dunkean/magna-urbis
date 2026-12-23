@@ -18,7 +18,7 @@
 // The variation list is deterministic: the same --count gives the same decors.
 // The debug grid capture imports exportGridDecor to export in its own long-lived browser.
 import { launchWebGpuChrome } from './webgpu_headless.mjs';
-import { capturePage, launchV2Chrome, openV2, require4090, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, V2_BASE } from './v2_browser_driver.mjs';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -421,7 +421,7 @@ async function openExportPage(browser, base, cpu) {
   const page = await capturePage(browser);
   try {
     await openV2(page, base);
-    if (!cpu) console.log(await require4090(page));
+    if (!cpu) console.log(await requireCaptureGpu(page));
     return page;
   } catch (error) {
     await page.close();

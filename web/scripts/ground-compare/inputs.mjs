@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isCaptureRenderer } from '../capture_gpu.mjs';
 
 export const web = fileURLToPath(new URL('../..', import.meta.url));
 export const runsDir = resolve(web, 'out/gpu-bake/compare/runs');
@@ -14,8 +15,7 @@ export function selectedBackends(value) {
 }
 
 export function qualificationRenderer(renderer, backend) {
-  const angle = backend === 'vulkan' ? /Vulkan/i : /Direct3D11|D3D11/i;
-  return /RTX 4090.*\(0x0*2684\)/i.test(renderer ?? '') && angle.test(renderer);
+  return isCaptureRenderer(renderer, backend === 'vulkan' ? 'vulkan' : 'd3d11');
 }
 
 export async function registerPath(value = process.env.MAGNA_BUILD_REGISTER) {

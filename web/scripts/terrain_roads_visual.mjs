@@ -1,6 +1,6 @@
 // V2 regional road review at full extent and at the steepest segment.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { capturePage, launchV2Chrome, openV2, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const base = process.argv[2] ?? V2_BASE;
 const relief = process.argv[3] ?? 'mountains';
@@ -12,7 +12,7 @@ const browser = await launchV2Chrome({ viewport: { width: 1600, height: 1100 } }
 try {
   const page = await capturePage(browser);
   await openV2(page, base, { quality: 'full' });
-  const renderer = await require4090(page);
+  const renderer = await requireCaptureGpu(page);
   await page.evaluate(patch => window.__v2Test.prepareRegion(patch), {
     extent: 30000,
     settlementCount: 10,

@@ -2,7 +2,7 @@
 // node --import ./scripts/shaderModuleStubs.mjs --import tsx scripts/v2_kullervola_check.mjs
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { capturePage, launchV2Chrome, require4090, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, requireCaptureGpu, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 import { dist, distToPolyline, lerp } from '../src/gen/core/geom.ts';
 import { segHit } from '../src/gen/core/pline.ts';
 import { cityRegionalNetwork } from '../src/render/cityBridges.ts';
@@ -16,7 +16,7 @@ const out = 'out/kullervola-fix';
 const context = await launchV2Chrome({ freshProfile: true, viewport: { width: 1850, height: 1370 } });
 try {
   const page = await capturePage(context);
-  console.log(await require4090(page));
+  console.log(await requireCaptureGpu(page));
   if (process.argv.includes('--warm')) {
     // Prime the exact studio link, then check the world on the same origin
     // and in the same profile. No storage reset between visits.

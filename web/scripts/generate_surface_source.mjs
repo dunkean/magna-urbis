@@ -11,7 +11,7 @@
  * --viewer-water-vector-tint uniform opts into one untyped-vector fill/stroke tint; source-classes remains the default.
  * --viewer-water-symbol-width-px 1.25 explicitly opts into nonphysical all-water map symbols.
  * --viewer-resolution 2048x1280. Browser/SSE/worker stay alive until the seven-level tour exits. */
-import { capturePage, launchV2Chrome, openV2, require4090, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, runV2Stage, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import { existsSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -986,7 +986,7 @@ try {
   if (geologyScenario) query.set('surface_geology', geologyScenario);
   await openV2(page, base, { profile: 'web', quality: 'full' });
   report.url = page.url();
-  report.renderer = await require4090(page);
+  report.renderer = await requireCaptureGpu(page);
   console.log(`Generating fresh ${width / 1000} × ${width / 1000} km source ${seed}…`);
   report.status = 'generating';
   await save();

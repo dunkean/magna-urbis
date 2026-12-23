@@ -2,7 +2,7 @@
 // node scripts/v2_town_growth_check.mjs
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { capturePage, launchV2Chrome, openV2, require4090, settleV2, V2_BASE } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, settleV2, V2_BASE } from './v2_browser_driver.mjs';
 
 const decor = 'city-temperate-river-s';
 const fixture = fileURLToPath(new URL('../decors/' + decor + '.decor', import.meta.url));
@@ -48,7 +48,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/decors/' + decor + '.decor', route => route.fulfill({ path: fixture }));
   await openV2(page, V2_BASE, { profile: 'web', lang: 'fr', threads: process.env.THREADS ?? 'auto' });
-  console.log(await require4090(page));
+  console.log(await requireCaptureGpu(page));
   const read = () =>
     page.evaluate(async () => {
       const t = window.__v2Test;

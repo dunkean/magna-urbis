@@ -5,7 +5,7 @@
  * the three lots and the town's settings back. Without a suitable triple, the same flow runs on a pair.
  * Uses the running V2 preview (MAGNA_V2_URL, default :5174). Use --profile=local with the native engine
  * (MAGNA_LOCAL_SERVER, default :8791). The default web profile uses Rust WASM. */
-import { capturePage, launchV2Chrome, openV2, require4090, settleV2 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, openV2, requireCaptureGpu, settleV2 } from './v2_browser_driver.mjs';
 import { mkdir } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,7 @@ let browser;
 try {
   browser = await launchV2Chrome({ gpu: true, viewport: { width: 1500, height: 1000 } });
   const page = await capturePage(browser);
-  await require4090(page);
+  await requireCaptureGpu(page);
   const screenshot = async name => {
     await settleV2(page);
     await page.screenshot({ path: `${out}/${name}.png` });

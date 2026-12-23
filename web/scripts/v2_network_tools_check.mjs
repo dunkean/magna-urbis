@@ -1,6 +1,6 @@
 // Run with the V2 server and out/v2-editing/fixture.json from v2_editing_fixture.ts.
 import assert from 'node:assert/strict';
-import { capturePage, launchV2Chrome, require4090 } from './v2_browser_driver.mjs';
+import { capturePage, launchV2Chrome, requireCaptureGpu } from './v2_browser_driver.mjs';
 
 const browser = await launchV2Chrome({ freshProfile: true, viewport: { width: 1440, height: 900 } });
 const page = await capturePage(browser);
@@ -8,7 +8,7 @@ const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 
 try {
-  await require4090(page);
+  await requireCaptureGpu(page);
   await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:4174'}/v2.html?empty&test=1&lang=en`);
   const editorTab = page.locator('#family-tab-map');
   const category = key => page.locator(`[data-editor-open="${key}"]`);

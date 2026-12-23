@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { captureGpu, captureGpuEnvironment, isCaptureRenderer } from './capture_gpu.mjs';
 
 export const V2_BASE = process.env.V2_BASE ?? 'http://127.0.0.1:5174';
 
@@ -28,31 +29,23 @@ export async function launchV2Chrome({
   if (backend === 'default') backend = process.platform === 'win32' ? 'd3d11' : 'vulkan';
   if (!['d3d11', 'vulkan', 'swiftshader'].includes(backend) || (backend === 'd3d11' && process.platform !== 'win32')) throw new Error(`Unsupported capture ANGLE backend: ${backend}`);
   const hardware = backend !== 'swiftshader';
-  if (webgpu && !hardware) throw new Error('WebGPU captures require the RTX 4090');
+  if (webgpu && !hardware) throw new Error('WebGPU captures require a hardware GPU');
   if (profileWorker !== undefined && !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(profileWorker)) throw new Error('Invalid capture profile worker name');
   if (process.platform === 'win32' && !pinned) {
     execFileSync('powershell.exe', ['-NoProfile', '-Command', `$p = Get-Process -Id ${process.pid}; $mask = $p.ProcessorAffinity.ToInt64() -band 0xFFFE00; if ($mask) { $p.ProcessorAffinity = [IntPtr]$mask }`], { windowsHide: true });
     pinned = true;
   }
+  const card = hardware ? captureGpu() : undefined;
   const gpuArgs = hardware ? ['--enable-gpu', '--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--ignore-gpu-blocklist'] : ['--use-gl=angle', '--disable-gpu-compositing', '--enable-unsafe-swiftshader', '--use-webgpu-adapter=swiftshader'];
-  if (hardware && process.platform === 'win32') {
-    const script = fileURLToPath(new URL('./find-4090.ps1', import.meta.url));
-    const luid = execFileSync('powershell.exe', ['-NoProfile', '-File', script], { encoding: 'utf8', windowsHide: true }).trim();
-    if (!/^-?\d+,\d+$/.test(luid)) throw new Error('DXGI did not return the RTX 4090 LUID');
-    gpuArgs.push(`--use-adapter-luid=${luid}`);
+  if (card?.luid) gpuArgs.push(`--use-adapter-luid=${card.luid}`);
+  if (card) env = captureGpuEnvironment(card, env);
+  else {
+    env = { ...env };
+    for (const name of ['VK_LOADER_DEVICE_ID_FILTER', 'MAGNA_GPU_DEVICE_ID', 'MAGNA_TEST_ADAPTER_LUID']) delete env[name];
   }
-  env = { ...env };
-  if (hardware) {
-    env.VK_LOADER_DEVICE_ID_FILTER = '0x2684';
-    env.MAGNA_GPU_DEVICE_ID = '0x2684';
-  } else {
-    delete env.VK_LOADER_DEVICE_ID_FILTER;
-    delete env.MAGNA_GPU_DEVICE_ID;
-  }
-  delete env.MAGNA_TEST_ADAPTER_LUID;
   const extraArgs = args.filter(a => !/^--(?:use-angle|use-adapter-luid|use-webgpu-adapter|disable-gpu-shader-disk-cache)(?:=|$)/.test(a));
   if (hardware && extraArgs.includes('--disable-gpu')) throw new Error('A hardware capture cannot disable the GPU');
-  const name = `${backend}-${hardware ? 'rtx4090' : 'software'}${profileWorker ? `-worker-${profileWorker}` : ''}`;
+  const name = `${backend}-${card ? card.name.toLowerCase().replace(' ', '') : 'software'}${profileWorker ? `-worker-${profileWorker}` : ''}`;
   const profile = freshProfile ? '' : join(profileRoot, name);
   const release = freshProfile ? undefined : await lockCaptureProfile(profile);
   let context;
@@ -75,11 +68,11 @@ export async function launchV2Chrome({
     signal?.throwIfAborted();
     const page = context.pages()[0];
     const renderer = await readRenderer(page);
-    if (hardware) check4090(renderer, backend);
+    if (card) checkRenderer(renderer, backend, card);
     else if (renderer && !/swiftshader/i.test(renderer)) throw new Error(`Expected SwiftShader, got ${renderer}`);
-    if (hardware) await context.addInitScript({ content: `(${guardWebGpuAdapter})(${verifyWebGpuAdapter});` });
-    const dawnAdapter = webgpu ? await probeWebGpuAdapter(page) : undefined;
-    renderers.set(context, { backend, renderer, ...(dawnAdapter && { dawnAdapter }), profile, freshProfile, chromeVersion: context.browser().version() });
+    if (card) await context.addInitScript({ content: `(${guardWebGpuAdapter})(${verifyWebGpuAdapter}, ${JSON.stringify(card)});` });
+    const dawnAdapter = webgpu ? await probeWebGpuAdapter(page, card) : undefined;
+    renderers.set(context, { backend, card, renderer, ...(dawnAdapter && { dawnAdapter }), profile, freshProfile, chromeVersion: context.browser().version() });
     if (!freshProfile) finishOrigins = await resetCaptureStorage(context, page, profile);
     signal?.throwIfAborted();
   } catch (error) {
@@ -158,24 +151,25 @@ async function resetCaptureStorage(context, page, profile) {
 
 // Chromium exposes Dawn's PCI device ID with WebGPU developer features. Check every page request
 // before handing out an adapter, including requests after a device loss or with a different preference.
-function guardWebGpuAdapter(verify) {
+function guardWebGpuAdapter(verify, card) {
   const gpu = navigator.gpu;
   if (!gpu) return;
   const request = gpu.requestAdapter.bind(gpu);
   Object.defineProperty(gpu, 'requestAdapter', {
     value: async options => {
       const adapter = await request(options);
-      if (adapter) verify(adapter.info);
+      if (adapter) verify(card, adapter.info);
       return adapter;
     },
   });
 }
 
-function verifyWebGpuAdapter({ vendor, device, description, isFallbackAdapter } = {}) {
-  if (isFallbackAdapter || !/^(?:nvidia|0x10de)$/i.test(vendor) || !/^(?:0x)?2684$/i.test(device)) throw new Error(`Expected WebGPU RTX 4090 (10de:2684), got ${vendor || 'unknown vendor'}/${device || 'unknown device'} ${description || ''}`.trim());
+function verifyWebGpuAdapter(card, { vendor, device, description, isFallbackAdapter } = {}) {
+  if (isFallbackAdapter || !/^(?:nvidia|0x10de)$/i.test(vendor) || device?.toLowerCase().replace(/^0x/, '') !== card.device)
+    throw new Error(`Expected WebGPU ${card.name} (10de:${card.device}), got ${vendor || 'unknown vendor'}/${device || 'unknown device'} ${description || ''}`.trim());
 }
 
-async function probeWebGpuAdapter(page) {
+async function probeWebGpuAdapter(page, card) {
   // A routed secure origin exposes navigator.gpu without loading the application or contacting a server.
   const url = 'https://magna-capture.invalid/';
   await page.route(url, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
@@ -191,14 +185,14 @@ async function probeWebGpuAdapter(page) {
             timer = setTimeout(() => reject(new Error('Timed out verifying the WebGPU adapter')), 120_000);
           }),
         ]);
-        if (!adapter) throw new Error('WebGPU RTX 4090 adapter unavailable');
+        if (!adapter) throw new Error('WebGPU adapter unavailable');
         const { vendor, architecture, device, description, backend, isFallbackAdapter } = adapter.info;
         return { vendor, architecture, device, description, backend, isFallbackAdapter };
       } finally {
         clearTimeout(timer);
       }
     });
-    verifyWebGpuAdapter(info);
+    verifyWebGpuAdapter(card, info);
     return info;
   } finally {
     await page.unroute(url);
@@ -216,14 +210,14 @@ async function readRenderer(page) {
   });
 }
 
-function check4090(renderer, backend) {
-  const matchesBackend = backend === 'd3d11' ? /Direct3D11|D3D11/i.test(renderer) : backend === 'vulkan' ? /Vulkan/i.test(renderer) : true;
-  if (!/RTX\s+4090\b/i.test(renderer ?? '') || !matchesBackend) throw new Error(`Expected RTX 4090${backend ? ` / ANGLE ${backend}` : ''}, got ${renderer ?? 'no hardware WebGL2 renderer'}`);
+function checkRenderer(renderer, backend, card = captureGpu()) {
+  if (!isCaptureRenderer(renderer, backend, card)) throw new Error(`Expected ${card.name}${backend ? ` / ANGLE ${backend}` : ''}, got ${renderer ?? 'no hardware WebGL2 renderer'}`);
 }
 
-export async function require4090(page) {
+export async function requireCaptureGpu(page) {
   const renderer = await readRenderer(page);
-  check4090(renderer, captureProfile(page.context())?.backend);
+  const { backend, card } = captureProfile(page.context()) ?? {};
+  checkRenderer(renderer, backend, card);
   return renderer;
 }
 

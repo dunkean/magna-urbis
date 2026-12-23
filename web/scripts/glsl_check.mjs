@@ -6,9 +6,8 @@ import { inGroundWindow } from './ground-compare/chrome.mjs';
 import { registerPath, selectedBackends } from './ground-compare/inputs.mjs';
 import { compileShaderBatch, quadVertex } from './ground-compare/shader-compile.mjs';
 
-const { values, positionals: files } = parseArgs({ allowPositionals: true, options: { backend: { type: 'string', default: 'd3d11' }, gpu: { type: 'string', default: '4090' }, vertex: { type: 'string' }, defines: { type: 'string' }, register: { type: 'string' } } });
+const { values, positionals: files } = parseArgs({ allowPositionals: true, options: { backend: { type: 'string', default: 'd3d11' }, vertex: { type: 'string' }, defines: { type: 'string' }, register: { type: 'string' } } });
 if (!files.length) throw Error('Usage: glsl_check.mjs [--backend d3d11|vulkan|both] [--vertex vertex.glsl | --defines A=1,B] [--register path] fragment.glsl ...');
-if (values.gpu !== '4090') throw Error('This checker uses the RTX 4090');
 if (values.vertex !== undefined && (!values.vertex || files.length !== 1 || values.defines)) throw Error('--vertex requires one fragment file and uses the supplied stage pair');
 const backends = selectedBackends(values.backend);
 const register = await registerPath(values.register);

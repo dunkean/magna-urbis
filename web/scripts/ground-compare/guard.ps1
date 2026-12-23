@@ -4,11 +4,13 @@ $checkpoint = Join-Path $env:TEMP 'magna-compare-baseline.checkpoint'
 if (!$Profile -and $env:COMPARE_RESUME -eq '1' -and (Test-Path -LiteralPath $checkpoint)) {
     throw 'Baseline checkpoint requested. Resume uses completed JSON and starts from the next missing run.'
 }
-$mask = [IntPtr]0xFFFE00
+# Capture cores: 9 to the last one (0xFFFE00 on 24 cores, 0xFE00 on 16 threads).
+$mask = [IntPtr](([long]1 -shl [Environment]::ProcessorCount) - 0x200)
 if ($NodePid) {
     $proc = Get-Process -Id $NodePid
     $proc.ProcessorAffinity = $mask
-    if ($proc.ProcessorAffinity -ne $mask) { throw 'Could not pin Node to cores 9-23' }
+    if ($proc.ProcessorAffinity -ne $mask) { throw 'Could not pin Node to the capture cores' }
+    [Console]::WriteLine('0x{0:X}' -f [long]$mask)
     return
 }
 if ($GpuPeers) {
