@@ -228,6 +228,24 @@ pub(in super::super::super) fn sited(
     })
 }
 
+/// Union of many overlapping shapes, neighbours first: the quads along a shore, the
+/// grown blocks of a town. Thousands of them in one overlay cost seconds to minutes of
+/// splitting; short runs merge into a few clean outlines.
+pub(in crate::urban) fn strip_union(mut shapes: Vec<Shape>) -> Vec<Shape> {
+    const RUN: usize = 16;
+    while shapes.len() > RUN {
+        let merged: Vec<Shape> = {
+            let runs: Vec<&[Shape]> = shapes.chunks(RUN).collect();
+            crate::urban::par::map(&runs, |_, run| g::union(run)).into_iter().flatten().collect()
+        };
+        if merged.len() >= shapes.len() {
+            return merged;
+        }
+        shapes = merged;
+    }
+    shapes
+}
+
 /// Harbour apron: the land between a town domain and its water, within
 /// `reach`, joined to the domain along its shore-facing edges, so quays stand
 /// at the waterline. The footprint's growth grid stops a cell or two short of
@@ -302,12 +320,13 @@ pub(in super::super::super) fn apron(
     if quads.is_empty() {
         return domain.clone();
     }
-    quads.push(domain.clone());
+    let mut parts = strip_union(quads);
+    parts.push(domain.clone());
 
     let inside = g::interior_point(domain);
     // Pockets the quads close against a stair-stepped edge are land of the
     // apron, not holes; water holes come back with the dry clip.
-    g::union(&quads)
+    g::union(&parts)
         .into_iter()
         .map(|mut s| {
             s.holes.retain(|h| g::signed(h).abs() >= 2500.0);

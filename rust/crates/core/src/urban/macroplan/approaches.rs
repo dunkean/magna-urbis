@@ -13,11 +13,16 @@ use super::*;
 pub(super) fn trim_guide_tips(streets: &mut Vec<Street>, envelope: &Shape) {
     const NEAR: f64 = 1.0;
     let guide = |s: &Street| s.rank >= 1 && s.role == "street";
+    // Within `NEAR` of a segment; most lie farther by their box alone.
+    let close = |p: Point, a: Point, b: Point| {
+        p.x > a.x.min(b.x) - NEAR && p.x < a.x.max(b.x) + NEAR && p.y > a.y.min(b.y) - NEAR && p.y < a.y.max(b.y) + NEAR
+            && g::distance(p, a, b).0 < NEAR
+    };
     let edge = |p: Point| {
         std::iter::once(&envelope.outer)
             .chain(envelope.holes.iter())
             .flat_map(|r| r.iter().zip(r.iter().cycle().skip(1)).take(r.len()))
-            .any(|(&a, &b)| g::distance(p, a, b).0 < NEAR)
+            .any(|(&a, &b)| close(p, a, b))
     };
     for _ in 0..8 {
         let mut changed = false;
@@ -36,7 +41,7 @@ pub(super) fn trim_guide_tips(streets: &mut Vec<Street>, envelope: &Shape) {
                     j != i
                         && o.path
                             .windows(2)
-                            .any(|w| g::distance(p, w[0], w[1]).0 < NEAR)
+                            .any(|w| close(p, w[0], w[1]))
                 })
             };
             let anchored = |p: Point, streets: &[Street]| anchor(p, streets).is_some();

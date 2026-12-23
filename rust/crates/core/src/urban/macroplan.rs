@@ -103,14 +103,22 @@ pub(super) fn clip_side(st: &Street, shape: &Shape, inside: bool) -> Vec<Street>
     let mut result = vec![];
     let mut path = vec![];
     let mut widths = vec![];
+    // A regional road runs far outside the town: only its legs that meet the shape's box are cut.
+    const PAD: f64 = 0.01;
+    let bounds = g::bbox(shape);
     for (i, w) in st.path.windows(2).enumerate() {
         let mut ts = vec![0.0, 1.0];
-        for ring in std::iter::once(&shape.outer).chain(shape.holes.iter()) {
+        let leg = (w[0].x.min(w[1].x) - PAD, w[0].y.min(w[1].y) - PAD, w[0].x.max(w[1].x) + PAD, w[0].y.max(w[1].y) + PAD);
+        let near = g::boxes_meet(leg, bounds);
+        for ring in std::iter::once(&shape.outer).chain(shape.holes.iter()).filter(|_| near) {
             for (&a, &b) in ring
                 .iter()
                 .zip(ring.iter().cycle().skip(1))
                 .take(ring.len())
             {
+                if a.x.max(b.x) < leg.0 || a.x.min(b.x) > leg.2 || a.y.max(b.y) < leg.1 || a.y.min(b.y) > leg.3 {
+                    continue;
+                }
                 if let Some((t, _)) = g::segment_hit(w[0], w[1], a, b) {
                     ts.push(t.clamp(0.0, 1.0));
                 }
@@ -128,7 +136,7 @@ pub(super) fn clip_side(st: &Street, shape: &Shape, inside: bool) -> Vec<Street>
         for t in ts.windows(2) {
             let a = point(w[0], w[1], t[0]);
             let b = point(w[0], w[1], t[1]);
-            if g::contains(shape, point(a, b, 0.5)) == inside {
+            if (near && g::contains(shape, point(a, b, 0.5))) == inside {
                 if path.last().is_some_and(|&p| dist(p, a) > 1e-5) {
                     result.push(Street {
                         path: std::mem::take(&mut path),

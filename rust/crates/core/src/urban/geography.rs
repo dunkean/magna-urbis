@@ -33,7 +33,10 @@ pub struct Geography {
     /// A single land outline can be tested directly.
     land_bins: Option<Bins>,
     water_bins: Bins,
+    /// Side of the map (m), of the bins of whole shapes and of the edge bins.
+    width: f64,
     cell: f64,
+    edge_cell: f64,
     /// Fine cells: 3 = crossed by a land/water edge (exact test), 0 = not yet
     /// known, 1 = dry, 2 = wet. A cell no edge crosses lies wholly on one side,
     /// so its first exact answer holds for every point inside it.
@@ -131,6 +134,10 @@ impl ClipMemo {
 }
 
 
+/// Largest sides (m) of an edge bin and of a fine cell.
+const EDGE_CELL: f64 = 160.0;
+const FINE_CELL: f64 = 16.0;
+
 type Bounds = (f64, f64, f64, f64);
 
 fn bin_at(x: f64, y: f64, cell: f64) -> (i64, i64) {
@@ -176,7 +183,7 @@ impl Bins {
         let rows = y1.abs_diff(y0).saturating_add(1);
         let cells = columns.saturating_mul(rows);
         // Bound the flat table and keep the tree when most cells are empty.
-        if cells > 16_384 || cells > (sparse.len() as u64).saturating_mul(4) {
+        if cells > 262_144 || cells > (sparse.len() as u64).saturating_mul(16).max(16_384) {
             return Self::Sparse(sparse);
         }
         // Move each list intact to keep the candidate order within its bin.
@@ -360,7 +367,9 @@ impl Geography {
         use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
         let cell = width / 64.0;
-        let fine = (width / 1024.0).max(2.0);
+        // Bounded in metres: on a wide map a shore probe near a town reads the edges of its own stretch of bank.
+        let edge_cell = cell.min(EDGE_CELL);
+        let fine = (width / 1024.0).clamp(2.0, FINE_CELL);
         let side = (width / fine).ceil() as usize;
         let states: Vec<_> = (0..side * side).map(|_| AtomicU8::new(0)).collect();
         let land_edge_count = land
@@ -389,7 +398,7 @@ impl Geography {
                         }
                     }
                     let bb = (a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y));
-                    for bin in box_bins(bb, cell) {
+                    for bin in box_bins(bb, edge_cell) {
                         edge_bins.entry(bin).or_default().push(id);
                     }
                 }
@@ -407,7 +416,9 @@ impl Geography {
             edges,
             land_edge_count,
             edge_bins: Bins::new(edge_bins),
+            width,
             cell,
+            edge_cell,
             states,
             fine,
             side,
@@ -466,7 +477,7 @@ impl Geography {
     }
     /// The existence test is independent of repeated edge ids across bins.
     fn has_edge_in(&self, bb: Bounds) -> bool {
-        self.edge_bins.in_box(bb, self.cell).any(|i| {
+        self.edge_bins.in_box(bb, self.edge_cell).any(|i| {
             let (a, b) = self.edges[i];
             g::boxes_meet(bb, (a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)))
         })
@@ -474,7 +485,7 @@ impl Geography {
     /// Certify a closed, on-map rectangle as wet. A box without a nearby
     /// outline lies wholly on one side of every land or water ring.
     pub(super) fn wet_box(&self, min: Point, max: Point) -> bool {
-        let width = self.cell * 64.0;
+        let width = self.width;
         if !(0.0 <= min.x && min.x <= max.x && max.x <= width
             && 0.0 <= min.y && min.y <= max.y && max.y <= width
             && width < 1e150)
@@ -519,7 +530,7 @@ impl Geography {
         // in a bin the segment itself passes through: the bins of the boxes of
         // cell-long pieces of the segment, not of its whole box (a long
         // diagonal sightline otherwise reads every edge of a square of bins).
-        let pieces = (length / self.cell).ceil().max(1.0) as usize;
+        let pieces = (length / self.edge_cell).ceil().max(1.0) as usize;
         // A route step usually reads one occupied bin. Its edge ids are
         // already sorted and unique, so use the slice directly in that case.
         let mut first_bin = &[][..];
@@ -529,7 +540,7 @@ impl Geography {
             let p = Point { x: a.x + dx * t0, y: a.y + dy * t0 };
             let q = if k + 1 == pieces { b } else { Point { x: a.x + dx * t1, y: a.y + dy * t1 } };
             let bb = (p.x.min(q.x), p.y.min(q.y), p.x.max(q.x), p.y.max(q.y));
-            for key in box_bins(bb, self.cell) {
+            for key in box_bins(bb, self.edge_cell) {
                 if let Some(bin) = self.edge_bins.get(key) {
                     if first_bin.is_empty() {
                         first_bin = bin;
@@ -599,7 +610,7 @@ impl Geography {
     fn clip_with_edges(&self, shape: &Shape, bb: Bounds) -> Vec<Shape> {
         // An edge box can cover a dry corner of a river bend or a bay. Check the
         // actual segments, leaving clearance for the overlay grid and retries.
-        let pad = READ_MARGIN + self.cell * 64.0 / (1u64 << 26) as f64;
+        let pad = READ_MARGIN + self.width / (1u64 << 26) as f64;
         let search = (bb.0 - pad, bb.1 - pad, bb.2 + pad, bb.3 + pad);
         let rect = geo::Rect::new((search.0, search.1), (search.2, search.3));
         let touches = |&i: &usize| {
@@ -608,7 +619,7 @@ impl Geography {
         };
         let mut land_edge = false;
         let mut water_edge = false;
-        for bin in box_bins(search, self.cell) {
+        for bin in box_bins(search, self.edge_cell) {
             let Some(ids) = self.edge_bins.get(bin) else {
                 continue;
             };
@@ -674,7 +685,7 @@ impl Geography {
         let mut cells = ReadCells { r, i0, j0, nx, ny, flags: vec![0; nx * ny] };
         // An edge within the margin of the box is in a bin the widened box meets.
         let mut shore = false;
-        for i in self.edge_bins.in_box((bb.0 - m, bb.1 - m, bb.2 + m, bb.3 + m), self.cell) {
+        for i in self.edge_bins.in_box((bb.0 - m, bb.1 - m, bb.2 + m, bb.3 + m), self.edge_cell) {
             shore |= cells.mark(self.edges[i].0, self.edges[i].1, SHORE);
         }
         let rings = || std::iter::once(&shape.outer).chain(&shape.holes);
@@ -732,7 +743,7 @@ impl Geography {
             return Some(g::area(shape));
         }
         let trips = (2 + self.water_near(bb).len()) as f64;
-        let unit = width.max(self.cell * 64.0) / (1u64 << 26) as f64;
+        let unit = width.max(self.width) / (1u64 << 26) as f64;
         (perimeter * unit * trips + 0.02 < limit).then_some(0.0)
     }
 }

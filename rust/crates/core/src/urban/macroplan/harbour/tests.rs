@@ -513,6 +513,24 @@ fn the_harbour_apron_reaches_the_waterline_but_not_down_a_cliff() {
     };
     assert!((g::area(&apron(&domain, steep, &cfg, 50.0)) - g::area(&domain)).abs() < 1.0);
 }
+/// The quads of a stair-stepped shore merged by short runs cover what one overlay of them all covers.
+#[test]
+fn a_stepped_shore_merges_by_runs_into_the_same_land() {
+    let mut quads = vec![];
+    for step in 0..24 {
+        let (x, y) = (step as f64 * 32.0, step as f64 * 32.0);
+        for k in 0..8 {
+            let t = k as f64 * 4.0;
+            quads.push(g::rectangle(x + t, y - 40.0, x + t + 4.0, y));
+            quads.push(g::rectangle(x + 32.0, y + t, x + 72.0, y + t + 4.0));
+        }
+    }
+    let area = |shapes: &[Shape]| shapes.iter().map(g::area).sum::<f64>();
+    let merged = g::union(&siting::strip_union(quads.clone()));
+    assert_eq!(merged.len(), 1);
+    assert!((area(&merged) - area(&g::union(&quads))).abs() < 0.1);
+}
+
 fn point_on(s: &Street, t: f64) -> Point {
     super::super::point(s.path[0], *s.path.last().unwrap(), t)
 }

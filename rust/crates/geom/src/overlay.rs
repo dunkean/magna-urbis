@@ -3,7 +3,8 @@ use geo::bool_ops::{FillRule, OpType};
 use geo::{Area, BooleanOps, Coord, LineString, Polygon};
 use i_overlay::float::overlay::{FloatOverlay, OverlayOptions};
 use std::cell::{Cell, OnceCell};
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub fn shapes(p: geo::MultiPolygon<f64>) -> Vec<Shape> {
     fn ring(l: &LineString<f64>, approximate: &mut bool) -> Vec<Point> {
@@ -136,6 +137,11 @@ fn binary_overlay(subject: &Polygon<f64>, clip: &Polygon<f64>, op: OpType) -> Ve
         slot.set(Some(scratch));
         out
     });
+    polygons(contours)
+}
+
+/// The contours of an overlay as shapes, closed as geo closes them.
+fn polygons(contours: Vec<Vec<Path>>) -> Vec<Shape> {
     let polygons = contours
         .into_iter()
         .map(|shape| {
@@ -171,10 +177,14 @@ fn subtract_operands(p: Option<Polygon<f64>>, q: Option<&Polygon<f64>>) -> Vec<S
 /// Fixed second operand for repeated intersections or differences.
 /// The first overlay attempt reuses its exactly reduced polygon. Retries
 /// reduce the original shape at the tolerance of the current operation.
+///
+/// A long outline (a region's coast or river network) is cut into tiles: a subject meets the part
+/// around it, on the integer grid of the whole operation, so it is cut where the whole outline cuts it.
 pub struct PreparedClip {
     shape: Shape,
     bounds: OperandBounds,
     exact: OnceLock<Option<Polygon<f64>>>,
+    tiles: ClipTiles,
 }
 
 impl PreparedClip {
@@ -183,6 +193,7 @@ impl PreparedClip {
             bounds: OperandBounds::EMPTY.include(&shape),
             shape,
             exact: OnceLock::new(),
+            tiles: ClipTiles::default(),
         }
     }
 
@@ -191,17 +202,29 @@ impl PreparedClip {
     }
 
     pub fn intersection(&self, subject: &Shape) -> Vec<Shape> {
-        self.apply(subject, |p, q| intersect_operands(p.as_ref(), q))
+        self.apply(subject, OpType::Intersection)
     }
 
     pub fn difference(&self, subject: &Shape) -> Vec<Shape> {
-        self.apply(subject, subtract_operands)
+        self.apply(subject, OpType::Difference)
     }
 
-    fn apply(
+    fn apply(&self, subject: &Shape, op: OpType) -> Vec<Shape> {
+        self.reduced(subject, |p, q, whole| match (&p, q) {
+            (Some(near), Some(clip)) if whole => match self.tiles.near(clip, near) {
+                Some(part) => tiled_overlay(near, &part, self.tiles.corners(clip), op),
+                None => binary_overlay(near, clip, op),
+            },
+            _ if matches!(op, OpType::Difference) => subtract_operands(p, q),
+            _ => intersect_operands(p.as_ref(), q),
+        })
+    }
+
+    /// Runs `op` on the reduced operands; its last argument tells the exact attempt from the retries.
+    fn reduced(
         &self,
         subject: &Shape,
-        op: impl Fn(Option<Polygon<f64>>, Option<&Polygon<f64>>) -> Vec<Shape>,
+        op: impl Fn(Option<Polygon<f64>>, Option<&Polygon<f64>>, bool) -> Vec<Shape>,
     ) -> Vec<Shape> {
         overlay(
             || vec![subject.clone(), self.shape.clone()],
@@ -210,14 +233,133 @@ impl PreparedClip {
                 let subject = operand(subject, reduce);
                 if matches!(reduce, Reduce::Exact) {
                     let clip = self.exact.get_or_init(|| operand(&self.shape, reduce));
-                    op(subject, clip.as_ref())
+                    op(subject, clip.as_ref(), true)
                 } else {
-                    op(subject, operand(&self.shape, reduce).as_ref())
+                    op(subject, operand(&self.shape, reduce).as_ref(), false)
                 }
             },
             Vec::new,
         )
     }
+}
+
+type Path = Vec<[f64; 2]>;
+/// Outlines with fewer vertices are used whole.
+const TILED_POINTS: usize = 256;
+/// Tile sides (m), each level cut from the one before.
+const TILE_SIDES: [f64; 2] = [8192.0, 512.0];
+
+/// Parts of a long outline around the tiles its subjects lie in, cut on demand.
+#[derive(Default)]
+struct ClipTiles {
+    /// The outline's opposite corners; `None` for a short outline.
+    corners: OnceLock<Option<[[f64; 2]; 2]>>,
+    /// By level and tile; `None`: the outline cannot be cut there, the whole of it is used.
+    parts: Mutex<HashMap<(usize, i64, i64), Option<Arc<Vec<Path>>>>>,
+}
+
+impl ClipTiles {
+    fn corners(&self, clip: &Polygon<f64>) -> Option<[[f64; 2]; 2]> {
+        *self.corners.get_or_init(|| {
+            let points = || std::iter::once(clip.exterior()).chain(clip.interiors()).flat_map(|r| &r.0);
+            (points().count() >= TILED_POINTS).then(|| {
+                points().fold([[f64::INFINITY; 2], [f64::NEG_INFINITY; 2]], |[lo, hi], c| {
+                    [[lo[0].min(c.x), lo[1].min(c.y)], [hi[0].max(c.x), hi[1].max(c.y)]]
+                })
+            })
+        })
+    }
+
+    /// The rings of `clip` around `subject`: every one of its edges that comes near the subject, whole.
+    fn near(&self, clip: &Polygon<f64>, subject: &Polygon<f64>) -> Option<Arc<Vec<Path>>> {
+        self.corners(clip)?;
+        let (lo, hi) = subject.exterior().0.iter().fold(([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]), |(lo, hi), c| {
+            ([lo[0].min(c.x), lo[1].min(c.y)], [hi[0].max(c.x), hi[1].max(c.y)])
+        });
+        let extent = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+        let level = TILE_SIDES.iter().rposition(|side| extent <= *side)?;
+        self.tile(clip, level, lo)
+    }
+
+    /// The part around the tile holding `p`; it serves every subject up to one tile side long starting there.
+    fn tile(&self, clip: &Polygon<f64>, level: usize, p: [f64; 2]) -> Option<Arc<Vec<Path>>> {
+        let side = TILE_SIDES[level];
+        let (tx, ty) = ((p[0] / side).floor(), (p[1] / side).floor());
+        let key = (level, tx as i64, ty as i64);
+        let lock = || self.parts.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(known) = lock().get(&key) {
+            return known.clone();
+        }
+        let corner = [tx * side, ty * side];
+        let coarse = (level > 0).then(|| self.tile(clip, level - 1, corner)).flatten();
+        let reach = [corner, [corner[0] + 2.0 * side, corner[1] + 2.0 * side]];
+        let part = match coarse {
+            Some(rings) => clipped_rings(rings.iter().cloned(), reach, side * 0.5),
+            None => clipped_rings(
+                std::iter::once(clip.exterior())
+                    .chain(clip.interiors())
+                    .map(|r| r.0[..r.0.len().saturating_sub(1)].iter().map(|c| [c.x, c.y]).collect()),
+                reach,
+                side * 0.5,
+            ),
+        }
+        .map(Arc::new);
+        lock().insert(key, part.clone());
+        part
+    }
+}
+
+/// The rings cut to the box `reach` grown by `margin`, when no edge within 1 m of `reach` is
+/// shortened by it.
+fn clipped_rings(rings: impl Iterator<Item = Path>, reach: [[f64; 2]; 2], margin: f64) -> Option<Vec<Path>> {
+    let ([x0, y0], [x1, y1]) = (reach[0], reach[1]);
+    let (cx0, cy0, cx1, cy1) = (x0 - margin, y0 - margin, x1 + margin, y1 + margin);
+    let mut out = Vec::new();
+    for mut ring in rings {
+        let held = |p: &[f64; 2]| p[0] >= cx0 && p[0] <= cx1 && p[1] >= cy0 && p[1] <= cy1;
+        if !ring.iter().all(held) {
+            for (i, a) in ring.iter().enumerate() {
+                let b = &ring[(i + 1) % ring.len()];
+                let near = a[0].max(b[0]) >= x0 - 1.0 && a[0].min(b[0]) <= x1 + 1.0
+                    && a[1].max(b[1]) >= y0 - 1.0 && a[1].min(b[1]) <= y1 + 1.0;
+                if near && !(held(a) && held(b)) {
+                    return None;
+                }
+            }
+            for (axis, sign, limit) in [(0, 1.0, cx0), (0, -1.0, cx1), (1, 1.0, cy0), (1, -1.0, cy1)] {
+                let depth = |p: &[f64; 2]| sign * (p[axis] - limit);
+                let mut cut: Path = Vec::with_capacity(ring.len().min(1024));
+                for (i, p) in ring.iter().enumerate() {
+                    let q = &ring[(i + 1) % ring.len()];
+                    let (dp, dq) = (depth(p), depth(q));
+                    if dp >= 0.0 {
+                        cut.push(*p);
+                    }
+                    if (dp >= 0.0) != (dq >= 0.0) {
+                        let t = dp / (dp - dq);
+                        cut.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]);
+                    }
+                }
+                ring = cut;
+            }
+            ring.dedup();
+        }
+        if ring.len() >= 3 {
+            out.push(ring);
+        }
+    }
+    Some(out)
+}
+
+/// `binary_overlay` of a subject with the tile of a long outline. The outline's corners, as
+/// one-point paths without any edge, keep the integer grid of the overlay with the whole outline.
+fn tiled_overlay(subject: &Polygon<f64>, part: &[Path], corners: Option<[[f64; 2]; 2]>, op: OpType) -> Vec<Shape> {
+    let open = |r: &LineString<f64>| r.0[..r.0.len().saturating_sub(1)].iter().map(|c| [c.x, c.y]).collect::<Path>();
+    let paths: Vec<Path> = std::iter::once(subject.exterior()).chain(subject.interiors()).map(open).collect();
+    let clip: Vec<Path> = part.iter().cloned().chain(corners.into_iter().flatten().map(|p| vec![p])).collect();
+    let contours = FloatOverlay::with_subj_and_clip_custom(&paths, &clip, OverlayOptions::ogc(), Default::default())
+        .overlay(op.into(), FillRule::EvenOdd);
+    polygons(contours)
 }
 
 /// A borrowed first operand for several intersections with simple rings.
@@ -589,6 +731,41 @@ mod tests {
     use crate::{area, rectangle};
     use std::cell::RefCell;
 
+    /// A subject cut by the tile around it gets the very result of the whole outline.
+    #[test]
+    fn a_long_outline_cuts_by_tile_as_it_does_whole() {
+        // A winding river 40 km long with an island, off the origin.
+        let bank = |i: usize, side: f64| {
+            let t = i as f64 * 13.7;
+            Point { x: 1234.5 + t, y: 20_000.3 + 900.0 * (t / 1700.0).sin() + 35.0 * (t / 61.0).sin() + side * (40.0 + 11.0 * (t / 230.0).cos()) }
+        };
+        let mut outer: Vec<Point> = (0..3000).map(|i| bank(i, 1.0)).collect();
+        outer.extend((0..3000).rev().map(|i| bank(i, -1.0)));
+        let island = bank(1500, 0.0);
+        let river = Shape { outer, holes: vec![rectangle(island.x - 6.0, island.y - 5.0, island.x + 6.0, island.y + 5.0).outer] };
+        let clip = PreparedClip::new(river.clone());
+        let (mut met, mut tiled) = (0, 0);
+        for k in 0..400 {
+            let at = bank((k * 7) % 2990, 0.0);
+            let size = [25.0, 140.0, 500.0, 3000.0][k % 4];
+            let turn = k as f64 * 0.37;
+            let subject = Shape {
+                outer: (0..5).map(|c| {
+                    let a = turn + c as f64 * std::f64::consts::TAU / 5.0;
+                    Point { x: at.x + size * 0.5 * a.cos(), y: at.y + 60.0 * (k % 3) as f64 + size * 0.5 * a.sin() }
+                }).collect(),
+                holes: vec![],
+            };
+            let (near, whole) = (operand(&subject, Reduce::Exact).unwrap(), operand(&river, Reduce::Exact).unwrap());
+            tiled += usize::from(clip.tiles.near(&whole, &near).is_some_and(|part| part.iter().map(Vec::len).sum::<usize>() < 3000));
+            let expected = binary_overlay(&near, &whole, OpType::Intersection);
+            met += usize::from(!expected.is_empty());
+            assert_eq!(clip.intersection(&subject), expected, "intersection {k}");
+            assert_eq!(clip.difference(&subject), binary_overlay(&near, &whole, OpType::Difference), "difference {k}");
+        }
+        assert!(met > 200 && tiled > 200, "met {met}, cut by a tile {tiled}");
+    }
+
     #[test]
     fn prepared_clip_reduces_retries_at_the_current_subject_extent() {
         let mut fixed = rectangle(-10.0, -10.0, 60.0034, 60.0);
@@ -624,7 +801,7 @@ mod tests {
                 unit.to_bits()
             );
             let attempts = RefCell::new(Vec::new());
-            clip.apply(&subject, |subject, fixed| {
+            clip.reduced(&subject, |subject, fixed, _| {
                 let mut attempts = attempts.borrow_mut();
                 attempts.push((subject, fixed.cloned()));
                 if attempts.len() < 4 {

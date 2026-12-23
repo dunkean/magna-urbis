@@ -589,6 +589,42 @@ enum Foot {
     Steep,
     Sheer,
 }
+impl Foot {
+    /// What the ground adds to the score of a shore.
+    fn score(self) -> f64 {
+        match self { Foot::Shelf => 0.5, Foot::Steep => 0.0, Foot::Sheer => -5.0 }
+    }
+}
+/// A shore weighed for a landing. Its ground costs the shore detail of a stretch of coast: it is read only for the
+/// shores whose `bound` (the score on the best ground) reaches the top.
+struct RankedShore {
+    bound: f64,
+    /// Without the ground.
+    score: f64,
+    order: usize,
+    bank: Point,
+    n: Point,
+    foot: Option<Foot>,
+}
+impl Ord for RankedShore {
+    /// Highest bound first; at the same bound the unread ground, then the first shore.
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.bound.total_cmp(&other.bound)
+            .then(self.foot.is_none().cmp(&other.foot.is_none()))
+            .then(other.order.cmp(&self.order))
+    }
+}
+impl PartialOrd for RankedShore {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl PartialEq for RankedShore {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+impl Eq for RankedShore {}
 /// Highest shelf above the water (m).
 const SHELF_RISE: f64 = 2.5;
 /// A sheer cliff rises faster than this over its first 10 m (rise over run, about 65°).
@@ -678,29 +714,23 @@ pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cf
     let bridges: Vec<_> = layout.streets.iter()
         .filter(|s| matches!(s.role.as_str(), "bridge" | "causeway" | "ford"))
         .flat_map(|s| s.path.windows(2)).collect();
-    let mut ranked = vec![];
-    for (p, n) in shores {
+    // Shores by their best possible score; the ground of a shore is read when its turn comes.
+    let mut ranked = std::collections::BinaryHeap::new();
+    for (order, (p, n)) in shores.into_iter().enumerate() {
         // The first real water outward from this dry cell. Starting
         // farther inland can pick the opposite bank of a narrow spit.
         let Some(bank) = (1..=(cell * 3.0).ceil() as usize).map(|k| add(p, n, k as f64 * 0.5))
             .find(|&q| surface.wet(q)) else { continue };
-        let shore_foot = foot(surface, bank, n);
         if surface.classify_water(bank) == 0 { continue; }
-        // A small shelf under a cliff may carry the deck even where no
-        // grade-limited track can come down from the town above it.
-        let back = add(bank, n, -STRIP.0);
-        if shore_foot == Foot::Sheer && (!trade || surface.wet(back)
-            || surface.height_at(back) - surface.height_at(bank) > SHELF_RISE) { continue; }
         if trade && bridges.iter().any(|w| shore::segment_distance(bank, w[0], w[1]) < 22.0) { continue; }
         let gap = near_town(bank);
         let score = if gap <= 30.0 + cell {
             3.0 - gap / (30.0 + cell)
         } else {
             shelter((p, n)) - 0.6 * dist(p, centre) / scale
-        } + match shore_foot { Foot::Shelf => 0.5, Foot::Steep => 0.0, Foot::Sheer => -5.0 };
-        ranked.push((score, bank, n, shore_foot));
+        };
+        ranked.push(RankedShore { bound: score + Foot::Shelf.score(), score, order, bank, n, foot: None });
     }
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
     // A sheltered cove can be cut off by an escarpment. Retry on other
     // stretches of coast, keeping expensive route searches bounded.
     let (length, boats) = match population {
@@ -713,7 +743,19 @@ pub(super) fn shore_landing(seed: &str, layout: &mut Layout, population: u32, cf
     let mut tried = vec![];
     let mut selected = None;
     let mut track = vec![];
-    for (_, bank, n, shore_foot) in ranked {
+    while let Some(shore) = ranked.pop() {
+        let RankedShore { score, bank, n, .. } = shore;
+        let Some(shore_foot) = shore.foot else {
+            let found = foot(surface, bank, n);
+            // A small shelf under a cliff may carry the deck even where no
+            // grade-limited track can come down from the town above it.
+            let back = add(bank, n, -STRIP.0);
+            if found != Foot::Sheer || trade && !surface.wet(back)
+                && surface.height_at(back) - surface.height_at(bank) <= SHELF_RISE {
+                ranked.push(RankedShore { bound: score + found.score(), foot: Some(found), ..shore });
+            }
+            continue;
+        };
         if tried.iter().any(|&p| dist(p, bank) < 16.0) { continue; }
         tried.push(bank);
         let stage = Stage { trade, strip: trade || shore_foot == Foot::Shelf, ..Stage::new(length, boats) };

@@ -948,8 +948,11 @@ pub(super) fn footprint(layout: &mut Layout) {
     let Some(s) = layout.structure.as_mut() else { return };
     use geo::Buffer;
     let mut laps = super::profile::Lap::new("tail.trim.footprint");
+    // Block by block, then merged by short runs: one buffer of all the blocks spends seconds
+    // splitting the near-coincident outlines of facing blocks.
     let reach = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        g::shapes(geo::MultiPolygon(built.iter().map(g::polygon).collect::<Vec<_>>()).buffer(12.0))
+        let grown = super::par::map(&built, |_, s| g::shapes(g::polygon(s).buffer(12.0)));
+        g::union(&super::macroplan::harbour::strip_union(grown.into_iter().flatten().collect()))
     }))
     .unwrap_or_default();
     laps.lap("buffer");

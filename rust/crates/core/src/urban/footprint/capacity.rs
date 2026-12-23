@@ -423,6 +423,7 @@ struct ProbeKey {
     period: String,
     intent: String,
     mode: String,
+    infill_variation: u64,
     plot_style: Option<String>,
     old_enclosure_citadel: bool,
     preset: String,
@@ -469,6 +470,7 @@ impl ProbeKey {
             period: cfg.programme.period.clone(),
             intent: cfg.programme.intent.clone(),
             mode: cfg.programme.mode.clone(),
+            infill_variation: cfg.programme.quarter_infill_variation.to_bits(),
             plot_style,
             old_enclosure_citadel: cfg.old_enclosure_citadel,
             // The parcel stage also checks the original preset for organic camps.
@@ -855,7 +857,12 @@ mod camp_capacity_tests {
         assert_eq!(yields[0].households.to_bits(), yields[1].households.to_bits());
         let mut denser = plain.clone();
         denser.density = 2.0;
-        assert_ne!(ProbeKey::new(culture, "", &epoch, 0.0, &plain, population), ProbeKey::new(culture, "", &epoch, 0.0, &denser, population));
+        // The parcels read the infill variation: towns that differ by it alone must not share a yield.
+        let mut varied = plain.clone();
+        varied.programme.quarter_infill_variation = 0.1;
+        for other in [&denser, &varied] {
+            assert_ne!(ProbeKey::new(culture, "", &epoch, 0.0, &plain, population), ProbeKey::new(culture, "", &epoch, 0.0, other, population));
+        }
     }
 
     #[test]

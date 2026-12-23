@@ -14,7 +14,7 @@ pub(in super::super) use placement::{extend, blocks as port_blocks};
 mod siting;
 #[cfg(test)]
 use siting::front_distance;
-pub(in super::super) use siting::{apron, sited};
+pub(in super::super) use siting::{apron, sited, strip_union};
 mod quays;
 use quays::{Piece, shore_runs};
 #[cfg(test)]
