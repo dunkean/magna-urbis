@@ -7,7 +7,7 @@ import { liveStats, noteLiveUnit } from '../../render/live/liveStats';
 import { exportTiledPng, type ExportFrame } from '../../render/live/readback';
 import { createWaterLayer } from '../../render/live/waterLayer';
 import { createLiveGroundLayer } from '../../render/live/groundLayer';
-import { createDirectGroundLayer } from '../../render/live/directGround';
+import { createDirectGroundLayer, type DirectGround } from '../../render/live/directGround';
 import { createStampLayer, type StampLayer } from '../../render/live/stampLayer';
 import { createLiveTextLayer, tiltedNamesOpacity } from '../../render/live/textLayer';
 import { LIVE_LAYER_ORDER, type LiveCityEnv, type LiveGroundOptions, type LiveLayer, type LiveLayerName } from '../../render/live/contract';
@@ -59,6 +59,8 @@ function sectionMask({ n, data }: { n: number; data: Uint8Array }, side: number)
 export const GROUND_WARMING = 'ground warming';
 /** Waits before each new try of a refused compositor. */
 const COMPOSITOR_RETRY_MS = [5000, 15000, 40000];
+/** An export waits this long for a lost WebGL context. */
+const EXPORT_CONTEXT_WAIT_MS = 30000;
 /** What a CSS pixel of the map shows: the point (map metres), in a tilted view the building volume in front of the
  * ground, and the metres a CSS pixel spans at the depth of what it shows (1 / scale in the top view). */
 export interface MapPick {
@@ -128,7 +130,7 @@ export class ComposedView {
   /** The volume id of the selected building (highlightBuilding), kept for a layer made later. */
   private highlighted?: string;
   private trees?: WorldTreesLayer;
-  private groundLayer?: ReturnType<typeof createLiveGroundLayer>;
+  private groundLayer?: DirectGround;
   /** The request a missing ground layer was last installed again for: once per request, so that a layer failing for
    * good is reported (`failure`) rather than made again every frame. */
   private groundReinstalled?: MapState['request'];
@@ -401,6 +403,7 @@ export class ComposedView {
           gl,
           () => this.trees?.grassCoverage,
           () => this.trees?.sheetTreeCoverage,
+          frame => this.groundLayer?.crownsOverWater(frame),
         ),
       );
       live.invalidateLayer('text');
@@ -719,7 +722,10 @@ export class ComposedView {
     const { ground, cartography } = this.parts;
     const layers = this.map.exportLayers;
     await ground.materialReady();
-    const blocked = this.blocked(view, Math.min(width, 1024), Math.min(height, 1024), 1);
+    const blockedNow = () => this.blocked(view, Math.min(width, 1024), Math.min(height, 1024), 1);
+    let blocked = blockedNow();
+    // A lost context comes back on its own (the retries of `refuse`): the export waits for it instead of failing.
+    for (const deadline = performance.now() + EXPORT_CONTEXT_WAIT_MS; blocked === 'context lost' && performance.now() < deadline; blocked = blockedNow()) await new Promise<void>(resolve => setTimeout(resolve, 100));
     const live = this.live;
     if (!live || (blocked && blocked !== GROUND_WARMING)) throw new Error(`The WebGL compositor is unavailable for export (${blocked}).`);
     live.setPaused(true);

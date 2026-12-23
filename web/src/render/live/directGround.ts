@@ -23,7 +23,7 @@ import { glslSamplers, inputSections, orderModules } from '../ground/assemble';
 import { GROUND_MODULES } from '../ground/moduleRegistry';
 import { GroundInputs } from '../ground/inputs';
 import { acquireGroundPrograms, setGroundUniform, type GroundProgram, type GroundPrograms } from '../ground/programs';
-import { paperSymbolMode, type PaperRecipeJson } from '../ground/modules/paper/paper';
+import { PAPER_MARK_FOOTPRINT, paperSymbolMode, type PaperRecipeJson } from '../ground/modules/paper/paper';
 import { allocateBakeTexture, releaseBakeTexture, type BakeTexture } from '../ground/storage';
 import type { AnyGroundBakeContext, AnyGroundModule, GroundBakeContext, GroundInput } from '../ground/module';
 import { canvasColor } from '../gpu/colors';
@@ -80,8 +80,15 @@ export function directPaperContext(context: AnyGroundBakeContext): AnyGroundBake
 
 /** World x, y of pixel (0, 0), metres per pixel, and the row flip of directGround.glsl's uDirectView. */
 type DirectView = readonly [number, number, number, number];
+/** directGround.glsl uDirectCrowns. */
+const OPAQUE = 0,
+  CROWNS_IN_ALPHA = 1,
+  CROWNS_ALONE = 2;
 
-export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions, baked: BakedGround): BakedGround {
+/** The ground layer of the compositor: the baked one's interface, and the crowns the paper looks lay over their vector water. */
+export type DirectGround = BakedGround & { crownsOverWater(frame: LiveFrame): (() => void) | undefined };
+
+export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: LiveGroundOptions, baked: BakedGround): DirectGround {
   const program = directPaperProgram();
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, direct: 1, pending: 0, fading: 0, tiles: 0, presentedRevision: -1, materialPending: 0 };
   const miniature = new GroundMiniature(gl);
@@ -102,6 +109,8 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
   let paper: [number, number, number] = [1, 1, 1];
   /** The last frame was drawn by the direct pass (the baked layer's stats describe the others). */
   let drewDirect = false;
+  /** Where the ground of the last direct frame came from (crownsOverWater). */
+  let crownSource: 'grid' | 'pass' | undefined;
   /** The last look the direct pass drew as the current one: it stands in, until the next look can be drawn, rather
    * than a baked root of an older look. */
   let lastDrawn: 'flat' | 'paper' | undefined;
@@ -199,7 +208,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
   }
 
   /** One full-target pass of the current inputs. The caller binds the target and its viewport. */
-  function pass(view: DirectView, mapSize: number, lit: boolean): void {
+  function pass(view: DirectView, mapSize: number, lit: boolean, crowns = OPAQUE): void {
     const handle = linked!,
       values = inputs!.uniforms();
     gl.useProgram(handle.handle);
@@ -213,12 +222,13 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     setGroundUniform(gl, handle, 'uDirectSun', light ? [...light.direction, light.strength] : [0, 0, 1, 0]);
     setGroundUniform(gl, handle, 'uDirectMode', lit && light?.mode === 'hillshade' ? 1 : 0);
     setGroundUniform(gl, handle, 'uDirectNight', lit && light?.night ? 1 : 0);
+    setGroundUniform(gl, handle, 'uDirectCrowns', crowns);
     program.samplers.forEach((name, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, inputs!.texture(name) ?? null);
     });
-    // The pass is opaque: no blending reads the target back.
-    gl.disable(gl.BLEND);
+    // The ground is opaque: no blending reads the target back. The crowns alone lie over the water.
+    if (crowns !== CROWNS_ALONE) gl.disable(gl.BLEND);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.enable(gl.BLEND);
     for (let unit = program.samplers.length - 1; unit >= 0; unit--) {
@@ -236,7 +246,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     const light = options.renderer()?.lighting(),
       mapSize = options.mapSize();
     const key = [drawing.shown, inputs!.uniforms(), mapSize, light?.mode, light?.night, light?.strength, ...(light?.direction ?? [])];
-    const drawn = cache.draw({ worldToPixel: frame.worldToPixel, width: frame.width, height: frame.height, mapSize }, frame.target, key, view => pass(view, mapSize, true), !frame.moving);
+    const drawn = cache.draw({ worldToPixel: frame.worldToPixel, width: frame.width, height: frame.height, mapSize }, frame.target, key, view => pass(view, mapSize, true, CROWNS_IN_ALPHA), !frame.moving);
     stats.cachedCells = cache.rendered;
     return drawn;
   }
@@ -309,8 +319,13 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     const currentPaper = !!now && !now.flat && drawable() && drawing.matches(now.revision, now.context);
     const flat = now?.flat ?? (!currentPaper && lastDrawn === 'flat' ? shownFlat : undefined);
     stats.cachedCells = -1;
+    crownSource = undefined;
     if (flat) fill(frame, flat);
-    else if (!cached(frame)) pass([-tx / sx, -ty / sy, 1 / sx, frame.height], options.mapSize(), true);
+    else if (cached(frame)) crownSource = 'grid';
+    else {
+      pass([-tx / sx, -ty / sy, 1 / sx, frame.height], options.mapSize(), true);
+      crownSource = 'pass';
+    }
     if (now?.flat) {
       shownFlat = now.flat;
       lastDrawn = 'flat';
@@ -328,6 +343,17 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
       options.invalidate();
     }
   }
+
+  /** The crowns of the bank trees again, over the water just drawn: from the grid the ground of this frame was shown from,
+   * or by the exact pass where it was drawn directly. */
+  function crownsOverWater(frame: LiveFrame): (() => void) | undefined {
+    if (!drewDirect || !crownSource || !directPaperMarks()) return undefined;
+    const [sx, sy, tx, ty] = frame.worldToPixel;
+    if (sx <= 0 || 1 / sx >= PAPER_MARK_FOOTPRINT) return undefined;
+    return crownSource === 'grid' ? () => cache.drawCrowns() : () => pass([-tx / sx, -ty / sy, 1 / sx, frame.height], options.mapSize(), true, CROWNS_ALONE);
+  }
+  /** The picture on screen has plain wood marks at all. */
+  const directPaperMarks = (): boolean => !!drawing.shown && !!inputs && paperSymbolMode(drawing.shown as GroundBakeContext<PaperRecipeJson>) === 1;
 
   function work(budgetMs: number, frame: LiveFrame | undefined): boolean {
     const renderer = options.renderer();
@@ -395,6 +421,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     overlaysUnderCanopy: frame => !directFrame(frame) && baked.overlaysUnderCanopy(frame),
     eraseOverlayCanopy: frame => baked.eraseOverlayCanopy(frame),
     yieldTopView: baked.yieldTopView,
+    crownsOverWater,
     materialLight: () => baked.materialLight?.(),
 
     ready(frame) {

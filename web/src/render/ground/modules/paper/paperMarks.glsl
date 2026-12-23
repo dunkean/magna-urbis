@@ -57,6 +57,28 @@ vec2 paperMosaic(vec2 world, uint seed) {
   return vec2(glade, low + (uPaperPatchCdf[i + 1] - low) * (index - float(i)));
 }
 
+// vegetation/placement.ts bankOverhang: how far (m) the crown of a mark may overhang the watercourse it stands by, -1 away from
+// one. Water has no class in the occupation, only a gap between the wood and the wood or open ground of the other bank.
+float paperBankOverhang(Occupation o, vec2 centre) {
+  if (o.woods >= 12.0 || -o.open - o.woods <= 0.5 * o.cell) return -1.0;
+  vec2 e = vec2(o.cell, 0.0);
+  vec2 g = vec2(mOccupationLevel(centre + e.xy, 0).y - mOccupationLevel(centre - e.xy, 0).y, mOccupationLevel(centre + e.yx, 0).y - mOccupationLevel(centre - e.yx, 0).y);
+  vec2 water = -g / max(length(g), 1e-5);
+  float overhang = 2.0;
+  for (int i = 0; i < 4 + uLoopZero; i++) {
+    // Signed (open, wood) distances in metres.
+    vec2 far = (mOccupationLevel(centre + water * (o.woods + 5.0 + 4.0 * float(i)), 0).xy * 255.0 - 128.0) * o.cell / 16.0;
+    if (i == 0) overhang = clamp(-far.y, 2.0, 5.0);
+    if (max(far.x, far.y) > 0.0) return overhang;
+  }
+  return -1.0;
+}
+
+// The crowns that may reach over water, as the layer above the water repaints them (directGround.glsl): the cover at this
+// pixel of the marks rooted on a bank. Reset by the caller, added to by paperMarks.
+float paperBankCrown = 0.0;
+bool paperMarkOnBank = false;
+
 // symbols.rs WoodSymbols::mark. `reach` (metres from `world`) rejects the cell before the occupation lookups when
 // Mark::paint would leave this pixel untouched anyway.
 // `scale` is the LOD lattice factor (1 at true size): each level draws its own marks.
@@ -72,13 +94,18 @@ PaperMark paperMark(ivec2 cell, vec2 world, float reach, float scale) {
   float radius = crownRadius * scale;
   Occupation o = occAt(centre);
   // Enlarged overview symbols represent a stand. The wood distance saturates at just under eight raster cells.
-  float edgeDepth = min(radius * 1.2, max(crownRadius * 1.2, 4.0 * o.cell));
+  float inside = min(radius * 1.2, max(crownRadius * 1.2, 4.0 * o.cell));
   // render/vegetation/placement.ts: classes and the way width rule on the mark's true crown radius (as its 3D tree).
-  if (o.woods < edgeDepth || !placementPaperGate(o, crownRadius)) return paperNoMark();
+  if (o.woods <= 0.0 || !placementPaperGate(o, crownRadius)) return paperNoMark();
+  // vegetation/placement.ts markRootDepth: the trunk of a bank tree keeps the raster's error from the water.
+  float overhang = paperBankOverhang(o, centre);
+  if (o.woods < (overhang < 0.0 ? inside : min(inside, max(radius - overhang, 0.6 * o.cell)))) return paperNoMark();
   vec2 mosaic = paperMosaic(centre, uPaperSeed);
   float standDepth = min(24.0 * scale, max(24.0, 7.5 * o.cell));
-  if (mosaic.y >= rmix(0.78, 0.95, sm(0.0, standDepth, o.woods))) return paperNoMark();
+  // A wood thins out towards open ground; on a bank it stays full to the water (paintedTrees3d.ts marks).
+  if (mosaic.y >= rmix(0.78, 0.95, overhang < 0.0 ? sm(0.0, standDepth, o.woods) : 1.0)) return paperNoMark();
   if (!paperMarkRooted(paperByte(fhash(ivec3(cell, int(PAPER_ROCK_DRAW)), salt), 0u), centre)) return paperNoMark();
+  paperMarkOnBank = o.woods < inside;
   float pick = paperByte(species, 24u);
   bool needle = uPaperTrees.x > 0.0 && paperByte(species, 8u) < clamp(uPaperTrees.x + 0.9 * mosaic.x, 0.0, 1.0);
   bool palm = !needle && pick < uPaperTrees.y;
@@ -134,6 +161,7 @@ vec3 paperMarkPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible
   if (!inCrown) return color;
   vec2 b = paperBrush(level, brush, vec2(cs.x * local.x + cs.y * local.y, cs.x * local.y - cs.y * local.x));
   if (b.y <= 0.0) return color;
+  if (paperMarkOnBank) paperBankCrown = max(paperBankCrown, visible * b.y);
   if (m.kind == PAPER_BARE) return paperMix(color, uPaperInk, visible * b.y);
   float ink = b.x / b.y;
   float shade = sm(-0.75, 0.8, local.x + local.y);

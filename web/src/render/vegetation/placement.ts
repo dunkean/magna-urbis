@@ -118,6 +118,45 @@ export function occupationAt(o: ForestOccupation | undefined, x: number, y: numb
 /** The raster width rule: a root outside the exclusion whose crown reaches at most WAY_CROWN_SLACK past it. */
 export const roomKeeps = (o: Pick<OccupationSample, 'room' | 'cell'>, radius: number): boolean => o.room > 0 && o.room >= Math.min(radius - WAY_CROWN_SLACK, ROOM_SATURATION * o.cell);
 
+/** Depth inside its wood, in crown radii, from which a wood mark's whole crown stays over the wood. */
+const MARK_EDGE_DEPTH = 1.2;
+/** How far (m) from a watercourse its bank reaches into the wood. */
+const BANK_DEPTH = 12;
+/** Farthest (m) a mark's crown radius reaches past the bank, and the least it may on the narrowest stream. The drawn foliage ends
+ * about a metre inside the radius. */
+const BANK_OVERHANG = 5,
+  BANK_OVERHANG_LEAST = 2;
+/** Probes (m past the wood's edge) that look for the other bank: a watercourse is at most about 15 m wide here. */
+const BANK_FAR = [5, 9, 13, 17];
+/**
+ * How far (m) the crown of a wood mark at (x, y) may overhang the watercourse it stands by; undefined away from one. The
+ * occupation raster has no class for water, only a gap: the wood stops, no open ground starts (field, meadow, way, clearing),
+ * and across the gap, a river's width away, there is wood or open ground again. A wide gap is wild ground, a lake or the sea.
+ * The overhang is what the channel leaves open past it, so a stream keeps an open middle. paperMarks.glsl paperBankOverhang is
+ * the GPU twin.
+ */
+export function bankOverhang(occupation: ForestOccupation | undefined, o: OccupationSample, x: number, y: number): number | undefined {
+  if (o.woods >= BANK_DEPTH || -o.open - o.woods <= 0.5 * o.cell) return undefined;
+  const at = (dx: number, dy: number): OccupationSample => occupationAt(occupation, x + dx, y + dy),
+    gx = at(o.cell, 0).woods - at(-o.cell, 0).woods,
+    gy = at(0, o.cell).woods - at(0, -o.cell).woods,
+    length = Math.max(Math.hypot(gx, gy), 1e-3);
+  let overhang = BANK_OVERHANG_LEAST;
+  for (const far of BANK_FAR) {
+    const reach = -(o.woods + far) / length,
+      p = at(gx * reach, gy * reach);
+    if (far === BANK_FAR[0]) overhang = clamp(-p.woods, BANK_OVERHANG_LEAST, BANK_OVERHANG);
+    if (p.woods > 0 || p.open > 0) return overhang;
+  }
+  return undefined;
+}
+/** The depth (m) in its wood a mark of this crown radius needs: the whole crown over the wood, or on a bank its overhang over
+ * the water, with the trunk 0.6 raster cell (more than the raster's own error) from the edge, never in the water. */
+export function markRootDepth(o: Pick<OccupationSample, 'cell'>, radius: number, overhang: number | undefined): number {
+  const inside = MARK_EDGE_DEPTH * radius;
+  return overhang === undefined ? inside : Math.min(inside, Math.max(radius - overhang, 0.6 * o.cell));
+}
+
 const wayRooms = new WeakMap<object, ForestRoom>(),
   clearingRooms = new WeakMap<object, ForestClearingRoom>();
 /** One point index per list of exact ways, kept with the occupation that carries it. */

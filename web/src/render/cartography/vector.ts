@@ -12,7 +12,7 @@
 import { MINOR_ROAD_SCALE, roadDetailShare, selectLod, lineWidth, BAND_MIN_EDGE, type Lod } from '../lod';
 import { viewRect, type Rect4, type View } from '../view';
 import { RecordingContext, profileVectorFeature, setMapInk, type MapInk } from '../gpu/recorder';
-import { CRISP_MARK } from '../gpu/contract';
+import { CRISP_MARK, WATER_MARK } from '../gpu/contract';
 import type { LineLayer, PolyLayer } from '../scene';
 import { growRect, linePath, polyPath, worldLinePaths } from './geometry';
 import type { CartographyContext, DrawMode } from './context';
@@ -164,6 +164,7 @@ export function* drawVectorSteps(c: CartographyContext, view: View, target: Canv
     // 3. rivers + water
     profileVectorFeature(ctx, 'Water');
     paintWater(c, f);
+    if (c.markCrisp && ctx instanceof RecordingContext) ctx.mark(WATER_MARK);
     yield;
     // 4. farmsteads, then regional roads
     profileVectorFeature(ctx, 'Farmsteads');

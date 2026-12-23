@@ -18,7 +18,7 @@ import { forestHash, type ForestField, type LandDetail } from '../../../../rust/
 import type { ClimateZone } from '../../../../rust/bridge/terrainClimate';
 import { season } from '../ground/modules/climate';
 import { PAINTED_HEDGE_GAP, paintedHedgeRoot, paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRock, paintedWoodsRoot } from '../ground/modules/painted/paintedPlacement';
-import { family, gate, gridByte, occupationAt, onGrid } from '../vegetation/placement';
+import { bankOverhang, family, gate, gridByte, markRootDepth, occupationAt, onGrid } from '../vegetation/placement';
 import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationPick, vegetationZone } from '../ground/modules/vegetationMix';
 import { inkedTownSpecimen, treeSeason } from '../paintedTrees';
 import type { MaterialRecipe } from '../style/spec';
@@ -473,9 +473,11 @@ export class PaintedTreePlacement {
         const size = byte(placement, 16),
           radius = size < 0.22 ? 3.2 + 2.4 * (size / 0.22) : 5.6 + 2.2 * ((size - 0.22) / 0.78),
           o = occupationAt(inputs.occupation, x, y);
-        if (o.woods < radius * 1.2) continue;
+        if (o.woods <= 0) continue;
+        const overhang = bankOverhang(inputs.occupation, o, x, y);
+        if (o.woods < markRootDepth(o, radius, overhang)) continue;
         const [glade, threshold] = paperMosaic(x, y, seed);
-        if (threshold >= mix(0.78, 0.95, smooth(0, 24, o.woods))) continue;
+        if (threshold >= mix(0.78, 0.95, overhang === undefined ? smooth(0, 24, o.woods) : 1)) continue;
         // The shared root gate (paperMark, paperMarkRooted): classes, the way width rule, exact ways and clearings, dry
         // defined ground and the cliff draw: no engraved tree on a rock face.
         const ground = gate(inputs, PAPER, x, y, radius, byte(forestHash(cx, cy, PAPER_ROCK_DRAW, salt), 0), o);

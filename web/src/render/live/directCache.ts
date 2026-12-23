@@ -63,18 +63,26 @@ export function toroidalPieces(rect: CellRect, width: number, height: number): [
 
 const VERTEX = '#version 300 es\nvoid main() {\n  vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1);\n  gl_Position = vec4(c * 2.0 - 1.0, 0.0, 1.0);\n}\n';
 // Target pixel -> grid cell coordinates (uCell: x = fx * k.x + b.x, y = fy * k.y + b.y), the map's cells (uMapCells),
-// premultiplied output: outside the map the paper cleared below shows, as where the pass discards.
+// premultiplied output: outside the map the paper cleared below shows, as where the pass discards. The alpha of a cell inside
+// the map is 1 - the cover of the bank trees' crowns (directGround.glsl uDirectCrowns): the ground ignores it, uCrowns draws
+// those crowns alone, over the water.
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform highp sampler2D uCache;
 uniform vec4 uCell;
 uniform vec2 uMapCells;
 uniform vec2 uSize;
+uniform bool uCrowns;
 out vec4 oColor;
 void main() {
   vec2 cell = vec2(gl_FragCoord.x * uCell.x + uCell.y, gl_FragCoord.y * uCell.z + uCell.w);
   if (any(lessThan(cell, vec2(0.0))) || any(greaterThan(cell, uMapCells))) discard;
-  oColor = texture(uCache, cell / uSize);
+  vec4 ground = texture(uCache, cell / uSize);
+  bool rim = any(lessThan(cell, vec2(1.0))) || any(greaterThan(cell, uMapCells - 1.0));
+  if (uCrowns) {
+    if (rim || ground.a >= 1.0) discard;
+    oColor = vec4(ground.rgb, 1.0) * (1.0 - ground.a);
+  } else oColor = vec4(ground.rgb, rim ? ground.a : 1.0);
 }
 `;
 
@@ -106,7 +114,7 @@ export class DirectCache {
   private grid = new CacheGrid();
   private previous = new CacheGrid();
   private program?: WebGLProgram;
-  private uniforms?: { cell: WebGLUniformLocation | null; map: WebGLUniformLocation | null; size: WebGLUniformLocation | null };
+  private uniforms?: { cell: WebGLUniformLocation | null; map: WebGLUniformLocation | null; size: WebGLUniformLocation | null; crowns: WebGLUniformLocation | null };
   private key: unknown[] = [];
   private failed = false;
   /** Cells rendered by the last `draw`, for the layer stats. */
@@ -202,6 +210,7 @@ export class DirectCache {
     // Target pixel (fx, fy up) -> cell: x = (fx - tx) / sx / metres, y = (height - fy - ty) / sy / metres.
     const k = ratio;
     gl.useProgram(this.program!);
+    gl.uniform1i(this.uniforms!.crowns, 0);
     gl.uniform4f(this.uniforms!.cell, k, left, -k, top + frame.height * k);
     gl.uniform2f(this.uniforms!.map, mapCells, mapCells);
     gl.uniform2f(this.uniforms!.size, this.grid.width, this.grid.height);
@@ -220,6 +229,20 @@ export class DirectCache {
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.useProgram(null);
     return true;
+  }
+
+  /** The bank trees' crowns of the frame `draw` just showed, blended over what is drawn since: the same grid, cell uniforms
+   * and filter. */
+  drawCrowns(): void {
+    const gl = this.gl;
+    if (!this.program || !this.grid.texture) return;
+    gl.useProgram(this.program);
+    gl.uniform1i(this.uniforms!.crowns, 1);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.grid.texture);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.useProgram(null);
   }
 
   private ensure(width: number, height: number): boolean {
@@ -244,7 +267,7 @@ export class DirectCache {
         return !(this.failed = true);
       }
       this.program = program;
-      this.uniforms = { cell: gl.getUniformLocation(program, 'uCell'), map: gl.getUniformLocation(program, 'uMapCells'), size: gl.getUniformLocation(program, 'uSize') };
+      this.uniforms = { cell: gl.getUniformLocation(program, 'uCell'), map: gl.getUniformLocation(program, 'uMapCells'), size: gl.getUniformLocation(program, 'uSize'), crowns: gl.getUniformLocation(program, 'uCrowns') };
       gl.useProgram(program);
       gl.uniform1i(gl.getUniformLocation(program, 'uCache'), 0);
       gl.useProgram(null);

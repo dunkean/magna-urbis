@@ -7,7 +7,7 @@ import { LAND_ORDER } from '../scene';
 import { RegionalRevision } from '../regionalRevision';
 import type { Rect4 } from '../view';
 import type { LiveLayer, CoverageQuery } from '../live/contract';
-import { createOverlayLayer } from '../live/overlayLayer';
+import { createOverlayLayer, type OverlayHost } from '../live/overlayLayer';
 import { noteLiveUnit } from '../live/liveStats';
 import type { CanvasLike } from './contract';
 import type { CartographyContext } from './context';
@@ -75,7 +75,7 @@ export function createLiveHost(c: CartographyContext) {
     ]);
   };
 
-  function createLiveLayer(gl: WebGL2RenderingContext, grass?: () => CoverageQuery | undefined, sheetTrees?: () => CoverageQuery | undefined): LiveLayer | undefined {
+  function createLiveLayer(gl: WebGL2RenderingContext, grass?: () => CoverageQuery | undefined, sheetTrees?: () => CoverageQuery | undefined, overWater?: OverlayHost['overWater']): LiveLayer | undefined {
     if (deps.raster === false || !deps.invalidate) return undefined;
     const ink = deps.semantic?.createInk?.(gl);
     return createOverlayLayer(gl, {
@@ -141,6 +141,7 @@ export function createLiveHost(c: CartographyContext) {
       now,
       grass,
       sheetTrees,
+      overWater,
     });
   }
 

@@ -2,7 +2,7 @@ import { DrapeCoverage } from '../world/contract';
 import { Retained } from './retained';
 /** One prepared world drawing serves both the overhead map and the terrain drape. */
 import { resetLiveState, type LiveFrame, type LiveLayer, type LiveLayerStats, type CoverageQuery } from './contract';
-import { CRISP_MARK, SHEET_TREES_BEGIN, SHEET_TREES_END, TUFT_MARK, type DisplayList, type DrawOp, type GeometryPreparationStep, type LivePart } from '../gpu/contract';
+import { CRISP_MARK, WATER_MARK, SHEET_TREES_BEGIN, SHEET_TREES_END, TUFT_MARK, type DisplayList, type DrawOp, type GeometryPreparationStep, type LivePart } from '../gpu/contract';
 import { contextGeneration } from '../gpu/context';
 import { markIndex, splitList } from '../gpu/listTools';
 import { createLiveRasterizer, vectorSubmission } from '../gpu/liveRasterizer';
@@ -25,6 +25,9 @@ export interface OverlayHost {
   /** Where the Parchment's 3D grass stands (render/world/treesLayer.ts): the drape leaves the flat pen tufts there. */
   grass?(): CoverageQuery | undefined;
   sheetTrees?(): CoverageQuery | undefined;
+  /** Draws over the water of an overhead frame, under its roads: the crowns of the bank trees painted in the ground below.
+   * Undefined when this frame has none. */
+  overWater?(frame: LiveFrame): (() => void) | undefined;
 }
 
 interface Drawing {
@@ -32,6 +35,8 @@ interface Drawing {
   above: DisplayList;
   over?: DisplayList;
   below?: DisplayList;
+  /** The last part, `over` or else `above`, cut after its water, for `overWater`. */
+  aroundCrowns?: readonly [DisplayList, DisplayList];
   isolated: boolean;
   multiplyGroup: boolean;
   directInk: boolean;
@@ -82,6 +87,10 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     const end = Math.max(split, lastComposite + 1);
     const [whole, over] = isolated && end < list.ops.length ? splitList(list, end) : [list, undefined];
     const [below, above] = split > 0 ? splitList(whole, split) : [undefined, whole];
+    const last = over ?? above,
+      lastStart = list.ops.length - last.ops.length,
+      waterEnd = host.overWater ? markIndex(list, WATER_MARK) : -1;
+    const aroundCrowns = waterEnd > lastStart ? splitList(last, waterEnd - lastStart) : undefined;
     const paint = host.drapeInputs(light);
     yield* raster.prepareSteps(list, host.invalidate);
     const multiplyGroup = isolated && whole.ops.every(op => op.type !== 'clear' && (op.composite === 'source-over' || op.composite === 'multiply'));
@@ -98,7 +107,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
         for (let i = treeStart; i < mark.at; i++) coveredOps.set(list.ops[i], 1 << DrapeCoverage.SheetTrees);
       }
     }
-    return { whole, above, below, over, isolated, multiplyGroup, directInk: isolated && lastComposite < split, paint, coveredOps, coverageMask };
+    return { whole, above, below, over, aroundCrowns, isolated, multiplyGroup, directInk: isolated && lastComposite < split, paint, coveredOps, coverageMask };
   };
 
   const fail = (error: unknown, stage: 'upload' | 'present', content = host.contentRevision()): void => {
@@ -129,7 +138,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     }
     return covered;
   };
-  const draw = (frame: InkFrame, pass: 'group' | 'over' | 'drape', multiplyGroup = false, coverage = 0): void => {
+  const draw = (frame: InkFrame, pass: 'group' | 'over' | 'drape', multiplyGroup = false, coverage = 0, crowns?: () => void): void => {
     const [sx, sy, tx, ty] = frame.worldToPixel;
     post[0] = sx;
     post[3] = sy;
@@ -151,13 +160,23 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       const { drawCalls, triangles, ms, ops, clips } = raster.lastStats();
       addStats({ drawCalls, triangles, ms, ops, clips, fanTriangles: fan, solidTriangles: solid, strokeTriangles: stroke, spriteTriangles: sprite, late });
     };
+    /** The last part of the drawing, with the crowns between its water and its roads. */
+    const replayLast = (shown: Drawing): void => {
+      if (!crowns || !shown.aroundCrowns) return replay(shown.over ?? shown.above);
+      const [water, rest] = shown.aroundCrowns;
+      replay(water);
+      resetLiveState(gl, frame.target, frame.width, frame.height);
+      crowns();
+      resetLiveState(gl, frame.target, frame.width, frame.height);
+      replay(rest);
+    };
     if (pass === 'over') {
       const before = stats.late;
       if (drawing.shown?.directInk && host.ink?.visible()) {
         host.ink.draw(frame);
         addStats(host.ink.stats());
       }
-      if (drawing.shown?.over) replay(drawing.shown.over);
+      if (drawing.shown?.over) replayLast(drawing.shown);
       stats.lateTotal += stats.late - before;
       return;
     }
@@ -165,7 +184,11 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
       if (drawing.shown?.below) replay(drawing.shown.below);
       host.ink.draw(pass === 'drape' ? { ...frame, drapeTile: true } : frame);
       addStats(host.ink.stats());
-      if (drawing.shown) replay(drawing.shown.above);
+      if (drawing.shown?.over) replay(drawing.shown.above);
+      else if (drawing.shown) replayLast(drawing.shown);
+    } else if (drawing.shown && !drawing.shown.over && crowns) {
+      if (drawing.shown.below) replay(drawing.shown.below);
+      replayLast(drawing.shown);
     } else if (drawing.shown) replay(drawing.shown.whole);
     if (pass === 'drape' && drawing.shown?.over) replay(drawing.shown.over);
     stats.lateTotal += stats.late;
@@ -235,7 +258,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     },
     draw(frame, multiplyGroup) {
       try {
-        draw(frame, 'group', multiplyGroup);
+        draw(frame, 'group', multiplyGroup, 0, host.overWater?.(frame));
         if (!retrying) presentRetries = 0;
       } catch (error) {
         presentFailed(error);
@@ -246,7 +269,7 @@ export function createOverlayLayer(gl: WebGL2RenderingContext, host: OverlayHost
     drawOver(frame) {
       if (!drawing.shown?.over && !drawing.shown?.directInk) return;
       try {
-        draw(frame, 'over');
+        draw(frame, 'over', false, 0, host.overWater?.(frame));
       } catch (error) {
         presentFailed(error);
       } finally {

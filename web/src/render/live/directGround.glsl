@@ -11,6 +11,9 @@ uniform vec4 uDirectMap;
 uniform vec4 uDirectSun;
 uniform int uDirectMode;
 uniform bool uDirectNight;
+// The crowns of bank trees overhang the water, which is drawn over this pass: 0 the opaque ground, 1 the ground with
+// 1 - their cover in alpha (the retained grid, directCache.ts), 2 those crowns alone, premultiplied.
+uniform int uDirectCrowns;
 
 layout(location = 0) out vec4 oDirect;
 
@@ -22,9 +25,11 @@ void main() {
   Material m = materialDefault();
   float land = paperGround(world, fp, m.albedo, m.normal, m.height);
   // Plain wood marks under PAPER_MARK_FOOTPRINT, as the paper-marks pass draws them (scalloped marks stay baked).
+  paperBankCrown = 0.0;
   if (land > 0.0 && uPaperSymbols == 1 && fp < PAPER_MARK_FOOTPRINT) {
     Occupation o = occAt(world);
-    if (paperWooded(o, fp) && o.woods > 0.0) m.albedo = paperMarks(m.albedo, world, fp, paperMarkVisibility(fp));
+    // A little past the wood's edge: crowns over the water and the shadows of its southeastern marks.
+    if (paperWooded(o, fp + 6.0) && o.woods > -3.0) m.albedo = paperMarks(m.albedo, world, fp, paperMarkVisibility(fp));
   }
   if (land > 0.0) paperFinish(world, fp, land, m);
   // The baked planes hold unorm bytes: the same clamp keeps the lit colour identical.
@@ -35,5 +40,10 @@ void main() {
     rgb *= pow(gain, 1.0 / 2.2);
   }
   if (uDirectNight) rgb = moonlight(rgb);
-  oDirect = vec4(rgb, 1.0);
+  // The soft rim of a brush is mixed with the ground under it: only its body goes over the water.
+  float crown = sm(0.35, 0.85, paperBankCrown);
+  // The border cells of the retained grid keep their alpha for the map's edge.
+  if (any(lessThan(world, uDirectMap.xy + 2.0 * fp)) || any(greaterThan(world, uDirectMap.zw - 2.0 * fp))) crown = 0.0;
+  if (uDirectCrowns == 2) oDirect = vec4(rgb * crown, crown);
+  else oDirect = vec4(rgb, uDirectCrowns == 1 ? 1.0 - crown : 1.0);
 }

@@ -215,6 +215,9 @@ export interface DisplayList {
 /** Mark between the soft area prefix of a retained map list (land-use tints, washes, furrows: baked once per region
  * by the live overlay) and the layers that stay crisp (lines, water cut, roads, symbols), replayed at every frame. */
 export const CRISP_MARK = 'crisp';
+/** Mark after the rivers and lakes of a live map list, before the farmsteads and roads: the crowns of the bank trees go here
+ * (live/overlayLayer.ts `overWater`). */
+export const WATER_MARK = 'water-end';
 /** Mark just before a sprite batch of the Parchment's grass tufts (cartography/symbols.ts recordPenBlocks): the tilted
  * drape leaves them out where the 3D grass stands (live/overlayLayer.ts). */
 export const TUFT_MARK = 'tufts';
