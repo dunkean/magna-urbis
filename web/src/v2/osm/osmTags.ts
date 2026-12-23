@@ -23,6 +23,30 @@ export const HIGHWAY: Record<string, { region?: string; kind?: string; rank?: nu
   bridleway: { region: 'track', width: 2 },
 };
 
+/** OSM `roof:shape` → massing roof kind. */
+export const ROOF: Record<string, string> = {
+  gabled: 'gable',
+  hipped: 'hip',
+  flat: 'flat',
+  dome: 'dome',
+  onion: 'dome',
+  pyramidal: 'pyramid',
+  conical: 'cone',
+  round: 'barrel',
+  'half-hipped': 'hip',
+  half_hipped: 'hip',
+  skillion: 'flat',
+  mansard: 'hip',
+  gambrel: 'gable',
+  saltbox: 'gable',
+};
+export const lookup = <T>(values: Record<string, T>, key: string): T | undefined => (Object.hasOwn(values, key) ? values[key] : undefined);
+/** Leading number of a tag value, decimal comma accepted. */
+export const num = (v: unknown): number | undefined => {
+  const n = parseFloat(String(v ?? '').replace(',', '.'));
+  return Number.isFinite(n) ? n : undefined;
+};
+
 export const LANDUSE: Record<string, string> = { farmland: 'field', vineyard: 'orchard', orchard: 'orchard', meadow: 'meadow', grass: 'meadow', forest: 'forest', allotments: 'garden', village_green: 'commons', recreation_ground: 'commons', farmyard: 'pasture' };
 export const NATURAL: Record<string, string> = { wood: 'forest', scrub: 'commons', grassland: 'meadow', heath: 'commons', wetland: 'marsh' };
 export const URBAN_LANDUSE = new Set(['residential', 'commercial', 'retail', 'industrial', 'religious', 'civic', 'education', 'military']);

@@ -103,6 +103,11 @@ export function barrierQuery(bbox: string): string {
 export function coastlineQuery(bbox: string): string {
   return `[out:json][timeout:120];way["natural"="coastline"](${bbox});out geom;`;
 }
+const partSelectors = (bbox: string) => ['way', 'relation'].map(type => `${type}["building:part"]["building:part"!="no"](${bbox});`);
+/** Masses of the buildings mapped in parts (towers, naves, wings): a query of its own, so a cached main query stays valid. */
+export function buildingPartQuery(bbox: string): string {
+  return `[out:json][timeout:120];(${partSelectors(bbox).join('')});out geom;`;
+}
 /** The admin_level=8 boundary named `commune` crossing the square. */
 export function communeQuery(bbox: string, commune: string): string {
   return `[out:json][timeout:90];${communeSelector(bbox, commune)}out geom;`;
@@ -112,12 +117,14 @@ export function communeQuery(bbox: string, commune: string): string {
 export function overpassImportQuery(bbox: string, commune?: string, importBuildings = true): string {
   const isOneOf = (key: string, values: string[]) => `["${key}"~"^(${values.join('|')})$"]`;
   const building = '["building"]["building"!="no"]';
+  const [wayParts, relationParts] = importBuildings ? partSelectors(bbox) : ['', ''];
   const land = isOneOf('landuse', [...Object.keys(LANDUSE), ...URBAN_LANDUSE, 'reservoir', 'basin']);
   return `[out:json][timeout:${OVERPASS_IMPORT_TIMEOUT_SECONDS}];
 (
   way${isOneOf('highway', Object.keys(HIGHWAY))}["footway"!~"^(sidewalk|crossing)$"](${bbox});
   way["highway"="pedestrian"]["area"="yes"](${bbox});
   ${importBuildings ? `way${building}(${bbox});` : ''}
+  ${wayParts}
   way["natural"="water"](${bbox});
   way["natural"="coastline"](${bbox});
   way${isOneOf('waterway', [...Object.keys(RIVER_WIDTH), 'riverbank'])}(${bbox});
@@ -133,6 +140,7 @@ export function overpassImportQuery(bbox: string, commune?: string, importBuildi
 )->.ways;
 (
   ${importBuildings ? `relation${building}(${bbox});` : ''}
+  ${relationParts}
   relation["natural"="water"](${bbox});
   relation${land}(${bbox});
   node["barrier"="city_gate"](${bbox});
@@ -220,8 +228,9 @@ export async function fetchOsmFeatures(square: OsmSquare, options: { commune?: s
   const osm = await fetchers.overpass(overpassQuery(bbox), bbox);
   const barriers = await fetchers.overpass(barrierQuery(bbox), `barriers ${bbox}`);
   const coast = await fetchers.overpass(coastlineQuery(bbox), `coastline ${bbox}`);
+  const parts = await fetchers.overpass(buildingPartQuery(bbox), `parts ${bbox}`);
   const known = new Set(osm.elements.map(e => `${e.type}/${e.id}`));
-  for (const extra of [...barriers.elements, ...coast.elements]) if (!known.has(`${extra.type}/${extra.id}`)) osm.elements.push(extra);
+  for (const extra of [...barriers.elements, ...coast.elements, ...parts.elements]) if (!known.has(`${extra.type}/${extra.id}`)) osm.elements.push(extra);
   let commune: OsmElement | undefined;
   if (options.commune) {
     const found = await fetchers.overpass(communeQuery(bbox, options.commune), `commune ${options.commune}`);

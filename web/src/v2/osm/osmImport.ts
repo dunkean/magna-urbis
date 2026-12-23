@@ -18,8 +18,9 @@ import { createGrid, slopeGrid } from '../../gen/core/grid';
 import { priorityFlood, accumulate } from '../../gen/terrain/hydrology';
 import { cultureHouseLook } from '../../render/farmRoofs';
 import { OSM_ATTRIBUTION, osmProjection, type OsmElement, type OverpassReply } from './osmSources';
-import { HIGHWAY, LANDUSE, NATURAL, RIVER_WIDTH, URBAN_LANDUSE } from './osmTags';
+import { HIGHWAY, LANDUSE, NATURAL, RIVER_WIDTH, ROOF, URBAN_LANDUSE, lookup, num } from './osmTags';
 import { clipOsmArea, clipOsmLine, osmSeaAreas } from './osmCrop';
+import { attachParts, churchVolumes, partVolumes, type Church, type MonumentVolume, type OsmPart } from './osmMonument';
 
 export interface OsmImportOptions {
   lat: number;
@@ -57,8 +58,6 @@ type P = { x: number; y: number };
 type Area = { outer: P[]; holes: P[][] };
 type Tags = Record<string, string>;
 
-/** OSM `roof:shape` → massing roof kind. */
-const ROOF: Record<string, string> = { gabled: 'gable', hipped: 'hip', flat: 'flat', dome: 'dome', pyramidal: 'pyramid', conical: 'cone', round: 'barrel', half_hipped: 'hip', skillion: 'flat', mansard: 'hip', gambrel: 'gable', saltbox: 'gable' };
 const KIND: Record<string, string> = {
   house: 'domestic',
   detached: 'domestic',
@@ -89,11 +88,6 @@ const KIND: Record<string, string> = {
 };
 /** OSM barrier → lot boundary material and default height (m). */
 const BARRIER: Record<string, { material: 'fence' | 'wall' | 'hedge'; height: number }> = { fence: { material: 'fence', height: 1.2 }, wall: { material: 'wall', height: 1.8 }, retaining_wall: { material: 'wall', height: 1.2 }, hedge: { material: 'hedge', height: 1.6 } };
-const lookup = <T>(values: Record<string, T>, key: string): T | undefined => (Object.hasOwn(values, key) ? values[key] : undefined);
-const num = (v: unknown): number | undefined => {
-  const n = parseFloat(String(v ?? '').replace(',', '.'));
-  return Number.isFinite(n) ? n : undefined;
-};
 const round2 = (v: number): number => Math.round(v * 100) / 100;
 /** Relief under the OSM sea and over its coast (m): the drawn shore is the zero line of the relief, so it follows the
  * coastline ways instead of the DEM's noise around sea level. */
@@ -355,10 +349,11 @@ export function importOsm(input: OsmImportInput): OsmImport {
     landAreas: { kind: string; poly: P[]; holes?: P[][] }[] = [],
     footprint: Area[] = [],
     places: { name: string; place: string; p: P }[] = [],
+    parts: OsmPart[] = [],
     coastWays: (P | null)[][] = [];
   let roadSerial = 0;
   /** OSM identity and use of each building, for the 3D scene (not written into the world's urban layer). */
-  const buildingRoles = new Map<Building, { osmId: string; function: string; curtain: boolean; tower: boolean }>();
+  const buildingRoles = new Map<Building, { osmId: string; function: string; curtain: boolean; tower: boolean; church?: Church }>();
   for (const el of osm.elements) {
     const t: Tags = el.tags ?? {};
     if (el.type === 'node') {
@@ -404,6 +399,8 @@ export function importOsm(input: OsmImportInput): OsmImport {
       coastWays.push(el.geometry.map(point => point && project(point.lat, point.lon)));
       continue;
     }
+    // A part describes a mass of the building that holds it, never a building of its own.
+    if (t['building:part'] && t['building:part'] !== 'no' && (!t.building || t.building === 'no')) for (const area of mapAreas(el, true)) parts.push({ area, tags: t });
     // Buildings of the data are kept whatever the mode: the generated mode only fills the gaps between them.
     if (t.building && t.building !== 'no') {
       for (const a of mapAreas(el, true)) {
@@ -429,6 +426,9 @@ export function importOsm(input: OsmImportInput): OsmImport {
           tagged = t.height !== undefined || t['building:levels'] !== undefined;
         const fixedHeight = tagged ? height : tower ? 15 : curtain ? 10 : religious ? 18 : castle ? 16 : height;
         const osmRoof = lookup(ROOF, t['roof:shape']);
+        // Christian plans only, and none under a dome or another roof covering the whole building.
+        const churchBuilding = ['church', 'cathedral', 'chapel'].includes(t.building);
+        const church = (t.religion ? t.religion === 'christian' : churchBuilding) && religious && !tower && !curtain && (!osmRoof || osmRoof === 'gable' || osmRoof === 'hip');
         const building: Building = {
           poly: a.outer,
           courtyards: a.holes,
@@ -443,7 +443,13 @@ export function importOsm(input: OsmImportInput): OsmImport {
           ...(osmRoof ? { osmRoof } : {}),
         };
         buildings.push(building);
-        buildingRoles.set(building, { osmId: `${el.type}-${el.id}`, function: religious ? 'religious' : castle || tower || curtain ? 'defensive' : building.kind === 'domestic' ? 'domestic' : 'mixed', curtain, tower });
+        buildingRoles.set(building, {
+          osmId: `${el.type}-${el.id}`,
+          function: religious ? 'religious' : castle || tower || curtain ? 'defensive' : building.kind === 'domestic' ? 'domestic' : 'mixed',
+          curtain,
+          tower,
+          ...(church ? { church: { type: t.building, height: num(t.height) } } : {}),
+        });
         if ((religious || castle) && t.name) landmarks.push({ kind: castle ? 'castle' : t.building === 'cathedral' ? 'cathedral' : 'church', poly: a.outer, name: t.name });
       }
       continue;
@@ -740,6 +746,25 @@ export function importOsm(input: OsmImportInput): OsmImport {
       b.height = round2(floors * 3.1 + 2);
     }
   }
+  // Roof cover of a volume: tiles or stone on the landmarks, the culture's cover elsewhere (stone when it cannot lie flat).
+  const coverOf = (roof: string, landmark: boolean): string => (landmark ? (roof === 'flat' ? 'stone' : 'tile') : roof === 'flat' && !['earth', 'plaster', 'stone', 'turf', 'snow'].includes(look.cover) ? 'stone' : look.cover);
+  /** Masses of the buildings that are more than one block (osmMonument.ts). */
+  const masses = new Map<Building, MonumentVolume[]>();
+  const outlines = buildings.map(b => ({ outer: b.poly, holes: b.courtyards })),
+    attached = attachParts(outlines, parts);
+  let fromParts = 0;
+  for (const [i, b] of buildings.entries()) {
+    const role = buildingRoles.get(b)!,
+      cover = (roof: string): string => coverOf(roof, role.function === 'religious' || role.function === 'defensive'),
+      own = attached.get(i),
+      mapped = own && partVolumes(outlines[i], own, cover),
+      volumes = mapped ?? (role.church && churchVolumes(outlines[i], role.church, cover));
+    if (!volumes) continue;
+    if (mapped) fromParts++;
+    masses.set(b, volumes);
+    b.height = round2(Math.max(...volumes.map(v => v.eave_m + v.rise_m)));
+  }
+  if (masses.size) log.push(`Buildings in several masses: ${fromParts} from building:part, ${masses.size - fromParts} churches from their plan`);
   const population = Math.round(buildings.filter(b => b.kind === 'domestic' || b.kind === 'collective' || b.kind === 'mixed').length * 3.5);
   const named = streets.filter(s => s.name);
   for (const s of streets) delete s.name;
@@ -837,8 +862,8 @@ export function importOsm(input: OsmImportInput): OsmImport {
       e = at(u1 - inset);
     const ridges = roof === 'gable' || roof === 'hip' || roof === 'barrel' ? [[round2(a.x), round2(a.y), round2(e.x), round2(e.y)]] : [];
     const eave = Math.max(2.5, b.height - rise);
-    const cover = landmark ? (roof === 'flat' ? 'stone' : 'tile') : roof === 'flat' && !['earth', 'plaster', 'stone', 'turf', 'snow'].includes(look.cover) ? 'stone' : look.cover;
-    return { floors: b.storeys, eave_m: round2(eave), rise_m: round2(rise), roof, ridges, cover, wall: landmark ? 'stone' : look.wall, tone: round2(0.85 + 0.15 * ((serial * 0.618034) % 1)) };
+    const volumes = masses.get(b);
+    return { floors: b.storeys, eave_m: round2(eave), rise_m: round2(rise), roof, ridges, cover: coverOf(roof, landmark), wall: landmark ? 'stone' : look.wall, tone: round2(0.85 + 0.15 * ((serial * 0.618034) % 1)), ...(volumes ? { volumes } : {}) };
   };
   const sceneBuildings = buildings.map((b, i) => {
     const role = buildingRoles.get(b),
