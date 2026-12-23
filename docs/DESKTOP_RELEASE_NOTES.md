@@ -12,11 +12,11 @@
 - OpenStreetMap import: large monuments are no longer raised as one block. Mapped building parts give their own heights and roofs, and churches without parts are split into nave, transept, choir and towers when their footprint shows it.
 - Satellite: in a tilted view, the shadows cast by the relief follow the height shown on screen.
 - More pueblo houses get a public way up to their terraces.
-- Maps with lakes keep their colours when seen from afar: the whole ground no longer takes a blue-green veil.
 
 ## Alpha 0.3.25
 
 - Desktop, Windows: the map no longer stays empty with recent NVIDIA drivers. Two ground programs (forest crowns, cavern floors) crashed their Vulkan driver.
+- Maps with lakes keep their colours when seen from afar: the whole ground no longer takes a blue-green veil.
 - New parcel setting: Minimum street front. House lots are cut at least this wide, except a few irregular ones; 0 keeps the culture's smallest house.
 - The native engine can load culture packs at startup (`--culture-packs`), to adjust or add cultures without rebuilding it.
 - Cultures added through the contribution manifest farm like the culture they start from.
