@@ -726,7 +726,8 @@ export class StudioClient {
       if (!renderGeometryReady()) await loadRenderGeometry();
       while (this.mapSetting) await this.mapSetting;
       const world = this.presentWorld(source, settings);
-      const existing = this.map;
+      // A view that lost WebGL for good keeps its simplified drawing: an export asks for a context of its own.
+      const existing = this.map?.webglUnavailable ? undefined : this.map;
       const renderer = existing ?? new MapRenderer(() => {});
       renderer.resourceSource = w => this.resources(w);
       this.mapPreparing++;

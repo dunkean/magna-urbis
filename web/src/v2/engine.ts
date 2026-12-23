@@ -593,8 +593,9 @@ function assertRegion(world: World, settings: V2Settings): void {
   if (!world.site || !world.settlements?.length) throw new Error('Place the settlement sites and roads first.');
 }
 
-/** Independent native cities computed at once (the engine has one thread per connection). */
-const TOWN_CONCURRENCY = 4;
+/** Independent native cities computed at once (the engine has one thread per connection; a browser opens six to one
+ * server). Past the first large towns, four leave half of a 16-thread machine idle. */
+const TOWN_CONCURRENCY = Math.max(4, Math.min(6, Math.floor((globalThis.navigator?.hardwareConcurrency ?? 8) / 2)));
 /** Towns of a WASM run generated at once (1: one by one). Threads package only: the towns share this worker's
  * engine and their quarters run as parallel items of its rayon pool (`urban_quarters_batch`). Memory bounds the
  * count (`townLanes.ts`). Single-thread lane workers measured slower than one by one (2026-11-20): not used. */

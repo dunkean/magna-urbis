@@ -162,12 +162,12 @@ function fingerprint(value: unknown): string {
   );
 }
 const roadFingerprints = new WeakMap<Street[], string>();
-/** Roads are immutable regional products. Serialize their sorted keys once while preserving
- * the exact historical composition-key bytes (the roads remain an array, never an encoded string). */
+/** Roads are immutable regional products: digested once. A town keeps about ten keys built from this one, so the roads
+ * of a large region written out in full weighed several megabytes per town. */
 export function townCompositionFingerprint(before: unknown[], roads: Street[], after: unknown[] = []): string {
   let retained = roadFingerprints.get(roads);
   if (retained === undefined) {
-    retained = fingerprint(roads);
+    retained = JSON.stringify('roads:' + fingerprintBytes(new TextEncoder().encode(fingerprint(roads))));
     roadFingerprints.set(roads, retained);
   }
   return '[' + [fingerprint(before).slice(1, -1), retained, fingerprint(after).slice(1, -1)].filter(Boolean).join(',') + ']';
@@ -291,6 +291,18 @@ function townRegion(settings: V2Settings, world: World): SettlementRegion {
     climate = effective.climateValues!,
     native = (world.terrain as typeof world.terrain & { v2NativeTerrain?: import('../../../rust/bridge/terrain').TerrainData }).v2NativeTerrain;
   return { seed: settings.options.seed, temperature: climate.temperature, precipitation: climate.precipitation, biome: effective.climateZone ?? 'temperate', x: native?.x ?? 0, y: native?.y ?? 0 };
+}
+
+const townRasters = new WeakMap<SettlementRaster, { region: string; raster: SettlementRaster }>();
+/** The terrain of the town engine. Towns generated together send the same object: the native engine then receives and
+ * prepares it once for all its sessions (`uploadNativeRaster`). */
+function townRaster(settings: V2Settings, world: World): SettlementRaster {
+  const planning = rustSettlementRaster(world),
+    region = townRegion(settings, world),
+    key = JSON.stringify(region);
+  let held = townRasters.get(planning);
+  if (held?.region !== key) townRasters.set(planning, (held = { region: key, raster: { ...planning, region } }));
+  return held.raster;
 }
 
 type CityGroundTerrain = World['terrain'] & { v2CityGround?: CityGroundRaster };
@@ -538,7 +550,7 @@ export async function generateRustTown(
         await retained.priming;
         continue;
       }
-      raster = { ...rustSettlementRaster(world), region: townRegion(settings, world) };
+      raster = townRaster(settings, world);
       if (floor?.length) {
         const strips = floor.map(([x, y, end, top]): polygonClipping.Polygon => [
           [

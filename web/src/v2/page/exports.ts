@@ -27,8 +27,8 @@ import ExportWorker from '../export.worker?worker';
 import type { SvgGroundImage } from '../export.worker';
 import { migrateUrbanSeeds } from '../urbanSeeds';
 import { $ } from './dom';
-import { projectWorld } from '../project';
-import { projectJob } from './projectWorkers';
+import { MAX_JSON_PROJECT_BYTES, projectWorld } from '../project';
+import { writeProject } from './projectWorkers';
 import { recipeExportRequest } from './recipeSharing';
 import { captureWorldPng } from './worldNavigation';
 import { autosaveHeld } from '../autosave';
@@ -44,6 +44,9 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
+
+  /** The last SVG was written without its relief background. */
+  let missingRelief = false;
 
   async function svgExport(world: World, width: number, { settings, resolved }: ReturnType<typeof exportAppearance>, layers: Partial<ExportLayers>, area?: ExportArea): Promise<Blob> {
     if (!supportsSvgExport(resolved)) throw new Error(translate('SVG is unavailable for the current style. Use PNG.'));
@@ -61,8 +64,15 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const rect = frameBounds(frame);
     let ground: SvgGroundImage | undefined;
     if (display.raster !== false && layers.terrain !== false) {
-      const png = await state.client.exportMapPng(world, settings, resolved, frame, { ...layers, water: false, landuse: false }, true);
-      ground = { png, rect };
+      try {
+        const png = await state.client.exportMapPng(world, settings, resolved, frame, { ...layers, water: false, landuse: false }, true);
+        ground = { png, rect };
+      } catch (error) {
+        // Only this background picture needs the graphics card: the vector map is still worth having without it.
+        actions.log(`SVG relief background: ${error instanceof Error ? error.message : String(error)}`);
+        display.raster = false;
+        missingRelief = true;
+      }
     }
     const worker = new ExportWorker();
     try {
@@ -131,14 +141,25 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     return state.client.exportMapPng(world, settings, resolved, mapExportFrame(world, width, area?.rect), layers);
   }
 
-  async function svgMapExport(width: number, crop: boolean): Promise<Blob | null> {
+  async function svgMapExport(width: number, crop: boolean): Promise<{ blob: Blob; missingRelief: boolean } | null> {
+    missingRelief = false;
     const world = state.world!;
     const appearance = exportAppearance(world);
     const layers = exportLayers();
-    const area = crop ? await mapExportArea(world, width, appearance, layers) : undefined;
+    let area: ExportArea | null | undefined;
+    try {
+      area = crop ? await mapExportArea(world, width, appearance, layers) : undefined;
+    } catch (error) {
+      // No picture to choose the area on without WebGL: the vector map is exported whole.
+      actions.log(`SVG area preview: ${error instanceof Error ? error.message : String(error)}`);
+      appearance.resolved.ground.layers.relief = false;
+      area = undefined;
+      missingRelief = true;
+    }
     if (area === null) return null;
     setText($('#export-note'), 'Rendering the export…');
-    return svgExport(world, width, appearance, layers, area);
+    const blob = await svgExport(world, width, appearance, layers, area);
+    return { blob, missingRelief };
   }
 
   function exportAppearance(world: World | undefined, detailed = false) {
@@ -370,6 +391,14 @@ export function mountExports(state: PageState, actions: PageActions): void {
     'Hauteur (m)': { en: 'Height (m)', fr: 'Hauteur (m)' },
     'Names · JSON': { en: 'Names · JSON', fr: 'Noms · JSON' },
     'Faithful reproduction requires the same engine version.': { en: 'Faithful reproduction requires the same engine version.', fr: 'Une reconstruction fidèle exige la même version du moteur.' },
+    'JSON project downloaded, but it is too large to be opened here again (256 MiB maximum). Use Save map to keep this map.': {
+      en: 'JSON project downloaded, but it is too large to be opened here again (256 MiB maximum). Use Save map to keep this map.',
+      fr: 'Projet JSON téléchargé, mais il est trop gros pour être rouvert ici (256 Mio maximum). Utilisez Enregistrer la carte pour conserver cette carte.',
+    },
+    'SVG downloaded without its relief background: WebGL is unavailable. Reload the page to try again.': {
+      en: 'SVG downloaded without its relief background: WebGL is unavailable. Reload the page to try again.',
+      fr: 'SVG téléchargé sans son fond de relief : WebGL est indisponible. Rechargez la page pour réessayer.',
+    },
     'Wait for the current edit to finish before exporting.': { en: 'Wait for the current edit to finish before exporting.', fr: 'Attendez la fin de la retouche en cours avant d’exporter.' },
   });
 
@@ -404,12 +433,13 @@ export function mountExports(state: PageState, actions: PageActions): void {
     try {
       const name = `magna-urbis-${state.settings.options.seed.replace(/[^\w-]/g, '_').slice(0, 45)}`;
       if (format === 'binary') {
-        const buffer = await projectJob<ArrayBuffer>({ action: 'serialize-binary', settings: state.settings, world: savedWorld, mods: state.mods });
-        actions.download(new Blob([buffer], { type: 'application/octet-stream' }), `${name}.project.muproj`);
+        actions.download(await writeProject('binary', { settings: state.settings, world: savedWorld, mods: state.mods }), `${name}.project.muproj`);
       } else if (format === 'capture') {
         actions.download(await captureWorldPng(state), `${name}.view.png`);
       } else if (format === 'project' || format === 'recipe') {
-        actions.download(await projectJob<Blob>(format === 'recipe' ? recipeExportRequest(state.settings, state.mods, savedWorld?.mapSize) : { action: 'serialize', settings: state.settings, world: savedWorld, mods: state.mods }), `${name}.${format}.json`);
+        const file = await writeProject('json', format === 'recipe' ? recipeExportRequest(state.settings, state.mods, savedWorld?.mapSize) : { settings: state.settings, world: savedWorld, mods: state.mods });
+        actions.download(file, `${name}.${format}.json`);
+        if (file.size > MAX_JSON_PROJECT_BYTES) success = 'JSON project downloaded, but it is too large to be opened here again (256 MiB maximum). Use Save map to keep this map.';
       } else if (format === 'names') {
         const naming = state.settings.naming ?? {};
         actions.download(new Blob([JSON.stringify({ format: 'magna-urbis-v2-names', version: 1, places: naming.places ?? {}, labels: naming.labels ?? {} }, null, 2)], { type: 'application/json' }), `${name}.names.json`);
@@ -437,7 +467,11 @@ export function mountExports(state: PageState, actions: PageActions): void {
           const result = await exporter.meshMapExport(format, name, width, crop);
           blob = result?.blob ?? null;
           extension = result?.extension ?? format;
-        } else blob = await exporter.svgMapExport(width, crop);
+        } else {
+          const result = await exporter.svgMapExport(width, crop);
+          blob = result?.blob ?? null;
+          if (result?.missingRelief) success = 'SVG downloaded without its relief background: WebGL is unavailable. Reload the page to try again.';
+        }
         if (!blob) return;
         actions.download(blob, `${name}.${extension}`);
       }

@@ -84,6 +84,10 @@ export class MapRenderer {
   get element(): HTMLDivElement {
     return this.view.element;
   }
+  /** The view fell back to its simplified drawing for the rest of the session. */
+  get webglUnavailable(): boolean {
+    return this.map.webglUnavailable;
+  }
   get stats(): Record<string, unknown> {
     return this.map.stats;
   }

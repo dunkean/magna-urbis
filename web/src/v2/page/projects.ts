@@ -9,10 +9,10 @@ import type { World } from '../../gen/types';
 import { readHeightmap } from '../../ui/terrainHeightmap';
 import { acceptHeightmap, heightmapPixels } from '../heightmapModel';
 import { mountHeightmapImportOptions } from '../heightmapLibrary';
-import { projectWorld, validateSettings } from '../project';
+import { MAX_JSON_PROJECT_BYTES, projectWorld, validateSettings } from '../project';
 import type { V2Settings } from '../contracts';
 import { applyBuildingEdits } from '../edits';
-import { isBinaryProject, MAX_BINARY_PROJECT_BYTES } from '../projectBinary';
+import { isBinaryProject, MAX_BINARY_PROJECT_BYTES, openProjectPayload } from '../projectBinary';
 import { resolveAutoBackend } from '../runtimeChoices';
 import { restoreMapNames } from '../mapNaming';
 import { mountCityCodeSharing } from '../cityCodeSharing';
@@ -219,13 +219,15 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
     try {
       if (file.size > MAX_BINARY_PROJECT_BYTES) throw new Error('Binary project is too large (2 GiB compressed maximum).');
       const binary = isBinaryProject(new Uint8Array(await file.slice(0, 8).arrayBuffer()));
-      if (!binary && file.size > 256 * 1024 * 1024) throw new Error('JSON project is too large (256 MiB maximum). Use a .muproj file for large maps.');
+      if (!binary && file.size > MAX_JSON_PROJECT_BYTES) throw new Error('JSON project is too large (256 MiB maximum). Use a .muproj file for large maps.');
       const source = binary ? { buffer: await file.arrayBuffer() } : { text: await file.text() },
         transfer = 'buffer' in source ? [source.buffer!] : [],
         scope = $<HTMLSelectElement>('#import-scope').value;
       const project =
         scope === 'complete'
-          ? await projectJob<{ settings: V2Settings; world?: World; mods: unknown[] }>({ action: binary ? 'parse-binary' : 'parse', ...source }, transfer)
+          ? source.buffer
+            ? await openProjectPayload(await projectJob<Blob>({ action: 'unpack', buffer: source.buffer }, transfer))
+            : await projectJob<{ settings: V2Settings; world?: World; mods: unknown[] }>({ action: 'parse', text: source.text! })
           : await composeJob({ scope, ...source, current: state.settings, world: projectWorld(state), mods: state.mods }, transfer);
       await actions.loadProject(project);
       $<HTMLDialogElement>('#import-dialog').close();

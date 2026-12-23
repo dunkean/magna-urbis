@@ -148,11 +148,12 @@ try {
   });
   assert(transport.originalDetached && transport.equalResult);
   const workers = await page.evaluate(async moduleUrl => {
-    const [{ defaultSettings }, { serializeProject }, { default: ProjectWorker }, { default: ComposeWorker }] = await Promise.all([
+    const [{ defaultSettings }, { serializeProject }, { default: ProjectWorker }, { default: ComposeWorker }, { projectJsonParts }] = await Promise.all([
       import(moduleUrl.replace('cache.ts', 'settings.ts')),
       import(moduleUrl.replace('cache.ts', 'project.ts')),
       import(moduleUrl.replace('cache.ts', 'project.worker.ts?worker')),
       import(moduleUrl.replace('cache.ts', 'compose.worker.ts?worker')),
+      import(moduleUrl.replace('cache.ts', 'projectBinary.ts')),
     ]);
     const settings = defaultSettings();
     settings.extent = 1000;
@@ -178,7 +179,7 @@ try {
       });
     try {
       const parsed = await job(projectWorker, { action: 'parse', text });
-      const blob = await job(projectWorker, { action: 'serialize', settings: parsed.settings, world: parsed.world, mods: parsed.mods });
+      const blob = await job(projectWorker, { action: 'write-json', parts: projectJsonParts(parsed.settings, parsed.world, parsed.mods) });
       const composed = await job(composeWorker, { scope: 'terrain', text, current: settings });
       return {
         parseTypedArrays: parsed.world.terrain.height.data instanceof Float32Array && parsed.world.terrain.receiver instanceof Int32Array,

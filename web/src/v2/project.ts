@@ -235,8 +235,8 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
   checkTree(value, false);
 }
 
-/** A 256 MiB project holds at most ~32 M JSON values (8 bytes each at least); bound the walk to that, not to a town count. */
-const MAX_NODES = 32e6;
+/** A 4 GiB binary project holds at most ~500 M JSON values (8 bytes each at least); bound the walk to that, not to a town count. */
+const MAX_NODES = 500e6;
 /** Bound nesting and reject non-finite parameters before any geometry is computed. */
 function checkTree(root: unknown, allowNonFinite: boolean): void {
   const pending: [unknown, number][] = [[root, 0]];
@@ -262,10 +262,8 @@ function checkTree(root: unknown, allowNonFinite: boolean): void {
 
 const arrayTypes = { Float32Array, Float64Array, Int8Array, Int16Array, Int32Array, Uint8Array, Uint8ClampedArray, Uint16Array, Uint32Array };
 /** Numeric raster elements need no JSON reviver call; only objects can contain our tags. */
-function reviveProject(value: unknown): unknown {
+export function reviveProject(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value;
-  // Binary projects already own their revived views; never enumerate raster cells.
-  if (ArrayBuffer.isView(value)) return value;
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) if (value[i] && typeof value[i] === 'object') value[i] = reviveProject(value[i]);
     return value;
@@ -346,23 +344,23 @@ export function serializeProject(settings: V2Settings, world?: World, mods: unkn
 }
 /** Blob exports consume chunks directly, without another complete UTF-16 project string. */
 export function serializeProjectChunks(settings: V2Settings, world?: World, mods: unknown[] = []): string[] {
+  return projectJsonChunks(projectDocument(settings, world, mods));
+}
+/** The checked document every project format writes. */
+export function projectDocument(settings: V2Settings, world?: World, mods: unknown[] = []): V2Project {
   validateSettings(settings);
   if (world) validateWorld(world);
   validateModifications(mods);
-  const project: V2Project = { format: 'magna-urbis-v2', version: 1, engine: V2_ENGINE_VERSION, settings, ...(world ? { world } : {}), mods };
-  return projectJsonChunks(project);
+  return { format: 'magna-urbis-v2', version: 1, engine: V2_ENGINE_VERSION, settings, ...(world ? { world } : {}), mods };
 }
+export const MAX_JSON_PROJECT_BYTES = 256 * 1024 * 1024;
 export function parseProject(text: string): V2Project {
-  if (text.length > 256 * 1024 * 1024) throw new Error('Projet trop volumineux (256 Mio maximum).');
-  return parseProjectValue(JSON.parse(text));
-}
-/** Common tag revival, validation and normalization for JSON and binary projects. */
-export function parseProjectValue(value: unknown): V2Project {
-  return parsedProject(reviveProject(value));
+  if (text.length > MAX_JSON_PROJECT_BYTES) throw new Error('Projet trop volumineux (256 Mio maximum).');
+  return parsedProject(reviveProject(JSON.parse(text)));
 }
 /** Read the discriminator once, including whitespace and escaped JSON keys/values. */
 export function parseProjectInput(text: string): V2Project {
-  if (text.length > 256 * 1024 * 1024) throw new Error('Projet trop volumineux (256 Mio maximum).');
+  if (text.length > MAX_JSON_PROJECT_BYTES) throw new Error('Projet trop volumineux (256 Mio maximum).');
   const value: unknown = JSON.parse(text);
   if (isRecord(value) && value.format === 'magna-urbis-v2-seed') {
     if (value.version !== 1 || typeof value.seed !== 'string' || value.seed.length > 1000) throw new Error('Graine V2 invalide.');
@@ -370,13 +368,14 @@ export function parseProjectInput(text: string): V2Project {
     settings.options.seed = value.seed;
     return { format: 'magna-urbis-v2', version: 1, engine: V2_ENGINE_VERSION, settings, mods: [] };
   }
-  return parseProjectValue(value);
+  return parsedProject(reviveProject(value));
 }
 export function validateModifications(mods: unknown): asserts mods is unknown[] {
   if (!Array.isArray(mods) || mods.length > 100000) throw new Error('Historique de modifications invalide.');
   checkTree(mods, false);
 }
-function parsedProject(project: unknown): V2Project {
+/** Validation and normalization of a revived project. */
+export function parsedProject(project: unknown): V2Project {
   if (!isRecord(project) || project.format !== 'magna-urbis-v2' || project.version !== 1 || typeof project.engine !== 'string') throw new Error('Format de projet V2 inconnu.');
   validateSettings(project.settings);
   migrateTerrainClimate((project.settings as { terrain?: { climate?: unknown } }).terrain);

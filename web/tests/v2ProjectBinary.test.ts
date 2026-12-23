@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseProject, serializeProject } from '../src/v2/project';
-import { isBinaryProject, parseProjectBinary, serializeProjectBinary } from '../src/v2/projectBinary';
+import { isBinaryProject, parseProjectBinary, projectJsonBlob, projectJsonParts, serializeProjectBinary, unpackBinaryProject } from '../src/v2/projectBinary';
+import { siteVisualScene } from '../src/ui/urbanSilhouettes';
 import { defaultSettings } from '../src/v2/settings';
 import type { World } from '../src/gen/types';
 
@@ -54,6 +55,7 @@ describe('V2 binary project files', () => {
     const input = await blob.arrayBuffer(),
       before = input.slice(0),
       read = await parseProjectBinary(input);
+    expect(await (await projectJsonBlob(projectJsonParts(settings, world, mods))).text()).toBe(json);
     expect(isBinaryProject(new Uint8Array(input))).toBe(true);
     expect(read).toEqual(parseProject(json));
     expect(read.world!.terrain.height.data).toBe(read.world!.terrain.filled);
@@ -98,6 +100,29 @@ describe('V2 binary project files', () => {
     const start = Math.ceil((4 + new DataView(payload).getUint32(0, true)) / 8) * 8;
     expect(new DataView(payload).getUint32(start, true)).toBe(0x80000000);
     expect(new DataView(payload).getFloat32(start + 8, true)).toBe(Infinity);
+  });
+
+  it('writes a large object the map holds twice once, and opens it as one object', async () => {
+    const { settings, world } = fixture();
+    const raster = new Float32Array([1, 2, 3]);
+    const plan = { raster, missing: undefined, note: 'two\nlines', points: Array.from({ length: 4000 }, (_, i) => ({ x: i, y: -i, width: NaN, skipped: undefined })), holes: [undefined, 1] };
+    world.debug = { v2RustCities: { main: { partitions: plan, programmePartitions: plan, small: { raster } } } } as unknown as World['debug'];
+    const blob = await serializeProjectBinary(settings, world),
+      payload = await (await unpackBinaryProject(await blob.arrayBuffer())).arrayBuffer(),
+      text = new TextDecoder().decode(new Uint8Array(payload, 4, new DataView(payload).getUint32(0, true)));
+    expect(text.trimEnd().split('\n').length).toBeGreaterThan(1);
+    expect(text.split('"note"').length).toBe(2);
+    const read = await parseProjectBinary(await blob.arrayBuffer());
+    expect(read).toEqual(parseProject(serializeProject(settings, world)));
+    const main = (read.world!.debug as unknown as { v2RustCities: { main: { partitions: typeof plan; programmePartitions: typeof plan; small: { raster: Float32Array } } } }).v2RustCities.main;
+    expect(main.partitions).toBe(main.programmePartitions);
+    expect(main.small.raster).toBe(main.partitions.raster);
+  });
+
+  it('opens a skeleton of one line and refuses a reference to a later one', async () => {
+    const skeleton = JSON.parse(serializeProject(defaultSettings()));
+    expect(await parseProjectBinary(await packed(skeleton))).toEqual(parseProject(JSON.stringify(skeleton)));
+    for (const line of [0, 1, -1, 'x']) await expect(parseProjectBinary(await packed({ ...skeleton, mods: [{ $mul: line }] }))).rejects.toThrow(/skeleton/);
   });
 
   it('round-trips settings-only projects through the same JSON validation', async () => {
@@ -158,5 +183,28 @@ describe('V2 binary project files', () => {
       expect(() => parseProject(JSON.stringify(candidate))).toThrow();
       await expect(parseProjectBinary(await packed(candidate))).rejects.toThrow();
     }
+  });
+
+  it('writes the unedited buildings of a town once, as its sites', async () => {
+    const { settings, world } = fixture();
+    const surface = [
+      {
+        outer: [
+          { x: 0, y: 0 },
+          { x: 8, y: 0 },
+          { x: 8, y: 6 },
+        ],
+        holes: [],
+      },
+    ];
+    const sites = [{ id: 'site-1', parcel_id: 'lot-1', function: 'dwelling', surface, ground_z_m: 3, offset: 0 }] as never[];
+    const scene = siteVisualScene(sites);
+    world.debug = { ...world.debug, v2RustCities: { drawn: { sites, scene }, edited: { sites, scene: { ...scene, buildings: [] } } } } as never;
+    const blob = await serializeProjectBinary(settings, world);
+    const text = await (await unpackBinaryProject(await blob.arrayBuffer())).text();
+    expect(text.split('"silhouette"').length - 1).toBe(1); // only the edited copy keeps its own scene
+    const cities = (await parseProjectBinary(await blob.arrayBuffer())).world!.debug!.v2RustCities as Record<string, { sites: unknown; scene: unknown }>;
+    expect(cities.drawn.scene).toEqual(JSON.parse(JSON.stringify(scene)));
+    expect(cities.edited.scene).toMatchObject({ buildings: [] });
   });
 });

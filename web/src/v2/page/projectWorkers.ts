@@ -5,15 +5,17 @@
 import type { V2Settings } from '../contracts';
 import type { World } from '../../gen/types';
 import { runtimeWorkerOptions } from '../platform';
-import { resultTransferBuffers } from '../transfer';
+import { projectBinaryPayload, projectJsonParts } from '../projectBinary';
+import type { ProjectRequest } from '../project.worker';
 import ProjectWorker from '../project.worker?worker';
 import ComposeWorker from '../compose.worker?worker';
 
-export function projectJob<T>(request: unknown, transfer: Transferable[] = []): Promise<T> {
-  if ((request as { action?: string }).action === 'serialize-binary') {
-    request = structuredClone(request);
-    transfer = resultTransferBuffers(request);
-  }
+/** Writes a project file. Blobs reach the worker by reference: a large map is never copied inside the page. */
+export function writeProject(format: 'binary' | 'json', { settings, world, mods }: { settings: V2Settings; world?: World; mods: unknown[] }): Promise<Blob> {
+  return projectJob<Blob>(format === 'binary' ? { action: 'write-binary', payload: projectBinaryPayload(settings, world, mods) } : { action: 'write-json', parts: projectJsonParts(settings, world, mods) });
+}
+
+export function projectJob<T>(request: ProjectRequest, transfer: Transferable[] = []): Promise<T> {
   const worker = new ProjectWorker(runtimeWorkerOptions());
   return new Promise<T>((resolve, reject) => {
     worker.onmessage = ({ data }) => {

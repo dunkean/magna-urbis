@@ -28,8 +28,8 @@ try {
   const fixtureText = await page.evaluate(
     async ({ fixture, engineUrl, projectUrl }) => {
       const { terrainCacheKey } = await import(engineUrl);
-      const { parseProjectValue, serializeProject } = await import(projectUrl);
-      const { settings, world, mods } = parseProjectValue(fixture);
+      const { parsedProject, reviveProject, serializeProject } = await import(projectUrl);
+      const { settings, world, mods } = parsedProject(reviveProject(fixture));
       const { w: resolution, data: height } = world.terrain.height;
       const elevation = height[0];
       // The existing flat workbench fixture supplies the terrain in both its legacy and native formats.

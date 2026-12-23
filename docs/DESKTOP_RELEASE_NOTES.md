@@ -5,6 +5,16 @@
 - Large towns compute their ground faster.
 - Countryside trails that join a track keep their trail look instead of turning into tracks.
 - River landings are always reachable: a path leads to each one from the town's streets, and a landing outside the walls is reached through a gate, never across the wall.
+- Desktop: the built-in engine restarts by itself if it stops. If it cannot run, Settings says why and offers Restart the engine and Copy the engine log.
+- Very large maps can be saved and opened again: Save map no longer copies the whole map in memory, writes shared content once, and accepts up to 4 GiB of map data.
+- A JSON project too large to be opened again (over 256 MiB) now says so and points to Save map.
+- SVG export waits for a lost graphics context to come back. Without WebGL, it still delivers the vector map, without its relief background.
+- Large ports with a long, winding shore no longer block generation forever.
+- Regions crossed by long rivers are drawn much sooner, without freezing the page, and export to SVG.
+- The fine relief of procedural terrain computes about ten times faster on the processor.
+- Towns generate much faster on large maps, about twice as fast for a region of 51 towns, and the same map now gives the same towns whatever order they are computed in.
+- Regions with many towns are drawn sooner.
+- Parchment: trees along rivers now reach and overhang the water's edge.
 
 ## Alpha 0.3.24
 

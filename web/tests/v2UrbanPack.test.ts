@@ -23,6 +23,8 @@ const fake = vi.hoisted(() => {
 vi.mock('../../rust/bridge/urbanParcelPack', () => ({ partitionsFromPack: fake.partitionsFromPack, packOf: fake.packOf }));
 import { packOf, partitionsFromPack } from '../../rust/bridge/urbanParcelPack';
 import { packWorldPartitions, unpackWorldPartitions } from '../src/v2/urbanPack';
+import { projectRustTown } from '../src/v2/rustTownProjection';
+import type { RustTownSnapshot } from '../src/v2/rustUrban';
 
 const partition = (key: string, n: number): Partition =>
   ({
@@ -82,6 +84,24 @@ describe('town partitions across postMessage', () => {
     // A resend from the receiver packs the materialised arrays again.
     expect(packOf(a.partitions!)).toBeDefined();
     expect(packWorldPartitions(received).transfer).toHaveLength(2);
+  });
+  it('rebuilds the urban layer of a packed town on the parcels the receiver holds', () => {
+    const { world: source, programme } = world();
+    const town = { layouts: [{ key: 'a', culture: 'european-organic', quarters: [], blocks: [], streets: [] }], partitions: programme } as unknown as RustTownSnapshot;
+    const urban = projectRustTown(town, 300, 'european-organic'),
+      named = { ...urban, streets: [{ name: 'High Street' }] } as unknown as typeof urban;
+    Object.assign(citiesOf(source), { a: town });
+    Object.assign(source, { urban, settlements: [{ key: 'a', main: true, urban }] });
+    for (const layer of [urban, named]) {
+      const sent = { ...source, urban: layer, settlements: [{ ...source.settlements![0], urban: layer }] } as World;
+      const packed = packWorldPartitions(sent);
+      expect(packed.world.urban!.parcels).toBeUndefined();
+      const received = unpackWorldPartitions(structuredClone(packed.world, { transfer: packed.transfer }));
+      expect(received.urban).toEqual(layer);
+      expect(received.settlements![0].urban).toBe(received.urban);
+      expect(received.urban!.parcels[0].poly).toBe(citiesOf(received).a.partitions![0].parcels[0].shape.outer);
+      expect(sent.urban).toBe(layer);
+    }
   });
   it('leaves a world without registered partitions as it is', () => {
     const plain = { seed: 's', debug: { v2RustCities: { b: { partitions: [partition('b', 1)] } } } } as unknown as World;

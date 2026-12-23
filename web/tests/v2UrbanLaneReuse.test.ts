@@ -36,7 +36,7 @@ describe('bounded native urban sessions across background batches', () => {
     ];
     const before = [undefined, 'terrain', 'town', { b: 2, a: 1 }],
       after = ['neighbour-claim'];
-    const expected = JSON.stringify([...before, roads, ...after], (_key, value) =>
+    const sorted = JSON.stringify([...before, 'ROADS', ...after], (_key, value) =>
       value && typeof value === 'object' && !Array.isArray(value)
         ? Object.fromEntries(
             Object.keys(value)
@@ -46,9 +46,15 @@ describe('bounded native urban sessions across background batches', () => {
         : value,
     );
     reads = 0;
+    const expected = townCompositionFingerprint(before, roads, after);
     for (let i = 0; i < 10; i++) expect(townCompositionFingerprint(before, roads, after)).toBe(expected);
     expect(reads).toBe(1);
-    expect(townCompositionFingerprint([], [], [])).toBe('[[]]');
+    // The other inputs stay readable JSON around one digest of the roads, whatever their length.
+    const digest = (JSON.parse(expected) as unknown[])[before.length] as string;
+    expect(digest).toMatch(/^roads:\d+:[0-9a-f]{32}$/);
+    expect(expected).toBe(sorted.replace('ROADS', digest));
+    expect(townCompositionFingerprint(before, structuredClone(roads.map(r => ({ ...r }))), after)).toBe(expected);
+    expect(JSON.parse(townCompositionFingerprint([], [], []))).toHaveLength(1);
     const replaced = [{ ...roads[0], rank: 1 }];
     expect(townCompositionFingerprint(before, replaced, after)).not.toBe(expected);
   });

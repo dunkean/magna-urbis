@@ -6,6 +6,7 @@ import { defaultSettings } from '../src/v2/settings';
 import { canvasPng, cropCanvasPng } from '../src/ui/canvasExport';
 import { recipeExportRequest } from '../src/v2/page/recipeSharing';
 import { parseProjectInput } from '../src/v2/project';
+import { projectJsonParts } from '../src/v2/projectBinary';
 
 it('exports a portable V2 recipe through the project worker', async () => {
   const settings = defaultSettings();
@@ -18,7 +19,8 @@ it('exports a portable V2 recipe through the project worker', async () => {
   vi.stubGlobal('self', worker);
   try {
     await import('../src/v2/project.worker');
-    await worker.onmessage({ data: recipeExportRequest(settings, mods, 1200) });
+    const recipe = recipeExportRequest(settings, mods, 1200);
+    await worker.onmessage({ data: { action: 'write-json', parts: projectJsonParts(recipe.settings, undefined, recipe.mods) } });
     const restored = parseProjectInput(await worker.postMessage.mock.calls[0][0].result.text());
     expect(restored).not.toHaveProperty('world');
     expect(restored.settings).toMatchObject({ extent: 1200, options: { seed: settings.options.seed, mapSize: 1200, importedHeight: settings.options.importedHeight }, pins: settings.pins });
