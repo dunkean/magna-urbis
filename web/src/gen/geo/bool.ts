@@ -191,7 +191,7 @@ function run(op: 'union' | 'intersection' | 'difference', a: Operand, rest: Oper
     // shrink to the few pieces near a lot. (The engine still runs when nothing is left to subtract: it normalizes
     // the subject's rings.)
     const sb = geomBox(ga);
-    gr = gr.map((g, i) => (g.length > 1 ? (!snapped && ready ? ready[i].nearby(sb) : g.filter(pg => boxMeets(ringBox(pg[0]), sb))) : g));
+    gr = gr.map((g, i) => (!snapped && ready ? (g.length > 1 ? ready[i].nearby(sb) : g) : g.filter(pg => boxMeets(ringBox(pg[0]), sb))));
     if (op === 'difference') gr = gr.filter(g => g.length);
     else if (gr.some(g => !g.length)) return [];
     // long clip rings far larger than the subject (river ribbons, coastlines) are cut down to a box around it
