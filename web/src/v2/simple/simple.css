@@ -10,6 +10,7 @@ body.simple-ui .simple-shell {
   display: contents;
 }
 body.simple-ui #app :is(.app-header, .workbench-bar, #sidebar, #mobile-toggle, .map-tools, .map-compass, .map-bottom, #places-panel, .v2-town-move-hint),
+body.simple-ui #app .map-area > #places-panel:not([hidden]),
 body.simple-ui:not(.simple-dock) #editor-dock {
   /* Over the display rules of every one of them, narrow and wide. */
   display: none !important;

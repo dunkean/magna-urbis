@@ -93,6 +93,20 @@ try {
       await shot(`p-${tool}-b`);
       console.log(tool, JSON.stringify(await facts()), await page.evaluate(() => document.querySelector('.toast:not([hidden])')?.textContent ?? ''));
     }
+    // Saved and opened again, the map must be the same to the metre.
+    const ground = () =>
+      page.evaluate(() => {
+        const { terrain } = window.__v2Test.world();
+        let sum = 0;
+        terrain.height.data.forEach((height, i) => (sum = (sum + Math.round(height * 100) * ((i % 9973) + 1)) % 1e12));
+        return sum;
+      });
+    const saved = await ground();
+    if (!argv.includes('--no-save')) {
+      const { bytes } = await page.evaluate(() => window.__v2Test.projectRoundTrip());
+      console.log('reopened', bytes, 'bytes, same ground:', saved === (await ground()), JSON.stringify(await facts()));
+      throw new Error('done');
+    }
     await page.click('.simple-header .simple-square');
     await page.waitForTimeout(1500);
     await shot('p-undo');
@@ -128,6 +142,29 @@ try {
   await page.waitForFunction(() => document.querySelector('#app').getAttribute('aria-busy') !== 'true', null, { timeout: 60000 });
   await shot('5-built');
   console.log('towns', before, '->', await page.evaluate(() => document.querySelectorAll('.simple-places [data-town]').length));
+  // Remove the town just built, then a river drawn by hand.
+  await page.click('[data-tool="remove"]');
+  const placed = await page.evaluate(() => {
+    const places = window.__v2Test.world().settlements;
+    return { count: places.length, at: places[places.length - 1].center, size: window.__v2Test.world().mapSize };
+  });
+  const onMap = p => {
+    const side = Math.min(box.width, box.height) - 24;
+    return [box.x + box.width / 2 + (p.x / placed.size - 0.5) * side, box.y + box.height / 2 + (p.y / placed.size - 0.5) * side];
+  };
+  await page.mouse.click(...onMap(placed.at));
+  await page.click('#remove-custom-settlement-dialog button:last-of-type >> nth=-1', { timeout: 5000 });
+  await page.waitForTimeout(2500);
+  await shot('5b-removed');
+  console.log('removed', placed.count, '->', await page.evaluate(() => window.__v2Test.world().settlements.length));
+  await page.click('[data-tool="move"]');
+  await shot('5c-move');
+  await page.click('[data-tool="hand"]');
+  await page.click('[data-step="terrain"]');
+  await page.click('[data-tool="river"]');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: path.join(out, '5d-river.png') });
+  await page.click('[data-tool="hand"]');
   await page.click('[data-step="style"]');
   await page.click('[data-style="satellite"]');
   await shot('6-style');

@@ -41,6 +41,10 @@ const text = {
   close: copy('Close', 'Fermer'),
   noCode: copy('No code for this recipe.', 'Pas de code pour cette recette.'),
   copied: copy('Copied.', 'Copié.'),
+  handDrawn: copy(
+    'The relief of this map was drawn by hand: the code does not hold it. To share the same land, send the saved project.',
+    'Le relief de cette carte a été retouché à la main : le code ne le contient pas. Pour partager le même terrain, envoyez le projet enregistré.',
+  ),
   clipboard: copy('Select and copy the text below.', 'Sélectionnez et copiez le texte ci-dessous.'),
   fmgScript: copy('Copy the Azgaar export script', 'Copier le script d’export Azgaar'),
   fmgSingle: copy('Import a single burg', 'Importer un seul bourg'),
@@ -209,7 +213,7 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
     if (bindings.busy() || !value) return;
     setText(find('city-code-copy-title'), label);
     setText(copyButton, label);
-    setText(copyStatus, '');
+    setText(copyStatus, value.split('\n')[0].includes('*') ? text.handDrawn : '');
     copyInput.value = value;
     copyDialog.showModal();
   };
