@@ -5,7 +5,7 @@ use geo::{Intersects, LineString};
 use std::collections::BTreeMap;
 
 pub(super) const TRANSVERSE_MAX: f64 = 0.5;
-const LONGITUDINAL_MAX: f64 = 0.66;
+pub(super) const LONGITUDINAL_MAX: f64 = 0.66;
 pub(super) const DISTANCE_MAX: f64 = TRANSVERSE_MAX - 0.1;
 
 fn polygon(mut points: Vec<Point>) -> Surface {
@@ -192,7 +192,7 @@ fn intersects_height(min: f64, max: f64, floor: f64) -> bool {
     max > floor - 0.15 + CONTACT && min < floor + 2.05 - CONTACT
 }
 
-fn clear(
+pub(super) fn clear(
     unit: &HouseUnit,
     plan: &Surface,
     z: f64,
@@ -749,17 +749,22 @@ pub(super) fn validate(unit: &HouseUnit, portal: &Portal, check_roofs: bool) -> 
     {
         return Err("Pont de palier non porté : dalle, nœud ou passage discontinus.".into());
     }
-    let (centres, u, _, mode) = bearings(unit, slab)?;
-    let front_offset = if outboard::external(mode) {
-        -outboard::ROW_OFFSET
+    let (centres, u, w, mode) = bearings(unit, slab)?;
+    let end_on = end_on::is(id);
+    // The terrace closes the long side of the landing, or its short side for
+    // an end-on route. `inward` points from the terrace to the landing.
+    let (inward, front_offset) = if end_on {
+        (Point { x: -w.x, y: -w.y }, 0.1)
+    } else if outboard::external(mode) {
+        (u, -outboard::ROW_OFFSET)
     } else {
-        0.1
+        (u, 0.1)
     };
     let origin = Point {
-        x: centres[0].x - u.x * front_offset,
-        y: centres[0].y - u.y * front_offset,
+        x: centres[0].x - inward.x * front_offset,
+        y: centres[0].y - inward.y * front_offset,
     };
-    let project = |p: Point| (p.x - origin.x) * u.x + (p.y - origin.y) * u.y;
+    let project = |p: Point| (p.x - origin.x) * inward.x + (p.y - origin.y) * inward.y;
     if portal.opening.iter().any(|p| project(*p).abs() > CONTACT) {
         return Err("Pont de palier : ouverture hors arête frontale.".into());
     }
@@ -791,7 +796,7 @@ pub(super) fn validate(unit: &HouseUnit, portal: &Portal, check_roofs: bool) -> 
             portal,
             &target_part,
             target.z_m,
-            (outboard::external(mode)).then_some(target),
+            (end_on || outboard::external(mode)).then_some(target),
         )?;
     }
     Ok(())

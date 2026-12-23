@@ -452,6 +452,9 @@ pub(super) fn mode(unit: &HouseUnit, slab: &Feature) -> Result<BearingMode, Stri
     if slab.id.contains(":outboard-two-flight") {
         return twoflight::mode(unit, slab);
     }
+    if end_on::is(&slab.id) {
+        return Ok(end_on::mode(slab));
+    }
     let Some((key, index)) = slab.id.rsplit_once(":landing:") else {
         return Err("Palier sans index natif de cadre.".into());
     };

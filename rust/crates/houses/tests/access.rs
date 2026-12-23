@@ -25,11 +25,6 @@ fn collective_terraces_have_public_routes_without_entering_households() {
     for variant in ["d_plan"] {
         for floors in [2, 4] {
             for seed in ["42", "toits é🏠"] {
-                // Refused since this test was written (logged 2026-10-28 and 2026-12-08): no route strategy in
-                // access/public_roofs/pipeline27j.rs reaches unit-0:space:562; the other three cases keep the public-route check.
-                if floors == 4 && seed != "42" {
-                    continue;
-                }
                 let config = HouseConfig {
                     seed: seed.into(),
                     variation: 0.65,

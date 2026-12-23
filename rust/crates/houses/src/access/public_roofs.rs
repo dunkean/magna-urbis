@@ -5,6 +5,8 @@ use super::*;
 mod band_open;
 #[path = "public_roof_bridge.rs"]
 mod bridge;
+#[path = "public_roof_end_on.rs"]
+mod end_on;
 #[path = "public_roof_links.rs"]
 mod links;
 #[path = "public_roof_outboard.rs"]
@@ -74,6 +76,7 @@ enum RouteMode {
     OutboardEaves,
     BandOpen,
     OutboardTwoFlight,
+    EndOn,
 }
 
 impl Frame {
@@ -349,7 +352,8 @@ fn landing(
         let x = if side == 0.0 { 0.1 } else { RUN + PAD - 0.1 };
         let external = key.ends_with(":outboard:landing:3")
             || key.ends_with(":outboard-eaves:landing:3")
-            || key.ends_with(":outboard-two-flight-eaves:landing:2");
+            || key.ends_with(":outboard-two-flight-eaves:landing:2")
+            || key.ends_with(":end-on:landing:3");
         let front = if external { -outboard::ROW_OFFSET } else { 0.1 };
         let back = if external {
             DEPTH + outboard::ROW_OFFSET
@@ -419,6 +423,9 @@ fn install_mode(
     if matches!(mode, RouteMode::OutboardTwoFlight) && stops.len() != 2 {
         return Err("Cadre pair extérieur limité à deux volées natives.".into());
     }
+    if matches!(mode, RouteMode::EndOn) && stops.len() > 3 {
+        return Err("Route d'about limitée à trois volées.".into());
+    }
     let key = format!(
         "{}:public-roof:{}{}",
         unit.id,
@@ -430,6 +437,7 @@ fn install_mode(
             RouteMode::OutboardEaves => ":outboard-eaves",
             RouteMode::BandOpen => ":band-open",
             RouteMode::OutboardTwoFlight => ":outboard-two-flight-eaves",
+            RouteMode::EndOn => ":end-on",
         }
     );
     let first = frame.rect(0.0, 0.0, PAD, DEPTH);
@@ -577,6 +585,7 @@ pub(super) fn validate(unit: &HouseUnit, check_roofs: bool) -> Result<(), String
 fn validate_geometry(unit: &HouseUnit, check_roofs: bool) -> Result<(), String> {
     vigas::validate(unit)?;
     twoflight::validate(unit, check_roofs)?;
+    end_on::validate(unit, check_roofs)?;
     bridge::validate_landings(unit)?;
     outboard::validate_columns(unit, check_roofs)?;
     if check_roofs {
