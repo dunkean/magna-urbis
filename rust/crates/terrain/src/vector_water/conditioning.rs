@@ -31,6 +31,10 @@ pub struct Conditioning {
     /// ponds of a marsh: 0 or absent, none (the default; the wetland zone sends 2).
     #[serde(default)]
     pub undulation: f64,
+    /// Points of the lakes the author painted, as fractions of the map width: the depression under one is always kept,
+    /// whatever its size, and takes no share from the others.
+    #[serde(default)]
+    pub authored_lakes: Vec<[f64; 2]>,
 }
 /// Cells of the closed depressions kept as lakes (1) and of their rim, two cells around (2), or nothing when none
 /// is kept. `filled`: the flood of `height` (the first breaching pass has it: no flood of its own). A depression
@@ -42,7 +46,7 @@ pub struct Conditioning {
 /// The compression keeps the order of the heights: every water level still meets the ground on a contour of the
 /// relief, never on the edge of a flat floor made of whole cells (the staircase shores of the first version).
 fn kept_lakes(height: &mut [f32], filled: &[f32], n: usize, width: f64, s: &Conditioning) -> Vec<u8> {
-    if s.lakes <= 0.0 {
+    if s.lakes <= 0.0 && s.authored_lakes.is_empty() {
         return Vec::new();
     }
     let or = |v: f64, fallback: f64| if v > 0.0 { v } else { fallback };
@@ -99,7 +103,7 @@ fn kept_lakes(height: &mut [f32], filled: &[f32], n: usize, width: f64, s: &Cond
             };
             let quality = ramp((area / min_area).log10()) * ramp((depth - min_depth) / 7.0);
             // Half of the setting keeps half of the best basins.
-            let share = (s.lakes / 2.0).min(1.0).sqrt();
+            let share = (s.lakes / 2.0).clamp(0.0, 1.0).sqrt();
             chance = share * (quality + share * (1.0 - quality))
         }
         let mut hash = (bottom as u32).wrapping_mul(0x9E37_79B9) ^ 0x85EB_CA6B;
@@ -107,9 +111,16 @@ fn kept_lakes(height: &mut [f32], filled: &[f32], n: usize, width: f64, s: &Cond
         let draw = ((hash ^ (hash >> 13)) >> 8) as f64 / 16_777_216.0;
         basins.push((if draw < chance { draw / chance } else { f64::INFINITY }, area, limit))
     }
-    let mut order: Vec<usize> = (0..basins.len()).filter(|&b| basins[b].0.is_finite()).collect();
-    order.sort_by(|&a, &b| basins[a].0.total_cmp(&basins[b].0).then(a.cmp(&b)));
     let mut keep = vec![false; basins.len()];
+    for p in &s.authored_lakes {
+        let at = |v: f64| ((v * n as f64).max(0.0) as usize).min(n - 1);
+        let id = label[at(p[1]) * n + at(p[0])];
+        if id >= 0 {
+            keep[id as usize] = true
+        }
+    }
+    let mut order: Vec<usize> = (0..basins.len()).filter(|&b| basins[b].0.is_finite() && !keep[b]).collect();
+    order.sort_by(|&a, &b| basins[a].0.total_cmp(&basins[b].0).then(a.cmp(&b)));
     let mut covered = 0.0;
     for b in order {
         if covered + basins[b].1 <= coverage * total as f64 * cell_area {
@@ -956,5 +967,19 @@ mod kept_lake_tests {
                 }
             }
         }
+    }
+    /// Invariant: a painted lake is kept when no other one is, however small.
+    #[test]
+    fn authored_basin_is_always_kept() {
+        let (n, width) = (64_usize, 1600.0);
+        let mut height = vec![50.0_f32; n * n];
+        for (x, y) in [(10, 10), (11, 10), (10, 11), (11, 11), (40, 40), (41, 40), (40, 41), (41, 41)] {
+            height[y * n + x] = 47.0
+        }
+        let filled = crate::priority_flood::flood_surface(&height, n, true).filled;
+        let s = Conditioning { authored_lakes: vec![[10.6 / 64.0, 10.6 / 64.0]], ..Default::default() };
+        let kept = kept_lakes(&mut height, &filled, n, width, &s);
+        assert_eq!(kept[10 * n + 10], 1, "the painted basin is a lake");
+        assert_eq!(kept[40 * n + 40], 0, "the other one is not");
     }
 }

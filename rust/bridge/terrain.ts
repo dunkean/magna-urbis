@@ -313,6 +313,17 @@ const underdarkTunnels = async (): Promise<Float32Array> => {
   const read = (engine as unknown as { underdark_tunnels?: () => Float32Array } | undefined)?.underdark_tunnels;
   return read ? read.call(engine) : new Float32Array(0);
 };
+/** The points whose cubic B-spline passes through `height` at every cell. */
+function splinePoints(height: Float32Array, n: number): Float32Array {
+  const points = height.slice(),
+    row = new Float32Array(n * n);
+  const at = (i: number): number => (i < 0 ? 0 : i >= n ? n - 1 : i);
+  for (let pass = 0; pass < 4; pass++) {
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) row[y * n + x] = (points[y * n + at(x - 1)] + 4 * points[y * n + x] + points[y * n + at(x + 1)]) / 6;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) points[y * n + x] += height[y * n + x] - (row[at(y - 1) * n + x] + 4 * row[y * n + x] + row[at(y + 1) * n + x]) / 6;
+  }
+  return points;
+}
 const samplingBaseField = (): Promise<Float32Array> => (nativeRelief ? nativeRelief.samplingBaseField() : Promise.resolve(engine!.sampling_base_field()));
 let engineCoastKey = '';
 let coastBackend: TerrainData['coastBackend'], coastReason: string | undefined;
@@ -972,20 +983,27 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
   // A declared port first gets accessible coastal ground; user sculpting stays on top of it.
   if ((settings.modification || settings.harbourApron) && modificationApplied !== key + '|' + coastKey) {
     const n = reliefMeta().source_resolution(),
-      base = surfaceInput === 'surface' && !coastMask ? heightmapSurface(parseTerrainSketch(settings.sketch, false), n) : await physicalHeightField();
-    const adapted = settings.harbourApron ? applyHarbourApron(base, n, settings.width, settings.harbourApron) : base;
-    modificationBase = { n, height: adapted.slice() };
-    modifiedPhysical = settings.modification ? applyTerrainModification(adapted, n, settings.modification) : adapted;
+      imported = surfaceInput === 'surface' && !coastMask,
+      family = reliefMeta().sampling_parameters()[5],
+      physical = imported ? heightmapSurface(parseTerrainSketch(settings.sketch, false), n) : await physicalHeightField(),
+      // The rebuilt engine draws a smooth spline through the points it is given: heights read off the present one would be
+      // smoothed twice, which moved cliffs and rivers all over the map as soon as one offset was stored.
+      points = imported ? physical : coastMask || family === 1 || family === 4 ? await samplingBaseField() : splinePoints(physical, n);
+    const adapted = settings.harbourApron ? applyHarbourApron(points, n, settings.width, settings.harbourApron) : points;
+    modificationBase = { n, height: settings.harbourApron ? applyHarbourApron(physical, n, settings.width, settings.harbourApron).slice() : physical.slice() };
+    const surface = settings.modification ? applyTerrainModification(adapted, n, settings.modification) : adapted;
+    // Imported metres are kept as they are; any other surface is read back from the engine.
+    modifiedPhysical = imported ? surface : undefined;
     sampler?.dispose();
     sampler = undefined;
     samplerMode = undefined;
     if (nativeRelief) {
       const previous = nativeRelief;
-      nativeRelief = await NativeReliefEngine.build(runtime!, { kind: 'surface', seed: coastSeed, width: settings.width }, modifiedPhysical, new Float64Array(EROSION_SETTINGS.length).fill(NaN));
+      nativeRelief = await NativeReliefEngine.build(runtime!, { kind: 'surface', seed: coastSeed, width: settings.width }, surface, new Float64Array(EROSION_SETTINGS.length).fill(NaN));
       previous.free();
     } else {
       engine?.free();
-      engine = TerrainEngine.with_surface(coastSeed, settings.width, modifiedPhysical);
+      engine = TerrainEngine.with_surface(coastSeed, settings.width, surface);
     }
     modificationApplied = key + '|' + coastKey;
   }
@@ -1023,6 +1041,8 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
     const condMode = erosionEnabled ? config?.condMode : 'none';
     // Vector chain: the lake settings keep a share of the closed depressions as lakes instead of breaching or filling them.
     const condLakes = vector && config && !lakesOff(config) ? [config.lakeAbundance, config.lakeArea, config.lakeDepth, config.lakeCoverage, config.maxLakeArea] : [0, 0, 0, 0, 0];
+    const painted = (vector && settings.modification?.lakes) || [],
+      authoredLakes = Array.from({ length: painted.length / 2 }, (_, k) => [painted[2 * k], painted[2 * k + 1]]);
     const conditioningSettings = config && {
       mode: config.condMode,
       strength: config.condStrength,
@@ -1034,12 +1054,13 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
       lakeDepth: condLakes[2],
       lakeCoverage: condLakes[3],
       maxLakeArea: condLakes[4],
+      ...(authoredLakes.length ? { authoredLakes } : {}),
       // A marsh rolls more than a plain: twice the undulations of the ground (hollows of decimetres to a metre), which its ponds fill.
       ...(settings.climateZone === 'wetland' ? { undulation: 2 } : {}),
     };
     if (onRelief && config && water && kind === 'overview' && display === 'gl') {
       const n = hydrologyGrid(vector ? config.vectorResolution : config.resolution, definition.n);
-      const condKey = JSON.stringify([engineKey, engineCoastKey, n, condMode, condMode === 'none' ? 0 : [config.condStrength, config.condDepth, config.condBanks, config.condLength, condLakes]]);
+      const condKey = JSON.stringify([engineKey, engineCoastKey, n, condMode, condMode === 'none' ? 0 : [config.condStrength, config.condDepth, config.condBanks, config.condLength, condLakes, authoredLakes]]);
       // Seconds of water work ahead: show the relief now.
       if (!conditioned || conditioned.key !== condKey || (vector && !vectorWater)) {
         const relief = reliefStatistics(data);
@@ -1060,7 +1081,7 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
     if (config && water) {
       const n = hydrologyGrid(vector ? config.vectorResolution : config.resolution, definition.n);
       // The whole map on the hydrology grid, conditioned before any drainage.
-      const condKey = JSON.stringify([engineKey, engineCoastKey, n, condMode, condMode === 'none' ? 0 : [config.condStrength, config.condDepth, config.condBanks, config.condLength, condLakes]]);
+      const condKey = JSON.stringify([engineKey, engineCoastKey, n, condMode, condMode === 'none' ? 0 : [config.condStrength, config.condDepth, config.condBanks, config.condLength, condLakes, authoredLakes]]);
       const climate = climateOf(settings);
       const vs = {
         // The tributary density scales the catchment that starts a river; headwaters then follow the valleys upstream.
@@ -1068,11 +1089,12 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
         // At 0 no catchment is large enough: every reader of this threshold then finds no river either.
         riverArea: config.density > 0 ? riverAreaFor(config, settings.width) / Math.max(1, config.density) ** 2 : 1e9,
         density: Math.min(1, config.density),
-        noLakes: lakesOff(config),
+        noLakes: lakesOff(config) && !authoredLakes.length,
         headwaters: config.headwaters !== false ? 1 : 0,
         minRiverLength: config.minRiverLength,
-        lakeDepth: config.lakeDepth,
-        lakeArea: config.lakeArea,
+        // A painted lake may be a pond; the other hollows this small were filled by the conditioning.
+        lakeDepth: authoredLakes.length ? Math.min(0.5, config.lakeDepth) : config.lakeDepth,
+        lakeArea: authoredLakes.length ? Math.min(0.5, config.lakeArea) : config.lakeArea,
         riverMode: config.riverMode,
         flatSlope: config.flatSlope,
         sinuosity: config.sinuosity,
@@ -1198,7 +1220,7 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
       const n = reliefMeta().source_resolution();
       // Preserve imported/painted metre samples. Re-evaluating height_at applies the
       // renderer's reconstruction filter and would smooth the saved global source again.
-      const height = settings.underdark ? await physicalHeightField() : (modifiedPhysical?.slice() ?? (surfaceInput === 'surface' && !coastMask ? heightmapSurface(parseTerrainSketch(settings.sketch, false), n) : await physicalHeightField()));
+      const height = settings.underdark ? await physicalHeightField() : (modifiedPhysical?.slice() ?? (!modificationApplied && surfaceInput === 'surface' && !coastMask ? heightmapSurface(parseTerrainSketch(settings.sketch, false), n) : await physicalHeightField()));
       if (water && showErosion && conditioned?.delta && !settings.underdark) {
         const delta = await sourceDelta(conditioned.delta, conditioned.m, n);
         for (let i = 0; i < height.length; i++) height[i] += height[i] <= 0 ? Math.min(0, delta[i]) : delta[i];

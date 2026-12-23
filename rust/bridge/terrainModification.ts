@@ -4,6 +4,8 @@ export interface TerrainModification {
   resolution: number;
   width: number;
   delta: number[];
+  /** Points of the painted lakes, as fractions of the width: x0, y0, x1, y1… Their hollows always hold water. */
+  lakes?: number[];
 }
 export function validateTerrainModification(value: unknown): asserts value is TerrainModification {
   const m = value as TerrainModification;
@@ -18,7 +20,8 @@ export function validateTerrainModification(value: unknown): asserts value is Te
     m.width > 200000 ||
     !Array.isArray(m.delta) ||
     m.delta.length !== m.resolution ** 2 ||
-    m.delta.some(v => !Number.isFinite(v) || Math.abs(v) > 24000)
+    m.delta.some(v => !Number.isFinite(v) || Math.abs(v) > 24000) ||
+    (m.lakes !== undefined && (!Array.isArray(m.lakes) || m.lakes.length > 4096 || m.lakes.length % 2 !== 0 || m.lakes.some(v => !Number.isFinite(v) || v < 0 || v > 1)))
   )
     throw Error('Invalid relief modification layer.');
 }
