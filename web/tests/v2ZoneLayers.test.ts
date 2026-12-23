@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { World, LandArea } from '../src/gen/types';
-import { collectZoneShapes, hitZoneShape, planLandPaint, applyLandPaint, applyLocalRelief, pointInShape } from '../src/v2/zoneLayers';
-import { paintHeightMasked } from '../src/v2/reliefPaint';
+import { collectZoneShapes, hitZoneShape, pointInShape } from '../src/v2/zoneLayers';
+import { paintLand } from '../src/v2/sculpt/landStroke';
 
 const square = (x0: number, y0: number, x1: number, y1: number) => [
   { x: x0, y: y0 },
@@ -50,47 +50,25 @@ describe('zone diagnostic layers', () => {
 });
 
 describe('local land-use paint', () => {
-  it('stops before water and farms, cuts the old area and adds the new one without mutating the input', () => {
+  const kindAt = (w: World, p: { x: number; y: number }) => w.landuse!.areas.filter(area => pointInShape(p, area.poly, area.holes)).map(area => area.kind);
+  it('cuts the ground passed over out of the old area and stops at water, without touching the input', () => {
     const w = world(),
       before = JSON.stringify(w.landuse);
-    const plan = planLandPaint(w, { x: 260, y: 300 }, 120, 'forest');
-    expect(plan.refused).toBeUndefined();
-    expect(plan.cut.water).toBeGreaterThan(0);
-    for (const p of plan.ring) expect(p.x).toBeGreaterThanOrEqual(195);
-    const next = applyLandPaint(w, plan);
+    const next = paintLand(w, [{ x: 260, y: 300 }, { x: 330, y: 300 }], 100, 'forest')!;
     expect(JSON.stringify(w.landuse)).toBe(before);
-    expect(next.landuse!.areas).toHaveLength(2);
-    expect(next.landuse!.areas[0].holes).toHaveLength(1);
-    expect(next.landuse!.areas[1].kind).toBe('forest');
-    expect(pointInShape({ x: 260, y: 300 }, next.landuse!.areas[0].poly, next.landuse!.areas[0].holes)).toBe(false);
+    expect(kindAt(next, { x: 260, y: 300 })).toEqual(['forest']);
+    expect(kindAt(next, { x: 330, y: 300 })).toEqual(['forest']);
+    for (const area of next.landuse!.areas.filter(a => a.kind === 'forest')) for (const p of area.poly) expect(p.x).toBeGreaterThan(190);
     expect(next.landuse!.farmsteads).toBe(w.landuse!.farmsteads);
   });
-  it('refuses a stroke centred on water, a farm or a town', () => {
+  it('leaves farms and towns out, and changes nothing on water', () => {
     const w = world();
-    expect(planLandPaint(w, { x: 50, y: 500 }, 80, 'field').refused).toBe('water');
-    expect(planLandPaint(w, { x: 750, y: 750 }, 80, 'field').refused).toBe('farm');
-    expect(planLandPaint(w, { x: 500, y: 500 }, 80, 'field').refused).toBe('town');
+    expect(kindAt(paintLand(w, [{ x: 660, y: 750 }], 120, 'meadow')!, { x: 750, y: 750 })).not.toContain('meadow');
+    expect(paintLand(w, [{ x: 500, y: 500 }], 40, 'field')).toBeUndefined();
+    expect(paintLand(w, [{ x: 50, y: 500 }], 60, 'field')).toBeUndefined();
   });
-  it('reports nearby farms as kept conflicts', () => {
-    const plan = planLandPaint(world(), { x: 660, y: 750 }, 100, 'meadow');
-    expect(plan.farms).toEqual([0]);
-    expect(plan.cut.farm).toBeGreaterThan(0);
-  });
-});
-
-describe('local relief brush', () => {
-  it('raises dry free land only and keeps the source world intact', () => {
-    const w = world(),
-      { world: next, changed } = applyLocalRelief(w, { center: { x: 250, y: 300 }, radius: 100, tool: 'raise', amount: 10 });
-    expect(changed).toBeGreaterThan(0);
-    expect(w.terrain.height.data[30 * 100 + 25]).toBe(50);
-    expect(next.terrain.height.data[30 * 100 + 25]).toBeGreaterThan(50);
-    for (let y = 20; y < 40; y++) for (let x = 15; x < 20; x++) expect(next.terrain.height.data[y * 100 + x]).toBe(50);
-    expect(next.terrain.water).toBe(w.terrain.water);
-  });
-  it('never drops dry land under the sea level', () => {
-    const values = new Float32Array(16).fill(2);
-    paintHeightMasked(values, values.slice(), 4, 0.5, 0.5, { radius: 0.5, softness: 0.1, strength: 50, target: 0 }, 'lower', () => false, 0.5);
-    expect(Math.min(...values)).toBeGreaterThanOrEqual(0.5);
+  it('clears without adding an area', () => {
+    const next = paintLand(world(), [{ x: 300, y: 300 }], 60, 'clear')!;
+    expect(kindAt(next, { x: 300, y: 300 })).toEqual([]);
   });
 });

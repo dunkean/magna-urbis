@@ -11,6 +11,7 @@
  */
 import type { WorldRelief } from './contract';
 import type { GroundShape } from './groundShape';
+import type { GridRect } from '../heightPatch';
 import { shoreOffset } from '../shoreDetail';
 
 const wx = new Float64Array(4),
@@ -36,8 +37,10 @@ function splineWeights(t: number, out: Float64Array): void {
 }
 
 export class TerrainHeights implements WorldRelief {
-  readonly low: number;
-  readonly high: number;
+  low: number;
+  high: number;
+  /** Bumped by a live edit of the grid. */
+  revision = 0;
   /** WorldRelief.solidAt: set by the owner of an Underdark relief (v2/display/composedView.ts). */
   solidAt?: (x: number, y: number) => boolean;
   /** The ground shaped for the towns of the map, set whole by its maker (v2/display/worldVolumes.ts) for each town content. */
@@ -45,7 +48,7 @@ export class TerrainHeights implements WorldRelief {
 
   constructor(
     /** Control heights in metres, row by row from the north-west corner. */
-    readonly data: Float32Array,
+    public data: Float32Array,
     readonly n: number,
     /** Side of the map in metres. */
     readonly width: number,
@@ -66,6 +69,23 @@ export class TerrainHeights implements WorldRelief {
     // The spline stays within the range of its control points.
     this.low = (Number.isFinite(low) ? Math.max(low, floor) : 0) * exaggeration;
     this.high = (Number.isFinite(high) ? Math.max(high, floor) : 0) * exaggeration;
+  }
+
+  /** The relief brush moved the ground inside `rect` (sculpt/session.ts). While the stroke lasts what stands on the map keeps its
+   * seat; the stroke's end gives a new relief, and everything is seated again. */
+  follow(data: Float32Array, rect: GridRect): void {
+    let low = Infinity,
+      high = -Infinity;
+    for (let y = rect.y0; y <= rect.y1; y++)
+      for (let x = rect.x0; x <= rect.x1; x++) {
+        const value = data[y * this.n + x];
+        if (value < low) low = value;
+        if (value > high) high = value;
+      }
+    this.data = data;
+    this.low = Math.min(this.low, Math.max(low, this.floor) * this.exaggeration);
+    this.high = Math.max(this.high, high * this.exaggeration);
+    this.revision++;
   }
 
   heightAt(x: number, y: number): number {

@@ -20,7 +20,7 @@ import { isUnderdarkBiome } from '../../gen/biomes';
 import { noteDisplayRenderer } from '../../render/displayReport';
 import { MaterialTiles } from './materialTiles';
 import { satelliteFringe } from './satelliteFringe';
-import { materialCaveRaster, materialConfiguration, materialSource, materialTerrainSource } from './materialInputs';
+import { carryTerrainSource, materialCaveRaster, materialConfiguration, materialSource, materialTerrainSource } from './materialInputs';
 import type { MaterialConfiguration, MaterialSource } from '../../render/ground/source';
 import type { RenderMilestone } from '../../render/live/contract';
 import { GpuStageError } from '../../render/gpu/submission';
@@ -188,6 +188,31 @@ export class GroundProducts implements Ground {
     return this.materialLookPass(material);
   }
 
+  /** The relief brush gave the map on screen another relief, the rest of the map being the same. */
+  followRelief(from: TerrainData, to: TerrainData): boolean {
+    const tiles = this.tiles;
+    if (!tiles || this.materialPatch || !this.adoptRelief(from, to)) return false;
+    const material = this.material;
+    if (!material) return false;
+    const held = this.materialInput?.terrain === to ? this.materialInput.source : undefined;
+    tiles.configure(held ?? materialTerrainSource(to, this.map.world?.terrain), material, tiles.lighting());
+    return true;
+  }
+  /** The ground on screen is the last one asked for. */
+  get presented(): boolean {
+    return !this.tiles || this.materialPresentedRevision === this.tiles.contentRevision();
+  }
+  /** Fields made for `from` (woods, occupied ground) serve `to` when only its heights moved. */
+  private adoptRelief(from: TerrainData, to: TerrainData): boolean {
+    if (from === to) return true;
+    if (!carryTerrainSource(from, to)) return false;
+    const input = this.materialInput;
+    if (input?.terrain === from) this.materialInput = { ...input, terrain: to, source: { ...input.source, height: materialTerrainSource(to, this.map.world?.terrain).height } };
+    const look = this.materialLook;
+    if (look?.terrain === from && from.globalMaxHeight === to.globalMaxHeight && from.globalMinHeight === to.globalMinHeight) this.materialLook = { ...look, terrain: to };
+    return true;
+  }
+
   private materialLookPass(material: MaterialConfiguration): Promise<void> | void {
     const map = this.map,
       terrain = map.native!,
@@ -195,6 +220,7 @@ export class GroundProducts implements Ground {
       r = map.resolved!,
       settings = map.settings!,
       stack = styleStack(r)!;
+    if (this.materialInput) this.adoptRelief(this.materialInput.terrain, terrain);
     this.cancelMaterialPatch();
     const tiles = (this.tiles ??= new MaterialTiles({
       invalidate: () => {

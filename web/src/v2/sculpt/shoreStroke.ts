@@ -1,0 +1,165 @@
+/**
+ * Painting sea, dry land and lakes. A stroke is stored as height offsets of the project's relief (`terrain.modification`),
+ * with everything the brushes have sculpted so far; the engine then computes the water of that relief again, and the
+ * towns, roads and fields of the map stay where they are.
+ */
+import type { TerrainModification } from '../../../../rust/bridge/terrainModification';
+import type { Vec2, World } from '../../gen/types';
+import type { V2TerrainLayer } from '../terrainProjection';
+import type { V2Settings } from '../contracts';
+import { applyTerrainModification } from '../../../../rust/bridge/terrainModification';
+import { acceptPlacementEdit } from '../settlementAdd';
+import { bbox, pointInRing } from '../zoneLayers';
+import { brushWeight } from './locks';
+import { contourShapes, cutArea, strokeDepth } from './landStroke';
+
+export type ShorePaint = 'sea' | 'land' | 'lake';
+/** Side of the stored offsets, at most. */
+const MAX_OFFSETS = 1024;
+/** Metres: deepest sea and lake bed, highest new land, and their slopes away from the shore. */
+const SEA_DEPTH = 14;
+const LAKE_DEPTH = 9;
+const LAND_HEIGHT = 7;
+const BED_SLOPE = 0.07;
+const BANK_SLOPE = 0.3;
+/** Points stored along a painted lake. */
+const LAKE_POINTS = 6;
+
+/** Mean or interpolated value of a square grid at the centre of the cells of another. */
+function resample(values: Float32Array, side: number, n: number): Float32Array {
+  if (side === n) return values;
+  const out = new Float32Array(n * n),
+    ratio = side / n,
+    taps = Math.max(1, Math.round(ratio));
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      let sum = 0;
+      for (let j = 0; j < taps; j++)
+        for (let i = 0; i < taps; i++) {
+          const gx = Math.max(0, Math.min(side - 1, (x + (i + 0.5) / taps) * ratio - 0.5)),
+            gy = Math.max(0, Math.min(side - 1, (y + (j + 0.5) / taps) * ratio - 0.5)),
+            ix = Math.floor(gx),
+            iy = Math.floor(gy),
+            jx = Math.min(side - 1, ix + 1),
+            jy = Math.min(side - 1, iy + 1),
+            u = gx - ix,
+            v = gy - iy;
+          sum += (values[iy * side + ix] * (1 - u) + values[iy * side + jx] * u) * (1 - v) + (values[jy * side + ix] * (1 - u) + values[jy * side + jx] * u) * v;
+        }
+      out[y * n + x] = sum / (taps * taps);
+    }
+  return out;
+}
+
+/** The project's offsets with what the relief brushes changed on the map since it was generated. */
+function sculptedOffsets(world: World, settings: V2Settings): { n: number; offsets: Float32Array; ground: Float32Array } | undefined {
+  const layer = world.terrain as V2TerrainLayer,
+    native = layer.v2NativeTerrain,
+    base = native?.modificationBase ?? layer.v2ModificationBase ?? native?.physical;
+  if (!native || !base) return undefined;
+  const n = Math.min(MAX_OFFSETS, base.n),
+    offsets = settings.terrain?.modification ? applyTerrainModification(new Float32Array(n * n), n, settings.terrain.modification) : new Float32Array(n * n);
+  if (layer.v2SculptBase) {
+    const now = native.field && native.field.n === layer.v2SculptBase.n ? native.field.data : native.height,
+      before = layer.v2SculptBase.height;
+    if (now.length === before.length) {
+      const moved = resample(
+        now.map((height, at) => height - before[at]),
+        layer.v2SculptBase.n,
+        n,
+      );
+      for (let at = 0; at < offsets.length; at++) offsets[at] += moved[at];
+    }
+  }
+  const ground = resample(base.height, base.n, n).slice();
+  for (let at = 0; at < ground.length; at++) ground[at] += offsets[at];
+  return { n, offsets, ground };
+}
+
+/** The relief offsets of the project once the stroke is painted, or undefined when it changes nothing. */
+export function paintShore(world: World, settings: V2Settings, path: readonly Vec2[], radius: number, kind: ShorePaint): TerrainModification | undefined {
+  const sculpted = sculptedOffsets(world, settings);
+  if (!sculpted) return undefined;
+  const { n, offsets, ground } = sculpted,
+    cell = world.mapSize / n,
+    sea = world.terrain.seaLevel || 0,
+    bank = Math.max(3 * cell, radius * 0.6),
+    depth = strokeDepth(path, radius, { x: cell / 2, y: cell / 2, cell, w: n, h: n }, bank),
+    weight = brushWeight(world, n, radius, false);
+  // A lake fills to the lowest ground around it: its bed goes below that.
+  let rim = Infinity;
+  if (kind === 'lake') for (let at = 0; at < depth.length; at++) if (depth[at] <= 0 && depth[at] > -Math.max(2 * cell, bank / 2)) rim = Math.min(rim, ground[at]);
+  let changed = false;
+  for (let at = 0; at < depth.length; at++) {
+    const inside = depth[at];
+    if (inside < -bank) continue;
+    let next = ground[at];
+    if (kind === 'land') next = Math.max(next, sea + (inside > 0 ? 1.5 + Math.min(LAND_HEIGHT, inside * BED_SLOPE) : 1.5 + inside * BANK_SLOPE));
+    else {
+      const level = kind === 'sea' ? sea : rim,
+        deep = kind === 'sea' ? SEA_DEPTH : LAKE_DEPTH;
+      if (inside > 0) next = Math.min(next, level - 1.5 - Math.min(deep, inside * BED_SLOPE));
+      else if (kind === 'sea') next = Math.min(next, level - 1.5 - inside * BANK_SLOPE);
+    }
+    const moved = (next - ground[at]) * weight(at);
+    if (Math.abs(moved) < 0.01) continue;
+    offsets[at] += moved;
+    changed = true;
+  }
+  if (!changed) return undefined;
+  // The engine keeps the hollow under these points as a lake; a later stroke of sea or land covers them.
+  const lakes: number[] = [],
+    old = settings.terrain?.modification?.lakes ?? [];
+  for (let k = 0; k < old.length; k += 2) if (kind === 'lake' || !(depth[Math.min(n - 1, Math.floor(old[k + 1] * n)) * n + Math.min(n - 1, Math.floor(old[k] * n))] > 0)) lakes.push(old[k], old[k + 1]);
+  if (kind === 'lake')
+    for (let k = 0; k < LAKE_POINTS; k++) {
+      const p = path[Math.round((k * (path.length - 1)) / (LAKE_POINTS - 1))];
+      if (p.x >= 0 && p.y >= 0 && p.x <= world.mapSize && p.y <= world.mapSize) lakes.push(p.x / world.mapSize, p.y / world.mapSize);
+    }
+  return { version: 1, resolution: n, width: world.mapSize, delta: Array.from(offsets, value => Math.round(value * 100) / 100), ...(lakes.length ? { lakes } : {}) };
+}
+
+export interface Reshored {
+  world: World;
+  /** Towns whose ground or shore the new water changed. */
+  towns: string[];
+  /** A road now runs into water. */
+  roads: boolean;
+}
+
+/** `before` standing on the terrain of `after`, the same map generated again with its new relief. */
+export function keepTowns(before: World, after: World, settings: V2Settings): Reshored {
+  const old = before.terrain.water,
+    { water, height } = after.terrain,
+    { w, h, cell } = height,
+    // One dry sample all round closes every contour.
+    flooded = new Float32Array((w + 2) * (h + 2)).fill(-1);
+  let any = false;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      if (water[y * w + x] && !old[y * w + x]) {
+        flooded[(y + 1) * (w + 2) + x + 1] = 1;
+        any = true;
+      }
+  const isFlooded = (p: Vec2): boolean => (flooded[(Math.floor(p.y / cell) + 1) * (w + 2) + Math.floor(p.x / cell) + 1] ?? -1) > 0;
+  const shapes = any ? contourShapes(flooded, w + 2, h + 2, cell, -cell / 2, -cell / 2).map(shape => ({ shape, box: bbox(shape.outer) })) : [];
+  const landuse = before.landuse && { ...before.landuse, areas: shapes.length ? before.landuse.areas.flatMap(area => cutArea(area, shapes)) : before.landuse.areas, farmsteads: before.landuse.farmsteads.filter(farm => !(farm.lot ?? farm.yard)?.some(isFlooded)) };
+  const towns = (before.settlements ?? [])
+    .filter(town => {
+      const [x0, y0, x1, y1] = bbox(town.extent);
+      let inside = 0,
+        changed = 0;
+      for (let y = Math.max(0, Math.floor(y0 / cell)); y <= Math.min(h - 1, Math.floor(y1 / cell)); y++)
+        for (let x = Math.max(0, Math.floor(x0 / cell)); x <= Math.min(w - 1, Math.floor(x1 / cell)); x++) {
+          if (!pointInRing({ x: (x + 0.5) * cell, y: (y + 0.5) * cell }, town.extent)) continue;
+          inside++;
+          if (!!water[y * w + x] !== !!old[y * w + x]) changed++;
+        }
+      // A bank a cell away is the same bank: the town stands as it is.
+      return changed > Math.max(4, inside * 0.005);
+    })
+    .map(town => town.key);
+  const stats = { ...before.stats };
+  for (const [name, value] of Object.entries(after.stats)) if (!/^(v2\.stage|v2\.cache|v2\.persisted|ms\.)/.test(name)) stats[name] = value;
+  return { world: acceptPlacementEdit({ ...before, terrain: after.terrain, landuse, stats }, settings, true), towns, roads: (before.roads ?? []).some(road => road.path.some(isFlooded)) };
+}

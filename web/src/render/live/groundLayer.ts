@@ -18,7 +18,8 @@ import { PAPER_MARK_FOOTPRINT } from '../ground/modules/paper/paper';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
 import { groundBaker, type GroundBaker } from '../ground/baker';
-import { groundGeometry, groundGeometryChanged } from '../ground/inputs';
+import { groundGeometry, groundGeometryChanged, groundGeometryEdit } from '../ground/inputs';
+import type { GridRect } from '../heightPatch';
 import { PAGE_MIP_LEVELS } from '../ground/pageMips';
 import { PREWARM_FAMILIES } from '../ground/registry';
 import type { GroundFamily } from '../ground/assemble';
@@ -240,6 +241,8 @@ export function createLiveGroundLayer(
     lookRecipe: unknown,
     lookKey = '';
   let rootGeometry: ReturnType<typeof groundGeometry> | undefined;
+  /** The land and recipe the root was baked with (GroundBakeRevision.coverKey). */
+  let rootCover: string | undefined;
   /** The family of the root on screen: another family's planes do not light as this one's. */
   let rootFamily: GroundFamily | undefined;
   /** Tiles of an older generation are still drawn as stand-ins (retireStale). */
@@ -710,6 +713,23 @@ export function createLiveGroundLayer(
     for (const key of tiles.keys()) if (key !== 0) tiles.delete(key);
     bare.clear();
     pages.freeAll();
+  }
+
+  /** A local edit of the relief leaves the tiles away from it as they are; those over it stand in until rebaked in place.
+   * `from`: the generation of the root the edit replaces. */
+  function keepUneditedTiles(edit: GridRect, from: number): void {
+    const cell = rootGeometry!.height.width / rootGeometry!.height.n;
+    for (const cache of [tiles, bare])
+      for (const tile of cache.values()) {
+        if (tile.tier === 0 || tile.generation !== from) continue;
+        const span = gridSize / 2 ** tile.tier,
+          // Slopes read a few texels or controls around, and the tile's own shadow march 32 m.
+          margin = 64 + 4 * Math.max(cell, span / TILE),
+          x = tile.ix * span,
+          y = tile.iy * span;
+        if (x <= edit.x1 + margin && x + span >= edit.x0 - margin && y <= edit.y1 + margin && y + span >= edit.y0 - margin) continue;
+        tile.generation = generation;
+      }
   }
 
   /** Drops the tiles of an older look that the last two frames did not draw: shown again later, they would put that
@@ -1298,13 +1318,19 @@ export function createLiveGroundLayer(
       for (const tile of tiles.values()) if (tile.tier > 0 && tile.tier <= PINNED_TIER && tile.generation === shown.generation) overview.push(tile);
       parkedOverview = { material: tiledMaterial, tiles: overview };
     }
+    const replaced = shown?.generation;
     tiledMaterial = !directIdle && gpu.materialKey !== undefined ? { renderer, key: gpu.materialKey } : undefined;
     tiles.set(0, { tier: 0, ix: 0, iy: 0, slot, generation, look, used: stamp });
     tileRevision++;
     const geometry = groundGeometry(gpu.context);
-    if ((rootGeometry && groundGeometryChanged(rootGeometry, geometry)) || (rootFamily && rootFamily !== gpu.family)) retireMaterialRefinements();
+    const edit = rootGeometry && rootFamily === gpu.family ? groundGeometryEdit(rootGeometry, geometry) : undefined;
+    if (edit) {
+      if (replaced !== undefined && rootCover !== undefined && rootCover === gpu.coverKey) keepUneditedTiles(edit, replaced);
+      staleHeld = retireStale();
+    } else if ((rootGeometry && groundGeometryChanged(rootGeometry, geometry)) || (rootFamily && rootFamily !== gpu.family)) retireMaterialRefinements();
     else staleHeld = retireStale();
     rootFamily = gpu.family;
+    rootCover = gpu.coverKey;
     if (!root.matches(seenRevision, generation)) {
       publishRoot(renderer, geometry, slot);
     }
@@ -1334,6 +1360,7 @@ export function createLiveGroundLayer(
       tiles.set(tileKey(tile.tier, tile.ix, tile.iy), tile);
     }
     rootFamily = gpu.family;
+    rootCover = gpu.coverKey;
     publishRoot(renderer, groundGeometry(gpu.context), saved.tiles[0].slot);
     tileRevision++;
     return true;

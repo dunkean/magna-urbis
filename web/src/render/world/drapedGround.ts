@@ -74,7 +74,7 @@ export class DrapedGround {
   private anchorX = 0;
   private anchorY = 0;
   /** What the squares in the buffer were selected for: a frame with the same values draws them again as they are. */
-  private readonly selectedFor = new Float64Array(16 + 3 + 8).fill(NaN);
+  private readonly selectedFor = new Float64Array(16 + 3 + 9).fill(NaN);
   private selectedDrape?: DrapeTiles;
   private selectedHeights?: TerrainHeights;
   private selectedShape?: GroundShape;
@@ -135,6 +135,7 @@ export class DrapedGround {
     note(24, this.tiles.mapSize());
     note(25, frame.drape ? frame.drape.revision() : -1);
     note(26, Number(!!frame.moving));
+    note(27, heights?.revision ?? -1);
     this.selectedDrape = frame.drape;
     this.selectedHeights = heights;
     this.selectedShape = heights?.shape;
@@ -379,9 +380,12 @@ export class DrapedGround {
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LESS);
     mesh.bind();
-    // The perspective mesh already exposes the relief: the tile's short march casts in metres. The relief's long shadows
-    // keep the light's exaggeration, as in the top view, so they do not shrink when the camera tilts.
-    if (lighting) mesh.lightUniforms?.({ ...lighting, marchExaggeration: 1 }, frame.quality, horizon);
+    // The perspective mesh already exposes the relief: the tile's short march casts in metres. The relief's long shadows go
+    // from the light's exaggeration (the top view) to that of the relief displayed as the camera tilts.
+    if (lighting) {
+      const shadowExaggeration = heights ? lighting.exaggeration + (heights.exaggeration - lighting.exaggeration) * rise : lighting.exaggeration;
+      mesh.lightUniforms?.({ ...lighting, marchExaggeration: 1, shadowExaggeration }, frame.quality, horizon);
+    }
     gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
     gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
     gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);

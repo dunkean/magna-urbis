@@ -8,6 +8,7 @@ import { StudioClient } from '../client';
 import { createSelectionOverlay } from '../selectionOverlay';
 import { mountMeasureTool } from '../measureTool';
 import { mountPinTool } from '../pinTool';
+import { paintShoreOnMap } from './reshore';
 import { mountZoneLayerTool } from '../zoneLayerTool';
 import type { ScreenProjection } from '../../render/world/camera';
 import type { World } from '../../gen/types';
@@ -89,7 +90,10 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     busy: () => state.busy,
     inspectSubdivision: (kind, p, key) => actions.inspectSubdivision(kind, p, key),
     inspectEntity: p => actions.inspectEntity(p),
+    paintShore: (kind, path, radius) => paintShoreOnMap(state, actions, kind, path, radius),
     apply: next => actions.applyDirectMapEdit(next),
+    followRelief: terrain => state.client.followRelief(terrain),
+    reliefPresented: () => state.client.reliefPresented(),
     toast: (message, error) => actions.toast(message, error),
   });
 

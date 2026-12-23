@@ -7,12 +7,14 @@ import { SUN_HORIZON_UNIT, type SunHorizon } from './sunHorizon';
 import type { TerrainLighting } from '../terrainLighting';
 
 export interface MaterialLight extends RoofSun {
-  /** Vertical exaggeration of the light (Lighting panel). The relief's long cast shadows (`reliefShadow`) use it in every
-   * view, so a massif's shadow keeps its length when the camera tilts. */
+  /** Vertical exaggeration of the light (Lighting panel). */
   exaggeration: number;
   /** Exaggeration of the tile's own 32 m shadow march when it is not `exaggeration`: the tilted mesh, which already stands
    * at its displayed relief, marches in metres (1). */
   marchExaggeration?: number;
+  /** Exaggeration of the relief's long cast shadows (`reliefShadow`) when it is not `exaggeration`: that of the relief a
+   * tilted view displays. */
+  shadowExaggeration?: number;
   night: boolean;
   heightMin: number;
   heightSpan: number;
@@ -365,7 +367,7 @@ export function materialLightUniforms(gl: WebGL2RenderingContext, program: WebGL
     gl.uniform1i(steps, light.strength > 0 ? (quality === 'light' ? 4 : 8) : 0);
     gl.uniform1i(night, Number(light.night));
     gl.uniform4f(paper, ...(light.paper ?? [0, 0, 0]), light.paper ? 1 : 0);
-    gl.uniform2f(horizonMap, horizon ? 1 / horizon.width : 0, horizon ? light.exaggeration : 0);
+    gl.uniform2f(horizonMap, horizon ? 1 / horizon.width : 0, horizon ? (light.shadowExaggeration ?? light.exaggeration) : 0);
     gl.activeTexture(gl.TEXTURE0 + SUN_HORIZON_UNIT);
     gl.bindTexture(gl.TEXTURE_2D, horizon?.texture ?? null);
     gl.activeTexture(gl.TEXTURE0);

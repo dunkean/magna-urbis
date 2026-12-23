@@ -63,6 +63,7 @@ import { mountPreferences } from './page/preferences';
 import { mountPageBoot } from './page/bootstrap';
 import { mountPhoneLayout } from './page/phoneLayout';
 import { mountEditHistory } from './page/editHistory';
+import { mountSimpleInterface } from './simple/shell';
 import { startJournal } from './deviceJournal';
 import { onDisplayQualityChange } from '../render/displayQuality';
 import { registerMessages } from './i18n';
@@ -108,4 +109,6 @@ startJournal(String(import.meta.env.VITE_BUILD_COMMIT ?? 'local'));
 mountPhoneLayout();
 // Undo/Redo before the boot's New button, both ahead of Open; its key listener defers to every editor's own.
 mountEditHistory(state);
+// The second interface drives every control mounted above.
+mountSimpleInterface(state, actions);
 await mountPageBoot(state, actions);

@@ -34,7 +34,8 @@ import type { TerrainData } from '../../../../rust/bridge/terrain';
 import type { NativeCityMap } from '../nativeCityMap';
 import { reportDrawnLabels } from '../drawnLabels';
 import type { DisplayParts } from './contract';
-import { materialCaveRaster } from './materialInputs';
+import { editedRelief, materialCaveRaster } from './materialInputs';
+import { heightPatch } from '../../render/heightPatch';
 import type { MapState } from './mapState';
 import { SETTLE_MS, type ViewMotion } from './viewMotion';
 import { type CaveSection, WorldVolumes } from './worldVolumes';
@@ -206,6 +207,16 @@ export class ComposedView {
     this.heights = { terrain, cave: cave?.data, roof, data, section, relief };
     return relief;
   }
+  /** The relief brush moved the ground of the map on screen: the relief in place follows it, so the towns and the trees
+   * are not made again for each movement of the pointer. They are when the stroke becomes the map (another terrain). */
+  followRelief(from: TerrainData, to: TerrainData): void {
+    const held = this.heights,
+      data = to.field?.data ?? to.height,
+      rect = held?.terrain === from && !held.section ? heightPatch(held.relief.data, data) : undefined;
+    if (!held || !rect) return;
+    held.relief.follow(data, rect);
+    this.heights = { ...held, terrain: to, data };
+  }
   /** The section cut the relief of an Underdark map was made from, and its heights before the cut. */
   private caveSection(): CaveSection | undefined {
     return this.relief() ? this.heights?.section : undefined;
@@ -339,6 +350,8 @@ export class ComposedView {
     // A ground layer the compositor dropped (it threw) is a required layer: installed again for the same terrain, once
     // per request (a new look, a new map) so that a lasting failure is reported instead of retried every frame.
     const groundMissing = !live.hasLayer('ground') && this.groundReinstalled !== map.request;
+    // Its tiles away from a brush stroke are still those of the ground, and stand in under it until rebaked.
+    if (owners.terrain && map.native && owners.terrain !== map.native && !groundMissing && editedRelief(owners.terrain, map.native)) owners.terrain = map.native;
     if (owners.terrain !== map.native || groundMissing) {
       if (owners.terrain === map.native) this.groundReinstalled = map.request;
       owners.terrain = map.native;

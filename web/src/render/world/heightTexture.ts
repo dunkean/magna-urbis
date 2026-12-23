@@ -1,6 +1,7 @@
 import { contextGeneration } from '../gpu/context';
 import { GpuStageError } from '../gpu/submission';
 import { checkedRun, createTexture } from '../gpu/targets';
+import { heightPatch, type GridRect } from '../heightPatch';
 import { releaseWorldTexture, type WorldTexture } from './worldTexture';
 
 const UPLOAD_BYTES = 1_048_576;
@@ -13,6 +14,7 @@ export function createHeightTexture(gl: WebGL2RenderingContext, side = 1): World
 
 interface HeightGrid {
   texture: WorldTexture;
+  /** Its owner's grid now: a local edit moves the texture to the edited grid. */
   data: Float32Array;
   side: number;
   users: number;
@@ -34,6 +36,11 @@ export class HeightTextureSlot {
       this.loading = undefined;
     }
     if (this.current?.data === data) return true;
+    const edit = !this.loading && this.current ? heightPatch(this.current.data, data) : undefined;
+    if (edit && data && !fields.get(gl)?.has(data)) {
+      this.patch(this.current!, data, edit);
+      return true;
+    }
     if (data) {
       let grids = fields.get(gl);
       if (!grids) fields.set(gl, (grids = new WeakMap()));
@@ -76,6 +83,30 @@ export class HeightTextureSlot {
     this.current = this.loading;
     this.loading = undefined;
     return true;
+  }
+
+  /** Every slot that holds the grid follows it: they all draw the same map. */
+  private patch(grid: HeightGrid, data: Float32Array, { x0, y0, x1, y1 }: GridRect): void {
+    const gl = this.gl,
+      grids = fields.get(gl);
+    try {
+      const code = checkedRun(gl, () => {
+        gl.bindTexture(gl.TEXTURE_2D, grid.texture.handle);
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.pixelStorei(gl.UNPACK_ROW_LENGTH, grid.side);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1, gl.RED, gl.FLOAT, data, y0 * grid.side + x0);
+      });
+      if (code !== gl.NO_ERROR) throw new GpuStageError('upload', 'world:fields', 'Could not update the terrain height grid.', contextGeneration(gl), undefined, code);
+    } finally {
+      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+    if (grids?.get(grid.data) === grid) grids.delete(grid.data);
+    grid.data = data;
+    grids?.set(data, grid);
   }
 
   private drop(grid: HeightGrid, lost = this.gl.isContextLost()): void {

@@ -64,13 +64,15 @@ export class SquareRanges {
   private older = new Map<number, [number, number]>();
   private heights?: TerrainHeights;
   private shape?: TerrainHeights['shape'];
+  private revision = -1;
 
   /** Into `range`: the heights over the square (x, y, span) can lie within the range of the relief control points whose
    * spline support meets it (the spline stays within them), plus the shaped ground's own range. A square over more than
    * RANGE_CELLS control points a side takes the map's range: such a square is far and large, on screen anyway. */
   of(heights: TerrainHeights, key: number, x: number, y: number, span: number): Float64Array {
     const range = this.range;
-    if (this.heights !== heights || this.shape !== heights.shape) {
+    if (this.heights !== heights || this.shape !== heights.shape || this.revision !== heights.revision) {
+      this.revision = heights.revision;
       this.known.clear();
       this.older.clear();
       this.heights = heights;

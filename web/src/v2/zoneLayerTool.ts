@@ -1,15 +1,20 @@
 /**
  * E27/E33 "Terrain and areas" panel: diagnostic layer toggles (quarters, blocks, parcels, land use, terrain water,
  * biome) drawn as an SVG overlay independent of the style and of exports; a click opens the exact object in the
- * existing inspectors; scoped local land-use paint and local relief brush, previewed (touched area and conflicts with
- * water, farms and towns) before they apply through `applyDirectMapEdit`, so Undo restores the previous snapshot.
+ * existing inspectors; scoped local land-use paint, previewed (touched area and conflicts with water, farms and towns)
+ * before it applies; and the relief brush (sculpt/pointer.ts), which sculpts the map as the pointer moves. Both go through
+ * `applyDirectMapEdit`, so Undo restores the previous snapshot.
  */
 import type { View } from '../render/view';
 import type { ScreenProjection } from '../render/world/camera';
 import type { World, Vec2, LandKind } from '../gen/types';
 import { registerMessages, setText, translate } from './i18n';
-import { ZONE_LAYERS, LAND_KINDS, collectZoneShapes, hitZoneShape, planLandPaint, applyLandPaint, applyLocalRelief, type ZoneLayerId, type ZoneShape, type LandPaintPlan, type ReliefStroke } from './zoneLayers';
-import type { HeightBrush } from './reliefPaint';
+import { ZONE_LAYERS, LAND_KINDS, TONES, collectZoneShapes, hitZoneShape, type ZoneLayerId, type ZoneShape } from './zoneLayers';
+import type { TerrainData } from '../../../rust/bridge/terrain';
+import { SCULPT_TOOLS, type SculptTool } from './sculpt/brush';
+import { paintLand, type LandPaint } from './sculpt/landStroke';
+import type { ShorePaint } from './sculpt/shoreStroke';
+import { mountSculptPointer } from './sculpt/pointer';
 
 registerMessages({
   'Diagnostic layers': { en: 'Diagnostic layers', fr: 'Couches de diagnostic' },
@@ -21,6 +26,13 @@ registerMessages({
   Biome: { en: 'Biome', fr: 'Biome' },
   'Local edit': { en: 'Local edit', fr: 'Retouche locale' },
   Inspect: { en: 'Inspect', fr: 'Inspecter' },
+  'Paint land and water': { en: 'Paint land and water', fr: 'Peindre terre et eau' },
+  'Land or water': { en: 'Land or water', fr: 'Terre ou eau' },
+  'Dry land': { en: 'Dry land', fr: 'Terre ferme' },
+  'Drag on the map to paint. Shores and rivers are computed when you release; towns and farms keep their ground.': {
+    en: 'Drag on the map to paint. Shores and rivers are computed when you release; towns and farms keep their ground.',
+    fr: 'Glissez sur la carte pour peindre. Les rives et les rivières sont calculées au relâchement ; villes et fermes gardent leur sol.',
+  },
   'Paint land use': { en: 'Paint land use', fr: 'Peindre l’occupation du sol' },
   'Local relief': { en: 'Local relief', fr: 'Relief local' },
   'Land type': { en: 'Land type', fr: 'Type de sol' },
@@ -38,6 +50,9 @@ registerMessages({
   'Lower ground': { en: 'Lower ground', fr: 'Abaisser le sol' },
   'Level ground': { en: 'Level ground', fr: 'Niveler le sol' },
   'Smooth ground': { en: 'Smooth ground', fr: 'Adoucir le sol' },
+  'Roughen ground': { en: 'Roughen ground', fr: 'Accidenter le sol' },
+  'Restore original ground': { en: 'Restore original ground', fr: 'Rétablir le sol d’origine' },
+  'Edge hardness (%)': { en: 'Edge hardness (%)', fr: 'Dureté du bord (%)' },
   'Radius (m)': { en: 'Radius (m)', fr: 'Rayon (m)' },
   'Amount (m)': { en: 'Amount (m)', fr: 'Intensité (m)' },
   Apply: { en: 'Apply', fr: 'Appliquer' },
@@ -46,21 +61,24 @@ registerMessages({
     en: 'Local edits change this map only. A new generation recomputes drainage and land use.',
     fr: 'Les retouches locales ne modifient que cette carte. Une nouvelle génération recalcule le drainage et l’occupation du sol.',
   },
-  'Click the map to preview the touched area.': { en: 'Click the map to preview the touched area.', fr: 'Cliquez sur la carte pour prévisualiser la zone touchée.' },
+  'Drag on the map to paint. Water, farms and towns are left out; Escape cancels the stroke.': {
+    en: 'Drag on the map to paint. Water, farms and towns are left out; Escape cancels the stroke.',
+    fr: 'Glissez sur la carte pour peindre. L’eau, les fermes et les villes sont laissées de côté ; Échap annule le trait.',
+  },
+  'Generate the settlements first: the map has no land use yet.': { en: 'Generate the settlements first: the map has no land use yet.', fr: 'Générez d’abord les peuplements : la carte n’a pas encore d’occupation du sol.' },
   'Click an outline to open its object.': { en: 'Click an outline to open its object.', fr: 'Cliquez sur un contour pour ouvrir son objet.' },
-  'Nothing to paint here: {why}.': { en: 'Nothing to paint here: {why}.', fr: 'Rien à peindre ici : {why}.' },
   'water under the cursor': { en: 'water under the cursor', fr: 'de l’eau sous le curseur' },
   'a farm under the cursor': { en: 'a farm under the cursor', fr: 'une ferme sous le curseur' },
   'a town under the cursor': { en: 'a town under the cursor', fr: 'une ville sous le curseur' },
   'the free area is too small': { en: 'the free area is too small', fr: 'la surface libre est trop petite' },
   'no land use generated yet': { en: 'no land use generated yet', fr: 'aucune occupation du sol générée' },
-  '{areas} areas touched, {removed} replaced · stopped by water {water}, farms {farm}, towns {town} · {farms} farms kept': {
-    en: '{areas} areas touched, {removed} replaced · stopped by water {water}, farms {farm}, towns {town} · {farms} farms kept',
-    fr: '{areas} surfaces touchées, {removed} remplacées · arrêts eau {water}, fermes {farm}, villes {town} · {farms} fermes conservées',
+  'Drag on the map to sculpt the ground. Shift swaps raise and lower; Escape cancels the stroke; the right button and the wheel move the view.': {
+    en: 'Drag on the map to sculpt the ground. Shift swaps raise and lower; Escape cancels the stroke; the right button and the wheel move the view.',
+    fr: 'Glissez sur la carte pour sculpter le sol. Maj inverse relever et abaisser ; Échap annule le trait ; le bouton droit et la molette déplacent la vue.',
   },
-  '{cells} cells changed; water, farms and towns kept. Drainage is not recomputed.': { en: '{cells} cells changed; water, farms and towns kept. Drainage is not recomputed.', fr: '{cells} cellules modifiées ; eau, fermes et villes conservées. Le drainage n’est pas recalculé.' },
+  'Water, farms and towns keep their ground. Rivers are not rerouted.': { en: 'Water, farms and towns keep their ground. Rivers are not rerouted.', fr: 'L’eau, les fermes et les villes gardent leur sol. Les rivières ne changent pas de cours.' },
+  'The relief of this map cannot be sculpted.': { en: 'The relief of this map cannot be sculpted.', fr: 'Le relief de cette carte ne peut pas être sculpté.' },
   'No dry, free ground under the brush.': { en: 'No dry, free ground under the brush.', fr: 'Aucun sol sec et libre sous le pinceau.' },
-  'Local edit applied': { en: 'Local edit applied', fr: 'Retouche locale appliquée' },
 });
 
 export interface ZoneLayerToolApi {
@@ -76,13 +94,20 @@ export interface ZoneLayerToolApi {
   inspectSubdivision(kind: 'quarter' | 'block' | 'parcel', p: Vec2, settlementKey?: string): boolean;
   inspectEntity(p: Vec2): void;
   apply(next: World): Promise<void>;
+  /** Paints sea, dry land or a lake: computes the water again and keeps the towns. False when nothing changed. */
+  paintShore(kind: ShorePaint, path: readonly Vec2[], radius: number): Promise<boolean>;
+  /** Shows the ground of a brush stroke in progress on the map on screen. */
+  followRelief(terrain: TerrainData): boolean;
+  reliefPresented(): boolean;
   toast(message: string, error?: boolean): void;
 }
 
-type Mode = 'inspect' | 'land' | 'relief';
+type Mode = 'inspect' | 'land' | 'water' | 'relief';
+const SHORE_LABELS: Record<ShorePaint, string> = { sea: 'Sea', land: 'Dry land', lake: 'Lake' };
+const SHORE_TONES: Record<ShorePaint, string> = { sea: '#1e88e5', land: '#c9a05a', lake: '#42a5f5' };
 const LAYER_LABELS: Record<ZoneLayerId, string> = { quarters: 'Quarters', blocks: 'Blocks', parcels: 'Parcels', landuse: 'Land use', terrain: 'Terrain water', biome: 'Biome' };
-const REFUSALS: Record<NonNullable<LandPaintPlan['refused']>, string> = { water: 'water under the cursor', farm: 'a farm under the cursor', town: 'a town under the cursor', small: 'the free area is too small', 'no-landuse': 'no land use generated yet' };
 const LAND_LABELS: Record<LandKind, string> = { field: 'Field', meadow: 'Meadow', pasture: 'Pasture', forest: 'Forest', orchard: 'Orchard', garden: 'Garden', marsh: 'Marsh', commons: 'Commons' };
+const RELIEF_LABELS: Record<SculptTool, string> = { raise: 'Raise ground', lower: 'Lower ground', smooth: 'Smooth ground', flatten: 'Level ground', roughen: 'Roughen ground', restore: 'Restore original ground' };
 const MAX_SHAPES = 6000;
 const CLICK_SLOP_PX = 5;
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, k: string) => String(values[k] ?? ''));
@@ -117,12 +142,12 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   setText(editLegend, 'Local edit');
   edit.append(editLegend);
   let mode: Mode | undefined;
-  const modeButtons = (['inspect', 'land', 'relief'] as Mode[]).map(m => {
+  const modeButtons = (['inspect', 'land', 'water', 'relief'] as Mode[]).map(m => {
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.zoneMode = m;
     b.setAttribute('aria-pressed', 'false');
-    setText(b, m === 'inspect' ? 'Inspect' : m === 'land' ? 'Paint land use' : 'Local relief');
+    setText(b, m === 'inspect' ? 'Inspect' : m === 'land' ? 'Paint land use' : m === 'water' ? 'Paint land and water' : 'Local relief');
     b.onclick = () => setMode(mode === m ? undefined : m);
     edit.append(b);
     return b;
@@ -159,29 +184,23 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     return { label, el };
   };
   const land = select('Land type', [...LAND_KINDS.map(k => [k, LAND_LABELS[k]] as [string, string]), ['clear', 'Clear land use']]);
-  const relief = select('Relief tool', [
-    ['raise', 'Raise ground'],
-    ['lower', 'Lower ground'],
-    ['level', 'Level ground'],
-    ['smooth', 'Smooth ground'],
-  ]);
-  const radius = range('Radius (m)', 20, 600, 120);
-  const amount = range('Amount (m)', 1, 60, 8);
+  const water = select('Land or water', Object.entries(SHORE_LABELS));
+  const relief = select(
+    'Relief tool',
+    SCULPT_TOOLS.map(tool => [tool, RELIEF_LABELS[tool]] as [string, string]),
+  );
+  const radius = range('Radius (m)', 20, 1500, 200);
+  const amount = range('Amount (m)', 1, 60, 12);
+  const hardness = range('Edge hardness (%)', 0, 80, 10);
+  for (const [name, field] of Object.entries({ land, water, relief, radius, amount, hardness })) field.el.dataset.zoneField = name;
   const hint = document.createElement('p'),
-    status = document.createElement('p'),
-    actionsRow = document.createElement('div'),
-    applyButton = document.createElement('button'),
-    cancelButton = document.createElement('button');
+    status = document.createElement('p');
   hint.className = status.className = 'hint';
   status.setAttribute('role', 'status');
-  applyButton.type = cancelButton.type = 'button';
-  setText(applyButton, 'Apply');
-  setText(cancelButton, 'Cancel');
-  actionsRow.append(applyButton, cancelButton);
   const note = document.createElement('p');
   note.className = 'hint';
   setText(note, 'Local edits change this map only. A new generation recomputes drainage and land use.');
-  edit.append(hint, status, actionsRow, note);
+  edit.append(hint, status, note);
   panel.append(edit);
 
   const svg = document.createElementNS(ns, 'svg');
@@ -200,7 +219,9 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     drawnProjection: ScreenProjection | undefined,
     frame = 0,
     press: { id: number; x: number; y: number } | undefined,
-    pending: { plan?: LandPaintPlan; stroke?: ReliefStroke; base: World; next: World } | undefined,
+    /** The land-use stroke in progress. */
+    painting: { world: World; pointer: number; path: Vec2[] } | undefined,
+    brushAt: Vec2 | undefined,
     applying = false;
 
   function mounted(): void {
@@ -220,18 +241,32 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   function syncControls(): void {
     modeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.zoneMode === mode)));
     land.label.hidden = mode !== 'land';
+    water.label.hidden = mode !== 'water';
     relief.label.hidden = mode !== 'relief';
-    radius.label.hidden = amount.label.hidden = mode !== 'land' && mode !== 'relief';
-    if (mode === 'land') amount.label.hidden = true;
-    setText(hint, mode === 'inspect' ? 'Click an outline to open its object.' : mode ? 'Click the map to preview the touched area.' : '');
+    radius.label.hidden = !mode || mode === 'inspect';
+    amount.label.hidden = hardness.label.hidden = mode !== 'relief';
+    setText(
+      hint,
+      mode === 'inspect'
+        ? 'Click an outline to open its object.'
+        : mode === 'land'
+          ? 'Drag on the map to paint. Water, farms and towns are left out; Escape cancels the stroke.'
+          : mode === 'water'
+            ? 'Drag on the map to paint. Shores and rivers are computed when you release; towns and farms keep their ground.'
+            : mode
+              ? 'Drag on the map to sculpt the ground. Shift swaps raise and lower; Escape cancels the stroke; the right button and the wheel move the view.'
+              : '',
+    );
     hint.hidden = !mode;
-    actionsRow.hidden = !pending;
-    applyButton.disabled = applying || !pending || api.busy();
   }
   function setMode(next: Mode | undefined): void {
     if (!!mode !== !!next) api.canvas.style.cursor = next ? 'crosshair' : '';
+    sculpt.cancel();
+    brushAt = undefined;
     mode = next;
     clearPreview();
+    if (next === 'relief') setText(status, 'Water, farms and towns keep their ground. Rivers are not rerouted.');
+    schedule();
     if (next === 'inspect' && !enabled.size) for (const id of ['quarters', 'blocks', 'parcels', 'landuse'] as ZoneLayerId[]) check(id);
     syncControls();
   }
@@ -242,10 +277,9 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     rebuild();
   }
   function clearPreview(): void {
-    pending = undefined;
-    preview.replaceChildren();
+    painting = undefined;
     status.textContent = '';
-    syncControls();
+    schedule();
   }
 
   const at: [number, number] = [0, 0];
@@ -265,7 +299,6 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   function draw(): void {
     frame = 0;
     const world = api.getWorld();
-    if (pending && world !== pending.base) clearPreview();
     updateShapes(world);
     const view = api.getView(),
       projection = api.projection(),
@@ -299,27 +332,36 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   }
   function drawPreview(projection: ScreenProjection): void {
     preview.replaceChildren();
-    if (!pending) return;
-    const ring = pending.plan?.ring ?? circle(pending.stroke!.center, pending.stroke!.radius);
-    const path = document.createElementNS(ns, 'path');
-    path.setAttribute('d', pathOf(projection, [ring]));
-    path.setAttribute('fill', '#ffeb3b');
-    path.setAttribute('fill-opacity', '0.25');
-    path.setAttribute('stroke', '#f57f17');
-    path.setAttribute('stroke-width', '2');
-    path.setAttribute('stroke-dasharray', '6 3');
-    preview.append(path);
-    const world = api.getWorld();
-    for (const index of pending.plan?.farms ?? []) {
-      const lot = world?.landuse?.farmsteads[index]?.lot ?? world?.landuse?.farmsteads[index]?.yard;
-      if (!lot) continue;
-      const conflict = document.createElementNS(ns, 'path');
-      conflict.setAttribute('d', pathOf(projection, [lot]));
-      conflict.setAttribute('fill', 'none');
-      conflict.setAttribute('stroke', '#c62828');
-      conflict.setAttribute('stroke-width', '2');
-      preview.append(conflict);
+    if (brushAt && mode && mode !== 'inspect') {
+      const r = Number(radius.el.value);
+      for (const [size, width, opacity] of [
+        [r, '1.6', '0.95'],
+        [mode === 'relief' ? r * (Number(hardness.el.value) / 100) : 0, '1', '0.6'],
+      ] as const) {
+        if (size < 1) continue;
+        // Dark under light: readable on snow as on woods.
+        for (const [stroke, extra] of [
+          ['#000', 1.6],
+          ['#fff', 0],
+        ] as const) {
+          const outline = document.createElementNS(ns, 'path');
+          outline.setAttribute('d', pathOf(projection, [circle(brushAt, size)]));
+          outline.setAttribute('fill', 'none');
+          outline.setAttribute('stroke', stroke);
+          outline.setAttribute('stroke-opacity', opacity);
+          outline.setAttribute('stroke-width', String(Number(width) + extra));
+          preview.append(outline);
+        }
+      }
     }
+    if (!painting) return;
+    const r = Number(radius.el.value),
+      ground = document.createElementNS(ns, 'path');
+    // One filled path: its discs overlap without darkening.
+    ground.setAttribute('d', painting.path.map(p => pathOf(projection, [circle(p, r)])).join(''));
+    ground.setAttribute('fill', mode === 'water' ? SHORE_TONES[water.el.value as ShorePaint] : land.el.value === 'clear' ? '#f3e7c4' : TONES[land.el.value]);
+    ground.setAttribute('fill-opacity', '0.45');
+    preview.append(ground);
   }
   const circle = (c: Vec2, r: number): Vec2[] => Array.from({ length: 32 }, (_, k) => ({ x: c.x + Math.cos((k / 32) * Math.PI * 2) * r, y: c.y + Math.sin((k / 32) * Math.PI * 2) * r }));
   function schedule(): void {
@@ -328,7 +370,7 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
 
   function clickAt(point: Vec2): void {
     const world = api.getWorld();
-    if (!world || !mode) return;
+    if (!world || !mode || mode === 'relief') return;
     if (mode === 'inspect') {
       updateShapes(world);
       const hit = hitZoneShape(shapes, point);
@@ -339,56 +381,105 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
       } else api.inspectEntity(point);
       return;
     }
-    const r = Number(radius.el.value);
-    if (mode === 'land') {
-      const plan = planLandPaint(world, point, r, land.el.value as LandKind | 'clear');
-      if (plan.refused) {
-        clearPreview();
-        status.textContent = fill(translate('Nothing to paint here: {why}.'), { why: translate(REFUSALS[plan.refused]) });
-        return;
-      }
-      pending = { plan, base: world, next: applyLandPaint(world, plan) };
-      status.textContent = fill(translate('{areas} areas touched, {removed} replaced · stopped by water {water}, farms {farm}, towns {town} · {farms} farms kept'), { areas: plan.affected.length, removed: plan.removed.length, farms: plan.farms.length, ...plan.cut });
-    } else {
-      const stroke: ReliefStroke = { center: point, radius: r, tool: relief.el.value as HeightBrush, amount: Number(amount.el.value) };
-      if (stroke.tool === 'level') {
-        const g = world.terrain.height,
-          x = Math.min(g.w - 1, Math.max(0, Math.floor(point.x / g.cell))),
-          y = Math.min(g.h - 1, Math.max(0, Math.floor(point.y / g.cell)));
-        stroke.amount = g.data[y * g.w + x];
-      }
-      const result = applyLocalRelief(world, stroke);
-      if (!result.changed) {
-        clearPreview();
-        setText(status, 'No dry, free ground under the brush.');
-        return;
-      }
-      pending = { stroke, base: world, next: result.world };
-      status.textContent = fill(translate('{cells} cells changed; water, farms and towns kept. Drainage is not recomputed.'), { cells: result.changed });
-    }
-    syncControls();
-    schedule();
   }
 
-  applyButton.onclick = async () => {
-    const job = pending;
-    // The preview was computed on this snapshot only: a newer world (undo, run) invalidates it.
-    if (!job || applying || api.busy()) return;
-    if (api.getWorld() !== job.base) return clearPreview();
+  const pointOf = (e: PointerEvent): Vec2 | undefined => {
+    const r = api.map.getBoundingClientRect();
+    return api.groundAt(e.clientX - r.left, e.clientY - r.top);
+  };
+  async function finishPainting(): Promise<void> {
+    const stroke = painting;
+    clearPreview();
+    if (!stroke || applying || stroke.world !== api.getWorld()) return;
+    if (mode === 'water') {
+      applying = true;
+      try {
+        if (!(await api.paintShore(water.el.value as ShorePaint, stroke.path, Number(radius.el.value)))) setText(status, 'No dry, free ground under the brush.');
+      } catch (error) {
+        api.toast(error instanceof Error ? error.message : String(error), true);
+      } finally {
+        applying = false;
+      }
+      return;
+    }
+    const next = paintLand(stroke.world, stroke.path, Number(radius.el.value), land.el.value as LandPaint);
+    if (!next) return setText(status, stroke.world.landuse ? 'No dry, free ground under the brush.' : 'Generate the settlements first: the map has no land use yet.');
     applying = true;
-    syncControls();
     try {
-      await api.apply(job.next);
-      api.toast(translate('Local edit applied'));
-      clearPreview();
+      await api.apply(next);
     } catch (error) {
       api.toast(error instanceof Error ? error.message : String(error), true);
     } finally {
       applying = false;
-      syncControls();
     }
-  };
-  cancelButton.onclick = clearPreview;
+  }
+  api.map.addEventListener(
+    'pointerdown',
+    e => {
+      if ((mode !== 'land' && mode !== 'water') || e.target !== api.canvas || e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      // A second finger is a gesture on the map, not a brush.
+      if (painting) return clearPreview();
+      const world = api.getWorld(),
+        at = pointOf(e);
+      if (!world || !at || applying || api.busy()) return;
+      api.canvas.setPointerCapture(e.pointerId);
+      status.textContent = '';
+      painting = { world, pointer: e.pointerId, path: [at] };
+      schedule();
+    },
+    true,
+  );
+  api.map.addEventListener(
+    'pointermove',
+    e => {
+      if ((mode !== 'land' && mode !== 'water') || e.target !== api.canvas) return;
+      const at = pointOf(e);
+      brushAt = at;
+      if (painting) {
+        e.stopPropagation();
+        const last = painting.path[painting.path.length - 1];
+        if (at && e.pointerId === painting.pointer && Math.hypot(at.x - last.x, at.y - last.y) > Number(radius.el.value) / 5) painting.path.push(at);
+      }
+      schedule();
+    },
+    true,
+  );
+  api.map.addEventListener(
+    'pointerup',
+    e => {
+      if (painting?.pointer !== e.pointerId) return;
+      e.stopPropagation();
+      void finishPainting();
+    },
+    true,
+  );
+  api.map.addEventListener('pointercancel', () => painting && clearPreview());
+
+  const sculpt = mountSculptPointer({
+    map: api.map,
+    canvas: api.canvas,
+    groundAt: api.groundAt,
+    getWorld: api.getWorld,
+    busy: api.busy,
+    brush(invert) {
+      if (mode !== 'relief') return undefined;
+      const chosen = relief.el.value as SculptTool,
+        tool = !invert ? chosen : chosen === 'raise' ? 'lower' : chosen === 'lower' ? 'raise' : chosen;
+      return { tool, radius: Number(radius.el.value), strength: Number(amount.el.value), hardness: Number(hardness.el.value) / 100 };
+    },
+    follow: api.followRelief,
+    followed: api.reliefPresented,
+    apply: api.apply,
+    hover(point) {
+      brushAt = point;
+      schedule();
+    },
+    refused: () => setText(status, 'The relief of this map cannot be sculpted.'),
+    done: changed => setText(status, changed ? 'Water, farms and towns keep their ground. Rivers are not rerouted.' : 'No dry, free ground under the brush.'),
+    failed: error => api.toast(error instanceof Error ? error.message : String(error), true),
+  });
 
   // Clicks: capture before the map's own click handlers while a local tool is on; a drag still pans.
   api.canvas.addEventListener('pointerdown', e => {
@@ -415,16 +506,19 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   );
   api.canvas.addEventListener('pointercancel', () => (press = undefined));
   window.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && mode) setMode(undefined);
+    if (e.key !== 'Escape' || !mode || sculpt.cancel()) return;
+    if (painting) clearPreview();
+    else setMode(undefined);
   });
   // Another map tool takes over: the local tools stop; the zones section itself runs in mode 'paths'.
   window.addEventListener('v2-edit-mode', event => {
     const token = (event as CustomEvent<string>).detail;
     mounted();
-    if (token !== 'paths' && mode) setMode(undefined);
+    // The brush works in the tilted view as in the top one.
+    if (token !== 'paths' && !(token === '3d' && mode !== 'inspect') && mode) setMode(undefined);
   });
   function refresh(): void {
-    if ((enabled.size || pending) && (api.getWorld() !== drawnWorld || api.projection() !== drawnProjection)) schedule();
+    if ((enabled.size || mode) && (api.getWorld() !== drawnWorld || api.projection() !== drawnProjection)) schedule();
   }
   window.addEventListener('v2-recipe-change', refresh);
 

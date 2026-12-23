@@ -5,6 +5,7 @@
  * the same way and uploaded as explicit levels read with texelFetch.
  */
 import type { MaterialRaster, MaterialSource } from './source';
+import { heightPatch, type GridRect } from '../heightPatch';
 import { FORMAT_BYTES, type GpuFormat } from '../gpu/allocation';
 import { allocateBakeTexture, beginCheckedBatch, checkBatch, releaseBakeTexture, type BakeTexture } from './storage';
 import type { AnyGroundBakeContext, GroundInput, AnyGroundModule, GroundTextureData, GroundUniformValue } from './module';
@@ -120,12 +121,25 @@ function rasterKey(raster: MaterialSource[GroundInput]): string | undefined {
 }
 
 export function groundGeometry({ source, heightEncoding }: AnyGroundBakeContext) {
-  return { terrain: [heightEncoding.min, heightEncoding.span, ...GEOMETRY_GRIDS.map(input => rasterKey(source[input]))].join('|'), land: LAND_GRIDS.map(input => rasterKey(source[input])) };
+  const others = GEOMETRY_GRIDS.filter(input => input !== 'height').map(input => rasterKey(source[input]));
+  return {
+    height: source.height,
+    fixed: [heightEncoding.min, heightEncoding.span, source.height.x, source.height.y, source.height.width, source.height.n, ...others].join('|'),
+    terrain: [heightEncoding.min, heightEncoding.span, ...GEOMETRY_GRIDS.map(input => rasterKey(source[input]))].join('|'),
+    land: LAND_GRIDS.map(input => rasterKey(source[input])),
+  };
 }
 
 export function groundGeometryChanged(before: ReturnType<typeof groundGeometry>, after: ReturnType<typeof groundGeometry>): boolean {
   // Occupation, forest and field grids repaint tiles on the same relief and with the same height encoding.
   return before.terrain !== after.terrain;
+}
+/** The part of the map (metres) a noted local edit of the relief changed, when nothing else of the geometry did. */
+export function groundGeometryEdit(before: ReturnType<typeof groundGeometry>, after: ReturnType<typeof groundGeometry>): GridRect | undefined {
+  const cells = before.fixed === after.fixed ? heightPatch(before.height.data, after.height.data) : undefined;
+  if (!cells) return undefined;
+  const cell = after.height.width / after.height.n;
+  return { x0: cells.x0 * cell, y0: cells.y0 * cell, x1: (cells.x1 + 1) * cell, y1: (cells.y1 + 1) * cell };
 }
 const MIPMAPPED = new Set<GroundInput>(['forest', 'bank', 'occupation', 'landDetail']);
 const samplerOf = (input: GroundInput): string => `u${input[0].toUpperCase()}${input.slice(1)}`;
@@ -214,6 +228,8 @@ interface Resident {
   from: GroundInput | ArrayBufferView | ImageBitmap;
   layout: string;
   input?: GroundInput;
+  /** The mips of an edited height grid, kept to redo only what the next edit covers. */
+  levels?: Float32Array[];
   used: number;
 }
 
@@ -327,6 +343,14 @@ export class GroundInputs {
       pending.textures.set(name, held);
       return;
     }
+    const edit = input === 'height' && held?.layout === key && held.from instanceof Float32Array && from instanceof Float32Array ? heightPatch(held.from, from) : undefined;
+    if (held && edit) {
+      // The grid of the held texture is locally edited: its own texels move, no other revision draws from it afterwards.
+      this.patchHeights(held, from as Float32Array, width, edit);
+      pending.textures.set(name, held);
+      yield true;
+      return;
+    }
     this.flushUploads();
     const gl = this.gl;
     const internal = format.toUpperCase() as GpuFormat;
@@ -364,6 +388,35 @@ export class GroundInputs {
       level++;
     }
     pending.textures.set(name, { texture, from, layout: key, input, used: 0 });
+  }
+
+  private patchHeights(held: Resident, data: Float32Array, n: number, edit: GridRect): void {
+    const gl = this.gl,
+      levels = held.levels ? [data, ...held.levels.slice(1)] : heightLevels(data, n);
+    let { x0, y0, x1, y1 } = edit;
+    for (let level = 0, side = n; level < levels.length; level++, side /= 2) {
+      const values = levels[level];
+      if (level) {
+        x0 >>= 1;
+        y0 >>= 1;
+        x1 >>= 1;
+        y1 >>= 1;
+        const finer = levels[level - 1],
+          n2 = side * 2;
+        for (let y = y0; y <= y1; y++)
+          for (let x = x0; x <= x1; x++) {
+            const j = 2 * (y * n2 + x);
+            values[y * side + x] = (finer[j] + finer[j + 1] + finer[j + n2] + finer[j + n2 + 1]) * 0.25;
+          }
+      }
+      const w = x1 - x0 + 1,
+        h = y1 - y0 + 1,
+        pixels = new Float32Array(w * h);
+      for (let y = 0; y < h; y++) pixels.set(values.subarray((y0 + y) * side + x0, (y0 + y) * side + x0 + w), y * w);
+      this.submitUpload(held.texture.handle, () => gl.texSubImage2D(gl.TEXTURE_2D, level, x0, y0, w, h, gl.RED, gl.FLOAT, pixels));
+    }
+    held.levels = levels;
+    held.from = data;
   }
 
   private submitUpload(texture: WebGLTexture, submit: () => void): void {

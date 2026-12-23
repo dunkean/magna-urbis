@@ -437,7 +437,7 @@ export function mountTerrainSketchControls(root: HTMLElement, b: Bindings): { sy
         settings.runtime = { backend: 'rust', compute: 'auto', ...settings.runtime, source: 'procedural' };
       } else {
         const delta = Array.from(heights, (h, i) => Math.fround(h - original[i]));
-        if (delta.some(h => h !== 0)) settings.terrain.modification = { version: 1, resolution: n, width: sourceWidth, delta };
+        if (delta.some(h => h !== 0)) settings.terrain.modification = { ...settings.terrain.modification, version: 1, resolution: n, width: sourceWidth, delta };
         else delete settings.terrain.modification;
       }
       b.onChange();

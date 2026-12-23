@@ -17,6 +17,8 @@ import { measureBoundaryRing, nestBoundaryRings, shoreRegions } from './shorelin
 
 export interface V2TerrainLayer extends TerrainLayer {
   v2ModificationBase?: { n: number; height: Float32Array };
+  /** The relief before its first brush stroke, on the grid the brush works on (sculpt/session.ts): what `restore` goes back to. */
+  v2SculptBase?: { n: number; height: Float32Array };
   v2NativeTerrain?: TerrainData;
   v2ForestField?: ForestField;
   v2NaturalForest?: Float32Array;

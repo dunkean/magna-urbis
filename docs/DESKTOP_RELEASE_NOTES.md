@@ -1,3 +1,18 @@
+## Alpha 0.3.26
+
+- A second, simpler interface: three steps (Terrain, Towns, Style), a few tools and large buttons. Switch between both interfaces at any time with Simple interface and Full interface.
+- Sculpt the relief directly on the map: raise, lower, smooth, flatten or roughen while you drag. Slopes stay believable, the fine grain of the ground is kept, and water, farms and towns stay in place.
+- Paint the sea, dry land or a lake on the map. Shores, rivers and roads are computed again when you release; towns, fields and names stay.
+- Paint forests, crops and other land uses by dragging instead of confirming each spot.
+- Place a town by clicking: its outline shows its size, and you can drag it before building.
+- Battlemaps: prepare the framed view, add your repainted picture and watch it come alive with moving water, trees, smoke, birds and night lights. Keep a collection per map, join neighbours, and export a still or an 8-second loop.
+- Generative illustration is back as an option in Settings, off by default. No illustration service is contacted while it is off.
+- Modify relief no longer shifts cliffs and rivers elsewhere on the map as soon as one change is saved.
+- Exported map metadata (VTT and 3D) now includes descriptions, activities and population, with what you typed kept separate from what the app computed.
+- OpenStreetMap import: large monuments are no longer raised as one block. Mapped building parts give their own heights and roofs, and churches without parts are split into nave, transept, choir and towers when their footprint shows it.
+- Satellite: in a tilted view, the shadows cast by the relief follow the height shown on screen.
+- More pueblo houses get a public way up to their terraces.
+
 ## Alpha 0.3.25
 
 - Desktop, Windows: the map no longer stays empty with recent NVIDIA drivers. Two ground programs (forest crowns, cavern floors) crashed their Vulkan driver.

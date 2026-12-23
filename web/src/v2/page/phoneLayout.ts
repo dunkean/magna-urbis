@@ -24,7 +24,7 @@ registerMessages({
 });
 
 /** Header items that wait in the "⋯" menu on a phone (phoneLayout.css hides them in the header), in menu order. */
-const HEADER_OVERFLOW = ['#save-map', '#export-open', '#osm-open', '#city-code-open', '#city-code-chip-debug', '#changelog-open', '.app-header .illustration-trigger', '#project-links-open', '#desktop-download'];
+const HEADER_OVERFLOW = ['#save-map', '#battlemaps-open', '#export-open', '#osm-open', '#city-code-open', '#city-code-chip-debug', '#changelog-open', '.app-header .illustration-trigger', '#project-links-open', '#desktop-download'];
 /** A pick on the map or in the places list opens the inspector within this delay (ms). */
 const PICK_WINDOW = 1500;
 

@@ -1,3 +1,4 @@
+import type { TerrainData } from '../../../rust/bridge/terrain';
 import { inMap, mapBounds } from './mapDimensions';
 import EngineWorker from './engine.worker?worker';
 import { runtimeWorkerOptions } from './platform';
@@ -410,6 +411,14 @@ export class StudioClient {
     this.invalidateRetained();
     this.world = null;
     ++this.showRequest;
+  }
+  /** Shows the relief of a brush stroke in progress. False: not now (a show in flight), ask again on a later frame. */
+  followRelief(terrain: TerrainData): boolean {
+    if (!this.map || !this.mapActive || this.mapSetting || this.exporting || this.mapPreparing) return false;
+    return this.map.followRelief(terrain);
+  }
+  reliefPresented(): boolean {
+    return this.map?.reliefPresented ?? true;
   }
   /** `world` is the map on screen with only its names changed (a rename, a moved, hidden or styled label): the names
    * overlay is replaced alone, in the top view and the tilted one, without show(). Falls back to show() whenever the

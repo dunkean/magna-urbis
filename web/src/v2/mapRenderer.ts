@@ -1,4 +1,5 @@
 /** Owns the retained V2 display products, compositor, and readback. */
+import type { TerrainData } from '../../../rust/bridge/terrain';
 import { RenderReadiness } from '../render/renderReadiness';
 import { liveStats, noteLiveUnit } from '../render/live/liveStats';
 import { getDisplayQuality } from '../render/displayQuality';
@@ -123,6 +124,29 @@ export class MapRenderer {
   // --- appearance ----------------------------------------------------------------------------------------------------
   set(world: World, settings: V2Settings, r: ResolvedAppearance, layers: Partial<ExportLayers> = {}, request = new RenderReadiness(r.target === 'export' ? 'capture' : '2d')): Promise<void> {
     return this.appearance.apply(world, settings, r, layers, request, this.view);
+  }
+
+  /** Shows the relief of a brush stroke in progress (sculpt/session.ts) on the map on screen: the ground alone, top view and
+   * tilted. The roads, the towns, the contours and the trees follow when the stroke becomes the map, through set(). False
+   * while an appearance is being applied, or when the display cannot follow: the ground then waits for set() too. */
+  followRelief(terrain: TerrainData): boolean {
+    const map = this.map,
+      from = map.native;
+    if (map.preparing || map.disposed || map.webglUnavailable || !from) return false;
+    if (from === terrain) return true;
+    map.native = terrain;
+    if (!this.products.ground.followRelief(from, terrain)) {
+      map.native = from;
+      return false;
+    }
+    this.view.followRelief(from, terrain);
+    map.compose();
+    return true;
+  }
+
+  /** The last relief given to `followRelief` is on screen: another one asked for before would restart its preparation. */
+  get reliefPresented(): boolean {
+    return this.products.ground.presented;
   }
 
   /** Names alone changed on the map shown (same geometry, `world` differs only by `names`): the cartography takes the new

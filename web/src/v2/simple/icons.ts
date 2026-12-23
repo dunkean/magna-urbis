@@ -1,0 +1,30 @@
+/** Line icons of the simple interface: one 24 x 24 path each. */
+const PATHS = {
+  hand: 'M8 12V6a1.5 1.5 0 0 1 3 0v5V4.5a1.5 1.5 0 0 1 3 0V11V6a1.5 1.5 0 0 1 3 0v8c0 4-2 6-5.500 6S7 18 5 14.500c-.8-1.500 1-2.500 3-.5',
+  up: 'M2 20l7-11 4 6 3-4 6 9zM12 6V2M10 4l2-2 2 2',
+  down: 'M2 8c5 0 5 11 10 11S17 8 22 8M12 4v9M10 11l2 2 2-2',
+  smooth: 'M2 17c4 0 5-8 10-8s6 8 10 8',
+  flat: 'M2 18h20M5 18l3-7h8l3 7',
+  rough: 'M2 18l3-7 3 4 3-9 3 8 3-5 5 9z',
+  land: 'M3 15c2-6 7-8 11-7s7 4 7 7-4 4-9 4-10-1-9-4z',
+  sea: 'M2 9c3-3 5 3 8 0s5 3 8 0 3 1 4 0M2 16c3-3 5 3 8 0s5 3 8 0 3 1 4 0',
+  river: 'M8 2c0 5 8 5 7 10S7 17 9 22',
+  lake: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z',
+  tree: 'M12 22v-6M12 2l6 8h-3l4 6H5l4-6H6z',
+  clear: 'M4 20h16M7 20l2-9M12 20V9M17 20l-2-9',
+  town: 'M3 21V11l5-4 5 4v10M13 21v-8l4-3 4 3v8zM7 21v-5h2v5',
+  move: 'M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3',
+  street: 'M7 22L10 2M17 22L14 2M12 5v3M12 11v3M12 17v3',
+  wall: 'M3 21V8h3v3h3V8h3v3h3V8h3v3h3v10zM10 21v-5h4v5',
+  house: 'M3 12l9-8 9 8M6 10v11h12V10',
+  del: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14',
+  name: 'M4 6V4h16v2M12 4v16M9 20h6',
+  pin: 'M12 22s7-7 7-13a7 7 0 0 0-14 0c0 6 7 13 7 13zM12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  rule: 'M3 16L16 3l5 5L8 21zM8 11l2 2M11 8l3 3M14 5l2 2',
+  crop: 'M7 2v15h15M2 7h15v15',
+  undo: 'M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 9',
+  redo: 'M15 6l5 5-5 5M20 11H10a6 6 0 0 0 0 9',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+} as const;
+export type SimpleIcon = keyof typeof PATHS;
+export const simpleIcon = (name: SimpleIcon): string => `<svg class="simple-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[name]}"/></svg>`;

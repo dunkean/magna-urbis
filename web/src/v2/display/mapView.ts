@@ -1,4 +1,5 @@
 /** Map presentation, camera motion, and compositor readback. */
+import type { TerrainData } from '../../../../rust/bridge/terrain';
 import { noteFallbackFrame } from '../../render/live/liveStats';
 import type { ResolvedAppearance } from '../../render/appearanceRecipe';
 import { screenToWorld, type View } from '../../render/view';
@@ -168,6 +169,10 @@ export class MapView implements AppearanceListener, ViewStatus {
     else delete this.element.dataset.camera;
   }
   /** The relief of the map on screen, for the viewer's zoom on the terrain (Viewer.setRelief). */
+  /** The relief of the map on screen follows a brush stroke (composedView.ts). */
+  followRelief(from: TerrainData, to: TerrainData): void {
+    this.composed.followRelief(from, to);
+  }
   relief(): WorldRelief | undefined {
     return this.composed.relief();
   }

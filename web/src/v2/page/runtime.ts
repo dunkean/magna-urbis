@@ -14,6 +14,7 @@ import { mountDesktopModules } from '../desktopModules';
 import { mountDesktopReleaseLink, mountDesktopUpdates } from '../desktopUpdates';
 import { mountChangelog } from '../changelog';
 import { mountV2Illustration } from '../illustration';
+import { frameOnMap, genAiSetting, mountBattlemaps, openBattlemaps } from '../battlemap';
 import { $, esc } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 
@@ -130,6 +131,16 @@ export function mountRuntimeSettings(state: PageState, actions: PageActions): vo
     beforeCapture2d: () => state.client.prepareViewportCapture(),
     navigation: { getView: () => state.client.viewer.getView(), setView: view => state.client.viewer.setView(view), ready: () => state.client.viewer.waitForFrame() },
   });
+
+  mountBattlemaps({
+    getWorld: () => state.world,
+    getSettings: () => state.settings,
+    getViewport: () => ({ view: state.client.viewer.getView(), width: $('#map').clientWidth, height: $('#map').clientHeight }),
+    exportPng: (world, settings, resolved, frame, layers) => state.client.exportMapPng(world, settings, resolved, frame, layers),
+    showFrame: frame => frameOnMap(frame, $('#map'), state.client.viewer),
+  });
+  $('#battlemaps-open').onclick = () => void openBattlemaps().catch(error => actions.toast(error instanceof Error ? error.message : String(error), true));
+  desktopModulesHost.before(genAiSetting());
 
   // Inserted after the desktop modules host, so it sits between the engines panel and the desktop modules.
   insertHTML(

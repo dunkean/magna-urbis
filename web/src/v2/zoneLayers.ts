@@ -1,11 +1,10 @@
 /**
  * E27/E33 diagnostic layers and scoped local edits on the displayed world, without the DOM: the outlines of quarters,
  * blocks, parcels, land use, terrain water and biome; the hit test that names the exact object under a point; the
- * land-use paint and the local relief brush, both limited to dry, unfarmed, unbuilt ground. Edits return a new World
+ * land-use paint, limited to dry, unfarmed, unbuilt ground (the relief brush is in sculpt/). Edits return a new World
  * (the inputs are never mutated) so the page applies them through `applyDirectMapEdit`, which the edit history undoes.
  */
 import type { World, Polygon, Vec2, LandArea, LandKind, UrbanLayer } from '../gen/types';
-import { paintHeightMasked, type HeightBrush } from './reliefPaint';
 
 export const ZONE_LAYERS = ['quarters', 'blocks', 'parcels', 'landuse', 'terrain', 'biome'] as const;
 export type ZoneLayerId = (typeof ZONE_LAYERS)[number];
@@ -22,7 +21,7 @@ export interface ZoneShape {
   box: [number, number, number, number];
 }
 
-const TONES: Record<string, string> = {
+export const TONES: Record<string, string> = {
   quarter: '#d0368a',
   block: '#e07b00',
   parcel: '#6a6a6a',
@@ -43,7 +42,7 @@ const TONES: Record<string, string> = {
 /** Hit priority: the finest object first. */
 const PRIORITY: Record<ZoneRef['kind'], number> = { parcel: 0, block: 1, quarter: 2, farm: 3, landuse: 4, water: 5, biome: 6 };
 
-function bbox(ring: Polygon): [number, number, number, number] {
+export function bbox(ring: Polygon): [number, number, number, number] {
   let x0 = Infinity,
     y0 = Infinity,
     x1 = -Infinity,
@@ -139,7 +138,6 @@ export function hitZoneShape(shapes: readonly ZoneShape[], p: Vec2): ZoneShape |
 export interface PaintBlockers {
   water(p: Vec2): boolean;
   blocked(p: Vec2): 'water' | 'farm' | 'town' | undefined;
-  farmsNear(p: Vec2, radius: number): number[];
 }
 
 export function paintBlockers(world: World): PaintBlockers {
@@ -170,111 +168,11 @@ export function paintBlockers(world: World): PaintBlockers {
       if (towns.some(s => inBox(p, s.box) && pointInShape(p, s.ring, s.holes))) return 'town';
       return undefined;
     },
-    farmsNear: (p, radius) => farms.filter(f => inBox(p, f.box, radius)).map(f => f.index),
   };
-}
-
-export interface LandPaintPlan {
-  center: Vec2;
-  radius: number;
-  /** 'clear' removes land use without adding any. */
-  kind: LandKind | 'clear';
-  /** The painted outline: the disc shrunk ray by ray before the first water, farm or town. */
-  ring: Polygon;
-  /** Land-use areas overlapped by the outline; `removed` ones lie wholly inside it. */
-  affected: number[];
-  removed: number[];
-  /** Farms next to the stroke, kept untouched. */
-  farms: number[];
-  /** Rays cut short by water / farm / town. */
-  cut: { water: number; farm: number; town: number };
-  refused?: 'water' | 'farm' | 'town' | 'small' | 'no-landuse';
-}
-
-const RAYS = 40;
-
-export function planLandPaint(world: World, center: Vec2, radius: number, kind: LandKind | 'clear', blockers = paintBlockers(world)): LandPaintPlan {
-  const plan: LandPaintPlan = { center, radius, kind, ring: [], affected: [], removed: [], farms: blockers.farmsNear(center, radius), cut: { water: 0, farm: 0, town: 0 } };
-  if (!world.landuse) return { ...plan, refused: 'no-landuse' };
-  const atCenter = blockers.blocked(center);
-  if (atCenter) return { ...plan, refused: atCenter };
-  const step = Math.max(1, Math.min(world.terrain.height.cell / 2, radius / 8));
-  for (let k = 0; k < RAYS; k++) {
-    const a = (k / RAYS) * Math.PI * 2,
-      dx = Math.cos(a),
-      dy = Math.sin(a);
-    let reach = radius;
-    for (let d = step; d <= radius; d += step) {
-      const why = blockers.blocked({ x: center.x + dx * d, y: center.y + dy * d });
-      if (why) {
-        plan.cut[why]++;
-        reach = Math.max(0, d - step);
-        break;
-      }
-    }
-    plan.ring.push({ x: center.x + dx * reach, y: center.y + dy * reach });
-  }
-  if (ringArea(plan.ring) < Math.max(25, Math.PI * radius * radius * 0.02)) return { ...plan, refused: 'small' };
-  const box = bbox(plan.ring);
-  world.landuse.areas.forEach((area, index) => {
-    const b = bbox(area.poly);
-    if (b[2] < box[0] || b[0] > box[2] || b[3] < box[1] || b[1] > box[3]) return;
-    const inside = area.poly.filter(p => pointInRing(p, plan.ring)).length;
-    if (inside === area.poly.length) plan.removed.push(index);
-    else if (inside > 0 || plan.ring.some(p => pointInShape(p, area.poly, area.holes)) || pointInShape(center, area.poly, area.holes)) plan.affected.push(index);
-  });
-  return plan;
 }
 
 export function ringArea(ring: Polygon): number {
   let s = 0;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) s += ring[j].x * ring[i].y - ring[i].x * ring[j].y;
   return Math.abs(s) / 2;
-}
-
-/** The world with the plan applied: overlapped areas get the outline as a hole, covered ones go, the new area is added. */
-export function applyLandPaint(world: World, plan: LandPaintPlan): World {
-  if (plan.refused || !world.landuse) return world;
-  const removed = new Set(plan.removed),
-    affected = new Set(plan.affected),
-    hole = plan.ring.map(p => ({ ...p }));
-  const areas: LandArea[] = [];
-  world.landuse.areas.forEach((area, index) => {
-    if (removed.has(index)) return;
-    areas.push(affected.has(index) ? { ...area, holes: [...(area.holes ?? []), hole] } : area);
-  });
-  if (plan.kind !== 'clear') areas.push({ kind: plan.kind, poly: hole, ...(plan.kind === 'field' ? { fieldLayout: 'parcel' as const } : {}) });
-  return { ...world, landuse: { ...world.landuse, areas } };
-}
-
-export interface ReliefStroke {
-  center: Vec2;
-  radius: number;
-  tool: HeightBrush;
-  /** Metres for raise/lower, target altitude for level. */
-  amount: number;
-}
-
-/** Local relief brush: water cells, farm lots and towns keep their altitude; dry land never drops to the sea level. */
-export function applyLocalRelief(world: World, stroke: ReliefStroke, original?: Float32Array, blockers = paintBlockers(world)): { world: World; changed: number } {
-  const t = world.terrain,
-    g = t.height;
-  if (g.w !== g.h || !(g.cell > 0)) return { world, changed: 0 };
-  const n = g.w,
-    span = n * g.cell,
-    data = g.data.slice();
-  const locked = (i: number) => blockers.blocked({ x: ((i % n) + 0.5) * g.cell, y: (Math.floor(i / n) + 0.5) * g.cell }) !== undefined;
-  const changed = paintHeightMasked(data, original ?? g.data, n, stroke.center.x / span, stroke.center.y / span, { radius: stroke.radius / span, softness: 0.6, strength: stroke.amount, target: stroke.amount }, stroke.tool, locked, t.seaLevel + 0.5);
-  if (!changed) return { world, changed };
-  const slope = new Float32Array(t.slope.data);
-  const r = Math.ceil(stroke.radius / g.cell) + 1,
-    cx = Math.floor(stroke.center.x / g.cell),
-    cy = Math.floor(stroke.center.y / g.cell);
-  for (let y = Math.max(0, cy - r); y <= Math.min(n - 1, cy + r); y++)
-    for (let x = Math.max(0, cx - r); x <= Math.min(n - 1, cx + r); x++) {
-      const dx = (data[y * n + Math.min(n - 1, x + 1)] - data[y * n + Math.max(0, x - 1)]) / (2 * g.cell),
-        dy = (data[Math.min(n - 1, y + 1) * n + x] - data[Math.max(0, y - 1) * n + x]) / (2 * g.cell);
-      if (t.slope.w === n) slope[y * n + x] = Math.hypot(dx, dy);
-    }
-  return { world: { ...world, terrain: { ...t, height: { ...g, data }, slope: { ...t.slope, data: slope } } }, changed };
 }

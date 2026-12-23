@@ -25,7 +25,7 @@
   }
   #app .app-header .brand,
   #app .app-header > :is(#project-links-open, #desktop-download, .version),
-  #app .project-actions > :is(#save-map, #city-code-open, #osm-open, #export-open),
+  #app .project-actions > :is(#save-map, #battlemaps-open, #city-code-open, #osm-open, #export-open),
   #app .header-tools > :is(.edition, #changelog-open, .illustration-trigger),
   #app .city-code-chip > :is(#city-code-current, #city-code-chip-debug),
   #app .app-header #hardware-caption {

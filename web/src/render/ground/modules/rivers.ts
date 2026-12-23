@@ -289,18 +289,18 @@ export function reportTruncation(stats: RiverPackStats): void {
   console.warn(`Ground rivers: ${stats.truncatedCells} index cells exceed ${RIVER_CANDIDATES} capsules and keep their nearest (${levels.join(', ')})`);
 }
 
-// One pack per water geometry (its key and the height grid), not per configuration: a recipe-only revision (season, a
+// One pack per water geometry (its key and the square it covers), not per configuration: a recipe-only revision (season, a
 // slider) reuses it, and the textures it returns keep their data buffers, so nothing is re-binned or re-uploaded.
-let held: { key: string; height: object; pack: RiverPack } | undefined;
+let held: { key: string; pack: RiverPack } | undefined;
 
 export function riverPack(ctx: GroundBakeContext): RiverPack {
   const { rivers, estuaries, riverRegime, waterGeometryKey } = ctx.configuration;
   const water = ctx.recipe.water;
   const screenWidth = water.visible && !!water.riverWidth && water.riverWidth !== 'physical';
   const cave = water.look?.kind === 'cave';
-  const key = JSON.stringify([waterGeometryKey, riverRegime, water.visible, screenWidth, cave, rivers?.length ?? 0, estuaries?.length ?? 0]);
   const height = ctx.source.height;
-  if (held?.key !== key || held.height !== height) held = { key, height, pack: packRivers({ x: height.x, y: height.y, width: height.width, rivers, estuaries, regime: riverRegime, visible: water.visible, screenWidth, cave }) };
+  const key = JSON.stringify([height.x, height.y, height.width, waterGeometryKey, riverRegime, water.visible, screenWidth, cave, rivers?.length ?? 0, estuaries?.length ?? 0]);
+  if (held?.key !== key) held = { key, pack: packRivers({ x: height.x, y: height.y, width: height.width, rivers, estuaries, regime: riverRegime, visible: water.visible, screenWidth, cave }) };
   return held.pack;
 }
 

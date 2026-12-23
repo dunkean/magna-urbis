@@ -1,0 +1,510 @@
+/* The simple interface: it covers the page's own header, toolbars and panels, and the map takes the middle. */
+.simple-shell {
+  display: none;
+}
+body.simple-ui {
+  --panel: #26251f;
+  --line: #ffffff1c;
+}
+body.simple-ui .simple-shell {
+  display: contents;
+}
+body.simple-ui #app :is(.app-header, .workbench-bar, #sidebar, #mobile-toggle, .map-tools, .map-compass, .map-bottom, #places-panel, .v2-town-move-hint),
+body.simple-ui:not(.simple-dock) #editor-dock {
+  /* Over the display rules of every one of them, narrow and wide. */
+  display: none !important;
+}
+body.simple-ui #app > .workspace {
+  display: block;
+  position: fixed;
+  inset: 60px 320px 0 92px;
+  height: auto;
+}
+body.simple-ui .map-area {
+  height: 100%;
+}
+body.simple-ui .toast {
+  bottom: 84px;
+}
+.simple-shell [hidden] {
+  display: none !important;
+}
+.simple-icon {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.simple-shell :is(button, select, input) {
+  font: inherit;
+  color: inherit;
+}
+.simple-shell button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+}
+.simple-shell button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.simple-shell :is(button, select, input):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+.simple-header {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 60px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.simple-header > b {
+  font:
+    600 18px Georgia,
+    serif;
+  letter-spacing: 0.08em;
+  margin-right: 6px;
+}
+.simple-gap {
+  flex: 1;
+}
+.simple-shell .simple-square {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.simple-shell .simple-square:hover:enabled {
+  background: #ffffff12;
+  color: #eee9db;
+}
+.simple-shell .simple-quiet {
+  padding: 9px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.simple-shell .simple-quiet:hover:enabled {
+  background: #ffffff10;
+}
+.simple-shell .simple-gold {
+  background: var(--gold);
+  color: #272218;
+  font-weight: 650;
+  border-radius: 8px;
+  padding: 10px 16px;
+}
+.simple-shell .simple-gold:hover:enabled {
+  background: #e8c883;
+}
+.simple-shell .simple-wide {
+  width: 100%;
+  flex: none;
+}
+.simple-steps {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  background: var(--field);
+  border-radius: 10px;
+  padding: 4px;
+}
+.simple-shell .simple-steps button {
+  display: flex;
+  gap: 9px;
+  padding: 9px 24px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.simple-steps button > :first-child {
+  opacity: 0.6;
+}
+.simple-shell .simple-steps button[aria-pressed='true'] {
+  background: var(--gold);
+  color: #272218;
+}
+.simple-menu {
+  position: fixed;
+  inset: 64px 12px auto auto;
+  margin: 0;
+  width: 250px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: #eee9db;
+  box-shadow: 0 8px 26px #0007;
+}
+.simple-shell .simple-menu button {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 7px;
+  text-align: left;
+}
+.simple-shell .simple-menu button:hover {
+  background: #ffffff12;
+}
+.simple-menu label {
+  display: block;
+  padding: 10px 12px 6px;
+  color: var(--muted);
+}
+.simple-menu select {
+  margin-top: 6px;
+}
+.simple-rail {
+  position: fixed;
+  inset: 60px auto 0 0;
+  width: 92px;
+  z-index: 20;
+  overflow-y: auto;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.simple-shell .simple-rail button {
+  position: relative;
+  flex: none;
+  height: 60px;
+  border-radius: 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0;
+  font-size: 13px;
+  color: #d5d0bf;
+}
+.simple-shell .simple-rail button:hover {
+  background: #ffffff10;
+}
+.simple-shell .simple-rail button[aria-pressed='true'] {
+  background: #dcb86f2b;
+  color: var(--gold);
+  box-shadow: inset 0 0 0 1.5px var(--gold);
+}
+.simple-rail kbd {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  font:
+    11px Inter,
+    sans-serif;
+  color: #a09d8c;
+}
+.simple-rail hr {
+  width: 60%;
+  margin: 5px auto;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.simple-bar {
+  position: fixed;
+  top: 76px;
+  left: calc(50% - 114px);
+  transform: translateX(-50%);
+  max-width: calc(100vw - 440px);
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 22px;
+  padding: 10px 18px;
+  white-space: nowrap;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 6px 22px #0006;
+}
+.simple-bar strong {
+  color: var(--gold);
+}
+.simple-bar select {
+  width: auto;
+  max-width: 210px;
+  padding: 6px 8px;
+}
+.simple-status {
+  color: #b9f08f;
+  min-width: 118px;
+}
+.simple-status[data-state='refused'] {
+  color: #ff9d86;
+}
+.simple-slider {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--muted);
+}
+.simple-slider output {
+  min-width: 52px;
+  color: #eee9db;
+  font-variant-numeric: tabular-nums;
+}
+.simple-slider input {
+  width: 110px;
+  accent-color: var(--gold);
+}
+.simple-side {
+  position: fixed;
+  inset: 60px 0 0 auto;
+  width: 320px;
+  z-index: 20;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 20px 20px 16px;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+}
+.simple-side h2 {
+  margin: 0;
+  font:
+    600 21px Georgia,
+    serif;
+}
+.simple-side h3 {
+  margin: 0 0 8px;
+  font:
+    600 14px Inter,
+    'Segoe UI',
+    sans-serif;
+  color: var(--muted);
+}
+.simple-side section {
+  flex: none;
+}
+.simple-help {
+  margin: 0;
+  color: var(--muted);
+}
+.simple-chips {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+.simple-chips.four {
+  grid-template-columns: repeat(2, 1fr);
+}
+.simple-chips.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+.simple-shell .simple-chips button {
+  padding: 9px 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff06;
+}
+.simple-shell .simple-chips button:hover {
+  background: #ffffff12;
+}
+.simple-shell :is(.simple-chips, .simple-places) button[aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
+  background: #dcb86f1c;
+}
+.simple-shell select {
+  width: 100%;
+  padding: 10px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.simple-shell .simple-bar select {
+  width: auto;
+  padding: 6px 8px;
+}
+.simple-places {
+  flex: 0 1 auto;
+  min-height: 120px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.simple-shell .simple-places button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+.simple-shell .simple-places button:hover {
+  background: #ffffff0d;
+}
+.simple-places small {
+  font-size: inherit;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.simple-town {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.simple-town .simple-slider input {
+  flex: 1;
+  min-width: 0;
+}
+.simple-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+}
+.simple-shell .simple-toggle input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 40px;
+  height: 22px;
+  margin: 0;
+  border-radius: 11px;
+  background: #4a483e;
+}
+.simple-toggle input::after {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: 16px;
+  border-radius: 50%;
+  background: #eee9db;
+  transition: transform 0.12s;
+}
+.simple-shell .simple-toggle input:checked {
+  background: var(--gold);
+}
+.simple-toggle input:checked::after {
+  transform: translateX(18px);
+}
+.simple-styles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.simple-shell .simple-styles button {
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 9px;
+  background: var(--field);
+  text-align: left;
+}
+.simple-shell .simple-styles button[aria-pressed='true'] {
+  border-color: var(--gold);
+}
+.simple-styles img {
+  display: block;
+  width: 100%;
+  height: 82px;
+  object-fit: cover;
+}
+.simple-styles span {
+  display: block;
+  padding: 6px 10px 7px;
+}
+.simple-shell .simple-advanced {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: auto;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  text-align: left;
+}
+.simple-advanced b,
+.simple-advanced small {
+  display: block;
+  font-size: inherit;
+}
+.simple-advanced b {
+  color: #eee9db;
+}
+.simple-view {
+  position: fixed;
+  right: 336px;
+  bottom: 18px;
+  z-index: 20;
+  display: flex;
+  padding: 4px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.simple-shell .simple-view button {
+  min-width: 44px;
+  height: 40px;
+  border-radius: 7px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.simple-shell .simple-view button:hover {
+  color: #eee9db;
+}
+.simple-shell .simple-view button[aria-pressed='true'] {
+  background: #dcb86f2b;
+  color: var(--gold);
+}
+.simple-note {
+  position: fixed;
+  left: 108px;
+  bottom: 18px;
+  z-index: 20;
+  max-width: calc(100vw - 760px);
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+}
+.simple-town-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+}
+.simple-town-outline path {
+  fill: #9fdc7a2e;
+  stroke: #b9f08f;
+  stroke-width: 3;
+  stroke-dasharray: 10 7;
+}
+.simple-town-outline[data-state='placed'] path {
+  fill: #9fdc7a4d;
+  stroke-dasharray: none;
+}
+.simple-town-outline[data-state='refused'] path {
+  fill: #e0573a2e;
+  stroke: #ff9d86;
+}
+#simple-enter {
+  white-space: nowrap;
+}

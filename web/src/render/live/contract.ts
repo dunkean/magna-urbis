@@ -322,7 +322,7 @@ export interface MaterialGroundTiles {
   contentRevision(): number;
   lighting(): MaterialLight;
   /** The current revision's bake context and family; undefined while none is configured. */
-  groundBake(): { context: AnyGroundBakeContext; family: GroundFamily; materialKey?: string } | undefined;
+  groundBake(): { context: AnyGroundBakeContext; family: GroundFamily; materialKey?: string; /** `materialKey` without the relief. */ coverKey?: string } | undefined;
   /** The albedo plane of the root of `revision` (RGBA8 rows of `side`, gutter included), for the miniature. Arrives
    * after the root is presented, read back without stalling the frame; a copy for a revision already replaced is
    * dropped, so the last valid miniature stays until the next one lands. */

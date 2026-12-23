@@ -67,6 +67,7 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //   __v2Test.wallShapeGate(id, 'remove' | 'toggle')   // removes a gate, or turns it into a postern and back
 //   await __v2Test.wallShapeReset(town, key)          // the wall dialog's "Reset shape and gates" -> { override } after the rebuild
 //   await __v2Test.projectRoundTrip()                 // Save (.muproj with the world) then Open, as the page does -> { bytes }
+//   await __v2Test.battlemaps()                       // opens the battlemap collection -> { prepare, addPicture, open, close }
 //   await __v2Test.decodeCode(code)                   // the recipe a generation code opens: { settings, mods }
 // `?debug=display` and `?debug=style` (any page load) show these reports in a corner overlay.
 //
@@ -593,6 +594,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       await bindings.smallPlacesSettled?.();
       await bindings.displaySettled?.();
     },
+    battlemaps: async () => (await import('./battlemap')).openBattlemaps(),
     /** The 2D view (centre in metres, px/m), for capture scripts that move the camera frame by frame. */
     getView: () => bindings.getViewer().getView(),
     setView: (view: View) => {

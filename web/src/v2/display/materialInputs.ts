@@ -19,6 +19,7 @@ import { terrainWaterRevision, type nativeCitiesOf } from '../nativeProducts';
 import { retainedDecorOf } from '../decorTerrain';
 import { marineTerrain } from '../terrainProjection';
 import type { MaterialConfiguration, MaterialRaster, MaterialSource } from '../../render/ground/source';
+import { heightPatch } from '../../render/heightPatch';
 
 function lakeCoverage(t: TerrainData, packed: Float32Array | undefined): MaterialSource['lakeCoverage'] {
   if (!packed || !t.water) return undefined;
@@ -84,6 +85,21 @@ export function materialTerrainSource(t: TerrainData, terrain?: World['terrain']
   };
   terrainSources.set(t, { source, cave: cave?.data });
   return source;
+}
+
+/** The relief brush made one terrain from the other: only heights differ, inside a noted rectangle. */
+export function editedRelief(from: TerrainData, to: TerrainData): boolean {
+  const before = from.field?.data ?? from.height,
+    after = to.field?.data ?? to.height;
+  return from.water === to.water && from.hydrology === to.hydrology && (before === after || !!heightPatch(before, after));
+}
+/** The coast, the lakes and the rock of `from` stand for the edited relief `to`. False when more than heights differs. */
+export function carryTerrainSource(from: TerrainData, to: TerrainData): boolean {
+  const cached = terrainSources.get(from),
+    after = to.field?.data ?? to.height;
+  if (!cached || !editedRelief(from, to)) return false;
+  if (!terrainSources.has(to)) terrainSources.set(to, { ...cached, source: cached.source.height.data === after ? cached.source : { ...cached.source, height: { ...cached.source.height, data: after } } });
+  return true;
 }
 
 export function materialSource(terrain: MaterialSource, field?: ForestField, occupation?: ForestOccupation): MaterialSource {
