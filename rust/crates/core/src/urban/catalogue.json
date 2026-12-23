@@ -3063,7 +3063,8 @@
       "plotTilt",
       "wideLotChance",
       "lotMergeChance",
-      "deepFill"
+      "deepFill",
+      "minFrontage"
     ]
   },
   "presets": {

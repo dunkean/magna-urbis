@@ -103,7 +103,7 @@ struct Catalogue {
 fn catalogue() -> &'static Catalogue {
     static CATALOGUE: OnceLock<Catalogue> = OnceLock::new();
     CATALOGUE.get_or_init(|| {
-        serde_json::from_str(include_str!("services.json")).expect("versioned service catalogue")
+        crate::data::typed("services").expect("versioned service catalogue")
     })
 }
 /// Culture family of the service catalogue; unknown cultures read as fantasy.

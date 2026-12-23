@@ -32,6 +32,8 @@ mod historical;
 mod identity;
 mod landmark;
 mod lot_envelopes;
+#[cfg(test)]
+mod min_frontage_tests;
 mod monuments;
 mod neighbour_repair;
 mod occupation;

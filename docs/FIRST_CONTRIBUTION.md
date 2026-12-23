@@ -12,6 +12,24 @@ The Rust build validates and bundles the manifest. From `web/`, refresh the proc
 
 In V2, use seed `magnas` and a temperate plain for Copper Bastide. Open **Settlements**, turn off **Follow the environment**, and choose **Copper Bastide** or your new label. Run **Full generation**. To compare with **Bastide** or your chosen base on the same terrain, select the same settlement under **Cities**, change its local culture, and regenerate it. Select **Complex plans** under **House plans** to inspect the kit’s roof and body forms. Switch the map **Appearance** to **Satellite**, zoom to the houses and tilt the map to compare the roofs and façades.
 
+## Tune a culture without rebuilding
+
+The native engine reads culture packs at startup, so you can change streets, lots, services or styles and only restart it:
+
+```sh
+magna-urbis-local --culture-packs my-packs/
+```
+
+Give it one JSON file or a folder, whose `.json` files apply in name order. `MAGNA_CULTURE_PACKS` does the same. A pack names the data documents it changes (`catalogue`, `services`, `styles`, `culture_mappings` and the others listed in [`data.rs`](../rust/crates/core/src/data.rs)) and gives a [JSON Merge Patch](https://www.rfc-editor.org/rfc/rfc7396) for each. This one asks for Bastide core house lots at least 8 m wide on the street:
+
+```json
+{ "catalogue": { "presets": { "bastide/core": { "params": { "minFrontage": 8 } } } } }
+```
+
+Two additions help with whole cultures. `{"$from": "/presets/bastide~1core", ...}` starts from a copy of another entry of the same document, and `{"$append": ["my-culture"]}` adds to a list instead of replacing it. The engine refuses to start on an unknown document or directive and says where the mistake is.
+
+Packs change the native engine only. The browser engine and the culture menus keep the built-in data, so a culture that exists only in a pack is not listed in the page. Move finished work to the manifest above or to the built-in documents.
+
 ## Add a 3D model
 
 Copy the [market hall manifest](../contributions/models/market-hall.json) to a new JSON file in the same directory. Give it a unique `id` and `label`, fill in `attribution.author`, `attribution.license` and `attribution.source`, and set `culture` and `role` to the intended match. Import the file and add it to `MODELS` in [the shared authored-model registry](../web/src/render/city3d/authoredModels.ts). The example uses `copper-bastide` and `commerce.market.hall`, the covered market hall role. To preview a new version for that same pair, replace `marketHall` in `MODELS` with your imported model for the duration of the comparison.

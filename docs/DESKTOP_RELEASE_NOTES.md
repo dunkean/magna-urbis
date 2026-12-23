@@ -1,3 +1,9 @@
+## Alpha 0.3.26
+
+- New parcel setting: Minimum street front. House lots are cut at least this wide, except a few irregular ones; 0 keeps the culture's smallest house.
+- The native engine can load culture packs at startup (`--culture-packs`), to adjust or add cultures without rebuilding it.
+- Cultures added through the contribution manifest farm like the culture they start from.
+
 ## Alpha 0.3.25
 
 - In Satellite and Painted satellite, mountains cast their long shadows again, alike near and far and at every zoom.

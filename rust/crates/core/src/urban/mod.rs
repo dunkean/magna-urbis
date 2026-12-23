@@ -19,6 +19,7 @@ mod pipeline;
 pub mod parcel_pack;
 mod composition;
 mod contributor_cultures;
+pub(crate) use contributor_cultures::add_morphologies as add_contributed_cultures;
 mod deep_blocks;
 // Structural user edits (shape, delete, reroll): urban/edits.rs.
 mod edits;
@@ -56,6 +57,8 @@ mod probe_cache;
 mod parcels;
 mod profiles;
 mod quarters;
+#[cfg(test)]
+mod culture_pack_tests;
 #[cfg(test)]
 mod refonte_tests;
 #[cfg(test)]

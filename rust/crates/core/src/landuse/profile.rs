@@ -97,7 +97,7 @@ struct BiomeTable {
 }
 fn biomes() -> &'static BiomeTable {
     static T: OnceLock<BiomeTable> = OnceLock::new();
-    T.get_or_init(|| serde_json::from_str(include_str!("biomes.json")).expect("landuse/biomes.json"))
+    T.get_or_init(|| crate::data::typed("landuse_biomes").expect("landuse/biomes.json"))
 }
 
 /// The land-use profile of a biome under a climate (`options.climate`).
@@ -256,7 +256,7 @@ pub(crate) struct FarmingTable {
 }
 pub(crate) fn farming() -> &'static FarmingTable {
     static T: OnceLock<FarmingTable> = OnceLock::new();
-    T.get_or_init(|| serde_json::from_str(include_str!("farming.json")).expect("landuse/farming.json"))
+    T.get_or_init(|| crate::data::typed("landuse_farming").expect("landuse/farming.json"))
 }
 pub(crate) fn cultures() -> &'static BTreeMap<String, Farming> {
     #[derive(Deserialize)]
@@ -269,7 +269,7 @@ pub(crate) fn cultures() -> &'static BTreeMap<String, Farming> {
     }
     static T: OnceLock<BTreeMap<String, Farming>> = OnceLock::new();
     T.get_or_init(|| {
-        let c: Catalogue = serde_json::from_str(include_str!("../urban/catalogue.json")).expect("catalogue cultures landuse");
+        let c: Catalogue = crate::data::typed("catalogue").expect("catalogue cultures landuse");
         c.cultures.into_iter().map(|(k, e)| (k, e.landuse)).collect()
     })
 }
@@ -388,5 +388,5 @@ pub(crate) fn classes() -> &'static BTreeMap<String, ClassEntry> {
         classes: BTreeMap<String, ClassEntry>,
     }
     static T: OnceLock<BTreeMap<String, ClassEntry>> = OnceLock::new();
-    T.get_or_init(|| serde_json::from_str::<Contract>(include_str!("classes.json")).expect("landuse/classes.json").classes)
+    T.get_or_init(|| crate::data::typed::<Contract>("landuse_classes").expect("landuse/classes.json").classes)
 }

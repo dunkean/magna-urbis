@@ -139,7 +139,7 @@ pub(in super::super) struct FunctionalSourceRequirement {
 pub(super) fn functional_source_coverage() -> &'static FunctionalSourceCoverage {
     static COVERAGE: OnceLock<FunctionalSourceCoverage> = OnceLock::new();
     COVERAGE.get_or_init(|| {
-        let coverage:FunctionalSourceCoverage=serde_json::from_str(include_str!("../functional-source-coverage.json"))
+        let coverage:FunctionalSourceCoverage=crate::data::typed("functional_source_coverage")
             .expect("versioned functional source requirements");
         assert_eq!(coverage.version,"functional-source-coverage-1");
         coverage
@@ -314,7 +314,7 @@ pub(in super::super) fn houses_mode(policy: &str) -> &'static str {
 }
 pub(in super::super) fn functional_mapping(culture: &str, role: &str, function: &str, period: &str, mode: &str) -> Option<CultureMapping> {
     let base = base(culture);
-    let &(_,family,pack,borrowed,functions,architecture_family)=MAPPINGS.iter().find(|m|m.0==base)?;
+    let (_,family,pack,borrowed,functions,architecture_family)=mapping_row(base)?;
     let programme=functional_programme(pack,role,function,period,mode)?;
     let (envelope,access,layout,floors)=super::super::building_sites::recipe_admission_witness(&programme.recipe_id)?;
     let profile=RecipeAdmission { id:programme.recipe_id.clone(),pack_id:pack.into(),layout,
@@ -328,7 +328,7 @@ pub(in super::super) fn functional_mapping(culture: &str, role: &str, function: 
 fn every_functional_admission_bypasses_native_foundation_search() {
     let registry = &admission_catalogue().functional_programmes.programmes;
     let mut checked = 0;
-    for culture in MAPPINGS.iter().map(|m| m.0)
+    for culture in mapped_cultures()
         .chain(crate::urban::contributor_cultures::styles().keys().map(String::as_str))
     {
         let Some(pack) = architecture_pack(culture) else { continue };
@@ -352,7 +352,7 @@ fn every_functional_admission_bypasses_native_foundation_search() {
 fn admission_catalogue() -> &'static AdmissionCatalogue {
     static PROFILES: OnceLock<AdmissionCatalogue> = OnceLock::new();
     PROFILES.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../../houses/data/urban-admission.json"))
+        crate::data::typed("urban_admission")
             .expect("versioned houses admission catalogue")
     })
 }

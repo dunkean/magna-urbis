@@ -221,7 +221,7 @@ pub(crate) struct Activities {
 
 pub(crate) fn data() -> &'static Activities {
     static DATA: OnceLock<Activities> = OnceLock::new();
-    DATA.get_or_init(|| serde_json::from_str(include_str!("activities.json")).expect("activities.json"))
+    DATA.get_or_init(|| crate::data::typed("activities").expect("activities.json"))
 }
 
 pub(crate) fn archetype(id: &str) -> Option<&'static Archetype> { data().archetypes.iter().find(|a| a.id == id) }

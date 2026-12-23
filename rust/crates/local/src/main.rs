@@ -1572,22 +1572,48 @@ fn handle_one(stream: &mut TcpStream, sessions: &Mutex<Sessions>, bytes: &mut Ve
     written && keep_alive
 }
 
+/// Installs a culture pack (`magna_urbis_core::data`), or every `.json` pack of a folder in name order.
+fn install_culture_packs(path: &std::path::Path) -> ApiResult<String> {
+    let told = |file: &std::path::Path, e: &dyn std::fmt::Display| format!("Culture pack {}: {e}", file.display());
+    let files = if path.is_dir() {
+        let entries = std::fs::read_dir(path).map_err(|e| told(path, &e))?;
+        let mut files: Vec<_> = entries.filter_map(|e| Some(e.ok()?.path())).filter(|p| p.extension().is_some_and(|x| x == "json")).collect();
+        files.sort();
+        files
+    } else {
+        vec![path.to_path_buf()]
+    };
+    let read = |file: &std::path::PathBuf| {
+        let text = std::fs::read_to_string(file).map_err(|e| told(file, &e))?;
+        serde_json::from_str::<Value>(&text).map_err(|e| told(file, &e))
+    };
+    let packs = files.iter().map(read).collect::<ApiResult<Vec<_>>>()?;
+    magna_urbis_core::data::install_packs(&packs).map_err(|e| told(path, &e))?;
+    Ok(files.iter().filter_map(|f| f.file_name()).map(|n| n.to_string_lossy()).collect::<Vec<_>>().join(", "))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // No background throttling, two logical processors left to the desktop; before any pool use.
     eprintln!("{}", magna_urbis_core::threads::configure(2));
     let mut addr: SocketAddr = std::env::var("MAGNA_LOCAL_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8791".into())
         .parse()?;
+    let mut culture_packs = std::env::var_os("MAGNA_CULTURE_PACKS").map(std::path::PathBuf::from);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--port" {
             addr.set_port(args.next().ok_or("--port requires a number")?.parse()?);
+        } else if arg == "--culture-packs" {
+            culture_packs = Some(args.next().ok_or("--culture-packs requires a file or a folder")?.into());
         } else {
             return Err(format!("Unknown argument: {arg}").into());
         }
     }
     if !addr.ip().is_loopback() {
         return Err("The local engine must bind to a loopback address.".into());
+    }
+    if let Some(path) = culture_packs {
+        eprintln!("[culture packs] {}", install_culture_packs(&path)?);
     }
     let listener = TcpListener::bind(addr)?;
     println!(

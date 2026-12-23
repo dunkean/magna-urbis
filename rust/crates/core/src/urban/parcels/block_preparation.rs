@@ -1,7 +1,7 @@
 //! Town-wide parcel inputs and the effective morphology of each block.
 
 use super::{pressure, tidy};
-use super::admission::compact_fallback;
+use super::admission::{compact_fallback, with_min_frontage};
 use super::wall_lots::wall_faces;
 use crate::rng::Rng;
 use crate::urban::{Block, BlockOverride, CapacityPlan, GrowthPhase, Layout, Morph, ParcelConfig, Point};
@@ -492,11 +492,15 @@ impl<'a> Preparation<'a> {
             &route_op,
             "domestic",
         );
+        // The culture's declared smallest street front (`minFrontage`) floors
+        // both tiers, chosen from the native recipes as before.
+        let min_front = local_morph.number("minFrontage");
         let fallback = route
             .as_ref()
-            .and_then(|c| compact_fallback(&c.architecture_pack, period, &c.admissibility));
+            .and_then(|c| compact_fallback(&c.architecture_pack, period, &c.admissibility))
+            .map(|a| with_min_frontage(a, min_front));
         let pack = route.as_ref().map(|c| c.architecture_pack.clone());
-        let admission = route.map(|c| c.admissibility);
+        let admission = route.map(|c| with_min_frontage(c.admissibility, min_front));
         if operator == "culture" && cfg.preset == "culture" && cfg.params.get("plotOp").is_none() {
             crate::urban::composition::gate_morph(layout, bi, &mut local_morph);
             if let Some(&share) = planned_edge.get(bi) {

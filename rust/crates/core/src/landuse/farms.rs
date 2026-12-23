@@ -1,6 +1,6 @@
 //! Context driven farm plans. Catalogue and draw order mirror the former farms.ts.
 use super::{geom::*, *};
-use std::{f64::consts::PI, sync::OnceLock};
+use std::f64::consts::PI;
 pub const SIZES: [&str; 4] = ["cottage", "family", "large", "manor"];
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,32 +116,7 @@ fn selected(r: &mut Rng, ranges: [(f64, f64); 4], si: usize) -> f64 {
     a[si]
 }
 fn data() -> &'static Value {
-    static DATA: OnceLock<Value> = OnceLock::new();
-    DATA.get_or_init(|| {
-        let s = include_str!("../urban/catalogue.json");
-        let start = s
-            .find("\"farmstead\"")
-            .and_then(|k| s[k..].find('{').map(|i| k + i))
-            .expect("farmstead");
-        let mut depth = 0;
-        let end = s[start..]
-            .char_indices()
-            .find_map(|(i, c)| {
-                match c {
-                    '{' => depth += 1,
-                    '}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            return Some(start + i + 1);
-                        }
-                    }
-                    _ => (),
-                }
-                None
-            })
-            .expect("farmstead end");
-        serde_json::from_str(&s[start..end]).expect("farmstead catalogue")
-    })
+    &crate::data::doc("catalogue")["farmstead"]
 }
 pub fn culture(culture: &str) -> &'static Value {
     data()["cultures"]

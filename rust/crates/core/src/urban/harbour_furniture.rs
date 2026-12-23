@@ -35,7 +35,6 @@
 use super::macroplan::harbour::{self, Quay};
 use super::{Layout, LayoutConfig, Point, Shape, Street, Surface};
 use serde_json::Value;
-use std::sync::OnceLock;
 
 mod canals;
 use canals::{canal_boats, mean};
@@ -58,8 +57,7 @@ const MAX_FRONTS: usize = 64;
 const MAX_KERBS: usize = 90;
 
 pub(in crate::urban) fn data() -> &'static Value {
-    static DATA: OnceLock<Value> = OnceLock::new();
-    DATA.get_or_init(|| serde_json::from_str(include_str!("harbours.json")).expect("harbours.json"))
+    crate::data::doc("harbours")
 }
 fn num(v: &Value, key: &str, default: f64) -> f64 {
     v[key].as_f64().unwrap_or(default)

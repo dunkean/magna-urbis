@@ -9,7 +9,7 @@ struct Class { minimum: u32, shortcut: u32 }
 fn catalogue() -> &'static Catalogue {
     static DATA: OnceLock<Catalogue> = OnceLock::new();
     DATA.get_or_init(|| {
-        let data: Catalogue = serde_json::from_str(include_str!("demographic_classes.json"))
+        let data: Catalogue = crate::data::typed("demographic_classes")
             .expect("demographic classes catalogue");
         // Shortcuts are population examples, not floors. Validate the shared
         // table once at load, including in non-test native builds.

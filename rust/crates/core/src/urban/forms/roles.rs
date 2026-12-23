@@ -132,14 +132,8 @@ fn table() -> &'static File {
     static TABLE: OnceLock<File> = OnceLock::new();
     TABLE.get_or_init(|| {
         let mut all = File::default();
-        for (name, text) in [
-            ("roles_core.json", include_str!("roles_core.json")),
-            ("roles_monuments_a.json", include_str!("roles_monuments_a.json")),
-            ("roles_monuments_b.json", include_str!("roles_monuments_b.json")),
-            ("roles_rural.json", include_str!("roles_rural.json")),
-            ("roles_modern.json", include_str!("roles_modern.json")),
-        ] {
-            let file: File = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for name in ["roles_core", "roles_monuments_a", "roles_monuments_b", "roles_rural", "roles_modern"] {
+            let file: File = crate::data::typed(name).unwrap_or_else(|e| panic!("{name}: {e}"));
             all.roles.extend(file.roles);
             for (key, rules) in file.overrides {
                 all.overrides.entry(key).or_default().extend(rules);

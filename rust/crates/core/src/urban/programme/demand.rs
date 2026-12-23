@@ -9,8 +9,7 @@ use super::{CountOutcome, Demand, ProgrammeContext, ProgrammeFunctions, camps};
 /// effect: no economic need is invented for an unknown token. Lore applies
 /// only its first recognised entry.
 fn recognised_token(kind: &str, token: &str) -> bool {
-    static TOKENS: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-    TOKENS.get_or_init(|| serde_json::from_str(include_str!("../programme_tokens.json")).expect("programme tokens"))[kind]
+    crate::data::doc("programme_tokens")[kind]
         .get(token)
         .is_some()
 }

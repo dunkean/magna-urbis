@@ -36,7 +36,7 @@ struct Data {
 
 fn data() -> &'static Data {
     static DATA: OnceLock<Data> = OnceLock::new();
-    DATA.get_or_init(|| serde_json::from_str(include_str!("tunnelling.json")).expect("valid tunnelling.json"))
+    DATA.get_or_init(|| crate::data::typed("tunnelling").expect("valid tunnelling.json"))
 }
 
 /// Cost of one metre dug for this culture, relative to open ground; 0 when it never digs.

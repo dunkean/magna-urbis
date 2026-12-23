@@ -961,7 +961,7 @@ fn landuse_tables_and_class_contract_agree() {
         }
     }
     let t = farming();
-    let catalogue: Value = serde_json::from_str(include_str!("../urban/catalogue.json")).unwrap();
+    let catalogue = crate::data::doc("catalogue");
     assert_eq!(cultures().len(), catalogue["cultures"].as_object().unwrap().len(), "every culture has a landuse entry");
     for (name, f) in cultures() {
         let c = Culture::of(name);

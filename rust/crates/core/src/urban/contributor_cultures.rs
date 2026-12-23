@@ -14,7 +14,7 @@ fn catalogue() -> &'static Value {
     })
 }
 
-pub(super) fn add_morphologies(urban: &mut Value) {
+pub(crate) fn add_morphologies(urban: &mut Value) {
     for table in ["cultures", "presets"] {
         urban[table]
             .as_object_mut()

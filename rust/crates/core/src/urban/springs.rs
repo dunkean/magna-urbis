@@ -20,7 +20,7 @@ struct Rules {
 }
 fn rules() -> &'static Rules {
     static DATA: OnceLock<Rules> = OnceLock::new();
-    DATA.get_or_init(|| serde_json::from_str(include_str!("spring_water.json")).expect("spring_water.json"))
+    DATA.get_or_init(|| crate::data::typed("spring_water").expect("spring_water.json"))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

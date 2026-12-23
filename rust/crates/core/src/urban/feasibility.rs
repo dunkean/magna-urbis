@@ -179,7 +179,7 @@ pub(super) fn witnesses() -> &'static [Witness] {
     static ALL: std::sync::OnceLock<Vec<Witness>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
         let export: Export =
-            serde_json::from_str(include_str!("../../../houses/data/urban-admission.json"))
+            crate::data::typed("urban_admission")
                 .expect("versioned houses admission catalogue");
         let _ = EXPORT_IDENTITY.set((
             export.source_sha256.clone(),
@@ -1012,7 +1012,7 @@ pub(super) fn pose_witness(style_id: &str) -> Option<&'static PoseWitness> {
     TABLE
         .get_or_init(|| {
             witnesses();
-            let table: Table = serde_json::from_str(include_str!("native_witnesses.json"))
+            let table: Table = crate::data::typed("native_witnesses")
                 .expect("distilled native witness poses");
             let current = EXPORT_IDENTITY.get();
             if current.is_none_or(|(sha, generator)| {

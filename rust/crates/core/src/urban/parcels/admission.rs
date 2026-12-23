@@ -32,7 +32,7 @@ struct Catalogue {
 fn catalogue() -> &'static Catalogue {
     static C: OnceLock<Catalogue> = OnceLock::new();
     C.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../../houses/data/urban-admission.json"))
+        crate::data::typed("urban_admission")
             .expect("versioned houses admission catalogue")
     })
 }
@@ -119,6 +119,19 @@ pub(in super::super) fn compact_fallback(
         shared_access: primary.shared_access,
         party_walls: p.layout == "strip" || primary.party_walls,
     })
+}
+
+/// A culture's declared smallest street front (`minFrontage`, metres, a preset
+/// parameter: the narrowest house its own building kit holds) raises a tier's
+/// frontage and area to it, so no lot narrower is cut (`strips` reads the
+/// witness), admitted (`qualify`) or seated. 0 or absent keeps the native
+/// recipe's envelope unchanged.
+pub(in super::super) fn with_min_frontage(mut a: UrbanAdmissibility, min_frontage: f64) -> UrbanAdmissibility {
+    if min_frontage.is_finite() && min_frontage > a.min_frontage {
+        a.min_frontage = min_frontage;
+        a.min_area = a.min_area.max(min_frontage * a.min_depth);
+    }
+    a
 }
 
 /// Whether a stored witness rectangle has exactly this profile's dimensions.

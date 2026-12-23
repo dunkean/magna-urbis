@@ -195,9 +195,9 @@ struct Styles {
 fn styles() -> &'static Styles {
     static STYLES: OnceLock<Styles> = OnceLock::new();
     STYLES.get_or_init(|| {
-        let mut all: Styles = serde_json::from_str(include_str!("styles.json")).unwrap_or_else(|e| panic!("styles.json: {e}"));
-        for (name, text) in [("styles_modern.json", include_str!("styles_modern.json"))] {
-            let more: Styles = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let mut all: Styles = crate::data::typed("styles").unwrap_or_else(|e| panic!("styles.json: {e}"));
+        for name in ["styles_modern"] {
+            let more: Styles = crate::data::typed(name).unwrap_or_else(|e| panic!("{name}: {e}"));
             all.kits.extend(more.kits);
             all.cultures.extend(more.cultures);
             all.derive.extend(more.derive);

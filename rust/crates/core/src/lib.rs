@@ -4,6 +4,7 @@
 mod decks;
 mod hairpins;
 mod rng;
+pub mod data;
 pub mod landuse;
 pub mod render_geometry;
 pub mod resources;

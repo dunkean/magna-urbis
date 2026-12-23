@@ -41,11 +41,11 @@ fn one_floor() -> [u32; 2] {
 }
 pub(super) fn architecture_pack(culture:&str) -> Option<&'static str> {
     let base = super::contributor_cultures::base(culture);
-    MAPPINGS.iter().find(|m|m.0==base).map(|m|m.2)
+    mapping_row(base).map(|m|m.2)
 }
 
 mod registry;
-use registry::{MAPPINGS, PREFERRED};
+use registry::{mapped_cultures, mapping_row, PREFERRED};
 mod admission;
 use admission::{from_profile, recipe_profile_in, supported_recipe};
 pub(super) use admission::{functional_choice_registered, functional_choice_sources, functional_mapping, functional_programme, functional_role_resolved, functional_source_gap, houses_mode, palette_tradition, recipe_tradition, requires_functional_source};
@@ -106,8 +106,8 @@ pub fn mapping_for(culture: &str, period: &str) -> Option<CultureMapping> {
 }
 fn mapping_for_uncached(culture: &str, period: &str) -> Option<CultureMapping> {
     let base = super::contributor_cultures::base(culture);
-    let &(_, family, pack, borrowed, functions, architecture_family) =
-        MAPPINGS.iter().find(|m| m.0 == base)?;
+    let (_, family, pack, borrowed, functions, architecture_family) =
+        mapping_row(base)?;
     let preferred = PREFERRED
         .iter()
         .find(|p| p.0 == base)
@@ -212,7 +212,7 @@ fn contextual_uncached(
     Some(route)
 }
 pub fn mappings() -> Vec<CultureMapping> {
-    MAPPINGS.iter().map(|m| m.0)
+    mapped_cultures()
         .chain(super::contributor_cultures::styles().keys().map(String::as_str))
         .filter_map(mapping).collect()
 }

@@ -108,7 +108,7 @@ struct Traits {
 }
 fn data() -> &'static Catalogue {
     static DATA: OnceLock<Catalogue> = OnceLock::new();
-    DATA.get_or_init(|| serde_json::from_str(include_str!("street_furniture.json")).expect("street_furniture.json"))
+    DATA.get_or_init(|| crate::data::typed("street_furniture").expect("street_furniture.json"))
 }
 fn family_traits(family: Option<&str>) -> Traits {
     let mut merged = data().default.clone();

@@ -60,7 +60,7 @@ fn sources() -> &'static [Source] {
     static ALL: OnceLock<Vec<Source>> = OnceLock::new();
     ALL.get_or_init(|| {
         let export: Export =
-            serde_json::from_str(include_str!("../../../../houses/data/urban-admission.json"))
+            crate::data::typed("urban_admission")
                 .expect("versioned houses admission catalogue");
         let mut all: Vec<Source> = export
             .feasibility

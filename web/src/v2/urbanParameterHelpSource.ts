@@ -185,6 +185,7 @@ export const urbanParameterHelp: Record<string, string> = {
   houseArea: 'Range of reference house or courtyard areas in square metres for this growth zone.',
   coverage: 'Range of the fraction of each lot covered by buildings: 0 leaves open land, 1 allows full coverage.',
   frontage: 'Range of lot frontage widths along the street, in metres, for this growth zone.',
+  minFrontage: 'Smallest street front aimed for when cutting house lots, in metres. A few irregular lots can stay narrower. 0 keeps the smallest house of the culture.',
   plotTilt: 'Random tilt of the shared parcel frame, in degrees. 0 keeps the block’s reference axes.',
   wideLotChance: 'Probability of generating a wider lot. Higher values create more wide lots.',
   lotMergeChance: 'Probability of merging adjacent lots. Higher values create more combined lots.',

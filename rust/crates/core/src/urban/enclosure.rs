@@ -8,11 +8,9 @@
 use super::ParcelConfig;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::sync::OnceLock;
 
 fn data() -> &'static Value {
-    static DATA: OnceLock<Value> = OnceLock::new();
-    DATA.get_or_init(|| serde_json::from_str(include_str!("enclosures.json")).expect("enclosure table"))
+    crate::data::doc("enclosures")
 }
 
 /// Resolved values of a culture, after the user's overrides.

@@ -1,6 +1,5 @@
 //! Resolve fortification styles from settlement inputs, cultural presets and configuration.
 
-use std::sync::OnceLock;
 use serde_json::Value;
 use crate::rng::Rng;
 use crate::urban::{LayoutConfig, catalogue, warnings};
@@ -19,10 +18,7 @@ pub(in super::super) const STYLES: [&str; 9] = [
 ];
 
 pub(super) fn data() -> &'static Value {
-    static DATA: OnceLock<Value> = OnceLock::new();
-    DATA.get_or_init(|| {
-        serde_json::from_str(include_str!("../fortifications.json")).expect("fortification table")
-    })
+    crate::data::doc("fortifications")
 }
 
 #[derive(Clone, Debug)]

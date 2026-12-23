@@ -3,11 +3,6 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::{env, fs, path::Path};
 
-// Validate base ids against the same native house mapping used by the city.
-#[allow(dead_code)]
-#[path = "src/urban/culture/registry.rs"]
-mod registry;
-
 const MANIFEST: &str = "../../../contributions/urban-cultures.json";
 
 #[derive(Deserialize)]
@@ -43,11 +38,12 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &str) -> T {
 }
 
 fn main() {
-    println!("cargo:rerun-if-changed=src/urban/culture/registry.rs");
     let contributions: Vec<Contribution> = read_json(MANIFEST);
     let urban: Value = read_json("src/urban/catalogue.json");
     let historical: Value = read_json("src/urban/forms/styles.json");
     let modern: Value = read_json("src/urban/forms/styles_modern.json");
+    // Validate base ids against the same native house mapping used by the city.
+    let mappings: Value = read_json("src/urban/culture_mappings.json");
     let mut cultures = BTreeMap::new();
     let mut presets = BTreeMap::new();
     let mut styles = BTreeMap::new();
@@ -79,7 +75,7 @@ fn main() {
         let base = &entry.base;
         assert!(
             urban["cultures"][base].is_object()
-                && registry::MAPPINGS.iter().any(|m| m.0 == base.as_str()),
+                && mappings["cultures"][base].is_object(),
             "{prefix}: base '{base}' must be a built-in culture with native house recipes"
         );
         let kit = &entry.style.kit;

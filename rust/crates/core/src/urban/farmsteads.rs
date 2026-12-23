@@ -8,18 +8,9 @@
 use super::{Point, Shape, geometry as g};
 use crate::rng::Rng;
 use serde_json::{Value, json};
-use std::sync::OnceLock;
 
 fn data() -> &'static Value {
-    static DATA: OnceLock<Value> = OnceLock::new();
-    // Only the `farmstead` block of the catalogue is parsed (the file is large).
-    DATA.get_or_init(|| {
-        let s = include_str!("catalogue.json");
-        let start = s.find("\"farmstead\"").and_then(|k| s[k..].find('{').map(|i| k + i)).expect("farmstead table");
-        let mut depth = 0;
-        let end = s[start..].char_indices().find_map(|(i, c)| { match c { '{' => depth += 1, '}' => { depth -= 1; if depth == 0 { return Some(start + i + 1); } } _ => {} } None }).expect("farmstead end");
-        serde_json::from_str(&s[start..end]).expect("farmstead table")
-    })
+    &crate::data::doc("catalogue")["farmstead"]
 }
 fn pair(v: &Value) -> (f64, f64) { (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0)) }
 
