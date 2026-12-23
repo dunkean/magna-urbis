@@ -16,7 +16,8 @@ import { TerrainEngine, erosion_defaults, set_erosion_tuning, adoptSingleWasm, l
 import wasmUrl from '../pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline';
 import { GpuTerrainSampler, prepareGpu, generateGpuNoise, gpuContext, GPU_RELIEFS, GPU_GENERATION_RELIEFS } from './terrainGpu';
 import { generateGpuTerrain, erodeGpuCoast, planGpuErosion, releaseGpuTerrainCheckpoints, type ErosionProfile } from './terrainErosion';
-import { applyPhasorCpu, COMPACT_RELIEFS, compactBudget, compactProfile, COMPACT_VERSION, type PhasorSettings } from './terrainPhasor';
+import { applyPhasorCpu } from './terrainPhasorField';
+import { COMPACT_RELIEFS, compactBudget, compactProfile, COMPACT_VERSION, type PhasorSettings } from './terrainPhasor';
 import { PreparedHydrology, applyHydrologySurface, lakesOff, riverAreaFor, type HydrologyData, type HydrologySettings } from './hydrology';
 import { applyHydrologyHeight } from './hydrologySurface';
 import type { TerrainStyle } from '../../web/src/render/terrainStyle';

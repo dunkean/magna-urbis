@@ -27,13 +27,29 @@ fn hash(x: i32, y: i32, seed: u32) -> u32 {
     let h = (h ^ (h >> 13)).wrapping_mul(1_274_126_177);
     h ^ (h >> 16)
 }
+/// Directions of the noise at the lattice points met last, one per slot: neighbouring samples share nearly all of them.
+const SLOTS: usize = 4096;
+/// A lattice point, its seed (never 0) and the cosine and sine of its direction.
+type Direction = (i32, i32, u32, f64, f64);
+thread_local! {
+    static DIRECTIONS: std::cell::RefCell<Vec<Direction>> = std::cell::RefCell::new(vec![(0, 0, 0, 0.0, 0.0); SLOTS]);
+}
+fn direction(held: &mut [Direction], x: i32, y: i32, seed: u32) -> (f64, f64) {
+    let slot = (x as u32).wrapping_add((y as u32).wrapping_mul(61)).wrapping_add(seed.wrapping_mul(1031)) as usize % SLOTS;
+    let found = &mut held[slot];
+    if (found.0, found.1, found.2) != (x, y, seed) {
+        let angle = hash(x, y, seed) as f64 / 4_294_967_296.0 * std::f64::consts::TAU;
+        let (s, c) = angle.sin_cos();
+        *found = (x, y, seed, c, s);
+    }
+    (found.3, found.4)
+}
 /// The ground shader's `gnoise` value.
-fn gnoise(x: f64, y: f64, seed: u32) -> f64 {
+fn gnoise(held: &mut [Direction], x: f64, y: f64, seed: u32) -> f64 {
     let (bx, by) = (x.floor(), y.floor());
     let (fx, fy, ix, iy) = (x - bx, y - by, bx as i32, by as i32);
-    let corner = |dx: i32, dy: i32| {
-        let angle = hash(ix.wrapping_add(dx), iy.wrapping_add(dy), seed) as f64 / 4_294_967_296.0 * std::f64::consts::TAU;
-        let (s, c) = angle.sin_cos();
+    let mut corner = |dx: i32, dy: i32| {
+        let (c, s) = direction(held, ix.wrapping_add(dx), iy.wrapping_add(dy), seed);
         c * (fx - dx as f64) + s * (fy - dy as f64)
     };
     let u = fx * fx * fx * (fx * (fx * 6.0 - 15.0) + 10.0);
@@ -53,12 +69,16 @@ pub fn offset(x: f64, y: f64, height: f64, slope: f64, cell: f64) -> f64 {
     if height.abs() >= reach {
         return 0.0;
     }
-    let rough = (0.15 + 0.6 * smoothstep(0.03, 0.22, slope) + 0.45 * gnoise(x / (cell * STRETCH), y / (cell * STRETCH), STRETCH_SEED)).clamp(0.08, 1.0);
+    DIRECTIONS.with_borrow_mut(|held| shore_offset(held, x, y, height, slope, cell))
+}
+fn shore_offset(held: &mut [Direction], x: f64, y: f64, height: f64, slope: f64, cell: f64) -> f64 {
+    let reach = slope * cell * REACH;
+    let rough = (0.15 + 0.6 * smoothstep(0.03, 0.22, slope) + 0.45 * gnoise(held, x / (cell * STRETCH), y / (cell * STRETCH), STRETCH_SEED)).clamp(0.08, 1.0);
     let mut sum = 0.0;
     for (k, &(wavelength, amplitude)) in OCTAVES.iter().enumerate() {
         let (sn, cs) = ROTATIONS[k].sin_cos();
         let (c, s) = (cs / (wavelength * cell), sn / (wavelength * cell));
-        sum += amplitude * gnoise(x * c - y * s, x * s + y * c, OCTAVE_SEED * (k as u32 + 1));
+        sum += amplitude * gnoise(held, x * c - y * s, x * s + y * c, OCTAVE_SEED * (k as u32 + 1));
     }
     slope * cell * rough * sum * smoothstep(0.0, 1.0, 1.0 - height.abs() / reach)
 }

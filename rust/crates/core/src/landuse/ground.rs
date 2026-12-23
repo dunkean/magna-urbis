@@ -919,8 +919,9 @@ pub fn urban_landscape_ground(input: &Input, enabled: bool) -> Vec<Region> {
     if !valid(&source) || !valid(&water) {
         return vec![];
     }
-    let boxes: Vec<_> = source.iter().map(|r| bbox(&r.outer).grow(100.0)).collect();
-    let water = bo::union_pruned(&water, |r| boxes.iter().any(|b| b.meets(bbox(&r.outer))));
+    // A region holds tens of thousands of grounds and as many water pieces.
+    let near = BoxIndex::new(source.iter().map(|r| bbox(&r.outer).grow(100.0)).collect());
+    let water = bo::union_pruned(&water, |r| near.meets(bbox(&r.outer)));
     cut_ground(&source, &water)
 }
 pub fn landscape_cover_ground(input: &Input, ground: &[Region]) -> Vec<Region> {
@@ -1319,14 +1320,11 @@ pub(crate) fn dry_ground(v: &Value) -> Vec<Region> {
     if source.is_empty() || !valid(&source) || !valid(&protection) || !valid(&water) {
         return vec![];
     }
-    let boxes: Vec<_> = source.iter().map(|r| bbox(&r.outer)).collect();
+    let near = index(&source);
     let cuts: Vec<_> = protection
         .into_iter()
         .chain(water)
-        .filter(|r| {
-            let bounds = bbox(&r.outer);
-            boxes.iter().any(|b| b.meets(bounds))
-        })
+        .filter(|r| near.meets(bbox(&r.outer)))
         .collect();
     cut_ground(&source, &cuts)
 }

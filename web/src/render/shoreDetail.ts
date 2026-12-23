@@ -20,6 +20,8 @@ const OCTAVES: readonly (readonly [number, number])[] = [
   [1, 0.12],
   [0.5, 0.07],
 ];
+const ROTATION_COS = OCTAVES.map((_, k) => Math.cos(FRACTAL_ROTATIONS[k])),
+  ROTATION_SIN = OCTAVES.map((_, k) => Math.sin(FRACTAL_ROTATIONS[k]));
 /** Length of the alternating resistant and sandy stretches, in cells. */
 const STRETCH = 40;
 const STRETCH_SEED = 104729,
@@ -30,21 +32,45 @@ const hash = (x: number, y: number, seed: number): number => {
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return (h ^ (h >>> 16)) >>> 0;
 };
+/** Directions of the noise at the lattice points met last, one per slot: neighbouring samples share nearly all of them.
+ * A slot holds the lattice point and the seed (never 0) of its direction. */
+const SLOTS = 4096;
+const slotX = new Int32Array(SLOTS),
+  slotY = new Int32Array(SLOTS),
+  slotSeed = new Int32Array(SLOTS),
+  slotCos = new Float64Array(SLOTS),
+  slotSin = new Float64Array(SLOTS);
+/** Slot of the direction at a lattice point, computed when another point holds it. */
+function direction(x: number, y: number, seed: number): number {
+  const slot = (x + Math.imul(y, 61) + Math.imul(seed, 1031)) & (SLOTS - 1);
+  if (slotX[slot] !== x || slotY[slot] !== y || slotSeed[slot] !== seed) {
+    const angle = (hash(x, y, seed) / 4294967296) * 2 * Math.PI;
+    slotX[slot] = x;
+    slotY[slot] = y;
+    slotSeed[slot] = seed;
+    slotCos[slot] = Math.cos(angle);
+    slotSin[slot] = Math.sin(angle);
+  }
+  return slot;
+}
 /** Value of the ground shader's `gnoise`. */
 function gnoise(x: number, y: number, seed: number): number {
   const ix = Math.floor(x),
     iy = Math.floor(y),
     fx = x - ix,
     fy = y - iy;
-  const corner = (dx: number, dy: number): number => {
-    const angle = (hash(ix + dx, iy + dy, seed) / 4294967296) * 2 * Math.PI;
-    return Math.cos(angle) * (fx - dx) + Math.sin(angle) * (fy - dy);
-  };
+  // Each corner is read before the next one, which may take its slot.
+  let k = direction(ix, iy, seed);
+  const a = slotCos[k] * fx + slotSin[k] * fy;
+  k = direction(ix + 1, iy, seed);
+  const b = slotCos[k] * (fx - 1) + slotSin[k] * fy;
+  k = direction(ix, iy + 1, seed);
+  const c = slotCos[k] * fx + slotSin[k] * (fy - 1);
+  k = direction(ix + 1, iy + 1, seed);
+  const d = slotCos[k] * (fx - 1) + slotSin[k] * (fy - 1);
   const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10),
     v = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
-  const north = corner(0, 0) * (1 - u) + corner(1, 0) * u,
-    south = corner(0, 1) * (1 - u) + corner(1, 1) * u;
-  return (north * (1 - v) + south * v) * 1.4;
+  return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) * 1.4;
 }
 const smoothstep = (a: number, b: number, v: number): number => {
   const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
@@ -58,8 +84,8 @@ export function shoreOffset(x: number, y: number, height: number, slope: number,
   let sum = 0;
   for (let k = 0; k < OCTAVES.length; k++) {
     const [wavelength, amplitude] = OCTAVES[k],
-      c = Math.cos(FRACTAL_ROTATIONS[k]) / (wavelength * cell),
-      s = Math.sin(FRACTAL_ROTATIONS[k]) / (wavelength * cell);
+      c = ROTATION_COS[k] / (wavelength * cell),
+      s = ROTATION_SIN[k] / (wavelength * cell);
     sum += amplitude * gnoise(x * c - y * s, x * s + y * c, OCTAVE_SEED * (k + 1));
   }
   return slope * cell * rough * sum * smoothstep(0, 1, 1 - Math.abs(height) / (slope * cell * SHORE_DETAIL_REACH));

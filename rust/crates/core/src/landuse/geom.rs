@@ -142,6 +142,10 @@ impl BoxIndex {
         let at = |v: f64| (v / self.cell).floor() as i64;
         (at(b.x0), at(b.y0), at(b.x1), at(b.y1))
     }
+    /// Whether any box meets `q`.
+    pub fn meets(&self, q: Box2) -> bool {
+        !self.query(q).is_empty()
+    }
     /// Indices of the boxes that meet `q`, ascending.
     pub fn query(&self, q: Box2) -> Vec<usize> {
         if !(q.x0.is_finite() && q.y0.is_finite() && q.x1.is_finite() && q.y1.is_finite()) {

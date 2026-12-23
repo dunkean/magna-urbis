@@ -2,6 +2,7 @@ import { isUnderdarkBiome } from '../gen/biomes';
 import type { SvgBrushes } from './brushSvg';
 import { brushTextureOn, isBrushKind } from './brushes';
 import { bboxOf } from '../gen/geo/poly';
+import { GridIndex } from '../gen/geo/spatial';
 import { NATURAL_LAND_KINDS } from './countryside';
 import { isKinded } from './townbridges';
 import type { World, LandArea, LandKind, Farmstead, PolyH } from '../gen/types';
@@ -255,12 +256,17 @@ function featherForestSvg(list: LandArea[], body: string): string {
 
 /** Replays actual natural areas under a caller's occupation clip; it never invents forest or draws agriculture. */
 export function naturalLanduseLayer(world: World, pal: Palette, u: number, ground?: PolyH[], cover: LandArea[] = [], brushes?: SvgBrushes, forestMask = ''): string {
-  const s = Math.max(1, u),
-    boxes = ground?.map(p => bboxOf(p.outer));
+  const s = Math.max(1, u);
+  // A region has thousands of woods and of town grounds: each wood only meets the grounds near it.
+  const near = ground && new GridIndex<ReturnType<typeof bboxOf>>(512);
+  for (const p of ground ?? []) {
+    const b = bboxOf(p.outer);
+    near!.insertBox(b.x0, b.y0, b.x1, b.y1, b);
+  }
   const relevant = (a: LandArea): boolean => {
-    if (!boxes) return true;
+    if (!near) return true;
     const b = bboxOf(a.poly);
-    return boxes.some(g => b.x0 <= g.x1 + s && b.x1 >= g.x0 - s && b.y0 <= g.y1 + s && b.y1 >= g.y0 - s);
+    return near.query(b.x0 - s, b.y0 - s, b.x1 + s, b.y1 + s).some(g => b.x0 <= g.x1 + s && b.x1 >= g.x0 - s && b.y0 <= g.y1 + s && b.y1 >= g.y0 - s);
   };
   let out = '<g class="u-natural-cover" stroke-linejoin="round">';
   for (const kind of NATURAL_LAND_KINDS) {

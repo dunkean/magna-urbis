@@ -100,7 +100,7 @@ try {
       // Actual before/after heights, plus scalar reference samples. No cached replay.
       const { generateCompactTerrain } = await import(`/@fs/${root}/rust/bridge/terrainCompactErosion.ts`);
       const { gpuContext } = await import(`/@fs/${root}/rust/bridge/terrainGpu.ts`);
-      const { phasorAt, phasorUniforms } = await import(`/@fs/${root}/rust/bridge/terrainPhasor.ts`);
+      const { applyPhasorCpu } = await import(`/@fs/${root}/rust/bridge/terrainPhasorField.ts`);
       const context = await gpuContext(),
         s = { source: 'procedural-phasor', seed: 'compact-proof', width: 5000, motifSize: 3000, relief: 'mountains', erosion: 1, mountainMix: 0.5, resolution: 512, climate: 'temperate', phasor: { quality: 'balanced', intensity: 0 } };
       const bare = await generateCompactTerrain(context, s);
@@ -108,18 +108,7 @@ try {
       const detail = await generateCompactTerrain(context, s);
       const again = await generateCompactTerrain(context, s);
       const n = 1024,
-        cell = s.width / n,
-        u = phasorUniforms(s),
-        at = (x, y) => bare[Math.max(0, Math.min(1023, y)) * 1024 + Math.max(0, Math.min(1023, x))];
-      const height = (x, y) => {
-        const px = Math.max(0, Math.min(1023, x / cell - 0.5)),
-          py = Math.max(0, Math.min(1023, y / cell - 0.5)),
-          a = Math.floor(px),
-          b = Math.floor(py),
-          tx = px - a,
-          ty = py - b;
-        return (at(a, b) * (1 - tx) + at(a + 1, b) * tx) * (1 - ty) + (at(a, b + 1) * (1 - tx) + at(a + 1, b + 1) * tx) * ty;
-      };
+        cpu = applyPhasorCpu(bare, s);
       let square = 0,
         max = 0,
         changed = 0,
@@ -136,8 +125,7 @@ try {
         const x = 32 + j * 15,
           y = 128 + ((j * 97) % 768),
           i = y * n + x;
-        const cpu = phasorAt((x + 0.5) * cell, (y + 0.5) * cell, cell, u[1], u[3], u[2], height);
-        cpuGpuMax = Math.max(cpuGpuMax, Math.abs(cpu - detail[i]));
+        cpuGpuMax = Math.max(cpuGpuMax, Math.abs(cpu[i] - detail[i]));
       }
       if (max < 0.001 || cpuGpuMax > 0.05 || repeatMax > 0.001) throw new Error(`Phasor invariant failed: max=${max}, scalar=${cpuGpuMax}, repeat=${repeatMax}`);
       tiles.push({ width: 5000, climate: 'before-phasor', n, heights: Array.from(bare) }, { width: 5000, climate: 'after-phasor', n, heights: Array.from(detail) });

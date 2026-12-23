@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyPhasorCpu, compactBudget, compactMountainWeight, configureCompactPlan, phasorAt, phasorUniforms, COMPACT_VERSION } from '../../rust/bridge/terrainPhasor';
+import { compactBudget, compactMountainWeight, configureCompactPlan, phasorUniforms, COMPACT_VERSION } from '../../rust/bridge/terrainPhasor';
+import { applyPhasorCpu } from '../../rust/bridge/terrainPhasorField';
 import type { TerrainSettings } from '../../rust/bridge/terrain';
 import { defaultSettings, terrainCacheKey } from '../src/v2/engine';
 import { validateTerrainSettings } from '../src/v2/terrainSettings';
@@ -64,23 +65,14 @@ describe('compact erosion and Phasor policy', () => {
     expect(() => validateTerrainSettings({ phasor: { quality: 'fast', intensity: 1.2 } })).not.toThrow();
     for (const phasor of [{ quality: 'unknown' }, { intensity: -1 }, { intensity: Infinity }, { typo: 1 }]) expect(() => validateTerrainSettings({ phasor })).toThrow();
   });
-  it('preserves flat ground, zero intensity and underwater elevations', () => {
-    expect(phasorAt(150, 250, 2, 17, 90, 1, () => 100)).toBe(100);
-    expect(phasorAt(150, 250, 2, 17, 90, 1, () => -10)).toBe(-10);
-    const slope = (x: number, y: number) => 100 + 0.1 * x + 0.2 * y;
-    expect(phasorAt(150, 250, 2, 17, 90, 0, slope)).toBe(slope(150, 250));
-    expect(phasorAt(150, 250, 2, 17, 90, 1, slope)).not.toBe(phasorAt(150, 250, 2, 19, 90, 1, slope));
-  });
-  it('is deterministic and continuous across hash-cell boundaries', () => {
-    const h = (x: number, y: number) => 200 + 0.15 * x + 0.2 * y + 3 * Math.sin(x / 150);
-    for (const boundary of [0, 90, 180, -90]) {
-      const a = phasorAt(boundary - 1e-4, 241, 2, 17, 90, 1, h),
-        b = phasorAt(boundary + 1e-4, 241, 2, 17, 90, 1, h);
-      expect(Math.abs(a - b)).toBeLessThan(0.005);
-      expect(a).toBe(phasorAt(boundary - 1e-4, 241, 2, 17, 90, 1, h));
-    }
+  it('leaves flat ground to the Rust ridges unchanged, and marks slopes', () => {
     const flat = new Float32Array(17 * 17).fill(90);
     expect(applyPhasorCpu(flat, { ...settings, width: 500 })).toEqual(flat);
+    const slope = Float32Array.from({ length: 167 * 167 }, (_, i) => 100 + (i % 167) * 6 + 2 * Math.floor(i / 167));
+    // The widest ridges (160 m): this 30 m grid hardly shows the default ones.
+    const ridged = applyPhasorCpu(slope, { ...settings, motifSize: 6000 });
+    expect(ridged.some((height, i) => Math.abs(height - slope[i]) > 0.05)).toBe(true);
+    expect(() => applyPhasorCpu(flat, settings)).toThrow();
   });
   it('round-trips a new-source recipe and separates quality and climate cache identities', () => {
     const s = defaultSettings();

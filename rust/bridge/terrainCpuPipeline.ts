@@ -1,5 +1,6 @@
 import { GenerationNoisePlan, TerrainPipeline, onCoreWasmReset } from './wasmRuntime';
-import { configureCompactPlan, applyPhasorCpu } from './terrainPhasor';
+import { configureCompactPlan } from './terrainPhasor';
+import { applyPhasorCpu } from './terrainPhasorField';
 import { configureProceduralPlan, finalizePhysicalSurfacePlan, isCompactProcedural, generationStageActive, stageEnabled, type GenerationControl } from './terrainGenerationRecipe';
 import { CORE_STAGES, coreOperations, proceduralSignatures, stableKey, TerrainFieldCheckpoints } from './terrainCheckpoints';
 import { nativeRequest, nativeSession } from './nativeEngine';

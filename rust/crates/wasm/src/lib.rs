@@ -685,6 +685,8 @@ impl TerrainPipeline {
         let profile=serde_json::from_str(profile.as_deref().unwrap_or("{}")).map_err(|e|JsValue::from_str(&e.to_string()))?;
         magna_urbis_core::cut_coast_field(seed,width,motif,amplitude,mask,mode,n,origin,cell,&mut heights,profile).map_err(|e|JsValue::from_str(&e))?;Ok(heights)
     }
+    /// Fine erosion ridges added to a finished relief.
+    pub fn phasor_field(heights:&[f32],width:f64,seed:i32,wavelength:f64,intensity:f64)->Vec<f32>{magna_urbis_core::phasor_field(heights,width,seed,wavelength,intensity)}
     pub fn height(&self)->Vec<f32>{self.pipeline.height()}
     /// Final field moved out of the pipeline (one copy into JS instead of two).
     pub fn take_height(&mut self)->Vec<f32>{self.pipeline.take_height()}
