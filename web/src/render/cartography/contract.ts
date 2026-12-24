@@ -92,7 +92,7 @@ export interface CanvasRendererDeps {
   /** Irregular, shaded foliage in place of round forest/orchard symbols. */
   vegetation?: VegetationStyle;
   /** True while the ground under the overlay paints the woods (their wash, the shade around them and the tree symbols:
-   * render/treeSymbols.ts): the overlay leaves the forest class out. Read per paint. */
+   * render/ground/modules/paper/paperWoods.glsl): the overlay leaves the forest class out. Read per paint. */
   groundTrees?: () => boolean;
   /** The forest field and occupation the vector woods follow (render/vegetation/placement.ts gate): read when a tile's tree
    * marks are made. Absent (V1): the woods fill their land-use areas. */

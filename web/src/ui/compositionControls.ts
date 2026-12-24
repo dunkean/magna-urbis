@@ -2,7 +2,7 @@ import { GROUND_STYLES, STYLE_SPECS } from '../render/style';
 import { SEASON_CALENDAR_FIELDS } from '../../../rust/bridge/terrainRenderV2Zones';
 import { DIAGNOSTICS } from '../render/displayDiagnostics';
 import { POTENTIAL_IDS } from '../../../rust/bridge/resources';
-import { COAST_WAVES_DEFAULT, DEFAULT_CROWN_DETAIL, PRESET_IDS, STYLE_IDS, groundVariants, LAND_KINDS, isHiddenPreset, presetComposition, withGroundVariant, type StyleId, type PresetId, type CompositionRecipe, type Limitation } from '../render/composition';
+import { COAST_WAVES_DEFAULT, PRESET_IDS, STYLE_IDS, groundVariants, LAND_KINDS, isHiddenPreset, presetComposition, withGroundVariant, type StyleId, type PresetId, type CompositionRecipe, type Limitation } from '../render/composition';
 import { UNDERDARK_CAVERN_DEFAULTS } from '../render/underdarkCavern';
 import { TEXT_GROUPS, NAME_LEVELS, nameLevelValue, DEFAULT_TEXT, type TextGroup, type NameLevel } from '../render/textLayer';
 import { type TerrainStyle } from '../render/terrainStyle';
@@ -155,18 +155,6 @@ export const compositionFields: Record<string, ParameterField> = Object.fromEntr
       ['marked', 'Dark marked green (like the render)', 'Vert foncé marqué (comme le rendu)'],
       ['ground', 'Ground colour', 'Couleur du fond'],
     ]),
-    {
-      ...choice('composition.vegetation.crownDetail', 'Crown detail', 'Détail des houppiers', [
-        ['plain', 'Off', 'Désactivé'],
-        ['clumps', 'On', 'Activé'],
-        ['clumps-fine', 'Fine grain', 'Grain fin'],
-      ]),
-      defaultValue: DEFAULT_CROWN_DETAIL,
-      help: copy(
-        'Close zoom, 2D map: broadleaf and orchard crowns of the procedural canopy take the leaf-clump relief of the elven town trees.',
-        'Zoom rapproché, carte 2D : les houppiers feuillus et les vergers de la canopée procédurale prennent le relief en touffes des arbres des villes elfiques.',
-      ),
-    },
     choice('composition.landuse.rural', 'Rural land use', 'Occupation rurale', semanticEntries),
     choice('composition.landuse.urban', 'Urban land use', 'Occupation de la ville', semanticEntries),
     number('composition.landuse.opacity', 'Land-use opacity', 'Opacité de l’occupation', 0, 1, 0.05),
@@ -232,7 +220,7 @@ export const RENDER_COMPOSITION_ROWS: Record<RenderSection, readonly string[]> =
   general: ['composition.annotations.legend', 'composition.annotations.cartouche'],
   relief: ['composition.ground.contours', 'composition.ground.contourDetail'],
   ground: ['composition.preset', 'composition.ground.look', 'composition.ground.variant'],
-  vegetation: ['composition.vegetation.look', 'composition.vegetation.crownDetail', 'composition.vegetation.forestTone'],
+  vegetation: ['composition.vegetation.look', 'composition.vegetation.forestTone'],
   landuse: [],
   ambience: [
     'composition.effects.ambience',

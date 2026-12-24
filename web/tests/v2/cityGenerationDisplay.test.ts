@@ -31,14 +31,14 @@ import { ROOF_MODES } from '../../src/render/roofMode';
 import { URBAN_PHYSICAL_LAYERS, URBAN_PLAN_LAYERS, type AppearanceInput } from '../../src/render/appearanceRecipe';
 import { DEFAULT_CITY, DEFAULT_CITY_LAYERS } from '../../src/render/style/defaults';
 import { resolveStyle } from '../../src/render/style/resolve';
+import { styleStack } from '../../src/render/style/spec';
 import type { V2Settings } from '../../src/v2/contracts';
 import type { Options } from '../../src/gen/types';
 import { CITY3D_PLINTH_M } from '../../src/render/city3d/terrainSeat';
 import { city3dScene } from '../../src/render/city3d/scene';
 import { pieceShadow, pieceShadows, pieceVolumes, planRoof, volumeRoof, type MassingPiece } from '../../src/render/cityMassing';
 import { buildingRayDistance, eachBuildingTriangle, type BuildingTriangle } from '../../src/render/urbanBuildingGeometry';
-import { PRESET_IDS, isHiddenPreset, presetComposition, validateComposition, styleChanged, townPlanSwitches, DEFAULT_CROWN_DETAIL } from '../../src/render/composition';
-import { crownClumpMode } from '../../src/render/crownClumpAtlas';
+import { PRESET_IDS, isHiddenPreset, presetComposition, validateComposition, styleChanged, townPlanSwitches } from '../../src/render/composition';
 import { PRESET_OPTIONS, RENDER_COMPOSITION_ROWS, RENDER_SECTION_FIELDS, compositionMessages, renderControlFields } from '../../src/ui/compositionControls';
 import { passKeys } from '../../src/v2/passes/pass';
 import { DISPLAY_QUALITIES, displayQualityFor, displayQualityUniform, onDisplayQualityChange, setDisplayQualityPreference } from '../../src/render/displayQuality';
@@ -604,21 +604,15 @@ describe('V2 city generation and display', () => {
     expect(townPlanSwitches('minimal')).toEqual(['districts', 'blocks', 'parcels']);
   });
 
-  it('resolves the crown detail to off by default, keeps it across presets, and keeps the three values', () => {
-    expect(DEFAULT_CROWN_DETAIL).toBe('plain');
+  it('ignores the crown detail of older saved recipes', () => {
     const caps = { nativeCities: true, parcels: true, ruralLanduse: true, urbanLanduse: true, buildings: true };
-    for (const preset of ['satellite', 'parchment'] as const) {
-      const recipe = presetComposition(preset);
-      expect(recipe.vegetation.crownDetail).toBeUndefined();
-      expect(resolveStyle({ style: 'parchment', composition: recipe }, { mapStyle: 'parchment' }, caps, 'view2d').composition.vegetation.crownDetail).toBe('plain');
-    }
-    for (const crownDetail of ['plain', 'clumps', 'clumps-fine'] as const) {
-      const chosen = { ...presetComposition('satellite'), vegetation: { ...presetComposition('satellite').vegetation, crownDetail } };
-      expect(resolveStyle({ style: 'parchment', composition: chosen }, { mapStyle: 'parchment' }, caps, 'view2d').composition.vegetation.crownDetail).toBe(crownDetail);
-    }
-    // Painted brushes take the shared sampler: no clumps under them.
-    expect(crownClumpMode('clumps-fine', true)).toBe(0);
-    expect([crownClumpMode('plain', false), crownClumpMode('clumps', false), crownClumpMode('clumps-fine', false), crownClumpMode(undefined, false)]).toEqual([0, 1, 2, 0]);
+    const recipe = presetComposition('satellite');
+    const saved = { ...recipe, vegetation: { ...recipe.vegetation, crownDetail: 'clumps' } };
+    expect(() => validateComposition(saved)).not.toThrow();
+    expect(styleChanged(saved, recipe)).toBe(false);
+    const resolved = (composition: typeof recipe) => resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, caps, 'view2d');
+    expect(resolved(saved).keys).toEqual(resolved(recipe).keys);
+    expect(styleStack(resolved(saved))!.material).toEqual(styleStack(resolved(recipe))!.material);
   });
 
   it('uses a common raster side rule', () => {

@@ -9,6 +9,7 @@ import { treeRoots } from '../vegetation/rootCache';
 
 /** Side of a block of trees (m): a multiple of the builder's own block. About 600 trees in a dense stand. */
 import { TREE_VOLUME_BLOCK as TREES_BLOCK } from '../../../../rust/bridge/treeOwnership';
+import { smoothstep } from '../util';
 export { TREES_BLOCK };
 /** Height of the tree a block's screen size is measured with (m): a typical stand tree. */
 export const TREE_SIZE_M = 15;
@@ -42,15 +43,11 @@ export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
   return { data: count === roots.count ? data : data.slice(0, count * TREE_STRIDE), count, ids: count === roots.count ? ids : ids.slice(0, count), samples: roots.samples };
 }
 
-const transition = (pixels: number, start: number, end: number): number => {
-  const t = Math.min(1, Math.max(0, (pixels - start) / (end - start)));
-  return t * t * (3 - 2 * t);
-};
 /** Cumulative shares upgraded from the impostor to a solid crown, then to the close mesh. */
-export const treeSolidShare = (pixels: number): number => transition(pixels, 18, 38);
-export const treeCloseShare = (pixels: number): number => transition(pixels, 64, 112);
+export const treeSolidShare = (pixels: number): number => smoothstep(18, 38, pixels);
+export const treeCloseShare = (pixels: number): number => smoothstep(64, 112, pixels);
 /** At a distance the ground's stand pigment can carry the forest without subpixel trees. */
-export const treeDrawShare = (pixels: number): number => Math.min(1, (pixels / 5) ** 2) * transition(pixels, 1, 2);
+export const treeDrawShare = (pixels: number): number => Math.min(1, (pixels / 5) ** 2) * smoothstep(1, 2, pixels);
 export function treeDrawCount(count: number, pixels: number): number {
   return Math.round(count * treeDrawShare(pixels));
 }

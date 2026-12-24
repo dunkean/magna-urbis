@@ -1,5 +1,5 @@
 /**
- * cavern.rs Vault::new on the CPU: the section roof of the Underdark, from distance sweeps over the whole cave mask. It is a
+ * The vault on the CPU: the section roof of the Underdark, from distance sweeps over the whole cave mask. It is a
  * once-per-world (and roof) field with a map-wide neighbourhood, so it is no per-pixel shader work; the GPU samples it
  * bilinearly (cavernWall.glsl). Values are stored as f32 at every step, like the Rust Vec<f32>. About 0.7 s for a
  * 2048² grid in V8, so the page builds it in a worker (vaultTexture); the family shows stand-ins until it arrives.
@@ -13,10 +13,10 @@ const smooth = (a: number, b: number, x: number): number => {
   return f(f(t * t) * f(3 - f(2 * t)));
 };
 
-// cavern.rs sweep over NEIGHBORS [(-1, 0, 1), (0, -1, 1), (-1, -1, √2), (1, -1, √2)], negated on the backward sweep, in
+// The sweep over NEIGHBORS [(-1, 0, 1), (0, -1, 1), (-1, -1, √2), (1, -1, √2)], negated on the backward sweep, in
 // that order per cell. Unrolled with plain index arithmetic: the closure form took about 4 s on a 2048² grid.
 
-/** One chamfer pass of cavern.rs distance: relax each cell through its four swept neighbours. */
+/** One chamfer pass of the distance: relax each cell through its four swept neighbours. */
 function distanceSweep(side: number, distances: Float32Array, nearest: Int32Array, backwards: boolean): void {
   const s = backwards ? -1 : 1,
     size = side * side;
@@ -66,7 +66,7 @@ function chamberSweep(side: number, chamber: Float32Array, backwards: boolean): 
   }
 }
 
-/** cavern.rs distance: chamfer distance (cells) to the nearest seed and that seed's index (-1 when none). */
+/** Chamfer distance (cells) to the nearest seed and that seed's index (-1 when none). */
 function distance(side: number, seeds: (i: number) => boolean): [Float32Array, Int32Array] {
   const nearest = new Int32Array(side * side),
     distances = new Float32Array(side * side);
@@ -80,7 +80,7 @@ function distance(side: number, seeds: (i: number) => boolean): [Float32Array, I
   return [distances, nearest];
 }
 
-// relief.rs sample_level(world, 0).height: the cubic B-spline over the height controls.
+// Height at level 0: the cubic B-spline over the height controls.
 function heightLevel0(height: MaterialRaster<Float32Array>, x: number, y: number): number {
   const n = height.n,
     cell = f(height.width / n),

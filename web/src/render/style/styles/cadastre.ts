@@ -10,6 +10,7 @@ export const preset = {
   label: ['Cadastre', 'Cadastre'],
   flatTown: true,
   volumesWithoutPlan: true,
+  overviewParcels: true,
   variants: ['cadastre', 'watabou', 'blueprint'],
   sparseContourOpacity: 0.55,
   rural: 'outlines',

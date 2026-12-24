@@ -1,4 +1,4 @@
-// Shared bake API. Mirrors rust/crates/terrain/src/material/{planes.rs, tile.rs}.
+// Shared bake API.
 // Loop convention: ANGLE unrolls a loop whose bound is a constant, and FXC (D3D11) then compiles every copy of the
 // inlined body (minutes for crown neighbourhoods). Keep loops rolled with a uniform bound: `i < uCount` (clamped on the
 // CPU), or `i < 4 + uLoopZero` for a fixed count, never `i < 25` with `if (i >= uCount) break;`, which is unrolled.
@@ -30,7 +30,6 @@ struct Material {
   float roughness;
 };
 
-// planes.rs MaterialSample::default()
 Material materialDefault() {
   return Material(vec3(0.0), 0.0, vec3(0.0, 0.0, 1.0), 0.0, 0.0, 0.0, 0.0, 0.88);
 }
@@ -45,7 +44,7 @@ ivec2 bakePixel() {
   return ivec2(gl_FragCoord.xy);
 }
 
-// tile.rs Tile::world: pixel centres, gutter included.
+// Pixel centres, gutter included.
 vec2 bakeWorld() {
   return uBakeOrigin + (vec2(uBakePixel + bakePixel()) + 0.5) * uBakeMetres;
 }

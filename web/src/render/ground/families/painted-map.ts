@@ -1,5 +1,5 @@
 /**
- * The Painted map family (painted_map.rs): painted ground and holdings, crowns and hedges from the tree atlas, then the shared
+ * The Painted map family: painted ground and holdings, crowns and hedges from the tree atlas, then the shared
  * fresh-water passes with the painted wash as their pigment, and the sea wash. Modules see the Physical recipe that
  * PaintedMapRecipe::prepare builds (`context`), so the shared land and water modules bind as they do for Satellite.
  */

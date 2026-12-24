@@ -6,6 +6,7 @@ import type { MaterialRecipe, MaterialWorldInputs, PresetSpec, StyleMaterialReci
 // its material and water but drops baked crowns. The city embed draws this ground under the Painted map town.
 export const preset = {
   farTownSilhouette: true,
+  solarHouseShadows: true,
   label: ['Satellite', 'Satellite'],
   variants: ['render-v2', 'render3d', 'render3d-brush', 'render', 'render-v2-substrate', 'render-v2-moisture', 'render-v2-vegetation', 'render-v2-snow'],
   vegetation: 'procedural-canopy',

@@ -8,7 +8,7 @@ export const landCoverPass = pass;
 /** From this footprint land-cover's stand reveal and snow mosaic are both zero. */
 export const STAND_FOOTPRINT_LIMIT = 32;
 
-// land.rs stage 2b: crown blending over land-stand's stand words, zone finish (the final pass appends water).
+// Crown blending over land-stand's stand words, zone finish (the final pass appends water).
 export const landCover: GroundModule = {
   name: 'landCover',
   glsl,

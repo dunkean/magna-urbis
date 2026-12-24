@@ -1,4 +1,4 @@
-// Source grid accessors. Each mirrors the Rust sampler used on that grid (rust/crates/terrain/src/material/{source.rs, raster.rs, relief.rs, forest.rs ByteTexture, water/raster.rs}).
+// Source grid accessors. Each mirrors the Rust sampler used on that grid (rust/crates/terrain/src/material: source.rs, raster.rs, forest.rs ByteTexture).
 // The assembler keeps the preamble plus the "@input" sections the program's modules declare.
 // Raw access for ports that need other Rust queries: sampler u<Grid> (texelFetch, level 0 = the uploaded grid), uniform vec4 u<Grid>Rect = (origin x, origin y, width in metres, highest mip level),
 // uniform bool uHas<Grid> (an absent grid is bound to a 1x1 zero texture). Byte grids are unsigned integer textures holding the exact bytes.
@@ -25,7 +25,7 @@ bool rectContains(vec4 rect, vec2 world) {
 }
 
 // @input height
-// relief.rs HeightPyramid: level 0 = controls, levels 1..uHeightRect.w = the f64 box-filtered mips, sampled with the uniform cubic B-spline.
+// Level 0 = controls, levels 1..uHeightRect.w = the f64 box-filtered mips, sampled with the uniform cubic B-spline.
 uniform highp sampler2D uHeight;
 uniform vec4 uHeightRect;
 

@@ -1,6 +1,6 @@
-// relief.rs surfaces on A's HeightPyramid accessors (mHeightSurface = sample_level), the LandTile height taps,
+// Surfaces over the height pyramid accessors (mHeightSurface), the land's height taps,
 // and the LandInputs site queries (water_at, root_is_dry) that both land and forest crowns need.
-// hillshade.rs is the Paper relief (PaperRelief, paper normal) and is not used by the physical recipe.
+// The paper family has its own relief (paper/paperGround.glsl).
 
 // 1 when the inland lake raster feeds land (LandInputs::inland_water: water visible and lakes on).
 uniform float uReliefInland;
@@ -10,7 +10,6 @@ struct Surface {
   vec2 gradient;
 };
 
-// land.rs Site
 struct Site {
   vec2 world;
   Surface surface;

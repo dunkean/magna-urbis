@@ -1,4 +1,4 @@
-// land.rs stage 1c (ground): micro relief, open ground and ground_detail.rs.
+// Micro relief, open ground and ground detail.
 
 vec3 noiseBand(vec2 world, float wavelength, uint salt) {
   vec3 n = planeNoise(rot(world, vec2(0.8, -0.6)) / wavelength, salt);
@@ -258,12 +258,11 @@ vec3 openGround(Site site, vec2 baseGradient, Environment env, Substrate base, M
   return mix(open, base.sediment, base.beach * (1.0 - env.snow));
 }
 
-// ground_detail.rs visibility
 float detailVisibility(float wavelength, float footprint) {
   return 1.0 - quintic(clamp((footprint / wavelength - 0.18) / 0.24, 0.0, 1.0));
 }
 
-// ground_detail.rs noise_gradient: 3D noise with its gradient, eight corners in one loop.
+// 3D noise with its gradient, eight corners in one loop.
 vec4 noiseGradient(vec3 p, uint seed) {
   vec3 fl = floor(p), f = p - fl;
   ivec3 c = ivec3(fl);
@@ -305,7 +304,7 @@ vec3 gravel(vec2 point, uint seed) {
   return vec3(1.0 - attenuation, sum.yz * attenuation);
 }
 
-// ground_detail.rs field: (value, d/dx, d/dy) in xyz and the unresolved slope variance in w.
+// One detail field: (value, d/dx, d/dy) in xyz and the unresolved slope variance in w.
 vec4 groundDetail(vec2 world, uint seed, float footprint, float dry, float rock) {
   const vec4 BAND[4] = vec4[4](vec4(8.0, 0.17, 0.35, 1.0), vec4(2.2, 0.04, 0.24, 0.5), vec4(0.32, 0.012, 0.85, 0.5), vec4(0.055, 0.002, 0.72, 1.0));
   const vec3 DIR[4] = vec3[4](vec3(0.8, 0.6, 0.2), vec3(-0.6, 0.8, 1.8), vec3(0.28, 0.96, 1.3), vec3(-0.96, 0.28, 0.4));
@@ -343,7 +342,7 @@ vec4 groundDetail(vec2 world, uint seed, float footprint, float dry, float rock)
 
 // Stage 1 of LandTile::pixel: site, substrate, environment, micro relief, open ground and ground detail.
 
-// multiscale.rs apply on the level-0 site (base surface, tpi, footprint >= 1 m) over the Satellite ground g.
+// The Multiscale look on the level-0 site (base surface, tpi, footprint >= 1 m) over the Satellite ground g.
 LandGround multiscaleGround(LandGround g, LandSiteSub s, Substrate sub, vec3 closed, float snow, float rock, vec4 detail) {
   Surface surface = s.base;
   float grade = length(surface.gradient);
@@ -392,7 +391,7 @@ LandGround landGround(vec2 world, LandSiteSub s, LandEnv le) {
   g.open = openGround(envSite, base.gradient, env, sub, micro, seed, formSlope);
   g.groundGradient = s.surfaceGradient + formSlope;
   float gain = mix(0.02 + 0.43 * env.rock + 0.07 * (1.0 - env.grass), 0.008, env.snow);
-  // Multiscale (multiscale.rs apply) re-details the level-0 surface: both ground_detail fields from one call site.
+  // Multiscale re-details the level-0 surface: both ground_detail fields from one call site.
   int look = uPhysicalLookKind;
   float snowMat = landHeight > 0.0 ? env.snow : 0.0;
   float grade = length(base.gradient), exposed = 1.0 - snowMat;
@@ -411,7 +410,7 @@ LandGround landGround(vec2 world, LandSiteSub s, LandEnv le) {
   g.height = landHeight + detail.x * gain;
   vec3 closedTinted = sub.closed * uClimateArt[4].rgb;
   if (look == 1) {
-    // Diagnostic (diagnostic.rs land): the channel colour replaces the albedo; normal, height and roughness stay.
+    // Diagnostic: the channel colour replaces the albedo; normal, height and roughness stay.
     g.open = le.diagnostic;
     g.flr = 1.0;
   } else if (look == 2) {

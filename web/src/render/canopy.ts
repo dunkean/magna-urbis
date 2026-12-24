@@ -11,7 +11,7 @@ import { TREE_CELLS, treeMask } from './parchmentTrees';
 export type VegetationStyle = 'classic' | 'canopy';
 /** `conifer` is a dense rounded conifer crown seen from above (cold and mixed woods). */
 export type CanopyKind = 'forest' | 'orchard' | 'conifer';
-/** Symbols of the ground's woods (treeSymbols.ts), in the order of their atlas layers. `bare`: a leafless broadleaf. */
+/** Symbols of the ground's woods, in the order of their atlas layers. `bare`: a leafless broadleaf. */
 export const TREE_SPECIES = ['broadleaf', 'conifer', 'bare', 'palm'] as const;
 export type TreeSpecies = (typeof TREE_SPECIES)[number];
 /** A filled shape, or with `line` a closed ink contour of that width (glyph units). */
@@ -447,7 +447,7 @@ export class CanvasCanopy {
     cx.restore();
   }
 
-  /** One symbol around the origin in glyph units (a 20-unit cell): the ground's tree symbol atlas (treeSymbols.ts) is
+  /** One symbol around the origin in glyph units (a 20-unit cell): the ground's tree symbol atlas is
    * painted with it. */
   paintSymbol(cx: CanvasRenderingContext2D, species: TreeSpecies, variant: number, tone: number): void {
     if (species === 'bare' || species === 'palm') {

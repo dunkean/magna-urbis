@@ -17,8 +17,7 @@ A diagnostic can replace terrain coloring, as Elevation does, or overlay the map
 
 - `web/src/render/styles.ts`: map palettes and their water materials.
 - `web/src/render/terrainStyle.ts`: shared terrain-style catalog, including the Render material compositor and Fantasy illustrations.
-- `web/src/render/waterStyle.ts`: water-palette contract and CPU/GLSL interpolation; uniforms prepared once per material.
-- `web/src/render/displayLayers.ts`: visibility vocabulary and controls.
+- `web/src/render/waterStyle.ts`: water-palette contract and its CPU interpolation.
 - `web/src/render/displayDiagnostics.ts`: hydrology and elevation diagnostics, required data, legends and composition mode.
 
 Terrain and Settlements use the same panel and renderers. The urban workshop also distinguishes map style from colored neighborhood identity and block, parcel and orientation diagnostics.
@@ -49,7 +48,7 @@ The [scientific note in English](methods/render3d-ground.md) describes the field
 
 Material classification uses B-spline coefficients of the global source field stored in R32F, independently of mesh resolution. Changing level of detail therefore does not redefine rock or grass areas.
 
-`rust/bridge/terrainGround.ts` defines the shared CPU/GLSL detail field. The mesh samples a canonical camera-independent height; parent/child transitions interpolate its approximations. The material follows the canonical physical normal and retains unresolved slope variance. Compact elliptical gravel complements analytical noise bands. Plains remain smooth and fine displacement is attenuated near water. This presentation detail recomputes neither Rust terrain nor hydrology. Reflectance uses GGX, Smith and Schlick with linear albedo, following the [real-time model described by Filament](https://google.github.io/filament/main/filament.html). Unresolved variance broadens the slope distribution. Detail gradients are analytical; variations in its slope/climate envelope are treated as macroscopic variations without differentiating every term.
+The CPU and GLSL share one detail field. The mesh samples a canonical camera-independent height; parent/child transitions interpolate its approximations. The material follows the canonical physical normal and retains unresolved slope variance. Compact elliptical gravel complements analytical noise bands. Plains remain smooth and fine displacement is attenuated near water. This presentation detail recomputes neither Rust terrain nor hydrology. Reflectance uses GGX, Smith and Schlick with linear albedo, following the [real-time model described by Filament](https://google.github.io/filament/main/filament.html). Unresolved variance broadens the slope distribution. Detail gradients are analytical; variations in its slope/climate envelope are treated as macroscopic variations without differentiating every term.
 
 The 3D material receives an RGBA capture containing only water, contours and overlays. Its alpha carries their explicit coverage: ground color is not used to identify water. Captures retain real neighbors in a two-texel border, and textures are composited with premultiplied alpha. The “Tiles” diagnostic overlays boundaries without changing heights.
 
@@ -84,7 +83,7 @@ The [scientific note in English](methods/render3d-vegetation.md) describes the f
 
 ## Verification
 
-From `web/`, `node scripts/styles_ui_check.mjs` checks sea/lake colors for the twelve styles on the GPU, layer independence, diagnostic composition and link replay in WebGL and SVG renderers. `tests/render.water-style.test.ts` covers palettes, caches, legacy decors and successive crops. Existing rendering and export suites remain applicable.
+`web/tests/render.water-style.test.ts` covers palettes, caches, legacy decors and successive crops. Existing rendering and export suites remain applicable.
 
 ## Simplified overhead map (V2)
 

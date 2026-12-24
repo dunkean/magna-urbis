@@ -1,6 +1,6 @@
 /**
- * The replay core of the WebGL2 vector rasterizers (design: web/out/vector-gpu-2026-11-12/DESIGN.md section 2): the
- * ops of a recorded display list (displayList.ts) drawn into the framebuffer in force, in order.
+ * The replay core of the WebGL2 vector rasterizers: the
+ * ops of a recorded display list (contract.ts) drawn into the framebuffer in force, in order.
  * - Fills: paths whose rings neither cross nor touch are triangulated once at preparation (tessellate.ts fillMesh) and
  *   painted as plain triangles inside the clip. Other paths, and destination-in, stay stencil-then-cover: triangle fans
  *   write the winding into the stencil (INVERT for evenodd, INCR/DECR_WRAP for nonzero), a cover quad over the bounds

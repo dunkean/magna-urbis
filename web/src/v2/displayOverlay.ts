@@ -32,7 +32,6 @@ export function mountDisplayOverlay(report: () => Record<string, unknown>): void
     const lines = [
       `path ${view.path ?? '?'} · ground ${view.ground ?? '?'} · view ${view.view ?? '?'} · tilt ${view.tilt ?? '?'}${view.live ? ` · ${view.live}` : ''}`,
       ...Object.entries(record.renderers).map(([context, name]) => `${context}: ${name}`),
-      ...(record.adapter ? [`webgpu adapter: ${record.adapter}`] : []),
       ...record.fallbacks.slice(-3).map(f => `fallback ${f.what}: ${f.why}`),
       ...record.losses.slice(-3).map(l => `lost ${l.what}: ${l.why}`),
       `programs ${record.programs.length} · compiling ${compiling.length}${compiling.length ? ` (${compiling.map(p => `${p.owner}:${p.key}`).join(', ')})` : ''}`,

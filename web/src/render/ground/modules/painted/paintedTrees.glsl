@@ -1,4 +1,4 @@
-// painted_map.rs Painter::trees, stamp, hedge and the beach after them, over two passes so neither program inlines everything
+// The Painted map's trees, hedges and the beach after them, over two passes so neither program inlines everything
 // (FXC compile time grows superlinearly with the inlined code):
 // - painted-cover decides, for the 9 woods cells and 9 hedge cells around the pixel, whether each Painter::stamp / Painter::hedge
 //   exists (occupation, stand cover, dry root over the land and the river capsules), and samples the pixel's own occupation and

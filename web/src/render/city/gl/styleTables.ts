@@ -169,7 +169,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
   const paletteLook = cityPaletteLook(s.palette);
   const semantic = live?.urban && urbanSemanticPaint(live.urban.look, live.urban.opacity);
   const bytes = mesh.featureCount * 4;
-  const detailed = !!live && s.palette !== 'painted-map';
+  const detailed = !!live && !paletteLook.uniformPlanEdges;
   const tables: Omit<CityGlPlanColors, 'draws'> = {
     fill: new Uint8Array(bytes),
     line: new Uint8Array(bytes),
@@ -216,7 +216,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
     draws.waterways = w.features[1] > w.features[0] || (!!b && b.features[1] > b.features[0]);
   }
   const yards = mesh.layers.yards;
-  if (yards && live && layers.lotEnclosures !== false && s.palette !== 'painted-map' && lod !== 'far') {
+  if (yards && live && layers.lotEnclosures !== false && !paletteLook.bareYards && lod !== 'far') {
     for (let i = yards.features[0]; i < yards.features[1]; i++) {
       if ((i + 1) % COLOR_STEP === 0) yield;
       put(tables.fill, i, paletteLook.monochrome ? '#d6c9a5' : '#b6ad84', 0.1);
@@ -245,7 +245,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
   }
   const b0 = mesh.layers.blocks.features[0];
   // Parchment's blocks paint the town floor. Keep the same base wash even in a coarse drape tile.
-  const townFloor = lod === 'far' && !footprint && live && s.palette === 'parchment' ? { ...plan, lod: 'mid' as const, layers: { ...plan.layers, planLines: false } } : undefined;
+  const townFloor = lod === 'far' && !footprint && live && paletteLook.farBlockWash ? { ...plan, lod: 'mid' as const, layers: { ...plan.layers, planLines: false } } : undefined;
   for (let i = 0; i < scene.blocks.length; i++) {
     if ((i + 1) % COLOR_STEP === 0) yield;
     const b = scene.blocks[i],

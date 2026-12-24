@@ -1,4 +1,4 @@
-/** The Flat family: flat worlds under a plain paper style (recipe.rs Sampler::Flat), one constant material. */
+/** The Flat family: flat worlds under a plain paper style, one constant material. */
 import type { GroundFamily } from '../assemble';
 import { flatPlanesPass } from '../modules/flat/flat';
 import { GROUND_MODULES } from '../moduleRegistry';

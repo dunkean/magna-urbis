@@ -1,6 +1,6 @@
 /**
  * Named parameters of the Painted map modules (params.ts). The palette itself is the style's `paintedMap` paint
- * (uPaint*); these are the noise wavelengths (world metres) and salts painted_map.rs hard-coded, defaults equal to them.
+ * (uPaint*); these are the noise wavelengths (world metres) and salts.
  */
 import { defineParams, metres, metresList, salt, scalar } from '../../params';
 

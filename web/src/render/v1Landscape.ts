@@ -45,7 +45,6 @@ export function v1RoadPaint(kind: 'major' | 'minor' | 'track', width: number, sc
   const surface = regionalRoadSurface(kind, scale, width);
   return { fill: pal.roadFill, casing: pal.roadEdge, width: surface.fill * scale, casingWidth: surface.casing * scale, opacity: 1 };
 }
-const cache = new WeakMap<SettlementRaster, Map<string, HTMLCanvasElement>>();
 
 /** The same colour ramp, grain, light and water material used by the V1 map.
  * Terrain and hydrology buffers remain owned by the Rust generation snapshot. */
@@ -72,80 +71,11 @@ export function v1LandscapePixels(r: SettlementRaster, style: V1LandscapeStyle, 
     }
   return pixels;
 }
-const rgbCanvas = (rgb: Uint8Array, w: number, h: number): HTMLCanvasElement => {
-  const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h }),
-    ctx = canvas.getContext('2d')!,
-    image = ctx.createImageData(w, h);
-  for (let i = 0; i < w * h; i++) {
-    image.data.set(rgb.subarray(i * 3, i * 3 + 3), i * 4);
-    image.data[i * 4 + 3] = 255;
-  }
-  ctx.putImageData(image, 0, 0);
-  return canvas;
-};
-/** The lit V1 land alone, transparent over sea, lakes and the `rivers` segments (x0 y0 x1 y1 w0 w1 r g b, the renderers' format):
- * the backdrop the multiply tints of the land use need on a transparent overlay, with the real water left visible below. */
-export function v1LandCanvas(r: SettlementRaster, style: V1LandscapeStyle, biome: BiomeName = 'temperate', rivers?: Float32Array): HTMLCanvasElement {
-  let entries = cache.get(r);
-  if (!entries) {
-    entries = new Map();
-    cache.set(r, entries);
-  }
-  const key = `land:${style}:${biome}:${rivers?.length ?? 0}`,
-    found = entries.get(key);
-  if (found) return found;
-  const world = v1LandscapeWorld(r, biome),
-    size = 2048,
-    k = size / r.width;
-  const dry: World = { ...world, terrain: { ...world.terrain, water: new Uint8Array(r.water.length) } };
-  // The V1 sheet is a soft relief on a mid paper tone. Real mountains would saturate its slope-driven light and spend
-  // the whole ramp on their summits, leaving the valleys pale: fix the light and keep the ramp in its darker half.
-  let top = 1;
-  for (const h of r.height) if (h > top) top = h;
-  const land = renderTerrainPixels(dry, biomePalette(style, biome), { pixels: Math.min(1024, r.n * 2), exaggeration: 1.2, heightRange: { min: -1.8 * top, max: top } });
-  const canvas = Object.assign(document.createElement('canvas'), { width: size, height: size }),
-    ctx = canvas.getContext('2d')!;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(rgbCanvas(land.rgb, land.w, land.h), 0, 0, size, size);
-  ctx.globalCompositeOperation = 'destination-out';
-  ctx.fillStyle = ctx.strokeStyle = '#000';
-  ctx.lineCap = 'round';
-  // The raster covers the open sea; the vector rings, where they exist, give closed water its smooth edge.
-  const mask = Object.assign(document.createElement('canvas'), { width: r.n, height: r.n }),
-    m = mask.getContext('2d')!,
-    image = m.createImageData(r.n, r.n);
-  // River cells stay land when their vector line is given: a whole cell on each side would show as a pale band.
-  for (let i = 0; i < r.water.length; i++) if (r.water[i] > 0 && r.water[i] < (rivers ? 3 : 4)) image.data[i * 4 + 3] = 255;
-  m.putImageData(image, 0, 0);
-  ctx.drawImage(mask, 0, 0, size, size);
-  for (const group of r.geometry?.water ?? []) {
-    const path = new Path2D();
-    for (const ring of group) {
-      if (ring.length < 3) continue;
-      ring.forEach((p, i) => (i ? path.lineTo(p.x * k, p.y * k) : path.moveTo(p.x * k, p.y * k)));
-      path.closePath();
-    }
-    ctx.fill(path, 'evenodd');
-  }
-  if (rivers)
-    for (let i = 0; i + 8 < rivers.length; i += 9) {
-      // At least one backdrop pixel, so the resampled edge never hides a stream; a tapering headwater (riverHeadwaters.ts)
-      // narrows its hole with it instead of a pale one-pixel needle around the hairline.
-      const w = ((rivers[i + 4] + rivers[i + 5]) / 2) * k;
-      ctx.lineWidth = Math.max(0.05, Math.min(Math.max(1, w), 2 * w)); // 0 would be ignored by the canvas
-      ctx.beginPath();
-      ctx.moveTo(rivers[i] * k, rivers[i + 1] * k);
-      ctx.lineTo(rivers[i + 2] * k, rivers[i + 3] * k);
-      ctx.stroke();
-    }
-  entries.set(key, canvas);
-  return canvas;
-}
 
 const SNOW_STEPS = 128,
   SNOW_SIDE = 512;
-/** Snow of the date by altitude (white, alpha = cover), ragged near its line; undefined: none anywhere. The ground's
- * shader lays the same snow on its own copy of the land (treeSymbolsGlsl.ts landSeason). */
+/** Snow of the date by altitude (white, alpha = cover), ragged near its line; undefined: none anywhere. The GPU overlay's
+ * shader lays the same snow on its own copy of the land (gpu/shaders.ts). */
 function snowSheet(r: SettlementRaster): HTMLCanvasElement | undefined {
   let top = 1;
   for (const h of r.height) if (h > top) top = h;

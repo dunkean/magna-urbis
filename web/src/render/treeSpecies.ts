@@ -1,4 +1,4 @@
-/** Species of the drawn woods by biome and climate zone: one table for the paper ground's symbols (treeSymbols.ts) and the
+/** Species of the drawn woods by biome and climate zone: one table for the paper ground's symbols (ground/modules/paper) and the
  * overlay's crowns (cartography/forest.ts). */
 import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { biomeName } from '../gen/biomes';

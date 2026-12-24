@@ -1,7 +1,7 @@
 // The material and the LandSite fields water reads, packed between the last land pass and the water passes (two RGBA32UI words).
 // The land-cover pass calls waterSitePack(r.site, r.material, oWater0, oWater1); water passes read them at the same pixel through
 // tWater0() / tWater1(). LandSite itself stays in land.glsl. Fields water never reads (sediment, beach, waterCoverage, woodlandCover)
-// are not packed and read back as zero. resolvedCrown is always Some on land in Rust (land.rs sets Some(0) when crowns are off).
+// are not packed and read back as zero. resolvedCrown is always Some on land (0 when crowns are off).
 
 uint sitePk4(vec4 v) {
   uvec4 b = uvec4(floor(clamp(v, 0.0, 1.0) * 255.0 + 0.5));

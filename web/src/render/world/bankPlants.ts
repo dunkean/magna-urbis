@@ -11,6 +11,7 @@ import { calendarSeason, seasonWeights } from '../../../../rust/bridge/terrainRe
 import type { TreeInputs } from '../terrain3dTrees';
 import { wayRoomOf } from '../vegetation/placement';
 import type { TreeBuildings } from './treesBuildings';
+import { smoothstep } from '../util';
 
 /** Side of a block (m). */
 export const BANK_BLOCK = 48;
@@ -61,15 +62,11 @@ const FLORA: Readonly<Record<ClimateZone, Flora>> = {
 const KEPT_CLEAR = new Set([4, 5, 8, 9, 11, 12]);
 
 const unit = (h: number, shift: number): number => (((h >>> shift) & 255) + 0.5) / 256;
-const smooth = (a: number, b: number, v: number): number => {
-  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 function valueNoise(x: number, y: number, seed: number): number {
   const i = Math.floor(x),
     j = Math.floor(y),
-    fx = smooth(0, 1, x - i),
-    fy = smooth(0, 1, y - j),
+    fx = smoothstep(0, 1, x - i),
+    fy = smoothstep(0, 1, y - j),
     at = (a: number, b: number): number => unit(forestHash(i + a, j + b, 411, seed), 8);
   return (at(0, 0) * (1 - fx) + at(1, 0) * fx) * (1 - fy) + (at(0, 1) * (1 - fx) + at(1, 1) * fx) * fy;
 }
@@ -122,7 +119,7 @@ export function* bankBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
     tint = [0, 1, 2].map(c => weights.reduce((sum, w, k) => sum + w * year.herb[k][c], 0)),
     quarter = (((inputs.season % 1) + 1) % 1) * 4,
     winter = Math.max(0, 1 - Math.min(quarter, 4 - quarter)),
-    snow = 0.6 * winter * (1 - smooth(2, 10, inputs.climate.temperature)),
+    snow = 0.6 * winter * (1 - smoothstep(2, 10, inputs.climate.temperature)),
     plants: number[][] = [];
   const clear = (x: number, y: number): boolean => {
     if (occ) {
@@ -177,5 +174,5 @@ export function* bankBlockSteps(inputs: TreeInputs, bx: number, by: number, buil
 
 /** Share of the plants drawn, and of those drawn as full clumps, for a plant of BANK_SIZE_M spanning `pixels`. */
 export const BANK_SIZE_M = 1.6;
-export const bankDrawShare = (pixels: number): number => Math.min(1, (pixels / 7) ** 2) * smooth(1, 2.5, pixels);
-export const bankFullShare = (pixels: number): number => smooth(14, 32, pixels);
+export const bankDrawShare = (pixels: number): number => Math.min(1, (pixels / 7) ** 2) * smoothstep(1, 2.5, pixels);
+export const bankFullShare = (pixels: number): number => smoothstep(14, 32, pixels);

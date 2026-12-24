@@ -2,7 +2,7 @@ import type { GroundBakeContext, GroundModule } from '../module';
 import { FOREST_BIOMES, forestBiomeRow } from '../../../../../rust/bridge/terrainForestStature';
 import glsl from './climate.glsl?raw';
 
-// climate.rs ZONE_CLIMATES, in ClimateZone discriminant order. Art rows: forest, soil, sward, bare, canopy, wet, landforms, pavement, gravel, pan.
+// The zone climates, in ClimateZone discriminant order. Art rows: forest, soil, sward, bare, canopy, wet, landforms, pavement, gravel, pan.
 type Row = readonly [number, number, number, number];
 type Rgb = readonly [number, number, number];
 interface ZoneClimate {
@@ -282,7 +282,7 @@ export function groundBiomeTints(zone: string) {
   return { grass: art[2], earth: art[3], rock: art[8], grassCover: art[1][3] };
 }
 
-/** climate.rs Season::surface; Season::new when the recipe has no surface terrain (a cavern keeps the temperate year without a zone). */
+/** The season of the ground surface; the default season when the recipe has no surface terrain (a cavern keeps the temperate year without a zone). */
 export function season(ctx: GroundBakeContext) {
   const { recipe } = ctx;
   const surface = recipe.terrain?.kind === 'surface' ? recipe.terrain : undefined;

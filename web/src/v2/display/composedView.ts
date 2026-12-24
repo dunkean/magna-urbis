@@ -3,6 +3,7 @@ import type { GroundVeil } from '../../render/world/groundVeil';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { styleStack } from '../../render/style/spec';
 import { traceStyle } from '../../render/style/trace';
+import { cityPaletteLook } from '../../render/style/cityPalette';
 import { createLiveCompositor, type LiveCompositor } from '../../render/live/compositor';
 import { liveStats, noteLiveUnit } from '../../render/live/liveStats';
 import { exportTiledPng, type ExportFrame } from '../../render/live/readback';
@@ -367,7 +368,7 @@ export class ComposedView {
         cave: this.volumes.cave,
         night: this.volumes.trees.night,
         treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.coverage : undefined),
-        townCanopy: () => !!map.resolved?.composition.vegetation.procedural && map.resolved.city.palette !== 'painted-map',
+        townCanopy: () => !!map.resolved?.composition.vegetation.procedural && !cityPaletteLook(map.resolved.city.palette).noCanopyMask,
         invalidate: map.compose,
       };
       // The paper looks draw their top view directly from the world grids; the baked tiles serve the others and tilt.

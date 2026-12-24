@@ -1,4 +1,4 @@
-// Shared state of the water passes (water/mod.rs, water/winter.rs). Satellite's WaterInputs: natural water, no city water,
+// Shared state of the water passes. Satellite's WaterInputs: natural water, no city water,
 // no inlet raster, device pixel ratio 1, painted inland water from lakeCoverage, no authored WaterLook.
 uniform vec4 uWaterSwitch; // visible, coastal (coast grid), sea in material, river mouths
 uniform vec4 uWaterLakes; // painted inland water, lake field, procedural lake shore, lake drawdown

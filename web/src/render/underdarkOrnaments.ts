@@ -16,6 +16,7 @@ import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/ur
 import type { MaterialSlots } from '../../../rust/bridge/housesContract';
 import { polygonArea } from '../gen/core/geom';
 import { MINOR_VOLUME_ROLE, building3dHeight, type Building3dVisual } from './urbanBuildingGeometry';
+import { pointInRing } from './util';
 
 /** Culture data: which ornaments a town of the culture carries. */
 const UNDERDARK_ORNAMENTS: Readonly<Record<string, { webs?: boolean; forges?: boolean; spikes?: boolean; guards?: boolean }>> = { 'drow-enclave': { webs: true }, 'duergar-hold': { forges: true, spikes: true, guards: true } };
@@ -79,15 +80,6 @@ function hashText(text: string): number {
 }
 const unit = (text: string): number => hashText(text) / 4294967296;
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
-function inRing(ring: readonly Point[], x: number, y: number): boolean {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i],
-      b = ring[j];
-    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c;
-  }
-  return c;
-}
 
 interface Item {
   id: string;
@@ -134,7 +126,7 @@ function itemOf(b: Source): Item | undefined {
   }
   return { id: b.id, ring, c: { x: x / ring.length, y: y / ring.length }, area, role: (programme?.role ?? '').toLowerCase(), fn: b.function ?? '', landmark: !!programme?.landmark, height: Number.isFinite(height) ? height : 0, box: [x0, y0, x1, y1] };
 }
-const containing = (items: readonly Item[], x: number, y: number): Item | undefined => items.find(i => x >= i.box[0] && x <= i.box[2] && y >= i.box[1] && y <= i.box[3] && inRing(i.ring, x, y));
+const containing = (items: readonly Item[], x: number, y: number): Item | undefined => items.find(i => x >= i.box[0] && x <= i.box[2] && y >= i.box[1] && y <= i.box[3] && pointInRing(i.ring, x, y));
 
 /** Ornaments of every Underdark layout of the town (empty for the other cultures). */
 export function underdarkOrnaments(layouts: readonly Layout[] | undefined, buildings: readonly Source[] | undefined): UnderdarkOrnaments {
@@ -361,7 +353,7 @@ function duergarForges(layout: Layout, items: Item[], out: UnderdarkOrnaments & 
     // The industrial quarter: districts of a craft role.
     const quarters = new Set((layout.structure?.districts ?? []).filter(d => /craft|industr/.test(d.role ?? '')).flatMap(d => d.quarters));
     const shapes = [...quarters].map(q => layout.quarters[q]?.shape).filter((s): s is Shape => !!s);
-    pool = items.filter(i => shapes.some(s => inRing(s.outer, i.c.x, i.c.y)));
+    pool = items.filter(i => shapes.some(s => pointInRing(s.outer, i.c.x, i.c.y)));
   }
   if (!pool.length) pool = items.filter(i => unit(`${key}:forge:${i.id}`) < 0.14);
   const chosen = pool
@@ -373,10 +365,10 @@ function duergarForges(layout: Layout, items: Item[], out: UnderdarkOrnaments & 
       side = unit(`${key}:v:${i.id}`) < 0.5 ? -1 : 1;
     let x = ax.c.x + ax.ux * ax.half * 0.45 * side,
       y = ax.c.y + ax.uy * ax.half * 0.45 * side;
-    if (!inRing(i.ring, x, y)) {
+    if (!pointInRing(i.ring, x, y)) {
       x = ax.c.x;
       y = ax.c.y;
-      if (!inRing(i.ring, x, y)) continue;
+      if (!pointInRing(i.ring, x, y)) continue;
     }
     // Forge mouth: the middle of the wall nearest the vent.
     let best = Infinity,

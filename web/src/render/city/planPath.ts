@@ -1,7 +1,7 @@
 /**
  * The plan path of the town's look: where the GPU plan renderer on its own canvas reads the look differently.
  *
- * The exact-frame renderer (cityGlView.ts) uses these rules for its selected plan looks.
+ * The exact-frame renderer (gl/renderer.ts, `createCityGlRenderer`) uses these rules for its selected plan looks.
  * The live compositor and the Canvas town have their own drawing rules for these cases:
  *
  *  1. planLook.planFrame      raw ground washes on the terrain palette (no natural-ground cap), no slush on squares.

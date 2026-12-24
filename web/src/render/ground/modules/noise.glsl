@@ -1,4 +1,4 @@
-// Shared lattice noise of the physical land (land.rs quintic/gradient/noise/plane_noise/pattern/rotate, crate::forest::forest_hash).
+// Shared lattice noise of the physical land.
 // Integer hashing is uint arithmetic so it wraps exactly like the Rust u32 code.
 
 // uLoopZero (common.glsl) is added to every constant loop bound.
@@ -22,12 +22,11 @@ float quintic(float t) {
   return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
 }
 
-// land.rs gradient
 vec3 hgrad(uint h) {
   return vec3(uvec3(h, h >> 10, h >> 20) & 1023u) / 511.5 - 1.0;
 }
 
-// land.rs noise. One corner loop with a data-dependent count: every call is inlined and eight unrolled corners made D3D compile slowly.
+// Gradient noise. One corner loop with a data-dependent count: every call is inlined and eight unrolled corners made D3D compile slowly.
 // The map plane (z fraction 0) needs only the lower four corners, exactly like the Rust early return.
 float noise3(vec3 p, uint salt) {
   vec3 fl = floor(p);
@@ -49,7 +48,7 @@ float noise3(vec3 p, uint salt) {
   return mix(lo, mix(mix(b.x, b.y, u.x), mix(b.z, b.w, u.x), u.y), u.z) * 5.25;
 }
 
-// land.rs plane_noise: value and analytic gradient of noise3 on z = 0.
+// Value and analytic gradient of noise3 on z = 0.
 vec3 planeNoise(vec2 p, uint salt) {
   vec2 fl = floor(p);
   ivec2 c = ivec2(fl);
@@ -64,14 +63,14 @@ vec3 planeNoise(vec2 p, uint salt) {
   return vec3(a + (b - a) * u.x + (d - a) * u.y + k * u.x * u.y, g + du * vec2(b - a + k * u.y, d - a + k * u.x)) * 5.25;
 }
 
-// land.rs pattern: footprint-faded 2D noise.
+// Footprint-faded 2D noise.
 float pattern(vec2 w, float scale, float fp, uint salt) {
   float keep = 1.0 - sm(scale * 0.12, scale * 0.3, fp);
   if (keep == 0.0) return 0.0;
   return noise3(vec3(w / scale, 0.0), salt) * keep;
 }
 
-// land.rs rotate by (cos, sin).
+// Rotate by (cos, sin).
 vec2 rot(vec2 p, vec2 cs) {
   return vec2(cs.x * p.x - cs.y * p.y, cs.y * p.x + cs.x * p.y);
 }

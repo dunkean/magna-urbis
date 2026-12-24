@@ -22,22 +22,7 @@ import {
 } from '../appearanceRecipe';
 import type { CityLayers } from '../city/model/contract';
 import { climatePalette } from '../biomes';
-import {
-  COAST_WAVES_DEFAULT,
-  LAND_KINDS,
-  contourDrawOf,
-  crownDetailOf,
-  lookOfVariant,
-  presetComposition,
-  townPlanOf,
-  townPlanSwitches,
-  type BuildingLook,
-  type CompositionRecipe,
-  type Limitation,
-  type ResolvedComposition,
-  type TownPlan,
-  type VegetationLook,
-} from '../composition';
+import { COAST_WAVES_DEFAULT, LAND_KINDS, contourDrawOf, lookOfVariant, presetComposition, townPlanOf, townPlanSwitches, type BuildingLook, type CompositionRecipe, type Limitation, type ResolvedComposition, type TownPlan, type VegetationLook } from '../composition';
 import { applyRenderColors, type RenderColors } from '../customColors';
 import type { DiagnosticId } from '../displayDiagnostics';
 import { forestLandPaint } from '../landuseForestTone';
@@ -67,11 +52,6 @@ const effectiveVariant = (c: CompositionRecipe, underdark = false): TerrainStyle
 /** `painted` on an Illustrated ground is the ground's own forest brushes, never the overlay's. */
 const overlayPainted = (look: VegetationLook, traits: StyleTraits): boolean => look === 'painted' && !traits.fantasy;
 const vectorVegetation = (look: VegetationLook, traits: StyleTraits): boolean => look === 'symbols' || overlayPainted(look, traits);
-
-/** Whether a brush-enabled paper ground can take over the woods from the overlay. */
-export function paperWoodsEnabled(r: ResolvedAppearance, landuse?: boolean): boolean {
-  return !!GROUND_STYLES[r.ground.style].groundWoods && !r.underdark && r.vegetation.symbols === 'canopy' && r.composition.vegetation.look === 'symbols' && r.cartography.landuse && landuse !== false;
-}
 
 /** The low-level appearance a recipe stands for. Advanced fields not driven by the recipe stay as they are. */
 export function applyComposition(a: AppearanceInput, c: CompositionRecipe, underdark = false): AppearanceInput {
@@ -146,8 +126,8 @@ function resolveComposition(recipe: CompositionRecipe | undefined, traits: Style
     recipe: c,
     variant: recipe ? effectiveVariant(c, underdark) : c.ground.variant,
     vegetation: recipe
-      ? { look, forestTone: c.vegetation.forestTone, procedural: look === 'procedural-canopy', cartographic: vectorVegetation(look, traits), painted: overlayPainted(look, traits), groundForests: look === 'painted', crownDetail: crownDetailOf(c) }
-      : { look, forestTone: c.vegetation.forestTone, procedural: traits.ground3d, cartographic: traits.cartographicVegetation, painted: false, groundForests: true, crownDetail: crownDetailOf(c) },
+      ? { look, forestTone: c.vegetation.forestTone, procedural: look === 'procedural-canopy', cartographic: vectorVegetation(look, traits), painted: overlayPainted(look, traits), groundForests: look === 'painted' }
+      : { look, forestTone: c.vegetation.forestTone, procedural: traits.ground3d, cartographic: traits.cartographicVegetation, painted: false, groundForests: true },
     landuse: { rural: recipe ? c.landuse.rural : 'off', urban: recipe && view.town !== 'roads-only' ? c.landuse.urban : 'off', opacity: c.landuse.opacity, depth: c.landuse.depth, classes },
     networks: { roads: { visible: c.networks.roads.visible, look: view.roads ?? PRESET_DEFAULTS.roads, emphasis: c.networks.roads.emphasis }, water: { visible: true, look: view.water ?? PRESET_DEFAULTS.water, waves: c.networks.water.waves ?? COAST_WAVES_DEFAULT } },
     buildings: { visible: c.buildings.visible, look: buildingLook, roof, edges: c.buildings.edges ?? false, meshes: recipe ? BUILDING_PRESENTATION[buildingLook].meshes : 'detailed', ...townPlanOf(c) },
@@ -305,7 +285,6 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
       composition.ambience,
       composition.networks.water.look,
       composition.networks.water.waves,
-      composition.vegetation.crownDetail,
     ),
     terrainBase: key(ground.style, ground.layers.relief, groundTraits.fantasy ? vegetation.fantasy : 0),
     // The date reaches the water pass through its drawn regime only (passKeys, waterRegime.ts drawnWaterKey).
@@ -456,7 +435,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
       ...(physical?.kind === 'diagnostic' ? { diagnostic: physical.channel } : {}),
       relief,
       season,
-      forest: Object.freeze({ floor: forestVisible, crowns, brushes: crowns && brushes, ...(crowns ? { crownDetail: c.vegetation.crownDetail } : {}) }),
+      forest: Object.freeze({ floor: forestVisible, crowns, brushes: crowns && brushes }),
       ...(physical?.kind === 'paperWash' ? { paper } : {}),
       ...(materialWater ? { water: materialWater } : {}),
       ...(underdark && biome ? { cavern: biome } : {}),
@@ -568,7 +547,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
         lamps,
       },
     },
-    { id: 'trees', inputs: { enabled: trees, distance: city.treeDistance, forest: vegetation.forestSettings, crownDetail: c.vegetation.crownDetail } },
+    { id: 'trees', inputs: { enabled: trees, distance: city.treeDistance, forest: vegetation.forestSettings } },
     { id: 'banks', inputs: { enabled: trees && waterVisible && !underdark, distance: city.treeDistance } },
     { id: 'cave', inputs: { visible: tilted && underdark, lamps, settings: configured?.effects.underdark } },
     { id: 'text', inputs: { ...c.text, visible: cartography.labels } },
@@ -617,7 +596,7 @@ export function prepareMaterialRecipe(style: StyleMaterialRecipe, world: Materia
     return { schemaVersion: MATERIAL_RECIPE_VERSION, kind: 'flat', albedo: [r / 255, g / 255, b / 255], height: world.height };
   }
   if ((style.kind === 'paper' || style.kind === 'elevation') && world.kind === 'physical') return preparePaperMaterial(style, world);
-  if (style.kind !== 'physical' || world.kind !== 'physical' || (style.forest.crowns && style.forest.crownDetail !== 'plain' && !style.cavern)) return undefined;
+  if (style.kind !== 'physical' || world.kind !== 'physical') return undefined;
   const { floor, crowns } = style.forest;
   const appearance = preparePhysicalAppearance(style);
   const terrain = prepareSatelliteTerrain(style, world);

@@ -1,4 +1,4 @@
-// occupation.rs (land-use paint from terrainMaterialOccupation.ts) and the occupation ByteTexture queries of forest.rs
+// Land-use paint (rust/bridge/terrainMaterialOccupation.ts) and the occupation ByteTexture queries of forest.rs
 // (ForestField::occupation, ByteTexture::classes). Class ids: 1 field, 2 meadow, 3 pasture, 4 orchard, 5 garden,
 // 6 heath, 7 town, 8 building, 9 lane, 10 marsh, 11 farmstead clearing, 12 hard.
 

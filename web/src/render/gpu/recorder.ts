@@ -1,8 +1,8 @@
 /**
- * Canvas 2D recorder for the GPU vector engine (design: web/out/vector-gpu-2026-11-12/DESIGN.md).
+ * Canvas 2D recorder for the GPU vector engine.
  *
  * `RecordingCanvas.getContext('2d')` returns a `RecordingContext` that implements the Canvas 2D subset used by the vector
- * renderer and turns the calls into a `DisplayList` (displayList.ts). Anything it cannot represent sets `unsupported`
+ * renderer and turns the calls into a `DisplayList` (contract.ts). Anything it cannot represent sets `unsupported`
  * (first reason wins) and recording continues cheaply; the caller then falls back to the CPU engine.
  */
 import { traceOpGpu } from '../style/trace';

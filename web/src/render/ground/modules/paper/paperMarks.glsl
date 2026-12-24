@@ -1,4 +1,4 @@
-// symbols.rs plain wood marks (WoodSymbols::mark, Mark::paint) and forest.rs stand_mosaic.
+// Plain wood marks and the stand mosaic that spaces them.
 
 // The widest mark (7.8 m) over the brush span, with its cast shadow at the longest reach (paper.params.ts shadowReach <= 0.5).
 // It stays under the 12.9 m every mark of the 5 x 5 cells around a pixel is sure to cover (PAPER_SPACING 6).
@@ -20,7 +20,6 @@ uniform int uPaperBrushRows;
 const float PAPER_BRUSH_SPAN = 0.92;
 const int PAPER_SHRUB = 4;
 
-// symbols.rs byte
 float paperByte(uint h, uint shift) {
   return float((h >> shift) & 255u) / 256.0;
 }
@@ -79,7 +78,7 @@ float paperBankOverhang(Occupation o, vec2 centre) {
 float paperBankCrown = 0.0;
 bool paperMarkOnBank = false;
 
-// symbols.rs WoodSymbols::mark. `reach` (metres from `world`) rejects the cell before the occupation lookups when
+// The wood mark of a cell. `reach` (metres from `world`) rejects the cell before the occupation lookups when
 // Mark::paint would leave this pixel untouched anyway.
 // `scale` is the LOD lattice factor (1 at true size): each level draws its own marks.
 PaperMark paperMark(ivec2 cell, vec2 world, float reach, float scale) {

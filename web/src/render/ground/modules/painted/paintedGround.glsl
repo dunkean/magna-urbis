@@ -1,4 +1,4 @@
-// painted_map.rs Painter::sample up to the trees (pass painted-ground): grass wash and strokes, rock, beach and holdings.
+// The Painted map up to the trees (pass painted-ground): grass wash and strokes, rock, beach and holdings.
 
 struct PaintedGround {
   bool outside; // beyond the height grid: plain grass

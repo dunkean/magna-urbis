@@ -44,7 +44,7 @@ export function* paintLandUseSteps(c: CartographyContext, f: VectorFrame, ink = 
     if (!c.activeLight && c.deps.fullLanduse && !c.deps.fullLanduse(kind)) continue;
     const name = 'lu-' + kind;
     if (!polyL(name)) continue;
-    // The ground paints the woods (render/treeSymbols.ts).
+    // The ground paints the woods (render/ground/modules/paper/paperWoods.glsl).
     if (kind === 'forest' && c.deps.groundTrees?.()) continue;
     if (flat) {
       // The class polygons already describe the land cover for a plain sheet.
@@ -153,7 +153,7 @@ export function paintLandMask(c: CartographyContext, f: VectorFrame): void {
   const { deps, S } = c;
   const { ctx, luOn } = f;
   // On a transparent sheet the backdrop's alpha is the land: the tints stay off the water below.
-  // The land with the woods the ground paints (terrain() leaves them out: render/treeSymbols.ts punchWoods).
+  // The land with the woods the ground paints (terrain() leaves them out).
   const land = deps.land?.() ?? c.terrainImg;
   if (luOn && deps.transparentBackground && land) {
     ctx.globalCompositeOperation = 'destination-in';

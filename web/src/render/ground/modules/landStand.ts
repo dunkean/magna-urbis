@@ -5,7 +5,7 @@ import pass from './landStand.pass.glsl?raw';
 /** Main of the "land-stand" pass: reads uLand0..3 and uPaint0..1, writes oStand0..2 for land-cover. */
 export const landStandPass = pass;
 
-// land.rs stage 2b, stand stage: stand mean, mosaic and galleries (forest.glsl forestStand). Split from land-cover for FXC.
+// Stand stage: stand mean, mosaic and galleries (forest.glsl forestStand). Split from land-cover for FXC.
 export const landStand: GroundModule = {
   name: 'landStand',
   glsl,

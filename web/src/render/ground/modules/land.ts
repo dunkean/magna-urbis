@@ -7,6 +7,6 @@ export const land: GroundModule = {
   glsl,
   requires: ['climate', 'relief'],
   inputs: [],
-  // ForestAppearance defaults to floor and crowns when the recipe omits it (recipe.rs prepare).
+  // ForestAppearance defaults to floor and crowns when the recipe omits it.
   uniforms: ctx => ({ uLandForest: [Number(ctx.recipe.forest?.floor ?? true), Number(ctx.recipe.forest?.crowns ?? true)] }),
 };

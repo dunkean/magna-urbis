@@ -282,7 +282,7 @@ export class UrbanBuildingPass {
   /** Building id → its sector, for targeted replacements. */
   private index = new Map<string, Sector>();
   /** `onTexturesReady`: asks the host for a frame once the material atlases are on the GPU. */
-  /** `gl` is undefined for the WebGPU backend (terrain3dGpu.ts), which overrides the GPU hooks. */
+  /** `gl` is undefined in a subclass that overrides the GPU hooks. */
   constructor(
     private gl: WebGL2RenderingContext | undefined,
     protected onTexturesReady?: () => void,

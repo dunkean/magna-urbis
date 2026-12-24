@@ -5,7 +5,7 @@ import pass from './landEnv.pass.glsl?raw';
 /** Main of the "land-env" pass: reads uSite0..3, writes oEnv0..1. */
 export const landEnvPass = pass;
 
-// land.rs stage 1b: environment, snow, landforms.
+// Environment, snow, landforms.
 export const landEnv: GroundModule = {
   name: 'landEnv',
   glsl,

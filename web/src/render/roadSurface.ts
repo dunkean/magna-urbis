@@ -1,5 +1,5 @@
 /** Street surface: the ground a street network covers, as polygons in metres, shared by
- * the Canvas (cityCanvas.ts) and WebGL (cityGl.ts) city renderers.
+ * the Canvas (city/canvas) and WebGL (city/gl) town renderers.
  *
  * A street is a ribbon following its per-vertex widths (tapers included), with round
  * joins or paved bevels at its bends. Its ends are either loose (cut square at the last vertex unless the

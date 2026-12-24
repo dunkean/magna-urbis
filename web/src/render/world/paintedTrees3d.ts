@@ -34,10 +34,11 @@ import { VEGETATION_FAMILIES, type VegetationFamily } from '../ground/modules/ve
 import { SYMBOL_CELLS } from '../parchmentSymbols';
 import { penSymbol, sheetTreeMarks, TEX_SALT } from '../cartography/symbols';
 import { textureMarks, type TextureLayer } from '../scene';
+import { pointInRing, smoothstep } from '../util';
 
 /** The towns' yard, court, park and square trees (cityGrove.ts yardCanopySteps, as the town layer's stamps take them) by
  * tree block: the Painted map stands them in 3D with the woods, so the town drape hides their flat stamps only where the
- * tree layer covers the tile (TreeCoverageQuery). Their crowns keep the stamps' radius. */
+ * tree layer covers the tile (CoverageQuery). Their crowns keep the stamps' radius. */
 export class TreeYards {
   private readonly cells = new Map<number, CanopyTree[]>();
   private readonly keys = new Map<number, string>();
@@ -245,10 +246,6 @@ const PAPER_ROCK_DRAW = 1237;
 /** Lattice rows placed between two work steps of a block (treeBlockSteps): 24 m of parchment marks, a like band of woods. */
 const ROW_BAND = 4;
 
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 const mix = (a: number, b: number, t: number): number => a * (1 - t) + b * t;
 const quintic = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
 const byte = (h: number, shift: number): number => ((h >>> shift) & 255) / 256;
@@ -287,17 +284,6 @@ function paperMosaic(x: number, y: number, seed: number): [number, number] {
     index = Math.min(Math.max(glade * 0.6 + 0.5, 0), 1) * 16,
     i = Math.min(Math.floor(index), 15);
   return [glade, PATCH_CDF[i] + (PATCH_CDF[i + 1] - PATCH_CDF[i]) * (index - i)];
-}
-
-/** Even-odd test of a point in a ring. */
-function insideRing(ring: readonly { x: number; y: number }[], x: number, y: number): boolean {
-  let hit = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i],
-      b = ring[j];
-    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
-  }
-  return hit;
 }
 
 const PAINTED = family('painted'),
@@ -414,7 +400,7 @@ export class PaintedTreePlacement {
         // forestCrown's stand height: no tree above the treeline or outside the forest field, whatever the land use says.
         if (!onGrid(field, x, y) || gridByte(field, x, y, 1) <= 0) continue;
         const [standCover, needle] = this.environment(field, x, y);
-        if (!paintedWoodsKeep(h, Math.max(standCover, smooth(-6, 16, place.woods) * 0.97), x, y, seed)) continue;
+        if (!paintedWoodsKeep(h, Math.max(standCover, smoothstep(-6, 16, place.woods) * 0.97), x, y, seed)) continue;
         // The shared root gate (paintStampAllowed, paintWoodsRooted): classes, the way width rule, exact ways and clearings,
         // dry defined ground, the beach and cliff draw.
         const ground = gate(inputs, PAINTED, x, y, radius, paintedWoodsRock(cx, cy, seed), place);
@@ -495,7 +481,7 @@ export class PaintedTreePlacement {
         const overhang = bankOverhang(inputs.occupation, o, x, y);
         if (o.woods < markRootDepth(o, radius, overhang)) continue;
         const [glade, threshold] = paperMosaic(x, y, seed);
-        if (threshold >= mix(0.78, 0.95, overhang === undefined ? smooth(0, 24, o.woods) : 1)) continue;
+        if (threshold >= mix(0.78, 0.95, overhang === undefined ? smoothstep(0, 24, o.woods) : 1)) continue;
         // The shared root gate (paperMark, paperMarkRooted): classes, the way width rule, exact ways and clearings, dry
         // defined ground and the cliff draw: no engraved tree on a rock face.
         const ground = gate(inputs, PAPER, x, y, radius, byte(forestHash(cx, cy, PAPER_ROCK_DRAW, salt), 0), o);
@@ -569,7 +555,7 @@ export class PaintedTreePlacement {
           const { x, y, h, h2 } = orchardTree(i, j, ca, sa, seed, tree);
           if (!orchardKeeps(patch.landClass, h)) continue;
           const radius = tree.radius * (ORCHARD_CLASS_TREES[patch.landClass ?? '']?.radius ?? 1);
-          if (x < minX || y < minY || x >= maxX || y >= maxY || !insideRing(patch.poly, x, y) || patch.holes?.some(hole => insideRing(hole, x, y))) continue;
+          if (x < minX || y < minY || x >= maxX || y >= maxY || !pointInRing(patch.poly, x, y) || patch.holes?.some(hole => pointInRing(hole, x, y))) continue;
           const place = occupationAt(occupation, x, y);
           if (place.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail, x, y, ca, sa, radius) || !orchardFits(patch, x, y, radius)) continue;
           const ground = inputs.height(x, y);

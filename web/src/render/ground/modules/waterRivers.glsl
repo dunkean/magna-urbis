@@ -1,6 +1,6 @@
-// River capsules: water/river.rs RiverTile over world-wide packed capsules (rivers.ts builds the textures).
+// River capsules: world-wide packed capsules (rivers.ts builds the textures).
 // Module 'rivers' (this file), for land and forest:
-//   float waterRiverCoverage(vec2 world, float footprint)    RiverTile::coverage (land.rs water share of `with_rivers`)
+//   float waterRiverCoverage(vec2 world, float footprint)    the rivers' water share, for the land
 //   bool waterRiverRootIsDry(vec2 world)                      fixed world-space test for forest crown roots
 // Module 'riverMouth' (waterRiverMouth.glsl): float riverMouth(vec2 world, float footprint, bool lake) = RiverTile::mouth.
 // uRiverCapsules: RGBA32F, 3 texels per capsule (512 capsules per row) = the 12 floats of the GPU instance record.
@@ -76,7 +76,7 @@ float riverHash(ivec2 c) {
   return float(h >> 8) / 16777216.0;
 }
 
-// river.rs noise: smoothstep value noise.
+// Smoothstep value noise.
 float riverNoise(vec2 p) {
   vec2 f = floor(p);
   ivec2 c = ivec2(f);

@@ -1,4 +1,4 @@
-// land.rs stage 2b, first half: the stand stage of ForestTile::apply (forestStand), written as the ForestStand words.
+// The stand of the forest (forestStand), written as the ForestStand words.
 
 // The stand stage of ForestTile::apply under landForest's condition, a no-op stand elsewhere.
 ForestStand landStand(vec2 world, LandGround g, LandPaint p) {

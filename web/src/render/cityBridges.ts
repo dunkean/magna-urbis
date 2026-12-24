@@ -2,6 +2,7 @@ import type { Layout, Point, Street } from '../../../rust/bridge/urban';
 import type { RoadOutput } from '../../../rust/bridge/settlements';
 import { outsideUrbanStreets, urbanRoadOwnership, wallFaceEnd } from '../../../rust/bridge/urbanNetwork';
 import { moatEnvelopes } from './moatEnvelope';
+import { pointInRing } from './util';
 
 /** Dry waterLevel cells contain terrain height. Never interpolate those
  * hillside samples into the water surface beside a bridge abutment. */
@@ -34,15 +35,6 @@ const distance = (p: Point, a: Point, b: Point): number => {
     t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy);
 };
-const inside = (p: Point, ring: Point[]): boolean => {
-  let hit = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i],
-      b = ring[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
-  }
-  return hit;
-};
 
 /** Land where the town draws the roads itself (the regional road is clipped there). */
 const OWNERSHIP = new WeakMap<readonly Layout[], (p: Point) => boolean>();
@@ -54,7 +46,7 @@ function townOwns(layouts: readonly Layout[]): (p: Point) => boolean {
         ys = s.outer.map(p => p.y);
       return { s, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
     });
-    owns = p => shapes.some(({ s, box }) => p.x >= box[0] && p.x <= box[2] && p.y >= box[1] && p.y <= box[3] && inside(p, s.outer) && !s.holes.some(h => inside(p, h)));
+    owns = p => shapes.some(({ s, box }) => p.x >= box[0] && p.x <= box[2] && p.y >= box[1] && p.y <= box[3] && pointInRing(s.outer, p.x, p.y) && !s.holes.some(h => pointInRing(h, p.x, p.y)));
     OWNERSHIP.set(layouts, owns);
   }
   return owns;

@@ -1,6 +1,7 @@
 /**
  * Every GroundModule exported under ground/modules/ (recursive: a family keeps its own modules in modules/<family>/),
- * by name. A module joins by existing; names are global, so a duplicate is an error, not a silent override.
+ * by name. The modules were ported from the CPU ground kernel of rust/crates/terrain/src/material (removed in acea31a0):
+ * their comments keep some of its names (ForestField, LandTile, WaterLook...). A module joins by existing; names are global, so a duplicate is an error, not a silent override.
  */
 import type { AnyGroundModule } from './module';
 

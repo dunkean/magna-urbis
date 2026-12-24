@@ -9,6 +9,7 @@
  */
 import type { Layout, MoatRun, Point } from '../../../rust/bridge/urban';
 import { pathDistance, runStrip, stationCount, stationWidth } from './moatLine';
+import { pointInRing } from './util';
 
 /** A regional deck whose middle lies this close (m) to the band between a curtain and its counterscarp is the town's. */
 const MOAT_DECK_MARGIN = 6;
@@ -39,15 +40,6 @@ interface Envelope {
   y1: number;
 }
 
-const inRing = (p: Point, ring: readonly Point[]): boolean => {
-  let hit = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i],
-      b = ring[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
-  }
-  return hit;
-};
 const closedLine = (ring: readonly Point[]): Point[] => (ring.length > 2 ? [...ring, ring[0]] : [...ring]);
 const median = (values: number[]): number => {
   if (!values.length) return 0;
@@ -87,7 +79,7 @@ function envelopeOf(run: MoatRun, curtain: readonly Point[]): Envelope | undefin
 const inBox = (e: Envelope, p: Point, pad = 0): boolean => p.x >= e.x0 - pad && p.x <= e.x1 + pad && p.y >= e.y0 - pad && p.y <= e.y1 + pad;
 /** `p` lies between the curtain and the counterscarp of `e`, or within MOAT_DECK_MARGIN of that band. */
 function inBand(e: Envelope, p: Point): boolean {
-  if (inRing(p, e.outer) && !(e.hole && inRing(p, e.hole))) return true;
+  if (pointInRing(e.outer, p.x, p.y) && !(e.hole && pointInRing(e.hole, p.x, p.y))) return true;
   if (pathDistance(p, closedLine(e.outer)) < MOAT_DECK_MARGIN) return true;
   // The berm, from the inner lip to the curtain.
   return e.curtain.length >= 2 && pathDistance(p, e.inner) <= e.berm + MOAT_DECK_MARGIN && pathDistance(p, e.curtain) <= e.berm + MOAT_DECK_MARGIN;
@@ -136,7 +128,7 @@ export class MoatEnvelopes {
     const end = { x: points[2 * n - 2], y: points[2 * n - 1] };
     let best: (CourseCut & { rest: number }) | undefined;
     for (const e of this.envelopes) {
-      if (!inBox(e, end, e.capture) || !(inRing(end, e.outer) || inBand(e, end) || (e.curtain.length > 3 && inRing(end, e.curtain)))) continue;
+      if (!inBox(e, end, e.capture) || !(pointInRing(e.outer, end.x, end.y) || inBand(e, end) || (e.curtain.length > 3 && pointInRing(e.curtain, end.x, end.y)))) continue;
       // From the end upstream: only the last `capture` metres of the course can hold the entry.
       for (let j = n - 2, after = 0; j >= 0 && after <= e.capture; j--) {
         const ax = points[2 * j],
@@ -144,7 +136,7 @@ export class MoatEnvelopes {
           bx = points[2 * j + 2],
           by = points[2 * j + 3],
           l = Math.hypot(bx - ax, by - ay),
-          t = inRing({ x: ax, y: ay }, e.outer) ? undefined : ringEntry(ax, ay, bx, by, e.outer),
+          t = pointInRing(e.outer, ax, ay) ? undefined : ringEntry(ax, ay, bx, by, e.outer),
           rest = t === undefined ? 0 : after + (1 - t) * l;
         if (t !== undefined && rest <= e.capture && (!best || rest > best.rest)) best = { segment: j, t, rest };
         after += l;

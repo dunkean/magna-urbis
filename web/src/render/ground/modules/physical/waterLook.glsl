@@ -1,4 +1,4 @@
-// water/recipe.rs WaterLook (Multiscale, Painted) and RiverWidth for the water passes, as uniforms. Kind 0 is Satellite's
+// The authored water look (Multiscale, Painted) for the water passes, as uniforms. Kind 0 is Satellite's
 // zoned water (no authored look): every hook then keeps C's physical path.
 uniform int uWaterLookKind; // 0 none, 1 Multiscale, 2 Painted
 uniform int uWaterLookStops; // WaterRamp stop count (2..8)

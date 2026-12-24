@@ -13,6 +13,7 @@ import { mixHex } from './cartography/geometry';
 import { ochreHerb } from './ground/modules/climate';
 import type { Palette } from './styles';
 import { LAND_CLASSES, LAND_CLASS_LOOKS, landClassParent, type LandClass } from './style/landClasses';
+import { smoothstep } from './util';
 
 export interface SeasonPaint {
   /** Colour ratio of the herbs to their own summer (the palettes are authored in summer). */
@@ -60,15 +61,11 @@ export interface GroundSnowSettings {
   calendar?: SeasonCalendar;
 }
 export function mapGroundSnow(altitude = 0, settings?: GroundSnowSettings): number {
-  return smooth(0.405, 0.465, groundSnowSupply(altitude, settings));
+  return smoothstep(0.405, 0.465, groundSnowSupply(altitude, settings));
 }
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 /** The climatic snow of a date at sea level, as four terms an altitude only lowers by its lapse (0.0065 °C per metre):
  * the date's temperature, the warm season's temperature, the divisor of the supply (lowered twenty times the lapse) and
- * the precipitation. The paper ground's shader reads them as `uLandSnow` (treeSymbolsGlsl.ts landSeason). */
+ * the precipitation. The GPU overlay's shader reads them as `uLandSnow` (gpu/shaders.ts). */
 export type SnowTerms = readonly [date: number, warm: number, divisor: number, precipitation: number];
 const NO_SNOW: SnowTerms = [0, 0, 0, 0];
 export function snowTerms(settings?: GroundSnowSettings): SnowTerms {
@@ -88,13 +85,13 @@ export function snowTerms(settings?: GroundSnowSettings): SnowTerms {
 /** Climatic snow of level ground at an altitude, before its cover threshold (v2Snow / v2PerennialSnow at slope 0). */
 function snowSupply(terms: SnowTerms, altitude: number): number {
   const lapse = 0.0065 * Math.max(0, altitude),
-    supply = smooth(0.12, 0.7, terms[3] / Math.max(120, terms[2] - 20 * lapse));
-  return Math.max(smooth(2, -5, terms[0] - lapse), smooth(2.5, -2.5, terms[1] - lapse)) * supply;
+    supply = smoothstep(0.12, 0.7, terms[3] / Math.max(120, terms[2] - 20 * lapse));
+  return Math.max(smoothstep(2, -5, terms[0] - lapse), smoothstep(2.5, -2.5, terms[1] - lapse)) * supply;
 }
 /** Precompute the date and climate once for a batch of crowns at different elevations. */
 export function groundSnowAtAltitude(settings: GroundSnowSettings): (altitude: number) => number {
   const terms = snowTerms(settings);
-  return altitude => smooth(0.405, 0.465, snowSupply(terms, altitude));
+  return altitude => smoothstep(0.405, 0.465, snowSupply(terms, altitude));
 }
 const groundSnowSupply = (altitude: number, settings?: GroundSnowSettings): number => snowSupply(snowTerms(settings), altitude);
 
@@ -143,7 +140,7 @@ function reliefAt(r: SnowRelief, x: number, y: number): [number, number] {
  * the ground (streets, roads, squares) takes this snow, so a way is never whiter than the land around it. */
 export function mapLandSnow(x: number, y: number, urban = 0): number {
   if (snowRelief) return landSnowAt(snowRelief, x, y, groundSnowSupply, urban);
-  return urban > 0 ? smooth(0.325, 0.575, groundSnowSupply(0) - urban) : mapGroundSnow();
+  return urban > 0 ? smoothstep(0.325, 0.575, groundSnowSupply(0) - urban) : mapGroundSnow();
 }
 /** Lowering of the snow pack in a town (terrainRenderV2 v2Local): cleared, trodden and warmed ground. */
 export const URBAN_SNOW = 0.35;
@@ -153,10 +150,10 @@ function landSnowAt(r: SnowRelief, x: number, y: number, supplyAt: (altitude: nu
   const [h, slope] = reliefAt(r, x, y),
     supply = supplyAt(h);
   if (!(supply > 0)) return 0;
-  const pack = supply * (1 - smooth(0.45, 1.25, slope)),
-    level = smooth(0.405, 0.465, supply),
-    held = urban > 0 ? smooth(0.325, 0.575, pack - urban) : smooth(0.405, 0.465, pack),
-    ledges = level * (0.34 - 0.22 * smooth(1.25, 2.8, slope)) * smooth(0.6, 1.25, slope);
+  const pack = supply * (1 - smoothstep(0.45, 1.25, slope)),
+    level = smoothstep(0.405, 0.465, supply),
+    held = urban > 0 ? smoothstep(0.325, 0.575, pack - urban) : smoothstep(0.405, 0.465, pack),
+    ledges = level * (0.34 - 0.22 * smoothstep(1.25, 2.8, slope)) * smoothstep(0.6, 1.25, slope);
   return Math.max(held, Math.min(ledges, level));
 }
 /** Snow anywhere on the land of the map (0-1): the level-ground snow at its highest point. */
@@ -198,7 +195,7 @@ const mapHerbTint = (): SeasonPaint['herb'] => (zone ? seasonPaint(season, zone,
 /** Opacity of a full snow cover on the paper: the relief reads through it. */
 export const LAND_SNOW_ALPHA = 0.86;
 /** The date on the lit land of a paper map, laid over its summer sheet by the overlay's canvas copy (v1Landscape.ts
- * seasonLand) and by the ground's shader (treeSymbolsGlsl.ts landSeason, uniforms `uLandTint` and `uLandSnow`): the
+ * seasonLand) and by the GPU overlay's shader (gpu/shaders.ts, uniforms `uLandTint` and `uLandSnow`): the
  * multiply tint of the open ground with the low-ground snow of the calendar in its fourth component, and the snow terms. */
 export function mapLandSeason(): { tint: [number, number, number, number]; snow: SnowTerms } {
   if (!landSeasonDirty && landSeason) return landSeason;

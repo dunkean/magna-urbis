@@ -5,11 +5,12 @@
  * freeze in winter and thaw in spring. Wet climates affect inland water turbidity.
  * The zone calendar (terrainRenderV2Zones.ts) drives everything: its rain regime places the dry season, its low-ground
  * snow places the freeze. Ink styles draw the regime as symbols (vectorWaterRender.ts); the material styles get it
- * encoded in the river segment colour (`regimeRgb`) and read it in their water shaders (WATER_REGIME_GLSL).
+ * encoded in the river segment colour (`regimeRgb`) and read it in the ground's water modules (ground/modules/water*.glsl).
  * The satellite material is the exception for ice: it freezes its water in the shader, from the snow of the land at
- * the water's altitude (terrainRenderV2Winter.ts), so its regime carries no ice (`WaterSeason.landIce`). */
-import { CLIMATE_ZONES, type ClimateZone } from '../../../rust/bridge/terrainClimate';
+ * the water's altitude (ground/modules/waterWinter.glsl), so its regime carries no ice (`WaterSeason.landIce`). */
+import { type ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { calendarSeason, seasonWeights, type SeasonCalendar } from '../../../rust/bridge/terrainRenderV2Zones';
+import { smoothstep } from './util';
 
 export interface WaterSeason {
   zone?: ClimateZone;
@@ -39,13 +40,9 @@ export interface WaterClimate {
 }
 
 const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
-const smooth = (a: number, b: number, v: number): number => {
-  const t = clamp01((v - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
 /** Freeze of still fresh water from the zone's low-ground snow (a lake ices over before its banks stay white). */
-const freezeOf = (snow: number): number => smooth(0.15, 0.7, snow);
-/** Lake draw-down: the dry season of a dry climate exposes the shore. Shared with WATER_FRESH_ICE_GLSL. */
+const freezeOf = (snow: number): number => smoothstep(0.15, 0.7, snow);
+/** Lake draw-down: the dry season of a dry climate exposes the shore. */
 const dropOf = (aridity: number, rain: number): number => aridity * clamp01(1 - 0.8 * rain);
 
 function riverLowWater(zone: ClimateZone, rain: number): number {
@@ -53,9 +50,9 @@ function riverLowWater(zone: ClimateZone, rain: number): number {
     case 'desert':
       return 1;
     case 'savanna':
-      return 1 - 0.75 * smooth(0.2, 1.8, rain);
+      return 1 - 0.75 * smoothstep(0.2, 1.8, rain);
     case 'mediterranean':
-      return smooth(0, 0.75, 1 - rain);
+      return smoothstep(0, 0.75, 1 - rain);
     default:
       return 0;
   }
@@ -127,7 +124,7 @@ export function riverState(c: WaterClimate, q: number): RiverState {
     // The perennial threshold rises with aridity; the season shifts it (wet season: more courses run).
     const t = 0.85 * c.aridity,
       shifted = q + 0.35 * (c.rain - 1) * Math.min(1, c.aridity * 1.6);
-    dry = 1 - smooth(t - 0.18, t + 0.12, shifted);
+    dry = 1 - smoothstep(t - 0.18, t + 0.12, shifted);
     // A desert never runs fully: even the courses that carry water show their bars.
     dry = c.lowWater * Math.max(dry, 0.12 * c.aridity * (1 - q));
   }
@@ -148,52 +145,3 @@ export function riverSymbol(s: RiverState): RiverSymbol {
   if (s.dry >= 0.4) return 'intermittent';
   return 'water';
 }
-
-const glslFloat = (v: number): string => (Math.round(v * 1000) / 1000).toFixed(3);
-const zoneFloats = (values: Partial<Record<ClimateZone, number>>): string => `float[${CLIMATE_ZONES.length}](${CLIMATE_ZONES.map(z => glslFloat(values[z] ?? 0)).join(',')})`;
-
-/** Inland water climate of the zone and season in the Render v2 shaders (after RENDER_V2_GLSL: uMaterialZone and the
- * season functions). Fresh ice is not here: the winter module derives it from the land's snow; water colour neither
- * (waterPalette.ts). */
-export const WATER_FRESH_ICE_GLSL = `
-const float V2_WATER_ARIDITY[${CLIMATE_ZONES.length}]=${zoneFloats(ARIDITY)};
-int waterZone(){return clamp(uMaterialZone-1,0,${CLIMATE_ZONES.length - 1});}
-// Lake draw-down of the dry season (dropOf in waterRegime.ts), 0-1.
-float waterLakeDrop(){
-  if(uMaterialZone<=0)return 0.;
-  vec4 w=v2SeasonWeights();float rain=max(0.,1.+v2SeasonClimate().x*(w.z-w.x));
-  return V2_WATER_ARIDITY[waterZone()]*clamp(1.-.8*rain,0.,1.);
-}
-`;
-/** Painting of the regime (dry bed, pools, ice, exposed shore) shared by the material water compositors. */
-export const WATER_REGIME_GLSL = `
-uniform vec3 uWaterBed; // bed of the climate zone (waterPalette.ts waterBed): dry channels and exposed lake shores alike
-float waterRegimeHash(vec2 p){p=fract(p*vec2(127.1,311.7));p+=dot(p,p+19.19);return fract(p.x*p.y);}
-float waterRegimeNoise(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);return mix(mix(waterRegimeHash(i),waterRegimeHash(i+vec2(1.,0.)),u.x),mix(waterRegimeHash(i+vec2(0.,1.)),waterRegimeHash(i+vec2(1.,1.)),u.x),u.y);}
-// Frozen fresh water, following the water's own outline: a continuous pale blue-grey sheet, a darker grey-blue bank
-// line so the course reads as a river first, faint streaks along the flow (along: unit flow direction, or zero) and,
-// on lakes, a few thin cracks. edge: 1 at the bank, 0 a few pixels inside.
-vec3 waterIceColor(vec2 world,float edge,float cracks,vec2 along){
-  float n=waterRegimeNoise(world/140.)*.6+waterRegimeNoise(world/37.)*.4;
-  float crack=cracks*(1.-smoothstep(.0,.02,abs(waterRegimeNoise(world/260.+3.1)-.5)));
-  vec2 flow=vec2(dot(world,along),dot(world,vec2(-along.y,along.x)));
-  float streak=dot(along,along)>.5?waterRegimeNoise(vec2(flow.x/160.,flow.y/7.)):.5;
-  // Darker and bluer than snow, so a frozen course still reads in a white winter landscape.
-  vec3 ice=mix(vec3(.58,.68,.76),vec3(.72,.80,.86),n*.6+streak*.4)*(1.-.12*crack);
-  return mix(ice,vec3(.33,.43,.52),edge*.9);
-}
-// A dry course is one flat silt band with a slightly darker bank, without surface texture.
-vec3 waterDryBed(vec2 world,float centre){
-  return uWaterBed*mix(.88,1.,smoothstep(0.,.35,centre));
-}
-// Intermittent water collects in deeper pockets. A fully dry bed stays exposed.
-float waterDryPools(vec2 world,float dry,float centre){
-  float pocket=.18+.44*centre+.18*waterRegimeNoise(world/63.);
-  return 1.-smoothstep(pocket-.16,pocket+.16,dry);
-}
-// Exposed lake shore of the dry season: the bed of its rivers, with a faint drying mottle.
-vec3 waterExposedShore(vec2 world){
-  float n=waterRegimeNoise(world/48.)*.6+waterRegimeNoise(world/11.)*.4;
-  return uWaterBed*mix(.92,1.05,n);
-}
-`;

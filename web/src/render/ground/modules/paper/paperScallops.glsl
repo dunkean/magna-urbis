@@ -1,4 +1,4 @@
-// symbols/scalloped.rs: engraved scalloped wood marks (WoodSymbols::scalloped_mark, Mark::paint_scalloped). The Rust
+// Engraved scalloped wood marks. The original Rust
 // code mixes f64 hashes into the marks; the integer parts are reproduced exactly with uint arithmetic, the rest in f32.
 
 // ((brush_hash(seed, 0, 0, 101) as u64 * 0x7fff_ffff) >> 32) as u32, computed on the CPU.
@@ -14,7 +14,7 @@ uniform ivec4 uPaperSpeciesOrigin;
 
 const float PAPER_TAU = 6.2831855;
 
-// scalloped.rs field_hash as the raw u32 (the f64 value is h / 2^32, so comparisons can stay on the integers).
+// Lattice hash as the raw u32 (the value is h / 2^32, so comparisons can stay on the integers).
 uint paperFieldHash(ivec2 c, uint salt) {
   uint h = uint(c.x) * 374761393u + uint(c.y) * 668265263u + salt * 2246822519u;
   h = (h ^ (h >> 13)) * 1274126177u;
@@ -44,7 +44,7 @@ uint paperMillimetres(int cell, uint h) {
   return uint(cell) * 6000u + w.x + (w.y >= 0x80000000u ? 1u : 0u);
 }
 
-// scalloped.rs brush_hash on integer millimetres.
+// Brush hash on integer millimetres.
 uint paperBrushHash(uint seed, uint x, uint y, uint salt) {
   uint h = (seed ^ x) * 0x85ebca6bu;
   h = (h ^ y ^ salt) * 0xc2b2ae35u;
@@ -62,18 +62,16 @@ float paperSpeciesOctave(highp sampler2D lattice, ivec2 origin, vec2 p) {
   return top * (1.0 - u.y) + bottom * u.y;
 }
 
-// scalloped.rs species_noise
 float paperSpeciesNoise(vec2 point) {
   return 0.65 * paperSpeciesOctave(uPaperSpecies1, uPaperSpeciesOrigin.xy, point / 420.0) + 0.35 * paperSpeciesOctave(uPaperSpecies3, uPaperSpeciesOrigin.zw, point * 3.1 / 420.0);
 }
 
-// scalloped.rs scalloped_mark: size class of a cell (also the cheap reach bound of the search).
+// Size class of a cell (also the cheap reach bound of the search).
 float paperScallopScale(ivec2 c) {
   float size = paperUnitHash(paperFieldHash(c, uPaperScallopSalt + 23u));
   return size > 0.94 ? 1.35 + (size - 0.94) * 4.0 : 0.72 + 0.55 * size * size;
 }
 
-// scalloped.rs WoodSymbols::scalloped_mark
 PaperMark paperScallopMark(ivec2 c) {
   uint salt = uPaperScallopSalt;
   vec2 point = paperScallopPoint(c);
@@ -113,7 +111,6 @@ float paperLobe(vec2 q, float radius, float edge, float scale, vec2 offset) {
   return 1.0 - sm(-edge, edge, length(q - offset) - radius * scale);
 }
 
-// scalloped.rs Mark::paint_scalloped
 vec3 paperScallopPaint(PaperMark m, vec3 color, vec2 world, float fp, float visible) {
   vec2 q = (world - m.centre) / m.radius;
   float edge = max(0.5 * fp / m.radius, 0.02);

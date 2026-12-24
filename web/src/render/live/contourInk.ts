@@ -5,6 +5,7 @@ import { CANVAS_MAP_STROKES, mapStrokeWidth } from '../strokes';
 import { HeightTextureSlot } from '../world/heightTexture';
 import { startVolumeProgram, uniformsOf, volumeProgramLinked } from '../world/volumes';
 import { resetLiveState, type LiveFrame, type LiveLayerStats } from './contract';
+import { smoothstep } from '../util';
 
 export interface ContourInkSource {
   data: Float32Array;
@@ -139,10 +140,6 @@ export function contourBand(scale: number, held?: number): number {
 /** Widths (CSS px) of the thin and index contours at a scale. */
 export const contourPx = (shown: Pick<ContourInkSource, 'thin' | 'index'>, scale: number): [number, number] => [scale * mapStrokeWidth(CANVAS_MAP_STROKES.contour, scale, shown.thin), scale * mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, scale, shown.index)];
 const UNIFORMS = ['uMap', 'uHeight', 'uContourInterval', 'uSurvey', 'uWidths', 'uPaint', 'uInk'] as const;
-const ease = (lo: number, hi: number, value: number): number => {
-  const t = Math.max(0, Math.min(1, (value - lo) / (hi - lo)));
-  return t * t * (3 - 2 * t);
-};
 
 export function createContourInk(gl: WebGL2RenderingContext, source: () => ContourInkSource | undefined): OverlayInk {
   let program: WebGLProgram | undefined, locations: ReturnType<typeof uniformsOf<(typeof UNIFORMS)[number]>> | undefined;
@@ -221,7 +218,7 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
       gl.uniform1f(locations.uContourInterval, shown.intervals[frame.drapeTile ? contourBand(scale) : (band ?? contourBand(scale))]);
       gl.uniform1i(locations.uSurvey, shown.survey ? 1 : 0);
       gl.uniform2f(locations.uWidths, sx * mapStrokeWidth(CANVAS_MAP_STROKES.contour, scale, shown.thin), sx * mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, scale, shown.index));
-      if (shown.painted) gl.uniform3f(locations.uPaint, 0.34 * frame.dpr, 0.62 * ease(0.8, 2.5, scale), 0.5 * ease(5, 14, scale));
+      if (shown.painted) gl.uniform3f(locations.uPaint, 0.34 * frame.dpr, 0.62 * smoothstep(0.8, 2.5, scale), 0.5 * smoothstep(5, 14, scale));
       else gl.uniform3f(locations.uPaint, 0, 0, 0);
       gl.uniform4f(locations.uInk, r, g, b, a);
       gl.enable(gl.BLEND);

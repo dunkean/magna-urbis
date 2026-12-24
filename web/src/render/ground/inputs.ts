@@ -15,7 +15,7 @@ const MIP_TEXELS = 32_768;
 const UPLOAD_BYTES = 1_048_576;
 const INPUT_IDLE_MS = 30_000;
 
-/** relief.rs HeightPyramid::new mips: f64 sums of four f32 controls, times 0.25, back to f32, while the side is even. */
+/** Height mips: f64 sums of four f32 controls, times 0.25, back to f32, while the side is even. */
 export function heightLevels(controls: Float32Array, size: number): Float32Array[] {
   return collectLevels(heightMipLevels(controls, size));
 }

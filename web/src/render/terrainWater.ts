@@ -5,15 +5,10 @@ import type { Palette } from './styles';
 import type { RenderColors } from './customColors';
 import { terrainStyle, type TerrainStyle } from './terrainStyle';
 import { freshWaterRamp } from './waterPalette';
-import { waterSampler, waterFunctionGlsl, type WaterStyle } from './waterStyle';
+import { waterSampler, type WaterStyle } from './waterStyle';
 import { productKey, measureDisplayProduct } from './displayProduct';
 import { floatPyramid } from './floatPyramid';
 import { SHORE_DETAIL_REACH, shoreOffset } from './shoreDetail';
-export const WATER_MATERIAL_GLSL =
-  waterFunctionGlsl('materialWater', terrainStyle('render').water) +
-  `
-vec3 surfaceWater(float depth,float ice){return mix(materialWater(depth/120.),vec3(.80,.84,.88),ice);}
-`;
 
 const distances = new WeakMap<Float32Array, Map<string, Float32Array>>();
 export function retainLakeDistances(field: Float32Array, n: number, width: number, referenceWidth: number, result: Float32Array): void {
@@ -216,10 +211,6 @@ export function seaDistanceSurface(
   });
   entries.set(key, result);
   return result;
-}
-export function seaMaterialSvg(surface: WaterSurface, x: number, y: number, style: TerrainStyle, extent = surface.width, colors?: RenderColors): string {
-  const url = waterMaterialUrl(surface.distance, surface.n, surface.width, terrainStyle(style, colors).water, surface.referenceWidth);
-  return `<svg width="${extent}" height="${extent}" overflow="hidden"><image x="${surface.x - x}" y="${surface.y - y}" width="${surface.width}" height="${surface.width}" xlink:href="${url}"/></svg>`;
 }
 /** Binary FP32 in metadata avoids megabytes of JSON decimal text; outer .decor compression remains effective. */
 export const encodeWaterField = (field: Float32Array): string => toBase64(new Uint8Array(field.buffer, field.byteOffset, field.byteLength));

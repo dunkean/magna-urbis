@@ -34,9 +34,9 @@ const FIXED: HouseShadowMode = { kind: 'fixed' },
   NONE: HouseShadowMode = { kind: 'none' };
 
 export function houseShadowMode(r: ResolvedAppearance): HouseShadowMode {
-  const look = r.composition.recipe.ground.look;
-  if (look !== 'satellite' && look !== 'satellite-2') {
-    const cast = STYLE_SPECS[look].houseShadows;
+  const style = STYLE_SPECS[r.composition.recipe.ground.look];
+  if (!style.solarHouseShadows) {
+    const cast = style.houseShadows;
     if (!cast) return FIXED;
     return r.composition.ambience === 'day' && !r.underdark && r.city.visible && r.composition.buildings.visible && r.city.diagnostic === 'none' ? { kind: 'cast', ...cast } : NONE;
   }

@@ -1,6 +1,7 @@
 import { RecPath2D } from '../gpu/path';
 import { parseColor } from '../gpu/colors';
 import { RecordingContext } from '../gpu/recorder';
+import { smoothstep } from '../util';
 
 type Context = CanvasRenderingContext2D;
 type Paint = (ctx: Context, scale: number) => void;
@@ -125,18 +126,14 @@ async function imageOf(url: string, night: boolean): Promise<CanvasImageSource> 
   return canvas;
 }
 
-const ease = (a: number, b: number, v: number): number => {
-  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 /** Water width on screen (CSS px) below which a course is one line, and from which it has two full bank lines. */
 const BANKS_FROM = 2.5,
   BANKS_FULL = 5;
 /** Lines of a running course `course` metres wide, by zoom (vectorWaterRender.ts courseLine): a narrow one is a single
  * line, a hairline at its source; it opens into two bank lines as it widens on screen, thinner on a small-scale map. */
 const COURSE_LINES = {
-  bank: (course: number) => ({ width: (scale: number) => 2 * (0.55 + 0.45 * ease(0.1, 0.6, scale)) * ease(BANKS_FROM, BANKS_FULL, course * scale), opacity: undefined }),
-  thread: (course: number) => ({ width: (scale: number) => (course * scale >= BANKS_FULL ? 0 : Math.max(Math.min(0.8, 0.4 + 0.13 * Math.log2(1 + course)), course * scale)), opacity: (scale: number) => 1 - ease(BANKS_FROM, BANKS_FULL, course * scale) }),
+  bank: (course: number) => ({ width: (scale: number) => 2 * (0.55 + 0.45 * smoothstep(0.1, 0.6, scale)) * smoothstep(BANKS_FROM, BANKS_FULL, course * scale), opacity: undefined }),
+  thread: (course: number) => ({ width: (scale: number) => (course * scale >= BANKS_FULL ? 0 : Math.max(Math.min(0.8, 0.4 + 0.13 * Math.log2(1 + course)), course * scale)), opacity: (scale: number) => 1 - smoothstep(BANKS_FROM, BANKS_FULL, course * scale) }),
 } as const;
 type CourseLine = { width: (scale: number) => number; opacity: ((scale: number) => number) | undefined };
 

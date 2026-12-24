@@ -8,5 +8,5 @@ export type FlatRecipeJson = Extract<MaterialRecipe, { kind: 'flat' }>;
 /** Main of the "flat" pass: writes the ground planes. */
 export const flatPlanesPass = pass;
 
-// recipe.rs Sampler::Flat (mod.rs bake_tile: constant planes).
+// The constant planes of a flat world.
 export const flatPlanes: GroundModule<FlatRecipeJson> = { name: 'flatPlanes', glsl, requires: [], inputs: [], uniforms: ({ recipe }) => ({ uFlatAlbedo: recipe.albedo, uFlatHeight: recipe.height }) };

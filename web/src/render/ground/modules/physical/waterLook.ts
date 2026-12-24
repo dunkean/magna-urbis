@@ -5,7 +5,7 @@ import pass from './waterLook.pass.glsl?raw';
 import readGlsl from './waterLookRead.glsl?raw';
 import widthGlsl from './waterLookWidth.glsl?raw';
 
-/** water/recipe.rs WaterLook and RiverWidth as uniforms (waterLook.glsl); a zoned Satellite recipe has no look (kind 0). */
+/** The water look and river width as uniforms (waterLook.glsl); a zoned Satellite recipe has no look (kind 0). */
 export const waterLook: GroundModule = {
   name: 'waterLook',
   glsl,

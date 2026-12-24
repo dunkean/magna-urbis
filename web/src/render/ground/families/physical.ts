@@ -34,7 +34,7 @@ const SHADE = words('shade', 2);
 const STAND = words('stand', 3);
 
 // No stand resolves a crown from this footprint on (crowns.ts), and none without crowns: land-cover then never reads the crown words.
-// The Diagnostic looks skip the occupation and forest stages altogether (land.rs skip_occupation).
+// The Diagnostic looks skip the occupation and forest stages altogether.
 const noStands: GroundPass['skip'] = context => context.recipe.kind === 'physical' && (context.recipe.forest?.crowns === false || context.recipe.appearance?.kind === 'diagnostic');
 const noCrowns: GroundPass['skip'] = (context, metres) => metres >= CROWN_FOOTPRINT_LIMIT || noStands(context, metres);
 
@@ -49,7 +49,7 @@ export interface PhysicalVariant {
   look: 'none' | 'read';
 }
 
-/** B-passes.md then C-passes.md: noise fields once per world; per tile the land site, environment, ground, holdings, paint,
+/** Noise fields once per world; per tile the land site, environment, ground, holdings, paint,
  * stands, crowns, crown shading and cover (then the land finish), then the water passes. */
 export function physicalPasses({ crownStyle, crownShadeStyle, finish, look }: PhysicalVariant): GroundPass[] {
   const cover = words('cover', 2);

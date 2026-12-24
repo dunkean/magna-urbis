@@ -33,7 +33,7 @@ export function materialLight(lighting: TerrainLighting, presentation: Pick<Mate
 
 /** Painted satellite's wash of Satellite colours, shared by its lit ground tiles (paperMaterial) and its 3D trees and bank plants
  * (world/treesShader.ts, bankPlantsLayer.ts), so a crown keeps its colour when the 2D ground hands it over to a 3D tree. */
-export const PAPER_WASH_GLSL = `// paper_wash.rs pigments from the albedo (no occupation context or grain): open land in sepia by its lightness, woods in olive
+export const PAPER_WASH_GLSL = `// Paper wash pigments from the albedo (no occupation context or grain): open land in sepia by its lightness, woods in olive
 // inks, water desaturated; all tinted by the paper against parchment's own. Woods are dark green or canopy cover: under 3D
 // trees the tile holds the stand cover over a crown-free colour that alone reads as open land. Woods keep half of their
 // light/shade ramp and a quarter of their hue (autumn), so a crown stays apart from its shadow and turns with the season.

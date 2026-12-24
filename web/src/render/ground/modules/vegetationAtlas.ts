@@ -6,6 +6,7 @@ import inkedCrowns from '../../assets/vegetation/painted-inked-crowns.png?inline
 import paperBillboards from '../../assets/vegetation/paper-billboards.png?inline';
 import paperCrowns from '../../assets/vegetation/paper-crowns.png?inline';
 import type { GroundTextureData } from '../module';
+import { smoothstep } from '../../util';
 
 /** A brush ID selects the plan and elevation of the same specimen in either style. */
 export const VEGETATION_FAMILIES = {
@@ -133,11 +134,6 @@ function decodeVegetationAtlas(url: string, width: number, height: number): Atla
   return { width, height, data };
 }
 
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-
 /** The share of an authored pixel (straight RGB, 0..1) that is bark, fruit or blossom rather than foliage: warm or neutral
  * (red at least green) and not yellow-green (green well over blue). Dead and leafless specimens are all wood and twigs, grass
  * keeps its authored colour: both stay natural whole. */
@@ -251,7 +247,7 @@ export function loadVegetationSprites(style: VegetationStyle): AtlasPixels {
         g = art.data[from + 1] / 255,
         b = art.data[from + 2] / 255,
         id = Math.floor(y / cell) * columns + Math.floor(x / cell),
-        bark = wholeArt[id] ? 1 : smooth(0, 0.04, r - g - 0.35 * (g - b) + 0.03),
+        bark = wholeArt[id] ? 1 : smoothstep(0, 0.04, r - g - 0.35 * (g - b) + 0.03),
         to = (y * width + x) * 4,
         leaf = alpha * (1 - bark);
       data[to] = Math.round(255 * r * alpha);

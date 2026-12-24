@@ -13,6 +13,7 @@
  */
 import type { Polygon, Polyline, Vec2, World, LandUseLayer } from '../gen/types';
 import { polygonArea } from '../gen/core/geom';
+import { pointInRing } from './util';
 
 const ROAD_WIDTH: Record<string, number> = { major: 8, minor: 3.6, track: 3 };
 const ROAD_MARGIN = 2.5,
@@ -185,7 +186,7 @@ export class ForestRoom {
         }
     for (const id of this.farmCells.get(key) ?? []) {
       const f = this.farms[id];
-      if (x >= f.minX && x <= f.maxX && y >= f.minY && y <= f.maxY && inside(f.ring, x, y) && !f.holes?.some(h => inside(h, x, y))) return false;
+      if (x >= f.minX && x <= f.maxX && y >= f.minY && y <= f.maxY && pointInRing(f.ring, x, y) && !f.holes?.some(h => pointInRing(h, x, y))) return false;
     }
     return true;
   }
@@ -209,13 +210,4 @@ export class ForestRoom {
         }
     return true;
   }
-}
-function inside(ring: Polygon, x: number, y: number): boolean {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i],
-      b = ring[j];
-    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c;
-  }
-  return c;
 }

@@ -1,4 +1,4 @@
-// snow.rs: land snow accumulation, melt, drifts and ledge snow.
+// Land snow accumulation, melt, drifts and ledge snow.
 
 float snowCover(float temperature, float supply, float slope, float valley) {
   return sm(2.0, -5.0, temperature - 0.8 * valley) * sm(0.12, 0.7, supply) * (1.0 - sm(0.45, 1.25, slope));

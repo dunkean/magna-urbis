@@ -1,6 +1,5 @@
 /**
- * River capsules for the GPU water and land modules. Today each Rust tile receives the capsules near it (materialRivers.ts) and bins
- * them per 8 pixels (water/river.rs RiverTile). The GPU packs every world capsule once per world revision instead:
+ * River capsules for the GPU water and land modules. Every world capsule is packed once per world revision:
  * - uRiverCapsules (RGBA32F): 3 texels per capsule holding the 12 floats of the GPU instance record, 512 capsules per row.
  * - uRiverIndex (R32UI, 2048 words per row): per footprint level k (reference footprint 0.5 m * 2^k) a header [table base, cells per
  *   side, cell size as f32 bits], then a CSR cell table (n * n + 1 offsets) into one candidate list of capsule indices.
@@ -38,7 +37,7 @@ export interface RiverPackInput {
   visible: boolean;
   /** RiverWidth cartographic / thinned: channels draw at least 3.2 px wide (RiverWidth::radius), so the index pads that width. */
   screenWidth?: boolean;
-  /** WaterLook::Cave: every channel capsule runs full (river.rs RiverTile::try_new). */
+  /** WaterLook::Cave: every channel capsule runs full. */
   cave?: boolean;
 }
 

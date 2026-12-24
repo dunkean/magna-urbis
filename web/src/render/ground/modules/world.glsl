@@ -1,5 +1,5 @@
 // View-independent land fields, baked once per world revision by the "world" pass (world.pass.glsl) and sampled by the tile passes.
-// Each texel holds raw (unfaded) noises at full detail; the tile applies the footprint fades of land.rs itself, so a tile only
+// Each texel holds raw (unfaded) noises at full detail; the tile applies the footprint fades itself, so a tile only
 // differs from Rust by the bilinear reconstruction of these smooth fields and by half-float quantisation.
 // Half floats packed in integer words (packHalf2x16): RGBA32UI and RG32UI render in core WebGL2, RGBA16F needs
 // EXT_color_buffer_float. Read with a manual bilinear, the weights of LINEAR + CLAMP_TO_EDGE.

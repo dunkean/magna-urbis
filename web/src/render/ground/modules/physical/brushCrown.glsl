@@ -1,4 +1,4 @@
-// variants/multiscale.rs brush(): the seeded brush silhouette (coverage) and luminance (ink) of a crown candidate. With the
+// The seeded brush silhouette (coverage) and luminance (ink) of a crown candidate. With the
 // brushed Multiscale look (render3d-brush) ForestTile's Hit::add takes its alpha and ink from here instead of the crown outline.
 uniform float uBrushCrowns; // 1 for Appearance::Multiscale { brushes: true } (Appearance::forest_brushes)
 

@@ -3,13 +3,14 @@
  * real roof would hide the map: every rock mass rises as a wall to one roof level above the local floor and is cut
  * there. The cut face (poché) is a matte, nearly black fill with a fine lighter rim, the walls darken towards the cut,
  * the light is local (an ambient brighter in great chambers, darker in passages, pools from towns and fungi) and the
- * far cave dissolves into darkness. Shared by both 3D backends (terrain3d.ts, terrain3dGpu.ts) and the buildings.
+ * far cave dissolves into darkness. Shared by the 3D terrain and the buildings.
  *
  * Everything derives from the layer the 3D view already has: the floor height and the soft rock field (`cave`,
  * 128 on the wall). No engine channel: the wall distance and the nearest floor come from a chamfer transform here.
  * The 2D map is not concerned.
  */
 import type { CompositionRecipe } from './composition';
+import { smoothstep } from './util';
 
 /** Display parameters of the 3D Underdark (composition `effects.underdark`). */
 export interface UnderdarkCavern3d {
@@ -55,10 +56,6 @@ export interface CavernField {
   wall: Float32Array;
 }
 
-const smooth = (a: number, b: number, v: number): number => {
-  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 const D1 = 1,
   D2 = Math.SQRT2;
 const FORWARD: readonly [number, number, number][] = [
@@ -167,11 +164,11 @@ export function cavernField(layer: CaveLayer, clearance: number): CavernField | 
   let roof = new Float32Array(n * n);
   for (let i = 0; i < n * n; i++) {
     floor[i] = open(i) || toOpen[i] < 0 ? data[i] : data[toOpen[i]];
-    hall[i] = smooth(180, 420, size[i] * cell);
+    hall[i] = smoothstep(180, 420, size[i] * cell);
     // A 200 m chamber keeps 1.2 of the clearance, a great one 2, and the dome of a great hall rises to 7. A passage is a
     // vault: its apex never lower than 1.5 × its half-width (about 3 × the spread size at its wall), up to 2.2 × the
     // clearance.
-    local[i] = Math.max(clearance * (0.4 + 1.6 * smooth(0, 1, (size[i] * cell) / 400) + 5 * hall[i]), Math.min(3 * size[i] * cell, 2.2 * clearance));
+    local[i] = Math.max(clearance * (0.4 + 1.6 * smoothstep(0, 1, (size[i] * cell) / 400) + 5 * hall[i]), Math.min(3 * size[i] * cell, 2.2 * clearance));
     roof[i] = floor[i] + local[i];
   }
   // The nearest-opening floors meet in seams inside the rock: a few box passes over rock cells smooth them.
@@ -201,14 +198,14 @@ export function cavernField(layer: CaveLayer, clearance: number): CavernField | 
   const wave = Math.max(320, (8 * layer.width) / 256);
   for (let i = 0; i < n * n; i++) {
     if (!open(i)) continue;
-    const away = smooth(15, 90, toRock[i] * cell);
+    const away = smoothstep(15, 90, toRock[i] * cell);
     if (away <= 0) continue;
     const x = ((i % n) + 0.5) * cell,
       y = (Math.floor(i / n) + 0.5) * cell,
       v = 1.3 * (vaultNoise(x / wave, y / wave) - 0.5) + 0.7 * (vaultNoise((2 * x) / wave + 37.2, (2 * y) / wave + 11.8) - 0.5),
-      great = smooth(0, 1, (toRock[i] * cell) / 250),
+      great = smoothstep(0, 1, (toRock[i] * cell) / 250),
       // The dome of a great hall is high already: it swells less and comes down less.
-      factor = v > 0 ? 1 + (2 + 8 * great) * (1 - 0.9 * hall[i]) * smooth(0.05, 0.6, v) : 1 - 0.55 * (1 - 0.6 * hall[i]) * smooth(0.05, 0.55, -v);
+      factor = v > 0 ? 1 + (2 + 8 * great) * (1 - 0.9 * hall[i]) * smoothstep(0.05, 0.6, v) : 1 - 0.55 * (1 - 0.6 * hall[i]) * smoothstep(0.05, 0.55, -v);
     local[i] = Math.max(local[i] * (1 + away * (factor - 1)), Math.min(local[i], VAULT_LOW));
     roof[i] = floor[i] + local[i];
   }
@@ -216,7 +213,7 @@ export function cavernField(layer: CaveLayer, clearance: number): CavernField | 
   for (let i = 0; i < n * n; i++) {
     texels[i * 4] = cave[i] / 255;
     texels[i * 4 + 1] = roof[i] - base;
-    texels[i * 4 + 2] = open(i) ? smooth(0, 1, (toRock[i] * cell) / 250) : 0;
+    texels[i * 4 + 2] = open(i) ? smoothstep(0, 1, (toRock[i] * cell) / 250) : 0;
     texels[i * 4 + 3] = local[i];
   }
   // Measure the wall ramp from the continuous rock boundary. Distance to a floor cell centre
@@ -254,7 +251,7 @@ export function cavernField(layer: CaveLayer, clearance: number): CavernField | 
       if (top * (1 - ty) + bottom * ty < 127.5) lo = u;
       else hi = u;
     }
-    wall[i] = smooth(0.5, 2, distance * (1 - (lo + hi) / 2));
+    wall[i] = smoothstep(0.5, 2, distance * (1 - (lo + hi) / 2));
   }
   return { n, x: layer.x, y: layer.y, width: layer.width, base, roof, texels, wall };
 }

@@ -7,6 +7,7 @@ import { surfaceTriangles } from '../urbanBuildingGeometry';
 import { loftRidges } from '../cityMassing';
 import { newellNormal } from '../faceNormal';
 import { RoofMeshFace, RoofMesh } from './types';
+import { pointInRing } from '../util';
 
 // ---------------------------------------------------------------- geometry
 export const ringArea = (ring: readonly Point[]): number =>
@@ -23,15 +24,7 @@ const ringLength = (ring: readonly Point[]): number =>
 
 export const surfaceArea = (surface: Surface): number => surface.reduce((sum, shape) => sum + Math.abs(ringArea(shape.outer)) - shape.holes.reduce((h, r) => h + Math.abs(ringArea(r)), 0), 0);
 
-export function inRing(ring: readonly Point[], p: Point): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i],
-      b = ring[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
+export const inRing = (ring: readonly Point[], p: Point): boolean => pointInRing(ring, p.x, p.y);
 
 /** Minimum-area oriented rectangle: centre, unit long axis, half length and half width. */
 export function orientedBox(ring: readonly Point[]): { center: Point; axis: Point; half: number; halfWidth: number; area: number } | undefined {

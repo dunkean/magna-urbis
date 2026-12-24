@@ -1,4 +1,4 @@
-// cavern.rs wall(), Vault::sample and the floor wetness of render(). The vault section is built once per world and
+// Rock walls, the vault section and the floor wetness. The vault section is built once per world and
 // roof on the CPU (cavern.ts, Vault::new: distance sweeps over the whole mask) and sampled here.
 
 uniform highp sampler2D uCavernVault;
@@ -11,12 +11,12 @@ float cavernVault(vec2 world) {
   return bilinearMix(texelFetch(uCavernVault, c.xy, 0).r, texelFetch(uCavernVault, c.zy, 0).r, texelFetch(uCavernVault, c.xw, 0).r, texelFetch(uCavernVault, c.zw, 0).r, f);
 }
 
-// cavern.rs AXES[i]: east, west, south, north.
+// The axes: east, west, south, north.
 vec2 cavernAxis(int i) {
   return i < 2 ? vec2(i == 0 ? 1.0 : -1.0, 0.0) : vec2(0.0, i == 2 ? 1.0 : -1.0);
 }
 
-// cavern.rs wall: (rock mass, rim light, ambient occlusion of the floor near walls).
+// (rock mass, rim light, ambient occlusion of the floor near walls).
 vec3 cavernWall(vec2 world, float fp, float cell) {
   float raw = mCave(world);
   float edge = max(0.376 * fp / cell, 0.001);

@@ -135,7 +135,7 @@ Fresh waterInland(vec3 paint, float alpha, RiverChannel ch, LandSite s, inout Ma
   return f;
 }
 
-// winter.rs channel_ice at device pixel ratio 1 (WaterInputs default): border ice grown from the banks.
+// Channel ice: border ice grown from the banks.
 FreshIce winterChannelIce(float freeze, float bank, float fp, bool coarse) {
   if (coarse) return FreshIce(freeze, freeze <= 0.5 ? 1.0 : 0.0, 0.0, 0.0, 0.0);
   float reach = winterShelf(freeze) / fp, inward = bank / fp;

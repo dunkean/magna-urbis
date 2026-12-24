@@ -1,7 +1,7 @@
 /**
  * Far look of a satellite town: the scale band over which its far raster (cityFarRaster.ts) replaces the buildings.
  *
- * Part of the town's look (city/look.ts); read by the Canvas town (drawCitySteps), the GPU town (live/cityLayer.ts)
+ * Part of the town's look (city/look.ts); read by the Canvas town (drawCitySteps), the GPU town (live/townLayer.ts)
  * and the raster itself.
  */
 import { STYLE_SPECS } from '../style';

@@ -1,5 +1,5 @@
 /**
- * Vector engine policy (design: web/out/vector-gpu-2026-11-12/DESIGN.md section 3).
+ * Vector engine policy.
  * The map style code draws through one Canvas 2D description; this module decides whether it is replayed on the
  * graphics card (recorded display list + WebGL2 rasterizer) or drawn by the processor. Preference `auto | gpu | cpu`
  * (stored in the browser), demoted for the session on a context loss or a raster error. Slow GPU tiles

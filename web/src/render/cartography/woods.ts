@@ -17,6 +17,7 @@ import { growRect, vhash, clumpNoise, addRing } from './geometry';
 import { forestClip, forestWeight, roomOf, coniferOf } from './forest';
 import { family, gate, gridByte, occupationAt, onGrid } from '../vegetation/placement';
 import type { ForestField, ForestOccupation } from '../../../../rust/bridge/terrainForest';
+import { smoothstep } from '../util';
 
 /** Sprite layers (woods, parchment symbols) are pre-composited in tiles of this many pixels, one tile set per
  * power-of-two pixel density up to LAYER_TILE_MAX_DENSITY px/m; closer views stamp their few sprites directly. */
@@ -71,10 +72,6 @@ function tileTreeMarks(c: CartographyContext, tl: TextureLayer, tile: number): M
   }
 }
 const WOODS = family('painted');
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 const DRY = { water: () => 0, height: () => 0 };
 /** R5-4: the vector woods follow the forest field through the shared tree gate (render/vegetation/placement.ts) under the
  * Painted map's rules, their brushes painting the same woods: the field's stand (no crown past the treeline), its cover or
@@ -84,7 +81,7 @@ export function fieldWoodsKeep(forest: { field: ForestField; occupation?: Forest
   const { field, occupation } = forest;
   if (gridByte(field, m.x, m.y, 1) <= 0) return false;
   const o = occupationAt(occupation, m.x, m.y),
-    cover = Math.max(gridByte(field, m.x, m.y, 0), smooth(-6, 16, o.woods) * 0.97);
+    cover = Math.max(gridByte(field, m.x, m.y, 0), smoothstep(-6, 16, o.woods) * 0.97);
   if (cover < 0.05 || m.k >= (canopy ? 0.5 + 0.5 * cover : cover)) return false;
   return gate({ field, occupation, ...DRY }, WOODS, m.x, m.y, radius, (m.k * 37.17) % 1, o) !== undefined;
 }
@@ -100,7 +97,7 @@ export function warmTreeMarks(c: CartographyContext, deadline: number): boolean 
   const size = c.world.mapSize;
   for (const tl of c.scene.textures) {
     if (tl.kind !== 'forest' && tl.kind !== 'orchard') continue;
-    // The ground paints the woods (render/treeSymbols.ts): no forest marks to make.
+    // The ground paints the woods (render/ground/modules/paper/paperWoods.glsl): no forest marks to make.
     if (tl.kind === 'forest' && c.deps.groundTrees?.()) continue;
     let state = WARMING.get(tl);
     if (!state) {

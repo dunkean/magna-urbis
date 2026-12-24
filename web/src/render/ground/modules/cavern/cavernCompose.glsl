@@ -1,7 +1,7 @@
-// The tail of cavern.rs render(): water::apply with WaterLook::Cave over the fresh state of C's water passes, then the
+// The end of the cavern: the Cave water look over the fresh state of C's water passes, then the
 // paper ramp, the rock mix and the vault height.
 
-// water/math.rs rgb: a (1 - t) + b t, the water code's own mix.
+// a (1 - t) + b t: the water code's own mix.
 vec3 cavernWaterMix(vec3 a, vec3 b, float t) {
   return a * (1.0 - t) + b * t;
 }

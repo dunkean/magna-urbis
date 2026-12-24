@@ -1,4 +1,4 @@
-// water/river.rs RiverTile::channel and Capsule::optics over the candidates of waterRivers.glsl.
+// The river channel and its optics over the candidates of waterRivers.glsl.
 // Capsule::optics: running depth and foam.
 vec2 riverOptics(RiverCapsule c, vec4 p, vec2 world, float fp) {
   float radius = max(p.y, 0.5 * fp), depth = 0.77;
@@ -48,7 +48,7 @@ RiverChannel riverChannel(vec2 world, float fp) {
     float dry = 1.0 - c.running, wet = alpha * c.running;
     o.liquid = max(o.liquid, wet);
     o.bed = max(o.bed, alpha * dry);
-    // Multiscale authored ice: the open share the capsules carry (river.rs authored_ice).
+    // Multiscale authored ice: the open share the capsules carry.
     if (uWaterLookKind == 1) open = max(open, alpha * clamp(c.open, 0.0, 1.0));
     if (c.running > 0.0) {
       wetBank = max(wetBank, bank);

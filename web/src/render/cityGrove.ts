@@ -2,7 +2,6 @@
  * its tree platforms (tree dwellings and giant trees). Display-only derivation from the layouts (blocks, streets)
  * and the placed buildings (footprints, tree-dwelling massing), shared by the 2D plan and the 3D city, deterministic
  * (positions hash on world coordinates and the layout key; no dependence on draw order). */
-import { cityPaletteLook } from './style/cityPalette';
 import type { Layout, Point, Shape } from '../../../rust/bridge/urban';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { MaterialSlots } from '../../../rust/bridge/housesContract';
@@ -11,10 +10,10 @@ import type { Box, CityBuildings, CityParcel } from './city/model/contract';
 import { CITY_EDIT_CELL, cellsInRects, cellCandidates, cellBox, type CellRect } from './city/gl/pages';
 import type { TreeDwelling } from './cityTrees';
 import { roofPlaneLight } from './roofPlaneLight';
-import { leafClumps } from './crownClumpAtlas';
 import { mapCrownSeason, mapGroundSnow, mapSeasonKey } from './seasonPalette';
 import { GROVE_BLOCK, GROVE_STRIDE, GROVE_TRUNK_COLOR, type GroveBlock, type GroveInstances } from './city3d/groveInstances';
 import type { TreeSite } from './paintedTrees';
+import { pointInRing, smoothstep } from './util';
 
 /** Culture data: trunk spacing of the grove between the buildings (m), share of giant trees carrying a platform,
  * longest walkway span (m), share of the grid kept (clearings). A culture absent here grows no town grove. */
@@ -75,15 +74,6 @@ function hashText(text: string): number {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   return h >>> 0;
-}
-function inside(ring: readonly Point[], x: number, y: number): boolean {
-  let c = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i],
-      b = ring[j];
-    if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) c = !c;
-  }
-  return c;
 }
 function edgeDistance(ring: readonly Point[], x: number, y: number): number {
   let d = Infinity;
@@ -243,7 +233,7 @@ export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: read
         const wanted = base * radiusScale;
         const x = x0 + (x1 - x0) * hash2(x0, y0, salt + 4 + 2 * attempt);
         const y = y0 + (y1 - y0) * hash2(x0, y0, salt + 5 + 2 * attempt);
-        if (!inside(outer, x, y) || holes.some(hole => inside(hole, x, y))) continue;
+        if (!pointInRing(outer, x, y) || holes.some(hole => pointInRing(hole, x, y))) continue;
         let r = Math.min(wanted, edgeDistance(outer, x, y) / 0.82);
         for (const hole of holes) r = Math.min(r, edgeDistance(hole, x, y) / 0.84);
         // Crowns of one park touch at most, they never stack.
@@ -251,8 +241,8 @@ export function* yardCanopySteps(parcels: readonly CityParcel[], buildings: read
         if (r < base) continue;
         const clear = r + 0.28;
         for (const shape of roofs.near(x - clear, y - clear, x + clear, y + clear)) {
-          const hole = shape.holes.find(ring => inside(ring, x, y));
-          const distance = hole ? edgeDistance(hole, x, y) : inside(shape.outer, x, y) ? 0 : edgeDistance(shape.outer, x, y);
+          const hole = shape.holes.find(ring => pointInRing(ring, x, y));
+          const distance = hole ? edgeDistance(hole, x, y) : pointInRing(shape.outer, x, y) ? 0 : edgeDistance(shape.outer, x, y);
           r = Math.min(r, distance - 0.28);
           if (r < base) break;
         }
@@ -315,13 +305,13 @@ function deriveCanopy(layouts: readonly Layout[], buildings: readonly PlacedBuil
           const x = (i + 0.1 + 0.8 * hash2(i, j, salt + 1)) * s,
             y = (j + 0.1 + 0.8 * hash2(i, j, salt + 2)) * s;
           if (cell && (x < cell.minX || y < cell.minY || x >= cell.maxX || y >= cell.maxY)) continue;
-          if (!inside(ring, x, y) || block.shape.holes.some(h => inside(h, x, y))) continue;
+          if (!pointInRing(ring, x, y) || block.shape.holes.some(h => pointInRing(h, x, y))) continue;
           const edge = edgeDistance(ring, x, y);
           if (edge < 1.6) continue;
           let clear = Infinity;
           for (const k of coreBins.near(x - 12, y - 12, x + 12, y + 12)) {
             const c = cores[k];
-            clear = Math.min(clear, inside(c.ring, x, y) ? -1 : edgeDistance(c.ring, x, y));
+            clear = Math.min(clear, pointInRing(c.ring, x, y) ? -1 : edgeDistance(c.ring, x, y));
             if (clear < 1.3) break;
           }
           if (clear < 1.3) continue;
@@ -488,7 +478,7 @@ function linkPlatforms(nodes: CanopyTree[], span: number, cores: { ring: Point[]
     if (Math.abs(p.deck! - q.deck!) > (d - ra - rb) / 3) return undefined;
     for (const k of coreBins.near(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y))) {
       const core = cores[k].core;
-      if (inside(core, a.x, a.y) || inside(core, b.x, b.y)) return undefined;
+      if (pointInRing(core, a.x, a.y) || pointInRing(core, b.x, b.y)) return undefined;
       for (let m = 0, n = core.length - 1; m < core.length; n = m++) if (segmentsCross(a, b, core[n], core[m])) return undefined;
     }
     for (const k of bins.near(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y))) {
@@ -561,12 +551,6 @@ function linkPlatforms(nodes: CanopyTree[], span: number, cores: { ring: Point[]
 
 // ------------------------------------------------------------------ 2D plan
 
-export interface CanopyDrawOptions {
-  viewport: { minX: number; minY: number; maxX: number; maxY: number };
-  mpp: number;
-  palette: string;
-  night?: boolean;
-}
 export interface CanopyInk {
   shade: string;
   dark: string;
@@ -584,182 +568,11 @@ export const INKS: Record<string, CanopyInk> = {
   ink: { shade: 'rgba(0,0,0,0)', dark: '#c9d3b0', mid: '#c9d3b0', light: '#c9d3b0', stroke: '#56654a', wood: '#efe6d2', rail: '#4b3d2c', flat: true },
   growth: { shade: 'rgba(0,0,0,0)', dark: '#cbd6b4', mid: '#cbd6b4', light: '#cbd6b4', stroke: '#5c6b4a', wood: '#efe6d2', rail: '#4b3d2c', flat: true },
 };
-const darken = (hex: string, k: number): string => {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex);
-  if (!m) return hex;
-  const v = parseInt(m[1], 16),
-    c = [(v >> 16) & 255, (v >> 8) & 255, v & 255].map(x => Math.round(x * k));
-  return `rgb(${c.join(',')})`;
-};
 /** Crown greens of the town trees, darkest first: the tree dwellings' 3D crowns (city3d/materials.ts TREE_CROWNS), the grove's
  * 3D crowns and the 2D crowns on natural grounds. Close tones: a lit top lobe stays foliage, never a pale cap. */
 const CROWN_GREENS = ['5a7b41', '5d7f44', '618347', '65874a'];
 /** Shade direction of the plan (south-east, as the building shadows), per metre of height. */
 export const SHADE = { x: 0.32, y: 0.42 };
-
-const naturalOrder = new WeakMap<CityCanopy, CanopyTree[]>();
-
-/** The grove, the tree-dwelling crowns and the walkways over the plan, after the buildings. */
-export function drawCityCanopy(ctx: CanvasRenderingContext2D, canopy: CityCanopy, o: CanopyDrawOptions): void {
-  if (!canopy.trees.length && !canopy.dwellings.length) return;
-  const base = INKS[o.palette] ?? INKS.terrain,
-    ink: CanopyInk = o.night ? { ...base, dark: darken(base.dark, 0.42), mid: darken(base.mid, 0.42), light: darken(base.light, 0.45), wood: darken(base.wood, 0.45) } : base;
-  const v = o.viewport,
-    pad = 20,
-    px = (n: number): number => n * o.mpp;
-  const visible = (t: CanopyTree): boolean => t.x + t.r + pad > v.minX && t.x - t.r - pad < v.maxX && t.y + t.r + pad > v.minY && t.y - t.r - pad < v.maxY;
-  const far = o.mpp > 2.5,
-    flat = !!ink.flat;
-  const disc = (path: Path2D, x: number, y: number, r: number): void => {
-    path.moveTo(x + r, y);
-    path.arc(x, y, r, 0, Math.PI * 2);
-  };
-  ctx.save();
-  if (!!cityPaletteLook(o.palette).naturalMaterials) {
-    // Natural grounds: the timber lies under the leaves, so the walkways go first and show between the crowns.
-    let order = naturalOrder.get(canopy);
-    if (!order) {
-      // Taller crowns cover lower ones. The order belongs to the trees, even when a new view draws a subset.
-      order = [...canopy.dwellings, ...canopy.trees].sort((a, b) => a.h + a.r * 0.6 - (b.h + b.r * 0.6));
-      naturalOrder.set(canopy, order);
-    }
-    drawWalkways(ctx, canopy, o, ink, true);
-    drawNaturalCrowns(ctx, canopy, order.filter(visible), o);
-    ctx.restore();
-    return;
-  }
-  const all = [...canopy.dwellings, ...canopy.trees].filter(visible);
-  // Cast shadows of the crowns on the ground (and on the low roofs they overhang).
-  if (!flat) {
-    const shade = new Path2D();
-    for (const t of all) {
-      const k = t.h + t.r * 0.6;
-      disc(shade, t.x + SHADE.x * k * 0.35, t.y + SHADE.y * k * 0.35, t.r * 0.95);
-    }
-    ctx.fillStyle = ink.shade;
-    ctx.fill(shade);
-  }
-  if (flat || far) {
-    const crowns = new Path2D();
-    for (const t of all) disc(crowns, t.x, t.y, t.r);
-    ctx.fillStyle = ink.mid;
-    ctx.fill(crowns);
-    if (ink.stroke) {
-      ctx.strokeStyle = ink.stroke;
-      ctx.lineWidth = px(flat ? 0.6 : 0.45);
-      ctx.stroke(crowns);
-    }
-  } else {
-    // Layers: dark lower lobes (offset to the shade side), the body, then the lit tops (offset to the light).
-    const dark = new Path2D(),
-      mid = new Path2D(),
-      light = new Path2D(),
-      rim = new Path2D();
-    for (const t of all)
-      for (const l of t.lobes) {
-        disc(rim, l.x + l.r * 0.08, l.y + l.r * 0.1, l.r * 1.04);
-        disc(dark, l.x + l.r * 0.1, l.y + l.r * 0.13, l.r);
-        if (l.tone > 0.3) disc(mid, l.x - l.r * 0.04, l.y - l.r * 0.05, l.r * (0.72 + 0.16 * l.tone));
-        if (l.tone > 0.55) disc(light, l.x - l.r * 0.2, l.y - l.r * 0.24, l.r * 0.5 * l.tone);
-      }
-    if (ink.stroke) {
-      ctx.strokeStyle = ink.stroke;
-      ctx.lineWidth = px(0.9);
-      ctx.stroke(rim);
-    }
-    ctx.fillStyle = ink.dark;
-    ctx.fill(dark);
-    ctx.fillStyle = ink.mid;
-    ctx.fill(mid);
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = ink.light;
-    ctx.fill(light);
-    ctx.globalAlpha = 1;
-  }
-  drawWalkways(ctx, canopy, o, ink, false);
-  ctx.restore();
-}
-
-/** Walkways among the crowns: a light shadow below, rails, planks; spiral stairs as a ring of treads. `weathered`: the
- * natural grounds, where grey timber under the leaves reads as a photographed deck (soft rails, faint planks) rather
- * than as a plan symbol. */
-function drawWalkways(ctx: CanvasRenderingContext2D, canopy: CityCanopy, o: CanopyDrawOptions, ink: CanopyInk, weathered: boolean): void {
-  const v = o.viewport,
-    pad = 20,
-    px = (n: number): number => n * o.mpp,
-    flat = !!ink.flat;
-  const ways = canopy.walkways.filter(w => Math.max(w.a.x, w.b.x) + pad > v.minX && Math.min(w.a.x, w.b.x) - pad < v.maxX && Math.max(w.a.y, w.b.y) + pad > v.minY && Math.min(w.a.y, w.b.y) - pad < v.maxY);
-  if (!ways.length) return;
-  const width = weathered ? 1.5 : Math.max(1.5, px(1.3)),
-    line = new Path2D(),
-    shade = new Path2D();
-  const wood = weathered ? (o.night ? '#3d362c' : '#8b7b64') : ink.wood,
-    rail = weathered ? (o.night ? '#211c16' : '#4f4334') : ink.rail,
-    railAlpha = weathered ? 0.55 : 1;
-  for (const w of ways) {
-    line.moveTo(w.a.x, w.a.y);
-    line.lineTo(w.b.x, w.b.y);
-    if (!flat) {
-      const ka = w.za * 0.3,
-        kb = w.zb * 0.3;
-      shade.moveTo(w.a.x + SHADE.x * ka, w.a.y + SHADE.y * ka);
-      shade.lineTo(w.b.x + SHADE.x * kb, w.b.y + SHADE.y * kb);
-    }
-  }
-  ctx.lineCap = 'butt';
-  if (!flat) {
-    ctx.strokeStyle = 'rgba(20,16,8,0.22)';
-    ctx.lineWidth = width;
-    ctx.stroke(shade);
-  }
-  ctx.globalAlpha = railAlpha;
-  ctx.strokeStyle = rail;
-  ctx.lineWidth = width + Math.max(0.45, px(weathered ? 0.5 : 0.9));
-  ctx.stroke(line);
-  ctx.globalAlpha = 1;
-  ctx.strokeStyle = wood;
-  ctx.lineWidth = width - Math.max(0.2, px(0.4));
-  ctx.stroke(line);
-  if (o.mpp < 0.45 && !flat) {
-    const planks = new Path2D(),
-      half = width / 2;
-    for (const w of ways) {
-      const dx = w.b.x - w.a.x,
-        dy = w.b.y - w.a.y,
-        l = Math.hypot(dx, dy);
-      if (l < 0.5) continue;
-      const ux = dx / l,
-        uy = dy / l;
-      for (let s = 0.4; s < l; s += 0.75) {
-        const x = w.a.x + ux * s,
-          y = w.a.y + uy * s;
-        planks.moveTo(x - uy * half, y + ux * half);
-        planks.lineTo(x + uy * half, y - ux * half);
-      }
-    }
-    ctx.strokeStyle = rail;
-    ctx.globalAlpha = weathered ? 0.22 : 0.5;
-    ctx.lineWidth = px(0.5);
-    ctx.stroke(planks);
-    ctx.globalAlpha = 1;
-  }
-  const treads = new Path2D();
-  for (const s of canopy.stairs) {
-    if (s.x + pad < v.minX || s.x - pad > v.maxX || s.y + pad < v.minY || s.y - pad > v.maxY) continue;
-    treads.moveTo(s.x + s.r, s.y);
-    treads.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-    for (let k = 0; k < 10; k++) {
-      const a = (k * Math.PI) / 5;
-      treads.moveTo(s.x + Math.cos(a) * s.trunk, s.y + Math.sin(a) * s.trunk);
-      treads.lineTo(s.x + Math.cos(a) * s.r, s.y + Math.sin(a) * s.r);
-    }
-  }
-  ctx.globalAlpha = railAlpha;
-  ctx.strokeStyle = rail;
-  ctx.lineWidth = Math.max(0.25, px(0.7));
-  ctx.stroke(treads);
-  ctx.globalAlpha = 1;
-}
 
 // Natural grounds (satellite and the other material styles): every crown is its lobes seen from above, each lobe a
 // pre-shaded sprite. A sprite carries the light of the roofs (roofPlaneLight: NW sun, SE fill) on a dome, leaf clumps
@@ -785,8 +598,6 @@ type SpriteCanvas = OffscreenCanvas | HTMLCanvasElement;
 interface CrownSprites {
   key: string;
   lobes: SpriteCanvas[][];
-  mean: string[];
-  shadow: SpriteCanvas;
 }
 let crownSprites: CrownSprites | undefined;
 
@@ -798,12 +609,22 @@ const rgbOf = (hex: string): Rgb => {
 };
 const mixRgb = (a: Readonly<Rgb>, b: Readonly<Rgb>, t: number): Rgb => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const scaleRgb = (a: Rgb, k: number): Rgb => [a[0] * k, a[1] * k, a[2] * k];
-const smooth = (a: number, b: number, x: number): number => {
-  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
-/** Leaf clump relief across a lobe of unit radius, shared with the procedural crowns of the terrain (crownClumpAtlas.ts). */
-const clumps = leafClumps;
+/** Smooth value noise on the integer lattice. */
+function valueNoise(x: number, y: number, seed: number): number {
+  const i = Math.floor(x),
+    j = Math.floor(y),
+    fx = x - i,
+    fy = y - j,
+    sx = fx * fx * (3 - 2 * fx),
+    sy = fy * fy * (3 - 2 * fy);
+  const a = hash2(i, j, seed),
+    b = hash2(i + 1, j, seed),
+    c = hash2(i, j + 1, seed),
+    d = hash2(i + 1, j + 1, seed);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+/** Leaf clump relief across a lobe of unit radius (0..1): a few clumps per radius and a finer second octave. */
+const clumps = (u: number, v: number, seed: number): number => 0.68 * valueNoise(u * 3.4 + 7, v * 3.4 + 3, seed) + 0.32 * valueNoise(u * 7.9 + 1, v * 7.9 + 5, seed + 17);
 
 function buildCrownSprites(key: string, night: boolean, groundSnow: number): CrownSprites | undefined {
   const season = mapCrownSeason(),
@@ -811,19 +632,11 @@ function buildCrownSprites(key: string, night: boolean, groundSnow: number): Cro
     deciduous = 1 - Math.max(0, Math.min(1, season.evergreen));
   const snow = Math.min(1, groundSnow * season.crownSnow * 1.25),
     dim = night ? 0.42 : 1;
-  const shadow = spriteCanvas(64),
-    sctx = shadow && spriteContext(shadow);
-  if (!shadow || !sctx) return undefined;
-  const simg = sctx.createImageData(64, 64);
-  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) simg.data[(y * 64 + x) * 4 + 3] = Math.round(255 * (1 - smooth(0.55, 1, Math.hypot((x + 0.5) / 32 - 1, (y + 0.5) / 32 - 1))));
-  sctx.putImageData(simg, 0, 0);
   const lobes: SpriteCanvas[][] = [],
-    mean: string[] = [],
     e = 0.06;
   for (let g = 0; g < CROWN_GREENS.length; g++) {
     const foliage = mixRgb(mixRgb(rgbOf(CROWN_GREENS[g]), AUTUMN_LEAF, 0.35 * season.autumn * deciduous), SPRING_LEAF, 0.15 * season.spring * deciduous);
-    const row: SpriteCanvas[] = [],
-      sum = [0, 0, 0, 0];
+    const row: SpriteCanvas[] = [];
     for (let k = 0; k < VARIANTS; k++) {
       const canvas = spriteCanvas(SPRITE),
         c2 = canvas && spriteContext(canvas);
@@ -840,40 +653,34 @@ function buildCrownSprites(key: string, night: boolean, groundSnow: number): Cro
             toward = clumps(u + SUN.x * e, w + SUN.y * e, seed);
           // The rim follows the clumps: a lobe ends in rounded leaf masses, not on a circle.
           const rim = 0.8 + 0.2 * h;
-          let a = 1 - smooth(rim - 0.05, rim + 0.04, rr);
+          let a = 1 - smoothstep(rim - 0.05, rim + 0.04, rr);
           if (a <= 0) continue;
           const q = Math.min(1, rr / (rim + 0.04)),
             z = Math.sqrt(Math.max(0, 1 - q * q));
           let tone = 1 + (roofPlaneLight([u * 0.85, w * 0.85, z * 1.1 + 0.2]) - 1) * 0.5; // the dome under the roofs' sun
           tone *= 1 + Math.max(-0.35, Math.min(0.35, (h - toward) * 3)); // clump faces toward or away from the sun
-          tone *= 0.74 + 0.26 * smooth(0.22, 0.62, h); // gaps between clumps
+          tone *= 0.74 + 0.26 * smoothstep(0.22, 0.62, h); // gaps between clumps
           tone *= 0.8 + 0.2 * z; // occlusion toward the lobe edge
           let c = scaleRgb(foliage, tone);
           if (leaf < 1) {
             // Leaf fall: the crown thins to its twigs, a grey-brown haze with holes to the ground under it.
             c = mixRgb(scaleRgb(BARE_TWIGS, 0.75 + 0.35 * tone), c, leaf);
-            a *= leaf + (1 - leaf) * (0.35 + 0.5 * smooth(0.3, 0.7, h));
+            a *= leaf + (1 - leaf) * (0.35 + 0.5 * smoothstep(0.3, 0.7, h));
           }
-          if (snow > 0) c = mixRgb(c, scaleRgb(SNOW_RGB, Math.min(1.04, 0.72 + 0.3 * tone)), snow * smooth(0.35, 0.8, 0.55 * z + 0.6 * h) * (0.55 + 0.45 * leaf));
+          if (snow > 0) c = mixRgb(c, scaleRgb(SNOW_RGB, Math.min(1.04, 0.72 + 0.3 * tone)), snow * smoothstep(0.35, 0.8, 0.55 * z + 0.6 * h) * (0.55 + 0.45 * leaf));
           c = scaleRgb(c, dim);
           const i = (y * SPRITE + x) * 4;
           img.data[i] = Math.round(255 * Math.min(1, c[0]));
           img.data[i + 1] = Math.round(255 * Math.min(1, c[1]));
           img.data[i + 2] = Math.round(255 * Math.min(1, c[2]));
           img.data[i + 3] = Math.round(255 * a);
-          sum[0] += c[0] * a;
-          sum[1] += c[1] * a;
-          sum[2] += c[2] * a;
-          sum[3] += a;
         }
       c2.putImageData(img, 0, 0);
       row.push(canvas);
     }
     lobes.push(row);
-    const n = Math.max(1e-6, sum[3]);
-    mean.push(`rgb(${[0, 1, 2].map(i => Math.round(255 * Math.min(1, sum[i] / n))).join(',')})`);
   }
-  return { key, lobes, mean, shadow };
+  return { key, lobes };
 }
 
 export function townCrownSpriteKey(altitude: number, night: boolean): string {
@@ -886,45 +693,6 @@ export function townCrownSprites(altitude: number, night: boolean): CrownSprites
 }
 const crownGreen = (seed: number): number => (seed >>> 3) % CROWN_GREENS.length;
 export const townCrownSpriteIndex = (seed: number, lobe: number): number => crownGreen(seed) * VARIANTS + ((seed + lobe * 5) % VARIANTS);
-
-function drawNaturalCrowns(ctx: CanvasRenderingContext2D, canopy: CityCanopy, order: readonly CanopyTree[], o: CanopyDrawOptions): void {
-  if (!order.length) return;
-  const sprites = townCrownSprites(canopy.altitude, !!o.night);
-  if (!sprites) return;
-  // Cast shadows: one soft disc per tree, offset along the building shadows.
-  ctx.globalAlpha = o.night ? 0.18 : 0.34;
-  for (const t of order) {
-    const k = (t.h + t.r * 0.6) * 0.35,
-      r = t.r * 1.02;
-    ctx.drawImage(sprites.shadow, t.x + SHADE.x * k - r, t.y + SHADE.y * k - r, 2 * r, 2 * r);
-  }
-  ctx.globalAlpha = 1;
-  if (o.mpp > 2.5) {
-    // A few pixels per crown: the mean colour of its sprites, one batch per green.
-    const paths = CROWN_GREENS.map(() => new Path2D());
-    for (const t of order) {
-      const p = paths[crownGreen(t.seed)],
-        r = t.r * 0.92;
-      p.moveTo(t.x + r, t.y);
-      p.arc(t.x, t.y, r, 0, Math.PI * 2);
-    }
-    paths.forEach((p, g) => {
-      ctx.fillStyle = sprites.mean[g];
-      ctx.fill(p);
-    });
-    return;
-  }
-  ctx.imageSmoothingEnabled = true;
-  for (const t of order) {
-    const row = sprites.lobes[crownGreen(t.seed)];
-    [...t.lobes]
-      .sort((a, b) => a.z - b.z)
-      .forEach((l, i) => {
-        const r = l.r * 1.08;
-        ctx.drawImage(row[(t.seed + i * 5) % VARIANTS], l.x - r, l.y - r, 2 * r, 2 * r);
-      });
-  }
-}
 
 // ------------------------------------------------------------------ 3D
 

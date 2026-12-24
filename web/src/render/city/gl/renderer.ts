@@ -11,7 +11,7 @@ import { roadGroundKey } from '../../roadStyle';
  * Geometry is built and uploaded once per scene (setScene) and once per building set (setBuildings); a view,
  * palette, layer or level-of-detail change rewrites per-feature colour tables (styleTables.ts), never geometry; a
  * frame (frame.ts) sets uniforms and issues a fixed handful of draws. Two owners: `createCityGlRenderer` on its own
- * canvas (exact-frame plans, through cityGlView.ts), which uploads when a build
+ * canvas (exact-frame plans), which uploads when a build
  * completes and handles context loss; `createCityGlRendererOn` on the live compositor's context (the live town
  * layer), where packing, uploads, table preparation and program links are sliced and run from the owner's work.
  * One closure on purpose: programs, packs, state keys and pending commits change together at every upload, context
@@ -521,7 +521,10 @@ function cityGlCore(gl: WebGL2RenderingContext, canvas: HTMLCanvasElement | Offs
     }
   }
   const outlinesNeeded = (o: CityGlDrawOptions, lod: CityLod): boolean =>
-    !!o.live && !!o.target && o.palette !== 'painted-map' && ((o.metresPerPixel * o.target.width) / Math.max(1e-6, o.viewport.maxX - o.viewport.minX) > 1.001 || !!o.groundBlend || lod === 'close' || o.view === 'roles' || !!o.refusedParcels?.size || (o.live.lineWidth ?? 0) > 1);
+    !!o.live &&
+    !!o.target &&
+    !cityPaletteLook(o.palette).hairlineOutlines &&
+    ((o.metresPerPixel * o.target.width) / Math.max(1e-6, o.viewport.maxX - o.viewport.minX) > 1.001 || !!o.groundBlend || lod === 'close' || o.view === 'roles' || !!o.refusedParcels?.size || (o.live.lineWidth ?? 0) > 1);
   function* prepareOutlines(o: CityGlDrawOptions, lod: CityLod): Generator<void, void> {
     if (!outlinesNeeded(o, lod)) return;
     for (const pages of [plan, o.buildingsVisible === false ? undefined : built]) for (const page of pages?.pages ?? []) yield* page.pack.prepareOutlines();

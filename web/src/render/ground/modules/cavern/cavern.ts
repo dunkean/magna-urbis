@@ -1,5 +1,5 @@
 /**
- * Cavern family modules (rust/crates/terrain/src/material/cavern.rs, water/cave.rs): the Underdark floor, rock walls and
+ * Cavern family modules: the Underdark floor, rock walls and
  * soft rock field of a Physical recipe with `terrain: cavern`. Cave water reuses C's water passes over the recipe that
  * PhysicalTerrain::prepare / cavern::prepare_water build (`cavernContext`); the Cave look's pigment is composed here.
  * The underdark relief itself is carved at world generation (underdark.rs) and stays there.

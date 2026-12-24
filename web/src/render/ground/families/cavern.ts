@@ -1,5 +1,5 @@
 /**
- * The Cavern family (cavern.rs render): Physical recipes with `terrain: cavern` (Underdark maps). Per tile: walls, vault
+ * The Cavern family: Physical recipes with `terrain: cavern` (Underdark maps). Per tile: walls, vault
  * height and wetness; the lit floor (mineral ground, damp, moss, pebbles); the land-use classes' floor (groves, lichen,
  * fishponds); its fungus caps, packed with the floor as the
  * LandSite water reads; the rock; the channel, fresh-water and ice passes over the cave-prepared water; then the Cave look composition, paper ramp and rock mix.
@@ -19,7 +19,7 @@ const water = (name: string): GroundPass => WATER.find(p => p.name === name)!;
 export const CAVERN_FAMILY: GroundFamily = {
   name: 'cavern',
   registry: GROUND_MODULES,
-  // Every appearance: cavern.rs render only reads whether it is the paper wash.
+  // Every appearance: the pass only reads whether it is the paper wash.
   matches: recipe => isCavern(recipe),
   context: context => cavernContext(context as GroundBakeContext),
   passes: [

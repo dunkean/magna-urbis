@@ -1,4 +1,4 @@
-// cavern.rs floor(): mineral floor, damp and moss, stalagmite / pebble detail (floor_detail) and the fungus groves
+// Mineral floor, damp and moss, stalagmite / pebble detail (floor_detail) and the fungus groves
 // (mushroom), with the rooting test of render().
 
 // Occupation::cave_clearance
@@ -14,7 +14,7 @@ bool cavernRooted(vec2 p, float fp) {
   return mCave(p) < 0.5 && cavernClearance(p, fp) > 0.5 && landWaterAt(p) < 0.05 && waterRiverRootIsDry(p);
 }
 
-// cavern.rs floor_detail: (shade, lit) of pebbles and stalagmite cones.
+// (shade, lit) of pebbles and stalagmite cones.
 vec2 cavernFloorDetail(vec2 world, float fp, float wet) {
   if (fp >= 9.2) return vec2(0.0);
   vec2 p = world / 2.5;
@@ -47,7 +47,7 @@ struct CavernCap {
   float shadow;
 };
 
-// cavern.rs mushroom: one fungus cap per lattice cell, rooted on open floor. `stand` floors the grove noise (a fungal grove
+// One fungus cap per lattice cell, rooted on open floor. `stand` floors the grove noise (a fungal grove
 // of the land use, cavernClass.glsl).
 CavernCap cavernMushroom(vec2 world, float fp, float spacing, vec2 phase, float density, float stand) {
   CavernCap none = CavernCap(vec3(0.0), 0.0, 0.0);
@@ -81,7 +81,7 @@ CavernCap cavernMushroom(vec2 world, float fp, float spacing, vec2 phase, float 
   return CavernCap(color, (1.0 - sm(1.0 - fp / radius, 1.0, r)) * resolved, shadow);
 }
 
-// cavern.rs floor up to its groves: (lit floor colour, grove share).
+// The floor up to its groves: (lit floor colour, grove share).
 vec4 cavernGround(vec2 world, float fp, vec2 gradient, float wet, float ao) {
   float mineral = cavernFbm(world, 900.0, fp);
   float grain = cavernFbm(world * 1.7 + vec2(31.0, 5.0), 60.0, fp);
@@ -99,7 +99,7 @@ vec4 cavernGround(vec2 world, float fp, vec2 gradient, float wet, float ao) {
   return vec4(color, sm(-0.02, 0.2, cavernFbm(world + vec2(-517.0, 233.0), 520.0, fp) + 0.2 * moss - 0.1));
 }
 
-// cavern.rs floor after its groves: fungus caps, their shadows and the far-zoom haze. (colour, cap cover). The two cap
+// The floor after its groves: fungus caps, their shadows and the far-zoom haze. (colour, cap cover). The two cap
 // lattices are `spacing` (31 and 19 m on the natural floor, closer in a fungal grove: CavernStand).
 vec4 cavernCaps(vec2 world, float fp, vec3 color, float grove, float ao, float density, vec2 spacing, float stand) {
   if (grove == 0.0 || density == 0.0) return vec4(color, 0.0);

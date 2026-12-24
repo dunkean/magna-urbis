@@ -26,8 +26,6 @@ interface DisplayEvent {
 export interface DisplayRecord {
   /** Renderer string (WEBGL_debug_renderer_info) for each reported GL context. */
   renderers: Record<string, string>;
-  /** The WebGPU adapter of the map (vendor, architecture, device, description), once one was requested. */
-  adapter?: string;
   fallbacks: DisplayEvent[];
   losses: DisplayEvent[];
   programs: DisplayProgram[];
@@ -35,7 +33,7 @@ export interface DisplayRecord {
 
 const EVENTS = 32,
   PROGRAMS = 256;
-const record = { renderers: {} as Record<string, string>, adapter: undefined as string | undefined, fallbacks: [] as DisplayEvent[], losses: [] as DisplayEvent[], programs: new Map<string, DisplayProgram>() };
+const record = { renderers: {} as Record<string, string>, fallbacks: [] as DisplayEvent[], losses: [] as DisplayEvent[], programs: new Map<string, DisplayProgram>() };
 const push = (list: DisplayEvent[], what: string, why: unknown): void => {
   list.push({ what, why: why instanceof Error ? why.message : String(why), at: Math.round(performance.now()) });
   if (list.length > EVENTS) list.shift();
@@ -43,10 +41,6 @@ const push = (list: DisplayEvent[], what: string, why: unknown): void => {
 
 export function noteDisplayRenderer(context: string, name: string): void {
   if (name) record.renderers[context] = name;
-}
-export function noteDisplayAdapter(adapter: { info?: { vendor?: string; architecture?: string; device?: string; description?: string; isFallbackAdapter?: boolean } }): void {
-  const info = adapter.info;
-  record.adapter = [info?.vendor, info?.architecture, info?.device, info?.description, info?.isFallbackAdapter ? '(fallback adapter)' : ''].filter(Boolean).join(' ') || 'WebGPU';
 }
 /** A path not taken: `what` fell back to another backend or look, because of `why`. */
 export function noteDisplayFallback(what: string, why: unknown): void {
@@ -71,5 +65,5 @@ export function noteProgramDone(program: DisplayProgram | undefined, failed?: un
 
 /** A copy of the record: programs oldest first. */
 export function displayRecord(): DisplayRecord {
-  return { renderers: { ...record.renderers }, ...(record.adapter ? { adapter: record.adapter } : {}), fallbacks: [...record.fallbacks], losses: [...record.losses], programs: [...record.programs.values()].map(p => ({ ...p })) };
+  return { renderers: { ...record.renderers }, fallbacks: [...record.fallbacks], losses: [...record.losses], programs: [...record.programs.values()].map(p => ({ ...p })) };
 }

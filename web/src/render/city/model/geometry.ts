@@ -7,6 +7,7 @@ import type { Surface } from '../../../../../rust/bridge/housesContract';
 // enclosures hook (cityLotEnclosures.ts)
 // walls hook (cityWalls.ts)
 import { Box } from './contract';
+import { pointInRing } from '../../util';
 
 export const EMPTY: Box = { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
 export function grow(box: Box, points: readonly Point[], pad = 0): Box {
@@ -21,12 +22,7 @@ export function grow(box: Box, points: readonly Point[], pad = 0): Box {
 export const shapeBox = (shape: Shape): Box => grow({ ...EMPTY }, shape.outer);
 export const surfaceBox = (surface: Surface): Box => surface.reduce((box, shape) => grow(box, shape.outer), { ...EMPTY });
 export const overlaps = (a: Box, b: Box): boolean => a.minX <= b.maxX && a.maxX >= b.minX && a.minY <= b.maxY && a.maxY >= b.minY;
-function inRing(ring: readonly Point[], p: Point): boolean {
-  let hit = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if (ring[i].y > p.y !== ring[j].y > p.y && p.x < ((ring[j].x - ring[i].x) * (p.y - ring[i].y)) / (ring[j].y - ring[i].y) + ring[i].x) hit = !hit;
-  return hit;
-}
-export const shapeContains = (shape: Shape, p: Point): boolean => inRing(shape.outer, p) && !(shape.holes ?? []).some(h => inRing(h, p));
+export const shapeContains = (shape: Shape, p: Point): boolean => pointInRing(shape.outer, p.x, p.y) && !(shape.holes ?? []).some(h => pointInRing(h, p.x, p.y));
 /** Area-weighted centroid of the outer rings. */
 export function centroid(shapes: readonly Shape[]): Point | undefined {
   let a = 0,

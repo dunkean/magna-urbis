@@ -1,4 +1,4 @@
-// Paper family shared helpers (rust/crates/terrain/src/material/{paper.rs, symbols.rs, sampling.rs}). fhash and sm come from noise.
+// Paper family shared helpers. fhash and sm come from noise.
 
 // Sheet colour and seed of the recipe.
 uniform vec3 uPaperColor;
@@ -7,7 +7,7 @@ uniform uint uPaperSeed;
 // ForestField::occupation then answers its default (woods -1000) and the symbols never paint.
 uniform int uPaperSymbols;
 // Plain wood marks keep a legible size at every zoom (paperMarks' density LOD) and stop only from this footprint on;
-// scalloped marks keep symbols.rs' true size and vanish from PAPER_SCALLOP_FOOTPRINT on. The mark passes skip there.
+// scalloped marks keep their true size and vanish from PAPER_SCALLOP_FOOTPRINT on. The mark passes skip there.
 const float PAPER_MARK_FOOTPRINT = 128.0;
 const float PAPER_SCALLOP_FOOTPRINT = 4.0;
 
@@ -21,7 +21,7 @@ vec3 paperUnit(vec3 v) {
   return v * (1.0 / sqrt(v.x * v.x + v.y * v.y + v.z * v.z));
 }
 
-// symbols.rs texture: value noise on forest_hash with a smoothstep fade.
+// Value noise on forest_hash with a smoothstep fade.
 float paperTexture(vec2 world, float scale, uint seed) {
   vec2 p = world / scale;
   vec2 b = floor(p);

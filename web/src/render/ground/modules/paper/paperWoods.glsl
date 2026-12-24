@@ -1,4 +1,4 @@
-// symbols.rs WoodSymbols: parameters, the wood wash and the Mark shared by the plain and scalloped drawings.
+// Parameters, the wood wash and the Mark shared by the plain and scalloped drawings.
 
 uniform vec4 uPaperWash; // wash rgb, wash opacity
 uniform vec3 uPaperFill;
@@ -10,7 +10,7 @@ uniform float uPaperCover; // mean share of a wood covered by marks (paper.ts pa
 
 const float PAPER_SPACING = 6.0;
 
-// symbols.rs Crown kinds of a Mark.
+// Crown kinds of a Mark.
 const int PAPER_BROADLEAF = 0;
 const int PAPER_NEEDLE = 1;
 const int PAPER_BARE = 2;
@@ -73,7 +73,7 @@ float paperMarkVisibility(float fp) {
   return 1.0 - sm(0.75 * PAPER_MARK_FOOTPRINT, PAPER_MARK_FOOTPRINT, fp);
 }
 
-// Scalloped marks fade out between 3.125 and 4 m per pixel (symbols.rs).
+// Scalloped marks fade out between 3.125 and 4 m per pixel.
 float paperScallopVisibility(float fp) {
   return 1.0 - sm(3.125, PAPER_SCALLOP_FOOTPRINT, fp);
 }

@@ -1,4 +1,4 @@
-// land.rs stage 1b (environment): environment and snow, landforms.
+// Environment, snow and landforms.
 
 float quantile(float share) {
   float p = clamp(share, 0.001, 0.999);

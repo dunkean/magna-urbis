@@ -1,4 +1,4 @@
-// climate.rs: the Season and ZoneArt resolved once per recipe (climate.ts), plus the LandInputs world constants.
+// The Season and ZoneArt resolved once per recipe (climate.ts), plus the LandInputs world constants.
 // A season or style change re-binds these uniforms; nothing here recompiles.
 
 uniform vec4 uClimateSeason; // date, broadleaf, thaw, rain

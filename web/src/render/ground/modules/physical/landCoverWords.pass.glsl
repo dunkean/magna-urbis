@@ -1,4 +1,4 @@
-// Tile pass "land-cover" of the Physical looks: land.rs forest and zone finish into the water-site layout, as cover0..1 for land-finish.
+// Tile pass "land-cover" of the Physical looks: forest and zone finish into the water-site layout, as cover0..1 for land-finish.
 void main() {
   ivec2 pixel = bakePixel();
   LandGround g = landUnpack(pixel);

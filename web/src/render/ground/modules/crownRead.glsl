@@ -1,5 +1,5 @@
 // forestHit for the land-cover pass: the crown Hit of this pixel from the land-crowns words. Where land-crowns was skipped
-// (footprint beyond uCrownLimit, see B-passes.md) crownVis is 0 for every stand and forestApply never calls this.
+// (footprint beyond uCrownLimit) crownVis is 0 for every stand and forestApply never calls this.
 
 Hit forestHit(vec2 world, float fp) {
   ivec2 pixel = bakePixel();

@@ -31,6 +31,16 @@ export interface CityPaletteLook {
     crossings?: Readonly<Record<'timber' | 'ford' | 'bridge', Readonly<{ fill: string; casing: string }>>>;
   }>;
   planRoofsAtOverview?: true;
+  /** The plan's outlines stay one-pixel lines: no widened stroke is prepared or drawn for them. */
+  hairlineOutlines?: true;
+  /** The plan's edges all carry one weight: no width or dash of their own, no feathered wash. */
+  uniformPlanEdges?: true;
+  /** No wash under the yards of the lots. */
+  bareYards?: true;
+  /** The blocks keep their ground wash at the far level: they are the town's floor. */
+  farBlockWash?: true;
+  /** The town asks for no top-view canopy mask of its own (live/groundLayer.ts `townCanopy`). */
+  noCanopyMask?: true;
   moat: { water: string; edge: string; dam: string; earth?: string };
   glacis: { fill: string; fillAlpha: number; edge: string; edgeAlpha: number };
   monochrome?: true;
@@ -71,6 +81,7 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
     engravedPlan: { ink: parchmentTownInk, snow: parchmentTownSnow, wall: parchmentWallTones },
     moat: { water: '#bccbc8', edge: parchmentWallTones.edge, dam: parchmentWallTones.tower, earth: '#d8c79a' },
     glacis: { fill: '#efe4c4', fillAlpha: 0.6, edge: parchmentWallTones.edge, edgeAlpha: 0.3 },
+    farBlockWash: true,
     monochrome: true,
     roofSepia: { strength: 0.86, paperMix: 0.12 },
     snowBreakup: 0.65,

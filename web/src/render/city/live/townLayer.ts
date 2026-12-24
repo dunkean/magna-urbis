@@ -18,7 +18,7 @@ import { roadGroundKey, roadInkOf } from '../../roadStyle';
 import { FAR_TOWN_FADE, farTownAlpha, usesSatelliteTown } from '../farTown';
 import { townOpacity } from '../look';
 import { roofSceneSun, type RoofSun } from '../../roofPlaneLight';
-import { STYLE_SPECS } from '../../style';
+import { GROUND_STYLES, STYLE_SPECS } from '../../style';
 import { ambienceLook } from '../../style/ambience';
 import type { CityGlDrawOptions, CityGlSharedRenderer } from '../gl/contract';
 import { createCityGlRendererOn } from '../gl/renderer';
@@ -256,7 +256,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       landuse = appearance.composition.landuse,
       urban = vis.city !== false && vis.landuse !== false && landuse.urban !== 'off' ? { look: landuse.urban, opacity: landuse.opacity } : undefined,
       layers = towns.layers(appearance, vis),
-      survey = appearance.composition.recipe.ground.look === 'cadastre',
+      survey = !!STYLE_SPECS[appearance.composition.recipe.ground.look].overviewParcels,
       canopyClearance = !!appearance.composition.vegetation.procedural;
     // Flat satellite towns fade into a mipmapped roofscape as individual roofs become subpixel.
     const farTown = appearance.target !== 'export' && !planOnlyLook && usesSatelliteTown(appearance) && buildingsVisible && city.view === 'buildings' && buildingAppearance.style !== 'silhouette' && buildingAppearance.diagnostic === 'none';
@@ -272,7 +272,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
       farTown,
       canopy: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none',
       trees: buildingsVisible && city.view === 'buildings' && buildingAppearance.diagnostic === 'none' ? cityPaletteLook(city.palette).townTrees : undefined,
-      treeArt: appearance.ground.style === 'painted-map' ? 'inked' : 'painted',
+      treeArt: GROUND_STYLES[appearance.ground.style].paintedMap?.crownAtlas ?? 'painted',
       lamps: !!buildingAppearance.lightsOn && buildingAppearance.diagnostic === 'none' && (buildingsVisible || layers.streets),
       shadows: houseShadowMode(appearance),
       base: {

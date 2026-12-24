@@ -1,5 +1,7 @@
 # V2 render backend plan
 
+> **Superseded on 2 December 2026.** The GPU now bakes every ground family (`web/src/render/ground`); commit `acea31a0` deleted the Rust display kernel this plan builds on. The single resolved stack and the WebGL2 compositor remain.
+
 **Decision · 2026-11-30.** Keep every current look, including **Painted Satellite**. Each style resolves to one ordered, configurable stack. Rust computes its ground material, a persistent cache stores the resulting tile planes, and one WebGL2 compositor draws the map. Desktop runs the kernel natively. The web runs the same kernel in WASM workers. Motion, rest, top view, tilt, capture and export all consume the same resolved stack. [Owner-agreed display target](DISPLAY_AUDIT_2026-11-28.md) · [Style inventory and review adjustments](STYLE_ARCHITECTURE_DESIGN.md)
 
 ## 1. Starting point and acceptance boundary

@@ -1,4 +1,4 @@
-// paper.rs bake_paper after the wood symbols: the cavern rock ink (CavernInk::rock) and the coast blend to the bare sheet.
+// The sheet after the wood symbols: the cavern rock ink and the coast blend to the bare sheet.
 
 uniform vec4 uPaperCavern; // rock ink rgb, 1 with a cavern ink (and a cave grid)
 uniform int uPaperMinerals; // Minerals: 0 natural, 1 blue, 2 none
@@ -9,7 +9,6 @@ float paperRockNoise(vec2 world, float fp, float scale, uint salt) {
   return (2.0 * paperTexture(world, scale, uPaperSeed ^ salt) - 1.0) * detail;
 }
 
-// paper.rs CavernInk::rock
 vec3 paperRock(vec2 world, float fp) {
   float coarse = paperRockNoise(world, fp, uPaperRock_coarseWavelength, uPaperRock_coarseSalt);
   float fracture = 1.0 - abs(paperRockNoise(world, fp, uPaperRock_fractureWavelength, uPaperRock_fractureSalt));

@@ -20,12 +20,9 @@ import siteGlsl from './waterSite.glsl?raw';
 import surfGlsl from './waterSurf.glsl?raw';
 import surfPass from './waterSurf.pass.glsl?raw';
 import winterGlsl from './waterWinter.glsl?raw';
+import { smoothstep } from '../../util';
 
 const TAU = 2 * Math.PI;
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 const fract = (v: number) => v - Math.floor(v);
 
 /** crate::forest::forest_hash with u32 wrapping. */
@@ -43,7 +40,7 @@ function waterRecipe(ctx: GroundBakeContext) {
   return { ...water, waves: sea ? water.waves : 0, seaIce: sea ? water.seaIce : undefined, lakeDrawdown: water.lakes ? water.lakeDrawdown : 0, proceduralLakeShore: water.lakes && water.proceduralLakeShore };
 }
 
-/** winter.rs Winter::new: warmest, coldest, phase and the coastal snow of the map's year. */
+/** Warmest, coldest, phase and the coastal snow of the map's year. */
 export function waterWinter(ctx: GroundBakeContext) {
   const { temperature, rainfall, date } = ctx.recipe.climate;
   const water = waterRecipe(ctx);
@@ -53,9 +50,9 @@ export function waterWinter(ctx: GroundBakeContext) {
   const phase = 0.5 - 0.5 * Math.cos(TAU * fract(date + 1 - 0.08));
   // Winter::snow(0, perennial = true)
   const supply = rainfall / Math.max(10 * (warmest + coldest) + 280, 120);
-  const retention = smooth(0.12, 0.7, supply);
-  const seasonal = smooth(2, -5, coldest + (warmest - coldest) * phase + water.thaw) * retention;
-  const coastSnow = smooth(0.325, 0.575, Math.max(seasonal, smooth(2.5, -2.5, warmest) * retention));
+  const retention = smoothstep(0.12, 0.7, supply);
+  const seasonal = smoothstep(2, -5, coldest + (warmest - coldest) * phase + water.thaw) * retention;
+  const coastSnow = smoothstep(0.325, 0.575, Math.max(seasonal, smoothstep(2.5, -2.5, warmest) * retention));
   return { warmest, coldest, rainfall, phase, thaw: water.thaw, seaIce: water.seaIce ?? -1, coastSnow };
 }
 

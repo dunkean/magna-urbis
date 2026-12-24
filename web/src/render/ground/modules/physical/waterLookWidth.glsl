@@ -1,4 +1,4 @@
-// water/recipe.rs RiverWidth for the river capsules, apart from the colour looks so the land passes that query rivers stay small.
+// The drawn river width for the river capsules, apart from the colour looks so the land passes that query rivers stay small.
 uniform int uWaterLookWidth; // 0 physical, 1 cartographic or thinned (screen-width threads)
 
 // RiverWidth::radius: cartographic and thinned threads keep a minimum screen width.

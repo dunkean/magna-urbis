@@ -1,6 +1,6 @@
 /**
  * Named parameters of the paper modules (params.ts). The sheet, ramp, hatch and symbol inks are the recipe's paper paint;
- * these are the colours and noises symbols.rs, scalloped.rs and paper.rs hard-coded, defaults equal to them.
+ * these are the colours and noises of the marks and the sheet.
  */
 import { defineParams, metres, rgb, salt, scalar } from '../../params';
 
@@ -22,10 +22,10 @@ export const PAPER_MARKS = defineParams('paperMarks', 'paper', {
   salt: salt(0x51ed270b),
 });
 
-/** Scalloped wood marks (scalloped.rs Mark::paint_scalloped). */
+/** Scalloped wood marks. */
 export const PAPER_SCALLOPS = defineParams('paperScallops', 'paper', { snow: rgb(0.955, 0.948, 0.925) });
 
-/** paper.rs CavernInk::rock: the five rock noises of the cavern ink. */
+/** The five rock noises of the cavern ink. */
 export const PAPER_ROCK = defineParams('paperRock', 'paper', {
   coarseWavelength: metres(240),
   coarseSalt: salt(413),

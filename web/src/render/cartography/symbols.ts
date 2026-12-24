@@ -499,7 +499,7 @@ export function* paintTextureLayerSteps(c: CartographyContext, f: VectorFrame): 
   if (c.activeLight) return;
   const { pal, canopy, brushes } = c;
   const { ctx, mode, dpr, sc, band, rect, budgetRect, fs, lw, luOn } = f;
-  // The ground paints the woods (render/treeSymbols.ts).
+  // The ground paints the woods (render/ground/modules/paper/paperWoods.glsl).
   const groundTrees = !!c.deps.groundTrees?.();
   // textures (procedural marks, visible tiles only, cached per tile)
   if (mode === 'ground' && canopy && mapDrawing(pal).engravedVegetation) {

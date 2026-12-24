@@ -16,6 +16,7 @@ import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { FOREST_BIOMES, FOREST_GIANT_PAINTED, FOREST_HEDGE_WIDEN, FOREST_LANDMARK, FOREST_LANDMARK_MAX, FOREST_LONE_WIDEN, forestBiomeRow, forestGiant, forestSocial, type ForestBiome, type ForestSocial } from '../../../rust/bridge/terrainForestStature';
 import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardFits, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from './orchardRows';
 import { FOREST_CROWN_PIGMENTS, FOREST_FIELD, FOREST_TAU_TABLE, forestHash, type ForestField, type ForestOccupation } from '../../../rust/bridge/terrainForest';
+import { pointInRing } from './util';
 
 /** Render distance of the near trees (m), adjustable: full trees within `near` (2/3 of it), none beyond `far`. */
 export const TREE_DISTANCE_MIN = 200,
@@ -669,15 +670,6 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
   // Exact parcel boundaries supplement the categorical raster along sub-texel edges.
   const orchards = detail?.orchards?.length ? orchardIndexOf(detail.orchards) : undefined,
     orchardRoom = orchards?.room;
-  const inside = (ring: readonly { x: number; y: number }[], x: number, y: number): boolean => {
-    let hit = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i],
-        b = ring[j];
-      if (a.y > y !== b.y > y && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) hit = !hit;
-    }
-    return hit;
-  };
   const tree = {} as OrchardTree;
   const orchardArea = area ?? { minX: view.x - TREE_FAR, minY: view.y - TREE_FAR, maxX: view.x + TREE_FAR, maxY: view.y + TREE_FAR };
   for (const { patch, u0, u1, v0, v1 } of orchards?.inArea(orchardArea) ?? []) {
@@ -716,7 +708,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
           if (d2 > TREE_FAR * TREE_FAR || dx * view.forwardX + dy * view.forwardY < -48) continue;
           if (d2 > full2 && u8(forestHash(i, j, 879, seed), 0) >= full2 / d2) continue;
         }
-        if (!inside(patch.poly, x, y) || patch.holes?.some(hole => inside(hole, x, y))) continue;
+        if (!pointInRing(patch.poly, x, y) || patch.holes?.some(hole => pointInRing(hole, x, y))) continue;
         const place = occAt(x, y);
         if (place?.cls !== 4 || place.room <= 0 || !orchardRasterRooted(detail!, x, y, ca, sa, radius) || !orchardFits(patch, x, y, radius)) continue;
         if (clearingRoom && !clearingRoom.keeps(x, y, radius)) continue;
@@ -791,7 +783,7 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         const radius = 0.4 + 0.2 * u8(h, 16),
           o = occAt(x, y);
         VINE_PROBE.tried++;
-        if (!inside(patch.poly, x, y) || patch.holes?.some(hole => inside(hole, x, y))) continue;
+        if (!pointInRing(patch.poly, x, y) || patch.holes?.some(hole => pointInRing(hole, x, y))) continue;
         if (!o || !occupationGate(VINE_FAMILY, o, radius)) {
           VINE_PROBE.gated++;
           VINE_PROBE.sample ??= { x, y, cls: o?.cls, room: o?.room, cell: o?.cell };

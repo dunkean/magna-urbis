@@ -19,6 +19,7 @@ import { FUNGUS_BED } from '../ui/forestOccupation';
 import { FUNGUS_CAPS } from '../../../rust/bridge/terrainRenderUnderdark';
 
 import { FUNGUS_FORM as F, FUNGUS_PARTS, FUNGUS_PROFILES, FUNGUS_RINGS } from './fungusForms';
+import { smoothstep } from './util';
 
 const FUNGUS_SEGMENTS = 10;
 const FUNGUS_VERTICES = FUNGUS_SEGMENTS * (FUNGUS_RINGS - 1) * 6;
@@ -99,10 +100,6 @@ function udFbm(x: number, y: number, wavelength: number): number {
   }
   return sum / norm;
 }
-const ss = (a: number, b: number, v: number): number => {
-  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 const wayRooms = new WeakMap<object, ForestRoom>();
 
@@ -210,10 +207,10 @@ export function* buildFungiSteps(inputs: FungusInputs, view: { x: number; y: num
   // Floor fields of the 2D ground at a point (underdarkFloor): wetness, rocky slope, moss, grove, luminous clusters.
   const floor = (x: number, y: number): { wet: number; rocky: number; moss: number; grove: number; cluster: number } => {
     const wet = Math.min(1, inputs.water(x, y) * 1.5);
-    const rocky = ss(0.12, 0.45, slopeAt(x, y) + 0.15 * udFbm(x * 1.7 + 31, y * 1.7 + 5, 60));
-    const moss = ss(0.05, 0.25, udFbm(x + 191, y + 23, 240) + 0.25 * wet - 0.1) * (1 - rocky);
-    const grove = ss(0.04, 0.2, udFbm(x - 517, y + 233, 520) + 0.1 * wet + 0.2 * moss - 0.1) * (1 - rocky) * (1 - ss(0.15, 0.45, wet));
-    const cluster = ss(0.12, 0.32, udFbm(x + 911, y + 377, 420) + 0.3 * moss);
+    const rocky = smoothstep(0.12, 0.45, slopeAt(x, y) + 0.15 * udFbm(x * 1.7 + 31, y * 1.7 + 5, 60));
+    const moss = smoothstep(0.05, 0.25, udFbm(x + 191, y + 23, 240) + 0.25 * wet - 0.1) * (1 - rocky);
+    const grove = smoothstep(0.04, 0.2, udFbm(x - 517, y + 233, 520) + 0.1 * wet + 0.2 * moss - 0.1) * (1 - rocky) * (1 - smoothstep(0.15, 0.45, wet));
+    const cluster = smoothstep(0.12, 0.32, udFbm(x + 911, y + 377, 420) + 0.3 * moss);
     return { wet, rocky, moss, grove, cluster };
   };
   const headroom = (x: number, y: number, z: number): number => cavernRoofAt(cavern, x, y) - z;
@@ -296,9 +293,9 @@ export function* buildFungiSteps(inputs: FungusInputs, view: { x: number; y: num
       if (d2(x, y) > far2 || rockAt(x, y) > 0.25) continue;
       const open = cavernTexelAt(cavern, x, y, 2);
       if (open < 0.2) continue;
-      const stand = ss(forestEdge, forestEdge + 0.16, udFbm(x - 517, y + 233, 700) + 0.12 * open),
-        glade = ss(-0.12, 0.08, udFbm(x + 77, y - 913, 110));
-      if (h > 0.45 * stand * glade * ss(0.2, 0.55, open) || inputs.water(x, y) >= 0.05 || bedAt(x, y)) continue;
+      const stand = smoothstep(forestEdge, forestEdge + 0.16, udFbm(x - 517, y + 233, 700) + 0.12 * open),
+        glade = smoothstep(-0.12, 0.08, udFbm(x + 77, y - 913, 110));
+      if (h > 0.45 * stand * glade * smoothstep(0.2, 0.55, open) || inputs.water(x, y) >= 0.05 || bedAt(x, y)) continue;
       const k = udHash(i + 88, j + 1313),
         form = k < 0.55 ? F.parasol : k < 0.8 ? F.dome : F.bell;
       let height = (10 + 24 * udHash(i + 1315, j + 3) ** 1.5) * (0.6 + 0.5 * open);
@@ -644,4 +641,4 @@ void main(){
 }`,
 };
 /** The 2D ground's giant-mushroom grove field at a dry, level point (0-1): where the groves stand (tests and shots). */
-const fungusGroveAt = (x: number, y: number): number => ss(0.04, 0.2, udFbm(x - 517, y + 233, 520) + 0.2 * ss(0.05, 0.25, udFbm(x + 191, y + 23, 240) - 0.1) - 0.1);
+const fungusGroveAt = (x: number, y: number): number => smoothstep(0.04, 0.2, udFbm(x - 517, y + 233, 520) + 0.2 * smoothstep(0.05, 0.25, udFbm(x + 191, y + 23, 240) - 0.1) - 0.1);

@@ -16,7 +16,6 @@ import type { LanduseForestTone } from './landuseForestTone';
 import { UNDERDARK_CAVERN_DEFAULTS, UNDERDARK_CAVERN_LIMITS, type UnderdarkCavern3d } from './underdarkCavern';
 import { GROUND_PARAMS, groundParamErrors } from './ground/paramRegistry';
 import type { ContourDetail } from './cityContours';
-import { CROWN_DETAILS, DEFAULT_CROWN_DETAIL, type CrownDetail } from './crownClumpAtlas';
 import type { RoofMode } from './roofMode';
 import type { GroundParamOverrides } from './ground/params';
 
@@ -36,10 +35,6 @@ export type Ambience = 'day' | 'night';
 export const STYLE_IDS: readonly StyleId[] = Object.keys(STYLE_SPECS) as StyleId[];
 export const PRESET_IDS: readonly PresetId[] = STYLE_IDS;
 const VEGETATION_LOOKS: readonly VegetationLook[] = ['none', 'symbols', 'painted', 'procedural-canopy'];
-/** Close-zoom detail of the procedural crowns: the leaf-clump relief of the elven town crowns (render/crownClumpAtlas.ts). */
-export { DEFAULT_CROWN_DETAIL, type CrownDetail } from './crownClumpAtlas';
-/** The crown detail every page draws: the recipe's, else the default. Presets leave it unset (the default). */
-export const crownDetailOf = (c: Pick<CompositionRecipe, 'vegetation'> | undefined): CrownDetail => c?.vegetation.crownDetail ?? DEFAULT_CROWN_DETAIL;
 const SEMANTIC_LOOKS: readonly SemanticLook[] = ['off', 'subtle', 'categorical', 'outlines'];
 const SEMANTIC_DEPTHS: readonly SemanticDepth[] = ['surface', 'readable'];
 const BUILDING_LOOKS: readonly BuildingLook[] = ['footprints', 'cartographic-roofs', 'simple-volumes', 'detailed-volumes'];
@@ -78,7 +73,7 @@ export interface CompositionRecipe {
   /** Named ground parameters over the ground's own (render/ground/paramRegistry.ts), by group then member. */
   groundParams?: GroundParamOverrides;
   ground: { look: StyleId; /** Concrete style, one of the ground variants of the look. */ variant: TerrainStyle; contours: boolean; /** `fixed` (absent): the V1 set, traced once, thin and dense from the start; `zoom`: re-selected per zoom band. */ contourDetail?: ContourDetail };
-  vegetation: { look: VegetationLook; /** Forest class of the land-use plan: dark marked green or the ground colour. */ forestTone: LanduseForestTone; /** Close-zoom detail of the procedural crowns; absent means DEFAULT_CROWN_DETAIL. */ crownDetail?: CrownDetail };
+  vegetation: { look: VegetationLook; /** Forest class of the land-use plan: dark marked green or the ground colour. */ forestTone: LanduseForestTone };
   landuse: { rural: SemanticLook; urban: SemanticLook; /** 0–1, on the semantic layer only. */ opacity: number; depth: SemanticDepth; /** Rural classes shown by the semantic layer; absent = shown. */ classes?: Partial<Record<LandKind, boolean>> };
   networks: { roads: { visible: boolean; /** 0.5–1.5: contrast of the roads against their ground. */ emphasis: number }; water: { /** Swell crests and surf along exposed sea coasts on the satellite grounds; absent = COAST_WAVES_DEFAULT. */ waves?: boolean } };
   /** `edges`: ink along roof edges and pans (the painted outline look), at any detail level; the detail level itself is
@@ -146,7 +141,7 @@ export function styleOf(c: CompositionRecipe): unknown {
   const { season: _s, ambience: _a, lighting: _l, calendar: _c, underdark, ...effects } = c.effects;
   return {
     ground: { ...c.ground, contourDetail: c.ground.contourDetail ?? 'fixed' },
-    vegetation: { ...c.vegetation, crownDetail: crownDetailOf(c) },
+    vegetation: { look: c.vegetation.look, forestTone: c.vegetation.forestTone },
     landuse: { ...c.landuse, classes: Object.fromEntries(LAND_KINDS.map(kind => [kind, c.landuse.classes?.[kind] !== false])) },
     networks: { ...c.networks, water: { ...c.networks.water, waves: c.networks.water.waves ?? COAST_WAVES_DEFAULT } },
     buildings: { visible: c.buildings.visible, look: c.buildings.look, edges: !!c.buildings.edges, ...townPlanOf(c) },
@@ -195,7 +190,6 @@ export interface ResolvedComposition {
     /** The vector overlay draws the vegetation classes (forest, meadow, marsh, commons). */ readonly cartographic: boolean;
     /** Painted brushes on the vector overlay. */ readonly painted: boolean;
     /** An Illustrated ground paints its forest brushes: its own form of the `painted` look. */ readonly groundForests: boolean;
-    /** Close-zoom detail of the procedural broadleaf and orchard crowns (crownDetailOf: the default when unset). */ readonly crownDetail: CrownDetail;
   };
   readonly landuse: { readonly rural: SemanticLook; readonly urban: SemanticLook; readonly opacity: number; readonly depth: SemanticDepth; readonly classes: Readonly<Record<LandKind, boolean>> };
   readonly networks: { readonly roads: { readonly visible: boolean; readonly look: RoadLook; readonly emphasis: number }; readonly water: { readonly visible: boolean; readonly look: 'ink' | 'natural'; readonly waves: boolean } };
@@ -287,7 +281,6 @@ export function validateComposition(value: unknown): asserts value is Compositio
   if (!record(vegetation)) throw new Error('appearance.composition.vegetation: expected an object.');
   oneOf(vegetation.look, VEGETATION_LOOKS, 'vegetation.look');
   oneOf(vegetation.forestTone, ['ground', 'marked'], 'vegetation.forestTone');
-  if (vegetation.crownDetail !== undefined) oneOf(vegetation.crownDetail, CROWN_DETAILS, 'vegetation.crownDetail');
   if (!record(landuse)) throw new Error('appearance.composition.landuse: expected an object.');
   oneOf(landuse.rural, SEMANTIC_LOOKS, 'landuse.rural');
   oneOf(landuse.urban, SEMANTIC_LOOKS, 'landuse.urban');

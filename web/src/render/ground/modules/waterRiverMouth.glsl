@@ -1,4 +1,4 @@
-// water/river.rs RiverTile::mouth and Capsule::plume over the candidates of waterRivers.glsl.
+// River mouths and their plumes over the candidates of waterRivers.glsl.
 // Capsule::plume: a soft sediment plume drifting out from a river mouth.
 float riverPlume(RiverCapsule c, vec2 world, float fp, bool lake) {
   vec2 d = world - c.start;

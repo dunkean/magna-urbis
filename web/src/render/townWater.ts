@@ -3,8 +3,7 @@
  * `hydrologyWaterColour` gives the vector rivers and lakes of the same look (vectorWaterRender waterInk):
  * - ink looks (parchment, topographic, cadastre...): the map's water ink;
  * - natural looks (satellite family, Render3D): the natural water stop ('render3d', #1a4d5c unless `colors.river`) in the
- *   climate and season of the map (waterPalette.ts),
- *   measured as the river colour of a V2 satellite town view (web/out/canals/NOTES.md).
+ *   climate and season of the map (waterPalette.ts), as measured on a V2 satellite town view.
  * Canal water is water, not plan ink: it must not take the town plan's opacity (nativeCityMap redraws it at full
  * strength over the plan layer, cityWaterways.drawCityWaterways). The 2D canvas (cityDrawOptions) and the 3D slabs
  * (city3dPlanOptions -> city3dWaterways) both read this function; the 3D material ground paints canals into its

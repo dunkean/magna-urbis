@@ -22,6 +22,8 @@ export interface PresetSpec {
   forestWashOnly?: true;
   hideInstallations?: true;
   volumesWithoutPlan?: true;
+  /** Parcels stay drawn at the town overview, where the other plans drop them. */
+  overviewParcels?: true;
   farTownSilhouette?: true;
   machineFallback?: true;
   embed?: EmbedStyleSpec;
@@ -38,6 +40,8 @@ export interface PresetSpec {
   building?: BuildingLook;
   buildingDetail?: RoofMode;
   houseShadows?: Readonly<{ opacity: number; lengthScale: number }>;
+  /** Houses cast shadows along the scene's sun (city/houseShadows.ts `solar`), instead of `houseShadows`. */
+  solarHouseShadows?: true;
   /** Roof edge ink by default (the painted outline look). */
   edges?: true;
   text?: Partial<TextSettings>;
@@ -176,7 +180,7 @@ export type StyleMaterialRecipe =
       diagnostic?: PhysicalDiagnostic;
       relief: boolean;
       season: MaterialSeason;
-      forest: Readonly<{ floor: boolean; crowns: boolean; brushes: boolean; crownDetail?: ResolvedComposition['vegetation']['crownDetail'] }>;
+      forest: Readonly<{ floor: boolean; crowns: boolean; brushes: boolean }>;
       paper?: Paper;
       water?: MaterialWater;
       cavern?: string;
@@ -244,7 +248,7 @@ type PaperPaint = Readonly<{
 
 type PaintedMapMaterial = Readonly<{ seed: number; climate: ClimateRecipe; terrain?: PhysicalTerrain | null; water: WaterRecipe; forest: boolean; paint: PaintedMapPaint }>;
 
-/** Wire recipe accepted by terrain/src/material/recipe.rs. World height encoding is sent separately. */
+/** The ground recipe the bake modules read (render/ground). The world's height encoding is sent separately. */
 export type MaterialRecipe =
   | Readonly<{
       schemaVersion: typeof MATERIAL_RECIPE_VERSION;
@@ -281,7 +285,7 @@ type PassInputs = {
   stamps: { atlas: 'color' | 'ink'; options: Readonly<Pick<VegetationComponent['fantasy'], 'density' | 'size' | 'spacing' | 'followLanduse' | 'forests' | 'forestsOnly' | 'lod'>> };
   city: { look: Readonly<CityComponent>; night: boolean; urbanLanduse: SemanticLook; townMaterial?: TerrainStyle; farSilhouette: boolean };
   buildings: ResolvedComposition['buildings'] & { style: CityComponent['buildingStyle']; colors?: RenderColors; houseShadows?: PresetSpec['houseShadows']; lighting: GroundComponent['lighting']; season: number; night: boolean; lamps: boolean };
-  trees: { enabled: boolean; distance: number; forest: VegetationComponent['forestSettings']; crownDetail: ResolvedComposition['vegetation']['crownDetail'] };
+  trees: { enabled: boolean; distance: number; forest: VegetationComponent['forestSettings'] };
   banks: { enabled: boolean; distance: number };
   cave: { visible: boolean; lamps: boolean; settings: NonNullable<AppearanceInput['composition']>['effects']['underdark'] };
   text: Readonly<TextSettings>;

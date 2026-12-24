@@ -1,4 +1,4 @@
-// The Neural and brushed Multiscale finishes (neural.rs finish_land / blend_forest, multiscale.rs finish_brushes). Not yet in a pass: land-cover is at its size budget, so they need a land-finish pass (B-report.md).
+// The Neural and brushed Multiscale finishes, called by the land-finish pass (landFinish.glsl): land-cover is at its size budget.
 
 // LandClassCover::sample: (open, clearing) shares of the retained occupation at this footprint.
 vec2 lookLandClass(Occupation o, float fp) {

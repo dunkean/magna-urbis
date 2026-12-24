@@ -11,6 +11,7 @@ import { roofPlaneLight, type RoofSun } from './roofPlaneLight';
 import type { RoofOutline } from './roofOutline';
 import { intersectionS, unionS } from '../gen/geo/bool';
 import { earcut } from './cityGlEarcut';
+import { pointInRing } from './util';
 type Shape = Surface[number];
 
 export const GROUND_SHADOW_EAST_PER_METRE = 0.9;
@@ -357,15 +358,6 @@ export const stiltSupports = (ring: readonly Point[]): Point[] => stiltDeck(ring
 
 // ---------------------------------------------------------------- pitched roofs
 const cross2 = (o: Point, a: Point, b: Point): number => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-function pointInRing(p: Point, ring: readonly Point[]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const a = ring[i],
-      b = ring[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
 function isConvex(ring: readonly Point[]): boolean {
   const area = polygonArea(ring),
     s = Math.sign(area);
@@ -516,7 +508,7 @@ export function loftRidges(ring: readonly Point[], ridges: readonly [Point, Poin
 function pyramidFaces(ring: readonly Point[], eave: number, top: number): RoofPan[] | undefined {
   const c = centroid(ring),
     out: RoofPan[] = [];
-  if (!pointInRing(c, ring)) return undefined;
+  if (!pointInRing(ring, c.x, c.y)) return undefined;
   for (let i = 0; i < ring.length; i++) pushFace(out, [at(ring[i], eave), at(ring[(i + 1) % ring.length], eave), at(c, top)]);
   return out.length && validRoof(ring, out) ? out : undefined;
 }
@@ -529,7 +521,7 @@ function lofted(f: Faces, ring: readonly Point[], ridges: readonly [Point, Point
 /** Tent: low cone whose faces sag (concave profile) up to a small crown ring with a flat smoke cap. */
 function tent(f: Faces, ring: readonly Point[], eave: number, rise: number): void {
   const c = centroid(ring);
-  if (!pointInRing(c, ring)) {
+  if (!pointInRing(ring, c.x, c.y)) {
     flat(f, ring, eave);
     return;
   }
@@ -967,7 +959,7 @@ function flatPlanRoof(v: ResolvedVolume, face: RoofFace, roofHoles: Point[][], s
   // Keep roof-top structures visible above the receiving terrace's shadow wash.
   for (const f of v.detail?.features ?? []) {
     if (f.kind === 'sails' || f.kind === 'wheel' || !(f.w > 0.1) || !(f.d > 0.1)) continue;
-    if (!pointInRing(f, ring) || holes.some(h => pointInRing(f, h))) continue;
+    if (!pointInRing(ring, f.x, f.y) || holes.some(h => pointInRing(h, f.x, f.y))) continue;
     const ca = Math.cos(f.angle),
       sa = Math.sin(f.angle);
     const top =

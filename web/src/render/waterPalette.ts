@@ -7,7 +7,7 @@ import type { TerrainStyle } from './terrainStyle';
  * - Natural water over another ground takes most of it.
  * - Map styles keep the value of their own ink and take a share of the climate hue; monochrome styles take none.
  * Dry beds and drawn-down lake shores are the same ground: `waterBed`. Sea water is not here: it stays on the style's ramp. */
-import { CLIMATE_ZONES, type ClimateZone } from '../../../rust/bridge/terrainClimate';
+import { type ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { seasonWeights } from '../../../rust/bridge/terrainRenderV2Zones';
 import { mapSeasonState } from './seasonPalette';
 import type { WaterStyle } from './waterStyle';
@@ -19,8 +19,6 @@ export type WaterTone = readonly [number, number, number, number];
 type Year = readonly [WaterTone, WaterTone, WaterTone, WaterTone];
 
 export const NO_WATER_TONE: WaterTone = [0, 0, 0, 0];
-/** Water under the Underdark vault: black with a teal cast. */
-export const CAVE_WATER_TONE: WaterTone = [0.03, 0.09, 0.1, 0.85];
 
 const FRESH: Readonly<Record<ClimateZone, Year>> = {
   // Green-blue, silty with the spring rains.
@@ -194,12 +192,6 @@ export function dryDitchColour(): string {
   return toHex(ground.map((v, i) => v + (SNOW[i] - v) * 0.8 * paint.snow));
 }
 
-/** Fresh water of the material shaders: the tone over the water's own colour, which keeps its depth. */
-export const FRESH_WATER_GLSL = `
-uniform vec4 uFreshWater;
-vec3 freshWaterTone(vec3 c){return mix(c,uFreshWater.rgb,uFreshWater.a);}
-`;
-
 /** Second water colour within a climatic zone. Broad, seeded reaches grade between
  * it and the seasonal tone. Both are applied after the satellite decodes the bed mask. */
 const REACH_TONE: Record<ClimateZone, Rgb> = {
@@ -216,17 +208,3 @@ const REACH_TONE: Record<ClimateZone, Rgb> = {
   wetland: [0.31, 0.21, 0.14],
 };
 export const freshWaterReach = (zone: ClimateZone = 'temperate'): Rgb => REACH_TONE[zone];
-
-export const SATELLITE_FRESH_WATER_GLSL = `
-const vec3 reachTone[${CLIMATE_ZONES.length}]=vec3[${CLIMATE_ZONES.length}](${CLIMATE_ZONES.map(z => `vec3(${REACH_TONE[z].join(',')})`).join(',')});
-vec3 satelliteFreshWater(vec3 water,vec2 world,float footprint){
-  if(uMaterialZone<=0||uFreshWater.a<=0.)return water;
-  float basin=v2Pattern(vec3(world,0.),2600.,footprint,uMaterialSeed+903u);
-  float reach=v2Pattern(vec3(world,0.),420.,footprint,uMaterialSeed+904u);
-  float blend=smoothstep(-.55,1.25,basin+.22*reach);
-  vec3 tone=mix(uFreshWater.rgb,reachTone[waterZone()],blend);
-  // Keep the depth and sky light of the underlying water even under dense sediment.
-  float light=dot(water,vec3(.213,.715,.072));
-  return mix(water,tone*(.83+.85*light),min(.88,uFreshWater.a+.12));
-}
-`;

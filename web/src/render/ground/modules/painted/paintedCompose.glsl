@@ -24,7 +24,7 @@ vec3 paintWaterWash(vec2 at, float distance, float shelf, float fp, bool sea) {
   return prmix(wash, uPaintWaterLine, min(ink * uPaintRows.y, 1.0));
 }
 
-// The end of painted_map.rs Painter::sample (pass painted-compose): fresh water with the painted wash as its pigment
+// The end of the Painted map (pass painted-compose): fresh water with the painted wash as its pigment
 // (apply_with_freshwater_pigment), the sea wash beyond the shore, and the map value grade.
 
 const float PAINT_MAP_VALUE = 0.94;
@@ -72,8 +72,8 @@ Material paintedCompose(vec2 at, float fp, LandSite s, Material m, WaterFresh w,
     m.canopy *= 1.0 - cover;
     m.ice *= 1.0 - cover;
   }
-  // Crowns rooted on dry ground spill over the fresh water and the shore, shadow included (the owner's reference look; Rust
-  // painted_map.rs keeps crown ink off the water). Open-sea pixels have no crowns (k 1, c 0).
+  // Crowns rooted on dry ground spill over the fresh water and the shore, shadow included (the owner's reference look).
+  // Open-sea pixels have no crowns (k 1, c 0).
   m.albedo = m.albedo * crowns.w + crowns.rgb;
   m.height += bump;
   m.albedo *= PAINT_MAP_VALUE;

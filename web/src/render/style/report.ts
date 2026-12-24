@@ -79,7 +79,7 @@ function layerInputs(r: ResolvedAppearance, frame: StyleReportInput): Record<Liv
     stamps: { inputs: { ...styleStack(r)?.passes.find(pass => pass.id === 'stamps')?.inputs }, passInputs: dependencies('terrainLook', 'water') },
     city: { inputs: { ...city, urbanLanduse: c.landuse.urban }, passInputs: dependencies('city', 'semantic') },
     buildings: { inputs: { ...c.buildings, palette: city.palette, style: city.buildingStyle, colorOverrides: palette.colors }, passInputs: dependencies('city') },
-    trees: { inputs: { trees3d: city.trees3d, treeDistance: city.treeDistance, forest: vegetation.forestSettings, crownDetail: c.vegetation.crownDetail }, passInputs: dependencies('terrainLook') },
+    trees: { inputs: { trees3d: city.trees3d, treeDistance: city.treeDistance, forest: vegetation.forestSettings }, passInputs: dependencies('terrainLook') },
     banks: { inputs: { trees3d: city.trees3d, treeDistance: city.treeDistance, water: c.networks.water }, passInputs: dependencies('water') },
     cave: { inputs: { underdark: r.underdark, cavern: c.recipe.effects.underdark } },
     text: { inputs: { ...c.text, visible: cartography.labels, palette: palette.mapStyle }, passInputs: dependencies('overlays') },

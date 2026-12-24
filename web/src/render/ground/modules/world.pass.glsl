@@ -6,7 +6,7 @@
 void main() {
   vec2 w = bakeWorld();
   uint seed = landSeed();
-  // land.rs substrate: regional, regional2, province, reach (salts +1, +2, +6, +7). One fbm call site.
+  // Regional, regional2, province, reach (salts +1, +2, +6, +7). One fbm call site.
   const vec4 FBM[4] = vec4[4](vec4(64000.0, 4.0, 1.0, 0.0), vec4(48000.0, 4.0, 2.0, 1.0), vec4(900000.0, 3.0, 6.0, 0.0), vec4(20000.0, 3.0, 7.0, 0.0));
   vec4 tones;
   for (int i = 0; i < 4 + uLoopZero; i++) {

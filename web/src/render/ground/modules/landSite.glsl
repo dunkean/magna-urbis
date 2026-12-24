@@ -1,4 +1,4 @@
-// land.rs stage 1a (site + substrate): shore and coast relief, TPI taps, water cover and the substrate with lithology.
+// Shore and coast relief, TPI taps, water cover and the substrate with lithology.
 
 float shoreNoise(vec2 p, uint seed) {
   vec2 i = floor(p), f = p - i;

@@ -1,7 +1,7 @@
-// paper.rs bake_paper up to the wood symbols: hillshade relief, hypsometric ramp, grain, hatching (hypsometry.rs,
-// hillshade.rs). The wood wash (symbols.rs) comes from paperWoods.
+// The sheet up to the wood symbols: hillshade relief, hypsometric ramp, grain and hatching.
+// The wood wash comes from paperWoods.
 
-// hypsometry.rs ramp, at most 8 stops (validated in Rust).
+// Hypsometric ramp, at most 8 stops.
 uniform int uPaperRampCount;
 uniform float uPaperRampAt[8];
 uniform vec3 uPaperRampColor[8];
@@ -30,7 +30,6 @@ uniform float uPaperBed;
 uniform vec4 uPaperWinter;
 uniform vec4 uPaperWinterInk;
 
-// hypsometry.rs color_at
 vec3 paperRamp(float t) {
   float low = uPaperRampAt[0];
   vec3 color = uPaperRampColor[0];
@@ -45,7 +44,6 @@ vec3 paperRamp(float t) {
   return color;
 }
 
-// paper.rs PaperRecipe::albedo
 vec3 paperAlbedo(float height) {
   float lo = uPaperElevation && !uPaperCoast ? uPaperRange.x : max(uPaperRange.x, 0.0);
   float t = clamp((height - lo) / max(uPaperRange.y - lo, 1.0), 0.0, 1.0);
@@ -60,13 +58,13 @@ vec3 paperAlbedo(float height) {
   return paperRamp(t);
 }
 
-// hillshade.rs normal: slope response tuned for the live paper light.
+// Slope response tuned for the live paper light.
 vec3 paperNormal(vec2 gradient) {
   float response = 4.0 * uPaperShade;
   return paperUnit(vec3(-gradient.x * response, -gradient.y * response, 1.0));
 }
 
-// paper.rs hatch_line: box-filtered coverage of a periodic line over the pixel footprint.
+// Box-filtered coverage of a periodic line over the pixel footprint.
 float paperHatchIntegral(float x, float width) {
   float f = floor(x);
   return width * f + min(x - f, width);
@@ -78,7 +76,7 @@ float paperHatchLine(float phase, float width, float footprint) {
   return clamp((paperHatchIntegral(phase + 0.5 * footprint, width) - paperHatchIntegral(phase - 0.5 * footprint, width)) / footprint, 0.0, 1.0);
 }
 
-// paper.rs Hatch::paint(color, [east, south], [x, y], fp, period). The conventional north-west engraving direction is fixed
+// Hatching of the lee slopes. The conventional north-west engraving direction is fixed
 // to the sheet.
 vec3 paperHatch(vec3 color, vec2 slope, vec2 world, float fp) {
   float lee = max(-(slope.x + slope.y) * 0.707, 0.0);
@@ -91,7 +89,7 @@ vec3 paperHatch(vec3 color, vec2 slope, vec2 world, float fp) {
   return paperMix(color, uPaperHatch.rgb, ink);
 }
 
-// The snow of level ground at this height (seasonalPalette.ts snowSupply and mapGroundSnow), at least the calendar's low snow,
+// The snow of level ground at this height (seasonPalette.ts snowSupply and mapGroundSnow), at least the calendar's low snow,
 // shed from steep slopes and ragged by the sheet's own texture so its line reads drawn.
 float paperSnow(float height, float slope, vec2 world) {
   float lapse = 0.0065 * max(height, 0.0);
@@ -119,7 +117,7 @@ vec3 paperWinter(vec3 color, float height, vec2 gradient, vec2 world, float fp, 
   return paperMix(color, uPaperWinterInk.rgb, 0.5 * snow * density * line);
 }
 
-// paper.rs bake_paper, the per-pixel closure before the symbols' marks and the cavern ink. Returns the land share
+// The sheet's colour, normal and height before the symbols' marks and the cavern ink. Returns the land share
 // (0 outside the height grid or at sea: the sample is then final).
 float paperGround(vec2 world, float fp, out vec3 albedo, out vec3 normal, out float height) {
   albedo = uPaperColor;

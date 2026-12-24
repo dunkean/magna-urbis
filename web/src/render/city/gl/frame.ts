@@ -279,7 +279,7 @@ export function drawTownFrame(town: GpuTown, o: CityGlDrawOptions, lod: CityLod,
   const fills = (pages: FillPages<unknown> | undefined, layer: string, lines: boolean, bind?: (pack: FillPack) => void): void => {
     const c = pages?.counts[layer];
     if (!pages || !c || !(lines ? c.lines : c.triangles)) return;
-    if (lines && o.live && palette !== 'painted-map' && (strokePx(layer) * dpr > 1.001 || (pages === plan && d.detailedLines && (layer === 'blocks' || layer === 'parcels'))) && pages.pages.some(p => p.pack.outlines)) {
+    if (lines && o.live && !paletteLook.hairlineOutlines && (strokePx(layer) * dpr > 1.001 || (pages === plan && d.detailedLines && (layer === 'blocks' || layer === 'parcels'))) && pages.pages.some(p => p.pack.outlines)) {
       outlineStrokes(pages, layer, strokePx(layer));
       return;
     }

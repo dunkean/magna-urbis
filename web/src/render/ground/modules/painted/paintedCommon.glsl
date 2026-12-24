@@ -1,4 +1,4 @@
-// Painted map helpers shared by its passes: painted_map.rs pigments, water wash and crown laying, tree_brushes.rs brush choice
+// Painted map helpers shared by its passes: pigments, water wash and crown laying, brush choice
 // (Flora::pick) and atlas sampling (Atlas::level / Atlas::sample). Rust's mix / mix_color are a + (b - a) t: prmix / rmix.
 uniform vec3 uPaintGrass, uPaintMoss, uPaintDryGrass, uPaintStone, uPaintStrata, uPaintTown, uPaintSand, uPaintSeaDeep, uPaintSeaMiddle, uPaintSeaShallow;
 uniform vec3 uPaintWaterLine, uPaintFieldInk, uPaintOrchard, uPaintWood, uPaintCrownInk, uPaintCrownMean;
@@ -35,7 +35,7 @@ float pround(float x) {
   return sign(x) * floor(abs(x) + 0.5);
 }
 
-// painted_map.rs wash: smoothstep value noise over forest_hash gradients.
+// Smoothstep value noise over forest_hash gradients.
 float paintWash(vec2 p, uint seed) {
   vec2 a = floor(p), u = p - a;
   u = u * u * (3.0 - 2.0 * u);

@@ -1,6 +1,5 @@
 /**
- * Paper family modules (rust/crates/terrain/src/material/{paper.rs, hypsometry.rs, hillshade.rs, symbols.rs,
- * symbols/scalloped.rs}): parchment, engraving, illuminated, atlas, topographic, cadastre, watabou, blueprint,
+ * Paper family modules: parchment, engraving, illuminated, atlas, topographic, cadastre, watabou, blueprint,
  * minimal and the elevation sheets. Every continuous parameter is a uniform, so switching between these styles re-binds
  * and never recompiles.
  */
@@ -27,7 +26,7 @@ type Context = GroundBakeContext<PaperRecipeJson>;
 
 export const PAPER_PASS_MAINS = { ground: groundPass, marks: marksPass, scallops: scallopsPass, finish: finishPass } as const;
 
-/** Plain wood marks (density LOD) and scalloped marks (true size, symbols.rs `1 - smooth(3.125, 4, fp)`) are invisible from
+/** Plain wood marks (density LOD) and scalloped marks (true size, `1 - smooth(3.125, 4, fp)`) are invisible from
  * these footprints on; PAPER_MARK_FOOTPRINT and PAPER_SCALLOP_FOOTPRINT in GLSL. */
 export const PAPER_MARK_FOOTPRINT = 128;
 export const PAPER_SCALLOP_FOOTPRINT = 4;
@@ -183,14 +182,14 @@ export const paperMarks: GroundModule<PaperRecipeJson> = {
   textures: () => [paperBrushAtlas()],
 };
 
-// scalloped.rs field_hash (f64 value h / 2^32).
+// Lattice hash as a fraction of 2^32.
 function fieldHash(x: number, y: number, salt: number): number {
   let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(salt, 2246822519)) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-// scalloped.rs brush_hash(seed, 0, 0, 101) folded into the scallop salt: ((h as u64 * 0x7fff_ffff) >> 32) as u32.
+// brush_hash(seed, 0, 0, 101) folded into the scallop salt: ((h as u64 * 0x7fff_ffff) >> 32) as u32.
 function scallopSalt(seed: number): number {
   let h = Math.imul(seed >>> 0, 0x85ebca6b) >>> 0;
   h = Math.imul(h ^ 101, 0xc2b2ae35) >>> 0;
@@ -203,7 +202,7 @@ const VARIANTS = 24,
   SILHOUETTE_WIDTH = SAMPLES + 2;
 let silhouetteTable: GroundTextureData | undefined;
 
-// scalloped.rs silhouettes() and needle_radius(), in f64 like the Rust OnceLock table: row species * 24 + variant;
+// Crown silhouettes and needle radii: row species * 24 + variant;
 // columns 0..71 radii, 72 stretch, 73 needle radius.
 function silhouettes(): GroundTextureData {
   if (silhouetteTable) return silhouetteTable;
@@ -234,7 +233,7 @@ interface SpeciesLattice {
   origin: readonly number[];
 }
 
-// scalloped.rs species_noise hashes fract(sin(...) * 43758.5453) need f64 sin, so the lattice values over the occupation
+// The species noise hashes fract(sin(...) * 43758.5453) need f64 sin, so the lattice values over the occupation
 // raster (marks only exist where it has woods) are computed here, one texture per octave.
 const lattices = new WeakMap<object, SpeciesLattice>();
 const EMPTY_LATTICE: SpeciesLattice = { textures: ['uPaperSpecies1', 'uPaperSpecies3'].map(name => ({ name, width: 2, height: 2, format: 'r32f' as const, data: new Float32Array(4), filter: 'nearest' as const })), origin: [0, 0, 0, 0] };

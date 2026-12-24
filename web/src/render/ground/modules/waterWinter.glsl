@@ -1,4 +1,4 @@
-// Fresh-water sheets and coastal sea ice: water/winter.rs (pack surface, floes, sea ice, fresh ice). Winter::new is folded into the
+// Fresh-water sheets and coastal sea ice: pack surface, floes, sea ice, fresh ice. The season is folded into the
 // uniforms of waterBase.
 
 // Winter::sea_state: concentration, looseness.
@@ -26,7 +26,7 @@ float winterLead(float distance, float margin, float fp) {
   return clamp((min(distance + 0.5 * fp, margin) - max(distance - 0.5 * fp, -margin)) / fp, 0.0, 1.0);
 }
 
-// winter.rs plate: edge distance, id, offset to the floe seed.
+// Edge distance, id, offset to the floe seed.
 vec4 winterPlate(vec2 world, float scale, uint salt) {
   vec2 q = world / scale;
   ivec2 cell = ivec2(floor(q));
@@ -57,7 +57,7 @@ struct WaterPack {
   float body, cover, fracture;
 };
 
-// winter.rs pack_surface: warped floes in two sizes, slush and brash.
+// Warped floes in two sizes, slush and brash.
 WaterPack winterPack(vec3 water, vec2 world, float fp, uint seed, float c, float raw, vec2 gradient) {
   float t = clamp(raw, 0.0, 1.0), pw = max(fp, 0.3), resolved = 1.0 - sm(25.0, 60.0, fp), gate = sm(0.0, 0.25, c);
   float slush = (1.0 - sm(0.1, 0.8, t)) * gate;
@@ -93,7 +93,7 @@ WaterPack winterPack(vec3 water, vec2 world, float fp, uint seed, float c, float
   return WaterPack(mix(water, tone, body), body, body + (1.0 - body) * 0.65 * slush, fracture);
 }
 
-// winter.rs fresh_ice (job 0) and sea_ice (job 1) through one rolled loop, so pack_surface is inlined once (FXC cost).
+// Fresh ice (job 0) and sea ice (job 1) through one rolled loop, so pack_surface is inlined once (FXC cost).
 // sheet: fresh-ice rgb + cover of the water; sea: iced sea rgb + ice cover. A job whose input is off returns zero.
 void winterIces(LandSite site, FreshIce fi, bool freshOn, vec3 seaColor, bool seaOn, bool coarse, uint seed, out vec4 sheet, out vec4 sea) {
   sheet = vec4(0.0);

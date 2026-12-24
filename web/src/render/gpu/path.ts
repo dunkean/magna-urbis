@@ -1,5 +1,5 @@
 /**
- * Recorded paths for the GPU vector engine (design: web/out/vector-gpu-2026-11-12/DESIGN.md).
+ * Recorded paths for the GPU vector engine.
  *
  * `RecPath2D` is a native Path2D (when the platform has one) that also records its commands in a compact number stream,
  * so the CPU canvas and the display-list recorder draw the very same objects. `PlainPath` records only (the recorder's

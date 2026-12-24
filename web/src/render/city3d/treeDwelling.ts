@@ -7,6 +7,7 @@ import { type TreeDwelling } from '../cityTrees';
 import { RoofBuilder } from './roofGeometry';
 import { featureBox, featureDome } from './features';
 import { OPENING } from './materials';
+import { pointInRing } from '../util';
 
 /** All tree parts enter the existing sector/material batches, including rails. */
 export function treeDetails(roof: RoofBuilder, tree: TreeDwelling, base: number, wood: string, canopy: string): Point[] {
@@ -139,11 +140,7 @@ export function treeDetails(roof: RoofBuilder, tree: TreeDwelling, base: number,
 export function stiltPosts(roof: RoofBuilder, ring: readonly Point[], ground: number, h: number, floor: string, post: string, footAt: (x: number, y: number) => number): void {
   const xs = ring.map(p => p.x),
     ys = ring.map(p => p.y),
-    inside = (x: number, y: number): boolean => {
-      let c = false;
-      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if (ring[i].y > y !== ring[j].y > y && x < ((ring[j].x - ring[i].x) * (y - ring[i].y)) / (ring[j].y - ring[i].y) + ring[i].x) c = !c;
-      return c;
-    };
+    inside = (x: number, y: number): boolean => pointInRing(ring, x, y);
   const x0 = Math.min(...xs),
     x1 = Math.max(...xs),
     y0 = Math.min(...ys),

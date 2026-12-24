@@ -1,7 +1,7 @@
 /**
  * The look of a town in the 2D map: what a town element looks like, stated once for the town's renderers.
  *
- * Who reads it: the exact Canvas 2D town (canvas/town.ts, canvas/roofs.ts: captures, exports, sheets, the fallback
+ * Who reads it: the exact Canvas 2D town (canvas/town.ts: captures, exports, sheets, the fallback
  * display, every frame at rest the GPU town does not cover) and the GPU town (gl/styleTables.ts, gl/frame.ts: the live
  * compositor's town layer, and the exact-frame plan renderer).
  * Why: a rule held twice drifts, and every drift shows as a jump when the view comes to rest.

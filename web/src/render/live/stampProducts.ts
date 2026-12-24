@@ -67,15 +67,6 @@ export const STAMP_FLIP = 1 << 10;
 export const STAMP_DETAIL = 1 << 11;
 export const STAMP_KIND_SHIFT = 12;
 
-/** Native results are little endian and the response header has variable byte length. */
-export function readNativeStampPlan(bytes: Uint8Array): Float32Array {
-  if (bytes.byteLength % 4) throw new Error('Invalid stamp payload length');
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const plan = new Float32Array(bytes.byteLength / 4);
-  for (let i = 0; i < plan.length; i++) plan[i] = view.getFloat32(i * 4, true);
-  return checkStampPlan(plan);
-}
-
 /** Validate the shared instance format before an upload. */
 export function checkStampPlan<T extends Float32Array>(plan: T): T {
   if (plan.length < STAMP_HEADER || (plan.length - STAMP_HEADER) % STAMP_STRIDE || !Number.isFinite(plan[0]) || !Number.isFinite(plan[1]) || !(plan[2] > 0) || !Number.isFinite(plan[2])) throw new Error('Invalid stamp plan bounds');

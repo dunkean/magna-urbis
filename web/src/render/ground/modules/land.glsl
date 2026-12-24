@@ -1,11 +1,11 @@
-// land.rs: physical land from climate and substrate to occupation and canopy (LandTile::pixel), with ground_detail.rs
-// and the floor-only pigment of variants/light.rs. Satellite (render-v2) has no appearance stage, so the Diagnostic,
-// Neural, Multiscale and PaperWash branches of land.rs are not ported.
+// Physical land from climate and substrate to occupation and canopy, with the ground detail
+// and the floor-only pigment of the floor-only look. Satellite (render-v2) has no appearance stage, so the Diagnostic,
+// Neural, Multiscale and PaperWash branches are not here.
 
 // ForestAppearance (floor, crowns) as 0/1.
 uniform vec2 uLandForest;
 
-// land.rs LandSite; field names mirror Rust for C's water stage. resolvedCrown is always Some on land.
+// The land at one pixel, read by the water passes. resolvedCrown is always set on land.
 struct LandSite {
   vec2 world;
   bool inside;
@@ -86,7 +86,7 @@ struct LandEnv {
   vec3 diagnostic; // the Diagnostic look's land colour (look.glsl), unorm8 in the words
 };
 
-// The land-site intermediate between the site+substrate stage and the environment stage (see B-passes.md).
+// The land-site intermediate between the site+substrate stage and the environment stage.
 struct LandSiteSub {
   bool inside;
   Surface base; // level-0 surface
@@ -100,7 +100,7 @@ struct LandSiteSub {
   Substrate sub;
 };
 
-// The explicit intermediate between the "ground" and "cover" stages of LandTile::pixel (see B-passes.md for its packing).
+// The explicit intermediate between the "ground" and "cover" stages (packed by landPack.glsl).
 struct LandGround {
   bool inside;
   vec3 open; // open ground colour before the floor factor
@@ -131,7 +131,7 @@ struct LandGround {
   vec2 regionalForest;
 };
 
-// land.rs mineral_palette (open ground and the substrate diagnostic).
+// Mineral palette of the open ground and the substrate diagnostic.
 vec3 mineralPalette(float mineral) {
   vec3 dark = mix(vec3(0.19, 0.19, 0.175), vec3(0.39, 0.335, 0.27), sm(0.08, 0.35, mineral));
   vec3 pale = mix(vec3(0.68, 0.655, 0.57), vec3(0.49, 0.37, 0.285), sm(0.68, 0.94, mineral));

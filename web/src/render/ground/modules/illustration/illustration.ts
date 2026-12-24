@@ -1,5 +1,5 @@
 /**
- * The Illustration wash (brushes/mod.rs render, brushes/wash.rs color). Its recipe holds only the paper colour, the seed and an
+ * The Illustration wash. Its recipe holds only the paper colour, the seed and an
  * optional wash (atlas: colour or ink, climate). The foreground brush stamps (placement.rs, clearance.rs) are not part of the
  * tile: they are an instance plan retained beside the material revision (`brushStamps`), so this module bakes the wash alone.
  */

@@ -3,7 +3,7 @@ void main() {
   LandSite s;
   Material m;
   waterSiteUnpack(tWater0(), tWater1(), s, m);
-  // physical.rs: Appearance::finish_water sees the land sample before water (B: the Diagnostic water, physical/lookDiagnostic.glsl).
+  // The Diagnostic water finish sees the land before water (physical/lookDiagnostic.glsl).
   Material land = m;
   WaterFresh w = waterFreshUnpack(tFresh0(), tFresh1(), tFresh2());
   if (w.touched) {

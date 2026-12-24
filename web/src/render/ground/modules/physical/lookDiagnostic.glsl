@@ -1,6 +1,6 @@
-// diagnostic.rs: the Diagnostic look colours (land-env) and its water finish (for C's water compose).
+// The Diagnostic look colours (land-env) and its water finish (water-compose).
 
-// diagnostic.rs ramp: smooth steps through the stops (x = stop, yzw = colour), ending at the first stop above the value.
+// Smooth steps through the stops (x = stop, yzw = colour), ending at the first stop above the value.
 vec3 lookRamp(float value, vec4 s0, vec4 s1, vec4 s2, vec4 s3, vec4 s4, int count) {
   vec3 color = s0.yzw;
   float previous = s0.x;
@@ -14,7 +14,7 @@ vec3 lookRamp(float value, vec4 s0, vec4 s1, vec4 s2, vec4 s3, vec4 s4, int coun
   return color;
 }
 
-// diagnostic.rs land. a = (temperature, sand, clay, organic), b = (mineral, rock, moisture, grass), c = (woody, leaf, needle, glacier).
+// The land colour of a channel. a = (temperature, sand, clay, organic), b = (mineral, rock, moisture, grass), c = (woody, leaf, needle, glacier).
 vec3 lookDiagnostic(vec4 a, vec4 b, vec4 c, float snow) {
   int channel = uPhysicalLookChannel;
   if (channel == 0) {
@@ -30,7 +30,7 @@ vec3 lookDiagnostic(vec4 a, vec4 b, vec4 c, float snow) {
   return mix(mix(ground, vec3(0.62, 0.86, 0.96), frost), vec3(0.90, 0.96, 1.0), snow);
 }
 
-// diagnostic.rs water (Appearance::finish_water): the vegetation and snow channels' water over the land albedo. For C's water stage.
+// The vegetation and snow channels' water over the land albedo, for the water-compose pass.
 void lookDiagnosticWater(Material land, inout Material wet) {
   if (uPhysicalLookKind != 1) return;
   int channel = uPhysicalLookChannel;

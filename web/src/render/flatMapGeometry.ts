@@ -1,3 +1,5 @@
+import { pointInRing } from './util';
+
 export interface MinimalPoint {
   x: number;
   y: number;
@@ -29,21 +31,12 @@ export function* minimalWaterPolygons(rings: readonly (readonly MinimalPoint[])[
       return { points, minX, minY, maxX, maxY, area: Math.abs(area), depth: 0, holes: [] as (readonly MinimalPoint[])[] };
     })
     .sort((a, b) => b.area - a.area);
-  const contains = (ring: readonly MinimalPoint[], p: MinimalPoint): boolean => {
-    let inside = false;
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const a = ring[i],
-        b = ring[j];
-      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-    }
-    return inside;
-  };
   for (let i = 0; i < ordered.length; i++) {
     const ring = ordered[i],
       p = ring.points[0];
     for (let j = i - 1; j >= 0; j--) {
       const parent = ordered[j];
-      if (p.x < parent.minX || p.x > parent.maxX || p.y < parent.minY || p.y > parent.maxY || !contains(parent.points, p)) continue;
+      if (p.x < parent.minX || p.x > parent.maxX || p.y < parent.minY || p.y > parent.maxY || !pointInRing(parent.points, p.x, p.y)) continue;
       ring.depth = parent.depth + 1;
       if (ring.depth % 2) parent.holes.push(ring.points);
       break;

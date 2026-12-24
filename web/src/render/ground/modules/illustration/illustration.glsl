@@ -1,4 +1,4 @@
-// brushes/mod.rs render() and brushes/wash.rs color(): the Illustration sheet's watercolour wash under the foreground stamps.
+// The Illustration sheet's watercolour wash under the foreground stamps.
 // Everything is per pixel. The widest query is surrounding_relief's eight height taps at 3 x (map width / 65), sampled from the
 // tile's height pyramid level, so no world pass or Rust precompute is needed.
 uniform vec3 uIllusPaper;
@@ -9,7 +9,7 @@ uint illusSeed() {
   return uint(uIllusSeed.x) | (uint(uIllusSeed.y) << 16);
 }
 
-// wash.rs hash (forest_hash on the z = 0 plane) and pigment_hash, as fractions of 2^32.
+// The noise hash (forest_hash on the z = 0 plane) and the pigment hash, as fractions of 2^32.
 float illusHash(ivec2 c, uint seed, bool pigment) {
   uvec2 v = uvec2(c);
   uint h = v.x * 0x9e3779b9u ^ v.y * 0x85ebca6bu ^ seed;
@@ -22,7 +22,7 @@ float illusHash(ivec2 c, uint seed, bool pigment) {
   return float(h ^ (h >> 16)) / 4294967296.0;
 }
 
-// wash.rs noise_with: smoothstep value noise (Rust mixes in f64; f32 here).
+// Smoothstep value noise.
 float illusNoise(vec2 p, uint seed, bool pigment) {
   vec2 f = floor(p), t = p - f;
   ivec2 c = ivec2(f);
@@ -32,7 +32,7 @@ float illusNoise(vec2 p, uint seed, bool pigment) {
   return top * (1.0 - t.y) + bottom * t.y;
 }
 
-// wash.rs over(): the colour (0..255) shaded, greyed to ink on the ink atlas, laid over the paper.
+// The colour (0..255) shaded, greyed to ink on the ink atlas, laid over the paper.
 vec3 illusOver(vec3 color, float shade, float alpha) {
   color *= shade;
   if (uIllusWash.y > 0.0) color = vec3(255.0 - (255.0 - dot(color, vec3(0.3, 0.59, 0.11))) * 0.55);
@@ -62,7 +62,7 @@ int illusLanduse(uvec4 b) {
   return cls >= 7u && cls <= 9u ? 7 : cls == 1u ? 1 : cls == 3u ? 3 : cls == 4u ? 4 : cls == 5u ? 5 : b.y > 128u ? 9 : cls == 2u ? 2 : cls == 6u ? 6 : cls == 10u ? 8 : 0;
 }
 
-// wash.rs cover(): woods, mountain, dryness and snow of open ground (the wash reads neither wet nor temperature).
+// Woods, mountain, dryness and snow of open ground (the wash reads neither wet nor temperature).
 vec4 illusCover(float height, float slope, float relief, float tpi) {
   float t = uIllusWash.z - 0.0065 * height;
   float valley = sm(0.0, -0.12, tpi), ridge = sm(0.0, 0.12, tpi);
@@ -86,7 +86,7 @@ vec3 illusColor(vec2 at, float height, vec2 gradient, int lod, float fp) {
   if (mHasOccupation() && mHasLandDetail() && illusTexel(uLandDetailRect, textureSize(uLandDetail, 0).x, at, t)) {
     uvec4 d = texelFetch(uLandDetail, t, 0);
     if (d.w > 0u) {
-      // wash.rs holding(): crop tone, ploughed furrows across the strip, a slow pigment band and the darker strip edge.
+      // Crop tone, ploughed furrows across the strip, a slow pigment band and the darker strip edge.
       int crop = min(int(d.x) * 60 / 2295, 6);
       vec3 tone = crop == 0 ? vec3(176, 190, 112) : crop == 1 ? vec3(198, 200, 112) : crop == 2 ? vec3(224, 204, 120) : crop == 3 ? vec3(230, 190, 104) : crop == 4 ? vec3(210, 168, 92) : crop == 5 ? vec3(196, 178, 120) : vec3(150, 116, 78);
       vec3 base = landuse == 4 ? vec3(158, 172, 96) : landuse == 5 ? vec3(150, 163, 92) : tone;

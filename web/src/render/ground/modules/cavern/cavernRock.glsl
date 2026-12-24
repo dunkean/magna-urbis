@@ -1,4 +1,4 @@
-// cavern.rs rock(): dark stone with tint, ridged cracks, fine grain, wind facets and basalt-like columns on the flats.
+// Dark stone with tint, ridged cracks, fine grain, wind facets and basalt-like columns on the flats.
 
 // One crack octave (period, sharpness, strength) of rock()'s table.
 vec3 cavernCrackOctave(int i) {

@@ -27,7 +27,20 @@ A field can already appear as crop rows on Satellite and as a parcel on Cadastre
 
 ## Implementation cards
 
-All cards describe future work. “Matrix” means the matched style × gesture run defined in Lot 0. File paths in the cards and inventory start at `web/src/` unless prefixed with `web/` or `rust/`.
+**Status, 24 December 2026** (read from the code, not from a new matrix run). Paths in the cards and inventory are those of 3 December.
+
+| Lot | State |
+|---|---|
+| 0 | Landed (`8f69d330`, `web/scripts/style_matrix.mjs`). |
+| 1 | Mostly landed: products share `productRevision`. There is no `VegetationSnapshot` type. |
+| 2 | Mostly landed (`3533c08f`). |
+| 3 | Landed (`8b7858cd`, `render/live/retained.ts`, nine layers). |
+| 5 | Partly landed. |
+| 6 | Mostly landed (`00d57dc8`, `109fa462`, `render/vegetation/placement.ts`). |
+| 7 | Open. The unused first geometry modules were removed on 24 December. |
+| 4, 8, 9 | Not checked for this status. |
+
+“Matrix” means the matched style × gesture run defined in Lot 0. File paths in the cards and inventory start at `web/src/` unless prefixed with `web/` or `rust/`.
 
 ### Lot 0 · Establish the baseline · Tooling
 
@@ -89,7 +102,7 @@ All cards describe future work. “Matrix” means the matched style × gesture 
 
 - **Goal.** A reach has the same banks, wet/dry state and crossings in material, ink, forest clearance and export.
 - **Scope.** Publish geometry by immutable network × effective regime, with local moat/crossing cuts as dependencies. Preserve native vector water, hydrology-grid and imported/projected inputs. Share centrelines, physical widths, lake masks and bed edges. Derive persistent riparian vegetation from the same network’s long-term flow, so a seasonal ink change cannot move stable roots. Recipes keep ink width, colour and treatment. Route engine-side forest preparation through the same input definition.
-- **Files.** `v2/display/{materialInputs,waterProducts}.ts`, `v2/{displayForest,exportTrees,engine}.ts`, `ui/{vectorWaterRender,retainedWaterRegime}.ts`.
+- **Files.** `v2/display/{materialInputs,waterProducts}.ts`, `v2/{displayForest,exportTrees,engine}.ts`, `ui/vectorWaterRender.ts`.
 - **Gate.** Matrix parity. Add one shared fixture for a dry reach, winter ice, a bridge and a moat, with equal-count geometry edits and undo. Compare all four readers, wet street cuts and exported bounds.
 - **Delete / stop.** Remove per-reader segment extraction and private masks once readers have migrated. Preserve warranted differences in drawn line width and the cost of the fastest path for each style.
 
@@ -241,7 +254,7 @@ Use the row for each mechanism named in the preset table. A drawable previous re
 
 ## Addendum · Layers and shared tree placement (R-5, 11 December 2026)
 
-This addendum responds to the owner’s request for modular layers reusable across styles and shared tree placement. It refines Lots 1, 2 and 6. Lot 0 (`web/scripts/style_matrix.mjs`) and Lot 3 (`render/live/retained.ts`, nine layers) have landed. Lot 7 has started (`render/retainedWaterGeometry.ts`). `VegetationSnapshot` and Lot 6 are open.
+This addendum responds to the owner’s request for modular layers reusable across styles and shared tree placement. It refines Lots 1, 2 and 6. Lot 0 (`web/scripts/style_matrix.mjs`) and Lot 3 (`render/live/retained.ts`, nine layers) have landed. The status table above the cards gives the state of the other lots.
 
 **Layer model.** A layer draws one input product with one output mechanism under recipe parameters. It never assembles its own inputs, so styles reuse it by changing parameters. Lot 2’s `passes` entries gain `input` and `output` kinds.
 

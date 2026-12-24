@@ -1,5 +1,5 @@
 /**
- * Public types of the GPU vector engine (design: web/out/vector-gpu-2026-11-12/DESIGN.md).
+ * Public types of the GPU vector engine.
  *
  * One map description, two drawing engines. The cartography (render/cartography/vector.ts drawVector and the helpers
  * it calls) issues Canvas 2D calls. The CPU engine sends them to a real CanvasRenderingContext2D; the GPU engine sends

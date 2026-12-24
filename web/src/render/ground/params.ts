@@ -3,7 +3,7 @@
  * uniforms `u<Group>_<member>`, declared in TS next to the module. The defaults are the literals they replaced, so a style
  * without overrides bakes the same pixels; a style overrides members through `recipe.params[group][member]`, validated
  * when the style resolves (paramRegistry.ts). Plain uniforms keep each program's FXC cold compile where it was (lot 1
- * measurements in web/out/gpu-bake/p3/I-report.md); a parameter change re-binds and never recompiles.
+ * measurements); a parameter change re-binds and never recompiles.
  */
 import type { GroundUniformValue } from './module';
 

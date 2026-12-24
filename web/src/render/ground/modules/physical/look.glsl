@@ -5,17 +5,17 @@ uniform int uPhysicalLookKind;
 uniform int uPhysicalLookChannel; // Diagnostic: 0 substrate, 1 moisture, 2 vegetation, 3 snow
 uniform int uPhysicalLookBrushes; // Multiscale forest brushes
 
-// Neural and Multiscale replace the substrate and skip the occupation paint (land.rs variant_substrate).
+// Neural and Multiscale replace the substrate and skip the occupation paint.
 bool lookVariantSubstrate() {
   return uPhysicalLookKind == 2 || uPhysicalLookKind == 3;
 }
 
-// land.rs woodland_appearance: Neural or brushed Multiscale over the forest floor keep the stand cover and land classes.
+// Neural or brushed Multiscale over the forest floor keep the stand cover and land classes.
 bool lookWoodland() {
   return uLandForest.x > 0.0 && (uPhysicalLookKind == 2 || (uPhysicalLookKind == 3 && uPhysicalLookBrushes != 0));
 }
 
-// land.rs physical_canopy: Satellite.
+// The physical canopy: Satellite only.
 bool lookPhysicalCanopy() {
   return uLandForest.x > 0.0 && uPhysicalLookKind == 0;
 }

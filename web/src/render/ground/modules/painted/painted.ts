@@ -1,6 +1,6 @@
 /**
- * Painted map modules (painted_map.rs, tree_brushes.rs). The painted recipe reaches them as a Physical recipe carrying the
- * paint (`paintedContext`, families/painted-map.ts): PaintedMapRecipe::prepare builds exactly that Physical recipe for the
+ * Painted map modules. The painted recipe reaches them as a Physical recipe carrying the
+ * paint (`paintedContext`, families/painted-map.ts), which it builds for the
  * shared land and water samplers, so the climate, land use, stand, relief and water modules bind their usual uniforms.
  */
 import type { MaterialRecipe } from '../../../style/spec';

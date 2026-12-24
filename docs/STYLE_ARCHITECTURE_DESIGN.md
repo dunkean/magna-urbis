@@ -206,7 +206,7 @@ export const satellite = {
   label: 'Satellite',
   layers: [
     { id: 'ground', source: 'terrain', pass: 'ground.tiles', bake: ['land', 'crowns', 'water'],
-      knobs: { material: 'render-v2', paperWash: 0, coastWaves: true, crownDetail: 'plain' } },
+      knobs: { material: 'render-v2', paperWash: 0, coastWaves: true } },
     { id: 'water', source: 'water', pass: 'ground.tiles', knobs: { look: 'natural', seaInMaterial: true, riverWidth: 'physical', ramp: [[0, '#1a4d5c'], [1, '#051126']], band: 0.016 } },
     { id: 'land', source: 'landuse', pass: 'vector.replay', knobs: { fills: 'material', furrows: true, hedges: true, opacity: 1 } },
     { id: 'roads', source: 'roads', pass: 'vector.replay', lod: { from: 0.02 },

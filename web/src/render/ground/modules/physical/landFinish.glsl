@@ -1,4 +1,4 @@
-// physical.rs: the appearance finish_land of Neural (with neural::blend_forest) and brushed Multiscale, between
+// The land finish of the Neural (with its forest blend) and brushed Multiscale looks, between
 // land-cover and water. Satellite and the diagnostics have none: the pass then copies the land-cover words unchanged.
 
 void landFinish(vec2 world, LandGround g, LandPaint p, inout LandSite site, inout Material m) {

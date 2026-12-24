@@ -10,6 +10,7 @@
  * It is a function of the position and of the spline's value and gradient alone, so nothing is stored, and it is zero a
  * cell and a half away from the shore. */
 import { FRACTAL_ROTATIONS } from '../../../rust/bridge/terrainAdjust';
+import { smoothstep } from './util';
 
 /** Distance from the spline's zero line (value over gradient, in cells) at which the offset has vanished. */
 export const SHORE_DETAIL_REACH = 1.5;
@@ -72,10 +73,6 @@ function gnoise(x: number, y: number, seed: number): number {
     v = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
   return ((a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v) * 1.4;
 }
-const smoothstep = (a: number, b: number, v: number): number => {
-  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 /** Height offset (m) at a world point where the spline has this value and slope (m, m/m), on cells of `cell` metres. */
 export function shoreOffset(x: number, y: number, height: number, slope: number, cell: number): number {
@@ -121,23 +118,4 @@ ${OCTAVES.map(([wavelength, amplitude], k) => {
   return `  sum += ${amplitude.toFixed(2)} * shoreNoise(vec2(world.x * ${c} - world.y * ${s}, world.x * ${s} + world.y * ${c}) / (${wavelength.toFixed(1)} * cell), ${OCTAVE_SEED * (k + 1)}u);`;
 }).join('\n')}
   return slope * cell * rough * sum * smoothstep(0.0, 1.0, 1.0 - abs(h) / reach);
-}`;
-
-const vec4 = (index: 0 | 1): string => `vec4(${OCTAVES.map(o => o[index].toFixed(2)).join(', ')})`;
-/** The same offset for a fragment (`s`: height and gradient). Octaves under two pixels fade out, as in `detail`. */
-export const SHORE_DETAIL_GLSL = `
-float shoreOffset(vec2 world, vec3 s) {
-  float reach = length(s.yz) * uFieldCell * ${SHORE_DETAIL_REACH.toFixed(2)};
-  if (abs(s.x) >= reach) return 0.0;
-  float rough = clamp(0.15 + 0.6 * smoothstep(0.03, 0.22, length(s.yz)) + 0.45 * gnoise(world / (uFieldCell * ${STRETCH.toFixed(1)}), ${STRETCH_SEED}u).x, 0.08, 1.0);
-  vec4 wave = ${vec4(0)}, size = ${vec4(1)};
-  float sum = 0.0;
-  for (int k = 0; k < ${OCTAVES.length}; k++) {
-    float wavelength = wave[k] * uFieldCell;
-    float weight = clamp(wavelength / uPx * 0.5 - 1.0, 0.0, 1.0);
-    if (weight <= 0.0) break;
-    float c = cos(ROT[k]), sn = sin(ROT[k]);
-    sum += size[k] * weight * gnoise(vec2(world.x * c - world.y * sn, world.x * sn + world.y * c) / wavelength, uint(${OCTAVE_SEED} * (k + 1))).x;
-  }
-  return reach / ${SHORE_DETAIL_REACH.toFixed(2)} * rough * sum * smoothstep(0.0, 1.0, 1.0 - abs(s.x) / reach);
 }`;

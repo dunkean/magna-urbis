@@ -38,7 +38,6 @@ Custom canopy is recalculated from the retained altitudes and water, with a sepa
 ## Implementation and verification
 
 - `web/src/ui/renderSettingsPanel.ts`: common structure, categories, pickers and color reset.
-- `web/src/ui/benchRenderSettings.ts`: adaptation of the existing Terrainbench and Citybench controls.
 - `web/src/v2/renderControls.ts`: adaptation of the V2 preferences and French/English translations.
 - `web/src/render/customColors.ts`: isolated palette overrides and rendering capabilities.
 - `web/src/v2/displayForest.ts`: adaptation of the forest to the retained data.
