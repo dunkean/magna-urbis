@@ -5,9 +5,11 @@
  * application starts from the generated land, whatever was edited before.
  */
 import type { Farmstead, LandArea, LandKind, LandUseLayer, Polygon, Polyline, PolyH, Vec2, World } from '../gen/types';
-import { tryDifference } from '../gen/geo/bool';
+import { tryDifference, tryIntersection } from '../gen/geo/bool';
+import { changedBox, sameShape, windowed } from './ringWindow';
 import { cutArea } from './sculpt/landStroke';
-import { bbox, ringArea, urbanLayers } from './zoneLayers';
+import { bbox, pointInShape, ringArea, urbanLayers } from './zoneLayers';
+import { distToRing } from '../gen/geo/poly';
 import type { EditRect } from './localEditRegion';
 
 /** What a shape can become: the base kinds and the classes that look different on the map. */
@@ -39,7 +41,7 @@ export const landEditsOf = (settings: { landEdits?: LandEdit[] }, world: Pick<Wo
 };
 
 const MAX_EDITS = 5000;
-const MAX_POINTS = 20000;
+const MAX_POINTS = 500000;
 const isPoint = (p: unknown): p is Vec2 => !!p && Number.isFinite((p as Vec2).x) && Number.isFinite((p as Vec2).y);
 const isRing = (value: unknown): value is Polygon => Array.isArray(value) && value.length >= 3 && value.length <= MAX_POINTS && value.every(isPoint);
 const isFarm = (own: Farmstead): boolean => !!own && isPoint(own.pos) && isRing(own.yard) && Array.isArray(own.buildings) && own.buildings.every(isRing) && (own.lot === undefined || isRing(own.lot));
@@ -132,12 +134,18 @@ export function areaOf(type: LandType, poly: Polygon, from?: LandArea, holes?: P
   return { ...area, fieldLayout: 'parcel' };
 }
 
-function signature(edits: readonly LandEdit[]): string {
-  let h = 2166136261;
-  const text = JSON.stringify(edits);
+const hashes = new WeakMap<LandEdit, number>();
+/** An edit is replaced, never changed: a large wood is read once. */
+function hashOf(edit: LandEdit): number {
+  let h = hashes.get(edit);
+  if (h !== undefined) return h;
+  h = 2166136261;
+  const text = JSON.stringify(edit);
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
-  return `${edits.length}:${(h >>> 0).toString(36)}`;
+  hashes.set(edit, h);
+  return h;
 }
+const signature = (edits: readonly LandEdit[]): string => `${edits.length}:${(edits.reduce((h, edit) => Math.imul(h ^ hashOf(edit), 16777619), 2166136261) >>> 0).toString(36)}`;
 /** The land use as the generation left it. */
 export function generatedAreas(landuse: LandUseLayer): LandArea[] {
   if (!landuse.replaced) return landuse.areas;
@@ -245,20 +253,69 @@ function obstacles(world: World): { shape: PolyH; box: Box }[] {
 
 /** The area without the shapes; the same one when they only touch it. Its strips stay where they were, in their order. */
 function cutHolding(area: LandArea, shapes: { shape: PolyH; box: Box }[]): LandArea[] {
-  const near = shapes.filter(shape => meet(shape.box, bbox(area.poly)));
+  const box = bbox(area.poly),
+    near = shapes.filter(shape => meet(shape.box, box));
   if (!near.length) return [area];
+  // The generated ground of an edit is this very area.
+  if (near.some(({ shape }) => sameShape(shape, { outer: area.poly, holes: area.holes ?? [] }))) return [];
   const pieces = cutArea(area, near).filter(piece => piece === area || ringArea(piece.poly) > 1),
     size = (a: LandArea): number => ringArea(a.poly) - (a.holes ?? []).reduce((sum, hole) => sum + ringArea(hole), 0);
   if (pieces.reduce((sum, piece) => sum + size(piece), 0) > size(area) - 1) return [area];
   if (!area.strips?.length || pieces.length !== 1) return pieces;
   const strips = area.strips.flatMap(strip => {
-    const cut = tryDifference({ outer: strip, holes: [] }, ...near.map(({ shape }) => shape));
+    const cut = tryDifference(
+      { outer: strip, holes: [] },
+      ...near.flatMap(({ shape }) => {
+        const part = windowed(shape, box);
+        return part ? [part === 'covers' ? shape : part] : [];
+      }),
+    );
     if (cut.failed) return [strip];
     // A strip wholly gone leaves an empty one: the crops go by their order.
     return cut.pieces.length ? cut.pieces.slice(0, 1).map(piece => piece.outer) : [[strip[0], strip[0], strip[0]]];
   });
   const { fieldLayout: _layout, ...piece } = pieces[0];
   return [{ ...piece, ...(area.fieldLayout ? { fieldLayout: area.fieldLayout } : {}), strips }];
+}
+
+type Boxed = { shape: PolyH; box: Box };
+const boxed = (shapes: readonly PolyH[]): Boxed[] => shapes.map(shape => ({ shape, box: bbox(shape.outer) }));
+/** The part of the shapes inside a box. */
+function within(shapes: readonly Boxed[], [x0, y0, x1, y1]: Box): Boxed[] {
+  const frame: PolyH = {
+    outer: [
+      { x: x0, y: y0 },
+      { x: x1, y: y0 },
+      { x: x1, y: y1 },
+      { x: x0, y: y1 },
+    ],
+    holes: [],
+  };
+  return shapes.flatMap(one => {
+    const part = meet(one.box, [x0, y0, x1, y1]) ? windowed(one.shape, [x0, y0, x1, y1]) : undefined;
+    if (!part) return [];
+    if (part === 'covers') return boxed([frame]);
+    const { pieces, failed } = tryIntersection(part, frame);
+    return failed ? [one] : boxed(pieces);
+  });
+}
+/** Whether one shape lies in the other by more than a common side drawn twice (3 m), read at some of their points. */
+function overlapping(area: LandArea, { shape, box }: Boxed): boolean {
+  const own = bbox(area.poly),
+    part = meet(box, own) ? windowed(shape, own) : undefined;
+  if (!part) return false;
+  if (part === 'covers') return true;
+  const deep = (points: Polygon, { outer, holes }: PolyH): boolean => {
+    const step = Math.ceil(points.length / 48);
+    return points.some((p, i) => i % step === 0 && pointInShape(p, outer, holes) && [outer, ...holes].every(ring => distToRing(ring, p) > 3));
+  };
+  return (
+    deep(area.poly, part) ||
+    deep(
+      part.outer.filter(p => p.x > own[0] && p.x < own[2] && p.y > own[1] && p.y < own[3]),
+      { outer: area.poly, holes: area.holes ?? [] },
+    )
+  );
 }
 
 /** The land use with exactly these edits; the same layer when it already carries them. */
@@ -280,20 +337,19 @@ export function withLandEdits(world: World, edits: readonly LandEdit[]): World {
       return list.length === 1 && list[0] === entry.list[0] ? entry : { at: entry.at, list };
     });
   for (const edit of edits) {
-    const boxed = (shapes: PolyH[]) => shapes.map(shape => ({ shape, box: bbox(shape.outer) }));
-    const pieces = edit.area
-        ? cutArea(
-            edit.area,
-            blocked.filter(o => meet(o.box, bbox(edit.area!.poly))),
-          )
-        : [],
+    // A generated shape already fits its neighbours and the water: only the ground it gained is cut.
+    const [from] = edit.ground,
+      own = edit.ground.length === 1 && !edit.wipe ? base.findIndex(one => one.poly.length === from.outer.length && sameShape(from, { outer: one.poly, holes: one.holes ?? [] })) : -1,
+      gained = own >= 0 && edit.area ? changedBox(from.outer, edit.area.poly) : undefined;
+    const pieces = edit.area ? cutArea(edit.area, own < 0 ? blocked : gained ? within(blocked, gained) : []) : [],
       over = boxed(edit.area ? [{ outer: edit.area.poly, holes: edit.area.holes ?? [] }] : edit.wipe ? edit.ground : []),
       // The ground an edit frees is generated ground: a shape drawn there since stays.
-      cleared = [...boxed(edit.ground), ...over];
+      cleared = [...boxed(edit.ground), ...over],
+      gain = gained ? within(over, gained) : [];
     const without = (area: LandArea, shapes: typeof over): LandArea[] => cutHolding(area, shapes),
-      cut = (area: LandArea): LandArea[] => without(area, cleared);
+      cut = (area: LandArea): LandArea[] => without(area, own < 0 || cleared.some(shape => overlapping(area, shape)) ? cleared : gain);
     current = current.map(entry => {
-      const list = entry.list.flatMap(cut);
+      const list = entry.at === own ? [] : entry.list.flatMap(cut);
       return list.length === entry.list.length && list.every((piece, i) => piece === entry.list[i]) ? entry : { at: entry.at, list };
     });
     drawn = drawn.flatMap(area => without(area, over));

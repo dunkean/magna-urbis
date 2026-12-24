@@ -2,10 +2,22 @@ import type { View } from '../render/view';
 import type { ScreenProjection } from '../render/world/camera';
 import type { Vec2 } from '../gen/types';
 
+/** The points past which an outline no longer follows the map while it moves. */
+const HEAVY = 600;
+const REST_MS = 120;
+/** Pixels between two points of a heavy outline. */
+const STEP_PX = 2;
+
+const thinned = (ring: readonly Vec2[], step: number): readonly Vec2[] => {
+  let last: Vec2 | undefined;
+  return ring.filter(p => (!last || Math.abs(p.x - last.x) + Math.abs(p.y - last.y) >= step) && (last = p));
+};
+
 /** A screen-width outline, kept aligned while the map pans and zooms. In the top view the SVG's view box follows the
  * view (no point is moved); in a tilted view (`projection().tilted`) the rings are projected onto the relief again
  * whenever the projection changes, a point behind the eye breaking its ring. `highlight` tints the volume of a selected
- * building in the tilted view (its volume id), cleared by every other selection. */
+ * building in the tilted view (its volume id), cleared by every other selection. A wood or a shore of thousands of
+ * points steps aside while the map moves and is drawn at the detail of the screen once it rests. */
 export function createSelectionOverlay(map: HTMLElement, getView: () => View, projection: () => ScreenProjection, highlight: (volume: string | undefined) => void) {
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg'),
@@ -34,6 +46,9 @@ export function createSelectionOverlay(map: HTMLElement, getView: () => View, pr
   map.append(caption);
   let anchor: Vec2 | undefined,
     shown: readonly (readonly Vec2[])[] = [],
+    /** The rings as given, when they are too heavy to follow the map. */
+    heavy: typeof shown | undefined,
+    resting = 0,
     /** The path of the rings in world metres (top view), and the projection the screen path was last made for. */
     worldPath = '',
     projected: ScreenProjection | undefined,
@@ -43,11 +58,29 @@ export function createSelectionOverlay(map: HTMLElement, getView: () => View, pr
     halo.setAttribute('d', d);
     path.setAttribute('d', d);
   };
+  const pathOf = (rings: typeof shown): string => rings.map(ring => `M${ring.map(p => `${p.x},${p.y}`).join('L')}Z`).join('');
+  /** A heavy outline at the detail of the screen, without the clearings too small to be seen. */
+  function lighten(rings: typeof shown): void {
+    const step = STEP_PX / getView().scale;
+    shown = rings.map(ring => thinned(ring, step)).filter(ring => ring.length >= 3);
+    worldPath = pathOf(shown);
+  }
   function refresh(): void {
     if (!anchor && !shown.length) return;
     // Viewer navigation retains this projection until the camera, size or relief changes.
+    if (projection() === projected) return;
+    if (!heavy) return place();
+    svg.style.visibility = 'hidden';
+    clearTimeout(resting);
+    resting = window.setTimeout(() => {
+      if (heavy) lighten(heavy);
+      setPath(worldPath);
+      place();
+      svg.style.visibility = '';
+    }, REST_MS);
+  }
+  function place(): void {
     const current = projection();
-    if (current === projected) return;
     const view = getView(),
       w = map.clientWidth,
       h = map.clientHeight;
@@ -96,8 +129,12 @@ export function createSelectionOverlay(map: HTMLElement, getView: () => View, pr
     set(rings?: readonly (readonly Vec2[])[], name?: string, volume?: string): void {
       highlight(volume);
       svg.style.display = rings?.length ? '' : 'none';
+      clearTimeout(resting);
+      svg.style.visibility = '';
       shown = (rings ?? []).filter(ring => ring.length >= 3);
-      worldPath = shown.map(ring => `M${ring.map(p => `${p.x},${p.y}`).join('L')}Z`).join('');
+      heavy = shown.reduce((sum, ring) => sum + ring.length, 0) > HEAVY ? shown : undefined;
+      if (heavy) lighten(heavy);
+      else worldPath = pathOf(shown);
       projected = undefined;
       setPath(worldPath);
       const ring = rings?.[0];
@@ -105,7 +142,7 @@ export function createSelectionOverlay(map: HTMLElement, getView: () => View, pr
       caption.textContent = name ?? '';
       named = !!name;
       caption.hidden = !name || !anchor;
-      refresh();
+      if (anchor) place();
     },
   };
 }

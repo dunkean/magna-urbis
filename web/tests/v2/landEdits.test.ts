@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Farmstead, LandArea, World } from '../../src/gen/types';
 import { areaOf, landEditsMissing, landEditsOf, stripsOver, validateLandEdits, withLandEdits, type LandEdit } from '../../src/v2/landEdits';
-import { bentRing, crossesItself, landAt } from '../../src/v2/landShapes';
+import { bentRing, closedOver, crossesItself, landAt } from '../../src/v2/landShapes';
 import { basinsOf, townGround } from '../../src/v2/constructionLayers';
 import { recordTownRoads, replayRegionalRoads, roadOverridesOn, townRoadSource, withoutTownRoads } from '../../src/v2/roadOverrides';
 import { connectPlace, nextTargets, roadTargets, type RoadTarget } from '../../src/v2/townRoads';
@@ -115,6 +115,19 @@ describe('outlines', () => {
     const [a, b, c, d] = box(0, 0, 10, 10);
     expect(crossesItself([a, b, c, d])).toBe(false);
     expect(crossesItself([a, c, b, d])).toBe(true);
+  });
+  it('closes over a gap it is pulled across, and is refused when it would be cut in two', () => {
+    const p = (x: number, y: number) => ({ x, y });
+    // A wood around a glade open to the west: its northern bank pulled over the southern one shuts the glade in.
+    const wood = [p(0, 0), p(300, 0), p(300, 300), p(0, 300), p(0, 160), p(200, 200), p(200, 100), p(0, 140)],
+      shut = closedOver(wood.map(q => (q === wood[7] ? p(0, 175) : q)))!;
+    expect(shut.outer.length).toBeGreaterThan(4);
+    expect(shut.holes).toHaveLength(1);
+    expect(shut.holes[0].every(q => q.x > 0 && q.x <= 200)).toBe(true);
+    expect(crossesItself(shut.outer)).toBe(false);
+    expect(closedOver(wood)).toEqual({ outer: wood, holes: [] });
+    // One side pulled through the other: two woods.
+    expect(closedOver([p(0, 0), p(150, 120), p(300, 0), p(300, 100), p(150, 60), p(0, 100)])).toBeUndefined();
   });
 });
 describe('construction layers', () => {

@@ -5,6 +5,7 @@
 import type { LandArea, LandKind, Polygon, Vec2, World } from '../../gen/types';
 import { tryDifference, type PolyH } from '../../gen/geo/bool';
 import { marchingSquares } from '../../gen/terrain/contour';
+import { windowed } from '../ringWindow';
 import { bbox, paintBlockers, pointInRing, ringArea } from '../zoneLayers';
 
 export type LandPaint = LandKind | 'clear';
@@ -104,7 +105,13 @@ export function contourShapes(field: Float32Array, w: number, h: number, cell: n
 /** An area without the ground of `shapes`; the area itself when they do not meet or cannot be told apart. */
 export function cutArea(area: LandArea, shapes: readonly { shape: PolyH; box: readonly number[] }[]): LandArea[] {
   const box = bbox(area.poly),
-    over = shapes.filter(shape => overlaps(shape.box, box)).map(shape => shape.shape);
+    over: PolyH[] = [];
+  for (const { shape, box: around } of shapes) {
+    if (!overlaps(around, box)) continue;
+    const part = windowed(shape, box);
+    if (part === 'covers') return [];
+    if (part) over.push(part);
+  }
   if (!over.length) return [area];
   const cut = tryDifference({ outer: area.poly, holes: area.holes ?? [] }, ...over);
   if (cut.failed) return [area];

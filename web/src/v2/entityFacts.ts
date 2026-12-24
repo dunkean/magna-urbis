@@ -13,7 +13,8 @@ import type { Entity, EntityKind, TownHit } from './entityPick';
 import type { RustRegionSnapshot } from './region';
 import { activitySitesOf } from './activitySites';
 import { townUrban } from './edits';
-import { standaloneIdOf } from './standaloneBuildings';
+import { standaloneBuildingsOf, standaloneIdOf } from './standaloneBuildings';
+import { CASTLE } from './standaloneCastle';
 import { curtainRing, enclosureOf } from './wallShape';
 import { gateApproaches, gateDitchCrossing } from './wallPassages';
 import { numberLocale, registerMessages, translate } from './i18n';
@@ -21,6 +22,7 @@ import { localFacts } from './localFacts';
 import { featureDisplayName, settlementDisplayName } from './mapPresentation';
 import { nativeCityRecords } from './nativeProducts';
 import { subdivisionLabelIds, subdivisionNameEntry } from './subdivisionLabel';
+import { registerTexts } from './editTexts';
 import { displayUnit, formatDistance, getDistanceUnit, unitFactor } from './units';
 import { urbanRoleChoices } from './urbanRoleNames';
 import { activityKindLabel, activitySiteLabel, urbanCultureLabel } from './urbanLabelNames';
@@ -148,6 +150,10 @@ const NAME_KINDS: Partial<Record<EntityKind, readonly NameKind[]>> = { building:
 
 const capital = (text: string): string => text.replace(/[-_]+/g, ' ').replace(/^./, c => c.toUpperCase());
 /** An engine identifier as text: its registered label, else the identifier itself. */
+/** What the engine calls the use of a lot. */
+const LOT_USES: Record<string, string> = { plot: 'House lot', garden: 'Garden', place: 'Square', compound: 'Compound', market: 'Market', reserve: 'Open reserve', common: 'Common ground', residual: 'Leftover ground', court: 'Court' };
+const STREET_KINDS: Record<string, string> = { radial: 'Main street', ring: 'Ring street', street: 'Street', lane: 'Lane', close: 'Dead end', quay: 'Quay', 'wall-lane': 'Lane along the wall', track: 'Track', boundary: 'Edge of the town' };
+registerTexts([...Object.values(LOT_USES), ...Object.values(STREET_KINDS)]);
 function humanise(value: string | undefined): string {
   if (!value) return '';
   const label = capital(value),
@@ -156,8 +162,13 @@ function humanise(value: string | undefined): string {
 }
 const number = (value: number, decimals = 0): string => value.toLocaleString(numberLocale(), { maximumFractionDigits: decimals });
 const metres = (value: number): string => formatDistance(value, getDistanceUnit(), numberLocale());
+/** A square kilometre and more is told as such, and so are the hectares of a field in metres. */
 export const surface = (value: number): string => {
-  const unit = displayUnit('m²', getDistanceUnit());
+  const preference = getDistanceUnit(),
+    large = displayUnit('km²', preference);
+  if (value >= unitFactor(large)) return `${number(value / unitFactor(large), 2)} ${large}`;
+  if (preference === 'm' && value >= 10000) return `${number(value / 10000, 2)} ha`;
+  const unit = displayUnit('m²', preference);
   return `${number(value / unitFactor(unit))} ${unit}`;
 };
 const lengthOf = (path: readonly Vec2[]): number => path.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - path[i - 1].x, p.y - path[i - 1].y) : 0), 0);
@@ -245,7 +256,7 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
     }
     case 'parcel': {
       title ||= `${type} ${entity.index + 1}`;
-      add('Use', humanise(urban?.parcels[entity.index]?.use));
+      add('Use', translate(LOT_USES[urban?.parcels[entity.index]?.use ?? ''] ?? ''));
       add('Area', surface(areaOf(entity.rings)));
       break;
     }
@@ -344,7 +355,7 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
     case 'street': {
       const street = urban?.streets[entity.index];
       if (!street) break;
-      add('Class', humanise(street.role));
+      add('Class', translate(STREET_KINDS[street.role ?? ''] ?? ''));
       add('Width', metres(street.width));
       add('Length', metres(lengthOf(street.path)));
       break;
@@ -382,6 +393,9 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       break;
     case 'farm': {
       const farm = world.landuse!.farmsteads[entity.index];
+      const placed = standaloneIdOf(farm),
+        made = placed && standaloneBuildingsOf(input.settings).find(b => b.id === placed);
+      if (made) title ||= made.role === CASTLE ? translate('European castle') : roleName(made.role);
       add('House type', humanise(farm.type));
       add('Class', humanise(farm.size));
       add('Culture', farm.culture && translate(urbanCultureLabel(farm.culture)));

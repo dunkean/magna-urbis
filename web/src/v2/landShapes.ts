@@ -14,6 +14,7 @@ import { areaOf, editBox, LAND_TYPES, landEditsMissing, landEditsOf, landEditsOn
 import { naturalWoods } from './displayForest';
 import { editHistoryOf } from './page/editHistory';
 import { createShapeHandles, type HandleDrag, type ShapeHandles } from './shapeHandles';
+import { sharedEnds } from './ringWindow';
 import { bbox, pointInShape, ringArea } from './zoneLayers';
 import { strokeShapes, type LandPaint } from './sculpt/landStroke';
 
@@ -49,6 +50,7 @@ const TEXTS = [
   'Clear to meadow',
   'Land type',
   'The outline crosses itself.',
+  'This would cut the shape in two. Clear a passage with the brush instead.',
   'The shape is too small.',
   'No free ground there: water, towns and farms keep theirs.',
   'No field, wood or marsh here.',
@@ -109,31 +111,109 @@ export function bentRing(before: readonly Vec2[], after: readonly Vec2[], metres
   }
   return out;
 }
-/** Whether two sides of the outline cross. */
-export function crossesItself(ring: readonly Vec2[]): boolean {
+/** The pairs of sides that cross, `most` of them at the most. */
+function crossings(ring: readonly Vec2[], most: number): [number, number][] {
   const n = ring.length,
-    side = (a: Vec2, b: Vec2, c: Vec2): number => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-  for (let i = 0; i < n; i++) {
-    const a = ring[i],
-      b = ring[(i + 1) % n];
-    for (let j = i + 2; j < n; j++) {
-      if (i === 0 && j === n - 1) continue;
+    found: [number, number][] = [],
+    side = (a: Vec2, b: Vec2, c: Vec2): number => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x),
+    // From west to east: a side only meets those that begin before it ends.
+    west = (i: number): number => Math.min(ring[i].x, ring[(i + 1) % n].x),
+    order = ring.map((_, i) => i).sort((i, j) => west(i) - west(j));
+  for (let k = 0; k < n; k++) {
+    const i = order[k],
+      a = ring[i],
+      b = ring[(i + 1) % n],
+      east = Math.max(a.x, b.x);
+    for (let l = k + 1; l < n && west(order[l]) <= east; l++) {
+      const j = order[l],
+        gap = Math.abs(i - j);
+      if (gap === 1 || gap === n - 1) continue;
       const c = ring[j],
         d = ring[(j + 1) % n];
-      if (Math.max(a.x, b.x) < Math.min(c.x, d.x) || Math.max(c.x, d.x) < Math.min(a.x, b.x) || Math.max(a.y, b.y) < Math.min(c.y, d.y) || Math.max(c.y, d.y) < Math.min(a.y, b.y)) continue;
-      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) return true;
+      if (Math.max(a.y, b.y) < Math.min(c.y, d.y) || Math.max(c.y, d.y) < Math.min(a.y, b.y)) continue;
+      if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0 && found.push([i, j]) >= most) return found;
     }
   }
-  return false;
+  return found;
+}
+/** Whether two sides of the outline cross. */
+export const crossesItself = (ring: readonly Vec2[]): boolean => crossings(ring, 1).length > 0;
+
+const MOST_CROSSINGS = 200;
+const signedArea = (ring: readonly Vec2[]): number => ring.reduce((sum, p, i) => sum + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0) / 2;
+/** An outline pulled over itself, closed where it meets: the ground covered twice is covered, a clearing shut in becomes a
+ * hole. Undefined when the pull cuts the shape in two. `before`: the outline pulled, whose own crossings are left alone. */
+export function closedOver(ring: readonly Vec2[], before: readonly Vec2[] = []): PolyH | undefined {
+  const { head, tail } = sharedEnds(before as Polygon, ring as Polygon),
+    still = (i: number): boolean => i < head - 1 || i >= ring.length - tail,
+    found = crossings(ring, MOST_CROSSINGS),
+    pairs = found.filter(([i, j]) => !still(i) || !still(j));
+  if (!pairs.length) return { outer: [...ring], holes: [] };
+  if (found.length >= MOST_CROSSINGS) return undefined;
+  const met = new Map<number, { t: number; at: Vec2 }[]>();
+  for (const [i, j] of pairs) {
+    const a = ring[i],
+      b = ring[(i + 1) % ring.length],
+      c = ring[j],
+      d = ring[(j + 1) % ring.length],
+      cross = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x),
+      t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / cross,
+      at = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) },
+      along = Math.abs(d.x - c.x) > Math.abs(d.y - c.y) ? (at.x - c.x) / (d.x - c.x) : (at.y - c.y) / (d.y - c.y);
+    met.set(i, [...(met.get(i) ?? []), { t, at }]);
+    met.set(j, [...(met.get(j) ?? []), { t: along, at }]);
+  }
+  // Walked once: each return to a crossing closes a loop.
+  const loops: Vec2[][] = [],
+    walk: Vec2[] = [],
+    open = new Set<Vec2>();
+  ring.forEach((p, i) => {
+    walk.push(p);
+    for (const { at } of (met.get(i) ?? []).sort((a, b) => a.t - b.t)) {
+      if (open.has(at)) {
+        const loop = walk.splice(walk.lastIndexOf(at));
+        for (const q of loop) open.delete(q);
+        loops.push(loop);
+      }
+      walk.push(at);
+      open.add(at);
+    }
+  });
+  loops.push(walk);
+  const sized = loops.map(loop => ({ loop, size: signedArea(loop) })).sort((a, b) => Math.abs(b.size) - Math.abs(a.size)),
+    { loop: main, size } = sized[0],
+    kept = new Set(main),
+    // It starts where the outline did, so that only the ground pulled reads as changed.
+    start = main.indexOf(ring.find(p => kept.has(p)) ?? main[0]),
+    outer = [...main.slice(start), ...main.slice(0, start)],
+    least = Math.max(MIN_AREA, Math.min(1000, Math.abs(size) / 50)),
+    holes: Vec2[][] = [];
+  for (const { loop, size: own } of sized.slice(1)) {
+    if (Math.abs(own) < least) continue;
+    const within = pointInShape(loop[loop.length >> 1], outer),
+      same = own > 0 === size > 0;
+    if (within && !same) holes.push(loop);
+    else if (!within && same) return undefined;
+  }
+  return { outer, holes };
+}
+const measures = new WeakMap<Polygon, { box: ReturnType<typeof bbox>; size: number }>();
+/** An outline is never changed in place: a wood of ten thousand points is measured once. */
+function measureOf(ring: Polygon): { box: ReturnType<typeof bbox>; size: number } {
+  let known = measures.get(ring);
+  if (!known) measures.set(ring, (known = { box: bbox(ring), size: ringArea(ring) }));
+  return known;
 }
 /** The land area under a point: the smallest one, as a garden inside a meadow. */
 export function landAt(world: World, p: Vec2): LandArea | undefined {
   let best: LandArea | undefined,
     size = Infinity;
   for (const area of world.landuse?.areas ?? []) {
-    const [x0, y0, x1, y1] = bbox(area.poly);
+    const {
+      box: [x0, y0, x1, y1],
+      size: own,
+    } = measureOf(area.poly);
     if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1 || !pointInShape(p, area.poly, area.holes)) continue;
-    const own = ringArea(area.poly);
     if (own < size || area.hand?.startsWith('land-')) [best, size] = [area, own];
   }
   return best;
@@ -259,10 +339,10 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
   }
   async function setOutline(points: readonly Vec2[]): Promise<string | undefined> {
     if (!selection) return undefined;
-    const ring = roundRing([...points]);
-    if (ringArea(ring) < MIN_AREA) return translate('The shape is too small.');
-    if (crossesItself(ring)) return translate('The outline crosses itself.');
-    await replace('Change of a land shape', areaOf(selection.type, ring, selection.area, selection.area.holes));
+    const closed = closedOver(roundRing([...points]), selection.area.poly);
+    if (!closed) return translate('This would cut the shape in two. Clear a passage with the brush instead.');
+    if (ringArea(closed.outer) < MIN_AREA) return translate('The shape is too small.');
+    await replace('Change of a land shape', areaOf(selection.type, closed.outer, selection.area, [...(selection.area.holes ?? []), ...closed.holes]));
     return undefined;
   }
   function select(point: Vec2): boolean {
@@ -567,7 +647,7 @@ export function mountLandShape(host: HTMLElement, state: PageState, actions: Pag
     const held = tool.selected();
     edit.setAttribute('aria-pressed', String(tool.active()));
     if (held) type.value = held.type;
-    size.textContent = held ? translate('{area} ha').replace('{area}', (ringArea(held.area.poly) / 10000).toLocaleString(numberLocale(), { maximumFractionDigits: 2 })) : '';
+    size.textContent = held ? translate('{area} ha').replace('{area}', ((ringArea(held.area.poly) - (held.area.holes ?? []).reduce((sum, hole) => sum + ringArea(hole), 0)) / 10000).toLocaleString(numberLocale(), { maximumFractionDigits: 2 })) : '';
     remove.hidden = !held;
     natural.hidden = !(held || tool.emptied()) || !tool.woodsReturn();
     if (!natural.hidden) setText(natural, held ? 'Natural woods grow back here when the shape is removed.' : 'Natural woods grow here: the ground does not look cleared.');

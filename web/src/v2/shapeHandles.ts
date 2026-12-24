@@ -4,6 +4,7 @@
  * ground in the top view and in a tilted one. Nothing listens and nothing is drawn while no shape is shown.
  */
 import type { Vec2 } from '../gen/core/geom';
+import { convexHull } from '../gen/geo/poly';
 import type { ScreenProjection } from '../render/world/camera';
 import { onLanguageChange, translate } from './i18n';
 import { pickRadius } from './pickRadius';
@@ -75,8 +76,21 @@ export interface ShapeBox {
 }
 const perpendicular = (u: Vec2): Vec2 => ({ x: -u.y, y: u.x });
 
+/** Past this many points a shape is measured by its hull, which has the same smallest box. */
+const HULL_POINTS = 200;
+const hulls = new WeakMap<readonly Vec2[], Vec2[]>();
+const hullOf = (points: readonly Vec2[]): Vec2[] => {
+  let hull = hulls.get(points);
+  if (!hull) hulls.set(points, (hull = convexHull(points as Vec2[])));
+  return hull;
+};
+
 /** The smallest box with one side along an edge of the shape. */
 export function shapeBox(points: readonly Vec2[], closed = true, axis?: number): ShapeBox {
+  if (points.length > HULL_POINTS) {
+    const hull = hullOf(points);
+    if (hull.length >= 3 && hull.length < points.length) return shapeBox(hull, true, axis);
+  }
   let best: ShapeBox | undefined,
     area = Infinity;
   const edges = axis !== undefined ? 1 : closed ? points.length : points.length - 1;
@@ -192,6 +206,10 @@ const HANDLE_GAP = 13,
   POINT_PX = 9,
   EDGE_PX = 7,
   DOUBLE_MS = 420;
+/** With more handles than this, only those around the pointer are drawn, once the map rests: the outline alone follows it. */
+const MANY_HANDLES = 120,
+  NEAR_PX = 90,
+  REST_MS = 120;
 
 interface Handle extends Grip {
   shape: number;
@@ -218,6 +236,9 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
   layer.classList.add('v2-shape-handles');
   layer.dataset.illustrationExclude = '';
   layer.toggleAttribute('hidden', true);
+  const strokes = document.createElementNS(NS, 'g'),
+    grips = document.createElementNS(NS, 'g');
+  layer.append(strokes, grips);
   const note = document.createElement('div');
   note.className = 'v2-shape-note';
   note.setAttribute('role', 'status');
@@ -235,25 +256,63 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     swallow = false,
     listening = false,
     frame = 0,
+    /** The timer of the handles left out while the map moves. */
+    resting = 0,
+    many = false,
+    pointer: { x: number; y: number } | undefined,
     generation = 0,
     refusal: { text: string; at: Vec2 } | undefined,
     tapped: { time: number; shape: number; index: number } | undefined;
 
   const shown = (i: number): readonly Vec2[] => (held?.shape === i ? held.points : shapes[i].points);
-  const path = (projection: ScreenProjection, points: readonly Vec2[], closed: boolean): string => {
-    const out: [number, number] = [0, 0];
-    let d = '',
-      open = false,
-      complete = true;
+  /** The outline on screen. Points under a pixel apart, and runs that stay beyond one side of the screen, are left out:
+   * a wood of fifty thousand points costs what is seen of it. */
+  const path = (projection: ScreenProjection, points: readonly Vec2[], closed: boolean, w: number, h: number): string => {
+    const out: [number, number] = [0, 0],
+      parts: string[] = [];
+    let open = false,
+      complete = true,
+      x = 0,
+      y = 0,
+      side = 0,
+      // The last point left out, written when the run ends.
+      skipped = false,
+      sx = 0,
+      sy = 0;
+    const put = (px: number, py: number): void => {
+      parts.push(`${open ? 'L' : 'M'}${px.toFixed(1)},${py.toFixed(1)}`);
+      open = true;
+      x = px;
+      y = py;
+    };
+    const flush = (): void => {
+      if (skipped) put(sx, sy);
+      skipped = false;
+    };
     for (const p of points) {
       if (!projection.project(p.x, p.y, out)) {
+        flush();
         open = complete = false;
         continue;
       }
-      d += `${open ? 'L' : 'M'}${out[0].toFixed(1)},${out[1].toFixed(1)}`;
-      open = true;
+      const [px, py] = out,
+        // Beyond the left, right, top or bottom of the screen, with room for the width of the line.
+        beyond = (px < -20 ? 1 : px > w + 20 ? 2 : 0) | (py < -20 ? 4 : py > h + 20 ? 8 : 0);
+      if (open && side & beyond) {
+        side &= beyond;
+        skipped = true;
+        sx = px;
+        sy = py;
+        continue;
+      }
+      if (open && !skipped && Math.abs(px - x) + Math.abs(py - y) < 1) continue;
+      flush();
+      put(px, py);
+      side = beyond;
     }
-    return closed && complete && d ? d + 'Z' : d;
+    flush();
+    if (closed && complete && parts.length) parts.push('Z');
+    return parts.join('');
   };
   /** The handles of one shape in screen pixels, those too close to one another left out. */
   function placeHandles(projection: ScreenProjection, i: number, w: number, h: number): void {
@@ -295,6 +354,7 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     points.forEach((at, index) => {
       if (shape.locked?.has(index) || !projection.project(at.x, at.y, out)) return;
       const holding = held?.shape === i && held.grip.part === 'point' && held.grip.index === index;
+      if (held && many && !holding) return;
       if (!holding && last && Math.hypot(out[0] - last.x, out[1] - last.y) < HANDLE_GAP) return;
       if (!holding && index === n - 1 && shape.closed && handles[start] && Math.hypot(out[0] - handles[start].x, out[1] - handles[start].y) < HANDLE_GAP) return;
       if (add(at, { part: 'point', index })) last = { x: out[0], y: out[1] };
@@ -313,40 +373,50 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
       add(box.c, { part: 'whole', index: 0 });
     }
   }
+  const node = (tag: string, name: string, attributes: Record<string, string | number>): SVGElement => {
+    const made = document.createElementNS(NS, tag);
+    made.setAttribute('class', name);
+    for (const [key, value] of Object.entries(attributes)) made.setAttribute(key, String(value));
+    return made;
+  };
+  function drawGrips(): void {
+    const seen = working ? [] : many && !held ? handles.filter(h => h.part === 'whole' || (pointer && Math.hypot(h.x - pointer.x, h.y - pointer.y) <= NEAR_PX)) : handles;
+    if (!seen.length && !grips.firstChild) return;
+    grips.replaceChildren(
+      ...seen.map(handle => {
+        const data = { 'data-shape-handle': handle.part, 'data-index': handle.index, 'data-shape': shapes[handle.shape].id };
+        if (handle.part === 'corner') return node('rect', 'handle corner', { x: handle.x - 5, y: handle.y - 5, width: 10, height: 10, rx: 1.5, ...data });
+        if (handle.part === 'turn') return node('path', 'handle turn', { d: `M${handle.x - 6},${handle.y}a6,6 0 1 1 6,6m0,0l4,-3m-4,3l3,4`, ...data });
+        if (handle.part === 'whole') return node('path', 'handle whole', { d: `M${handle.x - 8},${handle.y}h16M${handle.x},${handle.y - 8}v16`, ...data });
+        const middle = handle.insert || handle.index < 0;
+        return node('circle', middle ? 'handle middle' : 'handle point', { cx: handle.x, cy: handle.y, r: middle ? 4 : 5.5, ...data });
+      }),
+    );
+  }
   function draw(): void {
     frame = 0;
+    const moving = !!resting;
     if (!shapes.length) return;
     const projection = host.projection(),
       w = host.map.clientWidth,
       h = host.map.clientHeight,
       nodes: SVGElement[] = [];
-    const add = (tag: string, name: string, attributes: Record<string, string | number>) => {
-      const node = document.createElementNS(NS, tag);
-      node.setAttribute('class', name);
-      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
-      nodes.push(node);
-    };
+    const add = (tag: string, name: string, attributes: Record<string, string | number>) => nodes.push(node(tag, name, attributes));
     layer.setAttribute('viewBox', `0 0 ${w} ${h}`);
     layer.classList.toggle('is-working', working);
     layer.classList.toggle('is-refused', refused);
     handles = [];
-    for (const ring of lines) add('path', 'neighbour', { d: path(projection, ring, true) });
+    for (const ring of lines) add('path', 'neighbour', { d: path(projection, ring, true, w, h) });
     shapes.forEach((shape, i) => {
-      if (held?.shape === i && held.moved) add('path', 'before', { d: path(projection, shape.points, shape.closed) });
-      const d = path(projection, shown(i), shape.closed);
+      if (held?.shape === i && held.moved) add('path', 'before', { d: path(projection, shape.points, shape.closed, w, h) });
+      const d = path(projection, shown(i), shape.closed, w, h);
       add('path', 'halo', { d });
       add('path', shape.closed ? 'line filled' : 'line', { d });
-      placeHandles(projection, i, w, h);
+      if (!moving) placeHandles(projection, i, w, h);
     });
-    if (!working)
-      for (const handle of handles) {
-        const data = { 'data-shape-handle': handle.part, 'data-index': handle.index, 'data-shape': shapes[handle.shape].id };
-        if (handle.part === 'corner') add('rect', 'handle corner', { x: handle.x - 5, y: handle.y - 5, width: 10, height: 10, rx: 1.5, ...data });
-        else if (handle.part === 'turn') add('path', 'handle turn', { d: `M${handle.x - 6},${handle.y}a6,6 0 1 1 6,6m0,0l4,-3m-4,3l3,4`, ...data });
-        else if (handle.part === 'whole') add('path', 'handle whole', { d: `M${handle.x - 8},${handle.y}h16M${handle.x},${handle.y - 8}v16`, ...data });
-        else add('circle', handle.insert || handle.index < 0 ? 'handle middle' : 'handle point', { cx: handle.x, cy: handle.y, r: handle.insert || handle.index < 0 ? 4 : 5.5, ...data });
-      }
-    layer.replaceChildren(...nodes);
+    if (!moving && !held) many = handles.length > MANY_HANDLES;
+    strokes.replaceChildren(...nodes);
+    drawGrips();
     const out: [number, number] = [0, 0],
       at = refusal && projection.project(refusal.at.x, refusal.at.y, out);
     note.hidden = !at;
@@ -358,6 +428,20 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
   const queue = (): void => {
     if (!frame && shapes.length) frame = requestAnimationFrame(tick);
   };
+  /** The map moves under the shapes. */
+  const follow = (): void => {
+    if (many && !held) {
+      clearTimeout(resting);
+      resting = window.setTimeout(rest, REST_MS);
+    }
+    queue();
+  };
+  function rest(): void {
+    clearTimeout(resting);
+    resting = 0;
+    cancelAnimationFrame(frame);
+    draw();
+  }
   /** One frame of a drag: the last pointer position only. */
   function tick(): void {
     frame = 0;
@@ -439,8 +523,9 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     actions?.cancel?.(id);
     queue();
   }
-  /** Hands the pulled points over; the shape keeps them while the edit is applied, and goes back on a refusal. */
-  async function apply(index: number, points: Vec2[], part: HandlePart): Promise<void> {
+  /** Hands the pulled points over; the shape keeps them while the edit is applied, and goes back on a refusal, told
+   * where it was pulled. */
+  async function apply(index: number, points: Vec2[], part: HandlePart, at: Vec2): Promise<void> {
     const shape = shapes[index],
       own = generation;
     shapes[index] = { ...shape, points };
@@ -457,7 +542,7 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     working = false;
     if (text) {
       shapes[index] = shape;
-      refusal = { text, at: shapeBox(shape.points, shape.closed).c };
+      refusal = { text, at };
     }
     queue();
   }
@@ -469,7 +554,7 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     }
     swallow = false;
     if (!shapes.length || working || e.button !== 0 || host.busy?.()) return;
-    if (frame) draw();
+    if (frame || resting) rest();
     const [sx, sy] = local(e),
       hit = gripAt(sx, sy, e.pointerType),
       from = hit && (host.groundAt(sx, sy) ?? hit.at);
@@ -489,6 +574,8 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     const [sx, sy] = local(e);
     if (!held) {
       if (e.buttons || e.pointerType === 'touch') return;
+      pointer = { x: sx, y: sy };
+      if (many && !resting) drawGrips();
       cursor(working || host.busy?.() ? undefined : gripAt(sx, sy, e.pointerType)?.grip.part);
       return;
     }
@@ -512,7 +599,7 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     swallow = true;
     if (done.moved) {
       tapped = undefined;
-      void apply(done.shape, done.points, done.grip.part);
+      void apply(done.shape, done.points, done.grip.part, done.from);
       return;
     }
     const again = tapped && e.timeStamp - tapped.time < DOUBLE_MS && tapped.shape === done.shape && tapped.index === done.grip.index;
@@ -520,7 +607,7 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     if (again && done.grip.part === 'point' && done.points.length > (shapes[done.shape].closed ? 3 : 2)) {
       tapped = undefined;
       done.points.splice(done.grip.index, 1);
-      void apply(done.shape, done.points, 'point');
+      void apply(done.shape, done.points, 'point', done.from);
       return;
     }
     queue();
@@ -545,7 +632,7 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
     [host.map, 'pointercancel', up as EventListener],
     [host.map, 'click', click as EventListener],
     [host.map, 'dblclick', click as EventListener],
-    [host.map, 'v2-map-view', queue],
+    [host.map, 'v2-map-view', follow],
     [window, 'resize', queue],
     [window, 'keydown', key as EventListener],
   ];
@@ -568,13 +655,16 @@ export function createShapeHandles(host: ShapeHandlesHost): ShapeHandles & { des
       if (id !== undefined) actions?.cancel?.(id);
     }
     cancelAnimationFrame(frame);
-    frame = 0;
+    clearTimeout(resting);
+    frame = resting = 0;
+    many = false;
     shapes = [];
     handles = [];
     lines = [];
     actions = refusal = tapped = undefined;
     working = refused = false;
-    layer.replaceChildren();
+    strokes.replaceChildren();
+    grips.replaceChildren();
     layer.classList.remove('is-working');
     layer.toggleAttribute('hidden', true);
     note.hidden = true;
