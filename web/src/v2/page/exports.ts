@@ -371,6 +371,9 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       'battle-pdf': 'Sheets of paper to cut along the marks and lay edge to edge. Print at actual size: a square is an inch wide.',
       dd2vtt: 'One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.',
       capture: 'Capture the current view, top or tilted, at the displayed size.',
+      obj: 'A model at its real size, in metres, Y up, with its materials and its ground picture. Unzip it before opening the OBJ.',
+      godot: 'A Godot 4 project with the model at its real size, in metres. Unzip it, then import the folder from the project list.',
+      unity: 'A model at its real size, in metres. In Unity: Assets > Import Package > Custom Package.',
     };
     const note = explicit[format] ?? (isMeshExport(format) ? 'A model at its real size, in metres, Y up. Blender: File > Import > glTF. Resolution controls the texture size.' : '');
     setText($('#export-note'), note);
@@ -393,7 +396,6 @@ export function mountExports(state: PageState, actions: PageActions): void {
   registerMessages({
     'SVG is unavailable for the current style. Use PNG.': { en: 'SVG is unavailable for the current style. Use PNG.', fr: 'Le SVG n’est pas disponible pour le style actuel. Utilisez le PNG.' },
     'SVG vector map · unavailable for this style': { en: 'SVG vector map · unavailable for this style', fr: 'Carte vectorielle SVG · indisponible pour ce style' },
-    'Export style': { en: 'Export style', fr: 'Style d’export' },
     'Current map style': { en: 'Current map style', fr: 'Style courant de la carte' },
     '3D trees': { en: '3D trees', fr: 'Arbres 3D' },
     'Feature names and metadata': { en: 'Feature names and metadata', fr: 'Noms et métadonnées de la carte' },
@@ -483,28 +485,38 @@ export function mountExports(state: PageState, actions: PageActions): void {
     }
     $<HTMLButtonElement>('#export-go').disabled = true;
     $<HTMLButtonElement>('#save-map').disabled = true;
+    const dialog = $<HTMLDialogElement>('#export-dialog'),
+      opened = dialog.open;
     let exportError: string | undefined;
-    let success = 'Export downloaded.';
+    let success = 'Export downloaded.',
+      cancelled = false;
+    const cancel = (): void => void (cancelled = true);
+    if (opened) dialog.addEventListener('close', cancel, { once: true });
+    /** Closing the window gives the file up. */
+    const give = (blob: Blob, file: string): void => {
+      if (cancelled) throw new Error('Export cancelled.');
+      actions.download(blob, file);
+    };
     try {
       const name = `magna-urbis-${state.settings.options.seed.replace(/[^\w-]/g, '_').slice(0, 45)}`;
       if (format === 'binary') {
-        actions.download(await writeProject('binary', { settings: await withPicture(state.settings), world: savedWorld, mods: state.mods }), `${name}.project.muproj`);
+        give(await writeProject('binary', { settings: await withPicture(state.settings), world: savedWorld, mods: state.mods }), `${name}.project.muproj`);
       } else if (format === 'capture') {
         exporter.choice().check(format);
-        actions.download(await exporter.choice().view(await captureWorldPng(state)), `${name}.view${exporter.choice().suffix(format)}.png`);
+        give(await exporter.choice().view(await captureWorldPng(state)), `${name}.view${exporter.choice().suffix(format)}.png`);
       } else if (format === 'project' || format === 'recipe') {
         const file = await writeProject('json', format === 'recipe' ? recipeExportRequest(state.settings, state.mods, savedWorld?.mapSize) : { settings: sharedSettings(state.settings), world: savedWorld, mods: state.mods });
-        actions.download(file, `${name}.${format}.json`);
+        give(file, `${name}.${format}.json`);
         if (file.size > MAX_JSON_PROJECT_BYTES) success = 'JSON project downloaded, but it is too large to be opened here again (256 MiB maximum). Use Save map to keep this map.';
       } else if (format === 'names') {
         const naming = state.settings.naming ?? {};
-        actions.download(new Blob([JSON.stringify({ format: 'magna-urbis-v2-names', version: 1, places: naming.places ?? {}, labels: naming.labels ?? {} }, null, 2)], { type: 'application/json' }), `${name}.names.json`);
+        give(new Blob([JSON.stringify({ format: 'magna-urbis-v2-names', version: 1, places: naming.places ?? {}, labels: naming.labels ?? {} }, null, 2)], { type: 'application/json' }), `${name}.names.json`);
       } else if (format === 'seed') {
-        actions.download(new Blob([JSON.stringify({ format: 'magna-urbis-v2-seed', version: 1, seed: state.settings.options.seed })], { type: 'application/json' }), `${name}.seed.json`);
+        give(new Blob([JSON.stringify({ format: 'magna-urbis-v2-seed', version: 1, seed: state.settings.options.seed })], { type: 'application/json' }), `${name}.seed.json`);
       } else if (format === 'heightmap') {
         const result = await exporter.heightmapBlob();
-        actions.download(result.blob, `${name}.heightmap.png`);
-        actions.download(result.metadata, `${name}.heightmap.metadata.json`);
+        give(result.blob, `${name}.heightmap.png`);
+        give(result.metadata, `${name}.heightmap.metadata.json`);
       } else {
         exporter.choice().check(format);
         actions.toast('Preparing map layers…');
@@ -533,15 +545,18 @@ export function mountExports(state: PageState, actions: PageActions): void {
           if (result?.missingRelief) success = 'SVG downloaded without its relief background: WebGL is unavailable. Reload the page to try again.';
         }
         if (!blob) return;
-        actions.download(blob, `${name}${exporter.choice().suffix(format)}.${extension}`);
+        give(blob, `${name}${exporter.choice().suffix(format)}.${extension}`);
       }
+      dialog.removeEventListener('close', cancel);
       actions.log(`Export : ${format}`);
       actions.toast(success);
       $<HTMLDialogElement>('#export-dialog').close();
     } catch (e) {
       exportError = e instanceof Error ? e.message : String(e);
-      actions.toast(exportError, true);
+      if (cancelled) exportError = 'Export cancelled.';
+      actions.toast(exportError, !cancelled);
     } finally {
+      dialog.removeEventListener('close', cancel);
       $<HTMLButtonElement>('#export-go').disabled = false;
       $<HTMLButtonElement>('#save-map').disabled = state.busy;
       actions.syncExportOptions();

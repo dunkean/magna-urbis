@@ -10,7 +10,9 @@ import { cloneRecipe } from '../editHistory';
 import { settingsComposition } from '../appearance';
 import { defaultSettings } from '../settings';
 import { numberLocale } from '../i18n';
-import { freshFor, isChanged, pendingChanges, resetSetting, type SettingsFamily } from './changes';
+import { readSettingPath, writeSettingPath } from '../parameterForm';
+import { firstPendingGeneration, placementPending } from '../fullGeneration';
+import { countChanges, freshFor, isChanged, pendingChanges, resetSetting, type SettingsFamily } from './changes';
 import { button, make, painted, query, setPlain, setText, square, words } from './dom';
 import type { Loan } from './loan';
 import { mountLook } from './look';
@@ -62,6 +64,12 @@ const fieldsOf = (host: Element): HTMLElement[] => Array.from(host.querySelector
 const caption = (field: Element): string => (field.querySelector('.parameter-caption, .label, label, .regional-exit-name') ?? field).textContent?.replace(/\s+/g, ' ').trim() ?? '';
 const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
+/** Every word asked, in any order. */
+const said = (text: string, wanted: string): boolean => {
+  const all = plain(text);
+  return wanted.split(/\s+/).every(word => all.includes(word));
+};
+
 export interface Found {
   label: string;
   where: string;
@@ -73,10 +81,12 @@ export interface SettingsPanel {
   close(): void;
   isOpen(): boolean;
   sync(): void;
-  /** The map on screen now holds these settings. */
-  drawn(): void;
-  /** How many settings are not on the map yet. */
-  waiting(): number;
+  /** Another map is on screen, made by the run `action` (nothing: an edit or a file): it holds the settings that run used. */
+  drawn(action?: string): void;
+  /** How many settings are not on the map yet, of one step or of all. */
+  waiting(family?: 'land' | 'places' | 'town'): number;
+  /** Puts the pointer in the panel's own search. */
+  search(): void;
   find(text: string, limit: number): Found[];
   total(): number;
   lend(): void;
@@ -162,7 +172,10 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
   const mainOf = ({ def, home }: (typeof parts)[number]): HTMLElement[] => (home ? def.main.flatMap(selector => Array.from(home.querySelectorAll<HTMLElement>(selector.startsWith(':') ? selector : `:scope > ${selector}`))) : []);
   const fieldsIn = (blocks: readonly HTMLElement[]): HTMLElement[] => blocks.flatMap(block => fieldsOf(block)).filter(usable);
   /** A field the page itself hides is not a setting of this map. */
-  const usable = (field: HTMLElement): boolean => !field.hidden && !field.hasAttribute('data-chain-hidden');
+  const usable = (field: HTMLElement): boolean => {
+    for (let at: HTMLElement | null = field; at && at !== body && !at.matches('.bt-groups, .bt-on'); at = at.parentElement) if (at.hidden || at.hasAttribute('data-chain-hidden')) return false;
+    return true;
+  };
   const allFields = (entry: (typeof parts)[number]): HTMLElement[] => fieldsIn([...mainOf(entry), ...sectionsOf(entry)]);
   const sectionsOf = ({ def, panel }: (typeof parts)[number]): HTMLElement[] => (panel ? Array.from(panel.querySelectorAll<HTMLElement>(def.section)).filter(section => !section.hidden && section.childElementCount > 0) : []);
   const titleOf = (def: FamilyDef, section: HTMLElement): string => {
@@ -249,7 +262,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     }
     element.dataset.family = family;
     element.classList.toggle('bt-filtering', filtering);
-    const matches = (field: HTMLElement): boolean => (!wanted || plain(`${caption(field)} ${field.dataset.fieldPath ?? ''}`).includes(wanted)) && (!onlyWhatChanged || field.classList.contains('bt-changed'));
+    const matches = (field: HTMLElement): boolean => (!wanted || said(`${caption(field)} ${field.dataset.fieldPath ?? ''}`, wanted)) && (!onlyWhatChanged || field.classList.contains('bt-changed'));
     let hits = 0;
     const mains = mainOf(entry);
     for (const block of [...mains, ...sections]) {
@@ -296,6 +309,23 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     // Nothing generated yet: the places and the towns need the relief first.
     await (state.world || family === 'land' ? RUN[family].run(actions) : actions.runFullGeneration());
   }
+  function waitingIn(one?: 'land' | 'places' | 'town'): number {
+    if (!drawnSettings) return 0;
+    const waiting = pendingChanges(state.settings, drawnSettings);
+    return countChanges(one ? waiting[one] : Object.values(waiting).flat());
+  }
+  function drawn(action?: string): void {
+    const before = drawnSettings,
+      map = state.pristine ?? state.world;
+    drawnSettings = cloneRecipe(state.settings);
+    if (!before || !map) return;
+    const waiting = pendingChanges(state.settings, before),
+      land = firstPendingGeneration(state.settings, map, [])?.family === 'region',
+      places = !!action && (action === 'terrain' || placementPending(state.settings, map)),
+      towns = !!action && action !== 'town' && action !== 'towns';
+    // What that run did not use still waits.
+    for (const path of [...(land ? waiting.land : []), ...(places ? waiting.places : []), ...(towns ? waiting.town : [])]) writeSettingPath(drawnSettings as never, path, structuredClone(readSettingPath(before, path)));
+  }
   async function dropChanges(): Promise<void> {
     if (!drawnSettings || state.busy) return;
     const { appearance, naming, pins, players, tracing } = state.settings;
@@ -310,8 +340,9 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     look.foot.hidden = !looking;
     if (family === 'look') return;
     const { label, replaces: gone, keeps: kept } = RUN[family],
-      count = state.world?.settlements?.reduce((sum, place) => sum + (place.urban?.buildings.length ?? 0), state.world.urban?.buildings.length ?? 0) ?? 0,
-      waiting = drawnSettings ? pendingChanges(state.settings, drawnSettings)[family].length : 0;
+      // The main town is one of the places.
+      count = state.world?.settlements?.reduce((sum, place) => sum + (place.urban?.buildings.length ?? 0), 0) || (state.world?.urban?.buildings.length ?? 0),
+      waiting = waitingIn(family);
     setText(runLabel, state.world || family === 'land' ? label : 'Generate everything');
     setText(replaces, state.world ? gone : 'the empty map', { count: count.toLocaleString(numberLocale()) });
     setText(keeps, kept);
@@ -365,8 +396,9 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     lend,
     giveBack,
     isOpen: () => !element.hidden,
-    drawn: () => (drawnSettings = cloneRecipe(state.settings)),
-    waiting: () => (drawnSettings ? Object.values(pendingChanges(state.settings, drawnSettings)).flat().length : 0),
+    drawn,
+    waiting: waitingIn,
+    search: () => (find.focus(), find.select()),
     total: () => parts.reduce((sum, entry) => sum + allFields(entry).length, look.fields()),
     find(text, limit) {
       lend();
@@ -380,7 +412,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
             where = `${words(entry.def.label)} › ${own ? words('Main choices') : titleOf(entry.def, block)}`;
           for (const field of fieldsIn([block])) {
             const label = caption(field);
-            if (!plain(label).includes(wanted)) continue;
+            if (!said(label, wanted)) continue;
             out.push({
               label,
               where,

@@ -32,7 +32,17 @@ export interface Card {
   sync(): void;
   close(): void;
 }
-export function mountCard(state: PageState, actions: PageActions, loan: Loan, settings: SettingsPanel, active: () => boolean, room: () => { left: number; top: number; right: number; bottom: number }, choose: (tool: ToolId) => void, closed: () => void): Card {
+export function mountCard(
+  state: PageState,
+  actions: PageActions,
+  loan: Loan,
+  settings: SettingsPanel,
+  active: () => boolean,
+  room: () => { left: number; top: number; right: number; bottom: number },
+  choose: (tool: ToolId) => void,
+  closed: () => void,
+  inHand: () => ToolId | 'new',
+): Card {
   const element = make('aside', 'bt-pane bt-card'),
     path = make('nav', 'bt-path'),
     lead = make('div', 'bt-card-short bt-card-lead'),
@@ -67,10 +77,12 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
     empty = (): void => {},
     opening = false,
     open = false,
-    waiting = false,
     placedFor = '',
     world = state.world;
 
+  /** The forms that hold a change the map does not show, by the object they belong to. */
+  const unapplied = new Set<string>(),
+    held = (): string => (chain[0]?.kind === 'building' && state.selectedBuilding ? `${state.selectedBuilding.settlement}/${state.selectedBuilding.index}` : `${chain[0]?.town}/${chain[0]?.kind}/${chain[0]?.index}`);
   const input = () => ({ world: state.world!, settings: state.settings, reachedPopulation: actions.reachedPopulation });
   const inspector = (): HTMLElement | null => query('#inspector');
   const formShown = (): boolean => !!inspector() && !inspector()!.hidden;
@@ -197,7 +209,7 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
     if (hasForm)
       for (const row of def.rows ?? []) {
         const node = cardRow(row, () => {
-          waiting = true;
+          unapplied.add(held());
           drawFoot();
         });
         if (node) nodes.push(node);
@@ -238,7 +250,7 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
   function drawFoot(): void {
     const def = chain[0] && (CARDS[chain[0].kind] ?? CARDS.land),
       source = def?.apply && formShown() ? query<HTMLButtonElement>(def.apply) : null;
-    foot.hidden = !source || !waiting;
+    foot.hidden = !source || !unapplied.has(held());
     if (!source) return;
     footText.replaceChildren(make('b', 'bt-red', 'Replaces'), document.createTextNode(' '), make('span', '', def!.replaces!));
     setPlain(apply.firstElementChild as HTMLElement, source.textContent?.replace('↻', '').trim() ?? '');
@@ -312,7 +324,6 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
     if (!entity || !state.world) return close();
     if (chain[0]?.kind !== entity.kind) open = false;
     chain = next;
-    waiting = false;
     world = state.world;
     if (openForm && FORMS.has(entity.kind) && (entity.town !== undefined || entity.hit)) {
       opening = true;
@@ -357,8 +368,8 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
     // Its boundary may have been pulled across the point it was picked at.
     const next = chainAt(shown.kind, shapeToolsOf(state)?.anchor(shown) ?? shown.point, shown.town, shown.kind === 'building' && state.selectedBuilding?.settlement === shown.town ? (state.selectedBuilding ?? undefined) : undefined);
     if (!next.length) return close();
+    unapplied.delete(held());
     chain = next;
-    waiting = false;
     redraw();
   }
   function sync(): void {
@@ -419,6 +430,8 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
   // The page opens a form by itself: from the list of places, a name, a run that ends, a part of the form.
   window.addEventListener('v2-inspector-open', event => {
     if (!active() || opening) return;
+    // The end of an edit made with another tool brings no card: that tool keeps the map.
+    if (!['select', 'building', 'new', 'more', 'wall', 'town'].includes(inHand())) return queueMicrotask(() => formShown() && actions.closeInspector());
     const { key, scope } = (event as CustomEvent<{ key: string; scope: string }>).detail,
       [held] = chain;
     // The end of a run opens the form of its town: the wall that was pulled stays the one in hand.

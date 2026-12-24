@@ -5029,5 +5029,18 @@
   "it": "Parti da altro",
   "ko": "다른 것으로 시작",
   "pl": "Zacznij od czegoś innego"
+ },
+ "Nothing has changed since this map. For another land, press the dice.": {
+  "fr": "Rien n'a changé depuis cette carte. Pour un autre relief, appuyez sur le dé.",
+  "es": "Nada ha cambiado desde este mapa. Para otro relieve, pulsa el dado.",
+  "pt": "Nada mudou desde este mapa. Para outro relevo, carregue no dado.",
+  "zh": "自此地图以来没有任何更改。如需另一片地形，请按骰子。",
+  "ar": "لم يتغير شيء منذ هذه الخريطة. للحصول على أرض أخرى، اضغط على النرد.",
+  "ru": "С этой карты ничего не изменилось. Чтобы получить другую местность, нажмите на кубик.",
+  "ja": "この地図から何も変わっていません。別の地形にするにはサイコロを押してください。",
+  "de": "Seit dieser Karte hat sich nichts geändert. Für ein anderes Gelände den Würfel drücken.",
+  "it": "Nulla è cambiato da questa mappa. Per un altro terreno, premi il dado.",
+  "ko": "이 지도 이후 바뀐 것이 없습니다. 다른 지형을 원하면 주사위를 누르세요.",
+  "pl": "Od tej mapy nic się nie zmieniło. Aby uzyskać inny teren, naciśnij kostkę."
  }
 }

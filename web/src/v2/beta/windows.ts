@@ -30,6 +30,7 @@ export function mountWindows(changed: () => void): { show(on: boolean): void; cl
   window.addEventListener('keydown', event => {
     // The browser gives Escape to modal windows only.
     if (event.key !== 'Escape' || !current || event.defaultPrevented || document.querySelector('dialog:modal')) return;
+    event.preventDefault();
     if (current.dispatchEvent(new Event('cancel', { cancelable: true }))) current.close();
   });
   return {

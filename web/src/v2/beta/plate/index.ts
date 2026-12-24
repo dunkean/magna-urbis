@@ -270,7 +270,7 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
       heart = town && far(town) < free.w / view.scale ? (town.core ?? town.center) : middle;
     rect = rectOf(sheet, upright, inSight ? around : { x: heart.x - width / 2, y: heart.y - height / 2, width, height }, hold());
     mapSize = state.world.mapSize;
-    if (!sheet.whole) {
+    if (!sheet.whole || !isTilted(view)) {
       if (isTilted(view)) press('.bt-tilt');
       const { x, y, width: w, height: h } = rect,
         half = map.clientWidth / 2 / view.scale,
@@ -430,6 +430,8 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
     if (mapSize && mapSize !== state.world!.mapSize) rect = undefined;
     const next = chosen[kind] ?? sheets(kind)[kind === 'table' ? 1 : 0];
     if (next !== sheet || !rect || kind === 'table') choose(next);
+    // The frame is drawn on the map seen from above.
+    else if (!sheet.whole && isTilted(viewer.getView())) lay();
     else sync();
   }
   format.addEventListener('change', () => queueMicrotask(follow));
@@ -480,7 +482,7 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
           picture.width = picture.height = 0;
         }
       }
-      return print ? new Blob([withDensity(new Uint8Array(await out.arrayBuffer()), DPI)], { type: 'image/png' }) : out;
+      return print ? new Blob([withDensity(new Uint8Array(await out.arrayBuffer()), Math.round((DPI * Number(resolution.value)) / sheet.pixels!))], { type: 'image/png' }) : out;
     },
   });
   return {

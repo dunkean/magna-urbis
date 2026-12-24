@@ -60,7 +60,8 @@ export function mountChangelog(host: HTMLElement): void {
   modal.querySelectorAll('button').forEach(close => {
     close.onclick = () => modal.close();
   });
-  modal.addEventListener('keydown', event => event.stopPropagation());
+  // Docked beside the map, its Escape is given by the interface (beta/windows.ts).
+  modal.addEventListener('keydown', event => (event.key !== 'Escape' || modal.matches(':modal')) && event.stopPropagation());
   document.body.append(modal);
   button.onclick = () => {
     modal.showModal();

@@ -8,7 +8,9 @@ import { CULTURE_LABELS } from '../../gen/options';
 import { formatDistance, getDistanceUnit } from '../units';
 import { numberLocale, translate } from '../i18n';
 import { ADDED_SETTLEMENT_POPULATION } from '../settlementAdd';
+import { firstPendingGeneration } from '../fullGeneration';
 import { placeSettlement } from '../page/settlementAdd';
+import { placeNewBuilding } from '../page/buildingWindow';
 import { stickySelection } from '../editingTools';
 import { landShapes } from '../landShapes';
 import { landTypeOf, kindOfType, LAND_TYPES, type LandType } from '../landEdits';
@@ -103,6 +105,8 @@ interface Extra {
   run?(): void;
   icon?: IconId;
   line?: LineIcon;
+  /** Works on a map: off while there is none. */
+  map?: true;
 }
 
 export function mountTools(state: PageState, actions: PageActions, loan: Loan, settings: SettingsPanel, active: () => boolean, closeCard: () => void): Tools {
@@ -140,6 +144,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     unfolded = false,
     refresh: (() => void)[] = [],
     leaveTray = (): void => {},
+    /** The sea is not what a first stroke inland is for. */
+    watered = false,
     population = 800,
     culture = '';
 
@@ -272,7 +278,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         ...EXTRAS[id]!.map(extra => {
           const item = go(extra.label, () => runExtra(extra), ...(extra.icon ? [painted(extra.icon)] : extra.line ? [line(extra.line)] : []));
           // A control of the page that lives in a panel lent only while it is used.
-          if (extra.press) refresh.push(() => (item.disabled = !!query<HTMLButtonElement>(extra.press!)?.disabled));
+          if (extra.press || extra.map) refresh.push(() => (item.disabled = (!!extra.map && !state.world) || (!!extra.press && !!query<HTMLButtonElement>(extra.press)?.disabled)));
           return item;
         }),
       ),
@@ -356,13 +362,20 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
 
   const settle = (label: string, ...where: Parameters<SettingsPanel['open']>): Extra => ({ label, run: () => settings.open(...where) });
+  /** The source of the relief before a heightmap was asked for: given back when the settings close without a picture. */
+  let sourceBefore: string | undefined;
+  function importHeights(): void {
+    sourceBefore ??= query('.source-switch [aria-checked="true"]')?.id;
+    press('#source-heightmap');
+    settings.open('land', '');
+  }
   const AZGAAR: Extra = { label: 'Azgaar map', press: '#city-code-open' },
-    HEIGHTMAP: Extra = { label: 'Import a heightmap', run: () => (press('#source-heightmap'), settings.open('land', '')), icon: 'source-heightmap' },
-    DIAGNOSTICS: Extra = { label: 'Diagnostic layers', run: () => openSide('Diagnostic layers', () => press('[data-editor-open="zones"]')), icon: 'display-layers' },
-    PIN: Extra = { label: 'Drop a pin', run: () => askNotes('place'), line: 'pin' },
+    HEIGHTMAP: Extra = { label: 'Import a heightmap', run: importHeights, icon: 'source-heightmap' },
+    DIAGNOSTICS: Extra = { label: 'Diagnostic layers', run: () => openSide('Diagnostic layers', () => press('[data-editor-open="zones"]')), icon: 'display-layers', map: true },
+    PIN: Extra = { label: 'Drop a pin', run: () => askNotes('place'), line: 'pin', map: true },
     DRAW_RIVER: Extra = { label: 'Draw a river', run: () => openSide('Rivers', () => press('[data-network-tool="riverDraw"]')), icon: 'family-water' },
     TRACING: Extra = { label: 'Tracing paper', run: () => askTracing('pick'), line: 'layers' },
-    HOUSE_WINDOW: Extra = { label: 'Building window', run: () => press('#building-window-tool'), icon: 'display-3d' },
+    HOUSE_WINDOW: Extra = { label: 'Building window', run: () => press('#building-window-tool'), icon: 'display-3d', map: true },
     REAL_PLACE: Extra = { label: 'Import a real place', press: '#osm-open' };
   const EXTRAS: Partial<Record<ToolId | 'new', Extra[]>> = {
     new: [{ label: 'Open a map', press: '#import-open' }, { label: 'Open a code', press: '#city-code-import' }, REAL_PLACE, AZGAAR, { ...HEIGHTMAP, label: 'Heightmap' }],
@@ -381,17 +394,17 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     building: [settle('House settings', 'town', 'row-city-houses')],
     name: [PIN, { label: 'Session book', run: () => askNotes('book') }, settle('Origin and culture of names', 'places', ''), settle('Label styles', 'look', 'render-theme-text'), settle('Map title', 'look', 'render-theme-map-naming')],
     more: [
-      { label: 'Measure', run: () => press('#measure-tool'), line: 'measure' },
+      { label: 'Measure', run: () => press('#measure-tool'), line: 'measure', map: true },
       TRACING,
       PIN,
       HOUSE_WINDOW,
       DIAGNOSTICS,
-      { label: 'Crop map', press: '#extent-open' },
+      { label: 'Crop map', press: '#extent-open', map: true },
       { label: 'Battlemaps', press: '#battlemaps-open' },
       REAL_PLACE,
       AZGAAR,
       { label: 'JSON recipe', press: '#expert-open' },
-      { label: 'Lock the view', run: () => press('#view-lock2d') },
+      { label: 'Lock the view', run: () => press('#view-lock2d'), map: true },
       { label: 'Settings and engines', run: () => press('#hardware-open'), icon: 'settings-gear' },
     ],
   };
@@ -441,6 +454,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   /** A swatch: what the shape in hand becomes; with nothing in hand, what the brush paints. */
   function useLand(kind: string): void {
     const type = typeOf(kind);
+    // A shape being drawn takes the type.
+    if (!painting && type && shapes.drawing()) return void shapes.setType(type);
     if (painting || !(shapes.selected() || shapes.emptied())) return paintLand(kind);
     void (type ? shapes.setType(type) : shapes.remove()).catch(error => actions.toast(String(error), true));
   }
@@ -518,7 +533,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         'land',
         'Relief',
         () => true,
-        () => !state.world,
+        () => !state.world || !!settings.waiting('land'),
         () => renewed(() => RUN.land.run(actions)),
         named(
           'Biome',
@@ -550,7 +565,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         'places',
         'Places and roads',
         () => !!state.world,
-        () => !!state.world && !places(),
+        () => !!state.world && !settings.waiting('land') && (!places() || !!settings.waiting('places')),
         () => RUN.places.run(actions),
         ...mirrored('People', '[data-demographic-field="population"] input'),
         cultures(
@@ -567,7 +582,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         'town',
         'Towns',
         places,
-        () => places() && !built(),
+        () => places() && !settings.waiting('land') && !settings.waiting('places') && (!built() || !!settings.waiting('town')),
         () => RUN.town.run(actions),
       ),
       others,
@@ -665,14 +680,14 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       loan.take(query('.v2-network-shortcuts'), shortcuts);
       return [block('', shortcuts, make('p', 'bt-note', 'Click a street or a road to edit it. Finish computes the towns it crosses once.')), advanced('road')];
     },
-    wall: () => [block('', make('p', 'bt-note', 'Click a town: its wall opens. A town without a wall shows its card, where you give it one.')), advanced('wall')],
+    wall: () => [block('', make('p', 'bt-note bt-wall-pick', 'Click a town: its wall opens. A town without a wall shows its card, where you give it one.')), advanced('wall')],
     building: () => {
       const search = make('div', 'bt-borrowed');
       loan.take(query('#building-place-search'), search);
       return [
         block(
           '',
-          button('Place a building', () => press('#building-window-tool'), 'bt-main-button', line('plus')),
+          button('Place a building', () => placeNewBuilding(), 'bt-main-button', line('plus')),
           search,
         ),
         make('p', 'bt-note', 'Click a building on the map to open its card.'),
@@ -706,16 +721,19 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
   /** The whole chain, from the first step whose settings changed. */
   async function everything(): Promise<void> {
-    if (state.world) {
+    revive(state.settings);
+    const first = firstPendingGeneration(state.settings, state.pristine ?? state.world, actions.cityTargets());
+    if (!first) return actions.toast(words('Nothing has changed since this map. For another land, press the dice.'));
+    // Another land takes the place of the map shown, which stays among the recent ones.
+    if (state.world && first.family === 'region') {
       await keepShownMap(state);
       holdMapId();
     }
-    revive(state.settings);
     await actions.runFullGeneration();
   }
   function draw(): void {
     refresh = [];
-    const content = !state.world && current !== 'new' && current !== 'select' && current !== 'more' ? [noWorld()] : TRAYS[current]();
+    const content = !state.world && current !== 'new' ? [noWorld(), ...(current === 'more' ? TRAYS.more() : [])] : TRAYS[current]();
     const sided = !!state.world && !!SIDED[current as ToolId];
     tray.replaceChildren(...(sided ? [] : content));
     if (sided) {
@@ -807,7 +825,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       draw();
       if (state.world) {
         if (id === 'ground') brush('relief', zone('relief')?.value || 'raise');
-        else if (id === 'water') brush('water', zone('water')?.value || 'land');
+        else if (id === 'water') brush('water', watered ? zone('water')!.value : ((watered = true), 'lake'));
         else if (id === 'land') pickLand();
         else if (id === 'town') (edit('placement'), placer.start());
         else if (id === 'building') press('[data-editor-open="city"]');
@@ -822,8 +840,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   function select(): void {
     // A place being moved, a land shape in hand or the question of a new building's road keep the map.
     if (state.pendingSettlement || landShapes(state, actions).active() || query('[data-building-road-question]')) return;
-    if ((current !== 'select' && current !== 'building') || !state.world || state.busy || query<HTMLInputElement>('#inspect-mode')?.checked || query('#select-tool')?.hasAttribute('disabled')) return;
-    for (const id of ['#pin-tool', '#measure-tool', '#move-towns', '#building-window-tool']) if (query(id)?.getAttribute('aria-pressed') === 'true') return;
+    if ((current !== 'select' && current !== 'building' && current !== 'new') || !state.world || state.busy || query<HTMLInputElement>('#inspect-mode')?.checked || query('#select-tool')?.hasAttribute('disabled')) return;
+    for (const id of ['#pin-tool', '#measure-tool', '#move-towns']) if (query(id)?.getAttribute('aria-pressed') === 'true') return;
     choosing = true;
     try {
       press('#select-tool');
@@ -833,6 +851,11 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
   function sync(): void {
     if (!active()) return;
+    if (sourceBefore && !settings.isOpen() && !state.busy) {
+      const back = sourceBefore;
+      sourceBefore = undefined;
+      if (!state.settings.terrain?.sketch && query('#source-heightmap')?.getAttribute('aria-checked') === 'true') press(`#${back}`);
+    }
     if (resume) {
       if (state.busy || editHistoryOf(state)?.pending()) return;
       const mode = resume;
@@ -874,11 +897,15 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     // An undo or the end of an edit: the land tool stays in hand.
     if (token === 'busy' && current === 'land') return;
     if ((current === 'road' || current === 'water' || current === 'name' || current === 'wall') && (token === 'paths' || token.startsWith('network:') || token === 'walls' || token === 'labels')) return;
-    if ((current === 'building' || current === 'select') && stickySelection(token, true)) return;
-    if (current === 'select' || current === 'building') {
+    // With the generation beside it, the map is in hand as with Select.
+    const selecting = (): boolean => current === 'select' || current === 'building' || (current === 'new' && !!state.world);
+    if (selecting() && stickySelection(token, true)) return;
+    if (selecting()) {
       const started = token.startsWith('network:river') || token === 'network:addRiver' ? 'water' : token.startsWith('network:') ? 'road' : token === 'walls' ? 'wall' : token === 'labels' ? 'name' : undefined;
       // After the editor has drawn its panel.
-      if (started) queueMicrotask(() => (current === 'select' || current === 'building') && adopt(started));
+      if (started) queueMicrotask(() => selecting() && adopt(started));
+      // Escape put the pointer down with nothing else in hand: a click selects again.
+      else if (token === 'navigate') setTimeout(sync);
       return;
     }
     if (current === 'new' || current === 'more') return;
@@ -905,7 +932,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   );
   window.addEventListener('keydown', event => {
     if (!active() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return;
-    if (document.querySelector('dialog[open]') || (event.target as Element | null)?.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable]')) return;
+    if (document.querySelector('dialog:modal') || (event.target as Element | null)?.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable]')) return;
     if (event.key === 'Enter' && placer.ready()) return placer.build();
     const tool = TOOLS.find(entry => entry.key && entry.key === event.key.toLowerCase());
     if (!tool) return;
@@ -917,7 +944,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   return {
     dock,
     side,
-    picks: () => (current === 'land' ? (painting || shapes.drawing() ? undefined : 'land') : (current === 'select' || current === 'building') && query('#select-tool')?.getAttribute('aria-pressed') === 'true' ? 'all' : undefined),
+    picks: () => (current === 'land' ? (painting || shapes.drawing() ? undefined : 'land') : (current === 'select' || current === 'building' || current === 'new') && query('#select-tool')?.getAttribute('aria-pressed') === 'true' ? 'all' : undefined),
     entries() {
       const out = TOOLS.filter(tool => tool.id !== 'more').map(tool => ({ label: words(tool.label), where: words('Tool'), run: () => choose(tool.id) }));
       const kinds = (tool: ToolId, list: readonly (readonly [string, string, ...unknown[]])[], use: (value: string) => void): void => {

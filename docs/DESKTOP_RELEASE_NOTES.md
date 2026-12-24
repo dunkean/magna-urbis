@@ -9,6 +9,25 @@
 - New interface: small tool trays that leave the map in sight, with the shortcuts of each tool behind Advanced.
 - New interface: three colour themes in the menu under the map's name. The original Magna Urbis colours, olive brown and gold, are the default; light and dark are beside them.
 - New interface: a Generate tool stays in the tool bar. Its panel stands beside the map and runs the relief, the places and the towns one step at a time, or everything at once. Opening another tool on an empty page no longer leaves you without a way to generate.
+- New interface: the highlighted button is the next step to run, and a change that a step did not use keeps waiting for its own.
+- New interface: panels, tool bars and windows no longer cover each other on small screens, and Export is in the menu on a phone.
+- Closing the export window gives the file up. The illustration window captures only the part of the map left in sight.
+- A battlemap of a wooded place is painted several times faster, and the page keeps answering.
+- A new relief no longer shows the name of a town that does not exist yet.
+- Changing tool no longer loses a drawing: rivers and land shapes are finished, roads and wall changes wait for their tool.
+- Ctrl+Z while drawing a road or a river takes back the last point.
+- Undo names what it undoes (relief, road, river, building), and undoing a road no longer leaves an extra step.
+- Escape during a brush stroke cancels only that stroke.
+- "Place a building" always opens ready to place, and a building placed by hand opens its card.
+- Renaming a house no longer renames its outbuildings.
+- A quarter turned into a garden, workshops or a harbour says so on its card.
+- The tilted view comes back after editing roads, rivers or walls.
+- The Name list shows named places first.
+- Editing a house or a lot after sculpting the ground keeps the rest of the town as it was.
+- Placing the settlements again or rerouting the roads can be undone.
+- A message says when edits made by hand have no lot in a town's new plan.
+- Sea painted inland makes a lake of the painted size.
+- Painting water near a town no longer redraws it unless its own shore changes, and a redrawn town is named.
 - New interface: the Land use tool selects what is already on the map. Click a field, a wood or a marsh, then pick another type, pull its points or remove it. Paint is beside it.
 - New interface: houses, quarters, walls and other objects are outlined under the pointer before you click. Large outlines such as woods are left out, so the pointer stays fluid.
 - A large wood can be selected without slowing the map down: its points appear around the pointer only, and the map no longer freezes while you move or pull a point.

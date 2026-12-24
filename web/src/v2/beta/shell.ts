@@ -9,7 +9,7 @@ import { editFeedback, type EditStatus, type PendingUpdate } from '../editFeedba
 import { settlementDisplayName } from '../mapPresentation';
 import { isTilted } from '../../render/world/camera';
 import { COMPACT_QUERY } from '../page/phoneLayout';
-import { translate } from '../i18n';
+import { onLanguageChange, translate } from '../i18n';
 import { chooseInterface } from './choice';
 import { mountCard } from './card';
 import { button, enter, line, make, painted, press, query, rose, setPlain, setText, setTitle, square, words } from './dom';
@@ -124,9 +124,14 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       room,
       tool => tools.choose(tool),
       () => later(),
+      () => tools.current(),
     ),
     windows = mountWindows(() => {
-      if (on && query('dialog.bt-window[open]')) settings.close();
+      if (on && query('dialog.bt-window[open]')) {
+        settings.close();
+        // The window and what it frames need the map: the generation comes back with its button.
+        if (tools.current() === 'new' && state.world) tools.choose('select');
+      }
       sync();
     });
 
@@ -145,6 +150,11 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   heading.append(name, code);
   title.append(rose(), heading);
 
+  /** The picture is taken from the map as shown: without the outline of the selection. */
+  function illustrate(): void {
+    card.close();
+    press('.illustration-trigger, #illustration-open');
+  }
   const menu = make('div', 'bt-pane bt-menu');
   menu.popover = 'auto';
   menu.id = 'beta-menu';
@@ -181,6 +191,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       item('Crop map', () => press('#extent-open')),
     ),
     group(
+      item('Export', () => press('#export-open')),
+      item('Illustrate', illustrate),
       item('Battlemaps', () => press('#battlemaps-open')),
       item('JSON recipe', () => press('#expert-open')),
       item('Settings and engines', () => press('#hardware-open')),
@@ -298,16 +310,22 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     if (!results.hidden && !search.contains(event.target as Node)) results.hidden = true;
   });
   window.addEventListener('keydown', event => {
-    if (!on || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || document.querySelector('dialog[open]')) return;
+    if (!on || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || document.querySelector('dialog:modal')) return;
     event.preventDefault();
+    if (settings.isOpen()) return settings.search();
+    // A docked window has the place of the search.
+    windows.close();
+    sync();
     field.focus();
   });
 
   // Escape closes the card, then puts the open tray away; a tool in hand has its own answer.
   window.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || !on || event.defaultPrevented || document.querySelector('dialog[open]') || (event.target as Element | null)?.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea')) return;
-    if (tools.current() === 'more' || (tools.current() === 'new' && state.world)) tools.choose('select');
-    else if (tools.current() === 'select' && !card.element.hidden && state.client.viewer.navigation() === 'orbit') card.close();
+    if (event.key !== 'Escape' || !on || event.defaultPrevented || document.querySelector('dialog[open], :popover-open') || (event.target as Element | null)?.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea')) return;
+    const tool = tools.current();
+    if (settings.isOpen() && ['select', 'more', 'new'].includes(tool)) settings.close();
+    else if (['select', 'new'].includes(tool) && !card.element.hidden && state.client.viewer.navigation() === 'orbit') card.close();
+    else if (tool === 'more' || (tool === 'new' && state.world)) tools.choose('select');
   });
 
   // ---- undo and what leaves the page
@@ -319,16 +337,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   top.append(
     undo,
     redo,
-    button(
-      'Illustrate',
-      () => {
-        // The picture is taken from the map as shown: without the outline of the selection.
-        card.close();
-        press('.illustration-trigger, #illustration-open');
-      },
-      'bt-illustrate',
-      line('brush'),
-    ),
+    button('Illustrate', illustrate, 'bt-illustrate', line('brush')),
     button('Export', () => press('#export-open'), 'bt-main-button'),
   );
 
@@ -370,7 +379,15 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   );
 
   // A message of the page stands above the tools, however tall their tray is.
-  new ResizeObserver(() => document.body.style.setProperty('--bt-dock', `${tools.dock.offsetHeight}px`)).observe(tools.dock);
+  const place = (): void => {
+    document.body.style.setProperty('--bt-dock', `${tools.dock.offsetHeight}px`);
+    // The bars of the corners go above the tools as soon as the row is too narrow for the three.
+    const beside = (innerWidth - tools.dock.offsetWidth) / 2 - 36;
+    document.body.classList.toggle('beta-stacked', !compact.matches && beside < Math.max(view.offsetWidth, scale.offsetWidth));
+  };
+  const placed = new ResizeObserver(place);
+  for (const bar of [tools.dock, view, scale]) placed.observe(bar);
+  window.addEventListener('resize', place);
 
   // ---- the state of the last edit
   const status = make('div', 'bt-pane bt-feedback');
@@ -454,11 +471,19 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     const map = query('#map')!,
       beside = settings.isOpen() ? settings.element : query(WINDOWS);
     const waits = !status.hidden && status.dataset.state === 'pending' && !compact.matches;
-    return { left: waits ? 24 + 326 + 18 : 24, top: 100, right: map.clientWidth - (beside && !compact.matches ? beside.offsetWidth + 24 : 24), bottom: map.clientHeight - (compact.matches ? 10 : tools.dock.offsetHeight + 40) };
+    const panel = tools.side.hidden || compact.matches ? 0 : tools.side.offsetLeft + tools.side.offsetWidth + 18;
+    return {
+      left: Math.max(panel, waits ? 24 + 326 + 18 : 24),
+      top: 100,
+      right: map.clientWidth - (beside && !compact.matches ? beside.offsetWidth + 24 : 24),
+      bottom: map.clientHeight - (compact.matches ? 10 : tools.dock.offsetHeight + 40 + (document.body.classList.contains('beta-stacked') ? view.offsetHeight + 6 : 0)),
+    };
   }
 
   // ---- what the page shows
-  let world = state.world;
+  let world = state.world,
+    /** The run whose map is being shown. */
+    running: string | undefined;
   function sync(): void {
     if (!on) return;
     // Mounted after this interface when the page starts with it.
@@ -469,9 +494,9 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     if (world !== state.world) {
       const first = !world && !!state.world;
       world = state.world;
-      settings.drawn();
-      // On a phone the panel covers the map; beside it, the next step waits there.
-      if (first && tools.current() === 'new' && compact.matches) tools.choose('select');
+      settings.drawn(running);
+      // On a phone the panel covers the map; beside it, the next step waits there. A map opened or brought back has none.
+      if (first && (tools.current() !== 'new' || compact.matches || !running)) tools.choose('select');
     }
     if (settings.isOpen()) {
       windows.close();
@@ -550,7 +575,18 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       return result;
     };
   }
+  const generate = actions.generate;
+  actions.generate = async (...args) => {
+    const mine = (running = args[0] === 'town' && args[7] ? undefined : args[0]);
+    try {
+      return await generate(...args);
+    } finally {
+      // After the refresh that takes its map.
+      requestAnimationFrame(() => requestAnimationFrame(() => running === mine && (running = undefined)));
+    }
+  };
   window.addEventListener('v2-recipe-change', later);
+  onLanguageChange(later);
   // An edit may end after its last redraw (a question answered at the end of a move).
   editHistoryOf(state)?.onChange(later);
   // The building window comes and goes beside the map: the panels move over.

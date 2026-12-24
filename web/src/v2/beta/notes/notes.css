@@ -358,7 +358,7 @@ body.beta-ui .bt-root .bt-note-sheet.bt-read > header input {
 /* The players' panel, and the button that draws the curtain */
 .bt-n-tab {
   right: 24px;
-  bottom: 94px;
+  bottom: calc(var(--bt-bars, 24px) + 70px);
   padding: 4px 6px;
 }
 .bt-camera:has(> #world-bar:not([hidden])) ~ .bt-n-tab {
@@ -547,11 +547,6 @@ body.bt-table .bt-note-sheet {
   transform-origin: top left;
 }
 
-@media (max-width: 1360px) {
-  .bt-n-tab {
-    bottom: 196px;
-  }
-}
 /* A phone keeps the notes; the curtain wants a table. */
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
   .bt-n-tab,

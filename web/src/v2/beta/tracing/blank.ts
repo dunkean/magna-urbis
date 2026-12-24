@@ -13,6 +13,9 @@ const RELIEF_MAX = 100_000,
   LEVEL = 17.3,
   MAIN_NAME = 'settlement:main';
 
+/** The shape of the land before the blank sheet, given back to the next one. */
+let former: { options: Pick<V2Settings['options'], 'relief' | 'coast' | 'river'>; relief?: NonNullable<V2Settings['terrain']>['relief']; coastMask?: number } | undefined;
+
 /** The look, the engine, the culture and the climate stay those of the page. */
 export function blankSettings(now: V2Settings, size: { width: number; height: number }): V2Settings {
   const fresh = defaultSettings(),
@@ -44,6 +47,7 @@ export function blankSettings(now: V2Settings, size: { width: number; height: nu
       ...(now.runtime ? { runtime: { ...now.runtime, source: 'procedural' } } : {}),
       ...(now.tracing ? { tracing: { ...now.tracing } } : {}),
     };
+  if (!isBlank(now)) former = { options: { relief: now.options.relief, coast: now.options.coast, river: now.options.river }, relief: now.terrain?.relief, coastMask: now.terrain?.coastMask };
   delete blank.options.mapSize;
   setMapDimensions(blank, size.width, size.height);
   return blank;
@@ -62,6 +66,11 @@ export function revive(settings: V2Settings): void {
   terrain.hydrology = defaultSettings().terrain!.hydrology;
   for (const key of ['forest', 'erosion', 'refine', 'sketch', 'modification'] as const) delete terrain[key];
   delete settings.naming?.labels?.[MAIN_NAME];
+  if (former && settings.options.relief === 'flat' && settings.options.coast === 'none') {
+    Object.assign(settings.options, former.options);
+    Object.assign(terrain, { relief: former.relief, coastMask: former.coastMask });
+    former = undefined;
+  }
   if (typeof settings.extent !== 'number' || settings.extent <= RELIEF_MAX) return;
   settings.extent = RELIEF_MAX;
   delete settings.options.mapDimensions;

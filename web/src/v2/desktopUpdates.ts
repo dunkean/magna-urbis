@@ -114,7 +114,8 @@ export function mountDesktopReleaseLink(link: HTMLAnchorElement): void {
   const list = modal.querySelector('ol')!;
   const fallback = modal.querySelector('a')!;
   modal.querySelector('button')!.onclick = () => modal.close();
-  modal.addEventListener('keydown', event => event.stopPropagation());
+  // Docked beside the map, its Escape is given by the interface (beta/windows.ts).
+  modal.addEventListener('keydown', event => (event.key !== 'Escape' || modal.matches(':modal')) && event.stopPropagation());
   document.body.append(modal);
   link.setAttribute('aria-haspopup', 'dialog');
   link.setAttribute('aria-controls', modal.id);
