@@ -249,3 +249,16 @@ fn ground_without_a_street_becomes_a_garden_or_a_square_and_never_houses() {
     assert_eq!(asked(Some("wholeBlock"), Some("open.plaza")), ["place"]);
     assert_eq!(asked(Some("culture"), None), ["reserve"]);
 }
+
+#[test]
+fn open_ground_on_a_street_becomes_houses_or_a_square() {
+    let mut layout = strip();
+    layout.blocks[1].kind = "reserve".into();
+    let asked = |operator: &str, role: Option<&str>| {
+        let o = BlockOverride { shape: Some(layout.blocks[1].shape.clone()), operator: Some(operator.into()), role: role.map(Into::into), ..Default::default() };
+        let lots = cut(&layout, &with_block("1", o)).parcels.into_iter().filter(|x| x.block == 1).map(|x| x.use_kind);
+        lots.collect::<Vec<_>>()
+    };
+    assert_eq!(asked("wholeBlock", Some("open.plaza")), ["place"]);
+    assert!(asked("culture", None).iter().any(|x| x == "plot"));
+}

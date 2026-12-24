@@ -24,14 +24,13 @@ import { previewBuildingPlacement, townUrban } from '../edits';
 import { editableContours, settingsForContourEdit, type ContourKind, type ContourTarget } from '../contourEdits';
 import { contourProblem } from '../contourGeometry';
 import { canDrawCurtain, editableWalls, insertVertex, moveVertex, removeVertex, wallShapeRefusal, wallShapeTarget, type WallShape, type WallShapeTarget } from '../wallShape';
-import { areaRings, AREA_USES, areaUseOf, emptiedQuarter, harbourAllowed, needsBlocks, openUse, settingsWithAreaUse, unbuiltBlock, unbuiltQuarter, type AreaRef, type AreaUse } from '../areaUse';
+import { areaRings, AREA_USES, areaUseOf, emptiedQuarter, harbourAllowed, holdsBuilding, needsBlocks, openUse, settingsWithAreaUse, unbuiltBlock, unbuiltQuarter, type AreaRef, type AreaUse } from '../areaUse';
 import { compatibleBuildingTypes, polygonArea } from '../urbanEditOptions';
 import { urbanRoleChoices } from '../urbanRoleNames';
 import { overrideEntries } from '../subdivisionGroup';
 import { editFeedback, type EditScope } from '../editFeedback';
 import { registerTexts } from '../editTexts';
 import { nativeCityRecords } from '../nativeProducts';
-import { OUTLINES_ON_RETAINED_PLAN } from '../urbanEditMerge';
 import { commitHouseEdit, houseEditTarget, houseIndexOf, houseTransformEdit, withHouseTransform, type HouseEditTarget } from './houseEditTools';
 import { commitWallShape } from './wallEditor';
 import { outlineResult, runTownEdit } from './mapEditing';
@@ -40,11 +39,11 @@ import { $ } from './dom';
 import '../shapeTools.css';
 
 const NO_STREET = 'No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.';
-const TOO_SMALL = 'This ground is too small for a building. It can be a garden or a square.';
+const TOO_SMALL = 'No building fits on this ground: it is too small or too narrow. It can be a garden or a square.';
 /** The least ground a house lot takes, in m². */
 const LEAST_GROUND = 100;
+const NOT_THERE = 'The quarter cannot be drawn in this outline. Pull another point, or pull it less far.';
 
-const OUTLINE_WAITS = 'The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.';
 const WALL_WAITS = 'The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.';
 const TEXTS = [
   'The house would stand on another building.',
@@ -57,10 +56,9 @@ const TEXTS = [
   'The edit could not be applied; the previous state is kept.',
   NO_STREET,
   TOO_SMALL,
+  NOT_THERE,
   'Draw a road here',
   'Move a wall',
-  OUTLINE_WAITS,
-  'Regenerate the quarter',
   'Put the outline back',
   WALL_WAITS,
   'Regenerate the town',
@@ -151,7 +149,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
   const handles = createShapeHandles({ map, projection: () => state.client.viewer.projection(), groundAt: (sx, sy) => state.client.groundAt(sx, sy, map.clientWidth, map.clientHeight), busy: () => state.busy });
   let current: ShapeSelection | undefined, session: HandleActions | undefined;
 
-  const failure = (error: unknown): string => `${translate('The edit could not be applied; the previous state is kept.')} ${error instanceof Error ? error.message : String(error)}`;
+  const failure = (error: unknown): string => (/could not draw quarter/.test(String(error)) ? NOT_THERE : `${translate('The edit could not be applied; the previous state is kept.')} ${error instanceof Error ? error.message : String(error)}`);
   const show = (shape: HandleShape, next: HandleActions): void => {
     session = next;
     handles.show([shape], next);
@@ -300,7 +298,9 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
       near ??= all.filter(other => other !== target && touches(other.shape.outer, outline));
       return near.flatMap(other => {
         const ring = followBoundary(other.shape.outer, outline, points);
-        return ring ? [{ target: other, ring }] : [];
+        // A quarter that gave ground up leaves it open: its neighbours would be drawn again whole to take it.
+        if (!ring || (target.kind === 'quarter' && polygonArea({ outer: ring }) > polygonArea({ outer: other.shape.outer }) + 1)) return [];
+        return [{ target: other, ring }];
       });
     };
     const shapeOf = (points: readonly Vec2[]): Shape => ({ outer: points.map(p => ({ x: p.x, y: p.y })), holes: target.shape.holes });
@@ -335,8 +335,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
               if (!kept && warning) actions.toast(warning, true);
               return kept ? warning : undefined;
             });
-          if (target.kind !== 'quarter' || OUTLINES_ON_RETAINED_PLAN) return apply();
-          wait(selection, 'quarter', { from, points: drag.points, reason: OUTLINE_WAITS, action: 'Regenerate the quarter' }, apply);
+          return apply();
         },
       },
     );
@@ -497,7 +496,9 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
       const was = layoutOf(before, area.town),
         now = layoutOf(updated, area.town),
         empty = (layout: typeof now) => (area.kind === 'quarter' ? unbuiltQuarter(layout, area.index) : unbuiltBlock(layout, area.index));
-      return built && empty(was) && empty(now) ? (groundOf(now, area) < LEAST_GROUND ? TOO_SMALL : NO_STREET) : undefined;
+      if (!built || !empty(was)) return undefined;
+      if (empty(now) && groundOf(now, area) >= LEAST_GROUND) return NO_STREET;
+      return empty(now) || !holdsBuilding(updated, area) ? TOO_SMALL : undefined;
     };
     return commitTown(area.kind, area.town, settings, area.kind === 'quarter' ? 'Change a quarter' : 'Change a block', check, then);
   }

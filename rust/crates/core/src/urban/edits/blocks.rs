@@ -229,11 +229,14 @@ pub(crate) fn prepare<'a>(input: &'a Layout, cfg: &'a ParcelConfig) -> Prepared<
         };
         for (k, piece) in pieces.into_iter().enumerate() {
             let mut b = old.clone();
-            // Without a street, ground asked for as a garden is one lot, and as a square a public place; never a house lot.
-            b.kind = (if served(&piece, &l.streets) || o.operator.as_deref() == Some("garden") {
-                "block"
-            } else if o.role.as_deref() == Some("open.plaza") {
+            let square = o.role.as_deref() == Some("open.plaza");
+            let on_street = served(&piece, &l.streets);
+            // Open ground asked for as a square is a public place, with or without a street; as a garden it is one lot.
+            // Without a street it never holds a house lot.
+            b.kind = (if square && (!on_street || old.kind == "reserve") {
                 "place"
+            } else if on_street || o.operator.as_deref() == Some("garden") {
+                "block"
             } else {
                 "reserve"
             }).to_owned();

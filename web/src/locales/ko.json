@@ -4007,8 +4007,6 @@
   "Move a quarter boundary": "구역 경계 이동",
   "Change a quarter": "구역 변경",
   "Change a block": "블록 변경",
-  "The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "새 구역 윤곽은 아직 적용되지 않았습니다. 적용하면 도시 전체를 다시 그리며, 직접 바꾼 필지와 집이 사라질 수 있습니다.",
-  "Regenerate the quarter": "구역 다시 생성",
   "The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "새 성벽은 아직 적용되지 않았습니다. 적용하면 도시 전체를 다시 그리며, 직접 바꾼 필지와 집이 사라질 수 있습니다.",
   "Regenerate the town": "도시 다시 생성",
   "No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.": "이 땅에 닿는 거리가 없어 집을 지을 수 없습니다. 도로를 그은 뒤 다시 선택하세요. 정원이나 광장은 거리가 필요 없습니다.",
@@ -4115,7 +4113,6 @@
   "Placed building": "배치한 건물",
   "Centre": "가운데로",
   "Add pin": "핀 추가",
-  "This ground is too small for a building. It can be a garden or a square.": "건물을 짓기에는 땅이 너무 작습니다. 정원이나 광장은 가능합니다.",
   "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "기존 경로를 유지하면 옮긴 장소가 끊길 수 있습니다. 경로를 다시 계산하면 고정된 정착지가 다시 연결됩니다.",
   "Keep existing routes": "기존 경로 유지",
   "Recalculate regional routes": "지역 경로 다시 계산",
@@ -4176,7 +4173,9 @@
   "Pin added. Pins are shared with the map code.": "핀을 추가했습니다. 핀은 지도 코드와 함께 공유됩니다.",
   "Redraw this place or area differently": "이 장소나 영역을 다르게 다시 그리기",
   "This street is not in the editable road network yet. Build the towns first.": "이 거리는 아직 편집 가능한 도로망에 없습니다. 먼저 도시를 지으세요.",
-  "Redraw": "다시 그리기"
+  "Redraw": "다시 그리기",
+  "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "이 땅에는 건물이 들어가지 않습니다. 너무 작거나 좁습니다. 정원이나 광장으로 만들 수 있습니다.",
+  "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "이 윤곽선 안에는 구역을 그릴 수 없습니다. 다른 점을 끌거나 조금만 끌어 보세요."
  },
  "roles": {
   "bld": {

@@ -534,8 +534,6 @@
     "Move a quarter boundary": "Mover un límite de barrio",
     "Change a quarter": "Cambiar un barrio",
     "Change a block": "Cambiar una manzana",
-    "The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "El nuevo contorno del barrio aún no se ha aplicado. Al aplicarlo se redibuja toda la ciudad: se pueden perder parcelas y casas cambiadas a mano.",
-    "Regenerate the quarter": "Regenerar el barrio",
     "The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "La nueva muralla aún no se ha aplicado. Al aplicarla se redibuja toda la ciudad: se pueden perder parcelas y casas cambiadas a mano.",
     "Regenerate the town": "Regenerar la ciudad",
     "No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.": "Ninguna calle llega a este terreno, así que no puede haber casas. Traza un camino hasta él y vuelve a elegir. Un jardín o una plaza no necesitan calle.",
@@ -660,7 +658,6 @@
     "Placed building": "Edificio colocado",
     "Centre": "Centrar",
     "Add pin": "Añadir chincheta",
-    "This ground is too small for a building. It can be a garden or a square.": "Este terreno es demasiado pequeño para un edificio. Puede ser un jardín o una plaza.",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Si conservas las rutas existentes, los lugares desplazados pueden quedar desconectados. Al recalcularlas se vuelven a unir los asentamientos fijos.",
     "Keep existing routes": "Conservar rutas existentes",
     "Recalculate regional routes": "Recalcular rutas regionales",
@@ -721,7 +718,9 @@
     "Pin added. Pins are shared with the map code.": "Chincheta añadida. Las chinchetas se comparten con el código del mapa.",
     "Redraw this place or area differently": "Redibujar de otra forma este lugar o zona",
     "This street is not in the editable road network yet. Build the towns first.": "Esta calle aún no está en la red viaria editable. Construye primero las ciudades.",
-    "Redraw": "Redibujar"
+    "Redraw": "Redibujar",
+    "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "Ningún edificio cabe en este terreno: es demasiado pequeño o estrecho. Puede ser un jardín o una plaza.",
+    "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "El barrio no se puede dibujar en este contorno. Mueva otro punto, o muévalo menos."
   },
   "pt": {
     "(generated)": "(gerado)",
@@ -1258,8 +1257,6 @@
     "Move a quarter boundary": "Mover um limite de bairro",
     "Change a quarter": "Alterar um bairro",
     "Change a block": "Alterar um quarteirão",
-    "The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "O novo contorno do bairro ainda não foi aplicado. Aplicá-lo redesenha a cidade inteira: lotes e casas alterados à mão podem ser perdidos.",
-    "Regenerate the quarter": "Regenerar o bairro",
     "The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "A nova muralha ainda não foi aplicada. Aplicá-la redesenha a cidade inteira: lotes e casas alterados à mão podem ser perdidos.",
     "Regenerate the town": "Regenerar a cidade",
     "No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.": "Nenhuma rua chega a este terreno, então não pode haver casa aqui. Trace uma estrada até ele e escolha de novo. Um jardim ou uma praça não precisam de rua.",
@@ -1384,7 +1381,6 @@
     "Placed building": "Edifício posicionado",
     "Centre": "Centrar",
     "Add pin": "Adicionar alfinete",
-    "This ground is too small for a building. It can be a garden or a square.": "Este terreno é pequeno demais para um edifício. Pode ser um jardim ou uma praça.",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Manter as rotas existentes pode deixar os locais movidos sem ligação. Recalcular as rotas volta a ligar os assentamentos fixos.",
     "Keep existing routes": "Manter rotas existentes",
     "Recalculate regional routes": "Recalcular rotas regionais",
@@ -1445,7 +1441,9 @@
     "Pin added. Pins are shared with the map code.": "Alfinete adicionado. Os alfinetes são compartilhados com o código do mapa.",
     "Redraw this place or area differently": "Redesenhar este local ou área de outra forma",
     "This street is not in the editable road network yet. Build the towns first.": "Esta rua ainda não está na rede viária editável. Construa as cidades primeiro.",
-    "Redraw": "Redesenhar"
+    "Redraw": "Redesenhar",
+    "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "Nenhum edifício cabe neste terreno: é pequeno ou estreito demais. Pode ser um jardim ou uma praça.",
+    "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "O bairro não pode ser desenhado neste contorno. Puxe outro ponto, ou puxe-o menos."
   },
   "zh": {
     "(generated)": "（自动生成）",
@@ -1982,8 +1980,6 @@
     "Move a quarter boundary": "移动街区边界",
     "Change a quarter": "更改街区",
     "Change a block": "更改街坊",
-    "The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "新的街区轮廓尚未应用。应用后将重绘整个城镇：手动修改的地块和房屋可能丢失。",
-    "Regenerate the quarter": "重新生成街区",
     "The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "新城墙尚未应用。应用后将重绘整个城镇：手动修改的地块和房屋可能丢失。",
     "Regenerate the town": "重新生成城镇",
     "No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.": "没有街道通到这块地，无法建房。请先修一条路过来再选择。花园或广场不需要街道。",
@@ -2108,7 +2104,6 @@
     "Placed building": "已放置的建筑",
     "Centre": "居中",
     "Add pin": "添加图钉",
-    "This ground is too small for a building. It can be a garden or a square.": "这块地太小，无法建房。可作为花园或广场。",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "保留现有路线可能使移动过的地点失去连接。重新计算路线会把固定的聚落重新连起来。",
     "Keep existing routes": "保留现有路线",
     "Recalculate regional routes": "重新计算区域路线",
@@ -2169,7 +2164,9 @@
     "Pin added. Pins are shared with the map code.": "已添加图钉。图钉随地图代码一起分享。",
     "Redraw this place or area differently": "以不同方式重绘此地点或区域",
     "This street is not in the editable road network yet. Build the towns first.": "此街道尚未进入可编辑路网。请先建造城镇。",
-    "Redraw": "重绘"
+    "Redraw": "重绘",
+    "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "这块地放不下建筑：太小或太窄。可以改为花园或广场。",
+    "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "无法在此轮廓内绘制街区。请拖动另一个点，或少拖一些。"
   },
   "ar": {
     "(generated)": "(مولَّد)",
@@ -2706,8 +2703,6 @@
     "Move a quarter boundary": "نقل حد حي",
     "Change a quarter": "تغيير حي",
     "Change a block": "تغيير كتلة",
-    "The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "لم يُطبَّق محيط الحي الجديد بعد. تطبيقه يعيد رسم المدينة كلها: قد تضيع القطع والمنازل المعدَّلة يدويًا.",
-    "Regenerate the quarter": "إعادة توليد الحي",
     "The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "لم يُطبَّق السور الجديد بعد. تطبيقه يعيد رسم المدينة كلها: قد تضيع القطع والمنازل المعدَّلة يدويًا.",
     "Regenerate the town": "إعادة توليد المدينة",
     "No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.": "لا يصل أي شارع إلى هذه الأرض، فلا يمكن أن يقوم فيها منزل. ارسم طريقًا إليها ثم اختر من جديد. الحديقة أو الساحة لا تحتاج إلى شارع.",
@@ -2832,7 +2827,6 @@
     "Placed building": "مبنى موضوع",
     "Centre": "توسيط",
     "Add pin": "إضافة دبوس",
-    "This ground is too small for a building. It can be a garden or a square.": "هذه الأرض أصغر من أن تسع مبنى. يمكن أن تكون حديقة أو ساحة.",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "قد يؤدي إبقاء المسارات الحالية إلى انقطاع الأماكن المنقولة. تعيد إعادة حساب المسارات ربط مواقع المستوطنات الثابتة.",
     "Keep existing routes": "إبقاء المسارات الحالية",
     "Recalculate regional routes": "إعادة حساب المسارات الإقليمية",
@@ -2893,7 +2887,9 @@
     "Pin added. Pins are shared with the map code.": "أُضيف الدبوس. تُشارَك الدبابيس مع رمز الخريطة.",
     "Redraw this place or area differently": "إعادة رسم هذا المكان أو المنطقة بشكل مختلف",
     "This street is not in the editable road network yet. Build the towns first.": "هذا الشارع ليس بعد ضمن شبكة الطرق القابلة للتعديل. ابنِ المدن أولًا.",
-    "Redraw": "إعادة رسم"
+    "Redraw": "إعادة رسم",
+    "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "لا يتسع هذا الموضع لأي مبنى: فهو صغير جدًا أو ضيق جدًا. يمكن أن يكون حديقة أو ساحة.",
+    "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "لا يمكن رسم الحي داخل هذا المحيط. اسحب نقطة أخرى، أو اسحبها لمسافة أقصر."
   },
   "ru": {
     "(generated)": "(создано автоматически)",
@@ -3430,8 +3426,6 @@
     "Move a quarter boundary": "Перемещение границы района",
     "Change a quarter": "Изменение района",
     "Change a block": "Изменение квартала",
-    "The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "Новый контур района ещё не применён. Применение перерисует весь город: участки и дома, изменённые вручную, могут пропасть.",
-    "Regenerate the quarter": "Перегенерировать район",
     "The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "Новая стена ещё не применена. Применение перерисует весь город: участки и дома, изменённые вручную, могут пропасть.",
     "Regenerate the town": "Перегенерировать город",
     "No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.": "К этому участку не подходит ни одна улица, поэтому дом здесь не построить. Проведите дорогу и выберите снова. Саду или площади улица не нужна.",
@@ -3556,7 +3550,6 @@
     "Placed building": "Размещённое здание",
     "Centre": "В центр",
     "Add pin": "Добавить метку",
-    "This ground is too small for a building. It can be a garden or a square.": "Этот участок слишком мал для здания. Здесь может быть сад или площадь.",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Если сохранить прежние маршруты, перемещённые места могут остаться без связи. Пересчёт маршрутов заново соединит закреплённые поселения.",
     "Keep existing routes": "Сохранить маршруты",
     "Recalculate regional routes": "Пересчитать региональные маршруты",
@@ -3617,7 +3610,9 @@
     "Pin added. Pins are shared with the map code.": "Метка добавлена. Метки передаются вместе с кодом карты.",
     "Redraw this place or area differently": "Перерисовать это место или область по-другому",
     "This street is not in the editable road network yet. Build the towns first.": "Этой улицы ещё нет в редактируемой сети дорог. Сначала постройте города.",
-    "Redraw": "Перерисовать"
+    "Redraw": "Перерисовать",
+    "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "На этом участке не помещается здание: он слишком мал или узок. Здесь можно устроить сад или площадь.",
+    "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "Район нельзя построить в этом контуре. Потяните другую точку или сдвиньте её меньше."
   },
   "ja": {
     "(generated)": "（自動生成）",
@@ -4154,8 +4149,6 @@
     "Move a quarter boundary": "地区の境界を移動",
     "Change a quarter": "地区の変更",
     "Change a block": "街区の変更",
-    "The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "新しい地区の輪郭は未適用です。適用すると町全体が描き直され、手動で変更した区画や家屋が失われることがあります。",
-    "Regenerate the quarter": "地区を再生成",
     "The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "新しい城壁は未適用です。適用すると町全体が描き直され、手動で変更した区画や家屋が失われることがあります。",
     "Regenerate the town": "町を再生成",
     "No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.": "この土地には街路が届いていないため、家屋は建てられません。道を引いてから選び直してください。庭園や広場に街路は不要です。",
@@ -4280,7 +4273,6 @@
     "Placed building": "配置した建物",
     "Centre": "中央へ",
     "Add pin": "ピンを追加",
-    "This ground is too small for a building. It can be a garden or a square.": "この土地は建物には小さすぎます。庭園か広場にできます。",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "既存の経路を残すと、移動した地点がつながらなくなることがあります。経路を再計算すると、固定された集落が再び結ばれます。",
     "Keep existing routes": "既存の経路を残す",
     "Recalculate regional routes": "地域の経路を再計算",
@@ -4341,6 +4333,8 @@
     "Pin added. Pins are shared with the map code.": "ピンを追加しました。ピンは地図コードと一緒に共有されます。",
     "Redraw this place or area differently": "この地点・エリアを別の形で描き直す",
     "This street is not in the editable road network yet. Build the towns first.": "この街路はまだ編集可能な道路網にありません。先に町を構築してください。",
-    "Redraw": "描き直す"
+    "Redraw": "描き直す",
+    "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "この土地には建物が収まりません。小さすぎるか狭すぎます。庭園か広場にはできます。",
+    "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "この輪郭では地区を描けません。別の点を動かすか、動かす距離を短くしてください。"
   }
 }

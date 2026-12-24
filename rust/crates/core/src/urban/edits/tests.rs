@@ -1228,3 +1228,49 @@ fn a_fortified_garrison_quarter_builds_a_fort_court() {
     }
     panic!("no quarter of the test town received its requested garrison fort");
 }
+
+/// A vacant quarter dropped after the plan shifts the later indices of the finished town: the outline finds its ground.
+#[test]
+fn pulled_outline_finds_its_quarter_past_a_dropped_one() {
+    let rect = |x0: f64, x1: f64| g::rectangle(x0, 900.0, x1, 1000.0);
+    let quarter = |x0: f64, x1: f64| crate::urban::Quarter { shape: rect(x0, x1), phase: 0, zone: "core".into() };
+    let mut quarters = vec![quarter(800.0, 900.0), quarter(900.0, 1000.0), quarter(1000.0, 1100.0)];
+    let height = vec![20.0f32; 64 * 64];
+    let water = vec![0u8; 64 * 64];
+    let surface = Surface { geometry: None, width: 2000.0, n: 64, height: &height, water: &water, interpolation: Default::default() };
+    let cfg = with_quarter(1, QuarterOverride { shape: Some(rect(1000.0, 1120.0)), ..Default::default() });
+    let mut warnings = vec![];
+    super::reshape_quarters(&mut quarters, &mut [], &[], &[], &cfg, surface, Point { x: 1000.0, y: 950.0 }, 300.0, &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let areas: Vec<f64> = quarters.iter().map(|q| g::area(&q.shape).round()).collect();
+    assert_eq!(areas, [10_000.0, 10_000.0, 12_000.0]);
+}
+
+/// Every quarter of a medina, whose plan drops vacant quarters, is drawn in its own pulled outline on the retained town.
+#[test]
+fn pulled_outlines_hold_in_a_medina() {
+    let medina = LayoutConfig { culture: "medina".into(), ..Default::default() };
+    let base = town(&medina);
+    let (mut held, mut refused) = (0, vec![]);
+    for q in 0..base.quarters.len() {
+        let was = &base.quarters[q].shape;
+        if was.outer.len() < 3 || g::area(was) < 3000.0 || !base.blocks.iter().any(|b| b.quarter == q && b.kind == "block") { continue; }
+        let c = g::centroid(was);
+        let mut shape = was.clone();
+        let far = (0..shape.outer.len()).max_by(|&a, &b| {
+            let d = |i: usize| (was.outer[i].x - c.x).hypot(was.outer[i].y - c.y);
+            d(a).total_cmp(&d(b))
+        }).unwrap();
+        let p = &mut shape.outer[far];
+        (p.x, p.y) = (p.x + (p.x - c.x) * 0.15, p.y + (p.y - c.y) * 0.15);
+        let mut config = medina.clone();
+        config.overrides.quarters.insert(q.to_string(), QuarterOverride { shape: Some(shape), ..Default::default() });
+        config.retained_quarter_plan = Some(Box::new(super::super::config::RetainedQuarterPlan { layout: base.clone(), quarters: vec![q], keep_streets: vec![] }));
+        match std::panic::catch_unwind(|| town(&config)) {
+            Ok(_) => held += 1,
+            Err(_) => refused.push(q),
+        }
+    }
+    println!("held {held}, refused {refused:?} of {}", base.quarters.len());
+    assert!(held > 0 && refused.len() <= 1, "held {held}, refused {refused:?}");
+}

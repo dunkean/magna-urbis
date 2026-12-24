@@ -117,28 +117,24 @@ export function withOwnDistricts(previous: Layout, fresh: Layout, quarterIds: re
   return { ...fresh, structure: { ...fresh.structure!, districts }, programme: fresh.programme && { ...fresh.programme, environment: fresh.programme.environment.map(e => ({ ...e, district: owner.get(fresh.blocks[e.block]?.quarter) })) } };
 }
 
-/** Whether the engines draw a pulled quarter outline on the retained town (`redraw_retained`, quarter_splice.rs). Until
- * the native engine and the WASM are built with it, an outline edit replaces the whole town and is never run unasked. */
-export const OUTLINES_ON_RETAINED_PLAN = false;
-
 const outlineOf = (entry: string | undefined): string => stable(JSON.parse(entry || '{}').shape);
 /** Whether one of the redrawn quarters has a newly pulled (or released) outline. */
 export const outlineChanged = (before: TownEditState, after: TownEditState, quarterIds: readonly number[]): boolean => quarterIds.some(q => outlineOf(before.quarters[q]) !== outlineOf(after.quarters[q]));
 
 /** A changed quarter's former and current block indices belong to different plans.
  * Pin the outside cadastral roads, including those used by an earlier local parcel edit. */
-export function retainedQuarterPlan(previous: RustTownSnapshot, before: TownEditState, overrides: Record<string, unknown> | undefined, outlines = OUTLINES_ON_RETAINED_PLAN): import('../../../rust/bridge/urbanConfig').LayoutConfig['retainedQuarterPlan'] {
+export function retainedQuarterPlan(previous: RustTownSnapshot, before: TownEditState, overrides: Record<string, unknown> | undefined): import('../../../rust/bridge/urbanConfig').LayoutConfig['retainedQuarterPlan'] {
   const ids = changed(before.quarters, prints(overrides));
   if (!ids.length || previous.layouts.length !== 1 || !ids.every(id => /^\d+$/.test(id))) return;
   const layout = previous.layouts[0];
   // A split belongs to the native split operation. A pulled outline trims the neighbouring blocks it covers, which
   // `alignQuarterEdit` takes as part of the edit.
   for (const id of ids) {
-    const shape = (entry: string | undefined) => {
-      const { shape, parts, deletedParts } = JSON.parse(entry || '{}');
-      return stable([outlines ? undefined : shape, parts, deletedParts]);
+    const split = (entry: string | undefined) => {
+      const { parts, deletedParts } = JSON.parse(entry || '{}');
+      return stable([parts, deletedParts]);
     };
-    if (shape(before.quarters[id]) !== shape(stable(overrides?.[id]))) return;
+    if (split(before.quarters[id]) !== split(stable(overrides?.[id]))) return;
   }
   const quarters = ids.map(Number);
   const selected = new Set(quarters);

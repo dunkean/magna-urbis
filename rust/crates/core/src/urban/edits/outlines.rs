@@ -25,12 +25,13 @@ pub(in super::super) fn reshape_quarters(
         let (Some(user), false) = (&o.shape, o.deleted == Some(true)) else {
             continue;
         };
-        let Some(i) = k.parse::<usize>().ok().filter(|&i| i < quarters.len()) else {
+        let Some(named) = k.parse::<usize>().ok().filter(|&i| i < quarters.len()) else {
             continue;
         };
         if !valid_shape(user) {
             continue;
         }
+        let i = drawn_quarter(quarters, named, user);
         let old = quarters[i].shape.clone();
         let old_area = g::area(&old);
         let ignore = |why: &str, warnings: &mut Vec<String>| {
@@ -124,6 +125,19 @@ pub(in super::super) fn reshape_quarters(
         }
         quarters[i].shape = shape;
     }
+}
+
+/// The quarter of this plan that `user` outlines. The key counts the quarters of the finished town, and the plan still
+/// holds the vacant ones dropped after it (`vacancy::drop_vacant_quarters`): past one of them, the same ground has a
+/// later index. The named quarter stays the answer while the outline shares half of the smaller of the two.
+pub(super) fn drawn_quarter(quarters: &[Quarter], named: usize, user: &Shape) -> usize {
+    let user = std::slice::from_ref(user);
+    let shared = |q: &Quarter| overlap_area(user, &q.shape);
+    if shared(&quarters[named]) >= 0.5 * g::area(&quarters[named].shape).min(g::area(&user[0])) {
+        return named;
+    }
+    let (best, area) = quarters.iter().map(shared).enumerate().fold((named, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+    if area > 0.0 { best } else { named }
 }
 
 /// Area that differs between two outlines (both differences).

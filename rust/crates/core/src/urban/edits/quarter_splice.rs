@@ -105,7 +105,7 @@ fn spliced_quarters(
             _ => warnings.push(warnings::quarter_edit_missing(k)),
         }
     }
-    let l1 = if edits.values().any(|e| !e.deleted && (e.salt || e.shape)) {
+    let mut l1 = if edits.values().any(|e| !e.deleted && (e.salt || e.shape)) {
         Some(match speculated.take() {
             Some(l1) => l1?,
             None => plan(&variant(cfg))?,
@@ -113,6 +113,13 @@ fn spliced_quarters(
     } else {
         None
     };
+    if let Some(l1) = &mut l1 {
+        let mut seated = BTreeSet::new();
+        for &q in edits.iter().filter(|(_, e)| !e.deleted).map(|(q, _)| q) {
+            let pulled = cfg.overrides.quarters.get(&q.to_string()).and_then(|o| o.shape.as_ref());
+            seat_quarter(l1, q, pulled.unwrap_or(&l0.quarters[q].shape), &mut seated);
+        }
+    }
     // Carry the variant plan's verdicts on quarter outlines into the splice.
     if let Some(l1) = &l1 {
         warnings.extend(
@@ -167,6 +174,23 @@ fn spliced_quarters(
     Ok((spliced, baseline))
 }
 
+/// Gives index `q` of a variant plan to its quarter standing on `ground`. An edited plan can lay out or drop other
+/// growth quarters than the displayed one, so the same ground may have another index there; the splice goes by index.
+fn seat_quarter(plan: &mut Layout, q: usize, ground: &Shape, seated: &mut BTreeSet<usize>) {
+    if q >= plan.quarters.len() { return; }
+    let at = super::outlines::drawn_quarter(&plan.quarters, q, ground);
+    if at != q && !seated.contains(&at) {
+        let swap = |i: &mut usize| if *i == q { *i = at } else if *i == at { *i = q };
+        plan.quarters.swap(q, at);
+        plan.blocks.iter_mut().for_each(|b| swap(&mut b.quarter));
+        if let Some(s) = plan.structure.as_mut() {
+            s.districts.iter_mut().flat_map(|d| d.quarters.iter_mut()).for_each(swap);
+            if let Some(c) = s.metrics.capacity.as_mut() { c.borrowed_quarters.iter_mut().for_each(swap); }
+        }
+    }
+    seated.insert(q);
+}
+
 /// Use the same morphology and clipping as a full regeneration, but splice the
 /// selected interiors onto the *displayed* neighbourhood (including previous edits).
 /// Recompute the district and reservation inputs against those actual block/street indices.
@@ -183,6 +207,7 @@ pub(in crate::urban) fn redraw_retained(
     if let Some(s) = base.structure.as_mut() { s.quarter_baseline = None; }
     let outline = |c: Option<&LayoutConfig>, q: usize| c.and_then(|c| c.overrides.quarters.get(&q.to_string())).and_then(|o| o.shape.clone());
     let mut edits = BTreeMap::new();
+    let mut seated = BTreeSet::new();
     for &q in &retained.quarters {
         let old = base.quarters.get(q).ok_or("The selected quarter is missing from the retained town.")?;
         // A removed quarter takes nothing from the variant plan, which may have dropped its outline with its land.
@@ -191,6 +216,7 @@ pub(in crate::urban) fn redraw_retained(
             edits.insert(q, QuarterEdit { deleted: true, salt: false, shape: false });
             continue;
         }
+        seat_quarter(&mut variant, q, outline(Some(config), q).as_ref().unwrap_or(&old.shape), &mut seated);
         let new = variant.quarters.get(q).ok_or("The regenerated plan lost the selected quarter.")?;
         // Finishing the canonical plan can retrim the edge of this quarter.
         // Identify it by the majority of *both* footprints, then constrain all

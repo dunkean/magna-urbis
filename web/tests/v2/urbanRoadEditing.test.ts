@@ -126,13 +126,18 @@ describe('local city reconstruction after street edits', () => {
     const run = vi.fn(async (_world, _settings, _key, _progress, _through, _lane, _claims, layouts: Layout[]) => {
       expect(layouts[0].blocks.some(b => b.shape.outer.some(q => q.x >= 350))).toBe(false);
       expect(layouts[0].streets).toBe(previous.layouts[0].streets);
-      return { snapshot: { ...previous, layouts, partitions: [{ key: 'main', parcels: [], warnings: [] }], programmePartitions: [], sites: [], scene: siteVisualScene([]) }, urban: next.urban!, stats: {} };
+      // The engine lays the town's springs out again on every plan: a lot of the untouched ground comes back, on the first block.
+      const again = previous.sites!.filter(site => site.parcel_id === kept.id);
+      return { snapshot: { ...previous, layouts, partitions: [{ key: 'main', parcels: [{ ...kept, block: 0 }], warnings: [] }], programmePartitions: [], sites: again, scene: siteVisualScene(again) }, urban: next.urban!, stats: {} };
     });
     const rebuilt = await rebuildRoadBlocks(next, defaultSettings(), ['main'], undefined, run as any),
       snapshot = city(rebuilt);
     expect(run).toHaveBeenCalledOnce();
     expect(snapshot.partitions![0].parcels).toContain(kept);
+    expect(snapshot.partitions![0].parcels.filter(parcel => parcel.id === kept.id)).toHaveLength(1);
     expect(snapshot.scene!.buildings).toContain(house);
+    expect(snapshot.scene!.buildings.filter(building => building.parcel_id === kept.id)).toHaveLength(1);
+    expect(snapshot.sites!.filter(site => site.parcel_id === kept.id)).toHaveLength(1);
     expect(snapshot.layouts[0].blocks[1]).toBe(previous.layouts[0].blocks[1]);
     expect(snapshot.layouts[0].streets).toBe(previous.layouts[0].streets);
     expect(snapshot.streetEdits).toBe(previous.streetEdits);

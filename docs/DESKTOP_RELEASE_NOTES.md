@@ -7,11 +7,13 @@
 - Full interface: the top bar fits the window again in every language with the two interface buttons.
 - The new interface and its editing tools speak all 12 languages of the app. Older untranslated texts of the outline editor and of the bridge and ford review are translated too.
 - Resize, move or turn a house directly on the map by its handles: walls, roof and measurements follow.
-- Move the boundaries of lots and blocks by their handles, with the mouse or a finger. Pull a quarter outline or a town wall, then choose when to redraw.
+- Move the boundaries of lots and blocks by their handles, with the mouse or a finger. Pull a quarter outline and only that quarter is drawn again; pull a town wall, then choose when to redraw.
 - Choose what a quarter or a block becomes in one click: housing, market, crafts, palace, cathedral, garden, square, harbour or nothing. The other quarters stay as they are.
 - Unbuilt and emptied quarters and blocks can be selected and given a use.
 - Emptying a quarter also removes its inner streets and keeps the main ones; it can be chosen again and built. Ground without a street can become a garden or a square, and says why it cannot take houses.
 - Clicking between two quarters selects the nearest one.
+- Editing a quarter always changes the quarter you selected, also in towns that left some quarters unbuilt, such as medinas.
+- Changing a block no longer doubles the town's springs.
 - Changing a house keeps that building selected instead of switching to another building of the same house.
 - Moving a farm or placing a building shows its outline and whether the spot is free. Buildings placed by hand are named as such instead of Farm.
 - Cadastre redrawn as a 19th-century survey: carmine houses, blue public buildings, block letters, lot numbers and place names.

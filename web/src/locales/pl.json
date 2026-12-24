@@ -4007,8 +4007,6 @@
   "Move a quarter boundary": "Przesunięcie granicy dzielnicy",
   "Change a quarter": "Zmiana dzielnicy",
   "Change a block": "Zmiana kwartału",
-  "The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "Nowy obrys dzielnicy nie został jeszcze zastosowany. Zastosowanie przerysuje całe miasto: ręcznie zmienione działki i domy mogą przepaść.",
-  "Regenerate the quarter": "Odtwórz dzielnicę",
   "The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "Nowy mur nie został jeszcze zastosowany. Zastosowanie przerysuje całe miasto: ręcznie zmienione działki i domy mogą przepaść.",
   "Regenerate the town": "Odtwórz miasto",
   "No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.": "Żadna ulica nie dochodzi do tego terenu, więc dom nie może tu stanąć. Poprowadź tu drogę i wybierz ponownie. Ogród lub plac nie potrzebuje ulicy.",
@@ -4115,7 +4113,6 @@
   "Placed building": "Umieszczony budynek",
   "Centre": "Wyśrodkuj",
   "Add pin": "Dodaj pinezkę",
-  "This ground is too small for a building. It can be a garden or a square.": "Ten teren jest za mały na budynek. Może być ogrodem lub placem.",
   "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Zachowanie istniejących tras może zostawić przeniesione miejsca bez połączenia. Przeliczenie tras ponownie połączy stałe osady.",
   "Keep existing routes": "Zachowaj trasy",
   "Recalculate regional routes": "Przelicz trasy regionalne",
@@ -4176,7 +4173,9 @@
   "Pin added. Pins are shared with the map code.": "Dodano pinezkę. Pinezki są udostępniane razem z kodem mapy.",
   "Redraw this place or area differently": "Przerysuj to miejsce lub obszar inaczej",
   "This street is not in the editable road network yet. Build the towns first.": "Tej ulicy nie ma jeszcze w edytowalnej sieci dróg. Najpierw zbuduj miasta.",
-  "Redraw": "Przerysuj"
+  "Redraw": "Przerysuj",
+  "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "Na tym terenie nie zmieści się żaden budynek: jest za mały lub za wąski. Może być ogrodem albo placem.",
+  "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "Dzielnicy nie da się narysować w tym obrysie. Przeciągnij inny punkt albo przesuń go mniej."
  },
  "roles": {
   "bld": {

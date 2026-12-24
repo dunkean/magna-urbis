@@ -961,7 +961,7 @@ export async function generateRustTown(
         return scope;
       });
       const before = snapshot;
-      const { snapshot: rebuilt, result, removed } = await rebuildTownBlocks(world, scopedBlockSettings(settings, key, partitions, blocks, layouts), key, snapshot, scopes, target, onProgress);
+      const { snapshot: rebuilt, result, removed, repeated } = await rebuildTownBlocks(world, scopedBlockSettings(settings, key, partitions, blocks, layouts), key, snapshot, scopes, target, onProgress);
       const fresh = result?.snapshot;
       const removedSites = new Set((before.sites ?? []).filter(site => removed.has(site.parcel_id)).map(site => site.id));
       const kept = <T>(values: Record<string, T> | undefined): Record<string, T> => Object.fromEntries(Object.entries(values ?? {}).filter(([id]) => !removedSites.has(id)));
@@ -972,7 +972,7 @@ export async function generateRustTown(
       }
       const oldRequests = before.sites && wasmSiteRequests.get(before.sites),
         freshRequests = fresh?.sites && wasmSiteRequests.get(fresh.sites);
-      if (snapshot.sites && oldRequests) wasmSiteRequests.set(snapshot.sites, [...oldRequests.filter(request => !removed.has(request.parcel_id)), ...(freshRequests ?? [])]);
+      if (snapshot.sites && oldRequests) wasmSiteRequests.set(snapshot.sites, [...oldRequests.filter(request => !removed.has(request.parcel_id)), ...(freshRequests ?? []).filter(request => !repeated.has(request.parcel_id))]);
       requests = fresh?.lastBuildingRequests ?? 0;
     }
     Object.assign(snapshot, { parcelKey, parcelBaseKey, parcelEdits: config.parcels.overrides, quarterZones, capacityKey: undefined });

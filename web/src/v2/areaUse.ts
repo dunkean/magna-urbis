@@ -150,6 +150,14 @@ export function quarterNear(quarters: readonly Shape[], p: Vec2): number {
   });
   return found;
 }
+/** True when a building stands on the area's own lots (a spring and its basin belong to the town). */
+export function holdsBuilding(world: World, area: AreaRef): boolean {
+  const record = nativeCityRecords(world)?.[area.town],
+    layout = record?.layouts[0];
+  if (!record?.scene || !layout) return true;
+  const lots = new Set(lotsOf(record, new Set(area.kind === 'block' ? [area.index] : blocksOfQuarter(layout, area.index))).parcels.filter(id => !id.includes('/spring/')));
+  return record.scene.buildings.some(building => lots.has(building.parcel_id));
+}
 /** The outlines of an area that has none of its own on the map: an unused quarter keeps its index and its blocks, only
  * its outline is dropped (`trim::footprint`, hideUnusedQuarters). */
 export function areaRings(layout: Layout, kind: UsableArea, index: number): Vec2[][] {

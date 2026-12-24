@@ -202,8 +202,7 @@ it('keeps the lots around a pulled quarter outline, except in the block it trims
   const overrides = { 0: { shape: quarters(104)[0].shape } },
     after = townEditState('town', { quarters: overrides });
   // An engine without retained outlines keeps the whole-town run.
-  expect(retainedQuarterPlan(old, old.editState!, overrides, false)).toBeUndefined();
-  const plan = retainedQuarterPlan(old, old.editState!, overrides, true)!;
+  const plan = retainedQuarterPlan(old, old.editState!, overrides)!;
   expect(plan.quarters).toEqual([0]);
   expect(outlineChanged(old.editState!, after, plan.quarters)).toBe(true);
   const aligned = alignQuarterEdit(old, fresh, plan.quarters, true);

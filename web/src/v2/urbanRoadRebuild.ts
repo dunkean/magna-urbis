@@ -92,8 +92,29 @@ export function blockScope(original: Layout, rebuilt: Layout, affected: Set<numb
   return scope;
 }
 
+/** A regeneration without the lots `ids` and what stands on them. */
+function withoutLots(snapshot: RustTownSnapshot, ids: ReadonlySet<string>): RustTownSnapshot {
+  const own = <T extends { parcel_id: string }>(list: T[]): T[] => list.filter(item => !ids.has(item.parcel_id)),
+    partitions = (list: Partition[] | undefined): Partition[] | undefined =>
+      list?.map(partition => ({
+        ...partition,
+        parcels: partition.parcels.filter(parcel => !parcel.id || !ids.has(parcel.id)),
+        programme: partition.programme && { ...partition.programme, allocations: partition.programme.allocations.filter(allocation => !ids.has(allocation.parcelId)) },
+      }));
+  return {
+    ...snapshot,
+    partitions: partitions(snapshot.partitions),
+    cadastralPartitions: partitions(snapshot.cadastralPartitions),
+    programmePartitions: partitions(snapshot.programmePartitions),
+    sites: snapshot.sites && own(snapshot.sites),
+    requests: snapshot.requests && own(snapshot.requests),
+    scene: snapshot.scene && { ...snapshot.scene, buildings: own(snapshot.scene.buildings), refusals: own(snapshot.scene.refusals), open_spaces: own(snapshot.scene.open_spaces) },
+  };
+}
+
 /** Regenerate the scoped blocks of one town (parcels, programme, sites, houses) through `through`, every other lot and
- * house retained. `settings` are those of the regeneration; the population is scaled to the scoped area. */
+ * house retained. `settings` are those of the regeneration; the population is scaled to the scoped area. `repeated`: lots of
+ * the town the regeneration drew again though they stand outside the scope (its springs); the town keeps its own. */
 export async function rebuildTownBlocks(
   source: World,
   settings: V2Settings,
@@ -103,7 +124,7 @@ export async function rebuildTownBlocks(
   through: RustTownSnapshot['stage'],
   onProgress?: ProgressCallback,
   generate: Generate = generateRustTown,
-): Promise<{ snapshot: RustTownSnapshot; result?: RustTownResult; removed: Set<string> }> {
+): Promise<{ snapshot: RustTownSnapshot; result?: RustTownResult; removed: Set<string>; repeated: Set<string> }> {
   const place = source.settlements?.find(t => t.key === key);
   if (!place) throw new Error(`Unknown place: ${key}`);
   const active = scopes.filter(s => s.affected.size);
@@ -121,7 +142,9 @@ export async function rebuildTownBlocks(
   const available = active.filter(s => s.layout.blocks.length).map(s => s.layout);
   let result: RustTownResult | undefined;
   if (available.length) result = await generate(source, localSettings, key, onProgress, through, undefined, [], available);
-  const fresh = result?.snapshot;
+  const held = new Set((previous.partitions ?? []).flatMap(partition => partition.parcels.flatMap(parcel => (parcel.id && !removed.has(parcel.id) ? [parcel.id] : [])))),
+    repeated = new Set((result?.snapshot.partitions ?? []).flatMap(partition => partition.parcels.flatMap(parcel => (parcel.id && held.has(parcel.id) ? [parcel.id] : [])))),
+    fresh = result && (repeated.size ? withoutLots(result.snapshot, repeated) : result.snapshot);
   const retain = <T extends { parcel_id: string }>(old: T[] | undefined, delta: T[] | undefined): T[] | undefined => (old || delta ? [...(old ?? []).filter(x => !removed.has(x.parcel_id)), ...(delta ?? [])] : undefined);
   let scene = previous.scene;
   if (scene && fresh?.scene) scene = mergeHouseDelta(scene, fresh.scene, removed);
@@ -144,7 +167,7 @@ export async function rebuildTownBlocks(
     lastBuildingRequests: fresh?.lastBuildingRequests ?? 0,
     warnings: [...new Set([...previous.warnings, ...(fresh?.warnings ?? [])])],
   };
-  return { snapshot, result, removed };
+  return { snapshot, result, removed, repeated };
 }
 
 /** Regenerate only road-touched native blocks. Quarters, streets and every other parcel/house are retained. */

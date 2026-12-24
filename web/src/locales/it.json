@@ -4007,8 +4007,6 @@
   "Move a quarter boundary": "Spostamento del confine di un quartiere",
   "Change a quarter": "Modifica di un quartiere",
   "Change a block": "Modifica di un isolato",
-  "The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "Il nuovo contorno del quartiere non è ancora applicato. Applicandolo si ridisegna tutta la città: lotti e case modificati a mano possono andare persi.",
-  "Regenerate the quarter": "Rigenera quartiere",
   "The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.": "Le nuove mura non sono ancora applicate. Applicandole si ridisegna tutta la città: lotti e case modificati a mano possono andare persi.",
   "Regenerate the town": "Rigenera città",
   "No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.": "Nessuna via raggiunge questo terreno, quindi non può sorgervi una casa. Traccia una strada fin qui e scegli di nuovo. Un giardino o una piazza non ha bisogno di vie.",
@@ -4115,7 +4113,6 @@
   "Placed building": "Edificio posizionato",
   "Centre": "Centra",
   "Add pin": "Aggiungi segnaposto",
-  "This ground is too small for a building. It can be a garden or a square.": "Questo terreno è troppo piccolo per un edificio. Può diventare un giardino o una piazza.",
   "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Mantenendo i percorsi esistenti, i luoghi spostati potrebbero restare scollegati. Ricalcolandoli si ricollegano gli insediamenti fissi.",
   "Keep existing routes": "Mantieni i percorsi",
   "Recalculate regional routes": "Ricalcola i percorsi regionali",
@@ -4176,7 +4173,9 @@
   "Pin added. Pins are shared with the map code.": "Segnaposto aggiunto. I segnaposto si condividono con il codice della mappa.",
   "Redraw this place or area differently": "Ridisegna diversamente questo luogo o area",
   "This street is not in the editable road network yet. Build the towns first.": "Questa via non è ancora nella rete stradale modificabile. Costruisci prima le città.",
-  "Redraw": "Ridisegna"
+  "Redraw": "Ridisegna",
+  "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "Nessun edificio entra in questo terreno: è troppo piccolo o troppo stretto. Può diventare un giardino o una piazza.",
+  "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "Il quartiere non può essere disegnato in questo contorno. Trascinate un altro punto, o spostatelo di meno."
  },
  "roles": {
   "bld": {
