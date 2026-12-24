@@ -337,13 +337,20 @@ export function paintCrowns(ctx: Ctx, scene: BattleScene, shadow: readonly [numb
   const at = 1 / (Math.hypot(...shadow) || 1),
     { a: scale, e: left, f: top } = ctx.getTransform(),
     crowns = [...scene.crowns.map(([x, y, r]) => [x, y, r, Math.abs(x * 7.3 + y * 3.1) % 1] as const), ...scene.orchard].sort((a, b) => a[2] - b[2]);
+  // The picture is read once: a read per crown froze the page for a wood.
+  const { width, height } = ctx.canvas,
+    { data } = ctx.getImageData(0, 0, width, height);
   const colourOf = (x: number, y: number, r: number): number[] => {
     const side = Math.max(1, Math.round(r * 0.8 * scale)),
-      { data } = ctx.getImageData(Math.round(x * scale + left - side / 2), Math.round(y * scale + top - side / 2), side, side),
+      x0 = Math.round(x * scale + left - side / 2),
+      y0 = Math.round(y * scale + top - side / 2),
       sum = [0, 0, 0];
     let seen = 0;
-    for (let i = 0; i < data.length; i += 4 * 7) {
-      if (!data[i + 3]) continue;
+    for (let k = 0; k < side * side; k += 7) {
+      const px = x0 + (k % side),
+        py = y0 + Math.floor(k / side),
+        i = 4 * (py * width + px);
+      if (px < 0 || py < 0 || px >= width || py >= height || !data[i + 3]) continue;
       for (let c = 0; c < 3; c++) sum[c] += data[i + c];
       seen++;
     }

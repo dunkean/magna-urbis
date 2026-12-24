@@ -3,6 +3,7 @@
  * and updates, the illustration tool, local service addresses, capability checks, and (mounted after the chain, whose
  * relief stage holds its shortcut) the neural model manager. Generation failures that name a missing engine open it.
  */
+import { visibleMap } from '../visibleMap';
 import type { PageActions, PageState } from './contract';
 import { insertHTML, setText, translate } from '../i18n';
 import { loopbackServer } from '../platform';
@@ -123,11 +124,13 @@ export function mountRuntimeSettings(state: PageState, actions: PageActions): vo
 
   mountDesktopReleaseLink($<HTMLAnchorElement>('#desktop-download'));
 
+  const visible = () => visibleMap($('#map'), state.client.viewer.getView(), (x, y, width, height) => state.client.groundAt(x, y, width, height));
   const illustration = mountV2Illustration({
     host: $('.header-tools'),
     getWorld: () => state.world,
     getSettings: () => state.settings,
     getViewport: () => ({ element: $('#map'), view: state.client.viewer.getView() }),
+    getVisible: visible,
     beforeCapture2d: () => state.client.prepareViewportCapture(),
     navigation: { getView: () => state.client.viewer.getView(), setView: view => state.client.viewer.setView(view), ready: () => state.client.viewer.waitForFrame() },
   });
@@ -135,14 +138,7 @@ export function mountRuntimeSettings(state: PageState, actions: PageActions): vo
   mountBattlemaps({
     getWorld: () => state.world,
     getSettings: () => state.settings,
-    getViewport: () => {
-      const map = $('#map'),
-        view = state.client.viewer.getView(),
-        // A window docked beside the map hides a part of it.
-        docked = document.querySelector('dialog.bt-window[open]')?.getBoundingClientRect().left ?? Infinity,
-        width = Math.max(200, Math.min(map.clientWidth, docked - map.getBoundingClientRect().left));
-      return { view: { ...view, cx: view.cx + (width - map.clientWidth) / 2 / view.scale }, width, height: map.clientHeight };
-    },
+    getViewport: visible,
     exportPng: (world, settings, resolved, frame, layers) => state.client.exportMapPng(world, settings, resolved, frame, layers),
     illustrate: () => illustration.open('battlemap'),
     showFrame: frame => frameOnMap(frame, $('#map'), state.client.viewer),

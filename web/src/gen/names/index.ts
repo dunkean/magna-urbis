@@ -229,7 +229,8 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
     if (siteId) castleLabels.set(siteId, entry);
     return text;
   };
-  {
+  // A land without its places yet has no town to name.
+  if (u || main) {
     // anchored above the built-up core (not the faubourg ribbons along the roads)
     let anchor = center,
       span = 300;

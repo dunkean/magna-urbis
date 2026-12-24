@@ -19,6 +19,8 @@ export interface V2IllustrationOptions {
   getSettings(): V2Settings;
   /** The same DOM viewport and camera used by the V2 viewer. */
   getViewport(): { element: HTMLElement; view: View };
+  /** The part of it a docked window leaves in sight. */
+  getVisible?(): { view: View; width: number; height: number };
   beforeCapture2d?(): void;
   navigation?: import('../../../illustration/web/index.mjs').IllustrationNavigation;
 }
@@ -92,7 +94,8 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
       const world = options.getWorld();
       if (!world) throw new Error(translate('Créez d’abord une carte avant de capturer la vue.'));
       const settings = options.getSettings(),
-        { element, view } = options.getViewport();
+        { element, view: whole } = options.getViewport(),
+        { view, width: seen, height: tall } = options.getVisible?.() ?? { view: whole, width: element.clientWidth, height: element.clientHeight };
       const scenes = nativeCitiesOf(world)
         .map(city => city.scene)
         .filter(scene => scene !== undefined);
@@ -100,9 +103,9 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
         sourceStyle: settings.appearance?.composition?.ground.variant ?? settings.options.style,
         seed: world.seed,
         view: { ...view },
-        camera: captureCamera(view, element.clientHeight, (x, y) => groundHeight(world, x, y)),
-        width: element.clientWidth,
-        height: element.clientHeight,
+        camera: captureCamera(view, tall, (x, y) => groundHeight(world, x, y)),
+        width: seen,
+        height: tall,
         terrain: {
           relief: settings.terrain?.relief ?? settings.options.relief,
           climate: settings.terrain?.climate,
@@ -124,9 +127,9 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
       } catch (error) {
         throw /^HD loading/.test((error as Error).message) ? new Error(windowText('La carte se dessine encore. Attendez un instant, puis capturez à nouveau la vue.')) : error;
       }
-      const image = await captureViewport(element);
+      const image = await captureViewport(element, { width: seen });
       // A plan view keeps its scene beside the picture, so that the battlemap collection can animate it (battlemap/).
-      const { width, height } = { width: element.clientWidth / view.scale, height: element.clientHeight / view.scale };
+      const { width, height } = { width: seen / view.scale, height: tall / view.scale };
       if (isTilted(view) || Math.max(width, height) > WIDEST) return { image, guides: {}, context };
       const { captureScene } = await import('./battlemap/captureScene');
       const scene = await captureScene(world, settings, { x0: view.cx - width / 2, y0: view.cy - height / 2, width, height });

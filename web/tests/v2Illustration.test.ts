@@ -25,7 +25,7 @@ describe('V2 illustration capture', () => {
     await expect(mocked.capture!()).rejects.toThrow();
     world = { seed: 'world-seed', stats: {}, settlements: [] } as unknown as World;
     const result = await mocked.capture!();
-    expect(mocked.viewport).toHaveBeenCalledWith(element);
+    expect(mocked.viewport).toHaveBeenCalledWith(element, { width: 800 });
     expect(beforeCapture2d).toHaveBeenCalledOnce();
     expect(beforeCapture2d.mock.invocationCallOrder[0]).toBeLessThan(mocked.viewport.mock.invocationCallOrder.at(-1)!);
     expect(result.image.size).toBe(2);
