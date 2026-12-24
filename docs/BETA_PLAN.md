@@ -56,6 +56,12 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 | Large woods: local cuts, lighter handles and outlines | d19d6cb1 |
 | Generation in steps beside the map, three colour themes, duplicate, walls picked on the map | f3977a95 |
 | Editing by hand: roads, walls, inns, undo; battlemap units | 507f33b0 |
+| Testers: towns kept after sculpting, half-finished drawings, undo of places and roads | f92713d7 |
+| Testers: faster wooded battlemaps, illustration of the visible part | 7c24e440 |
+| Testers: interface (covered bars, steps, export cancel, phone) | b5f1d2f6 |
+| Bug hunter: persona and random walk | 38cd3bd2 |
+| Hunters: shared undo, exact squares | fbfa7a8b |
+| Hunters: waiting changes, recent maps, search, sheet title | 054e693b |
 
 ## Known defect, not changed
 
