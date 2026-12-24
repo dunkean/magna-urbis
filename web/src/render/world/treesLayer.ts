@@ -150,9 +150,10 @@ interface Slot {
   range?: { view: number; all: number; solid: number; close: number; detail: number };
   /** Projected LOD measure at the last change outside the dead band. */
   lodPixels?: number;
-  /** Number and minimum height of true trees, excluding the grass suffix. */
+  /** Number of true trees, excluding the grass suffix, and their mean height weighted by crown area: the size of the crowns
+   * that make the stand. Judged by its smallest shrub, one hedge kept a whole block's flat crowns under its standing trees. */
   trees: number;
-  shortest: number;
+  standHeight: number;
   inView: boolean;
   /** The view revision `inView` was measured at (locateStand). */
   located?: number;
@@ -430,7 +431,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     slot.located = viewRevision;
     // A stand that has already replaced the flat crowns holds its ownership across a small size or range reversal.
     // The full-block draw uses those same flags, so holding coverage keeps the upright trees opaque at the boundary.
-    const pixels = (slot.shortest * (source?.painted ? VEGETATION_BILLBOARD_SCALE.min : 1) * reliefPixels) / Math.max(0.5, volume.depth(x, y, z) + rootRadius);
+    const pixels = (slot.standHeight * (source?.painted ? VEGETATION_BILLBOARD_SCALE.min : 1) * reliefPixels) / Math.max(0.5, volume.depth(x, y, z) + rootRadius);
     slot.fullSize = pixels >= TREE_FULL_PIXELS * (retain && slot.fullSize ? 0.8 : 1);
     const fullReach = limits.near + (retain && slot.fullRange ? 0.22 * (limits.far - limits.near) : 0);
     slot.fullRange = Math.min(farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, tx, ty), farthestSquared(minX, minY, minX + TREES_BLOCK, minY + TREES_BLOCK, gx, gy)) <= fullReach ** 2;
@@ -459,19 +460,22 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         centreRevision: reliefRevision,
         radius: 0,
         trees: 0,
-        shortest: Infinity,
+        standHeight: 0,
         inView: false,
         fullSize: false,
         fullRange: false,
         first: 0,
         installed: previous?.drawn !== undefined ? previous.installed : (frame.now ?? performance.now()),
       };
-    let bare = 0;
+    let bare = 0,
+      crownArea = 0;
     for (let i = 0; i < count * TREE_STRIDE; i += TREE_STRIDE) {
       if (!source?.painted && data[i + 11] & TREE_LEAFLESS) bare++;
       if (data[i + 7] >= 0) {
         slot.trees++;
-        slot.shortest = Math.min(slot.shortest, data[i + 4]);
+        const area = data[i + 3] ** 2;
+        crownArea += area;
+        slot.standHeight += (data[i + 4] - slot.standHeight) * (crownArea && area / crownArea);
       }
       slot.low = Math.min(slot.low, data[i + 2]);
       slot.high = Math.max(slot.high, data[i + 2]);
@@ -887,8 +891,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     stats.budgetCut = cut;
   }
 
+  /** The block's `uBlock.w` (treesFade.ts): its fade-in up to 1, 2 for a stand large enough to replace the flat crowns (its
+   * small trees stand whole with it), 3 when it is also wholly within the range. */
   function appearance(slot: Slot, frame: LiveFrame): number {
-    if (slot.installed === -Infinity) return slot.fullSize && slot.fullRange ? 2 : 1;
+    if (slot.installed === -Infinity) return !slot.fullSize ? 1 : slot.fullRange ? 3 : 2;
     const alpha = Math.min(1, Math.max(0, ((frame.now ?? performance.now()) - slot.installed) / APPEAR_MS));
     if (alpha === 1) {
       slot.installed = -Infinity;

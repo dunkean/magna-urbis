@@ -11,6 +11,7 @@
 - Extending the map is removed: the relief added around it did not follow the existing one. Cropping stays.
 - Rebuild a town or a house whatever relief settings are waiting: they apply to the next map only, and no longer rename the present one or drop its town edits.
 - Orchards and farm trees: the trees painted on the ground and the 3D trees now stand at the same places, and the painted ones give way to the 3D ones at every low angle.
+- Painted map, tilted view: woods, orchards and hedges no longer show every tree twice, standing and flat, beyond a straight line across the map.
 - Battlemaps: prepare the framed view, add your repainted picture and watch it come alive with moving water, trees swaying, wind rolling over the crops, smoke, birds and night lights. Birds come in seven species, from darting swallows to circling buzzards, chosen for what the place offers. Keep a collection per map, join neighbours, and export a still or an 8-second loop.
 - Generative illustration is back as an option in Settings, off by default. Illustrate opens on the framed view with its prompt, styles, scale, grid and history, and paints with GPT Image and your own OpenAI API key, straight from the app: no local service to install or start. Extend a battlemap to the north, south, east or west, export the whole map, and animate one tile or all of them. The local service remains for the local models and Gemini.
 - The Illustrate window speaks all 12 languages of the app, messages and errors included.
