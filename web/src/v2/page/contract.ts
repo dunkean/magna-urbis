@@ -215,7 +215,8 @@ export interface PageActions {
   // mapEditing
   syncNameOrigins(): void;
   redrawNames(mode?: 'all' | 'labels'): Promise<void>;
-  applyDirectMapEdit(next: World): Promise<void>;
+  /** `label`: what the undo calls it. */
+  applyDirectMapEdit(next: World, label?: string): Promise<void>;
   // settings
   syncUrbanBackend(): void;
   resetRegionEdits(previousParent?: string): void;

@@ -489,7 +489,8 @@ export function mountMapLabelEditor(
     list.replaceChildren();
     rows.length = 0;
     matches = [];
-    const sorted = candidates.filter(test).sort((a, b) => kindOf(a).localeCompare(kindOf(b)) || Number(!a.text) - Number(!b.text) || a.text.localeCompare(b.text));
+    // What has a name first: the unnamed houses of a town would fill the first pages.
+    const sorted = candidates.filter(test).sort((a, b) => Number(!a.text) - Number(!b.text) || kindOf(a).localeCompare(kindOf(b)) || a.text.localeCompare(b.text));
     for (const c of sorted) {
       const caption = `${c.text || c.id} — ${kindOf(c)}`;
       if (term && !caption.toLocaleLowerCase().includes(term)) continue;

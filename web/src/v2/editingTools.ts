@@ -96,6 +96,8 @@ export function mountEditingTools(api: {
   cancelRoads?(): Promise<boolean>;
   wallSession?(): boolean;
   finishWalls?(): Promise<boolean>;
+  /** The wall in hand has changes not yet applied. */
+  wallDraft?(): boolean;
 }): { sync(): void; openTab(): void } {
   const $ = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
   const dock = $('#editor-dock'),
@@ -236,7 +238,11 @@ export function mountEditingTools(api: {
   $('#edit-navigate').onclick = cancelPlacement.onclick = finishRiver.onclick = finish;
   done.onclick = async () => {
     if ((mode.startsWith('network:roads') || mode === 'navigate') && api.roadSession?.() && api.finishRoads && !(await api.finishRoads())) return;
-    if (api.wallSession?.() && api.finishWalls) await api.finishWalls();
+    if (api.wallSession?.() && api.finishWalls) {
+      await api.finishWalls();
+      // Refused, or the review says to go on: the drawing stays open.
+      if (api.wallDraft?.()) return;
+    }
     finish();
   };
   close.onclick = async () => {

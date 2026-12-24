@@ -192,6 +192,14 @@ describe('immutable retained native stages', () => {
     expect(edited.snapshot.scene!.buildings.find(b => b.parcel_id === 'p0')!.footprint).toEqual([square(1)]);
     expect(edited.snapshot.scene!.buildings.find(b => b.parcel_id === 'p1')).toBe(saved.scene!.buildings[1]);
     world.debug.v2RustCities = { main: edited.snapshot };
+    // The ground was sculpted since: the edit still keeps the plan.
+    world.stats['v2.waterEditRevision'] = 1;
+    settings.urban.buildings = { 'main/p0/request': { seed: 'another-roll' } };
+    native.run.mockClear();
+    const sculpted = await generateRustTown(world, settings, 'main', undefined, { localEdit: 'buildings' });
+    expect(native.run.mock.calls.map(([r]) => r.kind)).not.toContain('quarters');
+    expect(sculpted.snapshot.compositionKey).toBe(saved.compositionKey);
+    world.debug.v2RustCities = { main: sculpted.snapshot };
     native.run.mockClear();
     const full = await generateRustTown(world, settings, 'main');
     expect(full.snapshot.compositionKey).not.toBe(saved.compositionKey);

@@ -6,7 +6,7 @@
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { noteGenerationRun } from '../../render/generationActivity';
 import type { PageActions, PageState } from './contract';
-import { setText } from '../i18n';
+import { setText, translate } from '../i18n';
 import { settlementDisplayName } from '../mapPresentation';
 import type { UrbanBuilding, World } from '../../gen/types';
 import type { Action } from '../client';
@@ -31,6 +31,7 @@ import { setTownGrowth, GROWTH_PROTECTION_ERROR, shownTownProtections, townBuild
 import type { FmgRegionUpdate } from '../fmg/fmgRegionContinuation';
 import type { FmgRegionSource } from '../fmg/fmgRegionSource';
 import { sameContent } from '../terrainIntern';
+import { lostLotEdits } from '../townEditLoss';
 import type { Layout } from '../../../../rust/bridge/urban';
 
 interface HistoryChange {
@@ -229,6 +230,8 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         revision++;
       }
       if (edited.skipped) actions.log(`${edited.skipped} edit(s) no longer match their original building.`);
+      const lost = localEdit || terrainStage || history ? 0 : lostLotEdits(state.settings, base, result);
+      if (lost) actions.toast(translate('Edits made by hand that the new plan has no lot for: {count}').replace('{count}', String(lost)));
       reportProtectedConflicts(actions, edited.conflicts);
       if (!history) await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));
       trace?.phase('showEnd');

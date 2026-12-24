@@ -176,13 +176,17 @@ export function townCompositionFingerprint(before: unknown[], roads: Street[] | 
 type SavedRoads = `roads:${string}`;
 /** What a town's plan was drawn around, read back from its key (`townCompositionFingerprint`). */
 interface PlanSituation {
+  ground: PlanGround;
   build: string;
   center: { x: number; y: number };
   fixedSites: LayoutConfig['fixedSites'];
   roads: SavedRoads;
   neighbours: string[];
 }
-function planSituation(compositionKey: string, prefix: number): PlanSituation | undefined {
+/** The terrain of a plan and its revision after a sculpt stroke, a river edit or an undo (absent on a map never edited). */
+type PlanGround = readonly (string | number | null | undefined)[];
+/** `lead`: the entries of the key before the ground. */
+function planSituation(compositionKey: string, lead: number): PlanSituation | undefined {
   let parts: unknown;
   try {
     parts = JSON.parse(compositionKey);
@@ -190,9 +194,11 @@ function planSituation(compositionKey: string, prefix: number): PlanSituation | 
     /* An unrecognised provenance requires regeneration. */
   }
   if (!Array.isArray(parts)) return;
-  const [build, , center, , , , plan, roads, neighbours] = parts.slice(prefix);
+  const ground = parts.slice(lead, typeof parts[lead + 1] === 'number' ? lead + 2 : lead + 1);
+  // The ground is followed by the town's key and its backend.
+  const [build, , center, , , , plan, roads, neighbours] = parts.slice(lead + ground.length + 2);
   if (typeof build !== 'string' || typeof center?.x !== 'number' || !plan || typeof roads !== 'string' || !roads.startsWith('roads:')) return;
-  return { build, center, fixedSites: plan.fixedSites, roads: roads as SavedRoads, neighbours: typeof neighbours === 'string' ? [neighbours] : [] };
+  return { ground, build, center, fixedSites: plan.fixedSites, roads: roads as SavedRoads, neighbours: typeof neighbours === 'string' ? [neighbours] : [] };
 }
 export function urbanBackend(settings: V2Settings): 'typescript' | 'rust' | 'native' {
   return settings.urban?.backend ?? settings.runtime?.backend ?? 'typescript';
@@ -527,7 +533,10 @@ export async function generateRustTown(
   const { plan: planLayout, late: quarterLate } = editScope.splitQuarterEdits(config.layout);
   const quarterZones = editScope.quarterField(quarterLate, 'zone'),
     quarterHouses = editScope.quarterField(quarterLate, 'houseConfig');
-  const prefix = [...(shelfKey ? [shelfKey] : []), 'household-mix-1', ...(importedLayout ? ['osm-streets'] : []), world.stats['v2.terrainKey'], ...(world.stats['v2.waterEditRevision'] ? [world.stats['v2.waterEditRevision']] : []), key, backend];
+  const lead = [...(shelfKey ? [shelfKey] : []), 'household-mix-1', ...(importedLayout ? ['osm-streets'] : [])],
+    ground: PlanGround = [world.stats['v2.terrainKey'], ...(world.stats['v2.waterEditRevision'] ? [world.stats['v2.waterEditRevision']] : [])],
+    prefix = [...lead, ...ground, key, backend];
+  const saved = typeof through === 'object' && previous?.compositionKey ? planSituation(previous.compositionKey, lead.length) : undefined;
   const activeBuild = engineIdentityOf(settings, backend);
   // Reuse one terrain handle for this ordered request chain, not one copy for each urban step.
   let engine: UrbanEngine | undefined;
@@ -730,8 +739,9 @@ export async function generateRustTown(
   if (growth) {
     if (importedLayout || retainedLayouts) throw new Error(GROWTH_IMPORTED_ERROR);
     if (streetSeed !== seed) throw new Error(GROWTH_STREET_SEED_ERROR);
-    const sourceKey = fingerprint(['growth-1', world.stats['v2.terrainKey'], world.stats['v2.waterEditRevision'], shelfKey, key, place.center, seed, options.culture, config.layout.culture, growth.from]);
-    if (previous?.growthSource?.key === sourceKey) {
+    const sourceKeyOn = ([terrain, revision]: PlanGround) => fingerprint(['growth-1', terrain, revision, shelfKey, key, place.center, seed, options.culture, config.layout.culture, growth.from]);
+    const sourceKey = sourceKeyOn(ground);
+    if (previous?.growthSource && (previous.growthSource.key === sourceKey || (saved && previous.growthSource.key === sourceKeyOn(saved.ground)))) {
       growthSource = previous.growthSource;
       // Preserve the upper bound for offline scrubbing after going back.
       // Only capture it on departure, never during full-size generation.
@@ -773,7 +783,7 @@ export async function generateRustTown(
     config.houses = merge<PlacementBatchSettings>(parent?.houses, local?.houses);
   }
   const compositionOf = (plan: LayoutConfig, build: string, saved?: PlanSituation): string =>
-    townCompositionFingerprint([...prefix, build, seed, saved?.center ?? place.center, radius, options.population, options.culture, saved ? { ...plan, fixedSites: saved.fixedSites } : plan], saved?.roads ?? roads, [
+    townCompositionFingerprint([...lead, ...(saved?.ground ?? ground), key, backend, build, seed, saved?.center ?? place.center, radius, options.population, options.culture, saved ? { ...plan, fixedSites: saved.fixedSites } : plan], saved?.roads ?? roads, [
       ...(saved ? saved.neighbours : neighbours.length ? [neighbourFingerprint(neighbours)] : []),
       ...(history?.milestones.length ? [history.milestones] : []),
       ...(growthSource ? [{ growth: growthSource.from, source: growthSource.digest, anchor: anchor?.population }] : []),
@@ -790,14 +800,13 @@ export async function generateRustTown(
   const previousEditState = previous?.editState;
   let compositionKey = compositionOf(planLayout, activeBuild),
     editRest = restOf(activeBuild);
-  // A local action edits the saved town: it keeps the build, the site, the roads and the neighbours its plan was drawn
-  // for, whatever moved around it since. Every other input, stage seeds included, still has to match.
+  // A local action edits the saved town: it keeps the build, the ground, the site, the roads and the neighbours its plan
+  // was drawn for, whatever moved around it since. Every other input, stage seeds included, still has to match.
   // A full town run always uses the active binary and the current surroundings.
-  if (typeof through === 'object' && previous?.compositionKey && previousEditState && previousEditState.rest !== editRest) {
-    const saved = planSituation(previous.compositionKey, prefix.length);
-    const native = previous.backend === 'rust-native-cpu' && activeBuild.startsWith('native:') && saved?.build.startsWith('native:');
-    const build = native ? saved!.build : activeBuild;
-    if (saved && restOf(build, saved) === previousEditState.rest) {
+  if (saved && previousEditState && previousEditState.rest !== editRest) {
+    const native = previous!.backend === 'rust-native-cpu' && activeBuild.startsWith('native:') && saved.build.startsWith('native:');
+    const build = native ? saved.build : activeBuild;
+    if (restOf(build, saved) === previousEditState.rest) {
       compositionKey = compositionOf(planLayout, build, saved);
       editRest = previousEditState.rest;
     }

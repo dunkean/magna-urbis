@@ -99,6 +99,25 @@ export class EditHistory<T> {
     return { target: entry.snapshot, label: entry.label, redo: true };
   }
 
+  /** An editor with its own undo put a known state back: the head moves to it, as an undo or a redo would, instead of
+   * recording one more operation. `head` makes the new head of the state found. False when no state matches. */
+  retrace(is: (snapshot: T) => boolean, head: (found: T) => T): boolean {
+    const distance = (entries: readonly Entry<T>[]): number => {
+      for (let n = 1; n <= entries.length; n++) if (is(entries[entries.length - n].snapshot)) return n;
+      return Infinity;
+    };
+    const back = distance(this.undos),
+      ahead = distance(this.redos),
+      steps = Math.min(back, ahead);
+    if (steps === Infinity) return false;
+    for (let n = 0; n < steps; n++) {
+      if (back <= ahead) this.undo();
+      else this.redo();
+    }
+    this.head = head(this.head!);
+    return true;
+  }
+
   /** Puts back a step whose restoration failed: the stacks are as before the move. */
   revert(step: HistoryStep<T>): void {
     const from = step.redo ? this.undos : this.redos,

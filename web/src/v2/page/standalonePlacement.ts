@@ -11,6 +11,7 @@ import type { BuildingPlan } from '../buildingPreviewPlan';
 import { askBuildingRoad, withBuildingRoad, withoutBuildingRoad } from './buildingRoad';
 import { confirmAction } from '../actionDialog';
 import { registerMessages, translate } from '../i18n';
+import { registerTexts } from '../editTexts';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { checkStandalonePlacement, previewRings, putStandaloneBuilding, removeStandaloneBuilding, standaloneBuildingsOf, standaloneOutOfSync, withStandaloneBuildings, type StandaloneBuilding, type StandaloneCheck, type StandaloneConflict } from '../standaloneBuildings';
 
@@ -50,6 +51,8 @@ registerMessages(
   ),
 );
 
+registerTexts(['Building placed', 'Building changed', 'Building removed']);
+
 const REASONS: Record<StandaloneConflict, string> = {
   'no-land-use': 'run the land-use stage first',
   outside: 'outside the map',
@@ -84,14 +87,14 @@ export function rotatedPlan(plan: BuildingPlan, angle: number, pivot: Vec2): Bui
 }
 
 /** Applies a recipe change to the map as one direct edit; the recipe is restored when the map refuses it. */
-async function commit(state: PageState, actions: PageActions, change: () => void, restore: () => void, roads: (world: World) => World | Promise<World> = world => world): Promise<boolean> {
+async function commit(state: PageState, actions: PageActions, label: string, change: () => void, restore: () => void, roads: (world: World) => World | Promise<World> = world => world): Promise<boolean> {
   const world = state.world;
   if (!world || state.busy) return false;
   try {
     change();
     const next = await roads(withStandaloneBuildings(world, standaloneBuildingsOf(state.settings)));
     if (state.world !== world) throw new Error(translate('The map changed meanwhile. Try again.'));
-    await actions.applyDirectMapEdit(next);
+    await actions.applyDirectMapEdit(next, label);
     return true;
   } catch (error) {
     restore();
@@ -116,7 +119,7 @@ export function saveStandalone(state: PageState, actions: PageActions, building:
   const before = standaloneBuildingsOf(state.settings).find(b => b.id === building.id),
     // A road follows its building; turning it to ruins or changing its look leaves the road alone.
     again = before?.road !== building.road || (!!building.road && (before!.center.x !== building.center.x || before!.center.y !== building.center.y || before!.angle !== building.angle));
-  return commit(state, actions, () => putStandaloneBuilding(state.settings, building), snapshot(state), again ? world => withBuildingRoad(state, actions, world, building) : undefined);
+  return commit(state, actions, before ? 'Building changed' : 'Building placed', () => putStandaloneBuilding(state.settings, building), snapshot(state), again ? world => withBuildingRoad(state, actions, world, building) : undefined);
 }
 
 export async function deleteStandalone(state: PageState, actions: PageActions, id: string): Promise<boolean> {
@@ -124,6 +127,7 @@ export async function deleteStandalone(state: PageState, actions: PageActions, i
   const done = await commit(
     state,
     actions,
+    'Building removed',
     () => void removeStandaloneBuilding(state.settings, id),
     snapshot(state),
     world => withoutBuildingRoad(state.settings, world, id),

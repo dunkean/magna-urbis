@@ -4,7 +4,7 @@ import type { V2Settings } from '../../src/v2/contracts';
 import { applyTerrainModification, validateTerrainModification } from '../../../rust/bridge/terrainModification';
 import { keepNames } from '../../src/v2/sculpt/keepNames';
 import { courseToShore } from '../../src/v2/riverManualEdits';
-import { paintShore } from '../../src/v2/sculpt/shoreStroke';
+import { keepTowns, paintShore, shoreKind } from '../../src/v2/sculpt/shoreStroke';
 
 const N = 128,
   CELL = 10;
@@ -46,6 +46,39 @@ describe('sea, land and lake brush', () => {
       { height } = reliefAfter(w, 'sea');
     expect(height[at(650, 600)]).toBeLessThan(0);
     expect(height[at(650, 1000)]).toBe(w.terrain.height.data[at(650, 1000)]);
+  });
+  it('makes a lake where the sea does not reach', () => {
+    const w = world(),
+      reaching = [{ x: 260, y: 600 }, ...line];
+    expect(shoreKind(w, line, 100, 'sea')).toBe('lake');
+    expect(shoreKind(w, line, 100, 'land')).toBe('land');
+    expect(shoreKind(w, reaching, 100, 'sea')).toBe('sea');
+    expect(shoreKind(w, [...line, { x: N * CELL - 40, y: 600 }], 100, 'sea')).toBe('sea');
+  });
+  it('frees only the plan of the town whose own ground is flooded', () => {
+    const box = (x: number) => [300, 500].flatMap((y, k) => [x + 200 * k, x + 200 * (1 - k)].map(px => ({ x: px, y })));
+    const city = () => ({ compositionKey: '[]', editState: {} });
+    const before = { ...world(), stats: {}, settlements: ['wet', 'dry'].map((key, k) => ({ key, extent: box(300 + 500 * k) })), debug: { v2RustCities: { wet: city(), dry: city() } } } as unknown as World;
+    const water = before.terrain.water.slice();
+    for (let y = 300; y < 400; y += CELL) for (let x = 300; x < 500; x += CELL) water[at(x, y)] = 2;
+    const { towns, world: next } = keepTowns(before, { ...before, terrain: { ...before.terrain, water } }, { options: { seed: 'shore', culture: 'european-organic' }, local: {}, extent: 1280 } as unknown as V2Settings);
+    expect(towns).toEqual(['wet']);
+    // The water of its wide extent, away from its quarters, is not its shore.
+    const quarters = (y: number) => ({ urban: { footprintH: [{ outer: [300, 500].flatMap((x, k) => [y + 50 * k, y + 50 * (1 - k)].map(py => ({ x, y: py }))), holes: [] }] } });
+    const built = (y: number) =>
+      keepTowns({ ...before, settlements: [{ ...before.settlements![0], ...quarters(y) }] } as unknown as World, { ...before, terrain: { ...before.terrain, water } }, { options: { seed: 'shore', culture: 'european-organic' }, local: {}, extent: 1280 } as unknown as V2Settings)
+        .towns;
+    expect(built(450)).toEqual([]);
+    expect(built(410)).toEqual(['wet']);
+    // A river that shifts by a cell is the same river; one that dries up is a change.
+    const river = (column?: number) => before.terrain.water.map((v, i) => (i % N === column && i > 25 * N && i < 60 * N ? 3 : v));
+    const after = (column?: number) =>
+      keepTowns({ ...before, terrain: { ...before.terrain, water: river(40) } }, { ...before, terrain: { ...before.terrain, water: river(column) } }, { options: { seed: 'shore', culture: 'european-organic' }, local: {}, extent: 1280 } as unknown as V2Settings).towns;
+    expect(after(41)).toEqual([]);
+    expect(after()).toEqual(['wet']);
+    const cities = next.debug!.v2RustCities as Record<string, { editState?: object }>;
+    expect(cities.wet.editState).toBeUndefined();
+    expect(cities.dry).toBe((before.debug!.v2RustCities as typeof cities).dry);
   });
   it('raises land out of the sea', () => {
     expect(

@@ -196,8 +196,13 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
   function settle(label: string, options: TransactionOptions<unknown>): void {
     const head = history.head;
     if (options.reset || !head) history.reset(snapshot());
-    else if (mapChanged(head)) history.commit(snapshot(), label, options.coalesce);
-    else history.replaceHead(snapshot());
+    else if (!mapChanged(head)) history.replaceHead(snapshot());
+    // The undo of the road and river editors shows a map of the history again: no new operation.
+    else if (!history.retrace(({ world }) => !!world && world === committedWorld(), retraced)) history.commit(snapshot(), label, options.coalesce);
+  }
+  function retraced(found: ProjectSnapshot): ProjectSnapshot {
+    state.pristine = found.pristine;
+    return snapshot();
   }
 
   /** A failed, refused or cancelled edit: the committed recipe comes back; the map too when the run had replaced it. */
@@ -356,11 +361,13 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     if (state.busy || (terrainStage && terrainStage !== 'cover-climate')) return call();
     const edit = local || (action === 'town' && !!key);
     const towns = action === 'town' || action === 'towns';
-    const label = edit ? (townStage === 'buildings' ? 'Building edit' : 'Settlement edit') : 'Settlements rebuilt';
-    return transaction(label, call, { ok: done => done, rollback: edit, hold: edit, reset: !towns });
+    const label = edit ? (townStage === 'buildings' ? 'Building edit' : 'Settlement edit') : action === 'roads' ? 'Roads' : 'Settlements rebuilt';
+    // A new relief starts another map; places and roads made again are an edit of the map they were on.
+    const fresh = action === 'all' || action === 'terrain' || (!towns && !committedWorld()?.settlements?.length);
+    return transaction(label, call, { ok: done => done, rollback: edit, hold: edit, reset: fresh });
   };
   const applyDirectMapEdit = actions.applyDirectMapEdit;
-  actions.applyDirectMapEdit = next => transaction('Map edit', () => applyDirectMapEdit(next), { hold: true, rollback: true });
+  actions.applyDirectMapEdit = (next, label = 'Map edit') => transaction(label, () => applyDirectMapEdit(next), { hold: true, rollback: true });
   const redrawNames = actions.redrawNames;
   actions.redrawNames = mode => (state.busy ? redrawNames(mode) : transaction('Names', () => redrawNames(mode), { hold: true, coalesce: 'names' }));
   const loadProject = actions.loadProject;

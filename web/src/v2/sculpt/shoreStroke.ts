@@ -7,7 +7,11 @@ import type { TerrainModification } from '../../../../rust/bridge/terrainModific
 import type { Vec2, World } from '../../gen/types';
 import type { V2TerrainLayer } from '../terrainProjection';
 import type { V2Settings } from '../contracts';
+import type { RustTownSnapshot } from '../rustUrban';
 import { applyTerrainModification } from '../../../../rust/bridge/terrainModification';
+import { polygonArea } from '../../gen/core/geom';
+import { distToRing } from '../../gen/geo/poly';
+import { townUrban } from '../edits';
 import { acceptPlacementEdit } from '../settlementAdd';
 import { bbox, pointInRing } from '../zoneLayers';
 import { brushWeight } from './locks';
@@ -22,6 +26,8 @@ const LAKE_DEPTH = 9;
 const LAND_HEIGHT = 7;
 const BED_SLOPE = 0.07;
 const BANK_SLOPE = 0.3;
+/** Metres around the quarters of a town that hold its quays and banks. */
+const TOWN_BANK = 40;
 /** Points stored along a painted lake. */
 const LAKE_POINTS = 6;
 
@@ -74,6 +80,17 @@ function sculptedOffsets(world: World, settings: V2Settings): { n: number; offse
   const ground = resample(base.height, base.n, n).slice();
   for (let at = 0; at < ground.length; at++) ground[at] += offsets[at];
   return { n, offsets, ground };
+}
+
+/** What a stroke makes: away from the sea and the edge of the map, a "sea" stroke makes a lake of its own size (dug down
+ * to the sea level it would be a pit that drains the land around it). */
+export function shoreKind(world: World, path: readonly Vec2[], radius: number, kind: ShorePaint): ShorePaint {
+  if (kind !== 'sea' || path.some(({ x, y }) => Math.min(x, y) <= radius || Math.max(x, y) >= world.mapSize - radius)) return kind;
+  const { water, height } = world.terrain,
+    { w, h, cell } = height,
+    reach = Math.max(2 * cell, radius * 0.6),
+    depth = strokeDepth(path, radius, { x: cell / 2, y: cell / 2, cell, w, h }, reach);
+  return depth.some((inside, at) => inside > -reach && water[at] === 1) ? 'sea' : 'lake';
 }
 
 /** The relief offsets of the project once the stroke is painted, or undefined when it changes nothing. */
@@ -129,7 +146,7 @@ export function paintShore(world: World, settings: V2Settings, path: readonly Ve
 
 export interface Reshored {
   world: World;
-  /** Towns whose ground or shore the new water changed. */
+  /** Towns whose ground or shore the new water changed: `world` holds them without what lets a local edit keep a plan. */
   towns: string[];
   /** A road now runs into water. */
   roads: boolean;
@@ -152,22 +169,31 @@ export function keepTowns(before: World, after: World, settings: V2Settings): Re
   const isFlooded = (p: Vec2): boolean => (flooded[(Math.floor(p.y / cell) + 1) * (w + 2) + Math.floor(p.x / cell) + 1] ?? -1) > 0;
   const shapes = any ? contourShapes(flooded, w + 2, h + 2, cell, -cell / 2, -cell / 2).map(shape => ({ shape, box: bbox(shape.outer) })) : [];
   const landuse = before.landuse && { ...before.landuse, areas: shapes.length ? before.landuse.areas.flatMap(area => cutArea(area, shapes)) : before.landuse.areas, farmsteads: before.landuse.farmsteads.filter(farm => !(farm.lot ?? farm.yard)?.some(isFlooded)) };
+  /** A bank a cell away is the same bank: the water computed again moves a river by a few metres. */
+  const beside = (wet: ArrayLike<number>, x: number, y: number): boolean => {
+    for (let j = Math.max(0, y - 1); j <= Math.min(h - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(w - 1, x + 1); i++) if (wet[j * w + i]) return true;
+    return false;
+  };
   const towns = (before.settlements ?? [])
     .filter(town => {
-      const [x0, y0, x1, y1] = bbox(town.extent);
-      let inside = 0,
-        changed = 0;
-      for (let y = Math.max(0, Math.floor(y0 / cell)); y <= Math.min(h - 1, Math.floor(y1 / cell)); y++)
-        for (let x = Math.max(0, Math.floor(x0 / cell)); x <= Math.min(w - 1, Math.floor(x1 / cell)); x++) {
-          if (!pointInRing({ x: (x + 0.5) * cell, y: (y + 0.5) * cell }, town.extent)) continue;
-          inside++;
-          if (!!water[y * w + x] !== !!old[y * w + x]) changed++;
+      // A built town holds its quarters and the banks beside them; its extent is a wide circle around them.
+      const built = townUrban(before, town.key)?.footprintH?.map(shape => shape.outer) ?? [],
+        rings = built.length ? built : [town.extent],
+        reach = built.length ? TOWN_BANK : 0,
+        [x0, y0, x1, y1] = bbox(rings.flat());
+      let changed = 0;
+      for (let y = Math.max(0, Math.floor((y0 - reach) / cell)); y <= Math.min(h - 1, Math.floor((y1 + reach) / cell)); y++)
+        for (let x = Math.max(0, Math.floor((x0 - reach) / cell)); x <= Math.min(w - 1, Math.floor((x1 + reach) / cell)); x++) {
+          if (!!water[y * w + x] === !!old[y * w + x] || beside(water[y * w + x] ? old : water, x, y)) continue;
+          const at = { x: (x + 0.5) * cell, y: (y + 0.5) * cell };
+          if (rings.some(ring => pointInRing(at, ring) || (reach > 0 && distToRing(ring, at) < reach))) changed++;
         }
-      // A bank a cell away is the same bank: the town stands as it is.
-      return changed > Math.max(4, inside * 0.005);
+      return changed > Math.max(4, (rings.reduce((sum, ring) => sum + Math.abs(polygonArea(ring)), 0) / cell ** 2) * 0.005);
     })
     .map(town => town.key);
+  const cities = before.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined,
+    debug = cities && towns.length ? { ...before.debug, v2RustCities: { ...cities, ...Object.fromEntries(towns.filter(key => cities[key]).map(key => [key, { ...cities[key], compositionKey: undefined, editState: undefined }])) } } : before.debug;
   const stats = { ...before.stats };
   for (const [name, value] of Object.entries(after.stats)) if (!/^(v2\.stage|v2\.cache|v2\.persisted|ms\.)/.test(name)) stats[name] = value;
-  return { world: acceptPlacementEdit({ ...before, terrain: after.terrain, landuse, stats }, settings, true), towns, roads: (before.roads ?? []).some(road => road.path.some(isFlooded)) };
+  return { world: acceptPlacementEdit({ ...before, ...(debug && { debug }), terrain: after.terrain, landuse, stats }, settings, true), towns, roads: (before.roads ?? []).some(road => road.path.some(isFlooded)) };
 }

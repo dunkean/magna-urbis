@@ -236,13 +236,14 @@ export interface LandShapes {
   selected(): LandSelection | undefined;
   /** A shape removed by hand is in hand: its land can be restored. */
   emptied(): boolean;
+  /** Of the shape in hand, or of the one being drawn. */
   setType(type: LandType): Promise<void>;
   setOutline(ring: Polygon): Promise<string | undefined>;
   remove(): Promise<void>;
   /** Natural woods stand where the shape would be removed: the ground would not look cleared. */
   woodsReturn(): boolean;
   restore(): Promise<void>;
-  /** Starts drawing a new shape of the type. */
+  /** Starts drawing a new shape of the type; the type of the one being drawn changes. */
   draw(type: LandType): void;
   drawing(): boolean;
   finishDrawing(): Promise<void>;
@@ -423,6 +424,8 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
     sketch = undefined;
     drawSketch();
     await commit('Land shape drawn', [...edits(), edit], [edit]);
+    // Another tool was taken: it has no use for the outline.
+    if (!on || sketch) return;
     selection = { edit, type: done.type, area: edit.area! };
     shownWorld = world();
     show();
@@ -521,6 +524,8 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
   }
   function stop(): void {
     if (!on) return;
+    // Another tool is taken in the middle of a drawing: a shape that has its corners is finished.
+    if (sketch && sketch.points.length > 2) void finishDrawing().catch(error => actions.toast(error instanceof Error ? error.message : String(error), true));
     on = false;
     state.canvas.style.cursor = '';
     clear();
@@ -557,6 +562,10 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
     selected: () => selection,
     emptied: () => !!emptied,
     async setType(type) {
+      if (sketch) {
+        sketch.type = type;
+        return tell();
+      }
       const held = emptied;
       if (held && !state.busy) {
         const [shape] = held.ground,
@@ -585,6 +594,11 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
     },
     draw(type) {
       start();
+      // Asked again: the corners already placed stay.
+      if (sketch) {
+        sketch.type = type;
+        return tell();
+      }
       clear();
       sketch = { type, points: [] };
       tell();

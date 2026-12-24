@@ -290,7 +290,6 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
   const networkHost = {
     map: $('#map'),
     getWorld: () => (state.previewBase ? undefined : state.world),
-    setWorld: (next: World) => actions.applyDirectMapEdit(next),
     riverEdited: byHand,
     getView: () => state.client.viewer.getView(),
     planView: () => showPlanView(state),
@@ -307,9 +306,9 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     },
   };
 
-  state.riverEditor = mountNetworkEditor({ ...networkHost, panel: riverEditorHost, tools: ['rivers', 'riverDraw', 'addRiver'] });
+  state.riverEditor = mountNetworkEditor({ ...networkHost, setWorld: next => actions.applyDirectMapEdit(next, 'River'), panel: riverEditorHost, tools: ['rivers', 'riverDraw', 'addRiver'] });
 
-  state.roadEditor = mountNetworkEditor({ ...networkHost, panel: $('#edit-roads'), tools: ['roads', 'draw'], prepareRoadEdit: (before, next, agreed) => prepareRoadEdit(state, actions, before, next, agreed) });
+  state.roadEditor = mountNetworkEditor({ ...networkHost, setWorld: next => actions.applyDirectMapEdit(next, 'Road'), panel: $('#edit-roads'), tools: ['roads', 'draw'], prepareRoadEdit: (before, next, agreed) => prepareRoadEdit(state, actions, before, next, agreed) });
 
   $('#network-tool-slot').append($('.v2-network-shortcuts'));
 

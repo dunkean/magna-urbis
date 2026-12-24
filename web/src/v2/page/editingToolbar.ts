@@ -5,7 +5,7 @@
 import type { PageActions, PageState } from './contract';
 import { insertHTML, registerMessages } from '../i18n';
 import { mountEditingTools, networkAccess } from '../editingTools';
-import { isTilted } from '../../render/world/camera';
+import { isFreeEye, isTilted } from '../../render/world/camera';
 import { restoreTerrainPreviewBase } from './view3d';
 import { $ } from './dom';
 
@@ -50,14 +50,38 @@ export function mountEditingToolbar(state: PageState, actions: PageActions): voi
     cancelRoads: () => state.roadEditor.cancel(),
     wallSession: () => state.wallShapeEditor.active(),
     finishWalls: () => state.wallShapeEditor.validate(),
+    wallDraft: () => state.wallShapeEditor.pending(),
+  });
+  raiseAfterEditing(state);
+}
+
+/** The camera a plan editor brought down. */
+let lowered: { pitch: number; yaw: number } | undefined, raising: ReturnType<typeof setTimeout> | undefined;
+/** Tilts the map again once the plan editor is put down, unless another one is taken in the same gesture. */
+function raiseAfterEditing(state: PageState): void {
+  window.addEventListener('v2-edit-mode', event => {
+    const token = (event as CustomEvent<string>).detail;
+    clearTimeout(raising);
+    if (!lowered || token === 'busy' || token === 'family' || token.startsWith('network:') || token === 'walls' || token === 'contours') return;
+    raising = setTimeout(() => {
+      const view = state.client.viewer.getView(),
+        back = lowered;
+      if (state.busy || state.roadEditor.active() || state.riverEditor.active() || state.wallShapeEditor.active()) return;
+      lowered = undefined;
+      if (back && !isTilted(view)) state.client.viewer.setView({ ...view, ...back });
+    });
   });
 }
 
 /** The network, contour and wall shape editors draw over the flat map; names, settlement controls and map selection use
  * camera picking. A plan editor started from a tilted or turned view brings the camera down first, at the same scale,
- * over `focus` when given (the picked feature), else over the same spot; `centre` also centres a top view on `focus`. */
+ * over `focus` when given (the picked feature), else over the same spot; `centre` also centres a top view on `focus`.
+ * The tilt comes back when the tool is put down. */
 export function showPlanView(state: PageState, focus?: { x: number; y: number }, centre = false): void {
   const view = state.client.viewer.getView();
+  clearTimeout(raising);
   if (!isTilted(view) && !(centre && focus)) return;
+  // A walk is not taken up again where the map was edited: the orbit is.
+  if (isTilted(view)) lowered = isFreeEye(view) ? undefined : { pitch: view.pitch ?? 0, yaw: view.yaw ?? 0 };
   state.client.viewer.setView({ cx: focus?.x ?? view.cx, cy: focus?.y ?? view.cy, scale: view.scale, pitch: 0, yaw: 0 });
 }

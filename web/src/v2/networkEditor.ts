@@ -243,6 +243,7 @@ const T = {
   lineSelected: copy('Line selected', 'Ligne sélectionnée'),
   pointSelected: copy('Point selected', 'Point sélectionné'),
   segmentSelected: copy('Segment selected', 'Segment sélectionné'),
+  changedOne: copy('1 edit · Ctrl+Z to undo', '1 modification · Ctrl+Z pour annuler'),
   changed: copy('{n} edits · Ctrl+Z to undo', '{n} modifications · Ctrl+Z pour annuler'),
   pointAdded: copy('Control point added.', 'Point de contrôle ajouté.'),
   pointRemoved: copy('Control point removed.', 'Point de contrôle retiré.'),
@@ -262,6 +263,8 @@ const T = {
     'Toucher : ligne ou point. Double toucher : ajouter un point, ou revenir du point à la ligne. Appui long : segment. Retirer le point et Supprimer la route les retirent.',
   ),
   touchAddHint: copy('Tap the selected road where you want a new waypoint. Tap Add a waypoint again to cancel.', 'Touchez la route à l’endroit où ajouter une étape. Touchez de nouveau Ajouter une étape pour annuler.'),
+  touchChangedOne: copy('1 edit · ↶ to undo', '1 modification · ↶ pour annuler'),
+  kept: copy('Your drawing is kept: take its tool again to finish it.', 'Votre tracé est gardé : reprenez son outil pour le terminer.'),
   touchChanged: copy('{n} edits · ↶ to undo', '{n} modifications · ↶ pour annuler'),
 };
 const CLASS_LABEL: Record<RoadClass, string> = { highway: T.highway, main: T.main, local: T.local, track: T.track, trail: T.trail };
@@ -313,7 +316,8 @@ const svgEl = (tag: string, attrs: Record<string, string | number>): SVGElement 
 const pathData = (path: readonly Vec2[]): string => path.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('');
 
 type Drag = { kind: 'vertex' | 'road' | 'segment'; pointer: number; road: number; index: number; base: Polyline; controls: Polyline; inserted?: boolean; origin: Vec2; moved: boolean; start: Vec2; lineTap: boolean };
-type HistoryState = { world: World; exits: Partial<ExitCounts> | undefined; roadsDisabled: boolean; hadRegion: boolean; hadRoads: boolean; roadOverrides?: RoadOverrides; selected: number; vertex: number; segment: number };
+/** `shown`: the map as the page had it, before the editable graph was made from it. */
+type HistoryState = { world: World; shown: World; exits: Partial<ExitCounts> | undefined; roadsDisabled: boolean; hadRegion: boolean; hadRoads: boolean; roadOverrides?: RoadOverrides; selected: number; vertex: number; segment: number };
 type RiverDraft = { reach: number; anchors: Vec2[]; points: Vec2[]; selected: number };
 type HistoryEdit = { before: HistoryState; after: HistoryState; riverEdit?: boolean; validated?: boolean; session?: { before: HistoryState; start: number } };
 
@@ -434,6 +438,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     cursor: Vec2 | undefined,
     drawClass: RoadClass = 'local';
   let drawVariant = 0;
+  /** A drawing left for another tool before its end, given back when its own tool is taken again. */
+  let kept: { tool: NetworkTool; points: Polyline; cls: RoadClass; variant: number; river?: { id: number }; seed: unknown; mapSize: number } | undefined;
   let addingPoint = false;
   let cancelRouting: (() => void) | undefined,
     preview: RoadGeometry | undefined,
@@ -488,11 +494,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   const scale = (): number => host.getView().scale;
   let riverWidth = 12;
   async function activate(tool: Exclude<NetworkTool, 'off'>): Promise<void> {
-    if (current === tool) {
-      // Asked again in the middle of a river: the points already placed stay.
-      if (tool !== 'riverDraw' || !draft.length) stop();
-      return;
-    }
+    // Asked again: the tool and what is being drawn with it stay.
+    if (current === tool) return;
     const preview = host.resolvePreview?.();
     if (!preview || (await preview)) start(tool);
   }
@@ -567,7 +570,18 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   }
   const historyState = (world: World): HistoryState => {
     const settings = host.getSettings?.();
-    return { world, exits: exitSettings(), roadsDisabled: settings?.region?.roads === null, hadRegion: !!settings?.region, hadRoads: settings?.region?.roads !== undefined, roadOverrides: settings?.roadOverrides, selected, vertex: activeVertex, segment: activeSegment };
+    return {
+      world,
+      shown: host.getWorld() ?? world,
+      exits: exitSettings(),
+      roadsDisabled: settings?.region?.roads === null,
+      hadRegion: !!settings?.region,
+      hadRoads: settings?.region?.roads !== undefined,
+      roadOverrides: settings?.roadOverrides,
+      selected,
+      vertex: activeVertex,
+      segment: activeSegment,
+    };
   };
   function restoreRoadRecipe(entry: HistoryState): void {
     restoreExitSettings(entry.exits, entry.roadsDisabled);
@@ -653,7 +667,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (!entry) return;
     const expected = redo ? entry.before : entry.after,
       target = redo ? entry.after : entry.before;
-    if (world() !== expected.world) {
+    if (host.getWorld() !== expected.shown) {
       fail(entry.riverEdit ? T.riverMapChanged : 'The map changed outside road editing. Reopen the road editor before continuing.');
       render();
       return;
@@ -666,8 +680,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     render();
     try {
       if (!entry.riverEdit) restoreRoadRecipe(target);
-      await host.setWorld(target.world);
-      knownWorld = target.world;
+      await host.setWorld(target.shown);
+      knownWorld = world();
       selected = target.selected;
       activeVertex = target.vertex;
       activeSegment = target.segment;
@@ -743,9 +757,13 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
         return false;
       }
       const next = editable(updated);
-      await host.setWorld(next);
-      knownWorld = next;
-      undoStack.push({ before: historyState(currentWorld), after: historyState(next), validated: true, session: { before: baseline, start: sessionHistoryStart } });
+      // No town to redo: the map already shows the roads, and finishing is no step of the undo.
+      if (next.roads !== currentWorld.roads || next.urban !== currentWorld.urban || next.settlements !== currentWorld.settlements || next.landuse !== currentWorld.landuse || next.debug !== currentWorld.debug) {
+        const before = historyState(currentWorld);
+        await host.setWorld(next);
+        knownWorld = next;
+        undoStack.push({ before, after: historyState(next), validated: true, session: { before: baseline, start: sessionHistoryStart } });
+      }
       redoStack.length = 0;
       clearSession();
       host.changed?.();
@@ -766,6 +784,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (working || host.busy?.()) return false;
     cancelPreview();
     draft = [];
+    kept = undefined;
     cursor = undefined;
     if (!sessionBefore) {
       stop();
@@ -778,8 +797,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     render();
     try {
       restoreRoadRecipe(baseline);
-      await host.setWorld(baseline.world);
-      knownWorld = baseline.world;
+      await host.setWorld(baseline.shown);
+      knownWorld = world();
       undoStack.splice(sessionHistoryStart);
       redoStack.length = 0;
       clearSession();
@@ -1001,12 +1020,14 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       if (!working) host.toast?.(translate(capability.reason ?? RIVER_REASON.noSource), true);
       return false;
     }
-    // Leaving a drawn-river reshape for another tool keeps the drawn river unchanged.
-    if (tool !== 'riverDraw') drawnEdit = undefined;
     // A pending road session must be finished or cancelled before river edits replace the world under it.
     if (isRiverToolName(tool) && sessionBefore && pending()) {
       host.toast?.(translate(T.finishRoadsFirst), true);
       return false;
+    }
+    if (tool !== current) {
+      leaveDrawing();
+      drawnEdit = undefined;
     }
     host.planView?.();
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: modeToken }));
@@ -1029,6 +1050,13 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     cutPreview = false;
     lastLineTap = undefined;
     if (tool !== 'roads') selected = -1;
+    if (kept?.tool === tool && kept.seed === source.seed && kept.mapSize === source.mapSize) {
+      draft = kept.points;
+      drawnEdit = kept.river;
+      if (tool === 'draw') [drawClass, drawVariant] = [kept.cls, kept.variant];
+      queuePreview();
+    }
+    if (kept?.tool === tool) kept = undefined;
     // The same picks as a click on the map with the tool open.
     const w = knownWorld;
     if (focus && w && tool === 'roads') {
@@ -1051,6 +1079,29 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     scheduleFollow();
     render();
     return true;
+  }
+  /** Another tool is taken in the middle of a drawing: a river that can be finished is, the rest waits for its tool. */
+  function leaveDrawing(): void {
+    // Already on its way to the map.
+    if (working && status !== T.routing) return;
+    const w = world();
+    if (!w || !draft.length || (current !== 'draw' && current !== 'riverDraw')) return;
+    if (current === 'riverDraw') {
+      const id = drawnEdit?.id,
+        own =
+          id === undefined
+            ? undefined
+            : drawnRiverOf(
+                w,
+                w.terrain.rivers.findIndex(r => r.id === id),
+              );
+      // Opened and left as it was.
+      if (own && own.width === riverWidth && samePath(own.controls, draft)) return;
+      finishRiver();
+      if (working) return;
+    }
+    kept = { tool: current, points: draft, cls: drawClass, variant: drawVariant, river: drawnEdit, seed: w.seed, mapSize: w.mapSize };
+    if (draft.length > 1) host.toast?.(translate(T.kept));
   }
   function stop(): void {
     clearHold();
@@ -1141,6 +1192,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       await commit(next, translate(T.roadAdded), () => {
         draft = [];
         cursor = undefined;
+        // Another tool may have been taken meanwhile.
+        if (current !== 'draw') return;
         current = 'roads';
         selected = result.road ?? -1;
         activeVertex = -1;
@@ -1278,6 +1331,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       translate(T.riverReshaped),
       next => {
         clearRiverDraft();
+        if (current !== 'riverDraw') return;
         const index = next.terrain.rivers.findIndex(r => r.id === target.id);
         if (index < 0) return;
         current = 'rivers';
@@ -1763,12 +1817,21 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   function onKey(event: KeyboardEvent): void {
     if (event.defaultPrevented) return;
     const historyKey = (event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase());
-    if (historyKey && !historyEntry(event.key.toLowerCase() === 'y' || event.shiftKey)) return;
+    // In the middle of a drawing, undo takes the last point back.
+    const takesPoint = historyKey && event.key.toLowerCase() === 'z' && !event.shiftKey && (current === 'draw' || current === 'riverDraw') && draft.length > 0 && !working;
+    if (historyKey && !takesPoint && !historyEntry(event.key.toLowerCase() === 'y' || event.shiftKey)) return;
     if (current === 'off' && !(host.tools?.includes('roads') && historyKey)) return;
     const target = event.target as HTMLElement | null;
     if (document.querySelector('dialog[open]')) return;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-    if (event.key === 'Escape') {
+    if (takesPoint) {
+      draft = draft.slice(0, -1);
+      cursor = undefined;
+      queuePreview();
+      drawOverlay();
+      render();
+      event.preventDefault();
+    } else if (event.key === 'Escape') {
       if (addingPoint) {
         addingPoint = false;
         render();
@@ -1961,7 +2024,9 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   svg.addEventListener('wheel', forwardWheel, { passive: false });
   window.addEventListener('keydown', onKey);
   const onMode = (event: Event): void => {
-    if ((event as CustomEvent<string>).detail !== modeToken) stop();
+    if ((event as CustomEvent<string>).detail === modeToken) return;
+    leaveDrawing();
+    stop();
   };
   window.addEventListener('v2-edit-mode', onMode);
 
@@ -2148,6 +2213,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     label.append(caption, select);
     return label;
   }
+  const changes = (n: number): string => (n === 1 ? translate(touch ? T.touchChangedOne : T.changedOne) : fmt(touch ? T.touchChanged : T.changed, { n }));
   function render(): void {
     const w = world(),
       busy = !!host.busy?.();
@@ -2157,7 +2223,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     sessionBar.dataset.pending = String(dirty);
     sessionBar.setAttribute('aria-busy', String(working));
     sessionBar.setAttribute('aria-label', translate(T.validate));
-    sessionHint.textContent = working ? translate(status || T.working) : dirty ? fmt(touch ? T.touchChanged : T.changed, { n: Math.max(0, undoStack.length - sessionHistoryStart) }) : translate(T.pending);
+    sessionHint.textContent = working ? translate(status || T.working) : dirty ? changes(Math.max(0, undoStack.length - sessionHistoryStart)) : translate(T.pending);
     feedback.textContent = lastFeedback;
     feedback.hidden = !lastFeedback;
     setText(validateButton, T.validate);

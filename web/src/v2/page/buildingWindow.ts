@@ -284,6 +284,10 @@ interface Shown {
   made?: { culture: string; role: string; seed: string; lot: [number, number] };
 }
 
+let openPlacing = (): void => {};
+/** Opens the building window on a new building to place, whatever is selected on the map. */
+export const placeNewBuilding = (): void => openPlacing();
+
 export function mountBuildingWindow(state: PageState, actions: PageActions): void {
   insertHTML(
     $('#select-tool'),
@@ -293,18 +297,17 @@ export function mountBuildingWindow(state: PageState, actions: PageActions): voi
   const tool = $<HTMLButtonElement>('#building-window-tool');
   const details = new BuildingPreviewDetails();
   mountStandaloneSync(state, actions);
-  let open: { follow(): void; refresh(): void; close(): void } | undefined;
+  let open: ReturnType<typeof openWindow> | undefined;
   let refreshing = false;
-  tool.onclick = () => {
-    if (open) open.close();
-    else {
-      open = openWindow(state, actions, details, () => {
-        open = undefined;
-        tool.setAttribute('aria-pressed', 'false');
-      });
-      tool.setAttribute('aria-pressed', 'true');
-    }
+  const show = (placing: boolean): void => {
+    open = openWindow(state, actions, details, placing, () => {
+      open = undefined;
+      tool.setAttribute('aria-pressed', 'false');
+    });
+    tool.setAttribute('aria-pressed', 'true');
   };
+  tool.onclick = () => (open ? open.close() : show(false));
+  openPlacing = () => (open ? open.place() : show(true));
   window.addEventListener(PICKED_EVENT, () => {
     if (!refreshing) open?.follow();
   });
@@ -322,7 +325,7 @@ export function mountBuildingWindow(state: PageState, actions: PageActions): voi
   window.addEventListener('v2-recipe-change', () => open?.refresh());
 }
 
-function openWindow(state: PageState, actions: PageActions, details: BuildingPreviewDetails, closed: () => void): { follow(): void; refresh(): void; close(): void } {
+function openWindow(state: PageState, actions: PageActions, details: BuildingPreviewDetails, placing: boolean, closed: () => void): { follow(): void; refresh(): void; close(): void; place(): void } {
   const root = document.createElement('aside');
   root.id = 'building-window';
   root.className = 'building-window glass';
@@ -455,7 +458,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     return requested;
   }
 
-  let mode: 'generate' | 'inspect' = currentPick(state) ? 'inspect' : 'generate',
+  let mode: 'generate' | 'inspect' = !placing && currentPick(state) ? 'inspect' : 'generate',
     generated: Shown | undefined,
     inspected: Shown | undefined,
     inspectedWorld = state.world,
@@ -621,7 +624,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     placedEmpty = q<HTMLElement>('.building-window-placed-empty'),
     placedActions = q<HTMLElement>('.building-window-placed-actions'),
     placeStatus = q<HTMLElement>('.building-window-place-status');
-  let placing = false;
+  let onMap = false;
   function placementAngle(): number {
     const value = angleInput.valueAsNumber;
     return Number.isFinite(value) ? Math.max(-360, Math.min(360, value)) : 0;
@@ -659,7 +662,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   function syncPlacement(): void {
     clearTimeout(settling);
     // A narrow screen needs the map to place the building on.
-    root.classList.toggle('building-window-placing', placing);
+    root.classList.toggle('building-window-placing', onMap);
     // Refreshed in the middle of an edit (a road, an undo): the buttons come back once it is done.
     if (state.busy && root.isConnected) settling = setTimeout(syncPlacement, 200);
     const list = placedBuildings(),
@@ -668,7 +671,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     if (list.some(b => b.id === current)) placedList.value = current;
     placedList.hidden = placedActions.hidden = !list.length;
     placedEmpty.hidden = !!list.length;
-    const busy = placing || state.busy || !state.world;
+    const busy = onMap || state.busy || !state.world;
     placeButton.disabled = busy || !draftOf('standalone-check');
     placedActions.querySelectorAll<HTMLButtonElement>('button').forEach(button => {
       button.disabled = busy || (button.dataset.placed === 'replace' && !draftOf('standalone-check'));
@@ -680,7 +683,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     placeStatus.classList.toggle('error', error);
   };
   function placeInteractively(draft: StandaloneBuilding): void {
-    placing = true;
+    onMap = true;
     status();
     syncPlacement();
     startStandalonePlacement(state, actions, draft, {
@@ -690,7 +693,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
         drawPlan();
       },
       done: placed => {
-        placing = false;
+        onMap = false;
         if (!alive) return;
         syncPlacement();
         if (placed) {
@@ -719,7 +722,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   placedActions.querySelectorAll<HTMLButtonElement>('[data-placed]').forEach(button => {
     button.onclick = async () => {
       const b = selectedPlaced();
-      if (!b || placing || state.busy) return;
+      if (!b || onMap || state.busy) return;
       status();
       const action = button.dataset.placed;
       if (action === 'move') placeInteractively({ ...b, angle: placementAngle(), ruin: ruin.checked });
@@ -894,17 +897,18 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   };
 
   root.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach(tab => {
-    tab.onclick = () => {
-      if (mode === tab.dataset.mode) return;
-      cancelDetail();
-      cancelGeneration();
-      body.scrollTop = 0;
-      mode = tab.dataset.mode as typeof mode;
-      if (mode === 'generate' && !generated) void generate();
-      else if (mode === 'inspect') refresh();
-      else render();
-    };
+    tab.onclick = () => turnTo(tab.dataset.mode as typeof mode);
   });
+  function turnTo(next: typeof mode): void {
+    if (mode === next) return;
+    cancelDetail();
+    cancelGeneration();
+    body.scrollTop = 0;
+    mode = next;
+    if (mode === 'generate' && !generated) void generate();
+    else if (mode === 'inspect') refresh();
+    else render();
+  }
   spin.onclick = () => {
     spinning = !spinning;
     turntable?.setSpinning(spinning);
@@ -954,7 +958,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   function close(): void {
     if (!alive) return;
     alive = false;
-    if (placing) cancelStandalonePlacement();
+    if (onMap) cancelStandalonePlacement();
     cancelGeneration();
     cancelDetail();
     offLanguage();
@@ -1041,7 +1045,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   fillRoles();
   sizeLot();
   const picked = currentPick(state);
-  if (picked) inspect(picked);
+  if (picked && mode === 'inspect') inspect(picked);
   else void generate();
-  return { follow, refresh, close };
+  return { follow, refresh, close, place: () => turnTo('generate') };
 }

@@ -76,6 +76,8 @@ const T = {
   pathImpact: copy('The new curtain can affect nearby blocks, towers, gates and streets.', 'Le nouveau tracé peut modifier les îlots voisins, les tours, les portes et les rues.'),
   gateImpact: copy('Street approaches on both sides and gatehouses are recalculated.', 'Les accès par les rues des deux côtés et les châtelets sont recalculés.'),
   moatImpact: copy('The current ditch crossings are shown in blue. The engine recalculates bridges and causeways.', 'Les franchissements actuels de la douve sont affichés en bleu. Le moteur recalcule les ponts et les chaussées.'),
+  kept: copy('Your drawing is kept: take its tool again to finish it.', 'Votre tracé est gardé : reprenez son outil pour le terminer.'),
+  dropped: copy('The wall was redrawn meanwhile: the unfinished changes no longer fit it.', 'L’enceinte a été redessinée entre-temps : les modifications en attente ne lui conviennent plus.'),
   keepEditing: copy('Continue editing', 'Continuer à modifier'),
 };
 
@@ -123,7 +125,9 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     drag: Drag | undefined,
     tap: { time: number; point: XY } | undefined,
     frame = 0,
-    lastBox = '';
+    lastBox = '',
+    /** Changes left for another tool before they were applied, given back when this wall is opened again. */
+    kept: { target: WallShapeTarget; draft: WallShape; past: WallShape[] } | undefined;
   const past: WallShape[] = [],
     future: WallShape[] = [];
   const touch = handheldDevice();
@@ -238,6 +242,8 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     message.textContent = feedback;
     message.hidden = !feedback;
     layer.setAttribute('data-adding', String(!!adding));
+    // For the texts around the panel: a wall is in hand, no longer one to choose.
+    panel.toggleAttribute('data-wall-held', !!target);
   }
   /** A round button beside a handle, in screen pixels (`dx`, `dy`) from the world point `at`. */
   function badge(at: XY, dx: number, dy: number, role: string, label: string, icon: SVGElement, attrs: Record<string, string | number> = {}) {
@@ -332,18 +338,24 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
   function choose(town: string, key: string, focus?: { kind: 'gate'; id: number } | { kind: 'vertex'; index: number }): boolean {
     const found = wallShapeTarget(host.world(), town, key);
     if (!found) return false;
+    const waiting = kept?.target.town === town && kept.target.key === key ? kept : undefined,
+      same = !!waiting && !ringChanged(waiting.target.source.ring, found.source.ring) && !gatesChanged(waiting.target.source.gates, found.source.gates),
+      shape = same ? waiting.draft : structuredClone(found.source);
     if (focus?.kind === 'gate') {
-      const index = found.source.gates.findIndex(gate => gate.id === focus.id);
+      const index = shape.gates.findIndex(gate => gate.id === focus.id);
       if (index < 0) return false;
       selection = { kind: 'gate', index };
     } else if (focus?.kind === 'vertex') {
-      if (!canDrawCurtain(key) || !found.source.ring[focus.index]) return false;
+      if (!canDrawCurtain(key) || !shape.ring[focus.index]) return false;
       selection = focus;
     } else selection = undefined;
     target = found;
-    draft = structuredClone(found.source);
+    draft = shape;
     adding = undefined;
     past.length = future.length = 0;
+    if (same) past.push(...waiting.past);
+    if (waiting) kept = undefined;
+    if (waiting && !same) host.toast(translate(T.dropped));
     feedback = '';
     return true;
   }
@@ -353,7 +365,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     host.planView();
     if (town !== undefined && key !== undefined) {
       if (!choose(town, key, focus)) return false;
-    } else {
+    } else if (!kept || !choose(kept.target.town, kept.target.key)) {
       target = draft = undefined;
       selection = undefined;
       adding = undefined;
@@ -370,6 +382,14 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
     frame = requestAnimationFrame(follow);
     draw();
     return true;
+  }
+  /** Another tool is taken: what was drawn waits for this one. */
+  function leave() {
+    if (open && !committing && target && draft && changed()) {
+      kept = { target, draft, past: [...past] };
+      host.toast(translate(T.kept));
+    }
+    stop();
   }
   /** Ends the session without writing anything. */
   function stop() {
@@ -610,7 +630,7 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
   const mode = (e: Event) => {
     const next = (e as CustomEvent<string>).detail;
     if (committing && next === 'busy') return;
-    if (next !== 'walls' && next !== 'family') stop();
+    if (next !== 'walls' && next !== 'family') leave();
   };
   host.map.addEventListener('pointerdown', down, true);
   host.map.addEventListener('pointermove', move, true);
@@ -623,6 +643,8 @@ export function mountWallShapeEditor(host: WallShapeEditorHost) {
   window.addEventListener('keydown', key, true);
   window.addEventListener('v2-edit-mode', mode);
   button.onclick = () => {
+    // Asked again with a wall in hand: it stays.
+    if (open && target) return;
     if (open) {
       stop();
       window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'navigate' }));

@@ -95,7 +95,7 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     inspectEntity: p => actions.inspectEntity(p),
     paintLand: (path, radius, kind) => landShapes(state, actions).paint(path, radius, kind),
     paintShore: (kind, path, radius) => paintShoreOnMap(state, actions, kind, path, radius),
-    apply: next => actions.applyDirectMapEdit(byHand(next)),
+    apply: next => actions.applyDirectMapEdit(byHand(next), 'Relief'),
     followRelief: terrain => state.client.followRelief(terrain),
     reliefPresented: () => state.client.reliefPresented(),
     toast: (message, error) => actions.toast(message, error),

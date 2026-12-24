@@ -507,10 +507,19 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     true,
   );
   api.canvas.addEventListener('pointercancel', () => (press = undefined));
+  // Escape in the middle of a stroke drops the stroke alone: taken before the editing bar, which would put the brush away.
+  window.addEventListener(
+    'keydown',
+    e => {
+      if (e.key !== 'Escape' || !mode || !(sculpt.cancel() || painting)) return;
+      if (painting) clearPreview();
+      e.preventDefault();
+      e.stopPropagation();
+    },
+    true,
+  );
   window.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || !mode || sculpt.cancel()) return;
-    if (painting) clearPreview();
-    else setMode(undefined);
+    if (e.key === 'Escape' && !e.defaultPrevented && mode) setMode(undefined);
   });
   // Another map tool takes over: the local tools stop; the zones section itself runs in mode 'paths'.
   window.addEventListener('v2-edit-mode', event => {

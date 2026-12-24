@@ -1,6 +1,9 @@
 /** The text of the entity sheet: the title, type and key facts of one picked entity, and the names it can be given.
  * Reads retained products only (the same facts as the inspectors' "Local facts"). */
 import type { Polygon } from '../../../rust/bridge/housesContract';
+import type { Layout } from '../../../rust/bridge/urban';
+import { blockEditKey } from '../../../rust/bridge/urbanBlockEdits';
+import { quarterEditKey } from '../../../rust/bridge/urbanQuarterEdits';
 import type { Settlement, Vec2, World } from '../gen/types';
 import type { NameEntry, NameKind } from '../gen/names/types';
 import { distToPolyline } from '../gen/core/geom';
@@ -12,6 +15,7 @@ import type { V2Settings } from './contracts';
 import type { Entity, EntityKind, TownHit } from './entityPick';
 import type { RustRegionSnapshot } from './region';
 import { activitySitesOf } from './activitySites';
+import { AREA_USES, areaUseOf, type AreaUse } from './areaUse';
 import { townUrban } from './edits';
 import { standaloneBuildingsOf, standaloneIdOf } from './standaloneBuildings';
 import { CASTLE } from './standaloneCastle';
@@ -21,6 +25,7 @@ import { numberLocale, registerMessages, translate } from './i18n';
 import { localFacts } from './localFacts';
 import { featureDisplayName, settlementDisplayName } from './mapPresentation';
 import { nativeCityRecords } from './nativeProducts';
+import { overrideEntries } from './subdivisionGroup';
 import { subdivisionLabelIds, subdivisionNameEntry } from './subdivisionLabel';
 import { registerTexts } from './editTexts';
 import { displayUnit, formatDistance, getDistanceUnit, unitFactor } from './units';
@@ -204,9 +209,11 @@ export function entityNameEntry(world: World, entity: Entity): NameEntry | undef
     const key = (entity.kind === 'road' ? world.roads?.[entity.index] : world.terrain.rivers[entity.index])?.nameKey;
     if (key) return world.names?.entries.find(entry => kinds.includes(entry.kind) && entry.entityKey === key);
   }
+  const roof = entity.kind === 'building' && entity.town && entity.hit ? roofNames(world, entity.town, entity.hit) : undefined;
+  if (roof?.part) return world.names?.entries.find(entry => roof.named(entry.id));
   let best: { entry: NameEntry; distance: number } | undefined;
   for (const entry of world.names?.entries ?? []) {
-    if (!kinds.includes(entry.kind)) continue;
+    if (!kinds.includes(entry.kind) || (roof && !roof.named(entry.id))) continue;
     let distance = Infinity;
     if (entry.path?.length) distance = distToPolyline(entity.point, entry.path) <= 25 ? distToPolyline(entity.point, entry.path) : Infinity;
     else if (entity.kind === 'sea' || (ring?.length >= 3 && pointInRing(ring, entry.anchor))) distance = 0;
@@ -214,6 +221,25 @@ export function entityNameEntry(world: World, entity: Entity): NameEntry | undef
     if (distance < (best?.distance ?? Infinity)) best = { entry, distance };
   }
   return best?.entry;
+}
+
+/** The names of one roof of an engine town. A house and its outbuildings are one building of the engine: its name goes to
+ * the first of them, the house; an outbuilding only has the label written for it. */
+function roofNames(world: World, town: string, hit: TownHit): { label: string; part: boolean; named(id: string): boolean } | undefined {
+  type Native = TownHit['building'] & { nativeId?: string; nativeParcelId?: string };
+  const { nativeId, nativeParcelId } = hit.building as Native;
+  if (!nativeId || !nativeCityRecords(world)?.[town]) return undefined;
+  const roofs = ((townUrban(world, town)?.buildings ?? []) as Native[]).slice(0, hit.index),
+    part = roofs.filter(b => b.nativeId === nativeId).length,
+    scope = encodeURIComponent(town),
+    own = `urban:${scope}:building:${encodeURIComponent(nativeId)}`;
+  if (part) {
+    const label = `free:entity:${scope}:building:${encodeURIComponent(nativeId)}:${part}`;
+    return { label, part: true, named: id => id === label };
+  }
+  const lots = `urban:${scope}:parcel:`,
+    lot = nativeParcelId && `:${encodeURIComponent(nativeParcelId)}`;
+  return { label: own, part: false, named: id => id === own || (!!lot && id.startsWith(lots) && id.endsWith(lot)) };
 }
 
 export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFacts {
@@ -265,10 +291,12 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       if (!town) break;
       const own = local(town, { kind: entity.kind, index: entity.index }),
         quarter = entity.kind === 'quarter' ? entity.index : urban?.blockInfo[entity.index]?.quarter,
-        district = layout?.structure?.districts.find(d => quarter !== undefined && d.quarters.includes(quarter));
+        district = layout?.structure?.districts.find(d => quarter !== undefined && d.quarters.includes(quarter)),
+        use = chosenUse(entity, input, layout);
       title ||= `${type} ${entity.index + 1}`;
       add('Culture', translate(own.culture));
-      if (district?.role) add('Role', roleName(district.role, true));
+      if (use) add('Role', translate(use));
+      else if (district?.role) add('Role', roleName(district.role, true));
       add('Zone', humanise(own.zone));
       add('Phase', own.phase);
       if (entity.kind === 'quarter') add('Blocks', own.blocks);
@@ -420,6 +448,16 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
   add('Position', `${number(Math.round(entity.point.x))} · ${number(Math.round(entity.point.y))}`);
   return { type, title: title || type, facts, name };
 }
+/** The uses that take a whole quarter; the others stand on one block of it. */
+const WHOLE_QUARTER: readonly AreaUse[] = ['garden', 'crafts', 'harbour', 'nothing'];
+/** What a quarter or a block was turned into by hand, when that is no longer what its district is called. */
+function chosenUse(entity: Entity, { world, settings }: EntityFactsInput, layout: Layout | undefined): string | undefined {
+  const { kind, town, index } = entity;
+  if (!town || !layout || (kind !== 'quarter' && kind !== 'block')) return undefined;
+  const id = kind === 'quarter' ? quarterEditKey(layout, index) : blockEditKey(layout, index, overrideEntries(settings, town, 'block'));
+  const use = id && areaUseOf(settings, world, { town, kind, id, index });
+  return use && use !== 'automatic' && use !== 'housing' && (kind === 'block' || WHOLE_QUARTER.includes(use)) ? AREA_USES.find(choice => choice.id === use)?.label : undefined;
+}
 function roleName(role: string, district = false): string {
   const label = urbanRoleChoices(district).find(choice => choice.value === role)?.label;
   return label ? translate(label) : humanise(role);
@@ -440,8 +478,10 @@ function unnamedLabel(world: World, entity: Entity): EntityFacts['name'] {
     return candidate ? { id: candidate, kind, unnamed: true } : { id: attached, unnamed: true };
   }
   if (kind === 'building' && town && entity.hit) {
-    const nativeId = (entity.hit.building as { nativeId?: string }).nativeId;
-    if (nativeCityRecords(world)?.[town]) return nativeId ? { id: `urban:${encodeURIComponent(town)}:building:${encodeURIComponent(nativeId)}`, kind, unnamed: true } : undefined;
+    if (nativeCityRecords(world)?.[town]) {
+      const roof = roofNames(world, town, entity.hit);
+      return roof && { id: roof.label, ...(roof.part ? {} : { kind }), unnamed: true };
+    }
     const host = town === 'main' || world.settlements?.some(s => s.key === town && s.main) ? 'classic' : `classic:${encodeURIComponent(town)}`;
     return { id: `${host}:building:${entity.hit.index}`, kind, unnamed: true };
   }

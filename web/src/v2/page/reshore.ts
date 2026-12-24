@@ -3,16 +3,20 @@ import type { PageActions, PageState } from './contract';
 import type { Vec2, World } from '../../gen/types';
 import { polylineLength } from '../../gen/core/geom';
 import { registerMessages, translate } from '../i18n';
+import { settlementDisplayName } from '../mapPresentation';
 import { editHistoryOf } from './editHistory';
 import { byHand } from '../cityCode';
 import { addRiver, deleteRiver } from '../networkEdits';
 import { courseToShore, manualEditsOf } from '../riverManualEdits';
 import type { V2TerrainLayer } from '../terrainProjection';
 import { keepNames } from '../sculpt/keepNames';
-import { keepTowns, paintShore, type ShorePaint } from '../sculpt/shoreStroke';
+import { keepTowns, paintShore, shoreKind, type ShorePaint } from '../sculpt/shoreStroke';
 
 const LABEL = 'Computing the shores and rivers…';
 const REFUSED = 'The stroke was undone: the roads or towns it touches could not be computed again.';
+/** Translated in editTextsFr.json and the shared tables. */
+const INLAND = 'The sea does not reach here: a lake was made.';
+const REDRAWN = 'Redrawn for the new shore: {towns}';
 registerMessages({ [LABEL]: { en: LABEL, fr: 'Calcul des rives et des rivières…' }, [REFUSED]: { en: REFUSED, fr: 'Trait annulé : les routes ou les villes touchées n’ont pas pu être recalculées.' }, 'Land and water': { en: 'Land and water', fr: 'Terre et eau' } });
 
 let applying = false;
@@ -44,10 +48,11 @@ function keepDrawnRivers(before: World, after: World): World {
   }
   return world;
 }
-async function applyStroke(state: PageState, actions: PageActions, kind: ShorePaint, path: readonly Vec2[], radius: number): Promise<boolean> {
+async function applyStroke(state: PageState, actions: PageActions, asked: ShorePaint, path: readonly Vec2[], radius: number): Promise<boolean> {
   const before = state.world;
   if (!before || state.busy) return false;
-  const modification = paintShore(before, state.settings, path, radius, kind);
+  const kind = shoreKind(before, path, radius, asked),
+    modification = paintShore(before, state.settings, path, radius, kind);
   if (!modification) return false;
   const settings = { ...state.settings, terrain: { ...state.settings.terrain, modification } } as typeof state.settings;
   state.cancelled = false;
@@ -75,5 +80,8 @@ async function applyStroke(state: PageState, actions: PageActions, kind: ShorePa
     if (!done) throw new Error(translate(REFUSED));
     await actions.redrawNames();
   });
+  const redrawn = kept.towns.map(key => settlementDisplayName(state.world!, key, state.settings) ?? key),
+    told = [...(kind !== asked ? [translate(INLAND)] : []), ...(redrawn.length ? [translate(REDRAWN).replace('{towns}', redrawn.join(', '))] : [])];
+  if (told.length) actions.toast(told.join('\n'));
   return true;
 }
