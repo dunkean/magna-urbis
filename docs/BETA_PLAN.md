@@ -42,6 +42,7 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 | A. Interface, second pass: cards, docked windows, land tools | 495c6b73 |
 | C. Hand-set places kept through a generation, sharper layers | 2dc469b0 |
 | B. Unbuilt ground and emptied quarters (engine and page) | ac008ede |
+| D. Technical styles, second pass | 0f13021b |
 
 ## Known defect, not changed
 
