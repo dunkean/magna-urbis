@@ -17,6 +17,8 @@ const windows = process.platform === 'win32';
 const cargoDir = join(homedir(), '.cargo/bin');
 const cargo = existsSync(join(cargoDir, windows ? 'cargo.exe' : 'cargo')) ? join(cargoDir, windows ? 'cargo.exe' : 'cargo') : 'cargo';
 const env = { ...process.env, PATH: cargoDir + delimiter + (process.env.PATH ?? '') };
+// The bundle needs a little more than the 4 GB Node allows itself.
+env.NODE_OPTIONS ??= '--max-old-space-size=6144';
 const flags = process.argv.slice(2),
   action = flags.find(arg => !arg.startsWith('--')) ?? 'dev';
 const children = new Set();

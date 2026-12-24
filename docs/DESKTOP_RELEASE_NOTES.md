@@ -1,6 +1,7 @@
 ## Alpha 0.3.26
 
 - New interface (beta), beside the two others: the map fills the page, with the tools at the bottom and a card next to the object you click. Open it with New interface; the choice is remembered.
+- New interface: the published page starts with it. A built page could wait forever on its loading screen.
 - New interface: every setting in one panel, with a search, a Changed filter, and what each redraw replaces and keeps. Light and dark themes, and a phone layout.
 - New interface: short cards for houses, lots, blocks, quarters, towns, roads, farms and fields, with every setting under Advanced.
 - New interface: illustration, export, battlemaps, real places and the building window open beside the map, and each editing tool has a single panel.

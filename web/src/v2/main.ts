@@ -114,6 +114,9 @@ mountPhoneLayout();
 mountEditHistory(state);
 // The second interface drives every control mounted above.
 mountSimpleInterface(state, actions);
-// The new interface borrows the same controls; its code loads only when it is chosen.
-await mountBetaInterface(state, actions);
-await mountPageBoot(state, actions);
+// The new interface borrows the same controls; its code loads only when it is chosen. Never awaited here: in a built page
+// that code imports this module, and each would wait for the other forever.
+void mountBetaInterface(state, actions)
+  .catch(error => actions.toast(String(error), true))
+  .then(() => mountPageBoot(state, actions))
+  .catch(reportError);
