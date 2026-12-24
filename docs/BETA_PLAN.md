@@ -43,6 +43,7 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 | C. Hand-set places kept through a generation, sharper layers | 2dc469b0 |
 | B. Unbuilt ground and emptied quarters (engine and page) | ac008ede |
 | D. Technical styles, second pass | 0f13021b |
+| A. New interface, third pass | ec270a84 |
 
 ## Known defect, not changed
 
