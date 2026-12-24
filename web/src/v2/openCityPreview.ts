@@ -10,6 +10,12 @@ import type { CityPreviewRequest, CityPreviewResponse } from './cityPreviewMap';
 import type { ProgressCallback, V2Settings } from './contracts';
 import type { World } from '../gen/types';
 
+/** The iframe's own quality never reaches this page; the link asks for the studio's look at its quality, for this visit. */
+export function openPreviewQuality(link: URLSearchParams): void {
+  const quality = link.get('previewQuality');
+  if (quality === 'full' || quality === 'light') setDisplayQualityOverride(quality);
+}
+
 /** Accept only the bounded FMG payload and view options the iframe publishes. */
 export async function openCityPreview(source: string, link: URLSearchParams, progress?: ProgressCallback): Promise<{ settings: V2Settings; world: World; mods: [] }> {
   const mode = link.get('previewMode');
@@ -18,9 +24,6 @@ export async function openCityPreview(source: string, link: URLSearchParams, pro
     local = link.get('previewLocal') === '1' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   const threaded = !local && link.get('previewThreads') === '1';
   const style = link.get('previewStyle');
-  // The iframe's own quality never reaches this page; the link asks for the studio's look at its quality, for this visit.
-  const quality = link.get('previewQuality');
-  if (quality === 'full' || quality === 'light') setDisplayQualityOverride(quality);
   const options = payloadOptions(source) ?? {};
   const layoutKey = await compactPreviewKey(hints, threaded, local, options).catch(() => undefined);
   const worker = new CityWorker({ name: `magna-city-studio profile=${local ? 'local' : 'web'} threads=${threaded ? 'auto' : 'off'}` });

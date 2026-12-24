@@ -22,8 +22,10 @@ import { blockAddress } from '../../../../rust/bridge/urbanBlockEdits';
 import { $ } from './dom';
 import { composeJob, projectJob } from './projectWorkers';
 import { mountOsmImport, osmCredits } from '../osm/osmDialog';
+import { leaveLinkedTown, openLinkedTown } from './linkedTown';
 import { mountMapExtentEditor } from '../mapExtentDialog';
 
+    await leaveLinkedTown(state, actions);
 export function createProjectsActions(state: PageState, actions: PageActions) {
   async function loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }): Promise<void> {
     state.historyDock?.close();
@@ -183,16 +185,13 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
     busy: () => state.busy,
     toast: message => actions.toast(message),
     loadPreview: async (source, link) => {
-      actions.setBusy(true);
-      $<HTMLButtonElement>('#cancel-job').disabled = true;
-      try {
-        const { openCityPreview } = await import('../openCityPreview');
-        const project = await openCityPreview(source, link, actions.updateProgress);
-        await actions.loadProject(project);
-        actions.log('Import: Azgaar FMG');
-      } finally {
-        actions.setBusy(false);
-      }
+      const { openCityPreview, openPreviewQuality } = await import('../openCityPreview');
+      openPreviewQuality(link);
+      await openLinkedTown(state, actions, source, () => {
+        $<HTMLButtonElement>('#cancel-job').disabled = true;
+        return openCityPreview(source, link, actions.updateProgress);
+      });
+      actions.log('Import: Azgaar FMG');
     },
     load: async (recipe, source) => {
       if (state.busy) return;

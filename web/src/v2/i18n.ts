@@ -6,6 +6,7 @@ import { onUnitsChange } from './units';
 import { editingMessages } from './editingMessages';
 import { roadEditorMessages } from './roadEditorMessages';
 import { isolatedPlaceMessages } from './isolatedPlaceMessages';
+import { linkedTownMessages } from './linkedTownMessages';
 import { activityKindNames, activityResourceNames, urbanActivityNames, urbanCultureNames } from './urbanLabelNames';
 
 export type { Language } from './languages';
@@ -34,6 +35,7 @@ export function registeredEnglishMessages(): string[] {
 registerMessages(Object.fromEntries(editingMessages.map(row => [row[0], { en: row[0], fr: row[1] }])));
 registerMessages(Object.fromEntries(roadEditorMessages.map(row => [row[0], { en: row[0], fr: row[1] }])));
 registerMessages(Object.fromEntries(isolatedPlaceMessages.map(row => [row[0], { en: row[0], fr: row[1] }])));
+registerMessages(Object.fromEntries(linkedTownMessages.map(row => [row[0], { en: row[0], fr: row[1] }])));
 // Activity-site and culture names: the Places panel, the entity sheet and the urban controls read the same tables.
 registerMessages(Object.fromEntries([...Object.values(urbanActivityNames), ...Object.values(activityKindNames), ...Object.values(activityResourceNames), ...Object.values(urbanCultureNames)].map(([en, fr]) => [en, { en, fr }])));
 registerMessages({

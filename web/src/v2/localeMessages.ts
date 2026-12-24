@@ -14,6 +14,7 @@ import { neuralDownloadMessages } from './neuralDownloadMessages';
 import { editingMessages } from './editingMessages';
 import { roadEditorMessages } from './roadEditorMessages';
 import { isolatedPlaceMessages } from './isolatedPlaceMessages';
+import { linkedTownMessages } from './linkedTownMessages';
 import { symbolicMapMessages } from './symbolicMapMessages';
 import { coastTraceMessages } from './coastTraceMessages';
 import { engineRuntimeEntries, engineRuntimeTemplates } from './engineRuntimeMessages';
@@ -8717,6 +8718,7 @@ for (const [index, language] of (['es', 'pt', 'zh', 'ar', 'ru', 'ja'] as const).
   for (const row of editingMessages) localeMessages[language][row[0]] = row[index + 2];
   for (const row of roadEditorMessages) localeMessages[language][row[0]] = row[index + 2];
   for (const row of isolatedPlaceMessages) localeMessages[language][row[0]] = row[index + 2];
+  for (const row of linkedTownMessages) localeMessages[language][row[0]] = row[index + 2];
   for (const row of urbanHelpMessages) localeMessages[language][row[0]] = row[index + 2];
   for (const row of cityCodeMessages) localeMessages[language][row[0]] = row[index + 1];
   for (const row of [...coastTraceMessages, ...symbolicMapMessages]) localeMessages[language][row[0]] = row[index + 1];

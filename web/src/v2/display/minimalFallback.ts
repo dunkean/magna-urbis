@@ -75,7 +75,21 @@ function trace(path: Path2D, points: readonly MinimalPoint[], closed: boolean): 
   if (closed) path.closePath();
 }
 
+/** The city embed's own inks and widths (m). The studio's simplified map leaves them out. */
+export interface FallbackPlan {
+  block: string;
+  bank: string;
+  road: string;
+  roadEdge: string;
+  roofEdge: string;
+  wall: string;
+  wallWork: string;
+  width: { wall: number; road: number; casing: number; bank: number };
+}
+
 export class MinimalFallback {
+  private plan?: FallbackPlan;
+  private readonly blocks: Path2D[] = [];
   private size = 0;
   private places: { name: string; point: MinimalPoint }[] = [];
   private readonly surface: ReturnType<typeof createFallbackSurface>;
@@ -93,7 +107,8 @@ export class MinimalFallback {
     this.surface = createFallbackSurface(host);
   }
 
-  setWeather({ snow = 0, seaIce = 0, freshIce = 0 }: { snow?: number; seaIce?: number; freshIce?: number }, palette?: { paper: string; sea: string; water: string; roof: string; contour?: string }): void {
+  setWeather({ snow = 0, seaIce = 0, freshIce = 0 }: { snow?: number; seaIce?: number; freshIce?: number }, palette?: { paper: string; sea: string; water: string; roof: string; contour?: string; plan?: FallbackPlan }): void {
+    this.plan = palette?.plan;
     this.colors = { paper: mixHex('#e2e8d6', '#eeefe9', snow), sea: mixHex(styles.sea.fill, '#d7e5e6', seaIce), water: mixHex(styles.water.fill, '#d7e5e6', freshIce), roof: snow > 0 ? mixHex('#a88063', '#ebeae6', 0.9 * snow) : '', contour: styles.contour.stroke, ...palette };
   }
 
@@ -142,7 +157,7 @@ export class MinimalFallback {
     this.size = size;
     this.places = places;
     this.roofColors.clear();
-    this.wallWorks.length = 0;
+    this.wallWorks.length = this.blocks.length = 0;
     this.waters.river = [];
     this.waters.water = [];
     this.waters.sea = [];
@@ -153,6 +168,13 @@ export class MinimalFallback {
         trace(path, points, true);
         for (const hole of holes ?? []) trace(path, hole, true);
         this.wallWorks.push(path);
+        continue;
+      }
+      if (layer === 'block' && this.plan) {
+        const path = new Path2D();
+        trace(path, points, true);
+        for (const hole of holes ?? []) trace(path, hole, true);
+        this.blocks.push(path);
         continue;
       }
       const [base, color] = layer.split('#');
@@ -191,13 +213,27 @@ export class MinimalFallback {
       ctx.lineWidth = 0.45 / scale;
       ctx.strokeStyle = this.colors.contour;
       ctx.stroke(this.paths.contour);
+      const plan = this.plan;
+      if (plan) {
+        ctx.lineJoin = 'round';
+        ctx.fillStyle = plan.block;
+        for (const path of this.blocks) ctx.fill(path, 'evenodd');
+        ctx.strokeStyle = plan.bank;
+        ctx.lineWidth = plan.width.bank;
+        for (const path of [...this.waters.river, ...this.waters.water, ...this.waters.sea]) ctx.stroke(path);
+      }
       ctx.fillStyle = this.colors.water;
       for (const path of this.waters.river) ctx.fill(path, 'evenodd');
       for (const path of this.waters.water) ctx.fill(path, 'evenodd');
       ctx.fillStyle = this.colors.sea;
       for (const path of this.waters.sea) ctx.fill(path, 'evenodd');
-      ctx.lineWidth = 1.25 / scale;
-      ctx.strokeStyle = styles.road.stroke;
+      if (plan) {
+        ctx.lineWidth = plan.width.road + plan.width.casing;
+        ctx.strokeStyle = plan.roadEdge;
+        ctx.stroke(this.paths.road);
+      }
+      ctx.lineWidth = plan?.width.road ?? 1.25 / scale;
+      ctx.strokeStyle = plan?.road ?? styles.road.stroke;
       ctx.stroke(this.paths.road);
       ctx.lineWidth = 0.85 / scale;
       ctx.fillStyle = styles.bridge.fill;
@@ -211,13 +247,14 @@ export class MinimalFallback {
         ctx.fillStyle = '#' + color;
         ctx.fill(path, 'evenodd');
       }
-      ctx.strokeStyle = styles.building.stroke;
+      if (plan) ctx.lineWidth = Math.min(0.7, 0.85 / scale);
+      ctx.strokeStyle = plan?.roofEdge ?? styles.building.stroke;
       ctx.stroke(this.paths.building);
-      ctx.lineWidth = Math.max(2 / scale, 2);
-      ctx.strokeStyle = styles.wall.stroke;
+      ctx.lineWidth = plan?.width.wall ?? Math.max(2 / scale, 2);
+      ctx.strokeStyle = plan?.wall ?? styles.wall.stroke;
       ctx.stroke(this.paths.wall);
-      ctx.lineWidth = 1 / scale;
-      ctx.fillStyle = '#d1c5a8';
+      ctx.lineWidth = plan ? Math.min(1.15, 1 / scale) : 1 / scale;
+      ctx.fillStyle = plan?.wallWork ?? '#d1c5a8';
       for (const path of this.wallWorks) {
         ctx.fill(path, 'evenodd');
         ctx.stroke(path);

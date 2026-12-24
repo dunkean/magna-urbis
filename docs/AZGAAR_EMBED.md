@@ -1,6 +1,7 @@
 # City iframe preview
 
-`embed.html?preview=1` displays a lightweight Painted plan over biome-colored ground.
+`embed.html?preview=1` displays a lightweight atlas plan over biome-colored ground. Line widths follow the size the town
+takes in a small frame, so walls and main streets stay readable there (`cityEmbedCompact.ts`, `planWidths`).
 It stops at the first preview, without textured terrain, trees, fields, orchards or detailed roof materials.
 Wheel zoom and drag panning work inside the map.
 There are no buttons, options, floating overlays or host messages. The host uses its standard preview behavior
@@ -58,6 +59,16 @@ This opens the studio at 15,000 people with a slider spanning 200 to 20,000. Add
 
 For regional imports, supply the optional bounds on each burg. Both bounds are in people. Raw `.map` population still uses FMG points and the source map’s population scale and urbanization rate.
 
+## Reopen an edited town
+
+The studio keeps a town opened from an Azgaar link once the user edits it: the whole project is saved in IndexedDB
+(`linkedTowns.ts`), under the link's seed, about 1.5 s after each edit. The same link then opens the edited town.
+If the link's data changed since (population, walls, name...), the studio asks which version to open: an edited one, or a new one
+made from Azgaar's data. Edited versions stay until the user deletes them; there is no automatic eviction.
+
+The iframe preview always shows the unedited town: browsers give a third-party frame its own storage, so it cannot read
+what the studio saved. Edited towns do not follow the user to another browser or device; use the project file for that.
+
 ## Geographic payload
 
 Send the console export's `fmg-burg-v1` JSON in the URL fragment. Coordinates in `network.rivers`
@@ -77,10 +88,8 @@ function magnaUrbisLinks(data) {
 }
 ```
 
-The FMG adapter lives in `src/model/political/magna-urbis/` and is a single provider entry in
-`Burgs.getPreview`. Its Watabou hints come from `createWatabouCityLinks`, avoiding recursion.
-The standard burg editor is unchanged. Custom burg links retain priority. No console prompt,
-clipboard, full-map export, cross-origin DOM access or host controller is required.
+A flat link such as the one above is enough: no console prompt, clipboard, full-map export, cross-origin DOM access or
+host controller is required. The payload adds the real course of rivers, roads and shore.
 
 The decoded payload is limited to 65,536 characters. The provider sends burg/cell metadata without
 the survey if it exceeds that bound. An optional `magnaUrbis` object can specify `culture`, `form`

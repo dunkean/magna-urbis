@@ -5,18 +5,16 @@ import { RecordingCanvas } from '../render/gpu/recorder';
 import type { DisplayList, LivePart } from '../render/gpu/contract';
 import type { CompositionRecipe, TownPlan } from '../render/composition';
 import type { MinimalFeature, MinimalPoint } from '../render/flatMapGeometry';
-import { city, ground as paintedGround } from '../render/style/styles/painted-map';
 import { mixHex } from '../render/cartography/geometry';
 import { groundBiomeTints } from '../render/ground/modules/climate';
 import { Noise2D } from '../gen/core/noise';
 import { Rng } from '../gen/core/rng';
-import type { View } from '../render/view';
+import type { Rect4, View } from '../render/view';
 import { MinimalFallback } from './display/minimalFallback';
 import type { CityPlanGround } from './cityPreviewMap';
 
-// The Painted map's town pigments sit over a climate-specific paper, nudged by rain and temperature.
-const painted = paintedGround.definition.palette;
-const ZONE_PAPER: Record<string, string> = { temperate: '#b3c091', mediterranean: '#c8c193', continental: '#aebb8e', nordic: '#a7b38f', alpine: '#b4b9a0', arctic: '#e2e5e0', steppe: '#cdc394', desert: '#e6cb81', savanna: '#cdbb82', tropical: '#8daa74', wetland: '#a1b391' };
+// An atlas plate: a pale paper tinted by the climate, blue water with inked banks, warm town ground, cream roads.
+const ZONE_PAPER: Record<string, string> = { temperate: '#dbe2bd', mediterranean: '#e8e0b9', continental: '#d6ddb9', nordic: '#cfd9bc', alpine: '#d8dac8', arctic: '#e8ecea', steppe: '#e8dfb4', desert: '#f0dba0', savanna: '#e6d7a0', tropical: '#c1d5a0', wetland: '#ccdabb' };
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 const luminance = (hex: string) => {
   const n = parseInt(hex.slice(1, 7), 16);
@@ -30,74 +28,101 @@ export function planPaper({ zone, temperature, precipitation, underdark, snow = 
   return mixHex(dry, '#eeefe9', Math.max(snow, 0.45 * clamp01((1 - temperature) / 10)));
 }
 
-/** Town inks stay readable on every paper: blocks and casings move away from its lightness. */
+/** Dark ground (the underdark) takes pale inks; every other paper takes the plate's own. */
 export function planInk(ground: CityPlanGround) {
   const paper = planPaper(ground),
-    pale = luminance(paper) > 0.78,
-    blue = pale ? '#6d9fa6' : '#7fb0ad',
+    dark = luminance(paper) < 0.6,
     ice = '#d7e5e6',
+    blue = dark ? '#5f8f9c' : '#a3cadb',
     water = mixHex(blue, ice, ground.freshIce ?? 0),
-    snow = 0.9 * (ground.snow ?? 0);
+    snow = 0.9 * (ground.snow ?? 0),
+    block = mixHex(dark ? mixHex(paper, '#d9c8a4', 0.4) : mixHex(paper, '#d2b183', 0.55), '#cbc3b6', 0.8 * snow);
   return {
     paper,
     sea: mixHex(blue, ice, ground.seaIce ?? 0),
     water,
     river: water,
-    contour: mixHex(paper, '#625f50', 0.3),
-    block: ground.zone === 'desert' && !ground.underdark ? mixHex(paper, '#b69654', 0.12 * (1 - snow)) : pale ? mixHex(paper, '#8c8273', 0.12) : mixHex(paper, '#f1e6c8', 0.3),
-    parcel: mixHex(painted.inkSoft, '#f1e6c8', 0.35),
-    road: city.street.fill,
-    roadEdge: pale ? city.street.casing : mixHex(city.street.casing, '#f1e6c8', 0.25),
-    roof: mixHex(painted.farmRoof, '#ebeae6', snow),
-    roofEdge: paintedGround.buildingInk.buildingEdge,
-    landmark: mixHex(city.stoneWall.fill, '#ebeae6', snow),
-    landmarkEdge: city.stoneWall.dark,
-    wall: city.stoneWall.edge,
-    bridge: painted.bridgeDeck,
-    bridgeEdge: painted.bridgeInk,
+    bank: mixHex('#3a7ba6', '#8fa9b5', 0.6 * snow),
+    contour: mixHex(paper, '#8b5a3c', 0.3),
+    block,
+    parcel: mixHex(block, '#6b4f38', 0.35),
+    road: '#fdf7e6',
+    roadEdge: dark ? '#4a4038' : '#94705a',
+    roof: mixHex('#b4604a', '#ebeae6', snow),
+    roofEdge: '#5e3526',
+    landmark: '#86628e',
+    landmarkEdge: '#4a2a54',
+    wall: '#3b322d',
+    wallWork: '#e9e0cd',
+    bridge: '#f4eedb',
+    bridgeEdge: '#3b3b3b',
   };
 }
-export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>, recipe: CompositionRecipe, plan: TownPlan, ground: CityPlanGround, invalidate: () => void, seed: string) {
-  const PLAN_INK = planInk(ground);
+
+/** Line widths (m) keep their order at first sight: they follow the size the town takes in a small frame, within bounds
+ * that still suit it enlarged. */
+export function planWidths({ minX, minY, maxX, maxY }: Rect4) {
+  const px = Math.max(maxX - minX, maxY - minY) / 340;
+  const width = (least: number, onScreen: number, most: number) => Math.min(most, Math.max(least, onScreen * px));
+  return {
+    wall: width(3, 2, 10),
+    main: width(4, 1.7, 9),
+    road: width(2.4, 1.2, 7),
+    minor: width(2, 0.7, 3.4),
+    casing: width(1.3, 0.9, 5),
+    bank: width(1.6, 1.8, 10),
+    landmark: width(1.1, 0.5, 3),
+    /** Lot limits only blur a large town. */
+    fine: px < 4,
+  };
+}
+export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>, recipe: CompositionRecipe, plan: TownPlan, ground: CityPlanGround, bounds: Rect4, invalidate: () => void, seed: string) {
+  const PLAN_INK = planInk(ground),
+    width = planWidths(bounds);
   const wash = biomeWash(ground, PLAN_INK.paper, seed);
   const shade = ground.relief?.shade && reliefShade(ground.relief.shade, ground);
   const all: MinimalFeature[] = [...(ground.relief?.contours ?? []).map(({ pts, closed }) => ({ layer: 'contour', points: pts, closed })), ...features];
   const element = document.createElement('div');
   element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
+  const frame = document.createElement('div');
+  frame.style.cssText = `position:absolute;inset:0;z-index:1;box-shadow:inset 0 0 0 1px #33404a,inset 0 0 0 4px ${mixHex(PLAN_INK.paper, '#fffdf4', 0.6)},inset 0 0 0 5px #33404a99`;
+  element.append(frame);
   const live = createLiveCompositor({ invalidate, quality: () => 'light', relief: () => undefined, mapSize: () => size, restPending: () => false, visiblePending: () => false });
   if (!live) {
     const fallback = new MinimalFallback(element);
-    fallback.setWeather(ground, { paper: PLAN_INK.paper, sea: PLAN_INK.sea, water: PLAN_INK.water, roof: PLAN_INK.roof, contour: PLAN_INK.contour });
+    fallback.setWeather(ground, { paper: PLAN_INK.paper, sea: PLAN_INK.sea, water: PLAN_INK.water, roof: PLAN_INK.roof, contour: PLAN_INK.contour, plan: { ...PLAN_INK, width } });
     fallback.setMap(size, all);
     fallback.setGroundWash(wash);
     return { element, drawLive: (view: View, w: number, h: number, dpr: number) => fallback.draw(view, w, h, dpr), presented: () => true, dispose: () => fallback.leave() };
   }
   const roads = recipe.networks.roads.visible,
     buildings = recipe.buildings.visible;
-  const colors = [...new Set(all.flatMap(feature => (feature.layer.startsWith('building#') || feature.layer.startsWith('landmark#') ? [feature.layer] : [])))];
   features = all;
-  const roofBatches = colors.map(layer => {
-    const [kind, hex] = layer.split('#');
-    return kind === 'landmark' ? { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.landmarkEdge, width: 1.2 } : { layers: [layer], fill: '#' + hex, stroke: PLAN_INK.roofEdge, width: 0.8 };
-  });
+  const layers = [...new Set(all.map(feature => feature.layer))];
+  // Roofs in their culture's colours (`building#rrggbb`), one batch per colour. Public buildings share one ink.
+  const roofBatches = layers.filter(layer => layer.startsWith('building#')).map(layer => ({ layers: [layer], fill: layer.slice('building'.length), stroke: PLAN_INK.roofEdge, width: 0.7 }));
+  const country = ['major', 'minor', 'path'];
   const ink: { layers: string[]; fill?: string; stroke?: string; width?: number }[] = [
     { layers: ['contour'], stroke: PLAN_INK.contour, width: (size / 1600) * 0.45 },
     // Reserve blocks have no fill; they still define part of the opening frame.
     { layers: plan.blocks ? ['block'] : [], fill: PLAN_INK.block },
+    // Banks first, under every water fill: no line crosses a confluence or a river mouth.
+    { layers: ['river', 'water', 'sea'], stroke: PLAN_INK.bank, width: width.bank },
     { layers: ['river'], fill: PLAN_INK.river },
     { layers: ['water'], fill: PLAN_INK.water },
     { layers: ['sea'], fill: PLAN_INK.sea },
-    { layers: plan.parcels ? ['parcel'] : [], stroke: PLAN_INK.parcel, width: 0.6 },
-    { layers: roads ? ['major', 'minor', 'path', 'streetMinor'] : [], stroke: PLAN_INK.roadEdge, width: 3.2 },
-    { layers: roads ? ['streetMajor'] : [], stroke: PLAN_INK.roadEdge, width: 5.4 },
-    { layers: roads ? ['major', 'minor', 'path', 'streetMinor'] : [], stroke: PLAN_INK.road, width: 2 },
-    { layers: roads ? ['streetMajor'] : [], stroke: PLAN_INK.road, width: 4 },
-    { layers: buildings ? ['building'] : [], fill: PLAN_INK.roof, stroke: PLAN_INK.roofEdge, width: 0.8 },
-    { layers: buildings ? ['landmark'] : [], fill: PLAN_INK.landmark, stroke: PLAN_INK.landmarkEdge, width: 1 },
-    // Roofs in their culture's colours (`building#rrggbb`), one batch per colour; landmarks keep their darker outline.
+    { layers: plan.parcels && width.fine ? ['parcel'] : [], stroke: PLAN_INK.parcel, width: 0.5 },
+    { layers: roads ? ['streetMinor'] : [], stroke: PLAN_INK.roadEdge, width: width.minor + 0.6 * width.casing },
+    { layers: roads ? country : [], stroke: PLAN_INK.roadEdge, width: width.road + width.casing },
+    { layers: roads ? ['streetMajor'] : [], stroke: PLAN_INK.roadEdge, width: width.main + width.casing },
+    { layers: roads ? ['streetMinor'] : [], stroke: PLAN_INK.road, width: width.minor },
+    { layers: roads ? country : [], stroke: PLAN_INK.road, width: width.road },
+    { layers: roads ? ['streetMajor'] : [], stroke: PLAN_INK.road, width: width.main },
+    { layers: buildings ? ['building'] : [], fill: PLAN_INK.roof, stroke: PLAN_INK.roofEdge, width: 0.7 },
     ...(buildings ? roofBatches : []),
-    { layers: buildings ? ['wall'] : [], stroke: PLAN_INK.wall, width: 3 },
-    { layers: buildings ? ['wall-work'] : [], fill: PLAN_INK.landmark, stroke: PLAN_INK.wall, width: 1.15 },
+    { layers: buildings ? layers.filter(layer => layer.startsWith('landmark')) : [], fill: PLAN_INK.landmark, stroke: PLAN_INK.landmarkEdge, width: width.landmark },
+    { layers: buildings ? ['wall'] : [], stroke: PLAN_INK.wall, width: width.wall },
+    { layers: buildings ? ['wall-work'] : [], fill: PLAN_INK.wallWork, stroke: PLAN_INK.wall, width: 1.15 },
     { layers: plan.districts ? ['quarter'] : [], stroke: PLAN_INK.parcel, width: 0.8 },
     { layers: roads ? ['bridge'] : [], fill: PLAN_INK.bridge, stroke: PLAN_INK.bridgeEdge, width: 0.6 },
   ];
@@ -116,13 +141,13 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
     };
     for (const style of ink) {
       // Share the ground colours across the town edge. Water and city ink cover the wash.
-      if (style.layers.includes('river')) ctx.drawImage(wash, 0, 0, size, size);
+      if (style.stroke === PLAN_INK.bank) ctx.drawImage(wash, 0, 0, size, size);
       for (const key of style.layers) {
         const batch = byLayer.get(key);
         if (!batch?.length) continue;
         // Separate water polygons overlap at confluences. Even-odd applies only
         // within one polygon's rings; applying it across rivers cuts dry holes.
-        const groups = ['river', 'water', 'sea', 'wall-work'].includes(key) ? batch.map(feature => [feature]) : [batch];
+        const groups = style.fill && ['river', 'water', 'sea', 'wall-work'].includes(key) ? batch.map(feature => [feature]) : [batch];
         for (const group of groups) {
           ctx.beginPath();
           for (const { points, holes, closed } of group) {
