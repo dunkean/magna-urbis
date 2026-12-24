@@ -20,7 +20,6 @@ describe('runtime messages are authored in English', () => {
 
   it('translates the English source strings to French and Spanish', () => {
     expect(message('Topography ready', 'fr')).toBe('Topographie prête');
-    expect(message('Terrain settings have changed. Regenerate the topography before continuing.', 'fr')).toBe('Les paramètres du terrain ont changé. Régénérez la topographie avant de poursuivre.');
     expect(message('Tower: plan, streets, parcels and buildings…', 'fr')).toBe('Tower : plan, rues, parcelles et bâtiments…');
     expect(message('Settlement 3/12 (Tower)', 'fr')).toBe('Lieu 3/12 (Tower)');
     expect(message('Settlement 3/12 (Tower)', 'es')).toBe('Asentamiento 3/12 (Tower)');

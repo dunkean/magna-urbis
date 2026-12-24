@@ -78,6 +78,7 @@ import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
 import { traceStyle } from '../../render/style/trace';
 import { PaintedTreePlacement, TreeYards, type PaintedTreePalette } from '../../render/world/paintedTrees3d';
 import { paintedTreeLook, treeMaterial, volumeGround, woodsLook } from '../treeLook';
+import { farmTreeIndex } from '../../render/farmTrees';
 
 /** Buildings this far from a local edit are seated again for the lots it shapes (m): a levelled lot is at most
  * GROUND_SHAPE.maxArea (4000 m²), so its buildings stand within this of any of its points. */
@@ -739,6 +740,7 @@ export class WorldVolumes {
       calendar: ground.v2Calendar,
       water: v2VegetationWater(world, this.parts.water.streetWater),
       painted: look && new PaintedTreePlacement({ ...look, seed: ground.seed >>> 0, climate, zone: ground.climateZone }),
+      farms: farmTreeIndex(world.landuse?.farmsteads),
     };
     this.paintedTreePalette = next.painted?.palette;
     // Another style with the same trees keeps the inputs object: the trees layer keeps its blocks without checking them.

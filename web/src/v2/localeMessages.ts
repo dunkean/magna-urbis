@@ -1,5 +1,6 @@
 import { localeExtraLatin } from './localeExtraLatin';
 import { localeCoasts } from './localeCoasts';
+import localeBattlemaps from './localeBattlemaps.json';
 import { localeExtraAsia } from './localeExtraAsia';
 import { localeExtraArRu } from './localeExtraArRu';
 import { localeNaming } from './localeNaming';
@@ -838,7 +839,6 @@ export const localeMessages: Record<'es' | 'pt' | 'zh' | 'ar' | 'ru' | 'ja' | 'd
     "Saving terrain and hydrology…": "Salvando terreno e hidrología…",
     "Classifying the biome and natural cover…": "Clasificando el bioma y la cobertura natural…",
     "Topography ready": "Topografía lista",
-    "Terrain settings have changed. Regenerate the topography before continuing.": "La configuración del terreno ha cambiado. Regenerar la topografía antes de continuar.",
     "Finding suitable settlement sites…": "Encontrar sitios de asentamiento adecuados...",
     "Routing regional connections…": "Enrutamiento de conexiones regionales...",
     "Placing the settlement hierarchy…": "Colocando la jerarquía de liquidación…",
@@ -2284,7 +2284,6 @@ export const localeMessages: Record<'es' | 'pt' | 'zh' | 'ar' | 'ru' | 'ja' | 'd
     "Saving terrain and hydrology…": "Salvando terreno e hidrologia…",
     "Classifying the biome and natural cover…": "Classificando o bioma e a cobertura natural…",
     "Topography ready": "Topografia pronta",
-    "Terrain settings have changed. Regenerate the topography before continuing.": "As configurações do terreno foram alteradas. Regenere a topografia antes de continuar.",
     "Finding suitable settlement sites…": "Encontrar locais de assentamento adequados…",
     "Routing regional connections…": "Roteando conexões regionais…",
     "Placing the settlement hierarchy…": "Colocando a hierarquia de liquidação…",
@@ -3770,7 +3769,6 @@ export const localeMessages: Record<'es' | 'pt' | 'zh' | 'ar' | 'ru' | 'ja' | 'd
     "Saving terrain and hydrology…": "保存地形和水文......",
     "Classifying the biome and natural cover…": "对生物群落和自然覆盖进行分类……",
     "Topography ready": "地形准备就绪",
-    "Terrain settings have changed. Regenerate the topography before continuing.": "地形设置已更改。在继续之前重新生成地形。",
     "Finding suitable settlement sites…": "寻找合适的定居点...",
     "Routing regional connections…": "路由区域连接...",
     "Placing the settlement hierarchy…": "放置定居点层次结构...",
@@ -5256,7 +5254,6 @@ export const localeMessages: Record<'es' | 'pt' | 'zh' | 'ar' | 'ru' | 'ja' | 'd
     "Saving terrain and hydrology…": "إنقاذ التضاريس والهيدرولوجيا ...",
     "Classifying the biome and natural cover…": "تصنيف المناطق الأحيائية والغطاء الطبيعي...",
     "Topography ready": "التضاريس جاهزة",
-    "Terrain settings have changed. Regenerate the topography before continuing.": "لقد تغيرت إعدادات التضاريس. تجديد التضاريس قبل المتابعة.",
     "Finding suitable settlement sites…": "العثور على مواقع استيطان مناسبة…",
     "Routing regional connections…": "توجيه الاتصالات الإقليمية...",
     "Placing the settlement hierarchy…": "وضع التسلسل الهرمي للتسوية…",
@@ -6682,7 +6679,6 @@ export const localeMessages: Record<'es' | 'pt' | 'zh' | 'ar' | 'ru' | 'ja' | 'd
     "Saving terrain and hydrology…": "Сохранение ландшафта и гидрологии…",
     "Classifying the biome and natural cover…": "Классификация биома и естественного покрова…",
     "Topography ready": "Топография готова",
-    "Terrain settings have changed. Regenerate the topography before continuing.": "Настройки местности изменились. Прежде чем продолжить, восстановите топографию.",
     "Finding suitable settlement sites…": "Поиск подходящих мест для поселения…",
     "Routing regional connections…": "Маршрутизация региональных соединений…",
     "Placing the settlement hierarchy…": "Размещение иерархии поселений…",
@@ -7968,7 +7964,6 @@ export const localeMessages: Record<'es' | 'pt' | 'zh' | 'ar' | 'ru' | 'ja' | 'd
     "Saving terrain and hydrology…": "地形と水文を保存しています…",
     "Classifying the biome and natural cover…": "生物群系と自然被覆を分類する…",
     "Topography ready": "地形の準備完了",
-    "Terrain settings have changed. Regenerate the topography before continuing.": "地形設定が変更されました。続行する前に地形を再生成してください。",
     "Finding suitable settlement sites…": "適切な決済サイトを探しています…",
     "Routing regional connections…": "地域接続をルーティングしています…",
     "Placing the settlement hierarchy…": "決済階層を配置しています…",
@@ -8713,6 +8708,7 @@ for(const [language,messages] of Object.entries(localeNaming))Object.assign(loca
 for(const [language,messages] of Object.entries(localeEditor))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
 for(const [language,messages] of Object.entries(localeRuntimeSource))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
 for(const [language,messages] of Object.entries(localeExtraFill))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
+for(const [language,messages] of Object.entries(localeBattlemaps))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
 for(const [language,messages] of Object.entries(localeExtraCultures))Object.assign(localeMessages[language as keyof typeof localeMessages],messages);
 for (const [index, language] of (['es', 'pt', 'zh', 'ar', 'ru', 'ja'] as const).entries()) {
   for (const row of neuralDownloadMessages) localeMessages[language][row[0]] = row[index + 2];

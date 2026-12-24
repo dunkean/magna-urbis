@@ -6,12 +6,41 @@ body.simple-ui {
   --panel: #26251f;
   --line: #ffffff1c;
 }
-body.simple-ui .simple-shell {
+body:is(.simple-ui, .simple-edit) .simple-shell {
   display: contents;
 }
+/* The full interface borrows the rail and the bar: the rail takes its own column beside the map. */
+body.simple-edit {
+  --panel: #26251f;
+  --line: #ffffff1c;
+}
+body.simple-edit .simple-shell > :is(.simple-header, .simple-side, .simple-view),
+body.simple-edit:not(.simple-rail-open) .simple-shell > .simple-rail,
+body.simple-brush #app #editor-dock {
+  display: none;
+}
+body.simple-rail-open #app > .workspace {
+  padding-inline-end: 92px;
+}
+body.simple-edit .simple-rail {
+  inset-block: var(--map-top) var(--map-bottom);
+  inset-inline: auto 0;
+  border: 0;
+  border-inline-start: 1px solid var(--line);
+}
+body.simple-edit .simple-bar {
+  top: calc(var(--map-top) + 14px);
+  left: calc(var(--map-left) + var(--map-width) / 2);
+  max-width: calc(var(--map-width) - 130px);
+}
+body.simple-edit .simple-foot {
+  /* Beside the scale and position box, above the line of the page's messages. */
+  left: calc(var(--map-left) + 272px);
+  bottom: calc(var(--map-bottom) + 72px);
+  max-width: calc(var(--map-width) - 300px);
+}
 body.simple-ui #app :is(.app-header, .workbench-bar, #sidebar, #mobile-toggle, .map-tools, .map-compass, .map-bottom, #places-panel, .v2-town-move-hint),
-body.simple-ui #app .map-area > #places-panel:not([hidden]),
-body.simple-ui:not(.simple-dock) #editor-dock {
+body.simple-ui #app .map-area > #places-panel:not([hidden]) {
   /* Over the display rules of every one of them, narrow and wide. */
   display: none !important;
 }
@@ -153,18 +182,15 @@ body.simple-ui .toast {
   width: 100%;
   padding: 10px 12px;
   border-radius: 7px;
-  text-align: left;
+  text-align: start;
 }
 .simple-shell .simple-menu button:hover {
   background: #ffffff12;
 }
-.simple-menu label {
-  display: block;
-  padding: 10px 12px 6px;
-  color: var(--muted);
-}
-.simple-menu select {
-  margin-top: 6px;
+.simple-shell #simple-language {
+  width: auto;
+  max-width: 130px;
+  padding: 8px;
 }
 .simple-rail {
   position: fixed;
@@ -295,6 +321,28 @@ body.simple-ui .toast {
 .simple-side section {
   flex: none;
 }
+/* A docked tool: the editor panel stands in place of the step's settings. */
+.simple-side.docked > :not(#editor-dock, .simple-gold:last-child) {
+  display: none;
+}
+.simple-side.docked #editor-dock {
+  position: static;
+  width: auto;
+  max-width: none;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  overflow: visible;
+}
+.simple-side.docked #editor-dock > header {
+  position: static;
+  padding: 0 0 12px;
+  background: none;
+}
+.simple-side.docked #editor-content {
+  padding: 12px 0 0;
+}
 .simple-help {
   margin: 0;
   color: var(--muted);
@@ -319,7 +367,7 @@ body.simple-ui .toast {
 .simple-shell .simple-chips button:hover {
   background: #ffffff12;
 }
-.simple-shell :is(.simple-chips, .simple-places) button[aria-pressed='true'] {
+.simple-shell :is(.simple-chips, .simple-places, .simple-biomes) button[aria-pressed='true'] {
   border-color: var(--gold);
   color: var(--gold);
   background: #dcb86f1c;
@@ -410,7 +458,7 @@ body.simple-ui .toast {
   border: 2px solid transparent;
   border-radius: 9px;
   background: var(--field);
-  text-align: left;
+  text-align: start;
 }
 .simple-shell .simple-styles button[aria-pressed='true'] {
   border-color: var(--gold);
@@ -435,7 +483,7 @@ body.simple-ui .toast {
   padding: 14px 0 0;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  text-align: left;
+  text-align: start;
 }
 .simple-advanced b,
 .simple-advanced small {
@@ -470,18 +518,61 @@ body.simple-ui .toast {
   background: #dcb86f2b;
   color: var(--gold);
 }
-.simple-note {
+.simple-foot {
   position: fixed;
   left: 108px;
   bottom: 18px;
   z-index: 20;
-  max-width: calc(100vw - 760px);
+  max-width: calc(100vw - 800px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+.simple-foot p {
   margin: 0;
   padding: 10px 14px;
   background: var(--panel);
   border: 1px solid var(--line);
   border-radius: 10px;
   color: var(--muted);
+}
+.simple-foot .simple-code {
+  border-color: #dcb86f99;
+  color: var(--gold);
+}
+.simple-foot .simple-code[data-state='broken'] {
+  background: #5a2a1c;
+  border-color: #ff9d86;
+  color: #ffe1d6;
+}
+.simple-biomes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.simple-shell .simple-biomes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #ffffff06;
+  color: #d5d0bf;
+}
+.simple-biomes span:last-child {
+  max-width: 100%;
+  font-size: 11.5px;
+  line-height: 1.15;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.simple-shell .simple-biomes button:hover {
+  background: #ffffff12;
 }
 .simple-town-outline {
   position: absolute;

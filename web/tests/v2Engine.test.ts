@@ -212,7 +212,10 @@ describe('V2 retained generation pipeline', () => {
     expect(region.urban).toBeUndefined();
     const changed = structuredClone(s);
     changed.options.relief = 'mountains';
-    await expect(generateTown(region, changed, 'main')).rejects.toThrow('topography');
+    // A relief setting changed without a new relief never stops a town: it is built on the ground that is there.
+    const kept = await generateTown(region, changed, 'main');
+    expect(kept.terrain.height.data).toEqual(t.terrain.height.data);
+    expect(kept.urban?.buildings.length).toEqual(individual.urban?.buildings.length);
     changed.options.relief = s.options.relief;
     changed.options.population = 500;
     // assertRegion (engine.ts, e692cfc5b) no longer refuses changed placement settings: the town keeps the placed sites and roads.
@@ -274,7 +277,7 @@ describe('V2 retained generation pipeline', () => {
     delete s.options.importedHeight;
     await expect(generateTerrain(s)).rejects.toThrow('modèle neuronal');
   });
-  it('requires fresh terrain when an archived project has a retired terrain key', async () => {
+  it('builds on the ground of an archived project with a retired terrain key', async () => {
     const s = settings(),
       terrain = await generateTerrain(s, undefined, new TerrainCache(new RetainedStore()));
     const region = await planRegion(terrain, s);
@@ -282,6 +285,6 @@ describe('V2 retained generation pipeline', () => {
     key[0] = 'mu-v2-ts-2026-10-28.1';
     region.stats['v2.terrainKey'] = JSON.stringify(key);
     expect(retainedTerrainMatchesSettings(region, s)).toBe(false);
-    await expect(generateTown(region, s, 'main')).rejects.toThrow('topography');
+    expect((await generateTown(region, s, 'main')).urban?.buildings.length).toBeGreaterThan(0);
   });
 });

@@ -73,9 +73,10 @@ function ridge(b: FarmBuilding): Polyline | null {
 }
 
 /** Small round tree crowns as polygons (Canvas batches). */
-export function treePolys(pts: Vec2[], r = 2.2): Polygon[] {
-  return pts.map(p => {
-    const out: Polygon = [];
+export function treePolys(trees: readonly (Vec2 & { radius: number })[]): Polygon[] {
+  return trees.map(p => {
+    const out: Polygon = [],
+      r = p.radius;
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * 2 * Math.PI;
       out.push({ x: p.x + r * Math.cos(a), y: p.y + r * Math.sin(a) });

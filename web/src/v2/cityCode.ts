@@ -41,6 +41,7 @@
  * The debug text (cityDebugText) adds a build line and one `#n x=… y=… text` line per pin. */
 import defaults from './cityCodeDefaults.json';
 import { climateZoneBiome } from '../gen/biomes';
+import type { World } from '../gen/types';
 import type { V2Settings } from './contracts';
 import { automaticCulture } from './environmentCultures';
 import { effectiveTerrainSettings } from './terrainSettings';
@@ -415,8 +416,13 @@ function headerSettings(seed: string, header: readonly number[]): V2Settings {
   return settings;
 }
 /** An imported or hand-drawn relief or coast: the code says it misses ("*"), the heightmap or project export goes with it. */
-const reliefNotInCode = (settings: V2Settings): boolean =>
+export const reliefNotInCode = (settings: V2Settings): boolean =>
   !!(settings.options.importedHeight || settings.decor || settings.terrain?.sketch || settings.terrain?.zones || settings.terrain?.modification || settings.terrain?.harbourApron || settings.terrain?.coastTrace || settings.terrain?.importedRiver);
+/** The map on screen holds changes its code cannot give back: a relief drawn or imported, or strokes on the map itself. */
+export const mapNotInCode = (settings: V2Settings, world: World | undefined): boolean => reliefNotInCode(settings) || !!world?.stats[HAND_EDITED];
+const HAND_EDITED = 'v2.handEdited';
+/** Marks a map changed by a stroke or a drawn river or road; a newly generated terrain starts without the mark. */
+export const byHand = (world: World): World => ({ ...world, stats: { ...world.stats, [HAND_EDITED]: 1 } });
 const structural = (edit: QuarterOverride | BlockOverride): boolean => !!(edit.shape || edit.parts || edit.deletedParts?.length);
 const SPLIT_KEY = /^(.*)\/(\d+)$/;
 const QUARTER_KEY = /^\d+(?:\/\d+)?$/;

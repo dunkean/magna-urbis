@@ -8,7 +8,8 @@ import { COMPACT_VERSION } from '../../../rust/bridge/terrainPhasor';
 import { CLIMATE_ZONE_BASE, CLIMATE_ZONE_VALUES } from '../../../rust/bridge/terrainClimate';
 import { Rng } from '../gen/core/rng';
 import { urbanSeed } from './urbanSeeds';
-import { seedRoot, seedSubset, stepSeed } from '../../../rust/bridge/generationSeed';
+import { cultureOnMap } from './environmentCultures';
+import { readGenerationSeed, seedRoot, seedSubset, stepSeed, writeGenerationSeed } from '../../../rust/bridge/generationSeed';
 import { optionsForMainSettlement, sizeForPop, SETTLEMENT_OVERRIDE_KEYS, type Options, type SettlementOverrides } from '../gen/options';
 import { terrainForExtent } from '../gen/terrain/hydrology';
 import { refreshCavernMask } from '../gen/terrain/caverns';
@@ -412,9 +413,33 @@ export async function generateTerrain(settings: V2Settings, onProgress?: Progres
   return world;
 }
 
-function assertTerrain(world: World, settings: V2Settings): void {
-  // Auto is a recommendation at terrain creation time, not permission to resize an already retained map.
-  if (!retainedTerrainMatchesSettings(world, settings)) throw new Error('Terrain settings have changed. Regenerate the topography before continuing.');
+/** Climate and landform the retained terrain was made with, read from its own key (the classic engine records none). */
+function retainedLandform(world: World): V2Settings['terrain'] | undefined {
+  try {
+    const parts = JSON.parse(String(world.stats['v2.terrainKey'])) as unknown[];
+    const made = parts.find((part): part is ReturnType<typeof effectiveTerrainSettings> => !!part && typeof part === 'object' && 'climateZone' in part);
+    return made && { climate: made.climateZone, climateValues: made.climateValues, relief: made.relief };
+  } catch {
+    return;
+  }
+}
+const RETAINED_OPTIONS = ['relief', 'biome', 'coast', 'river', 'seaLevel', 'lakes', 'importedHeight', 'heightScale', 'importSea', 'mapDimensions'];
+/** Settlements, roads, towns and houses always build on the terrain on screen. Relief settings changed since then wait
+ * for the next relief run: they neither refuse this one nor reach it (seed, size, climate and landform stay the map's). */
+export function settingsOnRetainedTerrain(world: World, settings: V2Settings): V2Settings {
+  if (retainedTerrainMatchesSettings(world, settings)) return settings;
+  const { variations } = readGenerationSeed(settings.options.seed);
+  const options = { ...settings.options } as Record<string, unknown>,
+    made = world.options as unknown as Record<string, unknown>;
+  for (const key of RETAINED_OPTIONS) {
+    if (made[key] === undefined) delete options[key];
+    else options[key] = made[key];
+  }
+  options.culture = cultureOnMap(world, settings);
+  options.mapSize = world.mapSize;
+  options.seed = writeGenerationSeed({ base: seedRoot(world.seed), variations });
+  const landform = retainedLandform(world);
+  return { ...settings, extent: world.mapSize, options: options as unknown as Options, terrain: landform ? { ...landform, forest: settings.terrain?.forest } : settings.terrain };
 }
 function nameWorld(world: World, mainOptions?: Partial<Options>): void {
   const root = new Rng('magna-urbis:' + world.seed);
@@ -436,7 +461,7 @@ export function regionInputStats(stats: World['stats']): World['stats'] {
 /** `deferSite`: the town stages follow in this request (whole chain): the native site fields may arrive during them (finishTowns). */
 export async function planRegion(terrainWorld: World, settings: V2Settings, onProgress?: ProgressCallback, deferSite = false): Promise<World> {
   validateSettings(settings);
-  assertTerrain(terrainWorld, settings);
+  settings = settingsOnRetainedTerrain(terrainWorld, settings);
   const t0 = performance.now(),
     root = new Rng('magna-urbis:' + stepSeed(settings.options.seed, 'settle-sites'));
   const roadRoot = stepSeed(settings.options.seed, 'settle-roads') === stepSeed(settings.options.seed, 'settle-sites') ? root : new Rng('magna-urbis:' + stepSeed(settings.options.seed, 'settle-roads'));
@@ -566,11 +591,12 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
 /** Reuse exact sites, terrain and city geometry while replacing only the regional road network. */
 export async function rerouteRegion(source: World, settings: V2Settings, onProgress?: ProgressCallback): Promise<World> {
   validateSettings(settings);
-  assertTerrain(source, settings);
+  settings = settingsOnRetainedTerrain(source, settings);
   if (settings.runtime?.backend === 'typescript' || !settings.runtime) throw new Error('Independent regional routing requires the Rust engine.');
   if (!source.settlements?.length) throw new Error('Place settlements before routing their roads.');
   const retainedPlacementKey = source.stats['v2.placementKey'];
-  if (retainedPlacementKey !== undefined && !matchesRustTransport(settings, placementKey, retainedPlacementKey)) throw new Error('The placement recipe has changed. Run placement before routing the new roads.');
+  // The roads link the places on the map; a placement changed since then stays pending.
+  const placementCurrent = retainedPlacementKey === undefined || matchesRustTransport(settings, placementKey, retainedPlacementKey);
   const world = cloneV2WorldForGeneration(source),
     oldTownBridges = world.debug?.v2TownBridges as Record<string, NonNullable<World['bridges']>> | undefined;
   const savedUrban = world.urban;
@@ -580,16 +606,17 @@ export async function rerouteRegion(source: World, settings: V2Settings, onProgr
     world.debug!.v2TownBridges = oldTownBridges;
     world.bridges!.push(...Object.values(oldTownBridges).flat());
   }
-  world.stats['v2.planKey'] = regionKey(settings);
-  recordGenerationValidity(world, settings, 'roads');
+  if (placementCurrent) {
+    world.stats['v2.planKey'] = regionKey(settings);
+    recordGenerationValidity(world, settings, 'roads');
+  }
   return world;
 }
 function localOverrides(options: Partial<Options>): SettlementOverrides {
   return Object.fromEntries(SETTLEMENT_OVERRIDE_KEYS.filter(key => options[key] !== undefined).map(key => [key, options[key]]));
 }
 /** Cities build on the placed sites and roads as they are: changed Settlements settings stay pending until that stage is rerun. */
-function assertRegion(world: World, settings: V2Settings): void {
-  assertTerrain(world, settings);
+function assertRegion(world: World): void {
   if (!world.site || !world.settlements?.length) throw new Error('Place the settlement sites and roads first.');
 }
 
@@ -830,7 +857,8 @@ async function buildTownRun(world: World, settings: V2Settings, key: string, onP
 }
 export async function generateTown(regionWorld: World, settings: V2Settings, key: string, onProgress?: ProgressCallback): Promise<World> {
   validateSettings(settings);
-  assertRegion(regionWorld, settings);
+  assertRegion(regionWorld);
+  settings = settingsOnRetainedTerrain(regionWorld, settings);
   const world = cloneV2WorldForGeneration(regionWorld),
     t0 = performance.now();
   report(onProgress, 'town', 'Plan → quarters → streets → blocks → parcels → buildings…', 0, 1);
@@ -842,7 +870,8 @@ export async function generateTown(regionWorld: World, settings: V2Settings, key
 export async function generateTowns(regionWorld: World, settings: V2Settings, onProgress?: ProgressCallback, keys?: readonly string[], through?: V2TownStage, keepUrbanLanes = false, includeSurroundings = true): Promise<World> {
   if (regionWorld.settlements?.length === 0 && regionWorld.stats['v2.stage'] === 'region') return cloneV2WorldForGeneration(regionWorld);
   validateSettings(settings);
-  assertRegion(regionWorld, settings);
+  assertRegion(regionWorld);
+  settings = settingsOnRetainedTerrain(regionWorld, settings);
   if (keys) {
     if (!keys.length) throw new Error('Select at least one city in the list on the right.');
     for (const key of keys) if (!regionWorld.settlements!.some(place => place.key === key)) throw new Error(`Unknown settlement: ${key}`);
@@ -959,6 +988,7 @@ export async function generateTowns(regionWorld: World, settings: V2Settings, on
 
 /** Direct route edits already have valid placement: do not replan or replace the hand-edited network. */
 export async function updateRoadTowns(source: World, settings: V2Settings, keys: readonly string[], mode: 'access' | 'rebuild', onProgress?: ProgressCallback): Promise<World> {
+  settings = settingsOnRetainedTerrain(source, settings);
   const cities = source.debug?.v2RustCities as Record<string, import('./rustUrban').RustTownSnapshot> | undefined;
   const external = keys.filter(key => cities?.[key]?.pendingRoadChanges?.adaptAccess !== false);
   if (mode === 'access') return (await import('./roadTownAccess')).rebuildTownRoadAccesses(source, settings, external);
@@ -969,7 +999,8 @@ export async function updateRoadTowns(source: World, settings: V2Settings, keys:
 /** Strict native urban stages can be inspected and resumed independently. */
 export async function generateTownStage(regionWorld: World, settings: V2Settings, key: string, stage: V2TownStage, onProgress?: ProgressCallback): Promise<World> {
   validateSettings(settings);
-  assertRegion(regionWorld, settings);
+  assertRegion(regionWorld);
+  settings = settingsOnRetainedTerrain(regionWorld, settings);
   const world = cloneV2WorldForGeneration(regionWorld),
     t0 = performance.now();
   await buildTownRun(world, settings, key, onProgress, stage);
@@ -982,7 +1013,8 @@ export async function generateTownStage(regionWorld: World, settings: V2Settings
  * towns nor the countryside are replanned, and the terrain and land use are kept. */
 export async function updateLocalTown(source: World, settings: V2Settings, key: string, onProgress?: ProgressCallback): Promise<World> {
   validateSettings(settings);
-  assertRegion(source, settings);
+  assertRegion(source);
+  settings = settingsOnRetainedTerrain(source, settings);
   const cities = source.debug?.v2RustCities as Record<string, import('./rustUrban').RustTownSnapshot> | undefined;
   const world: World = {
     ...source,

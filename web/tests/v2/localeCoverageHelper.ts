@@ -20,6 +20,7 @@ const FEATURE_MODULES: Record<string, () => Promise<unknown>> = {
   cityCodeSharing: () => import('../../src/v2/cityCodeSharing'),
   networkEditor: () => import('../../src/v2/networkEditor'),
   neuralModelManager: () => import('../../src/v2/neuralModelManager'),
+  battlemaps: () => import('../../src/v2/battlemap/messages'),
 };
 
 /** Strings that must stay identical in every language: proper names, units, codes. */

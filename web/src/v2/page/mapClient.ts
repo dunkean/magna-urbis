@@ -2,6 +2,7 @@
  * The map: the StudioClient on #map-canvas (2D view, minimap, runs), its scale label, the measure tool and the selection
  * outline. Mounted by main.ts right after the shell; every later module reaches the map through `state.client`.
  */
+import { byHand } from '../cityCode';
 import type { PageActions, PageState } from './contract';
 import { setText, numberLocale } from '../i18n';
 import { StudioClient } from '../client';
@@ -91,7 +92,7 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     inspectSubdivision: (kind, p, key) => actions.inspectSubdivision(kind, p, key),
     inspectEntity: p => actions.inspectEntity(p),
     paintShore: (kind, path, radius) => paintShoreOnMap(state, actions, kind, path, radius),
-    apply: next => actions.applyDirectMapEdit(next),
+    apply: next => actions.applyDirectMapEdit(byHand(next)),
     followRelief: terrain => state.client.followRelief(terrain),
     reliefPresented: () => state.client.reliefPresented(),
     toast: (message, error) => actions.toast(message, error),

@@ -26,3 +26,39 @@ export class TreeCoverage {
     return Math.max(eyeCoverage, targetCoverage);
   }
 }
+
+/** Approach (TreeCoverage.opacity) at which the trees stand up, and below which they lie down again. */
+const STAND = { enter: 0.5, leave: 0.35 } as const;
+const RISE_MS = 220;
+
+/** The opacity the standing trees are drawn with. A view at rest shows each tree once: standing over a crown-free ground, or
+ * painted flat in it. Drawn at the approach itself, a whole range of low orbits rested on half-dissolved trees over their
+ * flat crowns, two trees for every root. The dissolve belongs to time: between the two it lasts RISE_MS, then ends. */
+export class TreeRise {
+  private up = false;
+  private from = 0;
+  private since = -Infinity;
+  private value = 0;
+  /** The dissolve needs the next frame. */
+  get moving(): boolean {
+    return this.value !== Number(this.up);
+  }
+  reset(): 0 {
+    this.up = false;
+    this.since = -Infinity;
+    return (this.value = this.from = 0);
+  }
+  at(approach: number, frame: Pick<LiveFrame, 'now' | 'exportBackground'>): number {
+    const now = Number.isFinite(frame.now) ? frame.now : performance.now(),
+      up = approach >= (this.up ? STAND.leave : STAND.enter);
+    if (up !== this.up) {
+      this.up = up;
+      this.from = this.value;
+      this.since = now;
+    }
+    // Past either end of the approach, and in a still picture, there is nothing left to dissolve.
+    if (approach === Number(up) || frame.exportBackground !== undefined) return (this.value = Number(up));
+    const step = Math.max(0, now - this.since) / RISE_MS;
+    return (this.value = up ? Math.min(1, this.from + step) : Math.max(0, this.from - step));
+  }
+}

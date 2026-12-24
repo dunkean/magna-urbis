@@ -7,7 +7,7 @@ import type { PageActions, PageState } from './contract';
 import { setText, setDynamicText, numberLocale } from '../i18n';
 import { getDistanceUnit, formatDistance } from '../units';
 import { adaptedExtent } from '../settings';
-import { resetRegionalChildren, regionalParentKey } from '../generationEdits';
+import { onlyNextGround, resetRegionalChildren, regionalParentKey } from '../generationEdits';
 import { scheduleAutosave } from '../autosave';
 import { $ } from './dom';
 
@@ -38,12 +38,20 @@ export function createSettingsActions(state: PageState, actions: PageActions) {
     actions.syncNameOrigins();
   }
 
-  function touchRecipe(): void {
-    state.workbenchLayout?.sync();
+  /** The region the recipe describes replaces the one its towns and edits belong to. `starting`: a run is about to make it. */
+  function adoptRegion(starting: boolean): void {
     const parent = regionalParentKey(state.settings),
       previous = state.regionalParents.get(state.settings);
-    if (previous !== undefined && previous !== parent) actions.resetRegionEdits(previous);
+    if (previous !== undefined && previous !== parent) {
+      if (!starting && state.world?.settlements?.length && onlyNextGround(state.settings, previous, parent)) return;
+      actions.resetRegionEdits(previous);
+    }
     state.regionalParents.set(state.settings, regionalParentKey(state.settings));
+  }
+
+  function touchRecipe(): void {
+    state.workbenchLayout?.sync();
+    adoptRegion(false);
     state.projectRevision++;
     scheduleAutosave();
     // A recipe change drops the place in flight; the pass resumes only while the city recipe still matches the displayed map.
@@ -94,7 +102,7 @@ export function createSettingsActions(state: PageState, actions: PageActions) {
     state.currentTab = tab;
     state.chain.selectFamily(tab === 'terrain' ? 'region' : tab === 'map' ? 'map' : tab === 'cities' ? 'cities' : 'settlements');
   }
-  return { syncUrbanBackend, resetRegionEdits, touchRecipe, updateExtent, syncControls, selectTab };
+  return { syncUrbanBackend, resetRegionEdits, adoptRegion, touchRecipe, updateExtent, syncControls, selectTab };
 }
 
 export function mountRecipeTracking(state: PageState): void {

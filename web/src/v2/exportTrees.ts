@@ -1,5 +1,6 @@
 import { GROUND_STYLES } from '../render/style';
 import type { ExportRect } from '../ui/exportCropGeometry';
+import { farmTreeIndex } from '../render/farmTrees';
 import { TREE_STRIDE, seasonedTree, treeSeasonUniforms, type TreeInputs } from '../render/terrain3dTrees';
 import { TREE_MESHES, PAINTED_TRUNK, SATELLITE_TREES } from '../render/world/treesShader';
 import { treeBuildings } from '../render/world/treesBuildings';
@@ -66,6 +67,7 @@ export async function exportTreeInputs(world: World, settings: V2Settings): Prom
     paperMap: !look && (selected.traits.paperMap || !!GROUND_STYLES[selected.styleId].paperCanopy),
     water: v2VegetationWater(world, rivers),
     painted: look && new PaintedTreePlacement({ ...look, seed: ground.seed >>> 0, climate, zone: ground.climateZone }),
+    farms: farmTreeIndex(world.landuse?.farmsteads),
   };
 }
 

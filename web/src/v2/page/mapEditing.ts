@@ -4,6 +4,7 @@
  * mover. Each edit
  * replaces the displayed world through `applyDirectMapEdit`.
  */
+import { byHand } from '../cityCode';
 import type { PageActions, PageState } from './contract';
 import { getLanguage, numberLocale, registerMessages, translate } from '../i18n';
 import { settlementDisplayName } from '../mapPresentation';
@@ -239,7 +240,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
   const networkHost = {
     map: $('#map'),
     getWorld: () => (state.previewBase ? undefined : state.world),
-    setWorld: actions.applyDirectMapEdit,
+    setWorld: (next: World) => actions.applyDirectMapEdit(byHand(next)),
     getView: () => state.client.viewer.getView(),
     planView: () => showPlanView(state),
     getSettings: () => state.settings,

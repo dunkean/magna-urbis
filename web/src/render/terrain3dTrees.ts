@@ -7,6 +7,7 @@ import { TREE_CELL_BLOCK, TREE_VOLUME_BLOCK } from '../../../rust/bridge/treeOwn
  * form follow the tree's social class in its stand and its biome (terrainForestStature.ts, treeForm), with rare giants. Colours follow the crown palette and its grade per forest type, zone and season approximately (
  * autumn hues, leaf fall, snow load from a climate proxy): the painted crown keeps the exact Render colour. Display only. */
 import { groundSnowAtAltitude } from './seasonPalette';
+import type { FarmTreeIndex } from './farmTrees';
 import { ForestRoom, forestCrownSetback } from './forestRoom';
 import { VINE_FAMILY, clearingRoomOf, forestBeachAt, gridBilinear, occupationAt, occupationGate, onGrid, roomKeeps } from './vegetation/placement';
 import { LAND_CLASSES, ROW_LEVEL_SHIFT, plantsOrchardTrees, rowSpacingLevel } from './style/landClasses';
@@ -89,6 +90,8 @@ export interface TreeInputs {
   slope?(x: number, y: number): number;
   /** Painted map: the woods as atlas sprites on the painted ground's own stamps (world/paintedTrees3d.ts), not modelled trees. */
   painted?: PaintedTreePlacement;
+  /** The trees of the farmsteads, on the crowns painted on their lots. */
+  farms?: FarmTreeIndex;
 }
 export function treeBiomeKey(inputs: Pick<TreeInputs, 'zone' | 'climateZone' | 'climate'>): string {
   return [inputs.zone, inputs.climateZone, inputs.climate.temperature, inputs.climate.precipitation].join('|');
@@ -108,6 +111,9 @@ export interface TreeView {
   /** Asset exports can sample one cell block per square of this side, in blocks. */
   areaBlockStep?: number;
 }
+
+/** Height of a farm tree over its crown radius: a standard fruit tree (orchardRows.ts orchardTree). */
+const FARM_TREE_HEIGHT = 2.6;
 
 const V2_ZONE_FOREST: readonly (readonly [number, number, number])[] = [
   [1, 0.12, 0.45],
@@ -730,6 +736,16 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
         if (count >= cap) return out.slice(0, count);
       }
     }
+  }
+  // The farm trees: every one the lot shows, whatever the land raster or the water under it says. A root dropped here would
+  // leave its place empty, since the painted crowns leave the ground where the block stands (treesLayer.ts sheetTreeCoverage).
+  for (const { x, y, radius, tint, shape } of area ? (inputs.farms?.in(area.minX, area.minY, area.maxX, area.maxY) ?? []) : []) {
+    const z = inputs.height(x, y);
+    if (z === undefined || !Number.isFinite(z)) continue;
+    const tone = 0.86 + 0.28 * tint,
+      height = FARM_TREE_HEIGHT * radius;
+    inputs.emittedId?.(Math.floor(shape * 0xffff), 8 << 16);
+    emit(x, y, z, radius, height, 0.6 * height, 0, tint * 6.2831853, 0.25 * tone, 0.34 * tone, 0.15 * tone, TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0));
   }
   // Vines: miniature plants (0.8-1.2 m crowns, about 1.5 m tall) on the vineyard's rows, rows `rowSpacing` apart on the
   // lines of the ground's vine mark (landClass.glsl mark 1), a plant every 0.6 row spacing along a row, slightly jittered.

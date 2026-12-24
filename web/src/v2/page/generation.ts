@@ -126,6 +126,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       if (!(await confirmCustomSettlements(state)) || state.busy) return false;
       actions.touchRecipe();
     }
+    if (action === 'all' || action === 'terrain' || action === 'region' || action === 'settlements') actions.adoptRegion(true);
     state.cancelled = false;
     state.lastRunError = undefined;
     const previousSeed = state.settings.options.seed;

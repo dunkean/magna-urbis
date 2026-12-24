@@ -358,10 +358,12 @@ export class PaintedTreePlacement {
     if (this.atlas === 'paper') {
       yield* this.marks(inputs, minX, minY, side, out);
       this.sheetTrees(inputs, minX, minY, side, out);
+      this.farms(inputs, minX, minY, side, out);
       this.grass(inputs, minX, minY, side, out);
       return Float32Array.from(out);
     }
     this.yards(inputs, minX, minY, side, yards, out);
+    this.farms(inputs, minX, minY, side, out);
     if (this.source.forest) {
       yield* this.woods(inputs, minX, minY, side, out);
       yield* this.hedges(inputs, minX, minY, side, out);
@@ -423,10 +425,26 @@ export class PaintedTreePlacement {
   }
 
   private sheetTrees(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): void {
-    const families = vegetationMarks(this.zone);
-    for (const tree of this.source.engravedTrees?.at(minX, minY, side) ?? []) {
-      const z = inputs.height(tree.x, tree.y);
-      if (z === undefined || !Number.isFinite(z) || inputs.water(tree.x, tree.y) >= 0.05) continue;
+    for (const tree of this.source.engravedTrees?.at(minX, minY, side) ?? []) if (inputs.water(tree.x, tree.y) < 0.05) this.sheetTree(inputs, tree, out);
+  }
+
+  /** The farmsteads' trees, with the orchard brush of the look (terrain3dTrees.ts stands the same ones in the physical looks). */
+  private farms(inputs: TreeInputs, minX: number, minY: number, side: number, out: number[]): void {
+    for (const { x, y, radius, tint, shape } of inputs.farms?.in(minX, minY, minX + side, minY + side) ?? []) {
+      if (this.atlas === 'paper') {
+        this.sheetTree(inputs, { x, y, r: radius, k: shape, orchard: true }, out);
+        continue;
+      }
+      const ground = inputs.height(x, y);
+      if (ground === undefined || !Number.isFinite(ground)) continue;
+      this.paint(out, x, y, ground, radius, 3, 0, Math.floor(shape * 0xffffffff) >>> 0, Math.floor(tint * 4) & 3, tint * 2 * Math.PI);
+    }
+  }
+
+  private sheetTree(inputs: TreeInputs, tree: SheetTree, out: number[]): void {
+    const families = vegetationMarks(this.zone),
+      z = inputs.height(tree.x, tree.y);
+    if (z !== undefined && Number.isFinite(z)) {
       const family = VEGETATION_FAMILIES[families[tree.orchard ? 5 : 0]],
         leafless = VEGETATION_FAMILIES[families[2]],
         index = family.first + Math.floor(((tree.k * 11.7) % 1) * family.count),

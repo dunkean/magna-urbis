@@ -1,10 +1,11 @@
-import { cityDebugText, decodeCityCode, encodeCityCode, INVALID_CODE, UNRECOGNISED_INPUT, type BlockAddress, type DecodedCityCode } from './cityCode';
+import { cityDebugText, decodeCityCode, encodeCityCode, INVALID_CODE, mapNotInCode, UNRECOGNISED_INPUT, type BlockAddress, type DecodedCityCode } from './cityCode';
 import { SHARE_CODE_TOO_LARGE } from './cityCodeExtras';
 import { parseAzgaarBurg } from './externalCity/azgaar';
 import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
 import { payloadOptions } from './cityEmbedOptions';
 import { FMG_EXPORT_SCRIPT } from './externalCity/fmgExport';
 import { mountFmgMapDialog, type FmgRegionUpdateBindings } from './fmg/fmgMapDialog';
+import type { World } from '../gen/types';
 import type { V2Settings } from './contracts';
 import { exportRetentionNotice } from './exportOptions';
 import { insertHTML, setText, registerMessages, translate } from './i18n';
@@ -13,6 +14,7 @@ interface CityCodeBindings {
   extendBurg?(hints: import('./externalCity/types').ExternalCityHints): Promise<void>;
   extendRegion?: FmgRegionUpdateBindings;
   getSettings(): V2Settings;
+  getWorld(): World | undefined;
   /** Names a saved block edit by its position in the plan on screen. */
   blockAddress: BlockAddress;
   load(recipe: DecodedCityCode, source?: 'Azgaar FMG'): Promise<void>;
@@ -41,6 +43,7 @@ const text = {
   close: copy('Close', 'Fermer'),
   noCode: copy('No code for this recipe.', 'Pas de code pour cette recette.'),
   copied: copy('Copied.', 'Copié.'),
+  broken: copy('Edited map: code no longer valid', 'Carte retouchée : code invalide'),
   handDrawn: copy(
     'The relief of this map was drawn by hand: the code does not hold it. To share the same land, send the saved project.',
     'Le relief de cette carte a été retouché à la main : le code ne le contient pas. Pour partager le même terrain, envoyez le projet enregistré.',
@@ -66,7 +69,7 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
   insertHTML(
     find('import-open'),
     'beforebegin',
-    `<span class="city-code-chip" id="city-code-chip"><code id="city-code-current" aria-label="${text.current}"></code><button id="city-code-chip-copy" class="quiet" title="${text.copyCode}" aria-label="${text.copyCode}">⧉</button><button id="city-code-chip-debug" class="quiet" title="${text.copyDebug}" aria-label="${text.copyDebug}">⧉+</button></span><button id="city-code-open" type="button" class="primary" aria-haspopup="dialog" aria-controls="fmg-dialog">Azgaar FMG</button>`,
+    `<span class="city-code-chip" id="city-code-chip"><b id="city-code-state" role="status" title="${text.handDrawn}" hidden></b><code id="city-code-current" aria-label="${text.current}"></code><button id="city-code-chip-copy" class="quiet" title="${text.copyCode}" aria-label="${text.copyCode}">⧉</button><button id="city-code-chip-debug" class="quiet" title="${text.copyDebug}" aria-label="${text.copyDebug}">⧉+</button></span><button id="city-code-open" type="button" class="primary" aria-haspopup="dialog" aria-controls="fmg-dialog">Azgaar FMG</button>`,
   );
   insertHTML(
     find('toast'),
@@ -176,6 +179,7 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
 
   // Refresh the visible code while the recipe changes, including project loads.
   const chip = find('city-code-current');
+  const state = find('city-code-state');
   let shown = '';
   const refreshChip = () => {
     let next = '',
@@ -185,6 +189,10 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
     } catch (e) {
       problem = e instanceof Error ? e.message : String(e);
     }
+    const broken = mapNotInCode(bindings.getSettings(), bindings.getWorld());
+    chip.parentElement!.classList.toggle('broken', broken);
+    setText(state, broken ? text.broken : '');
+    state.hidden = !broken;
     if (next === shown && !problem) return;
     shown = next;
     chip.textContent = !next ? '—' : next.length > 18 ? `${next.slice(0, 17)}…` : next;

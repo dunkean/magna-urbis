@@ -68,6 +68,7 @@ export function treeInputsKey(inputs: Omit<TreeInputs, 'height'>): string {
     inputs.climateZone,
     inputs.calendar?.larch,
     inputs.painted?.key ?? '',
+    inputs.farms?.key ?? '',
     inputs.climate.temperature,
     inputs.climate.precipitation,
   ].join('|');

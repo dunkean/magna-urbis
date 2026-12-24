@@ -3,6 +3,7 @@ import type { PageActions, PageState } from './contract';
 import type { Vec2 } from '../../gen/types';
 import { registerMessages, translate } from '../i18n';
 import { editHistoryOf } from './editHistory';
+import { byHand } from '../cityCode';
 import { keepNames } from '../sculpt/keepNames';
 import { keepTowns, paintShore, type ShorePaint } from '../sculpt/shoreStroke';
 
@@ -48,7 +49,7 @@ async function applyStroke(state: PageState, actions: PageActions, kind: ShorePa
   // One stroke, one undo step: the roads and towns made again after it belong to it.
   await editHistoryOf(state)!.edit('Land and water', async () => {
     state.settings = { ...settings, naming: named.naming };
-    await actions.applyDirectMapEdit(named.world);
+    await actions.applyDirectMapEdit(byHand(named.world));
     let done = !kept.roads || (await actions.generate('roads'));
     for (const town of kept.towns) done &&= await actions.generate('town', town, undefined, undefined, undefined, undefined, false, true);
     if (!done) throw new Error(translate(REFUSED));

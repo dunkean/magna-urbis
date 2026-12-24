@@ -16,6 +16,7 @@ import type { Box, CityBuildings, CityPalette } from './city/model/contract';
 import { drawRoofedBuildings } from './roofPlanInk';
 import { readMassing, type MassingPiece, type MassingRoof } from './cityMassing';
 import { FARM_ENCLOSURES, FARM_PLATFORM_EARTH, farmBuildingRidge, farmEnclosureKind } from './farms';
+import { farmTrees, unit } from './farmTrees';
 import { mapGroundSnow } from './seasonPalette';
 import type { UrbanBuildingAppearance } from './urbanBuildingStyle';
 import { edgeDistance, farmPlatformSeat, footprintTerrain } from './city3d/terrainSeat';
@@ -460,14 +461,6 @@ interface LotPaths {
   box: Box;
 }
 const lots = new WeakMap<Farmstead, { Path: unknown; paths: LotPaths }>();
-const unit = (a: number, b: number, salt: number): number => {
-  let h = Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 1, 0x85ebca6b) ^ salt;
-  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d);
-  return (((h ^ (h >>> 13)) >>> 8) & 0xffff) / 0xffff;
-};
-function farmTree(point: Vec2, farm: number, tree: number): Vec2 & { radius: number } {
-  return { x: point.x + 1.2 * (unit(farm, tree, 2) - 0.5), y: point.y + 1.2 * (unit(farm, tree, 3) - 0.5), radius: 1.7 + 1.2 * unit(farm, tree, 1) };
-}
 const centreOf = (p: Polygon): { x: number; y: number } => ({ x: p.reduce((s, q) => s + q.x, 0) / p.length, y: p.reduce((s, q) => s + q.y, 0) / p.length });
 const ringTo = (path: Path2D, p: Polygon, k = 1): void => {
   if (p.length < 3) return;
@@ -578,9 +571,7 @@ function lotPaths(f: Farmstead, fi: number, Path: new () => Path2D): LotPaths {
       blobTo(paths.pond, plot.poly, 1, 0.16, fi * 97 + pi);
     }
   });
-  (f.trees ?? []).forEach((t, ti) => {
-    // Neither a grid nor one size: each tree stands a little off its mark.
-    const { x, y, radius: r } = farmTree(t, fi, ti);
+  farmTrees(f, fi).forEach(({ x, y, radius: r }) => {
     const disc = (path: Path2D, cx: number, cy: number, radius: number): void => {
       path.moveTo(cx + radius, cy);
       path.arc(cx, cy, radius, 0, Math.PI * 2);

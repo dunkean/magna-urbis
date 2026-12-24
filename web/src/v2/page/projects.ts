@@ -153,6 +153,7 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
 
   state.cityCodeSharing = mountCityCodeSharing({
     getSettings: () => state.settings,
+    getWorld: () => state.world,
     extendRegion: {
       available: () => !!state.settings.region?.fmgSource && !!state.world?.settlements?.length,
       plan: map => {

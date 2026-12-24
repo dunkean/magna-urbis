@@ -1,4 +1,5 @@
 import { CULTURES, cultureEra } from '../gen/options';
+import type { World } from '../gen/types';
 import { contributorCultureBase } from '../gen/contributorCultures';
 import { Rng } from '../gen/core/rng';
 import { seedRoot } from '../../../rust/bridge/generationSeed';
@@ -124,6 +125,12 @@ export function plausibleCultures(settings: V2Settings): readonly string[] {
   return Object.entries(CULTURE_HABITATS)
     .filter(([, h]) => h.climates.includes(env.climate) && h.reliefs.includes(env.relief) && (!h.coast || env.coast))
     .map(([id]) => id);
+}
+
+/** The culture of the map on screen. One that follows the environment moves on with the relief chosen for the next map; this map keeps its own. */
+export function cultureOnMap(world: World, settings: V2Settings): string {
+  const own = world.options.culture;
+  return own && settings.region?.demography?.followCulture !== false && !plausibleCultures(settings).includes(contributorCultureBase(own)) ? own : settings.options.culture;
 }
 
 /** The culture of a region when nobody chose one: the default culture where it fits the environment, else a draw of the

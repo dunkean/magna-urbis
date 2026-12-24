@@ -8,6 +8,7 @@ import { cloneV2TerrainForStage } from './worldState';
 import { applyLabelEdits, applyRpgPins } from './mapLabels';
 import { presentName } from '../gen/names/displayNames';
 import type { Language } from './languages';
+import { cultureOnMap } from './environmentCultures';
 import { appendNativeNames } from './nativeNames';
 import { namingPolicy, namePolicyKey } from '../gen/names/policy';
 import { generateToponymRecord } from '../gen/names/toponyms';
@@ -137,6 +138,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
   const reuseUrbanNames = !!(local && source.names && oldPlace && edited && edited.culture === oldPlace.culture && sameContent(source.bridges, local.previous.bridges) && sameContent(namingInputs(editedUrban), namingInputs(oldUrban)));
   const refreshPlaceLabel = !!(local && !mainEdit && edited && (!oldPlace || edited.population !== oldPlace.population || edited.detail !== oldPlace.detail || edited.culture !== oldPlace.culture || !sameContent(oldPlace.core ?? oldPlace.center, edited.core ?? edited.center)));
   const namedUrban = (urban: UrbanLayer | undefined): UrbanLayer | undefined => (reuseUrbanNames && urban && oldUrban ? { ...urban, streets: oldUrban.streets, quarters: oldUrban.quarters, sites: oldUrban.sites, macro: oldUrban.macro } : namingUrban(urban));
+  const culture = cultureOnMap(source, settings);
   const settlements = source.settlements?.map(place => {
     if (local && place.key !== local.key) return place;
     const policy = namingPolicy(settings.naming, place.key);
@@ -145,7 +147,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
     const spec = source.options.workflow === 'list' && specs && typeof specs === 'object' && 'list' in specs ? specs.list.find((s, index) => (index === 0 ? 'main' : (s.key ?? String(index))) === place.key)?.options : undefined;
     return {
       ...place,
-      culture: activeCulture ?? settings.local[place.key]?.culture ?? (place.main ? settings.options.culture : place.culture),
+      culture: activeCulture ?? settings.local[place.key]?.culture ?? (place.main ? culture : place.culture),
       urban: namedUrban(place.urban),
       options: {
         ...place.options,
@@ -164,7 +166,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
       ...source.options,
       language: (settings.naming?.toponymCulture ? resolveToponymProfile(settings.naming.toponymCulture).id : settings.naming?.profile) ?? settings.options.language ?? 'auto',
       nameSource: settings.naming?.source ?? settings.options.nameSource,
-      culture: settings.options.culture,
+      culture,
     },
     terrain: local ? source.terrain : cloneV2TerrainForStage(source.terrain),
     urban: local ? (mainEdit ? namedUrban(source.urban) : source.urban) : namingUrban(source.urban),
@@ -209,7 +211,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
             options: {
               ...namingView.options,
               ...settings.local.main,
-              culture: main?.culture ?? settings.local.main?.culture ?? settings.options.culture,
+              culture: main?.culture ?? settings.local.main?.culture ?? culture,
               language: mainPolicy.profile ?? main?.options?.language ?? world.options.language,
               nameSource: mainPolicy.source ?? main?.options?.nameSource ?? world.options.nameSource,
             },

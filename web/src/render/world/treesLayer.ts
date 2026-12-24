@@ -17,7 +17,7 @@ import { bareTreeMesh, bareMiddleMesh, bareDistantMesh } from '../../../../rust/
 import { SATELLITE_TREES, TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS, type TreePalette } from './treesShader';
 import { TREE_MAX_BLOCKS, TREE_TIERS, treeMemoryBudget, treeTriangleBudget } from './treesRange';
 import { TREE_FULL_PIXELS, TREE_GRASS_RANGE } from './treesFade';
-import { TreeCoverage } from './treesVisibility';
+import { TreeCoverage, TreeRise } from './treesVisibility';
 import { PAINTED_TREE_FS, PAINTED_TREE_VS } from './paintedTreesShader';
 import { SNOW_TOP, type PaintedTreePalette, type PaintedTreePlacement, type TreeAtlas, type TreeYards } from './paintedTrees3d';
 import { VEGETATION_BILLBOARD_SCALE, loadVegetationSprites } from '../ground/modules/vegetationAtlas';
@@ -206,7 +206,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   const stats: LiveLayerStats = { drawCalls: 0, triangles: 0, ms: 0, instances: 0, bytes: 0 };
   const diagnostics = layerDiagnosticsEnabled() ? new TreeDiagnostics(stats) : undefined;
   const volume = new ViewVolume();
-  const coverage = new TreeCoverage();
+  const coverage = new TreeCoverage(),
+    standUp = new TreeRise();
   const meshSlots = new Map<number, Slot>(),
     spriteSlots = new Map<number, Slot>();
   let slots = meshSlots;
@@ -248,6 +249,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   let viewRevision = 0;
   let lastPose: readonly number[] = [],
     plannedRelief = -1,
+    /** How near the view is to standing trees (TreeCoverage.opacity): blocks are streamed from the first percent on. */
+    approach = 0,
     opacity = 0,
     prepared = false,
     wasStanding = false;
@@ -655,14 +658,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       limits = treeLimits(distance);
     }
     // Billboards dissolve in with the tilt past their plan angle; the flat crowns leave only once they stand whole.
-    opacity = coverage.opacity(frame, relief, distance) * (source?.painted ? billboardTilt(camera.pitch) : 1);
-    if (!opacity && !overhead && camera.distance > 1.6 * distance) return;
+    approach = coverage.opacity(frame, relief, distance) * (source?.painted ? billboardTilt(camera.pitch) : 1);
+    if (!approach && !overhead && camera.distance > 1.6 * distance) return;
     volume.set(camera);
     reliefPixels = focal * rise * Math.abs(Math.sin(camera.pitch));
     // Warm a small stand around an overhead or approaching view before the first visible frame.
-    const far = !opacity ? Math.min(limits.far, TREES_BLOCK * 1.5) : limits.far,
+    const far = !approach ? Math.min(limits.far, TREES_BLOCK * 1.5) : limits.far,
       far2 = far * far,
-      streamFar = opacity ? far + PREFETCH_M : far,
+      streamFar = approach ? far + PREFETCH_M : far,
       streamFar2 = streamFar * streamFar,
       streamRadius = Math.hypot(TREES_BLOCK * 0.71 + 16, 80 * rise),
       last = Math.ceil(relief.width / TREES_BLOCK) - 1;
@@ -695,7 +698,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           const gapToDisc = atEye || sameCentre ? gap : Math.min(gap, gapSquared(minX, minY, gx, gy));
           if (slot?.count) locateStand(slot, minX, minY, frame);
           if (gapToDisc > far2 || (!slot?.inView && !volume.sees(x, y, z, streamRadius))) {
-            if (opacity && volume.sees(x, y, z, streamRadius + PREFETCH_M)) {
+            if (approach && volume.sees(x, y, z, streamRadius + PREFETCH_M)) {
               const ring = (prefetchPool[prefetchPooled++] ??= { key: 0, distance2: 0 });
               ring.key = key;
               ring.distance2 = x * x + y * y;
@@ -719,7 +722,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     disc(tx, ty, false);
     if (!overhead && !sameCentre) disc(gx, gy, true);
     // A low orbit sees the camera-side blocks first. The overhead prewarm still follows the target.
-    foregroundFirst = opacity > 0 && camera.pitch >= Math.PI / 3;
+    foregroundFirst = approach > 0 && camera.pitch >= Math.PI / 3;
     candidates.sort((a, b) => (foregroundFirst ? Math.max(closest, a.depth) - Math.max(closest, b.depth) : 0) || a.distance2 - b.distance2 || a.key - b.key);
     if (candidates.length > TREE_MAX_BLOCKS) candidates.length = TREE_MAX_BLOCKS;
     for (const candidate of candidates) {
@@ -794,6 +797,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       detail.note(frame.now, !!frame.moving);
       plan(frame, relief);
     }
+    const shownBefore = opacity;
+    opacity = standing && relief && inputs ? standUp.at(approach, frame) : standUp.reset();
+    if (opacity !== shownBefore) prepared = false;
     // Checked on every query: the last fade ends in a draw (appearance), which leaves the prepared ranges as they are.
     if (crownsAway && !established && standsWhole()) {
       established = true;
@@ -805,7 +811,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     tick++;
     visibleCount = 0;
     let cut = 0;
-    stats.opacity = standing && relief && inputs ? opacity : 0;
+    stats.opacity = opacity;
     presentationPending = stats.opacity > 0 && !drawable();
     // The crown mode's band (crownMode.ts), held here so the ground's tiles switch with the town's stamps.
     const away = drawable() && crownFreeWanted(camera.pitch, stats.opacity, crownsAway, planAngle());
@@ -1002,7 +1008,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     const reachOf = (): number => (grass ? grassReach() : limits.near);
     const cover = (minX: number, minY: number, maxX: number, maxY: number): 0 | 1 | 2 => {
       const reach = reachOf();
-      if (!reach || !(crownsAway || (ahead && stats.opacity > 0 && drawable())) || drawFailure || !options.shown() || minX >= maxX || minY >= maxY) return 0;
+      if (!reach || !(crownsAway || (ahead && approach > 0 && drawable())) || drawFailure || !options.shown() || minX >= maxX || minY >= maxY) return 0;
       const reach2 = reach ** 2;
       let beyond = false,
         within = false;
@@ -1036,13 +1042,15 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     return { revision: queryRevision, covers: (minX, minY, maxX, maxY) => cover(minX, minY, maxX, maxY) === 1, coversPart: (minX, minY, maxX, maxY) => cover(minX, minY, maxX, maxY) === 2, reach: () => (crownsAway && !drawFailure && options.shown() ? reachOf() : 0) };
   };
   const standingSoon = coverageFor(false, true).covers;
+  const sheetTrees = (minX: number, minY: number, maxX: number, maxY: number): boolean => source?.painted?.atlas === 'paper' || !!source?.farms?.meets(minX, minY, maxX, maxY);
   const coverageQuery: CoverageQuery = { ...coverageFor(false), soon: standingSoon };
   return {
     name: 'trees',
     coverage: coverageQuery,
     yardCoverage: { revision: queryRevision, covers: (x, y, X, Y) => !!yards && !!source?.painted && coverageQuery.covers(x, y, X, Y), soon: (x, y, X, Y) => !!yards && !!source?.painted && standingSoon(x, y, X, Y) },
     grassCoverage: coverageFor(true),
-    sheetTreeCoverage: { revision: queryRevision, covers: (x, y, X, Y) => source?.painted?.atlas === 'paper' && coverageQuery.covers(x, y, X, Y), soon: (x, y, X, Y) => source?.painted?.atlas === 'paper' && standingSoon(x, y, X, Y) },
+    // Only the tiles that show such trees have a second drawing: the engraved ones of the paper sheet, the farms' of every look.
+    sheetTreeCoverage: { revision: queryRevision, covers: (x, y, X, Y) => sheetTrees(x, y, X, Y) && coverageQuery.covers(x, y, X, Y), soon: (x, y, X, Y) => sheetTrees(x, y, X, Y) && standingSoon(x, y, X, Y) },
     tilts: true,
     tiltOnly: true,
     ready: () => !drawFailure,
@@ -1227,6 +1235,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             }
           }
         }
+        if (standUp.moving) {
+          presentationPending = true;
+          queueMicrotask(options.invalidate);
+        }
         if (coverageChangedAfterDraw) {
           coverageChangedAfterDraw = false;
           coverageRevision++;
@@ -1267,6 +1279,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       visible.length = 0;
       presentationPending = false;
       wasStanding = false;
+      opacity = standUp.reset();
       plannedRelief = -1;
       prepared = false;
     },

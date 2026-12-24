@@ -4,7 +4,12 @@
 - Sculpt the relief directly on the map: raise, lower, smooth, flatten or roughen while you drag. Slopes stay believable, the fine grain of the ground is kept, and water, farms and towns stay in place.
 - Paint the sea, dry land or a lake on the map. Shores, rivers and roads are computed again when you release; towns, fields and names stay.
 - Paint forests, crops and other land uses by dragging instead of confirming each spot.
-- Place a town by clicking: its outline shows its size, and you can drag it before building.
+- Place a town by clicking, in both interfaces: its outline shows its size, and you can drag it before building.
+- Full interface: opening the Editor shows the land tools beside the map, the same as in the simple interface.
+- The simple interface speaks every language of the app, with its own language menu, and shows the biomes as pictures. Rivers, streets, walls, buildings and names are edited in its side panel, and 3D trees can be switched on or off.
+- A map changed by hand says so next to its code: the code no longer rebuilds it, save the map to keep or share it.
+- Rebuild a town or a house whatever relief settings are waiting: they apply to the next map only, and no longer rename the present one or drop its town edits.
+- Orchards and farm trees: the trees painted on the ground and the 3D trees now stand at the same places, and the painted ones give way to the 3D ones at every low angle.
 - Battlemaps: prepare the framed view, add your repainted picture and watch it come alive with moving water, trees swaying, wind rolling over the crops, smoke, birds and night lights. Birds come in seven species, from darting swallows to circling buzzards, chosen for what the place offers. Keep a collection per map, join neighbours, and export a still or an 8-second loop.
 - Generative illustration is back as an option in Settings, off by default. Illustrate opens on the framed view with its prompt, styles, scale, grid and history, and paints with GPT Image and your own OpenAI API key, straight from the app: no local service to install or start. Extend a battlemap to the north, south, east or west, export the whole map, and animate one tile or all of them. The local service remains for the local models and Gemini.
 - Modify relief no longer shifts cliffs and rivers elsewhere on the map as soon as one change is saved.

@@ -122,6 +122,7 @@ export class TreeContent {
     // Hedge candidates project into the block from the other side of a holding's edge.
     raster(hash, occupation?.detail, occupation?.detail?.rgba, 4, x, y, this.inputs.painted ? 7 : 0);
     this.geometry.key(bx, by, hash);
+    for (const tree of this.inputs.farms?.in(x, y, x + TREES_BLOCK, y + TREES_BLOCK) ?? []) hash.add(`farm:${tree.x},${tree.y},${tree.radius},${tree.tint},${tree.shape}`);
     hash.add(this.yards?.blockKey(bx, by) ?? '');
     const key = hash.value();
     this.keys.set(block, key);

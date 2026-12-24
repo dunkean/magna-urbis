@@ -24,6 +24,14 @@ registerMessages({
   'Full quality draws the modelled trees (Quality in the toolbar)': { en: 'Full quality draws the modelled trees (Quality in the toolbar)', fr: 'La qualité complète dessine les arbres modélisés (Qualité dans la barre d’outils)' },
 });
 
+/** Whether the look draws its modelled trees near the camera, and the switch for them (also used by the simple interface). */
+export const modelledTrees = (state: PageState): boolean => getDisplayQuality() !== 'light' && resolveSettingsAppearance(state.settings, state.world, 'view3d').city.trees3d;
+export function showModelledTrees(state: PageState, actions: PageActions, on: boolean): void {
+  state.settings.appearance = applyAppearancePatch(state.settings.appearance, state.settings.options.style, { city: { trees3d: on } });
+  state.projectRevision++;
+  void actions.refreshAppearance();
+}
+
 export function mountWorldTreeControls(state: PageState, actions: PageActions): void {
   const bar = $('#world-bar');
   insertHTML(

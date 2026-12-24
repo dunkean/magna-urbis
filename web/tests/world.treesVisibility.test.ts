@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LiveFrame } from '../src/render/live/contract';
 import { createFrameCamera, frameCamera } from '../src/render/world/camera';
 import { TerrainHeights } from '../src/render/world/heights';
-import { TreeCoverage } from '../src/render/world/treesVisibility';
+import { TreeCoverage, TreeRise } from '../src/render/world/treesVisibility';
 
 const relief = new TerrainHeights(new Float32Array(16).fill(100), 4, 40000, 0, 1);
 function frame(scale: number, pitch = (55 * Math.PI) / 180, yaw = 0, dpr = 1, terrain = relief): LiveFrame {
@@ -72,5 +72,27 @@ describe('tree ground coverage', () => {
     const a = coverage.opacity(frame(2), relief, 600),
       b = coverage.opacity(frame(2, undefined, 0, 1, hills), hills, 600);
     expect(b).not.toBe(a);
+  });
+});
+
+describe('standing up', () => {
+  const at = (now: number) => ({ now }) as LiveFrame;
+  it('rests either flat or standing, whatever the approach, after a short dissolve', () => {
+    for (const approach of [0.02, 0.24, 0.5, 0.7, 0.98]) {
+      const rise = new TreeRise();
+      const values = Array.from({ length: 40 }, (_, i) => rise.at(approach, at(1000 + 16 * i)));
+      expect(values.at(-1)).toBe(approach >= 0.5 ? 1 : 0);
+      expect(rise.moving).toBe(false);
+      for (let i = 1; i < values.length; i++) expect(values[i]).toBeGreaterThanOrEqual(values[i - 1]);
+    }
+  });
+
+  it('does not flicker around the threshold and is whole at once in a still picture', () => {
+    const rise = new TreeRise();
+    for (let i = 0; i < 40; i++) rise.at(0.55, at(16 * i));
+    for (let i = 40; i < 80; i++) expect(rise.at(0.4, at(16 * i))).toBe(1);
+    for (let i = 80; i < 120; i++) rise.at(0.3, at(16 * i));
+    expect(rise.at(0.4, at(3000))).toBe(0);
+    expect(new TreeRise().at(0.6, { now: 0, exportBackground: false } as LiveFrame)).toBe(1);
   });
 });

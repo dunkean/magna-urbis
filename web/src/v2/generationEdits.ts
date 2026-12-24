@@ -1,7 +1,7 @@
 import type { V2Settings, V2UrbanControls } from './contracts';
 import { readGenerationSeed, writeGenerationSeed, seedSubset } from '../../../rust/bridge/generationSeed';
 import { SETTLEMENT_VARIANTS, type SettlementVariant } from '../../../rust/bridge/urbanConfig';
-import { cultureEnvironment } from './environmentCultures';
+import { automaticCulture, cultureEnvironment } from './environmentCultures';
 
 /** An explicit city culture replaces inherited cultural templates, while keeping
  * geographic controls and the independently selected representation/renderer. */
@@ -21,6 +21,15 @@ export function regionalParentKey(settings: V2Settings): string {
   const d = settings.region?.demography,
     p = settings.region?.placement;
   return JSON.stringify([settings.extent, settings.options.mapSize, cultureEnvironment(settings), settings.options.culture, regionalSeed(settings), d?.density, d?.population, d?.counts, p?.mode, p?.counts, p?.list, settings.options.mapDimensions]);
+}
+/** Whether the choices behind two parent keys differ only by the ground of the next map: its size, relief, climate or seed,
+ * and the culture picked to suit them. The map on screen, its towns and their edits stay until that map is made. */
+export function onlyNextGround(settings: V2Settings, before: string, after: string): boolean {
+  const [a, b] = [before, after].map(key => JSON.parse(key) as unknown[]);
+  const GROUND = [0, 1, 2, 4, 11],
+    CULTURE = 3,
+    followed = settings.region?.demography?.followCulture !== false && settings.options.culture === automaticCulture(settings);
+  return Array.from({ length: Math.max(a.length, b.length) }, (_, i) => i).every(i => GROUND.includes(i) || (i === CULTURE && followed) || JSON.stringify(a[i]) === JSON.stringify(b[i]));
 }
 /** Keys of the automatic plan's slots (regionalPopulation): a list made only of them is a frozen copy of one draw
  * (moved towns, "use the current places"), not a list of places the user added. */

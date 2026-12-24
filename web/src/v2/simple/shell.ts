@@ -3,13 +3,22 @@
  * brush bar and the few settings most maps need. It owns no map state: every control drives the matching control of the
  * full interface, or the page operation behind it, so both faces always show the same project. A browser preference
  * keeps the chosen one; phones have their own layout and never use it.
+ *
+ * The full interface borrows its rail and its bar: the Editor tab shows the land tools on the right of the map, and
+ * "Add settlement" places a town with the same outline and the same bar (step `edit`).
  */
 import { shoreStrokeApplying } from '../page/reshore';
 import './simple.css';
 import type { PageActions, PageState } from '../page/contract';
+import { cancelStandalonePlacement } from '../page/standalonePlacement';
+import { stickySelection } from '../editingTools';
+import { modelledTrees, showModelledTrees } from '../page/worldTrees';
+import { mapNotInCode } from '../cityCode';
+import { machineDecision } from '../machineTier';
 import { numberLocale, onLanguageChange } from '../i18n';
 import { isTilted } from '../../render/world/camera';
 import { COMPACT_QUERY } from '../page/phoneLayout';
+import { worldTreesAvailable } from '../display/worldVolumes';
 import { placeSettlement, removeSettlement } from '../page/settlementAdd';
 import { settlementDisplayName } from '../mapPresentation';
 import { nearestSettlement } from '../edits';
@@ -24,7 +33,7 @@ import topographic from './assets/style-topographic.webp';
 import cadastre from './assets/style-cadastre.webp';
 
 const STORAGE_KEY = 'magna-urbis-interface';
-type Step = 'terrain' | 'towns' | 'style';
+type Step = 'terrain' | 'towns' | 'style' | 'edit';
 type Bar = 'relief' | 'land' | 'place' | 'pending';
 interface Tool {
   id: string;
@@ -112,14 +121,20 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     rail = make('nav', 'simple-rail'),
     bar = make('div', 'simple-bar'),
     side = make('aside', 'simple-side'),
+    foot = make('div', 'simple-foot'),
+    code = make('p', 'simple-code'),
     note = make('p', 'simple-note'),
     view = make('div', 'simple-view');
   note.setAttribute('role', 'status');
-  root.append(header, rail, bar, side, note, view);
+  code.setAttribute('role', 'status');
+  foot.append(code, note);
+  root.append(header, rail, bar, side, foot, view);
   query('#app')!.append(root);
 
+  /** `on`: the simple interface is shown. `editing`: the Editor tab of the full one is open, with the land tools beside the map. */
   let on = false,
-    step: Step = 'terrain',
+    editing = false,
+    step: Step = 'edit',
     tool = 'hand',
     town = '',
     population = 800,
@@ -143,11 +158,29 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
         .catch(error => actions.toast(String(error), true))
         // The run ended the tool; the next town is placed with the same settings.
         .finally(() => {
-          if (on && step === 'towns' && tool === 'hand') choose('place');
+          if ((step === 'towns' || step === 'edit') && tool === 'hand') choose('place');
         });
     },
     changed: () => syncBar(),
   });
+
+  // ---- the editor panel, borrowed from the sidebar of the full interface that this one hides
+  const dock = query('#editor-dock')!,
+    dockHome = document.createComment('editor-dock'),
+    finish = make('button', 'simple-gold simple-wide', 'Finish');
+  dock.before(dockHome);
+  finish.onclick = () => press('#edit-done');
+  /** The panel of the tool in use takes the place of the step's settings, and goes back home with the tool. */
+  function placeDock(): void {
+    const wanted = on && !!current().dock;
+    side.classList.toggle('docked', wanted);
+    if (wanted === (dock.parentElement === side)) return;
+    if (wanted) side.append(dock, finish);
+    else {
+      finish.remove();
+      dockHome.after(dock);
+    }
+  }
 
   // ---- tools
   const brush = (kind: string) => () => {
@@ -172,28 +205,29 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   const SCULPT = 'Drag to sculpt · Shift swaps raise and lower · right button and wheel move the view';
   const PAINT = 'Drag to paint · right button and wheel move the view';
   const SHORE = 'Drag to paint · shores and rivers are computed when you release';
+  const PLACE: Tool = { id: 'place', label: 'Place', icon: 'town', key: 'n', bar: 'place', hint: 'Click to set the town down · drag it to adjust · click it to build', start: () => (edit('placement'), placer.start()) };
+  const LAND: (Tool | undefined)[] = [
+    { id: 'raise', label: 'Raise', icon: 'up', key: 'r', bar: 'relief', hint: SCULPT, start: brush('raise') },
+    { id: 'lower', label: 'Dig', icon: 'down', key: 'b', bar: 'relief', hint: SCULPT, start: brush('lower') },
+    { id: 'smooth', label: 'Smooth', icon: 'smooth', key: 'l', bar: 'relief', hint: SCULPT, start: brush('smooth') },
+    { id: 'flatten', label: 'Level', icon: 'flat', key: 'p', bar: 'relief', hint: SCULPT, start: brush('flatten') },
+    { id: 'roughen', label: 'Roughen', icon: 'rough', key: 'a', bar: 'relief', hint: SCULPT, start: brush('roughen') },
+    undefined,
+    { id: 'land', label: 'Land', icon: 'land', key: 't', bar: 'land', hint: SHORE, start: shore('land') },
+    { id: 'sea', label: 'Sea', icon: 'sea', key: 'm', bar: 'land', hint: SHORE, start: shore('sea') },
+    { id: 'lake', label: 'Lake', icon: 'lake', key: 'k', bar: 'land', hint: SHORE, start: shore('lake') },
+    { id: 'river', label: 'River', icon: 'river', key: 'v', dock: true, hint: 'Click from the source downstream, then finish the river', start: () => press('[data-network-tool="riverDraw"]') },
+    undefined,
+    { id: 'forest', label: 'Forest', icon: 'tree', key: 'f', bar: 'land', hint: PAINT, start: land('forest') },
+    { id: 'clear', label: 'Clear', icon: 'clear', key: 'd', bar: 'land', hint: PAINT, start: land('clear') },
+  ];
   const TOOLS: Record<Step, (Tool | undefined)[]> = {
-    terrain: [
-      NAVIGATE,
-      undefined,
-      { id: 'raise', label: 'Raise', icon: 'up', key: 'r', bar: 'relief', hint: SCULPT, start: brush('raise') },
-      { id: 'lower', label: 'Dig', icon: 'down', key: 'b', bar: 'relief', hint: SCULPT, start: brush('lower') },
-      { id: 'smooth', label: 'Smooth', icon: 'smooth', key: 'l', bar: 'relief', hint: SCULPT, start: brush('smooth') },
-      { id: 'flatten', label: 'Level', icon: 'flat', key: 'p', bar: 'relief', hint: SCULPT, start: brush('flatten') },
-      { id: 'roughen', label: 'Roughen', icon: 'rough', key: 'a', bar: 'relief', hint: SCULPT, start: brush('roughen') },
-      undefined,
-      { id: 'land', label: 'Land', icon: 'land', key: 't', bar: 'land', hint: SHORE, start: shore('land') },
-      { id: 'sea', label: 'Sea', icon: 'sea', key: 'm', bar: 'land', hint: SHORE, start: shore('sea') },
-      { id: 'lake', label: 'Lake', icon: 'lake', key: 'k', bar: 'land', hint: SHORE, start: shore('lake') },
-      { id: 'river', label: 'River', icon: 'river', key: 'v', dock: true, hint: 'Click from the source downstream, then finish the river', start: () => press('[data-network-tool="riverDraw"]') },
-      undefined,
-      { id: 'forest', label: 'Forest', icon: 'tree', key: 'f', bar: 'land', hint: PAINT, start: land('forest') },
-      { id: 'clear', label: 'Clear', icon: 'clear', key: 'd', bar: 'land', hint: PAINT, start: land('clear') },
-    ],
+    terrain: [NAVIGATE, undefined, ...LAND],
+    edit: [NAVIGATE, undefined, ...LAND, undefined, PLACE],
     towns: [
       NAVIGATE,
       undefined,
-      { id: 'place', label: 'Place', icon: 'town', key: 'n', bar: 'place', hint: 'Click to set the town down · drag it to adjust · click it to build', start: () => (edit('placement'), placer.start()) },
+      PLACE,
       { id: 'move', label: 'Move', icon: 'move', key: 'g', bar: 'pending', hint: 'Drag a town to its new place, then apply', start: () => press('#move-towns') },
       { id: 'remove', label: 'Remove', icon: 'del', key: 'x', hint: 'Click the town to remove', start: () => edit('placement') },
       undefined,
@@ -223,7 +257,6 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     try {
       leaveTool();
       tool = next.id;
-      document.body.classList.toggle('simple-dock', !!next.dock);
       next.start?.();
     } finally {
       choosing = false;
@@ -281,14 +314,14 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   full.id = 'simple-leave';
   full.onclick = () => setSimple(false);
   const menuActions = [full, action('Import a real place', '#osm-open'), action('Azgaar map', '#city-code-open'), action('Battlemaps', '#battlemaps-open'), action('Settings and engines', '#hardware-open'), action('Recent changes', '#changelog-open')];
-  const language = make('label', '', 'Language'),
-    languages = make('select');
+  const languages = make('select');
+  languages.id = 'simple-language';
   languages.onchange = () => enter('#language-select', languages.value);
-  language.append(languages);
-  menu.append(...menuActions, language);
+  setTitle(languages, 'Language');
+  menu.append(...menuActions);
   for (const entry of menuActions) entry.addEventListener('click', () => menu.hidePopover());
   const more = iconButton('more', 'More', () => menu.togglePopover());
-  header.append(brand, undo, redo, steps, make('span', 'simple-gap'), action('Open', '#import-open', 'simple-quiet'), action('Save', '#save-map', 'simple-quiet'), action('Export', '#export-open', 'simple-gold'), more, menu);
+  header.append(brand, undo, redo, steps, make('span', 'simple-gap'), languages, action('Open', '#import-open', 'simple-quiet'), action('Save', '#save-map', 'simple-quiet'), action('Export', '#export-open', 'simple-gold'), more, menu);
 
   // ---- view buttons
   const flat = make('button'),
@@ -304,7 +337,13 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     button.onclick = () => press(target);
     return button;
   };
-  view.append(flat, tilted, zoom('+', 'Zoom in', '#zoom-in'), zoom('−', 'Zoom out', '#zoom-out'), zoom('⛶', 'Fit map', '#fit-map'));
+  const trees = make('button', '', '3D trees');
+  trees.id = 'simple-trees';
+  trees.onclick = () => {
+    showModelledTrees(state, actions, !modelledTrees(state));
+    sync();
+  };
+  view.append(flat, tilted, trees, zoom('+', 'Zoom in', '#zoom-in'), zoom('−', 'Zoom out', '#zoom-out'), zoom('⛶', 'Fit map', '#fit-map'));
 
   // ---- panel parts
   const section = (title: string, ...content: HTMLElement[]): HTMLElement => {
@@ -408,12 +447,26 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       value => press(`#terrain-controls [data-relief="${value}"]`),
     );
     const coast = chips(COASTS, coastNow, chooseCoast);
-    const climate = make('select');
-    const climates = Array.from(document.querySelectorAll<HTMLElement>('#terrain-controls [data-climate]'));
-    climate.onchange = () => {
-      press(`#terrain-controls [data-climate="${climate.value}"]`);
-      sync();
-    };
+    // The biome pictures of the full interface, with its own names.
+    const biomes = make('div', 'simple-biomes');
+    const biomeSync = Array.from(document.querySelectorAll<HTMLButtonElement>('#terrain-controls [data-climate]')).map(source => {
+      const button = make('button'),
+        caption = make('span');
+      caption.dataset.l10nKeep = '';
+      button.dataset.biome = source.dataset.climate;
+      button.append(source.querySelector('.landscape-art')!.cloneNode(), caption);
+      button.onclick = () => {
+        source.click();
+        sync();
+      };
+      biomes.append(button);
+      return () => {
+        caption.textContent = source.getAttribute('aria-label') ?? '';
+        button.title = source.title;
+        button.hidden = source.hidden;
+        button.setAttribute('aria-pressed', source.getAttribute('aria-checked') ?? 'false');
+      };
+    });
     const width = chips(
       WIDTHS.map(metres => [String(metres), formatDistance(metres, getDistanceUnit())] as const),
       () => query<HTMLInputElement>('#terrain-width-slider')?.value,
@@ -429,21 +482,13 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     side.append(
       section('Relief', relief.box),
       section('Sea', coast.box),
-      section('Climate', climate),
+      section('Biome', biomes),
       section('Map width', width.box),
       create,
       make('p', 'simple-help', 'The brushes keep farms and towns in place.'),
       advanced('Seed, erosion, rivers, heightmap', () => state.chain.selectFamily('region')),
     );
-    return [
-      relief.sync,
-      coast.sync,
-      width.sync,
-      () => {
-        climate.replaceChildren(...climates.map(button => new Option(button.getAttribute('aria-label') ?? '', button.dataset.climate)));
-        climate.value = climates.find(button => button.getAttribute('aria-pressed') === 'true')?.dataset.climate ?? 'temperate';
-      },
-    ];
+    return [relief.sync, coast.sync, width.sync, ...biomeSync];
   }
   const COAST_SIDES = ['NW', 'N', 'NE', 'W', 'E', 'SW', 'S', 'SE'];
   const coastPressed = (id: string): boolean => query(`#terrain-coast-${id}`)?.getAttribute('aria-pressed') === 'true';
@@ -669,6 +714,15 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     syncBar();
   }
 
+  /** A hand-drawn relief is not in the map's code: said before the first stroke, and for as long as it holds. */
+  function syncCode(): void {
+    const broken = mapNotInCode(state.settings, state.world),
+      asked = tool !== 'hand' && LAND.some(entry => entry?.id === tool && entry.id !== 'river');
+    code.hidden = !state.world || (!broken && !asked);
+    code.dataset.state = broken ? 'broken' : 'whole';
+    setText(code, broken ? 'Edited by hand: the code no longer gives this map back. Save the map to keep or share it.' : 'From the first stroke, the code will no longer give this map back.');
+  }
+
   // ---- render
   function goTo(next: Step): void {
     if (next !== step) choose('hand');
@@ -694,18 +748,34 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       }),
     );
     buildBar();
-    if (panel) {
+    document.body.classList.toggle('simple-edit', !on && (editing || tool === 'place'));
+    document.body.classList.toggle('simple-rail-open', !on && editing);
+    // The brush settings are in the bar: the editor panel gives way to the map.
+    document.body.classList.toggle('simple-brush', !on && tool !== 'hand' && !current().dock);
+    if (panel && step !== 'edit') {
+      if (dock.parentElement === side) dockHome.after(dock);
       side.replaceChildren(make('h2', '', step === 'terrain' ? 'Terrain' : step === 'towns' ? 'Towns' : 'Style'));
       const refreshers = step === 'terrain' ? terrainPanel() : step === 'towns' ? townsPanel() : stylePanel();
       syncSide = () => refreshers.forEach(refresh => refresh());
     }
+    placeDock();
     sync();
   }
   function sync(): void {
-    if (!on) return;
-    syncSide();
+    if (!on && !editing && tool === 'hand') return;
+    if (on) syncSide();
     syncBar();
+    syncCode();
     setText(note, current().hint ?? '');
+    if (!on) {
+      // The rail stands beside the map, whatever the heights of the bars above and below it.
+      const map = query('.map-area')!.getBoundingClientRect();
+      root.style.setProperty('--map-top', `${map.top}px`);
+      root.style.setProperty('--map-bottom', `${innerHeight - map.bottom}px`);
+      root.style.setProperty('--map-left', `${map.left}px`);
+      root.style.setProperty('--map-width', `${map.width}px`);
+      return;
+    }
     for (const [button, source] of [
       [undo, '#history-undo'],
       [redo, '#history-redo'],
@@ -715,13 +785,21 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     const three = !!state.world && isTilted(state.client.viewer.getView());
     flat.setAttribute('aria-pressed', String(!three));
     tilted.setAttribute('aria-pressed', String(three));
+    // Modelled trees from the first tilt where the machine carries them; the switch beside 3D keeps the user's choice.
+    if (three && !state.busy && state.settings.appearance?.city?.trees3d === undefined && machineDecision().tier === 'capable' && worldTreesAvailable(state.world!, state.settings)) showModelledTrees(state, actions, true);
+    trees.hidden = !three || !worldTreesAvailable(state.world!, state.settings);
+    trees.setAttribute('aria-pressed', String(modelledTrees(state)));
+    // Road and wall edits wait to be validated: the button says so in the page's own words.
+    const done = query<HTMLButtonElement>('#edit-done')!;
+    finish.disabled = done.disabled;
+    finish.textContent = done.textContent;
     if (languages.options.length === 0) languages.innerHTML = query('#language-select')!.innerHTML;
     languages.value = query<HTMLSelectElement>('#language-select')!.value;
   }
   let queued = false;
   /** One refresh after the page's own controls have taken the change. */
   const later = (): void => {
-    if (!on || queued) return;
+    if ((!on && !editing && tool === 'hand') || queued) return;
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
@@ -741,15 +819,18 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   window.addEventListener('v2-recipe-change', later);
   state.client.viewer.onCamera(later);
   window.addEventListener('v2-edit-mode', event => {
-    if (!on || choosing) return;
+    if (choosing || (!on && tool === 'hand')) return;
     const token = (event as CustomEvent<string>).detail;
     // Tilting keeps the brushes and the town outline; a run, Escape or another tool ends the tool.
-    if (token === '3d' || (token === 'paths' && current().dock)) return later();
+    if (token === '3d' || (current().dock && (token === 'paths' || token.startsWith('network:')))) return later();
     if (token === 'busy' && shoreStrokeApplying()) return later();
+    // The selected building or area stays in hand while its change is computed.
+    if (on && current().dock && stickySelection(token, !!query<HTMLInputElement>('#inspect-mode')?.checked)) return later();
     placer.stop();
-    if (tool !== 'hand' && ['navigate', 'busy', 'family'].includes(token)) {
+    if (tool !== 'hand' && (!on || ['navigate', 'busy', 'family'].includes(token))) {
+      // In the full interface any other tool ends this one; the brush itself does not hear its neighbours of the Editor.
+      if (!on && token === 'paths') press('#zone-layer-tool [data-zone-mode][aria-pressed="true"]');
       tool = 'hand';
-      document.body.classList.remove('simple-dock');
       render();
     }
   });
@@ -767,7 +848,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     }
   });
   window.addEventListener('keydown', event => {
-    if (!on || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+    if ((!on && !editing && tool === 'hand') || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
     if (document.querySelector('dialog[open]') || (event.target as Element | null)?.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable]')) return;
     if (event.key === 'Enter' && placer.ready()) return placer.build();
     const chosen = TOOLS[step].find(entry => entry?.key === event.key.toLowerCase());
@@ -781,7 +862,8 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     root.querySelectorAll('[data-l10n-keep]').forEach(element => written.has(element) && setText(element, written.get(element)!));
     root.querySelectorAll<HTMLElement>('[data-simple-title]').forEach(element => setTitle(element, element.dataset.simpleTitle!));
     setText(enterSimple, 'Simple interface');
-    if (on) render(true);
+    if (languages.options.length) languages.innerHTML = '';
+    render(true);
   });
 
   // ---- the switch between both interfaces
@@ -796,12 +878,32 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   function show(next: boolean): void {
     next &&= !compact.matches;
     if (on === next) return;
-    if (on) choose('hand');
+    if (tool !== 'hand') choose('hand');
     on = next;
+    step = on ? 'terrain' : 'edit';
+    editing = false;
     document.body.classList.toggle('simple-ui', on);
-    if (on) render(true);
+    if (!on && state.chain.family() === 'map') openEditor(true);
+    render(true);
     window.dispatchEvent(new Event('resize'));
   }
+  /** The Editor tab of the full interface: the land tools stand on the right of the map while it is open. */
+  function openEditor(next: boolean): void {
+    next &&= !on && !compact.matches;
+    if (editing === next) return;
+    editing = next;
+    render();
+    window.dispatchEvent(new Event('resize'));
+    sync();
+  }
+  window.addEventListener('v2-family', event => openEditor((event as CustomEvent<string>).detail === 'map'));
+  new ResizeObserver(later).observe(query('.map-area')!);
+  // The page's own button places a town as the simple interface does.
+  query('#add-settlement')!.onclick = () => {
+    if (state.previewBase) return;
+    cancelStandalonePlacement();
+    choose('place');
+  };
   enterSimple.onclick = () => setSimple(true);
   query('.project-actions')!.before(enterSimple);
   const wanted = (): boolean => {
@@ -813,6 +915,10 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       return false;
     }
   };
-  compact.addEventListener('change', () => show(wanted()));
+  compact.addEventListener('change', () => {
+    show(wanted());
+    openEditor(state.chain.family() === 'map');
+  });
   show(wanted());
+  render(true);
 }

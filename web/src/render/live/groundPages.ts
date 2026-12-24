@@ -12,7 +12,8 @@
  * Every page holds PAGE_MIP_LEVELS levels, written per tile after its bake (ground/pageMips.ts), and filters them
  * trilinearly and anisotropically for the far ground of tilted views; the top view reads level 0.
  *
- * The primary tiers 0–2 are required. The wider cover and crown-free cover need room in the ledger. Fine pages
+ * The primary tiers 0–2 are required, and the crown-free ones while the view shows them. The wider cover and the
+ * crown-free cover made ahead need room in the ledger. Fine pages
  * are reclaimed from the end of the atlas, independently of coarse coverage.
  */
 import { shapeBytes, type Allocation } from '../gpu/allocation';
@@ -86,11 +87,14 @@ export class GroundPages {
     return this.add(0, { owner: 'ground:root', priority: 'required', width: ROOT_SIDE, layers: 3 * ROOT_SLOTS });
   }
 
-  ensureCover(slot: number): TargetFailure | undefined {
+  /** `shown`: the frame on screen asks for it. Its crown-free cover is then required like the primary one, and the fine
+   * pages past the limit go (groundLayer.ts shedPages): refused for want of room, the painted crowns stayed under the
+   * standing trees of a wide view for as long as the fine pages of the last one held the memory. */
+  ensureCover(slot: number, shown = false): TargetFailure | undefined {
     const page = Math.floor(slot / LAYERS);
     if (this.textures[page]) return undefined;
     const wide = isWideSlot(slot);
-    return this.add(page, { owner: wide ? 'ground:wide-cover' : 'ground:cover', priority: page <= PINNED_TIER ? 'required' : 'optional', width: TILE_SIDE, layers: 3 * pageStride(page) });
+    return this.add(page, { owner: wide ? 'ground:wide-cover' : 'ground:cover', priority: page <= PINNED_TIER || (shown && !wide) ? 'required' : 'optional', width: TILE_SIDE, layers: 3 * pageStride(page) });
   }
 
   dropWideCover(): void {

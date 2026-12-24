@@ -95,7 +95,6 @@ const entries: readonly (readonly [string, string])[] = [
   ['Enregistrement du relief et de l’hydrologie…', 'Saving terrain and hydrology…'],
   ['Classification du biome et du couvert naturel…', 'Classifying the biome and natural cover…'],
   ['Topographie prête', 'Topography ready'],
-  ['Les paramètres du terrain ont changé. Régénérez la topographie avant de poursuivre.', 'Terrain settings have changed. Regenerate the topography before continuing.'],
   ['Recherche des sites habitables…', 'Finding suitable settlement sites…'],
   ['Tracé des axes régionaux…', 'Routing regional connections…'],
   ['Implantation de la hiérarchie des lieux…', 'Placing the settlement hierarchy…'],

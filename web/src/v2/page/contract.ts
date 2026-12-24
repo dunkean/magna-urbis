@@ -219,6 +219,7 @@ export interface PageActions {
   // settings
   syncUrbanBackend(): void;
   resetRegionEdits(previousParent?: string): void;
+  adoptRegion(starting: boolean): void;
   touchRecipe(): void;
   updateExtent(): void;
   syncControls(): Promise<void>;

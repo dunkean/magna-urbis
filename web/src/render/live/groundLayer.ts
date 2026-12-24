@@ -904,7 +904,7 @@ export function createLiveGroundLayer(
     waitingForSlot = false;
     if (tier <= PINNED_TIER || (tier === WIDE_TIER && wideCover && !crownFree)) {
       const slot = pinnedSlot(tier, ix, iy, crownFree);
-      const refused = pages.ensureCover(slot);
+      const refused = pages.ensureCover(slot, request === 'visible');
       if (!refused) return slot;
       stats.pagesRefused++;
       if (refused === 'lost') return -1;
@@ -946,14 +946,17 @@ export function createLiveGroundLayer(
       victimRank = Infinity;
     for (const cache of [tiles, bare])
       for (const [key, tile] of cache) {
-        if (!isFineSlot(tile.slot) || !drawable(tile) || tile.used >= stamp) continue;
-        if (tile.used === stamp - 1) {
+        if (!isFineSlot(tile.slot) || !drawable(tile)) continue;
+        // A twin kept for the other crown mode is on no part of the screen: it goes before a square stays without its tile.
+        const twin = heldTwin(tile);
+        if (!twin && tile.used >= stamp) continue;
+        if (!twin && tile.used === stamp - 1) {
           waitingForSlot = true;
           continue;
         }
         const stale = tile.generation !== generation;
         // `heldTier` is the top view's: a tilt's foreground tiles are finer than it, and were evicted first by its rule.
-        const rank = stale ? 0 : !drewTilted && heldTier >= 0 && tile.tier > heldTier + 1 ? 1 : 2;
+        const rank = twin ? 3 : stale ? 0 : !drewTilted && heldTier >= 0 && tile.tier > heldTier + 1 ? 1 : 2;
         if (rank < victimRank || (rank === victimRank && (tile.used < victim!.used || (tile.used === victim!.used && tile.tier > victim!.tier)))) {
           victim = tile;
           victimCache = cache;
@@ -963,11 +966,17 @@ export function createLiveGroundLayer(
       }
     if (!victim) return -1;
     victimCache.delete(victimKey);
+    heldDrapeTiles.delete(victim);
     stats.evicted++;
     tileRevision++;
     waitingForSlot = false;
     return victim.slot;
   }
+
+  /** A tile the last tilted frame kept without drawing it (`heldDrapeTiles`), and that no square asks for. */
+  const heldTwin = (tile: Tile): boolean => drewTilted && heldDrapeTiles.has(tile) && !drawnDrapeTiles.has(tile) && !requested(tile);
+  /** A square on screen asks for this very tile, in the crown variant the tile holds. */
+  const requested = (tile: Tile): boolean => wanted.priorityOf(tile.tier, tile.ix, tile.iy, Number(bare.get(tileKey(tile.tier, tile.ix, tile.iy)) === tile)) < AHEAD_PRIORITY;
 
   /** A tilted frame asks for a coarser tile over this one. */
   function wantedAbove(tile: Tile): boolean {
@@ -1732,11 +1741,12 @@ export function createLiveGroundLayer(
             tile = standing;
           }
         } else if (crowned) {
-          const pair = bare.get(tileKey(crowned.tier, crowned.ix, crowned.iy));
-          if (pair && pair.generation === crowned.generation && pictureTile(pair)) tile = pair;
+          const own = bare.get(tileKey(tier, ix, iy)),
+            pair = bare.get(tileKey(crowned.tier, crowned.ix, crowned.iy));
+          // The square's own crown-free tile is at least as fine as the crowned one, else that one's twin stands in.
+          if (own && crowned.tier <= tier && exactTile(own)) tile = findTile(bare, squareTier, sx, sy, tier, out, exactTile, tier, tier)!;
+          else if (pair && pair.generation === crowned.generation && pictureTile(pair)) tile = pair;
           else if (bareFits(crowned.tier)) wanted.add(crowned.tier, crowned.ix, crowned.iy, priority, 1);
-          // Keep the requested resolution advancing in both variants until a handover has landed.
-          if (crowned.tier !== tier || !exactTile(crowned)) wanted.add(tier, ix, iy, priority + (tile === crowned ? 0 : AHEAD_PRIORITY), 0);
         }
         if (crowned && tile !== crowned) heldDrapeTiles.add(crowned);
       }

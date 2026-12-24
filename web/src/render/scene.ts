@@ -17,6 +17,7 @@ import { worldForestClearings } from './forestClearings';
 import { renderView } from '../gen/settlements/merge';
 import { seaWithIslands } from './util';
 import { FARM_ENCLOSURES, farmEnclosureKind, farmPlots, farmRidges, treePolys, type FarmEnclosureKind } from './farms';
+import { farmTrees } from './farmTrees';
 import { fieldHedges } from './hedges';
 import { terraceMarks } from './terraces';
 import { urbanStrokeSpace } from './roadSurfaces';
@@ -477,7 +478,7 @@ export function buildScene(world0: World, tileSize = TILE_SIZE, build: SceneBuil
       );
       addPoly('farm-pens', [...farmPlots(fms, 'pen'), ...farmPlots(fms, 'threshing-floor')]);
       addPoly('farm-ponds', farmPlots(fms, 'pond'));
-      addPoly('farm-trees', treePolys(fms.flatMap(f => f.trees ?? [])));
+      addPoly('farm-trees', treePolys(fms.flatMap(farmTrees)));
       addPoly(
         'farm-buildings',
         fms.flatMap(f => f.buildings),

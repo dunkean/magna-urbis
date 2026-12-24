@@ -7,6 +7,8 @@ import { CITY_LOD_LIMITS } from '../city/levels';
 import { drawFarmLots, drawFarmRoofs } from '../farmRoofs';
 import { FARM_ENCLOSURES, FARM_PLATFORM_EARTH, isFarmEnclosureKind } from '../farms';
 import { drawRuralDetails } from '../ruralDetails';
+import { SHEET_TREES_BEGIN, SHEET_TREES_END } from '../gpu/contract';
+import { RecordingContext } from '../gpu/recorder';
 import { drawPanelCanvas } from '../legend';
 import { fungalBedLook, fungalBedMarks } from '../underdark';
 import type { CartographyContext } from './context';
@@ -64,6 +66,9 @@ export function paintFarmsteads(c: CartographyContext, f: VectorFrame): void {
         const look = FARM_ENCLOSURES[line.kind];
         strokeLines([line], natural || line.kind !== 'wall' ? look.color : c.ink('farmInk'), () => lw(look.width, look.minPx), look.alpha, [], 'butt');
       }
+    // The trees between the marks leave the tilted ground where they stand in 3D (render/farmTrees.ts).
+    const sheet = ctx instanceof RecordingContext ? ctx : undefined;
+    sheet?.mark(SHEET_TREES_BEGIN);
     if (natural) {
       if (lod.band >= 2) timedRec('farm-trees', () => drawFarmLots(ctx, c.world, { part: 'trees', viewport: pathRect, mpp: px(1), night: roadStyle.night, Path: P }));
     } else if (!c.activeLight && lod.band >= 2 && polyL('farm-trees')) {
@@ -73,6 +78,7 @@ export function paintFarmsteads(c: CartographyContext, f: VectorFrame): void {
         strokePolys('farm-trees', c.ink('treeInk'), lw(0.3, 0.3), 0.8);
       }
     }
+    sheet?.mark(SHEET_TREES_END);
     if (roofs && natural && px(1) <= CITY_LOD_LIMITS[1]) {
       // The roof and wall painter of the towns, at the scales where a town shows its buildings (cast shadow, pan
       // light, grain by cover and culture, weathering, snow); paths of the class this renderer records.

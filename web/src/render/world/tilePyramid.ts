@@ -111,6 +111,12 @@ export class TileRequests {
   priorityAt(index: number): number {
     return this.priority[index];
   }
+
+  /** The priority a tile is asked for with; Infinity when it is not. */
+  priorityOf(tier: number, x: number, y: number, variant = 0): number {
+    const index = this.indices.get(2 * tileKey(tier, x, y) + variant);
+    return index === undefined ? Infinity : this.priority[index];
+  }
 }
 
 /** Sparse quadtree of resident addresses. A zoom-out can walk just the populated branches,
