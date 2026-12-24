@@ -2520,5 +2520,18 @@
   "it": "Città",
   "ko": "도시",
   "pl": "Miasto"
+ },
+ "Name": {
+  "fr": "Nom",
+  "es": "Nombre",
+  "pt": "Nome",
+  "zh": "名称",
+  "ar": "اسم",
+  "ru": "Название",
+  "ja": "名前",
+  "de": "Name",
+  "it": "Nome",
+  "ko": "이름",
+  "pl": "Nazwa"
  }
 }

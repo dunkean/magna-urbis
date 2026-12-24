@@ -39,14 +39,14 @@
   display: none;
 }
 /* Narrower desktop windows: secondary header labels give way to their icons (tooltips keep the names), so the header fits
- * at 1024 px in every language. Phones (≤ 720 px) have their own header menu. */
-@media (min-width: 721px) and (max-width: 1439px) {
+ * in every language, with both interface buttons. Phones (≤ 720 px) have their own header menu. */
+@media (min-width: 721px) and (max-width: 1759px) {
   #app .app-header .version,
   #app .app-header #hardware-caption {
     display: none;
   }
 }
-@media (min-width: 721px) and (max-width: 1279px) {
+@media (min-width: 721px) and (max-width: 1719px) {
   #app > .app-header,
   #app .app-header .header-tools {
     gap: 6px;
@@ -69,8 +69,8 @@
     font-size: 16px;
   }
 }
-/* Tablet widths: the project actions take a second header row. */
-@media (min-width: 721px) and (max-width: 1023px) {
+/* Laptop and tablet widths: the project actions take a second header row. */
+@media (min-width: 721px) and (max-width: 1479px) {
   #app > .app-header {
     height: auto;
     flex-wrap: wrap;

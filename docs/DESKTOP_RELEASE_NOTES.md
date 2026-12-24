@@ -4,6 +4,7 @@
 - New interface: every setting in one panel, with a search, a Changed filter, and what each redraw replaces and keeps. Light and dark themes, and a phone layout.
 - New interface: short cards for houses, lots, blocks, quarters, towns, roads, farms and fields, with every setting under Advanced.
 - New interface: illustration, export, battlemaps, real places and the building window open beside the map, and each editing tool has a single panel.
+- Full interface: the top bar fits the window again in every language with the two interface buttons.
 - The new interface and its editing tools speak all 12 languages of the app. Older untranslated texts of the outline editor and of the bridge and ford review are translated too.
 - Resize, move or turn a house directly on the map by its handles: walls, roof and measurements follow.
 - Move the boundaries of lots and blocks by their handles, with the mouse or a finger. Pull a quarter outline or a town wall, then choose when to redraw.
