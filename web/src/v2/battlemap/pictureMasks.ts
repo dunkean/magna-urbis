@@ -2,8 +2,8 @@
  * What the picture itself says of the scene. A generated image drifts by a few pixels from the plan and invents details, so
  * the map tells where to look and the image's own colours give the exact edge: water, leaves, and chimneys. Pure.
  */
-import { BANK_REACH, sampleField, type SceneFields } from './fields';
-import { ringArea, type Frame, type Ring, type SceneBuilding } from './scene';
+import { BANK_REACH, eachInside, sampleField, type SceneFields } from './fields';
+import { ringArea, type Domain, type Frame, type Ring, type SceneBuilding } from './scene';
 
 export interface Pixels {
   width: number;
@@ -53,13 +53,16 @@ class Sums {
 const DRIFT = 2.6;
 /** Chroma distances: the same matter below, another one above. */
 const WATER_LIKE = [0.07, 0.17] as const,
-  LEAF_LIKE = [0.15, 0.27] as const;
+  LEAF_LIKE = [0.15, 0.27] as const,
+  CROP_LIKE = [0.045, 0.1] as const;
+/** Red over green beyond which a plot is bare earth: nothing on it to move. */
+const BARE = 1.3;
 
-/** RG per pixel: water, leaves (0..255), each located by the map and outlined by the picture. */
-export function pictureMasks(pixels: Pixels, frame: Frame, fields: SceneFields): Uint8Array<ArrayBuffer> {
+/** RGB per pixel: water, leaves, crops (0..255), each located by the map and outlined by the picture. */
+export function pictureMasks(pixels: Pixels, frame: Frame, fields: SceneFields, crops: readonly Domain[] = []): Uint8Array<ArrayBuffer> {
   const { width: w, height: h, data } = pixels,
     size = w * h,
-    out = new Uint8Array(size * 2),
+    out = new Uint8Array(size * 3),
     bank = new Float32Array(size),
     crown = new Float32Array(size);
   const samples = { water: [[], []] as [number[], number[]], shore: [[], []] as [number[], number[]], leaf: [[], []] as [number[], number[]] };
@@ -100,13 +103,28 @@ export function pictureMasks(pixels: Pixels, frame: Frame, fields: SceneFields):
         if (!near(i)) continue;
         // The local mean fills the pebbles and highlights of the water and drops lone blue pixels ashore.
         const value = sums ? smooth(0.45, 0.8, sums.mean(x, y, r)) * smooth(DRIFT, DRIFT - 1, bank[i]) : smooth(0.3, -0.5, bank[i]) * (1 - smooth(0, 0.15, crown[i]));
-        out[2 * i] = Math.round(255 * value);
+        out[3 * i] = Math.round(255 * value);
       }
   }
   if (leaf) {
     const sums = new Sums(w, h, like(leaf, LEAF_LIKE)),
       r = Math.max(1, Math.round(0.45 * pxPerMetre));
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (crown[y * w + x] > 0) out[2 * (y * w + x) + 1] = Math.round(255 * smooth(0.45, 0.85, sums.mean(x, y, r)));
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (crown[y * w + x] > 0) out[3 * (y * w + x) + 1] = Math.round(255 * smooth(0.45, 0.85, sums.mean(x, y, r)));
+  }
+  // Each plot by its own colour: the ruts, bushes and tracks the picture adds to it stay still.
+  const grid = { frame, w, h, scale: pxPerMetre };
+  for (const plot of crops) {
+    const red: number[] = [],
+      green: number[] = [];
+    eachInside(grid, plot, i => {
+      const [r, g] = chroma(data, 4 * i);
+      red.push(r);
+      green.push(g);
+    });
+    const crop = centre([red, green]);
+    if (!crop || crop[0] / crop[1] > BARE) continue;
+    const likeness = like(crop, CROP_LIKE);
+    eachInside(grid, plot, i => (out[3 * i + 2] = Math.round(255 * likeness(i) * (1 - smooth(0, 0.1, crown[i])))));
   }
   return out;
 }

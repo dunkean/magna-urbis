@@ -9,7 +9,7 @@ export interface BattlemapPicture {
   image: ImageBitmap;
   frame: Frame;
 }
-export const EFFECTS = ['water', 'trees', 'smoke', 'birds', 'clouds', 'boats', 'lights'] as const;
+export const EFFECTS = ['water', 'trees', 'crops', 'smoke', 'birds', 'clouds', 'boats', 'lights'] as const;
 export type Effect = (typeof EFFECTS)[number];
 export interface BattlemapState {
   /** Seconds; the motion repeats every `loop`. */
@@ -43,17 +43,19 @@ interface Tile {
 }
 /** Longest side of the copy of a picture its masks are read on. */
 const MASK_SIDE = 2048;
-/** Shadow of a flying bird on the ground (m), away from the painted light at the upper left. */
-const BIRD_SHADOW = [4.2, 5.6] as const;
+/** Shadow of a flying bird on the ground, in metres for each metre of height, away from the painted light at the upper left. */
+const BIRD_SHADOW = [0.42, 0.56] as const;
 
 export class BattlemapRenderer {
   readonly gl: WebGL2RenderingContext;
   bounds: Frame = { x0: 0, y0: 0, width: 1, height: 1 };
   chimneys: [number, number][] = [];
+  private habitat = { water: false, houses: false };
   private readonly programs: Record<'ground' | 'lamp' | 'smoke' | 'bird' | 'grid', Program>;
   private readonly noise: WebGLTexture;
   private readonly quad: WebGLVertexArrayObject;
   private readonly sprites: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer };
+  private readonly flights: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer };
   private readonly lamps: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer };
   private lampCount = 0;
   private light?: { texture: WebGLTexture; target: WebGLFramebuffer; w: number; h: number };
@@ -69,6 +71,7 @@ export class BattlemapRenderer {
     this.noise = this.texture(gl.RGBA8, 256, 256, gl.RGBA, gl.UNSIGNED_BYTE, grain, gl.REPEAT);
     this.quad = gl.createVertexArray()!;
     this.sprites = this.instances(4, 1);
+    this.flights = this.instances(4, 4);
     this.lamps = this.instances(4);
   }
 
@@ -79,6 +82,7 @@ export class BattlemapRenderer {
     const gl = this.gl,
       fields = bakeFields(scene, fieldGrid(this.bounds)),
       { w, h } = fields.grid;
+    this.habitat = { water: fields.hasWater, houses: scene.buildings.length > 3 };
     this.fields = { ground: this.texture(gl.RGBA8_SNORM, w, h, gl.RGBA, gl.BYTE, fields.ground, gl.CLAMP_TO_EDGE), sway: this.texture(gl.RGBA8_SNORM, w, h, gl.RGBA, gl.BYTE, fields.sway, gl.CLAMP_TO_EDGE) };
     const chimneys: [number, number][] = [];
     pictures.forEach(({ image, frame }, n) => {
@@ -90,6 +94,7 @@ export class BattlemapRenderer {
           image,
           frame,
           pixels,
+          scene,
           fields,
           pictures.slice(0, n).map(p => p.frame),
         ),
@@ -102,13 +107,13 @@ export class BattlemapRenderer {
     gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from(lights.flat()), gl.STATIC_DRAW);
   }
 
-  private tile(image: ImageBitmap, frame: Frame, pixels: Pixels, fields: SceneFields, under: readonly Frame[]): Tile {
+  private tile(image: ImageBitmap, frame: Frame, pixels: Pixels, scene: BattlemapScene, fields: SceneFields, under: readonly Frame[]): Tile {
     const gl = this.gl,
       picture = gl.createTexture()!;
     gl.bindTexture(gl.TEXTURE_2D, picture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
     this.sampling(gl.CLAMP_TO_EDGE, true);
-    const masks = this.texture(gl.RG8, pixels.width, pixels.height, gl.RG, gl.UNSIGNED_BYTE, pictureMasks(pixels, frame, fields), gl.CLAMP_TO_EDGE, true);
+    const masks = this.texture(gl.RGB8, pixels.width, pixels.height, gl.RGB, gl.UNSIGNED_BYTE, pictureMasks(pixels, frame, fields, scene.crops), gl.CLAMP_TO_EDGE, true);
     const feather: Tile['feather'] = [0, 0, 0, 0],
       right = frame.x0 + frame.width,
       bottom = frame.y0 + frame.height,
@@ -150,6 +155,7 @@ export class BattlemapRenderer {
       uWind: [Math.cos(state.wind.angle) * state.wind.speed, Math.sin(state.wind.angle) * state.wind.speed],
       uWater: effects.water,
       uTrees: effects.trees,
+      uCrops: effects.crops,
       uClouds: effects.clouds,
       uBoats: effects.boats,
       uLamps: lit ? 1 : 0,
@@ -175,14 +181,14 @@ export class BattlemapRenderer {
     if (effects.smoke > 0 && this.chimneys.length) {
       const program = this.use(this.programs.smoke, { ...common, uSmoke: effects.smoke });
       this.bind(program, { uNoise: this.noise }, 0);
-      this.drawSprites(smokePuffs(smoking(this.chimneys, state.seed), state.wind, state.seed, time, state.loop), PUFF);
+      this.drawSprites(this.sprites, smokePuffs(smoking(this.chimneys, state.seed), state.wind, state.seed, time, state.loop), PUFF);
     }
     if (effects.birds > 0) {
-      const flying = birds(flocks(this.bounds, state.seed, state.loop), state.seed, time, state.loop),
-        program = this.use(this.programs.bird, { ...common, uPixel: pixel, uOffset: BIRD_SHADOW, uSoft: 0.22, uInk: [0.03, 0.05, 0.05, 0.3 * Math.min(1, effects.birds) * (1 - 0.8 * night)] });
-      this.drawSprites(flying, BIRD);
+      const flying = birds(flocks(this.bounds, state.seed, state.loop, this.habitat), state.seed, time, state.loop),
+        program = this.use(this.programs.bird, { ...common, uPixel: pixel, uCast: BIRD_SHADOW, uShadow: 1, uInk: [0.03, 0.05, 0.05, 0.34 * Math.min(1, effects.birds) * (1 - 0.8 * night)] });
+      this.drawSprites(this.flights, flying, BIRD);
       const ink = 1 - 0.75 * night;
-      this.set(program, { uOffset: [0, 0], uSoft: 0, uInk: [0.84 * ink, 0.83 * ink, 0.79 * ink, 0.92 * Math.min(1, effects.birds)] });
+      this.set(program, { uCast: [0, 0], uShadow: 0, uInk: [ink, ink, ink, Math.min(1, effects.birds)] });
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, flying.length / BIRD);
     }
     gl.disable(gl.SCISSOR_TEST);
@@ -217,10 +223,10 @@ export class BattlemapRenderer {
     gl.bindVertexArray(this.lamps.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.lampCount);
   }
-  private drawSprites(data: Float32Array, stride: number): void {
+  private drawSprites(sprites: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer }, data: Float32Array, stride: number): void {
     const gl = this.gl;
-    gl.bindVertexArray(this.sprites.vao);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.sprites.buffer);
+    gl.bindVertexArray(sprites.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, sprites.buffer);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, data.length / stride);
   }

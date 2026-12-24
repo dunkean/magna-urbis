@@ -29,6 +29,8 @@ export interface BattlemapScene {
   waters: Domain[];
   /** x, y, crown radius (m). */
   crowns: [number, number, number][];
+  /** Standing crops and hay, a domain per strip or holding. Absent from the scenes captured before they moved. */
+  crops?: Domain[];
   buildings: SceneBuilding[];
   /** x, y, reach (m), strength 0..1. */
   lights: [number, number, number, number][];
@@ -130,10 +132,11 @@ export function mergeScenes(scenes: readonly BattlemapScene[]): BattlemapScene {
     rivers: once(scenes.map(s => s.rivers)),
     waters: once(scenes.map(s => s.waters)),
     crowns: once(scenes.map(s => s.crowns)),
+    crops: once(scenes.map(s => s.crops ?? [])),
     buildings: once(scenes.map(s => s.buildings)),
     lights: once(scenes.map(s => s.lights)),
     boats: once(scenes.map(s => s.boats)),
   };
 }
-export const emptyScene = (frame: Frame): BattlemapScene => ({ version: 1, frames: [frame], rivers: [], waters: [], crowns: [], buildings: [], lights: [], boats: [] });
+export const emptyScene = (frame: Frame): BattlemapScene => ({ version: 1, frames: [frame], rivers: [], waters: [], crowns: [], crops: [], buildings: [], lights: [], boats: [] });
 export const roundPoint = round;

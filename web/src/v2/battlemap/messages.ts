@@ -56,6 +56,7 @@ export const T = copy({
   trees: ['Trees', 'Arbres'],
   smoke: ['Chimney smoke', 'Fumée des cheminées'],
   birds: ['Birds', 'Oiseaux'],
+  crops: ['Crops', 'Cultures'],
   clouds: ['Cloud shadows', 'Ombres des nuages'],
   boats: ['Boats', 'Bateaux'],
   lights: ['Lights at night', 'Lumières la nuit'],

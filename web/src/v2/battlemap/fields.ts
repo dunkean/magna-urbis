@@ -100,7 +100,7 @@ export interface SceneFields {
   grid: FieldGrid;
   /** Signed distance to the bank (m), negative in the water; +BANK_REACH everywhere when the scene has none. */
   bank: Float32Array;
-  /** RGBA: flow x, flow y (unit vector downstream, 0 in still water), bank / BANK_REACH, crown weight (+) or roof (-). */
+  /** RGBA: flow x, flow y (unit vector downstream, 0 in still water), standing crop 0..1, crown weight (+) or roof (-). */
   ground: Int8Array;
   /** RGBA: cosine and sine parts of the two sway waves, summed over the crowns and hulls. */
   sway: Int8Array;
@@ -174,7 +174,8 @@ export function bakeFields(scene: BattlemapScene, grid: FieldGrid): SceneFields 
 
   const roof = new Uint8Array(size);
   for (const building of scene.buildings) eachInside(grid, building.rings, i => (roof[i] = 1));
-  const ground = new Int8Array(size * 4),
+  const crop = cropWeights(scene.crops ?? [], grid),
+    ground = new Int8Array(size * 4),
     sway = new Int8Array(size * 4);
   for (let i = 0; i < size; i++) {
     const flow = Math.hypot(flowX[i], flowY[i]);
@@ -182,11 +183,22 @@ export function bakeFields(scene: BattlemapScene, grid: FieldGrid): SceneFields 
       ground[4 * i] = snorm(flowX[i] / flow);
       ground[4 * i + 1] = snorm(flowY[i] / flow);
     }
-    ground[4 * i + 2] = snorm(bank[i] / BANK_REACH);
+    ground[4 * i + 2] = snorm(crop[i]);
     ground[4 * i + 3] = snorm(crown[i] || -roof[i]);
     for (let k = 0; k < 4; k++) sway[4 * i + k] = snorm(waves[4 * i + k]);
   }
   return { grid, bank, ground, sway, hasWater };
+}
+
+/** Crops stand still at the edge of their plot and move freely this far inside it (m). */
+const CROP_EDGE = 1.4;
+function cropWeights(crops: readonly Domain[], grid: FieldGrid): Float32Array {
+  const { w, h, scale } = grid,
+    sown = new Uint8Array(w * h);
+  for (const plot of crops) eachInside(grid, plot, i => (sown[i] = 1));
+  if (!sown.includes(1)) return new Float32Array(w * h);
+  // Neighbouring strips are one field for the wind.
+  return distanceTo(sown, w, h, 0).map(d => Math.min(1, d / scale / CROP_EDGE));
 }
 
 function hullWeights(grid: FieldGrid, hull: Ring): Map<number, number> {

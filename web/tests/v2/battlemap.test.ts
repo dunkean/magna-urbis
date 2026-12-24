@@ -73,6 +73,28 @@ describe('battlemap motion', () => {
   });
 });
 
+describe('battlemap birds', () => {
+  it('sends several species, each its own way, and water birds only where there is water', () => {
+    const wide: Frame = { x0: 0, y0: 0, width: 300, height: 220 };
+    for (let seed = 1; seed < 20; seed++) {
+      const list = flocks(wide, seed, 60, { water: false, houses: true }),
+        kinds = list.map(flock => flock.species);
+      expect(new Set(kinds).size).toBeGreaterThanOrEqual(4);
+      expect(kinds).not.toContain('gull');
+      expect(kinds).not.toContain('duck');
+    }
+  });
+  it('flies them at the pace of their species', () => {
+    const list = flocks(frame, 3, 60);
+    const [a, b] = [birds(list, 3, 10, 60), birds(list, 3, 10.05, 60)];
+    for (let i = 0; i < a.length; i += BIRD) {
+      const pace = Math.hypot(a[i] - b[i], a[i + 1] - b[i + 1]) / 0.05;
+      expect(pace).toBeGreaterThan(1);
+      expect(pace).toBeLessThan(26);
+    }
+  });
+});
+
 describe('battlemap picture', () => {
   /** The scene painted at 4 px/m with the river 1 m further south than on the map, and a pale chimney on the house. */
   const picture = (): Pixels => {
@@ -90,7 +112,7 @@ describe('battlemap picture', () => {
   };
   const pixels = picture(),
     masks = pictureMasks(pixels, frame, bakeFields(scene, fieldGrid(frame))),
-    at = (x: number, y: number, channel: number): number => masks[2 * (Math.floor((y - 200) * 4) * 240 + Math.floor((x - 100) * 4)) + channel];
+    at = (x: number, y: number, channel: number): number => masks[3 * (Math.floor((y - 200) * 4) * 240 + Math.floor((x - 100) * 4)) + channel];
   it('follows the bank the picture drew', () => {
     expect(at(150, 224.2, 0)).toBeGreaterThan(200);
     expect(at(150, 216.4, 0)).toBeLessThan(40);

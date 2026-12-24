@@ -55,7 +55,8 @@ function buildingOf(building: Building3dVisual): SceneBuilding | undefined {
 }
 
 export async function captureScene(world: World, settings: V2Settings, frame: Frame): Promise<BattlemapScene> {
-  const scene = emptyScene(frame),
+  const crops: Domain[] = [],
+    scene = { ...emptyScene(frame), crops },
     look = resolveSettingsAppearance(settings, world, 'export'),
     towns = nativeCitiesOf(world),
     inside = (x: number, y: number, pad = MARGIN) => frameContains(frame, x, y, pad);
@@ -76,6 +77,16 @@ export async function captureScene(world: World, settings: V2Settings, frame: Fr
   const { coastline, islands = [], lakes } = world.terrain;
   if (coastline.length) still([...coastline, ...islands].map(flat));
   for (const lake of lakes) still([flat(lake)]);
+
+  for (const area of world.landuse?.areas ?? []) {
+    if ((area.kind !== 'field' && area.kind !== 'meadow') || area.stage === 'fallow' || area.stage === 'cleared') continue;
+    // Each strip carries its own crop, so its own colour.
+    const plots: Domain[] = area.strips?.length ? area.strips.map(strip => [flat(strip)]) : [[flat(area.poly), ...(area.holes ?? []).map(flat)]];
+    for (const plot of plots) {
+      const clipped = clipDomain(plot, frame, MARGIN);
+      if (clipped.length) crops.push(clipped);
+    }
+  }
 
   for (const town of towns) {
     const buildings = town.scene?.buildings ?? [],

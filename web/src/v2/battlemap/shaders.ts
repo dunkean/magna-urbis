@@ -25,7 +25,7 @@ uniform highp sampler2D uGround, uSway;
 uniform vec4 uFrame, uBounds, uFeather;
 uniform vec2 uResolution, uWind;
 uniform float uTime, uLoop, uNight, uBankLod, uSharp;
-uniform float uWater, uTrees, uClouds, uBoats, uLamps;
+uniform float uWater, uTrees, uCrops, uClouds, uBoats, uLamps;
 out vec4 outColor;
 
 vec2 pictureUv(vec2 p) { return (p - uFrame.xy) / uFrame.zw; }
@@ -55,7 +55,7 @@ float cloudAt(vec2 p) {
 void main() {
   vec2 p = vWorld, uv = pictureUv(p), fieldUv = (p - uBounds.xy) / uBounds.zw;
   vec4 ground = texture(uGround, fieldUv), sway = texture(uSway, fieldUv);
-  vec2 masks = texture(uMasks, uv).rg;
+  vec3 masks = texture(uMasks, uv).rgb;
   float wind = length(uWind), crown = max(0.0, ground.a), leaf = masks.g, wet = masks.r;
   vec2 along = wind > 0.0 ? uWind / wind : vec2(1.0, 0.0), across = vec2(-along.y, along.x);
 
@@ -71,6 +71,15 @@ void main() {
   shift += 0.035 * leaves * crown;
   // Hulls ride with the water around them.
   shift += (1.0 - inTree) * uBoats * 0.38 * (across * swing.x + along * 0.6 * swing.y);
+
+  // Standing crops: the wind rolls over the ears in waves that run ahead of each other, and the light runs with them.
+  float crop = max(0.0, ground.z) * masks.b * (1.0 - inTree) * uCrops, roll = 0.0;
+  if (crop > 0.003) {
+    float ahead = dot(p, along), aside = dot(p, across);
+    roll = 0.62 * sin(TAU * (ahead / 12.0 + 1.3 * noise2(p / 19.0).x - turns(0.4))) + 0.38 * sin(TAU * (ahead / 4.3 + aside / 15.0 + 1.5 * noise2(p / 6.0 + 5.1).y - turns(0.85)));
+    crop *= min(1.4, 0.3 + 0.7 * wind) * (0.55 + 0.45 * gust);
+    shift += crop * (along * (0.1 + 0.17 * roll) + across * 0.03 * leaves.x);
+  }
 
   // Water: two copies of the ripples carried by the current take turns, each reset while the other shows.
   float still = 1.0 - clamp(length(ground.xy) * 1.6 - 0.3, 0.0, 1.0);
@@ -94,6 +103,8 @@ void main() {
     c = mix(c, vec3(0.8, 0.87, 0.83), 0.2 * amount * bank * smoothstep(0.0, 0.7, n.y + 0.2));
   }
   c *= 1.0 + 0.055 * (leaves.x + 0.5 * leaves.y) * smoothstep(0.05, 0.4, crown);
+
+  c *= 1.0 + crop * vec3(0.15, 0.14, 0.08) * roll;
 
   if (uClouds > 0.0) {
     // The clouds of this loop fade into those of the next, one loop upwind.
@@ -165,32 +176,63 @@ void main() {
   outColor = vec4(mix(vec3(0.87, 0.86, 0.84), vec3(0.15, 0.18, 0.26), uNight), 1.0) * alpha;
 }`;
 
-/** One instance per bird: x, y, heading, half span | wing opening. Drawn twice, the first time as its shadow. */
+/** One instance per bird: x, y, heading, half span | wing opening, species, height, bank. Drawn twice, the first time as its shadow. */
 export const BIRD_VS = `${HEAD}${VIEW}
 layout(location = 0) in vec4 aBird;
-layout(location = 1) in float aOpen;
-uniform vec2 uOffset;
+layout(location = 1) in vec4 aFlight;
+uniform vec2 uCast;
 uniform float uPixel;
 out vec2 vLocal;
-flat out float vOpen, vBlur;
+flat out float vOpen, vBlur, vBank, vHigh;
+flat out int vKind;
 void main() {
-  vLocal = (corner() * 2.0 - 1.0) * 1.25; vOpen = aOpen; vBlur = uPixel / aBird.w;
+  vLocal = (corner() * 2.0 - 1.0) * 1.3; vOpen = aFlight.x; vKind = int(aFlight.y + 0.5); vHigh = aFlight.z; vBank = aFlight.w; vBlur = uPixel / aBird.w;
   vec2 u = vec2(cos(aBird.z), sin(aBird.z));
-  gl_Position = place(aBird.xy + uOffset + (u * vLocal.x + vec2(-u.y, u.x) * vLocal.y) * aBird.w);
+  gl_Position = place(aBird.xy + uCast * aFlight.z + (u * vLocal.x + vec2(-u.y, u.x) * vLocal.y) * aBird.w);
 }`;
+/** The species of motion.ts, in units of the half span, x forward. SHAPE: chord at the shoulder, sweep of the tip, bend of the wrist,
+ * bluntness of the tip. BODY: half length, half width, head's reach, tail's reach. TAIL: half width at its end, fork. */
 export const BIRD_FS = `${HEAD}
 in vec2 vLocal;
-flat in float vOpen, vBlur;
+flat in float vOpen, vBlur, vBank, vHigh;
+flat in int vKind;
 uniform vec4 uInk;
-uniform float uSoft;
+uniform float uShadow;
 out vec4 outColor;
+const vec4 SHAPE[7] = vec4[7](vec4(0.26, 0.62, 0.20, 0.10), vec4(0.40, 0.42, 0.20, 0.25), vec4(0.42, 0.26, 0.13, 0.55), vec4(0.27, 0.40, 0.24, 0.12), vec4(0.30, 0.36, 0.15, 0.20), vec4(0.44, 0.16, 0.12, 0.70), vec4(0.36, 0.14, 0.09, 0.72));
+const vec4 BODY[7] = vec4[7](vec4(0.38, 0.105, 0.42, 0.72), vec4(0.40, 0.16, 0.46, 0.68), vec4(0.38, 0.135, 0.46, 0.64), vec4(0.33, 0.085, 0.42, 0.46), vec4(0.44, 0.13, 0.74, 0.50), vec4(0.34, 0.115, 0.36, 0.52), vec4(0.30, 0.085, 0.62, 0.42));
+const vec2 TAIL[7] = vec2[7](vec2(0.17, 0.75), vec2(0.22, -0.2), vec2(0.19, -0.25), vec2(0.11, 0.0), vec2(0.09, 0.0), vec2(0.29, -0.25), vec2(0.08, 0.0));
+const vec3 WING[7] = vec3[7](vec3(0.10, 0.12, 0.17), vec3(0.47, 0.50, 0.55), vec3(0.09, 0.09, 0.10), vec3(0.66, 0.69, 0.72), vec3(0.36, 0.31, 0.25), vec3(0.34, 0.25, 0.17), vec3(0.84, 0.83, 0.79));
+const vec3 TIP[7] = vec3[7](vec3(0.07, 0.07, 0.09), vec3(0.25, 0.27, 0.31), vec3(0.05, 0.05, 0.06), vec3(0.13, 0.13, 0.14), vec3(0.24, 0.21, 0.18), vec3(0.16, 0.12, 0.09), vec3(0.08, 0.08, 0.09));
+const vec3 BACK[7] = vec3[7](vec3(0.09, 0.11, 0.18), vec3(0.40, 0.44, 0.50), vec3(0.08, 0.08, 0.09), vec3(0.88, 0.88, 0.86), vec3(0.42, 0.35, 0.27), vec3(0.30, 0.22, 0.15), vec3(0.88, 0.87, 0.83));
+float under(float edge, float at, float soft) { return 1.0 - smoothstep(edge - soft, edge + soft, at); }
 void main() {
-  // Swept wings and a slim body, in units of the half span; x forward.
-  float y = abs(vLocal.y) / vOpen, soft = vBlur + uSoft;
-  float middle = 0.14 - 0.42 * y * y + 0.2 * y, chord = 0.17 * (1.0 - 0.85 * y);
-  float wing = (1.0 - smoothstep(-soft, soft, abs(vLocal.x - middle) - chord)) * (1.0 - smoothstep(1.0 - soft, 1.0 + soft, y));
-  float body = 1.0 - smoothstep(-soft, soft, length(vec2(vLocal.x * 0.24, vLocal.y)) - 0.095);
-  outColor = vec4(uInk.rgb, 1.0) * uInk.a * max(wing, body);
+  vec4 shape = SHAPE[vKind], body = BODY[vKind];
+  vec2 tail = TAIL[vKind];
+  float soft = 0.7 * vBlur + 0.02 + uShadow * 0.011 * vHigh, x = vLocal.x;
+  // The wing on the inside of the turn drops away: it looks shorter.
+  float open = vOpen * (1.0 - 0.16 * max(0.0, vBank * sign(vLocal.y))), y = abs(vLocal.y) / open;
+  float lead = 0.12 + shape.z * sin(min(1.0, y / 0.9) * 2.6) - shape.y * y * y * y;
+  float chord = shape.x * (1.0 - 0.42 * y) * sqrt(max(0.0, 1.0 - pow(y, mix(2.5, 9.0, shape.w))));
+  float wing = under(lead, x, soft) * (1.0 - under(lead - chord, x, soft)) * under(1.0, y, soft);
+  float s = clamp(-x / body.w, 0.0, 1.0), fan = mix(0.6 * body.y, tail.x, s);
+  float end = body.w * (1.0 - tail.y * 0.45 * (1.0 - abs(vLocal.y) / tail.x));
+  float tails = under(fan, abs(vLocal.y), soft) * step(x, 0.0) * under(end, -x, soft);
+  float trunk = under(1.0, length(vec2((x - 0.02) / body.x, vLocal.y / body.y)), soft / body.y);
+  // The neck narrows to a round head, and a short bill leads it.
+  float head = 0.62 * body.y, ahead = body.z - head;
+  float neck = under(mix(0.8 * body.y, 0.45 * body.y, clamp(x / ahead, 0.0, 1.0)), abs(vLocal.y), soft) * step(0.0, x) * under(ahead, x, soft);
+  neck = max(neck, under(1.0, length(vec2((x - ahead) / (1.25 * head), vLocal.y / head)), soft / head));
+  neck = max(neck, under(0.3 * head * (1.0 - (x - ahead) / (2.4 * head)), abs(vLocal.y), 0.6 * soft) * step(ahead, x) * under(ahead + 2.2 * head, x, soft));
+  float torso = max(trunk, neck), cover = max(max(wing, tails), torso);
+  if (uShadow > 0.5) { outColor = vec4(uInk.rgb, 1.0) * uInk.a * cover * (1.0 - 0.018 * vHigh); return; }
+  // Flight feathers darken the rear edge and the tip; the light from the upper left picks one wing out as the bird turns.
+  float rear = smoothstep(0.35, 0.95, (lead - x) / max(chord, 0.02));
+  vec3 c = mix(WING[vKind], TIP[vKind], max(smoothstep(0.62, 0.9, y), 0.6 * rear));
+  c = mix(c, mix(BACK[vKind], TIP[vKind], 0.5), (1.0 - wing) * tails);
+  c = mix(c, BACK[vKind], torso);
+  c *= 1.0 + 0.13 * vBank * sign(vLocal.y) * wing + 0.08 * torso;
+  outColor = vec4(c * uInk.rgb, 1.0) * uInk.a * cover;
 }`;
 
 export const GRID_VS = `${HEAD}${VIEW}
