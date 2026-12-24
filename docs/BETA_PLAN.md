@@ -47,6 +47,10 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 | Translations of the beta | 5e80ba7c |
 | B. Quarter outlines at once, squares on open ground (engine and page) | be331ae8 |
 | A. New interface, fourth pass: small trays, land picked on the map, missing controls, style pictures | 66eeac13 |
+| Built pages start with the new interface | a7708af6 |
+| Azgaar towns reopen with their edits; the preview inside Azgaar | c150979f |
+| Fifth pass, repairs: finished maps after a reload, drawn rivers, imported buildings, moving towns | 13650bc6 |
+| Fifth pass, tools: notes, export frame, film, tracing paper | 81ac86ea |
 
 ## Known defect, not changed
 
