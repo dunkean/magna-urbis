@@ -20,6 +20,7 @@ import { appearanceCustomized, applySavedStyle, currentComposition, writeAppeara
 import { resolveSettingsAppearance } from '../appearance';
 import type { CompositionRecipe } from '../../render/composition';
 import { bindTree, getLanguage, registerMessages, translate } from '../i18n';
+import { CIRCUMSTANCES, withVersion } from './styleVersions';
 import { checkedStyle, deleteStyle, saveStyle, savedStyle, savedStyles, STYLE_FILE_KIND, styleSnapshot, type SavedStyle } from './savedStyles';
 
 const messages: Record<string, { en: string; fr: string }> = {};
@@ -41,6 +42,15 @@ const T = {
   import: copy('Import style', 'Importer un style'),
   saved: copy('Saved styles', 'Styles enregistrés'),
   none: copy('No saved style yet.', 'Aucun style enregistré.'),
+  versions: copy('Versions of this style', 'Versions de ce style'),
+  versionsHelp: copy('Change the look, then keep it for a season, a relief or a biome: maps like that take it by themselves.', 'Changez l’apparence, puis gardez-la pour une saison, un relief ou un biome : les cartes de ce type la prennent d’elles-mêmes.'),
+  versionsNeed: copy('Save a style of your own first: it can then have a version for winter, for mountains or for a biome.', 'Enregistrez d’abord un style à vous : il pourra avoir une version pour l’hiver, la montagne ou un biome.'),
+  versionFor: copy('Keep this look for', 'Garder cette apparence pour'),
+  keep: copy('Keep', 'Garder'),
+  main: copy('Main look', 'Apparence principale'),
+  seasonGroup: copy('Season', 'Saison'),
+  reliefGroup: copy('Relief', 'Relief'),
+  biomeGroup: copy('Biome', 'Biome'),
   apply: copy('Apply', 'Appliquer'),
   delete: copy('Delete', 'Supprimer'),
   savedToast: copy('Style saved.', 'Style enregistré.'),
@@ -76,6 +86,16 @@ const BIOMES: Record<(typeof CLIMATE_ZONES)[number], string> = {
   savanna: copy('Savanna', 'Savane'),
   tropical: copy('Tropical', 'Tropical'),
   wetland: copy('Wetland', 'Zone humide'),
+};
+const CIRCUMSTANCE_LABELS: Record<string, string> = {
+  'season:winter': copy('Winter', 'Hiver'),
+  'season:spring': copy('Spring', 'Printemps'),
+  'season:summer': copy('Summer', 'Été'),
+  'season:autumn': copy('Autumn', 'Automne'),
+  'relief:plains': copy('Plains', 'Plaines'),
+  'relief:hills': copy('Hills', 'Collines'),
+  'relief:mountains': copy('Mountains', 'Montagnes'),
+  ...Object.fromEntries(CLIMATE_ZONES.map(zone => [`biome:${zone}`, BIOMES[zone]])),
 };
 const GROUPS: Record<string, string> = {
   paperMarks: copy('Wood marks', 'Marques des bois'),
@@ -212,23 +232,44 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
     div.append(...nodes);
     return div;
   };
-  mine.append(current, row(reset), row(name, save), row(exportButton, importButton, file), savedTitle, list);
+  const versionsTitle = document.createElement('h4'),
+    versionsHelp = document.createElement('p'),
+    versionList = document.createElement('ul'),
+    circumstance = document.createElement('select'),
+    keep = button(T.keep);
+  versionsTitle.textContent = T.versions;
+  versionsHelp.className = 'hint';
+  versionList.className = 'style-studio-saved';
+  circumstance.id = 'style-studio-version';
+  circumstance.setAttribute('aria-label', T.versionFor);
+  for (const [label, kind] of [
+    [T.seasonGroup, 'season'],
+    [T.reliefGroup, 'relief'],
+    [T.biomeGroup, 'biome'],
+  ] as const) {
+    const group = document.createElement('optgroup');
+    group.label = label;
+    group.append(...CIRCUMSTANCES.filter(when => when.startsWith(kind)).map(when => new Option(CIRCUMSTANCE_LABELS[when], when)));
+    circumstance.append(group);
+  }
+  const versionRow = row(circumstance, keep);
+  mine.append(current, row(reset), row(name, save), row(exportButton, importButton, file), savedTitle, list, versionsTitle, versionsHelp, versionList, versionRow);
 
   /** Checks a candidate in isolation (validation, then a full resolution on a copy of the project), then publishes it
    * and applies the checked object itself. Nothing active changes when it fails. */
-  const publish = (candidate: unknown, settings: V2Settings): void => {
+  const publish = (candidate: unknown, settings: V2Settings, version?: string): void => {
     let style: SavedStyle;
     try {
       style = checkedStyle(candidate);
       const trial = { ...settings, appearance: settings.appearance && structuredClone(settings.appearance) };
-      applySavedStyle(trial, style, false);
+      applySavedStyle(trial, style, false, version);
       resolveSettingsAppearance(trial, bindings.getWorld(), 'view2d');
     } catch (error) {
       bindings.toast(failure(T.badStyle, error), true);
       return;
     }
     const { durable } = saveStyle(style);
-    applySavedStyle(settings, style);
+    applySavedStyle(settings, style, true, version);
     bindings.appearance();
     sync();
     bindings.toast(translate(durable ? T.savedToast : T.sessionOnly), !durable);
@@ -242,13 +283,28 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
     const settings = bindings.getSettings(),
       styleName = name.value.trim() || settings.appearance?.base?.name || '';
     if (!styleName || !settings.appearance) return name.focus();
-    publish({ name: styleName, appearance: styleSnapshot(settings.appearance) }, settings);
+    const base = settings.appearance.base,
+      look = styleSnapshot(settings.appearance),
+      same = styleName === base?.name;
+    // Saved again under its name: the version in use takes the new look, the others stay.
+    if (same && base.version) publish({ ...base, versions: withVersion(base.versions, base.version, { when: base.version, appearance: look }) }, settings, base.version);
+    else publish({ name: styleName, appearance: look, ...(same && base.versions ? { versions: base.versions } : {}) }, settings);
     name.value = '';
+  };
+  keep.onclick = () => {
+    const settings = bindings.getSettings(),
+      base = settings.appearance?.base,
+      when = circumstance.value;
+    if (base) publish({ ...base, versions: withVersion(base.versions, when, { when, appearance: styleSnapshot(settings.appearance!) }) }, settings, when);
   };
   exportButton.onclick = () => {
     const settings = bindings.getSettings();
     if (!settings.appearance) return;
-    const style = { name: settings.appearance.base?.name ?? translate(STYLE_SPECS[composition().preset].label[0]), appearance: styleSnapshot(settings.appearance) };
+    const style = {
+      name: settings.appearance.base?.name ?? translate(STYLE_SPECS[composition().preset].label[0]),
+      appearance: settings.appearance.base?.version ? settings.appearance.base.appearance : styleSnapshot(settings.appearance),
+      versions: settings.appearance.base?.versions,
+    };
     const blob = new Blob([JSON.stringify({ kind: STYLE_FILE_KIND, ...style }, null, 2)], { type: 'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
@@ -265,7 +321,7 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
       settings = bindings.getSettings();
     file.value = '';
     if (!chosen) return;
-    let data: { kind?: unknown; name?: unknown; appearance?: unknown } | null;
+    let data: { kind?: unknown; name?: unknown; appearance?: unknown; versions?: unknown } | null;
     try {
       data = JSON.parse(await chosen.text());
     } catch (error) {
@@ -273,7 +329,7 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
     }
     if (ticket !== importTicket || settings !== bindings.getSettings()) return;
     if (data?.kind !== STYLE_FILE_KIND) return bindings.toast(translate(T.badFile), true);
-    publish({ name: data.name, appearance: data.appearance }, settings);
+    publish({ name: data.name, appearance: data.appearance, versions: data.versions }, settings);
   };
 
   // Ground parameters.
@@ -399,7 +455,8 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
 
   for (const node of [mine, ground, variations, dataviz]) bindTree(node);
 
-  let savedKey = '';
+  let savedKey = '',
+    versionsKey = '';
   function sync(): void {
     if (!bindings.isOpen()) return;
     const settings = bindings.getSettings(),
@@ -439,6 +496,32 @@ export function mountStyleStudio(bindings: StyleStudioBindings): { cards: HTMLEl
               return item;
             })
           : [Object.assign(document.createElement('li'), { className: 'hint', textContent: translate(T.none) })]),
+      );
+    }
+    const own = settings.appearance?.base,
+      versionsNow = JSON.stringify([own?.name, own?.version, own?.versions?.map(version => version.when), getLanguage()]);
+    versionsHelp.textContent = translate(own ? T.versionsHelp : T.versionsNeed);
+    versionRow.hidden = !own;
+    if (versionsNow !== versionsKey) {
+      versionsKey = versionsNow;
+      versionList.replaceChildren(
+        ...(own?.versions?.length ? [undefined, ...own.versions] : []).map(version => {
+          const item = document.createElement('li'),
+            title = document.createElement('span');
+          title.textContent = translate(version ? CIRCUMSTANCE_LABELS[version.when] : T.main);
+          item.classList.toggle('style-studio-active', version?.when === own!.version);
+          item.append(title);
+          if (version) {
+            const remove = button(T.delete);
+            remove.onclick = () => {
+              const { version: _version, ...style } = own!;
+              publish({ ...style, versions: withVersion(style.versions, version.when) }, bindings.getSettings());
+            };
+            bindTree(remove);
+            item.append(remove);
+          }
+          return item;
+        }),
       );
     }
     const material = styleStack(resolved)?.material.kind;

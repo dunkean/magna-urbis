@@ -1,5 +1,6 @@
 /** Public terrain control catalogue, read by terrainControls and the stage registry. This cohesive schema table keeps engine units and bilingual labels together. */
 import type { ParameterField, ParameterChoice } from './parameterForm';
+import { explain } from './fieldHelp';
 import neuralModels from '../../../rust/models/neural-earth/catalog.json';
 
 /** Rust terrain controls. Values retain the core's names and units. */
@@ -605,3 +606,20 @@ export const allTerrainFields = [
   ...terrainVectorHydrologyFields,
   ...terrainForestFields,
 ];
+explain(
+  terrainCoastFields,
+  terrainSourceFields,
+  terrainBasicFields,
+  terrainProceduralFields,
+  terrainClassicFields,
+  terrainClimateFields,
+  terrainNeuralFields,
+  terrainModelFields,
+  terrainErosionFields,
+  terrainRefinementFields,
+  terrainHydrologyFields,
+  terrainRustHydrologyFields,
+  terrainVectorHydrologyFields,
+  terrainForestFields,
+  terrainProceduralStageFields,
+);

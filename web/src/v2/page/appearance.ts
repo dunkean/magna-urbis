@@ -6,7 +6,7 @@
 import type { PageActions, PageState } from './contract';
 import { insertHTML, registerMessages, setText, translate } from '../i18n';
 import { mountSceneControls } from '../sceneControls';
-import { mountRenderControls, currentComposition, writeAppearanceControl, appearanceCustomized } from '../renderControls';
+import { adaptStyle, mountRenderControls, currentComposition, writeAppearanceControl, appearanceCustomized } from '../renderControls';
 import { markStyleCustomized } from '../../ui/renderStyleCustomization';
 import type { CompositionRecipe } from '../../render/composition';
 import { savedStyles } from './savedStyles';
@@ -72,6 +72,7 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
   }
 
   async function refreshAppearance(): Promise<void> {
+    adaptStyle(state.settings, state.world);
     state.workbenchLayout?.sync();
     state.sceneControls.sync();
     const revision = ++state.renderRevision,
@@ -139,6 +140,12 @@ export function createAppearanceActions(state: PageState, actions: PageActions) 
 }
 
 export function mountAppearanceControls(state: PageState, actions: PageActions): void {
+  // Another map can have another biome or relief: its style may keep a version for them.
+  const { updateWorld } = actions;
+  actions.updateWorld = keepInspector => {
+    updateWorld(keepInspector);
+    if (adaptStyle(state.settings, state.world)) actions.scheduleAppearance(true);
+  };
   state.viewLoading = mountViewLoadingIndicator(state.canvas);
 
   const change = (path?: string): void => {

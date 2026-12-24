@@ -10,13 +10,15 @@
  *   again. Choosing the style in use again resets it to its published snapshot.
  */
 import { presetComposition, SCENE_EFFECTS, type PresetId } from '../../render/composition';
-import type { V2Appearance, V2Settings } from '../contracts';
-import { validateAppearance } from '../appearance';
+import type { StyleVersion, V2Appearance, V2Settings } from '../contracts';
+import { validateAppearance, validateVersions } from '../appearance';
 
 export type StyleAppearance = Omit<V2Appearance, 'base'>;
 export interface SavedStyle {
   name: string;
   appearance: StyleAppearance;
+  /** The looks it takes by itself in a season, on a relief or in a biome (styleVersions.ts). */
+  versions?: StyleVersion[];
 }
 const SAVED_KEY = 'magna-urbis-saved-styles',
   MEMORY_KEY = 'magna-urbis-style-memory';
@@ -59,8 +61,9 @@ export function styleSnapshot(appearance: V2Appearance): StyleAppearance {
 /** The published snapshot of a preset: its composition alone, on the project's map palette. */
 export const presetSnapshot = (preset: PresetId, style: V2Appearance['style']): StyleAppearance => styleSnapshot({ style, composition: presetComposition(preset) });
 
-/** Puts a style's snapshot in place, with the receiver's scene and device choices. `base`: the saved style it is. */
-export function applySnapshot(settings: V2Settings, snapshot: StyleAppearance, base?: SavedStyle): void {
+/** Puts a style's snapshot in place, with the receiver's scene and device choices. `base`: the saved style it is, and
+ * `version`: the version of it. */
+export function applySnapshot(settings: V2Settings, snapshot: StyleAppearance, base?: SavedStyle, version?: string): void {
   const previous = settings.appearance,
     effects = previous?.composition?.effects;
   const next: V2Appearance = structuredClone(snapshot);
@@ -70,7 +73,7 @@ export function applySnapshot(settings: V2Settings, snapshot: StyleAppearance, b
     if (calendar) next.composition.effects.calendar = { ...calendar };
   }
   for (const key of ['trees3d', 'treeDistance'] as const) if (previous?.city?.[key] !== undefined) next.city = { ...next.city, [key]: previous.city[key] };
-  if (base) next.base = { name: base.name, appearance: structuredClone(base.appearance) };
+  if (base) next.base = { name: base.name, appearance: structuredClone(base.appearance), ...(base.versions?.length ? { versions: structuredClone(base.versions) } : {}), ...(version ? { version } : {}) };
   settings.appearance = next;
 }
 
@@ -80,7 +83,9 @@ export function checkedStyle(value: unknown): SavedStyle {
   const name = typeof style?.name === 'string' ? style.name.trim().slice(0, 80) : '';
   if (!name) throw new Error('expected a style name');
   validateAppearance(style!.appearance, true);
-  return { name, appearance: styleSnapshot(style!.appearance) };
+  validateVersions(style!.versions);
+  const versions = style!.versions?.map(({ when, appearance }) => ({ when, appearance: styleSnapshot(appearance) }));
+  return { name, appearance: styleSnapshot(style!.appearance), ...(versions?.length ? { versions } : {}) };
 }
 const valid = (value: unknown): SavedStyle[] => {
   try {

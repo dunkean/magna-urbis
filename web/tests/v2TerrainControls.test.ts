@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import editTextsFr from '../src/v2/editTextsFr.json';
 import { allTerrainFields, climateZoneBiome, coastDirections, terrainBasicFields, terrainControlMessages, toggleCoastDirection } from '../src/v2/terrainControlSchema';
 import { terrainClimateChoice, setTerrainClimateChoice } from '../src/v2/terrainControls';
 import { displayBiomeName, displayTerrainSettings } from '../src/v2/displayBiome';
@@ -153,7 +154,7 @@ describe('V2 Terrainbench control parity', () => {
   it('provides French copy for every visible label, option and explanation', () => {
     for (const field of allTerrainFields)
       for (const text of [field.label, field.help, ...(field.options?.map(option => option.label) ?? [])]) {
-        if (text) expect(terrainControlMessages[text]?.fr, text).toBeTruthy();
+        if (text) expect(terrainControlMessages[text]?.fr ?? (editTextsFr as Record<string, string>)[text], text).toBeTruthy();
       }
   });
 });

@@ -31,7 +31,8 @@ export { PRESET_OPTIONS, RENDER_COMPOSITION_ROWS, renderControlFields, RENDER_SE
 import { worldCapabilities } from './nativeProducts';
 import { markStyleCustomized } from '../ui/renderStyleCustomization';
 import { applySceneClock } from './sceneClock';
-import { applySnapshot, presetSnapshot, recalledStyle, rememberStyle, savedStyle, styleKey, styleSnapshot, type StyleAppearance } from './page/savedStyles';
+import { applySnapshot, presetSnapshot, recalledStyle, rememberStyle, savedStyle, styleKey, styleSnapshot, type SavedStyle, type StyleAppearance } from './page/savedStyles';
+import { circumstancesOf } from './page/styleVersions';
 import { sameValue, styleOf, type PresetId } from '../render/composition';
 
 export interface RenderControlBindings {
@@ -85,10 +86,22 @@ function drawnStyle(settings: V2Settings, world: World | undefined, snapshot: St
   const colors = Object.fromEntries(Object.entries(snapshot.colors ?? {}).filter(([key, value]) => !!value && value.toLowerCase() !== palette[key as RenderColorKey]?.toLowerCase()));
   return { composition: styleOf(currentComposition(probe, world)), colors, advanced: advancedFields.map(field => readSettingPath(values, field.path)), biome: snapshot.biome };
 }
+/** A saved style's look for one of its versions; without that version, its main look. */
+const versionOf = (style: SavedStyle | undefined, when: string | undefined): StyleAppearance | undefined => style?.versions?.find(version => version.when === when)?.appearance ?? style?.appearance;
+/** Gives the map the version of its saved style that fits its season, its relief and its biome. A look changed by hand
+ * stays. True when the look changed. */
+export function adaptStyle(settings: V2Settings, world?: World): boolean {
+  const base = settings.appearance?.base;
+  if (!base || (!base.versions?.length && !base.version)) return false;
+  const version = circumstancesOf(currentComposition(settings, world).effects.season, settings, world).find(when => base.versions?.some(entry => entry.when === when));
+  if (version === base.version || appearanceCustomized(settings, world)) return false;
+  applySnapshot(settings, versionOf(base, version)!, base, version);
+  return true;
+}
 /** The published style a look is compared with and reset to: its saved style as embedded in the project, else its preset. */
 export function baseSnapshot(settings: V2Settings): StyleAppearance {
   const a = settings.appearance;
-  return a?.base?.appearance ?? presetSnapshot(currentComposition(settings).preset, a?.style ?? settings.options.style);
+  return versionOf(a?.base, a?.base?.version) ?? presetSnapshot(currentComposition(settings).preset, a?.style ?? settings.options.style);
 }
 /** The style menu's star: the look differs from its published style. The scene (season, time of day, lighting) and
  * device choices never count. */
@@ -117,7 +130,7 @@ function choosePreset(settings: V2Settings, value: string): void {
     key = styleKey(a, preset);
   if (value === key) {
     rememberStyle(key, undefined);
-    return applySnapshot(settings, baseSnapshot(settings), a.base);
+    return applySnapshot(settings, baseSnapshot(settings), a.base, a.base?.version);
   }
   // The outgoing style's working copy, also when it was changed outside the controls (a loaded project, a script).
   rememberWorking(settings);
@@ -131,8 +144,8 @@ function choosePreset(settings: V2Settings, value: string): void {
 }
 /** Applies a saved style as published (the Studio's Apply, Save and Import): its working copy is dropped. A trial
  * (`commit` false) only changes the settings it is given. */
-export function applySavedStyle(settings: V2Settings, style: { name: string; appearance: StyleAppearance }, commit = true): void {
-  applySnapshot(settings, style.appearance, style);
+export function applySavedStyle(settings: V2Settings, style: SavedStyle, commit = true, version?: string): void {
+  applySnapshot(settings, versionOf(style, version)!, style, version);
   if (!commit) return;
   protectMachineStyle();
   rememberStyle(`saved:${style.name}`, undefined);

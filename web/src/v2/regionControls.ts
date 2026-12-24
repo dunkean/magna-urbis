@@ -2,6 +2,7 @@ import type { V2Settings } from './contracts';
 import { effectiveRegion, regionSpec } from './regionSettings';
 import { mountParameterForm, readSettingPath, writeSettingPath, type ParameterField, type ParameterForm } from './parameterForm';
 import { CULTURE_LABELS, SITE_ARCHETYPES } from '../gen/options';
+import { explain } from './fieldHelp';
 import { registerMessages, setText, bindTree } from './i18n';
 import { mountRegionalExitsPanel } from './regionalExitsPanel';
 
@@ -168,6 +169,7 @@ export const regionControlFields: ParameterField[] = [
     copy('Share of the farmland a full map would hold. Lower it for maps that crop a larger countryside.', 'Part des terres cultivées qu’une carte complète porterait. Baissez-la pour les cartes qui recadrent une campagne plus vaste.'),
   ),
 ];
+explain(regionControlFields);
 copy('Placement and regional routes · Rust', 'Implantations et routes régionales · Rust');
 copy('Farmland', 'Terres cultivées');
 copy('Placement and demographics', 'Implantations et démographie');

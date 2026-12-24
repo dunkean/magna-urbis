@@ -16,7 +16,8 @@ import type { VegetationStyle } from '../render/canopy';
 import type { RenderOptions } from '../render/svg';
 import type { SemanticLegendEntry } from '../render/legend';
 import type { BrushSources } from '../render/brushes';
-import type { V2Appearance, V2Settings } from './contracts';
+import type { StyleVersion, V2Appearance, V2Settings } from './contracts';
+import { CIRCUMSTANCES } from './page/styleVersions';
 import type { World } from '../gen/types';
 import { type RenderTarget, type ResolveFlags, type ResolvedAppearance } from '../render/appearanceRecipe';
 import { resolveStyle } from '../render/style/resolve';
@@ -41,6 +42,15 @@ function boolean(value: unknown, name: string, required = false): void {
 function number(value: unknown, name: string, min: number, max: number, required = false): void {
   if ((required || value !== undefined) && (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)) throw new Error(`${name}: expected a number in ${min}–${max}.`);
 }
+export function validateVersions(value: unknown): asserts value is StyleVersion[] | undefined {
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.length > CIRCUMSTANCES.length) throw new Error('appearance.base.versions: expected a list.');
+  for (const version of value) {
+    object(version, 'appearance.base.versions');
+    if (typeof version.when !== 'string' || !CIRCUMSTANCES.includes(version.when)) throw new Error('appearance.base.versions.when: unknown value.');
+    validateAppearance(version.appearance, true);
+  }
+}
 export function validateAppearance(value: unknown, nested = false): asserts value is V2Appearance {
   object(value, 'appearance');
   if (value.base !== undefined) {
@@ -48,6 +58,7 @@ export function validateAppearance(value: unknown, nested = false): asserts valu
     object(value.base, 'appearance.base');
     if (typeof value.base.name !== 'string' || !value.base.name.trim() || value.base.name.length > 80) throw new Error('appearance.base.name: expected a style name.');
     validateAppearance(value.base.appearance, true);
+    validateVersions(value.base.versions);
   }
   // Existing projects and saved styles keep the inked recipe under its current name.
   if (value.terrainStyle === 'painted-map-2') value.terrainStyle = 'painted-map';
