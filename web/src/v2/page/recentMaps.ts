@@ -38,9 +38,25 @@ export async function keepRecentMap(recipe: SavedRecipe | undefined): Promise<vo
 }
 
 /** Keeps the map on screen before another one replaces it. */
-export async function keepShownMap(state: PageState): Promise<void> {
-  if (!state.world || new URLSearchParams(location.search).get('test') === '1') return;
-  await keepRecentMap({ id: current, settings: persistedSettings(state.settings), mods: state.mods, world: projectWorld(state), view: state.client.viewer.getView(), name: mapName(state), picture: mapPicture(), savedAt: Date.now() });
+export const keepShownMap = (state: PageState): Promise<void> => keepRecentMap(shownRecipe(state));
+function shownRecipe(state: PageState): SavedRecipe | undefined {
+  if (!state.world || new URLSearchParams(location.search).get('test') === '1') return undefined;
+  return { id: current, settings: structuredClone(persistedSettings(state.settings)), mods: state.mods, world: projectWorld(state), view: state.client.viewer.getView(), name: mapName(state), picture: mapPicture(), savedAt: Date.now() };
+}
+
+/** A run whose map takes the place of the one on screen: that one joins the recent maps once it is really replaced. */
+export async function replaceMap<R>(state: PageState, run: () => Promise<R>): Promise<R> {
+  const shown = state.world,
+    id = current;
+  if (!shown) return run();
+  const before = shownRecipe(state);
+  holdMapId();
+  try {
+    return await run();
+  } finally {
+    if (state.world === shown) holdMapId(id);
+    else await keepRecentMap(before);
+  }
 }
 
 export async function openRecentMap(state: PageState, actions: PageActions, id: string): Promise<void> {

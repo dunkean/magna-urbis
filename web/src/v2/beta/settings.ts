@@ -173,7 +173,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
   const fieldsIn = (blocks: readonly HTMLElement[]): HTMLElement[] => blocks.flatMap(block => fieldsOf(block)).filter(usable);
   /** A field the page itself hides is not a setting of this map. */
   const usable = (field: HTMLElement): boolean => {
-    for (let at: HTMLElement | null = field; at && at !== body && !at.matches('.bt-groups, .bt-on'); at = at.parentElement) if (at.hidden || at.hasAttribute('data-chain-hidden')) return false;
+    for (let at: HTMLElement | null = field; at && at !== body && !at.matches('.bt-groups, .bt-on') && !parts.some(({ home, panel }) => at === home || at === panel); at = at.parentElement) if (at.hidden || at.hasAttribute('data-chain-hidden')) return false;
     return true;
   };
   const allFields = (entry: (typeof parts)[number]): HTMLElement[] => fieldsIn([...mainOf(entry), ...sectionsOf(entry)]);
@@ -202,6 +202,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
         group[family] = key;
         find.value = '';
         onlyWhatChanged = false;
+        mark();
         show();
         body.scrollTop = 0;
       };
@@ -286,6 +287,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
   body.append(none);
   function filter(next: boolean): void {
     onlyWhatChanged = next;
+    mark();
     show();
   }
   find.oninput = show;
@@ -309,27 +311,36 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     // Nothing generated yet: the places and the towns need the relief first.
     await (state.world || family === 'land' ? RUN[family].run(actions) : actions.runFullGeneration());
   }
+  /** The changes waiting when last counted. */
+  let held = new Set<string>();
   function waitingIn(one?: 'land' | 'places' | 'town'): number {
     if (!drawnSettings) return 0;
     const waiting = pendingChanges(state.settings, drawnSettings);
+    held = new Set(Object.values(waiting).flat());
     return countChanges(one ? waiting[one] : Object.values(waiting).flat());
   }
   function drawn(action?: string): void {
     const before = drawnSettings,
       map = state.pristine ?? state.world;
     drawnSettings = cloneRecipe(state.settings);
-    if (!before || !map) return;
+    if (!before || !map || action === 'project') return;
     const waiting = pendingChanges(state.settings, before),
       land = firstPendingGeneration(state.settings, map, [])?.family === 'region',
-      places = !!action && (action === 'terrain' || placementPending(state.settings, map)),
-      towns = !!action && action !== 'town' && action !== 'towns';
-    // What that run did not use still waits.
-    for (const path of [...(land ? waiting.land : []), ...(places ? waiting.places : []), ...(towns ? waiting.town : [])]) writeSettingPath(drawnSettings as never, path, structuredClone(readSettingPath(before, path)));
+      places = action === 'terrain' || placementPending(state.settings, map),
+      towns = action !== 'town' && action !== 'towns';
+    // What that run did not use still waits; an edit by hand uses nothing of what was waiting before it.
+    const left = action
+      ? [...(land ? waiting.land : []), ...(places ? waiting.places : []), ...(towns ? waiting.town : [])]
+      : Object.values(waiting)
+          .flat()
+          .filter(path => held.has(path) && !path.startsWith('urban.local.'));
+    for (const path of left) writeSettingPath(drawnSettings as never, path, structuredClone(readSettingPath(before, path)));
   }
   async function dropChanges(): Promise<void> {
     if (!drawnSettings || state.busy) return;
-    const { appearance, naming, pins, players, tracing } = state.settings;
-    state.settings = { ...cloneRecipe(drawnSettings), appearance, naming, pins, players, tracing };
+    if (family === 'look') return;
+    // Those of this tab: the others have their own button.
+    for (const path of pendingChanges(state.settings, drawnSettings)[family]) writeSettingPath(state.settings as never, path, structuredClone(readSettingPath(drawnSettings, path)));
     await actions.syncControls();
     actions.touchRecipe();
     sync();

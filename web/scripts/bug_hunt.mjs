@@ -43,23 +43,27 @@ export const faults = page =>
       const box = pane.getBoundingClientRect();
       if (box.left < -1 || box.top < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1) found.push(`panel out of the window: ${pane.className || pane.id}`);
     }
-    if (!document.querySelector('dialog[open]'))
+    if (!document.querySelector('dialog:modal'))
       for (const button of document.querySelectorAll('.bt-root button')) {
         if (!shown(button) || button.disabled) continue;
         const box = button.getBoundingClientRect(),
-          x = box.left + box.width / 2,
           y = box.top + box.height / 2;
-        let clipped = false;
-        for (let up = button.parentElement; up; up = up.parentElement) {
-          if (getComputedStyle(up).overflow === 'visible') continue;
-          const edge = up.getBoundingClientRect();
-          if (x < edge.left || x > edge.right || y < edge.top || y > edge.bottom) clipped = true;
+        // Its middle and both ends.
+        for (const x of [box.left + box.width / 2, box.left + Math.min(8, box.width / 4), box.right - Math.min(8, box.width / 4)]) {
+          let clipped = false;
+          for (let up = button.parentElement; up; up = up.parentElement) {
+            if (getComputedStyle(up).overflow === 'visible') continue;
+            const edge = up.getBoundingClientRect();
+            if (x < edge.left || x > edge.right || y < edge.top || y > edge.bottom) clipped = true;
+          }
+          if (clipped) continue;
+          const top = document.elementFromPoint(x, y);
+          if (top && (button.contains(top) || top.contains(button))) continue;
+          found.push(`covered button: ${name(button)} under ${top ? top.className || top.id || top.tagName : 'nothing'}`);
+          break;
         }
-        if (clipped) continue;
-        const top = document.elementFromPoint(x, y);
-        if (!top || !(button.contains(top) || top.contains(button))) found.push(`covered button: ${name(button)} under ${top ? top.className || top.id || top.tagName : 'nothing'}`);
       }
-    if (!window.__v2Test.world() && !window.__v2Test.summary().busy && !Array.from(document.querySelectorAll('button')).some(button => shown(button) && /generate/i.test(name(button)))) found.push('no map and no way to generate');
+    if (!window.__v2Test.world() && !window.__v2Test.summary().busy && !Array.from(document.querySelectorAll('button')).some(button => shown(button) && (button.matches('.bt-whole, .bt-step-run') || /generate/i.test(name(button))))) found.push('no map and no way to generate');
     return found;
   });
 

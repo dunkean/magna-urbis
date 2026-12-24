@@ -1223,6 +1223,12 @@ body.beta-ui .bt-root .bt-whole {
     width: auto;
     max-height: 62vh;
   }
+  body.beta-ui .bt-root .bt-whole {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--bt-paper);
+  }
 }
 
 /* The short card, then the page's form folded under Advanced. */
@@ -2111,6 +2117,10 @@ body.beta-ui .bt-root :is(.v2-road-session, .v2-wall-session) {
   border-color: var(--bt-line2);
   background: none;
   box-shadow: none;
+}
+/* Roads waiting for their finish, once the tool is put down: above the scale. */
+body.beta-ui .v2-road-session {
+  bottom: calc(var(--bt-dock) + 100px);
 }
 body.beta-ui #machine-notice {
   top: 100px;

@@ -28,6 +28,13 @@
 - A message says when edits made by hand have no lot in a town's new plan.
 - Sea painted inland makes a lake of the painted size.
 - Painting water near a town no longer redraws it unless its own shore changes, and a redrawn town is named.
+- Undo and redo work across roads, houses and ground in any order: a street edit left unfinished no longer locks them, waits for its Finish, and is not lost by another edit.
+- Ctrl+Z works after moving a slider or choosing in a list, beside an open window, and takes back the last corner of a land shape.
+- Battlemaps have exactly the squares announced at every resolution, and the PDF no longer prints extra strips.
+- The title of an exported sheet follows the map until you type your own.
+- New interface: a change waiting for its redraw is no longer forgotten after an edit, and Drop changes only drops those of its tab.
+- New interface: a cancelled generation no longer pushes maps out of the recent ones, and placing nobody no longer empties the undo.
+- New interface: the search and the Changed filter include the main choices of the Land tab, and long translations no longer cover the Undo button.
 - New interface: the Land use tool selects what is already on the map. Click a field, a wood or a marsh, then pick another type, pull its points or remove it. Paint is beside it.
 - New interface: houses, quarters, walls and other objects are outlined under the pointer before you click. Large outlines such as woods are left out, so the pointer stays fluid.
 - A large wood can be selected without slowing the map down: its points appear around the pointer only, and the map no longer freezes while you move or pull a point.

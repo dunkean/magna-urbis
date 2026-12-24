@@ -16,7 +16,7 @@ import { landShapes } from '../landShapes';
 import { landTypeOf, kindOfType, LAND_TYPES, type LandType } from '../landEdits';
 import { shoreStrokeApplying } from '../page/reshore';
 import { editHistoryOf } from '../page/editHistory';
-import { holdMapId, keepShownMap, recentMapCards } from '../page/recentMaps';
+import { recentMapCards, replaceMap } from '../page/recentMaps';
 import { mountTownPlacer, type PlacementIssue } from '../simple/townPlacer';
 import { button, enter, legend, line, make, painted, press, query, setPlain, setText, setTitle, square, words, type LineIcon } from './dom';
 import type { Loan } from './loan';
@@ -363,9 +363,9 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
 
   const settle = (label: string, ...where: Parameters<SettingsPanel['open']>): Extra => ({ label, run: () => settings.open(...where) });
   /** The source of the relief before a heightmap was asked for: given back when the settings close without a picture. */
-  let sourceBefore: string | undefined;
+  let sourceBefore: { id?: string; terrain: PageState['settings']['terrain'] } | undefined;
   function importHeights(): void {
-    sourceBefore ??= query('.source-switch [aria-checked="true"]')?.id;
+    sourceBefore ??= { id: query('.source-switch [aria-checked="true"]')?.id, terrain: structuredClone(state.settings.terrain) };
     press('#source-heightmap');
     settings.open('land', '');
   }
@@ -507,16 +507,14 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     const width = query<HTMLInputElement>('#terrain-width-slider'),
       // A new land takes the place of the map shown, which stays among the recent ones.
       renewed = async (run: () => Promise<unknown>): Promise<void> => {
-        if (state.world) {
-          await keepShownMap(state);
-          holdMapId();
-        }
         revive(state.settings);
-        await run();
+        await replaceMap(state, run);
       },
       random = square('dice', 'Another land', () => {
-        press('#random-seed');
-        void renewed(() => RUN.land.run(actions));
+        void renewed(() => {
+          press('#random-seed');
+          return RUN.land.run(actions);
+        });
       });
     refresh.push(() => (random.disabled = state.busy));
     const places = (): boolean => !!state.world?.settlements?.length,
@@ -566,7 +564,10 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         'Places and roads',
         () => !!state.world,
         () => !!state.world && !settings.waiting('land') && (!places() || !!settings.waiting('places')),
-        () => RUN.places.run(actions),
+        async () => {
+          await RUN.places.run(actions);
+          if (state.world && !places()) actions.toast(words('Nobody lives here: give the map some people to place.'));
+        },
         ...mirrored('People', '[data-demographic-field="population"] input'),
         cultures(
           () => state.settings.options.culture,
@@ -725,11 +726,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     const first = firstPendingGeneration(state.settings, state.pristine ?? state.world, actions.cityTargets());
     if (!first) return actions.toast(words('Nothing has changed since this map. For another land, press the dice.'));
     // Another land takes the place of the map shown, which stays among the recent ones.
-    if (state.world && first.family === 'region') {
-      await keepShownMap(state);
-      holdMapId();
-    }
-    await actions.runFullGeneration();
+    await (first.family === 'region' ? replaceMap(state, () => actions.runFullGeneration()) : actions.runFullGeneration());
   }
   function draw(): void {
     refresh = [];
@@ -854,7 +851,13 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     if (sourceBefore && !settings.isOpen() && !state.busy) {
       const back = sourceBefore;
       sourceBefore = undefined;
-      if (!state.settings.terrain?.sketch && query('#source-heightmap')?.getAttribute('aria-checked') === 'true') press(`#${back}`);
+      if (!state.settings.terrain?.sketch && query('#source-heightmap')?.getAttribute('aria-checked') === 'true') {
+        press(`#${back.id}`);
+        // Going to a heightmap and back writes more than the source.
+        state.settings.terrain = back.terrain;
+        void actions.syncControls();
+        actions.touchRecipe();
+      }
     }
     if (resume) {
       if (state.busy || editHistoryOf(state)?.pending()) return;

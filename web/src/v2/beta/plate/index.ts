@@ -12,7 +12,7 @@ import { isTilted } from '../../../render/world/camera';
 import { isMeshExport } from '../../meshFormats';
 import { isVttExport } from '../../vttFormats';
 import { mapRect } from '../../mapDimensions';
-import { tokenCell } from '../../uvtt';
+import { tokenCell, uvttFrame } from '../../uvtt';
 import { formatDistance, getDistanceUnit } from '../../units';
 import { numberLocale } from '../../i18n';
 import type { IconId } from '../../stageIcons';
@@ -99,9 +99,11 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
     size = make('p', 'hint');
   names.append(make('span', '', 'Size of the names'), namesInput);
   Object.assign(namesInput, { type: 'range', min: '0.4', max: '2', step: '0.1', value: '1' });
+  let typed = false;
   title.type = 'text';
   title.maxLength = 90;
   title.oninput = () => {
+    typed = !!title.value.trim();
     plate.title = title.value;
     draw();
   };
@@ -374,8 +376,8 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
   function measures(): void {
     if (!rect || !state.world) return;
     const unit = getDistanceUnit(),
-      pixels = exportPixelSize(rect, Number(resolution.value)),
       side = hold().cell,
+      pixels = kindOf() === 'table' && side ? uvttFrame(rect, Number(resolution.value), side) : exportPixelSize(rect, Number(resolution.value)),
       large = Math.max(rect.width, rect.height) >= 1000,
       metres = `${formatDistance(rect.width, unit, numberLocale(), large)} × ${formatDistance(rect.height, unit, numberLocale(), large)}`,
       squares = side ? words('{w} × {h} squares', { w: Math.round((rect.width / side) * 10) / 10, h: Math.round((rect.height / side) * 10) / 10 }) : '';
@@ -411,7 +413,8 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
       title.hidden = !plated || !plate.shown.title;
       measure.hidden = !plated || !(plate.shown.scale || plate.shown.border);
       for (const [id, item] of partButtons) item.setAttribute('aria-pressed', String(plate.shown[id]));
-      if (!title.value.trim() && document.activeElement !== title) title.value = plate.title = mapName(state) ?? '';
+      // The name of the map, until another is typed.
+      if (!typed && document.activeElement !== title) title.value = plate.title = mapName(state) ?? '';
       title.setAttribute('aria-label', words('Title'));
       measure.setAttribute('aria-label', words('Scale'));
       plate.locale = numberLocale();

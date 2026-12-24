@@ -240,6 +240,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       entry.onclick = () => {
         field.value = '';
         results.hidden = true;
+        // The keys are the tools' again.
+        field.blur();
         run();
       };
       rows.push(entry);
@@ -384,9 +386,16 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     // The bars of the corners go above the tools as soon as the row is too narrow for the three.
     const beside = (innerWidth - tools.dock.offsetWidth) / 2 - 36;
     document.body.classList.toggle('beta-stacked', !compact.matches && beside < Math.max(view.offsetWidth, scale.offsetWidth));
+    // The search keeps to what the title and the undo leave, whatever the length of their words.
+    const from = title.offsetLeft + title.offsetWidth + 12,
+      to = top.offsetLeft - 12,
+      width = Math.min(560, innerWidth - 1010 > 300 ? innerWidth - 1010 : 300, to - from);
+    if (compact.matches || width < 1) return search.removeAttribute('style');
+    search.style.width = `${width}px`;
+    search.style.left = `${Math.max(from + width / 2, Math.min(to - width / 2, innerWidth / 2))}px`;
   };
   const placed = new ResizeObserver(place);
-  for (const bar of [tools.dock, view, scale]) placed.observe(bar);
+  for (const bar of [tools.dock, view, scale, title, top]) placed.observe(bar);
   window.addEventListener('resize', place);
 
   // ---- the state of the last edit
@@ -483,7 +492,10 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   // ---- what the page shows
   let world = state.world,
     /** The run whose map is being shown. */
-    running: string | undefined;
+    running: string | undefined,
+    /** A project is being opened: its map holds all its settings. */
+    opening = false,
+    entered = false;
   function sync(): void {
     if (!on) return;
     // Mounted after this interface when the page starts with it.
@@ -494,7 +506,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     if (world !== state.world) {
       const first = !world && !!state.world;
       world = state.world;
-      settings.drawn(running);
+      settings.drawn(opening ? 'project' : running);
       // On a phone the panel covers the map; beside it, the next step waits there. A map opened or brought back has none.
       if (first && (tools.current() !== 'new' || compact.matches || !running)) tools.choose('select');
     }
@@ -585,6 +597,15 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       requestAnimationFrame(() => requestAnimationFrame(() => running === mine && (running = undefined)));
     }
   };
+  const loadProject = actions.loadProject;
+  actions.loadProject = async project => {
+    opening = true;
+    try {
+      await loadProject(project);
+    } finally {
+      requestAnimationFrame(() => requestAnimationFrame(() => (opening = false)));
+    }
+  };
   window.addEventListener('v2-recipe-change', later);
   onLanguageChange(later);
   // An edit may end after its last redraw (a question answered at the end of a move).
@@ -618,7 +639,9 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
         loan.take(query('#map-metrics'), whole);
         loan.take(query('#cursor-readout'), scaleBox);
         settings.lend();
-        settings.drawn();
+        // What waited when the page went to another interface still does, unless a run took it there.
+        if (!entered || world !== state.world) settings.drawn(entered ? 'towns' : undefined);
+        entered = true;
         world = state.world;
         tools.start();
         notes.show(true);
