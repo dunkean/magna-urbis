@@ -51,6 +51,11 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 | Azgaar towns reopen with their edits; the preview inside Azgaar | c150979f |
 | Fifth pass, repairs: finished maps after a reload, drawn rivers, imported buildings, moving towns | 13650bc6 |
 | Fifth pass, tools: notes, export frame, film, tracing paper | 81ac86ea |
+| Battlemaps ready to play, sheets to print | a59dd6b1 |
+| Moved towns stay editable | 3234a86e |
+| Large woods: local cuts, lighter handles and outlines | d19d6cb1 |
+| Generation in steps beside the map, three colour themes, duplicate, walls picked on the map | f3977a95 |
+| Editing by hand: roads, walls, inns, undo; battlemap units | 507f33b0 |
 
 ## Known defect, not changed
 
