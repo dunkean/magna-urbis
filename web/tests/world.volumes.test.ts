@@ -577,9 +577,12 @@ describe('world trees', () => {
       layer = createWorldTreesLayer(gl, { inputs: () => inputs, terrain: () => heights, distance: () => 1500, shown: () => true, invalidate: () => {} });
     const inner: number[] = [],
       front: number[] = [];
+    let clock = 0;
     for (let pitch = 0.3; pitch <= 1.2001; pitch += 0.15) {
       const view = frame(gl, { cx: 1200, cy: 1200, scale: 2, pitch, yaw: 0.2 }, heights, W * 2, H * 2);
       for (let pass = 0; pass < 4; pass++) {
+        // The trees stand up over time (TreeRise): the clock runs between the frames.
+        (view as { now: number }).now = clock += 100;
         layer.draw(view);
         while (layer.work!(8, view));
       }
