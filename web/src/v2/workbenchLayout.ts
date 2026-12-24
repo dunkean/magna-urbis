@@ -240,12 +240,13 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   sharedBuildings.className = 'stage-quick';
   sharedBuildings.append(townLayers, quality.element);
   $('.view-strip').append(sharedBuildings);
-  const studio = mountStyleStudio({ getSettings: api.getSettings, getWorld: api.getWorld, appearance: api.appearance, toast: api.toast, isOpen: () => mapAdvanced.panel.matches(':popover-open') });
-  // A closed panel skips its syncs (they resolve the appearance): it catches up when it opens.
+  const studio = mountStyleStudio({ getSettings: api.getSettings, getWorld: api.getWorld, appearance: api.appearance, toast: api.toast, isOpen: () => mapAdvanced.panel.checkVisibility() });
+  // A closed panel skips its syncs (they resolve the appearance): it catches up when it opens. The new interface shows
+  // the panel without its popover, and sends the same event (beta/settings.ts).
   mapAdvanced.panel.addEventListener('toggle', () => studio.sync());
   // The layer order and 2D/3D transition rules of the style on screen, read from the renderer (style/definition.ts);
   // the "Layers" button beside the gear opens the panel at that card.
-  const definition = mountStyleDefinition({ getSettings: api.getSettings, getWorld: api.getWorld, view: api.view, toast: api.toast, isOpen: () => mapAdvanced.panel.matches(':popover-open') });
+  const definition = mountStyleDefinition({ getSettings: api.getSettings, getWorld: api.getWorld, view: api.view, toast: api.toast, isOpen: () => mapAdvanced.panel.checkVisibility() });
   mapAdvanced.panel.addEventListener('toggle', () => definition.sync());
   mapAdvanced.button.after(
     styleDefinitionButton(() => {

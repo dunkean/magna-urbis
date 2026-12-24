@@ -239,7 +239,11 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     for (const { def, home, panel, tab } of parts) {
       const here = def.id === family;
       home?.classList.toggle('bt-on', here && (filtering || !group[family] || def.id === 'places' || def.id === 'town'));
-      panel?.classList.toggle('bt-on', here && (filtering || !!group[family]));
+      const shown = here && (filtering || !!group[family]),
+        opened = shown && !panel?.classList.contains('bt-on');
+      panel?.classList.toggle('bt-on', shown);
+      // Its cards fill when the panel opens, as in the page's own window.
+      if (opened) panel?.dispatchEvent(new Event('toggle'));
       tab.setAttribute('aria-selected', String(def.id === family));
     }
     element.dataset.family = family;

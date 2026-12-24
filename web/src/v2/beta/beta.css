@@ -467,30 +467,32 @@ body.beta-ui .bt-root .bt-menu button {
   display: flex;
   justify-content: center;
   gap: 2px;
-  padding: 7px;
+  padding: 5px 7px;
 }
 body.beta-ui .bt-root .bt-tool {
   position: relative;
   flex-direction: column;
-  gap: 1px;
-  min-width: 80px;
-  min-height: 72px;
-  padding: 5px 4px 3px;
-  font-size: 14.5px;
+  gap: 0;
+  min-width: 78px;
+  min-height: 56px;
+  padding: 3px 7px 2px;
+  font-size: 13.5px;
+  white-space: nowrap;
 }
 .bt-tool .bt-art {
-  width: 42px;
-  height: 42px;
+  width: 34px;
+  height: 34px;
 }
 .bt-tool .bt-line {
-  width: 32px;
-  height: 32px;
-  margin: 5px;
+  width: 26px;
+  height: 26px;
+  margin: 4px;
 }
 .bt-tool kbd {
   position: absolute;
   right: 6px;
-  top: 2px;
+  top: 1px;
+  font-size: 11px;
 }
 body.beta-ui .bt-root :is(.bt-tool, .bt-pic, .bt-segments button)[aria-pressed='true'],
 body.beta-ui .bt-root .bt-index button[aria-current='true'] {
@@ -511,6 +513,136 @@ body.beta-ui .bt-root .bt-index button[aria-current='true'] {
 }
 .bt-tray .bt-legend {
   margin-bottom: 7px;
+}
+/* The tray of a tool in hand: one or two rows, the shortcuts folded behind "more". A new map keeps its large one. */
+.bt-tray:not([data-tray='new'], [hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 7px 12px;
+}
+.bt-tray:not([data-tray='new']) > :is(section, .bt-tray-parts, .bt-sliders, .bt-line-up, p) {
+  margin: 0;
+  padding: 0;
+}
+.bt-tray:not([data-tray='new']) > :is(.bt-sliders, .bt-line-up, .bt-tray-parts) {
+  flex: 1 1 260px;
+}
+.bt-tray:not([data-tray='new']) > .bt-advanced {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin: 0 -12px -7px;
+  padding: 7px 12px 9px;
+}
+.bt-tray:not([data-tray='new']) > .bt-advanced[hidden] {
+  display: none;
+}
+body.beta-ui .bt-root .bt-tray .bt-advanced .bt-chips button {
+  min-height: 32px;
+  padding-block: 2px;
+  font-size: 13.5px;
+}
+.bt-tray .bt-advanced .bt-art {
+  width: 22px;
+  height: 22px;
+}
+body.beta-ui .bt-root .bt-tray:not([data-tray='new']) .bt-pic {
+  width: auto;
+  min-width: 58px;
+  min-height: 48px;
+  padding: 3px 6px;
+  gap: 2px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.bt-tray:not([data-tray='new']) .bt-pic .bt-line {
+  width: 22px;
+  height: 22px;
+}
+.bt-tray:not([data-tray='new']) .bt-swatch {
+  width: 36px;
+  height: 20px;
+}
+.bt-tray:not([data-tray='new']) .bt-sliders {
+  flex-wrap: nowrap;
+  gap: 14px;
+}
+/* The name and the value over the slider. */
+.bt-tray:not([data-tray='new']) .bt-slider {
+  flex: 1 1 90px;
+  grid-template-columns: 1fr auto;
+  gap: 0 8px;
+  min-height: 0;
+  font-size: 13.5px;
+}
+.bt-tray:not([data-tray='new']) .bt-slider input {
+  grid-row: 2;
+  grid-column: 1 / -1;
+}
+.bt-tray:not([data-tray='new']) .bt-line-up > .bt-slider {
+  flex: 0 1 170px;
+}
+.bt-tray:not([data-tray='new']) .bt-line-up > .bt-field {
+  flex: 1 1 240px;
+}
+.bt-line-up > .bt-status {
+  min-width: 110px;
+}
+body.beta-ui .bt-root .bt-more {
+  margin-inline-start: auto;
+  min-height: 34px;
+  padding: 2px 8px;
+  border: 1px solid var(--bt-line2);
+  background: none;
+  font-size: 13px;
+}
+.bt-more .bt-line {
+  width: 15px;
+  height: 15px;
+}
+.bt-more[aria-expanded='true'] .bt-line {
+  transform: rotate(180deg);
+}
+/* The land tool: the shape in hand, or the brush and its radius; then the types, once for both. */
+.bt-tray[data-tray='land'] > section {
+  order: 2;
+  flex: 1 0 100%;
+}
+.bt-tray[data-tray='land'] > .bt-advanced {
+  order: 3;
+}
+.bt-tray[data-tray='land'] > .bt-more {
+  order: 1;
+}
+.bt-tray[data-tray='land'] .bt-pics {
+  justify-content: space-between;
+}
+.bt-tray:is([data-land='pick'], [data-land='held']) > .bt-sliders,
+.bt-tray[data-land='held'] .land-shape-card > .hint[role='status'],
+.bt-tray[data-land='paint'] > .bt-tray-parts,
+.bt-tray [data-land-shape='edit'] {
+  display: none !important;
+}
+.bt-tray .land-shape-card .hint {
+  font-size: 13.5px;
+}
+/* With nothing in hand the shape's own row is only its hint and "Draw a shape". */
+.bt-tray .land-shape-card {
+  gap: 4px 10px;
+}
+.bt-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 8px;
+}
+.bt-pair input {
+  width: 100%;
+  min-width: 0;
 }
 .bt-new {
   display: grid;
@@ -657,6 +789,93 @@ body.beta-ui .bt-root .bt-tilt {
   margin-top: 3px;
   border: 1px solid var(--bt-frame);
   background: linear-gradient(90deg, var(--bt-frame) 25%, transparent 25% 50%, var(--bt-frame) 50% 75%, transparent 75%);
+}
+body.beta-ui .bt-root .bt-overview-open {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.bt-overview {
+  position: absolute;
+  left: -1px;
+  bottom: calc(100% + 8px);
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--bt-line);
+  background: var(--bt-paper);
+  box-shadow: var(--bt-shade);
+}
+.bt-overview[hidden] {
+  display: none;
+}
+.bt-overview #minimap {
+  width: 190px;
+  height: 190px;
+  border: 1px solid var(--bt-line2);
+  cursor: pointer;
+}
+.bt-overview #map-metrics {
+  margin: 0;
+  max-width: 190px;
+  font-size: 12.5px;
+  color: var(--bt-ink2);
+}
+body.beta-ui .bt-scale .cursor-readout {
+  grid-auto-flow: column;
+  justify-content: start;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--bt-ink2);
+}
+body.beta-ui .bt-scale .cursor-readout b {
+  color: var(--bt-ink);
+}
+/* The tilted map: how to move in it, its relief, its trees, how far it is drawn. */
+.bt-camera {
+  right: 24px;
+  bottom: 94px;
+  padding: 9px 14px;
+}
+.bt-camera:not(:has(> #world-bar:not([hidden]))),
+body.beta-settings .bt-camera {
+  display: none;
+}
+body.beta-ui .bt-camera > #world-bar {
+  display: grid;
+  gap: 4px;
+  width: 262px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13.5px;
+}
+body.beta-ui .bt-camera > #world-bar label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+}
+body.beta-ui .bt-camera > #world-bar label[hidden] {
+  display: none;
+}
+body.beta-ui .bt-camera > #world-bar :is(input[type='range'], select) {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+/* What a click would take. */
+body.beta-ui [data-beta-hover] path:first-child {
+  stroke: #2a1c10;
+  stroke-width: 4;
+  opacity: 0.55;
+}
+body.beta-ui [data-beta-hover] path:last-child {
+  stroke: #fff;
+  stroke-width: 1.8;
 }
 .bt-feedback {
   left: 50%;
@@ -1292,9 +1511,6 @@ body.beta-ui .bt-root .bt-card-parts [data-land-shape='edit'] {
 .bt-root .bt-card-parts .land-shape-card label {
   flex-basis: 100%;
 }
-.bt-tray-parts {
-  padding: 0 18px 12px;
-}
 .bt-root :is(.land-shape-card, .construction-layers) label > :is(span, output) {
   white-space: nowrap;
 }
@@ -1526,6 +1742,14 @@ body.beta-ui .bt-root .bt-settings-body :is(.terrain-controls, .chain-scroll, .c
   box-shadow: none;
 }
 body.beta-ui .bt-root .bt-groups > :is(header, nav) {
+  display: none !important;
+}
+/* Every section stands open: the page folds them behind titles this interface does not show. */
+body.beta-ui .bt-root .bt-groups .stage-body[hidden] {
+  display: block !important;
+}
+body.beta-ui .bt-root .bt-groups > .render-pass-introduction,
+body.beta-ui .bt-root .bt-groups :is(.render-pass-status, .render-context):empty {
   display: none !important;
 }
 /* Sections of the page: one is shown at a time, under its own title. */
@@ -1780,6 +2004,18 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     flex-direction: column;
   }
   .bt-look span {
+    display: none;
+  }
+  .bt-camera {
+    right: 78px;
+    bottom: 88px;
+    padding: 6px 10px;
+  }
+  body.beta-ui .bt-camera > #world-bar {
+    width: min(262px, 100vw - 110px);
+  }
+  .bt-tray .land-shape-card > .hint[role='status'],
+  .bt-dock:has(.bt-tray:not([hidden])) ~ .bt-camera {
     display: none;
   }
   .bt-dock:has(.bt-tray:not([hidden])) ~ .bt-view {

@@ -4,6 +4,12 @@
 - New interface: every setting in one panel, with a search, a Changed filter, and what each redraw replaces and keeps. Light and dark themes, and a phone layout.
 - New interface: short cards for houses, lots, blocks, quarters, towns, roads, farms and fields, with every setting under Advanced.
 - New interface: illustration, export, battlemaps, real places and the building window open beside the map, and each editing tool has a single panel.
+- New interface: small tool trays that leave the map in sight, with the shortcuts of each tool behind Advanced.
+- New interface: the Land use tool selects what is already on the map. Point at a field, a wood or a marsh to see its outline, click it, then pick another type, pull its points or remove it. Paint is beside it.
+- New interface: objects are outlined under the pointer before you click.
+- New interface: the walk and flight controls, relief height, 3D trees and view depth are back in the tilted view, with the overview, the position under the pointer, the seed and the population of a new map, and all colour, text, light and name settings.
+- New interface: the search also finds tools, brushes, styles and shortcuts.
+- Every style has its own picture in the style menu.
 - Full interface: the top bar fits the window again in every language with the two interface buttons.
 - The new interface and its editing tools speak all 12 languages of the app. Older untranslated texts of the outline editor and of the bridge and ford review are translated too.
 - Resize, move or turn a house directly on the map by its handles: walls, roof and measurements follow.

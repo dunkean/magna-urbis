@@ -15,6 +15,7 @@ import { mountCard } from './card';
 import { button, enter, line, make, painted, press, query, rose, setPlain, setText, setTitle, square, words } from './dom';
 import { LAYERS_GROUP, mountAreaParts, mountLandParts } from './landParts';
 import { lightSheet } from './lightSheet';
+import { mountHover } from './hover';
 import { createLoan } from './loan';
 import { mountSettings } from './settings';
 import { mountTools } from './tools';
@@ -153,9 +154,11 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   menu.append(
     group(
       item('New map', () => tools.choose('new')),
+      item('Start from an empty page', () => press('#autosave-new')),
       item('Open', () => press('#import-open')),
       item('Save map', () => press('#save-map')),
       item('Copy the code of this map', () => press('#city-code-chip-copy')),
+      item('Copy for debugging', () => press('#city-code-chip-debug')),
       item('Open a code', () => press('#city-code-import')),
       item('Import a real place', () => press('#osm-open')),
       item('Azgaar map', () => press('#city-code-open')),
@@ -223,6 +226,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
           });
       }
       for (const action of Array.from(menu.querySelectorAll('button'))) if (plain(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
+      for (const { label, where, run } of [...tools.entries(), ...lookEntries()]) if (plain(label).includes(wanted)) row(label, where, run);
       for (const found of settings.find(field.value, 24)) row(found.label, found.where, found.open);
       if (!rows.length) {
         const nothing = make('p', 'bt-note', 'Nothing with this name.');
@@ -231,6 +235,16 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     }
     results.replaceChildren(...rows);
     results.hidden = !wanted;
+  }
+  /** The styles by name, and the parts of the look drawn as pictures: they are not rows of a form. */
+  function lookEntries(): { label: string; where: string; run(): void }[] {
+    const where = words('Look'),
+      source = query<HTMLSelectElement>('#map-style');
+    return [
+      ...Array.from(source?.options ?? []).map(option => ({ label: option.textContent ?? '', where: words('Style'), run: () => enter(source, option.value) })),
+      ...['Style', 'Season and light', 'Town drawing', 'Layers', LAYERS_GROUP].map(label => ({ label: words(label), where, run: () => settings.open('look', '') })),
+      { label: words('Overview'), where: words('Map'), run: () => overview(true) },
+    ];
   }
   field.oninput = lookUp;
   field.onkeydown = event => {
@@ -285,10 +299,21 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   // ---- scale and view
   const scale = make('div', 'bt-pane bt-scale'),
     scaleText = make('span'),
-    rule = make('i');
+    rule = make('i'),
+    whole = make('div', 'bt-overview'),
+    wholeOpen = button('', () => overview(whole.hidden), 'bt-overview-open', rose());
   const scaleBox = make('div');
   scaleBox.append(scaleText, rule);
-  scale.append(rose(), scaleBox);
+  scale.append(whole, wholeOpen, scaleBox);
+  whole.hidden = true;
+  setTitle(wholeOpen, 'Overview');
+  /** The whole map in small, with its figures. */
+  function overview(open: boolean): void {
+    whole.hidden = !open;
+    wholeOpen.setAttribute('aria-expanded', String(open));
+  }
+  // The camera of the tilted map: orbit, walk or fly, relief, trees, depth.
+  const camera = make('div', 'bt-pane bt-camera');
   const view = make('div', 'bt-pane bt-view'),
     lookButton = button('', () => (settings.isOpen() ? settings.close() : settings.open('look', '')), 'bt-look', painted('family-display')),
     lookText = make('span'),
@@ -379,7 +404,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   status.hidden = true;
   editFeedback.subscribe(now => on && showStatus(now));
 
-  root.append(make('div', 'bt-neat'), title, menu, search, top, tools.side, card.element, scale, tools.dock, view, status, settings.element);
+  root.append(make('div', 'bt-neat'), title, menu, search, top, tools.side, card.element, scale, tools.dock, view, camera, status, settings.element);
+  const hover = mountHover(state, () => (on ? tools.picks() : undefined));
 
   /** The part of the map the panels leave free, in pixels of the map. */
   function room(): { left: number; top: number; right: number; bottom: number } {
@@ -393,6 +419,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   let world = state.world;
   function sync(): void {
     if (!on) return;
+    // Mounted after this interface when the page starts with it.
+    if (!camera.childElementCount) loan.take(query('#world-bar'), camera);
     if (world !== state.world) {
       const first = !world && !!state.world;
       world = state.world;
@@ -499,12 +527,16 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
         windows.show(true);
         // Its windows open from a panel this interface does not show.
         loan.take(query('#terrain-sketch-host'), root);
+        loan.take(query('#minimap'), whole);
+        loan.take(query('#map-metrics'), whole);
+        loan.take(query('#cursor-readout'), scaleBox);
         settings.lend();
         settings.drawn();
         world = state.world;
         tools.start();
       } else {
         settings.close();
+        hover.clear();
         windows.show(false);
         document.body.classList.remove('beta-settings', 'beta-window', 'beta-empty');
         delete document.body.dataset.betaUse;

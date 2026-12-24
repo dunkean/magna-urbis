@@ -2,12 +2,17 @@
 import { button, enter, legend, make, press, query, setPlain } from './dom';
 import type { Loan } from './loan';
 import { lookGroups, onSlotsChange } from './slots';
-import satellite from '../simple/assets/style-satellite.webp';
-import parchment from '../simple/assets/style-parchment.webp';
-import topographic from '../simple/assets/style-topographic.webp';
+import minimal from '../simple/assets/style-minimal.webp';
+import atlas from '../simple/assets/style-atlas.webp';
 import cadastre from '../simple/assets/style-cadastre.webp';
+import topographic from '../simple/assets/style-topographic.webp';
+import satellite from '../simple/assets/style-satellite.webp';
+import satellitePainted from '../simple/assets/style-satellite-2.webp';
+import paintedMap from '../simple/assets/style-painted-map.webp';
+import parchment from '../simple/assets/style-parchment.webp';
 
-const PICTURES: Record<string, string> = { satellite, parchment, topographic, cadastre };
+/** One view of the same town in each style (scale 0.55, summer, day). */
+const PICTURES: Record<string, string> = { minimal, atlas, cadastre, topographic, satellite, 'satellite-2': satellitePainted, 'painted-map': paintedMap, parchment };
 
 export function mountLook(loan: Loan, host: HTMLElement) {
   const styles = make('div', 'bt-styles'),
@@ -57,7 +62,7 @@ export function mountLook(loan: Loan, host: HTMLElement) {
             picture = make('span', 'bt-style-picture'),
             name = make('span');
           card.dataset.style = id;
-          const image = PICTURES[id] ?? PICTURES[id.replace(/-\d+$/, '')];
+          const image = PICTURES[id];
           if (image) picture.style.backgroundImage = `url("${image}")`;
           else picture.dataset.initial = label.slice(0, 1);
           setPlain(name, label);

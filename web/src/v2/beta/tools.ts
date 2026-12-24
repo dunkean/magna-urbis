@@ -11,9 +11,10 @@ import { ADDED_SETTLEMENT_POPULATION } from '../settlementAdd';
 import { placeSettlement } from '../page/settlementAdd';
 import { stickySelection } from '../editingTools';
 import { landShapes } from '../landShapes';
+import { landTypeOf, kindOfType, LAND_TYPES, type LandType } from '../landEdits';
 import { shoreStrokeApplying } from '../page/reshore';
 import { mountTownPlacer, type PlacementIssue } from '../simple/townPlacer';
-import { button, enter, legend, line, make, painted, press, query, setPlain, setText, setTitle, square, type LineIcon } from './dom';
+import { button, enter, legend, line, make, painted, press, query, setPlain, setText, setTitle, square, words, type LineIcon } from './dom';
 import type { Loan } from './loan';
 import { fillTray, onSlotsChange, type ToolId } from './slots';
 import type { SettingsPanel } from './settings';
@@ -82,6 +83,18 @@ export interface Tools {
   sync(): void;
   start(): void;
   stop(): void;
+  /** What a click on the map would take with the tool in hand. */
+  picks(): 'all' | 'land' | undefined;
+  /** Every tool, brush and shortcut by its name, for the search. */
+  entries(): { label: string; where: string; run(): void }[];
+}
+/** A shortcut of a tool: a control of the page (`press`) or something to do. */
+interface Extra {
+  label: string;
+  press?: string;
+  run?(): void;
+  icon?: IconId;
+  line?: LineIcon;
 }
 
 export function mountTools(state: PageState, actions: PageActions, loan: Loan, settings: SettingsPanel, active: () => boolean, closeCard: () => void): Tools {
@@ -110,6 +123,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   let current: ToolId | 'new' = 'select',
     /** The open tray may be folded to leave the map: the tool stays in hand. */
     choosing = false,
+    /** The shortcuts of the trays are shown. */
+    unfolded = false,
     refresh: (() => void)[] = [],
     leaveTray = (): void => {},
     population = 800,
@@ -156,9 +171,9 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   const zone = (name: string) => query<HTMLInputElement | HTMLSelectElement>(`#zone-layer-tool [data-zone-field="${name}"]`);
   function brush(mode: 'relief' | 'land' | 'water', kind: string): void {
     const own = query(`#zone-layer-tool [data-zone-mode="${mode}"]`);
-    landShapes(state, actions).stop();
     choosing = true;
     try {
+      landShapes(state, actions).stop();
       edit('paths');
       if (own?.getAttribute('aria-pressed') !== 'true') own?.click();
     } finally {
@@ -233,20 +248,25 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     box.append(...content);
     return box;
   };
-  const advanced = (note: string, ...content: Node[]): HTMLElement => {
-    const box = make('div', 'bt-advanced'),
-      title = row('bt-advanced-head', make('h3', '', 'Advanced'));
-    if (note) title.append(make('small', '', note));
-    box.append(title, row('bt-chips', ...content));
+  const go = (label: string, run: () => void, ...pictures: Node[]): HTMLButtonElement => button(label, run, '', ...pictures);
+  /** The shortcuts of a tool, folded under the "more" button of its tray (`note`: what the tool leaves alone). */
+  const advanced = (id: ToolId | 'new', note = ''): HTMLElement => {
+    const box = make('div', 'bt-advanced');
+    if (note) box.append(make('small', '', note));
+    box.append(
+      row(
+        'bt-chips',
+        ...EXTRAS[id]!.map(extra => {
+          const item = go(extra.label, () => runExtra(extra), ...(extra.icon ? [painted(extra.icon)] : extra.line ? [line(extra.line)] : []));
+          // A control of the page that lives in a panel lent only while it is used.
+          if (extra.press) refresh.push(() => (item.disabled = !!query<HTMLButtonElement>(extra.press!)?.disabled));
+          return item;
+        }),
+      ),
+    );
     return box;
   };
-  const go = (label: string, run: () => void, ...pictures: Node[]): HTMLButtonElement => button(label, run, '', ...pictures);
-  /** Opens a control of the page that lives in a panel lent only while it is used. */
-  const page = (label: string, selector: string, icon?: IconId): HTMLButtonElement => {
-    const item = go(label, () => press(selector), ...(icon ? [painted(icon)] : []));
-    refresh.push(() => (item.disabled = !!query<HTMLButtonElement>(selector)?.disabled));
-    return item;
-  };
+  const runExtra = (extra: Extra): void => (extra.run ? extra.run() : press(extra.press!));
   /** The editor panel of the page, in the side pane; the tray steps aside. */
   function openSide(title: string, start: () => void, node: Element | null = query('#editor-dock')): void {
     setText(sideTitle, title);
@@ -310,11 +330,132 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     return box;
   }
 
+  const settle = (label: string, ...where: Parameters<SettingsPanel['open']>): Extra => ({ label, run: () => settings.open(...where) });
+  const AZGAAR: Extra = { label: 'Azgaar map', press: '#city-code-open' },
+    HEIGHTMAP: Extra = { label: 'Import a heightmap', run: () => (press('#source-heightmap'), settings.open('land', '')), icon: 'source-heightmap' },
+    DIAGNOSTICS: Extra = { label: 'Diagnostic layers', run: () => openSide('Diagnostic layers', () => press('[data-editor-open="zones"]')), icon: 'display-layers' },
+    PIN: Extra = { label: 'Drop a pin', run: () => press('#pin-tool'), line: 'pin' },
+    HOUSE_WINDOW: Extra = { label: 'Building window', run: () => press('#building-window-tool'), icon: 'display-3d' },
+    REAL_PLACE: Extra = { label: 'Import a real place', press: '#osm-open' };
+  const EXTRAS: Partial<Record<ToolId | 'new', Extra[]>> = {
+    new: [
+      { ...settle('Land', 'land', ''), icon: 'family-relief' },
+      { ...settle('Places', 'places', ''), icon: 'family-settlements' },
+      { ...settle('Town', 'town', ''), icon: 'family-city' },
+      { label: 'Open a map', press: '#import-open' },
+      { label: 'Open a code', press: '#city-code-import' },
+      REAL_PLACE,
+      AZGAAR,
+      { ...HEIGHTMAP, label: 'Heightmap' },
+    ],
+    ground: [{ label: 'Paint the map', press: '#relief-modify-open', icon: 'family-relief' }, { label: 'Trace coastline', press: '#terrain-coast-trace', icon: 'family-water' }, HEIGHTMAP, DIAGNOSTICS, settle('All land settings', 'land')],
+    water: [
+      { label: 'River from a source', run: () => openSide('Rivers', () => press('[data-network-tool="riverDraw"]')), icon: 'family-water' },
+      { label: 'Reroute or delete a river', run: () => openSide('Rivers', () => press('#rivers-open')), icon: 'family-water' },
+      settle('River settings', 'land', 'relief-theme-water-hydrology'),
+    ],
+    land: [DIAGNOSTICS, settle('Farms and fields', 'places', '')],
+    town: [
+      { label: 'Places', run: () => openSide('Places', () => {}, query('#places-panel')), icon: 'family-settlements' },
+      { label: 'Edit positions', run: () => ((side.hidden = true), press('#move-towns')), line: 'move' },
+      { label: 'Apply positions', press: '#town-positions-apply' },
+      { label: 'Build targeted cities', press: '#towns-only' },
+      settle('Place settings', 'places'),
+      settle('Town settings', 'town'),
+    ],
+    road: [settle('Regional entries', 'places', ''), settle('Road settings', 'places', 'row-settle-roads'), settle('Street settings', 'town', 'row-city-roads')],
+    wall: [settle('Fortification settings', 'town', '')],
+    building: [HOUSE_WINDOW, settle('House settings', 'town', 'row-city-houses')],
+    name: [PIN, { label: 'Pins', press: '#pins-open' }, settle('Origin and culture of names', 'places', ''), settle('Label styles', 'look', 'render-theme-text'), settle('Map title', 'look', 'render-theme-map-naming')],
+    more: [
+      { label: 'Measure', run: () => press('#measure-tool'), line: 'measure' },
+      PIN,
+      HOUSE_WINDOW,
+      DIAGNOSTICS,
+      { label: 'Crop map', press: '#extent-open' },
+      { label: 'Battlemaps', press: '#battlemaps-open' },
+      REAL_PLACE,
+      AZGAAR,
+      { label: 'JSON recipe', press: '#expert-open' },
+      { label: 'Lock the view', run: () => press('#view-lock2d') },
+      { label: 'Settings and engines', run: () => press('#hardware-open'), icon: 'settings-gear' },
+    ],
+  };
+  /** A field of the page's forms, under its own short name. */
+  function mirrored(label: string, selector: string): HTMLElement[] {
+    const source = query<HTMLInputElement>(selector);
+    if (!source) return [];
+    const box = make('label', 'bt-field'),
+      input = make('input');
+    input.type = source.type;
+    for (const limit of ['min', 'max', 'step', 'maxLength'] as const) if (source.getAttribute(limit)) input.setAttribute(limit, source.getAttribute(limit)!);
+    box.append(make('span', '', label), input);
+    input.onchange = () => {
+      enter(query<HTMLInputElement>(selector), input.value);
+      sync();
+    };
+    refresh.push(() => {
+      const from = query<HTMLInputElement>(selector);
+      if (!from || input === document.activeElement) return;
+      input.value = from.value;
+      input.placeholder = from.placeholder;
+    });
+    return [box];
+  }
+
+  // ---- the land tool: a shape of the map in hand, or the brush
+  let painting = false;
+  const shapes = landShapes(state, actions),
+    /** What a swatch of the brush is, for a shape in hand. */
+    typeOf = (kind: string): LandType | undefined => ((LAND_TYPES as readonly string[]).includes(kind) ? (kind as LandType) : undefined);
+  function pickLand(): void {
+    painting = false;
+    choosing = true;
+    try {
+      // Puts the brush down; the shapes then take the clicks.
+      edit('land');
+      shapes.start();
+    } finally {
+      choosing = false;
+    }
+    sync();
+  }
+  function paintLand(kind: string): void {
+    painting = true;
+    brush('land', kind);
+  }
+  /** A swatch: what the shape in hand becomes; with nothing in hand, what the brush paints. */
+  function useLand(kind: string): void {
+    const type = typeOf(kind);
+    if (painting || !(shapes.selected() || shapes.emptied())) return paintLand(kind);
+    void (type ? shapes.setType(type) : shapes.remove()).catch(error => actions.toast(String(error), true));
+  }
+  const landShown = (): string | undefined => {
+    if (painting) return zone('land')?.value;
+    const held = shapes.selected();
+    return held && (LAND.some(([kind]) => kind === landTypeOf(held.area)) ? landTypeOf(held.area) : kindOfType(landTypeOf(held.area)).kind);
+  };
+  shapes.subscribe(() => {
+    if (!active() || current !== 'land' || choosing) return;
+    // Escape with nothing in hand puts the tool down.
+    if (!painting && !shapes.active() && !state.busy) return choose('select');
+    sync();
+  });
+
+  const brushes = (mode: 'relief' | 'water' | 'land', entries: readonly (readonly [string, string, Node])[], now: () => string | undefined, pick: (value: string) => void): HTMLElement =>
+    block(
+      '',
+      choices(
+        entries.filter(([value]) => zone(mode)?.querySelector(`option[value="${value}"]`)),
+        now,
+        pick,
+      ),
+    );
+  const radius = (): HTMLElement => zoneSlider('Radius', 'radius', value => formatDistance(Math.round(value), getDistanceUnit()));
   const TRAYS: Record<ToolId | 'new', () => Node[]> = {
     select: () => [],
     new: () => {
-      const people = query<HTMLInputElement>('[data-demographic-field="population"] input'),
-        width = query<HTMLInputElement>('#terrain-width-slider');
+      const width = query<HTMLInputElement>('#terrain-width-slider');
       const main = row(
         'bt-new',
         block(
@@ -347,90 +488,66 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
             () => state.settings.options.culture,
             value => enter(query<HTMLSelectElement>('#option-culture'), value),
           ),
+          row('bt-pair', ...mirrored('People', '[data-demographic-field="population"] input'), ...mirrored('Seed', '#seed')),
         ),
       );
-      void people;
       const draw = button('Draw the map', () => void actions.runFullGeneration(), 'bt-main-button bt-draw'),
         random = square('dice', 'Another land', () => {
           press('#random-seed');
           void actions.runFullGeneration();
         });
       refresh.push(() => (draw.disabled = random.disabled = state.busy));
-      const more = advanced(
-        '',
-        ...(['land', 'places', 'town'] as const).map(id => go({ land: 'Land', places: 'Places', town: 'Town' }[id], () => settings.open(id, ''), painted(({ land: 'family-relief', places: 'family-settlements', town: 'family-city' } as const)[id]))),
-        page('Open a map', '#import-open'),
-        page('Open a code', '#city-code-import'),
-        page('Import a real place', '#osm-open'),
-        go('Azgaar map', () => press(AZGAAR)),
-        go('Heightmap', () => (press('#source-heightmap'), settings.open('land', '')), painted('source-heightmap')),
-      );
+      const more = advanced('new');
       more.append(row('bt-run', random, draw));
       return [main, more];
     },
     ground: () => [
-      block(
-        'Ground',
-        choices(
-          RELIEF.filter(([value]) => zone('relief')?.querySelector(`option[value="${value}"]`)).map(([value, label, icon]) => [value, label, line(icon)] as const),
-          () => zone('relief')?.value,
-          value => brush('relief', value),
-        ),
+      brushes(
+        'relief',
+        RELIEF.map(([value, label, icon]) => [value, label, line(icon)] as const),
+        () => zone('relief')?.value,
+        value => brush('relief', value),
       ),
       row(
         'bt-sliders',
-        zoneSlider('Radius', 'radius', value => formatDistance(Math.round(value), getDistanceUnit())),
+        radius(),
         zoneSlider('Amount', 'amount', value => `${Math.round(value)} m`),
         zoneSlider('Edge', 'hardness', value => `${Math.round(value)} %`),
       ),
-      advanced(
-        'Water, farms and towns keep their ground. Rivers are not rerouted.',
-        page('Paint the map', '#relief-modify-open', 'family-relief'),
-        page('Trace coastline', '#terrain-coast-trace', 'family-water'),
-        go('Import a heightmap', () => (press('#source-heightmap'), settings.open('land', '')), painted('source-heightmap')),
-        go('Diagnostic layers', layers, painted('display-layers')),
-        go('All land settings', () => settings.open('land')),
-      ),
+      advanced('ground', 'Water, farms and towns keep their ground. Rivers are not rerouted.'),
     ],
     water: () => [
-      block(
-        'Water',
-        choices(
-          WATER.map(([value, label, colour]) => [value, label, swatch(colour, value)] as const),
-          () => zone('water')?.value,
-          value => brush('water', value),
-        ),
+      brushes(
+        'water',
+        WATER.map(([value, label, colour]) => [value, label, swatch(colour, value)] as const),
+        () => zone('water')?.value,
+        value => brush('water', value),
       ),
-      row(
-        'bt-sliders',
-        zoneSlider('Radius', 'radius', value => formatDistance(Math.round(value), getDistanceUnit())),
-      ),
-      advanced(
-        'Shores and rivers are computed when you release.',
-        go('River from a source', () => openSide('Rivers', () => press('[data-network-tool="riverDraw"]')), painted('family-water')),
-        go('Reroute or delete a river', () => openSide('Rivers', () => press('#rivers-open')), painted('family-water')),
-        go('River settings', () => settings.open('land', 'relief-theme-water-hydrology')),
-      ),
+      row('bt-sliders', radius()),
+      advanced('water', 'Shores and rivers are computed when you release.'),
     ],
-    land: () => [
-      block(
-        'Land use',
-        choices(
-          LAND.filter(([value]) => zone('land')?.querySelector(`option[value="${value}"]`)).map(([value, label, colour]) => [value, label, swatch(colour, value)] as const),
-          () => zone('land')?.value,
-          value => brush('land', value),
+    land: () => {
+      const mode = make('div', 'bt-segments'),
+        pick = button('Edit existing', pickLand),
+        paint = button('Paint', () => paintLand(landShown() ?? zone('land')?.value ?? 'forest'));
+      mode.append(pick, paint);
+      refresh.push(() => {
+        pick.setAttribute('aria-pressed', String(!painting));
+        paint.setAttribute('aria-pressed', String(painting));
+        tray.dataset.land = painting ? 'paint' : shapes.selected() ? 'held' : 'pick';
+      });
+      return [
+        mode,
+        row('bt-sliders', radius()),
+        brushes(
+          'land',
+          LAND.map(([value, label, colour]) => [value, label, swatch(colour, value)] as const),
+          landShown,
+          useLand,
         ),
-      ),
-      row(
-        'bt-sliders',
-        zoneSlider('Radius', 'radius', value => formatDistance(Math.round(value), getDistanceUnit())),
-      ),
-      advanced(
-        'Water, farms and towns are left out.',
-        go('Diagnostic layers', layers, painted('display-layers')),
-        go('Farms and fields', () => settings.open('places', '')),
-      ),
-    ],
+        advanced('land', 'Water, farms and towns are left out.'),
+      ];
+    },
     town: () => {
       const status = make('span', 'bt-status'),
         build = button('Build', placer.build, 'bt-main-button');
@@ -441,102 +558,40 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         build.disabled = !placer.ready() || state.busy;
       });
       return [
-        block(
-          'New town',
-          row(
-            'bt-line-up',
-            slider(
-              'People',
-              0,
-              100,
-              () => positionOf(population),
-              value => ((population = populationAt(value)), placer.redraw()),
-              () => population.toLocaleString(numberLocale()),
-            ),
-            cultures(
-              () => culture || state.settings.options.culture,
-              value => (culture = value),
-            ),
-            status,
-            build,
+        row(
+          'bt-line-up',
+          slider(
+            'People',
+            0,
+            100,
+            () => positionOf(population),
+            value => ((population = populationAt(value)), placer.redraw()),
+            () => population.toLocaleString(numberLocale()),
           ),
+          cultures(
+            () => culture || state.settings.options.culture,
+            value => (culture = value),
+          ),
+          status,
+          build,
         ),
-        advanced(
-          '',
-          go('Places', () => openSide('Places', () => {}, query('#places-panel')), painted('family-settlements')),
-          go('Edit positions', () => ((side.hidden = true), press('#move-towns')), line('move')),
-          page('Apply positions', '#town-positions-apply'),
-          page('Build targeted cities', '#towns-only'),
-          go('Place settings', () => settings.open('places')),
-          go('Town settings', () => settings.open('town')),
-        ),
+        advanced('town'),
       ];
     },
     road: () => {
       const shortcuts = make('div', 'bt-borrowed');
       loan.take(query('.v2-network-shortcuts'), shortcuts);
-      return [
-        block('', shortcuts, make('p', 'bt-note', 'Click a street or a road to edit it. Finish computes the towns it crosses once.')),
-        advanced(
-          '',
-          go('Regional entries', () => settings.open('places', '')),
-          go('Road settings', () => settings.open('places', 'row-settle-roads')),
-          go('Street settings', () => settings.open('town', 'row-city-roads')),
-        ),
-      ];
+      return [block('', shortcuts, make('p', 'bt-note', 'Click a street or a road to edit it. Finish computes the towns it crosses once.')), advanced('road')];
     },
-    wall: () => [
-      block('', make('p', 'bt-note', 'Click a town wall to edit it: its line, its gates, its posterns.')),
-      advanced(
-        '',
-        go('Fortification settings', () => settings.open('town', '')),
-      ),
-    ],
+    wall: () => [block('', make('p', 'bt-note', 'Click a town wall to edit it: its line, its gates, its posterns.')), advanced('wall')],
     building: () => {
       const search = make('div', 'bt-borrowed');
       loan.take(query('#building-place-search'), search);
-      return [
-        block('Buildings', search),
-        advanced(
-          'Click a building on the map to open its card.',
-          go('Building window', () => press('#building-window-tool'), painted('display-3d')),
-          go('House settings', () => settings.open('town', 'row-city-houses')),
-        ),
-      ];
+      return [block('', search), make('p', 'bt-note', 'Click a building on the map to open its card.'), advanced('building')];
     },
-    name: () => [
-      block('', make('p', 'bt-note', 'Click a name on the map to edit it.')),
-      advanced(
-        '',
-        go('Drop a pin', () => press('#pin-tool'), line('pin')),
-        page('Pins', '#pins-open'),
-        go('Origin and culture of names', () => settings.open('places', '')),
-        go('Label styles', () => settings.open('look', 'render-theme-text')),
-        go('Map title', () => settings.open('look', 'render-theme-map-naming')),
-      ),
-    ],
-    more: () => [
-      block(
-        'More tools',
-        row(
-          'bt-chips',
-          go('Measure', () => press('#measure-tool'), line('measure')),
-          go('Drop a pin', () => press('#pin-tool'), line('pin')),
-          go('Building window', () => press('#building-window-tool'), painted('display-3d')),
-          go('Diagnostic layers', layers, painted('display-layers')),
-          page('Crop map', '#extent-open'),
-          page('Battlemaps', '#battlemaps-open'),
-          go('Import a real place', () => press('#osm-open')),
-          go('Azgaar map', () => press(AZGAAR)),
-          page('JSON recipe', '#expert-open'),
-          go('Lock the view', () => press('#view-lock2d')),
-          go('Settings and engines', () => press('#hardware-open'), painted('settings-gear')),
-        ),
-      ),
-    ],
+    name: () => [block('', make('p', 'bt-note', 'Click a name on the map to edit it.')), advanced('name')],
+    more: () => [advanced('more')],
   };
-  const AZGAAR = '#city-code-open';
-  const layers = (): void => openSide('Diagnostic layers', () => press('[data-editor-open="zones"]'));
   /** The width slider of the page counts metres over a wide range: equal steps of ours multiply the width. */
   const scaled = (input: HTMLInputElement): number => (100 * Math.log(Number(input.value) / Number(input.min))) / Math.log(Number(input.max) / Number(input.min));
   const unscaled = (input: HTMLInputElement, at: number): number => {
@@ -574,8 +629,28 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       leaveTray = fillTray(extra, current);
       if (extra.childElementCount) (sided ? sideTop : tray).insertBefore(extra, sided ? null : tray.querySelector(':scope > .bt-advanced'));
     }
+    // The shortcuts stay folded: the map keeps the room. "More" is only shortcuts, a new map needs its button.
+    const extras = sided || current === 'new' || current === 'more' ? null : tray.querySelector<HTMLElement>(':scope > .bt-advanced');
+    if (extras) {
+      const more = button(
+        'Advanced',
+        () => {
+          unfolded = !unfolded;
+          fold();
+        },
+        'bt-more',
+        line('down'),
+      );
+      extras.before(more);
+      const fold = (): void => {
+        extras.hidden = !unfolded;
+        more.setAttribute('aria-expanded', String(unfolded));
+      };
+      fold();
+    }
     tray.hidden = !tray.childElementCount;
     tray.dataset.tray = current;
+    delete tray.dataset.land;
   }
   /** Shows the panel of a tool; `start` puts the tool in hand, unless the page just did. */
   function openSided(id: ToolId, start: boolean): void {
@@ -625,7 +700,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       if (state.world) {
         if (id === 'ground') brush('relief', zone('relief')?.value || 'raise');
         else if (id === 'water') brush('water', zone('water')?.value || 'land');
-        else if (id === 'land') brush('land', zone('land')?.value || 'forest');
+        else if (id === 'land') pickLand();
         else if (id === 'town') (edit('placement'), placer.start());
         else if (id === 'building') press('[data-editor-open="city"]');
         else openSided(id as ToolId, true);
@@ -650,6 +725,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
   function sync(): void {
     if (!active()) return;
+    // The brush was put down (Escape, an undo): back to the shapes.
+    if (current === 'land' && painting && !choosing && !state.busy && query('#zone-layer-tool [data-zone-mode="land"]')?.getAttribute('aria-pressed') !== 'true') return pickLand();
     document.body.dataset.betaUse = current;
     buttons.forEach(item => item.setAttribute('aria-pressed', String(item.dataset.betaTool === current)));
     for (const run of refresh) run();
@@ -666,6 +743,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     if (!active() || choosing) return;
     const token = (event as CustomEvent<string>).detail;
     if (token === '3d' || (token === 'busy' && shoreStrokeApplying()) || token === 'family') return;
+    // An undo or the end of an edit: the land tool stays in hand.
+    if (token === 'busy' && current === 'land') return;
     if ((current === 'road' || current === 'water' || current === 'name' || current === 'wall') && (token === 'paths' || token.startsWith('network:') || token === 'walls' || token === 'labels')) return;
     if ((current === 'building' || current === 'select') && stickySelection(token, true)) return;
     if (current === 'select' || current === 'building') {
@@ -710,6 +789,22 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   return {
     dock,
     side,
+    picks: () => (current === 'land' ? (painting || shapes.drawing() ? undefined : 'land') : (current === 'select' || current === 'building') && query('#select-tool')?.getAttribute('aria-pressed') === 'true' ? 'all' : undefined),
+    entries() {
+      const out = TOOLS.filter(tool => tool.id !== 'more').map(tool => ({ label: words(tool.label), where: words('Tool'), run: () => choose(tool.id) }));
+      const kinds = (tool: ToolId, list: readonly (readonly [string, string, ...unknown[]])[], use: (value: string) => void): void => {
+        for (const [value, label] of list) out.push({ label: words(label), where: words(TOOLS.find(each => each.id === tool)!.label), run: () => (choose(tool), use(value)) });
+      };
+      kinds('ground', RELIEF, value => brush('relief', value));
+      kinds('water', WATER, value => brush('water', value));
+      kinds('land', LAND, paintLand);
+      for (const [id, extras] of Object.entries(EXTRAS) as [ToolId | 'new', Extra[]][])
+        for (const extra of extras) {
+          const label = words(extra.label);
+          if (!out.some(entry => entry.label === label)) out.push({ label, where: words(TOOLS.find(tool => tool.id === id)?.label ?? 'New map'), run: () => (extra.run && current !== id && id !== 'new' && id !== 'more' && choose(id), runExtra(extra)) });
+        }
+      return out;
+    },
     current: () => current,
     choose,
     sync,

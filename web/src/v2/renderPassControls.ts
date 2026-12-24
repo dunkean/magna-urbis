@@ -254,7 +254,7 @@ export function mountRenderPassControls(panel: HTMLElement, api: { getSettings()
   function sync() {
     names.sync();
     index.sync();
-    if (!panel.matches(':popover-open')) return;
+    if (!panel.checkVisibility()) return;
     const appearance = renderControlValues(api.getSettings()),
       recipe = appearance.composition!;
     const mode = document.getElementById('view3d')?.getAttribute('aria-pressed') === 'true' ? '3D' : '2D';
