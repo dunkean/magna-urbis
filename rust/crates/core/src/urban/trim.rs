@@ -997,8 +997,10 @@ pub(super) fn footprint(layout: &mut Layout) {
         }
         laps.lap("phases");
         // Unused quarters retain their indices for edits and parcel provenance.
-        // Their outlines are display data after the final allocation.
-        let outlines = super::par::map(&layout.quarters, |_, q| {
+        // Their outlines are display data after the final allocation. A quarter removed by hand keeps its own: it is
+        // chosen again by it.
+        let outlines = super::par::map(&layout.quarters, |i, q| {
+            if super::edits::quarter_removed(layout, i) { return q.shape.clone(); }
             kept.clip_whole(&q.shape).into_iter().max_by(|a,b|g::area(a).total_cmp(&g::area(b)))
                 .unwrap_or(Shape {outer:vec![],holes:vec![]})
         });

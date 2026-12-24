@@ -6,7 +6,7 @@ import { distToSeg, pointInRing } from '../gen/geo/poly';
 import { activitySitesOf } from './activitySites';
 import { buildingAt, townUrban } from './edits';
 import { nativeCityRecords } from './nativeProducts';
-import { areaRings, unbuiltBlock } from './areaUse';
+import { areaRings, emptiedQuarter, quarterNear, unbuiltBlock } from './areaUse';
 
 export type EntityKind = 'building' | 'gate' | 'tower' | 'moat' | 'fort' | 'wall' | 'bridge' | 'harbour' | 'farm' | 'isolated' | 'street' | 'road' | 'river' | 'lake' | 'sea' | 'parcel' | 'block' | 'quarter' | 'settlement';
 export type TownHit = { settlement: string; index: number; building: UrbanLayer['buildings'][number] };
@@ -79,7 +79,7 @@ function townAt(world: World, p: Vec2, reach: number): Settlement | undefined {
   // The land a town laid out and left unbuilt is outside its footprint, and still its own.
   const unbuilt = (s: Settlement) => {
     const layout = nativeCityRecords(world)?.[s.key]?.layouts[0];
-    return !!layout?.blocks.some((block, i) => unbuiltBlock(layout, i) && inside(block.shape, p));
+    return !!layout && (layout.blocks.some((block, i) => unbuiltBlock(layout, i) && inside(block.shape, p)) || layout.quarters.some((quarter, i) => emptiedQuarter(layout, i) && inside(quarter.shape, p)));
   };
   return towns.find(s => townUrban(world, s.key)?.footprintH?.some(shape => inside(shape, p))) ?? towns.find(unbuilt) ?? towns.find(s => distance(s) <= Math.max(s.radius, reach));
 }
@@ -91,7 +91,15 @@ function townEntities(world: World, town: Settlement, p: Vec2, tolerance: number
   if (!urban) return { own, land };
   const entity = (kind: EntityKind, index: number, rings: Vec2[][], hit?: TownHit): Entity => ({ kind, town: town.key, index, rings, point: p, ...(hit ? { hit } : {}) });
   const block = urban.blocks.findIndex(ring => ring.length >= 3 && pointInRing(ring, p)),
-    quarter = urban.blockInfo[block]?.quarter ?? urban.quarters.findIndex(q => q.poly.outer.length >= 3 && inside(q.poly, p));
+    held = urban.blockInfo[block]?.quarter ?? urban.quarters.findIndex(q => q.poly.outer.length >= 3 && inside(q.poly, p)),
+    // Between two quarters, on the town's own ground.
+    quarter =
+      held < 0 && urban.footprintH?.some(shape => inside(shape, p))
+        ? quarterNear(
+            urban.quarters.map(q => q.poly),
+            p,
+          )
+        : held;
   if (detail) {
     const found = picked ?? buildingAt(world, p),
       hit = found?.settlement === town.key ? found : undefined;

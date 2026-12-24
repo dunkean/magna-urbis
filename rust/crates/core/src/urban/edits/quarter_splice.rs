@@ -185,6 +185,12 @@ pub(in crate::urban) fn redraw_retained(
     let mut edits = BTreeMap::new();
     for &q in &retained.quarters {
         let old = base.quarters.get(q).ok_or("The selected quarter is missing from the retained town.")?;
+        // A removed quarter takes nothing from the variant plan, which may have dropped its outline with its land.
+        if config.overrides.quarters.get(&q.to_string()).is_some_and(|o| o.deleted == Some(true)) {
+            variant.quarters.get_mut(q).ok_or("The regenerated plan lost the selected quarter.")?.shape = old.shape.clone();
+            edits.insert(q, QuarterEdit { deleted: true, salt: false, shape: false });
+            continue;
+        }
         let new = variant.quarters.get(q).ok_or("The regenerated plan lost the selected quarter.")?;
         // Finishing the canonical plan can retrim the edge of this quarter.
         // Identify it by the majority of *both* footprints, then constrain all
@@ -208,10 +214,7 @@ pub(in crate::urban) fn redraw_retained(
             return Err(format!("The regenerated plan could not identify the selected quarter {q}."));
         }
         if !reshaped { variant.quarters[q].shape = old.shape.clone(); }
-        edits.insert(q, QuarterEdit {
-            deleted: config.overrides.quarters.get(&q.to_string()).is_some_and(|o| o.deleted == Some(true)),
-            salt: true, shape: reshaped,
-        });
+        edits.insert(q, QuarterEdit { deleted: false, salt: true, shape: reshaped });
     }
     // An edited culture can add a phase. Append it once without changing the
     // phase index of any retained neighbour; splice maps variant block phases by identity.

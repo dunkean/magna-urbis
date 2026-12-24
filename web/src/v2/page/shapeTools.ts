@@ -9,7 +9,7 @@
  */
 import type { PageActions, PageState } from './contract';
 import type { Vec2, World } from '../../gen/types';
-import type { Shape } from '../../../../rust/bridge/urban';
+import type { Layout, Shape } from '../../../../rust/bridge/urban';
 import type { V2Settings } from '../contracts';
 import type { Entity, TownHit } from '../entityPick';
 import { inscribed, pointInRing } from '../../gen/geo/poly';
@@ -24,7 +24,7 @@ import { previewBuildingPlacement, townUrban } from '../edits';
 import { editableContours, settingsForContourEdit, type ContourKind, type ContourTarget } from '../contourEdits';
 import { contourProblem } from '../contourGeometry';
 import { canDrawCurtain, editableWalls, insertVertex, moveVertex, removeVertex, wallShapeRefusal, wallShapeTarget, type WallShape, type WallShapeTarget } from '../wallShape';
-import { areaRings, AREA_USES, areaUseOf, harbourAllowed, settingsWithAreaUse, unbuiltBlock, unbuiltQuarter, type AreaRef, type AreaUse } from '../areaUse';
+import { areaRings, AREA_USES, areaUseOf, emptiedQuarter, harbourAllowed, needsBlocks, openUse, settingsWithAreaUse, unbuiltBlock, unbuiltQuarter, type AreaRef, type AreaUse } from '../areaUse';
 import { compatibleBuildingTypes, polygonArea } from '../urbanEditOptions';
 import { urbanRoleChoices } from '../urbanRoleNames';
 import { overrideEntries } from '../subdivisionGroup';
@@ -34,8 +34,14 @@ import { OUTLINES_ON_RETAINED_PLAN } from '../urbanEditMerge';
 import { commitHouseEdit, houseEditTarget, houseIndexOf, houseTransformEdit, withHouseTransform, type HouseEditTarget } from './houseEditTools';
 import { commitWallShape } from './wallEditor';
 import { outlineResult, runTownEdit } from './mapEditing';
+import { editHistoryOf } from './editHistory';
 import { $ } from './dom';
 import '../shapeTools.css';
+
+const NO_STREET = 'No street reaches this ground, so no house can stand here. Draw a road to it, then choose again. A garden or a square needs no street.';
+const TOO_SMALL = 'This ground is too small for a building. It can be a garden or a square.';
+/** The least ground a house lot takes, in m². */
+const LEAST_GROUND = 100;
 
 const OUTLINE_WAITS = 'The new quarter outline is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.';
 const WALL_WAITS = 'The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.';
@@ -48,7 +54,10 @@ const TEXTS = [
   'This wall cannot be drawn there.',
   'Wait for the current generation to finish.',
   'The edit could not be applied; the previous state is kept.',
-  'Nothing can be built here: no street reaches this ground, or it is too small.',
+  NO_STREET,
+  TOO_SMALL,
+  'Draw a road here',
+  'Move a wall',
   OUTLINE_WAITS,
   'Regenerate the quarter',
   'Put the outline back',
@@ -96,6 +105,7 @@ const AREA_KINDS: readonly string[] = ['quarter', 'block', 'parcel'];
 const SELECTING = new Set(['buildings', 'selection', 'busy', 'family']);
 const layoutOf = (world: World | undefined, town: string) => nativeCityRecords(world)?.[town]?.layouts[0];
 
+const groundOf = (layout: Layout | undefined, area: AreaRef): number => (layout ? areaRings(layout, area.kind, area.index).reduce((sum, outer) => sum + polygonArea({ outer }), 0) : 0);
 /** The edit id of a picked area. */
 export function areaId(state: PageState, town: string, kind: ContourKind, index: number): string | undefined {
   const layout = layoutOf(state.world, town);
@@ -278,8 +288,9 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
     if (!world) return hide();
     const all = editableContours(world, selection.kind, state.settings).filter(target => target.town === selection.town),
       target = all.find(target => target.id === selection.id);
-    // An unused quarter has no outline of its own: its blocks can be chosen, its limits cannot be pulled.
-    if (!target) return hide();
+    // An unused quarter has no outline of its own: its blocks can be chosen, its limits cannot be pulled. An emptied one
+    // takes a use first.
+    if (!target || (selection.kind === 'quarter' && emptiedQuarter(target.layout, target.index))) return hide();
     const outline = target.shape.outer,
       from = JSON.stringify(outline);
     let near: ContourTarget[] | undefined;
@@ -329,10 +340,10 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
       },
     );
   }
-  async function commitTown(scope: EditScope, town: string, settings: V2Settings, label: string, check?: Parameters<typeof runTownEdit>[2]['check']): Promise<string | undefined> {
+  async function commitTown(scope: EditScope, town: string, settings: V2Settings, label: string, check?: Parameters<typeof runTownEdit>[2]['check'], then?: Parameters<typeof runTownEdit>[2]['then']): Promise<string | undefined> {
     if (state.busy) return 'Wait for the current generation to finish.';
     try {
-      return await editFeedback.update(scope, () => runTownEdit(state, actions, { town, settings, label, check }));
+      return await editFeedback.update(scope, () => runTownEdit(state, actions, { town, settings, label, check, then }));
     } catch (error) {
       return failure(error);
     }
@@ -365,7 +376,9 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
           if (refusal === 'invalid-ring') return 'The outline must enclose an area without touching or crossing itself.';
           if (refusal || !draft) return 'This wall cannot be drawn there.';
           if (state.busy) return 'Wait for the current generation to finish.';
-          const apply = async () => ((await editFeedback.update('town', () => commitWallShape(state, actions, target, draft))) ? undefined : 'This wall cannot be drawn there.');
+          const shape = () => commitWallShape(state, actions, target, draft),
+            history = editHistoryOf(state),
+            apply = async () => ((await editFeedback.update('town', () => (history ? history.edit('Move a wall', shape) : shape()))) ? undefined : 'This wall cannot be drawn there.');
           wait(selection, 'town', { from, points: draft.ring, draft, reason: WALL_WAITS, action: 'Regenerate the town' }, apply);
         },
       },
@@ -402,7 +415,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
   }
 
   // ---------------------------------------------------------------------------------------------- unbuilt areas under the pointer
-  /** Unbuilt blocks of the world on screen, listed once per world. */
+  /** Unbuilt blocks and emptied quarters of the world on screen, listed once per world. */
   let unbuilt: { world: World; blocks: { ring: Vec2[]; box: [number, number, number, number] }[] } | undefined,
     pointer: { x: number; y: number } | undefined,
     hoverFrame = 0,
@@ -417,9 +430,10 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
     if (unbuilt?.world === world) return unbuilt.blocks;
     const blocks = Object.values(nativeCityRecords(world) ?? {}).flatMap(record => {
       const layout = record.layouts[0];
-      return (layout?.blocks ?? []).flatMap((block, i) => {
-        const ring = block.shape.outer;
-        if (!unbuiltBlock(layout, i) || ring.length < 3) return [];
+      if (!layout) return [];
+      const rings = [...layout.blocks.flatMap((block, i) => (unbuiltBlock(layout, i) ? [block.shape.outer] : [])), ...layout.quarters.flatMap((quarter, i) => (emptiedQuarter(layout, i) ? [quarter.shape.outer] : []))];
+      return rings.flatMap(ring => {
+        if (ring.length < 3) return [];
         const xs = ring.map(p => p.x),
           ys = ring.map(p => p.y);
         return [{ ring, box: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] as [number, number, number, number] }];
@@ -473,15 +487,18 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
 
   // ---------------------------------------------------------------------------------------------- uses
   async function setUse(area: AreaRef, use: AreaUse | { role: string }): Promise<string | undefined> {
-    const settings = settingsWithAreaUse(state.settings, state.world, area, use);
+    const again = area.kind === 'quarter' && needsBlocks(use) && emptiedQuarter(layoutOf(state.world, area.town), area.index),
+      settings = settingsWithAreaUse(state.settings, state.world, area, again ? 'automatic' : use);
     if (!settings) return 'The edit could not be applied; the previous state is kept.';
-    const built = typeof use === 'object' || (use !== 'nothing' && use !== 'automatic');
-    return commitTown(area.kind, area.town, settings, area.kind === 'quarter' ? 'Change a quarter' : 'Change a block', (updated, before) => {
+    const built = !openUse(use),
+      then = again ? (updated: World) => settingsWithAreaUse(settings, updated, area, use) : undefined;
+    const check = (updated: World, before: World): string | undefined => {
       const was = layoutOf(before, area.town),
         now = layoutOf(updated, area.town),
         empty = (layout: typeof now) => (area.kind === 'quarter' ? unbuiltQuarter(layout, area.index) : unbuiltBlock(layout, area.index));
-      return built && empty(was) && empty(now) ? 'Nothing can be built here: no street reaches this ground, or it is too small.' : undefined;
-    });
+      return built && empty(was) && empty(now) ? (groundOf(now, area) < LEAST_GROUND ? TOO_SMALL : NO_STREET) : undefined;
+    };
+    return commitTown(area.kind, area.town, settings, area.kind === 'quarter' ? 'Change a quarter' : 'Change a block', check, then);
   }
 
   const api: ShapeTools = {
@@ -554,6 +571,16 @@ export function mountAreaUse(host: HTMLElement, state: PageState, area: AreaRef)
     root.classList.remove('is-working');
     status.hidden = !refusal;
     status.textContent = refusal ? translate(refusal) : '';
+    if (refusal !== NO_STREET) return;
+    const road = document.createElement('button');
+    road.type = 'button';
+    road.dataset.areaRoad = '';
+    road.textContent = translate('Draw a road here');
+    road.onclick = () => {
+      const { x, y } = inscribed(areaRings(layoutOf(state.world, area.town)!, area.kind, area.index)[0], []).c;
+      state.roadEditor.start('draw', { x, y });
+    };
+    status.append(' ', road);
   };
   const grid = document.createElement('div');
   grid.className = 'area-use-grid';
@@ -587,7 +614,8 @@ export function mountAreaUse(host: HTMLElement, state: PageState, area: AreaRef)
   select.append(new Option(translate('Another kind…'), ''));
   for (const choice of choices) if (choice.value && choice.value !== 'auto') select.append(new Option(translate(choice.label), choice.value, false, chosen === undefined && choice.value === own));
   select.onchange = () => select.value && void apply({ role: select.value });
-  root.append(grid, every, status);
+  // Above the choices: an answer under them is out of sight on a small panel.
+  root.append(status, grid, every);
   host.append(root);
   return () => root.remove();
 }

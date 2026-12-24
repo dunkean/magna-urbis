@@ -234,3 +234,18 @@ fn block_grown_over_a_deleted_neighbour_merges_whatever_the_order() {
     assert!(part.parcels.iter().all(|x| x.block == 0), "the deleted block holds no lot");
     assert!(part.parcels.iter().any(|x| g::bbox(&x.shape).2 > 131.0), "lots use the merged land");
 }
+
+#[test]
+fn ground_without_a_street_becomes_a_garden_or_a_square_and_never_houses() {
+    let mut layout = strip();
+    layout.blocks[1].shape = rect(130.0, 200.0, 170.0, 230.0);
+    layout.blocks[1].kind = "reserve".into();
+    let asked = |operator: Option<&str>, role: Option<&str>| {
+        let o = BlockOverride { shape: Some(layout.blocks[1].shape.clone()), operator: operator.map(Into::into), role: role.map(Into::into), ..Default::default() };
+        let lots = cut(&layout, &with_block("1", o)).parcels.into_iter().filter(|x| x.block == 1).map(|x| x.use_kind);
+        lots.collect::<Vec<_>>()
+    };
+    assert_eq!(asked(Some("garden"), None), ["garden"]);
+    assert_eq!(asked(Some("wholeBlock"), Some("open.plaza")), ["place"]);
+    assert_eq!(asked(Some("culture"), None), ["reserve"]);
+}

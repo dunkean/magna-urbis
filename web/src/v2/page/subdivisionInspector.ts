@@ -28,7 +28,7 @@ import { affectedFootprint, applyGroupPatch, areasInRegion, deleteAreas, deleted
 import { screenToWorld } from '../../render/view';
 import { extendSelection, mergeSubdivisions, planMerge, rerollSubdivisionBuildings, resetSubdivisionChildren, runSettingsTransaction, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
 import { $, esc } from './dom';
-import { areaRings } from '../areaUse';
+import { areaRings, quarterNear } from '../areaUse';
 import { mountAreaUse, shapeToolsOf } from './shapeTools';
 import { mountCultureScopeActions } from '../cultureScopeActions';
 import { mergeQuarters, planQuarterMerge, quarterMergeOf, renameQuarterMerge, syncQuarterMerge, unmergeQuarters, QUARTER_CHOICE_FIELDS, type QuarterCandidate, type QuarterChoiceField } from '../quarterMerge';
@@ -750,6 +750,14 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         unbuiltRings = index === undefined ? undefined : areaRings(layout, 'quarter', index);
         item = unbuiltRings?.length && items[index!] ? { ...items[index!], shape: { outer: unbuiltRings[0], holes: [] } } : undefined;
       }
+      if (!item && kind === 'quarter' && selectedId === undefined)
+        item =
+          items[
+            quarterNear(
+              items.map(q => q.shape),
+              p,
+            )
+          ];
       if (!item) continue;
       const nativeId = item.id;
       const area: SelectedArea | undefined = nativeId ? { id: nativeId, index: item.index, shape: item.shape, parent: kind === 'parcel' ? urban.parcels[item.index].block : kind === 'block' ? (layout?.blocks[item.index]?.quarter ?? -1) : 0, point: p } : undefined;

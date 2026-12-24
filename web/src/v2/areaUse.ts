@@ -10,6 +10,8 @@ import type { Layout, Shape } from '../../../rust/bridge/urban';
 import type { BlockOverride, QuarterOverride } from '../../../rust/bridge/urbanConfig';
 import type { RustTownSnapshot } from './rustUrban';
 import { blockEditKey, inputBlocks } from '../../../rust/bridge/urbanBlockEdits';
+import { quarterEditKey } from '../../../rust/bridge/urbanQuarterEdits';
+import { nearestContour } from './contourGeometry';
 import { nativeCityRecords } from './nativeProducts';
 import { USEFUL_FLOORS, buildingTypeOf, cultureRoles, polygonArea } from './urbanEditOptions';
 import { ensureEntries, overrideEntries } from './subdivisionGroup';
@@ -90,7 +92,7 @@ export function blockUse(use: AreaUse, culture: string, area = Infinity): BlockU
 function useOfBlock(own: BlockOverride | undefined): AreaUse | undefined {
   if (own?.deleted) return 'nothing';
   const role = own?.role && own.role !== 'auto' ? own.role : undefined;
-  if (!role) return own?.operator === 'culture' ? 'housing' : 'automatic';
+  if (!role) return own?.operator === 'culture' ? 'housing' : own?.operator === 'garden' ? 'garden' : 'automatic';
   if (PALACES.includes(role)) return 'palace';
   if (SANCTUARIES.includes(role)) return 'worship';
   return (Object.keys(BLOCK_USES) as AreaUse[]).find(use => BLOCK_USES[use]!.role === role);
@@ -128,10 +130,25 @@ export const unbuiltBlock = (layout: Layout | undefined, index: number): boolean
 const buildable = (layout: Layout, blocks: readonly number[]): number[] => blocks.filter(i => ['block', 'reserve', 'deleted'].includes(layout.blocks[i].kind));
 /** The blocks of a quarter, by index. */
 export const blocksOfQuarter = (layout: Layout, quarter: number): number[] => layout.blocks.flatMap((block, i) => (block.quarter === quarter ? [i] : []));
+/** A quarter turned to nothing: the engine removed its blocks and inner streets, its outline stays. */
+export const emptiedQuarter = (layout: Layout | undefined, index: number): boolean => !!layout?.quarters[index] && (layout.config?.overrides?.quarters?.[quarterEditKey(layout, index)] as QuarterOverride | undefined)?.deleted === true;
 export function unbuiltQuarter(layout: Layout | undefined, index: number): boolean {
   if (!layout?.quarters[index]) return false;
+  if (emptiedQuarter(layout, index)) return true;
   const blocks = blocksOfQuarter(layout, index);
   return blocks.length > 0 && blocks.every(i => unbuiltBlock(layout, i));
+}
+/** Quarters leave a strip between them where a street, a wall or a square runs: a point there belongs to the nearest one. */
+export const QUARTER_REACH = 15;
+export function quarterNear(quarters: readonly Shape[], p: Vec2): number {
+  let found = -1,
+    least = QUARTER_REACH;
+  quarters.forEach((shape, i) => {
+    if (shape.outer.length < 3) return;
+    const { distance } = nearestContour(shape, p);
+    if (distance < least) ((found = i), (least = distance));
+  });
+  return found;
 }
 /** The outlines of an area that has none of its own on the map: an unused quarter keeps its index and its blocks, only
  * its outline is dropped (`trim::footprint`, hideUnusedQuarters). */
@@ -172,14 +189,19 @@ export function settingsWithAreaUse(settings: V2Settings, world: World | undefin
     source = inputBlocks(layout),
     free = typeof use === 'object' ? use.role : undefined,
     name: AreaUse | undefined = typeof use === 'object' ? undefined : use,
-    emptyQuarter = area.kind === 'quarter' && unbuiltQuarter(layout, area.index),
+    emptied = area.kind === 'quarter' && emptiedQuarter(layout, area.index),
+    emptyQuarter = area.kind === 'quarter' && !emptied && unbuiltQuarter(layout, area.index),
     // The quarter's own role: its streets and lots are drawn again. An unbuilt quarter is asked for by its blocks.
     role = area.kind === 'quarter' && !emptyQuarter ? (free ?? (name && QUARTER_ROLES[name])) : undefined,
     main = area.kind === 'quarter' ? landmarkBlock(layout, blocks) : undefined;
   const given = (index: number): BlockUse => {
     const ground = polygonArea(layout.blocks[index].shape);
+    // Ground no street reaches holds no house lot; the engine keeps it as one garden.
+    if (name === 'garden' && source[index]?.kind === 'reserve') return { operator: 'garden' };
     if (area.kind === 'block') return free ? { role: free } : blockUse(name!, culture, ground);
-    if (name === 'nothing' || name === 'garden') return blockUse(name, culture);
+    // A built quarter is emptied by the engine as a whole, with its inner streets and squares.
+    if (name === 'nothing') return emptyQuarter ? blockUse(name, culture) : {};
+    if (name === 'garden') return blockUse(name, culture);
     if ((name === 'palace' || name === 'worship' || name === 'square') && index === main) return blockUse(name, culture, ground);
     if (!emptyQuarter || name === 'automatic') return {};
     if (name === 'crafts' || name === 'harbour' || (name === 'market' && index === main)) return blockUse(name, culture);
@@ -208,10 +230,10 @@ export function settingsWithAreaUse(settings: V2Settings, world: World | undefin
     if (Object.keys(entry).length) entries[id] = entry;
     else delete entries[id];
   }
-  if (area.kind === 'quarter' && (role || name === 'automatic' || name === 'nothing')) {
+  if (area.kind === 'quarter' && (role || emptied || name === 'automatic' || name === 'nothing')) {
     const quarters = ensureEntries(next, area.town, 'quarter') as Record<string, QuarterOverride>,
       { role: _role, deleted: _deleted, ...kept } = quarters[area.id] ?? {},
-      entry: QuarterOverride = { ...kept, ...(role && { role }) };
+      entry: QuarterOverride = { ...kept, ...(role && { role }), ...(name === 'nothing' && !emptyQuarter && { deleted: true }) };
     if (Object.keys(entry).length) quarters[area.id] = entry;
     else delete quarters[area.id];
   }
@@ -221,6 +243,11 @@ export function settingsWithAreaUse(settings: V2Settings, world: World | undefin
   }
   return next;
 }
+
+/** A use that stands on blocks (a palace, a garden, a square) has none in an emptied quarter: the quarter comes back first. */
+export const needsBlocks = (use: AreaUse | { role: string }): boolean => typeof use === 'string' && ['garden', 'palace', 'worship', 'square'].includes(use);
+/** Uses that need no street: open ground. */
+export const openUse = (use: AreaUse | { role: string }): boolean => (typeof use === 'object' ? use.role.startsWith('open.') : ['nothing', 'automatic', 'garden', 'square'].includes(use));
 
 /** True when the water a harbour needs lies along the area: a quay of the town within reach, or water beside it. */
 export function harbourAllowed(world: World | undefined, area: AreaRef): boolean {

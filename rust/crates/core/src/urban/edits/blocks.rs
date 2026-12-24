@@ -43,6 +43,7 @@ const BLOCK_TOLERANCE: (f64, f64) = (1.0, 0.5);
 /// Smallest block or part kept (m²).
 const MIN_BLOCK: f64 = 20.0;
 const MAX_PARTS: usize = 64;
+const SAME_OUTLINE: &str = "same as the current outline";
 
 type BBox = (f64, f64, f64, f64);
 
@@ -212,7 +213,11 @@ pub(crate) fn prepare<'a>(input: &'a Layout, cfg: &'a ParcelConfig) -> Prepared<
         let blockers = obstacles(&l, i, reach);
         let result = match (&o.shape, &o.parts) {
             (_, Some(parts)) => split(&old.shape, parts, &region, &blockers),
-            (Some(shape), None) => reshape(&old.shape, shape, &region, &blockers).map(|s| vec![s]),
+            // Open ground given a use within its own outline: nothing to redraw, the use still makes it a block.
+            (Some(shape), None) => match reshape(&old.shape, shape, &region, &blockers) {
+                Err(SAME_OUTLINE) if old.kind == "reserve" && (o.operator.is_some() || o.role.is_some()) => Ok(vec![old.shape.clone()]),
+                other => other.map(|s| vec![s]),
+            },
             _ => continue,
         };
         let pieces = match result {
@@ -224,7 +229,14 @@ pub(crate) fn prepare<'a>(input: &'a Layout, cfg: &'a ParcelConfig) -> Prepared<
         };
         for (k, piece) in pieces.into_iter().enumerate() {
             let mut b = old.clone();
-            b.kind = (if served(&piece, &l.streets) { "block" } else { "reserve" }).to_owned();
+            // Without a street, ground asked for as a garden is one lot, and as a square a public place; never a house lot.
+            b.kind = (if served(&piece, &l.streets) || o.operator.as_deref() == Some("garden") {
+                "block"
+            } else if o.role.as_deref() == Some("open.plaza") {
+                "place"
+            } else {
+                "reserve"
+            }).to_owned();
             b.shape = piece;
             let at = if k == 0 {
                 l.blocks[i] = b;
@@ -342,7 +354,7 @@ fn reshape(
         return Err("no longer covers the block");
     }
     let Outline { shape, .. } = redraw(old, &valid, BLOCK_TOLERANCE, |p| admit(p, region, obstacles))
-        .ok_or("same as the current outline")?;
+        .ok_or(SAME_OUTLINE)?;
     shape
         .filter(|s| g::area(s) >= MIN_BLOCK)
         .ok_or("nothing buildable left after clipping")

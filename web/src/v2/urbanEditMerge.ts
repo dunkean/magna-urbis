@@ -446,6 +446,17 @@ export function retainedEditLayouts(previous: RustTownSnapshot, fresh: RustTownS
   return mergeLayouts(previous.layouts, fresh.layouts, target.blocks);
 }
 
+/** Share of the lots outside the target whose outline is not in the previous town: a result shown whole is only worth a
+ * warning when it changed the town around the edit, not when its blocks were numbered again. */
+export function changedOutside(previous: RustTownSnapshot, fresh: RustTownSnapshot, target: EditTarget): number {
+  const own = targetLots(previous, fresh, target),
+    print = (parcel: Partition['parcels'][number]): string => JSON.stringify(parcel.shape.outer.map(p => [Math.round(p.x * 100), Math.round(p.y * 100)])),
+    lots = (town: RustTownSnapshot) => (town.partitions ?? []).flatMap(partition => partition.parcels.filter(parcel => !parcel.id || !own.has(parcel.id)));
+  const before = new Set(lots(previous).map(print)),
+    after = lots(fresh);
+  return after.length ? after.filter(parcel => !before.has(print(parcel))).length / after.length : 0;
+}
+
 /** Keep the previous objects outside the target, or the full result when the plan changed outside it. */
 export function mergeEditTarget(previous: RustTownSnapshot, fresh: RustTownSnapshot, target: EditTarget, layouts = retainedEditLayouts(previous, fresh, target)): { snapshot: RustTownSnapshot; lots?: Set<string>; reason?: string } {
   if (typeof layouts === 'string') return { snapshot: fresh, reason: layouts };

@@ -160,23 +160,32 @@ async function prepareRoadEdit(state: PageState, actions: PageActions, before: W
 
 /** One town rebuilt with an edited copy of the settings, as one named undo step. The run starts from the generated map
  * and the building edits are applied to its result, as for any town run. `check` reads the result before anything is
- * replaced: a text refuses it, and the map and the settings stay as they were. */
-export async function runTownEdit(state: PageState, actions: PageActions, edit: { town: string; settings: V2Settings; label: string; check?(updated: World, before: World): string | undefined }): Promise<string | undefined> {
+ * replaced: a text refuses it, and the map and the settings stay as they were. `then` gives the settings of a second run
+ * read from the result of the first one; only the last result is shown. */
+export async function runTownEdit(state: PageState, actions: PageActions, edit: { town: string; settings: V2Settings; label: string; then?(updated: World): V2Settings | undefined; check?(updated: World, before: World): string | undefined }): Promise<string | undefined> {
   if (state.busy || !state.world || state.previewBase) throw new Error(DIRECT_EDIT_BUSY);
   validateSettings(edit.settings);
   const before = state.pristine ?? state.world;
   actions.setBusy(true, true);
-  let updated: World;
+  let updated: World,
+    settings = edit.settings;
+  const run = (base: World): Promise<World> => state.client.run('town', settings, base, edit.town, undefined, undefined, undefined, undefined, actions.updateProgress, false, undefined, true);
   try {
     await state.smallPlaces?.stop();
-    updated = await state.client.run('town', edit.settings, before, edit.town, undefined, undefined, undefined, undefined, actions.updateProgress, false, undefined, true);
+    updated = await run(before);
+    const next = edit.then?.(updated);
+    if (next) {
+      validateSettings(next);
+      settings = next;
+      updated = await run(updated);
+    }
   } finally {
     actions.setBusy(false);
   }
   const refusal = edit.check?.(updated, before);
   if (refusal) return refusal;
   const commit = async (): Promise<void> => {
-    state.settings = edit.settings;
+    state.settings = settings;
     state.labelBaseline = undefined;
     state.pristine = updated;
     state.world = applyBuildingEdits(updated, state.mods).world;

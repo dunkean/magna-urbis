@@ -391,6 +391,43 @@ fn pulled_outline_redraws_one_quarter_on_the_retained_town() {
     assert!(streets.iter().all(|s| actual.contains(s)));
 }
 
+/// A quarter emptied on the retained town, with unused outlines hidden, then drawn again: its outline stays and nothing
+/// outside changes.
+#[test]
+fn emptied_quarter_comes_back_on_the_retained_town() {
+    let hidden = LayoutConfig { hide_unused_quarters: true, ..Default::default() };
+    let base = town(&hidden);
+    let q = busiest(&base);
+    let retained = |layout: Layout, deleted: bool| {
+        let parcels = lots(&layout, &ParcelConfig::default()).parcels;
+        let keep: BTreeSet<_> = parcels.iter().filter(|p| layout.blocks[p.block].quarter != q)
+            .flat_map(|p| p.contacts.iter().map(|c| c.street).chain(p.access.as_ref().and_then(|a| a.street))).collect();
+        let mut config = hidden.clone();
+        if deleted {
+            config.overrides.quarters.insert(q.to_string(), QuarterOverride { deleted: Some(true), ..Default::default() });
+        }
+        config.retained_quarter_plan = Some(Box::new(super::super::config::RetainedQuarterPlan {
+            layout, quarters: vec![q], keep_streets: keep.into_iter().collect(),
+        }));
+        town(&config)
+    };
+    let shapes = |l: &Layout| -> Vec<String> { l.blocks.iter().filter(|b| b.quarter != q).map(|b| json(&b.shape)).collect() };
+    let outside = shapes(&base);
+    let emptied = retained(base.clone(), true);
+    assert!(super::quarter_removed(&emptied, q));
+    assert!(!emptied.blocks.iter().any(|b| b.quarter == q));
+    assert_eq!(emptied.quarters[q].shape, base.quarters[q].shape);
+    assert_eq!(shapes(&emptied), outside);
+    let back = retained(emptied, false);
+    assert!(back.blocks.iter().any(|b| b.quarter == q && b.kind == "block"));
+    assert_eq!(back.quarters[q].shape, base.quarters[q].shape);
+    assert_eq!(shapes(&back), outside);
+    // The whole town generated with the emptied quarter keeps the outline too.
+    let mut whole = hidden.clone();
+    whole.overrides.quarters.insert(q.to_string(), QuarterOverride { deleted: Some(true), ..Default::default() });
+    assert!(town(&whole).quarters[q].shape.outer.len() >= 3);
+}
+
 /// I8, I7: a deleted quarter keeps its outline, owns no block nor lot; main
 /// streets stay; the programme still runs; deleting everything never panics.
 #[test]

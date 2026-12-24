@@ -82,6 +82,26 @@ describe('what an area becomes', () => {
   });
 });
 
+describe('an emptied quarter', () => {
+  it('is deleted as a whole, stays selectable by its outline, and a use brings it back', () => {
+    const { world, layout, area } = town(),
+      quarter = area('quarter', 0),
+      emptied = settingsWithAreaUse(defaultSettings(), world, quarter, 'nothing')!;
+    expect(overrides(emptied)).toEqual({ quarters: { [quarter.id]: { deleted: true } }, blocks: {} });
+    // The engine's answer: no block of the quarter is left, its outline and its deletion are.
+    layout.config = { overrides: { quarters: { [quarter.id]: { deleted: true } } } } as never;
+    layout.blocks = layout.blocks.filter(block => block.quarter !== 0);
+    const urban = (world.settlements![0] as unknown as { urban: { footprintH: unknown[]; blocks: unknown[]; blockInfo: unknown[] } }).urban;
+    Object.assign(urban, { footprintH: [], blocks: layout.blocks.map(b => b.shape.outer), blockInfo: layout.blocks.map(b => ({ quarter: b.quarter })) });
+    expect(unbuiltQuarter(layout as never, 0)).toBe(true);
+    expect(entitiesAt(world, { x: 100, y: 50 }, 1).some(e => e.kind === 'quarter' && e.index === 0)).toBe(true);
+    expect(areaUseOf(emptied, world, quarter)).toBe('nothing');
+    expect(overrides(settingsWithAreaUse(emptied, world, quarter, 'market')!).quarters).toEqual({ [quarter.id]: { role: 'market' } });
+    // A garden stands on blocks: the quarter comes back first.
+    expect(overrides(settingsWithAreaUse(emptied, world, quarter, 'automatic')!).quarters).toEqual({});
+  });
+});
+
 describe('unbuilt areas', () => {
   it('can be picked: the block, then its quarter outlined by its blocks', () => {
     const { world, layout } = town();
@@ -93,6 +113,14 @@ describe('unbuilt areas', () => {
   });
 });
 
+it('gives the nearest quarter for a point of the town between two of them, and none beside the town', () => {
+  const { world, layout } = town(),
+    urban = (world.settlements![0] as unknown as { urban: { quarters: { poly: unknown }[]; footprintH: unknown[] } }).urban;
+  urban.quarters[1].poly = layout.quarters[1].shape = shape(210, 0, 60, 100) as never;
+  urban.footprintH = [shape(0, 0, 270, 100)];
+  const quarter = (x: number, y: number) => entitiesAt(world, { x, y }, 1).find(e => e.kind === 'quarter')?.index;
+  expect([quarter(203, 50), quarter(207, 50), quarter(100, 108)]).toEqual([0, 1, undefined]);
+});
 it('gives a palace of several storeys the ground it needs, and a lone keep only where nothing larger fits', () => {
   expect(palaceRole('european-organic', 3555)).toBe('elite.palace');
   expect(palaceRole('european-organic', 300)).toBe('elite.manor');

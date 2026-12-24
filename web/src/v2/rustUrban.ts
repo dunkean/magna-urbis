@@ -1035,13 +1035,15 @@ export async function generateRustTown(
   }
   const retainedQuarter = aligned?.layouts ?? (previous && quarterTarget && !quarterTarget.parcels.size ? editMerge.retainedEditLayouts(previous, snapshot, quarterTarget) : undefined);
   const quarterBlocks = quarterSitesOnly && Array.isArray(retainedQuarter) ? quarterTarget?.blocks : undefined;
-  let scopeNote: string | undefined;
+  let scopeNote: string | undefined,
+    townChanged = false;
   const installEdit = (editTarget: import('./urbanEditMerge').EditTarget) => {
     if (!mergeBase) return;
     const freshSites = snapshot.sites;
     const merged = editMerge.mergeEditTarget(mergeBase, snapshot, editTarget, retainedQuarter);
     if (merged.reason) {
       scopeNote = 'whole town kept: ' + merged.reason;
+      townChanged = editMerge.changedOutside(mergeBase, snapshot, editTarget) > 0.05;
     } else {
       snapshot = merged.snapshot;
       scopeNote = 'merged ' + merged.lots!.size + ' lot(s)';
@@ -1451,7 +1453,7 @@ export async function generateRustTown(
       ...snapshot.layouts.flatMap(layout => layout.warnings.map(warning => nameNeighbourWarning(warning, townName))),
       ...(stageIndex >= 1 ? (snapshot.partitions?.flatMap(partition => partition.warnings) ?? []) : []),
       ...(stageIndex >= 3 ? (snapshot.scene?.refusals.map(refusal => `${refusal.code}: ${refusal.message}`) ?? []) : []),
-      ...(scopeNote?.startsWith('whole') ? [`Local edit: the plan changed outside the edited element (${scopeNote.slice('whole town kept: '.length)}); the whole regenerated town is shown.`] : []),
+      ...(scopeNote && townChanged ? [`Local edit: the plan changed outside the edited element (${scopeNote.slice('whole town kept: '.length)}); the whole regenerated town is shown.`] : []),
     ]),
   ];
   if (stageIndex >= 3 && history && growthSource && history.population < history.peak) {

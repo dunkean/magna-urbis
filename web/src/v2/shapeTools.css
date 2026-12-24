@@ -65,7 +65,10 @@
 }
 .area-use-status {
   margin: 0;
-  color: #b3261e;
+  padding-left: 8px;
+  border-left: 3px solid #d0453a;
+  font-size: 12px;
+  line-height: 1.45;
 }
 /* A pulled quarter or wall that waits for its regeneration. */
 .v2-shape-offer {
