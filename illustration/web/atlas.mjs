@@ -1,18 +1,20 @@
 /** Scrollable 2D battlemap mosaic. Neighbours retain a measured 20% overlap. */
+import { bindTexts, msg, t } from './text.mjs';
 const directions = { north: [0, -1], south: [0, 1], west: [-1, 0], east: [1, 0] };
-const labels = { north: '↑ Nord', south: 'Sud ↓', west: '← Ouest', east: 'Est →' };
+const labels = { north: msg('↑ Nord'), south: msg('Sud ↓'), west: msg('← Ouest'), east: msg('Est →') };
 
 export function neighbourView(job, direction) {
   const [dx, dy] = directions[direction] || [];
   const context = job.context, camera = context?.camera, extent = context?.extentMetres;
-  if (dx === undefined || context?.projection !== 'orthographic' || !camera || !extent || !job.outputSize) throw Error('L’extension continue nécessite une battlemap 2D.');
+  if (dx === undefined || context?.projection !== 'orthographic' || !camera || !extent || !job.outputSize) throw Error(t('L’extension continue nécessite une battlemap 2D.'));
   const [w, h] = job.outputSize;
   return { ...camera, cx: camera.cx + dx * extent.width * (w - Math.round(w * .2)) / w,
     cy: camera.cy + dy * extent.height * (h - Math.round(h * .2)) / h };
 }
 
 export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, getRelated, getAsset, onCurrent, onStatus, onAnimate }) {
-  host.innerHTML = `<div class="illustration-actions">${Object.entries(labels).map(([direction,label])=>`<button type="button" data-move="${direction}">${label}</button>`).join('')}<a class="illustration-download" data-atlas-download>PNG de la tuile courante</a><button type="button" data-atlas-animate hidden>▶ Animer la carte globale</button><button type="button" data-atlas-export>Exporter la carte globale PNG</button><a class="illustration-download" data-atlas-mosaic-download hidden>Télécharger la carte globale PNG</a></div><p data-atlas-current></p><label style="display:block"><input type="checkbox" data-atlas-auto checked style="width:auto;min-height:0"> Prolonger au défilement · une génération OpenAI par nouvelle tuile</label><small>Glissez pour explorer ou cliquez sur une tuile pour la sélectionner. Les voisins déjà générés sont réutilisés. Le PNG global réunit toutes les tuiles terminées à leur résolution d’origine ; les zones non générées restent transparentes.</small><div data-atlas-pane tabindex="0" aria-label="Battlemap continue, déplacer pour explorer" style="height:min(65vh,600px);overflow:auto;position:relative;cursor:grab;touch-action:none;background:#10191c;border:1px solid #5a707a;border-radius:6px;margin-top:8px"><div data-atlas-world style="position:relative"></div></div>`;
+  host.innerHTML = `<div class="illustration-actions">${Object.entries(labels).map(([direction,label])=>`<button type="button" data-move="${direction}">${label}</button>`).join('')}<a class="illustration-download" data-atlas-download>PNG de la tuile courante</a><button type="button" data-atlas-animate hidden>▶ Animer la carte globale</button><button type="button" data-atlas-export>Exporter la carte globale PNG</button><a class="illustration-download" data-atlas-mosaic-download hidden>Télécharger la carte globale PNG</a></div><p data-atlas-current></p><label style="display:block"><input type="checkbox" data-atlas-auto checked style="width:auto;min-height:0"> Prolonger au défilement · une génération OpenAI par nouvelle tuile</label><small>Glissez pour explorer ou cliquez sur une tuile pour la sélectionner. Les voisins déjà générés sont réutilisés. Le PNG global réunit toutes les tuiles terminées à leur résolution d’origine ; les zones non générées restent transparentes.</small><div data-atlas-pane dir="ltr" tabindex="0" aria-label="Battlemap continue, déplacer pour explorer" style="height:min(65vh,600px);overflow:auto;position:relative;cursor:grab;touch-action:none;background:#10191c;border:1px solid #5a707a;border-radius:6px;margin-top:8px"><div data-atlas-world style="position:relative"></div></div>`;
+  const texts = bindTexts(host);
   const pane = host.querySelector('[data-atlas-pane]'), world = host.querySelector('[data-atlas-world]');
   const animate = host.querySelector('[data-atlas-animate]');
   const download = host.querySelector('[data-atlas-download]'), exportButton = host.querySelector('[data-atlas-export]');
@@ -35,18 +37,18 @@ export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, get
     if (tile) {
       selected = key(tile.x,tile.y);
       download.href = tile.originalUrl; download.download = `battlemap-${tile.job.id}.png`;
-      host.querySelector('[data-atlas-current]').textContent = `Vue courante : ${tile.x}, ${tile.y} · ${complete().length} tuiles terminées`;
+      host.querySelector('[data-atlas-current]').textContent = t('Vue courante : {x}, {y} · {count} tuiles terminées', { x: tile.x, y: tile.y, count: complete().length });
       if (notified !== tile.job.id) { notified = tile.job.id; onCurrent?.(tile.job,rootServer); }
     }
     for (const button of host.querySelectorAll('[data-move]')) {
       const [dx,dy] = directions[button.dataset.move];
       const neighbour = tile && tiles.get(key(tile.x+dx,tile.y+dy));
       button.disabled = loading || !tile || (busy && !neighbour?.job);
-      button.title = neighbour?.job ? 'Voir la tuile déjà générée' : 'Générer depuis la vue courante';
+      button.title = neighbour?.job ? t('Voir la tuile déjà générée') : t('Générer depuis la vue courante');
     }
     animate.hidden = !onAnimate || !complete().some(tile => tile.job.animated);
     exportButton.disabled = loading || exporting || !requestMosaic || !complete().length;
-    exportButton.textContent = exporting ? 'Assemblage du PNG global…' : `Exporter la carte globale PNG (${complete().length} tuiles)`;
+    exportButton.textContent = exporting ? t('Assemblage du PNG global…') : t('Exporter la carte globale PNG ({count} tuiles)', { count: complete().length });
   }
   function render(centreTile) {
     const all = [...tiles.values()];
@@ -62,11 +64,11 @@ export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, get
       const element = document.createElement(tile.url ? 'img' : 'div');
       element.style.cssText = `position:absolute;left:${origin.x+tile.x*stepX}px;top:${origin.y+tile.y*stepY}px;width:${tileWidth}px;height:${tileHeight}px;user-select:none;max-width:none;`;
       if (tile.url) {
-        element.src=tile.url; element.alt=`Battlemap ${tile.x}, ${tile.y}`;
+        element.src=tile.url; element.alt=t('Battlemap {x}, {y}',{x:tile.x,y:tile.y});
         element.draggable=false; element.loading='lazy'; element.decoding='async';
         element.onclick=()=>{if(!dragged)focus(tile);};
       } else {
-        element.textContent='Génération de la zone voisine…'; element.style.background='#25413b'; element.style.padding='20px';
+        element.textContent=t('Génération de la zone voisine…'); element.style.background='#25413b'; element.style.padding='20px';
       }
       world.append(element);
     }
@@ -92,7 +94,7 @@ export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, get
     // An existing neighbour stays navigable even while a new tile is generating.
     if(existing?.job){if(move)focus(existing);return;}
     if(busy || existing)return;
-    if(tiles.size>=128){armed=false;onStatus('Cette mosaïque contient 128 tuiles. Démarrez une autre mosaïque pour explorer une nouvelle zone.');return;}
+    if(tiles.size>=128){armed=false;onStatus(t('Cette mosaïque contient 128 tuiles. Démarrez une autre mosaïque pour explorer une nouvelle zone.'));return;}
     busy=true;const ticket=revision;tiles.set(id,{x,y});render();
     try {
       const result=await requestNeighbour(parent.job,direction,complete().map(tile=>tile.job.id),rootServer),url=await preview(result.blob);
@@ -129,7 +131,7 @@ export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, get
   for(const button of host.querySelectorAll('[data-move]'))button.onclick=()=>void extend(current(),button.dataset.move,true);
   exportButton.onclick=async()=>{
     if(exporting || !requestMosaic)return;
-    exporting=true;const ticket=revision,ids=complete().map(tile=>tile.job.id);syncControls();onStatus(`Assemblage de ${ids.length} tuiles à leur résolution d’origine…`);
+    exporting=true;const ticket=revision,ids=complete().map(tile=>tile.job.id);syncControls();onStatus(t('Assemblage de {count} tuiles à leur résolution d’origine…',{count:ids.length}));
     try {
       const result=await requestMosaic(ids,rootServer);if(disposed || revision!==ticket)return;
       if(result.blob){
@@ -137,12 +139,12 @@ export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, get
         globalDownload.href=URL.createObjectURL(result.blob);
       }else{
         const url=new URL(result.url,rootServer);
-        if(url.origin!==new URL(rootServer).origin || !url.pathname.startsWith('/v1/illustrations/mosaics/'))throw Error('Adresse d’export invalide.');
+        if(url.origin!==new URL(rootServer).origin || !url.pathname.startsWith('/v1/illustrations/mosaics/'))throw Error(t('Adresse d’export invalide.'));
         globalDownload.href=url.href;
       }
       globalDownload.download=result.filename;globalDownload.hidden=false;
-      globalDownload.textContent=`Télécharger le PNG global · ${result.width} × ${result.height} px`;globalDownload.click();
-      onStatus(`PNG global prêt · ${result.width} × ${result.height} px · ${result.tiles} tuiles. Le lien de téléchargement reste disponible.`);
+      globalDownload.textContent=t('Télécharger le PNG global · {width} × {height} px',result);globalDownload.click();
+      onStatus(t('PNG global prêt · {width} × {height} px · {tiles} tuiles. Le lien de téléchargement reste disponible.',result));
     } catch(error){if(ticket===revision)onStatus(error.message,true);}
     finally{if(ticket===revision){exporting=false;syncControls();}}
   };
@@ -180,6 +182,7 @@ export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, get
     },
     move(direction){return extend(current(),direction,true);},
     current(){const tile=current();return tile && {job:tile.job,server:rootServer};},
+    localise(){texts();syncControls();},
     dispose(){disposed=true;++revision;clearTimeout(timer);clear();host.replaceChildren();}
   };
 }

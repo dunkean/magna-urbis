@@ -5,7 +5,8 @@ import type { View } from '../render/view';
 import { illustrationContext, type IllustrationCamera } from '../ui/illustrationContext';
 import type { V2Settings } from './contracts';
 import { nativeCitiesOf } from './nativeProducts';
-import { registerMessages, setText, translate } from './i18n';
+import { getLanguage, numberLocale, onLanguageChange, registerMessages, translate } from './i18n';
+import illustrationWords from './localeIllustration.json';
 import { onGenAi } from './battlemap/preference';
 import { mapIdentity, WIDEST } from './battlemap/capture';
 import type { MapIdentity } from './battlemap/store';
@@ -22,12 +23,10 @@ export interface V2IllustrationOptions {
   navigation?: import('../../../illustration/web/index.mjs').IllustrationNavigation;
 }
 
-registerMessages({
-  '✦ Illustrer': { en: '✦ Illustrate', fr: '✦ Illustrer' },
-  'Animated battlemap': { en: 'Animated battlemap', fr: 'Battlemap animée' },
-  'Créer une illustration de cette vue': { en: 'Create an illustration of this view', fr: 'Créer une illustration de cette vue' },
-  'Créez d’abord une carte avant de capturer la vue.': { en: 'Create a map before capturing the view.', fr: 'Créez d’abord une carte avant de capturer la vue.' },
-});
+registerMessages({ 'Animated battlemap': { en: 'Animated battlemap', fr: 'Battlemap animée' }, 'Créez d’abord une carte avant de capturer la vue.': { en: 'Create a map before capturing the view.', fr: 'Créez d’abord une carte avant de capturer la vue.' } });
+
+/** The window is written in French; localeIllustration.json holds each of its sentences in the other languages. */
+const windowText = (source: string): string => (illustrationWords as Record<string, Partial<Record<string, string>>>)[source]?.[getLanguage()] ?? source;
 
 const groundHeight = (world: World, x: number, y: number): number => {
   const { data, w, h, cell } = world.terrain.height,
@@ -58,6 +57,7 @@ export function captureCamera(view: View, height: number, groundAt: (x: number, 
 export function mountV2Illustration(options: V2IllustrationOptions) {
   const mounted = mountIllustration({
     host: options.host,
+    language: { translate: windowText, locale: numberLocale },
     navigation: options.navigation,
     // Straight down and at a battlemap's scale around the same place, so that the picture can move.
     prepareBattlemap: async ({ pixels, cellMetres }) => {
@@ -119,7 +119,11 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
         generation: { culture: settings.options.culture, population: settings.options.population, size: settings.options.size, workflow: settings.options.workflow, coast: settings.options.coast, river: settings.options.river, biome: settings.options.biome },
       });
       // Freeze the GPU ground before captureViewport composites the visible layers.
-      options.beforeCapture2d?.();
+      try {
+        options.beforeCapture2d?.();
+      } catch (error) {
+        throw /^HD loading/.test((error as Error).message) ? new Error(windowText('La carte se dessine encore. Attendez un instant, puis capturez à nouveau la vue.')) : error;
+      }
       const image = await captureViewport(element);
       // A plan view keeps its scene beside the picture, so that the battlemap collection can animate it (battlemap/).
       const { width, height } = { width: element.clientWidth / view.scale, height: element.clientHeight / view.scale };
@@ -129,14 +133,12 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
       return { image, guides: {}, context, battlemap: { map: mapIdentity(world), scene } };
     },
   });
-  setText(mounted.button, '✦ Illustrer');
+  onLanguageChange(() => mounted.localise());
   mounted.dialog.classList.add('workbench-illustration');
   mounted.dialog.querySelector<HTMLDetailsElement>('[data-local-tuning]')!.open = false;
   const header = mounted.dialog.querySelector('header')!,
     close = mounted.dialog.querySelector('[data-illustration-close]')!;
   for (const action of ['[data-generate]', '[data-cancel]']) header.insertBefore(mounted.dialog.querySelector(action)!, close);
-  mounted.button.setAttribute('data-i18n-title', 'Créer une illustration de cette vue');
-  mounted.button.title = translate('Créer une illustration de cette vue');
   // Shown while Settings > Generative illustration is on. Nothing contacts a service before the button is used.
   onGenAi(on => {
     mounted.button.hidden = !on;

@@ -1,3 +1,5 @@
+import { t } from './text.mjs';
+
 /** Ground-plane framing in metres, shared by capture metadata and the panel. */
 export function groundFrame(context) {
   const positive = value => Number.isFinite(value) && value > 0;
@@ -25,17 +27,17 @@ export function groundFrame(context) {
 export function battlemapAvailability(context, pixels = 1048576, cellMetres = 1.5) {
   const frame = groundFrame(context || {});
   const unavailable = reason => ({ eligible: false, reason, cellMetres });
-  if (!Number.isFinite(cellMetres) || cellMetres < .5 || cellMetres > 100) return unavailable('La taille des cases doit être comprise entre 0,5 et 100 mètres.');
-  if (!frame) return unavailable('Une capture avec une échelle mesurée est nécessaire.');
-  if (frame.perspective && frame.angle < 75) return unavailable('Passez en 2D ou inclinez la caméra 3D à au moins 75° vers le sol.');
+  if (!Number.isFinite(cellMetres) || cellMetres < .5 || cellMetres > 100) return unavailable(t('La taille des cases doit être comprise entre 0,5 et 100 mètres.'));
+  if (!frame) return unavailable(t('Une capture avec une échelle mesurée est nécessaire.'));
+  if (frame.perspective && frame.angle < 75) return unavailable(t('Passez en 2D ou inclinez la caméra 3D à au moins 75° vers le sol.'));
   const viewport = context.viewport || {}, aspect = viewport.width / viewport.height || frame.width / frame.height;
   const outputHeight = Math.sqrt(Number(pixels) / aspect), outputWidth = outputHeight * aspect;
   const cellPixels = frame.perspective
     ? cellMetres * outputHeight / (2 * frame.tan * (frame.distance - frame.minAlong * frame.cos)) * frame.sin * frame.distance / (frame.distance - frame.minAlong * frame.cos)
     : cellMetres * Math.min(outputWidth / frame.width, outputHeight / frame.height);
-  if (Math.min(frame.width, frame.height) < 2 * cellMetres) return unavailable('Dézoomez ou réduisez la taille des cases pour en cadrer au moins deux par côté.');
-  if (Math.max(frame.width, frame.height) / cellMetres > 512 || cellPixels < 3) return unavailable('Vue trop étendue : augmentez la taille des cases ou la résolution de génération, ou zoomez légèrement (3 px minimum par case, 512 cases maximum par côté).');
-  return { eligible: true, reason: '', warning: cellPixels < 12 ? 'Cases fines à cette échelle : une génération plus grande ou des cases plus larges amélioreront la lisibilité.' : '', cellMetres, cellPixels, columns: frame.width / cellMetres, rows: frame.height / cellMetres,
+  if (Math.min(frame.width, frame.height) < 2 * cellMetres) return unavailable(t('Dézoomez ou réduisez la taille des cases pour en cadrer au moins deux par côté.'));
+  if (Math.max(frame.width, frame.height) / cellMetres > 512 || cellPixels < 3) return unavailable(t('Vue trop étendue : augmentez la taille des cases ou la résolution de génération, ou zoomez légèrement (3 px minimum par case, 512 cases maximum par côté).'));
+  return { eligible: true, reason: '', warning: cellPixels < 12 ? t('Cases fines à cette échelle : une génération plus grande ou des cases plus larges amélioreront la lisibilité.') : '', cellMetres, cellPixels, columns: frame.width / cellMetres, rows: frame.height / cellMetres,
     approximate: frame.perspective };
 }
 
@@ -43,7 +45,7 @@ export function battlemapAvailability(context, pixels = 1048576, cellMetres = 1.
 export function battlemapCamera(camera, viewport, pixels = 1048576, cellMetres = 1.5) {
   if (!camera || !(camera.distance > 0) || !(viewport?.width > 0 && viewport?.height > 0)
       || !Number.isFinite(pixels) || pixels <= 0 || !Number.isFinite(cellMetres) || cellMetres < .5 || cellMetres > 100) {
-    throw Error('Caméra ou échelle de battlemap indisponible.');
+    throw Error(t('Caméra ou échelle de battlemap indisponible.'));
   }
   // Captured measurements belong to the old eye position, never to the new camera.
   const { heightAboveTargetMetres, altitudeMetres, viewAngleDegrees, azimuthDegrees, ...next } = camera;
@@ -51,7 +53,7 @@ export function battlemapCamera(camera, viewport, pixels = 1048576, cellMetres =
   next.pitch = Math.min(1.48, Math.max(80 * Math.PI / 180, Number.isFinite(camera.pitch) ? camera.pitch : 0));
   const context = { projection: 'perspective', camera: next, viewport };
   const frame = groundFrame(context), availability = battlemapAvailability(context,pixels,cellMetres);
-  if (!frame) throw Error('Cadrage de battlemap indisponible.');
+  if (!frame) throw Error(t('Cadrage de battlemap indisponible.'));
   if (!availability.eligible) {
     // Framing scales linearly with distance. Aim for six native pixels per cell
     // and leave space for at least four cells along the shortest side.

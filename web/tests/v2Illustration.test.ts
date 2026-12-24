@@ -10,7 +10,7 @@ vi.mock('../../illustration/web/index.mjs', () => ({
     return { button: { setAttribute() {}, title: '', hidden: false, style: {} }, dialog: { classList: { add() {} }, querySelector: () => ({ open: false, insertBefore() {} }) }, open() {}, dispose() {} };
   },
 }));
-vi.mock('../src/v2/i18n', () => ({ registerMessages() {}, setText() {}, translate: (text: string) => text }));
+vi.mock('../src/v2/i18n', () => ({ registerMessages() {}, onLanguageChange() {}, numberLocale: () => 'fr-FR', translate: (text: string) => text }));
 // What a battlemap knows of its view has its own tests (battlemap.test.ts); this map has no ground.
 vi.mock('../src/v2/battlemap/captureScene', () => ({ captureScene: () => ({}) }));
 import { mountV2Illustration } from '../src/v2/illustration';

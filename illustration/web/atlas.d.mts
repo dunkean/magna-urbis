@@ -6,4 +6,4 @@ export function mountBattlemapAtlas(options: {
   getRelated?(job: any, server: string): Promise<{jobs:any[]}>;
   onCurrent?(job:any,server:string):void;
   onStatus(message:string,error?:boolean):void;
-}): {setRoot(job:any,blob:Blob,server:string):Promise<void>;move(direction:string):Promise<void>;current():{job:any;server:string}|undefined;dispose():void};
+}): {setRoot(job:any,blob:Blob,server:string):Promise<void>;move(direction:string):Promise<void>;current():{job:any;server:string}|undefined;localise():void;dispose():void};

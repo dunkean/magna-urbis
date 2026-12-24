@@ -6,6 +6,7 @@
 import { battlemapAvailability, groundFrame } from './framing.mjs';
 import { openAiDimensions, paintWithOpenAi } from './openai.mjs';
 import { clean, compilePrompt } from './prompt.mjs';
+import { t } from './text.mjs';
 
 /** Address of this service beside the http:// ones. */
 export const PAGE = 'page:';
@@ -24,7 +25,7 @@ const REFERENCES = ' Reference image 1 is the source image to reproduce in the r
 // ---- geometry, without a canvas
 export function bounds(context) {
   const { cx, cy } = context.camera ?? {}, { width, height } = context.extentMetres ?? {};
-  if (context.projection !== 'orthographic' || ![cx, cy, width, height].every(Number.isFinite) || Math.min(width, height) <= 0) throw Error('L’extension continue nécessite une battlemap 2D avec une échelle mesurée.');
+  if (context.projection !== 'orthographic' || ![cx, cy, width, height].every(Number.isFinite) || Math.min(width, height) <= 0) throw Error(t('L’extension continue nécessite une battlemap 2D avec une échelle mesurée.'));
   return [cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2];
 }
 export const dimensions = (width, height, pixels) => {
@@ -38,7 +39,7 @@ const sameBounds = (a, b, tolerance = 1e-5) => a.every((value, i) => Math.abs(va
 export function gridLines(context, { grid = 'square', cellMetres = 1.5 }, width, height) {
   if (grid === 'none') return [];
   const frame = groundFrame(context), cell = Number(cellMetres), lines = [];
-  if (!frame) throw Error('Échelle de grille indisponible.');
+  if (!frame) throw Error(t('Échelle de grille indisponible.'));
   const project = (across, along) => {
     if (!frame.perspective) return [(.5 + across / frame.width) * width, (.5 + along / frame.height) * height];
     const depth = frame.distance - along * frame.cos;
@@ -49,7 +50,7 @@ export function gridLines(context, { grid = 'square', cellMetres = 1.5 }, width,
     // Flat-top hexagons; the cell size is the distance between opposite faces. Three of six edges suffice over the lattice.
     const radius = cell / Math.sqrt(3), q0 = Math.floor((frame.minAcross + ox) / (1.5 * radius)) - 2, q1 = Math.ceil((frame.maxAcross + ox) / (1.5 * radius)) + 2;
     const r0 = Math.floor((frame.minAlong + oy) / cell) - 2, r1 = Math.ceil((frame.maxAlong + oy) / cell) + 2;
-    if (Math.max(q1 - q0, r1 - r0) > 610) throw Error('Grille trop dense.');
+    if (Math.max(q1 - q0, r1 - r0) > 610) throw Error(t('Grille trop dense.'));
     for (let q = q0; q <= q1; q++) for (let r = r0; r <= r1; r++) {
       const x = q * radius * 1.5 - ox, y = (r + Math.abs(q % 2) * .5) * cell - oy;
       const corners = [[x + radius, y], [x + radius / 2, y + cell / 2], [x - radius / 2, y + cell / 2], [x - radius, y]].map(point => project(...point));
@@ -59,7 +60,7 @@ export function gridLines(context, { grid = 'square', cellMetres = 1.5 }, width,
   }
   for (const [low, high, origin, ends] of [[frame.minAcross, frame.maxAcross, ox, v => [project(v, frame.minAlong), project(v, frame.maxAlong)]], [frame.minAlong, frame.maxAlong, oy, v => [project(frame.minAcross, v), project(frame.maxAcross, v)]]]) {
     const start = Math.ceil((low + origin) / cell), end = Math.floor((high + origin) / cell);
-    if (end - start > 514) throw Error('Grille trop dense.');
+    if (end - start > 514) throw Error(t('Grille trop dense.'));
     for (let i = start; i <= end; i++) lines.push(ends(i * cell - origin).flat());
   }
   return lines;
@@ -80,9 +81,9 @@ export function mosaicLayout(jobs) {
   const first = jobs[0], origin = bounds(first.context), sx = first.outputSize[0] / (origin[2] - origin[0]), sy = first.outputSize[1] / (origin[3] - origin[1]);
   const tiles = jobs.map(job => {
     const box = bounds(job.context), [width, height] = job.outputSize, x = (box[0] - origin[0]) * sx, y = (box[1] - origin[1]) * sy;
-    if (job.status !== 'succeeded' || job.settings.output !== 'battlemap' || family(job) !== family(first)) throw Error('L’export global assemble uniquement les tuiles terminées d’une même battlemap.');
-    if (Math.abs(width / (box[2] - box[0]) / sx - 1) > 1e-6 || Math.abs(height / (box[3] - box[1]) / sy - 1) > 1e-6) throw Error('Les tuiles doivent conserver la même résolution par mètre.');
-    if (Math.abs(x - Math.round(x)) > .01 || Math.abs(y - Math.round(y)) > .01) throw Error('Les tuiles ne sont pas alignées sur les mêmes pixels.');
+    if (job.status !== 'succeeded' || job.settings.output !== 'battlemap' || family(job) !== family(first)) throw Error(t('L’export global assemble uniquement les tuiles terminées d’une même battlemap.'));
+    if (Math.abs(width / (box[2] - box[0]) / sx - 1) > 1e-6 || Math.abs(height / (box[3] - box[1]) / sy - 1) > 1e-6) throw Error(t('Les tuiles doivent conserver la même résolution par mètre.'));
+    if (Math.abs(x - Math.round(x)) > .01 || Math.abs(y - Math.round(y)) > .01) throw Error(t('Les tuiles ne sont pas alignées sur les mêmes pixels.'));
     return { job, x: Math.round(x), y: Math.round(y), width, height };
   });
   const left = Math.min(...tiles.map(t => t.x)), top = Math.min(...tiles.map(t => t.y));
@@ -97,7 +98,7 @@ function canvas(width, height, image) {
   if (image) context.drawImage(image, 0, 0, width, height);
   return { element, context };
 }
-const png = element => new Promise((resolve, reject) => element.toBlob(blob => blob ? resolve(blob) : reject(Error('Image trop grande pour ce navigateur.')), 'image/png'));
+const png = element => new Promise((resolve, reject) => element.toBlob(blob => blob ? resolve(blob) : reject(Error(t('Image trop grande pour ce navigateur.'))), 'image/png'));
 
 // ---- storage
 export function indexedStorage() {
@@ -126,9 +127,9 @@ export function createPageService({ storage = indexedStorage(), send } = {}) {
   const jobs = new Map(), aborts = new Map(), files = new Map();
   const get = async id => {
     const job = jobs.get(id) ?? await storage.get(`job/${id}`);
-    if (!job) throw Error('Illustration inconnue.');
+    if (!job) throw Error(t('Illustration inconnue.'));
     if (job.status !== 'generating') return structuredClone(job);
-    return { ...structuredClone(job), message: `GPT Image peint votre image… ${Math.round((Date.now() - job.createdAt * 1000) / 1000)} s (souvent une à deux minutes)` };
+    return { ...structuredClone(job), message: t('GPT Image peint votre image… {seconds} s (souvent une à deux minutes)', { seconds: Math.round((Date.now() - job.createdAt * 1000) / 1000) }) };
   };
   const stored = async () => (await storage.all('job/')).sort((a, b) => b.createdAt - a.createdAt);
   const file = async (id, name) => files.get(`${name}/${id}`) ?? await storage.get(`${name}/${id}`);
@@ -137,7 +138,7 @@ export function createPageService({ storage = indexedStorage(), send } = {}) {
   async function pasteKnown(target, context, ids, mask) {
     for (const id of ids) {
       const job = await get(id), blob = await file(id, job.settings.grid === 'none' ? 'result.png' : 'artwork.png');
-      if (!blob) throw Error('La version sans grille de la carte voisine est indisponible.');
+      if (!blob) throw Error(t('La version sans grille de la carte voisine est indisponible.'));
       const image = await createImageBitmap(blob), place = overlap(bounds(context), bounds(job.context), [target.element.width, target.element.height], [image.width, image.height]);
       if (place) {
         target.context.drawImage(image, ...place.from, ...place.to);
@@ -150,12 +151,12 @@ export function createPageService({ storage = indexedStorage(), send } = {}) {
   async function continuationOf(value, context, settings, style) {
     if (!value) return undefined;
     const parent = await get(value.parentId), direction = DIRECTIONS[value.direction];
-    if (!direction || settings.output !== 'battlemap' || parent.status !== 'succeeded' || parent.settings.output !== 'battlemap') throw Error('La battlemap voisine doit être terminée avant de la prolonger.');
+    if (!direction || settings.output !== 'battlemap' || parent.status !== 'succeeded' || parent.settings.output !== 'battlemap') throw Error(t('La battlemap voisine doit être terminée avant de la prolonger.'));
     const [pw, ph] = parent.outputSize, { width, height } = parent.context.extentMetres, target = bounds(context), from = bounds(parent.context);
     const step = [direction[0] * width * (pw - Math.round(pw * OVERLAP)) / pw, direction[1] * height * (ph - Math.round(ph * OVERLAP)) / ph];
-    if (!sameBounds(target, from.map((v, i) => v + step[i % 2]))) throw Error('La capture voisine ne correspond pas au cadrage attendu. Le zoom doit rester identique et la zone rester dans la carte.');
-    if (context.sourceId !== parent.context.sourceId) throw Error('La carte a changé ; démarrez une nouvelle battlemap.');
-    if (style !== parent.resolvedStyle) throw Error('L’extension conserve le style de la battlemap initiale.');
+    if (!sameBounds(target, from.map((v, i) => v + step[i % 2]))) throw Error(t('La capture voisine ne correspond pas au cadrage attendu. Le zoom doit rester identique et la zone rester dans la carte.'));
+    if (context.sourceId !== parent.context.sourceId) throw Error(t('La carte a changé ; démarrez une nouvelle battlemap.'));
+    if (style !== parent.resolvedStyle) throw Error(t('L’extension conserve le style de la battlemap initiale.'));
     const rootId = family(parent), neighbours = [parent.id];
     for (const id of value.neighbours ?? []) {
       if (neighbours.includes(id)) continue;
@@ -178,7 +179,7 @@ export function createPageService({ storage = indexedStorage(), send } = {}) {
       images: [['source', reference], ...(layout ? [['layout', layout]] : [])], mask, signal }, send);
     const result = await createImageBitmap(painted.image), native = [result.width, result.height], pixels = Math.max(native[0] * native[1], settings.outputPixels);
     const tactical = settings.output === 'battlemap', ratioError = Math.abs(native[0] / native[1] / (size[0] / size[1]) - 1);
-    if (tactical && ratioError > .12) throw Error('OpenAI a modifié le format de la battlemap. Relancez avec un format proche de la capture.');
+    if (tactical && ratioError > .12) throw Error(t('OpenAI a modifié le format de la battlemap. Relancez avec un format proche de la capture.'));
     let outputSize = native;
     if (continuation) outputSize = continuation.outputSize;
     else if (tactical && (ratioError > .002 || pixels > native[0] * native[1])) outputSize = dimensions(...size, pixels);
@@ -197,12 +198,12 @@ export function createPageService({ storage = indexedStorage(), send } = {}) {
       }
     }
     image.close(); result.close();
-    Object.assign(job, { status: 'succeeded', progress: 1, message: 'Illustration terminée.', finishedAt: Date.now() / 1000, totalSeconds: Math.round(Date.now() / 1000 - job.createdAt), outputSize, nativeOutputSize: native,
+    Object.assign(job, { status: 'succeeded', progress: 1, message: t('Illustration terminée.'), finishedAt: Date.now() / 1000, totalSeconds: Math.round(Date.now() / 1000 - job.createdAt), outputSize, nativeOutputSize: native,
       upscaled: outputSize[0] * outputSize[1] > native[0] * native[1], provenance: { provider: 'openai', model: settings.model, usage: painted.usage } });
     for (const [name, blob] of Object.entries(saved)) files.set(`${name}/${job.id}`, blob);
     // A full or private browser store does not lose the picture: it stays in this page, ready to be saved as a PNG.
     try { await storage.set([...Object.entries(saved).map(([name, blob]) => [`${name}/${job.id}`, blob]), ...(job.scene ? [[`scene/${job.id}`, job.scene]] : []), [`job/${job.id}`, stripped(job)]]); for (const name of Object.keys(saved)) files.delete(`${name}/${job.id}`); }
-    catch { job.message = 'Illustration terminée, mais ce navigateur n’a pas pu la conserver : enregistrez le PNG.'; }
+    catch { job.message = t('Illustration terminée, mais ce navigateur n’a pas pu la conserver : enregistrez le PNG.'); }
   }
   const stripped = ({ scene, ...job }) => job;
 
@@ -212,8 +213,8 @@ export function createPageService({ storage = indexedStorage(), send } = {}) {
     async submit({ image, context: view, settings: chosen, battlemap: captured, continuation: extension, apiKey }) {
       const context = clean(view), number = (name, fallback) => Number(chosen[name] ?? fallback);
       const settings = { ...chosen, mode: 'cloud', provider: 'openai', grid: chosen.grid ?? 'square', pixels: number('pixels', 1048576), outputPixels: number('outputPixels', 0), cellMetres: number('cellMetres', 1.5), projection: context.projection };
-      if (!apiKey) throw Error('Renseignez votre clé API OpenAI.');
-      if ([...jobs.values()].some(job => job.status === 'generating')) throw Error('Une illustration est déjà en cours.');
+      if (!apiKey) throw Error(t('Renseignez votre clé API OpenAI.'));
+      if ([...jobs.values()].some(job => job.status === 'generating')) throw Error(t('Une illustration est déjà en cours.'));
       const compiled = compilePrompt(context, settings), continuation = await continuationOf(extension, context, settings, compiled.style);
       // A finished tile of the same battlemap is reused: never bill twice for the same place.
       if (continuation) for (const previous of await stored()) if (family(previous) === continuation.rootId && sameBounds(bounds(previous.context), bounds(context))) return previous;
@@ -223,7 +224,7 @@ export function createPageService({ storage = indexedStorage(), send } = {}) {
       jobs.set(job.id, job); aborts.set(job.id, abort);
       void run(job, image, apiKey, abort.signal).catch(error => {
         if (job.status === 'cancelled') return;
-        Object.assign(job, { status: 'failed', message: String(error?.message ?? error).replaceAll(apiKey, '[clé masquée]') });
+        Object.assign(job, { status: 'failed', message: String(error?.message ?? error).replaceAll(apiKey, t('[clé masquée]')) });
       }).finally(() => aborts.delete(job.id));
       return get(job.id);
     },
@@ -236,7 +237,7 @@ export function createPageService({ storage = indexedStorage(), send } = {}) {
     },
     cancel(id) {
       const job = jobs.get(id);
-      if (job?.status === 'generating') { Object.assign(job, { status: 'cancelled', message: 'Annulé. Une demande déjà transmise à OpenAI peut rester facturée.' }); aborts.get(id)?.abort(); }
+      if (job?.status === 'generating') { Object.assign(job, { status: 'cancelled', message: t('Annulé. Une demande déjà transmise à OpenAI peut rester facturée.') }); aborts.get(id)?.abort(); }
       return get(id);
     },
     async atlas(id) {
@@ -245,13 +246,13 @@ export function createPageService({ storage = indexedStorage(), send } = {}) {
     },
     async mosaic(ids) {
       const { tiles, width, height } = mosaicLayout(await Promise.all([...new Set(ids)].map(get)));
-      if (width > 2 * CANVAS_SIDE || height > 2 * CANVAS_SIDE || width * height > CANVAS_SIDE ** 2) throw Error(`Carte globale trop grande pour ce navigateur (${width} × ${height} px).`);
+      if (width > 2 * CANVAS_SIDE || height > 2 * CANVAS_SIDE || width * height > CANVAS_SIDE ** 2) throw Error(t('Carte globale trop grande pour ce navigateur ({width} × {height} px).', { width, height }));
       const target = canvas(width, height);
       for (const tile of tiles) {
         const image = await createImageBitmap(await file(tile.job.id, 'result.png'));
         target.context.drawImage(image, tile.x, tile.y); image.close();
       }
-      return { blob: await png(target.element), width, height, tiles: tiles.length, filename: `battlemap-globale-${family(tiles[0].job)}.png` };
+      return { blob: await png(target.element), width, height, tiles: tiles.length, filename: t('battlemap-globale-{id}.png', { id: family(tiles[0].job) }) };
     },
   };
 }
