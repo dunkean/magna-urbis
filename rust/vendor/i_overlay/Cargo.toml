@@ -1,0 +1,73 @@
+# i_overlay 4.5.2 from crates.io with one change, see PATCH.md.
+[package]
+edition = "2024"
+name = "i_overlay"
+version = "4.5.2"
+authors = ["Nail Sharipov <nailxsharipov@gmail.com>"]
+build = false
+autolib = false
+autobins = false
+autoexamples = false
+autotests = false
+autobenches = false
+description = "Boolean Operations for 2D Polygons: Supports intersection, union, difference, xor, and self-intersections for all polygon varieties."
+categories = [
+    "algorithms",
+    "graphics",
+    "science::geo",
+    "mathematics",
+    "no-std",
+]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/iShape-Rust/iOverlay"
+
+[features]
+allow_multithreading = [
+    "dep:rayon",
+    "i_key_sort/allow_multithreading",
+]
+default = []
+glam = ["i_float/glam"]
+serde = [
+    "i_float/serde",
+    "i_shape/serde",
+]
+
+[lib]
+name = "i_overlay"
+path = "src/lib.rs"
+
+[dependencies.i_float]
+version = "~1.16.0"
+
+[dependencies.i_key_sort]
+version = "^0.10.1"
+
+[dependencies.i_shape]
+version = "~1.18.0"
+
+[dependencies.i_tree]
+version = "^0.18.0"
+
+[dependencies.rayon]
+version = "^1.10"
+optional = true
+
+[dev-dependencies.i_float]
+version = "~1.16.0"
+features = ["serde"]
+
+[dev-dependencies.i_shape]
+version = "~1.18.0"
+features = ["serde"]
+
+[dev-dependencies.rand]
+version = "~0.10"
+features = ["alloc"]
+
+[dev-dependencies.serde]
+version = "^1.0"
+features = ["derive"]
+
+[dev-dependencies.serde_json]
+version = "^1.0"

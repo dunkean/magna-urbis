@@ -271,6 +271,7 @@ fn cut_ground(source: &[Region], protection: &[Region]) -> Vec<Region> {
 /// `catch_unwind` nor the fallback of `cut_ground` sees. Measured 2026-12-18 on necropolis
 /// cities (about 5 000 protected back-land gardens): 22.0k input vertices abort, 21.1k pass,
 /// and the same cut in slices of about 4k vertices takes 40–48 ms with the same area.
+/// The cause is corrected in our copy since 2026-12-24 (vendor/i_overlay/PATCH.md); the slices stay, they cost nothing.
 /// Within the budget, one overlay as before. Above it, see `cut_exact`: no overlay is fed more
 /// than the budget, unless one region alone reaches it: that region then meets the other side in
 /// slices of half the budget.

@@ -3,7 +3,11 @@ resolver = "3"
 members = ["crates/core", "crates/geom", "crates/graph", "crates/terrain", "crates/wasm", "crates/neural", "crates/random", "crates/houses", "crates/houses-wasm", "crates/local"]
 # The optional browser neural adapter uses Neural Earth's shared GPU runtime.
 # Keep that build dependency out of ordinary terrain/houses builds.
-exclude = ["crates/neural-wasm", "crates/neural-native"]
+exclude = ["crates/neural-wasm", "crates/neural-native", "vendor"]
+
+# Bounded contour walks: the published crate can loop until the memory runs out (vendor/i_overlay/PATCH.md).
+[patch.crates-io]
+i_overlay = { path = "vendor/i_overlay" }
 
 [workspace.package]
 edition = "2024"

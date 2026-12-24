@@ -457,6 +457,40 @@ pub fn clear_roads(a: &[Region], cuts: &[Region], index: &BoxIndex, failures: &m
 #[cfg(test)]
 mod band_tests {
     use super::*;
+    /// Above 16 000 segments i_overlay splits the plane into columns; the published 4.5.2 lost crossings at their borders,
+    /// left contours open and walked them until the memory ran out (vendor/i_overlay/PATCH.md).
+    #[test]
+    fn a_very_large_ring_is_cut_without_losing_area() {
+        for seed in 0..6_u64 {
+            let mut state = 0x9e37_79b9_7f4a_7c15_u64.wrapping_mul(seed + 1);
+            let mut unit = || {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                (state >> 11) as f64 / (1_u64 << 53) as f64
+            };
+            let n = 17_000;
+            let ring: Polygon = (0..n)
+                .map(|i| {
+                    let (a, r) = (i as f64 / n as f64 * std::f64::consts::TAU, 3000.0 + 12.0 * unit());
+                    p(4000.0 + r * a.cos(), 4000.0 + r * a.sin())
+                })
+                .collect();
+            // Boxes astride the outline, with vertical sides that can fall on a column border.
+            let boxes: Vec<Region> = (0..400)
+                .map(|_| {
+                    let (a, w, h) = (unit() * std::f64::consts::TAU, 5.0 + 60.0 * unit(), 5.0 + 60.0 * unit());
+                    let (x, y) = ((4000.0 + 3000.0 * a.cos()).round(), (4000.0 + 3000.0 * a.sin()).round());
+                    Region { outer: vec![p(x, y), p(x + w, y), p(x + w, y + h), p(x, y + h)], holes: vec![] }
+                })
+                .collect();
+            let whole = [Region { outer: ring, holes: vec![] }];
+            let sum = |rs: &[Region]| rs.iter().map(region_area).sum::<f64>();
+            let kept = checked(&whole, &boxes, Op::Difference, true, false).expect("difference");
+            let cut = checked(&whole, &boxes, Op::Intersection, true, false).expect("intersection");
+            assert!((sum(&kept) + sum(&cut) - sum(&whole)).abs() < 5.0, "seed {seed}: {} + {} != {}", sum(&kept), sum(&cut), sum(&whole));
+        }
+    }
     #[test]
     fn band_ring_contains_matches_contains() {
         // A wavy ring with long and short edges, and query points on vertices, edges, band lines and outside.

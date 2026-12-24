@@ -156,6 +156,7 @@
 - Satellite: in a tilted view, the shadows cast by the relief follow the height shown on screen.
 - Fortifications: Double now builds a second, outer wall around the town. It gave the same single wall as Simple.
 - More pueblo houses get a public way up to their terraces.
+- Fixed a stop of the native engine on some maps with very large woods or fields around the towns: a cut could ask for all the memory of the computer. The browser then took over silently, much slower.
 
 ## Alpha 0.3.25
 
