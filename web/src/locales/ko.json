@@ -4719,5 +4719,6 @@
   "The wall was redrawn meanwhile: the unfinished changes no longer fit it.": "그사이 성벽이 다시 그려져 미완성 변경 사항이 더는 맞지 않습니다.",
   "The sea does not reach here: a lake was made.": "바다가 여기까지 닿지 않아 호수를 만들었습니다.",
   "Edits made by hand that the new plan has no lot for: {count}": "새 도면에 해당 필지가 없는 수동 편집: {count}",
-  "Redrawn for the new shore: {towns}": "새 물가에 맞춰 다시 그림: {towns}"
+  "Redrawn for the new shore: {towns}": "새 물가에 맞춰 다시 그림: {towns}",
+  "Other edits followed these roads: take them back one by one with Undo.": "이 도로 이후에 다른 편집이 있습니다. 실행 취소로 하나씩 되돌리세요."
 }

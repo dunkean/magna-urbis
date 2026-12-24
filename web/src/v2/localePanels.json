@@ -781,7 +781,8 @@
     "The wall was redrawn meanwhile: the unfinished changes no longer fit it.": "La muralla se redibujó entretanto: los cambios pendientes ya no encajan.",
     "The sea does not reach here: a lake was made.": "El mar no llega hasta aquí: se ha creado un lago.",
     "Edits made by hand that the new plan has no lot for: {count}": "Cambios hechos a mano sin parcela en el nuevo plano: {count}",
-    "Redrawn for the new shore: {towns}": "Redibujado por la nueva orilla: {towns}"
+    "Redrawn for the new shore: {towns}": "Redibujado por la nueva orilla: {towns}",
+    "Other edits followed these roads: take them back one by one with Undo.": "Otras ediciones siguieron a estas carreteras: deshazlas una a una con Deshacer."
   },
   "pt": {
     "(generated)": "(gerado)",
@@ -1565,7 +1566,8 @@
     "The wall was redrawn meanwhile: the unfinished changes no longer fit it.": "A muralha foi redesenhada nesse meio-tempo: as alterações pendentes já não servem.",
     "The sea does not reach here: a lake was made.": "O mar não chega até aqui: foi criado um lago.",
     "Edits made by hand that the new plan has no lot for: {count}": "Alterações feitas à mão sem lote no novo plano: {count}",
-    "Redrawn for the new shore: {towns}": "Redesenhado para a nova margem: {towns}"
+    "Redrawn for the new shore: {towns}": "Redesenhado para a nova margem: {towns}",
+    "Other edits followed these roads: take them back one by one with Undo.": "Outras edições vieram depois destas estradas: desfaça-as uma a uma com Desfazer."
   },
   "zh": {
     "(generated)": "（自动生成）",
@@ -2349,7 +2351,8 @@
     "The wall was redrawn meanwhile: the unfinished changes no longer fit it.": "城墙在此期间已重绘：未完成的修改不再适用。",
     "The sea does not reach here: a lake was made.": "海水到不了这里，已改为湖泊。",
     "Edits made by hand that the new plan has no lot for: {count}": "新平面图中已无对应地块的手动修改：{count}",
-    "Redrawn for the new shore: {towns}": "已按新岸线重绘：{towns}"
+    "Redrawn for the new shore: {towns}": "已按新岸线重绘：{towns}",
+    "Other edits followed these roads: take them back one by one with Undo.": "这些道路之后还有其他编辑：请用“撤销”逐一撤回。"
   },
   "ar": {
     "(generated)": "(مولَّد)",
@@ -3133,7 +3136,8 @@
     "The wall was redrawn meanwhile: the unfinished changes no longer fit it.": "أعيد رسم السور في هذه الأثناء: لم تعد التعديلات غير المكتملة تناسبه.",
     "The sea does not reach here: a lake was made.": "لا يصل البحر إلى هنا: أُنشئت بحيرة.",
     "Edits made by hand that the new plan has no lot for: {count}": "تعديلات يدوية لا قطعة لها في المخطط الجديد: {count}",
-    "Redrawn for the new shore: {towns}": "أُعيد الرسم وفق الشاطئ الجديد: {towns}"
+    "Redrawn for the new shore: {towns}": "أُعيد الرسم وفق الشاطئ الجديد: {towns}",
+    "Other edits followed these roads: take them back one by one with Undo.": "جاءت تعديلات أخرى بعد هذه الطرق: تراجع عنها واحدًا تلو الآخر."
   },
   "ru": {
     "(generated)": "(создано автоматически)",
@@ -3917,7 +3921,8 @@
     "The wall was redrawn meanwhile: the unfinished changes no longer fit it.": "Стена тем временем перестроена: незавершённые правки к ней больше не подходят.",
     "The sea does not reach here: a lake was made.": "Море сюда не доходит: создано озеро.",
     "Edits made by hand that the new plan has no lot for: {count}": "Ручные правки, для которых в новом плане нет участка: {count}",
-    "Redrawn for the new shore: {towns}": "Перерисовано под новый берег: {towns}"
+    "Redrawn for the new shore: {towns}": "Перерисовано под новый берег: {towns}",
+    "Other edits followed these roads: take them back one by one with Undo.": "После этих дорог были другие правки: отменяйте их по одной."
   },
   "ja": {
     "(generated)": "（自動生成）",
@@ -4701,6 +4706,7 @@
     "The wall was redrawn meanwhile: the unfinished changes no longer fit it.": "その間に城壁が描き直されたため、途中の変更は合わなくなりました。",
     "The sea does not reach here: a lake was made.": "海はここまで届かないため、湖を作りました。",
     "Edits made by hand that the new plan has no lot for: {count}": "新しい区画図に該当する敷地がない手動の変更：{count}",
-    "Redrawn for the new shore: {towns}": "新しい岸に合わせて描き直しました：{towns}"
+    "Redrawn for the new shore: {towns}": "新しい岸に合わせて描き直しました：{towns}",
+    "Other edits followed these roads: take them back one by one with Undo.": "これらの道路の後に別の編集があります。「元に戻す」で一つずつ戻してください。"
   }
 }

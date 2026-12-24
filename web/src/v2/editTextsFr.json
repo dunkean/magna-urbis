@@ -207,5 +207,6 @@
  "The wall was redrawn meanwhile: the unfinished changes no longer fit it.": "L’enceinte a été redessinée entre-temps : les modifications en attente ne lui conviennent plus.",
  "The sea does not reach here: a lake was made.": "La mer n’arrive pas jusqu’ici : un lac a été créé.",
  "Edits made by hand that the new plan has no lot for: {count}": "Modifications faites à la main sans parcelle dans le nouveau plan : {count}",
- "Redrawn for the new shore: {towns}": "Redessiné pour la nouvelle rive : {towns}"
+ "Redrawn for the new shore: {towns}": "Redessiné pour la nouvelle rive : {towns}",
+ "Other edits followed these roads: take them back one by one with Undo.": "D’autres retouches ont suivi ces routes : annulez-les une par une."
 }

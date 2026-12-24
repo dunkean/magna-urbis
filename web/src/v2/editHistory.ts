@@ -179,7 +179,8 @@ export function ownsTextUndo(target: EventTarget | null): boolean {
   const element = target as { tagName?: string; isContentEditable?: boolean; closest?(selector: string): unknown } | null;
   if (!element || typeof element.tagName !== 'string') return false;
   if (element.isContentEditable) return true;
-  return !!element.closest?.('input,textarea,select,[contenteditable=""],[contenteditable="true"]');
+  const field = element.closest?.('input,textarea,[contenteditable=""],[contenteditable="true"]') as { type?: string } | null | undefined;
+  return !!field && !/^(range|checkbox|radio|button|submit|reset|color|file|image)$/.test(field.type ?? '');
 }
 
 /** Ctrl/Cmd+Z → undo, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y → redo; anything else → undefined. */

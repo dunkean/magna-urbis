@@ -81,7 +81,7 @@ export interface EditHistoryControl {
 const HISTORY_LIMIT = 20;
 /** The editors whose open draft a global undo must not pull the map from under. */
 const editorHasDraft = (state: PageState): boolean => {
-  const editors: { pending?(): boolean; active?(): boolean }[] = [state.roadEditor, state.riverEditor, state.wallShapeEditor];
+  const editors: { pending?(): boolean; active?(): boolean }[] = [state.riverEditor, state.wallShapeEditor];
   return editors.some(editor => editor.pending?.()) || !!(state.contourEditor as { active?(): boolean }).active?.();
 };
 
@@ -309,6 +309,8 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
       actions.toast('Wait for the current operation to finish.');
       return false;
     }
+    // Roads edited but not finished: their own steps, then those of the page before and after them.
+    if (await state.roadEditor.history(redo)) return true;
     if (editorHasDraft(state)) {
       actions.toast('Finish or cancel the current tool first.');
       return false;
@@ -363,7 +365,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     const towns = action === 'town' || action === 'towns';
     const label = edit ? (townStage === 'buildings' ? 'Building edit' : 'Settlement edit') : action === 'roads' ? 'Roads' : 'Settlements rebuilt';
     // A new relief starts another map; places and roads made again are an edit of the map they were on.
-    const fresh = action === 'all' || action === 'terrain' || (!towns && !committedWorld()?.settlements?.length);
+    const fresh = action === 'all' || action === 'terrain' || (!towns && !committedWorld()?.settlements?.length && !history.canUndo());
     return transaction(label, call, { ok: done => done, rollback: edit, hold: edit, reset: fresh });
   };
   const applyDirectMapEdit = actions.applyDirectMapEdit;
@@ -451,7 +453,7 @@ export function mountEditHistory(state: PageState): void {
     const command = historyShortcut(event);
     if (!command || event.defaultPrevented || event.repeat) return;
     if (ownsTextUndo(event.target) || ownsTextUndo(document.activeElement)) return;
-    if (document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog:modal')) return;
     setTimeout(() => {
       if (event.defaultPrevented) return;
       void (command === 'redo' ? control.redo() : control.undo());

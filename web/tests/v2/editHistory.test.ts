@@ -118,6 +118,9 @@ describe('history keys', () => {
     expect(ownsTextUndo({ tagName: 'DIV', isContentEditable: true } as never)).toBe(true);
     expect(ownsTextUndo(control('CANVAS') as never)).toBe(false);
     expect(ownsTextUndo(null)).toBe(false);
+    // A slider or a list has nothing to undo: the map does.
+    expect(ownsTextUndo({ tagName: 'INPUT', closest: () => ({ type: 'range' }) } as never)).toBe(false);
+    expect(ownsTextUndo({ tagName: 'INPUT', closest: () => ({ type: 'number' }) } as never)).toBe(true);
   });
 });
 

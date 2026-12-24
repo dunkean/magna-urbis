@@ -48,8 +48,9 @@ export function uvttFrame(rect: ExportRect, longestEdge: number, requestedMetres
     target = 100 / scale / measure;
   const decade = 10 ** Math.floor(Math.log10(target));
   const metres = requestedMetres ?? [1, 1.5, 2, 2.5, 3, 5, 7.5, 10].map(n => n * decade).reduce((a, b) => (Math.abs(a - target) <= Math.abs(b - target) ? a : b)) * measure;
-  const pixelsPerGrid = Math.round(metres * scale);
-  return { ...frame, pixelsPerGrid, metresPerGrid: pixelsPerGrid / scale };
+  // The picture is sized for whole pixels in a square, so that its squares are exactly those asked for.
+  const pixelsPerGrid = Math.max(1, Math.round(metres * scale));
+  return { ...orthographicExportFrame(rect, (pixelsPerGrid / metres) * Math.max(rect.width, rect.height)), pixelsPerGrid, metresPerGrid: metres };
 }
 
 /** What stops a figure in a scene, in map metres. */

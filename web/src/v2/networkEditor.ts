@@ -50,6 +50,7 @@ import {
   translatedRoadControls,
   withRoadExitReports,
 } from './roadEditing';
+import { ownsTextUndo } from './editHistory';
 import { checkRoadEndpoint, roadClassWidthReason, roadNetworkReport, roadRebuildPlan, type RoadNetworkReport } from './roadNetworkCheck';
 import { effectiveRegionalExits, REGIONAL_EXIT_CLASSES } from './regionalExits';
 import { recordRoadOverrides, type RoadOverrides } from './roadOverrides';
@@ -107,6 +108,8 @@ export interface NetworkEditor {
   /** Focus a network tool on a known feature or the line nearest the point. */
   start(tool: Exclude<NetworkTool, 'off'>, focus?: Vec2, target?: NetworkFeatureTarget): boolean;
   stop(): void;
+  /** Takes back or replays one of its own steps, or the last point of a drawing; false when the last change of the map is not its own. */
+  history(redo: boolean): Promise<boolean>;
   active(): boolean;
   pending(): boolean;
   validate(): Promise<boolean>;
@@ -264,6 +267,7 @@ const T = {
   ),
   touchAddHint: copy('Tap the selected road where you want a new waypoint. Tap Add a waypoint again to cancel.', 'Touchez la route à l’endroit où ajouter une étape. Touchez de nouveau Ajouter une étape pour annuler.'),
   touchChangedOne: copy('1 edit · ↶ to undo', '1 modification · ↶ pour annuler'),
+  mixed: copy('Other edits followed these roads: take them back one by one with Undo.', 'D’autres retouches ont suivi ces routes : annulez-les une par une.'),
   kept: copy('Your drawing is kept: take its tool again to finish it.', 'Votre tracé est gardé : reprenez son outil pour le terminer.'),
   touchChanged: copy('{n} edits · ↶ to undo', '{n} modifications · ↶ pour annuler'),
 };
@@ -592,7 +596,23 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (entry.roadOverrides) settings.roadOverrides = entry.roadOverrides;
     else delete settings.roadOverrides;
   }
-  const pending = (): boolean => !!sessionBefore && world() !== sessionBefore.world;
+  const pending = (): boolean => !!sessionBefore && host.getWorld()?.roads !== sessionBefore.shown.roads && world() !== sessionBefore.world;
+  /** Other edits of the map came between or after those of the session: giving its first map back would lose them. */
+  function mixed(): boolean {
+    const steps = undoStack.slice(sessionHistoryStart);
+    return !!steps.length && (steps.at(-1)!.after.shown !== host.getWorld() || steps.some((step, i) => i > 0 && steps[i - 1].after.shown !== step.before.shown));
+  }
+  /** Another edit, or an undo of the page, shows a map with the roads of one of the session's steps: the session goes on from there. */
+  function followSession(shown: World): boolean {
+    if (!sessionBefore) return false;
+    const steps = [...undoStack.slice(sessionHistoryStart), ...[...redoStack].reverse()],
+      done = steps.map(step => step.after.shown.roads).lastIndexOf(shown.roads) + 1;
+    if (!done && shown.roads !== sessionBefore.shown.roads) return false;
+    if (steps.slice(0, done).some(step => step.validated)) return false;
+    undoStack.splice(sessionHistoryStart, undoStack.length, ...steps.slice(0, done));
+    redoStack.splice(0, redoStack.length, ...steps.slice(done).reverse());
+    return true;
+  }
   function clearSession(): void {
     sessionBefore = undefined;
     sessionHistoryStart = undoStack.length;
@@ -603,7 +623,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (!source) return;
     const before = historyState(source);
     const riverEdit = isRiverTool();
-    if (!riverEdit && host.tools?.includes('roads') && !sessionBefore) {
+    if (!riverEdit && host.tools?.includes('roads') && !pending()) {
       sessionBefore = before;
       sessionHistoryStart = undoStack.length;
     }
@@ -657,7 +677,9 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   }
   function historyEntry(redo: boolean): HistoryEdit | undefined {
     const entry = (redo ? redoStack : undoStack).at(-1);
-    return entry && !!entry.riverEdit === isRiverTool() ? entry : undefined;
+    if (!entry || !!entry.riverEdit !== isRiverTool()) return undefined;
+    // A later edit of the map is taken back first, by the page.
+    return entry.riverEdit || host.getWorld() === (redo ? entry.before : entry.after).shown ? entry : undefined;
   }
   async function historyMove(redo: boolean): Promise<void> {
     if (working || host.busy?.()) return;
@@ -668,7 +690,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     const expected = redo ? entry.before : entry.after,
       target = redo ? entry.after : entry.before;
     if (host.getWorld() !== expected.shown) {
-      fail(entry.riverEdit ? T.riverMapChanged : 'The map changed outside road editing. Reopen the road editor before continuing.');
+      fail(T.riverMapChanged);
       render();
       return;
     }
@@ -789,6 +811,10 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (!sessionBefore) {
       stop();
       return true;
+    }
+    if (mixed()) {
+      host.toast?.(translate(T.mixed));
+      return false;
     }
     const baseline = sessionBefore,
       previous = historyState(world() ?? baseline.world);
@@ -1814,24 +1840,34 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       render();
     }
   }
+  /** In the middle of a drawing, undo takes the last point back. */
+  function takePointBack(): boolean {
+    if ((current !== 'draw' && current !== 'riverDraw') || !draft.length || working) return false;
+    draft = draft.slice(0, -1);
+    cursor = undefined;
+    queuePreview();
+    drawOverlay();
+    render();
+    return true;
+  }
   function onKey(event: KeyboardEvent): void {
     if (event.defaultPrevented) return;
     const historyKey = (event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase());
-    // In the middle of a drawing, undo takes the last point back.
-    const takesPoint = historyKey && event.key.toLowerCase() === 'z' && !event.shiftKey && (current === 'draw' || current === 'riverDraw') && draft.length > 0 && !working;
-    if (historyKey && !takesPoint && !historyEntry(event.key.toLowerCase() === 'y' || event.shiftKey)) return;
     if (current === 'off' && !(host.tools?.includes('roads') && historyKey)) return;
     const target = event.target as HTMLElement | null;
-    if (document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog:modal')) return;
+    if (historyKey) {
+      const redo = event.key.toLowerCase() === 'y' || event.shiftKey;
+      if (ownsTextUndo(target)) return;
+      if (!redo && takePointBack()) event.preventDefault();
+      else if (historyEntry(redo)) {
+        void historyMove(redo);
+        event.preventDefault();
+      }
+      return;
+    }
     if (target && (target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
-    if (takesPoint) {
-      draft = draft.slice(0, -1);
-      cursor = undefined;
-      queuePreview();
-      drawOverlay();
-      render();
-      event.preventDefault();
-    } else if (event.key === 'Escape') {
+    if (event.key === 'Escape') {
       if (addingPoint) {
         addingPoint = false;
         render();
@@ -1857,12 +1893,6 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || target?.closest?.('button, a[href], summary, [role="button"], [role="link"]')) return;
       if (current === 'draw') void finishDraft();
       else finishRiver();
-      event.preventDefault();
-    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-      void historyMove(event.shiftKey);
-      event.preventDefault();
-    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
-      void historyMove(true);
       event.preventDefault();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && current === 'rivers' && !working && (riverDraft ? riverDraft.selected >= 0 : plan?.world === world())) {
       if (riverDraft) removeRiverWaypoint(riverDraft.selected);
@@ -2230,6 +2260,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     setText(cancelButton, T.cancelEdits);
     setText(continueButton, T.continueEdits);
     continueButton.hidden = current !== 'off';
+    cancelButton.hidden = mixed();
     continueButton.disabled = cancelButton.disabled = busy || working;
     validateButton.disabled = busy || working || (current === 'draw' && draft.length === 1);
     box.setAttribute('aria-busy', String(working));
@@ -2549,8 +2580,11 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (creation && creation.world !== w) creation = undefined;
     if (w !== knownWorld && !working) {
       riverDraft = undefined;
-      undoStack.length = redoStack.length = 0;
-      clearSession();
+      if (!followSession(host.getWorld()!)) {
+        clearSession();
+        undoStack.length = redoStack.length = 0;
+        sessionHistoryStart = 0;
+      }
       clearHold();
       cancelPreview();
       selected = -1;
@@ -2587,6 +2621,12 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     pending,
     validate: validateSession,
     cancel: cancelSession,
+    async history(redo) {
+      if (!redo && takePointBack()) return true;
+      if (isRiverTool() || !host.tools?.includes('roads') || !historyEntry(redo)) return false;
+      await historyMove(redo);
+      return true;
+    },
     active: () => current !== 'off',
     tool: () => current,
     toWorld,

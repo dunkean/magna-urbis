@@ -8,6 +8,7 @@ import type { PageActions, PageState } from './page/contract';
 import { notePatch } from '../render/heightPatch';
 import { byHand } from './cityCode';
 import { editFeedback } from './editFeedback';
+import { historyShortcut, ownsTextUndo } from './editHistory';
 import { registerTexts } from './editTexts';
 import { registerMessages, setText, translate, numberLocale } from './i18n';
 import { areaOf, editBox, LAND_TYPES, landEditsMissing, landEditsOf, landEditsOn, landTypeOf, nextLandEditId, roundRing, withLandEdits, type LandEdit, type LandType } from './landEdits';
@@ -478,16 +479,28 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
     },
     true,
   );
+  function takePointBack(): void {
+    sketch?.points.pop();
+    drawSketch();
+    tell();
+  }
   window.addEventListener(
     'keydown',
     e => {
+      if (on && sketch?.points.length && historyShortcut(e) === 'undo' && !ownsTextUndo(e.target)) {
+        takePointBack();
+        e.preventDefault();
+        return e.stopImmediatePropagation();
+      }
       if (!on || (e.target as HTMLElement | null)?.closest?.('input, textarea, select, dialog')) return;
+      // Held by its card: both are put away together.
+      if (e.key === 'Escape' && !sketch && document.body.dataset.betaUse === 'select' && !handles?.dragging()) {
+        clear();
+        return stop();
+      }
       if (sketch && e.key === 'Enter') void finishDrawing();
-      else if (sketch && e.key === 'Backspace') {
-        sketch.points.pop();
-        drawSketch();
-        tell();
-      } else if (e.key === 'Escape' && !handles?.dragging()) {
+      else if (sketch && e.key === 'Backspace') takePointBack();
+      else if (e.key === 'Escape' && !handles?.dragging()) {
         if (sketch || selection) clear();
         else stop();
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && selection) void remove();

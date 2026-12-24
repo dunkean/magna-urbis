@@ -4719,5 +4719,6 @@
   "The wall was redrawn meanwhile: the unfinished changes no longer fit it.": "Mur został w międzyczasie narysowany na nowo: niedokończone zmiany już do niego nie pasują.",
   "The sea does not reach here: a lake was made.": "Morze tu nie sięga: powstało jezioro.",
   "Edits made by hand that the new plan has no lot for: {count}": "Ręczne zmiany bez działki w nowym planie: {count}",
-  "Redrawn for the new shore: {towns}": "Przerysowano pod nowy brzeg: {towns}"
+  "Redrawn for the new shore: {towns}": "Przerysowano pod nowy brzeg: {towns}",
+  "Other edits followed these roads: take them back one by one with Undo.": "Po tych drogach były inne zmiany: cofaj je po jednej."
 }

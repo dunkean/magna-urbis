@@ -12,6 +12,7 @@ import { setText } from '../i18n';
 import { addRoad, deleteRoads, nearestOnPolyline, roadClassOf } from '../networkEdits';
 import { placedEntrance, standaloneBuildingsOf, type StandaloneBuilding } from '../standaloneBuildings';
 import { endAtFirstRoad, withRoadRouter } from '../townRoads';
+import { editHistoryOf } from './editHistory';
 import { saveStandalone } from './standalonePlacement';
 
 export type BuildingRoad = 'road' | 'path' | 'none';
@@ -151,10 +152,16 @@ export function askBuildingRoad(state: PageState, actions: PageActions, id: stri
   close.textContent = '×';
   close.style.cssText = 'position:absolute;right:4px;top:4px';
   setTimeout(() => close.setAttribute('aria-label', 'Close'));
+  let unlisten: (() => void) | undefined;
   const shut = (): void => {
     host.remove();
     window.removeEventListener('v2-edit-mode', onMode);
+    unlisten?.();
     if (asked === shut) asked = undefined;
+  };
+  /** The building was taken back: nothing left to link. */
+  const onMap = (): void => {
+    if (!standaloneBuildingsOf(state.settings).some(b => b.id === id)) shut();
   };
   const onMode = (event: Event): void => {
     if ((event as CustomEvent<string>).detail !== 'busy') shut();
@@ -172,5 +179,6 @@ export function askBuildingRoad(state: PageState, actions: PageActions, id: stri
   host.style.top = `${map.offsetTop + Math.max(8, Math.min(map.clientHeight - host.offsetHeight - 8, at[1] + 28))}px`;
   // The placement that just ended still tells its own mode.
   setTimeout(() => window.addEventListener('v2-edit-mode', onMode));
+  unlisten = editHistoryOf(state)?.onChange(onMap);
   asked = shut;
 }

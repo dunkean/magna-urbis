@@ -22,6 +22,13 @@ const enclosure: Enclosure = { path: ring(10, 20, 90, 55), kind: 'wall', style: 
 
 describe('Universal VTT export', () => {
   it('uses one physical projection for a rectangular image, walls and an interactive gate', () => {
+    for (const [across, down, edge] of [
+      [30, 20, 1600],
+      [40, 30, 4096],
+    ]) {
+      const table = uvttFrame({ x: 0, y: 0, width: across * 1.5, height: down * 1.5 }, edge, 1.5);
+      expect([table.width / table.pixelsPerGrid, table.height / table.pixelsPerGrid, table.metresPerGrid]).toEqual([across, down, 1.5]);
+    }
     const frame = uvttFrame({ x: 10, y: 15, width: 150, height: 80 }, 1500, 5);
     const map = documentOf(townWorld(enclosure), frame, 'embedded PNG', true);
     expect(frame.width).toBe(1500);
