@@ -6,6 +6,7 @@
  */
 import type { PageActions, PageState } from './contract';
 import type { TerrainLayer, Vec2, World } from '../../gen/types';
+import { byHand } from '../cityCode';
 import { registerMessages, translate } from '../i18n';
 import { endRoadAtCrossing, refreshRiverCrossings, setRoadCrossingKind } from '../networkEdits';
 import { CROSSING_INVALID, CROSSING_REASON, waterDependencies, type CrossingChoice, type WaterDependency } from '../waterDependencies';
@@ -162,7 +163,7 @@ function guard(host: WaterReviewHost, reviewed: World, edit: () => World | undef
 }
 async function commit(host: WaterReviewHost, next: World, message: string): Promise<void> {
   try {
-    await host.actions.applyDirectMapEdit(next);
+    await host.actions.applyDirectMapEdit(byHand(next));
     host.actions.toast(translate(message));
     host.actions.refreshEntitySheet();
   } catch (error) {

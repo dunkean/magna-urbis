@@ -37,33 +37,16 @@ const world = (extra: Partial<World> = {}) =>
     ...extra,
   }) as unknown as World;
 
-describe('map crop and extension (E34)', () => {
+describe('map crop (E34)', () => {
   it('crops whole cells and keeps the interior exactly', () => {
-    const plan = planExtentEdit(heights, { mode: 'crop', ratio: 0.5, anchor: 'nw' });
+    const plan = planExtentEdit(heights, { ratio: 0.5, anchor: 'nw' });
     expect(plan.targetCells).toBe(32);
     expect(plan.width).toBe(640);
     expect(plan.offset).toEqual({ x: 0, y: 0 });
-    const se = planExtentEdit(heights, { mode: 'crop', ratio: 0.5, anchor: 'se' });
+    const se = planExtentEdit(heights, { ratio: 0.5, anchor: 'se' });
     expect(se.offset).toEqual({ x: -640, y: -640 });
     const out = extentHeights(heights, se);
     for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) expect(out[y * 32 + x]).toBe(data[(y + 32) * n + x + 32]);
-  });
-
-  it('extends with the old map copied in place and a continuous seam', () => {
-    const plan = planExtentEdit(heights, { mode: 'extend', ratio: 2, anchor: 'center', seed: 7 });
-    expect(plan.targetCells).toBe(128);
-    expect(plan.placed).toEqual({ x: 32, y: 32 });
-    expect(plan.offset).toEqual({ x: 640, y: 640 });
-    const out = extentHeights(heights, plan);
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) expect(out[(y + 32) * 128 + x + 32]).toBe(data[y * n + x]);
-    // The first outpainted cell stays near its border neighbour.
-    const seam = Math.abs(out[32 * 128 + 31] - data[0]);
-    expect(seam).toBeLessThan(20);
-    expect(out.every(Number.isFinite)).toBe(true);
-    // A different seed outpaints differently but keeps the interior.
-    const other = extentHeights(heights, planExtentEdit(heights, { mode: 'extend', ratio: 2, anchor: 'center', seed: 8 }));
-    expect(other[0]).not.toBe(out[0]);
-    expect(other[(32 + 5) * 128 + 40]).toBe(out[(32 + 5) * 128 + 40]);
   });
 
   it.each([
@@ -76,17 +59,15 @@ describe('map crop and extension (E34)', () => {
     ['nw', 0, 0],
     ['se', 2, 2],
     ['sw', 0, 2],
-  ] as const)('uses the %s anchor for both crops and extensions', (anchor, horizontal, vertical) => {
-    const crop = planExtentEdit(heights, { mode: 'crop', ratio: 0.5, anchor });
+  ] as const)('uses the %s anchor', (anchor, horizontal, vertical) => {
+    const crop = planExtentEdit(heights, { ratio: 0.5, anchor });
     expect(crop.kept).toEqual({ x: horizontal * 16, y: vertical * 16, size: 32 });
-    const extension = planExtentEdit(heights, { mode: 'extend', ratio: 2, anchor });
-    expect(extension.placed).toEqual({ x: horizontal * 32, y: vertical * 32 });
   });
 
   it('rejects unsafe formats', () => {
-    expect(() => planExtentEdit(heights, { mode: 'crop', ratio: 0.3, anchor: 'center' })).toThrow();
-    expect(() => planExtentEdit(heights, { mode: 'extend', ratio: 2, anchor: 'up' as never })).toThrow();
-    expect(() => planExtentEdit({ n: 6000, cell: 1 }, { mode: 'extend', ratio: 2, anchor: 'center' })).toThrow();
+    expect(() => planExtentEdit(heights, { ratio: 0.3, anchor: 'center' })).toThrow();
+    expect(() => planExtentEdit(heights, { ratio: 0.5, anchor: 'up' as never })).toThrow();
+    expect(() => planExtentEdit(heights, { ratio: 2 as never, anchor: 'center' })).toThrow();
   });
 
   it('translates recipe coordinates and drops what a crop removes', () => {
@@ -96,7 +77,7 @@ describe('map crop and extension (E34)', () => {
       { x: 10, y: 10, text: 'lost' },
     ];
     settings.naming = { labels: { 'free:1': { text: 'Here', kind: 'free', anchor: { x: 1000, y: 900 } }, 'river:3': { text: 'River' } } } as never;
-    const plan = planExtentEdit(heights, { mode: 'crop', ratio: 0.5, anchor: 'se' });
+    const plan = planExtentEdit(heights, { ratio: 0.5, anchor: 'se' });
     const next = extentEditedSettings(settings, plan, extentHeights(heights, plan), 'Cropped map');
     expect(next.pins).toEqual([{ x: 60, y: 60, text: 'kept' }]);
     expect(next.naming?.labels?.['free:1'].anchor).toEqual({ x: 360, y: 260 });
@@ -109,7 +90,7 @@ describe('map crop and extension (E34)', () => {
   });
 
   it('previews cut objects and blocks unsupported data', () => {
-    const plan = planExtentEdit(heights, { mode: 'crop', ratio: 0.5, anchor: 'nw' });
+    const plan = planExtentEdit(heights, { ratio: 0.5, anchor: 'nw' });
     const preview = previewExtentEdit(world(), defaultSettings(), plan);
     expect(preview.settlementsLost).toEqual(['Far']);
     expect(preview.riversCut).toBe(1);
@@ -138,7 +119,7 @@ describe('map crop and extension (E34)', () => {
   });
 
   it('checks the planned raster against the engine input', () => {
-    const plan = planExtentEdit(heights, { mode: 'crop', ratio: 0.5, anchor: 'nw' });
+    const plan = planExtentEdit(heights, { ratio: 0.5, anchor: 'nw' });
     const classic = defaultSettings();
     classic.runtime!.backend = 'typescript';
     expect(extentCapabilityIssue(plan, classic)).toBeDefined();
@@ -149,7 +130,7 @@ describe('map crop and extension (E34)', () => {
   });
 
   it('binds the undo to the revision the edit produced', () => {
-    const plan = planExtentEdit(heights, { mode: 'crop', ratio: 0.5, anchor: 'nw' });
+    const plan = planExtentEdit(heights, { ratio: 0.5, anchor: 'nw' });
     const before = defaultSettings();
     const after = extentEditedSettings(before, plan, extentHeights(heights, plan), 'Cropped map');
     const undo: ExtentUndo = { settings: before, mods: [], label: 'crop' };
@@ -161,7 +142,7 @@ describe('map crop and extension (E34)', () => {
     expect(extentUndoState(undo, pinned, [])).toBe('changed');
     expect(extentUndoState(undo, after, [{}])).toBe('changed');
     expect(extentUndoState(undo, defaultSettings(), [])).toBe('other');
-    const other = planExtentEdit(heights, { mode: 'crop', ratio: 0.5, anchor: 'se' });
+    const other = planExtentEdit(heights, { ratio: 0.5, anchor: 'se' });
     expect(extentUndoState(undo, extentEditedSettings(before, other, extentHeights(heights, other), 'Cropped map'), [])).toBe('other');
   });
 });

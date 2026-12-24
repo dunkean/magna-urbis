@@ -716,7 +716,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
 
   /** A hand-drawn relief is not in the map's code: said before the first stroke, and for as long as it holds. */
   function syncCode(): void {
-    const broken = mapNotInCode(state.settings, state.world),
+    const broken = mapNotInCode(state.settings, state.world, state.mods),
       asked = tool !== 'hand' && LAND.some(entry => entry?.id === tool && entry.id !== 'river');
     code.hidden = !state.world || (!broken && !asked);
     code.dataset.state = broken ? 'broken' : 'whole';

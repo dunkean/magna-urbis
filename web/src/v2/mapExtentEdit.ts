@@ -1,9 +1,8 @@
 /**
- * E34 map crop and extension (outpainting) on the retained height raster.
+ * E34 map crop on the retained height raster.
  *
  * The edit is a terrain recipe change, never a geometry patch: the kept interior's heights are copied cell for cell at
- * the native spacing into an imported surface heightmap, the extension ring is outpainted from the border heights with
- * a separate seed, and the extent follows the new pixel count. Water, roads, towns and land use are then regenerated
+ * the native spacing into an imported surface heightmap, and the extent follows the new pixel count. Water, roads, towns and land use are then regenerated
  * from that heightmap, so they stay consistent with the relief everywhere. Recipe objects with world coordinates (pins,
  * label anchors, placed settlements, the FMG anchor) are translated into the new frame; objects outside a crop are
  * listed in the preview and removed. Data that cannot be translated safely (building, town, road and river edits,
@@ -17,22 +16,15 @@ import { terrainCapability } from '../../../rust/bridge/terrainDefinition';
 import { parseTerrainSketch } from '../../../rust/bridge/terrainSketch';
 import { hasManualEdits, manualEditsOf } from './riverManualEdits';
 
-export type ExtentMode = 'crop' | 'extend';
 export type ExtentAnchor = 'center' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 export const EXTENT_ANCHORS: readonly ExtentAnchor[] = ['center', 'n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'];
-/** Safe region formats: side ratios of the square map. Crops keep a square interior; extensions grow the square. */
+/** Safe region formats: side ratios of the square map. */
 export const CROP_RATIOS = [0.25, 0.5, 0.75] as const;
-export const EXTEND_RATIOS = [1.25, 1.5, 2] as const;
-/** Imported surfaces stay within the engine's native source limit. */
-export const MAX_EXTENT_PIXELS = 8192;
 const MIN_EXTENT_PIXELS = 16;
 
 export interface ExtentEditRequest {
-  mode: ExtentMode;
   ratio: number;
   anchor: ExtentAnchor;
-  /** Seed of the outpainted ring; ignored by crops. */
-  seed?: number;
 }
 
 export interface ExtentHeights {
@@ -51,129 +43,46 @@ export interface ExtentPlan {
   width: number;
   /** Source cells copied into the result: origin and side, in source cells. */
   kept: { x: number; y: number; size: number };
-  /** Where the kept block lands in the result, in target cells. */
-  placed: { x: number; y: number };
   /** World translation: new = old + offset (metres). */
   offset: { x: number; y: number };
   /** Kept rectangle in old world metres. */
   keptRect: { x0: number; y0: number; x1: number; y1: number };
 }
 
-/** Square sub-blocks only: a crop keeps whole cells, an extension adds whole cells, both at the native spacing. */
+/** Square sub-blocks only: a crop keeps whole cells at the native spacing. An anchor "n" keeps the northern part. */
 export function planExtentEdit(source: { n: number; cell: number }, request: ExtentEditRequest): ExtentPlan {
   const { n, cell } = source;
   if (!Number.isInteger(n) || n < MIN_EXTENT_PIXELS || !(cell > 0) || !Number.isFinite(cell)) throw new Error('A finite square height raster is required.');
-  const ratios: readonly number[] = request.mode === 'crop' ? CROP_RATIOS : EXTEND_RATIOS;
-  if (!ratios.includes(request.ratio)) throw new Error(`Unsupported ${request.mode} ratio: ${request.ratio}.`);
+  if (!(CROP_RATIOS as readonly number[]).includes(request.ratio)) throw new Error(`Unsupported crop ratio: ${request.ratio}.`);
   if (!EXTENT_ANCHORS.includes(request.anchor)) throw new Error(`Unsupported anchor: ${request.anchor}.`);
-  const target = Math.round(n * request.ratio);
-  if (target < MIN_EXTENT_PIXELS) throw new Error('The cropped map would be too small.');
-  if (target > MAX_EXTENT_PIXELS) throw new Error(`The extended map would exceed ${MAX_EXTENT_PIXELS} pixels.`);
-  const small = Math.min(n, target),
-    spare = Math.max(n, target) - small;
-  // Position of the smaller square inside the larger one, by anchor (n = top, w = left).
-  const horizontal = request.anchor.endsWith('w') ? 0 : request.anchor.endsWith('e') ? spare : Math.floor(spare / 2);
-  const vertical = request.anchor.startsWith('n') ? 0 : request.anchor.startsWith('s') ? spare : Math.floor(spare / 2);
-  const crop = request.mode === 'crop';
-  // A crop anchored "n" keeps the northern part; an extension anchored "n" keeps the old map north and grows south.
-  const kept = crop ? { x: horizontal, y: vertical, size: small } : { x: 0, y: 0, size: n };
-  const placed = crop ? { x: 0, y: 0 } : { x: horizontal, y: vertical };
-  return {
-    request: { ...request },
-    sourceCells: n,
-    targetCells: target,
-    cell,
-    width: target * cell,
-    kept,
-    placed,
-    offset: { x: (placed.x - kept.x) * cell, y: (placed.y - kept.y) * cell },
-    keptRect: { x0: kept.x * cell, y0: kept.y * cell, x1: (kept.x + kept.size) * cell, y1: (kept.y + kept.size) * cell },
-  };
+  const size = Math.round(n * request.ratio),
+    spare = n - size;
+  if (size < MIN_EXTENT_PIXELS) throw new Error('The cropped map would be too small.');
+  // Position of the kept square inside the map, by anchor (n = top, w = left).
+  const x = request.anchor.endsWith('w') ? 0 : request.anchor.endsWith('e') ? spare : Math.floor(spare / 2);
+  const y = request.anchor.startsWith('n') ? 0 : request.anchor.startsWith('s') ? spare : Math.floor(spare / 2);
+  return { request: { ...request }, sourceCells: n, targetCells: size, cell, width: size * cell, kept: { x, y, size }, offset: { x: 0 - x * cell, y: 0 - y * cell }, keptRect: { x0: x * cell, y0: y * cell, x1: (x + size) * cell, y1: (y + size) * cell } };
 }
 
 /** Engine capability for the planned surface, judged on the exact sketch the recipe will carry and the selected engine. */
 export function extentCapabilityIssue(plan: ExtentPlan, settings?: V2Settings): string | undefined {
-  if (settings?.runtime?.backend === 'typescript') return 'The classic engine cannot load an imported surface: choose the Rust engine before cropping or extending.';
+  if (settings?.runtime?.backend === 'typescript') return 'The classic engine cannot load an imported surface: choose the Rust engine before cropping.';
   const { minWidth, maxWidth } = terrainCapability({ sketch: { version: 1, resolution: plan.targetCells, heights: [], processing: 'surface' }, backend: settings?.runtime?.backend });
   if (plan.width < minWidth || plan.width > maxWidth) return 'The new map side is outside the engine range for this number of pixels.';
   return undefined;
 }
 
-function hash(x: number, y: number, seed: number): number {
-  let h = Math.imul(x, 0x27d4eb2d) ^ Math.imul(y, 0x165667b1) ^ Math.imul(seed | 0, 0x9e3779b1);
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
-  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-function valueNoise(x: number, y: number, seed: number): number {
-  const x0 = Math.floor(x),
-    y0 = Math.floor(y),
-    fx = x - x0,
-    fy = y - y0,
-    sx = fx * fx * (3 - 2 * fx),
-    sy = fy * fy * (3 - 2 * fy);
-  const a = hash(x0, y0, seed),
-    b = hash(x0 + 1, y0, seed),
-    c = hash(x0, y0 + 1, seed),
-    d = hash(x0 + 1, y0 + 1, seed);
-  return (a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy) * 2 - 1;
-}
-/** Fractal noise in metres-space so the texture does not depend on the pixel count. */
-function fractal(xm: number, ym: number, seed: number, wavelength: number): number {
-  let sum = 0,
-    amp = 1,
-    norm = 0,
-    f = 1 / wavelength;
-  for (let o = 0; o < 5; o++) {
-    sum += amp * valueNoise(xm * f, ym * f, seed + o * 1013);
-    norm += amp;
-    amp *= 0.5;
-    f *= 2;
-  }
-  return sum / norm;
-}
-
-/**
- * Build the new height raster. The kept block is copied exactly. Outpainted cells start from the nearest kept border
- * height (continuous relief, coasts and sea floors carry on) and drift with distance towards the kept area's mean,
- * plus seeded fractal relief whose amplitude follows the border's own variability.
- */
+/** The height raster of the kept block, copied exactly. */
 export function extentHeights(source: ExtentHeights, plan: ExtentPlan): Float32Array {
   const { n, data } = source;
   if (n !== plan.sourceCells || data.length !== n * n) throw new Error('The height raster does not match the plan.');
-  const m = plan.targetCells,
-    out = new Float32Array(m * m),
-    { kept, placed, cell } = plan,
-    seed = plan.request.seed ?? 1;
-  let sum = 0,
-    sq = 0;
+  const { kept } = plan,
+    out = new Float32Array(kept.size * kept.size);
   for (let y = 0; y < kept.size; y++)
     for (let x = 0; x < kept.size; x++) {
       const h = data[(kept.y + y) * n + kept.x + x];
       if (!Number.isFinite(h)) throw new Error('The height raster contains non-finite values.');
-      out[(placed.y + y) * m + placed.x + x] = h;
-      sum += h;
-      sq += h * h;
-    }
-  if (plan.request.mode === 'crop') return out;
-  const count = kept.size * kept.size,
-    mean = sum / count,
-    spread = Math.min(1500, Math.max(5, Math.sqrt(Math.max(0, sq / count - mean * mean)))),
-    falloff = Math.max(cell * 4, kept.size * cell * 0.5),
-    wavelength = Math.max(cell * 8, kept.size * cell * 0.25);
-  for (let y = 0; y < m; y++)
-    for (let x = 0; x < m; x++) {
-      const kx = x - placed.x,
-        ky = y - placed.y;
-      if (kx >= 0 && ky >= 0 && kx < kept.size && ky < kept.size) continue;
-      const cx = Math.max(0, Math.min(kept.size - 1, kx)),
-        cy = Math.max(0, Math.min(kept.size - 1, ky)),
-        edge = data[(kept.y + cy) * n + kept.x + cx],
-        distance = Math.hypot(kx - cx, ky - cy) * cell,
-        t = 1 - Math.exp(-distance / falloff),
-        // Noise ramps in from zero so the seam has no step.
-        relief = fractal(x * cell, y * cell, seed, wavelength) * spread * Math.min(1, distance / (cell * 6));
-      out[y * m + x] = Math.max(-12000, Math.min(12000, edge + (mean - edge) * t * 0.6 + relief));
+      out[y * kept.size + x] = h;
     }
   return out;
 }
@@ -206,21 +115,18 @@ export interface ExtentPreview {
   labelsLost: number;
   placesLost: string[];
 }
-/** What a crop removes or cuts, from the current world and recipe. Extensions cut nothing. */
+/** What the crop removes or cuts, from the current world and recipe. */
 export function previewExtentEdit(world: World, settings: V2Settings, plan: ExtentPlan): ExtentPreview {
-  const r = plan.keptRect,
-    crop = plan.request.mode === 'crop';
+  const r = plan.keptRect;
   const lost = <T>(items: readonly T[] | undefined, where: (item: T) => Point | undefined) =>
-    crop
-      ? (items ?? []).filter(item => {
-          const p = where(item);
-          return !!p && !inside(p, r);
-        })
-      : [];
+    (items ?? []).filter(item => {
+      const p = where(item);
+      return !!p && !inside(p, r);
+    });
   return {
     settlementsLost: lost(world.settlements, s => (s as { center?: Point }).center).map((s, i) => String((s as { name?: string }).name ?? (s as { key?: string }).key ?? i)),
-    roadsCut: crop ? (world.roads ?? []).filter(road => pathCut(road.path, r)).length : 0,
-    riversCut: crop ? world.terrain.rivers.filter(river => pathCut(river.path, r)).length : 0,
+    roadsCut: (world.roads ?? []).filter(road => pathCut(road.path, r)).length,
+    riversCut: world.terrain.rivers.filter(river => pathCut(river.path, r)).length,
     pinsLost: lost(settings.pins, p => p).length + lost(settings.naming?.rpgPins, p => p).length,
     labelsLost: lost(Object.values(settings.naming?.labels ?? {}), label => label.anchor).length,
     placesLost: lost(settings.region?.customPlaces, place => place.position).map(place => place.name || place.key || '?'),
@@ -237,21 +143,21 @@ export function preflightExtentEdit(world: World | undefined, settings: V2Settin
   else {
     if (!worldHeights(world)) blockers.push('The current relief has no square height raster.');
     const native = (world.terrain as V2TerrainLayer).v2NativeTerrain;
-    if (world.terrain.caverns || native?.caveMask.length || settings.options.biome === 'underdark') blockers.push('Caves and the Underdark cannot be cropped or extended: a surface heightmap cannot keep them.');
+    if (world.terrain.caverns || native?.caveMask.length || settings.options.biome === 'underdark') blockers.push('Caves and the Underdark cannot be cropped: a surface heightmap cannot keep them.');
   }
   if (world) {
     const water = (world.terrain as V2TerrainLayer).v2NativeTerrain?.water as ({ editedNetwork?: boolean } & Parameters<typeof manualEditsOf>[0]) | undefined;
-    if ((water && hasManualEdits(manualEditsOf(water))) || water?.editedNetwork) blockers.push('Hand-edited rivers and the water structures linked to them follow the current drainage: reset them before cropping or extending.');
+    if ((water && hasManualEdits(manualEditsOf(water))) || water?.editedNetwork) blockers.push('Hand-edited rivers and the water structures linked to them follow the current drainage: reset them before cropping.');
   }
   const urban = settings.urban;
-  if (mods.length || Object.keys(urban?.buildings ?? {}).length) blockers.push('Building edits are tied to the current towns: undo or remove them before cropping or extending.');
-  if (Object.keys(urban?.local ?? {}).length || Object.keys(settings.local ?? {}).some(key => key !== 'main')) blockers.push('Town settings and quarter, block or parcel edits are tied to the current towns: reset them before cropping or extending.');
+  if (mods.length || Object.keys(urban?.buildings ?? {}).length) blockers.push('Building edits are tied to the current towns: undo or remove them before cropping.');
+  if (Object.keys(urban?.local ?? {}).length || Object.keys(settings.local ?? {}).some(key => key !== 'main')) blockers.push('Town settings and quarter, block or parcel edits are tied to the current towns: reset them before cropping.');
   const standalone = (settings as { standaloneBuildings?: unknown }).standaloneBuildings;
-  if (Array.isArray(standalone) && standalone.length) blockers.push('Standalone buildings are placed on the current ground: remove them before cropping or extending.');
+  if (Array.isArray(standalone) && standalone.length) blockers.push('Standalone buildings are placed on the current ground: remove them before cropping.');
   const terrain = settings.terrain;
-  if (terrain?.zones || terrain?.modification || terrain?.coastTrace || terrain?.importedRiver) blockers.push('Painted relief zones, relief modifications, traced coasts and imported rivers cannot follow the new relief: reset them before cropping or extending.');
+  if (terrain?.zones || terrain?.modification || terrain?.coastTrace || terrain?.importedRiver) blockers.push('Painted relief zones, relief modifications, traced coasts and imported rivers cannot follow the new relief: reset them before cropping.');
   const roads = settings.roadOverrides;
-  if (roads && (Object.keys(roads.routes ?? {}).length || Object.keys(roads.towns ?? {}).length || Object.keys(roads.exits ?? {}).length)) blockers.push('Road edits are tied to the current road network: reset them before cropping or extending.');
+  if (roads && (Object.keys(roads.routes ?? {}).length || Object.keys(roads.towns ?? {}).length || Object.keys(roads.exits ?? {}).length)) blockers.push('Road edits are tied to the current road network: reset them before cropping.');
   return blockers;
 }
 
@@ -288,7 +194,7 @@ export function extentUndoState(undo: ExtentUndo, settings: V2Settings, mods: re
 }
 
 const shift = (p: Point, plan: ExtentPlan): Point => ({ x: p.x + plan.offset.x, y: p.y + plan.offset.y });
-const keep = (p: Point | undefined, plan: ExtentPlan) => !p || plan.request.mode === 'extend' || inside(p, plan.keptRect);
+const keep = (p: Point | undefined, plan: ExtentPlan) => !p || inside(p, plan.keptRect);
 
 /**
  * The recipe of the edited map: the surface heightmap, its extent, and every recipe coordinate translated into the

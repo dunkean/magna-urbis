@@ -28,6 +28,9 @@ describe('a relief chosen for the next map', () => {
 it('says the code is broken once the map is changed by hand', () => {
   const settings = defaultSettings(),
     map = world(settings.options.culture);
-  expect(mapNotInCode(settings, map)).toBe(false);
-  expect(mapNotInCode(settings, byHand(map))).toBe(true);
+  expect(mapNotInCode(settings, map, [])).toBe(false);
+  expect(mapNotInCode(settings, byHand(map), [])).toBe(true);
+  expect(mapNotInCode(settings, map, [{ op: 'transform' }])).toBe(true);
+  settings.roadOverrides = { routes: { a: [] } };
+  expect(mapNotInCode(settings, map, [])).toBe(false);
 });

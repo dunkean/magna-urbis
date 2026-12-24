@@ -7,7 +7,8 @@
 - Place a town by clicking, in both interfaces: its outline shows its size, and you can drag it before building.
 - Full interface: opening the Editor shows the land tools beside the map, the same as in the simple interface.
 - The simple interface speaks every language of the app, with its own language menu, and shows the biomes as pictures. Rivers, streets, walls, buildings and names are edited in its side panel, and 3D trees can be switched on or off.
-- A map changed by hand says so next to its code: the code no longer rebuilds it, save the map to keep or share it.
+- A map changed by hand (relief, land, rivers, houses moved, copied, deleted, protected or placed alone) says so next to its code: the code no longer rebuilds it, save the map to keep or share it.
+- Extending the map is removed: the relief added around it did not follow the existing one. Cropping stays.
 - Rebuild a town or a house whatever relief settings are waiting: they apply to the next map only, and no longer rename the present one or drop its town edits.
 - Orchards and farm trees: the trees painted on the ground and the 3D trees now stand at the same places, and the painted ones give way to the 3D ones at every low angle.
 - Battlemaps: prepare the framed view, add your repainted picture and watch it come alive with moving water, trees swaying, wind rolling over the crops, smoke, birds and night lights. Birds come in seven species, from darting swallows to circling buzzards, chosen for what the place offers. Keep a collection per map, join neighbours, and export a still or an 8-second loop.

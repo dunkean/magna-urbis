@@ -46,6 +46,7 @@ import type { V2Settings } from './contracts';
 import { automaticCulture } from './environmentCultures';
 import { effectiveTerrainSettings } from './terrainSettings';
 import { validateSettings } from './project';
+import { standaloneBuildingsOf } from './standaloneBuildings';
 import { adaptedExtent, defaultSettings } from './settings';
 import { readGenerationSeed, writeGenerationSeed } from '../../../rust/bridge/generationSeed';
 import { applyExternalCity, parseExternalCity } from './externalCity';
@@ -418,10 +419,11 @@ function headerSettings(seed: string, header: readonly number[]): V2Settings {
 /** An imported or hand-drawn relief or coast: the code says it misses ("*"), the heightmap or project export goes with it. */
 export const reliefNotInCode = (settings: V2Settings): boolean =>
   !!(settings.options.importedHeight || settings.decor || settings.terrain?.sketch || settings.terrain?.zones || settings.terrain?.modification || settings.terrain?.harbourApron || settings.terrain?.coastTrace || settings.terrain?.importedRiver);
-/** The map on screen holds changes its code cannot give back: a relief drawn or imported, or strokes on the map itself. */
-export const mapNotInCode = (settings: V2Settings, world: World | undefined): boolean => reliefNotInCode(settings) || !!world?.stats[HAND_EDITED];
+/** The project holds changes its code cannot give back: a relief drawn or imported, strokes or rivers on the map itself, or
+ * houses moved, copied, deleted, protected or placed alone. Road and street edits travel in the code (cityCodeExtras.ts). */
+export const mapNotInCode = (settings: V2Settings, world: World | undefined, mods: readonly unknown[]): boolean => reliefNotInCode(settings) || !!world?.stats[HAND_EDITED] || mods.length > 0 || standaloneBuildingsOf(settings).length > 0;
 const HAND_EDITED = 'v2.handEdited';
-/** Marks a map changed by a stroke or a drawn river or road; a newly generated terrain starts without the mark. */
+/** Marks a map changed by a stroke or a river edit; a newly generated terrain starts without the mark. */
 export const byHand = (world: World): World => ({ ...world, stats: { ...world.stats, [HAND_EDITED]: 1 } });
 const structural = (edit: QuarterOverride | BlockOverride): boolean => !!(edit.shape || edit.parts || edit.deletedParts?.length);
 const SPLIT_KEY = /^(.*)\/(\d+)$/;

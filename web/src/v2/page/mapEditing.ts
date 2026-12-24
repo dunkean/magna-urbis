@@ -240,7 +240,8 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
   const networkHost = {
     map: $('#map'),
     getWorld: () => (state.previewBase ? undefined : state.world),
-    setWorld: (next: World) => actions.applyDirectMapEdit(byHand(next)),
+    setWorld: (next: World) => actions.applyDirectMapEdit(next),
+    riverEdited: byHand,
     getView: () => state.client.viewer.getView(),
     planView: () => showPlanView(state),
     getSettings: () => state.settings,

@@ -15,6 +15,7 @@ interface CityCodeBindings {
   extendRegion?: FmgRegionUpdateBindings;
   getSettings(): V2Settings;
   getWorld(): World | undefined;
+  getMods(): readonly unknown[];
   /** Names a saved block edit by its position in the plan on screen. */
   blockAddress: BlockAddress;
   load(recipe: DecodedCityCode, source?: 'Azgaar FMG'): Promise<void>;
@@ -189,7 +190,7 @@ export function mountCityCodeSharing(bindings: CityCodeBindings): { restoreFromL
     } catch (e) {
       problem = e instanceof Error ? e.message : String(e);
     }
-    const broken = mapNotInCode(bindings.getSettings(), bindings.getWorld());
+    const broken = mapNotInCode(bindings.getSettings(), bindings.getWorld(), bindings.getMods());
     chip.parentElement!.classList.toggle('broken', broken);
     setText(state, broken ? text.broken : '');
     state.hidden = !broken;

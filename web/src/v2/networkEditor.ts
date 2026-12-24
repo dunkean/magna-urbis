@@ -83,6 +83,8 @@ export interface NetworkEditorHost {
   getWorld(): World | undefined;
   /** Replace the displayed and saved world with an edited one (root: `applyDirectMapEdit`). */
   setWorld(world: World): void | Promise<void>;
+  /** Marks a map whose rivers were edited: unlike road edits, the recipe cannot replay them. */
+  riverEdited?(world: World): World;
   /** Called once on explicit session validation; undefined keeps the draft open. */
   prepareRoadEdit?(before: World, next: World): Promise<World | undefined>;
   /** Current viewer camera (`client.viewer.getView()`). */
@@ -594,6 +596,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     render();
     try {
       const settings = host.tools?.includes('roads') ? host.getSettings?.() : undefined;
+      if (riverEdit) next = host.riverEdited?.(next) ?? next;
       const edited = next;
       const updatedPlan = riverEdit ? undefined : updateExitCounts(source, next);
       if (!riverEdit && host.tools?.includes('roads')) {
