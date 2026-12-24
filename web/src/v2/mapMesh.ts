@@ -163,7 +163,7 @@ function* objectParts(objects: readonly Building3dVisual[], area: ExportRect, gr
   return [...batches].flatMap(([color, batch]) => (batch.positions.length ? [{ name: group, color, positions: Float32Array.from(batch.positions), normals: Float32Array.from(batch.normals), featureRanges: batch.featureRanges }] : []));
 }
 
-export async function mapMesh(world: World, area: ExportRect, resolution: number, layers: Partial<ExportLayers>, groundShaping: boolean, terraces: boolean, trees?: Omit<TreeInputs, 'height'>, metadata?: MapMetadata): Promise<MapMesh> {
+export async function mapMesh(world: World, area: ExportRect, resolution: number, layers: Partial<ExportLayers>, groundShaping: boolean, terraces: boolean, trees?: Omit<TreeInputs, 'height'>, metadata?: MapMetadata, separate = false): Promise<MapMesh> {
   const native = nativeTerrainOf(world);
   const grid = world.terrain.height;
   const n = native?.field?.n ?? native?.resolution ?? grid.w;
@@ -218,7 +218,7 @@ export async function mapMesh(world: World, area: ExportRect, resolution: number
     ['Bridges', works.bridges],
     ['Waterfront', [...works.quays, ...works.boardwalks]],
   ] as const)
-    parts.push(...(await finish(objectParts(models, area, name, materialColor, !!metadata))));
+    parts.push(...(await finish(objectParts(models, area, name, materialColor, !!metadata || separate))));
   if (trees) parts.push(...(await finish(exportTreeParts({ ...trees, height: (x, y) => terrain.heightAt(x, y), slope: (x, y) => terrain.naturalSlopeAt(x, y) }, area, materialScene))));
   let lowestPoint = Infinity,
     highestPoint = -Infinity;

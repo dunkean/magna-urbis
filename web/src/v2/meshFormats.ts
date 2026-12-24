@@ -1,5 +1,6 @@
 import { gzipSync, strToU8, zipSync } from 'fflate';
-import type { MapMesh } from './mapMesh';
+import type { MapMesh, MeshPart } from './mapMesh';
+import { writeFilm, type GlbFilm } from './beta/film/glbFilm';
 import unityTerrainShader from './unityTerrain.shader?raw';
 
 export type MeshExport = 'obj' | 'glb' | 'godot' | 'unity';
@@ -9,7 +10,34 @@ const rgb = (hex: string): number[] => [1, 3, 5].map(i => Number.parseInt(hex.sl
 const linear = (x: number): number => (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
 const padded = (size: number): number => Math.ceil(size / 4) * 4;
 
-export function mapGlb(scene: MapMesh, texture?: Uint8Array): Uint8Array<ArrayBuffer> {
+export interface GlbOptions {
+  /** One object per building, wall or bridge, standing on its own origin and grouped by family; otherwise one per family. */
+  separate?: boolean;
+  /** Names of those objects, by source id. */
+  names?: ReadonlyMap<string, string>;
+  /** A camera and a sun that move. */
+  film?: GlbFilm;
+}
+interface GlbNode {
+  name: string;
+  mesh?: number;
+  children?: number[];
+  translation?: number[];
+  extras?: object;
+}
+
+/** The triangles of one building in each of the parts that hold some. */
+function objectsOf(parts: readonly MeshPart[]): Map<string, { part: MeshPart; from: number; count: number }[]> {
+  const objects = new Map<string, { part: MeshPart; from: number; count: number }[]>();
+  for (const part of parts)
+    for (const { sourceId, firstTriangle, triangleCount } of part.featureRanges ?? []) {
+      const own = objects.get(sourceId) ?? [];
+      objects.set(sourceId, [...own, { part, from: firstTriangle * 9, count: triangleCount * 9 }]);
+    }
+  return objects;
+}
+
+export function mapGlb(scene: MapMesh, texture?: Uint8Array, { separate = false, names, film }: GlbOptions = {}): Uint8Array<ArrayBuffer> {
   const chunks: { data: Uint8Array; start: number }[] = [];
   const bufferViews: { buffer: 0; byteOffset: number; byteLength: number; target?: number }[] = [];
   const accessors: { bufferView: number; componentType: number; count: number; type: string; min?: number[]; max?: number[] }[] = [];
@@ -21,8 +49,8 @@ export function mapGlb(scene: MapMesh, texture?: Uint8Array): Uint8Array<ArrayBu
     byteLength += padded(data.byteLength);
     return bufferViews.length - 1;
   };
-  const accessor = (array: Float32Array | Uint32Array, type: 'VEC3' | 'VEC2' | 'SCALAR', bounds = false): number => {
-    const size = type === 'VEC3' ? 3 : type === 'VEC2' ? 2 : 1;
+  const accessor = (array: Float32Array | Uint32Array, type: 'VEC4' | 'VEC3' | 'VEC2' | 'SCALAR', bounds = false, mesh = true): number => {
+    const size = type === 'VEC4' ? 4 : type === 'VEC3' ? 3 : type === 'VEC2' ? 2 : 1;
     const indices = array instanceof Uint32Array;
     const min = Array<number>(size).fill(Infinity),
       max = Array<number>(size).fill(-Infinity);
@@ -32,12 +60,13 @@ export function mapGlb(scene: MapMesh, texture?: Uint8Array): Uint8Array<ArrayBu
         min[k] = Math.min(min[k], array[i]);
         max[k] = Math.max(max[k], array[i]);
       }
-    accessors.push({ bufferView: store(new Uint8Array(array.buffer, array.byteOffset, array.byteLength), indices ? 34963 : 34962), componentType: indices ? 5125 : 5126, count: array.length / size, type, ...(bounds ? { min, max } : {}) });
+    accessors.push({ bufferView: store(new Uint8Array(array.buffer, array.byteOffset, array.byteLength), mesh ? (indices ? 34963 : 34962) : undefined), componentType: indices ? 5125 : 5126, count: array.length / size, type, ...(bounds ? { min, max } : {}) });
     return accessors.length - 1;
   };
   const meshes = new Map<string, { name: string; primitives: object[] }>();
+  const apart = (part: MeshPart): boolean => separate && !part.indices && !part.uvs && !!part.featureRanges?.length;
   const materials = new Map<string, { index: number; data: object }>();
-  for (const part of scene.parts) {
+  const materialOf = (part: MeshPart): number => {
     const textured = !!texture && !!part.uvs;
     const key = textured ? 'terrain' : part.color;
     let material = materials.get(key);
@@ -45,21 +74,59 @@ export function mapGlb(scene: MapMesh, texture?: Uint8Array): Uint8Array<ArrayBu
       material = { index: materials.size, data: { name: textured ? 'Terrain' : part.color, pbrMetallicRoughness: { baseColorFactor: [...rgb(part.color).map(linear), 1], metallicFactor: 0, roughnessFactor: 0.9, ...(textured ? { baseColorTexture: { index: 0 } } : {}) } } };
       materials.set(key, material);
     }
+    return material.index;
+  };
+  for (const part of scene.parts) {
+    if (apart(part)) continue;
     const attributes = { POSITION: accessor(part.positions, 'VEC3', true), NORMAL: accessor(part.normals, 'VEC3'), ...(part.uvs ? { TEXCOORD_0: accessor(part.uvs, 'VEC2') } : {}) };
-    const primitive = { attributes, material: material.index, ...(part.indices ? { indices: accessor(part.indices, 'SCALAR') } : {}), ...(part.featureRanges ? { extras: { features: part.featureRanges } } : {}) };
+    const primitive = { attributes, material: materialOf(part), ...(part.indices ? { indices: accessor(part.indices, 'SCALAR') } : {}), ...(part.featureRanges ? { extras: { features: part.featureRanges } } : {}) };
     let mesh = meshes.get(part.name);
     if (!mesh) meshes.set(part.name, (mesh = { name: part.name, primitives: [] }));
     mesh.primitives.push(primitive);
   }
   const image = texture ? { images: [{ bufferView: store(texture), mimeType: 'image/png' }], textures: [{ source: 0 }] } : {};
-  const nodes = [...meshes.keys()].map((name, mesh) => ({ name, mesh }));
+  const nodes: GlbNode[] = [...meshes.keys()].map((name, mesh) => ({ name, mesh })),
+    roots = nodes.map((_, i) => i),
+    solids = [...meshes.values()];
+  const families = new Map<string, MeshPart[]>();
+  for (const part of scene.parts) if (apart(part)) families.set(part.name, [...(families.get(part.name) ?? []), part]);
+  const taken = new Set<string>();
+  for (const [family, parts] of families) {
+    const children: number[] = [];
+    let serial = 0;
+    for (const [id, pieces] of objectsOf(parts)) {
+      serial++;
+      const low = [Infinity, Infinity, Infinity],
+        high = [-Infinity, -Infinity, -Infinity];
+      for (const { part, from, count } of pieces)
+        for (let i = from; i < from + count; i++) {
+          low[i % 3] = Math.min(low[i % 3], part.positions[i]);
+          high[i % 3] = Math.max(high[i % 3], part.positions[i]);
+        }
+      // Its origin: the middle of its footprint, at its foot.
+      const origin = [(low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2],
+        primitives = pieces.map(({ part, from, count }) => {
+          const positions = part.positions.slice(from, from + count);
+          for (let i = 0; i < count; i++) positions[i] -= origin[i % 3];
+          return { attributes: { POSITION: accessor(positions, 'VEC3', true), NORMAL: accessor(part.normals.subarray(from, from + count), 'VEC3') }, material: materialOf(part) };
+        }),
+        wanted = names?.get(id) ?? `${family.replace(/s$/, '')} ${serial}`;
+      let name = wanted;
+      for (let n = 2; taken.has(name); n++) name = `${wanted} ${n}`;
+      taken.add(name);
+      children.push(nodes.push({ name, mesh: solids.push({ name, primitives }) - 1, translation: origin, extras: { id } }) - 1);
+    }
+    roots.push(nodes.push({ name: family, children }) - 1);
+  }
+  const moving = film ? writeFilm(film, { nodes, roots, accessor: (array, type, bounds) => accessor(array, type, bounds, false) }) : {};
   const json = strToU8(
     JSON.stringify({
       asset: { version: '2.0', generator: 'Magna Urbis' },
+      ...moving,
       scene: 0,
-      scenes: [{ name: 'Magna Urbis', nodes: nodes.map((_, i) => i), extras: { originMetres: scene.origin, widthMetres: scene.width, depthMetres: scene.depth, ...(scene.metadata ? { map: scene.metadata } : {}) } }],
+      scenes: [{ name: 'Magna Urbis', nodes: roots, extras: { originMetres: scene.origin, widthMetres: scene.width, depthMetres: scene.depth, ...(scene.metadata ? { map: scene.metadata } : {}) } }],
       nodes,
-      meshes: [...meshes.values()],
+      meshes: solids,
       materials: [...materials.values()].map(entry => entry.data),
       buffers: [{ byteLength }],
       bufferViews,
@@ -277,10 +344,10 @@ Material:
   return gzipSync(tar, { level: 1 });
 }
 
-export async function encodeMapMesh(scene: MapMesh, format: MeshExport, name: string, texture?: Uint8Array): Promise<{ extension: string; bytes: Uint8Array; type: string }> {
+export async function encodeMapMesh(scene: MapMesh, format: MeshExport, name: string, texture?: Uint8Array, options?: GlbOptions): Promise<{ extension: string; bytes: Uint8Array; type: string }> {
   if (format === 'obj') return { extension: 'obj.zip', bytes: zipSync({ ...mapObj(scene, texture), ...metadataFiles(scene) }, { level: 1 }), type: 'application/zip' };
   if (format === 'unity') return { extension: 'unitypackage', bytes: await unityPackage(scene, name, texture), type: 'application/gzip' };
-  const glb = mapGlb(scene, texture);
+  const glb = mapGlb(scene, texture, options);
   if (format === 'godot') return { extension: 'godot.zip', bytes: godotProject(scene, glb), type: 'application/zip' };
   return { extension: 'glb', bytes: glb, type: 'model/gltf-binary' };
 }

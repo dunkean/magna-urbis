@@ -23,6 +23,13 @@ export interface MapPin {
   text?: string;
   showText?: boolean;
   typography?: LabelTypography;
+  /** What the players know. */
+  note?: string;
+  /** For the game master alone, until the seal is broken (gameNotes.ts). */
+  secret?: string;
+  unsealed?: boolean;
+  /** The players do not see the note at all. */
+  hidden?: boolean;
 }
 export type UrbanSeedStage = 'composition' | 'streets' | 'parcels' | 'programme' | 'buildings' | 'houses';
 export type TownEvent = { leg: number; population: number } & (
@@ -125,6 +132,10 @@ export interface V2Appearance {
 export interface V2Settings {
   /** Display-only calendar and apparent solar time; absent preserves historical manual lighting. */
   scene?: import('./sceneClock').SceneClock;
+  /** The film of this map (beta/film). Kept in the project file only. */
+  film?: import('./beta/film/model').Film;
+  /** The picture laid on the map to draw over (beta/tracing). Its picture itself is only in a project file. */
+  tracing?: import('./beta/tracing/model').TracingSheet;
   options: Options;
   extent: 'auto' | number;
   /** Legacy recipe field. Regional demography now owns population and settlement counts. */
@@ -144,8 +155,10 @@ export interface V2Settings {
   appearance?: V2Appearance;
   /** Cartographic names can be edited without regenerating terrain or buildings. */
   naming?: import('../gen/names/types').NamingSettings;
-  /** Map pins in integer world metres. Their text and display preferences also travel in the share code. */
+  /** Map pins in integer world metres. The place, text and display preferences of the open ones also travel in the share code. */
   pins?: MapPin[];
+  /** What the players have explored (gameNotes.ts). Kept in the project file only. */
+  players?: import('./gameNotes').PlayersMap;
   runtime?: {
     compute: 'auto' | 'cpu' | 'gpu';
     backend: 'typescript' | 'rust' | 'native';

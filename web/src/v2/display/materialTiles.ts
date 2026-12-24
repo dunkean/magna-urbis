@@ -88,6 +88,13 @@ export class MaterialTiles implements MaterialGroundTiles {
     this.events.invalidate();
   }
 
+  /** Another light on the same ground (a sun that moves), without a look at the ground's inputs. */
+  relight(light: MaterialLight): void {
+    this.light = light;
+    this.lightKey = `${materialLightKey(light, 'full')}:${light.townGlow?.join(',') ?? ''}`;
+    this.events.invalidate();
+  }
+
   contentRevision(): number {
     return this.current?.id ?? 0;
   }

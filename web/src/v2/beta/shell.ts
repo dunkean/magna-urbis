@@ -16,10 +16,17 @@ import { button, enter, line, make, painted, press, query, rose, setPlain, setTe
 import { LAYERS_GROUP, mountAreaParts, mountLandParts } from './landParts';
 import { lightSheet } from './lightSheet';
 import { mountHover } from './hover';
+import { mountFilm } from './film';
+import { fold, namedThings } from './named';
 import { createLoan } from './loan';
 import { mountSettings } from './settings';
 import { mountTools } from './tools';
 import { mountWindows } from './windows';
+import { mountNotes } from './notes';
+import { mountPlate } from './plate';
+import { mountTracing } from './tracing';
+import notesCss from './notes/notes.css?inline';
+import tracingCss from './tracing/tracing.css?inline';
 import betaCss from './beta.css?inline';
 
 const THEME_KEY = 'magna-urbis-beta-theme';
@@ -30,7 +37,7 @@ function mountTheme() {
   const paper = document.createElement('style'),
     own = document.createElement('style');
   paper.dataset.beta = own.dataset.beta = '';
-  own.textContent = betaCss;
+  own.textContent = betaCss + notesCss + tracingCss;
   let theme: Theme = 'light',
     on = false,
     queued = 0;
@@ -127,7 +134,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   name.append(nameText, line('down'));
   name.id = 'beta-menu-open';
   code.append(codeText);
-  code.onclick = () => press('#city-code-chip-copy');
+  // What a code cannot give back goes in a file.
+  code.onclick = () => press(code.dataset.state === 'broken' ? '#save-map' : '#city-code-chip-copy');
   heading.append(name, code);
   title.append(rose(), heading);
 
@@ -197,7 +205,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   const looking = make('label');
   looking.append(line('find'), field, fieldKey);
   search.append(looking, everything, results);
-  const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const plain = fold,
+    named = namedThings(state, actions);
   function lookUp(): void {
     const wanted = plain(field.value.trim()),
       rows: HTMLElement[] = [];
@@ -225,9 +234,21 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
             sync();
           });
       }
+      for (const thing of named(wanted, 8)) {
+        row(thing.label, [words(thing.kind), thing.town].filter(Boolean).join(' · '), thing.go);
+        if (['Street', 'Road', 'River'].includes(thing.kind)) row(thing.label, words('Fly along'), () => film.alongFound(thing.go));
+      }
       for (const action of Array.from(menu.querySelectorAll('button'))) if (plain(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
-      for (const { label, where, run } of [...tools.entries(), ...lookEntries()]) if (plain(label).includes(wanted)) row(label, where, run);
-      for (const found of settings.find(field.value, 24)) row(found.label, found.where, found.open);
+      const noted = [...tracing.find(wanted), ...notes.find(wanted)];
+      for (const { label, where, run } of noted) row(label, where, run);
+      for (const { label, where, run } of [...tools.entries(), ...lookEntries()]) if (plain(label).includes(wanted) && !noted.some(each => each.label === label)) row(label, where, run);
+      // One setting stands in several places: two of them are enough here, the panel's own search has them all.
+      const shown = new Map<string, number>();
+      for (const found of settings.find(field.value, 24)) {
+        const times = shown.get(found.label) ?? 0;
+        shown.set(found.label, times + 1);
+        if (times < 2) row(found.label, found.where, found.open);
+      }
       if (!rows.length) {
         const nothing = make('p', 'bt-note', 'Nothing with this name.');
         rows.push(nothing);
@@ -274,6 +295,13 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     field.focus();
   });
 
+  // Escape closes the card, then puts the open tray away; a tool in hand has its own answer.
+  window.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !on || event.defaultPrevented || document.querySelector('dialog[open]') || (event.target as Element | null)?.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea')) return;
+    if (tools.current() === 'more' || (tools.current() === 'new' && state.world)) tools.choose('select');
+    else if (tools.current() === 'select' && !card.element.hidden && state.client.viewer.navigation() === 'orbit') card.close();
+  });
+
   // ---- undo and what leaves the page
   const top = make('div', 'bt-pane bt-top'),
     undo = button('', () => void actions.undoEdit(), 'bt-undo', line('undo')),
@@ -313,7 +341,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     wholeOpen.setAttribute('aria-expanded', String(open));
   }
   // The camera of the tilted map: orbit, walk or fly, relief, trees, depth.
-  const camera = make('div', 'bt-pane bt-camera');
+  const camera = make('div', 'bt-pane bt-camera'),
+    film = mountFilm(state, actions, () => card.close());
   const view = make('div', 'bt-pane bt-view'),
     lookButton = button('', () => (settings.isOpen() ? settings.close() : settings.open('look', '')), 'bt-look', painted('family-display')),
     lookText = make('span'),
@@ -404,8 +433,13 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   status.hidden = true;
   editFeedback.subscribe(now => on && showStatus(now));
 
-  root.append(make('div', 'bt-neat'), title, menu, search, top, tools.side, card.element, scale, tools.dock, view, camera, status, settings.element);
-  const hover = mountHover(state, () => (on ? tools.picks() : undefined));
+  root.append(make('div', 'bt-neat'), title, menu, search, top, tools.side, card.element, scale, tools.dock, view, camera, ...film.elements, status, settings.element);
+  const plate = mountPlate(state);
+  const notes = mountNotes(state, actions, { on: () => on, tool: () => tools.current(), choose: tool => tools.choose(tool), closeCard: () => card.close(), room });
+  root.append(...notes.panes);
+  const tracing = mountTracing(state, actions, { tool: () => tools.current(), choose: tool => tools.choose(tool), closeCard: () => card.close(), room });
+  root.append(...tracing.panes);
+  const hover = mountHover(state, () => (on && !notes.covers() ? tools.picks() : undefined));
 
   /** The part of the map the panels leave free, in pixels of the map. */
   function room(): { left: number; top: number; right: number; bottom: number } {
@@ -420,7 +454,10 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   function sync(): void {
     if (!on) return;
     // Mounted after this interface when the page starts with it.
-    if (!camera.childElementCount) loan.take(query('#world-bar'), camera);
+    if (!camera.querySelector('#world-bar')) {
+      loan.take(query('#world-bar'), camera);
+      camera.append(film.opener);
+    }
     if (world !== state.world) {
       const first = !world && !!state.world;
       world = state.world;
@@ -440,17 +477,17 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     else setText(nameText, 'New map');
     const broken = !!state.world && mapNotInCode(state.settings, state.world, state.mods);
     code.dataset.state = broken ? 'broken' : state.world ? 'whole' : '';
-    code.disabled = !state.world || broken;
+    code.disabled = !state.world;
     const waiting = settings.waiting();
     if (!state.world) setText(codeText, 'Nothing drawn yet');
     else if (waiting) {
       // The code follows the settings, not the map still shown.
       code.dataset.state = '';
       setText(codeText, waiting === 1 ? '1 change waits for a redraw' : '{n} changes wait for a redraw', { n: waiting });
-    } else if (broken) setText(codeText, 'Edited by hand: the code no longer rebuilds this map');
+    } else if (broken) setText(codeText, 'Save this map to keep it: a code alone cannot rebuild it');
     else {
       const shown = query('#city-code-current')?.textContent?.trim() ?? '';
-      if (/\w/.test(shown)) setText(codeText, 'Code {code} rebuilds this map', { code: shown.slice(0, 14) });
+      if (/\w/.test(shown)) setText(codeText, 'Copy the code of this map');
       else {
         code.dataset.state = '';
         code.disabled = true;
@@ -481,6 +518,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     if (source) languages.value = source.value;
     tools.sync();
     card.sync();
+    notes.sync();
+    tracing.sync();
     if (settings.isOpen()) settings.sync();
   }
   const findText = make('span');
@@ -525,6 +564,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
         query('#app')!.append(root);
         theme.show(true);
         windows.show(true);
+        plate.show(true);
         // Its windows open from a panel this interface does not show.
         loan.take(query('#terrain-sketch-host'), root);
         loan.take(query('#minimap'), whole);
@@ -534,10 +574,16 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
         settings.drawn();
         world = state.world;
         tools.start();
+        notes.show(true);
+        tracing.show(true);
       } else {
         settings.close();
+        film.close();
         hover.clear();
+        notes.show(false);
+        tracing.show(false);
         windows.show(false);
+        plate.show(false);
         document.body.classList.remove('beta-settings', 'beta-window', 'beta-empty');
         delete document.body.dataset.betaUse;
         card.close();

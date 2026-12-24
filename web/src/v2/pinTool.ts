@@ -17,7 +17,10 @@ registerMessages({
   'Show on the map': { en: 'Show on the map', fr: 'Afficher sur la carte' },
   'Show text on the map': { en: 'Show text on the map', fr: 'Afficher le texte sur la carte' },
   'Pin typography': { en: 'Pin typography', fr: 'Typographie de l’épingle' },
-  'Click on the map to drop a pin. Pins are shared with the map code.': { en: 'Click on the map to drop a pin. Pins are shared with the map code.', fr: 'Cliquez sur la carte pour poser une épingle. Les épingles sont partagées avec le code de la carte.' },
+  'Click on the map to drop a pin. The map code carries its place and title, never a secret.': {
+    en: 'Click on the map to drop a pin. The map code carries its place and title, never a secret.',
+    fr: 'Cliquez sur la carte pour poser une épingle. Le code de la carte porte sa place et son titre, jamais un secret.',
+  },
 });
 
 export interface PinToolApi {
@@ -47,7 +50,7 @@ export function mountPinTool(api: PinToolApi): void {
   button.setAttribute('aria-pressed', 'false');
   button.innerHTML = `${PIN_ICON}<span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap"></span>`;
   setText(button.querySelector('span')!, 'Drop pin');
-  button.title = 'Click on the map to drop a pin. Pins are shared with the map code.';
+  button.title = 'Click on the map to drop a pin. The map code carries its place and title, never a secret.';
   button.setAttribute('data-i18n-title', button.title);
   api.slot.append(button);
   insertHTML(button, 'afterend', '<button id="pins-open" type="button" aria-haspopup="dialog" aria-controls="pins-dialog" hidden>Pins</button>');

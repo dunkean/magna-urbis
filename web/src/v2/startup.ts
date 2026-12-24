@@ -10,6 +10,7 @@ import { defaultSettings } from './settings';
 import { CODE_BASE, CODE_DIGITS } from './cityCodeFormat';
 import type { ClimateZone } from '../../../rust/bridge/terrainClimate';
 import { isCompactProcedural } from '../../../rust/bridge/terrainGenerationRecipe';
+import { revive } from './beta/tracing/blank';
 import { terrainReliefAvailable, type V2TerrainSettings } from './terrainSettings';
 
 export const STARTUP_RESTORE_KEY = 'magna-urbis-v2-reload-previous-map';
@@ -63,6 +64,7 @@ const classicRelief = (relief: TerrainRelief): Relief => (CLASSIC_RELIEFS.includ
 export function randomInitialSettings(previous: V2Settings, random: () => number = Math.random): V2Settings {
   const settings = structuredClone(previous),
     terrain = (settings.terrain ??= {});
+  revive(settings);
   const landscape = pick(LANDSCAPES, random);
   const classic = settings.runtime?.backend === 'typescript';
   const source = settings.runtime?.source ?? (settings.generation === 'neural' ? 'neural-wasm' : 'procedural');
@@ -136,5 +138,8 @@ export function startupPlan(
   const age = options.now !== undefined && saved?.savedAt !== undefined ? options.now - saved.savedAt : Infinity;
   const resume = options.handheld === true && saved?.view !== undefined && age >= 0 && age < RESUME_WINDOW_MS;
   if ((options.restore ?? resume) && saved) return { mode: 'restore', saved };
-  return { mode: 'fresh', settings: randomInitialSettings(saved?.settings ?? current, options.random) };
+  const settings = randomInitialSettings(saved?.settings ?? current, options.random);
+  // The tracing paper goes with its map, among the recent ones.
+  if (saved?.world) delete settings.tracing;
+  return { mode: 'fresh', settings };
 }

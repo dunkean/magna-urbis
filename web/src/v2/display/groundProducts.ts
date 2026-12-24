@@ -8,7 +8,9 @@ import type { ForestOccupation } from '../../../../rust/bridge/terrainForest';
 import { brushClearance, brushOptions, type StampProduct } from '../../render/live/stampProducts';
 import { climateOf, type TerrainData } from '../../../../rust/bridge/terrain';
 import { displayBiomeName, displayTerrainSettings } from '../displayBiome';
-import { materialLight } from '../../render/live/materialLight';
+import { materialLight, type MaterialLight } from '../../render/live/materialLight';
+import { roofSceneSun } from '../../render/roofPlaneLight';
+import type { TerrainLighting } from '../../render/terrainLighting';
 import { styleStack } from '../../render/style/spec';
 import { moatEnvelopeKey } from '../../render/moatEnvelope';
 import { underdarkSceneLook } from '../../render/underdarkLighting';
@@ -213,6 +215,16 @@ export class GroundProducts implements Ground {
     tiles.configure(held ?? materialTerrainSource(to, this.map.world?.terrain), material, tiles.lighting());
     return true;
   }
+  /** The light of the look, while the sun of a film stands in for it. */
+  private lookLight?: MaterialLight;
+  followSun(lighting: TerrainLighting | undefined): boolean {
+    const tiles = this.tiles;
+    if (!tiles) return false;
+    this.lookLight ??= tiles.lighting();
+    tiles.relight(lighting ? { ...this.lookLight, ...roofSceneSun(lighting) } : this.lookLight);
+    if (!lighting) this.lookLight = undefined;
+    return true;
+  }
   /** The ground on screen is the last one asked for. */
   get presented(): boolean {
     return !this.tiles || this.materialPresentedRevision === this.tiles.contentRevision();
@@ -262,6 +274,7 @@ export class GroundProducts implements Ground {
     // Painted satellite is Satellite's material washed with its paper at lighting time (materialLight.ts paperMaterial).
     const paper = style.kind === 'physical' && style.paper && !cavern ? (hexToRgb(style.paper.color).map(channel => channel / 255) as [number, number, number]) : undefined;
     const light = materialLight(ground?.lighting ?? r.ground.lighting, { mode, townGlow, night: ground?.moonlight ?? false, heightMin: material.heightEncoding.min, heightSpan: material.heightEncoding.span, paper });
+    this.lookLight = undefined;
     this.materialRivers = material.rivers;
     const terrainSource = materialTerrainSource(terrain, world.terrain);
     const stamps = material.recipe.kind === 'illustration' ? stack.passes.find(pass => pass.id === 'stamps')?.inputs : undefined;

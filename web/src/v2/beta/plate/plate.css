@@ -1,0 +1,180 @@
+/* The frame of an export, on the map and in its window. */
+.bt-plate-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bt-plate-layer[hidden],
+.bt-plate-part[hidden] {
+  display: none;
+}
+.bt-plate-layer > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.bt-plate-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  outline: 1.5px solid #fbf6e9;
+  box-shadow: 0 0 0 3px rgb(59 42 26 / 0.75);
+}
+.bt-plate-frame i {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+}
+.bt-plate-frame i.corner {
+  width: 26px;
+  height: 26px;
+}
+.bt-plate-frame i.corner::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  background: #fbf6e9;
+  border: 2px solid #3b2a1a;
+  transform: rotate(45deg);
+}
+.bt-plate-frame i[data-at='0,-1'],
+.bt-plate-frame i[data-at='0,1'] {
+  width: calc(100% - 30px);
+  height: 14px;
+  cursor: ns-resize;
+}
+.bt-plate-frame i[data-at='-1,0'],
+.bt-plate-frame i[data-at='1,0'] {
+  width: 14px;
+  height: calc(100% - 30px);
+  cursor: ew-resize;
+}
+.bt-plate-frame i[data-at='-1,-1'],
+.bt-plate-frame i[data-at='1,1'] {
+  cursor: nwse-resize;
+}
+.bt-plate-frame i[data-at='1,-1'],
+.bt-plate-frame i[data-at='-1,1'] {
+  cursor: nesw-resize;
+}
+.bt-plate-frame.ratio i.side,
+body.beta-ui .bt-plate-frame.whole > * {
+  display: none;
+}
+body.beta-ui .bt-plate-frame .bt-plate-label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 0;
+  padding: 5px 11px;
+  transform: translate(-50%, calc(-100% - 12px));
+  pointer-events: auto;
+  touch-action: none;
+  cursor: grab;
+  white-space: nowrap;
+  font: 600 14px/1.2 var(--bt-sans);
+  color: var(--bt-ink);
+  background: var(--bt-paper);
+  border: 1px solid var(--bt-line);
+  border-radius: 2px;
+  box-shadow: 0 4px 14px rgb(38 27 12 / 0.35);
+}
+.bt-plate-label:active {
+  cursor: grabbing;
+}
+.bt-plate-label svg {
+  width: 17px;
+  height: 17px;
+}
+.bt-plate-part {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: move;
+}
+.bt-plate-part:hover {
+  outline: 1.5px dashed #3b2a1a;
+  outline-offset: 3px;
+}
+
+.bt-plate-box[hidden],
+.bt-plate-framing[hidden] {
+  display: none;
+}
+.bt-plate-purposes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 14px 0;
+}
+body.beta-ui .bt-plate-purposes button,
+body.beta-ui .bt-plate-chips button {
+  color: var(--bt-ink);
+  background: var(--bt-paper);
+  border: 1px solid var(--bt-line);
+  border-radius: 2px;
+}
+body.beta-ui .bt-plate-purposes button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  height: auto;
+  padding: 10px 6px;
+  line-height: 1.15;
+  white-space: normal;
+}
+.bt-plate-purposes img {
+  width: 44px;
+  height: 44px;
+}
+.bt-plate-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+body.beta-ui .bt-plate-chips button {
+  min-width: 44px;
+  min-height: 36px;
+  padding: 5px 12px;
+}
+.bt-plate-chips svg {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+body.beta-ui :is(.bt-plate-purposes, .bt-plate-chips) button[aria-pressed='true'] {
+  color: var(--bt-blue);
+  background: color-mix(in srgb, var(--bt-blue) 14%, var(--bt-paper));
+  border-color: var(--bt-blue);
+  box-shadow: inset 0 0 0 1px var(--bt-blue);
+}
+.bt-plate-names {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+.bt-plate-names[hidden] {
+  display: none;
+}
+.bt-plate-framing > input,
+.bt-plate-framing > select {
+  width: 100%;
+  margin-top: 6px;
+}
+@media (max-width: 720px) {
+  .bt-plate-purposes {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

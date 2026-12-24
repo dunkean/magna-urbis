@@ -30,7 +30,12 @@ import { $ } from './dom';
 import { MAX_JSON_PROJECT_BYTES, projectWorld } from '../project';
 import { writeProject } from './projectWorkers';
 import { recipeExportRequest } from './recipeSharing';
+import { sharedSettings } from '../gameNotes';
+import { exportChoice, type ExportChoice } from '../beta/notes/exportChoice';
+import { exportFramer } from './exportFrame';
 import { captureWorldPng } from './worldNavigation';
+import type { GlbFilm } from '../beta/film/glbFilm';
+import { withPicture } from '../beta/tracing/picture';
 import { autosaveHeld } from '../autosave';
 
 export function createExportsActions(state: PageState, actions: PageActions) {
@@ -44,6 +49,9 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
+
+  /** For the players or for the master, when the map has notes or fog. */
+  const choice = (): ExportChoice => exportChoice(state, () => $('#export-map-options'));
 
   /** The last SVG was written without its relief background. */
   let missingRelief = false;
@@ -133,12 +141,17 @@ export function createExportsActions(state: PageState, actions: PageActions) {
   async function pngMapExport(width: number, crop: boolean): Promise<Blob | null> {
     const world = state.world!;
     const appearance = exportAppearance(world);
-    const { settings, resolved } = appearance;
+    const { settings } = appearance;
+    const names = exportFramer()?.names(width) ?? 1,
+      { composition } = appearance.resolved,
+      resolved = names === 1 ? appearance.resolved : { ...appearance.resolved, composition: { ...composition, text: { ...composition.text, enlarged: names } } };
     const layers = exportLayers();
     const area = crop ? await mapExportArea(world, width, appearance, layers) : undefined;
     if (area === null) return null;
     setText($('#export-note'), 'Rendering the export…');
-    return state.client.exportMapPng(world, settings, resolved, mapExportFrame(world, width, area?.rect), layers);
+    const frame = mapExportFrame(world, width, area?.rect);
+    const picture = await choice().picture(await state.client.exportMapPng(world, settings, resolved, frame, layers), frame);
+    return area && exportFramer() ? exportFramer()!.picture(picture, area.rect) : picture;
   }
 
   async function svgMapExport(width: number, crop: boolean): Promise<{ blob: Blob; missingRelief: boolean } | null> {
@@ -170,7 +183,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     if (!explicit && !detailed) return { settings: base, resolved: initial };
     const current = initial.composition.recipe;
     const selected = explicit ? presetComposition(lookOfVariant(requested)) : current;
-    const composition = explicit ? { ...selected, ground: { ...selected.ground, variant: requested }, effects: { ...current.effects, relief: selected.effects.relief } } : selected;
+    const composition = explicit ? { ...selected, annotations: current.annotations, ground: { ...selected.ground, variant: requested }, effects: { ...current.effects, relief: selected.effects.relief } } : selected;
     const settings = {
       ...base,
       appearance: {
@@ -185,6 +198,12 @@ export function createExportsActions(state: PageState, actions: PageActions) {
   }
 
   async function mapExportArea(world: World, width: number, appearance: ReturnType<typeof exportAppearance>, layers: Partial<ExportLayers>, validate?: (rect: ExportRect) => string | undefined): Promise<ExportArea | null> {
+    const framed = exportFramer()?.area(width);
+    if (framed) {
+      const problem = validate?.(framed.rect);
+      if (problem) throw new Error(problem);
+      return framed;
+    }
     setText($('#export-note'), 'Preparing the map preview…');
     const bounds = mapRect(world);
     const { settings, resolved } = appearance;
@@ -238,7 +257,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     return { ...archive, metres: frame.metresPerGrid };
   }
 
-  async function meshMapExport(format: MeshExport, name: string, width: number, crop: boolean): Promise<{ blob: Blob; extension: string } | null> {
+  async function meshMapExport(format: MeshExport, name: string, width: number, crop: boolean, film?: (origin: { x: number; y: number }) => GlbFilm): Promise<{ blob: Blob; extension: string } | null> {
     const world = state.world!;
     const appearance = exportAppearance(world, true);
     const layers = exportLayers();
@@ -255,10 +274,16 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const { mapMesh } = await import('../mapMesh');
     const resolution = Number($<HTMLSelectElement>('#export-mesh-grid').value);
     const trees = $<HTMLInputElement>('#export-mesh-trees').checked ? await (await import('../exportTrees')).exportTreeInputs(world, appearance.settings) : undefined;
-    const metadata = $<HTMLInputElement>('#export-metadata').checked ? mapMetadata(mapPresentation(world, appearance.settings), area, layers, { settings: state.settings, mods: state.mods }) : undefined;
-    const scene = await mapMesh(world, area, resolution, layers, !appearance.resolved.underdark && appearance.resolved.city.groundShaping, appearance.resolved.city.terraces, trees, metadata);
+    const facts = mapMetadata(mapPresentation(world, appearance.settings), area, layers, { settings: state.settings, mods: state.mods }),
+      metadata = $<HTMLInputElement>('#export-metadata').checked ? facts : undefined,
+      separate = $<HTMLInputElement>('#export-mesh-objects').checked;
+    const scene = await mapMesh(world, area, resolution, layers, !appearance.resolved.underdark && appearance.resolved.city.groundShaping, appearance.resolved.city.terraces, trees, metadata, separate);
     if (!scene.parts.length) throw new Error(translate('The selected area and layers contain no 3D meshes.'));
-    const { bytes, extension, type } = await encodeMapMesh(scene, format, areaName(name, rect, crop), texture);
+    const { bytes, extension, type } = await encodeMapMesh(scene, format, areaName(name, rect, crop), texture, {
+      separate,
+      film: film?.(scene.origin),
+      names: new Map(facts.features.flatMap(f => (f.name && f.sourceId !== undefined ? [[String(f.sourceId), f.name] as const] : []))),
+    });
     return { blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), extension };
   }
 
@@ -302,6 +327,8 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     $('#export-vtt-options').hidden = !isVttExport(format);
     $<HTMLInputElement>('#export-vtt-grid').placeholder = format === 'dd2vtt' ? UVTT_TOKEN_CELL_METRES.toLocaleString(numberLocale()) : translate('Automatic');
     $('#export-mesh-options').hidden = !isMeshExport(format);
+    // A model carries neither the lettering nor the frame of the drawing.
+    for (const id of ['labels', 'decor']) $(`#export-dialog [data-layer="${id}"]`).closest('label')!.hidden = isMeshExport(format);
     $('#export-metadata-options').hidden = !isMeshExport(format) && !isVttExport(format);
     const explicit: Record<string, string> = {
       project: 'The JSON project is a readable interchange format. Use Save map for a smaller file.',
@@ -313,7 +340,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       dd2vtt: 'The default grid is 1.5 m per cell. Crop to a town or a district for correctly sized tokens in MapTool.',
       capture: 'Capture the current view, top or tilted, at the displayed size.',
     };
-    const note = explicit[format] ?? (isMeshExport(format) ? 'Exports metric meshes and a terrain texture. Resolution controls the texture size.' : '');
+    const note = explicit[format] ?? (isMeshExport(format) ? 'A model at its real size, in metres, Y up. Blender: File > Import > glTF. Resolution controls the texture size.' : '');
     setText($('#export-note'), note);
     const scope = document.getElementById('export-retention');
     if (scope) {
@@ -321,9 +348,10 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       scope.classList.toggle('warning', !isCompleteProjectExport(format) || !hasCommittedMap || !!state.previewBase);
       const kind = isVttExport(format) ? 'vtt' : isMeshExport(format) ? 'mesh' : format;
       setText(scope, exportRetentionNotice(kind, hasCommittedMap, !!state.previewBase));
+      choice().sync(format);
     }
   }
-  return { download, svgMapExport, pngMapExport, uvttMapExport, meshMapExport, heightmapBlob, syncExportOptions };
+  return { choice, download, svgMapExport, pngMapExport, uvttMapExport, meshMapExport, heightmapBlob, syncExportOptions };
 }
 
 export function mountExports(state: PageState, actions: PageActions): void {
@@ -345,9 +373,9 @@ export function mountExports(state: PageState, actions: PageActions): void {
     'Includes a Foundry 14 scene JSON and its background image.': { en: 'Includes a Foundry 14 scene JSON and its background image.', fr: 'Contient la scène JSON Foundry 14 et son image de fond.' },
     'Includes a PNG for the scene importer and UVTT for Smoke & Spectre!.': { en: 'Includes a PNG for the scene importer and UVTT for Smoke & Spectre!.', fr: 'Contient un PNG pour l’import de scène et un UVTT pour Smoke & Spectre!.' },
     'Import this UVTT from the Roll20 page menu using Upload Background.': { en: 'Import this UVTT from the Roll20 page menu using Upload Background.', fr: 'Dans le menu des pages de Roll20, choisissez Upload Background pour importer cet UVTT.' },
-    'Exports metric meshes and a terrain texture. Resolution controls the texture size.': {
-      en: 'Exports metric meshes and a terrain texture. Resolution controls the texture size.',
-      fr: 'Exporte des maillages métriques et une texture de terrain. La résolution règle la taille de la texture.',
+    'A model at its real size, in metres, Y up. Blender: File > Import > glTF. Resolution controls the texture size.': {
+      en: 'A model at its real size, in metres, Y up. Blender: File > Import > glTF. Resolution controls the texture size.',
+      fr: 'Une maquette à sa taille réelle, en mètres, axe Y vers le haut. Blender : Fichier > Importer > glTF. La résolution règle la taille de la texture.',
     },
     'Building the 3D export…': { en: 'Building the 3D export…', fr: 'Préparation de l’export 3D…' },
     'The selected area and layers contain no 3D meshes.': { en: 'The selected area and layers contain no 3D meshes.', fr: 'La zone et les calques sélectionnés ne contiennent aucun maillage 3D.' },
@@ -433,11 +461,12 @@ export function mountExports(state: PageState, actions: PageActions): void {
     try {
       const name = `magna-urbis-${state.settings.options.seed.replace(/[^\w-]/g, '_').slice(0, 45)}`;
       if (format === 'binary') {
-        actions.download(await writeProject('binary', { settings: state.settings, world: savedWorld, mods: state.mods }), `${name}.project.muproj`);
+        actions.download(await writeProject('binary', { settings: await withPicture(state.settings), world: savedWorld, mods: state.mods }), `${name}.project.muproj`);
       } else if (format === 'capture') {
-        actions.download(await captureWorldPng(state), `${name}.view.png`);
+        exporter.choice().check(format);
+        actions.download(await exporter.choice().view(await captureWorldPng(state)), `${name}.view${exporter.choice().suffix(format)}.png`);
       } else if (format === 'project' || format === 'recipe') {
-        const file = await writeProject('json', format === 'recipe' ? recipeExportRequest(state.settings, state.mods, savedWorld?.mapSize) : { settings: state.settings, world: savedWorld, mods: state.mods });
+        const file = await writeProject('json', format === 'recipe' ? recipeExportRequest(state.settings, state.mods, savedWorld?.mapSize) : { settings: sharedSettings(state.settings), world: savedWorld, mods: state.mods });
         actions.download(file, `${name}.${format}.json`);
         if (file.size > MAX_JSON_PROJECT_BYTES) success = 'JSON project downloaded, but it is too large to be opened here again (256 MiB maximum). Use Save map to keep this map.';
       } else if (format === 'names') {
@@ -450,6 +479,7 @@ export function mountExports(state: PageState, actions: PageActions): void {
         actions.download(result.blob, `${name}.heightmap.png`);
         actions.download(result.metadata, `${name}.heightmap.metadata.json`);
       } else {
+        exporter.choice().check(format);
         actions.toast('Preparing map layers…');
         setText($('#export-note'), 'Preparing map layers…');
         await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -473,7 +503,7 @@ export function mountExports(state: PageState, actions: PageActions): void {
           if (result?.missingRelief) success = 'SVG downloaded without its relief background: WebGL is unavailable. Reload the page to try again.';
         }
         if (!blob) return;
-        actions.download(blob, `${name}.${extension}`);
+        actions.download(blob, `${name}${exporter.choice().suffix(format)}.${extension}`);
       }
       actions.log(`Export : ${format}`);
       actions.toast(success);

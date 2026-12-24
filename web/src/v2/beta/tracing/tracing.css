@@ -1,0 +1,328 @@
+/* The tracing paper: the sheet on the map, the tab on its edge, the ruler and the pins. */
+.bt-t-sheet {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  --px: calc(1px * var(--bt-t-unit, 1));
+}
+.bt-t-sheet[hidden] {
+  display: none;
+}
+.bt-t-sheet > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  box-shadow:
+    0 0 0 var(--px) rgb(118 88 58 / 0.9),
+    0 calc(4 * var(--px)) calc(16 * var(--px)) rgb(30 22 10 / 0.35);
+}
+.bt-t-sheet.is-through > img {
+  pointer-events: none;
+}
+.bt-t-sheet:is(.is-through, .is-tilted) > .bt-t-handle,
+.bt-t-sheet.is-scaled > .bt-t-corner {
+  display: none;
+}
+.bt-t-handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  touch-action: none;
+}
+.bt-t-handle::before {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  background: #fffdf8;
+  border: 2px solid #2a5f7d;
+  box-shadow: 0 1px 3px rgb(30 22 10 / 0.5);
+}
+.bt-t-handle:hover::before,
+.bt-t-handle:focus-visible::before {
+  inset: 12px;
+  background: #dde9ed;
+}
+.bt-t-sheet > .bt-t-handle {
+  transform: scale(var(--bt-t-unit, 1));
+}
+.bt-t-corner-0 {
+  left: 0;
+  top: 0;
+  cursor: nwse-resize;
+}
+.bt-t-corner-1 {
+  left: 100%;
+  top: 0;
+  cursor: nesw-resize;
+}
+.bt-t-corner-2 {
+  left: 100%;
+  top: 100%;
+  cursor: nwse-resize;
+}
+.bt-t-corner-3 {
+  left: 0;
+  top: 100%;
+  cursor: nesw-resize;
+}
+.bt-t-turner {
+  left: 50%;
+  top: 0;
+  cursor: grab;
+}
+.bt-t-turner::before {
+  border-radius: 50%;
+}
+
+/* The tab */
+.bt-t-ear {
+  left: 0;
+  top: 0;
+  z-index: 29;
+  display: grid;
+  justify-items: center;
+  width: 48px;
+  padding: 10px 4px 6px;
+  will-change: transform;
+}
+.bt-t-ear.is-away {
+  visibility: hidden;
+}
+.bt-t-ear-tools {
+  display: grid;
+}
+.bt-t-ear input[type='range'] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 24px;
+  height: 104px;
+  margin: 0 0 4px;
+  accent-color: var(--bt-blue);
+  cursor: ns-resize;
+}
+body.beta-ui .bt-root .bt-t-ear .bt-sq {
+  width: 38px;
+  min-height: 38px;
+}
+body.beta-ui .bt-root .bt-t-ear .bt-sq[aria-pressed='true'] {
+  background: var(--bt-blue2);
+  color: var(--bt-blue);
+}
+
+/* The ruler and the pins */
+.bt-t-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bt-t-layer[hidden],
+.bt-t-layer [hidden],
+.bt-t-layer[data-way='pins'] > :is(.bt-t-bar, .bt-t-end),
+.bt-t-layer[data-way='ruler'] > .bt-t-flag {
+  display: none;
+}
+.bt-t-bar {
+  position: absolute;
+  left: 0;
+  top: -5px;
+  height: 10px;
+  transform-origin: 0 5px;
+  border: 1.5px solid #2a2622;
+  background: repeating-linear-gradient(90deg, #a3322f 0 10%, #fffdf8 10% 20%);
+  box-shadow: 0 1px 4px rgb(30 22 10 / 0.5);
+  opacity: 0.85;
+}
+.bt-t-end {
+  left: 0;
+  top: 0;
+  cursor: move;
+  pointer-events: auto;
+}
+.bt-t-end::before {
+  inset: 11px;
+  border-radius: 50%;
+  border-color: #a3322f;
+  background: radial-gradient(circle, #a3322f 0 2px, rgb(255 253 248 / 0.4) 2.5px);
+}
+.bt-t-end:hover::before,
+.bt-t-end:focus-visible::before {
+  inset: 9px;
+  background: radial-gradient(circle, #a3322f 0 2px, rgb(255 253 248 / 0.4) 2.5px);
+}
+.bt-t-loupe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 128px;
+  height: 128px;
+  overflow: hidden;
+  border: 3px solid #76583a;
+  border-radius: 50%;
+  background: #fbf8f0;
+  box-shadow: 0 3px 12px rgb(30 22 10 / 0.5);
+}
+.bt-t-loupe > i {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  background-size: 100% 100%;
+}
+.bt-t-loupe::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(#a3322f, #a3322f) 50% 50% / 1px 26px no-repeat,
+    linear-gradient(#a3322f, #a3322f) 50% 50% / 26px 1px no-repeat;
+}
+.bt-t-flag {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.bt-t-flag::before {
+  content: attr(data-pin);
+  position: absolute;
+  left: -12px;
+  top: -31px;
+  width: 24px;
+  height: 24px;
+  border: 2px solid #fffdf8;
+  border-radius: 50% 50% 50% 0;
+  background: #a3322f;
+  color: #fffdf8;
+  font:
+    600 13px/20px Cabin,
+    sans-serif;
+  text-align: center;
+  box-shadow: 0 1px 4px rgb(30 22 10 / 0.6);
+}
+.bt-t-flag.is-map::before {
+  background: #2a5f7d;
+}
+.bt-t-ask {
+  left: 50%;
+  top: 92px;
+  z-index: 40;
+  width: min(460px, calc(100vw - 32px));
+  padding: 14px 52px 14px 20px;
+  transform: translateX(-50%);
+}
+.bt-t-ask > p {
+  margin: 0;
+}
+.bt-t-ask > .bt-sq {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  z-index: 4;
+}
+.bt-t-ask > form {
+  display: flex;
+  gap: 8px;
+  margin: 9px 0 4px;
+}
+body.beta-ui .bt-root .bt-t-ask input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 4px 10px;
+  border: 1px solid var(--bt-line2);
+  background: var(--bt-paper);
+  color: var(--bt-ink);
+  font: inherit;
+}
+.bt-t-ask button:disabled {
+  opacity: 0.45;
+}
+.bt-t-drop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgb(251 248 240 / 0.35);
+  outline: 3px dashed var(--bt-blue);
+  outline-offset: -22px;
+  pointer-events: none;
+}
+.bt-t-drop > p {
+  position: relative;
+  margin: 0;
+  padding: 16px 28px;
+  font: 400 24px/1.2 var(--bt-serif);
+}
+
+/* The cards of the new map's tray */
+body.beta-ui .bt-root .bt-t-cards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+body.beta-ui .bt-root .bt-t-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  max-width: 400px;
+  padding: 4px 14px 4px 10px;
+  border: 1px solid var(--bt-line2);
+  background: var(--bt-paper);
+  text-align: start;
+}
+.bt-t-card > span {
+  display: grid;
+  line-height: 1.15;
+}
+.bt-t-card b {
+  font-weight: 600;
+}
+.bt-t-card .bt-line {
+  width: 28px;
+  height: 28px;
+  color: var(--bt-frame);
+}
+.bt-t-card small {
+  font-size: 12.5px;
+}
+/* A picture lies on the empty page: the tray leaves it the room. */
+body.bt-t-desk .bt-tray[data-tray='new'] > :not(.bt-advanced),
+body.bt-t-desk .bt-tray[data-tray='new'] > .bt-advanced > .bt-chips {
+  display: none;
+}
+body.bt-t-desk .bt-root .bt-run {
+  flex-wrap: wrap;
+}
+body.beta-ui.bt-t-desk .bt-root .bt-t-cards {
+  flex: 1 0 100%;
+}
+@media (max-width: 720px) {
+  .bt-t-card small {
+    display: none;
+  }
+  .bt-t-ask {
+    top: 140px;
+  }
+  .bt-t-ear input[type='range'] {
+    height: 72px;
+  }
+}
+.bt-tray .bt-sliders > .bt-chips .bt-art {
+  width: 26px;
+  height: 26px;
+}

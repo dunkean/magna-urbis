@@ -13,10 +13,15 @@ import { stickySelection } from '../editingTools';
 import { landShapes } from '../landShapes';
 import { landTypeOf, kindOfType, LAND_TYPES, type LandType } from '../landEdits';
 import { shoreStrokeApplying } from '../page/reshore';
+import { holdMapId, keepShownMap, recentMapCards } from '../page/recentMaps';
 import { mountTownPlacer, type PlacementIssue } from '../simple/townPlacer';
 import { button, enter, legend, line, make, painted, press, query, setPlain, setText, setTitle, square, words, type LineIcon } from './dom';
 import type { Loan } from './loan';
 import { fillTray, onSlotsChange, type ToolId } from './slots';
+import { askNotes } from './notes/ask';
+import { askTracing } from './tracing/ask';
+import { revive } from './tracing/blank';
+import { tracingCards } from './tracing/cards';
 import type { SettingsPanel } from './settings';
 
 interface ToolDef {
@@ -322,7 +327,14 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     };
     refresh.push(() => {
       const from = query<HTMLSelectElement>('#option-culture');
-      if (from && from.innerHTML !== shown) select.innerHTML = shown = from.innerHTML;
+      if (from && from.innerHTML !== shown) {
+        select.innerHTML = shown = from.innerHTML;
+        // The page's list can follow the climate: the others stay within reach, after it.
+        const others = make('optgroup');
+        others.label = words('Other cultures');
+        for (const [id, label] of CULTURE_LABELS) if (!select.querySelector(`option[value="${CSS.escape(id)}"]`)) others.append(new Option(translate(label), id));
+        if (others.childElementCount) select.append(others);
+      }
       const wanted = read();
       if (wanted && !select.querySelector(`option[value="${CSS.escape(wanted)}"]`)) select.add(new Option(translate(CULTURE_LABELS.find(([id]) => id === wanted)?.[1] ?? wanted), wanted), 0);
       select.value = wanted;
@@ -334,7 +346,9 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   const AZGAAR: Extra = { label: 'Azgaar map', press: '#city-code-open' },
     HEIGHTMAP: Extra = { label: 'Import a heightmap', run: () => (press('#source-heightmap'), settings.open('land', '')), icon: 'source-heightmap' },
     DIAGNOSTICS: Extra = { label: 'Diagnostic layers', run: () => openSide('Diagnostic layers', () => press('[data-editor-open="zones"]')), icon: 'display-layers' },
-    PIN: Extra = { label: 'Drop a pin', run: () => press('#pin-tool'), line: 'pin' },
+    PIN: Extra = { label: 'Drop a pin', run: () => askNotes('place'), line: 'pin' },
+    DRAW_RIVER: Extra = { label: 'Draw a river', run: () => openSide('Rivers', () => press('[data-network-tool="riverDraw"]')), icon: 'family-water' },
+    TRACING: Extra = { label: 'Tracing paper', run: () => askTracing('pick'), line: 'layers' },
     HOUSE_WINDOW: Extra = { label: 'Building window', run: () => press('#building-window-tool'), icon: 'display-3d' },
     REAL_PLACE: Extra = { label: 'Import a real place', press: '#osm-open' };
   const EXTRAS: Partial<Record<ToolId | 'new', Extra[]>> = {
@@ -349,16 +363,11 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       { ...HEIGHTMAP, label: 'Heightmap' },
     ],
     ground: [{ label: 'Paint the map', press: '#relief-modify-open', icon: 'family-relief' }, { label: 'Trace coastline', press: '#terrain-coast-trace', icon: 'family-water' }, HEIGHTMAP, DIAGNOSTICS, settle('All land settings', 'land')],
-    water: [
-      { label: 'River from a source', run: () => openSide('Rivers', () => press('[data-network-tool="riverDraw"]')), icon: 'family-water' },
-      { label: 'Reroute or delete a river', run: () => openSide('Rivers', () => press('#rivers-open')), icon: 'family-water' },
-      settle('River settings', 'land', 'relief-theme-water-hydrology'),
-    ],
+    water: [{ label: 'Reroute or delete a river', run: () => openSide('Rivers', () => press('#rivers-open')), icon: 'family-water' }, settle('River settings', 'land', 'relief-theme-water-hydrology')],
     land: [DIAGNOSTICS, settle('Farms and fields', 'places', '')],
     town: [
       { label: 'Places', run: () => openSide('Places', () => {}, query('#places-panel')), icon: 'family-settlements' },
       { label: 'Edit positions', run: () => ((side.hidden = true), press('#move-towns')), line: 'move' },
-      { label: 'Apply positions', press: '#town-positions-apply' },
       { label: 'Build targeted cities', press: '#towns-only' },
       settle('Place settings', 'places'),
       settle('Town settings', 'town'),
@@ -366,9 +375,10 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     road: [settle('Regional entries', 'places', ''), settle('Road settings', 'places', 'row-settle-roads'), settle('Street settings', 'town', 'row-city-roads')],
     wall: [settle('Fortification settings', 'town', '')],
     building: [HOUSE_WINDOW, settle('House settings', 'town', 'row-city-houses')],
-    name: [PIN, { label: 'Pins', press: '#pins-open' }, settle('Origin and culture of names', 'places', ''), settle('Label styles', 'look', 'render-theme-text'), settle('Map title', 'look', 'render-theme-map-naming')],
+    name: [PIN, { label: 'Session book', run: () => askNotes('book') }, settle('Origin and culture of names', 'places', ''), settle('Label styles', 'look', 'render-theme-text'), settle('Map title', 'look', 'render-theme-map-naming')],
     more: [
       { label: 'Measure', run: () => press('#measure-tool'), line: 'measure' },
+      TRACING,
       PIN,
       HOUSE_WINDOW,
       DIAGNOSTICS,
@@ -486,20 +496,33 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
             : []),
           cultures(
             () => state.settings.options.culture,
-            value => enter(query<HTMLSelectElement>('#option-culture'), value),
+            value => {
+              const field = query<HTMLSelectElement>('#option-culture');
+              // One of the cultures the climate leaves out: the page's list takes it back, and stops following the climate.
+              if (field && !field.querySelector(`option[value="${CSS.escape(value)}"]`)) field.add(new Option(translate(CULTURE_LABELS.find(([id]) => id === value)?.[1] ?? value), value));
+              enter(field, value);
+            },
           ),
           row('bt-pair', ...mirrored('People', '[data-demographic-field="population"] input'), ...mirrored('Seed', '#seed')),
         ),
       );
-      const draw = button('Draw the map', () => void actions.runFullGeneration(), 'bt-main-button bt-draw'),
+      const start = async (): Promise<void> => {
+        if (state.world) {
+          await keepShownMap(state);
+          holdMapId();
+        }
+        revive(state.settings);
+        await actions.runFullGeneration();
+      };
+      const draw = button('Draw the map', () => void start(), 'bt-main-button bt-draw'),
         random = square('dice', 'Another land', () => {
           press('#random-seed');
-          void actions.runFullGeneration();
+          void start();
         });
       refresh.push(() => (draw.disabled = random.disabled = state.busy));
       const more = advanced('new');
-      more.append(row('bt-run', random, draw));
-      return [main, more];
+      more.append(row('bt-run', row('bt-t-cards', ...tracingCards(state, actions, run => refresh.push(run))), random, draw));
+      return [recentMapCards(state, actions, () => choose('select')), main, more];
     },
     ground: () => [
       brushes(
@@ -523,7 +546,14 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         () => zone('water')?.value,
         value => brush('water', value),
       ),
-      row('bt-sliders', radius()),
+      row(
+        'bt-sliders',
+        radius(),
+        row(
+          'bt-chips',
+          go(DRAW_RIVER.label, () => runExtra(DRAW_RIVER), painted('family-water')),
+        ),
+      ),
       advanced('water', 'Shores and rivers are computed when you release.'),
     ],
     land: () => {
@@ -798,6 +828,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       kinds('ground', RELIEF, value => brush('relief', value));
       kinds('water', WATER, value => brush('water', value));
       kinds('land', LAND, paintLand);
+      out.push({ label: words(DRAW_RIVER.label), where: words('Water'), run: () => (current !== 'water' && choose('water'), runExtra(DRAW_RIVER)) });
       for (const [id, extras] of Object.entries(EXTRAS) as [ToolId | 'new', Extra[]][])
         for (const extra of extras) {
           const label = words(extra.label);

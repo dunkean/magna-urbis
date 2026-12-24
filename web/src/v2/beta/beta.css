@@ -351,7 +351,7 @@ body.beta-ui .bt-root .bt-code[data-state='whole'] {
   color: var(--bt-green);
 }
 body.beta-ui .bt-root .bt-code[data-state='broken'] {
-  color: var(--bt-red);
+  color: var(--bt-blue);
 }
 .bt-search {
   z-index: 45;
@@ -749,6 +749,14 @@ body.beta-ui .bt-root .bt-pic {
 }
 body.beta-ui .bt-root .bt-new + .bt-advanced .bt-run {
   justify-content: flex-end;
+}
+/* However low the window, the button that draws the map stays in sight. */
+@media (min-width: 721px) {
+  .bt-tray[data-tray='new'] > .bt-advanced {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+  }
 }
 body.beta-ui .bt-root .bt-draw.bt-main-button {
   flex: 0 1 300px;
@@ -2095,4 +2103,20 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     order: 2;
     flex-basis: 100%;
   }
+}
+
+/* The area of an export: its own window, drawn before this interface. */
+body.beta-ui .export-crop button.primary,
+body.beta-ui .export-crop button.primary:hover {
+  background: var(--bt-blue);
+  border-color: var(--bt-blue);
+  color: var(--bt-onblue);
+}
+/* The buttons of a docked window stay in sight, however long its form is. */
+body.beta-ui dialog.bt-window .dialog-actions:last-child {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: var(--bt-paper);
+  box-shadow: 0 40px 0 var(--bt-paper);
 }

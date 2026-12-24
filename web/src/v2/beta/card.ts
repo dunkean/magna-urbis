@@ -15,6 +15,7 @@ import { cardAction, cardRow, CARDS, PLACED, rowCaption, type CardAction } from 
 import { button, line, make, painted, press, query, setPlain, setText, square, words } from './dom';
 import type { Loan } from './loan';
 import type { SettingsPanel } from './settings';
+import { BATTLE_EVENT } from './plate';
 import { fillCard, onSlotsChange, type ToolId } from './slots';
 
 /** The kinds the page has a form for; the others show their facts. */
@@ -134,6 +135,11 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
       if (editor) editors[editor](entity);
       return;
     }
+    if (action.battle) {
+      const at = entity?.point;
+      close();
+      return void (at && window.dispatchEvent(new CustomEvent(BATTLE_EVENT, { detail: at })));
+    }
     if (action.tool) return choose(action.tool);
     if (action.settings) return settings.open(...action.settings);
     const source = action.press ? query(action.press) : null;
@@ -161,6 +167,7 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
       summary = make('small'),
       tools = make('div', 'bt-card-tools');
     setPlain(title, facts?.title ?? landName(entity.index));
+    if (facts?.name && !facts.name.unnamed) state.selectionOutline.rename(facts.title);
     const list: [string, string][] = facts ? facts.facts : [[words('Area'), surface(areaOf(landRings(entity)))]];
     // What a row below lets change is not said twice.
     const rows = new Set(hasForm ? (def.rows ?? []).map(rowCaption) : []);

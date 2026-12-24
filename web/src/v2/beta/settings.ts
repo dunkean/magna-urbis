@@ -292,12 +292,13 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
   foot.append(facts, buttons, look.foot);
   async function redraw(): Promise<void> {
     if (family === 'look' || state.busy) return;
-    await RUN[family].run(actions);
+    // Nothing drawn yet: every family starts from the land.
+    await (state.world ? RUN[family].run(actions) : actions.runFullGeneration());
   }
   async function dropChanges(): Promise<void> {
     if (!drawnSettings || state.busy) return;
-    const { appearance, naming, pins } = state.settings;
-    state.settings = { ...cloneRecipe(drawnSettings), appearance, naming, pins };
+    const { appearance, naming, pins, players, tracing } = state.settings;
+    state.settings = { ...cloneRecipe(drawnSettings), appearance, naming, pins, players, tracing };
     await actions.syncControls();
     actions.touchRecipe();
     sync();

@@ -9,6 +9,7 @@ import type { World } from '../../gen/types';
 import { readHeightmap } from '../../ui/terrainHeightmap';
 import { acceptHeightmap, heightmapPixels } from '../heightmapModel';
 import { mountHeightmapImportOptions } from '../heightmapLibrary';
+import { hasMastersPart } from '../gameNotes';
 import { MAX_JSON_PROJECT_BYTES, projectWorld, validateSettings } from '../project';
 import type { V2Settings } from '../contracts';
 import { applyBuildingEdits } from '../edits';
@@ -22,17 +23,19 @@ import { blockAddress } from '../../../../rust/bridge/urbanBlockEdits';
 import { $ } from './dom';
 import { composeJob, projectJob } from './projectWorkers';
 import { mountOsmImport, osmCredits } from '../osm/osmDialog';
+import { mountMapExtentEditor } from '../mapExtentDialog';
 import { leaveLinkedTown, openLinkedTown } from './linkedTown';
 import { holdMapId, keepShownMap } from './recentMaps';
-import { mountMapExtentEditor } from '../mapExtentDialog';
+import { adoptPicture } from '../beta/tracing/picture';
 
+export function createProjectsActions(state: PageState, actions: PageActions) {
+  async function loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }): Promise<void> {
     await leaveLinkedTown(state, actions);
     if (state.world) {
       await keepShownMap(state);
       holdMapId();
     }
-export function createProjectsActions(state: PageState, actions: PageActions) {
-  async function loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }): Promise<void> {
+    if (project.settings.tracing) await adoptPicture(project.settings.tracing);
     state.historyDock?.close();
     protectMachineStyle();
     state.labelBaseline = undefined;
@@ -136,7 +139,10 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
   mountMapExtentEditor(state, actions, $('#expert-open'));
 
   $('#expert-open').onclick = () => {
-    const clone = structuredClone(state.settings);
+    // A text to copy and send: the game master's part stays out, and comes back when the recipe is applied.
+    const { pins, players, ...recipe } = state.settings,
+      clone = structuredClone(hasMastersPart(state.settings) ? recipe : state.settings);
+    delete clone.tracing;
     delete clone.options.importedHeight;
     $<HTMLTextAreaElement>('#expert-json').value = JSON.stringify(clone, null, 2);
     setText($('#expert-error'), '');
@@ -147,6 +153,8 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
     try {
       const next = JSON.parse($<HTMLTextAreaElement>('#expert-json').value);
       if (state.settings.options.importedHeight) next.options.importedHeight = state.settings.options.importedHeight;
+      next.tracing ??= state.settings.tracing;
+      if (hasMastersPart(state.settings)) Object.assign(next, { pins: next.pins ?? state.settings.pins, players: next.players ?? state.settings.players });
       validateSettings(next);
       state.settings = next;
       actions.touchRecipe();

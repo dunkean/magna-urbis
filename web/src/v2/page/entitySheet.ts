@@ -36,7 +36,7 @@ registerMessages(
       Edit: 'Modifier',
       Centre: 'Centrer',
       'Add pin': 'Ajouter une épingle',
-      'Pin added. Pins are shared with the map code.': 'Épingle ajoutée. Les épingles sont partagées avec le code de la carte.',
+      'Pin added. The map code carries its place and title, never a secret.': 'Épingle ajoutée. Le code de la carte porte sa place et son titre, jamais un secret.',
       'Redraw this place or area differently': 'Redessiner ce lieu ou cette zone autrement',
       'This street is not in the editable road network yet. Build the towns first.': 'Cette rue n’est pas encore dans le réseau modifiable. Construisez d’abord les villes.',
       Redraw: 'Redessiner',
@@ -180,7 +180,7 @@ export function centreOnEntity(state: PageState, entity: Entity): void {
 export function pinEntity(state: PageState, actions: PageActions, entity: Entity): void {
   (state.settings.pins ??= []).push({ x: Math.round(entity.point.x), y: Math.round(entity.point.y) });
   actions.touchRecipe();
-  actions.toast('Pin added. Pins are shared with the map code.');
+  actions.toast('Pin added. The map code carries its place and title, never a secret.');
 }
 
 export function createEntitySheet(state: PageState, actions: PageActions) {

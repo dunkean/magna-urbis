@@ -14,6 +14,7 @@ import type { World } from '../gen/types';
 import type { V2TerrainLayer } from './terrainProjection';
 import { terrainCapability } from '../../../rust/bridge/terrainDefinition';
 import { parseTerrainSketch } from '../../../rust/bridge/terrainSketch';
+import { shiftedPlayersMap } from './gameNotes';
 import { hasManualEdits, manualEditsOf } from './riverManualEdits';
 
 export type ExtentAnchor = 'center' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
@@ -217,6 +218,8 @@ export function extentEditedSettings(settings: V2Settings, plan: ExtentPlan, hei
   delete next.decor;
   delete next.roadOverrides;
   if (next.pins) next.pins = next.pins.filter(p => keep(p, plan)).map(p => ({ ...p, ...rounded(shift(p, plan)) }));
+  if (next.players) next.players = shiftedPlayersMap(next.players, p => shift(p, plan));
+  if (next.film) next.film = { ...next.film, views: next.film.views.map(view => ({ ...view, ...shift(view, plan) })) };
   const naming = next.naming;
   if (naming?.rpgPins) naming.rpgPins = naming.rpgPins.filter(p => keep(p, plan)).map(p => ({ ...p, ...shift(p, plan) }));
   if (naming?.labels)

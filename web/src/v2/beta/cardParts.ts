@@ -19,6 +19,8 @@ export type CardAction = {
   /** A group of the settings panel. */
   settings?: ['land' | 'places' | 'town' | 'look', string];
   edit?: true;
+  /** Opens the export of a table of squares, framed there. */
+  battle?: true;
 };
 export interface CardRow {
   /** The live control, and what draws it: a list (default), pictures, or a few numbers side by side. */
@@ -66,6 +68,7 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
       { label: 'Reroll house', icon: 'dice', press: '#inspector #house-reroll' },
       { label: 'Duplicate', icon: 'copy', press: '#inspector [data-house-op="copy"]', shows: '.house-edit-tools' },
       { label: 'Building window', icon: 'eye', press: '#building-window-tool' },
+      { label: 'Frame a battle', icon: 'fit', battle: true },
       { label: 'Delete house', icon: 'trash', press: '#inspector [data-house-op="delete"]' },
     ],
     apply: '#house-native-apply, #house-apply',
@@ -81,7 +84,8 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
       { label: 'Reroll the whole city', icon: 'dice', press: '#inspector #reroll-town' },
       { label: 'Edit positions', icon: 'move', press: '#move-towns' },
       { label: 'History', icon: 'restore', press: '#inspector .town-timeline-open', shows: '[id^="local-town"]' },
-      { label: 'Battlemaps', icon: 'brush', press: '#battlemaps-open' },
+      { label: 'Frame a battle', icon: 'fit', battle: true },
+      { label: 'Illustrated battlemaps', icon: 'brush', press: '#battlemaps-open' },
     ],
     apply: '#inspector #build-town',
     replaces: 'streets, lots and buildings of this town',

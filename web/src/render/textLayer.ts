@@ -24,6 +24,8 @@ type TextAmount = (typeof TEXT_AMOUNTS)[number];
 /** One simple control scales every category; 'all' shows every candidate (collisions still apply). */
 const amountFactor: Record<TextAmount, number> = { few: 0.6, normal: 1, many: 1.45, all: Infinity };
 export interface TextSettings {
+  /** A picture larger than a screen: its names are written, chosen and spaced as on a view that many times smaller. */
+  enlarged?: number;
   visible: boolean;
   groups: Record<TextGroup, boolean>;
   look: 'inherit' | 'serif' | 'sans';
@@ -144,7 +146,9 @@ export function textFamily(text: Readonly<TextSettings>, pal: Palette): string {
 export function textStyle(st: KindStyle, text: Readonly<TextSettings>, pal: Palette): KindStyle {
   const ink = mapDrawing(pal).labelInk,
     strong = text.halo === 'strong',
-    density = text.density === 'low' ? 1.5 : text.density === 'high' ? 0.65 : 1;
+    density = text.density === 'low' ? 1.5 : text.density === 'high' ? 0.65 : 1,
+    enlarged = text.enlarged ?? 1,
+    size = text.size * enlarged;
   return {
     ...st,
     family: textFamily(text, pal),
@@ -152,11 +156,11 @@ export function textStyle(st: KindStyle, text: Readonly<TextSettings>, pal: Pale
     halo: ink?.halo ?? (strong ? '#fff9e9' : pal.lab.halo),
     haloOpacity: ink?.haloOpacity ?? (strong ? 0.96 : pal.lab.haloOp),
     haloWidth: strong ? 0.36 : 0.26,
-    sizeM: st.sizeM * text.size,
-    minPx: st.minPx * text.size,
-    maxPx: st.maxPx * text.size,
-    minScale: st.minScale * density,
-    maxScale: st.maxScale / density,
+    sizeM: st.sizeM * size,
+    minPx: st.minPx * size,
+    maxPx: st.maxPx * size,
+    minScale: st.minScale * density * enlarged,
+    maxScale: (st.maxScale / density) * enlarged,
   };
 }
 export function styleTextLabels(labels: MapLabel[], text: Readonly<TextSettings>, pal: Palette, categoryTypography?: CategoryTypography): MapLabel[] {

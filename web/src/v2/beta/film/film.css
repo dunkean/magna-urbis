@@ -1,0 +1,450 @@
+/* The film strip, the way of the camera on the map and the sun's way over the day. */
+.bt-film {
+  left: 24px;
+  right: 24px;
+  bottom: calc(var(--bt-dock, 72px) + 30px);
+  z-index: 31;
+  width: fit-content;
+  max-width: min(1120px, calc(100vw - 48px));
+  margin-inline: auto;
+  padding: 10px 12px;
+}
+body.beta-settings .bt-film {
+  right: 724px;
+}
+.bt-film-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bt-film-length {
+  min-width: 34px;
+  font-size: 14px;
+  color: var(--bt-ink2);
+}
+body.beta-ui .bt-root .bt-film .bt-main-button {
+  flex: none;
+  margin-inline-start: 4px;
+}
+body.beta-ui .bt-root .bt-film .bt-sq[aria-pressed='true'] {
+  background: var(--bt-blue2);
+  color: var(--bt-blue);
+  box-shadow: inset 0 0 0 1.5px var(--bt-blue);
+}
+.bt-film button:disabled {
+  opacity: 0.4;
+}
+.bt-film-play .bt-line path {
+  fill: currentColor;
+}
+
+/* Pictures and ribbons; the playhead runs over them. */
+.bt-film-band {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: auto hidden;
+  scrollbar-width: thin;
+}
+.bt-film-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  padding: 15px 4px 5px;
+}
+.bt-film-frame {
+  position: relative;
+  flex: none;
+  width: 106px;
+  height: 62px;
+  transition: transform 0.12s;
+}
+.bt-film-frame.moving {
+  z-index: 4;
+  transition: none;
+  filter: drop-shadow(0 6px 10px rgb(30 22 10 / 0.4));
+}
+.bt-film-frame.gives-way {
+  opacity: 0.55;
+}
+body.beta-ui .bt-root .bt-film-picture,
+body.beta-ui .bt-root .bt-film-picture:hover:not(:disabled) {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--bt-frame);
+  border-radius: 1px;
+  background-color: var(--bt-paper3);
+  background-position: center;
+  background-size: cover;
+  cursor: grab;
+  touch-action: pan-x;
+}
+body.beta-ui .bt-root .bt-film-frame.current .bt-film-picture {
+  outline: 2px solid var(--bt-blue);
+  outline-offset: 1px;
+}
+.bt-film-picture b {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  min-width: 19px;
+  padding: 0 4px;
+  background: var(--bt-paper);
+  color: var(--bt-ink);
+  font: 400 15px/19px var(--bt-serif);
+  text-align: center;
+}
+body.beta-ui .bt-root .bt-film-frame .bt-film-corner,
+body.beta-ui .bt-root .bt-film-frame .bt-film-corner:hover:not(:disabled) {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 24px;
+  min-height: 24px;
+  background: var(--bt-paper);
+  opacity: 0;
+}
+body.beta-ui .bt-root .bt-film-frame .bt-film-corner + .bt-film-corner {
+  right: 1px;
+}
+body.beta-ui .bt-root .bt-film-frame .bt-film-picture + .bt-film-corner {
+  right: 27px;
+}
+.bt-film-corner .bt-line {
+  width: 16px;
+  height: 16px;
+}
+body.beta-ui .bt-root .bt-film-frame:is(:hover, :focus-within):not(.moving) .bt-film-corner {
+  opacity: 0.94;
+}
+body.beta-ui .bt-root .bt-film-frame .bt-film-corner:hover:not(:disabled) {
+  color: var(--bt-blue);
+}
+.bt-film-ribbon {
+  position: relative;
+  flex: none;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  color: var(--bt-ink2);
+  font-size: 13px;
+  /* A length of film between two pictures. */
+  background:
+    repeating-linear-gradient(90deg, var(--bt-line2) 0 5px, transparent 5px 10px) center 3px / 100% 3px no-repeat,
+    repeating-linear-gradient(90deg, var(--bt-line2) 0 5px, transparent 5px 10px) center calc(100% - 3px) / 100% 3px no-repeat,
+    var(--bt-paper2);
+  border-block: 1px solid var(--bt-line);
+}
+.bt-film-ribbon:is(:hover, :focus-visible, :active) {
+  color: var(--bt-blue);
+  background-color: var(--bt-blue2);
+  outline: 0;
+}
+body.beta-ui .bt-root .bt-film-keep {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 62px;
+  margin-inline-start: 8px;
+  padding: 0;
+  border: 1px dashed var(--bt-line2);
+  background: none;
+  color: var(--bt-blue);
+}
+.bt-film-hint {
+  max-width: 260px;
+  margin: 0 8px 0 12px;
+  color: var(--bt-ink2);
+}
+.bt-film-head {
+  position: absolute;
+  left: -9px;
+  top: 0;
+  bottom: 2px;
+  z-index: 3;
+  width: 18px;
+  pointer-events: none;
+  outline: 0;
+}
+.bt-film-head::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  top: 10px;
+  bottom: 0;
+  width: 2px;
+  background: var(--bt-red);
+}
+.bt-film-head i {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 13px;
+  background: var(--bt-red);
+  clip-path: polygon(0 0, 100% 0, 100% 45%, 50% 100%, 0 45%);
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+.bt-film-head:focus-visible i {
+  outline: 2px solid var(--bt-blue);
+}
+
+/* The sun's way. */
+.bt-film-arc {
+  position: relative;
+  height: 76px;
+  margin: 8px 30px 18px;
+  border: 1px solid var(--bt-line2);
+}
+.bt-film-arc svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.bt-film-arc path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+.bt-film-arc .horizon {
+  stroke: #5b4630;
+  stroke-width: 1;
+}
+.bt-film-arc .way {
+  stroke: #8a6a3c;
+  stroke-width: 1.2;
+  stroke-dasharray: 3 4;
+}
+.bt-film-arc .lit {
+  stroke: #b9741c;
+  stroke-width: 2.4;
+}
+body.beta-ui .bt-root .bt-film-sun,
+body.beta-ui .bt-root .bt-film-sun:hover:not(:disabled) {
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  margin: -14px 0 0 -14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.bt-film-sun i {
+  position: absolute;
+  inset: 5px;
+  border: 1.6px solid #6a4310;
+  border-radius: 50%;
+  background: #f6c24a;
+  box-shadow: 0 0 0 3px rgb(246 194 74 / 0.4);
+}
+.bt-film-sun.to i {
+  background: #ee9a3a;
+}
+.bt-film-sun.down i {
+  border-color: #f3ead6;
+  background: #4d5c86;
+  box-shadow: 0 0 0 3px rgb(200 210 240 / 0.3);
+}
+.bt-film-sun small {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  padding: 0 4px;
+  background: var(--bt-paper);
+  color: var(--bt-ink);
+  font-size: 12.5px;
+  line-height: 15px;
+}
+
+/* What the film becomes. */
+.bt-film-menu {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  display: grid;
+  gap: 8px;
+  width: 330px;
+  padding: 14px;
+  background: var(--bt-paper);
+  border: 1px solid var(--bt-line2);
+  box-shadow: var(--bt-shade);
+}
+.bt-film-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+body.beta-ui .bt-root .bt-film-way {
+  display: grid;
+  gap: 1px;
+  padding: 8px 12px;
+  border: 1px solid var(--bt-line2);
+  background: var(--bt-paper);
+  text-align: start;
+}
+body.beta-ui .bt-root .bt-film-way:hover:not(:disabled) {
+  background: var(--bt-paper2);
+}
+.bt-film-way > span {
+  font-weight: 600;
+}
+.bt-film-way small {
+  color: var(--bt-ink2);
+}
+.bt-film-making {
+  left: 50%;
+  bottom: 26px;
+  z-index: 70;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 18px;
+}
+.bt-film-making progress {
+  width: 190px;
+  accent-color: var(--bt-blue);
+}
+
+/* In the bar of the camera, and in the card of a street, a road or a river. */
+body.beta-ui .bt-root .bt-camera .bt-film-open {
+  justify-content: center;
+  width: 100%;
+  margin-top: 5px;
+}
+body.beta-ui .bt-root .bt-camera .bt-film-open[aria-pressed='true'] {
+  background: var(--bt-blue2);
+  color: var(--bt-blue);
+}
+/* The strip stands where the camera bar was. */
+@media (min-width: 721px) {
+  body.bt-film-shown .bt-camera {
+    bottom: auto;
+    top: 100px;
+  }
+}
+/* On a narrower window the bars beside the tools stand higher: they give way too. */
+@media (min-width: 721px) and (max-width: 1360px) {
+  body.bt-film-shown .bt-scale {
+    display: none;
+  }
+  body.bt-film-shown .bt-view {
+    inset: 122px auto auto 24px;
+  }
+}
+
+body.bt-film-shown .bt-n-tab {
+  display: none;
+}
+body.beta-ui.bt-film-shown #app > .toast,
+body.beta-ui.bt-film-shown .toast {
+  bottom: calc(var(--bt-dock, 90px) + 250px);
+}
+
+/* On the map. */
+.bt-film-tint {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+.bt-film-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+.bt-film-trail path {
+  fill: none;
+  stroke-linejoin: round;
+}
+.bt-film-trail .under {
+  stroke: #fffaf0;
+  stroke-width: 6;
+  opacity: 0.7;
+}
+.bt-film-trail .dashes {
+  stroke: #a3322f;
+  stroke-width: 2.6;
+  stroke-dasharray: 11 7;
+}
+.bt-film-trail .needle {
+  stroke: #a3322f;
+  stroke-width: 2;
+}
+.bt-film-trail :is(.dot, .tip) {
+  fill: #fffaf0;
+  stroke: #a3322f;
+  stroke-width: 2;
+  pointer-events: all;
+  touch-action: none;
+}
+.bt-film-trail .dot {
+  cursor: move;
+}
+.bt-film-trail .tip {
+  fill: #a3322f;
+  cursor: grab;
+}
+.bt-film-trail .number {
+  fill: #3a2018;
+  font: 400 14px var(--bt-serif, serif);
+  text-anchor: middle;
+}
+.bt-film-trail .current .dot {
+  fill: #a3322f;
+}
+.bt-film-trail .current .number {
+  fill: #fffaf0;
+}
+
+/* A film that plays: the map alone. */
+body.bt-filming {
+  cursor: none;
+}
+body.bt-filming .bt-root > :not(.bt-film-making),
+body.bt-filming #app .map-area > :not(#map),
+body.bt-filming #map > :not(.viewer-direct, .bt-film-tint, #map-canvas),
+body.bt-filming .toast {
+  visibility: hidden !important;
+}
+body.bt-film-output {
+  cursor: auto;
+}
+body.beta-ui.bt-film-output #app .map-area {
+  background: #14110d;
+}
+
+@media (max-width: 1360px) {
+  .bt-film {
+    max-width: calc(100vw - 48px);
+  }
+  body.beta-settings .bt-film {
+    display: none;
+  }
+}
+@media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  .bt-film,
+  .bt-film-trail,
+  body.beta-ui .bt-root :is(.bt-film-open, .bt-film-along) {
+    display: none !important;
+  }
+}

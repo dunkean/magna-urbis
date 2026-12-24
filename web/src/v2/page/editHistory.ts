@@ -69,6 +69,8 @@ export interface EditHistoryControl {
   /** One page edit (building edits) as a transaction: held out of the autosave, one undo entry when `run` resolves,
    * the committed recipe and map restored when it throws (the error is rethrown). */
   edit<R>(label: string, run: () => Promise<R>): Promise<R>;
+  /** A change of the notes or of the players' map: one undo entry, which gives back these alone, without a redraw. */
+  note(label: string, change: () => void, coalesce?: string): void;
 }
 
 const HISTORY_LIMIT = 20;
@@ -198,7 +200,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
       await restoreGuarded(head);
       return;
     }
-    state.settings = cloneRecipe(head.settings);
+    state.settings = { ...cloneRecipe(head.settings), film: state.settings.film, tracing: state.settings.tracing };
     state.mods = cloneRecipe(head.mods);
     restoring = true;
     try {
@@ -219,6 +221,35 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     }
   }
 
+  const noteLabels = new Set<string>();
+  function noteChange(label: string, change: () => void, coalesce?: string): void {
+    const recorded = !!history.head && depth === 0 && !restoring && !state.busy;
+    if (recorded) {
+      cancelAbsorb();
+      absorb();
+    }
+    change();
+    if (recorded) {
+      noteLabels.add(label);
+      history.commit(snapshot(), label, coalesce);
+    }
+    actions.touchRecipe();
+    notify();
+  }
+  /** The map stays as it is, with whatever else has changed since. */
+  function restoreNotes({ pins, players, tracing }: V2Settings): void {
+    for (const [key, value] of [
+      ['pins', pins],
+      ['players', players],
+      ['tracing', tracing],
+    ] as const)
+      if (value) Object.assign(state.settings, { [key]: cloneRecipe(value) });
+      else delete state.settings[key];
+    history.replaceHead(snapshot());
+    actions.touchRecipe();
+    notify();
+  }
+
   /** Puts a committed state back on the page, as a project load does but without re-deriving names or edits. */
   async function restore(target: ProjectSnapshot): Promise<void> {
     await state.smallPlaces?.stop();
@@ -236,7 +267,8 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     }
     state.previewBase = undefined;
     state.labelBaseline = undefined;
-    state.settings = cloneRecipe(target.settings);
+    // The film and the tracing paper are no edit of the map: they stay through an undo.
+    state.settings = { ...cloneRecipe(target.settings), film: state.settings.film, tracing: state.settings.tracing };
     state.mods = cloneRecipe(target.mods);
     state.pristine = pristine;
     state.world = world;
@@ -273,6 +305,11 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     if (!step) {
       actions.toast(redo ? 'Nothing to redo' : 'Nothing to undo');
       return false;
+    }
+    if (noteLabels.has(step.label)) {
+      restoreNotes(step.target.settings);
+      actions.toast(`${translate(redo ? 'Redone:' : 'Undone:')} ${translate(step.label)}`);
+      return true;
     }
     for (const editor of [state.roadEditor, state.riverEditor, state.wallShapeEditor] as { active?(): boolean; stop?(): void }[]) if (editor.active?.()) editor.stop?.();
     restoring = true;
@@ -344,6 +381,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     },
     depth: () => history.depth,
     edit: (label, run) => transaction(label, run, { hold: true, rollback: true }),
+    note: noteChange,
   };
   controls.set(state, control);
   return control;

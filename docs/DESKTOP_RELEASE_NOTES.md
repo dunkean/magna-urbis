@@ -8,19 +8,38 @@
 - New interface: small tool trays that leave the map in sight, with the shortcuts of each tool behind Advanced.
 - New interface: the Land use tool selects what is already on the map. Point at a field, a wood or a marsh to see its outline, click it, then pick another type, pull its points or remove it. Paint is beside it.
 - New interface: objects are outlined under the pointer before you click.
+- New interface: the walk and flight controls, relief height, 3D trees and view depth are back in the tilted view, with the overview, the position under the pointer, the seed and the population of a new map, and all colour, text, light and name settings.
+- New interface: the search also finds tools, brushes, styles and shortcuts.
+- New interface: the search also finds streets, rivers, woods, quarters and buildings by their name, and takes you there.
+- New interface: the export starts with what the file is for, and its frame lies on the live map: A4 and A3 at 300 dpi, square, 16:9, or a table of 20 × 15 to 40 × 30 squares. Pull it by its corners.
+- New interface: a title, a scale in kilometres or miles, a north and a ruled border can be put on an exported picture, and dragged where they look right. Names are written at a size that reads on paper.
+- New interface: Frame a battle, on the card of a town or a building, lays a table of squares there for Foundry, Roll20, Owlbear or a universal VTT.
 - A page closed right after a new map comes back with the finished map, not one of its stages.
 - New interface: the last four maps are kept in the browser and offered on the new-map page and in Open, also after a reload.
 - New interface: every culture can be chosen for a town or a new map, those of the climate first.
+- New interface: Escape closes the card, then the open tray.
+- Game master's notes: press M or right-click the map to drop a note, with a secret under a wax seal that you break when the players learn it.
+- Session book: find, filter, reorder and print your notes, for you or for the players.
+- Players' map: a curtain shows what the players see. Unexplored country stays blank until you brush it or move the party's token along a road, session by session.
+- Show to the players: a full-screen map with larger names and nothing of yours on it.
+- Picture exports offer a players' or a master's version. Secrets, hidden notes and fog never go in a share code.
+- Film strip in the 3D view: keep views, set the time between them, and play a smooth flight over the map. The path is drawn on the map, with handles to move and turn each view.
+- Tracing paper: drop or paste a picture on the map, move, turn and fade it, then draw over it. It stays on your computer and is saved with your map file.
+- Put an old map to scale with a ruler on its scale bar ("20 miles"), or with two pins.
+- Blank sheet: start from level, dry, empty ground, at the size of your scaled picture.
+- Draw a river is directly in the Water tray, and clicking it again keeps the points already drawn.
+- Fly along any street, road or river from its card or from the search, and let the sun move from dawn to night.
+- Make a video (720p or 1080p), numbered pictures, or a Blender file with the camera and the sun already animated.
+- 3D exports: one named object per building, standing on its own foot, ready to be moved or animated in Blender.
 - Imported real places: buildings keep their real names, and their storeys, height, roof and removal show in the top view, in 3D and in every export.
 - Moving a town: Put it here and Put it back stand beside the moved town, Enter and Escape do the same, and the town whose card is open is already chosen.
 - The first town placed on an empty map keeps the culture and the name you give it.
 - Dry land painted over a lake makes an island or fills the lake. Rivers drawn or removed by hand stay as they are after a stroke of sea, land or lake.
 - Rivers can be up to 1,500 m wide.
 - Walking starts in the nearest street, facing along it; the 3D view comes back at the angle you left.
-- New interface: the walk and flight controls, relief height, 3D trees and view depth are back in the tilted view, with the overview, the position under the pointer, the seed and the population of a new map, and all colour, text, light and name settings.
+- A picture exported in another style keeps the title block and legend of the map.
 - A town opened from an Azgaar link keeps your edits: the same link reopens it as you left it, in the same browser. If the town changed in Azgaar since, choose between your version and a new one.
 - The town preview shown inside Azgaar's map generator has a clearer atlas look: readable walls and main streets, inked shores, highlighted public buildings and a frame.
-- New interface: the search also finds tools, brushes, styles and shortcuts.
 - Every style has its own picture in the style menu.
 - Full interface: the top bar fits the window again in every language with the two interface buttons.
 - The new interface and its editing tools speak all 12 languages of the app. Older untranslated texts of the outline editor and of the bridge and ford review are translated too.

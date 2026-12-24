@@ -102,3 +102,36 @@ describe('Foundry VTT scene archive', () => {
     expect(JSON.parse(strFromU8(files['town.json']))).toEqual(scene);
   });
 });
+
+describe('separate buildings', () => {
+  it('gives each building its name, its own origin and its own materials', () => {
+    const triangle = (x: number) => [x, 5, 0, x + 2, 5, 0, x, 7, 4];
+    const scene = {
+      parts: [
+        {
+          name: 'Buildings',
+          color: '#aa0000',
+          positions: new Float32Array([...triangle(10), ...triangle(30)]),
+          normals: new Float32Array(18),
+          featureRanges: [
+            { sourceId: 'a', firstTriangle: 0, triangleCount: 1 },
+            { sourceId: 'b', firstTriangle: 1, triangleCount: 1 },
+          ],
+        },
+        { name: 'Buildings', color: '#00aa00', positions: new Float32Array(triangle(30)), normals: new Float32Array(9), featureRanges: [{ sourceId: 'b', firstTriangle: 0, triangleCount: 1 }] },
+      ],
+      origin: { x: 0, y: 0 },
+      width: 40,
+      depth: 40,
+      lowestPoint: 5,
+      highestPoint: 7,
+    } as MapMesh;
+    const glb = mapGlb(scene, undefined, { separate: true, names: new Map([['b', 'Abbey']]) }),
+      json = JSON.parse(strFromU8(glb.subarray(20, 20 + new DataView(glb.buffer).getUint32(12, true))));
+    expect(json.nodes.map((n: { name: string }) => n.name)).toEqual(['Building 1', 'Abbey', 'Buildings']);
+    expect(json.nodes[1].translation).toEqual([31, 5, 2]);
+    expect(json.meshes[1].primitives).toHaveLength(2);
+    expect(json.scenes[0].nodes).toEqual([2]);
+    expect(json.accessors[0].min).toEqual([-1, 0, -2]);
+  });
+});

@@ -51,3 +51,18 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 ## Known defect, not changed
 
 - A main street can end at the wall without a gate while a road waits outside the moat (map 40 km, seed `cmp-large`, 12,000 people, european-organic, hills; gate 746 near 33773, 4892: "no street crosses the curtain at the gate"). The 0.3.24 engine gives the same result for the same request: its other result came from the order of the towns. Replay: `port_case_replay web/out/beta/gate-case/case.json <out>` then `gates.py <out>`. A fix changes the gate rule of every walled town: separate lot, with before/after pictures.
+
+## Fifth pass: three people at the table (2026-12-24)
+
+Three people were played on the page: a game master drawing a campaign map, an amateur cartographer copying an old map, and someone importing their village to animate it in 3D. What stopped them was fixed first; then each got tools of their own.
+
+| For | Tool | Code |
+| --- | --- | --- |
+| Game master | Notes with a sealed secret, session book, players' map with fog, screen for the players | `gameNotes.ts`, `beta/notes/` |
+| Game master | Frame on the live map: battle tables, A4/A3 sheets, title, scale and north | `page/exportFrame.ts`, `beta/plate/` |
+| Cartographer | Tracing paper to scale (ruler, two pins), blank sheet | `beta/tracing/` |
+| Animator | Film strip, moving sun, video, Blender file; one named object per building | `beta/film/`, `meshFormats.ts`, `plainMassing.ts` |
+
+Each tool is a folder mounted by a few lines of `beta/shell.ts`; without those lines the page works as before.
+
+Left for later: an ink picker that turns the lines of an old map into rivers and roads; real-time recording of films (a frame-by-frame export would be steadier); the Engraving style fills wide rivers and lakes with ink.
