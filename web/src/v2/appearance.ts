@@ -177,7 +177,7 @@ export function resolvedDisplayOptions(r: ResolvedAppearance): V2ExportDisplay {
     painted: c.painted,
     vegetation: r.vegetation.symbols,
     ...(outlines && !r.ground.layers.relief ? { raster: false } : {}),
-    fieldOutlines: outlines && r.composition.landuse.rural === 'outlines' && r.composition.landuse.classes.field,
+    fieldOutlines: outlines && (c.landuse || r.composition.landuse.rural === 'outlines') && r.composition.landuse.classes.field,
   };
 }
 /** Export starts from the same persisted preferences as the viewer, including explicit false values. */

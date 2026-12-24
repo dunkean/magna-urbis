@@ -334,9 +334,13 @@ export const seasonSource = (pal: Palette): Palette => seasonSources.get(pal) ??
 /** Land use and water share the calendar; paper and relief keep their authored tones. */
 export function applySeason(pal: Palette, s: SeasonPaint, crownSnow = 0.7): Palette {
   const snowed = (c: string, cover = 0.85): string => mix(c, SNOW, s.snow * cover);
-  const herbs = (c: string): string => snowed(tinted(c, s.herb));
+  // The calendar's ratios clip on a pale wash (pink straw, lemon woods): such a map names its own tints.
+  const pale = pal.paleSeasons;
+  const dormant = Math.min(1, Math.max(0, s.herb[0] / s.herb[1] - 1) * 2.5);
+  const herbs = (c: string): string => snowed(pale ? mix(c, pale.grass, 0.75 * dormant) : tinted(c, s.herb));
   const crops = (c: string): string => snowed(cropTone(c, s.herb), 0.8);
   const wood = (c: string): string => snowed(woodTone(c, s), 0.4);
+  const woodland = (c: string): string => (pale ? snowed(mix(mix(c, BARE_WOOD, 0.4 * (1 - s.leaf)), pale.autumn, 0.8 * s.autumn * (1 - s.evergreen)), 0.4) : wood(c));
   const result = {
     ...waterSeason(pal, s),
     land: {
@@ -346,8 +350,8 @@ export function applySeason(pal: Palette, s: SeasonPaint, crownSnow = 0.7): Pale
       pasture: herbs(pal.land.pasture),
       commons: herbs(pal.land.commons),
       garden: herbs(pal.land.garden),
-      orchard: wood(pal.land.orchard),
-      forest: wood(pal.land.forest),
+      orchard: woodland(pal.land.orchard),
+      forest: woodland(pal.land.forest),
       marsh: herbs(pal.land.marsh),
     },
     stripA: crops(pal.stripA),

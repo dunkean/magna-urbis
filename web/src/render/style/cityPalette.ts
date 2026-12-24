@@ -27,6 +27,8 @@ export interface CityPaletteLook {
     grain?: number;
     /** Paths and farm tracks; absent: the plan's earth ink. */ track?: string;
     /** Regional roads take these inks inside the town. */ townRoads?: true;
+    /** Crossings that stay apart from the streets: piers and boardwalks, fords, bridges; absent: the street's inks. */
+    crossings?: Readonly<Record<'timber' | 'ford' | 'bridge', Readonly<{ fill: string; casing: string }>>>;
   }>;
   planRoofsAtOverview?: true;
   moat: { water: string; edge: string; dam: string; earth?: string };

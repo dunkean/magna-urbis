@@ -9,6 +9,7 @@ import type { MapLabel } from '../mapLabels';
 import type { KindStyle } from '../labelStyles';
 import type { Palette } from '../styles';
 import { textStyle, type TextSettings } from '../textLayer';
+import { METRES_PER_UNIT, type DistanceUnit } from '../../gen/units';
 
 /** The height grid of the map: `side` × `side` samples over `size` metres. */
 export interface HeightGrid {
@@ -99,16 +100,17 @@ const PIECE = 0.24;
 
 const heightSets = new WeakMap<Float32Array, { key: string; labels: MapLabel[] }>();
 /** The highest dry point of each cell, and the height of an index contour (five steps of `steps`) near each cell's middle. */
-export function heightLabels(grid: HeightGrid, text: Readonly<TextSettings>, pal: Palette, steps: readonly [number, number, number] = [20, 10, 5]): MapLabel[] {
+export function heightLabels(grid: HeightGrid, text: Readonly<TextSettings>, pal: Palette, steps: readonly [number, number, number] = [20, 10, 5], unit: DistanceUnit = 'm'): MapLabel[] {
   const { heights, contourHeights } = pal.lab;
   if (!(heights || contourHeights) || !text.visible || !text.groups.nature) return [];
-  const key = JSON.stringify([heights, contourHeights, pal.fontFamily, pal.lab.halo, steps, text]),
+  const key = JSON.stringify([heights, contourHeights, pal.fontFamily, pal.lab.halo, steps, unit, text]),
     old = heightSets.get(grid.data);
   if (old?.key === key) return old.labels;
   const { data, side, size } = grid,
     cell = size / side,
     labels: MapLabel[] = [],
     at = (x: number, y: number): number => data[Math.max(0, Math.min(side - 1, Math.floor(y / cell))) * side + Math.max(0, Math.min(side - 1, Math.floor(x / cell)))],
+    height = (metres: number): string => String(Math.round(metres / METRES_PER_UNIT[unit])),
     taken: { x: number; y: number }[] = [];
   TIERS.forEach(({ cells, minScale }, tier) => {
     const span = side / cells,
@@ -154,12 +156,12 @@ export function heightLabels(grid: HeightGrid, text: Readonly<TextSettings>, pal
           sy = (ty + 0.5) * cell;
         if (heights && top > 1 && inside && clear(sx, sy)) {
           taken.push({ x: sx, y: sy });
-          labels.push({ id: `spot:${tier}:${cx}:${cy}`, kind: 'peak', text: String(Math.round(top)), x: sx, y: sy, st: spot, manual: true });
+          labels.push({ id: `spot:${tier}:${cx}:${cy}`, kind: 'peak', text: height(top), x: sx, y: sy, st: spot, manual: true });
         }
         if (contourHeights && best < Infinity) {
           const level = Math.round(data[ly * side + lx] / index) * index,
             path = contourPiece(at, (lx + 0.5) * cell, (ly + 0.5) * cell, level, cell, PIECE * world);
-          if (path) labels.push({ id: `contour:${tier}:${cx}:${cy}`, kind: 'field', text: String(level), x: path[path.length >> 1].x, y: path[path.length >> 1].y, path, st: line, manual: true });
+          if (path) labels.push({ id: `contour:${tier}:${cx}:${cy}`, kind: 'field', text: height(level), x: path[path.length >> 1].x, y: path[path.length >> 1].y, path, st: line, manual: true });
         }
       }
   });

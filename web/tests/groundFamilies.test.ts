@@ -10,18 +10,24 @@ const physicalWorld = { kind: 'physical', seed: 303, climate: { temperature: 12,
 const flatWorld = { kind: 'flat', height: 0 } as const satisfies MaterialWorldInputs;
 const VARIANTS = [...TERRAIN_STYLE_LIST.map(style => style.id), 'copernicus'] as const;
 
-/** Every recipe the styles emit on a surface world, the Underdark biomes, flat worlds and with the water hidden. */
+/** Every recipe the styles emit on a surface world, the Underdark biomes, flat worlds, with the water hidden and with
+ * the relief switched off (a plain sheet then bakes as one flat colour). */
 function* recipes(): Generator<[string, MaterialRecipe]> {
   for (const variant of VARIANTS)
     for (const biome of [undefined, 'underdark', 'underdark-caverns'])
-      for (const waterVisible of [true, false]) {
+      for (const [waterVisible, relief] of [
+        [true, true],
+        [false, true],
+        [true, false],
+      ]) {
         const composition = presetComposition(lookOfVariant(variant));
         composition.ground.variant = variant;
+        if (!relief) composition.effects.relief = false;
         const style = resolveStyle({ style: 'parchment', composition }, { mapStyle: 'parchment' }, { nativeCities: true }, 'view2d', biome ? { biome } : undefined).stack.material;
         const material = (style.kind === 'physical' || style.kind === 'paintedMap') && !waterVisible ? { ...style, water: undefined } : style;
         for (const world of [physicalWorld, flatWorld]) {
           const recipe = prepareMaterialRecipe(material, world);
-          if (recipe) yield [`${variant} ${biome ?? 'surface'} ${waterVisible ? 'water' : 'dry'} ${world.kind}`, recipe];
+          if (recipe) yield [`${variant} ${biome ?? 'surface'} ${waterVisible ? 'water' : 'dry'} ${relief ? 'relief' : 'plain'} ${world.kind}`, recipe];
         }
       }
 }

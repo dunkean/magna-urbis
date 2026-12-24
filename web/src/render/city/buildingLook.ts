@@ -275,11 +275,23 @@ export interface VolumePan {
   normal: readonly [number, number, number];
 }
 const onePan = { shapes: [], owner: new Uint32Array(1), light: new Float32Array(1), cover: [''], wall: [''], tone: new Float32Array(1), dir: new Float32Array(1), flat: new Uint8Array(1), tint: [undefined as string | undefined], shadows: [] } satisfies CityRoofs;
+/** The role colour the flat plan gives a house, for a style whose footprints are coloured by role and whose houses stand
+ * up in the tilted view. Undefined: the volume takes its materials. */
+function footprintRole(f: RoofFrame, item: CityBuilding): string | undefined {
+  const footprints = cityPaletteLook(f.palette).footprints;
+  if (!footprints || f.custom) return undefined;
+  return footprints[roleFamily(item.role ?? item.family, item.fn)] ?? footprints.dwelling;
+}
 /** The paint roofPanPaint gives that pan in the top view (palette, cover, light of its slope, weathering, ground
  * contrast, night), its grain gain and grain family (1 + COVER_GRAINS index, 0: none). The light is the 2D plan's sun
  * on the face's own slope, so a tilted roof keeps the tone it has from above. Snow stays the volume's own. */
 export function volumeRoofPaint(f: RoofFrame, item: CityBuilding, pan: VolumePan): { color: string; gain: number; family: number } {
   const flat = Math.abs(pan.normal[2]) > 0.995 * (Math.hypot(pan.normal[0], pan.normal[1], pan.normal[2]) || 1);
+  const role = footprintRole(f, item);
+  if (role) {
+    const color = planShade(role, 0.6 * roofLight(pan.normal, f.sun));
+    return { color: f.night ? nightRoof(color, true) : color, gain: 0, family: 0 };
+  }
   onePan.light[0] = roofLight(pan.normal, f.sun);
   onePan.cover[0] = pan.cover;
   onePan.wall[0] = pan.wall;
@@ -291,7 +303,10 @@ export function volumeRoofPaint(f: RoofFrame, item: CityBuilding, pan: VolumePan
   return { color: paint.color, gain: paint.gain, family: grain ? COVER_GRAINS.indexOf(grain) + 1 : 0 };
 }
 /** The wall colour of that volume as the top view tints it (the wall base under the pans). */
-export const volumeWallColor = (f: RoofFrame, item: CityBuilding, pan: Omit<VolumePan, 'normal'>): string => tintedWall(planBuildingColors(item, f.palette, pan.cover, pan.wall, pan.tone).wall, pan.tint, f.palette, pan.wall);
+export const volumeWallColor = (f: RoofFrame, item: CityBuilding, pan: Omit<VolumePan, 'normal'>): string => {
+  const role = footprintRole(f, item);
+  return role ? mix(role, '#fffaf0', 0.55) : tintedWall(planBuildingColors(item, f.palette, pan.cover, pan.wall, pan.tone).wall, pan.tint, f.palette, pan.wall);
+};
 
 // ---------------------------------------------------------------- cast shadow tint, mill marks
 const shadowTints = new Map<string, [number, number, number, number]>();

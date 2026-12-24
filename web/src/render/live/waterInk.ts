@@ -125,6 +125,21 @@ async function imageOf(url: string, night: boolean): Promise<CanvasImageSource> 
   return canvas;
 }
 
+const ease = (a: number, b: number, v: number): number => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** Water width on screen (CSS px) below which a course is one line, and from which it has two full bank lines. */
+const BANKS_FROM = 2.5,
+  BANKS_FULL = 5;
+/** Lines of a running course `course` metres wide, by zoom (vectorWaterRender.ts courseLine): a narrow one is a single
+ * line, a hairline at its source; it opens into two bank lines as it widens on screen, thinner on a small-scale map. */
+const COURSE_LINES = {
+  bank: (course: number) => ({ width: (scale: number) => 2 * (0.55 + 0.45 * ease(0.1, 0.6, scale)) * ease(BANKS_FROM, BANKS_FULL, course * scale), opacity: undefined }),
+  thread: (course: number) => ({ width: (scale: number) => (course * scale >= BANKS_FULL ? 0 : Math.max(Math.min(0.8, 0.4 + 0.13 * Math.log2(1 + course)), course * scale)), opacity: (scale: number) => 1 - ease(BANKS_FROM, BANKS_FULL, course * scale) }),
+} as const;
+type CourseLine = { width: (scale: number) => number; opacity: ((scale: number) => number) | undefined };
+
 /** Compiles the retained water shapes into replayable paths. Only existing diagnostic and lake colour grids use images. */
 export async function compileWaterInk(body: string, night: boolean, retained: Map<string, RecPath2D>): Promise<WaterInk | undefined> {
   if (!body) return undefined;
@@ -187,7 +202,20 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
     if (!at) constantWidths.set(width, (at = () => width));
     return at;
   };
+  const courseLines = new Map<string, CourseLine>();
+  const courseLine = (node: Element): CourseLine | undefined => {
+    const line = node.getAttribute('data-line');
+    if (line !== 'bank' && line !== 'thread') return undefined;
+    const key = `${line} ${attr(node, 'data-course')}`;
+    let at = courseLines.get(key);
+    if (!at) courseLines.set(key, (at = COURSE_LINES[line](num(node, 'data-course'))));
+    return at;
+  };
   let sections: number[] | undefined;
+  const flush = (ctx: RecordingContext): void => {
+    ctx.interleave(sections!);
+    sections = [];
+  };
   const inherited: Style = { fill: 'black', stroke: 'none', alpha: 1, fillAlpha: 1, strokeAlpha: 1, width: 1, rule: 'nonzero', cap: 'butt', join: 'miter', constantWidth: false };
   function compile(node: Element, parent: Style): Paint | undefined {
     const name = node.localName;
@@ -212,7 +240,8 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
       maskShape = mask && maskPath(mask, true);
     const fill = colour(style.fill),
       stroke = colour(style.stroke);
-    const strokeFirst = attr(node, 'paint-order') === 'stroke';
+    const course = courseLine(node),
+      layered = node.hasAttribute('data-layer');
     const [vx, vy, vw, vh] = numbers(attr(node, 'viewBox'));
     const x = num(node, 'x'),
       y = num(node, 'y'),
@@ -232,6 +261,8 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
       );
     }
     return (ctx, scale) => {
+      // A layer keeps its place in the order: only its own shapes are regrouped.
+      if (layered && sections) flush(ctx as unknown as RecordingContext);
       if (sections && (path || name === 'image')) sections.push((ctx as unknown as RecordingContext).sectionStart());
       ctx.save();
       if (transform) ctx.transform(transform.a, transform.b, transform.c, transform.d, transform.e, transform.f);
@@ -247,23 +278,22 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
       }
       if (clip && clipShape) ctx.clip(clipShape, attr(clip.firstElementChild ?? clip, 'clip-rule') === 'evenodd' ? 'evenodd' : 'nonzero');
       if (maskShape) ctx.clip(maskShape, 'evenodd');
-      const filled = (): void => {
-        if (!path || fill === 'none') return;
+      if (path && fill !== 'none') {
         ctx.globalAlpha = style.alpha * style.fillAlpha;
         ctx.fillStyle = fill;
         ctx.fill(path, style.rule);
-      };
-      if (!strokeFirst) filled();
-      if (path && stroke !== 'none' && style.width > 0) {
-        ctx.globalAlpha = style.alpha * style.strokeAlpha;
+      }
+      const recording = ctx instanceof RecordingContext,
+        width = course && !recording ? course.width(scale) : style.width;
+      if (path && stroke !== 'none' && width > 0) {
+        ctx.globalAlpha = style.alpha * style.strokeAlpha * (recording ? 1 : (course?.opacity?.(scale) ?? 1));
         ctx.strokeStyle = stroke;
-        ctx.lineWidth = style.width / (style.constantWidth ? scale : 1);
+        ctx.lineWidth = width / (style.constantWidth ? scale : 1);
         ctx.lineCap = style.cap;
         ctx.lineJoin = style.join;
-        if (style.constantWidth && ctx instanceof RecordingContext) ctx.strokePaths([path], constantWidth(style.width));
+        if (style.constantWidth && ctx instanceof RecordingContext) ctx.strokePaths([path], course?.width ?? constantWidth(style.width), course?.opacity);
         else ctx.stroke(path);
       }
-      if (strokeFirst) filled();
       if (image) {
         ctx.globalAlpha = style.alpha;
         ctx.imageSmoothingEnabled = !attr(node, 'style').includes('pixelated');
@@ -271,6 +301,7 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
       }
       for (const paint of children) paint(ctx, scale);
       ctx.restore();
+      if (layered && sections) flush(ctx as unknown as RecordingContext);
     };
   }
   const paint = compile(document.documentElement, inherited)!;
@@ -283,7 +314,7 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
       sections = [];
       try {
         paint(ctx, scale);
-        ctx.interleave(sections);
+        flush(ctx);
       } finally {
         sections = undefined;
       }

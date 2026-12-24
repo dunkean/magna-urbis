@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { blockLetters, heightLabels, lotLabels } from '../src/render/cartography/surveyLabels';
 import { PALETTES } from '../src/render/styles';
+import { contourSteps } from '../src/gen/units';
 import { DEFAULT_TEXT } from '../src/render/textLayer';
 import type { CityScene } from '../src/render/city/model/contract';
 
@@ -39,5 +40,11 @@ describe('survey labels', () => {
     expect(contours.length).toBeGreaterThan(5);
     for (const l of contours) for (const p of l.path!) expect(Math.abs(height(p.x, p.y) - Number(l.text))).toBeLessThan(3);
     expect(heightLabels({ data: data.slice(), side, size }, DEFAULT_TEXT, PALETTES.parchment)).toEqual([]);
+    // In feet the contours step by 80, 40 and 20, and every figure is a round height in feet.
+    const steps = contourSteps([20, 10, 5], 'ft'),
+      feet = heightLabels({ data: data.slice(), side, size }, DEFAULT_TEXT, PALETTES.topographic, steps, 'ft');
+    expect(steps.map(m => Math.round(m / 0.3048))).toEqual([80, 40, 20]);
+    expect(feet.some(l => l.id.startsWith('spot:') && l.text === '820')).toBe(true);
+    for (const l of feet.filter(l => l.path)) expect(Number(l.text) % 100).toBe(0);
   });
 });

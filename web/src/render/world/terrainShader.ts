@@ -170,11 +170,11 @@ void main() {
   if (uSqueezeSide > 0) push = roadSqueeze(vWorld.xy, uGrid.w);
   vec2 drapeUv = vDrapeUv.xy + push * vPerMetre.y;
   vec3 rgb = lightMaterial(vUv, vPerMetre.x, vWorld.xy, uEye + uTarget - vWorld, tileGrad);
+  float contour = 0.0;
   if (uSurveyContour.x > 0.0) {
     float h = contourHeight(uHeights, vWorld.xy * (uGrid.x / uGrid.y));
     float gradient = length(vec2(dFdx(h), dFdy(h)));
-    float alpha = uSurveyInk.a * surveyContour(h, gradient, uSurveyContour.x, uSurveyContour.yz);
-    rgb = mix(rgb, uSurveyInk.rgb, alpha);
+    contour = uSurveyInk.a * surveyContour(h, gradient, uSurveyContour.x, uSurveyContour.yz);
   }
   // Filter the road and map ink over the actual projected texel footprint, including sideways in an orbit.
   // At magnification one sample suffices. The tile has one level, so anisotropic minification needs explicit taps.
@@ -192,7 +192,10 @@ void main() {
       drape *= 1.0 - textureLod(uTiles, vec3(crownUv, vUv.z), 0.0).a;
     }
     rgb = drape.rgb + rgb * (1.0 - drape.a);
+    // Over the land washes, under the opaque water, roads and plots.
+    contour *= 1.0 - smoothstep(0.93, 0.99, drape.a);
   }
+  rgb = mix(rgb, uSurveyInk.rgb, contour);
   if (uCave.x > 0.0) {
     rgb = mix(rgb, caveGround(rgb, normalize(vec3(-vSlope, 1.0))), uCave.x);
     outColor = vec4(mix(rgb, uHaze, smoothstep(uCave.y, uCave.z, vDistance) * uCave.x), 1.0);

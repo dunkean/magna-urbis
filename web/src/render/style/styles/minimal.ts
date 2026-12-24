@@ -51,6 +51,7 @@ const palette = derivePalette(parchment, 'minimal', 'Minimal', {
   grid: null,
   waterLines: null,
   rippleOpacity: [0, 0, 0, 0],
+  paleSeasons: { grass: '#eeeee6', autumn: '#e4ddcd' },
   land: { forest: '#d9ddd6', field: '#f6f5f2', meadow: '#f1f3ee', pasture: '#f4f5f1', orchard: '#e8ebe4', garden: '#e9ece5', marsh: '#e4e9ea', commons: '#f4f4f1' },
   landOpacity: 0.22,
   forestTint: 0.4,
@@ -119,7 +120,7 @@ export const city: CityPaletteLook = {
   },
   // One accent: whatever the town holds in common.
   footprints: { dwelling: INK, civic: '#e4572e', worship: '#e4572e', defence: '#e4572e', garden: '#c9cec4' },
-  street: { fill: '#ffffff', casing: '#d9d8d6', casingAlpha: 0.8, casingPx: 0.5, track: '#c4c4c6' },
+  street: { fill: '#ffffff', casing: '#d9d8d6', casingAlpha: 0.8, casingPx: 0.5, track: '#c4c4c6', crossings: { timber: { fill: '#cfc6b8', casing: '#8f8a82' }, ford: { fill: '#dfe5e8', casing: '#9fb0ba' }, bridge: { fill: '#ffffff', casing: '#333333' } } },
   moat: { water: '#dfe5e8', edge: '#b4bfc6', dam: INK, earth: '#e9ece5' },
   glacis: { fill: '#f4f4f1', fillAlpha: 0.6, edge: '#b9b9bb', edgeAlpha: 0.4 },
   monochrome: true,

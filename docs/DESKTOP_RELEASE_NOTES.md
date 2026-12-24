@@ -14,6 +14,9 @@
 - Topographic redrawn as a survey map: contours that follow the zoom with their heights written, spot heights, hillshade, woods and a kilometre grid.
 - Atlas has softer height tints, sea depths and serif names. Minimal is now a black and white town plan with one accent colour for public buildings.
 - Cadastre, Topographic, Atlas and Minimal: rivers have light water and clear banks.
+- In these four styles, streams taper to a fine line at their source, and winter and autumn have their own colours.
+- Topographic buildings keep their colours in the tilted view, where contours stay visible on the slopes. Contours and heights use round values in feet when the map uses feet.
+- SVG exports of Topographic and Cadastre show field boundaries and the contour steps of the screen.
 - Fields, orchards, woods, marshes and other land can be reshaped by their points, retyped, drawn, removed and restored. These edits survive a new generation and a saved project.
 - Removing a wood where natural woods grow back says so and offers to clear it to meadow in one click.
 - A town placed on the map gets one to three roads, by its size, to the nearest roads and towns or off the map, compared by their real length. A town no land route can reach says so.

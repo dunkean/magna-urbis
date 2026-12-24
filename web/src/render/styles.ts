@@ -34,6 +34,8 @@ export interface Palette {
   name: MapStyle;
   label: string;
   paper: string;
+  /** Pale land washes: the tint the grass leans to when the herbs lie dry, and the woods in autumn; absent: the calendar's own ratios multiply them. */
+  paleSeasons?: Readonly<{ grass: string; autumn: string }>;
   ink: string;
   inkSoft: string;
   /** hypsometric stops: [t in 0..1 of relative land height, hex] */

@@ -98,6 +98,9 @@ const palette = derivePalette(parchment, 'atlas', 'Atlas', {
 export const ground = mapGround(palette, { climateWaterTint: 0.4, town: 'roads-only', defaultPreset: 'atlas', cityPalette: 'atlas', riverInk: { ...DEFAULT_RIVER_INK, banks: true } });
 
 /** Town streets in the regional roads' inks; the roofs keep their materials' colours. */
-export const atlasTown = { street: { fill: '#fbf6e6', casing: '#9c4a38', casingAlpha: 0.75, casingPx: 0.6 }, moat: { water: '#d2e8f0', edge: '#3a7ba6', dam: '#8f8778' } } as const;
+export const atlasTown = {
+  street: { fill: '#fbf6e6', casing: '#9c4a38', casingAlpha: 0.75, casingPx: 0.6, crossings: { timber: { fill: '#b49a6d', casing: '#514431' }, ford: { fill: '#b9d0d6', casing: '#6f8f9a' }, bridge: { fill: '#ddd3c2', casing: '#4d4740' } } },
+  moat: { water: '#d2e8f0', edge: '#3a7ba6', dam: '#8f8778' },
+} as const;
 
 export const atlasTownQuarters = ['#dfb973', '#90bdc7', '#c5a3ce', '#a0bc84', '#d29c8e', '#bdc4d5'];

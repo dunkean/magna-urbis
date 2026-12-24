@@ -556,7 +556,8 @@ export class WorldVolumes {
     if (city && resolved) {
       const a = cityBuildingAppearance(resolved),
         view = resolved.city.view;
-      if (a.style !== 'silhouette' && roofPansShown({ view, footprint: false, diagnostic: a.diagnostic ?? 'none' }))
+      // Volumes over a plan of coloured footprints take the plan's role colours.
+      if ((a.style !== 'silhouette' || cityPaletteLook(resolved.city.palette).footprints) && roofPansShown({ view, footprint: false, diagnostic: a.diagnostic ?? 'none' }))
         input = {
           palette: resolved.city.palette,
           mpp: 2 * RIM_DEVICE_MPP,

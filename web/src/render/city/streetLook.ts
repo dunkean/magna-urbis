@@ -41,7 +41,10 @@ export function streetInk(role: string, rank: number, palette: CityPalette): { f
   }
   if (role === 'mole') return { fill: quayFill('stone'), casing: '#2b2015' }; // stone port works: dark outline, legible zoomed out
   const street = cityPaletteLook(palette).street;
-  if (street) return { fill: street.fill, casing: street.casing };
+  if (street) {
+    const crossing = isBoardwalk(role) ? 'timber' : role === 'ford' || role === 'bridge' ? role : undefined;
+    return (crossing && street.crossings?.[crossing]) ?? { fill: street.fill, casing: street.casing };
+  }
   if (!!cityPaletteLook(palette).flatInk) return { fill: '#6b5640', casing: '#3c3024' };
   if (isBoardwalk(role)) return { fill: '#b49a6d', casing: '#514431' };
   const engraved = cityPaletteLook(palette).engravedPlan?.ink;

@@ -13,6 +13,7 @@ import { buildMapLabels, placeMapLabels, withinLabelZoom, MapLabel, PlacedMapLab
 import { fontString, KindStyle } from '../labelStyles';
 import { compactMapPanels } from '../legend';
 import { heightLabels, lotLabels } from './surveyLabels';
+import { contourSteps } from '../../gen/units';
 import type { CartographyContext } from './context';
 import type { LiveTextPlacement } from '../live/contract';
 
@@ -109,7 +110,7 @@ export function createNames(c: CartographyContext) {
       textLabelsOf = mapLabels;
       const replaced = (c.world.names?.entries ?? []).flatMap(e => (e.replacedAnchor ? [e.replacedAnchor] : []));
       combinedLabels = sources?.length ? [...mapLabels, ...sources.flatMap(source => cityTextLabels(source, text, pal, c.world)).filter(label => !replaced.some(p => Math.abs(p.x - label.x) < 0.01 && Math.abs(p.y - label.y) < 0.01))] : mapLabels;
-      if (heights) combinedLabels = [...combinedLabels, ...heightLabels(heights, text, pal, GROUND_STYLES[pal.name]?.surveySteps)];
+      if (heights) combinedLabels = [...combinedLabels, ...heightLabels(heights, text, pal, contourSteps(GROUND_STYLES[pal.name]?.surveySteps ?? [20, 10, 5], c.world.options?.distanceUnit), c.world.options?.distanceUnit)];
       if (pal.lab.lots && sources?.length) combinedLabels = [...combinedLabels, ...sources.flatMap(source => lotLabels(source, text, pal))];
       zoomRanges = combinedLabels.flatMap(label => (label.zoom ? [label.zoom] : []));
     }

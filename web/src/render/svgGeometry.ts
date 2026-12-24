@@ -35,6 +35,9 @@ import type { ExportLayers } from './exportLayers';
 import type { VegetationStyle } from './canopy';
 import { roadGroundTones, setRoadGround, type RoadGroundTones } from './roadStyle';
 import { groundRoadLook } from './composition';
+import { GROUND_STYLES } from './style';
+import { contourBand } from './live/contourInk';
+import { contourSteps } from '../gen/units';
 
 export interface RenderOptions {
   text?: Readonly<TextSettings>;
@@ -74,7 +77,9 @@ export interface RenderOptions {
 }
 
 function contourLayer(world: World, pal: Palette, u: number, scale: number): string {
-  const cs = contourSet(world, u);
+  // A survey style keeps the steps the screen shows at this scale.
+  const steps = GROUND_STYLES[pal.name]?.surveySteps,
+    cs = contourSet(world, u, steps && contourSteps(steps, world.options.distanceUnit)[contourBand(scale)]);
   const dOf = (l: ContourSet['thin']): string => l.map(c => pathD(c.pts, c.closed)).join('');
   const thin = dOf(cs.thin),
     index = dOf(cs.index);
@@ -130,7 +135,9 @@ export function renderSvgDocument(world0: World, opts: RenderOptions, defaultGro
   }
   if (t.caverns) parts.push(`<defs><clipPath id="cavern-floor"><path d="${cavernPathD(t.caverns.floor)}" clip-rule="evenodd"/></clipPath></defs><g clip-path="url(#cavern-floor)">`);
   if (layers.decor !== false && pal.grid) parts.push(gridSvg(world, pal, u));
-  if (contours) parts.push(contourLayer(world, pal, u, scale));
+  // A survey reads its heights through the land washes.
+  const survey = !!GROUND_STYLES[pal.name]?.surveySteps;
+  if (contours && !survey) parts.push(contourLayer(world, pal, u, scale));
 
   if (landuse) parts.push(landuseLayer(world, pal, u, scale, painted?.brushes, forestMask, opts.vegetation, clearings));
   if (layers.landuse !== false && opts.fieldOutlines && world.landuse) {
@@ -138,13 +145,16 @@ export function renderSvgDocument(world0: World, opts: RenderOptions, defaultGro
     if (paths.length) parts.push(`<g class="layer-field-outlines" fill="none" stroke="rgb(184,131,26)" stroke-opacity="0.55" stroke-width="${+(0.6 / scale).toPrecision(3)}" stroke-linejoin="round">${paths.map(d => `<path d="${d}"/>`).join('')}</g>`);
   }
 
-  // rivers: casing first, then fill so confluences merge cleanly
-  const minW = 1.1 * u;
+  if (contours && survey) parts.push(contourLayer(world, pal, u, scale));
+
+  // rivers: casing first, then fill so confluences merge cleanly; a style with bank lines tapers its courses to a hairline
+  const banks = !!GROUND_STYLES[pal.name]?.riverInk?.banks,
+    minW = (banks ? 0.2 : 1.1) * u;
   const ribbons: string[] = [];
   for (const r of t.rivers) {
     if (r.path.length < 2) continue;
     const w = r.width.map((v, i) => {
-      const taper = r.main || r.edgeFed ? 1 : Math.min(1, 0.35 + (0.65 * i) / 7);
+      const taper = r.main || r.edgeFed ? 1 : banks ? Math.min(1, (i + 1) / 12) : Math.min(1, 0.35 + (0.65 * i) / 7);
       return Math.max(minW, v * taper);
     });
     ribbons.push(pathD(offsetRibbon(r.path, w), true));
@@ -152,7 +162,7 @@ export function renderSvgDocument(world0: World, opts: RenderOptions, defaultGro
   if (layers.water !== false && ribbons.length) {
     parts.push(
       `<g class="layer-rivers">` +
-        `<g fill="${pal.riverEdge}" stroke="${pal.riverEdge}" stroke-width="${f1(1.7 * u)}" stroke-linejoin="round">${ribbons.map(d => `<path d="${d}"/>`).join('')}</g>` +
+        `<g fill="${pal.riverEdge}" stroke="${pal.riverEdge}" stroke-width="${f1((banks ? 0.8 : 1.7) * u)}" stroke-linejoin="round">${ribbons.map(d => `<path d="${d}"/>`).join('')}</g>` +
         `<g fill="${pal.riverFill}">${ribbons.map(d => `<path d="${d}"/>`).join('')}</g></g>`,
     );
   }

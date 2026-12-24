@@ -13,6 +13,12 @@ export function displayUnit(source: PhysicalUnit, preference: DistanceUnit): Phy
 export function convertUnits(value: number, from: PhysicalUnit, to: PhysicalUnit): number {
   return (value * unitFactor(from)) / unitFactor(to);
 }
+/** Contour steps (m) that read as round heights in the displayed unit: 20, 10, 5 m become 80, 40, 20 ft or 20, 10, 5 yd. */
+export const contourSteps = (steps: readonly [number, number, number], preference: DistanceUnit = 'm'): readonly [number, number, number] => {
+  if (preference === 'm') return steps;
+  const metres = METRES_PER_UNIT[preference] * (preference === 'ft' ? 4 : 1);
+  return [steps[0] * metres, steps[1] * metres, steps[2] * metres];
+};
 export const unitInputNumber = (value: number): number => Number(value.toFixed(6));
 export function distanceValue(metres: number, preference: DistanceUnit = 'm', large = false): { value: number; unit: PhysicalUnit } {
   const unit = preference === 'm' ? (large || Math.abs(metres) >= 1000 ? 'km' : 'm') : large || Math.abs(metres) >= 1609.344 ? 'mi' : preference;

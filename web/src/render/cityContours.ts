@@ -29,7 +29,7 @@ interface Entry {
   pending: Set<string>;
   idle?: number;
   warmScale?: number;
-  last?: Map<boolean, CityContourPaths>;
+  last?: Map<Survey | 'survey', CityContourPaths>;
 }
 const cache = new WeakMap<TerrainData, Entry>();
 /** Thin lines stay this many pixels apart on a typical slope: a contour map reads the shape, not a hatching. */
@@ -159,12 +159,14 @@ const reliefOf = (landform: string): Relief => (landform === 'flat' || landform 
  * never the lines, so it repaints nothing. `zoom` re-selects interval and smoothing per zoom band (cityContourInterval).
  */
 export type ContourDetail = 'fixed' | 'zoom';
-/** Topography is a metre survey, with every fifth level indexed by contourSet. Other fixed maps retain their
+/** Whether the contours are a survey's, and the step (m) it asks for (1 m when it names none). */
+export type Survey = boolean | number;
+/** Topography is a metre survey (or the survey step its style names), with every fifth level indexed by contourSet. Other fixed maps retain their
  * physical V1 interval; `sparse` (cadastre) halves the line count. Neither decision depends on camera scale. */
-function fixedContourInterval(relief: Relief, topographic = false, _range = Infinity, sparse = false): number {
-  return topographic ? 1 : CONTOUR_INTERVAL[relief] * (sparse ? 2 : 1);
+function fixedContourInterval(relief: Relief, topographic: Survey = false, _range = Infinity, sparse = false): number {
+  return typeof topographic === 'number' ? topographic : topographic ? 1 : CONTOUR_INTERVAL[relief] * (sparse ? 2 : 1);
 }
-function contourKey(entry: Entry, scale: number, topographic = false, detail: ContourDetail = 'zoom', sparse = false): { key: string; step: number; metresPerPixel: number } {
+function contourKey(entry: Entry, scale: number, topographic: Survey = false, detail: ContourDetail = 'zoom', sparse = false): { key: string; step: number; metresPerPixel: number } {
   if (detail === 'fixed' || topographic) {
     const step = fixedContourInterval(entry.relief, topographic, entry.range, sparse);
     return { key: `fixed:${topographic}:${step}`, step, metresPerPixel: 0 };
@@ -181,7 +183,7 @@ interface TypedContourPaths {
   thin: Uint8Array;
   index: Uint8Array;
 }
-export type ContourWorkerRequest = { id: number; landform: string; scale: number; topographic?: boolean; detail?: ContourDetail; sparse?: boolean; fine?: ContourView; terrain?: Pick<TerrainData, 'height' | 'resolution' | 'width' | 'caveMask'> };
+export type ContourWorkerRequest = { id: number; landform: string; scale: number; topographic?: Survey; detail?: ContourDetail; sparse?: boolean; fine?: ContourView; terrain?: Pick<TerrainData, 'height' | 'resolution' | 'width' | 'caveMask'> };
 export type ContourWorkerResponse = { id: number; paths?: TypedContourPaths; blocks?: { key: string; thin: Uint8Array; index: Uint8Array }[]; error?: string };
 let warmer: Worker | undefined,
   workerEntry: WeakRef<Entry> | undefined,
@@ -193,14 +195,14 @@ interface ContourJob {
   ready: Set<() => void>;
   background: boolean;
   scale: number;
-  topographic: boolean;
+  topographic: Survey;
   fine: boolean;
   detail: ContourDetail;
 }
 const warming = new Map<number, ContourJob>();
 const canQueue = (): boolean => typeof document !== 'undefined' && typeof Worker !== 'undefined' && !workerFailed;
 const decode = new TextDecoder();
-function queueContours(entry: Entry, scale: number, key: string, topographic: boolean, ready?: () => void, fine?: ContourView, background = false, detail: ContourDetail = 'zoom', sparse = false): void {
+function queueContours(entry: Entry, scale: number, key: string, topographic: Survey, ready?: () => void, fine?: ContourView, background = false, detail: ContourDetail = 'zoom', sparse = false): void {
   for (const job of warming.values())
     if (job.entry === entry && job.key === key) {
       if (ready) job.ready.add(ready);
@@ -258,12 +260,12 @@ function ensureWarmer(): void {
 }
 /** Only requested work gates visible completion; speculative neighbour bands do not. */
 export const cityContoursPending = (terrain: TerrainData | undefined): number => (terrain ? (cache.get(terrain)?.pending.size ?? 0) : 0);
-export function cityContourPathsPending(terrain: TerrainData, landform: string, scale: number, topographic = true, detail: ContourDetail = 'zoom', sparse = false): boolean {
+export function cityContourPathsPending(terrain: TerrainData, landform: string, scale: number, topographic: Survey = true, detail: ContourDetail = 'zoom', sparse = false): boolean {
   const entry = cache.get(terrain);
   return !!entry && entry.relief === reliefOf(landform) && (entry.pending.has(contourKey(entry, scale, topographic, detail, sparse).key) || [...warming.values()].some(job => job.entry === entry && job.fine && job.scale === scale));
 }
 /** Prewarm just two adjacent bands, only after the first requested level has landed. */
-function warmNeighbours(entry: Entry, scale: number, topographic = false): void {
+function warmNeighbours(entry: Entry, scale: number, topographic: Survey = false): void {
   if (!canQueue() || typeof requestIdleCallback === 'undefined') return;
   entry.warmScale = scale;
   if (entry.idle !== undefined) return;
@@ -300,7 +302,7 @@ function stopWarmer(): void {
 }
 
 /** Contour samples and index levels are retained. Smoothing follows the zoom. */
-export function cityContourPaths(terrain: TerrainData, landform: string, scale: number, topographic = false, onReady?: () => void, detail: ContourDetail = 'zoom', sparse = false): CityContourPaths {
+export function cityContourPaths(terrain: TerrainData, landform: string, scale: number, topographic: Survey = false, onReady?: () => void, detail: ContourDetail = 'zoom', sparse = false): CityContourPaths {
   if (terrain.caveMask.length || landform === 'cavern') return { step: 0, thin: '', index: '' };
   const relief = reliefOf(landform);
   const entry = entryOf(terrain, relief);
@@ -329,13 +331,16 @@ export function cityContourPaths(terrain: TerrainData, landform: string, scale: 
 }
 
 /** The V1 set (`fixed`): whole map, once, in the worker on a page; lightly smoothed (the V1 grid had no 1024-sample steps). */
-function fixedContourPaths(entry: Entry, terrain: TerrainData, topographic: boolean, sparse: boolean, onReady?: () => void): CityContourPaths {
+function fixedContourPaths(entry: Entry, terrain: TerrainData, topographic: Survey, sparse: boolean, onReady?: () => void): CityContourPaths {
   const { key, step } = contourKey(entry, 0, topographic, 'fixed', sparse),
     retained = entry.paths.get(key);
-  if (retained) return retained;
+  if (retained) {
+    if (topographic) (entry.last ??= new Map()).set('survey', retained);
+    return retained;
+  }
   if (canQueue()) {
     queueContours(entry, 0, key, topographic, onReady, undefined, false, 'fixed', sparse);
-    return { step, thin: '', index: '' };
+    return (topographic && entry.last?.get('survey')) || { step, thin: '', index: '' };
   }
   const height = entry.world.terrain.height;
   const world = { ...entry.world, terrain: { ...entry.world.terrain, height: { ...height, data: smoothedFor(entry, height.cell / 5) } } } as World;

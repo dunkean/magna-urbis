@@ -2,17 +2,19 @@
 import { GROUND_STYLES } from '../../render/style';
 import { RecOnlyPath2D } from '../../render/gpu/path';
 import { RecordingContext } from '../../render/gpu/recorder';
-import { createContourInk, type ContourInkSource, type OverlayInk } from '../../render/live/contourInk';
+import { contourBand, createContourInk, type ContourInkSource, type OverlayInk } from '../../render/live/contourInk';
 import { scanContourPath, splitContourLines } from '../../render/cartography/contourTiles';
 import { terrainStyle } from '../../render/terrainStyle';
 import { effectiveTerrainSettings } from '../terrainSettings';
 import { isFantasyStyle } from '../../../../rust/bridge/fantasyPainting';
 import { contourDrawOf } from '../../render/composition';
 import { CONTOUR_INTERVAL } from '../../render/contours';
-import { cityContourPaths, cityFineContours, cityContoursPending, cityContourPathsPending, cityContourInterval } from '../../render/cityContours';
+import { cityContourPaths, cityFineContours, cityContoursPending, cityContourPathsPending, cityContourInterval, type Survey } from '../../render/cityContours';
 import { CANVAS_MAP_STROKES, mapStrokeWidth } from '../../render/strokes';
 import { countWork } from '../../render/workCount';
 import { contourTint } from '../../render/contourRaster';
+import { contourSteps, type DistanceUnit } from '../../gen/units';
+import { getDistanceUnit } from '../units';
 import type { Contours } from './contract';
 import type { MapState } from './mapState';
 
@@ -53,7 +55,7 @@ export class ContourInk implements Contours {
   revision = 0;
   private liveInks = new Map<WebGL2RenderingContext, OverlayInk>();
   private landform?: { revision: number; settings: MapState['settings']; size: number; look: { landform: string } | undefined };
-  private liveAppearance?: Pick<MapState, 'townContent' | 'native' | 'settings' | 'resolved' | 'exportLayers' | 'world'> & { source?: ContourInkSource; data?: Float32Array };
+  private liveAppearance?: Pick<MapState, 'townContent' | 'native' | 'settings' | 'resolved' | 'exportLayers' | 'world'> & { source?: ContourInkSource; data?: Float32Array; unit: DistanceUnit };
 
   createLiveInk(gl: WebGL2RenderingContext): OverlayInk | undefined {
     let ink = this.liveInks.get(gl);
@@ -74,9 +76,11 @@ export class ContourInk implements Contours {
   private liveSource(): ContourInkSource | undefined {
     const { native, townContent, settings, resolved, exportLayers, world } = this.map;
     const data = native?.field?.data ?? native?.height;
-    const previous = this.liveAppearance;
-    if (previous && previous.data === data && previous.townContent === townContent && previous.native === native && previous.resolved === resolved && previous.settings === settings && previous.exportLayers === exportLayers && previous.world === world) return previous.source;
-    const appearance = { native, townContent, settings, resolved, exportLayers, world, data };
+    const previous = this.liveAppearance,
+      unit = getDistanceUnit();
+    if (previous && previous.unit === unit && previous.data === data && previous.townContent === townContent && previous.native === native && previous.resolved === resolved && previous.settings === settings && previous.exportLayers === exportLayers && previous.world === world)
+      return previous.source;
+    const appearance = { native, townContent, settings, resolved, exportLayers, world, data, unit };
     const look = this.contourLook();
     if (!look || !native || !resolved || !data) {
       this.liveAppearance = appearance;
@@ -89,7 +93,7 @@ export class ContourInk implements Contours {
     const interval = (scale: number) => (survey || mode.detail === 'fixed' ? step : cityContourInterval(relief, scale, Math.tan(native.relief?.slope ?? 0), true));
     const pal = terrainStyle(resolved.ground.style, resolved.palette.colors).palette;
     const weight = survey ? 1 / 1.4 : 1;
-    const steps = survey ? GROUND_STYLES[resolved.composition.recipe.ground.variant].surveySteps : undefined;
+    const steps = survey ? this.surveySteps() : undefined;
     const source: ContourInkSource = {
       data,
       side: native.field?.n ?? native.resolution,
@@ -135,9 +139,18 @@ export class ContourInk implements Contours {
   pendingAt(mpp: number): boolean {
     const look = this.contourLook();
     if (!look) return false;
-    const topographic = !!GROUND_STYLES[this.map.resolved!.composition.recipe.ground.variant].surveyContours,
+    const topographic = this.survey(1 / mpp),
       mode = contourDrawOf(this.map.resolved!.composition.recipe);
     return cityContourPathsPending(this.map.native!, look.landform, topographic || mode.detail === 'fixed' ? 0 : 1 / mpp, topographic, topographic ? 'fixed' : mode.detail, mode.sparse);
+  }
+  /** The steps of a survey style in the map's distance unit, else none. */
+  private surveySteps(): readonly [number, number, number] | undefined {
+    const steps = GROUND_STYLES[this.map.resolved!.composition.recipe.ground.variant].surveySteps;
+    return steps && contourSteps(steps, getDistanceUnit());
+  }
+  /** What the traced contours (software, captures) follow at a scale: the step the live ink shows there. */
+  private survey(scale: number): Survey {
+    return !!GROUND_STYLES[this.map.resolved!.composition.recipe.ground.variant].surveyContours && (this.surveySteps()?.[contourBand(scale)] ?? true);
   }
   /** Contours are drawn on the vector overlay, above the land-use tints and the parchment backdrop that would hide a ground-shader line. */
   contourLook(): { landform: string } | undefined {
@@ -160,7 +173,7 @@ export class ContourInk implements Contours {
     const pal = terrainStyle(this.map.resolved!.ground.style, this.map.resolved!.palette.colors).palette,
       sc = 1 / mpp;
     const farLight = light && sc < 1;
-    const topographic = !!GROUND_STYLES[this.map.resolved!.composition.recipe.ground.variant].surveyContours,
+    const topographic = this.survey(sc),
       mode = contourDrawOf(this.map.resolved!.composition.recipe),
       recording = ctx instanceof RecordingContext,
       size = this.map.native!.width;
@@ -182,7 +195,7 @@ export class ContourInk implements Contours {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     ctx.globalAlpha = pal.contourOpacity * 0.7 * mode.opacity;
-    const { thin, index } = contourWidths(pal, sc, topographic);
+    const { thin, index } = contourWidths(pal, sc, !!topographic);
     ctx.lineWidth = thin;
     const reach = Math.max(thin, index);
     countWork(recording ? 'contour.record' : 'contour.canvas');

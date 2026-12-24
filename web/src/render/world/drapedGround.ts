@@ -12,7 +12,7 @@
 import { createHeightTexture, HeightTextureSlot } from './heightTexture';
 import { MATERIAL_ROOT_PIXELS, type LiveFrame } from '../live/contract';
 import type { MaterialLight } from '../live/materialLight';
-import type { ContourInkSource } from '../live/contourInk';
+import { contourBand, contourPx, type ContourInkSource } from '../live/contourInk';
 import { DrapeCoverage, type DrapedGroundStats, type DrapeTile, type DrapeTiles } from './contract';
 import { drapeFootprintDepth, drapeLevels, drapePriority, drapeTier, SquareRanges, squareOnScreen } from './footprint';
 import type { GroundShape } from './groundShape';
@@ -47,6 +47,8 @@ function quadrantOf(out: DrapeTile, parent: DrapeTile, q: number): void {
 export class DrapedGround {
   readonly stats: DrapedGroundStats = { drawCalls: 0, triangles: 0, patches: 0, uploads: 0, otherTier: 0, drapeOtherTier: 0 };
   private presented = false;
+  /** The survey interval shown (contourBand). */
+  private contours?: number;
   private mesh?: TerrainMesh;
   /** The height texture and the grid it holds; `flat` stands in for a map without relief. */
   private readonly heights: HeightTextureSlot;
@@ -418,7 +420,10 @@ export class DrapedGround {
     gl.uniform1i(u.uTiles, 0);
     gl.uniform1i(u.uDrape, 2);
     if (survey && survey.data === heights?.data) {
-      gl.uniform3f(u.uSurveyContour, survey.intervals[0], survey.thin * frame.dpr, survey.index * frame.dpr);
+      // The steps and widths of the top view at this scale.
+      const [thin, index] = contourPx(survey, frame.view.scale);
+      this.contours = contourBand(frame.view.scale, this.contours);
+      gl.uniform3f(u.uSurveyContour, survey.intervals[this.contours], thin * frame.dpr, index * frame.dpr);
       gl.uniform4f(u.uSurveyInk, ...survey.rgba);
     } else gl.uniform3f(u.uSurveyContour, 0, 0, 0);
     gl.uniform1i(u.uCanopyOverDrape, Number(canopyOverDrape));

@@ -259,14 +259,44 @@ interface RegimeGroup {
   banks: string;
   inner: string;
   axes: string;
+  /** The running courses by width class (m), for a style whose bank lines follow the zoom. */
+  courses?: Map<number, CourseRun>;
+}
+interface CourseRun {
+  /** Open bank lines and axis. */
+  banks: string;
+  axes: string;
 }
 const groupMemo = new WeakMap<VectorWater, Map<string, RegimeGroup[]>>();
+/** Ratio between two width classes of the running courses, and the narrowest class (m). Each class in view is a draw. */
+const COURSE_RATIO = 2,
+  COURSE_MIN = 1;
+/** Water width a lake counts for (m): its bank line shows from the region view on. */
+const LAKE_COURSE = 60;
+const courseClass = (width: number): number => Math.max(0, Math.round(Math.log(Math.max(1e-3, width) / COURSE_MIN) / Math.log(COURSE_RATIO)));
+/** Adds the running course between two vertices to its group, cut where its width class changes. */
+function addCourses(group: RegimeGroup, packed: Float32Array, start: number, end: number): void {
+  const classAt = (k: number): number => courseClass((packed[k * 4 + 2] + packed[k * 4 + 6]) / 2),
+    courses = (group.courses ??= new Map());
+  for (let a = start; a < end;) {
+    const cls = classAt(a);
+    let b = a + 1;
+    while (b < end && classAt(b) === cls) b++;
+    const width = +(COURSE_MIN * COURSE_RATIO ** cls).toFixed(2),
+      run = courses.get(width) ?? { banks: '', axes: '' };
+    run.banks += riverBank(packed, a, b + 1, true);
+    for (let k = a; k <= b; k++) run.axes += `${k > a ? 'L' : 'M'}${format(packed[k * 4])},${format(packed[k * 4 + 1])}`;
+    courses.set(width, run);
+    a = b;
+  }
+}
 /** River runs of one symbol and colour: bank outline (with joins and caps), the inset ice sheet and the axis. A genuine
  * headwater keeps its taper in every state (no cap at the source). Memoized per network and display. */
 function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] {
   const climate = displayClimate(display),
     styled = display.overlay === 'v-styles',
-    key = JSON.stringify([display.showLakes, display.showOxbows, display.riverArea, display.cutKey, styled, climate ?? null]);
+    byWidth = !!waterInk(display).bank,
+    key = JSON.stringify([display.showLakes, display.showOxbows, display.riverArea, display.cutKey, styled, climate ?? null, byWidth]);
   let memo = groupMemo.get(water);
   if (!memo) groupMemo.set(water, (memo = new Map()));
   const found = memo.get(key);
@@ -312,6 +342,7 @@ function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] 
       group.banks += riverBank(packed, start, end + 1, bare);
       // Stroke the open banks separately so the filled ribbon has no ink bar across a reach boundary.
       if (bare) group.inner += riverBank(packed, start, end + 1);
+      if (byWidth && symbol === 'water') addCourses(group, packed, start, end);
       // Round terminal caps and incident bank joins, like the GPU capsules. A headwater source has none:
       // its bank closes on a point and the hairline axis below is the pen's first touch.
       const caps = (start === 0 && geo.reach > 0 ? [end] : [start, end]).filter(k => !bare || k < geo.sea - 1 || geo.sea === widths.length);
@@ -343,6 +374,7 @@ function regimeGroups(water: VectorWater, display: WaterDisplay): RegimeGroup[] 
             id = groupKey('water', kind, strand.points[a * 2], strand.points[a * 2 + 1]),
             group = groups.get(id) ?? { symbol: 'water' as RiverSymbol, kind, banks: '', inner: '', axes: '' };
           group.banks += riverBank(packedThread, a, b + 1);
+          if (byWidth) addCourses(group, packedThread, a, b);
           if (a === 0 && geo.reach <= 0) group.banks += cap(strand.points[0], strand.points[1], strand.widths[0] / 2);
           if (!cut && b === last) group.banks += cap(strand.points[2 * b], strand.points[2 * b + 1], strand.widths[b] / 2);
           group.axes += `M${strand.points
@@ -1082,8 +1114,10 @@ export function drawnRiverClearance(water: VectorWater): (x: number, y: number) 
   return probe;
 }
 
-/** Shore line of open water: its outer half shows round the fill painted over it. */
-const bankLine = (ink: string): string => `stroke="${ink}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" paint-order="stroke"`;
+/** Shore line of open water: its outer half shows round the fill painted over it. `course` (water width, m) lets the
+ * live ink follow the zoom (waterInk.ts COURSE_LINES); a static reader takes the plain width. */
+const courseLine = (d: string, ink: string, line: 'bank' | 'thread', course: number): string =>
+  `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${line === 'bank' ? 2 : 0.8}" stroke-linejoin="round" vector-effect="non-scaling-stroke" data-line="${line}" data-course="${course}"/>`;
 export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, material = true): string {
   const { edge, bank } = waterInk(display),
     climate = displayClimate(display),
@@ -1093,8 +1127,14 @@ export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, materi
     ring = lakeFrozen ? 0 : shoreRing(climate),
     lakes = display.showLakes ? lakeShores(water) : '';
   const lakeFill = lakeFrozen ? ink.ice : edge;
-  const lakeStroke = lakeFrozen ? ` stroke="${bank ?? edge}" stroke-width="1.1" stroke-opacity="0.9" vector-effect="non-scaling-stroke"` : bank ? ` ${bankLine(bank)}` : ' stroke="none"';
+  const lakeStroke = lakeFrozen ? ` stroke="${bank ?? edge}" stroke-width="1.1" stroke-opacity="0.9" vector-effect="non-scaling-stroke"` : ' stroke="none"';
   let svg = `<g class="water">`;
+  // Every bank line lies under every water fill: no bar across a confluence or a river mouth.
+  if (bank) {
+    // The thread of water of a dry bed keeps its own banks, over the bed.
+    if (inkRivers(water, display)) for (const group of regimeGroups(water, display)) if (group.symbol === 'dry' || group.symbol === 'intermittent') svg += dryBedSvg(group.inner, group.banks, ink);
+    svg += courseBanksSvg(water, display, bank, lakeFrozen ? '' : lakes);
+  }
   if (lakes) {
     svg += `<path class="water-lakes" d="${lakes}" fill="${lakeFill}" fill-rule="evenodd"${lakeStroke}/>`;
   }
@@ -1110,21 +1150,38 @@ export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, materi
   return svg + '</g>';
 }
 
+const dryBedSvg = (inner: string, banks: string, ink: RegimeInk): string => `<path d="${inner}" fill="${ink.bed}" stroke="none"/><path d="${banks}" fill="none" stroke="${ink.dry}" stroke-width="0.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+/** The running courses by width class (m), narrowest first, over every group. */
+function courseClasses(water: VectorWater, display: WaterDisplay): [number, CourseRun][] {
+  const runs = new Map<number, CourseRun>();
+  for (const group of regimeGroups(water, display))
+    for (const [width, run] of group.courses ?? []) {
+      const all = runs.get(width);
+      if (all) {
+        all.banks += run.banks;
+        all.axes += run.axes;
+      } else runs.set(width, { ...run });
+    }
+  return [...runs].sort((a, b) => a[0] - b[0]);
+}
+const inkRivers = (water: VectorWater, display: WaterDisplay): boolean => (display.riverMode === 'vector' || !!water.editedNetwork) && !!water.rivers;
+function courseBanksSvg(water: VectorWater, display: WaterDisplay, ink: string, lakes: string): string {
+  let svg = lakes && courseLine(lakes, ink, 'bank', LAKE_COURSE);
+  if (inkRivers(water, display)) for (const [width, run] of courseClasses(water, display)) svg += courseLine(run.banks, ink, 'bank', width);
+  return svg && `<g data-layer="banks">${svg}</g>`;
+}
+
 /** Ink rivers keep their world ribbons and full course joins across zoom levels. */
 function vectorRiversSvg(water: VectorWater, display: WaterDisplay): string {
   const { edge, bank, colourOf } = waterInk(display),
     ink = regimeInk(display.style, bank ?? edge);
   let svg = '';
-  if ((display.riverMode === 'vector' || water.editedNetwork) && water.rivers) {
+  if (inkRivers(water, display)) {
     for (const { kind, symbol, axes, banks, inner } of regimeGroups(water, display)) {
       const colour = colourOf(kind);
       if (symbol === 'water') {
-        // Bank lines are painted before the water (waterInk.ts gathers every course): no bar across a confluence.
-        if (bank) svg += `<path d="${banks}" fill="${colour}" ${bankLine(bank)}/>`;
-        else {
-          svg += `<path d="${axes}" fill="none" stroke="${colour}" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
-          svg += `<path d="${banks}" fill="${colour}" stroke="none"/>`;
-        }
+        if (!bank) svg += `<path d="${axes}" fill="none" stroke="${colour}" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        svg += `<path d="${banks}" fill="${colour}" stroke="none"/>`;
       } else if (symbol === 'ice') {
         // Frozen: the course keeps its water-ink banks as two darker bank lines; inside, a pale blue-grey sheet with
         // faint streaks along the flow. Hairline streams show as a blue-grey line, never a white band.
@@ -1133,9 +1190,14 @@ function vectorRiversSvg(water: VectorWater, display: WaterDisplay): string {
         svg += `<path d="${inner}" fill="${ink.ice}" stroke="none"/>`;
         svg += `<path d="${axes}" fill="none" stroke="${ink.iceLine}" stroke-width="0.6" stroke-opacity="0.3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
       } else {
-        svg += `<path d="${inner}" fill="${ink.bed}" stroke="none"/><path d="${banks}" fill="none" stroke="${ink.dry}" stroke-width="0.6" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+        if (!bank) svg += dryBedSvg(inner, banks, ink);
       }
     }
+    // A course too narrow for two banks is one line of the shore ink, down to a hairline at its source.
+    if (bank)
+      svg += `<g data-layer="threads">${courseClasses(water, display)
+        .map(([width, run]) => courseLine(run.axes, bank, 'thread', width))
+        .join('')}</g>`;
   } else {
     const segments = riverSegments(water, display),
       groups = new Map<string, string>();

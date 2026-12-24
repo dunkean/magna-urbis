@@ -9,23 +9,18 @@ import { defaultSettings } from '../src/v2/settings';
 import { fakeWorld } from '../scripts/fakeworld';
 
 beforeAll(() => loadRenderGeometry());
-describe('topographic line view', () => {
-  it('keeps the networks and cities while turning off relief, cover and filled land use', () => {
+describe('topographic survey view', () => {
+  it('draws contours over light land-use washes and relief, with the networks and the town', () => {
     const composition = presetComposition('topographic');
     const r = resolveStyle({ style: 'topographic', composition }, { mapStyle: 'topographic' }, { nativeCities: true }, 'view2d');
-    expect(r.ground).toMatchObject({ contours: true, layers: { relief: false, water: true } });
-    expect(r.vegetation).toMatchObject({ forest: { enabled: false } });
-    expect(r.cartography).toMatchObject({ landuse: false, roads: true, painted: false });
-    expect(r.composition).toMatchObject({
-      vegetation: { look: 'none', cartographic: false, procedural: false },
-      landuse: { rural: 'outlines', urban: 'off', classes: { field: true, forest: false, meadow: false } },
-      networks: { roads: { visible: true }, water: { visible: true } },
-      buildings: { visible: true },
-    });
-    expect(r.city.layers).toMatchObject({ blocks: false, domains: false, gardens: false, places: false });
+    expect(r.ground).toMatchObject({ contours: true, layers: { relief: true, water: true } });
+    // A drawn sheet: a paper ground, never the satellite's physical paint.
+    expect(r.stack.material.kind).toBe('paper');
+    expect(r.cartography).toMatchObject({ landuse: true, roads: true, painted: false });
+    expect(r.composition).toMatchObject({ vegetation: { procedural: false }, landuse: { classes: { field: true } }, networks: { roads: { visible: true }, water: { visible: true } }, buildings: { visible: true } });
     expect(r.city.visible).toBe(true);
   });
-  it('exports field and strip boundaries without physical land-use paint or terrain raster', () => {
+  it('exports field and strip boundaries over the land-use washes, without a rendered satellite ground', () => {
     const w = fakeWorld({ mapSize: 1600, buildings: 12, streets: 3, clusters: 1, landAreas: 0 });
     const height = w.terrain.height;
     for (let y = 0; y < height.h; y++) for (let x = 0; x < height.w; x++) height.data[y * height.w + x] = x * 4 + y * 2;
@@ -62,9 +57,8 @@ describe('topographic line view', () => {
     expect(svg).toContain('class="layer-field-outlines" fill="none"');
     expect(svg).toContain('M100 100L200 100L200 200L100 200Z');
     expect(svg).toContain('M110 110L140 110L140 190L110 190Z');
-    expect(svg).not.toContain('M300 300L400 300L400 400L300 400Z');
-    expect(svg).not.toContain('id="terrain-ground"');
-    expect(svg).not.toContain('class="layer-landuse"');
+    expect(svg).toContain('class="layer-landuse"');
+    expect(svg.match(/class="lu-forest"[\s\S]*?<\/g>/)?.[0]).toContain('M300 300L400 300L400 400L300 400Z');
     expect(svg).toContain('id="terrain-contour-ground"');
     expect(svg.match(/id="terrain-contour-ground"[^>]*>([\s\S]*?)<\/g>/)?.[1]).toContain('<path ');
     expect(svg).toContain('class="layer-rivers"');

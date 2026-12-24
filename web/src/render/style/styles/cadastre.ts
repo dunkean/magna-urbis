@@ -55,6 +55,7 @@ const palette = derivePalette(parchment, 'cadastre', 'Cadastre 1:1250', {
   frameKind: 'ticks',
   accent: '#1f1c1e',
   fontFamily: OLD_SERIF,
+  paleSeasons: { grass: '#f1e8c9', autumn: '#e6d0a2' },
   land: { field: '#f7ead0', meadow: '#e3ebc8', pasture: '#ecefd3', forest: '#ccdab4', orchard: '#d6e4b8', garden: '#cfe0b4', marsh: '#d0e2dc', commons: '#eeeedb' },
   landOpacity: 0.8,
   forestTint: 0.6,
@@ -147,7 +148,7 @@ export const city: CityPaletteLook = {
   },
   // Private houses in carmine, public buildings in blue, trades between the two inks.
   footprints: { dwelling: '#e3a39d', commerce: '#e0ab7f', craft: '#d9957f', civic: '#8fabc6', worship: '#7f9cbd', defence: '#9aa3ae', garden: '#bfd09c' },
-  street: { fill: '#fbf7ec', casing: '#4a3f38', casingAlpha: 0.85, casingPx: 0.7, track: '#8d7d6e' },
+  street: { fill: '#fbf7ec', casing: '#4a3f38', casingAlpha: 0.85, casingPx: 0.7, track: '#8d7d6e', crossings: { timber: { fill: '#c9ad84', casing: '#4a3f38' }, ford: { fill: '#a9cbd9', casing: '#4d7f9e' }, bridge: { fill: '#eadfc6', casing: '#3a322c' } } },
   moat: { water: '#a9cbd9', edge: '#4d7f9e', dam: wall.tower, earth: '#ddd6b4' },
   glacis: { fill: '#e6e6c8', fillAlpha: 0.7, edge: wall.edge, edgeAlpha: 0.35 },
   monochrome: true,

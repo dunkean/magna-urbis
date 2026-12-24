@@ -131,6 +131,13 @@ void main() {
 }`;
 
 const BAND_EDGES = [0, 0.125, 0.5, Infinity] as const;
+/** The interval (0 far, 1 middle, 2 close) a view shows, held a little past its edge while zooming. */
+export function contourBand(scale: number, held?: number): number {
+  if (held !== undefined && scale >= BAND_EDGES[held] * 0.9 && scale < BAND_EDGES[held + 1] * 1.1) return held;
+  return scale < BAND_EDGES[1] ? 0 : scale < BAND_EDGES[2] ? 1 : 2;
+}
+/** Widths (CSS px) of the thin and index contours at a scale. */
+export const contourPx = (shown: Pick<ContourInkSource, 'thin' | 'index'>, scale: number): [number, number] => [scale * mapStrokeWidth(CANVAS_MAP_STROKES.contour, scale, shown.thin), scale * mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, scale, shown.index)];
 const UNIFORMS = ['uMap', 'uHeight', 'uContourInterval', 'uSurvey', 'uWidths', 'uPaint', 'uInk'] as const;
 const ease = (lo: number, hi: number, value: number): number => {
   const t = Math.max(0, Math.min(1, (value - lo) / (hi - lo)));
@@ -202,8 +209,7 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
       if (!field || !shown || !locations || !program || (shown.survey && frame.drapeTile)) return;
       const scale = frame.view.scale,
         [sx, sy, tx, ty] = frame.worldToPixel;
-      const desired = scale < 0.125 ? 0 : scale < 0.5 ? 1 : 2;
-      if (!frame.drapeTile && (band === undefined || scale < BAND_EDGES[band] * 0.9 || scale >= BAND_EDGES[band + 1] * 1.1)) band = desired;
+      if (!frame.drapeTile) band = contourBand(scale, band);
       const started = performance.now();
       const [r, g, b, a] = shown.rgba;
       resetLiveState(gl, frame.target, frame.width, frame.height);
@@ -212,7 +218,7 @@ export function createContourInk(gl: WebGL2RenderingContext, source: () => Conto
       gl.bindTexture(gl.TEXTURE_2D, field.texture.handle);
       gl.uniform1i(locations.uHeight, 0);
       gl.uniform4f(locations.uMap, (2 * tx) / frame.width - 1, 1 - (2 * ty) / frame.height, (2 * sx * shown.size) / frame.width, (-2 * sy * shown.size) / frame.height);
-      gl.uniform1f(locations.uContourInterval, shown.intervals[frame.drapeTile ? desired : (band ?? desired)]);
+      gl.uniform1f(locations.uContourInterval, shown.intervals[frame.drapeTile ? contourBand(scale) : (band ?? contourBand(scale))]);
       gl.uniform1i(locations.uSurvey, shown.survey ? 1 : 0);
       gl.uniform2f(locations.uWidths, sx * mapStrokeWidth(CANVAS_MAP_STROKES.contour, scale, shown.thin), sx * mapStrokeWidth(CANVAS_MAP_STROKES.contourIndex, scale, shown.index));
       if (shown.painted) gl.uniform3f(locations.uPaint, 0.34 * frame.dpr, 0.62 * ease(0.8, 2.5, scale), 0.5 * ease(5, 14, scale));
