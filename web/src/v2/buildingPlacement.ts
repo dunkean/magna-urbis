@@ -5,12 +5,21 @@
 import type { Polygon, UrbanBuilding, UrbanLayer, Vec2 } from '../gen/types';
 import { pointInRing } from '../gen/geo/poly';
 
-/** A rigid move of one footprint: translation in metres, rotation in degrees about the footprint centroid. */
+/** A move of one footprint: translation in metres, rotation in degrees about the footprint centroid. */
 export interface BuildingTransform {
   dx: number;
   dy: number;
   angle: number;
+  /** Resize, before the rotation and about the same centroid: factors along `axis` and across it. */
+  stretch?: BuildingStretch;
 }
+export interface BuildingStretch {
+  along: number;
+  across: number;
+  /** Direction of the walls of the generated footprint, in degrees. */
+  axis: number;
+}
+export const STRETCH_LIMITS = [0.2, 6] as const;
 
 export function validateTransform(input: unknown): BuildingTransform {
   const t = (input ?? {}) as Record<string, unknown>;
@@ -19,11 +28,43 @@ export function validateTransform(input: unknown): BuildingTransform {
     if (!Number.isFinite(v) || Math.abs(v) > limit) throw new Error(`Invalid building ${key}.`);
     return v;
   };
-  return { dx: value('dx', 1e5), dy: value('dy', 1e5), angle: value('angle', 3600) };
+  const out: BuildingTransform = { dx: value('dx', 1e5), dy: value('dy', 1e5), angle: value('angle', 3600) };
+  const stretch = t.stretch as Record<string, unknown> | undefined;
+  if (stretch !== undefined && stretch !== null) {
+    const [along, across, axis] = [Number(stretch.along), Number(stretch.across), Number(stretch.axis)];
+    if (![along, across].every(v => v >= STRETCH_LIMITS[0] && v <= STRETCH_LIMITS[1]) || !Number.isFinite(axis) || Math.abs(axis) > 3600) throw new Error('Invalid building size.');
+    out.stretch = { along, across, axis };
+  }
+  return out;
 }
 
+const isIdentityStretch = (s: BuildingStretch | undefined): boolean => !s || (Math.abs(s.along - 1) < 1e-9 && Math.abs(s.across - 1) < 1e-9);
+
 export function isIdentityTransform(t: BuildingTransform): boolean {
-  return Math.abs(t.dx) < 1e-9 && Math.abs(t.dy) < 1e-9 && Math.abs(t.angle % 360) < 1e-9;
+  return Math.abs(t.dx) < 1e-9 && Math.abs(t.dy) < 1e-9 && Math.abs(t.angle % 360) < 1e-9 && isIdentityStretch(t.stretch);
+}
+/** The transform `next` applied after `first`, both about the footprint centroid. Shifts and angles add up; factors
+ * multiply, `next.stretch` being given on the walls of the generated footprint like `first.stretch`. */
+export function composeTransforms(first: BuildingTransform | undefined, next: BuildingTransform): BuildingTransform {
+  if (!first) return next;
+  const a = first.stretch,
+    b = next.stretch,
+    stretch = a && b ? { along: a.along * b.along, across: a.across * b.across, axis: a.axis } : (a ?? b);
+  return { dx: first.dx + next.dx, dy: first.dy + next.dy, angle: first.angle + next.angle, ...(stretch && !isIdentityStretch(stretch) && { stretch }) };
+}
+/** The linear part of a transform, as the rows [a b; c d]: resize along the walls, then rotation. */
+export function transformMatrix(t: BuildingTransform): [number, number, number, number] {
+  const r = (t.angle * Math.PI) / 180,
+    c = Math.cos(r),
+    s = Math.sin(r);
+  if (isIdentityStretch(t.stretch)) return [c, -s, s, c];
+  const { along, across, axis } = t.stretch!,
+    x = Math.cos((axis * Math.PI) / 180),
+    y = Math.sin((axis * Math.PI) / 180),
+    xx = along * x * x + across * y * y,
+    xy = (along - across) * x * y,
+    yy = along * y * y + across * x * x;
+  return [c * xx - s * xy, c * xy - s * yy, s * xx + c * xy, s * xy + c * yy];
 }
 
 /** Area-weighted centroid; vertex mean for degenerate rings. */
@@ -45,17 +86,15 @@ export function ringCentroid(ring: Polygon): Vec2 {
 }
 
 export function transformRing(ring: Polygon, t: BuildingTransform, pivot: Vec2): Polygon {
-  const r = (t.angle * Math.PI) / 180,
-    c = Math.cos(r),
-    s = Math.sin(r);
+  const [a, b, c, d] = transformMatrix(t);
   return ring.map(p => {
     const x = p.x - pivot.x,
       y = p.y - pivot.y;
-    return { x: pivot.x + x * c - y * s + t.dx, y: pivot.y + x * s + y * c + t.dy };
+    return { x: pivot.x + x * a + y * b + t.dx, y: pivot.y + x * c + y * d + t.dy };
   });
 }
 
-/** The building moved as one rigid body: footprint, courtyards and facade orientation turn together. */
+/** The building moved, turned and resized as one body: footprint, courtyards and facade orientation turn together. */
 export function transformBuilding(b: UrbanBuilding, t: BuildingTransform): UrbanBuilding {
   if (isIdentityTransform(t)) return b;
   const pivot = ringCentroid(b.poly);
@@ -244,7 +283,7 @@ export function checkPlacement(layer: Pick<UrbanLayer, 'buildings' | 'parcels'>,
  */
 export function suggestPlacement(layer: Pick<UrbanLayer, 'buildings' | 'parcels'>, source: UrbanBuilding, wanted: BuildingTransform, ignore: readonly number[], lot?: number, step = 0.5, reach = 12): BuildingTransform | undefined {
   const tryAt = (dx: number, dy: number) => {
-    const t = { dx: wanted.dx + dx, dy: wanted.dy + dy, angle: wanted.angle };
+    const t = { ...wanted, dx: wanted.dx + dx, dy: wanted.dy + dy };
     return checkPlacement(layer, transformBuilding(source, t), ignore, lot).ok ? t : undefined;
   };
   const exact = tryAt(0, 0);

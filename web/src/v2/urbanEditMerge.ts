@@ -92,18 +92,51 @@ export function editTarget(before: TownEditState | undefined, after: TownEditSta
   return blockCount(target.blocks) || target.parcels.size ? target : undefined;
 }
 
+/** The redrawn quarters with their new role, every other quarter with the role, wealth and district it had. The engine
+ * deals the roles of the whole town again when one is chosen by hand, which redrew quarters nobody touched. Districts
+ * keep their positions (the blocks name them by index); a quarter leaving a shared district gets its own, at the end. */
+export function withOwnDistricts(previous: Layout, fresh: Layout, quarterIds: readonly number[]): Layout {
+  const was = previous.structure?.districts,
+    now = fresh.structure?.districts;
+  if (!was?.length || !now) return fresh;
+  const districts = was.slice();
+  for (const q of new Set(quarterIds)) {
+    const at = districts.findIndex(d => d.quarters.includes(q)),
+      old = districts[at],
+      own = now.find(d => d.quarters.includes(q));
+    if (!own) continue;
+    if (!old) districts.push({ ...own, id: districts.length, quarters: [q] });
+    else if (['role', 'wealth', 'tissue', 'phase', 'label'].every(key => old[key as keyof typeof old] === own[key as keyof typeof own])) continue;
+    else if (old.quarters.length === 1) districts[at] = { ...own, id: old.id, center: old.center, quarters: [q] };
+    else {
+      districts[at] = { ...old, quarters: old.quarters.filter(other => other !== q) };
+      districts.push({ ...own, id: districts.length, center: old.center, quarters: [q] });
+    }
+  }
+  const owner = new Map(districts.flatMap((d, i) => d.quarters.map(q => [q, i] as const)));
+  return { ...fresh, structure: { ...fresh.structure!, districts }, programme: fresh.programme && { ...fresh.programme, environment: fresh.programme.environment.map(e => ({ ...e, district: owner.get(fresh.blocks[e.block]?.quarter) })) } };
+}
+
+/** Whether the engines draw a pulled quarter outline on the retained town (`redraw_retained`, quarter_splice.rs). Until
+ * the native engine and the WASM are built with it, an outline edit replaces the whole town and is never run unasked. */
+export const OUTLINES_ON_RETAINED_PLAN = false;
+
+const outlineOf = (entry: string | undefined): string => stable(JSON.parse(entry || '{}').shape);
+/** Whether one of the redrawn quarters has a newly pulled (or released) outline. */
+export const outlineChanged = (before: TownEditState, after: TownEditState, quarterIds: readonly number[]): boolean => quarterIds.some(q => outlineOf(before.quarters[q]) !== outlineOf(after.quarters[q]));
+
 /** A changed quarter's former and current block indices belong to different plans.
  * Pin the outside cadastral roads, including those used by an earlier local parcel edit. */
-export function retainedQuarterPlan(previous: RustTownSnapshot, before: TownEditState, overrides: Record<string, unknown> | undefined): import('../../../rust/bridge/urbanConfig').LayoutConfig['retainedQuarterPlan'] {
+export function retainedQuarterPlan(previous: RustTownSnapshot, before: TownEditState, overrides: Record<string, unknown> | undefined, outlines = OUTLINES_ON_RETAINED_PLAN): import('../../../rust/bridge/urbanConfig').LayoutConfig['retainedQuarterPlan'] {
   const ids = changed(before.quarters, prints(overrides));
   if (!ids.length || previous.layouts.length !== 1 || !ids.every(id => /^\d+$/.test(id))) return;
   const layout = previous.layouts[0];
-  // Outline edits can explicitly take a neighbour's ground. Their native shape/split
-  // operation owns those dependencies; a regeneration on existing outlines does not.
+  // A split belongs to the native split operation. A pulled outline trims the neighbouring blocks it covers, which
+  // `alignQuarterEdit` takes as part of the edit.
   for (const id of ids) {
     const shape = (entry: string | undefined) => {
       const { shape, parts, deletedParts } = JSON.parse(entry || '{}');
-      return stable([shape, parts, deletedParts]);
+      return stable([outlines ? undefined : shape, parts, deletedParts]);
     };
     if (shape(before.quarters[id]) !== shape(stable(overrides?.[id]))) return;
   }
@@ -184,8 +217,9 @@ export function spliceByGroup<T>(old: readonly T[], next: readonly T[], group: (
 const blockGeometry = (block: Layout['blocks'][number] | undefined) => block && [block.shape, block.kind, block.quarter];
 /** Rebase the retained parcel indices onto the native quarter splice. Rust preserves
  * the ordered exterior blocks and the streets still used outside the selected quarter.
- * Verify both contracts before retaining a single lot or building. */
-export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnapshot, quarterIds: readonly number[]) {
+ * Verify both contracts before retaining a single lot or building. With `reshaped`, the pulled outline may have trimmed
+ * blocks around it: those (`trimmed`, their new positions) are drawn again with the quarter, all others are kept. */
+export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnapshot, quarterIds: readonly number[], reshaped = false) {
   const old = previous.layouts[0],
     now = fresh.layouts[0];
   const selected = new Set(quarterIds);
@@ -195,13 +229,26 @@ export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnap
     after = outside(now);
   const blocks = new Map<number, number>();
   const keptBlocks = now.blocks.slice();
-  if (before.length !== after.length) throw new Error('The quarter edit changed the number of neighbouring blocks.');
-  before.forEach((id, i) => {
-    const next = after[i];
-    if (!near(blockGeometry(old.blocks[id]), blockGeometry(now.blocks[next]))) throw new Error('The quarter edit moved a neighbouring block.');
-    blocks.set(id, next);
-    keptBlocks[next] = old.blocks[id];
-  });
+  let trimmed: number[] = [];
+  if (reshaped) {
+    const blockKey = (block: Layout['blocks'][number]) => JSON.stringify([block.quarter, block.kind, block.shape], (_key, v) => (typeof v === 'number' ? Math.round(v * 1000) : v));
+    const slots = new Map<string, number[]>();
+    for (const id of after) slots.set(blockKey(now.blocks[id]), [...(slots.get(blockKey(now.blocks[id])) ?? []), id]);
+    for (const id of before) {
+      const next = slots.get(blockKey(old.blocks[id]))?.shift();
+      if (next === undefined) continue;
+      blocks.set(id, next);
+      keptBlocks[next] = old.blocks[id];
+    }
+    trimmed = [...slots.values()].flat();
+  } else if (before.length !== after.length) throw new Error('The quarter edit changed the number of neighbouring blocks.');
+  else
+    before.forEach((id, i) => {
+      const next = after[i];
+      if (!near(blockGeometry(old.blocks[id]), blockGeometry(now.blocks[next]))) throw new Error('The quarter edit moved a neighbouring block.');
+      blocks.set(id, next);
+      keptBlocks[next] = old.blocks[id];
+    });
   // The splice removes local roads and appends new ones. Its retained streets have their
   // original paths/widths; duplicate paths consume distinct slots in their original order.
   const streetKey = (s: Layout['streets'][number]) => JSON.stringify([s.rank, s.role, s.path.map(p => [Math.round(p.x * 1000), Math.round(p.y * 1000)]), s.widths.map(w => Math.round(w * 1000))]);
@@ -228,7 +275,7 @@ export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnap
   };
   const quarters = now.quarters.map((q, i) => {
     if (near(old.quarters[i], q)) return old.quarters[i];
-    if (!selected.has(i)) throw new Error('The quarter edit changed a neighbouring outline.');
+    if (!selected.has(i) && !reshaped) throw new Error('The quarter edit changed a neighbouring outline.');
     return q;
   });
   const layouts = [{ ...now, streets: keptStreets, blocks: keptBlocks, quarters }];
@@ -272,7 +319,7 @@ export function alignQuarterEdit(previous: RustTownSnapshot, fresh: RustTownSnap
   // Use fresh-block coordinates for both halves of editTarget, but compare the actual
   // previous district assignments for a role/wealth transfer.
   const addressed = [{ ...old, blocks: now.blocks }];
-  return { baseline, layouts, oldLots, addressed };
+  return { baseline, layouts, oldLots, addressed, trimmed };
 }
 
 /** Retained layouts with the fresh target blocks and quarters, or why they cannot be kept (geometry changed outside). */

@@ -11,7 +11,8 @@ import type { Polygon, UrbanBuilding, UrbanLayer, Vec2, World } from '../gen/typ
 import type { PlacementBatch, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { RustTownSnapshot } from './rustUrban';
 import { pointInRing } from '../gen/geo/poly';
-import { ringCentroid, type BuildingTransform } from './buildingPlacement';
+import { ringCentroid, transformMatrix, type BuildingTransform } from './buildingPlacement';
+import type { MassingPiece } from '../render/cityMassing';
 
 /** One rigid move, as edits.ts applied it to the 2D footprint: `t` about `pivot`. */
 export interface NativeMove {
@@ -59,27 +60,77 @@ function rememberProtected(key: string, building: PlacedBuilding): void {
 // ------------------------------------------------------------------------------------------------ rigid geometry
 
 /** Keys whose values are opaque or not world-space geometry: kept as they are. */
-const OPAQUE_KEYS = new Set(['resolved', 'materials', 'diagnostics', 'programme_outcome']);
+const OPAQUE_KEYS = new Set(['resolved', 'materials', 'diagnostics', 'programme_outcome', 'massing']);
 const isPoint = (v: object): v is Vec2 => typeof (v as Vec2).x === 'number' && typeof (v as Vec2).y === 'number';
 
+type WithMassing = PlacedBuilding & { programme?: { massing?: unknown } };
+/** The city volumes of a building, one per footprint piece; undefined when it has none or they no longer match. */
+const massingOf = (building: PlacedBuilding): MassingPiece[] | undefined => {
+  const massing = (building as WithMassing).programme?.massing;
+  return Array.isArray(massing) && massing.length === building.footprint.length ? massing : undefined;
+};
+const withMassing = (building: PlacedBuilding, massing: MassingPiece[]): PlacedBuilding => ({ ...building, programme: { ...(building as WithMassing).programme, massing } }) as PlacedBuilding;
+
+/** The city volumes of one piece under a transform. They hold plan points as bare numbers (rings, ridges, roof faces),
+ * which the walk over `{x, y}` points does not see: left out, the roof stayed at its generated size and place. */
+function transformMassing(piece: MassingPiece, t: BuildingTransform, point: (x: number, y: number) => [number, number]): MassingPiece {
+  const pairs = (ring: [number, number][]) => ring.map(([x, y]) => point(x, y));
+  const ridge = ([x0, y0, x1, y1]: [number, number, number, number]): [number, number, number, number] => [...point(x0, y0), ...point(x1, y1)];
+  const face = (flat: number[]) => {
+    const out = flat.slice();
+    for (let i = 0; i + 2 < flat.length; i += 3) [out[i], out[i + 1]] = point(flat[i], flat[i + 1]);
+    return out;
+  };
+  // Roof-top features (domes, stair heads, sails) turn with the house and never outgrow a smaller roof.
+  const scale = t.stretch ? Math.min(1, t.stretch.along, t.stretch.across) : 1,
+    turn = (t.angle * Math.PI) / 180;
+  return {
+    ...piece,
+    ...(piece.ridges && { ridges: piece.ridges.map(ridge) }),
+    ...(piece.footing?.terrace && { footing: { ...piece.footing, terrace: { ...piece.footing.terrace, ring: pairs(piece.footing.terrace.ring) } } }),
+    ...(piece.volumes && {
+      volumes: piece.volumes.map(v => ({
+        ...v,
+        ring: pairs(v.ring),
+        ...(v.ridges && { ridges: v.ridges.map(ridge) }),
+        ...(v.pans && { pans: v.pans.map(face) }),
+        ...(v.gables && { gables: v.gables.map(face) }),
+        ...(v.pan_snow_sources && { pan_snow_sources: v.pan_snow_sources.map(source => source && face(source)) }),
+        ...(v.features && {
+          features: v.features.map(f => {
+            const [x, y] = point(f.x, f.y);
+            return { ...f, x, y, w: f.w * scale, d: f.d * scale, angle: f.angle + turn };
+          }),
+        }),
+      })),
+    }),
+  };
+}
+
 /**
- * The building moved as one rigid body: every world-space point (footprints, volumes, levels, roof meshes, features,
+ * The building moved, turned and resized as one body: every world-space point (footprints, volumes, levels, roof meshes, features,
  * foundations, ridges, entrance, origin) turns by `t.angle` about `pivot` then shifts by (dx, dy); face normals turn;
  * heights stay. `id` renames it (a copy). The opaque retained plan (`resolved`) is kept as it is.
  */
 export function transformPlacedBuilding(building: PlacedBuilding, t: BuildingTransform, pivot: Vec2, id?: string): PlacedBuilding {
-  const r = (t.angle * Math.PI) / 180,
-    c = Math.cos(r),
-    s = Math.sin(r);
+  const [a, b, c, d] = transformMatrix(t),
+    det = a * d - b * c;
   const point = (x: number, y: number): [number, number] => {
     const u = x - pivot.x,
       v = y - pivot.y;
-    return [pivot.x + u * c - v * s + t.dx, pivot.y + u * s + v * c + t.dy];
+    return [pivot.x + u * a + v * b + t.dx, pivot.y + u * c + v * d + t.dy];
+  };
+  // Heights stay: a slope turns with the plan and flattens as the house grows (inverse transpose of the plan part).
+  const normal = ([x, y, z]: number[]): number[] => {
+    const nx = (d * x - c * y) / det,
+      ny = (a * y - b * x) / det,
+      length = Math.hypot(nx, ny, z) || 1;
+    return [nx / length, ny / length, z / length];
   };
   const walk = (value: unknown, key?: string): unknown => {
     if (value === null || typeof value !== 'object' || ArrayBuffer.isView(value)) return value;
     if (Array.isArray(value)) {
-      if (key === 'normal' && value.length === 3 && value.every(n => typeof n === 'number')) return [value[0] * c - value[1] * s, value[0] * s + value[1] * c, value[2]];
+      if (key === 'normal' && value.length === 3 && value.every(n => typeof n === 'number')) return t.stretch ? normal(value) : [value[0] * a + value[1] * b, value[0] * c + value[1] * d, value[2]];
       return value.map(item => walk(item));
     }
     if (isPoint(value)) {
@@ -94,7 +145,13 @@ export function transformPlacedBuilding(building: PlacedBuilding, t: BuildingTra
     }
     return out;
   };
-  const moved = walk(building) as PlacedBuilding;
+  const massing = massingOf(building);
+  let moved = walk(building) as PlacedBuilding;
+  if (massing)
+    moved = withMassing(
+      moved,
+      massing.map(piece => transformMassing(piece, t, point)),
+    );
   if (id !== undefined) moved.id = id;
   return moved;
 }
@@ -109,7 +166,30 @@ export function withoutPieces(building: PlacedBuilding, rings: readonly Polygon[
   const footprint = building.footprint.filter(piece => !removed(piece.outer));
   if (!footprint.length) return undefined;
   if (footprint.length === building.footprint.length) return building;
-  return { ...building, footprint, roof_footprint: building.roof_footprint.filter(piece => !removed(piece.outer)), volumes: building.volumes.filter(volume => !removed(volume.footprint[0]?.outer)) };
+  const kept = { ...building, footprint, roof_footprint: building.roof_footprint.filter(piece => !removed(piece.outer)), volumes: building.volumes.filter(volume => !removed(volume.footprint[0]?.outer)) };
+  const massing = massingOf(building);
+  return massing
+    ? withMassing(
+        kept,
+        massing.filter((_, i) => !removed(building.footprint[i].outer)),
+      )
+    : kept;
+}
+
+/** The transform applied to the native building. The map edits one footprint piece at a time: with city volumes of
+ * several pieces, only the piece standing at the pivot follows; a retained plan is one body. */
+function moveNative(building: PlacedBuilding, { t, pivot }: NativeMove): PlacedBuilding {
+  const massing = massingOf(building);
+  if (!massing || massing.length < 2 || building.volumes.length) return transformPlacedBuilding(building, t, pivot);
+  const at = building.footprint.findIndex(piece => {
+    const c = ringCentroid(piece.outer);
+    return Math.hypot(c.x - pivot.x, c.y - pivot.y) < 0.05;
+  });
+  if (at < 0) return transformPlacedBuilding(building, t, pivot);
+  const roofs = building.roof_footprint.length === building.footprint.length ? building.roof_footprint : building.footprint,
+    put = <T>(list: readonly T[], item: T): T[] => list.map((other, i) => (i === at ? item : other)),
+    alone = transformPlacedBuilding(withMassing({ ...building, footprint: [building.footprint[at]], roof_footprint: [roofs[at]] }, [massing[at]]), t, pivot);
+  return withMassing({ ...building, footprint: put(building.footprint, alone.footprint[0]), roof_footprint: put(roofs, alone.roof_footprint[0]) }, put(massing, massingOf(alone)![0]));
 }
 
 /** A plain volume standing on a 2D footprint, for an edited house whose native model is unknown or no longer fits. */
@@ -146,7 +226,7 @@ export function standInPlacedBuilding(shown: UrbanBuilding, id: string, template
   return out;
 }
 
-const moveAll = (building: PlacedBuilding, moves: readonly NativeMove[] | undefined): PlacedBuilding => (moves ?? []).reduce((b, m) => transformPlacedBuilding(b, m.t, m.pivot), building);
+const moveAll = (building: PlacedBuilding, moves: readonly NativeMove[] | undefined): PlacedBuilding => (moves ?? []).reduce(moveNative, building);
 export const copyBuildingId = (sourceId: string, copyId: string): string => `${sourceId}~copy~${copyId}`;
 
 /** The native scene of town `town` with its building edits. Unchanged buildings are the scene's own objects. */

@@ -263,6 +263,8 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       const hit = entity.hit!,
         building = hit.building as TownHit['building'] & { nativeId?: string; nativeParcelId?: string },
         placed = building.nativeId ? native?.scene?.buildings.find(b => b.id === building.nativeId) : undefined,
+        // The displayed pieces of this house, edits included: the engine's record keeps the generated size.
+        pieces = building.nativeId ? urban?.buildings.filter(b => (b as typeof building).nativeId === building.nativeId) : undefined,
         allocation = building.nativeParcelId ? native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === building.nativeParcelId) : undefined,
         special = !!allocation && !['domestic', 'auto'].includes(allocation.function ?? 'domestic'),
         culture = allocation?.culture ?? placed?.culture.culture ?? urban?.culture ?? town?.culture,
@@ -277,7 +279,7 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       add('Height', building.height === undefined ? undefined : metres(building.height));
       add('Roof', humanise(building.roof));
       add('Material', humanise(building.material));
-      add('Footprint', surface(placed ? placed.footprint.reduce((sum, p) => sum + areaWithHoles(p.outer, p.holes), 0) : areaOf(entity.rings)));
+      add('Footprint', surface(pieces?.length ? pieces.reduce((sum, b) => sum + areaWithHoles(b.poly, b.courtyards ?? []), 0) : areaOf(entity.rings)));
       add('Lot area', lot && surface(areaWithHoles(lot.outer, lot.holes)));
       break;
     }

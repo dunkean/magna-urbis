@@ -22,6 +22,8 @@ import { commitWallShape } from './wallEditor';
 import { editableContours, settingsForContourEdit, controlledContour, type ContourEdit, type ContourState } from '../contourEdits';
 import { chooseAction } from '../actionDialog';
 import { validateSettings } from '../project';
+import type { V2Settings } from '../contracts';
+import { editHistoryOf } from './editHistory';
 import type { RustTownSnapshot } from '../rustUrban';
 import { showPlanView } from './editingToolbar';
 import { restoreTerrainPreviewBase } from './view3d';
@@ -156,6 +158,37 @@ async function prepareRoadEdit(state: PageState, actions: PageActions, before: W
   }
 }
 
+/** One town rebuilt with an edited copy of the settings, as one named undo step. The run starts from the generated map
+ * and the building edits are applied to its result, as for any town run. `check` reads the result before anything is
+ * replaced: a text refuses it, and the map and the settings stay as they were. */
+export async function runTownEdit(state: PageState, actions: PageActions, edit: { town: string; settings: V2Settings; label: string; check?(updated: World, before: World): string | undefined }): Promise<string | undefined> {
+  if (state.busy || !state.world || state.previewBase) throw new Error(DIRECT_EDIT_BUSY);
+  validateSettings(edit.settings);
+  const before = state.pristine ?? state.world;
+  actions.setBusy(true, true);
+  let updated: World;
+  try {
+    await state.smallPlaces?.stop();
+    updated = await state.client.run('town', edit.settings, before, edit.town, undefined, undefined, undefined, undefined, actions.updateProgress, false, undefined, true);
+  } finally {
+    actions.setBusy(false);
+  }
+  const refusal = edit.check?.(updated, before);
+  if (refusal) return refusal;
+  const commit = async (): Promise<void> => {
+    state.settings = edit.settings;
+    state.labelBaseline = undefined;
+    state.pristine = updated;
+    state.world = applyBuildingEdits(updated, state.mods).world;
+    await state.client.show(state.world, true);
+    actions.touchRecipe();
+    actions.updateWorld();
+  };
+  const history = editHistoryOf(state);
+  await (history ? history.edit(edit.label, commit) : commit());
+  return undefined;
+}
+
 const OUTLINE_KEPT = 'Outline kept — site constraints';
 
 /** One outline edit: the chosen town alone is rebuilt through its current stage with the edited recipe. Returns the
@@ -181,6 +214,11 @@ async function applyContourEdit(state: PageState, actions: PageActions, edit: Co
   }
   state.settings = next;
   await actions.applyDirectMapEdit(updated);
+  return outlineResult(before, updated, edit).warning;
+}
+
+/** What the engine says when it refused or changed an outline, and whether it kept the former one. */
+export function outlineResult(before: World, updated: World, edit: ContourEdit): { warning?: string; kept: boolean } {
   const warningsOf = (world: World) => (world.debug?.v2RustCities as Record<string, RustTownSnapshot> | undefined)?.[edit.target.town]?.warnings ?? [];
   const warnings = warningsOf(updated),
     previous = warningsOf(before);
@@ -188,7 +226,7 @@ async function applyContourEdit(state: PageState, actions: PageActions, edit: Co
   const targets = editableContours(updated, edit.target.kind),
     actual = targets.find(t => t.town === edit.target.town && t.id === edit.target.id);
   const unchanged = edit.parts ? targets.length <= editableContours(before, edit.target.kind).length : edit.shape ? actual && controlledContour(edit.target.shape, actual.shape) === actual.shape : !!actual;
-  return warnings.find(w => !previous.includes(w) && pattern.test(w)) ?? (unchanged ? (warnings.find(w => pattern.test(w)) ?? translate(OUTLINE_KEPT)) : undefined);
+  return { warning: warnings.find(w => !previous.includes(w) && pattern.test(w)) ?? (unchanged ? (warnings.find(w => pattern.test(w)) ?? translate(OUTLINE_KEPT)) : undefined), kept: !!unchanged };
 }
 
 export function mountMapEditing(state: PageState, actions: PageActions): void {

@@ -2,6 +2,10 @@
 
 - New interface (beta), beside the two others: the map fills the page, with the tools at the bottom and a card next to the object you click. Open it with New interface; the choice is remembered.
 - New interface: every setting in one panel, with a search, a Changed filter, and what each redraw replaces and keeps. Light and dark themes, and a phone layout.
+- Resize, move or turn a house directly on the map by its handles: walls, roof and measurements follow.
+- Move the boundaries of lots and blocks by their handles, with the mouse or a finger. Pull a quarter outline or a town wall, then choose when to redraw.
+- Choose what a quarter or a block becomes in one click: housing, market, crafts, palace, cathedral, garden, square, harbour or nothing. The other quarters stay as they are.
+- Unbuilt and emptied quarters and blocks can be selected and given a use.
 - Cadastre redrawn as a 19th-century survey: carmine houses, blue public buildings, block letters, lot numbers and place names.
 - Topographic redrawn as a survey map: contours that follow the zoom with their heights written, spot heights, hillshade, woods and a kilometre grid.
 - Atlas has softer height tints, sea depths and serif names. Minimal is now a black and white town plan with one accent colour for public buildings.

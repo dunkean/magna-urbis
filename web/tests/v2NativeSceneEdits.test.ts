@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyBuildingEdits, buildingSignature, type BuildingEdit } from '../src/v2/edits';
 import { changedSceneBuildings, copyBuildingId, editedNativeCities, transformPlacedBuilding, withoutPieces } from '../src/v2/nativeSceneEdits';
+import { city3dScene } from '../src/render/city3d/scene';
 import type { UrbanBuilding, World } from '../src/gen/types';
 import type { PlacedBuilding, PlacementBatch } from '../../rust/bridge/urbanArchitecture';
 import type { RustTownSnapshot } from '../src/v2/rustUrban';
@@ -75,6 +76,49 @@ describe('native 3D scene follows building edits', () => {
     expect(scene.buildings.find(x => x.id === 'b')).toBe(b);
     // The pristine retained scene is never modified.
     expect(a.footprint[0].outer[0]).toEqual({ x: 0, y: 0 });
+  });
+
+  it('draws the walls and the roof of a resized, moved and turned house inside its new footprint, and the other wing where it was', () => {
+    const wing = (x: number) => ({
+      floors: 2,
+      eave_m: 6,
+      rise_m: 3,
+      roof: 'gable',
+      ridges: [[x, 5, x + 10, 5]],
+      cover: 'tile',
+      wall: 'timber',
+      volumes: [
+        {
+          ring: square(x, 0).map(p => [p.x, p.y]),
+          eave_m: 6,
+          rise_m: 3,
+          roof: 'gable',
+          ridges: [[x, 5, x + 10, 5]],
+          pans: [
+            [x, 0, 6, x + 10, 0, 6, x + 10, 5, 9, x, 5, 9],
+            [x + 10, 10, 6, x, 10, 6, x, 5, 9, x + 10, 5, 9],
+          ],
+          gables: [[x, 0, 6, x, 5, 9, x, 10, 6]],
+        },
+      ],
+    });
+    const shapes = [0, 10].map(x => ({ outer: square(x, 0), holes: [] }));
+    const house = { ...placed('a', 0), recipe_id: 'silhouette', volumes: [], footprint: shapes, roof_footprint: shapes, programme: { role: 'dwelling', massing: [wing(0), wing(10)] } } as unknown as PlacedBuilding;
+    const { world } = nativeTown([house]);
+    world.urban!.buildings = shapes.map(s => ({ ...project(house), poly: s.outer }));
+    const first = world.urban!.buildings[0];
+    const result = applyBuildingEdits(world, [edit(first, 0, { op: 'transform', transform: { dx: -30, dy: 4, angle: 90, stretch: { along: 0.5, across: 0.8, axis: 0 } } })]);
+    const bounds = (points: { x: number; y: number }[]) => [Math.min(...points.map(p => p.x)), Math.min(...points.map(p => p.y)), Math.max(...points.map(p => p.x)), Math.max(...points.map(p => p.y))];
+    const drawn = city3dScene(shownScene(result.world)).buildings[0].volumes.flatMap(v => [...v.footprint.flatMap(s => s.outer), ...(v.roof_mesh?.vertices ?? [])]);
+    const near = (points: { x: number; y: number }[], ring: { x: number; y: number }[]) => bounds(points).forEach((v, i) => expect(Math.abs(v - bounds(ring)[i])).toBeLessThan(0.8));
+    near(
+      drawn.filter(p => p.x < -5),
+      result.world.urban!.buildings[0].poly,
+    );
+    near(
+      drawn.filter(p => p.x >= -5),
+      shapes[1].outer,
+    );
   });
 
   it('removes deleted houses, adds copies with their own id, and returns stable objects for the same edits', () => {

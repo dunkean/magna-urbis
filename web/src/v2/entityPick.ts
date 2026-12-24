@@ -6,6 +6,7 @@ import { distToSeg, pointInRing } from '../gen/geo/poly';
 import { activitySitesOf } from './activitySites';
 import { buildingAt, townUrban } from './edits';
 import { nativeCityRecords } from './nativeProducts';
+import { areaRings, unbuiltBlock } from './areaUse';
 
 export type EntityKind = 'building' | 'gate' | 'tower' | 'moat' | 'fort' | 'wall' | 'bridge' | 'harbour' | 'farm' | 'isolated' | 'street' | 'road' | 'river' | 'lake' | 'sea' | 'parcel' | 'block' | 'quarter' | 'settlement';
 export type TownHit = { settlement: string; index: number; building: UrbanLayer['buildings'][number] };
@@ -75,7 +76,12 @@ function townAt(world: World, p: Vec2, reach: number): Settlement | undefined {
     return Math.hypot(c.x - p.x, c.y - p.y);
   };
   const towns = [...(world.settlements ?? [])].sort((a, b) => distance(a) - distance(b));
-  return towns.find(s => townUrban(world, s.key)?.footprintH?.some(shape => inside(shape, p))) ?? towns.find(s => distance(s) <= Math.max(s.radius, reach));
+  // The land a town laid out and left unbuilt is outside its footprint, and still its own.
+  const unbuilt = (s: Settlement) => {
+    const layout = nativeCityRecords(world)?.[s.key]?.layouts[0];
+    return !!layout?.blocks.some((block, i) => unbuiltBlock(layout, i) && inside(block.shape, p));
+  };
+  return towns.find(s => townUrban(world, s.key)?.footprintH?.some(shape => inside(shape, p))) ?? towns.find(unbuilt) ?? towns.find(s => distance(s) <= Math.max(s.radius, reach));
 }
 /** Buildings, defences, quays and streets of one town at the point, then its parcel, block and quarter. */
 function townEntities(world: World, town: Settlement, p: Vec2, tolerance: number, detail: boolean, picked?: TownHit): { own: Entity[]; land: Entity[] } {
@@ -143,7 +149,11 @@ function townEntities(world: World, town: Settlement, p: Vec2, tolerance: number
     }
     if (block >= 0) land.push(entity('block', block, [urban.blocks[block]]));
   }
-  if (quarter >= 0 && urban.quarters[quarter]) land.push(entity('quarter', quarter, [urban.quarters[quarter].poly.outer, ...urban.quarters[quarter].poly.holes]));
+  if (quarter >= 0 && urban.quarters[quarter]) {
+    const { poly } = urban.quarters[quarter],
+      layout = nativeCityRecords(world)?.[town.key]?.layouts[0];
+    land.push(entity('quarter', quarter, poly.outer.length < 3 && layout ? areaRings(layout, 'quarter', quarter) : [poly.outer, ...poly.holes]));
+  }
   return { own, land };
 }
 /** Roads, bridges, farms and isolated buildings outside (or through) the towns. */

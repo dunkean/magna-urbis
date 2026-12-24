@@ -20,6 +20,7 @@ import { showPlanView } from './editingToolbar';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { $ } from './dom';
+import { areaId, mountAreaUse, selectionOfEntity, shapeToolsOf } from './shapeTools';
 import { editFortification } from './wallEditor';
 import { mountFarmEdit } from './farmEdit';
 import { waterReviewSection } from './waterReviewPanel';
@@ -164,6 +165,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     chain = [];
     host().hidden = true;
     state.selectionOutline.set();
+    shapeToolsOf(state)?.select();
     pickBuilding(state, null);
     announce();
   }
@@ -173,6 +175,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     const [entity] = chain;
     pickBuilding(state, entity?.kind === 'building' ? (entity.hit ?? null) : null);
     if (entity) state.selectionOutline.set(entity.rings, entityLabel(entity, input()), entity.hit && buildingVolumeId(entity.hit.building));
+    shapeToolsOf(state)?.select(entity && selectionOfEntity(state, entity));
   }
   function button(label: string, run: () => void, title = label): HTMLButtonElement {
     const node = document.createElement('button');
@@ -317,6 +320,10 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     );
     root.append(list, bar);
     if (entity.kind === 'farm' && !state.busy) mountFarmEdit(root, state, actions, entity.index);
+    if ((entity.kind === 'quarter' || entity.kind === 'block') && entity.town) {
+      const id = areaId(state, entity.town, entity.kind, entity.index);
+      if (id) mountAreaUse(root, state, { town: entity.town, kind: entity.kind, id, index: entity.index });
+    }
     // E25: what this water holds (crossings, confluences, lakes, quays, towns), reviewed before any change.
     const water = waterReviewSection(
       {
@@ -361,7 +368,8 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
   function refreshEntitySheet(): void {
     const [shown] = chain;
     if (!shown || !state.world) return;
-    const found = entitiesAt(state.world, shown.point, tolerance),
+    // A boundary pulled across the picked point: the same area is found again by its new place.
+    const found = entitiesAt(state.world, shapeToolsOf(state)?.anchor(shown) ?? shown.point, tolerance),
       at = found.findIndex(
         e => e.kind === shown.kind && e.town === shown.town && (!shown.fortification || (e.fortification?.key === shown.fortification.key && e.fortification?.gateId === shown.fortification.gateId && e.fortification?.towerIndex === shown.fortification.towerIndex)),
       );

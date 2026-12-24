@@ -1,0 +1,98 @@
+/* What a quarter or a block becomes, and the unbuilt area under the pointer. */
+.v2-unbuilt-area {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 10;
+}
+.v2-unbuilt-area[hidden] {
+  display: none;
+}
+.v2-unbuilt-area path {
+  fill: rgb(229 43 54 / 8%);
+  stroke: #e52b36;
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+}
+.area-use {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0;
+}
+.area-use h4,
+.area-use .hint {
+  margin: 0;
+}
+.area-use-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+  gap: 6px;
+}
+.area-use-grid button {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 4px;
+  min-height: 60px;
+  padding: 7px 4px;
+  font-size: 11px;
+  line-height: 1.2;
+  text-align: center;
+}
+.area-use-grid button[aria-pressed='true'] {
+  outline: 2px solid currentcolor;
+  outline-offset: -2px;
+}
+.area-use-grid svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.area-use-every {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.area-use.is-working {
+  opacity: 0.6;
+  pointer-events: none;
+}
+.area-use-status {
+  margin: 0;
+  color: #b3261e;
+}
+/* A pulled quarter or wall that waits for its regeneration. */
+.v2-shape-offer {
+  position: absolute;
+  left: 50%;
+  bottom: 84px;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: min(440px, calc(100% - 24px));
+  padding: 10px 12px;
+  transform: translateX(-50%);
+  border: 1px solid #d8a94a;
+  border-radius: 8px;
+  background: rgb(28 30 26 / 94%);
+  color: #f1ead9;
+}
+.v2-shape-offer[hidden] {
+  display: none;
+}
+.v2-shape-offer p {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 13px;
+}
+.v2-shape-offer button {
+  min-height: 40px;
+  padding: 6px 14px;
+}

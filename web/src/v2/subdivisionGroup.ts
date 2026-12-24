@@ -28,7 +28,7 @@ export function overrideEntries(settings: V2Settings, key: string, kind: Subdivi
   return (kind === 'quarter' ? local?.layout?.overrides?.quarters : kind === 'block' ? local?.parcels?.overrides?.blocks : local?.parcels?.overrides?.parcels) as Entries | undefined;
 }
 /** The override entries of one level, created on `settings` (a copy) when missing. */
-function ensureEntries(settings: V2Settings, key: string, kind: SubdivisionKind): Entries {
+export function ensureEntries(settings: V2Settings, key: string, kind: SubdivisionKind): Entries {
   settings.urban ??= { backend: settings.runtime?.backend ?? 'rust' };
   const local = ((settings.urban.local ??= {})[key] ??= {});
   if (kind === 'quarter') return (((local.layout ??= {}).overrides ??= {}).quarters ??= {}) as Entries;

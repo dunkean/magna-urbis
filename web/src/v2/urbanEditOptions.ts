@@ -22,7 +22,7 @@ type Source = {
 };
 const sources = [...admissionJson.functional_programmes.programmes, ...admissionJson.functional_choices.rules] as unknown as Source[];
 /** Storeys a forced use may stack on its lot: the catalogue areas are useful floor areas, not land. */
-const USEFUL_FLOORS = 3;
+export const USEFUL_FLOORS = 3;
 export interface UrbanEditContext {
   culture: string;
   area?: number;
@@ -57,6 +57,8 @@ function cultureServices(culture: string, navigableAccess = false): Service[] {
   }
   return [...entries, ...(navigableAccess ? services.harbour : [])].filter(entry => entry.requires !== 'navigable' || navigableAccess);
 }
+/** The building types a culture declares as its own. */
+export const cultureRoles = (culture: string): string[] => cultureServices(culture, true).map(entry => entry.role);
 /** The function of each role in a culture that does not declare it: its first declaration in the catalogue order of
  * roles.rs `role_function` (families, culture services, rural, harbour, isolated sites; maps by sorted key). */
 const sorted = <T>(table: Record<string, T>): T[] =>

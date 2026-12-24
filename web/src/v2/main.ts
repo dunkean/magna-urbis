@@ -50,6 +50,7 @@ import { mountView3d } from './page/view3d';
 import { mountGenerationControls, mountStageControls, mountUrbanStageForms } from './page/stageChain';
 import { mountRuntimeSettings, mountNeuralModels } from './page/runtime';
 import { mountMapEditing } from './page/mapEditing';
+import { mountShapeTools } from './page/shapeTools';
 import { mountPlaces } from './page/places';
 import { mountEditingToolbar } from './page/editingToolbar';
 import { mountBuildingWindow } from './page/buildingWindow';
@@ -83,6 +84,7 @@ mountGenerationControls(state, actions);
 mountRuntimeSettings(state, actions);
 mountStageControls(state, actions);
 mountMapEditing(state, actions);
+mountShapeTools(state, actions);
 // These two fill stages of the chain: the urban forms its city stages, the neural model shortcut its relief stage.
 mountUrbanStageForms(state, actions);
 mountNeuralModels(state, actions);

@@ -810,7 +810,7 @@ export async function generateRustTown(
     if (localQuarter) {
       report('urban-layout', 'Rust · regenerating the selected quarter on the retained town plan…', 0);
       const layoutConfig = streetSeed === seed ? config.layout : streetSeedConfig(config.layout, previous!.compositionLayouts ?? previous!.layouts, streetSeed);
-      snapshot.layouts = required<Layout[]>(await request('quarters', { ...inputs, layoutConfig: { ...layoutConfig, retainedQuarterPlan: localQuarter } }), 'layouts');
+      snapshot.layouts = required<Layout[]>(await request('quarters', { ...inputs, layoutConfig: { ...layoutConfig, retainedQuarterPlan: localQuarter } }), 'layouts').map(layout => editMerge.withOwnDistricts(previous!.layouts[0], layout, localQuarter.quarters));
       snapshot.compositionLayouts = streetSeed === seed ? snapshot.layouts : previous!.compositionLayouts;
       // The actual retained streets already include manual road edits. Restore the editable source for those streets.
       snapshot.roadSources = (await import('./urbanRoadEditing')).urbanRoadSources(snapshot.layouts, snapshot.streetEdits ?? []);
@@ -1013,7 +1013,7 @@ export async function generateRustTown(
   }
   // A fresh plan can reindex blocks or move a street. Decide whether the existing merge accepts it before
   // generating any sites, and reuse that decision when installing the result.
-  const aligned = localQuarter && previous ? editMerge.alignQuarterEdit(previous, snapshot, localQuarter.quarters) : undefined;
+  const aligned = localQuarter && previous ? editMerge.alignQuarterEdit(previous, snapshot, localQuarter.quarters, !!previousEditState && editMerge.outlineChanged(previousEditState, editState, localQuarter.quarters)) : undefined;
   const mergeBase = aligned?.baseline ?? previous;
   const quarterSitesOnly =
     stageIndex === 3 &&
@@ -1029,7 +1029,10 @@ export async function generateRustTown(
     : quarterSitesOnly && previous && !retainedLayouts && previous.layoutKey !== layoutKey
       ? editMerge.editTarget(previousEditState, editState, [previous.layouts, snapshot.layouts], [previous.sites])
       : undefined;
-  if (quarterTarget && aligned) for (const id of aligned.oldLots) quarterTarget.parcels.add(id);
+  if (quarterTarget && aligned) {
+    for (const id of aligned.oldLots) quarterTarget.parcels.add(id);
+    for (const block of aligned.trimmed) editScope.addBlock(quarterTarget.blocks, snapshot.layouts[0].key, block);
+  }
   const retainedQuarter = aligned?.layouts ?? (previous && quarterTarget && !quarterTarget.parcels.size ? editMerge.retainedEditLayouts(previous, snapshot, quarterTarget) : undefined);
   const quarterBlocks = quarterSitesOnly && Array.isArray(retainedQuarter) ? quarterTarget?.blocks : undefined;
   let scopeNote: string | undefined;

@@ -10,7 +10,7 @@ import { renameLocalTown, renameMap } from '../src/v2/mapNaming';
 import { nativeCityRecords } from '../src/v2/nativeProducts';
 import type { RustTownSnapshot } from '../src/v2/rustUrban';
 import { defaultSettings } from '../src/v2/settings';
-import { alignQuarterEdit, editTarget, mergeEditTarget, retainedQuarterPlan, townEditState } from '../src/v2/urbanEditMerge';
+import { alignQuarterEdit, editTarget, mergeEditTarget, outlineChanged, retainedQuarterPlan, townEditState, withOwnDistricts } from '../src/v2/urbanEditMerge';
 import { blockEditId, runtimeBlockEdits } from '../../rust/bridge/urbanBlockEdits';
 import type { Layout } from '../../rust/bridge/urban';
 
@@ -163,6 +163,58 @@ it('keeps a neighbouring house and its frontage when a quarter redraw changes bl
   expect(snapshot.scene!.buildings.map(b => b.id).sort()).toEqual(['a', 'b', 'kept']);
   fresh.layouts[0].blocks[2].shape = block(1, 230).shape;
   expect(() => alignQuarterEdit(old, fresh, plan.quarters)).toThrow('moved a neighbouring block');
+});
+
+it('gives a quarter its new role and leaves the role of every other quarter', () => {
+  const district = (id: number, quarters: number[], role: string) => ({ id, center: 0, phase: 0, tissue: 'core', quarters, role, wealth: role === 'market' ? 0.7 : 0.4, label: role });
+  const block = (quarter: number) => ({ quarter, kind: 'block', shape: { outer: [], holes: [] } });
+  const layout = (districts: unknown[]) => ({ key: 'main', quarters: [{}, {}, {}], blocks: [block(0), block(1), block(2)], streets: [], structure: { districts }, programme: { environment: [0, 1, 2].map(b => ({ block: b, district: 0 })) } }) as unknown as Layout;
+  const old = layout([district(0, [0], 'market'), district(1, [1, 2], 'commoner')]);
+  // The engine gives the market to quarter 1, takes it from quarter 0 and enriches quarter 2.
+  const fresh = layout([district(0, [0, 2], 'elite'), district(1, [1], 'market')]);
+  const kept = withOwnDistricts(old, fresh, [1]);
+  const role = (q: number) => kept.structure!.districts.find(d => d.quarters.includes(q))!.role;
+  expect([0, 1, 2].map(role)).toEqual(['market', 'market', 'commoner']);
+  expect(kept.structure!.districts[0]).toBe(old.structure!.districts[0]);
+  expect(kept.structure!.districts.map(d => d.id)).toEqual([0, 1, 2]);
+  expect((kept.programme!.environment as { district?: number }[]).map(e => e.district)).toEqual([0, 2, 1]);
+});
+
+it('keeps the lots around a pulled quarter outline, except in the block it trims', () => {
+  const quarters = (w: number) => [
+    { shape: { outer: ring(0, 100, w), holes: [] }, phase: 0 },
+    { shape: { outer: ring(200 + w - 100, 100, 100), holes: [] }, phase: 0 },
+  ];
+  const block = (q: number, x: number, w = 12) => ({ shape: { outer: ring(x, 100, w), holes: [] }, quarter: q, kind: 'block', axis: { x: 1, y: 0 } });
+  const street = { path: ring(200), widths: [3, 3, 3, 3], rank: 2, role: 'local' };
+  const parcel = (id: string, b: number) => ({ id, block: b, access: { street: 0 }, contacts: [{ street: 0 }] });
+  const old = {
+    editState: townEditState('town', {}),
+    layouts: [{ key: 'main', quarters: quarters(100), blocks: [block(0, 0), block(1, 200), block(1, 240)], streets: [street] }],
+    partitions: [{ key: 'main', parcels: [parcel('own', 0), parcel('trimmed', 1), parcel('kept', 2)] }],
+    scene: { buildings: [house('own', 0), house('trimmed', 200), house('kept', 240)], refusals: [], open_spaces: [] },
+  } as unknown as RustTownSnapshot;
+  const fresh = {
+    layouts: [{ key: 'main', quarters: quarters(104), blocks: [block(0, 0, 16), block(0, 30), block(1, 204, 8), block(1, 240)], streets: [structuredClone(street)] }],
+    partitions: [{ key: 'main', parcels: [parcel('a', 0), parcel('b', 1), parcel('c', 2), parcel('recut', 3)] }],
+    scene: { buildings: [house('a', 0), house('b', 30), house('c', 204), house('recut', 240)], refusals: [], open_spaces: [] },
+  } as unknown as RustTownSnapshot;
+  const overrides = { 0: { shape: quarters(104)[0].shape } },
+    after = townEditState('town', { quarters: overrides });
+  // An engine without retained outlines keeps the whole-town run.
+  expect(retainedQuarterPlan(old, old.editState!, overrides, false)).toBeUndefined();
+  const plan = retainedQuarterPlan(old, old.editState!, overrides, true)!;
+  expect(plan.quarters).toEqual([0]);
+  expect(outlineChanged(old.editState!, after, plan.quarters)).toBe(true);
+  const aligned = alignQuarterEdit(old, fresh, plan.quarters, true);
+  expect(aligned.trimmed).toEqual([2]);
+  const target = editTarget(aligned.baseline.editState, after, [aligned.addressed, fresh.layouts], [])!;
+  aligned.oldLots.forEach(id => target.parcels.add(id));
+  aligned.trimmed.forEach(b => target.blocks.get('main')!.add(b));
+  const { snapshot } = mergeEditTarget(aligned.baseline, fresh, target, aligned.layouts);
+  expect(snapshot.scene!.buildings.map(b => b.id).sort()).toEqual(['a', 'b', 'c', 'kept']);
+  expect(snapshot.scene!.buildings.find(b => b.id === 'kept')).toBe(old.scene!.buildings[2]);
+  expect(snapshot.partitions![0].parcels.map(p => p.id).sort()).toEqual(['a', 'b', 'c', 'kept']);
 });
 
 it('keeps a merged block and its lot when the neighbouring quarter is rerolled on the retained plan', () => {

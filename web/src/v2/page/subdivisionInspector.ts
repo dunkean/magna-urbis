@@ -28,6 +28,8 @@ import { affectedFootprint, applyGroupPatch, areasInRegion, deleteAreas, deleted
 import { screenToWorld } from '../../render/view';
 import { extendSelection, mergeSubdivisions, planMerge, rerollSubdivisionBuildings, resetSubdivisionChildren, runSettingsTransaction, type AreaSelection, type SelectedArea } from '../subdivisionEdits';
 import { $, esc } from './dom';
+import { areaRings } from '../areaUse';
+import { mountAreaUse, shapeToolsOf } from './shapeTools';
 import { mountCultureScopeActions } from '../cultureScopeActions';
 import { mergeQuarters, planQuarterMerge, quarterMergeOf, renameQuarterMerge, syncQuarterMerge, unmergeQuarters, QUARTER_CHOICE_FIELDS, type QuarterCandidate, type QuarterChoiceField } from '../quarterMerge';
 
@@ -734,11 +736,20 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         savedBlocks = state.settings.urban?.local?.[settlement.key]?.parcels?.overrides?.blocks;
       const items =
         kind === 'quarter'
-          ? urban.quarters.map((q, i) => ({ shape: q.poly, id: q.nativeId, index: i }))
+          ? urban.quarters.map((q, i) => ({ shape: q.poly, id: q.nativeId ?? (layout && quarterEditKey(layout, i)), index: i }))
           : kind === 'block'
-            ? urban.blocks.map((ring, i) => ({ shape: layout?.blocks[i]?.kind === 'deleted' ? { outer: [], holes: [] } : (layout?.blocks[i]?.shape ?? { outer: ring, holes: [] }), id: layout ? blockEditKey(layout, i, savedBlocks) : undefined, index: i }))
+            ? urban.blocks.map((ring, i) => ({ shape: layout?.blocks[i]?.shape ?? { outer: ring, holes: [] }, id: layout ? blockEditKey(layout, i, savedBlocks) : undefined, index: i }))
             : urban.parcels.map((parcel, i) => ({ shape: native?.partitions?.[0]?.parcels[i]?.shape ?? { outer: parcel.poly, holes: [] }, id: parcel.nativeId, index: i }));
-      const item = items.find(item => (selectedId !== undefined ? item.id === selectedId : pointInRing(item.shape.outer, p) && !item.shape.holes?.some(h => pointInRing(h, p))));
+      const holds = (shape: LotShape) => shape.outer.length >= 3 && pointInRing(shape.outer, p) && !shape.holes?.some(h => pointInRing(h, p));
+      let item = items.find(item => (selectedId !== undefined ? item.id === selectedId : holds(item.shape)));
+      // An unused quarter keeps no outline of its own: the block under the point stands for it.
+      let unbuiltRings: { x: number; y: number }[][] | undefined;
+      if (kind === 'quarter' && layout && (!item || item.shape.outer.length < 3)) {
+        const under = layout.blocks.findIndex(block => holds(block.shape)),
+          index = item?.index ?? layout.blocks[under]?.quarter;
+        unbuiltRings = index === undefined ? undefined : areaRings(layout, 'quarter', index);
+        item = unbuiltRings?.length && items[index!] ? { ...items[index!], shape: { outer: unbuiltRings[0], holes: [] } } : undefined;
+      }
       if (!item) continue;
       const nativeId = item.id;
       const area: SelectedArea | undefined = nativeId ? { id: nativeId, index: item.index, shape: item.shape, parent: kind === 'parcel' ? urban.parcels[item.index].block : kind === 'block' ? (layout?.blocks[item.index]?.quarter ?? -1) : 0, point: p } : undefined;
@@ -773,8 +784,9 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
       selectionWorld = state.world;
       actions.openInspector(settlement.key, kind);
       state.selectedSubdivision = { key: settlement.key, kind, id: nativeId ?? String(item.index), point: p };
-      const rings = [item.shape.outer, ...(item.shape.holes ?? [])];
+      const rings = unbuiltRings ?? [item.shape.outer, ...(item.shape.holes ?? [])];
       state.selectionOutline.set(rings);
+      shapeToolsOf(state)?.select(nativeId ? { kind, town: settlement.key, id: nativeId } : undefined);
       // The user's (or the generator's) name of this very area, wherever its label stands.
       const name = entityNameEntry(state.world, { kind, town: settlement.key, index: item.index, point: p, rings }),
         merged = kind === 'quarter' && nativeId ? quarterMergeOf(state.settings, settlement.key, nativeId) : undefined,
@@ -898,6 +910,11 @@ export function createSubdivisionInspector(state: PageState, actions: PageAction
         }
       };
       const controls = $('#subdivision-controls');
+      if (kind !== 'parcel') {
+        const use = document.createElement('div');
+        $('#subdivision-actions').before(use);
+        mountAreaUse(use, state, { town: settlement.key, kind, id: nativeId, index: item.index });
+      }
       let areaTools: { changed(): void } | undefined;
       const allocation = kind === 'parcel' ? native?.programmePartitions?.[0]?.programme?.allocations.find(a => a.parcelId === nativeId) : undefined;
       mountMergeActions(kind);

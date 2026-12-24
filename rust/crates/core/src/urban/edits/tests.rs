@@ -350,6 +350,47 @@ fn quarter_reroll_preserves_the_displayed_neighbourhood() {
     assert!(output.config.unwrap().retained_quarter_plan.is_none());
 }
 
+/// A quarter pulled on the displayed town: its new outline is drawn, the blocks it covers are trimmed, and every other
+/// block of the neighbours and every street their lots use stay as they are.
+#[test]
+fn pulled_outline_redraws_one_quarter_on_the_retained_town() {
+    let base = town(&LayoutConfig::default());
+    let q = busiest(&base);
+    let was = base.quarters[q].shape.clone();
+    // One corner pulled 12 m away from the middle of the quarter.
+    let (cx, cy) = {
+        let n = was.outer.len() as f64;
+        (was.outer.iter().map(|p| p.x).sum::<f64>() / n, was.outer.iter().map(|p| p.y).sum::<f64>() / n)
+    };
+    let k = (0..was.outer.len())
+        .max_by(|&a, &b| {
+            let d = |i: usize| (was.outer[i].x - cx).hypot(was.outer[i].y - cy);
+            d(a).total_cmp(&d(b))
+        })
+        .unwrap();
+    let mut shape = was.clone();
+    let d = (was.outer[k].x - cx).hypot(was.outer[k].y - cy);
+    shape.outer[k].x += (was.outer[k].x - cx) / d * 12.0;
+    shape.outer[k].y += (was.outer[k].y - cy) / d * 12.0;
+    let exterior = lots(&base, &ParcelConfig::default());
+    let keep: BTreeSet<_> = exterior.parcels.iter().filter(|p| base.blocks[p.block].quarter != q)
+        .flat_map(|p| p.contacts.iter().map(|c| c.street).chain(p.access.as_ref().and_then(|a| a.street))).collect();
+    let streets: Vec<_> = keep.iter().map(|&i| json(&base.streets[i])).collect();
+    let held: Vec<_> = base.blocks.iter()
+        .filter(|b| b.quarter != q && super::overlap_area(std::slice::from_ref(&b.shape), &shape) < 0.001)
+        .map(|b| json(&b.shape)).collect();
+    let mut config = with_quarter(q, QuarterOverride { shape: Some(shape), ..Default::default() });
+    config.retained_quarter_plan = Some(Box::new(super::super::config::RetainedQuarterPlan {
+        layout: base, quarters: vec![q], keep_streets: keep.into_iter().collect(),
+    }));
+    let output = town(&config);
+    assert_ne!(output.quarters[q].shape, was, "the outline follows the edit");
+    let blocks: BTreeSet<_> = output.blocks.iter().filter(|b| b.quarter != q).map(|b| json(&b.shape)).collect();
+    assert!(held.iter().all(|b| blocks.contains(b)), "a block the outline does not touch changed");
+    let actual: BTreeSet<_> = output.streets.iter().map(json).collect();
+    assert!(streets.iter().all(|s| actual.contains(s)));
+}
+
 /// I8, I7: a deleted quarter keeps its outline, owns no block nor lot; main
 /// streets stay; the programme still runs; deleting everything never panics.
 #[test]

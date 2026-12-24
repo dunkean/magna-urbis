@@ -54,6 +54,8 @@ import { RURAL_DETAIL_OPTIONS, type RuralRenderOptions } from '../render/ruralDe
 //                                                     // cold link and first draw per program, world pass and per-pass/tile GPU ms,
 //                                                     // the three planes of the first `dump` tiles (base64 RGBA8)
 //
+//   __v2Test.shapes()                                 // the handles of the selection (page/shapeTools.ts): select, drop, setUse
+//
 // Wall shape tool (wallShapeEditor.ts), on the 2D map:
 //   __v2Test.walls(town?)                             // editable circuits: { town, key, index, ring, gates: [{ id, at, kind }] }
 //   __v2Test.wallShapeStart(town, key)                // opens the tool on that circuit (throws when it cannot)
@@ -130,6 +132,8 @@ export interface V2TestBindings {
   /** The render request of the last look or map asked of the display: the frame to wait for carries it. */
   renderRequest(): number | undefined;
   setCapture(on: boolean): void;
+  /** The handles of the selection (page/shapeTools.ts). */
+  shapes?(): unknown;
   captured(): CapturedRequest[] | undefined;
   /** The project as the page's Save writes it (binary `.muproj`, with the world). */
   saveProject?(): Promise<ArrayBuffer>;
@@ -688,6 +692,7 @@ export function mountV2TestHook(bindings: V2TestBindings): void {
       return { changed, override: structuredClone(bindings.getSettings().urban?.local?.[session.town]?.layout?.overrides?.walls?.[session.key]) };
     },
     wallShapeCancel: () => bindings.wallShape?.stop(),
+    shapes: () => bindings.shapes?.(),
     wallShapeMoveVertex(index: number, point: { x: number; y: number }): void {
       if (!bindings.wallShape?.moveVertex(index, point)) throw new Error(`No vertex ${index} in the open wall session`);
     },

@@ -9,7 +9,7 @@ import type { UrbanBuilding, World } from '../../gen/types';
 import { registerMessages, setHTML, translate } from '../i18n';
 import { getDistanceUnit, unitFactor } from '../units';
 import { applyBuildingEdits, buildingOrigin, generatedTownUrban, isBuildingEdit, previewBuildingPlacement, sameSourceBuilding, sourceBuildingOf, townUrban, type BuildingEdit } from '../edits';
-import { suggestPlacement, transformBuilding, type BuildingTransform } from '../buildingPlacement';
+import { composeTransforms, suggestPlacement, transformBuilding, type BuildingTransform } from '../buildingPlacement';
 import { buildingVolumeId } from './worldPicking';
 import { esc } from './dom';
 import { editHistoryOf } from './editHistory';
@@ -70,6 +70,30 @@ export function houseEditTarget(state: PageState, hit: Hit): { edit: Pick<Buildi
   return { edit: { settlement: hit.settlement, index: found.index, nativeId: ids.nativeId, nativeRequestId: ids.nativeRequestId, signature: found.signature }, source: found.building, copyId: found.copyId };
 }
 
+export type HouseEditTarget = NonNullable<ReturnType<typeof houseEditTarget>>;
+/** The retained edit that places this house: its copy, or its one transform. */
+export function houseTransformEdit(state: PageState, target: HouseEditTarget): BuildingEdit | undefined {
+  const edits = state.mods.filter(isBuildingEdit);
+  return target.copyId ? edits.find(m => m.op === 'copy' && m.copyId === target.copyId) : edits.find(m => m.op === 'transform' && sameSourceBuilding(m, target.edit));
+}
+/** The modifications with the house (or the copy) moved, turned or resized by `next` from where it stands. Successive
+ * moves fold into one edit: undo still restores each step from the history. */
+export function withHouseTransform(state: PageState, target: HouseEditTarget, next: BuildingTransform): unknown[] {
+  const previous = houseTransformEdit(state, target),
+    transform = composeTransforms(previous?.transform, next);
+  if (previous) return state.mods.map(m => (m === previous ? { ...previous, transform } : m));
+  const edit: BuildingEdit = { type: 'building', op: 'transform', ...target.edit, patch: {}, transform };
+  return [...state.mods, edit];
+}
+/** Where the edited house (or copy) stands in a displayed world. */
+export function houseIndexOf(world: World, target: HouseEditTarget): number | undefined {
+  const index = (townUrban(world, target.edit.settlement)?.buildings ?? []).findIndex(b => {
+    const o = buildingOrigin(b);
+    return target.copyId ? o?.copyId === target.copyId : !o?.copyId && o?.signature === target.edit.signature && (o.sourceIndex === target.edit.index || !!o.reinstated);
+  });
+  return index >= 0 ? index : undefined;
+}
+
 /** Lot scope of a parcel content change: its buildings and those carrying retained edits (protected or not). */
 export function parcelEditScope(state: PageState, settlement: string, parcelId: string): { count: number; customized: number; unprotected: number } {
   const buildings = (state.pristine && generatedTownUrban(state.pristine, settlement)?.buildings) || [];
@@ -96,7 +120,7 @@ export function confirmParcelScope(state: PageState, settlement: string, parcelI
  * the previous modifications and map, so a failed edit leaves no half-applied state. Resolves to the shown world,
  * or undefined when there is no map.
  */
-export async function commitHouseEdit(state: PageState, actions: Pick<PageActions, 'touchRecipe'>, next: unknown[]): Promise<World | undefined> {
+export async function commitHouseEdit(state: PageState, actions: Pick<PageActions, 'touchRecipe'>, next: unknown[], label = 'Building edit'): Promise<World | undefined> {
   const run = async (): Promise<World | undefined> => {
     const pristine = state.pristine;
     if (!pristine) return;
@@ -120,7 +144,7 @@ export async function commitHouseEdit(state: PageState, actions: Pick<PageAction
     return result.world;
   };
   const history = editHistoryOf(state);
-  return history ? history.edit('Building edit', run) : run();
+  return history ? history.edit(label, run) : run();
 }
 
 export function mountHouseEditTools(host: HTMLElement, state: PageState, actions: PageActions, hit: Hit): void {
@@ -182,13 +206,7 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
       error => actions.toast(`${t('The house edit could not be applied; the previous state is kept.')} ${String(error)}`, true),
     );
   }
-  const findSource = (world: World) => {
-    const index = (townUrban(world, hit.settlement)?.buildings ?? []).findIndex(b => {
-      const o = buildingOrigin(b);
-      return target.copyId ? o?.copyId === target.copyId : !o?.copyId && o?.signature === target.edit.signature && (o.sourceIndex === target.edit.index || !!o.reinstated);
-    });
-    return index >= 0 ? index : undefined;
-  };
+  const findSource = (world: World) => houseIndexOf(world, target);
   const refuse = (report: NonNullable<ReturnType<typeof preview>['report']>, copy: boolean) => {
     const layer = townUrban(state.world!, hit.settlement)!;
     suggestion = suggestPlacement(layer, hit.building, wanted(), copy ? [] : [hit.index], report.parcel);
@@ -197,8 +215,6 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
     actions.toast(`${t('Refused: the old house stays in place.')} ${suggestion ? '' : t('No free placement nearby.')}`.trim(), true);
   };
 
-  /** Two rigid moves about the same generated centroid compose exactly: summed shifts and angles. */
-  const compose = (a: BuildingTransform | undefined, b: BuildingTransform): BuildingTransform => (a ? { dx: a.dx + b.dx, dy: a.dy + b.dy, angle: a.angle + b.angle } : b);
   const move = (copy: boolean, suggested = false): void => {
     const transform = wanted();
     const { report } = preview(copy);
@@ -208,24 +224,12 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
       // Copy transforms are relative to the generated footprint: compose with the copy's or the moved original's.
       const base = copyEdit ?? { ...target.edit };
       const ownMove = state.mods.find(m => own(m) && m.op === 'transform') as BuildingEdit | undefined;
-      const composed = compose(copyEdit ? copyEdit.transform : ownMove?.transform, transform);
+      const composed = composeTransforms(copyEdit ? copyEdit.transform : ownMove?.transform, transform);
       const edit: BuildingEdit = { type: 'building', op: 'copy', settlement: base.settlement, index: base.index, nativeId: base.nativeId, signature: base.signature, patch: {}, transform: composed, copyId };
       commit([...state.mods, edit], t('House duplicated.'), world => (townUrban(world, hit.settlement)?.buildings ?? []).findIndex(b => buildingOrigin(b)?.copyId === copyId));
       return;
     }
-    if (copyEdit) {
-      const updated = { ...copyEdit, transform: compose(copyEdit.transform, transform) };
-      commit(
-        state.mods.map(m => (m === copyEdit ? updated : m)),
-        t('House moved.'),
-        findSource,
-      );
-      return;
-    }
-    // Successive moves fold into the house's one transform edit: undo still restores each step from the history.
-    const previous = state.mods.find(m => own(m) && m.op === 'transform') as BuildingEdit | undefined;
-    const edit: BuildingEdit = { type: 'building', op: 'transform', ...target.edit, patch: {}, transform: compose(previous?.transform, transform) };
-    commit(previous ? state.mods.map(m => (m === previous ? edit : m)) : [...state.mods, edit], t('House moved.'), findSource);
+    commit(withHouseTransform(state, target, transform), t('House moved.'), findSource);
   };
   section.querySelector<HTMLButtonElement>('[data-house-op="move"]')!.onclick = () => move(false);
   section.querySelector<HTMLButtonElement>('[data-house-op="copy"]')!.onclick = () => {

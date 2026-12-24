@@ -20,6 +20,7 @@ import { buildingAt, townUrban } from '../edits';
 import { TownFirstDisplay } from '../townFirstDisplay';
 import type { StageFamily } from '../stageRegistry';
 import { $, esc } from './dom';
+import { shapeToolsOf } from './shapeTools';
 
 registerMessages({
   'Generate all cities': { en: 'Generate all cities', fr: 'Générer toutes les villes' },
@@ -158,6 +159,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
     state.selectedBuilding = null;
     state.selectedSubdivision = undefined;
     state.selectionOutline.set();
+    shapeToolsOf(state)?.select();
   }
 
   /** The open selection, found again on the new world (a run, an undo, a rename): same town, same level, same place,
@@ -176,7 +178,7 @@ export function createPlacesActions(state: PageState, actions: PageActions) {
         actions.showInspector(key);
         return true;
       }
-      if (area && area.key === key && scope === area.kind) return actions.inspectSubdivision(area.kind, area.point, key);
+      if (area && area.key === key && scope === area.kind) return actions.inspectSubdivision(area.kind, area.point, key, area.id) || actions.inspectSubdivision(area.kind, area.point, key);
       if (house && house.settlement === key && scope === 'house') {
         const ring = house.building.poly,
           hit = buildingAt(world, { x: ring.reduce((sum, p) => sum + p.x, 0) / ring.length, y: ring.reduce((sum, p) => sum + p.y, 0) / ring.length });

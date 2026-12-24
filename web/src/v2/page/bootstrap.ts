@@ -17,6 +17,7 @@ import { COMPACT_QUERY } from './phoneLayout';
 import { projectWorld } from '../project';
 import { nativeCityRecords } from '../nativeProducts';
 import { blockAddress } from '../../../../rust/bridge/urbanBlockEdits';
+import { shapeToolsOf } from './shapeTools';
 
 const RESUME_OFFER = 'Your last map can be rebuilt.',
   RESUME = 'Resume';
@@ -186,6 +187,7 @@ function mountTestHook(mount: typeof import('../testHook').mountV2TestHook, stat
     },
     captured: () => state.client.capturedRequests,
     saveProject: async () => (await (await import('../projectBinary')).serializeProjectBinary(state.settings, projectWorld(state), state.mods)).arrayBuffer(),
+    shapes: () => shapeToolsOf(state),
     wallShape: {
       start: (town, key) => state.wallShapeEditor.start(town, key),
       session: () => state.wallShapeEditor.session(),

@@ -181,6 +181,7 @@ pub(in crate::urban) fn redraw_retained(
     let held = restored.as_ref().unwrap_or(&retained.layout);
     let mut base = super::super::shanty::formal_layout(held).into_owned();
     if let Some(s) = base.structure.as_mut() { s.quarter_baseline = None; }
+    let outline = |c: Option<&LayoutConfig>, q: usize| c.and_then(|c| c.overrides.quarters.get(&q.to_string())).and_then(|o| o.shape.clone());
     let mut edits = BTreeMap::new();
     for &q in &retained.quarters {
         let old = base.quarters.get(q).ok_or("The selected quarter is missing from the retained town.")?;
@@ -188,16 +189,28 @@ pub(in crate::urban) fn redraw_retained(
         // Finishing the canonical plan can retrim the edge of this quarter.
         // Identify it by the majority of *both* footprints, then constrain all
         // variant streets and blocks to the boundary the user actually selected.
+        // A newly pulled outline is the boundary: the variant plan drew the quarter in it, and `splice` trims the
+        // blocks it covers. Everything else of the retained town stays.
+        let pulled = outline(Some(config), q);
+        let reshaped = pulled != outline(base.config.as_ref(), q);
+        if reshaped && let Some(pulled) = &pulled {
+            let shared = overlap_area(std::slice::from_ref(&new.shape), pulled);
+            if shared <= 0.5 * g::area(pulled).max(1.0) || shared <= 0.5 * g::area(&new.shape).max(1.0) {
+                return Err(format!("The regenerated plan could not draw quarter {q} in its new outline."));
+            }
+            edits.insert(q, QuarterEdit { deleted: false, salt: true, shape: true });
+            continue;
+        }
         let shared = overlap_area(std::slice::from_ref(&new.shape), &old.shape);
         if shared <= 0.5 * g::area(&old.shape).max(1.0) || shared <= 0.5 * g::area(&new.shape).max(1.0)
             || variant.quarters.iter().enumerate().any(|(i, other)| i != q && overlap_area(std::slice::from_ref(&other.shape), &old.shape) >= shared)
             || base.quarters.iter().enumerate().any(|(i, other)| i != q && overlap_area(std::slice::from_ref(&other.shape), &new.shape) >= shared) {
             return Err(format!("The regenerated plan could not identify the selected quarter {q}."));
         }
-        variant.quarters[q].shape = old.shape.clone();
+        if !reshaped { variant.quarters[q].shape = old.shape.clone(); }
         edits.insert(q, QuarterEdit {
             deleted: config.overrides.quarters.get(&q.to_string()).is_some_and(|o| o.deleted == Some(true)),
-            salt: true, shape: false,
+            salt: true, shape: reshaped,
         });
     }
     // An edited culture can add a phase. Append it once without changing the
