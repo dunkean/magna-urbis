@@ -5,7 +5,7 @@
 import { massingRoofs } from '../../../../rust/bridge/urbanHouseEdits';
 import type { EntityKind } from '../entityPick';
 import type { IconId } from '../stageIcons';
-import { enter, line, make, setPlain, setText, type LineIcon } from './dom';
+import { enter, line, make, setPlain, setText, setTitle, type LineIcon } from './dom';
 import type { ToolId } from './slots';
 
 export type CardAction = {
@@ -19,6 +19,10 @@ export type CardAction = {
   /** A group of the settings panel. */
   settings?: ['land' | 'places' | 'town' | 'look', string];
   edit?: true;
+  /** A copy of the house follows the pointer. */
+  copy?: true;
+  /** Said on hover, when the name is not enough. */
+  title?: string;
   /** Opens the export of a table of squares, framed there. */
   battle?: true;
 };
@@ -66,7 +70,7 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
     ],
     actions: [
       { label: 'Reroll house', icon: 'dice', press: '#inspector #house-reroll' },
-      { label: 'Duplicate', icon: 'copy', press: '#inspector [data-house-op="copy"]', shows: '.house-edit-tools' },
+      { label: 'Duplicate', icon: 'copy', copy: true },
       { label: 'Building window', icon: 'eye', press: '#building-window-tool' },
       { label: 'Frame a battle', icon: 'fit', battle: true },
       { label: 'Delete house', icon: 'trash', press: '#inspector [data-house-op="delete"]' },
@@ -81,8 +85,8 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
     icon: 'family-settlements',
     rows: [{ from: '#inspector #local-population' }, { from: '#inspector [data-setting-path$="tissue"]', as: 'patterns' }, { from: '#inspector #local-culture' }, { from: '#inspector #local-walls', as: 'choices' }],
     actions: [
-      { label: 'Reroll the whole city', icon: 'dice', press: '#inspector #reroll-town' },
-      { label: 'Edit positions', icon: 'move', press: '#move-towns' },
+      { label: 'Another plan', title: 'New streets, lots and houses for this town, drawn by chance. Undo brings this one back.', icon: 'dice', press: '#inspector #reroll-town' },
+      { label: 'Move the town', icon: 'move', press: '#move-towns' },
       { label: 'History', icon: 'restore', press: '#inspector .town-timeline-open', shows: '[id^="local-town"]' },
       { label: 'Frame a battle', icon: 'fit', battle: true },
       { label: 'Illustrated battlemaps', icon: 'brush', press: '#battlemaps-open' },
@@ -157,7 +161,12 @@ function roofPicture(shape: string): SVGSVGElement {
 type Live = HTMLInputElement | HTMLSelectElement;
 /** The caption the form gives this control, in the page's language. */
 function captionOf(source: Live): string {
-  const own = source.closest('.parameter-field')?.querySelector('.parameter-caption') ?? (source.id ? document.querySelector(`label[for="${CSS.escape(source.id)}"]`) : null) ?? source.closest('label')?.querySelector('span') ?? source.closest('label');
+  const own =
+    source.closest('.parameter-field')?.querySelector('.parameter-caption') ??
+    (source.id ? document.querySelector(`label[for="${CSS.escape(source.id)}"]`) : null) ??
+    source.closest('label')?.querySelector('span') ??
+    source.closest('label') ??
+    (source.previousElementSibling?.matches('label') ? source.previousElementSibling : null);
   return own?.textContent?.replace(/\s+/g, ' ').trim() || source.getAttribute('aria-label') || '';
 }
 /** The caption of a row, as the form says it. */
@@ -291,6 +300,7 @@ export function cardAction(action: CardAction, run: (action: CardAction) => void
   if (action.press && !source && !action.shows) return;
   const item = make('button', 'bt-action');
   item.append(line(action.icon), make('span', '', action.label));
+  if (action.title) setTitle(item, action.title);
   item.disabled = !!source?.disabled;
   item.onclick = () => run(action);
   return item;

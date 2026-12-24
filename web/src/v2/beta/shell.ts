@@ -27,10 +27,17 @@ import { mountPlate } from './plate';
 import { mountTracing } from './tracing';
 import notesCss from './notes/notes.css?inline';
 import tracingCss from './tracing/tracing.css?inline';
+import { editHistoryOf } from '../page/editHistory';
 import betaCss from './beta.css?inline';
 
 const THEME_KEY = 'magna-urbis-beta-theme';
-type Theme = 'light' | 'dark';
+/** `original`: the colours of Magna Urbis since its first version. */
+type Theme = 'original' | 'light' | 'dark';
+const THEMES: [Theme, string][] = [
+  ['original', 'Original colours'],
+  ['light', 'Light colours'],
+  ['dark', 'Dark colours'],
+];
 
 /** The page's stylesheets written for paper, then the interface's own: the order decides between equal rules. */
 function mountTheme() {
@@ -38,17 +45,17 @@ function mountTheme() {
     own = document.createElement('style');
   paper.dataset.beta = own.dataset.beta = '';
   own.textContent = betaCss + notesCss + tracingCss;
-  let theme: Theme = 'light',
+  let theme: Theme = 'original',
     on = false,
     queued = 0;
   try {
-    if (localStorage.getItem(THEME_KEY) === 'dark') theme = 'dark';
+    theme = THEMES.find(([name]) => name === localStorage.getItem(THEME_KEY))?.[0] ?? theme;
   } catch {
-    /* Private mode: light. */
+    /* Private mode: the original colours. */
   }
   const write = (): void => {
     queued = 0;
-    if (on && theme === 'light') paper.textContent = lightSheet(owner => owner === paper || owner === own);
+    if (on) paper.textContent = theme === 'light' ? lightSheet(owner => owner === paper || owner === own) : '';
   };
   // A window loaded on demand brings its own sheet.
   const watch = new MutationObserver(changes => {
@@ -56,8 +63,7 @@ function mountTheme() {
   });
   function apply(): void {
     document.body.classList.toggle('beta-ui', on);
-    document.body.classList.toggle('beta-light', on && theme === 'light');
-    document.body.classList.toggle('beta-dark', on && theme === 'dark');
+    for (const [name] of THEMES) document.body.classList.toggle(`beta-${name}`, on && theme === name);
   }
   return {
     theme: () => theme,
@@ -147,10 +153,12 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       menu.hidePopover();
       run();
     });
-  const dark = item('Dark interface', () => {
-      theme.choose(theme.theme() === 'dark' ? 'light' : 'dark');
-      sync();
-    }),
+  const themes = THEMES.map(([name, label]) =>
+      item(label, () => {
+        theme.choose(name);
+        sync();
+      }),
+    ),
     languages = make('select');
   setTitle(languages, 'Language');
   languages.onchange = () => enter(query<HTMLSelectElement>('#language-select'), languages.value);
@@ -182,7 +190,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       item('Download app', () => press('#desktop-download')),
     ),
     group(
-      dark,
+      ...themes,
       item('Full interface', () => chooseInterface('full')),
       item('Simple interface', () => chooseInterface('simple')),
       languages,
@@ -462,7 +470,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       const first = !world && !!state.world;
       world = state.world;
       settings.drawn();
-      if (first && tools.current() === 'new') tools.choose('select');
+      // On a phone the panel covers the map; beside it, the next step waits there.
+      if (first && tools.current() === 'new' && compact.matches) tools.choose('select');
     }
     if (settings.isOpen()) {
       windows.close();
@@ -510,7 +519,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     const style = query<HTMLSelectElement>('#map-style');
     setPlain(lookText, style?.selectedOptions[0]?.textContent ?? '');
     tilt.setAttribute('aria-pressed', String(!!state.world && isTilted(state.client.viewer.getView())));
-    dark.setAttribute('aria-pressed', String(theme.theme() === 'dark'));
+    THEMES.forEach(([name], i) => themes[i].setAttribute('aria-pressed', String(theme.theme() === name)));
     setText(findText, 'Find a setting, a place, an action');
     field.placeholder = findText.textContent!;
     const source = query<HTMLSelectElement>('#language-select');
@@ -542,6 +551,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     };
   }
   window.addEventListener('v2-recipe-change', later);
+  // An edit may end after its last redraw (a question answered at the end of a move).
+  editHistoryOf(state)?.onChange(later);
   // The building window comes and goes beside the map: the panels move over.
   const beside = query('.map-area');
   if (beside) new MutationObserver(changes => changes.some(change => [...Array.from(change.addedNodes), ...Array.from(change.removedNodes)].some(node => (node as Element).classList?.contains('building-window'))) && later()).observe(beside, { childList: true });

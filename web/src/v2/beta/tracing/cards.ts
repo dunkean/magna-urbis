@@ -1,4 +1,4 @@
-/** The two cards of the new map's tray, beside "Draw the map". */
+/** The two cards of the generation panel, beside its steps. */
 import type { PageActions, PageState } from '../../page/contract';
 import { terrainCapability } from '../../../../../rust/bridge/terrainDefinition';
 import { setMapDimensions } from '../../mapDimensions';

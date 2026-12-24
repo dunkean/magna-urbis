@@ -1,5 +1,5 @@
 /**
- * The tool bar at the bottom of the map: ten tools, each with a tray of pictures and sliders. Every tool drives the
+ * The tool bar at the bottom of the map: the generation and ten tools, each with a tray of pictures and sliders. Every tool drives the
  * page's own one (brushes, networks, walls, names, town placement); its longer panel opens beside the map.
  */
 import type { PageActions, PageState } from '../page/contract';
@@ -13,6 +13,7 @@ import { stickySelection } from '../editingTools';
 import { landShapes } from '../landShapes';
 import { landTypeOf, kindOfType, LAND_TYPES, type LandType } from '../landEdits';
 import { shoreStrokeApplying } from '../page/reshore';
+import { editHistoryOf } from '../page/editHistory';
 import { holdMapId, keepShownMap, recentMapCards } from '../page/recentMaps';
 import { mountTownPlacer, type PlacementIssue } from '../simple/townPlacer';
 import { button, enter, legend, line, make, painted, press, query, setPlain, setText, setTitle, square, words, type LineIcon } from './dom';
@@ -22,16 +23,18 @@ import { askNotes } from './notes/ask';
 import { askTracing } from './tracing/ask';
 import { revive } from './tracing/blank';
 import { tracingCards } from './tracing/cards';
-import type { SettingsPanel } from './settings';
+import { mountWallPick } from './wallPick';
+import { RUN, type SettingsPanel } from './settings';
 
 interface ToolDef {
-  id: ToolId;
+  id: ToolId | 'new';
   label: string;
   icon: IconId | LineIcon;
   key: string;
 }
 const TOOLS: ToolDef[] = [
   { id: 'select', label: 'Select', icon: 'cursor', key: 'v' },
+  { id: 'new', label: 'Generate', icon: 'source-procedural', key: 'c' },
   { id: 'ground', label: 'Ground', icon: 'family-relief', key: 't' },
   { id: 'water', label: 'Water', icon: 'family-water', key: 'w' },
   { id: 'land', label: 'Land use', icon: 'display-ground', key: 'f' },
@@ -111,6 +114,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     sideTop = make('div', 'bt-side-top'),
     sideBody = make('div', 'bt-side-body'),
     sideFoot = make('div', 'bt-side-foot'),
+    /** Where to go from the tool: after its panel, out of the way. */
+    sideMore = make('div', 'bt-side-more'),
     sideTitle = make('h2'),
     help = square('help', 'How it works', () => side.classList.toggle('bt-help-open'));
   help.classList.add('bt-help');
@@ -123,11 +128,14 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     sideFoot,
     finish,
   );
+  sideBody.append(sideMore);
   side.hidden = tray.hidden = true;
   dock.append(tray, bar);
   let current: ToolId | 'new' = 'select',
     /** The open tray may be folded to leave the map: the tool stays in hand. */
     choosing = false,
+    /** The brush an undo took out of the hand, given back once the map is there. */
+    resume: 'relief' | 'water' | 'land' | undefined,
     /** The shortcuts of the trays are shown. */
     unfolded = false,
     refresh: (() => void)[] = [],
@@ -287,9 +295,14 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
   /** A tool that has no tray ends with its panel; the others get their tray back. */
   function closeSide(): void {
-    choose(SIDED[current as ToolId] ? 'select' : current);
+    choose(SIDED[current as ToolId] || current === 'new' ? 'select' : current);
   }
-  const noWorld = (): HTMLElement => make('p', 'bt-note', 'Draw a map first.');
+  const noWorld = (): HTMLElement =>
+    row(
+      'bt-line-up',
+      make('p', 'bt-note', 'There is no map yet.'),
+      button('Generate', () => choose('new'), 'bt-main-button'),
+    );
 
   /** A picture of the page's own choices (biomes, reliefs), copied with its name. */
   function pictured(selector: string, art: string, value: (source: HTMLElement) => string): HTMLElement {
@@ -352,16 +365,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     HOUSE_WINDOW: Extra = { label: 'Building window', run: () => press('#building-window-tool'), icon: 'display-3d' },
     REAL_PLACE: Extra = { label: 'Import a real place', press: '#osm-open' };
   const EXTRAS: Partial<Record<ToolId | 'new', Extra[]>> = {
-    new: [
-      { ...settle('Land', 'land', ''), icon: 'family-relief' },
-      { ...settle('Places', 'places', ''), icon: 'family-settlements' },
-      { ...settle('Town', 'town', ''), icon: 'family-city' },
-      { label: 'Open a map', press: '#import-open' },
-      { label: 'Open a code', press: '#city-code-import' },
-      REAL_PLACE,
-      AZGAAR,
-      { ...HEIGHTMAP, label: 'Heightmap' },
-    ],
+    new: [{ label: 'Open a map', press: '#import-open' }, { label: 'Open a code', press: '#city-code-import' }, REAL_PLACE, AZGAAR, { ...HEIGHTMAP, label: 'Heightmap' }],
     ground: [{ label: 'Paint the map', press: '#relief-modify-open', icon: 'family-relief' }, { label: 'Trace coastline', press: '#terrain-coast-trace', icon: 'family-water' }, HEIGHTMAP, DIAGNOSTICS, settle('All land settings', 'land')],
     water: [{ label: 'Reroute or delete a river', run: () => openSide('Rivers', () => press('#rivers-open')), icon: 'family-water' }, settle('River settings', 'land', 'relief-theme-water-hydrology')],
     land: [DIAGNOSTICS, settle('Farms and fields', 'places', '')],
@@ -374,7 +378,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     ],
     road: [settle('Regional entries', 'places', ''), settle('Road settings', 'places', 'row-settle-roads'), settle('Street settings', 'town', 'row-city-roads')],
     wall: [settle('Fortification settings', 'town', '')],
-    building: [HOUSE_WINDOW, settle('House settings', 'town', 'row-city-houses')],
+    building: [settle('House settings', 'town', 'row-city-houses')],
     name: [PIN, { label: 'Session book', run: () => askNotes('book') }, settle('Origin and culture of names', 'places', ''), settle('Label styles', 'look', 'render-theme-text'), settle('Map title', 'look', 'render-theme-map-naming')],
     more: [
       { label: 'Measure', run: () => press('#measure-tool'), line: 'measure' },
@@ -462,68 +466,116 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       ),
     );
   const radius = (): HTMLElement => zoneSlider('Radius', 'radius', value => formatDistance(Math.round(value), getDistanceUnit()));
-  const TRAYS: Record<ToolId | 'new', () => Node[]> = {
-    select: () => [],
-    new: () => {
-      const width = query<HTMLInputElement>('#terrain-width-slider');
-      const main = row(
-        'bt-new',
-        block(
-          'Biome',
-          pictured('[data-climate]', '.landscape-art', source => source.dataset.climate!),
-        ),
-        block(
-          'Relief',
-          pictured('.relief-strip [data-relief]', '.landscape-art', source => source.dataset.relief!),
-        ),
-        block(
-          'Coast',
-          pictured('.terrain-coast-compass button', '.coast-art', source => source.id),
-        ),
-        block(
-          'Size and people',
-          ...(width
-            ? [
-                slider(
-                  'Map width',
-                  0,
-                  100,
-                  () => scaled(width),
-                  value => enter(width, String(unscaled(width, value))),
-                  () => query('#terrain-width-slider')!.getAttribute('aria-valuetext') || formatDistance(Number(width.value), getDistanceUnit()),
-                ),
-              ]
-            : []),
-          cultures(
-            () => state.settings.options.culture,
-            value => {
-              const field = query<HTMLSelectElement>('#option-culture');
-              // One of the cultures the climate leaves out: the page's list takes it back, and stops following the climate.
-              if (field && !field.querySelector(`option[value="${CSS.escape(value)}"]`)) field.add(new Option(translate(CULTURE_LABELS.find(([id]) => id === value)?.[1] ?? value), value));
-              enter(field, value);
-            },
-          ),
-          row('bt-pair', ...mirrored('People', '[data-demographic-field="population"] input'), ...mirrored('Seed', '#seed')),
-        ),
-      );
-      const start = async (): Promise<void> => {
+  /** One step of the generation: its choices, all its settings, and the button that runs it alone. */
+  function step(family: 'land' | 'places' | 'town', title: string, ready: () => boolean, next: () => boolean, run: () => Promise<unknown>, ...content: Node[]): HTMLElement {
+    const start = button(RUN[family].label, () => void run(), 'bt-step-run'),
+      all = button('All its settings', () => settings.open(family, ''), 'bt-step-all');
+    refresh.push(() => {
+      start.disabled = state.busy || !ready();
+      const was = start.classList.contains('bt-main-button');
+      // The step before is done: this one comes into sight.
+      if (start.classList.toggle('bt-main-button', next()) && !was && state.world) requestAnimationFrame(() => start.scrollIntoView({ block: 'nearest' }));
+    });
+    const box = block(title, ...content, row('bt-step-foot', all, start));
+    box.classList.add('bt-step');
+    return box;
+  }
+  /** The pictures of a choice, small, with the name of the chosen one beside its title. */
+  function named(title: string, pictures: HTMLElement): HTMLElement {
+    const chosen = make('b'),
+      head = row('bt-choice', make('span', '', title), chosen);
+    refresh.push(() => setPlain(chosen, pictures.querySelector('[aria-pressed="true"] > span:last-child')?.textContent ?? ''));
+    return row('bt-named', head, pictures);
+  }
+  /** The generation, beside the map: the relief, the places, the towns, one after the other or all at once. */
+  function generation(): Node[] {
+    const width = query<HTMLInputElement>('#terrain-width-slider'),
+      // A new land takes the place of the map shown, which stays among the recent ones.
+      renewed = async (run: () => Promise<unknown>): Promise<void> => {
         if (state.world) {
           await keepShownMap(state);
           holdMapId();
         }
         revive(state.settings);
-        await actions.runFullGeneration();
-      };
-      const draw = button('Draw the map', () => void start(), 'bt-main-button bt-draw'),
-        random = square('dice', 'Another land', () => {
-          press('#random-seed');
-          void start();
-        });
-      refresh.push(() => (draw.disabled = random.disabled = state.busy));
-      const more = advanced('new');
-      more.append(row('bt-run', row('bt-t-cards', ...tracingCards(state, actions, run => refresh.push(run))), random, draw));
-      return [recentMapCards(state, actions, () => choose('select')), main, more];
-    },
+        await run();
+      },
+      random = square('dice', 'Another land', () => {
+        press('#random-seed');
+        void renewed(() => RUN.land.run(actions));
+      });
+    refresh.push(() => (random.disabled = state.busy));
+    const places = (): boolean => !!state.world?.settlements?.length,
+      built = (): boolean => !!state.world?.urban || !!state.world?.settlements?.some(place => place.urban);
+    const others = block(
+      'Start from something else',
+      row('bt-t-cards', ...tracingCards(state, actions, run => refresh.push(run))),
+      advanced('new'),
+      recentMapCards(state, actions, () => choose('select')),
+    );
+    others.classList.add('bt-step');
+    return [
+      step(
+        'land',
+        'Relief',
+        () => true,
+        () => !state.world,
+        () => renewed(() => RUN.land.run(actions)),
+        named(
+          'Biome',
+          pictured('[data-climate]', '.landscape-art', source => source.dataset.climate!),
+        ),
+        named(
+          'Shape of the land',
+          pictured('.relief-strip [data-relief]', '.landscape-art', source => source.dataset.relief!),
+        ),
+        named(
+          'Coast',
+          pictured('.terrain-coast-compass button', '.coast-art', source => source.id),
+        ),
+        ...(width
+          ? [
+              slider(
+                'Map width',
+                0,
+                100,
+                () => scaled(width),
+                value => enter(width, String(unscaled(width, value))),
+                () => query('#terrain-width-slider')!.getAttribute('aria-valuetext') || formatDistance(Number(width.value), getDistanceUnit()),
+              ),
+            ]
+          : []),
+        row('bt-seed', ...mirrored('Seed', '#seed'), random),
+      ),
+      step(
+        'places',
+        'Places and roads',
+        () => !!state.world,
+        () => !!state.world && !places(),
+        () => RUN.places.run(actions),
+        ...mirrored('People', '[data-demographic-field="population"] input'),
+        cultures(
+          () => state.settings.options.culture,
+          value => {
+            const field = query<HTMLSelectElement>('#option-culture');
+            // One of the cultures the climate leaves out: the page's list takes it back, and stops following the climate.
+            if (field && !field.querySelector(`option[value="${CSS.escape(value)}"]`)) field.add(new Option(translate(CULTURE_LABELS.find(([id]) => id === value)?.[1] ?? value), value));
+            enter(field, value);
+          },
+        ),
+      ),
+      step(
+        'town',
+        'Towns',
+        places,
+        () => places() && !built(),
+        () => RUN.town.run(actions),
+      ),
+      others,
+    ];
+  }
+  const TRAYS: Record<ToolId | 'new', () => Node[]> = {
+    select: () => [],
+    new: () => [],
     ground: () => [
       brushes(
         'relief',
@@ -613,11 +665,19 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       loan.take(query('.v2-network-shortcuts'), shortcuts);
       return [block('', shortcuts, make('p', 'bt-note', 'Click a street or a road to edit it. Finish computes the towns it crosses once.')), advanced('road')];
     },
-    wall: () => [block('', make('p', 'bt-note', 'Click a town wall to edit it: its line, its gates, its posterns.')), advanced('wall')],
+    wall: () => [block('', make('p', 'bt-note', 'Click a town: its wall opens. A town without a wall shows its card, where you give it one.')), advanced('wall')],
     building: () => {
       const search = make('div', 'bt-borrowed');
       loan.take(query('#building-place-search'), search);
-      return [block('', search), make('p', 'bt-note', 'Click a building on the map to open its card.'), advanced('building')];
+      return [
+        block(
+          '',
+          button('Place a building', () => press('#building-window-tool'), 'bt-main-button', line('plus')),
+          search,
+        ),
+        make('p', 'bt-note', 'Click a building on the map to open its card.'),
+        advanced('building'),
+      ];
     },
     name: () => [block('', make('p', 'bt-note', 'Click a name on the map to edit it.')), advanced('name')],
     more: () => [advanced('more')],
@@ -637,11 +697,21 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     side.hidden = true;
     side.classList.remove('bt-help-open', 'bt-is-blocked');
     // What is lent goes back before the panes are emptied.
-    for (const node of [query('#editor-dock'), query('.v2-network-shortcuts'), query('#building-place-search'), query('#places-panel'), query('.v2-road-session')]) if (node) loan.giveBack(node);
+    for (const node of [query('#editor-dock'), query('.v2-network-shortcuts'), query('#building-place-search'), query('#places-panel'), query('.v2-road-session'), query('.v2-wall-session')]) if (node) loan.giveBack(node);
     sideTop.replaceChildren();
     sideFoot.replaceChildren();
+    sideMore.replaceChildren();
     for (const id of ['#pin-tool', '#measure-tool']) if (query(id)?.getAttribute('aria-pressed') === 'true') press(id);
     if (current !== 'select') edit('navigate');
+  }
+  /** The whole chain, from the first step whose settings changed. */
+  async function everything(): Promise<void> {
+    if (state.world) {
+      await keepShownMap(state);
+      holdMapId();
+    }
+    revive(state.settings);
+    await actions.runFullGeneration();
   }
   function draw(): void {
     refresh = [];
@@ -652,15 +722,22 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       sideTop.replaceChildren(...content.filter(node => !(node as HTMLElement).matches('.bt-advanced')));
       // The full instructions of the page's panel.
       if (current === 'road') sideTop.firstElementChild?.append(help);
-      sideFoot.replaceChildren(...content.filter(node => (node as HTMLElement).matches('.bt-advanced')));
+      sideMore.replaceChildren(...content.filter(node => (node as HTMLElement).matches('.bt-advanced')));
     }
-    if (current !== 'new' && state.world) {
+    if (current === 'new') {
+      setText(sideTitle, 'Generate');
+      sideMore.replaceChildren(...generation());
+      const whole = button('Generate everything', () => void everything(), 'bt-whole');
+      refresh.push(() => (whole.disabled = state.busy));
+      sideFoot.replaceChildren(whole);
+      side.hidden = false;
+    } else if (state.world) {
       const extra = make('div', 'bt-tray-parts');
       leaveTray = fillTray(extra, current);
       if (extra.childElementCount) (sided ? sideTop : tray).insertBefore(extra, sided ? null : tray.querySelector(':scope > .bt-advanced'));
     }
-    // The shortcuts stay folded: the map keeps the room. "More" is only shortcuts, a new map needs its button.
-    const extras = sided || current === 'new' || current === 'more' ? null : tray.querySelector<HTMLElement>(':scope > .bt-advanced');
+    // The shortcuts stay folded: the map keeps the room. "More" is only shortcuts.
+    const extras = sided || current === 'more' ? null : tray.querySelector<HTMLElement>(':scope > .bt-advanced');
     if (extras) {
       const more = button(
         'Advanced',
@@ -702,10 +779,10 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     }
     openSide(def.title, () => start && press(def.start));
     // Validate, cancel and what the session says.
-    if (id === 'road') {
+    if (id === 'road' || id === 'wall') {
       const session = make('div', 'bt-session');
       sideFoot.prepend(session);
-      loan.take(query('.v2-road-session'), session);
+      loan.take(query(`.v2-${id}-session`), session);
     }
   }
   const blocked = make('section', 'bt-blocked');
@@ -724,6 +801,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     choosing = true;
     try {
       if (id !== current) closeCard();
+      resume = undefined;
       leave();
       current = id;
       draw();
@@ -755,7 +833,13 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
   function sync(): void {
     if (!active()) return;
-    // The brush was put down (Escape, an undo): back to the shapes.
+    if (resume) {
+      if (state.busy || editHistoryOf(state)?.pending()) return;
+      const mode = resume;
+      resume = undefined;
+      brush(mode, zone(mode)!.value);
+    }
+    // The brush was put down (Escape): back to the shapes.
     if (current === 'land' && painting && !choosing && !state.busy && query('#zone-layer-tool [data-zone-mode="land"]')?.getAttribute('aria-pressed') !== 'true') return pickLand();
     document.body.dataset.betaUse = current;
     buttons.forEach(item => item.setAttribute('aria-pressed', String(item.dataset.betaTool === current)));
@@ -763,16 +847,30 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     const now = SIDED[current as ToolId];
     if (now && side.classList.contains('bt-is-blocked') && query<HTMLButtonElement>(now.start)?.disabled === false) return choose(current);
     const done = query<HTMLButtonElement>('#edit-done');
-    // A road session has its own button, beside Cancel.
-    finish.hidden = !done || done.hidden || current === 'road';
+    // Roads and walls have their own button, beside Cancel.
+    side.classList.toggle('bt-generation', current === 'new');
+    finish.hidden = !done || done.hidden || current === 'road' || current === 'wall' || current === 'new';
     finish.disabled = !!done?.disabled;
     if (done) setPlain(finish.firstElementChild as HTMLElement, done.textContent ?? '');
     select();
   }
+  mountWallPick(
+    state,
+    actions,
+    () => active() && current === 'wall',
+    () => choose('select'),
+  );
+  // Roads finished or given up: the pointer is back, a click opens a card again.
+  const roads = query('.v2-road-session');
+  if (roads) new MutationObserver(() => roads.hidden && active() && current === 'road' && choose('select')).observe(roads, { attributes: true, attributeFilter: ['hidden'] });
   window.addEventListener('v2-edit-mode', event => {
     if (!active() || choosing) return;
     const token = (event as CustomEvent<string>).detail;
     if (token === '3d' || (token === 'busy' && shoreStrokeApplying()) || token === 'family') return;
+    if (token === 'busy' && side.hidden && (current === 'ground' || current === 'water' || painting) && editHistoryOf(state)?.pending()) {
+      resume = current === 'ground' ? 'relief' : current === 'water' ? 'water' : 'land';
+      return;
+    }
     // An undo or the end of an edit: the land tool stays in hand.
     if (token === 'busy' && current === 'land') return;
     if ((current === 'road' || current === 'water' || current === 'name' || current === 'wall') && (token === 'paths' || token.startsWith('network:') || token === 'walls' || token === 'labels')) return;

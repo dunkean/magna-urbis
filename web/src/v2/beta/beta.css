@@ -49,24 +49,48 @@ body.beta-ui {
   font-family: var(--bt-sans);
   overflow: hidden;
 }
+/* Magna Urbis's own colours: olive brown, gold and cream. */
+body.beta-ui.beta-original {
+  --bt-paper: #26251f;
+  --bt-paper2: #34322a;
+  --bt-paper3: #201e19;
+  --bt-line: #454338;
+  --bt-line2: #746c55;
+  --bt-frame: #a08a58;
+  --bt-ink: #eee9db;
+  --bt-ink2: #b8b4a2;
+  --bt-blue: #dcb86f;
+  --bt-blue2: #463e2b;
+  --bt-onblue: #272218;
+  --bt-green: #bdcfa8;
+  --bt-red: #ef9d86;
+  --bt-red2: #51302a;
+  --bt-knob: #3b382e;
+  --bt-corners: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' fill='none'%3E%3Crect x='.5' y='.5' width='47' height='47' stroke='%23a08a58'/%3E%3Cpath d='M12.500 4.500H35.500A8 8 0 0 0 43.500 12.500V35.500A8 8 0 0 0 35.500 43.500H12.500A8 8 0 0 0 4.500 35.500V12.500A8 8 0 0 0 12.500 4.500z' stroke='%2357513f'/%3E%3C/svg%3E");
+  --bt-shade: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px rgb(0 0 0 / 0.45);
+  --gold: #dcb86f;
+  color-scheme: dark;
+}
+/* The light paper turned over: near black, with the same map blue. */
 body.beta-ui.beta-dark {
-  --bt-paper: #26231e;
-  --bt-paper2: #322e27;
-  --bt-paper3: #423c32;
-  --bt-line: #4e473b;
-  --bt-line2: #83745a;
-  --bt-frame: #c5a877;
-  --bt-ink: #f2ead8;
-  --bt-ink2: #c3b69d;
+  --bt-paper: #12110d;
+  --bt-paper2: #1f1d17;
+  --bt-paper3: #0a0906;
+  --bt-line: #38342a;
+  --bt-line2: #665d49;
+  --bt-frame: #8b7a5c;
+  --bt-ink: #f3eee1;
+  --bt-ink2: #b5ab96;
   --bt-blue: #94c6de;
-  --bt-blue2: #2c4350;
-  --bt-onblue: #1c2226;
+  --bt-blue2: #1f3643;
+  --bt-onblue: #10181d;
   --bt-green: #aed09c;
   --bt-red: #f09c8d;
-  --bt-red2: #54302a;
-  --bt-knob: #3b352c;
-  --bt-corners: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' fill='none'%3E%3Crect x='.5' y='.5' width='47' height='47' stroke='%23c5a877'/%3E%3Cpath d='M12.500 4.500H35.500A8 8 0 0 0 43.500 12.500V35.500A8 8 0 0 0 35.500 43.500H12.500A8 8 0 0 0 4.500 35.500V12.500A8 8 0 0 0 12.500 4.500z' stroke='%236d6049'/%3E%3C/svg%3E");
+  --bt-red2: #4a2622;
+  --bt-knob: #2b2820;
+  --bt-corners: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' fill='none'%3E%3Crect x='.5' y='.5' width='47' height='47' stroke='%238b7a5c'/%3E%3Cpath d='M12.500 4.500H35.500A8 8 0 0 0 43.500 12.500V35.500A8 8 0 0 0 35.500 43.500H12.500A8 8 0 0 0 4.500 35.500V12.500A8 8 0 0 0 12.500 4.500z' stroke='%23464032'/%3E%3C/svg%3E");
   --bt-shade: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px rgb(0 0 0 / 0.45);
+  --gold: #cdb486;
   color-scheme: dark;
 }
 
@@ -389,7 +413,7 @@ body.beta-ui .bt-root .bt-all {
   white-space: nowrap;
   margin-inline-end: 7px;
 }
-body.beta-ui .bt-root :is(.bt-all, .bt-tilt, .bt-look)[aria-pressed='true'] {
+body.beta-ui .bt-root :is(.bt-all, .bt-tilt, .bt-look, .bt-menu button)[aria-pressed='true'] {
   background: var(--bt-blue2);
   color: var(--bt-blue);
 }
@@ -507,29 +531,28 @@ body.beta-ui .bt-root .bt-index button[aria-current='true'] {
   border-bottom: 1px solid var(--bt-line);
 }
 .bt-tray > section,
-.bt-tray > .bt-new,
 .bt-tray > .bt-tray-parts {
   padding: 13px 24px 4px;
 }
 .bt-tray .bt-legend {
   margin-bottom: 7px;
 }
-/* The tray of a tool in hand: one or two rows, the shortcuts folded behind "more". A new map keeps its large one. */
-.bt-tray:not([data-tray='new'], [hidden]) {
+/* The tray of a tool in hand: one or two rows, the shortcuts folded behind "more". */
+.bt-tray[data-tray]:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
   padding: 7px 12px;
 }
-.bt-tray:not([data-tray='new']) > :is(section, .bt-tray-parts, .bt-sliders, .bt-line-up, p) {
+.bt-tray[data-tray] > :is(section, .bt-tray-parts, .bt-sliders, .bt-line-up, p) {
   margin: 0;
   padding: 0;
 }
-.bt-tray:not([data-tray='new']) > :is(.bt-sliders, .bt-line-up, .bt-tray-parts) {
+.bt-tray[data-tray] > :is(.bt-sliders, .bt-line-up, .bt-tray-parts) {
   flex: 1 1 260px;
 }
-.bt-tray:not([data-tray='new']) > .bt-advanced {
+.bt-tray[data-tray] > .bt-advanced {
   display: flex;
   flex: 1 0 100%;
   flex-wrap: wrap;
@@ -538,7 +561,7 @@ body.beta-ui .bt-root .bt-index button[aria-current='true'] {
   margin: 0 -12px -7px;
   padding: 7px 12px 9px;
 }
-.bt-tray:not([data-tray='new']) > .bt-advanced[hidden] {
+.bt-tray[data-tray] > .bt-advanced[hidden] {
   display: none;
 }
 body.beta-ui .bt-root .bt-tray .bt-advanced .bt-chips button {
@@ -550,7 +573,7 @@ body.beta-ui .bt-root .bt-tray .bt-advanced .bt-chips button {
   width: 22px;
   height: 22px;
 }
-body.beta-ui .bt-root .bt-tray:not([data-tray='new']) .bt-pic {
+body.beta-ui .bt-root .bt-tray[data-tray] .bt-pic {
   width: auto;
   min-width: 58px;
   min-height: 48px;
@@ -559,34 +582,34 @@ body.beta-ui .bt-root .bt-tray:not([data-tray='new']) .bt-pic {
   font-size: 12.5px;
   white-space: nowrap;
 }
-.bt-tray:not([data-tray='new']) .bt-pic .bt-line {
+.bt-tray[data-tray] .bt-pic .bt-line {
   width: 22px;
   height: 22px;
 }
-.bt-tray:not([data-tray='new']) .bt-swatch {
+.bt-tray[data-tray] .bt-swatch {
   width: 36px;
   height: 20px;
 }
-.bt-tray:not([data-tray='new']) .bt-sliders {
+.bt-tray[data-tray] .bt-sliders {
   flex-wrap: nowrap;
   gap: 14px;
 }
 /* The name and the value over the slider. */
-.bt-tray:not([data-tray='new']) .bt-slider {
+.bt-tray[data-tray] .bt-slider {
   flex: 1 1 90px;
   grid-template-columns: 1fr auto;
   gap: 0 8px;
   min-height: 0;
   font-size: 13.5px;
 }
-.bt-tray:not([data-tray='new']) .bt-slider input {
+.bt-tray[data-tray] .bt-slider input {
   grid-row: 2;
   grid-column: 1 / -1;
 }
-.bt-tray:not([data-tray='new']) .bt-line-up > .bt-slider {
+.bt-tray[data-tray] .bt-line-up > .bt-slider {
   flex: 0 1 170px;
 }
-.bt-tray:not([data-tray='new']) .bt-line-up > .bt-field {
+.bt-tray[data-tray] .bt-line-up > .bt-field {
   flex: 1 1 240px;
 }
 .bt-line-up > .bt-status {
@@ -628,6 +651,7 @@ body.beta-ui .bt-root .bt-more {
   display: none !important;
 }
 .bt-tray .land-shape-card .hint {
+  flex-basis: auto;
   font-size: 13.5px;
 }
 /* With nothing in hand the shape's own row is only its hint and "Draw a shape". */
@@ -643,12 +667,6 @@ body.beta-ui .bt-root .bt-more {
 .bt-pair input {
   width: 100%;
   min-width: 0;
-}
-.bt-new {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 6fr);
-  gap: 12px 26px;
-  width: min(1330px, calc(100vw - 60px));
 }
 .bt-pics {
   display: flex;
@@ -734,10 +752,6 @@ body.beta-ui .bt-root .bt-pic {
 .bt-status[data-state='refused'] {
   color: var(--bt-red);
 }
-.bt-draw {
-  font-size: 19px;
-  flex: 1;
-}
 .bt-run {
   display: flex;
   gap: 9px;
@@ -747,22 +761,7 @@ body.beta-ui .bt-root .bt-pic {
   flex: 1;
   font-size: 17px;
 }
-body.beta-ui .bt-root .bt-new + .bt-advanced .bt-run {
-  justify-content: flex-end;
-}
-/* However low the window, the button that draws the map stays in sight. */
-@media (min-width: 721px) {
-  .bt-tray[data-tray='new'] > .bt-advanced {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
-  }
-}
-body.beta-ui .bt-root .bt-draw.bt-main-button {
-  flex: 0 1 300px;
-  min-height: 48px;
-}
-body.beta-ui .bt-root .bt-run .bt-sq {
+body.beta-ui .bt-root :is(.bt-run, .bt-seed) > .bt-sq {
   width: 48px;
   min-height: 48px;
   border: 1px solid var(--bt-line2);
@@ -1110,6 +1109,111 @@ body.beta-ui .bt-root .bt-side > .bt-main-button {
   margin: 8px 18px 18px;
 }
 
+/* The generation: three steps beside the map, each with its button. */
+.bt-side.bt-generation {
+  width: 372px;
+  max-height: calc(100% - 238px);
+}
+.bt-generation .bt-side-top {
+  display: none;
+}
+.bt-generation .bt-side-more {
+  padding: 0;
+  border: 0;
+}
+.bt-generation .bt-step {
+  display: grid;
+  gap: 9px;
+}
+.bt-step + .bt-step {
+  margin-top: 18px;
+}
+.bt-step > .bt-legend {
+  margin: 0;
+}
+.bt-choice {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 4px;
+  font-size: 13.5px;
+  color: var(--bt-ink2);
+}
+.bt-choice b {
+  color: var(--bt-ink);
+  font-weight: 600;
+}
+.bt-named > .bt-pics {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  overflow: visible;
+}
+body.beta-ui .bt-root .bt-named .bt-pic {
+  width: auto;
+  min-height: 42px;
+  padding: 3px;
+}
+.bt-named .bt-pic > span:last-child {
+  display: none;
+}
+.bt-generation .bt-slider {
+  gap: 10px;
+}
+.bt-seed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bt-seed > .bt-field {
+  flex: 1;
+}
+body.beta-ui .bt-root .bt-seed > .bt-sq {
+  width: 40px;
+  min-height: 40px;
+}
+.bt-step-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+body.beta-ui .bt-root .bt-step-run {
+  flex: 1;
+  min-height: 42px;
+  border: 1px solid var(--bt-line2);
+  font-size: 16px;
+}
+body.beta-ui .bt-root .bt-step-all {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 13.5px;
+  color: var(--bt-ink2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.bt-generation .bt-side-foot {
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--bt-line);
+}
+body.beta-ui .bt-root .bt-whole {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid var(--bt-line2);
+}
+.bt-generation .bt-advanced {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+@media (max-width: 720px) {
+  .bt-side.bt-generation {
+    width: auto;
+    max-height: 62vh;
+  }
+}
+
 /* The short card, then the page's form folded under Advanced. */
 .bt-card-scroll {
   min-height: 0;
@@ -1315,9 +1419,20 @@ body.beta-ui .bt-root button:disabled {
 .bt-facts dd {
   margin: 0;
 }
+/* The button that draws the change stays in sight, whatever the length of the card. */
 .bt-card-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
   display: grid;
   gap: 7px;
+  margin-bottom: -4px;
+  padding: 8px 0 10px;
+  border-top: 1px solid var(--bt-line2);
+  background: var(--bt-paper);
+}
+.bt-card-foot[hidden] {
+  display: none;
 }
 .bt-card-foot p {
   margin: 0;
@@ -1376,8 +1491,43 @@ body.beta-ui .bt-root .bt-side-top > .bt-blocked {
 .bt-session {
   padding: 0 18px 10px;
 }
-.bt-side-foot .bt-advanced {
-  padding: 9px 18px 12px;
+/* Lent panels come first, whenever they are put in. */
+.bt-side-body {
+  display: flex;
+  flex-direction: column;
+}
+.bt-side-body > * {
+  flex-shrink: 0;
+}
+.bt-side-more {
+  order: 1;
+}
+.bt-side-more .bt-advanced {
+  margin-top: 10px;
+  padding: 10px 0 0;
+}
+/* Undo and redo of the lines being drawn: two arrows. */
+body.beta-ui .bt-root .bt-side [data-role='network-history'] {
+  display: flex;
+  gap: 6px;
+}
+body.beta-ui .bt-root .bt-side [data-role='network-history'] button {
+  flex: none;
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  overflow: hidden;
+  font-size: 0;
+}
+.bt-side [data-role='network-history'] button > * {
+  display: none;
+}
+.bt-side [data-role='network-history'] button::before {
+  content: '↶';
+  font-size: 19px;
+}
+.bt-side [data-role='network-history'] button + button::before {
+  content: '↷';
 }
 body.beta-ui .bt-root .bt-side:not(.bt-help-open) .v2-network-editor > .hint,
 body.beta-ui .bt-root .v2-network-editor > .eyebrow,
@@ -1548,6 +1698,43 @@ body.beta-ui .building-window {
   border: 1px solid var(--bt-line);
   border-radius: 0;
   background: var(--bt-paper);
+}
+
+/* What it is, then its place on the map, then how it is made. */
+body.beta-ui .building-window-body {
+  display: flex;
+  flex-direction: column;
+}
+body.beta-ui .building-window-body > * {
+  flex-shrink: 0;
+}
+body.beta-ui .building-window-generate:not([hidden]) {
+  display: contents;
+}
+body.beta-ui .building-window-generate > :is([for='building-window-role'], #building-window-role) {
+  order: 1;
+}
+body.beta-ui .building-window-place {
+  order: 2;
+  border-top: 0;
+}
+body.beta-ui .building-window-place > h3 {
+  display: none;
+}
+body.beta-ui .building-window-generate > *,
+body.beta-ui .building-window-body > :is(.building-window-facts, .building-window-inspect) {
+  order: 3;
+}
+body.beta-ui .building-window-place-run:not(:disabled) {
+  min-height: 40px;
+  border-color: var(--bt-blue);
+  background: var(--bt-blue);
+  color: #fff;
+}
+body.beta-ui .building-window-run.primary {
+  border: 1px solid var(--bt-line);
+  background: none;
+  color: var(--bt-ink);
 }
 
 /* Docked on the right, like the settings: the map stays in use beside them (windows.ts). */
@@ -1846,18 +2033,36 @@ body.beta-settings .bt-view {
     bottom: 100px;
   }
 }
+/* Beside a docked window the map is narrow: the open tray or card takes the corner of the scale. */
+body.beta-settings:has(:is(.bt-tray, #beta-card):not([hidden])) .bt-scale {
+  display: none;
+}
+@media (max-width: 1360px), (max-height: 820px) {
+  /* The panel of a tool reaches the corner of the scale. */
+  body.beta-ui:has(.bt-side:not([hidden])) .bt-scale {
+    display: none;
+  }
+}
+@media (max-width: 1360px) {
+  /* No room for both: the window's own buttons stay in reach, the bars come back with its close. */
+  body.beta-ui:has(.building-window:not([hidden])) :is(.bt-top, .bt-dock) {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  body.beta-ui .building-window.building-window-placing,
+  body.beta-ui:has(.building-window:not([hidden])) .bt-title {
+    display: none;
+  }
+}
 
-body.beta-ui .bt-root .v2-road-session {
+body.beta-ui .bt-root :is(.v2-road-session, .v2-wall-session) {
   position: static;
   width: auto;
   margin-top: 10px;
   border-color: var(--bt-line2);
   background: none;
   box-shadow: none;
-}
-body.beta-settings .bt-tray[data-tray='new'],
-body.beta-ui[data-beta-use='new'] :is(.bt-scale, .bt-view) {
-  display: none;
 }
 body.beta-ui #machine-notice {
   top: 100px;
@@ -1988,14 +2193,9 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     max-height: 62vh;
   }
   .bt-tray > section,
-  .bt-tray > .bt-new,
   .bt-advanced,
   .bt-sliders {
     padding-inline: 16px;
-  }
-  .bt-new {
-    grid-template-columns: minmax(0, 1fr);
-    width: auto;
   }
   .bt-pics {
     flex-wrap: nowrap;

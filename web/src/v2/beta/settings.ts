@@ -33,10 +33,11 @@ const FAMILIES: FamilyDef[] = [
   { id: 'town', label: 'Town', icon: 'family-city', home: '#family-cities', main: ['.family-city-scope', '.family-general'], panel: '#family-cities > .workbench-advanced', section: ':scope > .advanced-grid > *', heading: '.stage-name' },
   { id: 'look', label: 'Look', icon: 'family-display', home: '.bt-look-main', main: [':scope > *'], panel: '.view-strip > .workbench-advanced', section: ':scope > .advanced-grid > *', heading: 'h2, h3' },
 ];
-const RUN: Record<'land' | 'places' | 'town', { label: string; replaces: string; keeps: string; run(actions: PageActions): Promise<unknown> }> = {
-  land: { label: 'Redraw the land', replaces: 'the land, its rivers, roads and towns', keeps: 'the settings and the look of the map', run: actions => actions.runFamily('region') },
-  places: { label: 'Redraw the places', replaces: 'the places, the roads between them and {count} buildings', keeps: 'the land and its rivers', run: actions => actions.runFamily('settlements') },
-  town: { label: 'Redraw the towns', replaces: 'streets, lots and {count} buildings', keeps: 'the land, the places, the names and what you protected', run: actions => actions.runFamily('cities') },
+/** The three steps of the generation, each run on its own. */
+export const RUN: Record<'land' | 'places' | 'town', { label: string; replaces: string; keeps: string; run(actions: PageActions): Promise<unknown> }> = {
+  land: { label: 'Generate the relief', replaces: 'the land, its rivers, roads and towns', keeps: 'the settings and the look of the map', run: actions => actions.runFamily('region') },
+  places: { label: 'Place the settlements', replaces: 'the places, the roads between them and {count} buildings', keeps: 'the land and its rivers', run: actions => actions.runFamily('settlements') },
+  town: { label: 'Build the towns', replaces: 'streets, lots and {count} buildings', keeps: 'the land, the places, the names and what you protected', run: actions => actions.runFamily('cities') },
 };
 const ICONS: [RegExp, IconId][] = [
   [/hydro|water|river|coast/, 'family-water'],
@@ -292,8 +293,8 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
   foot.append(facts, buttons, look.foot);
   async function redraw(): Promise<void> {
     if (family === 'look' || state.busy) return;
-    // Nothing drawn yet: every family starts from the land.
-    await (state.world ? RUN[family].run(actions) : actions.runFullGeneration());
+    // Nothing generated yet: the places and the towns need the relief first.
+    await (state.world || family === 'land' ? RUN[family].run(actions) : actions.runFullGeneration());
   }
   async function dropChanges(): Promise<void> {
     if (!drawnSettings || state.busy) return;
@@ -311,7 +312,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     const { label, replaces: gone, keeps: kept } = RUN[family],
       count = state.world?.settlements?.reduce((sum, place) => sum + (place.urban?.buildings.length ?? 0), state.world.urban?.buildings.length ?? 0) ?? 0,
       waiting = drawnSettings ? pendingChanges(state.settings, drawnSettings)[family].length : 0;
-    setText(runLabel, state.world ? label : 'Draw the map');
+    setText(runLabel, state.world || family === 'land' ? label : 'Generate everything');
     setText(replaces, state.world ? gone : 'the empty map', { count: count.toLocaleString(numberLocale()) });
     setText(keeps, kept);
     run.classList.toggle('bt-waiting', waiting > 0);

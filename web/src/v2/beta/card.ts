@@ -15,6 +15,7 @@ import { cardAction, cardRow, CARDS, PLACED, rowCaption, type CardAction } from 
 import { button, line, make, painted, press, query, setPlain, setText, square, words } from './dom';
 import type { Loan } from './loan';
 import type { SettingsPanel } from './settings';
+import { placeCopy } from './duplicate';
 import { BATTLE_EVENT } from './plate';
 import { fillCard, onSlotsChange, type ToolId } from './slots';
 
@@ -135,6 +136,11 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
       if (editor) editors[editor](entity);
       return;
     }
+    if (action.copy) {
+      const hit = entity?.hit;
+      close();
+      return void (hit && placeCopy(state, actions, hit));
+    }
     if (action.battle) {
       const at = entity?.point;
       close();
@@ -182,7 +188,7 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
     names.append(title, summary);
     if (facts?.name) tools.append(square('pencil', facts.name.unnamed ? 'Name it' : 'Rename', () => renameEntity(state, actions, title, entity, facts, drawShort)));
     tools.append(
-      square('fit', 'Centre', () => centreOnEntity(state, entity)),
+      square('fit', 'Centre', () => centre(entity)),
       square('pin', 'Add pin', () => pinEntity(state, actions, entity)),
     );
     heading.append(painted(def.icon), names, tools);
@@ -247,12 +253,29 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
     place();
   }
 
+  /** Brings the object into the part of the map the card leaves free, and the card beside it. */
+  function centre(entity: Entity): void {
+    const map = query('#map')!,
+      area = room(),
+      wide = area.right - area.left - element.offsetWidth - GAP,
+      beside = wide > element.offsetWidth / 2,
+      free = beside ? { ...area, right: area.left + wide } : { ...area, bottom: Math.max(area.top + 80, element.offsetTop - 10) };
+    centreOnEntity(state, entity, Math.min(free.right - free.left, free.bottom - free.top) * 0.68);
+    const { viewer } = state.client,
+      x = map.clientWidth - (free.left + free.right) / 2,
+      y = map.clientHeight - (free.top + free.bottom) / 2,
+      at = state.client.groundAt(x, y, map.clientWidth, map.clientHeight);
+    if (at) viewer.setView({ ...viewer.getView(), cx: at.x, cy: at.y });
+    placedFor = '';
+    place();
+  }
+
   /** Beside the object, on the side with room; the map under it stays in sight. */
   function place(): void {
     const [entity] = chain;
     if (!entity || element.hidden) return;
     const area = room(),
-      key = `${entity.kind}/${entity.town}/${entity.index}/${open}/${area.left}/${area.right}`;
+      key = `${entity.kind}/${entity.town}/${entity.index}/${open}/${area.left}/${area.right}/${area.bottom}`;
     if (placedFor === key) return;
     placedFor = key;
     const projection = state.client.viewer.projection(),
@@ -389,8 +412,10 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
     },
     true,
   );
-  // A farm being moved: the map is needed whole.
-  window.addEventListener('v2-edit-mode', event => active() && chain.length && (event as CustomEvent<string>).detail === 'placement' && close());
+  // Another height or width of the window: the card fits it again, once the bars have moved.
+  window.addEventListener('resize', () => active() && requestAnimationFrame(place));
+  // A farm or a town being moved: the map is needed whole, once the tool has taken what was selected.
+  window.addEventListener('v2-edit-mode', event => active() && chain.length && ['placement', 'town-move'].includes((event as CustomEvent<string>).detail) && queueMicrotask(close));
   // The page opens a form by itself: from the list of places, a name, a run that ends, a part of the form.
   window.addEventListener('v2-inspector-open', event => {
     if (!active() || opening) return;
@@ -409,6 +434,11 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, se
         });
         return;
       }
+    }
+    // The house in hand is gone: its lot is what stands there now.
+    if (held?.kind === 'building' && scope === 'settlement' && held.town === key && world !== state.world) {
+      const [lot, ...above] = chainAt('parcel', held.point, key);
+      if (lot) return queueMicrotask(() => show([lot, ...above]));
     }
     queueMicrotask(() => {
       const hit = scope === 'house' ? (state.selectedBuilding ?? undefined) : undefined,

@@ -266,7 +266,7 @@ body.beta-ui .bt-root .bt-t-ask input {
   font: 400 24px/1.2 var(--bt-serif);
 }
 
-/* The cards of the new map's tray */
+/* The cards beside the generation */
 body.beta-ui .bt-root .bt-t-cards {
   display: flex;
   flex-wrap: wrap;
@@ -299,17 +299,6 @@ body.beta-ui .bt-root .bt-t-card {
 }
 .bt-t-card small {
   font-size: 12.5px;
-}
-/* A picture lies on the empty page: the tray leaves it the room. */
-body.bt-t-desk .bt-tray[data-tray='new'] > :not(.bt-advanced),
-body.bt-t-desk .bt-tray[data-tray='new'] > .bt-advanced > .bt-chips {
-  display: none;
-}
-body.bt-t-desk .bt-root .bt-run {
-  flex-wrap: wrap;
-}
-body.beta-ui.bt-t-desk .bt-root .bt-t-cards {
-  flex: 1 0 100%;
 }
 @media (max-width: 720px) {
   .bt-t-card small {
