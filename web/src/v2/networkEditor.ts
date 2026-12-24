@@ -87,7 +87,7 @@ export interface NetworkEditorHost {
   /** Marks a map whose rivers were edited: unlike road edits, the recipe cannot replay them. */
   riverEdited?(world: World): World;
   /** Called once on explicit session validation; undefined keeps the draft open. */
-  prepareRoadEdit?(before: World, next: World): Promise<World | undefined>;
+  prepareRoadEdit?(before: World, next: World, agreed: readonly string[]): Promise<World | undefined>;
   /** Current viewer camera (`client.viewer.getView()`). */
   getView(): View;
   /** The overlay maps the map through the top view: a tool started from a tilted or turned camera brings it down first. */
@@ -731,7 +731,13 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     cancelPreview();
     render();
     try {
-      const updated = host.prepareRoadEdit ? await host.prepareRoadEdit(baseline.world, currentWorld) : currentWorld;
+      const updated = host.prepareRoadEdit
+        ? await host.prepareRoadEdit(
+            baseline.world,
+            currentWorld,
+            forced.map(t => t.key),
+          )
+        : currentWorld;
       if (!updated) {
         if (current === 'off') start('roads');
         return false;
@@ -2217,6 +2223,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     if (!w || current === 'off') return;
     if (current === 'roads' || isRiverTool()) {
       const history = el('div', 'v2-network-row');
+      history.dataset.role = 'network-history';
       history.append(
         button(isRiverTool() ? T.undoRiver : T.undo, () => void historyMove(false), { disabled: !historyEntry(false) }),
         button(isRiverTool() ? T.redoRiver : T.redo, () => void historyMove(true), { disabled: !historyEntry(true) }),
@@ -2328,13 +2335,14 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       detail.append(
         title,
         info,
+        // What a road is mostly opened for: a point, a removal.
+        row,
         classSelect(roadClassOf(w, index), cls => {
           const reason = roadClassWidthReason(cls);
           if (reason) announce(reason);
           else void rerouteControls(index, geometry.controls, undefined, cls);
         }),
         width,
-        row,
         bendRow,
         checkRow,
       );

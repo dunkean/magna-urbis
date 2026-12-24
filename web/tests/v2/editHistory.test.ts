@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { EditHistory, cloneRecipe, historyShortcut, ownsTextUndo } from '../../src/v2/editHistory';
+import { EditHistory, cloneRecipe, historyShortcut, ownsTextUndo, townChoices, withTownChoices } from '../../src/v2/editHistory';
 
 type S = { id: string };
 const s = (id: string): S => ({ id });
@@ -118,5 +118,14 @@ describe('history keys', () => {
     expect(ownsTextUndo({ tagName: 'DIV', isContentEditable: true } as never)).toBe(true);
     expect(ownsTextUndo(control('CANVAS') as never)).toBe(false);
     expect(ownsTextUndo(null)).toBe(false);
+  });
+});
+
+describe('town choices of a step', () => {
+  it('gives back the lots and houses a map was drawn with, and nothing else', () => {
+    const drawn = { urban: { backend: 'rust', local: { main: { population: 800 } } } } as never,
+      pending = { appearance: 'ink', urban: { backend: 'rust', local: { main: { population: 600 } }, buildings: { 'main/a': { seed: '2' } } } } as never;
+    expect(withTownChoices(pending, townChoices(drawn))).toEqual({ appearance: 'ink', urban: { backend: 'rust', local: { main: { population: 800 } } } });
+    expect(townChoices({})).toEqual({});
   });
 });

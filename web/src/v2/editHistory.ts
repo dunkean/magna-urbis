@@ -6,6 +6,7 @@
  * keeps the maps by reference: a page operation replaces the displayed map with a new object, it never edits a
  * committed one in place, so consecutive entries share their unchanged data instead of copying it.
  */
+import type { V2Settings } from './contracts';
 
 export interface HistoryStep<T> {
   /** The state to restore. */
@@ -142,6 +143,16 @@ export function cloneRecipe<T>(value: T, seen = new WeakMap<object, unknown>()):
   seen.set(value, copy);
   for (const key of Object.keys(value)) copy[key] = cloneRecipe((value as Record<string, unknown>)[key], seen);
   return copy as T;
+}
+
+/** The choices made for single towns, their quarters, blocks and lots, and their houses. */
+export type TownChoices = Pick<NonNullable<V2Settings['urban']>, 'local' | 'buildings'>;
+export const townChoices = ({ urban }: Pick<V2Settings, 'urban'>): TownChoices => ({ ...(urban?.local && { local: urban.local }), ...(urban?.buildings && { buildings: urban.buildings }) });
+/** The recipe with these town choices in place of its own; everything else of it stays. */
+export function withTownChoices<T extends Pick<V2Settings, 'urban'>>(settings: T, choices: TownChoices): T {
+  if (!settings.urban) return settings;
+  const { local: _local, buildings: _buildings, ...urban } = settings.urban;
+  return { ...settings, urban: { ...urban, ...choices } };
 }
 
 /** A focused text control or editable region owns Ctrl/Cmd+Z: it undoes typing, not the map. */

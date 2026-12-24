@@ -36,6 +36,8 @@ export interface BuildingOrigin {
   signature: string;
   copyId?: string;
   reinstated?: boolean;
+  /** The house a copy was made from, once no run draws it any more. */
+  kept?: UrbanBuilding;
 }
 export interface BuildingEditConflict {
   settlement: string;
@@ -237,7 +239,9 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
       continue;
     }
     const index = town ? locate(town, edit) : -1;
-    const building = town?.layer.buildings[index];
+    // A copy stands by itself: it stays when the house it was made from is drawn otherwise.
+    const kept = edit.op === 'copy' && index < 0 ? edit.keep : undefined;
+    const building = kept ?? town?.layer.buildings[index];
     if (!town || !building) {
       skipped++;
       continue;
@@ -262,10 +266,14 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
         if (!edit.copyId) throw new Error('Copy without id.');
         // The copy takes the source's retained properties but its generated placement: its transform is relative to
         // the source footprint, so moving the original later never moves its copies.
-        const placed = town.pristineAt.get(index) ?? town.original.buildings[index];
+        const placed = kept ?? town.pristineAt.get(index) ?? town.original.buildings[index],
+          own = validateBuildingPatch(edit.patch),
+          id = nativeIdOf(placed) ?? edit.nativeId;
         const t = validateTransform(edit.transform);
-        const copy = transformBuilding({ ...building, poly: placed.poly, courtyards: placed.courtyards, orientation: placed.orientation }, t);
-        town.native.copies.push({ nativeId: nativeIdOf(placed) ?? edit.nativeId, copyId: edit.copyId, move: { t, pivot: ringCentroid(placed.poly) }, shown: copy });
+        const copy = transformBuilding({ ...building, ...own, poly: placed.poly, courtyards: placed.courtyards, orientation: placed.orientation }, t);
+        // Its model is remembered, for the day the original goes.
+        if (id && !kept) town.native.protectedIds.add(id);
+        town.native.copies.push({ nativeId: id, copyId: edit.copyId, move: { t, pivot: ringCentroid(placed.poly) }, shown: copy, ...(kept && { alone: true }), ...(Object.keys(own).length && { patch: { before: placed, after: { ...placed, ...own } } }) });
         if (!placed.courtyards) delete copy.courtyards;
         if (placed.orientation === undefined) delete copy.orientation;
         // A copy is not the engine's house: it carries no native identity that a regeneration could target.
@@ -273,7 +281,7 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
         delete plain.nativeId;
         delete plain.nativeRequestId;
         editProducts.add(copy);
-        town.extra.push({ building: copy, origin: { settlement: edit.settlement, sourceIndex: edit.index, signature: edit.signature, copyId: edit.copyId } });
+        town.extra.push({ building: copy, origin: { settlement: edit.settlement, sourceIndex: edit.index, signature: edit.signature, copyId: edit.copyId, ...(kept && { kept }) } });
         town.geometry = true;
       } else {
         const patch = validateBuildingPatch(edit.patch);
@@ -338,7 +346,7 @@ export function sourceBuildingOf(pristine: World, world: World, settlement: stri
   if (origin && origin.settlement === settlement) {
     const index = origin.sourceIndex,
       candidate = original.buildings[index];
-    const building = candidate && buildingSignature(candidate) === origin.signature ? candidate : undefined;
+    const building = candidate && buildingSignature(candidate) === origin.signature ? candidate : origin.kept;
     // A reinstated protected building no longer exists in the generated layer: its edits carry its source identity.
     return building ? { index, building, signature: origin.signature, copyId: origin.copyId } : origin.reinstated ? { index: origin.sourceIndex, building: shown, signature: origin.signature, copyId: origin.copyId } : undefined;
   }

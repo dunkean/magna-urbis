@@ -13,7 +13,7 @@ import { resolveSettingsAppearance, resolvedDisplayOptions } from '../appearance
 import { lookOfVariant, presetComposition } from '../../render/composition';
 import { isTerrainStyle } from '../../render/terrainStyle';
 import { mapMetadata } from '../exportMetadata';
-import { orthographicExportFrame, tableScene, tokenCell, UVTT_MAX_GRID_PIXELS, UVTT_MIN_GRID_PIXELS, UVTT_TOKEN_CELL_METRES, uvttFrame, type SceneLight, type UvttFrame } from '../uvtt';
+import { gridMeasure, orthographicExportFrame, tableScene, tokenCell, UVTT_MAX_GRID_PIXELS, UVTT_MIN_GRID_PIXELS, uvttFrame, type SceneLight, type UvttFrame } from '../uvtt';
 import { getDistanceUnit } from '../units';
 import { encodeVttMap, fileName, isBattlePicture, isVttExport, type PictureExport, type VttExport } from '../vttFormats';
 import { withDensity } from '../beta/plate/model';
@@ -355,7 +355,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     $('#export-map-options').hidden = !['png', 'svg'].includes(format) && !isVttExport(format) && !isMeshExport(format);
     $('#export-vtt-options').hidden = !isVttExport(format);
     for (const id of ['light', 'building-walls']) $(`#export-vtt-${id}`).parentElement!.hidden = isBattlePicture(format);
-    $<HTMLInputElement>('#export-vtt-grid').placeholder = format === 'dd2vtt' ? UVTT_TOKEN_CELL_METRES.toLocaleString(numberLocale()) : translate('Automatic');
+    $<HTMLInputElement>('#export-vtt-grid').placeholder = format === 'dd2vtt' ? tokenCell(getDistanceUnit()).toLocaleString(numberLocale()) : translate('Automatic');
     $('#export-mesh-options').hidden = !isMeshExport(format);
     // A model carries neither the lettering nor the frame of the drawing.
     for (const id of ['labels', 'decor']) $(`#export-dialog [data-layer="${id}"]`).closest('label')!.hidden = isMeshExport(format);
@@ -369,7 +369,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       roll20: 'Import this UVTT from the Roll20 page menu using Upload Background.',
       'battle-png': 'The picture alone, for any table on a screen. Printed at its own size, a square is an inch wide.',
       'battle-pdf': 'Sheets of paper to cut along the marks and lay edge to edge. Print at actual size: a square is an inch wide.',
-      dd2vtt: 'The default grid is 1.5 m per cell. Crop to a town or a district for correctly sized tokens in MapTool.',
+      dd2vtt: 'One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.',
       capture: 'Capture the current view, top or tilted, at the displayed size.',
     };
     const note = explicit[format] ?? (isMeshExport(format) ? 'A model at its real size, in metres, Y up. Blender: File > Import > glTF. Resolution controls the texture size.' : '');
@@ -413,10 +413,6 @@ export function mountExports(state: PageState, actions: PageActions): void {
     'The selected area and layers contain no 3D meshes.': { en: 'The selected area and layers contain no 3D meshes.', fr: 'La zone et les calques sélectionnés ne contiennent aucun maillage 3D.' },
     'Metres per VTT grid cell': { en: 'Metres per VTT grid cell', fr: 'Mètres par case VTT' },
     'Buildings block vision': { en: 'Buildings block vision', fr: 'Les bâtiments bloquent la vision' },
-    'The default grid is 1.5 m per cell. Crop to a town or a district for correctly sized tokens in MapTool.': {
-      en: 'The default grid is 1.5 m per cell. Crop to a town or a district for correctly sized tokens in MapTool.',
-      fr: 'La grille utilise 1,5 m par case par défaut. Recadrez sur une ville ou un quartier pour obtenir des pions à la bonne taille dans MapTool.',
-    },
     'With this resolution and grid scale, select an area up to {length} m on its longest side.': {
       en: 'With this resolution and grid scale, select an area up to {length} m on its longest side.',
       fr: 'Avec cette résolution et cette échelle de grille, sélectionnez une zone de {length} m maximum sur son côté le plus long.',
@@ -432,7 +428,6 @@ export function mountExports(state: PageState, actions: PageActions): void {
     },
     'The VTT grid cell is larger than the export area.': { en: 'The VTT grid cell is larger than the export area.', fr: 'La case VTT est plus grande que la zone à exporter.' },
     'Rendering the VTT map…': { en: 'Rendering the VTT map…', fr: 'Rendu de la carte VTT…' },
-    'VTT export downloaded. Set the grid to {distance} m per cell.': { en: 'VTT export downloaded. Set the grid to {distance} m per cell.', fr: 'Export VTT téléchargé. Réglez la grille sur {distance} m par case.' },
     'Encoding PNG…': { en: 'Encoding PNG…', fr: 'Encodage du PNG…' },
     'Overhead map · PNG': { en: 'Overhead map · PNG', fr: 'Carte vue du dessus · PNG' },
     'Current view · PNG': { en: 'Current view · PNG', fr: 'Vue actuelle · PNG' },
@@ -524,7 +519,10 @@ export function mountExports(state: PageState, actions: PageActions): void {
           const result = await exporter.uvttMapExport(format, name, width, crop);
           blob = result?.blob ?? null;
           extension = result?.extension ?? format;
-          if (result && format !== 'foundry' && !isBattlePicture(format)) success = translate('VTT export downloaded. Set the grid to {distance} m per cell.').replace('{distance}', result.metres.toLocaleString(numberLocale(), { maximumSignificantDigits: 4 }));
+          if (result && format !== 'foundry' && !isBattlePicture(format)) {
+            const { distance, units } = gridMeasure(result.metres, getDistanceUnit());
+            success = translate('VTT export downloaded. On your table, one square is {distance}.').replace('{distance}', `${distance.toLocaleString(numberLocale(), { maximumSignificantDigits: 4 })} ${units}`);
+          }
         } else if (isMeshExport(format)) {
           const result = await exporter.meshMapExport(format, name, width, crop);
           blob = result?.blob ?? null;

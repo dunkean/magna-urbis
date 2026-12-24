@@ -10,7 +10,9 @@
  *   when the run had already replaced it), so no residual change survives a reopening;
  * - a completed one becomes one undo entry holding settings, seeds, names, modifications, map and selected place.
  * Changes made outside those operations are caught on the next `v2-recipe-change`: a replaced map becomes an entry
- * ("Map change"); a recipe change alone joins the committed state without an entry of its own.
+ * ("Map change"); a recipe change alone joins the committed state without an entry of its own;
+ * - a choice made for a town, a lot or a house belongs to the run that draws it: undoing that run, or its refusal, takes
+ * the choice back with it (`drawn`), else the next edit of the town would bring it back, or be refused for it.
  *
  * `mountEditHistory` adds the Undo/Redo buttons and Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl/Cmd+Y. The keys yield to a
  * focused text control (it undoes its text), an open dialog, and any editor that handled them first (road, river,
@@ -19,7 +21,8 @@
 import type { PageActions, PageState } from './contract';
 import type { World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
-import { EditHistory, cloneRecipe, historyShortcut, ownsTextUndo, type HistoryStep } from '../editHistory';
+import { EditHistory, cloneRecipe, historyShortcut, ownsTextUndo, townChoices, withTownChoices, type HistoryStep, type TownChoices } from '../editHistory';
+import { nativeCityRecords } from '../nativeProducts';
 import { holdAutosave } from '../autosave';
 import { persistedSettings } from './machineDefault';
 import { onLanguageChange, registerMessages, translate } from '../i18n';
@@ -52,6 +55,8 @@ export interface ProjectSnapshot {
   pristine: World | undefined;
   smallPlaceRecipe: string | undefined;
   selectedTown: string;
+  /** The town choices the towns of the map were drawn with. */
+  drawn: TownChoices;
 }
 
 export interface EditHistoryControl {
@@ -97,8 +102,11 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
   const committedWorld = () => (state.previewBase ?? state).world;
   const committedPristine = () => state.previewBase?.pristine ?? (state.previewBase ? state.previewBase.world : state.pristine);
 
+  const townsOf = (world: World | undefined) => nativeCityRecords(world);
   function snapshot(): ProjectSnapshot {
-    return { settings: cloneRecipe(state.settings), mods: cloneRecipe(state.mods), world: committedWorld(), pristine: committedPristine(), smallPlaceRecipe: state.smallPlaceRecipe, selectedTown: state.selectedTown };
+    const head = history.head,
+      drawn = head && townsOf(head.world) === townsOf(committedWorld()) ? head.drawn : cloneRecipe(townChoices(state.settings));
+    return { drawn, settings: cloneRecipe(state.settings), mods: cloneRecipe(state.mods), world: committedWorld(), pristine: committedPristine(), smallPlaceRecipe: state.smallPlaceRecipe, selectedTown: state.selectedTown };
   }
   const mapChanged = (head: ProjectSnapshot) => head.world !== committedWorld() || head.pristine !== committedPristine();
 
@@ -200,7 +208,8 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
       await restoreGuarded(head);
       return;
     }
-    state.settings = { ...cloneRecipe(head.settings), film: state.settings.film, tracing: state.settings.tracing };
+    const settings = cloneRecipe(state.cancelled ? head.settings : withTownChoices(head.settings, head.drawn));
+    state.settings = { ...settings, film: state.settings.film, tracing: state.settings.tracing };
     state.mods = cloneRecipe(head.mods);
     restoring = true;
     try {
@@ -268,7 +277,8 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     state.previewBase = undefined;
     state.labelBaseline = undefined;
     // The film and the tracing paper are no edit of the map: they stay through an undo.
-    state.settings = { ...cloneRecipe(target.settings), film: state.settings.film, tracing: state.settings.tracing };
+    const settings = cloneRecipe(townsOf(world) === townsOf(current) ? target.settings : withTownChoices(target.settings, target.drawn));
+    state.settings = { ...settings, film: state.settings.film, tracing: state.settings.tracing };
     state.mods = cloneRecipe(target.mods);
     state.pristine = pristine;
     state.world = world;

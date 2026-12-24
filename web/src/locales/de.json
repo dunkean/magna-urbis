@@ -4113,8 +4113,6 @@
   "Centre": "Zentrieren",
   "Add pin": "Pin hinzufügen",
   "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Bleiben die bestehenden Routen erhalten, sind verschobene Orte eventuell nicht angebunden. Beim Neuberechnen werden die festen Siedlungsplätze wieder verbunden.",
-  "Keep existing routes": "Routen behalten",
-  "Recalculate regional routes": "Regionale Routen neu berechnen",
   "Edit quarter outlines": "Viertelumrisse bearbeiten",
   "Edit block outlines": "Blockumrisse bearbeiten",
   "Edit parcel outlines": "Parzellenumrisse bearbeiten",
@@ -4695,5 +4693,12 @@
   "Ring street": "Ringstraße",
   "Dead end": "Sackgasse",
   "Lane along the wall": "Gasse an der Mauer",
-  "Edge of the town": "Stadtrand"
+  "Edge of the town": "Stadtrand",
+  "Redraw the roads and fields?": "Straßen und Felder neu zeichnen?",
+  "The roads, fields and woods still follow the place you left.": "Straßen, Felder und Wälder folgen noch dem alten Standort.",
+  "Leave them": "So lassen",
+  "Redraw them": "Neu zeichnen",
+  "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "Ein Feld ist der Platz einer Figur. Schneiden Sie auf eine Stadt oder ein Viertel zu, damit die Spielfiguren in MapTool richtig groß sind.",
+  "VTT export downloaded. On your table, one square is {distance}.": "VTT-Export heruntergeladen. Auf Ihrem Tisch entspricht ein Feld {distance}.",
+  "This would cut the shape in two. Clear a passage with the brush instead.": "Die Form würde in zwei Teile zerschnitten. Öffnen Sie stattdessen mit dem Pinsel einen Durchgang."
 }

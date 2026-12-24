@@ -659,8 +659,6 @@
     "Centre": "Centrar",
     "Add pin": "Añadir chincheta",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Si conservas las rutas existentes, los lugares desplazados pueden quedar desconectados. Al recalcularlas se vuelven a unir los asentamientos fijos.",
-    "Keep existing routes": "Conservar rutas existentes",
-    "Recalculate regional routes": "Recalcular rutas regionales",
     "Edit quarter outlines": "Editar contornos de barrios",
     "Edit block outlines": "Editar contornos de manzanas",
     "Edit parcel outlines": "Editar contornos de parcelas",
@@ -758,7 +756,14 @@
     "Ring street": "Calle de ronda",
     "Dead end": "Callejón sin salida",
     "Lane along the wall": "Calle junto a la muralla",
-    "Edge of the town": "Límite de la ciudad"
+    "Edge of the town": "Límite de la ciudad",
+    "Redraw the roads and fields?": "¿Volver a dibujar los caminos y los campos?",
+    "The roads, fields and woods still follow the place you left.": "Los caminos, los campos y los bosques siguen todavía el lugar anterior.",
+    "Leave them": "Dejarlos",
+    "Redraw them": "Volver a dibujarlos",
+    "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "Una casilla es el espacio de una figura. Encuadre una ciudad o un barrio para que las fichas tengan el tamaño correcto en MapTool.",
+    "VTT export downloaded. On your table, one square is {distance}.": "Exportación VTT descargada. En su mesa, una casilla mide {distance}.",
+    "This would cut the shape in two. Clear a passage with the brush instead.": "La forma quedaría cortada en dos. Abra mejor un paso con el pincel."
   },
   "pt": {
     "(generated)": "(gerado)",
@@ -1420,8 +1425,6 @@
     "Centre": "Centrar",
     "Add pin": "Adicionar alfinete",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Manter as rotas existentes pode deixar os locais movidos sem ligação. Recalcular as rotas volta a ligar os assentamentos fixos.",
-    "Keep existing routes": "Manter rotas existentes",
-    "Recalculate regional routes": "Recalcular rotas regionais",
     "Edit quarter outlines": "Editar contornos de bairros",
     "Edit block outlines": "Editar contornos de quarteirões",
     "Edit parcel outlines": "Editar contornos de lotes",
@@ -1519,7 +1522,14 @@
     "Ring street": "Rua circular",
     "Dead end": "Beco sem saída",
     "Lane along the wall": "Rua junto à muralha",
-    "Edge of the town": "Limite da cidade"
+    "Edge of the town": "Limite da cidade",
+    "Redraw the roads and fields?": "Redesenhar as estradas e os campos?",
+    "The roads, fields and woods still follow the place you left.": "As estradas, os campos e os bosques ainda seguem o local anterior.",
+    "Leave them": "Deixar como estão",
+    "Redraw them": "Redesenhar",
+    "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "Uma casa é o espaço de uma figura. Enquadre uma cidade ou um bairro para que as fichas tenham o tamanho certo no MapTool.",
+    "VTT export downloaded. On your table, one square is {distance}.": "Exportação VTT transferida. Na sua mesa, uma casa mede {distance}.",
+    "This would cut the shape in two. Clear a passage with the brush instead.": "A forma ficaria cortada em duas. Abra antes uma passagem com o pincel."
   },
   "zh": {
     "(generated)": "（自动生成）",
@@ -2181,8 +2191,6 @@
     "Centre": "居中",
     "Add pin": "添加图钉",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "保留现有路线可能使移动过的地点失去连接。重新计算路线会把固定的聚落重新连起来。",
-    "Keep existing routes": "保留现有路线",
-    "Recalculate regional routes": "重新计算区域路线",
     "Edit quarter outlines": "编辑街区轮廓",
     "Edit block outlines": "编辑街坊轮廓",
     "Edit parcel outlines": "编辑地块轮廓",
@@ -2280,7 +2288,14 @@
     "Ring street": "环街",
     "Dead end": "死胡同",
     "Lane along the wall": "沿墙小巷",
-    "Edge of the town": "城镇边缘"
+    "Edge of the town": "城镇边缘",
+    "Redraw the roads and fields?": "重新绘制道路和田地？",
+    "The roads, fields and woods still follow the place you left.": "道路、田地和树林仍然依照原来的位置。",
+    "Leave them": "保持原样",
+    "Redraw them": "重新绘制",
+    "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "一格是一个棋子所占的位置。请框选一座城镇或一个街区，使 MapTool 中的棋子大小正确。",
+    "VTT export downloaded. On your table, one square is {distance}.": "VTT 导出已下载。在您的桌面上，一格为 {distance}。",
+    "This would cut the shape in two. Clear a passage with the brush instead.": "这会把形状切成两块。请改用画笔开出通道。"
   },
   "ar": {
     "(generated)": "(مولَّد)",
@@ -2942,8 +2957,6 @@
     "Centre": "توسيط",
     "Add pin": "إضافة دبوس",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "قد يؤدي إبقاء المسارات الحالية إلى انقطاع الأماكن المنقولة. تعيد إعادة حساب المسارات ربط مواقع المستوطنات الثابتة.",
-    "Keep existing routes": "إبقاء المسارات الحالية",
-    "Recalculate regional routes": "إعادة حساب المسارات الإقليمية",
     "Edit quarter outlines": "تعديل محيطات الأحياء",
     "Edit block outlines": "تعديل محيطات الكتل",
     "Edit parcel outlines": "تعديل محيطات القطع",
@@ -3041,7 +3054,14 @@
     "Ring street": "شارع دائري",
     "Dead end": "طريق مسدود",
     "Lane along the wall": "زقاق بمحاذاة السور",
-    "Edge of the town": "حافة المدينة"
+    "Edge of the town": "حافة المدينة",
+    "Redraw the roads and fields?": "هل تريد إعادة رسم الطرق والحقول؟",
+    "The roads, fields and woods still follow the place you left.": "لا تزال الطرق والحقول والغابات تتبع المكان السابق.",
+    "Leave them": "تركها كما هي",
+    "Redraw them": "إعادة رسمها",
+    "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "المربع الواحد هو مساحة مجسم واحد. اقتصر على مدينة أو حي لتكون القطع بالحجم الصحيح في MapTool.",
+    "VTT export downloaded. On your table, one square is {distance}.": "تم تنزيل تصدير VTT. على طاولتك، يساوي المربع الواحد {distance}.",
+    "This would cut the shape in two. Clear a passage with the brush instead.": "سيقسم هذا الشكل إلى قسمين. افتح ممرًا بالفرشاة بدلًا من ذلك."
   },
   "ru": {
     "(generated)": "(создано автоматически)",
@@ -3703,8 +3723,6 @@
     "Centre": "В центр",
     "Add pin": "Добавить метку",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Если сохранить прежние маршруты, перемещённые места могут остаться без связи. Пересчёт маршрутов заново соединит закреплённые поселения.",
-    "Keep existing routes": "Сохранить маршруты",
-    "Recalculate regional routes": "Пересчитать региональные маршруты",
     "Edit quarter outlines": "Править контуры районов",
     "Edit block outlines": "Править контуры кварталов",
     "Edit parcel outlines": "Править контуры участков",
@@ -3802,7 +3820,14 @@
     "Ring street": "Кольцевая улица",
     "Dead end": "Тупик",
     "Lane along the wall": "Проезд вдоль стены",
-    "Edge of the town": "Граница города"
+    "Edge of the town": "Граница города",
+    "Redraw the roads and fields?": "Перерисовать дороги и поля?",
+    "The roads, fields and woods still follow the place you left.": "Дороги, поля и леса всё ещё следуют прежнему месту.",
+    "Leave them": "Оставить",
+    "Redraw them": "Перерисовать",
+    "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "Одна клетка — место одной фигурки. Обрежьте карту до города или квартала, чтобы фишки в MapTool были верного размера.",
+    "VTT export downloaded. On your table, one square is {distance}.": "Экспорт VTT загружен. На вашем столе одна клетка — {distance}.",
+    "This would cut the shape in two. Clear a passage with the brush instead.": "Форма разделится на две. Лучше расчистите проход кистью."
   },
   "ja": {
     "(generated)": "（自動生成）",
@@ -4464,8 +4489,6 @@
     "Centre": "中央へ",
     "Add pin": "ピンを追加",
     "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "既存の経路を残すと、移動した地点がつながらなくなることがあります。経路を再計算すると、固定された集落が再び結ばれます。",
-    "Keep existing routes": "既存の経路を残す",
-    "Recalculate regional routes": "地域の経路を再計算",
     "Edit quarter outlines": "地区の輪郭を編集",
     "Edit block outlines": "街区の輪郭を編集",
     "Edit parcel outlines": "区画の輪郭を編集",
@@ -4563,6 +4586,13 @@
     "Ring street": "環状の通り",
     "Dead end": "袋小路",
     "Lane along the wall": "城壁沿いの道",
-    "Edge of the town": "町の外縁"
+    "Edge of the town": "町の外縁",
+    "Redraw the roads and fields?": "道路と畑を描き直しますか?",
+    "The roads, fields and woods still follow the place you left.": "道路、畑、森はまだ元の場所に合わせたままです。",
+    "Leave them": "そのままにする",
+    "Redraw them": "描き直す",
+    "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "1マスはコマ1つ分の広さです。MapToolでコマの大きさを合わせるには、町か地区を切り抜いてください。",
+    "VTT export downloaded. On your table, one square is {distance}.": "VTTの書き出しを保存しました。卓上では1マスが{distance}です。",
+    "This would cut the shape in two. Clear a passage with the brush instead.": "形が二つに分かれてしまいます。代わりにブラシで通路を開いてください。"
   }
 }

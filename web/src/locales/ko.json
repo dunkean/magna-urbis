@@ -4113,8 +4113,6 @@
   "Centre": "가운데로",
   "Add pin": "핀 추가",
   "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "기존 경로를 유지하면 옮긴 장소가 끊길 수 있습니다. 경로를 다시 계산하면 고정된 정착지가 다시 연결됩니다.",
-  "Keep existing routes": "기존 경로 유지",
-  "Recalculate regional routes": "지역 경로 다시 계산",
   "Edit quarter outlines": "구역 윤곽 편집",
   "Edit block outlines": "블록 윤곽 편집",
   "Edit parcel outlines": "필지 윤곽 편집",
@@ -4695,5 +4693,12 @@
   "Ring street": "순환로",
   "Dead end": "막다른 골목",
   "Lane along the wall": "성벽을 따라 난 길",
-  "Edge of the town": "마을 가장자리"
+  "Edge of the town": "마을 가장자리",
+  "Redraw the roads and fields?": "도로와 밭을 다시 그릴까요?",
+  "The roads, fields and woods still follow the place you left.": "도로, 밭, 숲이 아직 이전 위치를 따르고 있습니다.",
+  "Leave them": "그대로 두기",
+  "Redraw them": "다시 그리기",
+  "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "한 칸은 말 하나가 차지하는 자리입니다. MapTool에서 말의 크기가 맞도록 도시나 구역만 잘라내세요.",
+  "VTT export downloaded. On your table, one square is {distance}.": "VTT 내보내기를 받았습니다. 테이블에서 한 칸은 {distance}입니다.",
+  "This would cut the shape in two. Clear a passage with the brush instead.": "모양이 둘로 나뉩니다. 대신 브러시로 통로를 여세요."
 }

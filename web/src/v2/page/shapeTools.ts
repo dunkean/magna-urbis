@@ -44,6 +44,7 @@ const TOO_SMALL = 'No building fits on this ground: it is too small or too narro
 const LEAST_GROUND = 100;
 const NOT_THERE = 'The quarter cannot be drawn in this outline. Pull another point, or pull it less far.';
 
+const LOT_GONE = 'A lot whose content you chose would lose its place there. Pull the outline less far, or give that lot back the content of its culture first.';
 const WALL_WAITS = 'The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.';
 const TEXTS = [
   'The house would stand on another building.',
@@ -57,6 +58,7 @@ const TEXTS = [
   NO_STREET,
   TOO_SMALL,
   NOT_THERE,
+  LOT_GONE,
   'Draw a road here',
   'Move a wall',
   'Put the outline back',
@@ -149,7 +151,10 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
   const handles = createShapeHandles({ map, projection: () => state.client.viewer.projection(), groundAt: (sx, sy) => state.client.groundAt(sx, sy, map.clientWidth, map.clientHeight), busy: () => state.busy });
   let current: ShapeSelection | undefined, session: HandleActions | undefined;
 
-  const failure = (error: unknown): string => (/could not draw quarter/.test(String(error)) ? NOT_THERE : `${translate('The edit could not be applied; the previous state is kept.')} ${error instanceof Error ? error.message : String(error)}`);
+  const failure = (error: unknown): string => {
+    const why = error instanceof Error ? error.message : String(error);
+    return /could not draw quarter/.test(why) ? NOT_THERE : /House edit refused/.test(why) ? LOT_GONE : `${translate('The edit could not be applied; the previous state is kept.')} ${translate(why)}`;
+  };
   const show = (shape: HandleShape, next: HandleActions): void => {
     session = next;
     handles.show([shape], next);

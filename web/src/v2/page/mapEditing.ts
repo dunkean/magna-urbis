@@ -116,13 +116,14 @@ export function createMapEditingActions(state: PageState, actions: PageActions) 
 }
 
 /** Finish of a road session: the towns the edited roads reach are rebuilt (only their affected blocks) or keep their
- * buildings and only adapt their accesses, as the user chooses. Undefined: the user goes on editing. */
-async function prepareRoadEdit(state: PageState, actions: PageActions, before: World, next: World): Promise<World | undefined> {
+ * buildings and only adapt their accesses, as the user chooses; those in `agreed` are rebuilt without asking again.
+ * Undefined: the user goes on editing. */
+async function prepareRoadEdit(state: PageState, actions: PageActions, before: World, next: World, agreed: readonly string[]): Promise<World | undefined> {
   // A run already in progress would race the town rebuild: the session stays open (the editor reports the error).
   if (state.busy) throw new Error(DIRECT_EDIT_BUSY);
   const keys = roadAffectedTowns(before, next);
   if (!keys.length) return { ...next, stats: { ...next.stats, 'v2.roadEditReport': translate('Road edits applied. No settlement needs rebuilding.') } };
-  const towns = keys.filter(key => roadTownNeedsChoice(next, key));
+  const towns = keys.filter(key => !agreed.includes(key) && roadTownNeedsChoice(next, key));
   let choice: 'access' | 'rebuild' | 'edit' = 'access';
   if (towns.length) {
     const answer = await chooseAction({
@@ -141,7 +142,7 @@ async function prepareRoadEdit(state: PageState, actions: PageActions, before: W
     if (choice === 'edit') return undefined;
     if (state.busy) throw new Error(DIRECT_EDIT_BUSY);
   }
-  const rebuild = keys.filter(key => !roadTownNeedsChoice(next, key) || choice === 'rebuild'),
+  const rebuild = keys.filter(key => !towns.includes(key) || choice === 'rebuild'),
     access = choice === 'rebuild' ? [] : towns;
   await state.smallPlaces?.stop();
   actions.setBusy(true, true);
@@ -235,7 +236,9 @@ export function outlineResult(before: World, updated: World, edit: ContourEdit):
   const targets = editableContours(updated, edit.target.kind),
     actual = targets.find(t => t.town === edit.target.town && t.id === edit.target.id);
   const unchanged = edit.parts ? targets.length <= editableContours(before, edit.target.kind).length : edit.shape ? actual && controlledContour(edit.target.shape, actual.shape) === actual.shape : !!actual;
-  return { warning: warnings.find(w => !previous.includes(w) && pattern.test(w)) ?? (unchanged ? (warnings.find(w => pattern.test(w)) ?? translate(OUTLINE_KEPT)) : undefined), kept: !!unchanged };
+  const warning = warnings.find(w => !previous.includes(w) && pattern.test(w)) ?? (unchanged ? (warnings.find(w => pattern.test(w)) ?? OUTLINE_KEPT) : undefined);
+  // The engine names a lot by its internal key: the reader has it under his eyes.
+  return { warning: warning && translate(warning).replace(/\s+\S+\/\S+/g, ''), kept: !!unchanged };
 }
 
 export function mountMapEditing(state: PageState, actions: PageActions): void {
@@ -306,7 +309,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
 
   state.riverEditor = mountNetworkEditor({ ...networkHost, panel: riverEditorHost, tools: ['rivers', 'riverDraw', 'addRiver'] });
 
-  state.roadEditor = mountNetworkEditor({ ...networkHost, panel: $('#edit-roads'), tools: ['roads', 'draw'], prepareRoadEdit: (before, next) => prepareRoadEdit(state, actions, before, next) });
+  state.roadEditor = mountNetworkEditor({ ...networkHost, panel: $('#edit-roads'), tools: ['roads', 'draw'], prepareRoadEdit: (before, next, agreed) => prepareRoadEdit(state, actions, before, next, agreed) });
 
   $('#network-tool-slot').append($('.v2-network-shortcuts'));
 
@@ -357,7 +360,10 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     commit: async positions => {
       const world = networkHost.getWorld();
       if (!world || state.busy) return;
-      await commitTownMoves(world, state.settings, positions, { apply: actions.applyDirectMapEdit, generate: actions.generate, askRoads: askTownMoveRoads });
+      const move = () => commitTownMoves(world, state.settings, positions, { apply: actions.applyDirectMapEdit, generate: actions.generate, askRoads: askTownMoveRoads });
+      // One gesture, one undo: the roads computed again for the move belong to it and keep the earlier edits.
+      const history = editHistoryOf(state);
+      await (history ? history.edit('Settlement edit', move) : move());
     },
   });
 }

@@ -658,6 +658,8 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   let settling: ReturnType<typeof setTimeout> | undefined;
   function syncPlacement(): void {
     clearTimeout(settling);
+    // A narrow screen needs the map to place the building on.
+    root.classList.toggle('building-window-placing', placing);
     // Refreshed in the middle of an edit (a road, an undo): the buttons come back once it is done.
     if (state.busy && root.isConnected) settling = setTimeout(syncPlacement, 200);
     const list = placedBuildings(),

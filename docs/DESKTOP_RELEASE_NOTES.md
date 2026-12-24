@@ -4,10 +4,16 @@
 - New interface: the published page starts with it. A built page could wait forever on its loading screen.
 - New interface: every setting in one panel, with a search, a Changed filter, and what each redraw replaces and keeps. Light and dark themes, and a phone layout.
 - New interface: short cards for houses, lots, blocks, quarters, towns, roads, farms and fields, with every setting under Advanced.
+- New interface: cards keep their redraw button in sight, fit the window, and no longer hide what you centre on. The brush stays in hand after undo and redo.
 - New interface: illustration, export, battlemaps, real places and the building window open beside the map, and each editing tool has a single panel.
 - New interface: small tool trays that leave the map in sight, with the shortcuts of each tool behind Advanced.
-- New interface: the Land use tool selects what is already on the map. Point at a field, a wood or a marsh to see its outline, click it, then pick another type, pull its points or remove it. Paint is beside it.
-- New interface: objects are outlined under the pointer before you click.
+- New interface: three colour themes in the menu under the map's name. The original Magna Urbis colours, olive brown and gold, are the default; light and dark are beside them.
+- New interface: a Generate tool stays in the tool bar. Its panel stands beside the map and runs the relief, the places and the towns one step at a time, or everything at once. Opening another tool on an empty page no longer leaves you without a way to generate.
+- New interface: the Land use tool selects what is already on the map. Click a field, a wood or a marsh, then pick another type, pull its points or remove it. Paint is beside it.
+- New interface: houses, quarters, walls and other objects are outlined under the pointer before you click. Large outlines such as woods are left out, so the pointer stays fluid.
+- A large wood can be selected without slowing the map down: its points appear around the pointer only, and the map no longer freezes while you move or pull a point.
+- An outline pulled over itself closes where it meets, and a clearing shut in becomes a hole. Before, the change was refused.
+- Large areas are shown in hectares or square kilometres.
 - New interface: the walk and flight controls, relief height, 3D trees and view depth are back in the tilted view, with the overview, the position under the pointer, the seed and the population of a new map, and all colour, text, light and name settings.
 - New interface: the search also finds tools, brushes, styles and shortcuts.
 - New interface: the search also finds streets, rivers, woods, quarters and buildings by their name, and takes you there.
@@ -40,6 +46,9 @@
 - 3D exports: one named object per building, ready to be moved or animated in Blender. OBJ and Unity files have them too; in glTF each stands on its own foot.
 - Imported real places: buildings keep their real names, and their storeys, height, roof and removal show in the top view, in 3D and in every export.
 - Moving a town: Put it here and Put it back stand beside the moved town, Enter and Escape do the same, and the town whose card is open is already chosen.
+- Moving a town moves its roofs and 3D volumes too, and its fields and woods can be redrawn with its roads. One undo takes everything back.
+- A moved town can be edited like any other: the use of a lot, block and quarter changes, and outlines drawn before the move.
+- A town can still be edited after its roads or a neighbouring town changed.
 - The first town placed on an empty map keeps the culture and the name you give it.
 - Dry land painted over a lake makes an island or fills the lake. Rivers drawn or removed by hand stay as they are after a stroke of sea, land or lake.
 - Rivers can be up to 1,500 m wide.
@@ -51,6 +60,11 @@
 - Full interface: the top bar fits the window again in every language with the two interface buttons.
 - The new interface and its editing tools speak all 12 languages of the app. Older untranslated texts of the outline editor and of the bridge and ford review are translated too.
 - Resize, move or turn a house directly on the map by its handles: walls, roof and measurements follow.
+- Duplicate a house: a copy follows the pointer, a click places it, and it can be edited like the original.
+- Undoing an inn, or any other lot choice, also takes the choice back.
+- The wall tool works on towns without a wall, and the wall and road tools hand back the pointer when finished.
+- Editing a street asks one question instead of two, with its delete button at the top.
+- Place a building is directly in the building tools.
 - Move the boundaries of lots and blocks by their handles, with the mouse or a finger. Pull a quarter outline and only that quarter is drawn again; pull a town wall, then choose when to redraw.
 - Choose what a quarter or a block becomes in one click: housing, market, crafts, palace, cathedral, garden, square, harbour or nothing. The other quarters stay as they are.
 - Unbuilt and emptied quarters and blocks can be selected and given a use.

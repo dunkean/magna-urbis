@@ -4113,8 +4113,6 @@
   "Centre": "Centra",
   "Add pin": "Aggiungi segnaposto",
   "Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.": "Mantenendo i percorsi esistenti, i luoghi spostati potrebbero restare scollegati. Ricalcolandoli si ricollegano gli insediamenti fissi.",
-  "Keep existing routes": "Mantieni i percorsi",
-  "Recalculate regional routes": "Ricalcola i percorsi regionali",
   "Edit quarter outlines": "Modifica contorni dei quartieri",
   "Edit block outlines": "Modifica contorni degli isolati",
   "Edit parcel outlines": "Modifica contorni dei lotti",
@@ -4695,5 +4693,12 @@
   "Ring street": "Via di circonvallazione",
   "Dead end": "Vicolo cieco",
   "Lane along the wall": "Vicolo lungo le mura",
-  "Edge of the town": "Margine della città"
+  "Edge of the town": "Margine della città",
+  "Redraw the roads and fields?": "Ridisegnare strade e campi?",
+  "The roads, fields and woods still follow the place you left.": "Strade, campi e boschi seguono ancora il luogo precedente.",
+  "Leave them": "Lasciarli così",
+  "Redraw them": "Ridisegnarli",
+  "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "Una casella è lo spazio di una miniatura. Inquadra una città o un quartiere per avere pedine della misura giusta in MapTool.",
+  "VTT export downloaded. On your table, one square is {distance}.": "Esportazione VTT scaricata. Sul tuo tavolo una casella vale {distance}.",
+  "This would cut the shape in two. Clear a passage with the brush instead.": "La forma verrebbe tagliata in due. Apra piuttosto un passaggio con il pennello."
 }

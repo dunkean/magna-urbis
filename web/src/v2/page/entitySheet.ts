@@ -165,7 +165,8 @@ export function renameEntity(state: PageState, actions: PageActions, heading: HT
   field.select();
 }
 /** Brings the camera over the entity, close enough to see it. */
-export function centreOnEntity(state: PageState, entity: Entity): void {
+/** `room`: the pixels of the map its size may take. */
+export function centreOnEntity(state: PageState, entity: Entity, room = 0.5 * Math.min($('#map').clientWidth, $('#map').clientHeight)): void {
   const points = entity.rings.flat(),
     xs = points.map(p => p.x),
     ys = points.map(p => p.y);
@@ -173,7 +174,7 @@ export function centreOnEntity(state: PageState, entity: Entity): void {
   const view = state.client.viewer.getView(),
     focus: Vec2 = near ? { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 } : entity.point,
     span = near ? Math.max(30, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) : 0;
-  const fit = span ? Math.min(6, (0.5 * Math.min($('#map').clientWidth, $('#map').clientHeight)) / span) : view.scale;
+  const fit = span ? Math.min(6, room / span) : view.scale;
   // A tilted camera stays tilted; a walk or a flight returns to the orbit there.
   state.client.viewer.setView({ cx: focus.x, cy: focus.y, scale: fit, pitch: view.eye === undefined ? view.pitch : 1, yaw: view.yaw });
 }

@@ -13,7 +13,9 @@ import { composeTransforms, suggestPlacement, transformBuilding, type BuildingTr
 import { buildingVolumeId } from './worldPicking';
 import { esc } from './dom';
 import { editHistoryOf } from './editHistory';
+import { registerTexts } from '../editTexts';
 
+registerTexts(['Duplicate a house']);
 registerMessages({
   'Place and protect': { en: 'Place and protect', fr: 'Placer et protéger' },
   'Move east': { en: 'Move east', fr: 'Déplacer vers l’est' },
@@ -40,10 +42,6 @@ registerMessages({
   'House protected.': { en: 'House protected.', fr: 'Maison protégée.' },
   'Protection removed.': { en: 'Protection removed.', fr: 'Protection retirée.' },
   'Copy removed.': { en: 'Copy removed.', fr: 'Copie supprimée.' },
-  'This house is a copy: move or delete it here; edit the original for other properties.': {
-    en: 'This house is a copy: move or delete it here; edit the original for other properties.',
-    fr: 'Cette maison est une copie : déplacez-la ou supprimez-la ici ; modifiez l’original pour les autres propriétés.',
-  },
   'Engine houses: the map footprint moves; the detailed 3D model is rebuilt by the engine on the next building regeneration and may not follow a move.': {
     en: 'Engine houses: the map footprint moves; the detailed 3D model is rebuilt by the engine on the next building regeneration and may not follow a move.',
     fr: 'Maisons du moteur : l’emprise se déplace sur la carte ; le modèle 3D détaillé est reconstruit par le moteur à la prochaine régénération du bâtiment et peut ne pas suivre le déplacement.',
@@ -104,7 +102,7 @@ export function parcelEditScope(state: PageState, settlement: string, parcelId: 
       .filter(Boolean),
   );
   const edited = state.mods.filter(isBuildingEdit).filter(m => m.settlement === settlement && m.nativeId && ids.has(m.nativeId));
-  const keys = new Set(edited.filter(m => m.op !== 'protect').map(m => m.nativeId));
+  const keys = new Set(edited.filter(m => m.op !== 'protect' && m.op !== 'copy').map(m => m.nativeId));
   const protectedKeys = new Set(edited.filter(m => m.op === 'protect').map(m => m.nativeId));
   return { count: ids.size, customized: keys.size, unprotected: [...keys].filter(k => !protectedKeys.has(k)).length };
 }
@@ -147,6 +145,27 @@ export async function commitHouseEdit(state: PageState, actions: Pick<PageAction
   return history ? history.edit(label, run) : run();
 }
 
+/** The retained edit of a new copy of the house, moved by `by` from where it stands. Copies start from the generated footprint. */
+function copyEditOf(state: PageState, target: HouseEditTarget, by: BuildingTransform): BuildingEdit {
+  const { settlement, index, nativeId, signature } = target.edit,
+    copyId = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  return { type: 'building', op: 'copy', settlement, index, nativeId, signature, patch: { ...(target.copyId && houseTransformEdit(state, target)?.patch) }, transform: composeTransforms(houseTransformEdit(state, target)?.transform, by), copyId, keep: { ...target.source } };
+}
+const copyIndexOf = (world: World, { settlement, copyId }: BuildingEdit): number => (townUrban(world, settlement)?.buildings ?? []).findIndex(b => buildingOrigin(b)?.copyId === copyId);
+/** Adds a copy of the house, moved by `by`, and opens it. Any free ground does: the lot of the original does not hold it. */
+export async function duplicateHouse(state: PageState, actions: PageActions, hit: Hit, by: BuildingTransform): Promise<void> {
+  const target = houseEditTarget(state, hit);
+  if (!target) return;
+  const edit = copyEditOf(state, target, by);
+  try {
+    const world = await commitHouseEdit(state, actions, [...state.mods, edit], 'Duplicate a house'),
+      index = world ? copyIndexOf(world, edit) : -1;
+    if (index >= 0) actions.showBuilding({ settlement: hit.settlement, index, building: townUrban(world!, hit.settlement)!.buildings[index] });
+  } catch (error) {
+    actions.toast(`${t('The house edit could not be applied; the previous state is kept.')} ${String(error)}`, true);
+  }
+}
+
 export function mountHouseEditTools(host: HTMLElement, state: PageState, actions: PageActions, hit: Hit): void {
   const target = houseEditTarget(state, hit);
   if (!target || !state.world) return;
@@ -162,7 +181,7 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
   section.open = true;
   setHTML(
     section,
-    `<summary>${esc(t('Place and protect'))}</summary>${target.copyId ? `<p class="hint">${esc(t('This house is a copy: move or delete it here; edit the original for other properties.'))}</p>` : ''}<div class="control-grid"><div><label class="label">${esc(t('Move east'))} (${esc(unit)})</label><input data-house-move="dx" type="number" step="any" value="0"></div><div><label class="label">${esc(t('Move north'))} (${esc(unit)})</label><input data-house-move="dy" type="number" step="any" value="0"></div><div><label class="label">${esc(t('Rotate (°)'))}</label><input data-house-move="angle" type="number" step="any" min="-360" max="360" value="0"></div></div><p class="hint" data-house-placement></p><div class="v2-edit-actions"><button class="small" data-house-op="move">${esc(t('Move / rotate'))}</button><button class="small" data-house-op="copy">${esc(t('Duplicate'))}</button><button class="small quiet" data-house-op="suggest" hidden>${esc(t('Use suggestion'))}</button><button class="small quiet" data-house-op="delete">${esc(t('Delete house'))}</button>${target.copyId ? '' : `<button class="small quiet" data-house-op="restore">${esc(t('Restore original'))}</button>`}</div>${target.copyId ? '' : `<label class="label"><input type="checkbox" data-house-protect${isProtected ? ' checked' : ''}> ${esc(t('Protect from parent regeneration'))}</label>`}${native ? `<p class="hint">${esc(t('Engine houses: the map footprint moves; the detailed 3D model is rebuilt by the engine on the next building regeneration and may not follow a move.'))}</p>` : ''}${deleted.length ? `<p class="label">${esc(t('Deleted houses in this town'))}</p><ul class="house-deleted">${deleted.map((m, i) => `<li>${esc(m.keep?.kind ?? generatedTownUrban(state.pristine!, m.settlement)?.buildings[m.index]?.kind ?? 'house')} ${m.index + 1} <button class="small quiet" data-house-undelete="${i}">${esc(t('Restore'))}</button></li>`).join('')}</ul>` : ''}`,
+    `<summary>${esc(t('Place and protect'))}</summary><div class="control-grid"><div><label class="label">${esc(t('Move east'))} (${esc(unit)})</label><input data-house-move="dx" type="number" step="any" value="0"></div><div><label class="label">${esc(t('Move north'))} (${esc(unit)})</label><input data-house-move="dy" type="number" step="any" value="0"></div><div><label class="label">${esc(t('Rotate (°)'))}</label><input data-house-move="angle" type="number" step="any" min="-360" max="360" value="0"></div></div><p class="hint" data-house-placement></p><div class="v2-edit-actions"><button class="small" data-house-op="move">${esc(t('Move / rotate'))}</button><button class="small" data-house-op="copy">${esc(t('Duplicate'))}</button><button class="small quiet" data-house-op="suggest" hidden>${esc(t('Use suggestion'))}</button><button class="small quiet" data-house-op="delete">${esc(t('Delete house'))}</button>${target.copyId ? '' : `<button class="small quiet" data-house-op="restore">${esc(t('Restore original'))}</button>`}</div>${target.copyId ? '' : `<label class="label"><input type="checkbox" data-house-protect${isProtected ? ' checked' : ''}> ${esc(t('Protect from parent regeneration'))}</label>`}${native ? `<p class="hint">${esc(t('Engine houses: the map footprint moves; the detailed 3D model is rebuilt by the engine on the next building regeneration and may not follow a move.'))}</p>` : ''}${deleted.length ? `<p class="label">${esc(t('Deleted houses in this town'))}</p><ul class="house-deleted">${deleted.map((m, i) => `<li>${esc(m.keep?.kind ?? generatedTownUrban(state.pristine!, m.settlement)?.buildings[m.index]?.kind ?? 'house')} ${m.index + 1} <button class="small quiet" data-house-undelete="${i}">${esc(t('Restore'))}</button></li>`).join('')}</ul>` : ''}`,
   );
   host.append(section);
   const field = (name: string) => section.querySelector<HTMLInputElement>(`[data-house-move="${name}"]`)!;
@@ -220,13 +239,8 @@ export function mountHouseEditTools(host: HTMLElement, state: PageState, actions
     const { report } = preview(copy);
     if (report && !report.ok && !suggested) return refuse(report, copy);
     if (copy) {
-      const copyId = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      // Copy transforms are relative to the generated footprint: compose with the copy's or the moved original's.
-      const base = copyEdit ?? { ...target.edit };
-      const ownMove = state.mods.find(m => own(m) && m.op === 'transform') as BuildingEdit | undefined;
-      const composed = composeTransforms(copyEdit ? copyEdit.transform : ownMove?.transform, transform);
-      const edit: BuildingEdit = { type: 'building', op: 'copy', settlement: base.settlement, index: base.index, nativeId: base.nativeId, signature: base.signature, patch: {}, transform: composed, copyId };
-      commit([...state.mods, edit], t('House duplicated.'), world => (townUrban(world, hit.settlement)?.buildings ?? []).findIndex(b => buildingOrigin(b)?.copyId === copyId));
+      const edit = copyEditOf(state, target, transform);
+      commit([...state.mods, edit], t('House duplicated.'), world => copyIndexOf(world, edit));
       return;
     }
     commit(withHouseTransform(state, target, transform), t('House moved.'), findSource);

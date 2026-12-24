@@ -68,7 +68,6 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         // Edits name the generated source building: displayed indices shift once houses are deleted or copied.
         const target = houseEditTarget(state, hit);
         if (!target) throw new Error('Source building not found.');
-        if (target.copyId) throw new Error('This house is a copy: move or delete it here; edit the original for other properties.');
         const source = target.source;
         const json = JSON.parse($<HTMLTextAreaElement>('#house-json').value);
         const patch = validateBuildingPatch({
@@ -81,7 +80,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
         const edit: BuildingEdit = { type: 'building', ...target.edit, patch };
         // Only this house's metadata edit is replaced: its move, deletion, protection and copies stay.
         if (state.busy) throw new Error('Wait for the current operation to finish.');
-        const next = [...state.mods.filter(m => !(isBuildingEdit(m) && (m.op ?? 'patch') === 'patch' && sameSourceBuilding(m, edit))), edit];
+        const next = target.copyId ? state.mods.map(m => (isBuildingEdit(m) && m.copyId === target.copyId ? { ...m, patch } : m)) : [...state.mods.filter(m => !(isBuildingEdit(m) && (m.op ?? 'patch') === 'patch' && sameSourceBuilding(m, edit))), edit];
         // One transaction: drawn first, recorded as one undo step, the previous state back if the drawing fails.
         void commitHouseEdit(state, actions, next).then(
           world => world && actions.toast('House edited and retained in the project.'),

@@ -106,6 +106,18 @@ describe('isolated building edits', () => {
     expect(buildingOrigin(buildings[3])?.copyId).toBe('c1');
     expect(sourceBuildingOf(w, r, 'main', 3)).toMatchObject({ index: 0, copyId: 'c1' });
   });
+  it('a copy keeps its place and its own roof once its original is drawn otherwise', () => {
+    const w = lotOfThree(),
+      copy = edit(w, 0, { op: 'copy', copyId: 'c1', transform: { dx: 0, dy: 20, angle: 0 }, patch: { roof: 'hip' }, keep: { ...w.urban!.buildings[0] } });
+    const redrawn = lotOfThree();
+    redrawn.urban!.buildings[0].poly = square(0, 0, 8);
+    const r = applyBuildingEdits(redrawn, [copy]);
+    expect(r.skipped).toBe(0);
+    const shown = r.world.urban!.buildings[3];
+    expect(shown.poly).toEqual(square(0, 20));
+    expect(shown.roof).toBe('hip');
+    expect(sourceBuildingOf(redrawn, r.world, 'main', 3)).toMatchObject({ copyId: 'c1', signature: copy.signature });
+  });
   it('a copy never carries the native identity of its source', () => {
     const w = lotOfThree();
     Object.assign(w.urban!.buildings[0], { nativeId: 'n0', nativeRequestId: 'r0' });

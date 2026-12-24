@@ -182,5 +182,12 @@
  "Ring street": "Rue de ceinture",
  "Dead end": "Impasse",
  "Lane along the wall": "Chemin de ronde",
- "Edge of the town": "Limite de la ville"
+ "Edge of the town": "Limite de la ville",
+ "Redraw the roads and fields?": "Redessiner les routes et les champs ?",
+ "The roads, fields and woods still follow the place you left.": "Les routes, les champs et les bois suivent encore l’ancien emplacement.",
+ "Leave them": "Les laisser",
+ "Redraw them": "Les redessiner",
+ "One square is the space of one figure. Crop to a town or a district for correctly sized tokens in MapTool.": "Une case est la place d’une figurine. Cadrez une ville ou un quartier pour des pions à la bonne taille dans MapTool.",
+ "VTT export downloaded. On your table, one square is {distance}.": "Export VTT téléchargé. Sur votre table, une case vaut {distance}.",
+ "This would cut the shape in two. Clear a passage with the brush instead.": "La forme serait coupée en deux. Ouvrez plutôt un passage au pinceau."
 }

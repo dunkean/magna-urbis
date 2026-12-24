@@ -26,8 +26,9 @@ export interface NativeSceneEdits {
   moves: Map<string, NativeMove[]>;
   /** Footprint rings (generated geometry) of removed projected pieces: deleted, or displaced by a reinstated house. */
   removed: Map<string, Polygon[]>;
-  /** Copies: the source native building moved by `move`, with a new id; `shown` is the 2D copy (stand-in source). */
-  copies: { nativeId?: string; copyId: string; move: NativeMove; shown: UrbanBuilding }[];
+  /** Copies: the source native building moved by `move`, with a new id; `shown` is the 2D copy (stand-in source). `alone`:
+   * no run draws the source as it was copied any more. `patch`: storeys, height or roof of the copy alone. */
+  copies: { nativeId?: string; copyId: string; move: NativeMove; shown: UrbanBuilding; alone?: boolean; patch?: { before: UrbanBuilding; after: UrbanBuilding } }[];
   /** Protected houses a regeneration removed or reshaped, reinstated in 2D: `shown` is their final 2D building. */
   reinstated: { nativeId?: string; key: string; shown: UrbanBuilding }[];
   /** Ids of protected houses still generated: their native model is remembered to reinstate it after a regeneration. */
@@ -274,9 +275,9 @@ export function applyNativeSceneEdits(scene: PlacementBatch, edits: NativeSceneE
     buildings.push(model ? moveAll(model, edits.moves.get(model.id)) : standInPlacedBuilding(r.shown, r.nativeId ?? r.key, (r.nativeId && byId.get(r.nativeId)) || template));
   }
   for (const copy of edits.copies) {
-    const source = copy.nativeId ? (byId.get(copy.nativeId) ?? protectedModels.get(`${town}|${copy.nativeId}`)) : undefined;
+    const source = copy.nativeId ? ((copy.alone ? undefined : byId.get(copy.nativeId)) ?? protectedModels.get(`${town}|${copy.nativeId}`)) : undefined;
     const id = copyBuildingId(copy.nativeId ?? 'house', copy.copyId);
-    buildings.push(source ? transformPlacedBuilding(patchNative(source, edits.patched.get(source.id)), copy.move.t, copy.move.pivot, id) : standInPlacedBuilding(copy.shown, id, template));
+    buildings.push(source ? transformPlacedBuilding(patchNative(source, copy.patch ? [copy.patch] : edits.patched.get(source.id)), copy.move.t, copy.move.pivot, id) : standInPlacedBuilding(copy.shown, id, template));
   }
   return { ...scene, buildings };
 }
