@@ -45,6 +45,8 @@ registerMessages(
 );
 /** Announces the picked entity and those that hold it (`detail`), or nothing when the sheet closes. */
 export const SHEET_EVENT = 'v2-entity-sheet';
+/** Nothing was picked at the point (`detail`); `preventDefault` says that somebody else shows it. */
+export const EMPTY_PICK_EVENT = 'v2-entity-none';
 /** Pixels round the click within which a line (road, wall, river) is picked. */
 const PICK_PX = 6;
 /** Edit modes that keep the sheet: the selection itself and the runs it starts. */
@@ -127,6 +129,60 @@ export function entityEditors(state: PageState, actions: PageActions): EntityEdi
   };
 }
 
+/** `heading` becomes a name field. An unnamed entity starts empty: the typed name goes to the label that names it. */
+export function renameEntity(state: PageState, actions: PageActions, heading: HTMLElement, entity: Entity, facts: EntityFacts, done: () => void): void {
+  const name = facts.name!,
+    current = name.unnamed ? '' : facts.title;
+  const field = document.createElement('input');
+  field.type = 'text';
+  field.className = 'place-title-input';
+  field.maxLength = TOPONYM_MAX_LENGTH;
+  field.value = current;
+  field.placeholder = translate('Type a name');
+  field.setAttribute('aria-label', translate(name.unnamed ? 'Name it' : 'Rename'));
+  let ended = false;
+  const finish = (commit: boolean): void => {
+    if (ended) return;
+    ended = true;
+    if (commit && field.value.trim() !== current && renameToponym(state.settings, name, field.value)) {
+      // An author label bound to the entity (a block) stands inside it.
+      const edit = name.id.startsWith('free:') ? state.settings.naming?.labels?.[name.id] : undefined;
+      if (edit && !edit.anchor && entity.rings[0]?.length) edit.anchor = inscribed(entity.rings[0], entity.rings.slice(1)).c;
+      void actions.redrawNames();
+    }
+    done();
+  };
+  field.onkeydown = event => {
+    if (event.key === 'Enter') finish(true);
+    else if (event.key === 'Escape') {
+      event.stopPropagation();
+      finish(false);
+    }
+  };
+  field.onblur = () => finish(true);
+  heading.replaceChildren(field);
+  field.focus();
+  field.select();
+}
+/** Brings the camera over the entity, close enough to see it. */
+export function centreOnEntity(state: PageState, entity: Entity): void {
+  const points = entity.rings.flat(),
+    xs = points.map(p => p.x),
+    ys = points.map(p => p.y);
+  const near = ['building', 'gate', 'tower', 'moat', 'fort', 'wall', 'bridge', 'harbour', 'farm', 'isolated', 'parcel', 'block', 'quarter', 'settlement', 'lake'].includes(entity.kind) && points.length > 0;
+  const view = state.client.viewer.getView(),
+    focus: Vec2 = near ? { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 } : entity.point,
+    span = near ? Math.max(30, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) : 0;
+  const fit = span ? Math.min(6, (0.5 * Math.min($('#map').clientWidth, $('#map').clientHeight)) / span) : view.scale;
+  // A tilted camera stays tilted; a walk or a flight returns to the orbit there.
+  state.client.viewer.setView({ cx: focus.x, cy: focus.y, scale: fit, pitch: view.eye === undefined ? view.pitch : 1, yaw: view.yaw });
+}
+export function pinEntity(state: PageState, actions: PageActions, entity: Entity): void {
+  (state.settings.pins ??= []).push({ x: Math.round(entity.point.x), y: Math.round(entity.point.y) });
+  actions.touchRecipe();
+  actions.toast('Pin added. Pins are shared with the map code.');
+}
+
 export function createEntitySheet(state: PageState, actions: PageActions) {
   let sheet: HTMLElement | undefined,
     /** The shown entity, then those that hold it. */
@@ -186,41 +242,6 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     node.onclick = run;
     return node;
   }
-  /** The title becomes a name field. An unnamed entity starts empty: the typed name goes to the label that names it. */
-  function rename(heading: HTMLElement, entity: Entity, facts: EntityFacts): void {
-    const name = facts.name!,
-      current = name.unnamed ? '' : facts.title;
-    const field = document.createElement('input');
-    field.type = 'text';
-    field.className = 'place-title-input';
-    field.maxLength = TOPONYM_MAX_LENGTH;
-    field.value = current;
-    field.placeholder = translate('Type a name');
-    field.setAttribute('aria-label', translate(name.unnamed ? 'Name it' : 'Rename'));
-    let done = false;
-    const finish = (commit: boolean): void => {
-      if (done) return;
-      done = true;
-      if (commit && field.value.trim() !== current && renameToponym(state.settings, name, field.value)) {
-        // An author label bound to the entity (a block) stands inside it.
-        const edit = name.id.startsWith('free:') ? state.settings.naming?.labels?.[name.id] : undefined;
-        if (edit && !edit.anchor && entity.rings[0]?.length) edit.anchor = inscribed(entity.rings[0], entity.rings.slice(1)).c;
-        void actions.redrawNames();
-      }
-      render();
-    };
-    field.onkeydown = event => {
-      if (event.key === 'Enter') finish(true);
-      else if (event.key === 'Escape') {
-        event.stopPropagation();
-        finish(false);
-      }
-    };
-    field.onblur = () => finish(true);
-    heading.replaceChildren(field);
-    field.focus();
-    field.select();
-  }
   /** Opens the editor of the entity, on the level it edits. A map editor closes the sheet (its own mode). */
   function edit(entity: Entity): boolean {
     const editor = entityEditor(entity.kind);
@@ -234,23 +255,6 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     if (state.busy) return;
     if (entity.kind === 'settlement') actions.rerollTown(entity.town!);
     else if (entity.kind === 'quarter' || entity.kind === 'block' || entity.kind === 'parcel') actions.rerollSubdivision(entity.kind, entity.point, entity.town);
-  }
-  function centre(entity: Entity): void {
-    const points = entity.rings.flat(),
-      xs = points.map(p => p.x),
-      ys = points.map(p => p.y);
-    const near = ['building', 'gate', 'tower', 'moat', 'fort', 'wall', 'bridge', 'harbour', 'farm', 'isolated', 'parcel', 'block', 'quarter', 'settlement', 'lake'].includes(entity.kind) && points.length > 0;
-    const view = state.client.viewer.getView(),
-      focus: Vec2 = near ? { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 } : entity.point,
-      span = near ? Math.max(30, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) : 0;
-    const fit = span ? Math.min(6, (0.5 * Math.min($('#map').clientWidth, $('#map').clientHeight)) / span) : view.scale;
-    // A tilted camera stays tilted; a walk or a flight returns to the orbit there.
-    state.client.viewer.setView({ cx: focus.x, cy: focus.y, scale: fit, pitch: view.eye === undefined ? view.pitch : 1, yaw: view.yaw });
-  }
-  function pin(entity: Entity): void {
-    (state.settings.pins ??= []).push({ x: Math.round(entity.point.x), y: Math.round(entity.point.y) });
-    actions.touchRecipe();
-    actions.toast('Pin added. Pins are shared with the map code.');
   }
   function render(): void {
     const [entity, ...parents] = chain,
@@ -276,7 +280,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
       pencil.append(lineIcon('pencil'));
       pencil.title = translate(facts.name.unnamed ? 'Name it' : 'Rename');
       pencil.setAttribute('aria-label', pencil.title);
-      pencil.onclick = () => rename(title, entity, facts);
+      pencil.onclick = () => renameEntity(state, actions, title, entity, facts, render);
       title.append(pencil);
     }
     root.append(shut, type, title);
@@ -315,8 +319,8 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     if (editor && (editor !== 'walls' || entity.fortification)) bar.append(button('Edit', () => void edit(entity)));
     if (['parcel', 'block', 'quarter', 'settlement'].includes(entity.kind)) bar.append(button('Redraw', () => redraw(entity), 'Redraw this place or area differently'));
     bar.append(
-      button('Centre', () => centre(entity)),
-      button('Add pin', () => pin(entity)),
+      button('Centre', () => centreOnEntity(state, entity)),
+      button('Add pin', () => pinEntity(state, actions, entity)),
     );
     root.append(list, bar);
     if (entity.kind === 'farm' && !state.busy) mountFarmEdit(root, state, actions, entity.index);
@@ -352,7 +356,8 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     const found = entitiesAt(state.world, point, tolerance, picked);
     if (!found.length) {
       close();
-      actions.toast('Nothing to select here.');
+      // The land itself (a field, a wood) may have a card of its own.
+      if (window.dispatchEvent(new CustomEvent<Vec2>(EMPTY_PICK_EVENT, { detail: point, cancelable: true }))) actions.toast('Nothing to select here.');
       return;
     }
     // Only what holds the picked entity is its address: the town levels, whatever line crosses the same point.

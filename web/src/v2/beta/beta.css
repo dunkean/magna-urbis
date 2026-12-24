@@ -96,6 +96,10 @@ body.beta-ui #app .progress-card {
   top: 100px;
   bottom: auto;
 }
+/* Above the tools. */
+body.beta-ui #app > .toast {
+  bottom: 128px;
+}
 body.beta-ui .toast {
   bottom: 132px;
   z-index: 60;
@@ -733,8 +737,8 @@ body.beta-ui .bt-root .bt-path button {
 }
 .bt-side {
   left: 24px;
-  top: 104px;
-  bottom: 124px;
+  top: 122px;
+  max-height: calc(100% - 246px);
   width: 340px;
   display: flex;
   flex-direction: column;
@@ -757,6 +761,275 @@ body.beta-ui .bt-root :is(.bt-side, .bt-settings) > .bt-sq {
 }
 body.beta-ui .bt-root .bt-side > .bt-main-button {
   margin: 8px 18px 18px;
+}
+
+/* The short card, then the page's form folded under Advanced. */
+.bt-card-scroll {
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.bt-card-short {
+  display: grid;
+  gap: 9px;
+  padding: 2px 18px 14px;
+}
+.bt-card-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.bt-card-head .bt-art {
+  width: 50px;
+  height: 50px;
+}
+.bt-card-head small {
+  display: block;
+  line-height: 1.25;
+}
+.bt-card-head h2 {
+  overflow-wrap: anywhere;
+}
+.bt-card-tools {
+  display: flex;
+}
+body.beta-ui .bt-root .bt-card-tools .bt-sq {
+  width: 34px;
+  min-height: 38px;
+  border: 0;
+  background: none;
+}
+body.beta-ui .bt-root .bt-card-head .place-title-input {
+  width: 100%;
+  font: 21px var(--bt-serif);
+}
+.bt-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 5px 12px;
+}
+.bt-row-name {
+  line-height: 1.15;
+  hyphens: auto;
+}
+.bt-row-wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+body.beta-ui .bt-root :is(.bt-row, .bt-field) select {
+  width: 100%;
+  min-height: 36px;
+}
+.bt-row .bt-pics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(58px, 1fr));
+}
+body.beta-ui .bt-root .bt-row .bt-pic {
+  width: auto;
+  min-height: 58px;
+}
+.bt-pic :is(svg, img, i):not(.bt-line, .bt-swatch) {
+  max-width: 100%;
+  height: 36px;
+}
+.bt-row-wide .bt-pics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+body.beta-ui .bt-root .bt-row-wide .bt-pic {
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  min-height: 48px;
+  text-align: start;
+}
+/* The drawings of cityPatternChoices.ts. */
+.bt-row-wide .bt-pic i {
+  width: 38px;
+  height: 40px;
+  background: url('../assets/city-patterns-v1.png') 0 0/300% 200% no-repeat;
+  border-radius: 4px;
+}
+.bt-row-roofs {
+  grid-template-columns: minmax(0, 1fr);
+}
+.bt-row-roofs .bt-pics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.bt-row .bt-pic span {
+  hyphens: auto;
+  overflow-wrap: break-word;
+  font-size: 13.5px;
+}
+.bt-roof {
+  width: 52px;
+  fill: none;
+  stroke: #3a2a20;
+  stroke-linejoin: round;
+}
+.bt-stack {
+  display: grid;
+  gap: 6px;
+}
+.bt-row .bt-segments button {
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: center;
+  padding: 0 3px;
+  white-space: normal;
+  line-height: 1.1;
+}
+.bt-row .bt-line-up {
+  padding: 0;
+  gap: 10px;
+  flex-wrap: nowrap;
+}
+body.beta-ui .bt-root .bt-switch {
+  position: relative;
+  flex: none;
+  width: 46px;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  border: 1px solid var(--bt-line2);
+  border-radius: 13px;
+  background: var(--bt-paper3);
+}
+.bt-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bt-knob);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+}
+body.beta-ui .bt-root .bt-switch[aria-checked='true'] {
+  background: var(--bt-blue);
+}
+.bt-switch[aria-checked='true']::after {
+  inset-inline-start: 22px;
+}
+.bt-number {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bt-number input[type='range'] {
+  flex: 1;
+  min-width: 0;
+}
+body.beta-ui .bt-root .bt-number input[type='number'] {
+  width: 92px;
+  padding: 0 8px;
+}
+.bt-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 7px;
+}
+body.beta-ui .bt-root .bt-action {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-height: 60px;
+  padding: 5px 4px;
+  border: 1px solid var(--bt-line2);
+  background: var(--bt-paper);
+  font-size: 14px;
+  line-height: 1.12;
+  text-align: center;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+}
+body.beta-ui .bt-root button:disabled {
+  opacity: 0.45;
+}
+.bt-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 14px;
+  margin: 0;
+}
+.bt-facts dt {
+  color: var(--bt-ink2);
+}
+.bt-facts dd {
+  margin: 0;
+}
+.bt-card-foot {
+  display: grid;
+  gap: 7px;
+}
+.bt-card-foot p {
+  margin: 0;
+}
+body.beta-ui .bt-root .bt-card-advanced {
+  padding: 4px 18px 10px;
+}
+body.beta-ui .bt-root .bt-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+}
+.bt-fold span {
+  font: 19.5px var(--bt-serif);
+}
+.bt-fold small {
+  margin-inline-start: auto;
+}
+.bt-open .bt-fold .bt-line {
+  transform: rotate(90deg);
+}
+.bt-card-advanced:not(.bt-open) .bt-card-body {
+  display: none;
+}
+/* The card already says these. */
+body.beta-ui .bt-root .bt-card-body #entity-sheet > :not(.entity-sheet-water),
+body.beta-ui .bt-root .bt-card-body #inspector > .eyebrow,
+body.beta-ui .bt-root .bt-card-body #inspector > h2 {
+  display: none;
+}
+
+/* One place for one tool: its buttons, a line of help, the page's panel. */
+.bt-side-top > section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 0 14px 6px 18px;
+}
+.bt-side-top > section > :not(.bt-help, p) {
+  grid-column: 1/3;
+}
+.bt-is-blocked :is(.bt-side-top > :not(.bt-blocked), .bt-side-body) {
+  display: none;
+}
+body.beta-ui .bt-root .bt-side-top > .bt-blocked {
+  gap: 10px;
+  justify-items: start;
+  padding-bottom: 16px;
+}
+.bt-session {
+  padding: 0 18px 10px;
+}
+.bt-side-foot .bt-advanced {
+  padding: 9px 18px 12px;
+}
+body.beta-ui .bt-root .bt-side:not(.bt-help-open) .v2-network-editor > .hint,
+body.beta-ui .bt-root .v2-network-editor > .eyebrow,
+body.beta-ui .bt-root .bt-side [data-wall-tool],
+body.beta-ui .v2-network-banner[data-help] {
+  display: none;
 }
 
 /* What the page lends keeps its layout and loses its own box. */
@@ -807,7 +1080,7 @@ body.beta-ui .bt-root .advanced-grid {
   padding: 0;
 }
 /* The page writes its panels in 10 to 12 px. */
-body.beta-ui .bt-root :is(.bt-settings-body, .bt-card-body, .bt-side-body) :is(label, button, span, small, output, p, summary, legend, li, dt, dd, b, strong, a, em, div) {
+body.beta-ui .bt-root :is(.bt-settings-body, .bt-card-body, .bt-side-body, .bt-session, .bt-card-parts, .bt-tray-parts) :is(label, button, span, small, output, p, summary, legend, li, dt, dd, b, strong, a, em, div) {
   font-size: 14px;
 }
 body.beta-ui .bt-root :is(.bt-settings-body, .bt-card-body, .bt-side-body) :is(.stage-name, .relief-theme-head > :first-child, h2, h3) {
@@ -855,6 +1128,94 @@ body.beta-ui dialog {
   border-radius: 0;
   box-shadow: var(--bt-shade);
   scrollbar-width: thin;
+}
+/* The history of a town: a bar over the foot of the map, which it changes. */
+body.beta-ui .map-area > .town-timeline {
+  z-index: 30;
+  bottom: 122px;
+  border: 1px solid var(--bt-line);
+  border-radius: 0;
+  background: var(--bt-paper);
+  color: var(--bt-ink);
+}
+
+/* Land parts: once each (landParts.ts), and in the land's own card the tool is already in hand. */
+body.beta-ui #edit-zones > :is(.land-shape-card, .construction-layers),
+body.beta-ui .bt-root .bt-card-parts [data-land-shape='edit'] {
+  display: none;
+}
+.bt-card-parts:not(:empty) {
+  padding: 0 18px 14px;
+}
+.bt-root :is(.land-shape-card, .construction-layers) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.bt-root :is(.land-shape-card, .construction-layers) :is(p, ul) {
+  flex-basis: 100%;
+  margin: 0;
+}
+.bt-root :is(.land-shape-card, .construction-layers) label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bt-root .bt-card-parts .land-shape-card label {
+  flex-basis: 100%;
+}
+.bt-tray-parts {
+  padding: 0 18px 12px;
+}
+.bt-root :is(.land-shape-card, .construction-layers) label > :is(span, output) {
+  white-space: nowrap;
+}
+body.beta-settings .bt-code {
+  max-width: 250px;
+  white-space: normal;
+  text-align: start;
+}
+body.beta-ui .bt-root .bt-code:disabled {
+  opacity: 1;
+}
+body.beta-ui [data-building-road-question] {
+  border: 1px solid var(--bt-line);
+  border-radius: 0 !important;
+  background: var(--bt-paper);
+  color: var(--bt-ink);
+}
+
+/* The place a farm or a building would take is shown too, outside the selection mode. */
+body.beta-ui #map#map [data-urban-selection]:not([style*='display: none']),
+body.beta-ui #map#map .urban-selection-name:not([hidden]) {
+  display: block !important;
+}
+/* The building window is a panel of the map: docked where the windows are. */
+body.beta-ui .building-window {
+  z-index: 40;
+  inset: 9px 9px 9px auto;
+  width: min(690px, 100vw - 18px);
+  max-width: none;
+  height: auto;
+  max-height: none;
+  padding: 18px 26px;
+  border: 1px solid var(--bt-line);
+  border-radius: 0;
+  background: var(--bt-paper);
+}
+
+/* Docked on the right, like the settings: the map stays in use beside them (windows.ts). */
+body.beta-ui dialog.bt-window {
+  position: fixed;
+  z-index: 40;
+  inset: 9px 9px 9px auto;
+  width: min(690px, 100vw - 18px) !important;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  overflow: auto;
 }
 body.beta-ui dialog::backdrop {
   background: rgb(40 28 10 / 0.22);
@@ -1005,7 +1366,15 @@ body.beta-ui .bt-root :is(.bt-off, .bt-miss) {
 body.beta-ui .bt-root .bt-changed :is(.parameter-caption, .label) {
   color: var(--bt-red);
 }
+/* Beside its field, not under it. */
+body.beta-ui .bt-root .bt-changed {
+  position: relative;
+  padding-inline-end: 32px;
+}
 body.beta-ui .bt-root .bt-default {
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 0;
   width: 28px;
   min-height: 28px;
 }
@@ -1334,5 +1703,39 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
   }
   .bt-menu:popover-open {
     grid-template-columns: 1fr 1fr;
+  }
+}
+/* On a phone the panel of a tool scrolls whole; its Finish and Cancel stay in reach. */
+@media (max-width: 720px) {
+  .bt-side:not([hidden]) {
+    display: block;
+    overflow: auto;
+  }
+  .bt-side-body {
+    overflow: visible;
+  }
+  .bt-side-foot {
+    display: contents;
+  }
+  .bt-session {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    padding: 6px 18px;
+    background: var(--bt-paper);
+  }
+  body.beta-ui .bt-root .bt-session .v2-road-session {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0;
+    padding: 6px;
+  }
+  body.beta-ui .bt-root .bt-session .v2-road-session[hidden] {
+    display: none;
+  }
+  .bt-session .v2-road-session > :not(button) {
+    order: 2;
+    flex-basis: 100%;
   }
 }

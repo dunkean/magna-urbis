@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { differences, familyOf, isChanged, pendingChanges, resetSetting } from '../src/v2/beta/changes';
+import { differences, familyOf, freshFor, isChanged, pendingChanges, resetSetting } from '../src/v2/beta/changes';
 import { wantedInterface } from '../src/v2/beta/choice';
 import { lightColour, lightDeclarations, lightSelector, readColour } from '../src/v2/beta/lightSheet';
+import { presetComposition } from '../src/render/composition';
+import { applySceneClock, DEFAULT_SCENE } from '../src/v2/sceneClock';
 import { defaultSettings } from '../src/v2/settings';
 
 const lightness = (colour: string): number => Number(/(\d+)%( \/ [\d.]+)?\)$/.exec(colour)?.[1]);
@@ -30,6 +32,15 @@ describe('new interface: changed settings', () => {
     expect(isChanged('options.culture', now, base)).toBe(true);
     resetSetting('options.culture', now, base);
     expect(now.options.culture).toBe(base.options.culture);
+  });
+  it('takes the style in use as the start of the look', () => {
+    const now = defaultSettings();
+    now.appearance!.composition = presetComposition('minimal');
+    applySceneClock(now, DEFAULT_SCENE);
+    const base = freshFor(now, defaultSettings());
+    expect(differences(now.appearance!.composition, base.appearance!.composition)).toEqual([]);
+    now.appearance!.composition!.effects.season = 0.1;
+    expect(isChanged('appearance.composition.effects.season', now, base)).toBe(true);
   });
   it('gives each difference to the family that redraws it', () => {
     const drawn = defaultSettings(),

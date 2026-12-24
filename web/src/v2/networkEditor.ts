@@ -2197,6 +2197,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     );
     detail.replaceChildren();
     banner.hidden = current === 'off' || !(status || current === 'roads' || current === 'draw' || current === 'riverDraw' || current === 'addRiver' || (current === 'rivers' && !plan));
+    // Help repeated from the panel, or news: an interface that shows the panel may keep the news only.
+    banner.toggleAttribute('data-help', !status && !cutPreview);
     banner.textContent = status
       ? translate(status)
       : cutPreview

@@ -13,10 +13,12 @@ import { translate } from '../i18n';
 import { chooseInterface } from './choice';
 import { mountCard } from './card';
 import { button, enter, line, make, painted, press, query, rose, setPlain, setText, setTitle, square, words } from './dom';
+import { LAYERS_GROUP, mountLandParts } from './landParts';
 import { lightSheet } from './lightSheet';
 import { createLoan } from './loan';
 import { mountSettings } from './settings';
 import { mountTools } from './tools';
+import { mountWindows } from './windows';
 import betaCss from './beta.css?inline';
 
 const THEME_KEY = 'magna-urbis-beta-theme';
@@ -77,6 +79,9 @@ function mountTheme() {
   };
 }
 
+/** What stands on the right, where the settings do. */
+const WINDOWS = 'dialog.bt-window[open], .building-window';
+
 export function mountShell(state: PageState, actions: PageActions): { show(on: boolean): void } {
   const root = make('div', 'bt-root'),
     loan = createLoan(),
@@ -85,6 +90,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   root.id = 'beta-interface';
   let on = false;
 
+  mountLandParts(state, actions);
   const settings = mountSettings(state, actions, loan, () => sync()),
     tools = mountTools(
       state,
@@ -94,7 +100,19 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       () => on,
       () => card.close(),
     ),
-    card = mountCard(state, actions, loan, () => on, room);
+    card = mountCard(
+      state,
+      actions,
+      loan,
+      settings,
+      () => on,
+      room,
+      tool => tools.choose(tool),
+    ),
+    windows = mountWindows(() => {
+      if (on && query('dialog.bt-window[open]')) settings.close();
+      sync();
+    });
 
   // ---- the title: name of the map, its menu, and whether its code gives it back
   const title = make('header', 'bt-pane bt-title'),
@@ -249,7 +267,16 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   top.append(
     undo,
     redo,
-    button('Illustrate', () => press('.illustration-trigger, #illustration-open'), 'bt-illustrate', line('brush')),
+    button(
+      'Illustrate',
+      () => {
+        // The picture is taken from the map as shown: without the outline of the selection.
+        card.close();
+        press('.illustration-trigger, #illustration-open');
+      },
+      'bt-illustrate',
+      line('brush'),
+    ),
     button('Export', () => press('#export-open'), 'bt-main-button'),
   );
 
@@ -263,10 +290,15 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   const view = make('div', 'bt-pane bt-view'),
     lookButton = button('', () => (settings.isOpen() ? settings.close() : settings.open('look', '')), 'bt-look', painted('family-display')),
     lookText = make('span'),
+    layers = square('layers', LAYERS_GROUP, () => {
+      settings.open('look', '');
+      query(`[data-look-group="${LAYERS_GROUP}"]`)?.scrollIntoView({ block: 'center' });
+    }),
     tilt = button('3D', () => press('#view3d'), 'bt-tilt');
   lookButton.append(lookText);
   view.append(
     lookButton,
+    layers,
     tilt,
     square('plus', 'Zoom in', () => press('#zoom-in')),
     square('minus', 'Zoom out', () => press('#zoom-out')),
@@ -334,8 +366,9 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
 
   /** The part of the map the panels leave free, in pixels of the map. */
   function room(): { left: number; top: number; right: number; bottom: number } {
-    const map = query('#map')!;
-    return { left: 24, top: 100, right: map.clientWidth - (settings.isOpen() && !compact.matches ? settings.element.offsetWidth + 24 : 24), bottom: map.clientHeight - (compact.matches ? 10 : tools.dock.offsetHeight + 40) };
+    const map = query('#map')!,
+      beside = settings.isOpen() ? settings.element : query(WINDOWS);
+    return { left: 24, top: 100, right: map.clientWidth - (beside && !compact.matches ? beside.offsetWidth + 24 : 24), bottom: map.clientHeight - (compact.matches ? 10 : tools.dock.offsetHeight + 40) };
   }
 
   // ---- what the page shows
@@ -348,7 +381,13 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       settings.drawn();
       if (first && tools.current() === 'new') tools.choose('select');
     }
-    document.body.classList.toggle('beta-settings', settings.isOpen());
+    if (settings.isOpen()) {
+      windows.close();
+      if (query('.building-window')) press('#building-window-tool');
+    }
+    const windowed = !!query(WINDOWS);
+    document.body.classList.toggle('beta-settings', settings.isOpen() || windowed);
+    document.body.classList.toggle('beta-window', windowed);
     document.body.classList.toggle('beta-empty', !state.world);
     const main = state.world?.settlements?.find(place => place.main);
     if (state.world) setPlain(nameText, state.settings.naming?.title || (main && settlementDisplayName(state.world, main.key, state.settings)) || words('This map'));
@@ -356,8 +395,13 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     const broken = !!state.world && mapNotInCode(state.settings, state.world, state.mods);
     code.dataset.state = broken ? 'broken' : state.world ? 'whole' : '';
     code.disabled = !state.world || broken;
+    const waiting = settings.waiting();
     if (!state.world) setText(codeText, 'Nothing drawn yet');
-    else if (broken) setText(codeText, 'Edited by hand: the code no longer rebuilds this map');
+    else if (waiting) {
+      // The code follows the settings, not the map still shown.
+      code.dataset.state = '';
+      setText(codeText, waiting === 1 ? '1 change waits for a redraw' : '{n} changes wait for a redraw', { n: waiting });
+    } else if (broken) setText(codeText, 'Edited by hand: the code no longer rebuilds this map');
     else {
       const shown = query('#city-code-current')?.textContent?.trim() ?? '';
       if (/\w/.test(shown)) setText(codeText, 'Code {code} rebuilds this map', { code: shown.slice(0, 14) });
@@ -431,6 +475,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       if (on) {
         query('#app')!.append(root);
         theme.show(true);
+        windows.show(true);
         // Its windows open from a panel this interface does not show.
         loan.take(query('#terrain-sketch-host'), root);
         settings.lend();
@@ -439,7 +484,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
         tools.start();
       } else {
         settings.close();
-        document.body.classList.remove('beta-settings', 'beta-empty');
+        windows.show(false);
+        document.body.classList.remove('beta-settings', 'beta-window', 'beta-empty');
         delete document.body.dataset.betaUse;
         card.close();
         tools.stop();

@@ -1,31 +1,51 @@
 /**
- * The card of the selected object, beside it on the map: its address (house, lot, block, quarter, town, map), then its
- * settings. The page's sheet (page/entitySheet.ts) and inspectors do the work; the card holds them, borrowed, and
- * adds the parts other modules register (slots.ts).
+ * The card of the selected object, beside it on the map: its address (house, lot, block, quarter, town, map), its name
+ * and key facts, a few settings and its usual actions (cardParts.ts). The page's own form and sheet stay whole, borrowed
+ * and folded, under Advanced. Other modules add parts through slots.ts.
  */
 import type { PageActions, PageState } from '../page/contract';
-import type { Entity, EntityKind } from '../entityPick';
-import { entityLabel } from '../entityFacts';
-import { entityEditors, SHEET_EVENT } from '../page/entitySheet';
-import { line, make, query, setPlain, setText, square } from './dom';
+import type { LandArea, Vec2 } from '../../gen/types';
+import { entitiesAt, townOutline, type Entity, type EntityKind, type TownHit } from '../entityPick';
+import { areaOf, entityFacts, entityLabel, surface } from '../entityFacts';
+import { centreOnEntity, EMPTY_PICK_EVENT, entityEditor, entityEditors, pinEntity, renameEntity, SHEET_EVENT } from '../page/entitySheet';
+import { landTypeOf } from '../landEdits';
+import { LAND_TYPE_LABELS, landAt as areaAt, landShapes } from '../landShapes';
+import { cardAction, cardRow, CARDS, rowCaption, type CardAction } from './cardParts';
+import { button, line, make, painted, press, query, setPlain, setText, square, words } from './dom';
 import type { Loan } from './loan';
-import { fillCard } from './slots';
+import type { SettingsPanel } from './settings';
+import { fillCard, onSlotsChange, type ToolId } from './slots';
 
-const INSPECTED = new Set<EntityKind>(['building', 'parcel', 'block', 'quarter', 'settlement']);
-const LEVELS: EntityKind[] = ['settlement', 'quarter', 'block', 'parcel'];
+/** The kinds the page has a form for; the others show their facts. */
+const FORMS = new Set<string>(['building', 'parcel', 'block', 'quarter', 'settlement']);
+const LEVELS: EntityKind[] = ['parcel', 'block', 'quarter', 'settlement'];
 const GAP = 26;
+/** A field, a wood or a marsh: not an entity of the page's picker. */
+const LAND = 'land' as EntityKind;
 
 export interface Card {
   element: HTMLElement;
   sync(): void;
   close(): void;
-  lend(): void;
 }
-export function mountCard(state: PageState, actions: PageActions, loan: Loan, active: () => boolean, room: () => { left: number; top: number; right: number; bottom: number }): Card {
+export function mountCard(state: PageState, actions: PageActions, loan: Loan, settings: SettingsPanel, active: () => boolean, room: () => { left: number; top: number; right: number; bottom: number }, choose: (tool: ToolId) => void): Card {
   const element = make('aside', 'bt-pane bt-card'),
     path = make('nav', 'bt-path'),
+    short = make('div', 'bt-card-short'),
     parts = make('div', 'bt-card-parts'),
-    body = make('div', 'bt-card-body');
+    advanced = make('div', 'bt-advanced bt-card-advanced'),
+    toggle = button(
+      'Advanced',
+      () => {
+        unfold(!open);
+        if (open) toggle.scrollIntoView({ block: 'start' });
+      },
+      'bt-fold',
+      line('right'),
+    ),
+    count = make('small'),
+    body = make('div', 'bt-card-body'),
+    scroll = make('div', 'bt-card-scroll');
   element.id = 'beta-card';
   element.hidden = true;
   const head = make('header');
@@ -33,45 +53,205 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, ac
     path,
     square('close', 'Close', () => close()),
   );
-  element.append(head, parts, body);
+  toggle.append(count);
+  advanced.append(toggle, body);
+  scroll.append(short, parts, advanced);
+  element.append(head, scroll);
   const editors = entityEditors(state, actions);
   let chain: readonly Entity[] = [],
     empty = (): void => {},
     opening = false,
-    placedFor: Entity | undefined;
+    open = false,
+    waiting = false,
+    placedFor = '',
+    world = state.world;
 
   const input = () => ({ world: state.world!, settings: state.settings, reachedPopulation: actions.reachedPopulation });
+  const inspector = (): HTMLElement | null => query('#inspector');
+  const formShown = (): boolean => !!inspector() && !inspector()!.hidden;
+
+  /** The object of `kind` at `point` and the levels that hold it. */
+  function chainAt(kind: EntityKind, point: Vec2, town?: string, hit?: TownHit): Entity[] {
+    if (!state.world) return [];
+    if (kind === LAND) return landAt(point);
+    const found = entitiesAt(state.world, point, Math.min(1, 1 / state.client.viewer.getView().scale), hit),
+      at = found.findIndex(entity => entity.kind === kind && (town === undefined || entity.town === town));
+    if (at < 0) {
+      const place = kind === 'settlement' ? state.world.settlements?.findIndex(each => each.key === town) : undefined;
+      const each = place === undefined || place < 0 ? undefined : state.world.settlements![place];
+      return each ? [{ kind: 'settlement', town: each.key, index: place!, rings: townOutline(state.world, each), point: each.core ?? each.center }] : [];
+    }
+    return [found[at], ...found.filter(entity => LEVELS.includes(entity.kind) && entity.town === found[at].town && LEVELS.indexOf(entity.kind) > LEVELS.indexOf(kind))];
+  }
+  function landAt(point: Vec2): Entity[] {
+    const area = state.world && areaAt(state.world, point);
+    return area ? [{ kind: LAND, index: state.world!.landuse!.areas.indexOf(area), rings: [area.poly, ...(area.holes ?? [])], point }] : [];
+  }
+  /** The land of the card: the shape in hand, else the one that was clicked. */
+  let heldLand: LandArea | undefined;
+  const landOf = (index: number): LandArea | undefined => {
+    const shapes = landShapes(state, actions);
+    // Removed: the card still speaks of the shape that was there.
+    if (!shapes.emptied()) heldLand = shapes.selected()?.area ?? state.world?.landuse?.areas[index];
+    return heldLand;
+  };
+  const landName = (index: number): string => {
+    const area = landOf(index);
+    return words(area ? LAND_TYPE_LABELS[landTypeOf(area)] : 'Land use');
+  };
+  const landRings = ({ index, rings }: Entity): Entity['rings'] => {
+    const area = landOf(index);
+    return area ? [area.poly, ...(area.holes ?? [])] : rings;
+  };
+  const labelOf = (entity: Entity): string => (entity.kind === LAND ? landName(entity.index) : entityLabel(entity, input()));
+
   function drawPath(): void {
-    const parents = chain.slice(1).filter(entity => LEVELS.includes(entity.kind)),
-      nodes: Node[] = [];
-    const whole = make('button', '', 'Map');
+    const nodes: Node[] = [],
+      whole = make('button', '', 'Map');
     whole.onclick = close;
     nodes.push(whole);
-    for (const entity of [...parents].reverse()) {
+    for (const entity of [...chain.slice(1)].reverse()) {
       const link = make('button');
-      setPlain(link, entityLabel(entity, input()));
+      setPlain(link, labelOf(entity));
       link.onclick = () => show(chain.slice(chain.indexOf(entity)));
       nodes.push(line('right'), link);
     }
-    if (chain[0]) {
-      const here = make('b');
-      setPlain(here, entityLabel(chain[0], input()));
-      nodes.push(line('right'), here);
-    }
+    const here = make('b');
+    // The full name follows, as the title.
+    setText(here, KINDS[chain[0].kind] ?? 'Place');
+    nodes.push(line('right'), here);
     path.replaceChildren(...nodes);
   }
+
+  function run(action: CardAction): void {
+    const [entity] = chain;
+    if (action.edit) {
+      const editor = entity && entityEditor(entity.kind);
+      if (editor) editors[editor](entity);
+      return;
+    }
+    if (action.tool) return choose(action.tool);
+    if (action.settings) return settings.open(...action.settings);
+    const source = action.press ? query(action.press) : null;
+    if (action.shows) {
+      const part = query(`#inspector ${action.shows}`);
+      if (!source || part?.closest('.house-edit-tools, #selection-status')) {
+        unfold(true);
+        if (part?.closest('details')) part.closest('details')!.open = true;
+        part?.scrollIntoView({ block: 'center' });
+      }
+    }
+    source?.click();
+  }
+
+  function drawShort(): void {
+    const [entity] = chain;
+    if (!entity || !state.world) return;
+    const def = CARDS[entity.kind] ?? CARDS.land,
+      land = entity.kind === LAND,
+      facts = land ? undefined : entityFacts(entity, input()),
+      hasForm = FORMS.has(entity.kind) && formShown();
+    const heading = make('div', 'bt-card-head'),
+      names = make('div'),
+      title = make('h2'),
+      summary = make('small'),
+      tools = make('div', 'bt-card-tools');
+    setPlain(title, facts?.title ?? landName(entity.index));
+    const list: [string, string][] = facts ? facts.facts : [[words('Area'), surface(areaOf(landRings(entity)))]];
+    // What a row below lets change is not said twice.
+    const rows = new Set(hasForm ? (def.rows ?? []).map(rowCaption) : []);
+    setPlain(
+      summary,
+      list
+        .filter(([label]) => !rows.has(label))
+        .slice(0, 3)
+        .map(([label, value]) => `${label} ${value}`)
+        .join(' · '),
+    );
+    names.append(title, summary);
+    if (facts?.name) tools.append(square('pencil', facts.name.unnamed ? 'Name it' : 'Rename', () => renameEntity(state, actions, title, entity, facts, drawShort)));
+    tools.append(
+      square('fit', 'Centre', () => centreOnEntity(state, entity)),
+      square('pin', 'Add pin', () => pinEntity(state, actions, entity)),
+    );
+    heading.append(painted(def.icon), names, tools);
+    const nodes: Node[] = [heading];
+    if (hasForm)
+      for (const row of def.rows ?? []) {
+        const node = cardRow(row, () => {
+          waiting = true;
+          drawFoot();
+        });
+        if (node) nodes.push(node);
+      }
+    else if (list.length > 3) {
+      const more = make('dl', 'bt-facts');
+      for (const [label, value] of list.slice(3)) {
+        const term = make('dt'),
+          detail = make('dd');
+        setPlain(term, label);
+        setPlain(detail, value);
+        more.append(term, detail);
+      }
+      nodes.push(more);
+    }
+    const bar = make('div', 'bt-actions');
+    for (const action of def.actions ?? []) {
+      if (action.edit && !entityEditor(entity.kind)) continue;
+      const item = cardAction(action, run);
+      if (item) bar.append(item);
+    }
+    nodes.push(bar, foot);
+    short.replaceChildren(...nodes);
+    drawFoot();
+    const fields = hasForm ? body.querySelectorAll('#inspector :is(select, input:not([type="range"]))').length : 0;
+    setPlain(count, fields ? words('{n} settings', { n: fields }) : '');
+    // The sheet's own facts are above; what it alone has (the review of a water) stays under Advanced.
+    advanced.hidden = !hasForm && !query('#entity-sheet .entity-sheet-water');
+    // The form fills after the click: the card may have grown.
+    placedFor = '';
+    place();
+  }
+  const foot = make('div', 'bt-card-foot'),
+    footText = make('p'),
+    apply = button('', () => press(CARDS[chain[0]?.kind]?.apply ?? ''), 'bt-redraw', make('span'));
+  foot.append(footText, apply);
+  /** The button of the form, said once the card holds a change the map does not show yet. */
+  function drawFoot(): void {
+    const def = chain[0] && (CARDS[chain[0].kind] ?? CARDS.land),
+      source = def?.apply && formShown() ? query<HTMLButtonElement>(def.apply) : null;
+    foot.hidden = !source || !waiting;
+    if (!source) return;
+    footText.replaceChildren(make('b', 'bt-red', 'Replaces'), document.createTextNode(' '), make('span', '', def!.replaces!));
+    setPlain(apply.firstElementChild as HTMLElement, source.textContent?.replace('↻', '').trim() ?? '');
+    apply.disabled = source.disabled;
+    apply.classList.add('bt-waiting');
+  }
+  function unfold(next: boolean): void {
+    open = next;
+    toggle.setAttribute('aria-expanded', String(open));
+    advanced.classList.toggle('bt-open', open);
+    placedFor = '';
+    place();
+  }
+
   /** Beside the object, on the side with room; the map under it stays in sight. */
   function place(): void {
     const [entity] = chain;
-    if (!entity || element.hidden || placedFor === entity) return;
-    placedFor = entity;
+    if (!entity || element.hidden) return;
     const area = room(),
-      projection = state.client.viewer.projection(),
+      key = `${entity.kind}/${entity.town}/${entity.index}/${open}/${area.right}`;
+    if (placedFor === key) return;
+    placedFor = key;
+    const projection = state.client.viewer.projection(),
       at: [number, number] = [0, 0];
     let left = Infinity,
       right = -Infinity,
       top = Infinity;
-    for (const point of entity.rings.flat().length ? entity.rings.flat() : [entity.point]) {
+    // A long road or a large wood is seen from where it was clicked.
+    const near = entity.rings.flat(),
+      points = near.length && (LEVELS.includes(entity.kind) || entity.kind === 'building') ? near : [entity.point];
+    for (const point of points) {
       if (!projection.project(point.x, point.y, at)) continue;
       left = Math.min(left, at[0]);
       right = Math.max(right, at[0]);
@@ -82,18 +262,20 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, ac
       fitsLeft = left - GAP - width >= area.left;
     const x = fitsRight ? right + GAP : fitsLeft ? left - GAP - width : area.right - width;
     element.style.left = `${Math.round(Math.max(area.left, Math.min(area.right - width, x)))}px`;
-    const y = Math.max(area.top, Math.min(Number.isFinite(top) ? top - 40 : area.top, area.bottom - Math.min(element.scrollHeight, area.bottom - area.top)));
+    element.style.maxHeight = `${Math.round(area.bottom - area.top)}px`;
+    const y = Math.max(area.top, Math.min(Number.isFinite(top) ? top - 40 : area.top, area.bottom - element.offsetHeight));
     element.style.top = `${Math.round(y)}px`;
-    element.style.maxHeight = `${Math.round(area.bottom - y)}px`;
   }
-  function show(next: readonly Entity[]): void {
+
+  /** Shows the first of `next`: its form is opened (unless it already is), then summed up. */
+  function show(next: readonly Entity[], openForm = true): void {
     const [entity] = next;
     if (!entity || !state.world) return close();
+    if (chain[0]?.kind !== entity.kind) open = false;
     chain = next;
-    empty();
-    parts.replaceChildren();
-    empty = fillCard(parts, { kind: entity.kind, town: entity.town, chain });
-    if (INSPECTED.has(entity.kind) && (entity.town !== undefined || entity.hit)) {
+    waiting = false;
+    world = state.world;
+    if (openForm && FORMS.has(entity.kind) && (entity.town !== undefined || entity.hit)) {
       opening = true;
       try {
         if (entity.kind === 'building') editors.building(entity);
@@ -102,56 +284,139 @@ export function mountCard(state: PageState, actions: PageActions, loan: Loan, ac
       } finally {
         opening = false;
       }
+    } else if (entity.kind === LAND) {
+      if (formShown()) actions.closeInspector();
+      state.selectionOutline.set(entity.rings, landName(entity.index));
     }
-    lend();
-    element.dataset.kind = entity.kind;
-    drawPath();
-    sync();
-    body.scrollTop = 0;
-  }
-  function lend(): void {
-    loan.take(query('#inspector'), body);
+    loan.take(inspector(), body);
     loan.take(query('#entity-sheet'), body);
+    element.dataset.kind = entity.kind;
+    element.hidden = false;
+    redraw();
+    scroll.scrollTop = 0;
+  }
+  function redraw(): void {
+    empty();
+    parts.replaceChildren();
+    empty = fillCard(parts, { kind: chain[0].kind, town: chain[0].town, chain });
+    drawPath();
+    drawShort();
+    unfold(open);
+  }
+  /** The displayed world changed: the same object, found again where it was. */
+  function follow(): void {
+    world = state.world;
+    const [shown] = chain;
+    if (!shown || !state.world) return;
+    // The shape in hand was changed, or just removed: the card keeps it, with what can be done next.
+    const shapes = landShapes(state, actions);
+    if (shown.kind === LAND && shapes.active() && shapes.emptied()) return;
+    if (shown.kind === LAND && shapes.active() && shapes.selected()) return drawShort();
+    const next = chainAt(shown.kind, shown.point, shown.town, shown.kind === 'building' && state.selectedBuilding?.settlement === shown.town ? (state.selectedBuilding ?? undefined) : undefined);
+    if (!next.length) return close();
+    chain = next;
+    waiting = false;
+    redraw();
   }
   function sync(): void {
-    if (!active()) return;
-    const inspector = query('#inspector'),
-      sheet = query('#entity-sheet'),
-      filled = (!!inspector && !inspector.hidden) || (!!sheet && !sheet.hidden);
-    if (filled) lend();
-    if (element.hidden === filled) {
-      element.hidden = !filled;
-      placedFor = undefined;
-    }
-    if (!filled) {
-      chain = [];
-      empty();
-      empty = () => {};
-    } else if (!chain.length) {
-      // Opened from the list of places: the card has no object under the pointer to stand beside.
-      element.dataset.kind = 'settlement';
-      setText(path.appendChild(make('b')), '');
-      path.replaceChildren();
-      const area = room();
-      Object.assign(element.style, { left: `${area.left}px`, top: `${area.top}px`, maxHeight: `${area.bottom - area.top}px` });
-    }
+    if (!active() || !chain.length) return;
+    if (world !== state.world) return follow();
+    drawFoot();
     place();
   }
   function close(): void {
-    if (!query('#inspector')?.hidden) actions.closeInspector();
-    query<HTMLButtonElement>('#entity-sheet .entity-sheet-close')?.click();
-    state.selectionOutline.set();
+    const had = chain.length > 0;
     chain = [];
-    sync();
+    empty();
+    empty = () => {};
+    element.hidden = true;
+    if (formShown()) actions.closeInspector();
+    query<HTMLButtonElement>('#entity-sheet .entity-sheet-close')?.click();
+    if (had) state.selectionOutline.set();
   }
+
   window.addEventListener(SHEET_EVENT, event => {
     if (!active() || opening) return;
     const picked = (event as CustomEvent<readonly Entity[]>).detail;
     // After the sheet has finished drawing itself.
     if (picked.length) queueMicrotask(() => show(picked));
-    else queueMicrotask(sync);
+    else
+      queueMicrotask(() => {
+        if (chain.length && chain[0].kind !== LAND && !FORMS.has(chain[0].kind)) close();
+      });
   });
-  const inspector = query('#inspector');
-  if (inspector) new MutationObserver(() => active() && sync()).observe(inspector, { attributes: true, attributeFilter: ['hidden'] });
-  return { element, sync, close, lend };
+  window.addEventListener(EMPTY_PICK_EVENT, event => {
+    const point = (event as CustomEvent<Vec2>).detail,
+      found = active() ? landAt(point) : [];
+    if (!found.length) return;
+    event.preventDefault();
+    show(found);
+  });
+  // A click elsewhere puts the shape down first: the click then selects what is there.
+  let down = [0, 0];
+  window.addEventListener('pointerdown', event => (down = [event.clientX, event.clientY]), true);
+  window.addEventListener(
+    'click',
+    event => {
+      if (!active() || chain[0]?.kind !== LAND || event.target !== state.canvas || state.busy || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 4) return;
+      const tool = landShapes(state, actions);
+      if (!tool.active() || tool.drawing()) return;
+      close();
+      press('#select-tool');
+    },
+    true,
+  );
+  // A farm being moved: the map is needed whole.
+  window.addEventListener('v2-edit-mode', event => active() && chain.length && (event as CustomEvent<string>).detail === 'placement' && close());
+  // The page opens a form by itself: from the list of places, a name, a run that ends, a part of the form.
+  window.addEventListener('v2-inspector-open', event => {
+    if (!active() || opening) return;
+    const { key, scope } = (event as CustomEvent<{ key: string; scope: string }>).detail;
+    queueMicrotask(() => {
+      const hit = scope === 'house' ? (state.selectedBuilding ?? undefined) : undefined,
+        ring = hit?.building.poly,
+        place = state.world?.settlements?.find(each => each.key === key),
+        point = ring ? { x: ring.reduce((sum, p) => sum + p.x, 0) / ring.length, y: ring.reduce((sum, p) => sum + p.y, 0) / ring.length } : (state.selectedSubdivision?.point ?? place?.core ?? place?.center);
+      if (point && formShown()) show(chainAt((scope === 'house' ? 'building' : scope) as EntityKind, point, key, hit), false);
+    });
+  });
+  // The form is rebuilt or closed by the page (an undo, a run, a click elsewhere).
+  const form = inspector();
+  let queued = false;
+  if (form)
+    new MutationObserver(changes => {
+      if (!active() || queued || !chain.length || opening) return;
+      if (!changes.some(change => change.target === form || (change.target as HTMLElement).id === 'building-inspector' || (change.target as HTMLElement).id === 'house-native-controls')) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        if (!chain.length) return;
+        if (!formShown() && FORMS.has(chain[0].kind)) close();
+        else if (world === state.world) drawShort();
+      });
+    }).observe(form, { attributes: true, attributeFilter: ['hidden'], childList: true, subtree: true });
+  onSlotsChange(() => active() && chain.length > 0 && redraw());
+  return { element, sync, close };
 }
+const KINDS: Record<string, string> = {
+  building: 'House',
+  parcel: 'Lot',
+  block: 'Block',
+  quarter: 'Quarter',
+  settlement: 'Town',
+  wall: 'Wall',
+  gate: 'Gate',
+  tower: 'Tower',
+  moat: 'Moat',
+  fort: 'Fort',
+  road: 'Road',
+  street: 'Street',
+  bridge: 'Bridge',
+  river: 'River',
+  lake: 'Lake',
+  sea: 'Sea',
+  harbour: 'Harbour',
+  farm: 'Farm',
+  isolated: 'Isolated building',
+  land: 'Land use',
+};

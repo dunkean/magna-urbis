@@ -34,6 +34,7 @@ export function mountLook(loan: Loan, host: HTMLElement) {
     slots.more.replaceChildren();
     for (const [name, mount] of lookGroups()) {
       const box = make('div');
+      box.dataset.lookGroup = name;
       slots.more.append(legend(name), box);
       const clean = mount(box);
       if (clean) undo.push(clean);

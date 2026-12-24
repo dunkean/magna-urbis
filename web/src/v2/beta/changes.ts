@@ -1,4 +1,7 @@
 /** What differs between two sets of settings: the "Changed" filter, and what a redraw has to take into account. */
+import { presetComposition } from '../../render/composition';
+import { settingsComposition } from '../appearance';
+import { applySceneClock, DEFAULT_SCENE } from '../sceneClock';
 import { readSettingPath, writeSettingPath } from '../parameterForm';
 import type { V2Settings } from '../contracts';
 
@@ -60,4 +63,12 @@ export function resetSetting(path: string, now: V2Settings, base: V2Settings, to
       own = readSettingPath(root(base), path);
     if (isGroup(mine) && !same(readSettingPath(mine, path), own)) writeSettingPath(mine, path, own === undefined ? undefined : structuredClone(own));
   }
+}
+
+/** What a new page has (`fresh`: the default recipe). The look starts from the style in use, under the first scene of the
+ * page: what the style itself brings is no change. */
+export function freshFor(now: V2Settings, fresh: V2Settings): V2Settings {
+  const base = { ...fresh, appearance: { ...fresh.appearance!, composition: presetComposition(settingsComposition(now).preset) } };
+  applySceneClock(base, DEFAULT_SCENE);
+  return base;
 }

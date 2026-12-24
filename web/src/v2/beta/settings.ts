@@ -7,9 +7,10 @@ import type { PageActions, PageState } from '../page/contract';
 import type { V2Settings } from '../contracts';
 import type { IconId } from '../stageIcons';
 import { cloneRecipe } from '../editHistory';
+import { settingsComposition } from '../appearance';
 import { defaultSettings } from '../settings';
 import { numberLocale } from '../i18n';
-import { isChanged, pendingChanges, resetSetting, type SettingsFamily } from './changes';
+import { freshFor, isChanged, pendingChanges, resetSetting, type SettingsFamily } from './changes';
 import { button, make, painted, query, setPlain, setText, square, words } from './dom';
 import type { Loan } from './loan';
 import { mountLook } from './look';
@@ -73,6 +74,8 @@ export interface SettingsPanel {
   sync(): void;
   /** The map on screen now holds these settings. */
   drawn(): void;
+  /** How many settings are not on the map yet. */
+  waiting(): number;
   find(text: string, limit: number): Found[];
   total(): number;
   lend(): void;
@@ -112,7 +115,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     lent = false,
     drawnSettings: V2Settings | undefined;
   const group: Record<SettingsFamily, string> = { land: '', places: '', town: '', look: '' },
-    base = defaultSettings();
+    fresh = defaultSettings();
 
   const parts = FAMILIES.map(def => {
     const tab = make('button', 'bt-tab'),
@@ -202,18 +205,20 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
 
   function mark(): void {
     let marks = 0;
+    const base = freshFor(state.settings, fresh),
+      shown = { ...state.settings, appearance: { ...state.settings.appearance!, composition: settingsComposition(state.settings) } };
     const towns = family !== 'town' ? [] : (state.world?.settlements ?? []).map(place => place.key).filter(key => state.cityScope === 'all' || state.selectedCities.has(key));
     for (const field of allFields(part(family))) {
       const path = field.dataset.fieldPath ?? (field.querySelector<HTMLElement>('[data-option]')?.dataset.option ? `options.${field.querySelector<HTMLElement>('[data-option]')!.dataset.option}` : field.dataset.demographicField),
         input = field.querySelector<HTMLInputElement | HTMLSelectElement>('[data-setting-path], [data-option], input, select');
       if (!path || !input) continue;
-      const is = isChanged(path, state.settings, base, towns);
+      const is = isChanged(path, shown, base, towns);
       field.classList.toggle('bt-changed', is);
       if (is) marks++;
       const back = field.querySelector<HTMLButtonElement>(':scope > .bt-default');
       if (is && !back) {
         const reset = square('undo', 'Back to the default', () => {
-          resetSetting(path, state.settings, base, towns);
+          resetSetting(path, state.settings, freshFor(state.settings, fresh), towns);
           void actions.syncControls();
           actions.touchRecipe();
         });
@@ -355,6 +360,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
     giveBack,
     isOpen: () => !element.hidden,
     drawn: () => (drawnSettings = cloneRecipe(state.settings)),
+    waiting: () => (drawnSettings ? Object.values(pendingChanges(state.settings, drawnSettings)).flat().length : 0),
     total: () => parts.reduce((sum, entry) => sum + allFields(entry).length, look.fields()),
     find(text, limit) {
       lend();

@@ -148,12 +148,12 @@ function humanise(value: string | undefined): string {
 }
 const number = (value: number, decimals = 0): string => value.toLocaleString(numberLocale(), { maximumFractionDigits: decimals });
 const metres = (value: number): string => formatDistance(value, getDistanceUnit(), numberLocale());
-const surface = (value: number): string => {
+export const surface = (value: number): string => {
   const unit = displayUnit('m²', getDistanceUnit());
   return `${number(value / unitFactor(unit))} ${unit}`;
 };
 const lengthOf = (path: readonly Vec2[]): number => path.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - path[i - 1].x, p.y - path[i - 1].y) : 0), 0);
-const areaOf = (rings: readonly Vec2[][]): number => (rings.length ? areaWithHoles(rings[0], rings.slice(1)) : 0);
+export const areaOf = (rings: readonly Vec2[][]): number => (rings.length ? areaWithHoles(rings[0], rings.slice(1)) : 0);
 
 /** The building's lot on either backend, including any holes in a retained native lot. */
 export function buildingParcel(world: World, hit: TownHit): Polygon | undefined {

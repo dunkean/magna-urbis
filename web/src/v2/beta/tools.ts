@@ -10,6 +10,7 @@ import { numberLocale, translate } from '../i18n';
 import { ADDED_SETTLEMENT_POPULATION } from '../settlementAdd';
 import { placeSettlement } from '../page/settlementAdd';
 import { stickySelection } from '../editingTools';
+import { landShapes } from '../landShapes';
 import { shoreStrokeApplying } from '../page/reshore';
 import { mountTownPlacer, type PlacementIssue } from '../simple/townPlacer';
 import { button, enter, legend, line, make, painted, press, query, setPlain, setText, setTitle, square, type LineIcon } from './dom';
@@ -69,6 +70,9 @@ const populationAt = (position: number): number => {
 };
 const positionOf = (population: number): number => (100 * Math.log(Math.max(1, population / ADDED_SETTLEMENT_POPULATION.min))) / Math.log(POPULATION_TOP / ADDED_SETTLEMENT_POPULATION.min);
 
+/** The tools whose panel says everything: it stands beside the map and there is no tray. */
+const SIDED: Partial<Record<ToolId, { title: string; start: string }>> = { road: { title: 'Streets and roads', start: '[data-network-quick="roads"]' }, wall: { title: 'Walls', start: '[data-wall-tool]' }, name: { title: 'Names', start: '#labels-open' } };
+
 export interface Tools {
   dock: HTMLElement;
   /** The longer panel of the tool in use, beside the map. */
@@ -85,13 +89,20 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     tray = make('div', 'bt-tray'),
     bar = make('nav', 'bt-tools'),
     side = make('aside', 'bt-pane bt-side'),
+    /** The tool's own buttons, the page's panel, then where to go from there: one place for one tool. */
+    sideTop = make('div', 'bt-side-top'),
     sideBody = make('div', 'bt-side-body'),
-    sideTitle = make('h2');
+    sideFoot = make('div', 'bt-side-foot'),
+    sideTitle = make('h2'),
+    help = square('help', 'How it works', () => side.classList.toggle('bt-help-open'));
+  help.classList.add('bt-help');
   const finish = button('Finish', () => press('#edit-done'), 'bt-main-button');
   side.append(
     sideTitle,
-    square('close', 'Close', () => choose('select')),
+    square('close', 'Close', () => closeSide()),
+    sideTop,
     sideBody,
+    sideFoot,
     finish,
   );
   side.hidden = tray.hidden = true;
@@ -138,6 +149,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   const zone = (name: string) => query<HTMLInputElement | HTMLSelectElement>(`#zone-layer-tool [data-zone-field="${name}"]`);
   function brush(mode: 'relief' | 'land' | 'water', kind: string): void {
     const own = query(`#zone-layer-tool [data-zone-mode="${mode}"]`);
+    landShapes(state, actions).stop();
     choosing = true;
     try {
       edit('paths');
@@ -205,7 +217,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   };
   const block = (title: string, ...content: Node[]): HTMLElement => {
     const box = make('section');
-    box.append(legend(title), ...content);
+    if (title) box.append(legend(title));
+    box.append(...content);
     return box;
   };
   const row = (className: string, ...content: Node[]): HTMLElement => {
@@ -227,17 +240,22 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     refresh.push(() => (item.disabled = !!query<HTMLButtonElement>(selector)?.disabled));
     return item;
   };
-  /** The editor panel of the page, in the side pane. */
+  /** The editor panel of the page, in the side pane; the tray steps aside. */
   function openSide(title: string, start: () => void, node: Element | null = query('#editor-dock')): void {
     setText(sideTitle, title);
     loan.take(node, sideBody);
     side.hidden = false;
+    tray.hidden = true;
     choosing = true;
     try {
       start();
     } finally {
       choosing = false;
     }
+  }
+  /** A tool that has no tray ends with its panel; the others get their tray back. */
+  function closeSide(): void {
+    choose(SIDED[current as ToolId] ? 'select' : current);
   }
   const noWorld = (): HTMLElement => make('p', 'bt-note', 'Draw a map first.');
 
@@ -451,9 +469,9 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       const shortcuts = make('div', 'bt-borrowed');
       loan.take(query('.v2-network-shortcuts'), shortcuts);
       return [
-        block('Streets and roads', shortcuts),
+        block('', shortcuts, make('p', 'bt-note', 'Click a street or a road to edit it. Finish computes the towns it crosses once.')),
         advanced(
-          'Click a street or a road to edit it. Finish computes the towns it crosses once.',
+          '',
           go('Regional entries', () => settings.open('places', '')),
           go('Road settings', () => settings.open('places', 'row-settle-roads')),
           go('Street settings', () => settings.open('town', 'row-city-roads')),
@@ -461,7 +479,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       ];
     },
     wall: () => [
-      block('Walls', make('p', 'bt-note', 'Click a town wall to edit it: its line, its gates, its posterns.')),
+      block('', make('p', 'bt-note', 'Click a town wall to edit it: its line, its gates, its posterns.')),
       advanced(
         '',
         go('Fortification settings', () => settings.open('town', '')),
@@ -480,7 +498,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       ];
     },
     name: () => [
-      block('Names and pins', make('p', 'bt-note', 'Click a name on the map to edit it.')),
+      block('', make('p', 'bt-note', 'Click a name on the map to edit it.')),
       advanced(
         '',
         go('Drop a pin', () => press('#pin-tool'), line('pin')),
@@ -525,21 +543,69 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     leaveTray();
     leaveTray = () => {};
     side.hidden = true;
+    side.classList.remove('bt-help-open', 'bt-is-blocked');
+    // What is lent goes back before the panes are emptied.
     for (const node of [query('#editor-dock'), query('.v2-network-shortcuts'), query('#building-place-search'), query('#places-panel'), query('.v2-road-session')]) if (node) loan.giveBack(node);
+    sideTop.replaceChildren();
+    sideFoot.replaceChildren();
     for (const id of ['#pin-tool', '#measure-tool']) if (query(id)?.getAttribute('aria-pressed') === 'true') press(id);
     if (current !== 'select') edit('navigate');
   }
   function draw(): void {
     refresh = [];
     const content = !state.world && current !== 'new' && current !== 'select' && current !== 'more' ? [noWorld()] : TRAYS[current]();
-    tray.replaceChildren(...content);
+    const sided = !!state.world && !!SIDED[current as ToolId];
+    tray.replaceChildren(...(sided ? [] : content));
+    if (sided) {
+      sideTop.replaceChildren(...content.filter(node => !(node as HTMLElement).matches('.bt-advanced')));
+      // The full instructions of the page's panel.
+      if (current === 'road') sideTop.firstElementChild?.append(help);
+      sideFoot.replaceChildren(...content.filter(node => (node as HTMLElement).matches('.bt-advanced')));
+    }
     if (current !== 'new' && state.world) {
       const extra = make('div', 'bt-tray-parts');
       leaveTray = fillTray(extra, current);
-      if (extra.childElementCount) tray.append(extra);
+      if (extra.childElementCount) (sided ? sideTop : tray).insertBefore(extra, sided ? null : tray.querySelector(':scope > .bt-advanced'));
     }
     tray.hidden = !tray.childElementCount;
     tray.dataset.tray = current;
+  }
+  /** Shows the panel of a tool; `start` puts the tool in hand, unless the page just did. */
+  function openSided(id: ToolId, start: boolean): void {
+    const def = SIDED[id];
+    if (!def) return;
+    const source = query<HTMLButtonElement>(def.start);
+    if (start && source?.disabled) {
+      // The terrain preview of a single stage holds the map: say so, and offer the way out.
+      const why = make('p', 'bt-note', 'Close the terrain preview to edit roads or rivers.');
+      blocked.replaceChildren(
+        why,
+        button('Close preview', () => press('#preview-close')),
+      );
+      setText(sideTitle, def.title);
+      sideTop.append(blocked);
+      side.classList.add('bt-is-blocked');
+      side.hidden = false;
+      return;
+    }
+    openSide(def.title, () => start && press(def.start));
+    // Validate, cancel and what the session says.
+    if (id === 'road') {
+      const session = make('div', 'bt-session');
+      sideFoot.prepend(session);
+      loan.take(query('.v2-road-session'), session);
+    }
+  }
+  const blocked = make('section', 'bt-blocked');
+  /** An editor started from a card or a name: its tool is the one in hand. */
+  function adopt(id: ToolId): void {
+    leaveTray();
+    leaveTray = () => {};
+    current = id;
+    draw();
+    openSided(id, false);
+    if (id === 'water') openSide('Rivers', () => {});
+    sync();
   }
   function choose(id: ToolId | 'new'): void {
     if (state.busy && id !== 'select' && id !== 'new') return;
@@ -554,13 +620,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         else if (id === 'water') brush('water', zone('water')?.value || 'land');
         else if (id === 'land') brush('land', zone('land')?.value || 'forest');
         else if (id === 'town') (edit('placement'), placer.start());
-        else if (id === 'road') {
-          openSide('Streets and roads', () => press('[data-network-quick="roads"]'));
-          // Validate, cancel and what the session says.
-          loan.take(query('.v2-road-session'), sideBody);
-        } else if (id === 'wall') openSide('Walls', () => press('[data-wall-tool]'));
         else if (id === 'building') press('[data-editor-open="city"]');
-        else if (id === 'name') openSide('Names', () => press('#labels-open'));
+        else openSided(id as ToolId, true);
       }
     } finally {
       choosing = false;
@@ -569,7 +630,9 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   }
   /** Clicking an object opens its card: the selection is on whenever no other tool holds the map. */
   function select(): void {
-    if (current !== 'select' || !state.world || state.busy || query<HTMLInputElement>('#inspect-mode')?.checked || query('#select-tool')?.hasAttribute('disabled')) return;
+    // A place being moved, a land shape in hand or the question of a new building's road keep the map.
+    if (state.pendingSettlement || landShapes(state, actions).active() || query('[data-building-road-question]')) return;
+    if ((current !== 'select' && current !== 'building') || !state.world || state.busy || query<HTMLInputElement>('#inspect-mode')?.checked || query('#select-tool')?.hasAttribute('disabled')) return;
     for (const id of ['#pin-tool', '#measure-tool', '#move-towns', '#building-window-tool']) if (query(id)?.getAttribute('aria-pressed') === 'true') return;
     choosing = true;
     try {
@@ -583,6 +646,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     document.body.dataset.betaUse = current;
     buttons.forEach(item => item.setAttribute('aria-pressed', String(item.dataset.betaTool === current)));
     for (const run of refresh) run();
+    const now = SIDED[current as ToolId];
+    if (now && side.classList.contains('bt-is-blocked') && query<HTMLButtonElement>(now.start)?.disabled === false) return choose(current);
     const done = query<HTMLButtonElement>('#edit-done');
     // A road session has its own button, beside Cancel.
     finish.hidden = !done || done.hidden || current === 'road';
@@ -596,16 +661,34 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     if (token === '3d' || (token === 'busy' && shoreStrokeApplying()) || token === 'family') return;
     if ((current === 'road' || current === 'water' || current === 'name' || current === 'wall') && (token === 'paths' || token.startsWith('network:') || token === 'walls' || token === 'labels')) return;
     if ((current === 'building' || current === 'select') && stickySelection(token, true)) return;
-    if (current === 'new' || current === 'more' || current === 'select' || current === 'building') return;
+    if (current === 'select' || current === 'building') {
+      const started = token.startsWith('network:river') || token === 'network:addRiver' ? 'water' : token.startsWith('network:') ? 'road' : token === 'walls' ? 'wall' : token === 'labels' ? 'name' : undefined;
+      // After the editor has drawn its panel.
+      if (started) queueMicrotask(() => (current === 'select' || current === 'building') && adopt(started));
+      return;
+    }
+    if (current === 'new' || current === 'more') return;
     placer.stop();
     // A run, Escape or a tool of another panel ends this one.
     if (token === 'navigate' || token === 'busy') {
-      leave();
+      // Already ended: leaving must not end it again.
       current = 'select';
+      leave();
       draw();
       sync();
     }
   });
+  // The question of a new building's road is over with its answer, or with the next click on the map.
+  window.addEventListener(
+    'click',
+    event => {
+      const question = active() && query('[data-building-road-question]');
+      if (!question) return;
+      if (event.target === state.canvas) question.querySelector('button')?.click();
+      setTimeout(sync);
+    },
+    true,
+  );
   window.addEventListener('keydown', event => {
     if (!active() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return;
     if (document.querySelector('dialog[open]') || (event.target as Element | null)?.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable]')) return;
