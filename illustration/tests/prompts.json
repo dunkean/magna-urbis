@@ -1,0 +1,435 @@
+[
+ {
+  "context": {
+   "sourceStyle": "satellite",
+   "environment": {
+    "relief": "hills",
+    "climate": "temperate",
+    "biome": "mixed_forest",
+    "temperature": 11.5,
+    "precipitation": 812.25,
+    "ambience": "day"
+   },
+   "generation": {
+    "culture": "european-organic",
+    "population": 5000,
+    "size": "town",
+    "coast": "S",
+    "river": "1"
+   },
+   "visibleScene": {
+    "measured": true,
+    "sampledBuildings": 42,
+    "sampledTerrainCells": 600,
+    "water": {
+     "river": 12,
+     "land": 500
+    },
+    "elevationMetres": {
+     "min": 12.5,
+     "max": 48.49
+    },
+    "medianBuildingSpanMetres": 11.25
+   },
+   "settlements": [
+    {
+     "name": "Rampisham",
+     "population": 5000,
+     "urbanCulture": "european-organic",
+     "radiusMetres": 400,
+     "screen": {
+      "x": 0.2,
+      "y": 0.9
+     }
+    },
+    {
+     "name": "East-Mill",
+     "population": 140,
+     "urbanCulture": "elven",
+     "radiusMetres": 60,
+     "screen": {
+      "x": 1.4,
+      "y": 0.5
+     }
+    }
+   ],
+   "architecture": {
+    "settings": {
+     "culture": "european-organic"
+    },
+    "traditions": [
+     "european-organic",
+     "rajput-fort",
+     "japanese"
+    ],
+    "roofSystems": [
+     "tiled_hip",
+     "thatch"
+    ],
+    "materials": [
+     {
+      "id": "MAT-THATCH",
+      "label": "Chaume"
+     },
+     {
+      "id": "MAT-NEW",
+      "pattern": "woven_reed"
+     },
+     {
+      "id": "x",
+      "label": "Clay tiles"
+     }
+    ],
+    "storeys": [
+     1,
+     3
+    ]
+   },
+   "projection": "orthographic",
+   "camera": {
+    "cx": 3490,
+    "cy": 2060,
+    "scale": 6
+   },
+   "viewport": {
+    "width": 1200,
+    "height": 800
+   },
+   "extentMetres": {
+    "width": 200,
+    "height": 133.3333
+   }
+  },
+  "settings": {
+   "style": "fineart-photo",
+   "output": "battlemap",
+   "mode": "cloud"
+  },
+  "description": "A strictly top-down aerial view of a regional landscape with 2 visible settlements, including a visible local section of a medieval European town of approximately 5,000 inhabitants in a temperate hilly landscape. Biome: mixed forest. The view is an orthographic map, looking vertically down at 90 degrees; map zoom does not define a physical camera altitude. The landscape biome is mixed forest. The reported mean temperature is approximately 11.5 degrees Celsius. Annual precipitation is approximately 812.25 mm. The medieval European town named \"Rampisham\" has approximately 5,000 inhabitants in the complete settlement; its centre lies towards the left and towards the bottom of the image. The elven hamlet named \"East Mill\" has approximately 140 inhabitants in the complete settlement; its centre is outside the crop, so depict only its visible outskirts. Visible building traditions include medieval European, medieval Japanese. Visible roof forms include tiled hip, thatch. Construction materials identified on the visible buildings include grass thatch, woven reed, Clay tiles. The sampled visible buildings have between 1 and 3 storeys. The map contains a river; reproduce its visible course from the image rather than adding a new channel. The captured extent is approximately 200 by 133 metres. Sampled visible terrain elevations range from 12 to 48 metres above the map datum.",
+  "prompt": "Edit the supplied source image itself, using it as the authoritative visual reference. Reproduce this same place in the requested artistic style; do not create a different scene merely inspired by the description. \n\nScene description: A strictly top-down aerial view of a regional landscape with 2 visible settlements, including a visible local section of a medieval European town of approximately 5,000 inhabitants in a temperate hilly landscape. Biome: mixed forest. The view is an orthographic map, looking vertically down at 90 degrees; map zoom does not define a physical camera altitude. The landscape biome is mixed forest. The reported mean temperature is approximately 11.5 degrees Celsius. Annual precipitation is approximately 812.25 mm. The medieval European town named \"Rampisham\" has approximately 5,000 inhabitants in the complete settlement; its centre lies towards the left and towards the bottom of the image. The elven hamlet named \"East Mill\" has approximately 140 inhabitants in the complete settlement; its centre is outside the crop, so depict only its visible outskirts. Visible building traditions include medieval European, medieval Japanese. Visible roof forms include tiled hip, thatch. Construction materials identified on the visible buildings include grass thatch, woven reed, Clay tiles. The sampled visible buildings have between 1 and 3 storeys. The map contains a river; reproduce its visible course from the image rather than adding a new channel. The captured extent is approximately 200 by 133 metres. Sampled visible terrain elevations range from 12 to 48 metres above the map datum.\n\nReal-world scale: the visible ground rectangle is 200.0 m wide by 133.3 m high, edge to edge; these are metres, not kilometres. A 1.50 m ground length occupies 0.75% of the image width and 1.13% of its height. This is a district-scale crop: retain the actual density and building footprint sizes. Measured reference: a typical sampled visible building spans approximately 11.2 m across its footprint. Where buildings are present, use human-scale details as secondary anchors: ordinary doorways around 2 m high and storeys around 3 m high, unless the source architecture indicates otherwise. Do not add people as scale markers. Buildings must not become miniature models, giant blocks or mountain-sized structures. Whole-settlement population is context, not the number of buildings to fit inside this crop.\n\nCreate a playable tabletop RPG battlemap of precisely the captured area. Preserve the source camera and ground footprint, with readable walkable ground, doorways, paths, cover and obstacles at human encounter scale. Keep roofs, walls and courtyards where shown; do not invent interiors, remove roofs or change street widths. Use clear restrained lighting, crisp ground detail and minimal atmospheric occlusion. No tokens, characters, UI, coordinates, labels, decorative borders or drawn grid. Tactical scale: 1.50 m per square cell. Generate gridless artwork: never paint grid lines, cell outlines or coordinate marks into the image. The application overlays a single measured grid after generation. \n\nRequested style: fine-art photorealistic photography, exquisite physically plausible material textures, carefully composed natural light, restrained cinematic color grading, realistic optics; deep focus for aerial views, no miniature or tilt-shift effect.\n\nKeep a strictly top-down orthographic map; do not introduce a horizon or perspective. Keep the source framing, street topology, block and parcel boundaries, shoreline, river courses, bridges and landmark positions. Freely enrich the buildings, materials, vegetation and fine details within that fixed plan, in the requested style. Preserve the relative positions and connectivity of street intersections, parcels, urban blocks, open spaces, terrain contours and water boundaries. Within that layout, create convincing complete architecture and freely develop materials, facades, roofs, vegetation and fine details appropriate to the culture and period. Achieve a finished, high-quality image in the requested style; replace neutral placeholder surfaces and simple block masses with rich, coherent visual detail. Where the description is incomplete or ambiguous, follow the source image. Do not infer weather, snow or a different biome from the culture alone. Use the specified architectural traditions without replacing the actual buildings with generic European castles or stereotypical monuments. Keep distinct cultural districts in their original locations. Only depict features visible at this scale. Do not add labels, text, legends, UI, watermarks, modern vehicles or modern infrastructure unless explicitly part of the scene. Additional artistic request: None.",
+  "style": "fineart-photo",
+  "eligible": true
+ },
+ {
+  "context": {
+   "sourceStyle": "satellite",
+   "environment": {
+    "relief": "hills",
+    "climate": "temperate",
+    "biome": "mixed_forest",
+    "temperature": 11.5,
+    "precipitation": 812.25,
+    "ambience": "day"
+   },
+   "generation": {
+    "culture": "european-organic",
+    "population": 5000,
+    "size": "town",
+    "coast": "S",
+    "river": "1"
+   },
+   "visibleScene": {
+    "measured": true,
+    "sampledBuildings": 42,
+    "sampledTerrainCells": 600,
+    "water": {
+     "river": 12,
+     "land": 500
+    },
+    "elevationMetres": {
+     "min": 12.5,
+     "max": 48.49
+    },
+    "medianBuildingSpanMetres": 11.25
+   },
+   "settlements": [
+    {
+     "name": "Rampisham",
+     "population": 5000,
+     "urbanCulture": "european-organic",
+     "radiusMetres": 400,
+     "screen": {
+      "x": 0.2,
+      "y": 0.9
+     }
+    },
+    {
+     "name": "East-Mill",
+     "population": 140,
+     "urbanCulture": "elven",
+     "radiusMetres": 60,
+     "screen": {
+      "x": 1.4,
+      "y": 0.5
+     }
+    }
+   ],
+   "architecture": {
+    "settings": {
+     "culture": "european-organic"
+    },
+    "traditions": [
+     "european-organic",
+     "rajput-fort",
+     "japanese"
+    ],
+    "roofSystems": [
+     "tiled_hip",
+     "thatch"
+    ],
+    "materials": [
+     {
+      "id": "MAT-THATCH",
+      "label": "Chaume"
+     },
+     {
+      "id": "MAT-NEW",
+      "pattern": "woven_reed"
+     },
+     {
+      "id": "x",
+      "label": "Clay tiles"
+     }
+    ],
+    "storeys": [
+     1,
+     3
+    ]
+   },
+   "projection": "orthographic",
+   "camera": {
+    "cx": 3490,
+    "cy": 2060,
+    "scale": 6
+   },
+   "viewport": {
+    "width": 1200,
+    "height": 800
+   },
+   "extentMetres": {
+    "width": 200,
+    "height": 133.3333
+   }
+  },
+  "settings": {
+   "style": "auto",
+   "output": "battlemap",
+   "grid": "hex",
+   "cellMetres": "3",
+   "mode": "cloud",
+   "fidelity": "free"
+  },
+  "description": "A strictly top-down aerial view of a regional landscape with 2 visible settlements, including a visible local section of a medieval European town of approximately 5,000 inhabitants in a temperate hilly landscape. Biome: mixed forest. The view is an orthographic map, looking vertically down at 90 degrees; map zoom does not define a physical camera altitude. The landscape biome is mixed forest. The reported mean temperature is approximately 11.5 degrees Celsius. Annual precipitation is approximately 812.25 mm. The medieval European town named \"Rampisham\" has approximately 5,000 inhabitants in the complete settlement; its centre lies towards the left and towards the bottom of the image. The elven hamlet named \"East Mill\" has approximately 140 inhabitants in the complete settlement; its centre is outside the crop, so depict only its visible outskirts. Visible building traditions include medieval European, medieval Japanese. Visible roof forms include tiled hip, thatch. Construction materials identified on the visible buildings include grass thatch, woven reed, Clay tiles. The sampled visible buildings have between 1 and 3 storeys. The map contains a river; reproduce its visible course from the image rather than adding a new channel. The captured extent is approximately 200 by 133 metres. Sampled visible terrain elevations range from 12 to 48 metres above the map datum.",
+  "prompt": "Edit the supplied source image itself, using it as the authoritative visual reference. Reproduce this same place in the requested artistic style; do not create a different scene merely inspired by the description. \n\nScene description: A strictly top-down aerial view of a regional landscape with 2 visible settlements, including a visible local section of a medieval European town of approximately 5,000 inhabitants in a temperate hilly landscape. Biome: mixed forest. The view is an orthographic map, looking vertically down at 90 degrees; map zoom does not define a physical camera altitude. The landscape biome is mixed forest. The reported mean temperature is approximately 11.5 degrees Celsius. Annual precipitation is approximately 812.25 mm. The medieval European town named \"Rampisham\" has approximately 5,000 inhabitants in the complete settlement; its centre lies towards the left and towards the bottom of the image. The elven hamlet named \"East Mill\" has approximately 140 inhabitants in the complete settlement; its centre is outside the crop, so depict only its visible outskirts. Visible building traditions include medieval European, medieval Japanese. Visible roof forms include tiled hip, thatch. Construction materials identified on the visible buildings include grass thatch, woven reed, Clay tiles. The sampled visible buildings have between 1 and 3 storeys. The map contains a river; reproduce its visible course from the image rather than adding a new channel. The captured extent is approximately 200 by 133 metres. Sampled visible terrain elevations range from 12 to 48 metres above the map datum.\n\nReal-world scale: the visible ground rectangle is 200.0 m wide by 133.3 m high, edge to edge; these are metres, not kilometres. A 1.50 m ground length occupies 0.75% of the image width and 1.13% of its height. This is a district-scale crop: retain the actual density and building footprint sizes. Measured reference: a typical sampled visible building spans approximately 11.2 m across its footprint. Where buildings are present, use human-scale details as secondary anchors: ordinary doorways around 2 m high and storeys around 3 m high, unless the source architecture indicates otherwise. Do not add people as scale markers. Buildings must not become miniature models, giant blocks or mountain-sized structures. Whole-settlement population is context, not the number of buildings to fit inside this crop.\n\nCreate a playable tabletop RPG battlemap of precisely the captured area. Preserve the source camera and ground footprint, with readable walkable ground, doorways, paths, cover and obstacles at human encounter scale. Keep roofs, walls and courtyards where shown; do not invent interiors, remove roofs or change street widths. Use clear restrained lighting, crisp ground detail and minimal atmospheric occlusion. No tokens, characters, UI, coordinates, labels, decorative borders or drawn grid. Tactical scale: 3.00 m per hexagonal cell. For hexagons this is the distance between opposite faces and between neighbouring cell centres. Generate gridless artwork: never paint grid lines, cell outlines or coordinate marks into the image. The application overlays a single measured grid after generation. \n\nRequested style: realistic overhead satellite imagery, natural surface colors, physically plausible terrain and vegetation textures, clearly resolved roads, roofs and water.\n\nKeep a strictly top-down orthographic map; do not introduce a horizon or perspective. Keep the source plan, street topology, water courses and framing. Freely redesign the visual details, architecture, materials and atmosphere in the requested style. Preserve the relative positions and connectivity of street intersections, parcels, urban blocks, open spaces, terrain contours and water boundaries. Within that layout, create convincing complete architecture and freely develop materials, facades, roofs, vegetation and fine details appropriate to the culture and period. Achieve a finished, high-quality image in the requested style; replace neutral placeholder surfaces and simple block masses with rich, coherent visual detail. Where the description is incomplete or ambiguous, follow the source image. Do not infer weather, snow or a different biome from the culture alone. Use the specified architectural traditions without replacing the actual buildings with generic European castles or stereotypical monuments. Keep distinct cultural districts in their original locations. Only depict features visible at this scale. Do not add labels, text, legends, UI, watermarks, modern vehicles or modern infrastructure unless explicitly part of the scene. Additional artistic request: None.",
+  "style": "satellite",
+  "eligible": true
+ },
+ {
+  "context": {
+   "sourceStyle": "satellite",
+   "environment": {
+    "relief": "hills",
+    "climate": "temperate",
+    "biome": "mixed_forest",
+    "temperature": 11.5,
+    "precipitation": 812.25,
+    "ambience": "day"
+   },
+   "generation": {
+    "culture": "european-organic",
+    "population": 5000,
+    "size": "town",
+    "coast": "S",
+    "river": "1"
+   },
+   "visibleScene": {
+    "measured": true,
+    "sampledBuildings": 42,
+    "sampledTerrainCells": 600,
+    "water": {
+     "river": 12,
+     "land": 500
+    },
+    "elevationMetres": {
+     "min": 12.5,
+     "max": 48.49
+    },
+    "medianBuildingSpanMetres": 11.25
+   },
+   "settlements": [
+    {
+     "name": "Rampisham",
+     "population": 5000,
+     "urbanCulture": "european-organic",
+     "radiusMetres": 400,
+     "screen": {
+      "x": 0.2,
+      "y": 0.9
+     }
+    },
+    {
+     "name": "East-Mill",
+     "population": 140,
+     "urbanCulture": "elven",
+     "radiusMetres": 60,
+     "screen": {
+      "x": 1.4,
+      "y": 0.5
+     }
+    }
+   ],
+   "architecture": {
+    "settings": {
+     "culture": "european-organic"
+    },
+    "traditions": [
+     "european-organic",
+     "rajput-fort",
+     "japanese"
+    ],
+    "roofSystems": [
+     "tiled_hip",
+     "thatch"
+    ],
+    "materials": [
+     {
+      "id": "MAT-THATCH",
+      "label": "Chaume"
+     },
+     {
+      "id": "MAT-NEW",
+      "pattern": "woven_reed"
+     },
+     {
+      "id": "x",
+      "label": "Clay tiles"
+     }
+    ],
+    "storeys": [
+     1,
+     3
+    ]
+   },
+   "projection": "perspective",
+   "camera": {
+    "x": 1,
+    "y": 2,
+    "distance": 900,
+    "pitch": 0.6981317007977318,
+    "yaw": -0.4,
+    "viewAngleDegrees": 40,
+    "heightAboveTargetMetres": 578.5,
+    "azimuthDegrees": -23,
+    "exaggeration": 1
+   },
+   "viewport": {
+    "width": 1500,
+    "height": 900
+   },
+   "extentMetres": {
+    "width": 2100,
+    "height": 1500
+   }
+  },
+  "settings": {
+   "style": "fineart-photo",
+   "output": "illustration",
+   "mode": "cloud",
+   "instruction": "  Morning mist "
+  },
+  "description": "An elevated oblique aerial view (looking down 40 degrees below the horizon, approximately 578 metres above the target terrain) of a regional landscape with 2 visible settlements, including a medieval European town of approximately 5,000 inhabitants in a temperate hilly landscape. Biome: mixed forest. The viewing azimuth is 337 degrees in the map coordinate frame. The landscape biome is mixed forest. The reported mean temperature is approximately 11.5 degrees Celsius. Annual precipitation is approximately 812.25 mm. The medieval European town named \"Rampisham\" has approximately 5,000 inhabitants in the complete settlement; its centre lies towards the left and towards the bottom of the image. The elven hamlet named \"East Mill\" has approximately 140 inhabitants in the complete settlement; its centre is outside the crop, so depict only its visible outskirts. Visible building traditions include medieval European, medieval Japanese. Visible roof forms include tiled hip, thatch. Construction materials identified on the visible buildings include grass thatch, woven reed, Clay tiles. The sampled visible buildings have between 1 and 3 storeys. The map contains a river; reproduce its visible course from the image rather than adding a new channel. The captured extent is approximately 2,100 by 1,500 metres. Sampled visible terrain elevations range from 12 to 48 metres above the map datum.",
+  "prompt": "Edit the supplied source image itself, using it as the authoritative visual reference. Reproduce this same place in the requested artistic style; do not create a different scene merely inspired by the description. \n\nScene description: An elevated oblique aerial view (looking down 40 degrees below the horizon, approximately 578 metres above the target terrain) of a regional landscape with 2 visible settlements, including a medieval European town of approximately 5,000 inhabitants in a temperate hilly landscape. Biome: mixed forest. The viewing azimuth is 337 degrees in the map coordinate frame. The landscape biome is mixed forest. The reported mean temperature is approximately 11.5 degrees Celsius. Annual precipitation is approximately 812.25 mm. The medieval European town named \"Rampisham\" has approximately 5,000 inhabitants in the complete settlement; its centre lies towards the left and towards the bottom of the image. The elven hamlet named \"East Mill\" has approximately 140 inhabitants in the complete settlement; its centre is outside the crop, so depict only its visible outskirts. Visible building traditions include medieval European, medieval Japanese. Visible roof forms include tiled hip, thatch. Construction materials identified on the visible buildings include grass thatch, woven reed, Clay tiles. The sampled visible buildings have between 1 and 3 storeys. The map contains a river; reproduce its visible course from the image rather than adding a new channel. The captured extent is approximately 2,100 by 1,500 metres. Sampled visible terrain elevations range from 12 to 48 metres above the map datum.\n\nReal-world scale: the approximate horizontal target-plane footprint is 2,939.8 m wide by 1,783.4 m high, edge to edge; these are metres, not kilometres. Perspective scale varies with depth; the footprint is not a constant metres-per-pixel scale. Preserve the source foreshortening. This is a broad landscape view: individual small objects must remain proportionally tiny or unresolved. Measured reference: a typical sampled visible building spans approximately 11.2 m across its footprint. Where buildings are present, use human-scale details as secondary anchors: ordinary doorways around 2 m high and storeys around 3 m high, unless the source architecture indicates otherwise. Do not add people as scale markers. Buildings must not become miniature models, giant blocks or mountain-sized structures. Whole-settlement population is context, not the number of buildings to fit inside this crop.\n\nCreate a finished environment illustration of precisely the captured area. \n\nRequested style: fine-art photorealistic photography, exquisite physically plausible material textures, carefully composed natural light, restrained cinematic color grading, realistic optics; deep focus for aerial views, no miniature or tilt-shift effect.\n\nKeep the source camera angle and projection. Keep the source framing, street topology, block and parcel boundaries, shoreline, river courses, bridges and landmark positions. Freely enrich the buildings, materials, vegetation and fine details within that fixed plan, in the requested style. Preserve the relative positions and connectivity of street intersections, parcels, urban blocks, open spaces, terrain contours and water boundaries. Within that layout, create convincing complete architecture and freely develop materials, facades, roofs, vegetation and fine details appropriate to the culture and period. Achieve a finished, high-quality image in the requested style; replace neutral placeholder surfaces and simple block masses with rich, coherent visual detail. Where the description is incomplete or ambiguous, follow the source image. Do not infer weather, snow or a different biome from the culture alone. Use the specified architectural traditions without replacing the actual buildings with generic European castles or stereotypical monuments. Keep distinct cultural districts in their original locations. Only depict features visible at this scale. Do not add labels, text, legends, UI, watermarks, modern vehicles or modern infrastructure unless explicitly part of the scene. Additional artistic request: Morning mist",
+  "style": "fineart-photo",
+  "eligible": false
+ },
+ {
+  "context": {
+   "projection": "orthographic",
+   "camera": {
+    "cx": 0,
+    "cy": 0,
+    "scale": 0.1
+   },
+   "viewport": {
+    "width": 1000,
+    "height": 1000
+   },
+   "extentMetres": {
+    "width": 10000,
+    "height": 10000
+   },
+   "environment": {
+    "relief": "mountains",
+    "climate": "cold",
+    "biome": "snowy_peaks",
+    "minHeight": -4,
+    "maxHeight": 2850
+   },
+   "visibleScene": {
+    "measured": true,
+    "sampledTerrainCells": 10,
+    "water": {
+     "lake": 2,
+     "sea": 1
+    }
+   }
+  },
+  "settings": {
+   "style": "watercolor",
+   "mode": "cloud",
+   "fidelity": "balanced"
+  },
+  "description": "A strictly top-down aerial view of a natural terrain landscape in cold snow-covered mountains. Biome: snowy peaks. The view is an orthographic map, looking vertically down at 90 degrees; map zoom does not define a physical camera altitude. The landscape biome is snowy peaks. Reported terrain elevation ranges from -4 to 2,850 metres. The map includes a coast; retain the shoreline exactly where it is visible in the image. The captured extent is approximately 10,000 by 10,000 metres. No settlement is identified in the supplied scene context; do not invent urban development. Lake water is identified within the visible crop; retain its visible boundaries.",
+  "prompt": "Edit the supplied source image itself, using it as the authoritative visual reference. Reproduce this same place in the requested artistic style; do not create a different scene merely inspired by the description. \n\nScene description: A strictly top-down aerial view of a natural terrain landscape in cold snow-covered mountains. Biome: snowy peaks. The view is an orthographic map, looking vertically down at 90 degrees; map zoom does not define a physical camera altitude. The landscape biome is snowy peaks. Reported terrain elevation ranges from -4 to 2,850 metres. The map includes a coast; retain the shoreline exactly where it is visible in the image. The captured extent is approximately 10,000 by 10,000 metres. No settlement is identified in the supplied scene context; do not invent urban development. Lake water is identified within the visible crop; retain its visible boundaries.\n\nReal-world scale: the visible ground rectangle is 10,000.0 m wide by 10,000.0 m high, edge to edge; these are metres, not kilometres. A 1.50 m ground length occupies 0.01% of the image width and 0.01% of its height. This is a broad landscape view: individual small objects must remain proportionally tiny or unresolved. Where buildings are present, use human-scale details as secondary anchors: ordinary doorways around 2 m high and storeys around 3 m high, unless the source architecture indicates otherwise. Do not add people as scale markers. Buildings must not become miniature models, giant blocks or mountain-sized structures. Whole-settlement population is context, not the number of buildings to fit inside this crop.\n\nCreate a finished environment illustration of precisely the captured area. \n\nRequested style: fine-art watercolor, translucent washes, textured paper, delicate architectural details.\n\nKeep a strictly top-down orthographic map; do not introduce a horizon or perspective. Keep the source framing, street topology, urban blocks, water courses and landmark positions. Freely reinterpret architecture, materials and small details within that plan, in the requested style. Preserve the relative positions and connectivity of street intersections, parcels, urban blocks, open spaces, terrain contours and water boundaries. Within that layout, create convincing complete architecture and freely develop materials, facades, roofs, vegetation and fine details appropriate to the culture and period. Achieve a finished, high-quality image in the requested style; replace neutral placeholder surfaces and simple block masses with rich, coherent visual detail. Where the description is incomplete or ambiguous, follow the source image. Do not infer weather, snow or a different biome from the culture alone. Use the specified architectural traditions without replacing the actual buildings with generic European castles or stereotypical monuments. Keep distinct cultural districts in their original locations. Only depict features visible at this scale. Do not add labels, text, legends, UI, watermarks, modern vehicles or modern infrastructure unless explicitly part of the scene. Additional artistic request: None.",
+  "style": "watercolor",
+  "eligible": false
+ },
+ {
+  "context": {
+   "projection": "orthographic",
+   "camera": {
+    "cx": 3490,
+    "cy": 2060,
+    "scale": 6
+   },
+   "viewport": {
+    "width": 1200,
+    "height": 800
+   },
+   "extentMetres": {
+    "width": 200,
+    "height": 133.3333
+   },
+   "generation": {
+    "culture": "roman",
+    "population": 900,
+    "size": "village",
+    "river": "1",
+    "coast": "none"
+   },
+   "sourceStyle": "parchment"
+  },
+  "settings": {
+   "mode": "cloud",
+   "output": "battlemap",
+   "grid": "none"
+  },
+  "description": "A strictly top-down aerial view of an ancient Roman village of approximately 900 inhabitants. The view is an orthographic map, looking vertically down at 90 degrees; map zoom does not define a physical camera altitude. The configured whole-settlement population is approximately 900 inhabitants; only the portion shown in the image should be depicted. The map contains a river; reproduce its visible course from the image rather than adding a new channel. The captured extent is approximately 200 by 133 metres.",
+  "prompt": "Edit the supplied source image itself, using it as the authoritative visual reference. Reproduce this same place in the requested artistic style; do not create a different scene merely inspired by the description. \n\nScene description: A strictly top-down aerial view of an ancient Roman village of approximately 900 inhabitants. The view is an orthographic map, looking vertically down at 90 degrees; map zoom does not define a physical camera altitude. The configured whole-settlement population is approximately 900 inhabitants; only the portion shown in the image should be depicted. The map contains a river; reproduce its visible course from the image rather than adding a new channel. The captured extent is approximately 200 by 133 metres.\n\nReal-world scale: the visible ground rectangle is 200.0 m wide by 133.3 m high, edge to edge; these are metres, not kilometres. A 1.50 m ground length occupies 0.75% of the image width and 1.13% of its height. This is a district-scale crop: retain the actual density and building footprint sizes. Where buildings are present, use human-scale details as secondary anchors: ordinary doorways around 2 m high and storeys around 3 m high, unless the source architecture indicates otherwise. Do not add people as scale markers. Buildings must not become miniature models, giant blocks or mountain-sized structures. Whole-settlement population is context, not the number of buildings to fit inside this crop.\n\nCreate a playable tabletop RPG battlemap of precisely the captured area. Preserve the source camera and ground footprint, with readable walkable ground, doorways, paths, cover and obstacles at human encounter scale. Keep roofs, walls and courtyards where shown; do not invent interiors, remove roofs or change street widths. Use clear restrained lighting, crisp ground detail and minimal atmospheric occlusion. No tokens, characters, UI, coordinates, labels, decorative borders or drawn grid. Tactical scale: 1.50 m per square cell. Generate gridless artwork: never paint grid lines, cell outlines or coordinate marks into the image. No grid will be drawn. \n\nRequested style: hand-drawn cartography on warm aged parchment, fine ink lines, restrained earth pigments, consistent paper texture.\n\nKeep a strictly top-down orthographic map; do not introduce a horizon or perspective. Keep the source framing, street topology, block and parcel boundaries, shoreline, river courses, bridges and landmark positions. Freely enrich the buildings, materials, vegetation and fine details within that fixed plan, in the requested style. Preserve the relative positions and connectivity of street intersections, parcels, urban blocks, open spaces, terrain contours and water boundaries. Within that layout, create convincing complete architecture and freely develop materials, facades, roofs, vegetation and fine details appropriate to the culture and period. Achieve a finished, high-quality image in the requested style; replace neutral placeholder surfaces and simple block masses with rich, coherent visual detail. Where the description is incomplete or ambiguous, follow the source image. Do not infer weather, snow or a different biome from the culture alone. Use the specified architectural traditions without replacing the actual buildings with generic European castles or stereotypical monuments. Keep distinct cultural districts in their original locations. Only depict features visible at this scale. Do not add labels, text, legends, UI, watermarks, modern vehicles or modern infrastructure unless explicitly part of the scene. Additional artistic request: None.",
+  "style": "parchment",
+  "eligible": true
+ },
+ {
+  "context": {
+   "projection": "orthographic"
+  },
+  "settings": {
+   "mode": "cloud",
+   "promptOverride": " My own words "
+  },
+  "description": "A strictly top-down aerial view of a natural terrain landscape. The view is an orthographic map, looking vertically down at 90 degrees; map zoom does not define a physical camera altitude. No settlement is identified in the supplied scene context; do not invent urban development.",
+  "prompt": "My own words",
+  "style": "atlas",
+  "eligible": false
+ }
+]

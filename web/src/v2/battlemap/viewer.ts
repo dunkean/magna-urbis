@@ -24,7 +24,7 @@ export interface BattlemapViewer {
   close(): void;
 }
 
-export function openViewer(name: string, pictures: readonly BattlemapPicture[], scene: BattlemapScene): BattlemapViewer {
+export function openViewer(name: string, pictures: readonly BattlemapPicture[], scene: BattlemapScene, start: Partial<Pick<BattlemapState, 'grid' | 'cellMetres'>> = {}): BattlemapViewer {
   const { dialog, body, tell } = openDialog('battlemap-viewer', T.title, () => stop());
   const heading = dialog.querySelector('h2')!;
   heading.removeAttribute('data-i18n');
@@ -58,6 +58,7 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
     effects: { water: 1, trees: 1, smoke: 1, birds: 1, clouds: 1, boats: 1, lights: 1 },
     grid: 'none',
     cellMetres: 1.5,
+    ...start,
   };
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let playing = !reduced,
@@ -288,9 +289,10 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
       setText(option, text);
       grid.append(option);
     }
+    grid.value = state.grid;
     grid.onchange = redraw(() => (state.grid = grid.value as BattlemapState['grid']));
     const cell = document.createElement('input');
-    Object.assign(cell, { type: 'number', min: '0.5', max: '100', step: '0.5', value: '1.5' });
+    Object.assign(cell, { type: 'number', min: '0.5', max: '100', step: '0.5', value: String(state.cellMetres) });
     cell.oninput = redraw(() => {
       if (cell.checkValidity() && Number(cell.value) > 0) state.cellMetres = Number(cell.value);
     });

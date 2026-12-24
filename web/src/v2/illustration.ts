@@ -2,12 +2,15 @@
 import { captureViewport, mountIllustration } from '../../../illustration/web/index.mjs';
 import type { World } from '../gen/types';
 import type { View } from '../render/view';
-import { illustrationContext } from '../ui/illustrationContext';
+import { illustrationContext, type IllustrationCamera } from '../ui/illustrationContext';
 import type { V2Settings } from './contracts';
 import { nativeCitiesOf } from './nativeProducts';
 import { registerMessages, setText, translate } from './i18n';
 import { onGenAi } from './battlemap/preference';
 import { mapIdentity, WIDEST } from './battlemap/capture';
+import type { MapIdentity } from './battlemap/store';
+import type { BattlemapScene } from './battlemap/scene';
+import { FIELD_OF_VIEW, isFreeEye, isTilted } from '../render/world/camera';
 
 export interface V2IllustrationOptions {
   host: Element;
@@ -16,21 +19,75 @@ export interface V2IllustrationOptions {
   /** The same DOM viewport and camera used by the V2 viewer. */
   getViewport(): { element: HTMLElement; view: View };
   beforeCapture2d?(): void;
-  /** Opens the painting window, which needs no service (battlemap/painter.ts). */
-  paint(): void;
   navigation?: import('../../../illustration/web/index.mjs').IllustrationNavigation;
 }
 
 registerMessages({
   '✦ Illustrer': { en: '✦ Illustrate', fr: '✦ Illustrer' },
+  'Animated battlemap': { en: 'Animated battlemap', fr: 'Battlemap animée' },
   'Créer une illustration de cette vue': { en: 'Create an illustration of this view', fr: 'Créer une illustration de cette vue' },
   'Créez d’abord une carte avant de capturer la vue.': { en: 'Create a map before capturing the view.', fr: 'Créez d’abord une carte avant de capturer la vue.' },
 });
+
+const groundHeight = (world: World, x: number, y: number): number => {
+  const { data, w, h, cell } = world.terrain.height,
+    at = (v: number, n: number): number => Math.max(0, Math.min(n - 1, Math.floor(v / cell)));
+  return data[at(y, h) * w + at(x, w)] ?? 0;
+};
+/** The tilted view as the camera the prompt describes: its pitch counts from the horizon, its azimuth turns the other way. */
+export function captureCamera(view: View, height: number, groundAt: (x: number, y: number) => number): IllustrationCamera | undefined {
+  if (!isTilted(view)) return undefined;
+  const down = Math.PI / 2 - (view.pitch ?? 0),
+    free = isFreeEye(view),
+    distance = free ? 1000 : height / (2 * Math.tan(FIELD_OF_VIEW / 2) * view.scale);
+  return {
+    x: view.cx,
+    y: view.cy,
+    distance,
+    pitch: down,
+    yaw: -(view.yaw ?? 0),
+    exaggeration: 1,
+    navigation: free ? 'walk' : 'orbit',
+    heightAboveTargetMetres: free ? Math.max(0, view.eye! - groundAt(view.cx, view.cy)) : Math.sin(down) * distance,
+    viewAngleDegrees: (down * 180) / Math.PI,
+    azimuthDegrees: ((view.yaw ?? 0) * 180) / Math.PI,
+    verticalFovDegrees: (FIELD_OF_VIEW * 180) / Math.PI,
+  };
+}
 
 export function mountV2Illustration(options: V2IllustrationOptions) {
   const mounted = mountIllustration({
     host: options.host,
     navigation: options.navigation,
+    // Straight down and at a battlemap's scale around the same place, so that the picture can move.
+    prepareBattlemap: async ({ pixels, cellMetres }) => {
+      const { element, view } = options.getViewport(),
+        { eye: _, ...orbit } = view,
+        { clientWidth: width, clientHeight: height } = element,
+        longest = Math.max(width, height),
+        // Six generated pixels a cell at least, as the 3D framing of the window aims for.
+        widest = Math.min(WIDEST * 0.98, 384 * cellMetres, (cellMetres * Math.sqrt(pixels / (width * height)) * longest) / 6);
+      options.navigation?.setView({ ...orbit, pitch: 0, yaw: 0, scale: Math.max(view.scale, longest / widest) } as View);
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await options.navigation?.ready?.();
+    },
+    animate: {
+      open: async (tiles, settings) => {
+        const [{ openViewer }, { mergeScenes }] = await Promise.all([import('./battlemap/viewer'), import('./battlemap/scene')]),
+          scenes = tiles.map(tile => tile.scene as BattlemapScene),
+          pictures = await Promise.all(tiles.map(async (tile, i) => ({ image: await createImageBitmap(tile.image), frame: scenes[i].frames[0] })));
+        openViewer(translate('Animated battlemap'), pictures, mergeScenes(scenes), { grid: settings.grid === 'hex' ? 'hex' : settings.grid === 'none' ? 'none' : 'square', cellMetres: Number(settings.cellMetres) || 1.5 });
+      },
+      keep: async ({ image, source, scene, map, prompt }) => {
+        const { keepBattlemap } = await import('./battlemap/collection'),
+          held = scene as BattlemapScene,
+          frame = held.frames[0],
+          middle = { x: frame.x0 + frame.width / 2, y: frame.y0 + frame.height / 2 },
+          near = [...(options.getWorld()?.settlements ?? [])].sort((a, b) => Math.hypot(a.center.x - middle.x, a.center.y - middle.y) - Math.hypot(b.center.x - middle.x, b.center.y - middle.y))[0],
+          place = near && Math.hypot(near.center.x - middle.x, near.center.y - middle.y) < near.radius + frame.width ? near.name : undefined;
+        await keepBattlemap({ name: `${place ?? 'Battlemap'} · ${Math.round(middle.x)}, ${Math.round(middle.y)}`, frame, map: map as MapIdentity, place, prompt, source: source ?? image, scene: held }, image);
+      },
+    },
     capture: async () => {
       const world = options.getWorld();
       if (!world) throw new Error(translate('Créez d’abord une carte avant de capturer la vue.'));
@@ -43,6 +100,7 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
         sourceStyle: settings.appearance?.composition?.ground.variant ?? settings.options.style,
         seed: world.seed,
         view: { ...view },
+        camera: captureCamera(view, element.clientHeight, (x, y) => groundHeight(world, x, y)),
         width: element.clientWidth,
         height: element.clientHeight,
         terrain: {
@@ -65,7 +123,7 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
       const image = await captureViewport(element);
       // A plan view keeps its scene beside the picture, so that the battlemap collection can animate it (battlemap/).
       const { width, height } = { width: element.clientWidth / view.scale, height: element.clientHeight / view.scale };
-      if (view.pitch || view.yaw || Math.max(width, height) > WIDEST) return { image, guides: {}, context };
+      if (isTilted(view) || Math.max(width, height) > WIDEST) return { image, guides: {}, context };
       const { captureScene } = await import('./battlemap/captureScene');
       const scene = await captureScene(world, settings, { x0: view.cx - width / 2, y0: view.cy - height / 2, width, height });
       return { image, guides: {}, context, battlemap: { map: mapIdentity(world), scene } };
@@ -77,9 +135,6 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
   const header = mounted.dialog.querySelector('header')!,
     close = mounted.dialog.querySelector('[data-illustration-close]')!;
   for (const action of ['[data-generate]', '[data-cancel]']) header.insertBefore(mounted.dialog.querySelector(action)!, close);
-  // The button paints with the user's own key; the dialog of the Python service opens from there.
-  const openService = mounted.button.onclick as () => void;
-  mounted.button.onclick = () => options.paint();
   mounted.button.setAttribute('data-i18n-title', 'Créer une illustration de cette vue');
   mounted.button.title = translate('Créer une illustration de cette vue');
   // Shown while Settings > Generative illustration is on. Nothing contacts a service before the button is used.
@@ -87,8 +142,5 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
     mounted.button.hidden = !on;
     mounted.button.style.display = on ? '' : 'none';
   });
-  return { ...mounted, openService };
+  return mounted;
 }
-
-/** The view on screen as one picture, tilted or not. */
-export { captureViewport };

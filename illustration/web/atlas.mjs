@@ -11,9 +11,10 @@ export function neighbourView(job, direction) {
     cy: camera.cy + dy * extent.height * (h - Math.round(h * .2)) / h };
 }
 
-export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, getRelated, onCurrent, onStatus }) {
-  host.innerHTML = `<div class="illustration-actions">${Object.entries(labels).map(([direction,label])=>`<button type="button" data-move="${direction}">${label}</button>`).join('')}<a class="illustration-download" data-atlas-download>PNG de la tuile courante</a><button type="button" data-atlas-export>Exporter la carte globale PNG</button><a class="illustration-download" data-atlas-mosaic-download hidden>Télécharger la carte globale PNG</a></div><p data-atlas-current></p><label style="display:block"><input type="checkbox" data-atlas-auto checked style="width:auto;min-height:0"> Prolonger au défilement · une génération OpenAI par nouvelle tuile</label><small>Glissez pour explorer ou cliquez sur une tuile pour la sélectionner. Les voisins déjà générés sont réutilisés. Le PNG global réunit toutes les tuiles terminées à leur résolution d’origine ; les zones non générées restent transparentes.</small><div data-atlas-pane tabindex="0" aria-label="Battlemap continue, déplacer pour explorer" style="height:min(65vh,600px);overflow:auto;position:relative;cursor:grab;touch-action:none;background:#10191c;border:1px solid #5a707a;border-radius:6px;margin-top:8px"><div data-atlas-world style="position:relative"></div></div>`;
+export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, getRelated, getAsset, onCurrent, onStatus, onAnimate }) {
+  host.innerHTML = `<div class="illustration-actions">${Object.entries(labels).map(([direction,label])=>`<button type="button" data-move="${direction}">${label}</button>`).join('')}<a class="illustration-download" data-atlas-download>PNG de la tuile courante</a><button type="button" data-atlas-animate hidden>▶ Animer la carte globale</button><button type="button" data-atlas-export>Exporter la carte globale PNG</button><a class="illustration-download" data-atlas-mosaic-download hidden>Télécharger la carte globale PNG</a></div><p data-atlas-current></p><label style="display:block"><input type="checkbox" data-atlas-auto checked style="width:auto;min-height:0"> Prolonger au défilement · une génération OpenAI par nouvelle tuile</label><small>Glissez pour explorer ou cliquez sur une tuile pour la sélectionner. Les voisins déjà générés sont réutilisés. Le PNG global réunit toutes les tuiles terminées à leur résolution d’origine ; les zones non générées restent transparentes.</small><div data-atlas-pane tabindex="0" aria-label="Battlemap continue, déplacer pour explorer" style="height:min(65vh,600px);overflow:auto;position:relative;cursor:grab;touch-action:none;background:#10191c;border:1px solid #5a707a;border-radius:6px;margin-top:8px"><div data-atlas-world style="position:relative"></div></div>`;
   const pane = host.querySelector('[data-atlas-pane]'), world = host.querySelector('[data-atlas-world]');
+  const animate = host.querySelector('[data-atlas-animate]');
   const download = host.querySelector('[data-atlas-download]'), exportButton = host.querySelector('[data-atlas-export]');
   const globalDownload = host.querySelector('[data-atlas-mosaic-download]');
   let tiles = new Map(), root, rootServer, selected, notified;
@@ -43,6 +44,7 @@ export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, get
       button.disabled = loading || !tile || (busy && !neighbour?.job);
       button.title = neighbour?.job ? 'Voir la tuile déjà générée' : 'Générer depuis la vue courante';
     }
+    animate.hidden = !onAnimate || !complete().some(tile => tile.job.animated);
     exportButton.disabled = loading || exporting || !requestMosaic || !complete().length;
     exportButton.textContent = exporting ? 'Assemblage du PNG global…' : `Exporter la carte globale PNG (${complete().length} tuiles)`;
   }
@@ -130,14 +132,21 @@ export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, get
     exporting=true;const ticket=revision,ids=complete().map(tile=>tile.job.id);syncControls();onStatus(`Assemblage de ${ids.length} tuiles à leur résolution d’origine…`);
     try {
       const result=await requestMosaic(ids,rootServer);if(disposed || revision!==ticket)return;
-      const url=new URL(result.url,rootServer);
-      if(url.origin!==new URL(rootServer).origin || !url.pathname.startsWith('/v1/illustrations/mosaics/'))throw Error('Adresse d’export invalide.');
-      globalDownload.href=url.href;globalDownload.download=result.filename;globalDownload.hidden=false;
+      if(result.blob){
+        if(globalDownload.href.startsWith('blob:'))URL.revokeObjectURL(globalDownload.href);
+        globalDownload.href=URL.createObjectURL(result.blob);
+      }else{
+        const url=new URL(result.url,rootServer);
+        if(url.origin!==new URL(rootServer).origin || !url.pathname.startsWith('/v1/illustrations/mosaics/'))throw Error('Adresse d’export invalide.');
+        globalDownload.href=url.href;
+      }
+      globalDownload.download=result.filename;globalDownload.hidden=false;
       globalDownload.textContent=`Télécharger le PNG global · ${result.width} × ${result.height} px`;globalDownload.click();
       onStatus(`PNG global prêt · ${result.width} × ${result.height} px · ${result.tiles} tuiles. Le lien de téléchargement reste disponible.`);
     } catch(error){if(ticket===revision)onStatus(error.message,true);}
     finally{if(ticket===revision){exporting=false;syncControls();}}
   };
+  animate.onclick=()=>void onAnimate(complete().map(tile=>tile.job),rootServer);
   function clear(){
     for(const tile of tiles.values())for(const url of [tile.url,tile.originalUrl])if(url?.startsWith('blob:'))URL.revokeObjectURL(url);
     tiles=new Map();root=undefined;selected=undefined;notified=undefined;
@@ -161,7 +170,8 @@ export function mountBattlemapAtlas({ host, requestNeighbour, requestMosaic, get
             if(other.id===job.id || other.status!=='succeeded')continue;
             const x=(other.context.camera.cx-job.context.camera.cx)/metresX,y=(other.context.camera.cy-job.context.camera.cy)/metresY;
             if(Math.abs(x-Math.round(x))>.001 || Math.abs(y-Math.round(y))>.001)continue;
-            tiles.set(key(Math.round(x),Math.round(y)),{x:Math.round(x),y:Math.round(y),job:other,url:`${server}/v1/illustrations/jobs/${other.id}/preview.png`,originalUrl:`${server}/v1/illustrations/jobs/${other.id}/result.png?download=1`});
+            const original=await getAsset(other.id,'result.png',server);if(disposed || revision!==ticket)return;
+            if(original)tiles.set(key(Math.round(x),Math.round(y)),{x:Math.round(x),y:Math.round(y),job:other,url:await preview(original),originalUrl:URL.createObjectURL(original)});
           }
         }
         loading=false;render(tile);
