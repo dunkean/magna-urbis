@@ -118,6 +118,9 @@ export function pathsInFrame({ points, closed }: BattleLine, frame: Rect4): Poin
   return result;
 }
 
+/** The part of a doorway inside the frame: a wall opened at a door never stays open. */
+export const doorInFrame = ([a, b]: readonly [Point, Point], frame: Rect4): [Point, Point][] => pathsInFrame({ points: [a, b], closed: false }, frame).map(line => [line[0], line[line.length - 1]]);
+
 interface Spot {
   /** Arc length along the ring, distance to it. */
   s: number;
@@ -151,7 +154,15 @@ export function openRing(ring: readonly Point[], doors: readonly { at: Point; wi
       return lerp(ring[i], ring[(i + 1) % ring.length], (at - cum[i]) / (cum[i + 1] - cum[i] || 1));
     };
   const cuts: { from: number; to: number }[] = [];
-  for (const { s, width } of doors.map(door => ({ s: ringSpot(ring, door.at).s, width: door.width })).sort((a, b) => a.s - b.s)) {
+  // A door near a corner slides along its wall; one wider than its wall (a round hut) keeps its place.
+  const onSide = (s: number, width: number): number => {
+    let i = 0;
+    while (i < ring.length - 1 && cum[i + 1] <= s) i++;
+    const least = cum[i] + width / 2 + 0.05,
+      most = cum[i + 1] - width / 2 - 0.05;
+    return least > most ? s : Math.max(least, Math.min(most, s));
+  };
+  for (const { s, width } of doors.map(door => ({ s: onSide(ringSpot(ring, door.at).s, door.width), width: door.width })).sort((a, b) => a.s - b.s)) {
     const from = s - width / 2,
       to = s + width / 2,
       last = cuts.at(-1);

@@ -138,7 +138,7 @@ const num = (v: number): string => String(Math.round(v * 10) / 10);
 const esc = (text: string): string => text.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 /** The block raster as an SVG `<image>` over its grid rectangle; `href` is a PNG data URL made by the caller. */
 export const gridImageSvg = (grid: ResourceGrid, href: string, smooth: boolean): string =>
-  `<image href="${href}" x="${num(grid.x0)}" y="${num(grid.y0)}" width="${num(grid.nx * grid.cell)}" height="${num(grid.ny * grid.cell)}" preserveAspectRatio="none" style="image-rendering:${smooth ? 'auto' : 'pixelated'}"/>`;
+  `<image xlink:href="${href}" x="${num(grid.x0)}" y="${num(grid.y0)}" width="${num(grid.nx * grid.cell)}" height="${num(grid.ny * grid.cell)}" preserveAspectRatio="none" style="image-rendering:${smooth ? 'auto' : 'pixelated'}"/>`;
 
 /** Deposit discs (size = recoverable ore) and anchor diamonds. `unit` = marker radius scale in metres. */
 export function depositsSvg(grid: ResourceGrid, unit: number): string {

@@ -6,7 +6,7 @@ import type { MapMetadata } from './exportMetadata';
 import { translate } from './i18n';
 import type { DistanceUnit } from './units';
 import { gridMeasure, uvttDocument, uvttImageData, type SceneLight, type TableScene, type UvttFrame } from './uvtt';
-import { inFrame, openRing, pathsInFrame, type BattleLine } from './vttScene';
+import { doorInFrame, openRing, pathsInFrame, type BattleLine } from './vttScene';
 
 type SceneExport = 'dd2vtt' | 'foundry' | 'owlbear' | 'roll20';
 /** The picture of a battle by itself: one file for a screen, or sheets for a printer. */
@@ -53,7 +53,7 @@ export function foundryScene(scene: TableScene, frame: UvttFrame, name: string, 
       .flatMap(line => pathsInFrame(line, bounds))
       .flatMap(points => points.slice(1).map((b, i) => ({ c: [...pixel(points[i]), ...pixel(b)], ...kind, door, ds: 0 })))
       .filter(({ c: [x1, y1, x2, y2] }) => x1 !== x2 || y1 !== y2);
-  const doors = (gaps: readonly (readonly [Point, Point])[]): BattleLine[] => gaps.filter(([a, b]) => inFrame(a, bounds) && inFrame(b, bounds)).map(([a, b]) => ({ points: [a, b], closed: false }));
+  const doors = (gaps: readonly (readonly [Point, Point])[]): BattleLine[] => gaps.flatMap(gap => doorInFrame(gap, bounds)).map(points => ({ points, closed: false }));
 
   const shells: BattleLine[] = [],
     openings: [Point, Point][] = [],

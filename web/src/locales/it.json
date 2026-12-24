@@ -4720,5 +4720,7 @@
   "The sea does not reach here: a lake was made.": "Il mare non arriva fin qui: è stato creato un lago.",
   "Edits made by hand that the new plan has no lot for: {count}": "Modifiche fatte a mano senza lotto nella nuova pianta: {count}",
   "Redrawn for the new shore: {towns}": "Ridisegnato per la nuova riva: {towns}",
-  "Other edits followed these roads: take them back one by one with Undo.": "Dopo queste strade ci sono state altre modifiche: annullale una alla volta."
+  "Other edits followed these roads: take them back one by one with Undo.": "Dopo queste strade ci sono state altre modifiche: annullale una alla volta.",
+  "Towns and farms stay dry: paint beside them, or move the town first.": "Città e fattorie restano all’asciutto: dipingi accanto o sposta prima la città.",
+  "A seed has six letters or digits: “{text}” always gives {seed}.": "Un seme ha sei lettere o cifre: «{text}» dà sempre {seed}."
 }

@@ -54,12 +54,14 @@ describe('Universal VTT export', () => {
     expect(documentOf(townWorld(enclosure), frame, '', true, false)).toMatchObject({ line_of_sight: [], portals: [] });
   });
 
-  it('clips to the image without joining lines through a cropped corner or surfacing incomplete doors', () => {
+  it('clips to the image without joining lines through a cropped corner, and closes a door the edge cuts', () => {
     const frame = uvttFrame({ x: 50, y: 15, width: 30, height: 38 }, 760, 5);
     const map = documentOf(townWorld(enclosure), frame, '', true);
-    expect(map.portals).toEqual([]);
+    // The half of the gate inside the picture: without it the wall would stay open.
+    expect(map.portals).toHaveLength(1);
+    expect(Math.min(...map.portals[0].bounds.map(p => p.x))).toBe(0);
     expect(map.line_of_sight).toHaveLength(2);
-    for (const point of map.line_of_sight.flat()) {
+    for (const point of [...map.line_of_sight.flat(), ...map.portals[0].bounds]) {
       expect(point.x).toBeGreaterThanOrEqual(0);
       expect(point.y).toBeGreaterThanOrEqual(0);
       expect(point.x).toBeLessThanOrEqual(6);

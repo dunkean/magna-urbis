@@ -91,15 +91,16 @@ interface PreparedCities {
   streetFilter?: (street: Pick<CityScene['streets'][number], 'role'>) => boolean;
 }
 const largeTown = (city: ReturnType<typeof nativeCitiesOf>[number]): boolean => !usesNativeHouseRenderer(city.scene) && (city.scene?.buildings.length ?? 0) > LARGE_TOWN_BUILDINGS;
-const plansByLayouts = new WeakMap<RustTownSnapshot['layouts'], { partitions: RustTownSnapshot['partitions']; raster: object | undefined; plan: CityScene }>();
+const plansByLayouts = new WeakMap<RustTownSnapshot['layouts'], { partitions: RustTownSnapshot['partitions']; ground: object | undefined; plan: CityScene }>();
 function preparedPlan(city: RustTownSnapshot, raster: ReturnType<typeof cityGroundOf> | undefined) {
+  const ground = raster && cityGroundFor(raster);
   const held = plansByLayouts.get(city.layouts);
-  if (held && held.partitions === city.partitions && held.raster === raster) {
+  if (held && held.partitions === city.partitions && held.ground === ground) {
     // Yard derivation belongs to this snapshot's houses. Share immutable plan columns, isolate mutable lot lists.
     return { ...held.plan, lotEnclosures: [...(held.plan.fixedLotEnclosures ?? [])], lotYards: [] };
   }
   const plan = buildCityScene(city.layouts, city.partitions ?? [], raster);
-  plansByLayouts.set(city.layouts, { partitions: city.partitions, raster, plan });
+  plansByLayouts.set(city.layouts, { partitions: city.partitions, ground, plan });
   return plan;
 }
 function cityPlans(world: World): CityScene[] {
@@ -109,27 +110,29 @@ function cityPlans(world: World): CityScene[] {
   const raster = cities.length ? cityGroundOf(world) : undefined;
   return cities.map(city => preparedPlan(city, raster));
 }
-/** The plan and city volumes each town was last prepared with, by snapshot: a map made again for a world where only
+/** The plan and city volumes each town was last prepared with, by snapshot (`ground`: the clipper of its water, the same
+ * as long as the water is): a map made again for a world where only
  * some towns changed (a local edit keeps the others' snapshots, localEditIntern.ts) prepares those towns only. */
-const preparedTowns = new WeakMap<RustTownSnapshot, { raster: object | undefined; roofs: boolean; plan: CityScene; buildings: CityBuildings | undefined }>();
+const preparedTowns = new WeakMap<RustTownSnapshot, { ground: object | undefined; roofs: boolean; plan: CityScene; buildings: CityBuildings | undefined }>();
 /** `createNativeCityMap` with the city volumes of the unedited native towns built over workers (same result). */
 export async function createNativeCityMapAsync(world: World, deferRoofs = false, streetFilter?: PreparedCities['streetFilter']): Promise<NativeCityMap> {
   const cities = nativeCitiesOf(world),
     raster = cities.length ? cityGroundOf(world) : undefined,
+    ground = raster && cityGroundFor(raster),
     roofs = (city: RustTownSnapshot): boolean => !deferRoofs && !largeTown(city);
   const kept = cities.map(city => {
       const hit = preparedTowns.get(city);
-      return hit && hit.raster === raster && hit.roofs === roofs(city) ? hit : undefined;
+      return hit && hit.ground === ground && hit.roofs === roofs(city) ? hit : undefined;
     }),
     fresh = cities.filter((_, i) => !kept[i]);
   // The water clip of every new town's lots and blocks runs on the warm build workers first; the plans then read it.
   const freshPlans = fresh.filter(city => {
     const held = plansByLayouts.get(city.layouts);
-    return !held || held.partitions !== city.partitions || held.raster !== raster;
+    return !held || held.partitions !== city.partitions || held.ground !== ground;
   });
   if (freshPlans.length)
     await clipCityGroundAhead(
-      cityGroundFor(raster!),
+      ground!,
       freshPlans.flatMap(city => cityGroundSubjects(city.layouts, city.partitions ?? [])),
     );
   const plans = cities.map((city, i) => kept[i]?.plan ?? preparedPlan(city, raster));
@@ -139,8 +142,14 @@ export async function createNativeCityMapAsync(world: World, deferRoofs = false,
   const buildings: (CityBuildings | undefined)[] = [];
   try {
     for (const [i, city] of cities.entries()) {
-      const made = kept[i] ? kept[i].buildings : usesNativeHouseRenderer(city.scene) ? undefined : await buildCityBuildingsParallel(city.scene, plans[i], city.sites, { roofs: roofs(city), batchBuildings });
-      if (!kept[i]) preparedTowns.set(city, { raster, roofs: roofs(city), plan: plans[i], buildings: made });
+      const native = usesNativeHouseRenderer(city.scene);
+      let made = kept[i] ? kept[i].buildings : native ? undefined : await buildCityBuildingsParallel(city.scene, plans[i], city.sites, { roofs: roofs(city), batchBuildings });
+      if (!made && city.scene) {
+        // Built on the page, one town at a time, and kept like the others for the next map.
+        made = buildCityBuildings(city.scene, plans[i], { roofs: roofs(city), native });
+        await new Promise(resolve => setTimeout(resolve));
+      }
+      if (!kept[i]) preparedTowns.set(city, { ground, roofs: roofs(city), plan: plans[i], buildings: made });
       buildings.push(made);
     }
   } finally {

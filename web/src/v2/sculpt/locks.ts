@@ -80,6 +80,13 @@ function lockField(world: World, water: boolean): LockField {
   return field;
 }
 
+/** True where the brushes leave a town, a farm or its fields as they are. */
+export function heldGround(world: World, { x, y }: { x: number; y: number }): boolean {
+  const { n, cell, distance } = lockField(world, false),
+    at = (v: number): number => Math.max(0, Math.min(n - 1, Math.floor(v / cell)));
+  return distance[at(y) * n + at(x)] === 0;
+}
+
 /** Share of the brush (0..1) each cell of an `n` x `n` grid over the map takes. It fades over part of the radius, so a
  * hill raised beside a river keeps a bank and one beside a town keeps a foot instead of a wall. `water`: whether water is locked too. */
 export function brushWeight(world: World, n: number, radius: number, water = true): (cell: number) => number {

@@ -4720,5 +4720,7 @@
   "The sea does not reach here: a lake was made.": "바다가 여기까지 닿지 않아 호수를 만들었습니다.",
   "Edits made by hand that the new plan has no lot for: {count}": "새 도면에 해당 필지가 없는 수동 편집: {count}",
   "Redrawn for the new shore: {towns}": "새 물가에 맞춰 다시 그림: {towns}",
-  "Other edits followed these roads: take them back one by one with Undo.": "이 도로 이후에 다른 편집이 있습니다. 실행 취소로 하나씩 되돌리세요."
+  "Other edits followed these roads: take them back one by one with Undo.": "이 도로 이후에 다른 편집이 있습니다. 실행 취소로 하나씩 되돌리세요.",
+  "Towns and farms stay dry: paint beside them, or move the town first.": "도시와 농장은 물에 잠기지 않습니다. 옆에 칠하거나 먼저 도시를 옮기세요.",
+  "A seed has six letters or digits: “{text}” always gives {seed}.": "시드는 영문자나 숫자 여섯 자입니다. “{text}”은(는) 항상 {seed}이 됩니다."
 }

@@ -176,7 +176,7 @@ export function renderSvgDocument(world0: World, opts: RenderOptions, defaultGro
   if (layers.water !== false && (seaD.length || lakeDWater)) {
     const material = worldWaterPixels(world, pal),
       url = pngDataUrl(encodePng(material.rgb, material.n, material.n));
-    water += `<defs><clipPath id="styled-water-clip"><path d="${seaD.join('') + lakeDWater}" clip-rule="evenodd"/></clipPath></defs><image width="${S}" height="${S}" href="${url}" clip-path="url(#styled-water-clip)"/>`;
+    water += `<defs><clipPath id="styled-water-clip"><path d="${seaD.join('') + lakeDWater}" clip-rule="evenodd"/></clipPath></defs><image width="${S}" height="${S}" xlink:href="${url}" clip-path="url(#styled-water-clip)"/>`;
     for (const d of seaD) water += `<path d="${d}" fill="none" stroke="${pal.waterEdge}" stroke-width="${f1(1.5 * u)}" stroke-linejoin="round"/>`;
     for (const poly of t.lakes) water += `<path d="${pathD(poly, true)}" fill="none" stroke="${pal.waterEdge}" stroke-width="${f1(1.3 * u)}" stroke-linejoin="round"/>`;
   }

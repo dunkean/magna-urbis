@@ -10,12 +10,14 @@ import { addRiver, deleteRiver } from '../networkEdits';
 import { courseToShore, manualEditsOf } from '../riverManualEdits';
 import type { V2TerrainLayer } from '../terrainProjection';
 import { keepNames } from '../sculpt/keepNames';
+import { heldGround } from '../sculpt/locks';
 import { keepTowns, paintShore, shoreKind, type ShorePaint } from '../sculpt/shoreStroke';
 
 const LABEL = 'Computing the shores and rivers…';
 const REFUSED = 'The stroke was undone: the roads or towns it touches could not be computed again.';
 /** Translated in editTextsFr.json and the shared tables. */
 const INLAND = 'The sea does not reach here: a lake was made.';
+const HELD = 'Towns and farms stay dry: paint beside them, or move the town first.';
 const REDRAWN = 'Redrawn for the new shore: {towns}';
 registerMessages({ [LABEL]: { en: LABEL, fr: 'Calcul des rives et des rivières…' }, [REFUSED]: { en: REFUSED, fr: 'Trait annulé : les routes ou les villes touchées n’ont pas pu être recalculées.' }, 'Land and water': { en: 'Land and water', fr: 'Terre et eau' } });
 
@@ -53,7 +55,11 @@ async function applyStroke(state: PageState, actions: PageActions, asked: ShoreP
   if (!before || state.busy) return false;
   const kind = shoreKind(before, path, radius, asked),
     modification = paintShore(before, state.settings, path, radius, kind);
-  if (!modification) return false;
+  const held = asked !== 'land' && path.some(point => heldGround(before, point));
+  if (!modification) {
+    if (held) actions.toast(HELD);
+    return false;
+  }
   const settings = { ...state.settings, terrain: { ...state.settings.terrain, modification } } as typeof state.settings;
   state.cancelled = false;
   actions.setBusy(true, true);
@@ -81,7 +87,7 @@ async function applyStroke(state: PageState, actions: PageActions, asked: ShoreP
     await actions.redrawNames();
   });
   const redrawn = kept.towns.map(key => settlementDisplayName(state.world!, key, state.settings) ?? key),
-    told = [...(kind !== asked ? [translate(INLAND)] : []), ...(redrawn.length ? [translate(REDRAWN).replace('{towns}', redrawn.join(', '))] : [])];
+    told = [...(held ? [translate(HELD)] : []), ...(kind !== asked ? [translate(INLAND)] : []), ...(redrawn.length ? [translate(REDRAWN).replace('{towns}', redrawn.join(', '))] : [])];
   if (told.length) actions.toast(told.join('\n'));
   return true;
 }

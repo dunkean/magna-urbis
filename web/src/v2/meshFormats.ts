@@ -209,7 +209,7 @@ export function mapObj(scene: MapMesh, texture?: Uint8Array, options: GlbOptions
     start += count;
     if (part.uvs) firstUv += count;
   }
-  const mtl = [...materials].map(([color, name]) => `newmtl ${name}\nKd ${(color === 'Terrain' ? [1, 1, 1] : rgb(color)).map(number).join(' ')}\nKs 0 0 0\nillum 1\n${color === 'Terrain' ? 'map_Kd terrain.png\n' : ''}`).join('\n');
+  const mtl = [...materials].map(([color, name]) => `newmtl ${name}\nKd ${(color === 'Terrain' ? [1, 1, 1] : rgb(color).map(linear)).map(number).join(' ')}\nKs 0 0 0\nillum 1\n${color === 'Terrain' ? 'map_Kd terrain.png\n' : ''}`).join('\n');
   return { 'map.obj': strToU8(obj.join('')), 'map.mtl': strToU8(mtl), ...(texture ? { 'terrain.png': texture } : {}) };
 }
 

@@ -15,6 +15,11 @@ const DELAY_MS = 800;
 /** A map is cloned into IndexedDB at most this often by the debounced saves (background village batches replace it
  * every few seconds); hiding the page always stores the latest one. */
 const WORLD_INTERVAL_MS = 10_000;
+/** Cloning a large map freezes the page (1.5 s for 40 km): it waits for a pause of the hand, LONGEST_WAIT_MS at most. */
+const QUIET_MS = 2_000;
+const LONGEST_WAIT_MS = 60_000;
+/** Share of the time the clones may take. */
+const CLONE_SHARE = 0.03;
 /** How much older than the recipe a stored state of the same map may be, and still be the one to come back to. */
 const EARLIER_MS = 60_000;
 export interface SavedUi {
@@ -39,7 +44,7 @@ export interface SavedRecipe {
 const DB = 'magna-urbis.v2.autosave',
   STORE = 'entries';
 /** IndexedDB holds the full entry (typed arrays of a heightmap import) when localStorage cannot. Every access is optional. */
-function idb<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> {
+function idb<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest<T>, cost?: (ms: number) => void): Promise<T | undefined> {
   return new Promise(resolve => {
     try {
       if (typeof indexedDB === 'undefined') return resolve(undefined);
@@ -56,7 +61,9 @@ function idb<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBReq
         try {
           const db = open.result,
             tx = db.transaction(STORE, mode),
+            started = performance.now(),
             req = run(tx.objectStore(STORE));
+          cost?.(performance.now() - started);
           let value: T | undefined;
           req.onsuccess = () => {
             value = req.result;
@@ -78,7 +85,7 @@ function idb<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBReq
     }
   });
 }
-const idbPut = (value: unknown, key = KEY) => idb('readwrite', s => s.put(value, key));
+const idbPut = (value: unknown, key = KEY, cost?: (ms: number) => void) => idb('readwrite', s => s.put(value, key), cost);
 const idbGet = <T = unknown>(key = KEY) => idb<T>('readonly', s => s.get(key) as IDBRequest<T>);
 const idbDelete = (key = KEY) => idb('readwrite', s => s.delete(key));
 
@@ -89,6 +96,18 @@ let source: (() => SavedRecipe | undefined) | undefined;
 let storedWorld: WeakRef<World> | undefined;
 let worldStamp: number | undefined;
 let worldAt = 0;
+let cloneMs = 0;
+let handAt = 0;
+let waitingSince: number | undefined;
+if (typeof window !== 'undefined')
+  for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const)
+    window.addEventListener(
+      type,
+      () => {
+        handAt = Date.now();
+      },
+      { passive: true, capture: true },
+    );
 
 /** A map between two stages of its generation: the finished one is stored as soon as it is there. */
 let afterGeneration = false;
@@ -103,18 +122,23 @@ onGenerationIdle(() => {
 function storeWorld(recipe: SavedRecipe | undefined, now: boolean): boolean {
   const world = recipe?.world;
   if (world ? storedWorld?.deref() === world : worldStamp === undefined) return true;
-  const wait = worldAt + WORLD_INTERVAL_MS - Date.now();
+  const at = Date.now(),
+    // The first one has no measure yet.
+    heavy = !cloneMs || cloneMs > 100,
+    pause = heavy && at - (waitingSince ??= at) < LONGEST_WAIT_MS ? handAt + QUIET_MS - at : 0,
+    wait = Math.max(worldAt + Math.max(WORLD_INTERVAL_MS, cloneMs / CLONE_SHARE) - at, pause);
   if (world && !now && wait > 0) {
     clearTimeout(timer);
     timer = setTimeout(write, wait);
     return false;
   }
+  waitingSince = undefined;
   storedWorld = world && new WeakRef(world);
   worldAt = Date.now();
   worldStamp = world ? Math.max(worldAt, (worldStamp ?? 0) + 1) : undefined;
   if (world) {
     const stamp = worldStamp;
-    void idbPut({ tag: TAG, stamp, ...recipe, savedAt: worldAt, draft: generationRunning() }, WORLD_KEY).then(result => {
+    void idbPut({ tag: TAG, stamp, ...recipe, savedAt: worldAt, draft: generationRunning() }, WORLD_KEY, ms => (cloneMs = ms)).then(result => {
       if (result !== undefined || worldStamp !== stamp) return;
       storedWorld = undefined;
       worldAt = 0;

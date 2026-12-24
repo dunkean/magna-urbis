@@ -3,6 +3,7 @@
  * free rectangle, pulled by its corners, with a title, a scale and a north that are put where they look right. What the
  * page shows is what the file holds. Nothing exists on the map while the export window is closed.
  */
+import type { View } from '../../../render/view';
 import type { PageState } from '../../page/contract';
 import { setExportFramer } from '../../page/exportFrame';
 import { mapName } from '../../page/recentMaps';
@@ -257,8 +258,17 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
   new ResizeObserver(() => draw()).observe(map);
 
   /** Lays the chosen sheet around what is on screen, and brings it into view when it is out of reach. */
+  /** The view the whole map was shown from, and the one that shows it. */
+  let wholeSeen: { from: View; to: View } | undefined;
   function lay(around = rect): void {
     if (!state.world) return;
+    if (!sheet.whole && wholeSeen) {
+      // Back from the whole map, nobody having moved: the smaller sheet goes where the user was looking.
+      const { from, to } = wholeSeen,
+        now = viewer.getView();
+      if (now.cx === to.cx && now.cy === to.cy && now.scale === to.scale) viewer.setView({ ...from, pitch: undefined, yaw: undefined });
+    }
+    wholeSeen = undefined;
     const view = viewer.getView(),
       free = room(),
       middle = { x: view.cx + (free.w - map.clientWidth) / 2 / view.scale, y: view.cy };
@@ -277,7 +287,10 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
       const { x, y, width: w, height: h } = rect,
         half = map.clientWidth / 2 / view.scale,
         [left, right, top, bottom] = [view.cx - half, view.cx - half + free.w / view.scale, view.cy - free.h / 2 / view.scale, view.cy + free.h / 2 / view.scale];
-      if (Math.max((w * view.scale) / free.w, (h * view.scale) / free.h) < 0.25 || x < left || x + w > right || y < top || y + h > bottom) goTo();
+      if (Math.max((w * view.scale) / free.w, (h * view.scale) / free.h) < 0.25 || x < left || x + w > right || y < top || y + h > bottom) {
+        goTo();
+        if (sheet.whole) wholeSeen = { from: view, to: viewer.getView() };
+      }
     }
     sync();
   }

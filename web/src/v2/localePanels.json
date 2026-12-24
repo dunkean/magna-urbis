@@ -782,7 +782,9 @@
     "The sea does not reach here: a lake was made.": "El mar no llega hasta aquí: se ha creado un lago.",
     "Edits made by hand that the new plan has no lot for: {count}": "Cambios hechos a mano sin parcela en el nuevo plano: {count}",
     "Redrawn for the new shore: {towns}": "Redibujado por la nueva orilla: {towns}",
-    "Other edits followed these roads: take them back one by one with Undo.": "Otras ediciones siguieron a estas carreteras: deshazlas una a una con Deshacer."
+    "Other edits followed these roads: take them back one by one with Undo.": "Otras ediciones siguieron a estas carreteras: deshazlas una a una con Deshacer.",
+    "Towns and farms stay dry: paint beside them, or move the town first.": "Las ciudades y granjas quedan secas: pinta al lado o mueve antes la ciudad.",
+    "A seed has six letters or digits: “{text}” always gives {seed}.": "Una semilla tiene seis letras o cifras: «{text}» siempre da {seed}."
   },
   "pt": {
     "(generated)": "(gerado)",
@@ -1567,7 +1569,9 @@
     "The sea does not reach here: a lake was made.": "O mar não chega até aqui: foi criado um lago.",
     "Edits made by hand that the new plan has no lot for: {count}": "Alterações feitas à mão sem lote no novo plano: {count}",
     "Redrawn for the new shore: {towns}": "Redesenhado para a nova margem: {towns}",
-    "Other edits followed these roads: take them back one by one with Undo.": "Outras edições vieram depois destas estradas: desfaça-as uma a uma com Desfazer."
+    "Other edits followed these roads: take them back one by one with Undo.": "Outras edições vieram depois destas estradas: desfaça-as uma a uma com Desfazer.",
+    "Towns and farms stay dry: paint beside them, or move the town first.": "As cidades e quintas ficam secas: pinte ao lado ou mova primeiro a cidade.",
+    "A seed has six letters or digits: “{text}” always gives {seed}.": "Uma semente tem seis letras ou algarismos: “{text}” dá sempre {seed}."
   },
   "zh": {
     "(generated)": "（自动生成）",
@@ -2352,7 +2356,9 @@
     "The sea does not reach here: a lake was made.": "海水到不了这里，已改为湖泊。",
     "Edits made by hand that the new plan has no lot for: {count}": "新平面图中已无对应地块的手动修改：{count}",
     "Redrawn for the new shore: {towns}": "已按新岸线重绘：{towns}",
-    "Other edits followed these roads: take them back one by one with Undo.": "这些道路之后还有其他编辑：请用“撤销”逐一撤回。"
+    "Other edits followed these roads: take them back one by one with Undo.": "这些道路之后还有其他编辑：请用“撤销”逐一撤回。",
+    "Towns and farms stay dry: paint beside them, or move the town first.": "城镇和农场保持干燥：请在旁边绘制，或先移动城镇。",
+    "A seed has six letters or digits: “{text}” always gives {seed}.": "种子由六个字母或数字组成：“{text}”始终对应 {seed}。"
   },
   "ar": {
     "(generated)": "(مولَّد)",
@@ -3137,7 +3143,9 @@
     "The sea does not reach here: a lake was made.": "لا يصل البحر إلى هنا: أُنشئت بحيرة.",
     "Edits made by hand that the new plan has no lot for: {count}": "تعديلات يدوية لا قطعة لها في المخطط الجديد: {count}",
     "Redrawn for the new shore: {towns}": "أُعيد الرسم وفق الشاطئ الجديد: {towns}",
-    "Other edits followed these roads: take them back one by one with Undo.": "جاءت تعديلات أخرى بعد هذه الطرق: تراجع عنها واحدًا تلو الآخر."
+    "Other edits followed these roads: take them back one by one with Undo.": "جاءت تعديلات أخرى بعد هذه الطرق: تراجع عنها واحدًا تلو الآخر.",
+    "Towns and farms stay dry: paint beside them, or move the town first.": "تبقى المدن والمزارع جافة: ارسم بجانبها أو انقل المدينة أولًا.",
+    "A seed has six letters or digits: “{text}” always gives {seed}.": "تتكون البذرة من ستة أحرف أو أرقام: «{text}» تعطي دائمًا {seed}."
   },
   "ru": {
     "(generated)": "(создано автоматически)",
@@ -3922,7 +3930,9 @@
     "The sea does not reach here: a lake was made.": "Море сюда не доходит: создано озеро.",
     "Edits made by hand that the new plan has no lot for: {count}": "Ручные правки, для которых в новом плане нет участка: {count}",
     "Redrawn for the new shore: {towns}": "Перерисовано под новый берег: {towns}",
-    "Other edits followed these roads: take them back one by one with Undo.": "После этих дорог были другие правки: отменяйте их по одной."
+    "Other edits followed these roads: take them back one by one with Undo.": "После этих дорог были другие правки: отменяйте их по одной.",
+    "Towns and farms stay dry: paint beside them, or move the town first.": "Города и фермы остаются сухими: рисуйте рядом или сначала переместите город.",
+    "A seed has six letters or digits: “{text}” always gives {seed}.": "Зерно состоит из шести букв или цифр: «{text}» всегда даёт {seed}."
   },
   "ja": {
     "(generated)": "（自動生成）",
@@ -4707,6 +4717,8 @@
     "The sea does not reach here: a lake was made.": "海はここまで届かないため、湖を作りました。",
     "Edits made by hand that the new plan has no lot for: {count}": "新しい区画図に該当する敷地がない手動の変更：{count}",
     "Redrawn for the new shore: {towns}": "新しい岸に合わせて描き直しました：{towns}",
-    "Other edits followed these roads: take them back one by one with Undo.": "これらの道路の後に別の編集があります。「元に戻す」で一つずつ戻してください。"
+    "Other edits followed these roads: take them back one by one with Undo.": "これらの道路の後に別の編集があります。「元に戻す」で一つずつ戻してください。",
+    "Towns and farms stay dry: paint beside them, or move the town first.": "町と農場は水没しません。隣に描くか、先に町を移動してください。",
+    "A seed has six letters or digits: “{text}” always gives {seed}.": "シードは英数字6文字です。「{text}」は常に {seed} になります。"
   }
 }

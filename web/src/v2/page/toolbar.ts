@@ -11,6 +11,7 @@ import { seedRoot } from '../../../../rust/bridge/generationSeed';
 import { $ } from './dom';
 import { pickOnMap } from './worldPicking';
 import { nextRootSeed, rootSeedFromText } from '../cityCode';
+import { translate } from '../i18n';
 import { automaticCulture } from '../environmentCultures';
 
 export function mountToolbar(state: PageState, actions: PageActions): void {
@@ -27,7 +28,10 @@ export function mountToolbar(state: PageState, actions: PageActions): void {
         else state.settings.options.center = { ...(state.settings.options.center ?? { x: adaptedExtent(state.settings) / 2, y: adaptedExtent(state.settings) / 2 }), [axis]: value };
       } else if (key === 'seed') {
         // The root seed is 6 letters a-z; any typed text maps to one.
-        state.settings.options.seed = input.value = rootSeedFromText(String(value ?? ''));
+        const typed = String(value ?? '').trim(),
+          seed = rootSeedFromText(typed);
+        state.settings.options.seed = input.value = seed;
+        if (typed && typed.toLowerCase() !== seed) actions.toast(translate('A seed has six letters or digits: “{text}” always gives {seed}.').replace('{text}', typed).replace('{seed}', seed));
       } else (state.settings.options as unknown as Record<string, unknown>)[key] = value;
       actions.touchRecipe();
       if (key === 'sprawl' && value === undefined) input.value = '1';

@@ -415,14 +415,21 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     const box = make('label', 'bt-field'),
       input = make('input');
     input.type = source.type;
-    for (const limit of ['min', 'max', 'step', 'maxLength'] as const) if (source.getAttribute(limit)) input.setAttribute(limit, source.getAttribute(limit)!);
     box.append(make('span', '', label), input);
     input.onchange = () => {
+      const typed = input.valueAsNumber;
+      // The nearest number the page takes, shown in place of the one typed.
+      if (Number.isFinite(typed)) {
+        const least = input.min === '' ? -Infinity : Number(input.min),
+          most = input.max === '' ? Infinity : Number(input.max);
+        input.value = String(Math.max(least, Math.min(most, input.step === '1' ? Math.round(typed) : typed)));
+      }
       enter(query<HTMLInputElement>(selector), input.value);
       sync();
     };
     refresh.push(() => {
       const from = query<HTMLInputElement>(selector);
+      for (const limit of ['min', 'max', 'step', 'maxLength'] as const) if (from?.getAttribute(limit)) input.setAttribute(limit, from.getAttribute(limit)!);
       if (!from || input === document.activeElement) return;
       input.value = from.value;
       input.placeholder = from.placeholder;

@@ -47,6 +47,8 @@ registerMessages(
 // The button reads "None"; its own key keeps the French form for places.
 registerMessages({ 'No settlements': { en: 'None', fr: 'Aucun' } });
 
+/** People per km². */
+const MAX_DENSITY = 10_000;
 const CLASS_TITLES = ['Cities', 'Towns', 'Villages', 'Hamlets', 'Farmsteads'];
 
 export function mountSettlementPopulationPanel(
@@ -134,7 +136,7 @@ export function mountSettlementPopulationPanel(
     controls.push({ key, input, reset, row, count, mean });
     return input;
   }
-  field('Global density', 'density', 10000, 'any');
+  field('Global density', 'density', MAX_DENSITY, 'any');
   const densityUnit = document.createElement('small');
   densityUnit.className = 'regional-density-unit';
   setText(densityUnit, 'People / km²');
@@ -234,6 +236,8 @@ export function mountSettlementPopulationPanel(
           : translate('{area} km² · largest settlement: {population} inhabitants')
               .replace('{area}', String(Number(plan.areaKm2.toFixed(2))))
               .replace('{population}', String(Math.max(0, ...plan.places.map(p => p.population))));
+    // As many people as the densest map holds.
+    controls.find(({ key }) => key === 'population')!.input.max = String(Math.max(50_000, Math.round(MAX_DENSITY * plan.areaKm2)));
     const world = api.getWorld();
     placed.hidden = !world?.settlements;
     if (world?.settlements) {

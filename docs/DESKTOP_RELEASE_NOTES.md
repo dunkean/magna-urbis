@@ -28,6 +28,14 @@
 - A message says when edits made by hand have no lot in a town's new plan.
 - Sea painted inland makes a lake of the painted size.
 - Painting water near a town no longer redraws it unless its own shore changes, and a redrawn town is named.
+- - Painting a lake no longer brings out another small lake elsewhere on the map.
+- - Water painted over a town or a farm says why the ground stays dry.
+- - A seed longer or shorter than six characters says which seed it became, and that the same word always gives the same land.
+- - The People field keeps to sensible numbers and shows the one it kept.
+- - Large maps (40 km and more): the automatic save waits for a pause of the hand, and an edit no longer builds every small town again.
+- - Battlemaps: a door cut by the edge of the picture still closes its wall, and a door near a corner stays along its wall.
+- - SVG maps show their seas and lakes in Inkscape; OBJ files keep their colours in Blender.
+- - The first sheet framed in an export stays where you were looking.
 - Undo and redo work across roads, houses and ground in any order: a street edit left unfinished no longer locks them, waits for its Finish, and is not lost by another edit.
 - Ctrl+Z works after moving a slider or choosing in a list, beside an open window, and takes back the last corner of a land shape.
 - Battlemaps have exactly the squares announced at every resolution, and the PDF no longer prints extra strips.

@@ -4,7 +4,7 @@ import { viewRect, worldToScreen } from '../render/view';
 import { exportPixelSize, type ExportRect } from '../ui/exportCropGeometry';
 import type { ExportFrame } from '../render/live/readback';
 import type { DistanceUnit } from './units';
-import { battleObjects, eavesWalls, inFrame, pathsInFrame, townWalls, type BattleLine, type BattleObjects } from './vttScene';
+import { battleObjects, doorInFrame, eavesWalls, pathsInFrame, townWalls, type BattleLine, type BattleObjects } from './vttScene';
 
 interface Portal {
   position: Point;
@@ -86,7 +86,7 @@ export function uvttDocument(scene: TableScene, frame: UvttFrame, image: string,
   const paths = (lines: readonly BattleLine[]): Point[][] => lines.flatMap(line => pathsInFrame(line, bounds)).map(path => path.map(toGrid));
   const eaves = eavesWalls(objects, Math.min(EAVES * metresPerGrid, 0.8));
   const portals = [...town.gates, ...eaves.gaps]
-    .filter(([a, b]) => inFrame(a, bounds) && inFrame(b, bounds))
+    .flatMap(gap => doorInFrame(gap, bounds))
     .map(([a, b]): Portal => ({ position: toGrid({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), bounds: [toGrid(a), toGrid(b)], rotation: Math.atan2(b.y - a.y, b.x - a.x), closed: true, freestanding: false }));
   return {
     format: 0.3,
