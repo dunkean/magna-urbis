@@ -38,6 +38,9 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 | A. New interface, first version (`?ui=beta`) | 0c963aef |
 | D. Technical styles, first version | 4f307ae3 |
 | C. Land shapes, roads of new places, construction layers (with the shape handles of lot B) | 04e55c46 |
+| B. Town shapes and uses of quarters | 73723762 |
+| A. Interface, second pass: cards, docked windows, land tools | 495c6b73 |
+| C. Hand-set places kept through a generation, sharper layers | 2dc469b0 |
 
 ## Known defect, not changed
 
