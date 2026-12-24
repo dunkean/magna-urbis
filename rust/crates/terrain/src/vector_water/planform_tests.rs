@@ -24,6 +24,7 @@ fn v2_settings(width: f64) -> Settings {
         min_river_length: 400.0,
         density: 1.0,
         no_lakes: false,
+        authored_lakes: Vec::new(),
         oxbows: 0.0,
     }
 }
@@ -220,6 +221,26 @@ fn zero_rivers_and_zero_lakes_leave_none() {
     assert!(courses(&dry) == 0 && dry.river_cells == 0 && dry.lakes > 0);
     let drained = run(1.0, true);
     assert!(courses(&drained) > 0 && drained.lakes == 0 && drained.lake.iter().all(|&v| v == 0));
+}
+
+/// A painted pond is a lake; the like of it elsewhere on the map stays below the smallest natural lake.
+#[test]
+fn a_painted_pond_brings_out_no_other() {
+    let (n, width) = (96_usize, 1920.0_f64);
+    let ponds = [(30.0, 48.0), (66.0, 48.0)];
+    let height: Vec<f32> = (0..n * n)
+        .map(|c| {
+            let (x, y) = ((c % n) as f64, (c / n) as f64);
+            let hollow: f64 = ponds.iter().map(|&(px, py)| 6.0 * (-((x - px).powi(2) + (y - py).powi(2)) / 14.0).exp()).sum();
+            (60.0 + 0.02 * y - hollow) as f32
+        })
+        .collect();
+    let climate = Climate { temperature: 10.0, precipitation: 1000.0 };
+    let run = |authored_lakes: Vec<[f64; 2]>| compute_water(&height, n, width, &Settings { authored_lakes, ..v2_settings(width) }, climate, "pond", None);
+    let at = |water: &Water, (x, y): (f64, f64)| water.lake[y as usize * n + x as usize];
+    assert_eq!(run(Vec::new()).lakes, 0, "both are too small");
+    let painted = run(vec![[30.5 / 96.0, 48.5 / 96.0]]);
+    assert_eq!((painted.lakes, at(&painted, ponds[0]), at(&painted, ponds[1])), (1, 1, 0));
 }
 
 /// Invariant of the river density (the V2 `Rivers` setting): at 0.5 the rivers are a subset of those at 1, each kept

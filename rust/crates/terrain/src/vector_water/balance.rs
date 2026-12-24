@@ -20,6 +20,7 @@ fn fill_noise(
     width: f64,
     min_depth: f64,
     min_area: f64,
+    painted: &[bool],
     drainage: Option<&Hydrology>,
 ) -> Vec<f32> {
     let owned;
@@ -40,11 +41,12 @@ fn fill_noise(
         }
         let mut comp = vec![s];
         seen[s] = true;
-        let (mut deepest, mut i) = (0.0_f64, 0);
+        let (mut deepest, mut i, mut own) = (0.0_f64, 0, false);
         while i < comp.len() {
             let c = comp[i];
             i += 1;
             deepest = deepest.max(filled[c] as f64 - height[c] as f64);
+            own |= painted.get(c) == Some(&true);
             for (nb, _) in neighbours(c, n) {
                 if !seen[nb]
                     && filled[nb] as f64 - height[nb] as f64 > 0.0
@@ -55,6 +57,7 @@ fn fill_noise(
                 }
             }
         }
+        let (min_depth, min_area) = smallest_lake(own, min_depth, min_area);
         if deepest < min_depth || (comp.len() as f64) * h.cell_area() < min_area {
             for c in comp {
                 noise[c] = true
@@ -87,11 +90,12 @@ pub(super) fn water_balance(
     climate: Climate,
     min_depth: f64,
     min_area: f64,
+    painted: &[bool],
     drainage: Option<&Hydrology>,
 ) -> Balance {
     let total = n * n;
     let cell_area = (width / n as f64).powi(2);
-    let height = fill_noise(source, n, width, min_depth, min_area, drainage);
+    let height = fill_noise(source, n, width, min_depth, min_area, painted, drainage);
     let runoff = climate.runoff();
     let weight = runoff_weights(&height, sea, climate);
     let evap = |z: f64| climate.potential(z) / runoff.r0;
@@ -233,13 +237,20 @@ pub(super) fn balanced_bodies(
     cell_area: f64,
     depth: f64,
     min_area: f64,
+    painted: &[bool],
 ) -> (Vec<u8>, usize, usize, f64) {
     let total = n * n;
+    let mut own = vec![false; b.lakes];
+    for (c, _) in painted.iter().enumerate().filter(|&(c, &own)| own && b.lake_of[c] >= 0) {
+        own[b.lake_of[c] as usize] = true
+    }
+    // The depth that counts as water in the lake of a cell.
+    let depth_in = |k: i32| smallest_lake(own[k as usize], depth, 0.0).0;
     let mut area = vec![0.0; b.lakes];
     let mut closed = vec![0; b.lakes];
     for c in 0..total {
         let k = b.lake_of[c];
-        if k < 0 || b.level[c] as f64 - (height[c] as f64) < depth {
+        if k < 0 || b.level[c] as f64 - (height[c] as f64) < depth_in(k) {
             continue;
         }
         area[k as usize] += cell_area;
@@ -249,13 +260,14 @@ pub(super) fn balanced_bodies(
     }
     let kept: Vec<bool> = area
         .iter()
-        .map(|&a| a >= min_area * 1e4 && a > 0.0)
+        .enumerate()
+        .map(|(k, &a)| a >= smallest_lake(own[k], 0.0, min_area * 1e4).1 && a > 0.0)
         .collect();
     let deep: Vec<bool> = (0..total)
         .map(|c| {
             b.lake_of[c] >= 0
                 && kept[b.lake_of[c] as usize]
-                && b.level[c] as f64 - height[c] as f64 >= depth
+                && b.level[c] as f64 - height[c] as f64 >= depth_in(b.lake_of[c])
         })
         .collect();
     let mut lake = vec![0; total];

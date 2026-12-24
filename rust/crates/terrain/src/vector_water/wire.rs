@@ -456,7 +456,7 @@ pub fn request_with_clock(body: &[u8], now: &dyn Fn() -> f64) -> Result<Vec<u8>,
                 );
                 out.meta["rivers"] = out.network(&network);
             } else if input.operation == "bodies" {
-                let (lake, lakes, area) = water_bodies(&h, s);
+                let (lake, lakes, area) = water_bodies(&h, s, &painted_cells(&s.authored_lakes, h.n));
                 out.u8("lake", &lake);
                 let river_cells = (0..count)
                     .filter(|&c| {
@@ -477,6 +477,7 @@ pub fn request_with_clock(body: &[u8], now: &dyn Fn() -> f64) -> Result<Vec<u8>,
                     climate,
                     s.lake_depth,
                     s.lake_area * 1e4,
+                    &painted_cells(&s.authored_lakes, n),
                     Some(&h),
                 );
                 out.f32("routingHeight", &b.routing_height);

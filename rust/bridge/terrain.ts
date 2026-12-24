@@ -1092,9 +1092,9 @@ async function sampleTerrain(request: TerrainRequest, onRelief?: (relief: Terrai
         noLakes: lakesOff(config) && !authoredLakes.length,
         headwaters: config.headwaters !== false ? 1 : 0,
         minRiverLength: config.minRiverLength,
-        // A painted lake may be a pond; the other hollows this small were filled by the conditioning.
-        lakeDepth: authoredLakes.length ? Math.min(0.5, config.lakeDepth) : config.lakeDepth,
-        lakeArea: authoredLakes.length ? Math.min(0.5, config.lakeArea) : config.lakeArea,
+        lakeDepth: config.lakeDepth,
+        lakeArea: config.lakeArea,
+        ...(authoredLakes.length ? { authoredLakes } : {}),
         riverMode: config.riverMode,
         flatSlope: config.flatSlope,
         sinuosity: config.sinuosity,

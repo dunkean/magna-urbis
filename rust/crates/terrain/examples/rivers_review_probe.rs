@@ -247,7 +247,7 @@ fn run(out: &str, label: &str, filter: &str, times: usize, mode: &str) {
                 };
                 let settings = Settings {
                     river_area: (0.003 * (width / 1000.0).powi(2)).max(0.02), lake_depth: if wet { 0.2 } else { 1.0 }, lake_area: if wet { 0.3 } else { 10.0 },
-                    river_mode: "vector".into(), density, no_lakes: false,
+                    river_mode: "vector".into(), density, no_lakes: false, authored_lakes: Vec::new(),
                     // Oxbow lakes: none, an occasional one in a marsh (as the bridge sends); OXBOWS=x overrides.
                     oxbows: std::env::var("OXBOWS").ok().and_then(|v| v.parse().ok()).unwrap_or(if wet { 0.35 } else { 0.0 }),
                     flat_slope: 1.0, sinuosity: 1.8, width_scale: 3.0, balance: true, braiding: 1.0, anabranching: true, terrain_influence: true,

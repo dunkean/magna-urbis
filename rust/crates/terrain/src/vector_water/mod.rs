@@ -103,6 +103,10 @@ pub struct Settings {
     /// whatever the conditioning left of it.
     #[serde(default)]
     pub no_lakes: bool,
+    /// Points of the painted lakes, as shares of the map: the hollow under each may be a pond. The others keep to
+    /// `lake_depth` and `lake_area`.
+    #[serde(default)]
+    pub authored_lakes: Vec<[f64; 2]>,
     /// Share of the cut-off loops of the meanders kept as oxbow lakes, 0 (none: the default, also when absent) to 1.
     /// A cut-off otherwise leaves dry ground: the course simply loses its loop. A kept loop is a lake of its own,
     /// detached from the course and partly silted (`rivers::network::clear_oxbows`).
@@ -225,6 +229,7 @@ fn compute_water_timed(
     let total = n * n;
     let (mut lake, mut lakes, mut closed_lakes, mut lake_area_km2);
     let (mut lake_level, mut lake_kind) = (None, None);
+    let painted = painted_cells(&s.authored_lakes, n);
     if s.no_lakes {
         let weight = s
             .balance
@@ -241,6 +246,7 @@ fn compute_water_timed(
             climate,
             s.lake_depth,
             s.lake_area * 1e4,
+            &painted,
             Some(&h),
         );
         balance_ms = now() - balance_started;
@@ -252,6 +258,7 @@ fn compute_water_timed(
             (width / n as f64).powi(2),
             s.lake_depth,
             s.lake_area,
+            &painted,
         );
         let mut components = vec![-1_i32; total];
         let mut sinks = Vec::new();
@@ -404,7 +411,7 @@ fn compute_water_timed(
         lake_level = Some(b.level);
         lake_kind = Some(kind);
     } else {
-        (lake, lakes, lake_area_km2) = water_bodies(&h, s);
+        (lake, lakes, lake_area_km2) = water_bodies(&h, s, &painted);
         capture_lake_shores(&mut h, &lake, None, None, s.river_area * 1e6);
         closed_lakes = 0;
     }
@@ -666,7 +673,23 @@ pub(super) fn capture_lake_shores(
     }
     captured
 }
-fn water_bodies(h: &Hydrology, s: &Settings) -> (Vec<u8>, usize, f64) {
+/// The cells the painted lakes were painted on; empty without any.
+fn painted_cells(points: &[[f64; 2]], n: usize) -> Vec<bool> {
+    if points.is_empty() {
+        return Vec::new();
+    }
+    let at = |v: f64| ((v * n as f64).max(0.0) as usize).min(n - 1);
+    let mut cells = vec![false; n * n];
+    for p in points {
+        cells[at(p[1]) * n + at(p[0])] = true
+    }
+    cells
+}
+/// Depth (m) and area (m2) from which a hollow holds a lake: half a metre and half a hectare are enough under the brush.
+fn smallest_lake(painted: bool, depth: f64, area: f64) -> (f64, f64) {
+    if painted { (depth.min(0.5), area.min(5000.0)) } else { (depth, area) }
+}
+fn water_bodies(h: &Hydrology, s: &Settings, painted: &[bool]) -> (Vec<u8>, usize, f64) {
     let n = h.n;
     let total = n * n;
     let g = &h.grids;
@@ -674,7 +697,7 @@ fn water_bodies(h: &Hydrology, s: &Settings) -> (Vec<u8>, usize, f64) {
         .map(|c| {
             g.sea[c] == 0
                 && g.filled[c] > 0.0
-                && g.filled[c] as f64 - h.height[c] as f64 >= s.lake_depth
+                && g.filled[c] as f64 - h.height[c] as f64 >= smallest_lake(!painted.is_empty(), s.lake_depth, 0.0).0
         })
         .collect();
     let mut lake = vec![0; total];
@@ -698,7 +721,10 @@ fn water_bodies(h: &Hydrology, s: &Settings) -> (Vec<u8>, usize, f64) {
                 }
             }
         }
-        if (component.len() as f64) < s.lake_area * 1e4 / h.cell_area() {
+        let own = component.iter().any(|&c| painted.get(c) == Some(&true));
+        let deepest = component.iter().map(|&c| g.filled[c] as f64 - h.height[c] as f64).fold(0.0, f64::max);
+        let (depth, area) = smallest_lake(own, s.lake_depth, s.lake_area * 1e4);
+        if deepest < depth || (component.len() as f64) < area / h.cell_area() {
             continue;
         }
         lakes += 1;
