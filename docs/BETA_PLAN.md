@@ -32,3 +32,10 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 
 | Lot | Commit |
 |---|---|
+| Before the beta | 984d6008 (tag `before-beta-2026-12-24`) |
+| "Double" fortifications use the engine's second wall | 559294a6 |
+| Trees drawn twice in tilted views | 516b6c98 |
+
+## Known defect, not changed
+
+- A main street can end at the wall without a gate while a road waits outside the moat (map 40 km, seed `cmp-large`, 12,000 people, european-organic, hills; gate 746 near 33773, 4892: "no street crosses the curtain at the gate"). The 0.3.24 engine gives the same result for the same request: its other result came from the order of the towns. Replay: `port_case_replay web/out/beta/gate-case/case.json <out>` then `gates.py <out>`. A fix changes the gate rule of every walled town: separate lot, with before/after pictures.
