@@ -1,0 +1,34 @@
+# Beta: one interface, direct editing, technical styles
+
+Requested by the owner on 2026-12-24. Tag `before-beta-2026-12-24` (984d6008) is the state before this work.
+**One commit per lot, never mixed**, so that any lot can be reverted alone (`git revert <hash>`); the hashes are listed at the end.
+
+Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every setting and its place: `PARAMETERS.md`; code audit: `AUDIT.md`, same folder.
+
+## Rules for every lot
+
+- Nothing is lost: every current function, setting and window keeps a place. The full and simple interfaces stay reachable until the owner drops them.
+- **An unedited map is generated exactly as before** (same towns, roads, land use) and every style other than the technical ones looks the same.
+- Never slower: no per-frame upload, no work when nothing is selected. Compare frame times before and after.
+- Direct: the shape follows the pointer at once. On release the cheapest correct update runs by itself. When only a heavier run would clean the result, keep the edit, say so, and offer the button (`web/src/v2/editFeedback.ts`).
+- Every edit is one named undo step, is saved in the project, and makes the share code say "edited by hand" when the code cannot carry it.
+- Works with a mouse and a finger. Texts are English in the source, registered, and translated at the end in one pass.
+
+## Lots
+
+| Lot | Content | Owns |
+|---|---|---|
+| A. Interface | New shell of the mockups (`?ui=beta`), light by default and dark as an option: tools, one card per object, breadcrumb, all settings with search and "changed" filter, every window inside, phone, named undo, automatic or pending update shown | `web/src/v2/beta/` (new), `page/entitySheet.ts`, `page/elements.ts`, `workbenchLayout.ts`, `simple/`, interface CSS |
+| B. Town shapes | Handles on houses (move, turn, resize), lots (shared boundary moves both sides), blocks, quarters, walls; quick change of what a quarter becomes (housing, market, palace, cathedral, garden, nothing...); quarters and blocks left unbuilt by the generation can be selected and given a use | `shapeHandles.ts` (new), `contour*.ts`, `edits.ts`, `wallShape*.ts`, `page/house*`, `page/subdivisionInspector.ts`, `entityPick.ts`, `rust/crates/core/src/urban` |
+| C. Land and places | Fields, orchards, paddies, forests, marshes as shapes: select, move points, change type, delete, add; isolated buildings placed on the map with the question "road or not"; a placed town gets roads to the other towns or off the map; construction layers (hydrology, soils, slope, climate, suitability...) shown one at a time over the map with an opacity | `landShapes.ts` (new), `constructionLayers.ts` (new), `zoneLayerTool.ts`, `page/standalonePlacement.ts`, `page/settlementAdd.ts`, `rust/crates/core/src/landuse`, `settlements/roads` |
+| D. Technical styles | Cadastre, Atlas, Topographic, Minimal (and Blueprint, Engraving if worthwhile) made beautiful and useful for an amateur cartographer, at the same speed or faster | `web/src/render/style/`, `web/src/render/cartography/` |
+
+## Shared pieces
+
+- `web/src/v2/editFeedback.ts`: what is up to date after an edit, what waits, and the run that settles it. B and C report to it, A shows it.
+- `web/src/v2/shapeHandles.ts` (lot B, first thing written): draws and drags handles for any ring or line. C uses it for land shapes.
+
+## Commits
+
+| Lot | Commit |
+|---|---|
