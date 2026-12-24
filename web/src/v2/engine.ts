@@ -823,6 +823,10 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
     world.landuse = rural.layer;
   }
   if (settings.roadOverrides?.routes) (await import('./roadOverrides')).replayRuralRoads(world, settings.roadOverrides.routes);
+  if (settings.landEdits?.length) {
+    const { landEditsOf, withLandEdits } = await import('./landEdits');
+    world.landuse = withLandEdits(world, landEditsOf(settings, world)).landuse;
+  }
   if (!renamedAfterActions) nameWorld(world, settings.local.main);
   refreshCavernMask(world);
   // Isolated buildings (farms, mills, chapels…) follow the architecture in use, like the towns.

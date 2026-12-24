@@ -21,6 +21,7 @@ import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { $ } from './dom';
 import { editFortification } from './wallEditor';
+import { mountFarmEdit } from './farmEdit';
 import { waterReviewSection } from './waterReviewPanel';
 import '../entitySheet.css';
 
@@ -315,6 +316,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
       button('Add pin', () => pin(entity)),
     );
     root.append(list, bar);
+    if (entity.kind === 'farm' && !state.busy) mountFarmEdit(root, state, actions, entity.index);
     // E25: what this water holds (crossings, confluences, lakes, quays, towns), reviewed before any change.
     const water = waterReviewSection(
       {

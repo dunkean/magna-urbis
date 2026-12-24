@@ -10,6 +10,8 @@ import { createSelectionOverlay } from '../selectionOverlay';
 import { mountMeasureTool } from '../measureTool';
 import { mountPinTool } from '../pinTool';
 import { paintShoreOnMap } from './reshore';
+import { landShapes, mountLandEditSync, mountLandShape } from '../landShapes';
+import { mountConstructionLayers } from '../constructionLayers';
 import { mountZoneLayerTool } from '../zoneLayerTool';
 import type { ScreenProjection } from '../../render/world/camera';
 import type { World } from '../../gen/types';
@@ -91,12 +93,20 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     busy: () => state.busy,
     inspectSubdivision: (kind, p, key) => actions.inspectSubdivision(kind, p, key),
     inspectEntity: p => actions.inspectEntity(p),
+    paintLand: (path, radius, kind) => landShapes(state, actions).paint(path, radius, kind),
     paintShore: (kind, path, radius) => paintShoreOnMap(state, actions, kind, path, radius),
     apply: next => actions.applyDirectMapEdit(byHand(next)),
     followRelief: terrain => state.client.followRelief(terrain),
     reliefPresented: () => state.client.reliefPresented(),
     toast: (message, error) => actions.toast(message, error),
   });
+
+  const areas = document.querySelector<HTMLElement>('#edit-zones');
+  if (areas) {
+    mountLandShape(areas, state, actions);
+    mountConstructionLayers(areas, state, actions);
+  }
+  mountLandEditSync(state, actions);
 
   state.selectionOutline = createSelectionOverlay(
     $('#map'),

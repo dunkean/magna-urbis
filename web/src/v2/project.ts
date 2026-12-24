@@ -1,3 +1,4 @@
+import { validateLandEdits } from './landEdits';
 import type { Options, World } from '../gen/types';
 import { BIOME_NAMES } from '../gen/biomes';
 import type { V2Settings, V2Project } from './contracts';
@@ -122,6 +123,7 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
     const capability = terrainCapability({ backend: 'typescript' });
     finite(physicalWidth, 'étendue TypeScript', capability.minWidth, capability.maxWidth);
   } else sourceDefinition(effectiveTerrainSettings(physicalSettings, physicalWidth));
+  if (value.landEdits !== undefined) validateLandEdits(value.landEdits);
   if (value.appearance !== undefined) validateAppearance(value.appearance);
   if (value.scene !== undefined) validateSceneClock(value.scene);
   if (value.pins !== undefined) {

@@ -1,4 +1,5 @@
 /** WebGL2 presentation of the retained scene in overhead and tilted views. */
+import type { GroundVeil } from '../../render/world/groundVeil';
 import { isUnderdarkBiome } from '../../gen/biomes';
 import { styleStack } from '../../render/style/spec';
 import { traceStyle } from '../../render/style/trace';
@@ -130,6 +131,7 @@ export class ComposedView {
   private buildings?: WorldBuildingsLayer;
   /** The volume id of the selected building (highlightBuilding), kept for a layer made later. */
   private highlighted?: string;
+  private groundVeil?: GroundVeil;
   private trees?: WorldTreesLayer;
   private groundLayer?: DirectGround;
   /** The request a missing ground layer was last installed again for: once per request, so that a layer failing for
@@ -361,6 +363,7 @@ export class ComposedView {
         paper: () => map.groundPaper,
         terrain: () => this.relief(),
         surveyContours: () => this.parts.contours.surveySource?.(),
+        veil: () => this.groundVeil,
         cave: this.volumes.cave,
         night: this.volumes.trees.night,
         treeCoverage: () => (this.volumes.trees.shown() ? this.trees?.coverage : undefined),
@@ -705,6 +708,12 @@ export class ComposedView {
     return ground < Infinity ? { x: point[0], y: point[1], metresPerPixel: ground / pose.focal } : undefined;
   }
   /** Tints the volume of the selected building (its volume id; undefined: none). */
+  /** A see-through picture over the tilted ground (constructionLayers.ts); undefined: none. */
+  setGroundVeil(veil: GroundVeil | undefined): void {
+    if (!veil && !this.groundVeil) return;
+    this.groundVeil = veil;
+    this.map.compose();
+  }
   highlightBuilding(id: string | undefined): void {
     this.highlighted = id;
     this.buildings?.highlight(id);

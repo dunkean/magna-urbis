@@ -12,7 +12,7 @@ import { registerMessages, setText, translate } from './i18n';
 import { ZONE_LAYERS, LAND_KINDS, TONES, collectZoneShapes, hitZoneShape, type ZoneLayerId, type ZoneShape } from './zoneLayers';
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import { SCULPT_TOOLS, type SculptTool } from './sculpt/brush';
-import { paintLand, type LandPaint } from './sculpt/landStroke';
+import type { LandPaint } from './sculpt/landStroke';
 import type { ShorePaint } from './sculpt/shoreStroke';
 import { mountSculptPointer } from './sculpt/pointer';
 
@@ -96,6 +96,7 @@ export interface ZoneLayerToolApi {
   inspectEntity(p: Vec2): void;
   apply(next: World): Promise<void>;
   /** Paints sea, dry land or a lake: computes the water again and keeps the towns. False when nothing changed. */
+  paintLand(path: readonly Vec2[], radius: number, kind: LandPaint): Promise<boolean>;
   paintShore(kind: ShorePaint, path: readonly Vec2[], radius: number): Promise<boolean>;
   /** Shows the ground of a brush stroke in progress on the map on screen. */
   followRelief(terrain: TerrainData): boolean;
@@ -403,11 +404,10 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
       }
       return;
     }
-    const next = paintLand(stroke.world, stroke.path, Number(radius.el.value), land.el.value as LandPaint);
-    if (!next) return setText(status, stroke.world.landuse ? 'No dry, free ground under the brush.' : 'Generate the settlements first: the map has no land use yet.');
+    if (!stroke.world.landuse) return setText(status, 'Generate the settlements first: the map has no land use yet.');
     applying = true;
     try {
-      await api.apply(next);
+      if (!(await api.paintLand(stroke.path, Number(radius.el.value), land.el.value as LandPaint))) setText(status, 'No dry, free ground under the brush.');
     } catch (error) {
       api.toast(error instanceof Error ? error.message : String(error), true);
     } finally {

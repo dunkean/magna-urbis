@@ -116,10 +116,11 @@ const holdingsByLanduse = new WeakMap<LandUseLayer, LandUseLayer>();
 /** Land use holds a snapshot of the ways at generation time. V2 supplies the current ways separately. */
 function forestHoldings(world: World): LandUseLayer {
   const landuse = productOwner(world.landuse) ?? emptyLanduse;
-  if (!landuse.forestCorridors) return landuse;
+  if (!landuse.forestCorridors && !landuse.replaced && !landuse.farmsReplaced) return landuse;
   let holdings = holdingsByLanduse.get(landuse);
   if (!holdings) {
-    holdings = { ...landuse, forestCorridors: undefined };
+    const { replaced: _replaced, farmsReplaced: _farms, ...shown } = landuse;
+    holdings = { ...shown, forestCorridors: undefined };
     holdingsByLanduse.set(landuse, holdings);
   }
   return holdings;
@@ -166,12 +167,28 @@ function noteOccupation(world: World, entry: OccupationEntry): void {
 function regionalOccupation(world: World, entry: OccupationEntry): boolean {
   const held = lastOccupation,
     previous = held?.entry.whole;
-  if (!held || !previous || held.entry.cultureKey !== entry.cultureKey || held.entry.networkKey !== entry.networkKey || held.world === world || held.world.landuse !== world.landuse) return false;
+  if (!held || !previous || held.entry.cultureKey !== entry.cultureKey || held.entry.networkKey !== entry.networkKey || held.world === world) return false;
+  const sameLand = held.world.landuse === world.landuse;
   const rects = localOccupationRegions(held.world, world);
   if (!rects) return false;
   const ways = v2Corridors(world),
     occupation = rects.length ? forestOccupationRegion(previous, forestHoldings(world), rects, ways, fortificationClearings(nativeCitiesOf(world).flatMap(city => city.layouts ?? []))) : previous;
   if (!occupation) return false;
+  if (!sameLand) {
+    // An edited field or wood: the occupied ground is made again there only, the holdings by the worker.
+    const landuse = forestHoldings(world),
+      cultures = worldLandCultures(world),
+      registered = registerDisplayLanduse(landuse),
+      coverage = { ...occupation, ways, detail: undefined },
+      detail = registered.ready.then(() => runDisplayJob('detail', { landuseRevision: registered.revision, cultures })).catch(() => landDetail(landuse, cultures));
+    entry.parts = { occupation: Promise.resolve(coverage), detail };
+    void detail.then(value => {
+      entry.whole = { ...coverage, detail: value };
+      entry.complete = true;
+      noteOccupation(world, entry);
+    });
+    return true;
+  }
   // The holdings detail is a land-use product: the edit kept it.
   entry.whole = { ...occupation, ways, detail: previous.detail };
   entry.complete = true;
@@ -179,10 +196,20 @@ function regionalOccupation(world: World, entry: OccupationEntry): boolean {
   noteOccupation(world, entry);
   return true;
 }
+/** How much of the ground at these points natural woods cover where no land use holds it (0..1); undefined before the
+ * woods of the map are known. Reads the field the map is drawn with, computes nothing. */
+export function naturalWoods(world: World, points: readonly { x: number; y: number }[]): number | undefined {
+  const shown = [...(cache.get(retainedDecorOf(world.terrain)?.raster.height ?? world.terrain.height.data)?.values() ?? [])].at(-1) ?? nativeTerrainLayer(world)?.v2ForestField;
+  if (!shown || !points.length) return undefined;
+  const { x, y, width, n, rgba } = shown,
+    cell = (v: number): number => Math.max(0, Math.min(n - 1, Math.floor((v / width) * n)));
+  return points.reduce((sum, p) => sum + rgba[(cell(p.y - y) * n + cell(p.x - x)) * 4] / 255, 0) / points.length;
+}
 /** Land-use/corridor revision, independent from presentation and visibility. Synchronous consumers reuse the async product. */
 export function v2ForestOccupation(world: World): ForestOccupation | undefined {
   const entry = occupationEntry(world);
-  if (!entry.complete && !regionalOccupation(world, entry)) {
+  if (!entry.complete && !entry.parts) regionalOccupation(world, entry);
+  if (!entry.complete) {
     const ways = v2Corridors(world),
       landuse = forestHoldings(world);
     entry.whole = withLandDetail(forestOccupation(landuse, undefined, undefined, ways, fortificationClearings(nativeCitiesOf(world).flatMap(city => city.layouts ?? []))), landuse, worldLandCultures(world));

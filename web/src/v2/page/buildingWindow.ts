@@ -655,7 +655,11 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
       ...(g.heightM !== null && Number.isFinite(g.heightM) ? { height: g.heightM } : {}),
     };
   }
+  let settling: ReturnType<typeof setTimeout> | undefined;
   function syncPlacement(): void {
+    clearTimeout(settling);
+    // Refreshed in the middle of an edit (a road, an undo): the buttons come back once it is done.
+    if (state.busy && root.isConnected) settling = setTimeout(syncPlacement, 200);
     const list = placedBuildings(),
       current = placedList.value;
     placedList.replaceChildren(...list.map(b => new Option(placedLabel(b), b.id)));

@@ -136,6 +136,8 @@ export interface V2Settings {
   terrain?: V2TerrainSettings;
   region?: V2RegionSettings;
   roadOverrides?: import('./roadOverrides').RoadOverrides;
+  /** Fields, woods, marshes… changed by hand, applied over the generated land use (landEdits.ts). */
+  landEdits?: import('./landEdits').LandEdit[];
   /** A saved decor opened as the whole world (relief, sea, lakes, rivers): `bytes` = the gzip file web/decors/<id>.decor. */
   decor?: { id: string; bytes: Uint8Array };
   urban?: V2UrbanSettings;

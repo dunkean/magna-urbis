@@ -1,0 +1,99 @@
+.v2-shape-handles {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+.v2-shape-handles[hidden],
+.v2-shape-note[hidden] {
+  display: none;
+}
+.v2-shape-handles path {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.v2-shape-handles .halo {
+  stroke: var(--shape-halo, #fffaf0);
+  stroke-width: 5;
+  opacity: 0.75;
+}
+.v2-shape-handles .line {
+  stroke: var(--shape-line, #c4761b);
+  stroke-width: 2.2;
+}
+.v2-shape-handles .line.filled {
+  fill: var(--shape-fill, #e3a03b);
+  fill-opacity: 0.12;
+}
+.v2-shape-handles .before {
+  stroke: var(--shape-line, #c4761b);
+  stroke-width: 1.2;
+  stroke-dasharray: 4 4;
+  opacity: 0.6;
+}
+.v2-shape-handles .neighbour {
+  stroke: var(--shape-line, #c4761b);
+  stroke-width: 1.6;
+  stroke-dasharray: 6 3;
+}
+.v2-shape-handles.is-refused .line,
+.v2-shape-handles.is-refused .neighbour {
+  stroke: var(--shape-refused, #c93a2b);
+}
+.v2-shape-handles.is-refused .line.filled {
+  fill: var(--shape-refused, #c93a2b);
+}
+.v2-shape-handles.is-working .line {
+  stroke-dasharray: 8 5;
+}
+.v2-shape-handles .handle {
+  fill: #fffaf0;
+  stroke: #7d4b12;
+  stroke-width: 1.8;
+}
+.v2-shape-handles .handle.middle {
+  fill: #f0c477;
+}
+.v2-shape-handles .handle.turn,
+.v2-shape-handles .handle.whole {
+  fill: none;
+  stroke: #7d4b12;
+  stroke-width: 2.4;
+  paint-order: stroke;
+  filter: drop-shadow(0 0 1.5px #fffaf0) drop-shadow(0 0 1.5px #fffaf0);
+}
+#map[data-shape-cursor],
+#map[data-shape-cursor] canvas {
+  cursor: move !important;
+}
+#map[data-shape-cursor='turn'],
+#map[data-shape-cursor='turn'] canvas {
+  cursor: grab !important;
+}
+#map[data-shape-cursor='corner'],
+#map[data-shape-cursor='corner'] canvas {
+  cursor: nwse-resize !important;
+}
+.v2-shape-note {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 7;
+  max-width: 250px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #3b1712;
+  color: #fff4e6;
+  font-size: 12.5px;
+  line-height: 1.35;
+  pointer-events: none;
+}
+/* The handles draw the outline of what they hold: the plain selection outline and its name step aside. */
+#map:has(> .v2-shape-handles:not([hidden])) [data-urban-selection],
+#map:has(> .v2-shape-handles:not([hidden])) .urban-selection-name {
+  visibility: hidden;
+}

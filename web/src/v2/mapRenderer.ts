@@ -304,6 +304,9 @@ export class MapRenderer {
     return this.view.pick(view, w, h, sx, sy);
   }
   /** Tints the volume of the selected building in the tilted view (its volume id; undefined: none). */
+  setGroundVeil(veil: import('../render/world/groundVeil').GroundVeil | undefined): void {
+    this.view.setGroundVeil(veil);
+  }
   highlightBuilding(id: string | undefined): void {
     this.view.highlightBuilding(id);
   }

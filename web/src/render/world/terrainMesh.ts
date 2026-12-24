@@ -13,7 +13,7 @@ export const SQUARE_FLOATS = 13;
 const INDICES = LATTICE * LATTICE * 6;
 export const SQUARE_TRIANGLES = LATTICE * LATTICE * 2;
 
-const UNIFORMS = [
+export const TERRAIN_UNIFORMS = [
   'uProjection',
   'uAnchor',
   'uTarget',
@@ -39,11 +39,12 @@ const UNIFORMS = [
   'uCaveLamps',
   'uCaveLampCount',
 ] as const;
-type UniformName = (typeof UNIFORMS)[number];
+type UniformName = (typeof TERRAIN_UNIFORMS)[number];
+export type TerrainUniforms = Record<UniformName, WebGLUniformLocation | null>;
 
 export class TerrainMesh {
   readonly program: WebGLProgram;
-  uniforms = {} as Record<UniformName, WebGLUniformLocation | null>;
+  uniforms = {} as TerrainUniforms;
   lightUniforms?: ReturnType<typeof materialLightUniforms>;
   private vao?: WebGLVertexArrayObject;
   private lattice?: WebGLBuffer;
@@ -69,7 +70,7 @@ export class TerrainMesh {
     const gl = this.gl;
     if (!volumeProgramLinked(gl, this.program, 'World terrain')) return false;
     noteMaterialLightLink('tilted', this.started, TERRAIN_VS, this.fragment);
-    this.uniforms = uniformsOf(gl, this.program, UNIFORMS);
+    this.uniforms = uniformsOf(gl, this.program, TERRAIN_UNIFORMS);
     this.lightUniforms = materialLightUniforms(gl, this.program);
     const side = LATTICE + 1,
       points = new Float32Array(side * side * 2),

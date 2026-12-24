@@ -5,7 +5,7 @@
  * the same way and uploaded as explicit levels read with texelFetch.
  */
 import type { MaterialRaster, MaterialSource } from './source';
-import { heightPatch, type GridRect } from '../heightPatch';
+import { heightPatch, patchBetween, unionRect, type GridRect } from '../heightPatch';
 import { FORMAT_BYTES, type GpuFormat } from '../gpu/allocation';
 import { allocateBakeTexture, beginCheckedBatch, checkBatch, releaseBakeTexture, type BakeTexture } from './storage';
 import type { AnyGroundBakeContext, GroundInput, AnyGroundModule, GroundTextureData, GroundUniformValue } from './module';
@@ -127,7 +127,22 @@ export function groundGeometry({ source, heightEncoding }: AnyGroundBakeContext)
     fixed: [heightEncoding.min, heightEncoding.span, source.height.x, source.height.y, source.height.width, source.height.n, ...others].join('|'),
     terrain: [heightEncoding.min, heightEncoding.span, ...GEOMETRY_GRIDS.map(input => rasterKey(source[input]))].join('|'),
     land: LAND_GRIDS.map(input => rasterKey(source[input])),
+    cover: LAND_GRIDS.map(input => source[input]),
   };
+}
+/** The part of the map (metres) a noted local edit of the land use changed, on the same relief. */
+export function groundLandEdit(before: ReturnType<typeof groundGeometry>, after: ReturnType<typeof groundGeometry>): GridRect | undefined {
+  if (before.terrain !== after.terrain) return undefined;
+  let edit: GridRect | undefined;
+  for (let i = 0; i < LAND_GRIDS.length; i++) {
+    if (before.land[i] === after.land[i]) continue;
+    const a = before.cover[i],
+      b = after.cover[i],
+      rect = a && b && a.x === b.x && a.y === b.y && a.width === b.width && a.n === b.n ? patchBetween(a.data, b.data) : undefined;
+    if (!rect) return undefined;
+    edit = unionRect(edit, rect);
+  }
+  return edit;
 }
 
 export function groundGeometryChanged(before: ReturnType<typeof groundGeometry>, after: ReturnType<typeof groundGeometry>): boolean {

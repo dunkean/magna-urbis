@@ -1,0 +1,300 @@
+/**
+ * Land use changed by hand: a short list of edits in the recipe (`settings.landEdits`), each a shape the user moved,
+ * retyped, removed or drew. The list is applied over the generated land use, so an unedited map is untouched and a new
+ * generation of the land takes the edits again. The generated areas an edit cut stay with the layer (`replaced`): every
+ * application starts from the generated land, whatever was edited before.
+ */
+import type { Farmstead, LandArea, LandKind, LandUseLayer, Polygon, Polyline, PolyH, Vec2, World } from '../gen/types';
+import { tryDifference } from '../gen/geo/bool';
+import { cutArea } from './sculpt/landStroke';
+import { bbox, ringArea, urbanLayers } from './zoneLayers';
+import type { EditRect } from './localEditRegion';
+
+/** What a shape can become: the base kinds and the classes that look different on the map. */
+export const LAND_TYPES = ['field', 'paddy', 'terrace', 'orchard', 'vineyard', 'olive', 'palm-garden', 'garden', 'market-garden', 'meadow', 'hay-meadow', 'pasture', 'commons', 'forest', 'marsh', 'reed'] as const;
+export type LandType = (typeof LAND_TYPES)[number];
+const PARENT: Partial<Record<LandType, LandKind>> = { paddy: 'field', terrace: 'field', vineyard: 'orchard', olive: 'orchard', 'palm-garden': 'orchard', 'market-garden': 'garden', 'hay-meadow': 'meadow', reed: 'marsh' };
+export const landTypeOf = (area: Pick<LandArea, 'kind' | 'landClass'>): LandType => ((LAND_TYPES as readonly string[]).includes(area.landClass ?? '') ? (area.landClass as LandType) : area.kind);
+export const kindOfType = (type: LandType): Pick<LandArea, 'kind' | 'landClass'> => (PARENT[type] ? { kind: PARENT[type]!, landClass: type } : { kind: type as LandKind });
+
+export interface LandEdit {
+  id: string;
+  /** The map it was made on (`landEditsOn`): another seed or extent leaves it out. */
+  on: string;
+  /** The generated ground the edit replaces: free again under the new shape. */
+  ground: PolyH[];
+  /** The shape as drawn; water, towns and farm lots are cut out of it on the map. Absent: removed. */
+  area?: LandArea;
+  /** The ground is cleared of the shapes drawn before too (the brush that clears). */
+  wipe?: boolean;
+  /** A generated farm, known by its place: removed, or moved to `to` with its new way to the road. */
+  farm?: { at: Vec2; to?: Vec2; drive?: Polyline };
+}
+export const landEditsOn = (world: Pick<World, 'seed' | 'mapSize'>): string => `${world.seed}:${Math.round(world.mapSize)}`;
+/** The edits of this map. */
+export const landEditsOf = (settings: { landEdits?: LandEdit[] }, world: Pick<World, 'seed' | 'mapSize'>): LandEdit[] => {
+  const on = landEditsOn(world);
+  return (settings.landEdits ?? []).filter(edit => edit.on === on);
+};
+
+const MAX_EDITS = 5000;
+const MAX_POINTS = 20000;
+const isPoint = (p: unknown): p is Vec2 => !!p && Number.isFinite((p as Vec2).x) && Number.isFinite((p as Vec2).y);
+const isRing = (value: unknown): value is Polygon => Array.isArray(value) && value.length >= 3 && value.length <= MAX_POINTS && value.every(isPoint);
+export function validateLandEdits(value: unknown): asserts value is LandEdit[] {
+  const wrong = (): never => {
+    throw new Error('Invalid land edits.');
+  };
+  if (!Array.isArray(value) || value.length > MAX_EDITS) return wrong();
+  for (const edit of value) {
+    if (!edit || typeof edit.id !== 'string' || !/^land-\d{1,9}$/.test(edit.id) || typeof edit.on !== 'string' || !Array.isArray(edit.ground)) wrong();
+    if (!edit.ground.every((g: PolyH) => g && isRing(g.outer) && Array.isArray(g.holes) && g.holes.every(isRing))) wrong();
+    const { area, farm } = edit;
+    if (farm !== undefined && !(isPoint(farm.at) && (farm.to === undefined || isPoint(farm.to)) && (farm.drive === undefined || (Array.isArray(farm.drive) && farm.drive.length <= MAX_POINTS && farm.drive.every(isPoint))))) wrong();
+    if (
+      area !== undefined &&
+      (!isRing(area.poly) || !(LAND_TYPES as readonly string[]).includes(area.kind) || (area.holes !== undefined && !(Array.isArray(area.holes) && area.holes.every(isRing))) || (area.strips !== undefined && !(Array.isArray(area.strips) && area.strips.every(isRing))))
+    )
+      wrong();
+  }
+}
+
+export function nextLandEditId(edits: readonly LandEdit[]): string {
+  return `land-${1 + edits.reduce((n, e) => Math.max(n, Number(e.id.slice(5)) || 0), 0)}`;
+}
+const grid = (v: number): number => Math.round(v * 10) / 10;
+export const roundRing = (ring: Polygon): Polygon => ring.map(p => ({ x: grid(p.x), y: grid(p.y) }));
+
+/** Direction of the longest side: the way a field is ploughed and an orchard planted. */
+function longestSide(ring: Polygon): number {
+  let best = 0,
+    angle = 0;
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length],
+      length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length > best) {
+      best = length;
+      angle = Math.atan2(b.y - a.y, b.x - a.x);
+    }
+  });
+  return angle;
+}
+/** The strips of a holding over its new outline: the ones it had, continued at the same width and direction. */
+export function stripsOver(ring: Polygon, angle: number, old: readonly Polygon[]): Polygon[] {
+  const across = { x: -Math.sin(angle), y: Math.cos(angle) },
+    along = { x: Math.cos(angle), y: Math.sin(angle) },
+    span = (points: Polygon, d: Vec2): [number, number] => points.reduce<[number, number]>(([lo, hi], p) => [Math.min(lo, p.x * d.x + p.y * d.y), Math.max(hi, p.x * d.x + p.y * d.y)], [Infinity, -Infinity]);
+  const widths = old
+    .map(strip => span(strip, across))
+    .map(([lo, hi]) => hi - lo)
+    .sort((a, b) => a - b);
+  const width = Math.max(2, widths[widths.length >> 1] ?? 0),
+    [lo, hi] = span(ring, across),
+    [from, to] = span(ring, along),
+    phase = old.length ? span(old[0], across)[0] : lo,
+    first = Math.floor((lo - phase) / width),
+    last = Math.ceil((hi - phase) / width);
+  if (last - first > 400) return [];
+  const at = (u: number, v: number): Vec2 => ({ x: along.x * u + across.x * v, y: along.y * u + across.y * v }),
+    out: Polygon[] = [];
+  for (let k = first; k < last; k++) {
+    const v0 = phase + k * width,
+      v1 = v0 + width,
+      // A band of the holding is the holding without the two sides of the band.
+      below = { outer: [at(from - 9, lo - 9), at(to + 9, lo - 9), at(to + 9, v0), at(from - 9, v0)], holes: [] },
+      above = { outer: [at(from - 9, v1), at(to + 9, v1), at(to + 9, hi + 9), at(from - 9, hi + 9)], holes: [] };
+    const cuts = [...(v0 > lo ? [below] : []), ...(v1 < hi ? [above] : [])];
+    const cut = cuts.length ? tryDifference({ outer: ring, holes: [] }, ...cuts) : { failed: false, pieces: [{ outer: ring, holes: [] }] };
+    if (cut.failed) return [];
+    for (const piece of cut.pieces) if (ringArea(piece.outer) > width * 2) out.push(piece.outer);
+  }
+  return out;
+}
+/** The area of a type over a ring; `from`: the area it replaces, whose rows, strips and crop carry on. */
+export function areaOf(type: LandType, poly: Polygon, from?: LandArea, holes?: Polygon[]): LandArea {
+  const { kind, landClass } = kindOfType(type),
+    same = from && landTypeOf(from) === type ? from : undefined,
+    area: LandArea = { kind, ...(landClass ? { landClass } : {}), poly, ...(holes?.length ? { holes } : {}) };
+  if (from?.rank !== undefined) area.rank = from.rank;
+  if (same?.nameKey) area.nameKey = same.nameKey;
+  if (same?.stage) area.stage = same.stage;
+  if (same?.cultivation) area.cultivation = same.cultivation;
+  if (kind !== 'field' && kind !== 'orchard' && kind !== 'garden') return area;
+  area.stripAngle = from?.stripAngle ?? longestSide(poly);
+  if (same?.rowSpacing !== undefined) area.rowSpacing = same.rowSpacing;
+  if (kind !== 'field') return area;
+  if (same?.strips?.length) {
+    const strips = same.poly === poly ? same.strips : stripsOver(poly, area.stripAngle, same.strips);
+    if (strips.length) return { ...area, strips };
+  }
+  return { ...area, fieldLayout: 'parcel' };
+}
+
+function signature(edits: readonly LandEdit[]): string {
+  let h = 2166136261;
+  const text = JSON.stringify(edits);
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return `${edits.length}:${(h >>> 0).toString(36)}`;
+}
+/** The land use as the generation left it. */
+export function generatedAreas(landuse: LandUseLayer): LandArea[] {
+  if (!landuse.replaced) return landuse.areas;
+  const kept = landuse.areas.filter(area => !area.hand),
+    out: LandArea[] = [];
+  let k = 0;
+  for (const { at, area } of landuse.replaced) {
+    while (out.length < at && k < kept.length) out.push(kept[k++]);
+    out.push(area);
+  }
+  while (k < kept.length) out.push(kept[k++]);
+  return out;
+}
+const sameFarm = (farm: Farmstead, at: Vec2): boolean => Math.hypot(farm.pos.x - at.x, farm.pos.y - at.y) < 1;
+type Triple = number[];
+/** The volumes of a farm building stand in map metres: every plan coordinate moves with it, heights stay. */
+function movedMassing(piece: unknown, dx: number, dy: number): unknown {
+  const flat = (values: Triple, stride: number): Triple => values.map((v, i) => (i % stride === 0 ? v + dx : i % stride === 1 ? v + dy : v)),
+    ring = (points: Triple[]): Triple[] => points.map(p => flat(p, p.length)),
+    faces = (list: (Triple | null)[]): (Triple | null)[] => list.map(face => face && flat(face, 3));
+  const move = (value: Record<string, unknown>): Record<string, unknown> => {
+    const out = { ...value };
+    if (out.ring) out.ring = ring(out.ring as Triple[]);
+    if (out.ridges) out.ridges = (out.ridges as Triple[]).map(line => flat(line, 2));
+    for (const key of ['pans', 'gables', 'pan_snow_sources']) if (out[key]) out[key] = faces(out[key] as Triple[]);
+    if (out.features) out.features = (out.features as Vec2[]).map(f => ({ ...f, x: f.x + dx, y: f.y + dy }));
+    if (out.volumes) out.volumes = (out.volumes as Record<string, unknown>[]).map(move);
+    const footing = out.footing as { terrace?: { ring: Triple[] } } | undefined;
+    if (footing?.terrace) out.footing = { ...footing, terrace: { ...footing.terrace, ring: ring(footing.terrace.ring) } };
+    return out;
+  };
+  return move(piece as Record<string, unknown>);
+}
+export function movedFarm(farm: Farmstead, to: Vec2, drive: Polyline = []): Farmstead {
+  const dx = to.x - farm.pos.x,
+    dy = to.y - farm.pos.y,
+    at = <T extends Vec2>(p: T): T => ({ ...p, x: p.x + dx, y: p.y + dy }),
+    ring = (points: Vec2[]): Vec2[] => points.map(at);
+  return {
+    ...farm,
+    pos: at(farm.pos),
+    buildings: farm.buildings.map(ring),
+    yard: ring(farm.yard),
+    drive,
+    ...(farm.lot ? { lot: ring(farm.lot) } : {}),
+    ...(farm.parts ? { parts: farm.parts.map(part => ({ ...part, poly: ring(part.poly), ...(part.massing ? { massing: part.massing.map(piece => movedMassing(piece, dx, dy)) } : {}) })) } : {}),
+    ...(farm.plots ? { plots: farm.plots.map(plot => ({ ...plot, poly: ring(plot.poly) })) } : {}),
+    ...(farm.walls ? { walls: farm.walls.map(ring) } : {}),
+    ...(farm.trees ? { trees: farm.trees.map(at) } : {}),
+    ...(farm.gate ? { gate: at(farm.gate) } : {}),
+    ...(farm.entry ? { entry: at(farm.entry) } : {}),
+  };
+}
+/** The farms of the generation with the edits of farms applied; the same list when none is edited. */
+function editedFarms(landuse: LandUseLayer, edits: readonly LandEdit[]): Pick<LandUseLayer, 'farmsteads' | 'farmsReplaced'> {
+  const generated = landuse.farmsReplaced ? [...landuse.farmsteads.filter(farm => !farm.hand), ...landuse.farmsReplaced] : landuse.farmsteads,
+    farms = edits.filter(edit => edit.farm);
+  if (!farms.length) return { farmsteads: generated };
+  const replaced: Farmstead[] = [];
+  const farmsteads = generated.flatMap(farm => {
+    const edit = farms.find(({ farm: moved }) => sameFarm(farm, moved!.at));
+    if (!edit) return [farm];
+    replaced.push(farm);
+    return edit.farm!.to ? [{ ...movedFarm(farm, edit.farm!.to, edit.farm!.drive), hand: edit.id }] : [];
+  });
+  return { farmsteads, ...(replaced.length ? { farmsReplaced: replaced } : {}) };
+}
+const CROPPED = new Set<LandKind>(['field', 'orchard', 'garden']);
+function ranked(areas: readonly LandArea[]): LandArea[] {
+  let rank = 0;
+  return areas.map(area => (CROPPED.has(area.kind) ? (area.rank === undefined ? { ...area, rank: rank++ } : (rank++, area)) : area));
+}
+type Box = readonly [number, number, number, number];
+const meet = (a: Box, b: Box): boolean => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3];
+/** Water, towns and farm lots a drawn shape leaves out. */
+function obstacles(world: World): { shape: PolyH; box: Box }[] {
+  const out: PolyH[] = [];
+  for (const { urban } of urbanLayers(world)) out.push(...(urban.footprintH?.length ? urban.footprintH : (urban.footprint ?? []).map(outer => ({ outer, holes: [] }))));
+  for (const outer of world.landuse?.reserve ?? []) out.push({ outer, holes: [] });
+  for (const farm of world.landuse?.farmsteads ?? []) {
+    const outer = farm.lot ?? farm.yard;
+    if (outer?.length > 2) out.push({ outer, holes: [] });
+  }
+  const water = world.terrain.waterGeometry;
+  if (water?.length) for (const [outer, ...holes] of water) out.push({ outer, holes });
+  else out.push(...world.terrain.lakes.map(outer => ({ outer, holes: [] })), ...world.terrain.coastline.map(outer => ({ outer, holes: world.terrain.islands ?? [] })));
+  return out.filter(shape => shape.outer?.length > 2).map(shape => ({ shape, box: bbox(shape.outer) }));
+}
+
+/** The area without the shapes; the same one when they only touch it. Its strips stay where they were, in their order. */
+function cutHolding(area: LandArea, shapes: { shape: PolyH; box: Box }[]): LandArea[] {
+  const near = shapes.filter(shape => meet(shape.box, bbox(area.poly)));
+  if (!near.length) return [area];
+  const pieces = cutArea(area, near).filter(piece => piece === area || ringArea(piece.poly) > 1),
+    size = (a: LandArea): number => ringArea(a.poly) - (a.holes ?? []).reduce((sum, hole) => sum + ringArea(hole), 0);
+  if (pieces.reduce((sum, piece) => sum + size(piece), 0) > size(area) - 1) return [area];
+  if (!area.strips?.length || pieces.length !== 1) return pieces;
+  const strips = area.strips.flatMap(strip => {
+    const cut = tryDifference({ outer: strip, holes: [] }, ...near.map(({ shape }) => shape));
+    if (cut.failed) return [strip];
+    // A strip wholly gone leaves an empty one: the crops go by their order.
+    return cut.pieces.length ? cut.pieces.slice(0, 1).map(piece => piece.outer) : [[strip[0], strip[0], strip[0]]];
+  });
+  const { fieldLayout: _layout, ...piece } = pieces[0];
+  return [{ ...piece, ...(area.fieldLayout ? { fieldLayout: area.fieldLayout } : {}), strips }];
+}
+
+/** The land use with exactly these edits; the same layer when it already carries them. */
+export function withLandEdits(world: World, edits: readonly LandEdit[]): World {
+  const landuse = world.landuse;
+  if (!landuse || (!edits.length && !landuse.replaced)) return world;
+  const generated = generatedAreas(landuse),
+    { replaced: _replaced, edits: _edits, farmsReplaced: _farms, ...rest } = landuse,
+    layer = { ...rest, ...editedFarms(landuse, edits) };
+  if (!edits.length) return { ...world, landuse: { ...layer, areas: generated } };
+  const base = ranked(generated),
+    blocked = obstacles({ ...world, landuse: { ...landuse, farmsteads: layer.farmsteads } });
+  let current = base.map((area, at) => ({ at, list: [area] })),
+    drawn: LandArea[] = [];
+  for (const edit of edits) {
+    const boxed = (shapes: PolyH[]) => shapes.map(shape => ({ shape, box: bbox(shape.outer) }));
+    const pieces = edit.area
+        ? cutArea(
+            edit.area,
+            blocked.filter(o => meet(o.box, bbox(edit.area!.poly))),
+          )
+        : [],
+      over = boxed(edit.area ? [{ outer: edit.area.poly, holes: edit.area.holes ?? [] }] : edit.wipe ? edit.ground : []),
+      // The ground an edit frees is generated ground: a shape drawn there since stays.
+      cleared = [...boxed(edit.ground), ...over];
+    const without = (area: LandArea, shapes: typeof over): LandArea[] => cutHolding(area, shapes),
+      cut = (area: LandArea): LandArea[] => without(area, cleared);
+    current = current.map(entry => {
+      const list = entry.list.flatMap(cut);
+      return list.length === entry.list.length && list.every((piece, i) => piece === entry.list[i]) ? entry : { at: entry.at, list };
+    });
+    drawn = drawn.flatMap(area => without(area, over));
+    drawn.push(...pieces.filter(piece => ringArea(piece.poly) > 1).map(piece => ({ ...piece, hand: edit.id })));
+  }
+  const replaced: { at: number; area: LandArea }[] = [],
+    areas: LandArea[] = [];
+  for (const { at, list } of current) {
+    if (list.length === 1 && list[0] === base[at]) {
+      areas.push(list[0]);
+      continue;
+    }
+    replaced.push({ at, area: base[at] });
+    areas.push(...list.map(piece => ({ ...piece, hand: 'cut' })));
+  }
+  return { ...world, landuse: { ...layer, areas: [...areas, ...drawn], replaced, edits: signature(edits) } };
+}
+
+/** The generation made the land again, or a project brought another land use: the edits are missing. */
+export const landEditsMissing = (world: World, edits: readonly LandEdit[]): boolean => !!world.landuse && (world.landuse.edits ?? '') !== (edits.length ? signature(edits) : '');
+
+/** The box of the ground an edit changed. */
+export function editBox(...edits: (LandEdit | undefined)[]): EditRect | undefined {
+  const rings = edits.flatMap(edit => (edit ? [...edit.ground.map(g => g.outer), ...(edit.area ? [edit.area.poly] : [])] : []));
+  if (!rings.length) return undefined;
+  const boxes = rings.map(bbox);
+  return { x0: Math.min(...boxes.map(b => b[0])), y0: Math.min(...boxes.map(b => b[1])), x1: Math.max(...boxes.map(b => b[2])), y1: Math.max(...boxes.map(b => b[3])) };
+}

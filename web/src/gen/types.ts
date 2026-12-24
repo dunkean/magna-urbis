@@ -147,6 +147,10 @@ export interface LandArea {
   rowSpacing?: number;
   /** Stage of a rotating class: swidden `cleared`, `cropped` or `fallow`; fungal grove `mature`, `regrowth` or `cut`. */
   stage?: string;
+  /** On a map with land edited by hand (v2/landEdits.ts): the place of the holding in the generated land use, which picks
+   * its crop, and what made the area, `cut` or the id of the edit. */
+  rank?: number;
+  hand?: string;
 }
 export type RoofKind = 'gable' | 'hip' | 'flat' | 'dome' | 'pyramidal' | 'pagoda' | 'thatch-round' | 'none' | 'tiled-hip' | 'conical' | 'barrel' | 'terraced';
 export type FarmSize = 'cottage' | 'family' | 'large' | 'manor';
@@ -203,8 +207,16 @@ export interface Farmstead {
   tags?: string[];
   /** Underdark farm production, independent of the chosen surface language family. */
   cultivation?: 'fungal';
+  /** Moved by hand: the edit that moved it. */
+  hand?: string;
 }
 export interface LandUseLayer {
+  /** The generated farms an edit by hand moved or removed. */
+  farmsReplaced?: Farmstead[];
+  /** The generated areas the edits by hand cut or removed, with their place in the generated list (v2/landEdits.ts). */
+  replaced?: { at: number; area: LandArea }[];
+  /** Which edits by hand it carries. */
+  edits?: string;
   /** Retained road clearances: crowns may overhang their edges, trunks stay outside. */
   forestCorridors?: { path: Polyline; half: number | number[]; covered?: boolean }[];
   areas: LandArea[];

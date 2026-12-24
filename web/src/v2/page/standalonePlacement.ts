@@ -6,8 +6,9 @@
  * `mountStandaloneSync` puts them back on a map that lost them (a land-use rerun, a reopened project).
  */
 import type { PageActions, PageState } from './contract';
-import type { Vec2 } from '../../gen/types';
+import type { Vec2, World } from '../../gen/types';
 import type { BuildingPlan } from '../buildingPreviewPlan';
+import { askBuildingRoad, withBuildingRoad, withoutBuildingRoad } from './buildingRoad';
 import { confirmAction } from '../actionDialog';
 import { registerMessages, translate } from '../i18n';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
@@ -83,12 +84,14 @@ export function rotatedPlan(plan: BuildingPlan, angle: number, pivot: Vec2): Bui
 }
 
 /** Applies a recipe change to the map as one direct edit; the recipe is restored when the map refuses it. */
-async function commit(state: PageState, actions: PageActions, change: () => void, restore: () => void): Promise<boolean> {
+async function commit(state: PageState, actions: PageActions, change: () => void, restore: () => void, roads: (world: World) => World | Promise<World> = world => world): Promise<boolean> {
   const world = state.world;
   if (!world || state.busy) return false;
   try {
     change();
-    await actions.applyDirectMapEdit(withStandaloneBuildings(world, standaloneBuildingsOf(state.settings)));
+    const next = await roads(withStandaloneBuildings(world, standaloneBuildingsOf(state.settings)));
+    if (state.world !== world) throw new Error(translate('The map changed meanwhile. Try again.'));
+    await actions.applyDirectMapEdit(next);
     return true;
   } catch (error) {
     restore();
@@ -98,8 +101,11 @@ async function commit(state: PageState, actions: PageActions, change: () => void
 }
 const snapshot = (state: PageState) => {
   const own = state.settings as { standaloneBuildings?: unknown[] },
-    before = own.standaloneBuildings ? [...own.standaloneBuildings] : undefined;
+    before = own.standaloneBuildings ? [...own.standaloneBuildings] : undefined,
+    roads = state.settings.roadOverrides;
   return () => {
+    if (roads) state.settings.roadOverrides = roads;
+    else delete state.settings.roadOverrides;
     if (before) own.standaloneBuildings = before;
     else delete own.standaloneBuildings;
   };
@@ -107,12 +113,21 @@ const snapshot = (state: PageState) => {
 
 /** Saves `building` (new or edited) and shows it. */
 export function saveStandalone(state: PageState, actions: PageActions, building: StandaloneBuilding): Promise<boolean> {
-  return commit(state, actions, () => putStandaloneBuilding(state.settings, building), snapshot(state));
+  const before = standaloneBuildingsOf(state.settings).find(b => b.id === building.id),
+    // A road follows its building; turning it to ruins or changing its look leaves the road alone.
+    again = before?.road !== building.road || (!!building.road && (before!.center.x !== building.center.x || before!.center.y !== building.center.y || before!.angle !== building.angle));
+  return commit(state, actions, () => putStandaloneBuilding(state.settings, building), snapshot(state), again ? world => withBuildingRoad(state, actions, world, building) : undefined);
 }
 
 export async function deleteStandalone(state: PageState, actions: PageActions, id: string): Promise<boolean> {
   if (!(await confirmAction('The building leaves the map and the project.', { id: 'delete-standalone-building-dialog', title: 'Delete this building', confirmLabel: 'Delete', danger: true }))) return false;
-  const done = await commit(state, actions, () => void removeStandaloneBuilding(state.settings, id), snapshot(state));
+  const done = await commit(
+    state,
+    actions,
+    () => void removeStandaloneBuilding(state.settings, id),
+    snapshot(state),
+    world => withoutBuildingRoad(state.settings, world, id),
+  );
   if (done) actions.toast('Building deleted.');
   return done;
 }
@@ -190,6 +205,7 @@ export function startStandalonePlacement(state: PageState, actions: PageActions,
     }
     stop();
     actions.toast(moving ? 'Building updated.' : 'Building placed.');
+    if (!moving) askBuildingRoad(state, actions, b.id);
     events.done?.(b);
   }
   function stop(): void {

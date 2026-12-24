@@ -6,6 +6,12 @@
 - Topographic redrawn as a survey map: contours that follow the zoom with their heights written, spot heights, hillshade, woods and a kilometre grid.
 - Atlas has softer height tints, sea depths and serif names. Minimal is now a black and white town plan with one accent colour for public buildings.
 - Cadastre, Topographic, Atlas and Minimal: rivers have light water and clear banks.
+- Fields, orchards, woods, marshes and other land can be reshaped by their points, retyped, drawn, removed and restored. These edits survive a new generation and a saved project.
+- Removing a wood where natural woods grow back says so and offers to clear it to meadow in one click.
+- A town placed on the map gets one to three roads, by its size, to the nearest roads and towns or off the map, compared by their real length. A town no land route can reach says so.
+- A placed building asks whether to link it to the nearest road by a road, a path or nothing; the link follows it when it moves.
+- Farms can be moved or removed from their sheet.
+- Construction layers: thirteen maps (water, soils, slope, altitude, climate, land use, town plan and more) laid over the map one at a time, with opacity and legend, in the top and tilted views.
 - A second, simpler interface: three steps (Terrain, Towns, Style), a few tools and large buttons. Switch between both interfaces at any time with Simple interface and Full interface.
 - Sculpt the relief directly on the map: raise, lower, smooth, flatten or roughen while you drag. Slopes stay believable, the fine grain of the ground is kept, and water, farms and towns stay in place.
 - Paint the sea, dry land or a lake on the map. Shores, rivers and roads are computed again when you release; towns, fields and names stay.

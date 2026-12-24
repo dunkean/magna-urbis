@@ -9,6 +9,8 @@
  */
 import type { World } from '../gen/types';
 import { buildingOccupationSurfaces } from '../ui/urbanBuildingProjection';
+import { productOwner } from '../render/displayProduct';
+import { patchBetween } from '../render/heightPatch';
 import { nativeCityRecords } from './nativeProducts';
 import { sameContent } from './terrainIntern';
 import type { RustTownSnapshot } from './rustUrban';
@@ -73,6 +75,11 @@ const WHOLE: LocalEditScopes = Object.freeze({ rects: undefined, occupation: und
 const NONE: LocalEditScopes = Object.freeze({ rects: Object.freeze([]) as readonly EditRect[], occupation: Object.freeze([]) as readonly EditRect[] });
 
 function regions(previous: World, next: World): LocalEditScopes {
+  const land = landPatch(previous, next);
+  if (land) {
+    const towns = regions(previous, { ...next, landuse: previous.landuse });
+    return towns.rects ? scopesOf([...towns.rects, land], [...(towns.occupation ?? towns.rects), land], next.mapSize) : WHOLE;
+  }
   if (!sameRegion(previous, next)) return WHOLE;
   const before = nativeCityRecords(previous),
     after = nativeCityRecords(next);
@@ -94,6 +101,10 @@ function scopesOf(boxes: EditRect[], occupation: EditRect[], mapSize: number): L
   return { rects, occupation: rects ? boundedRegions(occupation, mapSize) : undefined };
 }
 
+/** Where a noted edit of the land use (page/landEditing.ts) changed it. */
+export function landPatch(previous: World, next: World): EditRect | undefined {
+  return previous.landuse && next.landuse && previous.landuse !== next.landuse ? patchBetween(productOwner(previous.landuse), productOwner(next.landuse)) : undefined;
+}
 const sameRegion = (previous: World, next: World): boolean =>
   previous.terrain === next.terrain &&
   previous.landuse === next.landuse &&

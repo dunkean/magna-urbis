@@ -18,7 +18,7 @@ import { PAPER_MARK_FOOTPRINT } from '../ground/modules/paper/paper';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
 import { groundBaker, type GroundBaker } from '../ground/baker';
-import { groundGeometry, groundGeometryChanged, groundGeometryEdit } from '../ground/inputs';
+import { groundGeometry, groundGeometryChanged, groundGeometryEdit, groundLandEdit } from '../ground/inputs';
 import type { GridRect } from '../heightPatch';
 import { PAGE_MIP_LEVELS } from '../ground/pageMips';
 import { PREWARM_FAMILIES } from '../ground/registry';
@@ -243,6 +243,7 @@ export function createLiveGroundLayer(
   let rootGeometry: ReturnType<typeof groundGeometry> | undefined;
   /** The land and recipe the root was baked with (GroundBakeRevision.coverKey). */
   let rootCover: string | undefined;
+  let rootStyle: string | undefined;
   /** The family of the root on screen: another family's planes do not light as this one's. */
   let rootFamily: GroundFamily | undefined;
   /** Tiles of an older generation are still drawn as stand-ins (retireStale). */
@@ -1333,13 +1334,18 @@ export function createLiveGroundLayer(
     tileRevision++;
     const geometry = groundGeometry(gpu.context);
     const edit = rootGeometry && rootFamily === gpu.family ? groundGeometryEdit(rootGeometry, geometry) : undefined;
+    const land = !edit && replaced !== undefined && rootGeometry && rootFamily === gpu.family && rootStyle !== undefined && rootStyle === gpu.styleKey ? groundLandEdit(rootGeometry, geometry) : undefined;
     if (edit) {
       if (replaced !== undefined && rootCover !== undefined && rootCover === gpu.coverKey) keepUneditedTiles(edit, replaced);
+      staleHeld = retireStale();
+    } else if (land) {
+      keepUneditedTiles(land, replaced!);
       staleHeld = retireStale();
     } else if ((rootGeometry && groundGeometryChanged(rootGeometry, geometry)) || (rootFamily && rootFamily !== gpu.family)) retireMaterialRefinements();
     else staleHeld = retireStale();
     rootFamily = gpu.family;
     rootCover = gpu.coverKey;
+    rootStyle = gpu.styleKey;
     if (!root.matches(seenRevision, generation)) {
       publishRoot(renderer, geometry, slot);
     }
@@ -1370,6 +1376,7 @@ export function createLiveGroundLayer(
     }
     rootFamily = gpu.family;
     rootCover = gpu.coverKey;
+    rootStyle = gpu.styleKey;
     publishRoot(renderer, groundGeometry(gpu.context), saved.tiles[0].slot);
     tileRevision++;
     return true;
@@ -2107,7 +2114,7 @@ export function createLiveGroundLayer(
         if (!draped) return;
         noteTreeCoverage(frame, options.renderer()?.groundBake());
         const terrain = options.terrain();
-        draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting));
+        draped.draw(frame, terrain, paperRgb(), options.cave?.(), options.night?.(), lighting, overlayCanopy, options.surveyContours?.(), sunHorizon.current(terrain, lighting), options.veil?.());
         for (const tile of heldDrapeTiles) tile.used = stamp;
         for (const tile of drawnDrapeTiles) markDrawn(tile);
         drawnRevision = tileRevision;

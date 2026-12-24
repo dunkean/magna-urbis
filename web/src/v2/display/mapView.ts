@@ -330,6 +330,9 @@ export class MapView implements AppearanceListener, ViewStatus {
     return { x, y, metresPerPixel: 1 / view.scale };
   }
   /** Tints the volume of the selected building in the tilted view (its volume id; undefined: none). */
+  setGroundVeil(veil: import('../../render/world/groundVeil').GroundVeil | undefined): void {
+    this.composed.setGroundVeil(veil);
+  }
   highlightBuilding(id: string | undefined): void {
     this.composed.highlightBuilding(id);
   }

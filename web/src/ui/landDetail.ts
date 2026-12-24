@@ -203,7 +203,8 @@ export function holdingCrops(landuse: LandUseLayer, cultures?: LandCultures): Ma
     cultureAt = cultureResolver(landuse, cultures);
   landuse.areas
     .filter(area => DETAILED.has(area.kind))
-    .forEach((area, index) => {
+    .forEach((area, order) => {
+      const index = area.rank ?? order;
       // The treads of one hillside carry one crop at slightly different stages.
       // Keep them within the green part of both ramps, away from stray cereal strips.
       if (area.landClass === 'terrace') {

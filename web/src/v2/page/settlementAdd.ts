@@ -8,21 +8,18 @@
 import type { PageActions, PageState } from './contract';
 import type { World, Vec2 } from '../../gen/types';
 import type { V2Settings } from '../contracts';
-import type { RoadGeometry } from '../roadControlModel';
-import type { RoadClass } from '../../../../rust/bridge/settlements';
 import { chooseAction, confirmAction } from '../actionDialog';
 import { registerMessages, setText, translate } from '../i18n';
 import { acceptPlacementEdit, addSettlement, discardCustomSettlements, insertSettlement } from '../settlementAdd';
 import { writeUrbanControl } from '../urbanControls';
-import { addRoad } from '../networkEdits';
-import { adoptUrbanRoad } from '../urbanRoadEditing';
+import { connectPlace, roadsOfPlace, withRoadRouter } from '../townRoads';
+import { editFeedback } from '../editFeedback';
 import { settlementDisplayName } from '../mapPresentation';
-import { wasmWorkerOptions } from '../../../../rust/bridge/wasmThreads';
-import { runtimeWorkerOptions } from '../platform';
-import RoadRouteWorker from '../roadRoute.worker?worker';
 import { options } from './dom';
 import { mountBuildingPlaceSearch } from './buildingPlaceSearch';
 
+const NO_ROAD = 'Settlement added without a road: no land route leads to another town or to the edge of the map.';
+const ROAD_TO_EDGE = 'Settlement added. Its road leaves the map: no other town can be reached by land.';
 registerMessages({
   'Add settlement': { en: 'Add settlement', fr: 'Ajouter un lieu' },
   'Connecting the new settlement to the roads…': { en: 'Connecting the new settlement to the roads…', fr: 'Raccordement du nouveau lieu aux routes…' },
@@ -37,7 +34,7 @@ registerMessages({
   Discard: { en: 'Discard', fr: 'Abandonner' },
   'Remove this settlement': { en: 'Remove this settlement', fr: 'Supprimer ce lieu' },
   'Removing this settlement also removes its built plan and local settings.': { en: 'Removing this settlement also removes its built plan and local settings.', fr: 'Supprimer ce lieu efface aussi son plan bâti et ses réglages locaux.' },
-  'Settlement added. No route to the existing road network was found.': { en: 'Settlement added. No route to the existing road network was found.', fr: 'Lieu ajouté. Aucun raccord à un accès du réseau routier existant n’a été trouvé.' },
+  ...Object.fromEntries([NO_ROAD, ROAD_TO_EDGE].map(text => [text, { en: text, fr: text }])),
 });
 
 export interface SettlementChoice {
@@ -45,65 +42,6 @@ export interface SettlementChoice {
   culture: string;
   name: string;
   connect: boolean;
-}
-
-/** The point of a regional road nearest to the new place, outside every other town (their streets stay as built). */
-function connectionPoint(world: World, key: string): Vec2 | undefined {
-  const place = world.settlements?.find(town => town.key === key);
-  if (!place) return;
-  const others = (world.settlements ?? []).filter(town => town.key !== key);
-  let best: { point: Vec2; distance: number } | undefined;
-  for (const road of world.roads ?? []) {
-    if (road.urban) continue;
-    for (const point of road.path) {
-      const distance = Math.hypot(point.x - place.center.x, point.y - place.center.y);
-      if (distance <= place.radius || (best && distance >= best.distance)) continue;
-      if (others.some(town => Math.hypot(point.x - town.center.x, point.y - town.center.y) < town.radius * 1.5)) continue;
-      best = { point, distance };
-    }
-  }
-  return best?.point;
-}
-
-/** One road routed by the road editor's engine worker over the current terrain, then released. */
-function routeOnce(world: World, settings: V2Settings, points: Vec2[], cls: RoadClass): Promise<RoadGeometry> {
-  const worker = new RoadRouteWorker(runtimeWorkerOptions(wasmWorkerOptions('v2-road-route')));
-  const release = () => {
-    const timeout = setTimeout(() => worker.terminate(), 10000);
-    worker.onmessage = ({ data }) => {
-      if (data?.type !== 'disposed') return;
-      clearTimeout(timeout);
-      worker.terminate();
-    };
-    worker.postMessage({ type: 'dispose' });
-  };
-  return new Promise<RoadGeometry>((resolve, reject) => {
-    worker.onmessage = ({ data }) => {
-      if (data?.id !== 1) return;
-      release();
-      if (data.error) reject(new Error(data.error));
-      else resolve(data as RoadGeometry);
-    };
-    worker.onerror = event => {
-      worker.terminate();
-      reject(new Error(event.message));
-    };
-    worker.postMessage({ type: 'route', id: 1, world: { terrain: world.terrain, mapSize: world.mapSize, seed: world.seed, options: world.options, stats: world.stats }, settings, points, cls });
-  });
-}
-
-/** The new place joined by a local road to the nearest regional road (a T junction). Undefined: no local route. */
-async function connectLocally(world: World, settings: V2Settings, key: string): Promise<World | undefined> {
-  const place = world.settlements?.find(town => town.key === key),
-    target = connectionPoint(world, key);
-  if (!place || !target) return;
-  try {
-    const geometry = await routeOnce(world, settings, [place.center, target], 'local');
-    const result = addRoad(world, geometry.path, { snap: 5, cls: 'local', controls: geometry.controls });
-    return adoptUrbanRoad(result.world, result.road!);
-  } catch {
-    return undefined;
-  }
 }
 
 /** Before a run that places the settlements again: keep or discard the custom places. False: the run is cancelled. */
@@ -191,18 +129,22 @@ export async function placeSettlement(state: PageState, actions: PageActions, ch
     if ((await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true)) && state.world?.settlements?.some(town => town.key === key)) await actions.generate('town', key);
     return;
   }
-  let next = insertSettlement(world, state.settings, key);
-  let disconnected = false;
+  let next = insertSettlement(world, state.settings, key),
+    message = '';
   if (choice.connect && state.settings.region?.roads !== null) {
     actions.toast('Connecting the new settlement to the roads…');
-    const connected = await connectLocally(next, state.settings, key);
+    const cls = state.settings.region?.roads?.level === 'primitive' ? 'track' : choice.population >= 5000 ? 'main' : 'local';
+    const connected = await editFeedback.update('roads', () => withRoadRouter(state.settings, route => connectPlace(next, key, roadsOfPlace(choice.population), cls, route)));
     if (state.world !== world) return;
-    if (connected) next = connected;
-    else disconnected = true;
+    next = connected.world;
+    if (!connected.reached.length) message = NO_ROAD;
+    else if (world.settlements.length && connected.reached.every(leads => leads === 'edge')) message = ROAD_TO_EDGE;
   }
-  await actions.applyDirectMapEdit(acceptPlacementEdit(next, state.settings, true));
-  await actions.generate('town', key, undefined, undefined, undefined, undefined, false, true);
-  if (disconnected) actions.toast('Settlement added. No route to the existing road network was found.');
+  await editFeedback.update('town', async () => {
+    await actions.applyDirectMapEdit(acceptPlacementEdit(next, state.settings, true));
+    await actions.generate('town', key, undefined, undefined, undefined, undefined, false, true);
+  });
+  if (message) actions.toast(message);
 }
 
 export function mountSettlementAdd(state: PageState, actions: PageActions, toolbar: HTMLElement): void {

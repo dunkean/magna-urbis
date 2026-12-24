@@ -35,6 +35,8 @@ export interface StandaloneBuilding {
   roof?: RoofKind;
   storeys?: number;
   height?: number;
+  /** Its way to the nearest road, laid again when it moves. */
+  road?: 'road' | 'path';
 }
 
 export type StandaloneSettings = { standaloneBuildings?: StandaloneBuilding[] };
@@ -79,6 +81,7 @@ export function validateStandaloneBuilding(input: unknown): StandaloneBuilding {
       return ring.map(p => point(p, MAX_REACH));
     }),
   };
+  if (input.road === 'road' || input.road === 'path') out.road = input.road;
   if (input.entrance !== undefined) out.entrance = point(input.entrance, MAX_REACH);
   if (roof !== undefined) {
     if (!ROOFS.includes(roof as RoofKind)) throw new Error('Invalid standalone building roof.');

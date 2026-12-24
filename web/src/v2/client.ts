@@ -677,6 +677,9 @@ export class StudioClient {
     const [x, y] = screenToWorld(view, w, h, sx, sy);
     return this.world && !inMap(this.world, { x, y }) ? undefined : { x, y, metresPerPixel: 1 / view.scale };
   }
+  setGroundVeil(veil: import('../render/world/groundVeil').GroundVeil | undefined): void {
+    this.map?.setGroundVeil(veil);
+  }
   /** Tints the volume of the selected building in the tilted view (its volume id; undefined: none). */
   highlightBuilding(id: string | undefined): void {
     this.map?.highlightBuilding(id);

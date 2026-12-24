@@ -421,7 +421,7 @@ export const reliefNotInCode = (settings: V2Settings): boolean =>
   !!(settings.options.importedHeight || settings.decor || settings.terrain?.sketch || settings.terrain?.zones || settings.terrain?.modification || settings.terrain?.harbourApron || settings.terrain?.coastTrace || settings.terrain?.importedRiver);
 /** The project holds changes its code cannot give back: a relief drawn or imported, strokes or rivers on the map itself, or
  * houses moved, copied, deleted, protected or placed alone. Road and street edits travel in the code (cityCodeExtras.ts). */
-export const mapNotInCode = (settings: V2Settings, world: World | undefined, mods: readonly unknown[]): boolean => reliefNotInCode(settings) || !!world?.stats[HAND_EDITED] || mods.length > 0 || standaloneBuildingsOf(settings).length > 0;
+export const mapNotInCode = (settings: V2Settings, world: World | undefined, mods: readonly unknown[]): boolean => reliefNotInCode(settings) || !!world?.stats[HAND_EDITED] || mods.length > 0 || (settings.landEdits?.length ?? 0) > 0 || standaloneBuildingsOf(settings).length > 0;
 const HAND_EDITED = 'v2.handEdited';
 /** Marks a map changed by a stroke or a river edit; a newly generated terrain starts without the mark. */
 export const byHand = (world: World): World => ({ ...world, stats: { ...world.stats, [HAND_EDITED]: 1 } });

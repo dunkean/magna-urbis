@@ -20,7 +20,8 @@ import { GroundShapeTexture } from './groundShapeTexture';
 import type { TerrainHeights } from './heights';
 import type { SunHorizon } from '../live/sunHorizon';
 import { LATTICE, MAX_PATCHES, PatchList, lodEyeHeight, morphStart, patchLevels, patchRatio, selectPatches, shapedPatchLevels, type PatchQuery } from './patches';
-import { SQUARE_FLOATS, SQUARE_TRIANGLES, TerrainMesh } from './terrainMesh';
+import { SQUARE_FLOATS, SQUARE_TRIANGLES, TerrainMesh, type TerrainUniforms } from './terrainMesh';
+import { GroundVeilPass, type GroundVeil } from './groundVeil';
 import { tileKey } from './tilePyramid';
 import { NIGHT_HAZE, hazeDistance } from './volumes';
 import { CAVE_DUSK, GROUND_LAMPS, caveFogRange, caveGroundLamps, type WorldCave } from './cave';
@@ -59,6 +60,7 @@ export class DrapedGround {
   private readonly tile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
   private readonly drapeTile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
   private readonly quadrants = Array.from({ length: 4 }, () => ({ tile: { page: 0, layer: 0, u0: 0, v0: 0, span: 1 } as DrapeTile, drape: { page: 0, layer: 0, u0: 0, v0: 0, span: 1 } as DrapeTile, tier: 0, ink: false }));
+  private veil?: GroundVeilPass;
   /** The squares in the buffer name tiles of the map drape. */
   private draped = false;
   /** The squares in selection order with their pages, then grouped by page as the instance buffer holds them. */
@@ -354,7 +356,7 @@ export class DrapedGround {
   /** Draws the ground of a tilted frame over `paper`, the colour around the map (0..1 components); in the Underdark
    * (`cave`) under no sky, in the cave's own light; at `night` under a dark one. `horizon`: the map's sun horizon for
    * `lighting` (live/sunHorizon.ts), the relief's long cast shadows. */
-  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource, horizon?: SunHorizon): void {
+  draw(frame: LiveFrame, heights: TerrainHeights | undefined, paper: readonly [number, number, number], cave?: WorldCave, night = false, lighting?: MaterialLight, canopyOverDrape = false, survey?: ContourInkSource, horizon?: SunHorizon, veil?: GroundVeil): void {
     const gl = this.gl,
       camera = frame.camera,
       stats = this.stats;
@@ -386,15 +388,23 @@ export class DrapedGround {
       const shadowExaggeration = heights ? lighting.exaggeration + (heights.exaggeration - lighting.exaggeration) * rise : lighting.exaggeration;
       mesh.lightUniforms?.({ ...lighting, marchExaggeration: 1, shadowExaggeration }, frame.quality, horizon);
     }
-    gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
-    gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
-    gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);
-    gl.uniform3f(u.uEye, eyeX, eyeY, eyeZ);
-    gl.uniform3f(u.uLevel, this.query.ratio * 2 * LATTICE, morphStart(this.query.ratio), lodEyeHeight(camera));
-    if (heights) gl.uniform4f(u.uGrid, heights.n / heights.width, heights.n, Math.max(heights.floor, -1e30), heights.exaggeration * rise);
-    else gl.uniform4f(u.uGrid, 1, 1, 0, 0);
-    gl.uniform1f(u.uShore, heights?.shore ? 1 : 0);
-    gl.uniform2f(u.uAir, hazeDistance(camera), rise);
+    // What the vertex shader reads, the same for the ground and the picture over it.
+    const geometry = (u: TerrainUniforms): void => {
+      gl.uniformMatrix4fv(u.uProjection, false, camera.targetViewProjection);
+      gl.uniform2f(u.uAnchor, this.anchorX, this.anchorY);
+      gl.uniform3f(u.uTarget, camera.target[0], camera.target[1], camera.target[2]);
+      gl.uniform3f(u.uEye, eyeX, eyeY, eyeZ);
+      gl.uniform3f(u.uLevel, this.query.ratio * 2 * LATTICE, morphStart(this.query.ratio), lodEyeHeight(camera));
+      if (heights) gl.uniform4f(u.uGrid, heights.n / heights.width, heights.n, Math.max(heights.floor, -1e30), heights.exaggeration * rise);
+      else gl.uniform4f(u.uGrid, 1, 1, 0, 0);
+      gl.uniform1f(u.uShore, heights?.shore ? 1 : 0);
+      gl.uniform2f(u.uAir, hazeDistance(camera), rise);
+      gl.uniform1i(u.uShape, SHAPE_UNIT);
+      gl.uniform1i(u.uShapeIndex, SHAPE_UNIT + 1);
+      gl.uniform1i(u.uShapeSide, this.shape.side);
+      gl.uniform1i(u.uHeights, 1);
+    };
+    geometry(u);
     gl.uniform3f(u.uHaze, air[0], air[1], air[2]);
     if (cave && heights) {
       const fog = caveFogRange(cave, camera, heights.exaggeration, this.fog);
@@ -406,7 +416,6 @@ export class DrapedGround {
       gl.uniform1i(u.uCaveLampCount, 0);
     }
     gl.uniform1i(u.uTiles, 0);
-    gl.uniform1i(u.uHeights, 1);
     gl.uniform1i(u.uDrape, 2);
     if (survey && survey.data === heights?.data) {
       gl.uniform3f(u.uSurveyContour, survey.intervals[0], survey.thin * frame.dpr, survey.index * frame.dpr);
@@ -414,9 +423,6 @@ export class DrapedGround {
     } else gl.uniform3f(u.uSurveyContour, 0, 0, 0);
     gl.uniform1i(u.uCanopyOverDrape, Number(canopyOverDrape));
     gl.uniform1f(u.uCrownReach, this.tiles.crownReach?.() ?? 0);
-    gl.uniform1i(u.uShape, SHAPE_UNIT);
-    gl.uniform1i(u.uShapeIndex, SHAPE_UNIT + 1);
-    gl.uniform1i(u.uShapeSide, this.shape.side);
     gl.uniform1i(u.uSqueeze, SHAPE_UNIT + 2);
     gl.uniform1i(u.uSqueezeSide, this.shape.squeezeSide);
     this.shape.bind(SHAPE_UNIT);
@@ -434,6 +440,12 @@ export class DrapedGround {
       mesh.drawSquares(ranges[base + 2] - count, count);
     }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
+    if (veil)
+      (this.veil ??= new GroundVeilPass(gl)).draw(veil, mesh, this.count, u => {
+        geometry(u);
+        gl.uniform4f(u.uCave, 0, 0, 1, 0);
+      });
+    else if (this.veil) this.releaseVeil();
     this.shape.bind(SHAPE_UNIT, false);
     gl.activeTexture(gl.TEXTURE2);
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
@@ -452,6 +464,7 @@ export class DrapedGround {
   /** Every GL handle is dead; the next `prepare` builds them again. */
   contextLost(): void {
     this.releaseHeights(true);
+    this.releaseVeil();
     this.presented = false;
     this.mesh = undefined;
     this.shape.contextLost();
@@ -466,6 +479,10 @@ export class DrapedGround {
     this.contextLost();
   }
 
+  private releaseVeil(): void {
+    this.veil?.dispose();
+    this.veil = undefined;
+  }
   private releaseHeights(lost: boolean): void {
     this.heights.dispose(lost);
     if (this.flat) releaseWorldTexture(this.gl, this.flat, lost);

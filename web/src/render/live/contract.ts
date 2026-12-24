@@ -322,7 +322,7 @@ export interface MaterialGroundTiles {
   contentRevision(): number;
   lighting(): MaterialLight;
   /** The current revision's bake context and family; undefined while none is configured. */
-  groundBake(): { context: AnyGroundBakeContext; family: GroundFamily; materialKey?: string; /** `materialKey` without the relief. */ coverKey?: string } | undefined;
+  groundBake(): { context: AnyGroundBakeContext; family: GroundFamily; materialKey?: string; /** `materialKey` without the relief. */ coverKey?: string; /** `coverKey` without the land use. */ styleKey?: string } | undefined;
   /** The albedo plane of the root of `revision` (RGBA8 rows of `side`, gutter included), for the miniature. Arrives
    * after the root is presented, read back without stalling the frame; a copy for a revision already replaced is
    * dropped, so the last valid miniature stays until the next one lands. */
@@ -357,6 +357,8 @@ export interface LiveGroundOptions {
   /** The relief of the map, for the frames of a tilted camera; undefined: such a frame drapes the ground flat. */
   terrain(): TerrainHeights | undefined;
   surveyContours?(): import('./contourInk').ContourInkSource | undefined;
+  /** A see-through picture over the ground of a tilted frame. */
+  veil?(): import('../world/groundVeil').GroundVeil | undefined;
   /** The Underdark of the map (render/world/cave.ts): a tilted frame shows its ground in the cave's darkness. */
   cave?(): WorldCave | undefined;
   /** The look is a night one: a tilted frame stands under a dark sky and a dark haze. */
