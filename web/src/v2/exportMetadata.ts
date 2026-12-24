@@ -9,6 +9,8 @@ import type { V2Settings } from './contracts';
 import { computedTownActivities, townMetadata } from './townGrowth';
 import { settlementKeyOf } from './mapLabels';
 import { roleLabel } from '../render/cityRoles';
+import { readMassing } from '../render/cityMassing';
+import { polygonArea } from '../gen/core/geom';
 
 type Shape = { outer: readonly Vec2[]; holes?: readonly (readonly Vec2[])[] };
 interface Feature {
@@ -24,12 +26,35 @@ interface Feature {
   /** What the author typed. */
   entered?: Facts;
   /** What the app derived from the map. */
-  computed?: Omit<Facts, 'description'>;
+  computed?: Omit<Facts, 'description'> & BuildingFacts;
+}
+/** What the card of a building shows. */
+interface BuildingFacts {
+  households?: number;
+  storeys?: number;
+  heightMetres?: number;
+  footprintSquareMetres?: number;
+  culture?: string;
 }
 interface Facts {
   description?: string;
   activities?: string[];
   population?: number;
+}
+const round = (value: number): number => Math.round(value * 10) / 10;
+function buildingFacts(building: PlacementBatch['buildings'][number]): BuildingFacts {
+  const programme = (building as typeof building & { programme?: { households?: number | null } }).programme,
+    massing = readMassing(programme, building.footprint) ?? [],
+    storeys = Math.max(0, ...massing.map(piece => piece.floors || 0)),
+    height = Math.max(0, ...massing.map(piece => piece.eave_m + (piece.rise_m || 0))),
+    ground = building.footprint.reduce((sum, { outer, holes }) => sum + Math.abs(polygonArea(outer)) - holes.reduce((court, hole) => court + Math.abs(polygonArea(hole)), 0), 0);
+  return {
+    ...(programme?.households ? { households: programme.households } : {}),
+    ...(storeys ? { storeys } : {}),
+    ...(height ? { heightMetres: round(height) } : {}),
+    ...(ground ? { footprintSquareMetres: round(ground) } : {}),
+    ...(building.culture?.culture ? { culture: building.culture.culture } : {}),
+  };
 }
 export interface MapAuthoring {
   settings?: V2Settings;
@@ -124,7 +149,9 @@ export function mapMetadata(world: World, area: ExportRect, layers: Partial<Expo
     const inArea = paths.some(path => path.length > 0 && !path.every(p => p.x < area.x) && !path.every(p => p.y < area.y) && !path.every(p => p.x > area.x + area.width) && !path.every(p => p.y > area.y + area.height));
     if (!inArea || known.has(record.id)) return;
     known.add(record.id);
-    features.push({ ...record, name: names.get(record.id) ?? record.name ?? null, ...factsOf(record.id) });
+    const { entered, computed } = factsOf(record.id);
+    const derived = { ...record.computed, ...computed };
+    features.push({ ...record, name: names.get(record.id) ?? record.name ?? null, ...(entered ? { entered } : {}), ...(Object.keys(derived).length ? { computed: derived } : {}) });
   };
   const allNative = nativeCityRecords(world) ?? {};
   const displayedNative = new Map(nativeCitiesOf(world).flatMap(city => city.layouts.map(layout => [layout.key, city] as const)));
@@ -142,6 +169,7 @@ export function mapMetadata(world: World, area: ExportRect, layers: Partial<Expo
           settlement: city,
           sourceId: building.id,
           footprint: building.footprint,
+          computed: buildingFacts(building),
         });
       }
     };

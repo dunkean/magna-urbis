@@ -28,7 +28,7 @@ import { siteVisualScene, type CityPlacementRequest } from '../ui/urbanSilhouett
 import { projectUrbanSite, type UrbanSiteVisual } from '../ui/urbanSiteStore';
 import type { UrbanBuildingSiteQuery } from '../../../rust/bridge/urbanBuildingSite';
 import { partitionsFromPack } from '../../../rust/bridge/urbanParcelPack';
-import { geometryConfigs, localArchitectureSettings, scopedHouseEdit, siteQuarter, siteBlock, applyHouseEdit, requireHouseEditSuccess, isMassingEdit, massingEditApplied } from '../../../rust/bridge/urbanHouseEdits';
+import { geometryConfigs, localArchitectureSettings, scopedHouseEdit, siteQuarter, siteBlock, applyHouseEdit, refusedUse, requireHouseEditSuccess, isMassingEdit, massingEditApplied } from '../../../rust/bridge/urbanHouseEdits';
 import { urbanParentControls } from './generationEdits';
 import { runtimeBlockEdits, partitionLayout } from '../../../rust/bridge/urbanBlockEdits';
 import { replayUrbanRoadEdits, type UrbanStreetEdit, type UrbanRoadSources, type RoadChanges } from './urbanRoadEditing';
@@ -1407,13 +1407,20 @@ export async function generateRustTown(
       snapshot.lastBuildingRequests = 0;
       report('urban-buildings', 'Rust · maisons conservées réutilisées', 5);
     }
-    const forcedTypes = new Map(Object.entries(resolved.parcels.overrides?.parcels ?? {}).flatMap(([id, edit]) => (edit.role && edit.role !== 'auto' && !edit.role.startsWith('open.') ? [[id, edit.role] as const] : [])));
-    if (Object.values(resolved.parcels.overrides?.blocks ?? {}).some(edit => edit.role && edit.role !== 'auto' && !edit.role.startsWith('open.'))) {
+    const forced = (edit: { role?: string } | undefined): string | undefined => (edit?.role && edit.role !== 'auto' && !edit.role.startsWith('open.') ? edit.role : undefined),
+      ownLots = resolved.parcels.overrides?.parcels ?? {},
+      forcedUses = Object.entries(ownLots).flatMap(([id, edit]) => (forced(edit) ? [{ role: forced(edit)!, parcels: [id] }] : []));
+    if (Object.values(resolved.parcels.overrides?.blocks ?? {}).some(edit => forced(edit))) {
+      const blocks = new Map<string, { role: string; parcels: string[] }>();
       for (const site of sites) {
         const block = siteBlock(snapshot.layouts, site),
-          role = block === undefined ? undefined : resolved.parcels.overrides?.blocks?.[block]?.role;
-        if (role && role !== 'auto' && !role.startsWith('open.')) forcedTypes.set(site.parcel_id, role);
+          role = block === undefined ? undefined : forced(resolved.parcels.overrides?.blocks?.[block]);
+        if (!role || forced(ownLots[site.parcel_id])) continue;
+        const use = blocks.get(block!) ?? { role, parcels: [] };
+        use.parcels.push(site.parcel_id);
+        blocks.set(block!, use);
       }
+      forcedUses.push(...blocks.values());
     }
     // A lot's fence edit reaches its house yard (`YardHouse.enclosure`, cityLotEnclosures.ts); the engine never sets it.
     const fences = resolved.parcels.overrides?.parcels ?? {};
@@ -1432,15 +1439,13 @@ export async function generateRustTown(
         }),
       };
     }
-    // A forced use the lot cannot carry (size, slope, no model) leaves it open: name the cause (main.ts words it).
-    for (const [parcel, role] of forcedTypes) {
-      const open = snapshot.scene!.open_spaces.find(space => space.parcel_id === parcel && space.deficit);
-      if (open) throw new Error(`forced_use_refused:${open.deficit!.cause}:${role}`);
-    }
-    if (forcedTypes.size)
+    // A forced use the ground cannot carry (size, slope, no model) leaves it open: name the cause (page/generation.ts words it).
+    const refused = refusedUse(forcedUses, sites, snapshot.scene!);
+    if (refused?.cause) throw new Error(`forced_use_refused:${refused.cause}:${refused.role}`);
+    if (refused)
       requireHouseEditSuccess(
         snapshot.scene!,
-        [...forcedTypes.keys()].map(parcel_id => ({ id: `${parcel_id}/building`, parcel_id })),
+        refused.parcels.map(parcel_id => ({ id: `${parcel_id}/building`, parcel_id })),
       );
     // Capacity reads the completed scene and allocations, including every retained neighbour.
     if (quarterTarget) installEdit(quarterTarget);

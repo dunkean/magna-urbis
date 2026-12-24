@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLayoutConfig, defaultParcelConfig } from '../../rust/bridge/urbanConfig';
-import { applyHouseEdit, geometryConfigs, localArchitectureSettings, requireHouseEditSuccess, scopedHouseEdit, isMassingEdit, massingEditApplied } from '../../rust/bridge/urbanHouseEdits';
+import { applyHouseEdit, geometryConfigs, localArchitectureSettings, refusedUse, requireHouseEditSuccess, scopedHouseEdit, isMassingEdit, massingEditApplied } from '../../rust/bridge/urbanHouseEdits';
 import { architectureProfile, type PlacementBatch, type PlacementRequest } from '../../rust/bridge/urbanArchitecture';
 import { houseControlDefaults } from '../src/v2/urbanControlSchema';
 import { rerollSubdivisionBuildings, resetSubdivisionChildren } from '../src/v2/subdivisionEdits';
@@ -176,6 +176,16 @@ describe('subdivision architecture inheritance and variations', () => {
     expect(request.culture.pack).toBe('EUR-MED');
     const failed = { buildings: [], refusals: [{ id: request.id, code: 'roof_incompatible', message: 'Choose an allowed roof.' }] } as unknown as PlacementBatch;
     expect(() => requireHouseEditSuccess(failed, [request])).toThrow('roof_incompatible: Choose an allowed roof.');
+  });
+  it('accepts a use its lots carry, open ground included, and names why it refuses another', () => {
+    const scene = { buildings: [{ parcel_id: 'hall' }], open_spaces: [] } as unknown as PlacementBatch,
+      corner = { parcel_id: 'corner', function: 'open_space', programme: { deficit: { cause: 'forme' }, empty_reason: 'too-small' } },
+      sites = [{ parcel_id: 'hall', function: 'civic' }, corner, { parcel_id: 'market', function: 'open_space', programme: { role: 'commerce.market' } }, { parcel_id: 'bare', function: 'open_space', programme: { empty_reason: 'no-rectangle' } }];
+    const refused = (role: string, ...parcels: string[]) => refusedUse([{ role, parcels }], sites, scene);
+    expect(refused('commerce.market', 'market')).toBeUndefined();
+    expect(refused('elite.palace', 'corner', 'hall')).toBeUndefined();
+    expect(refused('elite.palace', 'corner')).toMatchObject({ role: 'elite.palace', cause: 'forme' });
+    expect(refused('elite.palace', 'bare')).toMatchObject({ cause: undefined });
   });
   it('rerolls every child seed while keeping individual styles, and can explicitly restore descendant inheritance', () => {
     const settings = {

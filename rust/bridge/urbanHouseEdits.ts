@@ -158,3 +158,27 @@ export function requireHouseEditSuccess(scene: PlacementBatch, requests: readonl
   const refusal = scene.refusals.find(r => missing.includes(r.id));
   throw new Error(refusal ? `${refusal.code}: ${refusal.message}` : 'House edit refused. The previous buildings have been retained.');
 }
+/** A use given by hand, and the lots that answer for it together: one lot, or every lot of a block. */
+export interface GivenUse {
+  role: string;
+  parcels: string[];
+}
+interface UsedSite {
+  parcel_id: string;
+  function: string;
+  programme?: unknown;
+}
+/** The first given use that nothing carries. A lot carries it with a building, or as ground its use leaves open (a market,
+ * a common); a block needs one such lot, since its cut can leave a corner too small to build on. `cause`: the engine's own. */
+export function refusedUse(uses: readonly GivenUse[], sites: readonly UsedSite[], scene: PlacementBatch): (GivenUse & { cause?: string }) | undefined {
+  const carried = new Set(scene.buildings.map(building => building.parcel_id)),
+    causes = new Map<string, string>();
+  for (const space of scene.open_spaces) if (space.deficit) causes.set(space.parcel_id, space.deficit.cause);
+  for (const site of sites) {
+    const programme = site.programme as { deficit?: { cause: string }; empty_reason?: string } | null | undefined;
+    if (programme?.deficit) causes.set(site.parcel_id, programme.deficit.cause);
+    else if (site.function === 'open_space' && !programme?.empty_reason && !causes.has(site.parcel_id)) carried.add(site.parcel_id);
+  }
+  const refused = uses.find(use => use.parcels.length && !use.parcels.some(id => carried.has(id)));
+  return refused && { ...refused, cause: refused.parcels.map(id => causes.get(id)).find(Boolean) };
+}

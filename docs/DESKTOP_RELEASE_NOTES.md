@@ -11,6 +11,7 @@
 - New interface: a Generate tool stays in the tool bar. Its panel stands beside the map and runs the relief, the places and the towns one step at a time, or everything at once. Opening another tool on an empty page no longer leaves you without a way to generate.
 - New interface: the highlighted button is the next step to run, and a change that a step did not use keeps waiting for its own.
 - New interface: panels, tool bars and windows no longer cover each other on small screens, and Export is in the menu on a phone.
+- New interface: the advice to use Chrome or Edge no longer covers the search.
 - Closing the export window gives the file up. The illustration window captures only the part of the map left in sight.
 - A battlemap of a wooded place is painted several times faster, and the page keeps answering.
 - A new relief no longer shows the name of a town that does not exist yet.
@@ -20,6 +21,16 @@
 - Escape during a brush stroke cancels only that stroke.
 - "Place a building" always opens ready to place, and a building placed by hand opens its card.
 - Renaming a house no longer renames its outbuildings.
+- The offer to apply a moved wall goes away when the wall changes or the move is undone.
+- New houses in a block or a quarter no longer leave the map saying that changes wait.
+- A block left empty can be selected again and given another use, and a refused use no longer blames the lots you changed.
+- A block can become a market, and a corner too small to build on no longer stops a palace, a temple or workshops.
+- The redraw button leaves a card once its changes are applied, the Name tool stays in hand after an undo, and Building window no longer closes the window it should show.
+- On a phone, Finish and Cancel no longer cover the road settings, and the bar of waiting roads takes the width of the screen.
+- Exported buildings carry their households, storeys, height, footprint and culture.
+- A style of your own can have versions: the look it takes by itself in a season, on plains, hills or mountains, or in a biome. They are saved and exported with it.
+- Every setting of the land and of the places explains itself in one sentence when you point at it (the ? on a phone).
+- The Crown detail setting is removed: it no longer changed the trees, and turning it on in Satellite stopped the ground from drawing.
 - A quarter turned into a garden, workshops or a harbour says so on its card.
 - The tilted view comes back after editing roads, rivers or walls.
 - The Name list shows named places first.
@@ -28,14 +39,14 @@
 - A message says when edits made by hand have no lot in a town's new plan.
 - Sea painted inland makes a lake of the painted size.
 - Painting water near a town no longer redraws it unless its own shore changes, and a redrawn town is named.
-- - Painting a lake no longer brings out another small lake elsewhere on the map.
-- - Water painted over a town or a farm says why the ground stays dry.
-- - A seed longer or shorter than six characters says which seed it became, and that the same word always gives the same land.
-- - The People field keeps to sensible numbers and shows the one it kept.
-- - Large maps (40 km and more): the automatic save waits for a pause of the hand, and an edit no longer builds every small town again.
-- - Battlemaps: a door cut by the edge of the picture still closes its wall, and a door near a corner stays along its wall.
-- - SVG maps show their seas and lakes in Inkscape; OBJ files keep their colours in Blender.
-- - The first sheet framed in an export stays where you were looking.
+- Painting a lake no longer brings out another small lake elsewhere on the map.
+- Water painted over a town or a farm says why the ground stays dry.
+- A seed longer or shorter than six characters says which seed it became, and that the same word always gives the same land.
+- The People field keeps to sensible numbers and shows the one it kept.
+- Large maps (40 km and more): the automatic save waits for a pause of the hand, and an edit no longer builds every small town again.
+- Battlemaps: a door cut by the edge of the picture still closes its wall, and a door near a corner stays along its wall.
+- SVG maps show their seas and lakes in Inkscape; OBJ files keep their colours in Blender.
+- The first sheet framed in an export stays where you were looking.
 - Undo and redo work across roads, houses and ground in any order: a street edit left unfinished no longer locks them, waits for its Finish, and is not lost by another edit.
 - Ctrl+Z works after moving a slider or choosing in a list, beside an open window, and takes back the last corner of a land shape.
 - Battlemaps have exactly the squares announced at every resolution, and the PDF no longer prints extra strips.

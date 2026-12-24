@@ -124,6 +124,10 @@ body.beta-ui #app .progress-card {
 body.beta-ui #app > .toast {
   bottom: calc(var(--bt-dock, 90px) + 38px);
 }
+/* Under the search and the buttons of the top. */
+body.beta-ui {
+  --advice-top: 88px;
+}
 body.beta-ui .toast {
   bottom: calc(var(--bt-dock, 90px) + 42px);
   z-index: 60;
@@ -2343,6 +2347,9 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
   }
   .bt-side-body {
     overflow: visible;
+    /* Its own controls stay under Finish and Cancel. */
+    position: relative;
+    z-index: 0;
   }
   .bt-side-foot {
     display: contents;
@@ -2377,8 +2384,16 @@ body.beta-ui .bt-root .city-display-options button[aria-pressed='true'] {
     display: none;
   }
   .bt-session .v2-road-session > :not(button) {
-    order: 2;
-    flex-basis: 100%;
+    display: none;
+  }
+  /* With another tool in hand: across the screen, above the tools. */
+  body.beta-ui .map-bottom .v2-road-session {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: calc(var(--bt-dock) + 12px);
+    width: auto;
+    max-width: none;
   }
 }
 

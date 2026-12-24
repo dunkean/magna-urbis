@@ -27,6 +27,7 @@ import { holdAutosave } from '../autosave';
 import { persistedSettings } from './machineDefault';
 import { onLanguageChange, registerMessages, translate } from '../i18n';
 import { $ } from './dom';
+import { shapeToolsOf } from './shapeTools';
 
 registerMessages({
   Undo: { en: 'Undo', fr: 'Annuler' },
@@ -311,6 +312,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     }
     // Roads edited but not finished: their own steps, then those of the page before and after them.
     if (await state.roadEditor.history(redo)) return true;
+    if (!redo && shapeToolsOf(state)?.undoWaiting()) return true;
     if (editorHasDraft(state)) {
       actions.toast('Finish or cancel the current tool first.');
       return false;

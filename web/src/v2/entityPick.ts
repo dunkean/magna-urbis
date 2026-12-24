@@ -156,6 +156,12 @@ function townEntities(world: World, town: Settlement, p: Vec2, tolerance: number
       break;
     }
     if (block >= 0) land.push(entity('block', block, [urban.blocks[block]]));
+    else {
+      // A block left without a building is still one: something else can stand there.
+      const layout = native?.layouts?.[0],
+        open = layout?.blocks.findIndex((shape, i) => unbuiltBlock(layout, i) && inside(shape.shape, p)) ?? -1;
+      if (layout && open >= 0) land.push(entity('block', open, areaRings(layout, 'block', open)));
+    }
   }
   if (quarter >= 0 && urban.quarters[quarter]) {
     const { poly } = urban.quarters[quarter],

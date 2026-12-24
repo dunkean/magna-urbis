@@ -13,6 +13,8 @@ export type CardAction = {
   icon: LineIcon;
   /** The page's own button. */
   press?: string;
+  /** That button opens and closes: it is left alone when what it opens is there. */
+  opens?: true;
   /** It asks for more in the form: Advanced opens at this part. */
   shows?: string;
   tool?: ToolId;
@@ -71,7 +73,7 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
     actions: [
       { label: 'Reroll house', icon: 'dice', press: '#inspector #house-reroll' },
       { label: 'Duplicate', icon: 'copy', copy: true },
-      { label: 'Building window', icon: 'eye', press: '#building-window-tool' },
+      { label: 'Building window', icon: 'eye', press: '#building-window-tool', opens: true },
       { label: 'Frame a battle', icon: 'fit', battle: true },
       { label: 'Delete house', icon: 'trash', press: '#inspector [data-house-op="delete"]' },
     ],
@@ -142,7 +144,7 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
 };
 
 /** A building placed by hand, outside the towns. */
-export const PLACED: CardDef = { icon: 'display-buildings', actions: [{ label: 'Building window', icon: 'eye', press: '#building-window-tool' }] };
+export const PLACED: CardDef = { icon: 'display-buildings', actions: [{ label: 'Building window', icon: 'eye', press: '#building-window-tool', opens: true }] };
 
 const ROOFS: Record<string, string> = {
   gable: '<path fill="#c4663f" d="M3 5h42v12H3z"/><path fill="#a94f30" d="M3 17h42v12H3z"/><path d="M3 17h42"/>',

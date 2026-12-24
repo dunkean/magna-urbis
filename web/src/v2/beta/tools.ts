@@ -904,8 +904,8 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       resume = current === 'ground' ? 'relief' : current === 'water' ? 'water' : 'land';
       return;
     }
-    // An undo or the end of an edit: the land tool stays in hand.
-    if (token === 'busy' && current === 'land') return;
+    // An undo or the end of an edit: the tool stays in hand.
+    if (token === 'busy' && (current === 'land' || current === 'name')) return;
     if ((current === 'road' || current === 'water' || current === 'name' || current === 'wall') && (token === 'paths' || token.startsWith('network:') || token === 'walls' || token === 'labels')) return;
     // With the generation beside it, the map is in hand as with Select.
     const selecting = (): boolean => current === 'select' || current === 'building' || (current === 'new' && !!state.world);

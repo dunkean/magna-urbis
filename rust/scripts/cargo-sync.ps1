@@ -5,6 +5,7 @@
 # - always the shared target dir rust/target (any private CARGO_TARGET_DIR is dropped);
 # - pinned to every core but the first three (inherited by cargo/rustc/test binaries), one job per core:
 #   cores 3-23 and 21 jobs on a 24-core machine, cores 3-15 and 13 jobs on a 16-thread one;
+# - MAGNA_BUILD_CORES=<n> builds quietly: on the last n of them only, with n jobs, below normal priority;
 # - prints the wait and build wall-clock time.
 $ErrorActionPreference = 'Stop'
 $rust = Split-Path -Parent $PSScriptRoot
@@ -13,8 +14,14 @@ $cargoArgs = $args
 Remove-Item Env:CARGO_TARGET_DIR -ErrorAction SilentlyContinue
 Remove-Item Env:CARGO_BUILD_TARGET_DIR -ErrorAction SilentlyContinue
 $cores = [Environment]::ProcessorCount
-$env:CARGO_BUILD_JOBS = "$($cores - 3)"
-[System.Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr](([long]1 -shl $cores) - 8)
+$jobs = $cores - 3
+$quiet = [int]("0$env:MAGNA_BUILD_CORES")
+if ($quiet -gt 0 -and $quiet -lt $jobs) {
+    $jobs = $quiet
+    [System.Diagnostics.Process]::GetCurrentProcess().PriorityClass = 'BelowNormal'
+}
+$env:CARGO_BUILD_JOBS = "$jobs"
+[System.Diagnostics.Process]::GetCurrentProcess().ProcessorAffinity = [IntPtr](([long]1 -shl $cores) - ([long]1 -shl ($cores - $jobs)))
 
 $mutex = [System.Threading.Mutex]::new($false, 'Global\magna-urbis-cargo')
 $lockInfo = Join-Path $rust 'target\cargo-sync.owner'

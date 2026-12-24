@@ -333,7 +333,7 @@ export function mountSettings(state: PageState, actions: PageActions, loan: Loan
       ? [...(land ? waiting.land : []), ...(places ? waiting.places : []), ...(towns ? waiting.town : [])]
       : Object.values(waiting)
           .flat()
-          .filter(path => held.has(path) && !path.startsWith('urban.local.'));
+          .filter(path => held.has(path) && !/^urban\.(local|buildings)\./.test(path));
     for (const path of left) writeSettingPath(drawnSettings as never, path, structuredClone(readSettingPath(before, path)));
   }
   async function dropChanges(): Promise<void> {

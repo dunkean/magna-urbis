@@ -55,7 +55,7 @@ export function showBrowserAdvice(): void {
   banner.id = 'browserAdvice';
   banner.setAttribute('role', 'status');
   banner.style.cssText =
-    (handheldDevice() ? 'position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom, 0px) + 84px);' : 'position:fixed;left:50%;top:12px;') +
+    (handheldDevice() ? 'position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom, 0px) + 84px);' : 'position:fixed;left:50%;top:var(--advice-top, 12px);') +
     'transform:translateX(-50%);z-index:2147483000;max-width:min(640px,calc(100vw - 32px));' +
     'background:#fffbe8;color:#3b3220;border:1px solid #d8c88f;border-radius:8px;padding:10px 12px;font:13px/1.4 system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.18);display:flex;gap:10px;align-items:flex-start';
   const text = document.createElement('span');

@@ -45,6 +45,7 @@ const LEAST_GROUND = 100;
 const NOT_THERE = 'The quarter cannot be drawn in this outline. Pull another point, or pull it less far.';
 
 const LOT_GONE = 'A lot whose content you chose would lose its place there. Pull the outline less far, or give that lot back the content of its culture first.';
+const NOT_BUILT = 'This town cannot build that here. Its lots and houses stay as they were: choose another use.';
 const WALL_WAITS = 'The new wall is not applied yet. Applying it redraws the whole town: lots and houses changed by hand can be lost.';
 const TEXTS = [
   'The house would stand on another building.',
@@ -59,6 +60,7 @@ const TEXTS = [
   TOO_SMALL,
   NOT_THERE,
   LOT_GONE,
+  NOT_BUILT,
   'Draw a road here',
   'Move a wall',
   'Put the outline back',
@@ -94,6 +96,8 @@ export interface ShapeTools {
   /** Applies a pulled shape as the release of a drag does; the refusal, if any. For the test hook and other tools. */
   drop(drag: HandleDrag): Promise<string | undefined>;
   setUse(area: AreaRef, use: AreaUse | { role: string }): Promise<string | undefined>;
+  /** Undo before the edits of the map: the last outline that waits goes back; false without any. */
+  undoWaiting(): boolean;
   destroy(): void;
 }
 
@@ -153,7 +157,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
 
   const failure = (error: unknown): string => {
     const why = error instanceof Error ? error.message : String(error);
-    return /could not draw quarter/.test(why) ? NOT_THERE : /House edit refused/.test(why) ? LOT_GONE : `${translate('The edit could not be applied; the previous state is kept.')} ${translate(why)}`;
+    return /could not draw quarter/.test(why) ? NOT_THERE : /House edit refused|forced_use_refused/.test(why) ? LOT_GONE : `${translate('The edit could not be applied; the previous state is kept.')} ${translate(why)}`;
   };
   const show = (shape: HandleShape, next: HandleActions): void => {
     session = next;
@@ -173,6 +177,8 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
     draft?: WallShape;
     reason: string;
     action: string;
+    /** The outline on the map as it stands now. */
+    now(): string | undefined;
     run(): Promise<void>;
   }
   const waiting = new Map<string, Waiting>();
@@ -188,6 +194,10 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
     waiting.delete(key);
     editFeedback.settle(key);
     offer();
+  }
+  /** The map changed: an outline that is no longer there, or no longer the same, has nothing to apply. */
+  function dropStale(): void {
+    for (const [key, held] of [...waiting]) if (held.now() !== held.from) dropWaiting(key);
   }
   function putBack(key: string): void {
     dropWaiting(key);
@@ -384,7 +394,11 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
           const shape = () => commitWallShape(state, actions, target, draft),
             history = editHistoryOf(state),
             apply = async () => ((await editFeedback.update('town', () => (history ? history.edit('Move a wall', shape) : shape()))) ? undefined : 'This wall cannot be drawn there.');
-          wait(selection, 'town', { from, points: draft.ring, draft, reason: WALL_WAITS, action: 'Regenerate the town' }, apply);
+          const now = (): string | undefined => {
+            const ring = wallShapeTarget(state.world, town, key)?.source.ring;
+            return ring && JSON.stringify(ring);
+          };
+          wait(selection, 'town', { from, now, points: draft.ring, draft, reason: WALL_WAITS, action: 'Regenerate the town' }, apply);
         },
       },
     );
@@ -503,9 +517,13 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
         empty = (layout: typeof now) => (area.kind === 'quarter' ? unbuiltQuarter(layout, area.index) : unbuiltBlock(layout, area.index));
       if (!built || !empty(was)) return undefined;
       if (empty(now) && groundOf(now, area) >= LEAST_GROUND) return NO_STREET;
-      return empty(now) || !holdsBuilding(updated, area) ? TOO_SMALL : undefined;
+      // A market is open ground: no building shows that it stands.
+      const open = use === 'market' || (typeof use === 'object' && use.role === 'commerce.market');
+      return empty(now) || !(open || holdsBuilding(updated, area)) ? TOO_SMALL : undefined;
     };
-    return commitTown(area.kind, area.town, settings, area.kind === 'quarter' ? 'Change a quarter' : 'Change a block', check, then);
+    const refusal = await commitTown(area.kind, area.town, settings, area.kind === 'quarter' ? 'Change a quarter' : 'Change a block', check, then);
+    // No outline was pulled: what is refused is the use itself.
+    return refusal === LOT_GONE ? NOT_BUILT : refusal;
   }
 
   const api: ShapeTools = {
@@ -518,6 +536,12 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
       return (await session.drop(drag)) || undefined;
     },
     setUse,
+    undoWaiting() {
+      dropStale();
+      const last = [...waiting.keys()].at(-1);
+      if (last !== undefined) putBack(last);
+      return last !== undefined;
+    },
     destroy() {
       handles.destroy();
       mark.remove();
@@ -529,9 +553,15 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
       window.removeEventListener('v2-edit-mode', mode);
       window.removeEventListener('v2-inspector-open', opened);
       tools.delete(state);
+      actions.updateWorld = updateWorld;
     },
   };
   tools.set(state, api);
+  const { updateWorld } = actions;
+  actions.updateWorld = keepInspector => {
+    dropStale();
+    updateWorld(keepInspector);
+  };
   return api;
 }
 const gateMark = (p: Vec2): Vec2[] => [

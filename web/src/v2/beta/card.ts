@@ -169,7 +169,7 @@ export function mountCard(
         part?.scrollIntoView({ block: 'center' });
       }
     }
-    source?.click();
+    if (!action.opens || source?.getAttribute('aria-pressed') !== 'true') source?.click();
   }
 
   function drawShort(): void {
@@ -324,6 +324,8 @@ export function mountCard(
     if (!entity || !state.world) return close();
     if (chain[0]?.kind !== entity.kind) open = false;
     chain = next;
+    // What was waiting is on this new map.
+    if (world !== state.world) unapplied.delete(held());
     world = state.world;
     if (openForm && FORMS.has(entity.kind) && (entity.town !== undefined || entity.hit)) {
       opening = true;
