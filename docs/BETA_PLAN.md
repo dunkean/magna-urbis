@@ -36,6 +36,7 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 | "Double" fortifications use the engine's second wall | 559294a6 |
 | Trees drawn twice in tilted views | 516b6c98 |
 | A. New interface, first version (`?ui=beta`) | 0c963aef |
+| D. Technical styles, first version | 4f307ae3 |
 
 ## Known defect, not changed
 
