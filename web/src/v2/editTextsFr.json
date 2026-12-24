@@ -142,5 +142,15 @@
  "What it becomes": "Ce que cela devient",
  "Workshops and the houses of craftsmen.": "Ateliers et maisons d’artisans.",
  "Worship": "Culte",
- "{area} ha": "{area} ha"
+ "{area} ha": "{area} ha",
+ "Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.": "Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou cliquez sur sa nouvelle position. Entrée l’y pose, Échap la laisse où elle était.",
+ "Put it here": "Poser ici",
+ "Put it back": "Remettre à sa place",
+ "Pick up where you left off": "Reprendre où vous en étiez",
+ "This map can no longer be opened.": "Cette carte ne peut plus être ouverte.",
+ "Forget this map": "Oublier cette carte",
+ "One named object per building": "Un objet nommé par bâtiment",
+ "A model at its real size, in metres, Y up. Blender: File > Import > glTF. Resolution controls the texture size.": "Une maquette à sa taille réelle, en mètres, axe Y vers le haut. Blender : Fichier > Importer > glTF. La résolution règle la taille de la texture.",
+ "Building properties": "Propriétés du bâtiment",
+ "Architectural metadata is exported; its appearance depends on the renderer.": "Ces données accompagnent les exports ; leur effet visible dépend du style de la carte."
 }

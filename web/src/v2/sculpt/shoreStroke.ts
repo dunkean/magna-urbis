@@ -89,12 +89,20 @@ export function paintShore(world: World, settings: V2Settings, path: readonly Ve
   // A lake fills to the lowest ground around it: its bed goes below that.
   let rim = Infinity;
   if (kind === 'lake') for (let at = 0; at < depth.length; at++) if (depth[at] <= 0 && depth[at] > -Math.max(2 * cell, bank / 2)) rim = Math.min(rim, ground[at]);
+  // New land stands above the water it covers: a lake's own level, else the sea's.
+  const { water, filled, height } = world.terrain,
+    surface = (at: number): number => {
+      const x = Math.min(height.w - 1, Math.floor((((at % n) + 0.5) * cell) / height.cell)),
+        y = Math.min(height.h - 1, Math.floor(((Math.floor(at / n) + 0.5) * cell) / height.cell)),
+        i = y * height.w + x;
+      return water[i] === 2 && Number.isFinite(filled?.[i]) ? Math.max(sea, filled[i]) : sea;
+    };
   let changed = false;
   for (let at = 0; at < depth.length; at++) {
     const inside = depth[at];
     if (inside < -bank) continue;
     let next = ground[at];
-    if (kind === 'land') next = Math.max(next, sea + (inside > 0 ? 1.5 + Math.min(LAND_HEIGHT, inside * BED_SLOPE) : 1.5 + inside * BANK_SLOPE));
+    if (kind === 'land') next = Math.max(next, surface(at) + (inside > 0 ? 1.5 + Math.min(LAND_HEIGHT, inside * BED_SLOPE) : 1.5 + inside * BANK_SLOPE));
     else {
       const level = kind === 'sea' ? sea : rim,
         deep = kind === 'sea' ? SEA_DEPTH : LAKE_DEPTH;
@@ -106,11 +114,11 @@ export function paintShore(world: World, settings: V2Settings, path: readonly Ve
     offsets[at] += moved;
     changed = true;
   }
-  if (!changed) return undefined;
   // The engine keeps the hollow under these points as a lake; a later stroke of sea or land covers them.
   const lakes: number[] = [],
     old = settings.terrain?.modification?.lakes ?? [];
   for (let k = 0; k < old.length; k += 2) if (kind === 'lake' || !(depth[Math.min(n - 1, Math.floor(old[k + 1] * n)) * n + Math.min(n - 1, Math.floor(old[k] * n))] > 0)) lakes.push(old[k], old[k + 1]);
+  if (!changed && lakes.length === old.length) return undefined;
   if (kind === 'lake')
     for (let k = 0; k < LAKE_POINTS; k++) {
       const p = path[Math.round((k * (path.length - 1)) / (LAKE_POINTS - 1))];

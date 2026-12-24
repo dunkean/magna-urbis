@@ -3,6 +3,7 @@ import type { World } from '../../src/gen/types';
 import type { V2Settings } from '../../src/v2/contracts';
 import { applyTerrainModification, validateTerrainModification } from '../../../rust/bridge/terrainModification';
 import { keepNames } from '../../src/v2/sculpt/keepNames';
+import { courseToShore } from '../../src/v2/riverManualEdits';
 import { paintShore } from '../../src/v2/sculpt/shoreStroke';
 
 const N = 128,
@@ -32,6 +33,14 @@ const reliefAfter = (w: World, kind: 'sea' | 'land' | 'lake', path = line, befor
 };
 
 describe('sea, land and lake brush', () => {
+  it('stops a drawn river at the new shore, and leaves one that only crosses a lake whole', () => {
+    const river = [0, 100, 200].map(x => ({ x, y: 0 }));
+    const drowned = courseToShore(river, p => p.x >= 150);
+    expect(drowned[0]).toEqual(river[0]);
+    expect(drowned.at(-1)).toEqual({ x: 150, y: 0 });
+    expect(courseToShore(river, p => p.x > 40 && p.x < 80)).toEqual(river);
+    expect(courseToShore(river, () => true)).toEqual([]);
+  });
   it('sinks the sea below its level and leaves the ground away from the stroke alone', () => {
     const w = world(),
       { height } = reliefAfter(w, 'sea');

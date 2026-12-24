@@ -43,6 +43,22 @@ export function drawnRiverOf(world: World | undefined, index: number): DrawnRive
   if (!river || river.id === undefined || river.reachCells?.length) return undefined;
   return manualEditsOf((world!.terrain as V2TerrainLayer).v2NativeTerrain?.water).drawn.find(d => d.id === river.id);
 }
+/** The course of a drawn river on ground whose water changed: one that now ends under a sea or a lake stops at its shore. */
+export function courseToShore(points: readonly Vec2[], standing: (p: Vec2) => boolean): Vec2[] {
+  if (!standing(points.at(-1)!)) return points.slice();
+  let shore = points.at(-1)!;
+  for (let i = points.length - 1; i > 0; i--) {
+    const a = points[i - 1],
+      b = points[i],
+      steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 5));
+    for (let k = steps - 1; k >= 0; k--) {
+      const p = { x: a.x + ((b.x - a.x) * k) / steps, y: a.y + ((b.y - a.y) * k) / steps };
+      if (!standing(p)) return [...points.slice(0, i), ...(k ? [p] : []), shore];
+      shore = p;
+    }
+  }
+  return [];
+}
 export function nextDrawnRiverId(world: World): number {
   const water = (world.terrain as V2TerrainLayer).v2NativeTerrain?.water;
   let id = DRAWN_RIVER_ID_BASE;

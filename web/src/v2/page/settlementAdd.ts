@@ -131,11 +131,18 @@ async function place(state: PageState, actions: PageActions, world: World, choic
   const key = addSettlement(state.settings, world, { ...choice, position: point });
   // As the settlement inspector's culture field: the town's own culture replaces an inherited cultural template.
   const rust = (state.settings.urban?.backend ?? state.settings.runtime?.backend) !== 'typescript';
-  if (rust) writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', choice.culture);
+  const ownCulture = (): void => {
+    state.settings.local[key] = { ...state.settings.local[key], culture: choice.culture };
+    if (rust) writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', choice.culture);
+  };
+  ownCulture();
   if (!world.settlements?.length || !world.site) {
     // With no placement to extend, the custom place joins the initial placement.
     actions.touchRecipe();
-    if ((await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true)) && state.world?.settlements?.some(town => town.key === key)) await actions.generate('town', key);
+    if (!(await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true)) || !state.world?.settlements?.some(town => town.key === key)) return;
+    // The first placement starts the towns' own settings again.
+    ownCulture();
+    await actions.generate('town', key);
     return;
   }
   let next = insertSettlement(world, state.settings, key),

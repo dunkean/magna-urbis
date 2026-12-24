@@ -13,6 +13,7 @@ import type { RustTownSnapshot } from './rustUrban';
 import { pointInRing } from '../gen/geo/poly';
 import { ringCentroid, transformMatrix, type BuildingTransform } from './buildingPlacement';
 import type { MassingPiece } from '../render/cityMassing';
+import { patchedPiece } from './plainMassing';
 
 /** One rigid move, as edits.ts applied it to the 2D footprint: `t` about `pivot`. */
 export interface NativeMove {
@@ -33,9 +34,11 @@ export interface NativeSceneEdits {
   protectedIds: Set<string>;
   /** Footprints reshaped by a patch: the native model no longer fits, a stand-in volume is drawn from the 2D shape. */
   reshaped: Map<string, UrbanBuilding>;
+  /** Storeys, height or roof changed on the same footprint: the building before and after. */
+  patched: Map<string, { before: UrbanBuilding; after: UrbanBuilding }[]>;
 }
-export const emptyNativeSceneEdits = (): NativeSceneEdits => ({ moves: new Map(), removed: new Map(), copies: [], reinstated: [], protectedIds: new Set(), reshaped: new Map() });
-export const hasNativeSceneEdits = (e: NativeSceneEdits): boolean => !!(e.moves.size || e.removed.size || e.copies.length || e.reinstated.length || e.protectedIds.size || e.reshaped.size);
+export const emptyNativeSceneEdits = (): NativeSceneEdits => ({ moves: new Map(), removed: new Map(), copies: [], reinstated: [], protectedIds: new Set(), reshaped: new Map(), patched: new Map() });
+export const hasNativeSceneEdits = (e: NativeSceneEdits): boolean => !!(e.moves.size || e.removed.size || e.copies.length || e.reinstated.length || e.protectedIds.size || e.reshaped.size || e.patched.size);
 
 /** Edited town layer -> the edits its native scene must show. Set by edits.ts applyBuildingEdits. */
 const layerEdits = new WeakMap<UrbanLayer, NativeSceneEdits>();
@@ -192,6 +195,22 @@ function moveNative(building: PlacedBuilding, { t, pivot }: NativeMove): PlacedB
   return withMassing({ ...building, footprint: put(building.footprint, alone.footprint[0]), roof_footprint: put(roofs, alone.roof_footprint[0]) }, put(massing, massingOf(alone)![0]));
 }
 
+/** The native building with the storeys, height and roof given to some of its pieces; the pieces stand where they were
+ * generated: a move comes after. */
+function patchNative(building: PlacedBuilding, patches: readonly { before: UrbanBuilding; after: UrbanBuilding }[] | undefined): PlacedBuilding {
+  const massing = patches && massingOf(building);
+  if (!massing) return building;
+  return withMassing(
+    building,
+    massing.map((piece, i) => {
+      const ring = building.footprint[i].outer,
+        c = ringCentroid(ring),
+        patch = patches.find(({ before }) => Math.hypot(ringCentroid(before.poly).x - c.x, ringCentroid(before.poly).y - c.y) < 0.05);
+      return patch ? patchedPiece(piece, ring, patch.before, patch.after) : piece;
+    }),
+  );
+}
+
 /** A plain volume standing on a 2D footprint, for an edited house whose native model is unknown or no longer fits. */
 export function standInPlacedBuilding(shown: UrbanBuilding, id: string, template?: PlacedBuilding): PlacedBuilding {
   const ring = (r: Vec2[]) => r.map(p => ({ x: p.x, y: p.y }));
@@ -245,7 +264,8 @@ export function applyNativeSceneEdits(scene: PlacementBatch, edits: NativeSceneE
       continue;
     }
     const gone = edits.removed.get(b.id);
-    const kept = gone ? withoutPieces(b, gone) : b;
+    const changed = patchNative(b, edits.patched.get(b.id)),
+      kept = gone ? withoutPieces(changed, gone) : changed;
     if (kept) buildings.push(moveAll(kept, edits.moves.get(b.id)));
   }
   for (const r of edits.reinstated) {
@@ -256,7 +276,7 @@ export function applyNativeSceneEdits(scene: PlacementBatch, edits: NativeSceneE
   for (const copy of edits.copies) {
     const source = copy.nativeId ? (byId.get(copy.nativeId) ?? protectedModels.get(`${town}|${copy.nativeId}`)) : undefined;
     const id = copyBuildingId(copy.nativeId ?? 'house', copy.copyId);
-    buildings.push(source ? transformPlacedBuilding(source, copy.move.t, copy.move.pivot, id) : standInPlacedBuilding(copy.shown, id, template));
+    buildings.push(source ? transformPlacedBuilding(patchNative(source, edits.patched.get(source.id)), copy.move.t, copy.move.pivot, id) : standInPlacedBuilding(copy.shown, id, template));
   }
   return { ...scene, buildings };
 }

@@ -353,6 +353,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     projection: () => state.client.viewer.projection(),
     getSettings: networkHost.getSettings,
     getName: key => (state.world ? settlementDisplayName(state.world, key, state.settings) : undefined),
+    current: () => state.selectedTown || undefined,
     commit: async positions => {
       const world = networkHost.getWorld();
       if (!world || state.busy) return;

@@ -31,11 +31,16 @@ const BUTTON_PITCH = 1;
 function mountTiltButton(state: PageState, actions: PageActions): void {
   const button = $<HTMLButtonElement>('#view3d'),
     viewer = state.client.viewer;
-  let tilted = false;
+  let tilted = false,
+    /** On its way back to the top view. */
+    flattening = false,
+    /** The last orbit, for the next press. */
+    last = { pitch: BUTTON_PITCH, yaw: 0 };
   // Pressed for any view that is not the plain map, a turned top view included: "2D" then brings the map back.
   viewer.onCamera(view => {
     if (tilted === isTilted(view)) return;
     tilted = !tilted;
+    if (!tilted) flattening = false;
     setText(button, tilted ? '2D' : '3D');
     button.setAttribute('aria-pressed', String(tilted));
     // Plan-only tools stop as the camera tilts. Map selection and the Names panel also work in the tilted view.
@@ -55,9 +60,16 @@ function mountTiltButton(state: PageState, actions: PageActions): void {
       actions.toast(isFirefox() ? FIREFOX_3D_UNAVAILABLE : translate(NOT_COMPOSED).replace('{reason}', liveStats().reason ?? ''), true);
       return;
     }
-    // The yaw is kept on the way up and reset on the way back: "2D" is the map, north up.
-    if (tilted) viewer.tiltTo(0, 0);
-    else viewer.tiltTo(BUTTON_PITCH);
+    // "2D" is the map, north up; "3D" comes back to the angle left.
+    if (tilted && !flattening) {
+      const { pitch = BUTTON_PITCH, yaw = 0, eye } = viewer.getView();
+      last = { pitch: eye === undefined && pitch > 0.2 ? pitch : BUTTON_PITCH, yaw };
+      flattening = true;
+      viewer.tiltTo(0, 0);
+    } else {
+      flattening = false;
+      viewer.tiltTo(last.pitch, last.yaw);
+    }
   };
 }
 

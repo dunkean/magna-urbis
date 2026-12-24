@@ -3276,7 +3276,7 @@
   "No pins yet. Use Drop pin in the map toolbar.": "Brak pinezek. Użyj opcji Upuść pinezkę na pasku narzędzi mapy.",
   "Show on the map": "Pokaż na mapie",
   "Drop pin": "Upuść pinezkę",
-  "Click on the map to drop a pin. Pins are shared with the map code.": "Kliknij na mapie, aby upuścić pinezkę. Pinezki są udostępniane razem z kodem mapy.",
+  "Click on the map to drop a pin. The map code carries its place and title, never a secret.": "Kliknij na mapie, aby upuścić pinezkę. Kod mapy zawiera jej miejsce i tytuł, nigdy sekretu.",
   "Incomplete or corrupt code.": "Niekompletny lub uszkodzony kod.",
   "A saved decor requires a complete project.": "Zapisana sceneria wymaga kompletnego projektu.",
   "The root seed must be 6 characters of the code alphabet.": "Ziarno główne musi składać się z 6 znaków alfabetu kodu.",
@@ -4170,12 +4170,24 @@
   "Close the sheet": "Zamknij kartę",
   "Nothing to select here.": "Nie ma tu czego zaznaczyć.",
   "Edit": "Edytuj",
-  "Pin added. Pins are shared with the map code.": "Dodano pinezkę. Pinezki są udostępniane razem z kodem mapy.",
+  "Pin added. The map code carries its place and title, never a secret.": "Dodano pinezkę. Kod mapy zawiera jej miejsce i tytuł, nigdy sekretu.",
   "Redraw this place or area differently": "Przerysuj to miejsce lub obszar inaczej",
   "This street is not in the editable road network yet. Build the towns first.": "Tej ulicy nie ma jeszcze w edytowalnej sieci dróg. Najpierw zbuduj miasta.",
   "Redraw": "Przerysuj",
   "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "Na tym terenie nie zmieści się żaden budynek: jest za mały lub za wąski. Może być ogrodem albo placem.",
-  "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "Dzielnicy nie da się narysować w tym obrysie. Przeciągnij inny punkt albo przesuń go mniej."
+  "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "Dzielnicy nie da się narysować w tym obrysie. Przeciągnij inny punkt albo przesuń go mniej.",
+  "Saved versions of this town": "Zapisane wersje tego miasta",
+  "Your edited versions stay saved, whichever one you open.": "Zmienione wersje pozostają zapisane, niezależnie od tego, którą otworzysz.",
+  "Azgaar’s data for this town has changed since you edited it. Your edited versions stay saved, whichever one you open.": "Dane Azgaara dla tego miasta zmieniły się od czasu Twojej edycji. Zmienione wersje pozostają zapisane, niezależnie od tego, którą otworzysz.",
+  "Edited {date}": "Zmieniono: {date}",
+  "Make it from Azgaar’s data": "Utwórz z danych Azgaara",
+  "Delete the edited versions": "Usuń zmienione wersje",
+  "Delete every edited version of this town? This cannot be undone.": "Usunąć wszystkie zmienione wersje tego miasta? Tej operacji nie można cofnąć.",
+  "The town is open as you edited it, {date}.": "Miasto jest otwarte z Twoimi zmianami, {date}.",
+  "Choose another version": "Wybierz inną wersję",
+  "The edited version could not be opened. It stays saved.": "Nie udało się otworzyć zmienionej wersji. Pozostaje zapisana.",
+  "Your edits are kept in this browser: Azgaar’s link opens the town with them.": "Twoje zmiany są przechowywane w tej przeglądarce: link Azgaara otwiera miasto razem z nimi.",
+  "This town could not be saved in the browser. Use Save map to keep your edits.": "Nie udało się zapisać miasta w przeglądarce. Użyj opcji Zapisz mapę, aby zachować zmiany."
  },
  "roles": {
   "bld": {
@@ -4638,5 +4650,15 @@
    "shrine": "Kapliczka",
    "temple": "Świątynia"
   }
- }
+ },
+  "Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.": "Wybierz miejsce na mapie lub na liście, a potem przeciągnij je lub kliknij nowe położenie. Enter je tam stawia, Esc zostawia na miejscu.",
+  "Put it here": "Postaw tutaj",
+  "Put it back": "Odstaw na miejsce",
+  "Pick up where you left off": "Wróć do przerwanej pracy",
+  "This map can no longer be opened.": "Tej mapy nie można już otworzyć.",
+  "Forget this map": "Zapomnij tę mapę",
+  "One named object per building": "Jeden nazwany obiekt na budynek",
+  "A model at its real size, in metres, Y up. Blender: File > Import > glTF. Resolution controls the texture size.": "Model w rzeczywistej wielkości, w metrach, oś Y w górę. Blender: Plik > Importuj > glTF. Rozdzielczość określa wielkość tekstury.",
+  "Building properties": "Właściwości budynku",
+  "Architectural metadata is exported; its appearance depends on the renderer.": "Te dane są eksportowane; ich wygląd zależy od stylu mapy."
 }

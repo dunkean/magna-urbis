@@ -1185,12 +1185,14 @@ function gridNetwork(source: TerrainLayer, widthScale: number): RiverNetwork {
 
 /** An authored channel adds water without changing the source elevations. It is recorded as a manual edit, so native
  * replays of other rivers keep it, and it can be reopened with its control points. `id` replaces a drawn river. */
+/** Metres: a great river of the plains. */
+export const MAX_RIVER_WIDTH = 1500;
 export function addRiver(world: World, points: Polyline, width: number, options: { id?: number } = {}): World {
   const source = world.terrain as V2TerrainLayer & NativeTerrainLayer;
   const native = source.v2NativeTerrain;
   const capability = riverCapability(world);
   if (!native || capability.draw === 'unavailable') throw new Error(capability.reason ?? 'Drawing rivers needs a terrain without automatic rivers or with vector hydrology.');
-  if (!Number.isFinite(width) || width < 1 || width > 200 || points.length < 2 || polylineLength(points) < 1) throw new Error('Set a width of 1–200 m and draw at least two distinct points.');
+  if (!Number.isFinite(width) || width < 1 || width > MAX_RIVER_WIDTH || points.length < 2 || polylineLength(points) < 1) throw new Error('Set a width of 1–1500 m and draw at least two distinct points.');
   const { w, h, cell } = source.height;
   const network = native.water?.rivers ?? (native.water ? gridNetwork(source, native.water.widthScale ?? 1) : emptyRiverNetwork());
   const path = resample(points, Math.max(2, Math.min(20, cell / 2)));
@@ -1381,7 +1383,7 @@ export function replaceDrawnRiver(world: World, index: number, points: Polyline,
   const id = river?.id;
   if (id === undefined || river.reachCells?.length || !manualEditsOf((world.terrain as NativeTerrainLayer).v2NativeTerrain?.water).drawn.some(d => d.id === id)) throw new Error('Only a drawn river can be reshaped point by point.');
   // Validate the new course before clearing the old one: a refusal keeps the previous state.
-  if (!Number.isFinite(width) || width < 1 || width > 200 || points.length < 2 || polylineLength(points) < 1) throw new Error('Set a width of 1–200 m and draw at least two distinct points.');
+  if (!Number.isFinite(width) || width < 1 || width > MAX_RIVER_WIDTH || points.length < 2 || polylineLength(points) < 1) throw new Error('Set a width of 1–1500 m and draw at least two distinct points.');
   const cleared = deleteRiver(world, index, { throughLakes: false }).world;
   const next = addRiver(cleared, points, width, { id });
   if (world.names && next.names) {

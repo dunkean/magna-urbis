@@ -5,7 +5,7 @@ import type { V2Settings } from './contracts';
 import { townUrban } from './edits';
 import { translate } from './i18n';
 import { namePresentation } from './mapPresentation';
-import { nativeCityRecords } from './nativeProducts';
+import { nativeCitiesOf, nativeCityRecords } from './nativeProducts';
 import { urbanLabelAddress } from './urbanLabelInspector';
 
 export interface BuildingPlace {
@@ -51,6 +51,11 @@ export function buildingPlaces(world: World, town: string, settings: V2Settings 
     const byIndex = address.source !== 'urban' && /^\d+$/.test(address.identity);
     const name = entry.parts && (!entry.manual || entry.generated) ? presentName(entry.parts, presentation) : entry.text;
     if (name.trim()) names.set(`${byIndex ? 'index' : 'native'}:${address.identity}`, name);
+  }
+  // A real place gives some of its buildings their own names.
+  for (const building of nativeCitiesOf(world).flatMap(city => city.scene?.buildings ?? [])) {
+    const { programme } = building as typeof building & { programme?: { label?: string; named?: boolean } };
+    if (programme?.named && programme.label && !names.has(`native:${building.id}`)) names.set(`native:${building.id}`, programme.label);
   }
   const places: BuildingPlace[] = [],
     seen = new Set<string>();

@@ -12,6 +12,8 @@ vi.mock('../../src/v2/i18n', () => ({ setText: vi.fn(), registerMessages: vi.fn(
 vi.mock('../../src/v2/testHook', () => ({ mountV2TestHook: vi.fn() }));
 vi.mock('../../src/v2/machineTier', () => ({ inspectMachine: () => Promise.resolve({ tier: 'fast' }), releaseMachineStyle: vi.fn() }));
 vi.mock('../../src/v2/page/machineDefault', () => ({ mountMachineDefault: vi.fn(), mountPerformancePolicy: vi.fn(), repairMachinePreset: vi.fn(), persistedSettings: (settings: unknown) => settings }));
+const kept = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../../src/v2/page/recentMaps', () => ({ currentMapId: () => 'map', holdMapId: vi.fn(), keepRecentMap: kept, keepShownMap: vi.fn(), mapName: () => undefined, mapPicture: () => undefined, mountRecentMaps: vi.fn() }));
 import { mountPageBoot } from '../../src/v2/page/bootstrap';
 import { createSettingsActions } from '../../src/v2/page/settings';
 
@@ -79,6 +81,9 @@ it('boots to a fresh randomized proposal by default without regenerating the sav
   expect(syncLandscape).toHaveNthReturnedWith(1, { seed: 'magnas', climateZone: 'temperate', relief: 'hills' });
   expect(syncLandscape).toHaveLastReturnedWith({ seed: state.settings.options.seed, climateZone: 'savanna', relief: 'mixed' });
   expect(state.mods).toEqual([]);
+  // The first save of the new page overwrites the previous map: it is among the recent ones by then.
+  expect(kept).toHaveBeenCalledWith(saved);
+  expect(kept.mock.invocationCallOrder[0]).toBeLessThan(hooks.armAutosave.mock.invocationCallOrder[0]);
   expect(hooks.load).not.toHaveBeenCalled();
   expect(actions.generate).not.toHaveBeenCalled();
 });

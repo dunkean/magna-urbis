@@ -8,6 +8,15 @@
 - New interface: small tool trays that leave the map in sight, with the shortcuts of each tool behind Advanced.
 - New interface: the Land use tool selects what is already on the map. Point at a field, a wood or a marsh to see its outline, click it, then pick another type, pull its points or remove it. Paint is beside it.
 - New interface: objects are outlined under the pointer before you click.
+- A page closed right after a new map comes back with the finished map, not one of its stages.
+- New interface: the last four maps are kept in the browser and offered on the new-map page and in Open, also after a reload.
+- New interface: every culture can be chosen for a town or a new map, those of the climate first.
+- Imported real places: buildings keep their real names, and their storeys, height, roof and removal show in the top view, in 3D and in every export.
+- Moving a town: Put it here and Put it back stand beside the moved town, Enter and Escape do the same, and the town whose card is open is already chosen.
+- The first town placed on an empty map keeps the culture and the name you give it.
+- Dry land painted over a lake makes an island or fills the lake. Rivers drawn or removed by hand stay as they are after a stroke of sea, land or lake.
+- Rivers can be up to 1,500 m wide.
+- Walking starts in the nearest street, facing along it; the 3D view comes back at the angle you left.
 - New interface: the walk and flight controls, relief height, 3D trees and view depth are back in the tilted view, with the overview, the position under the pointer, the seed and the population of a new map, and all colour, text, light and name settings.
 - A town opened from an Azgaar link keeps your edits: the same link reopens it as you left it, in the same browser. If the town changed in Azgaar since, choose between your version and a new one.
 - The town preview shown inside Azgaar's map generator has a clearer atlas look: readable walls and main streets, inked shores, highlighted public buildings and a frame.

@@ -5,6 +5,8 @@ import { city3dScene } from '../src/render/city3d/scene';
 import type { UrbanBuilding, World } from '../src/gen/types';
 import type { PlacedBuilding, PlacementBatch } from '../../rust/bridge/urbanArchitecture';
 import type { RustTownSnapshot } from '../src/v2/rustUrban';
+import type { MassingPiece } from '../src/render/cityMassing';
+import { patchedPiece, plainRoof } from '../src/v2/plainMassing';
 
 const square = (x: number, y: number, s = 10) => [
   { x, y },
@@ -160,5 +162,29 @@ describe('native 3D scene follows building edits', () => {
     expect(t.id).toBe('copy');
     expect(t.entrance).toEqual({ x: 6, y: 1 });
     expect(t.transform.origin).toEqual({ x: 6, y: 6 });
+  });
+});
+
+describe('storeys, height and roof changed by hand', () => {
+  const house = {
+    poly: [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 6 },
+      { x: 0, y: 6 },
+    ],
+    orientation: 0,
+    storeys: 3,
+    height: 11,
+    roof: 'hip',
+  } as unknown as UrbanBuilding;
+  const piece = { floors: 3, ...plainRoof(house.poly, 0, 11, 'hip', 35), cover: 'tile', wall: 'stone' } as MassingPiece;
+  it('lowers the volume with its storeys and keeps its roof', () => {
+    const low = patchedPiece(piece, house.poly, house, { ...house, storeys: 1, height: 3.7 });
+    expect(low).toMatchObject({ floors: 1, roof: 'hip' });
+    expect(low.eave_m + low.rise_m).toBeCloseTo(3.7, 1);
+  });
+  it('makes a flat roof at the same height', () => {
+    expect(patchedPiece(piece, house.poly, house, { ...house, roof: 'flat' })).toMatchObject({ roof: 'flat', rise_m: 0, eave_m: 11, ridges: [] });
   });
 });

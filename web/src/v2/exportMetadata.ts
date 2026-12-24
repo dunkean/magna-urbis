@@ -132,9 +132,17 @@ export function mapMetadata(world: World, area: ExportRect, layers: Partial<Expo
     for (const place of world.settlements ?? []) add({ id: `settlement:${place.key}`, kind: 'settlement', type: place.cls, name: place.name, position: place.core ?? place.center, ...(place.extent?.length ? { footprint: [{ outer: place.extent }] } : {}) });
     const addBuildings = (city: string | undefined, buildings: PlacementBatch['buildings']): void => {
       for (const building of buildings) {
-        const programme = building as typeof building & { programme?: { role?: string; label?: string; landmark?: boolean } };
+        const programme = building as typeof building & { programme?: { role?: string; label?: string; landmark?: boolean; named?: boolean } };
         const id = city === undefined ? `activity:building:${encodeURIComponent(building.id)}` : `urban:${encodeURIComponent(city)}:building:${encodeURIComponent(building.id)}`;
-        add({ id, kind: 'building', type: programme.programme?.role || building.function || building.variant_id || 'building', name: programme.programme?.landmark ? programme.programme.label : undefined, settlement: city, sourceId: building.id, footprint: building.footprint });
+        add({
+          id,
+          kind: 'building',
+          type: programme.programme?.role || building.function || building.variant_id || 'building',
+          name: programme.programme?.landmark || programme.programme?.named ? programme.programme.label : undefined,
+          settlement: city,
+          sourceId: building.id,
+          footprint: building.footprint,
+        });
       }
     };
     for (const [key, retained] of Object.entries(allNative)) {

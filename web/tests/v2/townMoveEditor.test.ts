@@ -285,7 +285,7 @@ describe('town position selection', () => {
     }
     s.editor.stop();
     expect(s.map.children[0].getAttribute('hidden')).toBe('');
-    const hint = 'Select a place on the map or in Places, then drag it or click its new position. Esc exits.';
-    expect(translate(hint, 'fr')).toBe('Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou cliquez sur sa nouvelle position. Échap pour terminer.');
+    const hint = 'Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.';
+    expect(translate(hint, 'fr')).toBe('Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou cliquez sur sa nouvelle position. Entrée l’y pose, Échap la laisse où elle était.');
   });
 });

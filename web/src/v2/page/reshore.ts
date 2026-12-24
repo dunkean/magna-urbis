@@ -1,9 +1,13 @@
 /** A stroke of the sea, land or lake brush: the relief is stored, its water computed again, and the towns kept. */
 import type { PageActions, PageState } from './contract';
-import type { Vec2 } from '../../gen/types';
+import type { Vec2, World } from '../../gen/types';
+import { polylineLength } from '../../gen/core/geom';
 import { registerMessages, translate } from '../i18n';
 import { editHistoryOf } from './editHistory';
 import { byHand } from '../cityCode';
+import { addRiver, deleteRiver } from '../networkEdits';
+import { courseToShore, manualEditsOf } from '../riverManualEdits';
+import type { V2TerrainLayer } from '../terrainProjection';
 import { keepNames } from '../sculpt/keepNames';
 import { keepTowns, paintShore, type ShorePaint } from '../sculpt/shoreStroke';
 
@@ -23,6 +27,22 @@ export async function paintShoreOnMap(state: PageState, actions: PageActions, ki
   } finally {
     applying = false;
   }
+}
+/** The new water does not know the rivers drawn or removed by hand: they are drawn and removed again. */
+function keepDrawnRivers(before: World, after: World): World {
+  const { deletedSources, drawn } = manualEditsOf((before.terrain as V2TerrainLayer).v2NativeTerrain?.water);
+  let world = after;
+  for (const source of deletedSources) {
+    const index = world.terrain.rivers.findIndex(river => river.reachCells?.[0] === source);
+    if (index >= 0) world = deleteRiver(world, index).world;
+  }
+  const { water, height } = after.terrain,
+    standing = ({ x, y }: Vec2): boolean => [1, 2].includes(water[Math.floor(y / height.cell) * height.w + Math.floor(x / height.cell)]);
+  for (const river of drawn) {
+    const course = courseToShore(river.controls, standing);
+    if (course.length > 1 && polylineLength(course) >= 1) world = addRiver(world, course, river.width, { id: river.id });
+  }
+  return world;
 }
 async function applyStroke(state: PageState, actions: PageActions, kind: ShorePaint, path: readonly Vec2[], radius: number): Promise<boolean> {
   const before = state.world;
@@ -45,7 +65,7 @@ async function applyStroke(state: PageState, actions: PageActions, kind: ShorePa
   } finally {
     actions.setBusy(false, true);
   }
-  const named = keepNames(before, kept.world, settings);
+  const named = keepNames(before, keepDrawnRivers(before, kept.world), settings);
   // One stroke, one undo step: the roads and towns made again after it belong to it.
   await editHistoryOf(state)!.edit('Land and water', async () => {
     state.settings = { ...settings, naming: named.naming };

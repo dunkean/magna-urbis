@@ -88,6 +88,10 @@ export function createSelectionOverlay(map: HTMLElement, getView: () => View, pr
   }
   return {
     refresh,
+    /** The selection's new name, when it carries one. */
+    rename(name: string): void {
+      if (named && name) caption.textContent = name;
+    },
     /** Outlines `rings` with an optional caption; `volume`: the volume id of the building selected, if any. */
     set(rings?: readonly (readonly Vec2[])[], name?: string, volume?: string): void {
       highlight(volume);

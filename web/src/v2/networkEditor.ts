@@ -30,6 +30,7 @@ import {
   samePath,
   type RiverDeletionPlan,
   type RoadClass,
+  MAX_RIVER_WIDTH,
 } from './networkEdits';
 import { polylineLength } from '../gen/core/geom';
 import { clampRoadPoint, editableRoadGeometry, insideRoadMap, roadBorderPoint, sameRoadPoint, type RoadGeometry } from './roadControlModel';
@@ -488,7 +489,8 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
   let riverWidth = 12;
   async function activate(tool: Exclude<NetworkTool, 'off'>): Promise<void> {
     if (current === tool) {
-      stop();
+      // Asked again in the middle of a river: the points already placed stay.
+      if (tool !== 'riverDraw' || !draft.length) stop();
       return;
     }
     const preview = host.resolvePreview?.();
@@ -2380,10 +2382,12 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       input.value = String(Number((riverWidth / unitFactor(getDistanceUnit())).toFixed(3)));
       input.step = 'any';
       input.min = String(1 / unitFactor(getDistanceUnit()));
-      input.max = String(200 / unitFactor(getDistanceUnit()));
+      input.max = String(MAX_RIVER_WIDTH / unitFactor(getDistanceUnit()));
       input.disabled = working;
       input.onchange = () => {
-        if (input.validity.valid && input.value) riverWidth = input.valueAsNumber * unitFactor(getDistanceUnit());
+        // Out of range: the nearest width allowed, shown in the field.
+        if (Number.isFinite(input.valueAsNumber)) riverWidth = Math.max(1, Math.min(MAX_RIVER_WIDTH, input.valueAsNumber * unitFactor(getDistanceUnit())));
+        input.value = String(Number((riverWidth / unitFactor(getDistanceUnit())).toFixed(3)));
       };
       width.append(caption, input);
       const row = el('div', 'v2-network-row');

@@ -1,0 +1,58 @@
+.recent-maps[hidden] {
+  display: none;
+}
+.recent-maps h3 {
+  margin: 0 0 8px;
+}
+.recent-maps > div {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+.recent-maps > div > div {
+  position: relative;
+  flex: 0 0 auto;
+}
+.recent-maps button:not(.recent-maps-forget) {
+  display: grid;
+  grid-template-columns: 56px minmax(70px, 150px);
+  align-items: center;
+  column-gap: 10px;
+  height: auto;
+  min-height: 60px;
+  padding: 5px 26px 5px 5px;
+  text-align: start;
+}
+.recent-maps img {
+  grid-row: 1 / 3;
+  width: 56px;
+  height: 50px;
+  object-fit: cover;
+  border-radius: 3px;
+}
+.recent-maps strong,
+.recent-maps small {
+  grid-column: 2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent-maps strong {
+  align-self: end;
+}
+.recent-maps small {
+  align-self: start;
+  opacity: 0.75;
+}
+.recent-maps .recent-maps-forget {
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 2px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 0.6;
+}

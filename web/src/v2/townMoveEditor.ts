@@ -20,6 +20,8 @@ const TAP_SLOP_PX = 8;
 
 registerMessages({
   'Move towns': { en: 'Edit positions', fr: 'Modifier les positions' },
+  'Put it here': { en: 'Put it here', fr: 'Poser ici' },
+  'Put it back': { en: 'Put it back', fr: 'Remettre à sa place' },
   'Apply positions': { en: 'Apply positions', fr: 'Valider les positions' },
   Cancel: { en: 'Cancel', fr: 'Annuler' },
   'Regenerate roads?': { en: 'Regenerate roads?', fr: 'Recalculer les routes ?' },
@@ -30,9 +32,9 @@ registerMessages({
   "Don't ask again": { en: "Don't ask again", fr: 'Ne plus demander' },
   'Keep existing routes': { en: 'Keep existing routes', fr: 'Conserver les tracés existants' },
   'Recalculate regional routes': { en: 'Recalculate regional routes', fr: 'Recalculer les routes régionales' },
-  'Select a place on the map or in Places, then drag it or click its new position. Esc exits.': {
-    en: 'Select a place on the map or in Places, then drag it or click its new position. Esc exits.',
-    fr: 'Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou cliquez sur sa nouvelle position. Échap pour terminer.',
+  'Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.': {
+    en: 'Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.',
+    fr: 'Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou cliquez sur sa nouvelle position. Entrée l’y pose, Échap la laisse où elle était.',
   },
   'Select a place on the map or in Places, then drag it or tap its new position.': {
     en: 'Select a place on the map or in Places, then drag it or tap its new position.',
@@ -54,8 +56,8 @@ export async function askTownMoveRoads(): Promise<TownMoveRoadChoice> {
     message: 'The existing roads may no longer reach the moved settlements.',
     content: label,
     choices: [
-      { value: 'yes', label: 'Recalculate regional routes' },
-      { value: 'no', label: 'Keep existing routes', primary: true },
+      { value: 'no', label: 'Keep existing routes' },
+      { value: 'yes', label: 'Recalculate regional routes', primary: true },
     ],
   });
   return { value, remember: checkbox.checked };
@@ -72,6 +74,8 @@ export function mountTownMoveEditor(api: {
   projection(): ScreenProjection;
   getSettings?(): V2Settings;
   getName?(key: string): string | undefined;
+  /** The town whose panel is open: the one to move. */
+  current?(): string | undefined;
   busy(): boolean;
   commit(positions: ReadonlyMap<string, Vec2>): Promise<void>;
   error(error: unknown): void;
@@ -89,7 +93,7 @@ export function mountTownMoveEditor(api: {
   const hint = document.createElement('div');
   hint.className = 'glass v2-town-move-hint';
   // No keyboard on a phone: the tool ends with its own button (or Cancel).
-  setText(hint, handheldDevice() ? 'Select a place on the map or in Places, then drag it or tap its new position.' : 'Select a place on the map or in Places, then drag it or click its new position. Esc exits.');
+  setText(hint, handheldDevice() ? 'Select a place on the map or in Places, then drag it or tap its new position.' : 'Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.');
   hint.hidden = true;
   api.map.parentElement!.append(hint);
   const pending = new Map<string, Vec2>();
@@ -102,6 +106,27 @@ export function mountTownMoveEditor(api: {
   setText(cancel, 'Cancel');
   api.toolbar.append(validate, cancel);
   validate.hidden = cancel.hidden = true;
+  // The answer beside the place just moved: here, or back where it was.
+  const answer = document.createElement('div'),
+    here = document.createElement('button'),
+    back = document.createElement('button');
+  answer.className = 'glass v2-town-move-answer';
+  answer.hidden = true;
+  here.type = back.type = 'button';
+  here.className = 'primary';
+  setText(here, 'Put it here');
+  setText(back, 'Put it back');
+  here.onclick = () => validate.click();
+  back.onclick = () => {
+    if (lastMoved) pending.delete(lastMoved);
+    lastMoved = [...pending.keys()].at(-1);
+    draw();
+  };
+  answer.append(here, back);
+  // The map takes every press while places are moved.
+  for (const type of ['pointerdown', 'pointerup', 'click']) answer.addEventListener(type, event => event.stopPropagation());
+  api.map.parentElement!.append(answer);
+  let lastMoved: string | undefined;
   let enabled = false,
     working = false,
     frame = 0;
@@ -220,6 +245,17 @@ export function mountTownMoveEditor(api: {
       labels.append(label);
     }
     svg.append(labels);
+    placeAnswer(w);
+  }
+  function placeAnswer(w: World): void {
+    const town = !drag && !working && lastMoved && pending.has(lastMoved) ? w.settlements?.find(place => place.key === lastMoved) : undefined,
+      at: [number, number] = [0, 0];
+    answer.hidden = !town || !api.projection().project(pending.get(town.key)!.x, pending.get(town.key)!.y, at);
+    if (answer.hidden) return;
+    const box = api.map.getBoundingClientRect(),
+      frame = api.map.parentElement!.getBoundingClientRect(),
+      clamp = (value: number, size: number): number => Math.max(100, Math.min(size - 100, value));
+    answer.setAttribute('style', `left:${box.left - frame.left + clamp(at[0], box.width)}px;top:${box.top - frame.top + clamp(at[1] + 22, box.height)}px`);
   }
   function follow() {
     draw();
@@ -227,6 +263,8 @@ export function mountTownMoveEditor(api: {
   }
   function stop() {
     pending.clear();
+    lastMoved = undefined;
+    answer.hidden = true;
     validate.hidden = cancel.hidden = true;
     enabled = false;
     if (drag)
@@ -247,6 +285,8 @@ export function mountTownMoveEditor(api: {
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'town-move' }));
     enabled = true;
     selection.setActive(true);
+    const shown = api.current?.();
+    if (shown) selection.select(shown);
     svg.toggleAttribute('hidden', false);
     hint.hidden = false;
     button.setAttribute('aria-pressed', 'true');
@@ -372,7 +412,10 @@ export function mountTownMoveEditor(api: {
   }
   function place(done: { town: Settlement; dx: number; dy: number }) {
     if (Math.hypot(done.dx, done.dy) < 0.1) pending.delete(done.town.key);
-    else pending.set(done.town.key, { x: done.town.center.x + done.dx, y: done.town.center.y + done.dy });
+    else {
+      pending.set(done.town.key, { x: done.town.center.x + done.dx, y: done.town.center.y + done.dy });
+      lastMoved = done.town.key;
+    }
     draw();
   }
   for (const type of ['pointerup', 'pointercancel'] as const)
@@ -395,7 +438,9 @@ export function mountTownMoveEditor(api: {
     if ((event as CustomEvent).detail !== 'town-move') stop();
   });
   window.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && !document.querySelector('dialog[open]')) stop();
+    if (!enabled || document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape') stop();
+    else if (event.key === 'Enter' && pending.size && !(event.target as Element | null)?.closest?.('button, input, select, textarea')) validate.click();
   });
   return {
     sync() {

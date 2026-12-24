@@ -282,6 +282,10 @@ export function applyBuildingEdits(source: World, edits: unknown[]): { world: Wo
         if (patch.poly) {
           town.geometry = true;
           town.reshapedAt.add(index);
+        } else if (patch.storeys !== undefined || patch.height !== undefined || patch.roof !== undefined) {
+          const id = nativeIdOf(building) ?? edit.nativeId,
+            generated = town.pristineAt.get(index) ?? town.original.buildings[index];
+          if (id && generated) town.native.patched.set(id, [...(town.native.patched.get(id) ?? []), { before: generated, after: { ...generated, ...patch } }]);
         }
       }
       applied++;

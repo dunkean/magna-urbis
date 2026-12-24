@@ -129,6 +129,10 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
     const cleaned = cleanSettlementName(name);
     if (cleaned) manual.set(key, cleaned);
   }
+  // The generator knows the main place as `main`, whatever its key (a place added on an empty map).
+  const mainKey = source.settlements?.find(place => place.main)?.key;
+  const mainName = mainKey && manual.get(mainKey);
+  if (mainName) manual.set('main', mainName);
   const oldPlace = local?.previous.settlements?.find(place => place.key === local.key);
   const namingInputs = (urban: UrbanLayer | undefined): unknown[] => [urban?.footprint, urban?.streets, urban?.quarters.map(({ nameScope, nameSource, nameProfile, ...quarter }) => quarter), urban?.sites, urban?.macro, urban?.landmarks, urban?.walls, urban?.squares];
   const edited = local && source.settlements?.find(place => place.key === local.key);
@@ -147,7 +151,7 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
     const spec = source.options.workflow === 'list' && specs && typeof specs === 'object' && 'list' in specs ? specs.list.find((s, index) => (index === 0 ? 'main' : (s.key ?? String(index))) === place.key)?.options : undefined;
     return {
       ...place,
-      culture: activeCulture ?? settings.local[place.key]?.culture ?? (place.main ? culture : place.culture),
+      culture: activeCulture ?? settings.local[place.key]?.culture ?? (place.key === 'main' ? culture : place.culture),
       urban: namedUrban(place.urban),
       options: {
         ...place.options,

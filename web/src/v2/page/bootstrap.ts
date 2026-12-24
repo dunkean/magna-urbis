@@ -18,6 +18,7 @@ import { projectWorld } from '../project';
 import { nativeCityRecords } from '../nativeProducts';
 import { blockAddress } from '../../../../rust/bridge/urbanBlockEdits';
 import { shapeToolsOf } from './shapeTools';
+import { currentMapId, holdMapId, keepRecentMap, keepShownMap, mapName, mapPicture, mountRecentMaps } from './recentMaps';
 
 const RESUME_OFFER = 'Your last map can be rebuilt.',
   RESUME = 'Resume';
@@ -72,7 +73,20 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
       state.projectRevision++;
       actions.syncControls();
     }
-    const startAutosave = () => armAutosave(() => ({ settings: persistedSettings(state.settings), mods: state.mods, world: projectWorld(state) ?? restoringWorld, view: state.world ? state.client.viewer.getView() : restoringView, ui: { tab: state.currentTab } }));
+    const startAutosave = () =>
+      armAutosave(() => ({
+        settings: persistedSettings(state.settings),
+        mods: state.mods,
+        world: projectWorld(state) ?? restoringWorld,
+        view: state.world ? state.client.viewer.getView() : restoringView,
+        ui: { tab: state.currentTab },
+        id: currentMapId(),
+        name: mapName(state) ?? saved?.name,
+        picture: state.world ? mapPicture() : saved?.picture,
+      }));
+    holdMapId(saved?.id);
+    // The first save takes the place of the previous map: that one goes among the recent maps before.
+    if (plan.mode === 'fresh') await keepRecentMap(previous);
     const machine = await machineProbe;
     if (saved) {
       actions.setBusy(true);
@@ -126,7 +140,8 @@ export async function mountPageBoot(state: PageState, actions: PageActions): Pro
     if (!saved) startAutosave();
     else saveAutosaveNow();
   })();
-  mountNewButton($('#import-open'));
+  mountNewButton($('#import-open'), () => keepShownMap(state));
+  mountRecentMaps(state, actions);
   $('#osm-open').before($('#city-code-open'));
 
   const startupProbe = actions.inspectHardware();

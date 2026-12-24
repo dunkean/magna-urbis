@@ -23,9 +23,14 @@ import { $ } from './dom';
 import { composeJob, projectJob } from './projectWorkers';
 import { mountOsmImport, osmCredits } from '../osm/osmDialog';
 import { leaveLinkedTown, openLinkedTown } from './linkedTown';
+import { holdMapId, keepShownMap } from './recentMaps';
 import { mountMapExtentEditor } from '../mapExtentDialog';
 
     await leaveLinkedTown(state, actions);
+    if (state.world) {
+      await keepShownMap(state);
+      holdMapId();
+    }
 export function createProjectsActions(state: PageState, actions: PageActions) {
   async function loadProject(project: { settings: V2Settings; mods: unknown[]; world?: World }): Promise<void> {
     state.historyDock?.close();

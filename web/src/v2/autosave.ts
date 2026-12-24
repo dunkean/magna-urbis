@@ -6,6 +6,7 @@ import type { V2Settings } from './contracts';
 import { V2_ENGINE_VERSION } from './cache';
 import { validateSettings, validateModifications, restoreProjectWorld } from './project';
 import { insertHTML, registerMessages, translate } from './i18n';
+import { generationRunning, onGenerationIdle } from '../render/generationActivity';
 
 const KEY = 'magna-urbis.v2.autosave';
 const TAG = `recipe:${V2_ENGINE_VERSION}`;
@@ -14,6 +15,8 @@ const DELAY_MS = 800;
 /** A map is cloned into IndexedDB at most this often by the debounced saves (background village batches replace it
  * every few seconds); hiding the page always stores the latest one. */
 const WORLD_INTERVAL_MS = 10_000;
+/** How much older than the recipe a stored state of the same map may be, and still be the one to come back to. */
+const EARLIER_MS = 60_000;
 export interface SavedUi {
   tab?: string;
 }
@@ -26,6 +29,10 @@ export interface SavedRecipe {
   /** Written only while a map is displayed (or being restored): it proves that the recipe had been generated. */
   view?: unknown;
   ui?: SavedUi;
+  /** The map among the recent ones (page/recentMaps.ts), and its overview. */
+  id?: string;
+  name?: string;
+  picture?: string;
   /** `Date.now()` of the write, set by the autosave itself. */
   savedAt?: number;
 }
@@ -83,9 +90,18 @@ let storedWorld: WeakRef<World> | undefined;
 let worldStamp: number | undefined;
 let worldAt = 0;
 
+/** A map between two stages of its generation: the finished one is stored as soon as it is there. */
+let afterGeneration = false;
+onGenerationIdle(() => {
+  if (afterGeneration) worldAt = 0;
+  afterGeneration = false;
+  scheduleAutosave();
+});
+
 /** Send a changed map to IndexedDB under a new stamp. When the map write is deferred, defer the recipe entry too
  * so a reload cannot pair its edits and seeds with the previous map. */
-function storeWorld(world: World | undefined, now: boolean): boolean {
+function storeWorld(recipe: SavedRecipe | undefined, now: boolean): boolean {
+  const world = recipe?.world;
   if (world ? storedWorld?.deref() === world : worldStamp === undefined) return true;
   const wait = worldAt + WORLD_INTERVAL_MS - Date.now();
   if (world && !now && wait > 0) {
@@ -98,7 +114,7 @@ function storeWorld(world: World | undefined, now: boolean): boolean {
   worldStamp = world ? Math.max(worldAt, (worldStamp ?? 0) + 1) : undefined;
   if (world) {
     const stamp = worldStamp;
-    void idbPut({ tag: TAG, stamp, world }, WORLD_KEY).then(result => {
+    void idbPut({ tag: TAG, stamp, ...recipe, savedAt: worldAt, draft: generationRunning() }, WORLD_KEY).then(result => {
       if (result !== undefined || worldStamp !== stamp) return;
       storedWorld = undefined;
       worldAt = 0;
@@ -151,8 +167,12 @@ function write(now = false): void {
       void idbDelete();
       return;
     }
-    if (!storeWorld(recipe.world, now)) return;
-    const entry = { tag: TAG, settings: recipe.settings, mods: recipe.mods, world: worldStamp, view: recipe.view, ui: recipe.ui, savedAt: Date.now() };
+    if (recipe.world && !now && generationRunning()) {
+      afterGeneration = true;
+      return;
+    }
+    if (!storeWorld(recipe, now)) return;
+    const entry = { tag: TAG, settings: recipe.settings, mods: recipe.mods, world: worldStamp, view: recipe.view, ui: recipe.ui, id: recipe.id, name: recipe.name, picture: recipe.picture, savedAt: Date.now() };
     // Imported rasters can exceed the localStorage quota by hundreds of megabytes: store the structured entry directly,
     // without allocating a large JSON string first. A recipe over the quota (a large sculpt layer) goes there too.
     if (!(recipe.settings.options.importedHeight || recipe.settings.terrain?.sketch?.processing || recipe.settings.decor))
@@ -182,17 +202,24 @@ export function clearAutosave(): void {
   void idbDelete();
   void idbDelete(WORLD_KEY);
 }
-/** The stored map when it is the one the recipe entry names; a missing or invalid map leaves the recipe alone. */
-async function takeWorld(stamp: unknown): Promise<World | undefined> {
+/** The stored map when it is the one the recipe entry names; a missing or invalid map leaves the recipe alone. A page
+ * closed while the same map was being written left its state of a few seconds before: that one comes with its own recipe. */
+async function takeWorld({ world: stamp, id, savedAt }: { world?: unknown; id?: string; savedAt?: number }): Promise<Partial<SavedRecipe> | undefined> {
   if (typeof stamp !== 'number') return undefined;
-  const stored = await idbGet<{ tag?: unknown; stamp?: unknown; world?: unknown }>(WORLD_KEY);
-  if (stored?.tag !== TAG || stored.stamp !== stamp) return undefined;
+  const stored = await idbGet<Partial<SavedRecipe> & { tag?: unknown; stamp?: unknown; draft?: boolean }>(WORLD_KEY);
+  if (stored?.tag !== TAG || typeof stored.stamp !== 'number') return undefined;
+  const earlier = stored.stamp !== stamp;
+  if (earlier && !(id && stored.id === id && !stored.draft && stored.settings && Math.abs((savedAt ?? 0) - (stored.savedAt ?? 0)) < EARLIER_MS)) return undefined;
   try {
+    if (earlier) {
+      validateSettings(stored.settings);
+      validateModifications(stored.mods);
+    }
     const world = restoreProjectWorld(stored.world);
     // Until the restored map is replaced, saves keep naming the stored one instead of cloning it again.
     storedWorld = new WeakRef(world);
-    worldStamp = stamp;
-    return world;
+    worldStamp = stored.stamp;
+    return earlier ? { settings: stored.settings, mods: stored.mods, view: stored.view, world } : { world };
   } catch (e) {
     console.info('Autosaved map discarded:', e instanceof Error ? e.message : e);
     return undefined;
@@ -216,8 +243,8 @@ export async function takeAutosave(): Promise<SavedRecipe | undefined> {
     if (!value || value.tag !== TAG) throw new Error(`tag ${String(value?.tag)} differs from ${TAG}`);
     validateSettings(value.settings);
     validateModifications(value.mods);
-    const world = await takeWorld(value.world);
-    return { settings: value.settings, mods: value.mods, ...(world ? { world } : {}), view: value.view, ui: value.ui, savedAt: typeof value.savedAt === 'number' ? value.savedAt : undefined };
+    const world = await takeWorld(value);
+    return { settings: value.settings, mods: value.mods, view: value.view, ui: value.ui, id: value.id, name: value.name, picture: value.picture, savedAt: typeof value.savedAt === 'number' ? value.savedAt : undefined, ...world };
   } catch (e) {
     try {
       if (localStorage.getItem(KEY) === raw) {
@@ -255,9 +282,10 @@ export function saveAutosaveNow(): void {
 
 registerMessages({ New: { en: 'New', fr: 'Nouveau' }, 'Drop the restored state and start from an empty page': { en: 'Drop the restored state and start from an empty page', fr: 'Abandonner l’état restauré et repartir d’une page vide' } });
 /** Header button that wipes the autosave and reloads the page without URL state. */
-export function mountNewButton(before: HTMLElement): void {
+export function mountNewButton(before: HTMLElement, beforeNew: () => Promise<void> = async () => {}): void {
   insertHTML(before, 'beforebegin', `<button id="autosave-new" title="${translate('Drop the restored state and start from an empty page')}">${translate('New')}</button>`);
-  document.getElementById('autosave-new')!.onclick = () => {
+  document.getElementById('autosave-new')!.onclick = async () => {
+    await beforeNew();
     clearAutosave();
     location.replace(location.pathname + location.search.replace(/[?&]test=1/, ''));
   };

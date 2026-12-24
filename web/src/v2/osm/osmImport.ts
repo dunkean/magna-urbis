@@ -10,6 +10,7 @@ import type { LakeField } from '../../ui/lakeGeometry';
 import type { V2Settings } from '../contracts';
 import { defaultSettings } from '../settings';
 import { acceptHeightmap, imageHeightmap } from '../heightmapModel';
+import { massingRoof, plainRoof } from '../plainMassing';
 import { V2_ENGINE_VERSION } from '../cache';
 import { terrainCacheKey } from '../engine';
 import { recordGenerationValidity } from '../stageValidity';
@@ -353,7 +354,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
     coastWays: (P | null)[][] = [];
   let roadSerial = 0;
   /** OSM identity and use of each building, for the 3D scene (not written into the world's urban layer). */
-  const buildingRoles = new Map<Building, { osmId: string; function: string; curtain: boolean; tower: boolean; church?: Church }>();
+  const buildingRoles = new Map<Building, { osmId: string; function: string; curtain: boolean; tower: boolean; name?: string; church?: Church }>();
   for (const el of osm.elements) {
     const t: Tags = el.tags ?? {};
     if (el.type === 'node') {
@@ -448,6 +449,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
           function: religious ? 'religious' : castle || tower || curtain ? 'defensive' : building.kind === 'domestic' ? 'domestic' : 'mixed',
           curtain,
           tower,
+          ...(t.name ? { name: t.name } : {}),
           ...(church ? { church: { type: t.building, height: num(t.height) } } : {}),
         });
         if ((religious || castle) && t.name) landmarks.push({ kind: castle ? 'castle' : t.building === 'cathedral' ? 'cathedral' : 'church', poly: a.outer, name: t.name });
@@ -768,6 +770,8 @@ export function importOsm(input: OsmImportInput): OsmImport {
   const population = Math.round(buildings.filter(b => b.kind === 'domestic' || b.kind === 'collective' || b.kind === 'mixed').length * 3.5);
   const named = streets.filter(s => s.name);
   for (const s of streets) delete s.name;
+  /** The name shared by a building of the map and its volume: an edit of one finds the other. */
+  const sceneId = (b: Building, i: number): string => `osm/${buildingRoles.get(b)?.osmId ?? i}/${i}`;
   const urban = {
     footprintH: footprint,
     footprint: footprint.map(a => a.outer),
@@ -783,7 +787,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
     streets,
     parcels: [],
     // The world layer keeps the legacy roof words (`conical`, `pyramidal`); the snapshot massing has the 3D kinds.
-    buildings: buildings.map(({ tagged: _t, osmRoof: _r, ...b }) => ({ ...b, roof: b.roof === 'cone' || b.roof === 'tent' ? 'conical' : b.roof === 'pyramid' ? 'pyramidal' : b.roof })),
+    buildings: buildings.map(({ tagged: _t, osmRoof: _r, ...b }, i) => ({ ...b, nativeId: sceneId(buildings[i], i), roof: b.roof === 'cone' || b.roof === 'tent' ? 'conical' : b.roof === 'pyramid' ? 'pyramidal' : b.roof })),
     masses: buildings.map(b => ({ outer: b.poly, holes: b.courtyards })),
     walls,
     landmarks,
@@ -835,39 +839,19 @@ export function importOsm(input: OsmImportInput): OsmImport {
     return (h[ay * GRID + ax] * (1 - tx) + h[ay * GRID + bx] * tx) * (1 - ty) + (h[by * GRID + ax] * (1 - tx) + h[by * GRID + bx] * tx) * ty;
   };
   const massingOf = (b: Building, serial: number, landmark: boolean) => {
-    const u = { x: Math.cos(b.orientation), y: Math.sin(b.orientation) },
-      v = { x: -u.y, y: u.x },
-      c = centroid(b.poly);
-    let u0 = Infinity,
-      u1 = -Infinity,
-      v0 = Infinity,
-      v1 = -Infinity;
-    for (const p of b.poly) {
-      const pu = (p.x - c.x) * u.x + (p.y - c.y) * u.y,
-        pv = (p.x - c.x) * v.x + (p.y - c.y) * v.y;
-      u0 = Math.min(u0, pu);
-      u1 = Math.max(u1, pu);
-      v0 = Math.min(v0, pv);
-      v1 = Math.max(v1, pv);
-    }
-    const halfWidth = (v1 - v0) / 2,
-      vm = (v0 + v1) / 2;
-    const roof = b.roof;
-    const pitch = landmark ? 38 : look.pitch;
-    const rise = roof === 'flat' ? 0 : roof === 'cone' || roof === 'tent' ? Math.min(8, halfWidth * 1.6) : roof === 'dome' || roof === 'barrel' ? halfWidth : Math.min(6, Math.tan((pitch * Math.PI) / 180) * halfWidth);
-    // Hip ridges stop half a width short of both ends; gables run the whole length.
-    const inset = roof === 'hip' ? Math.min(halfWidth, (u1 - u0) / 2) : 0;
-    const at = (t: number): P => ({ x: c.x + u.x * t + v.x * vm, y: c.y + u.y * t + v.y * vm });
-    const a = at(u0 + inset),
-      e = at(u1 - inset);
-    const ridges = roof === 'gable' || roof === 'hip' || roof === 'barrel' ? [[round2(a.x), round2(a.y), round2(e.x), round2(e.y)]] : [];
-    const eave = Math.max(2.5, b.height - rise);
     const volumes = masses.get(b);
-    return { floors: b.storeys, eave_m: round2(eave), rise_m: round2(rise), roof, ridges, cover: coverOf(roof, landmark), wall: landmark ? 'stone' : look.wall, tone: round2(0.85 + 0.15 * ((serial * 0.618034) % 1)), ...(volumes ? { volumes } : {}) };
+    return {
+      floors: b.storeys,
+      ...plainRoof(b.poly, b.orientation, b.height, massingRoof(b.roof), landmark ? 38 : look.pitch),
+      cover: coverOf(b.roof, landmark),
+      wall: landmark ? 'stone' : look.wall,
+      tone: round2(0.85 + 0.15 * ((serial * 0.618034) % 1)),
+      ...(volumes ? { volumes } : {}),
+    };
   };
   const sceneBuildings = buildings.map((b, i) => {
     const role = buildingRoles.get(b),
-      id = `osm/${role?.osmId ?? i}/${i}`,
+      id = sceneId(b, i),
       c = centroid(b.poly),
       shape = [{ outer: b.poly, holes: b.courtyards }],
       landmark = role?.function === 'religious' || role?.function === 'defensive';
@@ -893,7 +877,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
       simplification: 'recipe_volumes',
       diagnostics: ['osm:footprint'],
       resolved: null,
-      programme: { built_area_m2: round2(Math.abs(signedArea(b.poly))), floors: [b.storeys, b.storeys], landmark, massing: [massingOf(b, i, landmark)] },
+      programme: { built_area_m2: round2(Math.abs(signedArea(b.poly))), floors: [b.storeys, b.storeys], landmark, ...(role?.name ? { label: role.name, named: true } : {}), massing: [massingOf(b, i, landmark)] },
     };
   });
   const nativeTown = {

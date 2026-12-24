@@ -3276,7 +3276,7 @@
   "No pins yet. Use Drop pin in the map toolbar.": "Ancora nessun segnaposto. Usa Aggiungi segnaposto nella barra della mappa.",
   "Show on the map": "Mostra sulla mappa",
   "Drop pin": "Aggiungi segnaposto",
-  "Click on the map to drop a pin. Pins are shared with the map code.": "Fai clic sulla mappa per aggiungere un segnaposto. I segnaposto vengono condivisi con il codice della mappa.",
+  "Click on the map to drop a pin. The map code carries its place and title, never a secret.": "Fai clic sulla mappa per aggiungere un segnaposto. Il codice della mappa porta la sua posizione e il titolo, mai un segreto.",
   "Incomplete or corrupt code.": "Codice incompleto o danneggiato.",
   "A saved decor requires a complete project.": "Un arredo salvato richiede un progetto completo.",
   "The root seed must be 6 characters of the code alphabet.": "Il seme radice deve essere di 6 caratteri dell'alfabeto del codice.",
@@ -4170,12 +4170,24 @@
   "Close the sheet": "Chiudi la scheda",
   "Nothing to select here.": "Qui non c'è nulla da selezionare.",
   "Edit": "Modifica",
-  "Pin added. Pins are shared with the map code.": "Segnaposto aggiunto. I segnaposto si condividono con il codice della mappa.",
+  "Pin added. The map code carries its place and title, never a secret.": "Segnaposto aggiunto. Il codice della mappa porta la sua posizione e il titolo, mai un segreto.",
   "Redraw this place or area differently": "Ridisegna diversamente questo luogo o area",
   "This street is not in the editable road network yet. Build the towns first.": "Questa via non è ancora nella rete stradale modificabile. Costruisci prima le città.",
   "Redraw": "Ridisegna",
   "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "Nessun edificio entra in questo terreno: è troppo piccolo o troppo stretto. Può diventare un giardino o una piazza.",
-  "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "Il quartiere non può essere disegnato in questo contorno. Trascinate un altro punto, o spostatelo di meno."
+  "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "Il quartiere non può essere disegnato in questo contorno. Trascinate un altro punto, o spostatelo di meno.",
+  "Saved versions of this town": "Versioni salvate di questa città",
+  "Your edited versions stay saved, whichever one you open.": "Le versioni modificate restano salvate, qualunque apriate.",
+  "Azgaar’s data for this town has changed since you edited it. Your edited versions stay saved, whichever one you open.": "I dati di Azgaar per questa città sono cambiati dopo la vostra modifica. Le versioni modificate restano salvate, qualunque apriate.",
+  "Edited {date}": "Modificata: {date}",
+  "Make it from Azgaar’s data": "Crearla dai dati di Azgaar",
+  "Delete the edited versions": "Elimina le versioni modificate",
+  "Delete every edited version of this town? This cannot be undone.": "Eliminare tutte le versioni modificate di questa città? L’operazione è irreversibile.",
+  "The town is open as you edited it, {date}.": "La città è aperta come l’avete modificata, {date}.",
+  "Choose another version": "Scegli un’altra versione",
+  "The edited version could not be opened. It stays saved.": "Impossibile aprire la versione modificata. Resta salvata.",
+  "Your edits are kept in this browser: Azgaar’s link opens the town with them.": "Le modifiche restano in questo browser: il link di Azgaar apre la città con esse.",
+  "This town could not be saved in the browser. Use Save map to keep your edits.": "Impossibile salvare questa città nel browser. Usate Salva mappa per conservare le modifiche."
  },
  "roles": {
   "bld": {
@@ -4638,5 +4650,15 @@
    "shrine": "Santuario",
    "temple": "Tempio"
   }
- }
+ },
+  "Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.": "Seleziona un luogo sulla mappa o in Luoghi, poi trascinalo o fai clic sulla nuova posizione. Invio lo colloca lì, Esc lo lascia dov'era.",
+  "Put it here": "Metti qui",
+  "Put it back": "Rimetti al suo posto",
+  "Pick up where you left off": "Riprendi da dove eri rimasto",
+  "This map can no longer be opened.": "Questa mappa non può più essere aperta.",
+  "Forget this map": "Dimentica questa mappa",
+  "One named object per building": "Un oggetto con nome per edificio",
+  "A model at its real size, in metres, Y up. Blender: File > Import > glTF. Resolution controls the texture size.": "Un modello a grandezza reale, in metri, asse Y verso l'alto. Blender: File > Importa > glTF. La risoluzione regola la dimensione della texture.",
+  "Building properties": "Proprietà dell'edificio",
+  "Architectural metadata is exported; its appearance depends on the renderer.": "Questi dati vengono esportati; l'aspetto dipende dallo stile della mappa."
 }

@@ -264,7 +264,9 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       if (state.world.stats['settlements.warning']) {
         const warnings = String(state.world.stats['settlements.warning']).split(' | ').join('\n');
         actions.log(warnings);
-        if (!refused) actions.toast(warnings);
+        // A place kept where the user put it is what was asked: the journal is enough.
+        const told = warnings.split('\n').filter(line => !/site imposé conservé|pinned site kept/.test(line));
+        if (!refused && told.length) actions.toast(told.join('\n'));
       }
       trace?.phase('inspectorStart');
       // For history changes updateWorld already refreshed any open

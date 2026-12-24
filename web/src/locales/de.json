@@ -3276,7 +3276,7 @@
   "No pins yet. Use Drop pin in the map toolbar.": "Noch keine Pins. Verwenden Sie „Pin setzen“ in der Kartenleiste.",
   "Show on the map": "Auf der Karte anzeigen",
   "Drop pin": "Pin setzen",
-  "Click on the map to drop a pin. Pins are shared with the map code.": "Klicken Sie auf die Karte, um einen Pin zu setzen. Pins werden mit dem Kartencode geteilt.",
+  "Click on the map to drop a pin. The map code carries its place and title, never a secret.": "Klicken Sie auf die Karte, um einen Pin zu setzen. Der Kartencode enthält Ort und Titel, nie ein Geheimnis.",
   "Incomplete or corrupt code.": "Unvollständiger oder beschädigter Code.",
   "A saved decor requires a complete project.": "Ein gespeicherter Dekor erfordert ein vollständiges Projekt.",
   "The root seed must be 6 characters of the code alphabet.": "Der Root-Seed muss aus 6 Zeichen des Code-Alphabets bestehen.",
@@ -4170,12 +4170,24 @@
   "Close the sheet": "Steckbrief schließen",
   "Nothing to select here.": "Hier gibt es nichts auszuwählen.",
   "Edit": "Bearbeiten",
-  "Pin added. Pins are shared with the map code.": "Pin hinzugefügt. Pins werden mit dem Kartencode geteilt.",
+  "Pin added. The map code carries its place and title, never a secret.": "Pin hinzugefügt. Der Kartencode enthält Ort und Titel, nie ein Geheimnis.",
   "Redraw this place or area differently": "Diesen Ort oder Bereich anders neu zeichnen",
   "This street is not in the editable road network yet. Build the towns first.": "Diese Gasse ist noch nicht im bearbeitbaren Wegenetz. Bauen Sie zuerst die Städte.",
   "Redraw": "Neu zeichnen",
   "No building fits on this ground: it is too small or too narrow. It can be a garden or a square.": "Auf dieses Gelände passt kein Gebäude: Es ist zu klein oder zu schmal. Es kann ein Garten oder ein Platz werden.",
-  "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "Das Viertel lässt sich in diesem Umriss nicht zeichnen. Ziehen Sie einen anderen Punkt oder ziehen Sie ihn weniger weit."
+  "The quarter cannot be drawn in this outline. Pull another point, or pull it less far.": "Das Viertel lässt sich in diesem Umriss nicht zeichnen. Ziehen Sie einen anderen Punkt oder ziehen Sie ihn weniger weit.",
+  "Saved versions of this town": "Gespeicherte Versionen dieser Stadt",
+  "Your edited versions stay saved, whichever one you open.": "Ihre bearbeiteten Versionen bleiben gespeichert, egal welche Sie öffnen.",
+  "Azgaar’s data for this town has changed since you edited it. Your edited versions stay saved, whichever one you open.": "Die Daten von Azgaar für diese Stadt haben sich seit Ihrer Bearbeitung geändert. Ihre bearbeiteten Versionen bleiben gespeichert, egal welche Sie öffnen.",
+  "Edited {date}": "Bearbeitet: {date}",
+  "Make it from Azgaar’s data": "Aus den Daten von Azgaar erzeugen",
+  "Delete the edited versions": "Bearbeitete Versionen löschen",
+  "Delete every edited version of this town? This cannot be undone.": "Alle bearbeiteten Versionen dieser Stadt löschen? Dies kann nicht rückgängig gemacht werden.",
+  "The town is open as you edited it, {date}.": "Die Stadt ist so geöffnet, wie Sie sie bearbeitet haben, {date}.",
+  "Choose another version": "Andere Version wählen",
+  "The edited version could not be opened. It stays saved.": "Die bearbeitete Version konnte nicht geöffnet werden. Sie bleibt gespeichert.",
+  "Your edits are kept in this browser: Azgaar’s link opens the town with them.": "Ihre Änderungen bleiben in diesem Browser gespeichert: Der Link von Azgaar öffnet die Stadt damit.",
+  "This town could not be saved in the browser. Use Save map to keep your edits.": "Diese Stadt konnte nicht im Browser gespeichert werden. Nutzen Sie „Karte speichern“, um Ihre Änderungen zu behalten."
  },
  "roles": {
   "bld": {
@@ -4638,5 +4650,15 @@
    "shrine": "Schrein",
    "temple": "Tempel"
   }
- }
+ },
+  "Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.": "Wählen Sie einen Ort auf der Karte oder unter Orte und ziehen Sie ihn oder klicken Sie auf die neue Position. Enter setzt ihn dort ab, Esc lässt ihn, wo er war.",
+  "Put it here": "Hier absetzen",
+  "Put it back": "Zurücksetzen",
+  "Pick up where you left off": "Dort weitermachen, wo Sie aufgehört haben",
+  "This map can no longer be opened.": "Diese Karte lässt sich nicht mehr öffnen.",
+  "Forget this map": "Diese Karte vergessen",
+  "One named object per building": "Ein benanntes Objekt pro Gebäude",
+  "A model at its real size, in metres, Y up. Blender: File > Import > glTF. Resolution controls the texture size.": "Ein Modell in echter Größe, in Metern, Y nach oben. Blender: Datei > Importieren > glTF. Die Auflösung bestimmt die Texturgröße.",
+  "Building properties": "Gebäudeeigenschaften",
+  "Architectural metadata is exported; its appearance depends on the renderer.": "Diese Daten werden exportiert; ihr Aussehen hängt vom Kartenstil ab."
 }

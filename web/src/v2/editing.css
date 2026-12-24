@@ -194,6 +194,18 @@ body:not(.v2-placing):has(#inspect-mode:not(:checked)) .urban-selection-name {
   font-size: 11px;
   pointer-events: none;
 }
+.v2-town-move-answer {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.v2-town-move-answer[hidden] {
+  display: none;
+}
 .v2-moving-towns canvas {
   cursor: grab;
 }

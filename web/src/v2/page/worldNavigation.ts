@@ -33,6 +33,9 @@ registerMessages({
 });
 
 const SPEED_KEY = 'magna.navigationSpeed';
+/** Metres: how far a walk looks for a street, and the ground shown top to bottom when it ends. */
+const STREET_REACH = 1500;
+const ORBIT_GROUND = 260;
 
 export async function captureWorldPng({ client }: PageState): Promise<Blob> {
   const image = await client.captureView();
@@ -93,7 +96,38 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
   }
   let tilted = false,
     captureHome: { parent: HTMLElement; next: ChildNode | null } | undefined;
+  /** A walk starts in the nearest street, facing along it, not in the wood or the wall under the middle of the page. */
+  function toStreet(): void {
+    const { world } = state,
+      view = viewer.getView();
+    if (!world || view.eye !== undefined) return;
+    const paths = [...(world.urban?.streets ?? []), ...(world.settlements ?? []).flatMap(place => place.urban?.streets ?? []), ...(world.roads ?? [])];
+    let best = STREET_REACH,
+      start: { x: number; y: number; dx: number; dy: number } | undefined;
+    for (const { path } of paths)
+      for (let i = 1; i < path.length; i++) {
+        const [a, b] = [path[i - 1], path[i]],
+          dx = b.x - a.x,
+          dy = b.y - a.y,
+          along = Math.max(0, Math.min(1, ((view.cx - a.x) * dx + (view.cy - a.y) * dy) / (dx * dx + dy * dy || 1))),
+          x = a.x + along * dx,
+          y = a.y + along * dy,
+          far = Math.hypot(x - view.cx, y - view.cy);
+        if (far < best) {
+          best = far;
+          start = { x, y, dx, dy };
+        }
+      }
+    if (!start) return;
+    const facing = Math.sin(view.yaw ?? 0) * start.dx - Math.cos(view.yaw ?? 0) * start.dy < 0 ? -1 : 1;
+    viewer.setView({ ...view, cx: start.x, cy: start.y, yaw: Math.atan2(facing * start.dx, -facing * start.dy) });
+  }
+  let walked = false;
   viewer.onCamera(view => {
+    // Back from a walk: over the roofs and the trees, not among them.
+    const orbit = viewer.navigation() === 'orbit';
+    if (walked && orbit && isTilted(view)) viewer.setView({ ...viewer.getView(), pitch: Math.min(view.pitch ?? 1, 1.05), scale: Math.min(view.scale, state.canvas.clientHeight / ORBIT_GROUND) });
+    walked = !orbit;
     select.value = viewer.navigation();
     if (flight) flight.hidden = viewer.navigation() !== 'fly';
     speedLabel.hidden = viewer.navigation() === 'orbit';
@@ -129,6 +163,8 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
   };
   speed.onchange = () => speed.blur();
   select.onchange = () => {
+    if (select.value === 'walk') toStreet();
+    if (select.value !== 'orbit') actions.toast(hint);
     viewer.setNavigation(select.value as Navigation);
     select.value = viewer.navigation();
     // The keys go to the map, not to the select.

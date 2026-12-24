@@ -24,6 +24,7 @@ import { mountUrbanControls, writeUrbanControl, type UrbanControlScope } from '.
 import { resetSubdivisionChildren } from '../subdivisionEdits';
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
 import { $, esc, options } from './dom';
+import { registerTexts } from '../editTexts';
 import { shapeToolsOf } from './shapeTools';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
@@ -31,6 +32,8 @@ import { mountCultureScopeActions } from '../cultureScopeActions';
 import type { CultureEditScope } from '../cultureScopeEdit';
 
 registerMessages({ 'Sets the storeys that reach this height. Regenerate building applies it.': { en: 'Sets the storeys that reach this height. Regenerate building applies it.', fr: 'Règle le nombre d’étages qui atteint cette hauteur. Régénérer le bâtiment l’applique.' } });
+
+registerTexts(['Building properties', 'Architectural metadata is exported; its appearance depends on the renderer.']);
 
 export function createHouseInspector(state: PageState, actions: PageActions) {
   // The selection tool picks another building on the map: the open house editor follows it.
@@ -48,9 +51,17 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
     shapeToolsOf(state)?.select({ kind: 'building', hit });
     setHTML(
       $('#building-inspector'),
-      `<div class="edit-building"><span class="eyebrow">House ${hit.index + 1}</span><h3>The last detail</h3><p class="hint">${esc(b.kind)} · ${esc(b.arch || 'generated typology')}</p><div class="control-grid"><div><label class="label">Storeys</label><input id="house-storeys" type="number" min="1" max="100" value="${b.storeys ?? 1}"></div><div><label class="label"><span data-i18n="Height">${translate('Height')}</span> (<span data-house-height-unit>${getDistanceUnit()}</span>)</label><input id="house-height" data-distance-unit="${getDistanceUnit()}" type="number" min="${0.5 / unitFactor(getDistanceUnit())}" max="${1000 / unitFactor(getDistanceUnit())}" step="any" value="${(b.height ?? 3) / unitFactor(getDistanceUnit())}"></div></div><label class="label">Roof</label><select id="house-roof">${options(['gable', 'hip', 'flat', 'dome', 'pyramidal', 'pagoda', 'thatch-round', 'none', 'tiled-hip', 'conical', 'barrel', 'terraced'])}</select><label class="label">Material</label><input id="house-material" type="text" maxlength="100" value="${esc(b.material ?? '')}"><details class="section"><summary>Building properties</summary><textarea id="house-json" spellcheck="false">${esc(JSON.stringify({ kind: b.kind, arch: b.arch, material: b.material }, null, 2))}</textarea><p class="hint">Architectural metadata is exported; its appearance depends on the renderer.</p></details><button id="house-apply">Save house</button><button id="house-undo" class="quiet small">Undo the last edit</button></div>`,
+      `<div class="edit-building"><h3>House ${hit.index + 1}</h3><p class="hint">${esc(b.kind)} · ${esc(b.arch || 'generated typology')}</p><div class="control-grid"><div><label class="label">Storeys</label><input id="house-storeys" type="number" min="1" max="100" value="${b.storeys ?? 1}"></div><div><label class="label"><span data-i18n="Height">${translate('Height')}</span> (<span data-house-height-unit>${getDistanceUnit()}</span>)</label><input id="house-height" data-distance-unit="${getDistanceUnit()}" type="number" min="${0.5 / unitFactor(getDistanceUnit())}" max="${1000 / unitFactor(getDistanceUnit())}" step="any" value="${(b.height ?? 3) / unitFactor(getDistanceUnit())}"></div></div><label class="label">Roof</label><select id="house-roof">${options(['gable', 'hip', 'flat', 'dome', 'pyramidal', 'pagoda', 'thatch-round', 'none', 'tiled-hip', 'conical', 'barrel', 'terraced'])}</select><label class="label">Material</label><input id="house-material" type="text" maxlength="100" value="${esc(b.material ?? '')}"><details class="section"><summary>Building properties</summary><textarea id="house-json" spellcheck="false">${esc(JSON.stringify({ kind: b.kind, arch: b.arch, material: b.material }, null, 2))}</textarea><p class="hint">Architectural metadata is exported; its appearance depends on the renderer.</p></details><button id="house-apply">Save house</button><button id="house-undo" class="quiet small">Undo the last edit</button></div>`,
     );
     $<HTMLSelectElement>('#house-roof').value = b.roof ?? 'gable';
+    // A storey more is a storey higher; the height can still be set apart, after.
+    let storeys = b.storeys ?? 1;
+    $('#house-storeys').onchange = () => {
+      const next = Number($<HTMLInputElement>('#house-storeys').value),
+        height = $<HTMLInputElement>('#house-height');
+      if (next >= 1 && Number(height.value) > 0) height.value = String(Math.round(((Number(height.value) * next) / storeys) * 100) / 100);
+      if (next >= 1) storeys = next;
+    };
     $('#house-apply').onclick = () => {
       try {
         if (!state.selectedBuilding || !state.pristine) return;
