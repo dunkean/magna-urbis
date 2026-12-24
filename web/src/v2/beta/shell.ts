@@ -1,0 +1,454 @@
+/**
+ * The new interface ("On the map"): the map takes the whole page, the tools stand at its foot, the card of an object
+ * beside it, and every setting in one panel on the right. It owns no map state: it borrows the page's live controls
+ * while it is shown and gives them back when another interface is chosen.
+ */
+import type { PageActions, PageState } from '../page/contract';
+import { mapNotInCode } from '../cityCode';
+import { editFeedback, type EditStatus } from '../editFeedback';
+import { settlementDisplayName } from '../mapPresentation';
+import { isTilted } from '../../render/world/camera';
+import { COMPACT_QUERY } from '../page/phoneLayout';
+import { translate } from '../i18n';
+import { chooseInterface } from './choice';
+import { mountCard } from './card';
+import { button, enter, line, make, painted, press, query, rose, setPlain, setText, setTitle, square, words } from './dom';
+import { lightSheet } from './lightSheet';
+import { createLoan } from './loan';
+import { mountSettings } from './settings';
+import { mountTools } from './tools';
+import betaCss from './beta.css?inline';
+
+const THEME_KEY = 'magna-urbis-beta-theme';
+type Theme = 'light' | 'dark';
+
+/** The page's stylesheets written for paper, then the interface's own: the order decides between equal rules. */
+function mountTheme() {
+  const paper = document.createElement('style'),
+    own = document.createElement('style');
+  paper.dataset.beta = own.dataset.beta = '';
+  own.textContent = betaCss;
+  let theme: Theme = 'light',
+    on = false,
+    queued = 0;
+  try {
+    if (localStorage.getItem(THEME_KEY) === 'dark') theme = 'dark';
+  } catch {
+    /* Private mode: light. */
+  }
+  const write = (): void => {
+    queued = 0;
+    if (on && theme === 'light') paper.textContent = lightSheet(owner => owner === paper || owner === own);
+  };
+  // A window loaded on demand brings its own sheet.
+  const watch = new MutationObserver(changes => {
+    if (!queued && changes.some(change => Array.from(change.addedNodes).some(node => node instanceof HTMLStyleElement || (node instanceof HTMLLinkElement && node.rel === 'stylesheet')) && !Array.from(change.addedNodes).includes(own))) queued = window.setTimeout(write, 60);
+  });
+  function apply(): void {
+    document.body.classList.toggle('beta-ui', on);
+    document.body.classList.toggle('beta-light', on && theme === 'light');
+    document.body.classList.toggle('beta-dark', on && theme === 'dark');
+  }
+  return {
+    theme: () => theme,
+    show(next: boolean): void {
+      on = next;
+      if (on) {
+        document.head.append(paper, own);
+        write();
+        watch.observe(document.head, { childList: true });
+      } else {
+        watch.disconnect();
+        paper.remove();
+        own.remove();
+      }
+      apply();
+    },
+    choose(next: Theme): void {
+      theme = next;
+      try {
+        localStorage.setItem(THEME_KEY, next);
+      } catch {
+        /* Private mode: the choice lasts as long as the page. */
+      }
+      write();
+      apply();
+    },
+  };
+}
+
+export function mountShell(state: PageState, actions: PageActions): { show(on: boolean): void } {
+  const root = make('div', 'bt-root'),
+    loan = createLoan(),
+    theme = mountTheme(),
+    compact = matchMedia(COMPACT_QUERY);
+  root.id = 'beta-interface';
+  let on = false;
+
+  const settings = mountSettings(state, actions, loan, () => sync()),
+    tools = mountTools(
+      state,
+      actions,
+      loan,
+      settings,
+      () => on,
+      () => card.close(),
+    ),
+    card = mountCard(state, actions, loan, () => on, room);
+
+  // ---- the title: name of the map, its menu, and whether its code gives it back
+  const title = make('header', 'bt-pane bt-title'),
+    name = button('', () => menu.togglePopover(), 'bt-name'),
+    nameText = make('span', 'bt-serif'),
+    code = make('button', 'bt-code'),
+    codeText = make('span'),
+    heading = make('div');
+  name.append(nameText, line('down'));
+  name.id = 'beta-menu-open';
+  code.append(codeText);
+  code.onclick = () => press('#city-code-chip-copy');
+  heading.append(name, code);
+  title.append(rose(), heading);
+
+  const menu = make('div', 'bt-pane bt-menu');
+  menu.popover = 'auto';
+  menu.id = 'beta-menu';
+  const item = (label: string, run: () => void): HTMLButtonElement =>
+    button(label, () => {
+      menu.hidePopover();
+      run();
+    });
+  const dark = item('Dark interface', () => {
+      theme.choose(theme.theme() === 'dark' ? 'light' : 'dark');
+      sync();
+    }),
+    languages = make('select');
+  setTitle(languages, 'Language');
+  languages.onchange = () => enter(query<HTMLSelectElement>('#language-select'), languages.value);
+  const group = (...items: HTMLElement[]): HTMLElement => {
+    const box = make('div');
+    box.append(...items);
+    return box;
+  };
+  menu.append(
+    group(
+      item('New map', () => tools.choose('new')),
+      item('Open', () => press('#import-open')),
+      item('Save map', () => press('#save-map')),
+      item('Copy the code of this map', () => press('#city-code-chip-copy')),
+      item('Open a code', () => press('#city-code-import')),
+      item('Import a real place', () => press('#osm-open')),
+      item('Azgaar map', () => press('#city-code-open')),
+      item('Crop map', () => press('#extent-open')),
+    ),
+    group(
+      item('Battlemaps', () => press('#battlemaps-open')),
+      item('JSON recipe', () => press('#expert-open')),
+      item('Settings and engines', () => press('#hardware-open')),
+      item('Reset every setting', () => press('#settings-reset')),
+      item('Recent changes', () => press('#changelog-open')),
+      item('Links', () => press('#project-links-open')),
+      item('Download app', () => press('#desktop-download')),
+    ),
+    group(
+      dark,
+      item('Full interface', () => chooseInterface('full')),
+      item('Simple interface', () => chooseInterface('simple')),
+      languages,
+    ),
+  );
+
+  // ---- search over the settings, the places and the actions
+  const search = make('div', 'bt-pane bt-search'),
+    field = make('input'),
+    fieldKey = make('kbd'),
+    results = make('div', 'bt-pane bt-results'),
+    everything = button('All settings', () => (settings.isOpen() ? settings.close() : settings.open()), 'bt-all', painted('settings-gear')),
+    everythingCount = make('small');
+  everything.id = 'beta-settings-open';
+  everything.append(everythingCount);
+  field.type = 'search';
+  field.id = 'beta-search';
+  setPlain(fieldKey, 'Ctrl K');
+  results.hidden = true;
+  const looking = make('label');
+  looking.append(line('find'), field, fieldKey);
+  search.append(looking, everything, results);
+  const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  function lookUp(): void {
+    const wanted = plain(field.value.trim()),
+      rows: HTMLElement[] = [];
+    const row = (label: string, where: string, run: () => void): void => {
+      const entry = make('button'),
+        text = make('span'),
+        place = make('small');
+      setPlain(text, label);
+      setPlain(place, where);
+      entry.append(text, place);
+      entry.onclick = () => {
+        field.value = '';
+        results.hidden = true;
+        run();
+      };
+      rows.push(entry);
+    };
+    if (wanted) {
+      for (const place of state.world?.settlements ?? []) {
+        const label = settlementDisplayName(state.world!, place.key, state.settings);
+        if (rows.length < 6 && label && plain(label).includes(wanted))
+          row(label, words('Places'), () => {
+            state.client.viewer.setView({ ...state.client.viewer.getView(), cx: place.center.x, cy: place.center.y, scale: (0.3 * query('#map')!.clientHeight) / place.radius });
+            actions.showInspector(place.key);
+            sync();
+          });
+      }
+      for (const action of Array.from(menu.querySelectorAll('button'))) if (plain(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
+      for (const found of settings.find(field.value, 24)) row(found.label, found.where, found.open);
+      if (!rows.length) {
+        const nothing = make('p', 'bt-note', 'Nothing with this name.');
+        rows.push(nothing);
+      }
+    }
+    results.replaceChildren(...rows);
+    results.hidden = !wanted;
+  }
+  field.oninput = lookUp;
+  field.onkeydown = event => {
+    if (event.key === 'Escape') {
+      field.value = '';
+      results.hidden = true;
+      field.blur();
+      event.preventDefault();
+    } else if (event.key === 'Enter') results.querySelector('button')?.click();
+    else if (event.key === 'ArrowDown') {
+      results.querySelector('button')?.focus();
+      event.preventDefault();
+    }
+  };
+  results.onkeydown = event => {
+    const to = event.key === 'ArrowDown' ? document.activeElement?.nextElementSibling : event.key === 'ArrowUp' ? (document.activeElement?.previousElementSibling ?? field) : undefined;
+    if (!to) return;
+    (to as HTMLElement).focus();
+    event.preventDefault();
+  };
+  document.addEventListener('pointerdown', event => {
+    if (!results.hidden && !search.contains(event.target as Node)) results.hidden = true;
+  });
+  window.addEventListener('keydown', event => {
+    if (!on || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    field.focus();
+  });
+
+  // ---- undo and what leaves the page
+  const top = make('div', 'bt-pane bt-top'),
+    undo = button('', () => void actions.undoEdit(), 'bt-undo', line('undo')),
+    undoText = make('span'),
+    redo = square('redo', 'Redo', () => void actions.redoEdit());
+  undo.append(undoText);
+  top.append(
+    undo,
+    redo,
+    button('Illustrate', () => press('.illustration-trigger, #illustration-open'), 'bt-illustrate', line('brush')),
+    button('Export', () => press('#export-open'), 'bt-main-button'),
+  );
+
+  // ---- scale and view
+  const scale = make('div', 'bt-pane bt-scale'),
+    scaleText = make('span'),
+    rule = make('i');
+  const scaleBox = make('div');
+  scaleBox.append(scaleText, rule);
+  scale.append(rose(), scaleBox);
+  const view = make('div', 'bt-pane bt-view'),
+    lookButton = button('', () => (settings.isOpen() ? settings.close() : settings.open('look', '')), 'bt-look', painted('family-display')),
+    lookText = make('span'),
+    tilt = button('3D', () => press('#view3d'), 'bt-tilt');
+  lookButton.append(lookText);
+  view.append(
+    lookButton,
+    tilt,
+    square('plus', 'Zoom in', () => press('#zoom-in')),
+    square('minus', 'Zoom out', () => press('#zoom-out')),
+    square('fit', 'Fit map', () => press('#fit-map')),
+  );
+
+  // ---- the state of the last edit
+  const status = make('div', 'bt-pane bt-feedback');
+  status.setAttribute('role', 'status');
+  const UPDATING: Record<string, string> = {
+    building: 'Updating the building…',
+    lot: 'Updating the lot…',
+    block: 'Updating the block…',
+    quarter: 'Updating the quarter…',
+    town: 'Updating the town…',
+    roads: 'Updating the roads…',
+    land: 'Updating the land…',
+    water: 'Updating the water…',
+  };
+  let settled = 0;
+  function showStatus(now: EditStatus): void {
+    clearTimeout(settled);
+    status.dataset.state = now.state;
+    if (now.state === 'current') {
+      // Said once after an edit, then out of the way.
+      const text = make('span', '', 'Up to date');
+      status.replaceChildren(line('check'), text);
+      settled = window.setTimeout(() => (status.hidden = true), 2500);
+      return;
+    }
+    status.hidden = false;
+    if (now.state === 'updating') {
+      status.replaceChildren(make('i', 'bt-turning'), make('span', '', UPDATING[now.scope]));
+      return;
+    }
+    const text = make('span'),
+      list = make('small'),
+      gone = now.updates.reduce((sum, { replaces }) => ({ buildings: sum.buildings + (replaces?.buildings ?? 0), lots: sum.lots + (replaces?.lots ?? 0), roads: sum.roads + (replaces?.roads ?? 0) }), { buildings: 0, lots: 0, roads: 0 }),
+      run = button('Update', () => void settle(), 'bt-redraw');
+    setText(text, now.updates.length === 1 ? '1 update waits' : '{n} updates wait', { n: now.updates.length });
+    const parts = [gone.buildings && words('{n} buildings', { n: gone.buildings }), gone.lots && words('{n} lots', { n: gone.lots }), gone.roads && words('{n} roads', { n: gone.roads })].filter(Boolean);
+    setPlain(list, [...new Set(now.updates.map(update => translate(update.reason)))].slice(0, 2).join(' ') + (parts.length ? ` ${words('Replaces')} ${parts.join(', ')}.` : ''));
+    const wording = make('div');
+    wording.append(text, list);
+    status.replaceChildren(wording, run);
+  }
+  /** The waiting updates, one after the other: each one settles itself. */
+  async function settle(): Promise<void> {
+    const now = editFeedback.status();
+    if (now.state !== 'pending' || state.busy) return;
+    for (const update of now.updates) {
+      try {
+        await editFeedback.update(update.scope, () => update.run());
+        editFeedback.settle(update.key);
+      } catch (error) {
+        actions.toast(error instanceof Error ? error.message : String(error), true);
+        return;
+      }
+    }
+  }
+  status.hidden = true;
+  editFeedback.subscribe(now => on && showStatus(now));
+
+  root.append(make('div', 'bt-neat'), title, menu, search, top, tools.side, card.element, scale, tools.dock, view, status, settings.element);
+
+  /** The part of the map the panels leave free, in pixels of the map. */
+  function room(): { left: number; top: number; right: number; bottom: number } {
+    const map = query('#map')!;
+    return { left: 24, top: 100, right: map.clientWidth - (settings.isOpen() && !compact.matches ? settings.element.offsetWidth + 24 : 24), bottom: map.clientHeight - (compact.matches ? 10 : tools.dock.offsetHeight + 40) };
+  }
+
+  // ---- what the page shows
+  let world = state.world;
+  function sync(): void {
+    if (!on) return;
+    if (world !== state.world) {
+      const first = !world && !!state.world;
+      world = state.world;
+      settings.drawn();
+      if (first && tools.current() === 'new') tools.choose('select');
+    }
+    document.body.classList.toggle('beta-settings', settings.isOpen());
+    document.body.classList.toggle('beta-empty', !state.world);
+    const main = state.world?.settlements?.find(place => place.main);
+    if (state.world) setPlain(nameText, state.settings.naming?.title || (main && settlementDisplayName(state.world, main.key, state.settings)) || words('This map'));
+    else setText(nameText, 'New map');
+    const broken = !!state.world && mapNotInCode(state.settings, state.world, state.mods);
+    code.dataset.state = broken ? 'broken' : state.world ? 'whole' : '';
+    code.disabled = !state.world || broken;
+    if (!state.world) setText(codeText, 'Nothing drawn yet');
+    else if (broken) setText(codeText, 'Edited by hand: the code no longer rebuilds this map');
+    else {
+      const shown = query('#city-code-current')?.textContent?.trim() ?? '';
+      if (/\w/.test(shown)) setText(codeText, 'Code {code} rebuilds this map', { code: shown.slice(0, 14) });
+      else {
+        code.dataset.state = '';
+        code.disabled = true;
+        setText(codeText, 'No code for this map: save it to keep it');
+      }
+    }
+    for (const [mine, source] of [
+      [undo, '#history-undo'],
+      [redo, '#history-redo'],
+    ] as const) {
+      const from = query<HTMLButtonElement>(source);
+      mine.disabled = !from || from.disabled;
+      mine.title = from?.title ?? '';
+    }
+    setPlain(undoText, (!undo.disabled && query('#history-undo')?.title) || words('Undo'));
+    setPlain(everythingCount, settings.total() ? String(settings.total()) : '');
+    everything.setAttribute('aria-pressed', String(settings.isOpen()));
+    setPlain(scaleText, query('#scale-label')?.textContent ?? '');
+    rule.style.width = `${Math.min(150, query('.scale-line')?.offsetWidth || 100)}px`;
+    const style = query<HTMLSelectElement>('#map-style');
+    setPlain(lookText, style?.selectedOptions[0]?.textContent ?? '');
+    tilt.setAttribute('aria-pressed', String(!!state.world && isTilted(state.client.viewer.getView())));
+    dark.setAttribute('aria-pressed', String(theme.theme() === 'dark'));
+    setText(findText, 'Find a setting, a place, an action');
+    field.placeholder = findText.textContent!;
+    const source = query<HTMLSelectElement>('#language-select');
+    if (source && languages.options.length !== source.options.length) languages.innerHTML = source.innerHTML;
+    if (source) languages.value = source.value;
+    tools.sync();
+    card.sync();
+    if (settings.isOpen()) settings.sync();
+  }
+  const findText = make('span');
+  let queued = false;
+  /** One refresh after the page's own controls have taken the change. */
+  const later = (): void => {
+    if (!on || queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      sync();
+    });
+  };
+  for (const key of ['updateWorld', 'setBusy', 'syncControls', 'syncDisplayWidgets'] as const) {
+    const run = actions[key] as (...args: unknown[]) => unknown;
+    (actions as unknown as Record<string, unknown>)[key] = (...args: unknown[]) => {
+      const result = run(...args);
+      later();
+      return result;
+    };
+  }
+  window.addEventListener('v2-recipe-change', later);
+  // The page writes its scale after the frame it describes.
+  const shownScale = query('#scale-label');
+  if (shownScale) new MutationObserver(() => on && setPlain(scaleText, shownScale.textContent ?? '')).observe(shownScale, { childList: true, characterData: true, subtree: true });
+  // No form is read while the map moves: the view buttons follow once it rests.
+  let moving = 0;
+  state.client.viewer.onCamera(() => {
+    if (!on) return;
+    clearTimeout(moving);
+    moving = window.setTimeout(later, 120);
+  });
+
+  return {
+    show(next) {
+      if (on === next) return;
+      on = next;
+      if (on) {
+        query('#app')!.append(root);
+        theme.show(true);
+        // Its windows open from a panel this interface does not show.
+        loan.take(query('#terrain-sketch-host'), root);
+        settings.lend();
+        settings.drawn();
+        world = state.world;
+        tools.start();
+      } else {
+        settings.close();
+        document.body.classList.remove('beta-settings', 'beta-empty');
+        delete document.body.dataset.betaUse;
+        card.close();
+        tools.stop();
+        settings.giveBack();
+        theme.show(false);
+        root.remove();
+      }
+      window.dispatchEvent(new Event('resize'));
+      sync();
+    },
+  };
+}

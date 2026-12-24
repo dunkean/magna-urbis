@@ -1,0 +1,391 @@
+/**
+ * "All settings": the four families of the page's own forms in one docked panel, with their groups, a search over every
+ * setting, the "Changed" filter and the button that redraws the family. The forms are the page's live ones, borrowed:
+ * this module only shows one group at a time, marks what is changed and finds things.
+ */
+import type { PageActions, PageState } from '../page/contract';
+import type { V2Settings } from '../contracts';
+import type { IconId } from '../stageIcons';
+import { cloneRecipe } from '../editHistory';
+import { defaultSettings } from '../settings';
+import { numberLocale } from '../i18n';
+import { isChanged, pendingChanges, resetSetting, type SettingsFamily } from './changes';
+import { button, make, painted, query, setPlain, setText, square, words } from './dom';
+import type { Loan } from './loan';
+import { mountLook } from './look';
+
+interface FamilyDef {
+  id: SettingsFamily;
+  label: string;
+  icon: IconId;
+  /** The section of the family, and its blocks of the first group, "Main choices". */
+  home: string;
+  main: string[];
+  /** The container of the other groups, and its sections. */
+  panel: string;
+  section: string;
+  heading: string;
+}
+const FAMILIES: FamilyDef[] = [
+  { id: 'land', label: 'Land', icon: 'family-relief', home: '#family-region', main: ['.relief-shared', '.family-method', '.relief-sidebar-tools', '.region-general'], panel: '#relief-advanced', section: '.relief-theme', heading: '.relief-theme-head' },
+  { id: 'places', label: 'Places', icon: 'family-settlements', home: '#family-settlements', main: ['.family-general'], panel: '#family-settlements > .workbench-advanced', section: ':scope > .advanced-grid > *', heading: '.stage-name' },
+  { id: 'town', label: 'Town', icon: 'family-city', home: '#family-cities', main: ['.family-city-scope', '.family-general'], panel: '#family-cities > .workbench-advanced', section: ':scope > .advanced-grid > *', heading: '.stage-name' },
+  { id: 'look', label: 'Look', icon: 'family-display', home: '.bt-look-main', main: [':scope > *'], panel: '.view-strip > .workbench-advanced', section: ':scope > .advanced-grid > *', heading: 'h2, h3' },
+];
+const RUN: Record<'land' | 'places' | 'town', { label: string; replaces: string; keeps: string; run(actions: PageActions): Promise<unknown> }> = {
+  land: { label: 'Redraw the land', replaces: 'the land, its rivers, roads and towns', keeps: 'the settings and the look of the map', run: actions => actions.runFamily('region') },
+  places: { label: 'Redraw the places', replaces: 'the places, the roads between them and {count} buildings', keeps: 'the land and its rivers', run: actions => actions.runFamily('settlements') },
+  town: { label: 'Redraw the towns', replaces: 'streets, lots and {count} buildings', keeps: 'the land, the places, the names and what you protected', run: actions => actions.runFamily('cities') },
+};
+const ICONS: [RegExp, IconId][] = [
+  [/hydro|water|river|coast/, 'family-water'],
+  [/neural/, 'source-neural'],
+  [/heightmap|datum/, 'source-heightmap'],
+  [/source|noise/, 'source-procedural'],
+  [/climate|season|light|effects|lighting/, 'display-light'],
+  [/roads|streets/, 'display-roads'],
+  [/house|building|programme/, 'display-buildings'],
+  [/parcel|quarter|cover|vegetation|ground/, 'display-ground'],
+  [/text|label|naming|name/, 'display-labels'],
+  [/export|definition|dataviz/, 'display-layers'],
+  [/style|palette/, 'display-palette'],
+];
+const iconFor = (section: Element, fallback: IconId): IconId => {
+  const key = `${section.id} ${section.className} ${(section as HTMLElement).dataset.stage ?? ''}`.toLowerCase().replace(/advanced-card|render-theme\b|relief-theme|stage-row|style-studio-card/g, '');
+  return ICONS.find(([pattern]) => pattern.test(key))?.[1] ?? fallback;
+};
+const FIELD = '.parameter-field, .stage-field, .regional-population-field, .style-studio-param, .regional-exit-row';
+/** Fields a group shows (one form row each). */
+const fieldsOf = (host: Element): HTMLElement[] => Array.from(host.querySelectorAll<HTMLElement>(FIELD)).filter(field => !field.parentElement?.closest(FIELD));
+const caption = (field: Element): string => (field.querySelector('.parameter-caption, .label, label, .regional-exit-name') ?? field).textContent?.replace(/\s+/g, ' ').trim() ?? '';
+const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+export interface Found {
+  label: string;
+  where: string;
+  open(): void;
+}
+export interface SettingsPanel {
+  element: HTMLElement;
+  open(family?: SettingsFamily, group?: string): void;
+  close(): void;
+  isOpen(): boolean;
+  sync(): void;
+  /** The map on screen now holds these settings. */
+  drawn(): void;
+  find(text: string, limit: number): Found[];
+  total(): number;
+  lend(): void;
+  giveBack(): void;
+}
+
+export function mountSettings(state: PageState, actions: PageActions, loan: Loan, changed: () => void): SettingsPanel {
+  const element = make('section', 'bt-pane bt-settings');
+  element.hidden = true;
+  element.id = 'beta-settings';
+  const tabs = make('div', 'bt-tabs'),
+    head = make('div', 'bt-settings-find'),
+    find = make('input'),
+    all = button('All', () => filter(false)),
+    onlyChanged = button('Changed', () => filter(true)),
+    changedCount = make('small'),
+    index = make('nav', 'bt-index'),
+    body = make('div', 'bt-settings-body'),
+    foot = make('footer', 'bt-settings-foot bt-advanced');
+  tabs.setAttribute('role', 'tablist');
+  find.type = 'search';
+  const choice = make('div', 'bt-segments');
+  onlyChanged.append(changedCount);
+  choice.append(all, onlyChanged);
+  head.append(find, choice);
+  element.append(
+    tabs,
+    square('close', 'Close', () => close()),
+    head,
+    index,
+    body,
+    foot,
+  );
+
+  let family: SettingsFamily = 'land',
+    onlyWhatChanged = false,
+    lent = false,
+    drawnSettings: V2Settings | undefined;
+  const group: Record<SettingsFamily, string> = { land: '', places: '', town: '', look: '' },
+    base = defaultSettings();
+
+  const parts = FAMILIES.map(def => {
+    const tab = make('button', 'bt-tab'),
+      count = make('small');
+    tab.setAttribute('role', 'tab');
+    tab.append(painted(def.icon), make('span', 'bt-serif', def.label), count);
+    tab.onclick = () => open(def.id);
+    tabs.append(tab);
+    // The live elements, known once they are borrowed.
+    return { def, tab, count, home: undefined as HTMLElement | undefined, panel: undefined as HTMLElement | undefined };
+  });
+  const part = (id: SettingsFamily) => parts.find(entry => entry.def.id === id)!;
+  const lookHome = make('div', 'bt-look-main');
+  body.append(lookHome);
+  const look = mountLook(loan, lookHome);
+
+  function lend(): void {
+    if (lent) return;
+    lent = true;
+    for (const entry of parts) {
+      entry.home = query(entry.def.home) ?? undefined;
+      entry.panel = query(entry.def.panel) ?? undefined;
+      entry.panel?.classList.add('bt-groups');
+    }
+    // The forms find their own controls from this root: it moves whole, and the panel only chooses what shows.
+    loan.take(query('#terrain-controls'), body);
+    loan.take(part('look').panel, body);
+    look.lend();
+  }
+  /** Gives the forms back as they were. */
+  function giveBack(): void {
+    lent = false;
+    for (const { home, panel } of parts) {
+      home?.classList.remove('bt-on');
+      panel?.classList.remove('bt-on', 'bt-groups');
+      for (const element of [home, panel]) element?.querySelectorAll('.bt-off, .bt-miss, .bt-changed').forEach(each => each.classList.remove('bt-off', 'bt-miss', 'bt-changed'));
+      home?.parentElement?.querySelectorAll('.bt-default').forEach(each => each.remove());
+      panel?.querySelectorAll('.bt-default').forEach(each => each.remove());
+    }
+    loan.giveBack();
+  }
+  /** The blocks of the first group, then the sections of the others. */
+  const mainOf = ({ def, home }: (typeof parts)[number]): HTMLElement[] => (home ? def.main.flatMap(selector => Array.from(home.querySelectorAll<HTMLElement>(selector.startsWith(':') ? selector : `:scope > ${selector}`))) : []);
+  const fieldsIn = (blocks: readonly HTMLElement[]): HTMLElement[] => blocks.flatMap(block => fieldsOf(block)).filter(usable);
+  /** A field the page itself hides is not a setting of this map. */
+  const usable = (field: HTMLElement): boolean => !field.hidden && !field.hasAttribute('data-chain-hidden');
+  const allFields = (entry: (typeof parts)[number]): HTMLElement[] => fieldsIn([...mainOf(entry), ...sectionsOf(entry)]);
+  const sectionsOf = ({ def, panel }: (typeof parts)[number]): HTMLElement[] => (panel ? Array.from(panel.querySelectorAll<HTMLElement>(def.section)).filter(section => !section.hidden && section.childElementCount > 0) : []);
+  const titleOf = (def: FamilyDef, section: HTMLElement): string => {
+    const heading = section.querySelector<HTMLElement>(def.heading);
+    const own = heading && Array.from(heading.childNodes).find(node => node.textContent?.trim() && !(node instanceof HTMLElement && node.matches('.stage-actions, .relief-theme-enabled, button')));
+    return own?.textContent?.trim() || heading?.textContent?.trim() || '';
+  };
+  const keyOf = (section: HTMLElement): string => section.id || section.dataset.stage || section.className;
+
+  /** The list of groups, with the number of settings of each and a mark where something is changed. */
+  function drawIndex(): void {
+    const entry = part(family),
+      sections = sectionsOf(entry);
+    const rows: HTMLButtonElement[] = [];
+    const row = (key: string, title: string, icon: IconId, count: number, marked: boolean): void => {
+      const item = make('button', marked ? 'bt-marked' : ''),
+        name = make('span'),
+        number = make('small');
+      setPlain(name, title);
+      setPlain(number, count ? String(count) : '');
+      item.append(painted(icon), name, number);
+      item.setAttribute('aria-current', String(group[family] === key));
+      item.onclick = () => {
+        group[family] = key;
+        find.value = '';
+        onlyWhatChanged = false;
+        show();
+        body.scrollTop = 0;
+      };
+      rows.push(item);
+    };
+    const anyChanged = (fields: HTMLElement[]): boolean => fields.some(field => field.classList.contains('bt-changed'));
+    const mainFields = fieldsIn(mainOf(entry));
+    row('', words('Main choices'), entry.def.icon, mainFields.length + (family === 'look' ? look.fields() : 0), anyChanged(mainFields));
+    for (const section of sections) {
+      const fields = fieldsIn([section]);
+      row(keyOf(section), titleOf(entry.def, section), iconFor(section, entry.def.icon), fields.length, anyChanged(fields));
+    }
+    index.replaceChildren(...rows);
+  }
+
+  function mark(): void {
+    let marks = 0;
+    const towns = family !== 'town' ? [] : (state.world?.settlements ?? []).map(place => place.key).filter(key => state.cityScope === 'all' || state.selectedCities.has(key));
+    for (const field of allFields(part(family))) {
+      const path = field.dataset.fieldPath ?? (field.querySelector<HTMLElement>('[data-option]')?.dataset.option ? `options.${field.querySelector<HTMLElement>('[data-option]')!.dataset.option}` : field.dataset.demographicField),
+        input = field.querySelector<HTMLInputElement | HTMLSelectElement>('[data-setting-path], [data-option], input, select');
+      if (!path || !input) continue;
+      const is = isChanged(path, state.settings, base, towns);
+      field.classList.toggle('bt-changed', is);
+      if (is) marks++;
+      const back = field.querySelector<HTMLButtonElement>(':scope > .bt-default');
+      if (is && !back) {
+        const reset = square('undo', 'Back to the default', () => {
+          resetSetting(path, state.settings, base, towns);
+          void actions.syncControls();
+          actions.touchRecipe();
+        });
+        reset.classList.add('bt-default');
+        field.append(reset);
+      } else if (!is) back?.remove();
+    }
+    setPlain(changedCount, marks ? String(marks) : '0');
+  }
+
+  /** Shows the group, the found settings, or the changed ones. */
+  function show(): void {
+    const wanted = plain(find.value.trim()),
+      filtering = !!wanted || onlyWhatChanged,
+      entry = part(family),
+      sections = sectionsOf(entry);
+    if (group[family] && !sections.some(section => keyOf(section) === group[family])) group[family] = '';
+    for (const { def, home, panel, tab } of parts) {
+      const here = def.id === family;
+      home?.classList.toggle('bt-on', here && (filtering || !group[family] || def.id === 'places' || def.id === 'town'));
+      panel?.classList.toggle('bt-on', here && (filtering || !!group[family]));
+      tab.setAttribute('aria-selected', String(def.id === family));
+    }
+    element.dataset.family = family;
+    element.classList.toggle('bt-filtering', filtering);
+    const matches = (field: HTMLElement): boolean => (!wanted || plain(`${caption(field)} ${field.dataset.fieldPath ?? ''}`).includes(wanted)) && (!onlyWhatChanged || field.classList.contains('bt-changed'));
+    let hits = 0;
+    const mains = mainOf(entry);
+    for (const block of [...mains, ...sections]) {
+      const key = mains.includes(block) ? '' : keyOf(block);
+      let any = false;
+      for (const field of fieldsOf(block)) {
+        const hit = !filtering || matches(field);
+        field.classList.toggle('bt-miss', !hit);
+        if (hit && filtering) hits++;
+        any ||= hit;
+      }
+      block.classList.toggle('bt-off', filtering ? !any : key !== group[family]);
+    }
+    all.setAttribute('aria-pressed', String(!onlyWhatChanged));
+    onlyChanged.setAttribute('aria-pressed', String(onlyWhatChanged));
+    setText(none, onlyWhatChanged ? 'Nothing is changed here: every setting has its default.' : 'No setting with this name.');
+    none.hidden = !filtering || hits > 0;
+    drawIndex();
+  }
+  const none = make('p', 'bt-none');
+  body.append(none);
+  function filter(next: boolean): void {
+    onlyWhatChanged = next;
+    show();
+  }
+  find.oninput = show;
+
+  // ---- what a redraw replaces
+  const replaces = make('span'),
+    keeps = make('span'),
+    run = button('', () => void redraw(), 'bt-redraw'),
+    runLabel = make('span'),
+    drop = button('Drop changes', () => void dropChanges(), 'bt-quiet'),
+    facts = make('dl');
+  run.append(runLabel);
+  facts.append(make('dt', 'bt-red', 'Replaces'), make('dd'), make('dt', 'bt-green', 'Keeps'), make('dd'));
+  facts.children[1].append(replaces);
+  facts.children[3].append(keeps);
+  const buttons = make('div', 'bt-run');
+  buttons.append(run, drop);
+  foot.append(facts, buttons, look.foot);
+  async function redraw(): Promise<void> {
+    if (family === 'look' || state.busy) return;
+    await RUN[family].run(actions);
+  }
+  async function dropChanges(): Promise<void> {
+    if (!drawnSettings || state.busy) return;
+    const { appearance, naming, pins } = state.settings;
+    state.settings = { ...cloneRecipe(drawnSettings), appearance, naming, pins };
+    await actions.syncControls();
+    actions.touchRecipe();
+    sync();
+  }
+  function syncFoot(): void {
+    const looking = family === 'look';
+    facts.hidden = buttons.hidden = looking;
+    look.foot.hidden = !looking;
+    if (family === 'look') return;
+    const { label, replaces: gone, keeps: kept } = RUN[family],
+      count = state.world?.settlements?.reduce((sum, place) => sum + (place.urban?.buildings.length ?? 0), state.world.urban?.buildings.length ?? 0) ?? 0,
+      waiting = drawnSettings ? pendingChanges(state.settings, drawnSettings)[family].length : 0;
+    setText(runLabel, state.world ? label : 'Draw the map');
+    setText(replaces, state.world ? gone : 'the empty map', { count: count.toLocaleString(numberLocale()) });
+    setText(keeps, kept);
+    run.classList.toggle('bt-waiting', waiting > 0);
+    run.disabled = state.busy;
+    drop.hidden = !waiting;
+  }
+
+  function open(next: SettingsFamily = family, section?: string): void {
+    lend();
+    family = next;
+    if (section !== undefined) group[family] = section;
+    element.hidden = false;
+    look.sync();
+    mark();
+    show();
+    syncFoot();
+    setText(findHint, 'Find in these settings');
+    find.placeholder = findHint.textContent!;
+    changed();
+  }
+  const findHint = make('span');
+  function close(): void {
+    element.hidden = true;
+    changed();
+  }
+  function sync(): void {
+    for (const entry of parts) setPlain(entry.count, lent ? String(allFields(entry).length + (entry.def.id === 'look' ? look.fields() : 0)) : '');
+    if (element.hidden) return;
+    look.sync();
+    mark();
+    show();
+    syncFoot();
+  }
+  let queued = 0;
+  const later = (): void => {
+    if (!queued)
+      queued = requestAnimationFrame(() => {
+        queued = 0;
+        sync();
+      });
+  };
+  // A slider moving under the pointer must not wait for the whole panel: marks follow the committed value.
+  body.addEventListener('change', later);
+
+  return {
+    element,
+    open,
+    close,
+    sync,
+    lend,
+    giveBack,
+    isOpen: () => !element.hidden,
+    drawn: () => (drawnSettings = cloneRecipe(state.settings)),
+    total: () => parts.reduce((sum, entry) => sum + allFields(entry).length, look.fields()),
+    find(text, limit) {
+      lend();
+      const wanted = plain(text.trim()),
+        out: Found[] = [];
+      if (!wanted) return out;
+      for (const entry of parts) {
+        const mains = mainOf(entry);
+        for (const block of [...mains, ...sectionsOf(entry)]) {
+          const own = mains.includes(block),
+            where = `${words(entry.def.label)} › ${own ? words('Main choices') : titleOf(entry.def, block)}`;
+          for (const field of fieldsIn([block])) {
+            const label = caption(field);
+            if (!plain(label).includes(wanted)) continue;
+            out.push({
+              label,
+              where,
+              open() {
+                find.value = '';
+                onlyWhatChanged = false;
+                open(entry.def.id, own ? '' : keyOf(block));
+                field.scrollIntoView({ block: 'center' });
+                field.classList.add('bt-found');
+                setTimeout(() => field.classList.remove('bt-found'), 2000);
+              },
+            });
+            if (out.length >= limit) return out;
+          }
+        }
+      }
+      return out;
+    },
+  };
+}

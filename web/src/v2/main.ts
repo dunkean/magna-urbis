@@ -64,6 +64,7 @@ import { mountPageBoot } from './page/bootstrap';
 import { mountPhoneLayout } from './page/phoneLayout';
 import { mountEditHistory } from './page/editHistory';
 import { mountSimpleInterface } from './simple/shell';
+import { mountBetaInterface } from './beta/index';
 import { startJournal } from './deviceJournal';
 import { onDisplayQualityChange } from '../render/displayQuality';
 import { registerMessages } from './i18n';
@@ -111,4 +112,6 @@ mountPhoneLayout();
 mountEditHistory(state);
 // The second interface drives every control mounted above.
 mountSimpleInterface(state, actions);
+// The new interface borrows the same controls; its code loads only when it is chosen.
+await mountBetaInterface(state, actions);
 await mountPageBoot(state, actions);

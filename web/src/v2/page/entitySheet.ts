@@ -41,6 +41,8 @@ registerMessages(
     }).map(([en, fr]) => [en, { en, fr }]),
   ),
 );
+/** Announces the picked entity and those that hold it (`detail`), or nothing when the sheet closes. */
+export const SHEET_EVENT = 'v2-entity-sheet';
 /** Pixels round the click within which a line (road, wall, river) is picked. */
 const PICK_PX = 6;
 /** Edit modes that keep the sheet: the selection itself and the runs it starts. */
@@ -162,7 +164,9 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     host().hidden = true;
     state.selectionOutline.set();
     pickBuilding(state, null);
+    announce();
   }
+  const announce = (): void => void window.dispatchEvent(new CustomEvent<readonly Entity[]>(SHEET_EVENT, { detail: chain }));
   /** Outlines the shown entity and makes it the page's picked building (or clears that pick). */
   function outline(): void {
     const [entity] = chain;
@@ -349,6 +353,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     render();
     root.scrollTop = 0;
     outline();
+    announce();
   }
   /** The displayed world changed: the same entity, found again where it was picked. */
   function refreshEntitySheet(): void {

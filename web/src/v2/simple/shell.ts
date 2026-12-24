@@ -28,12 +28,12 @@ import { formatDistance, getDistanceUnit } from '../units';
 import { simpleIcon, type SimpleIcon } from './icons';
 import { mountTownPlacer, type PlacementIssue } from './townPlacer';
 import { say } from './messages';
+import { chooseInterface, INTERFACE_EVENT, wantedInterface } from '../beta/choice';
 import satellite from './assets/style-satellite.webp';
 import parchment from './assets/style-parchment.webp';
 import topographic from './assets/style-topographic.webp';
 import cadastre from './assets/style-cadastre.webp';
 
-const STORAGE_KEY = 'magna-urbis-interface';
 type Step = 'terrain' | 'towns' | 'style' | 'edit';
 type Bar = 'relief' | 'land' | 'place' | 'pending';
 interface Tool {
@@ -313,8 +313,10 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   menu.popover = 'auto';
   const full = make('button', '', 'Full interface');
   full.id = 'simple-leave';
-  full.onclick = () => setSimple(false);
-  const menuActions = [full, action('Import a real place', '#osm-open'), action('Azgaar map', '#city-code-open'), action('Battlemaps', '#battlemaps-open'), action('Settings and engines', '#hardware-open'), action('Recent changes', '#changelog-open')];
+  full.onclick = () => chooseInterface('full');
+  const beta = make('button', '', 'New interface');
+  beta.onclick = () => chooseInterface('beta');
+  const menuActions = [full, beta, action('Import a real place', '#osm-open'), action('Azgaar map', '#city-code-open'), action('Battlemaps', '#battlemaps-open'), action('Settings and engines', '#hardware-open'), action('Recent changes', '#changelog-open')];
   const languages = make('select');
   languages.id = 'simple-language';
   languages.onchange = () => enter('#language-select', languages.value);
@@ -438,7 +440,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     words.append(make('b', '', 'Advanced'), make('small', '', text));
     button.append(words, '›');
     button.onclick = () => {
-      setSimple(false);
+      chooseInterface('full');
       open();
     };
     return button;
@@ -866,19 +868,17 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     root.querySelectorAll('[data-l10n-keep]').forEach(element => written.has(element) && setText(element, written.get(element)!));
     root.querySelectorAll<HTMLElement>('[data-simple-title]').forEach(element => setTitle(element, element.dataset.simpleTitle!));
     setText(enterSimple, 'Simple interface');
+    setText(enterBeta, 'New interface');
     if (languages.options.length) languages.innerHTML = '';
     render(true);
   });
 
   // ---- the switch between both interfaces
-  function setSimple(next: boolean): void {
-    try {
-      localStorage.setItem(STORAGE_KEY, next ? 'simple' : 'full');
-    } catch {
-      /* Private mode: the choice lasts as long as the page. */
-    }
-    show(next);
-  }
+  window.addEventListener(INTERFACE_EVENT, event => {
+    const next = (event as CustomEvent<string>).detail;
+    show(next === 'simple');
+    if (next === 'beta') openEditor(false);
+  });
   function show(next: boolean): void {
     next &&= !compact.matches;
     if (on === next) return;
@@ -893,7 +893,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   }
   /** The Editor tab of the full interface: the land tools stand on the right of the map while it is open. */
   function openEditor(next: boolean): void {
-    next &&= !on && !compact.matches;
+    next &&= !on && !compact.matches && !document.body.classList.contains('beta-ui');
     if (editing === next) return;
     editing = next;
     render();
@@ -908,17 +908,12 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     cancelStandalonePlacement();
     choose('place');
   };
-  enterSimple.onclick = () => setSimple(true);
-  query('.project-actions')!.before(enterSimple);
-  const wanted = (): boolean => {
-    const asked = new URLSearchParams(location.search).get('ui');
-    if (asked) return asked === 'simple';
-    try {
-      return localStorage.getItem(STORAGE_KEY) === 'simple';
-    } catch {
-      return false;
-    }
-  };
+  enterSimple.onclick = () => chooseInterface('simple');
+  const enterBeta = make('button', '', 'New interface');
+  enterBeta.id = 'beta-enter';
+  enterBeta.onclick = () => chooseInterface('beta');
+  query('.project-actions')!.before(enterSimple, enterBeta);
+  const wanted = (): boolean => wantedInterface() === 'simple';
   compact.addEventListener('change', () => {
     show(wanted());
     openEditor(state.chain.family() === 'map');

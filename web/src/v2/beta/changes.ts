@@ -1,0 +1,63 @@
+/** What differs between two sets of settings: the "Changed" filter, and what a redraw has to take into account. */
+import { readSettingPath, writeSettingPath } from '../parameterForm';
+import type { V2Settings } from '../contracts';
+
+export type SettingsFamily = 'land' | 'places' | 'town' | 'look';
+
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
+const isGroup = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+/** `undefined`, an empty group and a missing key all mean "automatic". */
+const empty = (value: unknown): boolean => value === undefined || (isGroup(value) && Object.values(value).every(empty));
+
+/** Paths of the values that differ. */
+export function differences(a: unknown, b: unknown, path = ''): string[] {
+  if (same(a, b) || (empty(a) && empty(b))) return [];
+  if ((isGroup(a) || empty(a)) && (isGroup(b) || empty(b)) && (isGroup(a) || isGroup(b))) {
+    const left = (a ?? {}) as Record<string, unknown>,
+      right = (b ?? {}) as Record<string, unknown>;
+    return [...new Set([...Object.keys(left), ...Object.keys(right)])].flatMap(key => differences(left[key], right[key], path ? `${path}.${key}` : key));
+  }
+  return [path];
+}
+
+const LAND_OPTIONS = /^options\.(biome|relief|seed|extent|coast)/;
+/** The family whose redraw takes a changed setting into account; the look and the names show at once. */
+export function familyOf(path: string): SettingsFamily | undefined {
+  // Written by the Town forms with their first value.
+  if (path === 'urban.backend') return undefined;
+  if (/^(terrain|decor)\b/.test(path) || LAND_OPTIONS.test(path) || path === 'extent') return 'land';
+  if (/^region\b/.test(path)) return 'places';
+  if (/^(urban|local|options)\b/.test(path)) return 'town';
+  return undefined;
+}
+export function pendingChanges(now: V2Settings, drawn: V2Settings): Record<'land' | 'places' | 'town', string[]> {
+  const out = { land: [] as string[], places: [] as string[], town: [] as string[] };
+  for (const path of differences(now, drawn)) {
+    const family = familyOf(path);
+    if (family && family !== 'look') out[family].push(path);
+  }
+  return out;
+}
+
+/** The forms name a setting from the root of the recipe, of its region part or of its urban part. */
+const ROOTS = [(s: V2Settings): unknown => s, (s: V2Settings): unknown => s.region, (s: V2Settings): unknown => s.urban, (s: V2Settings): unknown => s.region?.demography];
+/** The Town forms may write the values of some towns only (`towns`: the ones they are set to). */
+const rootsOf = (towns: readonly string[]): ((s: V2Settings) => unknown)[] => [
+  ...towns.map(
+    key =>
+      (s: V2Settings): unknown =>
+        s.urban?.local?.[key],
+  ),
+  ...ROOTS,
+];
+
+/** True when the recipe holds another value than a new page does for the control of `path`. */
+export const isChanged = (path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): boolean => rootsOf(towns).some(root => !same(readSettingPath(root(now), path) ?? undefined, readSettingPath(root(base), path) ?? undefined));
+/** Puts back what a new page has for the control of `path`: its value, or automatic. */
+export function resetSetting(path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): void {
+  for (const root of rootsOf(towns)) {
+    const mine = root(now),
+      own = readSettingPath(root(base), path);
+    if (isGroup(mine) && !same(readSettingPath(mine, path), own)) writeSettingPath(mine, path, own === undefined ? undefined : structuredClone(own));
+  }
+}
