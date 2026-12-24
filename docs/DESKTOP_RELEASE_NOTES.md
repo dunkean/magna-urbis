@@ -14,6 +14,13 @@
 - New interface: the export starts with what the file is for, and its frame lies on the live map: A4 and A3 at 300 dpi, square, 16:9, or a table of 20 × 15 to 40 × 30 squares. Pull it by its corners.
 - New interface: a title, a scale in kilometres or miles, a north and a ruled border can be put on an exported picture, and dragged where they look right. Names are written at a size that reads on paper.
 - New interface: Frame a battle, on the card of a town or a building, lays a table of squares there for Foundry, Roll20, Owlbear or a universal VTT.
+- Battles are drawn at the scale of the figures: grass, earth and pebbles, leafy trees, tiled farm roofs, market stalls, barrels, carts, woodpiles, doorsteps and lanterns. Each can be left out, in every style.
+- Virtual tabletop scenes come with their walls: buildings stop figures and hide what is behind them. In Foundry VTT their roofs stay visible.
+- Houses, barns, churches and farms have doors that open. Fences, hedges, parapets and quay edges stop figures but not sight in Foundry VTT and Roll20.
+- Choose Day, Dusk or Night for a tabletop scene: lanterns light inns, temples, town gates and main streets.
+- Tabletop squares are 5 ft when the map counts in feet or yards. Scenes are named after the place, with a shorter guide in your language.
+- Battlemap to print: a PDF of A4 or Letter sheets, an inch a square, with marks to cut along. Battlemap picture: a PNG for any other table.
+- Battlemaps: paint the framed view now, without any AI or key, then open it animated or download it. Only the part of the map left in sight is taken.
 - A page closed right after a new map comes back with the finished map, not one of its stages.
 - New interface: the last four maps are kept in the browser and offered on the new-map page and in Open, also after a reload.
 - New interface: every culture can be chosen for a town or a new map, those of the climate first.
@@ -30,7 +37,7 @@
 - Draw a river is directly in the Water tray, and clicking it again keeps the points already drawn.
 - Fly along any street, road or river from its card or from the search, and let the sun move from dawn to night.
 - Make a video (720p or 1080p), numbered pictures, or a Blender file with the camera and the sun already animated.
-- 3D exports: one named object per building, standing on its own foot, ready to be moved or animated in Blender.
+- 3D exports: one named object per building, ready to be moved or animated in Blender. OBJ and Unity files have them too; in glTF each stands on its own foot.
 - Imported real places: buildings keep their real names, and their storeys, height, roof and removal show in the top view, in 3D and in every export.
 - Moving a town: Put it here and Put it back stand beside the moved town, Enter and Escape do the same, and the town whose card is open is already chosen.
 - The first town placed on an empty map keeps the culture and the name you give it.

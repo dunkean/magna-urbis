@@ -42,7 +42,11 @@ export function battlemapFrame(view: View, width: number, height: number, mapSiz
   return { x0: inside(view.cx, size.width), y0: inside(view.cy, size.height), ...size };
 }
 
-export async function captureBattlemap(host: CaptureHost): Promise<BattlemapDraft> {
+/** Longest side of a picture painted here (px): a square of 1.5 m keeps 100 of them up to 45 m. */
+const PAINTED_SIDE = 3000;
+
+/** `painted`: the map's own picture at the scale of the figures, ready to play on, comes with the capture. */
+export async function captureBattlemap(host: CaptureHost, painted = false): Promise<BattlemapDraft & { picture?: Blob }> {
   const world = host.getWorld();
   if (!world) throw new Error(translate(T.noMap));
   const settings = host.getSettings(),
@@ -54,11 +58,17 @@ export async function captureBattlemap(host: CaptureHost): Promise<BattlemapDraf
   const source = await host.exportPng(world, settings, resolved, picture, { labels: false });
   const { captureScene } = await import('./captureScene');
   const scene = await captureScene(world, settings, frame);
+  let finished: Blob | undefined;
+  if (painted) {
+    const area = { x: frame.x0, y: frame.y0, width: frame.width, height: frame.height },
+      { battlePicture } = await import('./ground');
+    finished = await battlePicture(await host.exportPng(world, settings, resolved, orthographicExportFrame(area, PAINTED_SIDE), { labels: false }), world, settings, area, { ground: true, props: true });
+  }
   const middle = { x: frame.x0 + frame.width / 2, y: frame.y0 + frame.height / 2 },
     near = [...(world.settlements ?? [])].sort((a, b) => Math.hypot(a.center.x - middle.x, a.center.y - middle.y) - Math.hypot(b.center.x - middle.x, b.center.y - middle.y))[0],
     place = near && Math.hypot(near.center.x - middle.x, near.center.y - middle.y) < near.radius + frame.width ? near : undefined;
   const label = place && CULTURES[place.culture ?? settings.options.culture]?.label;
   const prompt = battlemapPrompt(scene, { culture: label, climate: settings.terrain?.climate });
   const name = `${place?.name ?? 'Battlemap'} · ${Math.round(middle.x)}, ${Math.round(middle.y)}`;
-  return { name, frame, map: mapIdentity(world), place: place?.name, prompt, source, scene };
+  return { name, frame, map: mapIdentity(world), place: place?.name, prompt, source, scene, picture: finished };
 }

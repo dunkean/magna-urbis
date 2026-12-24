@@ -12,9 +12,11 @@ export const T = copy({
   ],
   title: ['Battlemaps', 'Battlemaps'],
   illustrate: ['Paint the framed view with GPT Image…', 'Peindre la vue cadrée avec GPT Image…'],
+  paint: ['Paint the framed view now', 'Peindre la vue cadrée maintenant'],
+  painting: ['Painting…', 'Peinture en cours…'],
   intro: [
-    'GPT Image paints the framed view with your own OpenAI key, and the battlemap joins this list. Or prepare the view, repaint it with the image tool of your choice, then drop the picture back on its card.',
-    'GPT Image peint la vue cadrée avec votre propre clé OpenAI, et la battlemap rejoint cette liste. Ou préparez la vue, repeignez-la avec l’outil d’image de votre choix, puis déposez l’image sur sa carte.',
+    'Frame a place on the map, then paint it: the battlemap joins this list, ready to open animated or to download. With your own OpenAI key, GPT Image can repaint it; any other image tool works too, by dropping its picture on the card.',
+    'Cadrez un lieu sur la carte, puis peignez-le : la battlemap rejoint cette liste, prête à être ouverte animée ou téléchargée. Avec votre propre clé OpenAI, GPT Image peut la repeindre ; tout autre outil d’image convient aussi, en déposant son image sur la fiche.',
   ],
   prepare: ['Prepare a battlemap', 'Préparer une battlemap'],
   preparing: ['Capturing the framed view…', 'Capture de la vue cadrée…'],

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Enclosure, Point } from '../../../rust/bridge/urban';
 import type { World } from '../../src/gen/types';
-import { uvttDocument, uvttFrame } from '../../src/v2/uvtt';
+import { tableScene, uvttDocument, uvttFrame, type UvttFrame } from '../../src/v2/uvtt';
 
 const ring = (x: number, y: number, w: number, h: number): Point[] => [
   { x, y },
@@ -11,23 +11,26 @@ const ring = (x: number, y: number, w: number, h: number): Point[] => [
 ];
 
 function townWorld(enclosure: Enclosure, footprint = ring(40, 40, 20, 10)): World {
-  const town = { layouts: [{ key: 'main', enclosures: [enclosure] }], scene: { buildings: [{ footprint: [{ outer: footprint, holes: [] }] }] } };
+  const town = { layouts: [{ key: 'main', quarters: [], streets: [], blocks: [], enclosures: [enclosure] }], scene: { buildings: [{ footprint: [{ outer: footprint, holes: [] }] }] } };
   return { stats: {}, debug: { v2RustCities: { main: town } } } as unknown as World;
 }
+
+const areaOf = ({ view, width, height }: UvttFrame) => ({ x: view.cx - width / view.scale / 2, y: view.cy - height / view.scale / 2, width: width / view.scale, height: height / view.scale });
+const documentOf = (world: World, frame: UvttFrame, image: string, buildings: boolean, city = true) => uvttDocument(tableScene(world, areaOf(frame), buildings, city), frame, image);
 
 const enclosure: Enclosure = { path: ring(10, 20, 90, 55), kind: 'wall', style: 'curtain', curtain_width_m: 4, gates: [{ x: 50, y: 20 }] };
 
 describe('Universal VTT export', () => {
   it('uses one physical projection for a rectangular image, walls and an interactive gate', () => {
     const frame = uvttFrame({ x: 10, y: 15, width: 150, height: 80 }, 1500, 5);
-    const map = uvttDocument(townWorld(enclosure), frame, 'embedded PNG', true);
+    const map = documentOf(townWorld(enclosure), frame, 'embedded PNG', true);
     expect(frame.width).toBe(1500);
     expect(frame.height).toBe(800);
     expect(frame.metresPerGrid).toBe(5);
     expect(map.format).toBe(0.3);
     expect(map.resolution).toEqual({ map_origin: { x: 0, y: 0 }, map_size: { x: 30, y: 16 }, pixels_per_grid: 50 });
     expect(map.image).toBe('embedded PNG');
-    expect(map.portals).toHaveLength(1);
+    expect(map.portals).toHaveLength(2);
     const gate = map.portals[0];
     expect(gate.closed).toBe(true);
     expect(gate.freestanding).toBe(false);
@@ -35,20 +38,18 @@ describe('Universal VTT export', () => {
     expect(gate.position.y).toBeCloseTo(0.9);
     const startsAndEnds = map.line_of_sight.flatMap(line => [line[0], line.at(-1)]);
     for (const endpoint of gate.bounds) expect(startsAndEnds).toContainEqual(endpoint);
-    expect(map.line_of_sight).toContainEqual([
-      { x: 6, y: 5 },
-      { x: 10, y: 5 },
-      { x: 10, y: 7 },
-      { x: 6, y: 7 },
-      { x: 6, y: 5 },
-    ]);
-    expect(uvttDocument(townWorld(enclosure), frame, '', false).line_of_sight).toHaveLength(map.line_of_sight.length - 1);
-    expect(uvttDocument(townWorld(enclosure), frame, '', true, false)).toMatchObject({ line_of_sight: [], portals: [] });
+    // The house stands in under its eaves, by 0.8 m at most, and opens at its door.
+    const house = map.line_of_sight.at(-1)!;
+    expect(Math.min(...house.map(p => p.x))).toBeCloseTo(6.16);
+    expect(Math.max(...house.map(p => p.y))).toBeCloseTo(6.84);
+    for (const jamb of map.portals[1].bounds) expect([house[0], house.at(-1)!].some(p => Math.hypot(p.x - jamb.x, p.y - jamb.y) < 1e-6)).toBe(true);
+    expect(documentOf(townWorld(enclosure), frame, '', false).line_of_sight).toHaveLength(map.line_of_sight.length - 1);
+    expect(documentOf(townWorld(enclosure), frame, '', true, false)).toMatchObject({ line_of_sight: [], portals: [] });
   });
 
   it('clips to the image without joining lines through a cropped corner or surfacing incomplete doors', () => {
     const frame = uvttFrame({ x: 50, y: 15, width: 30, height: 38 }, 760, 5);
-    const map = uvttDocument(townWorld(enclosure), frame, '', true);
+    const map = documentOf(townWorld(enclosure), frame, '', true);
     expect(map.portals).toEqual([]);
     expect(map.line_of_sight).toHaveLength(2);
     for (const point of map.line_of_sight.flat()) {
@@ -92,8 +93,8 @@ describe('Universal VTT export', () => {
       ],
     };
     const frame = uvttFrame({ x: 0, y: 0, width: 110, height: 100 }, 1100, 5);
-    const shoreline = uvttDocument(townWorld(shore), frame, '', false);
-    const water = uvttDocument(townWorld({ ...shore, gatehouses: [{ ...shore.gatehouses![0], kind: 'water' }] }), frame, '', false);
+    const shoreline = documentOf(townWorld(shore), frame, '', false);
+    const water = documentOf(townWorld({ ...shore, gatehouses: [{ ...shore.gatehouses![0], kind: 'water' }] }), frame, '', false);
     expect(shoreline.portals).toEqual([]);
     expect(water.portals).toEqual([]);
     expect(shoreline.line_of_sight).toEqual(water.line_of_sight);

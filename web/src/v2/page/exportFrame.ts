@@ -1,12 +1,16 @@
 /** Where an interface with its own way to choose the area of an export takes the place of the crop window. */
 import type { ExportArea } from '../../ui/exportCrop';
 import type { ExportRect } from '../../ui/exportCropGeometry';
+import type { World } from '../../gen/types';
+import type { V2Settings } from '../contracts';
 
 export interface ExportFramer {
   /** The area framed; nothing: ask with the crop window. */
   area(longestEdge: number): ExportArea | undefined;
   /** How much larger than on screen the names are written on a picture of that size. */
   names(longestEdge: number): number;
+  /** What a table of squares adds to its picture; nothing: the map as it is. */
+  battle?(): { names: boolean; picture(blob: Blob, world: World, settings: V2Settings, rect: ExportRect): Promise<Blob> } | undefined;
   /** The PNG with what the framing draws over it. */
   picture(blob: Blob, rect: ExportRect): Promise<Blob>;
 }

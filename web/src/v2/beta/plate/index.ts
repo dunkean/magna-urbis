@@ -12,11 +12,12 @@ import { isTilted } from '../../../render/world/camera';
 import { isMeshExport } from '../../meshFormats';
 import { isVttExport } from '../../vttFormats';
 import { mapRect } from '../../mapDimensions';
-import { UVTT_TOKEN_CELL_METRES } from '../../uvtt';
+import { tokenCell } from '../../uvtt';
 import { formatDistance, getDistanceUnit } from '../../units';
 import { numberLocale } from '../../i18n';
 import type { IconId } from '../../stageIcons';
 import { button, line, make, painted, press, query, setPlain, setText, setTitle, square, words } from '../dom';
+import { battlePicture } from '../../battlemap/ground';
 import { paintPlate, type PartId, type Plate } from './draw';
 import { DPI, moveRect, PICTURE_SHEETS, pullRect, rectOf, SCENE_SHEETS, TABLE_SHEETS, withDensity, type Handle, type Hold, type Measure, type Sheet } from './model';
 import './plate.css';
@@ -24,7 +25,7 @@ import './plate.css';
 /** What the file is for, then its formats. */
 const PURPOSES: readonly { id: string; label: string; icon: IconId; formats: readonly string[] }[] = [
   { id: 'picture', label: 'Picture or print', icon: 'display-2d', formats: ['png', 'svg', 'capture'] },
-  { id: 'table', label: 'Virtual tabletop', icon: 'source-library', formats: ['foundry', 'roll20', 'owlbear', 'dd2vtt'] },
+  { id: 'table', label: 'Virtual tabletop', icon: 'source-library', formats: ['foundry', 'roll20', 'owlbear', 'dd2vtt', 'battle-png', 'battle-pdf'] },
   { id: 'scene', label: '3D and animation', icon: 'display-3d', formats: ['glb', 'obj', 'godot', 'unity'] },
   { id: 'files', label: 'Project and data', icon: 'display-layers', formats: ['binary', 'project', 'recipe', 'seed', 'heightmap', 'names'] },
 ];
@@ -44,6 +45,13 @@ const HANDLES: readonly Handle[] = [
   [-1, 1],
   [-1, 0],
 ];
+/** What the picture of a table shows besides the map. */
+const TABLE_PARTS = [
+  ['ground', 'Grass and stones'],
+  ['props', 'Barrels and carts'],
+  ['names', 'Street names'],
+  ['squares', 'Drawn squares'],
+] as const;
 /** Width of a view whose names read well: a picture larger than it has them larger. */
 const SCREEN = 1100;
 /** Frames a table of squares around a point of the map (its `detail`). */
@@ -68,10 +76,12 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
   const chosen: Partial<Record<Kind, Sheet>> = {};
   const plate: Plate = { title: '', measure: 'metric', shown: { title: false, scale: false, north: false, border: false }, at: { title: [0.5, 0.08], scale: [0.5, 0.94], north: [0.92, 0.11] }, locale: 'en' };
 
+  /** Metres of a figure's square, in the units of the page. */
+  const figure = (): number => tokenCell(getDistanceUnit());
   const kindOf = (value = format.value): Kind | undefined => (value === 'png' || value === 'svg' ? 'picture' : isVttExport(value) ? 'table' : isMeshExport(value) ? 'scene' : undefined);
   const sheets = (kind: Kind): readonly Sheet[] => (kind === 'picture' ? PICTURE_SHEETS : kind === 'table' ? TABLE_SHEETS : SCENE_SHEETS);
   const decorated = (): boolean => format.value === 'png' && Object.values(plate.shown).some(Boolean);
-  const cell = (): number | undefined => (kindOf() === 'table' ? (grid.valueAsNumber > 0 ? grid.valueAsNumber : UVTT_TOKEN_CELL_METRES) : undefined);
+  const cell = (): number | undefined => (kindOf() === 'table' ? (grid.valueAsNumber > 0 ? grid.valueAsNumber : figure()) : undefined);
   const hold = (): Hold => ({ bounds: mapRect(state.world!), ratio: sheet.ratio && (upright ? 1 / sheet.ratio : sheet.ratio), cell: sheet.whole ? undefined : cell() });
 
   // ---- in the window
@@ -108,6 +118,18 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
     plate.measure = measure.value as Measure;
     draw();
   };
+  const table: { ground: boolean; props: boolean; names: boolean; squares?: boolean } = { ground: true, props: true, names: false },
+    /** Until chosen otherwise, squares are drawn on paper and left to the software of a table. */
+    shown = (id: keyof typeof table): boolean => table[id] ?? format.value === 'battle-pdf';
+  const tableParts = make('div', 'bt-plate-chips'),
+    tableButtons = TABLE_PARTS.map(([id, label]) => {
+      const item = button(label, () => {
+        table[id] = !shown(id);
+        sync();
+      });
+      tableParts.append(item);
+      return [id, item] as const;
+    });
   const partButtons = PARTS.map(([id, label]) => {
     const item = button(label, () => {
       touched = true;
@@ -129,7 +151,7 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
     item.dataset.purpose = purpose.id;
     purposes.append(item);
   }
-  framing.append(make('h3', '', 'The frame, on the map'), chips, size, partsTitle, parts, title, measure, names);
+  framing.append(make('h3', '', 'The frame, on the map'), chips, size, partsTitle, parts, tableParts, title, measure, names);
   box.append(purposes);
   box.hidden = framing.hidden = true;
   function pickFormat(value: string): void {
@@ -382,7 +404,10 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
       );
       turn.hidden = !(sheet.squares || (sheet.ratio && sheet.ratio !== 1));
       const plated = format.value === 'png';
-      partsTitle.hidden = parts.hidden = names.hidden = !plated;
+      partsTitle.hidden = !plated && kind !== 'table';
+      parts.hidden = names.hidden = !plated;
+      tableParts.hidden = kind !== 'table';
+      for (const [id, item] of tableButtons) item.setAttribute('aria-pressed', String(shown(id)));
       title.hidden = !plated || !plate.shown.title;
       measure.hidden = !plated || !(plate.shown.scale || plate.shown.border);
       for (const [id, item] of partButtons) item.setAttribute('aria-pressed', String(plate.shown[id]));
@@ -401,7 +426,7 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
     const kind = on && dialog.open && state.world ? kindOf() : undefined;
     if (!kind) return sync();
     // The squares drawn on the map are those of the file.
-    if (kind === 'table' && !grid.value) grid.value = String(UVTT_TOKEN_CELL_METRES);
+    if (kind === 'table' && !grid.value) grid.value = String(figure());
     if (mapSize && mapSize !== state.world!.mapSize) rect = undefined;
     const next = chosen[kind] ?? sheets(kind)[kind === 'table' ? 1 : 0];
     if (next !== sheet || !rect || kind === 'table') choose(next);
@@ -415,7 +440,7 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
   window.addEventListener(BATTLE_EVENT, event => {
     if (!on || !state.world) return;
     const { x, y } = (event as CustomEvent<{ x: number; y: number }>).detail,
-      side = grid.valueAsNumber > 0 ? grid.valueAsNumber : UVTT_TOKEN_CELL_METRES;
+      side = grid.valueAsNumber > 0 ? grid.valueAsNumber : figure();
     if (kindOf() !== 'table') pickFormat('foundry');
     if (!dialog.open) press('#export-open');
     // Once the window has followed its format.
@@ -437,6 +462,7 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
       return { rect: sheet.whole ? mapRect(state.world) : rect, ...exportPixelSize(rect, longest) };
     },
     names: longest => (on && format.value === 'png' ? Math.max(1, longest / SCREEN) * namesInput.valueAsNumber : 1),
+    battle: () => (on && kindOf() === 'table' ? { names: table.names, picture: (blob, world, settings, area) => battlePicture(blob, world, settings, area, { ground: table.ground, props: table.props, squares: shown('squares') ? cell() : undefined }) } : undefined),
     async picture(blob, area) {
       const print = on && !!sheet.pixels && format.value === 'png';
       let out = blob;

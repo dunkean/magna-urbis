@@ -58,9 +58,11 @@
     "Edited map: code no longer valid": "Mapa retocado: código no válido",
     "Square cells": "Cuadrada",
     "Paint the framed view with GPT Image…": "Pintar la vista encuadrada con GPT Image…",
-    "GPT Image paints the framed view with your own OpenAI key, and the battlemap joins this list. Or prepare the view, repaint it with the image tool of your choice, then drop the picture back on its card.": "GPT Image pinta la vista encuadrada con su propia clave de OpenAI y el battlemap se añade a esta lista. O prepare la vista, repíntela con la herramienta de imagen que prefiera y suelte la imagen sobre su tarjeta. Cobra vida en su lugar del mapa.",
     "Crops": "Cultivos",
-    "Animated battlemap": "Battlemap animado"
+    "Animated battlemap": "Battlemap animado",
+    "Paint the framed view now": "Pintar ahora la vista encuadrada",
+    "Painting…": "Pintando…",
+    "Frame a place on the map, then paint it: the battlemap joins this list, ready to open animated or to download. With your own OpenAI key, GPT Image can repaint it; any other image tool works too, by dropping its picture on the card.": "Encuadra un lugar en el mapa y píntalo: el mapa de batalla se une a esta lista, listo para abrirlo animado o descargarlo. Con tu propia clave de OpenAI, GPT Image puede repintarlo; también sirve cualquier otra herramienta de imagen: suelta su imagen en la ficha."
   },
   "pt": {
     "Generative illustration (GenAI)": "Ilustração generativa (IA)",
@@ -121,9 +123,11 @@
     "Edited map: code no longer valid": "Mapa retocado: código inválido",
     "Square cells": "Quadrada",
     "Paint the framed view with GPT Image…": "Pintar a vista enquadrada com GPT Image…",
-    "GPT Image paints the framed view with your own OpenAI key, and the battlemap joins this list. Or prepare the view, repaint it with the image tool of your choice, then drop the picture back on its card.": "O GPT Image pinta a vista enquadrada com a sua própria chave da OpenAI e o battlemap entra nesta lista. Ou prepare a vista, repinte-a com a ferramenta de imagem que preferir e solte a imagem no cartão. Ela ganha vida no seu lugar do mapa.",
     "Crops": "Culturas",
-    "Animated battlemap": "Battlemap animado"
+    "Animated battlemap": "Battlemap animado",
+    "Paint the framed view now": "Pintar agora a vista enquadrada",
+    "Painting…": "A pintar…",
+    "Frame a place on the map, then paint it: the battlemap joins this list, ready to open animated or to download. With your own OpenAI key, GPT Image can repaint it; any other image tool works too, by dropping its picture on the card.": "Enquadre um lugar no mapa e pinte-o: o mapa de batalha junta-se a esta lista, pronto para abrir animado ou descarregar. Com a sua própria chave OpenAI, o GPT Image pode repintá-lo; qualquer outra ferramenta de imagem também serve: largue a imagem na ficha."
   },
   "zh": {
     "Generative illustration (GenAI)": "生成式插画（生成式 AI）",
@@ -184,9 +188,11 @@
     "Edited map: code no longer valid": "地图已修改：代码失效",
     "Square cells": "方形",
     "Paint the framed view with GPT Image…": "用 GPT Image 绘制当前取景…",
-    "GPT Image paints the framed view with your own OpenAI key, and the battlemap joins this list. Or prepare the view, repaint it with the image tool of your choice, then drop the picture back on its card.": "GPT Image 使用您自己的 OpenAI 密钥绘制当前取景，战斗地图会加入此列表。也可以先准备视图，用您喜欢的图像工具重绘，再把图片拖回对应卡片。它会在地图原位动起来。",
     "Crops": "农作物",
-    "Animated battlemap": "动态战斗地图"
+    "Animated battlemap": "动态战斗地图",
+    "Paint the framed view now": "立即绘制取景画面",
+    "Painting…": "正在绘制…",
+    "Frame a place on the map, then paint it: the battlemap joins this list, ready to open animated or to download. With your own OpenAI key, GPT Image can repaint it; any other image tool works too, by dropping its picture on the card.": "在地图上框选一处地点,然后绘制:战斗地图会加入此列表,可打开动画版或下载。使用你自己的 OpenAI 密钥,GPT Image 可以重新绘制;也可以用其他图像工具,把图片拖到卡片上即可。"
   },
   "ar": {
     "Generative illustration (GenAI)": "رسم توليدي (ذكاء اصطناعي)",
@@ -247,9 +253,11 @@
     "Edited map: code no longer valid": "خريطة معدّلة: الرمز لم يعد صالحًا",
     "Square cells": "مربعة",
     "Paint the framed view with GPT Image…": "رسم المشهد المؤطر باستخدام GPT Image…",
-    "GPT Image paints the framed view with your own OpenAI key, and the battlemap joins this list. Or prepare the view, repaint it with the image tool of your choice, then drop the picture back on its card.": "يرسم GPT Image المشهد المؤطر بمفتاح OpenAI الخاص بك، وتنضم خريطة المعركة إلى هذه القائمة. أو جهّز المشهد وأعد رسمه بأداة الصور التي تختارها، ثم أفلت الصورة على بطاقتها. فتدبّ فيها الحياة في مكانها على الخريطة.",
     "Crops": "المحاصيل",
-    "Animated battlemap": "خريطة معركة متحركة"
+    "Animated battlemap": "خريطة معركة متحركة",
+    "Paint the framed view now": "ارسم المشهد المؤطَّر الآن",
+    "Painting…": "جارٍ الرسم…",
+    "Frame a place on the map, then paint it: the battlemap joins this list, ready to open animated or to download. With your own OpenAI key, GPT Image can repaint it; any other image tool works too, by dropping its picture on the card.": "أطِّر مكانًا على الخريطة ثم ارسمه: تنضم خريطة المعركة إلى هذه القائمة، جاهزة للفتح متحركة أو للتنزيل. بمفتاح OpenAI الخاص بك يمكن لـ GPT Image إعادة رسمها، وتصلح أي أداة صور أخرى بإسقاط صورتها على البطاقة."
   },
   "ru": {
     "Generative illustration (GenAI)": "Генеративная иллюстрация (ИИ)",
@@ -310,9 +318,11 @@
     "Edited map: code no longer valid": "Карта изменена: код недействителен",
     "Square cells": "Квадратная",
     "Paint the framed view with GPT Image…": "Нарисовать вид в кадре с GPT Image…",
-    "GPT Image paints the framed view with your own OpenAI key, and the battlemap joins this list. Or prepare the view, repaint it with the image tool of your choice, then drop the picture back on its card.": "GPT Image рисует вид в кадре с вашим собственным ключом OpenAI, и боевая карта появляется в этом списке. Или подготовьте вид, перерисуйте его любым графическим инструментом и перетащите картинку на её карточку. Она оживёт на своём месте на карте.",
     "Crops": "Посевы",
-    "Animated battlemap": "Анимированная боевая карта"
+    "Animated battlemap": "Анимированная боевая карта",
+    "Paint the framed view now": "Нарисовать кадр сейчас",
+    "Painting…": "Рисуем…",
+    "Frame a place on the map, then paint it: the battlemap joins this list, ready to open animated or to download. With your own OpenAI key, GPT Image can repaint it; any other image tool works too, by dropping its picture on the card.": "Выберите место на карте и нарисуйте его: карта боя появится в этом списке, её можно открыть с анимацией или скачать. С вашим ключом OpenAI её может перерисовать GPT Image; подойдёт и любой другой инструмент — перетащите его картинку на карточку."
   },
   "ja": {
     "Generative illustration (GenAI)": "生成イラスト（生成AI）",
@@ -373,8 +383,10 @@
     "Edited map: code no longer valid": "編集済みの地図：コードは無効",
     "Square cells": "正方形",
     "Paint the framed view with GPT Image…": "表示中の範囲を GPT Image で描く…",
-    "GPT Image paints the framed view with your own OpenAI key, and the battlemap joins this list. Or prepare the view, repaint it with the image tool of your choice, then drop the picture back on its card.": "GPT Image がご自身の OpenAI キーで表示中の範囲を描き、バトルマップがこの一覧に加わります。または、表示範囲を準備して好きな画像ツールで描き直し、画像をカードにドロップしてください。地図上のその場所で動き出します。",
     "Crops": "作物",
-    "Animated battlemap": "動くバトルマップ"
+    "Animated battlemap": "動くバトルマップ",
+    "Paint the framed view now": "今すぐフレーム内を描く",
+    "Painting…": "描画中…",
+    "Frame a place on the map, then paint it: the battlemap joins this list, ready to open animated or to download. With your own OpenAI key, GPT Image can repaint it; any other image tool works too, by dropping its picture on the card.": "地図上の場所をフレームに収めて描くと、バトルマップがこの一覧に加わり、アニメーション表示やダウンロードができます。自分の OpenAI キーがあれば GPT Image で描き直せます。ほかの画像ツールの絵もカードにドロップすれば使えます。"
   }
 }

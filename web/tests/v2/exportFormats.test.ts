@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { World } from '../../src/gen/types';
 import { mapMesh, type MapMesh } from '../../src/v2/mapMesh';
 import { encodeMapMesh, mapGlb, mapObj } from '../../src/v2/meshFormats';
-import { uvttFrame, type uvttDocument } from '../../src/v2/uvtt';
+import { uvttFrame, type TableScene } from '../../src/v2/uvtt';
 import { encodeVttMap, foundryScene } from '../../src/v2/vttFormats';
 
 const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==', 'base64'));
@@ -72,34 +72,28 @@ describe('3D map packages', () => {
 });
 
 describe('Foundry VTT scene archive', () => {
-  it('translates UVTT coordinates into pixels and pairs the scene with its background', async () => {
-    const frame = uvttFrame({ x: 0, y: 0, width: 100, height: 60 }, 1000, 5);
-    const a = { x: 1.5, y: 2 },
-      b = { x: 2, y: 2 };
-    const map: ReturnType<typeof uvttDocument> = {
-      format: 0.3,
-      resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: 20, y: 12 }, pixels_per_grid: 50 },
-      line_of_sight: [[{ x: 1, y: 2 }, a]],
-      portals: [{ bounds: [a, b], position: { x: 1.75, y: 2 }, rotation: 0, closed: true, freestanding: false }],
-      objects_line_of_sight: [],
-      environment: { ambient_light: '#ffffff', baked_lighting: true },
-      lights: [],
-      image: '',
-    };
-    const scene = foundryScene(map, frame, 'town', 'town.png');
+  it('puts walls and doors in pixels and pairs the scene with its background', async () => {
+    const rect = { x: 0, y: 0, width: 100, height: 60 },
+      frame = uvttFrame(rect, 1000, 5),
+      a = { x: 7.5, y: 10 },
+      b = { x: 10, y: 10 };
+    const table: TableScene = { rect, objects: { doors: [], lights: [], outlines: [], low: [], high: [] }, town: { walls: [{ points: [{ x: 5, y: 10 }, a], closed: false }], gates: [[a, b]] } };
+    const look = { light: 'day', unit: 'm' } as const,
+      scene = foundryScene(table, frame, 'Old Town', 'town.png', look);
     expect(scene).toMatchObject({
       width: 1000,
       height: 600,
       grid: { size: 50, distance: 5, units: 'm' },
       walls: [
-        { c: [50, 100, 75, 100], door: 0 },
+        { c: [50, 100, 75, 100], door: 0, move: 20, sight: 20 },
         { c: [75, 100, 100, 100], door: 1 },
       ],
     });
-    const archive = await encodeVttMap('foundry', map, frame, new Blob([png]), 'town');
+    const archive = await encodeVttMap('foundry', table, frame, new Blob([png]), 'town', look, undefined, 'Old Town');
     const files = unzipSync(new Uint8Array(await archive.blob.arrayBuffer()));
     expect(files['town.png']).toEqual(png);
     expect(JSON.parse(strFromU8(files['town.json']))).toEqual(scene);
+    expect(strFromU8(files['README.txt'])).toContain('town.json');
   });
 });
 
@@ -133,5 +127,7 @@ describe('separate buildings', () => {
     expect(json.meshes[1].primitives).toHaveLength(2);
     expect(json.scenes[0].nodes).toEqual([2]);
     expect(json.accessors[0].min).toEqual([-1, 0, -2]);
+    const obj = strFromU8(mapObj(scene, undefined, { separate: true, names: new Map([['b', 'Abbey']]) })['map.obj']);
+    expect(obj.match(/^(o|usemtl|f) .*/gm)).toEqual(['o Building 1', 'usemtl Color_aa0000', 'f 1//1 2//2 3//3', 'o Abbey', 'usemtl Color_aa0000', 'f 4//4 5//5 6//6', 'usemtl Color_00aa00', 'f 7//7 8//8 9//9']);
   });
 });

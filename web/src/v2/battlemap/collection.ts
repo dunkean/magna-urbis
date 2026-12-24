@@ -92,21 +92,31 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
     }
     return item;
   }
-  const illustrate = button(
-    T.illustrate,
-    () => {
-      dialog.close();
-      host.illustrate();
-    },
-    'primary',
-  );
+  async function paint(): Promise<void> {
+    paintButton.disabled = true;
+    setText(paintButton, T.painting);
+    await guarded(async () => {
+      const { picture, ...draft } = await captureBattlemap(host, true),
+        item = await homes[0].create(draft);
+      await homes[0].setPicture(item.id, picture!, await fileHash(picture!));
+      tell(translate(T.added));
+      await refresh();
+    });
+    paintButton.disabled = false;
+    setText(paintButton, T.paint);
+  }
+  const paintButton = button(T.paint, () => void paint(), 'primary');
+  const illustrate = button(T.illustrate, () => {
+    dialog.close();
+    host.illustrate();
+  });
   const prepareButton = button(T.prepare, () => void prepare()),
     stitched = button(T.openSelected, () => void open([...selected])),
     where = document.createElement('span');
   stitched.disabled = true;
   where.className = 'hint';
   setText(where, homes[0].home === 'service' ? T.onDisk : T.inBrowser);
-  bar.append(illustrate, prepareButton, stitched, where);
+  bar.append(paintButton, illustrate, prepareButton, stitched, where);
 
   const find = (id: string) => {
     const entry = held.find(e => e.item.id === id);

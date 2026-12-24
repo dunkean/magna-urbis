@@ -13,8 +13,10 @@ import { resolveSettingsAppearance, resolvedDisplayOptions } from '../appearance
 import { lookOfVariant, presetComposition } from '../../render/composition';
 import { isTerrainStyle } from '../../render/terrainStyle';
 import { mapMetadata } from '../exportMetadata';
-import { orthographicExportFrame, UVTT_MAX_GRID_PIXELS, UVTT_MIN_GRID_PIXELS, UVTT_TOKEN_CELL_METRES, uvttDocument, uvttFrame, type UvttFrame } from '../uvtt';
-import { encodeVttMap, isVttExport, type VttExport } from '../vttFormats';
+import { orthographicExportFrame, tableScene, tokenCell, UVTT_MAX_GRID_PIXELS, UVTT_MIN_GRID_PIXELS, UVTT_TOKEN_CELL_METRES, uvttFrame, type SceneLight, type UvttFrame } from '../uvtt';
+import { getDistanceUnit } from '../units';
+import { encodeVttMap, fileName, isBattlePicture, isVttExport, type PictureExport, type VttExport } from '../vttFormats';
+import { withDensity } from '../beta/plate/model';
 import { encodeMapMesh, isMeshExport, type MeshExport } from '../meshFormats';
 import { viewRect } from '../../render/view';
 import type { ExportRect } from '../../ui/exportCropGeometry';
@@ -223,6 +225,22 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     return `${base}-${x}-${y}-${w}x${h}`;
   }
 
+  /** An inch a square, on the screen of a table or on paper. */
+  async function battleFile(format: PictureExport, png: Blob, rect: ExportRect, frame: UvttFrame): Promise<{ blob: Blob; extension: string }> {
+    if (format === 'battle-png') return { blob: new Blob([withDensity(new Uint8Array(await png.arrayBuffer()), frame.pixelsPerGrid)], { type: 'image/png' }), extension: 'png' };
+    const { A4, battlePdf, LETTER, SHEET_SQUARES } = await import('../battlemap/paper');
+    const squares = [rect.width / frame.metresPerGrid, rect.height / frame.metresPerGrid] as const;
+    if ((squares[0] * squares[1]) / (SHEET_SQUARES[0] * SHEET_SQUARES[1]) > 60) throw new Error(translate('This would take more than 60 sheets. Frame a smaller area, or put more metres in a square.'));
+    const image = await createImageBitmap(png),
+      canvas = new OffscreenCanvas(image.width, image.height);
+    canvas.getContext('2d')!.drawImage(image, 0, 0);
+    const pixels = [image.width, image.height] as const;
+    image.close();
+    const jpeg = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.92 })).arrayBuffer());
+    const { pdf } = battlePdf(jpeg, pixels, squares, /^en-(US|CA)/.test(navigator.language) ? LETTER : A4);
+    return { blob: new Blob([pdf], { type: 'application/pdf' }), extension: 'pdf' };
+  }
+
   async function uvttMapExport(format: VttExport, name: string, width: number, crop: boolean): Promise<{ blob: Blob; extension: string; metres: number } | null> {
     const world = state.world!;
     const appearance = exportAppearance(world, true);
@@ -231,8 +249,13 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     if (!grid.checkValidity()) throw new Error(translate('Enter a positive distance per VTT grid cell.'));
     const universal = format === 'dd2vtt';
     const requestedMetres = grid.value === '' ? undefined : grid.valueAsNumber;
-    const tokenCellMetres = requestedMetres ?? UVTT_TOKEN_CELL_METRES;
-    const metres = universal ? tokenCellMetres : requestedMetres;
+    const unit = getDistanceUnit();
+    const tokenCellMetres = requestedMetres ?? tokenCell(unit);
+    // The square of a figure wherever the picture is fine enough to show it, else a round one.
+    const frameOf = (area: ExportRect): UvttFrame => {
+      const figure = uvttFrame(area, width, tokenCellMetres, unit);
+      return universal || requestedMetres !== undefined || figure.pixelsPerGrid >= 50 ? figure : uvttFrame(area, width, undefined, unit);
+    };
     const gridProblem = (frame: UvttFrame): string | undefined => {
       const { pixelsPerGrid } = frame;
       if (!Number.isFinite(pixelsPerGrid) || pixelsPerGrid > width) return translate('The VTT grid cell is larger than the export area.');
@@ -243,17 +266,23 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       }
       if (universal && pixelsPerGrid > UVTT_MAX_GRID_PIXELS) return translate('Select a larger area, use a lower resolution, or reduce the distance per cell. MapTool supports up to 350 pixels per cell.');
     };
-    const rect = crop ? (await mapExportArea(world, width, appearance, layers, area => gridProblem(uvttFrame(area, width, metres))))?.rect : mapRect(world);
+    const rect = crop ? (await mapExportArea(world, width, appearance, layers, area => gridProblem(frameOf(area))))?.rect : mapRect(world);
     if (!rect) return null;
-    const frame = uvttFrame(rect, width, metres);
+    const frame = frameOf(rect);
     const problem = gridProblem(frame);
     if (problem) throw new Error(problem);
     setText($('#export-note'), 'Rendering the VTT map…');
-    const png = await state.client.exportMapPng(world, appearance.settings, appearance.resolved, frame, layers);
+    const battle = exportFramer()?.battle?.();
+    let png = await state.client.exportMapPng(world, appearance.settings, appearance.resolved, frame, battle && !battle.names ? { ...layers, labels: false } : layers);
+    if (battle) png = await battle.picture(png, world, appearance.settings, rect);
+    if (isBattlePicture(format)) return { ...(await battleFile(format, png, rect, frame)), metres: frame.metresPerGrid };
     const obstacles = $<HTMLInputElement>('#export-vtt-building-walls').checked;
-    const output = uvttDocument(world, frame, '', obstacles, layers.city !== false);
+    const light = $<HTMLSelectElement>('#export-vtt-light').value as SceneLight;
+    const middle = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    const away = (place: { center: { x: number; y: number } }): number => Math.hypot(place.center.x - middle.x, place.center.y - middle.y);
+    const place = crop ? (world.settlements ?? []).filter(item => item.name && away(item) < item.radius + rect.width / 2).sort((a, b) => away(a) - away(b))[0]?.name : undefined;
     const metadata = $<HTMLInputElement>('#export-metadata').checked ? mapMetadata(mapPresentation(world, appearance.settings), rect, layers, { settings: state.settings, mods: state.mods }) : undefined;
-    const archive = await encodeVttMap(format, output, frame, png, areaName(name, rect, crop), metadata);
+    const archive = await encodeVttMap(format, tableScene(world, rect, obstacles, layers.city !== false), frame, png, fileName(place ?? '') || areaName(name, rect, crop), { light, unit }, metadata, place);
     return { ...archive, metres: frame.metresPerGrid };
   }
 
@@ -325,11 +354,12 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const format = select.value;
     $('#export-map-options').hidden = !['png', 'svg'].includes(format) && !isVttExport(format) && !isMeshExport(format);
     $('#export-vtt-options').hidden = !isVttExport(format);
+    for (const id of ['light', 'building-walls']) $(`#export-vtt-${id}`).parentElement!.hidden = isBattlePicture(format);
     $<HTMLInputElement>('#export-vtt-grid').placeholder = format === 'dd2vtt' ? UVTT_TOKEN_CELL_METRES.toLocaleString(numberLocale()) : translate('Automatic');
     $('#export-mesh-options').hidden = !isMeshExport(format);
     // A model carries neither the lettering nor the frame of the drawing.
     for (const id of ['labels', 'decor']) $(`#export-dialog [data-layer="${id}"]`).closest('label')!.hidden = isMeshExport(format);
-    $('#export-metadata-options').hidden = !isMeshExport(format) && !isVttExport(format);
+    $('#export-metadata-options').hidden = !isMeshExport(format) && (!isVttExport(format) || isBattlePicture(format));
     const explicit: Record<string, string> = {
       project: 'The JSON project is a readable interchange format. Use Save map for a smaller file.',
       heightmap: '65,536-level PNG with its elevation range, ready to import again. Save map retains the exact FP32 grids.',
@@ -337,6 +367,8 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       foundry: 'Includes a Foundry 14 scene JSON and its background image.',
       owlbear: 'Includes a PNG for the scene importer and UVTT for Smoke & Spectre!.',
       roll20: 'Import this UVTT from the Roll20 page menu using Upload Background.',
+      'battle-png': 'The picture alone, for any table on a screen. Printed at its own size, a square is an inch wide.',
+      'battle-pdf': 'Sheets of paper to cut along the marks and lay edge to edge. Print at actual size: a square is an inch wide.',
       dd2vtt: 'The default grid is 1.5 m per cell. Crop to a town or a district for correctly sized tokens in MapTool.',
       capture: 'Capture the current view, top or tilted, at the displayed size.',
     };
@@ -492,7 +524,7 @@ export function mountExports(state: PageState, actions: PageActions): void {
           const result = await exporter.uvttMapExport(format, name, width, crop);
           blob = result?.blob ?? null;
           extension = result?.extension ?? format;
-          if (result && format !== 'foundry') success = translate('VTT export downloaded. Set the grid to {distance} m per cell.').replace('{distance}', result.metres.toLocaleString(numberLocale(), { maximumSignificantDigits: 4 }));
+          if (result && format !== 'foundry' && !isBattlePicture(format)) success = translate('VTT export downloaded. Set the grid to {distance} m per cell.').replace('{distance}', result.metres.toLocaleString(numberLocale(), { maximumSignificantDigits: 4 }));
         } else if (isMeshExport(format)) {
           const result = await exporter.meshMapExport(format, name, width, crop);
           blob = result?.blob ?? null;

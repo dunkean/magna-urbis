@@ -135,7 +135,14 @@ export function mountRuntimeSettings(state: PageState, actions: PageActions): vo
   mountBattlemaps({
     getWorld: () => state.world,
     getSettings: () => state.settings,
-    getViewport: () => ({ view: state.client.viewer.getView(), width: $('#map').clientWidth, height: $('#map').clientHeight }),
+    getViewport: () => {
+      const map = $('#map'),
+        view = state.client.viewer.getView(),
+        // A window docked beside the map hides a part of it.
+        docked = document.querySelector('dialog.bt-window[open]')?.getBoundingClientRect().left ?? Infinity,
+        width = Math.max(200, Math.min(map.clientWidth, docked - map.getBoundingClientRect().left));
+      return { view: { ...view, cx: view.cx + (width - map.clientWidth) / 2 / view.scale }, width, height: map.clientHeight };
+    },
     exportPng: (world, settings, resolved, frame, layers) => state.client.exportMapPng(world, settings, resolved, frame, layers),
     illustrate: () => illustration.open('battlemap'),
     showFrame: frame => frameOnMap(frame, $('#map'), state.client.viewer),
