@@ -185,6 +185,10 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
     editFeedback.settle(key);
     offer();
   }
+  function putBack(key: string): void {
+    dropWaiting(key);
+    if (waitingKey(current) === key) select(current);
+  }
   /** Keeps the outline and offers its run; `apply` answers with a refusal. */
   function wait(selection: ShapeSelection & { town: string }, scope: EditScope, held: Omit<Waiting, 'run'>, apply: () => Promise<string | undefined>): void {
     const key = waitingKey(selection),
@@ -196,7 +200,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
       if (waitingKey(current) === key) select(current);
     };
     waiting.set(key, { ...held, run });
-    editFeedback.announce({ scope, key, reason: held.reason, replaces: { buildings: town?.buildings.length, lots: town?.parcels.length }, run });
+    editFeedback.announce({ scope, key, reason: held.reason, replaces: { buildings: town?.buildings.length, lots: town?.parcels.length }, action: held.action, run, drop: () => putBack(key) });
     select(selection);
   }
   const panel = document.createElement('div');
@@ -221,11 +225,7 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
     run.textContent = translate(held.action);
     run.onclick = () => void held.run();
     back.textContent = translate('Put the outline back');
-    back.onclick = () => {
-      const selection = current;
-      dropWaiting(key);
-      select(selection);
-    };
+    back.onclick = () => putBack(key);
     panel.append(reason, run, back);
   }
   // The map under the offer is neither moved nor picked.

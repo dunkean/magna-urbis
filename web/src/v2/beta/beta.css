@@ -98,10 +98,10 @@ body.beta-ui #app .progress-card {
 }
 /* Above the tools. */
 body.beta-ui #app > .toast {
-  bottom: 128px;
+  bottom: calc(var(--bt-dock, 90px) + 38px);
 }
 body.beta-ui .toast {
-  bottom: 132px;
+  bottom: calc(var(--bt-dock, 90px) + 42px);
   z-index: 60;
 }
 
@@ -332,6 +332,8 @@ body.beta-ui .bt-root .bt-name {
   line-height: 1.05;
 }
 .bt-name span {
+  flex: none;
+  max-width: min(300px, 100%);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -665,9 +667,127 @@ body.beta-ui .bt-root .bt-tilt {
   gap: 12px;
   padding: 9px 16px;
   max-width: 560px;
+  max-height: 40%;
+  overflow: auto;
+  scrollbar-width: thin;
 }
 .bt-feedback small {
   display: block;
+}
+.bt-feedback[data-state='pending'] {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 15px 18px;
+  border-color: var(--bt-red);
+}
+/* Beside the card, under the title: neither the object nor its card is hidden. */
+@media (min-width: 721px) {
+  .bt-card:not([hidden]) ~ .bt-feedback[data-state='pending'] {
+    left: 24px;
+    top: 122px;
+    width: 326px;
+    max-height: calc(100% - 246px);
+    transform: none;
+  }
+}
+.bt-waits {
+  display: grid;
+  gap: 7px;
+}
+.bt-waits + .bt-waits {
+  padding-top: 10px;
+  border-top: 1px solid var(--bt-line2);
+}
+.bt-waits p {
+  margin: 0;
+  line-height: 1.3;
+}
+/* An outline that waits is offered in the status of the map, with its two ways out: not a second time on the ground. */
+body.beta-ui .v2-shape-offer {
+  display: none;
+}
+
+/* Points to pull: white, ringed in dark, seen on a tan field as on a dark wood. */
+body.beta-ui {
+  --shape-halo: #fff;
+  --shape-line: #b4541c;
+  --shape-fill: #fff;
+}
+body.beta-ui .v2-shape-handles .halo {
+  stroke-width: 6;
+  opacity: 0.85;
+}
+body.beta-ui .v2-shape-handles :is(.handle, .handle.middle):not(.turn, .whole) {
+  fill: #fff;
+  stroke: #2a1c10;
+  stroke-width: 2;
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 1px 2px rgb(0 0 0 / 0.55));
+}
+body.beta-ui .v2-shape-handles .handle.middle {
+  stroke: #b4541c;
+}
+body.beta-ui .v2-shape-handles :is(.handle.turn, .handle.whole) {
+  stroke: #2a1c10;
+  stroke-width: 2.6;
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #fff);
+}
+
+/* What an area becomes: first in its card; the page's form and sheet hold the same choice. */
+body.beta-ui :is(#inspector, #entity-sheet) .area-use {
+  display: none;
+}
+.bt-root .bt-card-parts .area-use {
+  margin: 0;
+  gap: 9px;
+}
+.bt-root .area-use h4 {
+  font: 400 19px/1.2 var(--bt-serif);
+}
+.bt-root .area-use .hint {
+  color: var(--bt-ink2);
+}
+.bt-root .area-use-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+body.beta-ui .bt-root .area-use-grid button {
+  min-height: 74px;
+  padding: 8px 1px 6px;
+  border: 1px solid var(--bt-line2);
+  background: var(--bt-paper);
+  font-size: 12.5px;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+body.beta-ui .bt-root .area-use-grid button:hover:not(:disabled) {
+  background: var(--bt-paper2);
+}
+body.beta-ui .bt-root .area-use-grid button[aria-pressed='true'] {
+  outline: 0;
+  border-color: var(--bt-blue);
+  box-shadow: inset 0 0 0 1px var(--bt-blue);
+  background: var(--bt-blue2);
+  color: var(--bt-blue);
+}
+.bt-root .area-use-grid svg {
+  width: 28px;
+  height: 28px;
+  color: var(--bt-frame);
+}
+.bt-root .area-use-grid button[aria-pressed='true'] svg {
+  color: var(--bt-blue);
+}
+.bt-root .area-use-every {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: 14.5px;
+}
+.bt-root .area-use-status {
+  color: var(--bt-red);
+}
+.bt-card-lead {
+  padding-bottom: 10px;
 }
 .bt-feedback[data-state='current'] {
   color: var(--bt-green);
@@ -832,6 +952,13 @@ body.beta-ui .bt-root .bt-row .bt-pic {
 .bt-pic :is(svg, img, i):not(.bt-line, .bt-swatch) {
   max-width: 100%;
   height: 36px;
+}
+body.beta-ui .bt-root .bt-row-wide .bt-pic span {
+  min-width: 0;
+  font-size: 13px;
+  letter-spacing: -0.01em;
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 .bt-row-wide .bt-pics {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1132,7 +1259,7 @@ body.beta-ui dialog {
 /* The history of a town: a bar over the foot of the map, which it changes. */
 body.beta-ui .map-area > .town-timeline {
   z-index: 30;
-  bottom: 122px;
+  bottom: calc(var(--bt-dock, 90px) + 24px);
   border: 1px solid var(--bt-line);
   border-radius: 0;
   background: var(--bt-paper);
@@ -1184,12 +1311,6 @@ body.beta-ui [data-building-road-question] {
   border-radius: 0 !important;
   background: var(--bt-paper);
   color: var(--bt-ink);
-}
-
-/* The place a farm or a building would take is shown too, outside the selection mode. */
-body.beta-ui #map#map [data-urban-selection]:not([style*='display: none']),
-body.beta-ui #map#map .urban-selection-name:not([hidden]) {
-  display: block !important;
 }
 /* The building window is a panel of the map: docked where the windows are. */
 body.beta-ui .building-window {

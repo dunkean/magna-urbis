@@ -24,7 +24,7 @@ import type { UrbanBuildingAppearance } from '../../render/urbanBuildingStyle';
 import { siteVisualScene } from '../../ui/urbanSilhouettes';
 import { resolveSettingsAppearance } from '../appearance';
 import { nativeCityRecords } from '../nativeProducts';
-import { buildingSignature, townUrban } from '../edits';
+import { buildingSignature, sameBody, townUrban } from '../edits';
 import { buildingParcel, entityFacts } from '../entityFacts';
 import type { Entity, TownHit } from '../entityPick';
 import { buildingTypeOf, compatibleBuildingTypes } from '../urbanEditOptions';
@@ -135,7 +135,7 @@ export function refreshedBuildingPick(world: NonNullable<PageState['world']>, hi
   if (buildings[hit.index] === hit.building) return hit;
   const before = hit.building as RetainedBuilding;
   if (before.nativeId) {
-    const index = buildings.findIndex(building => building.nativeId === before.nativeId);
+    const index = sameBody(buildings, before, building => building.nativeId === before.nativeId);
     if (index >= 0) return { settlement: hit.settlement, index, building: buildings[index] };
     if (!before.nativeRequestId) return;
   }

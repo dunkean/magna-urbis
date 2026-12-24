@@ -1,16 +1,26 @@
 /**
  * The parts of the land in the new interface: the shape of a field, a wood or a marsh in its card and in the Land use
  * tool, the farm in its card, the construction layers in the look. Their first places in the full interface stay
- * hidden while this one is shown (beta.css), so that none appears twice.
+ * hidden while this one is shown (beta.css), so that none appears twice. Beside them, what a quarter or a block becomes.
  */
 import type { PageActions, PageState } from '../page/contract';
 import { mountConstructionLayers } from '../constructionLayers';
 import { landShapes, mountLandShape } from '../landShapes';
 import { mountFarmEdit } from '../page/farmEdit';
+import { areaId, mountAreaUse } from '../page/shapeTools';
 import { cardPart, lookGroup, toolTray } from './slots';
 
 export const LAYERS_GROUP = 'Construction layers';
 
+/** What a quarter or a block becomes, first in its card. The same choice in the page's own form is hidden (beta.css). */
+export function mountAreaParts(state: PageState): void {
+  for (const kind of ['quarter', 'block'] as const)
+    cardPart(kind, (host, { town, chain }) => {
+      const { index } = chain[0],
+        id = town && areaId(state, town, kind, index);
+      return id ? mountAreaUse(host, state, { town, kind, id, index }) : undefined;
+    });
+}
 export function mountLandParts(state: PageState, actions: PageActions): void {
   cardPart('land', (host, { chain }) => {
     const tool = landShapes(state, actions),

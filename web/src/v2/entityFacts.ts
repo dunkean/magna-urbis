@@ -13,6 +13,7 @@ import type { Entity, EntityKind, TownHit } from './entityPick';
 import type { RustRegionSnapshot } from './region';
 import { activitySitesOf } from './activitySites';
 import { townUrban } from './edits';
+import { standaloneIdOf } from './standaloneBuildings';
 import { curtainRing, enclosureOf } from './wallShape';
 import { gateApproaches, gateDitchCrossing } from './wallPassages';
 import { numberLocale, registerMessages, translate } from './i18n';
@@ -57,6 +58,7 @@ registerMessages(
       Farm: 'Ferme',
       'Harbour works': 'Installation portuaire',
       'Isolated building': 'Bâtiment isolé',
+      'Placed building': 'Bâtiment posé',
       Population: 'Population',
       Culture: 'Culture',
       Role: 'Rôle',
@@ -114,6 +116,12 @@ export interface EntityFactsInput {
   reachedPopulation(key: string, target: number): ReachedPopulation | undefined;
 }
 
+/** The kind of an entity, in English. A building the person placed is kept among the farms of the map: it is none. */
+export const typeOf = (world: World, { kind, index }: Entity): string => (isPlaced(world, kind, index) ? 'Placed building' : TYPES[kind]);
+export const isPlaced = (world: World, kind: string, index: number): boolean => {
+  const farm = kind === 'farm' ? world.landuse?.farmsteads[index] : undefined;
+  return !!farm && !!standaloneIdOf(farm);
+};
 const TYPES: Record<EntityKind, string> = {
   building: 'Building',
   gate: 'Gate',
@@ -210,7 +218,7 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
     };
   const placeName = (key: string | undefined): string | undefined => (key ? (settlementDisplayName(world, key, settings) ?? key) : undefined);
   const entry = entityNameEntry(world, entity);
-  let type = translate(TYPES[entity.kind]),
+  let type = translate(typeOf(world, entity)),
     title = (entry && featureDisplayName(world, entry.id, settings)) || '';
   let name: EntityFacts['name'] = entry ? { id: entry.id, ...(title ? {} : { unnamed: true }) } : unnamedLabel(world, entity);
 
@@ -376,7 +384,7 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       const farm = world.landuse!.farmsteads[entity.index];
       add('House type', humanise(farm.type));
       add('Class', humanise(farm.size));
-      add('Culture', farm.culture && translate(farm.culture));
+      add('Culture', farm.culture && translate(urbanCultureLabel(farm.culture)));
       add('Buildings', farm.buildings.length);
       add('Area', surface(areaOf(entity.rings)));
       break;
@@ -407,7 +415,7 @@ export function entityLabel(entity: Entity, input: EntityFactsInput): string {
   if (entity.kind === 'settlement' && entity.town) return settlementDisplayName(input.world, entity.town, input.settings) ?? entity.town;
   const entry = entityNameEntry(input.world, entity);
   const named = entry && featureDisplayName(input.world, entry.id, input.settings);
-  return named || `${translate(TYPES[entity.kind])}${['parcel', 'block', 'quarter', 'building'].includes(entity.kind) ? ` ${entity.index + 1}` : ''}`;
+  return named || `${translate(typeOf(input.world, entity))}${['parcel', 'block', 'quarter', 'building'].includes(entity.kind) ? ` ${entity.index + 1}` : ''}`;
 }
 /** The label a name typed for an unnamed entity goes to: the native or generated candidate of a quarter, parcel or
  * building (the names panel lists the same), an author label bound to a block, the name key of a road or river. */

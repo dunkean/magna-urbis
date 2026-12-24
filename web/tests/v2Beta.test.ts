@@ -4,6 +4,7 @@ import { wantedInterface } from '../src/v2/beta/choice';
 import { lightColour, lightDeclarations, lightSelector, readColour } from '../src/v2/beta/lightSheet';
 import { presetComposition } from '../src/render/composition';
 import { applySceneClock, DEFAULT_SCENE } from '../src/v2/sceneClock';
+import { sameBody } from '../src/v2/edits';
 import { defaultSettings } from '../src/v2/settings';
 
 const lightness = (colour: string): number => Number(/(\d+)%( \/ [\d.]+)?\)$/.exec(colour)?.[1]);
@@ -42,6 +43,12 @@ describe('new interface: changed settings', () => {
     now.appearance!.composition!.effects.season = 0.1;
     expect(isChanged('appearance.composition.effects.season', now, base)).toBe(true);
   });
+  it('finds the body of a house again, not the first one of the same house', () => {
+    const body = (x: number, id = 'house') => ({ id, poly: [0, 4, 4, 0].map((dx, i) => ({ x: x + dx, y: i < 2 ? 0 : 4 })) }) as never;
+    const buildings = [body(0), body(20), body(20, 'other')] as { id: string }[];
+    expect(sameBody(buildings as never[], body(21), b => (b as { id: string }).id === 'house')).toBe(1);
+    expect(sameBody(buildings as never[], body(21), () => false)).toBe(-1);
+  });
   it('gives each difference to the family that redraws it', () => {
     const drawn = defaultSettings(),
       now = defaultSettings();
@@ -74,5 +81,7 @@ describe('new interface: the page’s sheets on paper', () => {
     expect(lightSelector('.a, .b:is(.c, .d)')).toBe('body.beta-light .a,body.beta-light .b:is(.c, .d)');
     expect(lightSelector('body.simple-ui .a')).toBe('body.beta-light.simple-ui .a');
     expect(lightSelector(':root')).toBeUndefined();
+    // What is drawn over the map keeps its colours.
+    expect(lightSelector('.v2-shape-handles .handle')).toBeUndefined();
   });
 });

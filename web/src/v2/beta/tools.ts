@@ -137,9 +137,16 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     population: () => population,
     build(point) {
       const connect = !!state.world?.settlements?.length && state.settings.runtime?.backend !== 'typescript' && state.settings.region?.roads !== null;
+      const known = new Set(state.world?.settlements?.map(place => place.key));
       void placeSettlement(state, actions, { population, culture: culture || state.settings.options.culture, name: '', connect }, point)
         .catch(error => actions.toast(String(error), true))
-        .finally(() => active() && choose('town'));
+        .finally(() => {
+          if (!active()) return;
+          // Built: the town in hand, with its card. Refused: another place can be chosen.
+          const built = state.world?.settlements?.find(place => !known.has(place.key) && place.urban);
+          choose(built ? 'select' : 'town');
+          if (built) actions.showInspector(built.key);
+        });
     },
     changed: () => sync(),
   });

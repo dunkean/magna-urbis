@@ -87,6 +87,20 @@ export function sameSourceBuilding(a: Pick<BuildingEdit, 'settlement' | 'index' 
 export function buildingSignature(b: UrbanBuilding): string {
   return b.poly.map(p => `${p.x.toFixed(3)},${p.y.toFixed(3)}`).join(';');
 }
+/** The index of `before` among the buildings of a new run that pass `same`. A house of several bodies (a wing, an
+ * outbuilding) shares one id: the body that stands where `before` stood; -1 when none passes. */
+export function sameBody<T extends UrbanBuilding>(buildings: readonly T[], before: UrbanBuilding, same: (building: T) => boolean): number {
+  const at = ringCentroid(before.poly);
+  let best = -1,
+    distance = Infinity;
+  buildings.forEach((building, i) => {
+    if (!same(building)) return;
+    const c = ringCentroid(building.poly),
+      d = Math.hypot(c.x - at.x, c.y - at.y);
+    if (d < distance) [best, distance] = [i, d];
+  });
+  return best;
+}
 export function townUrban(w: World, key: string): UrbanLayer | undefined {
   const place = w.settlements?.find(s => s.key === key);
   return key === 'main' || place?.main ? (w.urban ?? place?.urban) : place?.urban;

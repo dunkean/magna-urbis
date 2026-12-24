@@ -158,8 +158,8 @@
 #building-place-search button[aria-pressed='true'] {
   border-color: var(--gold);
 }
-body:has(#inspect-mode:not(:checked)) [data-urban-selection],
-body:has(#inspect-mode:not(:checked)) .urban-selection-name {
+body:not(.v2-placing):has(#inspect-mode:not(:checked)) [data-urban-selection],
+body:not(.v2-placing):has(#inspect-mode:not(:checked)) .urban-selection-name {
   display: none !important;
 }
 .v2-edit-overlay .edit-handle {

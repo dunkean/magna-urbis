@@ -5,7 +5,7 @@
  */
 import type { PageActions, PageState } from '../page/contract';
 import { mapNotInCode } from '../cityCode';
-import { editFeedback, type EditStatus } from '../editFeedback';
+import { editFeedback, type EditStatus, type PendingUpdate } from '../editFeedback';
 import { settlementDisplayName } from '../mapPresentation';
 import { isTilted } from '../../render/world/camera';
 import { COMPACT_QUERY } from '../page/phoneLayout';
@@ -13,7 +13,7 @@ import { translate } from '../i18n';
 import { chooseInterface } from './choice';
 import { mountCard } from './card';
 import { button, enter, line, make, painted, press, query, rose, setPlain, setText, setTitle, square, words } from './dom';
-import { LAYERS_GROUP, mountLandParts } from './landParts';
+import { LAYERS_GROUP, mountAreaParts, mountLandParts } from './landParts';
 import { lightSheet } from './lightSheet';
 import { createLoan } from './loan';
 import { mountSettings } from './settings';
@@ -91,6 +91,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   let on = false;
 
   mountLandParts(state, actions);
+  mountAreaParts(state);
   const settings = mountSettings(state, actions, loan, () => sync()),
     tools = mountTools(
       state,
@@ -108,6 +109,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       () => on,
       room,
       tool => tools.choose(tool),
+      () => later(),
     ),
     windows = mountWindows(() => {
       if (on && query('dialog.bt-window[open]')) settings.close();
@@ -292,7 +294,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     lookText = make('span'),
     layers = square('layers', LAYERS_GROUP, () => {
       settings.open('look', '');
-      query(`[data-look-group="${LAYERS_GROUP}"]`)?.scrollIntoView({ block: 'center' });
+      query(`[data-look-group="${LAYERS_GROUP}"]`)?.scrollIntoView({ block: 'start' });
     }),
     tilt = button('3D', () => press('#view3d'), 'bt-tilt');
   lookButton.append(lookText);
@@ -304,6 +306,9 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     square('minus', 'Zoom out', () => press('#zoom-out')),
     square('fit', 'Fit map', () => press('#fit-map')),
   );
+
+  // A message of the page stands above the tools, however tall their tray is.
+  new ResizeObserver(() => document.body.style.setProperty('--bt-dock', `${tools.dock.offsetHeight}px`)).observe(tools.dock);
 
   // ---- the state of the last edit
   const status = make('div', 'bt-pane bt-feedback');
@@ -334,29 +339,41 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       status.replaceChildren(make('i', 'bt-turning'), make('span', '', UPDATING[now.scope]));
       return;
     }
-    const text = make('span'),
-      list = make('small'),
-      gone = now.updates.reduce((sum, { replaces }) => ({ buildings: sum.buildings + (replaces?.buildings ?? 0), lots: sum.lots + (replaces?.lots ?? 0), roads: sum.roads + (replaces?.roads ?? 0) }), { buildings: 0, lots: 0, roads: 0 }),
-      run = button('Update', () => void settle(), 'bt-redraw');
-    setText(text, now.updates.length === 1 ? '1 update waits' : '{n} updates wait', { n: now.updates.length });
-    const parts = [gone.buildings && words('{n} buildings', { n: gone.buildings }), gone.lots && words('{n} lots', { n: gone.lots }), gone.roads && words('{n} roads', { n: gone.roads })].filter(Boolean);
-    setPlain(list, [...new Set(now.updates.map(update => translate(update.reason)))].slice(0, 2).join(' ') + (parts.length ? ` ${words('Replaces')} ${parts.join(', ')}.` : ''));
-    const wording = make('div');
-    wording.append(text, list);
-    status.replaceChildren(wording, run);
+    status.replaceChildren(...now.updates.map(waitingLine));
+    card.sync();
   }
-  /** The waiting updates, one after the other: each one settles itself. */
-  async function settle(): Promise<void> {
-    const now = editFeedback.status();
-    if (now.state !== 'pending' || state.busy) return;
-    for (const update of now.updates) {
-      try {
-        await editFeedback.update(update.scope, () => update.run());
-        editFeedback.settle(update.key);
-      } catch (error) {
-        actions.toast(error instanceof Error ? error.message : String(error), true);
-        return;
-      }
+  /** One edit that waits: why, what its run replaces, and the two ways out. */
+  function waitingLine(update: PendingUpdate): HTMLElement {
+    const { replaces } = update,
+      item = make('div', 'bt-waits'),
+      reason = make('p'),
+      run = button('', () => void settle(update), 'bt-redraw'),
+      parts = [replaces?.buildings && words('{n} buildings', { n: replaces.buildings }), replaces?.lots && words('{n} lots', { n: replaces.lots }), replaces?.roads && words('{n} roads', { n: replaces.roads })].filter(Boolean);
+    setPlain(reason, translate(update.reason));
+    setPlain(run, translate(update.action ?? words('Update')));
+    item.append(reason);
+    if (parts.length) {
+      const list = make('small');
+      list.append(make('b', 'bt-red', 'Replaces'), document.createTextNode(` ${parts.join(', ')}`));
+      item.append(list);
+    }
+    const bar = make('div', 'bt-line-up');
+    bar.append(run);
+    if (update.drop) {
+      const back = make('button', 'bt-quiet');
+      setPlain(back, translate('Put the outline back'));
+      back.onclick = () => update.drop!();
+      bar.append(back);
+    }
+    item.append(bar);
+    return item;
+  }
+  async function settle(update: PendingUpdate): Promise<void> {
+    if (state.busy) return;
+    try {
+      await update.run();
+    } catch (error) {
+      actions.toast(error instanceof Error ? error.message : String(error), true);
     }
   }
   status.hidden = true;
@@ -368,7 +385,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   function room(): { left: number; top: number; right: number; bottom: number } {
     const map = query('#map')!,
       beside = settings.isOpen() ? settings.element : query(WINDOWS);
-    return { left: 24, top: 100, right: map.clientWidth - (beside && !compact.matches ? beside.offsetWidth + 24 : 24), bottom: map.clientHeight - (compact.matches ? 10 : tools.dock.offsetHeight + 40) };
+    const waits = !status.hidden && status.dataset.state === 'pending' && !compact.matches;
+    return { left: waits ? 24 + 326 + 18 : 24, top: 100, right: map.clientWidth - (beside && !compact.matches ? beside.offsetWidth + 24 : 24), bottom: map.clientHeight - (compact.matches ? 10 : tools.dock.offsetHeight + 40) };
   }
 
   // ---- what the page shows
@@ -457,6 +475,9 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     };
   }
   window.addEventListener('v2-recipe-change', later);
+  // The building window comes and goes beside the map: the panels move over.
+  const beside = query('.map-area');
+  if (beside) new MutationObserver(changes => changes.some(change => [...Array.from(change.addedNodes), ...Array.from(change.removedNodes)].some(node => (node as Element).classList?.contains('building-window'))) && later()).observe(beside, { childList: true });
   // The page writes its scale after the frame it describes.
   const shownScale = query('#scale-label');
   if (shownScale) new MutationObserver(() => on && setPlain(scaleText, shownScale.textContent ?? '')).observe(shownScale, { childList: true, characterData: true, subtree: true });

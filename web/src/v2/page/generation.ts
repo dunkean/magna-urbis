@@ -12,7 +12,7 @@ import type { UrbanBuilding, World } from '../../gen/types';
 import type { Action } from '../client';
 import type { TownGrowth, V2TownStage } from '../contracts';
 import { forcedUseRefusal } from '../urbanEditOptions';
-import { applyBuildingEdits, townUrban, buildingSignature, type BuildingEditConflict } from '../edits';
+import { applyBuildingEdits, sameBody, townUrban, buildingSignature, type BuildingEditConflict } from '../edits';
 import { stagesForAction } from '../stageRegistry';
 import { effectiveRegion } from '../regionSettings';
 import { cityStageValidityKeys } from '../stageValidity';
@@ -273,7 +273,9 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         if (key && retainedSelection?.settlement === key) {
           const buildings = townUrban(state.world, key)?.buildings ?? [],
             identity = retainedSelection.building as UrbanBuilding & { nativeRequestId?: string; nativeId?: string };
-          const index = buildings.findIndex(b => (identity.nativeRequestId ? (b as typeof identity).nativeRequestId === identity.nativeRequestId : identity.nativeId ? (b as typeof identity).nativeId === identity.nativeId : buildingSignature(b) === buildingSignature(identity)));
+          const index = sameBody(buildings, identity, b =>
+            identity.nativeRequestId ? (b as typeof identity).nativeRequestId === identity.nativeRequestId : identity.nativeId ? (b as typeof identity).nativeId === identity.nativeId : buildingSignature(b) === buildingSignature(identity),
+          );
           if (index >= 0) actions.showBuilding({ settlement: key, index, building: buildings[index] });
           else actions.showInspector(key);
         } else if (key && retainedSubdivision?.key === key) {

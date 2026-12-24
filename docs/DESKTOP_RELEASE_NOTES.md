@@ -10,6 +10,8 @@
 - Unbuilt and emptied quarters and blocks can be selected and given a use.
 - Emptying a quarter also removes its inner streets and keeps the main ones; it can be chosen again and built. Ground without a street can become a garden or a square, and says why it cannot take houses.
 - Clicking between two quarters selects the nearest one.
+- Changing a house keeps that building selected instead of switching to another building of the same house.
+- Moving a farm or placing a building shows its outline and whether the spot is free. Buildings placed by hand are named as such instead of Farm.
 - Cadastre redrawn as a 19th-century survey: carmine houses, blue public buildings, block letters, lot numbers and place names.
 - Topographic redrawn as a survey map: contours that follow the zoom with their heights written, spot heights, hillshade, woods and a kilometre grid.
 - Atlas has softer height tints, sea depths and serif names. Minimal is now a black and white town plan with one accent colour for public buildings.

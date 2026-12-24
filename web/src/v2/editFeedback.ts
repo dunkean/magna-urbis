@@ -12,7 +12,12 @@ export interface PendingUpdate {
   reason: string;
   /** What the run replaces, for the "Replaces / Keeps" line, when known. */
   replaces?: { buildings?: number; lots?: number; roads?: number };
+  /** What its button says, as a registered English text; without it: "Update". */
+  action?: string;
+  /** Settles the announcement once it is done; after a refusal it still waits. */
   run(): Promise<void>;
+  /** Gives the edit up: the object goes back to what the map shows. */
+  drop?(): void;
 }
 
 export type EditStatus = { state: 'current' } | { state: 'updating'; scope: EditScope } | { state: 'pending'; updates: readonly PendingUpdate[] };

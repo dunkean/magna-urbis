@@ -37,9 +37,9 @@ export interface CardDef {
   replaces?: string;
 }
 const field = (path: string): string => `#inspector [data-setting-path="${path}"]`;
+// Its outline is pulled on the map as soon as it is selected; the page's outline editor stays under Advanced.
 const AREA_ACTIONS: CardAction[] = [
   { label: 'New houses', icon: 'dice', press: '#inspector .subdivision-reroll-houses' },
-  { label: 'Edit outline', icon: 'move', press: '#inspector [data-edit-contour]' },
   { label: 'Add to selection', icon: 'plus', press: '#inspector #selection-add', shows: '#selection-status' },
   { label: 'Delete', icon: 'trash', press: '#inspector [data-subdivision-delete]' },
 ];
@@ -132,6 +132,9 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
     ],
   },
 };
+
+/** A building placed by hand, outside the towns. */
+export const PLACED: CardDef = { icon: 'display-buildings', actions: [{ label: 'Building window', icon: 'eye', press: '#building-window-tool' }] };
 
 const ROOFS: Record<string, string> = {
   gable: '<path fill="#c4663f" d="M3 5h42v12H3z"/><path fill="#a94f30" d="M3 17h42v12H3z"/><path d="M3 17h42"/>',

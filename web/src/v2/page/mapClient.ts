@@ -118,6 +118,8 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
   window.addEventListener('v2-edit-mode', event => {
     const token = (event as CustomEvent<string>).detail;
     // A sticky map selection keeps its outline through tab changes (see editingTools).
-    if (['navigate', '3d'].includes(token) || (token === 'family' && !$<HTMLInputElement>('#inspect-mode').checked)) state.selectionOutline.set();
+    // What is being placed is outlined under the pointer; the last selection is not.
+    document.body.classList.toggle('v2-placing', token === 'placement');
+    if (['navigate', '3d', 'placement'].includes(token) || (token === 'family' && !$<HTMLInputElement>('#inspect-mode').checked)) state.selectionOutline.set();
   });
 }
