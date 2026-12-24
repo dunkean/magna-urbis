@@ -62,6 +62,11 @@ Mockups (approved): `web/out/mockups-beta/v2/*.png` and their `.html`; every set
 | Bug hunter: persona and random walk | 38cd3bd2 |
 | Hunters: shared undo, exact squares | fbfa7a8b |
 | Hunters: waiting changes, recent maps, search, sheet title | 054e693b |
+| Exports for Inkscape and Blender, closed doors, large maps, seed and people explained | 0f5d4851 |
+| Painted lakes: only the lake painted | 6f2a568e |
+| Renderer clean-up (revert alone if a style changed) | 348f15d3 |
+| Cards: real causes of refused uses, waiting changes, phone road bar | 1b9685b2 |
+| Style versions by season, relief and biome; explanations of the land and place settings | a21aa25a |
 
 ## Known defect, not changed
 
