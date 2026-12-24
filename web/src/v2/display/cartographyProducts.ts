@@ -211,6 +211,11 @@ export class CartographyProducts implements Cartography {
       ...look,
       separateText: true,
       textSources: () => this.parts.town.city?.scenes(),
+      heightGrid: () => {
+        const t = this.map.native,
+          data = t?.field?.data ?? t?.height;
+        return t && data && { data, side: t.field?.n ?? t.resolution, size: t.width };
+      },
       buildingClearings: () => buildingOccupationShapes({ buildings: clearingBuildings(this.map.world!) } as never)?.map(shape => shape.outer) ?? [],
       volumeBuildings: () => this.map.volumeBuildings,
       transparentBackground: true,

@@ -14,7 +14,7 @@ import { waterConnections, lakeInlets, inletPaths, shoreRing, type Junction, typ
 import { GridIndex } from '../gen/geo/spatial';
 import { hydrologyWaterColour, riverBank } from '../../../rust/bridge/hydrologyRender';
 import { lakeMaterialSvg } from '../render/terrainWater';
-import { waterBedInk } from '../render/waterPalette';
+import { openWaterColour, waterBedInk } from '../render/waterPalette';
 import { headwaterGeometry, isHeadwater, type HeadwaterGeometry } from '../render/riverHeadwaters';
 import { BANKFULL_RUNOFF, dischargeSize, drawnWaterClimate, meanDischarge, regimeRgb, riverState, riverSymbol, threadShare, type RiverState, type RiverSymbol, type WaterClimate, type WaterSeason } from '../render/waterRegime';
 import { styleTraits } from '../render/terrainStyle';
@@ -487,13 +487,13 @@ function wetStretches(widths: readonly number[]): [number, number][] {
 }
 
 /** Shared water colour and per-vertex diagnostic colours. */
-function waterInk(display: Pick<WaterDisplay, 'style' | 'riverArea' | 'overlay' | 'colors'>): { edge: string; colourOf: (kind: number) => string } {
+function waterInk(display: Pick<WaterDisplay, 'style' | 'riverArea' | 'overlay' | 'colors'>): { edge: string; bank?: string; colourOf: (kind: number) => string } {
   const s = display.style;
   // Lakes take the rivers' colour: a river runs into its lake without a seam.
-  const edge = hydrologyWaterColour(s, display.colors);
+  const { fill: edge, bank } = openWaterColour(s, hydrologyWaterColour(s, display.colors), display.colors?.river ?? display.colors?.waterShore);
   const styled = display.overlay === 'v-styles';
   const colourOf = (kind: number): string => (!styled ? edge : (['#2a6fc9', '#c62828', '#7b1fa2', '#ef6c00', '#d81b60', '#2e7d32'][kind] ?? edge));
-  return { edge, colourOf };
+  return { edge, bank, colourOf };
 }
 
 const rgb = (value: string): [number, number, number] => [parseInt(value.slice(1, 3), 16) / 255, parseInt(value.slice(3, 5), 16) / 255, parseInt(value.slice(5, 7), 16) / 255];
@@ -1082,16 +1082,18 @@ export function drawnRiverClearance(water: VectorWater): (x: number, y: number) 
   return probe;
 }
 
+/** Shore line of open water: its outer half shows round the fill painted over it. */
+const bankLine = (ink: string): string => `stroke="${ink}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" paint-order="stroke"`;
 export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, material = true): string {
-  const { edge } = waterInk(display),
+  const { edge, bank } = waterInk(display),
     climate = displayClimate(display),
-    ink = regimeInk(display.style, edge);
+    ink = regimeInk(display.style, bank ?? edge);
   // Frozen lakes: a pale sheet inside a bank line of the water ink. Dry season: a pale exposed shore inside the lake.
   const lakeFrozen = !!climate && climate.ice >= 0.5,
     ring = lakeFrozen ? 0 : shoreRing(climate),
     lakes = display.showLakes ? lakeShores(water) : '';
   const lakeFill = lakeFrozen ? ink.ice : edge;
-  const lakeStroke = lakeFrozen ? ` stroke="${edge}" stroke-width="1.1" stroke-opacity="0.9" vector-effect="non-scaling-stroke"` : ' stroke="none"';
+  const lakeStroke = lakeFrozen ? ` stroke="${bank ?? edge}" stroke-width="1.1" stroke-opacity="0.9" vector-effect="non-scaling-stroke"` : bank ? ` ${bankLine(bank)}` : ' stroke="none"';
   let svg = `<g class="water">`;
   if (lakes) {
     svg += `<path class="water-lakes" d="${lakes}" fill="${lakeFill}" fill-rule="evenodd"${lakeStroke}/>`;
@@ -1110,15 +1112,19 @@ export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, materi
 
 /** Ink rivers keep their world ribbons and full course joins across zoom levels. */
 function vectorRiversSvg(water: VectorWater, display: WaterDisplay): string {
-  const { edge, colourOf } = waterInk(display),
-    ink = regimeInk(display.style, edge);
+  const { edge, bank, colourOf } = waterInk(display),
+    ink = regimeInk(display.style, bank ?? edge);
   let svg = '';
   if ((display.riverMode === 'vector' || water.editedNetwork) && water.rivers) {
     for (const { kind, symbol, axes, banks, inner } of regimeGroups(water, display)) {
       const colour = colourOf(kind);
       if (symbol === 'water') {
-        svg += `<path d="${axes}" fill="none" stroke="${colour}" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
-        svg += `<path d="${banks}" fill="${colour}" stroke="none"/>`;
+        // Bank lines are painted before the water (waterInk.ts gathers every course): no bar across a confluence.
+        if (bank) svg += `<path d="${banks}" fill="${colour}" ${bankLine(bank)}/>`;
+        else {
+          svg += `<path d="${axes}" fill="none" stroke="${colour}" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+          svg += `<path d="${banks}" fill="${colour}" stroke="none"/>`;
+        }
       } else if (symbol === 'ice') {
         // Frozen: the course keeps its water-ink banks as two darker bank lines; inside, a pale blue-grey sheet with
         // faint streaks along the flow. Hairline streams show as a blue-grey line, never a white band.

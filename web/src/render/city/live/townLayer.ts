@@ -43,6 +43,12 @@ import { createRenderbuffer, framebufferComplete } from '../../gpu/targets';
 import type { Allocation } from '../../gpu/allocation';
 import { layerDiagnosticsEnabled } from '../../live/layerDiagnostics';
 
+/** Regional roads inside a town: their map ink, or the town streets' on a plan that asks for it; the user's colours win. */
+function townRoadInk(ink: ReturnType<typeof roadInkOf>, { city, palette }: Pick<ResolvedAppearance, 'city' | 'palette'>): ReturnType<typeof roadInkOf> {
+  const street = cityPaletteLook(city.palette).street;
+  return street?.townRoads ? { ...ink, fill: palette.colors?.road ?? street.fill, edge: palette.colors?.roadEdge ?? street.casing } : ink;
+}
+
 interface Look {
   appearance: ResolvedAppearance;
   visibility: Partial<ExportLayers> | undefined;
@@ -287,7 +293,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
         readableGardens: city.readableGardens,
         live: {
           roadLook: roads.look,
-          regionalInk: roadPalette && roadInkOf(roadPalette, appearance.palette.colors),
+          regionalInk: roadPalette && townRoadInk(roadInkOf(roadPalette, appearance.palette.colors), appearance),
           night,
           cave,
           urban,

@@ -212,6 +212,7 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
       maskShape = mask && maskPath(mask, true);
     const fill = colour(style.fill),
       stroke = colour(style.stroke);
+    const strokeFirst = attr(node, 'paint-order') === 'stroke';
     const [vx, vy, vw, vh] = numbers(attr(node, 'viewBox'));
     const x = num(node, 'x'),
       y = num(node, 'y'),
@@ -246,11 +247,13 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
       }
       if (clip && clipShape) ctx.clip(clipShape, attr(clip.firstElementChild ?? clip, 'clip-rule') === 'evenodd' ? 'evenodd' : 'nonzero');
       if (maskShape) ctx.clip(maskShape, 'evenodd');
-      if (path && fill !== 'none') {
+      const filled = (): void => {
+        if (!path || fill === 'none') return;
         ctx.globalAlpha = style.alpha * style.fillAlpha;
         ctx.fillStyle = fill;
         ctx.fill(path, style.rule);
-      }
+      };
+      if (!strokeFirst) filled();
       if (path && stroke !== 'none' && style.width > 0) {
         ctx.globalAlpha = style.alpha * style.strokeAlpha;
         ctx.strokeStyle = stroke;
@@ -260,6 +263,7 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
         if (style.constantWidth && ctx instanceof RecordingContext) ctx.strokePaths([path], constantWidth(style.width));
         else ctx.stroke(path);
       }
+      if (strokeFirst) filled();
       if (image) {
         ctx.globalAlpha = style.alpha;
         ctx.imageSmoothingEnabled = !attr(node, 'style').includes('pixelated');

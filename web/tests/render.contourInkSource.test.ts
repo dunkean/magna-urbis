@@ -34,7 +34,7 @@ it('uses the displayed elevation field at every zoom, retains it across looks an
   expect(source()).toBe(first);
   const r = map.resolved!;
   map.resolved = { ...r, composition: { ...r.composition, recipe: { ...r.composition.recipe, ground: { ...r.composition.recipe.ground, variant: 'topographic' } } }, palette: { ...r.palette, colors: { ...r.palette.colors, contour: '#008000' } } };
-  expect(source()).toMatchObject({ intervals: [1, 1, 1], rgba: [0, 128 / 255, 0, 0.4] });
+  expect(source()).toMatchObject({ intervals: [20, 10, 5], rgba: [0, 128 / 255, 0, 0.4] });
   expect(source()!.data).toBe(displayed);
   map.exportLayers = { terrain: false };
   expect(source()).toBeUndefined();

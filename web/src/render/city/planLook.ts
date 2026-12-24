@@ -142,6 +142,7 @@ interface PlanFrameInput {
 /** What every plan rule of a frame reads. */
 interface PlanFrame extends PlanFrameInput {
   parchment: boolean;
+  /** Built blocks carry the ink hatching of the engraved plans. */ hatched: boolean;
   night: boolean;
   /** Parchment or night: the plan takes the table colours `C`. */ tabled: boolean;
   C: typeof nightTownInk;
@@ -172,6 +173,7 @@ export function planFrame(o: PlanFrameInput): PlanFrame {
   return {
     ...o,
     parchment,
+    hatched: parchment && !look.engravedPlan!.plain,
     night,
     tabled: parchment || night,
     ink: look.engravedPlan?.ink ?? defaultTownInk,
@@ -212,7 +214,7 @@ export function footprintOps(f: PlanFrame): PaintOp[] {
     ];
   }
   const ops: PaintOp[] = [{ fill: f.naturalMaterials ? undefined : f.tabled ? f.C.footprint : '#cfb589', stroke: f.tabled ? f.C.ink : '#7b6446', widthPx: 1, alpha: 0.9 }];
-  if (f.parchment && !f.night) ops.push({ hatch: true });
+  if (f.hatched && !f.night) ops.push({ hatch: true });
   return ops;
 }
 
@@ -253,7 +255,7 @@ export function blockOps(f: PlanFrame, b: CityBlock, hideLotLines: boolean | und
     { fill, plaza: isPlaza(b.kind), paved: painted && b.kind === 'place' && lod === 'close', stroke: stroke ?? (blockLine && parchment && b.kind === 'place' ? f.ink.inkSoft : undefined), widthPx: f.lineWidthPx, alpha: b.peripheral && view !== 'buildings' ? 0.6 : 1 },
   ];
   // Parchment: built blocks hatched in ink, as on the engraved plans.
-  if (parchment && !night && !f.blend && !reserve && b.kind !== 'common' && b.kind !== 'place' && view !== 'roles') ops.push({ hatch: true, alpha: view === 'buildings' ? 0.5 : 1 });
+  if (f.hatched && !night && !f.blend && !reserve && b.kind !== 'common' && b.kind !== 'place' && view !== 'roles') ops.push({ hatch: true, alpha: view === 'buildings' ? 0.5 : 1 });
   return ops;
 }
 

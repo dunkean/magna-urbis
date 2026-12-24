@@ -152,6 +152,11 @@ export interface Palette {
     areaCaps: 'small' | 'upper';
     /** Italic water labels (seas, lakes, rivers). */
     waterItalic: boolean;
+    /** Lot numbers and block letters of the town plan, close up (cartography/surveyLabels.ts); absent: not drawn. */
+    lots?: string;
+    /** Spot heights and the heights written on the index contours (cartography/surveyLabels.ts); absent: not drawn. */
+    heights?: string;
+    contourHeights?: string;
   };
   /** Cartouche / legend panel. */
   cart: { fill: string; stroke: string; accent: string; ornate: boolean; op: number };

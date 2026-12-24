@@ -188,7 +188,7 @@ describe('render composition', () => {
   });
   it('changes the ground variant without touching the other passes', () => {
     const next = withGroundVariant(presetComposition('cadastre'), 'render-v2');
-    expect(next).toMatchObject({ preset: 'cadastre', ground: { look: 'satellite', variant: 'render-v2' }, landuse: { rural: 'categorical' }, buildings: { look: 'footprints' } });
+    expect(next).toMatchObject({ preset: 'cadastre', ground: { look: 'satellite', variant: 'render-v2' }, landuse: { rural: 'outlines' }, buildings: { look: 'footprints' } });
   });
 });
 

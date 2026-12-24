@@ -36,7 +36,7 @@ const LANE_SNOW = 'rgb(130,151,170)';
 /** Ink of a street on the drawn plans: fill and casing. */
 export function streetInk(role: string, rank: number, palette: CityPalette): { fill: string; casing: string } {
   if (role === 'track') {
-    const ink = !!cityPaletteLook(palette).flatInk ? '#776348' : '#a58e65';
+    const ink = cityPaletteLook(palette).street?.track ?? (!!cityPaletteLook(palette).flatInk ? '#776348' : '#a58e65');
     return { fill: ink, casing: ink };
   }
   if (role === 'mole') return { fill: quayFill('stone'), casing: '#2b2015' }; // stone port works: dark outline, legible zoomed out

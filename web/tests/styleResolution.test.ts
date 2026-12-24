@@ -103,13 +103,13 @@ describe('backend style stack', () => {
   it('uses shaded paper, plain land-use washes and flat town plans in Minimal', () => {
     for (const target of targets) {
       const minimal = stackFor('minimal', undefined, target);
-      expect(minimal.stack.material).toMatchObject({ kind: 'paper', paper: { color: '#ffffff', shade: 0.8, grain: 0, hatch: 0 } });
-      expect(passById(minimal, 'buildings')).toMatchObject({ look: 'footprints', meshes: 'none', roof: 'minimal', houseShadows: { opacity: 0.32 } });
-      expect(minimal.city).toMatchObject({ palette: 'growth', layers: { blocks: true, parcels: true, parcelOverlay: true, lotEnclosures: false } });
+      expect(minimal.stack.material).toMatchObject({ kind: 'paper', paper: { color: '#ffffff', shade: 0.28, grain: 0, hatch: 0 } });
+      expect(passById(minimal, 'buildings')).toMatchObject({ look: 'footprints', meshes: 'none', roof: 'minimal' });
+      expect(minimal.city).toMatchObject({ palette: 'poster', layers: { blocks: true, parcels: true, parcelOverlay: true, lotEnclosures: false } });
       expect(volumeTownBuildings(minimal)).toBe(false);
       expect(cityOverlayLandKinds(minimal)).toBe(true);
       expect(passById(minimal, 'landuse')).toMatchObject({ visible: true, simple: true, woods: false });
-      expect(forestLandPaint(PALETTES.minimal)).toMatchObject({ color: '#c4dab9', alpha: 0.65 });
+      expect(forestLandPaint(PALETTES.minimal)).toMatchObject({ color: '#d9ddd6', alpha: 0.4 });
       expect(passById(minimal, 'trees')).toMatchObject({ enabled: false });
       expect(passById(minimal, 'water')).toMatchObject({ look: 'ink', simpleRivers: true });
     }

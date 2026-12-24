@@ -163,6 +163,12 @@ export function mapFreshTone(style: string, base: string): WaterTone {
 export const tonedWater = (c: string, tone: WaterTone): string => (tone[3] > 0 && isHex(c) ? mixed(c, tone, tone[3]) : c);
 /** Vector river and lake colour of a style in the current map season. */
 export const freshWaterInk = (style: string, base: string): string => tonedWater(base, mapFreshTone(style, base));
+/** Body of open rivers and lakes: their shore ink `shore` (toned by climate and season), or the ramp's shallows with a
+ * touch of that ink when the style draws banks (`riverInk.banks`). */
+export function openWaterColour(style: string, shore: string, custom?: string): { fill: string; bank?: string } {
+  const ground = GROUND_STYLES[style as TerrainStyle];
+  return custom || !ground?.riverInk?.banks ? { fill: shore } : { fill: mixed(ground.definition.palette.water.stops[1][1], channels(shore), 0.12), bank: shore };
+}
 /** Lake ramp of a style in the current map season. */
 export function freshWaterRamp(style: string, water: WaterStyle): WaterStyle {
   const tone = mapFreshTone(style, water.stops[0][1]);

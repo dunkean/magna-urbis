@@ -1,9 +1,11 @@
-import { derivePalette, mapGround, SANS } from '../defaults';
+import { DEFAULT_RIVER_INK, derivePalette, mapGround, SANS } from '../defaults';
+import type { CityPaletteLook } from '../cityPalette';
 import { landClassStyle } from '../landClasses';
-import type { PresetSpec } from '../spec';
+import type { PaperMountain, PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
-// Survey sheet: fixed contours, field boundaries, sparse building ink and denser names.
+// National survey sheet: brown contours with their heights, soft hillshade under them, rock on the steep faces, green
+// woods, orange roads, spot heights and a kilometre grid. Coloured flat footprints by role.
 export const preset = {
   label: ['Topographic', 'Topographique'],
   flatTown: true,
@@ -11,50 +13,58 @@ export const preset = {
   variants: ['topographic'],
   contours: true,
   fixedContours: true,
-  relief: false,
-  rural: 'outlines',
+  rural: 'off',
   depth: 'readable',
   fieldsOnly: true,
   building: 'footprints',
-  text: { look: 'sans', density: 'high' },
+  text: { density: 'high' },
   textGroups: ['places', 'water', 'nature', 'pins'],
 } as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'topographic', 'Topographic', {
   landClasses: landClassStyle({ outline: true }),
-  paper: '#f6f4ea',
+  paper: '#fbfaf4',
   ink: '#262626',
   inkSoft: '#595959',
   hypso: [
-    [0, '#f5f3e6'],
-    [0.5, '#efebd9'],
-    [1, '#e6e0c8'],
+    [0, '#f7f8ec'],
+    [0.35, '#fbf7e8'],
+    [0.7, '#f6ecd8'],
+    [1, '#f3efe8'],
   ],
-  shade: 0.75,
+  shade: 0.45,
   grain: 0,
-  seaFill: '#a9d9ef',
-  lakeFill: '#a9d9ef',
-  waterEdge: '#3d9ac7',
+  // Depth bands offshore, a darker blue shore line.
+  water: {
+    stops: [
+      [0, '#2f86b5'],
+      [0.12, '#d3ebf5'],
+      [2.5, '#bcdff0'],
+      [8, '#a3d1ea'],
+      [20, '#8cc2e2'],
+    ],
+    bandFraction: 0.016,
+  },
+  waterEdge: '#2f86b5',
   ripple: '#ffffff',
   rippleOpacity: [0.6, 0.45, 0.3, 0.15],
-  riverFill: '#a9d9ef',
-  riverEdge: '#3d9ac7',
+  riverEdge: '#2f86b5',
   // Brown contours are the topographic map's main read: heavier than the land-use outlines at every zoom. One opacity
   // feeds the plan ink and the tilted survey uniform (contourTint), so both views lighten together.
-  contour: '#9a5524',
-  contourOpacity: 0.74,
-  contourIndexW: 2.5,
-  contourThinW: 1.35,
+  contour: '#a8682f',
+  contourOpacity: 0.7,
+  contourIndexW: 2.1,
+  contourThinW: 1.05,
   frame: '#262626',
   frameKind: 'ticks',
   accent: '#3d9ac7',
-  grid: null,
+  grid: { color: '#3b6d8c', opacity: 0.3, step: 1000 },
   fontFamily: SANS,
   // Woods keep the light topographic green (not the shared dark forest tone) so the contours read through them.
-  land: { field: '#f8f2cc', meadow: '#dceeb2', pasture: '#e4efbd', forest: '#bfe0a4', orchard: '#c9e3a4', garden: '#d3e8ac', marsh: '#c2e0d2', commons: '#e4efbd' },
+  land: { field: '#f8f2cc', meadow: '#e7f0cd', pasture: '#edf2d6', forest: '#bfdba6', orchard: '#c9e3a4', garden: '#d3e8ac', marsh: '#c2e0d2', commons: '#e4efbd' },
   landOpacity: 0.85,
   landBlend: 'multiply',
-  forestTint: 0.85,
+  forestTint: 0.7,
   waterAboveLand: true,
   tex: { field: true, meadow: false, pasture: false, forest: false, orchard: true, garden: false, marsh: true, commons: false },
   treeShape: 'dot',
@@ -71,12 +81,12 @@ const palette = derivePalette(parchment, 'topographic', 'Topographic', {
   grass: '#5f9a4c',
   reed: '#3d9ac7',
   orchardDot: '#4b8a3a',
-  roadEdge: '#a8803f',
-  roadFill: '#f0d596',
-  trackFill: '#7a6a52',
-  bridgeDeck: '#f0d596',
+  roadEdge: '#8a5426',
+  roadFill: '#f6c26a',
+  trackFill: '#6e5a46',
+  bridgeDeck: '#f6c26a',
   bridgeInk: '#262626',
-  farmRoof: '#6a6a6a',
+  farmRoof: '#a8695a',
   farmInk: '#262626',
   farmYard: '#ebe6d0',
   marker: '#b3261e',
@@ -104,18 +114,63 @@ const palette = derivePalette(parchment, 'topographic', 'Topographic', {
     landmark: '#262626',
     landmarkEdge: '#262626',
   },
-  lab: { water: '#1f86b8', wood: '#3d7a2f', town: '#151515', halo: '#f6f4ea', haloOp: 0.85, areaCaps: 'upper', waterItalic: true },
+  lab: { water: '#1f74a5', wood: '#3d7a2f', town: '#151515', halo: '#fbfaf4', haloOp: 0.85, areaCaps: 'upper', waterItalic: true, heights: '#4a3a2c', contourHeights: '#8f5220' },
   cart: { fill: '#fffdf6', stroke: '#262626', accent: '#3d9ac7', op: 0.96 },
 });
+
+// Rock drawn where the ground stands too steep for soil, the same key in every climate.
+const ROCK: PaperMountain = { rock: '#d3cec6', share: 0.45, hatch: 0, ledge: { bed: 10, ink: '#7d756c', amount: 0.3 } };
 
 export const ground = mapGround(palette, {
   variantLabel: ['Topographic', 'Topographique'] as const,
   climateWaterTint: 0.4,
   buildings2d: 'flat',
-  buildingInk: { building: undefined, buildingEdge: '#262626' },
-  suppressPhysicalLanduse: true,
-  suppressTownFills: true,
+  buildingInk: { buildingEdge: '#4a2a22' },
+  cityPalette: 'survey',
+  mapDrawing: { flatLanduse: true },
+  riverInk: { ...DEFAULT_RIVER_INK, banks: true },
+  paperMountains: { temperate: ROCK, mediterranean: ROCK, continental: ROCK, nordic: ROCK, alpine: ROCK, arctic: ROCK, steppe: ROCK, desert: ROCK, savanna: ROCK, tropical: ROCK, wetland: ROCK },
   exportFieldOutlines: true,
   surveyContours: true,
+  surveySteps: [20, 10, 5],
   fieldStrips: true,
 });
+
+const wall = { edge: '#262626', fill: '#5a5552', tower: '#262626', gate: '#262626', dark: '#262626' };
+export const city: CityPaletteLook = {
+  engravedPlan: {
+    plain: true,
+    ink: {
+      ink: '#4a433d',
+      inkSoft: '#9a8f84',
+      block: '#f4ead9',
+      hatch: '#9a8f84',
+      lot: '#f6eee0',
+      yard: '#f4ead9',
+      garden: '#d9ebbd',
+      place: '#ffffff',
+      market: '#fff6df',
+      common: '#dfeec3',
+      reserve: '#f0ead9',
+      footprint: '#eccdbb',
+      street: '#ffffff',
+      streetEdge: '#8f857a',
+      bridge: '#ffffff',
+      ford: '#d3ebf5',
+      quay: '#e4dfd4',
+      mass: '#cf8d78',
+      landmark: '#5b4a66',
+      wall: wall.edge,
+      wallFill: wall.fill,
+      tower: wall.tower,
+    },
+    snow: { block: 0.5, lot: 0.5, yard: 0.5, garden: 0.8, place: 0.3, market: 0.3, common: 0.9, reserve: 0.9, footprint: 0.4 },
+    wall,
+  },
+  footprints: { dwelling: '#d99a84', commerce: '#c9733f', craft: '#a98274', civic: '#5f7f9e', worship: '#5b4a66', defence: '#4a4a4a', garden: '#8fb872' },
+  street: { fill: '#ffffff', casing: '#8f857a', casingAlpha: 0.9, casingPx: 0.7, track: '#8a7763', townRoads: true },
+  moat: { water: '#d3ebf5', edge: '#2f86b5', dam: wall.edge, earth: '#dfe3c0' },
+  glacis: { fill: '#dfeac6', fillAlpha: 0.7, edge: wall.edge, edgeAlpha: 0.3 },
+  monochrome: true,
+  nightStreet: '#647b95',
+};

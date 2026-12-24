@@ -1,43 +1,52 @@
-import { derivePalette, mapGround, SCRIPT } from '../defaults';
+import { DEFAULT_RIVER_INK, derivePalette, mapGround, OLD_SERIF } from '../defaults';
+import type { CityPaletteLook } from '../cityPalette';
 import { landClassStyle } from '../landClasses';
 import type { PresetSpec } from '../spec';
 import { palette as parchment } from './parchment';
 
-// Sparse contours, categorical parcels and flat footprint ink (also in tilt).
+// A nineteenth-century communal survey: ink outlines, pale washes per use, private houses in carmine and public buildings
+// in blue, numbered lots and lettered blocks close up. Flat footprints, also in tilt.
 export const preset = {
   label: ['Cadastre', 'Cadastre'],
   flatTown: true,
   volumesWithoutPlan: true,
   variants: ['cadastre', 'watabou', 'blueprint'],
   sparseContourOpacity: 0.55,
-  rural: 'categorical',
+  rural: 'outlines',
   urban: 'categorical',
   depth: 'readable',
   building: 'footprints',
-  text: { look: 'sans' },
-  textGroups: ['city', 'landmarks', 'pins'],
+  textGroups: ['places', 'water', 'nature', 'city', 'landmarks', 'pins'],
   blocks: true,
   parcels: true,
 } as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'cadastre', 'Cadastre 1:1250', {
   landClasses: landClassStyle({ outline: true }),
-  paper: '#f3ecd8',
-  ink: '#1f1c1e',
-  inkSoft: '#544c4e',
+  paper: '#f6efdd',
+  ink: '#2a2220',
+  inkSoft: '#5f5148',
   hypso: [
-    [0, '#f3ecd8'],
-    [1, '#efe6cf'],
+    [0, '#f6efdd'],
+    [1, '#eee3ca'],
   ],
-  shade: 0.05,
+  shade: 0.3,
   grain: 0.012,
-  seaFill: '#c6dced',
-  lakeFill: '#c6dced',
-  waterEdge: '#5f8fb0',
+  // Blue wash laid heavier along the shore, as a brush leaves it.
+  water: {
+    stops: [
+      [0, '#4d7f9e'],
+      [0.12, '#a9cbd9'],
+      [2, '#c3dbe2'],
+      [9, '#d3e4e6'],
+      [22, '#c3dae0'],
+    ],
+    bandFraction: 0.016,
+  },
+  waterEdge: '#4d7f9e',
   ripple: '#ffffff',
   rippleOpacity: [0.6, 0.45, 0.3, 0.15],
-  riverFill: '#c6dced',
-  riverEdge: '#5f8fb0',
+  riverEdge: '#4d7f9e',
   waterLines: { color: '#6f9cbc', opacity: 0.4, gap: 6, width: 0.3 },
   contour: '#a59b84',
   contourOpacity: 0.4,
@@ -45,12 +54,13 @@ const palette = derivePalette(parchment, 'cadastre', 'Cadastre 1:1250', {
   frame: '#1f1c1e',
   frameKind: 'ticks',
   accent: '#1f1c1e',
-  fontFamily: SCRIPT,
-  land: { field: '#f3ecd8', meadow: '#ebf0d3', pasture: '#f0f3da', forest: '#d2e2b4', orchard: '#dbe8ba', garden: '#cfe3b4', marsh: '#d6e5d4', commons: '#f1f2de' },
+  fontFamily: OLD_SERIF,
+  land: { field: '#f7ead0', meadow: '#e3ebc8', pasture: '#ecefd3', forest: '#ccdab4', orchard: '#d6e4b8', garden: '#cfe0b4', marsh: '#d0e2dc', commons: '#eeeedb' },
   landOpacity: 0.8,
+  forestTint: 0.6,
   landBlend: 'multiply',
   waterAboveLand: true,
-  tex: { field: true, meadow: false, pasture: false, forest: true, orchard: true, garden: false, marsh: true, commons: false },
+  tex: { field: true, meadow: false, pasture: false, forest: false, orchard: true, garden: false, marsh: true, commons: false },
   treeShape: 'dot',
   // Soft sepia furrows and a muted carmine (user, 2026-11-13: softer, less flashy); the plot lines stay the sheet's black ink.
   stripA: '#f3ecd8',
@@ -65,13 +75,13 @@ const palette = derivePalette(parchment, 'cadastre', 'Cadastre 1:1250', {
   grass: '#6d8a4c',
   reed: '#6b94a8',
   orchardDot: '#5d7d3f',
-  roadEdge: '#1f1c1e',
-  roadFill: '#f8f3e3',
+  roadEdge: '#4a3f38',
+  roadFill: '#fbf7ec',
   trackFill: '#4a4446',
   bridgeDeck: '#f8f3e3',
   bridgeInk: '#1f1c1e',
-  farmRoof: '#d3939a',
-  farmInk: '#1f1c1e',
+  farmRoof: '#e3a39d',
+  farmInk: '#5a2528',
   farmYard: '#f0e8d0',
   marker: '#b3261e',
   urban: {
@@ -98,8 +108,48 @@ const palette = derivePalette(parchment, 'cadastre', 'Cadastre 1:1250', {
     landmark: '#e7c65c',
     landmarkEdge: '#2a1c20',
   },
-  lab: { water: '#3d6f94', wood: '#4d6a34', town: '#1f1c1e', halo: '#f3ecd8', haloOp: 0.8, areaCaps: 'small', waterItalic: true },
+  lab: { water: '#2f6385', wood: '#4d6a34', town: '#2a2220', halo: '#f6efdd', haloOp: 0.8, areaCaps: 'small', waterItalic: true, lots: '#4a2a26' },
   cart: { fill: '#f8f3e3', stroke: '#1f1c1e', accent: '#c4566b', op: 0.96 },
 });
 
-export const ground = mapGround(palette, { climateWaterTint: 0.3, buildings2d: 'flat', buildings3d: 'flat', buildingInk: { building: '#323232', buildingEdge: '#000000' } });
+export const ground = mapGround(palette, { climateWaterTint: 0.2, buildings2d: 'flat', buildings3d: 'flat', buildingInk: { buildingEdge: '#4a1f22' }, cityPalette: 'cadastre', mapDrawing: { flatLanduse: true }, riverInk: { ...DEFAULT_RIVER_INK, banks: true } });
+
+const wall = { edge: '#2a2220', fill: '#a79c90', tower: '#6b5f56', gate: '#6b5f56', dark: '#2a2220' };
+export const city: CityPaletteLook = {
+  engravedPlan: {
+    plain: true,
+    ink: {
+      ink: '#2a2220',
+      inkSoft: '#6a5a50',
+      block: '#f4e9d2',
+      hatch: '#6a5a50',
+      lot: '#f6edd9',
+      yard: '#f4e9d2',
+      garden: '#d6e3bb',
+      place: '#fbf7ec',
+      market: '#fbf1d8',
+      common: '#dfe8c8',
+      reserve: '#efe5cf',
+      footprint: '#ecc3b8',
+      street: '#fbf7ec',
+      streetEdge: '#4a3f38',
+      bridge: '#fbf7ec',
+      ford: '#a9cbd9',
+      quay: '#e6dcc8',
+      mass: '#e3a39d',
+      landmark: '#8fabc6',
+      wall: wall.edge,
+      wallFill: wall.fill,
+      tower: wall.tower,
+    },
+    snow: { block: 0.5, lot: 0.5, yard: 0.5, garden: 0.8, place: 0.3, market: 0.3, common: 0.9, reserve: 0.9, footprint: 0.4 },
+    wall,
+  },
+  // Private houses in carmine, public buildings in blue, trades between the two inks.
+  footprints: { dwelling: '#e3a39d', commerce: '#e0ab7f', craft: '#d9957f', civic: '#8fabc6', worship: '#7f9cbd', defence: '#9aa3ae', garden: '#bfd09c' },
+  street: { fill: '#fbf7ec', casing: '#4a3f38', casingAlpha: 0.85, casingPx: 0.7, track: '#8d7d6e' },
+  moat: { water: '#a9cbd9', edge: '#4d7f9e', dam: wall.tower, earth: '#ddd6b4' },
+  glacis: { fill: '#e6e6c8', fillAlpha: 0.7, edge: wall.edge, edgeAlpha: 0.35 },
+  monochrome: true,
+  nightStreet: '#647b95',
+};

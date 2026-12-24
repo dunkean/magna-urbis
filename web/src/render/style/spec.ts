@@ -82,6 +82,8 @@ export interface GroundSpec {
   paperMountains?: PaperMountains;
   paperCanopy?: true;
   surveyContours?: true;
+  /** Contour steps of a survey sheet in metres, far, middle and close; each index line is five steps. Absent: 1 m, thinned by slope. */
+  surveySteps?: readonly [far: number, middle: number, close: number];
   shadedLandBackdrop?: true;
   fieldStrips?: true;
   townMaterial?: TerrainStyle;
@@ -141,6 +143,7 @@ export interface MapDrawingSpec {
 }
 
 export interface RiverInkSpec {
+  /** Open rivers and lakes take the shallows of the style's water ramp (its second stop); the shore ink stays as their bank line. */ banks?: true;
   intermittent?: string;
   dry: string;
   bed: string;

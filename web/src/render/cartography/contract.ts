@@ -47,6 +47,8 @@ export interface CanvasRendererDeps {
   fullLanduse?: (kind: LandKind) => boolean;
   separateText?: boolean;
   textSources?(): readonly CityScene[] | undefined;
+  /** The height grid the spot and contour heights are read from (surveyLabels.ts). */
+  heightGrid?(): import('./surveyLabels').HeightGrid | undefined;
   colors?: RenderColors;
   /** The resolved palette (biome and season applied, before `colors`), read at each paint: another season is another
    * palette object, painted with the scene, paths and marks of the same renderer. Absent: the biome palette of the

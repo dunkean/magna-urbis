@@ -89,11 +89,12 @@ export class ContourInk implements Contours {
     const interval = (scale: number) => (survey || mode.detail === 'fixed' ? step : cityContourInterval(relief, scale, Math.tan(native.relief?.slope ?? 0), true));
     const pal = terrainStyle(resolved.ground.style, resolved.palette.colors).palette;
     const weight = survey ? 1 / 1.4 : 1;
+    const steps = survey ? GROUND_STYLES[resolved.composition.recipe.ground.variant].surveySteps : undefined;
     const source: ContourInkSource = {
       data,
       side: native.field?.n ?? native.resolution,
       size: native.width,
-      intervals: [interval(0.0625), interval(0.25), interval(1)],
+      intervals: steps ?? [interval(0.0625), interval(0.25), interval(1)],
       survey,
       painted: resolved.composition.recipe.ground.variant === 'parchment',
       rgba: contourTint(pal, mode.opacity).rgba,

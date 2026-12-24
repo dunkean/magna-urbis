@@ -18,7 +18,7 @@ import { PAINTED_ROOF_RELIEF, planPanLight, roofSunKey, type RoofSun } from '../
 import { mapGroundSnow, roofSeasonKey } from '../seasonPalette';
 import { urbanFunctionColor } from '../urbanBuildingStyle';
 import { CITY_LOD_OFF, atLeast } from './levels';
-import { FAMILY_COLORS, mix } from './planLook';
+import { FAMILY_COLORS, mix, roleFamily } from './planLook';
 import { farTownBuildingsShown } from './farTown';
 import { paintedBuildings, type PlanPath } from './planPath';
 import { TURF_LOOK, turfCover } from './turfLook';
@@ -64,13 +64,14 @@ export const FOOTPRINT_EDGE_PX = 0.4;
  * base under them). Party walls: every body keeps a dark edge, so adjoining houses of a row stay distinct. */
 export function buildingBody(f: BuildingFrame, b: CityBuilding, roofed: boolean): { fill: string; stroke: string; strokeAlpha: number; widthPx: number } {
   const parchment = !!cityPaletteLook(f.palette).engravedPlan,
+    footprints = cityPaletteLook(f.palette).footprints,
     tint = planBuildingColors(b, f.footprint ? 'terrain' : f.palette);
   const fill =
     f.view === 'roles'
       ? (FAMILY_COLORS[b.family] ?? '#5a4b3c')
       : f.diagnostic === 'uses'
         ? urbanFunctionColor(b.fn)
-        : (f.colors?.building ?? (f.footprint ? tint.roof : roofed ? (f.planPath ? tint.wall : tintedWall(tint.wall, b.material?.tint, f.palette, b.material?.wall)) : tint.roof));
+        : (f.colors?.building ?? (f.footprint ? (footprints ? (footprints[roleFamily(b.role ?? b.family, b.fn)] ?? footprints.dwelling) : tint.roof) : roofed ? (f.planPath ? tint.wall : tintedWall(tint.wall, b.material?.tint, f.palette, b.material?.wall)) : tint.roof));
   // Render background (planPath): dark party-wall edges at 0.8, pale landmark edges.
   const painted = !f.footprint && paintedBuildings(f.planPath, f.palette, f.view, f.diagnostic),
     strokeAlpha = painted && !b.landmark ? 0.8 : 1;

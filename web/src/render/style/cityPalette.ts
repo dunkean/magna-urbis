@@ -1,5 +1,8 @@
 import type { CityPalette } from '../city/model/contract';
-import { atlasTownQuarters } from './styles/atlas';
+import { atlasTown, atlasTownQuarters } from './styles/atlas';
+import { city as cadastre } from './styles/cadastre';
+import { city as poster } from './styles/minimal';
+import { city as survey } from './styles/topographic';
 import { city as paintedMap } from './styles/painted-map';
 import { parchmentTownHatch, parchmentTownInk, parchmentTownSnow, parchmentWallTones } from './styles/parchment';
 export { nightTownInk } from './styles/parchment-night';
@@ -9,11 +12,22 @@ export const defaultTownInk = parchmentTownInk;
 export const defaultTownHatch = parchmentTownHatch;
 
 export interface CityPaletteLook {
-  engravedPlan?: { ink: TownInk; snow: typeof parchmentTownSnow; wall: typeof parchmentWallTones };
+  engravedPlan?: { ink: TownInk; snow: Readonly<Record<keyof typeof parchmentTownSnow, number>>; wall: typeof parchmentWallTones; /** Flat washes: no ink hatching of the blocks. */ plain?: true };
+  /** Flat footprints coloured by role family (planLook.ts roleFamily); a family left out takes `dwelling`. */
+  footprints?: Readonly<{ dwelling: string } & Partial<Record<string, string>>>;
   flatInk?: { wall: typeof parchmentWallTones; block: string; parcel: string };
   stoneWall?: typeof parchmentWallTones & { plainCap?: true; curtainWidth?: number; fineCrenels?: true };
   /** `grain`: amplitude of a faint world-fixed mottle on the street bed. */
-  street?: Readonly<{ fill: string; casing: string; casingAlpha: number; casingPx?: number; casingFeatherPx?: number; grain?: number }>;
+  street?: Readonly<{
+    fill: string;
+    casing: string;
+    casingAlpha: number;
+    casingPx?: number;
+    casingFeatherPx?: number;
+    grain?: number;
+    /** Paths and farm tracks; absent: the plan's earth ink. */ track?: string;
+    /** Regional roads take these inks inside the town. */ townRoads?: true;
+  }>;
   planRoofsAtOverview?: true;
   moat: { water: string; edge: string; dam: string; earth?: string };
   glacis: { fill: string; fillAlpha: number; edge: string; edgeAlpha: number };
@@ -72,9 +86,12 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
     roofRelief: 0.85,
   },
   terrain: { ...DEFAULT, naturalMaterials: true, snowBreakup: 1, streetPalette: 'parchment' },
-  atlas: { ...DEFAULT, quarterColors: atlasTownQuarters, roofInk: paintedMap.roofInk },
+  atlas: { ...DEFAULT, ...atlasTown, quarterColors: atlasTownQuarters, roofInk: paintedMap.roofInk },
   growth: { ...DEFAULT, roofWash: 0.06 },
   'painted-map': paintedMap,
+  cadastre,
+  survey,
+  poster,
 };
 
 export const cityPaletteLook = (palette: string | undefined): CityPaletteLook => (palette && CITY_PALETTES[palette as CityPalette]) || DEFAULT;

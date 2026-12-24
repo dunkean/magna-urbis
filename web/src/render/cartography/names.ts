@@ -6,11 +6,13 @@
  */
 import type { CityScene } from '../city/model/contract';
 import { DEFAULT_TEXT, textPlacement, drawMapLabels, cityTextLabels, type TextSettings } from '../textLayer';
+import { GROUND_STYLES } from '../style';
 import type { World } from '../../gen/types';
 import { View } from '../view';
 import { buildMapLabels, placeMapLabels, withinLabelZoom, MapLabel, PlacedMapLabel, type LabelZoomRange } from '../mapLabels';
 import { fontString, KindStyle } from '../labelStyles';
 import { compactMapPanels } from '../legend';
+import { heightLabels, lotLabels } from './surveyLabels';
 import type { CartographyContext } from './context';
 import type { LiveTextPlacement } from '../live/contract';
 
@@ -60,6 +62,8 @@ export function createNames(c: CartographyContext) {
   let placementLast: { labels: MapLabel[]; cx: number; cy: number; scale: number; w: number; h: number; maxLabels: number; pad: number; reserved: boolean; placed: PlacedMapLabel[] } | undefined;
   let textSourcesOf: readonly CityScene[] | undefined,
     textLabelsOf: MapLabel[] | undefined,
+    heightsOf: Float32Array | undefined,
+    paletteOf: typeof c.pal | undefined,
     combinedLabels: MapLabel[] = mapLabels,
     zoomRanges: LabelZoomRange[] = [];
   /** The last exact placement, for the live text layer (render/live/contract.ts); a new object per placement. */
@@ -97,11 +101,16 @@ export function createNames(c: CartographyContext) {
   function placeNames(measure: CanvasRenderingContext2D | null | undefined, view: View, cssW: number, cssH: number, moving: boolean): boolean {
     const { pal, family } = c;
     const sources = deps.textSources?.();
-    if (sources !== textSourcesOf || textLabelsOf !== mapLabels) {
+    const heights = pal.lab.heights || pal.lab.contourHeights ? deps.heightGrid?.() : undefined;
+    if (sources !== textSourcesOf || textLabelsOf !== mapLabels || heights?.data !== heightsOf || paletteOf !== pal) {
+      heightsOf = heights?.data;
+      paletteOf = pal;
       textSourcesOf = sources;
       textLabelsOf = mapLabels;
       const replaced = (c.world.names?.entries ?? []).flatMap(e => (e.replacedAnchor ? [e.replacedAnchor] : []));
       combinedLabels = sources?.length ? [...mapLabels, ...sources.flatMap(source => cityTextLabels(source, text, pal, c.world)).filter(label => !replaced.some(p => Math.abs(p.x - label.x) < 0.01 && Math.abs(p.y - label.y) < 0.01))] : mapLabels;
+      if (heights) combinedLabels = [...combinedLabels, ...heightLabels(heights, text, pal, GROUND_STYLES[pal.name]?.surveySteps)];
+      if (pal.lab.lots && sources?.length) combinedLabels = [...combinedLabels, ...sources.flatMap(source => lotLabels(source, text, pal))];
       zoomRanges = combinedLabels.flatMap(label => (label.zoom ? [label.zoom] : []));
     }
     placedLast = [];

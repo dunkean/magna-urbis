@@ -12,7 +12,10 @@
  */
 import type { ResolvedAppearance } from './appearanceRecipe';
 import { hydrologyWaterColour } from '../../../rust/bridge/hydrologyRender';
+import { openWaterColour } from './waterPalette';
 
 export function townWaterColour(r: Pick<ResolvedAppearance, 'composition' | 'palette'>): string {
-  return hydrologyWaterColour(r.composition.networks.water.look === 'ink' ? r.palette.mapStyle : 'render3d', r.palette.colors);
+  const style = r.composition.networks.water.look === 'ink' ? r.palette.mapStyle : 'render3d',
+    colors = r.palette.colors;
+  return openWaterColour(style, hydrologyWaterColour(style, colors), colors?.river ?? colors?.waterShore).fill;
 }
