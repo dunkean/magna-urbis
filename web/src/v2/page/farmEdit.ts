@@ -8,7 +8,7 @@ import type { Farmstead, Vec2, World } from '../../gen/types';
 import { notePatch } from '../../render/heightPatch';
 import { editFeedback } from '../editFeedback';
 import { generatedFarm, landEditsMissing, landEditsOf, landEditsOn, movedFarm, nextLandEditId, withLandEdits, type LandEdit } from '../landEdits';
-import { registerTexts } from '../landShapes';
+import { registerTexts } from '../editTexts';
 import { setText } from '../i18n';
 import { byHand } from '../cityCode';
 import { checkStandalonePlacement, standaloneBuildingsOf, standaloneIdOf } from '../standaloneBuildings';

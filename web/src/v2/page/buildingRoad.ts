@@ -7,7 +7,7 @@ import type { PageActions, PageState } from './contract';
 import type { Polyline, Vec2, World } from '../../gen/types';
 import { editFeedback } from '../editFeedback';
 import type { V2Settings } from '../contracts';
-import { registerTexts } from '../landShapes';
+import { registerTexts } from '../editTexts';
 import { setText } from '../i18n';
 import { addRoad, deleteRoads, nearestOnPolyline, roadClassOf } from '../networkEdits';
 import { placedEntrance, standaloneBuildingsOf, type StandaloneBuilding } from '../standaloneBuildings';

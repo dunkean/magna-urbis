@@ -29,6 +29,14 @@ const FEATURE_MODULES: Record<string, () => Promise<unknown>> = {
   houseGroupTools: () => import('../../src/v2/page/houseGroupTools'),
   subdivisionInspector: () => import('../../src/v2/page/subdivisionInspector'),
   townInspector: () => import('../../src/v2/page/townInspector'),
+  landShapes: () => import('../../src/v2/landShapes'),
+  constructionLayers: () => import('../../src/v2/constructionLayers'),
+  shapeTools: () => import('../../src/v2/page/shapeTools'),
+  buildingRoad: () => import('../../src/v2/page/buildingRoad'),
+  farmEdit: () => import('../../src/v2/page/farmEdit'),
+  settlementAdd: () => import('../../src/v2/page/settlementAdd'),
+  standalonePlacement: () => import('../../src/v2/page/standalonePlacement'),
+  entitySheet: () => import('../../src/v2/page/entitySheet'),
 };
 
 /** Strings that must stay identical in every language: proper names, units, codes. */

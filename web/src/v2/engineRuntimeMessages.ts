@@ -1212,6 +1212,7 @@ export const engineRuntimeTemplates: readonly (readonly [string, string])[] = [
   ["Programme de quais d’un port de {port} habitants : ses eaux ne permettent pas de port plus grand","Quay programme of a port of {port} inhabitants: its water carries no larger harbour"],
   ["Le fort de garnison en ({x}, {y}) a été retiré : l’enceinte redessinée ou les îlots disposés le long de celle-ci ne lui laissent pas de place","The garrison fort at ({x}, {y}) was removed: the redrawn wall or the blocks laid along it leave no room for it"],
   ["Le plan régénéré n’a pas pu identifier le quartier sélectionné {q}.","The regenerated plan could not identify the selected quarter {q}."],
+  ["Le plan régénéré n’a pas pu dessiner le quartier {q} dans son nouveau contour.","The regenerated plan could not draw quarter {q} in its new outline."],
   ["Culture de croissance inconnue « {culture} ».","Unknown growth culture '{culture}'."],
   ["La croissance a trouvé {found} m² sur les {planned} m² de terrain neuf prévus.","Growth found {found} m² of the planned {planned} m² of new land."],
   ["une porte de liaison (W6) : {length} m de rue desservant une destination du réseau final","a connection gate (W6): {length} m of street serving a destination on the final network"],

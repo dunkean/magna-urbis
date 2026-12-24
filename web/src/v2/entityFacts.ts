@@ -258,7 +258,7 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
       title ||= `${type} ${entity.index + 1}`;
       add('Culture', translate(own.culture));
       if (district?.role) add('Role', roleName(district.role, true));
-      add('Zone', own.zone && translate(own.zone));
+      add('Zone', humanise(own.zone));
       add('Phase', own.phase);
       if (entity.kind === 'quarter') add('Blocks', own.blocks);
       add('Parcels', own.parcels);

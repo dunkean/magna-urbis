@@ -8,7 +8,7 @@ import type { PageActions, PageState } from '../../src/v2/page/contract';
 const hooks = vi.hoisted(() => ({ takeAutosave: vi.fn(), armAutosave: vi.fn(), saveAutosaveNow: vi.fn(), load: vi.fn(), handheld: false }));
 vi.mock('../../../rust/bridge/deviceClass', async importOriginal => ({ ...(await importOriginal<typeof import('../../../rust/bridge/deviceClass')>()), handheldDevice: () => hooks.handheld }));
 vi.mock('../../src/v2/autosave', () => ({ takeAutosave: hooks.takeAutosave, armAutosave: hooks.armAutosave, saveAutosaveNow: hooks.saveAutosaveNow, mountNewButton: vi.fn() }));
-vi.mock('../../src/v2/i18n', () => ({ setText: vi.fn(), registerMessages: vi.fn() }));
+vi.mock('../../src/v2/i18n', () => ({ setText: vi.fn(), registerMessages: vi.fn(), translate: (text: string) => text }));
 vi.mock('../../src/v2/testHook', () => ({ mountV2TestHook: vi.fn() }));
 vi.mock('../../src/v2/machineTier', () => ({ inspectMachine: () => Promise.resolve({ tier: 'fast' }), releaseMachineStyle: vi.fn() }));
 vi.mock('../../src/v2/page/machineDefault', () => ({ mountMachineDefault: vi.fn(), mountPerformancePolicy: vi.fn(), repairMachinePreset: vi.fn(), persistedSettings: (settings: unknown) => settings }));

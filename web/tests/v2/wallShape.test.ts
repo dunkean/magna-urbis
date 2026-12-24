@@ -154,6 +154,8 @@ describe('wall shape tool model', () => {
           main: {
             layouts: [
               {
+                blocks: [],
+                quarters: [],
                 enclosures: [
                   { path: ring, gates: [{ x: 56, y: 0 }], edit_key: 'inner-0', gate_records: [{ id: 56, at: { x: 56, y: 0 }, kind: 'land', origin: 'budget', state: 'open' }] },
                   { path: ring, gates: [at], edit_key: 'outer-0', gate_records: [{ id: 50, at, kind: 'land', origin: 'budget', state: 'open' }] },

@@ -10,6 +10,7 @@ import type { World, Vec2 } from '../../gen/types';
 import type { V2Settings } from '../contracts';
 import { chooseAction, confirmAction } from '../actionDialog';
 import { registerMessages, setText, translate } from '../i18n';
+import { registerTexts } from '../editTexts';
 import { acceptPlacementEdit, addSettlement, discardCustomSettlements, insertSettlement } from '../settlementAdd';
 import { writeUrbanControl } from '../urbanControls';
 import { recordTownRoads } from '../roadOverrides';
@@ -36,8 +37,8 @@ registerMessages({
   Discard: { en: 'Discard', fr: 'Abandonner' },
   'Remove this settlement': { en: 'Remove this settlement', fr: 'Supprimer ce lieu' },
   'Removing this settlement also removes its built plan and local settings.': { en: 'Removing this settlement also removes its built plan and local settings.', fr: 'Supprimer ce lieu efface aussi son plan bâti et ses réglages locaux.' },
-  ...Object.fromEntries([NO_ROAD, ROAD_TO_EDGE, 'Settlement added'].map(text => [text, { en: text, fr: text }])),
 });
+registerTexts([NO_ROAD, ROAD_TO_EDGE, 'Settlement added']);
 
 export interface SettlementChoice {
   population: number;

@@ -8,6 +8,7 @@ import type { PageActions, PageState } from './page/contract';
 import { notePatch } from '../render/heightPatch';
 import { byHand } from './cityCode';
 import { editFeedback } from './editFeedback';
+import { registerTexts } from './editTexts';
 import { registerMessages, setText, translate, numberLocale } from './i18n';
 import { areaOf, editBox, LAND_TYPES, landEditsMissing, landEditsOf, landEditsOn, landTypeOf, nextLandEditId, roundRing, withLandEdits, type LandEdit, type LandType } from './landEdits';
 import { naturalWoods } from './displayForest';
@@ -62,7 +63,6 @@ const TEXTS = [
   'Land shapes changed by hand: {count}. A new generation keeps them.',
   ...Object.values(LAND_TYPE_LABELS),
 ];
-export const registerTexts = (texts: readonly string[]): void => registerMessages(Object.fromEntries(texts.filter(text => translate(text) === text).map(text => [text, { en: text, fr: text }])));
 registerTexts(TEXTS);
 
 /** Spacing under which the points of an outline read as a curve: a pulled point then bends it instead of making a spike. */

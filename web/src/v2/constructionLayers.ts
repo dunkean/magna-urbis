@@ -11,7 +11,8 @@ import type { GroundVeil } from '../render/world/groundVeil';
 import type { PageActions, PageState } from './page/contract';
 import { displayTerrainSettings } from './displayBiome';
 import { setText, translate } from './i18n';
-import { LAND_TYPE_LABELS, registerTexts } from './landShapes';
+import { registerTexts } from './editTexts';
+import { LAND_TYPE_LABELS } from './landShapes';
 import { TONES, urbanLayers } from './zoneLayers';
 
 type Rgb = readonly [number, number, number];
@@ -367,7 +368,7 @@ export const CONSTRUCTION_LAYERS: Record<ConstructionLayerId, LayerDefinition> =
           [60, 116, 176],
           [24, 58, 140],
         ],
-        ['Dry', 'Rather dry', 'Fresh', 'Moist', 'Wet'],
+        ['Dry soil', 'Rather dry', 'Fresh', 'Moist', 'Wet'],
       );
     },
   },
@@ -474,7 +475,7 @@ const TEXTS = [
   'Deep soil',
   'Stony soil',
   'Thin soil',
-  'Dry',
+  'Dry soil',
   'Rather dry',
   'Fresh',
   'Moist',

@@ -29,6 +29,7 @@ import { compatibleBuildingTypes, polygonArea } from '../urbanEditOptions';
 import { urbanRoleChoices } from '../urbanRoleNames';
 import { overrideEntries } from '../subdivisionGroup';
 import { editFeedback, type EditScope } from '../editFeedback';
+import { registerTexts } from '../editTexts';
 import { nativeCityRecords } from '../nativeProducts';
 import { OUTLINES_ON_RETAINED_PLAN } from '../urbanEditMerge';
 import { commitHouseEdit, houseEditTarget, houseIndexOf, houseTransformEdit, withHouseTransform, type HouseEditTarget } from './houseEditTools';
@@ -79,7 +80,7 @@ const TEXTS = [
   ...AREA_USES.flatMap(use => [use.label, use.help]),
 ];
 // A text another module already translates keeps its translation.
-registerMessages(Object.fromEntries(TEXTS.filter(text => translate(text, 'fr') === text).map(text => [text, { en: text, fr: text }])));
+registerTexts(TEXTS);
 
 export type ShapeSelection = { kind: 'building'; hit: TownHit } | { kind: ContourKind; town: string; id: string } | { kind: 'wall'; town: string; key: string };
 
