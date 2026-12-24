@@ -520,6 +520,9 @@ const REST_MS = 120;
 
 /** Side of the picture a tilted ground carries. */
 const TILTED_SIDE = 2048;
+const TILTED_REST_MS = 250;
+/** Side of its finer picture round the middle of the view, over the longer side of the view. */
+const TILTED_REACH = 1.6;
 /** `scale`: pixels per metre of the canvas, for the lines given in pixels. */
 function paintShapes(context: CanvasRenderingContext2D, shapes: NonNullable<LayerPicture['shapes']>, scale: number): void {
   context.lineJoin = context.lineCap = 'round';
@@ -552,7 +555,9 @@ function createConstructionLayers(state: PageState): ConstructionLayers {
     rest: ReturnType<typeof setTimeout> | undefined,
     turn = 0,
     ms = 0,
-    veil: GroundVeil | undefined;
+    veil: GroundVeil | undefined,
+    /** The view its finer picture was drawn for. */
+    fineFor: { cx: number; cy: number; scale: number } | undefined;
   let decoded: { payload: unknown; grid: ResourceGrid } | undefined;
   const tell = (): void => listeners.forEach(listener => listener()),
     world = (): World | undefined => (state.previewBase ? undefined : state.world);
@@ -584,7 +589,14 @@ function createConstructionLayers(state: PageState): ConstructionLayers {
   /** A tilted view: the ground itself carries the picture, drawn once over the whole map. */
   function tilt(): void {
     const at = world();
-    if (veil || !picture || !at) return;
+    if (!picture || !at) return;
+    if (veil) {
+      const { cx, cy, scale } = state.client.viewer.getView();
+      if (!picture.shapes || (fineFor && fineFor.cx === cx && fineFor.cy === cy && fineFor.scale === scale)) return;
+      clearTimeout(rest);
+      rest = setTimeout(sharpen, TILTED_REST_MS);
+      return;
+    }
     const canvas = document.createElement('canvas'),
       size = at.mapSize,
       k = TILTED_SIDE / size;
@@ -594,6 +606,27 @@ function createConstructionLayers(state: PageState): ConstructionLayers {
     if (picture.image) context.drawImage(picture.image, 0, 0, picture.width!, picture.height!);
     if (picture.shapes) paintShapes(context, picture.shapes, k);
     state.client.setGroundVeil((veil = { picture: canvas, width: size, height: size, opacity: alpha, redraw: () => veil && state.client.setGroundVeil(veil) }));
+    if (picture.shapes) rest = setTimeout(sharpen, TILTED_REST_MS);
+  }
+  /** At rest: the shapes round the middle of a close view, as sharp as the screen shows them. */
+  function sharpen(): void {
+    if (!veil || !picture?.shapes || !state.client.viewer.projection().tilted) return;
+    const { cx, cy, scale } = state.client.viewer.getView(),
+      side = (Math.max(map.clientWidth, map.clientHeight) / scale) * TILTED_REACH;
+    fineFor = { cx, cy, scale };
+    if (side >= veil.width) delete veil.detail;
+    else {
+      const canvas = document.createElement('canvas'),
+        k = TILTED_SIDE / side,
+        x = cx - side / 2,
+        y = cy - side / 2;
+      canvas.width = canvas.height = TILTED_SIDE;
+      const context = canvas.getContext('2d')!;
+      context.setTransform(k, 0, 0, k, -x * k, -y * k);
+      paintShapes(context, picture.shapes, Math.min(k, scale));
+      veil.detail = { picture: canvas, x, y, side };
+    }
+    state.client.setGroundVeil(veil);
   }
   function drawShapes(): void {
     if (!shapes || !picture?.shapes || state.client.viewer.projection().tilted) return;
@@ -684,6 +717,7 @@ function createConstructionLayers(state: PageState): ConstructionLayers {
   }
   function dropVeil(): void {
     if (veil) state.client.setGroundVeil((veil = undefined));
+    fineFor = undefined;
   }
   function detach(): void {
     clearTimeout(rest);

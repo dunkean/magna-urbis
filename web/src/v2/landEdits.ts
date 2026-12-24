@@ -27,8 +27,9 @@ export interface LandEdit {
   area?: LandArea;
   /** The ground is cleared of the shapes drawn before too (the brush that clears). */
   wipe?: boolean;
-  /** A generated farm, known by its place: removed, or moved to `to` with its new way to the road. */
-  farm?: { at: Vec2; to?: Vec2; drive?: Polyline };
+  /** A generated farm, known by its place: removed, or moved to `to` with its new way to the road. `own`: the
+   * farm as generated, for a generation that draws the farms elsewhere (new towns and roads move them). */
+  farm?: { at: Vec2; to?: Vec2; drive?: Polyline; own?: Farmstead };
 }
 export const landEditsOn = (world: Pick<World, 'seed' | 'mapSize'>): string => `${world.seed}:${Math.round(world.mapSize)}`;
 /** The edits of this map. */
@@ -41,6 +42,7 @@ const MAX_EDITS = 5000;
 const MAX_POINTS = 20000;
 const isPoint = (p: unknown): p is Vec2 => !!p && Number.isFinite((p as Vec2).x) && Number.isFinite((p as Vec2).y);
 const isRing = (value: unknown): value is Polygon => Array.isArray(value) && value.length >= 3 && value.length <= MAX_POINTS && value.every(isPoint);
+const isFarm = (own: Farmstead): boolean => !!own && isPoint(own.pos) && isRing(own.yard) && Array.isArray(own.buildings) && own.buildings.every(isRing) && (own.lot === undefined || isRing(own.lot));
 export function validateLandEdits(value: unknown): asserts value is LandEdit[] {
   const wrong = (): never => {
     throw new Error('Invalid land edits.');
@@ -50,7 +52,7 @@ export function validateLandEdits(value: unknown): asserts value is LandEdit[] {
     if (!edit || typeof edit.id !== 'string' || !/^land-\d{1,9}$/.test(edit.id) || typeof edit.on !== 'string' || !Array.isArray(edit.ground)) wrong();
     if (!edit.ground.every((g: PolyH) => g && isRing(g.outer) && Array.isArray(g.holes) && g.holes.every(isRing))) wrong();
     const { area, farm } = edit;
-    if (farm !== undefined && !(isPoint(farm.at) && (farm.to === undefined || isPoint(farm.to)) && (farm.drive === undefined || (Array.isArray(farm.drive) && farm.drive.length <= MAX_POINTS && farm.drive.every(isPoint))))) wrong();
+    if (farm !== undefined && !(isPoint(farm.at) && (farm.to === undefined || isPoint(farm.to)) && (farm.drive === undefined || (Array.isArray(farm.drive) && farm.drive.length <= MAX_POINTS && farm.drive.every(isPoint))) && (farm.own === undefined || isFarm(farm.own)))) wrong();
     if (
       area !== undefined &&
       (!isRing(area.poly) || !(LAND_TYPES as readonly string[]).includes(area.kind) || (area.holes !== undefined && !(Array.isArray(area.holes) && area.holes.every(isRing))) || (area.strips !== undefined && !(Array.isArray(area.strips) && area.strips.every(isRing))))
@@ -189,18 +191,34 @@ export function movedFarm(farm: Farmstead, to: Vec2, drive: Polyline = []): Farm
     ...(farm.entry ? { entry: at(farm.entry) } : {}),
   };
 }
+/** The farm as generated, for one already moved too. */
+export const generatedFarm = (world: World, at: Vec2): Farmstead | undefined => [...(world.landuse?.farmsReplaced ?? []), ...(world.landuse?.farmsteads.filter(farm => !farm.hand) ?? [])].find(farm => sameFarm(farm, at));
 /** The farms of the generation with the edits of farms applied; the same list when none is edited. */
 function editedFarms(landuse: LandUseLayer, edits: readonly LandEdit[]): Pick<LandUseLayer, 'farmsteads' | 'farmsReplaced'> {
   const generated = landuse.farmsReplaced ? [...landuse.farmsteads.filter(farm => !farm.hand), ...landuse.farmsReplaced] : landuse.farmsteads,
     farms = edits.filter(edit => edit.farm);
   if (!farms.length) return { farmsteads: generated };
-  const replaced: Farmstead[] = [];
-  const farmsteads = generated.flatMap(farm => {
+  const replaced: Farmstead[] = [],
+    found = new Set<LandEdit>(),
+    put = (farm: Farmstead, edit: LandEdit): Farmstead => ({ ...movedFarm(farm, edit.farm!.to!, edit.farm!.drive), hand: edit.id });
+  let farmsteads = generated.flatMap(farm => {
     const edit = farms.find(({ farm: moved }) => sameFarm(farm, moved!.at));
     if (!edit) return [farm];
+    found.add(edit);
     replaced.push(farm);
-    return edit.farm!.to ? [{ ...movedFarm(farm, edit.farm!.to, edit.farm!.drive), hand: edit.id }] : [];
+    return edit.farm!.to ? [put(farm, edit)] : [];
   });
+  const kept = farms.flatMap(edit => (!found.has(edit) && edit.farm!.to && edit.farm!.own ? [put(edit.farm!.own, edit)] : []));
+  if (kept.length) {
+    // The farms drawn there meanwhile give way.
+    const boxes = kept.map(farm => bbox(farm.lot ?? farm.yard));
+    farmsteads = farmsteads.filter(farm => {
+      const free = !!farm.hand || !boxes.some(box => meet(box, bbox(farm.lot ?? farm.yard)));
+      if (!free) replaced.push(farm);
+      return free;
+    });
+    farmsteads.push(...kept);
+  }
   return { farmsteads, ...(replaced.length ? { farmsReplaced: replaced } : {}) };
 }
 const CROPPED = new Set<LandKind>(['field', 'orchard', 'garden']);
@@ -255,6 +273,12 @@ export function withLandEdits(world: World, edits: readonly LandEdit[]): World {
     blocked = obstacles({ ...world, landuse: { ...landuse, farmsteads: layer.farmsteads } });
   let current = base.map((area, at) => ({ at, list: [area] })),
     drawn: LandArea[] = [];
+  const lots = layer.farmsteads.flatMap(farm => (farm.hand ? [{ outer: farm.lot ?? farm.yard, holes: [] }] : [])).map(shape => ({ shape, box: bbox(shape.outer) }));
+  if (lots.length)
+    current = current.map(entry => {
+      const list = cutHolding(entry.list[0], lots);
+      return list.length === 1 && list[0] === entry.list[0] ? entry : { at: entry.at, list };
+    });
   for (const edit of edits) {
     const boxed = (shapes: PolyH[]) => shapes.map(shape => ({ shape, box: bbox(shape.outer) }));
     const pieces = edit.area

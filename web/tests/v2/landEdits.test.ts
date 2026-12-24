@@ -3,6 +3,7 @@ import type { Farmstead, LandArea, World } from '../../src/gen/types';
 import { areaOf, landEditsMissing, landEditsOf, stripsOver, validateLandEdits, withLandEdits, type LandEdit } from '../../src/v2/landEdits';
 import { bentRing, crossesItself, landAt } from '../../src/v2/landShapes';
 import { basinsOf, townGround } from '../../src/v2/constructionLayers';
+import { recordTownRoads, replayRegionalRoads, roadOverridesOn, townRoadSource, withoutTownRoads } from '../../src/v2/roadOverrides';
 import { connectPlace, nextTargets, roadTargets, type RoadTarget } from '../../src/v2/townRoads';
 import { ringArea } from '../../src/v2/zoneLayers';
 
@@ -55,6 +56,21 @@ describe('land edits', () => {
     expect(landEditsMissing(w, back)).toBe(true);
     expect(withLandEdits(w, back).landuse!.areas).toEqual(next.landuse!.areas);
     expect(landEditsOf({ landEdits: back }, { seed: 'other', mapSize: 1000 })).toEqual([]);
+  });
+  it('keep a moved farm when the generation draws the farms elsewhere', () => {
+    const w = world(),
+      own = w.landuse!.farmsteads[0],
+      edits = [edit(1, { farm: { at: { ...own.pos }, to: { x: 800, y: 300 }, own } })];
+    validateLandEdits(edits);
+    const again = withLandEdits({ ...w, landuse: { ...w.landuse!, farmsteads: [farm(100, 100), farm(805, 305)] } }, edits);
+    expect(again.landuse!.farmsteads.map(f => f.pos)).toEqual([
+      { x: 100, y: 100 },
+      { x: 800, y: 300 },
+    ]);
+    expect(withLandEdits(again, []).landuse!.farmsteads.map(f => f.pos)).toEqual([
+      { x: 100, y: 100 },
+      { x: 805, y: 305 },
+    ]);
   });
   it('remove a shape, keep drawn land out of water and farms', () => {
     const w = world(),
@@ -129,6 +145,23 @@ describe('roads of a new town', () => {
     for (const road of next.roads!) ends.push(`${road.path.at(-1)!.x}`);
     expect(reached).toEqual(['town']);
     expect(ends).toEqual(['250']);
+  });
+  it('prefer a short winding road to a straighter one several times longer', async () => {
+    const w = { ...world(), settlements: [place, { key: 'a', center: { x: 600, y: 500 }, radius: 10 }, { key: 'b', center: { x: 500, y: 20 }, radius: 10 }] } as unknown as World;
+    // Every road winds: twice the straight distance to a, half as much again to b, far away.
+    const route = (_: World, [from, to]: { x: number; y: number }[]) => Promise.resolve({ path: to.x === 600 ? [from, { x: 550, y: 590 }, to] : [from, { x: 780, y: 260 }, to], controls: [from, to] });
+    const { world: next } = await connectPlace(w, 'new', 1, 'local', route as never);
+    expect(next.roads!.map(road => road.path.at(-1)!.x)).toEqual([600]);
+  });
+  it('are kept in the recipe and laid again on the same map only', async () => {
+    const b = { key: 'b', center: { x: 250, y: 500 }, radius: 40 },
+      w = { ...world(), settlements: [place, b] } as unknown as World,
+      { world: next } = await connectPlace(w, 'new', 1, 'local', ((_: World, [from, to]: { x: number; y: number }[]) => Promise.resolve({ path: [from, to], controls: [from, to] })) as never);
+    const kept = recordTownRoads({ towns: {} }, next, 'new')!;
+    expect(Object.keys(kept.routes!)).toEqual([townRoadSource('new')]);
+    expect(replayRegionalRoads(w, roadOverridesOn(w, kept)).roads!.map(road => road.path)).toEqual(next.roads!.map(road => road.path));
+    expect(roadOverridesOn({ ...w, seed: 'another' }, kept)).toEqual({ towns: {} });
+    expect(withoutTownRoads(kept, ['new'])).toEqual({ towns: {} });
   });
   it('leave the map when there is no other town, and say so when no way exists', async () => {
     const w = { ...world(), settlements: [place] } as unknown as World;

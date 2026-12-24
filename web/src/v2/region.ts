@@ -1,16 +1,17 @@
-import type { World, Settlement, Options, SiteArchetype, SiteLayer } from '../gen/types';
-import type { SettlementOutput, RoadOutput, SettlementRaster, RoadSite } from '../../../rust/bridge/settlements';
+import type { World, Settlement, Vec2, Options, SiteArchetype, SiteLayer } from '../gen/types';
+import type { SettlementOutput, SettlementSpec, RoadOutput, SettlementRaster, RoadSite } from '../../../rust/bridge/settlements';
 import { CAVE_ROCK_DEPTH } from '../../../rust/bridge/settlements';
 import { roadSitesOf } from '../../../rust/bridge/roadSites';
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import { Rng } from '../gen/core/rng';
 import { chooseSiteRust } from '../../../rust/bridge/siteNative';
-import { sizeForPop } from '../gen/options';
-import { circle, clipConvex, voronoiRegions } from '../gen/settlements/planner';
+import { classOfPop, sizeForPop } from '../gen/options';
+import { circle, clipConvex, extentRadius, voronoiRegions } from '../gen/settlements/planner';
 import { effectiveRegion, validateRegionSettings } from './regionSettings';
 import { REGIONAL_EXIT_CLASSES } from './regionalExits';
-import { replayRegionalRoads, type RoadPiece } from './roadOverrides';
-import { replaceRoadPieces } from './networkEdits';
+import { replayRegionalRoads, roadOverridesOn, townRoadSource, withoutTownRoads, type RoadOverrides, type RoadPiece } from './roadOverrides';
+import { addRoadEntries } from './roadEditing';
+import { nearestOnPolyline, replaceRoadPieces } from './networkEdits';
 import type { V2Settings, ProgressCallback } from './contracts';
 import type { SettlementEngine } from '../../../rust/bridge/settlementEngine';
 import { loopbackServer } from './platform';
@@ -130,6 +131,32 @@ export async function settleRegionSite(world: World): Promise<void> {
   pendingSite = undefined;
   if (pending.token === siteToken(world)) world.site = await pending.site;
 }
+/** A place set down by hand, as the placement gives its own. */
+const placedByHand = (place: SettlementSpec): SettlementOutput['settlements'][number] =>
+  ({
+    key: place.key,
+    cls: classOfPop(place.population),
+    population: place.population,
+    culture: place.culture,
+    name: place.name,
+    center: { ...place.position! },
+    radius: extentRadius(place.population),
+    archetype: place.siteType === 'auto' ? 'plain' : place.siteType,
+    scores: { manual: true },
+  }) as unknown as SettlementOutput['settlements'][number];
+/** The hand-placed towns one of whose recorded roads ends neither on a road, a place nor the edge of the map. */
+function looseTownRoads(world: World, segments: RoadOutput['segments'], towns: readonly { center: Vec2 }[], edits: RoadOverrides | undefined): string[] {
+  const { minX, minY, maxX, maxY } = mapBounds(world);
+  return Object.keys(edits?.places ?? {}).filter(key => {
+    const own = townRoadSource(key),
+      hosts = [...segments.map(segment => segment.path), ...Object.entries(edits!.routes ?? {}).flatMap(([source, pieces]) => (source === own ? [] : pieces.map(piece => piece.path)))];
+    return (edits!.routes?.[own] ?? []).some(({ path }) => {
+      const end = path.at(-1)!;
+      if (end.x <= minX || end.y <= minY || end.x >= maxX || end.y >= maxY || towns.some(town => Math.hypot(town.center.x - end.x, town.center.y - end.y) < 1)) return false;
+      return hosts.every(host => host.length < 2 || nearestOnPolyline(host, end).distance > 0.5);
+    });
+  });
+}
 export async function planRustRegion(world: World, settings: V2Settings, onProgress?: ProgressCallback, roadsOnly = false, deferSite = false): Promise<World> {
   pendingSite = undefined;
   const t0 = performance.now(),
@@ -138,7 +165,10 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   const dimensions = world.options.mapDimensions;
   if (dimensions) placement.mapDimensions = [dimensions.width, dimensions.height];
   // The recipe already counts drawn/deleted boundary entries. Route the automatic share once.
-  let edits = clipFmgRoadOverrides(world.terrain, settings.roadOverrides);
+  let edits = clipFmgRoadOverrides(world.terrain, roadOverridesOn(world, settings.roadOverrides));
+  // Their roads are in the recipe: the router works as if these places were not there.
+  const linked = new Set(Object.keys(edits?.places ?? {})),
+    toRoute = (sites: RoadSite[]): RoadSite[] => (linked.size ? sites.filter(site => !linked.has(site.key)) : sites);
   let roads = requested;
   if (requested && edits?.exits) {
     const exits = { ...requested.exits };
@@ -171,21 +201,36 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   const terrainKey = resourceTerrainKey(world, settings),
     soilKey = resourceKey(terrainKey, settings);
   const engine = await engineFor(runtime, engineIdentityOf(settings));
+  // A place with roads of its own is put back onto the placement drawn without it: the others stay where they were
+  // when it was set down, and so does the network its roads end on.
+  const ownPlaces = placement.list.filter(place => linked.has(place.key) && place.position),
+    drawn = ownPlaces.length && ownPlaces.length < placement.list.length ? { ...placement, list: placement.list.filter(place => !ownPlaces.includes(place)) } : placement;
+  const unlink = (keys: string[]): void => {
+    edits = withoutTownRoads(edits, keys);
+    keys.forEach(key => linked.delete(key));
+  };
   // The worker serializes requests. A route-only change reuses both the sampled raster and the native/WASM handle.
   const raster = engine.terrainKey === terrainKey && world.stats['v2.terrainKey'] !== undefined ? undefined : await regionalRaster(world, resolution, settings);
   const placeSeed = stepSeed(settings.options.seed, 'settle-sites'),
     roadSeed = stepSeed(settings.options.seed, 'settle-roads');
   // Reroute: the retained settlements, then the retained activity sites' access points.
   const retainedPlacement = (world.debug?.v2RustRegion as RustRegionSnapshot | undefined)?.placement;
-  const sites: RoadSite[] | undefined = roadsOnly
+  let allSites: RoadSite[] = roadsOnly
     ? [...world.settlements!.map(s => ({ key: s.key, population: s.population, culture: s.culture, center: s.center, radius: s.radius })), ...roadSitesOf({ settlements: [], warnings: [], requested: 0, usableKm2: 0, ms: 0, activities: retainedPlacement?.activities })]
-    : undefined;
+    : [];
+  const sites = roadsOnly ? toRoute(allSites) : undefined;
   // A failed run may leave the engine without this terrain: the next run sends the raster again.
   const failed = (error: string): Error => {
     engine.terrainKey = '';
     return new Error(error);
   };
-  const sent = { seed: roadsOnly ? roadSeed : placeSeed, ...(sites ? { sites } : { place: placement, soil: retainedSoil?.key !== soilKey && retainedResources?.key !== soilKey }), roads: sites ? roads : null };
+  const sent = { seed: roadsOnly ? roadSeed : placeSeed, ...(sites ? { sites } : { place: drawn, soil: retainedSoil?.key !== soilKey && retainedResources?.key !== soilKey }), roads: sites ? roads : null };
+  const drawnWater = (world.terrain as typeof world.terrain & { v2NativeTerrain?: TerrainData }).v2NativeTerrain?.water;
+  const onDrawnWater = async (segments: RoadOutput['segments']): Promise<RoadOutput['segments']> => {
+    if (!drawnWater) return segments;
+    const [{ drawnRiverClearance }, { snapRoadCrossings }] = await Promise.all([import('../ui/vectorWaterRender'), import('../render/cityBridges')]);
+    return snapRoadCrossings(segments, drawnRiverClearance(drawnWater), (1.5 * world.mapSize) / resolution);
+  };
   const captured = capturingRequests() ? (raster ?? (await regionalRaster(world, resolution, settings))) : undefined;
   let access: RoadPiece[] = [];
   const fmgRoadWarnings: string[] = [];
@@ -228,6 +273,18 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     if (response.soil) retainedSoil = { key: soilKey, payload: response.soil };
     let placed = response.settlements;
     if (!placed) throw new Error('Missing retained settlement placement.');
+    if (drawn !== placement) {
+      const fits = ownPlaces.every(({ position, population }) => placed!.settlements.every(s => Math.hypot(s.center.x - position!.x, s.center.y - position!.y) >= Math.max(s.radius, extentRadius(population))));
+      if (fits) placed = { ...placed, requested: placed.requested + ownPlaces.length, settlements: [...placed.settlements, ...ownPlaces.map(placedByHand)] };
+      else {
+        // Other places want that ground now: all of them are drawn around it, and the router links it.
+        unlink([...linked]);
+        const again = await engine.engine.run({ id: 2, seed: placeSeed, place: placement, roads: null, runtime });
+        if ('error' in again) throw failed(again.error);
+        if (!again.settlements) throw new Error('Missing retained settlement placement.');
+        placed = again.settlements;
+      }
+    }
     if (fmgBurg && fmgBurgNeedsRelocation(placed, fmgBurg)) {
       const unpinned = { ...placement, list: placement.list.map(place => (place === fmgBurg ? { ...place, position: undefined } : place)) };
       const retry = { seed: placeSeed, place: unpinned, roads: null };
@@ -243,12 +300,23 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     // One routing request, in two phases (Rust `roads::plan`): the towns are linked among themselves, then the villages,
     // hamlets and farms join that network. Placement already drew the largest places first, so no village moved a town.
     onProgress?.({ stage: 'roads', label: 'Rust · roads between the towns, then to the villages…', completed: 1, total: 4 });
-    const roadSites = roadSitesOf(placed);
+    allSites = roadSitesOf(placed);
+    const roadSites = toRoute(allSites);
     const routes = { seed: roadSeed, sites: roadSites, roads: await roadsForSites(roadSites) };
     captureRequest('roads', undefined, routes, captured);
     const routed = await engine.engine.run({ id: 3, ...routes, runtime });
     if ('error' in routed) throw failed(routed.error);
     response = { ...routed, settlements: placed };
+  }
+  if (linked.size && response.roads) {
+    // The network may have changed since: a road that would end nowhere gives way to one of the router.
+    const loose = looseTownRoads(world, await onDrawnWater(response.roads.segments), response.settlements?.settlements ?? world.settlements ?? [], edits);
+    if (loose.length) {
+      unlink(loose);
+      const routed = await engine.engine.run({ id: 5, seed: roadSeed, sites: toRoute(allSites), roads: await roadsForSites(toRoute(allSites)), runtime });
+      if ('error' in routed) throw failed(routed.error);
+      response = { ...response, roads: routed.roads };
+    }
   }
   if (!roadsOnly && response.settlements) response.settlements.activities = chooseIsolatedSites(response.settlements.activities ?? [], populationPlan.isolatedCount, settings.options.seed);
   engine.terrainKey = terrainKey;
@@ -319,15 +387,19 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   }
   onProgress?.({ stage: roadsOnly ? 'roads' : 'villages', label: 'Rust · projecting regional routes and crossings…', completed: 2, total: 4 });
   // Crossings are measured on routing cells: snap them once onto the drawn water, for every display and the towns.
-  const drawnWater = (world.terrain as typeof world.terrain & { v2NativeTerrain?: TerrainData }).v2NativeTerrain?.water;
-  if (response.roads && drawnWater) {
-    const [{ drawnRiverClearance }, { snapRoadCrossings }] = await Promise.all([import('../ui/vectorWaterRender'), import('../render/cityBridges')]);
-    response.roads = { ...response.roads, segments: snapRoadCrossings(response.roads.segments, drawnRiverClearance(drawnWater), (1.5 * world.mapSize) / resolution) };
-  }
+  if (response.roads) response.roads = { ...response.roads, segments: await onDrawnWater(response.roads.segments) };
   world.roads = (response.roads?.segments ?? []).map(s => ({ path: s.path, width: s.width, kind: s.class === 'highway' || s.class === 'main' ? 'major' : s.class === 'local' ? 'minor' : 'track' }));
   world.bridges = (response.roads?.segments ?? []).flatMap(s => s.crossings.filter(c => c.kind === 'bridge').map(c => ({ a: c.path[0], b: c.path[c.path.length - 1], width: s.width })));
   world.debug = { ...world.debug, v2RustRegion: { placement: output, roads: response.roads } satisfies RustRegionSnapshot, v2BaseBridges: structuredClone(world.bridges), v2TownBridges: {} };
   if (edits) Object.assign(world, replayRegionalRoads(world, edits));
+  // The ones that leave the map count among its exits.
+  const { minX, minY, maxX, maxY } = mapBounds(world),
+    sources = new Set([...linked].map(townRoadSource));
+  if (sources.size)
+    for (let i = 0; i < world.roads.length; i++) {
+      const end = world.roads[i].path.at(-1)!;
+      if (sources.has(world.roads[i].editorSource ?? '') && (end.x <= minX || end.y <= minY || end.x >= maxX || end.y >= maxY)) Object.assign(world, addRoadEntries(world, i, [1]));
+    }
   if (access.length)
     Object.assign(
       world,

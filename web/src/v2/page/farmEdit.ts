@@ -7,7 +7,7 @@ import type { PageActions, PageState } from './contract';
 import type { Farmstead, Vec2, World } from '../../gen/types';
 import { notePatch } from '../../render/heightPatch';
 import { editFeedback } from '../editFeedback';
-import { landEditsMissing, landEditsOf, landEditsOn, movedFarm, nextLandEditId, withLandEdits, type LandEdit } from '../landEdits';
+import { generatedFarm, landEditsMissing, landEditsOf, landEditsOn, movedFarm, nextLandEditId, withLandEdits, type LandEdit } from '../landEdits';
 import { registerTexts } from '../landShapes';
 import { setText } from '../i18n';
 import { byHand } from '../cityCode';
@@ -50,7 +50,7 @@ async function apply(state: PageState, actions: PageActions, label: string, inde
       drive = await wayToRoad(state.settings, world, farmDoor(world, moved), 'track');
       if (state.world !== world) return;
     }
-    const edit: LandEdit = { id: held?.id ?? nextLandEditId(list), on: landEditsOn(world), ground: [], farm: { at, ...(to ? { to } : {}), ...(drive ? { drive } : {}) } },
+    const edit: LandEdit = { id: held?.id ?? nextLandEditId(list), on: landEditsOn(world), ground: [], farm: { at, ...(to ? { to } : {}), ...(drive ? { drive } : {}), ...(to ? { own: held?.farm?.own ?? generatedFarm(world, at) ?? farm } : {}) } },
       next = [...list.filter(other => other !== held), edit],
       before = state.settings.landEdits;
     // Only the old and the new place, and the way between farm and road, are drawn again.

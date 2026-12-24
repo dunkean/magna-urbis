@@ -17,6 +17,7 @@
 - A town placed on the map gets one to three roads, by its size, to the nearest roads and towns or off the map, compared by their real length. A town no land route can reach says so.
 - A placed building asks whether to link it to the nearest road by a road, a path or nothing; the link follows it when it moves.
 - Farms can be moved or removed from their sheet.
+- A town added by hand keeps its place and its roads when the region is generated again or the project is reopened, and one undo removes it with its roads. The other towns no longer move. Moved farms stay too.
 - Construction layers: thirteen maps (water, soils, slope, altitude, climate, land use, town plan and more) laid over the map one at a time, with opacity and legend, in the top and tilted views.
 - A second, simpler interface: three steps (Terrain, Towns, Style), a few tools and large buttons. Switch between both interfaces at any time with Simple interface and Full interface.
 - Sculpt the relief directly on the map: raise, lower, smooth, flatten or roughen while you drag. Slopes stay believable, the fine grain of the ground is kept, and water, farms and towns stay in place.

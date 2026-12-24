@@ -12,7 +12,9 @@ import { chooseAction, confirmAction } from '../actionDialog';
 import { registerMessages, setText, translate } from '../i18n';
 import { acceptPlacementEdit, addSettlement, discardCustomSettlements, insertSettlement } from '../settlementAdd';
 import { writeUrbanControl } from '../urbanControls';
+import { recordTownRoads } from '../roadOverrides';
 import { connectPlace, roadsOfPlace, withRoadRouter } from '../townRoads';
+import { editHistoryOf } from './editHistory';
 import { editFeedback } from '../editFeedback';
 import { settlementDisplayName } from '../mapPresentation';
 import { options } from './dom';
@@ -34,7 +36,7 @@ registerMessages({
   Discard: { en: 'Discard', fr: 'Abandonner' },
   'Remove this settlement': { en: 'Remove this settlement', fr: 'Supprimer ce lieu' },
   'Removing this settlement also removes its built plan and local settings.': { en: 'Removing this settlement also removes its built plan and local settings.', fr: 'Supprimer ce lieu efface aussi son plan bâti et ses réglages locaux.' },
-  ...Object.fromEntries([NO_ROAD, ROAD_TO_EDGE].map(text => [text, { en: text, fr: text }])),
+  ...Object.fromEntries([NO_ROAD, ROAD_TO_EDGE, 'Settlement added'].map(text => [text, { en: text, fr: text }])),
 });
 
 export interface SettlementChoice {
@@ -117,8 +119,14 @@ export function appendRemoveCustomSettlement(state: PageState, actions: PageActi
 
 /** Adds the settlement at `point`, joins it to the roads and builds it. */
 export async function placeSettlement(state: PageState, actions: PageActions, choice: SettlementChoice, point: Vec2): Promise<void> {
-  const world = state.world;
+  const world = state.world,
+    history = editHistoryOf(state);
   if (!world || state.busy) return;
+  // The place, its roads and its streets leave together with one undo.
+  if (history && world.settlements?.length && world.site) await history.edit('Settlement added', () => place(state, actions, world, choice, point));
+  else await place(state, actions, world, choice, point);
+}
+async function place(state: PageState, actions: PageActions, world: World, choice: SettlementChoice, point: Vec2): Promise<void> {
   const key = addSettlement(state.settings, world, { ...choice, position: point });
   // As the settlement inspector's culture field: the town's own culture replaces an inherited cultural template.
   const rust = (state.settings.urban?.backend ?? state.settings.runtime?.backend) !== 'typescript';
@@ -135,8 +143,14 @@ export async function placeSettlement(state: PageState, actions: PageActions, ch
     actions.toast('Connecting the new settlement to the roads…');
     const cls = state.settings.region?.roads?.level === 'primitive' ? 'track' : choice.population >= 5000 ? 'main' : 'local';
     const connected = await editFeedback.update('roads', () => withRoadRouter(state.settings, route => connectPlace(next, key, roadsOfPlace(choice.population), cls, route)));
-    if (state.world !== world) return;
+    if (state.world !== world) {
+      // Another map meanwhile: the place does not join it.
+      state.settings.region!.customPlaces = state.settings.region!.customPlaces?.filter(own => own.key !== key);
+      return;
+    }
     next = connected.world;
+    const roads = recordTownRoads(state.settings.roadOverrides, next, key);
+    if (roads) state.settings.roadOverrides = roads;
     if (!connected.reached.length) message = NO_ROAD;
     else if (world.settlements.length && connected.reached.every(leads => leads === 'edge')) message = ROAD_TO_EDGE;
   }

@@ -5,6 +5,7 @@ import { CULTURES, classOfPop } from '../gen/options';
 import { circle, clipConvex, extentRadius, voronoiRegions } from '../gen/settlements/planner';
 import { mapBounds } from './mapDimensions';
 import { customPlacesOf } from './regionalPopulation';
+import { withoutTownRoads } from './roadOverrides';
 import { placementKey, regionKey } from './regionKeys';
 import { generationValidityKeys } from './stageValidity';
 import { stagesForAction } from './stageRegistry';
@@ -20,7 +21,7 @@ export function addSettlement(settings: V2Settings, world: World | undefined, pl
   if (!Number.isFinite(place.position.x) || !Number.isFinite(place.position.y)) throw new Error('Invalid settlement position.');
   const region = (settings.region ??= {}),
     custom = (region.customPlaces ??= []);
-  const taken = new Set([...custom.map(p => p.key), ...(region.placement?.list ?? []).map(p => p.key), ...(world?.settlements ?? []).map(town => town.key)]);
+  const taken = new Set([...custom.map(p => p.key), ...(region.placement?.list ?? []).map(p => p.key), ...(world?.settlements ?? []).map(town => town.key), ...Object.keys(settings.roadOverrides?.places ?? {})]);
   let index = (world?.settlements?.length ?? 0) + 1;
   while (taken.has(`place-${index}`)) index++;
   const key = `place-${index}`,
@@ -38,11 +39,19 @@ export function addSettlement(settings: V2Settings, world: World | undefined, pl
   return key;
 }
 
+function dropTownRoads(settings: V2Settings, keys: readonly string[]): void {
+  const kept = withoutTownRoads(settings.roadOverrides, keys);
+  if (kept) settings.roadOverrides = kept;
+  else delete settings.roadOverrides;
+}
+
 /** A town the user moved becomes a custom place at its new position, with its current size and culture. */
 export function keepMovedSettlement(settings: V2Settings, town: Settlement, position: Vec2): void {
   const region = (settings.region ??= {}),
     custom = (region.customPlaces ??= []);
   const spec: SettlementSpec = { key: town.key, name: town.name ?? '', population: town.population, culture: town.culture, siteType: town.archetype, sitePrefs: { ...town.options?.sitePrefs }, position: { ...position } };
+  // Its recorded roads end at the old place: the router links it at the new one.
+  dropTownRoads(settings, [town.key]);
   const index = custom.findIndex(p => p.key === town.key);
   if (index >= 0) custom[index] = { ...custom[index], position: { ...position } };
   else custom.push(spec);
@@ -51,6 +60,7 @@ export function keepMovedSettlement(settings: V2Settings, town: Settlement, posi
 /** Drops every custom place (the next placement draws all places automatically). Returns how many there were. */
 export function discardCustomSettlements(settings: V2Settings): number {
   const count = settings.region?.customPlaces?.length ?? 0;
+  dropTownRoads(settings, Object.keys(settings.roadOverrides?.places ?? {}));
   if (settings.region) delete settings.region.customPlaces;
   return count;
 }

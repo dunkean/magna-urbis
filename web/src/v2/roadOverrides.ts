@@ -17,6 +17,9 @@ export interface RoadOverrides {
   /** Source road before the editor split it at junctions. An empty list removes it. */
   routes?: Record<string, RoadPiece[]>;
   towns?: Record<string, UrbanStreetEdit[]>;
+  /** Places set down by hand whose roads are in `routes` (`townRoadSource`), with the map they were laid on (seed and
+   * size): the router leaves these places out there, and links them itself on any other map. */
+  places?: Record<string, string>;
   exits?: Record<string, { report: ExitReport; present: boolean }>;
   /** The exit editor can enable roads on a formerly roadless map. */
   fromDisabled?: boolean;
@@ -32,6 +35,38 @@ export function withRoadSources(world: World): World {
   sources.set(world, next);
   sources.set(next, next);
   return next;
+}
+
+export const townRoadSource = (key: string): string => `draw:town-${key}`;
+const mapOf = (world: Pick<World, 'seed' | 'mapSize'>): string => `${world.seed}:${Math.round(world.mapSize)}`;
+/** The recipe with the roads of the place `key` as `world` has them; without them when it has none. */
+export function recordTownRoads(previous: RoadOverrides | undefined, world: World, key: string): RoadOverrides | undefined {
+  const bare = withoutTownRoads(previous, [key]),
+    pieces = groups(world).get(townRoadSource(key));
+  if (!pieces?.length) return bare;
+  return { ...bare, routes: { ...bare?.routes, [townRoadSource(key)]: pieces }, places: { ...bare?.places, [key]: mapOf(world) } };
+}
+export function withoutTownRoads(previous: RoadOverrides | undefined, keys: readonly string[]): RoadOverrides | undefined {
+  if (!previous?.places || !keys.some(key => previous.places![key] !== undefined)) return previous;
+  const routes = { ...previous.routes },
+    places = { ...previous.places },
+    next = { ...previous };
+  for (const key of keys) {
+    delete routes[townRoadSource(key)];
+    delete places[key];
+  }
+  if (Object.keys(routes).length) next.routes = routes;
+  else delete next.routes;
+  if (Object.keys(places).length) next.places = places;
+  else delete next.places;
+  return Object.keys(next).length ? next : undefined;
+}
+/** The edits that hold on this map: a place whose roads were laid on another one is linked by the router again. */
+export function roadOverridesOn(world: Pick<World, 'seed' | 'mapSize'>, edits: RoadOverrides | undefined): RoadOverrides | undefined {
+  return withoutTownRoads(
+    edits,
+    Object.entries(edits?.places ?? {}).flatMap(([key, on]) => (on === mapOf(world) ? [] : [key])),
+  );
 }
 
 function groups(world: World): Map<string, RoadPiece[]> {
@@ -84,7 +119,7 @@ export function recordRoadOverrides(previous: RoadOverrides | undefined, before:
     if (exits[key] && exits[key].present !== present) delete exits[key];
     else exits[key] = { report: (newExits.get(key) ?? oldExits.get(key))!, present };
   }
-  const result: RoadOverrides = {};
+  const result: RoadOverrides = previous?.places ? { places: previous.places } : {};
   if (Object.keys(routes).length) result.routes = routes;
   if (Object.keys(towns).length) result.towns = towns;
   if (Object.keys(exits).length) {

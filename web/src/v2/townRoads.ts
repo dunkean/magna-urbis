@@ -8,6 +8,7 @@ import type { V2Settings } from './contracts';
 import type { RoadGeometry } from './roadControlModel';
 import { addRoad, nearestOnPolyline } from './networkEdits';
 import { addRoadEntries } from './roadEditing';
+import { townRoadSource } from './roadOverrides';
 import { adoptUrbanRoad } from './urbanRoadEditing';
 import { mapBounds } from './mapDimensions';
 import { wasmWorkerOptions } from '../../../rust/bridge/wasmThreads';
@@ -146,7 +147,7 @@ export async function connectPlace(world: World, key: string, count: number, cls
     spare: BuiltRoad | undefined;
   function build({ target, cls: as, geometry, path }: BuiltRoad): void {
     const whole = path === geometry.path,
-      added = addRoad(next, path, { snap: 5, cls: as, ...(whole ? { controls: geometry.controls } : {}) }),
+      added = addRoad(next, path, { snap: 5, cls: as, editorSource: townRoadSource(key), ...(whole ? { controls: geometry.controls } : {}) }),
       edge = whole && target.leads === 'edge';
     next = adoptUrbanRoad(edge ? addRoadEntries(added.world, added.road!, [1]) : added.world, added.road!);
     reached.push(whole ? target.leads : 'road');
@@ -190,7 +191,8 @@ export async function connectPlace(world: World, key: string, count: number, cls
       if (!reached.length && (!spare || best.length < spare.length)) spare = best;
       continue;
     }
-    build(best);
+    // A straighter road to somewhere farther is no gain over a winding one that is shorter.
+    build(!reached.length && spare && spare.length < best.length ? spare : best);
   }
   if (!reached.length && spare) build(spare);
   return { world: next, reached };
