@@ -20,6 +20,7 @@
 - Exported map metadata (VTT and 3D) now includes descriptions, activities and population, with what you typed kept separate from what the app computed.
 - OpenStreetMap import: large monuments are no longer raised as one block. Mapped building parts give their own heights and roofs, and churches without parts are split into nave, transept, choir and towers when their footprint shows it.
 - Satellite: in a tilted view, the shadows cast by the relief follow the height shown on screen.
+- Fortifications: Double now builds a second, outer wall around the town. It gave the same single wall as Simple.
 - More pueblo houses get a public way up to their terraces.
 
 ## Alpha 0.3.25

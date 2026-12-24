@@ -29,7 +29,8 @@ export type WallStyleOpt = (typeof WALL_STYLES)[number];
  * enclosure follows the culture or is forced) and moat refusal. Shared by every native settings path. */
 export function layoutFortification(o: Partial<Pick<Options, 'walls' | 'wallStyle' | 'moat'>>): { fortification: 'culture' | 'none' | 'wall'; fortificationStyle?: Exclude<WallStyleOpt, 'auto'>; moat?: 'none' } {
   const none = o.walls === 'none' || o.walls === 'no',
-    style = o.wallStyle && o.wallStyle !== 'auto' ? o.wallStyle : undefined;
+    // The second enclosure is the engine's concentric style; an explicit style wins.
+    style = o.wallStyle && o.wallStyle !== 'auto' ? o.wallStyle : o.walls === 'double' ? 'concentric' : undefined;
   return { fortification: none ? 'none' : o.walls === 'auto' || style ? 'culture' : 'wall', ...(style && !none ? { fortificationStyle: style } : {}), ...(o.moat === 'no' ? { moat: 'none' as const } : {}) };
 }
 /** Number of castles: auto (size and culture) or 0–3 on distinct defensible sites. */

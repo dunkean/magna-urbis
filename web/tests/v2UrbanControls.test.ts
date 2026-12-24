@@ -228,6 +228,15 @@ describe('V2 native city inspector parity and scoped persistence', () => {
     expect(config.urban!.buildings!['b/1.3']).toBeUndefined();
     expect(urbanScopeValues(config, quarter)).toEqual({ wealth: 0.83 });
   });
+  it('asks the engine for its concentric walls when the town has a double enclosure', () => {
+    const wall = (options: object) => {
+      const { layout } = resolveRustUrbanControls(settings(), 'main', { ...settings().options, ...options });
+      return [layout.fortification, layout.fortificationStyle];
+    };
+    expect(wall({ walls: 'double' })).toEqual(['culture', 'concentric']);
+    expect(wall({ walls: 'double', wallStyle: 'bastioned' })).toEqual(['culture', 'bastioned']);
+    expect(wall({ walls: 'single' })).toEqual(['wall', 'auto']);
+  });
   it('passes advanced geometry, functions, zones, parcel and exact house settings into the real runtime configuration unchanged', () => {
     const config = settings(),
       local = { kind: 'settlement', key: 'main' } as const;
