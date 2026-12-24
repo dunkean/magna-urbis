@@ -14,6 +14,8 @@
 - Battlemaps: prepare the framed view, add your repainted picture and watch it come alive with moving water, trees swaying, wind rolling over the crops, smoke, birds and night lights. Birds come in seven species, from darting swallows to circling buzzards, chosen for what the place offers. Keep a collection per map, join neighbours, and export a still or an 8-second loop.
 - Generative illustration is back as an option in Settings, off by default. Illustrate opens on the framed view with its prompt, styles, scale, grid and history, and paints with GPT Image and your own OpenAI API key, straight from the app: no local service to install or start. Extend a battlemap to the north, south, east or west, export the whole map, and animate one tile or all of them. The local service remains for the local models and Gemini.
 - The Illustrate window speaks all 12 languages of the app, messages and errors included.
+- The editing panels (houses, lots, blocks, quarters, walls, town history, group edits, facts about a place) are translated in every language of the app.
+- Simple interface: the culture menu always shows the culture of the selected town, even when it does not suit the relief chosen for the next map.
 - Modify relief no longer shifts cliffs and rivers elsewhere on the map as soon as one change is saved.
 - Exported map metadata (VTT and 3D) now includes descriptions, activities and population, with what you typed kept separate from what the app computed.
 - OpenStreetMap import: large monuments are no longer raised as one block. Mapped building parts give their own heights and roofs, and churches without parts are split into nave, transept, choir and towers when their footprint shows it.

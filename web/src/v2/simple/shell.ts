@@ -15,7 +15,8 @@ import { stickySelection } from '../editingTools';
 import { modelledTrees, showModelledTrees } from '../page/worldTrees';
 import { mapNotInCode } from '../cityCode';
 import { machineDecision } from '../machineTier';
-import { numberLocale, onLanguageChange } from '../i18n';
+import { numberLocale, onLanguageChange, translate } from '../i18n';
+import { CULTURE_LABELS } from '../../gen/options';
 import { isTilted } from '../../render/world/camera';
 import { COMPACT_QUERY } from '../page/phoneLayout';
 import { worldTreesAvailable } from '../display/worldVolumes';
@@ -387,7 +388,10 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
         const from = source();
         if (!from) return;
         if (from.innerHTML !== shown) select.innerHTML = shown = from.innerHTML;
-        select.value = value ?? from.value;
+        const wanted = value ?? from.value;
+        // The page's menu follows the relief chosen for the next map: what this map's town has stays in the list.
+        if (wanted && !select.querySelector(`option[value="${CSS.escape(wanted)}"]`)) select.add(new Option(translate(CULTURE_LABELS.find(([id]) => id === wanted)?.[1] ?? wanted), wanted), 0);
+        select.value = wanted;
       },
     };
   }

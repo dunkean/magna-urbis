@@ -21,6 +21,14 @@ const FEATURE_MODULES: Record<string, () => Promise<unknown>> = {
   networkEditor: () => import('../../src/v2/networkEditor'),
   neuralModelManager: () => import('../../src/v2/neuralModelManager'),
   battlemaps: () => import('../../src/v2/battlemap/messages'),
+  editingTools: () => import('../../src/v2/editingTools'),
+  wallShapeEditor: () => import('../../src/v2/wallShapeEditor'),
+  buildingPlaceSearch: () => import('../../src/v2/buildingPlaceSearch'),
+  houseInspector: () => import('../../src/v2/page/houseInspector'),
+  houseEditTools: () => import('../../src/v2/page/houseEditTools'),
+  houseGroupTools: () => import('../../src/v2/page/houseGroupTools'),
+  subdivisionInspector: () => import('../../src/v2/page/subdivisionInspector'),
+  townInspector: () => import('../../src/v2/page/townInspector'),
 };
 
 /** Strings that must stay identical in every language: proper names, units, codes. */
