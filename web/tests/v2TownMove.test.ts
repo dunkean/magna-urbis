@@ -3,6 +3,8 @@ import { commitTownMoves, moveTown, setTownMoveRoadPreference, townMoveRoadPrefe
 import { defaultSettings } from '../src/v2/settings';
 import { generationValidityKeys, recordGenerationValidity, savedGenerationKey } from '../src/v2/stageValidity';
 import { rerouteRegion, terrainCacheKey } from '../src/v2/engine';
+import { translateTownEdits, translateTownKey } from '../src/v2/townMoveKeys';
+import { blockEditId } from '../../rust/bridge/urbanBlockEdits';
 import type { Layout } from '../../rust/bridge/urban';
 import type { SettlementRequest, SettlementResponse } from '../../rust/bridge/settlements';
 import type { UrbanStreet, World } from '../src/gen/types';
@@ -199,5 +201,36 @@ describe('direct town movement', () => {
     expect(askRoads).toHaveBeenCalledTimes(preference ? 0 : 1);
     expect(generate.mock.calls).toEqual(reroute ? [['roads']] : []);
     expect(townMoveRoadPreference()).toBe(saved);
+  });
+});
+
+describe('the plan of a moved town', () => {
+  const shape = { outer: poly.map(p => ({ x: p.x + 0.123, y: p.y + 0.456 })), holes: [] };
+  it('knows its edits at the new place, and keeps the centre it was drawn for', () => {
+    const center = { x: 150, y: 150 },
+      pair = (x: number, y: number): [number, number] => [x, y],
+      edits = () => ({ quarters: { '1': { shape } }, walls: { a: { path: [pair(1, 2), pair(3, 4)], gates: [{ at: pair(1, 2) }] } }, parcels: { p: { parts: [shape, shape] } } }),
+      key = (e: object) => JSON.stringify([JSON.stringify([center, e, 'roads:x']), 'street-old']),
+      moved = edits();
+    translateTownEdits(moved, 200, 30);
+    expect(moved.quarters['1'].shape.outer[0]).toEqual({ x: shape.outer[0].x + 200, y: shape.outer[0].y + 30 });
+    expect(moved.walls.a).toEqual({ path: [pair(201, 32), pair(203, 34)], gates: [{ at: pair(201, 32) }] });
+    expect(translateTownKey(key(edits()), 200, 30, center, new Map([['street-old', 'street-new']]))).toBe(key(moved).replace('street-old', 'street-new'));
+  });
+  it('keeps the names of its blocks', () => {
+    const source = fixture(),
+      layout = { key: 'main', config: {}, center: { x: 150, y: 150 }, quarters: [], streets: [], blocks: [{ shape }], warnings: [] } as unknown as Layout,
+      name = blockEditId(layout, shape);
+    source.debug = { v2RustCities: { main: { layoutKey: '[]', layouts: [layout] } } };
+    let world = source;
+    for (const to of [
+      { x: 351.237, y: 402.111 },
+      { x: 299, y: 610.5 },
+    ]) {
+      world = moveTown(world, 'main', to);
+      const [there] = (world.debug!.v2RustCities as Record<string, { layouts: Layout[] }>).main.layouts;
+      expect(there.blocks[0].shape.outer[0]).not.toEqual(shape.outer[0]);
+      expect(blockEditId(there, there.blocks[0].shape)).toBe(name);
+    }
   });
 });

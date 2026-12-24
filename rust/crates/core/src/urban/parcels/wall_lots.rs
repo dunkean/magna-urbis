@@ -165,6 +165,7 @@ pub(super) fn lean_to_lots(layout: &Layout) -> Vec<Parcel> {
                 shared: false,
                 gate: false,
             };
+            let _naming = super::identity::Naming::of(layout);
             let mut lot = parcel(a.shape.clone(), block, unit(sub(fb, fa)), &[front], "plot");
             lot.family = "faubourg".into();
             lot.reason = "wall-lean-to".into();

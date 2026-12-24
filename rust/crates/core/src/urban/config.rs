@@ -302,6 +302,10 @@ pub struct LayoutConfig {
     /// edits (`edits/blocks.rs`): what to restore before preparing it again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub block_edits: Option<BlockEdits>,
+    /// How far the finished town was carried since it was drawn (metres). Its blocks and lots keep the names
+    /// minted where they were drawn, so their edits still find them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<super::Point>,
     /// Output only, set by the quarter stage when quarter splits were applied
     /// (`edits/quarter_parts.rs`); never read as an input.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -441,6 +445,7 @@ impl Default for LayoutConfig {
             phase_overrides: Default::default(),
             overrides: UrbanOverrides::default(),
             block_edits: None,
+            moved: None,
             quarter_edits: None,
             retained_quarter_plan: None,
             growth_base: None,

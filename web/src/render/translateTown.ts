@@ -5,9 +5,27 @@ export const translatePoint = <T extends Point>(p: T, dx: number, dy: number): T
 const shape = (s: Shape, dx: number, dy: number): Shape => ({ ...s, outer: s.outer.map(p => translatePoint(p, dx, dy)), holes: s.holes.map(h => h.map(p => translatePoint(p, dx, dy))) });
 const surface = (s: Shape[], dx: number, dy: number): Shape[] => s.map(p => shape(p, dx, dy));
 
+/** The massing sent by the city writes its plan as plain numbers: rings and ridges [x, y, …], roof faces [x, y, z, …].
+ * It is what the roofs of the map and the volumes in 3D are drawn from. */
+const flat = (values: number[], stride: number, dx: number, dy: number): number[] => values.map((v, i) => (i % stride === 0 ? v + dx : i % stride === 1 ? v + dy : v));
+const MASSING_STRIDE: Record<string, number> = { ring: 2, ridges: 2, pans: 3, gables: 3, pan_snow_sources: 3 };
+function translateMassing(value: unknown, dx: number, dy: number): unknown {
+  if (!value || typeof value !== 'object') return value;
+  if (Array.isArray(value)) return value.map(child => translateMassing(child, dx, dy));
+  const moved = Object.fromEntries(
+    Object.entries(value).map(([key, child]) => {
+      const stride = MASSING_STRIDE[key];
+      return [key, stride && Array.isArray(child) ? child.map(face => (Array.isArray(face) ? flat(face as number[], stride, dx, dy) : face)) : translateMassing(child, dx, dy)];
+    }),
+  );
+  return typeof moved.x === 'number' && typeof moved.y === 'number' ? { ...moved, x: moved.x + dx, y: moved.y + dy } : moved;
+}
+
 export function translateBuilding(building: PlacedBuilding, dx: number, dy: number): PlacedBuilding {
+  const { programme } = building as PlacedBuilding & { programme?: object };
   return {
     ...building,
+    ...(programme && { programme: translateLand(programme, dx, dy) }),
     transform: { ...building.transform, origin: translatePoint(building.transform.origin, dx, dy) },
     footprint: surface(building.footprint, dx, dy),
     roof_footprint: surface(building.roof_footprint, dx, dy),
@@ -42,5 +60,5 @@ export function translateLand<T>(value: T, dx: number, dy: number): T {
   if (Array.isArray(value)) return value.map(child => translateLand(child, dx, dy)) as T;
   const obj = value as Record<string, unknown>;
   if (typeof obj.x === 'number' && typeof obj.y === 'number') return translatePoint(obj as unknown as Point, dx, dy) as T;
-  return Object.fromEntries(Object.entries(obj).map(([key, child]) => [key, ['axis', 'dir', 'direction', 'resolved', 'densityGrid'].includes(key) ? child : translateLand(child, dx, dy)])) as T;
+  return Object.fromEntries(Object.entries(obj).map(([key, child]) => [key, key === 'massing' ? translateMassing(child, dx, dy) : ['axis', 'dir', 'direction', 'resolved', 'densityGrid'].includes(key) ? child : translateLand(child, dx, dy)])) as T;
 }

@@ -24,14 +24,10 @@ registerMessages({
   'Put it back': { en: 'Put it back', fr: 'Remettre à sa place' },
   'Apply positions': { en: 'Apply positions', fr: 'Valider les positions' },
   Cancel: { en: 'Cancel', fr: 'Annuler' },
-  'Regenerate roads?': { en: 'Regenerate roads?', fr: 'Recalculer les routes ?' },
-  'The existing roads may no longer reach the moved settlements.': {
-    en: 'Keeping the existing routes may leave the moved places disconnected. Recalculating routes links the fixed settlement sites again.',
-    fr: 'Conserver les tracés actuels peut laisser les lieux déplacés sans accès. Recalculer les routes relie à nouveau les implantations fixes.',
-  },
-  "Don't ask again": { en: "Don't ask again", fr: 'Ne plus demander' },
-  'Keep existing routes': { en: 'Keep existing routes', fr: 'Conserver les tracés existants' },
-  'Recalculate regional routes': { en: 'Recalculate regional routes', fr: 'Recalculer les routes régionales' },
+  'Redraw the roads and fields?': { en: 'Redraw the roads and fields?', fr: 'Redessiner les routes et les champs ?' },
+  'The roads, fields and woods still follow the place you left.': { en: 'The roads, fields and woods still follow the place you left.', fr: 'Les routes, les champs et les bois suivent encore l’ancien emplacement.' },
+  'Leave them': { en: 'Leave them', fr: 'Les laisser' },
+  'Redraw them': { en: 'Redraw them', fr: 'Les redessiner' },
   'Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.': {
     en: 'Select a place on the map or in Places, then drag it or click its new position. Enter puts it there, Esc leaves it where it was.',
     fr: 'Sélectionnez une localité sur la carte ou dans Lieux, puis glissez-la ou cliquez sur sa nouvelle position. Entrée l’y pose, Échap la laisse où elle était.',
@@ -52,12 +48,12 @@ export async function askTownMoveRoads(): Promise<TownMoveRoadChoice> {
   label.append(checkbox, caption);
   const { value } = await chooseAction({
     id: 'town-move-roads-dialog',
-    title: 'Regenerate roads?',
-    message: 'The existing roads may no longer reach the moved settlements.',
+    title: 'Redraw the roads and fields?',
+    message: 'The roads, fields and woods still follow the place you left.',
     content: label,
     choices: [
-      { value: 'no', label: 'Keep existing routes' },
-      { value: 'yes', label: 'Recalculate regional routes', primary: true },
+      { value: 'no', label: 'Leave them' },
+      { value: 'yes', label: 'Redraw them', primary: true },
     ],
   });
   return { value, remember: checkbox.checked };

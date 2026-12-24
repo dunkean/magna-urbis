@@ -1,8 +1,10 @@
 import type { World, Vec2, UrbanLayer } from '../gen/types';
 import { mapBounds } from './mapDimensions';
 import { pointInRing } from '../gen/geo/poly';
+import type { Layout } from '../../../rust/bridge/urban';
 import { translateLand, translateBuildingScene } from '../render/translateTown';
 import type { RustTownSnapshot } from './rustUrban';
+import { translateTownEdits, translateTownKey } from './townMoveKeys';
 import { urbanStreetId } from './urbanRoadEditing';
 import type { V2Settings } from './contracts';
 import { acceptPlacementEdit, keepMovedSettlement } from './settlementAdd';
@@ -34,6 +36,13 @@ export function clampTownPosition(point: Vec2, world: World): Vec2 {
   const { minX, minY, maxX, maxY } = mapBounds(world);
   return { x: Math.max(minX, Math.min(maxX - 0.01, point.x)), y: Math.max(minY, Math.min(maxY - 0.01, point.y)) };
 }
+/** A town travels by whole centimetres: the names of its lots, minted to a tenth of a millimetre, stay readable. */
+function townShift(from: Vec2, to: Vec2, world: World): { center: Vec2; dx: number; dy: number } {
+  const target = clampTownPosition(to, world),
+    dx = Math.trunc((target.x - from.x) * 100) / 100,
+    dy = Math.trunc((target.y - from.y) * 100) / 100;
+  return { center: { x: from.x + dx, y: from.y + dy }, dx, dy };
+}
 
 /** Apply the new centres and translated city geometry before asking about regional roads. */
 export async function commitTownMoves(source: World, settings: V2Settings, positions: ReadonlyMap<string, Vec2>, actions: { apply(world: World): Promise<void>; askRoads(): Promise<TownMoveRoadChoice>; generate(action: 'roads'): Promise<boolean> }): Promise<void> {
@@ -44,18 +53,13 @@ export async function commitTownMoves(source: World, settings: V2Settings, posit
   for (const town of source.settlements ?? []) {
     const center = positions.get(town.key);
     if (!center) continue;
-    const target = clampTownPosition(center, source),
-      dx = target.x - town.center.x,
-      dy = target.y - town.center.y;
+    const { center: target, dx, dy } = townShift(town.center, center, source);
     if (!dx && !dy) continue;
     keepMovedSettlement(settings, town, target);
     const local = settings.local[town.key];
     if (local?.center) local.center = target;
     const scope = settings.urban?.local?.[town.key];
-    for (const edits of [scope?.layout?.overrides?.quarters, scope?.parcels?.overrides?.parcels])
-      for (const edit of Object.values(edits ?? {})) {
-        if (edit.shape) edit.shape = translateLand(edit.shape, dx, dy);
-      }
+    for (const edits of new Set([scope?.layout?.overrides, scope?.parcels?.overrides])) translateTownEdits(edits, dx, dy);
   }
   const oldNames = new Map(source.names?.entries.map(name => [name.id, name.anchor]));
   for (const name of next.names?.entries ?? []) {
@@ -80,9 +84,7 @@ export async function commitTownMoves(source: World, settings: V2Settings, posit
 export function moveTown(source: World, key: string, target: Vec2): World {
   const town = source.settlements?.find(s => s.key === key);
   if (!town || !Number.isFinite(target.x) || !Number.isFinite(target.y)) throw new Error('Invalid town position.');
-  const center = clampTownPosition(target, source),
-    dx = center.x - town.center.x,
-    dy = center.y - town.center.y;
+  const { center, dx, dy } = townShift(town.center, target, source);
   if (!dx && !dy) return source;
   const point = (p: Vec2) => ({ x: p.x + dx, y: p.y + dy });
   const urban = (u: UrbanLayer | undefined) => u && translateLand(u, dx, dy);
@@ -104,12 +106,26 @@ export function moveTown(source: World, key: string, target: Vec2): World {
     for (const field of ['layouts', 'compositionLayouts', 'importedLayout', 'partitions', 'cadastralPartitions', 'programmePartitions', 'requests', 'sites', 'parcelEdits', 'roadSources', 'streetEdits', 'pendingRoadChanges'] as const) {
       if (original[field]) Object.assign(snapshot, { [field]: translateLand(original[field], dx, dy) });
     }
+    // An earlier shift was a point of the plan: it has just been carried too.
+    const carried = (layout: Layout): Layout => (layout.config ? { ...layout, config: { ...layout.config, moved: layout.config.moved ?? { x: dx, y: dy } } } : layout);
+    snapshot.layouts = snapshot.layouts.map(carried);
+    if (snapshot.compositionLayouts) snapshot.compositionLayouts = snapshot.compositionLayouts.map(carried);
+    // The engine still holds the sites of the former place.
+    snapshot.siteQuery = undefined;
     if (snapshot.streetEdits) snapshot.streetEdits = snapshot.streetEdits.map(e => ({ ...e, id: e.original ? urbanStreetId(e.layout, e.original) : e.id }));
+    const ids = new Map(original.streetEdits?.map((e, i) => [e.id, snapshot.streetEdits![i].id]));
+    const keyed = (value: string) => translateTownKey(value, dx, dy, town.center, ids);
+    for (const field of ['layoutKey', 'compositionKey', 'parcelKey', 'parcelBaseKey', 'programmeKey', 'requestKey', 'siteBaseKey', 'buildingKey', 'capacityKey'] as const) if (original[field]) snapshot[field] = keyed(original[field]);
+    if (original.editState) {
+      const { rest, quarters, blocks, parcels } = original.editState;
+      const each = (edits: Record<string, string>) => Object.fromEntries(Object.entries(edits).map(([id, edit]) => [id, keyed(edit)]));
+      snapshot.editState = { ...original.editState, rest: keyed(rest), quarters: each(quarters), blocks: each(blocks), parcels: each(parcels) };
+    }
     // Architectural resolved plans are local opaque records. Move their world surfaces only.
     if (original.scene) snapshot.scene = translateBuildingScene(original.scene, dx, dy);
     if (original.houseBaseline && original.scene)
       snapshot.houseBaseline = {
-        ...original.houseBaseline,
+        key: keyed(original.houseBaseline.key),
         originals: Object.fromEntries(
           Object.entries(original.houseBaseline.originals).map(([id, s]) => {
             const b = translateBuildingScene({ ...original.scene!, ...s }, dx, dy);
@@ -143,7 +159,8 @@ export function moveTown(source: World, key: string, target: Vec2): World {
           },
         }
       : {}),
-    stats: { ...source.stats, 'v2.townMove': Number(source.stats['v2.townMove'] ?? 0) + 1 },
+    // The fields and woods still surround the former site, until the land is drawn again (`finishTowns`).
+    stats: { ...source.stats, 'v2.townMove': Number(source.stats['v2.townMove'] ?? 0) + 1, 'v2.landLeft': 1 },
   };
   if (bridges) {
     const base = next.debug?.v2BaseBridges as NonNullable<World['bridges']> | undefined;

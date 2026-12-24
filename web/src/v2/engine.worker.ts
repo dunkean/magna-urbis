@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { generateTerrain, planRegion, rerouteRegion, generateTowns, generateTown, generateTownStage, updateRoadTowns, updateLocalTown, clearTerrainPreviews, namesRenamedAfterActions } from './engine';
+import { generateTerrain, planRegion, rerouteRegion, finishSurroundings, generateTowns, generateTown, generateTownStage, updateRoadTowns, updateLocalTown, clearTerrainPreviews, namesRenamedAfterActions } from './engine';
 import type { V2WorkerRequest, V2WorkerResponse, V2ResourceRequest, V2TownPreviewRequest, V2RetainedNamesRequest, ProgressCallback } from './contracts';
 import { ExpiredWorkerWorld, WorkerWorld } from './workerWorld';
 import { packResultTerrain, sendTownBatches } from './worldResult';
@@ -110,7 +110,11 @@ scope.onmessage = ({ data: request }: MessageEvent<V2WorkerRequest | V2ResourceR
       if (action === 'terrain' || action === 'all') world = await stage(effective => generateTerrain(effective, progress, undefined, request.assetBase, request.terrainStage));
       if (!world) throw new Error('No map to process.');
       if (action === 'region' || action === 'settlements' || action === 'all') world = await stage(effective => planRegion(world!, effective, progress, action === 'all'));
-      if (action === 'roads') world = await stage(effective => rerouteRegion(world!, effective, progress));
+      if (action === 'roads') {
+        world = await stage(effective => rerouteRegion(world!, effective, progress));
+        // A town was moved: its fields follow with its roads, and the woods grow back where it stood.
+        if (world.stats['v2.landLeft']) world = await stage(effective => finishSurroundings(world!, effective, progress));
+      }
       // A full run names the map at its end only: name its places now, so the town progress says which one is being built.
       if (action === 'all')
         try {

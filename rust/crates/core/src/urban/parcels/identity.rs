@@ -51,9 +51,28 @@ pub(super) fn parcel(shape: Shape, block: usize, axis: Point, fronts: &[Front], 
     }
 }
 
+thread_local! {
+    /// Shift of the town whose block is being cut on this thread (`LayoutConfig::moved`).
+    static MOVED: std::cell::Cell<Point> = const { std::cell::Cell::new(Point { x: 0.0, y: 0.0 }) };
+}
+/// Names minted while this lives are those of the place where the town was drawn.
+pub(super) struct Naming(Point);
+impl Naming {
+    pub(super) fn of(layout: &Layout) -> Self {
+        let moved = layout.config.as_ref().and_then(|c| c.moved).unwrap_or(Point { x: 0.0, y: 0.0 });
+        Self(MOVED.replace(moved))
+    }
+}
+impl Drop for Naming {
+    fn drop(&mut self) {
+        MOVED.set(self.0);
+    }
+}
+
 /// Geometry identity ignores ring start, winding and redundant collinear points.
 /// Coordinates are rounded to 0.1mm only for the ID, never for geometry.
 pub(super) fn identity(shape: &Shape, block: usize) -> String {
+    let moved = MOVED.get();
     let mut rings = Vec::new();
     for ring in std::iter::once(&shape.outer).chain(shape.holes.iter()) {
         let mut points = ring.clone();
@@ -76,8 +95,8 @@ pub(super) fn identity(shape: &Shape, block: usize) -> String {
             .iter()
             .map(|p| {
                 (
-                    (p.x * 10000.0).round() as i64,
-                    (p.y * 10000.0).round() as i64,
+                    ((p.x - moved.x) * 10000.0).round() as i64,
+                    ((p.y - moved.y) * 10000.0).round() as i64,
                 )
             })
             .collect();
@@ -120,6 +139,7 @@ pub(super) fn block_identity(layout: &Layout, shape: &Shape) -> String {
     for byte in layout.key.bytes() {
         key = (key ^ byte as u64).wrapping_mul(0x100000001b3);
     }
+    let _naming = Naming::of(layout);
     let geometry = identity(shape, 0);
     format!(
         "layout-{key:016x}/block-{}",
@@ -164,5 +184,25 @@ pub(super) fn disambiguate(parcels: &mut [Parcel], bi: usize) {
                 p.id = format!("{}-{}", p.id, *n - 1);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_town_carried_elsewhere_keeps_the_names_of_its_lots() {
+        let ring = |dx: f64, dy: f64| Shape {
+            outer: [(100.123, 40.5), (131.77, 42.25), (128.4, 66.6)].iter().map(|&(x, y)| Point { x: x + dx, y: y + dy }).collect(),
+            holes: vec![],
+        };
+        let here = identity(&ring(0.0, 0.0), 3);
+        assert_ne!(here, identity(&ring(404.37, 163.02), 3));
+        let before = MOVED.replace(Point { x: 404.37, y: 163.02 });
+        let there = identity(&ring(404.37, 163.02), 3);
+        MOVED.set(before);
+        assert_eq!(here, there);
+        assert_eq!(here, identity(&ring(0.0, 0.0), 3));
     }
 }

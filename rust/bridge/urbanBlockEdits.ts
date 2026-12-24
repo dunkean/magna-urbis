@@ -3,13 +3,14 @@ import type { ParcelConfig } from './urbanConfig';
 
 const identities = new WeakMap<Shape, Map<string, string>>();
 /** Editor identity belongs to the retained geometry, never its movable array position. */
-export function blockEditId(layout: Pick<Layout, 'key'>, shape: Shape): string {
+export function blockEditId(layout: Pick<Layout, 'key' | 'config'>, shape: Shape): string {
   let keys = identities.get(shape);
   if (!keys) identities.set(shape, (keys = new Map()));
   const cached = keys.get(layout.key);
   if (cached) return cached;
+  const { x: dx, y: dy } = layout.config?.moved ?? { x: 0, y: 0 };
   const canonical = (ring: Shape['outer']) => {
-    const points = ring.map(p => `${Math.round(p.x * 10000)},${Math.round(p.y * 10000)}`);
+    const points = ring.map(p => `${Math.round((p.x - dx) * 10000)},${Math.round((p.y - dy) * 10000)}`);
     if (points.length > 1 && points[0] === points.at(-1)) points.pop();
     if (!points.length) return '';
     const first = [...points].sort()[0],

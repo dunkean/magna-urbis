@@ -204,7 +204,9 @@ impl<'a> Preparation<'a> {
             let q = Rng::new(&layout.key).fork(&format!("quarter-character:{quarter}")).range(-0.12, 0.12);
             // Keyed by place, not by index: redrawing one quarter leaves the others.
             let c = crate::urban::geometry::centroid(&layout.blocks[bi].shape);
-            let b = Rng::new(&layout.key).fork(&format!("block-character:{:.0}:{:.0}", c.x, c.y)).range(-0.06, 0.06);
+            // The character of the place where the town was drawn follows it when it is carried elsewhere.
+            let moved = layout.config.as_ref().and_then(|c| c.moved).unwrap_or(Point { x: 0.0, y: 0.0 });
+            let b = Rng::new(&layout.key).fork(&format!("block-character:{:.0}:{:.0}", c.x - moved.x, c.y - moved.y)).range(-0.06, 0.06);
             (p + q + b).clamp(0.05, 1.0)
         }).collect();
         let culture = if cfg.culture == "site" {

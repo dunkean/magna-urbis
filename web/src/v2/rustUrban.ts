@@ -164,13 +164,35 @@ function fingerprint(value: unknown): string {
 const roadFingerprints = new WeakMap<Street[], string>();
 /** Roads are immutable regional products: digested once. A town keeps about ten keys built from this one, so the roads
  * of a large region written out in full weighed several megabytes per town. */
-export function townCompositionFingerprint(before: unknown[], roads: Street[], after: unknown[] = []): string {
+export function townCompositionFingerprint(before: unknown[], roads: Street[] | SavedRoads, after: unknown[] = []): string {
+  if (typeof roads === 'string') return '[' + [fingerprint(before).slice(1, -1), JSON.stringify(roads), fingerprint(after).slice(1, -1)].filter(Boolean).join(',') + ']';
   let retained = roadFingerprints.get(roads);
   if (retained === undefined) {
     retained = JSON.stringify('roads:' + fingerprintBytes(new TextEncoder().encode(fingerprint(roads))));
     roadFingerprints.set(roads, retained);
   }
   return '[' + [fingerprint(before).slice(1, -1), retained, fingerprint(after).slice(1, -1)].filter(Boolean).join(',') + ']';
+}
+type SavedRoads = `roads:${string}`;
+/** What a town's plan was drawn around, read back from its key (`townCompositionFingerprint`). */
+interface PlanSituation {
+  build: string;
+  center: { x: number; y: number };
+  fixedSites: LayoutConfig['fixedSites'];
+  roads: SavedRoads;
+  neighbours: string[];
+}
+function planSituation(compositionKey: string, prefix: number): PlanSituation | undefined {
+  let parts: unknown;
+  try {
+    parts = JSON.parse(compositionKey);
+  } catch {
+    /* An unrecognised provenance requires regeneration. */
+  }
+  if (!Array.isArray(parts)) return;
+  const [build, , center, , , , plan, roads, neighbours] = parts.slice(prefix);
+  if (typeof build !== 'string' || typeof center?.x !== 'number' || !plan || typeof roads !== 'string' || !roads.startsWith('roads:')) return;
+  return { build, center, fixedSites: plan.fixedSites, roads: roads as SavedRoads, neighbours: typeof neighbours === 'string' ? [neighbours] : [] };
 }
 export function urbanBackend(settings: V2Settings): 'typescript' | 'rust' | 'native' {
   return settings.urban?.backend ?? settings.runtime?.backend ?? 'typescript';
@@ -750,9 +772,9 @@ export async function generateRustTown(
     const parent = urbanParentControls(settings.urban ?? {}, local ?? {}, key);
     config.houses = merge<PlacementBatchSettings>(parent?.houses, local?.houses);
   }
-  const compositionOf = (plan: LayoutConfig, build: string): string =>
-    townCompositionFingerprint([...prefix, build, seed, place.center, radius, options.population, options.culture, plan], roads, [
-      ...(neighbours.length ? [neighbourFingerprint(neighbours)] : []),
+  const compositionOf = (plan: LayoutConfig, build: string, saved?: PlanSituation): string =>
+    townCompositionFingerprint([...prefix, build, seed, saved?.center ?? place.center, radius, options.population, options.culture, saved ? { ...plan, fixedSites: saved.fixedSites } : plan], saved?.roads ?? roads, [
+      ...(saved ? saved.neighbours : neighbours.length ? [neighbourFingerprint(neighbours)] : []),
       ...(history?.milestones.length ? [history.milestones] : []),
       ...(growthSource ? [{ growth: growthSource.from, source: growthSource.digest, anchor: anchor?.population }] : []),
     ]);
@@ -764,24 +786,19 @@ export async function generateRustTown(
   const { quarters: _quarterEdits, ...planEdits } = planLayout.overrides ?? {};
   const otherPlanEdits = Object.fromEntries(Object.entries(planEdits).filter(([, entries]) => entries && Object.keys(entries).length));
   const editPlan = { ...planLayout, overrides: Object.keys(otherPlanEdits).length ? otherPlanEdits : undefined };
-  const restOf = (build: string) => fingerprint([compositionOf(editPlan, build), streetSeed, parcelSeed, programmeSeed, buildingSeed, houseSeed, { ...config.parcels, overrides: undefined }, config.houses, architecture, target]);
+  const restOf = (build: string, saved?: PlanSituation) => fingerprint([compositionOf(editPlan, build, saved), streetSeed, parcelSeed, programmeSeed, buildingSeed, houseSeed, { ...config.parcels, overrides: undefined }, config.houses, architecture, target]);
   const previousEditState = previous?.editState;
   let compositionKey = compositionOf(planLayout, activeBuild),
     editRest = restOf(activeBuild);
-  // A local action edits the saved town. Qualify its native plan against all current non-local inputs,
-  // including roads, neighbouring claims and stage seeds. A full town run always uses the active binary.
-  if (typeof through === 'object' && previous?.backend === 'rust-native-cpu' && activeBuild.startsWith('native:') && previous.compositionKey && previousEditState && previousEditState.rest !== editRest) {
-    let plan: unknown;
-    try {
-      plan = JSON.parse(previous.compositionKey);
-    } catch {
-      /* An unrecognised provenance requires regeneration. */
-    }
-    const build = Array.isArray(plan) ? plan[prefix.length] : undefined;
-    if (typeof build === 'string' && build.startsWith('native:') && build !== activeBuild && restOf(build) === previousEditState.rest) {
-      // Local products keep the saved plan's build lineage, even when a new quarter is spliced into it.
-      // An explicit whole-town generation can then upgrade every part. All other stage keys still have to match.
-      compositionKey = compositionOf(planLayout, build);
+  // A local action edits the saved town: it keeps the build, the site, the roads and the neighbours its plan was drawn
+  // for, whatever moved around it since. Every other input, stage seeds included, still has to match.
+  // A full town run always uses the active binary and the current surroundings.
+  if (typeof through === 'object' && previous?.compositionKey && previousEditState && previousEditState.rest !== editRest) {
+    const saved = planSituation(previous.compositionKey, prefix.length);
+    const native = previous.backend === 'rust-native-cpu' && activeBuild.startsWith('native:') && saved?.build.startsWith('native:');
+    const build = native ? saved!.build : activeBuild;
+    if (saved && restOf(build, saved) === previousEditState.rest) {
+      compositionKey = compositionOf(planLayout, build, saved);
       editRest = previousEditState.rest;
     }
   }
@@ -811,6 +828,8 @@ export async function generateRustTown(
       report('urban-layout', 'Rust · regenerating the selected quarter on the retained town plan…', 0);
       const layoutConfig = streetSeed === seed ? config.layout : streetSeedConfig(config.layout, previous!.compositionLayouts ?? previous!.layouts, streetSeed);
       snapshot.layouts = required<Layout[]>(await request('quarters', { ...inputs, layoutConfig: { ...layoutConfig, retainedQuarterPlan: localQuarter } }), 'layouts').map(layout => editMerge.withOwnDistricts(previous!.layouts[0], layout, localQuarter.quarters));
+      const moved = previous!.layouts[0].config?.moved;
+      if (moved) snapshot.layouts = snapshot.layouts.map(layout => (layout.config ? { ...layout, config: { ...layout.config, moved } } : layout));
       snapshot.compositionLayouts = streetSeed === seed ? snapshot.layouts : previous!.compositionLayouts;
       // The actual retained streets already include manual road edits. Restore the editable source for those streets.
       snapshot.roadSources = (await import('./urbanRoadEditing')).urbanRoadSources(snapshot.layouts, snapshot.streetEdits ?? []);

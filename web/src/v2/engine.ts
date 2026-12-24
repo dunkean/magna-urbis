@@ -827,6 +827,7 @@ async function finishTowns(world: World, settings: V2Settings, onProgress?: Prog
     const { landEditsOf, withLandEdits } = await import('./landEdits');
     world.landuse = withLandEdits(world, landEditsOf(settings, world)).landuse;
   }
+  delete world.stats['v2.landLeft'];
   if (!renamedAfterActions) nameWorld(world, settings.local.main);
   refreshCavernMask(world);
   // Isolated buildings (farms, mills, chapels…) follow the architecture in use, like the towns.

@@ -330,6 +330,8 @@ export interface LayoutConfig extends Omit<ParcelConfig, 'operator' | 'zoneOpera
   phaseOverrides?: Record<string, PhaseOverride>;
   /** Output only: set on a layout prepared by the parcel stage (structural block edits); never sent as an input. */
   blockEdits?: import('./urban').BlockEdits;
+  /** Set on the retained layouts of a town carried elsewhere: the shift since it was drawn. Its blocks and lots keep their names. */
+  moved?: import('./urban').Point;
   /** Output only: set by the quarter stage when quarter splits were applied; never sent as an input. */
   quarterEdits?: import('./urban').QuarterEdits;
   /** Runtime input of a quarter regeneration, consumed by the quarters stage. */

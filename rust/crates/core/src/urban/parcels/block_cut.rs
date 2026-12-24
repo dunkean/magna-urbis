@@ -9,7 +9,7 @@ use super::court_pairs::{COURT_PAIR_SHARE, pair_courts};
 use super::cut_geometry::{dot, length, sub, unit};
 use super::depth::{bound_frontage_depth, lot_depth, maximum_plot_depth};
 use super::fields::{GARDEN_FLOOR, keep_gardens};
-use super::identity::{block_identity, disambiguate, identity, parcel, resolve_identity};
+use super::identity::{Naming, block_identity, disambiguate, identity, parcel, resolve_identity};
 use super::oriented::{courtyards, frontage_territories};
 use super::qualification::{answers_tier, qualify, rule_of, seat};
 use super::strip_layout::strips;
@@ -33,6 +33,7 @@ pub(super) fn cut_block(
     if block.kind == crate::urban::edits::blocks::DELETED {
         return out;
     }
+    let _naming = Naming::of(layout);
     let block_id = block_identity(layout, &block.shape);
     let prepared = preparation.block(bi, block);
     let PreparedBlock {
