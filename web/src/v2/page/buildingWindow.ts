@@ -20,7 +20,6 @@ import { city3dKind, city3dScene } from '../../render/city3d/scene';
 import { orientedBox, surfaceArea } from '../../render/city3d/roofGeometry';
 import type { MassingPiece, MassingRoof } from '../../render/cityMassing';
 import { siteVisualScene } from '../../ui/urbanSilhouettes';
-import { nativeCityRecords } from '../nativeProducts';
 import { buildingSignature, sameBody, townUrban } from '../edits';
 import { buildingParcel, entityFacts } from '../entityFacts';
 import type { Entity, TownHit } from '../entityPick';
@@ -34,7 +33,7 @@ import { architecturePacksOf } from '../activitySites';
 import type { BuildingTurntable } from '../buildingPreview';
 import { BuildingPreviewDetails } from '../buildingPreviewDetail';
 import { drawBuildingPlan, type BuildingPlan } from '../buildingPreviewPlan';
-import { hasInterior, houseAt, houseOf, roleOf, type House } from '../interiors/card';
+import { hasInterior, houseAt, houseOf, placedAt, roleOf, shownScene, type House } from '../interiors/card';
 import { buildingAppearance, openHouse } from '../interiors/open';
 import { M as INSIDE } from '../interiors/messages';
 import { $ } from './dom';
@@ -828,7 +827,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     const world = state.world;
     if (!world || !alive) return;
     const b = hit.building as RetainedBuilding;
-    const batch = nativeCityRecords(world)?.[hit.settlement]?.scene,
+    const batch = shownScene(world, hit.settlement),
       oldHit = inspected?.entity?.hit;
     if (oldHit?.building === hit.building && oldHit.settlement === hit.settlement && oldHit.index === hit.index && inspectedBatch === batch && inspectedWorld === world) {
       render();
@@ -838,7 +837,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     if (oldHit?.building !== hit.building) body.scrollTop = 0;
     inspectedWorld = world;
     inspectedBatch = batch;
-    const placed = b.nativeId ? batch?.buildings.find(building => building.id === b.nativeId) : undefined,
+    const placed = placedAt(batch, b),
       nativeDetail = placed && city3dKind(placed) !== 'silhouette',
       urban = townUrban(world, hit.settlement),
       volume = placed ? undefined : cityVolumePreview(b, `${hit.settlement}:${hit.index}`, urban?.culture ?? state.settings.options.culture),

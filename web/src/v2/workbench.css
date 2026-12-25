@@ -138,7 +138,7 @@
   font-size: 12px;
   padding: 8px 10px;
 }
-.view-strip .style-control #view3d {
+.view-strip .style-control :is(#view3d, #roofs-off) {
   min-width: 40px;
   padding: 8px 10px;
   border-color: #dcb86f44;

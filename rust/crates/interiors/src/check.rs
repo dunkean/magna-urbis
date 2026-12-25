@@ -11,8 +11,6 @@ use serde::Serialize;
 pub enum Fault {
     /// The programme lacks this room.
     Missing { kind: Use },
-    /// This role of the town has no table yet.
-    NoRecipe,
     NoStairs,
     NoFrontDoor,
     /// Rooms do not add up to the building.

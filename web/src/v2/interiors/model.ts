@@ -1,24 +1,27 @@
 /** A house opened at one storey, as triangles: the storeys below are whole, the one shown is cut at the height of a head. */
 import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
+import { OPEN_HOUSE_STRIDE } from '../../render/world/openHousesLayer';
 import { polygonArea } from '../../gen/core/geom';
 import type { House } from './card';
 import { OUTER_WALL, PARTITION, type InteriorPlan, type Point } from './contract';
 import { axisOf } from './draw';
-import { ROOM_LOOK } from './rooms';
+import { FLOOR_LOOKS, floorOf } from './floors';
 import { layOf } from './sheet';
 import { alongWall, insideRing, isPlanned, stretches, wallsOf, type Wall } from './walls';
 
 /** Position, normal, colour, place on the floor (m), pattern of the floor. */
-export const STRIDE = 12;
+export const STRIDE = OPEN_HOUSE_STRIDE;
 type Rgb = readonly [number, number, number];
 type V3 = readonly [number, number, number];
-const PATTERN = { boards: 1, stones: 2, earth: 3 } as const,
-  GLOW = 4;
+/** The pattern of a fire (FLOOR_PATTERN_GLSL); those of the floors follow FLOOR_LOOKS from 1. */
+const GLOW = 20;
 /** Height (m) the shown storey is cut at, and the parts of a wall. */
 const CUT = 2,
   SILL = 0.9,
   LINTEL = 2.05,
-  SLAB = 0.12;
+  SLAB = 0.12,
+  /** What ends under a floor stops short of it: two surfaces at one height would flicker. */
+  UNDER = 0.03;
 export const rgb = (hex: string): Rgb => [1, 3, 5].map(i => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2) as unknown as Rgb;
 const WALL_CUT = rgb('#3a2c22'),
   PLASTER = rgb('#efe4cc'),
@@ -30,7 +33,10 @@ const WALL_CUT = rgb('#3a2c22'),
   FIRE = rgb('#ff9a3c'),
   EARTH = rgb('#8f8a6a'),
   COVER = rgb('#8a6a4c'),
-  BESIDE = rgb('#b8ab8e');
+  BESIDE = rgb('#b8ab8e'),
+  /** What the eaves covered. */
+  FOOTING = rgb('#8d8064'),
+  EAVES = 0.6;
 
 export interface HouseModel {
   data: Float32Array;
@@ -45,7 +51,23 @@ export interface HouseModel {
   corners: readonly Point[];
 }
 
-export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: number, facade: Rgb): HouseModel {
+/** A ring pushed outwards. */
+function widened(ring: readonly Point[], by: number): Point[] {
+  const turn = polygonArea(ring) > 0 ? 1 : -1,
+    out = ring.map((a, i) => {
+      const b = ring[(i + 1) % ring.length],
+        l = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+      return { x: ((b.y - a.y) / l) * turn, y: (-(b.x - a.x) / l) * turn };
+    });
+  return ring.map((p, i) => {
+    const [m, n] = [out[(i + ring.length - 1) % ring.length], out[i]],
+      k = by / Math.max(0.4, 1 + m.x * n.x + m.y * n.y);
+    return { x: p.x + (m.x + n.x) * k, y: p.y + (m.y + n.y) * k };
+  });
+}
+
+/** `onMap`: stands on the map among its neighbours, instead of on a ground of its own. */
+export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: number, facade: Rgb, onMap = false): HouseModel {
   const out: number[] = [],
     all = card.bodies.flatMap(body => body.outline),
     [x0, y0, x1, y1] = [Math.min(...all.map(p => p.x)), Math.min(...all.map(p => p.y)), Math.max(...all.map(p => p.x)), Math.max(...all.map(p => p.y))],
@@ -54,14 +76,14 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
   const face = (points: readonly V3[], normal: V3, colour: Rgb, uv?: readonly (readonly [number, number])[], pattern = 0): void => {
     for (let i = 2; i < points.length; i++) for (const k of [0, i - 1, i]) out.push(points[k][0] - centre.x, points[k][1], points[k][2] - centre.y, ...normal, ...colour, uv?.[k][0] ?? 0, uv?.[k][1] ?? 0, pattern);
   };
-  /** A block on a ring of the map, from one height to another. */
-  const block = (ring: readonly Point[], low: number, high: number, colour: Rgb, top = colour, outside?: { towards: Point; colour: Rgb }): void => {
+  /** A block on a ring of the map, from one height to another. Without `ends`, a stretch of wall (`band`) has its two long sides only. */
+  const block = (ring: readonly Point[], low: number, high: number, colour: Rgb, top: Rgb | null = colour, outside?: { towards: Point; colour: Rgb }, ends = true): void => {
     if (high - low < 1e-3) return;
     const turn = polygonArea(ring) > 0 ? 1 : -1;
     ring.forEach((a, i) => {
       const b = ring[(i + 1) % ring.length],
         l = Math.hypot(b.x - a.x, b.y - a.y);
-      if (l < 1e-6) return;
+      if (l < 1e-6 || (!ends && i % 2)) return;
       const n: V3 = [((b.y - a.y) / l) * turn, 0, (-(b.x - a.x) / l) * turn];
       face(
         [
@@ -74,6 +96,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
         outside && n[0] * outside.towards.x + n[2] * outside.towards.y > 0.9 ? outside.colour : colour,
       );
     });
+    if (!top) return;
     for (const points of surfaceTriangles([{ outer: [...ring], holes: [] }]))
       face(
         points.map((p): V3 => [p.x, high, p.y]),
@@ -90,8 +113,9 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
   // The ground, and the neighbours up to the knee.
   const reach = radius + 7,
     disc = Array.from({ length: 48 }, (_, i): Point => ({ x: centre.x + Math.cos((i * Math.PI) / 24) * reach, y: centre.y + Math.sin((i * Math.PI) / 24) * reach }));
-  block(disc, -0.4, 0, EARTH);
-  for (const ring of card.neighbours) if (ring.every(p => Math.hypot(p.x - centre.x, p.y - centre.y) < reach)) block(ring, 0, 0.5, BESIDE);
+  if (onMap) for (const { outline } of card.bodies) block(widened(outline, EAVES), -4, 0.03, FOOTING);
+  else block(disc, -0.4, 0, EARTH);
+  if (!onMap) for (const ring of card.neighbours) if (ring.every(p => Math.hypot(p.x - centre.x, p.y - centre.y) < reach)) block(ring, 0, 0.5, BESIDE);
 
   // What has no rooms stays shut beside them.
   card.bodies.forEach(({ outline }, i) => isPlanned(outline, plan) || block(outline, 0, Math.min(eaves[i], floorAt(shown) + CUT), BESIDE, COVER));
@@ -100,10 +124,10 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
       base = floorAt(s),
       open = s === shown,
       attic = plan.attic && s === plan.storeys.length - 1,
-      top = base + (open ? (attic ? 1.5 : CUT) : heights[s]),
+      top = base + (open ? (attic ? 1.5 : CUT) : heights[s] - UNDER),
       walls = wallsOf(storey);
     for (const { kind, outline } of storey.rooms) {
-      const [, colour, look] = ROOM_LOOK[kind],
+      const [colour, look] = floorOf(plan.culture, kind),
         u = axisOf(outline),
         hue = rgb(colour);
       if (open)
@@ -113,7 +137,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
             [0, 1, 0],
             hue,
             points.map(p => [(p.x - centre.x) * u.x + (p.y - centre.y) * u.y, (p.y - centre.y) * u.x - (p.x - centre.x) * u.y] as const),
-            PATTERN[look],
+            FLOOR_LOOKS.indexOf(look) + 1,
           );
     }
     for (const wall of walls) {
@@ -121,16 +145,34 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
       if (!open && !wall.outer) continue;
       const [t0, t1] = wall.outer ? [0, OUTER_WALL] : [-PARTITION / 2, PARTITION / 2],
         outside = wall.outer ? { towards: { x: -wall.inward.x, y: -wall.inward.y }, colour: facade } : undefined,
-        cut = open ? WALL_CUT : PLASTER,
+        // Under a storey the head of a wall is out of sight.
+        cut = open ? WALL_CUT : null,
         low = s ? base - SLAB : 0,
-        part = (from: number, to: number, y0: number, y1: number, head = cut): void => block(band(wall, from, to, t0, t1), y0, Math.min(y1, top), PLASTER, head, outside);
+        part = (from: number, to: number, y0: number, y1: number, head = cut): void => block(band(wall, from, to, t0, t1), y0, Math.min(y1, top), PLASTER, head, outside, false);
       for (const [from, to] of stretches(wall, () => true)) part(from, to, low, top);
       for (const { from, to, door } of wall.openings) {
-        if (low < base) part(from, to, low, base);
-        if (!door) {
-          part(from, to, base, base + SILL, PLASTER);
-          const high = Math.min(top, base + LINTEL);
-          if (high > base + SILL) block(band(wall, from, to, (t0 + t1) / 2 - 0.02, (t0 + t1) / 2 + 0.02), base + SILL, high, GLASS);
+        // The ends of a stretch of wall show in its openings alone: elsewhere they would shine through the joints.
+        const foot = base + (door ? UNDER : SILL),
+          high = Math.min(top, base + LINTEL);
+        part(from, to, low, foot, door ? cut : PLASTER);
+        if (high > foot) {
+          for (const [s, way] of [
+            [from, 1],
+            [to, -1],
+          ]) {
+            const [p, q] = [alongWall(wall, s, t0), alongWall(wall, s, t1)];
+            face(
+              [
+                [p.x, foot, p.y],
+                [q.x, foot, q.y],
+                [q.x, high, q.y],
+                [p.x, high, p.y],
+              ],
+              [wall.along.x * way, 0, wall.along.y * way],
+              PLASTER,
+            );
+          }
+          if (!door) block(band(wall, from, to, (t0 + t1) / 2 - 0.02, (t0 + t1) / 2 + 0.02), foot, high, GLASS, GLASS, undefined, false);
         }
         if (top > base + LINTEL) part(from, to, base + LINTEL, top);
         if (!door) continue;
@@ -197,7 +239,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
         const ring = step(from + ((to - from) * k) / steps, from + ((to - from) * (k + 1)) / steps);
         if (climbs) block(ring, base, base + (heights[s] * (k + 1)) / steps, TREAD);
         // Seen from the floor they arrive at, the steps sink into the dark.
-        else block(ring, base, base + 0.012, TREAD.map(c => c * (0.12 + (0.88 * (k + 1)) / steps)) as unknown as Rgb);
+        else block(ring, base, base + UNDER, TREAD.map(c => c * (0.12 + (0.88 * (k + 1)) / steps)) as unknown as Rgb);
       }
     }
   }

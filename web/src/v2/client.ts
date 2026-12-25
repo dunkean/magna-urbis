@@ -679,6 +679,10 @@ export class StudioClient {
   setGroundVeil(veil: import('../render/world/groundVeil').GroundVeil | undefined): void {
     this.map?.setGroundVeil(veil);
   }
+  /** Shows these houses with their roof off, on the map itself, in place of the previous ones. */
+  openHouses(houses: readonly import('../render/world/openHousesLayer').OpenHouseMesh[]): void {
+    this.map?.openHouses(houses);
+  }
   /** Tints the volume of the selected building in the tilted view (its volume id; undefined: none). */
   highlightBuilding(id: string | undefined): void {
     this.map?.highlightBuilding(id);

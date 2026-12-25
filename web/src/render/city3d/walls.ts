@@ -452,7 +452,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
       }
       push(
         wallPiece(`${id}:gate:${gi}`, `${style}:gate:${gh.kind}`, mesh, gh.kind === 'timber' ? 'wood' : pattern),
-        crest(gh.masses ?? [], zTop - ground, () => ground, material, 'gatehead'),
+        crest(masonry && gh.kind !== 'timber' && gh.shape?.outer?.length >= 3 ? [gh.shape] : (gh.masses ?? []), zTop - ground, () => ground, material, 'gatehead'),
       );
     });
     // Bastions and outworks (the glacis stays on the plan), draped like the curtain.

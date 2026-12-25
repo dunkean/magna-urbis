@@ -9,6 +9,7 @@
  *   overlay : retained cartography display lists (render/retainedCartography.ts)
  *   city    : town meshes (NativeCityMap.createLiveLayer)
  *   buildings, trees : the volumes of a tilted frame (render/world/volumes.ts); they draw nothing in the top view
+ *   open    : the houses shown with their roof off, in both views (render/world/openHousesLayer.ts)
  *   cave    : the roof and the mushrooms of the Underdark in a tilted frame (render/world/caveLayer.ts)
  *   text    : names and symbols from a glyph atlas (render/live/textLayer.ts)
  *
@@ -59,9 +60,9 @@ import type { GpuStageError } from '../gpu/submission';
 /** Context attributes of the compositor canvas. `getContext('webgl2', ...)` on that canvas returns this context. */
 export const LIVE_CONTEXT_ATTRIBUTES: WebGLContextAttributes = { alpha: false, premultipliedAlpha: true, antialias: false, depth: true, stencil: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' };
 
-export type LiveLayerName = 'ground' | 'water' | 'overlay' | 'stamps' | 'city' | 'buildings' | 'trees' | 'banks' | 'cave' | 'text';
+export type LiveLayerName = 'ground' | 'water' | 'overlay' | 'stamps' | 'city' | 'buildings' | 'open' | 'trees' | 'banks' | 'cave' | 'text';
 /** Bottom to top. */
-export const LIVE_LAYER_ORDER: readonly LiveLayerName[] = ['ground', 'water', 'overlay', 'stamps', 'city', 'buildings', 'trees', 'banks', 'cave', 'text'];
+export const LIVE_LAYER_ORDER: readonly LiveLayerName[] = ['ground', 'water', 'overlay', 'stamps', 'city', 'buildings', 'open', 'trees', 'banks', 'cave', 'text'];
 
 export interface LiveFrame {
   /** The layer owns freshly cleared depth and stencil. Only its colour is consumed at the end of the draw. */

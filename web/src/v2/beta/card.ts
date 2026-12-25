@@ -18,7 +18,7 @@ import type { SettingsPanel } from './settings';
 import { placeCopy } from './duplicate';
 import { BATTLE_EVENT } from './plate';
 import { houseAt } from '../interiors/card';
-import { openInteriorOf } from '../interiors/open';
+import { canOpen, openInteriorOf } from '../interiors/open';
 import { fillCard, onSlotsChange, type ToolId } from './slots';
 
 /** The kinds the page has a form for; the others show their facts. */
@@ -156,8 +156,8 @@ export function mountCard(
       return void (hit && placeCopy(state, actions, hit));
     }
     if (action.inside) {
-      const { hit, point } = entity;
-      return void (hit && openInteriorOf(state, actions, hit, entityFacts(entity, input()).title, () => (close(), window.dispatchEvent(new CustomEvent(BATTLE_EVENT, { detail: point })))));
+      const { point } = entity;
+      return void openInteriorOf(state, actions, entity, entityFacts(entity, input()).title, () => (close(), window.dispatchEvent(new CustomEvent(BATTLE_EVENT, { detail: point }))));
     }
     if (action.battle) {
       const at = entity?.point;
@@ -233,7 +233,7 @@ export function mountCard(
     }
     const bar = make('div', 'bt-actions');
     for (const action of def.actions ?? []) {
-      if ((action.edit && !entityEditor(entity.kind)) || (action.inside && !(entity.hit && houseAt(state.world, entity.hit)))) continue;
+      if ((action.edit && !entityEditor(entity.kind)) || (action.inside && !canOpen(state.world, entity))) continue;
       const item = cardAction(action, run);
       if (item) bar.append(item);
     }

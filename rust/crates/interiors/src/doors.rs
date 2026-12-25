@@ -218,6 +218,52 @@ pub fn doors(spaces: &[Space], borders: &[Border], fixed: &Fixed, front: Option<
     (doors, reached)
 }
 
+/// Doors of a plan without a table (`plain`): each room opens on the nearest one already reached, a corridor or a hall if
+/// it can; two great rooms are joined by a wide arch.
+pub fn tree(spaces: &[Space], borders: &[Border], fixed: &Fixed, front: Option<(usize, Point, Point, f64)>, ground: bool) -> Vec<Door> {
+    let mut doors: Vec<Door> = vec![];
+    let mut taken: Vec<(Point, f64)> = vec![];
+    let mut reached: Vec<bool> = spaces.iter().map(|s| !ground && s.part == Part::Stairs).collect();
+    let way = |i: usize| matches!(spaces[i].kind, Use::Hall | Use::Passage | Use::Landing | Use::Gallery | Use::Shop);
+    let great = |i: usize| spaces[i].area > 25.0 && matches!(spaces[i].kind, Use::Hall | Use::Shop | Use::Store | Use::Workshop | Use::Stable);
+    if let Some((cell, at, along, width)) = front {
+        doors.push(Door { at, along, width, rooms: (cell, None), front: true });
+        taken.push((at, width));
+        reached[cell] = true;
+    }
+    while let Some(lost) = reached.iter().position(|r| !r) {
+        // A corridor first, or a room would be the way to it.
+        let mut links: Vec<(i32, f64, &Border)> = borders.iter().filter_map(|b| {
+            let j = b.b?;
+            let (from, to) = if reached[b.a] && !reached[j] { (b.a, j) } else if reached[j] && !reached[b.a] { (j, b.a) } else { return None };
+            Some((if way(from) { 0 } else { 2 } + if way(to) { 0 } else { 1 }, -b.length(), b))
+        }).collect();
+        links.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let link = links.iter().find_map(|(_, _, b)| {
+            let j = b.b?;
+            let arch = (b.length() - 0.8).min(5.0);
+            let widths = if great(b.a) && great(j) && arch > 1.4 { [arch, DOOR, 0.7] } else { [DOOR, 0.8, 0.7] };
+            widths.into_iter().find_map(|w| place(b, w, fixed, &taken, |_, t| if w > 1.4 { -t } else { (t - 0.7).abs() }).map(|(p, d, _)| (b.a, j, p, d, w)))
+        });
+        if let Some((a, b, at, along, width)) = link {
+            doors.push(Door { at, along, width, rooms: (a, Some(b)), front: false });
+            taken.push((at, width));
+            (reached[a], reached[b]) = (true, true);
+            continue;
+        }
+        // A part of its own: a door outside on the ground, its own way up above.
+        if ground {
+            let width = if matches!(spaces[lost].kind, Use::Stable | Use::Store | Use::Workshop) { 1.8 } else { 1.0 };
+            if let Some((at, along)) = [width, 0.8].into_iter().find_map(|w| outside(borders, lost, fixed, &taken, w)) {
+                doors.push(Door { at, along, width: width.min(1.0), rooms: (lost, None), front: doors.is_empty() });
+                taken.push((at, width));
+            }
+        }
+        reached[lost] = true;
+    }
+    doors
+}
+
 fn outside(borders: &[Border], i: usize, fixed: &Fixed, taken: &[(Point, f64)], width: f64) -> Option<(Point, Point)> {
     borders.iter().filter(|b| b.a == i && b.b.is_none() && b.free).filter_map(|b| {
         let (d, y) = (dir(b.p, b.q), fixed.yard);

@@ -80,6 +80,8 @@ export interface WorldBuildingsLayer extends VolumeLayer {
   pick(origin: ArrayLike<number>, direction: ArrayLike<number>, rise: number, limit: number, accept: (building: Building3dVisual) => boolean): BuildingPick | undefined;
   /** Tints the faces of the building whose volume has this id (the page's selection); undefined: none. */
   highlight(id: string | undefined): void;
+  /** Leaves these buildings out of the picture: something else stands in their place (openHousesLayer.ts). */
+  conceal(ids: ReadonlySet<string>): void;
 }
 
 /** Buildings spanning this many pixels keep their full volumes whatever the budget (the protected near field). */
@@ -324,26 +326,31 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
    * shader reads only while a building is selected. Made again when the selection or the mesh set changes, extended by
    * rows as built levels add slots: nothing is uploaded in a frame where neither changed. */
   let selected: string | undefined,
+    concealed: ReadonlySet<string> = new Set(),
     mask: WebGLTexture | undefined,
     maskData = new Uint8Array(0),
     maskSlots: BuildingColorSlots | undefined,
     maskCount = 0,
     maskRows = 0;
   const maskReused = new Set<number>();
-  /** Brings the mask up to the slots of the meshes on screen; true when a building is selected and its mask is there. */
+  const markOf = (index: number): number => {
+    const id = slots.list[index]?.building.id;
+    return id === undefined ? 0 : concealed.has(id) ? 128 : id === selected ? 255 : 0;
+  };
+  /** Brings the mask up to the slots of the meshes on screen; true when a building is marked and its mask is there. */
   const syncMask = (): boolean => {
-    if (!selected) return false;
+    if (!selected && !concealed.size) return false;
     const count = slots.length;
     if (mask && maskSlots === slots && maskCount === count && !maskReused.size) return true;
     const rows = Math.max(1, 2 ** Math.ceil(Math.log2(Math.ceil(count / LOOK_TABLE_WIDTH)))),
       whole = !mask || maskSlots !== slots || rows !== maskRows,
       from = whole ? 0 : maskCount;
     if (whole) maskData = new Uint8Array(rows * LOOK_TABLE_WIDTH);
-    for (let s = from; s < count; s++) maskData[s] = slots.list[s]?.building.id === selected ? 255 : 0;
+    for (let s = from; s < count; s++) maskData[s] = markOf(s);
     const dirtyRows = new Set<number>();
     if (!whole)
       for (const index of maskReused) {
-        maskData[index] = slots.list[index]?.building.id === selected ? 255 : 0;
+        maskData[index] = markOf(index);
         dirtyRows.add(Math.floor(index / LOOK_TABLE_WIDTH));
       }
     maskReused.clear();
@@ -398,7 +405,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       nextLook = options.look?.(),
       nextStructure = options.structurePaint?.(),
       nextSun = roofSunKey(sun),
-      season = roofSeasonKey();
+      season = `${roofSeasonKey()}|${mapSeasonKey()}`; // the roofs' snow, and the leaves of the town crowns
     if (nextAppearance !== keyedAppearance) {
       keyedAppearance = nextAppearance;
       appearanceText = JSON.stringify({ ...nextAppearance, ambience: undefined, lightsOn: undefined, edges: undefined });
@@ -1317,6 +1324,12 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     highlight(id) {
       if (id === selected) return;
       selected = id;
+      maskSlots = undefined;
+      options.invalidate();
+    },
+    conceal(ids) {
+      if (!ids.size && !concealed.size) return;
+      concealed = ids;
       maskSlots = undefined;
       options.invalidate();
     },

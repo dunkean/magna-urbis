@@ -9,6 +9,7 @@ mod check;
 mod cut;
 mod doors;
 mod geometry;
+mod plain;
 mod programme;
 mod recipes;
 mod solve;
@@ -131,7 +132,7 @@ pub struct Storey {
 #[derive(Clone, Debug, Serialize)]
 pub struct Plan {
     pub storeys: Vec<Storey>,
-    /// The table it follows (`recipes`).
+    /// The table it follows (`recipes`, `plain`).
     pub recipe: &'static str,
     /// The last storey is under the roof.
     pub attic: bool,
@@ -184,6 +185,31 @@ mod tests {
             let room = |kind| ground.iter().filter(|r| r.kind == kind).map(|r| r.area).fold(0.0, f64::max);
             assert!(room(main) > 0.0, "{role} without its main room");
             assert!(ground.iter().filter(|r| r.kind == Use::Parlour).all(|r| r.area < room(main)), "{role}: a parlour larger than the main room");
+        }
+    }
+
+    #[test]
+    fn every_building_has_a_way_to_each_of_its_rooms() {
+        let round = Body { outline: (0..12).map(|k| f64::from(k) * std::f64::consts::TAU / 12.0).map(|a| at(4.0 * a.cos(), 4.0 * a.sin())).collect(), floors: 3 };
+        let bent = Body { outline: vec![at(0.0, 0.0), at(40.0, 0.0), at(40.0, 12.0), at(14.0, 12.0), at(14.0, 34.0), at(0.0, 34.0)], floors: 2 };
+        for (role, bodies) in [
+            ("worship.parish", vec![body(0.0, 0.0, 9.0, 24.0, 1), body(2.0, 24.0, 5.0, 7.0, 1)]),
+            ("civic.palace", vec![bent]),
+            ("defence.tower", vec![round]),
+            ("civic.arcology", vec![body(0.0, 0.0, 90.0, 60.0, 9)]),
+            ("dwelling.house", vec![body(0.0, 0.0, 3.0, 2.8, 1)]),
+        ] {
+            let card = Card { id: role.into(), role: role.into(), bodies, entrance: at(5.0, -9.0), neighbours: vec![] };
+            let plan = plan(&card, "0");
+            assert!(plan.fallback < 2, "{role}: no plan");
+            for (s, storey) in plan.storeys.iter().enumerate() {
+                assert!(!storey.rooms.is_empty(), "{role}: storey {s} is empty");
+                let own = storey.rooms.iter().enumerate().filter(|(i, r)| !storey.doors.iter().any(|d| d.rooms.0 == *i || d.rooms.1 == Some(*i)) && !(s > 0 && storey.rooms.len() == 1) && r.area > 4.0).count();
+                assert_eq!(own, 0, "{role}: rooms without a door on storey {s}");
+            }
+            let floor: f64 = plan.storeys[0].rooms.iter().map(|r| geometry::signed_area(&r.outline)).sum();
+            let ground: f64 = card.bodies.iter().map(|b| geometry::signed_area(&b.outline)).sum();
+            assert!((floor / ground - 1.0).abs() < 0.03, "{role}: {floor} m² of rooms for {ground}");
         }
     }
 

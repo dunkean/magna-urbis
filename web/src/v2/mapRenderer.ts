@@ -307,6 +307,9 @@ export class MapRenderer {
   setGroundVeil(veil: import('../render/world/groundVeil').GroundVeil | undefined): void {
     this.view.setGroundVeil(veil);
   }
+  openHouses(houses: readonly import('../render/world/openHousesLayer').OpenHouseMesh[]): void {
+    this.view.openHouses(houses);
+  }
   highlightBuilding(id: string | undefined): void {
     this.view.highlightBuilding(id);
   }

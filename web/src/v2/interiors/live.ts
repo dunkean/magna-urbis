@@ -1,0 +1,266 @@
+/**
+ * "Roofs off" on the map in use: every building of a view near enough to read a room shows its rooms in place of its
+ * roof, in 2D and in 3D, storey by storey, in the towns and outside them, from the middle of the view outwards. The
+ * plans are drawn by the workers of plans.ts and kept. Off, it listens to nothing and costs nothing.
+ */
+import type { PageActions, PageState } from '../page/contract';
+import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
+import { OPEN_HOUSE_STRIDE, type OpenHouseMesh } from '../../render/world/openHousesLayer';
+import { isTilted } from '../../render/world/camera';
+import type { OpenedHouses } from '../battlemap/scene';
+import { onLanguageChange, translate } from '../i18n';
+import { nativeCityRecords } from '../nativeProducts';
+import { hasInterior, loneBuildings, placedHouse, roleOf, shownScene } from './card';
+import type { Point } from './contract';
+import { M } from './messages';
+import { houseModel, rgb } from './model';
+import { facadeOf } from './open';
+import { interiorPlan } from './plans';
+import './live.css';
+
+/** Pixels per metre from which the roofs come off, under which they are back, and the view a first press goes to. */
+const NEAR = 4,
+  FAR = 3.4,
+  SHOWN = 7;
+/** Buildings opened at once, how far from its middle (m) a tilted view opens them, how far a neighbour matters, the plans
+ * asked together, and the rest asked of the camera. */
+const MOST = 600,
+  REACH = 380,
+  BESIDE = 60,
+  TOGETHER = 5,
+  REST_MS = 160;
+const STOREYS = [M.ground, M.first, M.second, M.third];
+
+interface Near {
+  building: PlacedBuilding;
+  at: Point;
+  away: number;
+}
+
+export interface LiveRoofs {
+  readonly on: boolean;
+  toggle(on?: boolean): void;
+  /** Houses open now, and those whose plan is still drawn. */
+  count(): { open: number; waiting: number };
+  /** What a picture of the map shows now: the storey, and the plan drawn for each house. */
+  opened(): OpenedHouses | undefined;
+}
+const tools = new WeakMap<PageState, LiveRoofs>();
+export const liveRoofsOf = (state: PageState): LiveRoofs | undefined => tools.get(state);
+export const ROOFS_EVENT = 'v2-roofs';
+
+/** The triangles by their height, lowest first: the top view draws them in this order, without a depth buffer. */
+function risen(data: Float32Array): Float32Array {
+  const size = OPEN_HOUSE_STRIDE * 3,
+    count = data.length / size,
+    top = (i: number): number => Math.max(data[i * size + 1], data[i * size + 1 + OPEN_HOUSE_STRIDE], data[i * size + 1 + 2 * OPEN_HOUSE_STRIDE]),
+    tops = Float32Array.from({ length: count }, (_, i) => top(i)),
+    order = Uint32Array.from({ length: count }, (_, i) => i).sort((a, b) => tops[a] - tops[b]),
+    out = new Float32Array(data.length);
+  order.forEach((from, to) => out.set(data.subarray(from * size, (from + 1) * size), to * size));
+  return out;
+}
+
+export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoofs {
+  const map = document.querySelector<HTMLElement>('#map')!,
+    { viewer } = state.client;
+  let on = false,
+    open = false,
+    storey = 0,
+    timer = 0,
+    turn = 0,
+    waiting = 0,
+    shown: OpenHouseMesh[] = [],
+    release: (() => void) | undefined,
+    meshes = new WeakMap<PlacedBuilding, Map<string, OpenHouseMesh | null>>();
+
+  // ---- the storey in sight, on the map
+  const bar = document.createElement('div'),
+    name = document.createElement('span'),
+    part = (text: string, act: () => void): HTMLButtonElement => {
+      const item = document.createElement('button');
+      item.type = 'button';
+      item.textContent = text;
+      item.onclick = act;
+      return item;
+    },
+    down = part('−', () => climb(-1)),
+    up = part('+', () => climb(1)),
+    close = part('✕', () => toggle(false));
+  bar.className = 'v2-roofs';
+  bar.hidden = true;
+  bar.setAttribute('role', 'group');
+  bar.append(down, name, up, close);
+  for (const type of ['pointerdown', 'click', 'dblclick', 'wheel']) bar.addEventListener(type, event => event.stopPropagation());
+  map.append(bar);
+  function label(): void {
+    bar.hidden = !on;
+    bar.setAttribute('aria-label', translate(M.roofs));
+    name.textContent = translate(open || !state.world ? STOREYS[storey] : M.nearer);
+    for (const [item, text] of [
+      [down, M.lower],
+      [up, M.higher],
+      [close, M.roofsBack],
+    ] as const) {
+      item.title = translate(text);
+      item.setAttribute('aria-label', item.title);
+    }
+    down.disabled = !storey;
+    up.disabled = storey === STOREYS.length - 1;
+  }
+  function climb(by: number): void {
+    storey = Math.max(0, Math.min(STOREYS.length - 1, storey + by));
+    label();
+    look();
+  }
+
+  /** The buildings of the towns and of the countryside near a point, the closest first. */
+  function near(x: number, y: number, reach: number): Near[] {
+    const world = state.world;
+    if (!world) return [];
+    return [...Object.keys(nativeCityRecords(world) ?? {}).map(town => shownScene(world, town)?.buildings ?? []), loneBuildings(world)]
+      .flat()
+      .flatMap(building => {
+        const at = building.footprint[0]?.outer[0];
+        if (!at || building.function === 'open_space') return [];
+        const away = Math.hypot(at.x - x, at.y - y);
+        return away < reach ? [{ building, at, away }] : [];
+      })
+      .sort((a, b) => a.away - b.away);
+  }
+  /** Opens what the view shows, once it rests. */
+  function look(): void {
+    clearTimeout(timer);
+    timer = 0;
+    if (!on) return;
+    const view = viewer.getView(),
+      own = ++turn,
+      was = open;
+    open = !!state.world && view.scale >= (open ? FAR : NEAR);
+    if (was !== open) label();
+    if (!open) return show([]);
+    const [wide, high] = [map.clientWidth / 2 / view.scale, map.clientHeight / 2 / view.scale],
+      tilted = isTilted(view),
+      reach = tilted ? Math.min(REACH, Math.hypot(wide, high) * 1.4) : Math.hypot(wide, high) + 12,
+      turned = tilted || !!view.yaw,
+      around = near(view.cx, view.cy, reach + BESIDE),
+      seen = ({ at, away }: Near): boolean => away < reach && (turned || (Math.abs(at.x - view.cx) < wide + 25 && Math.abs(at.y - view.cy) < high + 25)),
+      found = around.filter(one => seen(one) && hasInterior(roleOf(one.building))).slice(0, MOST),
+      ready = new Map<string, OpenHouseMesh>(),
+      asked: { one: Near; draw: number; key: string; kept: Map<string, OpenHouseMesh | null> }[] = [];
+    let telling = 0;
+    const tell = (): void => {
+      telling = 0;
+      if (own === turn) show([...ready.values()]);
+    };
+    for (const one of found) {
+      const { building } = one,
+        draw = state.settings.interiors?.[building.id] ?? 0,
+        key = `${storey}/${draw}`,
+        kept = meshes.get(building) ?? new Map<string, OpenHouseMesh | null>(),
+        known = kept.get(key);
+      meshes.set(building, kept);
+      if (known) ready.set(building.id, known);
+      if (known === undefined) asked.push({ one, draw, key, kept });
+    }
+    waiting = asked.length;
+    // A few at a time, so that a view one leaves does not keep the workers from the next one.
+    const next = async (): Promise<void> => {
+      for (let job = asked.shift(); job && own === turn; job = asked.shift()) {
+        const { building, at } = job.one,
+          beside = around.filter(other => Math.abs(other.at.x - at.x) < BESIDE && Math.abs(other.at.y - at.y) < BESIDE).map(other => other.building),
+          house = placedHouse(building, beside),
+          plan = house && (await interiorPlan(house.card, job.draw).catch(() => undefined));
+        if (own !== turn) return;
+        if (!plan || plan.fallback > 1 || !plan.storeys[0]?.rooms.length) job.kept.set(job.key, null);
+        else {
+          const level = Math.min(storey, plan.storeys.length - 1),
+            model = houseModel(house, plan, level, rgb(facadeOf(building)), true),
+            mesh: OpenHouseMesh = { id: building.id, key: `${job.key}/${meshKey++}`, data: risen(model.data), count: model.count, x: model.centre.x, y: model.centre.y, radius: model.radius, corners: model.corners };
+          job.kept.set(job.key, mesh);
+          ready.set(building.id, mesh);
+        }
+        waiting--;
+        telling ||= window.setTimeout(tell, waiting ? 250 : 0);
+      }
+    };
+    for (let k = 0; k < TOGETHER; k++) void next();
+    // Those still being drawn keep what they show meanwhile.
+    const here = new Set(found.map(({ building }) => building.id));
+    for (const mesh of shown) if (here.has(mesh.id) && !ready.has(mesh.id) && waiting) ready.set(mesh.id, mesh);
+    tell();
+  }
+  let meshKey = 0;
+  function show(houses: OpenHouseMesh[]): void {
+    if (houses.length === shown.length && houses.every((house, i) => house === shown[i])) return;
+    shown = houses;
+    busy();
+    state.client.openHouses(houses);
+  }
+  /** For the tests and the reader of the screen: the plans still being drawn. */
+  const busy = (): void => {
+    bar.setAttribute('aria-busy', String(waiting > 0));
+    bar.dataset.houses = `${shown.length}/${shown.length + waiting}`;
+  };
+  const later = (): void => {
+    if (!on) return;
+    clearTimeout(timer);
+    timer = window.setTimeout(look, REST_MS);
+  };
+  function toggle(next = !on): void {
+    if (next === on) return;
+    on = next;
+    turn++;
+    open = false;
+    release?.();
+    release = undefined;
+    if (on) {
+      release = viewer.onCamera(later);
+      const view = viewer.getView();
+      // From afar there is no room to see: the view comes down on the building nearest to its middle.
+      if (view.scale < NEAR) {
+        const [first] = near(view.cx, view.cy, Infinity);
+        if (first) viewer.setView({ ...view, cx: first.at.x, cy: first.at.y, scale: SHOWN });
+        else actions.toast(translate(M.noTown));
+      }
+      look();
+    } else {
+      clearTimeout(timer);
+      show([]);
+      meshes = new WeakMap();
+    }
+    label();
+    window.dispatchEvent(new Event(ROOFS_EVENT));
+  }
+  // Another map, or an edit of this one.
+  const refresh = actions.refreshEntitySheet;
+  actions.refreshEntitySheet = () => {
+    refresh();
+    later();
+  };
+  onLanguageChange(label);
+
+  // ---- the button of the full interface, beside 3D
+  const button = part('', () => toggle());
+  button.id = 'roofs-off';
+  document.querySelector('#view3d')?.after(button);
+  const press = (): void => {
+    button.textContent = translate(M.roofs);
+    button.title = translate(M.roofsHelp);
+    button.setAttribute('aria-pressed', String(on));
+  };
+  window.addEventListener(ROOFS_EVENT, press);
+  onLanguageChange(press);
+  press();
+
+  const live: LiveRoofs = {
+    get on() {
+      return on;
+    },
+    toggle,
+    count: () => ({ open: shown.length, waiting }),
+    opened: () => (shown.length ? { storey, draws: Object.fromEntries(shown.map(({ id }) => [id, state.settings.interiors?.[id] ?? 0])) } : undefined),
+  };
+  tools.set(state, live);
+  return live;
+}

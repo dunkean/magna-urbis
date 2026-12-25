@@ -5,6 +5,7 @@ use crate::doors::{self, Border, Fixed, Space};
 use crate::geometry::{centre, Point, contains, dist, min_width, signed_area, tidy};
 use crate::programme::{self, BodyRole, House, Place, Want, fit, need};
 use crate::recipes::{self, Recipe};
+use crate::plain;
 use crate::{Card, Hearth, Plan, Room, Skew, Stair, Storey, Use};
 use magna_urbis_random::Rng;
 
@@ -12,6 +13,10 @@ const DRAWS: usize = 300;
 const TRIALS: usize = 700;
 const PATIENCE: usize = 220;
 const POOL: usize = 10;
+/// Floor on the ground (m²) from which a building is drawn without a search, which would last for seconds; an
+/// inn or a mansion has a longer list of rooms, and is worth the wait.
+const VAST: f64 = 250.0;
+const VAST_INN: f64 = 700.0;
 /// How many of the best plans are worth mending.
 const MENDED: usize = 2;
 
@@ -418,16 +423,19 @@ fn merit(plan: &Plan, recipe: &Recipe) -> f64 {
 
 /// Rooms, stairs, hearths, doors and windows of a building. The same card and seed give the same plan.
 pub fn plan(card: &Card, seed: &str) -> Plan {
-    let none = |name, fault| Plan { storeys: vec![Storey::default()], recipe: name, attic: false, skew: Skew::Axis, fallback: 2, score: f64::MIN, faults: vec![fault] };
-    let floor = card.bodies.iter().map(|b| signed_area(&tidy(&b.outline)).abs()).sum();
-    let Some(recipe) = recipes::of(&card.role, floor) else { return none("", Fault::NoRecipe) };
+    let floor: f64 = card.bodies.iter().map(|b| signed_area(&tidy(&b.outline)).abs()).sum();
+    let Some(recipe) = recipes::of(&card.role, floor).filter(|r| floor < if matches!(r.name, "inn" | "tavern" | "mansion") { VAST_INN } else { VAST }) else { return plain::plan(card, seed) };
     let b = Building::of(card, recipe);
     if b.bodies.is_empty() {
-        return none(recipe.name, Fault::NoFrontDoor);
+        return plain::plan(card, seed);
     }
+    // A large building costs more to a draw, and more of its draws are sound: it gets fewer of them.
+    let ease = (170.0 / floor).clamp(0.3, 1.0);
+    let of = |most: usize| (most as f64 * ease) as usize;
+    let (draws, trials, patience) = (of(DRAWS), of(TRIALS), of(PATIENCE));
     let rng = Rng::new(&format!("{}/{seed}", card.id));
     let mut last = None;
-    for (round, (fallback, tight)) in [(0, 1.0), (0, 1.0), (0, 1.0), (1, 0.7), (1, 0.7), (1, 0.7)].into_iter().enumerate() {
+    for (round, (fallback, tight)) in [(0, 1.0), (0, 1.0), (1, 0.7)].into_iter().enumerate() {
         let mut rng = rng.fork(&format!("draw:{round}"));
         let mut pool: Vec<(Draft, Plan)> = vec![];
         let keep = |pool: &mut Vec<(Draft, Plan)>, draft: Draft, plan: Plan| {
@@ -438,13 +446,13 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             }
         };
         let (mut top, mut since) = (f64::MIN, 0);
-        for k in 0..TRIALS {
+        for k in 0..trials {
             // Enough once a sound plan has not been bettered for a while.
-            if since > PATIENCE && top > 0.0 {
+            if since > patience && top > 0.0 {
                 break;
             }
             since += 1;
-            let draft = if k < DRAWS || pool.is_empty() {
+            let draft = if k < draws || pool.is_empty() {
                 // A list that does not fit the walls costs nothing: ask again.
                 (0..60).find_map(|_| b.draft(tight < 1.0, &mut rng))
             } else {
@@ -458,7 +466,7 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             };
             let Some(draft) = draft else { continue };
             let bar = pool.get(POOL - 1).map_or(usize::MAX, |p| p.1.faults.len());
-            if let Some(mut plan) = b.build(&draft.layouts, tight, !pool.is_empty() || k + 1 < DRAWS, bar) {
+            if let Some(mut plan) = b.build(&draft.layouts, tight, !pool.is_empty() || k + 1 < draws, bar) {
                 // A new best plan is walked at once: a fault found at the end alone would be shared by the whole pool.
                 if plan.score > top && plan.faults.is_empty() {
                     b.walked(&mut plan);
@@ -485,5 +493,6 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             }
         }
     }
-    last.unwrap_or_else(|| none(recipe.name, Fault::Missing { kind: recipe.lead }))
+    // A room a little small is still a room; one that cannot be reached is not.
+    last.filter(|p| !p.faults.iter().any(|f| matches!(f, Fault::Unreached { .. } | Fault::NoFrontDoor | Fault::Missing { .. }))).unwrap_or_else(|| plain::plan(card, seed))
 }

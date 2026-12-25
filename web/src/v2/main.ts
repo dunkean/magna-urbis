@@ -54,6 +54,7 @@ import { mountShapeTools } from './page/shapeTools';
 import { mountPlaces } from './page/places';
 import { mountEditingToolbar } from './page/editingToolbar';
 import { mountBuildingWindow } from './page/buildingWindow';
+import { mountLiveRoofs } from './interiors/live';
 import { mountRecipeTracking } from './page/settings';
 import { mountBackgroundPlaces } from './page/generation';
 import { mountToolbar } from './page/toolbar';
@@ -92,6 +93,7 @@ mountPlaces(state, actions);
 mountEditingToolbar(state, actions);
 // Its tool button follows the select tool, before the workbench layout moves the strip into its toolbar row.
 mountBuildingWindow(state, actions);
+mountLiveRoofs(state, actions);
 // Seeds the regional parent from the recipe as the forms above left it.
 mountRecipeTracking(state);
 mountBackgroundPlaces(state, actions);

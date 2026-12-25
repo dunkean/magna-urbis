@@ -21,6 +21,8 @@ import { createLoan } from './loan';
 import { mountSettings } from './settings';
 import { mountTools } from './tools';
 import { mountWindows } from './windows';
+import { liveRoofsOf, ROOFS_EVENT } from '../interiors/live';
+import { M as INSIDE } from '../interiors/messages';
 import { mountNotes } from './notes';
 import { mountPlate } from './plate';
 import { mountTracing } from './tracing';
@@ -366,12 +368,15 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       settings.open('look', '');
       query(`[data-look-group="${LAYERS_GROUP}"]`)?.scrollIntoView({ block: 'start' });
     }),
-    tilt = button('3D', () => press('#view3d'), 'bt-tilt');
+    tilt = button('3D', () => press('#view3d'), 'bt-tilt'),
+    roofs = button(INSIDE.roofs, () => liveRoofsOf(state)?.toggle(), 'bt-tilt');
+  setTitle(roofs, INSIDE.roofsHelp);
   lookButton.append(lookText);
   view.append(
     lookButton,
     layers,
     tilt,
+    roofs,
     square('plus', 'Zoom in', () => press('#zoom-in')),
     square('minus', 'Zoom out', () => press('#zoom-out')),
     square('fit', 'Fit map', () => press('#fit-map')),
@@ -552,6 +557,9 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     const style = query<HTMLSelectElement>('#map-style');
     setPlain(lookText, style?.selectedOptions[0]?.textContent ?? '');
     tilt.setAttribute('aria-pressed', String(!!state.world && isTilted(state.client.viewer.getView())));
+    roofs.setAttribute('aria-pressed', String(!!liveRoofsOf(state)?.on));
+    seasons.setAttribute('aria-label', words('Season'));
+    seasonButtons.forEach((item, i) => item.setAttribute('aria-pressed', query(SEASON(i * 3 + 1))?.getAttribute('aria-pressed') ?? 'false'));
     THEMES.forEach(([name], i) => themes[i].setAttribute('aria-pressed', String(theme.theme() === name)));
     setText(findText, 'Find a setting, a place, an action');
     field.placeholder = findText.textContent!;
@@ -603,6 +611,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     }
   };
   window.addEventListener('v2-recipe-change', later);
+  window.addEventListener(ROOFS_EVENT, later);
   onLanguageChange(later);
   // An edit may end after its last redraw (a question answered at the end of a move).
   editHistoryOf(state)?.onChange(later);

@@ -87,11 +87,11 @@ dialog.v2-action-dialog button.danger:hover:not(:disabled) {
 .map-area > .inspector {
   z-index: 8;
 }
-.style-control #view3d {
+.style-control :is(#view3d, #roofs-off) {
   padding: 6px 9px;
   font-size: 11px;
 }
-.style-control #view3d:disabled {
+.style-control :is(#view3d, #roofs-off):disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

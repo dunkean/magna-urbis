@@ -76,7 +76,7 @@ export async function battleScene(world: World, settings: V2Settings, rect: Expo
     for (const plot of farm.plots ?? []) if (plot.kind === 'pond' && near(plot.poly)) scene.waters.push([flat(plot.poly)]);
     for (const tree of farmTrees(farm, index)) if (near([tree])) scene.orchard.push([tree.x, tree.y, tree.radius, tree.shape]);
     for (const poly of farm.buildings) if (near(poly)) scene.sheds.push([flat(poly)]);
-    farm.buildings.forEach((poly, i) => near(poly) && scene.houses.push({ id: `farm:${Math.round(farm.pos.x)},${Math.round(farm.pos.y)}/${i}`, rings: [flat(poly)], role: farm.parts?.[i]?.use ?? 'farm', use: 'farm' }));
+    farm.buildings.forEach((poly, i) => near(poly) && scene.houses.push({ id: `farm:${index}:${i}`, rings: [flat(poly)], role: farm.parts?.[i]?.use ?? 'farm', use: 'farm' }));
     if (near(farm.drive)) scene.ways.push({ path: farm.drive, half: 1.6, street: false });
   }
   for (const road of world.roads ?? []) if (!road.urban && near(road.path)) scene.ways.push({ path: road.path, half: road.width / 2, street: road.kind === 'major' });

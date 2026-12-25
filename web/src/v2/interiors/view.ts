@@ -1,4 +1,5 @@
 /** The opened house on a canvas of its own: turned by hand, drawn only when something changes. */
+import { FLOOR_PATTERN_GLSL } from '../../render/world/openHousesLayer';
 import { STRIDE, type HouseModel } from './model';
 import type { Point } from './contract';
 
@@ -11,14 +12,10 @@ void main(){ vn=n; vc=c; vf=f; vp=p; vec4 s=sun*vec4(p+n*.03,1.); vs=s.xyz*.5+.5
 const FRAGMENT = `#version 300 es
 precision highp float; precision highp sampler2DShadow;
 in vec3 vn, vc, vs, vf, vp; uniform sampler2DShadow shade; uniform vec3 light; uniform float edge; out vec4 o;
-float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
-float line(float v,float w){ float d=abs(fract(v-.5)-.5)*w; float a=fwidth(v)*w; return 1.-smoothstep(.012,.012+a*1.4,d); }
+${FLOOR_PATTERN_GLSL}
 void main(){
-  vec3 c=vc; float k=floor(vf.z+.5);
-  if(k==1.){ float row=floor(vf.y/.24); float x=vf.x/2.6+h(vec2(row,3.)); c*=.86+.3*h(vec2(row,floor(x))); c*=1.-.45*max(line(vf.y/.24,.24),line(x,2.6)); }
-  else if(k==2.){ float row=floor(vf.y/.55); float x=vf.x/.75+h(vec2(row,7.)); c*=.88+.24*h(vec2(row,floor(x))); c*=1.-.4*max(line(vf.y/.55,.55),line(x,.75)); }
-  else if(k==3.){ c*=.86+.26*h(floor(vf.xy*9.)); }
-  if(k==4.){ o=vec4(pow(c*1.5,vec3(1./2.2)),1.); return; }
+  vec3 c=floorPattern(vc,vf);
+  if(vf.z>19.5){ o=vec4(pow(c*1.5,vec3(1./2.2)),1.); return; }
   float lit=0.; for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) lit+=texture(shade,vec3(vs.xy+vec2(i,j)/${SHADOW}.*1.3,vs.z-.0012));
   lit/=9.; vec3 n=normalize(vn); float d=max(0.,dot(n,light));
   vec3 sky=mix(vec3(.30,.27,.25),vec3(.52,.55,.60),n.y*.5+.5);

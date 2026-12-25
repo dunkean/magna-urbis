@@ -1,5 +1,6 @@
 /** A storey seen from above, in map metres: floors, walls, doors, windows, stairs and hearths. */
-import { ROOM_LOOK, type FloorLook } from './rooms';
+import { floorOf, type FloorLook } from './floors';
+import { ROOM_LOOK } from './rooms';
 import { OUTER_WALL, PARTITION, type InteriorPlan, type PlanDoor, type PlanStorey, type Point } from './contract';
 import { alongWall, insideRing, stretches, wallsOf, type Wall } from './walls';
 
@@ -27,7 +28,7 @@ export function axisOf(ring: readonly Point[]): Point {
   return axis;
 }
 
-/** Boards, flagstones or beaten earth, drawn to be walked on. */
+/** A floor drawn to be walked on (floors.ts). */
 function paintFloor(ctx: Ctx, ring: readonly Point[], look: FloorLook): void {
   const u = axisOf(ring),
     s = ring.map(p => p.x * u.x + p.y * u.y),
@@ -51,7 +52,26 @@ function paintFloor(ctx: Ctx, ring: readonly Point[], look: FloorLook): void {
   } else if (look === 'stones') {
     ctx.strokeStyle = 'rgb(50 42 34 / 0.4)';
     for (let y = t0, row = 0; y < t1; y += 0.55, row++) for (let x = s0 - 0.75 * noise(row, t0); x < s1; x += 0.75) tile(x, y, 0.75, 0.55, 0.32);
-  } else
+  } else if (look === 'tiles') {
+    ctx.strokeStyle = 'rgb(40 34 30 / 0.3)';
+    for (let y = t0, row = 0; y < t1; y += 0.3, row++)
+      for (let x = s0, col = 0; x < s1; x += 0.3, col++) {
+        ctx.fillStyle = (row + col) % 2 ? 'rgb(255 248 232 / 0.2)' : 'rgb(24 18 14 / 0.16)';
+        ctx.fillRect(x, y, 0.3, 0.3);
+        ctx.strokeRect(x, y, 0.3, 0.3);
+      }
+  } else if (look === 'mats') {
+    ctx.strokeStyle = 'rgb(44 50 34 / 0.75)';
+    ctx.lineWidth = 0.05;
+    // Two mats to a square, turned from one square to the next.
+    for (let y = t0, row = 0; y < t1; y += 1.8, row++) for (let x = s0, col = 0; x < s1; x += 1.8, col++) for (const k of [0, 0.9]) (row + col) % 2 ? tile(x + k, y, 0.9, 1.8, 0.2) : tile(x, y + k, 1.8, 0.9, 0.2);
+  } else if (look === 'plates') {
+    ctx.strokeStyle = 'rgb(16 18 20 / 0.55)';
+    for (let y = t0; y < t1; y += 1.2) for (let x = s0; x < s1; x += 1.2) tile(x, y, 1.2, 1.2, 0.24);
+  } else if (look === 'woven') {
+    ctx.strokeStyle = 'rgb(40 22 14 / 0.25)';
+    for (let y = t0; y < t1; y += 0.35) tile(s0, y, s1 - s0, 0.35, 0.5);
+  } else if (look === 'earth')
     for (let i = 0; i < (s1 - s0) * (t1 - t0) * 22; i++) {
       const [x, y] = [s0 + (s1 - s0) * noise(i, 1.7), t0 + (t1 - t0) * noise(i, 9.1)];
       ctx.fillStyle = noise(i, 4) > 0.45 ? 'rgb(90 62 24 / 0.3)' : 'rgb(236 210 140 / 0.45)';
@@ -91,9 +111,11 @@ export interface StoreyLook {
   squares?: number;
   /** Doors ajar; a virtual table draws its own. */
   leaves?: boolean;
+  /** The way up drawn on the stairs; an image model would paint it on the steps. */
+  arrows?: boolean;
 }
 /** `ctx` counts in map metres. */
-export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floors = false, squares, leaves = true }: StoreyLook = {}): void {
+export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floors = false, squares, leaves = true, arrows = true }: StoreyLook = {}): void {
   const storey = plan.storeys[index],
     walls = wallsOf(storey),
     house = (): void => {
@@ -104,7 +126,8 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
   ctx.lineJoin = 'round';
   ctx.lineCap = 'butt';
   for (const { kind, outline } of storey.rooms) {
-    const [flat, real, look] = ROOM_LOOK[kind];
+    const [flat] = ROOM_LOOK[kind],
+      [real, look] = floorOf(plan.culture, kind);
     ctx.beginPath();
     trace(ctx, outline);
     ctx.fillStyle = floors ? real : flat;
@@ -207,6 +230,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
     ctx.strokeStyle = INK;
     ctx.lineWidth = 0.035;
     ctx.stroke();
+    if (!arrows) continue;
     // The arrow climbs.
     const tip = { x: foot.x + u.x * length * 0.86, y: foot.y + u.y * length * 0.86 };
     ctx.beginPath();

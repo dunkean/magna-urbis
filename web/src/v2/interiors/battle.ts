@@ -1,11 +1,13 @@
 /** The houses of a battlemap with their roofs off: their ground floor on the picture, its walls and doors in the scene. */
+import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { World } from '../../gen/types';
 import type { ExportRect } from '../../ui/exportCropGeometry';
 import { canvasPng } from '../../ui/canvasExport';
-import { nativeCitiesOf } from '../nativeProducts';
+import { nativeCitiesOf, nativeCityRecords } from '../nativeProducts';
+import { editedNativeCities } from '../nativeSceneEdits';
 import type { TableScene } from '../uvtt';
 import { rect4, WALKED, type BattleObjects } from '../vttScene';
-import { placedHouse, type House } from './card';
+import { loneBuildings, placedHouse, type House } from './card';
 import type { InteriorPlan, Point } from './contract';
 import { paintStorey } from './draw';
 import { interiorPlan } from './plans';
@@ -21,9 +23,8 @@ export async function openHouses(world: World, rect: ExportRect, draws: Readonly
   if (Math.max(rect.width, rect.height) > WALKED) return [];
   const frame = rect4(rect),
     inside = (ring: readonly Point[]): boolean => ring.some(p => p.x > frame.minX && p.x < frame.maxX && p.y > frame.minY && p.y < frame.maxY),
-    houses = nativeCitiesOf(world)
-      .flatMap(({ scene }) => (scene?.buildings ?? []).filter(b => b.function !== 'open_space' && b.footprint.some(s => inside(s.outer))).map(b => placedHouse(b, scene!.buildings)))
-      .filter(house => !!house);
+    inFrame = (list: readonly PlacedBuilding[]): (House | undefined)[] => list.filter(b => b.function !== 'open_space' && b.footprint.some(s => inside(s.outer))).map(b => placedHouse(b, list)),
+    houses = [...editedNativeCities(world, nativeCitiesOf(world), nativeCityRecords(world)).map(({ scene }) => scene?.buildings ?? []), loneBuildings(world)].flatMap(inFrame).filter(house => !!house);
   let done = 0;
   progress(0, houses.length);
   const plans = await Promise.all(
@@ -48,12 +49,15 @@ export function withOpenHouses(objects: BattleObjects, opened: readonly OpenHous
     );
   return { ...objects, outlines: objects.outlines.filter(shape => !plans.has(shape.building) || !isPlanned(shape.outer, plans.get(shape.building)!)), doors: [...objects.doors.filter(door => !ids.has(door.building)), ...doors] };
 }
-/** The walls, doors and fires inside the opened houses. */
-export function openScene(scene: TableScene, opened: readonly OpenHouse[]): TableScene {
+/** The walls, doors and fires inside the opened houses, on their ground floor or on the storey the picture shows. */
+export function openScene(scene: TableScene, opened: readonly OpenHouse[], storey = 0): TableScene {
   if (!opened.length) return scene;
   const objects = withOpenHouses(scene.objects, opened),
     ids = new Set(opened.map(({ house }) => house.card.id)),
-    found = opened.map(({ plan }) => obstacles(plan.storeys[0], true));
+    found = opened.map(({ plan }) => {
+      const level = Math.min(storey, plan.storeys.length - 1);
+      return obstacles(plan.storeys[level], level === 0);
+    });
   return {
     ...scene,
     // Those of the plans come with their walls.
@@ -87,7 +91,7 @@ export async function openPicture(blob: Blob, rect: ExportRect, opened: readonly
         }
     ctx.stroke();
     ctx.fill('evenodd');
-    for (const { plan } of opened) paintStorey(ctx, plan, 0, { floors: true, leaves });
+    for (const { plan } of opened) paintStorey(ctx, plan, 0, { floors: true, leaves, arrows: leaves });
     return await canvasPng(canvas);
   } finally {
     canvas.width = canvas.height = 0;

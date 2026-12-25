@@ -65,7 +65,7 @@ const WIDE_ENTER = 0.8,
  * before the work loop stops polling it; a presented frame or a layer change starts it again. */
 const WARM_IDLE_SLICES = 30;
 // The released view's names should not wait behind meshes for every visible town block.
-const TOP_WORK_ORDER: readonly LiveLayerName[] = ['text', 'ground', 'water', 'overlay', 'stamps', 'city', 'buildings', 'trees', 'banks', 'cave'];
+const TOP_WORK_ORDER: readonly LiveLayerName[] = ['text', 'ground', 'water', 'overlay', 'stamps', 'city', 'buildings', 'open', 'trees', 'banks', 'cave'];
 const TILT_WORK_ORDER: readonly LiveLayerName[] = ['trees', ...LIVE_LAYER_ORDER.filter(name => name !== 'trees')];
 /** Ignore presentation intervals that span a pause between gestures. */
 const GESTURE_MS = 120;

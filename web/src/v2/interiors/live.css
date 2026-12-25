@@ -1,0 +1,43 @@
+.v2-roofs {
+  position: absolute;
+  z-index: 6;
+  top: 14px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  transform: translateX(-50%);
+  border: 1px solid #5b5138;
+  border-radius: 10px;
+  background: #23221cee;
+  color: #efe6cf;
+  font-size: 14px;
+}
+.v2-roofs[hidden] {
+  display: none;
+}
+.v2-roofs span {
+  min-width: 118px;
+  padding: 0 6px;
+  text-align: center;
+}
+.v2-roofs button {
+  width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font-size: 17px;
+}
+.v2-roofs button:hover:not(:disabled) {
+  background: #ffffff1f;
+}
+.v2-roofs button:disabled {
+  opacity: 0.35;
+}
+body.beta-ui .v2-roofs {
+  top: 76px;
+}

@@ -240,12 +240,12 @@ function buildingsNear(world: World, frame: Rect4): Built[] {
     town.buildings.forEach((building, i) => {
       if (boxNear(building.poly, frame, MARGIN)) add(builtOf(`town:${i}`, [{ outer: building.poly, holes: building.courtyards ?? [] }], [], ''));
     });
-  for (const farm of world.landuse?.farmsteads ?? []) {
+  for (const [index, farm] of (world.landuse?.farmsteads ?? []).entries()) {
     if (!boxNear(farm.lot ?? farm.yard, frame, MARGIN)) continue;
     const parts = farm.parts?.length ? farm.parts : farm.buildings.map(poly => ({ poly, use: 'house', passage: false })),
       yard = farm.entry ?? farm.pos;
     parts.forEach((part, i) => {
-      if (part.poly.length > 2) add(builtOf(`farm:${Math.round(farm.pos.x)},${Math.round(farm.pos.y)}/${i}`, [{ outer: part.poly, holes: [] }], part.passage && farm.gate ? [farm.gate, yard] : [yard], part.use));
+      if (part.poly.length > 2) add(builtOf(`farm:${index}:${i}`, [{ outer: part.poly, holes: [] }], part.passage && farm.gate ? [farm.gate, yard] : [yard], part.use));
     });
   }
   return out;

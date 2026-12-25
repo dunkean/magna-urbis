@@ -133,11 +133,18 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
   farm: {
     icon: 'display-ground',
     actions: [
+      { label: INSIDE.open, title: INSIDE.openHelp, icon: 'door', inside: true },
       { label: 'Paint land use', icon: 'brush', tool: 'land' },
       { label: 'Farms and fields', icon: 'menu', settings: ['places', ''] },
     ],
   },
-  isolated: { icon: 'display-buildings', actions: [{ label: 'Place settings', icon: 'menu', settings: ['places', ''] }] },
+  isolated: {
+    icon: 'display-buildings',
+    actions: [
+      { label: INSIDE.open, title: INSIDE.openHelp, icon: 'door', inside: true },
+      { label: 'Place settings', icon: 'menu', settings: ['places', ''] },
+    ],
+  },
   land: {
     icon: 'display-ground',
     actions: [

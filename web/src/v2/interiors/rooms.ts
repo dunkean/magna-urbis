@@ -2,9 +2,8 @@
 import { registerMessages } from '../i18n';
 import type { InteriorPlan, RoomUse } from './contract';
 
-export type FloorLook = 'boards' | 'stones' | 'earth';
-/** On the plan, on a battlemap, and what one walks on. */
-export const ROOM_LOOK: Record<RoomUse, readonly [string, string, FloorLook]> = {
+/** On the plan, on a battlemap, and what one walks on in an old European house (floors.ts has the other cultures). */
+export const ROOM_LOOK: Record<RoomUse, readonly [string, string, 'boards' | 'stones' | 'earth']> = {
   hall: ['#e6be80', '#a58a68', 'stones'],
   parlour: ['#e0b096', '#a9774a', 'boards'],
   passage: ['#ded6c2', '#9c9282', 'stones'],
@@ -60,6 +59,15 @@ const OWN: Partial<Record<InteriorPlan['recipe'], Partial<Record<RoomUse, readon
   craft: { servants: ['Apprentices', 'Apprentis'] },
   mansion: { hall: ['Great hall', 'Grande salle'], closet: ['Study', 'Cabinet d’étude'] },
   farm: { buttery: ['Dairy', 'Laiterie'], stable: ['Byre', 'Étable'] },
+  public: { hall: ['Great hall', 'Grande salle'], parlour: ['Meeting room', 'Salle de réunion'], chamber: ['Office', 'Bureau'], store: ['Archives', 'Archives'] },
+  worship: { hall: ['Sanctuary', 'Sanctuaire'] },
+  lodging: { hall: ['Common room', 'Salle commune'], chamber: ['Guest room', 'Chambre d’hôte'] },
+  baths: { hall: ['Changing room', 'Vestiaire'], kitchen: ['Hot room', 'Salle chaude'], buttery: ['Cold room', 'Salle froide'], parlour: ['Rest room', 'Salle de repos'] },
+  fort: { hall: ['Guard room', 'Salle des gardes'], store: ['Armoury', 'Armurerie'], closet: ['Study', 'Cabinet d’étude'] },
+  watch: { hall: ['Guard room', 'Salle des gardes'] },
+  palace: { hall: ['Great hall', 'Grande salle'], closet: ['Study', 'Cabinet d’étude'], host: ['State room', 'Salon d’apparat'] },
+  arena: { hall: ['Arena', 'Arène'] },
+  market: { shop: ['Stalls', 'Étals'] },
 };
 registerMessages(Object.fromEntries([...Object.values(NAMES), ...Object.values(OWN).flatMap(own => Object.values(own))].map(([en, fr]) => [en, { en, fr }])));
 /** In English: the page translates it. */

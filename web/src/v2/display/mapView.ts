@@ -333,6 +333,9 @@ export class MapView implements AppearanceListener, ViewStatus {
   setGroundVeil(veil: import('../../render/world/groundVeil').GroundVeil | undefined): void {
     this.composed.setGroundVeil(veil);
   }
+  openHouses(houses: readonly import('../../render/world/openHousesLayer').OpenHouseMesh[]): void {
+    this.composed.openHouses(houses);
+  }
   highlightBuilding(id: string | undefined): void {
     this.composed.highlightBuilding(id);
   }

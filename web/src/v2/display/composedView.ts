@@ -27,6 +27,7 @@ import { cavernField, cavernSectionHeights, cavernTexelAt, underdarkCavernOf } f
 import { displayTerrainSettings } from '../displayBiome';
 import { createWorldTreesLayer, type WorldTreesLayer } from '../../render/world/treesLayer';
 import { createWorldBankPlantsLayer } from '../../render/world/bankPlantsLayer';
+import { createOpenHousesLayer, type OpenHouseMesh, type OpenHousesLayer } from '../../render/world/openHousesLayer';
 import { createWorldCaveLayer } from '../../render/world/caveLayer';
 import { buildingDetailFor, getDisplayQuality } from '../../render/displayQuality';
 import { LIVE_LOOK_QUALITY, liveLookPixelRatio } from '../../render/style/defaults';
@@ -134,6 +135,9 @@ export class ComposedView {
   private buildings?: WorldBuildingsLayer;
   /** The volume id of the selected building (highlightBuilding), kept for a layer made later. */
   private highlighted?: string;
+  /** The houses shown with their roof off (openHouses), kept likewise. */
+  private open: readonly OpenHouseMesh[] = [];
+  private openLayer?: OpenHousesLayer;
   private groundVeil?: GroundVeil;
   private trees?: WorldTreesLayer;
   private groundLayer?: DirectGround;
@@ -410,6 +414,8 @@ export class ComposedView {
       owners.volumes = true;
       live.setLayer('buildings', (this.buildings = createWorldBuildingsLayer(gl, this.volumes.buildings)));
       this.buildings.highlight(this.highlighted);
+      live.setLayer('open', (this.openLayer = createOpenHousesLayer(gl, { terrain: () => this.relief(), night: () => this.volumes.buildings.appearance().ambience === 'night', opened: ids => this.buildings?.conceal(ids), invalidate: map.compose })));
+      this.openLayer.show(this.open);
       live.setLayer('trees', (this.trees = createWorldTreesLayer(gl, { ...this.volumes.trees, detail: () => buildingDetailFor(getDisplayQuality()) })));
       live.setLayer('banks', createWorldBankPlantsLayer(gl, this.volumes.trees));
       live.setLayer('cave', createWorldCaveLayer(gl, { cave: this.volumes.cave, terrain: () => this.relief(), invalidate: map.compose }));
@@ -721,6 +727,13 @@ export class ComposedView {
     this.highlighted = id;
     this.buildings?.highlight(id);
     if (!this.volumeBuildings) this.live?.invalidateLayer('city');
+  }
+  /** Shows these houses with their roof off, in place of the previous ones. */
+  openHouses(houses: readonly OpenHouseMesh[]): void {
+    if (!houses.length && !this.open.length) return;
+    this.open = houses;
+    this.openLayer?.show(houses);
+    this.map.compose();
   }
   /** Read the same GPU frame and composite the visible DOM layers above it. */
   readPresented(view: View, w: number, h: number, dpr: number, out: HTMLCanvasElement): boolean {

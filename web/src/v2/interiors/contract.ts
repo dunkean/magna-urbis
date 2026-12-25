@@ -6,6 +6,8 @@ export interface InteriorCard {
   id: string;
   /** Its use in the town: `dwelling.house`, `commerce.inn`… */
   role: string;
+  /** The culture of the house, which gives its floors; the planner does not read it. */
+  culture?: string;
   bodies: { outline: Point[]; floors: number }[];
   /** Where people come from: the front door is on the wall nearest to it. */
   entrance: Point;
@@ -43,13 +45,15 @@ export interface PlanStorey {
 }
 export interface InteriorPlan {
   storeys: PlanStorey[];
-  /** The table of rooms it follows; empty for a use that has none yet. */
-  recipe: '' | 'inn' | 'tavern' | 'house' | 'shop' | 'craft' | 'mansion' | 'farm';
+  /** The table of rooms it follows (rust/crates/interiors: recipes.rs, then plain.rs). */
+  recipe: 'inn' | 'tavern' | 'house' | 'shop' | 'craft' | 'mansion' | 'farm' | 'public' | 'worship' | 'stable' | 'store' | 'lodging' | 'baths' | 'fort' | 'watch' | 'palace' | 'arena' | 'market' | 'works';
   /** The last storey is under the roof. */
   attic: boolean;
   /** 2: no plan. */
   fallback: number;
   faults: unknown[];
+  /** Of its card. */
+  culture?: string;
 }
 /** Thickness (m) of an outer wall, inside the outline of the map, and of a partition. */
 export const OUTER_WALL = 0.3,
