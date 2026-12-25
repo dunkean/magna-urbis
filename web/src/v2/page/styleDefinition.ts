@@ -54,6 +54,7 @@ const LAYERS: Record<LiveLayerName, string> = {
   stamps: copy('Brush stamps', 'Tampons au pinceau'),
   city: copy('Town plan', 'Plan des villes'),
   buildings: copy('Buildings', 'Bâtiments'),
+  open: copy('Houses with their roof off', 'Maisons sans leur toit'),
   trees: copy('3D trees', 'Arbres 3D'),
   banks: copy('Bank plants', 'Plantes des berges'),
   cave: copy('Underdark', 'Outreterre'),

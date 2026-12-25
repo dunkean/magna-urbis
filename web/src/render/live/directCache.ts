@@ -24,6 +24,10 @@ const CACHE_OVERSIZE = 1.15;
 const REUSE_MIN = 0.8;
 const REUSE_MAX = CACHE_OVERSIZE;
 
+/** A zoom that leaves the grid's footprint shows the new grid through the old one for this long: the marks change size with the footprint, all of them in
+ * that frame. */
+const REGRID_FADE_MS = 180;
+
 const empty = (r: CellRect): boolean => r[2] <= r[0] || r[3] <= r[1];
 
 /** The cells of `needed` outside `valid`, as at most four rectangles (bands above and below, sides in between). */
@@ -65,7 +69,7 @@ const VERTEX = '#version 300 es\nvoid main() {\n  vec2 c = vec2(gl_VertexID & 1,
 // Target pixel -> grid cell coordinates (uCell: x = fx * k.x + b.x, y = fy * k.y + b.y), the map's cells (uMapCells),
 // premultiplied output: outside the map the paper cleared below shows, as where the pass discards. The alpha of a cell inside
 // the map is 1 - the cover of the bank trees' crowns (directGround.glsl uDirectCrowns): the ground ignores it, uCrowns draws
-// those crowns alone, over the water.
+// those crowns alone, over the water. uClip: the cells the grid holds; uStrength: how much of the picture it makes (a fade).
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform highp sampler2D uCache;
@@ -73,16 +77,19 @@ uniform vec4 uCell;
 uniform vec2 uMapCells;
 uniform vec2 uSize;
 uniform bool uCrowns;
+uniform vec4 uClip;
+uniform float uStrength;
 out vec4 oColor;
 void main() {
   vec2 cell = vec2(gl_FragCoord.x * uCell.x + uCell.y, gl_FragCoord.y * uCell.z + uCell.w);
   if (any(lessThan(cell, vec2(0.0))) || any(greaterThan(cell, uMapCells))) discard;
+  if (any(lessThan(cell, uClip.xy)) || any(greaterThan(cell, uClip.zw))) discard;
   vec4 ground = texture(uCache, cell / uSize);
   bool rim = any(lessThan(cell, vec2(1.0))) || any(greaterThan(cell, uMapCells - 1.0));
   if (uCrowns) {
     if (rim || ground.a >= 1.0) discard;
-    oColor = vec4(ground.rgb, 1.0) * (1.0 - ground.a);
-  } else oColor = vec4(ground.rgb, rim ? ground.a : 1.0);
+    oColor = vec4(ground.rgb, 1.0) * (1.0 - ground.a) * uStrength;
+  } else oColor = vec4(ground.rgb, rim ? ground.a : 1.0) * uStrength;
 }
 `;
 
@@ -92,6 +99,8 @@ export interface DirectCacheView {
   width: number;
   height: number;
   mapSize: number;
+  /** `performance.now()` of the frame. */
+  now: number;
 }
 
 /** Draws `pass(view)` into the bound framebuffer with uDirectView `view`; the caller's pass sets everything else. */
@@ -113,8 +122,14 @@ class CacheGrid {
 export class DirectCache {
   private grid = new CacheGrid();
   private previous = new CacheGrid();
+  /** A third, optional grid: the one a long zoom has just left, while it fades. */
+  private spare = new CacheGrid();
+  /** The grid fading out over `grid`, since when, and the frame shown. */
+  private from?: CacheGrid;
+  private since = 0;
+  private shown?: DirectCacheView;
   private program?: WebGLProgram;
-  private uniforms?: { cell: WebGLUniformLocation | null; map: WebGLUniformLocation | null; size: WebGLUniformLocation | null; crowns: WebGLUniformLocation | null };
+  private uniforms?: { cell: WebGLUniformLocation | null; map: WebGLUniformLocation | null; size: WebGLUniformLocation | null; crowns: WebGLUniformLocation | null; clip: WebGLUniformLocation | null; strength: WebGLUniformLocation | null };
   private key: unknown[] = [];
   private failed = false;
   /** Cells rendered by the last `draw`, for the layer stats. */
@@ -129,7 +144,7 @@ export class DirectCache {
   private keyed(key: unknown[]): void {
     if (key.length === this.key.length && key.every((value, i) => value === this.key[i])) return;
     this.key = key;
-    this.grid.valid = this.previous.valid = undefined;
+    this.grid.valid = this.previous.valid = this.spare.valid = this.from = undefined;
     this.grid.settled = this.previous.settled = false;
   }
 
@@ -150,11 +165,20 @@ export class DirectCache {
       const other = this.previous;
       this.previous = this.grid;
       this.grid = other;
+      this.fade(this.previous, frame.now);
+    } else if (incompatible && this.grid.valid && !exact && this.fades(frame)) {
+      const other = this.spare;
+      this.spare = this.grid;
+      this.grid = other;
+      this.fade(this.spare, frame.now);
     }
+    if (exact || this.from === this.grid) this.from = undefined;
     const width = Math.ceil(frame.width * CACHE_OVERSIZE) + 4,
       height = Math.ceil(frame.height * CACHE_OVERSIZE) + 4;
     if (!this.ensure(width, height)) {
-      // The second grid is optional. Reuse its predecessor's storage on a smaller device.
+      // The other grids are optional. Reuse their storage on a smaller device.
+      this.from = undefined;
+      this.releaseTexture(this.spare);
       if (!this.previous.texture) return false;
       const active = this.grid;
       this.grid = this.previous;
@@ -207,39 +231,72 @@ export class DirectCache {
     }
     this.grid.valid = needed;
     this.grid.settled ||= exact;
-    // Target pixel (fx, fy up) -> cell: x = (fx - tx) / sx / metres, y = (height - fy - ty) / sy / metres.
-    const k = ratio;
-    gl.useProgram(this.program!);
-    gl.uniform1i(this.uniforms!.crowns, 0);
-    gl.uniform4f(this.uniforms!.cell, k, left, -k, top + frame.height * k);
-    gl.uniform2f(this.uniforms!.map, mapCells, mapCells);
-    gl.uniform2f(this.uniforms!.size, this.grid.width, this.grid.height);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.grid.texture!);
-    // One cell per pixel: nearest keeps grain and hatching as sharp as the exact pass (bilinear between cells at a
-    // fractional offset would soften them); a zoom resamples.
-    const nearest = ratio === 1;
-    if (nearest !== this.grid.nearest) {
-      const filter = nearest ? gl.NEAREST : gl.LINEAR;
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
-      this.grid.nearest = nearest;
-    }
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    gl.bindTexture(gl.TEXTURE_2D, null);
-    gl.useProgram(null);
+    this.shown = frame;
+    this.show(this.grid, 1, false);
+    const strength = this.strength(frame.now);
+    if (strength) this.show(this.from!, strength, false);
     return true;
   }
 
-  /** The bank trees' crowns of the frame `draw` just showed, blended over what is drawn since: the same grid, cell uniforms
+  /** The bank trees' crowns of the frame `draw` just showed, blended over what is drawn since: the same grids, cell uniforms
    * and filter. */
   drawCrowns(): void {
-    const gl = this.gl;
-    if (!this.program || !this.grid.texture) return;
-    gl.useProgram(this.program);
-    gl.uniform1i(this.uniforms!.crowns, 1);
+    if (!this.program || !this.grid.texture || !this.shown) return;
+    const strength = this.strength(this.shown.now);
+    this.show(this.grid, 1 - strength, true);
+    if (strength) this.show(this.from!, strength, true);
+  }
+
+  /** A moving frame may leave the grid through a fade: not while the last one is in its first half (the picture is still the older grid's), nor without
+   * room for a third grid. */
+  private fades(frame: DirectCacheView): boolean {
+    if (this.from && frame.now - this.since < REGRID_FADE_MS / 2) return false;
+    const { width, height } = this.grid;
+    return !!this.spare.texture || gpuContext(this.gl).ledger.fits(4 * width * height);
+  }
+
+  private fade(from: CacheGrid, now: number): void {
+    this.from = from.valid && from.texture ? from : undefined;
+    this.since = now;
+  }
+
+  /** How much of the picture the grid fading out still makes. */
+  private strength(now: number): number {
+    if (!this.from?.valid) return 0;
+    const left = 1 - (now - this.since) / REGRID_FADE_MS;
+    if (left > 0) return left * left * (3 - 2 * left);
+    this.from = undefined;
+    return 0;
+  }
+
+  /** Lays a grid over the target in the view of the frame, only the cells it holds. */
+  private show(grid: CacheGrid, strength: number, crowns: boolean): void {
+    const gl = this.gl,
+      { worldToPixel, height, mapSize } = this.shown!,
+      [sx, sy, tx, ty] = worldToPixel,
+      metres = grid.metres,
+      k = 1 / sx / metres,
+      cells = mapSize / metres,
+      [x0, y0, x1, y1] = grid.valid!;
+    gl.useProgram(this.program!);
+    gl.uniform1i(this.uniforms!.crowns, crowns ? 1 : 0);
+    gl.uniform1f(this.uniforms!.strength, strength);
+    // Target pixel (fx, fy up) -> cell: x = (fx - tx) / sx / metres, y = (height - fy - ty) / sy / metres.
+    gl.uniform4f(this.uniforms!.cell, k, -tx / sx / metres, -k, -ty / sy / metres + height * k);
+    gl.uniform2f(this.uniforms!.map, cells, cells);
+    gl.uniform2f(this.uniforms!.size, grid.width, grid.height);
+    gl.uniform4f(this.uniforms!.clip, x0 + 0.5, y0 + 0.5, x1 - 0.5, y1 - 0.5);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.grid.texture);
+    gl.bindTexture(gl.TEXTURE_2D, grid.texture!);
+    // One cell per pixel: nearest keeps grain and hatching as sharp as the exact pass (bilinear between cells at a
+    // fractional offset would soften them); a zoom resamples.
+    const nearest = k === 1;
+    if (nearest !== grid.nearest) {
+      const filter = nearest ? gl.NEAREST : gl.LINEAR;
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+      grid.nearest = nearest;
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.useProgram(null);
@@ -267,7 +324,14 @@ export class DirectCache {
         return !(this.failed = true);
       }
       this.program = program;
-      this.uniforms = { cell: gl.getUniformLocation(program, 'uCell'), map: gl.getUniformLocation(program, 'uMapCells'), size: gl.getUniformLocation(program, 'uSize'), crowns: gl.getUniformLocation(program, 'uCrowns') };
+      this.uniforms = {
+        cell: gl.getUniformLocation(program, 'uCell'),
+        map: gl.getUniformLocation(program, 'uMapCells'),
+        size: gl.getUniformLocation(program, 'uSize'),
+        crowns: gl.getUniformLocation(program, 'uCrowns'),
+        clip: gl.getUniformLocation(program, 'uClip'),
+        strength: gl.getUniformLocation(program, 'uStrength'),
+      };
       gl.useProgram(program);
       gl.uniform1i(gl.getUniformLocation(program, 'uCache'), 0);
       gl.useProgram(null);
@@ -315,6 +379,8 @@ export class DirectCache {
   forget(): void {
     this.releaseTexture(this.grid, true);
     this.releaseTexture(this.previous, true);
+    this.releaseTexture(this.spare, true);
+    this.from = undefined;
     this.program = this.uniforms = undefined;
     this.failed = false;
   }
@@ -322,6 +388,8 @@ export class DirectCache {
   dispose(): void {
     this.releaseTexture();
     this.releaseTexture(this.previous);
+    this.releaseTexture(this.spare);
+    this.from = undefined;
     if (this.program && !this.gl.isContextLost()) this.gl.deleteProgram(this.program);
     this.program = this.uniforms = undefined;
   }

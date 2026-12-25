@@ -30,6 +30,8 @@ export interface GroveBlock {
 
 export interface GroveInstances {
   light: boolean;
+  /** Its crowns carry their style's own seasonal colours (cityGrove.ts paintGroveCrowns); otherwise the draw gives the town greens the date's. */
+  painted?: boolean;
   blocks: GroveBlock[];
 }
 

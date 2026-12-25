@@ -123,6 +123,7 @@ export const DEFAULT_CITY = {
   groundBlend: 'classic',
   trees3d: false,
   treeDistance: 600,
+  treesLock: false,
   groundShaping: true,
   terraces: true,
   readableGardens: false,

@@ -626,16 +626,32 @@ function valueNoise(x: number, y: number, seed: number): number {
 /** Leaf clump relief across a lobe of unit radius (0..1): a few clumps per radius and a finer second octave. */
 const clumps = (u: number, v: number, seed: number): number => 0.68 * valueNoise(u * 3.4 + 7, v * 3.4 + 3, seed) + 0.32 * valueNoise(u * 7.9 + 1, v * 7.9 + 5, seed + 17);
 
+type CrownSeason = ReturnType<typeof mapCrownSeason>;
+/** townCrownColor as a shader applies it to any green, `green * scale + offset`, and the snow the lit tops of the crowns hold, as their sprites. */
+export function townCrownTint(altitude: number): { offset: Rgb; scale: number; snow: number } {
+  const season = mapCrownSeason(),
+    offset = townCrownColor([0, 0, 0]);
+  return { offset, scale: townCrownColor([1, 1, 1])[0] - offset[0], snow: Math.min(1, mapGroundSnow(altitude) * season.crownSnow * 1.25) * (0.55 + 0.45 * Math.max(0, Math.min(1, season.leaf))) };
+}
+/** The leaves of a town crown at a date: its green under the autumn or spring tint. */
+function crownFoliage(green: Readonly<Rgb>, season: CrownSeason): Rgb {
+  const deciduous = 1 - Math.max(0, Math.min(1, season.evergreen));
+  return mixRgb(mixRgb(green, AUTUMN_LEAF, 0.35 * season.autumn * deciduous), SPRING_LEAF, 0.15 * season.spring * deciduous);
+}
+/** The colour a 3D town crown takes at the map's date, as its 2D sprite does: its leaves, then the twigs their fall lays bare (the snow is the roofs'). */
+export function townCrownColor(green: Readonly<Rgb>): Rgb {
+  const season = mapCrownSeason();
+  return mixRgb(BARE_TWIGS, crownFoliage(green, season), Math.max(0, Math.min(1, season.leaf)));
+}
 function buildCrownSprites(key: string, night: boolean, groundSnow: number): CrownSprites | undefined {
   const season = mapCrownSeason(),
-    leaf = Math.max(0, Math.min(1, season.leaf)),
-    deciduous = 1 - Math.max(0, Math.min(1, season.evergreen));
+    leaf = Math.max(0, Math.min(1, season.leaf));
   const snow = Math.min(1, groundSnow * season.crownSnow * 1.25),
     dim = night ? 0.42 : 1;
   const lobes: SpriteCanvas[][] = [],
     e = 0.06;
   for (let g = 0; g < CROWN_GREENS.length; g++) {
-    const foliage = mixRgb(mixRgb(rgbOf(CROWN_GREENS[g]), AUTUMN_LEAF, 0.35 * season.autumn * deciduous), SPRING_LEAF, 0.15 * season.spring * deciduous);
+    const foliage = crownFoliage(rgbOf(CROWN_GREENS[g]), season);
     const row: SpriteCanvas[] = [];
     for (let k = 0; k < VARIANTS; k++) {
       const canvas = spriteCanvas(SPRITE),
@@ -923,7 +939,7 @@ export function paintGroveCrowns(canopy: CityCanopy, instances: GroveInstances, 
       cell.next += GROVE_STRIDE;
     }
   }
-  return { light: instances.light, blocks };
+  return { light: instances.light, painted: true, blocks };
 }
 /** The grove seats once on the shaped ground. Only the unique limbs, platforms, walkways and stairs are baked. `crown`:
  * the packed colour of a tree's crown (its painted family's tint), lit lobes lighter; the 3D greens without it. */

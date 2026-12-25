@@ -17,6 +17,7 @@ import type { FantasyOptions } from '../../../rust/bridge/fantasyPainting';
 import type { ForestSettings } from '../../../rust/bridge/terrainForest';
 import { withGroundVariant, type CompositionRecipe, type ResolvedComposition } from './composition';
 import type { ResolvedDisplayQuality } from './displayQuality';
+import type { RoofMode } from './roofMode';
 import type { RuralRenderOptions } from './ruralDetails';
 
 export type RenderTarget = 'view2d' | 'view3d' | 'export';
@@ -40,6 +41,8 @@ interface CityInput {
   trees3d?: boolean;
   /** Render distance of the modelled 3D trees (m, 200..1500; 600 by default). */
   treeDistance?: number;
+  /** 3D view: the modelled trees stand at every zoom of a tilted view, as far as the card allows (off by default). */
+  treesLock?: boolean;
   /** 3D view, on by default: hillside lots levelled into the displayed ground (cut and fill under the lots, banks at
    * their edges, ui/urbanGroundShape.ts); everything seated on the ground reads that shaped ground. */
   groundShaping?: boolean;
@@ -173,6 +176,7 @@ export interface CityComponent {
   refinement: 'source' | 'noise';
   trees3d: boolean;
   treeDistance: number;
+  treesLock: boolean;
   groundShaping: boolean;
   terraces: boolean;
   readableGardens: boolean;
@@ -202,6 +206,8 @@ export interface PassKeys {
 export interface ResolvedAppearance {
   readonly quality: ResolvedDisplayQuality;
   readonly target: RenderTarget;
+  /** Detail of the houses asked for this picture alone, whatever the page draws with. */
+  readonly houseDetail?: RoofMode;
   readonly underdark: boolean;
   /** Selected style (terrain style, else map style). */
   readonly styleId: TerrainStyle;
@@ -270,6 +276,7 @@ export function resolvedValues(r: ResolvedAppearance): AppearanceInput {
       refinement: r.city.refinement,
       trees3d: r.city.trees3d,
       treeDistance: r.city.treeDistance,
+      treesLock: r.city.treesLock,
       groundShaping: r.city.groundShaping,
       terraces: r.city.terraces,
       readableGardens: r.city.readableGardens,

@@ -121,6 +121,7 @@ export function validateAppearance(value: unknown, nested = false): asserts valu
     boolean(value.city.painted, 'appearance.city.painted');
     boolean(value.city.plan, 'appearance.city.plan');
     boolean(value.city.trees3d, 'appearance.city.trees3d');
+    boolean(value.city.treesLock, 'appearance.city.treesLock');
     boolean(value.city.groundShaping, 'appearance.city.groundShaping');
     boolean(value.city.terraces, 'appearance.city.terraces');
     boolean(value.city.readableGardens, 'appearance.city.readableGardens');

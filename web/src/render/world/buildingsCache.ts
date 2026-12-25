@@ -59,6 +59,12 @@ export interface BuildingLevel {
   /** Its ledger charge (`bytes`), handed over with the level. */
   charge?: Allocation;
 }
+/** A unit of a block (a cell, or -1: all of it) that changed level at `since`, and the level it showed before. */
+export interface LevelFade {
+  cell: number;
+  from: BuildingLevel;
+  since: number;
+}
 export interface BuildingSlot {
   block: BuildingBlock;
   /** Its place in `BuildingBlockCache.slots`: equal requests go in slot order. */
@@ -78,6 +84,8 @@ export interface BuildingSlot {
    * `block.levels` for nothing), and its tick: the hysteresis of the next frame's choice. */
   chosen?: Int8Array;
   chosenTick?: number;
+  /** Units of the block that change level on screen (buildingsLayer.ts). */
+  fades?: LevelFade[];
   /** Tick of the last frame in which one of its wanted levels was not built: the block keeps its shown levels. */
   unbuilt?: number;
   /** Tick of the last frame in which one of its wanted units had nothing to draw, neither its level nor a shown one. */

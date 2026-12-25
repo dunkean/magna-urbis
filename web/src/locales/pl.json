@@ -3910,6 +3910,8 @@
   "Removing this settlement also removes its built plan and local settings.": "Usunięcie tej osady usuwa też jej zbudowany plan i ustawienia lokalne.",
   "Settlement added. No route to the existing road network was found.": "Dodano osadę. Nie znaleziono trasy do istniejącej sieci dróg.",
   "3D trees": "Drzewa 3D",
+  "Always 3D trees": "Zawsze drzewa 3D",
+  "In the tilted view, trees stay standing at every zoom. Needs a good graphics card.": "W widoku pochylonym drzewa stoją przy każdym powiększeniu. Wymaga dobrej karty graficznej.",
   "Modelled trees near the camera": "Modelowane drzewa blisko kamery",
   "Display distance of the modelled trees (m)": "Odległość wyświetlania modelowanych drzew (m)",
   "Full quality draws the modelled trees (Quality in the toolbar)": "Modelowane drzewa są rysowane w pełnej jakości (Jakość na pasku narzędzi)",

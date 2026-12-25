@@ -10,6 +10,18 @@ export const treeTriangleBudget = (metres: number): number => Math.min(2100000, 
 /** One 48-byte instance per tree. Keep the previous number of blocks in half the GPU memory. */
 export const treeMemoryBudget = (metres: number): number => Math.min(256, 16 * (clampTreeDistance(metres) / 600) ** 2) * 1024 * 1024;
 
+/** "Always 3D trees" (appearance.city.treesLock): how far (m) the trees stand at the default view depth, farther with it, and the reach under which the
+ * lock gives up for the trees of an unlocked view. */
+const LOCK_REACH = 4000;
+export const LOCK_LEAST = 900;
+export const treeLockReach = (chosen: number, viewDepth: number): number => Math.max(chosen, Math.min(TREE_DISTANCE_MAX, LOCK_REACH * Math.sqrt(viewDepth)));
+/** Trees a locked view may draw: about 15 million triangles of the six-triangle silhouette, against 2.1 million at the most without the lock. */
+export const LOCK_TREES = 2500000;
+/** Largest share of the context's planned memory for a locked forest. */
+export const LOCK_MEMORY = 0.3;
+/** A locked tree shrinks into its painted crown at a third of the size an unlocked one does: a pixel or so. */
+export const LOCK_SIZE = 3;
+
 /** The distance slider and planted roots stay the same at every tier. Mesh tiers spend their extra triangles on
  * solid and close silhouettes. */
 export interface TreeTier {

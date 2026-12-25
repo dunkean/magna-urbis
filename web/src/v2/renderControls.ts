@@ -167,7 +167,7 @@ export function writeAppearanceControl(settings: V2Settings, path: string, value
   const defaults = renderControlValues(settings);
   for (const key of ['terrainLayers', 'fantasy'] as const) if (path.startsWith(`appearance.${key}.`) && !settings.appearance[key]) Object.assign(settings.appearance, { [key]: defaults[key] });
   writeSettingPath(settings, path, value);
-  if (!/^appearance\.city\.(trees3d|treeDistance)$/.test(path)) rememberWorking(settings);
+  if (!/^appearance\.city\.(trees3d|treeDistance|treesLock)$/.test(path)) rememberWorking(settings);
 }
 /** Composition keys of the scene, never a style edit. */
 const SCENE_PATH = /^effects\.(season|ambience|lighting|calendar)(\.|$)/;

@@ -240,6 +240,7 @@ export function resolveStyle(appearance: AppearanceInput | undefined, base: Appe
     // The Painted map's woods stand as atlas sprites in the tilted view (render/world/paintedTrees3d.ts), like the modelled trees.
     trees3d: c?.trees3d ?? DEFAULT_CITY.trees3d,
     treeDistance: c?.treeDistance ?? DEFAULT_CITY.treeDistance,
+    treesLock: c?.treesLock ?? DEFAULT_CITY.treesLock,
     groundShaping: c?.groundShaping ?? DEFAULT_CITY.groundShaping,
     terraces: c?.terraces ?? DEFAULT_CITY.terraces,
     readableGardens: (c?.readableGardens ?? DEFAULT_CITY.readableGardens) && townPlanSwitches(composition.recipe.ground.look).includes('parcels'),
@@ -547,7 +548,7 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
         lamps,
       },
     },
-    { id: 'trees', inputs: { enabled: trees, distance: city.treeDistance, forest: vegetation.forestSettings } },
+    { id: 'trees', inputs: { enabled: trees, distance: city.treeDistance, locked: city.treesLock, forest: vegetation.forestSettings } },
     { id: 'banks', inputs: { enabled: trees && waterVisible && !underdark, distance: city.treeDistance } },
     { id: 'cave', inputs: { visible: tilted && underdark, lamps, settings: configured?.effects.underdark } },
     { id: 'text', inputs: { ...c.text, visible: cartography.labels } },

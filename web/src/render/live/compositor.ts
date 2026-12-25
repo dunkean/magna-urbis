@@ -9,6 +9,7 @@ import { createGpuTimer } from './gpuTimer';
 import { createIsolatedGroup, groupBounds, type GroupBounds, type GroupTarget, type IsolatedGroup } from './isolatedGroup';
 import { liveStats, noteLiveUnit, pushSample } from './liveStats';
 import { createRasterQuad, uploadFurniture, type RasterQuad } from './rasterQuad';
+import { RestDissolve } from './restDissolve';
 import { SOFTWARE_GL } from '../softwareGl';
 import type { View } from '../view';
 import { createFrameCamera, frameCamera, isTilted, topViewMapping } from '../world/camera';
@@ -69,8 +70,32 @@ const TILT_WORK_ORDER: readonly LiveLayerName[] = ['trees', ...LIVE_LAYER_ORDER.
 /** Ignore presentation intervals that span a pause between gestures. */
 const GESTURE_MS = 120;
 
-const WORK_UNIT: Record<LiveLayerName, string> = { ground: 'work:ground', water: 'work:water', overlay: 'work:overlay', stamps: 'work:stamps', city: 'work:city', buildings: 'work:buildings', trees: 'work:trees', banks: 'work:banks', cave: 'work:cave', text: 'work:text' };
-const DRAW_UNIT: Record<LiveLayerName, string> = { ground: 'draw:ground', water: 'draw:water', overlay: 'draw:overlay', stamps: 'draw:stamps', city: 'draw:city', buildings: 'draw:buildings', trees: 'draw:trees', banks: 'draw:banks', cave: 'draw:cave', text: 'draw:text' };
+const WORK_UNIT: Record<LiveLayerName, string> = {
+  ground: 'work:ground',
+  water: 'work:water',
+  overlay: 'work:overlay',
+  stamps: 'work:stamps',
+  city: 'work:city',
+  buildings: 'work:buildings',
+  open: 'work:open',
+  trees: 'work:trees',
+  banks: 'work:banks',
+  cave: 'work:cave',
+  text: 'work:text',
+};
+const DRAW_UNIT: Record<LiveLayerName, string> = {
+  ground: 'draw:ground',
+  water: 'draw:water',
+  overlay: 'draw:overlay',
+  stamps: 'draw:stamps',
+  city: 'draw:city',
+  buildings: 'draw:buildings',
+  open: 'draw:open',
+  trees: 'draw:trees',
+  banks: 'draw:banks',
+  cave: 'draw:cave',
+  text: 'draw:text',
+};
 const stats = liveStats();
 
 interface LiveCompositorOptions {
@@ -173,7 +198,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   let paperColor: NonNullable<ReturnType<typeof parseColor>> = [1, 1, 1, 1];
   const layers: Partial<Record<LiveLayerName, LiveLayer>> = {};
   const layerFailures: Partial<Record<LiveLayerName, GpuStageError>> = {};
-  const shown: Record<LiveLayerName, boolean> = { ground: true, water: true, overlay: true, stamps: true, city: true, buildings: true, trees: true, banks: true, cave: true, text: true };
+  const shown: Record<LiveLayerName, boolean> = { ground: true, water: true, overlay: true, stamps: true, city: true, buildings: true, open: true, trees: true, banks: true, cave: true, text: true };
   const states = {} as Record<LiveLayerName, LiveLayerState>;
   for (const name of LIVE_LAYER_ORDER) {
     states[name] = stats.layers[name] = { drawCalls: 0, triangles: 0, ms: 0, ready: false, configured: false };
@@ -253,6 +278,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       gpu.ledger.limit = limit;
       if (gpu.ledger.used() > limit) {
         sceneGroup.drop();
+        dissolve.release();
         dropLiveGroups();
       }
     }
@@ -261,6 +287,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   // --- own GL resources (rebuilt after a context loss) ---------------------------------------------------------------
   let quad: RasterQuad | undefined;
   const sceneGroup = createIsolatedGroup(gl, 'compositor:scene');
+  /** Softens what changes in the picture just after the camera stops. */
+  const dissolve = new RestDissolve(gl);
+  /** `sceneGroup` still holds the picture on screen. */
+  let sceneShown = false;
   const group = createIsolatedGroup(gl, 'compositor:isolated');
   const boundedGroup = createIsolatedGroup(gl, 'compositor:isolated-bounds');
   const wideGroup = createIsolatedGroup(gl, 'compositor:isolated-wide');
@@ -685,6 +715,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     quad = undefined;
     forgetLiveState(gl);
     sceneGroup.contextLost();
+    dissolve.release(true);
     group.contextLost();
     boundedGroup.contextLost();
     wideGroup.contextLost();
@@ -1094,6 +1125,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (!lost && !gl.isContextLost()) {
         drape.dispose();
         sceneGroup.drop();
+        dissolve.release();
         dropLiveGroups();
         captureGroup.drop();
         captureIsolation.drop();
@@ -1110,7 +1142,6 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     },
   };
-
   function readTile(tile: ExportTile, pixels: Uint8Array, output: { background: boolean; groundOnly: boolean; furniture?: HTMLCanvasElement }): boolean {
     const { view, width, height } = tile;
     const frame = exportFrame;
@@ -1199,7 +1230,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     const samples = frame.refineAtRest === false || (frame.camera.tilted && frame.quality === 'light' && moving) ? 1 : maxSamples;
     const { camera } = frame;
     const tilted = camera.tilted,
+      held = sceneGroup.target(),
       scene = samples > 1 ? sceneGroup.ensure(width, height, samples) : undefined;
+    if (!readback) dissolve.begin(view, width, height, started, sceneShown && scene && scene === held ? scene.resolve : undefined);
+    sceneShown = !readback && !!scene;
     const target = scene?.fbo ?? null;
     if (traceStyle && !layerTimers && !opProbe) timer.begin(moving);
     opProbe?.frame(moving);
@@ -1217,9 +1251,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (scene) {
         layerTimers?.resolve.begin(moving);
         blit(scene.fbo, scene.resolve, [0, 0, width, height]);
+        const picture = readback ? scene.texture : dissolve.mix(quad!, scene.texture, started, moving || drapePending || drapeWaited || Object.values(stats.pending).some(Boolean) || LIVE_LAYER_ORDER.some(name => layers[name]?.changing?.()));
         resetLiveState(gl, null, width, height);
         gl.disable(gl.BLEND);
-        quad!.draw(scene.texture, -1, -1, 1, 1, 1);
+        quad!.draw(picture, -1, -1, 1, 1, 1);
         layerTimers?.resolve.end();
       }
     } finally {
@@ -1246,6 +1281,9 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       drapePending = drapeWaited = false;
     }
     stats.active = true;
+    // The dissolve needs the next frame: asked after this one, not from inside it.
+    stats.dissolving = !!scene && dissolve.running;
+    if (stats.dissolving) queueMicrotask(options.invalidate);
     if (traceStyle) stats.drapeLayers = tilted && drape.stats.tiles ? bakedDrapeLayers : undefined;
     if (!workFailure) delete stats.reason;
     stats.frames++;

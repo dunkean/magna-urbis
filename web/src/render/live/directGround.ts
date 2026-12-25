@@ -246,7 +246,7 @@ export function createDirectGroundLayer(gl: WebGL2RenderingContext, options: Liv
     const light = options.renderer()?.lighting(),
       mapSize = options.mapSize();
     const key = [drawing.shown, inputs!.uniforms(), mapSize, light?.mode, light?.night, light?.strength, ...(light?.direction ?? [])];
-    const drawn = cache.draw({ worldToPixel: frame.worldToPixel, width: frame.width, height: frame.height, mapSize }, frame.target, key, view => pass(view, mapSize, true, CROWNS_IN_ALPHA), !frame.moving);
+    const drawn = cache.draw({ worldToPixel: frame.worldToPixel, width: frame.width, height: frame.height, mapSize, now: frame.now }, frame.target, key, view => pass(view, mapSize, true, CROWNS_IN_ALPHA), !frame.moving);
     stats.cachedCells = cache.rendered;
     return drawn;
   }

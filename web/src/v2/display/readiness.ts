@@ -38,6 +38,8 @@ export interface FrameState {
      * (live/groundLayer.ts scratchRefused, slotsFull), so the view settles, complete, at the coarser tiers already baked;
      * reported rather than waited on. */
     ground?: { ready: boolean; pending: number; fading: boolean; tier?: number; coarse?: true };
+    /** The picture on screen still dissolves into the last frame. */
+    dissolving?: boolean;
     /** Layers with background work still pending (tiles to bake, meshes to upload). */
     pending: string[];
     errors: Record<string, string>;
@@ -50,7 +52,7 @@ export interface FrameState {
 const TILT_PREPARATION = ['buildings', 'trees', 'banks', 'cave'];
 const near = (a = 0, b = 0): boolean => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
 /** The frame shows this camera (centre, scale, tilt, eye). */
-const sameView = (a: View, b: View): boolean => near(a.cx, b.cx) && near(a.cy, b.cy) && near(a.scale, b.scale) && near(a.pitch, b.pitch) && near(a.yaw, b.yaw) && near(a.eye, b.eye);
+const sameView = (a: View, b: View): boolean => near(a.cx, b.cx) && near(a.cy, b.cy) && near(a.scale, b.scale) && near(a.pitch, b.pitch) && near(a.yaw, b.yaw) && near(a.eye, b.eye) && near(a.lens, b.lens);
 
 /** Why `state` is not yet a complete frame of the render request `wanted.request` (the last look asked of the map) and of
  * the camera `wanted.view` (empty: it is). A look only requested, tiles of another look or still
@@ -69,6 +71,7 @@ export function frameProblems(state: FrameState, wanted: { view?: View; request?
   if (frame.presenter === 'none') problems.push('no view presented the frame');
   if (frame.presenter === 'fallback' && state.live !== 'no hardware WebGL2') problems.push(`fallback view: ${state.live ?? '?'}`);
   if (frame.presenter === 'composed') {
+    if (compositor.dissolving) problems.push('resting picture dissolving in');
     if (!compositor.active) problems.push(`compositor did not present the last frame (${compositor.reason ?? '?'})`);
     if (state.live?.startsWith('holding')) problems.push(state.live);
     const ground = compositor.ground;
@@ -168,6 +171,7 @@ export class DisplayReadiness {
         active: stats.active,
         ...(stats.reason ? { reason: stats.reason } : {}),
         ...(stats.rest ? { rest: { ...stats.rest } } : {}),
+        ...(stats.dissolving ? { dissolving: true } : {}),
         ...(ground
           ? {
               ground: {

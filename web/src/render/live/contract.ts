@@ -145,6 +145,8 @@ export interface LiveLayer {
   /** The last `work` call queued GPU commands (draws, uploads, copies), as opposed to CPU-only progress or polling:
    * the compositor fences such slices only. A layer without this method is taken to submit whenever its work ran. */
   submittedWork?(): boolean;
+  /** The last frame drew a transition of the layer (trees standing up): its next frames differ although nothing is owed. */
+  changing?(): boolean;
   /** False when `draw` (and `drawOver`) would paint nothing in this frame, lamps and outlines included: an isolated
    * layer then costs no group clear, resolve or composite. Allocation-free, like `ready`. Absent: the layer paints. */
   contributes?(frame: LiveFrame): boolean;
@@ -445,6 +447,8 @@ export interface LiveStats {
   /** The compositor presented the last frame of the 2D view (false: the fallback view did, with `reason`). */
   active: boolean;
   reason?: string;
+  /** The picture on screen still dissolves into the last frame (restDissolve.ts). */
+  dissolving?: boolean;
   /** Compositor frames since `reset()`. */
   frames: number;
   /** CPU time of the last frames, oldest first (at most 4000): whole frame, then per layer. */

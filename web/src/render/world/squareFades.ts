@@ -1,0 +1,72 @@
+/** The tile that shows a square of the tilted ground changes while the camera moves: a sharper one was baked, or the
+ * square wants another tier. Swapped in one frame, whole squares of the ground blinked. The square is drawn with its new
+ * tile at once, and for a moment once more over it with the tile it showed before, fading away. */
+import type { DrapeTile, DrapeTiles } from './contract';
+
+/** Length of a fade, and the most squares that fade together (each costs a draw call). */
+export const SQUARE_FADE_MS = 180;
+export const MAX_SQUARE_FADES = 24;
+
+interface Shown {
+  tile: DrapeTile;
+  ink?: DrapeTile;
+  slot: number;
+  inkSlot: number;
+}
+interface Square extends Shown {
+  from?: Shown;
+  since: number;
+  /** The last frame that showed the square. */
+  seen: number;
+}
+/** The same part of the same bake; its page may have been renumbered. */
+const same = (a: DrapeTile | undefined, slot: number, b: DrapeTile | undefined): boolean => a === b || (!!a && !!b && a.source === b.source && slot === (b.source?.slot ?? -1) && a.u0 === b.u0 && a.v0 === b.v0 && a.span === b.span);
+const quarter = (tile: DrapeTile, q: number): DrapeTile => ({ ...tile, span: tile.span * 0.5, u0: tile.u0 + (q & 1) * tile.span * 0.5, v0: tile.v0 + (q >> 1) * tile.span * 0.5 });
+
+export class SquareFades {
+  private readonly squares = new Map<number, Square>();
+  private frame = 0;
+  private count = 0;
+  private readonly answer = { from: undefined as unknown as Shown, strength: 0 };
+
+  begin(): void {
+    // Squares out of view are dropped now and then, not in every frame.
+    if (this.squares.size > 2 * this.count + 256) for (const [key, square] of this.squares) if (square.seen < this.frame) this.squares.delete(key);
+    this.frame++;
+    this.count = 0;
+  }
+
+  /** The square, if the last frame showed it. */
+  private before(key: number): Square | undefined {
+    const square = this.squares.get(key);
+    return square && square.seen >= this.frame - 1 ? square : undefined;
+  }
+
+  /** Square `key`, quadrant `q` of the square `parent`, shows `tile` and `ink`. Answers what it showed before and is still
+   * to be drawn over it with `strength` (0..1); undefined: nothing. A resting view does not fade. */
+  shows(key: number, parent: number, q: number, tile: DrapeTile, ink: DrapeTile | undefined, now: number, moving: boolean, ground: DrapeTiles, drape: DrapeTiles | undefined): { from: Shown; strength: number } | undefined {
+    let square = this.before(key);
+    const above = square ? undefined : this.before(parent);
+    const was: Shown | undefined = square ?? (above && { tile: quarter(above.tile, q), ink: above.ink && quarter(above.ink, q), slot: above.slot, inkSlot: above.inkSlot });
+    const changed = !!was && (!same(was.tile, was.slot, tile) || !same(was.ink, was.inkSlot, ink));
+    // The ground tile and the map tile of a square land a frame or two apart: the second change joins the fade under way.
+    const fading = changed && square?.from && now - square.since < SQUARE_FADE_MS / 2 ? square : undefined;
+    this.count++;
+    if (!square || changed) {
+      square = { tile: { ...tile }, ink: ink && { ...ink }, slot: tile.source?.slot ?? -1, inkSlot: ink?.source?.slot ?? -1, from: fading?.from ?? (changed && moving ? was : undefined), since: fading?.since ?? now, seen: 0 };
+      this.squares.set(key, square);
+    }
+    square.seen = this.frame;
+    const from = square.from,
+      strength = 1 - (now - square.since) / SQUARE_FADE_MS;
+    if (!from) return undefined;
+    // The layer of a tile baked again or evicted meanwhile holds something else.
+    if (!moving || strength <= 0 || !ground.hold?.(from.tile, from.slot) || (from.ink && !drape?.hold?.(from.ink, from.inkSlot))) {
+      square.from = undefined;
+      return undefined;
+    }
+    this.answer.from = from;
+    this.answer.strength = strength * strength * (3 - 2 * strength);
+    return this.answer;
+  }
+}

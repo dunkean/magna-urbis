@@ -35,7 +35,8 @@ layout(location=2) in vec3 aTile;
 // The square inside its tile of the map drape: origin, side, layer (negative: no drape tile).
 layout(location=3) in vec4 aDrape;
 // x: a quadrant drawn with its own textures still uses the merged square's geometry. y: the part of a square the
-// standing trees cover in part that this instance shows (DrapeTile.bareLayer): 1 within their reach, -1 beyond, 0 all.
+// standing trees cover in part that this instance shows (DrapeTile.bareLayer): 1 within their reach, -1 beyond, 0 all;
+// from 2 on, the tile a square showed before, drawn over its new one with the strength y - 2 (squareFades.ts).
 layout(location=4) in vec2 aSplit;
 uniform mat4 uProjection;
 // Anchor of the cell grids, relative to the target (m).
@@ -160,7 +161,8 @@ void main() {
   vec4 tileGrad = vec4(dFdx(vUv.xy), dFdy(vUv.xy));
   // A square the standing trees cover in part is drawn twice, crown-free within their reach and crowned beyond: the
   // handover follows the trees' own fade per pixel, not the squares, so splitting or merging them changes nothing.
-  if (vCrownCut != 0.0) {
+  float strength = vCrownCut >= 2.0 ? vCrownCut - 2.0 : 1.0;
+  if (vCrownCut != 0.0 && vCrownCut < 2.0) {
     vec2 p = vWorld.xy - uTarget.xy, q = p - uEye.xy;
     if ((min(dot(p, p), dot(q, q)) <= uCrownReach * uCrownReach) != (vCrownCut > 0.0)) discard;
   }
@@ -198,11 +200,11 @@ void main() {
   rgb = mix(rgb, uSurveyInk.rgb, contour);
   if (uCave.x > 0.0) {
     rgb = mix(rgb, caveGround(rgb, normalize(vec3(-vSlope, 1.0))), uCave.x);
-    outColor = vec4(mix(rgb, uHaze, smoothstep(uCave.y, uCave.z, vDistance) * uCave.x), 1.0);
+    outColor = vec4(mix(rgb, uHaze, smoothstep(uCave.y, uCave.z, vDistance) * uCave.x), strength);
     return;
   }
   float haze = min(0.62, 1.0 - exp(-pow(vDistance / uAir.x, 2.0) * 0.11)) * uAir.y;
-  outColor = vec4(mix(rgb, uHaze, haze), 1.0);
+  outColor = vec4(mix(rgb, uHaze, haze), strength);
 }`;
 
 export const TERRAIN_FS = terrainFragment(true);

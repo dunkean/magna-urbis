@@ -278,7 +278,8 @@ it('skips empty groups, retains lamps and applies opacity without affecting over
   expect(city.draw).toHaveBeenCalledOnce();
   expect(f.calls.clear).toHaveBeenCalledTimes(3);
   // The town is a vector layer: its group keeps four samples even when wide, so it resolves once and composes unfiltered.
-  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(3);
+  // One more copy: the view is at rest, and its next frames dissolve into the picture on screen (restDissolve.ts).
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(4);
   // The trailing false: this layer declares no multiply group, so the composite keeps plain source-over.
   expect(quadDraw).toHaveBeenNthCalledWith(2, expect.anything(), -0.5, -0.25, 0.5, 0.75, 0.4, 0, 0, 0.5, 0.5, false, false);
   expect(city.drawOver).toHaveBeenCalledOnce();
@@ -287,7 +288,7 @@ it('skips empty groups, retains lamps and applies opacity without affecting over
   f.compositor.draw(view, 8, 8, 1, false);
   expect(city.draw).toHaveBeenCalledOnce();
   expect(f.calls.clear).toHaveBeenCalledTimes(4);
-  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(4);
+  expect(f.calls.blitFramebuffer).toHaveBeenCalledTimes(5);
   expect(city.drawOver).toHaveBeenCalledTimes(2);
 });
 

@@ -53,6 +53,8 @@ const MAX_TIER = 20;
  * a quarter of a conservative memory estimate: 8 GiB for a discrete GPU, 3 GiB for the rest (shared memory). */
 const viewPageBytes = (renderer: string): number => (/nvidia|geforce|quadro|radeon (rx|pro)|arc a[0-9]/i.test(renderer) ? 2048 : 768) * 2 ** 20;
 const FADE_MS = 100;
+/** A zoom that reaches the next tier changes the whole view at once: its resident tiles blend over their parents. */
+const TIER_FADE_MS = 180;
 const DEFAULT_FRAME_MS = 1000 / 60;
 /** Items of one kind (opaque, fading) per frame; a 8K view at the worst minification needs about 650. */
 const MAX_ITEMS = 2048;
@@ -214,6 +216,9 @@ export function createLiveGroundLayer(
     miniature = new GroundMiniature(gl);
   /** The view tier of the last top-view frame on screen (viewTier's hysteresis); -1 before one. */
   let heldTier = -1;
+  /** Tier of the last top view, and when a zoom last raised it by one. */
+  let topTier = -1,
+    raisedAt = -Infinity;
   /** Refinement pages the device refused to create (storage, limits) in this context: no more are asked for. */
   let pageCeiling = Infinity;
   /** Refinement pages the context's limit leaves the ground (Infinity while it has room): lowered by one page per slice
@@ -1667,6 +1672,13 @@ export function createLiveGroundLayer(
     markDrawn(tile);
     // Blend in new material only. On a tier change a resident tile is already ready to draw; blending it over an
     // unrelated ancestor would visibly drop detail even though the cache can cover the frame.
+    // The parent the last frame showed is related, and hides nothing new.
+    const raised = now - raisedAt,
+      parent = fade && raised >= 0 && raised < TIER_FADE_MS ? tiles.get(tileKey(k - 1, ix >> 1, iy >> 1)) : undefined;
+    if (parent && recentTile(parent) && pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1, k - 1)) {
+      addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile, raised / TIER_FADE_MS);
+      return;
+    }
     const age = now - (tile.bakedAt ?? -Infinity);
     if (fade && age >= 0 && age < FADE_MS && (pushFiner(k, ix, iy, wx0, wy0, wx1, wy1) || pushAncestor(k, ix, iy, wx0, wy0, wx1, wy1, 1))) addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile, age / FADE_MS);
     else addItem(wx0, wy0, wx1, wy1, 0, 0, 1, 1, tile);
@@ -1777,6 +1789,15 @@ export function createLiveGroundLayer(
       }
       out.page = Math.floor(tile.slot / LAYERS);
       out.layer = tile.slot % LAYERS;
+      out.source = tile;
+      return true;
+    },
+    hold({ source }, slot) {
+      const tile = source as Tile | undefined;
+      if (!tile || tile.slot !== slot) return false;
+      const key = tileKey(tile.tier, tile.ix, tile.iy);
+      if (tiles.get(key) !== tile && bare.get(key) !== tile) return false;
+      heldDrapeTiles.add(tile);
       return true;
     },
     pageCount: () => (state ? pages.textures.length : 0),
@@ -2150,6 +2171,10 @@ export function createLiveGroundLayer(
       // tiles than the list holds (a huge export): drawn again at coarser tiers, so the view is always covered whole.
       const zoomingOut = live && !!frame.moving && frame.view.scale < restScale;
       let k = wanted;
+      if (live && k !== topTier) {
+        raisedAt = k === topTier + 1 && frame.moving ? frame.now : -Infinity;
+        topTier = k;
+      }
       for (;;) {
         buildTopItems(k, minX, minY, maxX, maxY, frame.view.cx, frame.view.cy, frame.now, live, zoomingOut);
         if (!itemsOverflowed || k === 0) break;

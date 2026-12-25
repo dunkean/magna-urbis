@@ -6,7 +6,7 @@ import type { LiveFrame, LiveLayerStats, CoverageQuery } from '../live/contract'
 import { billboardTilt, crownFreeWanted, treePlanAngle } from '../live/crownMode';
 import type { RoofMode } from '../roofMode';
 import { TreeDiagnostics, layerDiagnosticsEnabled } from '../live/layerDiagnostics';
-import { TREE_LEAFLESS, TREE_STRIDE, clampTreeDistance, treeBiomeKey, treeLimits, treeSeasonUniforms, type TreeInputs, type TreeLimits, type TreeSeason } from '../terrain3dTrees';
+import { TREE_LEAFLESS, TREE_STRIDE, clampTreeDistance, treeBiomeKey, treeClimateKind, treeLimits, treeSeasonUniforms, V2_ZONE_FOREST, type TreeInputs, type TreeLimits, type TreeSeason } from '../terrain3dTrees';
 import type { TerrainHeights } from './heights';
 import type { GroundShape } from './groundShape';
 import type { Building3dScene } from '../urbanBuildingGeometry';
@@ -15,14 +15,16 @@ import { TreeContent, treeSamplesMatch, type TreeSamples } from './treesContent'
 import { TREES_BLOCK, TREE_SIZE_M, treeBlockSteps, treeCloseShare, treeInputsKey, treeSolidShare, type TreeBlock } from './treesBlocks';
 import { bareTreeMesh, bareMiddleMesh, bareDistantMesh } from '../../../../rust/bridge/bareTree';
 import { SATELLITE_TREES, TREE_MESHES, WORLD_TREE_FS, WORLD_TREE_VS, type TreePalette } from './treesShader';
-import { TREE_MAX_BLOCKS, TREE_TIERS, treeMemoryBudget, treeTriangleBudget } from './treesRange';
-import { TREE_FULL_PIXELS, TREE_GRASS_RANGE } from './treesFade';
+import { LOCK_LEAST, LOCK_MEMORY, LOCK_SIZE, LOCK_TREES, TREE_MAX_BLOCKS, TREE_TIERS, treeLockReach, treeMemoryBudget, treeTriangleBudget } from './treesRange';
+import { getViewDepth } from './viewDepth';
+import { TREE_FULL_PIXELS, TREE_GRASS_RANGE, TREE_LEAST_PIXELS } from './treesFade';
 import { TreeCoverage, TreeRise } from './treesVisibility';
 import { PAINTED_TREE_FS, PAINTED_TREE_VS } from './paintedTreesShader';
 import { SNOW_TOP, type PaintedTreePalette, type PaintedTreePlacement, type TreeAtlas, type TreeYards } from './paintedTrees3d';
 import { VEGETATION_BILLBOARD_SCALE, loadVegetationSprites } from '../ground/modules/vegetationAtlas';
 import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
 import { gpuContext } from '../gpu/context';
+import { woodColours } from '../ground/modules/climate';
 import type { Allocation } from '../gpu/allocation';
 
 export interface WorldTreesOptions {
@@ -39,6 +41,8 @@ export interface WorldTreesOptions {
   yardTrees?(): TreeYards | undefined;
   /** Tree distance (m), the 3D view's slider (clampTreeDistance): a horizontal radius around the target. */
   distance(): number;
+  /** "Always 3D trees": in a tilted view the trees stand at every zoom, as far as treeLockReach. */
+  locked?(): boolean;
   /** The "3D trees" switch: off, nothing is drawn or built, and the blocks already built are kept for the next time. */
   shown(): boolean;
   /** The building detail level. Extra uses the High tree budget. */
@@ -65,14 +69,59 @@ export interface WorldTreesLayer extends VolumeLayer {
   readonly sheetTreeCoverage: CoverageQuery;
 }
 
-const UNIFORMS = ['uProjection', 'uBlock', 'uRelief', 'uSegments', 'uFacing', 'uTreeUp', 'uTrunk', 'uPaper', 'eye', 'treeLight', 'fogDistance', 'uNight', 'uSeasonColour', 'uFruitSnow', 'uSnowBand', 'uSnowLut[0]', 'uTreeFade'] as const;
+const UNIFORMS = [
+  'uProjection',
+  'uBlock',
+  'uRelief',
+  'uSegments',
+  'uFacing',
+  'uTreeUp',
+  'uFocal',
+  'uTrunk',
+  'uPaper',
+  'eye',
+  'treeLight',
+  'fogDistance',
+  'uNight',
+  'uSeasonColour',
+  'uFruitSnow',
+  'uSnowBand',
+  'uSnowLut[0]',
+  'uWoodTint',
+  'uWoodNeedle',
+  'uWoodFloor',
+  'uWoodOpen',
+  'uTreeFade',
+] as const;
 /** Roots share an upload but have individual start times within this interval. */
 const APPEAR_MS = 480;
+/** About this share of a painted wood, at the distances where it meets the standing one, is its resolved crowns (measured on eleven biomes); the rest is the mean of the stand, which
+ * does not carry their tints. */
+const RESOLVED_SHARE = 0.36;
+/** What the painted woods of the map show from afar (ground/modules): the tints of their broadleaves and firs (crownShade.glsl resolvedColor), the floor
+ * between them (forestTypes.glsl forestFloor of the zone's sward, brighter by the share of light the measured woods return from it), and the open sward
+ * with its share in the thin woods of a dry or cold zone. */
+interface WoodLook {
+  tint: number[];
+  needle: number[];
+  floor: number[];
+  open: number[];
+}
+function woodLook({ climate, climateZone, calendar, season, renderV2, zone }: Omit<TreeInputs, 'height'>): WoodLook {
+  const { canopy, open } = woodColours(climateZone, calendar, renderV2 > 0 ? season : 0.5),
+    { dry, kind } = treeClimateKind(climate.temperature, climate.precipitation),
+    toward = (from: readonly number[], to: readonly number[], share: number) => from.map((v, i) => v + (to[i] - v) * share);
+  const litter = toward(toward([0.25, 0.21, 0.15], [0.15, 0.24, 0.1], kind[1]), [0.6, 0.54, 0.42], kind[0] + kind[2]);
+  const [cover, needle, weight] = V2_ZONE_FOREST[Math.min(10, Math.max(0, zone - 1))],
+    firs = 0.3 + (needle - 0.3) * weight,
+    lift = [1.22, 1.36, 1.1].map(v => v + (1 - v) * firs);
+  return { tint: canopy.map(v => 1 + RESOLVED_SHARE * (v - 1)), needle: canopy.map((v, i) => 1 + RESOLVED_SHARE * (v * lift[i] - 1)), floor: toward(open, litter, 0.65 * (1 - 0.6 * dry)).map((v, i) => [1.35, 1.29, 1.22][i] * v), open: [...open, 0.5 * (1 - cover)] };
+}
 /** The season uniforms of the last inputs drawn: the season is a draw input only (terrain3dTrees.ts treeSeasonUniforms). */
-let seasonHeld: { key: string; season: TreeSeason } | undefined;
-function seasonOf(inputs: Omit<TreeInputs, 'height'>): TreeSeason {
+let seasonHeld: { key: string; season: TreeSeason & { wood: WoodLook } } | undefined;
+function seasonOf(inputs: Omit<TreeInputs, 'height'>): TreeSeason & { wood: WoodLook } {
   const key = JSON.stringify([inputs.season, inputs.renderV2, inputs.climateZone, inputs.calendar, inputs.crownSnow, inputs.climate.temperature, inputs.climate.precipitation]);
-  if (seasonHeld?.key !== key) seasonHeld = { key, season: treeSeasonUniforms(inputs) };
+  if (seasonHeld?.key !== key) seasonHeld = { key, season: { ...treeSeasonUniforms(inputs), wood: woodLook(inputs) } };
   return seasonHeld.season;
 }
 type Program = { program: WebGLProgram; u: Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>; indices: WebGLBuffer; vertices: WebGLBuffer; charge?: Allocation };
@@ -127,6 +176,9 @@ const INDICES = Uint16Array.from(
 const INDEX_OFFSETS = meshes.map((_, i) => meshes.slice(0, i).reduce((n, mesh) => n + mesh.indices.length * Uint16Array.BYTES_PER_ELEMENT, 0));
 const TRIANGLES = meshes.map(mesh => mesh.indices.length / 3);
 
+/** Largest share of a block's trees that the budget adds or removes per frame of a moving view: cut at once, thousands of
+ * trees left the woods together. */
+const THIN_STEP = 0.05;
 /** Blocks this far (m) outside the frustum are built at rest after the visible ones, so that a pan finds them ready. */
 const PREFETCH_M = 1.5 * TREES_BLOCK;
 
@@ -165,6 +217,9 @@ interface Slot {
   /** frame.now when the block was installed over no drawn trees (its fade-in), -Infinity when it replaced drawn ones. */
   installed: number;
   vao?: WebGLVertexArrayObject;
+  /** The same bindings from the first root that may stand bare on: a leafless season draws both parts of every block. */
+  bareVao?: WebGLVertexArrayObject;
+  bareFirst?: number;
   buffer?: WebGLBuffer;
   /** The ledger's charge of `buffer` (render/gpu/allocation.ts). */
   charge?: Allocation;
@@ -201,6 +256,8 @@ interface Candidate {
 const SOLID_UPGRADE = TRIANGLES[1] - TRIANGLES[2];
 const CLOSE_UPGRADE = TRIANGLES[0] - TRIANGLES[1];
 const FOREGROUND_TREE_PIXELS = 20;
+/** Under this size no tier or detail factor gives a block solid crowns (treeSolidShare): its place in the queue for them does not matter. */
+const LOCK_NEAR_PIXELS = 12;
 
 export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: WorldTreesOptions): WorldTreesLayer {
   let drawFailure: ReturnType<typeof volumeFailure> | undefined;
@@ -262,6 +319,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   let coverageChangedAfterDraw = false;
   let coverageAt = -Infinity;
   let visibleCount = 0;
+  /** Some blocks are still on their way to their share of the tree budget. */
+  let thinning = false;
   let tick = 0,
     bytes = 0,
     sampleBytes = 0,
@@ -287,6 +346,11 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     reliefRevision = 0,
     content: TreeContent | undefined;
   let terrainSource: object | undefined;
+  /** The lock is on in this plan, and the farthest reach it still tries: lowered when the forest is too large for the card, until another map or a new
+   * choice of the option. */
+  let locked = false,
+    wasLocked = false,
+    lockLimit = Infinity;
   let distance = NaN,
     limits: TreeLimits = treeLimits(600);
   let submitted = false;
@@ -302,6 +366,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     coverageRevision++;
     if (slot.buffer) gl.deleteBuffer(slot.buffer);
     if (slot.vao) gl.deleteVertexArray(slot.vao);
+    if (slot.bareVao) gl.deleteVertexArray(slot.bareVao);
     slot.charge?.release();
     bytes -= slot.bytes;
     forgetSamples(slot);
@@ -330,6 +395,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       nextSource = options.terrainSource?.();
     if (nextSource !== terrainSource) {
       dropAll();
+      lockLimit = Infinity;
       terrainSource = nextSource;
     }
     // Sprites and meshes have different placements and bindings. Retain the inactive look within the same budget.
@@ -381,33 +447,42 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
   };
 
   /** The GPU tests the fine size and radius of each root. Changes of view never repack a resident block. */
-  function writeInstances(slot: Slot, ordered: Float32Array): void {
+  function writeInstances(slot: Slot, ordered: Float32Array, bareFirst?: number): void {
     const vao = gl.createVertexArray(),
-      buffer = gl.createBuffer();
+      buffer = gl.createBuffer(),
+      bareVao = bareFirst === undefined ? null : gl.createVertexArray();
     try {
       if (!vao || !buffer) throw new Error('World trees: no vertex array or buffer for a block');
-      gl.bindVertexArray(vao);
-      if (program && !source?.painted) {
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, program.indices);
-        gl.bindBuffer(gl.ARRAY_BUFFER, program.vertices);
-        gl.enableVertexAttribArray(3);
-        gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       submitted = true;
-      gl.bufferData(gl.ARRAY_BUFFER, ordered, gl.STATIC_DRAW);
-      for (let i = 0; i < 3; i++) {
-        gl.enableVertexAttribArray(i);
-        gl.vertexAttribPointer(i, 4, gl.FLOAT, false, TREE_STRIDE * 4, i * 16);
-        gl.vertexAttribDivisor(i, 1);
+      for (const target of [vao, bareVao]) {
+        if (!target) continue;
+        gl.bindVertexArray(target);
+        if (program && !source?.painted) {
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, program.indices);
+          gl.bindBuffer(gl.ARRAY_BUFFER, program.vertices);
+          gl.enableVertexAttribArray(3);
+          gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 0, 0);
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        if (target === vao) gl.bufferData(gl.ARRAY_BUFFER, ordered, gl.STATIC_DRAW);
+        for (let i = 0; i < 3; i++) {
+          gl.enableVertexAttribArray(i);
+          gl.vertexAttribPointer(i, 4, gl.FLOAT, false, TREE_STRIDE * 4, i * 16 + (target === vao ? 0 : bareFirst! * TREE_STRIDE * 4));
+          gl.vertexAttribDivisor(i, 1);
+        }
       }
       slot.vao = vao;
+      if (bareVao) {
+        slot.bareVao = bareVao;
+        slot.bareFirst = bareFirst;
+      }
       slot.buffer = buffer;
     } finally {
       gl.bindVertexArray(null);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
       if (!slot.buffer) {
         if (vao) gl.deleteVertexArray(vao);
+        if (bareVao) gl.deleteVertexArray(bareVao);
         if (buffer) gl.deleteBuffer(buffer);
       }
     }
@@ -496,7 +571,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           ordered.set(data.subarray(start, start + TREE_STRIDE), (leafless ? bareAt++ : leafAt++) * TREE_STRIDE);
         }
       }
-      writeInstances(slot, ordered);
+      writeInstances(slot, ordered, bare ? count - bare : undefined);
       slot.charge = gpuContext(gl).ledger.charge({ owner: 'trees:blocks', bytes: slot.bytes, priority: 'required' });
       // A block rebuilt in place (a publication it failed to revalidate) keeps the size and range hysteresis of the stand
       // it replaces: judged afresh at the strict thresholds, a stand holding the crowns near the boundary handed them back.
@@ -530,7 +605,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             if (cache.size <= EMPTY_SLOTS_KEPT) break;
           }
     reclaimSamples();
-    const budget = options.budgetBytes ?? treeMemoryBudget(distance);
+    // A locked forest is large: it leaves the greater part of the context's memory to the map.
+    const budget = Math.min(options.budgetBytes ?? treeMemoryBudget(distance), locked ? LOCK_MEMORY * gpuContext(gl).ledger.limit : Infinity);
     if (bytes <= budget || gpuReclaimed === tick) return false;
     // Large ranges can retain thousands of blocks. Order once instead of scanning the whole cache for every
     // eviction; lowering the distance must not turn reclamation into a quadratic, unbounded work slice.
@@ -544,6 +620,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     }
     // Every block left was drawn last frame: none can go before the next one.
     if (bytes > target) gpuReclaimed = tick;
+    if (locked && bytes > budget) shrinkLock();
     return false;
   };
   /** Over the CPU sample budget (both caches), the samples of the blocks used least recently go first, the last frame's
@@ -616,6 +693,13 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     return pending;
   };
 
+  /** The locked forest does not fit: a smaller one, and under LOCK_LEAST the trees of an unlocked view. */
+  const shrinkLock = (): void => {
+    lockLimit = distance * 0.8;
+    plannedRelief = -1;
+    options.invalidate();
+  };
+
   /** The stream plan depends on the view and terrain. Installing a block only advances its cursor. */
   function plan(frame: LiveFrame, relief: TerrainHeights): void {
     const camera = frame.camera,
@@ -632,9 +716,36 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       tier = TREE_TIERS[nextTier];
       detail = new DetailBudget(tier.floor, tier.max, 1);
     }
-    const nextDistance = clampTreeDistance(options.distance());
+    const wantsLock = !!options.locked?.();
+    if (!wantsLock) lockLimit = Infinity;
+    locked = wantsLock && lockLimit >= LOCK_LEAST;
+    const chosen = clampTreeDistance(options.distance()),
+      nextDistance = locked ? clampTreeDistance(Math.min(lockLimit, treeLockReach(chosen, getViewDepth()))) : chosen;
     const factor = detail.value;
-    const pose = [factor, tier.budget, tier.solid, tier.close, ...camera.targetViewProjection, tx, ty, tz, gx, gy, gz, rise, focal, closest, camera.pitch, camera.distance, frame.cssW, frame.cssH, Number(Number.isFinite(frame.view.eye)), relief.exaggeration];
+    const pose = [
+      factor,
+      tier.budget,
+      tier.solid,
+      tier.close,
+      ...camera.targetViewProjection,
+      tx,
+      ty,
+      tz,
+      gx,
+      gy,
+      gz,
+      rise,
+      focal,
+      closest,
+      camera.pitch,
+      camera.distance,
+      frame.cssW,
+      frame.cssH,
+      Number(Number.isFinite(frame.view.eye)),
+      relief.exaggeration,
+      Number(locked),
+      Number(locked && !frame.moving),
+    ];
     const poseChanged = distance !== nextDistance || pose.some((v, i) => v !== lastPose[i]);
     if (plannedRelief === reliefRevision && !poseChanged) return;
     lastPose = pose;
@@ -657,19 +768,24 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     planned.gx = gx;
     planned.gy = gy;
     planned.eye = !overhead && !sameCentre;
-    if (nextDistance !== distance) {
+    if (nextDistance !== distance || locked !== wasLocked) {
       distance = nextDistance;
+      wasLocked = locked;
       limits = treeLimits(distance);
+      if (locked) limits.near = 0.85 * limits.far;
     }
     // Billboards dissolve in with the tilt past their plan angle; the flat crowns leave only once they stand whole.
-    approach = coverage.opacity(frame, relief, distance) * (source?.painted ? billboardTilt(camera.pitch) : 1);
-    if (!approach && !overhead && camera.distance > 1.6 * distance) return;
+    approach = (locked ? Number(!overhead) : coverage.opacity(frame, relief, distance)) * (source?.painted ? billboardTilt(camera.pitch) : 1);
+    // Trees still lying down keep their blocks although the view has left their range.
+    const showing = approach > 0 || opacity > 0;
+    if (!showing && !overhead && camera.distance > 1.6 * distance) return;
     volume.set(camera);
-    reliefPixels = focal * rise * Math.abs(Math.sin(camera.pitch));
+    // Locked trees go by their crowns, seen from any angle, and only where they are a speck.
+    reliefPixels = locked ? LOCK_SIZE * focal : focal * rise * Math.abs(Math.sin(camera.pitch));
     // Warm a small stand around an overhead or approaching view before the first visible frame.
-    const far = !approach ? Math.min(limits.far, TREES_BLOCK * 1.5) : limits.far,
+    const far = !showing ? Math.min(limits.far, TREES_BLOCK * 1.5) : limits.far,
       far2 = far * far,
-      streamFar = approach ? far + PREFETCH_M : far,
+      streamFar = showing ? far + PREFETCH_M : far,
       streamFar2 = streamFar * streamFar,
       streamRadius = Math.hypot(TREES_BLOCK * 0.71 + 16, 80 * rise),
       last = Math.ceil(relief.width / TREES_BLOCK) - 1;
@@ -702,7 +818,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
           const gapToDisc = atEye || sameCentre ? gap : Math.min(gap, gapSquared(minX, minY, gx, gy));
           if (slot?.count) locateStand(slot, minX, minY, frame);
           if (gapToDisc > far2 || (!slot?.inView && !volume.sees(x, y, z, streamRadius))) {
-            if (approach && volume.sees(x, y, z, streamRadius + PREFETCH_M)) {
+            // A locked forest is built all around at rest: a zoom out finds it standing.
+            if (showing && ((locked && !frame.moving) || volume.sees(x, y, z, streamRadius + PREFETCH_M))) {
               const ring = (prefetchPool[prefetchPooled++] ??= { key: 0, distance2: 0 });
               ring.key = key;
               ring.distance2 = x * x + y * y;
@@ -726,15 +843,26 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     disc(tx, ty, false);
     if (!overhead && !sameCentre) disc(gx, gy, true);
     // A low orbit sees the camera-side blocks first. The overhead prewarm still follows the target.
-    foregroundFirst = approach > 0 && camera.pitch >= Math.PI / 3;
-    candidates.sort((a, b) => (foregroundFirst ? Math.max(closest, a.depth) - Math.max(closest, b.depth) : 0) || a.distance2 - b.distance2 || a.key - b.key);
+    foregroundFirst = showing && camera.pitch >= Math.PI / 3;
+    // Everything built, there is no queue to order: a locked view holds thousands of blocks.
+    if (!locked || candidates.some(({ key }) => slots.get(key)?.checked !== revision)) candidates.sort((a, b) => (foregroundFirst ? Math.max(closest, a.depth) - Math.max(closest, b.depth) : 0) || a.distance2 - b.distance2 || a.key - b.key);
     if (candidates.length > TREE_MAX_BLOCKS) candidates.length = TREE_MAX_BLOCKS;
     for (const candidate of candidates) {
       wanted.add(candidate.key);
-      byDepth.push(candidate);
+      if (!locked || candidate.pixels >= LOCK_NEAR_PIXELS) byDepth.push(candidate);
     }
     prefetchOrdered = prefetch.length < 2;
     byDepth.sort((a, b) => a.depth - b.depth || a.key - b.key);
+    if (locked) {
+      // Every tree of every block, whatever their order: the reach gives way, not the density.
+      for (const candidate of candidates) if (candidate.pixels < LOCK_NEAR_PIXELS) byDepth.push(candidate);
+      foregroundLimit = backgroundLimit = Infinity;
+      let trees = 0;
+      for (const { key } of byDepth) trees += slots.get(key)?.count ?? 0;
+      if (trees > LOCK_TREES) shrinkLock();
+      if (building && !wanted.has(building.key) && !buildingPrefetched) building = undefined;
+      return;
+    }
     // Keep silhouettes in every visible block. A large projected crown gets more of the budget, with unused
     // shares from sparse blocks returned to the rest of the view.
     const firstSmall = foregroundFirst ? byDepth.findIndex(candidate => candidate.pixels < FOREGROUND_TREE_PIXELS) : 0;
@@ -791,6 +919,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     return true;
   };
 
+  /** No tree of the block is large enough on screen to be drawn (treesFade.ts treeGrowth). */
+  const speck = (slot: Slot, key: number): boolean => {
+    const x = ((key % 65536) + 0.5) * TREES_BLOCK - planned.tx,
+      y = (Math.floor(key / 65536) + 0.5) * TREES_BLOCK - planned.ty,
+      z = (slot.low + slot.high) * 0.5 * heights!.exaggeration * planned.rise - planned.tz;
+    return slot.top * VEGETATION_BILLBOARD_SCALE.max * reliefPixels < TREE_LEAST_PIXELS * Math.max(0.5, volume.depth(x, y, z) - TREES_BLOCK);
+  };
+
   /** Reuse the draw ranges until the view or its installed blocks change. */
   function prepare(frame: LiveFrame): void {
     const camera = frame.camera;
@@ -799,11 +935,19 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     const relief = heights;
     if (standing && relief) {
       detail.note(frame.now, !!frame.moving);
+      // At rest every block takes its share at once, and the compositor dissolves into it (restDissolve.ts).
+      if (thinning && !frame.moving) {
+        thinning = false;
+        viewRevision++;
+        plannedRelief = -1;
+      }
       plan(frame, relief);
     }
     const shownBefore = opacity;
-    opacity = standing && relief && inputs ? standUp.at(approach, frame) : standUp.reset();
+    opacity = standing && relief && inputs ? standUp.at(approach, frame, locked) : standUp.reset(frame.now ?? performance.now());
     if (opacity !== shownBefore) prepared = false;
+    // The last tree is down: the next plan is that of a view without trees.
+    if (!opacity && shownBefore) plannedRelief = -1;
     // Checked on every query: the last fade ends in a draw (appearance), which leaves the prepared ranges as they are.
     if (crownsAway && !established && standsWhole()) {
       established = true;
@@ -813,6 +957,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     prepared = true;
     wasStanding = standing;
     tick++;
+    thinning = false;
     visibleCount = 0;
     let cut = 0;
     stats.opacity = opacity;
@@ -836,7 +981,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         slot.used = tick;
         if (!slot.count || !slot.inView) continue;
         if (slot.checked !== revision && buildings && slot.town !== buildings.blockKey(key % 65536, Math.floor(key / 65536))) continue;
-        const all = Math.min(foregroundFirst && pixels >= FOREGROUND_TREE_PIXELS ? foregroundLimit : backgroundLimit, slot.count);
+        const all = Math.min(foregroundFirst && pixels >= FOREGROUND_TREE_PIXELS ? foregroundLimit : backgroundLimit, locked && speck(slot, key) ? 0 : slot.count);
         visible[visibleCount] = slot;
         visibleKey[visibleCount] = key;
         visibleAll[visibleCount] = all;
@@ -852,6 +997,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       const budget = treeTriangleBudget(limits.far) * 0.25 * detail.value * tier.budget;
       let detailLeft = budget;
       let baseLeft = Math.floor((treeTriangleBudget(limits.far) * 0.75) / (source?.painted ? 2 : TRIANGLES[2])) - candidates.length;
+      if (locked) baseLeft = Infinity;
       // Preserve already presented LODs as other blocks arrive at this pose.
       for (const { range } of visible)
         if (range?.view === viewRevision) {
@@ -862,8 +1008,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         const slot = visible[i];
         let range = slot.range;
         if (range?.view !== viewRevision) {
-          const all = Math.min(visibleAll[i], Math.max(1, baseLeft + 1));
-          baseLeft -= Math.max(0, all - 1);
+          const share = Math.min(visibleAll[i], Math.max(1, baseLeft + 1));
+          baseLeft -= Math.max(0, share - 1);
+          let all = share;
+          if (frame.moving && !locked && range && slot.drawn === tick - 1) {
+            const step = Math.ceil(slot.count * THIN_STEP);
+            all = Math.max(range.all - step, Math.min(range.all + step, share));
+            thinning ||= all !== share;
+          }
           const solid = Math.min(all, visibleSolid[i]),
             close = Math.min(solid, visibleClose[i]);
           const extra = solid * SOLID_UPGRADE + close * CLOSE_UPGRADE;
@@ -1022,7 +1174,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         for (let bx = Math.floor(minX / TREES_BLOCK); bx < Math.ceil(maxX / TREES_BLOCK); bx++) {
           const key = by * 65536 + bx,
             slot = slots.get(key),
-            coming = established && !grass && wanted.has(key);
+            // A zoom out over a locked forest may find many blocks not built yet: their painted crowns stay until they are.
+            coming = established && !grass && wanted.has(key) && (!locked || slot?.checked === revision);
           if (grass || !slot?.fullRange) {
             const x0 = Math.max(minX, bx * TREES_BLOCK),
               x1 = Math.min(maxX, (bx + 1) * TREES_BLOCK),
@@ -1062,6 +1215,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     ready: () => !drawFailure,
     failure: () => drawFailure,
     pendingPresentation: () => !drawFailure && (presentationPending || (wasStanding && !!stats.opacity && (cursor < candidates.length || (!!building && wanted.has(building.key))))) && options.shown(),
+    changing: () => standUp.moving || presentationPending,
     submittedWork: () => submitted,
     work(budgetMs, frame) {
       submitted = false;
@@ -1076,7 +1230,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       const overhead = frame.camera.pitch <= planAngle();
       if (overhead && frame.moving) return false;
       plan(frame, terrain);
-      if (!candidates.length && !prefetch.length) return false;
+      // Nothing is built for trees that are lying down.
+      if ((!approach && opacity > 0) || (!candidates.length && !prefetch.length)) return false;
       const linked = link();
       let redraw = false;
       for (;;) {
@@ -1160,6 +1315,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               gl.uniform3f(u.eye, camera.eye[0] - tx, camera.eye[1] - ty, camera.eye[2] - tz);
               gl.uniform3f(u.treeLight, VOLUME_LIGHT[0], VOLUME_LIGHT[1], VOLUME_LIGHT[2]);
               gl.uniform1f(u.fogDistance, hazeDistance(camera));
+              gl.uniform1f(u.uFocal, camera.focal / frame.dpr);
               gl.uniform4f(u.uTreeFade, limits.near, far, reliefPixels, opacity);
               gl.uniform1i(u.uNight, options.night?.() ? 1 : 0);
               const palette = options.palette?.() ?? SATELLITE_TREES,
@@ -1172,6 +1328,10 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
                 branches = season.leafless ? BRANCH_LEVEL : 0;
               gl.uniform4fv(u.uSeasonColour, season.colour);
               gl.uniform4fv(u.uFruitSnow, season.fruitSnow);
+              gl.uniform3fv(u.uWoodTint, season.wood.tint);
+              gl.uniform3fv(u.uWoodNeedle, season.wood.needle);
+              gl.uniform3fv(u.uWoodFloor, season.wood.floor);
+              gl.uniform4fv(u.uWoodOpen, season.wood.open);
               gl.uniform2fv(u.uSnowBand, season.snowBand);
               gl.uniform1fv(u['uSnowLut[0]'], season.snowLut);
               let previousLevel = -1,
@@ -1184,7 +1344,9 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
                   gl.uniform1i(u.uSegments, mesh.segments);
                   previousLevel = level;
                 }
-                if (slot.first !== first) {
+                if (slot.bareFirst === first && first) gl.bindVertexArray(slot.bareVao!);
+                else if (slot.bareFirst !== undefined) gl.bindVertexArray(slot.vao!);
+                if (slot.first !== first && (slot.bareFirst !== first || !first)) {
                   gl.bindBuffer(gl.ARRAY_BUFFER, slot.buffer!);
                   for (let a = 0; a < 3; a++) gl.vertexAttribPointer(a, 4, gl.FLOAT, false, TREE_STRIDE * 4, first * TREE_STRIDE * 4 + a * 16);
                   slot.first = first;

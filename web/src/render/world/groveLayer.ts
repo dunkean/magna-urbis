@@ -1,5 +1,6 @@
 import { GROVE_INSTANCE_GLSL, GROVE_LOBE_LEVELS, type GroveInstances } from '../city3d/groveInstances';
 import { cityPaletteLook } from '../style/cityPalette';
+import { townCrownTint } from '../cityGrove';
 import type { LiveFrame, LiveLayerStats } from '../live/contract';
 import { WORLD_BUILDING_FS } from './buildingsShader';
 import { CAVE_DUSK, caveFogRange, type WorldCave } from './cave';
@@ -35,6 +36,8 @@ uniform mat4 uProjection;
 uniform vec3 uBlock,uEye;
 uniform float uRise,uExaggeration,uRoofInkDpr;
 uniform bool uTop;
+uniform vec4 uCrown; // the date's tint of the town greens: offset (rgb) and scale
+uniform float uCrownSnow;
 out vec3 n,base,facadePosition,grainPosition,houseUv,roofEdge;
 out float vDistance;
 flat out float materialClass,townGain,houseLayer,planGrainFade,flatCoverDirection;
@@ -46,6 +49,7 @@ void main(){
   float height=aSeat.w*uExaggeration+max(h,0.)+min(h,0.)*uExaggeration;
   vec3 world=vec3(uBlock.xy+p.xy,height*uRise+uBlock.z);
   n=groveNormal();base=groveColor();
+  if(abs(aRootColor.w-1.)>.5)base=mix(base*uCrown.w+uCrown.rgb,vec3(.945,.953,.937),uCrownSnow*smoothstep(.2,.8,n.y));
   facadePosition=vec3(p.x,h,p.y);grainPosition=facadePosition;
   vDistance=length(world-uEye);
   materialClass=townGain=houseLayer=planGrainFade=flatCoverDirection=0.;
@@ -56,7 +60,7 @@ void main(){
   if(uTop)gl_Position.z=clamp(-height*.00001,-.95,.95);
 }`;
 
-const UNIFORMS = ['uProjection', 'uBlock', 'uEye', 'uRise', 'uExaggeration', 'uTop', 'uAir', 'uHaze', 'uNight', 'uCave', 'uRoofInkDpr', 'uRoofInk', 'uRoofInkWidth'] as const;
+const UNIFORMS = ['uProjection', 'uBlock', 'uEye', 'uRise', 'uExaggeration', 'uTop', 'uAir', 'uHaze', 'uNight', 'uCave', 'uRoofInkDpr', 'uRoofInk', 'uRoofInkWidth', 'uCrown', 'uCrownSnow'] as const;
 
 export class WorldGroveLayer {
   private readonly buffers: GroveBuffers;
@@ -114,6 +118,9 @@ export class WorldGroveLayer {
       gl.uniform2f(u.uAir, hazeDistance(camera), rise);
       gl.uniform3f(u.uHaze, haze[0], haze[1], haze[2]);
       gl.uniform1i(u.uNight, night);
+      const crown = src.painted ? undefined : townCrownTint(this.buffers.blocks[0]?.block.bounds[2] ?? 0);
+      gl.uniform4f(u.uCrown, crown?.offset[0] ?? 0, crown?.offset[1] ?? 0, crown?.offset[2] ?? 0, crown?.scale ?? 1);
+      gl.uniform1f(u.uCrownSnow, crown?.snow ?? 0);
       gl.uniform1f(u.uRoofInkDpr, ink?.dpr ?? 0);
       if (ink) {
         gl.uniform4fv(u.uRoofInk, ink.rgba);

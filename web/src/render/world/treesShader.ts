@@ -2,7 +2,7 @@
 import fruitCrown from '../ground/modules/fruitCrown.glsl?raw';
 import { PAPER_WASH_GLSL } from '../live/materialLight';
 import { SNOW_LUT, TREE_DECIDUOUS, TREE_FRUIT, TREE_LARCH, TREE_NEEDLE, TREE_PROFILE_GLSL } from '../terrain3dTrees';
-import { TREE_FADE_FS, TREE_FADE_VS } from './treesFade';
+import { TREE_FADE_VS } from './treesFade';
 
 interface TreeMesh {
   segments: number;
@@ -96,6 +96,7 @@ uniform vec4 uBlock; // origin relative to target, terrain height offset, stream
 uniform vec2 uRelief;
 
 uniform highp int uSegments;
+uniform float uFocal; // CSS pixels of a metre at a metre
 uniform vec3 uFacing; // screen-right direction on the ground (xy), vertical component toward the eye (z)
 uniform vec3 uTreeUp;
 uniform vec3 uTrunk;
@@ -109,10 +110,15 @@ uniform vec4 uSeasonColour; // crown leaf, broadleaf autumn, larch gold, fruit s
 uniform vec4 uFruitSnow;    // fruit leaf, fruit autumn, conifer snow load, broadleaf snow load
 uniform vec2 uSnowBand;     // altitudes (m) of the first and last snow samples
 uniform float uSnowLut[${SNOW_LUT}];
+// The painted woods of the zone from afar (treesLayer.ts woodLook): tints of the broadleaves and the firs, floor, and open sward with its share in leaf.
+uniform vec3 uWoodTint;
+uniform vec3 uWoodNeedle;
+uniform vec3 uWoodFloor;
+uniform vec4 uWoodOpen;
 out vec3 colour;
 out vec3 grain;
 out vec3 ray;
-flat out vec3 crownAlbedo;
+flat out vec4 crownAlbedo; // colour before the haze, and the haze
 flat out vec3 crownCentre;
 flat out vec4 crownAxes; // xyz radii, w marks a distant fir
 flat out vec3 crownRotation; // cosine, sine, grain offset
@@ -120,10 +126,12 @@ flat out vec3 crownRotation; // cosine, sine, grain offset
 ${TREE_PROFILE_GLSL}
 ${TREE_FADE_VS}
 ${PAPER_WASH_GLSL}
-const float WORLD_NEEDLE_R[6]=float[6](1.,.69,.86,.51,.61,0.);
+// One outline for the fir at its three mesh budgets: the far card's two slopes follow these rings.
+const float WORLD_NEEDLE_R[6]=float[6](1.,.64,.82,.42,.5,0.);
 // Larch gold, broadleaf autumn hues, fruit trees through the year and leaf fall, as the instances once baked them.
-vec3 seasonColour(vec3 c,int flags,float tint){
-  vec3 bare=vec3(.31,.27,.23)*(.85+.3*tint);
+// far: the twigs of a wood seen as a whole take the painted ones' colour.
+vec3 seasonColour(vec3 c,int flags,float tint,float far){
+  vec3 bare=mix(vec3(.31,.27,.23),vec3(.21,.18,.16),far)*(.85+.3*tint);
   if((flags&${TREE_LARCH})!=0)c=mix(mix(c,vec3(.7,.52,.17)*(.9+.2*tint),uSeasonColour.z),bare,1.-uSeasonColour.x);
   if((flags&${TREE_DECIDUOUS})!=0){
     if(uSeasonColour.y>0.){
@@ -138,20 +146,36 @@ vec3 seasonColour(vec3 c,int flags,float tint){
   if((flags&${TREE_FRUIT})!=0)c=mix(mix(c*mix(vec3(1.),vec3(.88,1.0882353,1.0666667),uSeasonColour.w),vec3(.47,.34,.12),uFruitSnow.y),bare,1.-uFruitSnow.x);
   return c;
 }
-// Snow on level ground at an altitude (m), and the share a crown holds.
-float snowLoad(float z,int flags){
+// The painted crowns are lit from above and look the same from every side. A standing crown is shaded on the side turned away from the light: a whole
+// wood was darker against the light than the painted one beyond it, and lighter with it. Where crowns are small, or near the end of the standing woods,
+// their mean tone over the faces in view is brought to the painted one; each keeps its own relief. The mean is that of a sphere at this phase angle.
+float woodTone(vec3 toEye){
+  float c=clamp(dot(toEye,treeLight),-1.,1.);
+  float facing=(sqrt(1.-c*c)+(3.14159265-acos(c))*c)*.21220659;
+  return 1.025*(.82+.52*treeLight.z)/(.82+.52*facing);
+}
+// Share (0..1) of a tree that is seen as part of the wood rather than for itself.
+float woodShare(float radius,float metres){
+  return max(1.-smoothstep(6.,24.,2.*radius*uFocal/max(1.,metres)),smoothstep(.45,.95,metres/uTreeFade.x));
+}
+// The painted woods show their floor between the crowns, and through those that lose their leaves; the standing trees hide it. In leaf the floor is as
+// green as the crowns. Its share in an autumn wood, through a bare tree, beside a fir of a bare wood, and through a
+// crown that lost part of its leaves.
+const vec4 WOOD_GAPS=vec4(.17,.85,.3,.6);
+// Snow on level ground at an altitude (m).
+float snowCover(float z){
   float t=clamp((z-uSnowBand.x)/(uSnowBand.y-uSnowBand.x),0.,1.)*${SNOW_LUT - 1}.;
   int i=min(int(t),${SNOW_LUT - 2});
-  return mix(uSnowLut[i],uSnowLut[i+1],t-float(i))*((flags&${TREE_NEEDLE})!=0?uFruitSnow.z:uFruitSnow.w);
+  return mix(uSnowLut[i],uSnowLut[i+1],t-float(i));
 }
 void main(){
   vec2 place=uBlock.xy+treeBase.xy;
   int id=int(meshVertex.x),form=int(treeShape.z+.5);
   bool spire=form==1,parasol=form>=2,needle=form==1||form==3;
-  vTreeAlpha=treeAlpha(vec3(place,treeBase.z*uRelief.x+uBlock.z),treeShape.x,treeShape.w);
-  if(vTreeAlpha<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-  float h=treeShape.x,r=treeBase.w,bottom=clamp(h-treeShape.y,.02*h,.75*h);
-  float stem=max(max(needle?h/90.:h/64.,r/(needle?8.:12.)),.17);
+  float grown=treeGrowth(vec3(place,treeBase.z*uRelief.x+uBlock.z),treeShape.x,treeShape.w);
+  if(grown<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  float h=treeShape.x*grown,r=treeBase.w*grown,bottom=clamp(h-treeShape.y*grown,.02*h,.75*h);
+  float stem=max(max(needle?h/90.:h/64.,r/(needle?8.:12.)),.17*grown);
   float u=0.,width=stem,y=0.;
   vec3 contour=vec3(0.);
   vec2 dir,offset=vec2(0.),phase=vec2(cos(treeShape.w),sin(treeShape.w));
@@ -192,7 +216,8 @@ void main(){
       width*=spire?mix(1.,.88,meshVertex.y):1.+.09*dot(dir,vec2(.8,-.6));
       y=mix(bottom,h,u);
     }
-    normal=trunk?vec3(dir,0.):normalize(vec3(dir*(u>=1.?0.:1.),spire?.42:(u-.32)*2.6));
+    // A fir is lit as its far card is: a change of mesh shows neither in its outline nor in its tone.
+    normal=trunk?vec3(dir,0.):spire?normalize(vec3(dir*(u>=1.?0.:1.)/r,.96/(h-bottom))):normalize(vec3(dir*(u>=1.?0.:1.),(u-.32)*2.6));
   }
   if(!trunk&&parasol)offset+=phase*(.14*r*u);
   vec2 local=offset+dir*width;
@@ -221,16 +246,29 @@ void main(){
   vec2 grainUv=parasol&&!trunk?vec2(chart.x,chart.y+.32*y):vec2(chart.x+.71*chart.y,y+.29*chart.y);
   grain=uSegments>0?vec3(grainUv*(trunk?vec2(3.6,.72):vec2(spire?2.1:1.42,1.56))+phase*47.,trunk?.34:spire?.26:.35):contour;
   int flags=int(treeColor.w+.5);
-  vec3 tint=trunk?uTrunk:seasonColour(treeColor.rgb,flags,treeShape.w/6.2831853);
+  float metres=length(eye-crownCentre),share=trunk&&uSegments>=0?0.:woodShare(r,metres);
+  vec3 tint=trunk?uTrunk:seasonColour(treeColor.rgb,flags,treeShape.w/6.2831853,share);
   if(uSegments<0)tint=vec3(.26,.235,.21)*(uSegments==-1?meshVertex.w:1.);
+  bool falls=(flags&${TREE_DECIDUOUS | TREE_LARCH})!=0;
+  float lying=snowCover(treeBase.z),bareness=1.-uSeasonColour.x;
+  if(falls||needle){
+    if(uSegments>=0)tint*=mix(vec3(1.),needle?uWoodNeedle:uWoodTint,share);
+    const vec3 lyingSnow=vec3(.9,.94,.95);
+    vec3 floorTone=mix(uWoodFloor*(1.-.15*uSeasonColour.y),lyingSnow,lying);
+    tint=mix(tint,floorTone,share*(uSegments<0?mix(WOOD_GAPS.y,1.,lying):falls?WOOD_GAPS.x*uSeasonColour.y+WOOD_GAPS.w*bareness:WOOD_GAPS.z*bareness));
+    if(uSegments>=0)tint=mix(tint,mix(uWoodOpen.rgb,lyingSnow,lying),share*uWoodOpen.a);
+  }
   bool paper=uPaper.a>0.;
   // Diffuse skylight on satellite foliage matches the lifted dark colours of the
   // terrain material. Paper foliage takes the wash of its ground instead.
   vec3 sky=vec3(.77,.85,.88);
   if(!trunk&&!paper)tint=mix(tint,sky,.065);
-  float load=snowLoad(treeBase.z,flags);
+  // The painted firs show their dark boughs through the snow, a standing one from above mostly its load.
+  float load=lying*((flags&${TREE_NEEDLE})!=0?uFruitSnow.z*(1.-.25*share):uFruitSnow.w);
   float snow=solidCrown?min(load/.45,.95):uSegments<0?load*u:trunk?0.:min(load/.45*mix(.45,1.35,u),.95);
-  float lit=(.9+.4*max(dot(normal,treeLight),0.))/(.9+.4*max(treeLight.z,0.));
+  bool firMesh=spire&&!trunk&&uSegments>0;
+  vec2 light=firMesh?vec2(.82,.52):vec2(.9,.4);
+  float lit=(light.x+light.y*max(dot(normal,treeLight),0.))/(light.x+light.y*max(treeLight.z,0.));
   // Painted satellite: the seasoned, snowed Satellite colour through the ground's paper wash, as the 2D crown it replaces
   // (materialLight.ts paperMaterial over crownShade.glsl): the same olive by lightness, autumn hue and warm snow. Crowns are
   // canopy; bare limbs are washed by their colour alone, as the ground's thin bareCrown limbs are; the stem keeps its bark.
@@ -240,12 +278,14 @@ void main(){
     albedo=paperWash(albedo,0.,uSegments<0?0.:1.,uPaper.rgb);
     lit=mix(lit,1.,.5*snow);
   }
-  colour=solidCrown?albedo:albedo*lit*mix(.84,1.,u);
+  colour=solidCrown?albedo:albedo*lit*(firMesh?1.:mix(.84,1.,u));
   if(uNight==1)colour*=vec3(.149,.196,.31);
+  colour*=mix(1.,woodTone((eye-crownCentre)/max(metres,.001)),share);
   vec3 d=((solidCrown?crownCentre:pos)-eye)/fogDistance;
   float fog=min(.62,1.-exp(-dot(d,d)*.11));
+  // The fragment shades a solid crown first, then lays the haze over it: shaded with it, the far woods darkened the haze itself.
+  crownAlbedo=vec4(colour,fog);
   colour=mix(colour,uNight==1?vec3(.018,.028,.065):sky,fog);
-  crownAlbedo=colour;
 }`;
 
 /** Opaque silhouettes. Only the outside corners of the far crown card are clipped. */
@@ -254,7 +294,7 @@ precision highp float;
 in vec3 colour;
 in vec3 grain;
 in vec3 ray;
-flat in vec3 crownAlbedo;
+flat in vec4 crownAlbedo;
 flat in vec3 crownCentre;
 flat in vec4 crownAxes;
 flat in vec3 crownRotation;
@@ -262,7 +302,7 @@ uniform vec3 eye;
 uniform vec3 treeLight;
 uniform mat4 uProjection;
 uniform highp int uSegments;
-${TREE_FADE_FS}
+uniform highp int uNight;
 out vec4 color;
 float grainHash(vec2 p){
   vec3 q=fract(vec3(p.xyx)*.1031);
@@ -288,7 +328,6 @@ const vec3 broadFaces[6]=vec3[6](
   vec3(.52573,.85065,0.),vec3(-.52573,.85065,0.),
   vec3(.85065,0.,.52573),vec3(-.85065,0.,.52573));
 void main(){
-  fadeTree();
   vec3 base=colour;
   gl_FragDepth=gl_FragCoord.z;
   if(crownAxes.x>0.){
@@ -323,11 +362,12 @@ void main(){
         }
       }
     }else if(fir){
-      // The far silhouette has a horizontal underside and a taper even when viewed obliquely.
+      // The far silhouette has a horizontal underside and the two slopes of the meshes' rings (WORLD_NEEDLE_R).
       clipFace(vec3(0.,0.,-1.),1.,p0,v,span,nearN,farN);
       vec2 dir=vec2(1.,0.);
       for(int i=0;i<8;i++){
-        clipFace(vec3(dir,.48),.48,p0,v,span,nearN,farN);
+        clipFace(vec3(dir,.354),.566,p0,v,span,nearN,farN);
+        clipFace(vec3(dir,.657),.657,p0,v,span,nearN,farN);
         dir=.70710678*vec2(dir.x-dir.y,dir.x+dir.y);
       }
     }else{
@@ -353,13 +393,13 @@ void main(){
     vec3 p=vec3(turn*surface.xy,surface.z)*4.+crownRotation.z;
     float detail=1.-smoothstep(.35,.9,max(length(dFdx(p)),length(dFdy(p))));
     float lit=(.82+.52*max(dot(normal,treeLight),0.))/(.82+.52*treeLight.z);
-    base=crownAlbedo*lit;
+    base=crownAlbedo.rgb*lit;
     if(detail>0.){
       float slice=floor(p.z),f=fract(p.z);
       float noise=mix(grainNoise(p.xy+vec2(17.,37.)*slice),grainNoise(p.xy+vec2(17.,37.)*(slice+1.)),f*f*(3.-2.*f));
       base*=1.+(fir?.22:.48)*detail*noise;
     }
-    color=vec4(base,1.);
+    color=vec4(mix(base,uNight==1?vec3(.018,.028,.065):vec3(.77,.85,.88),crownAlbedo.a),1.);
     return;
   }
   if(uSegments==0&&grain.z>.5){

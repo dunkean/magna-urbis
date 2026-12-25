@@ -137,7 +137,7 @@ export function styleDefinition(input: StyleDefinitionInput): StyleDefinition {
       id: 'treesDrawn',
       title: ['3D trees drawn', 'Arbres 3D dessinés'],
       condition: ['Tilted view, the 3D trees switch on, the forest shown, and not Light quality.', 'Vue inclinée, commande Arbres 3D activée, forêt affichée, et qualité autre que Légère.'],
-      values: { trees3d: orbit.city.trees3d, light, distanceM: treesPass?.distance ?? orbit.city.treeDistance, distanceRange: `${TREE_DISTANCE_MIN}–${TREE_DISTANCE_MAX} m` },
+      values: { trees3d: orbit.city.trees3d, light, distanceM: treesPass?.distance ?? orbit.city.treeDistance, distanceRange: `${TREE_DISTANCE_MIN}–${TREE_DISTANCE_MAX} m`, always: orbit.city.treesLock },
       now: tilted ? !!treesPass?.enabled : undefined,
     },
     {

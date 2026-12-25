@@ -54,6 +54,7 @@ export function styleSnapshot(appearance: V2Appearance): StyleAppearance {
   if (own.city) {
     delete own.city.trees3d;
     delete own.city.treeDistance;
+    delete own.city.treesLock;
     if (!Object.keys(own.city).length) delete own.city;
   }
   return own;
@@ -72,7 +73,7 @@ export function applySnapshot(settings: V2Settings, snapshot: StyleAppearance, b
     next.composition.effects = { ...next.composition.effects, season, ambience, lighting: { ...lighting } };
     if (calendar) next.composition.effects.calendar = { ...calendar };
   }
-  for (const key of ['trees3d', 'treeDistance'] as const) if (previous?.city?.[key] !== undefined) next.city = { ...next.city, [key]: previous.city[key] };
+  for (const key of ['trees3d', 'treeDistance', 'treesLock'] as const) if (previous?.city?.[key] !== undefined) next.city = { ...next.city, [key]: previous.city[key] };
   if (base) next.base = { name: base.name, appearance: structuredClone(base.appearance), ...(base.versions?.length ? { versions: structuredClone(base.versions) } : {}), ...(version ? { version } : {}) };
   settings.appearance = next;
 }

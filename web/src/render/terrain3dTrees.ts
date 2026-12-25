@@ -116,7 +116,8 @@ export interface TreeView {
 /** Height of a farm tree over its crown radius: a standard fruit tree (orchardRows.ts orchardTree). */
 const FARM_TREE_HEIGHT = 2.6;
 
-const V2_ZONE_FOREST: readonly (readonly [number, number, number])[] = [
+/** Cover of the woods, needle share and its weight of each V2 zone: ZoneArt forest rows of climate.ts. */
+export const V2_ZONE_FOREST: readonly (readonly [number, number, number])[] = [
   [1, 0.12, 0.45],
   [0.62, 0.3, 0.45],
   [1, 0.55, 0.55],
@@ -142,7 +143,7 @@ const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const u8 = (h: number, shift: number): number => (((h >>> shift) & 255) + 0.5) / 256;
 
 /** Climate proxy of the stands: tropical and dry shares, and the (Mediterranean, tropical, savanna) kind shares. */
-function treeClimateKind(T: number, P: number): { trop: number; dry: number; humid: number; kind: [number, number, number] } {
+export function treeClimateKind(T: number, P: number): { trop: number; dry: number; humid: number; kind: [number, number, number] } {
   const humid = P / Math.max(20 * T + 280, 120),
     trop = sstep(13, 19, T - 6),
     dry = 1 - sstep(0.8, 2, humid);

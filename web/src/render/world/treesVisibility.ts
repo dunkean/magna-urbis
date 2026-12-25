@@ -29,7 +29,11 @@ export class TreeCoverage {
 
 /** Approach (TreeCoverage.opacity) at which the trees stand up, and below which they lie down again. */
 const STAND = { enter: 0.5, leave: 0.35 } as const;
-const RISE_MS = 220;
+const RISE_MS = 600;
+/** Locked trees ("Always 3D trees") only stand up between the plan and the tilted view: briefly. */
+const LOCKED_RISE_MS = 200;
+/** A view not drawn for this long opens with its trees as they rest. */
+const UNSEEN_MS = 1000;
 
 /** The opacity the standing trees are drawn with. A view at rest shows each tree once: standing over a crown-free ground, or
  * painted flat in it. Drawn at the approach itself, a whole range of low orbits rested on half-dissolved trees over their
@@ -39,16 +43,18 @@ export class TreeRise {
   private from = 0;
   private since = -Infinity;
   private value = 0;
+  private seen = -Infinity;
   /** The dissolve needs the next frame. */
   get moving(): boolean {
     return this.value !== Number(this.up);
   }
-  reset(): 0 {
+  reset(now = -Infinity): 0 {
+    this.seen = now;
     this.up = false;
     this.since = -Infinity;
     return (this.value = this.from = 0);
   }
-  at(approach: number, frame: Pick<LiveFrame, 'now' | 'exportBackground'>): number {
+  at(approach: number, frame: Pick<LiveFrame, 'now' | 'exportBackground'>, locked = false): number {
     const now = Number.isFinite(frame.now) ? frame.now : performance.now(),
       up = approach >= (this.up ? STAND.leave : STAND.enter);
     if (up !== this.up) {
@@ -56,9 +62,15 @@ export class TreeRise {
       this.from = this.value;
       this.since = now;
     }
-    // Past either end of the approach, and in a still picture, there is nothing left to dissolve.
-    if (approach === Number(up) || frame.exportBackground !== undefined) return (this.value = Number(up));
-    const step = Math.max(0, now - this.since) / RISE_MS;
+    // A view that opens and a still picture show their trees as they rest. A zoom that runs past either end of the approach
+    // lets the trees finish: cut short, the whole forest came or went in one frame.
+    const opens = now - this.seen > UNSEEN_MS && approach === Number(up);
+    this.seen = now;
+    if (opens || frame.exportBackground !== undefined) {
+      this.since = -Infinity;
+      return (this.value = Number(up));
+    }
+    const step = Math.max(0, now - this.since) / (locked ? LOCKED_RISE_MS : RISE_MS);
     return (this.value = up ? Math.min(1, this.from + step) : Math.max(0, this.from - step));
   }
 }

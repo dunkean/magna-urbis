@@ -285,7 +285,7 @@ type PassInputs = {
   stamps: { atlas: 'color' | 'ink'; options: Readonly<Pick<VegetationComponent['fantasy'], 'density' | 'size' | 'spacing' | 'followLanduse' | 'forests' | 'forestsOnly' | 'lod'>> };
   city: { look: Readonly<CityComponent>; night: boolean; urbanLanduse: SemanticLook; townMaterial?: TerrainStyle; farSilhouette: boolean };
   buildings: ResolvedComposition['buildings'] & { style: CityComponent['buildingStyle']; colors?: RenderColors; houseShadows?: PresetSpec['houseShadows']; lighting: GroundComponent['lighting']; season: number; night: boolean; lamps: boolean };
-  trees: { enabled: boolean; distance: number; forest: VegetationComponent['forestSettings'] };
+  trees: { enabled: boolean; distance: number; locked: boolean; forest: VegetationComponent['forestSettings'] };
   banks: { enabled: boolean; distance: number };
   cave: { visible: boolean; lamps: boolean; settings: NonNullable<AppearanceInput['composition']>['effects']['underdark'] };
   text: Readonly<TextSettings>;

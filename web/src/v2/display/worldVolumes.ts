@@ -177,6 +177,7 @@ export class WorldVolumes {
   private tuftScene?: object;
   private distance = TREE_DISTANCE_DEFAULT;
   private treesOn = false;
+  private treesLocked = false;
   private night = false;
   private yardMeshes = false;
   /** The towns' yard trees for the tree layer (composeTown). */
@@ -287,6 +288,7 @@ export class WorldVolumes {
       buildings: () => this.display,
       yardTrees: () => this.yardTrees,
       distance: () => this.distance,
+      locked: () => this.treesLocked,
       shown: () => {
         this.refreshTreeSource();
         return this.treesOn && !!this.treeSource;
@@ -694,6 +696,7 @@ export class WorldVolumes {
     // Light quality draws no modelled trees (resolve.ts LIGHT_DETAIL), whatever the switch says.
     this.treesOn = r.city.trees3d && r.quality !== 'light';
     this.distance = clampTreeDistance(r.city.treeDistance);
+    this.treesLocked = r.city.treesLock;
     const material = treeMaterial(resolved);
     const woodland = ground && !ground.underdark && material;
     const field = woodland ? v2DisplayForest(world, this.map.settings!, woodsLook(resolved)) : undefined;

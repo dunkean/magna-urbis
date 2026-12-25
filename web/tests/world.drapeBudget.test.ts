@@ -439,7 +439,7 @@ describe('resident map drape', () => {
       cache = new DirectCache(gl, yieldPages),
       pass = vi.fn();
     const draw = (scale: number, key: string) => {
-      expect(cache.draw({ width: 80, height: 50, mapSize: 2048, worldToPixel: [scale, scale, -200, -200] }, null, [key], pass, true)).toBe(true);
+      expect(cache.draw({ width: 80, height: 50, mapSize: 2048, now: 0, worldToPixel: [scale, scale, -200, -200] }, null, [key], pass, true)).toBe(true);
       return cache.rendered;
     };
     expect(draw(0.85, 'town')).toBeGreaterThan(0);

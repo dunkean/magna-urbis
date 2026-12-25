@@ -22,6 +22,7 @@ import type { SunHorizon } from '../live/sunHorizon';
 import { LATTICE, MAX_PATCHES, PatchList, lodEyeHeight, morphStart, patchLevels, patchRatio, selectPatches, shapedPatchLevels, type PatchQuery } from './patches';
 import { SQUARE_FLOATS, SQUARE_TRIANGLES, TerrainMesh, type TerrainUniforms } from './terrainMesh';
 import { GroundVeilPass, type GroundVeil } from './groundVeil';
+import { MAX_SQUARE_FADES, SquareFades } from './squareFades';
 import { tileKey } from './tilePyramid';
 import { NIGHT_HAZE, hazeDistance } from './volumes';
 import { CAVE_DUSK, GROUND_LAMPS, caveFogRange, caveGroundLamps, type WorldCave } from './cave';
@@ -72,6 +73,11 @@ export class DrapedGround {
   private readonly squares = new Float32Array(MAX_PATCHES * SQUARE_FLOATS);
   /** Per draw call: page, first instance, count. */
   private readonly ranges = new Int32Array(MAX_PATCHES * 4);
+  /** The squares that still show their previous tile over the new one: instances after the others in the buffer. */
+  private readonly fades = new SquareFades();
+  private readonly fadePages = new Int32Array(MAX_SQUARE_FADES * 2);
+  private readonly fadeSquares = new Float32Array(MAX_SQUARE_FADES * SQUARE_FLOATS);
+  private fadeCount = 0;
   private draws = 0;
   private count = 0;
   /** Anchor of the cell grids of the squares in the buffer, relative to their target (m). */
@@ -191,6 +197,8 @@ export class DrapedGround {
     this.batches.clear();
     tiles.begin();
     drape?.begin();
+    this.fades.begin();
+    this.fadeCount = 0;
     // The tier of each square in the last selection (or of its parent, for a square that has just split).
     const previous = this.tierOf,
       current = (this.tierOf = this.tierBefore);
@@ -202,9 +210,8 @@ export class DrapedGround {
     this.crownsBefore = previousCrowns;
     currentCrowns.clear();
     const squareCrowns = (t: DrapeTile, ink: DrapeTile | undefined) => Number(!!t.crownFree) | ((ink?.coverage ?? 0) & CROWN_COVERAGE);
-    const put = (tier: number, x: number, y: number, page: number, layer: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean, cut: number): void => {
-      const o = count * SQUARE_FLOATS,
-        finer = 2 ** (tier - 1);
+    const write = (found: Float32Array, o: number, tier: number, x: number, y: number, layer: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean, cut: number): void => {
+      const finer = 2 ** (tier - 1);
       found[o] = x * LATTICE - anchorX * finer;
       found[o + 1] = y * LATTICE - anchorY * finer;
       found[o + 2] = coarsest / finer;
@@ -218,6 +225,9 @@ export class DrapedGround {
       found[o + 10] = ink?.layer ?? -1;
       found[o + 11] = Number(split);
       found[o + 12] = cut;
+    };
+    const put = (tier: number, x: number, y: number, page: number, layer: number, t: DrapeTile, ink: DrapeTile | undefined, split: boolean, cut: number): void => {
+      write(found, count * SQUARE_FLOATS, tier, x, y, layer, t, ink, split, cut);
       const inkPage = ink?.page ?? 0,
         pages = page + MAX_PAGES * inkPage;
       let batch = this.batches.get(pages);
@@ -242,6 +252,15 @@ export class DrapedGround {
       put(tier, x, y, t.page, t.layer, t, ink, split, cut ? -1 : 0);
       if (cut) put(tier, x, y, t.barePage ?? 0, t.bareLayer!, t, ink, split, 1);
       const key = tileKey(tier, x, y);
+      if (!cut) {
+        const fade = this.fades.shows(key, tileKey(tier - 1, x >> 1, y >> 1), (x & 1) + 2 * (y & 1), t, ink, frame.now, !!frame.moving && frame.quality !== 'light', tiles, drape);
+        if (fade && this.fadeCount < MAX_SQUARE_FADES) {
+          const { tile, ink } = fade.from;
+          write(this.fadeSquares, this.fadeCount * SQUARE_FLOATS, tier, x, y, tile.layer, tile, ink, split, 2 + Math.min(0.999, fade.strength));
+          this.fadePages[2 * this.fadeCount] = tile.page;
+          this.fadePages[2 * this.fadeCount++ + 1] = ink?.page ?? 0;
+        }
+      }
       current.set(key, wanted);
       currentCrowns.set(key, squareCrowns(t, ink));
     };
@@ -348,7 +367,9 @@ export class DrapedGround {
       for (let c = 0; c < SQUARE_FLOATS; c++) squares[dest + c] = found[i * SQUARE_FLOATS + c];
     }
     this.count = count;
-    if (this.mesh!.setSquares(squares, used)) this.stats.uploads++;
+    this.fadeCount = Math.min(this.fadeCount, MAX_PATCHES - used);
+    squares.set(this.fadeSquares.subarray(0, this.fadeCount * SQUARE_FLOATS), used * SQUARE_FLOATS);
+    if (this.mesh!.setSquares(squares, used + this.fadeCount)) this.stats.uploads++;
   }
 
   prepared(heights: TerrainHeights | undefined): boolean {
@@ -364,7 +385,7 @@ export class DrapedGround {
       stats = this.stats;
     const mesh = this.mesh!,
       rise = camera.rise;
-    if (!this.selected(frame, heights)) this.select(frame, heights);
+    if (!this.selected(frame, heights) || this.fadeCount) this.select(frame, heights);
     // Beyond the map and above the horizon: the paper in the top view, the haze once the relief stands (the darkness
     // of the cave in the Underdark).
     const air = cave && heights ? CAVE_DUSK : night ? NIGHT_HAZE : HAZE;
@@ -443,6 +464,25 @@ export class DrapedGround {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, ground);
       mesh.drawSquares(ranges[base + 2] - count, count);
+    }
+    if (this.fadeCount) {
+      // The same geometry at the same depth, over the squares just drawn; the picture stays opaque.
+      gl.enable(gl.BLEND);
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      gl.depthFunc(gl.LEQUAL);
+      for (let i = 0; i < this.fadeCount; i++) {
+        const ground = this.tiles.page(this.fadePages[2 * i]);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.draped ? frame.drape!.page(this.fadePages[2 * i + 1]) : ground);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, ground);
+        mesh.drawSquares(this.count + i, 1);
+      }
+      gl.depthFunc(gl.LESS);
+      gl.disable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      stats.drawCalls += this.fadeCount;
+      stats.triangles += this.fadeCount * SQUARE_TRIANGLES;
     }
     gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
     if (veil)

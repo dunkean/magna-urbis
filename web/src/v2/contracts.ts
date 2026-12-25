@@ -84,6 +84,8 @@ interface V2CityAppearance {
   /** Modelled near trees and their display distance, saved independently of machine defaults. */
   trees3d?: boolean;
   treeDistance?: number;
+  /** "Always 3D trees": they stand at every zoom of the tilted view. */
+  treesLock?: boolean;
   /** Hillside lots levelled into the 3D ground and built terraces under hillside houses (appearanceRecipe.ts CityInput). */
   groundShaping?: boolean;
   terraces?: boolean;

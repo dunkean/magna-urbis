@@ -405,7 +405,15 @@ export class TilePyramid {
     out.page = 0;
     out.layer = tile.slot;
     out.coverage = tile.coverage;
+    out.source = tile;
     return tile;
+  }
+  /** DrapeTiles.hold. */
+  hold({ source }: DrapeTile, slot: number): boolean {
+    const tile = source as Tile | undefined;
+    if (!tile || tile.slot !== slot || this.tiles.get(tileKey(tile.tier, tile.ix, tile.iy)) !== tile) return false;
+    tile.used = this.stamp;
+    return true;
   }
   /** DrapeTiles.resolve, for a table of one page. */
   resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile, retainFiner = false): boolean {

@@ -93,10 +93,10 @@ describe('world tree range', () => {
     let shown = false;
     const source = vi.fn(() => inputs),
       layer = createWorldTreesLayer(gl, { inputs: source, terrain: () => heights, distance: () => 600, shown: () => shown, invalidate: () => {} });
-    const view = (scale: number, cx = 20000): LiveFrame => {
+    const view = (scale: number, cx = 20000, now = 0): LiveFrame => {
       const view = { cx, cy: 20000, scale, pitch: 0.96, yaw: 0.3 };
       frameCamera(camera, view, 1600, 900, 1600, 900, 1, heights);
-      return { gl, camera, view, cssW: 1600, cssH: 900, width: 1600, height: 900, dpr: 1 } as unknown as LiveFrame;
+      return { gl, camera, view, cssW: 1600, cssH: 900, width: 1600, height: 900, dpr: 1, now } as unknown as LiveFrame;
     };
     let frame = view(8);
     expect(layer.work!(8, frame)).toBe(false);
@@ -113,14 +113,15 @@ describe('world tree range', () => {
       uploads = vi.mocked(gl.bufferData).mock.calls.length;
     // Request uncached blocks, then zoom out before work gets to process that request.
     layer.draw(view(8, 21000));
-    frame = view(0.3);
+    // The trees have had the time to lie down.
+    frame = view(0.3, 20000, 2000);
     expect(layer.work!(Infinity, frame)).toBe(false);
     layer.draw(frame);
     expect(layer.stats!().drawCalls).toBe(0);
     expect(layer.stats!().opacity).toBe(0);
     expect(layer.stats!().bytes).toBe(bytes);
     expect(vi.mocked(gl.bufferData).mock.calls.length).toBe(uploads);
-    frame = view(8);
+    frame = view(8, 20000, 4000);
     layer.draw(frame);
     while (layer.work!(8, frame));
     layer.draw(frame);

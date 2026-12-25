@@ -22,7 +22,7 @@ import { VEGETATION_BILLBOARD_BASE, VEGETATION_BILLBOARD_CELL, VEGETATION_BILLBO
 import paperTreeWash from '../ground/modules/paper/paperTreeWash.glsl?raw';
 import { AUTUMN_LEAF, SPRING_LEAF } from '../cityGrove';
 
-import { TREE_FADE_FS, TREE_FADE_VS } from './treesFade';
+import { TREE_FADE_VS } from './treesFade';
 
 const CELL = VEGETATION_BILLBOARD_CELL;
 const COLUMNS = VEGETATION_BILLBOARD_COLUMNS;
@@ -77,9 +77,10 @@ void main(){
   int leafy=int(abs(treeShape.y)-.5);
   float side=treeShape.x*(treeShape.w<0.?1.:texelFetch(uMasks,ivec2(${VEGETATION_SPRITE_META.x}+leafy,${VEGETATION_SPRITE_META.y + 1}),0).b*(255./128.));
   vec3 root=vec3(uBlock.xy+treeBase.xy,treeBase.z*uRelief.x+uBlock.z);
-  vTreeAlpha=treeAlpha(root,side,treeShape.w);
+  float grown=treeGrowth(root,side,treeShape.w);
   // Grass tufts cast no shadow.
-  if(vTreeAlpha<=0.||(uShadow==1&&treeShape.w<0.)){gl_Position=vec4(2.,2.,2.,1.);return;}
+  if(grown<=0.||(uShadow==1&&treeShape.w<0.)){gl_Position=vec4(2.,2.,2.,1.);return;}
+  side*=grown;
   vec2 right=normalize(uFacing.xy+vec2(1e-6,0.));
   vec3 pos=uShadow==1?root+vec3(ACROSS*(corner.x-.5)*side+AWAY*(corner.y-BASE)*side*uShadowLength,0.):root+vec3(right*(corner.x-.5)*side,(corner.y-BASE)*side*uRelief.y);
   gl_Position=uProjection*vec4(pos,1.);
@@ -138,7 +139,6 @@ uniform int uPaper;
 uniform vec3 uSheet;
 uniform int uShadow;
 uniform vec4 uShadowInk;     // shadow colour, strength
-${TREE_FADE_FS}
 ${paperTreeWash}
 out vec4 color;
 const ivec2 ORIGIN[${VEGETATION_SPRITE_LEVELS.length}]=ivec2[${VEGETATION_SPRITE_LEVELS.length}](${ORIGINS});
@@ -156,7 +156,6 @@ vec4 sprite(vec2 uv,out float bark){
   return art;
 }
 void main(){
-  fadeTree();
   float bark;
   vec2 uv=vUv;
   if(any(notEqual(vFruitTilt,vec2(0.)))){

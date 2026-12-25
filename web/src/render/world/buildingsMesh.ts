@@ -26,6 +26,7 @@ import { roofPlaneLight, type RoofSun } from '../roofPlaneLight';
 import { buildingHeat, nightSnow, roofSnowShare, snowRoofTint } from '../roofSnow';
 import { roofSnowGrade } from '../cityBuildingPalette';
 import { mapGroundSnow } from '../seasonPalette';
+import { townCrownColor } from '../cityGrove';
 import { buildingPaint, showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildingStyle';
 import { building3dHeight, eachBuildingTriangle, isBuildingProjection, isYardMesh, type Building3dVisual, type BuildingTriangle } from '../urbanBuildingGeometry';
 import type { BuildingFeatureLod } from '../urbanBuildingFeatureLod';
@@ -434,6 +435,7 @@ function faceLook(ink: BuildingInk, face: FaceOf, raw: string, aperture: 'door' 
     else if (face.surface === 'roof' && appearance.diagnostic === 'none' && appearance.colors?.building && !(ink.crafted && (id?.startsWith('city3d:detail:') || explicitDetailPaint))) c = rgb(appearance.colors.building);
     const tree = /^city3d:tree:(crown|trunk)$/.exec(id ?? ''); // switch treeHouseGreens: forest greens, whatever the colour mode
     if (tree) c = rgb(tm?.[1].length === 6 ? `#${tm[1]}` : tree[1] === 'crown' ? '#5f8247' : '#4b5a36'); // a canopy layer may carry its own green
+    if (tree?.[1] === 'crown' && appearance.style !== 'silhouette' && appearance.diagnostic === 'none') c = townCrownColor(c);
     if (id === 'city3d:water') c = rgb('#' + (tm?.[1] ?? '8aaeb8'));
     const structure = !ink.house && paint.structureColor?.(building.id, raw);
     if (structure) c = rgb(structure);
