@@ -70,6 +70,8 @@ export interface MapPick {
   x: number;
   y: number;
   building?: Building3dVisual;
+  /** The piece under the pixel, of a structure made of several. */
+  piece?: Building3dVisual['footprint'][number];
   metresPerPixel: number;
 }
 const REST_SLICE_MS = 2,
@@ -705,7 +707,7 @@ export class ComposedView {
     pixelRay(pose, sx, sy, w, h, ray);
     const hit = this.map.exportLayers.city !== false ? this.buildings?.pick(pose.eye, ray, pose.rise, ground, () => true) : undefined;
     // `t` is the depth along the view axis (pixelRay): a CSS pixel there spans t / focal metres across the view.
-    if (hit) return { x: pose.eye[0] + ray[0] * hit.t, y: pose.eye[1] + ray[1] * hit.t, building: hit.building, metresPerPixel: hit.t / pose.focal };
+    if (hit) return { x: pose.eye[0] + ray[0] * hit.t, y: pose.eye[1] + ray[1] * hit.t, building: hit.building, piece: hit.piece, metresPerPixel: hit.t / pose.focal };
     return ground < Infinity ? { x: point[0], y: point[1], metresPerPixel: ground / pose.focal } : undefined;
   }
   /** Tints the volume of the selected building (its volume id; undefined: none). */

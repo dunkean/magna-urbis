@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { PlacementBatch, PlacedBuilding } from '../../rust/bridge/urbanArchitecture';
 import { city3dBuildings } from '../src/render/city3d/display';
+import { city3dQuays } from '../src/render/city3dQuays';
 import { BlockGrouping } from '../src/render/world/buildingsBlocks';
 import { pickBuilding, rayBox } from '../src/render/world/buildingsPick';
 import { createCameraPose, groundHit, pixelRay, poseCamera, screenProjection } from '../src/render/world/camera';
@@ -100,5 +101,39 @@ describe('building picking', () => {
     expect(pickAt(2600, 2000)!.t).toBeGreaterThan(0);
     pixelRay(pose, pixel[0], pixel[1], W, H, ray);
     expect(pickBuilding(blocks, pose.eye, ray, pose.rise, heights, heights.exaggeration, 1, () => true)).toBeUndefined();
+  });
+
+  it('picks the houses between the pieces of a structure spread over the town', () => {
+    const heights = relief(),
+      raw = (x: number, y: number): number => heights.heightAt(x, y) / heights.exaggeration;
+    const square = (x: number, y: number) => ({
+      outer: [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ].map(([a, b]) => ({ x: x + a, y: y + b })),
+      holes: [],
+    });
+    // Two bollards of one harbour, one behind the camera and one far beyond the house.
+    const furniture = [square(1900, 2300), square(2100, 1700)].map(shape => ({ kind: 'cargo', material: 'timber', deck_z_m: 60, shape }));
+    const scene = city3dBuildings(houses([[2000, 2000]]), { heightAt: raw })!,
+      quays = city3dQuays([{ culture: 'european-organic', structure: { quays: furniture } } as never], raw);
+    expect(quays).toHaveLength(1);
+    const grouping = new BlockGrouping({ ...scene, buildings: [...scene.buildings, ...quays] }, heights, heights.exaggeration);
+    expect(grouping.step(Infinity)).toBe(true);
+    const view: View = { cx: 2000, cy: 2000, scale: 4, pitch: 1, yaw: 0 },
+      pose = poseCamera(createCameraPose(), view, H, heights),
+      ray = new Float64Array(3),
+      pixel: [number, number] = [0, 0];
+    const pickAt = (x: number, y: number) => {
+      screenProjection(view, W, H, heights).project(x, y, pixel);
+      pixelRay(pose, pixel[0], pixel[1], W, H, ray);
+      return pickBuilding(grouping.blocks, pose.eye, ray, pose.rise, heights, heights.exaggeration, Infinity, () => true);
+    };
+    expect(pickAt(2000, 2000)?.building.id).toBe('house-0');
+    const far = pickAt(2100, 1700);
+    expect(far?.building.id).toBe('city3d-harbour:0:0');
+    expect(far?.piece?.outer[0]).toEqual({ x: 2099, y: 1699 });
   });
 });

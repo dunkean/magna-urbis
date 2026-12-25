@@ -54,7 +54,7 @@ export function pickOnMap(state: PageState, sx: number, sy: number, w: number, h
     volume = picked.building,
     metresPerPixel = picked.metresPerPixel;
   if (!volume) return { point, metresPerPixel };
-  const shape = volume.footprint.find(polygon => polygon.outer.length >= 3),
+  const shape = picked.piece ?? volume.footprint.find(polygon => polygon.outer.length >= 3),
     under = shape ? inside(shape.outer, shape.holes) : point,
     building = townBuildingsById(world).get(volume.id) ?? buildingAt(world, under) ?? undefined;
   return { point, building, site: building ? inside(building.building.poly, building.building.courtyards) : under, metresPerPixel };
