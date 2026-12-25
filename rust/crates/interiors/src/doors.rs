@@ -41,7 +41,7 @@ pub fn borders(rings: &[&[Point]], open: impl Fn(Point) -> bool) -> Vec<Border> 
             let mut taken: Vec<(f64, f64)> = vec![];
             for (b, other) in rings.iter().enumerate().filter(|&(b, _)| b != a && meet(a, b)) {
                 for (r, s) in edges(other) {
-                    if dot(d, dir(r, s)) > -0.995 || side(p, q, r).abs() > JOINT || side(p, q, s).abs() > JOINT {
+                    if side(p, q, r).abs() > JOINT || side(p, q, s).abs() > JOINT || dot(d, dir(r, s)) > -0.995 {
                         continue;
                     }
                     let along = |k: Point| dot(d, at(k.x - p.x, k.y - p.y)).clamp(0.0, l);
@@ -112,9 +112,12 @@ fn place(b: &Border, width: f64, fixed: &Fixed, taken: &[(Point, f64)], wish: im
     (0..=n)
         .map(|k| margin + (l - 2.0 * margin) * if n == 0 { 0.5 } else { k as f64 / n as f64 })
         .map(|t| (step(b.p, d, t), t))
-        .filter(|&(p, _)| fixed.clear(p, d, width) && taken.iter().all(|&(q, w)| dist(p, q) > (w + width) / 2.0 + 0.2))
         .map(|(p, t)| (p, d, wish(p, t.min(l - t))))
-        .min_by(|x, y| x.2.total_cmp(&y.2))
+        // Only a better place is worth the look around it.
+        .fold(None, |best: Option<(Point, Point, f64)>, x| {
+            let better = best.as_ref().is_none_or(|b| x.2 < b.2) && taken.iter().all(|&(q, w)| dist(x.0, q) > (w + width) / 2.0 + 0.2) && fixed.clear(x.0, d, width);
+            if better { Some(x) } else { best }
+        })
 }
 
 const DOOR: f64 = 0.9;
@@ -135,7 +138,7 @@ fn hosts(kind: Use) -> &'static [Use] {
         Tack => &[Stable],
         Gateway => &[Passage],
         Brewhouse => &[Kitchen, Passage, Store],
-        Privy => &[Landing, Gallery, Passage],
+        Privy => &[Landing, Gallery, Passage, Brewhouse],
         Landing => &[Gallery, Landing],
         Gallery => &[Landing, Gallery],
         Chamber | Dormitory => &[Gallery, Landing, Passage, Hall],

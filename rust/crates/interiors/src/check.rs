@@ -37,11 +37,13 @@ pub enum Fault {
 pub fn sizes(plan: &Plan, recipe: &Recipe, floors: &[f64], tight: f64) -> Vec<Fault> {
     let mut out = vec![];
     let ground = &plan.storeys[0];
-    for kind in recipe.ground.iter().filter(|a| a.must).map(|a| a.kind) {
+    for kind in recipe.ground.iter().filter(|a| a.must && (tight == 1.0 || a.kind == recipe.lead)).map(|a| a.kind) {
         if !ground.rooms.iter().any(|r| r.kind == kind) {
             out.push(Fault::Missing { kind });
         }
     }
+    // A front door in a small wing leaves the leading room no choice: the last rounds let another be a little larger.
+    let ratio = if tight < 1.0 { recipe.ratio.max(1.1) } else { recipe.ratio };
     let lead = ground.rooms.iter().filter(|r| r.kind == recipe.lead).map(|r| r.area).fold(0.0, f64::max);
     let home = ground.rooms.iter().find(|r| r.kind == recipe.lead).map(|r| r.body);
     for (room, r) in ground.rooms.iter().enumerate() {
@@ -49,7 +51,7 @@ pub fn sizes(plan: &Plan, recipe: &Recipe, floors: &[f64], tight: f64) -> Vec<Fa
         if r.kind == Use::Store && Some(r.body) != home {
             continue;
         }
-        if r.kind != recipe.lead && !matches!(r.kind, Use::Stable | Use::Gateway | Use::Brewhouse | Use::Passage) && r.area > lead * recipe.ratio {
+        if r.kind != recipe.lead && !matches!(r.kind, Use::Stable | Use::Gateway | Use::Brewhouse | Use::Passage) && r.area > lead * ratio {
             out.push(Fault::Rival { room });
         }
     }
@@ -154,7 +156,7 @@ impl Ground {
                         continue;
                     }
                     let solid = storey.hearths.iter().any(|h| contains(&h.outline, p)) || storey.stairs.iter().any(|s| contains(&s.outline, p));
-                    let wall = walls[i].iter().any(|&(a, b, t)| to_segment(p, a, b) < t)
+                    let wall = walls[i].iter().any(|&(a, b, t)| (p.x - a.x).abs() < 0.8 && (p.y - a.y).abs() < 0.8 && to_segment(p, a, b) < t)
                         && !storey.doors.iter().any(|o| {
                             let v = at(p.x - o.at.x, p.y - o.at.y);
                             (o.rooms.0 == i || o.rooms.1 == Some(i)) && dot(v, o.along).abs() <= o.width / 2.0 && dot(v, at(-o.along.y, o.along.x)).abs() < 0.5

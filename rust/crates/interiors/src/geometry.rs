@@ -17,7 +17,9 @@ pub fn step(p: Point, d: Point, t: f64) -> Point {
     at(p.x + d.x * t, p.y + d.y * t)
 }
 pub fn dist(a: Point, b: Point) -> f64 {
-    (a.x - b.x).hypot(a.y - b.y)
+    // Not `hypot`: its care for huge numbers took half the time of a plan.
+    let (x, y) = (a.x - b.x, a.y - b.y);
+    (x * x + y * y).sqrt()
 }
 pub fn dir(a: Point, b: Point) -> Point {
     let d = dist(a, b).max(1e-9);
@@ -28,12 +30,18 @@ pub fn dot(a: Point, b: Point) -> f64 {
 }
 /// Signed distance of `p` to the line `a`→`b`: positive on its left (y up).
 pub fn side(a: Point, b: Point, p: Point) -> f64 {
-    let d = dir(a, b);
+    beside(a, dir(a, b), p)
+}
+/// The same, along a direction already known.
+fn beside(a: Point, d: Point, p: Point) -> f64 {
     d.x * (p.y - a.y) - d.y * (p.x - a.x)
 }
+fn extent(ring: &[Point]) -> [f64; 4] {
+    ring.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)])
+}
 pub fn to_segment(p: Point, a: Point, b: Point) -> f64 {
-    let (d, l) = (dir(a, b), dist(a, b));
-    dist(p, step(a, d, dot(d, at(p.x - a.x, p.y - a.y)).clamp(0.0, l)))
+    let ab = at(b.x - a.x, b.y - a.y);
+    dist(p, step(a, ab, (dot(ab, at(p.x - a.x, p.y - a.y)) / dot(ab, ab).max(1e-18)).clamp(0.0, 1.0)))
 }
 pub fn edges(ring: &[Point]) -> impl Iterator<Item = (Point, Point)> + '_ {
     (0..ring.len()).map(move |i| (ring[i], ring[(i + 1) % ring.len()]))
@@ -73,9 +81,9 @@ pub fn tidy(ring: &[Point]) -> Vec<Point> {
 }
 /// The part of `ring` on the left of `a`→`b`.
 pub fn clip(ring: &[Point], a: Point, b: Point) -> Vec<Point> {
-    let mut out = vec![];
+    let (mut out, d) = (Vec::with_capacity(ring.len() + 2), dir(a, b));
     for (p, q) in edges(ring) {
-        let (s, t) = (side(a, b, p), side(a, b, q));
+        let (s, t) = (beside(a, d, p), beside(a, d, q));
         if s >= 0.0 {
             out.push(p);
         }
@@ -87,7 +95,7 @@ pub fn clip(ring: &[Point], a: Point, b: Point) -> Vec<Point> {
 }
 /// Smallest distance between two parallel lines that hold the ring.
 pub fn min_width(ring: &[Point]) -> f64 {
-    edges(ring).filter(|(a, b)| dist(*a, *b) > 0.3).map(|(a, b)| ring.iter().map(|&p| side(a, b, p)).fold(0.0, f64::max)).fold(f64::MAX, f64::min)
+    edges(ring).filter(|(a, b)| dist(*a, *b) > 0.3).map(|(a, b)| { let d = dir(a, b); ring.iter().map(|&p| beside(a, d, p)).fold(0.0, f64::max) }).fold(f64::MAX, f64::min)
 }
 /// A box `w` along `u` by `h` along `v`, from its corner.
 pub fn quad(corner: Point, u: Point, v: Point, w: f64, h: f64) -> Vec<Point> {
@@ -96,5 +104,6 @@ pub fn quad(corner: Point, u: Point, v: Point, w: f64, h: f64) -> Vec<Point> {
 }
 /// Two boxes (convex rings) overlap by more than `slack`.
 pub fn overlap(a: &[Point], b: &[Point], slack: f64) -> bool {
-    [(a, b), (b, a)].iter().all(|(r, s)| edges(r).all(|(p, q)| s.iter().any(|&k| side(p, q, k) > slack)))
+    let (e, f) = (extent(a), extent(b));
+    e[0] < f[2] && f[0] < e[2] && e[1] < f[3] && f[1] < e[3] && [(a, b), (b, a)].iter().all(|(r, s)| edges(r).all(|(p, q)| { let d = dir(p, q); s.iter().any(|&k| beside(p, d, k) > slack) }))
 }

@@ -121,8 +121,9 @@ pub struct House<'a> {
     pub elsewhere: &'a [Use],
 }
 
-/// The rooms of the ground floor, body by body; `None` when one that the building cannot lack has no place.
-pub fn ground(recipe: &Recipe, h: &House, rng: &mut Rng) -> Option<Vec<Vec<Want>>> {
+/// The rooms of the ground floor, body by body; `None` when one that the building cannot lack has no place (its leading
+/// room alone, when `loose`).
+pub fn ground(recipe: &Recipe, h: &House, loose: bool, rng: &mut Rng) -> Option<Vec<Vec<Want>>> {
     let all: f64 = h.places.iter().flatten().map(|p| p.free).sum();
     let front = h.places[h.main].as_ref()?.free;
     let mut out: Vec<Vec<Want>> = h.places.iter().map(|_| vec![]).collect();
@@ -161,7 +162,7 @@ pub fn ground(recipe: &Recipe, h: &House, rng: &mut Rng) -> Option<Vec<Vec<Want>
         let weights: Vec<f64> = (0..left.len()).map(weigh).collect();
         let total: f64 = weights.iter().sum();
         if total <= 0.0 {
-            if a.must {
+            if a.must && (!loose || a.kind == recipe.lead) {
                 return None;
             }
             continue;

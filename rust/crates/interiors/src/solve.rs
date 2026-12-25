@@ -12,6 +12,8 @@ const DRAWS: usize = 300;
 const TRIALS: usize = 700;
 const PATIENCE: usize = 220;
 const POOL: usize = 10;
+/// How many of the best plans are worth mending.
+const MENDED: usize = 2;
 
 /// One set of choices: the rooms asked of each body, and how it is cut for them.
 #[derive(Clone)]
@@ -136,10 +138,13 @@ impl Building {
             BodyRole::House => {
                 let turned = self.frames[i][0].length() < 1.5 * self.frames[i][0].depth() && rng.chance(0.5);
                 let open = self.open(i, rng).then_some(self.recipe.lead);
-                let order = Order { ground, stairs: self.stairs[i], storeys: self.floors[i] as usize, home: !self.recipe.lodges, attic: self.attic(i), bed: if self.storeys > 1 && self.recipe.servants { Use::Servants } else { Use::Chamber }, open, first };
+                let order = Order { ground, stairs: self.stairs[i], storeys: self.floors[i] as usize, home: !self.recipe.lodges, attic: self.attic(i), bed: if self.storeys > 1 && self.recipe.servants { Use::Servants } else { Use::Chamber }, open, fill: (area / (self.frames[i][0].length() * self.frames[i][0].depth())).clamp(0.5, 1.0), first };
                 let mut l = Layout::draw(&self.frames[i][usize::from(turned)], &order, skew, rng)?;
                 l.turned = turned;
-                Some(l)
+                // In a body with slanted walls the steps may stand outside.
+                let inside = |p: &Point| contains(&self.bodies[i], *p) && edge_distance(&self.bodies[i], *p) > 0.15;
+                let stands = l.flight(&self.frames[i][usize::from(turned)]).is_none_or(|f| f.outline.iter().chain([&f.foot, &f.head]).all(inside));
+                stands.then_some(l)
             }
             BodyRole::Stable if area < 22.0 => Some(Layout::plain(&self.frames[i][0], Use::Store, None, self.stairs[i], rng)),
             BodyRole::Stable => Some(Layout::plain(&self.frames[i][0], Use::Stable, (area > 40.0 && rng.chance(0.8)).then_some(Use::Tack), self.stairs[i], rng)),
@@ -150,7 +155,7 @@ impl Building {
         }
     }
 
-    fn draft(&self, rng: &mut Rng) -> Option<Draft> {
+    fn draft(&self, loose: bool, rng: &mut Rng) -> Option<Draft> {
         let n = self.bodies.len();
         let places: Vec<Option<Place>> = (0..n).map(|i| {
             let (f, area) = (&self.frames[i][0], signed_area(&self.bodies[i]));
@@ -166,7 +171,7 @@ impl Building {
                 _ => {}
             }
         }
-        let ground = programme::ground(self.recipe, &House { main: self.main, places: &places, elsewhere: &elsewhere }, rng)?;
+        let ground = programme::ground(self.recipe, &House { main: self.main, places: &places, elsewhere: &elsewhere }, loose, rng)?;
         let upper: f64 = (0..n).filter(|&i| self.roles[i] == BodyRole::House && self.floors[i] > 1).map(|i| signed_area(&self.bodies[i]) * 0.8).sum();
         let mut first = vec![vec![]; n];
         if upper > 0.0 {
@@ -202,8 +207,7 @@ impl Building {
         let n = layouts.len();
         let frames: Vec<&Frame> = layouts.iter().zip(&self.frames).map(|(l, f)| &f[usize::from(l.turned)]).collect();
         let flights: Vec<Option<Flight>> = layouts.iter().zip(&frames).map(|(l, f)| l.flight(f)).collect();
-        // The storeys of a body: its rooms, its attic, the loft of a stable.
-        let high = |i: usize| if self.roles[i] == BodyRole::House { layouts[i].storeys() } else if flights[i].is_some() { 2 } else { 1 };
+        let high = |i: usize| self.high(i, &layouts[i]);
         let total = (0..n).map(high).max().unwrap_or(1);
         let cells = |s: usize| (0..n).map(|i| if s < high(i) { layouts[i].cells(frames[i], &self.bodies[i], s) } else { vec![] }).collect::<Vec<_>>();
         let (low, walls) = self.spaces(cells(0), false);
@@ -266,6 +270,61 @@ impl Building {
         plan.faults.extend(lost);
         plan.score = score + merit(&plan, self.recipe) - 60.0 * plan.faults.len() as f64;
         Some(plan)
+    }
+
+    /// Rooms that are too small, too narrow or out of reach go to a neighbour, one at a time, as long as faults go with them.
+    fn mend(&self, mut layouts: Vec<Layout>, mut plan: Plan, tight: f64) -> Plan {
+        for _ in 0..12 {
+            let mut better: Option<(Vec<Layout>, Plan)> = None;
+            let rooms: Vec<(usize, usize)> = plan.faults.iter().filter_map(|f| match *f {
+                Fault::TooSmall { storey, room } | Fault::TooNarrow { storey, room } | Fault::Unreached { storey, room } => Some((storey, room)),
+                _ => None,
+            }).take(4).collect();
+            for (storey, room) in rooms {
+                let Some((body, seat)) = self.seat(&layouts, storey, room) else { continue };
+                for way in 0..cut::MERGES {
+                    let mut next = layouts.clone();
+                    if !next[body].merge(storey, seat, way) {
+                        continue;
+                    }
+                    let Some(mut tried) = self.build(&next, tight, false, usize::MAX) else { continue };
+                    let (most, score) = better.as_ref().map_or((plan.faults.len() - 1, f64::MIN), |b| (b.1.faults.len(), b.1.score));
+                    // The walk only adds faults, and it is the long part.
+                    if tried.faults.len() > most || tried.faults.len() == most && tried.score <= score {
+                        continue;
+                    }
+                    self.walked(&mut tried);
+                    if tried.faults.len() < most || tried.faults.len() == most && tried.score > score {
+                        better = Some((next, tried));
+                    }
+                }
+            }
+            let Some(b) = better else { break };
+            (layouts, plan) = b;
+            if plan.faults.is_empty() {
+                break;
+            }
+        }
+        plan
+    }
+
+    /// Where a room of the plan comes from: its body, and its place in the cut of that body.
+    fn seat(&self, layouts: &[Layout], storey: usize, room: usize) -> Option<(usize, [usize; 3])> {
+        layouts.iter().enumerate().filter(|(i, l)| storey < self.high(*i, l)).flat_map(|(i, l)| l.cells(&self.frames[i][usize::from(l.turned)], &self.bodies[i], storey).into_iter().map(move |c| (i, c.seat))).nth(room)
+    }
+
+    /// The storeys of a body: its rooms, its attic, the loft of a stable.
+    fn high(&self, i: usize, l: &Layout) -> usize {
+        if self.roles[i] == BodyRole::House { l.storeys() } else if l.flight(&self.frames[i][usize::from(l.turned)]).is_some() { 2 } else { 1 }
+    }
+
+    /// Adds the faults that only a walk through the finished plan tells.
+    fn walked(&self, plan: &mut Plan) {
+        for f in check::walk(plan).into_iter().chain(check::blind(plan, |s, p| self.shut(p, s > 0))) {
+            if !plan.faults.contains(&f) {
+                plan.faults.push(f);
+            }
+        }
     }
 }
 
@@ -353,7 +412,7 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
     }
     let rng = Rng::new(&format!("{}/{seed}", card.id));
     let mut last = None;
-    for (round, (fallback, tight)) in [(0, 1.0), (0, 1.0), (1, 0.7), (1, 0.7)].into_iter().enumerate() {
+    for (round, (fallback, tight)) in [(0, 1.0), (0, 1.0), (0, 1.0), (1, 0.7), (1, 0.7), (1, 0.7)].into_iter().enumerate() {
         let mut rng = rng.fork(&format!("draw:{round}"));
         let mut pool: Vec<(Draft, Plan)> = vec![];
         let keep = |pool: &mut Vec<(Draft, Plan)>, draft: Draft, plan: Plan| {
@@ -372,7 +431,7 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             since += 1;
             let draft = if k < DRAWS || pool.is_empty() {
                 // A list that does not fit the walls costs nothing: ask again.
-                (0..60).find_map(|_| b.draft(&mut rng))
+                (0..60).find_map(|_| b.draft(tight < 1.0, &mut rng))
             } else {
                 // Cut one body again in one of the best plans, for the same rooms.
                 let mut next = pool[rng.int(0, pool.len() as u32 - 1) as usize].0.clone();
@@ -384,19 +443,25 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             };
             let Some(draft) = draft else { continue };
             let bar = pool.get(POOL - 1).map_or(usize::MAX, |p| p.1.faults.len());
-            if let Some(plan) = b.build(&draft.layouts, tight, !pool.is_empty() || k + 1 < DRAWS, bar) {
+            if let Some(mut plan) = b.build(&draft.layouts, tight, !pool.is_empty() || k + 1 < DRAWS, bar) {
+                // A new best plan is walked at once: a fault found at the end alone would be shared by the whole pool.
+                if plan.score > top && plan.faults.is_empty() {
+                    b.walked(&mut plan);
+                    plan.score -= 60.0 * plan.faults.len() as f64;
+                }
                 if plan.score > top {
                     (top, since) = (plan.score, 0);
                 }
                 keep(&mut pool, draft, plan);
             }
         }
-        // The walk decides among the best ones.
-        for (_, mut plan) in pool {
+        // The walk decides among the best ones; what is wrong with the first of them is mended when a wall less will do.
+        for (rank, (draft, mut plan)) in pool.into_iter().enumerate() {
+            b.walked(&mut plan);
+            if rank < MENDED && !plan.faults.is_empty() {
+                plan = b.mend(draft.layouts, plan, tight);
+            }
             plan.fallback = fallback;
-            let walked = check::walk(&plan);
-            plan.faults.extend(walked.into_iter().filter(|f| !plan.faults.contains(f)).collect::<Vec<_>>());
-            plan.faults.extend(check::blind(&plan, |s, p| b.shut(p, s > 0)));
             if plan.faults.is_empty() {
                 return plan;
             }

@@ -140,6 +140,8 @@ pub struct Cell {
     pub ring: Vec<Point>,
     pub part: Part,
     pub kind: Use,
+    /// Its run, its row and its rank there.
+    pub seat: [usize; 3],
 }
 
 /// What a body is asked to hold.
@@ -155,6 +157,8 @@ pub struct Order<'a> {
     pub bed: Use,
     /// The stairs climb out of this room instead of a passage of their own.
     pub open: Option<Use>,
+    /// The share of its box that the body fills: a pointed one holds less than its length and depth tell.
+    pub fill: f64,
     /// Rooms of the first floor that must find a place beside the chambers.
     pub first: &'a [Want],
 }
@@ -227,7 +231,8 @@ impl Layout {
         let wide = flight_width(depth, across);
         let inner = order.open.filter(|&k| order.stairs && order.ground.iter().any(|w| w.kind == k));
         let stairs = order.stairs && inner.is_none() && total > wide + 2.6;
-        let mut wants = order.ground.to_vec();
+        let wider = |w: &Want| Want { kind: w.kind, lo: w.lo / order.fill, ideal: w.ideal / order.fill, hi: w.hi / order.fill };
+        let mut wants: Vec<Want> = order.ground.iter().map(wider).collect();
         for i in (1..wants.len()).rev() {
             wants.swap(i, rng.int(0, i as u32) as usize);
         }
@@ -243,7 +248,7 @@ impl Layout {
                 tail = Some((rng.chance(0.5), deep, below.map(|w| w.kind)));
             }
         }
-        let mut blocks = blocks(wants, depth, stairs, rng)?;
+        let mut blocks = blocks(wants, depth, stairs, inner, rng)?;
         // The stable and its gateway at an end.
         if let Some(i) = blocks.iter().position(|b| matches!(b, Block::Stack(s) if s[0].kind == Use::Stable)) {
             let stable = blocks.remove(i);
@@ -336,7 +341,7 @@ impl Layout {
         let below: Vec<f64> = floors[0].iter().map(|r| r.to).collect();
         for s in 1..order.storeys {
             let side = if depth >= 7.4 && rng.chance(0.65) { None } else { Some(rng.chance(0.5)) };
-            let mut asked: Vec<Want> = if s == 1 { order.first.iter().filter(|w| tail.is_none() || w.kind != Use::Privy).copied().collect() } else { vec![] };
+            let mut asked: Vec<Want> = if s == 1 { order.first.iter().filter(|w| tail.is_none() || w.kind != Use::Privy).map(wider).collect() } else { vec![] };
             let mut runs = vec![];
             let mut sides = vec![(frame.lo.x, frame.hi.x)];
             // Slivers beside the well join the landing.
@@ -353,7 +358,7 @@ impl Layout {
             sides.retain(|s| s.1 - s.0 > 0.05);
             sides.sort_by(|a, b| (b.1 - b.0).total_cmp(&(a.1 - a.0)));
             for (a, b) in sides {
-                runs.push(lodging(frame, a, b, side, order.home, &mut asked, &below, rng)?);
+                runs.push(lodging(frame, a, b, side, order.home, order.fill, &mut asked, &below, rng)?);
             }
             if asked.iter().any(|w| matches!(w.kind, Use::Privy | Use::Host | Use::Dormitory)) {
                 return None;
@@ -411,22 +416,53 @@ impl Layout {
     /// Cells of a storey; the attic is the last one.
     pub fn cells(&self, frame: &Frame, ring: &[Point], storey: usize) -> Vec<Cell> {
         let mut cells = vec![];
-        for run in &self.floors[storey] {
+        for (i, run) in self.floors[storey].iter().enumerate() {
             let slab = self.slab(frame, ring, run.from, run.to);
-            for row in &run.rows {
+            for (j, row) in run.rows.iter().enumerate() {
                 let band = self.band(frame, &slab, row.from, row.to);
                 let mut from = run.from;
                 for (k, &(kind, to)) in row.rooms.iter().enumerate() {
                     let to = if k + 1 == row.rooms.len() { run.to } else { to };
                     let ring = tidy(&self.slab(frame, &band, from, to));
                     if ring.len() > 2 && signed_area(&ring) > 0.05 {
-                        cells.push(Cell { ring, part: row.part, kind });
+                        cells.push(Cell { ring, part: row.part, kind, seat: [i, j, k] });
                     }
                     from = to;
                 }
             }
         }
         cells
+    }
+    /// Takes one room out and gives its floor to a neighbour, one of `MERGES` ways; `false` when there is none that way.
+    pub fn merge(&mut self, storey: usize, [i, j, k]: [usize; 3], way: usize) -> bool {
+        let runs = &mut self.floors[storey];
+        let plain = |r: &Run| r.rows.iter().all(|row| row.part == Part::Room);
+        let rows = &runs[i].rows;
+        if rows[j].part != Part::Room {
+            return false;
+        }
+        let (long, alone) = (rows[j].rooms.len(), rows.len() == 1);
+        match way {
+            0 if long > 1 => _ = runs[i].rows[j].rooms.remove(k),
+            1 if long > 1 && k > 0 => {
+                let to = runs[i].rows[j].rooms.remove(k).1;
+                runs[i].rows[j].rooms[k - 1].1 = to;
+            }
+            2 | 3 if long == 1 && !alone => {
+                let gone = rows[j].clone();
+                let Some(n) = (0..rows.len()).find(|&n| rows[n].part == Part::Room && if way == 2 { (rows[n].to - gone.from).abs() < 0.01 } else { (rows[n].from - gone.to).abs() < 0.01 }) else { return false };
+                if way == 2 { runs[i].rows[n].to = gone.to } else { runs[i].rows[n].from = gone.from }
+                runs[i].rows.remove(j);
+            }
+            4 | 5 if long == 1 && alone => {
+                let (from, to) = (runs[i].from, runs[i].to);
+                let Some(n) = (0..runs.len()).find(|&n| n != i && plain(&runs[n]) && if way == 4 { (runs[n].to - from).abs() < 0.01 } else { (runs[n].from - to).abs() < 0.01 }) else { return false };
+                if way == 4 { runs[n].to = to } else { runs[n].from = from }
+                runs.remove(i);
+            }
+            _ => return false,
+        }
+        true
     }
     pub fn storeys(&self) -> usize {
         self.floors.len()
@@ -460,6 +496,9 @@ impl Layout {
     }
 }
 
+/// The ways of `Layout::merge`.
+pub const MERGES: usize = 6;
+
 /// Rooms of a stack across the depth: (use, from, to), each at least as deep as it needs.
 fn stack(rooms: &[Want], lo: f64, hi: f64) -> Option<Vec<(Use, f64, f64)>> {
     let parts: Vec<(f64, f64, f64)> = rooms.iter().map(|w| {
@@ -478,7 +517,7 @@ fn stack(rooms: &[Want], lo: f64, hi: f64) -> Option<Vec<(Use, f64, f64)>> {
 }
 
 /// Rooms wide enough for the whole depth stand alone; small ones share a stretch of the body; lodgings may line a passage.
-fn blocks(wants: Vec<Want>, depth: f64, stairs: bool, rng: &mut Rng) -> Option<Vec<Block>> {
+fn blocks(wants: Vec<Want>, depth: f64, stairs: bool, inner: Option<Use>, rng: &mut Rng) -> Option<Vec<Block>> {
     let mut out = vec![];
     let lodging = |k: Use| matches!(k, Use::Chamber | Use::Host | Use::Parlour | Use::Store);
     let (mut row, mut rest): (Vec<Want>, Vec<Want>) = (vec![], vec![]);
@@ -492,7 +531,7 @@ fn blocks(wants: Vec<Want>, depth: f64, stairs: bool, rng: &mut Rng) -> Option<V
     for w in rest {
         let alone = w.ideal / depth;
         let slim = depth / alone;
-        if matches!(w.kind, Use::Stable | Use::Gateway) || w.kind == Use::Hall && (depth < 9.0 || rng.chance(0.7)) || slim < 2.0 || slim < 2.5 && rng.chance(0.3) {
+        if matches!(w.kind, Use::Stable | Use::Gateway) || inner == Some(w.kind) || w.kind == Use::Hall && (depth < 9.0 && (w.ideal > 19.0 || inner == Some(Use::Hall)) || rng.chance(0.7)) || slim < 2.0 || slim < 2.5 && rng.chance(0.3) {
             out.push(Block::Stack(vec![w]));
             continue;
         }
@@ -535,7 +574,7 @@ fn blocks(wants: Vec<Want>, depth: f64, stairs: bool, rng: &mut Rng) -> Option<V
 }
 
 /// The rooms of an upper storey on one side of the stairs. `side`: the gallery along the high or the low wall, or in the middle.
-fn lodging(frame: &Frame, a: f64, b: f64, side: Option<bool>, home: bool, asked: &mut Vec<Want>, below: &[f64], rng: &mut Rng) -> Option<Run> {
+fn lodging(frame: &Frame, a: f64, b: f64, side: Option<bool>, home: bool, fill: f64, asked: &mut Vec<Want>, below: &[f64], rng: &mut Rng) -> Option<Run> {
     let (lo, hi, long) = (frame.lo.y, frame.hi.y, b - a);
     let depth = hi - lo;
     // Beside the landing itself: one room, or two or three across the depth.
@@ -552,7 +591,7 @@ fn lodging(frame: &Frame, a: f64, b: f64, side: Option<bool>, home: bool, asked:
         let taken: f64 = rooms.iter().map(|w| w.ideal).sum();
         let spare = area - taken;
         if spare > 8.0 && long > 2.4 {
-            let n = (spare / if home { 21.0 } else { 15.0 }).round().clamp(1.0, (3 - rooms.len().min(2)) as f64) as usize;
+            let n = (spare * fill / if home { 21.0 } else { 15.0 }).round().clamp(1.0, (3 - rooms.len().min(2)) as f64) as usize;
             (0..n).for_each(|_| rooms.push(chamber(home, rng)));
         } else if rooms.is_empty() {
             rooms.push(small(Use::Closet));
@@ -587,7 +626,7 @@ fn lodging(frame: &Frame, a: f64, b: f64, side: Option<bool>, home: bool, asked:
                 rooms.push(w);
             }
         }
-        let n = (left * deep / if home { rng.range(17.0, 23.0) } else { rng.range(13.0, 16.5) }).round().max(1.0) as usize;
+        let n = (left * deep * fill / if home { rng.range(17.0, 23.0) } else { rng.range(13.0, 16.5) }).round().max(1.0) as usize;
         (0..n).for_each(|_| rooms.push(chamber(home, rng)));
         for i in (1..rooms.len()).rev() {
             rooms.swap(i, rng.int(0, i as u32) as usize);
