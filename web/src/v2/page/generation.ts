@@ -3,6 +3,7 @@
  * queue that builds the small places while the user does not touch the map. The queue is mounted by main.ts after
  * the recipe tracking; its gesture listeners capture every pointer, wheel and key event of the window.
  */
+import { nativeCityRecords } from '../nativeProducts';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
 import { noteGenerationRun } from '../../render/generationActivity';
 import type { PageActions, PageState } from './contract';
@@ -31,7 +32,7 @@ import { setTownGrowth, GROWTH_PROTECTION_ERROR, shownTownProtections, townBuild
 import type { FmgRegionUpdate } from '../fmg/fmgRegionContinuation';
 import type { FmgRegionSource } from '../fmg/fmgRegionSource';
 import { sameContent } from '../terrainIntern';
-import { lostLotEdits } from '../townEditLoss';
+import { carryLotEdits, lostLotEdits } from '../townEditLoss';
 import type { Layout } from '../../../../rust/bridge/urban';
 
 interface HistoryChange {
@@ -186,7 +187,21 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
         if (settings === state.settings) settings = structuredClone(settings);
         settings.urban!.local![town].growth = { ...control.growth, protectedBuildings };
       }
-      const result = await state.client.run(action, settings, base, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
+      let result = await state.client.run(action, settings, base, key, townStage, terrainStage, keys, cityOutput, undefined, false, undefined, localEdit, trace);
+      // A wall, a street or a quarter cuts lots again: what was made by hand on them follows its ground, in a second short run.
+      const carried = localEdit && !state.cancelled ? carryLotEdits(settings, base, result, key) : undefined;
+      if (carried) {
+        const kept = await state.client.run(action, carried, result, key, townStage, undefined, undefined, undefined, undefined, false, undefined, true).catch(error => {
+          actions.log(`Earlier edits could not follow their lots: ${error instanceof Error ? error.message : String(error)}`);
+          return undefined;
+        });
+        if (kept && !state.cancelled) {
+          result = kept;
+          state.settings = carried;
+          actions.touchRecipe();
+          revision = state.projectRevision;
+        }
+      }
       trace?.phase('engineEnd');
       if (state.cancelled) return false;
       checkHistoricalEdits(state.world, base, result, state.mods, localEdit);
@@ -232,6 +247,10 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       if (edited.skipped) actions.log(`${edited.skipped} edit(s) no longer match their original building.`);
       const lost = localEdit || terrainStage || history ? 0 : lostLotEdits(state.settings, base, result);
       if (lost) actions.toast(translate('Edits made by hand that the new plan has no lot for: {count}').replace('{count}', String(lost)));
+      // A house changed by hand earlier, on a lot this edit has reshaped: the edit went on without it.
+      const told = new Set(key && nativeCityRecords(base)?.[key]?.unkeptEdits),
+        unkept = key && action === 'town' ? nativeCityRecords(result)?.[key]?.unkeptEdits?.filter(id => !told.has(id)).length : undefined;
+      if (unkept) actions.toast(translate('Earlier changes that no longer fit their lot, left aside: {count}').replace('{count}', String(unkept)));
       reportProtectedConflicts(actions, edited.conflicts);
       if (!history) await displayedOrHidden(state.client.show(state.world, action === 'town' || action === 'towns'));
       trace?.phase('showEnd');

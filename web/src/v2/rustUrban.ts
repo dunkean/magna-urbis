@@ -96,6 +96,8 @@ export interface RustTownSnapshot {
   scene?: PlacementBatch;
   houseSettingsKey?: string;
   houseOverrides?: Record<string, Partial<HouseConfig>>;
+  /** Earlier hand-made house changes and given uses this plan could not carry: their lots keep the buildings of the plan. */
+  unkeptEdits?: string[];
   lastBuildingRequests?: number;
   houseBaseline?: { key: string; originals: Record<string, Pick<PlacementBatch, 'buildings' | 'refusals' | 'open_spaces'> & { parcelId: string }> };
   /** Projection indexes refer to the actual native placement ids, not an invented TS house recipe. */
@@ -1203,6 +1205,25 @@ export async function generateRustTown(
       snapshot.requests = previous.requests.map(request => updates.get(request.id) ?? request);
     }
     const retainedBuildings = new Map(previous?.scene?.buildings.map(building => [building.id, building]));
+    // Every run replays the edits of the town. The one being made now must succeed or the run is refused; an earlier one
+    // whose lot has changed since gives way, and is reported.
+    const standing = (kind: 'quarters' | 'blocks' | 'parcels' | 'buildings', id: string | undefined): boolean => id === undefined || previousEditState?.[kind][id] === editState[kind][id];
+    const earlierHouse = (site: { id: string; parcel_id: string }): boolean => {
+      const visual = sites.find(other => other.id === site.id);
+      return !!previousEditState && standing('buildings', site.id) && standing('parcels', site.parcel_id) && standing('blocks', visual && siteBlock(snapshot.layouts, visual)) && standing('quarters', visual && siteQuarter(snapshot.layouts, visual));
+    };
+    const unkept = new Set<string>();
+    /** The lots `requests` gave no building to, when only earlier edits asked for them; throws for the edit being made. */
+    const unbuiltLots = (scene: PlacementBatch, requests: readonly Pick<PlacementRequest, 'id' | 'parcel_id'>[]): Set<string> => {
+      const built = new Set(scene.buildings.map(building => building.parcel_id)),
+        missing = requests.filter(request => !built.has(request.parcel_id));
+      requireHouseEditSuccess(
+        scene,
+        missing.filter(request => !earlierHouse(request)),
+      );
+      missing.forEach(request => unkept.add(request.id));
+      return new Set(missing.map(request => request.parcel_id));
+    };
     const blockHouseEdits = Object.values(resolved.parcels.overrides?.blocks ?? {}).some(edit => edit.houseConfig);
     const relevantOverrides = Object.fromEntries(
       sites.flatMap(request => {
@@ -1214,7 +1235,10 @@ export async function generateRustTown(
           const shape = siteSeeds[request.id] !== undefined && drawn !== undefined && String(drawn) === siteSeeds[request.id] ? rest : patch;
           if (!Object.keys(shape).length) return [];
           if (isMassingEdit(shape)) {
-            if (!massingEditApplied(request.programme, shape)) throw new Error('The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.');
+            if (!massingEditApplied(request.programme, shape)) {
+              if (!earlierHouse(request)) throw new Error('The edit failed to preserve the existing footprint. Choose a different roof or number of storeys.');
+              unkept.add(request.id);
+            }
             return [];
           }
         }
@@ -1253,12 +1277,12 @@ export async function generateRustTown(
           scene.buildings.filter(building => !parcels.has(building.parcel_id)),
         );
         const planned = await planUrbanBuildings({ schema_version: '1', requests, settings: { ...config.houses, house_config: undefined, floors: undefined } }, runtime);
-        requireHouseEditSuccess(planned, requests);
+        for (const lot of unbuiltLots(planned, requests)) parcels.delete(lot);
         scene = {
           ...scene,
           buildings: [...scene.buildings.filter(building => !parcels.has(building.parcel_id)), ...planned.buildings],
-          refusals: planned.refusals,
-          open_spaces: [...scene.open_spaces.filter(space => !parcels.has(space.parcel_id)), ...planned.open_spaces],
+          refusals: planned.refusals.filter(refusal => parcels.has(refusal.parcel_id)),
+          open_spaces: [...scene.open_spaces.filter(space => !parcels.has(space.parcel_id)), ...planned.open_spaces.filter(space => parcels.has(space.parcel_id))],
           materials: planned.materials,
           ...(planned.plan_archives ? { plan_archives: planned.plan_archives } : {}),
         };
@@ -1373,7 +1397,9 @@ export async function generateRustTown(
         const batch = await planUrbanBuildings({ schema_version: '1', requests: delta ? withRetainedNeighbors(group.requests, delta.buildings) : group.requests, settings: group.settings }, runtime, {
           progress: completed => report('urban-buildings', `Rust · maisons ${done + completed}/${requests.length}…`, done + completed, requests.length),
         });
-        requireHouseEditSuccess(batch, group.requests);
+        const unbuilt = unbuiltLots(batch, group.requests);
+        for (const lot of unbuilt) changedParcels.delete(lot);
+        if (unbuilt.size) Object.assign(batch, { refusals: batch.refusals.filter(refusal => !unbuilt.has(refusal.parcel_id)), open_spaces: batch.open_spaces.filter(space => !unbuilt.has(space.parcel_id)) });
         delta = delta ? mergeHouseDelta(delta, batch, new Set()) : batch;
         done += group.requests.length;
       }
@@ -1409,14 +1435,14 @@ export async function generateRustTown(
     }
     const forced = (edit: { role?: string } | undefined): string | undefined => (edit?.role && edit.role !== 'auto' && !edit.role.startsWith('open.') ? edit.role : undefined),
       ownLots = resolved.parcels.overrides?.parcels ?? {},
-      forcedUses = Object.entries(ownLots).flatMap(([id, edit]) => (forced(edit) ? [{ role: forced(edit)!, parcels: [id] }] : []));
+      forcedUses = Object.entries(ownLots).flatMap(([id, edit]) => (forced(edit) ? [{ role: forced(edit)!, parcels: [id], earlier: !!previousEditState && standing('parcels', id) }] : []));
     if (Object.values(resolved.parcels.overrides?.blocks ?? {}).some(edit => forced(edit))) {
-      const blocks = new Map<string, { role: string; parcels: string[] }>();
+      const blocks = new Map<string, { role: string; parcels: string[]; earlier: boolean }>();
       for (const site of sites) {
         const block = siteBlock(snapshot.layouts, site),
           role = block === undefined ? undefined : forced(resolved.parcels.overrides?.blocks?.[block]);
         if (!role || forced(ownLots[site.parcel_id])) continue;
-        const use = blocks.get(block!) ?? { role, parcels: [] };
+        const use = blocks.get(block!) ?? { role, parcels: [], earlier: !!previousEditState && standing('blocks', block) };
         use.parcels.push(site.parcel_id);
         blocks.set(block!, use);
       }
@@ -1440,7 +1466,13 @@ export async function generateRustTown(
       };
     }
     // A forced use the ground cannot carry (size, slope, no model) leaves it open: name the cause (page/generation.ts words it).
-    const refused = refusedUse(forcedUses, sites, snapshot.scene!);
+    const refused = refusedUse(
+      forcedUses.filter(use => !use.earlier),
+      sites,
+      snapshot.scene!,
+    );
+    for (const use of forcedUses) if (use.earlier && refusedUse([use], sites, snapshot.scene!)) unkept.add(use.parcels[0]);
+    snapshot.unkeptEdits = unkept.size ? [...unkept] : undefined;
     if (refused?.cause) throw new Error(`forced_use_refused:${refused.cause}:${refused.role}`);
     if (refused)
       requireHouseEditSuccess(
