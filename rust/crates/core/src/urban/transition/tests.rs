@@ -532,6 +532,35 @@ fn medina_keeps_its_village_gates_inside_the_new_city_wall() {
     );
 }
 
+/// The dates of a town's history each start again from its village: a wall that stands at one census cannot be
+/// missing at the next, whether the town grew all round or on one side (two adjoining circuits).
+#[test]
+fn a_walled_town_keeps_an_outer_wall_at_every_later_census() {
+    let town = |n| Site {
+        culture: "european-organic".into(),
+        ..site(n)
+    };
+    let mut cfg = LayoutConfig {
+        fortification: "wall".into(),
+        ..Default::default()
+    };
+    let village = generate_quarters("growth", &[town(300)], &cfg, flat(), &[]).unwrap().remove(0);
+    let inherited = village.enclosures.iter().filter(|e| e.purpose.is_empty()).count();
+    assert!(inherited > 0);
+    cfg.growth_base = Some(Box::new(GrowthBase { from: 300, layout: village }));
+    for n in [9000, 13000, 18000] {
+        let city = generate_quarters("growth", &[town(n)], &cfg, flat(), &[]).unwrap().remove(0);
+        let walls: Vec<_> = city.enclosures.iter().filter(|e| e.purpose.is_empty()).collect();
+        assert!(walls.len() > inherited, "no outer wall at {n}: {:?}", city.warnings);
+        let gates: Vec<_> = walls.iter().flat_map(|e| &e.gates).collect();
+        for wall in &walls {
+            for p in composition::gates(&wall.path, &city.streets) {
+                assert!(gates.iter().any(|&&q| distance(p, q) < 2.0), "a street runs through the wall at {n}, {p:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_refused_circuit_never_cuts_the_destination_into_wall_lanes() {
     let cfg = LayoutConfig {

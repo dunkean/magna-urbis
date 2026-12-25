@@ -143,6 +143,72 @@ fn reconnect(layout: &mut Layout, roads: &[Street], surface: Surface<'_>, gates:
     laid
 }
 
+/// A gate where a new street of a growing town runs through a curtain planned without one; `inner` when it leads from
+/// one of two adjoining circuits into the other.
+pub(in crate::urban) fn open_for_street(e: &mut Enclosure, at: Point, inner: bool, streets: &[Street]) {
+    if inner {
+        e.inner_gates.push(e.gates.len());
+    }
+    e.gates.push(at);
+    super::gates::opened(e, at, GateOrigin::Connect, "growth", "a new street of the growing town crosses the curtain");
+    super::derive::cross_precinct(e, streets);
+}
+
+/// A bridge of a growing town keeps a gate of its own this far (m) from another: its deck cannot be led elsewhere.
+pub(in crate::urban) const DECK_GAP: f64 = 40.0;
+/// A street stopped at a curtain keeps this far (m) from it, and stays out of its reserve; a shorter piece goes.
+const SHY: f64 = 10.0;
+
+/// The streets from the `from`-th on that pass the curtain of `e` at `at`, bridges aside, stop on either side of it.
+pub(in crate::urban) fn stop_at_curtain(streets: &mut Vec<Street>, from: usize, e: &Enclosure, at: Point) {
+    let reserved = |p: Point| e.reserve.iter().any(|s| g::contains(s, p));
+    for i in (from..streets.len()).rev() {
+        let s = &streets[i];
+        if s.role == "bridge" || s.path.len() < 2 {
+            continue;
+        }
+        let mut along = vec![0.0];
+        for w in s.path.windows(2) {
+            along.push(along[along.len() - 1] + dist(w[0], w[1]));
+        }
+        let total = along[along.len() - 1];
+        let Some((off, k)) = s.path.windows(2).enumerate().map(|(k, w)| (g::distance(at, w[0], w[1]).0, k)).min_by(|a, b| a.0.total_cmp(&b.0)) else {
+            continue;
+        };
+        if off >= 1.0 {
+            continue;
+        }
+        let spot = |d: f64| -> (Point, f64) {
+            let k = along.partition_point(|&a| a <= d).clamp(1, along.len() - 1) - 1;
+            let t = ((d - along[k]) / (along[k + 1] - along[k]).max(1e-9)).clamp(0.0, 1.0);
+            let (a, b) = (s.path[k], s.path[k + 1]);
+            (pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t), s.widths[k] + (s.widths[k + 1] - s.widths[k]) * t)
+        };
+        let hit = along[k] + dist(s.path[k], at);
+        let leave = |sign: f64| {
+            let mut d = hit + sign * SHY;
+            while d > 0.0 && d < total && reserved(spot(d).0) {
+                d += sign;
+            }
+            d
+        };
+        let mut pieces = vec![];
+        for (a, b) in [(0.0, leave(-1.0)), (leave(1.0), total)] {
+            if b - a < SHY {
+                continue;
+            }
+            let (mut path, mut widths) = (vec![], vec![]);
+            for d in std::iter::once(a).chain(along.iter().copied().filter(|&d| d > a + 0.01 && d < b - 0.01)).chain([b]) {
+                let (p, w) = spot(d);
+                path.push(p);
+                widths.push(w);
+            }
+            pieces.push(Street { path, widths, rank: s.rank, role: s.role.clone() });
+        }
+        streets.splice(i..=i, pieces);
+    }
+}
+
 /// A main road with an end this close (m) to a land gate a wall edit closed passed that gate; a regional
 /// road of the request passes it within `tol::GATE_REACH` m.
 const MAIN_END: f64 = 60.0;

@@ -1,8 +1,13 @@
 //! A city grows into the ordinary target drawing. Cut out the occupied
 //! neighbourhood before the programme, preserving all prior indices.
 use super::{Layout, LayoutConfig, Shape, Site, Street, Surface, composition, distance, g, parcels, streets};
-use crate::urban::{Quarter, macroplan, pipeline, routing};
+use crate::urban::{Enclosure, Quarter, fortification::{self, WATERSIDE}, macroplan, pipeline, routing};
 use streets::Obstacles;
+
+/// The most (m²) the reserve of a new wall gives up where it grazes the old town.
+const SPARE_CORNER: f64 = 30.0;
+/// Ground of the old town the works of a new wall may brush in all, square metres: the corner of a verge.
+const BRUSHED: f64 = 4.0;
 
 pub(super) fn promote(l: &mut Layout, cfg: &LayoutConfig, population: u32) {
     if cfg.zone != "auto"
@@ -39,6 +44,13 @@ pub(super) fn promote(l: &mut Layout, cfg: &LayoutConfig, population: u32) {
             b.zone = phase.zone.clone();
         }
     }
+}
+
+fn circuit(e: &Enclosure) -> Shape {
+    g::normalized(Shape {
+        outer: e.path.clone(),
+        holes: vec![],
+    })
 }
 
 fn street_land(s: &Street) -> Vec<Shape> {
@@ -369,45 +381,103 @@ pub(super) fn extend(
     // wall that encloses every inherited circuit and still has real gates
     // after the new streets have been clipped and joined.
     let inherited = l.enclosures.len();
-    let mut outer_proposed = false;
     let mut released = vec![];
-    for e in target.enclosures {
-        if enclosed {
-            if !e.purpose.is_empty() {
-                continue;
-            }
-            outer_proposed = true;
-            let ring = g::normalized(Shape {
-                outer: e.path.clone(),
-                holes: vec![],
-            });
-            if e.gates.is_empty()
-                || l.enclosures.iter().filter(|old| old.purpose.is_empty()).any(|old| {
-                    let inside = g::normalized(Shape {
-                        outer: old.path.clone(),
-                        holes: vec![],
-                    });
-                    g::area(&ring) <= g::area(&inside)
-                        || g::difference(&inside, &ring).iter().map(g::area).sum::<f64>() > 0.05
-                })
-            {
-                released.extend(e.reserve);
-                continue;
+    let crossings = |e: &Enclosure, streets: &[Street]| {
+        // Quays and landings pass along or under a waterside front, as in a direct drawing.
+        let dry: Vec<_> = streets.iter().filter(|s| !WATERSIDE.contains(&s.role.as_str())).cloned().collect();
+        composition::gates(&e.path, &dry)
+    };
+    let free = |e: &Enclosure| !e.reserve.iter().any(|s| held.overlaps(s));
+    let mut proposed: Vec<_> = target.enclosures.into_iter().filter(|e| !enclosed || e.purpose.is_empty()).collect();
+    let outer_proposed = enclosed && !proposed.is_empty();
+    if enclosed {
+        let old: Vec<_> = l.enclosures.iter().filter(|e| e.purpose.is_empty()).map(circuit).collect();
+        // A corner of the open strip along the wall may graze the old town: the strip gives it up. Its works may stand
+        // on the open strip of the old wall, and brush its works, a block or a street, never more.
+        let solid = Obstacles::new(
+            l.blocks.iter().map(|b| b.shape.clone())
+                .chain(l.enclosures.iter().flat_map(fortification::works_ground))
+                .chain(l.streets[..inherited_streets].iter().flat_map(street_land))
+                .collect(),
+        );
+        for e in &mut proposed {
+            let grazed: f64 = e.reserve.iter().map(|s| g::area(s) - held.subtract(s).iter().map(g::area).sum::<f64>()).sum();
+            let brushed = || {
+                let ground = g::union(&fortification::works_ground(e));
+                ground.iter().map(|s| g::area(s) - solid.subtract(s).iter().map(g::area).sum::<f64>()).sum::<f64>()
+            };
+            if grazed > 0.0 && grazed < SPARE_CORNER && brushed() < BRUSHED {
+                e.reserve = e.reserve.iter().flat_map(|s| held.subtract(s)).collect();
             }
         }
-        let roads_to_check = if enclosed {
-            &l.streets[..]
-        } else {
-            &l.streets[..inherited_streets]
+        // The joined streets run through a new curtain where the destination planned no gate: one opens there,
+        // rather than the town losing its wall. Never for a street of the old town, nor beside another gate.
+        let (before, fresh) = l.streets.split_at(inherited_streets);
+        for i in 0..proposed.len() {
+            let kept = crossings(&proposed[i], before);
+            for p in crossings(&proposed[i], fresh) {
+                let apart = |q: &crate::urban::Point, reach: f64| distance(p, *q) >= reach;
+                let deck = fresh.iter().any(|s| s.role == "bridge" && s.path.windows(2).any(|w| g::distance(p, w[0], w[1]).0 < 1.0));
+                let gap = if deck { fortification::DECK_GAP } else { fortification::GATE_GAP };
+                if proposed.iter().flat_map(|e| &e.gates).all(|q| apart(q, 1.0))
+                    && proposed[i].gates.iter().all(|q| apart(q, gap))
+                    && kept.iter().all(|q| apart(q, 1.0))
+                {
+                    let inner = proposed.iter().enumerate().any(|(j, e)| {
+                        j != i && e.path.windows(2).any(|w| g::distance(p, w[0], w[1]).0 < 3.0)
+                    });
+                    fortification::open_for_street(&mut proposed[i], p, inner, &l.streets);
+                }
+            }
+        }
+        // Too near a standing gate for one of its own: the street stops at the curtain, and `reconnect_growth`
+        // leads it to that gate.
+        let mut streets = l.streets.clone();
+        for e in &proposed {
+            for p in crossings(e, fresh) {
+                if proposed.iter().flat_map(|e| &e.gates).all(|&q| distance(p, q) >= 1.0) {
+                    fortification::stop_at_curtain(&mut streets, inherited_streets, e, p);
+                }
+            }
+        }
+        // A town that grew on one side has two adjoining circuits: they hold the old town together, and a street
+        // through their shared stretch has its gate in either.
+        let accepted = |set: &[&Enclosure]| {
+            let land = g::union(&set.iter().map(|e| circuit(e)).collect::<Vec<_>>());
+            let gates: Vec<_> = set.iter().flat_map(|e| e.gates.iter().copied()).collect();
+            old.iter().all(|inside| {
+                land.iter().any(|ring| {
+                    g::area(ring) > g::area(inside)
+                        && g::difference(inside, ring).iter().map(g::area).sum::<f64>() <= 0.05
+                })
+            }) && set.iter().all(|e| {
+                let through = crossings(e, &streets);
+                free(e)
+                    && !e.gates.is_empty()
+                    && !through.is_empty()
+                    && through.iter().all(|&p| gates.iter().any(|&q| distance(p, q) < 1.0))
+            })
         };
-        let crossings = composition::gates(&e.path, roads_to_check);
-        if !e.reserve.iter().any(|s| held.overlaps(s))
-            && (!enclosed || !crossings.is_empty())
-            && crossings.iter().all(|&p| e.gates.iter().any(|&q| distance(p, q) < 1.0))
-        {
-            l.enclosures.push(e);
-        } else if e.purpose.is_empty() {
-            released.extend(e.reserve);
+        let whole = accepted(&proposed.iter().collect::<Vec<_>>());
+        let keep: Vec<_> = proposed.iter().map(|e| whole || accepted(&[e])).collect();
+        if keep.contains(&true) {
+            l.streets = streets;
+        }
+        for (e, keep) in proposed.into_iter().zip(keep) {
+            if keep {
+                l.enclosures.push(e);
+            } else {
+                released.extend(e.reserve);
+            }
+        }
+    } else {
+        for e in proposed {
+            let through = crossings(&e, &l.streets[..inherited_streets]);
+            if free(&e) && through.iter().all(|&p| e.gates.iter().any(|&q| distance(p, q) < 1.0)) {
+                l.enclosures.push(e);
+            } else if e.purpose.is_empty() {
+                released.extend(e.reserve);
+            }
         }
     }
     if outer_proposed && l.enclosures.len() == inherited {

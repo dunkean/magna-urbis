@@ -853,6 +853,7 @@ export const engineRuntimeEntries: readonly (readonly [string, string])[] = [
   ["route principale sans détour vers une porte conservée","main road with no way round to a kept gate"],
   ["les routes régionales partagent leur carrefour extérieur et la porte voisine","regional roads share their exterior junction and the neighbouring gate"],
   ["tête de pont : la rue d’un pont traverse la courtine","bridge head: the street of a bridge crosses the curtain"],
+  ["une nouvelle rue de la ville en croissance traverse la courtine","a new street of the growing town crosses the curtain"],
   ["une rampe de pont aboutit à l’enceinte sans porte à portée","a bridge ramp ends at the wall with no gate in reach"],
   ["un tronçon de rue hors du réseau n’a ni chemin ni porte existante à portée","a street piece off the network has no path and no standing gate in reach"],
   ["aucune ouverture d’un côté","no open mouth on one side"],

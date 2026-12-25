@@ -19,7 +19,7 @@ pub(super) fn trace_key(purpose: &str, path: &[super::Point]) -> String {
 
 mod build;
 mod connect;
-pub(super) use connect::{on_main_network, reconnect_growth};
+pub(super) use connect::{on_main_network, DECK_GAP, open_for_street, stop_at_curtain, reconnect_growth};
 pub(super) mod canal_moat;
 mod cave;
 mod crossings;
@@ -118,10 +118,11 @@ pub(super) use moat_line::add_regional_spans;
 pub(super) use options::{castle_at_centre, castle_in_citadel, castle_role, citadels, finish_options, keeps_citadel, prepare_options, seat_forced_centre, seat_ward, seat_ward_min_area, service_cost};
 pub(super) use parameters::{parameter_trace, port_walls, valid_parameters, wall_extension};
 pub(super) use pockets::{Credibility, closed_built_bays, credible, straight_across};
-pub(super) use reserve::{circuit_ground, yield_reserve};
+pub(super) use reserve::{circuit_ground, works_ground, yield_reserve};
 pub(super) use settle::settle;
 pub use moat_audit::{MoatAudit, Uncovered, moat_audit, roads_without_gate};
 pub use wall_audit::{Counters as WallCounters, WallAudit, wall_audit};
+pub(in crate::urban) use wall_audit::WATERSIDE;
 pub(super) use street_clearance::Predicted;
 pub(super) use wall_index::{CellMap, Near};
 pub(super) use style::{Inputs, STYLES, family, resolve};

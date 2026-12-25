@@ -26,7 +26,7 @@ const CELL: f64 = 16.0;
 /// Horizontal band (m) of the ring index for the inside test.
 const BAND: f64 = 8.0;
 const DECK: [&str; 3] = ["bridge", "ford", "causeway"];
-const WATERSIDE: [&str; 5] = ["quay", "pier", "boardwalk", "landing", "mole"];
+pub(in crate::urban) const WATERSIDE: [&str; 5] = ["quay", "pier", "boardwalk", "landing", "mole"];
 /// Search radius for a gate's street (W3, W8, W10).
 const THROUGH: f64 = 8.0;
 /// Loose ends this near (m) a gate stop at it.
