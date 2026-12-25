@@ -26,7 +26,7 @@ const reveal = async selector =>
   });
 const color = key => `[data-render-color="${key}"]`;
 try {
-  await page.goto(`${v2}?empty&lang=fr`);
+  await page.goto(`${v2}?ui=full&empty&lang=fr`);
   await page.locator('#render-settings').waitFor();
   assert.deepEqual(await page.locator('#render-settings [data-render-section]').evaluateAll(elements => elements.map(element => element.dataset.renderSection)), [
     'ground',

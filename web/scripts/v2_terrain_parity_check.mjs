@@ -9,7 +9,7 @@ let browser;
 try {
   browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true, args: ['--disable-gpu', '--use-angle=swiftshader'] });
   const page = await browser.newPage();
-  await page.goto(`${base}/v2.html?empty`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/v2.html?ui=full&empty`, { waitUntil: 'domcontentloaded' });
   const cases = [
     {
       name: 'multidirectional-coast-rust-water',

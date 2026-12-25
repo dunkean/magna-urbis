@@ -7,7 +7,7 @@ const root = '/@fs/' + fileURLToPath(new URL('../src/v2', import.meta.url)).repl
 const browser = await launchV2Chrome({ backend: 'default' });
 try {
   const page = await capturePage(browser);
-  await page.goto(`${base}/v2.html?empty&lang=en`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/v2.html?ui=full&empty&lang=en`, { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(async root => {
     const [{ defaultSettings }, api, { urbanControlFields }, { readSettingPath }] = await Promise.all([import(root + '/settings.ts'), import(root + '/urbanControls.ts'), import(root + '/urbanControlSchema.ts'), import(root + '/parameterForm.ts')]);
     const settings = defaultSettings();

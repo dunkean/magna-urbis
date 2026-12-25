@@ -57,7 +57,7 @@ try {
     await gate;
     await route.continue();
   });
-  await page.goto(`http://127.0.0.1:${server.address().port}/v2.html`, { waitUntil: 'commit' });
+  await page.goto(`http://127.0.0.1:${server.address().port}/v2.html?ui=full`, { waitUntil: 'commit' });
   await Promise.race([
     requested,
     new Promise((_, reject) => {

@@ -9,7 +9,7 @@
  */
 import type { Entity, EntityKind } from '../entityPick';
 
-export type ToolId = 'select' | 'ground' | 'water' | 'land' | 'town' | 'road' | 'wall' | 'building' | 'name' | 'more';
+export type ToolId = 'hand' | 'select' | 'ground' | 'water' | 'land' | 'town' | 'road' | 'wall' | 'building' | 'name' | 'more';
 /** What a click can select: the picked entities, and the kinds other modules add. */
 export type CardKind = EntityKind | (string & {});
 export interface CardTarget {

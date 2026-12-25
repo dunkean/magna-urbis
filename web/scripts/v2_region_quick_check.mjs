@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { capturePage, launchV2Chrome } from './v2_browser_driver.mjs';
 
-const url = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5175/v2.html';
+const url = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5175/v2.html?ui=full';
 const output = resolve('out/v2-region-quick');
 await mkdir(output, { recursive: true });
 const report = { time: new Date().toISOString(), url, checks: {}, errors: [] };

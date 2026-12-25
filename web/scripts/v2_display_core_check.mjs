@@ -32,7 +32,7 @@ try {
         return kind === 'webgl2' ? null : get.call(this, kind, ...args);
       };
     });
-  await page.goto(`${base}/v2.html?empty&lang=en${['webgpu', 'webgl'].includes(backend) ? `&renderer=${backend}` : ''}`);
+  await page.goto(`${base}/v2.html?ui=full&empty&lang=en${['webgpu', 'webgl'].includes(backend) ? `&renderer=${backend}` : ''}`);
   await page.locator('#map-style').waitFor();
   await page.evaluate(async root => {
     window.__displayProbe = { frames: [], bitmaps: 0, jobs: 0 };

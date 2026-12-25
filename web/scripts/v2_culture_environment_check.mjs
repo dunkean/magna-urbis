@@ -9,7 +9,7 @@ try {
   const page = await capturePage(browser);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${base}/v2.html?empty&lang=fr`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/v2.html?ui=full&empty&lang=fr`, { waitUntil: 'domcontentloaded' });
   await page.locator('#culture-random').waitFor({ state: 'attached' });
   await page.locator('#boot-splash').waitFor({ state: 'hidden' });
   await page.waitForFunction(() => {
@@ -104,7 +104,7 @@ try {
   await mkdir(new URL('../out/culture-environments/', import.meta.url), { recursive: true });
   await page.screenshot({ path: fileURLToPath(new URL('../out/culture-environments/controls.png', import.meta.url)) });
   // Autosaved placement counts must not silently switch the default back off on reload.
-  await page.goto(`${base}/v2.html?lang=fr`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/v2.html?ui=full&lang=fr`, { waitUntil: 'domcontentloaded' });
   await page.locator('#boot-splash').waitFor({ state: 'hidden' });
   assert(await automatic());
   assert.equal(await page.locator('#family-region .name-origin-controls').count(), 0);

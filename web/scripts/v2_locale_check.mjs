@@ -306,7 +306,7 @@ if (process.argv.includes('--serve')) {
     const mobilePage = await capturePage(browser);
     await mobilePage.setViewportSize({ width: 390, height: 844 });
     page = mobilePage;
-    await mobilePage.goto(`${base}/v2.html?empty`, { waitUntil: 'domcontentloaded' });
+    await mobilePage.goto(`${base}/v2.html?ui=full&empty`, { waitUntil: 'domcontentloaded' });
     await mobilePage.locator('#language-select').waitFor({ state: 'attached' });
     assert.equal(await mobilePage.locator('html').getAttribute('lang'), 'en');
     await chooseWorkshopPreference(mobilePage, 'language', 'fr');

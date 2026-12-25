@@ -73,7 +73,7 @@ try {
   const close = async () => {
     await page.locator('#hardware-dialog [data-close]').first().click();
   };
-  await page.goto(`${base}/v2.html?empty&lang=fr`);
+  await page.goto(`${base}/v2.html?ui=full&empty&lang=fr`);
   await open();
   assert.equal(await page.locator('[data-model]').count(), 3);
   assert.match(await panel.textContent(), /NF4 B75/);
@@ -146,7 +146,7 @@ try {
   const realPage = await capturePage(context);
   realPage.setDefaultTimeout(30000);
   realPage.on('pageerror', error => report.errors.push(error.message));
-  await realPage.goto(`${base}/v2.html?empty&lang=fr`);
+  await realPage.goto(`${base}/v2.html?ui=full&empty&lang=fr`);
   await realPage.locator('#hardware-open').click();
   const realPanel = realPage.locator('#neural-model-manager');
   await realPanel.scrollIntoViewIfNeeded();

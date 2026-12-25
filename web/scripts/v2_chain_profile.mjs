@@ -58,7 +58,7 @@ try {
       }).observe({ type: 'longtask', buffered: true });
     } catch {}
   });
-  await page.goto(`${origin}/v2.html?lang=en${query ? '&' + query : ''}`, { waitUntil: 'commit' });
+  await page.goto(`${origin}/v2.html?ui=full&lang=en${query ? '&' + query : ''}`, { waitUntil: 'commit' });
   await page.locator('#run-chain').waitFor();
   await page.waitForTimeout(1500);
   // Optional recipe through the UI: RECIPE="extentPreset,count" (preset in metres: 2400|10000|40000).

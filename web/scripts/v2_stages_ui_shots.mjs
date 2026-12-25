@@ -23,7 +23,7 @@ try {
   page.on('console', message => {
     if (message.type() === 'error' || message.type() === 'warning') errors.push(`${message.type()}: ${message.text()}`);
   });
-  await page.goto(`${base}?lang=${lang}`, { waitUntil: 'load' });
+  await page.goto(`${base}?ui=full&lang=${lang}`, { waitUntil: 'load' });
   await page.waitForSelector('.chain-family-tab', { timeout: 60000 });
   await page.waitForTimeout(1200);
   const shot = async (name, step) => {

@@ -15,8 +15,12 @@ describe('new interface: which one is shown', () => {
     expect(wantedInterface('?ui=beta', kept('simple'))).toBe('beta');
     expect(wantedInterface('', kept('simple'))).toBe('simple');
     expect(wantedInterface('', kept('beta'))).toBe('beta');
-    expect(wantedInterface('?ui=other', kept('beta'))).toBe('full');
-    expect(wantedInterface('', kept(null))).toBe('full');
+    expect(wantedInterface('?ui=other', kept('full'))).toBe('beta');
+    expect(wantedInterface('', kept('full'))).toBe('full');
+  });
+  it('is the new one at a first visit, and the full one for the probes', () => {
+    expect(wantedInterface('', kept(null))).toBe('beta');
+    expect(wantedInterface('?test=1', kept(null))).toBe('full');
   });
 });
 

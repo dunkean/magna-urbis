@@ -89,7 +89,7 @@ try {
       if (m.type() === 'error') report.errors.push(m.text());
     });
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto(`${base}/v2.html?empty&lang=en`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${base}/v2.html?ui=full&empty&lang=en`, { waitUntil: 'domcontentloaded' });
     await page.locator('#map-style').waitFor();
     await page.evaluate(() => {
       const canvas = document.querySelector('#map-canvas');

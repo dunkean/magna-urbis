@@ -15,7 +15,7 @@ try {
   const page = await capturePage(browser);
   page.setDefaultTimeout(120000);
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2.html?empty&lang=fr&threads=${process.env.MAGNA_WASM_THREADS ?? 'off'}`);
+  await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/v2.html?ui=full&empty&lang=fr&threads=${process.env.MAGNA_WASM_THREADS ?? 'off'}`);
   await page.locator('#expert-open').waitFor({ state: 'visible' });
   const edit = async change => {
     await page.locator('#expert-open').click();

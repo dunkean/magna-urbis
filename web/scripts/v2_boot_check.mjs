@@ -10,7 +10,7 @@ export async function checkBoot(outDir) {
   try {
     const { port } = server.httpServer.address();
     await Promise.all(
-      ['full', 'simple', 'beta'].map(async ui => {
+      ['', 'full', 'simple', 'beta'].map(async ui => {
         const page = await browser.newPage(),
           errors = [];
         page.on('pageerror', error => errors.push(error.message));
@@ -18,9 +18,9 @@ export async function checkBoot(outDir) {
         await page.waitForSelector('#boot-splash', { state: 'detached', timeout: 45_000 }).catch(() => {
           throw new Error(`The built page never starts with ?ui=${ui}. ${errors.join(' | ')}`);
         });
-        const wanted = { simple: 'simple-ui', beta: 'beta-ui' }[ui];
+        const wanted = { '': 'beta-ui', simple: 'simple-ui', beta: 'beta-ui' }[ui];
         if (wanted) await page.waitForSelector(`body.${wanted}`, { timeout: 10_000 });
-        console.log(`Built page starts: ${ui}`);
+        console.log(`Built page starts: ${ui || 'first visit'}`);
       }),
     );
   } finally {

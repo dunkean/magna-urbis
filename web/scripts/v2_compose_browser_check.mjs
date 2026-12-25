@@ -48,7 +48,7 @@ try {
   page.on('console', message => {
     if (message.type() === 'error') report.errors.push(message.text());
   });
-  await page.goto(`${base}/v2.html?empty&lang=fr`, { waitUntil: 'networkidle' });
+  await page.goto(`${base}/v2.html?ui=full&empty&lang=fr`, { waitUntil: 'networkidle' });
   await page.locator('#terrain-only').waitFor();
   const input = async (selector, value) => {
     await page.locator(selector).fill(String(value));

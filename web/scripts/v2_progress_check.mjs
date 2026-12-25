@@ -48,7 +48,7 @@ const input = async (selector, value) => {
   await page.locator(selector).dispatchEvent('change');
 };
 try {
-  await page.goto(`${origin}?empty&lang=en`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${origin}?ui=full&empty&lang=en`, { waitUntil: 'domcontentloaded' });
   await page.locator('#terrain-only').waitFor();
   await input('#seed', `progress-proof-${Date.now()}`);
   await input('[data-setting-path="terrain.resolution"]', 128);

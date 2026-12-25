@@ -26,7 +26,7 @@ try {
   page.on('console', message => {
     if (message.text().startsWith('City seeds QA:')) console.log(message.text());
   });
-  await page.goto(`${server.resolvedUrls.local[0]}v2.html?empty&lang=fr`, { waitUntil: 'networkidle' });
+  await page.goto(`${server.resolvedUrls.local[0]}v2.html?ui=full&empty&lang=fr`, { waitUntil: 'networkidle' });
   await page.locator('[data-stage-variation="city-roads"]').waitFor({ state: 'attached' });
   const reliefProof = await page.evaluate(async moduleBase => {
     const wasm = await import(`${moduleBase.replace('/web/src/v2', '/rust/bridge')}/wasmRuntime.ts`);

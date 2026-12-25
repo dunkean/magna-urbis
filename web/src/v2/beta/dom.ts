@@ -76,6 +76,7 @@ export function square(icon: LineIcon, title: string, run: () => void): HTMLButt
 
 const LINES = {
   cursor: 'M5 3l14 8-6 2-3 6z',
+  hand: 'M8 12V6a1.5 1.5 0 0 1 3 0v5V4.5a1.5 1.5 0 0 1 3 0V11V6a1.5 1.5 0 0 1 3 0v6V9a1.5 1.5 0 0 1 3 0v5a7 7 0 0 1-7 7c-3 0-4.5-1.200-6-3.5L4 13.5a1.5 1.5 0 0 1 2.5-1.5L8 14z',
   undo: 'M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 9',
   redo: 'M15 6l5 5-5 5M20 11H10a6 6 0 0 0 0 9',
   find: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L21 21',

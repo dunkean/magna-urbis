@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import assert from 'node:assert/strict';
 
-const origin = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5175/v2.html';
+const origin = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5175/v2.html?ui=full';
 const output = resolve('out/v2-terrain-controls');
 await mkdir(output, { recursive: true });
 console.log('Terrain UI check: launch browser');

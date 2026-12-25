@@ -20,7 +20,7 @@ try {
   page.on('console', message => {
     if (message.type() === 'error') errors.push(message.text());
   });
-  await page.goto(`${base}/v2.html?empty`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/v2.html?ui=full&empty`, { waitUntil: 'domcontentloaded' });
   await page.locator('#terrain-only').waitFor({ state: 'visible' });
   await mkdir(`${web}/out`, { recursive: true });
   await page.screenshot({ path: `${web}/out/v2-platform-ui.png`, fullPage: true });

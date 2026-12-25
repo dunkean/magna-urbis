@@ -7,7 +7,7 @@ await mkdir(output, { recursive: true });
 const browser = await launchV2Chrome({ backend: 'default', args: ['--enable-precise-memory-info'] });
 try {
   const page = await capturePage(browser);
-  await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5175'}/v2.html?empty`);
+  await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5175'}/v2.html?ui=full&empty`);
   const cdp = await page.context().newCDPSession(page);
   const moduleUrl = '/@fs/' + fileURLToPath(new URL('../src/v2/cache.ts', import.meta.url)).replaceAll('\\', '/');
   const results = await page.evaluate(async moduleUrl => {

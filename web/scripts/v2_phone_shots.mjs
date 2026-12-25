@@ -76,7 +76,7 @@ try {
       }
     };
     try {
-      await page.goto(`${base}?lang=${lang}`, { waitUntil: 'load' });
+      await page.goto(`${base}?ui=full&lang=${lang}`, { waitUntil: 'load' });
       // A published site reloads once on the first visit (its service worker installs cross-origin isolation): wait again.
       const ready = () => page.waitForFunction(() => !document.getElementById('boot-splash') && !!document.querySelector('#run-chain'), null, { timeout: 120000 });
       await ready().catch(() => page.waitForLoadState('load').then(ready));

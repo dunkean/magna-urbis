@@ -427,7 +427,7 @@ export function mountCard(
       const tool = landShapes(state, actions);
       if (!tool.active() || tool.drawing()) return;
       close();
-      press('#select-tool');
+      if (document.body.dataset.betaPointer === 'select') press('#select-tool');
     },
     true,
   );

@@ -17,7 +17,7 @@ try {
   const page = await capturePage(browser);
   page.setDefaultTimeout(120000);
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${dev.base}/v2.html?empty&lang=fr&threads=off`);
+  await page.goto(`${dev.base}/v2.html?ui=full&empty&lang=fr&threads=off`);
   await page.locator('#expert-open').click();
   const settings = JSON.parse(await page.locator('#expert-json').inputValue());
   settings.generation = 'procedural';

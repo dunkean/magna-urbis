@@ -10,7 +10,7 @@ await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const page = await browser.newPage();
 try {
-  await page.goto(`${url}?empty`);
+  await page.goto(`${url}?ui=full&empty`);
   const report = await page.evaluate(
     async base => {
       const [{ createCanvasRenderer }, { fakeWorld }, { PALETTES }] = await Promise.all([import(`${base}/src/render/canvas.ts`), import(`${base}/scripts/fakeworld.ts`), import(`${base}/src/render/styles.ts`)]);

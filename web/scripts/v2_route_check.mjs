@@ -42,7 +42,7 @@ const page = await capturePage(browser),
   errors = [];
 page.on('pageerror', e => errors.push(e.message));
 try {
-  await page.goto('http://127.0.0.1:5174/v2.html?lang=fr');
+  await page.goto('http://127.0.0.1:5174/v2.html?ui=full&lang=fr');
   await page.locator('#import-open').click();
   await page.locator('#project-file').setInputFiles(`${out}/route-fixture.json`);
   await page.locator('#import-dialog').waitFor({ state: 'hidden' });

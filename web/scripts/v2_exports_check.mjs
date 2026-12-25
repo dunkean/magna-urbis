@@ -95,7 +95,7 @@ async function style(value) {
   await page.waitForFunction(() => document.querySelector('#render-status').hidden, null, { timeout: 120000 });
 }
 try {
-  await page.goto(process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5174/v2.html');
+  await page.goto(process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5174/v2.html?ui=full');
   await page.locator('#import-open').click();
   await page.locator('#import-scope').selectOption('complete');
   await page.locator('#project-file').setInputFiles(fixture);

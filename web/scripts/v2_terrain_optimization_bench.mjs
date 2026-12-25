@@ -11,7 +11,7 @@ let browser;
 try {
   browser = await launchV2Chrome({ gpu: false, args: ['--enable-precise-memory-info', '--js-flags=--expose-gc'] });
   const page = await capturePage(browser);
-  await page.goto(`${base}/v2.html?empty`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/v2.html?ui=full&empty`, { waitUntil: 'domcontentloaded' });
   const result = await page.evaluate(
     async ({ web, phase }) => {
       const engine = await import(`/@fs/${web}/src/v2/engine.ts`),

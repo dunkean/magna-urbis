@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
-const url = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5175/v2.html';
+const url = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5175/v2.html?ui=full';
 const output = resolve('out/v2-render-exports');
 await mkdir(output, { recursive: true });
 const candidates = [process.env.MAGNA_RENDER_FIXTURE, resolve('out/v2-rust-browser/06-native-houses.json'), resolve('out/v2-rust-browser/08c-native-corrected.json')].filter(Boolean);

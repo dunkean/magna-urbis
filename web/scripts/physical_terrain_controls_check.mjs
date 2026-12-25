@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
-const base = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5185/v2.html';
+const base = process.env.V2_CHECK_URL ?? 'http://127.0.0.1:5185/v2.html?ui=full';
 const url = new URL('/__physical-terrain-qa.html', base).href;
 const errors = [];
 const browser = await chromium.launch({ channel: process.env.MAGNA_BROWSER_CHANNEL ?? 'msedge', headless: true });

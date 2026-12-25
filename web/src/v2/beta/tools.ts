@@ -6,13 +6,15 @@ import type { PageActions, PageState } from '../page/contract';
 import type { IconId } from '../stageIcons';
 import { CULTURE_LABELS } from '../../gen/options';
 import { formatDistance, getDistanceUnit } from '../units';
-import { numberLocale, translate } from '../i18n';
+import { numberLocale, registerMessages, translate } from '../i18n';
 import { ADDED_SETTLEMENT_POPULATION } from '../settlementAdd';
 import { firstPendingGeneration } from '../fullGeneration';
 import { placeSettlement } from '../page/settlementAdd';
 import { placeNewBuilding } from '../page/buildingWindow';
 import { stickySelection } from '../editingTools';
 import { landShapes } from '../landShapes';
+import { mapDimensions, setMapDimensions } from '../mapDimensions';
+import { adaptedExtent } from '../settings';
 import { landTypeOf, kindOfType, LAND_TYPES, type LandType } from '../landEdits';
 import { shoreStrokeApplying } from '../page/reshore';
 import { editHistoryOf } from '../page/editHistory';
@@ -35,6 +37,7 @@ interface ToolDef {
   key: string;
 }
 const TOOLS: ToolDef[] = [
+  { id: 'hand', label: 'Navigate', icon: 'hand', key: 'h' },
   { id: 'select', label: 'Select', icon: 'cursor', key: 'v' },
   { id: 'new', label: 'Generate', icon: 'source-procedural', key: 'c' },
   { id: 'ground', label: 'Ground', icon: 'family-relief', key: 't' },
@@ -47,7 +50,8 @@ const TOOLS: ToolDef[] = [
   { id: 'name', label: 'Name', icon: 'display-labels', key: 'l' },
   { id: 'more', label: 'More', icon: 'more', key: '' },
 ];
-const LINE_ICONS = new Set<string>(['cursor', 'more']);
+const WHERE_ARROW = 'To change what stands on the map, take Select (V). Navigate (H) moves the map and selects nothing.';
+const LINE_ICONS = new Set<string>(['hand', 'cursor', 'more']);
 const RELIEF: [string, string, LineIcon][] = [
   ['raise', 'Raise', 'raise'],
   ['lower', 'Lower', 'lower'],
@@ -81,6 +85,7 @@ const populationAt = (position: number): number => {
 };
 const positionOf = (population: number): number => (100 * Math.log(Math.max(1, population / ADDED_SETTLEMENT_POPULATION.min))) / Math.log(POPULATION_TOP / ADDED_SETTLEMENT_POPULATION.min);
 
+registerMessages({ [WHERE_ARROW]: { en: WHERE_ARROW, fr: 'Pour modifier ce qui est sur la carte, prenez Sélectionner (V). Explorer (H) déplace la carte et ne sélectionne rien.' } });
 /** The tools whose panel says everything: it stands beside the map and there is no tray. */
 const SIDED: Partial<Record<ToolId, { title: string; start: string }>> = { road: { title: 'Streets and roads', start: '[data-network-quick="roads"]' }, wall: { title: 'Walls', start: '[data-wall-tool]' }, name: { title: 'Names', start: '#labels-open' } };
 
@@ -135,6 +140,18 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   sideBody.append(sideMore);
   side.hidden = tray.hidden = true;
   dock.append(tray, bar);
+  /** With no other tool in hand (`current` is `select`), the pointer is one of two: the hand moves the map and takes
+   * nothing, the arrow selects what is clicked. The last one chosen comes back when a tool is put down. */
+  const POINTER_KEY = 'magna-urbis-beta-pointer',
+    kept = (): string | null => {
+      try {
+        return localStorage.getItem(POINTER_KEY);
+      } catch {
+        return null;
+      }
+    };
+  let selecting = kept() === 'select',
+    told = false;
   let current: ToolId | 'new' = 'select',
     /** The open tray may be folded to leave the map: the tool stays in hand. */
     choosing = false,
@@ -156,7 +173,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     setPlain(key, tool.key.toUpperCase());
     item.append(LINE_ICONS.has(tool.icon) ? line(tool.icon as LineIcon) : painted(tool.icon as IconId), make('span', '', tool.label), key);
     setTitle(item, tool.label);
-    item.onclick = () => choose(current === tool.id && tool.id !== 'select' ? 'select' : tool.id);
+    item.onclick = () => take(current === tool.id && tool.id !== 'select' ? undefined : tool.id);
     bar.append(item);
     return item;
   });
@@ -369,6 +386,50 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     press('#source-heightmap');
     settings.open('land', '');
   }
+  /** A heightmap as the source of the relief: the picture of this session, or the one to choose. Nothing changes without a picture. */
+  function heightsAsSource(): void {
+    const before = query('.source-switch [aria-checked="true"]')?.id,
+      terrain = structuredClone(state.settings.terrain);
+    press('#source-heightmap');
+    if (state.settings.terrain?.sketch) return;
+    press(`#${before}`);
+    state.settings.terrain = terrain;
+    void actions.syncControls();
+    actions.touchRecipe();
+    press('#terrain-import-heightmap');
+  }
+  /** Where the relief comes from: the generator, the neural model or a picture of heights. */
+  function sources(): HTMLElement {
+    const box = make('div', 'bt-segments bt-source'),
+      other = button('Choose another picture', () => press('#terrain-import-heightmap'), 'bt-quiet');
+    box.setAttribute('role', 'group');
+    setTitle(box, 'Terrain source');
+    for (const [id, label, icon] of [
+      ['source-procedural', 'Procedural', 'source-procedural'],
+      ['source-neural', 'Neural', 'source-neural'],
+      ['source-heightmap', 'Import', 'source-heightmap'],
+    ] as const) {
+      const item = button(
+        label,
+        () => {
+          if (id === 'source-heightmap') heightsAsSource();
+          else press(`#${id}`);
+          sync();
+        },
+        '',
+        painted(icon),
+      );
+      refresh.push(() => {
+        const from = query<HTMLButtonElement>(`#${id}`);
+        item.disabled = !!from?.disabled;
+        item.title = from?.title || (id === 'source-heightmap' ? translate('Import a heightmap') : '');
+        item.setAttribute('aria-pressed', String(from?.getAttribute('aria-checked') === 'true'));
+      });
+      box.append(item);
+    }
+    refresh.push(() => (other.hidden = query('#source-heightmap')?.getAttribute('aria-checked') !== 'true'));
+    return row('bt-sources', box, other);
+  }
   const AZGAAR: Extra = { label: 'Azgaar map', press: '#city-code-open' },
     HEIGHTMAP: Extra = { label: 'Import a heightmap', run: importHeights, icon: 'source-heightmap' },
     DIAGNOSTICS: Extra = { label: 'Diagnostic layers', run: () => openSide('Diagnostic layers', () => press('[data-editor-open="zones"]')), icon: 'display-layers', map: true },
@@ -540,6 +601,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         () => true,
         () => !state.world || !!settings.waiting('land'),
         () => renewed(() => RUN.land.run(actions)),
+        sources(),
         named(
           'Biome',
           pictured('[data-climate]', '.landscape-art', source => source.dataset.climate!),
@@ -559,8 +621,12 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
                 0,
                 100,
                 () => scaled(width),
-                value => enter(width, String(unscaled(width, value))),
-                () => query('#terrain-width-slider')!.getAttribute('aria-valuetext') || formatDistance(Number(width.value), getDistanceUnit()),
+                value => resize(width, unscaled(width, value)),
+                () => {
+                  const { width: across, height: down } = mapDimensions(adaptedExtent(state.settings), state.settings.options),
+                    side = (metres: number): string => formatDistance(metres, getDistanceUnit());
+                  return across === down ? side(across) : `${side(across)} × ${side(down)}`;
+                },
               ),
             ]
           : []),
@@ -597,6 +663,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     ];
   }
   const TRAYS: Record<ToolId | 'new', () => Node[]> = {
+    hand: () => [],
     select: () => [],
     new: () => [],
     ground: () => [
@@ -712,6 +779,16 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       unit = 10 ** Math.max(0, Math.floor(Math.log10(raw)) - 1);
     return Math.round(raw / unit) * unit;
   };
+
+  /** The longer side of the map; a rectangle keeps its shape, where the slider of the page makes a square. */
+  function resize(source: HTMLInputElement, metres: number): void {
+    const { width, height } = mapDimensions(adaptedExtent(state.settings), state.settings.options);
+    if (width === height) return enter(source, String(metres));
+    const share = Math.max(metres / Math.max(width, height), Number(source.min) / Math.min(width, height));
+    setMapDimensions(state.settings, width * share, height * share);
+    void actions.syncControls();
+    actions.touchRecipe();
+  }
 
   function leave(): void {
     placer.stop();
@@ -840,11 +917,26 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     }
     sync();
   }
-  /** Clicking an object opens its card: the selection is on whenever no other tool holds the map. */
+  /** A tool taken by the user; nothing: the tool in hand is put down. */
+  function take(id?: ToolId | 'new'): void {
+    if (id !== 'hand' && id !== 'select') return choose(id ?? 'select');
+    selecting = id === 'select';
+    try {
+      localStorage.setItem(POINTER_KEY, id);
+    } catch {
+      /* Private mode: the choice lasts as long as the page. */
+    }
+    if (!selecting) closeCard();
+    choose('select');
+    if (!selecting && query('#select-tool')?.getAttribute('aria-pressed') === 'true') edit('navigate');
+  }
+  /** The Building tool takes houses by itself; elsewhere only the arrow selects. */
+  const picking = (): boolean => (current === 'select' || current === 'new' ? selecting : current === 'building');
+  /** Clicking an object opens its card: the selection is on with the arrow, whenever no other tool holds the map. */
   function select(): void {
     // A place being moved, a land shape in hand or the question of a new building's road keep the map.
     if (state.pendingSettlement || landShapes(state, actions).active() || query('[data-building-road-question]')) return;
-    if ((current !== 'select' && current !== 'building' && current !== 'new') || !state.world || state.busy || query<HTMLInputElement>('#inspect-mode')?.checked || query('#select-tool')?.hasAttribute('disabled')) return;
+    if (!picking() || !state.world || state.busy || query<HTMLInputElement>('#inspect-mode')?.checked || query('#select-tool')?.hasAttribute('disabled')) return;
     for (const id of ['#pin-tool', '#measure-tool', '#move-towns']) if (query(id)?.getAttribute('aria-pressed') === 'true') return;
     choosing = true;
     try {
@@ -875,7 +967,9 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     // The brush was put down (Escape): back to the shapes.
     if (current === 'land' && painting && !choosing && !state.busy && query('#zone-layer-tool [data-zone-mode="land"]')?.getAttribute('aria-pressed') !== 'true') return pickLand();
     document.body.dataset.betaUse = current;
-    buttons.forEach(item => item.setAttribute('aria-pressed', String(item.dataset.betaTool === current)));
+    document.body.dataset.betaPointer = picking() ? 'select' : 'hand';
+    const pressed = current === 'select' && !selecting ? 'hand' : current;
+    buttons.forEach(item => item.setAttribute('aria-pressed', String(item.dataset.betaTool === pressed)));
     for (const run of refresh) run();
     const now = SIDED[current as ToolId];
     if (now && side.classList.contains('bt-is-blocked') && query<HTMLButtonElement>(now.start)?.disabled === false) return choose(current);
@@ -908,12 +1002,17 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     if (token === 'busy' && (current === 'land' || current === 'name')) return;
     if ((current === 'road' || current === 'water' || current === 'name' || current === 'wall') && (token === 'paths' || token.startsWith('network:') || token === 'walls' || token === 'labels')) return;
     // With the generation beside it, the map is in hand as with Select.
-    const selecting = (): boolean => current === 'select' || current === 'building' || (current === 'new' && !!state.world);
-    if (selecting() && stickySelection(token, true)) return;
-    if (selecting()) {
+    const free = (): boolean => current === 'select' || current === 'building' || (current === 'new' && !!state.world);
+    // Chosen in a list or by its name: the arrow is in hand from there.
+    if (free() && !picking() && (token === 'buildings' || token === 'selection')) {
+      selecting = true;
+      return sync();
+    }
+    if (free() && picking() && stickySelection(token, true)) return;
+    if (free()) {
       const started = token.startsWith('network:river') || token === 'network:addRiver' ? 'water' : token.startsWith('network:') ? 'road' : token === 'walls' ? 'wall' : token === 'labels' ? 'name' : undefined;
       // After the editor has drawn its panel.
-      if (started) queueMicrotask(() => selecting() && adopt(started));
+      if (started) queueMicrotask(() => free() && adopt(started));
       // Escape put the pointer down with nothing else in hand: a click selects again.
       else if (token === 'navigate') setTimeout(sync);
       return;
@@ -947,16 +1046,24 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     const tool = TOOLS.find(entry => entry.key && entry.key === event.key.toLowerCase());
     if (!tool) return;
     event.preventDefault();
-    choose(tool.id);
+    take(tool.id);
+  });
+  // Someone who clicks on the map with the hand is told once where the arrow is.
+  let pressedAt = [0, 0];
+  window.addEventListener('pointerdown', event => (pressedAt = [event.clientX, event.clientY]), true);
+  state.canvas.addEventListener('click', event => {
+    if (told || !active() || current !== 'select' || selecting || !state.world || state.busy || kept() || Math.hypot(event.clientX - pressedAt[0], event.clientY - pressedAt[1]) > 4) return;
+    told = true;
+    actions.toast(words(WHERE_ARROW));
   });
   onSlotsChange(() => active() && draw());
 
   return {
     dock,
     side,
-    picks: () => (current === 'land' ? (painting || shapes.drawing() ? undefined : 'land') : (current === 'select' || current === 'building' || current === 'new') && query('#select-tool')?.getAttribute('aria-pressed') === 'true' ? 'all' : undefined),
+    picks: () => (current === 'land' ? (painting || shapes.drawing() ? undefined : 'land') : picking() && query('#select-tool')?.getAttribute('aria-pressed') === 'true' ? 'all' : undefined),
     entries() {
-      const out = TOOLS.filter(tool => tool.id !== 'more').map(tool => ({ label: words(tool.label), where: words('Tool'), run: () => choose(tool.id) }));
+      const out = TOOLS.filter(tool => tool.id !== 'more').map(tool => ({ label: words(tool.label), where: words('Tool'), run: () => take(tool.id) }));
       const kinds = (tool: ToolId, list: readonly (readonly [string, string, ...unknown[]])[], use: (value: string) => void): void => {
         for (const [value, label] of list) out.push({ label: words(label), where: words(TOOLS.find(each => each.id === tool)!.label), run: () => (choose(tool), use(value)) });
       };

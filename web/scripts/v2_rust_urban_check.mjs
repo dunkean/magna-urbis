@@ -12,7 +12,7 @@ try {
     if (m.type() === 'error') process.stderr.write(m.text() + '\n');
   });
   page.on('pageerror', e => process.stderr.write(e.message + '\n'));
-  await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174'}/v2.html?empty=1`);
+  await page.goto(`${process.env.MAGNA_V2_URL ?? 'http://127.0.0.1:5174'}/v2.html?ui=full&empty=1`);
   const result = await page.evaluate(
     async ({ moduleRoot, backend }) => {
       const { defaultSettings } = await import(moduleRoot + '/settings.ts');

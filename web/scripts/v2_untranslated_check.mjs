@@ -5,7 +5,7 @@ const browser = await chromium.launch({ channel: 'msedge', headless: true, args:
 const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
 const lang = process.argv[2] ?? 'fr';
 try {
-  await page.goto(`http://127.0.0.1:5173/v2.html?lang=${lang}`);
+  await page.goto(`http://127.0.0.1:5173/v2.html?ui=full&lang=${lang}`);
   await page.locator('#import-open').waitFor({ state: 'attached' });
   await page.waitForTimeout(2500);
   const left = await page.evaluate(() => {

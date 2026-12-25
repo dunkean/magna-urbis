@@ -31,7 +31,7 @@ try {
   const page = await capturePage(browser);
   page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(20000);
-  await page.goto(`http://127.0.0.1:${server.address().port}/v2.html?lang=fr`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`http://127.0.0.1:${server.address().port}/v2.html?ui=full&lang=fr`, { waitUntil: 'domcontentloaded' });
   await page.locator('#family-tab-map').click();
   await page.locator('#row-display-text .stage-title').click();
   const sliders = page.locator('[data-slider-path*=".composition.text.levels."]');

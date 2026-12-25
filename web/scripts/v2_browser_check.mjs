@@ -28,7 +28,7 @@ try {
     (optionalProbe ? result.serviceProbeErrors : result.errors).push(message.text());
   });
   // The local profile exposes the explicit TypeScript engine in Settings; the web profile offers CPU/GPU only.
-  await page.goto(`${base}/v2.html?empty&lang=fr&profile=local`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/v2.html?ui=full&empty&lang=fr&profile=local`, { waitUntil: 'domcontentloaded' });
   await page.locator('#generate-region').waitFor({ state: 'visible' });
   const dismissPanels = async () => {
     for (let i = 0; i < 8 && (await page.locator(':popover-open').count()); i++) await page.locator(':popover-open > header > button').last().click();

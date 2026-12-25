@@ -31,7 +31,7 @@ try {
     page = await capturePage(context),
     errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(`${server.resolvedUrls.local[0]}v2.html?empty`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${server.resolvedUrls.local[0]}v2.html?ui=full&empty`, { waitUntil: 'domcontentloaded' });
   await page.locator('#language-select').waitFor({ state: 'attached' });
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   assert.equal(await page.locator('#language-select option').count(), 8);

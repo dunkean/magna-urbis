@@ -22,7 +22,7 @@ try {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto('http://127.0.0.1:5193/v2.html?lang=en');
+  await page.goto('http://127.0.0.1:5193/v2.html?ui=full&lang=en');
   await page.locator('.chain-family-tab').first().waitFor();
   assert.deepEqual(await page.locator('.chain-family-tab').evaluateAll(tabs => tabs.map(tab => tab.id)), ['family-tab-region', 'family-tab-settlements', 'family-tab-map']);
   assert.deepEqual(await page.locator('.chain-family-label').allTextContents(), ['Region', 'Settlements', 'Map']);

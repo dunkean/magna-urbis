@@ -84,7 +84,7 @@ try {
     if (response.status() >= 400 && !response.url().includes('favicon')) report.missing.push({ url: response.url(), status: response.status() });
   });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(`${base}/v2.html?empty&lang=en`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}/v2.html?ui=full&empty&lang=en`, { waitUntil: 'domcontentloaded' });
   await page.locator('#map-style').waitFor();
   await page.evaluate(() => {
     window.__renderQA.frames = [];

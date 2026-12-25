@@ -68,7 +68,7 @@ const job = async selector => {
   return page.evaluate(summary);
 };
 try {
-  await page.goto(`${base}/v2.html`);
+  await page.goto(`${base}/v2.html?ui=full`);
   await page.locator('#language-select').waitFor({ state: 'attached' });
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   assert.equal(await page.locator('#progress-card').isVisible(), false);

@@ -11,7 +11,7 @@ import { chromium } from 'playwright';
 
 const { values } = parseArgs({
   options: {
-    url: { type: 'string', default: 'http://127.0.0.1:5174/v2.html' },
+    url: { type: 'string', default: 'http://127.0.0.1:5174/v2.html?ui=full' },
     project: { type: 'string' },
     formats: { type: 'string', default: 'png,svg,glb,obj,godot,dd2vtt,unity,capture' },
     cdp: { type: 'string' },

@@ -64,7 +64,7 @@ async function job(selector, stage) {
   return capture;
 }
 try {
-  await page.goto(`${url}/v2.html?empty&lang=fr`);
+  await page.goto(`${url}/v2.html?ui=full&empty&lang=fr`);
   await page.waitForFunction(() => !!document.querySelector('[data-setting-path="terrain.erosionTuning.iterations"]')?.value, null, { timeout: 60000 });
   assert.equal(await page.locator('#terrain-extent-auto').count(), 0);
   assert.equal(await field('options.biome').isVisible(), false);

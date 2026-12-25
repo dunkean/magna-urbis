@@ -64,7 +64,7 @@ const download = async (format, name) => {
   return readFile(path);
 };
 try {
-  await page.goto(`${url}?empty&lang=fr`);
+  await page.goto(`${url}?ui=full&empty&lang=fr`);
   await page.locator('#import-open').click();
   await page.locator('#import-scope').selectOption('complete');
   await page.locator('#project-file').setInputFiles(input);

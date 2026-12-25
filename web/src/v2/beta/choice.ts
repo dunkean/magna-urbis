@@ -1,4 +1,4 @@
-/** Which face of the page is shown: the full interface, the simple one, or the new one (`?ui=full|simple|beta`). */
+/** Which face of the page is shown: the full interface, the simple one, or the new one (`?ui=full|simple|beta`). The new one unless told otherwise. */
 export type Interface = 'full' | 'simple' | 'beta';
 
 const STORAGE_KEY = 'magna-urbis-interface';
@@ -7,12 +7,14 @@ const known = (value: string | null): Interface | undefined => (value === 'full'
 
 /** The address wins, then the choice this browser remembers. */
 export function wantedInterface(search = location.search, storage: Pick<Storage, 'getItem'> | undefined = safeStorage()): Interface {
-  const asked = new URLSearchParams(search).get('ui');
-  if (asked) return known(asked) ?? 'full';
+  const asked = new URLSearchParams(search);
+  // The probes drive the controls of the full interface unless they name another.
+  const usual = asked.has('test') ? 'full' : 'beta';
+  if (asked.get('ui')) return known(asked.get('ui')) ?? usual;
   try {
-    return known(storage?.getItem(STORAGE_KEY) ?? null) ?? 'full';
+    return known(storage?.getItem(STORAGE_KEY) ?? null) ?? usual;
   } catch {
-    return 'full';
+    return usual;
   }
 }
 function safeStorage(): Storage | undefined {

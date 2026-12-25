@@ -39,7 +39,7 @@ const star = async (selector, expected) => {
   assert(!selected.value.includes('*'));
 };
 try {
-  await page.goto(`${v2}?empty&lang=en`);
+  await page.goto(`${v2}?ui=full&empty&lang=en`);
   await page.locator('#render-settings').waitFor();
   await star('#map-style', false);
   await page.locator('#map-style').selectOption('atlas');

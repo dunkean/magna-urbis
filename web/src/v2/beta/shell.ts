@@ -149,7 +149,9 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   // What a code cannot give back goes in a file.
   code.onclick = () => press(code.dataset.state === 'broken' ? '#save-map' : '#city-code-chip-copy');
   heading.append(name, code);
-  title.append(rose(), heading);
+  const other = button('Full interface', () => chooseInterface('full'), 'bt-other');
+  other.id = 'beta-leave';
+  title.append(rose(), heading, other);
 
   /** The picture is taken from the map as shown: without the outline of the selection. */
   function illustrate(): void {
@@ -381,6 +383,21 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     square('minus', 'Zoom out', () => press('#zoom-out')),
     square('fit', 'Fit map', () => press('#fit-map')),
   );
+
+  // The four seasons, always at hand: the pictures of the season control press it.
+  const seasons = make('div', 'bt-pane bt-seasons'),
+    SEASON = (step: number): string => `.scene-season-icons [data-season="${step}"]`,
+    seasonButtons = (['Winter', 'Spring', 'Summer', 'Autumn'] as const).map((name, i) => {
+      const item = square('fit', name, () => press(SEASON(i * 3 + 1))),
+        picture = make('img');
+      picture.alt = '';
+      picture.draggable = false;
+      picture.src = query<HTMLImageElement>(`${SEASON(i * 3 + 1)} img`)?.src ?? '';
+      item.replaceChildren(picture);
+      return item;
+    });
+  seasons.setAttribute('role', 'group');
+  seasons.append(...seasonButtons);
 
   // A message of the page stands above the tools, however tall their tray is.
   const place = (): void => {
