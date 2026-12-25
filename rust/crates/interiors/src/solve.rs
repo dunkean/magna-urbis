@@ -159,8 +159,15 @@ impl Building {
         let n = self.bodies.len();
         let places: Vec<Option<Place>> = (0..n).map(|i| {
             let (f, area) = (&self.frames[i][0], signed_area(&self.bodies[i]));
-            // Stairs that climb out of a room take nothing from the list.
-            let steps = if self.stairs[i] && !(i == self.main && area < self.recipe.open) { cut::stairs_area(f).min(area * 0.35) } else { 0.0 };
+            let steps = if !self.stairs[i] {
+                0.0
+            } else if i == self.main && area < self.recipe.open {
+                // Stairs that climb out of a room take from the list only what makes that room larger than it asked.
+                let lead = self.recipe.ground.iter().find(|a| a.kind == self.recipe.lead).map_or(0.0, |a| (a.share * area).max(a.size.0));
+                (cut::lying_stairs(f) - lead).clamp(0.0, area * 0.4)
+            } else {
+                cut::stairs_area(f).min(area * 0.35)
+            };
             (self.roles[i] == BodyRole::House).then(|| Place { free: area - steps, depth: f.depth() - 2.0 * crate::OUTER_WALL, near: self.near[i] })
         }).collect();
         let mut elsewhere = vec![];

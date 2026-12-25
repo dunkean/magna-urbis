@@ -208,6 +208,15 @@ pub fn stairs_area(frame: &Frame) -> f64 {
     flight_width(frame.depth(), true) * frame.depth()
 }
 
+/// Floor (m²) of a room that holds the stairs in a body too shallow to set them across: they lie along it, and the room is
+/// as long as they are. 0 in a deeper body, where they stand in a corner of the room.
+pub fn lying_stairs(frame: &Frame) -> f64 {
+    let (depth, wide) = (frame.depth(), flight_width(frame.depth(), false));
+    let beside = frame.length() - wide;
+    // A body hardly longer than its stairs is that one room.
+    if depth - 2.0 * OUTER_WALL >= STAIR_L[0] + 2.0 * CLEAR || beside < 1.8 { 0.0 } else { (wide + if beside > 4.0 { 1.2 } else { 0.0 }) * depth }
+}
+
 impl Layout {
     /// A stable with its ladder and its tack room, or a building of the yard with its privy.
     pub fn plain(frame: &Frame, kind: Use, aside: Option<Use>, ladder: bool, rng: &mut Rng) -> Self {

@@ -130,13 +130,18 @@ pub fn ground(recipe: &Recipe, h: &House, loose: bool, rng: &mut Rng) -> Option<
     let mut left: Vec<f64> = h.places.iter().map(|p| p.as_ref().map_or(0.0, |p| p.free)).collect();
     let mut lead = f64::MAX;
     for a in recipe.ground {
-        if all < a.from || h.elsewhere.contains(&a.kind) || !rng.chance(a.chance) {
+        // A house that nothing fits in does without some of what it could have.
+        if all < a.from || h.elsewhere.contains(&a.kind) || !rng.chance(if loose && !a.must { a.chance * 0.5 } else { a.chance }) {
             continue;
         }
         let mut w = asked(a, all, rng);
         if a.kind == recipe.lead {
             let most = front * if front > 45.0 { 0.8 } else { 1.0 };
             (w.ideal, w.lo) = (w.ideal.min(most), w.lo.min(most * 0.85));
+            // The one room of a small house takes all of it.
+            if loose && front < 26.0 {
+                w.hi = w.hi.max(front * 1.1);
+            }
             lead = w.ideal;
         } else if !matches!(a.kind, Use::Stable | Use::Gateway) {
             // Nothing rivals the leading room.
