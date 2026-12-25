@@ -4165,6 +4165,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "magna-urbis-interiors"
+version = "0.1.0"
+dependencies = [
+ "magna-urbis-random",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "magna-urbis-local"
 version = "0.1.0"
 dependencies = [

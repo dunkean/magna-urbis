@@ -1,0 +1,203 @@
+//! Floor plans of real buildings of a town: rooms, stairs, hearths, doors and windows inside the outline the map
+//! already draws, storey by storey, up to the attic. Medieval England first.
+//!
+//! A building is a few bodies (street range, wing, kitchen, stable). Its table (`recipes`) gives the rooms it needs, their
+//! sizes and their neighbours; `programme` shares them out between the bodies; each body is cut by straight partitions on
+//! its own axis to hold its list (`cut`); doors follow written rules (`doors`); an independent walk through the plan names
+//! every fault (`check`). `solve` keeps the best of many draws.
+mod check;
+mod cut;
+mod doors;
+mod geometry;
+mod programme;
+mod recipes;
+mod solve;
+
+pub use check::Fault;
+pub use geometry::Point;
+pub use solve::plan;
+
+use serde::{Deserialize, Serialize};
+
+/// What the town knows of a building.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Card {
+    pub id: String,
+    pub role: String,
+    pub bodies: Vec<Body>,
+    /// Where people come from: the front door is on the wall nearest to it.
+    pub entrance: Point,
+    /// Walls of other buildings: no window or door opens against them.
+    pub neighbours: Vec<Vec<Point>>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Body {
+    pub outline: Vec<Point>,
+    pub floors: u32,
+}
+
+/// How partitions meet an outline that is not square.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Skew {
+    /// Square to the axis of the body.
+    Axis,
+    /// Turned little by little from one end wall to the other.
+    Warp,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Use {
+    /// The common room of an inn, the living room of a house.
+    Hall,
+    Parlour,
+    Passage,
+    Kitchen,
+    /// Drinks and tableware, beside the hall; the dairy of a farm.
+    Buttery,
+    Store,
+    Shop,
+    Workshop,
+    /// The room of the master of the house.
+    Host,
+    Stable,
+    Tack,
+    Gateway,
+    Brewhouse,
+    Privy,
+    Landing,
+    Gallery,
+    Chamber,
+    Dormitory,
+    /// Linen, or papers.
+    Closet,
+    /// Under the roof.
+    Servants,
+    Lumber,
+    Loft,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Room {
+    pub kind: Use,
+    pub body: usize,
+    pub outline: Vec<Point>,
+    /// Floor inside the walls (m²).
+    pub area: f64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Door {
+    pub at: Point,
+    pub along: Point,
+    pub width: f64,
+    /// Rooms on either side; an outer door has one.
+    pub rooms: (usize, Option<usize>),
+    pub front: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Window {
+    pub at: Point,
+    pub along: Point,
+    pub width: f64,
+    pub room: usize,
+}
+
+/// The same box on the storeys it joins: `foot` is the side one climbs from, `head` the side one arrives at.
+#[derive(Clone, Debug, Serialize)]
+pub struct Stair {
+    pub outline: Vec<Point>,
+    pub foot: Point,
+    pub head: Point,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Hearth {
+    pub outline: Vec<Point>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Storey {
+    pub rooms: Vec<Room>,
+    pub doors: Vec<Door>,
+    pub windows: Vec<Window>,
+    pub stairs: Vec<Stair>,
+    pub hearths: Vec<Hearth>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Plan {
+    pub storeys: Vec<Storey>,
+    /// The table it follows (`recipes`).
+    pub recipe: &'static str,
+    /// The last storey is under the roof.
+    pub attic: bool,
+    pub skew: Skew,
+    /// 0: rooms of full size; 1: some a little smaller; 2: no plan.
+    pub fallback: u8,
+    pub score: f64,
+    pub faults: Vec<Fault>,
+}
+
+/// Thickness (m) of an outer wall, inside the outline of the map, and of a partition.
+pub const OUTER_WALL: f64 = 0.3;
+pub const PARTITION: f64 = 0.15;
+/// The side (m) of a square of the table.
+pub const SQUARE: f64 = 1.5;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use geometry::at;
+
+    fn body(x: f64, y: f64, w: f64, h: f64, floors: u32) -> Body {
+        Body { outline: vec![at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)], floors }
+    }
+    fn tavern() -> Card {
+        // Body on the street, kitchen and wing behind it, as `monuments/utility.rs` draws them; a neighbour on the left.
+        let bodies = vec![body(0.0, 0.0, 12.0, 8.5, 2), body(0.0, 8.5, 5.0, 7.0, 1), body(5.0, 8.5, 5.0, 3.0, 1)];
+        Card { id: "tavern".into(), role: "commerce.tavern".into(), bodies, entrance: at(6.0, -2.0), neighbours: vec![vec![at(-8.0, 0.0), at(0.0, 0.0), at(0.0, 12.0), at(-8.0, 12.0)]] }
+    }
+
+    #[test]
+    fn a_tavern_has_its_rooms_its_stairs_and_a_way_to_each() {
+        for seed in 0..5 {
+            let plan = plan(&tavern(), &seed.to_string());
+            assert!(plan.faults.is_empty(), "draw {seed}: {:?}", plan.faults);
+            assert_eq!(plan.storeys[0].stairs[0].outline, plan.storeys[1].stairs[0].outline);
+            for w in plan.storeys.iter().flat_map(|s| &s.windows) {
+                assert!(w.at.x > 0.01 || w.at.y > 12.0, "a window on the neighbour: {:?}", w.at);
+            }
+        }
+    }
+
+    #[test]
+    fn a_house_and_a_shop_are_led_by_their_main_room() {
+        for (role, main) in [("dwelling.house", Use::Hall), ("dwelling.shop", Use::Shop)] {
+            let card = Card { id: role.into(), role: role.into(), bodies: vec![body(0.0, 0.0, 8.0, 10.0, 2)], entrance: at(4.0, -2.0), neighbours: vec![] };
+            let plan = plan(&card, "0");
+            assert!(plan.faults.is_empty(), "{role}: {:?}", plan.faults);
+            let ground = &plan.storeys[0].rooms;
+            let room = |kind| ground.iter().filter(|r| r.kind == kind).map(|r| r.area).fold(0.0, f64::max);
+            assert!(room(main) > 0.0, "{role} without its main room");
+            assert!(ground.iter().filter(|r| r.kind == Use::Parlour).all(|r| r.area < room(main)), "{role}: a parlour larger than the main room");
+        }
+    }
+
+    #[test]
+    fn the_same_seed_gives_the_same_plan() {
+        let read = |seed| serde_json::to_string(&plan(&tavern(), seed)).unwrap();
+        assert_eq!(read("3"), read("3"));
+        assert_ne!(read("3"), read("4"));
+    }
+
+    #[test]
+    fn the_walk_notices_a_missing_door() {
+        let mut plan = plan(&tavern(), "0");
+        plan.storeys[1].doors.clear();
+        assert!(check::walk(&plan).iter().any(|f| matches!(f, Fault::Unreached { storey: 1, .. })));
+    }
+}
