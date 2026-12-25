@@ -88,6 +88,7 @@ function frozenTowns(t: LiveCityTowns): LiveCityTowns {
     biome = t.biome(),
     farTowns = t.farTowns(),
     houses = t.houses(),
+    walls = t.walls?.(),
     refused = t.refused();
   return {
     // A parked layer merges nothing (work): never called.
@@ -101,6 +102,7 @@ function frozenTowns(t: LiveCityTowns): LiveCityTowns {
     biome: () => biome,
     farTowns: () => farTowns,
     houses: () => houses,
+    walls: () => walls ?? [],
     refused: () => refused,
   };
 }
@@ -360,7 +362,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
     if (moving) return true;
     submitted = true;
     try {
-      if (houseShadows.step(towns.houses(), towns.uploadOptions, parallelLink, Math.max(1, budgetMs - (performance.now() - start)))) {
+      if (houseShadows.step(towns.houses(), towns.uploadOptions, parallelLink, Math.max(1, budgetMs - (performance.now() - start)), towns.walls?.())) {
         stats.gpuBytes = bytes();
         env.invalidate();
         return false;

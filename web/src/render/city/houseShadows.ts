@@ -3,9 +3,10 @@
  * elevation, terrainLighting.ts) by its own height, drawn on the ground under the houses (live/houseShadows.ts).
  * Recovered from the satellite house shadow work of 2026-11-27 (73dadcd5), which never reached this line.
  */
-import type { Shape } from '../../../../rust/bridge/urban';
+import type { Enclosure, Shape } from '../../../../rust/bridge/urban';
 import type { CompactBuildingVisual } from '../urbanBuildingLod';
 import { pieceVolumes, readMassing } from '../cityMassing';
+import { wallDetail } from '../cityWalls';
 import { terrainLights } from '../terrainLighting';
 import type { ResolvedAppearance } from '../appearanceRecipe';
 import { castShadowTint } from './buildingLook';
@@ -87,6 +88,35 @@ export function houseShadowEdges(building: CompactBuildingVisual): readonly numb
     for (const shape of building.roof_footprint?.length ? building.roof_footprint : building.footprint) add(shape, building.cartographic?.height_m ?? building.height_m ?? 0);
   }
   cachedEdges.set(building, data);
+  return data;
+}
+
+/** The curtains, towers and gatehouses of a town wall as the same records. */
+const cachedWalls = new WeakMap<Enclosure, readonly number[]>();
+export function wallShadowEdges(e: Enclosure): readonly number[] {
+  let edges = cachedWalls.get(e);
+  if (edges) return edges;
+  const data: number[] = [],
+    detail = wallDetail(e),
+    height = e.height_m || (e.kind === 'wall' ? 9 : e.kind === 'hedge' ? 1.8 : 3.5);
+  const line = (a: { x: number; y: number }, b: { x: number; y: number }, h: number, side = 0): void => {
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!(length > 0.01)) return;
+    const nx = (-(b.y - a.y) / length) * side,
+      ny = ((b.x - a.x) / length) * side;
+    data.push(a.x + nx, a.y + ny, b.x + nx, b.y + ny, h);
+  };
+  const ring = (shape: Shape | undefined, h: number): void => shape?.outer.forEach((p, i, all) => line(p, all[(i + 1) % all.length], h));
+  for (const { points, closed, water } of detail?.pieces ?? []) {
+    if (water) continue;
+    for (let i = 1; i < points.length + (closed ? 1 : 0); i++) for (const side of [-0.5, 0.5]) line(points[i - 1], points[i % points.length], height, side * detail!.width);
+  }
+  if (detail) {
+    for (const t of e.towers_detail ?? []) ring(t.footprint, t.height_m || height + 3);
+    for (const b of e.bastions ?? []) ring(b.shape, b.height_m || 0.8 * height);
+    for (const g of e.gatehouses ?? []) if (g.kind !== 'shore' && g.masses?.length) for (const shape of g.kind !== 'water' && g.shape?.outer?.length >= 3 ? [g.shape] : g.masses) ring(shape, g.height_m || height + 2);
+  }
+  cachedWalls.set(e, data);
   return data;
 }
 

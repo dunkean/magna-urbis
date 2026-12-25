@@ -19,7 +19,7 @@ import type { CityPaletteLook } from '../style/cityPalette';
 
 const WALL_PATTERN: Record<string, MaterialPattern> = { timber: 'wood', 'timber-earth': 'wood', thorn: 'thatch', stone: 'stone', brick: 'earth', 'rammed-earth': 'earth', 'earth-stone': 'stone' };
 
-const ROUND_ROOFED = new Set(['curtain', 'flanked', 'concentric']);
+export const ROUND_ROOFED = new Set(['curtain', 'flanked', 'concentric']);
 
 /** Curtains, towers, gatehouses, bastions, outworks and lean-tos of every
  * enclosure. Stone curtains carry a wall walk and merlons; palisades are a
@@ -71,6 +71,43 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
     const top = mat(e.material === 'earth-stone' ? 'earth' : pattern),
       wood = mat('wood'),
       earth = mat('earth');
+    // Seen from above a masonry wall must not read as a road: its walk is darker than its faces, its merlons lighter.
+    const plainStone = /^city3d:wall:(\w+)$/.exec(top)?.[1],
+      masonry = wall && !stone && !engraved && culture && plainStone ? buildingTint(culture, plainStone, plainStone, 0.5, 'defence').wall : undefined,
+      shade = (by: number): string => (masonry ? tinted(top, hex6(masonry.map(v => Math.min(1, v * by)))) : top),
+      walk = shade(0.6),
+      breast = shade(0.84),
+      merlon = shade(1.06);
+    /** The parapet of a platform: a light band along its edge, with merlons when `toothed`. */
+    const parapet = (mesh: WallMesh, ring: readonly Point[], z: number, toothed: boolean): void => {
+      if (!masonry || style === 'bastioned' || ring.length < 3) return;
+      const c = centroid(ring),
+        inner = ring.map(p => {
+          const d = Math.hypot(p.x - c.x, p.y - c.y);
+          return { x: p.x + ((c.x - p.x) * Math.min(0.7, d * 0.4)) / (d || 1), y: p.y + ((c.y - p.y) * Math.min(0.7, d * 0.4)) / (d || 1) };
+        });
+      ring.forEach((a, i) => {
+        const j = (i + 1) % ring.length,
+          b = ring[j],
+          length = Math.hypot(b.x - a.x, b.y - a.y);
+        if (length < 0.05) return;
+        const between = (from: number, to: number): WallShape => {
+          const at = (p: Point, q: Point, t: number): Point => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+          return { outer: [at(a, b, from), at(a, b, to), at(inner[i], inner[j], to), at(inner[i], inner[j], from)], holes: [] };
+        };
+        const block = (shape: WallShape, rise: number, cap: string): void =>
+          mesh.prism(
+            shape,
+            () => z - 0.05,
+            () => z + rise,
+            side,
+            cap,
+          );
+        block(between(0, 1), 0.3, breast);
+        const teeth = toothed ? Math.floor(length / 2.4) : 0;
+        for (let k = 0; k < teeth; k++) block(between((k + 0.25) / teeth, (k + 0.75) / teeth), 1, merlon);
+      });
+    };
     const crest = (rings: WallShape[], height: number, ground: (p: Point) => number, material = side, kind: BoundaryLine['kind'] = 'parapet'): BoundaryLine[] =>
       rings
         .flatMap(shape => [shape.outer, ...shape.holes])
@@ -177,11 +214,11 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
             p => g(p) - 1,
             p => g(p) + H,
             side,
-            top,
+            crenel ? walk : top,
           );
           if (stone?.fineCrenels) {
             const rim = `city3d:detail:stone-wall-rim@${stone.edge.slice(1)}`;
-            const merlon = 'city3d:detail:stone-wall-merlon@a59b83';
+            const fine = 'city3d:detail:stone-wall-merlon@a59b83';
             for (const [low, high] of [
               [-h, -h + 0.39],
               [c - h - 0.39, c - h],
@@ -199,11 +236,19 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
                 curtain.strip(s, s + 1.25, c - h - 1.32, c - h - 0.39, 2),
                 p => g(p) + H - 0.04,
                 p => g(p) + H + 0.73,
-                merlon,
-                merlon,
+                fine,
+                fine,
               );
             }
           }
+          if (masonry && crenel)
+            mesh.prism(
+              curtain.strip(s0, s1, c - h - 0.6, c - h),
+              p => g(p) + H - 0.05,
+              p => g(p) + H + 0.3,
+              side,
+              breast,
+            );
           if (crenel)
             for (let s = s0 + 0.6; s + 1.2 < s1; s += 2.4)
               mesh.prism(
@@ -211,7 +256,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
                 p => g(p) + H - 0.05,
                 p => g(p) + H + 1,
                 side,
-                side,
+                masonry ? merlon : side,
               );
         } else {
           let base = -0.5;
@@ -287,9 +332,10 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         () => low,
         () => z,
         wall ? side : wood,
-        wall ? top : wood,
+        wall ? (style === 'bastioned' ? top : walk) : wood,
       );
       if (!stone?.plainCap && t.shape === 'round' && wall && ROUND_ROOFED.has(style) && t.kind !== 'flank') mesh.cone(ring, z, 1.4 * t.radius_m, roofMat('tile'));
+      else if (wall) parapet(mesh, ring, z, false);
       else if (!wall) mesh.pitched({ outer: ring, holes: [] }, z, 1.6, wood);
       push(
         wallPiece(`${id}:tower:${ti}`, `${style}:tower:${t.shape}`, mesh, wall ? pattern : 'wood'),
@@ -385,12 +431,13 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
           p => g(p) - 1,
           () => zTop + (stone?.fineCrenels ? 1.15 : 0),
           material,
-          top,
+          gh.kind === 'timber' ? top : walk,
         );
+        if (gh.kind !== 'timber' && !(gh.shape?.outer?.length >= 3)) parapet(mesh, shape.outer, zTop, true);
       }
       const clear = Math.min(5.5, Math.max(3, zTop - ground - 2));
       if (gh.shape?.outer?.length >= 3) {
-        const lintel = stone?.fineCrenels ? 'city3d:detail:stone-wall-gate-lintel@b9a489' : wood;
+        const lintel = stone?.fineCrenels ? 'city3d:detail:stone-wall-gate-lintel@b9a489' : masonry && gh.kind !== 'timber' ? walk : wood;
         mesh.prism(
           gh.shape,
           () => ground + clear,
@@ -401,6 +448,7 @@ export function city3dWalls(enclosures: readonly Enclosure[], heightAt?: City3dH
         );
         if (gh.kind === 'timber') mesh.pitched(gh.shape, zTop, 2, wood);
         else if (style === 'wengcheng') mesh.pitched(gh.shape, zTop, 3.5, roofMat('tile'));
+        else parapet(mesh, gh.shape.outer, zTop, true);
       }
       push(
         wallPiece(`${id}:gate:${gi}`, `${style}:gate:${gh.kind}`, mesh, gh.kind === 'timber' ? 'wood' : pattern),

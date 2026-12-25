@@ -3,7 +3,8 @@
  * sun (city/houseShadows.ts). The walls are uploaded once per town content; a new sun only changes a uniform. The same
  * instances draw the top view and the tilted map's drape tiles.
  */
-import { HOUSE_SHADOW_REACH, houseShadowEdges, houseShadowSourceBox, type HouseShadowLight } from '../houseShadows';
+import type { Enclosure } from '../../../../../rust/bridge/urban';
+import { HOUSE_SHADOW_REACH, houseShadowEdges, houseShadowSourceBox, wallShadowEdges, type HouseShadowLight } from '../houseShadows';
 import type { Box, CityBuildings } from '../model/contract';
 import { EMPTY, overlaps } from '../model/geometry';
 import type { CityGlSetOptions } from '../gl/contract';
@@ -35,6 +36,8 @@ interface Page {
   cells: Map<number, Box>;
   bounds: Box;
 }
+/** The town walls hold one page of their own, beside the cells of the houses. */
+const WALLS = -1;
 
 export class LiveHouseShadows {
   private program?: Program;
@@ -58,7 +61,7 @@ export class LiveHouseShadows {
 
   /** One slice of the link and of the wall upload; true once these houses are on the GPU. A local edit replaces only
    * the cells it touched, as the retained building plan does. */
-  step(houses: readonly CityBuildings[], options: CityGlSetOptions | undefined, parallel: boolean, budgetMs: number): boolean {
+  step(houses: readonly CityBuildings[], options: CityGlSetOptions | undefined, parallel: boolean, budgetMs: number, walls: readonly Enclosure[] = []): boolean {
     const gl = this.gl;
     if (!this.program) {
       this.pending ??= startProgram(gl, VS, FS);
@@ -68,7 +71,7 @@ export class LiveHouseShadows {
       this.program = finishProgram(gl, pending);
     }
     if (this.houses === houses) return true;
-    if (this.job?.houses !== houses) this.job = { houses, steps: this.build(houses, options) };
+    if (this.job?.houses !== houses) this.job = { houses, steps: this.build(houses, options, walls) };
     const deadline = performance.now() + budgetMs;
     do {
       if (this.job.steps.next().done) {
@@ -79,7 +82,7 @@ export class LiveHouseShadows {
     return false;
   }
 
-  private *build(houses: readonly CityBuildings[], options: CityGlSetOptions | undefined): Generator<void> {
+  private *build(houses: readonly CityBuildings[], options: CityGlSetOptions | undefined, walls: readonly Enclosure[]): Generator<void> {
     const edit = options?.edit,
       dirty = edit && this.revision === edit.previous ? cellsInRects(edit.rects) : undefined,
       cells = new Map<number, { edges: number[]; bounds: Box }>();
@@ -107,7 +110,24 @@ export class LiveHouseShadows {
         }
       }
     if (!dirty) this.clearPages(true);
-    const changed = new Set<number>();
+    const changed = new Set<number>(),
+      ramparts: number[] = [],
+      around: Box = { ...EMPTY };
+    for (const wall of walls) for (const v of wallShadowEdges(wall)) ramparts.push(v);
+    for (let j = 0; j < ramparts.length; j += 5) {
+      around.minX = Math.min(around.minX, ramparts[j], ramparts[j + 2]);
+      around.minY = Math.min(around.minY, ramparts[j + 1], ramparts[j + 3]);
+      around.maxX = Math.max(around.maxX, ramparts[j], ramparts[j + 2]);
+      around.maxY = Math.max(around.maxY, ramparts[j + 1], ramparts[j + 3]);
+    }
+    let rampart = this.pages.get(WALLS);
+    if (rampart || ramparts.length) {
+      if (!rampart) this.pages.set(WALLS, (rampart = { instances: new InstanceRanges(this.gl, 5, 'town:shadows', 'required'), cells: new Map(), bounds: { ...EMPTY } }));
+      rampart.instances.replace('walls', ramparts);
+      if (ramparts.length) rampart.cells.set(WALLS, around);
+      else rampart.cells.clear();
+      changed.add(WALLS);
+    }
     for (const key of dirty ?? cells.keys()) {
       const pageKey = drawPageKey(key),
         cell = cells.get(key);

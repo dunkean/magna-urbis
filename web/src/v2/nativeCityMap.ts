@@ -344,6 +344,7 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
         layers: townLayers,
         farTowns,
         houses,
+        walls: () => entries.flatMap(entry => entry.plan.layouts.flatMap(layout => layout.enclosures ?? [])),
         refused: () => (liveRefused ??= new Set(entries.flatMap(entry => [...entry.refused]))),
       };
       // A map made again for the same terrain (a local edit): the previous map's layer takes these towns and keeps
