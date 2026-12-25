@@ -5,6 +5,7 @@ import { generateRustTown, mergeHouseDelta, projectRustTown } from './rustUrban'
 import type { V2Settings, ProgressCallback } from './contracts';
 import { roadBlockScope } from './urbanRoadBlocks';
 import { mpArea } from '../gen/geo/bool';
+import { scopedBlockSettings } from './urbanEditScope';
 import { editableUrbanRoads } from './urbanRoadEditing';
 
 export type Scope = { original: Layout; layout: Layout; rebuilt: Layout; affected: Set<number>; indices: number[] };
@@ -191,7 +192,10 @@ export async function rebuildRoadBlocks(source: World, settings: V2Settings, key
       continue;
     }
     count += active.reduce((n, s) => n + s.affected.size, 0);
-    const { snapshot, result } = await rebuildTownBlocks(source, settings, key, previous, scopes, previous.stage, onProgress, generate);
+    // The edits of these blocks and lots only, named as the partial plan names them.
+    const partitions = previous.programmePartitions ?? previous.partitions ?? [],
+      blocks = new Map(scopes.map(scope => [scope.layout.key, scope.affected]));
+    const { snapshot, result } = await rebuildTownBlocks(source, scopedBlockSettings(settings, key, partitions, blocks, previous.layouts), key, previous, scopes, previous.stage, onProgress, generate);
     const urban = projectRustTown(snapshot, place.population, place.culture);
     cities[key] = snapshot;
     updated.set(key, { snapshot, urban, stats: result?.stats ?? {} });

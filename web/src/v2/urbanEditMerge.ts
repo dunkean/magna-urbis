@@ -6,6 +6,7 @@
 import type { Layout, Partition, UrbanProgramme } from '../../../rust/bridge/urban';
 import type { PlacementBatch } from '../../../rust/bridge/urbanArchitecture';
 import type { RustTownSnapshot } from './rustUrban';
+import { urbanRoadSources } from './urbanRoadEditing';
 import { addBlock, addQuarter, blockCount, siteParcel, type TownBlocks } from './urbanEditScope';
 
 /** The local edits a town snapshot was generated with (fingerprints by id), and the fingerprint of every other input. */
@@ -478,7 +479,9 @@ export function mergeEditTarget(previous: RustTownSnapshot, fresh: RustTownSnaps
     ...fresh,
     layouts,
     compositionLayouts: fresh.compositionLayouts === fresh.layouts ? layouts : fresh.compositionLayouts,
-    roadSources: previous.roadSources && fresh.roadSources && near(previous.roadSources, fresh.roadSources, 0) ? previous.roadSources : fresh.roadSources,
+    // The sources of the streets this town holds: those of the fresh plan differ by a hair from the retained ones, and the
+    // next street drawn would find every street of the town moved.
+    roadSources: layouts === fresh.layouts ? fresh.roadSources : urbanRoadSources(layouts, fresh.streetEdits ?? []),
     partitions: mergePartitions(previous.partitions, fresh.partitions, lots, target.blocks),
     cadastralPartitions: mergePartitions(previous.cadastralPartitions, fresh.cadastralPartitions, lots, target.blocks),
     programmePartitions: mergePartitions(previous.programmePartitions, fresh.programmePartitions, lots, target.blocks),

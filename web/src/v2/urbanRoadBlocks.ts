@@ -36,6 +36,11 @@ export function roadBlockScope(layout: Layout, changes: RoadChanges): { layout: 
     affected.add(index);
     const nearby = cuts.filter(c => overlaps(box, c.box)).map(c => c.shape);
     const pieces = nearby.length ? differenceS(block.shape, ...nearby) : [block.shape];
+    // A castle or a cloister whose edge alone is touched keeps its ground and its buildings: only the whole plan places one.
+    if (block.kind.startsWith('reserve:precinct:') && pieces.length === 1 && mpArea(pieces) > 0.95 * mpArea([block.shape])) {
+      affected.delete(index);
+      continue;
+    }
     // A fully occupied island keeps an empty shape at its old index, never reindexes its neighbours.
     blocks[index] = { ...block, shape: pieces[0] ?? { outer: [], holes: [] } };
     for (const shape of pieces.slice(1)) {
