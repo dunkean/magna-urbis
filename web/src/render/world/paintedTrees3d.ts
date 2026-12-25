@@ -20,9 +20,9 @@ import { season } from '../ground/modules/climate';
 import { PAINTED_HEDGE_GAP, paintedHedgeRoot, paintedWoodsBrushHash, paintedWoodsCells, paintedWoodsKeep, paintedWoodsRock, paintedWoodsRoot } from '../ground/modules/painted/paintedPlacement';
 import { bankOverhang, family, gate, gridByte, markRootDepth, occupationAt, onGrid } from '../vegetation/placement';
 import { VEGETATION_BRUSH_SCALE, vegetationMarks, vegetationPick, vegetationZone } from '../ground/modules/vegetationMix';
-import { inkedTownSpecimen, treeSeason } from '../paintedTrees';
+import { inkedTownSpecimen, townTreeFamily, treeSeason } from '../paintedTrees';
 import type { MaterialRecipe } from '../style/spec';
-import type { TreeInputs } from '../terrain3dTrees';
+import type { TreeInputs, YardTree } from '../terrain3dTrees';
 import { ORCHARD_CLASS_TREES, ORCHARD_SPACING, orchardFits, orchardKeeps, orchardRasterRooted, orchardTree, type OrchardTree } from '../orchardRows';
 import { TREE_VOLUME_BLOCK } from '../../../../rust/bridge/treeOwnership';
 import type { CanopyTree, CityCanopy } from '../cityGrove';
@@ -37,12 +37,15 @@ import { textureMarks, type TextureLayer } from '../scene';
 import { pointInRing, smoothstep } from '../util';
 
 /** The towns' yard, court, park and square trees (cityGrove.ts yardCanopySteps, as the town layer's stamps take them) by
- * tree block: the Painted map stands them in 3D with the woods, so the town drape hides their flat stamps only where the
+ * tree block: they stand in 3D with the woods, as billboards or as modelled trees, so the town drape hides their flat stamps only where the
  * tree layer covers the tile (CoverageQuery). Their crowns keep the stamps' radius. */
 export class TreeYards {
   private readonly cells = new Map<number, CanopyTree[]>();
   private readonly keys = new Map<number, string>();
-  constructor(readonly groves: readonly CityCanopy[]) {
+  constructor(
+    readonly groves: readonly CityCanopy[],
+    private readonly biome?: string,
+  ) {
     for (const grove of groves)
       for (const tree of grove.trees) {
         const key = Math.floor(tree.y / TREE_VOLUME_BLOCK) * 65536 + Math.floor(tree.x / TREE_VOLUME_BLOCK),
@@ -53,6 +56,13 @@ export class TreeYards {
   }
   in(bx: number, by: number): readonly CanopyTree[] {
     return this.cells.get(by * 65536 + bx) ?? [];
+  }
+  /** The trees of the block as the modelled looks plant them (terrain3dTrees.ts), of the kind their flat stamp shows. */
+  modelled(bx: number, by: number): YardTree[] {
+    return this.in(bx, by).map(tree => {
+      const { tree: trunk, conifer, palm, deciduous } = townTreeFamily(tree, this.biome);
+      return { x: tree.x, y: tree.y, radius: tree.r, tint: (forestHash(tree.seed | 0, 17, 0, 0x5eed) >>> 24) / 256, kind: conifer ? 'conifer' : palm ? 'palm' : trunk ? 'broadleaf' : 'shrub', deciduous };
+    });
   }
   /** What a block's content key needs of its trees. */
   blockKey(bx: number, by: number): string {
@@ -91,15 +101,11 @@ export interface PaintedTreePalette {
   snowColor: Float32Array;
   /** Parchment's sheet colour, used to wash the foliage pigments. */
   sheet: Float32Array;
-  /** The cast shadow the billboards lay on the ground (paintedTreesShader.ts uShadow): ink rgb and strength (0: none), and
-   * its length per metre of drawn height. The 2D crowns' shadow, which the crown-free ground under the trees no longer shows. */
+  /** The soft spot at the foot of the billboards (paintedTreesShader.ts uShadow): ink rgb and strength (0: none). */
   shadow: Float32Array;
-  shadowLength: number;
 }
-/** Painted map: the 2D crown shadow's ink and weight (paintedCommon.glsl PAINT_SHADOW, laid with uPaintCrownInk), a little
- * lighter in 3D where it spreads under the whole side view; its reach (PAINT_SHADE_SIDE) over a crown about half as wide as tall. */
-const PAINT_SHADOW_3D = 0.42;
-const SHADOW_LENGTH = 0.5;
+/** Strength of the spot at a billboard's foot, at its centre. */
+const FOOT_SHADOW = 0.3;
 /** Ground height (m) the crown snow table spans; higher trees take its last entry. */
 export const SNOW_TOP = 4500;
 const snowTable = (at: (metres: number) => number): Float32Array => Float32Array.from({ length: 16 }, (_, i) => Math.min(1, Math.max(0, at((i / 15) * SNOW_TOP))));
@@ -130,8 +136,7 @@ export function paintedTreePalette(paint: Paint, painted: Extract<MaterialRecipe
     snow: snowTable(z => 0.75 * snowAt(z) * year.crownSnow),
     snowColor: Float32Array.from(PAINT_SNOW),
     sheet: new Float32Array(3),
-    shadow: Float32Array.of(...paint.crownInk, PAINT_SHADOW_3D),
-    shadowLength: SHADOW_LENGTH,
+    shadow: Float32Array.of(...paint.crownInk, FOOT_SHADOW),
   };
 }
 
@@ -152,9 +157,7 @@ export function paperTreePalette(fill: readonly number[], ink: readonly number[]
     snow: snowTable(() => 0.65 * symbols.snow),
     snowColor: Float32Array.from(rgb('snow')),
     sheet: Float32Array.from(sheet.color),
-    // paperMarkPaint's cast shadow: the ink at the marks' shadow weight, as long as their reach (0.42 crown radii by default).
-    shadow: Float32Array.of(...ink, marks[uniformName(PAPER_MARKS.group, 'shadow')] as number),
-    shadowLength: SHADOW_LENGTH * ((marks[uniformName(PAPER_MARKS.group, 'shadowReach')] as number) / 0.42),
+    shadow: Float32Array.of(...ink, FOOT_SHADOW),
   };
 }
 

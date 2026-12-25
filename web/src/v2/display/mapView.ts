@@ -212,7 +212,7 @@ export class MapView implements AppearanceListener, ViewStatus {
   /** Notes the frame just presented, as it was then: its camera, render request, and whether the camera still moved. */
   private notePresented(now: number): void {
     const frame = this.motion.frame!,
-      moving = this.presenter === 'composed' && isTilted(frame.view) ? this.composed.tiltMoving(now) : this.presenter === 'composed' && (this.motion.restOwed || this.motion.phase(now) === 'moving');
+      moving = this.presenter === 'composed' && this.composed.tilted ? this.composed.tiltMoving(now) : this.presenter === 'composed' && (this.motion.restOwed || this.motion.phase(now) === 'moving');
     this.presented = { view: { ...frame.view }, w: frame.w, h: frame.h, dpr: frame.dpr, presenter: this.presenter, moving, request: this.map.request?.id };
   }
   /** Inside a compositor frame or work slice (MapState: a frame request raised there is a live layer's). */

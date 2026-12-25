@@ -298,7 +298,14 @@ export class DrapedGround {
       // A square holds one tile of its own tier, but the walk sizes squares by distance, not by texel density: at a high
       // focal (DPR 2, large screens) and on the whole map at maximum dezoom, every square wanted one tier more and showed
       // its tile magnified up to twice. Such a square draws its quadrants with their own tiles on its geometry.
-      const needed = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier + 1, finest, old);
+      let needed = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier + 1, finest, old);
+      // A finer tier is held past its range only where its tile is there. Baked just for the hold, such tiles were half of
+      // what a pan asked for: they took the slots of the view just left, whose rivers came back two tiers coarser.
+      if (needed === old && tiles.baked) {
+        const natural = drapeTier(camera.focal, depth, mapSize, tiles.tilePixels, tier + 1, finest);
+        const there = needed <= natural || (needed > tier ? [0, 1, 2, 3].every(q => tiles.baked!(tier + 1, 2 * ix + (q & 1), 2 * iy + (q >> 1), needed)) : tiles.baked(tier, ix, iy, needed));
+        if (!there) needed = natural;
+      }
       if (needed > tier && count + list.count - i + 3 <= MAX_PATCHES) {
         let resolved = true;
         for (let q = 0; q < 4; q++) {

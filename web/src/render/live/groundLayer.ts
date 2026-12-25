@@ -228,6 +228,8 @@ export function createLiveGroundLayer(
   /** Fine pages GROUND_SHARE leaves once the root and coarse covers are counted, read once per slice. */
   let sharePages = Infinity;
   let viewNeed = 0;
+  /** The most pages `viewPages` may ask for in this mode: a tilt keeps its tiers while its need can still grow. */
+  let viewCap = 0;
   let wideCover = false;
   let motion: { view: View; at: number; x: number; y: number; zoom: number } | undefined;
   /** `tiles` paint flat crowns (the top view, and a tilt wherever no modelled trees stand); `bare` are the same tiles
@@ -507,15 +509,25 @@ export function createLiveGroundLayer(
   /** Fine pages the view of `frame` needs, whatever else holds the context's memory: in the top view, the tiles at
    * the rest tier where they are drawn smallest (half their side), a ring of pan margin, and half as many again for
    * what a gesture keeps drawn meanwhile (the ancestors a zoom in draws, a quarter, the coarse cover and the finer
-   * stand-ins of a zoom out until their parents land); in a tilted view the tilted cap, twice with the crown-free
-   * tiles. A fixed cap (the ledger filling at 14 pages) left a 1440p or 4K view short of its own tiles: they evicted
-   * each other on every pan (fb3 PM3/PS1). With only a quarter for the stand-ins, a 1440p view at DPR 1.5 filled every
-   * slot with tiles drawn in the frame before the plan reached its edges: `slotsFull` then held the whole view a tier
-   * coarser, its centre sharp from finer stand-ins and its edges blurred until the next move (fb5 V2). Bounded by
-   * `viewPageBytes`. */
+   * stand-ins of a zoom out until their parents land); in a tilted view, twice the fine tiles its last frame asked for:
+   * this view and the one just left, up to the tilted cap, twice with the crown-free tiles. That double cap, claimed whole
+   * by panning, held 1.2 GB of old tiles past the context's limit, for which the map drape gave up its own. The need drops
+   * only at rest and past the limit. For the top view, a fixed cap (the ledger filling at 14 pages) left a 1440p or 4K view short of its own
+   * tiles: they evicted each other on every pan (fb3 PM3/PS1). With only a quarter for the stand-ins, a 1440p view at
+   * DPR 1.5 filled every slot with tiles drawn in the frame before the plan reached its edges: `slotsFull` then held the
+   * whole view a tier coarser, its centre sharp from finer stand-ins and its edges blurred until the next move (fb5 V2).
+   * Bounded by `viewPageBytes`. */
   function viewPages(frame: LiveFrame): number {
     const ceiling = Math.floor(viewPageBytes(gpuContext(gl).renderer()) / ((pages.baseBytes * 4) / 3));
-    if (frame.camera.tilted) return Math.min(ceiling, PAGE_CAP.tilted * (coverage ? 2 : 1));
+    if (frame.camera.tilted) {
+      viewCap = Math.min(ceiling, PAGE_CAP.tilted * (coverage ? 2 : 1));
+      const pinned = wideCover ? WIDE_TIER : PINNED_TIER,
+        { ledger } = gpuContext(gl);
+      let asked = 0;
+      for (let i = 0; i < wanted.count; i++) if (wanted.tier[i] > pinned) asked++;
+      const own = Math.ceil((2 * asked) / LAYERS) + 1;
+      return Math.min(viewCap, !frame.moving && ledger.used() > ledger.limit ? own : Math.max(own, viewNeed));
+    }
     const columns = Math.ceil((2 * frame.width) / TILE) + 2,
       rows = Math.ceil((2 * frame.height) / TILE) + 2,
       tiles = columns * rows;
@@ -622,7 +634,7 @@ export function createLiveGroundLayer(
   /** Tiers a tilted frame's tiles are demoted by under memory pressure or a small share: one per factor 4 between the
    * full cap and the pages the ground keeps (a tier holds four times the tiles of the next coarser one). */
   const drapeDemotion = (): number => {
-    const admitted = residentLimit();
+    const admitted = Math.max(residentLimit(), Math.min(pageCeiling, viewCap));
     return admitted < PAGE_CAP.tilted ? Math.ceil(Math.log2(PAGE_CAP.tilted / Math.max(1, admitted)) / 2) : 0;
   };
 
@@ -1718,6 +1730,12 @@ export function createLiveGroundLayer(
   const previousTreeTile: DrapeTile = { page: 0, layer: 0, u0: 0, v0: 0, span: 1 };
   const recentTreeTile = (tile: Tile): boolean => tile.shown !== undefined && tile.shown >= stamp - 1 && exactTile(tile);
 
+  /** The tier baked for a tilted square that wants `tier`: coarser on the light profile and short of pages. */
+  function shownTier(tier: number): number {
+    tier = Math.max(tier > 0 ? 1 : 0, tier - (light ? 1 : 0) - drapeDemotion());
+    return pageLimit() ? tier : Math.min(tier, PINNED_TIER);
+  }
+
   /** The tiles as the draped ground of a tilted frame reads them. */
   const drapeTiles: DrapeTiles = {
     tilePixels: TILE,
@@ -1731,8 +1749,7 @@ export function createLiveGroundLayer(
       stats.treeCovered = stats.crownsUnderTrees = 0;
     },
     resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile): boolean {
-      tier = Math.max(tier > 0 ? 1 : 0, tier - (light ? 1 : 0) - drapeDemotion());
-      if (!pageLimit()) tier = Math.min(tier, PINNED_TIER);
+      tier = shownTier(tier);
       const shift = squareTier - tier,
         ix = sx >> shift,
         iy = sy >> shift;
@@ -1791,6 +1808,12 @@ export function createLiveGroundLayer(
       out.layer = tile.slot % LAYERS;
       out.source = tile;
       return true;
+    },
+    baked(squareTier, sx, sy, tier) {
+      tier = shownTier(tier);
+      const key = tileKey(tier, sx >> (squareTier - tier), sy >> (squareTier - tier)),
+        tile = tiles.get(key) ?? bare.get(key);
+      return !!tile && pictureTile(tile);
     },
     hold({ source }, slot) {
       const tile = source as Tile | undefined;
@@ -1905,7 +1928,7 @@ export function createLiveGroundLayer(
    * optional caches refused (fb4 PA1/PA2). A tilt's tiles stay for the next tilt, the root and coarse cover for both. */
   function yieldTopView(requiredBytes = 0): void {
     if (viewNeed) {
-      viewNeed = 0;
+      viewNeed = viewCap = 0;
       tileRevision++;
     }
     for (let page = 0; page < pages.lit.length; page++) pages.dropLit(page);
@@ -1966,6 +1989,7 @@ export function createLiveGroundLayer(
       const cap = Math.min(PAGE_CAP[frame.camera.tilted ? 'tilted' : frame.quality], sharePages),
         need = frame.quality === 'full' && frame.exportBackground === undefined ? viewPages(frame) : 0;
       if (cap !== maxPages || need !== viewNeed) tileRevision++;
+      if (!need) viewCap = 0;
       maxPages = cap;
       viewNeed = need;
     }

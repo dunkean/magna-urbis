@@ -301,6 +301,27 @@ describe('resident map drape', () => {
     drape.dispose();
   });
 
+  it('keeps the tiles of the view just left when the other owners hold more than the context limit', () => {
+    const { gl } = drapeGl();
+    const drape = new MapDrape(gl, { mapSize: () => MAP, invalidate: () => {} });
+    const { frame } = requests(center, 1600, 1000, 1, 'full');
+    const at = (start: number) => ({ frame, tiles: Array.from({ length: 24 }, (_, i) => ({ tier: 5, x: start + (i % 8), y: 1 + (i >> 3), wanted: 5, priority: i })) });
+    const west = at(0),
+      east = at(16);
+    drape.work(100, frame, [source]);
+    const { ledger } = gpuContext(gl);
+    const filler = ledger.charge({ owner: 'ground:page', priority: 'required', bytes: ledger.limit })!;
+    settleDrape(drape, west);
+    settleDrape(drape, east);
+    const { baked } = drape.stats;
+    drawDrape(drape, west);
+    settleDrape(drape, west);
+    expect(drape.stats.baked).toBe(baked);
+    expect(drape.stats.bytes).toBeLessThanOrEqual(192 * MiB);
+    filler.release();
+    drape.dispose();
+  });
+
   it('B2 refines every deep river patch when only the extra layers fit the GPU budget', () => {
     const { gl, state } = drapeGl();
     gpuContext(gl).ledger.limit = 94 * MiB;

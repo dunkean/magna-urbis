@@ -131,6 +131,8 @@ export interface DrapeTiles {
    * baked), `out` being the part of it under the square. False when nothing is baked. Marks what it returns as shown
    * and asks for the wanted tile when it is missing or stale, `priority` lowest first. */
   resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile, retainFiner?: boolean): boolean;
+  /** The tile `tier` over the square is baked. Neither shows nor asks for it. */
+  baked?(squareTier: number, sx: number, sy: number, tier: number): boolean;
   /** Keeps a tile an earlier frame showed for one more frame. False: its layer (`slot` at that frame) was given away. */
   hold?(tile: DrapeTile, slot: number): boolean;
   pageCount(): number;

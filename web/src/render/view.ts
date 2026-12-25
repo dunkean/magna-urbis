@@ -13,6 +13,8 @@ export interface View {
   /** Vertical field of view (radians) of a picture taken from straight above the centre: the ground stays a plan at one
    * scale and only what stands on it leans outwards. For a readback (v2/mapRenderer.ts exportStanding), never a camera of the viewer. */
   lens?: number;
+  /** A plan view composed as a tilted one of pitch 0, for what stands on the ground (v2/display/composedView.ts posed): never set by the viewer. */
+  standing?: boolean;
 }
 export interface Rect4 {
   minX: number;

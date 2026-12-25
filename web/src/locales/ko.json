@@ -3911,7 +3911,7 @@
   "Settlement added. No route to the existing road network was found.": "정착지를 추가했습니다. 기존 도로망으로 가는 경로를 찾지 못했습니다.",
   "3D trees": "3D 나무",
   "Always 3D trees": "항상 3D 나무",
-  "In the tilted view, trees stay standing at every zoom. Needs a good graphics card.": "기울인 보기에서 나무가 모든 확대 수준에서 서 있습니다. 좋은 그래픽 카드가 필요합니다.",
+  "Near the camera, trees stay modelled at every angle, straight down included; farther away they are flat crowns. In the painted styles they stand in the tilted view only.": "카메라 가까이에서는 바로 위에서 볼 때를 포함해 모든 각도에서 나무가 입체로 유지되고, 멀어지면 평면 수관이 됩니다. 회화풍 스타일에서는 기울인 보기에서만 서 있습니다.",
   "Modelled trees near the camera": "카메라 가까이에 모델링한 나무",
   "Display distance of the modelled trees (m)": "모델링한 나무의 표시 거리(m)",
   "Full quality draws the modelled trees (Quality in the toolbar)": "모델링한 나무는 최고 품질에서 그려집니다(도구 모음의 품질)",

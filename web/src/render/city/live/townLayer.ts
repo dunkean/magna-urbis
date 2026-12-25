@@ -189,7 +189,7 @@ export function createLiveCityLayer(gl: WebGL2RenderingContext, env: LiveCityEnv
   /** The yard trees of the towns for a scale, and their steps while they are derived (in work, at rest). */
   let yards: { towns: LiveCityTowns; scale: number; groves: readonly CityCanopy[] } | undefined, yardJob: { towns: LiveCityTowns; scale: number; steps: Generator<void, readonly CityCanopy[]> } | undefined;
   const yardsOf = (l: Look): readonly CityCanopy[] | undefined => (yards?.towns === towns && yards.scale === l.trees?.yardScale ? yards.groves : undefined);
-  const treeValue = (l: Look): number => cityPaletteLook(l.base.palette ?? 'parchment').buildingValue ?? 1;
+  const treeValue = (l: Look): number => l.trees?.value ?? cityPaletteLook(l.base.palette ?? 'parchment').buildingValue ?? 1;
   const treeBiome = (l: Look): string | undefined => (l.treeArt === 'inked' ? env.treeZone?.() : undefined) ?? towns.biome();
   const treesReady = (l: Look): boolean => !l.trees || stamps.ready(yardsOf(l), treeBiome(l), treeValue(l), l.treeArt);
   /** Share the authored cover and snow tiles across every building page. */

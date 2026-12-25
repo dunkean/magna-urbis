@@ -1,4 +1,5 @@
 import type { CityPalette } from '../city/model/contract';
+import { YARD_TREE_SCALE } from './defaults';
 import { atlasTown, atlasTownQuarters } from './styles/atlas';
 import { city as cadastre } from './styles/cadastre';
 import { city as poster } from './styles/minimal';
@@ -64,8 +65,8 @@ export interface CityPaletteLook {
   roofFittings?: Readonly<{ chimney: number; skylight: number }>;
   /** Town trees drawn as painted brushes (render/paintedTrees.ts, render/city/live/treeStamps.ts): yard crowns grow
    * `yardScale` times larger; the brush ink is laid `inkWeight` times heavier in `ink`, over a cast shadow of `shadowAlpha`
-   * reaching `shadowLength` metres per metre of tree height. */
-  townTrees?: Readonly<{ yardScale: number; ink: string; inkWeight: number; shadowAlpha: number; shadowLength: number }>;
+   * reaching `shadowLength` metres per metre of tree height. `value`: display value of the brush tints (default: the buildings'). */
+  townTrees?: Readonly<{ yardScale: number; value?: number; ink: string; inkWeight: number; shadowAlpha: number; shadowLength: number }>;
   snowBreakup?: number;
   /** Sunlit roof snow (0..1 rgb) when the style's ground snow is not Satellite's: the same softened white as its land snow
    * (cityBuildingPalette.ts roofSnowGrade). */
@@ -98,7 +99,8 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
     roofSepia: { strength: 0.38, paperMix: 0.28 },
     roofRelief: 0.85,
   },
-  terrain: { ...DEFAULT, naturalMaterials: true, snowBreakup: 1, streetPalette: 'parchment' },
+  // The town trees take the woods' greens (forestPalette) and stand as the woods' modelled trees near the camera.
+  terrain: { ...DEFAULT, townTrees: { yardScale: YARD_TREE_SCALE, value: 0.6, ink: '#22301c', inkWeight: 0.3, shadowAlpha: 0.32, shadowLength: 0.4 }, naturalMaterials: true, snowBreakup: 1, streetPalette: 'parchment' },
   atlas: { ...DEFAULT, ...atlasTown, quarterColors: atlasTownQuarters, roofInk: paintedMap.roofInk },
   growth: { ...DEFAULT, roofWash: 0.06 },
   'painted-map': paintedMap,

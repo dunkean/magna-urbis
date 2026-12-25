@@ -138,8 +138,7 @@ export class TreeStamps {
   set(yards: readonly CityCanopy[], biome: string | undefined, value: number, art: TownTreeAtlas = 'painted'): boolean {
     if (this.ready(yards, biome, value, art) || !this.uploadAtlas(art)) return false;
     const gl = this.gl,
-      key = this.seasonKey(yards),
-      brushFor = art === 'inked' ? inkedTownTreeBrush : townTreeBrush;
+      key = this.seasonKey(yards);
     // The grove and the tree dwellings are not stamped: they keep their crown artwork (canopyDiscs.ts).
     const trees = yards.flatMap(c => c.trees.map(t => ({ t, altitude: c.altitude }))).sort((a, b) => byHeight(a.t, b.t));
     const data = new Float32Array(trees.length * STRIDE),
@@ -147,7 +146,8 @@ export class TreeStamps {
     trees.forEach(({ t, altitude }, i) => {
       let season = seasons.get(altitude);
       if (!season) seasons.set(altitude, (season = treeSeason(altitude)));
-      const b = brushFor(t, biome, season, value);
+      // The modelled trees near the camera (TreeYards.modelled) keep one kind all year: no flowering stand-in here.
+      const b = art === 'inked' ? inkedTownTreeBrush(t, biome, season, value) : townTreeBrush(t, biome, season, value, false);
       data.set([t.x, t.y, b.half * t.r, t.h + t.r * 0.6, ...b.tint, b.snow, b.brush, Math.cos(b.turn), Math.sin(b.turn), b.mirror ? 1 : 0], i * STRIDE);
     });
     if (!this.vao) {

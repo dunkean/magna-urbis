@@ -1,6 +1,6 @@
 /**
  * The "3D trees" switch and the tree distance, in the bar of the tilted map (worldNavigation.ts, mounted before this),
- * shown while the map is tilted (the modelled trees stand only in a tilted
+ * shown while the map is tilted (unless "Always 3D trees" is on, the modelled trees stand only in a tilted
  * view) and only for the looks that model their near trees (worldTreesAvailable; a look without them hides the
  * switch and keeps its setting), and "Always 3D trees" beside them. They write the appearance's `city.trees3d`, `city.treesLock` and `city.treeDistance`; the trees
  * layer reads them (v2/display/worldVolumes.ts). Mounted by view3d.ts.
@@ -21,9 +21,9 @@ registerMessages({
   '3D trees': { en: '3D trees', fr: 'Arbres 3D' },
   'Modelled trees near the camera': { en: 'Modelled trees near the camera', fr: 'Arbres modélisés près de la caméra' },
   'Always 3D trees': { en: 'Always 3D trees', fr: 'Toujours les arbres 3D' },
-  'In the tilted view, trees stay standing at every zoom. Needs a good graphics card.': {
-    en: 'In the tilted view, trees stay standing at every zoom. Needs a good graphics card.',
-    fr: 'En vue inclinée, les arbres restent debout à tous les zooms. Demande une bonne carte graphique.',
+  'Near the camera, trees stay modelled at every angle, straight down included; farther away they are flat crowns. In the painted styles they stand in the tilted view only.': {
+    en: 'Near the camera, trees stay modelled at every angle, straight down included; farther away they are flat crowns. In the painted styles they stand in the tilted view only.',
+    fr: 'Près de la caméra, les arbres restent modélisés sous tous les angles, vue de dessus comprise ; plus loin, ce sont des couronnes plates. Dans les styles peints, ils ne se dressent qu’en vue inclinée.',
   },
   'Display distance of the modelled trees (m)': { en: 'Display distance of the modelled trees (m)', fr: 'Distance d’affichage des arbres modélisés (m)' },
   'Full quality draws the modelled trees (Quality in the toolbar)': { en: 'Full quality draws the modelled trees (Quality in the toolbar)', fr: 'La qualité complète dessine les arbres modélisés (Qualité dans la barre d’outils)' },
@@ -43,7 +43,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
     bar,
     'beforeend',
     '<label title="Modelled trees near the camera" hidden><input type="checkbox" data-trees>3D trees</label>' +
-      '<label title="In the tilted view, trees stay standing at every zoom. Needs a good graphics card." data-trees-lock-label hidden><input type="checkbox" data-trees-lock>Always 3D trees</label>' +
+      '<label title="Near the camera, trees stay modelled at every angle, straight down included; farther away they are flat crowns. In the painted styles they stand in the tilted view only." data-trees-lock-label hidden><input type="checkbox" data-trees-lock>Always 3D trees</label>' +
       // The range follows the switch without its own words, so the tilted row keeps to 1600 px with the PNG button.
       `<label title="Display distance of the modelled trees (m)" data-tree-distance-label hidden><input type="range" data-tree-distance min="${TREE_DISTANCE_MIN}" max="${TREE_DISTANCE_MAX}" step="100" aria-label="Display distance of the modelled trees (m)"></label>`,
   );
@@ -72,8 +72,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
     distance.value = String(clampTreeDistance(city.treeDistance));
     lock.checked = city.treesLock;
     lockLabel.hidden = !city.trees3d || light;
-    // Locked trees stand as far as they can.
-    distanceLabel.hidden = !city.trees3d || light || city.treesLock;
+    distanceLabel.hidden = !city.trees3d || light;
   };
   const write = (patch: AppearancePatch): void => {
     state.settings.appearance = applyAppearancePatch(state.settings.appearance, state.settings.options.style, patch);
@@ -99,12 +98,9 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
   onDisplayQualityChange(() => sync());
   on.onchange = () => {
     lockLabel.hidden = !on.checked;
-    distanceLabel.hidden = !on.checked || lock.checked;
+    distanceLabel.hidden = !on.checked;
     write({ city: { trees3d: on.checked } });
   };
-  lock.onchange = () => {
-    distanceLabel.hidden = lock.checked;
-    write({ city: { treesLock: lock.checked } });
-  };
+  lock.onchange = () => write({ city: { treesLock: lock.checked } });
   distance.onchange = () => write({ city: { treeDistance: clampTreeDistance(Number(distance.value)) } });
 }

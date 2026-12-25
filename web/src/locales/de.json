@@ -3911,7 +3911,7 @@
   "Settlement added. No route to the existing road network was found.": "Siedlung hinzugefügt. Es wurde keine Verbindung zum bestehenden Straßennetz gefunden.",
   "3D trees": "3D-Bäume",
   "Always 3D trees": "Immer 3D-Bäume",
-  "In the tilted view, trees stay standing at every zoom. Needs a good graphics card.": "In der geneigten Ansicht bleiben die Bäume bei jedem Zoom stehen. Erfordert eine gute Grafikkarte.",
+  "Near the camera, trees stay modelled at every angle, straight down included; farther away they are flat crowns. In the painted styles they stand in the tilted view only.": "In Kameranähe bleiben die Bäume in jedem Winkel modelliert, auch senkrecht von oben; weiter entfernt sind sie flache Kronen. In den gemalten Stilen stehen sie nur in der geneigten Ansicht.",
   "Modelled trees near the camera": "Modellierte Bäume in Kameranähe",
   "Display distance of the modelled trees (m)": "Anzeigeentfernung der modellierten Bäume (m)",
   "Full quality draws the modelled trees (Quality in the toolbar)": "Modellierte Bäume werden nur in voller Qualität gezeichnet (Qualität in der Werkzeugleiste)",

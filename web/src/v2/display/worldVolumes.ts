@@ -40,6 +40,7 @@ import { RIM_DEVICE_MPP, roofFrame, roofPansShown, type VolumeTownLook } from '.
 import { cityBuildingAppearance, city3dPlanOptions } from '../../render/cityDrawOptions';
 import { mapLandSnowKey, roofSeasonKey } from '../../render/seasonPalette';
 import { productOwner } from '../../render/displayProduct';
+import { YARD_TREE_SCALE } from '../../render/style/defaults';
 import { city3dCanopySteps, cityCanopy, paintGroveCrowns, type City3dCanopy, type CityCanopy } from '../../render/cityGrove';
 import type { CityPalette } from '../../render/city/model/contract';
 import { townTreeBrush, treeSeason } from '../../render/paintedTrees';
@@ -286,7 +287,8 @@ export class WorldVolumes {
       terrainSource: () => productOwner(map.world?.terrain),
       // The town's footprints: no modelled tree stands on a building.
       buildings: () => this.display,
-      yardTrees: () => this.yardTrees,
+      // The looks whose towns show these trees flat (townLayer.ts) stand them.
+      yardTrees: () => (map.resolved?.city.view === 'buildings' && cityPaletteLook(this.grovePalette).townTrees ? this.yardTrees : undefined),
       distance: () => this.distance,
       locked: () => this.treesLocked,
       shown: () => {
@@ -489,7 +491,8 @@ export class WorldVolumes {
       grove = meshes?.grove;
     if (!grove || !this.display?.grove || !this.townOf || !sameGroundInputs(this.townOf, meshes.inputs)) return;
     const palette = cityPaletteLook(this.grovePalette);
-    if (!palette.townTrees) {
+    // The natural look's grove keeps its own crowns, which the top view shows too (canopyDiscs.ts).
+    if (!palette.townTrees || palette.naturalMaterials) {
       this.display.grove = grove.geometry.instances;
       return;
     }
@@ -673,10 +676,10 @@ export class WorldVolumes {
       meshes!.grove = { canopy, geometry: yield* city3dCanopySteps(canopy, heightAt) };
     }
     const grove = buildingsOnly ? undefined : meshes!.grove?.geometry;
-    // The yard, court, park and square trees of a look that stamps them (the Painted map): the tree layer stands them in 3D.
-    const townTrees = buildingsOnly || !city ? undefined : cityPaletteLook(r.city.palette).townTrees;
-    const groves = townTrees ? yield* city!.yardTreeSteps(townTrees.yardScale) : undefined;
-    if (groves !== this.yardTrees?.groves) this.yardTrees = groves && new TreeYards(groves);
+    // The yard, court, park and square trees, which the tree layer stands in 3D. Made whatever the look: a switch to another
+    // look of the same scene composes nothing, and left the trees of a town first shown on Parchment flat for good.
+    const groves = city ? yield* city.yardTreeSteps(YARD_TREE_SCALE) : undefined;
+    if (groves !== this.yardTrees?.groves) this.yardTrees = groves && new TreeYards(groves, meshes!.inputs.world.options.biome);
     yield;
     const ornaments = buildingsOnly ? [] : city3dUnderdarkOrnaments(underdarkOrnaments(layouts, source?.buildings), heightAt, display?.buildings);
     yield;

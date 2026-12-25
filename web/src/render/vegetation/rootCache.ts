@@ -74,7 +74,9 @@ function* buildRootBlock(inputs: TreeInputs, bx: number, by: number, yards?: Tre
   };
   // The Painted map and the Parchment stand their 2D trees as billboards on the same roots (paintedTrees3d.ts).
   const painted = inputs.painted;
-  const trees = painted ? yield* painted.blockSteps(observed, minX, minY, TREE_VOLUME_BLOCK, yards) : yield* buildNearTreesSteps(observed, { x: minX, y: minY, forwardX: 0, forwardY: 1, area: { minX, minY, maxX: minX + TREE_VOLUME_BLOCK, maxY: minY + TREE_VOLUME_BLOCK } });
+  const trees = painted
+    ? yield* painted.blockSteps(observed, minX, minY, TREE_VOLUME_BLOCK, yards)
+    : yield* buildNearTreesSteps(yards ? { ...observed, yards: yards.modelled(bx, by) } : observed, { x: minX, y: minY, forwardX: 0, forwardY: 1, area: { minX, minY, maxX: minX + TREE_VOLUME_BLOCK, maxY: minY + TREE_VOLUME_BLOCK } });
   // The stable order takes its own step, apart from the last placement band.
   yield;
   const count = trees.length / TREE_STRIDE;

@@ -1,4 +1,4 @@
-import { DEFAULT_RIVER_INK, V2_TRAITS, derivePalette } from '../defaults';
+import { DEFAULT_RIVER_INK, V2_TRAITS, YARD_TREE_SCALE, derivePalette } from '../defaults';
 import type { CityPaletteLook } from '../cityPalette';
 import type { GroundSpec, PaintedMapPaint, PresetSpec } from '../spec';
 import { mixHex } from '../../cartography/geometry';
@@ -55,7 +55,7 @@ export const city = {
   houseShadows: { opacity: 0.53, lengthScale: 1.12 },
   roofFittings: { chimney: 1.1, skylight: 0.82 },
   // The owner's reviews: bigger garden trees, ink a third heavier than the brush mock, longer and darker shadows.
-  townTrees: { yardScale: 1.7, ink: shade('#263f31'), inkWeight: 1.3, shadowAlpha: 0.5, shadowLength: 0.55 },
+  townTrees: { yardScale: YARD_TREE_SCALE, ink: shade('#263f31'), inkWeight: 1.3, shadowAlpha: 0.5, shadowLength: 0.55 },
   moat: { water: shade('#78a5a2'), edge: shade('#546e60'), dam: shade('#9b8e73') },
   glacis: { fill: shade('#a0a289'), fillAlpha: 0.35, edge: shade('#787c64'), edgeAlpha: 0.35 },
   nightStreet: shade('#677784'),

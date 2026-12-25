@@ -6,8 +6,7 @@ import { defineParams, metres, rgb, salt, scalar } from '../../params';
 
 /**
  * Pigments and placement of the plain woodland marks. `shadow`: the ink wash of a mark's cast shadow, the crown's own silhouette
- * moved `shadowReach` crown radii away from the northwest light (the Painted map's side); the 3D billboards cast the same
- * shadow on the ground (paintedTreesShader.ts, paintedTrees3d.ts paperTreePalette).
+ * moved `shadowReach` crown radii away from the northwest light (the Painted map's side).
  */
 export const PAPER_MARKS = defineParams('paperMarks', 'paper', {
   autumnGold: rgb(0.83, 0.64, 0.24),

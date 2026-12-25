@@ -93,6 +93,17 @@ export interface TreeInputs {
   painted?: PaintedTreePlacement;
   /** The trees of the farmsteads, on the crowns painted on their lots. */
   farms?: FarmTreeIndex;
+  /** The yard, court, park and square trees rooted in the block (paintedTrees3d.ts TreeYards.modelled). */
+  yards?: readonly YardTree[];
+}
+/** A town tree, on the crown its flat stamp paints. */
+export interface YardTree {
+  x: number;
+  y: number;
+  radius: number;
+  /** Draw of the tree 0..1: its tone. */ tint: number;
+  kind: 'broadleaf' | 'conifer' | 'palm' | 'shrub';
+  deciduous: boolean;
 }
 export function treeBiomeKey(inputs: Pick<TreeInputs, 'zone' | 'climateZone' | 'climate'>): string {
   return [inputs.zone, inputs.climateZone, inputs.climate.temperature, inputs.climate.precipitation].join('|');
@@ -115,6 +126,9 @@ export interface TreeView {
 
 /** Height of a farm tree over its crown radius: a standard fruit tree (orchardRows.ts orchardTree). */
 const FARM_TREE_HEIGHT = 2.6;
+
+/** Form, height over the crown radius and crown share of the height of each kind of town tree. */
+const YARD_FORMS: Readonly<Record<YardTree['kind'], readonly [form: number, height: number, crown: number]>> = { broadleaf: [0, 2.7, 0.68], conifer: [1, 4.2, 0.9], palm: [0, 3.4, 0.25], shrub: [0, 1.2, 0.94] };
 
 /** Cover of the woods, needle share and its weight of each V2 zone: ZoneArt forest rows of climate.ts. */
 export const V2_ZONE_FOREST: readonly (readonly [number, number, number])[] = [
@@ -739,6 +753,16 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
       height = FARM_TREE_HEIGHT * radius;
     inputs.emittedId?.(Math.floor(shape * 0xffff), 8 << 16);
     emit(x, y, z, radius, height, 0.6 * height, 0, tint * 6.2831853, 0.25 * tone, 0.34 * tone, 0.15 * tone, TREE_FRUIT | (v2 ? TREE_LEAFLESS : 0));
+  }
+  // The town trees: every one the stamps paint (city/live/treeStamps.ts), which leave the ground where the block stands.
+  for (const { x, y, radius, tint, kind, deciduous } of inputs.yards ?? []) {
+    const z = inputs.height(x, y);
+    if (z === undefined || !Number.isFinite(z)) continue;
+    const [form, height, crown] = YARD_FORMS[kind],
+      tone = 0.86 + 0.28 * tint,
+      c = kind === 'conifer' ? conifer : broadleaf;
+    inputs.emittedId?.(Math.floor(tint * 0xffff), 9 << 16);
+    emit(x, y, z, radius, height * radius, crown * height * radius, form, tint * 6.2831853, c[0] * tone, c[1] * tone, c[2] * tone, kind === 'conifer' ? TREE_NEEDLE : deciduous ? TREE_LEAFLESS | TREE_DECIDUOUS : 0);
   }
   // Vines: miniature plants (0.8-1.2 m crowns, about 1.5 m tall) on the vineyard's rows, rows `rowSpacing` apart on the
   // lines of the ground's vine mark (landClass.glsl mark 1), a plant every 0.6 row spacing along a row, slightly jittered.

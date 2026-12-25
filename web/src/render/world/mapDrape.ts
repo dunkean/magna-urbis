@@ -502,6 +502,10 @@ export class MapDrape {
     // layers, filled from the centre of the view outwards, and the foreground at the edges of a steep 1440p tilt kept the
     // coarse tiers, its town plan missing in tile-shaped holes.
     const viewNeed = tilted ? Math.min(2 * drapeLayers(frame.quality), Math.ceil(pyramid.requestedCapacity(finest) / 16) * 16) : 0;
+    // The baseline cache is the drape's own: it holds the view just left beside this one, at a quarter of what the ground
+    // pays per tile. Given up for the other owners' overdraft, every pan or turn back showed the map (rivers, roads,
+    // streets) from tier 0 or 1 until its tiles were baked again.
+    const reserved = tilted && frame.quality === 'full' ? cacheLimit : 0;
     const growTo =
       frame.moving || now < this.retryLayersAt || this.baking
         ? 0
@@ -510,12 +514,12 @@ export class MapDrape {
           : stats.full && layers < limit
             ? Math.min(limit, layers + maxLayers, Math.max(layers + 32, pyramid.requestedCapacity(finest)))
             : // Keep a small reserve once the active view has filled most of its refinement storage.
-              tilted && layers > COARSE_LAYERS && layers < cacheLimit && pyramid.size >= layers - 4 && ledger.available() >= 16 * TILE_BYTES
+              tilted && layers > COARSE_LAYERS && layers < cacheLimit && pyramid.size >= layers - 4 && (reserved || ledger.available() >= 16 * TILE_BYTES)
               ? Math.min(cacheLimit, layers + Math.min(maxLayers, 16))
               : 0;
     if (tilted && ((growTo - layers) * TILE_BYTES > ledger.available() || ledger.used() > ledger.limit)) this.options.releaseFlatTargets?.();
     const excess = Math.max(0, Math.ceil((ledger.used() - ledger.limit) / TILE_BYTES));
-    const target = excess ? Math.max(COARSE_LAYERS, viewNeed, pyramid.presentedCapacity(), layers - excess) : layers;
+    const target = excess ? Math.max(COARSE_LAYERS, viewNeed, reserved, pyramid.presentedCapacity(), layers - excess) : layers;
     if (layers > target && now >= this.retryLayersAt) {
       this.abandon();
       if (atlas.resize(target, s.layer, pyramid)) {
@@ -527,7 +531,7 @@ export class MapDrape {
         return true;
       } else this.retryLayersAt = now + ALLOCATION_RETRY_MS;
     } else if (growTo) {
-      const required = growTo <= viewNeed,
+      const required = growTo <= Math.max(viewNeed, reserved),
         desired = required ? growTo : Math.min(growTo, layers + Math.floor(ledger.available() / TILE_BYTES));
       const smaller = Math.floor((desired + layers) / 2);
       if (desired <= layers || (!atlas.resize(desired, s.layer, pyramid, required) && !(smaller > layers && atlas.resize(smaller, s.layer, pyramid, required)))) this.retryLayersAt = now + ALLOCATION_RETRY_MS;

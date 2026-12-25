@@ -122,6 +122,9 @@ export class ComposedView {
    * the view (viewMotion.ts) follows the centre and the scale only. */
   /** The lens of a picture seen from straight above (View.lens). */
   private lens?: number;
+  /** The last frame was a plan view with its trees standing (posed). */
+  private standing = false;
+  private readonly planPose = createCameraPose();
   private tiltMovingUntil = 0;
   private tiltTimer?: ReturnType<typeof setTimeout>;
   /** What the names of the tilted view were last placed for (`revision`: MapState.paintRevision; -1: not placed). */
@@ -236,9 +239,15 @@ export class ComposedView {
   walkCollisions(): Terrain3dCollisions | undefined {
     return this.map.exportLayers.city !== false ? this.volumes.walkCollisions() : undefined;
   }
-  /** The last frame was drawn with a tilted camera. */
+  /** The last frame was drawn with a tilted camera, or as one (posed). */
   get tilted(): boolean {
-    return this.pitch !== 0 || this.yaw !== 0 || !!this.lens;
+    return this.pitch !== 0 || this.yaw !== 0 || !!this.lens || this.standing;
+  }
+  /** The view as the compositor draws it. With "Always 3D trees", a plan view near enough for modelled trees is a tilted
+   * one of pitch 0: the same ground, trees and level of detail before, during and after a tilt. */
+  private posed(view: View, h: number): View {
+    if (isTilted(view) || !this.trees?.standInPlan(poseCamera(this.planPose, view, h).distance)) return view;
+    return { cx: view.cx, cy: view.cy, scale: view.scale, standing: true };
   }
 
   private get quality() {
@@ -296,6 +305,7 @@ export class ComposedView {
     if (!r || !map.world) return 'no map';
     const live = this.prepare();
     if (!live) return 'no hardware WebGL2';
+    view = this.posed(view, h);
     if (!live.active()) {
       this.restoreTimer ??= setTimeout(() => {
         this.restoreTimer = undefined;
@@ -498,6 +508,7 @@ export class ComposedView {
     this.cssW = this.cssH = 0;
     this.pitch = this.yaw = 0;
     this.lens = undefined;
+    this.standing = false;
     clearTimeout(this.tiltTimer);
   }
   /** Let the compositor prepare its first material tile before it enters the page. */
@@ -518,7 +529,7 @@ export class ComposedView {
    * no longer waits for the building volumes: they keep the replaced town's picture and take the new one block by
    * block (render/world/buildingsLayer.ts). */
   townPresented(view: View, volumesComplete = true): boolean {
-    const tilted = isTilted(view),
+    const { tilted } = this,
       stats = liveStats();
     if (volumesComplete && (tilted || this.volumeBuildings) && this.shows('buildings') && (this.volumes.pending() || !this.buildings?.presented())) return false;
     if (!this.liveCity || !this.shows('city')) return true;
@@ -538,7 +549,7 @@ export class ComposedView {
     const { view, w, h } = frame;
     const stats = liveStats();
     if (stats.errors?.city || stats.errors?.buildings) return false;
-    const volume = (isTilted(view) || this.volumeBuildings) && this.shows('buildings');
+    const volume = (this.tilted || this.volumeBuildings) && this.shows('buildings');
     const pending = volume ? this.volumes.pending() || !!this.live.layerPending('buildings') || !this.buildings?.presented() : !!this.liveCity && (!!this.live.layerPending('city') || !this.liveCity.presented(false));
     if (!pending) return false;
     const rect = viewRect(view, w, h, volume ? Math.max(w, h) / (2 * view.scale) : 0);
@@ -553,12 +564,14 @@ export class ComposedView {
       map = this.map;
     this.enter(live, w, h);
     map.dpr = dpr;
+    view = this.posed(view, h);
     if (isTilted(view)) {
       this.drawTilted(live, view, w, h, dpr, moved, now);
       return;
     }
     this.pitch = this.yaw = 0;
     this.lens = undefined;
+    this.standing = false;
     this.tiltedNames.revision = -1;
     if (this.motion.phase(now) === 'moving') {
       this.rest = 'due';
@@ -586,6 +599,7 @@ export class ComposedView {
     this.pitch = pitch;
     this.yaw = yaw;
     this.lens = view.lens;
+    this.standing = !!view.standing;
     this.rest = 'due';
     // The picture at rest of the top view is not owed here: a layer awaited for it, or an exact paint under way, would
     // keep the page's pending work above 0 for as long as the view stays tilted, and the readiness loop (settled)
@@ -602,7 +616,10 @@ export class ComposedView {
       this.placeTiltedNames(view, w, h);
       this.volumes.refresh();
     }
-    this.composeFrame(live, view, w, h, dpr, moving, now);
+    // The furniture of a plan view follows the content, as its picture at rest does.
+    const repaint = !moving && this.paintedRevision !== this.map.paintRevision;
+    if (repaint) this.paintedRevision = this.map.paintRevision;
+    this.composeFrame(live, view, w, h, dpr, moving, now, repaint);
   }
   /** The names of a tilted view at rest: the placement of the top view of its centre and scale (the names then keep
    * the sizes and the spacing of the map the camera tilts from), over a wider square. Placing for the perspective
@@ -665,7 +682,7 @@ export class ComposedView {
       renderer = this.parts.cartography.renderer,
       hidden = canvas.style.visibility === 'hidden';
     // The furniture belongs to the top view (its scale bar measures nothing in perspective).
-    if (!renderer || isTilted(view)) {
+    if (!renderer || (isTilted(view) && !view.standing)) {
       if (!hidden) canvas.style.visibility = 'hidden';
       return;
     }
@@ -742,7 +759,7 @@ export class ComposedView {
   }
   /** Read the same GPU frame and composite the visible DOM layers above it. */
   readPresented(view: View, w: number, h: number, dpr: number, out: HTMLCanvasElement): boolean {
-    const pixels = this.live?.readPresented(view, w, h, this.liveRatio(dpr));
+    const pixels = this.live?.readPresented(this.posed(view, h), w, h, this.liveRatio(dpr));
     if (!pixels) return false;
     out.width = Math.round(w * dpr);
     out.height = Math.round(h * dpr);
@@ -888,8 +905,9 @@ export class ComposedView {
     if (!this.onPage || !shown || !live?.active()) return undefined;
     // The ground of a new terrain has no tile yet (the view holds its last picture, mapView.ts): a frame drawn now
     // would be bare paper. Nothing is frozen: the canvases stay as they are through the passes.
-    if (!live.layerReady('ground', shown.view, shown.w, shown.h, this.liveRatio(shown.dpr))) return undefined;
-    if (!live.draw(shown.view, shown.w, shown.h, this.liveRatio(shown.dpr), false)) return undefined;
+    const view = this.posed(shown.view, shown.h);
+    if (!live.layerReady('ground', view, shown.w, shown.h, this.liveRatio(shown.dpr))) return undefined;
+    if (!live.draw(view, shown.w, shown.h, this.liveRatio(shown.dpr), false)) return undefined;
     return [live.canvas, ...this.layerCanvases()];
   }
 

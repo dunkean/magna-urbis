@@ -104,7 +104,7 @@ export class TreeContent {
   key(bx: number, by: number): string {
     return `${this.rootKey(bx, by)}|${this.buildings?.blockKey(bx, by) || ''}`;
   }
-  /** The block's roots content: the look, the rasters and exact geometry they read, the town trees of the Painted map. */
+  /** The block's roots content: the look, the rasters and exact geometry they read, the town trees. */
   rootKey(bx: number, by: number): string {
     const block = by * 65536 + bx,
       held = this.keys.get(block);

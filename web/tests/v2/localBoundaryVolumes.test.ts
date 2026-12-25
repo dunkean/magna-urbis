@@ -65,6 +65,9 @@ it('publishes fresh boundaries and flights after an interrupted local edit and a
     const parts = {
       town: {
         city: {
+          *yardTreeSteps() {
+            return [];
+          },
           *lotEnclosureSteps() {
             startedYards++;
             yield;

@@ -30,7 +30,7 @@ export const clampPitch = (pitch: number | undefined): number => (Number.isFinit
 /** Into [-pi, pi). */
 export const wrapYaw = (yaw: number | undefined): number => (Number.isFinite(yaw) ? ((((yaw! + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI : 0);
 /** The view is not the top view: it has a pitch or a yaw. */
-export const isTilted = (view: View): boolean => isFreeEye(view) || !!view.lens || clampPitch(view.pitch) > 0 || wrapYaw(view.yaw) !== 0;
+export const isTilted = (view: View): boolean => isFreeEye(view) || !!view.lens || !!view.standing || clampPitch(view.pitch) > 0 || wrapYaw(view.yaw) !== 0;
 /** The view is a free eye (walking, flying), not the orbit camera. */
 export const isFreeEye = (view: View): boolean => Number.isFinite(view.eye);
 /** Height of a walking eye above the ground, metres: the separate 3D view's. */
@@ -187,7 +187,7 @@ export function poseCamera(pose: CameraPose, view: View, cssH: number, relief?: 
   aim(pose, sinYaw, cosYaw, sinPitch, cosPitch);
   pose.pitch = pitch;
   pose.yaw = yaw;
-  pose.tilted = pitch > 0 || yaw !== 0 || !!view.lens;
+  pose.tilted = pitch > 0 || yaw !== 0 || !!view.lens || !!view.standing;
   pose.free = false;
   pose.rise = rise;
   pose.stand = view.lens ? 1 : rise;

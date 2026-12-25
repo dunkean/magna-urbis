@@ -300,6 +300,7 @@ flat in vec4 crownAxes;
 flat in vec3 crownRotation;
 uniform vec3 eye;
 uniform vec3 treeLight;
+uniform float uFlattened; // height drawn over the height the crowns are lit with
 uniform mat4 uProjection;
 uniform highp int uSegments;
 uniform highp int uNight;
@@ -386,7 +387,7 @@ void main(){
     vec3 surface=closest+(d*invSpeed)*stepAlong;
     vec3 face=inside?farN:nearN;
     face.xy=transpose(turn)*face.xy;
-    vec3 normal=normalize((fir?face:mix(surface,face,dot(face,face)>.5?.80:0.))/crownAxes.xyz);
+    vec3 normal=normalize((fir?face:mix(surface,face,dot(face,face)>.5?.80:0.))/crownAxes.xyz*vec3(1.,1.,uFlattened));
     vec4 clip=uProjection*vec4(eye+t*ray,1.);
     gl_FragDepth=.5+.5*clip.z/clip.w;
     // Clumps follow the surface in three dimensions, including when its silhouette is a few pixels wide.

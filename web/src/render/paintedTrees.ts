@@ -37,6 +37,8 @@ interface Family {
   /** A crown with a trunk under it (the manifest's renderer kinds); shrubs, clumps and succulents have none. */
   tree: boolean;
   deciduous: boolean;
+  conifer: boolean;
+  palm: boolean;
 }
 const rgbOf = (hex: string): Rgb => {
   const v = parseInt(hex.slice(1), 16);
@@ -55,6 +57,8 @@ const FAMILIES: readonly Family[] = Object.entries(atlas.families).map(([name, f
   tree: f.crownKinds.length > 0,
   // Olive keeps its leaves; a poplar shares its brushes with the evergreen cypress.
   deciduous: f.crownKinds.length === 1 && f.crownKinds[0] === 'broadleaf' && name !== 'olive',
+  conifer: f.crownKinds[0] === 'conifer',
+  palm: f.crownKinds[0] === 'palm',
 }));
 const family = (name: string): Family => FAMILIES.find(f => f.name === name)!;
 const BARE = family('bare-winter'),
@@ -141,10 +145,15 @@ function seasonalTint(tint: Readonly<Rgb>, season: TreeSeason): Rgb {
   return tint.map((c, i) => (c + (AUTUMN_LEAF[i] - c) * k) * (1 - j) + SPRING_LEAF[i] * j) as Rgb;
 }
 
+/** The family of a town tree; `flowering`: with the garden trees that come out in spring. */
+export const townTreeFamily = (tree: { seed: number; culture: string; site: TreeSite }, biome: string | undefined, flowering = false): Readonly<Family> => {
+  const list = candidates(biome ?? 'temperate', tree.culture, tree.site, flowering);
+  return list[Math.floor(mix(tree.seed, 1) * list.length)] ?? FAMILIES[0];
+};
+
 /** The brush and tint of a town tree. `value`: the palette's display-space value. */
-export function townTreeBrush(tree: { seed: number; culture: string; site: TreeSite }, biome: string | undefined, season: TreeSeason, value: number): TreeBrush {
-  const list = candidates(biome ?? 'temperate', tree.culture, tree.site, season.spring >= 0.5);
-  let f = list[Math.floor(mix(tree.seed, 1) * list.length)] ?? FAMILIES[0];
+export function townTreeBrush(tree: { seed: number; culture: string; site: TreeSite }, biome: string | undefined, season: TreeSeason, value: number, flowering = season.spring >= 0.5): TreeBrush {
+  let f = townTreeFamily(tree, biome, flowering);
   const deciduous = f.deciduous;
   // The leaves fall tree by tree, not all at one date.
   if (deciduous && mix(tree.seed, 2) >= season.leaf) f = BARE;

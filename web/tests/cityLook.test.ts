@@ -2,6 +2,7 @@ import { cityPaletteLook, defaultTownHatch } from '../src/render/style/cityPalet
 import { city3dCanopy, yardCanopySteps } from '../src/render/cityGrove';
 import { GROVE_STRIDE } from '../src/render/city3d/groveInstances';
 import { townTreeBrush, type TreeSite } from '../src/render/paintedTrees';
+import { TreeYards } from '../src/render/world/paintedTrees3d';
 import treeAtlas from '../src/render/assets/painted-trees/runtime/atlas.json';
 /** The town's look (src/render/city/look.ts) is the one description both town renderers draw from: for the same block,
  * parcel, street and building, at every level of detail, the Canvas town (drawCity) paints the look's operations and
@@ -309,6 +310,15 @@ it('enlarges Painted map garden crowns and caps their size under tight roof clea
   expect(courtyard.r).toBeCloseTo(half - 0.28);
   expect(courtyard.r).toBeGreaterThan(original.r);
   expect(courtyard.r).toBeLessThan(enlarged.r);
+});
+
+it('stands a modelled town tree on every flat crown, of the kind its stamp shows', () => {
+  const trees = Array.from({ length: 40 }, (_, seed) => ({ x: 10 + seed, y: 20, r: 2, h: 2, trunk: 0.16, seed, lobes: [], culture: 'medina', site: 'yard' as const }));
+  const yards = new TreeYards([{ trees, dwellings: [], walkways: [], stairs: [], altitude: 0 }], 'desert');
+  const modelled = yards.modelled(0, 0);
+  expect(modelled).toHaveLength(trees.length);
+  expect(modelled[3]).toMatchObject({ x: 13, y: 20, radius: 2, kind: 'palm' });
+  expect(cityPaletteLook('terrain').townTrees!.yardScale).toBeGreaterThan(1);
 });
 
 it('picks Painted map town trees from the brush families of the biome, the culture, the site and the season', () => {

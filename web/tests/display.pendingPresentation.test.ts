@@ -12,7 +12,7 @@ afterEach(() => {
 it('does not complete first presentation between a finished paint job and its final 2D frame', () => {
   const frame: (() => void)[] = [];
   vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frame.push(cb));
-  const view = Object.assign(Object.create(ComposedView.prototype), { pitch: 0, yaw: 0, live: { active: () => true }, rest: 'due', motion: { restOwed: false }, awaited: undefined, townPending: false, drawnFrame: () => ({}), failure: () => undefined });
+  const view = Object.assign(Object.create(ComposedView.prototype), { pitch: 0, yaw: 0, standing: false, live: { active: () => true }, rest: 'due', motion: { restOwed: false }, awaited: undefined, townPending: false, drawnFrame: () => ({}), failure: () => undefined });
   const request = { mark: vi.fn(), has: () => false };
   const map = { preparing: false, request };
   const parts = { ground: {}, water: { vectorPending: false }, contours: { pending: () => 0 } };
@@ -31,6 +31,7 @@ it('does not wait for an unused top-view paint in tilted or fallback rendering',
   const view = Object.assign(Object.create(ComposedView.prototype), {
     pitch: 1,
     yaw: 0,
+    standing: false,
     live: { active: () => true, layerPending: () => false },
     rest: 'due',
     motion: { restOwed: false },
@@ -48,6 +49,7 @@ it('keeps visible forest preparation pending only in the active tilted view', ()
   const view = Object.assign(Object.create(ComposedView.prototype), {
     pitch: 1,
     yaw: 0,
+    standing: false,
     live: { active: () => true, layerPending: () => false },
     rest: 'live',
     motion: { restOwed: false },
@@ -69,6 +71,7 @@ it('waits for the stamps in the active projection', () => {
   const view = Object.assign(Object.create(ComposedView.prototype), {
     pitch: 1,
     yaw: 0,
+    standing: false,
     onPage: true,
     live: { active: () => true, layerPending: () => false },
     rest: 'live',
@@ -88,6 +91,7 @@ it('waits for the top-view buildings to be presented while deferring work outsid
   const view = Object.assign(Object.create(ComposedView.prototype), {
     pitch: 0,
     yaw: 0,
+    standing: false,
     live: { active: () => true, layerPending: () => true },
     rest: 'live',
     motion: { restOwed: false },

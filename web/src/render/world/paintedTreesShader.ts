@@ -13,10 +13,9 @@
  *
  * Parchment's foliage takes the same paper wash as the overhead brush. The bark keeps its authored drawing.
  *
- * Shadow (uShadow 1, drawn first by treesLayer.ts drawSprites): the same instances lay their side view flat on the ground, away
- * from the northwest light that shades the 2D crowns (paintedCommon.glsl PAINT_SHADE_SIDE, paperMarks.glsl PAPER_SHADE_SIDE):
- * the tree's height along the light at uShadowLength, its width across it, one level softer, as a wash of the palette's shadow
- * ink. The ground under the billboards is crown-free, so these shadows stand in for the 2D crowns' own.
+ * Shadow (uShadow 1, drawn first by treesLayer.ts drawSprites): a soft round spot of the palette's shadow ink on the ground at
+ * the foot of each tree, a little away from the northwest light that shades the 2D crowns. No silhouette: a flat side view laid
+ * on the ground read as a second, fallen tree.
  */
 import { VEGETATION_BILLBOARD_BASE, VEGETATION_BILLBOARD_CELL, VEGETATION_BILLBOARD_COLUMNS, VEGETATION_SPRITE_LEVELS, VEGETATION_SPRITE_META } from '../ground/modules/vegetationAtlas';
 import paperTreeWash from '../ground/modules/paper/paperTreeWash.glsl?raw';
@@ -56,7 +55,6 @@ uniform float uSnowTop;
 uniform vec3 uSnowColor;
 uniform int uPaper;
 uniform int uShadow;
-uniform float uShadowLength;
 out vec2 vUv;
 out float vFog;
 flat out ivec2 vCell;        // specimen id, sprite level
@@ -66,8 +64,8 @@ flat out float vSnow;
 flat out vec2 vFruitTilt;
 ${TREE_FADE_VS}
 const float BASE=${BASE};
-// Away from the light (world x east, y south), and across it.
-const vec2 AWAY=vec2(.6,.8),ACROSS=vec2(.8,-.6);
+// Away from the light (world x east, y south).
+const vec2 AWAY=vec2(.6,.8);
 void main(){
   int v=gl_VertexID;
   // Two triangles over the corners (0,0), (1,0), (0,1), (1,1) of the cell, its base row on the root.
@@ -82,8 +80,14 @@ void main(){
   if(grown<=0.||(uShadow==1&&treeShape.w<0.)){gl_Position=vec4(2.,2.,2.,1.);return;}
   side*=grown;
   vec2 right=normalize(uFacing.xy+vec2(1e-6,0.));
-  vec3 pos=uShadow==1?root+vec3(ACROSS*(corner.x-.5)*side+AWAY*(corner.y-BASE)*side*uShadowLength,0.):root+vec3(right*(corner.x-.5)*side,(corner.y-BASE)*side*uRelief.y);
+  vec3 pos=uShadow==1?root+vec3((2.*corner-1.+.25*AWAY)*treeBase.w*grown,0.):root+vec3(right*(corner.x-.5)*side,(corner.y-BASE)*side*uRelief.y);
   gl_Position=uProjection*vec4(pos,1.);
+  if(uShadow==1){
+    vUv=2.*corner-1.;
+    vec3 d=(pos-eye)/fogDistance;
+    vFog=min(.62,1.-exp(-dot(d,d)*.11));
+    return;
+  }
   int bits=int(treeColor.w+.5),pigment=bits&3,high=(bits>>11)&255,hue=(bits>>19)&3;
   bool sheds=(bits&4)!=0,town=(bits&(1<<21))!=0;
   vFruitTilt=(bits&(1<<22))!=0 ? vec2(cos(treeShape.w),sin(treeShape.w)) : vec2(0.);
@@ -93,7 +97,7 @@ void main(){
   bool bare=sheds&&draw>=foliage;
   int id=int((bare?floor(treeShape.z):abs(treeShape.y)-1.)+.5);
   float pixels=side*uFocal/max(treeDepth(root),.5);
-  vCell=ivec2(id,clamp(int(floor(log2(${CELL}./max(pixels,1.))+(uPaper==1?.25:.5)))+uShadow,0,${VEGETATION_SPRITE_LEVELS.length - 1}));
+  vCell=ivec2(id,clamp(int(floor(log2(${CELL}./max(pixels,1.))+(uPaper==1?.25:.5))),0,${VEGETATION_SPRITE_LEVELS.length - 1}));
   // Image rows run down; a mirrored brush mirrors its side view.
   vUv=vec2(treeShape.y<0.?1.-corner.x:corner.x,1.-corner.y);
   float h=clamp(treeBase.z/uSnowTop,0.,1.)*15.;
@@ -156,6 +160,13 @@ vec4 sprite(vec2 uv,out float bark){
   return art;
 }
 void main(){
+  if(uShadow==1){
+    // Premultiplied over the ground (the layer's blend), thinning into the haze.
+    float edge=max(0.,1.-dot(vUv,vUv)),a=edge*edge*uShadowInk.a*(1.-vFog);
+    if(a<.004)discard;
+    color=vec4(uShadowInk.rgb*a,a);
+    return;
+  }
   float bark;
   vec2 uv=vUv;
   if(any(notEqual(vFruitTilt,vec2(0.)))){
@@ -165,13 +176,6 @@ void main(){
     if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))discard;
   }
   vec4 t=sprite(uv,bark);
-  if(uShadow==1){
-    // The cast shadow, premultiplied over the ground (the layer's blend), thinning into the haze.
-    float a=t.a*uShadowInk.a*(1.-vFog);
-    if(a<.004)discard;
-    color=vec4(uShadowInk.rgb*a,a);
-    return;
-  }
   // Partial coverage (crown edges, twigs) as a hashed stipple, not a hard cut at one half.
   if(t.a<.3+.4*fract(52.9829189*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715)))))discard;
   vec3 art=t.rgb/t.a;
