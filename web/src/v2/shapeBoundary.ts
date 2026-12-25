@@ -1,5 +1,6 @@
 /** Shared boundaries: when an area's outline is pulled, the areas that lie against it follow, point for point. Pure. */
 import type { Vec2 } from '../gen/core/geom';
+import { pointInRing } from '../gen/geo/poly';
 
 /** Two outlines this close (metres) are the same boundary. */
 export const SHARED_GAP = 0.35;
@@ -90,4 +91,13 @@ export function followBoundary(ring: readonly Vec2[], before: readonly Vec2[], a
     return now;
   });
   return moved ? out : undefined;
+}
+
+/** `points` with those outside `ring` put back on it, at the nearest place: a pulled point slides along the limit. */
+export function heldInside(points: readonly Vec2[], ring: readonly Vec2[]): Vec2[] {
+  return points.map(p => {
+    if (pointInRing(ring as Vec2[], p)) return { x: p.x, y: p.y };
+    const foot = footOn(ring, p);
+    return foot.distance <= SHARED_GAP ? { x: p.x, y: p.y } : between(ring[foot.edge], ring[(foot.edge + 1) % ring.length], foot.t);
+  });
 }

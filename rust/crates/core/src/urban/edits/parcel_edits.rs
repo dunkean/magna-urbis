@@ -2,6 +2,39 @@
 
 use super::*;
 
+/// The side of `ring` nearest to `at`, among those wide enough for a door.
+fn side_towards(ring: &[Point], at: Point) -> Option<[Point; 2]> {
+    let ends = |i: usize| [ring[i], ring[(i + 1) % ring.len()]];
+    let away = |[a, b]: [Point; 2]| {
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let t = (((at.x - a.x) * dx + (at.y - a.y) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+        (at.x - a.x - dx * t).hypot(at.y - a.y - dy * t)
+    };
+    (0..ring.len())
+        .map(ends)
+        .filter(|[a, b]| (b.x - a.x).hypot(b.y - a.y) >= 1.0)
+        .min_by(|a, b| away(*a).total_cmp(&away(*b)))
+}
+
+/// A served lot that an outline drawn by hand takes off its street: it is reached over the land in between, by the side
+/// that looks at its former front.
+fn keep_passage(p: &mut Parcel) -> bool {
+    let Some([a, b]) = p.front.filter(|_| lot_served(p)) else {
+        return false;
+    };
+    let middle = Point { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0 };
+    let Some([a, b]) = side_towards(&p.shape.outer, middle) else {
+        return false;
+    };
+    p.front = Some([a, b]);
+    let access = p.access.get_or_insert_with(|| ParcelAccess { kind: String::new(), street: None, front_length: 0.0 });
+    if access.kind != "reserved" {
+        access.kind = "collective".into();
+    }
+    access.front_length = (b.x - a.x).hypot(b.y - a.y);
+    true
+}
+
 fn requalify(p: &mut Parcel, layout: &Layout, index: &FrontageIndex, tag: &str) {
     p.contacts = network_contacts(&p.shape, layout, index);
     let old = p
@@ -14,7 +47,9 @@ fn requalify(p: &mut Parcel, layout: &Layout, index: &FrontageIndex, tag: &str) 
         .iter()
         .min_by(|a, b| a.rank.cmp(&b.rank).then(b.length.total_cmp(&a.length)))
         .cloned();
-    p.access = Some(match best {
+    let passage = best.is_none() && tag == "edit:shape" && keep_passage(p);
+    if !passage {
+        p.access = Some(match best {
         Some(c) => {
             p.front = Some([c.a, c.b]);
             p.rank = c.rank;
@@ -40,7 +75,8 @@ fn requalify(p: &mut Parcel, layout: &Layout, index: &FrontageIndex, tag: &str) 
                 front_length: 0.0,
             }
         }
-    });
+        });
+    }
     p.envelope = None;
     if !p.provenance.iter().any(|t| t == tag) {
         p.provenance.push(tag.into());
@@ -134,8 +170,8 @@ fn split_lot(old: &Shape, parts: &[Shape]) -> Result<Vec<Shape>, &'static str> {
 
 /// Hook of the parcel stage, between the lot cut and the programme: lot
 /// shapes first, then deletions, each in id order. Every edit is all or
-/// nothing: it is tried on a copy and kept only when the block stays an exact
-/// partition in which every served lot stays served.
+/// nothing, tried on a copy; the block stays an exact partition in which every
+/// served lot stays served, over a passage when its street front is taken.
 pub(in super::super) fn apply_parcel_edits(layout: &Layout, partition: &mut Partition) {
     let Some(cfg) = partition.config.as_ref() else {
         return;
@@ -344,6 +380,7 @@ pub(in super::super) fn apply_parcel_edits(layout: &Layout, partition: &mut Part
             rest.reason = "user-remainder".into();
             rest.family = "garden".into();
             rest.shape = clean(piece);
+            rest.front = None;
             requalify(&mut rest, layout, &index, "edit:shape");
             fresh.push(rest);
         }
@@ -351,20 +388,6 @@ pub(in super::super) fn apply_parcel_edits(layout: &Layout, partition: &mut Part
             if let Some(p) = trial[ni].as_mut() {
                 requalify(p, layout, &index, "edit:shape");
             }
-        }
-        // Access invariant: no served lot of the block loses its street.
-        let cut_off = changed.iter().find(|&&ni| {
-            lots[ni].as_ref().is_some_and(lot_served)
-                && trial[ni].as_ref().is_some_and(|p| !lot_served(p))
-        });
-        if let Some(&ni) = cut_off {
-            let who = lots[ni].as_ref().unwrap().id.clone();
-            if ni == ai {
-                ignore("would lose street access", &mut warnings);
-            } else {
-                warnings.push(warnings::lot_neighbour_unserved(id, &who));
-            }
-            continue;
         }
         for gone in absorbed {
             warnings.push(warnings::lot_absorbed(id, &gone));

@@ -665,13 +665,6 @@ pub(crate) fn lot_shape_ignored(id: &str, reason: &str) -> String {
     format!("Lot edit {id} — outline kept: {reason}")
 }
 
-pub(crate) fn lot_neighbour_unserved(id: &str, neighbour: &str) -> String {
-    log_warning_detail(format_args!(
-        "The new outline of lot {id} would cut off street access for lot {neighbour}."
-    ));
-    format!("Lot edit {id} — lot {neighbour} would lose street access")
-}
-
 pub(crate) fn lot_absorbed(id: &str, absorbed: &str) -> String {
     log_warning_detail(format_args!("Lot {id} absorbed lot {absorbed}."));
     format!("Lot edit {id} — absorbed lot {absorbed}")

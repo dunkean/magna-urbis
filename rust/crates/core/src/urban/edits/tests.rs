@@ -1007,14 +1007,14 @@ fn unmoved_outlines_change_nothing() {
 }
 
 /// Review 1, 4, 6, 12: a lot pushed into its neighbours keeps its block an
-/// exact partition of valid shapes, never cuts a served lot off its street
-/// (the edit is refused instead), and leaves no sliver lot.
+/// exact partition of valid shapes, is always applied, keeps an access to every
+/// served lot, and leaves no sliver lot.
 #[test]
 fn lot_reshape_keeps_every_served_lot_served() {
     let layout = town(&LayoutConfig::default());
     let base = lots(&layout, &ParcelConfig::default());
     let mut tried = 0;
-    let (mut applied, mut refused) = (0, 0);
+    let (mut applied, mut passages) = (0, 0);
     for x in base
         .parcels
         .iter()
@@ -1047,21 +1047,13 @@ fn lot_reshape_keeps_every_served_lot_served() {
             ),
         );
         let after = block_lots(&edited, x.block);
-        if edited.warnings.iter().any(|w| w.ends_with("would lose street access")) {
-            refused += 1;
-            assert_eq!(
-                json(&base.parcels),
-                json(&edited.parcels),
-                "refused = unchanged"
-            );
-            continue;
-        }
         applied += 1;
         let served =
             |p: &super::super::Parcel| p.access.as_ref().is_none_or(|a| a.kind != "unserved");
         for b in block_lots(&base, x.block).into_iter().filter(|p| served(p)) {
             if let Some(a) = after.iter().find(|a| a.id == b.id) {
                 assert!(served(a), "{} lost its street", a.id);
+                passages += usize::from(a.contacts.is_empty() && !b.contacts.is_empty());
             }
         }
         assert!(pairwise_overlap(&after) < 0.01, "no overlap");
@@ -1078,8 +1070,9 @@ fn lot_reshape_keeps_every_served_lot_served() {
             );
         }
     }
-    eprintln!("lot ×1.8: {tried} tried, {applied} applied, {refused} refused");
-    assert!(applied > 0);
+    eprintln!("lot ×1.8: {tried} tried, {applied} applied, {passages} lots now reached by a passage");
+    assert_eq!(applied, tried);
+    assert!(passages > 0);
 }
 
 /// Review 5: a lot hosting a service or a public space is not deleted (the

@@ -17,11 +17,11 @@ import { blockEditKey } from '../../../../rust/bridge/urbanBlockEdits';
 import { quarterEditKey } from '../../../../rust/bridge/urbanQuarterEdits';
 import { registerMessages, translate } from '../i18n';
 import { createShapeHandles, type HandleActions, type HandleDrag, type HandleShape, type ShapeHandles } from '../shapeHandles';
-import { followBoundary, SHARED_GAP } from '../shapeBoundary';
+import { followBoundary, heldInside, SHARED_GAP } from '../shapeBoundary';
 import { limitedTransform, pulledHouse, shownAxis } from '../houseShape';
 import { isIdentityTransform, transformBuilding } from '../buildingPlacement';
 import { previewBuildingPlacement, townUrban } from '../edits';
-import { editableContours, settingsForContourEdit, type ContourKind, type ContourTarget } from '../contourEdits';
+import { controlledContour, editableContours, settingsForContourEdit, type ContourKind, type ContourTarget } from '../contourEdits';
 import { contourProblem } from '../contourGeometry';
 import { canDrawCurtain, editableWalls, insertVertex, moveVertex, removeVertex, wallShapeRefusal, wallShapeTarget, type WallShape, type WallShapeTarget } from '../wallShape';
 import { areaRings, AREA_USES, areaUseOf, emptiedQuarter, harbourAllowed, holdsBuilding, needsBlocks, openUse, settingsWithAreaUse, unbuiltBlock, unbuiltQuarter, type AreaRef, type AreaUse } from '../areaUse';
@@ -320,33 +320,49 @@ export function mountShapeTools(state: PageState, actions: PageActions): ShapeTo
     };
     const shapeOf = (points: readonly Vec2[]): Shape => ({ outer: points.map(p => ({ x: p.x, y: p.y })), holes: target.shape.holes });
     const wrong = (points: readonly Vec2[]): boolean => !!contourProblem(shapeOf(points)) || Math.abs(polygonArea({ outer: points })) < 4;
+    // A lot stays within its block: past the street, the pulled point slides along it.
+    const limit = target.kind === 'parcel' ? target.layout.blocks[nativeCityRecords(world)?.[target.town]?.partitions?.[0]?.parcels[target.index]?.block ?? -1]?.shape.outer : undefined;
+    const fitted = (points: readonly Vec2[]): readonly Vec2[] => (limit ? heldInside(points, limit) : points);
+    /** The last outline of the drag that can be built: one that crosses itself stops there. */
+    let good: readonly Vec2[] | undefined;
     show(
       { id: `${target.kind}:${target.id}`, points: heldOutline(selection, from)?.points ?? outline, closed: true, mode: 'points' },
       {
         move: drag => {
-          handles.preview(
-            followers(drag.points).map(f => f.ring),
-            wrong(drag.points),
-          );
+          const points = fitted(drag.points);
+          if (!wrong(points)) good = points;
+          handles.preview(good ? followers(good).map(f => f.ring) : []);
+          return good ?? outline;
+        },
+        cancel: () => {
+          good = undefined;
         },
         drop: async drag => {
-          if (wrong(drag.points)) return 'This outline cannot be built: it crosses itself or is too small.';
-          const shape = shapeOf(drag.points);
+          const points = fitted(drag.points);
+          good = undefined;
+          if (wrong(points)) return 'This outline cannot be built: it crosses itself or is too small.';
+          const shape = shapeOf(points);
+          // Pulled against a limit, back where it was: nothing to build.
+          if (controlledContour(target.shape, shape) === shape && points.length >= outline.length) return void select(selection);
           // Read when the run starts: an outline that waited keeps the edits made since.
           const recipe = (): V2Settings => {
             let settings = settingsForContourEdit(state.settings, { target, shape });
             // A lot's neighbours take the difference by themselves, and any neighbour gives ground up. A quarter or a block
             // that gains ground is told, and it alone: each one named is drawn again.
-            if (target.kind !== 'parcel')
-              for (const f of followers(drag.points)) {
-                const next: Shape = { outer: f.ring, holes: f.target.shape.holes };
-                if (!contourProblem(next) && polygonArea(next) > polygonArea(f.target.shape) + 1) settings = settingsForContourEdit(settings, { target: f.target, shape: next });
-              }
+            const own = target.kind === 'parcel' ? overrideEntries(state.settings, target.town, 'parcel') : undefined;
+            for (const f of followers(points)) {
+              const next: Shape = { outer: f.ring, holes: f.target.shape.holes };
+              if (contourProblem(next)) continue;
+              // The last outline pulled wins over the one a neighbour was given before.
+              if (own ? own[f.target.id]?.shape : polygonArea(next) > polygonArea(f.target.shape) + 1) settings = settingsForContourEdit(settings, { target: f.target, shape: next });
+            }
             return settings;
           };
           const apply = () =>
             commitTown(target.kind === 'parcel' ? 'lot' : target.kind, target.town, recipe(), target.kind === 'parcel' ? 'Move a lot boundary' : target.kind === 'block' ? 'Move a block boundary' : 'Move a quarter boundary', (updated, before) => {
               const { warning, kept } = outlineResult(before, updated, { target, shape });
+              // Pulled back to where the engine had it: that is what was asked.
+              if (warning && /same as the current outline|identique au contour actuel/.test(warning)) return undefined;
               if (!kept && warning) actions.toast(warning, true);
               return kept ? warning : undefined;
             });
