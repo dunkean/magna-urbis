@@ -4,6 +4,7 @@
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
+mod codex;
 mod forest;
 mod landuse;
 mod site;
@@ -1235,6 +1236,12 @@ pub(crate) fn dispatch(path: &str, body: &[u8], sessions: &Mutex<Sessions>) -> A
                     "houses.placement", "houses.profiles", "houses.enrich", "houses.config-template", "houses.workshop-template", "houses.parcel-fit", "houses.compact-plans", "houses.style-index", "houses.native-minimum-candidates-v1", "houses.functional-choices-v1", "houses.native-assembly-pair-1", "houses.native-assembly-std-json-v1", "houses.native-parent-batch-1"]}),
         );
     }
+    if path == "/codex/status" {
+        return codex::status();
+    }
+    if path == "/codex/paint" {
+        return codex::paint(body);
+    }
     if path == "/raster" {
         return raster_upload(body, sessions);
     }
@@ -1511,7 +1518,8 @@ fn handle_one(stream: &mut TcpStream, sessions: &Mutex<Sessions>, bytes: &mut Ve
         }
     }
     let valid_host = local_origin(&format!("http://{host}"));
-    if (!origin.is_empty() && !local_origin(origin)) || !valid_host {
+    let spends_quota = path == "/codex/paint" && !codex::trusted(origin);
+    if (!origin.is_empty() && !local_origin(origin)) || !valid_host || spends_quota {
         let _ = respond(stream, "403 Forbidden", "", Reply { kind: "text/plain", body: b"Local clients only".to_vec() });
         return false;
     }

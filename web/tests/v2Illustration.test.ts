@@ -21,7 +21,7 @@ describe('V2 illustration capture', () => {
     const element = { clientWidth: 800, clientHeight: 600 } as HTMLElement;
     const view = { cx: 200, cy: 100, scale: 2 };
     const beforeCapture2d = vi.fn();
-    mountV2Illustration({ host: {} as Element, getWorld: () => world, getSettings: defaultSettings, getViewport: () => ({ element, view }), beforeCapture2d });
+    mountV2Illustration({ host: {} as Element, getWorld: () => world, getSettings: defaultSettings, getViewport: () => ({ element, view }), beforeCapture2d, exportPng: vi.fn() });
     await expect(mocked.capture!()).rejects.toThrow();
     world = { seed: 'world-seed', stats: {}, settlements: [] } as unknown as World;
     const result = await mocked.capture!();

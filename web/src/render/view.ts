@@ -10,6 +10,9 @@ export interface View {
   /** A free eye (walking, flying): its altitude in metres as drawn, standing over (cx, cy), which is then the eye's
    * place rather than the ground point looked at; `pitch` may then look past the horizon. Absent: the orbit camera. */
   eye?: number;
+  /** Vertical field of view (radians) of a picture taken from straight above the centre: the ground stays a plan at one
+   * scale and only what stands on it leans outwards. For a readback (v2/mapRenderer.ts exportStanding), never a camera of the viewer. */
+  lens?: number;
 }
 export interface Rect4 {
   minX: number;

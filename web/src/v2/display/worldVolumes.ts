@@ -360,7 +360,7 @@ export class WorldVolumes {
       return;
     }
     // The appearance of the volumes is the 3D resolution of the settings; the ground they stand on is the look on screen.
-    const r = v2Resolved3d(settings, world),
+    const r = v2Resolved3d(settings, world, resolved.houseDetail),
       ground = v2Terrain3dGround(world, settings, volumeGround(resolved)),
       buildingsOnly = !!STYLE_SPECS[r.composition.recipe.ground.look].volumesWithoutPlan,
       shown = r.city.buildingStyle !== 'silhouette' && r.composition.buildings.visible && r.composition.buildings.meshes !== 'none';

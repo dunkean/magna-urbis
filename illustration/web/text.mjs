@@ -21,7 +21,7 @@ export function bindTexts(root) {
     const node = walker.currentNode, [, before, source, after] = /^(\s*)([^]*?)(\s*)$/.exec(node.data);
     if (speaks(source)) writes.push(() => { node.data = before + t(source) + after; });
   }
-  for (const element of [root, ...root.querySelectorAll('*')]) for (const name of ['aria-label', 'title', 'placeholder', 'alt']) {
+  for (const element of [root, ...root.querySelectorAll('*')]) for (const name of ['aria-label', 'title', 'placeholder', 'alt', 'label']) {
     const source = element.getAttribute(name);
     if (source && speaks(source)) writes.push(() => element.setAttribute(name, t(source)));
   }

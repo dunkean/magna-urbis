@@ -196,8 +196,8 @@ layout(location=4) in vec4 seatOrUv;
 layout(location=5) in vec4 panel;
 // The look table of the style on screen (buildingsLookTable.ts): per slot the colour, then snow + 16 x face code.
 uniform highp sampler2D uLook;
-// The selected building (buildingsLayer.ts highlight): its slots marked in a mask laid out as the look table, read only
-// while a building is selected.
+// The selected building (buildingsLayer.ts highlight) and those hidden while they are shown open (conceal): their slots
+// marked in a mask laid out as the look table, read only while there is one.
 uniform highp sampler2D uSelection;
 uniform bool uSelected;
 uniform mat4 uProjection;
@@ -207,7 +207,7 @@ uniform vec3 uHouseInset; // world target x/y and whether the look table carries
 uniform vec4 uRoofSun;
 uniform vec2 uPlanRoof; // plan strength and street-scale material simplification
 flat out float planGrainFade;
-uniform float uRise;
+uniform float uRise,uStand;
 uniform bool uTop;
 uniform float uRoofInkDpr;
 uniform vec3 uHouseShadow; // map x/y displacement and opacity
@@ -257,7 +257,11 @@ void main(){
   flatCoverDirection=swatch?0.:a.z;
   base=ink.rgb;
   // The selection's red (selectionOverlay.ts) over the faces of the selected building.
-  if(uSelected&&texelFetch(uSelection,ivec2(slot&1023,slot>>10),0).r>.5)base=mix(base,vec3(.9,.17,.21),.55);
+  if(uSelected){
+    float mark=texelFetch(uSelection,ivec2(slot&1023,slot>>10),0).r;
+    if(mark>.75)base=mix(base,vec3(.9,.17,.21),.55);
+    else if(mark>.25){gl_Position=vec4(2.,2.,2.,1.);return;}
+  }
   // The table's code (buildingsMesh.ts faceCode: the material class, plus 64 x the grain gain in sixteenths of a face the
   // town look painted) unless the face has its own. Block-local metres keep the grain's hashes exact.
   float lookCode=floor(ink.a/16.);
@@ -298,7 +302,7 @@ void main(){
   if(materialClass>32.5){
     // A strip of lot boundary: its normal is the side of the line the vertex lies on. It stays about a pixel wide however
     // far, and sinks into the ground before its block is left out: no width or presence ever jumps.
-    float pixels=uYard.x/max((uProjection*vec4(uBlock.xy+place.xz,(seat+place.y)*uRise+uBlock.z,1.)).w,1.);
+    float pixels=uYard.x/max((uProjection*vec4(uBlock.xy+place.xz,seat*uRise+place.y*uStand+uBlock.z,1.)).w,1.);
     float stand=smoothstep(uYard.y,uYard.z,pixels);
     place.xz+=n.xz*(stand*clamp(.42/pixels-.1,0.,1.2));
     place.y*=stand;
@@ -306,7 +310,7 @@ void main(){
     materialClass=0.;
   }
   grainPosition=place;facadePosition=place;
-  vec3 world=vec3(uBlock.xy+place.xz,(seat+place.y)*uRise+uBlock.z);
+  vec3 world=vec3(uBlock.xy+place.xz,seat*uRise+place.y*uStand+uBlock.z);
   vDistance=length(world-uEye);
   gl_Position=uProjection*vec4(world,1.);
   // Orthographic plan pixels ignore height; the depth buffer still chooses the uppermost roof.

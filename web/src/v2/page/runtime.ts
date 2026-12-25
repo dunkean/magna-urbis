@@ -3,6 +3,7 @@
  * and updates, the illustration tool, local service addresses, capability checks, and (mounted after the chain, whose
  * relief stage holds its shortcut) the neural model manager. Generation failures that name a missing engine open it.
  */
+import { liveRoofsOf } from '../interiors/live';
 import { visibleMap } from '../visibleMap';
 import type { PageActions, PageState } from './contract';
 import { insertHTML, setText, translate } from '../i18n';
@@ -14,7 +15,8 @@ import { mountDesktopNeural } from '../desktopNeural';
 import { mountDesktopModules } from '../desktopModules';
 import { mountDesktopReleaseLink, mountDesktopUpdates } from '../desktopUpdates';
 import { mountChangelog } from '../changelog';
-import { mountV2Illustration } from '../illustration';
+import { mountV2Illustration, viewerExtension } from '../illustration';
+import type { PictureHost } from '../battlemap/sent';
 import { frameOnMap, genAiSetting, mountBattlemaps, openBattlemaps } from '../battlemap';
 import { $, esc } from './dom';
 import { handheldDevice } from '../../../../rust/bridge/deviceClass';
@@ -125,12 +127,16 @@ export function mountRuntimeSettings(state: PageState, actions: PageActions): vo
   mountDesktopReleaseLink($<HTMLAnchorElement>('#desktop-download'));
 
   const visible = () => visibleMap($('#map'), state.client.viewer.getView(), (x, y, width, height) => state.client.groundAt(x, y, width, height));
+  const exportPng: PictureHost['exportPng'] = (world, settings, resolved, frame, layers) => state.client.exportMapPng(world, settings, resolved, frame, layers);
   const illustration = mountV2Illustration({
     host: $('.header-tools'),
     getWorld: () => state.world,
     getSettings: () => state.settings,
     getViewport: () => ({ element: $('#map'), view: state.client.viewer.getView() }),
     getVisible: visible,
+    getOpened: () => liveRoofsOf(state)?.opened(),
+    exportPng,
+    standingPng: (world, settings, resolved, frame, layers, field) => state.client.exportStandingPng(world, settings, resolved, frame, layers, field),
     beforeCapture2d: () => state.client.prepareViewportCapture(),
     navigation: { getView: () => state.client.viewer.getView(), setView: view => state.client.viewer.setView(view), ready: () => state.client.viewer.waitForFrame() },
   });
@@ -139,8 +145,10 @@ export function mountRuntimeSettings(state: PageState, actions: PageActions): vo
     getWorld: () => state.world,
     getSettings: () => state.settings,
     getViewport: visible,
-    exportPng: (world, settings, resolved, frame, layers) => state.client.exportMapPng(world, settings, resolved, frame, layers),
+    getOpened: () => liveRoofsOf(state)?.opened(),
+    exportPng,
     illustrate: () => illustration.open('battlemap'),
+    extension: async (frame, map) => viewerExtension(await illustration.extensionOf(frame, map)),
     showFrame: frame => frameOnMap(frame, $('#map'), state.client.viewer),
   });
   $('#battlemaps-open').onclick = () => void openBattlemaps().catch(error => actions.toast(error instanceof Error ? error.message : String(error), true));

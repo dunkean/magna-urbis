@@ -33,9 +33,9 @@ export async function serviceStore(server = serviceAddress()): Promise<Battlemap
   return {
     home: 'service',
     list: async () => (await call<{ items: BattlemapItem[] }>('/battlemaps')).items,
-    create: async ({ source, ...draft }) => call<BattlemapItem>('/battlemaps', { ...draft, source: await dataUrl(source) }),
+    create: async ({ source, layer: _, ...draft }) => call<BattlemapItem>('/battlemaps', { ...draft, source: await dataUrl(source) }),
     setPicture: async (id, picture) => call<BattlemapItem>(`/battlemaps/${id}/picture`, { picture: await dataUrl(picture) }),
-    image: async (id, which) => (await file(id, which))?.blob(),
+    image: async (id, which) => (which === 'layer' ? undefined : (await file(id, which))?.blob()),
     scene: async id => (await file(id, 'scene'))?.json(),
     rename: async (id, name) => void (await call(`/battlemaps/${id}/rename`, { name })),
     remove: async id => void (await call(`/battlemaps/${id}`, undefined, 'DELETE')),

@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { LANGUAGES } from '../../src/v2/languages';
+import styles from '../../../illustration/web/styles.json';
 import words from '../../src/v2/localeIllustration.json';
 
-const files = ['index', 'atlas', 'direct', 'openai', 'framing', 'text'].map(name => ({ name, code: readFileSync(new URL(`../../../illustration/web/${name}.mjs`, import.meta.url), 'utf8') }));
+const files = ['index', 'atlas', 'direct', 'openai', 'framing', 'text', 'codex'].map(name => ({ name, code: readFileSync(new URL(`../../../illustration/web/${name}.mjs`, import.meta.url), 'utf8') }));
 /** The French sentences of the window: those passed to `t` and `msg`, and the texts of its HTML (bindTexts in text.mjs). */
 function sources(): string[] {
-  const found: string[] = [];
+  const found: string[] = Object.values(styles).flatMap(({ group, name }) => [group, name]);
   for (const { code } of files) {
     for (const [, sentence] of code.matchAll(/\b(?:t|msg)\('([^']+)'/g)) found.push(sentence.replaceAll('\\n', '\n'));
     for (const [, template] of code.matchAll(/\.innerHTML = `(<[^]*?>)`;/g)) {

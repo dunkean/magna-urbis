@@ -31,6 +31,8 @@ export interface BattlemapDraft {
   place?: string;
   prompt: string;
   source: Blob;
+  /** The coloured key of the source, for a tool that takes a second image. */
+  layer?: Blob;
   scene: BattlemapScene;
 }
 export interface BattlemapStore {
@@ -38,7 +40,7 @@ export interface BattlemapStore {
   list(): Promise<BattlemapItem[]>;
   create(draft: BattlemapDraft): Promise<BattlemapItem>;
   setPicture(id: string, picture: Blob, hash: string): Promise<BattlemapItem>;
-  image(id: string, which: 'picture' | 'source' | 'thumbnail'): Promise<Blob | undefined>;
+  image(id: string, which: 'picture' | 'source' | 'thumbnail' | 'layer'): Promise<Blob | undefined>;
   scene(id: string): Promise<BattlemapScene | undefined>;
   rename(id: string, name: string): Promise<void>;
   remove(id: string): Promise<void>;
@@ -53,7 +55,7 @@ export interface KeyValue {
   all(prefix: string): Promise<unknown[]>;
 }
 
-const PARTS = ['item', 'scene', 'source', 'picture', 'thumbnail'] as const;
+const PARTS = ['item', 'scene', 'source', 'layer', 'picture', 'thumbnail'] as const;
 export function browserStore(storage: KeyValue, thumbnail: (image: Blob) => Promise<Blob>, newId: () => string = () => crypto.randomUUID()): BattlemapStore {
   const itemOf = async (id: string): Promise<BattlemapItem> => {
     const item = (await storage.get(`item/${id}`)) as BattlemapItem | undefined;
@@ -63,14 +65,9 @@ export function browserStore(storage: KeyValue, thumbnail: (image: Blob) => Prom
   return {
     home: 'browser',
     list: async () => (await storage.all('item/')) as BattlemapItem[],
-    async create({ source, scene, ...facts }) {
+    async create({ source, layer, scene, ...facts }) {
       const item: BattlemapItem = { ...facts, id: newId(), createdAt: Date.now() };
-      await storage.set([
-        [`scene/${item.id}`, scene],
-        [`source/${item.id}`, source],
-        [`thumbnail/${item.id}`, await thumbnail(source)],
-        [`item/${item.id}`, item],
-      ]);
+      await storage.set([[`scene/${item.id}`, scene], [`source/${item.id}`, source], ...(layer ? [[`layer/${item.id}`, layer] as const] : []), [`thumbnail/${item.id}`, await thumbnail(source)], [`item/${item.id}`, item]]);
       return item;
     },
     async setPicture(id, picture, pictureHash) {

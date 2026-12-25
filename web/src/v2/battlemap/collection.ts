@@ -3,20 +3,24 @@ import './battlemap.css';
 import { chooseAction, confirmAction } from '../actionDialog';
 import { numberLocale, setText, translate } from '../i18n';
 import { captureBattlemap, mapIdentity, type CaptureHost } from './capture';
-import { button, fileName, openDialog, saveFile } from './dom';
+import { BATTLEMAP_STYLES, battlemapChoices, keepBattlemapChoices } from '../../../../illustration/web/battle.mjs';
+import styleTable from '../../../../illustration/web/styles.json';
+import { button, fileName, labelled, openDialog, saveFile } from './dom';
 import { T } from './messages';
+import { windowText } from '../illustrationWords';
 import { genAiEnabled } from './preference';
-import type { BattlemapPicture } from './renderer';
-import { framesOverlap, mergeScenes, type Frame } from './scene';
+import { framesOverlap, type Frame } from './scene';
 import { serviceStore } from './serviceStore';
-import { browserStore, collectionOrder, fileHash, indexedDbStorage, placePicture, sameMap, type BattlemapDraft, type BattlemapItem, type BattlemapStore } from './store';
-import type { BattlemapViewer } from './viewer';
+import { browserStore, collectionOrder, fileHash, indexedDbStorage, placePicture, sameMap, type BattlemapDraft, type BattlemapItem, type BattlemapStore, type MapIdentity } from './store';
+import type { BattlemapPlace, BattlemapViewer, ViewerPart } from './viewer';
 
 export interface BattlemapHost extends CaptureHost {
   /** Frames a rectangle of the map, seen straight down, and outlines it for a moment. */
   showFrame(frame: Frame): void;
   /** Opens the Illustrate window on a battlemap of the framed view. */
   illustrate(): void;
+  /** How the battlemap of a frame goes on beyond its sides, when the Illustrate window painted it. */
+  extension?(frame: Frame, map: MapIdentity): Promise<BattlemapPlace['extend']>;
 }
 export interface OpenBattlemaps {
   prepare(): Promise<BattlemapItem | undefined>;
@@ -25,6 +29,7 @@ export interface OpenBattlemaps {
   close(): void;
 }
 
+const STYLES: Readonly<Record<string, { group: string; name: string }>> = styleTable;
 const THUMBNAIL = 480;
 async function thumbnail(image: Blob): Promise<Blob> {
   const bitmap = await createImageBitmap(image, { resizeWidth: THUMBNAIL, resizeQuality: 'high' }),
@@ -101,6 +106,7 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
       await homes[0].setPicture(item.id, picture!, await fileHash(picture!));
       tell(translate(T.added));
       await refresh();
+      await open([item.id]);
     });
     paintButton.disabled = false;
     setText(paintButton, T.paint);
@@ -116,7 +122,24 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
   stitched.disabled = true;
   where.className = 'hint';
   setText(where, homes[0].home === 'service' ? T.onDisk : T.inBrowser);
-  bar.append(paintButton, illustrate, prepareButton, stitched, where);
+  const style = document.createElement('select');
+  // Those of the Illustrate window: first the ones made for battlemaps, then all by family.
+  const named = (id: string): HTMLOptionElement => new Option(windowText(STYLES[id].name), id),
+    families = new Map<string, HTMLOptGroupElement>();
+  style.append(...BATTLEMAP_STYLES.map(named));
+  for (const [id, { group }] of Object.entries(STYLES)) {
+    if (BATTLEMAP_STYLES.includes(id)) continue;
+    let family = families.get(group);
+    if (!family) {
+      families.set(group, (family = document.createElement('optgroup')));
+      family.label = windowText(group);
+      style.append(family);
+    }
+    family.append(named(id));
+  }
+  style.value = battlemapChoices().style;
+  style.onchange = () => keepBattlemapChoices({ style: style.value });
+  bar.append(paintButton, illustrate, prepareButton, labelled(T.style, style), stitched, where);
 
   const find = (id: string) => {
     const entry = held.find(e => e.item.id === id);
@@ -146,14 +169,11 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
         entries.map(async ({ item, store }) => {
           const [picture, scene] = await Promise.all([store.image(item.id, 'picture'), store.scene(item.id)]);
           if (!picture || !scene) throw new Error('This battlemap lost its picture or its scene.');
-          return { picture: { image: await createImageBitmap(picture), frame: item.frame } satisfies BattlemapPicture, scene };
+          return { image: await createImageBitmap(picture), frame: item.frame, scene } satisfies ViewerPart;
         }),
       );
-      return openViewer(
-        entries.map(e => e.item.name).join(' + '),
-        parts.map(p => p.picture),
-        mergeScenes(parts.map(p => p.scene)),
-      );
+      const { frame, map } = entries[0].item;
+      return openViewer(entries.map(e => e.item.name).join(' + '), parts, { map, getWorld: () => host.getWorld(), extend: await host.extension?.(frame, map) });
     });
 
   async function rename(item: BattlemapItem, store: BattlemapStore): Promise<void> {
@@ -232,9 +252,17 @@ export async function openCollection(host: BattlemapHost): Promise<OpenBattlemap
       if (file.files?.[0]) void addPicture(item.id, file.files[0]);
     };
     actions.append(button(T.addPicture, () => file.click()));
-    act(T.source, async () => {
-      const source = await store.image(item.id, 'source');
-      if (source) saveFile(source, `${fileName(item.name)}-source.png`);
+    const source = button(
+      T.source,
+      () =>
+        void guarded(async () => {
+          const picture = await store.image(item.id, 'source');
+          if (picture) saveFile(picture, `${fileName(item.name)}-source.png`);
+        }),
+    );
+    actions.append(source);
+    void store.image(item.id, 'layer').then(layer => {
+      if (layer) source.after(button(T.layer, () => saveFile(layer, `${fileName(item.name)}-key.png`)));
     });
     act(T.copyPrompt, async () => {
       await navigator.clipboard.writeText(item.prompt);

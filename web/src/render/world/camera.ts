@@ -30,7 +30,7 @@ export const clampPitch = (pitch: number | undefined): number => (Number.isFinit
 /** Into [-pi, pi). */
 export const wrapYaw = (yaw: number | undefined): number => (Number.isFinite(yaw) ? ((((yaw! + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI : 0);
 /** The view is not the top view: it has a pitch or a yaw. */
-export const isTilted = (view: View): boolean => isFreeEye(view) || clampPitch(view.pitch) > 0 || wrapYaw(view.yaw) !== 0;
+export const isTilted = (view: View): boolean => isFreeEye(view) || !!view.lens || clampPitch(view.pitch) > 0 || wrapYaw(view.yaw) !== 0;
 /** The view is a free eye (walking, flying), not the orbit camera. */
 export const isFreeEye = (view: View): boolean => Number.isFinite(view.eye);
 /** Height of a walking eye above the ground, metres: the separate 3D view's. */
@@ -77,6 +77,8 @@ export interface CameraPose {
   /** A free eye (View.eye). */
   free: boolean;
   rise: number;
+  /** Share of the height of what stands on the ground: `rise`, or the whole of it under a lens (View.lens). */
+  stand: number;
   /** CSS pixels on screen per unit of (offset across the view axis / depth along it). */
   focal: number;
   /** How far the camera looks (FrameCamera.distance): from the eye to the target in the orbit, the reach of a free eye. */
@@ -98,6 +100,7 @@ export const createCameraPose = (): CameraPose => ({
   tilted: false,
   free: false,
   rise: 0,
+  stand: 0,
   focal: 1,
   distance: 1,
   clearance: 1,
@@ -139,7 +142,7 @@ function poseFreeEye(pose: CameraPose, view: View, cssH: number, relief?: WorldR
   pose.pitch = pitch;
   pose.yaw = yaw;
   pose.tilted = pose.free = true;
-  pose.rise = 1;
+  pose.rise = pose.stand = 1;
   pose.focal = cssH / (2 * TAN_HALF_FIELD);
   pose.distance = Math.max(FREE_REACH, relief?.width ?? 0);
   pose.clearance = altitude - ground;
@@ -158,7 +161,7 @@ export function poseCamera(pose: CameraPose, view: View, cssH: number, relief?: 
     cosYaw = Math.cos(yaw);
   let sinPitch = Math.sin(pitch),
     cosPitch = Math.cos(pitch);
-  const focal = cssH / (2 * TAN_HALF_FIELD);
+  const focal = cssH / (2 * (view.lens ? Math.tan(view.lens / 2) : TAN_HALF_FIELD));
   let distance = focal / view.scale;
   const { target, eye } = pose;
   target[0] = view.cx;
@@ -184,9 +187,10 @@ export function poseCamera(pose: CameraPose, view: View, cssH: number, relief?: 
   aim(pose, sinYaw, cosYaw, sinPitch, cosPitch);
   pose.pitch = pitch;
   pose.yaw = yaw;
-  pose.tilted = pitch > 0 || yaw !== 0;
+  pose.tilted = pitch > 0 || yaw !== 0 || !!view.lens;
   pose.free = false;
   pose.rise = rise;
+  pose.stand = view.lens ? 1 : rise;
   pose.focal = focal;
   pose.distance = distance;
   pose.clearance = clearance;
@@ -205,6 +209,7 @@ export function createFrameCamera(): WritableFrameCamera {
     tilted: false,
     free: false,
     rise: 0,
+    stand: 0,
     viewProjection: new Float32Array(16),
     targetViewProjection: new Float32Array(16),
     target: pose.target,
@@ -243,6 +248,7 @@ export function frameCamera(camera: WritableFrameCamera, view: View, cssW: numbe
   camera.tilted = pose.tilted;
   camera.free = pose.free;
   camera.rise = pose.rise;
+  camera.stand = pose.stand;
   camera.focal = pose.focal * dpr;
   camera.distance = pose.distance;
   const absolute = camera.viewProjection,

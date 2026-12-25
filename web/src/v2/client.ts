@@ -736,6 +736,13 @@ export class StudioClient {
     }
   }
   exportMapPng(source: World, settings: V2Settings, resolved: ResolvedAppearance, frame: ExportFrame, layers: Partial<ExportLayers>, groundOnly = false): Promise<Blob> {
+    return this.exported(source, settings, (renderer, world) => renderer.exportMap(world, settings, resolved, layers, frame, groundOnly));
+  }
+  /** The frame seen from straight above its middle, what stands leaning outwards (MapRenderer.exportStanding): the map on screen shows it meanwhile. */
+  exportStandingPng(source: World, settings: V2Settings, resolved: ResolvedAppearance, frame: ExportFrame, layers: Partial<ExportLayers>, field: number): Promise<Blob> {
+    return this.exported(source, settings, (renderer, world) => renderer.exportStanding(world, settings, resolved, layers, frame, field));
+  }
+  private exported(source: World, settings: V2Settings, make: (renderer: MapRenderer, world: World) => Promise<Blob>): Promise<Blob> {
     const work = this.appearanceWork.then(async () => {
       const { MapRenderer } = await import('./mapRenderer');
       if (!renderGeometryReady()) await loadRenderGeometry();
@@ -746,7 +753,7 @@ export class StudioClient {
       const renderer = existing ?? new MapRenderer(() => {});
       renderer.resourceSource = w => this.resources(w);
       this.mapPreparing++;
-      const output = renderer.exportMap(world, settings, resolved, layers, frame, groundOnly);
+      const output = make(renderer, world);
       this.exporting = output;
       try {
         return await output;

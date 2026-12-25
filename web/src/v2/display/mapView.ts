@@ -322,6 +322,10 @@ export class MapView implements AppearanceListener, ViewStatus {
     if (!frame || !this.presented || this.presented.moving || this.map.preparing || this.presenter !== 'composed') return undefined;
     return this.composed.readPresented(frame.view, frame.w, frame.h, frame.dpr, canvas) ? canvas : undefined;
   }
+  /** Another camera drawn with what the compositor holds; false while it is busy. */
+  readView(view: View, w: number, h: number, canvas: HTMLCanvasElement): boolean {
+    return this.presenter === 'composed' && this.composed.readPresented(view, w, h, 1, canvas);
+  }
   /** The ground point under the CSS pixel (sx, sy) of `view`, and in a tilted view the building volume in front of it;
    * undefined when the pixel shows no ground (the sky of a tilted view). */
   pick(view: View, w: number, h: number, sx: number, sy: number): MapPick | undefined {

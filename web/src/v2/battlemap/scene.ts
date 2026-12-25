@@ -3,6 +3,8 @@
  * the view and stored beside the picture, so an old battlemap still animates after the map changed, and several pictures
  * merge into one scene without any conversion. Read from the world by captureScene.ts; this module holds the pure parts.
  */
+import type { Ambience } from './ambience';
+
 export interface Frame {
   x0: number;
   y0: number;
@@ -34,8 +36,18 @@ export interface BattlemapScene {
   buildings: SceneBuilding[];
   /** x, y, reach (m), strength 0..1. */
   lights: [number, number, number, number][];
+  /** Hearths and forges of the houses without a roof: x, y, reach of their glow (m). */
+  fires?: [number, number, number][];
+  /** Colours of the lights, and whether birds and clouds pass (ambience.ts). Flames under an open sky without it. */
+  ambience?: Ambience;
   /** Hulls afloat. */
   boats: Ring[];
+  /** Houses shown without their roof: the storey in sight, and the plan chosen for each by its id. */
+  opened?: OpenedHouses;
+}
+export interface OpenedHouses {
+  storey: number;
+  draws: Record<string, number>;
 }
 
 const round = (value: number): number => Math.round(value * 100) / 100;
@@ -135,7 +147,10 @@ export function mergeScenes(scenes: readonly BattlemapScene[]): BattlemapScene {
     crops: once(scenes.map(s => s.crops ?? [])),
     buildings: once(scenes.map(s => s.buildings)),
     lights: once(scenes.map(s => s.lights)),
+    fires: once(scenes.map(s => s.fires ?? [])),
     boats: once(scenes.map(s => s.boats)),
+    ...(scenes.some(s => s.ambience) && { ambience: scenes.find(s => s.ambience)!.ambience }),
+    ...(scenes.some(s => s.opened) && { opened: { storey: scenes.find(s => s.opened)!.opened!.storey, draws: Object.assign({}, ...scenes.map(s => s.opened?.draws)) } }),
   };
 }
 export const emptyScene = (frame: Frame): BattlemapScene => ({ version: 1, frames: [frame], rivers: [], waters: [], crowns: [], crops: [], buildings: [], lights: [], boats: [] });

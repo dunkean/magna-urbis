@@ -130,28 +130,33 @@ void main() {
   outColor = vec4(c, fade.x * fade.y * fade.z * fade.w);
 }`;
 
-/** One instance per light: x, y, reach (m), strength. */
+/** One instance per light: x, y, reach (m), strength, negative for a fire indoors | colour. */
 export const LAMP_VS = `${HEAD}${VIEW}
 layout(location = 0) in vec4 aLamp;
-uniform float uTime, uLoop;
+layout(location = 1) in vec3 aColour;
+uniform float uTime, uLoop, uGain, uFire;
 out vec2 vLocal;
+flat out vec3 vColour;
 flat out float vStrength;
 float turns(float hz) { return max(1.0, floor(hz * uLoop + 0.5)) * uTime / uLoop; }
 void main() {
   float own = fract(sin(dot(aLamp.xy, vec2(12.9898, 78.233))) * 43758.5453), reach = aLamp.z * 2.0;
   float flicker = 1.0 + 0.07 * sin(TAU * (turns(1.3) + own)) + 0.05 * sin(TAU * (turns(2.9) + own * 7.0)) + 0.04 * sin(TAU * (turns(0.4) + own * 3.0));
   vLocal = corner() * 2.0 - 1.0;
-  vStrength = aLamp.w * flicker;
+  // A fire (negative strength) burns by day too, and dances.
+  if (aLamp.w < 0.0) flicker = 0.8 + 0.2 * sin(TAU * (turns(1.7) + own)) * sin(TAU * (turns(0.6) + own * 5.0)) + 0.14 * sin(TAU * (turns(4.1) + own * 9.0)) + 0.1 * sin(TAU * (turns(7.3) + own * 2.0));
+  vColour = aColour;
+  vStrength = abs(aLamp.w) * flicker * (aLamp.w < 0.0 ? uFire : uGain);
   gl_Position = place(aLamp.xy + vLocal * reach);
 }`;
 export const LAMP_FS = `${HEAD}
 in vec2 vLocal;
 flat in float vStrength;
-uniform float uGain;
+flat in vec3 vColour;
 out vec4 outColor;
 void main() {
   float d = max(0.0, 1.0 - length(vLocal));
-  outColor = vec4(vec3(1.0, 0.64, 0.3) * uGain * vStrength * (0.95 * d * d + 0.9 * pow(d, 7.0)), 1.0);
+  outColor = vec4(vColour * vStrength * (0.95 * d * d + 0.9 * pow(d, 7.0)), 1.0);
 }`;
 
 /** One instance per puff: x, y, radius, opacity | seed. */
@@ -239,21 +244,25 @@ export const GRID_VS = `${HEAD}${VIEW}
 uniform vec4 uFrame;
 out vec2 vWorld;
 void main() { vWorld = uFrame.xy + corner() * uFrame.zw; gl_Position = place(vWorld); }`;
-/** The tactical grid of illustration/battlemap.py: aligned with the map's metres, flat-top hexagons measured face to face. */
+/** The tactical grid: its first square stands in the upper left corner, as in the files of the virtual tabletops; flat-top hexagons are measured
+ * face to face. A hair of the opposite tone runs along each line, which so shows on a dark roof as on pale sand. */
 export const GRID_FS = `${HEAD}
 in vec2 vWorld;
-uniform float uCell, uPixel, uHex;
+uniform vec4 uFrame, uInk;
+uniform float uCell, uPixel, uHex, uHalf, uNight;
 out vec4 outColor;
 void main() {
+  vec2 p = vWorld - uFrame.xy;
   float d;
   if (uHex > 0.5) {
     vec2 step2 = vec2(1.7320508, 1.0) * uCell;
-    vec2 a = mod(vWorld, step2) - 0.5 * step2, b = mod(vWorld - 0.5 * step2, step2) - 0.5 * step2;
+    vec2 a = mod(p, step2) - 0.5 * step2, b = mod(p - 0.5 * step2, step2) - 0.5 * step2;
     vec2 q = abs(dot(a, a) < dot(b, b) ? a : b);
     d = 0.5 * uCell - max(q.y, q.y * 0.5 + q.x * 0.8660254);
   } else {
-    vec2 q = abs(fract(vWorld / uCell + 0.5) - 0.5) * uCell;
+    vec2 q = abs(fract(p / uCell + 0.5) - 0.5) * uCell;
     d = min(q.x, q.y);
   }
-  outColor = vec4(vec3(0.086, 0.114, 0.106), 1.0) * 0.45 * clamp(1.0 - d / uPixel, 0.0, 1.0);
+  float line = uInk.a * clamp((uHalf - d) / uPixel + 0.5, 0.0, 1.0), halo = 0.25 * (1.0 - 0.6 * uNight) * uInk.a * clamp((uHalf - d) / uPixel + 1.5, 0.0, 1.0) * (1.0 - line);
+  outColor = vec4(uInk.rgb * line + vec3(step(dot(uInk.rgb, vec3(0.3, 0.59, 0.11)), 0.5)) * halo, line + halo);
 }`;

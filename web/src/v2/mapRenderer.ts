@@ -29,6 +29,7 @@ import { DisplayReadiness, frameProblems, nextFrame, type FrameState } from './d
 import { TownProducts } from './display/townProducts';
 import { WaterProducts } from './display/waterProducts';
 import { noteNamesOnlyUpdate } from './drawnLabels';
+import { canvasPng } from '../ui/canvasExport';
 
 /** What draws the map now: the 2D ground (GPU backend or CPU raster), the view in charge and the tilted view. */
 export interface MapDisplayReport {
@@ -167,6 +168,9 @@ export class MapRenderer {
 
   // --- the view on screen --------------------------------------------------------------------------------------------
   drawLive(view: View, w: number, h: number, dpr: number): void {
+    // A picture in the making draws its own frames (exportStanding).
+    if (this.posing) return;
+    this.screen = [w, h, dpr];
     this.view.draw(view, w, h, dpr);
     const world = this.map.world;
     if (this.map.planarTown || !world?.stats['fmg.preview'] || isTilted(view)) {
@@ -268,6 +272,45 @@ export class MapRenderer {
         map.dpr = previous.dpr;
         this.view.endReadback();
       }
+    }
+  }
+  private posing = false;
+  /** Size (CSS pixels) and pixel ratio of the last frame on screen. */
+  private screen: [number, number, number] = [1024, 768, 1];
+  /** The frame seen from straight above its middle through a lens of `field` radians: the ground stays a plan at one
+   * scale, the buildings lean outwards and show their walls. Drawn by the view on screen, whose camera then comes back. */
+  async exportStanding(world: World, settings: V2Settings, appearance: ResolvedAppearance, layers: Partial<ExportLayers>, frame: ExportFrame, field: number): Promise<Blob> {
+    const map = this.map,
+      previous = { world: map.world, settings: map.settings, appearance: map.resolved, layers: map.exportLayers, request: map.request },
+      picture: View = { ...frame.view, lens: field },
+      canvas = document.createElement('canvas');
+    const [w, h, dpr] = this.screen,
+      plan: View = { ...frame.view, scale: frame.view.scale * Math.min(w / frame.width, h / frame.height) };
+    let posed = plan;
+    // The viewer waits while a picture is made: the frames that load the tiles and the volumes are drawn from here.
+    let ticker = 0;
+    const tick = (): void => {
+      this.view.draw(posed, w, h, dpr);
+      ticker = requestAnimationFrame(tick);
+    };
+    this.posing = true;
+    try {
+      tick();
+      await this.set(world, settings, appearance, layers, new RenderReadiness('capture'));
+      await this.settleReadback(() => posed);
+      // The look is complete on the plan: only what stands is still to come.
+      posed = { ...plan, lens: field };
+      await this.settleReadback(() => posed);
+      const signal = AbortSignal.timeout(20000);
+      while (!this.view.readView(picture, frame.width, frame.height, canvas)) {
+        await nextFrame(signal);
+      }
+      return await canvasPng(canvas);
+    } finally {
+      cancelAnimationFrame(ticker);
+      this.posing = false;
+      canvas.width = canvas.height = 0;
+      if (previous.world && previous.settings && previous.appearance && !map.disposed) await this.set(previous.world, previous.settings, previous.appearance, previous.layers, previous.request);
     }
   }
   /** The settled frame of the view on screen, held in place for a screenshot. False: not readable in this frame (GPU

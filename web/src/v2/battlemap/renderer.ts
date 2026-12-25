@@ -1,4 +1,6 @@
 /** Draws an animated battlemap on one WebGL2 canvas: generated pictures in their frames, moved by the scene (scene.ts). */
+import { gridFade, gridLineWidth } from '../../../../illustration/web/battle.mjs';
+import { FLAME } from './ambience';
 import { bakeFields, fieldGrid, type SceneFields } from './fields';
 import { BIRD, birds, flocks, PUFF, random, smokePuffs, smoking, type Wind } from './motion';
 import { pictureChimneys, pictureMasks, type Pixels } from './pictureMasks';
@@ -25,6 +27,9 @@ export interface BattlemapState {
   effects: Record<Effect, number>;
   grid: 'none' | 'square' | 'hex';
   cellMetres: number;
+  /** #rrggbb and opacity of its lines. */
+  gridColour: string;
+  gridStrength: number;
 }
 
 type Uniform = number | readonly number[];
@@ -58,6 +63,11 @@ export class BattlemapRenderer {
   private readonly flights: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer };
   private readonly lamps: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer };
   private lampCount = 0;
+  private fires = 0;
+  /** Strength of the lamps by day: they never go out under the ground. */
+  private glow = 0;
+  /** The picture was painted at night: it is not darkened again. */
+  private dark = false;
   private light?: { texture: WebGLTexture; target: WebGLFramebuffer; w: number; h: number };
   private tiles: Tile[] = [];
   private fields?: { ground: WebGLTexture; sway: WebGLTexture };
@@ -72,7 +82,7 @@ export class BattlemapRenderer {
     this.quad = gl.createVertexArray()!;
     this.sprites = this.instances(4, 1);
     this.flights = this.instances(4, 4);
-    this.lamps = this.instances(4);
+    this.lamps = this.instances(4, 3);
   }
 
   /** The pictures in their order of painting, over one merged scene. */
@@ -101,10 +111,16 @@ export class BattlemapRenderer {
       );
     });
     this.chimneys = chimneys;
-    const lights = scene.lights.filter(([x, y, reach]) => frameContains(this.bounds, x, y, reach));
+    const near = ([x, y, reach]: readonly number[]): boolean => frameContains(this.bounds, x, y, reach),
+      fires = (scene.fires ?? []).filter(near).map(([x, y, reach]) => [x, y, reach, -0.8]),
+      lights = [...scene.lights.filter(near), ...fires];
+    const { lamps, fire, sky, night } = scene.ambience ?? { lamps: [FLAME], fire: FLAME, sky: true };
+    this.glow = sky ? 0 : 0.6;
+    this.dark = !!night;
     this.lampCount = lights.length;
+    this.fires = fires.length;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.lamps.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from(lights.flat()), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, Float32Array.from(lights.flatMap((light, i) => [...light, ...(light[3] < 0 ? fire : lamps[Math.floor(random(4177, i) * lamps.length)])])), gl.STATIC_DRAW);
   }
 
   private tile(image: ImageBitmap, frame: Frame, pixels: Pixels, scene: BattlemapScene, fields: SceneFields, under: readonly Frame[]): Tile {
@@ -138,10 +154,10 @@ export class BattlemapRenderer {
     const { effects, view, night } = state,
       time = ((state.time % state.loop) + state.loop) % state.loop,
       pixel = view.width / canvas.width,
-      common = { uView: [view.x0, view.y0, view.width, view.height], uTime: time, uLoop: state.loop, uNight: night },
-      lit = this.lampCount > 0 && effects.lights > 0 && night > 0.15;
+      common = { uView: [view.x0, view.y0, view.width, view.height], uTime: time, uLoop: state.loop, uNight: this.dark ? 0 : night },
+      lit = effects.lights > 0 && (this.fires > 0 || (this.lampCount > 0 && (night > 0.15 || this.glow > 0)));
     gl.disable(gl.DEPTH_TEST);
-    if (lit) this.drawLight(common, effects.lights * Math.min(1, (night - 0.15) / 0.5));
+    if (lit) this.drawLight(common, effects.lights * Math.max(this.glow, Math.min(1, (night - 0.15) / 0.5)), effects.lights * (0.35 + 0.65 * night));
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0.07, 0.08, 0.07, 1);
@@ -193,7 +209,16 @@ export class BattlemapRenderer {
     }
     gl.disable(gl.SCISSOR_TEST);
     if (state.grid !== 'none') {
-      this.use(this.programs.grid, { ...common, uFrame: [this.bounds.x0, this.bounds.y0, this.bounds.width, this.bounds.height], uCell: state.cellMetres, uHex: state.grid === 'hex' ? 1 : 0, uPixel: pixel * Math.max(1, Math.min(canvas.width, canvas.height) / 1800) });
+      const ink = [1, 3, 5].map(at => parseInt(state.gridColour.slice(at, at + 2), 16) / 255);
+      this.use(this.programs.grid, {
+        ...common,
+        uFrame: [this.bounds.x0, this.bounds.y0, this.bounds.width, this.bounds.height],
+        uCell: state.cellMetres,
+        uHex: state.grid === 'hex' ? 1 : 0,
+        uPixel: pixel,
+        uHalf: 0.5 * pixel * gridLineWidth(state.cellMetres / pixel),
+        uInk: [ink[0], ink[1], ink[2], state.gridStrength * gridFade(state.cellMetres / pixel)],
+      });
       gl.bindVertexArray(this.quad);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
@@ -201,7 +226,7 @@ export class BattlemapRenderer {
   }
 
   /** The lamps' light in a half-size target. */
-  private drawLight(common: Record<string, Uniform>, gain: number): void {
+  private drawLight(common: Record<string, Uniform>, gain: number, fire: number): void {
     const { gl, canvas } = this,
       w = Math.max(1, canvas.width >> 1),
       h = Math.max(1, canvas.height >> 1);
@@ -219,7 +244,7 @@ export class BattlemapRenderer {
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
-    this.use(this.programs.lamp, { ...common, uGain: gain });
+    this.use(this.programs.lamp, { ...common, uGain: gain, uFire: fire });
     gl.bindVertexArray(this.lamps.vao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.lampCount);
   }

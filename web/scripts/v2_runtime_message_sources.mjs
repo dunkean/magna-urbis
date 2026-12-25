@@ -8,6 +8,11 @@ export const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
 
 // Exact exclusions only; keep this small and explain why each is not presentation text.
 export const runtimeMessageAllowlist = new Map([
+  ['[client_gone] The page gave up this picture.', 'Answer to a request the page has already dropped; nobody receives it.'],
+  [
+    'Use your built-in image generation tool once to make ONE picture by EDITING the first attached image (image 1). The other attached images are references that the prompt explains, in their order. Give the tool all the attached images and exactly the prompt below, word for word. Keep the proportions of image 1. Run no shell command, read no file, do no other work, then stop.\n\nPROMPT:\n',
+    'Instructions given to the Codex program with the prompt; never reaches the page.',
+  ],
   ['data packs must be installed once, before the first read', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
   ['pack {pack}: not a JSON object', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],
   ['pack {pack}: unknown document `{key}`', 'Culture pack refused when the engine starts, printed on its console; never reaches the page.'],

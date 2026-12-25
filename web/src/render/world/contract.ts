@@ -64,6 +64,8 @@ export interface FrameCamera {
   readonly free: boolean;
   /** Share of the relief the frame shows: 0 in the top view (a flat map), 1 once the camera is tilted enough. */
   readonly rise: number;
+  /** Share of the height the buildings show: `rise`, or all of it in a picture taken from straight above (View.lens). */
+  readonly stand: number;
   /** (x, y, z) -> clip space, column-major for `uniformMatrix4fv`. In the top view it is `worldToClip` (z ignored). */
   readonly viewProjection: Float32Array;
   /** The same projection for positions given relative to `target`: float32 map coordinates resolve 4 mm on a 40 km
@@ -107,6 +109,8 @@ export interface DrapeTile {
   barePage?: number;
   /** Which standing details the vector tile leaves out. */
   coverage?: number;
+  /** The baked tile, for `DrapeTiles.hold`. */
+  source?: { readonly slot: number };
 }
 
 /** A pyramid of baked tiles as the terrain of a tilted frame reads it: the ground tiles (render/live/groundLayer.ts)
@@ -127,6 +131,8 @@ export interface DrapeTiles {
    * baked), `out` being the part of it under the square. False when nothing is baked. Marks what it returns as shown
    * and asks for the wanted tile when it is missing or stale, `priority` lowest first. */
   resolve(squareTier: number, sx: number, sy: number, tier: number, priority: number, out: DrapeTile, retainFiner?: boolean): boolean;
+  /** Keeps a tile an earlier frame showed for one more frame. False: its layer (`slot` at that frame) was given away. */
+  hold?(tile: DrapeTile, slot: number): boolean;
   pageCount(): number;
   page(index: number): WebGLTexture;
   /** Radius (m) around the camera target and the ground under the eye within which the standing trees are drawn whole

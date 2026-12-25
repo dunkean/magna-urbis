@@ -25,7 +25,8 @@ export const sameFrame = (frame: ViewFrame | undefined, view: View, w: number, h
   frame.view.scale === view.scale &&
   (frame.view.pitch ?? 0) === (view.pitch ?? 0) &&
   (frame.view.yaw ?? 0) === (view.yaw ?? 0) &&
-  frame.view.eye === view.eye;
+  frame.view.eye === view.eye &&
+  frame.view.lens === view.lens;
 
 type MotionPhase = 'moving' | 'resting';
 
@@ -54,6 +55,7 @@ export class ViewMotion {
     last.view.pitch = view.pitch;
     last.view.yaw = view.yaw;
     last.view.eye = view.eye;
+    last.view.lens = view.lens;
     last.w = w;
     last.h = h;
     last.dpr = dpr;

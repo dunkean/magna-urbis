@@ -1,0 +1,157 @@
+{
+ "fineart-photo": {
+  "group": "Photographie et cinéma",
+  "name": "Fine art photoréaliste",
+  "prompt": "fine-art photorealistic photography, exquisite physically plausible material textures, carefully composed natural light, restrained cinematic color grading, realistic optics; deep focus for aerial views, no miniature or tilt-shift effect"
+ },
+ "photorealistic": {
+  "group": "Photographie et cinéma",
+  "name": "Photographie",
+  "prompt": "a real photograph taken from a helicopter with a full-frame camera and a sharp prime lens: true materials and weathering, physically correct light and shadows, natural colours, fine sensor grain, aerial haze only in the distance; it must pass for a photograph, never for a rendering or a painting"
+ },
+ "cinematic": {
+  "group": "Photographie et cinéma",
+  "name": "Cinématique",
+  "prompt": "a still from a big-budget film shot on anamorphic lenses: bold but believable colour grading, deep contrast, layered depth, strong sense of scale, photographic materials"
+ },
+ "realistic": {
+  "group": "Photographie et cinéma",
+  "name": "Réaliste",
+  "prompt": "a real photograph, taken by a drone looking straight down on a real place or on a full-scale film set whose roofs were lifted off: the true materials that this culture builds with, each with its real grain, wear and dirt, irregular construction, natural light with physically correct soft shadows and bounced light, neutral camera colours, fine sharp detail everywhere; absolutely no outlines, no ink or drawn contours, no brush strokes, no illustrated, cartoon, toy or game-asset look, no tilt-shift effect; the lines drawn in the source are only a plan and never appear"
+ },
+ "fineart": {
+  "group": "Peinture",
+  "name": "Peinture à l’huile",
+  "prompt": "architectural oil painting, fine brushwork, rich restrained pigments, carefully resolved buildings, coherent natural light and soft atmospheric depth"
+ },
+ "watercolor": {
+  "group": "Peinture",
+  "name": "Peinture aquarelle",
+  "prompt": "fine-art watercolor, translucent washes, textured paper, delicate architectural details"
+ },
+ "gouache": {
+  "group": "Peinture",
+  "name": "Gouache",
+  "prompt": "opaque gouache painting: flat confident shapes, matte pigments, visible brush edges, simplified light and shadow, harmonious limited palette"
+ },
+ "impressionist": {
+  "group": "Peinture",
+  "name": "Impressionniste",
+  "prompt": "impressionist oil painting: broken brushstrokes, vibrating complementary colours, coloured shadows, shimmering outdoor light, forms suggested by touches while the layout stays exact"
+ },
+ "romantic": {
+  "group": "Peinture",
+  "name": "Paysage romantique",
+  "prompt": "nineteenth-century romantic landscape painting: grand sweep, luminous distances, meticulous foreground, glazed oil layers"
+ },
+ "concept-art": {
+  "group": "Peinture",
+  "name": "Concept art",
+  "prompt": "professional environment concept art for a film or a game: painted over photographic textures, strong value grouping, atmospheric depth, confident digital brushwork, inventive but coherent architecture"
+ },
+ "rpg": {
+  "group": "Jeu et animation",
+  "name": "Illustration de jeu de rôle",
+  "prompt": "premium tabletop role-playing game environment illustration, hand-painted digital art, detailed culturally appropriate architecture, rich readable materials, controlled atmospheric light and clear environmental storytelling; fantasy follows the supplied world rather than adding invented castles or creatures"
+ },
+ "dark-fantasy": {
+  "group": "Jeu et animation",
+  "name": "Dark fantasy",
+  "prompt": "grim dark fantasy concept art, hand-painted: cold desaturated colours, strong contrast, damp decayed surfaces with moss, soot, rust and mud, deep but readable shadows; the ground stays readable everywhere, and no creature, skull, monument or ruin is added"
+ },
+ "animation": {
+  "group": "Jeu et animation",
+  "name": "Décor d’animation",
+  "prompt": "hand-painted background of an animated feature film: clean luminous gouache colours, foliage in rounded masses, crisp simplified architecture full of charm"
+ },
+ "comic": {
+  "group": "Jeu et animation",
+  "name": "Bande dessinée",
+  "prompt": "European clear-line comic book panel: even black ink outlines, flat harmonious colours, precise architecture and perspective, little shading, very readable detail"
+ },
+ "pixel-art": {
+  "group": "Jeu et animation",
+  "name": "Pixel art",
+  "prompt": "detailed 16-bit pixel art: crisp square pixels, limited palette, dithering, clear outlines, tiles that read well at small size"
+ },
+ "diorama": {
+  "group": "Jeu et animation",
+  "name": "Maquette",
+  "prompt": "studio photograph of a handmade architectural scale model: painted wood, plaster and cardboard buildings, flock grass, model trees, resin water, soft studio light, the model fills the whole frame"
+ },
+ "pencil": {
+  "group": "Dessin et estampe",
+  "name": "Crayon noir · graphite",
+  "prompt": "black graphite pencil drawing on ivory paper, confident fine architectural linework, varied pencil pressure, layered cross-hatching and subtle tonal shading, monochrome, no colored pigments"
+ },
+ "ink": {
+  "group": "Dessin et estampe",
+  "name": "Dessin à l’encre",
+  "prompt": "pen and black ink drawing on white paper: confident line weights, hatching and stippling for shadow, large areas of untouched paper, architectural precision, no colour"
+ },
+ "ink-watercolor": {
+  "group": "Dessin et estampe",
+  "name": "Encre et aquarelle",
+  "prompt": "hand-drawn ink and watercolour: fine confident sepia ink contours with light hatching, translucent washes with soft pigment blooms, visible cold-pressed paper texture, muted natural pigments, the shadows laid as cool washes"
+ },
+ "engraving": {
+  "group": "Dessin et estampe",
+  "name": "Gravure",
+  "prompt": "fine copperplate engraving, delicate hatching, monochrome ink, precise architectural linework"
+ },
+ "woodblock": {
+  "group": "Dessin et estampe",
+  "name": "Estampe japonaise",
+  "prompt": "Japanese ukiyo-e woodblock print: flat areas of colour with soft bokashi gradients, supple black key lines, visible paper and wood grain, stylised water, trees and clouds"
+ },
+ "parchment": {
+  "group": "Cartes anciennes et plans",
+  "name": "Carte parchemin",
+  "prompt": "hand-drawn cartography on warm aged parchment, fine ink lines, restrained earth pigments, consistent paper texture"
+ },
+ "medieval-map": {
+  "group": "Cartes anciennes et plans",
+  "name": "Carte médiévale enluminée",
+  "prompt": "illuminated medieval manuscript map on vellum: iron-gall ink outlines, mineral pigments (vermilion, azurite, verdigris) and touches of gold leaf, naive small buildings and trees drawn in elevation, wavy painted water, worn stained parchment"
+ },
+ "birdseye-print": {
+  "group": "Cartes anciennes et plans",
+  "name": "Vue de ville du XVIe siècle",
+  "prompt": "sixteenth-century engraved town view in the manner of a printed city atlas: copperplate lines, every house drawn small and in relief with its roof, hand-coloured in red, green and ochre washes, aged laid paper"
+ },
+ "antique-atlas": {
+  "group": "Cartes anciennes et plans",
+  "name": "Atlas ancien du XVIIe siècle",
+  "prompt": "seventeenth-century Dutch atlas plate: fine copperplate engraving, hachured molehill relief, stippled sea shores, delicate hand-applied outline colours, aged ivory paper with faint folds"
+ },
+ "fantasy-map": {
+  "group": "Cartes anciennes et plans",
+  "name": "Carte de roman fantasy",
+  "prompt": "map from the endpaper of a fantasy novel: sepia pen drawing on cream paper, small hatched mountains and clustered trees, tiny drawn houses, sparing red accents"
+ },
+ "atlas": {
+  "group": "Cartes anciennes et plans",
+  "name": "Atlas illustré",
+  "prompt": "finely illustrated geographic atlas, clear terrain and settlement hierarchy, restrained natural colors"
+ },
+ "geographic": {
+  "group": "Cartes anciennes et plans",
+  "name": "Carte géographique",
+  "prompt": "physical geographic map, legible relief shading and elevation colors, natural terrain, clear coastlines, rivers and vegetation patterns"
+ },
+ "satellite": {
+  "group": "Cartes anciennes et plans",
+  "name": "Satellite",
+  "prompt": "realistic overhead satellite imagery, natural surface colors, physically plausible terrain and vegetation textures, clearly resolved roads, roofs and water"
+ },
+ "cadastre": {
+  "group": "Cartes anciennes et plans",
+  "name": "Cadastre",
+  "prompt": "cadastral cartography, precise parcel boundaries and building footprints, crisp fine ink lines, neutral paper, restrained colors and clear road hierarchy"
+ },
+ "blueprint": {
+  "group": "Cartes anciennes et plans",
+  "name": "Plan d’architecte",
+  "prompt": "architect’s blueprint: white and pale blue technical lines on deep Prussian blue paper, precise outlines, hatching for walls and roofs, no colour fill"
+ }
+}

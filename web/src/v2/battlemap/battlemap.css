@@ -168,3 +168,46 @@
     transition: outline-color 0.15s;
   }
 }
+.battlemap-grid {
+  grid-template-columns: 1fr 1fr;
+}
+.battlemap-grid > select {
+  grid-column: 1 / -1;
+}
+.battlemap-grid input[type='color'] {
+  width: 100%;
+  height: 32px;
+  padding: 3px;
+}
+.battlemap-arrow {
+  position: absolute;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #ffffff55;
+  border-radius: 50%;
+  background: #12160fcc;
+  color: #f2dca6;
+  font-size: 16px;
+}
+.battlemap-arrow:is(.is-north, .is-south) {
+  left: calc(50% - 22px);
+}
+.battlemap-arrow:is(.is-west, .is-east) {
+  top: calc(50% - 22px);
+}
+.battlemap-arrow.is-north {
+  top: 10px;
+}
+.battlemap-arrow.is-south {
+  bottom: 10px;
+}
+.battlemap-arrow.is-west {
+  left: 10px;
+}
+.battlemap-arrow.is-east {
+  right: 10px;
+}
+.battlemap-arrow:disabled {
+  opacity: 0.45;
+}

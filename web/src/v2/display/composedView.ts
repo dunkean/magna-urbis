@@ -120,6 +120,8 @@ export class ComposedView {
   private yaw = 0;
   /** A tilted view counts as moving until then, and the timer asks for the frame that says it rests: the motion of
    * the view (viewMotion.ts) follows the centre and the scale only. */
+  /** The lens of a picture seen from straight above (View.lens). */
+  private lens?: number;
   private tiltMovingUntil = 0;
   private tiltTimer?: ReturnType<typeof setTimeout>;
   /** What the names of the tilted view were last placed for (`revision`: MapState.paintRevision; -1: not placed). */
@@ -236,7 +238,7 @@ export class ComposedView {
   }
   /** The last frame was drawn with a tilted camera. */
   get tilted(): boolean {
-    return this.pitch !== 0 || this.yaw !== 0;
+    return this.pitch !== 0 || this.yaw !== 0 || !!this.lens;
   }
 
   private get quality() {
@@ -495,6 +497,7 @@ export class ComposedView {
     this.rest = 'due';
     this.cssW = this.cssH = 0;
     this.pitch = this.yaw = 0;
+    this.lens = undefined;
     clearTimeout(this.tiltTimer);
   }
   /** Let the compositor prepare its first material tile before it enters the page. */
@@ -555,6 +558,7 @@ export class ComposedView {
       return;
     }
     this.pitch = this.yaw = 0;
+    this.lens = undefined;
     this.tiltedNames.revision = -1;
     if (this.motion.phase(now) === 'moving') {
       this.rest = 'due';
@@ -581,6 +585,7 @@ export class ComposedView {
       changed = moved || pitch !== this.pitch || yaw !== this.yaw;
     this.pitch = pitch;
     this.yaw = yaw;
+    this.lens = view.lens;
     this.rest = 'due';
     // The picture at rest of the top view is not owed here: a layer awaited for it, or an exact paint under way, would
     // keep the page's pending work above 0 for as long as the view stays tilted, and the readiness loop (settled)

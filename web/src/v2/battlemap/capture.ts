@@ -1,17 +1,19 @@
 /** Captures the framed view as a battlemap to be painted: the plan's picture without labels, its scene, its prompt. */
+import { battlemapChoices } from '../../../../illustration/web/battle.mjs';
+import CULTURE_LOOKS from '../../../../illustration/web/cultures.json';
+import { roleFamily } from '../../render/cityRoles';
 import { CULTURES } from '../../gen/urban/culture';
 import type { World } from '../../gen/types';
-import type { ResolvedAppearance } from '../../render/appearanceRecipe';
-import type { ExportLayers } from '../../render/exportLayers';
 import { viewRect, type View } from '../../render/view';
 import { resolveSettingsAppearance } from '../appearance';
 import type { V2Settings } from '../contracts';
 import { translate } from '../i18n';
+import { sceneMoment } from '../sceneMoment';
 import { orthographicExportFrame } from '../uvtt';
-import type { ExportFrame } from '../../render/live/readback';
 import { T } from './messages';
 import { battlemapPrompt } from './prompt';
-import type { Frame } from './scene';
+import type { Frame, OpenedHouses } from './scene';
+import { battlemapPicture, type PictureHost } from './sent';
 import type { BattlemapDraft, MapIdentity } from './store';
 
 /** Longest side of the source picture (px): what image tools take and give back. */
@@ -20,13 +22,13 @@ const SOURCE_SIDE = 1536;
 export const WIDEST = 800;
 const RATIOS = [3 / 2, 1, 2 / 3];
 
-export interface CaptureHost {
+export interface CaptureHost extends PictureHost {
   getWorld(): World | undefined;
   getSettings(): V2Settings;
   /** The view and the size of its element in CSS pixels. */
   getViewport(): { view: View; width: number; height: number };
-  /** The map drawn over a frame, at any resolution, whatever the tilt of the view. */
-  exportPng(world: World, settings: V2Settings, resolved: ResolvedAppearance, frame: ExportFrame, layers: Partial<ExportLayers>): Promise<Blob>;
+  /** The houses shown without their roof on the map, by the plan chosen for each. */
+  getOpened?(): OpenedHouses | undefined;
 }
 
 export const mapIdentity = (world: World): MapIdentity => ({ seed: world.seed, size: world.mapSize });
@@ -53,22 +55,35 @@ export async function captureBattlemap(host: CaptureHost, painted = false): Prom
     { view, width, height } = host.getViewport(),
     frame = battlemapFrame(view, width, height, world.mapSize);
   if (Math.max(frame.width, frame.height) > WIDEST) throw new Error(translate(T.tooWide).replace('{size}', String(WIDEST)));
-  const resolved = resolveSettingsAppearance(settings, world, 'export'),
-    picture = orthographicExportFrame({ x: frame.x0, y: frame.y0, width: frame.width, height: frame.height }, SOURCE_SIDE);
-  const source = await host.exportPng(world, settings, resolved, picture, { labels: false });
-  const { captureScene } = await import('./captureScene');
-  const scene = await captureScene(world, settings, frame);
-  let finished: Blob | undefined;
-  if (painted) {
-    const area = { x: frame.x0, y: frame.y0, width: frame.width, height: frame.height },
-      { battlePicture } = await import('./ground');
-    finished = await battlePicture(await host.exportPng(world, settings, resolved, orthographicExportFrame(area, PAINTED_SIDE), { labels: false }), world, settings, area, { ground: true, props: true });
-  }
-  const middle = { x: frame.x0 + frame.width / 2, y: frame.y0 + frame.height / 2 },
+  const area = { x: frame.x0, y: frame.y0, width: frame.width, height: frame.height },
+    opened = host.getOpened?.(),
+    middle = { x: frame.x0 + frame.width / 2, y: frame.y0 + frame.height / 2 },
     near = [...(world.settlements ?? [])].sort((a, b) => Math.hypot(a.center.x - middle.x, a.center.y - middle.y) - Math.hypot(b.center.x - middle.x, b.center.y - middle.y))[0],
     place = near && Math.hypot(near.center.x - middle.x, near.center.y - middle.y) < near.radius + frame.width ? near : undefined;
-  const label = place && CULTURES[place.culture ?? settings.options.culture]?.label;
-  const prompt = battlemapPrompt(scene, { culture: label, climate: settings.terrain?.climate });
+  const culture = place?.culture ?? settings.options.culture,
+    { width: across, height: down } = orthographicExportFrame(area, SOURCE_SIDE),
+    { image: source, layer, facts, words, scene } = await battlemapPicture(host, world, settings, frame, across, down, { opened, culture });
+  let finished: Blob | undefined;
+  if (painted) {
+    const { battlePicture } = await import('./ground'),
+      inside = scene.opened && (await import('../interiors/battle')),
+      houses = (await inside?.openHouses(world, area, settings.interiors)) ?? [],
+      drawn = await host.exportPng(world, settings, resolveSettingsAppearance(settings, world, 'export'), orthographicExportFrame(area, PAINTED_SIDE), { labels: false });
+    finished = await battlePicture(inside ? await inside.openPicture(drawn, area, houses, true) : drawn, world, settings, area, { ground: true, props: true, opened: houses });
+  }
+  const town = place && (CULTURE_LOOKS as Record<string, { look?: string; life?: string; modern?: boolean }>)[culture],
+    prompt = battlemapPrompt(scene, {
+      culture: place && CULTURES[culture]?.label,
+      look: town?.look,
+      life: town?.life,
+      old: !town?.modern && roleFamily(culture) !== 'fantasy',
+      moment: sceneMoment(settings),
+      underground: settings.options.biome === 'underdark',
+      climate: settings.terrain?.climate,
+      place: facts,
+      colours: words,
+      style: battlemapChoices().style,
+    });
   const name = `${place?.name ?? 'Battlemap'} · ${Math.round(middle.x)}, ${Math.round(middle.y)}`;
-  return { name, frame, map: mapIdentity(world), place: place?.name, prompt, source, scene, picture: finished };
+  return { name, frame, map: mapIdentity(world), place: place?.name, prompt, source, layer, scene, picture: finished };
 }

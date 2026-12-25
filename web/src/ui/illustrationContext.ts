@@ -45,12 +45,12 @@ export function illustrationContext(options: {
   width?: number;
   height?: number;
   camera?: IllustrationCamera;
-  terrain?: { relief?: string; climate?: string; biome?: string; environment?: string; temperature?: number; precipitation?: number; minHeight?: number; maxHeight?: number; ambience?: string };
+  terrain?: { relief?: string; climate?: string; biome?: string; environment?: string; temperature?: number; precipitation?: number; minHeight?: number; maxHeight?: number; ambience?: string; moment?: string };
   settlements?: readonly { name?: string; culture?: string; population: number; center: { x: number; y: number }; radius: number; archetype?: string }[];
   buildings?: Building3dScene;
   architecture?: unknown;
   terrainLayer?: TerrainLayer;
-  generation?: { culture?: string; era?: string; population?: number; size?: string; workflow?: string; coast?: unknown; river?: unknown; biome?: string; recipe?: string };
+  generation?: { culture?: string; secondCulture?: string; era?: string; population?: number; size?: string; workflow?: string; coast?: unknown; river?: unknown; biome?: string; recipe?: string };
 }): Record<string, unknown> {
   const { view, camera, width = 1, height = 1 } = options;
   const framing = { projection: camera ? 'perspective' : 'orthographic', camera, viewport: { width, height }, extentMetres: !camera && view && view.scale > 0 ? { width: width / view.scale, height: height / view.scale } : undefined };

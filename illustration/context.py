@@ -1,33 +1,18 @@
 """Deterministic scene descriptions; the procedural world remains authoritative."""
+import json
 import math
+from pathlib import Path
 from .battlemap import ground_frame, validate as validate_output
 
-STYLES = {
-    "parchment": "hand-drawn cartography on warm aged parchment, fine ink lines, restrained earth pigments, consistent paper texture",
-    "cadastre": "cadastral cartography, precise parcel boundaries and building footprints, crisp fine ink lines, neutral paper, restrained colors and clear road hierarchy",
-    "geographic": "physical geographic map, legible relief shading and elevation colors, natural terrain, clear coastlines, rivers and vegetation patterns",
-    "satellite": "realistic overhead satellite imagery, natural surface colors, physically plausible terrain and vegetation textures, clearly resolved roads, roofs and water",
-    "engraving": "fine copperplate engraving, delicate hatching, monochrome ink, precise architectural linework",
-    "watercolor": "fine-art watercolor, translucent washes, textured paper, delicate architectural details",
-    "fineart": "architectural oil painting, fine brushwork, rich restrained pigments, carefully resolved buildings, coherent natural light and soft atmospheric depth",
-    "photorealistic": "photorealistic landscape and architectural visualization, physically plausible materials, natural light",
-    "fineart-photo": "fine-art photorealistic photography, exquisite physically plausible material textures, carefully composed natural light, restrained cinematic color grading, realistic optics; deep focus for aerial views, no miniature or tilt-shift effect",
-    "rpg": "premium tabletop role-playing game environment illustration, hand-painted digital art, detailed culturally appropriate architecture, rich readable materials, controlled atmospheric light and clear environmental storytelling; fantasy follows the supplied world rather than adding invented castles or creatures",
-    "pencil": "black graphite pencil drawing on ivory paper, confident fine architectural linework, varied pencil pressure, layered cross-hatching and subtle tonal shading, monochrome, no colored pigments",
-    "atlas": "finely illustrated geographic atlas, clear terrain and settlement hierarchy, restrained natural colors",
-}
-VISUAL_TRADITIONS = {
-    "egyptian-planned": "ancient Egyptian mudbrick courtyard houses, plastered facades with doorways and small windows, roof terraces with parapets, shaded lanes, palms and riverside cultivation",
-    "egyptian-organic": "ancient Egyptian mudbrick courtyard houses, plastered facades with doorways and small windows, roof terraces with parapets and shaded lanes",
-    "aztec": "pre-Columbian Mesoamerican masonry and lime plaster, flat roof terraces, enclosed courtyards and pedestrian causeways",
-    "inca": "pre-Columbian Andean stone buildings, carefully fitted masonry, compact courtyard compounds and stone terraces",
-    "roman-core": "ancient Roman courtyard houses, plastered masonry, tiled roofs and stone-paved streets",
-    "japanese": "medieval Japanese timber architecture, plastered walls, ceramic tiled roofs and enclosed gardens",
-    "japanese-jokamachi": "medieval Japanese timber architecture, plastered walls, ceramic tiled roofs and enclosed gardens",
-    "chinese": "traditional Chinese timber courtyard compounds, tiled roofs and clearly articulated walled precincts",
-    "european-organic": "medieval European masonry and timber houses, individually resolved pitched roofs and narrow pedestrian streets",
-    "medina": "North African courtyard houses, plastered masonry, roof terraces and narrow shaded lanes",
-}
+def _table(name):
+    return json.loads((Path(__file__).parent / "web" / name).read_text(encoding="utf-8"))
+
+
+# The page and this service read the same tables: the words of each style, the look and the mood of each culture.
+STYLES = {key: style["prompt"] for key, style in _table("styles.json").items()}
+CULTURES = _table("cultures.json")
+# Traditions named beside the main one when their buildings are seen.
+VISUAL_TRADITIONS = {"egyptian-planned", "egyptian-organic", "aztec", "inca", "roman-core", "japanese", "japanese-jokamachi", "chinese", "european-organic", "medina"}
 FIDELITY = {
     "strong": "Keep the source framing, street topology, block and parcel boundaries, shoreline, river courses, bridges and landmark positions. Freely enrich the buildings, materials, vegetation and fine details within that fixed plan, in the requested style.",
     "balanced": "Keep the source framing, street topology, urban blocks, water courses and landmark positions. Freely reinterpret architecture, materials and small details within that plan, in the requested style.",
@@ -217,6 +202,21 @@ def settlement_kind(population=None, size=None):
     return {"hamlet": "hamlet", "village": "village", "town": "town", "city": "city", "capital": "city"}.get(size, "settlement")
 
 
+def main_culture(context):
+    """The culture of the most populated town in sight, else the one of the recipe."""
+    generation, architecture = record(context.get("generation")), record(context.get("architecture"))
+    settlements = [s for s in (context.get("settlements") or []) if isinstance(s, dict)]
+    primary = max(settlements, key=lambda s: number(s.get("population")) or 0) if settlements else {}
+    return (primary.get("urbanCulture") or primary.get("culture") or generation.get("culture")
+            or next((c for c in architecture.get("traditions") or [] if isinstance(c, str)), None) or record(architecture.get("settings")).get("culture"))
+
+
+def is_underground(context):
+    environment = record(context.get("environment"))
+    places = (environment.get("biome"), context.get("biome"), record(context.get("generation")).get("biome"), environment.get("relief"))
+    return any(word in str(place or "") for place in places for word in ("underdark", "cavern"))
+
+
 def describe_scene(context):
     environment, generation, architecture = (record(context.get(k)) for k in ("environment", "generation", "architecture"))
     settlements = [s for s in (context.get("settlements") or []) if isinstance(s, dict)]
@@ -237,7 +237,7 @@ def describe_scene(context):
     configured_city = not measured and generation.get("workflow") != "environment" and bool(generation.get("culture"))
     has_city = bool(settlements or configured_city or architecture.get("traditions") or record(context.get('visibleScene')).get('sampledBuildings'))
     traditions = [c for c in architecture.get("traditions", []) if isinstance(c, str)]
-    culture_id = primary.get("urbanCulture") or primary.get("culture") or generation.get("culture") or next(iter(traditions), None) or record(architecture.get("settings")).get("culture")
+    culture_id = main_culture(context)
     house_config = record(record(architecture.get("settings")).get("house_config"))
     era = primary.get("era") or generation.get("era") or architecture.get("era") or house_config.get("era")
     culture = cultural_identity(culture_id, primary.get("cultureDescription") or generation.get("cultureDescription"), era) if has_city else ""
@@ -261,6 +261,18 @@ def describe_scene(context):
     if environment.get('ambience') == 'night':
         summary += ' The captured scene is at night.'
     sentences = [summary] + ([camera_details] if camera_details else [])
+    character = CULTURES.get(culture_id, {}) if has_city else {}
+    if character.get("look"):
+        sentences.append(f"Its architecture: {character['look']}.")
+    second = CULTURES.get(generation.get("secondCulture") or "") if has_city and culture_id == generation.get("culture") else None
+    if second:
+        sentences.append(f"Other quarters are of a second culture, {cultural_identity(generation['secondCulture'], None, None)}: {second['look']}; {second['life']}.")
+    if is_underground(context):
+        sentences.append("The whole place lies in an immense underground cavern: rock walls and stalactites fade into darkness, and there is no sky, no sun, no daylight and no green vegetation. All light comes from lamps, fires, glowing fungi and crystals.")
+    if character.get("life"):
+        sentences.append(f"Its daily life and objects, outdoors and where they suit the season and the hour: {character['life']}.")
+    if environment.get("moment"):
+        sentences.append(str(environment["moment"]))
     if biome:
         sentences.append(f"The available biome estimate is {biome}." if environment.get("biomeEvidence") else f"The landscape biome is {biome}.")
     if environment.get("environment") and environment["environment"] != "mixed":
@@ -353,6 +365,15 @@ def scale_direction(context):
     return ' '.join(parts)
 
 
+def place_knowledge(context, layer_image):
+    """What the map knows of the place, and which of the images sent is its coloured key (0: none)."""
+    blocks = [block for block in context.get("battlemapFacts") or [] if isinstance(block, str) and block]
+    if layer_image > 1 and context.get("layerWords"):
+        target = "image 2, the procedural layout" if layer_image == 3 else "image 1"
+        blocks.append(f"IMAGE {layer_image} IS A COLOUR-CODED KEY of {target}, aligned with it pixel for pixel. It only says WHAT each area is: never paint its flat colours, and give every floor the natural colour of its own material whatever its colour in the key. {context['layerWords']}.")
+    return "".join(f"\n\n{block}" for block in blocks)
+
+
 def compile_prompt(context, settings):
     context = clean(context)
     battlemap = validate_output(context, settings)
@@ -366,6 +387,9 @@ def compile_prompt(context, settings):
     summary, description = describe_scene(context)
     scale = scale_direction(context)
     tactical = settings.get('output', 'illustration') == 'battlemap'
+    if tactical and (number(context.get("standingDegrees")) or 0) > 0:
+        camera = ("Keep the source camera exactly: it looks straight down from above the middle of the picture, so what stands near the middle is seen from above and what stands towards the edges leans slightly outwards and shows its inner wall faces. "
+                  "The ground itself is a flat plan at one scale. Do not introduce a horizon.")
     cell_metres = battlemap['cellMetres']
     grid_measure = f'{cell_metres:.2f} m'
     grid_kind = 'hexagonal' if settings.get('grid') == 'hex' else 'square'
@@ -374,7 +398,12 @@ def compile_prompt(context, settings):
                       + 'Generate gridless artwork: never paint grid lines, cell outlines or coordinate marks into the image. '
                       + ('The application overlays a single measured grid after generation. ' if settings.get('grid', 'square') != 'none' else 'No grid will be drawn. '))
     purpose = ('Create a playable tabletop RPG battlemap of precisely the captured area. Preserve the source camera and ground footprint, with readable walkable ground, doorways, paths, cover and obstacles at human encounter scale. '
-               'Keep roofs, walls and courtyards where shown; do not invent interiors, remove roofs or change street widths. Use clear restrained lighting, crisp ground detail and minimal atmospheric occlusion. '
+               + ('Some houses are shown cut open, without their roof: their floors, inner walls, doors and windows are drawn. Keep every one of them open, never put a roof back, never move, add or remove an inner wall or a door; give their floors the material of the place and furnish each room plausibly, leaving the doorways clear. Keep the roofs of the other houses. Do not change street widths. '
+                  if ((context.get('visibleScene') or {}).get('openedHouses') or 0) > 0
+                  else 'Keep roofs, walls and courtyards where shown; do not invent interiors, remove roofs or change street widths. ') +
+               ('Keep the ground crisp and readable, with minimal atmospheric occlusion. ' if record(context.get("environment")).get("moment") else 'Use clear restrained lighting, crisp ground detail and minimal atmospheric occlusion. ') +
+               
+               'The atmosphere of the place shows in its objects, materials and light: no person and no animal. '
                f'No tokens, characters, UI, coordinates, labels, decorative borders or drawn grid. {grid_direction}'
                if tactical else 'Create a finished environment illustration of precisely the captured area. ')
     instruction = str(settings.get("instruction", "")).strip()[:3000]
@@ -389,9 +418,13 @@ def compile_prompt(context, settings):
               "Achieve a finished, high-quality image in the requested style; replace neutral placeholder surfaces and simple block masses with rich, coherent visual detail. "
               "Where the description is incomplete or ambiguous, follow the source image. Do not infer weather, snow or a different biome from the culture alone. "
               "Use the specified architectural traditions without replacing the actual buildings with generic European castles or stereotypical monuments. "
+              "The season, the hour, the weather and the direction of the light are those of the map and of the source image: keep them, whatever the culture or the style suggests, and add no sunset, night, fog, rain or snow of your own. "
+              "Any lettering on the source image is a label of the map, not part of the place: leave it out and paint what lies under it. "
               "Keep distinct cultural districts in their original locations. Only depict features visible at this scale. "
-              "Do not add labels, text, legends, UI, watermarks, modern vehicles or modern infrastructure unless explicitly part of the scene. "
-              f"Additional artistic request: {instruction or 'None.'}")
+              + ("Vehicles, street furniture, signs and infrastructure of that period belong in the streets. Do not add labels, legends, UI or watermarks. " if CULTURES.get(main_culture(context), {}).get("modern") else
+                 "Do not add labels, text, legends, UI, watermarks, modern vehicles or modern infrastructure unless explicitly part of the scene. ") +
+              f"Additional artistic request: {instruction or 'None.'}"
+              + (place_knowledge(context, int(settings.get("layerImage") or 0)) if tactical else ""))
     # CLIP in SDXL has a short context; prioritize the concrete subject and style.
     architecture = record(context.get("architecture"))
     roofs = ", ".join(words(r) for r in architecture.get("roofSystems", [])[:2])
@@ -400,10 +433,8 @@ def compile_prompt(context, settings):
     generation = record(context.get("generation"))
     settlements = [s for s in context.get("settlements", []) if isinstance(s, dict)]
     primary = max(settlements, key=lambda s: number(s.get("population")) or 0) if settlements else {}
-    culture_id = (primary.get("urbanCulture") or primary.get("culture") or generation.get("culture")
-                  or next(iter(architecture.get("traditions", [])), None))
     natural = "natural terrain landscape" in summary
-    visual_tradition = '' if natural else VISUAL_TRADITIONS.get(culture_id, "")
+    visual_tradition = '' if natural else CULTURES.get(main_culture(context), {}).get("look", "")
     geometry = ("Keep the reference framing, terrain forms, shorelines, water courses and vegetation zones. "
                 "Resolve natural ground textures, coherent shadows and readable relief. " if natural else
                 "Keep the reference street topology, urban blocks, open squares, bridge positions, water courses and camera framing. "

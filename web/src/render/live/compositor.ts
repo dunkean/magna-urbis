@@ -159,6 +159,8 @@ export interface LiveCompositor {
 
 /** The one frame object, refilled in place every frame (layers receive it as a LiveFrame). */
 type Frame = { -readonly [K in keyof Omit<LiveFrame, 'worldToPixel' | 'camera'>]: LiveFrame[K] } & { worldToPixel: [number, number, number, number]; camera: ReturnType<typeof createFrameCamera> };
+/** Draws of an export tile that may find building meshes missing with no work left to build them. */
+const MAX_STAND_IN_READS = 4;
 /** Undefined without WebGL2 or on a software renderer: the caller keeps the fallback view. */
 export function createLiveCompositor(options: LiveCompositorOptions): LiveCompositor | undefined {
   if (typeof document === 'undefined') {
@@ -476,6 +478,8 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   let drapePending = false,
     drapeWaited = false;
   let drapeFailure: GpuStageError | undefined;
+  /** Draws of the current export tile that found coarser building meshes than it asks for. */
+  let standInReads = 0;
   /** One slice of the drape's baking for the last frame, with what is `left` of the slice. True while tiles are
    * pending. The drape comes after the layers in a slice; when they left it nothing it comes first in the next one:
    * layers with long preparation (a large town, the volumes) would otherwise keep it waiting for as long as it lasts. */
@@ -1179,6 +1183,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (!selected(name) || !layer || layer.tiltOnly) continue;
       if (!submitLayer(frame, layer, fbo, maxSamples, captureIsolation)) throw layer.failure?.() ?? new Error(`The export ${name} layer is unavailable.`);
     }
+    // The draw is what asks for the meshes of this scale: a tile that shows coarser ones is drawn again once they are built. Those that no
+    // work brings (memory) are accepted.
+    if (layers.buildings?.stats?.()?.standIns && standInReads++ < MAX_STAND_IN_READS) return false;
+    standInReads = 0;
     const furniture = output.furniture;
     if (furniture) {
       resetLiveState(gl, fbo, width, height);

@@ -18,7 +18,7 @@ import { materialConfiguration } from '../display/materialInputs';
 import { exportRoots, exportTreeInputs } from '../exportTrees';
 import { nativeCitiesOf } from '../nativeProducts';
 import { renderScene } from '../renderScene';
-import { chimneyPoint, clipDomain, emptyScene, frameContains, ringArea, roundPoint as r2, type BattlemapScene, type Domain, type Frame, type Ring, type SceneBuilding } from './scene';
+import { chimneyPoint, clipDomain, emptyScene, frameContains, ringArea, roundPoint as r2, type BattlemapScene, type Domain, type Frame, type Ring, type SceneBuilding, type OpenedHouses } from './scene';
 
 type Points = readonly { x: number; y: number }[];
 const flat = (ring: Points): Ring => ring.flatMap(p => [r2(p.x), r2(p.y)]);
@@ -54,7 +54,8 @@ function buildingOf(building: Building3dVisual): SceneBuilding | undefined {
   return out;
 }
 
-export async function captureScene(world: World, settings: V2Settings, frame: Frame): Promise<BattlemapScene> {
+/** `opened`: houses shown without their roof, which have neither smoke nor the shade of a roof. */
+export async function captureScene(world: World, settings: V2Settings, frame: Frame, opened?: OpenedHouses): Promise<BattlemapScene> {
   const crops: Domain[] = [],
     scene = { ...emptyScene(frame), crops },
     look = resolveSettingsAppearance(settings, world, 'export'),
@@ -98,7 +99,7 @@ export async function captureScene(world: World, settings: V2Settings, frame: Fr
     for (const building of buildings) {
       const first = building.footprint[0]?.outer;
       if (!first?.some(p => inside(p.x, p.y))) continue;
-      const kept = buildingOf(building);
+      const kept = opened && building.id in opened.draws ? undefined : buildingOf(building);
       if (kept) scene.buildings.push(kept);
       nightHouseLights(building as NightHouse, addLight);
     }
@@ -134,5 +135,6 @@ export async function captureScene(world: World, settings: V2Settings, frame: Fr
     const roots = await finish(exportRoots({ ...trees, height: heightAt }, area));
     for (const { data, at } of roots) if (data[at + 3] > 0.8) scene.crowns.push([r2(data[at]), r2(data[at + 1]), r2(data[at + 3])]);
   }
+  if (opened && Object.keys(opened.draws).length) scene.opened = opened;
   return scene;
 }

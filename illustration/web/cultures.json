@@ -1,0 +1,506 @@
+{
+ "european-organic": {
+  "look": "medieval timber-framed and rubble-stone houses with steep tiled or thatched gables, jettied upper floors, small yards and crooked cobbled streets",
+  "life": "chimney smoke, cart ruts, laundry, market stalls, handcarts, stacked firewood, kitchen gardens"
+ },
+ "bastide": {
+  "look": "medieval southern French town houses of pale stone and half-timber on regular plots, arcaded market square, low tiled roofs",
+  "life": "market awnings under the arcades, vines, dovecotes, wine barrels"
+ },
+ "medina": {
+  "look": "tightly packed North African courtyard houses, blind plastered walls, flat roof terraces, studded doors, shaded lanes, glazed tile on the noble buildings",
+  "life": "awnings, drying hides and textiles, brass, spice heaps, laden donkeys"
+ },
+ "chinese": {
+  "look": "grey-brick and timber courtyard compounds, sweeping dark tiled roofs with raised eaves, red columns, lattice windows, walled lanes",
+  "life": "red lanterns, incense smoke, potted trees, steaming food stalls and handcarts along the walled lanes"
+ },
+ "japanese-jokamachi": {
+  "look": "dark timber machiya and samurai residences, white plaster, grey ceramic tiled roofs, sliding lattices, clay-walled gardens with clipped pines",
+  "life": "quiet and refined: raked gravel, noren curtains, paper lanterns, clipped pines"
+ },
+ "indian-temple": {
+  "look": "carved stone temple towers, painted lime-washed houses with verandas and flat terraces, stepped water tanks, shaded market lanes",
+  "life": "marigold garlands, incense, bright cloth hung on terraces, bathing steps, bullock carts"
+ },
+ "roman-core": {
+  "look": "plastered masonry insulae and atrium houses, red tiled roofs, colonnaded streets with paving slabs, frescoed shopfronts",
+  "life": "busy taverna counters, awnings over the street, fountains, amphorae, painted election notices"
+ },
+ "elven": {
+  "look": "slender pale-wood and white-stone houses grown among living trees, curving organic roofs like leaves, carved tracery, open galleries, root bridges and moss gardens",
+  "life": "a serene ancient forest: small lanterns, ferns, carved railings, woven banners, no straight harsh lines"
+ },
+ "dwarven": {
+  "look": "massive squared stone halls half set into the rock, geometric rune bands, bronze doors, squat chimneys and forge vents",
+  "life": "heavy, solid work: forges, polished granite, brass fittings, ore carts, soot"
+ },
+ "necropolis": {
+  "look": "stone mausoleums, stepped tombs, obelisks and funerary avenues, worn reliefs, silent courts, few signs of the living",
+  "life": "solemn and still: withered garlands, votive lamps, dust, offerings"
+ },
+ "russian-kremlin": {
+  "look": "log houses with carved window frames and steep shingled roofs, white-stone churches with onion domes, timber streets, a brick kremlin",
+  "life": "birch-smoke, sledges or carts, icons over the gates"
+ },
+ "aztec": {
+  "look": "lime-plastered flat-roofed courtyard houses, stepped temple platforms, painted red and blue bands, causeways and canals with garden plots",
+  "life": "canoes loaded with flowers and maize, copal smoke on the platforms, feather banners"
+ },
+ "inca": {
+  "look": "finely fitted stone walls, trapezoid doorways, steep thatched roofs, walled compounds and terraces",
+  "life": "llamas, woven cloth in strong reds, maize and potatoes drying, stone water channels"
+ },
+ "byzantine-greek": {
+  "look": "brick-and-stone houses climbing the slope, low tiled roofs, domed cross churches, vaulted passages and small terraces",
+  "life": "cypresses, incense, bells, goats on the steps"
+ },
+ "venetian-lagoon": {
+  "look": "brick and stucco palaces on the water, pointed Gothic windows, terracotta roofs, funnel chimneys, canals, mooring poles and small arched bridges",
+  "life": "shimmering water reflections on faded stucco, gondolas and barges, striped poles, washing across the canals"
+ },
+ "persian": {
+  "look": "sun-dried brick courtyard houses, wind towers, turquoise tiled domes and portals, vaulted bazaars, long pools under plane trees",
+  "life": "turquoise glaze gleaming, carpets, caravans"
+ },
+ "ottoman": {
+  "look": "timber-framed houses with projecting bay windows, plaster in ochre and white, broad tiled eaves, lead domes, slim minarets, garden walls",
+  "life": "plane trees and cypresses, coffee houses, fountains, copper wares, pigeons over the domes"
+ },
+ "sahel": {
+  "look": "smooth sculpted earth buildings with buttresses and protruding timber beams, flat roofs, courtyards with granaries",
+  "life": "colourful cloth against the earth walls, pirogues or camels, swallows at the towers"
+ },
+ "hanseatic": {
+  "look": "tall red-brick houses with stepped gables, hoist beams and warehouses on the quay, steep tiled roofs, copper-green spires",
+  "life": "gulls, tarred cogs and cranes, barrels, salt and herring"
+ },
+ "korean": {
+  "look": "low timber hanok with curved grey-tiled roofs, white walls, ondol chimneys, earthen jars in walled courts",
+  "life": "persimmon trees, ondol smoke, kimchi jars in rows"
+ },
+ "wizard-city": {
+  "look": "slender leaning towers with conical slate roofs, observatories, glass domes, bridges between towers, arcane inlays in the paving",
+  "life": "learned and uncanny: floating lamps, luminous sigils on the towers, coloured smoke, orreries and telescopes"
+ },
+ "gnomish": {
+  "look": "small ingenious brick and copper houses with round windows, water wheels, cranes, pipes and clockwork along narrow canals",
+  "life": "busy and cheerful, polished brass, puffs of steam, bright painted shutters"
+ },
+ "stilt-town": {
+  "look": "weathered plank houses on piles, reed roofs, rope bridges, landing stages, drying nets and flat boats",
+  "life": "moored boats, nets, lichen, amber lamps at the doors"
+ },
+ "barbarian": {
+  "look": "Germanic longhouses of posts and wattle, deep thatch down to the ground, pit huts, raised granaries and fenced yards",
+  "life": "earthy and rough, woodsmoke, mud, pigs and geese"
+ },
+ "barbarian-celtic": {
+  "look": "round wattle houses with tall conical thatch, a ringed bank and palisade, cattle pens, muddy tracks",
+  "life": "peat smoke, cattle, bright woven cloaks"
+ },
+ "barbarian-norse": {
+  "look": "turf-walled and timber longhouses with curved roofs, carved gable boards, boat sheds, stacked firewood",
+  "life": "fish on drying racks, boats pulled ashore, sheep on turf roofs, carved prows"
+ },
+ "norse-ringfort": {
+  "look": "identical bow-sided timber longhouses in quadrants, plank streets, a circular turf rampart",
+  "life": "martial order, shields along the halls, smithy smoke"
+ },
+ "maya": {
+  "look": "limestone temples and platforms with roof combs, stucco masks, thatched pole houses on low mounds, white raised causeways through the forest",
+  "life": "white stucco and red paint against deep green, copal smoke, macaws"
+ },
+ "khmer": {
+  "look": "sandstone temple towers and galleries, timber houses on stilts with palm thatch, moats, reservoirs and raised causeways",
+  "life": "lotus ponds, saffron cloth, palms reflected in still water"
+ },
+ "celtic-oppidum": {
+  "look": "timber and wattle houses with thatch, fenced craft yards, ditches, a stone-and-timber rampart",
+  "life": "craft smoke, iron slag, horses and chariots"
+ },
+ "orcish": {
+  "look": "rough huts of hide, bone and heavy logs, spiked palisades, trophy poles, war drums, scrap-iron plates",
+  "life": "brutal and raw, bonfires, thick smoke, churned mud, rust and soot"
+ },
+ "halfling": {
+  "look": "low round-doored houses dug into grassy banks, turf roofs with small chimneys, tidy gardens, hedges and orchards",
+  "life": "cosy and gentle: flower beds, neat vegetable rows, round doors, thin chimney smoke"
+ },
+ "kraal": {
+  "look": "round thatched huts in a ring around a cattle enclosure, woven fences, swept earth yards, raised granaries",
+  "life": "red earth, cattle dust, cooking fires and woven mats"
+ },
+ "native-iroquoian": {
+  "look": "long elm-bark houses with rounded roofs and smoke holes, a tall palisade, maize fields",
+  "life": "smoke from the roof holes, maize drying, canoes and baskets"
+ },
+ "native-pueblo": {
+  "look": "stacked adobe rooms stepping up in terraces, wooden ladders, protruding beams, round kivas in the plazas",
+  "life": "strings of red chillies and corn, piñon smoke, pottery, ladders on the terraces"
+ },
+ "native-plains": {
+  "look": "painted hide tipis with smoke flaps in a camp circle, drying racks, travois and horses' tracks",
+  "life": "painted hides, horses grazing, travois, cooking smoke"
+ },
+ "nomad-camp": {
+  "look": "round white felt yurts, carts, tethering lines, small hearths on trampled steppe grass",
+  "life": "dung-fire smoke, felt, bright embroidered hangings, herds in the distance"
+ },
+ "swahili-stone-town": {
+  "look": "coral-stone houses with lime plaster, carved wooden doors, flat roofs, narrow shaded alleys near the shore",
+  "life": "bougainvillea, cloves drying on mats, dhow sails beyond the roofs"
+ },
+ "drow-enclave": {
+  "look": "slender dark towers and spires carved out of living stalagmites and black basalt, web-like bridges and buttresses, pointed arches, knife-thin windows, spider motifs, terraces cut in the cavern floor",
+  "life": "beautiful, cruel and secret: violet and cyan faerie fire at the doors, luminous fungi, webs, spider banners"
+ },
+ "duergar-hold": {
+  "look": "blocky basalt workshops and barracks, iron girders, chains, slag channels, great furnaces",
+  "life": "oppressive industry: forges, ash, chains, ore carts, soot on every wall"
+ },
+ "myconid-colony": {
+  "look": "giant mushrooms hollowed as dwellings, soft domed caps, mycelium paths, spore vents and damp terraces",
+  "life": "alien and calm, bioluminescent greens, blues and pinks, drifting spores"
+ },
+ "egyptian-planned": {
+  "look": "rows of mudbrick houses with white plaster, flat roof terraces, small high windows, painted temple pylons, palm gardens and canals",
+  "life": "Nile green against desert gold, painted pylons, reed boats, workers in linen"
+ },
+ "egyptian-organic": {
+  "look": "crowded mudbrick houses with roof terraces and parapets, narrow shaded lanes, courtyards, palms",
+  "life": "bread ovens smoking, pigeons, donkeys, reed mats over the lanes"
+ },
+ "nubian-fortified": {
+  "look": "mudbrick houses with vaults and decorated façades, thick battered walls, small steep pyramids and chapels",
+  "life": "gold dust, painted walls, date palms"
+ },
+ "mesopotamian": {
+  "look": "baked and mud-brick courtyard houses, blind walls, flat reed-and-clay roofs, a stepped ziggurat, canals and date palms",
+  "life": "bitumen and glazed blue brick, reed boats, date gardens, temple smoke"
+ },
+ "levantine-tell": {
+  "look": "stone-footed mudbrick houses stacked on a mound, flat roofs, ramparts with a glacis, narrow stepped lanes",
+  "life": "olive trees, loom weights and jars on the roofs, goats, dust"
+ },
+ "oasis-caravan": {
+  "look": "earth-brick courtyard houses, caravanserais, domed bazaars, turquoise tile, mulberry trees and irrigation channels",
+  "life": "silk-road colour, camels, melons, carpets, blue tiles against dun earth"
+ },
+ "ksar-oasis": {
+  "look": "tall rammed-earth houses with patterned upper walls and corner towers, covered passages, palm groves",
+  "life": "covered passages, date harvest, water channels, woven rugs"
+ },
+ "yoruba": {
+  "look": "earth compounds around courtyards with impluvium, carved veranda posts, thatched or shingled roofs, red earth streets",
+  "life": "lush and lively, red laterite, indigo cloth drying, drums, market calabashes"
+ },
+ "himalayan-terraces": {
+  "look": "white-washed battered stone houses with flat roofs, black-framed windows, stacked firewood, prayer flags, terraced fields",
+  "life": "prayer flags snapping, barley drying, juniper smoke"
+ },
+ "newar": {
+  "look": "red-brick houses with richly carved timber windows and struts, tiered pagoda temples, paved ritual squares, sunken fountains",
+  "life": "butter lamps, marigold garlands, grain spread on the squares"
+ },
+ "indus-planned": {
+  "look": "regular baked-brick houses with courtyards, covered drains, wells, flat roofs and a raised brick citadel",
+  "life": "orderly calm, ox carts, copper and beads, bathing steps"
+ },
+ "javanese-courts": {
+  "look": "timber pavilions with high hipped roofs, red-brick split gates, walled compounds, banyan squares and ponds",
+  "life": "gamelan pavilions, frangipani, batik cloth, volcano on the horizon"
+ },
+ "mississippian": {
+  "look": "thatched wattle-and-daub houses around a plaza, great flat-topped earth mounds, a bastioned palisade",
+  "life": "smoke of the sacred fire, maize fields, shell and copper ornaments"
+ },
+ "al-andalus": {
+  "look": "whitewashed patio houses with tiled roofs, horseshoe arches, stucco lace and glazed tiles, orange trees, water channels",
+  "life": "water channels, lime-washed walls, orange trees, jasmine, glazed tiles"
+ },
+ "italian-comune": {
+  "look": "stone and brick palazzi, tall family towers, loggias, terracotta roofs, a paved piazza with a town hall",
+  "life": "banners on the towers, bells, market umbrellas, swifts"
+ },
+ "flemish-cloth-town": {
+  "look": "brick houses with stepped gables, a great cloth hall and belfry, canals, cobbled market",
+  "life": "dyed cloth on drying frames, barges, geraniums"
+ },
+ "rynek-town": {
+  "look": "colourful arcaded merchant houses with attic parapets around a big square, a town hall tower, steep tiled roofs",
+  "life": "fresh pastel façades, market umbrellas, horse carts, church bells"
+ },
+ "slavic-gord": {
+  "look": "log houses with shingled roofs, timber-laid streets, an earth-and-log rampart, wooden towers",
+  "life": "resin and woodsmoke, honey, furs, carved posts"
+ },
+ "caucasian-highland": {
+  "look": "stone tower houses, flat earth roofs, carved balconies, small drum-domed churches with conical caps",
+  "life": "vines on balconies, sheepskins, bread ovens"
+ },
+ "ethiopian-highland": {
+  "look": "stone houses with timber bands, round thatched tukuls, rock-hewn churches, tall carved stelae",
+  "life": "white cotton shawls, frankincense, eucalyptus and euphorbia, red rock"
+ },
+ "great-zimbabwe": {
+  "look": "curving dry-stone granite enclosures without mortar, round clay huts with thatch, a conical tower",
+  "life": "cattle, hearth smoke, soapstone birds, msasa trees"
+ },
+ "hausa-kano": {
+  "look": "sculpted earth houses with moulded relief façades, roof pinnacles, walled compounds, dye pits",
+  "life": "indigo dye pits, leather and brass, horsemen, reed screens"
+ },
+ "hadhrami-tower": {
+  "look": "dense mudbrick tower houses of five to eight storeys, white-limed upper floors, narrow deep streets",
+  "life": "palm groves at the wadi, honey and incense, goats"
+ },
+ "rajput-fort": {
+  "look": "honey sandstone havelis with carved balconies and lattice screens, roof pavilions, a fort above the town",
+  "life": "saffron and pink turbans, peacocks, camels, mirror work"
+ },
+ "dravidian-temple": {
+  "look": "towering painted gopurams, pillared halls, tiled houses with verandas along concentric streets, a lotus tank",
+  "life": "riot of painted gods, jasmine and oil lamps, rice-flour patterns at the doors, elephants"
+ },
+ "bagan": {
+  "look": "brick stupas and temples with gilded finials, teak houses on stilts, monasteries, dusty roads",
+  "life": "ox carts, palms, lacquer and saffron robes"
+ },
+ "vietnamese-citadel": {
+  "look": "timber tube houses with yin-yang tiled roofs, brick citadel gates, ponds, banyans and lotus",
+  "life": "silk lanterns, conical hats, boats of fruit, incense coils"
+ },
+ "tibetan-monastery": {
+  "look": "tiers of white and ochre-red battered buildings, black-framed windows, gilded roofs, prayer flags on a steep slope",
+  "life": "maroon robes, horns, butter lamps, incense"
+ },
+ "mongol-ordu": {
+  "look": "large white felt gers with blue ornaments, princely tents, standards, carts and horse lines on the steppe",
+  "life": "horse herds, blue silk scarves, dust and dung smoke, standards of horsehair"
+ },
+ "maori-pa": {
+  "look": "carved meeting houses with painted gables, raised storehouses, terraces, ditches and palisades of posts",
+  "life": "red ochre carvings, flax cloaks, steam from earth ovens, fern-green hills"
+ },
+ "pnw-plank-village": {
+  "look": "great cedar plank houses facing the shore, painted crests, totem poles, canoes on the beach",
+  "life": "cedar smoke, salmon racks, ravens, silver water"
+ },
+ "inuit-camp": {
+  "look": "snow houses, sod-and-whalebone winter dwellings, sleds, skin boats on racks",
+  "life": "dogs and sleds, skin boats, oil lamps inside the houses, drying meat"
+ },
+ "siberian-camp": {
+  "look": "conical chum tents of reindeer hide, sledges, reindeer pens, smoke over trampled snow or moss",
+  "life": "reindeer herds, sleds, hides on frames, smoke from the poles"
+ },
+ "guarani-village": {
+  "look": "long vaulted thatched great houses around a swept plaza, garden clearings in the forest",
+  "life": "red earth, hammocks, maize, birds and smoke of the great house"
+ },
+ "budj-bim": {
+  "look": "low round basalt-stone houses with timber and turf domes, eel channels and weirs across lava ground",
+  "life": "eel traps and smoking trees, reeds, black swans, volcanic stone"
+ },
+ "lizardfolk-swamp": {
+  "look": "woven reed domes and shell-studded huts on stilts, bone and hide ornaments, dugouts, egg pools",
+  "life": "primeval: torches, reed rafts, bone totems, nets, drying hides"
+ },
+ "merfolk-tidal": {
+  "look": "rounded dwellings of coral, shell and sea-worn stone, tidal pools, kelp gardens and sea-cave mouths",
+  "life": "pearl and coral, foam, sea anemones, tide pools, kelp gardens"
+ },
+ "giant-hold": {
+  "look": "colossal rough megalith halls, doors many metres high, boulder walls, huge hearths",
+  "life": "awe and scale: colossal doors and steps, bare rock, great fires, boulders"
+ },
+ "goblin-warren": {
+  "look": "ramshackle huts of scrap wood and hide clinging to a burrowed hillside, crooked ladders, tunnels, junk heaps",
+  "life": "chaotic and mischievous, greenish lanterns, smoke, mud and patched rags"
+ },
+ "american-grid": {
+  "look": "brick and stone office blocks, early skyscrapers, fire escapes, water tanks on roofs, brownstones, wide straight avenues",
+  "life": "big-city energy, steam from the manholes, yellow cabs, water tanks, shop signs",
+  "modern": true
+ },
+ "industrial-victorian": {
+  "look": "terraces of soot-stained brick, mills with tall chimneys, slate roofs, canals, railway viaducts, gas lamps",
+  "life": "factory smoke, soot-black brick, gas lamps, wagons, wash lines, railway steam",
+  "modern": true
+ },
+ "haussmannian": {
+  "look": "cream limestone apartment buildings of six storeys with iron balconies, grey zinc mansard roofs, tree-lined boulevards",
+  "life": "café terraces, chestnut trees, street lamps, zinc roofs and chimney pots, elegant traffic",
+  "modern": true
+ },
+ "belle-epoque": {
+  "look": "ornate stucco apartment palaces, corner domes, tiled mansards, glass-roofed arcades, tram boulevards and gardens",
+  "life": "trams, flower beds, café orchestras, gas and early electric lamps",
+  "modern": true
+ },
+ "mediterranean-modern": {
+  "look": "ochre and pale apartment blocks with chamfered corners, balconies, awnings, roof terraces, plane trees",
+  "life": "laundry and shutters, scooters, café tables, roof gardens",
+  "modern": true
+ },
+ "garden-city": {
+  "look": "cottages with steep tiled roofs, hedged gardens, curving green avenues, village greens",
+  "life": "fresh and peaceful, birdsong, hedges, bicycles, roses",
+  "modern": true
+ },
+ "art-deco-metropolis": {
+  "look": "stepped-back towers with vertical piers, chrome and limestone, geometric ornament, spires, elevated trains",
+  "life": "glamorous and monumental: gilded ornament, theatre marquees, period cars, elevated trains",
+  "modern": true
+ },
+ "modernist-functionalist": {
+  "look": "white concrete slabs on pilotis, ribbon windows, flat roofs, vast lawns and sculptural civic buildings",
+  "life": "lawns between the blocks, a few period cars, washing on the balconies, playgrounds",
+  "modern": true
+ },
+ "soviet-socialist": {
+  "look": "monumental Stalinist blocks with cornices and spires, long panel housing, wide avenues, squares with monuments",
+  "life": "red banners, trolleybuses, poplar fluff, monumental calm",
+  "modern": true
+ },
+ "american-suburbia": {
+  "look": "detached houses with driveways and pools, lawns, cul-de-sacs, strip malls, palm-lined roads and freeways",
+  "life": "sprinklers, pools flashing turquoise, parked cars",
+  "modern": true
+ },
+ "european-contemporary": {
+  "look": "brick and timber-clad apartment blocks around green courts, solar roofs, cycle streets, harbour baths",
+  "life": "bicycles, water, wood and brick, relaxed people-friendly streets",
+  "modern": true
+ },
+ "global-high-rise": {
+  "look": "dense glass and concrete towers on podiums, sky gardens, crowded lower streets, elevated roads and signs",
+  "life": "neon signs, buses, air conditioners, laundry, crowded pavements, roof gardens",
+  "modern": true
+ },
+ "gulf-contemporary": {
+  "look": "gleaming glass supertalls with sculptural crowns, sand-coloured villas, marinas, palm boulevards, multi-lane roads",
+  "life": "glass towers, highways, palm-lined boulevards, marinas, cranes",
+  "modern": true
+ },
+ "informal-urban-expansion": {
+  "look": "self-built brick and block houses with bare concrete, corrugated iron roofs, water tanks, tangled wires, busy earth lanes",
+  "life": "vivid and improvised, painted walls, washing lines, street food smoke, minibuses, music",
+  "modern": true
+ },
+ "eco-city": {
+  "look": "timber and glass buildings with planted roofs, solar panels, wind turbines, wetlands, car-free streets",
+  "life": "planted roofs, cyclists, wetlands, solar panels, community gardens",
+  "modern": true
+ },
+ "japanese-contemporary": {
+  "look": "small tightly packed houses and narrow buildings, tiled and flat roofs, utility poles, vending machines, bright signs, rail viaducts",
+  "life": "signs, cables, tiny gardens, quiet trains",
+  "modern": true
+ },
+ "chinese-megacity": {
+  "look": "ranks of high-rise housing, glass towers, elevated motorways, LED façades, older lane houses between",
+  "life": "LED façades, red lanterns in the old lanes, elevated roads full of traffic, scooters, street kitchens",
+  "modern": true
+ },
+ "korean-high-rise": {
+  "look": "numbered slab apartment towers, hillside brick villas with green roofs, neon commercial streets, wide avenues",
+  "life": "stacked neon signs on the shop streets, mountains behind the towers, delivery scooters, rooftop gardens",
+  "modern": true
+ },
+ "southeast-asian-tropical": {
+  "look": "shophouses, gilded temples, condominium towers, markets under awnings, tangled wires, canals and lush trees",
+  "life": "tuk-tuks, food carts, gilded temple roofs, tangled wires, potted palms",
+  "modern": true
+ },
+ "south-asian-metropolis": {
+  "look": "weathered concrete apartment blocks, painted houses with roof terraces, bazaars, colonial landmarks, packed streets",
+  "life": "rickshaws, painted trucks, kites, crowds and colour",
+  "modern": true
+ },
+ "latin-american-grid": {
+  "look": "low patio houses, balconied apartment blocks, churches, leafy plazas, painted façades on a regular grid",
+  "life": "painted façades, buses, plazas with vendors",
+  "modern": true
+ },
+ "latin-american-hillside": {
+  "look": "stacked colourful brick houses climbing steep slopes, stairs, cable cars, towers in the valley",
+  "life": "bright patchwork of houses, kites, cable cars, steep stairs full of life",
+  "modern": true
+ },
+ "north-african-contemporary": {
+  "look": "white apartment blocks with balconies, satellite dishes, Art Deco corners, minarets, palms",
+  "life": "awnings, cafés, palms",
+  "modern": true
+ },
+ "sub-saharan-african-metropolis": {
+  "look": "concrete villas and walled yards, office towers, vivid markets, corrugated roofs, red earth side streets",
+  "life": "vibrant markets, yellow minibuses, red dust, bold prints",
+  "modern": true
+ },
+ "middle-eastern-contemporary": {
+  "look": "pale limestone apartment cubes on hillsides, flat roofs with tanks, mosques, wide ring roads",
+  "life": "pale stone, cafés, roof water tanks, satellite dishes, plane trees",
+  "modern": true
+ },
+ "australian-suburban": {
+  "look": "single-storey brick houses with metal roofs and verandas, big plots, eucalyptus, swimming pools",
+  "life": "utes, lawns, verandas, eucalyptus, cockatoos",
+  "modern": true
+ },
+ "post-socialist-european": {
+  "look": "renovated panel blocks in pastel colours, restored old houses, new glass offices, tram lines",
+  "life": "mixed eras side by side, trams, kiosks, chestnut trees",
+  "modern": true
+ },
+ "cyberpunk": {
+  "look": "colossal layered megastructures and tightly packed towers bristling with antennas, ducts and air units, elevated highways and skybridges, holographic billboards and neon signs, landing pads, dense stalls at street level, flying vehicles between the towers",
+  "life": "neon signs in magenta, cyan and amber, holograms, steam from the vents, cables, food stalls, flying vehicles, layers of advertising",
+  "modern": true
+ },
+ "solarpunk": {
+  "look": "curved white and timber towers overflowing with terraces of plants, stained-glass solar panels, wind sails, canals, gardens and aerial trams",
+  "life": "bright and hopeful: planted terraces, birds, flowers, clean water, wind turbines and solar glass",
+  "modern": true
+ },
+ "dieselpunk": {
+  "look": "riveted steel and dark brick towers, gigantic factories, airship masts, exposed pistons and pipes, searchlights",
+  "life": "1930s machine age: heavy industry, brown smoke, riveted steel, airships, posters",
+  "modern": true
+ },
+ "dystopian-brutalism": {
+  "look": "immense raw concrete slabs and ziggurats, tiny repeated windows, watchtowers, empty plazas, walls and checkpoints",
+  "life": "cold and oppressive: stained concrete, surveillance towers, loudspeakers, floodlights",
+  "modern": true
+ },
+ "atompunk-retrofuturist": {
+  "look": "swooping googie roofs, domes, fins, starburst signs, monorails, atomic-age pastel towers and rocket pads",
+  "life": "optimistic 1950s space age, chrome, turquoise and coral",
+  "modern": true
+ },
+ "post-apocalyptic-ruins": {
+  "look": "collapsed towers and overgrown highways, shelters patched from scrap metal and tarpaulin, rusted vehicles, barricades",
+  "life": "desolate survival: dust, rust, weeds, scavenged barricades, small campfires",
+  "modern": true
+ },
+ "corporate-arcology": {
+  "look": "gigantic smooth self-contained pyramidal and terraced structures, glass atriums, internal gardens, logo light, automated transit",
+  "life": "immaculate and controlled: mirrored surfaces, logos, silent transit, perfect order",
+  "modern": true
+ },
+ "futuristic-space-colony": {
+  "look": "pressurised domes, modular habitats, connecting tubes, landing pads, solar arrays, greenhouses, rovers on bare ground",
+  "life": "frontier science fiction: airlocks, rovers, antennas, landing pads, dust",
+  "modern": true
+ },
+ "biopunk-organic-city": {
+  "look": "grown buildings of bone, chitin and living membrane, ribbed vaults, vein-like streets, pulsing pods and tendrils",
+  "life": "alien and alive: translucent membranes, luminous veins in greens and reds, slow organic growth",
+  "modern": true
+ },
+ "copper-bastide": {
+  "look": "planned plots of stone and brick houses with green-patinated copper roofs and gutters, arcades and small workshops",
+  "life": "verdigris roofs, coppersmiths, market awnings, vines, barrels"
+ }
+}

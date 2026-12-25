@@ -68,11 +68,12 @@ describe('GPT Image called from the page', () => {
 
 describe('battlemap geometry in the page', () => {
   const at = (cx: number, cy: number) => ({ projection: 'orthographic', camera: { cx, cy, scale: 5 }, viewport: { width: 1500, height: 1000 }, extentMetres: { width: 300, height: 200 } });
-  it('draws the grid on the metres of the world', () => {
+  it('starts the grid in the upper left corner, as the files of the virtual tabletops', () => {
     const lines = gridLines(at(1000, 500), { grid: 'square', cellMetres: 10 }, 1500, 1000);
     expect(lines).toHaveLength(31 + 21);
     expect(lines[0]).toEqual([0, 0, 0, 1000]);
-    expect(gridLines(at(1003, 500), { grid: 'square', cellMetres: 10 }, 1500, 1000)[0][0]).toBeCloseTo(35);
+    expect(gridLines(at(1003, 500), { grid: 'square', cellMetres: 10 }, 1500, 1000)).toEqual(lines);
+    expect(gridLines(at(0, 0), { grid: 'square', cellMetres: 1.5 }, 1500, 1000)[1][0]).toBeCloseTo(7.5);
     expect(gridLines(at(0, 0), { grid: 'none' }, 1500, 1000)).toEqual([]);
     expect(gridLines(at(0, 0), { grid: 'hex', cellMetres: 10 }, 1500, 1000).length).toBeGreaterThan(1000);
   });

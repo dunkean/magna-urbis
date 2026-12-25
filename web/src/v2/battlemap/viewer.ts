@@ -1,10 +1,14 @@
 /** The animated battlemap on screen: canvas, controls, pan and zoom, and the exports. renderer.ts draws. */
 import './battlemap.css';
+import { battlemapChoices, CELLS, keepBattlemapChoices, type BattlemapChoices } from '../../../../illustration/web/battle.mjs';
 import { setText, translate } from '../i18n';
 import { fileName, button, labelled, openDialog, range, saveFile } from './dom';
 import { T } from './messages';
 import { BattlemapRenderer, EFFECTS, type BattlemapPicture, type BattlemapState } from './renderer';
-import type { BattlemapScene, Frame } from './scene';
+import { mergeScenes, sameFrame, type BattlemapScene, type Frame } from './scene';
+import type { MapIdentity } from './store';
+import type { TableFormat } from './table';
+import type { World } from '../../gen/types';
 import { textHash } from './scene';
 
 /** The live view repeats after a minute; an exported loop is short. */
@@ -15,16 +19,47 @@ const LIVE_LOOP = 60,
 const STILL_SIDE = 8192,
   VIDEO_SIDE = 2560;
 
+const gridOf = ({ grid, cellMetres, gridColour, gridStrength }: BattlemapChoices): Pick<BattlemapState, 'grid' | 'cellMetres' | 'gridColour' | 'gridStrength'> => ({ grid, cellMetres, gridColour, gridStrength });
+
 export interface BattlemapViewer {
   renderer: BattlemapRenderer;
   state: BattlemapState;
   /** Draws the whole battlemap at `time` in the picture's own pixels. */
   still(time?: number): Promise<Blob>;
   loop(): Promise<Blob>;
+  /** The battlemap as a scene of a virtual tabletop. */
+  table(format: TableFormat): Promise<{ blob: Blob; extension: string }>;
   close(): void;
 }
 
-export function openViewer(name: string, pictures: readonly BattlemapPicture[], scene: BattlemapScene, start: Partial<Pick<BattlemapState, 'grid' | 'cellMetres'>> = {}): BattlemapViewer {
+/** The map a battlemap was made on, and the one now open: its walls and doors come from there. */
+export interface BattlemapPlace {
+  map: MapIdentity | undefined;
+  getWorld(): World | undefined;
+  /** The battlemap beyond a side of the one around `centre`, painted when there is none; `told` hears how it goes. */
+  extend?(direction: Direction, centre: { x: number; y: number }, told: (message: string) => void): Promise<ViewerPart | undefined>;
+}
+export type Direction = 'north' | 'south' | 'west' | 'east';
+/** A painted battlemap and what stands on it. */
+export interface ViewerPart extends BattlemapPicture {
+  scene: BattlemapScene;
+}
+const ARROWS: readonly [Direction, string][] = [
+  ['north', '▲'],
+  ['west', '◀'],
+  ['east', '▶'],
+  ['south', '▼'],
+];
+const TABLES: readonly [TableFormat, string][] = [
+  ['dd2vtt', 'Universal VTT · .dd2vtt'],
+  ['foundry', 'Foundry VTT 14 · Scene ZIP'],
+  ['roll20', 'Roll20'],
+  ['owlbear', 'Owlbear Rodeo'],
+];
+
+export function openViewer(name: string, parts: readonly ViewerPart[], place: BattlemapPlace): BattlemapViewer {
+  const pictures = [...parts];
+  let scene = mergeScenes(pictures.map(part => part.scene));
   const { dialog, body, tell } = openDialog('battlemap-viewer', T.title, () => stop());
   const heading = dialog.querySelector('h2')!;
   heading.removeAttribute('data-i18n');
@@ -46,19 +81,21 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
     dialog.close();
     throw error;
   }
-  const bounds = renderer.bounds,
-    density = Math.max(...pictures.map(p => p.image.width / p.frame.width));
+  let bounds = renderer.bounds;
+  const density = Math.max(...pictures.map(p => p.image.width / p.frame.width));
+  // Nothing flies and no cloud passes under the ground.
+  const sky = scene.ambience?.sky === false ? 0 : 1,
+    // The hour of the map, its lamps lit when it is at night.
+    hour = scene.ambience?.night ? 1 : 0;
   const state: BattlemapState = {
     time: 0,
     loop: LIVE_LOOP,
     view: bounds,
-    night: 0,
+    night: hour,
     wind: { angle: 0.45, speed: 0.8 },
     seed: textHash(JSON.stringify(scene.frames[0])),
-    effects: { water: 1, trees: 1, crops: 1, smoke: 1, birds: 1, clouds: 1, boats: 1, lights: 1 },
-    grid: 'none',
-    cellMetres: 1.5,
-    ...start,
+    effects: { water: 1, trees: 1, crops: 1, smoke: 1, birds: sky, clouds: sky, boats: 1, lights: 1 },
+    ...gridOf(battlemapChoices()),
   };
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let playing = !reduced,
@@ -133,6 +170,46 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
     request();
   });
 
+  // Beyond each side: the battlemap already painted there, or a new one.
+  if (place.extend) {
+    const arrows = ARROWS.map(([direction, sign]) => {
+      const arrow = document.createElement('button');
+      arrow.type = 'button';
+      arrow.className = `battlemap-arrow is-${direction}`;
+      arrow.textContent = sign;
+      arrow.title = `${translate(T[direction])}. ${translate(T.extendHelp)}`;
+      arrow.setAttribute('aria-label', translate(T[direction]));
+      arrow.onpointerdown = event => event.stopPropagation();
+      arrow.onclick = async () => {
+        for (const other of arrows) other.disabled = true;
+        try {
+          const part = await place.extend!(direction, centre, message => tell(message));
+          if (!part || !dialog.isConnected) return part?.image.close();
+          if (pictures.some(({ frame }) => sameFrame(frame, part.frame))) part.image.close();
+          else {
+            const scale = canvas.width / liveView().width;
+            pictures.push(part);
+            scene = mergeScenes(pictures.map(({ scene }) => scene));
+            renderer.setContent(pictures, scene);
+            bounds = renderer.bounds;
+            state.view = bounds;
+            // The same metres on the screen as before.
+            zoom = Math.max(1, scale / Math.min(canvas.width / bounds.width, canvas.height / bounds.height));
+          }
+          centre = { x: part.frame.x0 + part.frame.width / 2, y: part.frame.y0 + part.frame.height / 2 };
+          tell(translate(T.extended));
+          request();
+        } catch (error) {
+          tell(error instanceof Error ? error.message : String(error), true);
+        } finally {
+          for (const other of arrows) other.disabled = false;
+        }
+      };
+      return arrow;
+    });
+    stage.append(...arrows);
+  }
+
   /** Runs `work` on a canvas of the battlemap's own proportions; the live view comes back after it. */
   async function atOwnSize<R>(longest: number, work: () => Promise<R>): Promise<R> {
     if (exporting) throw new Error('An export is already running');
@@ -150,12 +227,12 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
       request();
     }
   }
-  const still = (time = state.time): Promise<Blob> =>
+  const still = (time = state.time, bare = false): Promise<Blob> =>
     atOwnSize(
       Math.min(STILL_SIDE, renderer.gl.getParameter(renderer.gl.MAX_RENDERBUFFER_SIZE) as number),
       () =>
         new Promise((resolve, reject) => {
-          renderer.draw({ ...state, time, view: bounds });
+          renderer.draw({ ...state, time, ...(bare && { grid: 'none', night: 0, effects: { ...state.effects, birds: 0, clouds: 0, smoke: 0 } }), view: bounds });
           canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error('PNG export failed'))), 'image/png');
         }),
     );
@@ -199,7 +276,51 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
       return new Blob(chunks, { type: 'video/webm' });
     });
 
+  // The table draws its own squares and its own night, and nothing that flies stays still in its picture.
+  const table = async (format: TableFormat): Promise<{ blob: Blob; extension: string }> => {
+    const { battlemapTable } = await import('./table'),
+      { night } = state;
+    return battlemapTable(place.getWorld(), { name: fileName(name), format, picture: await still(0, true), bounds, scene, map: place.map, cellMetres: state.cellMetres, light: night > 0.75 ? 'night' : night > 0.35 ? 'dusk' : 'day' });
+  };
+
   mountControls();
+  /** The grid of the app, over the picture at its true scale; its choices serve the next battlemaps too. */
+  function mountGrid(): void {
+    const box = document.createElement('fieldset'),
+      legend = document.createElement('legend'),
+      kind = document.createElement('select'),
+      cell = document.createElement('select'),
+      colour = document.createElement('input'),
+      change = (): void => {
+        Object.assign(state, { grid: kind.value, cellMetres: Number(cell.value), gridColour: colour.value, gridStrength: Number(strength.value) });
+        for (const control of [cell, colour, strength]) control.disabled = state.grid === 'none';
+        keepBattlemapChoices(gridOf(state as BattlemapChoices & BattlemapState));
+        request();
+      },
+      strength = range(0.1, 1, 0.05, state.gridStrength, change, T.gridStrength);
+    setText(legend, T.grid);
+    for (const [value, text] of [
+      ['square', T.square],
+      ['hex', T.hex],
+      ['none', T.noGrid],
+    ]) {
+      const option = document.createElement('option');
+      option.value = value;
+      setText(option, text);
+      kind.append(option);
+    }
+    for (const metres of CELLS) cell.append(new Option(metres === 1.5 ? '1.5 m · 5 ft' : `${metres} m`, String(metres)));
+    colour.type = 'color';
+    kind.setAttribute('aria-label', translate(T.grid));
+    kind.value = state.grid;
+    cell.value = String(state.cellMetres);
+    colour.value = state.gridColour;
+    kind.onchange = cell.onchange = colour.oninput = change;
+    for (const control of [cell, colour, strength]) control.disabled = state.grid === 'none';
+    box.className = 'battlemap-grid';
+    box.append(legend, kind, labelled(T.cell, cell), labelled(T.gridColour, colour), labelled(T.gridStrength, strength));
+    panel.append(box);
+  }
   function mountControls(): void {
     const redraw =
       <V>(set: (value: V) => void) =>
@@ -220,6 +341,7 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
       setText(note, T.reduced);
       panel.append(note);
     }
+    mountGrid();
     panel.append(
       labelled(
         T.time,
@@ -227,7 +349,7 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
           0,
           1,
           0.01,
-          0,
+          hour,
           redraw(v => (state.night = v)),
         ),
       ),
@@ -236,7 +358,7 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
       legend = document.createElement('legend');
     setText(legend, T.effects);
     effects.append(legend);
-    for (const effect of EFFECTS) {
+    for (const effect of EFFECTS.filter(effect => sky || (effect !== 'birds' && effect !== 'clouds'))) {
       const on = document.createElement('input'),
         apply = (): void => {
           state.effects[effect] = on.checked ? Number(strength.value) : 0;
@@ -278,32 +400,13 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
         ),
       ),
     );
-    const grid = document.createElement('select');
-    for (const [value, text] of [
-      ['none', T.noGrid],
-      ['square', T.square],
-      ['hex', T.hex],
-    ]) {
-      const option = document.createElement('option');
-      option.value = value;
-      setText(option, text);
-      grid.append(option);
-    }
-    grid.value = state.grid;
-    grid.onchange = redraw(() => (state.grid = grid.value as BattlemapState['grid']));
-    const cell = document.createElement('input');
-    Object.assign(cell, { type: 'number', min: '0.5', max: '100', step: '0.5', value: String(state.cellMetres) });
-    cell.oninput = redraw(() => {
-      if (cell.checkValidity() && Number(cell.value) > 0) state.cellMetres = Number(cell.value);
-    });
-    panel.append(labelled(T.grid, grid), labelled(T.cell, cell));
-    const exported = (control: HTMLButtonElement, work: () => Promise<Blob>, extension: string): void => {
+    const exported = (control: HTMLButtonElement, work: () => Promise<{ blob: Blob; extension: string }>): void => {
       const text = control.dataset.i18n!;
       control.disabled = true;
       setText(control, T.recording);
       work()
         .then(
-          blob => saveFile(blob, `${fileName(name)}.${extension}`),
+          ({ blob, extension }) => saveFile(blob, `${fileName(name)}.${extension}`),
           error => tell(error instanceof Error ? error.message : String(error), true),
         )
         .finally(() => {
@@ -311,10 +414,15 @@ export function openViewer(name: string, pictures: readonly BattlemapPicture[], 
           setText(control, text);
         });
     };
-    const film = button(T.exportLoop, () => exported(film, loop, 'webm')),
-      shot = button(T.exportStill, () => exported(shot, still, 'png'));
-    panel.append(film, shot);
+    const film = button(T.exportLoop, () => exported(film, async () => ({ blob: await loop(), extension: 'webm' }))),
+      shot = button(T.exportStill, () => exported(shot, async () => ({ blob: await still(), extension: 'png' }))),
+      format = document.createElement('select'),
+      tabletop = button(T.exportTable, () => exported(tabletop, () => table(format.value as TableFormat)));
+    for (const [value, text] of TABLES) format.append(new Option(text, value));
+    format.setAttribute('aria-label', translate(T.exportTable));
+    tabletop.title = translate(T.exportTableHelp);
+    panel.append(film, shot, tabletop, format);
   }
   request();
-  return { renderer, state, still, loop, close: () => dialog.close() };
+  return { renderer, state, still, loop, table, close: () => dialog.close() };
 }

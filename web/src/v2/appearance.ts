@@ -22,6 +22,7 @@ import type { World } from '../gen/types';
 import { type RenderTarget, type ResolveFlags, type ResolvedAppearance } from '../render/appearanceRecipe';
 import { resolveStyle } from '../render/style/resolve';
 import { getBuildingDetailPreference, getDisplayQuality } from '../render/displayQuality';
+import type { RoofMode } from '../render/roofMode';
 import { worldCapabilities } from './nativeProducts';
 import { presetComposition, validateComposition, withoutHiddenStyle } from '../render/composition';
 import { GROUND_STYLES, MAP_STYLES } from '../render/style';
@@ -152,7 +153,7 @@ export function settingsComposition(settings: V2Settings) {
 }
 
 /** The one place that turns settings + retained products into a resolved appearance (call per change, never per frame). */
-export function resolveSettingsAppearance(settings: V2Settings, world: World | undefined, target: RenderTarget, flags?: ResolveFlags): ResolvedAppearance {
+export function resolveSettingsAppearance(settings: V2Settings, world: World | undefined, target: RenderTarget, flags?: ResolveFlags & { buildingDetail?: RoofMode }): ResolvedAppearance {
   const o = settings.options;
   // V2 always renders a composition; a project without one starts from the preset of its map style.
   const appearance = { style: o.style, ...settings.appearance, composition: settingsComposition(settings) };
@@ -164,12 +165,12 @@ export function resolveSettingsAppearance(settings: V2Settings, world: World | u
   setLanduseForestTone(appearance.composition.vegetation.forestTone);
   const effectiveQuality = target === 'export' ? 'full' : getDisplayQuality();
   const resolved = resolveStyle(appearance, { mapStyle: o.style, contours: o.contours, landuse: o.landuse, labels: o.labels, legend: o.legend, forest: settings.terrain?.forest }, worldCapabilities(world), target, {
+    buildingDetail: getBuildingDetailPreference(),
     ...flags,
     effectiveQuality,
-    buildingDetail: getBuildingDetailPreference(),
     biome: displayBiomeName(settings, world),
   });
-  return resolved;
+  return flags?.buildingDetail ? { ...resolved, houseDetail: flags.buildingDetail } : resolved;
 }
 /** Classic-renderer / export display options derived from the resolved cartography. */
 export function resolvedDisplayOptions(r: ResolvedAppearance): V2ExportDisplay {

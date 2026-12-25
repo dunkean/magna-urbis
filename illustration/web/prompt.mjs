@@ -1,33 +1,13 @@
 /** The prompt of an illustration, compiled in the page: the same words as illustration/context.py, which serves the local
  * models. web/tests/illustrationDirect.test.ts holds both to the same text. */
 import { battlemapAvailability, groundFrame } from './framing.mjs';
+import CULTURES from './cultures.json';
+import STYLE_TABLE from './styles.json';
 
-export const STYLES = {
-  "parchment": "hand-drawn cartography on warm aged parchment, fine ink lines, restrained earth pigments, consistent paper texture",
-  "cadastre": "cadastral cartography, precise parcel boundaries and building footprints, crisp fine ink lines, neutral paper, restrained colors and clear road hierarchy",
-  "geographic": "physical geographic map, legible relief shading and elevation colors, natural terrain, clear coastlines, rivers and vegetation patterns",
-  "satellite": "realistic overhead satellite imagery, natural surface colors, physically plausible terrain and vegetation textures, clearly resolved roads, roofs and water",
-  "engraving": "fine copperplate engraving, delicate hatching, monochrome ink, precise architectural linework",
-  "watercolor": "fine-art watercolor, translucent washes, textured paper, delicate architectural details",
-  "fineart": "architectural oil painting, fine brushwork, rich restrained pigments, carefully resolved buildings, coherent natural light and soft atmospheric depth",
-  "photorealistic": "photorealistic landscape and architectural visualization, physically plausible materials, natural light",
-  "fineart-photo": "fine-art photorealistic photography, exquisite physically plausible material textures, carefully composed natural light, restrained cinematic color grading, realistic optics; deep focus for aerial views, no miniature or tilt-shift effect",
-  "rpg": "premium tabletop role-playing game environment illustration, hand-painted digital art, detailed culturally appropriate architecture, rich readable materials, controlled atmospheric light and clear environmental storytelling; fantasy follows the supplied world rather than adding invented castles or creatures",
-  "pencil": "black graphite pencil drawing on ivory paper, confident fine architectural linework, varied pencil pressure, layered cross-hatching and subtle tonal shading, monochrome, no colored pigments",
-  "atlas": "finely illustrated geographic atlas, clear terrain and settlement hierarchy, restrained natural colors"
-};
-const VISUAL_TRADITIONS = {
-  "egyptian-planned": "ancient Egyptian mudbrick courtyard houses, plastered facades with doorways and small windows, roof terraces with parapets, shaded lanes, palms and riverside cultivation",
-  "egyptian-organic": "ancient Egyptian mudbrick courtyard houses, plastered facades with doorways and small windows, roof terraces with parapets and shaded lanes",
-  "aztec": "pre-Columbian Mesoamerican masonry and lime plaster, flat roof terraces, enclosed courtyards and pedestrian causeways",
-  "inca": "pre-Columbian Andean stone buildings, carefully fitted masonry, compact courtyard compounds and stone terraces",
-  "roman-core": "ancient Roman courtyard houses, plastered masonry, tiled roofs and stone-paved streets",
-  "japanese": "medieval Japanese timber architecture, plastered walls, ceramic tiled roofs and enclosed gardens",
-  "japanese-jokamachi": "medieval Japanese timber architecture, plastered walls, ceramic tiled roofs and enclosed gardens",
-  "chinese": "traditional Chinese timber courtyard compounds, tiled roofs and clearly articulated walled precincts",
-  "european-organic": "medieval European masonry and timber houses, individually resolved pitched roofs and narrow pedestrian streets",
-  "medina": "North African courtyard houses, plastered masonry, roof terraces and narrow shaded lanes"
-};
+/** The words of each style; styles.json also holds its family and its name. */
+export const STYLES = Object.fromEntries(Object.entries(STYLE_TABLE).map(([id, style]) => [id, style.prompt]));
+/** Traditions named beside the main one when their buildings are seen. */
+const VISUAL_TRADITIONS = new Set(["egyptian-planned", "egyptian-organic", "aztec", "inca", "roman-core", "japanese", "japanese-jokamachi", "chinese", "european-organic", "medina"]);
 const FIDELITY = {
   "strong": "Keep the source framing, street topology, block and parcel boundaries, shoreline, river courses, bridges and landmark positions. Freely enrich the buildings, materials, vegetation and fine details within that fixed plan, in the requested style.",
   "balanced": "Keep the source framing, street topology, urban blocks, water courses and landmark positions. Freely reinterpret architecture, materials and small details within that plan, in the requested style.",
@@ -260,6 +240,16 @@ function settlementKind(population, size) {
   return { hamlet: 'hamlet', village: 'village', town: 'town', city: 'city', capital: 'city' }[size] ?? 'settlement';
 }
 
+/** The town the picture is about: the most populated one in sight. */
+const mainSettlement = context => list(context.settlements).filter(s => s && typeof s === 'object' && !Array.isArray(s)).reduce((best, s) => (!best || (number(s.population) ?? 0) > (number(best.population) ?? 0) ? s : best), undefined) ?? {};
+const mainCulture = context => {
+  const primary = mainSettlement(context), architecture = record(context.architecture);
+  return primary.urbanCulture || primary.culture || record(context.generation).culture || list(architecture.traditions).find(c => typeof c === 'string') || record(architecture.settings).culture;
+};
+/** How the main culture builds and what its towns feel like (cultures.json). */
+const cultureOf = context => (Object.hasOwn(CULTURES, mainCulture(context) ?? '') ? CULTURES[mainCulture(context)] : {});
+const isUnderground = context => /underdark|cavern/.test([record(context.environment).biome, context.biome, record(context.generation).biome, record(context.environment).relief].join(' '));
+
 function describeScene(context) {
   const environment = record(context.environment), generation = record(context.generation), architecture = record(context.architecture), visibleScene = record(context.visibleScene);
   const settlements = list(context.settlements).filter(s => s && typeof s === 'object' && !Array.isArray(s)), sentences = [];
@@ -270,12 +260,12 @@ function describeScene(context) {
   const snow = environment.snowCover === true || environment.snow === true || ['snow-covered', 'snow covered', 'snowy', 'enneig'].some(term => biome.toLowerCase().includes(term));
   if (snow && mountains) terrain = 'snow-covered mountains';
   const setting = [climate, terrain].filter(Boolean).join(' ');
-  const primary = settlements.reduce((best, s) => ((number(s.population) ?? 0) > (number(best.population) ?? 0) ? s : best), settlements[0] ?? {});
+  const primary = mainSettlement(context);
   const configuredCity = visibleScene.measured !== true && generation.workflow !== 'environment' && !!generation.culture;
   const hasCity = !!(settlements.length || configuredCity || list(architecture.traditions).length || visibleScene.sampledBuildings);
   let traditions = list(architecture.traditions).filter(c => typeof c === 'string');
   const explicit = record(architecture.settings).culture;
-  const cultureId = primary.urbanCulture || primary.culture || generation.culture || traditions[0] || explicit;
+  const cultureId = mainCulture(context);
   const era = primary.era || generation.era || architecture.era || record(record(architecture.settings).house_config).era;
   const culture = hasCity ? culturalIdentity(cultureId, primary.cultureDescription || generation.cultureDescription, era) : '';
   const population = number(primary.population !== undefined ? primary.population : generation.population);
@@ -292,6 +282,13 @@ function describeScene(context) {
   if (environment.ambience === 'night') summary += ' The captured scene is at night.';
   sentences.push(summary);
   if (cameraDetails) sentences.push(cameraDetails);
+  const { look, life } = hasCity ? cultureOf(context) : {};
+  if (look) sentences.push(`Its architecture: ${look}.`);
+  const second = hasCity && mainCulture(context) === generation.culture && Object.hasOwn(CULTURES, generation.secondCulture ?? '') ? CULTURES[generation.secondCulture] : undefined;
+  if (second) sentences.push(`Other quarters are of a second culture, ${culturalIdentity(generation.secondCulture)}: ${second.look}; ${second.life}.`);
+  if (isUnderground(context)) sentences.push('The whole place lies in an immense underground cavern: rock walls and stalactites fade into darkness, and there is no sky, no sun, no daylight and no green vegetation. All light comes from lamps, fires, glowing fungi and crystals.');
+  if (life) sentences.push(`Its daily life and objects, outdoors and where they suit the season and the hour: ${life}.`);
+  if (environment.moment) sentences.push(String(environment.moment));
   if (biome) sentences.push(environment.biomeEvidence ? `The available biome estimate is ${biome}.` : `The landscape biome is ${biome}.`);
   if (environment.environment && environment.environment !== 'mixed') sentences.push(`The surrounding ground environment is ${words(environment.environment)}.`);
   if (snow && !mountains) sentences.push('Snow cover is part of the scene.');
@@ -313,7 +310,7 @@ function describeScene(context) {
   });
   if (!settlements.length && configuredCity && number(generation.population)) sentences.push(`The configured whole-settlement population is approximately ${whole(generation.population)} inhabitants; only the portion shown in the image should be depicted.`);
   // A sampled building recipe is not a second urban culture: a generic fort must not turn an Aztec city into a Rajput one.
-  traditions = unique(traditions.filter(c => !cultureId || c === cultureId || c === explicit || Object.hasOwn(VISUAL_TRADITIONS, c)).map(c => culturalIdentity(c, undefined, era)));
+  traditions = unique(traditions.filter(c => !cultureId || c === cultureId || c === explicit || VISUAL_TRADITIONS.has(c)).map(c => culturalIdentity(c, undefined, era)));
   if (traditions.length) sentences.push(`Visible building traditions include ${traditions.slice(0, 8).join(', ')}.`);
   const roofs = list(architecture.roofSystems).filter(r => typeof r === 'string').map(words);
   if (roofs.length) sentences.push(`Visible roof forms include ${roofs.slice(0, 10).join(', ')}.`);
@@ -349,6 +346,14 @@ function scaleDirection(context) {
   return parts.join(' ');
 }
 
+/** What the map knows of the place (web/src/v2/battlemap/facts.ts), and which of the images sent is its coloured key: the
+ * second one, or the third when a battlemap is extended. 0: no key is sent. */
+function placeKnowledge(context, layerImage) {
+  const blocks = list(context.battlemapFacts).filter(block => typeof block === 'string' && block);
+  if (layerImage > 1 && context.layerWords) blocks.push(`IMAGE ${layerImage} IS A COLOUR-CODED KEY of ${layerImage === 3 ? 'image 2, the procedural layout' : 'image 1'}, aligned with it pixel for pixel. It only says WHAT each area is: never paint its flat colours, and give every floor the natural colour of its own material whatever its colour in the key. ${context.layerWords}.`);
+  return blocks.map(block => `\n\n${block}`).join('');
+}
+
 const PROMPT_LIMIT = 28000;
 /** The description and the prompt sent to GPT Image. `settings` are the fields of the dialog. */
 export function compilePrompt(source, settings) {
@@ -363,15 +368,20 @@ export function compilePrompt(source, settings) {
     if (override.length > PROMPT_LIMIT) throw Error(`Le prompt personnalisé est limité à ${PROMPT_LIMIT} caractères pour ce moteur.`);
     return { description, prompt: override.trim(), style, customized: true, battlemap };
   }
+  const opened = number(record(context.visibleScene).openedHouses) > 0;
   const kind = grid === 'hex' ? 'hexagonal' : 'square';
   const purpose = !tactical ? 'Create a finished environment illustration of precisely the captured area. '
     : 'Create a playable tabletop RPG battlemap of precisely the captured area. Preserve the source camera and ground footprint, with readable walkable ground, doorways, paths, cover and obstacles at human encounter scale. '
-      + 'Keep roofs, walls and courtyards where shown; do not invent interiors, remove roofs or change street widths. Use clear restrained lighting, crisp ground detail and minimal atmospheric occlusion. '
+      + (opened ? 'Some houses are shown cut open, without their roof: their floors, inner walls, doors and windows are drawn. Keep every one of them open, never put a roof back, never move, add or remove an inner wall or a door; give their floors the material of the place and furnish each room plausibly, leaving the doorways clear. Keep the roofs of the other houses. Do not change street widths. '
+        : 'Keep roofs, walls and courtyards where shown; do not invent interiors, remove roofs or change street widths. ')
+      + (record(context.environment).moment ? 'Keep the ground crisp and readable, with minimal atmospheric occlusion. ' : 'Use clear restrained lighting, crisp ground detail and minimal atmospheric occlusion. ')
+      + 'The atmosphere of the place shows in its objects, materials and light: no person and no animal. '
       + `No tokens, characters, UI, coordinates, labels, decorative borders or drawn grid. Tactical scale: ${fixed(cellMetres, 2)} m per ${kind} cell. `
       + (kind === 'hexagonal' ? 'For hexagons this is the distance between opposite faces and between neighbouring cell centres. ' : '')
       + 'Generate gridless artwork: never paint grid lines, cell outlines or coordinate marks into the image. '
       + (grid !== 'none' ? 'The application overlays a single measured grid after generation. ' : 'No grid will be drawn. ');
-  const camera = (context.projection ?? 'orthographic') === 'orthographic' ? 'Keep a strictly top-down orthographic map; do not introduce a horizon or perspective.' : 'Keep the source camera angle and projection.';
+  const camera = tactical && number(context.standingDegrees) > 0 ? 'Keep the source camera exactly: it looks straight down from above the middle of the picture, so what stands near the middle is seen from above and what stands towards the edges leans slightly outwards and shows its inner wall faces. The ground itself is a flat plan at one scale. Do not introduce a horizon.'
+    : (context.projection ?? 'orthographic') === 'orthographic' ? 'Keep a strictly top-down orthographic map; do not introduce a horizon or perspective.' : 'Keep the source camera angle and projection.';
   const prompt = 'Edit the supplied source image itself, using it as the authoritative visual reference. '
     + 'Reproduce this same place in the requested artistic style; do not create a different scene merely inspired by the description. '
     + `\n\nScene description: ${description.slice(0, 18000)}\n\n${scaleDirection(context)}\n\n${purpose}\n\n`
@@ -381,8 +391,12 @@ export function compilePrompt(source, settings) {
     + 'Achieve a finished, high-quality image in the requested style; replace neutral placeholder surfaces and simple block masses with rich, coherent visual detail. '
     + 'Where the description is incomplete or ambiguous, follow the source image. Do not infer weather, snow or a different biome from the culture alone. '
     + 'Use the specified architectural traditions without replacing the actual buildings with generic European castles or stereotypical monuments. '
+    + 'The season, the hour, the weather and the direction of the light are those of the map and of the source image: keep them, whatever the culture or the style suggests, and add no sunset, night, fog, rain or snow of your own. '
+    + 'Any lettering on the source image is a label of the map, not part of the place: leave it out and paint what lies under it. '
     + 'Keep distinct cultural districts in their original locations. Only depict features visible at this scale. '
-    + 'Do not add labels, text, legends, UI, watermarks, modern vehicles or modern infrastructure unless explicitly part of the scene. '
-    + `Additional artistic request: ${String(settings.instruction ?? '').trim().slice(0, 3000) || 'None.'}`;
+    + (cultureOf(context).modern ? 'Vehicles, street furniture, signs and infrastructure of that period belong in the streets. Do not add labels, legends, UI or watermarks. '
+      : 'Do not add labels, text, legends, UI, watermarks, modern vehicles or modern infrastructure unless explicitly part of the scene. ')
+    + `Additional artistic request: ${String(settings.instruction ?? '').trim().slice(0, 3000) || 'None.'}`
+    + (tactical ? placeKnowledge(context, Number(settings.layerImage ?? 0)) : '');
   return { description, prompt: prompt.slice(0, PROMPT_LIMIT), style, customized: false, battlemap };
 }
