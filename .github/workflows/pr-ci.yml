@@ -66,6 +66,7 @@ jobs:
         run: |
           wasm-pack build crates/wasm --target web --out-dir ../../pkg/wasm --release --no-opt -- --locked
           wasm-pack build crates/houses-wasm --target web --out-dir ../../pkg/houses --release --no-opt -- --locked
+          wasm-pack build crates/interiors-wasm --target web --out-dir ../../pkg/interiors --release --no-opt -- --locked
       - name: Check TypeScript
         working-directory: web
         run: npm run typecheck

@@ -216,6 +216,17 @@ impl Building {
             let wall = walls.iter().find(|b| b.b.is_none() && dist(b.p, p) + dist(p, b.q) < b.length() + 0.01 && dist(b.p, p) > w / 2.0 + 0.1 && dist(p, b.q) > w / 2.0 + 0.1);
             wall.map(|b| (b.a, p, d, w))
         });
+        let mut fixed = Fixed { flights: flights.iter().enumerate().filter(|(i, _)| high(*i) > 1).filter_map(|(_, f)| f.clone()).collect(), hearths: vec![], yard: self.yard };
+        // Nobody comes in against the steps: the door slides along its front.
+        let mut score = 0.0;
+        let front = front.map(|(cell, p, d, w)| {
+            if fixed.clear(p, d, w) {
+                return (cell, p, d, w);
+            }
+            let aside = doors::beside(cell, &walls, &fixed, (p, d, w));
+            score -= if aside.is_none() { 25.0 } else { 0.0 };
+            aside.map_or((cell, p, d, w), |q| (cell, q, d, w))
+        });
         // Most drafts fall here, before anything opens in a wall.
         let welcomes = front.is_some_and(|f| {
             // Customers come in by the shop, guests by the hall.
@@ -227,8 +238,7 @@ impl Building {
         }
         // Nor does it go further when the rooms do not join: hearths only make it harder.
         if strict && bar < usize::MAX {
-            let bare = Fixed { flights: flights.iter().flatten().cloned().collect(), hearths: vec![], yard: self.yard };
-            let (doors, reached) = doors::doors(&low, &walls, &bare, front);
+            let (doors, reached) = doors::doors(&low, &walls, &fixed, front);
             let sketch = Storey { rooms: rooms(&low), doors, stairs: vec![], ..Storey::default() };
             if lost(&reached, 0).len() + check::outdoors(&sketch).len() > bar {
                 return None;
@@ -236,8 +246,6 @@ impl Building {
         }
         let upper: Vec<(Vec<Space>, Vec<Border>)> = (1..total).map(|s| self.spaces(cells(s), true)).collect();
         let above: Vec<Space> = upper.iter().flat_map(|u| u.0.iter().cloned()).collect();
-        let mut fixed = Fixed { flights: flights.iter().enumerate().filter(|(i, _)| high(*i) > 1).filter_map(|(_, f)| f.clone()).collect(), hearths: vec![], yard: self.yard };
-        let mut score = 0.0;
         let cooks = low.iter().any(|s| s.kind == Use::Kitchen);
         for (kind, wide) in [(Use::Hall, 1.7), (Use::Kitchen, 1.7), (Use::Workshop, 1.7), (Use::Parlour, 1.2), (Use::Host, 1.2)] {
             for cell in (0..low.len()).filter(|&i| low[i].kind == kind) {

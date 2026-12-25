@@ -94,7 +94,7 @@ pub struct Fixed {
 
 impl Fixed {
     /// The floor in front of a door at `at` (0.75 m on each side of the wall) is free.
-    fn clear(&self, p: Point, along: Point, width: f64) -> bool {
+    pub fn clear(&self, p: Point, along: Point, width: f64) -> bool {
         let across = at(-along.y, along.x);
         let zone = quad(step(step(p, along, -width / 2.0), across, -0.75), along, across, width, 1.5);
         !self.flights.iter().map(|f| &f.outline).chain(&self.hearths).any(|o| overlap(&zone, o, 0.03))
@@ -258,6 +258,18 @@ fn extra(spaces: &[Space], borders: &[Border], fixed: &Fixed, doors: &mut Vec<Do
             }
         }
     }
+}
+
+/// A clear place for the front door in the same front of its room, within a few steps of the wished one.
+pub fn beside(cell: usize, borders: &[Border], fixed: &Fixed, (p, d, width): (Point, Point, f64)) -> Option<Point> {
+    borders
+        .iter()
+        .filter(|b| b.a == cell && b.b.is_none() && b.free)
+        .filter(|b| { let u = dir(b.p, b.q); (u.x * d.x + u.y * d.y).abs() > 0.98 && ((b.p.x - p.x) * d.y - (b.p.y - p.y) * d.x).abs() < 0.3 })
+        .filter_map(|b| place(b, width, fixed, &[], |q, _| dist(p, q)))
+        .filter(|x| x.2 < 5.0)
+        .min_by(|a, b| a.2.total_cmp(&b.2))
+        .map(|x| x.0)
 }
 
 /// The front door: on the outer wall of the building nearest to where people come from.

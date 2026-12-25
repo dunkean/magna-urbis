@@ -4174,6 +4174,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "magna-urbis-interiors-wasm"
+version = "0.1.0"
+dependencies = [
+ "magna-urbis-interiors",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "magna-urbis-local"
 version = "0.1.0"
 dependencies = [

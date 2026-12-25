@@ -217,11 +217,11 @@ pub fn of(role: &str, area: f64) -> Option<&'static Recipe> {
         &MANSION
     } else if has(&["dwelling.farm"]) {
         &FARM
-    } else if has(&["dwelling.shop", "tenement"]) {
+    } else if has(&["dwelling.shop", "tenement", "insula"]) {
         &SHOP
     } else if role.starts_with("craft.") {
         &CRAFT
-    } else if has(&["dwelling.house", "dwelling.row", "townhouse", "mansion"]) {
+    } else if role.starts_with("dwelling.") {
         &HOUSE
     } else {
         return None;

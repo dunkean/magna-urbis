@@ -1,5 +1,5 @@
 // Browser builds of the WASM crates:
-//   pkg/wasm, pkg/houses  single thread
+//   pkg/wasm, pkg/houses, pkg/interiors  single thread
 //   pkg/wasm-threads      shared memory + wasm-bindgen-rayon pool (`threads` feature), thread-caching
 //                         allocator, panic=unwind with wasm exception handling. Needs nightly flags:
 //                         RUSTC_BOOTSTRAP=1 on the pinned stable toolchain and `-Z build-std` (rust-src).
@@ -58,6 +58,7 @@ const BASE_FEATURES = ['--enable-bulk-memory', '--enable-nontrapping-float-to-in
 const CRATES = {
   wasm: { pkg: 'magna-urbis-wasm', out: { single: 'pkg/wasm', threads: 'pkg/wasm-threads' } },
   'houses-wasm': { pkg: 'magna-urbis-houses-wasm', out: { single: 'pkg/houses' } },
+  'interiors-wasm': { pkg: 'magna-urbis-interiors-wasm', out: { single: 'pkg/interiors' } },
 };
 export const VARIANTS = {
   single: {
@@ -181,13 +182,14 @@ export async function buildWasmVariants({ threads = true, dev = false } = {}) {
   }
 }
 
-// node wasmVariants.mjs [single] [threads] [--houses] [--dev]
+// node wasmVariants.mjs [single] [threads] [--houses] [--interiors] [--dev]; --interiors without a name builds the floor plans alone
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const dev = args.includes('--dev');
   const names = args.filter(arg => !arg.startsWith('--'));
   const builds = (names.length ? names : ['single', 'threads']).map(name => [name, 'wasm']);
   if (args.includes('--houses')) builds.push(['single', 'houses-wasm']);
+  if (args.includes('--interiors')) builds.splice(names.length ? builds.length : 0, names.length ? 0 : 2, ['single', 'interiors-wasm']);
   (async () => { for (const [name, crate] of builds) await buildWasmVariant(name, { crate, dev }); })()
     .catch(error => { console.error(error.message); process.exitCode = 1; });
 }

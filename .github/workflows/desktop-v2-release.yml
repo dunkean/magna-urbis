@@ -74,6 +74,7 @@ jobs:
           path: |
             rust/pkg/wasm
             rust/pkg/houses
+            rust/pkg/interiors
             rust/pkg/neural-web
             rust/target/release/magna-urbis-local
             rust/target/release/magna-urbis-neural
@@ -104,6 +105,7 @@ jobs:
           path: |
             rust/pkg/wasm
             rust/pkg/houses
+            rust/pkg/interiors
             rust/pkg/neural-web
             rust/target/release/magna-urbis-local
             rust/target/release/magna-urbis-neural
