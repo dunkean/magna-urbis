@@ -202,8 +202,8 @@ const ZONES: readonly (readonly [string, ZoneClimate])[] = [
       herb: [
         [1.12, 1.0, 0.74],
         [1.04, 1.02, 0.8],
-        [0.72, 1.14, 0.74],
-        [0.92, 1.08, 0.78],
+        [0.82, 0.98, 0.72],
+        [0.95, 1.0, 0.76],
       ],
       leaf: [0.3, 0.55, 1.0, 0.8],
       wet: [0.2, 0.6, 1.6, 1.1],
@@ -267,7 +267,7 @@ interface Calendar {
 
 /**
  * A herb ratio to summer as the map colours take it. A dry season that reddens the herbs far past their green (the savanna's,
- * red 1.56, green 0.88 of summer) turned summer-green paint pink: there green is raised toward red / 1.4 and blue held under
+ * red 1.37, green 1.02 of summer) turned summer-green paint pink: there green is raised toward red / 1.4 and blue held under
  * 0.8 of green, so dry grass reads ochre. Milder warm shifts (temperate autumn and winter) are left as they are.
  */
 export function ochreHerb([r, g, b]: readonly number[]): [number, number, number] {
@@ -286,10 +286,19 @@ export function groundBiomeTints(zone: string) {
 export function season(ctx: GroundBakeContext) {
   const { recipe } = ctx;
   const surface = recipe.terrain?.kind === 'surface' ? recipe.terrain : undefined;
-  const zoneIndex = surface?.zone ? ZONES.findIndex(([name]) => name === surface.zone) : -1;
+  return zoneSeason(surface?.zone ?? undefined, surface?.calendar as Calendar | undefined, recipe.climate.date);
+}
+
+/** The tint of a zone's painted crowns and the colour of its open sward at a date: the standing trees seen from afar take both (world/treesLayer.ts). */
+export function woodColours(zone: string | undefined, calendar: Calendar | undefined, at: number): { canopy: readonly number[]; open: readonly number[] } {
+  const { art, herb } = zoneSeason(zone, calendar, at);
+  return { canopy: art[4].slice(0, 3), open: herb.map((v, i) => v * art[2][i]) };
+}
+
+function zoneSeason(zone: string | undefined, calendar: Calendar = {}, at: number) {
+  const zoneIndex = zone ? ZONES.findIndex(([name]) => name === zone) : -1;
   const year = ZONES[Math.max(0, zoneIndex)][1];
-  const calendar: Calendar = (surface?.calendar as Calendar | undefined) ?? {};
-  const date = ((recipe.climate.date % 1) + 1) % 1;
+  const date = ((at % 1) + 1) % 1;
   const phase = date * 4;
   const quarter = Math.min(3, Math.floor(phase));
   const next = (quarter + 1) % 4;

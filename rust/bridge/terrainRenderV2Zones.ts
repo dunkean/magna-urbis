@@ -159,8 +159,8 @@ export const ZONE_SEASONS: Readonly<Record<ClimateZone, ZoneSeason>> = {
     herb: [
       [1.12, 1, 0.74],
       [1.04, 1.02, 0.8],
-      [0.72, 1.14, 0.74],
-      [0.92, 1.08, 0.78],
+      [0.82, 0.98, 0.72],
+      [0.95, 1, 0.76],
     ],
     leaf: [0.3, 0.55, 1, 0.8],
     seaIce: NO_ICE,
