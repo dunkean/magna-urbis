@@ -1,5 +1,8 @@
 ## Alpha 0.3.26
 
+- A view at rest finishes sooner in Chrome: houses, trees and names waited about a quarter of a second between each step of their preparation.
+- A new street in a town whose quarter you had changed no longer empties the blocks around it, and blocks that only touch the street keep their houses.
+- In the tilted view, a click finds the house under the pointer again in towns with street or harbour furniture: the furniture of the whole town used to answer in its place.
 - New interface (beta), beside the two others: the map fills the page, with the tools at the bottom and a card next to the object you click. Open it with New interface; the choice is remembered.
 - New interface: the published page starts with it. A built page could wait forever on its loading screen.
 - New interface: every setting in one panel, with a search, a Changed filter, and what each redraw replaces and keeps. Light and dark themes, and a phone layout.
@@ -40,6 +43,8 @@
 - Sea painted inland makes a lake of the painted size.
 - Painting water near a town no longer redraws it unless its own shore changes, and a redrawn town is named.
 - Painting a lake no longer brings out another small lake elsewhere on the map.
+- Painting a lake leaves the other rivers on their courses, so it no longer redraws a distant town. Rivers bend differently from before on every map, including maps you already made.
+- Growth history: a walled town keeps an outer wall at its later dates. The wall could vanish when a quay, a landing or a new street came close to a gate, or when the town had two adjoining walls.
 - Water painted over a town or a farm says why the ground stays dry.
 - A seed longer or shorter than six characters says which seed it became, and that the same word always gives the same land.
 - The People field keeps to sensible numbers and shows the one it kept.
