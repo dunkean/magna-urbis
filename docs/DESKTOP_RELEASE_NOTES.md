@@ -1,6 +1,7 @@
 ## Alpha 0.3.26
 
 - Floor plans: click any building, in a town or alone in the countryside, then Floor plans. Each storey opens in 3D with the roof taken off, beside its plan: rooms, doors, windows, stairs and hearths, down to the latrines and the attic.
+- New interface: the card of a building shows it in 3D, turning: whole with its roof, or opened at the storey you choose. Drag to turn it, scroll to come closer. It works for the houses of the towns, the farms, and the towers and gates of the walls.
 - Floor plans: Another layout draws other rooms between the same walls, and the project keeps the choice. A storey is saved as a picture, or as a file for a virtual tabletop with its walls and doors.
 - Illustrations: thirty-one styles in five families, from photograph, film still and photorealistic fine art to watercolour, engraving, comic, pixel art, illuminated medieval map and sixteenth-century city view.
 - Illustrations: every culture brings its architecture, its objects and its daily life to the picture, and the season and the hour are those of the map.
@@ -18,11 +19,18 @@
 - Battlemaps: Roofs off shows the ground floor of the houses in the frame, and their walls and doors go with the file of a virtual tabletop.
 - Roofs off, beside 3D: every building in sight opens on the map itself, in 2D and in 3D, and + and − change the storey. Houses, churches, palaces, castles, towers, barns, workshops, farms and lone buildings all have rooms.
 - Floor plans: great buildings look like what they are. A church is one open nave with its pews, pillars, choir and altar, a mosque has its prayer hall and court, a temple its statue and porch; theatres, baths, libraries, prisons, stables, mills, castles and town halls have their own layout and furniture, in the plan and in 3D.
+- Floor plans: the wings and the upper floors of great buildings have corridors, stair halls and a privy: town halls, schools, monasteries, palaces, keeps, libraries, hotels. One used to cross every room to reach the last, and the first floor of a palace was a single room.
+- Tabletop export: Roofs off follows the map. With the roofs off on the map, the scene opens the same houses, with their walls and doors.
 - Floor plans: towers, yurts, round huts and granaries keep one round room to a storey, and the towers and gatehouses of the town walls open with Roofs off. Some hotels, taverns, caravanserais and baths that failed to open now do.
 - Roofs off: a slider beside the storeys chooses how far around the middle of the view the roofs come off, 120 m at first. Fewer open houses, lighter view.
 - Edits follow one another: a wall, a street, a quarter or a block changed after a house no longer stops on "House edit refused". The use, style and shape given to a house follow its lot when the lot is cut again, and one that no longer fits is left aside and told.
 - Water: the shore follows the Sea and Dry land brushes while you paint, in both directions. Rivers, roads and towns are computed when you let go.
 - Roads: the road tool shows every regional road in the colour of its class, and holds the number of highways, main roads and local roads that leave the map, with one button to make them again.
+- Roads made again, or water painted over a road, no longer remove the farm lanes from a map whose roads had been edited by hand.
+- A stroke of sea, land or lake drawn while the last one is being applied follows it instead of being lost.
+- One press on 3D leaves a walk or a flight for the map. It took up to three.
+- An open card changes its language with the rest of the page, and about two hundred texts that stayed English in German, Italian, Korean and Polish are translated.
+- The sources of an imported real place are no longer hidden by the scale, and in the full interface the camera controls of the tilted view stay on the screen.
 - Seasons: the twelve months are back, under the pictures of the four seasons.
 - New interface: the camera and the view bar fold away, seasons included. While walking or flying, the speed shows its value, and + and − change it.
 - A biome chosen on a finished map always repaints it at once, even when its style had a biome of its own.
