@@ -17,9 +17,22 @@
 - Illustration: on a page served by your own computer, or in the desktop app, pictures can be painted by Codex on this computer instead of an API key. It uses the Codex account and takes two to five minutes.
 - Battlemaps: Roofs off shows the ground floor of the houses in the frame, and their walls and doors go with the file of a virtual tabletop.
 - Roofs off, beside 3D: every building in sight opens on the map itself, in 2D and in 3D, and + and − change the storey. Houses, churches, palaces, castles, towers, barns, workshops, farms and lone buildings all have rooms.
+- Floor plans: great buildings look like what they are. A church is one open nave with its pews, pillars, choir and altar, a mosque has its prayer hall and court, a temple its statue and porch; theatres, baths, libraries, prisons, stables, mills, castles and town halls have their own layout and furniture, in the plan and in 3D.
+- Floor plans: towers, yurts, round huts and granaries keep one round room to a storey, and the towers and gatehouses of the town walls open with Roofs off. Some hotels, taverns, caravanserais and baths that failed to open now do.
+- Roofs off: a slider beside the storeys chooses how far around the middle of the view the roofs come off, 120 m at first. Fewer open houses, lighter view.
+- Edits follow one another: a wall, a street, a quarter or a block changed after a house no longer stops on "House edit refused". The use, style and shape given to a house follow its lot when the lot is cut again, and one that no longer fits is left aside and told.
+- Water: the shore follows the Sea and Dry land brushes while you paint, in both directions. Rivers, roads and towns are computed when you let go.
+- Roads: the road tool shows every regional road in the colour of its class, and holds the number of highways, main roads and local roads that leave the map, with one button to make them again.
+- Seasons: the twelve months are back, under the pictures of the four seasons.
+- New interface: the camera and the view bar fold away, seasons included. While walking or flying, the speed shows its value, and + and − change it.
+- A biome chosen on a finished map always repaints it at once, even when its style had a biome of its own.
+- Satellite: the dry season of the savanna is a little less orange.
 - Floors follow the culture: tatami in a Japanese house, glazed tiles and carpets in a Persian one, black stone and spider silk among the drow, metal plates in a cyberpunk town.
 - Tilted view: trees, roads and houses no longer flicker each time the camera moves. The change between drawn and standing trees is spread out and waits for the view to rest.
-- Tilted view: Always 3D trees keeps the trees standing at every distance, for computers that can draw them.
+- Always 3D trees: the trees near the camera are modelled at every angle, straight down included, with the usual distance setting. Nothing appears or fades when the view tilts.
+- Tilted view: rivers, roads and fields you have just left stay sharp when the camera comes back to them.
+- Satellite: the gardens, courtyards, commons and squares of the towns have their trees, standing in 3D near the camera.
+- Painted map and Parchment: trees have a simple soft shadow, and the trees of a town stand after a change of style.
 - Satellite: the 3D trees have the colour of the woods drawn on the ground, seen from afar, in every season. Elven groves follow the seasons too.
 - Battlemaps: an illustrated battlemap is saved for a virtual tabletop (Universal VTT, Foundry, Roll20, Owlbear) with its walls, doors and lights. With Roofs off on the map, the rooms are painted, and their walls and doors come along.
 - The floor plan follows the house: after a change of kind, shape or height, it shows the new building.
