@@ -400,6 +400,21 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     submitted = false;
     return 'ready';
   };
+  /** While the page shows nothing new, Chrome on Direct3D tells a finished submission about 270 ms late instead of at the
+   * next frame, and the preparation of a view at rest waited on it at every slice. One pixel nobody can see changes with
+   * each submission: the page presents a frame, and the fence is read on time. */
+  let beat: HTMLElement | undefined;
+  const wakePage = (): void => {
+    const host = canvas.parentElement;
+    if (!host || hiddenPage()) return;
+    if (!beat) {
+      beat = document.createElement('i');
+      beat.setAttribute('aria-hidden', 'true');
+      beat.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;background:#000;pointer-events:none';
+    }
+    if (beat.parentElement !== host) host.append(beat);
+    beat.style.opacity = beat.style.opacity === '0.004' ? '0.008' : '0.004';
+  };
   const fenceWork = (): void => {
     if (!submitted || lost || disposed || gl.isContextLost()) return;
     const fence = insertFence(gl);
@@ -408,6 +423,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       return;
     }
     fences.push({ fence, frame: presented });
+    wakePage();
     idleErrors.schedule();
   };
   const prepareLayer = (layer: LiveLayer, budgetMs: number, last: LiveFrame | undefined): boolean => {
@@ -1087,6 +1103,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       }
       quad = undefined;
       canvas.remove();
+      beat?.remove();
       stats.active = false;
       stats.reason = 'disposed';
       // Frees the GPU memory now rather than at the next collection of the canvas.
