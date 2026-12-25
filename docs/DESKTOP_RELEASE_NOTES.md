@@ -1,8 +1,30 @@
 ## Alpha 0.3.26
 
-- Floor plans: click a house, a shop, a workshop, a farm or an inn, then Floor plans. Each storey opens in 3D with the roof taken off, beside its plan: rooms, doors, windows, stairs and hearths, down to the latrines and the attic.
+- Floor plans: click any building, in a town or alone in the countryside, then Floor plans. Each storey opens in 3D with the roof taken off, beside its plan: rooms, doors, windows, stairs and hearths, down to the latrines and the attic.
 - Floor plans: Another layout draws other rooms between the same walls, and the project keeps the choice. A storey is saved as a picture, or as a file for a virtual tabletop with its walls and doors.
+- Illustrations: thirty-one styles in five families, from photograph, film still and photorealistic fine art to watercolour, engraving, comic, pixel art, illuminated medieval map and sixteenth-century city view.
+- Illustrations: every culture brings its architecture, its objects and its daily life to the picture, and the season and the hour are those of the map.
+- Illustrated battlemaps understand the place: the model gets a clean picture in full detail, a colour key of walls, moats, gates, streets and houses, and what the map knows of them. The picture and its key are shown in the illustration window.
+- Illustrated battlemaps: with Roofs off, every room is furnished after its use and the trade of the house: forge and anvil at the smith's, long tables at the inn, beds, chests, barrels.
+- Illustrated battlemaps: Standing houses shows the walls of the houses and towers around the middle of the picture.
+- Battlemaps: a prepared battlemap also offers its colour key, to give to an image tool with its source.
+- Battlemaps: the grid is back, laid over the finished picture and never painted into it. Squares of 1.5 m (5 ft) by default, with their colour and strength, in the illustration window, the viewer and the saved pictures and videos.
+- Battlemaps: a finished picture opens in its animated viewer, with water, trees, smoke, birds and clouds, glowing hearths and forges in the open houses, and the hour of the map.
+- Battlemaps: choose the style of the picture. Realistic, Illustrated, Fine art, Ink and watercolour and Dark fantasy come first, then every style of the illustrations.
+- Battlemaps: arrows on the four sides of the viewer paint what lies beyond and scroll to it, with the same style and the same open houses.
+- Battlemaps: rooms and lamps follow the culture. A cyberpunk town has bunks, screens and neon, a drow city black stone, spider silk and violet lamps.
+- Illustration: a view that is still being drawn, just after Roofs off for example, is captured when it is ready instead of being refused.
+- Illustration: on a page served by your own computer, or in the desktop app, pictures can be painted by Codex on this computer instead of an API key. It uses the Codex account and takes two to five minutes.
 - Battlemaps: Roofs off shows the ground floor of the houses in the frame, and their walls and doors go with the file of a virtual tabletop.
+- Roofs off, beside 3D: every building in sight opens on the map itself, in 2D and in 3D, and + and − change the storey. Houses, churches, palaces, castles, towers, barns, workshops, farms and lone buildings all have rooms.
+- Floors follow the culture: tatami in a Japanese house, glazed tiles and carpets in a Persian one, black stone and spider silk among the drow, metal plates in a cyberpunk town.
+- Tilted view: trees, roads and houses no longer flicker each time the camera moves. The change between drawn and standing trees is spread out and waits for the view to rest.
+- Tilted view: Always 3D trees keeps the trees standing at every distance, for computers that can draw them.
+- Satellite: the 3D trees have the colour of the woods drawn on the ground, seen from afar, in every season. Elven groves follow the seasons too.
+- Battlemaps: an illustrated battlemap is saved for a virtual tabletop (Universal VTT, Foundry, Roll20, Owlbear) with its walls, doors and lights. With Roofs off on the map, the rooms are painted, and their walls and doors come along.
+- The floor plan follows the house: after a change of kind, shape or height, it shows the new building.
+- Lots: an outline pulled by hand is no longer refused because a lot loses its street; that lot keeps a passage. An outline that would cross itself stops at the last shape that can be built.
+- New interface: Navigate (H) moves the map and selects nothing, Select (V) picks what stands on it. The choice is remembered.
 - A view at rest finishes sooner in Chrome: houses, trees and names waited about a quarter of a second between each step of their preparation.
 - A new street in a town whose quarter you had changed no longer empties the blocks around it, and blocks that only touch the street keep their houses.
 - In the tilted view, a click finds the house under the pointer again in towns with street or harbour furniture: the furniture of the whole town used to answer in its place.
@@ -84,18 +106,13 @@
 - New interface: the last four maps are kept in the browser and offered on the new-map page and in Open, also after a reload.
 - New interface: every culture can be chosen for a town or a new map, those of the climate first.
 - New interface: Escape closes the card, then the open tray.
-- Game master's notes: press M or right-click the map to drop a note, with a secret under a wax seal that you break when the players learn it.
-- Session book: find, filter, reorder and print your notes, for you or for the players.
-- Players' map: a curtain shows what the players see. Unexplored country stays blank until you brush it or move the party's token along a road, session by session.
-- Show to the players: a full-screen map with larger names and nothing of yours on it.
-- Picture exports offer a players' or a master's version. Secrets, hidden notes and fog never go in a share code.
-- Film strip in the 3D view: keep views, set the time between them, and play a smooth flight over the map. The path is drawn on the map, with handles to move and turn each view.
+- Game master's notes: press M or right-click the map to drop a note, with a secret under a wax seal that you can break to share it.
+- Session book: find, filter, reorder and print your notes, with or without the private ones.
+- Picture exports can draw the notes on the map, with or without the private ones. Secrets and hidden notes never go in a share code.
 - Tracing paper: drop or paste a picture on the map, move, turn and fade it, then draw over it. It stays on your computer and is saved with your map file.
 - Put an old map to scale with a ruler on its scale bar ("20 miles"), or with two pins.
 - Blank sheet: start from level, dry, empty ground, at the size of your scaled picture.
 - Draw a river is directly in the Water tray, and clicking it again keeps the points already drawn.
-- Fly along any street, road or river from its card or from the search, and let the sun move from dawn to night.
-- Make a video (720p or 1080p), numbered pictures, or a Blender file with the camera and the sun already animated.
 - 3D exports: one named object per building, ready to be moved or animated in Blender. OBJ and Unity files have them too; in glTF each stands on its own foot.
 - Imported real places: buildings keep their real names, and their storeys, height, roof and removal show in the top view, in 3D and in every export.
 - Moving a town: Put it here and Put it back stand beside the moved town, Enter and Escape do the same, and the town whose card is open is already chosen.
@@ -163,6 +180,12 @@
 - OpenStreetMap import: large monuments are no longer raised as one block. Mapped building parts give their own heights and roofs, and churches without parts are split into nave, transept, choir and towers when their footprint shows it.
 - Satellite: in a tilted view, the shadows cast by the relief follow the height shown on screen.
 - Fortifications: Double now builds a second, outer wall around the town. It gave the same single wall as Simple.
+- Satellite: town walls, towers and gatehouses cast the shadow of the sun like the houses do, and from above show their battlements over a darker wall walk: they no longer look like a paved road.
+- Floor plans: narrow shops and houses of several storeys, with their stairs, now get a plan.
+- New interface: the four seasons are always on the map, above the view bar.
+- The new interface opens by default. Full interface, beside the name of the map, goes back to the previous one, and New interface returns.
+- New interface: the source of the relief (procedural, neural or an imported heightmap) is the first choice of Generate, and the width slider keeps the shape of a rectangular map.
+- Satellite: the savanna in summer is an olive gold instead of a bright lime green.
 - More pueblo houses get a public way up to their terraces.
 - Fixed a stop of the native engine on some maps with very large woods or fields around the towns: a cut could ask for all the memory of the computer. The browser then took over silently, much slower.
 
