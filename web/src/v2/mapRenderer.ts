@@ -12,7 +12,6 @@ import { isTilted } from '../render/world/camera';
 import { fmgRoadInk } from './fmgRoadInk';
 import { createFmgMapFrame } from './fmgMapFrame';
 import type { WorldRelief } from '../render/world/contract';
-import type { TerrainLighting } from '../render/terrainLighting';
 import type { Terrain3dCollisions } from '../render/world/terrain3dCollisions';
 import type { ExportLayers } from '../render/exportLayers';
 import { ResourceCache } from './passes/pass';
@@ -145,11 +144,6 @@ export class MapRenderer {
     return true;
   }
 
-  /** The sun of a film on the map on screen: ground, houses and shadows, no pass. Undefined: the light of the look again. */
-  followSun(lighting: TerrainLighting | undefined): boolean {
-    return !this.map.preparing && !this.map.disposed && this.products.ground.followSun(lighting);
-  }
-
   /** The last relief given to `followRelief` is on screen: another one asked for before would restart its preparation. */
   get reliefPresented(): boolean {
     return this.products.ground.presented;
@@ -251,8 +245,8 @@ export class MapRenderer {
   }
 
   // --- readback ------------------------------------------------------------------------------------------------------
-  snapshot(canvas?: HTMLCanvasElement): HTMLCanvasElement | undefined {
-    return this.view.snapshot(canvas);
+  snapshot(): HTMLCanvasElement | undefined {
+    return this.view.snapshot();
   }
   /** Use the display's products and context, keeping the visible map in place until its appearance is restored. */
   async exportMap(world: World, settings: V2Settings, appearance: ResolvedAppearance, layers: Partial<ExportLayers>, frame: ExportFrame, groundOnly: boolean): Promise<Blob> {

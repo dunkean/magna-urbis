@@ -1,9 +1,9 @@
-/** The sheet of a note: its title, what the players know, and the secret under its wax. */
+/** The sheet of a note: its title, its text, and the secret under its wax. */
 import type { MapPin } from '../../contracts';
-import { hasSecret, isSealed, playersPin } from '../../gameNotes';
+import { hasSecret, isSealed } from '../../gameNotes';
 import { mountLabelTypography } from '../../labelStyleEditor';
-import { button, line, make, setPlain, setText, setTitle, square, words } from '../dom';
-import { splitOf, type Desk } from './desk';
+import { button, line, make, setText, setTitle, square, words } from '../dom';
+import type { Desk } from './desk';
 import { sealOf, sealSvg } from './seal';
 
 const WIDTH = 326,
@@ -17,13 +17,12 @@ export interface Sheet {
 }
 
 export function mountSheet(desk: Desk, room: () => { left: number; top: number; right: number; bottom: number }): Sheet {
-  const { showing, map } = desk,
+  const { showing } = desk,
     element = make('aside', 'bt-pane bt-note-sheet'),
     head = make('header'),
     mark = make('b', 'bt-n-number'),
     title = make('input', 'bt-serif'),
     write = make('div', 'bt-n-write'),
-    read = make('div', 'bt-n-read'),
     known = make('textarea'),
     secret = make('textarea'),
     fold = make('section', 'bt-n-fold'),
@@ -113,9 +112,9 @@ export function mountSheet(desk: Desk, room: () => { left: number; top: number; 
   foldHead.append(make('span', '', 'Secret'), state);
   fold.append(foldHead, secret, wax);
   const foot = make('div', 'bt-n-foot');
-  foot.append(check('Title on the map', onMap), check('Hide the whole note from the players', hidden), button('Remove', remove, 'bt-quiet', line('trash')));
-  write.append(captioned('What the players know', known), fold, foot, lettering);
-  element.append(head, write, read);
+  foot.append(check('Title on the map', onMap), check('Keep the whole note out of what you share', hidden), button('Remove', remove, 'bt-quiet', line('trash')));
+  write.append(captioned('Note', known), fold, foot, lettering);
+  element.append(head, write);
   element.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
@@ -130,28 +129,15 @@ export function mountSheet(desk: Desk, room: () => { left: number; top: number; 
       sealed = filled && !now?.unsealed;
     wax.replaceChildren(sealSvg({ wax: sealed, hidden: false }, '✦', filled && !sealed));
     wax.disabled = !filled;
-    setTitle(wax, sealed ? 'Break the seal: the players know it' : 'Seal it again');
+    setTitle(wax, sealed ? 'Break the seal: share the secret' : 'Seal it again');
     fold.dataset.state = !filled ? 'empty' : sealed ? 'sealed' : 'broken';
-    setText(state, !filled ? 'For you alone' : sealed ? 'Sealed: for you alone' : 'The players know it now');
-  }
-  /** Left of the curtain, or on the players' screen, the sheet only says what they know. */
-  function forPlayers(): boolean {
-    const at: [number, number] = [0, 0],
-      now = pin();
-    return showing.table || (!!now && showing.curtain !== undefined && desk.state.client.viewer.projection().project(now.x, now.y, at) && at[0] < splitOf(showing, map.clientWidth));
+    setText(state, !filled ? 'For you alone' : sealed ? 'Sealed: for you alone' : 'Shared with the map');
   }
   function sync(): void {
     const now = pin();
     if (element.hidden) return;
     if (!now) return close();
-    const reading = forPlayers(),
-      open = playersPin(now);
-    if (reading && !open) return close();
-    element.classList.toggle('bt-read', reading);
-    mark.replaceChildren(sealSvg(reading ? { wax: false, hidden: false } : sealOf(now), String(index + 1)));
-    write.hidden = reading;
-    read.hidden = !reading;
-    title.readOnly = reading;
+    mark.replaceChildren(sealSvg(sealOf(now), String(index + 1)));
     title.placeholder = words('Title');
     title.setAttribute('aria-label', title.placeholder);
     // A field in use keeps what is being typed.
@@ -163,16 +149,9 @@ export function mountSheet(desk: Desk, room: () => { left: number; top: number; 
       if (field !== document.activeElement) field.value = value ?? '';
     onMap.checked = !!now.showText;
     hidden.checked = !!now.hidden;
-    if (reading) {
-      const parts = [open?.note, open?.secret].filter(text => !!text).map(text => setPlainOn(make('p'), text!));
-      read.replaceChildren(...parts);
-      // Nothing of the secret stays behind in the page the players look at.
-      secret.value = '';
-    } else syncSeal(!!secret.value.trim());
+    syncSeal(!!secret.value.trim());
     letters?.sync(now.typography, title.value);
   }
-  const setPlainOn = (paragraph: HTMLElement, text: string): HTMLElement => (setPlain(paragraph, text), paragraph);
-
   function put(): void {
     const now = pin(),
       at: [number, number] = [0, 0];
@@ -209,8 +188,6 @@ export function mountSheet(desk: Desk, room: () => { left: number; top: number; 
       element.hidden = false;
       lettering.open = false;
       sync();
-      // Hidden from the players: the click said nothing.
-      if (element.hidden) return;
       put();
       fresh = isNew;
       if (isNew) {

@@ -23,12 +23,11 @@ export interface MapPin {
   text?: string;
   showText?: boolean;
   typography?: LabelTypography;
-  /** What the players know. */
   note?: string;
-  /** For the game master alone, until the seal is broken (gameNotes.ts). */
+  /** For the author alone, until the seal is broken (gameNotes.ts). */
   secret?: string;
   unsealed?: boolean;
-  /** The players do not see the note at all. */
+  /** The whole note is kept out of what is shared. */
   hidden?: boolean;
 }
 export type UrbanSeedStage = 'composition' | 'streets' | 'parcels' | 'programme' | 'buildings' | 'houses';
@@ -138,8 +137,6 @@ export interface StyleVersion {
 export interface V2Settings {
   /** Display-only calendar and apparent solar time; absent preserves historical manual lighting. */
   scene?: import('./sceneClock').SceneClock;
-  /** The film of this map (beta/film). Kept in the project file only. */
-  film?: import('./beta/film/model').Film;
   /** The picture laid on the map to draw over (beta/tracing). Its picture itself is only in a project file. */
   tracing?: import('./beta/tracing/model').TracingSheet;
   /** The floor plan chosen for a building, when it is not its first one: how many times another was asked (interiors/). */
@@ -165,8 +162,6 @@ export interface V2Settings {
   naming?: import('../gen/names/types').NamingSettings;
   /** Map pins in integer world metres. The place, text and display preferences of the open ones also travel in the share code. */
   pins?: MapPin[];
-  /** What the players have explored (gameNotes.ts). Kept in the project file only. */
-  players?: import('./gameNotes').PlayersMap;
   runtime?: {
     compute: 'auto' | 'cpu' | 'gpu';
     backend: 'typescript' | 'rust' | 'native';

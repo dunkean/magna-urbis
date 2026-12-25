@@ -9,7 +9,7 @@ import type { World } from '../../gen/types';
 import { readHeightmap } from '../../ui/terrainHeightmap';
 import { acceptHeightmap, heightmapPixels } from '../heightmapModel';
 import { mountHeightmapImportOptions } from '../heightmapLibrary';
-import { hasMastersPart } from '../gameNotes';
+import { hasPrivatePart } from '../gameNotes';
 import { MAX_JSON_PROJECT_BYTES, projectWorld, validateSettings } from '../project';
 import type { V2Settings } from '../contracts';
 import { applyBuildingEdits } from '../edits';
@@ -139,9 +139,9 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
   mountMapExtentEditor(state, actions, $('#expert-open'));
 
   $('#expert-open').onclick = () => {
-    // A text to copy and send: the game master's part stays out, and comes back when the recipe is applied.
-    const { pins, players, ...recipe } = state.settings,
-      clone = structuredClone(hasMastersPart(state.settings) ? recipe : state.settings);
+    // A text to copy and send: the private notes stay out, and come back when the recipe is applied.
+    const { pins, ...recipe } = state.settings,
+      clone = structuredClone(hasPrivatePart(state.settings) ? recipe : state.settings);
     delete clone.tracing;
     delete clone.options.importedHeight;
     $<HTMLTextAreaElement>('#expert-json').value = JSON.stringify(clone, null, 2);
@@ -154,7 +154,7 @@ export function mountProjectFiles(state: PageState, actions: PageActions): void 
       const next = JSON.parse($<HTMLTextAreaElement>('#expert-json').value);
       if (state.settings.options.importedHeight) next.options.importedHeight = state.settings.options.importedHeight;
       next.tracing ??= state.settings.tracing;
-      if (hasMastersPart(state.settings)) Object.assign(next, { pins: next.pins ?? state.settings.pins, players: next.players ?? state.settings.players });
+      if (hasPrivatePart(state.settings)) next.pins ??= state.settings.pins;
       validateSettings(next);
       state.settings = next;
       actions.touchRecipe();

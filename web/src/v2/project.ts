@@ -12,7 +12,6 @@ import { effectiveTerrainSettings } from './terrainSettings';
 import { sourceDefinition, terrainCapability } from '../../../rust/bridge/terrainDefinition';
 import { projectJsonChunks } from './projectJson';
 import { validateAppearance } from './appearance';
-import { validateFilm } from './beta/film/model';
 import { validTracing } from './beta/tracing/model';
 import { validateSceneClock } from './sceneClock';
 import { NAME_FAMILIES } from '../gen/names/types';
@@ -23,7 +22,7 @@ import { ANNOTATION_MAX_LENGTH, isLabelZoomRange, normalizeRpgPins, POPULATION_M
 import { isLabelTypography } from '../render/labelStyles';
 import { isSettlementIconSet } from '../render/settlementIcon';
 import { NAME_LEVELS } from '../render/textLayer';
-import { validNote, validPlayersMap } from './gameNotes';
+import { validNote } from './gameNotes';
 import { GROWTH_POPULATION_ERROR, validTownGrowth } from './townGrowth';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -129,7 +128,6 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
   if (value.landEdits !== undefined) validateLandEdits(value.landEdits);
   if (value.appearance !== undefined) validateAppearance(value.appearance);
   if (value.scene !== undefined) validateSceneClock(value.scene);
-  if (value.film !== undefined) validateFilm(value.film);
   if (value.tracing !== undefined && !validTracing(value.tracing)) throw new Error('Calque invalide.');
   if (value.interiors !== undefined && (!isRecord(value.interiors) || !Object.values(value.interiors).every(draw => Number.isSafeInteger(draw) && (draw as number) >= 0))) throw new Error('Plans intérieurs invalides.');
   if (value.pins !== undefined) {
@@ -149,7 +147,6 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
         throw new Error('Épingle invalide.');
     }
   }
-  if (value.players !== undefined && !validPlayersMap(value.players)) throw new Error('Invalid players’ map.');
   if (value.naming !== undefined) {
     if (!isRecord(value.naming)) throw new Error('Nommage invalide.');
     checkEnum(value.naming.toponymCulture, CULTURES, 'culture des toponymes');

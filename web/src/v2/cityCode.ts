@@ -64,7 +64,7 @@ import type { SettlementSpec } from '../../../rust/bridge/settlements';
 import { COUNTABLE } from './programmeCounts';
 import { normalizeProgrammeCounts, type BlockOverride, type ParcelOverride, type QuarterOverride, type WallOverride } from '../../../rust/bridge/urbanConfig';
 import { codedRecord, readId, readRecord, writeId, writeRecord } from './cityCodeRecords';
-import { playersPins, sharedSettings } from './gameNotes';
+import { sharedPins, sharedSettings } from './gameNotes';
 import { applyCityCodeExtras, cityCodeExtras, readExtras, writeExtras } from './cityCodeExtras';
 import type { HouseEditConfig } from '../../../rust/bridge/urbanHouseEdits';
 
@@ -665,7 +665,7 @@ const PIN_LINE = /^#(\d+)\s+x=(-?\d+)\s+y=(-?\d+)(?:\s+(.*))?$/;
 /** Plain text for a bug report: the code, the build and page, then one line per pin with its text. */
 export function cityDebugText(settings: V2Settings, build: string, blockAddress?: BlockAddress): string {
   const code = encodeCityCode(settings, blockAddress);
-  return [code, `${build} · page v2`, ...playersPins(settings.pins).map((pin, i) => `#${i + 1} x=${Math.round(pin.x)} y=${Math.round(pin.y)}${pin.text ? ` ${pin.text}` : ''}`)].join('\n');
+  return [code, `${build} · page v2`, ...sharedPins(settings.pins).map((pin, i) => `#${i + 1} x=${Math.round(pin.x)} y=${Math.round(pin.y)}${pin.text ? ` ${pin.text}` : ''}`)].join('\n');
 }
 export function decodeCityCode(text: string): DecodedCityCode {
   const lines = text.trim().split(/\r?\n/);

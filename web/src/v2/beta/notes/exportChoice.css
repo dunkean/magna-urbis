@@ -1,39 +1,39 @@
-/* The question the export window asks when the map has notes or fog. */
-#export-dialog .export-players {
+/* The question the export window asks when the map has notes. */
+#export-dialog .export-notes {
   margin: 12px 0 4px;
   padding: 2px 0 2px 14px;
   border: 0;
   border-inline-start: 3px solid #a3322f;
 }
-#export-dialog .export-players[hidden],
-#export-dialog .export-players [hidden] {
+#export-dialog .export-notes[hidden],
+#export-dialog .export-notes [hidden] {
   display: none;
 }
-#export-dialog .export-players legend {
+#export-dialog .export-notes legend {
   float: inline-start;
   padding: 0;
   font-weight: 600;
 }
-#export-dialog .export-players > :is(div, label) {
+#export-dialog .export-notes > :is(div, label) {
   clear: both;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
 }
-#export-dialog .export-players label {
+#export-dialog .export-notes label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   min-height: 32px;
   margin: 0;
 }
-#export-dialog .export-players input {
+#export-dialog .export-notes input {
   flex: none;
   width: 17px;
   height: 17px;
   min-height: 0;
   margin: 0;
 }
-#export-dialog .export-players p {
+#export-dialog .export-notes p {
   margin: 2px 0 0;
 }

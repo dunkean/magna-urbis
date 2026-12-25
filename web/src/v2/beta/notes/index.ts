@@ -1,26 +1,21 @@
 /**
- * The game master's notes and the players' map: sealed notes on the map (M, right-click, Drop a note), the session book,
- * the curtain between the master's map and the players', and the fog the party lifts. Nothing is drawn nor listened to
- * per frame until one of them is used.
+ * The game master's notes: sealed notes on the map (M, right-click, Drop a note) and the session book. Nothing is drawn
+ * nor listened to per frame until one of them is used.
  */
 import type { PageActions, PageState } from '../../page/contract';
 import type { MapPin } from '../../contracts';
 import type { Vec2 } from '../../../gen/types';
-import { button, line, make, query, setTitle, words } from '../dom';
+import { query, words } from '../dom';
 import type { ToolId } from '../slots';
 import { findNotes, mountBook } from './book';
-import { createDesk, goTo, nameUnder, pinPlace, splitOf } from './desk';
+import { createDesk, goTo, nameUnder, pinPlace } from './desk';
 import { mountLayer } from './layer';
-import { mountPlayers } from './players';
 import { mountSheet } from './sheet';
 import { onNotesAsked } from './ask';
 
-const STILL_PX = 5,
-  /** The players' panel and its margins. */
-  PANEL = 380,
-  PHONE = matchMedia('(max-width: 720px)');
+const STILL_PX = 5;
 /** Words that lead to the notes, beside their names: people type them in their own language or in English. */
-const ALSO = { note: 'note secret pin seal epingle aiguille chincheta alfinete', book: 'book session notes print journal', players: 'players fog curtain brouillard joueurs fow' };
+const ALSO = { note: 'note secret pin seal epingle aiguille chincheta alfinete', book: 'book session notes print journal' };
 const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 interface Host {
@@ -35,8 +30,6 @@ export interface Notes {
   panes: HTMLElement[];
   /** Rows for the search: the notes that hold `wanted`, and the tools. */
   find(wanted: string): { label: string; where: string; run(): void }[];
-  /** The pointer is over what the players see: nothing there answers to it. */
-  covers(): boolean;
   sync(): void;
   show(on: boolean): void;
 }
@@ -49,37 +42,21 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
     on = false;
   const desk = createDesk(state, actions, map, () => refresh()),
     layer = mountLayer(desk, index => openNote(index)),
-    sheet = mountSheet(desk, () => {
-      const free = host.room();
-      // Beside the players' panel, not over it.
-      return desk.showing.curtain === undefined || desk.showing.table || PHONE.matches ? free : { ...free, right: Math.min(free.right, map.clientWidth - PANEL) };
-    }),
+    sheet = mountSheet(desk, () => host.room()),
     book = mountBook(
       desk,
       index => openNote(index),
       () => place(),
-    ),
-    players = mountPlayers(
-      desk,
-      layer,
-      () => book.toggle(),
-      () => sheet.close(),
-    ),
-    toggle = button('Players', () => players.toggle(), '', line('eye')),
-    tab = make('div', 'bt-pane bt-n-tab');
-  tab.append(toggle);
-  setTitle(toggle, 'What the players see: a curtain over the map');
+    );
 
   function openNote(index: number, fresh = false): void {
-    if (!desk.showing.table) host.closeCard();
+    host.closeCard();
     sheet.open(index, fresh);
   }
   function refresh(): void {
     if (!on) return;
     layer.rebuild();
-    players.sync();
     book.sync();
-    toggle.setAttribute('aria-pressed', String(desk.showing.curtain !== undefined));
   }
   /** A note at a pixel of the map, named after what is there. */
   function drop(sx: number, sy: number): void {
@@ -94,7 +71,6 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
   }
   function place(): void {
     if (!state.world) return;
-    players.rest();
     if (host.tool() !== 'select') host.choose('select');
     placing = true;
     map.classList.add('bt-n-placing');
@@ -110,7 +86,6 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
     const box = map.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   };
-  const playersSide = (x: number): boolean => desk.showing.table || (desk.showing.curtain !== undefined && x < splitOf(desk.showing, map.clientWidth));
   let pressed: { x: number; y: number; button: number } | undefined;
   canvas.addEventListener('pointerdown', event => (pressed = { x: event.clientX, y: event.clientY, button: event.button }));
   canvas.addEventListener('pointermove', event => {
@@ -122,9 +97,9 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
   const still = (event: MouseEvent, which: number): boolean => !!pressed && pressed.button === which && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) <= STILL_PX;
   canvas.addEventListener('pointerup', event => {
     // A right drag turns the camera; a right click that did not move drops a note.
-    if (!on || event.button !== 2 || !still(event, 2) || !['select', 'building', 'name'].includes(host.tool()) || players.brushing()) return;
+    if (!on || event.button !== 2 || !still(event, 2) || !['select', 'building', 'name'].includes(host.tool())) return;
     const { x, y } = spot(event);
-    if (!playersSide(x)) drop(x, y);
+    drop(x, y);
   });
   map.addEventListener(
     'click',
@@ -136,30 +111,15 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
     },
     true,
   );
-  // On the players' screen the page keeps to the map: no shortcut of the master works there.
-  const TABLE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '+', '-', '=', '0', 'F11', 'Tab', 'Enter', ' ']);
-  window.addEventListener(
-    'keydown',
-    event => {
-      if (!on || !desk.showing.table) return;
-      if (event.key === 'Escape' && !sheet.element.hidden) sheet.close();
-      else if (event.key === 'Escape') players.leaveTable();
-      else if (TABLE_KEYS.has(event.key)) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    },
-    true,
-  );
   window.addEventListener('keydown', event => {
     if (!on || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat || document.querySelector('dialog[open]')) return;
     if ((event.target as Element | null)?.closest?.('input:not([type=range]):not([type=checkbox]), select, textarea, [contenteditable]')) return;
-    if (event.key === 'Escape' && (placing || players.brushing())) {
+    if (event.key === 'Escape' && placing) {
       endPlacing();
-      players.rest();
       event.preventDefault();
     } else if (event.key.toLowerCase() === 'm' && !event.shiftKey && state.world) {
       event.preventDefault();
-      if (pointer.inside && !playersSide(pointer.x) && !players.brushing()) drop(pointer.x, pointer.y);
+      if (pointer.inside) drop(pointer.x, pointer.y);
       else place();
     }
   });
@@ -168,7 +128,6 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
     const token = (event as CustomEvent<string>).detail;
     if (!on || ['navigate', '3d', 'busy', 'family'].includes(token) || host.tool() === 'select') return;
     endPlacing();
-    players.rest();
   });
   onNotesAsked(wish => on && (wish === 'place' ? place() : book.toggle(true)));
   window.addEventListener('v2-recipe-change', () => {
@@ -178,18 +137,13 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
   });
 
   return {
-    panes: [tab, sheet.element, book.element, players.panel],
-    covers: () => on && playersSide(pointer.x),
+    panes: [sheet.element, book.element],
     find(wanted) {
       const where = words('Notes'),
         pins = desk.pins(),
         tools = [
           { label: words('Drop a pin'), also: ALSO.note, run: place },
           { label: words('Session book'), also: ALSO.book, run: () => book.toggle(true) },
-          { label: words('The players’ map'), also: ALSO.players, run: () => desk.showing.curtain === undefined && players.toggle() },
-          { label: words('Fog brush'), also: ALSO.players, run: () => players.brush() },
-          { label: words('Party token'), also: ALSO.players, run: () => players.party() },
-          { label: words('Show to the players'), also: ALSO.players, run: () => players.table() },
         ];
       return [
         ...tools.filter(({ label, also }) => plain(label).includes(wanted) || (wanted.length > 1 && also.split(' ').some(word => word.startsWith(wanted)))).map(({ label, run }) => ({ label, where, run })),
@@ -206,12 +160,7 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
       ];
     },
     sync() {
-      if (host.tool() !== 'select' && (placing || players.brushing())) {
-        endPlacing();
-        players.rest();
-      }
-      toggle.disabled = !state.world;
-      if (!state.world && desk.showing.curtain !== undefined) players.toggle();
+      if (host.tool() !== 'select' && placing) endPlacing();
       refresh();
       sheet.sync();
     },
@@ -219,11 +168,7 @@ export function mountNotes(state: PageState, actions: PageActions, host: Host): 
       on = next;
       if (!on) {
         endPlacing();
-        players.leaveTable();
-        players.rest();
         sheet.close();
-        desk.showing.curtain = undefined;
-        players.sync();
         book.toggle(false);
       }
       document.body.classList.toggle('bt-n-on', on);

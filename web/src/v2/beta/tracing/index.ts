@@ -275,7 +275,7 @@ export function mountTracing(state: PageState, actions: PageActions, host: Host)
     if (state.world && on) host.choose('select');
   }
 
-  // ---- Space lifts the sheet for as long as it is held. In a film it plays, in a flight it climbs.
+  // ---- Space lifts the sheet for as long as it is held. In a flight it climbs.
   let byPointer = true;
   window.addEventListener('pointerdown', () => (byPointer = true), true);
   window.addEventListener('keydown', event => event.key === 'Tab' && (byPointer = false), true);

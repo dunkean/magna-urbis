@@ -37,7 +37,6 @@ import { exportChoice, type ExportChoice } from '../beta/notes/exportChoice';
 import { exportFramer } from './exportFrame';
 import { captureWorldPng } from './worldNavigation';
 import { M as INSIDE } from '../interiors/messages';
-import type { GlbFilm } from '../beta/film/glbFilm';
 import { withPicture } from '../beta/tracing/picture';
 import { autosaveHeld } from '../autosave';
 
@@ -53,7 +52,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     setTimeout(() => URL.revokeObjectURL(url), 30000);
   }
 
-  /** For the players or for the master, when the map has notes or fog. */
+  /** Which notes go in a picture, when the map has some. */
   const choice = (): ExportChoice => exportChoice(state, () => $('#export-map-options'));
 
   /** The last SVG was written without its relief background. */
@@ -292,7 +291,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     return { ...archive, metres: frame.metresPerGrid };
   }
 
-  async function meshMapExport(format: MeshExport, name: string, width: number, crop: boolean, film?: (origin: { x: number; y: number }) => GlbFilm): Promise<{ blob: Blob; extension: string } | null> {
+  async function meshMapExport(format: MeshExport, name: string, width: number, crop: boolean): Promise<{ blob: Blob; extension: string } | null> {
     const world = state.world!;
     const appearance = exportAppearance(world, true);
     const layers = exportLayers();
@@ -314,11 +313,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
       separate = $<HTMLInputElement>('#export-mesh-objects').checked;
     const scene = await mapMesh(world, area, resolution, layers, !appearance.resolved.underdark && appearance.resolved.city.groundShaping, appearance.resolved.city.terraces, trees, metadata, separate);
     if (!scene.parts.length) throw new Error(translate('The selected area and layers contain no 3D meshes.'));
-    const { bytes, extension, type } = await encodeMapMesh(scene, format, areaName(name, rect, crop), texture, {
-      separate,
-      film: film?.(scene.origin),
-      names: new Map(facts.features.flatMap(f => (f.name && f.sourceId !== undefined ? [[String(f.sourceId), f.name] as const] : []))),
-    });
+    const { bytes, extension, type } = await encodeMapMesh(scene, format, areaName(name, rect, crop), texture, { separate, names: new Map(facts.features.flatMap(f => (f.name && f.sourceId !== undefined ? [[String(f.sourceId), f.name] as const] : []))) });
     return { blob: new Blob([bytes as Uint8Array<ArrayBuffer>], { type }), extension };
   }
 
@@ -508,7 +503,6 @@ export function mountExports(state: PageState, actions: PageActions): void {
       if (format === 'binary') {
         give(await writeProject('binary', { settings: await withPicture(state.settings), world: savedWorld, mods: state.mods }), `${name}.project.muproj`);
       } else if (format === 'capture') {
-        exporter.choice().check(format);
         give(await exporter.choice().view(await captureWorldPng(state)), `${name}.view${exporter.choice().suffix(format)}.png`);
       } else if (format === 'project' || format === 'recipe') {
         const file = await writeProject('json', format === 'recipe' ? recipeExportRequest(state.settings, state.mods, savedWorld?.mapSize) : { settings: sharedSettings(state.settings), world: savedWorld, mods: state.mods });
@@ -524,7 +518,6 @@ export function mountExports(state: PageState, actions: PageActions): void {
         give(result.blob, `${name}.heightmap.png`);
         give(result.metadata, `${name}.heightmap.metadata.json`);
       } else {
-        exporter.choice().check(format);
         actions.toast('Preparing map layers…');
         setText($('#export-note'), 'Preparing map layers…');
         await new Promise<void>(resolve => setTimeout(resolve, 0));

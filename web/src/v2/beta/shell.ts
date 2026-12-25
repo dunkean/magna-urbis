@@ -16,7 +16,6 @@ import { button, enter, line, make, painted, press, query, rose, setPlain, setTe
 import { LAYERS_GROUP, mountAreaParts, mountLandParts } from './landParts';
 import { lightSheet } from './lightSheet';
 import { mountHover } from './hover';
-import { mountFilm } from './film';
 import { fold, namedThings } from './named';
 import { createLoan } from './loan';
 import { mountSettings } from './settings';
@@ -258,7 +257,6 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       }
       for (const thing of named(wanted, 8)) {
         row(thing.label, [words(thing.kind), thing.town].filter(Boolean).join(' · '), thing.go);
-        if (['Street', 'Road', 'River'].includes(thing.kind)) row(thing.label, words('Fly along'), () => film.alongFound(thing.go));
       }
       for (const action of Array.from(menu.querySelectorAll('button'))) if (plain(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
       const noted = [...tracing.find(wanted), ...notes.find(wanted)];
@@ -360,8 +358,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     wholeOpen.setAttribute('aria-expanded', String(open));
   }
   // The camera of the tilted map: orbit, walk or fly, relief, trees, depth.
-  const camera = make('div', 'bt-pane bt-camera'),
-    film = mountFilm(state, actions, () => card.close());
+  const camera = make('div', 'bt-pane bt-camera');
   const view = make('div', 'bt-pane bt-view'),
     lookButton = button('', () => (settings.isOpen() ? settings.close() : settings.open('look', '')), 'bt-look', painted('family-display')),
     lookText = make('span'),
@@ -467,13 +464,13 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   status.hidden = true;
   editFeedback.subscribe(now => on && showStatus(now));
 
-  root.append(make('div', 'bt-neat'), title, menu, search, top, tools.side, card.element, scale, tools.dock, view, camera, ...film.elements, status, settings.element);
+  root.append(make('div', 'bt-neat'), title, menu, search, top, tools.side, card.element, scale, tools.dock, view, seasons, camera, status, settings.element);
   const plate = mountPlate(state);
   const notes = mountNotes(state, actions, { on: () => on, tool: () => tools.current(), choose: tool => tools.choose(tool), closeCard: () => card.close(), room });
   root.append(...notes.panes);
   const tracing = mountTracing(state, actions, { tool: () => tools.current(), choose: tool => tools.choose(tool), closeCard: () => card.close(), room });
   root.append(...tracing.panes);
-  const hover = mountHover(state, () => (on && !notes.covers() ? tools.picks() : undefined));
+  const hover = mountHover(state, () => (on ? tools.picks() : undefined));
 
   /** The part of the map the panels leave free, in pixels of the map. */
   function room(): { left: number; top: number; right: number; bottom: number } {
@@ -501,7 +498,6 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     // Mounted after this interface when the page starts with it.
     if (!camera.querySelector('#world-bar')) {
       loan.take(query('#world-bar'), camera);
-      camera.append(film.opener);
     }
     if (world !== state.world) {
       const first = !world && !!state.world;
@@ -648,7 +644,6 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
         tracing.show(true);
       } else {
         settings.close();
-        film.close();
         hover.clear();
         notes.show(false);
         tracing.show(false);

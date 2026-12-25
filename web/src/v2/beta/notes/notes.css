@@ -1,4 +1,4 @@
-/* The notes and the players' map: wax, ink and parchment over the map, and their few panes. */
+/* The notes: wax, ink and parchment over the map, and their few panes. */
 body.bt-n-on .pin-overlay {
   display: none;
 }
@@ -13,7 +13,6 @@ body.bt-n-on .pin-overlay {
 .bt-n-layer [hidden] {
   display: none !important;
 }
-.bt-n-fog,
 .bt-n-thread,
 .bt-n-marks {
   position: absolute;
@@ -80,8 +79,7 @@ body.bt-n-on .pin-overlay {
 .bt-n-seal.is-broken {
   opacity: 0.6;
 }
-.bt-n-mark,
-.bt-n-token {
+.bt-n-mark {
   position: absolute;
   left: 0;
   top: 0;
@@ -102,18 +100,9 @@ body.bt-n-on .pin-overlay {
 .bt-n-mark:hover {
   z-index: 2;
 }
-.bt-n-mark:focus-visible,
-.bt-n-grip:focus-visible {
+.bt-n-mark:focus-visible {
   outline: 2px solid var(--bt-blue);
   outline-offset: 2px;
-}
-.bt-n-mark[data-side='players'] > .bt-n-seal + .bt-n-seal,
-.bt-n-mark > .bt-n-seal {
-  display: block;
-}
-.bt-n-mark > .bt-n-seal + .bt-n-seal,
-.bt-n-mark[data-side='players'] > .bt-n-seal:has(+ .bt-n-seal) {
-  display: none;
 }
 .bt-n-title {
   position: absolute;
@@ -128,110 +117,9 @@ body.bt-n-on .pin-overlay {
   text-align: start;
   unicode-bidi: plaintext;
 }
-.bt-n-brushing .bt-n-mark {
-  pointer-events: none;
-}
-.bt-n-brushing canvas,
 .bt-n-placing canvas {
   cursor: crosshair !important;
 }
-.bt-n-token {
-  width: 40px;
-  height: 48px;
-  margin: -44px 0 0 -9px;
-  cursor: grab;
-  filter: drop-shadow(0 2px 2px rgb(30 20 8 / 0.5));
-}
-.bt-n-token:active {
-  cursor: grabbing;
-}
-.bt-n-token .cloth {
-  fill: #2a5f7d;
-  stroke: #17394c;
-}
-.bt-n-token .pole {
-  stroke: #2a1c10;
-  stroke-width: 3;
-  stroke-linecap: round;
-}
-.bt-n-token ellipse {
-  fill: rgb(42 28 16 / 0.6);
-}
-.bt-n-ring {
-  display: none;
-  position: absolute;
-  left: 0;
-  top: 0;
-  border: 2px dashed #3e2814;
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 1px rgb(255 250 235 / 0.7),
-    inset 0 0 0 1px rgb(255 250 235 / 0.7);
-  translate: -50% -50%;
-}
-.bt-n-sideways {
-  position: absolute;
-  left: 24px;
-  top: 45%;
-  max-width: 260px;
-  color: #5b4326;
-  font: 400 21px/1.2 var(--bt-serif);
-}
-
-/* The curtain */
-.bt-n-curtain {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 26px;
-  margin-inline-start: -13px;
-  margin-left: -13px;
-  pointer-events: auto;
-  cursor: ew-resize;
-  touch-action: none;
-}
-.bt-n-curtain::before {
-  content: '';
-  position: absolute;
-  inset: 0 10px;
-  background: linear-gradient(90deg, #5f1c1b, #a3322f 45%, #7d2320);
-  box-shadow: 0 0 9px rgb(30 15 5 / 0.55);
-}
-.bt-n-curtain > span {
-  position: absolute;
-  top: 50%;
-  margin-top: 42px;
-  padding: 2px 9px;
-  background: #fbf8f0;
-  color: #2a2622;
-  white-space: nowrap;
-  box-shadow: 0 1px 3px rgb(30 20 8 / 0.4);
-}
-.bt-n-curtain > span:first-child {
-  right: 24px;
-}
-.bt-n-curtain > span:last-child {
-  left: 24px;
-}
-.bt-n-curtain.is-far > span:last-child {
-  display: none;
-}
-.bt-n-grip {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 34px;
-  height: 54px;
-  margin: -27px 0 0 -17px;
-  padding: 0;
-  border: 1px solid #6d1d1b;
-  border-radius: 3px;
-  /* The page paints every button of a light theme. */
-  background: linear-gradient(90deg, transparent 10px, #dcae8f 10px 12px, transparent 12px 16px, #dcae8f 16px 18px, transparent 18px 22px, #dcae8f 22px 24px, transparent 24px) center / 100% 24px no-repeat #a3322f !important;
-  cursor: ew-resize;
-}
-
 /* The sheet of a note */
 .bt-note-sheet {
   width: 326px;
@@ -343,91 +231,16 @@ body.beta-ui .bt-root .bt-n-wax:disabled {
 .bt-n-lettering {
   padding: 0 18px 14px;
 }
-.bt-note-sheet .bt-n-read {
-  padding: 4px 20px 18px;
-  max-height: 50vh;
-  overflow: auto;
-  font-size: 17px;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-body.beta-ui .bt-root .bt-note-sheet.bt-read > header input {
-  border-color: transparent;
-}
-
-/* The players' panel, and the button that draws the curtain */
-.bt-n-tab {
-  right: 24px;
-  bottom: calc(var(--bt-bars, 24px) + 70px);
-  padding: 4px 6px;
-}
-.bt-camera:has(> #world-bar:not([hidden])) ~ .bt-n-tab {
-  right: 326px;
-}
-body.beta-ui .bt-root .bt-n-tab > button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 11px;
-  border: 0;
-  background: none;
-}
-body.beta-ui .bt-root .bt-n-tab > button[aria-pressed='true'] {
-  background: var(--bt-blue2);
-  color: var(--bt-blue);
-  font-weight: 600;
-}
-body:is(.beta-settings, .beta-empty) .bt-n-tab {
-  display: none;
-}
-.bt-players {
-  right: 24px;
-  top: 90px;
-  width: 340px;
-  padding: 12px 18px 16px;
-  display: grid;
-  gap: 9px;
-}
-:is(.bt-players, .bt-book) > header {
+.bt-book > header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin: -3px -9px 0 0;
 }
-.bt-players > .bt-note {
-  margin: -6px 0 0;
-  font-size: 13.5px;
-}
-:is(.bt-players, .bt-book) .bt-segments button {
+.bt-book .bt-segments button {
   flex: 1;
   justify-content: center;
 }
-.bt-players .bt-slider {
-  gap: 10px;
-}
-.bt-n-session {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.bt-n-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-body.beta-ui .bt-root .bt-players .bt-main-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 13px;
-}
-@media (min-width: 1361px) {
-  body.beta-settings .bt-players {
-    right: 712px;
-  }
-}
-
 /* The session book */
 .bt-book {
   left: 24px;
@@ -523,36 +336,7 @@ body.beta-ui .bt-root .bt-book li > button {
   visibility: hidden;
 }
 
-/* The table: the map of the players and nothing else */
-body.bt-table .bt-root > :not(.bt-note-sheet.bt-read),
-body.bt-table #app .map-area > :not(#map),
-body.bt-table #map > :is(svg, .selection-tag),
-body.bt-table .toast {
-  display: none !important;
-}
-body.bt-table .bt-n-mark {
-  width: 46px;
-  height: 46px;
-  margin: -23px 0 0 -23px;
-}
-body.bt-table .bt-n-mark .bt-n-seal {
-  width: 46px;
-  height: 46px;
-}
-body.bt-table .bt-n-title {
-  zoom: 1.35;
-}
-body.bt-table .bt-note-sheet {
-  scale: 1.3;
-  transform-origin: top left;
-}
-
-/* A phone keeps the notes; the curtain wants a table. */
 @media (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
-  .bt-n-tab,
-  .bt-players {
-    display: none;
-  }
   .bt-note-sheet,
   .bt-book {
     inset: auto 0 0 !important;

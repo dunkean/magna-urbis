@@ -2,7 +2,7 @@
 import { isSealed } from '../../gameNotes';
 import type { MapPin } from '../../contracts';
 
-/** Red wax: a secret inside. Ink: open to all. Dashed: the players do not see the note at all. */
+/** Red wax: a secret inside. Ink: open to all. Dashed: the whole note is kept out of what you share. */
 export interface Seal {
   wax: boolean;
   hidden: boolean;

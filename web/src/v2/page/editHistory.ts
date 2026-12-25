@@ -75,7 +75,7 @@ export interface EditHistoryControl {
   /** One page edit (building edits) as a transaction: held out of the autosave, one undo entry when `run` resolves,
    * the committed recipe and map restored when it throws (the error is rethrown). */
   edit<R>(label: string, run: () => Promise<R>): Promise<R>;
-  /** A change of the notes or of the players' map: one undo entry, which gives back these alone, without a redraw. */
+  /** A change of the notes or of the tracing paper: one undo entry, which gives back these alone, without a redraw. */
   note(label: string, change: () => void, coalesce?: string): void;
 }
 
@@ -215,7 +215,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
       return;
     }
     const settings = cloneRecipe(state.cancelled ? head.settings : withTownChoices(head.settings, head.drawn));
-    state.settings = { ...settings, film: state.settings.film, tracing: state.settings.tracing };
+    state.settings = { ...settings, tracing: state.settings.tracing };
     state.mods = cloneRecipe(head.mods);
     restoring = true;
     try {
@@ -252,10 +252,9 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     notify();
   }
   /** The map stays as it is, with whatever else has changed since. */
-  function restoreNotes({ pins, players, tracing }: V2Settings): void {
+  function restoreNotes({ pins, tracing }: V2Settings): void {
     for (const [key, value] of [
       ['pins', pins],
-      ['players', players],
       ['tracing', tracing],
     ] as const)
       if (value) Object.assign(state.settings, { [key]: cloneRecipe(value) });
@@ -282,9 +281,9 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     }
     state.previewBase = undefined;
     state.labelBaseline = undefined;
-    // The film and the tracing paper are no edit of the map: they stay through an undo.
+    // The tracing paper is no edit of the map: it stays through an undo.
     const settings = cloneRecipe(townsOf(world) === townsOf(current) ? target.settings : withTownChoices(target.settings, target.drawn));
-    state.settings = { ...settings, film: state.settings.film, tracing: state.settings.tracing };
+    state.settings = { ...settings, tracing: state.settings.tracing };
     state.mods = cloneRecipe(target.mods);
     state.pristine = pristine;
     state.world = world;

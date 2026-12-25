@@ -1,18 +1,20 @@
 /** The session book: the notes in order, to find, filter, put in order and print. */
 import type { MapPin } from '../../contracts';
-import { hasSecret, isSealed, playersPin } from '../../gameNotes';
+import { hasSecret, isSealed, sharedPin } from '../../gameNotes';
 import { button, line, make, setPlain, setText, setTitle, square, words } from '../dom';
 import { goTo, type Desk } from './desk';
 import { sealOf, sealSvg } from './seal';
 
-export type BookFilter = 'all' | 'secret' | 'known';
+export type BookFilter = 'all' | 'secret' | 'shared';
+/** What is printed: every note, or only what may be shared. */
+export type BookVersion = 'all' | 'shared';
 const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 /** The numbers (from 0) of the notes that hold these words. */
 export function findNotes(pins: readonly MapPin[], wanted: string, filter: BookFilter = 'all'): number[] {
   const words = plain(wanted.trim());
   return pins.flatMap((pin, i) => {
-    const master = !!pin.hidden || isSealed(pin);
-    if ((filter === 'secret' && !master) || (filter === 'known' && master)) return [];
+    const own = !!pin.hidden || isSealed(pin);
+    if ((filter === 'secret' && !own) || (filter === 'shared' && own)) return [];
     return !words || plain([pin.text, pin.note, pin.secret].filter(Boolean).join('\n')).includes(words) ? [i] : [];
   });
 }
@@ -30,12 +32,12 @@ const paragraphs = (text: string): string =>
     .split(/\n{2,}/)
     .map(part => `<p>${escape(part).replace(/\n/g, '<br>')}</p>`)
     .join('');
-/** The printed page. The players' book is made of what they know, never of the whole with parts hidden. */
-export function bookPage(pins: readonly MapPin[], version: 'master' | 'players', { title, heading, secret, unnamed, lang }: { title: string; heading: string; secret: string; unnamed: string; lang: string }): string {
+/** The printed page. A book without the private notes is made of what may be shared, never of the whole with parts hidden. */
+export function bookPage(pins: readonly MapPin[], version: BookVersion, { title, heading, secret, unnamed, lang }: { title: string; heading: string; secret: string; unnamed: string; lang: string }): string {
   const notes = pins.flatMap((pin, i) => {
-    const shown = version === 'players' ? playersPin(pin) : pin;
+    const shown = version === 'shared' ? sharedPin(pin) : pin;
     if (!shown) return [];
-    const sealed = version === 'master' && isSealed(shown),
+    const sealed = version === 'all' && isSealed(shown),
       known = [shown.note, !sealed && hasSecret(shown) ? shown.secret : undefined].filter((text): text is string => !!text);
     return [`<article><h2><b>${i + 1}</b>${escape(shown.text || unnamed)}</h2>${known.map(paragraphs).join('')}${sealed ? `<aside><h3>${escape(secret)}</h3>${paragraphs(shown.secret!)}</aside>` : ''}</article>`];
   });
@@ -65,7 +67,7 @@ export function mountBook(desk: Desk, open: (index: number) => void, place: () =
   for (const [value, label] of [
     ['all', 'All notes'],
     ['secret', 'Secret'],
-    ['known', 'Known'],
+    ['shared', 'Shared'],
   ] as const) {
     const item = button(label, () => {
       filter = value;
@@ -85,8 +87,8 @@ export function mountBook(desk: Desk, open: (index: number) => void, place: () =
   foot.append(
     button('Drop a note', place, 'bt-main-button', line('pin')),
     make('span', '', 'Print the book'),
-    button('Master', () => print('master'), 'bt-quiet'),
-    button('Players', () => print('players'), 'bt-quiet'),
+    button('All notes', () => print('all'), 'bt-quiet'),
+    button('Without private notes', () => print('shared'), 'bt-quiet'),
   );
   element.append(head, look, filters, list, empty, foot);
   field.oninput = () => sync();
@@ -148,11 +150,11 @@ export function mountBook(desk: Desk, open: (index: number) => void, place: () =
     item.append(go);
     return item;
   }
-  function print(version: 'master' | 'players'): void {
+  function print(version: BookVersion): void {
     const frame = make('iframe'),
       map = document.querySelector('#beta-menu-open')?.textContent?.trim() || words('This map');
     frame.className = 'bt-n-print';
-    frame.srcdoc = bookPage(desk.pins(), version, { title: map, heading: words(version === 'master' ? 'Master’s book' : 'Players’ book'), secret: words('Secret'), unnamed: words('Note'), lang: document.documentElement.lang || 'en' });
+    frame.srcdoc = bookPage(desk.pins(), version, { title: map, heading: words('Session book'), secret: words('Secret'), unnamed: words('Note'), lang: document.documentElement.lang || 'en' });
     frame.onload = () => {
       const page = frame.contentWindow!;
       page.onafterprint = () => frame.remove();

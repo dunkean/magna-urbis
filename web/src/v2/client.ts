@@ -21,7 +21,6 @@ import type { FrameState } from './display/readiness';
 import type { CapturedRequest } from './requestCapture';
 import { resolveSettingsAppearance } from './appearance';
 import { buildingDetailFor, getDisplayQuality } from '../render/displayQuality';
-import { styleStack } from '../render/style/spec';
 import type { StyleReportInput } from '../render/style/report';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import type { FrameRequest } from '../ui/viewer';
@@ -30,8 +29,6 @@ import type { MapPick } from './display/composedView';
 import { screenToWorld } from '../render/view';
 import type { ExportFrame } from '../render/live/readback';
 import { createCameraPose, groundPoint, isTilted, poseCamera } from '../render/world/camera';
-import type { WorldRelief } from '../render/world/contract';
-import type { TerrainLighting } from '../render/terrainLighting';
 import { publishWasmThreads, requestedWasmThreadCount, wasmWorkerFailed, wasmWorkerOptions } from '../../../rust/bridge/wasmThreads';
 import { loadRenderGeometry, renderGeometryReady } from '../../../rust/bridge/renderGeometry';
 import { mapPresentation } from './mapPresentation';
@@ -418,18 +415,6 @@ export class StudioClient {
   followRelief(terrain: TerrainData): boolean {
     if (!this.map || !this.mapActive || this.mapSetting || this.exporting || this.mapPreparing) return false;
     return this.map.followRelief(terrain);
-  }
-  /** Moves the sun over the map shown, without another look; undefined gives the light of the look back. False: not now. */
-  followSun(lighting: TerrainLighting | undefined): boolean {
-    return !!this.map && this.mapActive && !this.mapSetting && !this.exporting && this.map.followSun(lighting);
-  }
-  /** The view on screen drawn once more into `canvas`, at once and as it is: a frame of a film. */
-  snapshot(canvas: HTMLCanvasElement): HTMLCanvasElement | undefined {
-    return this.mapActive ? this.map?.snapshot(canvas) : undefined;
-  }
-  /** The relief under the tilted camera, metres as drawn. */
-  relief(): WorldRelief | undefined {
-    return this.map?.relief();
   }
   reliefPresented(): boolean {
     return this.map?.reliefPresented ?? true;

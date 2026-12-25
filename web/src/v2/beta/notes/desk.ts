@@ -1,7 +1,6 @@
-/** What the parts of the notes share: the pins and the players' map of the project, and how they are shown now. */
+/** What the parts of the notes share: the pins of the project, and how they are shown now. */
 import type { PageActions, PageState } from '../../page/contract';
 import type { MapPin, V2Settings } from '../../contracts';
-import type { PlayersMap } from '../../gameNotes';
 import type { Vec2 } from '../../../gen/types';
 import { landAt } from '../../landShapes';
 import { entitiesAt } from '../../entityPick';
@@ -12,12 +11,6 @@ import { mapBounds } from '../../mapDimensions';
 import { editHistoryOf } from '../../page/editHistory';
 
 export interface Showing {
-  /** Where the curtain hangs, as a share of the map's width; absent: the master's map alone. */
-  curtain?: number;
-  /** The page is the players' (full screen, nothing to edit). */
-  table: boolean;
-  /** Replay up to this session; absent: all of them. */
-  session?: number;
   /** The note whose sheet is open. */
   selected?: number;
   /** The sheet, in pixels of the map, for its thread. */
@@ -29,24 +22,19 @@ export interface Desk {
   map: HTMLElement;
   showing: Showing;
   pins(): MapPin[];
-  players(): PlayersMap | undefined;
-  /** One change of the notes or of the players' map, with its undo. */
+  /** One change of the notes, with its undo. */
   change(label: string, run: (settings: V2Settings) => void, coalesce?: string): void;
   /** The parts follow a change of `showing`. */
   refresh(): void;
 }
-
-/** The pixels of the map left of the curtain. */
-export const splitOf = ({ curtain, table }: Showing, width: number): number => (table ? width : (curtain ?? 0) * width);
 
 export function createDesk(state: PageState, actions: PageActions, map: HTMLElement, refresh: () => void): Desk {
   return {
     state,
     actions,
     map,
-    showing: { table: false },
+    showing: {},
     pins: () => state.settings.pins ?? [],
-    players: () => state.settings.players,
     change(label, run, coalesce) {
       const apply = (): void => run(state.settings),
         history = editHistoryOf(state);
