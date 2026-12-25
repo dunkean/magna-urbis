@@ -116,6 +116,13 @@ body.beta-ui #app .map-area {
 body.beta-ui #app .map-bottom {
   bottom: 124px;
 }
+/* The sources of an imported place stay readable, above the scale. */
+body.beta-ui #map-attribution:not([hidden]) {
+  position: fixed;
+  left: 24px;
+  bottom: calc(var(--bt-bars, 24px) + 72px);
+  max-width: 320px;
+}
 body.beta-ui #app .progress-card {
   top: 100px;
   bottom: auto;
@@ -900,7 +907,7 @@ body.beta-settings .bt-camera {
   display: none;
 }
 /* Folded away: the arrow brings the rest back. */
-body.beta-ui .bt-root .bt-fold {
+body.beta-ui .bt-root .bt-put-away {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -909,7 +916,7 @@ body.beta-ui .bt-root .bt-fold {
   border: 0;
   background: none;
 }
-body.beta-ui .bt-root .bt-camera > .bt-fold {
+body.beta-ui .bt-root .bt-camera > .bt-put-away {
   flex-direction: row-reverse;
   justify-content: space-between;
   width: 100%;
@@ -917,7 +924,7 @@ body.beta-ui .bt-root .bt-camera > .bt-fold {
   padding: 0 2px;
   font-weight: 600;
 }
-.bt-folded > .bt-fold svg {
+.bt-folded > .bt-put-away svg {
   transform: rotate(180deg);
 }
 body.beta-ui .bt-camera.bt-folded {
@@ -925,7 +932,7 @@ body.beta-ui .bt-camera.bt-folded {
 }
 body.beta-ui .bt-seasons.bt-folded,
 body.beta-ui .bt-camera.bt-folded > #world-bar,
-body.beta-ui .bt-root .bt-view.bt-folded > :not(.bt-fold, .bt-tilt) {
+body.beta-ui .bt-root .bt-view.bt-folded > :not(.bt-put-away, .bt-tilt) {
   display: none;
 }
 body.beta-ui .bt-camera > #world-bar {
@@ -1275,7 +1282,7 @@ body.beta-ui .bt-root .bt-title > .bt-other {
   white-space: nowrap;
   color: var(--bt-ink2);
 }
-@media (max-width: 1180px) {
+@media (max-width: 1360px) {
   /* The menu of the title keeps it. */
   body.beta-ui .bt-root .bt-title > .bt-other {
     display: none;
@@ -1627,7 +1634,7 @@ body.beta-ui .bt-root .bt-side-top > .bt-blocked {
   flex: none;
 }
 /* A road in hand takes the place of the regional roads. */
-.bt-side:has(.bt-side-body .v2-network-row) .bt-regional {
+.bt-side:has(.bt-side-body .v2-network-row:not([data-role='network-history'])) .bt-regional {
   display: none;
 }
 /* Lent panels come first, whenever they are put in. */
@@ -2223,6 +2230,12 @@ body.beta-stacked:has(.bt-side:not([hidden])) .bt-scale {
   /* No room for both: the window's own buttons stay in reach, the bars come back with its close. */
   body.beta-ui:has(.building-window:not([hidden])) :is(.bt-top, .bt-dock) {
     display: none;
+  }
+}
+@media (min-width: 721px) and (max-width: 900px) {
+  /* Under the row of the title and the buttons, which leave it no room. */
+  .bt-search {
+    top: 88px;
   }
 }
 @media (max-width: 900px) {

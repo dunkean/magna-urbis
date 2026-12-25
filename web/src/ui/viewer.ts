@@ -66,6 +66,8 @@ export interface Viewer {
   /** Eases the camera to a pitch (radians, 0 looks straight down) and a yaw (radians clockwise from north; the
    * current one when absent). Without effect while the map on screen does not tilt. */
   tiltTo(pitch: number, yaw?: number): void;
+  /** The camera is on its way to the top view. */
+  flattening(): boolean;
   /** Holds the map in the top view (the page's 2D lock): a tilted camera returns to it at once, and no gesture, key or
    * call tilts it until unlocked. */
   setTiltLocked(locked: boolean): void;
@@ -133,6 +135,7 @@ export function createViewer(o: ViewerOptions): Viewer {
     holdMove: nav.holdCode,
     projection: nav.projection,
     tiltTo: nav.tiltTo,
+    flattening: nav.flattening,
     setTiltLocked: nav.setTiltLocked,
     onCamera: nav.onCamera,
     setRelief: nav.setRelief,

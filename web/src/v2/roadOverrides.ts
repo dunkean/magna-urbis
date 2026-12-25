@@ -167,6 +167,13 @@ export function replayRuralRoads(world: World, saved: NonNullable<RoadOverrides[
   Object.assign(world, clearReplacedDrives(applyRoutes(world, changed), routes));
 }
 
+/** New regional roads replaced the graph of `source`: the farm lanes that an edit had moved into it come back. The
+ * edited ones are already there (`replayRegionalRoads`). */
+export function keepRuralLanes(source: World, world: World, edits?: RoadOverrides): World {
+  const pieces = [...groups(source)].filter(([key]) => key.startsWith('rural:') && !Object.hasOwn(edits?.routes ?? {}, key)).flatMap(([key, parts]) => parts.map(part => ({ ...part, source: key })));
+  return replaceRoadPieces(world, [], pieces);
+}
+
 function clearReplacedDrives(world: World, routes: Record<string, RoadPiece[]>): World {
   const land = world.landuse;
   if (!land) return world;

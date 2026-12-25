@@ -602,6 +602,10 @@ export async function rerouteRegion(source: World, settings: V2Settings, onProgr
   const savedUrban = world.urban;
   await (await import('./region')).planRustRegion(world, settings, onProgress, true);
   world.urban = savedUrban;
+  // The road editor joins the streets of the towns to the new graph.
+  delete world.debug!.v2UrbanRoadStamp;
+  // After a town was moved the fields and their lanes are laid out again.
+  if (!world.stats['v2.landLeft']) Object.assign(world, (await import('./roadOverrides')).keepRuralLanes(source, world, settings.roadOverrides));
   if (oldTownBridges) {
     world.debug!.v2TownBridges = oldTownBridges;
     world.bridges!.push(...Object.values(oldTownBridges).flat());

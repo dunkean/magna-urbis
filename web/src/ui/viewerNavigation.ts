@@ -345,6 +345,7 @@ export function createViewerNavigation(capable: () => boolean, invalidate: () =>
       if (!projected || !sameCamera(projected.view, camera) || projected.w !== w || projected.h !== h || projected.relief !== ground) projected = { view: camera, w, h, relief: ground, value: screenProjection(camera, w, h, ground) };
       return projected.value;
     },
+    flattening: () => tiltTarget?.pitch === 0,
     tiltTo: (toPitch: number, toYaw?: number) => tiltTo(toPitch, toYaw ?? tiltTarget?.yaw ?? yaw),
     setTiltLocked(locked: boolean) {
       if (locked === tiltLocked) return;

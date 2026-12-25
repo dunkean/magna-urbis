@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { World } from '../../src/gen/types';
 import { editableRuralRoads } from '../../src/v2/ruralRoadEditing';
 import { roadAt, setRoadClass } from '../../src/v2/networkEdits';
-import { recordRoadOverrides, replayRegionalRoads } from '../../src/v2/roadOverrides';
+import { keepRuralLanes, recordRoadOverrides, replayRegionalRoads } from '../../src/v2/roadOverrides';
 import { fixedRoadEndpoint, roadEndpointPeers } from '../../src/v2/roadEditing';
 import { defaultSettings } from '../../src/v2/settings';
 import { regionalPopulation } from '../../src/v2/regionalPopulation';
@@ -54,6 +54,14 @@ describe('small rural paths in the road editor', () => {
     expect(plan.allocatedPopulation).toBe(10000);
     expect(plan.unallocated).toBe(0);
     expect(plan.places.every(p => p.population > 999)).toBe(true);
+  });
+  it('keeps the lanes moved into the graph when the regional roads are made again', () => {
+    const bare = fixture(),
+      edited = editableRuralRoads(fixture()),
+      lanes = (world: World): number => (world.roads ?? []).filter(road => road.editorSource?.startsWith('rural:')).length;
+    expect(lanes(edited)).toBeGreaterThan(1);
+    expect(lanes(keepRuralLanes(edited, { ...bare, landuse: edited.landuse }))).toBe(lanes(edited));
+    expect(keepRuralLanes(bare, bare)).toBe(bare);
   });
   it('exposes farm drives and field ways to picking with real connected T junctions', () => {
     const source = fixture(),

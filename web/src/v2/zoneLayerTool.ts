@@ -115,6 +115,16 @@ const MAX_SHAPES = 6000;
 const CLICK_SLOP_PX = 5;
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, k: string) => String(values[k] ?? ''));
 
+/** One movement of a brush over the ground, with the brush as it was held. */
+interface Stroke {
+  world: World;
+  pointer: number;
+  path: Vec2[];
+  paint: { shore?: ShorePaint; land?: LandPaint };
+  radius: number;
+  live?: ShoreSession;
+}
+
 export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   const ns = 'http://www.w3.org/2000/svg';
   const panel = document.createElement('fieldset');
@@ -223,7 +233,7 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     frame = 0,
     press: { id: number; x: number; y: number } | undefined,
     /** The land-use stroke in progress. */
-    painting: { world: World; pointer: number; path: Vec2[]; live?: ShoreSession } | undefined,
+    painting: Stroke | undefined,
     brushAt: Vec2 | undefined,
     applying = false;
 
@@ -409,12 +419,24 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   async function finishPainting(): Promise<void> {
     const stroke = painting;
     clearPreview(mode === 'water');
-    if (!stroke || applying || stroke.world !== api.getWorld()) return;
-    if (mode === 'water') {
+    if (!stroke) return;
+    waiting.push(stroke);
+    if (applying) return;
+    for (let next = waiting.shift(); next; next = waiting.shift()) {
+      const world = api.getWorld();
+      // Another map took the place of the one it was drawn on.
+      if (!world || world.seed !== stroke.world.seed || world.mapSize !== stroke.world.mapSize || (next === stroke && world !== stroke.world)) break;
+      await applyStroke({ ...next, world });
+    }
+    waiting.length = 0;
+  }
+  const waiting: Stroke[] = [];
+  async function applyStroke(stroke: Stroke): Promise<void> {
+    if (stroke.paint.shore) {
       applying = true;
       if (stroke.live) api.followRelief(stroke.live.preview());
       try {
-        if (!(await api.paintShore(water.el.value as ShorePaint, stroke.path, Number(radius.el.value)))) setText(status, 'No dry, free ground under the brush.');
+        if (!(await api.paintShore(stroke.paint.shore, stroke.path, stroke.radius))) setText(status, 'No dry, free ground under the brush.');
         // Nothing came of it, or it was cancelled: the ground goes back.
         if (stroke.live && stroke.world === api.getWorld()) api.followRelief(stroke.live.native);
       } catch (error) {
@@ -428,7 +450,7 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     if (!stroke.world.landuse) return setText(status, 'Generate the settlements first: the map has no land use yet.');
     applying = true;
     try {
-      if (!(await api.paintLand(stroke.path, Number(radius.el.value), land.el.value as LandPaint))) setText(status, 'No dry, free ground under the brush.');
+      if (!(await api.paintLand(stroke.path, stroke.radius, stroke.paint.land!))) setText(status, 'No dry, free ground under the brush.');
     } catch (error) {
       api.toast(error instanceof Error ? error.message : String(error), true);
     } finally {
@@ -445,12 +467,20 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
       if (painting) return clearPreview();
       const world = api.getWorld(),
         at = pointOf(e);
-      if (world && (applying || api.busy())) return api.toast(translate('The last stroke is still being applied.'));
+      if (world && !applying && api.busy()) return api.toast(translate('The last stroke is still being applied.'));
       if (!world || !at) return;
       api.canvas.setPointerCapture(e.pointerId);
       status.textContent = '';
       const paint = water.el.value as ShorePaint;
-      painting = { world, pointer: e.pointerId, path: [at], live: mode === 'water' && paint !== 'lake' ? shoreSession(world, paint, Number(radius.el.value), at) : undefined };
+      painting = {
+        world,
+        pointer: e.pointerId,
+        path: [at],
+        paint: mode === 'water' ? { shore: paint } : { land: land.el.value as LandPaint },
+        radius: Number(radius.el.value),
+        // The ground still moves under the last stroke: this one shows its outline, and is applied after it.
+        live: !applying && mode === 'water' && paint !== 'lake' ? shoreSession(world, paint, Number(radius.el.value), at) : undefined,
+      };
       followShore();
       schedule();
     },

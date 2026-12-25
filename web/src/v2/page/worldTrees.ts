@@ -45,7 +45,7 @@ export function mountWorldTreeControls(state: PageState, actions: PageActions): 
     '<label title="Modelled trees near the camera" hidden><input type="checkbox" data-trees>3D trees</label>' +
       '<label title="Near the camera, trees stay modelled at every angle, straight down included; farther away they are flat crowns. In the painted styles they stand in the tilted view only." data-trees-lock-label hidden><input type="checkbox" data-trees-lock>Always 3D trees</label>' +
       // The range follows the switch without its own words, so the tilted row keeps to 1600 px with the PNG button.
-      `<label title="Display distance of the modelled trees (m)" data-tree-distance-label hidden><input type="range" data-tree-distance min="${TREE_DISTANCE_MIN}" max="${TREE_DISTANCE_MAX}" step="100" aria-label="Display distance of the modelled trees (m)"></label>`,
+      `<label title="Display distance of the modelled trees (m)" data-tree-distance-label hidden><input type="range" aria-label="Display distance of the modelled trees (m)" data-tree-distance min="${TREE_DISTANCE_MIN}" max="${TREE_DISTANCE_MAX}" step="100" aria-label="Display distance of the modelled trees (m)"></label>`,
   );
   const on = bar.querySelector<HTMLInputElement>('[data-trees]')!,
     distance = bar.querySelector<HTMLInputElement>('[data-tree-distance]')!,

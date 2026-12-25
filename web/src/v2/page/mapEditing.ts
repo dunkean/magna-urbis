@@ -152,7 +152,7 @@ async function prepareRoadEdit(state: PageState, actions: PageActions, before: W
     if (access.length) updated = await state.client.run('towns', state.settings, updated, undefined, undefined, undefined, access, undefined, actions.updateProgress, false, 'access');
     if (updated.stats['v2.roadAccessUnreachable']) actions.toast('Some town accesses could not be routed. Try another waypoint or rebuild the affected town.', true);
     const blocks = Number(updated.stats['v2.roadRebuiltBlocks'] ?? 0);
-    const report = translate('Road edits applied: {blocks} blocks rebuilt, {places} settlements checked.').replace('{blocks}', blocks.toLocaleString(numberLocale())).replace('{places}', keys.length.toLocaleString(numberLocale()));
+    const report = translate('Road edits applied. Blocks rebuilt: {blocks}. Settlements checked: {places}.').replace('{blocks}', blocks.toLocaleString(numberLocale())).replace('{places}', keys.length.toLocaleString(numberLocale()));
     return { ...updated, terrain: next.terrain, stats: { ...updated.stats, 'v2.roadEditReport': report } };
   } finally {
     actions.setBusy(false);

@@ -367,7 +367,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   /** The button that folds a pane away and brings it back, as it was left. */
   const folding = (key: string, name: string, panes: readonly HTMLElement[], text = ''): HTMLButtonElement => {
     const store = `magna.beta.folded.${key}`;
-    const fold = button(text, () => set(!panes[0].classList.contains('bt-folded'), true), 'bt-fold', line('down'));
+    const fold = button(text, () => set(!panes[0].classList.contains('bt-folded'), true), 'bt-put-away', line('down'));
     const set = (folded: boolean, keep = false): void => {
       for (const pane of panes) pane.classList.toggle('bt-folded', folded);
       setTitle(fold, folded ? `Show ${name}` : `Fold ${name}`);

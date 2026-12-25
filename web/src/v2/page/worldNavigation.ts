@@ -126,7 +126,7 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
   viewer.onCamera(view => {
     // Back from a walk: over the roofs and the trees, not among them.
     const orbit = viewer.navigation() === 'orbit';
-    if (walked && orbit && isTilted(view)) viewer.setView({ ...viewer.getView(), pitch: Math.min(view.pitch ?? 1, 1.05), scale: Math.min(view.scale, state.canvas.clientHeight / ORBIT_GROUND) });
+    if (walked && orbit && isTilted(view) && !viewer.flattening()) viewer.setView({ ...viewer.getView(), pitch: Math.min(view.pitch ?? 1, 1.05), scale: Math.min(view.scale, state.canvas.clientHeight / ORBIT_GROUND) });
     walked = !orbit;
     select.value = viewer.navigation();
     if (flight) flight.hidden = viewer.navigation() !== 'fly';

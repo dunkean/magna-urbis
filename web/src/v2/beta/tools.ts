@@ -569,7 +569,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   function named(title: string, pictures: HTMLElement): HTMLElement {
     const chosen = make('b'),
       head = row('bt-choice', make('span', '', title), chosen);
-    refresh.push(() => setPlain(chosen, pictures.querySelector('[aria-pressed="true"] > span:last-child')?.textContent ?? ''));
+    refresh.push(() => setPlain(chosen, Array.from(pictures.querySelectorAll('[aria-pressed="true"] > span:last-child'), each => each.textContent).join(', ')));
     return row('bt-named', head, pictures);
   }
   /** The generation, beside the map: the relief, the places, the towns, one after the other or all at once. */

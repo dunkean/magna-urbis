@@ -2392,7 +2392,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       widthInput.min = String(0.5 / unitFactor(getDistanceUnit()));
       widthInput.max = String(60 / unitFactor(getDistanceUnit()));
       widthInput.step = 'any';
-      widthInput.value = String(road.width / unitFactor(getDistanceUnit()));
+      widthInput.value = String(Number((road.width / unitFactor(getDistanceUnit())).toFixed(2)));
       widthInput.disabled = working;
       const index = selected;
       widthInput.onchange = () => {
@@ -2400,7 +2400,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
           reason = roadClassWidthReason(roadClassOf(w, index), value);
         if (reason) {
           announce(reason);
-          widthInput.value = String(road.width / unitFactor(getDistanceUnit()));
+          widthInput.value = String(Number((road.width / unitFactor(getDistanceUnit())).toFixed(2)));
           return;
         }
         void edit(source => setRoadClass(source, index, roadClassOf(source, index), value).world);

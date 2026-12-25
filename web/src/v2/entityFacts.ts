@@ -1,6 +1,7 @@
 /** The text of the entity sheet: the title, type and key facts of one picked entity, and the names it can be given.
  * Reads retained products only (the same facts as the inspectors' "Local facts"). */
 import type { Polygon } from '../../../rust/bridge/housesContract';
+import type { RoadClass } from '../../../rust/bridge/settlements';
 import type { Layout } from '../../../rust/bridge/urban';
 import { blockEditKey } from '../../../rust/bridge/urbanBlockEdits';
 import { quarterEditKey } from '../../../rust/bridge/urbanQuarterEdits';
@@ -122,6 +123,9 @@ export interface EntityFactsInput {
   settings: V2Settings;
   reachedPopulation(key: string, target: number): ReachedPopulation | undefined;
 }
+
+/** As the road tool names them. */
+const ROAD_CLASSES: Record<RoadClass, string> = { highway: 'Highway', main: 'Main road', local: 'Local road', track: 'Track', trail: 'Trail' };
 
 /** The kind of an entity, in English. A building the person placed is kept among the farms of the map: it is none. */
 export const typeOf = (world: World, { kind, index }: Entity): string => (isPlaced(world, kind, index) ? 'Placed building' : TYPES[kind]);
@@ -393,7 +397,7 @@ export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFact
         segments = region?.roads?.segments,
         segment = segments?.length === world.roads!.length ? segments[entity.index] : undefined,
         ends = segment ? [segment.a, segment.b].map(i => region!.roads!.junctions[i]?.site).filter((key): key is string => !!key && !!world.settlements?.some(s => s.key === key)) : [];
-      add('Class', humanise(segment?.class ?? road.kind));
+      add('Class', segment ? translate(ROAD_CLASSES[segment.class]) : humanise(road.kind));
       add('Paving', humanise(segment?.surface));
       add('Width', metres(road.width));
       add('Length', metres(lengthOf(road.path)));

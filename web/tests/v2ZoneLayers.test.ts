@@ -54,7 +54,15 @@ describe('local land-use paint', () => {
   it('cuts the ground passed over out of the old area and stops at water, without touching the input', () => {
     const w = world(),
       before = JSON.stringify(w.landuse);
-    const next = paintLand(w, [{ x: 260, y: 300 }, { x: 330, y: 300 }], 100, 'forest')!;
+    const next = paintLand(
+      w,
+      [
+        { x: 260, y: 300 },
+        { x: 330, y: 300 },
+      ],
+      100,
+      'forest',
+    )!;
     expect(JSON.stringify(w.landuse)).toBe(before);
     expect(kindAt(next, { x: 260, y: 300 })).toEqual(['forest']);
     expect(kindAt(next, { x: 330, y: 300 })).toEqual(['forest']);
