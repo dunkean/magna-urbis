@@ -228,6 +228,8 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
       // Size and image definition edit the same footprint.
     } else if (path === 'terrain.climate') {
       setTerrainClimateChoice(settings, String(value));
+      // The biome chosen last is the one seen: one that a style paints over the map gives way.
+      if (settings.appearance?.biome) writeSettingPath(settings, 'appearance.biome', undefined);
       // A map on screen is repainted in the new climate at once; the next relief or full generation draws it there.
       if (bindings.context?.getWorld()) queueMicrotask(() => bindings.onAppearance?.());
     } else {

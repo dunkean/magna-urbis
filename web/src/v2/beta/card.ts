@@ -246,7 +246,7 @@ export function mountCard(
     advanced.hidden = !hasForm && !query('#entity-sheet .entity-sheet-water');
     // The form fills after the click: the card may have grown.
     placedFor = '';
-    place();
+    placeSoon();
   }
   const foot = make('div', 'bt-card-foot'),
     footText = make('p'),
@@ -288,6 +288,14 @@ export function mountCard(
     place();
   }
 
+  /** Before the next frame: measured once, whatever changed on the page since, instead of at every synchronisation. */
+  let placing = 0;
+  function placeSoon(): void {
+    placing ||= requestAnimationFrame(() => {
+      placing = 0;
+      place();
+    });
+  }
   /** Beside the object, on the side with room; the map under it stays in sight. */
   function place(): void {
     const [entity] = chain;

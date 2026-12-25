@@ -24,11 +24,13 @@ const T = {
   manual: copy('Requested count', 'Nombre demandé'),
 };
 
-export function mountRegionalExitsPanel(host: HTMLElement, api: { getSettings(): V2Settings; getWorld?(): World | undefined; onChange(): void; disabled?(): boolean }) {
+export function mountRegionalExitsPanel(host: HTMLElement, api: { getSettings(): V2Settings; getWorld?(): World | undefined; onChange(): void; disabled?(): boolean; id?: string; hint?: string }) {
   const root = document.createElement('section');
   root.className = 'regional-exits';
-  root.dataset.fieldPath = 'roads.exits';
-  root.dataset.stageControl = 'settle-roads';
+  if (!api.id) {
+    root.dataset.fieldPath = 'roads.exits';
+    root.dataset.stageControl = 'settle-roads';
+  }
   const heading = document.createElement('div');
   heading.className = 'regional-exits-heading';
   const title = document.createElement('h4');
@@ -39,7 +41,7 @@ export function mountRegionalExitsPanel(host: HTMLElement, api: { getSettings():
   heading.append(title, reset);
   const hint = document.createElement('p');
   hint.className = 'hint';
-  setText(hint, T.hint);
+  setText(hint, api.hint ?? T.hint);
   const fields = document.createElement('fieldset');
   fields.className = 'regional-exits-fields';
   fields.setAttribute('aria-label', translate(T.title));
@@ -53,7 +55,7 @@ export function mountRegionalExitsPanel(host: HTMLElement, api: { getSettings():
     row.className = 'regional-exit-row';
     row.dataset.exitClass = cls;
     const label = document.createElement('label');
-    label.htmlFor = `regional-exit-${cls}`;
+    label.htmlFor = `${api.id ?? 'regional-exit'}-${cls}`;
     const swatch = document.createElement('i');
     swatch.className = 'regional-road-swatch';
     swatch.setAttribute('aria-hidden', 'true');
@@ -66,7 +68,7 @@ export function mountRegionalExitsPanel(host: HTMLElement, api: { getSettings():
     input.max = '16';
     input.step = '1';
     input.id = label.htmlFor;
-    input.dataset.settingPath = `region.roads.exits.${cls}`;
+    if (!api.id) input.dataset.settingPath = `region.roads.exits.${cls}`;
     const mode = document.createElement('small');
     setText(mode, T.auto);
     const result = document.createElement('output');

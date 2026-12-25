@@ -58,7 +58,7 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
   insertHTML(
     $('#view3d'),
     'afterend',
-    `<div id="world-bar" class="city3d-bar" role="group" aria-label="3D view" hidden><label data-navigation-label title="${hint}"><span data-navigation-caption>Navigation</span><select data-navigation aria-label="Navigation"><option value="orbit">Orbit</option><option value="walk">Walk</option><option value="fly">Free flight</option></select></label><label data-navigation-speed title="Walking and flight speed" hidden><span>Speed</span><input type="range" min="-2" max="2" step="0.25" value="0" aria-label="Walking and flight speed"></label></div>`,
+    `<div id="world-bar" class="city3d-bar" role="group" aria-label="3D view" hidden><label data-navigation-label title="${hint}"><span data-navigation-caption>Navigation</span><select data-navigation aria-label="Navigation"><option value="orbit">Orbit</option><option value="walk">Walk</option><option value="fly">Free flight</option></select></label><label data-navigation-speed title="Walking and flight speed" hidden><span>Speed</span><input type="range" min="-2" max="2" step="0.25" value="0" aria-label="Walking and flight speed"><output></output></label></div>`,
   );
   const bar = $('#world-bar'),
     select = bar.querySelector<HTMLSelectElement>('[data-navigation]')!,
@@ -152,9 +152,28 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
   } catch {
     /* storage blocked */
   }
-  setNavigationSpeed(2 ** Number(speed.value));
+  const setSpeed = (): void => {
+    const factor = 2 ** Number(speed.value);
+    setNavigationSpeed(factor);
+    speedLabel.querySelector('output')!.textContent = `×${Number(factor.toPrecision(2))}`;
+  };
+  setSpeed();
+  // + and - change it on the way: the pointer is busy looking around.
+  window.addEventListener(
+    'keydown',
+    event => {
+      const step = event.key === '+' || event.key === '=' ? 1 : event.key === '-' ? -1 : 0;
+      if (!step || event.ctrlKey || event.metaKey || event.altKey || viewer.navigation() === 'orbit' || (event.target as Element).closest?.('input:not([type="range"]), select, textarea, [contenteditable]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (step > 0) speed.stepUp(2);
+      else speed.stepDown(2);
+      speed.dispatchEvent(new Event('input'));
+    },
+    true,
+  );
   speed.oninput = () => {
-    setNavigationSpeed(2 ** Number(speed.value));
+    setSpeed();
     try {
       localStorage.setItem(SPEED_KEY, speed.value);
     } catch {
@@ -164,9 +183,10 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
   speed.onchange = () => speed.blur();
   select.onchange = () => {
     if (select.value === 'walk') toStreet();
-    if (select.value !== 'orbit') actions.toast(hint);
+    if (select.value !== 'orbit') actions.toast(`${translate(hint)}${handheldDevice() ? '' : ` + −: ${translate('Speed')}.`}`);
     viewer.setNavigation(select.value as Navigation);
     select.value = viewer.navigation();
+    speedLabel.hidden = select.value === 'orbit';
     // The keys go to the map, not to the select.
     select.blur();
   };

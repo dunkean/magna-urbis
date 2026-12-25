@@ -157,8 +157,8 @@ export const ZONE_SEASONS: Readonly<Record<ClimateZone, ZoneSeason>> = {
   },
   savanna: {
     herb: [
-      [1.12, 1, 0.74],
-      [1.04, 1.02, 0.8],
+      [1.06, 1, 0.84],
+      [1.02, 1.02, 0.85],
       [0.82, 0.98, 0.72],
       [0.95, 1, 0.76],
     ],

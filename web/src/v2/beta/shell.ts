@@ -12,6 +12,7 @@ import { COMPACT_QUERY } from '../page/phoneLayout';
 import { onLanguageChange, translate } from '../i18n';
 import { chooseInterface } from './choice';
 import { mountCard } from './card';
+import { monthName } from '../sceneControls';
 import { button, enter, line, make, painted, press, query, rose, setPlain, setText, setTitle, square, words } from './dom';
 import { LAYERS_GROUP, mountAreaParts, mountLandParts } from './landParts';
 import { lightSheet } from './lightSheet';
@@ -363,6 +364,31 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   }
   // The camera of the tilted map: orbit, walk or fly, relief, trees, depth.
   const camera = make('div', 'bt-pane bt-camera');
+  /** The button that folds a pane away and brings it back, as it was left. */
+  const folding = (key: string, name: string, panes: readonly HTMLElement[], text = ''): HTMLButtonElement => {
+    const store = `magna.beta.folded.${key}`;
+    const fold = button(text, () => set(!panes[0].classList.contains('bt-folded'), true), 'bt-fold', line('down'));
+    const set = (folded: boolean, keep = false): void => {
+      for (const pane of panes) pane.classList.toggle('bt-folded', folded);
+      setTitle(fold, folded ? `Show ${name}` : `Fold ${name}`);
+      fold.setAttribute('aria-expanded', String(!folded));
+      if (!keep) return;
+      try {
+        localStorage.setItem(store, folded ? '1' : '0');
+      } catch {
+        /* Private mode: the choice lasts as long as the page. */
+      }
+    };
+    let folded = false;
+    try {
+      folded = localStorage.getItem(store) === '1';
+    } catch {
+      /* Private mode: open. */
+    }
+    set(folded);
+    return fold;
+  };
+  camera.append(folding('camera', 'the camera', [camera], 'Camera'));
   const view = make('div', 'bt-pane bt-view'),
     lookButton = button('', () => (settings.isOpen() ? settings.close() : settings.open('look', '')), 'bt-look', painted('family-display')),
     lookText = make('span'),
@@ -397,11 +423,30 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       return item;
     });
   seasons.setAttribute('role', 'group');
-  seasons.append(...seasonButtons);
+  // Any of the twelve months, under the pictures.
+  const month = make('input', 'bt-month'),
+    monthSaid = make('output');
+  Object.assign(month, { type: 'range', min: '0', max: '11', step: '1' });
+  month.oninput = () => {
+    const source = query<HTMLInputElement>('#scene-season');
+    if (!source) return;
+    source.value = month.value;
+    source.dispatchEvent(new Event('input', { bubbles: true }));
+    sayMonth();
+  };
+  const sayMonth = (): void => {
+    if (!month.matches(':active')) month.value = query<HTMLInputElement>('#scene-season')?.value ?? '1';
+    setPlain(monthSaid, monthName(Number(month.value)));
+    month.setAttribute('aria-valuetext', monthSaid.textContent!);
+  };
+  seasons.append(...seasonButtons, month, monthSaid);
+  view.append(folding('view', 'the view bar', [view, seasons]));
 
   // A message of the page stands above the tools, however tall their tray is.
   const place = (): void => {
     document.body.style.setProperty('--bt-dock', `${tools.dock.offsetHeight}px`);
+    // The camera stands on the seasons, or in their place when they are folded away.
+    document.body.style.setProperty('--bt-seasons', `${seasons.offsetHeight && seasons.offsetHeight + 10}px`);
     // The bars of the corners go above the tools as soon as the row is too narrow for the three.
     const beside = (innerWidth - tools.dock.offsetWidth) / 2 - 36;
     document.body.classList.toggle('beta-stacked', !compact.matches && beside < Math.max(view.offsetWidth, scale.offsetWidth));
@@ -414,7 +459,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     search.style.left = `${Math.max(from + width / 2, Math.min(to - width / 2, innerWidth / 2))}px`;
   };
   const placed = new ResizeObserver(place);
-  for (const bar of [tools.dock, view, scale, title, top]) placed.observe(bar);
+  for (const bar of [tools.dock, view, seasons, scale, title, top]) placed.observe(bar);
   window.addEventListener('resize', place);
 
   // ---- the state of the last edit
@@ -576,6 +621,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     tilt.setAttribute('aria-pressed', String(!!state.world && isTilted(state.client.viewer.getView())));
     roofs.setAttribute('aria-pressed', String(!!liveRoofsOf(state)?.on));
     seasons.setAttribute('aria-label', words('Season'));
+    month.setAttribute('aria-label', words('Month'));
+    sayMonth();
     seasonButtons.forEach((item, i) => item.setAttribute('aria-pressed', query(SEASON(i * 3 + 1))?.getAttribute('aria-pressed') ?? 'false'));
     THEMES.forEach(([name], i) => themes[i].setAttribute('aria-pressed', String(theme.theme() === name)));
     setText(findText, 'Find a setting, a place, an action');

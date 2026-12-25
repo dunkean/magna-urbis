@@ -1,7 +1,7 @@
 import { ambienceLook } from '../render/style/ambience';
 import type { V2Settings } from './contracts';
 import { currentComposition, writeAppearanceControl } from './renderControls';
-import { bindTree, registerMessages, setHTML, setText, translate, onLanguageChange } from './i18n';
+import { bindTree, numberLocale, registerMessages, setHTML, setText, translate, onLanguageChange } from './i18n';
 import winterIcon from './assets/scene/winter.png';
 import springIcon from './assets/scene/spring.png';
 import summerIcon from './assets/scene/summer.png';
@@ -30,6 +30,9 @@ registerMessages({
 const SEASONS = ['Winter', 'Spring', 'Summer', 'Autumn'] as const;
 const icons = [winterIcon, springIcon, summerIcon, autumnIcon];
 const icon = (src: string) => '<img src="' + src + '" alt="" aria-hidden="true" draggable="false">';
+
+/** Name of a step of the year (0: December, the first month of winter) in the language of the page. */
+export const monthName = (step: number): string => new Intl.DateTimeFormat(numberLocale(), { month: 'long', timeZone: 'UTC' }).format(Date.UTC(2001, (step + 11) % 12, 1));
 
 export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Settings; onChange(path: string): void }) {
   setHTML(
@@ -107,7 +110,7 @@ export function mountSceneControls(host: HTMLElement, api: { getSettings(): V2Se
       light = effects.lighting;
     // The annual cycle is centred on winter at 0, spring at .25, summer at .5.
     const step = (Math.round(effects.season * 12) + 1) % 12;
-    const seasonText = translate(SEASONS[Math.floor(step / 3)]) + ' · ' + ((step % 3) + 1) + '/3';
+    const seasonText = translate(SEASONS[Math.floor(step / 3)]) + ' · ' + monthName(step);
     season.value = String(step);
     season.setAttribute('aria-valuetext', seasonText);
     output('#scene-season-value', seasonText);

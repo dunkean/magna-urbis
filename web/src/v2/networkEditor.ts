@@ -275,6 +275,14 @@ const CLASS_LABEL: Record<RoadClass, string> = { highway: T.highway, main: T.mai
 const SVG = 'http://www.w3.org/2000/svg';
 const SNAP_PX = 12,
   CLICK_PX = 5;
+/** The classes from the least to the greatest: stroke, width in pixels, dashes (the swatches of regionalExitsPanel.css). */
+const CLASS_LINES: readonly [RoadClass, string, number, string?][] = [
+  ['trail', '#b08d63', 1.2, '3 4'],
+  ['track', '#b08d63', 1.6, '7 4'],
+  ['local', '#fff8e6', 2],
+  ['main', '#f2a33a', 3],
+  ['highway', '#d8342c', 4],
+];
 const GOLD = '#dcb86f',
   INK = '#26271f',
   PAPER = '#f7f0dc',
@@ -485,6 +493,7 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
     frame = 0,
     overlayDirty = false,
     lastBox = '',
+    classCache: { roads: World['roads']; lines: SVGElement[] } | undefined,
     junctionCache: { world: World; points: ReturnType<typeof junctionPoints> } | undefined;
 
   const editable = (w: World) => identifyRoads(editableUrbanRoads(editableRuralRoads(w)));
@@ -2127,6 +2136,23 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       handle.setAttribute('data-role', index === draft.length - 1 && draft.length >= 2 ? 'draw-last' : 'river-draw-point');
     });
   }
+  /** Every road in the colour of its class, one path a class: what a click can take shows in any style of map. */
+  function classLines(w: World): SVGElement[] {
+    if (classCache && classCache.roads === w.roads) return classCache.lines;
+    const paths = new Map<string, string>();
+    (w.roads ?? []).forEach((road, index) => {
+      const cls = roadClassOf(w, index);
+      if (road.path.length > 1) paths.set(cls, (paths.get(cls) ?? '') + pathData(road.path));
+    });
+    const lines = CLASS_LINES.flatMap(([cls, stroke, width, dash]) => {
+      const d = paths.get(cls);
+      if (!d) return [];
+      const shape = { d, fill: 'none', 'stroke-linejoin': 'round', 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' };
+      return [svgEl('path', { ...shape, stroke: INK, 'stroke-width': width + 2, opacity: 0.45 }), svgEl('path', { ...shape, stroke, 'stroke-width': width, 'data-road-class': cls, ...(dash ? { 'stroke-dasharray': dash } : {}) })];
+    });
+    classCache = { roads: w.roads, lines };
+    return lines;
+  }
   function drawOverlay(): void {
     if (current === 'off') return;
     const w = world();
@@ -2135,7 +2161,18 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       return;
     }
     const nodes: SVGElement[] = [];
-    if (w && (current === 'roads' || current === 'draw')) for (const j of junctions(w)) nodes.push(dot(j.point, j.site ? 3.5 : 2.5, j.site ? GOLD : PAPER, INK, { opacity: 0.75 }));
+    if (w && (current === 'roads' || current === 'draw')) nodes.push(...classLines(w));
+    // The points a new road can start from; closer than a fingertip, one stands for its neighbours.
+    if (w && current === 'draw') {
+      const taken = new Set<string>(),
+        cell = 24 / scale();
+      for (const j of [...junctions(w)].sort((a, b) => Number(!!b.site) - Number(!!a.site))) {
+        const key = `${Math.floor(j.point.x / cell)},${Math.floor(j.point.y / cell)}`;
+        if (taken.has(key)) continue;
+        taken.add(key);
+        nodes.push(dot(j.point, j.site ? 3.5 : 2.5, j.site ? GOLD : PAPER, INK, { opacity: 0.75 }));
+      }
+    }
     drawHover(w);
     nodes.push(hoverLayer);
     if (w && current === 'roads' && selected >= 0) {

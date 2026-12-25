@@ -794,9 +794,24 @@ body.beta-ui .bt-root .bt-tilt {
 .bt-seasons {
   right: 24px;
   bottom: calc(var(--bt-bars, 24px) + 70px);
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, auto);
   gap: 2px;
   padding: 5px 7px;
+}
+body.beta-ui .bt-root .bt-seasons .bt-month {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  margin: 3px 0 0;
+}
+.bt-seasons output {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  text-align: center;
+}
+.bt-seasons output::first-letter {
+  text-transform: uppercase;
 }
 body.beta-ui .bt-root .bt-seasons > button[aria-pressed='true'] {
   background: var(--bt-blue2);
@@ -877,11 +892,40 @@ body.beta-ui .bt-scale .cursor-readout b {
 /* The tilted map: how to move in it, its relief, its trees, how far it is drawn. */
 .bt-camera {
   right: 24px;
-  bottom: calc(var(--bt-bars, 24px) + 130px);
+  bottom: calc(var(--bt-bars, 24px) + 70px + var(--bt-seasons, 60px));
   padding: 9px 14px;
 }
 .bt-camera:not(:has(> #world-bar:not([hidden]))),
 body.beta-settings .bt-camera {
+  display: none;
+}
+/* Folded away: the arrow brings the rest back. */
+body.beta-ui .bt-root .bt-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+}
+body.beta-ui .bt-root .bt-camera > .bt-fold {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 2px;
+  font-weight: 600;
+}
+.bt-folded > .bt-fold svg {
+  transform: rotate(180deg);
+}
+body.beta-ui .bt-camera.bt-folded {
+  padding: 4px 12px;
+}
+body.beta-ui .bt-seasons.bt-folded,
+body.beta-ui .bt-camera.bt-folded > #world-bar,
+body.beta-ui .bt-root .bt-view.bt-folded > :not(.bt-fold, .bt-tilt) {
   display: none;
 }
 body.beta-ui .bt-camera > #world-bar {
@@ -1571,6 +1615,20 @@ body.beta-ui .bt-root .bt-side-top > .bt-blocked {
 }
 .bt-session {
   padding: 0 18px 10px;
+}
+/* On a low window the settings scroll; what finishes the edit stays in sight. */
+.bt-side-top {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.bt-side > .bt-session {
+  flex: none;
+}
+/* A road in hand takes the place of the regional roads. */
+.bt-side:has(.bt-side-body .v2-network-row) .bt-regional {
+  display: none;
 }
 /* Lent panels come first, whenever they are put in. */
 .bt-side-body {

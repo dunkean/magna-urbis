@@ -28,6 +28,7 @@ import { askTracing } from './tracing/ask';
 import { revive } from './tracing/blank';
 import { tracingCards } from './tracing/cards';
 import { mountWallPick } from './wallPick';
+import { mountRegionalExitsPanel } from '../regionalExitsPanel';
 import { RUN, type SettingsPanel } from './settings';
 
 interface ToolDef {
@@ -161,6 +162,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     unfolded = false,
     refresh: (() => void)[] = [],
     leaveTray = (): void => {},
+    exitsPanel: ReturnType<typeof mountRegionalExitsPanel> | undefined,
     /** The sea is not what a first stroke inland is for. */
     watered = false,
     population = 800,
@@ -450,7 +452,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       settle('Place settings', 'places'),
       settle('Town settings', 'town'),
     ],
-    road: [settle('Regional entries', 'places', ''), settle('Road settings', 'places', 'row-settle-roads'), settle('Street settings', 'town', 'row-city-roads')],
+    road: [settle('Road settings', 'places', 'row-settle-roads'), settle('Street settings', 'town', 'row-city-roads')],
     wall: [settle('Fortification settings', 'town', '')],
     building: [settle('House settings', 'town', 'row-city-houses')],
     name: [PIN, { label: 'Session book', run: () => askNotes('book') }, settle('Origin and culture of names', 'places', ''), settle('Label styles', 'look', 'render-theme-text'), settle('Map title', 'look', 'render-theme-map-naming')],
@@ -753,7 +755,29 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     road: () => {
       const shortcuts = make('div', 'bt-borrowed');
       loan.take(query('.v2-network-shortcuts'), shortcuts);
-      return [block('', shortcuts, make('p', 'bt-note', 'Click a street or a road to edit it. Finish computes the towns it crosses once.')), advanced('road')];
+      const regional = make('div', 'bt-exits'),
+        exits = mountRegionalExitsPanel(regional, {
+          id: 'bt-regional-exit',
+          hint: 'Roads that leave the map, by class. The number beside each says how many the ground allowed.',
+          getSettings: () => state.settings,
+          getWorld: () => state.world,
+          onChange: () => {
+            actions.touchRecipe();
+            state.regionControls?.sync();
+          },
+          disabled: () => state.busy || state.settings.runtime?.backend === 'typescript',
+        }),
+        again = button('Make the roads again', () => void actions.generate('roads').then(() => active() && choose('road')));
+      exitsPanel?.dispose();
+      exitsPanel = exits;
+      refresh.push(() => {
+        exits.sync();
+        // Roads being edited come first: they are finished or cancelled before the others are made again.
+        again.disabled = state.busy || !state.world?.settlements?.length || state.settings.region?.roads === null || query('.v2-road-session')?.dataset.pending === 'true';
+      });
+      const region = block('', regional, again, make('p', 'bt-note', 'The regional roads are made with the places, from town to town and out of the map. Making them again keeps the places and the roads you drew.'));
+      region.classList.add('bt-regional');
+      return [block('', shortcuts, make('p', 'bt-note', 'Click a coloured road or a street, then drag its points. Finish computes the towns it crosses once.')), region, advanced('road')];
     },
     wall: () => [block('', make('p', 'bt-note bt-wall-pick', 'Click a town: its wall opens. A town without a wall shows its card, where you give it one.')), advanced('wall')],
     building: () => {
