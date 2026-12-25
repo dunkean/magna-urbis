@@ -12,7 +12,7 @@ import { getDistanceUnit } from '../units';
 import { tokenCell, uvttImageData } from '../uvtt';
 import type { House } from './card';
 import type { InteriorPlan } from './contract';
-import { heart } from './draw';
+import { heart, named } from './draw';
 import { M } from './messages';
 import { houseModel, rgb, type HouseModel } from './model';
 import { interiorPlan } from './plans';
@@ -138,7 +138,7 @@ export function openInterior(state: PageState, actions: PageActions, { house, ti
     Object.assign(words, { width: Math.round(words.clientWidth * dpr), height: Math.round(words.clientHeight * dpr) });
     if (!plan || !model || !shown.names || level === ROOF) return;
     ctx.scale(dpr, dpr);
-    for (const { kind, outline, area } of plan.storeys[level].rooms) {
+    for (const { kind, outline, area } of named(plan.storeys[level])) {
       const at = heart(outline),
         [x, y] = project(at, model.floor + 0.3),
         [x1, y1] = project({ x: at.x + 1, y: at.y }, model.floor + 0.3),

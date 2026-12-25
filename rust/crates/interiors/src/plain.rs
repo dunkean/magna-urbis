@@ -1,11 +1,12 @@
-//! Plans for every building the tables do not serve: a church, a palace, a barn, a tower, a very large house, and the
-//! outlines no table fits in. A great room fills a body; a large body gets an entrance hall across it and rooms on both
+//! Plans for every building neither the tables nor `halls` serve: a workshop, an office tower, a very large house, a round
+//! hut, and the outlines no table fits in. A great room fills a body; a large body gets an entrance hall across it and rooms on both
 //! sides of its corridors. No search: a plan costs next to nothing and always exists.
 use crate::cut::{Flight, Frame, Part, STAIR_W};
 use crate::doors::{self, Fixed, Space};
-use crate::geometry::{Point, at, centre, clip, contains, dir, dist, dot, edges, quad, side, signed_area, step, tidy, to_segment};
+use crate::geometry::{Point, at, centre, clip, contains, dir, dist, dot, edges, lerp, quad, side, signed_area, step, tidy, to_segment};
 use crate::programme::net_area;
-use crate::{Card, OUTER_WALL, Plan, Room, Skew, Stair, Storey, Use, Use::*};
+use crate::halls::{fit, furniture, is_round, short_front};
+use crate::{Card, Fitting, OUTER_WALL, Plan, Room, Skew, Stair, Storey, Use, Use::*};
 use magna_urbis_random::Rng;
 
 struct Kind {
@@ -52,7 +53,7 @@ struct Piece {
 }
 
 /// Without the spikes a cut along a wall leaves behind: points where the outline turns back on itself.
-fn clean(ring: &[Point]) -> Vec<Point> {
+pub fn clean(ring: &[Point]) -> Vec<Point> {
     let mut r = tidy(ring);
     while let Some(i) = (0..r.len()).find(|&i| {
         let (p, q, n) = (r[(i + r.len() - 1) % r.len()], r[i], r[(i + 1) % r.len()]);
@@ -95,7 +96,7 @@ fn window(piece: &Piece, (a, b): (f64, f64), (c, d): (f64, f64)) -> Vec<Point> {
     clean(&clip(&ring, f.point(h, d), f.point(l, d)))
 }
 /// Uneven shares of a length, each about `size`.
-fn shares(from: f64, to: f64, size: f64, rng: &mut Rng) -> Vec<(f64, f64)> {
+pub fn shares(from: f64, to: f64, size: f64, rng: &mut Rng) -> Vec<(f64, f64)> {
     let n = ((to - from) / size).round().max(1.0) as usize;
     let weights: Vec<f64> = (0..n).map(|_| rng.range(0.78, 1.28)).collect();
     let all: f64 = weights.iter().sum();
@@ -153,62 +154,68 @@ fn divide(piece: &Piece, door: Point, rng: &mut Rng) -> Vec<(Part, Vec<Point>)> 
     out
 }
 
-/// Stairs against a wall of the hall, far from the front door.
-fn flight(ring: &[Point], frame: &Frame, front: Point) -> Option<Flight> {
-    let (wide, inset) = (STAIR_W, OUTER_WALL + 0.02);
+/// Stairs against a wall of the hall, far from the front door; steep steps, then a ladder, where there is no room for them.
+pub fn flight(ring: &[Point], frame: &Frame, front: Point, wall: f64) -> Option<Flight> {
+    let inset = wall + 0.02;
     let own = |d: Point| ring.iter().map(|&p| dot(d, p)).fold((f64::MAX, f64::MIN), |(a, b), t| (a.min(t), b.max(t)));
     let ((a, b), (c, d)) = (own(frame.u), own(frame.v));
     let inside = |p: &Point, gap: f64| contains(ring, *p) && edges(ring).all(|(q, r)| to_segment(*p, q, r) > gap);
-    let mut best: Option<(f64, Flight)> = None;
-    for long in [3.0, 2.3] {
+    for (long, wide, clear) in [(3.0, STAIR_W, 2.2), (2.3, STAIR_W, 2.2), (1.5, 0.75, 1.3), (0.8, 0.6, 0.7), (0.6, 0.6, 0.0)] {
+        // Its middle and the way it climbs: in the corners of a square hall, along the walls of a round one.
+        let mut places: Vec<(Point, Point)> = vec![];
         for (across, low, near) in (0..8).map(|k| (k & 1 > 0, k & 2 > 0, k & 4 > 0)) {
-            let (w, h) = if across { (wide, long) } else { (long, wide) };
             // Room to turn at the end of the steps.
-            let (gu, gv) = if across { (inset, inset + 0.9) } else { (inset + 0.9, inset) };
-            let corner = frame.point(if low { a + gu } else { b - gu - w }, if near { c + gv } else { d - gv - h });
-            let outline = quad(corner, frame.u, frame.v, w, h);
-            let middle = centre(&outline);
-            let climb = if across { frame.v } else { frame.u };
-            let (foot, head) = (step(middle, climb, -long / 2.0 - 0.42), step(middle, climb, long / 2.0 + 0.42));
-            if !outline.iter().all(|p| inside(p, 0.12)) || ![foot, head].iter().all(|p| inside(p, 0.3)) {
-                continue;
-            }
-            let away = dist(middle, front);
-            if away > 2.2 && best.as_ref().is_none_or(|b| away > b.0) {
-                best = Some((away, Flight { outline, foot, head }));
+            let (gu, gv) = if across { (inset + wide / 2.0, inset + 0.9 + long / 2.0) } else { (inset + 0.9 + long / 2.0, inset + wide / 2.0) };
+            places.push((frame.point(if low { a + gu } else { b - gu }, if near { c + gv } else { d - gv }), if across { frame.v } else { frame.u }));
+        }
+        if ring.len() > 4 || long < 2.0 {
+            for (p, q) in edges(ring) {
+                let (u, m) = (dir(p, q), lerp(p, q, 0.5));
+                places.extend((0..8).map(|k| (step(m, at(-u.y, u.x), inset + wide / 2.0 + 0.2 * f64::from(k)), u)));
             }
         }
-        if best.is_some() {
-            break;
+        let best = places.into_iter().filter_map(|(middle, climb)| {
+            let corner = step(step(middle, climb, -long / 2.0), at(-climb.y, climb.x), -wide / 2.0);
+            let outline = quad(corner, climb, at(-climb.y, climb.x), long, wide);
+            let (foot, head) = (step(middle, climb, -long / 2.0 - 0.42), step(middle, climb, long / 2.0 + 0.42));
+            let away = dist(middle, front);
+            let sound = away > clear && outline.iter().all(|p| inside(p, wall - 0.05)) && [foot, head].iter().all(|p| inside(p, wall));
+            sound.then_some((away, Flight { outline, foot, head }))
+        }).max_by(|x, y| x.0.total_cmp(&y.0));
+        if let Some((_, flight)) = best {
+            return Some(flight);
         }
     }
-    best.map(|b| b.1)
+    None
 }
 
 pub fn plan(card: &Card, seed: &str) -> Plan {
     let mut rng = Rng::new(&format!("{}/{seed}/plain", card.id));
-    let kind = KINDS.iter().find(|(words, _)| words.iter().any(|w| card.role.contains(w))).map_or(&HOUSE, |k| &k.1);
+    let home = ["dwelling.", "housing.", "rural.ger", "rural.hut"].iter().any(|w| card.role.starts_with(w));
+    let kind = KINDS.iter().filter(|_| !home).find(|(words, _)| words.iter().any(|w| card.role.contains(w))).map_or(&HOUSE, |k| &k.1);
     let bodies: Vec<Vec<Point>> = card.bodies.iter().map(|b| tidy(&b.outline)).collect();
     let mut pieces: Vec<Piece> = vec![];
-    for (body, ring) in bodies.iter().enumerate().filter(|(_, r)| r.len() > 2 && signed_area(r) > 2.0) {
+    for (body, ring) in bodies.iter().enumerate().filter(|(_, r)| r.len() > 2 && signed_area(r) > 0.8) {
         let mut parts = vec![];
-        convex(ring.clone(), if kind.ground.is_empty() { 0 } else { 5 }, &mut parts);
+        convex(ring.clone(), if kind.ground.is_empty() || is_round(ring) { 0 } else { 5 }, &mut parts);
         let floors = card.bodies[body].floors.clamp(1, STOREYS) as usize;
         pieces.extend(parts.into_iter().map(|ring| Piece { body, frame: Frame::of(&ring), ring, floors }));
     }
     let shut = |p: Point| card.neighbours.iter().any(|n| contains(n, p));
     let rings: Vec<Vec<Point>> = pieces.iter().map(|p| p.ring.clone()).collect();
-    let front = doors::front_door(&rings, card.entrance, |p| !shut(p) && !bodies.iter().any(|b| contains(b, p)));
+    let open = |p: Point| !shut(p) && !bodies.iter().any(|b| contains(b, p));
+    let front = doors::front_door(&rings, card.entrance, open).or_else(|| short_front(&rings, card.entrance, open));
     let gap = |p: Point, ring: &[Point]| edges(ring).map(|(a, b)| to_segment(p, a, b)).fold(f64::MAX, f64::min);
     let door = front.map_or(card.entrance, |f| f.0);
     let main = (0..pieces.len()).min_by(|&a, &b| gap(door, &rings[a]).total_cmp(&gap(door, &rings[b]))).unwrap_or(0);
     let cells: Vec<Vec<(Part, Vec<Point>)>> = pieces.iter().enumerate().map(|(i, p)| {
-        let whole = kind.ground.is_empty() || signed_area(&p.ring) < DIVIDED || p.ring.len() > 8 || signed_area(&p.ring) < 0.55 * p.frame.length() * p.frame.depth();
+        let whole = kind.ground.is_empty() || signed_area(&p.ring) < DIVIDED || p.ring.len() > 8 || is_round(&p.ring) || signed_area(&p.ring) < 0.55 * p.frame.length() * p.frame.depth();
         if whole { vec![(Part::Stairs, p.ring.clone())] } else { divide(p, if i == main { door } else { centre(&rings[main]) }, &mut rng) }
     }).collect();
-    let flights: Vec<Option<Flight>> = pieces.iter().zip(&cells).map(|(p, c)| if p.floors > 1 { flight(&c[0].1, &p.frame, door) } else { None }).collect();
+    let flights: Vec<Option<Flight>> = pieces.iter().zip(&cells).map(|(p, c)| if p.floors > 1 { flight(&c[0].1, &p.frame, door, OUTER_WALL) } else { None }).collect();
     let all = bodies.iter().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]);
-    let fixed = Fixed { flights: flights.iter().flatten().cloned().collect(), hearths: vec![], yard: at((all[0] + all[2]) / 2.0, (all[1] + all[3]) / 2.0) };
+    let fixed = Fixed { flights: flights.iter().flatten().cloned().collect(), hearths: vec![], yard: at((all[0] + all[2]) / 2.0, (all[1] + all[3]) / 2.0), wall: 0.0 };
+    let round = pieces.first().is_some_and(|p| is_round(&p.ring));
     let total = pieces.iter().map(|p| p.floors).max().unwrap_or(0);
     let mut storeys: Vec<Storey> = vec![];
     for s in 0..total {
@@ -224,9 +231,9 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
                     Part::Stairs if hall && !menu.is_empty() => Landing,
                     Part::Stairs if hall => kind.main,
                     Part::Gallery => if s == 0 { Passage } else { Gallery },
-                    _ => { next += 1; let n = menu.len(); if next <= n { menu[next - 1] } else { menu[(n - 2) + (next - n) % 2] } }
+                    _ => { next += 1; let n = menu.len(); if next <= n { menu[next - 1] } else { menu[n.saturating_sub(2) + (next - n) % n.min(2)] } }
                 };
-                spaces.push(Space { kind: use_, part: if s > 0 && flights[i].is_some() { *part } else { Part::Room }, body: piece.body, area: 0.0, ring: ring.clone() });
+                spaces.push(Space { kind: use_, part: if s > 0 && flights[i].is_some() { *part } else { Part::Room }, body: piece.body, area: 0.0, ring: ring.clone(), zone: 0 });
             }
             // The smallest of many rooms.
             let small = (first..spaces.len()).filter(|&k| cells[i][k - first].0 == Part::Room).min_by(|&a, &b| signed_area(&spaces[a].ring).total_cmp(&signed_area(&spaces[b].ring)));
@@ -245,12 +252,21 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             Some((cell, if fixed.clear(p, d, w) { p } else { doors::beside(cell, &borders, &fixed, (p, d, w)).unwrap_or(p) }, d, w))
         }) };
         let doors = doors::tree(&spaces, &borders, &fixed, entry, s == 0);
+        // A building for the public shows what it is for; a house keeps the plain rooms of the others.
+        let furniture: Vec<Fitting> = if kind.name == "house" && !round { vec![] } else {
+            let zones: Vec<(usize, &[Point])> = spaces.iter().enumerate().map(|(i, s)| (i + 1, s.ring.as_slice())).collect();
+            let things = spaces.iter().enumerate().flat_map(|(i, s)| furniture(s.kind, &s.ring, OUTER_WALL).into_iter().map(move |(item, outline)| (i + 1, item, outline)));
+            fit(things, &zones, &borders, &doors, &fixed.flights, OUTER_WALL)
+        };
         storeys.push(Storey {
             windows: doors::windows(&spaces, &borders, &doors, &fixed),
-            rooms: spaces.iter().map(|s| Room { kind: s.kind, body: s.body, outline: s.ring.clone(), area: s.area }).collect(),
+            rooms: spaces.iter().map(|s| Room { kind: s.kind, body: s.body, outline: s.ring.clone(), area: s.area, zone: None }).collect(),
             stairs: pieces.iter().zip(&flights).filter(|(p, _)| p.floors > s).filter_map(|(_, f)| f.as_ref()).map(|f| Stair { outline: f.outline.clone(), foot: f.foot, head: f.head }).collect(),
             hearths: vec![],
+            furniture,
+            grounds: vec![],
             doors,
+            wall: None,
         });
     }
     let fallback = if storeys.is_empty() { 2 } else { 1 };

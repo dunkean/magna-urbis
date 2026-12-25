@@ -3,11 +3,12 @@ import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
 import { OPEN_HOUSE_STRIDE } from '../../render/world/openHousesLayer';
 import { polygonArea } from '../../gen/core/geom';
 import type { House } from './card';
-import { OUTER_WALL, PARTITION, type InteriorPlan, type Point } from './contract';
+import { PARTITION, type InteriorPlan, type Point } from './contract';
 import { axisOf } from './draw';
 import { FLOOR_LOOKS, floorOf } from './floors';
+import { FITTINGS, pillow, shrunk } from './furniture';
 import { layOf } from './sheet';
-import { alongWall, insideRing, isPlanned, stretches, wallsOf, type Wall } from './walls';
+import { alongWall, insideRing, isArch, isPlanned, stretches, wallsOf, type Wall } from './walls';
 
 /** Position, normal, colour, place on the floor (m), pattern of the floor. */
 export const STRIDE = OPEN_HOUSE_STRIDE;
@@ -119,6 +120,13 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
 
   // What has no rooms stays shut beside them.
   card.bodies.forEach(({ outline }, i) => isPlanned(outline, plan) || block(outline, 0, Math.min(eaves[i], floorAt(shown) + CUT), BESIDE, COVER));
+  // A terrace ends a step under the floor it bears.
+  for (const { kind, outline } of plan.storeys[0].grounds ?? []) {
+    const { colour, height, inner } = FITTINGS[kind],
+      high = kind === 'stage' ? height : 0.12;
+    block(outline, 0, high, STONE, rgb(colour));
+    if (inner) block(shrunk(outline, inner[1]), high, high + 0.01, rgb(inner[0]));
+  }
   for (let s = 0; s <= shown; s++) {
     const storey = plan.storeys[s],
       base = floorAt(s),
@@ -143,7 +151,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
     for (const wall of walls) {
       // Nobody sees the rooms of a closed storey.
       if (!open && !wall.outer) continue;
-      const [t0, t1] = wall.outer ? [0, OUTER_WALL] : [-PARTITION / 2, PARTITION / 2],
+      const [t0, t1] = wall.outer ? [0, wall.thick] : [-PARTITION / 2, PARTITION / 2],
         outside = wall.outer ? { towards: { x: -wall.inward.x, y: -wall.inward.y }, colour: facade } : undefined,
         // Under a storey the head of a wall is out of sight.
         cut = open ? WALL_CUT : null,
@@ -175,7 +183,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
           if (!door) block(band(wall, from, to, (t0 + t1) / 2 - 0.02, (t0 + t1) / 2 + 0.02), foot, high, GLASS, GLASS, undefined, false);
         }
         if (top > base + LINTEL) part(from, to, base + LINTEL, top);
-        if (!door) continue;
+        if (!door || isArch(door)) continue;
         const colour = door.front ? FRONT : WOOD;
         if (!open) {
           block(band(wall, from, to, 0.1, 0.15), base, base + LINTEL, colour);
@@ -219,6 +227,32 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
       const { a, b, n } = front,
         spot = (t: number, y: number): V3 => [a.x + (b.x - a.x) * t + n.x * 0.01, base + y, a.y + (b.y - a.y) * t + n.y * 0.01];
       face([spot(0.18, 0.05), spot(0.82, 0.05), spot(0.82, 0.85), spot(0.18, 0.85)], [n.x, 0, n.y], FIRE, undefined, GLOW);
+    }
+    for (const { kind, outline } of storey.furniture ?? []) {
+      const { colour, height, inner } = FITTINGS[kind],
+        high = Math.min(top, base + height),
+        hue = rgb(colour),
+        lid = kind === 'bed' ? pillow(outline) : inner && shrunk(outline, inner[1]);
+      // A stall is a manger and its two sides; what is round is wider at its foot.
+      if (kind === 'stall') {
+        const [a, b, c, d] = outline,
+          side = (p: Point, q: Point): Point[] => {
+            const l = Math.hypot(q.x - p.x, q.y - p.y),
+              n = { x: (-(q.y - p.y) / l) * 0.04, y: ((q.x - p.x) / l) * 0.04 };
+            return [
+              { x: p.x - n.x, y: p.y - n.y },
+              { x: q.x - n.x, y: q.y - n.y },
+              { x: q.x + n.x, y: q.y + n.y },
+              { x: p.x + n.x, y: p.y + n.y },
+            ];
+          };
+        const [first, second] = Math.hypot(b.x - a.x, b.y - a.y) > Math.hypot(d.x - a.x, d.y - a.y) ? [side(a, b), side(d, c)] : [side(a, d), side(b, c)];
+        for (const ring of [first, second]) block(ring, base, high, WOOD);
+        block(shrunk(outline, 0.8), base, base + 0.06, hue);
+        continue;
+      }
+      block(outline, base, high, hue, kind === 'pillar' ? WALL_CUT : hue);
+      if (lid && inner) block(lid, high, high + 0.03, rgb(inner[0]), kind === 'fire' ? FIRE : rgb(inner[0]));
     }
     for (const { foot, head, outline } of storey.stairs) {
       const length = Math.hypot(head.x - foot.x, head.y - foot.y),

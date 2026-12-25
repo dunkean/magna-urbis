@@ -46,10 +46,10 @@ export async function openHouse(state: PageState, actions: PageActions, house: H
     actions.toast(String(error instanceof Error ? error.message : error), true);
   }
 }
-/** What has rooms to show: a building of a town, or the farm or lone building under the click. */
+/** What has rooms to show: a building of a town, or the farm, the lone building or the tower of the walls under the click. */
 export const canOpen = (world: World, { kind, hit, point }: Entity): boolean => {
   if (hit) return !!houseAt(world, hit);
-  const alone = kind === 'farm' || kind === 'isolated' ? loneAt(world, point) : undefined;
+  const alone = ['farm', 'isolated', 'tower', 'gate'].includes(kind) ? loneAt(world, point) : undefined;
   return !!alone && hasInterior(roleOf(alone));
 };
 /** Opens the building of a click; false when nobody goes into it. */

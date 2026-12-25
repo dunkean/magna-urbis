@@ -2,10 +2,10 @@
 import { orientedBox } from '../../render/city3d/roofGeometry';
 import { polygonArea } from '../../gen/core/geom';
 import { translate } from '../i18n';
-import { OUTER_WALL, type InteriorCard, type InteriorPlan, type PlanStorey, type Point } from './contract';
-import { heart, paintStorey, type StoreyLook } from './draw';
+import type { InteriorCard, InteriorPlan, PlanStorey, Point } from './contract';
+import { heart, named, paintStorey, type StoreyLook } from './draw';
 import { roomName } from './rooms';
-import { alongWall, stretches, wallsOf } from './walls';
+import { alongWall, isArch, isPlanned, stretches, wallsOf } from './walls';
 
 export type Segment = [Point, Point];
 /** What stops a figure in a storey, on the middle line of the walls, and its fires. */
@@ -13,13 +13,16 @@ export function obstacles(storey: PlanStorey, ground: boolean): { walls: Segment
   const walls: Segment[] = [],
     doors: Segment[] = [];
   for (const wall of wallsOf(storey)) {
-    const depth = wall.outer ? OUTER_WALL / 2 : 0,
+    const depth = wall.outer ? wall.thick / 2 : 0,
       piece = (from: number, to: number): Segment => [alongWall(wall, from, depth), alongWall(wall, to, depth)];
     walls.push(...stretches(wall, opening => !!opening.door).map(([from, to]) => piece(from, to)));
-    doors.push(...wall.openings.filter(opening => opening.door).map(({ from, to }) => piece(from, to)));
+    doors.push(...wall.openings.filter(({ door }) => door && !isArch(door)).map(({ from, to }) => piece(from, to)));
   }
   const middle = (ring: readonly Point[]): Point => ({ x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length });
-  return { walls, doors, fires: ground ? storey.hearths.map(hearth => middle(hearth.outline)) : [] };
+  // What is as high as a wall stops the sight like one.
+  for (const { kind, outline } of storey.furniture ?? []) if (kind === 'pillar' || kind === 'statue') walls.push(...outline.map((a, i): Segment => [a, outline[(i + 1) % outline.length]]));
+  const fires = [...(ground ? storey.hearths : []), ...(storey.furniture ?? []).filter(({ kind }) => kind === 'fire')];
+  return { walls, doors, fires: fires.map(({ outline }) => middle(outline)) };
 }
 
 /** Where the points of the map fall on a sheet laid square to the house. */
@@ -68,8 +71,19 @@ export function paintSheet(ctx: CanvasRenderingContext2D, card: InteriorCard, pl
     ctx.fillRect(left, top, lay.width * scale, lay.height * scale);
   }
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, lay.width * scale, lay.height * scale);
+  ctx.clip();
   place();
   ctx.rotate(lay.angle);
+  // What stands beside the rooms without any: curtain walls, a platform.
+  ctx.beginPath();
+  for (const { outline } of card.bodies.filter(body => !isPlanned(body.outline, plan))) {
+    outline.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+  }
+  ctx.fillStyle = 'rgb(120 96 60 / 0.5)';
+  ctx.fill();
   // The rest of the house, under a storey smaller than it.
   if (index) {
     ctx.beginPath();
@@ -101,7 +115,7 @@ export function paintSheet(ctx: CanvasRenderingContext2D, card: InteriorCard, pl
     ctx.restore();
   }
   if (look.names)
-    for (const room of plan.storeys[index].rooms) {
+    for (const room of named(plan.storeys[index])) {
       const p = lay.put(heart(room.outline));
       nameRoom(ctx, plan, room.kind, room.area, left + (p.x - lay.x) * scale, top + (p.y - lay.y) * scale, Math.max(9, Math.min(scale * 0.42, 15 * (scale > 60 ? scale / 34 : 1))), room.area * scale * scale, across(room.outline.map(lay.put), p) * scale);
     }

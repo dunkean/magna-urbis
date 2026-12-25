@@ -26,6 +26,11 @@ export const ROOM_LOOK: Record<RoomUse, readonly [string, string, 'boards' | 'st
   servants: ['#e0ccb4', '#9d774e', 'boards'],
   lumber: ['#ccbe9e', '#8f6f49', 'boards'],
   loft: ['#ccbe9e', '#8f6f49', 'boards'],
+  choir: ['#dcb2a0', '#a2826c', 'stones'],
+  porch: ['#e2dccc', '#a39a89', 'stones'],
+  tower: ['#cfc6b4', '#8f887c', 'stones'],
+  stage: ['#d8b48a', '#9a6c40', 'boards'],
+  cell: ['#c9c6b2', '#8d8576', 'stones'],
 };
 const NAMES: Record<RoomUse, readonly [string, string]> = {
   hall: ['Hall', 'Salle'],
@@ -50,6 +55,11 @@ const NAMES: Record<RoomUse, readonly [string, string]> = {
   servants: ['Servants', 'Valets'],
   lumber: ['Attic', 'Grenier'],
   loft: ['Attic', 'Grenier'],
+  choir: ['Choir', 'Chœur'],
+  porch: ['Porch', 'Porche'],
+  tower: ['Tower', 'Tour'],
+  stage: ['Stage', 'Scène'],
+  cell: ['Cell', 'Cellule'],
 };
 /** What a room is called in one kind of building only. */
 const OWN: Partial<Record<InteriorPlan['recipe'], Partial<Record<RoomUse, readonly [string, string]>>>> = {
@@ -59,15 +69,25 @@ const OWN: Partial<Record<InteriorPlan['recipe'], Partial<Record<RoomUse, readon
   craft: { servants: ['Apprentices', 'Apprentis'] },
   mansion: { hall: ['Great hall', 'Grande salle'], closet: ['Study', 'Cabinet d’étude'] },
   farm: { buttery: ['Dairy', 'Laiterie'], stable: ['Byre', 'Étable'] },
-  public: { hall: ['Great hall', 'Grande salle'], parlour: ['Meeting room', 'Salle de réunion'], chamber: ['Office', 'Bureau'], store: ['Archives', 'Archives'] },
-  worship: { hall: ['Sanctuary', 'Sanctuaire'] },
+  public: { hall: ['Great hall', 'Grande salle'], parlour: ['Meeting room', 'Salle de réunion'], chamber: ['Office', 'Bureau'], closet: ['Office', 'Bureau'], store: ['Archives', 'Archives'] },
+  church: { hall: ['Nave', 'Nef'], closet: ['Sacristy', 'Sacristie'], tower: ['Bell tower', 'Clocher'], parlour: ['Chapter house', 'Salle capitulaire'] },
+  mosque: { hall: ['Prayer hall', 'Salle de prière'], porch: ['Arcade', 'Arcades'], tower: ['Minaret', 'Minaret'] },
+  temple: { hall: ['Sanctuary', 'Sanctuaire'], closet: ['Vestry', 'Sacristie'], store: ['Offerings', 'Offrandes'] },
+  school: { hall: ['Classroom', 'Salle de classe'], cell: ['Student’s room', 'Chambre d’étudiant'] },
+  prison: { hall: ['Guard room', 'Salle des gardes'] },
+  theatre: { hall: ['Seats', 'Gradins'], closet: ['Dressing room', 'Loge'], passage: ['Foyer', 'Foyer'] },
+  library: { hall: ['Reading room', 'Salle de lecture'], store: ['Archives', 'Archives'], closet: ['Study', 'Cabinet d’étude'] },
+  barracks: { hall: ['Guard room', 'Salle des gardes'], store: ['Armoury', 'Armurerie'] },
+  hospital: { dormitory: ['Ward', 'Salle des malades'] },
+  store: { closet: ['Office', 'Bureau'] },
+  mill: { workshop: ['Milling floor', 'Salle des meules'] },
   lodging: { hall: ['Common room', 'Salle commune'], chamber: ['Guest room', 'Chambre d’hôte'] },
-  baths: { hall: ['Changing room', 'Vestiaire'], kitchen: ['Hot room', 'Salle chaude'], buttery: ['Cold room', 'Salle froide'], parlour: ['Rest room', 'Salle de repos'] },
-  fort: { hall: ['Guard room', 'Salle des gardes'], store: ['Armoury', 'Armurerie'], closet: ['Study', 'Cabinet d’étude'] },
+  baths: { hall: ['Changing room', 'Vestiaire'], kitchen: ['Hot room', 'Salle chaude'], buttery: ['Cold room', 'Salle froide'], parlour: ['Rest room', 'Salle de repos'], workshop: ['Furnace', 'Chaufferie'] },
+  fort: { hall: ['Great hall', 'Grande salle'], store: ['Armoury', 'Armurerie'], closet: ['Study', 'Cabinet d’étude'] },
   watch: { hall: ['Guard room', 'Salle des gardes'] },
   palace: { hall: ['Great hall', 'Grande salle'], closet: ['Study', 'Cabinet d’étude'], host: ['State room', 'Salon d’apparat'] },
-  arena: { hall: ['Arena', 'Arène'] },
-  market: { shop: ['Stalls', 'Étals'] },
+  arena: { hall: ['Seats', 'Gradins'] },
+  market: { shop: ['Stalls', 'Étals'], closet: ['Office', 'Bureau'] },
 };
 registerMessages(Object.fromEntries([...Object.values(NAMES), ...Object.values(OWN).flatMap(own => Object.values(own))].map(([en, fr]) => [en, { en, fr }])));
 /** In English: the page translates it. */

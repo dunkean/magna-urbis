@@ -8,19 +8,54 @@ export interface InteriorCard {
   role: string;
   /** The culture of the house, which gives its floors; the planner does not read it. */
   culture?: string;
-  bodies: { outline: Point[]; floors: number }[];
+  bodies: { outline: Point[]; floors: number; eave?: number }[];
   /** Where people come from: the front door is on the wall nearest to it. */
   entrance: Point;
   /** Walls of other buildings: nothing opens against them. */
   neighbours: Point[][];
 }
-export type RoomUse = 'hall' | 'parlour' | 'passage' | 'kitchen' | 'buttery' | 'store' | 'shop' | 'workshop' | 'host' | 'stable' | 'tack' | 'gateway' | 'brewhouse' | 'privy' | 'landing' | 'gallery' | 'chamber' | 'dormitory' | 'closet' | 'servants' | 'lumber' | 'loft';
+export type RoomUse =
+  | 'hall'
+  | 'parlour'
+  | 'passage'
+  | 'kitchen'
+  | 'buttery'
+  | 'store'
+  | 'shop'
+  | 'workshop'
+  | 'host'
+  | 'stable'
+  | 'tack'
+  | 'gateway'
+  | 'brewhouse'
+  | 'privy'
+  | 'landing'
+  | 'gallery'
+  | 'chamber'
+  | 'dormitory'
+  | 'closet'
+  | 'servants'
+  | 'lumber'
+  | 'loft'
+  | 'choir'
+  | 'porch'
+  | 'tower'
+  | 'stage'
+  | 'cell';
+/** What stands in the great buildings (rust/crates/interiors: halls.rs). */
+export type FittingKind = 'dais' | 'stage' | 'sand' | 'rug' | 'pool' | 'pillar' | 'altar' | 'pulpit' | 'niche' | 'statue' | 'font' | 'bench' | 'tier' | 'table' | 'desk' | 'shelf' | 'counter' | 'throne' | 'bed' | 'crates' | 'stall' | 'millstone' | 'fire' | 'bell';
+export interface PlanFitting {
+  kind: FittingKind;
+  outline: Point[];
+}
 export interface PlanRoom {
   kind: RoomUse;
   body: number;
   outline: Point[];
   /** Floor inside the walls (m²). */
   area: number;
+  /** Rooms of one zone are one open space, without a wall between them. */
+  zone?: number;
 }
 export interface PlanDoor {
   at: Point;
@@ -42,11 +77,45 @@ export interface PlanStorey {
   windows: PlanWindow[];
   stairs: { outline: Point[]; foot: Point; head: Point }[];
   hearths: { outline: Point[] }[];
+  furniture?: PlanFitting[];
+  /** What lies around the rooms, or under them: a terrace, a basin, the sand of an arena. */
+  grounds?: PlanFitting[];
+  /** Thickness (m) of its outer walls, when it is not OUTER_WALL. */
+  wall?: number;
 }
 export interface InteriorPlan {
   storeys: PlanStorey[];
-  /** The table of rooms it follows (rust/crates/interiors: recipes.rs, then plain.rs). */
-  recipe: 'inn' | 'tavern' | 'house' | 'shop' | 'craft' | 'mansion' | 'farm' | 'public' | 'worship' | 'stable' | 'store' | 'lodging' | 'baths' | 'fort' | 'watch' | 'palace' | 'arena' | 'market' | 'works';
+  /** The table of rooms it follows (rust/crates/interiors: halls.rs, recipes.rs, then plain.rs). */
+  recipe:
+    | 'inn'
+    | 'tavern'
+    | 'house'
+    | 'shop'
+    | 'craft'
+    | 'mansion'
+    | 'farm'
+    | 'public'
+    | 'worship'
+    | 'stable'
+    | 'store'
+    | 'lodging'
+    | 'baths'
+    | 'fort'
+    | 'watch'
+    | 'palace'
+    | 'arena'
+    | 'market'
+    | 'works'
+    | 'church'
+    | 'mosque'
+    | 'temple'
+    | 'school'
+    | 'prison'
+    | 'theatre'
+    | 'library'
+    | 'barracks'
+    | 'hospital'
+    | 'mill';
   /** The last storey is under the roof. */
   attic: boolean;
   /** 2: no plan. */
@@ -57,4 +126,6 @@ export interface InteriorPlan {
 }
 /** Thickness (m) of an outer wall, inside the outline of the map, and of a partition. */
 export const OUTER_WALL = 0.3,
-  PARTITION = 0.15;
+  PARTITION = 0.15,
+  /** Width (m) from which an opening is an arch, without a leaf. */
+  ARCH = 1.7;

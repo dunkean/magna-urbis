@@ -39,6 +39,11 @@ const PART: Record<RoomUse, keyof FloorSet> = {
   workshop: 'work',
   stable: 'work',
   tack: 'work',
+  choir: 'fine',
+  porch: 'ways',
+  tower: 'work',
+  stage: 'rest',
+  cell: 'work',
 };
 const EARTH: Floor = ['#927048', 'earth'];
 const earthen = (main: string, mats: string): FloorSet => ({ main: [main, 'earth'], fine: [mats, 'woven'], wet: EARTH, rest: [mats, 'woven'], work: EARTH });

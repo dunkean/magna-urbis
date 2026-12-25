@@ -47,6 +47,11 @@ export const ROOM_FAMILY: Record<RoomUse, RoomFamily> = {
   privy: 'keeping',
   lumber: 'keeping',
   loft: 'keeping',
+  choir: 'living',
+  porch: 'living',
+  tower: 'keeping',
+  stage: 'living',
+  cell: 'sleeping',
 };
 
 const WORDS: readonly [keyof typeof COLOURS, string, string][] = [

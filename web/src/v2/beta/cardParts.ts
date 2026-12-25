@@ -59,6 +59,7 @@ const DEFENCE: CardDef = {
   icon: 'family-city',
   actions: [
     { label: 'Edit the wall', icon: 'move', edit: true },
+    { label: INSIDE.open, title: INSIDE.openHelp, icon: 'door', inside: true },
     { label: 'Fortification settings', icon: 'menu', settings: ['town', ''] },
   ],
 };

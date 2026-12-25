@@ -1,7 +1,7 @@
 /**
- * "Roofs off" on the map in use: every building of a view near enough to read a room shows its rooms in place of its
- * roof, in 2D and in 3D, storey by storey, in the towns and outside them, from the middle of the view outwards. The
- * plans are drawn by the workers of plans.ts and kept. Off, it listens to nothing and costs nothing.
+ * "Roofs off" on the map in use: the buildings of a view near enough to read a room show their rooms in place of their
+ * roof, in 2D and in 3D, storey by storey, in the towns and outside them, from the middle of the view as far as the
+ * slider says. The plans are drawn by the workers of plans.ts and kept. Off, it listens to nothing and costs nothing.
  */
 import type { PageActions, PageState } from '../page/contract';
 import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
@@ -10,6 +10,7 @@ import { isTilted } from '../../render/world/camera';
 import type { OpenedHouses } from '../battlemap/scene';
 import { onLanguageChange, translate } from '../i18n';
 import { nativeCityRecords } from '../nativeProducts';
+import { formatDistance, getDistanceUnit, onUnitsChange } from '../units';
 import { hasInterior, loneBuildings, placedHouse, roleOf, shownScene } from './card';
 import type { Point } from './contract';
 import { M } from './messages';
@@ -22,10 +23,11 @@ import './live.css';
 const NEAR = 4,
   FAR = 3.4,
   SHOWN = 7;
-/** Buildings opened at once, how far from its middle (m) a tilted view opens them, how far a neighbour matters, the plans
- * asked together, and the rest asked of the camera. */
+/** How far from the middle of the view (m) the roofs come off: the least, the most, and at first. */
+const DEPTHS = [30, 380, 120] as const,
+  DEPTH_KEY = 'magna-urbis-v2-roofs-depth';
+/** Buildings opened at once, how far a neighbour matters, the plans asked together, and the rest asked of the camera. */
 const MOST = 600,
-  REACH = 380,
   BESIDE = 60,
   TOGETHER = 5,
   REST_MS = 160;
@@ -87,10 +89,31 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     down = part('−', () => climb(-1)),
     up = part('+', () => climb(1)),
     close = part('✕', () => toggle(false));
+  // The nearest houses only, as far as the slider says: each open house costs its rooms and its furniture.
+  const reachOf = (value: number): number => (value >= DEPTHS[0] && value <= DEPTHS[1] ? value : DEPTHS[2]);
+  let depth: number = DEPTHS[2];
+  try {
+    depth = reachOf(Number(localStorage.getItem(DEPTH_KEY)));
+  } catch {
+    /* Private mode: the usual depth. */
+  }
+  const far = document.createElement('input'),
+    farSaid = document.createElement('output');
+  Object.assign(far, { type: 'range', min: String(DEPTHS[0]), max: String(DEPTHS[1]), step: '10', value: String(depth) });
+  far.oninput = () => {
+    depth = reachOf(Number(far.value));
+    try {
+      localStorage.setItem(DEPTH_KEY, String(depth));
+    } catch {
+      /* Private mode: the depth lasts as long as the page. */
+    }
+    label();
+    later();
+  };
   bar.className = 'v2-roofs';
   bar.hidden = true;
   bar.setAttribute('role', 'group');
-  bar.append(down, name, up, close);
+  bar.append(down, name, up, far, farSaid, close);
   for (const type of ['pointerdown', 'click', 'dblclick', 'wheel']) bar.addEventListener(type, event => event.stopPropagation());
   map.append(bar);
   function label(): void {
@@ -105,6 +128,9 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
       item.title = translate(text);
       item.setAttribute('aria-label', item.title);
     }
+    far.title = translate(M.roofsDepth);
+    far.setAttribute('aria-label', far.title);
+    farSaid.textContent = formatDistance(depth, getDistanceUnit());
     down.disabled = !storey;
     up.disabled = storey === STOREYS.length - 1;
   }
@@ -141,7 +167,7 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     if (!open) return show([]);
     const [wide, high] = [map.clientWidth / 2 / view.scale, map.clientHeight / 2 / view.scale],
       tilted = isTilted(view),
-      reach = tilted ? Math.min(REACH, Math.hypot(wide, high) * 1.4) : Math.hypot(wide, high) + 12,
+      reach = tilted ? Math.min(depth, Math.hypot(wide, high) * 1.4) : Math.min(depth, Math.hypot(wide, high) + 12),
       turned = tilted || !!view.yaw,
       around = near(view.cx, view.cy, reach + BESIDE),
       seen = ({ at, away }: Near): boolean => away < reach && (turned || (Math.abs(at.x - view.cx) < wide + 25 && Math.abs(at.y - view.cy) < high + 25)),
@@ -239,6 +265,7 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     later();
   };
   onLanguageChange(label);
+  onUnitsChange(label);
 
   // ---- the button of the full interface, beside 3D
   const button = part('', () => toggle());

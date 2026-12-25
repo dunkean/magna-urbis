@@ -11,6 +11,7 @@ import { loneBuildings, placedHouse, type House } from './card';
 import type { InteriorPlan, Point } from './contract';
 import { paintStorey } from './draw';
 import { interiorPlan } from './plans';
+import { RAMPART } from './ramparts';
 import { obstacles } from './sheet';
 import { isPlanned } from './walls';
 
@@ -21,10 +22,11 @@ export interface OpenHouse {
 /** The houses in a frame, drawn inside; those without rooms keep their roof. `draws`: the plan chosen for a house. */
 export async function openHouses(world: World, rect: ExportRect, draws: Readonly<Record<string, number>> = {}, progress: (done: number, all: number) => void = () => {}): Promise<OpenHouse[]> {
   if (Math.max(rect.width, rect.height) > WALKED) return [];
+  // The walls of a town stay closed on a battlemap: they are drawn whole, walk and all.
   const frame = rect4(rect),
     inside = (ring: readonly Point[]): boolean => ring.some(p => p.x > frame.minX && p.x < frame.maxX && p.y > frame.minY && p.y < frame.maxY),
     inFrame = (list: readonly PlacedBuilding[]): (House | undefined)[] => list.filter(b => b.function !== 'open_space' && b.footprint.some(s => inside(s.outer))).map(b => placedHouse(b, list)),
-    houses = [...editedNativeCities(world, nativeCitiesOf(world), nativeCityRecords(world)).map(({ scene }) => scene?.buildings ?? []), loneBuildings(world)].flatMap(inFrame).filter(house => !!house);
+    houses = [...editedNativeCities(world, nativeCitiesOf(world), nativeCityRecords(world)).map(({ scene }) => scene?.buildings ?? []), loneBuildings(world).filter(({ id }) => !id.startsWith(RAMPART))].flatMap(inFrame).filter(house => !!house);
   let done = 0;
   progress(0, houses.length);
   const plans = await Promise.all(

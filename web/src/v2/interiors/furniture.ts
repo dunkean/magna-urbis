@@ -1,0 +1,101 @@
+/** What stands in the great buildings: pews and altars, stalls, shelves, pools. One table for the plan and for the 3D view. */
+import type { FittingKind, PlanFitting, Point } from './contract';
+
+/** Colour from above, height (m), and the marks drawn on it. */
+interface Look {
+  colour: string;
+  height: number;
+  /** Lines across its length, one each so many metres: the seats of a bench, the books of a shelf. */
+  ribs?: number;
+  /** A smaller shape inside it: the pillow of a bed, the water of a font, the eye of a millstone. */
+  inner?: readonly [colour: string, size: number];
+  /** On the line of the walls: as dark as they are. */
+  stone?: boolean;
+}
+export const FITTINGS: Readonly<Record<FittingKind, Look>> = {
+  dais: { colour: '#dcc7a2', height: 0.18 },
+  stage: { colour: '#b98a58', height: 0.8, ribs: 0.5 },
+  sand: { colour: '#e6cf98', height: 0.02 },
+  rug: { colour: '#a8493d', height: 0.03, inner: ['#c97a55', 0.72] },
+  pool: { colour: '#5fa9bd', height: 0.05, inner: ['#86c6d2', 0.8] },
+  pillar: { colour: '#5a4a40', height: 2, stone: true },
+  altar: { colour: '#f4ecd8', height: 1, inner: ['#b3372c', 0.55] },
+  pulpit: { colour: '#7a4c28', height: 1.8, ribs: 0.35 },
+  niche: { colour: '#2f7f78', height: 1.9, inner: ['#e9c766', 0.55] },
+  statue: { colour: '#8e8a80', height: 1.95, inner: ['#e2b64a', 0.6], stone: true },
+  font: { colour: '#d8d2c4', height: 0.95, inner: ['#6fb4c6', 0.62] },
+  bench: { colour: '#8a5a33', height: 0.5 },
+  tier: { colour: '#b9ab90', height: 0.45 },
+  table: { colour: '#a8733f', height: 0.76 },
+  desk: { colour: '#96683a', height: 0.76, inner: ['#efe6cf', 0.45] },
+  shelf: { colour: '#6b4526', height: 1.85, ribs: 0.22 },
+  counter: { colour: '#b5532f', height: 0.95, ribs: 0.36 },
+  throne: { colour: '#c9992e', height: 1.5, inner: ['#8b2630', 0.55] },
+  bed: { colour: '#8fa0ae', height: 0.5, inner: ['#f1ece0', 0.5] },
+  crates: { colour: '#ad8652', height: 1.1, ribs: 0.63 },
+  stall: { colour: '#d3b45c', height: 1.1, ribs: 9 },
+  millstone: { colour: '#a7a49b', height: 0.7, inner: ['#5d5a54', 0.24] },
+  fire: { colour: '#5c4a40', height: 0.35, inner: ['#ef7c2c', 0.66] },
+  bell: { colour: '#b98a35', height: 1.3, inner: ['#6e4d18', 0.5] },
+};
+/** Shows its frame rather than its top: a horse stands in it. */
+const HOLLOW = 'stall';
+
+const middle = (ring: readonly Point[]): Point => ({ x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length });
+export const shrunk = (ring: readonly Point[], by: number): Point[] => {
+  const c = middle(ring);
+  return ring.map(p => ({ x: c.x + (p.x - c.x) * by, y: c.y + (p.y - c.y) * by }));
+};
+
+/** `ctx` counts in map metres. */
+export function paintFurniture(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, furniture: readonly PlanFitting[] = []): void {
+  const trace = (ring: readonly Point[]): void => {
+    ctx.beginPath();
+    ring.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.lineJoin = 'round';
+  for (const { kind, outline } of furniture) {
+    const { colour, ribs, inner, stone } = FITTINGS[kind];
+    trace(outline);
+    ctx.fillStyle = colour;
+    ctx.fill();
+    ctx.strokeStyle = stone ? '#2b211a' : 'rgb(52 34 18 / 0.72)';
+    ctx.lineWidth = stone ? 0.08 : 0.05;
+    ctx.stroke();
+    if (inner) {
+      // The pillow lies at the head of the bed.
+      trace(kind === 'bed' ? pillow(outline) : shrunk(outline, inner[1]));
+      ctx.fillStyle = inner[0];
+      ctx.fill();
+    }
+    if (ribs && outline.length === 4) {
+      const [a, b, , d] = outline,
+        [u, v] = [Math.hypot(b.x - a.x, b.y - a.y), Math.hypot(d.x - a.x, d.y - a.y)],
+        // Across the longer side.
+        [from, to, long] = u >= v ? [b, d, u] : [d, b, v],
+        n = Math.max(1, Math.round(long / ribs));
+      ctx.beginPath();
+      for (let k = 1; k < n; k++) {
+        const p = { x: a.x + ((from.x - a.x) * k) / n, y: a.y + ((from.y - a.y) * k) / n };
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + to.x - a.x, p.y + to.y - a.y);
+      }
+      ctx.strokeStyle = 'rgb(40 24 12 / 0.45)';
+      ctx.lineWidth = 0.035;
+      ctx.stroke();
+    }
+    if (kind === HOLLOW) {
+      trace(shrunk(outline, 0.86));
+      ctx.fillStyle = '#e8d391';
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+/** The end of a bed that is nearer to its first corner. */
+export function pillow([a, b, c, d]: readonly Point[]): Point[] {
+  const mix = (p: Point, q: Point, t: number): Point => ({ x: p.x + (q.x - p.x) * t, y: p.y + (q.y - p.y) * t });
+  return Math.hypot(b.x - a.x, b.y - a.y) > Math.hypot(d.x - a.x, d.y - a.y) ? [mix(a, b, 0.05), mix(a, b, 0.27), mix(d, c, 0.27), mix(d, c, 0.05)] : [mix(a, d, 0.05), mix(a, d, 0.27), mix(b, c, 0.27), mix(b, c, 0.05)];
+}

@@ -10,6 +10,8 @@ pub struct Space {
     pub body: usize,
     pub ring: Vec<Point>,
     pub area: f64,
+    /// Spaces of one zone are open to each other; 0: a room of its own.
+    pub zone: usize,
 }
 
 /// A stretch of wall, the cell `a` on its left. `b` is absent on an outer wall, which is `free` when it looks on open ground.
@@ -90,6 +92,8 @@ pub struct Fixed {
     pub hearths: Vec<Vec<Point>>,
     /// The middle of the plot: a yard door opens on that side rather than on the street or the fields.
     pub yard: Point,
+    /// Thickness (m) of the outer walls, when it is more than usual.
+    pub wall: f64,
 }
 
 impl Fixed {
@@ -104,7 +108,7 @@ impl Fixed {
 /// The best place for an opening on a border: the nearest to `wish` that is clear.
 fn place(b: &Border, width: f64, fixed: &Fixed, taken: &[(Point, f64)], wish: impl Fn(Point, f64) -> f64) -> Option<(Point, Point, f64)> {
     let (l, d) = (b.length(), dir(b.p, b.q));
-    let margin = width / 2.0 + if b.b.is_some() { 0.15 } else { OUTER_WALL + 0.05 };
+    let margin = width / 2.0 + if b.b.is_some() { 0.15 } else { OUTER_WALL.max(fixed.wall) + 0.05 };
     if l < 2.0 * margin {
         return None;
     }
@@ -146,6 +150,8 @@ fn hosts(kind: Use) -> &'static [Use] {
         Servants => &[Landing, Passage, Kitchen, Lumber],
         Lumber => &[Landing, Lumber, Servants],
         Loft => &[],
+        // Only in the plans of `halls`, whose doors are those of `tree`.
+        Choir | Porch | Tower | Stage | Cell => &[],
     }
 }
 
@@ -224,12 +230,19 @@ pub fn tree(spaces: &[Space], borders: &[Border], fixed: &Fixed, front: Option<(
     let mut doors: Vec<Door> = vec![];
     let mut taken: Vec<(Point, f64)> = vec![];
     let mut reached: Vec<bool> = spaces.iter().map(|s| !ground && s.part == Part::Stairs).collect();
-    let way = |i: usize| matches!(spaces[i].kind, Use::Hall | Use::Passage | Use::Landing | Use::Gallery | Use::Shop);
-    let great = |i: usize| spaces[i].area > 25.0 && matches!(spaces[i].kind, Use::Hall | Use::Shop | Use::Store | Use::Workshop | Use::Stable);
+    let one = |a: usize, b: usize| a == b || spaces[a].zone > 0 && spaces[a].zone == spaces[b].zone;
+    let reach = |reached: &mut Vec<bool>, i: usize| (0..spaces.len()).filter(|&j| one(i, j)).for_each(|j| reached[j] = true);
+    for i in 0..spaces.len() {
+        if reached[i] {
+            reach(&mut reached, i);
+        }
+    }
+    let way = |i: usize| matches!(spaces[i].kind, Use::Hall | Use::Passage | Use::Landing | Use::Gallery | Use::Shop | Use::Porch | Use::Choir);
+    let great = |i: usize| spaces[i].area > 25.0 && matches!(spaces[i].kind, Use::Hall | Use::Shop | Use::Store | Use::Workshop | Use::Stable | Use::Kitchen | Use::Buttery);
     if let Some((cell, at, along, width)) = front {
         doors.push(Door { at, along, width, rooms: (cell, None), front: true });
         taken.push((at, width));
-        reached[cell] = true;
+        reach(&mut reached, cell);
     }
     while let Some(lost) = reached.iter().position(|r| !r) {
         // A corridor first, or a room would be the way to it.
@@ -242,13 +255,16 @@ pub fn tree(spaces: &[Space], borders: &[Border], fixed: &Fixed, front: Option<(
         let link = links.iter().find_map(|(_, _, b)| {
             let j = b.b?;
             let arch = (b.length() - 0.8).min(5.0);
-            let widths = if great(b.a) && great(j) && arch > 1.4 { [arch, DOOR, 0.7] } else { [DOOR, 0.8, 0.7] };
-            widths.into_iter().find_map(|w| place(b, w, fixed, &taken, |_, t| if w > 1.4 { -t } else { (t - 0.7).abs() }).map(|(p, d, _)| (b.a, j, p, d, w)))
+            // From the porch straight into the great space.
+            let axial = [b.a, j].iter().any(|&i| spaces[i].kind == Use::Porch) && [b.a, j].iter().any(|&i| great(i));
+            let widths = if axial { [1.6, DOOR, 0.7] } else if great(b.a) && great(j) && arch > 1.4 { [arch, DOOR, 0.7] } else { [DOOR, 0.8, 0.7] };
+            widths.into_iter().find_map(|w| place(b, w, fixed, &taken, |_, t| if axial { (t - b.length() / 2.0).abs() } else if w > 1.4 { -t } else { (t - 0.7).abs() }).map(|(p, d, _)| (b.a, j, p, d, w)))
         });
         if let Some((a, b, at, along, width)) = link {
             doors.push(Door { at, along, width, rooms: (a, Some(b)), front: false });
             taken.push((at, width));
-            (reached[a], reached[b]) = (true, true);
+            reach(&mut reached, a);
+            reach(&mut reached, b);
             continue;
         }
         // A part of its own: a door outside on the ground, its own way up above.
@@ -259,7 +275,7 @@ pub fn tree(spaces: &[Space], borders: &[Border], fixed: &Fixed, front: Option<(
                 taken.push((at, width));
             }
         }
-        reached[lost] = true;
+        reach(&mut reached, lost);
     }
     doors
 }
@@ -272,7 +288,7 @@ fn outside(borders: &[Border], i: usize, fixed: &Fixed, taken: &[(Point, f64)], 
         // A round tower or granary has no straight wall as long as that: the door takes most of one of its sides.
         let own = || borders.iter().filter(|b| b.a == i);
         let round = own().count() > 6 && own().all(|b| b.b.is_none() && b.length() < 3.0);
-        let b = own().filter(|b| b.free && b.length() > 0.9).min_by(|a, b| dist(lerp(a.p, a.q, 0.5), fixed.yard).total_cmp(&dist(lerp(b.p, b.q, 0.5), fixed.yard)))?;
+        let b = own().filter(|b| b.free && b.length() > 0.7).min_by(|a, b| dist(lerp(a.p, a.q, 0.5), fixed.yard).total_cmp(&dist(lerp(b.p, b.q, 0.5), fixed.yard)))?;
         round.then(|| (lerp(b.p, b.q, 0.5), dir(b.p, b.q)))
     })
 }
@@ -396,9 +412,9 @@ pub fn windows(spaces: &[Space], borders: &[Border], doors: &[Door], fixed: &Fix
         let kind = spaces[b.a].kind;
         let (width, pitch) = match kind {
             Use::Hall | Use::Shop => (1.2, 2.4),
-            Use::Gateway => continue,
+            Use::Gateway | Use::Porch | Use::Stage => continue,
             Use::Privy => (0.4, 4.0),
-            Use::Store | Use::Buttery | Use::Tack | Use::Closet | Use::Stable | Use::Loft | Use::Lumber | Use::Servants => (0.6, 4.0),
+            Use::Store | Use::Buttery | Use::Tack | Use::Closet | Use::Stable | Use::Loft | Use::Lumber | Use::Servants | Use::Tower | Use::Cell => (0.6, 4.0),
             _ => (0.9, 2.8),
         };
         let l = b.length();

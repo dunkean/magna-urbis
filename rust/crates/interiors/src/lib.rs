@@ -4,11 +4,13 @@
 //! A building is a few bodies (street range, wing, kitchen, stable). Its table (`recipes`) gives the rooms it needs, their
 //! sizes and their neighbours; `programme` shares them out between the bodies; each body is cut by straight partitions on
 //! its own axis to hold its list (`cut`); doors follow written rules (`doors`); an independent walk through the plan names
-//! every fault (`check`). `solve` keeps the best of many draws.
+//! every fault (`check`). `solve` keeps the best of many draws. A church, a theatre, a tower are not houses: `halls` lays
+//! them out along their axis, with what they hold; `plain` serves whatever is left.
 mod check;
 mod cut;
 mod doors;
 mod geometry;
+mod halls;
 mod plain;
 mod programme;
 mod recipes;
@@ -36,6 +38,9 @@ pub struct Card {
 pub struct Body {
     pub outline: Vec<Point>,
     pub floors: u32,
+    /// Height (m) of its walls, when the town says it: a tower beside a nave, a terrace, a basin.
+    #[serde(default)]
+    pub eave: Option<f64>,
 }
 
 /// How partitions meet an outline that is not square.
@@ -78,6 +83,55 @@ pub enum Use {
     Servants,
     Lumber,
     Loft,
+    /// The far end of a church, around the altar.
+    Choir,
+    /// Open to the outside by its arches.
+    Porch,
+    Tower,
+    Stage,
+    Cell,
+}
+
+/// What stands in the great buildings, drawn on the plan and in 3D.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Item {
+    /// Lie on the floor: one walks over them.
+    Dais,
+    Stage,
+    Sand,
+    Rug,
+    Pool,
+    Pillar,
+    Altar,
+    Pulpit,
+    Niche,
+    Statue,
+    Font,
+    Bench,
+    /// A row of seats of an arena.
+    Tier,
+    Table,
+    Desk,
+    Shelf,
+    Counter,
+    Throne,
+    Bed,
+    Crates,
+    Stall,
+    Millstone,
+    Fire,
+    Bell,
+}
+impl Item {
+    pub fn is_flat(self) -> bool {
+        matches!(self, Self::Dais | Self::Stage | Self::Sand | Self::Rug | Self::Pool)
+    }
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct Fitting {
+    pub kind: Item,
+    pub outline: Vec<Point>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -87,6 +141,9 @@ pub struct Room {
     pub outline: Vec<Point>,
     /// Floor inside the walls (m²).
     pub area: f64,
+    /// Rooms of one zone are one open space: no wall between them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone: Option<usize>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -127,12 +184,20 @@ pub struct Storey {
     pub windows: Vec<Window>,
     pub stairs: Vec<Stair>,
     pub hearths: Vec<Hearth>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub furniture: Vec<Fitting>,
+    /// What lies around the rooms, or under them: a terrace, a basin, the sand of an arena.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub grounds: Vec<Fitting>,
+    /// Thickness (m) of its outer walls, when it is not `OUTER_WALL`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wall: Option<f64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Plan {
     pub storeys: Vec<Storey>,
-    /// The table it follows (`recipes`, `plain`).
+    /// The table it follows (`recipes`, `halls`, `plain`).
     pub recipe: &'static str,
     /// The last storey is under the roof.
     pub attic: bool,
@@ -155,7 +220,7 @@ mod tests {
     use geometry::at;
 
     fn body(x: f64, y: f64, w: f64, h: f64, floors: u32) -> Body {
-        Body { outline: vec![at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)], floors }
+        Body { outline: vec![at(x, y), at(x + w, y), at(x + w, y + h), at(x, y + h)], floors, eave: None }
     }
     fn tavern() -> Card {
         // Body on the street, kitchen and wing behind it, as `monuments/utility.rs` draws them; a neighbour on the left.
@@ -190,8 +255,8 @@ mod tests {
 
     #[test]
     fn every_building_has_a_way_to_each_of_its_rooms() {
-        let round = Body { outline: (0..12).map(|k| f64::from(k) * std::f64::consts::TAU / 12.0).map(|a| at(4.0 * a.cos(), 4.0 * a.sin())).collect(), floors: 3 };
-        let bent = Body { outline: vec![at(0.0, 0.0), at(40.0, 0.0), at(40.0, 12.0), at(14.0, 12.0), at(14.0, 34.0), at(0.0, 34.0)], floors: 2 };
+        let round = Body { outline: (0..12).map(|k| f64::from(k) * std::f64::consts::TAU / 12.0).map(|a| at(4.0 * a.cos(), 4.0 * a.sin())).collect(), floors: 3, eave: None };
+        let bent = Body { outline: vec![at(0.0, 0.0), at(40.0, 0.0), at(40.0, 12.0), at(14.0, 12.0), at(14.0, 34.0), at(0.0, 34.0)], floors: 2, eave: None };
         for (role, bodies) in [
             ("worship.parish", vec![body(0.0, 0.0, 9.0, 24.0, 1), body(2.0, 24.0, 5.0, 7.0, 1)]),
             ("civic.palace", vec![bent]),
@@ -204,12 +269,42 @@ mod tests {
             assert!(plan.fallback < 2, "{role}: no plan");
             for (s, storey) in plan.storeys.iter().enumerate() {
                 assert!(!storey.rooms.is_empty(), "{role}: storey {s} is empty");
-                let own = storey.rooms.iter().enumerate().filter(|(i, r)| !storey.doors.iter().any(|d| d.rooms.0 == *i || d.rooms.1 == Some(*i)) && !(s > 0 && storey.rooms.len() == 1) && r.area > 4.0).count();
+                let own = storey.rooms.iter().enumerate().filter(|(_, r)| r.zone.is_none()).filter(|(i, r)| !storey.doors.iter().any(|d| d.rooms.0 == *i || d.rooms.1 == Some(*i)) && !(s > 0 && storey.rooms.len() == 1) && r.area > 4.0).count();
                 assert_eq!(own, 0, "{role}: rooms without a door on storey {s}");
             }
             let floor: f64 = plan.storeys[0].rooms.iter().map(|r| geometry::signed_area(&r.outline)).sum();
             let ground: f64 = card.bodies.iter().map(|b| geometry::signed_area(&b.outline)).sum();
             assert!((floor / ground - 1.0).abs() < 0.03, "{role}: {floor} m² of rooms for {ground}");
+        }
+    }
+
+    #[test]
+    fn a_church_is_one_space_with_its_altar_at_the_far_end() {
+        // A tower on the street, a nave between two aisles, a choir.
+        let part = |x, y, w, h, eave| Body { eave: Some(eave), ..body(x, y, w, h, 1) };
+        let bodies = vec![part(4.0, 0.0, 6.0, 6.0, 24.0), part(3.0, 6.0, 8.0, 26.0, 12.0), part(0.0, 6.0, 3.0, 26.0, 5.0), part(11.0, 6.0, 3.0, 26.0, 5.0), part(4.0, 32.0, 6.0, 8.0, 10.0)];
+        let plan = plan(&Card { id: "church".into(), role: "worship.parish".into(), bodies, entrance: at(7.0, -3.0), neighbours: vec![] }, "0");
+        let ground = &plan.storeys[0];
+        let open: Vec<_> = ground.rooms.iter().filter(|r| matches!(r.kind, Use::Hall | Use::Choir)).collect();
+        assert!(open.len() > 3 && open.iter().all(|r| r.zone == open[0].zone), "walls inside the church");
+        let where_ = |kind| ground.furniture.iter().filter(|f| f.kind == kind).map(|f| geometry::centre(&f.outline)).collect::<Vec<_>>();
+        assert!(where_(Item::Altar).iter().any(|p| p.y > 33.0), "no altar in the choir");
+        assert!(where_(Item::Bench).len() > 10 && where_(Item::Pillar).len() > 6);
+        assert!(ground.doors.iter().any(|d| d.front && d.at.y < 0.1), "the door is not under the tower");
+    }
+
+    #[test]
+    fn what_stands_in_a_room_is_clear_of_its_walls() {
+        let ring = |r: f64, n: u32| (0..n).map(|k| f64::from(k) * std::f64::consts::TAU / f64::from(n)).map(|a| at(r * a.cos(), r * a.sin())).collect::<Vec<_>>();
+        for (role, r, n, eave) in [("defence.tower", 4.5, 16, 12.0), ("rural.ger", 4.0, 12, 2.2), ("storage.granary", 1.6, 12, 2.9), ("worship.temple", 7.0, 8, 6.0), ("commerce.tavern", 2.0, 12, 3.0)] {
+            let card = Card { id: role.into(), role: role.into(), bodies: vec![Body { outline: ring(r, n), floors: 1, eave: Some(eave) }], entrance: at(0.0, -9.0), neighbours: vec![] };
+            let plan = plan(&card, "0");
+            let ground = &plan.storeys[0];
+            assert!(ground.doors.iter().any(|d| d.front), "{role}: no door");
+            assert!(!ground.furniture.is_empty(), "{role}: nothing in it");
+            for f in &ground.furniture {
+                assert!(f.outline.iter().all(|p| p.x.hypot(p.y) < r - 0.2), "{role}: {:?} in the wall", f.kind);
+            }
         }
     }
 

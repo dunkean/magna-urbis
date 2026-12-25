@@ -11,10 +11,11 @@ import { editedNativeCities } from '../nativeSceneEdits';
 import { townUrban } from '../edits';
 import { ringCentroid } from '../buildingPlacement';
 import type { TownHit } from '../entityPick';
+import { rampartBuildings } from './ramparts';
 import type { InteriorCard, Point } from './contract';
 
-/** What nobody goes into: ruins, kilns, tombs and mounds, open grounds and landings, single stones. */
-const CLOSED = /\.(ruin|abandoned|\w*kiln|charcoal|barrow|cairn|memorial|megalith|monument|arch|stepwell|tank|ghat|quarry|grove|stupa|ushnu|saltworks|ferry|wayside|furnish|forum|pen|platform)$/;
+/** What nobody goes into: ruins, kilns, tombs and mounds, open grounds and landings, wells, single stones, fences. */
+const CLOSED = /\.(ruin|abandoned|\w*kiln|charcoal|barrow|cairn|memorial|megalith|monument|arch|stepwell|tank|ghat|quarry|grove|stupa|ushnu|saltworks|ferry|wayside|furnish|forum|pen|paddock|fence|well|platform)$/;
 export const hasInterior = (role: string): boolean => !!role && !CLOSED.test(role);
 
 export type Home = Pick<PlacedBuilding, 'id' | 'footprint' | 'entrance'> & { programme?: unknown; cartographic?: PlacedBuilding['cartographic']; culture?: { culture: string } };
@@ -81,7 +82,7 @@ export function houseOf(home: Home, role: string, neighbours: Point[][] = [], fl
       eave = massing?.[i]?.eave_m ?? height ?? levels * 2.8,
       court = [...holes].sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)))[0];
     for (const outline of court && Math.abs(polygonArea(court)) > 4 ? ranges(outer, court) : [outer]) {
-      bodies.push({ outline: outline.map(({ x, y }) => ({ x, y })), floors: levels });
+      bodies.push({ outline: outline.map(({ x, y }) => ({ x, y })), floors: levels, eave: massing?.[i]?.eave_m ?? height });
       eaves.push(Math.max(2.2 * levels, eave));
     }
   });
@@ -116,13 +117,13 @@ export function roleOf(building: object): string {
 }
 
 const lone = new WeakMap<object, { key: unknown[]; list: PlacedBuilding[] }>();
-/** The buildings outside the towns: farms, mills and other sites, and the houses that stand for a place not built yet. */
+/** The buildings that are not on the lots of a town: farms, mills and other sites, the houses that stand for a place not built yet, the towers and gates of the walls. */
 export function loneBuildings(world: World): PlacedBuilding[] {
   const farms = world.landuse?.farmsteads,
-    key = [farms, activityScene(world), placeholderPlacedBuildings(world)],
+    key = [farms, activityScene(world), placeholderPlacedBuildings(world), nativeCityRecords(world)],
     held = lone.get(world);
   if (held && key.every((part, i) => part === held.key[i])) return held.list;
-  const list = [...(farms?.length ? farmPlacedBuildings(farms, () => 0) : []), ...((key[1] as PlacementBatch | undefined)?.buildings ?? []), ...((key[2] as PlacedBuilding[] | undefined) ?? [])];
+  const list = [...(farms?.length ? farmPlacedBuildings(farms, () => 0) : []), ...((key[1] as PlacementBatch | undefined)?.buildings ?? []), ...((key[2] as PlacedBuilding[] | undefined) ?? []), ...rampartBuildings(world)];
   lone.set(world, { key, list });
   return list;
 }

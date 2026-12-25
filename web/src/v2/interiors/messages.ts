@@ -22,6 +22,7 @@ export const M = copy({
   roofless: ['Roofs off: the rooms of the houses', 'Sans les toits : les pièces des maisons'],
   roofs: ['Roofs off', 'Sans les toits'],
   roofsHelp: ['Take the roofs off every building in sight, on the map', 'Enlever le toit de tous les bâtiments en vue, sur la carte'],
+  roofsDepth: ['How far from the middle of the view the roofs come off', 'Jusqu’où les toits s’enlèvent autour du milieu de la vue'],
   roofsBack: ['Put the roofs back', 'Remettre les toits'],
   nearer: ['Zoom in to see the rooms', 'Zoomez pour voir les pièces'],
   noTown: ['No house on this map yet.', 'Pas encore de maison sur cette carte.'],

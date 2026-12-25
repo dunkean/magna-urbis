@@ -1,8 +1,9 @@
 /** A storey seen from above, in map metres: floors, walls, doors, windows, stairs and hearths. */
 import { floorOf, type FloorLook } from './floors';
 import { ROOM_LOOK } from './rooms';
-import { OUTER_WALL, PARTITION, type InteriorPlan, type PlanDoor, type PlanStorey, type Point } from './contract';
-import { alongWall, insideRing, stretches, wallsOf, type Wall } from './walls';
+import { OUTER_WALL, PARTITION, type InteriorPlan, type PlanDoor, type PlanRoom, type PlanStorey, type Point } from './contract';
+import { paintFurniture } from './furniture';
+import { alongWall, insideRing, isArch, stretches, wallsOf, type Wall } from './walls';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 const INK = '#342820';
@@ -81,10 +82,11 @@ function paintFloor(ctx: Ctx, ring: readonly Point[], look: FloorLook): void {
 }
 
 function doorLeaf(ctx: Ctx, storey: PlanStorey, door: PlanDoor): void {
+  if (isArch(door)) return;
   const { at, along, width, rooms } = door,
     turned = insideRing(storey.rooms[rooms[0]].outline, { x: at.x - along.y * 0.45, y: at.y + along.x * 0.45 }) ? 1 : -1,
     to = (s: number, t: number): Point => ({ x: at.x + along.x * s - along.y * turned * t, y: at.y + along.y * s + along.x * turned * t }),
-    from = rooms[1] === null ? OUTER_WALL : 0,
+    from = rooms[1] === null ? (storey.wall ?? OUTER_WALL) : 0,
     hinge = to(-width / 2, from),
     open = to(-width / 2, from + width);
   ctx.beginPath();
@@ -125,6 +127,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'butt';
+  paintFurniture(ctx, storey.grounds);
   for (const { kind, outline } of storey.rooms) {
     const [flat] = ROOM_LOOK[kind],
       [real, look] = floorOf(plan.culture, kind);
@@ -152,6 +155,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
     ctx.stroke();
     ctx.restore();
   }
+  paintFurniture(ctx, storey.furniture);
   const ground = index === 0;
   for (const { outline } of storey.hearths) {
     const c = middle(outline);
@@ -181,7 +185,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
     };
   ctx.strokeStyle = INK;
   for (const wall of walls) {
-    const half = (wall.outer ? OUTER_WALL : PARTITION) / 2,
+    const half = wall.thick / 2,
       side = wall.outer ? half : 0;
     ctx.lineWidth = half * 2;
     ctx.beginPath();
@@ -243,6 +247,16 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
   }
   if (leaves) for (const door of storey.doors) doorLeaf(ctx, storey, door);
   ctx.restore();
+}
+
+/** The rooms to name: an open space of several parts is named once for each use, on its largest part, with all its floor. */
+export function named({ rooms }: PlanStorey): PlanRoom[] {
+  const alike = (room: PlanRoom): PlanRoom[] => (room.zone === undefined ? [room] : rooms.filter(({ zone, kind }) => zone === room.zone && kind === room.kind));
+  return rooms.flatMap(room => {
+    const parts = alike(room),
+      largest = parts.reduce((a, b) => (b.area > a.area ? b : a));
+    return room === largest ? [{ ...room, area: parts.reduce((sum, { area }) => sum + area, 0) }] : [];
+  });
 }
 
 /** A point of a room far from its walls, for its name. */

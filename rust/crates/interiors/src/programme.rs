@@ -46,6 +46,7 @@ pub fn need(kind: Use) -> Need {
         Use::Passage | Use::Landing => n(3.0, 0.9, 4.0, 14.0),
         Use::Gallery => n(0.8, 0.8, 1.0, 14.0),
         Use::Loft => n(6.0, 2.0, 8.0, 160.0),
+        Use::Choir | Use::Porch | Use::Tower | Use::Stage | Use::Cell => n(2.0, 1.0, 4.0, 400.0),
     }
 }
 

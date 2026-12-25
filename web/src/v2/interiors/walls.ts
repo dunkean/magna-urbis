@@ -1,6 +1,6 @@
 /** The walls of a storey, read from the outlines of its rooms, with the openings each one holds. */
 import { polygonArea } from '../../gen/core/geom';
-import type { InteriorPlan, PlanDoor, PlanStorey, PlanWindow, Point } from './contract';
+import { ARCH, OUTER_WALL, PARTITION, type InteriorPlan, type PlanDoor, type PlanStorey, type PlanWindow, type Point } from './contract';
 
 export interface Opening {
   /** Distances (m) from the start of the wall. */
@@ -18,9 +18,12 @@ export interface Wall {
   inward: Point;
   /** On the outline of the building: its thickness lies inside. A partition is astride its line. */
   outer: boolean;
+  thick: number;
   openings: Opening[];
 }
 const NEAR = 0.06;
+/** An arch has no leaf: nothing to open or to shut. */
+export const isArch = (door: PlanDoor): boolean => door.width > ARCH;
 
 export function wallsOf(storey: PlanStorey): Wall[] {
   const edges = storey.rooms.flatMap(({ outline }, room) => {
@@ -39,7 +42,7 @@ export function wallsOf(storey: PlanStorey): Wall[] {
       shared: [number, number][] = [],
       put = (from: number, to: number, outer: boolean): void => {
         const at = (s: number): Point => ({ x: a.x + along.x * s, y: a.y + along.y * s });
-        if (to - from > 0.02) walls.push({ a: at(from), b: at(to), length: to - from, along, inward: edge.inward, outer, openings: [] });
+        if (to - from > 0.02) walls.push({ a: at(from), b: at(to), length: to - from, along, inward: edge.inward, outer, thick: outer ? (storey.wall ?? OUTER_WALL) : PARTITION, openings: [] });
       };
     for (const other of edges) {
       if (other.room === room) continue;
@@ -54,7 +57,8 @@ export function wallsOf(storey: PlanStorey): Wall[] {
       const off = u + ((v - u) * ((from + to) / 2 - s)) / (t - s);
       if (Math.abs(off) > NEAR) continue;
       shared.push([from, to]);
-      if (room < other.room) put(from, to, false);
+      const { zone } = storey.rooms[room];
+      if (room < other.room && (zone === undefined || zone !== storey.rooms[other.room].zone)) put(from, to, false);
     }
     shared.sort((p, q) => p[0] - q[0]);
     let done = 0;
@@ -94,9 +98,10 @@ export function stretches(wall: Wall, cut: (opening: Opening) => boolean): [numb
   return out;
 }
 export const alongWall = ({ a, along, inward }: Wall, s: number, inside = 0): Point => ({ x: a.x + along.x * s + inward.x * inside, y: a.y + along.y * s + inward.y * inside });
-/** A part of a building the plan puts rooms in; a kiln or a shed beside it may have none. */
+const middle = (ring: readonly Point[]): Point => ({ x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length });
+/** A part of a building the plan puts rooms in, or lays out as a terrace or a basin; a kiln or a shed beside it may have none. */
 export const isPlanned = (outline: readonly Point[], plan: InteriorPlan): boolean =>
-  plan.storeys[0].rooms.some(room => insideRing(outline, { x: room.outline.reduce((s, p) => s + p.x, 0) / room.outline.length, y: room.outline.reduce((s, p) => s + p.y, 0) / room.outline.length }));
+  plan.storeys[0].rooms.some(room => insideRing(outline, middle(room.outline)) || insideRing(room.outline, middle(outline))) || !!plan.storeys[0].grounds?.some(({ outline: ring }) => insideRing(outline, middle(ring)));
 export const insideRing = (ring: readonly Point[], p: Point): boolean => {
   let inside = false;
   ring.forEach((a, i) => {

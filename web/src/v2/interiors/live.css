@@ -38,6 +38,14 @@
 .v2-roofs button:disabled {
   opacity: 0.35;
 }
+.v2-roofs input {
+  width: 96px;
+  min-width: 0;
+}
+.v2-roofs output {
+  min-width: 48px;
+  font-variant-numeric: tabular-nums;
+}
 body.beta-ui .v2-roofs {
   top: 76px;
 }

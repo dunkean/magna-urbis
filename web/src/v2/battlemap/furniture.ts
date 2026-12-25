@@ -32,9 +32,23 @@ const ROOMS: Record<RoomUse, string> = {
   servants: 'two or three plain beds, pegs for clothes, a small chest',
   lumber: 'old crates, sacks, spare furniture',
   loft: 'sacks, bundles of hay, crates',
+  choir: 'an altar on a step with candles, carved stalls along the walls',
+  porch: 'stone benches between the pillars',
+  tower: 'steep wooden steps, ropes, a lantern',
+  stage: 'painted scenery, a few props, curtains',
+  cell: 'a narrow plank bed, a stool, a bucket',
 };
 /** Rooms of one trade, by a word of its role. */
 const TRADES: [RegExp, Partial<Record<RoomUse, string>>][] = [
+  [/parish|cathedral|church|chapel|synagogue|monastery|hermitage/, { hall: 'rows of wooden pews facing the altar with an aisle between them, a stone font near the door, tall candlesticks', closet: 'a vestment chest, a table with books and candles' }],
+  [/mosque|masjid/, { hall: 'rows of prayer rugs facing the carved niche of the far wall, a wooden pulpit beside it, hanging lamps', porch: 'pillars, mats, water jars' }],
+  [/worship\./, { hall: 'a large statue on a plinth at the far end, an offering table, a brazier, hanging lamps' }],
+  [/theatre|odeon|arena|circus|stadium|hippodrome/, { hall: 'rising rows of seats', closet: 'costumes on racks, a mirror, a bench' }],
+  [/library/, { hall: 'rows of tall bookshelves, reading desks with benches, a ladder' }],
+  [/madrasa|school|university|academy/, { hall: 'rows of desks with benches facing the desk of the teacher, a board' }],
+  [/barracks|castle|fort|kasbah|keep/, { hall: 'long tables with benches, racks of spears and shields', store: 'racks of weapons, barrels, crates' }],
+  [/bath|hammam|thermae/, { hall: 'benches, clothes on pegs, a small fountain', kitchen: 'a steaming pool, stone benches', buttery: 'a cold pool, stone benches', parlour: 'couches, a low table, towels' }],
+  [/market|souk|bazaar|macellum/, { shop: 'rows of market stalls with cloth awnings, baskets of goods, scales' }],
   [/smith|forge|bloomery|smelter/, { workshop: 'a brick forge with glowing coals and large bellows, an anvil on a block, a water trough, a rack of hammers and tongs, bars of iron, a coal heap', shop: 'a counter, horseshoes and tools hung on the wall, finished blades and pots' }],
   [/inn$|tavern|taberna|alehouse|hotel/, { hall: 'several long tables with benches and tankards, a bar with barrels behind it, stools near the hearth', store: 'large wine and beer barrels, crates, hanging hams' }],
   [/caravanserai|funduq|dharamshala/, { hall: 'low tables, rugs and cushions, bales of merchandise, water jars', store: 'bales, sacks of spices, tall jars' }],

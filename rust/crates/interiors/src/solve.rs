@@ -5,7 +5,7 @@ use crate::doors::{self, Border, Fixed, Space};
 use crate::geometry::{centre, Point, contains, dist, min_width, signed_area, tidy};
 use crate::programme::{self, BodyRole, House, Place, Want, fit, need};
 use crate::recipes::{self, Recipe};
-use crate::plain;
+use crate::{halls, plain};
 use crate::{Card, Hearth, Plan, Room, Skew, Stair, Storey, Use};
 use magna_urbis_random::Rng;
 
@@ -200,7 +200,7 @@ impl Building {
     }
 
     fn spaces(&self, cells: Vec<Vec<Cell>>, upper: bool) -> (Vec<Space>, Vec<Border>) {
-        let mut spaces: Vec<Space> = cells.into_iter().enumerate().flat_map(|(body, cells)| cells.into_iter().map(move |c| Space { kind: c.kind, part: c.part, body, area: 0.0, ring: c.ring })).collect();
+        let mut spaces: Vec<Space> = cells.into_iter().enumerate().flat_map(|(body, cells)| cells.into_iter().map(move |c| Space { kind: c.kind, part: c.part, body, area: 0.0, ring: c.ring, zone: 0 })).collect();
         let rings: Vec<&[Point]> = spaces.iter().map(|s| s.ring.as_slice()).collect();
         let borders = doors::borders(&rings, |p| !self.shut(p, upper));
         for (i, s) in spaces.iter_mut().enumerate() {
@@ -228,7 +228,7 @@ impl Building {
             let wall = walls.iter().find(|b| b.b.is_none() && dist(b.p, p) + dist(p, b.q) < b.length() + 0.01 && dist(b.p, p) > w / 2.0 + 0.1 && dist(p, b.q) > w / 2.0 + 0.1);
             wall.map(|b| (b.a, p, d, w))
         });
-        let mut fixed = Fixed { flights: flights.iter().enumerate().filter(|(i, _)| high(*i) > 1).filter_map(|(_, f)| f.clone()).collect(), hearths: vec![], yard: self.yard };
+        let mut fixed = Fixed { flights: flights.iter().enumerate().filter(|(i, _)| high(*i) > 1).filter_map(|(_, f)| f.clone()).collect(), hearths: vec![], yard: self.yard, wall: 0.0 };
         // Nobody comes in against the steps: the door slides along its front.
         let mut score = 0.0;
         let front = front.map(|(cell, p, d, w)| {
@@ -270,7 +270,7 @@ impl Building {
         // Flights that touch a storey, from below or to above.
         let steps = |s: usize| (0..n).filter(|&i| high(i) > s && high(i) > 1).filter_map(|i| flights[i].as_ref()).map(|f| Stair { outline: f.outline.clone(), foot: f.foot, head: f.head }).collect::<Vec<_>>();
         let (doors_low, reached) = doors::doors(&low, &walls, &fixed, front);
-        let below = Storey { windows: doors::windows(&low, &walls, &doors_low, &fixed), rooms: rooms(&low), doors: doors_low, stairs: steps(0), hearths: hearths(&fixed, |_| true) };
+        let below = Storey { windows: doors::windows(&low, &walls, &doors_low, &fixed), rooms: rooms(&low), doors: doors_low, stairs: steps(0), hearths: hearths(&fixed, |_| true), ..Storey::default() };
         let attic = (0..n).any(|i| self.attic(i));
         let mut plan = Plan { storeys: vec![below], recipe: self.recipe.name, attic, skew: layouts.first().map_or(Skew::Axis, |l| l.skew), fallback: 0, score: 0.0, faults: vec![] };
         let mut lost: Vec<Fault> = lost(&reached, 0);
@@ -283,7 +283,7 @@ impl Building {
             lost.extend(self::lost(&reached, k + 1));
             // Only the stacks that pass through this storey.
             let passes = |h: &[Point]| spaces.iter().any(|s| contains(&s.ring, crate::geometry::centre(h)));
-            plan.storeys.push(Storey { windows: doors::windows(spaces, borders, &doors, &fixed), rooms: rooms(spaces), doors, stairs: steps(k + 1), hearths: hearths(&fixed, passes) });
+            plan.storeys.push(Storey { windows: doors::windows(spaces, borders, &doors, &fixed), rooms: rooms(spaces), doors, stairs: steps(k + 1), hearths: hearths(&fixed, passes), ..Storey::default() });
         }
         let covered: Vec<f64> = (0..total).map(|s| (0..n).filter(|&i| s < high(i)).map(|i| signed_area(&self.bodies[i])).sum()).collect();
         plan.faults = check::sizes(&plan, self.recipe, &covered, tight);
@@ -355,7 +355,7 @@ fn lost(reached: &[bool], storey: usize) -> Vec<Fault> {
     reached.iter().enumerate().filter(|(_, r)| !**r).map(|(room, _)| Fault::Unreached { storey, room }).collect()
 }
 fn rooms(spaces: &[Space]) -> Vec<Room> {
-    spaces.iter().map(|s| Room { kind: s.kind, body: s.body, outline: s.ring.clone(), area: s.area }).collect()
+    spaces.iter().map(|s| Room { kind: s.kind, body: s.body, outline: s.ring.clone(), area: s.area, zone: None }).collect()
 }
 fn hearths(fixed: &Fixed, keep: impl Fn(&[Point]) -> bool) -> Vec<Hearth> {
     fixed.hearths.iter().filter(|h| keep(h)).map(|h| Hearth { outline: h.clone() }).collect()
@@ -415,6 +415,7 @@ fn merit(plan: &Plan, recipe: &Recipe) -> f64 {
                 Use::Brewhouse | Use::Servants => 3.0 * size - long,
                 Use::Gallery | Use::Landing | Use::Passage => -0.25 * r.area,
                 Use::Stable | Use::Loft | Use::Lumber | Use::Gateway => 0.0,
+                Use::Choir | Use::Porch | Use::Tower | Use::Stage | Use::Cell => 0.0,
             };
         }
     }
@@ -423,6 +424,13 @@ fn merit(plan: &Plan, recipe: &Recipe) -> f64 {
 
 /// Rooms, stairs, hearths, doors and windows of a building. The same card and seed give the same plan.
 pub fn plan(card: &Card, seed: &str) -> Plan {
+    if let Some(plan) = halls::plan(card, seed) {
+        return plan;
+    }
+    // A yurt, a hut, a round tower: partitions would only cut it in useless slices.
+    if card.bodies.iter().map(|b| tidy(&b.outline)).max_by(|a, b| signed_area(a).total_cmp(&signed_area(b))).is_some_and(|r| r.len() > 2 && halls::is_round(&r)) {
+        return plain::plan(card, seed);
+    }
     let floor: f64 = card.bodies.iter().map(|b| signed_area(&tidy(&b.outline)).abs()).sum();
     let Some(recipe) = recipes::of(&card.role, floor).filter(|r| floor < if matches!(r.name, "inn" | "tavern" | "mansion") { VAST_INN } else { VAST }) else { return plain::plan(card, seed) };
     let b = Building::of(card, recipe);
