@@ -296,7 +296,7 @@ fn deltas(
         } else {
             2
         };
-        let mut r = rng.fork(&format!("delta:{id}"));
+        let mut r = rng.fork(&format!("delta:{}", stream.end));
         let mut own = SegmentIndex::new(4.0 * cell);
         own.add(&p[..2 * k], id);
         own.add(&p[(2 * k + 6).min(p.len())..], id);
@@ -533,7 +533,9 @@ fn trace_run(
     s: &Settings,
     id: usize,
     parent: i32,
-    rng: &Rng,
+    // The random stream of this run, named by the cell it starts from. Never by the number of its river: the numbers follow
+    // the order of the sources, so one lake painted anywhere renumbered the others and redrew every river of the map.
+    rng: Rng,
     owner: &[i32],
     target: &[f32],
     px: &[f64],
@@ -623,7 +625,7 @@ fn trace_run(
         &axis_x,
         &axis_y,
         width,
-        rng.fork(&format!("{id}:{a}")),
+        rng.fork("bends"),
         &valley,
         &allowed,
         &target_at,
@@ -636,7 +638,7 @@ fn trace_run(
             &px[ia..ib + 1],
             &py[ia..ib + 1],
             width,
-            rng.fork(&format!("{id}:{a}:thalweg")),
+            rng.fork("thalweg"),
             &valley,
             &allowed,
             &target_at,
@@ -770,7 +772,7 @@ fn trace_run(
             &py[ia..ib + 1],
             width,
             &fits,
-            rng.fork(&format!("{id}:{a}:anabranch")),
+            rng.fork("anabranch"),
             cell,
         ) {
             braids.push(Line::uniform(
@@ -1648,7 +1650,7 @@ pub(crate) fn vector_rivers_with_controls(
                 s,
                 id,
                 stream.parent,
-                &rng,
+                rng.fork(&format!("run:{}", cells[a])),
                 &owner,
                 &target,
                 &px,
@@ -2020,7 +2022,7 @@ pub(crate) fn vector_rivers_with_controls(
                     k0,
                     k1,
                     id,
-                    rng.fork(&format!("{id}:{k0}:braid")),
+                    rng.fork(&format!("braid:{}", cells[((us[k0] + 0.5).floor() as usize).min(count - 1)])),
                     s,
                 ) {
                     braids.extend(made);

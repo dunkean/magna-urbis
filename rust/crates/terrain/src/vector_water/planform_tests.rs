@@ -243,6 +243,39 @@ fn a_painted_pond_brings_out_no_other() {
     assert_eq!((painted.lakes, at(&painted, ponds[0]), at(&painted, ponds[1])), (1, 1, 0));
 }
 
+/// A lake painted in one corner leaves the rivers of the rest of the map on their very courses: their bends are drawn from
+/// the place of each run, not from the number of the river, which any new source shifts.
+#[test]
+fn a_painted_lake_leaves_the_other_rivers_on_their_courses() {
+    let (n, width) = (256_usize, 5120.0_f64);
+    let cell = width / n as f64;
+    // Parallel valleys down a gentle slope, and a hollow at the head of the first one.
+    let hollow = (640.0, 900.0);
+    let height: Vec<f32> = (0..n * n)
+        .map(|c| {
+            let (x, y) = (((c % n) as f64 + 0.5) * cell, ((c / n) as f64 + 0.5) * cell);
+            let valley = 9.0 * (1.0 - (std::f64::consts::TAU * x / 1280.0 + std::f64::consts::PI).cos());
+            let pond = 5.0 * (-((x - hollow.0).powi(2) + (y - hollow.1).powi(2)) / 9000.0).exp();
+            (60.0 - 0.0022 * y + valley - pond) as f32
+        })
+        .collect();
+    let climate = Climate { temperature: 10.0, precipitation: 1000.0 };
+    let run = |authored_lakes: Vec<[f64; 2]>| {
+        let water = compute_water(&height, n, width, &Settings { authored_lakes, ..v2_settings(width) }, climate, "corner", None);
+        (water.lakes, water.rivers.unwrap().rivers)
+    };
+    let ((none, before), (one, after)) = (run(Vec::new()), run(vec![[hollow.0 / width, hollow.1 / width]]));
+    // The rivers of the other valleys.
+    let far = |lines: &[rivers::Line]| -> Vec<Vec<f64>> {
+        lines.iter().filter(|l| l.points.chunks(2).all(|q| q[0] > 1280.0)).map(|l| l.points.clone()).collect()
+    };
+    let (kept, now) = (far(&before), far(&after));
+    eprintln!("painted lake: lakes {none} -> {one}, rivers {} -> {}, {} in the other valleys", before.len(), after.len(), kept.len());
+    assert!(one > none && kept.len() >= 3);
+    assert_ne!(before.len(), after.len(), "the lake shifts the numbers");
+    assert!(kept == now, "a far river moved");
+}
+
 /// Invariant of the river density (the V2 `Rivers` setting): at 0.5 the rivers are a subset of those at 1, each kept
 /// one with the very polyline it has at 1 (same source, same course), and there are fewer of them. Lowering the
 /// density removes whole rivers; it never shortens one.
