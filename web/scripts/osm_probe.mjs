@@ -38,7 +38,7 @@ const options = {
 const OUT = resolve(WEB, args.out ?? 'out/osm-probe/carcassonne.muproj');
 const CACHE = resolve(WEB, 'out/osm-probe/cache');
 const OVERPASS = args.overpass ?? 'https://overpass-api.de/api/interpreter';
-const UA = 'magna-urbis-osm-probe/0.1';
+const UA = 'osm-import-probe/0.1';
 
 // Run with vite-node: it resolves the page's TypeScript (and its rust/bridge imports) as the page bundle does.
 const { fetchOsmSources, OVERPASS_ENDPOINTS } = await import('../src/v2/osm/osmSources.ts');

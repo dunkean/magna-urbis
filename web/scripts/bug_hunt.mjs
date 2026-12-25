@@ -10,7 +10,7 @@ const PAGE = process.env.MAGNA_PAGE ?? 'http://127.0.0.1:5180/v2.html';
 const ENGINE = process.env.MAGNA_ENGINE ?? 'http://127.0.0.1:8791';
 
 /** Opens the page and always closes its browser. `errors` collects what the page throws. */
-export async function hunt(run, { viewport = { width: 1600, height: 900 }, limit = 100000, query = 'lang=en&ui=beta', launch = {} } = {}) {
+export async function hunt(run, { viewport = { width: 1600, height: 900 }, limit = 100000, query = 'lang=en&ui=beta', launch = {}, prepare } = {}) {
   const browser = await launchV2Chrome({ backend: 'd3d11', viewport, locale: 'en-US', ...launch });
   const errors = [];
   const dog = setTimeout(() => void browser.close(), limit);
@@ -20,6 +20,8 @@ export async function hunt(run, { viewport = { width: 1600, height: 900 }, limit
     await page.routeWebSocket(/5180/, () => {});
     page.on('pageerror', error => errors.push(error.message.slice(0, 400)));
     page.on('dialog', dialog => void dialog.dismiss());
+    // A caller may route or watch the page before it opens.
+    await prepare?.(page);
     await page.goto(`${PAGE}?test=1&profile=local&localServer=${ENGINE}&${query}`, { timeout: 30000 });
     await page.waitForFunction(() => window.__v2Test?.ready, null, { timeout: 40000 });
     await run(page, errors);

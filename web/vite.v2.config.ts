@@ -45,7 +45,8 @@ function wasmReload(): Plugin {
     name: 'v2-wasm-reload',
     apply: 'serve',
     configureServer(server) {
-      for (const directory of directories) server.watcher.add(directory);
+      // The parent folder: a build replaces these folders, and on Windows a watched folder that is deleted keeps a core busy for ever.
+      server.watcher.add(resolve(root, 'rust/pkg'));
       server.httpServer?.once('close', () => clearTimeout(timer));
     },
     handleHotUpdate({ file, server }) {
