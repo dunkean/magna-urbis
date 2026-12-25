@@ -222,7 +222,10 @@ export class GroundProducts implements Ground {
     if (from === to) return true;
     if (!carryTerrainSource(from, to)) return false;
     const input = this.materialInput;
-    if (input?.terrain === from) this.materialInput = { ...input, terrain: to, source: { ...input.source, height: materialTerrainSource(to, this.map.world?.terrain).height } };
+    if (input?.terrain === from) {
+      const { height, coast } = materialTerrainSource(to, this.map.world?.terrain);
+      this.materialInput = { ...input, terrain: to, source: { ...input.source, height, coast } };
+    }
     const look = this.materialLook;
     if (look?.terrain === from && from.globalMaxHeight === to.globalMaxHeight && from.globalMinHeight === to.globalMinHeight) this.materialLook = { ...look, terrain: to };
     return true;

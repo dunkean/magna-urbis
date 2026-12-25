@@ -19,7 +19,8 @@ import { terrainWaterRevision, type nativeCitiesOf } from '../nativeProducts';
 import { retainedDecorOf } from '../decorTerrain';
 import { marineTerrain } from '../terrainProjection';
 import type { MaterialConfiguration, MaterialRaster, MaterialSource } from '../../render/ground/source';
-import { heightPatch } from '../../render/heightPatch';
+import { heightPatch, type GridRect } from '../../render/heightPatch';
+import { movedCoast } from '../../render/shoreEdit';
 
 function lakeCoverage(t: TerrainData, packed: Float32Array | undefined): MaterialSource['lakeCoverage'] {
   if (!packed || !t.water) return undefined;
@@ -87,6 +88,10 @@ export function materialTerrainSource(t: TerrainData, terrain?: World['terrain']
   return source;
 }
 
+/** Terrains whose shore a brush moved, with the cells it changed since the terrain before. */
+const movedShores = new WeakMap<TerrainData, GridRect>();
+export const noteMovedShore = (terrain: TerrainData, rect: GridRect): void => void movedShores.set(terrain, rect);
+
 /** The relief brush made one terrain from the other: only heights differ, inside a noted rectangle. */
 export function editedRelief(from: TerrainData, to: TerrainData): boolean {
   const before = from.field?.data ?? from.height,
@@ -98,7 +103,11 @@ export function carryTerrainSource(from: TerrainData, to: TerrainData): boolean 
   const cached = terrainSources.get(from),
     after = to.field?.data ?? to.height;
   if (!cached || !editedRelief(from, to)) return false;
-  if (!terrainSources.has(to)) terrainSources.set(to, { ...cached, source: cached.source.height.data === after ? cached.source : { ...cached.source, height: { ...cached.source.height, data: after } } });
+  if (terrainSources.has(to)) return true;
+  const { source } = cached,
+    height = { ...source.height, data: after },
+    shore = movedShores.get(to);
+  terrainSources.set(to, { ...cached, source: source.height.data === after ? source : { ...source, height, coast: shore && source.coast ? movedCoast(source.coast, height, shore) : source.coast } });
   return true;
 }
 

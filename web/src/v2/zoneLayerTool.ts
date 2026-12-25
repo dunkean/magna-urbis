@@ -14,6 +14,7 @@ import type { TerrainData } from '../../../rust/bridge/terrain';
 import { SCULPT_TOOLS, type SculptTool } from './sculpt/brush';
 import type { LandPaint } from './sculpt/landStroke';
 import type { ShorePaint } from './sculpt/shoreStroke';
+import { shoreSession, type ShoreSession } from './sculpt/shoreSession';
 import { mountSculptPointer } from './sculpt/pointer';
 
 registerMessages({
@@ -222,7 +223,7 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     frame = 0,
     press: { id: number; x: number; y: number } | undefined,
     /** The land-use stroke in progress. */
-    painting: { world: World; pointer: number; path: Vec2[] } | undefined,
+    painting: { world: World; pointer: number; path: Vec2[]; live?: ShoreSession } | undefined,
     brushAt: Vec2 | undefined,
     applying = false;
 
@@ -278,10 +279,25 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     enabled.add(id);
     rebuild();
   }
-  function clearPreview(): void {
+  /** `keep`: the ground on screen stays as the stroke left it, until the map made from it takes its place. */
+  function clearPreview(keep = false): void {
+    if (painting?.live && !keep) api.followRelief(painting.live.native);
     painting = undefined;
     status.textContent = '';
     schedule();
+  }
+
+  /** The ground and the sea under a shore stroke follow it, as fast as the display takes them. */
+  function followShore(due = 0): void {
+    const stroke = painting;
+    if (!stroke?.live) return;
+    requestAnimationFrame(now => {
+      if (painting !== stroke) return;
+      if (now < due || (!api.reliefPresented() && now < due + 1000)) return followShore(due);
+      const started = performance.now();
+      api.followRelief(stroke.live!.preview());
+      followShore(now + Math.max(30, 3 * (performance.now() - started)));
+    });
   }
 
   const at: [number, number] = [0, 0];
@@ -356,7 +372,8 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
         }
       }
     }
-    if (!painting) return;
+    // A shore that follows the brush shows itself.
+    if (!painting || painting.live) return;
     const r = Number(radius.el.value),
       ground = document.createElementNS(ns, 'path');
     // One filled path: its discs overlap without darkening.
@@ -391,13 +408,17 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
   };
   async function finishPainting(): Promise<void> {
     const stroke = painting;
-    clearPreview();
+    clearPreview(mode === 'water');
     if (!stroke || applying || stroke.world !== api.getWorld()) return;
     if (mode === 'water') {
       applying = true;
+      if (stroke.live) api.followRelief(stroke.live.preview());
       try {
         if (!(await api.paintShore(water.el.value as ShorePaint, stroke.path, Number(radius.el.value)))) setText(status, 'No dry, free ground under the brush.');
+        // Nothing came of it, or it was cancelled: the ground goes back.
+        if (stroke.live && stroke.world === api.getWorld()) api.followRelief(stroke.live.native);
       } catch (error) {
+        if (stroke.live && stroke.world === api.getWorld()) api.followRelief(stroke.live.native);
         api.toast(error instanceof Error ? error.message : String(error), true);
       } finally {
         applying = false;
@@ -428,7 +449,9 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
       if (!world || !at) return;
       api.canvas.setPointerCapture(e.pointerId);
       status.textContent = '';
-      painting = { world, pointer: e.pointerId, path: [at] };
+      const paint = water.el.value as ShorePaint;
+      painting = { world, pointer: e.pointerId, path: [at], live: mode === 'water' && paint !== 'lake' ? shoreSession(world, paint, Number(radius.el.value), at) : undefined };
+      followShore();
       schedule();
     },
     true,
@@ -442,7 +465,10 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
       if (painting) {
         e.stopPropagation();
         const last = painting.path[painting.path.length - 1];
-        if (at && e.pointerId === painting.pointer && Math.hypot(at.x - last.x, at.y - last.y) > Number(radius.el.value) / 5) painting.path.push(at);
+        if (at && e.pointerId === painting.pointer && Math.hypot(at.x - last.x, at.y - last.y) > Number(radius.el.value) / 5) {
+          painting.path.push(at);
+          painting.live?.moveTo(at);
+        }
       }
       schedule();
     },

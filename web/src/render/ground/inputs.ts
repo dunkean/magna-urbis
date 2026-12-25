@@ -121,9 +121,10 @@ function rasterKey(raster: MaterialSource[GroundInput]): string | undefined {
 }
 
 export function groundGeometry({ source, heightEncoding }: AnyGroundBakeContext) {
-  const others = GEOMETRY_GRIDS.filter(input => input !== 'height').map(input => rasterKey(source[input]));
+  const others = GEOMETRY_GRIDS.filter(input => input !== 'height' && input !== 'coast').map(input => rasterKey(source[input]));
   return {
     height: source.height,
+    coast: source.coast,
     fixed: [heightEncoding.min, heightEncoding.span, source.height.x, source.height.y, source.height.width, source.height.n, ...others].join('|'),
     terrain: [heightEncoding.min, heightEncoding.span, ...GEOMETRY_GRIDS.map(input => rasterKey(source[input]))].join('|'),
     land: LAND_GRIDS.map(input => rasterKey(source[input])),
@@ -153,8 +154,12 @@ export function groundGeometryChanged(before: ReturnType<typeof groundGeometry>,
 export function groundGeometryEdit(before: ReturnType<typeof groundGeometry>, after: ReturnType<typeof groundGeometry>): GridRect | undefined {
   const cells = before.fixed === after.fixed ? heightPatch(before.height.data, after.height.data) : undefined;
   if (!cells) return undefined;
-  const cell = after.height.width / after.height.n;
-  return { x0: cells.x0 * cell, y0: cells.y0 * cell, x1: (cells.x1 + 1) * cell, y1: (cells.y1 + 1) * cell };
+  const metres = ({ x0, y0, x1, y1 }: GridRect, { width, n }: { width: number; n: number }): GridRect => ({ x0: (x0 * width) / n, y0: (y0 * width) / n, x1: ((x1 + 1) * width) / n, y1: ((y1 + 1) * width) / n }),
+    edit = metres(cells, after.height);
+  if (before.coast?.data === after.coast?.data) return edit;
+  // The brush moved the shore: the sea around it takes other colours.
+  const shore = before.coast && after.coast && heightPatch(before.coast.data, after.coast.data);
+  return shore && unionRect(edit, metres(shore, after.coast!));
 }
 const MIPMAPPED = new Set<GroundInput>(['forest', 'bank', 'occupation', 'landDetail']);
 const samplerOf = (input: GroundInput): string => `u${input[0].toUpperCase()}${input.slice(1)}`;

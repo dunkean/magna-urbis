@@ -26,6 +26,11 @@ const LAKE_DEPTH = 9;
 const LAND_HEIGHT = 7;
 const BED_SLOPE = 0.07;
 const BANK_SLOPE = 0.3;
+/** Metres beside a stroke that its banks take. */
+export const bankOf = (radius: number, cell: number): number => Math.max(3 * cell, radius * 0.6);
+/** The altitude a stroke of land or sea gives a ground `inside` metres from its edge (negative: outside), above or under the water of level `level`. */
+export const shoreHeight = (kind: 'land' | 'sea', inside: number, ground: number, level: number): number =>
+  kind === 'land' ? Math.max(ground, level + (inside > 0 ? 1.5 + Math.min(LAND_HEIGHT, inside * BED_SLOPE) : 1.5 + inside * BANK_SLOPE)) : Math.min(ground, level - 1.5 - (inside > 0 ? Math.min(SEA_DEPTH, inside * BED_SLOPE) : inside * BANK_SLOPE));
 /** Metres around the quarters of a town that hold its quays and banks. */
 const TOWN_BANK = 40;
 /** Points stored along a painted lake. */
@@ -100,7 +105,7 @@ export function paintShore(world: World, settings: V2Settings, path: readonly Ve
   const { n, offsets, ground } = sculpted,
     cell = world.mapSize / n,
     sea = world.terrain.seaLevel || 0,
-    bank = Math.max(3 * cell, radius * 0.6),
+    bank = bankOf(radius, cell),
     depth = strokeDepth(path, radius, { x: cell / 2, y: cell / 2, cell, w: n, h: n }, bank),
     weight = brushWeight(world, n, radius, false);
   // A lake fills to the lowest ground around it: its bed goes below that.
@@ -119,13 +124,8 @@ export function paintShore(world: World, settings: V2Settings, path: readonly Ve
     const inside = depth[at];
     if (inside < -bank) continue;
     let next = ground[at];
-    if (kind === 'land') next = Math.max(next, surface(at) + (inside > 0 ? 1.5 + Math.min(LAND_HEIGHT, inside * BED_SLOPE) : 1.5 + inside * BANK_SLOPE));
-    else {
-      const level = kind === 'sea' ? sea : rim,
-        deep = kind === 'sea' ? SEA_DEPTH : LAKE_DEPTH;
-      if (inside > 0) next = Math.min(next, level - 1.5 - Math.min(deep, inside * BED_SLOPE));
-      else if (kind === 'sea') next = Math.min(next, level - 1.5 - inside * BANK_SLOPE);
-    }
+    if (kind !== 'lake') next = shoreHeight(kind, inside, next, kind === 'land' ? surface(at) : sea);
+    else if (inside > 0) next = Math.min(next, rim - 1.5 - Math.min(LAKE_DEPTH, inside * BED_SLOPE));
     const moved = (next - ground[at]) * weight(at);
     if (Math.abs(moved) < 0.01) continue;
     offsets[at] += moved;
