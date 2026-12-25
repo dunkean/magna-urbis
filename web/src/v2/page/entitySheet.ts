@@ -19,6 +19,9 @@ import { onUnitsChange } from '../units';
 import { showPlanView } from './editingToolbar';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
+import { houseAt } from '../interiors/card';
+import { openInteriorOf } from '../interiors/open';
+import { M as INSIDE } from '../interiors/messages';
 import { $ } from './dom';
 import { areaId, mountAreaUse, selectionOfEntity, shapeToolsOf } from './shapeTools';
 import { editFortification } from './wallEditor';
@@ -319,6 +322,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     const editor = entityEditor(entity.kind);
     if (editor && (editor !== 'walls' || entity.fortification)) bar.append(button('Edit', () => void edit(entity)));
     if (['parcel', 'block', 'quarter', 'settlement'].includes(entity.kind)) bar.append(button('Redraw', () => redraw(entity), 'Redraw this place or area differently'));
+    if (entity.kind === 'building' && entity.hit && houseAt(state.world, entity.hit)) bar.append(button(INSIDE.open, () => void openInteriorOf(state, actions, entity.hit!, facts.title), INSIDE.openHelp));
     bar.append(
       button('Centre', () => centreOnEntity(state, entity)),
       button('Add pin', () => pinEntity(state, actions, entity)),

@@ -151,6 +151,16 @@ export class BuildingTurntable {
     this.request();
   }
 
+  /** Where it is seen from (radians): two views of one house turn together. */
+  get orbit(): { yaw: number; pitch: number } {
+    return { yaw: this.yaw, pitch: this.pitch };
+  }
+  set orbit({ yaw, pitch }: { yaw: number; pitch: number }) {
+    this.yaw = yaw;
+    this.pitch = Math.min(MAX_PITCH, Math.max(MIN_PITCH, pitch));
+    this.request();
+  }
+
   setSpinning(spinning: boolean): void {
     if (spinning === this.spinning) return;
     this.spinning = spinning;

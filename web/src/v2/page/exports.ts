@@ -36,6 +36,7 @@ import { sharedSettings } from '../gameNotes';
 import { exportChoice, type ExportChoice } from '../beta/notes/exportChoice';
 import { exportFramer } from './exportFrame';
 import { captureWorldPng } from './worldNavigation';
+import { M as INSIDE } from '../interiors/messages';
 import type { GlbFilm } from '../beta/film/glbFilm';
 import { withPicture } from '../beta/tracing/picture';
 import { autosaveHeld } from '../autosave';
@@ -274,15 +275,20 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     setText($('#export-note'), 'Rendering the VTT map…');
     const battle = exportFramer()?.battle?.();
     let png = await state.client.exportMapPng(world, appearance.settings, appearance.resolved, frame, battle && !battle.names ? { ...layers, labels: false } : layers);
-    if (battle) png = await battle.picture(png, world, appearance.settings, rect);
+    const roofless = layers.city !== false && $<HTMLInputElement>('#export-vtt-inside').checked ? await import('../interiors/battle') : undefined,
+      opened = (await roofless?.openHouses(world, rect, state.settings.interiors, (done, all) => setText($('#export-note'), translate(INSIDE.opening).replace('{done}', String(done)).replace('{all}', String(all))))) ?? [];
+    if (roofless) png = await roofless.openPicture(png, rect, opened, isBattlePicture(format));
+    if (battle) png = await battle.picture(png, world, appearance.settings, rect, opened);
     if (isBattlePicture(format)) return { ...(await battleFile(format, png, rect, frame)), metres: frame.metresPerGrid };
     const obstacles = $<HTMLInputElement>('#export-vtt-building-walls').checked;
     const light = $<HTMLSelectElement>('#export-vtt-light').value as SceneLight;
+    const closed = tableScene(world, rect, obstacles, layers.city !== false),
+      scene = (obstacles && roofless?.openScene(closed, opened)) || closed;
     const middle = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
     const away = (place: { center: { x: number; y: number } }): number => Math.hypot(place.center.x - middle.x, place.center.y - middle.y);
     const place = crop ? (world.settlements ?? []).filter(item => item.name && away(item) < item.radius + rect.width / 2).sort((a, b) => away(a) - away(b))[0]?.name : undefined;
     const metadata = $<HTMLInputElement>('#export-metadata').checked ? mapMetadata(mapPresentation(world, appearance.settings), rect, layers, { settings: state.settings, mods: state.mods }) : undefined;
-    const archive = await encodeVttMap(format, tableScene(world, rect, obstacles, layers.city !== false), frame, png, fileName(place ?? '') || areaName(name, rect, crop), { light, unit }, metadata, place);
+    const archive = await encodeVttMap(format, scene, frame, png, fileName(place ?? '') || areaName(name, rect, crop), { light, unit }, metadata, place);
     return { ...archive, metres: frame.metresPerGrid };
   }
 

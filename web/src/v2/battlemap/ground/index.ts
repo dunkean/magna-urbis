@@ -2,6 +2,7 @@
 import type { World } from '../../../gen/types';
 import type { V2Settings } from '../../contracts';
 import type { ExportRect } from '../../../ui/exportCropGeometry';
+import type { OpenHouse } from '../../interiors/battle';
 import { canvasPng } from '../../../ui/canvasExport';
 import { paintGround } from './matter';
 import { paintCourses, paintCrowns, paintDoorsteps, paintProps, placeProps } from './props';
@@ -12,6 +13,8 @@ export interface BattleLook {
   props: boolean;
   /** Side of the squares drawn on the picture (m). */
   squares?: number;
+  /** Houses shown without their roof: nothing covers their floor. */
+  opened?: readonly OpenHouse[];
 }
 /** Direction and length of the shadow of one metre of height, as the houses of the map throw theirs. */
 const SHADOW: readonly [number, number] = [0.62, -0.42];
@@ -29,7 +32,7 @@ export async function battlePicture(blob: Blob, world: World, settings: V2Settin
     ctx.drawImage(source, 0, 0);
     source.close();
     if ((look.ground || look.props) && 1 / scale <= BATTLE_PIXEL) {
-      const scene = await battleScene(world, settings, rect);
+      const scene = await battleScene(world, settings, rect, look.opened);
       if (look.ground) paintGround(ctx, scene);
       ctx.setTransform(scale, 0, 0, scale, -rect.x * scale, -rect.y * scale);
       if (look.ground) paintCourses(ctx, scene.sheds);

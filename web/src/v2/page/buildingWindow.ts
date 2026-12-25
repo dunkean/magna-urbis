@@ -19,10 +19,7 @@ import { describeUrbanBuilding } from '../../render/buildingInspection';
 import { city3dKind, city3dScene } from '../../render/city3d/scene';
 import { orientedBox, surfaceArea } from '../../render/city3d/roofGeometry';
 import type { MassingPiece, MassingRoof } from '../../render/cityMassing';
-import { city3dPlanOptions } from '../../render/cityDrawOptions';
-import type { UrbanBuildingAppearance } from '../../render/urbanBuildingStyle';
 import { siteVisualScene } from '../../ui/urbanSilhouettes';
-import { resolveSettingsAppearance } from '../appearance';
 import { nativeCityRecords } from '../nativeProducts';
 import { buildingSignature, sameBody, townUrban } from '../edits';
 import { buildingParcel, entityFacts } from '../entityFacts';
@@ -37,6 +34,9 @@ import { architecturePacksOf } from '../activitySites';
 import type { BuildingTurntable } from '../buildingPreview';
 import { BuildingPreviewDetails } from '../buildingPreviewDetail';
 import { drawBuildingPlan, type BuildingPlan } from '../buildingPreviewPlan';
+import { hasInterior, houseAt, houseOf, roleOf, type House } from '../interiors/card';
+import { buildingAppearance, openHouse } from '../interiors/open';
+import { M as INSIDE } from '../interiors/messages';
 import { $ } from './dom';
 import { farmPlacedBuildings } from '../../render/farmRoofs';
 import { CASTLE, CASTLE_MIN, castlePlan } from '../standaloneCastle';
@@ -345,6 +345,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
   </div>
   <canvas class="building-window-plan" aria-label="Plan seen from above: footprint, roof outline, ridges and lot." title="Plan seen from above: footprint, roof outline, ridges and lot." hidden></canvas>
 </div>
+<button type="button" class="small building-window-inside" hidden></button>
 <button type="button" class="small building-window-detail" hidden>Load exterior detail</button>
 <p class="hint building-window-note" role="status" data-l10n-keep hidden></p>
 <section class="building-window-generate" hidden><label class="label" for="building-window-role">Building type</label><select id="building-window-role"></select><div class="control-grid"><div><label class="label" for="building-window-width">Lot width (m)</label><input id="building-window-width" type="number" min="4" max="200" step="1"></div><div><label class="label" for="building-window-depth">Lot depth (m)</label><input id="building-window-depth" type="number" min="4" max="200" step="1"></div></div><label class="label" for="building-window-seed">Building seed</label><input id="building-window-seed" type="text" maxlength="200" spellcheck="false"><div class="building-window-form"></div></section>
@@ -361,6 +362,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     previewError = q<HTMLElement>('.building-window-3d-error'),
     previewLoading = q<HTMLElement>('.building-window-loading'),
     detailButton = q<HTMLButtonElement>('.building-window-detail'),
+    insideButton = q<HTMLButtonElement>('.building-window-inside'),
     note = q<HTMLElement>('.building-window-note'),
     facts = q<HTMLElement>('.building-window-facts'),
     planCanvas = q<HTMLCanvasElement>('.building-window-plan'),
@@ -518,15 +520,6 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
     ];
     return rows.filter((row): row is [string, string] => !!row[1] && !skip.has(row[0])).map(([label, value]) => [translate(label), value]);
   }
-  function appearance(): UrbanBuildingAppearance {
-    try {
-      const look = city3dPlanOptions(resolveSettingsAppearance(state.settings, state.world ?? undefined, 'view3d')).appearance;
-      return { roof: look.roof, colors: look.colors, style: look.style ?? 'cartographic', diagnostic: look.diagnostic === 'uses' ? 'none' : (look.diagnostic ?? 'none') };
-    } catch {
-      return { style: 'cartographic', diagnostic: 'none' };
-    }
-  }
-
   function render(): void {
     if (!alive) return;
     if (mode === 'inspect' && inspected && inspectedWorld !== state.world) {
@@ -565,6 +558,9 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
       detailLoading = !!detailRequest && detailRequest.shown === shown;
     const broken = mode === 'generate' && ruin.checked;
     detailButton.hidden = broken || !base || city3dKind(base) !== 'compact' || !!shown?.detail;
+    insideButton.hidden = broken || !insideRole(shown);
+    insideButton.textContent = translate(INSIDE.open);
+    insideButton.title = translate(INSIDE.openHelp);
     detailButton.disabled = detailLoading;
     detailButton.textContent = translate(detailLoading ? 'Loading exterior detail…' : 'Load exterior detail');
     const message = detailLoading ? translate('Loading exterior detail…') : shown?.detailError ? translate('Native detail unavailable: {error}').replace('{error}', shown.detailError) : shown?.note;
@@ -588,7 +584,7 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
           const detail = shown.detail;
           shown.display = { detail, scene: city3dScene(scene, { details: detail && new Map([[detail.id, detail]]) }) };
         }
-        turntable.show(broken ? shown?.ruins : shown?.display?.scene, appearance(), shown);
+        turntable.show(broken ? shown?.ruins : shown?.display?.scene, buildingAppearance(state), shown);
       } catch (error) {
         showPreviewError(error);
       }
@@ -873,6 +869,27 @@ function openWindow(state: PageState, actions: PageActions, details: BuildingPre
       if (active() === shown) render();
     });
   }
+
+  /** The use of the shown building, when it has rooms. */
+  function insideRole(shown: Shown | undefined): string | undefined {
+    const building = shown?.scene?.buildings[0],
+      role = shown?.made?.role ?? (building && roleOf(building)) ?? '';
+    return building && !shown?.castle && hasInterior(role) ? role : undefined;
+  }
+  insideButton.onclick = () => {
+    const shown = active(),
+      scene = shown?.scene,
+      role = insideRole(shown),
+      building = scene?.buildings[0];
+    if (!shown || !scene || !building || !role) return;
+    let house: House | undefined;
+    if (shown.entity?.hit && state.world) house = houseAt(state.world, shown.entity.hit);
+    else {
+      const { floors, heightM } = describeUrbanBuilding(building, shown.rows?.index).geometry;
+      house = houseOf({ ...building, id: `generated:${shown.made!.seed}` }, role, [], floors ?? 1, heightM ? heightM * 0.65 : undefined);
+    }
+    if (house) void openHouse(state, actions, house, q('#building-window-title').textContent || translate(INSIDE.open), scene);
+  };
 
   detailButton.onclick = async () => {
     const shown = active(),

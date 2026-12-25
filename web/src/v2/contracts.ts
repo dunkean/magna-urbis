@@ -142,6 +142,8 @@ export interface V2Settings {
   film?: import('./beta/film/model').Film;
   /** The picture laid on the map to draw over (beta/tracing). Its picture itself is only in a project file. */
   tracing?: import('./beta/tracing/model').TracingSheet;
+  /** The floor plan chosen for a building, when it is not its first one: how many times another was asked (interiors/). */
+  interiors?: Record<string, number>;
   options: Options;
   extent: 'auto' | number;
   /** Legacy recipe field. Regional demography now owns population and settlement counts. */

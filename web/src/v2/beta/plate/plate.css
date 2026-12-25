@@ -178,3 +178,7 @@ body.beta-ui :is(.bt-plate-purposes, .bt-plate-chips) button[aria-pressed='true'
     grid-template-columns: repeat(2, 1fr);
   }
 }
+/* The new interface has a button among the parts of the sheet. */
+body.beta-ui label:has(> #export-vtt-inside) {
+  display: none;
+}

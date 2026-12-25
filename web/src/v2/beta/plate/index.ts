@@ -15,7 +15,8 @@ import { isVttExport } from '../../vttFormats';
 import { mapRect } from '../../mapDimensions';
 import { tokenCell, uvttFrame } from '../../uvtt';
 import { formatDistance, getDistanceUnit } from '../../units';
-import { numberLocale } from '../../i18n';
+import { numberLocale, translate } from '../../i18n';
+import { M as INSIDE } from '../../interiors/messages';
 import type { IconId } from '../../stageIcons';
 import { button, line, make, painted, press, query, setPlain, setText, setTitle, square, words } from '../dom';
 import { battlePicture } from '../../battlemap/ground';
@@ -132,7 +133,19 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
       });
       tableParts.append(item);
       return [id, item] as const;
-    });
+    }),
+    // The box of the export form, where the other choices of the sheet are.
+    roofless = query<HTMLInputElement>('#export-vtt-inside')!,
+    rooflessButton = button(
+      INSIDE.roofs,
+      () => {
+        roofless.checked = !roofless.checked;
+        sync();
+      },
+      'small',
+    );
+  rooflessButton.title = translate(INSIDE.roofless);
+  tableParts.append(rooflessButton);
   const partButtons = PARTS.map(([id, label]) => {
     const item = button(label, () => {
       touched = true;
@@ -423,6 +436,7 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
       parts.hidden = names.hidden = !plated;
       tableParts.hidden = kind !== 'table';
       for (const [id, item] of tableButtons) item.setAttribute('aria-pressed', String(shown(id)));
+      rooflessButton.setAttribute('aria-pressed', String(roofless.checked));
       title.hidden = !plated || !plate.shown.title;
       measure.hidden = !plated || !(plate.shown.scale || plate.shown.border);
       for (const [id, item] of partButtons) item.setAttribute('aria-pressed', String(plate.shown[id]));
@@ -480,7 +494,7 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
       return { rect: sheet.whole ? mapRect(state.world) : rect, ...exportPixelSize(rect, longest) };
     },
     names: longest => (on && format.value === 'png' ? Math.max(1, longest / SCREEN) * namesInput.valueAsNumber : 1),
-    battle: () => (on && kindOf() === 'table' ? { names: table.names, picture: (blob, world, settings, area) => battlePicture(blob, world, settings, area, { ground: table.ground, props: table.props, squares: shown('squares') ? cell() : undefined }) } : undefined),
+    battle: () => (on && kindOf() === 'table' ? { names: table.names, picture: (blob, world, settings, area, opened) => battlePicture(blob, world, settings, area, { opened, ground: table.ground, props: table.props, squares: shown('squares') ? cell() : undefined }) } : undefined),
     async picture(blob, area) {
       const print = on && !!sheet.pixels && format.value === 'png';
       let out = blob;

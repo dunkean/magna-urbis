@@ -1,0 +1,205 @@
+/** A house opened at one storey, as triangles: the storeys below are whole, the one shown is cut at the height of a head. */
+import { surfaceTriangles } from '../../render/urbanBuildingGeometry';
+import { polygonArea } from '../../gen/core/geom';
+import type { House } from './card';
+import { OUTER_WALL, PARTITION, type InteriorPlan, type Point } from './contract';
+import { axisOf } from './draw';
+import { ROOM_LOOK } from './rooms';
+import { layOf } from './sheet';
+import { alongWall, insideRing, isPlanned, stretches, wallsOf, type Wall } from './walls';
+
+/** Position, normal, colour, place on the floor (m), pattern of the floor. */
+export const STRIDE = 12;
+type Rgb = readonly [number, number, number];
+type V3 = readonly [number, number, number];
+const PATTERN = { boards: 1, stones: 2, earth: 3 } as const,
+  GLOW = 4;
+/** Height (m) the shown storey is cut at, and the parts of a wall. */
+const CUT = 2,
+  SILL = 0.9,
+  LINTEL = 2.05,
+  SLAB = 0.12;
+export const rgb = (hex: string): Rgb => [1, 3, 5].map(i => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2) as unknown as Rgb;
+const WALL_CUT = rgb('#3a2c22'),
+  PLASTER = rgb('#efe4cc'),
+  GLASS = rgb('#a9cdd8'),
+  WOOD = rgb('#7a5030'),
+  FRONT = rgb('#96401f'),
+  TREAD = rgb('#a8794a'),
+  STONE = rgb('#8a7464'),
+  FIRE = rgb('#ff9a3c'),
+  EARTH = rgb('#8f8a6a'),
+  COVER = rgb('#8a6a4c'),
+  BESIDE = rgb('#b8ab8e');
+
+export interface HouseModel {
+  data: Float32Array;
+  count: number;
+  /** Map point at the origin, radius of the house, and the height of the floor shown. */
+  centre: Point;
+  radius: number;
+  floor: number;
+  /** Where the bottom of the plan is (radians): the two views are turned alike. */
+  facing: number;
+  /** The corners of the house on the map. */
+  corners: readonly Point[];
+}
+
+export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: number, facade: Rgb): HouseModel {
+  const out: number[] = [],
+    all = card.bodies.flatMap(body => body.outline),
+    [x0, y0, x1, y1] = [Math.min(...all.map(p => p.x)), Math.min(...all.map(p => p.y)), Math.max(...all.map(p => p.x)), Math.max(...all.map(p => p.y))],
+    centre = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 },
+    radius = Math.hypot(x1 - x0, y1 - y0) / 2;
+  const face = (points: readonly V3[], normal: V3, colour: Rgb, uv?: readonly (readonly [number, number])[], pattern = 0): void => {
+    for (let i = 2; i < points.length; i++) for (const k of [0, i - 1, i]) out.push(points[k][0] - centre.x, points[k][1], points[k][2] - centre.y, ...normal, ...colour, uv?.[k][0] ?? 0, uv?.[k][1] ?? 0, pattern);
+  };
+  /** A block on a ring of the map, from one height to another. */
+  const block = (ring: readonly Point[], low: number, high: number, colour: Rgb, top = colour, outside?: { towards: Point; colour: Rgb }): void => {
+    if (high - low < 1e-3) return;
+    const turn = polygonArea(ring) > 0 ? 1 : -1;
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length],
+        l = Math.hypot(b.x - a.x, b.y - a.y);
+      if (l < 1e-6) return;
+      const n: V3 = [((b.y - a.y) / l) * turn, 0, (-(b.x - a.x) / l) * turn];
+      face(
+        [
+          [a.x, low, a.y],
+          [b.x, low, b.y],
+          [b.x, high, b.y],
+          [a.x, high, a.y],
+        ],
+        n,
+        outside && n[0] * outside.towards.x + n[2] * outside.towards.y > 0.9 ? outside.colour : colour,
+      );
+    });
+    for (const points of surfaceTriangles([{ outer: [...ring], holes: [] }]))
+      face(
+        points.map((p): V3 => [p.x, high, p.y]),
+        [0, 1, 0],
+        top,
+      );
+  };
+  const band = (wall: Wall, from: number, to: number, t0: number, t1: number): Point[] => [alongWall(wall, from, t0), alongWall(wall, to, t0), alongWall(wall, to, t1), alongWall(wall, from, t1)];
+
+  /** Storeys stand on each other: the body with the lowest eaves gives the height of a floor. */
+  const heights = plan.storeys.map((_, s) => Math.max(2.3, Math.min(3.4, ...card.bodies.flatMap(({ floors }, i) => (floors > s ? [eaves[i] / floors] : []))))),
+    floorAt = (s: number): number => heights.slice(0, s).reduce((sum, h) => sum + h, 0.15);
+
+  // The ground, and the neighbours up to the knee.
+  const reach = radius + 7,
+    disc = Array.from({ length: 48 }, (_, i): Point => ({ x: centre.x + Math.cos((i * Math.PI) / 24) * reach, y: centre.y + Math.sin((i * Math.PI) / 24) * reach }));
+  block(disc, -0.4, 0, EARTH);
+  for (const ring of card.neighbours) if (ring.every(p => Math.hypot(p.x - centre.x, p.y - centre.y) < reach)) block(ring, 0, 0.5, BESIDE);
+
+  // What has no rooms stays shut beside them.
+  card.bodies.forEach(({ outline }, i) => isPlanned(outline, plan) || block(outline, 0, Math.min(eaves[i], floorAt(shown) + CUT), BESIDE, COVER));
+  for (let s = 0; s <= shown; s++) {
+    const storey = plan.storeys[s],
+      base = floorAt(s),
+      open = s === shown,
+      attic = plan.attic && s === plan.storeys.length - 1,
+      top = base + (open ? (attic ? 1.5 : CUT) : heights[s]),
+      walls = wallsOf(storey);
+    for (const { kind, outline } of storey.rooms) {
+      const [, colour, look] = ROOM_LOOK[kind],
+        u = axisOf(outline),
+        hue = rgb(colour);
+      if (open)
+        for (const points of surfaceTriangles([{ outer: outline, holes: [] }]))
+          face(
+            points.map((p): V3 => [p.x, base, p.y]),
+            [0, 1, 0],
+            hue,
+            points.map(p => [(p.x - centre.x) * u.x + (p.y - centre.y) * u.y, (p.y - centre.y) * u.x - (p.x - centre.x) * u.y] as const),
+            PATTERN[look],
+          );
+    }
+    for (const wall of walls) {
+      // Nobody sees the rooms of a closed storey.
+      if (!open && !wall.outer) continue;
+      const [t0, t1] = wall.outer ? [0, OUTER_WALL] : [-PARTITION / 2, PARTITION / 2],
+        outside = wall.outer ? { towards: { x: -wall.inward.x, y: -wall.inward.y }, colour: facade } : undefined,
+        cut = open ? WALL_CUT : PLASTER,
+        low = s ? base - SLAB : 0,
+        part = (from: number, to: number, y0: number, y1: number, head = cut): void => block(band(wall, from, to, t0, t1), y0, Math.min(y1, top), PLASTER, head, outside);
+      for (const [from, to] of stretches(wall, () => true)) part(from, to, low, top);
+      for (const { from, to, door } of wall.openings) {
+        if (low < base) part(from, to, low, base);
+        if (!door) {
+          part(from, to, base, base + SILL, PLASTER);
+          const high = Math.min(top, base + LINTEL);
+          if (high > base + SILL) block(band(wall, from, to, (t0 + t1) / 2 - 0.02, (t0 + t1) / 2 + 0.02), base + SILL, high, GLASS);
+        }
+        if (top > base + LINTEL) part(from, to, base + LINTEL, top);
+        if (!door) continue;
+        const colour = door.front ? FRONT : WOOD;
+        if (!open) {
+          block(band(wall, from, to, 0.1, 0.15), base, base + LINTEL, colour);
+          continue;
+        }
+        // Ajar, into the room it opens on.
+        const into = insideRing(storey.rooms[door.rooms[0]].outline, alongWall(wall, (from + to) / 2, 0.45)) ? 1 : -1,
+          hinge = alongWall(wall, from + 0.03, wall.outer ? t1 : 0),
+          width = to - from - 0.06,
+          angle = 1.2,
+          leaf = { x: wall.along.x * Math.cos(angle) + wall.inward.x * into * Math.sin(angle), y: wall.along.y * Math.cos(angle) + wall.inward.y * into * Math.sin(angle) },
+          thick = { x: -leaf.y * 0.05, y: leaf.x * 0.05 },
+          tip = { x: hinge.x + leaf.x * width, y: hinge.y + leaf.y * width };
+        block([hinge, tip, { x: tip.x + thick.x, y: tip.y + thick.y }, { x: hinge.x + thick.x, y: hinge.y + thick.y }], base + 0.02, Math.min(top, base + 1.95), colour);
+      }
+    }
+    if (!open) {
+      // A lower wing keeps its ceiling, under a roof that is not drawn.
+      for (const { body, outline } of storey.rooms) if (!plan.storeys[s + 1].rooms.some(room => room.body === body)) block(outline, top, top + 0.1, COVER);
+      continue;
+    }
+    for (const { outline } of storey.hearths) {
+      block(outline, base, top, STONE, WALL_CUT);
+      if (s) continue;
+      // The fire, on the side of the room.
+      const turn = polygonArea(outline) > 0 ? 1 : -1,
+        fronts = outline.map((a, i) => {
+          const b = outline[(i + 1) % outline.length],
+            l = Math.hypot(b.x - a.x, b.y - a.y) || 1,
+            n = { x: ((b.y - a.y) / l) * turn, y: (-(b.x - a.x) / l) * turn },
+            m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          // Not the side that leans on a wall.
+          const leans = walls.some(w => {
+            const s = (m.x - w.a.x) * w.along.x + (m.y - w.a.y) * w.along.y;
+            return s > 0 && s < w.length && Math.abs(n.x * w.inward.x + n.y * w.inward.y) > 0.9 && Math.abs((m.x + n.x * 0.12 - w.a.x) * w.inward.x + (m.y + n.y * 0.12 - w.a.y) * w.inward.y) < 0.33;
+          });
+          return { a, b, l, n, leans };
+        }),
+        front = fronts.filter(f => !f.leans).sort((p, q) => q.l - p.l)[0];
+      if (!front) continue;
+      const { a, b, n } = front,
+        spot = (t: number, y: number): V3 => [a.x + (b.x - a.x) * t + n.x * 0.01, base + y, a.y + (b.y - a.y) * t + n.y * 0.01];
+      face([spot(0.18, 0.05), spot(0.82, 0.05), spot(0.82, 0.85), spot(0.18, 0.85)], [n.x, 0, n.y], FIRE, undefined, GLOW);
+    }
+    for (const { foot, head, outline } of storey.stairs) {
+      const length = Math.hypot(head.x - foot.x, head.y - foot.y),
+        u = { x: (head.x - foot.x) / length, y: (head.y - foot.y) / length },
+        half = Math.min(Math.hypot(outline[1].x - outline[0].x, outline[1].y - outline[0].y), Math.hypot(outline[2].x - outline[1].x, outline[2].y - outline[1].y)) / 2 - 0.03,
+        steps = 13,
+        climbs = s + 1 < plan.storeys.length,
+        step = (from: number, to: number): Point[] =>
+          [
+            [from, -half],
+            [to, -half],
+            [to, half],
+            [from, half],
+          ].map(([l, w]) => ({ x: foot.x + u.x * l - u.y * w, y: foot.y + u.y * l + u.x * w })),
+        // The box stops short of the points one climbs from and arrives at.
+        [from, to] = [0.42, length - 0.42];
+      for (let k = 0; k < steps; k++) {
+        const ring = step(from + ((to - from) * k) / steps, from + ((to - from) * (k + 1)) / steps);
+        if (climbs) block(ring, base, base + (heights[s] * (k + 1)) / steps, TREAD);
+        // Seen from the floor they arrive at, the steps sink into the dark.
+        else block(ring, base, base + 0.012, TREAD.map(c => c * (0.12 + (0.88 * (k + 1)) / steps)) as unknown as Rgb);
+      }
+    }
+  }
+  return { data: new Float32Array(out), count: out.length / STRIDE, centre, radius, floor: floorAt(shown), facing: layOf(card, plan).angle, corners: all };
+}

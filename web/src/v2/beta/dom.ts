@@ -104,6 +104,7 @@ const LINES = {
   copy: 'M8 8h12v12H8zM16 8V4H4v12h4',
   measure: 'M3 16L16 3l5 5L8 21zM7 12l2 2M10 9l2 2M13 6l2 2',
   move: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
+  door: 'M6 21V4h12v17M3 21h18M14.500 12.500h.01',
   eye: 'M2 12c5-8 15-8 20 0-5 8-15 8-20 0zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   plus: 'M12 5v14M5 12h14',
   minus: 'M5 12h14',

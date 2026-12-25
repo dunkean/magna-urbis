@@ -7,6 +7,7 @@ import { captureScene } from '../captureScene';
 import type { Domain, Ring } from '../scene';
 import { farmTrees } from '../../../render/farmTrees';
 import { activityScene } from '../../activitySites';
+import { withOpenHouses, type OpenHouse } from '../../interiors/battle';
 import { battleObjects, type BattleDoor, type BattleLight, type BattleLine } from '../../vttScene';
 import { nativeCitiesOf } from '../../nativeProducts';
 
@@ -46,8 +47,8 @@ export interface BattleScene {
 const MARGIN = 14;
 const flat = (ring: Points): Ring => ring.flatMap(p => [p.x, p.y]);
 
-export async function battleScene(world: World, settings: V2Settings, rect: ExportRect): Promise<BattleScene> {
-  const { doors, lights, low, high } = battleObjects(world, rect);
+export async function battleScene(world: World, settings: V2Settings, rect: ExportRect, opened: readonly OpenHouse[] = []): Promise<BattleScene> {
+  const { doors, lights, low, high } = withOpenHouses(battleObjects(world, rect), opened);
   const near = (points: Points, pad = MARGIN): boolean => {
     let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
     for (const p of points) ((x0 = Math.min(x0, p.x)), (y0 = Math.min(y0, p.y)), (x1 = Math.max(x1, p.x)), (y1 = Math.max(y1, p.y)));

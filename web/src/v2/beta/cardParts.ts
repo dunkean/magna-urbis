@@ -6,6 +6,7 @@ import { massingRoofs } from '../../../../rust/bridge/urbanHouseEdits';
 import type { EntityKind } from '../entityPick';
 import type { IconId } from '../stageIcons';
 import { enter, line, make, setPlain, setText, setTitle, type LineIcon } from './dom';
+import { M as INSIDE } from '../interiors/messages';
 import type { ToolId } from './slots';
 
 export type CardAction = {
@@ -25,6 +26,8 @@ export type CardAction = {
   copy?: true;
   /** Said on hover, when the name is not enough. */
   title?: string;
+  /** Takes the roof off the house. */
+  inside?: true;
   /** Opens the export of a table of squares, framed there. */
   battle?: true;
 };
@@ -73,6 +76,7 @@ export const CARDS: Record<EntityKind | 'land', CardDef> = {
     actions: [
       { label: 'Reroll house', icon: 'dice', press: '#inspector #house-reroll' },
       { label: 'Duplicate', icon: 'copy', copy: true },
+      { label: INSIDE.open, title: INSIDE.openHelp, icon: 'door', inside: true },
       { label: 'Building window', icon: 'eye', press: '#building-window-tool', opens: true },
       { label: 'Frame a battle', icon: 'fit', battle: true },
       { label: 'Delete house', icon: 'trash', press: '#inspector [data-house-op="delete"]' },

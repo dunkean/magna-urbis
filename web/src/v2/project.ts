@@ -131,6 +131,7 @@ export function validateSettings(value: unknown): asserts value is V2Settings {
   if (value.scene !== undefined) validateSceneClock(value.scene);
   if (value.film !== undefined) validateFilm(value.film);
   if (value.tracing !== undefined && !validTracing(value.tracing)) throw new Error('Calque invalide.');
+  if (value.interiors !== undefined && (!isRecord(value.interiors) || !Object.values(value.interiors).every(draw => Number.isSafeInteger(draw) && (draw as number) >= 0))) throw new Error('Plans intérieurs invalides.');
   if (value.pins !== undefined) {
     if (!Array.isArray(value.pins)) throw new Error('Épingles invalides.');
     for (const pin of value.pins) {

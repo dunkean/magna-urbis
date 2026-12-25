@@ -1,5 +1,8 @@
 ## Alpha 0.3.26
 
+- Floor plans: click a house, a shop, a workshop, a farm or an inn, then Floor plans. Each storey opens in 3D with the roof taken off, beside its plan: rooms, doors, windows, stairs and hearths, down to the latrines and the attic.
+- Floor plans: Another layout draws other rooms between the same walls, and the project keeps the choice. A storey is saved as a picture, or as a file for a virtual tabletop with its walls and doors.
+- Battlemaps: Roofs off shows the ground floor of the houses in the frame, and their walls and doors go with the file of a virtual tabletop.
 - A view at rest finishes sooner in Chrome: houses, trees and names waited about a quarter of a second between each step of their preparation.
 - A new street in a town whose quarter you had changed no longer empties the blocks around it, and blocks that only touch the street keep their houses.
 - In the tilted view, a click finds the house under the pointer again in towns with street or harbour furniture: the furniture of the whole town used to answer in its place.

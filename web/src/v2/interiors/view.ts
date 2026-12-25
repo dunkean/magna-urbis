@@ -1,0 +1,278 @@
+/** The opened house on a canvas of its own: turned by hand, drawn only when something changes. */
+import { STRIDE, type HouseModel } from './model';
+import type { Point } from './contract';
+
+const FOV = 0.6,
+  SHADOW = 1536;
+const VERTEX = `#version 300 es
+layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec3 c; layout(location=3) in vec3 f;
+uniform mat4 view, sun; out vec3 vn, vc, vs; out vec3 vf; out vec3 vp;
+void main(){ vn=n; vc=c; vf=f; vp=p; vec4 s=sun*vec4(p+n*.03,1.); vs=s.xyz*.5+.5; gl_Position=view*vec4(p,1.); }`;
+const FRAGMENT = `#version 300 es
+precision highp float; precision highp sampler2DShadow;
+in vec3 vn, vc, vs, vf, vp; uniform sampler2DShadow shade; uniform vec3 light; uniform float edge; out vec4 o;
+float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float line(float v,float w){ float d=abs(fract(v-.5)-.5)*w; float a=fwidth(v)*w; return 1.-smoothstep(.012,.012+a*1.4,d); }
+void main(){
+  vec3 c=vc; float k=floor(vf.z+.5);
+  if(k==1.){ float row=floor(vf.y/.24); float x=vf.x/2.6+h(vec2(row,3.)); c*=.86+.3*h(vec2(row,floor(x))); c*=1.-.45*max(line(vf.y/.24,.24),line(x,2.6)); }
+  else if(k==2.){ float row=floor(vf.y/.55); float x=vf.x/.75+h(vec2(row,7.)); c*=.88+.24*h(vec2(row,floor(x))); c*=1.-.4*max(line(vf.y/.55,.55),line(x,.75)); }
+  else if(k==3.){ c*=.86+.26*h(floor(vf.xy*9.)); }
+  if(k==4.){ o=vec4(pow(c*1.5,vec3(1./2.2)),1.); return; }
+  float lit=0.; for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) lit+=texture(shade,vec3(vs.xy+vec2(i,j)/${SHADOW}.*1.3,vs.z-.0012));
+  lit/=9.; vec3 n=normalize(vn); float d=max(0.,dot(n,light));
+  vec3 sky=mix(vec3(.30,.27,.25),vec3(.52,.55,.60),n.y*.5+.5);
+  vec3 a=c*(sky+vec3(1.02,.93,.78)*d*lit);
+  float far=smoothstep(edge*.72,edge,length(vp.xz));
+  o=vec4(pow(a,vec3(1./2.2)),1.)*(1.-far);
+}`;
+const DEPTH = `#version 300 es
+layout(location=0) in vec3 p; uniform mat4 sun; void main(){ gl_Position=sun*vec4(p,1.); }`;
+
+type V3 = [number, number, number];
+const unit = (v: V3): V3 => {
+    const l = Math.hypot(...v) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  },
+  cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** Looking from `eye` at `at`, y up; `project` takes view coordinates (column major). */
+function look(eye: V3, at: V3, project: number[]): Float32Array {
+  const z = unit([eye[0] - at[0], eye[1] - at[1], eye[2] - at[2]]),
+    x = unit(cross([0, 1, 0], z)),
+    y = cross(z, x),
+    v = [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1],
+    out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) out[c * 4 + r] += project[k * 4 + r] * v[c * 4 + k];
+  return out;
+}
+export interface Orbit {
+  yaw: number;
+  pitch: number;
+  zoom: number;
+}
+
+export class HouseView {
+  readonly orbit: Orbit = { yaw: 0, pitch: 0.95, zoom: 1 };
+  private readonly gl: WebGL2RenderingContext;
+  private readonly draws: WebGLProgram;
+  private readonly depths: WebGLProgram;
+  private readonly array: WebGLVertexArrayObject;
+  private readonly buffer: WebGLBuffer;
+  private readonly shade: WebGLTexture;
+  private readonly target: WebGLFramebuffer;
+  private readonly abort = new AbortController();
+  private readonly resize: ResizeObserver;
+  private model?: HouseModel;
+  private aim: [number, number] = [0, 0];
+  private shaded = false;
+  private frame = 0;
+
+  /** `drawn`: after each picture, with what puts a point of the map on it (CSS pixels). */
+  constructor(
+    readonly canvas: HTMLCanvasElement,
+    private readonly drawn: (project: (p: Point, height: number) => [number, number]) => void,
+    lost: () => void,
+  ) {
+    const gl = canvas.getContext('webgl2', { antialias: true, premultipliedAlpha: true });
+    if (!gl) throw new Error('WebGL2 is unavailable.');
+    this.gl = gl;
+    this.draws = this.program(VERTEX, FRAGMENT);
+    this.depths = this.program(DEPTH, `#version 300 es\nprecision mediump float; void main(){}`);
+    this.array = gl.createVertexArray()!;
+    this.buffer = gl.createBuffer()!;
+    gl.bindVertexArray(this.array);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    for (let i = 0; i < 4; i++) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, 3, gl.FLOAT, false, STRIDE * 4, i * 12);
+    }
+    this.shade = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, this.shade);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, SHADOW, SHADOW);
+    for (const [name, value] of [
+      [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE],
+      [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+      [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+      [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+    ])
+      gl.texParameteri(gl.TEXTURE_2D, name, value);
+    this.target = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.shade, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const { signal } = this.abort;
+    this.resize = new ResizeObserver(() => this.request());
+    this.resize.observe(canvas);
+    canvas.addEventListener('webglcontextlost', lost, { signal });
+    const held = new Map<number, { x: number; y: number }>();
+    canvas.addEventListener(
+      'pointerdown',
+      event => {
+        held.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        canvas.setPointerCapture(event.pointerId);
+      },
+      { signal },
+    );
+    canvas.addEventListener(
+      'pointermove',
+      event => {
+        const from = held.get(event.pointerId);
+        if (!from) return;
+        const [dx, dy] = [event.clientX - from.x, event.clientY - from.y],
+          other = [...held].find(([id]) => id !== event.pointerId)?.[1];
+        held.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (other) this.zoomBy(Math.hypot(from.x - other.x, from.y - other.y) / Math.max(1, Math.hypot(event.clientX - other.x, event.clientY - other.y)));
+        else if (event.buttons & 6 || event.shiftKey) this.slide(dx, dy);
+        else {
+          this.orbit.yaw -= dx * 0.008;
+          this.orbit.pitch = Math.max(0.15, Math.min(1.55, this.orbit.pitch + dy * 0.008));
+        }
+        this.request();
+      },
+      { signal },
+    );
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(name, event => void held.delete(event.pointerId), { signal });
+    canvas.addEventListener('contextmenu', event => event.preventDefault(), { signal });
+    canvas.addEventListener(
+      'wheel',
+      event => {
+        event.preventDefault();
+        this.zoomBy(Math.exp(event.deltaY * 0.001));
+      },
+      { signal, passive: false },
+    );
+    canvas.addEventListener(
+      'keydown',
+      event => {
+        const turn = { ArrowLeft: [0.12, 0], ArrowRight: [-0.12, 0], ArrowUp: [0, 0.08], ArrowDown: [0, -0.08] }[event.key];
+        if (turn) {
+          this.orbit.yaw += turn[0];
+          this.orbit.pitch = Math.max(0.15, Math.min(1.55, this.orbit.pitch + turn[1]));
+          this.request();
+        } else if (event.key === '+' || event.key === '-') this.zoomBy(event.key === '+' ? 0.85 : 1.18);
+        else return;
+        event.preventDefault();
+      },
+      { signal },
+    );
+  }
+  private zoomBy(by: number): void {
+    this.orbit.zoom = Math.max(0.2, Math.min(2.2, this.orbit.zoom * by));
+    this.request();
+  }
+  private slide(dx: number, dy: number): void {
+    if (!this.model) return;
+    const metres = (2 * this.distance() * Math.tan(FOV / 2)) / this.canvas.clientHeight,
+      { yaw } = this.orbit,
+      far = this.model.radius;
+    this.aim[0] = Math.max(-far, Math.min(far, this.aim[0] - (dx * Math.cos(yaw) + dy * Math.sin(yaw)) * metres));
+    this.aim[1] = Math.max(-far, Math.min(far, this.aim[1] + (dx * Math.sin(yaw) - dy * Math.cos(yaw)) * metres));
+  }
+  private program(vertex: string, fragment: string): WebGLProgram {
+    const { gl } = this,
+      program = gl.createProgram()!;
+    for (const [type, source] of [
+      [gl.VERTEX_SHADER, vertex],
+      [gl.FRAGMENT_SHADER, fragment],
+    ] as const) {
+      const shader = gl.createShader(type)!;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'The 3D view could not be prepared.');
+    return program;
+  }
+
+  /** `face`: turns to the front of the house, for a new one. */
+  show(model: HouseModel, face: boolean): void {
+    const { gl } = this;
+    this.model = model;
+    this.shaded = false;
+    if (face) {
+      Object.assign(this.orbit, { yaw: model.facing + 0.3, pitch: 0.95, zoom: 1 });
+      this.aim = [0, 0];
+      this.fit();
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, model.data, gl.STATIC_DRAW);
+    this.request();
+  }
+  request(): void {
+    if (!this.frame && !this.abort.signal.aborted) this.frame = requestAnimationFrame(() => ((this.frame = 0), this.draw()));
+  }
+  private distance(): number {
+    const { clientWidth: w, clientHeight: h } = this.canvas,
+      half = Math.atan(Math.tan(FOV / 2) * Math.min(1, w / Math.max(1, h)));
+    return ((this.model!.radius + 1) / Math.sin(half)) * 0.8 * this.orbit.zoom;
+  }
+  /** Steps back just enough to see the whole house. */
+  private fit(): void {
+    const { yaw, pitch } = this.orbit,
+      { corners, centre, floor } = this.model!,
+      tall = Math.tan(FOV / 2) * 0.86,
+      wide = (tall * this.canvas.clientWidth) / Math.max(1, this.canvas.clientHeight);
+    let least = 0;
+    for (const p of corners)
+      for (const y of [-floor - 0.6, 1.4]) {
+        const [x, z] = [p.x - centre.x, p.y - centre.y],
+          near = x * Math.sin(yaw) + z * Math.cos(yaw);
+        least = Math.max(least, near * Math.cos(pitch) + y * Math.sin(pitch) + Math.max(Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)) / wide, Math.abs(y * Math.cos(pitch) - near * Math.sin(pitch)) / tall));
+      }
+    if (least) this.orbit.zoom = Math.max(0.2, Math.min(2.2, least / this.distance()));
+  }
+  private draw(): void {
+    const { gl, canvas, model } = this,
+      dpr = Math.min(2, devicePixelRatio || 1),
+      [w, h] = [Math.round(canvas.clientWidth * dpr), Math.round(canvas.clientHeight * dpr)];
+    if (!model || !w || !h || gl.isContextLost()) return;
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
+    const { yaw, pitch } = this.orbit,
+      edge = model.radius + 7,
+      light = unit([-0.5, 1.05, 0.38]),
+      wide = 1 / (edge + 1),
+      sun = look([light[0] * 60, light[1] * 60, light[2] * 60], [0, 0, 0], [wide, 0, 0, 0, 0, wide, 0, 0, 0, 0, -2 / 110, 0, 0, 0, -1 - 10 / 110, 1]);
+    gl.bindVertexArray(this.array);
+    gl.enable(gl.DEPTH_TEST);
+    if (!this.shaded) {
+      this.shaded = true;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.target);
+      gl.viewport(0, 0, SHADOW, SHADOW);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(this.depths);
+      gl.uniformMatrix4fv(gl.getUniformLocation(this.depths, 'sun'), false, sun);
+      gl.drawArrays(gl.TRIANGLES, 0, model.count);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    const distance = this.distance(),
+      at: V3 = [this.aim[0], model.floor + 0.6, this.aim[1]],
+      eye: V3 = [at[0] + Math.sin(yaw) * Math.cos(pitch) * distance, at[1] + Math.sin(pitch) * distance, at[2] + Math.cos(yaw) * Math.cos(pitch) * distance],
+      f = 1 / Math.tan(FOV / 2),
+      [near, far] = [Math.max(0.3, distance - 2 * edge), distance + 2 * edge],
+      view = look(eye, at, [f / (w / h), 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, (2 * far * near) / (near - far), 0]);
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(this.draws);
+    gl.uniformMatrix4fv(gl.getUniformLocation(this.draws, 'view'), false, view);
+    gl.uniformMatrix4fv(gl.getUniformLocation(this.draws, 'sun'), false, sun);
+    gl.uniform3f(gl.getUniformLocation(this.draws, 'light'), ...light);
+    gl.uniform1f(gl.getUniformLocation(this.draws, 'edge'), edge);
+    gl.bindTexture(gl.TEXTURE_2D, this.shade);
+    gl.drawArrays(gl.TRIANGLES, 0, model.count);
+    this.drawn((p, height) => {
+      const v = [p.x - model.centre.x, height, p.y - model.centre.y, 1],
+        c = [0, 1, 3].map(r => v.reduce((sum, value, k) => sum + value * view[k * 4 + r], 0));
+      return [((c[0] / c[2] + 1) / 2) * canvas.clientWidth, ((1 - c[1] / c[2]) / 2) * canvas.clientHeight];
+    });
+  }
+  dispose(): void {
+    this.abort.abort();
+    this.resize.disconnect();
+    cancelAnimationFrame(this.frame);
+    if (!this.gl.isContextLost()) this.gl.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+}
