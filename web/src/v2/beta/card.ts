@@ -18,7 +18,9 @@ import type { SettingsPanel } from './settings';
 import { placeCopy } from './duplicate';
 import { BATTLE_EVENT } from './plate';
 import { houseAt } from '../interiors/card';
-import { canOpen, openInteriorOf } from '../interiors/open';
+import { canOpen, insideOf, openInteriorOf } from '../interiors/open';
+import { HouseShow } from '../interiors/show';
+import { onLanguageChange } from '../i18n';
 import { fillCard, onSlotsChange, type ToolId } from './slots';
 
 /** The kinds the page has a form for; the others show their facts. */
@@ -65,14 +67,15 @@ export function mountCard(
     scroll = make('div', 'bt-card-scroll');
   element.id = 'beta-card';
   element.hidden = true;
-  const head = make('header');
+  const head = make('header'),
+    house = new HouseShow();
   head.append(
     path,
     square('close', 'Close', () => close()),
   );
   toggle.append(count);
   advanced.append(toggle, body);
-  scroll.append(lead, short, parts, advanced);
+  scroll.append(lead, house.element, short, parts, advanced);
   element.append(head, scroll);
   const editors = entityEditors(state, actions);
   let chain: readonly Entity[] = [],
@@ -368,6 +371,7 @@ export function mountCard(
     if (BECOMES.has(chain[0].kind)) short.before(parts);
     else short.after(parts);
     empty = fillCard(parts, { kind: chain[0].kind, town: chain[0].town, chain });
+    house.show(insideOf(state, chain[0]), state.settings.interiors);
     drawPath();
     drawShort();
     unfold(open);
@@ -399,6 +403,7 @@ export function mountCard(
     chain = [];
     empty();
     empty = () => {};
+    house.show(undefined);
     element.hidden = true;
     if (formShown()) actions.closeInspector();
     query<HTMLButtonElement>('#entity-sheet .entity-sheet-close')?.click();
@@ -408,6 +413,7 @@ export function mountCard(
     closed();
   }
 
+  onLanguageChange(() => active() && chain.length && redraw());
   window.addEventListener(SHEET_EVENT, event => {
     if (!active() || opening) return;
     const picked = (event as CustomEvent<readonly Entity[]>).detail;

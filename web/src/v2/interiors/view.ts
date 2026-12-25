@@ -4,6 +4,8 @@ import { STRIDE, type HouseModel } from './model';
 import type { Point } from './contract';
 
 const FOV = 0.6,
+  /** Radians a second, as the turntable of the whole building. */
+  SPIN = 0.32,
   SHADOW = 1536;
 const VERTEX = `#version 300 es
 layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec3 c; layout(location=3) in vec3 f;
@@ -64,6 +66,10 @@ export class HouseView {
   private aim: [number, number] = [0, 0];
   private shaded = false;
   private frame = 0;
+  /** Fingers and buttons on the picture, by pointer. */
+  private readonly held = new Map<number, { x: number; y: number }>();
+  private turning = false;
+  private last = 0;
 
   /** `drawn`: after each picture, with what puts a point of the map on it (CSS pixels). */
   constructor(
@@ -103,7 +109,7 @@ export class HouseView {
     this.resize = new ResizeObserver(() => this.request());
     this.resize.observe(canvas);
     canvas.addEventListener('webglcontextlost', lost, { signal });
-    const held = new Map<number, { x: number; y: number }>();
+    const { held } = this;
     canvas.addEventListener(
       'pointerdown',
       event => {
@@ -155,6 +161,12 @@ export class HouseView {
       { signal },
     );
   }
+  /** Turns by itself, until a hand takes it. */
+  set spinning(on: boolean) {
+    this.turning = on;
+    this.last = 0;
+    if (on) this.request();
+  }
   private zoomBy(by: number): void {
     this.orbit.zoom = Math.max(0.2, Math.min(2.2, this.orbit.zoom * by));
     this.request();
@@ -199,7 +211,7 @@ export class HouseView {
     this.request();
   }
   request(): void {
-    if (!this.frame && !this.abort.signal.aborted) this.frame = requestAnimationFrame(() => ((this.frame = 0), this.draw()));
+    if (!this.frame && !this.abort.signal.aborted) this.frame = requestAnimationFrame(time => ((this.frame = 0), this.draw(time)));
   }
   private distance(): number {
     const { clientWidth: w, clientHeight: h } = this.canvas,
@@ -221,12 +233,17 @@ export class HouseView {
       }
     if (least) this.orbit.zoom = Math.max(0.2, Math.min(2.2, least / this.distance()));
   }
-  private draw(): void {
+  private draw(time: number): void {
     const { gl, canvas, model } = this,
       dpr = Math.min(2, devicePixelRatio || 1),
       [w, h] = [Math.round(canvas.clientWidth * dpr), Math.round(canvas.clientHeight * dpr)];
     if (!model || !w || !h || gl.isContextLost()) return;
     if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
+    if (this.turning && !this.held.size) {
+      if (this.last) this.orbit.yaw += Math.min(0.1, (time - this.last) / 1000) * SPIN;
+      this.last = time;
+      this.request();
+    } else this.last = 0;
     const { yaw, pitch } = this.orbit,
       edge = model.radius + 7,
       light = unit([-0.5, 1.05, 0.38]),

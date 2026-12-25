@@ -97,3 +97,50 @@
     grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
+/* The building of a card, turning: whole, or opened at one of its storeys. */
+.interior-show {
+  position: relative;
+  height: 224px;
+  margin: 8px 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 40%, #bcc2ae, #868f7e);
+  overflow: hidden;
+}
+.interior-show[hidden],
+.interior-show canvas[hidden] {
+  display: none;
+}
+.interior-show canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: calc(100% - 34px);
+  cursor: grab;
+  touch-action: none;
+}
+.interior-show-storeys {
+  position: absolute;
+  inset: auto 6px 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.interior-show .interior-show-storeys button {
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid #0005;
+  border-radius: 4px;
+  background: #fffc !important;
+  color: #2b241a !important;
+  font-size: 12px;
+}
+.interior-show .interior-show-storeys button[aria-pressed='true'] {
+  background: #2b241a !important;
+  color: #fff !important;
+}
+@media (max-height: 640px) {
+  .interior-show {
+    height: 164px;
+  }
+}

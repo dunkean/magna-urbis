@@ -276,6 +276,13 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
     button.title = translate(M.roofsHelp);
     button.setAttribute('aria-pressed', String(on));
   };
+  // A tabletop scene opens the houses that the map shows open.
+  window.addEventListener(ROOFS_EVENT, () => {
+    const inside = document.querySelector<HTMLInputElement>('#export-vtt-inside');
+    if (!inside || inside.checked === on) return;
+    inside.checked = on;
+    inside.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   window.addEventListener(ROOFS_EVENT, press);
   onLanguageChange(press);
   press();

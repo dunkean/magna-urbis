@@ -47,5 +47,7 @@
   font-variant-numeric: tabular-nums;
 }
 body.beta-ui .v2-roofs {
+  /* Over a card left open. */
+  z-index: 31;
   top: 76px;
 }

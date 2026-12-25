@@ -47,15 +47,15 @@ const FAMILIES: &[Line] = &[
     (&["theatre", "odeon"], "theatre", Theatre, &[Closet, Closet], &[Closet, Closet]),
     (&["bath", "hammam", "thermae"], "baths", Baths, &[Parlour, Store], &[Parlour]),
     (&["library", "wizard-tower"], "library", Library, &[Closet, Store], &[Closet, Parlour]),
-    (&["barracks"], "barracks", Ward, &[Hall, Store, Kitchen], &[Dormitory, Chamber]),
-    (&["hospital", "maristan"], "hospital", Ward, &[Kitchen, Store, Parlour], &[Dormitory, Chamber]),
+    (&["barracks"], "barracks", Ward, &[Kitchen, Hall, Store, Dormitory], &[Dormitory, Chamber]),
+    (&["hospital", "maristan"], "hospital", Ward, &[Kitchen, Store, Parlour, Dormitory], &[Dormitory, Chamber]),
     (&["caravanserai", "funduq", "dharamshala"], "lodging", Lodging, &[Store, Stable, Kitchen, Chamber, Chamber], &[Chamber, Chamber]),
     (&["market", "department-store", "souk", "bazaar", "macellum", "emporium", "maidan", "exchange"], "market", Market, &[Shop, Shop], &[Store, Closet]),
     (&["stable", "byre", "sheepfold"], "stable", Stables, &[Tack, Store], &[Loft]),
     (&["sawmill"], "works", Storehouse, &[Workshop, Store], &[Chamber]),
     (&["mill"], "mill", Mill, &[Store, Chamber], &[Chamber]),
     (&["storage.", "warehouse", "barn", "granary", "arsenal", "horreum", "icehouse", "elevator", "customs", "hayrick"], "store", Storehouse, &[Closet, Store], &[Loft]),
-    (&["keep", "castle", "kasbah", "fort", "arsenal"], "fort", Fort, &[Dormitory, Store, Kitchen, Chamber], &[Dormitory, Chamber, Chamber]),
+    (&["keep", "castle", "kasbah", "fort", "arsenal"], "fort", Fort, &[Kitchen, Dormitory, Store, Chamber], &[Dormitory, Chamber, Chamber]),
     (&["lighthouse", "clocktower", "defence.tower", "watchtower", "beacon", "signal", "tollhouse", "gate", "observatory", "dovecote"], "watch", Watch, &[Store, Chamber], &[Chamber]),
     (&["palace", "yamen", "manor", "villa", "khan-tent"], "palace", Palace, &[Parlour, Kitchen, Store, Servants, Chamber], &[Host, Closet, Chamber, Chamber]),
     (&["townhall", "guild", "longhall", "hall", "palaver", "kallanka", "courthouse", "customs", "basilica", "council", "bank"], "public", Council, &[Parlour, Closet, Store], &[Closet, Parlour, Chamber]),
@@ -168,6 +168,21 @@ struct Cell {
     arcade: bool,
     /// Only the wall on this side is.
     court: Option<Point>,
+    /// The storey its first use belongs to: rooms over a great space begin upstairs.
+    up: usize,
+}
+impl Cell {
+    fn kind(&self, storey: usize) -> Option<Use> {
+        storey.checked_sub(self.up).and_then(|s| self.kinds.get(s)).copied()
+    }
+}
+/// What a wing is cut into.
+#[derive(Clone, Copy, PartialEq)]
+enum Spot {
+    /// The way in and the stairs, across the wing.
+    Well,
+    Corridor,
+    Room,
 }
 struct Work {
     cells: Vec<Cell>,
@@ -180,7 +195,7 @@ struct Work {
 impl Work {
     fn cell(&mut self, zone: usize, kind: Use, body: usize, ring: Vec<Point>) {
         if ring.len() > 2 && signed_area(&ring) > 0.8 {
-            self.cells.push(Cell { ring, body, zone, kinds: vec![kind], stairs: false, arcade: false, court: None });
+            self.cells.push(Cell { ring, body, zone, kinds: vec![kind], stairs: false, arcade: false, court: None, up: 0 });
         }
     }
     fn zone(&mut self) -> usize {
@@ -234,7 +249,7 @@ pub fn plan(card: &Card, seed: &str) -> Option<Plan> {
     let wall: f64 = if matches!(family, Fort | Church | Watch | Temple | Prison) { 0.8 } else { 0.45 };
     let site = Site { card, parts: &parts, low: &low, main, family, wall };
     let toward = site.lay(&mut w, ground, upper, &mut rng);
-    let thin = w.cells.iter().filter(|c| w.cells.iter().filter(|o| o.zone == c.zone).count() == 1).map(|c| min_width(&c.ring)).fold(9.0, f64::min);
+    let thin = w.cells.iter().filter(|c| !matches!(c.kinds[0], Passage | Gallery) && w.cells.iter().filter(|o| o.zone == c.zone).count() == 1).map(|c| min_width(&c.ring)).fold(9.0, f64::min);
     Some(finish(card, w, name, wall.min(0.13 * thin).max(crate::OUTER_WALL), toward))
 }
 
@@ -302,7 +317,7 @@ impl Site<'_> {
     /// Tall for its foot: a bell tower, a minaret, a turret, a stair.
     fn is_tower(&self, i: usize) -> bool {
         let (p, main) = (&self.parts[i], &self.parts[self.main]);
-        i != self.main && p.long < 1.7 * p.short && (p.area < 30.0 || matches!(self.family, Church | Fort | Temple | Mosque)) && p.area < 0.5 * main.area && (p.eave > 1.2 * main.eave || p.eave > 1.6 * p.short && p.eave > 5.0 && p.area < 45.0)
+        i != self.main && p.long < 1.7 * p.short && (p.area < 30.0 || matches!(self.family, Church | Fort | Temple | Mosque)) && p.area < 0.5 * main.area && (p.eave > 1.2 * main.eave || p.eave > 1.6 * p.short && p.eave > 5.0 && p.area < 45.0 && (self.family != Church || p.eave > main.eave))
     }
 
     /// Lays every part out; returns the place the front door looks for.
@@ -388,7 +403,7 @@ impl Site<'_> {
                 let porch = |p: &Part| p.area < 0.45 * main.area && (p.short < 4.6 || p.eave < 0.7 * main.eave);
                 let aisled = |p: &Part| porch(p) && p.long > 0.7 * main.long;
                 let open = single(&|p| if matches!(self.family, Market | Storehouse | School | Library | Council) { aisled(p) || p.ring.len() > 4 && p.area < 0.3 * main.area } else { false });
-                toward = self.great(w, &open);
+                toward = self.great(w, &open, ground, upper, rng);
                 done = open;
             }
         }
@@ -918,7 +933,6 @@ impl Site<'_> {
     fn range(&self, w: &mut Work, i: usize, ground: &[Use], upper: &[Use], rng: &mut Rng) {
         let p = &self.parts[i];
         let f = Frame::of(&p.ring);
-        let menu = |list: &[Use], k: usize| if k < list.len() { list[k] } else { list[list.len() - 1 - (k - list.len()) % list.len().min(2)] };
         let floors = p.floors.min(STOREYS);
         // An arcade before the hall, and a covered way.
         if floors == 1 && p.short < 4.2 && p.long > 2.4 * p.short || p.area < 9.0 && p.eave < 5.0 && !p.is_round() {
@@ -929,13 +943,31 @@ impl Site<'_> {
             }
             return;
         }
+        let first = i == self.main;
+        let hub = if first { self.card.entrance } else { centre(&self.parts[self.main].ring) };
+        let way = Way::new(f.u);
+        let well = (first || floors > 1).then(|| (way.a(hub), if first { 4.8 } else { 3.8 }));
+        let cut = if self.family == Stables || self.family == Market && floors < 2 { None } else { self.corridors(&p.ring, way, well, hub, rng) };
+        if let Some(cut) = cut {
+            // Stalls open on each other under the offices of a market.
+            let up = usize::from(self.family == Market);
+            if up > 0 {
+                for (a, b) in shares(f.lo.x, f.hi.x, (p.short * 1.15).clamp(3.4, 9.0), rng) {
+                    let z = w.zone();
+                    w.cell(z, menu(ground, w.served), p.body, way.slice(&p.ring, a, b));
+                    w.served += 1;
+                    self.furnish(w, z);
+                }
+            }
+            self.wing(w, p.body, way, cut, (up, floors), if first && self.family == Lodging { Hall } else { Passage }, ground, upper);
+            return;
+        }
         let from = w.cells.len();
         if p.long < 1.7 * p.short && p.area < 60.0 || p.ring.len() > 8 {
             let z = w.zone();
             w.cell(z, menu(ground, w.served), p.body, p.ring.clone());
             w.served += 1;
         } else {
-            let way = Way::new(f.u);
             for (a, b) in shares(f.lo.x, f.hi.x, (p.short * 1.15).clamp(3.4, 9.0), rng) {
                 let z = w.zone();
                 w.cell(z, menu(ground, w.served), p.body, way.slice(&p.ring, a, b));
@@ -955,8 +987,105 @@ impl Site<'_> {
         }
     }
 
+    /// A wing cut so that nobody crosses a room to reach another: the well across it, corridors along it, rooms on both
+    /// sides of them, or on one side with the corridor towards `inner` in a narrow wing. `well` is its place along the way
+    /// and its breadth. `None` where the wing is too narrow, too short or too crooked.
+    fn corridors(&self, ring: &[Point], way: Way, well: Option<(f64, f64)>, inner: Point, rng: &mut Rng) -> Option<Vec<(Spot, Vec<Point>)>> {
+        let own = ring.to_vec();
+        if own.len() < 3 {
+            return None;
+        }
+        let s = way.span([&own]);
+        let (long, wide) = (s[1] - s[0], s[3] - s[2]);
+        let (room, lone, both) = (3.0 + self.wall, 1.45 + self.wall, 1.75);
+        if is_round(ring) || own.len() > 8 || signed_area(ring) < 0.8 * long * wide || wide < room + lone {
+            return None;
+        }
+        let strips = if wide > 17.0 { (wide / 14.0).round() } else { 1.0 };
+        let double = wide / strips >= 2.0 * room + both;
+        let depth = if double { (wide / strips - both) / 2.0 } else { wide - lone };
+        let size = (1.05 * depth).clamp(3.3, 7.5);
+        // Several corridors need a hall that joins them.
+        let well = well.or((strips > 1.0).then_some((s[0], 3.4)));
+        let (mut w0, mut w1) = (s[0], s[0]);
+        if let Some((a, breadth)) = well {
+            w0 = (a - breadth / 2.0).clamp(s[0], (s[1] - breadth).max(s[0]));
+            w1 = (w0 + breadth).min(s[1]);
+            // No sliver beside it.
+            if w0 - s[0] < 2.7 { w0 = s[0] }
+            if s[1] - w1 < 2.7 { w1 = s[1] }
+        }
+        if long - (w1 - w0) < if double && w1 > w0 { 3.2 } else { 1.9 * size } {
+            return None;
+        }
+        let slice = |a: f64, b: f64| way.slice(ring, if a <= s[0] { a - 1.0 } else { a }, if b >= s[1] { b + 1.0 } else { b });
+        let strip = |r: &[Point], a: f64, b: f64| way.strip(r, if a <= s[2] + 0.01 { a - 1.0 } else { a }, if b >= s[3] - 0.01 { b + 1.0 } else { b });
+        let mut out = vec![];
+        if w1 > w0 {
+            out.push((Spot::Well, slice(w0, w1)));
+        }
+        for (a, b) in [(s[0], w0), (w1, s[1])] {
+            if b - a < 0.1 {
+                continue;
+            }
+            for k in 0..strips as usize {
+                let (lo, hi) = (s[2] + wide * k as f64 / strips, s[2] + wide * (k + 1) as f64 / strips);
+                let (c0, c1) = if double {
+                    // The two rows are not of one depth.
+                    let c = (lo + hi) / 2.0 + (hi - lo - both - 2.0 * room) * rng.range(-0.28, 0.28);
+                    (c - both / 2.0, c + both / 2.0)
+                } else if way.b(inner) > (lo + hi) / 2.0 { (hi - lone, hi) } else { (lo, lo + lone) };
+                if b - a < 1.5 * size && w1 > w0 {
+                    // One room on each side opens on the well.
+                    let rows = if double { vec![(lo, (c0 + c1) / 2.0), ((c0 + c1) / 2.0, hi)] } else { vec![(lo, hi)] };
+                    out.extend(rows.into_iter().map(|(c, d)| (Spot::Room, strip(&slice(a, b), c, d))));
+                    continue;
+                }
+                out.push((Spot::Corridor, strip(&slice(a, b), c0, c1)));
+                for (c, d) in [(lo, c0), (c1, hi)].into_iter().filter(|r| r.1 - r.0 > 1.0) {
+                    out.extend(shares(a, b, (1.05 * (d - c)).clamp(3.3, 7.5), rng).into_iter().map(|(p, q)| (Spot::Room, strip(&slice(p, q), c, d))));
+                }
+            }
+        }
+        out.retain(|(_, r)| r.len() > 2 && signed_area(r) > 1.2);
+        Some(out)
+    }
+    /// The cells of a wing from its cut, for the storeys `from..to`.
+    fn wing(&self, w: &mut Work, body: usize, way: Way, mut cut: Vec<(Spot, Vec<Point>)>, (from, to): (usize, usize), well: Use, ground: &[Use], upper: &[Use]) {
+        let rooms = cut.iter().filter(|c| c.0 == Spot::Room).count();
+        // The smallest of many rooms, or a slice of it: both parts keep their side on the corridor.
+        let privy = (0..cut.len()).filter(|&k| rooms > 4 && cut[k].0 == Spot::Room).min_by(|&a, &b| signed_area(&cut[a].1).total_cmp(&signed_area(&cut[b].1)));
+        if let Some(k) = privy {
+            let s = way.span([&cut[k].1]);
+            let long = (7.0 / (s[3] - s[2])).max(1.7 + self.wall / 2.0);
+            if s[1] - s[0] > long + 2.7 {
+                let rest = way.slice(&cut[k].1, s[0] - 1.0, s[1] - long);
+                cut[k].1 = way.slice(&cut[k].1, s[1] - long, s[1] + 1.0);
+                cut.push((Spot::Room, rest));
+            }
+        }
+        let mut above = 0;
+        for (k, (spot, ring)) in cut.into_iter().enumerate() {
+            let zone = w.zone();
+            let kinds = (from..to).map(|s| match spot {
+                Spot::Well => if s > 0 { Landing } else { well },
+                Spot::Corridor => if s > 0 { Gallery } else { Passage },
+                Spot::Room if privy == Some(k) => Privy,
+                Spot::Room => if s > 0 { menu(upper, above + s - 1) } else { menu(ground, w.served) },
+            }).collect();
+            if spot == Spot::Room && privy != Some(k) {
+                above += 1;
+                w.served += usize::from(from == 0);
+            }
+            w.cells.push(Cell { ring, body, zone, kinds, stairs: spot == Spot::Well && to > 1, arcade: false, court: None, up: from });
+            for s in from..to {
+                self.furnish_at(w, zone, s);
+            }
+        }
+    }
+
     /// The great space of a secular building.
-    fn great(&self, w: &mut Work, open: &[usize]) -> Point {
+    fn great(&self, w: &mut Work, open: &[usize], ground: &[Use], upper: &[Use], rng: &mut Rng) -> Point {
         let main = &self.parts[self.main];
         let zone = w.zone();
         let f = Frame::of(&main.ring);
@@ -1016,12 +1145,23 @@ impl Site<'_> {
         }
         // One walks into the great space, or the way to it, never through an office.
         let toward = if let Some(p) = door { p } else if at_end && (low_end || from == s[0]) || way.a(e) > s[1] { e } else { way.at(way.a(e).clamp(from + 1.4, (to - 1.4).max(from + 1.4)), way.b(e)) };
+        // A long house: the great space keeps the half beside the door, the rest is rooms along a corridor.
+        if alone && matches!(self.family, Palace | Fort | Council) && main.area > 200.0 && to - from > 1.7 * wide.max(8.0) {
+            let end = from + (0.46 * (to - from)).max(1.05 * wide);
+            if let Some(cut) = self.corridors(&way.slice(&main.ring, end, s[1] + 9.0), way, None, e, rng) {
+                self.wing(w, main.body, way, cut, (0, 1), Passage, ground, upper);
+                to = end;
+            }
+        }
         for &i in open {
             let p = &self.parts[i];
             w.cell(zone, main_use, p.body, if i == self.main { way.slice(&p.ring, if from > s[0] { from } else { s[0] - 9.0 }, if to < s[1] { to } else { s[1] + 9.0 }) } else { p.ring.clone() });
         }
         // Upstairs, for those that have it: the great space is as high as the house in the others.
-        if main.floors > 1 && matches!(self.family, Fort | Palace | Ward | Library | School | Storehouse | Mill) {
+        let above = if main.floors > 1 && matches!(self.family, Fort | Palace | School | Library) { self.corridors(&main.ring, way, Some((from + 1.95, 3.9)), e, rng) } else { None };
+        if let Some(cut) = above {
+            self.wing(w, main.body, way, cut, (1, main.floors.min(3)), Landing, ground, upper);
+        } else if main.floors > 1 && matches!(self.family, Fort | Palace | Ward | Library | School | Storehouse | Mill) {
             let up: &[Use] = match self.family {
                 Storehouse | Mill => &[Store],
                 Library => &[Closet],
@@ -1171,7 +1311,7 @@ impl Site<'_> {
                 }
                 // The high table on its step, the long tables before it.
                 let step_ = (0.17 * deep).clamp(2.0, 4.5);
-                let high = way.slice(&main.ring, to - step_, to + 9.0);
+                let high = way.slice(&main.ring, to - step_, if to < s[1] { to } else { to + 9.0 });
                 if high.len() > 2 && !round_one {
                     w.put(zone, Dais, high);
                 }
@@ -1221,7 +1361,7 @@ impl Site<'_> {
     }
     fn furnish_at(&self, w: &mut Work, zone: usize, storey: usize) {
         let Some(cell) = w.cells.iter().find(|c| c.zone == zone) else { return };
-        let Some(&kind) = cell.kinds.get(storey) else { return };
+        let Some(kind) = cell.kind(storey) else { return };
         for (item, outline) in furniture(kind, &cell.ring, self.wall) {
             w.things.push((storey, zone, item, outline));
         }
@@ -1360,6 +1500,10 @@ pub fn short_front(rings: &[Vec<Point>], entrance: Point, open: impl Fn(Point) -
     [(0.75, true), (0.75, false), (0.3, false)].into_iter().find_map(|(l, f)| near(l, f)).map(|b| (lerp(b.p, b.q, 0.5), dir(b.p, b.q), (b.length() - 0.05).min(1.1)))
 }
 
+/// The k-th room of a wing: the list, then its last two again and again.
+fn menu(list: &[Use], k: usize) -> Use {
+    if k < list.len() { list[k] } else { list[list.len() - 1 - (k - list.len()) % list.len().min(2)] }
+}
 fn door_bays(l: f64) -> usize {
     let n = (l / 2.6).round() as usize;
     if n % 2 == 0 { n + 1 } else { n }
@@ -1369,25 +1513,29 @@ fn finish(card: &Card, w: Work, name: &'static str, wall: f64, toward: Point) ->
     let bodies: Vec<Vec<Point>> = card.bodies.iter().map(|b| tidy(&b.outline)).filter(|r| r.len() > 2).collect();
     let shut = |p: Point| card.neighbours.iter().any(|n| contains(n, p));
     let open = |p: Point| !shut(p) && !bodies.iter().any(|b| contains(b, p));
-    let rings: Vec<Vec<Point>> = w.cells.iter().map(|c| c.ring.clone()).collect();
+    let rings: Vec<Vec<Point>> = w.cells.iter().filter(|c| c.up == 0).map(|c| c.ring.clone()).collect();
     let gap = |p: Point, ring: &[Point]| edges(ring).map(|(a, b)| to_segment(p, a, b)).fold(f64::MAX, f64::min);
     let front = doors::front_door(&rings, toward, open).filter(|f| dist(f.0, toward) < 9.0).or_else(|| short_front(&rings, toward, open)).or_else(|| doors::front_door(&rings, toward, open));
     let way_in = front.map_or(toward, |f| f.0);
     let all = bodies.iter().flatten().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, p| [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]);
-    let flights: Vec<(usize, Flight)> = w.cells.iter().enumerate().filter(|(_, c)| c.stairs && c.kinds.len() > 1).filter_map(|(i, c)| flight(&c.ring, &Frame::of(&c.ring), way_in, wall).map(|f| (i, f))).collect();
+    let flights: Vec<(usize, Flight)> = w.cells.iter().enumerate().filter(|(_, c)| c.stairs && c.up + c.kinds.len() > 1).filter_map(|(i, c)| flight(&c.ring, &Frame::of(&c.ring), way_in, wall).map(|f| (i, f))).collect();
     // A storey without a way up to it is not shown.
+    let served = |c: &Cell| c.up == 0 || flights.iter().any(|f| w.cells[f.0].up > 0);
     let height = |i: usize| -> usize {
         let c = &w.cells[i];
+        if c.up > 0 {
+            return if served(c) { c.up + c.kinds.len() } else { 0 };
+        }
         if c.kinds.len() < 2 || c.stairs && !flights.iter().any(|f| f.0 == i) { 1 } else { c.kinds.len() }
     };
     let fixed = Fixed { flights: flights.iter().map(|f| f.1.clone()).collect(), hearths: vec![], yard: at((all[0] + all[2]) / 2.0, (all[1] + all[3]) / 2.0), wall };
     let total = (0..w.cells.len()).map(height).max().unwrap_or(0);
     let mut storeys: Vec<Storey> = vec![];
     for s in 0..total {
-        let here: Vec<usize> = (0..w.cells.len()).filter(|&i| height(i) > s).collect();
+        let here: Vec<usize> = (0..w.cells.len()).filter(|&i| height(i) > s && w.cells[i].up <= s).collect();
         let mut spaces: Vec<Space> = here.iter().map(|&i| {
             let c = &w.cells[i];
-            Space { kind: c.kinds[s], part: if s > 0 && c.stairs { Cut::Stairs } else { Cut::Room }, body: c.body, area: 0.0, ring: c.ring.clone(), zone: c.zone }
+            Space { kind: c.kinds[s - c.up], part: if s > 0 && c.stairs { Cut::Stairs } else { Cut::Room }, body: c.body, area: 0.0, ring: c.ring.clone(), zone: c.zone }
         }).collect();
         let refs: Vec<&[Point]> = spaces.iter().map(|x| x.ring.as_slice()).collect();
         let borders = doors::borders(&refs, open);
@@ -1437,7 +1585,7 @@ fn finish(card: &Card, w: Work, name: &'static str, wall: f64, toward: Point) ->
         for &i in &here {
             let c = &w.cells[i];
             if own(c.zone) == Some(i) && !w.things.iter().any(|t| t.0 == s && t.1 == c.zone && t.2 != Millstone) {
-                things.extend(furniture(c.kinds[s], &c.ring, wall).into_iter().map(|(item, outline)| (c.zone, item, outline)));
+                things.extend(furniture(c.kinds[s - c.up], &c.ring, wall).into_iter().map(|(item, outline)| (c.zone, item, outline)));
             }
         }
         let (below, things): (Vec<_>, Vec<_>) = things.into_iter().partition(|t| t.0 == 0);

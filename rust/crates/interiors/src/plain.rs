@@ -127,6 +127,15 @@ fn divide(piece: &Piece, door: Point, rng: &mut Rng) -> Vec<(Part, Vec<Point>)> 
         if b - a < 0.1 {
             continue;
         }
+        // A narrow wing of several rooms: they open on a corridor on the side of the door.
+        let way = CORRIDOR - 0.35 + OUTER_WALL;
+        if single && deep > 3.2 + way && b - a > 2.4 * (deep - way) {
+            let near = dot(f.v, door) < (f.lo.y + f.hi.y) / 2.0;
+            let (hall, row) = if near { ((f.lo.y, f.lo.y + way), (f.lo.y + way, f.hi.y)) } else { ((f.hi.y - way, f.hi.y), (f.lo.y, f.hi.y - way)) };
+            out.push((Part::Gallery, window(piece, (a, b), hall)));
+            out.extend(shares(a, b, (1.05 * (deep - way)).max(3.3), rng).into_iter().map(|s| (Part::Room, window(piece, s, row))));
+            continue;
+        }
         if single {
             out.extend(shares(a, b, (deep * 0.95).max(3.4), rng).into_iter().map(|s| (Part::Room, window(piece, s, (f.lo.y, f.hi.y)))));
             continue;
