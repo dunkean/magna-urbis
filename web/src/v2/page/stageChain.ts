@@ -101,13 +101,14 @@ export function createStageChainActions(state: PageState, actions: PageActions) 
 
   async function runFullGeneration(): Promise<void> {
     if (state.busy) return;
+    state.chained = true;
     await runRemainingGeneration(state.chain.family(), {
       settings: () => state.settings,
       world: () => state.previewBase?.pristine ?? state.previewBase?.world ?? state.pristine ?? state.world,
       generate: (action, keys, through) => actions.generate(action, undefined, through, undefined, keys),
       targets: actions.cityTargets,
       progress: p => actions.log(p.label),
-    });
+    }).finally(() => (state.chained = false));
   }
 
   function runFamily(family: StageFamily): Promise<boolean> {

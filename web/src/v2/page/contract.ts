@@ -65,6 +65,8 @@ export interface PageModel {
   labelBaseline: World | undefined;
   /** City recipe key of the map produced by the last run that built towns; undefined = no background pass on this map. */
   smallPlaceRecipe: string | undefined;
+  /** A whole generation is running: its first stages are drawn while the next one computes. */
+  chained?: boolean;
   projectRevision: number;
   busy: boolean;
   cancelled: boolean;

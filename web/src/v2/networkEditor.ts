@@ -32,7 +32,7 @@ import {
   type RoadClass,
   MAX_RIVER_WIDTH,
 } from './networkEdits';
-import { polylineLength } from '../gen/core/geom';
+import { chaikin, polylineLength } from '../gen/core/geom';
 import { clampRoadPoint, editableRoadGeometry, insideRoadMap, roadBorderPoint, sameRoadPoint, type RoadGeometry } from './roadControlModel';
 import {
   addRoadEntries,
@@ -2260,7 +2260,12 @@ export function mountNetworkEditor(host: NetworkEditorHost): NetworkEditor {
       if (cursor && !insideRoadMap(cursor, w) && target) nodes.push(entryDot(target));
     }
     if (current === 'addRiver' && creation && creation.world === w) {
-      const { path } = creation.course;
+      const cells = creation.course.path,
+        // The way down goes from cell to cell: drawn as the river will flow, not as stairs.
+        path = chaikin(
+          cells.filter((_, i) => i % 4 === 0 || i === cells.length - 1),
+          3,
+        );
       nodes.push(line(path, '#7acdf5', 4, { 'stroke-dasharray': '7 3' }), dot(path[0], 6, GOLD, INK), dot(path[path.length - 1], 6, '#7acdf5', INK));
     }
     if (w && current === 'rivers' && plan?.world === w) {

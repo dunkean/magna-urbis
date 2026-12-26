@@ -508,7 +508,8 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     /** A project is being opened: its map holds all its settings. */
     opening = false,
     entered = false;
-  function sync(): void {
+  /** `moved`: only the camera changed, so the forms are not read again. */
+  function sync(moved = false): void {
     if (!on) return;
     // Mounted after this interface when the page starts with it.
     if (!camera.querySelector('#world-bar')) {
@@ -560,7 +561,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       mine.title = from?.title ?? '';
     }
     setPlain(undoText, (!undo.disabled && query('#history-undo')?.title) || words('Undo'));
-    setPlain(everythingCount, settings.total() ? String(settings.total()) : '');
+    if (!moved) setPlain(everythingCount, String(settings.total() || ''));
     everything.setAttribute('aria-pressed', String(settings.isOpen()));
     setPlain(scaleText, query('#scale-label')?.textContent ?? '');
     rule.style.width = `${Math.min(150, query('.scale-line')?.offsetWidth || 100)}px`;
@@ -582,18 +583,25 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
     card.sync();
     notes.sync();
     tracing.sync();
-    if (settings.isOpen()) settings.sync();
+    if (settings.isOpen() && !moved) settings.sync();
   }
   const findText = make('span');
-  let queued = false;
-  /** One refresh after the page's own controls have taken the change. */
-  const later = (): void => {
+  let queued = false,
+    /** Something else than the camera changed since the last refresh. */
+    changed = false;
+  const refresh = (): void => {
     if (!on || queued) return;
     queued = true;
     requestAnimationFrame(() => {
-      queued = false;
-      sync();
+      const moved = !changed;
+      queued = changed = false;
+      sync(moved);
     });
+  };
+  /** One refresh after the page's own controls have taken the change. */
+  const later = (): void => {
+    changed = true;
+    refresh();
   };
   for (const key of ['updateWorld', 'setBusy', 'syncControls', 'syncDisplayWidgets'] as const) {
     const run = actions[key] as (...args: unknown[]) => unknown;
@@ -638,7 +646,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   state.client.viewer.onCamera(() => {
     if (!on) return;
     clearTimeout(moving);
-    moving = window.setTimeout(later, 120);
+    moving = window.setTimeout(refresh, 120);
   });
 
   return {

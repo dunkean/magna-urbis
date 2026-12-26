@@ -134,6 +134,8 @@ const JUNCTION = 1.5;
 const LANDING = 8;
 /** A line meeting a road at a sine under this (about 20°) runs along it. */
 const ALONG = 0.34;
+/** A road never loses more than this (m) to a closed wall: a longer one stops before it. */
+const LOST_ROAD = 250;
 
 /** The walled circuits (a styled curtain with a closed path, as Rust `fortification::walled`). */
 function curtainsOf(layouts: readonly Layout[]): { ring: Point[]; gates: Point[]; half: number }[] {
@@ -153,7 +155,8 @@ export function wallFaceEnd(layouts: readonly Layout[]): (p: Point) => boolean {
 
 /** Invariant: a regional road never ends on a curtain away from its gates, nor at a `blind` point (the landing of
  * a deck that went). Such an end goes back to the road's last junction (a town street, another road, a deck) beyond
- * the blind stretch; a road with none goes whole. */
+ * the blind stretch; a short road with none goes whole. A long way to the last junction is the road to a real place:
+ * it stops where the blind stretch begins instead. */
 function backToJunctions(roads: Street[], layouts: readonly Layout[], blind: (p: Point) => boolean): Street[] {
   const lines = [...layouts.flatMap(l => l.streets.map(s => s.path)), ...roads.map(r => r.path)];
   const owner = lines.map((_, i) => i - (lines.length - roads.length));
@@ -172,7 +175,8 @@ function backToJunctions(roads: Street[], layouts: readonly Layout[], blind: (p:
     }, Infinity);
   /** The road from its first point to its last junction walked from its last point; undefined without one. */
   const trimEnd = (road: number, path: Point[], widths: number[]): { path: Point[]; widths: number[] } | undefined => {
-    let clear = false,
+    let clear: { i: number; q: Point } | undefined,
+      walked = 0,
       best: { i: number; q: Point; gap: number } | undefined;
     for (let i = path.length - 1; i > 0; i--) {
       const a = path[i],
@@ -183,19 +187,21 @@ function backToJunctions(roads: Street[], layouts: readonly Layout[], blind: (p:
       for (let k = i === path.length - 1 ? 1 : 0; k <= steps; k++) {
         const q = interpolate(a, b, k / steps);
         if (!clear) {
-          clear = !blind(q);
+          if (!blind(q)) clear = { i, q };
           continue;
         }
         // The junction: the nearest point to the street met, walked on while it gets nearer.
         const d = gap(road, q, u);
         if (best && !(d < best.gap)) break;
         if (d < Infinity) best = { i, q, gap: d };
+        else if (!best && k) walked += length / steps;
       }
       if (best && i > 1 && !(gap(road, path[i - 1], u) < best.gap)) break;
     }
-    if (!best) return undefined;
-    const kept = [...path.slice(0, best.i), best.q];
-    return kept.some((p, j) => j && !same(p, kept[j - 1])) ? { path: kept, widths: [...widths.slice(0, best.i), widths[best.i - 1] ?? widths[0]] } : undefined;
+    const end = walked > LOST_ROAD ? clear : best;
+    if (!end) return undefined;
+    const kept = [...path.slice(0, end.i), end.q];
+    return kept.some((p, j) => j && !same(p, kept[j - 1])) ? { path: kept, widths: [...widths.slice(0, end.i), widths[end.i - 1] ?? widths[0]] } : undefined;
   };
   return roads.flatMap((road, i) => {
     let piece: { path: Point[]; widths: number[] } | undefined = { path: road.path, widths: road.widths };

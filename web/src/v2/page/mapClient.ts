@@ -69,7 +69,13 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
 
   state.client.onNativeLost = () => actions.toast(RUNTIME_FALLBACK.nativeLost);
 
-  const groundAt = (sx: number, sy: number) => state.client.groundAt(sx, sy, $('#map').clientWidth, $('#map').clientHeight);
+  // The size of the map, read again only once it changed: reading it in every frame of a gesture laid the page out each time.
+  let mapSize: { width: number; height: number } | undefined;
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => (mapSize = undefined)).observe($('#map'));
+  const groundAt = (sx: number, sy: number) => {
+    const { width, height } = (mapSize ??= { width: $('#map').clientWidth, height: $('#map').clientHeight });
+    return state.client.groundAt(sx, sy, width, height);
+  };
   mountMeasureTool({ map: $('#map'), canvas: state.canvas, slot: $('.view-strip'), readout: $('#cursor-readout'), projection: () => state.client.viewer.projection(), groundAt, getHeight: () => state.world?.terrain.height, getMapSize: () => state.world?.mapSize });
   mountPinTool({
     map: $('#map'),

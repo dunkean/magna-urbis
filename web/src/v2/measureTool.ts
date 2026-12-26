@@ -87,7 +87,10 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
   let press: { id: number; x: number; y: number } | undefined;
   let drag: { index: number; moved: boolean; x: number; y: number } | undefined;
 
-  const local = (point: ClientPoint, rect = map.getBoundingClientRect()): Point => ({ x: point.clientX - rect.left, y: point.clientY - rect.top });
+  /** The place of the map in the page, read again only once it changed: reading it in every frame of a gesture made the page lay itself out each time. */
+  let place: DOMRect | undefined;
+  const rectOfMap = (): DOMRect => (place ??= map.getBoundingClientRect());
+  const local = (point: ClientPoint, rect = rectOfMap()): Point => ({ x: point.clientX - rect.left, y: point.clientY - rect.top });
   const toWorld = (p: Point): Point | undefined => api.groundAt(p.x, p.y);
   /** The screen pixel of a ground point; undefined behind the eye of a tilted view. */
   const toScreen = (projection: ScreenProjection, p: Point): [number, number] | undefined => {
@@ -103,7 +106,7 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
 
   function draw(): void {
     frame = 0;
-    const rect = pointer || cursor ? map.getBoundingClientRect() : undefined;
+    const rect = pointer || cursor ? rectOfMap() : undefined;
     const ground = pointer && local(pointer, rect);
     showReadout(ground && api.groundAt(ground.x, ground.y));
     if (!active) return;
@@ -302,6 +305,13 @@ export function mountMeasureTool(api: MeasureToolApi): { deactivate(): void } {
     if (active && e.isPrimary) cursor = (e.target as Element).closest('.measure-panel') ? undefined : pointer;
     schedule();
   });
+  const forget = (): void => {
+    place = undefined;
+  };
+  new ResizeObserver(forget).observe(map);
+  window.addEventListener('resize', forget);
+  window.addEventListener('scroll', forget, true);
+  map.addEventListener('pointerenter', forget);
   map.addEventListener('pointerleave', () => {
     pointer = cursor = undefined;
     schedule();

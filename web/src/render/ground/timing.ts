@@ -117,7 +117,8 @@ export class GroundTimer {
 
   poll(): number {
     const gl = this.gl;
-    if (!this.clock.extension || gl.isContextLost()) return 0;
+    // Nothing measured: asking the epoch would wait for the graphics process for no answer.
+    if (!this.pending.length || !this.clock.extension || gl.isContextLost()) return 0;
     this.invalidate(this.clock.current());
     let done = 0;
     for (const { query, epoch, sample, tile } of this.pending) {

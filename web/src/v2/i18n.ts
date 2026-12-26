@@ -98,38 +98,52 @@ function translateCatalogTemplate(source: string, target: Exclude<Language, 'en'
 }
 function isTranslatable(source: string): boolean {
   const text = source.trim();
-  return !!text && (Object.hasOwn(registeredMessages, text) || Object.hasOwn(interfaceEnglish, text) || Object.hasOwn(interfaceFrench, text) || Object.hasOwn(localeMessages.es, text) || translateRuntimeMessage(text, 'en') !== text || translateRuntimeMessage(text, 'fr') !== text);
+  // Numbers and signs read the same everywhere.
+  return (
+    /\p{L}/u.test(text) &&
+    (Object.hasOwn(registeredMessages, text) || Object.hasOwn(interfaceEnglish, text) || Object.hasOwn(interfaceFrench, text) || Object.hasOwn(localeMessages.es, text) || translateRuntimeMessage(text, 'en') !== text || translateRuntimeMessage(text, 'fr') !== text)
+  );
 }
+const ELEMENT = 1,
+  TEXT = 3;
 const protectedContent = '[data-l10n-keep],textarea,pre,code,script,style';
 /** Register only intentional UI copy; user content, form values and technical JSON stay untouched. */
 export function bindTree(root: ParentNode): void {
-  const walker = document.createTreeWalker(root as Node, NodeFilter.SHOW_TEXT);
-  const nodes: Text[] = [];
-  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
-  for (const node of nodes) {
-    const parent = node.parentElement;
-    if (!parent || parent.closest(protectedContent) || parent.closest('[data-i18n]') || !isTranslatable(node.data)) continue;
-    const source = node.data;
-    if (parent.childNodes.length === 1) {
-      parent.setAttribute('data-i18n', source);
-      parent.textContent = translate(source);
-    } else {
+  const element = 'closest' in root ? (root as Element) : undefined;
+  if (element?.closest(protectedContent)) return;
+  if (element) bindAttributes(element);
+  bindChildren(root, element, !!element?.closest('[data-i18n]'));
+}
+/** One descent: a protected element is left with all it holds, and `bound` says that a text belongs to an element already registered. */
+function bindChildren(parent: ParentNode, element: Element | undefined, bound: boolean): void {
+  let next: ChildNode | null;
+  for (let node = parent.firstChild; node; node = next) {
+    next = node.nextSibling;
+    if (node.nodeType === ELEMENT) {
+      const child = node as Element;
+      if (child.matches(protectedContent)) continue;
+      if (child.hasAttributes()) bindAttributes(child);
+      if (child.firstChild) bindChildren(child, child, bound || child.hasAttribute('data-i18n'));
+    } else if (element && !bound && node.nodeType === TEXT && isTranslatable((node as Text).data)) {
+      const source = (node as Text).data;
+      if (element.childNodes.length === 1) {
+        element.setAttribute('data-i18n', source);
+        element.textContent = translate(source);
+        return;
+      }
       const span = document.createElement('span');
       span.setAttribute('data-i18n', source);
       span.textContent = translate(source);
       node.replaceWith(span);
     }
   }
-  const elements = Array.from(root.querySelectorAll<HTMLElement>('*'));
-  if (root instanceof HTMLElement) elements.unshift(root);
-  for (const element of elements) {
-    if (element.closest(protectedContent)) continue;
-    for (const attr of ['aria-label', 'title', 'placeholder', 'alt']) {
-      const source = element.getAttribute(attr);
-      if (source && isTranslatable(source)) {
-        element.setAttribute(`data-i18n-${attr}`, source);
-        element.setAttribute(attr, translate(source));
-      }
+}
+function bindAttributes(element: Element): void {
+  for (const attr of ['aria-label', 'title', 'placeholder', 'alt']) {
+    const source = element.getAttribute(attr);
+    if (source && isTranslatable(source)) {
+      element.setAttribute(`data-i18n-${attr}`, source);
+      element.setAttribute(attr, translate(source));
     }
   }
 }
@@ -153,7 +167,7 @@ export function insertHTML(element: Element, position: InsertPosition, source: s
  * a text node's data change restyles nothing. */
 export function writeText(element: Element, text: string): void {
   const node = element.firstChild;
-  if (node && node === element.lastChild && node.nodeType === Node.TEXT_NODE) {
+  if (node && node === element.lastChild && node.nodeType === TEXT) {
     if ((node as Text).data !== text) (node as Text).data = text;
   } else element.textContent = text;
 }

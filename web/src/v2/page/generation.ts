@@ -157,7 +157,9 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
     let revision = state.projectRevision;
     const token = displayFollowUp.claim();
     let completed = false;
-    // A local edit's progressive display, still running when the page unlocks (E15).
+    // The picture of a stage that another one follows is not waited for: the next stage computes while it is drawn.
+    const drawnBehind = localEdit || (!!state.chained && !history && !terrainStage && ['terrain', 'region', 'roads'].includes(action));
+    // That progressive display, still running when the page unlocks (E15).
     let pendingDisplay: Promise<void> | undefined;
     let showStart: number | undefined;
     if (['terrain', 'region', 'settlements', 'town'].includes(action)) state.chain.clearCityResults();
@@ -264,7 +266,7 @@ export function createGenerationActions(state: PageState, actions: PageActions) 
       // The town-name spinners complement this card: generation owns it until the new picture is presented. A local
       // edit's revision is already set in the renderer: navigation, inspection and the next edit do not wait for its
       // progressive display (tiles, volumes, shadows); captures still wait for the exact end (`displaySettled`).
-      if (localEdit) pendingDisplay = displayedOrHidden(state.client.displaySettled());
+      if (drawnBehind) pendingDisplay = displayedOrHidden(state.client.displaySettled());
       else {
         if (!history) await displayedOrHidden(state.client.displaySettled());
         performance.measure('v2:show', { start: showStart });

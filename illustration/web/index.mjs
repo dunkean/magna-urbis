@@ -289,8 +289,8 @@ export function mountIllustration({ host, capture, prepareBattlemap, navigation,
   const gridded = (blob, job) => job.settings.output === 'battlemap' ? griddedPicture(blob, job.context, gridChoices()) : blob;
   /** Draws the grid over the picture in sight, whatever its size on screen. */
   function overlayGrid() {
-    const overlay = $('[data-grid-overlay]'), image = $('[data-source]'), choices = gridChoices(), box = $('.illustration-preview').getBoundingClientRect();
-    overlay.hidden = field('output').value !== 'battlemap' || choices.grid === 'none' || !snapshot || image.hidden || !image.naturalWidth || !box.width;
+    const overlay = $('[data-grid-overlay]'), image = $('[data-source]'), choices = gridChoices(), shown = field('output').value === 'battlemap' && choices.grid !== 'none' && !!snapshot && !image.hidden && !!image.naturalWidth, box = shown ? $('.illustration-preview').getBoundingClientRect() : { width: 0 };
+    overlay.hidden = !box.width;
     if (overlay.hidden) return;
     const place = image.getBoundingClientRect(), scale = Math.min(place.width / image.naturalWidth, place.height / image.naturalHeight), width = image.naturalWidth * scale, height = image.naturalHeight * scale, ratio = Math.min(2, devicePixelRatio || 1);
     Object.assign(overlay.style, { left: `${place.x - box.x + (place.width - width) / 2}px`, top: `${place.y - box.y + (place.height - height) / 2}px`, width: `${width}px`, height: `${height}px` });

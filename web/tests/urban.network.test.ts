@@ -226,6 +226,23 @@ describe('regional geometry outside native urban quarters', () => {
       [walled],
     );
     expect(xPaths(gated)).toEqual([[-80, 0]]);
+    // A long road without any junction stops before the wall instead of vanishing from the map.
+    const alone = outsideUrbanStreets(
+      [
+        {
+          ...through,
+          path: [
+            { x: -3000, y: 50 },
+            { x: 50, y: 50 },
+          ],
+        },
+      ],
+      [walled],
+    );
+    expect(alone).toHaveLength(1);
+    expect(alone[0].path[0].x).toBe(-3000);
+    expect(alone[0].path.at(-1)!.x).toBeGreaterThan(-30);
+    expect(alone[0].path.at(-1)!.x).toBeLessThan(-12);
   });
 
   it('converts regional roads with type-only imports and accepts no road network', () => {
