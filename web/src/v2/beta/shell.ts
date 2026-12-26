@@ -394,18 +394,25 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   seasons.append(...seasonButtons, month, monthSaid);
   view.append(folding('view', 'the view bar', [view, seasons]));
 
-  // A message of the page stands above the tools, however tall their tray is.
+  // Everything is measured before anything is written: a height inherited by the whole page makes the next measure restyle it.
+  const inherit = (name: string, height: number): void => {
+    if (document.body.style.getPropertyValue(name) !== `${height}px`) document.body.style.setProperty(name, `${height}px`);
+  };
   const place = (): void => {
-    document.body.style.setProperty('--bt-dock', `${tools.dock.offsetHeight}px`);
+    const dock = tools.dock.offsetHeight,
+      season = seasons.offsetHeight,
+      beside = (innerWidth - tools.dock.offsetWidth) / 2 - 36,
+      stacked = !compact.matches && beside < Math.max(view.offsetWidth, scale.offsetWidth),
+      from = title.offsetLeft + title.offsetWidth + 12,
+      to = top.offsetLeft - 12;
+    // A message of the page stands above the tools, however tall their tray is.
+    inherit('--bt-dock', dock);
     // The camera stands on the seasons, or in their place when they are folded away.
-    document.body.style.setProperty('--bt-seasons', `${seasons.offsetHeight && seasons.offsetHeight + 10}px`);
+    inherit('--bt-seasons', season && season + 10);
     // The bars of the corners go above the tools as soon as the row is too narrow for the three.
-    const beside = (innerWidth - tools.dock.offsetWidth) / 2 - 36;
-    document.body.classList.toggle('beta-stacked', !compact.matches && beside < Math.max(view.offsetWidth, scale.offsetWidth));
+    document.body.classList.toggle('beta-stacked', stacked);
     // The search keeps to what the title and the undo leave, whatever the length of their words.
-    const from = title.offsetLeft + title.offsetWidth + 12,
-      to = top.offsetLeft - 12,
-      width = Math.min(560, innerWidth - 1010 > 300 ? innerWidth - 1010 : 300, to - from);
+    const width = Math.min(560, innerWidth - 1010 > 300 ? innerWidth - 1010 : 300, to - from);
     if (compact.matches || width < 1) return search.removeAttribute('style');
     search.style.width = `${width}px`;
     search.style.left = `${Math.max(from + width / 2, Math.min(to - width / 2, innerWidth / 2))}px`;

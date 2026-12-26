@@ -19,8 +19,11 @@ const registeredMessages: Record<string, { en: string; fr: string }> = Object.cr
 /** English source strings that exist in the interface catalogue: French is the reverse lookup of interfaceEnglish. */
 const reverseInterface = new Map<string, string>();
 for (const [fr, en] of Object.entries(interfaceEnglish)) if (!reverseInterface.has(en)) reverseInterface.set(en, fr);
+/** Whether a text has a translation: the same option names come back in many lists, each is looked up once, until a module registers new ones. */
+const translatable = new Map<string, boolean>();
 /** Feature modules register intentional UI copy without translating user values. */
 export function registerMessages(messages: Record<string, { en: string; fr: string }>): void {
+  translatable.clear();
   for (const [key, message] of Object.entries(messages)) {
     const normalized = { en: message.en.trim(), fr: message.fr.trim() };
     registeredMessages[key.trim()] = normalized;
@@ -98,6 +101,11 @@ function translateCatalogTemplate(source: string, target: Exclude<Language, 'en'
 }
 function isTranslatable(source: string): boolean {
   const text = source.trim();
+  let known = translatable.get(text);
+  if (known === undefined) translatable.set(text, (known = hasTranslation(text)));
+  return known;
+}
+function hasTranslation(text: string): boolean {
   // Numbers and signs read the same everywhere.
   return /\p{L}/u.test(text) && (Object.hasOwn(registeredMessages, text) || Object.hasOwn(interfaceEnglish, text) || Object.hasOwn(interfaceFrench, text) || isCatalogueText(text) || translateRuntimeMessage(text, 'en') !== text || translateRuntimeMessage(text, 'fr') !== text);
 }

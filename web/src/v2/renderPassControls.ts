@@ -71,6 +71,9 @@ registerMessages({
   'Lighting and effects': { en: 'Lighting and effects', fr: 'Lumière et effets' },
 });
 
+/** Its popover is open, or the settings window of the new interface shows it (`bt-on`). The visibility itself lays the page out: it is asked last. */
+export const advancedPanelShown = (panel: HTMLElement): boolean => panel.matches(':popover-open, .bt-on') && panel.checkVisibility();
+
 /** Settings-only UI: no frame listener, no generated geometry, no new graphics pass. */
 /** `sections`: other cards of the panel the section index lists before the themes, in their place at the top of the grid (the style definition). */
 export function mountRenderPassControls(panel: HTMLElement, api: { getSettings(): V2Settings; onChange(): void; onLabels?(): void; sections?: () => readonly IndexedSection[] }) {
@@ -254,7 +257,7 @@ export function mountRenderPassControls(panel: HTMLElement, api: { getSettings()
   function sync() {
     names.sync();
     index.sync();
-    if (!panel.checkVisibility()) return;
+    if (!advancedPanelShown(panel)) return;
     const appearance = renderControlValues(api.getSettings()),
       recipe = appearance.composition!;
     const mode = document.getElementById('view3d')?.getAttribute('aria-pressed') === 'true' ? '3D' : '2D';

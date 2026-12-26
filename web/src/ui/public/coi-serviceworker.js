@@ -37,6 +37,8 @@ if (typeof window !== 'undefined') {
     shouldRegister: () => !desktop && setting !== 'off' && setting !== 'pool',
     shouldDeregister: () => desktop,
     coepCredentialless: () => !!(window.chrome || window.netscape),
+    // Once the worker is active: a page reloaded while it installs is not controlled, and has to be reloaded again.
+    doReload: () => navigator.serviceWorker.ready.then(() => window.location.reload()),
     quiet: true,
     ...window.coi,
   };

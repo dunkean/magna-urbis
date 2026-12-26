@@ -3,7 +3,7 @@ import type { V2Settings } from './contracts';
 import type { World } from '../gen/types';
 import { CULTURE_GROUPS, cultureGroup, installCultureBrowser } from './cultureBrowser';
 import { advancedPanel } from './advancedPanel';
-import { mountRenderPassControls } from './renderPassControls';
+import { advancedPanelShown, mountRenderPassControls } from './renderPassControls';
 import { mountSectionIndex } from './sectionIndex';
 import { editorButtonIcon } from './editorIcons';
 import { mountSettlementPopulationPanel } from './settlementPopulationPanel';
@@ -240,13 +240,13 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   sharedBuildings.className = 'stage-quick';
   sharedBuildings.append(townLayers, quality.element);
   $('.view-strip').append(sharedBuildings);
-  const studio = mountStyleStudio({ getSettings: api.getSettings, getWorld: api.getWorld, appearance: api.appearance, toast: api.toast, isOpen: () => mapAdvanced.panel.checkVisibility() });
+  const studio = mountStyleStudio({ getSettings: api.getSettings, getWorld: api.getWorld, appearance: api.appearance, toast: api.toast, isOpen: () => advancedPanelShown(mapAdvanced.panel) });
   // A closed panel skips its syncs (they resolve the appearance): it catches up when it opens. The new interface shows
   // the panel without its popover, and sends the same event (beta/settings.ts).
   mapAdvanced.panel.addEventListener('toggle', () => studio.sync());
   // The layer order and 2D/3D transition rules of the style on screen, read from the renderer (style/definition.ts);
   // the "Layers" button beside the gear opens the panel at that card.
-  const definition = mountStyleDefinition({ getSettings: api.getSettings, getWorld: api.getWorld, view: api.view, toast: api.toast, isOpen: () => mapAdvanced.panel.checkVisibility() });
+  const definition = mountStyleDefinition({ getSettings: api.getSettings, getWorld: api.getWorld, view: api.view, toast: api.toast, isOpen: () => advancedPanelShown(mapAdvanced.panel) });
   mapAdvanced.panel.addEventListener('toggle', () => definition.sync());
   mapAdvanced.button.after(
     styleDefinitionButton(() => {

@@ -73,7 +73,9 @@ function languageFiles(): Plugin {
         const needed = new Set([main.fileName]);
         for (const name of needed) for (const next of chunks.find(chunk => chunk.fileName === name)?.imports ?? []) needed.add(next);
         const styles = new Set([...needed].flatMap(name => [...(chunks.find(chunk => chunk.fileName === name)?.viteMetadata?.importedCss ?? [])]));
-        return [...[...needed].map(name => ({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: `./${name}` } })), ...[...styles].map(name => ({ tag: 'link', attrs: { rel: 'stylesheet', crossorigin: true, href: `./${name}` } }))];
+        // A first visit reloads once to become isolated (coi-serviceworker.js): what it asked for before that would be thrown away.
+        const ask = `if (window.crossOriginIsolated !== false || !navigator.serviceWorker) for (const name of ${JSON.stringify([...needed])}) document.head.append(Object.assign(document.createElement('link'), { rel: 'modulepreload', crossOrigin: '', href: './' + name }));`;
+        return [{ tag: 'script', children: ask }, ...[...styles].map(name => ({ tag: 'link', attrs: { rel: 'stylesheet', crossorigin: true, href: `./${name}` } }))];
       },
     },
     resolveId: id => (id.startsWith(PREFIX) ? `\0${id}` : null),
