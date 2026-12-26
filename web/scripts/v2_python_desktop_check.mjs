@@ -89,7 +89,7 @@ try {
   });
   assert.equal(reuse.success, true, `Could not reuse the existing Python service: ${reuse.message}`);
   assert.match(reuse.message, /reuse/i);
-  await page.locator('#hardware-open').click();
+  await page.locator('#hardware-open').evaluate(button => button.click());
   // Start from procedural: the bug was selecting Python without first clicking the neural source button.
   await page.locator('#exec-neural').selectOption('python');
   await page.waitForFunction(() => document.querySelector('#terrain-source')?.value === 'neural-python');

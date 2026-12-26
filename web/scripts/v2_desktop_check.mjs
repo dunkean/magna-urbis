@@ -122,7 +122,7 @@ try {
   page.setDefaultTimeout(timeout);
   await page.locator('#terrain-only').waitFor({ state: 'attached', timeout });
   await page.locator('#boot-splash').waitFor({ state: 'detached', timeout });
-  await page.locator('#hardware-open').waitFor({ state: 'visible', timeout });
+  await page.locator('#hardware-open').waitFor({ state: 'attached', timeout });
   const isolationWorker = await page.evaluate(async () => {
     const workers = await navigator.serviceWorker?.getRegistrations();
     return workers?.some(registration => registration.active?.scriptURL.endsWith('/coi-serviceworker.js')) ?? false;
@@ -179,7 +179,8 @@ try {
   assert.equal(resolve(status.dataDir).toLowerCase(), resolve(data).toLowerCase());
   assert.equal(resolve(status.cacheDir).toLowerCase(), resolve(cache).toLowerCase());
   for (const name of ['terrain', 'illustration']) assert.equal(status.components.find(item => item.component === name)?.installed, false, `${name} must start absent`);
-  await page.locator('#hardware-open').click();
+  // The default interface keeps this button out of sight and presses it from its menu.
+  await page.locator('#hardware-open').evaluate(button => button.click());
   const panel = page.locator('.desktop-modules');
   await panel.evaluate(element => {
     for (let parent = element.parentElement; parent; parent = parent.parentElement) if (parent instanceof HTMLDetailsElement) parent.open = true;

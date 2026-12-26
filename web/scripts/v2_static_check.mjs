@@ -53,7 +53,7 @@ try {
     }
     result.missing.push(response.url());
   });
-  await page.goto(`${base}index.html?lang=fr`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${base}index.html?ui=full&lang=fr`, { waitUntil: 'domcontentloaded' });
   // Pages serves plain HTTP headers. Wait for the isolation service worker's reload
   // before requesting generation, so this test exercises the published threaded runtime.
   await page.waitForFunction(() => crossOriginIsolated, null, { timeout: 30000 });
