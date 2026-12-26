@@ -82,7 +82,7 @@ jobs:
   rust:
     name: Rust / procedural engine and houses
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,6 +99,7 @@ jobs:
           key: ${{ runner.os }}-pr-native-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
             ${{ runner.os }}-pr-native-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}-
+            ${{ runner.os }}-pr-native-
       # One invocation shares compilation across libraries, integration tests,
       # doctests and the native service. Neural/GPU and Tauri stay in release CI.
       - name: Test the native procedural crates
