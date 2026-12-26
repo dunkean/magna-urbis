@@ -4,8 +4,10 @@
  * so another style, season or ambience fills another table on the CPU (slotLooks, a few microseconds a slot) and keeps
  * every mesh. A table grows with the slots of the levels built since, uploaded by rows: no upload per frame.
  */
-import { slotLooks, LOOK_TABLE_WIDTH, type BuildingColorSlots, type BuildingPaint } from './buildingsMesh';
+import { slotLooks, LOOK_TABLE_WIDTH, type BuildingColorSlots, type BuildingPaint, type ColorSlot } from './buildingsMesh';
 import { cityPaletteLook } from '../style/cityPalette';
+
+const sameMaterials = (a: BuildingPaint['materials'], b: BuildingPaint['materials']): boolean => a === b || (a.length === b.length && a.every((material, i) => material === b[i]));
 
 /** Slots filled between two looks at the clock. */
 const FILL_CHUNK = 512;
@@ -21,6 +23,10 @@ export class BuildingLookTable {
   private readonly dirtyRows = new Set<number>();
   /** The next slot to paint again (repaint). */
   private repainted = Infinity;
+  /** What each slot was last painted from, besides the look the key names: the town item of its building
+   * (city/model/buildingsReuse.ts keeps those an edit left alone), or the paint of the structures, and the snow line. */
+  private readonly sources: unknown[] = [];
+  private readonly snowLines: (number | undefined)[] = [];
   texture?: WebGLTexture;
   readonly inset: boolean;
   private readonly width: number;
@@ -39,6 +45,25 @@ export class BuildingLookTable {
     if (index < this.filled) this.reused.add(index);
   }
 
+  private sourceOf(building: ColorSlot['building']): unknown {
+    return this.paint.look?.item(building.id) ?? this.paint.structureColor;
+  }
+
+  private paintSlots(slots: BuildingColorSlots, from: number, to: number): void {
+    slotLooks(slots, from, to, this.paint, this.data, this.inset);
+    let last: ColorSlot['building'] | undefined, source: unknown, snow: number | undefined;
+    for (let i = from; i < to; i++) {
+      const building = slots.list[i]?.building;
+      if (building && building !== last) {
+        last = building;
+        source = this.sourceOf(building);
+        snow = this.paint.snowAltitudes.get(building.id);
+      }
+      this.sources[i] = building && source;
+      this.snowLines[i] = building && snow;
+    }
+  }
+
   /** Fills the slots added since, until `deadline` (performance.now()); true once every slot has its paint. */
   fill(slots: BuildingColorSlots, deadline: number): boolean {
     const count = slots.length;
@@ -50,14 +75,14 @@ export class BuildingLookTable {
     }
     let repainted = 0;
     for (const index of this.reused) {
-      slotLooks(slots, index, index + 1, this.paint, this.data, this.inset);
+      this.paintSlots(slots, index, index + 1);
       this.reused.delete(index);
       this.dirtyRows.add(Math.floor(index / LOOK_TABLE_WIDTH));
       if (++repainted % FILL_CHUNK === 0 && performance.now() >= deadline) return false;
     }
     while (this.filled < count) {
       const to = Math.min(count, this.filled + FILL_CHUNK);
-      slotLooks(slots, this.filled, to, this.paint, this.data, this.inset);
+      this.paintSlots(slots, this.filled, to);
       this.filled = to;
       if (to < count && performance.now() >= deadline) return false;
     }
@@ -67,6 +92,8 @@ export class BuildingLookTable {
   /** The table goes on with another composition of the same town (an edit) in the same look: its paint stays on screen
    * and `repaint` goes through it again. */
   carry(paint: BuildingPaint): void {
+    const { appearance, materials } = this.paint;
+    if (!sameMaterials(materials, paint.materials) || JSON.stringify(appearance) !== JSON.stringify(paint.appearance)) this.sources.length = 0;
     this.paint = paint;
     this.repainted = 0;
   }
@@ -74,13 +101,34 @@ export class BuildingLookTable {
   /** Paints a carried table again until `deadline`, for the few buildings the town looks at differently after the edit;
    * true once every slot was seen. The rows that changed go with the next upload. */
   repaint(slots: BuildingColorSlots, deadline: number): boolean {
+    let last: ColorSlot['building'] | undefined, source: unknown, snow: number | undefined;
+    /** The first slot from `at` on whose paint holds (or does not). */
+    const seek = (at: number, end: number, held: boolean): number => {
+      for (; at < end; at++) {
+        const building = slots.list[at]?.building;
+        if (building && building !== last) {
+          last = building;
+          source = this.sourceOf(building);
+          snow = this.paint.snowAltitudes.get(building.id);
+        }
+        if ((!building || (at in this.sources && this.sources[at] === source && this.snowLines[at] === snow)) === held) break;
+      }
+      return at;
+    };
     while (this.repainted < this.filled) {
       const row = Math.floor(this.repainted / LOOK_TABLE_WIDTH),
-        from = row * this.width * 4,
+        end = Math.min(this.filled, (row + 1) * LOOK_TABLE_WIDTH);
+      let at = seek(this.repainted, end, false);
+      this.repainted = (row + 1) * LOOK_TABLE_WIDTH;
+      if (at >= end) continue;
+      const from = row * this.width * 4,
         to = from + this.width * 4,
         before = this.data.slice(from, to);
-      slotLooks(slots, this.repainted, Math.min(this.filled, (row + 1) * LOOK_TABLE_WIDTH), this.paint, this.data, this.inset);
-      this.repainted = (row + 1) * LOOK_TABLE_WIDTH;
+      while (at < end) {
+        const stop = seek(at, end, true);
+        this.paintSlots(slots, at, stop);
+        at = seek(stop, end, false);
+      }
       for (let i = from; i < to; i++)
         if (!Object.is(this.data[i], before[i - from])) {
           this.dirtyRows.add(row);

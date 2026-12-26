@@ -5,7 +5,7 @@
  */
 import type { Point, Shape } from '../../../../../rust/bridge/urban';
 import type { PlacementBatch, PlacedBuilding } from '../../../../../rust/bridge/urbanArchitecture';
-import { buildingHeat, roofSnowPatches, roofSnowRidgeMelt, roofSnowShare } from '../../roofSnow';
+import { buildingHeat, roofSnowPatches, roofSnowRidgeMelt, roofSnowShare, snowLine } from '../../roofSnow';
 import { splitRoofOutline } from '../../roofOutline';
 import { COVER_GRAINS, roofCourseDirection, roofGrain as roofGrainFamily } from '../../buildingMaterials';
 // enclosures hook (cityLotEnclosures.ts)
@@ -96,7 +96,8 @@ export function cityBuildingCulture(building: PlacedBuilding, plan?: CityScene):
 }
 /** Snow uses the mean altitude of each layout. A changed mean also invalidates roof paint outside a local edit. */
 export const snowLevelsOf = new WeakMap<readonly CityBuilding[], string>();
-/** Snow line of each item: the mean ground of its town. */
+/** Snow line of each item: the mean ground of its town. An item kept from an earlier build (buildingsReuse.ts) is copied
+ * when its town's line moved: the picture on screen still draws the old one. */
 export function citySnowAltitudes(items: CityBuilding[], plan?: CityScene): void {
   const altitudes = new Map<number, { sum: number; count: number }>();
   for (const b of items) {
@@ -106,12 +107,13 @@ export function citySnowAltitudes(items: CityBuilding[], plan?: CityScene): void
     a.count++;
     altitudes.set(town, a);
   }
-  snowLevelsOf.set(items, JSON.stringify([...altitudes].sort((a, b) => a[0] - b[0]).map(([key, v]) => [key, v.sum / v.count])));
-  for (const b of items) {
-    const town = b.parcel === undefined ? -1 : (plan?.parcels[b.parcel]?.layout ?? -1),
-      a = altitudes.get(town)!;
-    b.snowAltitude = a.sum / a.count;
-  }
+  const lines = new Map([...altitudes].sort((a, b) => a[0] - b[0]).map(([key, v]) => [key, snowLine(v.sum / v.count)]));
+  snowLevelsOf.set(items, JSON.stringify([...lines]));
+  items.forEach((b, i) => {
+    const line = lines.get(b.parcel === undefined ? -1 : (plan?.parcels[b.parcel]?.layout ?? -1))!;
+    if (b.snowAltitude === undefined) b.snowAltitude = line;
+    else if (b.snowAltitude !== line) items[i] = { ...b, snowAltitude: line };
+  });
 }
 /** Spatial bins of the items (same boxes as `buildCityBuildings`). */
 export const cityBuildingBins = (items: readonly CityBuilding[]): SpatialBins =>

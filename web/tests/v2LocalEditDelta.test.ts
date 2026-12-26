@@ -85,7 +85,15 @@ it.each(['main', 'other'])('names the changed objects of %s with full-run identi
     created = house(key + '-new', key === 'main' ? 240 : 750);
   const snapshot = { ...current, scene: { ...current.scene!, buildings: [unchanged, created] } };
   const next = { ...previous, debug: { ...previous.debug, v2RustCities: { ...cities, [key]: snapshot } } };
+  // The engine projects the edited town anew: the same streets, without the marks of the naming.
+  const place = next.settlements!.find(place => place.key === key)!,
+    source = world.settlements!.find(place => place.key === key)!.urban!,
+    urban = { ...structuredClone(source), streets: source.streets.map(({ ...street }) => (delete (street as { nameKey?: string }).nameKey, street)) };
+  next.settlements = next.settlements!.map(other => (other === place ? { ...place, urban } : other));
+  if (key === 'main') next.urban = urban;
   const local = renameLocalTown(previous, next, settings, key);
+  const kept = (w: World) => (key === 'main' ? w.urban! : w.settlements!.find(place => place.key === key)!.urban!).streets;
+  expect(kept(local)).toBe(kept(previous));
   const full = renameMap(next, settings);
   const labels = (w: World) => new Map(w.names!.entries.map(entry => [entry.id, entry]));
   const before = labels(previous),

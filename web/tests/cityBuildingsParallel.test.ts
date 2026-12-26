@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { buildCityBuildings } from '../src/render/cityCanvas';
+import { keepCityBuildings, reuseCityBuildings } from '../src/render/city/model/buildingsReuse';
+import { buildCityScene } from '../src/render/city/model/scene';
 import { buildCityBuildingsParallel, cityBuildingsChunk, cityBuildingsShare, mergeCityBuildingChunks, prewarmCityBuildingWorkers, releaseCityBuildingWorkers, type CityBuildingsTask } from '../src/render/cityBuildingsParallel';
 import { decodeCitySiteVisuals } from '../src/render/cityDisplayBuffers';
 import { siteVisualScene } from '../src/ui/urbanSilhouettes';
@@ -93,6 +95,25 @@ describe('parallel city buildings', () => {
       vi.unstubAllGlobals();
     }
     expect(workers.every(w => w.terminated)).toBe(true);
+  });
+
+  it('keeps the drawing of the houses an edit gave back, and equals a whole build', () => {
+    const scene = batch(),
+      plan = buildCityScene([], []),
+      options = { roofs: true, native: false },
+      first = buildCityBuildings(scene, plan, options);
+    expect(reuseCityBuildings(scene, plan, options)).toBeUndefined();
+    keepCityBuildings(first, options);
+    const changed = structuredClone(scene.buildings[4]);
+    (changed as unknown as { programme: { massing: { roof: string }[] } }).programme.massing[0].roof = 'hip';
+    const edited = { ...scene, buildings: [...scene.buildings.filter((_, i) => i !== 4), changed] },
+      again = reuseCityBuildings(edited, plan, options)!,
+      whole = buildCityBuildings(edited, plan, options);
+    expect(again.items).toEqual(whole.items);
+    expect(again.roofs).toEqual(whole.roofs);
+    expect([...again.byId]).toEqual([...whole.byId]);
+    expect(again.items.filter(item => first.items.includes(item))).toHaveLength(whole.items.length - 1);
+    expect(reuseCityBuildings(edited, plan, { ...options, roofs: false })).toBeUndefined();
   });
 
   it('merges the worker shares into exactly the one-thread build', () => {

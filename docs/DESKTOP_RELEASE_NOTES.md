@@ -1,6 +1,7 @@
 ## Alpha 0.3.29
 
 - The first town preview of a visit in Azgaar's Fantasy Map Generator appears half a second sooner on a home connection: it starts with a little over half of the engine, and the rest comes while the town is made. The town is the same.
+- A changed house appears about a third sooner in a large town: the names, the drawing and the colours of the other houses are kept, and so are the fences when the house keeps its outline.
 
 ## Alpha 0.3.28
 

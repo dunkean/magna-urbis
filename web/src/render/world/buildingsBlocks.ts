@@ -22,6 +22,7 @@ import { showsCraftedHouses, type UrbanBuildingAppearance } from '../urbanBuildi
 import { farTreeBuilding, fungalLowBuilding } from '../craftedRoofMesh';
 import { buildingBatches, buildingBounds, buildingGround, type BuildingBounds, type BuildingColorSlots, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
 import type { WorldRelief } from './contract';
+import { snowLine } from '../roofSnow';
 import type { VolumeTownLook } from '../city/buildingLook';
 import { VIEW_DEPTH_MAX } from './viewDepth';
 import type { RoofMode } from '../roofMode';
@@ -223,7 +224,7 @@ export class TownAltitudes {
   get(id: string): number | undefined {
     const owner = this.owners.get(id),
       town = owner === undefined ? undefined : this.towns.get(owner);
-    return town ? (town.count ? town.sum / town.count : 0) : undefined;
+    return town ? (town.count ? snowLine(town.sum / town.count) : 0) : undefined;
   }
 }
 

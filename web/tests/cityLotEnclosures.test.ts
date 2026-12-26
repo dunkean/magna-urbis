@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { isDeepStrictEqual } from 'node:util';
 import * as work from '../src/render/workCount';
 import { buildCityScene } from '../src/render/cityCanvas';
-import { buildYardEnclosures, type YardHouse } from '../src/render/cityLotEnclosures';
+import { buildYardEnclosures, updateYardEnclosures, type YardHouse } from '../src/render/cityLotEnclosures';
 import { city3dLotEnclosures } from '../src/render/city3d/yards';
 import { yardRuns, yardStyle } from '../src/render/yardStyle';
 import { UrbanBuildingPass, type Batch } from '../src/render/city3d/buildingPass';
@@ -105,6 +105,26 @@ describe('house yards', () => {
       counter.mockRestore();
     }
   });
+  it('keeps the fences of a town whose edited house stands on the same ground', () => {
+    const { scene, houses } = fixture(),
+      shown = (list: YardHouse[]) => {
+        const plan = { ...scene };
+        updateYardEnclosures(plan, {}, () => list);
+        return plan;
+      },
+      first = shown(houses);
+    // An edited house is another record, at the end of its town.
+    const roof = shown([...houses.slice(1), { ...houses[0], footprint: structuredClone(houses[0].footprint) }]);
+    expect(first.lotEnclosures!.length).toBeGreaterThan(0);
+    expect(roof.lotEnclosures).toBe(first.lotEnclosures);
+    const wider = [...houses.slice(1), { ...houses[0], footprint: [rect(0, 3, 18, 12)] }],
+      moved = shown(wider),
+      whole = buildYardEnclosures(scene, wider);
+    expect(moved.lotEnclosures).not.toBe(first.lotEnclosures);
+    expect(moved.lotEnclosures).toEqual(whole.enclosures);
+    expect(moved.lotYards).toEqual(whole.yards);
+  });
+
   it('partition the block: neighbours share one line, no strip between them', () => {
     const f = fixture(),
       r = buildYardEnclosures(f.scene, f.houses);

@@ -1204,10 +1204,34 @@ export function buildYardEnclosures(scene: CityScene, houses: readonly YardHouse
 }
 
 const YARDS = new WeakMap<CityScene, object>();
+/** The yards last derived for a plan's parcels, with the houses they stand round. */
+const LAST_YARDS = new WeakMap<object, { layouts: object; houses: readonly YardHouse[]; result: YardGeometry }>();
+/** Whether two records of one house shape the same yard: a new roof, storey or colour leaves every fence where it is. */
+const sameYardHouse = (a: YardHouse | undefined, b: YardHouse): boolean => {
+  if (a === b) return true;
+  const inputs = (house: YardHouse): string => JSON.stringify([house.parcel_id, house.farm, house.enclosure, house.cluster, house.programme?.farmstead, house.footprint]);
+  return !!a && inputs(a) === inputs(b);
+};
+function yardsOf(scene: CityScene, houses: readonly YardHouse[]): YardGeometry {
+  const held = LAST_YARDS.get(scene.parcels);
+  if (held && held.layouts === scene.layouts && held.houses.length === houses.length) {
+    const kept = new Set(held.houses),
+      fresh = houses.filter(house => !kept.delete(house));
+    // An edited house moves to the end of its town: the records that left are found by their lot.
+    const gone = new Map([...kept].map(house => [house.parcel_id, house]));
+    if (gone.size === fresh.length && fresh.every(house => sameYardHouse(gone.get(house.parcel_id), house))) {
+      held.houses = houses;
+      return held.result;
+    }
+  }
+  const result = buildYardEnclosures(scene, houses);
+  LAST_YARDS.set(scene.parcels, { layouts: scene.layouts, houses, result });
+  return result;
+}
 /** Source identity changes only with retained buildings, not on camera/colour updates. */
 export function updateYardEnclosures(scene: CityScene, source: object, houses: () => readonly YardHouse[]): void {
   if (YARDS.get(scene) === source) return;
-  const result = buildYardEnclosures(scene, houses());
+  const result = yardsOf(scene, houses());
   scene.lotEnclosures = scene.fixedLotEnclosures?.length ? [...scene.fixedLotEnclosures, ...result.enclosures] : result.enclosures;
   scene.lotYards = result.yards;
   YARDS.set(scene, source);

@@ -2,6 +2,10 @@ import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import type { HistoricalBuildingCondition } from '../../../rust/bridge/urbanArchitecture';
 import type { PaletteRgb } from './buildingPalette';
 
+/** The altitude the snow of a town is read at, to ten centimetres: one house changed does not move it, nor the paint of
+ * every other roof. */
+export const snowLine = (mean: number): number => Math.round(mean * 10) / 10;
+
 /** Retained parcel identities start with their owning layout. Sample one mean
  * altitude for the whole town, rather than changing snow at each house. */
 export function townRoofAltitudes(buildings: readonly { id: string; parcel_id?: string; ground_z_m?: number }[]): Map<string, number> {
@@ -19,7 +23,7 @@ export function townRoofAltitudes(buildings: readonly { id: string; parcel_id?: 
   return new Map(
     buildings.map(b => {
       const town = towns.get(owner(b))!;
-      return [b.id, town.count ? town.sum / town.count : 0];
+      return [b.id, town.count ? snowLine(town.sum / town.count) : 0];
     }),
   );
 }

@@ -2,6 +2,7 @@
 import type { World } from '../gen/types';
 import type { ExportLayers } from '../render/exportLayers';
 import { buildCityBuildings } from '../render/city/model/buildings';
+import { keepCityBuildings, reuseCityBuildings } from '../render/city/model/buildingsReuse';
 import { buildCityScene, cityGroundSubjects } from '../render/city/model/scene';
 import type { Box, CityBuilding, CityBuildings, CityLayers, CityScene } from '../render/city/model/contract';
 import { DEFAULT_LAYERS } from '../render/city/gl/styleTables';
@@ -143,12 +144,15 @@ export async function createNativeCityMapAsync(world: World, deferRoofs = false,
   try {
     for (const [i, city] of cities.entries()) {
       const native = usesNativeHouseRenderer(city.scene);
-      let made = kept[i] ? kept[i].buildings : native ? undefined : await buildCityBuildingsParallel(city.scene, plans[i], city.sites, { roofs: roofs(city), batchBuildings });
+      const options = { roofs: roofs(city), native };
+      let made = kept[i] ? kept[i].buildings : city.scene && reuseCityBuildings(city.scene, plans[i], options);
+      if (!made && !kept[i] && !native) made = await buildCityBuildingsParallel(city.scene, plans[i], city.sites, { roofs: roofs(city), batchBuildings });
       if (!made && city.scene) {
         // Built on the page, one town at a time, and kept like the others for the next map.
-        made = buildCityBuildings(city.scene, plans[i], { roofs: roofs(city), native });
+        made = buildCityBuildings(city.scene, plans[i], options);
         await new Promise(resolve => setTimeout(resolve));
       }
+      if (made && !kept[i]) keepCityBuildings(made, options);
       if (!kept[i]) preparedTowns.set(city, { ground, roofs: roofs(city), plan: plans[i], buildings: made });
       buildings.push(made);
     }

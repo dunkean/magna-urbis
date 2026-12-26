@@ -75,6 +75,30 @@ describe('look tables of the tilted town', () => {
     expect(table.data).toEqual(fresh.data);
   });
 
+  it('goes through the changed houses only when an edit kept the town items of the others', () => {
+    const { source, scene, grouping, block, seat, plain } = fixture();
+    const slots = new BuildingColorSlots(),
+      items = buildCityBuildings({ buildings: [source] }).items,
+      frame = roofFrame({ palette: 'cadastre', buildings: { items } } as unknown as Parameters<typeof roofFrame>[0]),
+      look = (item: (typeof items)[number]) => ({ frame, item: (id: string) => (id === item.id ? item : undefined) });
+    const before = worldPaint(scene, plain, grouping.altitudes, look(items[0]), slots);
+    blockPart(block, 0, before, seat, 0, block.buildings.length);
+    const table = new BuildingLookTable('town', before);
+    table.fill(slots, Infinity);
+    const shown = table.data.slice();
+    table.data.fill(0.5);
+    // The new look can come before the new scene, and the former town is gone by then.
+    before.look = undefined;
+    table.carry(worldPaint(scene, plain, grouping.altitudes, look(items[0]), slots));
+    expect(table.repaint(slots, Infinity)).toBe(true);
+    expect(table.stale).toBe(false);
+    expect(table.data.every(v => v === 0.5)).toBe(true);
+    table.carry(worldPaint(scene, plain, grouping.altitudes, look({ ...items[0] }), slots));
+    expect(table.repaint(slots, Infinity)).toBe(true);
+    expect(table.stale).toBe(true);
+    expect(table.data.slice(0, slots.length * 4)).toEqual(shown.slice(0, slots.length * 4));
+  });
+
   it('gives two looks the same meshes and different tables', () => {
     const { scene, grouping, block, seat, plain, custom } = fixture();
     // Another style, colour, ambience or season keeps the meshes of a geometry.

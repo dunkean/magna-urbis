@@ -139,7 +139,8 @@ function nameMap(source: World, settings: V2Settings, language: Language, local?
   const mainEdit = !!edited?.main;
   const oldUrban = mainEdit ? local?.previous.urban : oldPlace?.urban;
   const editedUrban = mainEdit ? source.urban : edited?.urban;
-  const reuseUrbanNames = !!(local && source.names && oldPlace && edited && edited.culture === oldPlace.culture && sameContent(source.bridges, local.previous.bridges) && sameContent(namingInputs(editedUrban), namingInputs(oldUrban)));
+  // The naming marks the streets and quarters it goes through (nameKey): the old town has those marks, the new one not yet.
+  const reuseUrbanNames = !!(local && source.names && oldPlace && edited && edited.culture === oldPlace.culture && sameContent(source.bridges, local.previous.bridges) && sameContent(namingInputs(oldUrban), namingInputs(editedUrban)));
   const refreshPlaceLabel = !!(local && !mainEdit && edited && (!oldPlace || edited.population !== oldPlace.population || edited.detail !== oldPlace.detail || edited.culture !== oldPlace.culture || !sameContent(oldPlace.core ?? oldPlace.center, edited.core ?? edited.center)));
   const namedUrban = (urban: UrbanLayer | undefined): UrbanLayer | undefined => (reuseUrbanNames && urban && oldUrban ? { ...urban, streets: oldUrban.streets, quarters: oldUrban.quarters, sites: oldUrban.sites, macro: oldUrban.macro } : namingUrban(urban));
   const culture = cultureOnMap(source, settings);
