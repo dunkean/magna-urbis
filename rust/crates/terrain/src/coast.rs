@@ -41,6 +41,9 @@ const TRACED: f32 = 256.0;
 /// at most 75 * max((0.5 - r²)⁴ r) = 75 * 0.0092 each.
 const NOISE_BOUND: f64 = 2.1;
 
+/// Amplitude (m) of the shore noise left on a trace without roughness.
+const MEASURED_EDGE: f64 = 8.0;
+
 /// Width of the shoreline transition; never moves the coastline. A narrower width also allows
 /// steeper natural slopes behind the shore.
 #[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
@@ -50,9 +53,11 @@ pub struct CoastProfile {
     pub variability: f64,
     /// Physical east-west span divided by the north-south span.
     pub aspect: f64,
+    /// How far a traced shore wanders off its trace (1): 0 keeps it, without a bay, headland or islet of its own.
+    pub roughness: f64,
 }
 impl Default for CoastProfile {
-    fn default() -> Self { Self { width: 250.0, variability: 0.5, aspect: 1.0 } }
+    fn default() -> Self { Self { width: 250.0, variability: 0.5, aspect: 1.0, roughness: 1.0 } }
 }
 impl CoastProfile {
     /// Fractions of the square grid covered by the map. Mirrored by terrainCoast.wgsl.
@@ -69,6 +74,7 @@ impl CoastProfile {
     pub fn validate(self) -> Result<Self, String> {
         if !self.width.is_finite() || !(0.0..=10000.0).contains(&self.width)
             || !(0.0025..=400.0).contains(&self.aspect)
+            || !(0.0..=1.0).contains(&self.roughness)
             || !self.variability.is_finite() || !(0.0..=1.0).contains(&self.variability) {
             return Err("Invalid coastal smoothing".into());
         }
@@ -180,10 +186,16 @@ impl Coast {
                 return Ok(());
             }
             // The same softening as the other mainland layouts.
-            self.parameters[24] *= 0.5;
-            self.parameters[26] *= 0.6;
-            let mut rng = self.rng.fork("shape-v2");
-            self.shore_features(&mut rng, false);
+            let roughness = self.profile.roughness as f32;
+            self.parameters[24] *= 0.5 * roughness;
+            self.parameters[26] *= 0.6 * roughness;
+            self.parameters[DROWNING] *= roughness;
+            // A measured shore keeps the ragged edge of a bank, some metres deep.
+            self.parameters[28] = (self.parameters[28] * roughness).max(self.parameters[28].min((MEASURED_EDGE / self.width) as f32));
+            if roughness > 0.0 {
+                let mut rng = self.rng.fork("shape-v2");
+                self.shore_features(&mut rng, false);
+            }
             self.islets_from = self.parameters.len();
             self.place_islets(&|_, _| 0.0);
             return Ok(());
@@ -338,6 +350,9 @@ impl Coast {
 
     /// Detached rocks near the actual shore, including beside peninsulas.
     fn place_islets(&mut self, relief: &dyn Fn(f64, f64) -> f64) {
+        if self.traced_as_measured() {
+            return;
+        }
         let mask = self.parameters[0] as u32;
         let archipelago = self.archipelago;
         let mut rng = self.rng.fork("islets");
@@ -404,6 +419,11 @@ impl Coast {
             islets.push((x, y, r));
             target_attempts = 0;
         }
+    }
+
+    /// The sea is the traced one and nothing else.
+    fn traced_as_measured(&self) -> bool {
+        self.traced() && self.profile.roughness == 0.0
     }
 
     fn traced(&self) -> bool {
@@ -1519,6 +1539,26 @@ mod open_sea_tests {
         assert!((8..56).any(|y| sea_at(0.01, y as f64 / 64.0)));
         assert!(sea_at(0.95, 0.5));
         assert!(!sea_at(0.5, 0.15));
+    }
+
+    #[test]
+    fn a_trace_without_roughness_is_the_shore() {
+        let (n, width) = (96, 4500.0);
+        let sea = |x: f64, y: f64| y < 0.3 + 0.15 * (x * 5.0).sin();
+        let relief = hills(n);
+        for seed in 0..12 {
+            let mut coast = Coast::new(Rng::new(&format!("measured-{seed}")), width, 10000.0, 1000.0, 0.0);
+            coast.set_profile(CoastProfile { variability: 0.0, roughness: 0.0, ..Default::default() }).unwrap();
+            coast.configure(255, &traced_mode(n, sea)).unwrap();
+            coast.fit(&relief, n).unwrap();
+            assert_eq!(coast.parameters[1], 0.0, "no islet");
+            for i in 0..n * n {
+                let (x, y) = (((i % n) as f64 + 0.5) / n as f64, ((i / n) as f64 + 0.5) / n as f64);
+                let off = (y - 0.3 - 0.15 * (x * 5.0).sin()).abs() * width;
+                let wet = coast.distance(x, y, 0.0, relief[i] as f64).distance <= 0.0;
+                assert!(wet == sea(x, y) || off < 120.0, "seed {seed}: {off:.0} m off at {x:.2}, {y:.2}");
+            }
+        }
     }
 
     #[test]

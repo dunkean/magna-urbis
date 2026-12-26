@@ -33,6 +33,7 @@ export interface FmgNetwork {
   unitKm?: number;
   /** FMG land routes in kilometres east and south of the burg. Disjoint parts keep the same route id. */
   landRoutes?: { id: number; trail?: boolean; points: Point[]; local?: Point[] }[];
+  /** Empty, without trails, when FMG says that no way leaves the burg. */
   roads?: Point[][];
   trails?: Point[][];
 }
@@ -107,7 +108,10 @@ export function parseFmgNetwork(value: unknown, townConfluence?: boolean): FmgNe
           return points.length || local ? [{ id: route.id, ...(route.trail === true && { trail: true }), points, ...(local && { local }) }] : [];
         })
       : undefined;
-  return water || rivers || measured || land.length || local.length ? { river: water, ...(rivers ? { rivers, ...cell } : {}), ...(measured ? { landRoutes: measured } : {}), roads: land.length ? land : undefined, ...(local.length ? { trails: local } : {}) } : undefined;
+  const isolated = Array.isArray(roads) && Array.isArray(trails) && !roads.length && !trails.length && !measured?.length;
+  return water || rivers || measured || land.length || local.length || isolated
+    ? { river: water, ...(rivers ? { rivers, ...cell } : {}), ...(measured ? { landRoutes: measured } : {}), roads: land.length || isolated ? land : undefined, ...(local.length ? { trails: local } : {}) }
+    : undefined;
 }
 
 /** A polyline clipped to the unit square: its pieces, whether each starts at the line's start and ends at its end. */
@@ -459,18 +463,23 @@ export function applyFmgNetwork(settings: V2Settings, network: FmgNetwork, exten
     const sea = settings.terrain?.coastTrace && rasterizeCoastTrace(settings.terrain.coastTrace, 96);
     const atSea = ({ x, y }: Vec2) => !!sea?.[Math.min(95, Math.floor(y * 96)) * 96 + Math.min(95, Math.floor(x * 96))];
     const center = { x: 0.5, y: 0.5 };
+    /** On to the edge of the map; a way along the coast turns as little as keeps it on land. */
+    const approachBy = (from: Vec2, before: Vec2, side: number): Vec2[] => {
+      for (let i = 0; i < 12; i++) {
+        const turn = 0.12 * Math.ceil(i / 2) * (i % 2 ? 1 : -1),
+          back = sub(before, from),
+          neighbour = { x: from.x + back.x * Math.cos(turn) - back.y * Math.sin(turn), y: from.y + back.x * Math.sin(turn) + back.y * Math.cos(turn) };
+        const approach = roadApproach(from, towardEdge(from, neighbour), side);
+        if (approach.every(p => !atSea(p))) return approach;
+      }
+      return [];
+    };
     const fitLocal = (points: Point[], side: number) => {
       const line = scalePath(points),
         first = line[0],
         last = line[line.length - 1];
-      if (distance(first, center) > 0.15) {
-        const approach = roadApproach(first, towardEdge(first, line[1]), side);
-        if (approach.every(p => !atSea(p))) line.unshift(...approach.reverse());
-      }
-      if (distance(last, center) > 0.15) {
-        const approach = roadApproach(last, towardEdge(last, line[line.length - 2]), side);
-        if (approach.every(p => !atSea(p))) line.push(...approach);
-      }
+      if (distance(first, center) > 0.15) line.unshift(...approachBy(first, line[1], side).reverse());
+      if (distance(last, center) > 0.15) line.push(...approachBy(last, line[line.length - 2], side));
       return sampleFmgCurve(distinct(line), Math.min(0.13, 110 / extent), 160).map(p => ({ x: bound(p.x) * extent, y: bound(p.y) * extent }));
     };
     const imported = network.landRoutes ?? [];
@@ -501,7 +510,11 @@ export function applyFmgNetwork(settings: V2Settings, network: FmgNetwork, exten
       delete routes[nearest.key];
       routes[`${nearest.key}:burg`] = nearest.pieces;
     }
-    settings.region.roads = { ...settings.region.roads, exits: { highway: 0, main: 0, local: 0, track: 0 } };
+    // FMG's ways are the only ones: a track to a farm or a quarry would look like one more.
+    settings.region.roads = { ...settings.region.roads, exits: { highway: 0, main: 0, local: 0, track: 0 }, activityAccess: false };
     if (Object.keys(routes).length) settings.roadOverrides = { ...settings.roadOverrides, routes };
+  } else if (settings.region && network.roads) {
+    // No way leaves the burg on the FMG map: a lane to its fields is all it has.
+    settings.region.roads = { ...settings.region.roads, exits: { highway: 0, main: 0, local: 0, track: 1 }, activityAccess: false };
   }
 }

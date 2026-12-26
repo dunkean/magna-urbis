@@ -19,7 +19,7 @@ export function parseFmgShore(sea: number | undefined, value: unknown): FmgShore
   if (sea === undefined || sea < 0 || sea > 2 || !value || typeof value !== 'object') return;
   const { distance, points, km, unitKm } = value as Record<string, unknown>;
   const bounded = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 2;
-  if (!bounded(distance) || distance < 0 || !Array.isArray(points) || points.length < 3 || points.length > 9) return;
+  if (!bounded(distance) || distance < 0 || !Array.isArray(points) || points.length < 3 || points.length > 33) return;
   if (!points.every(p => Array.isArray(p) && p.length === 2 && p.every(bounded))) return;
   const real = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1e5;
   return { sea, distance, points, ...(real(km) ? { km } : {}), ...(real(unitKm) && unitKm > 0 ? { unitKm } : {}) };
@@ -30,6 +30,20 @@ export function fmgShoreOffMap(shore: FmgShore, extent: number): boolean {
   const km = shore.km ?? (shore.unitKm !== undefined ? shore.distance * shore.unitKm : undefined);
   return km !== undefined && km * 1000 > extent * 0.55;
 }
+
+/** The dry core a port keeps, a few terrain cells from the water. FMG's offset is measured on its world map. */
+const portGap = (extent = 2500): number => Math.max(0.025, Math.min(0.06, 75 / extent));
+
+/** Rounds the corners between the samples, as FMG draws its shores. */
+const rounded = (line: [number, number][]): [number, number][] => [
+  line[0],
+  ...line.slice(1).flatMap((b, i): [number, number][] => {
+    const a = line[i],
+      at = (t: number): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    return [at(0.25), at(0.75)];
+  }),
+  line[line.length - 1],
+];
 
 /** When the sender only knows the bearing, give the port a straight local shore. */
 export function fmgPortShore(side: CoastOpt, bearing?: number): FmgShore | undefined {
@@ -50,9 +64,21 @@ export function fmgPortShore(side: CoastOpt, bearing?: number): FmgShore | undef
   };
 }
 
+/** Points at most this far apart along the shore (km) give its true shape round a town. */
+const MEASURED_STEP_KM = 1;
+
+/** True when the shore was measured finely enough to be laid as it is, bays and capes included. */
+export function fmgShoreMeasured({ sea, points, unitKm }: FmgShore): boolean {
+  if (unitKm === undefined) return false;
+  const angle = -sea * Math.PI,
+    along = points.map(([x, y]) => -Math.sin(angle) * x + Math.cos(angle) * y);
+  return ((Math.max(...along) - Math.min(...along)) * unitKm) / (points.length - 1) <= MEASURED_STEP_KM;
+}
+
 /**
  * Fit the FMG arc to the map. With FMG's real scale and a map `extent` in metres, a town that is not a port keeps the
- * shore at its real distance and shape. Otherwise (ports, older exports) the arc is fitted to the district scale.
+ * shore at its real distance and shape. So does a port whose shore is finely measured, moved to its quays. Otherwise
+ * (other ports, older exports) the arc is fitted to the district scale.
  * Smooth the cell corners and extend the fitted tangent away from the sampled shore.
  */
 export function fmgCoastTrace(shore: FmgShore, extent?: number, port = false): CoastTrace | undefined {
@@ -63,18 +89,22 @@ export function fmgCoastTrace(shore: FmgShore, extent?: number, port = false): C
   if (arc[arc.length - 1].along - arc[0].along < 0.3) return;
   const smooth = (i: number) => ((arc[i - 1]?.across ?? arc[i].across) + 2 * arc[i].across + (arc[i + 1]?.across ?? arc[i].across)) / 4;
   const point = (along: number, across: number): [number, number] => [0.5 - ny * along + nx * across, 0.5 + nx * along + ny * across];
-  const unit = !port && shore.unitKm && extent && extent > 0 ? (shore.unitKm * 1000) / extent : undefined;
+  const measured = fmgShoreMeasured(shore),
+    unit = (!port || measured) && shore.unitKm && extent && extent > 0 ? (shore.unitKm * 1000) / extent : undefined;
   let line: [number, number][], first: number, last: number;
   if (unit) {
     // Map fractions per sample unit. A thin dry strip remains under a marker set on the shore itself.
-    const gap = shore.distance * unit,
-      at = (across: number) => Math.max(0.04, gap + across * unit);
-    line = arc.map(({ along }, i) => [along * unit, at(smooth(i))]);
-    first = at(arc[0].across);
-    last = at(arc[arc.length - 1].across);
+    const gap = port ? portGap(extent!) : Math.max(measured ? 0.04 : 0, shore.distance * unit),
+      // Beside the town a measured shore may turn back behind it, as round a cape.
+      land = (along: number) => (measured ? gap - 0.9 * Math.max(0, Math.abs(along) - 0.12) : 0.04),
+      // The shore comes to a port's quays and gently returns to its own line along the coast.
+      own = (along: number) => (port ? Math.max(gap, Math.min(shore.distance * unit, gap + 0.2 * Math.max(0, Math.abs(along) - 0.08))) : gap),
+      sampled = arc.map(({ along, across }, i): [number, number] => [along * unit, (measured ? across : smooth(i)) * unit]);
+    line = (measured ? rounded(rounded(sampled)) : sampled).map(([along, across]) => [along, Math.max(land(along), own(along) + across)]);
+    first = line[0][1];
+    last = line[line.length - 1][1];
   } else if (port) {
-    // Keep a dry core a few terrain cells from the water. FMG's offset is measured on its world map.
-    const gap = Math.max(0.025, Math.min(0.06, 75 / (extent ?? 2500)));
+    const gap = portGap(extent);
     const after = arc.findIndex(({ along }) => along >= 0);
     let atCenter = smooth(after === -1 ? arc.length - 1 : Math.max(0, after - 1));
     if (after > 0) {

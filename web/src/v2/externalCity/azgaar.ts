@@ -354,7 +354,8 @@ function parseFmgExport(d: Json): ExternalCityHints {
   const coast = d.coast === null ? null : obj(d.coast);
   const sea = num(coast?.sea);
   const lake = coast?.water === 'lake';
-  const waterfront = coast?.water === 'ocean' || (lake && d.port === true);
+  // A lake takes the shore's place on the map where it is a port's, or measured.
+  const waterfront = coast?.water === 'ocean' || (lake && (d.port === true || num(obj(coast?.shore).km) !== undefined));
   // A null survey on a port still leaves the Watabou link's shore bearing available.
   // Without that link it is a river port, inland.
   const inlandPort = coast === null && d.port === true && d.river === true && !str(d.mfcg);

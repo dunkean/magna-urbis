@@ -5,7 +5,7 @@ const calls: string[] = [];
 let nativeBuildings: unknown[] = [];
 let earlyPlan: ((layouts: string) => void) | undefined;
 const surroundingSettings: { terrain?: { forest?: { enabled?: boolean }; resolution?: number }; region?: { farmlandShare?: number } }[] = [];
-const world = () => ({ mapSize: 2100, options: { biome: 'forest' }, stats: {}, settlements: [], terrain: { height: { w: 1, h: 1, data: new Float32Array(1) }, coastline: [], lakes: [], rivers: [] } }) as unknown as World;
+const world = () => ({ mapSize: 2100, options: { biome: 'forest' }, stats: {}, settlements: [], terrain: { height: { w: 1, h: 1, cell: 2100, data: new Float32Array(1) }, coastline: [], lakes: [], rivers: [] } }) as unknown as World;
 vi.mock('../../src/v2/engine', () => ({
   namesRenamedAfterActions: () => {},
   generateTerrain: async (settings: { terrain?: { erosion?: number } }) => (calls.push(settings.terrain?.erosion === 0 ? 'terrain' : 'terrain:eroded'), { ...world(), terrain: { ...world().terrain, eroded: settings.terrain?.erosion !== 0 }, stats: { 'v2.terrainKey': 'eroded' } }),
@@ -78,7 +78,7 @@ describe('city iframe worker', () => {
     // The iframe draws the land, then the streets and blocks (first the engine's early plan), then the buildings resumed on them.
     await run({ hints, local: false, mode: 'compact', quick: true });
     expect(calls).toEqual(['terrain:eroded', 'region', 'towns:layout:false', 'towns:buildings:false']);
-    expect(posted.filter(message => message.type === 'city-preview').map(message => (message as { step?: string }).step)).toEqual(['land', 'draft', 'plan', 'complete']);
+    expect(posted.filter(message => message.type === 'city-preview').map(message => (message as { step?: string }).step)).toEqual(['land', 'land', 'draft', 'plan', 'complete']);
     expect(earlyPlan).toBeUndefined();
     expect(posted.at(-1)).toMatchObject({ type: 'city-preview', mode: 'compact', map: { ground: { zone: expect.any(String) } } });
     expect(posted.some(message => message.type === 'layout-ready' || message.type === 'studio-city')).toBe(false);
@@ -102,9 +102,9 @@ describe('city iframe worker', () => {
     await import('../../src/v2/cityEmbed.worker');
     await (globalThis as unknown as { onmessage: (event: { data: object }) => Promise<void> }).onmessage({ data: { hints: { seed: 'roof-test', population: 700 }, local: false, mode: 'compact', quick: true } });
     const plans = posted.filter((message): message is import('../../src/v2/cityPreviewMap').CityPreviewResult => message.type === 'city-preview' && message.mode === 'compact');
-    expect(plans.map(plan => plan.step)).toEqual(['land', 'draft', 'plan', 'complete']);
-    const roofs = (await import('../../src/v2/cityEmbedRoofs')).planRoofColors([{ layouts: [], scene: { buildings: nativeBuildings } }] as never, '', plans[3].map.ground.snow);
-    expect(plans[3].map.geometry.layers).toEqual(['building#' + roofs.get('slate-house')!.slice(1)]);
+    expect(plans.map(plan => plan.step)).toEqual(['land', 'land', 'draft', 'plan', 'complete']);
+    const roofs = (await import('../../src/v2/cityEmbedRoofs')).planRoofColors([{ layouts: [], scene: { buildings: nativeBuildings } }] as never, '', plans[4].map.ground.snow);
+    expect(plans[4].map.geometry.layers).toEqual(['building#' + roofs.get('slate-house')!.slice(1)]);
     expect(calls).toEqual(['terrain:eroded', 'region', 'towns:layout:false', 'towns:buildings:false']);
     expect(posted.some(message => message.type === 'layout-ready' || message.type === 'studio-city')).toBe(false);
   });

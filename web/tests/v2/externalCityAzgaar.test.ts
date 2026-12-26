@@ -981,15 +981,14 @@ describe('parseAzgaarBurg', () => {
     expect(far.shore).toBeUndefined();
     expect(cityEmbedSettings(far, false).terrain?.coastTrace).toBeUndefined();
 
-    // Sea distance from the world map does not separate a port from its shore.
+    // Sea distance from the world map does not separate a port from its shore: it only shows farther along the coast.
     const port = parseAzgaarBurg(payload(4, true))!;
     expect(port).toMatchObject({ coast: 'N', port: true });
     const harbour = cityEmbedSettings(port, false);
     expect(harbour.terrain?.coastTrace).toBeDefined();
     expect(harbour.region?.placement?.list?.[0].siteType).toBe('harbor');
     const nearPort = cityEmbedSettings(parseAzgaarBurg(payload(0.25, true))!, false);
-    expect(harbour.terrain?.coastTrace).toEqual(nearPort.terrain?.coastTrace);
-    expect([sea(harbour, 18), sea(harbour, 20)]).toEqual([1, 0]);
+    for (const port of [harbour, nearPort]) expect([sea(port, 18), sea(port, 20)]).toEqual([1, 0]);
 
     // Older exports give no distance: only a port is coastal.
     expect(parseAzgaarBurg(payload(0.25, false, false))).toMatchObject({ coast: 'none' });
@@ -1275,6 +1274,37 @@ describe('parseAzgaarBurg', () => {
     const coded = defaultSettings();
     coded.region = { ...coded.region, farmlandShare: shares[0] };
     expect(decodeCityCode(encodeCityCode(coded)).settings.region?.farmlandShare).toBe(shares[0]);
+  });
+
+  it('keeps to the ways that FMG gives, and one lane for a burg without any', () => {
+    const exits = (network?: object) => cityEmbedSettings(parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 1, name: 'Lone', population: 2500, network }))!, false).region?.roads;
+    const trail = [
+      [0, 0],
+      [1, 0],
+    ];
+    expect(exits({ roads: [], trails: [trail] })).toMatchObject({ exits: { highway: 0, main: 0, local: 0, track: 0 }, activityAccess: false });
+    expect(exits({ roads: [], trails: [] })).toMatchObject({ exits: { highway: 0, main: 0, local: 0, track: 1 }, activityAccess: false });
+    expect(exits()?.activityAccess).not.toBe(false);
+  });
+
+  it('lays a finely measured shore as it is, a cape and a lake included', () => {
+    // The sea lies to the south; a cape in front of the burg, the shore well behind it on both sides.
+    const points = Array.from({ length: 19 }, (_, i) => [i / 9 - 1, -Math.min(0.5, Math.abs(i / 9 - 1) * 2)]);
+    const settings = (water: string, port = false) => {
+      const hints = parseAzgaarBurg(JSON.stringify({ format: 'fmg-burg-v1', i: 1, name: 'Cape', population: 5500, port, coast: { water, sea: 1.5, shore: { distance: 0.1, points, km: 0.45, unitKm: 4.5 } } }))!;
+      return cityEmbedSettings(hints, false);
+    };
+    for (const [water, port] of [
+      ['ocean', false],
+      ['ocean', true],
+      ['lake', false],
+    ] as const) {
+      const map = settings(water, port),
+        n = 90,
+        sea = rasterizeCoastTrace(map.terrain!.coastTrace!, n),
+        wet = (east: number, south: number) => !!sea[Math.floor((0.5 + (south * 1000) / (map.extent as number)) * n) * n + Math.floor((0.5 + (east * 1000) / (map.extent as number)) * n)];
+      expect([wet(0, 0), wet(0, 0.7), wet(-1.8, 0), wet(1.8, 0), wet(-1.8, -2)]).toEqual([false, true, true, true, false]);
+    }
   });
 
   it('rejects text that is not an Azgaar burg', () => {

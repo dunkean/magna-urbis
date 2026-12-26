@@ -24,6 +24,25 @@ function externalAssets(): Plugin {
   };
 }
 
+/** The town preview's worker shows no interface text (its page translates the progress and the errors): without the
+ * translation catalogue its script is about half the size, in the download and in the parsing before the first town. */
+function previewWorkerText(): Plugin {
+  let preview = false;
+  return {
+    name: 'v2-preview-worker-text',
+    enforce: 'pre',
+    buildStart({ input }) {
+      preview = Object.values(input).some(entry => entry.includes('cityEmbed.worker'));
+    },
+    load(id) {
+      if (!preview) return null;
+      // The names of places and roles stay: they are the town's own.
+      if (/[\\/]src[\\/]locales[\\/]\w+\.json$/.test(id)) return JSON.stringify({ ...JSON.parse(readFileSync(id, 'utf8')), ui: {} });
+      return /[\\/]v2[\\/]localeMessages\.ts$/.test(id) ? "export const localeMessages = Object.fromEntries(['es', 'pt', 'zh', 'ar', 'ru', 'ja', 'de', 'it', 'pl', 'ko'].map(code => [code, {}]));" : null;
+    },
+  };
+}
+
 /** Dev server: serve `.wasm?url&inline` as the file itself (application/wasm, cached, streamable), not as a 3x larger base64 JS module. */
 function devWasmUrl(): Plugin {
   return {
@@ -160,5 +179,5 @@ export default defineConfig({
     chunkSizeWarningLimit: 6000,
     rollupOptions: { preserveEntrySignatures: 'exports-only', input: { studio: resolve(web, 'src/ui/v2.html'), embed: resolve(web, 'src/ui/embed.html') }, output: { banner: vendorNotice, entryFileNames: 'assets/[name]-[hash].js' } },
   },
-  worker: { format: 'es', plugins: () => [externalAssets()], rollupOptions: { output: { banner: vendorNotice } } },
+  worker: { format: 'es', plugins: () => [externalAssets(), previewWorkerText()], rollupOptions: { output: { banner: vendorNotice } } },
 });

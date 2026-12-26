@@ -5,7 +5,7 @@ import type { CityDetailStyle, CityPreviewMode, DetailedCityResult, CityPreviewR
 
 const build = import.meta.env.VITE_BUILD_COMMIT + ':' + import.meta.env.VITE_BUILD_DATE;
 /** Version the generation recipe and the cached preview geometry. */
-const EMBED_GENERATION = 46;
+const EMBED_GENERATION = 47;
 
 /** `source`: the burg of the link (cityEmbedFrame.ts cityEmbedSource), its options included. The threads change no town. */
 export async function compactPreviewKey(source: string, local = false): Promise<string | undefined> {

@@ -9,6 +9,9 @@ type Route = (points: Polyline, cls: RoadClass) => Promise<{ path: Polyline }>;
 const distance = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const onFrame = (p: Vec2, extent: number) => Math.min(p.x, p.y, extent - p.x, extent - p.y) < 0.01;
 
+/** Below this a fort, an abbey or a village has one crossroads: its ways all meet there. */
+const STAGGERED_FROM = 1500;
+
 type Approach = { source: string; from: Vec2; entry: Vec2; piece: RoadPiece; serves: boolean };
 
 /** Find a dry point on a routed street near where it leaves the town. */
@@ -92,7 +95,7 @@ export async function routeFmgRoadGuides(world: World, town: RoadSite, anchor: V
     const central = approach === primary || approach === through || !spines.length;
     const radius = town.radius * (0.72 + 0.1 * Math.min(3, classRank(approach)) + rng.fork(String(i)).range(0, 0.21));
     const junction =
-      !approach.serves || central || serving.length < 3
+      !approach.serves || central || serving.length < 3 || town.population < STAGGERED_FROM
         ? undefined
         : spines
             .flatMap(street => {

@@ -9,6 +9,8 @@ import type { CityPreviewRequest, CityPreviewResponse, CityPreviewResult, CityPr
 import type { CompactEmbedMap } from './cityEmbedCompact';
 import type { Rect4, View } from '../render/view';
 import { panBy, zoomAt } from '../render/view';
+import { threadsWasmLoad } from '../../../rust/bridge/wasmThreads';
+import wasmUrl from '../../../rust/pkg/wasm/magna_urbis_wasm_bg.wasm?url&inline';
 
 const root = document.documentElement,
   host = document.getElementById('map')!,
@@ -24,6 +26,22 @@ const url = new URL(location.href),
   /** Parsed and compiled while the engine works. */
   painter = import('./cityEmbedCompact'),
   language = embedLocale(url.searchParams.get('lang') ?? '', ...navigator.languages);
+const local = url.searchParams.get('profile') === 'local' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+const threaded = !local && crossOriginIsolated && typeof SharedArrayBuffer === 'function' && url.searchParams.get('threads') !== 'off';
+let worker: Worker | undefined;
+const engine = () => {
+  if (worker) return worker;
+  worker = new CityWorker({ name: 'magna-city-compact profile=' + (local ? 'local' : 'web') + ' threads=' + (threaded ? 'auto' : 'off') });
+  if (!local) worker.postMessage({ warm: true } satisfies CityPreviewWarmUp);
+  return worker;
+};
+/** The engine's module comes together with the worker's script, which asks for it only once parsed and then reads this download. */
+async function fetchEngine() {
+  const { body } = await fetch(threaded && threadsWasmLoad ? await threadsWasmLoad() : wasmUrl);
+  await body?.pipeTo(new WritableStream());
+}
+if (!local) void fetchEngine().catch(() => undefined);
+engine();
 await loadEmbedLocale(language);
 root.lang = language;
 localizeCityEmbed(document.body, language);
@@ -34,9 +52,8 @@ const progress = (value: string) => {
   label.textContent = text(value);
 };
 bar.removeAttribute('value');
-let worker: Worker | undefined,
-  /** The worker computes a town: a new one cannot wait for it. */
-  working = false,
+/** The worker computes a town: a new one cannot wait for it. */
+let working = false,
   disposed = false,
   drawFrame = 0,
   /** The burg on screen; a later one makes the pending answers of the others void. */
@@ -141,8 +158,6 @@ const fail = (error: unknown) => {
   console.error(error);
 };
 
-const local = url.searchParams.get('profile') === 'local' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
-const threaded = !local && crossOriginIsolated && typeof SharedArrayBuffer === 'function' && url.searchParams.get('threads') !== 'off';
 /** The next frame of this host gets the WASM threads (public/embed-isolation.js). Other browsers keep the single thread. */
 async function isolateNextFrame() {
   const agent = (navigator as { userAgentData?: { mobile: boolean; brands: { brand: string; version: string }[] } }).userAgentData;
@@ -152,7 +167,6 @@ async function isolateNextFrame() {
   await navigator.serviceWorker.register(new URL('./embed-isolation.js', location.href), { scope: new URL('./embed.html', location.href).pathname }).catch(() => undefined);
 }
 void isolateNextFrame().catch(() => undefined);
-const engine = () => (worker ??= new CityWorker({ name: 'magna-city-compact profile=' + (local ? 'local' : 'web') + ' threads=' + (threaded ? 'auto' : 'off') }));
 /** Another burg often follows; after that the engine gives its memory back. */
 const KEEP_ENGINE_MS = 120_000;
 let idle: ReturnType<typeof setTimeout> | undefined;
@@ -205,7 +219,7 @@ async function start() {
   if (!link.hash && !['name', 'seed', 'population', 'size'].some(key => link.searchParams.has(key))) {
     // Nothing to show yet: the host opens the frame in advance, then sets its `#burg=`.
     status.hidden = true;
-    engine().postMessage({ warm: true } satisfies CityPreviewWarmUp);
+    engine();
     return;
   }
   const source = cityEmbedSource(link);
@@ -224,7 +238,11 @@ async function start() {
   const cached = key ? await readCompactPreview(key).catch(() => undefined) : undefined;
   if (disposed || current !== request) return;
   root.dataset.previewCache = cached ? 'geometry' : 'miss';
-  if (cached) return show(cached, current);
+  if (cached) {
+    clearTimeout(idle);
+    idle = setTimeout(stopWorker, KEEP_ENGINE_MS);
+    return show(cached, current);
+  }
   void canvas().catch(() => undefined);
   const active = engine();
   working = true;

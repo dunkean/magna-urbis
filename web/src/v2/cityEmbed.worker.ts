@@ -63,7 +63,11 @@ function settledBounds(plan: Rect4 | undefined, full: Rect4): Rect4 {
 }
 const buildingsOf = (cities: ReturnType<typeof nativeCitiesOf>): number => cities.reduce((sum, city) => sum + (city.scene?.buildings.length ?? 0), 0);
 scope.onmessage = async ({ data }: MessageEvent<CityPreviewRequest | CityPreviewWarmUp>) => {
-  if ('warm' in data) return void loadCoreWasm().catch(() => undefined);
+  if ('warm' in data) {
+    // The modules of the later stages load while the engine compiles.
+    void Promise.all([loadCoreWasm(), import('./region'), import('./rustUrban'), import('./cityEmbedRoofs')]).catch(() => undefined);
+    return;
+  }
   const send = (message: CityPreviewResponse, transfer: Transferable[] = []) => scope.postMessage(message, transfer);
   const { source, local, mode, layoutKey, studio, quick } = data;
   let { base } = data;
@@ -127,18 +131,9 @@ scope.onmessage = async ({ data }: MessageEvent<CityPreviewRequest | CityPreview
       const world = await readCityLayout(layoutKey);
       if (world) base = { world, compact: true };
     }
-    const retained = base && unpackWorldPartitions(unpackWorldLanduse(base.world));
-    let region =
-      retained ??
-      (await stage(async effective => {
-        const terrain = await timed('terrain', () => generateTerrain(effective, progress, undefined, undefined, undefined, { prepareDisplay: false, includeLandCover: false }));
-        return timed('region', () => planRegion(terrain, effective, progress, quick ? 'none' : true));
-      }));
-    // Replay the iframe's blocks-then-buildings order so the studio receives the same town.
-    if (studio && !retained && blocksOnly) region = await stage(effective => generateTowns(region, { ...effective, urban: { ...effective.urban, through: 'layout' } }, progress, undefined, 'layout', false, false));
     const recipe = settings.appearance!.composition!,
       plan = townPlanOf(recipe);
-    let ground: CityPreviewMap['ground'] | undefined, planBounds: Rect4 | undefined;
+    let ground: CityPreviewMap['ground'] | undefined, relief: Pick<CityPreviewMap['ground'], 'heightRange' | 'relief'> | undefined, planBounds: Rect4 | undefined;
     /** Draws and sends without waiting: the engine's early plan comes in the middle of its blocking call. */
     const post = (world: World, cities: ReturnType<typeof nativeCitiesOf>, step: CityPreviewStep, roofs?: ReadonlyMap<string, string>, roofed = false) => {
       const layouts = cities.flatMap(city => city.layouts),
@@ -170,14 +165,28 @@ scope.onmessage = async ({ data }: MessageEvent<CityPreviewRequest | CityPreview
       const cities = nativeCitiesOf(world);
       if (!cities.some(city => city.layouts.length) && step !== 'land') throw new Error('The city map could not be drawn.');
       const { season, calendar } = recipe.effects;
-      ground ??= await timed('contours', () => ({ ...mapWeather(world, settings, season, calendar), heightRange: landHeightRange(world), relief: settings.terrain?.relief === 'flat' ? undefined : planRelief(world) }));
+      relief ??= await timed('contours', () => ({ heightRange: landHeightRange(world), relief: settings.terrain?.relief === 'flat' ? undefined : planRelief(world) }));
+      // The snow is read at the town: until it is placed, in the middle of the map.
+      const middle = { center: { x: world.mapSize / 2, y: world.mapSize / 2 } };
+      ground = { ...relief, ...mapWeather(world.settlements?.length ? world : { ...world, settlements: [middle] as World['settlements'] }, settings, season, calendar) };
       const { snow } = ground;
       const roofs = painted && buildingsOf(cities) ? await timed('roofs', async () => (await import('./cityEmbedRoofs')).planRoofColors(cities, hints.culture, snow)) : undefined;
       post(world, cities, step, roofs, roofed);
     };
+    const retained = base && unpackWorldPartitions(unpackWorldLanduse(base.world));
+    let region =
+      retained ??
+      (await stage(async effective => {
+        const terrain = await timed('terrain', () => generateTerrain(effective, progress, undefined, undefined, undefined, { prepareDisplay: false, includeLandCover: false }));
+        // The sea, the river and the relief do not wait for the site and the roads.
+        if (quick) await sendPlan(terrain, 'land');
+        return timed('region', () => planRegion(terrain, effective, progress, quick ? 'none' : true));
+      }));
+    // Replay the iframe's blocks-then-buildings order so the studio receives the same town.
+    if (studio && !retained && blocksOnly) region = await stage(effective => generateTowns(region, { ...effective, urban: { ...effective.urban, through: 'layout' } }, progress, undefined, 'layout', false, false));
     if (quick) {
-      // The same town as one run to the buildings: the engine resumes them on this exact layout.
       await sendPlan(region, 'land');
+      // The same town as one run to the buildings: the engine resumes them on this exact layout.
       const { receiveEarlyPlan } = await import('../../../rust/bridge/urban');
       // A town grown from an older one plans that one first: it is not the town to show.
       if (!hints.growth)

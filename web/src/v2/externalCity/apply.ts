@@ -109,7 +109,8 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   if (offMap) o.coast = 'none';
   const shore = hints.shore ?? (hints.source === 'azgaar-burg' && hints.port ? fmgPortShore(o.coast, hints.shoreBearing) : undefined);
   const coastTrace = shore && !offMap ? fmgCoastTrace(shore, extent, !!hints.port) : undefined;
-  if (coastTrace) settings.terrain = { ...settings.terrain, coastTrace, coastMask: 0, coastProfile: { ...settings.terrain?.coastProfile, variability: 0 } };
+  // The shore FMG drew is the only one: no bay, headland or islet of the engine's own.
+  if (coastTrace) settings.terrain = { ...settings.terrain, coastTrace, coastMask: 0, coastProfile: { ...settings.terrain?.coastProfile, variability: 0, ...(hints.shore && { roughness: 0 }) } };
   const harbor = hints.port && o.coast !== 'none';
   if (harbor && coastTrace) settings.terrain = { ...settings.terrain, harbourApron: { x: extent / 2, y: extent / 2, radius: clamp(Math.sqrt(population) * 9, 350, 1200) } };
   settings.region = {

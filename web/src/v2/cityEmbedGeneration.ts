@@ -11,6 +11,9 @@ import { polygonArea } from '../gen/core/geom';
 import type { EmbedOptions } from './cityEmbedOptions';
 import { fmgBurgSettings } from './externalCity/fmgBurgSettings';
 
+/** A fort or an abbey alone is seen from this far (m), with its gate and the ways that reach it. */
+const SMALLEST_VIEW = 360;
+
 /** Use the compact painter's complete town shapes, including multi-part roofs and open plots. */
 export function compactTownBounds(features: Iterable<MinimalFeature>): Rect4 | undefined {
   let minX = Infinity,
@@ -29,8 +32,9 @@ export function compactTownBounds(features: Iterable<MinimalFeature>): Rect4 | u
     }
   }
   if (!Number.isFinite(minX)) return undefined;
-  const marginX = Math.max(18, (maxX - minX) * 0.06);
-  const marginY = Math.max(18, (maxY - minY) * 0.06);
+  const margin = (span: number) => Math.max(18, span * 0.06, (SMALLEST_VIEW - span) / 2),
+    marginX = margin(maxX - minX),
+    marginY = margin(maxY - minY);
   return { minX: minX - marginX, minY: minY - marginY, maxX: maxX + marginX, maxY: maxY + marginY };
 }
 
