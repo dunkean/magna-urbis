@@ -34,8 +34,8 @@ The engine takes seconds to load the first time. Two habits of the host avoid it
   reloaded, and the next town starts on the engine and shaders already loaded. It stays ready for two minutes after a town.
 - Open the frame early on `embed.html?preview=1`, without a burg: it loads the engine and waits for the first fragment.
 
-A new iframe for each town works too, and starts the engine again. In desktop Chrome and Edge from 137, every frame after the
-visitor's first one runs the engine on several threads (see Runtime); a single kept frame stays on one thread until it is reloaded.
+A new iframe for each town works too, and starts the engine again. Desktop Chrome and Edge from 137 run the engine on several
+threads (see Runtime).
 
 ## Standard integration
 
@@ -125,9 +125,10 @@ The studio also offers a settlement centred on a coaching inn and a garrison rol
 
 The WASM threads need a cross-origin-isolated document. GitHub Pages sends no such header, so the first frame registers
 `embed-isolation.js`, a service worker for `embed.html` alone, which adds
-[`Document-Isolation-Policy: isolate-and-credentialless`](https://wicg.github.io/document-isolation-policy/) to the next frame's
-document. The host page needs no header and no `allow` attribute, and no frame is reloaded. The first frame, Firefox, Safari, phones
-and browsers that block third-party storage keep the single thread. The assets-only Cloudflare preview workflow checks both isolated and ordinary hosts.
+[`Document-Isolation-Policy: isolate-and-credentialless`](https://wicg.github.io/document-isolation-policy/) to the frame's
+document. That first frame then reloads itself once, before it loads the engine (`web/src/v2/embedIsolation.ts`): the host sees one
+more `load` event, on a visitor's very first town only. The host page needs no header and no `allow` attribute. Firefox, Safari,
+phones and browsers that block third-party storage keep the single thread. The assets-only Cloudflare preview workflow checks both isolated and ordinary hosts.
 [Web publication and hosting](WEB_PUBLICATION.md)
 
 For internal native profiling, the loopback-only `profile=local` parameter uses the existing

@@ -158,15 +158,6 @@ const fail = (error: unknown) => {
   console.error(error);
 };
 
-/** The next frame of this host gets the WASM threads (public/embed-isolation.js). Other browsers keep the single thread. */
-async function isolateNextFrame() {
-  const agent = (navigator as { userAgentData?: { mobile: boolean; brands: { brand: string; version: string }[] } }).userAgentData;
-  if (crossOriginIsolated || local || url.searchParams.get('threads') === 'off' || !agent || agent.mobile) return;
-  if (!agent.brands.some(({ brand, version }) => brand === 'Chromium' && Number(version) >= 137)) return;
-  // A sandbox or blocked third-party storage refuses it.
-  await navigator.serviceWorker.register(new URL('./embed-isolation.js', location.href), { scope: new URL('./embed.html', location.href).pathname }).catch(() => undefined);
-}
-void isolateNextFrame().catch(() => undefined);
 /** Another burg often follows; after that the engine gives its memory back. */
 const KEEP_ENGINE_MS = 120_000;
 let idle: ReturnType<typeof setTimeout> | undefined;

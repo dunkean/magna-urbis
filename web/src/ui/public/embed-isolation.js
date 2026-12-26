@@ -1,6 +1,6 @@
 /* Service worker of embed.html alone. Static hosting sends no headers of ours, so the town preview's document takes its
  * Document-Isolation-Policy from here: Chrome 137 and later (desktop) then isolates the frame inside another site's page,
- * which allows the WASM threads. It never claims an open frame nor reloads it: the next one is isolated from its start. */
+ * which allows the WASM threads. It claims no open frame: a visitor's first one reloads itself once (src/v2/embedIsolation.ts). */
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('fetch', event => {
   if (event.request.mode !== 'navigate') return;

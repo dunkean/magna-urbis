@@ -92,8 +92,10 @@ try {
   assert(Number.isFinite(timing.roofs), 'First preview includes MU roof material colours');
   assert.equal(first.buttons, 0);
   assert.equal(first.links, 0);
-  assert.equal(await frame.evaluate(() => crossOriginIsolated), false);
-  assert.equal(first.wasmMode, process.env.MAGNA_EMBED_TEST_PROFILE === 'local' ? undefined : 'single');
+  // A visitor's first frame reloads once to get the threads (src/v2/embedIsolation.ts).
+  const web = process.env.MAGNA_EMBED_TEST_PROFILE !== 'local';
+  assert.equal(await frame.evaluate(() => crossOriginIsolated), web);
+  assert.equal(first.wasmMode, web ? 'threads' : undefined);
   await page.locator('iframe').screenshot({ path: resolve(artifacts, 'preview.png') });
   result.cases.push({ case: 'first lightweight Painted frame', ...first });
   frame = await open(preview.href);

@@ -7,7 +7,7 @@
 - The simple interface gains Original ground, Fields and woods, New building, river sources, regional roads by class, the twelve months, Roofs off, the walk and flight controls and a complete More menu.
 - Relief strokes on maps with a large town are applied about twice as fast.
 - Villages and farms keep their names after a coast edit; a lot and its main building show the same name.
-- Azgaar town preview: the land appears first, then the walls, streets and blocks, then the houses, and the next town in the same frame opens faster. In desktop Chrome and Edge, the towns opened after the first one use several processor cores. Towns opened from an Azgaar link choose their site and roads on a coarser grid, so they differ from those of earlier versions; the preview and the app still show the same town.
+- Azgaar town preview: the land appears first, then the walls, streets and blocks, then the houses, and the next town in the same frame opens faster. In desktop Chrome and Edge it uses several processor cores, from the first town on. Towns opened from an Azgaar link choose their site and roads on a coarser grid, so they differ from those of earlier versions; the preview and the app still show the same town.
 - An Azgaar river port without a sea stays inland.
 - A river waypoint moved just before changing tools is no longer lost.
 - Imported real places are cut cleanly at the map edge, and Roofs off and floor plans work on them (import the place again).
