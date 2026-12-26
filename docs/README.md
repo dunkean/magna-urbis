@@ -1,6 +1,6 @@
 # Documentation
 
-New here? Start with **[Getting started](GETTING_STARTED.md)** and the **[FAQ](FAQ.md)**, then the [project README](../README.md), the illustrated atlas **[How it works?](https://magna-urbis.org/scientific/index.html)** (sources in [scientific/](scientific/README.md)) and the **[architectural styles catalogue](https://magna-urbis.org/scientific/catalogue-architecture.html)**. Questions are welcome on [Discord](https://discord.gg/3yFq8t8Q2W) and in [Discussions](https://github.com/dunkean/magna-urbis/discussions).
+New here? Start with **[Getting started](GETTING_STARTED.md)**, the **[manual](MANUAL.md)** and the **[FAQ](FAQ.md)**, then the [project README](../README.md), the illustrated atlas **[How it works?](https://magna-urbis.org/scientific/index.html)** (sources in [scientific/](scientific/README.md)) and the **[architectural styles catalogue](https://magna-urbis.org/scientific/catalogue-architecture.html)**. Questions are welcome on [Discord](https://discord.gg/3yFq8t8Q2W) and in [Discussions](https://github.com/dunkean/magna-urbis/discussions).
 
 ## Using Magna Urbis
 

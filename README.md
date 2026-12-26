@@ -141,7 +141,7 @@ All images below are unretouched V2 screenshots.
 - [Current implementation and repository map](docs/REPOSITORY_LAYOUT.md).
 - [Historical technical and scientific overview](docs/TECHNICAL_AND_SCIENTIFIC_OVERVIEW.md) for the original methods and references.
 - [Method notes](docs/methods/README.md): one short note per implemented technique, with its sources and limits.
-- [Getting started](docs/GETTING_STARTED.md) and [FAQ](docs/FAQ.md).
+- [Getting started](docs/GETTING_STARTED.md), [manual](docs/MANUAL.md) and [FAQ](docs/FAQ.md).
 - [Documentation index](docs/README.md): rendering, recipes, cultures, designs and studies.
 
 The **Rust** generation engine runs through **WebAssembly** in the browser and a **native** local service on desktop. The TypeScript interface presents the retained world through a WebGL2 compositor. Browser and native neural relief share the Neural Earth inference runtime and its `coarse4 / NF4 B75 / distilled decoder` profile (about 162 MB). The optional Python/CUDA module can download and run the original Terrain Diffusion checkpoints. [Neural model documentation](rust/models/neural-earth/README.md)
