@@ -11,7 +11,8 @@ export const MAX_REGIONAL_EXITS = 16;
 export function suggestRegionalExits(settings: V2Settings, plan: RegionalPopulationPlan = regionalPopulation(settings)): ExitCounts {
   const result: ExitCounts = { highway: 0, main: 0, local: 0, track: 0 };
   if (settings.region?.roads === null) return result;
-  const level = settings.region?.roads?.level ?? 'rural';
+  const level = settings.region?.roads?.level ?? 'rural',
+    land = settings.region?.roads?.land;
   const largest = plan.places.reduce((n, p) => Math.max(n, p.population), 0);
   const populationCount = plan.population >= 100000 ? 6 : plan.population >= 20000 ? 5 : plan.population >= 2000 ? 4 : plan.population >= 150 ? 3 : 2;
   let total = Math.max(DEFAULT_ROADS[sizeForPop(largest)], populationCount);
@@ -26,6 +27,7 @@ export function suggestRegionalExits(settings: V2Settings, plan: RegionalPopulat
     result.main = level === 'rural' ? Math.max(1, Math.floor(remaining / 3)) : Math.ceil(remaining / 2);
     result.local = remaining - result.main - result.track;
   }
+  if (land) Object.assign(result, land.exits);
   const pinned = settings.region?.roads?.exits ?? {};
   let budget = Math.max(0, MAX_REGIONAL_EXITS - REGIONAL_EXIT_CLASSES.reduce((n, cls) => n + (pinned[cls] ?? 0), 0));
   for (const cls of REGIONAL_EXIT_CLASSES)

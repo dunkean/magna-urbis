@@ -32,15 +32,25 @@ describe('style tokens', () => {
   });
   it('every style supplies the common tokens with valid colours and typed optional overrides', () => {
     // Optional overrides are typed below, not common tokens: Parchment sets contourThinW.
-    const { forestTint: _f, contourThinW: _c, furlongAlpha: _a, waterAboveLand: _w, ...ref } = PALETTES.parchment;
+    const { forestTint: _f, contourThinW: _c, furlongAlpha: _a, waterAboveLand: _w, paleSeasons: _p, ...ref } = PALETTES.parchment;
     const keysOf = (o: object): string[] => Object.keys(o).sort();
     for (const s of STYLES) {
       const p = PALETTES[s];
-      const { forestTint, contourThinW, furlongAlpha, waterAboveLand, ...common } = p;
+      const { forestTint, contourThinW, furlongAlpha, waterAboveLand, paleSeasons, ...common } = p;
       expect(keysOf(common)).toEqual(keysOf(ref));
       for (const value of [forestTint, contourThinW, furlongAlpha]) if (value !== undefined) expect(Number.isFinite(value)).toBe(true);
       if (waterAboveLand !== undefined) expect(typeof waterAboveLand).toBe('boolean');
-      for (const g of ['urban', 'lab', 'cart', 'land', 'tex'] as const) expect(keysOf(p[g])).toEqual(keysOf(ref[g]));
+      for (const colour of [paleSeasons?.grass, paleSeasons?.autumn]) if (colour !== undefined) expect(colour).toMatch(HEX);
+      // Optional label colours are not common tokens.
+      const { contourHeights: _contourHeights, heights: _heights, lots: _lots, ...lab } = p.lab;
+      for (const [g, own] of [
+        ['urban', p.urban],
+        ['lab', lab],
+        ['cart', p.cart],
+        ['land', p.land],
+        ['tex', p.tex],
+      ] as const)
+        expect(keysOf(own)).toEqual(keysOf(ref[g]));
       for (const k of ['paper', 'ink', 'inkSoft', 'seaFill', 'waterEdge', 'roadFill', 'roadEdge', 'treeFill', 'treeInk'] as const) expect(p[k]).toMatch(HEX);
       for (const k of ['street', 'yard', 'mass', 'massEdge', 'wall', 'wallFill', 'landmark', 'landmarkEdge', 'place', 'garden'] as const) expect(p.urban[k]).toMatch(HEX);
       for (const [, c] of p.hypso) expect(c).toMatch(HEX);
@@ -108,7 +118,8 @@ describe('render from one world', () => {
     expect(renderSvg(world, { style: 'night' })).toContain('class="u-lit"');
     expect(renderSvg(world, { style: 'parchment' })).not.toContain('class="u-lit"');
     expect(renderSvg(world, { style: 'engraving' })).toContain('class="u-shadow"');
-    expect(renderSvg(world, { style: 'engraving' })).toContain('p-waterlines');
+    expect(renderSvg(world, { style: 'engraving' })).toContain('class="water-lining"');
+    expect(renderSvg(world, { style: 'atlas' })).not.toContain('class="water-lining"');
     expect(renderSvg(world, { style: 'blueprint' })).toContain('layer-grid');
     expect(renderSvg(world, { style: 'watabou' })).not.toContain('p-shadow');
   });

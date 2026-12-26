@@ -16,7 +16,7 @@ import { button, line, make, painted, press, query, setPlain, setText, square, w
 import type { Loan } from './loan';
 import type { SettingsPanel } from './settings';
 import { placeCopy } from './duplicate';
-import { BATTLE_EVENT } from './plate';
+import { frameBattle } from '../page/exportFrame';
 import { houseAt } from '../interiors/card';
 import { canOpen, insideOf, openInteriorOf } from '../interiors/open';
 import { HouseShow } from '../interiors/show';
@@ -160,12 +160,12 @@ export function mountCard(
     }
     if (action.inside) {
       const { point } = entity;
-      return void openInteriorOf(state, actions, entity, entityFacts(entity, input()).title, () => (close(), window.dispatchEvent(new CustomEvent(BATTLE_EVENT, { detail: point }))));
+      return void openInteriorOf(state, actions, entity, entityFacts(entity, input()).title, () => (close(), frameBattle(point)));
     }
     if (action.battle) {
       const at = entity?.point;
       close();
-      return void (at && window.dispatchEvent(new CustomEvent(BATTLE_EVENT, { detail: at })));
+      return void (at && frameBattle(at));
     }
     if (action.tool) return choose(action.tool);
     if (action.settings) return settings.open(...action.settings);
@@ -426,7 +426,8 @@ export function mountCard(
   });
   window.addEventListener(EMPTY_PICK_EVENT, event => {
     const point = (event as CustomEvent<Vec2>).detail,
-      found = active() ? landAt(point) : [];
+      // The ground is taken by the arrow alone: a tool that asks for a house or a name leaves it.
+      found = active() && ['select', 'new'].includes(inHand()) ? landAt(point) : [];
     if (!found.length) return;
     event.preventDefault();
     show(found);

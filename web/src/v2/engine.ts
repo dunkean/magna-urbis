@@ -458,8 +458,9 @@ export function regionInputStats(stats: World['stats']): World['stats'] {
   return Object.fromEntries(Object.entries(stats).filter(([name]) => !PLACEMENT_STAT.test(name)));
 }
 /** This stage never invokes the urban generator: the retained region contains only sites and regional routes. */
-/** `deferSite`: the town stages follow in this request (whole chain): the native site fields may arrive during them (finishTowns). */
-export async function planRegion(terrainWorld: World, settings: V2Settings, onProgress?: ProgressCallback, deferSite = false): Promise<World> {
+/** `deferSite`: the town stages follow in this request (whole chain): the native site fields may arrive during them (finishTowns).
+ * 'none': a preview that only draws the plan leaves out the site's display fields and the names. */
+export async function planRegion(terrainWorld: World, settings: V2Settings, onProgress?: ProgressCallback, deferSite: boolean | 'none' = false): Promise<World> {
   validateSettings(settings);
   settings = settingsOnRetainedTerrain(terrainWorld, settings);
   const t0 = performance.now(),
@@ -490,7 +491,9 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
     world.stats['v2.planKey'] = regionKey(settings);
     world.stats['v2.placementKey'] = placementKey(settings);
     Object.assign(world.stats, { settlements: 0, 'settlements.requested': 0, 'v2.regionPopulation': 0, 'v2.requestedRegionPopulation': regionalPopulation(settings).population });
-    if (settings.roadOverrides) Object.assign(world, (await import('./roadOverrides')).replayRegionalRoads(world, settings.roadOverrides));
+    // Roads made before any place stay on a map that has none.
+    if (settings.region?.roads?.land && settings.runtime?.backend !== 'typescript') await (await import('./region')).planRustRegion(world, settings, onProgress, true);
+    else if (settings.roadOverrides) Object.assign(world, (await import('./roadOverrides')).replayRegionalRoads(world, settings.roadOverrides));
     recordGenerationValidity(world, settings, 'region');
     return world;
   }
@@ -499,7 +502,8 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
     await (await import('./region')).planRustRegion(world, settings, onProgress, false, deferSite);
     world.stats['v2.planKey'] = regionKey(settings);
     world.stats['v2.placementKey'] = placementKey(settings);
-    nameWorld(world, mainOptions);
+    if (deferSite === 'none') world.names = { family: 'english', town: settings.naming?.title ?? '', entries: [] };
+    else nameWorld(world, mainOptions);
     const native = (world.debug?.v2RustRegion as import('./region').RustRegionSnapshot | undefined)?.placement;
     for (const spec of native?.settlements ?? [])
       if (spec.name) {
@@ -588,12 +592,13 @@ export async function planRegion(terrainWorld: World, settings: V2Settings, onPr
   return world;
 }
 
-/** Reuse exact sites, terrain and city geometry while replacing only the regional road network. */
+/** Reuse exact sites, terrain and city geometry while replacing only the regional road network. A map without any place
+ * has roads of its own, from edge to edge (`region.roads.land`). */
 export async function rerouteRegion(source: World, settings: V2Settings, onProgress?: ProgressCallback): Promise<World> {
   validateSettings(settings);
   settings = settingsOnRetainedTerrain(source, settings);
   if (settings.runtime?.backend === 'typescript' || !settings.runtime) throw new Error('Independent regional routing requires the Rust engine.');
-  if (!source.settlements?.length) throw new Error('Place settlements before routing their roads.');
+  if (!source.settlements?.length && !settings.region?.roads?.land) throw new Error('Place settlements before routing their roads.');
   const retainedPlacementKey = source.stats['v2.placementKey'];
   // The roads link the places on the map; a placement changed since then stays pending.
   const placementCurrent = retainedPlacementKey === undefined || matchesRustTransport(settings, placementKey, retainedPlacementKey);
@@ -621,7 +626,7 @@ function localOverrides(options: Partial<Options>): SettlementOverrides {
 }
 /** Cities build on the placed sites and roads as they are: changed Settlements settings stay pending until that stage is rerun. */
 function assertRegion(world: World): void {
-  if (!world.site || !world.settlements?.length) throw new Error('Place the settlement sites and roads first.');
+  if (!world.settlements?.length) throw new Error('Place the settlement sites and roads first.');
 }
 
 /** Independent native cities computed at once (the engine has one thread per connection; a browser opens six to one
@@ -754,8 +759,10 @@ export function namesRenamedAfterActions(): void {
 }
 async function finishTowns(world: World, settings: V2Settings, onProgress?: ProgressCallback): Promise<void> {
   // Rebuild cultivation from the retained plans, never from the expensive terrain stage.
-  const { cachedRegionSoil, settleRegionSite } = await import('./region');
+  const { cachedRegionSoil, mainTownSite, settleRegionSite } = await import('./region');
   await settleRegionSite(world);
+  // A town founded on a map that only had roads.
+  world.site ??= await mainTownSite(world, settings, onProgress);
   report(onProgress, 'landuse', 'Updating cultivated land and names…', 0, 1);
   world.options = { ...effectiveOptions(settings, world.mapSize), workflow: world.options.workflow };
   const nativeRegion = world.debug?.v2RustRegion as import('./region').RustRegionSnapshot | undefined;

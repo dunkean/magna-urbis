@@ -415,12 +415,7 @@ export const CONSTRUCTION_LAYERS: Record<ConstructionLayerId, LayerDefinition> =
       return classes(world, k => townGround(slope.data[k], near[k], above?.length === near.length ? above[k] : height.data[k] - seaLevel), [0.15, 0.35, 0.55, 0.75], SUITABILITY, SUITABILITY_LABELS);
     },
   },
-  'land-use': {
-    label: 'Land use',
-    missing: world => (world.landuse ? undefined : 'Generate the settlements first: the map has no land use yet.'),
-    source: world => world.landuse,
-    make: ({ world }) => shapesByClass(world.landuse!.areas.map(area => ({ label: LAND_LABELS[area.kind], color: TONES[area.kind], rings: [area.poly, ...(area.holes ?? [])] }))),
-  },
+  'land-use': { label: 'Land use', source: world => world.landuse, make: ({ world }) => shapesByClass(world.landuse!.areas.map(area => ({ label: LAND_LABELS[area.kind], color: TONES[area.kind], rings: [area.poly, ...(area.holes ?? [])] }))) },
   quarters: {
     label: 'Quarters by position',
     missing: noTown,

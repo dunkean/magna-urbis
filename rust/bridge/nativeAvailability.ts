@@ -3,8 +3,10 @@ import { recordNativeBuild } from './engineIdentity';
 
 const HEALTH_TTL_MS = 3000;
 const HEALTH_TIMEOUT_MS = 1500;
+/** How long the requests of a run skip an engine that did not answer; a probe asks it all the same. */
+const LOST_MS = 6000;
 const REQUEST_TIMEOUT_MS = 300000;
-const health = new Map<string, { until: number; result: Promise<boolean> }>();
+const health = new Map<string, { until: number; result: Promise<boolean>; lost?: boolean }>();
 const failures = new Set<(server: string) => void>();
 const origin = (server: string) => server.replace(/\/+$/, '');
 /** A run also observes optional bridges that can already recover through WASM themselves. */
@@ -47,47 +49,31 @@ export function responsiveTimeout(timeoutMs: number, onTimeout: () => void): () 
   return () => clearTimeout(timer);
 }
 export function markNativeUnavailable(server: string): void {
-  health.set(origin(server), { until: Date.now() + HEALTH_TTL_MS, result: Promise.resolve(false) });
+  health.set(origin(server), { until: Date.now() + LOST_MS, result: Promise.resolve(false), lost: true });
 }
+/** A run that has just seen the engine answer asks it, whatever the one before found. */
+export function expectNative(server: string): void {
+  if (lost(server)) health.delete(origin(server));
+}
+/** A request has just found the engine gone. */
+const lost = (server: string): boolean => {
+  const known = health.get(origin(server));
+  return !!known?.lost && known.until > Date.now();
+};
 
-const RESTART_WAIT_MS = 10000,
-  RESTART_POLL_MS = 500,
-  RESTART_PROBE_MS = 1000;
-const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
-/** An engine restart takes a few seconds: poll /status until it answers again (bounded). */
-export async function waitForNativeRestart(server: string, signal?: AbortSignal | null, waitMs = RESTART_WAIT_MS): Promise<boolean> {
-  for (let waited = 0; waited <= waitMs && !signal?.aborted; waited += RESTART_POLL_MS) {
-    const controller = new AbortController(),
-      stop = responsiveTimeout(RESTART_PROBE_MS, () => controller.abort());
-    try {
-      const response = await fetch(`${origin(server)}/status`, { cache: 'no-store', signal: controller.signal });
-      // A restarted engine may be another binary: its build keys the page's retained results.
-      if (response.ok) {
-        recordNativeBuild(server, ((await response.json().catch(() => ({}))) as { build?: string }).build);
-        return true;
-      }
-    } catch {
-      /* Still restarting. */
-    } finally {
-      stop();
-    }
-    await delay(RESTART_POLL_MS);
-  }
-  return false;
-}
-/** Bodies that can be sent twice; a consumed stream cannot be replayed after a restart. */
+/** Bodies that can be sent twice; a consumed stream cannot be replayed. */
 const replayable = (body: RequestInit['body']) => !(typeof ReadableStream !== 'undefined' && body instanceof ReadableStream);
 
 /** Bound both fetch and body reads, including streamed architecture replies. Parse errors
  * are deliberately outside this boundary: invalid JSON is an engine bug, not a disconnect.
- * A refused/reset connection is sent again at once (a kept-alive socket the server had closed),
- * then once more after /status answers again (an engine restart). Only an action request that
- * still fails marks the engine unreachable; a probe (`retryAfterRestart` false) or a broken reply
- * body never does. Caller cancellations are not replayed. */
-export async function nativeFetch(runtime: ExecutionRuntime, path: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS, retryAfterRestart = true): Promise<Response> {
-  const attempts = retryAfterRestart && replayable(init.body) ? 3 : 1;
+ * A refused/reset connection is sent again at once (a kept-alive socket the server had closed). An
+ * action request that still fails marks the engine unreachable, and the others fail at once for a
+ * while: the run goes on in the browser and the next one asks for the engine again. A probe
+ * (`action` false) or a broken reply body never does. Caller cancellations are not replayed. */
+export async function nativeFetch(runtime: ExecutionRuntime, path: string, init: RequestInit = {}, timeoutMs = REQUEST_TIMEOUT_MS, action = true): Promise<Response> {
+  if (action && lost(runtime.server)) throw new NativeConnectionError(runtime.server);
+  const attempts = action && replayable(init.body) ? 2 : 1;
   for (let attempt = 0; attempt < attempts; attempt++) {
-    if (attempt === 2 && !(await waitForNativeRestart(runtime.server, init.signal))) break;
     const result = await sendOnce(runtime, path, init, timeoutMs);
     if (result.response) {
       if (attempt) health.delete(origin(runtime.server));
@@ -96,7 +82,7 @@ export async function nativeFetch(runtime: ExecutionRuntime, path: string, init:
     if (result.error !== undefined) throw result.error;
     if (result.timedOut) break;
   }
-  if (!retryAfterRestart) throw new NativeConnectionError(runtime.server);
+  if (!action) throw new NativeConnectionError(runtime.server);
   markNativeUnavailable(runtime.server);
   failures.forEach(listener => listener(runtime.server));
   throw new NativeConnectionError(runtime.server);

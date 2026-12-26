@@ -12,7 +12,7 @@ import type { LotEnclosure } from '../../../rust/bridge/urban';
 import type { ResolvedAppearance } from '../render/appearanceRecipe';
 import { mergePlanGeometrySteps, type PlanMerge } from '../render/city/gl/mergePlan';
 import { buildingTiers, groupBuildings, type BuildingSet } from '../render/city/gl/buildingSet';
-import { localEditRegions } from './localEditRegion';
+import { localTownRegions, reliefPatch } from './localEditRegion';
 import { nativeCitiesOf, nativeCityRecords, nativeTerrainOf } from './nativeProducts';
 import { cityGroundOf, type RustTownSnapshot } from './rustUrban';
 import { buildCityBuildingsParallel, clipCityGroundAhead, releaseCityBuildingWorkers } from '../render/cityBuildingsParallel';
@@ -347,11 +347,11 @@ export function createNativeCityMap(world: World, prepared?: PreparedCities): Na
         walls: () => entries.flatMap(entry => entry.plan.layouts.flatMap(layout => layout.enclosures ?? [])),
         refused: () => (liveRefused ??= new Set(entries.flatMap(entry => [...entry.refused]))),
       };
-      // A map made again for the same terrain (a local edit): the previous map's layer takes these towns and keeps
+      // A map made again after a local edit: the previous map's layer takes these towns and keeps
       // its programs and GPU data (townLayer.ts retarget). Same object: the compositor keeps it installed.
       const held = previous && liveBindings.get(previous);
-      if (held && !held.layer.disposed && held.gl === context && (nativeTerrainOf(held.world) ?? held.world.terrain) === (nativeTerrainOf(world) ?? world.terrain)) {
-        const rects = localEditRegions(held.world, world);
+      const rects = held && !held.layer.disposed && held.gl === context ? localTownRegions(held.world, world) : undefined;
+      if (held && !held.layer.disposed && held.gl === context && (rects || (nativeTerrainOf(held.world) ?? held.world.terrain) === (nativeTerrainOf(world) ?? world.terrain) || reliefPatch(held.world, world))) {
         if (rects && held.activities === activities) towns.uploadOptions!.edit = { previous: idOf(held.world), rects };
         held.world = world;
         held.activities = activities;

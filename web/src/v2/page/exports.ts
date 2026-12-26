@@ -7,6 +7,7 @@ import type { PageActions, PageState } from './contract';
 import { setText, bindTree, translate, registerMessages, numberLocale, insertHTML } from '../i18n';
 import { mapPresentation } from '../mapPresentation';
 import { mapRect } from '../mapDimensions';
+import { cityPaletteLook } from '../../render/style/cityPalette';
 import { ruralSemanticLegend } from '../../render/semanticLayer';
 import { withRuralDetails } from '../../render/ruralDetails';
 import { resolveSettingsAppearance, resolvedDisplayOptions } from '../appearance';
@@ -68,7 +69,7 @@ export function createExportsActions(state: PageState, actions: PageActions) {
     const display = resolvedDisplayOptions(resolved);
     if (!resolved.ground.layers.relief) display.raster = false;
     const lu = resolved.composition.landuse;
-    if (layers.landuse !== false && lu.rural !== 'off') display.semanticLegend = ruralSemanticLegend(world.landuse, lu.classes, lu.rural); // urban entries need the city scenes (composite path only)
+    if (layers.landuse !== false && lu.rural !== 'off') display.semanticLegend = ruralSemanticLegend(world.landuse, lu.classes, lu.rural, cityPaletteLook(resolved.city.palette).semanticTones); // urban entries need the city scenes (composite path only)
     const brushes = resolved.cartography.painted ? (await import('../../render/assets/brushAssets')).BRUSH_SOURCES : undefined;
     const frame = mapExportFrame(world, width, area?.rect);
     const rect = frameBounds(frame);

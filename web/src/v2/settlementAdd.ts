@@ -1,5 +1,5 @@
 import type { World, Vec2, Settlement, SiteArchetype } from '../gen/types';
-import type { SettlementSpec } from '../../../rust/bridge/settlements';
+import type { SettlementOutput, SettlementSpec } from '../../../rust/bridge/settlements';
 import type { V2Settings } from './contracts';
 import { CULTURES, classOfPop } from '../gen/options';
 import { circle, clipConvex, extentRadius, voronoiRegions } from '../gen/settlements/planner';
@@ -65,6 +65,20 @@ export function discardCustomSettlements(settings: V2Settings): number {
   return count;
 }
 
+/** A place set down by hand, as the placement gives its own. */
+export const placedByHand = (place: SettlementSpec): SettlementOutput['settlements'][number] =>
+  ({
+    key: place.key,
+    cls: classOfPop(place.population),
+    population: place.population,
+    culture: place.culture,
+    name: place.name,
+    center: { ...place.position! },
+    radius: extentRadius(place.population),
+    archetype: place.siteType === 'auto' ? 'plain' : place.siteType,
+    scores: { manual: true },
+  }) as unknown as SettlementOutput['settlements'][number];
+
 /** The custom place `key` added to the displayed world as it stands: the other places, their towns and the roads are
  * kept; the new place gets its own region cell and the size the placement gives that population. */
 export function insertSettlement(world: World, settings: V2Settings, key: string): World {
@@ -91,8 +105,57 @@ export function insertSettlement(world: World, settings: V2Settings, key: string
     name: spec.name || undefined,
     detail: !towns.length ? 'main' : cls === 'farmstead' ? 'farmstead' : 'lazy',
   };
-  const settlements = [...towns, place];
-  return { ...world, settlements, stats: { ...world.stats, [`v2.population:${key}`]: spec.population, [`v2.culture:${key}`]: spec.culture, settlements: settlements.length, 'v2.regionPopulation': settlements.reduce((n, p) => n + p.population, 0) } };
+  const settlements = [...towns, place],
+    debug = { ...world.debug };
+  // The first town of a map that only had roads: the countryside around it reads its placement.
+  if (!towns.length) debug.v2RustRegion = { ...(debug.v2RustRegion as object), placement: { settlements: [placedByHand(spec)], activities: [], warnings: [], requested: 1, usableKm2: 0, ms: 0 } satisfies SettlementOutput };
+  return { ...world, debug, settlements, stats: { ...world.stats, [`v2.population:${key}`]: spec.population, [`v2.culture:${key}`]: spec.culture, settlements: settlements.length, 'v2.regionPopulation': settlements.reduce((n, p) => n + p.population, 0) } };
+}
+
+/** The place `key` leaves the recipe and the displayed world; the other places, their towns, the land and the roads stay.
+ * The first place left takes over from a main town removed; with none left, the map waits for its first town again. */
+export function withoutSettlement(world: World, settings: V2Settings, key: string): World {
+  if (settings.region?.customPlaces) settings.region.customPlaces = settings.region.customPlaces.filter(place => place.key !== key);
+  if (!settings.region?.customPlaces?.length) delete settings.region?.customPlaces;
+  if (settings.region?.placement?.list) settings.region.placement.list = settings.region.placement.list.filter(place => place.key !== key);
+  delete settings.local[key];
+  if (settings.urban?.local) delete settings.urban.local[key];
+  const removed = world.settlements?.find(place => place.key === key),
+    own = `:${key}`,
+    stats = Object.fromEntries(Object.entries(world.stats).filter(([name]) => !name.endsWith(own))),
+    debug = { ...world.debug },
+    cities = { ...(debug.v2RustCities as Record<string, unknown> | undefined) },
+    bridges = { ...(debug.v2TownBridges as Record<string, NonNullable<World['bridges']>> | undefined) };
+  delete cities[key];
+  delete bridges[key];
+  debug.v2RustCities = cities;
+  debug.v2TownBridges = bridges;
+  const settlements = (world.settlements ?? []).filter(place => place.key !== key),
+    next: World = {
+      ...world,
+      debug,
+      stats: { ...stats, settlements: settlements.length, 'v2.regionPopulation': settlements.reduce((n, place) => n + place.population, 0) },
+      settlements,
+      bridges: [...((debug.v2BaseBridges as World['bridges']) ?? []), ...Object.values(bridges).flat()],
+      names: world.names && {
+        ...world.names,
+        entries: world.names.entries.filter(entry => !(removed?.main && entry.id.startsWith('urban:main:')) && !entry.id.startsWith(`urban:${encodeURIComponent(key)}:`) && entry.id !== `settlement:${key}` && entry.sub !== `settlement:${key}`),
+      },
+    };
+  const region = debug.v2RustRegion as { placement?: SettlementOutput } | undefined;
+  if (region?.placement) debug.v2RustRegion = { ...region, placement: { ...region.placement, settlements: region.placement.settlements.filter(place => place.key !== key) } };
+  if (!removed?.main) return next;
+  delete next.urban;
+  if (!settlements.length) {
+    delete next.site;
+    next.stats['v2.stage'] = 'region';
+    return next;
+  }
+  const main = { ...settlements[0], main: true, detail: 'main' as const };
+  settlements[0] = main;
+  if (main.urban) next.urban = main.urban;
+  if (world.site) next.site = { ...world.site, center: { ...main.center }, archetype: main.archetype, reserveRadius: main.radius };
+  return next;
 }
 
 /** After a direct placement edit, the world matches the edited recipe: its placement keys and the validity of the

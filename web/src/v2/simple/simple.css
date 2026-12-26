@@ -169,13 +169,22 @@ body.simple-ui .toast {
   position: fixed;
   inset: 64px 12px auto auto;
   margin: 0;
-  width: 250px;
+  max-width: calc(100vw - 24px);
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel);
   color: #eee9db;
   box-shadow: 0 8px 26px #0007;
+}
+.simple-menu:popover-open {
+  display: grid;
+  grid-template-columns: repeat(3, 220px);
+  gap: 8px;
+}
+.simple-menu > div + div {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 8px;
 }
 .simple-shell .simple-menu button {
   display: block;
@@ -322,7 +331,7 @@ body.simple-ui .toast {
   flex: none;
 }
 /* A docked tool: the editor panel stands in place of the step's settings. */
-.simple-side.docked > :not(#editor-dock, .simple-gold:last-child) {
+.simple-side.docked > :not(#editor-dock, .simple-finish, .simple-regional) {
   display: none;
 }
 .simple-side.docked #editor-dock {
@@ -599,4 +608,137 @@ body.simple-ui .toast {
 }
 #simple-enter {
   white-space: nowrap;
+}
+.simple-menu button[aria-pressed='true'] {
+  color: var(--gold);
+}
+.simple-regional {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.simple-regional p {
+  margin: 0;
+  color: var(--muted);
+}
+.simple-shell .simple-regional > button {
+  padding: 11px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+.simple-shell .simple-regional > button:hover:enabled {
+  background: #ffffff10;
+}
+/* Fields and woods: the outlines first, then the layers that show them. */
+body.simple-ui .simple-side #edit-zones:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.simple-side #edit-zones > .land-shape-card {
+  order: -1;
+  display: grid;
+  gap: 10px;
+}
+.simple-side #edit-zones > .construction-layers {
+  order: -1;
+}
+.simple-shell .simple-side .land-shape-card button {
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.simple-shell .simple-side .land-shape-card button[aria-pressed='true'] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+/* The sheet and the building window stop above the hints and the buttons of the view. */
+body.simple-ui .entity-sheet,
+body.simple-ui .building-window {
+  max-height: calc(100% - 160px);
+}
+.simple-chips + .simple-slider {
+  margin-top: 12px;
+}
+/* The tilted map: how to move in it, above the buttons of the view. */
+.simple-camera {
+  position: fixed;
+  right: 336px;
+  bottom: 78px;
+  z-index: 20;
+}
+.simple-camera:not(:has(> #world-bar:not([hidden]))) {
+  display: none;
+}
+.simple-camera > #world-bar {
+  display: grid;
+  gap: 6px;
+  width: 262px;
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.simple-camera > #world-bar label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 30px;
+}
+.simple-camera > #world-bar label[hidden] {
+  display: none;
+}
+.simple-camera > #world-bar :is(input[type='range'], select) {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+/* The whole map in small, when it is asked for. */
+body.simple-ui.simple-overview #app .map-bottom {
+  display: block !important;
+  left: 16px;
+  bottom: 84px;
+}
+/* The tools stay in sight whole on a lower screen. */
+@media (max-height: 1000px) {
+  .simple-shell .simple-rail button {
+    height: 52px;
+    gap: 2px;
+  }
+  .simple-rail hr {
+    margin: 2px auto;
+  }
+}
+@media (max-height: 860px) {
+  .simple-shell .simple-rail button {
+    height: 40px;
+    gap: 0;
+    font-size: 12px;
+    line-height: 1.1;
+  }
+  .simple-rail .simple-icon {
+    width: 19px;
+    height: 19px;
+  }
+}
+/* In the full interface the bars above leave less height: the name stands beside the drawing. */
+@media (max-height: 860px) {
+  body.simple-edit .simple-rail {
+    gap: 0;
+    padding: 6px 4px;
+  }
+  body.simple-edit .simple-shell .simple-rail button {
+    height: 34px;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 5px;
+    padding: 0 4px;
+    font-size: 11px;
+    text-align: start;
+  }
+  body.simple-edit .simple-rail kbd {
+    display: none;
+  }
 }

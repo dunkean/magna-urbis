@@ -2,8 +2,8 @@
 //! the street ends, the access summary, the programme and the circuit options,
 //! the final trim, the bridges and banks, the harbour and lagoon works, and
 //! the water sources.
-use super::Town;
 use super::plan::Attempt;
+use super::{Town, early};
 use crate::urban::network;
 use crate::urban::profile::Lap;
 use crate::urban::{
@@ -33,6 +33,8 @@ pub(super) fn finish(at: &Attempt<'_, '_>, layout: &mut Layout) -> Result<(), St
     kinds::finish(layout, at.kind, town.original);
     laps.lap("kinds.finish");
     fortification::trace_gates("kinds.finish", layout);
+    early::offer(at, layout);
+    laps.lap("early.offer");
     if layout.structure.as_ref().is_some_and(|s| s.mechanism != "legacy") {
         trim::finish(town.seed, layout, physical);
     }

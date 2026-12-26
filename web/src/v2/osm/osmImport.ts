@@ -18,6 +18,8 @@ import { urbanCatalogue } from '../urbanControlSchema';
 import { createGrid, slopeGrid } from '../../gen/core/grid';
 import { priorityFlood, accumulate } from '../../gen/terrain/hydrology';
 import { cultureHouseLook } from '../../render/farmRoofs';
+import { electricTown } from '../../render/cityNight';
+import { AS_TODAY, isOld, isSacred, lookToday, monumentCulture, OLD_TOWN, storeysToday, type BuildingLook } from './osmLook';
 import { OSM_ATTRIBUTION, osmProjection, type OsmElement, type OverpassReply } from './osmSources';
 import { HIGHWAY, LANDUSE, NATURAL, RIVER_WIDTH, ROOF, URBAN_LANDUSE, lookup, num } from './osmTags';
 import { clipOsmArea, clipOsmLine, osmSeaAreas } from './osmCrop';
@@ -30,6 +32,7 @@ export interface OsmImportOptions {
   grid: number;
   zoom: number;
   name: string;
+  /** Style of every building, or AS_TODAY: each from its size and tags (osmLook.ts). */
   culture: string;
   importBuildings?: boolean;
   /** Name of the admin_level=8 boundary in `commune` (log only). */
@@ -37,8 +40,6 @@ export interface OsmImportOptions {
 }
 export interface OsmImportInput {
   osm: OverpassReply;
-  /** A local extract may cover a much larger area than the square selected by the user. */
-  cropToSquare?: boolean;
   /** admin_level=8 relation: town content is kept when its centre lies inside it; roads, rivers, water and relief stay. */
   commune?: OsmElement;
   /** DEM, `grid` × `grid`, cell-centred, north-up, metres. */
@@ -87,6 +88,42 @@ const KIND: Record<string, string> = {
   castle: 'collective',
   tower: 'collective',
 };
+/** What is behind the walls, in the words of the towns (interiors/card.ts), from the tags of a building; the walls of a
+ * town hold no room. */
+const USES: [keyof Tags & string, RegExp, string][] = [
+  ['defensive_works', /curtain_wall/, ''],
+  ['tower:type', /defensive/, 'defence.tower'],
+  ['building', /^cathedral$/, 'worship.cathedral'],
+  ['building', /^mosque$/, 'worship.mosque'],
+  ['building', /^synagogue$/, 'worship.synagogue'],
+  ['building', /^(church|chapel)$/, 'worship.parish'],
+  ['religion', /^muslim$/, 'worship.mosque'],
+  ['religion', /^jewish$/, 'worship.synagogue'],
+  ['religion', /^christian$/, 'worship.parish'],
+  ['building', /^(temple|shrine)$/, 'worship.temple'],
+  ['amenity', /^place_of_worship$/, 'worship.temple'],
+  ['historic', /^castle$/, 'defence.keep'],
+  ['building', /^castle$/, 'defence.keep'],
+  ['historic', /^tower$/, 'defence.tower'],
+  ['building', /^tower$/, 'defence.tower'],
+  ['amenity', /^(pub|bar|restaurant|cafe|fast_food)$/, 'commerce.tavern'],
+  ['tourism', /^(hotel|hostel|guest_house)$/, 'commerce.inn'],
+  ['amenity', /^(school|college|university|library)$/, 'civic.school'],
+  ['amenity', /^(hospital|clinic)$/, 'civic.hospital'],
+  ['amenity', /^townhall$/, 'civic.townhall'],
+  ['amenity', /^marketplace$/, 'commerce.market'],
+  ['shop', /./, 'dwelling.shop'],
+  ['building', /^hotel$/, 'commerce.inn'],
+  ['building', /^(school|university|college)$/, 'civic.school'],
+  ['building', /^hospital$/, 'civic.hospital'],
+  ['building', /^(apartments|dormitory)$/, 'dwelling.tenement'],
+  ['building', /^(commercial|retail|office|kiosk)$/, 'dwelling.shop'],
+  ['building', /^(industrial|warehouse|hangar)$/, 'storage.warehouse'],
+  ['building', /^(barn|farm_auxiliary|cowshed|stable)$/, 'storage.barn'],
+  ['building', /^(garages?|shed|workshop)$/, 'craft.workshop'],
+  ['building', /^(public|civic|government|train_station)$/, 'civic.hall'],
+];
+const useOf = (tags: Tags): string => USES.find(([key, value]) => value.test(tags[key] ?? ''))?.[2] ?? 'dwelling.house';
 /** OSM barrier → lot boundary material and default height (m). */
 const BARRIER: Record<string, { material: 'fence' | 'wall' | 'hedge'; height: number }> = { fence: { material: 'fence', height: 1.2 }, wall: { material: 'wall', height: 1.8 }, retaining_wall: { material: 'wall', height: 1.2 }, hedge: { material: 'hedge', height: 1.6 } };
 const round2 = (v: number): number => Math.round(v * 100) / 100;
@@ -250,7 +287,8 @@ function cultureStoreys(culture: string): [number, number] {
 
 export function importOsm(input: OsmImportInput): OsmImport {
   const { osm, elevations } = input,
-    { lat, lon, size: SIZE, grid: GRID, zoom: ZOOM, name: NAME, culture: CULTURE } = input.options;
+    { lat, lon, size: SIZE, grid: GRID, zoom: ZOOM, name: NAME } = input.options,
+    americas = lon < -30;
   const log: string[] = [];
   const importBuildings = input.options.importBuildings !== false;
   const { bbox, project } = osmProjection({ lat, lon, size: SIZE });
@@ -259,29 +297,15 @@ export function importOsm(input: OsmImportInput): OsmImport {
   const osmTimestamp = osm.osm3s?.timestamp_osm_base ?? '';
   const pts = (geometry: OsmElement['geometry']): P[] => (geometry ?? []).filter((g): g is LatLon => !!g).map(g => project(g.lat, g.lon));
   const inMap = (p: P, m = 0): boolean => p.x >= -m && p.y >= -m && p.x <= SIZE + m && p.y <= SIZE + m;
-  const clipLine = (geometry: NonNullable<OsmElement['geometry']>, margin = 30): P[][] => {
-    if (input.cropToSquare)
-      return clipOsmLine(
-        geometry.map(point => point && project(point.lat, point.lon)),
-        SIZE,
-      );
-    const path = pts(geometry);
-    const runs: P[][] = [];
-    let run: P[] = [];
-    for (const p of path) {
-      if (inMap(p, margin)) run.push(p);
-      else if (run.length) {
-        if (run.length > 1) runs.push(run);
-        run = [];
-      }
-    }
-    if (run.length > 1) runs.push(run);
-    return runs;
-  };
+  const clipLine = (geometry: NonNullable<OsmElement['geometry']>): P[][] =>
+    clipOsmLine(
+      geometry.map(point => point && project(point.lat, point.lon)),
+      SIZE,
+    );
   const memberRings = (el: OsmElement, inner: boolean): LatLon[][] =>
     joinRings(
       (el.members ?? [])
-        .filter(m => m.type === 'way' && (m.role === 'inner') === inner && m.geometry && (!input.cropToSquare || m.geometry.every(Boolean)))
+        .filter(m => m.type === 'way' && (m.role === 'inner') === inner && m.geometry?.every(Boolean))
         .map(m => m.geometry!.filter((g): g is LatLon => !!g))
         .filter(way => way.length >= 2),
     );
@@ -289,7 +313,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
     if (el.type === 'way' && el.geometry && el.geometry.length >= 4) {
       const path = pts(el.geometry);
       const ring = openRing(path);
-      if (input.cropToSquare && (path.length !== el.geometry.length || ring === path)) return [];
+      if (path.length !== el.geometry.length || ring === path) return [];
       return ring.length >= 3 ? [{ outer: positive(ring), holes: [] }] : [];
     }
     if (el.type === 'relation' && el.members) {
@@ -297,16 +321,12 @@ export function importOsm(input: OsmImportInput): OsmImport {
       return memberRings(el, false)
         .map(r => positive(openRing(pts(r))))
         .filter(outer => outer.length >= 3)
-        .map(outer => ({ outer, holes: input.cropToSquare ? holes.filter(hole => hole.length >= 3 && pointInRing(outer, hole[0])) : holes }));
+        .map(outer => ({ outer, holes: holes.filter(hole => hole.length >= 3 && pointInRing(outer, hole[0])) }));
     }
     return [];
   };
-  const visible = (a: Area): boolean => a.outer.some(p => inMap(p, 200));
-  const mapAreas = (el: OsmElement, building = false): Area[] => {
-    const features = areas(el);
-    if (input.cropToSquare) return features.flatMap(area => clipOsmArea(area, SIZE));
-    return features.filter(building ? a => a.outer.some(p => inMap(p)) : visible);
-  };
+  /** Every feature ends at the edge of the map. */
+  const mapAreas = (el: OsmElement): Area[] => areas(el).flatMap(area => clipOsmArea(area, SIZE));
   /** Even-odd scanline fill of one area into a grid mask, at cell centres. */
   const rasterize = (mask: Uint8Array, area: Area, value: number): void => {
     const rings = [area.outer, ...area.holes];
@@ -354,12 +374,12 @@ export function importOsm(input: OsmImportInput): OsmImport {
     coastWays: (P | null)[][] = [];
   let roadSerial = 0;
   /** OSM identity and use of each building, for the 3D scene (not written into the world's urban layer). */
-  const buildingRoles = new Map<Building, { osmId: string; function: string; curtain: boolean; tower: boolean; name?: string; church?: Church }>();
+  const buildingRoles = new Map<Building, { osmId: string; function: string; use: string; curtain: boolean; tower: boolean; name?: string; church?: Church; tags: Readonly<Record<string, string>> }>();
   for (const el of osm.elements) {
     const t: Tags = el.tags ?? {};
     if (el.type === 'node') {
       const p = project(el.lat!, el.lon!);
-      if (input.cropToSquare && !inMap(p)) continue;
+      if (!inMap(p)) continue;
       if (t.barrier === 'city_gate') gatePoints.push(p);
       if (t.man_made === 'tower' || t.historic === 'tower') towerPoints.push(p);
       if (t.place && t.name) places.push({ name: t.name, place: t.place, p });
@@ -369,7 +389,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
     const identifiesGate = t.historic === 'city_gate' || t.barrier === 'city_gate';
     if (el.type === 'way' && el.geometry && (identifiesTower || identifiesGate)) {
       const position = centroid(pts(el.geometry));
-      if (!input.cropToSquare || inMap(position)) {
+      if (inMap(position)) {
         if (identifiesTower) towerPoints.push(position);
         if (identifiesGate) gatePoints.push(position);
       }
@@ -378,7 +398,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
     // and also turned into wall centre lines.
     if (el.type === 'way' && el.geometry && t.defensive_works === 'curtain_wall') {
       const line = centreLine(openRing(pts(el.geometry)));
-      if (line) for (const path of input.cropToSquare ? clipOsmLine(line, SIZE) : [line]) wallWays.push({ path, closed: false });
+      if (line) for (const path of clipOsmLine(line, SIZE)) wallWays.push({ path, closed: false });
     }
     if (t.highway && el.type === 'way' && el.geometry) {
       const spec = lookup(HIGHWAY, t.highway);
@@ -401,10 +421,10 @@ export function importOsm(input: OsmImportInput): OsmImport {
       continue;
     }
     // A part describes a mass of the building that holds it, never a building of its own.
-    if (t['building:part'] && t['building:part'] !== 'no' && (!t.building || t.building === 'no')) for (const area of mapAreas(el, true)) parts.push({ area, tags: t });
+    if (t['building:part'] && t['building:part'] !== 'no' && (!t.building || t.building === 'no')) for (const area of mapAreas(el)) parts.push({ area, tags: t });
     // Buildings of the data are kept whatever the mode: the generated mode only fills the gaps between them.
     if (t.building && t.building !== 'no') {
-      for (const a of mapAreas(el, true)) {
+      for (const a of mapAreas(el)) {
         const kind = lookup(KIND, t.building);
         const levels = num(t['building:levels']) ?? (kind === 'workshop' ? 1 : 2);
         const height = num(t.height) ?? levels * 3.1 + 2;
@@ -419,7 +439,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
             orientation = Math.atan2(q.y - p.y, q.x - p.x);
           }
         }
-        const religious = ['church', 'cathedral', 'chapel'].includes(t.building) || t.amenity === 'place_of_worship';
+        const religious = isSacred(t);
         const castle = t.building === 'castle' || t.historic === 'castle';
         // Untagged heights of the fortifications and churches: OSM levels say nothing useful there.
         const tower = t['tower:type'] === 'defensive' || t.historic === 'tower' || t.building === 'tower',
@@ -446,9 +466,11 @@ export function importOsm(input: OsmImportInput): OsmImport {
         buildings.push(building);
         buildingRoles.set(building, {
           osmId: `${el.type}-${el.id}`,
+          use: useOf(t),
           function: religious ? 'religious' : castle || tower || curtain ? 'defensive' : building.kind === 'domestic' ? 'domestic' : 'mixed',
           curtain,
           tower,
+          tags: t,
           ...(t.name ? { name: t.name } : {}),
           ...(church ? { church: { type: t.building, height: num(t.height) } } : {}),
         });
@@ -458,8 +480,8 @@ export function importOsm(input: OsmImportInput): OsmImport {
     }
     if (t.barrier === 'city_wall' || t.historic === 'citywalls') {
       if (el.type === 'way' && el.geometry)
-        for (const path of clipLine(el.geometry, 0)) {
-          const closed = input.cropToSquare ? path.length > 3 && openRing(path) !== path : el.geometry.length > 3 && el.geometry[0]?.lat === el.geometry.at(-1)?.lat && el.geometry[0]?.lon === el.geometry.at(-1)?.lon;
+        for (const path of clipLine(el.geometry)) {
+          const closed = path.length > 3 && openRing(path) !== path;
           wallWays.push({ path, closed });
         }
       continue;
@@ -467,13 +489,13 @@ export function importOsm(input: OsmImportInput): OsmImport {
     const barrier = lookup(BARRIER, t.barrier) ?? (t.natural === 'hedge' ? BARRIER.hedge : undefined);
     if (barrier && el.type === 'way' && el.geometry) {
       const height = num(t.height) ?? barrier.height;
-      for (const path of clipLine(el.geometry, 0)) if (length(path) >= 1) fences.push({ path, material: barrier.material, side: 'side', height, ...(barrier.material === 'fence' ? { fenceStyle: 'plank' as const } : {}) });
+      for (const path of clipLine(el.geometry)) if (length(path) >= 1) fences.push({ path, material: barrier.material, side: 'side', height, ...(barrier.material === 'fence' ? { fenceStyle: 'plank' as const } : {}) });
       continue;
     }
     if ((t.man_made === 'tower' || t.historic === 'tower') && el.type === 'way' && el.geometry) {
       if (!identifiesTower) {
         const p = centroid(pts(el.geometry));
-        if (!input.cropToSquare || inMap(p)) towerPoints.push(p);
+        if (inMap(p)) towerPoints.push(p);
       }
       continue;
     }
@@ -485,14 +507,14 @@ export function importOsm(input: OsmImportInput): OsmImport {
     if (t.waterway && el.type === 'way' && el.geometry) {
       const width = num(t.width) ?? lookup(RIVER_WIDTH, t.waterway);
       if (!width) continue;
-      for (const path of clipLine(el.geometry, 50)) riverLines.push({ path, width, name: t.name, type: t.waterway });
+      for (const path of clipLine(el.geometry)) riverLines.push({ path, width, name: t.name, type: t.waterway });
       continue;
     }
     if (t.place === 'square') {
       squares.push(...mapAreas(el));
       continue;
     }
-    const park = t.leisure && (!input.cropToSquare || t.leisure === 'park' || t.leisure === 'garden');
+    const park = t.leisure === 'park' || t.leisure === 'garden';
     const land = lookup(LANDUSE, t.landuse) ?? lookup(NATURAL, t.natural) ?? (park ? 'garden' : undefined);
     if (land) {
       for (const a of mapAreas(el)) landAreas.push({ kind: land, poly: a.outer, ...(a.holes.length ? { holes: a.holes } : {}) });
@@ -734,22 +756,47 @@ export function importOsm(input: OsmImportInput): OsmImport {
   // ---------- the culture's houses on the OSM footprints ----------
   // Roof kind, cover and wall come from the culture; OSM levels/heights stay when tagged. Landmarks keep their OSM
   // roof shape (towers, churches), big plain buildings (sheds, halls) a flat roof.
-  const look = cultureHouseLook(CULTURE),
-    [lowStoreys, highStoreys] = cultureStoreys(CULTURE);
+  // As they stand today, each building takes a look of its own; a walled or castle town of old houses stays one.
+  const asToday = input.options.culture === AS_TODAY,
+    fortified = wallWays.length > 0 || [...buildingRoles.values()].some(r => r.curtain || r.tower || r.function === 'defensive'),
+    oldTown = asToday && fortified && buildings.length < 2500,
+    CULTURE = !asToday ? input.options.culture : oldTown ? OLD_TOWN : americas ? 'american-grid' : 'european-contemporary',
+    houseLook = cultureHouseLook(asToday ? OLD_TOWN : CULTURE),
+    [lowStoreys, highStoreys] = cultureStoreys(asToday ? OLD_TOWN : CULTURE),
+    looks = new Map<Building, BuildingLook>();
+  /** The look of a building: its own, or that of the culture. */
+  const lookOf = (b: Building): BuildingLook => {
+    const own = looks.get(b);
+    if (own) return own;
+    // A church stays a church: monuments never take the look of a modern town.
+    const { tags, function: use } = buildingRoles.get(b)!,
+      monument = use === 'religious' || use === 'defensive';
+    return { ...houseLook, culture: monument && (asToday || electricTown(CULTURE)) ? monumentCulture(tags) : asToday ? OLD_TOWN : CULTURE };
+  };
   for (const [i, b] of buildings.entries()) {
     const role = buildingRoles.get(b)!,
       area = Math.abs(signedArea(b.poly)),
       landmark = role.function === 'religious' || role.function === 'defensive';
-    b.roof = landmark ? (b.osmRoof ?? b.roof) : area > 600 ? 'flat' : look.roof;
+    const draw = unit(`${role.osmId}/${i}`);
+    if (asToday && !oldTown && !landmark && !isOld(role.tags, b.height)) {
+      if (!b.tagged) {
+        b.storeys = storeysToday(area, draw, b.kind === 'workshop');
+        b.height = round2(b.storeys * 3.1 + 1);
+      }
+      looks.set(b, lookToday({ tags: role.tags, storeys: b.storeys, height: b.height, area, draw, roof: b.osmRoof, americas }));
+    }
+    const look = lookOf(b);
+    b.roof = landmark ? (b.osmRoof ?? b.roof) : area > 600 && !looks.has(b) ? 'flat' : look.roof;
     b.material = landmark ? 'stone' : look.wall;
-    if (!b.tagged && !landmark) {
+    if (!looks.has(b) && !b.tagged && !landmark) {
       const floors = b.kind === 'workshop' ? 1 : lowStoreys + Math.floor(unit(`${role.osmId}/${i}`) * Math.min(2, highStoreys - lowStoreys + 1));
       b.storeys = floors;
       b.height = round2(floors * 3.1 + 2);
     }
   }
   // Roof cover of a volume: tiles or stone on the landmarks, the culture's cover elsewhere (stone when it cannot lie flat).
-  const coverOf = (roof: string, landmark: boolean): string => (landmark ? (roof === 'flat' ? 'stone' : 'tile') : roof === 'flat' && !['earth', 'plaster', 'stone', 'turf', 'snow'].includes(look.cover) ? 'stone' : look.cover);
+  const FLAT_COVERS = ['earth', 'plaster', 'stone', 'turf', 'snow', 'bitumen', 'zinc', 'metal', 'glass'];
+  const coverOf = (roof: string, landmark: boolean, look: BuildingLook): string => (landmark ? (roof === 'flat' ? 'stone' : asToday && americas ? 'slate' : 'tile') : roof === 'flat' && !FLAT_COVERS.includes(look.cover) ? 'stone' : look.cover);
   /** Masses of the buildings that are more than one block (osmMonument.ts). */
   const masses = new Map<Building, MonumentVolume[]>();
   const outlines = buildings.map(b => ({ outer: b.poly, holes: b.courtyards })),
@@ -757,7 +804,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
   let fromParts = 0;
   for (const [i, b] of buildings.entries()) {
     const role = buildingRoles.get(b)!,
-      cover = (roof: string): string => coverOf(roof, role.function === 'religious' || role.function === 'defensive'),
+      cover = (roof: string): string => coverOf(roof, role.function === 'religious' || role.function === 'defensive', lookOf(b)),
       own = attached.get(i),
       mapped = own && partVolumes(outlines[i], own, cover),
       volumes = mapped ?? (role.church && churchVolumes(outlines[i], role.church, cover));
@@ -767,7 +814,8 @@ export function importOsm(input: OsmImportInput): OsmImport {
     b.height = round2(Math.max(...volumes.map(v => v.eave_m + v.rise_m)));
   }
   if (masses.size) log.push(`Buildings in several masses: ${fromParts} from building:part, ${masses.size - fromParts} churches from their plan`);
-  const population = Math.round(buildings.filter(b => b.kind === 'domestic' || b.kind === 'collective' || b.kind === 'mixed').length * 3.5);
+  // A square without a single house is still a place of the recipe, which takes one inhabitant at least.
+  const population = Math.max(1, Math.round(buildings.filter(b => b.kind === 'domestic' || b.kind === 'collective' || b.kind === 'mixed').length * 3.5));
   const named = streets.filter(s => s.name);
   for (const s of streets) delete s.name;
   /** The name shared by a building of the map and its volume: an edit of one finds the other. */
@@ -839,12 +887,14 @@ export function importOsm(input: OsmImportInput): OsmImport {
     return (h[ay * GRID + ax] * (1 - tx) + h[ay * GRID + bx] * tx) * (1 - ty) + (h[by * GRID + ax] * (1 - tx) + h[by * GRID + bx] * tx) * ty;
   };
   const massingOf = (b: Building, serial: number, landmark: boolean) => {
-    const volumes = masses.get(b);
+    const volumes = masses.get(b),
+      look = lookOf(b);
     return {
       floors: b.storeys,
       ...plainRoof(b.poly, b.orientation, b.height, massingRoof(b.roof), landmark ? 38 : look.pitch),
-      cover: coverOf(b.roof, landmark),
+      cover: coverOf(b.roof, landmark, look),
       wall: landmark ? 'stone' : look.wall,
+      ...(look.tint && !landmark ? { tint: look.tint } : {}),
       tone: round2(0.85 + 0.15 * ((serial * 0.618034) % 1)),
       ...(volumes ? { volumes } : {}),
     };
@@ -859,7 +909,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
       id,
       parcel_id: `osm/${role?.osmId ?? i}`,
       function: role?.function ?? 'domestic',
-      culture: { culture: CULTURE, pack: '', mode: 'historical_inspired', borrowing: null },
+      culture: { culture: lookOf(b).culture, pack: '', mode: 'historical_inspired', borrowing: null },
       recipe_id: 'silhouette',
       variant_id: 'silhouette',
       transform: { origin: { x: 0, y: 0 }, orientation_deg: 0 },
@@ -877,7 +927,7 @@ export function importOsm(input: OsmImportInput): OsmImport {
       simplification: 'recipe_volumes',
       diagnostics: ['osm:footprint'],
       resolved: null,
-      programme: { built_area_m2: round2(Math.abs(signedArea(b.poly))), floors: [b.storeys, b.storeys], landmark, ...(role?.name ? { label: role.name, named: true } : {}), massing: [massingOf(b, i, landmark)] },
+      programme: { built_area_m2: round2(Math.abs(signedArea(b.poly))), floors: [b.storeys, b.storeys], landmark, use: role?.use, ...(role?.name ? { label: role.name, named: true } : {}), massing: [massingOf(b, i, landmark)] },
     };
   });
   const nativeTown = {

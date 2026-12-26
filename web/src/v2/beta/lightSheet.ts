@@ -88,8 +88,8 @@ export function lightDeclarations(css: string): string {
 
 /** Drawn on the map itself, over any ground, or a map of its own: its colours are not those of a panel. */
 const ON_MAP = /#town-history-preview|\.(v2-shape-(handles|note)|v2-unbuilt-area|(v2-edit|building-place|measure|pin|paint|terrain-paint|export-crop)-overlay|ruler-layer)\b/;
-/** `selector` under the light theme; undefined for the page's own root rules, which the theme sets itself. */
-export function lightSelector(selector: string): string | undefined {
+/** The selectors of a list. */
+export function selectorParts(selector: string): string[] {
   const parts: string[] = [];
   let depth = 0,
     from = 0;
@@ -102,7 +102,13 @@ export function lightSelector(selector: string): string | undefined {
       from = i + 1;
     }
   }
-  const kept = parts.filter(part => !/^(:root|html|body|\*)$/.test(part) && !/#boot-splash|\.bt-/.test(part) && !ON_MAP.test(part)).map(part => (/^body(?=[.:#[ >])/.test(part) ? `body.beta-light${part.slice(4)}` : /^:root|^html/.test(part) ? part : `body.beta-light ${part}`));
+  return parts;
+}
+/** `selector` under the light theme; undefined for the page's own root rules, which the theme sets itself. */
+export function lightSelector(selector: string): string | undefined {
+  const kept = selectorParts(selector)
+    .filter(part => !/^(:root|html|body|\*)$/.test(part) && !/#boot-splash|\.bt-/.test(part) && !ON_MAP.test(part))
+    .map(part => (/^body(?=[.:#[ >])/.test(part) ? `body.beta-light${part.slice(4)}` : /^:root|^html/.test(part) ? part : `body.beta-light ${part}`));
   return kept.length ? kept.join(',') : undefined;
 }
 

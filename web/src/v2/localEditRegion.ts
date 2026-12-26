@@ -10,8 +10,8 @@
 import type { World } from '../gen/types';
 import { buildingOccupationSurfaces } from '../ui/urbanBuildingProjection';
 import { productOwner } from '../render/displayProduct';
-import { patchBetween } from '../render/heightPatch';
-import { nativeCityRecords } from './nativeProducts';
+import { heightPatch, patchBetween } from '../render/heightPatch';
+import { nativeCityRecords, nativeTerrainOf } from './nativeProducts';
 import { sameContent } from './terrainIntern';
 import type { RustTownSnapshot } from './rustUrban';
 
@@ -37,6 +37,52 @@ export interface LocalEditScopes {
   rects: readonly EditRect[] | undefined;
   occupation: readonly EditRect[] | undefined;
 }
+/** Cells beyond the brushed ones where the drawn relief (a cubic spline of the grid) moves too. */
+const RELIEF_REACH = 3;
+/** Where a noted stroke of the relief brush (sculpt/session.ts) moved the ground, all else kept. */
+export function reliefPatch(previous: World, next: World): EditRect | undefined {
+  if (previous.terrain === next.terrain || productOwner(previous.terrain) !== productOwner(next.terrain)) return undefined;
+  const a = nativeTerrainOf(previous),
+    b = nativeTerrainOf(next),
+    rect = heightPatch(a?.field?.data ?? a?.height, b?.field?.data ?? b?.height);
+  if (!rect) return undefined;
+  const cell = b!.width / (b!.field?.n ?? b!.resolution);
+  return { x0: (rect.x0 - RELIEF_REACH) * cell, y0: (rect.y0 - RELIEF_REACH) * cell, x1: (rect.x1 + 1 + RELIEF_REACH) * cell, y1: (rect.y1 + 1 + RELIEF_REACH) * cell };
+}
+/** Side (cells) of the squares a moved ground is told in, and the move told (m): a house does not show less. */
+const MOVED_SQUARE = 8,
+  MOVED = 0.01;
+/** The shaped ground is still made again faster in places than whole under this share of the map. */
+const MAX_MOVED = 0.6;
+/** Where the ground, or a farm on it, differs between two reliefs of one map: water computed again after a stroke moves
+ * the banks of its rivers a little, all along. Undefined when the reliefs cannot be compared or differ nearly everywhere. */
+export function movedGround(previous: World, next: World): readonly EditRect[] | undefined {
+  const a = nativeTerrainOf(previous),
+    b = nativeTerrainOf(next),
+    from = a?.field?.data ?? a?.height,
+    to = b?.field?.data ?? b?.height;
+  if (!a || !b || !from || !to || from.length !== to.length || a.width !== b.width || previous.mapSize !== next.mapSize) return undefined;
+  const n = b.field?.n ?? b.resolution,
+    cell = b.width / n,
+    side = Math.ceil(n / MOVED_SQUARE),
+    moved = new Uint8Array(side * side),
+    rects: EditRect[] = [];
+  let count = 0;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (Math.abs(from[y * n + x] - to[y * n + x]) > MOVED) moved[Math.floor(y / MOVED_SQUARE) * side + Math.floor(x / MOVED_SQUARE)] = 1;
+  for (let y = 0; y < side; y++)
+    for (let x = 0; x < side; x++) {
+      if (!moved[y * side + x]) continue;
+      const start = x;
+      while (x + 1 < side && moved[y * side + x + 1]) x++;
+      count += x + 1 - start;
+      rects.push({ x0: (start * MOVED_SQUARE - RELIEF_REACH) * cell, y0: (y * MOVED_SQUARE - RELIEF_REACH) * cell, x1: ((x + 1) * MOVED_SQUARE + RELIEF_REACH) * cell, y1: ((y + 1) * MOVED_SQUARE + RELIEF_REACH) * cell });
+    }
+  if (count > MAX_MOVED * side * side) return undefined;
+  const farms = new Set(previous.landuse?.farmsteads);
+  for (const farm of next.landuse?.farmsteads ?? []) if (!farms.delete(farm)) farms.add(farm);
+  for (const farm of farms) pushBox(pointsBox([farm.pos, farm.yard, farm.lot, farm.buildings]), rects);
+  return rects.map(rect => grow(rect, EDIT_MARGIN));
+}
 const memo = new WeakMap<World, { previous: World; scopes: LocalEditScopes }>();
 const received = new WeakMap<object, { previous: object; scopes: LocalEditScopes }>();
 
@@ -49,11 +95,23 @@ export function rememberLocalEditRegions(previous: World, next: World, rects: re
   if (before && after && before !== after) received.set(after, { previous: before, scopes: { rects, occupation: rects ? occupation : undefined } });
 }
 
-/** The boxes where `next` differs from `previous` when `next` is a local town edit of it (same terrain, land use,
- * roads and region): [] when no element changed; undefined when it is no local edit or the region covers too much of
+/** The boxes where `next` differs from `previous` when `next` is a local edit of it (a town, the land use or the relief;
+ * same roads and region): [] when no element changed; undefined when it is no local edit or the region covers too much of
  * the map, and the products are made again whole. */
 export function localEditRegions(previous: World | undefined, next: World | undefined): readonly EditRect[] | undefined {
   return localEditScopes(previous, next)?.rects;
+}
+
+/** Where the plan of the towns changed, a road or a river edited around them included: those move no house of their own,
+ * and the ground they moved is told apart by its heights. Undefined when the towns are to be drawn again whole. */
+export function localTownRegions(previous: World, next: World): readonly EditRect[] | undefined {
+  const local = localEditRegions(previous, next);
+  if (local) return local;
+  const moved = previous.terrain === next.terrain ? [] : movedGround(previous, next);
+  if (!moved) return undefined;
+  const debug = next.debug && { ...next.debug, v2RustRegion: previous.debug?.v2RustRegion },
+    towns = localEditRegions(previous, { ...next, terrain: previous.terrain, roads: previous.roads, debug });
+  return towns && [...towns, ...moved];
 }
 
 /** The boxes where the ground occupation of `next` differs from `previous` (same contract as localEditRegions): [] when
@@ -79,6 +137,12 @@ function regions(previous: World, next: World): LocalEditScopes {
   if (land) {
     const towns = regions(previous, { ...next, landuse: previous.landuse });
     return towns.rects ? scopesOf([...towns.rects, land], [...(towns.occupation ?? towns.rects), land], next.mapSize) : WHOLE;
+  }
+  const relief = reliefPatch(previous, next);
+  if (relief) {
+    // The ground moved under what stands there; it occupies the same surfaces.
+    const towns = regions(previous, { ...next, terrain: previous.terrain });
+    return towns.rects ? scopesOf([...towns.rects, relief], [...(towns.occupation ?? towns.rects)], next.mapSize) : WHOLE;
   }
   if (!sameRegion(previous, next)) return WHOLE;
   const before = nativeCityRecords(previous),

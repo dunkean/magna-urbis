@@ -1,5 +1,5 @@
 import { deflateSync, inflateSync } from 'fflate';
-import { ROAD_CLASSES, type ExitCounts } from '../../../rust/bridge/settlements';
+import { ROAD_CLASSES, type ExitCounts, type LandRoads } from '../../../rust/bridge/settlements';
 import type { MapPin, V2Settings } from './contracts';
 import { isLabelTypography } from '../render/labelStyles';
 import { setMapDimensions } from './mapDimensions';
@@ -17,6 +17,8 @@ interface Extras {
   pinLabels?: [number, PinDisplay][];
   roads?: RoadOverrides;
   exits?: Partial<ExitCounts> | null;
+  /** Roads made before the places. */
+  land?: LandRoads;
   housing?: Pick<ProgrammeContext, 'minHousingOccupancy' | 'portPopulation' | 'quarterInfillVariation'>;
   buildingCounts?: Pick<ProgrammeContext, 'counts' | 'countMode'>;
 }
@@ -58,6 +60,10 @@ export function cityCodeExtras(settings: V2Settings, namedPlaces: NonNullable<Ex
     if (roads === null) extras.exits = null;
     else if (roads?.exits && Object.keys(roads.exits).length) extras.exits = roads.exits;
   }
+  if (settings.region?.roads?.land) {
+    extras.land = settings.region.roads.land;
+    if (settings.region.roads.exits) extras.exits = settings.region.roads.exits;
+  }
   return Object.keys(extras).length ? extras : undefined;
 }
 
@@ -92,6 +98,10 @@ export function applyCityCodeExtras(settings: V2Settings, extras: Extras): void 
   if (extras.exits !== undefined) {
     const region = (settings.region ??= {});
     region.roads = extras.exits === null ? null : { ...region.roads, exits: extras.exits };
+  }
+  if (extras.land) {
+    const region = (settings.region ??= {});
+    region.roads = { ...region.roads, land: extras.land };
   }
 }
 
@@ -168,6 +178,7 @@ export function readExtras(code: string): Extras {
     !optional(value.pinLabels, v => list(v, p => pair(p, natural, pinDisplay))) ||
     !optional(value.roads, roadEdits) ||
     !optional(value.exits, v => nullable(v, exitCounts)) ||
+    !optional(value.land, v => record(v) && string(v.culture) && exitCounts(v.exits)) ||
     !optional(
       value.buildingCounts,
       v =>

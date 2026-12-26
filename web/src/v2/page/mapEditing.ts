@@ -26,7 +26,7 @@ import type { V2Settings } from '../contracts';
 import { editHistoryOf } from './editHistory';
 import type { RustTownSnapshot } from '../rustUrban';
 import { showPlanView } from './editingToolbar';
-import { restoreTerrainPreviewBase } from './view3d';
+import { completeTerrainPreview } from './view3d';
 import { refreshMapLabelPresentation, renameMap } from '../mapNaming';
 import { withNamesOf } from '../namesOnlyWorld';
 import { $ } from './dom';
@@ -296,14 +296,7 @@ export function mountMapEditing(state: PageState, actions: PageActions): void {
     getSettings: () => state.settings,
     busy: () => state.busy,
     toast: actions.toast,
-    resolvePreview: () => {
-      if (!state.previewBase) return;
-      const editable = state.previewBase.world ? restoreTerrainPreviewBase(state, actions) : actions.generate('terrain');
-      return editable.catch(error => {
-        actions.reportAppearanceError(error);
-        return false;
-      });
-    },
+    resolvePreview: () => completeTerrainPreview(state, actions),
   };
 
   state.riverEditor = mountNetworkEditor({ ...networkHost, setWorld: next => actions.applyDirectMapEdit(next, 'River'), panel: riverEditorHost, tools: ['rivers', 'riverDraw', 'addRiver'] });

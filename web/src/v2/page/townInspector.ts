@@ -23,6 +23,7 @@ import { mountPlaceRename } from '../placeRename';
 import { mountDeletedSubdivisions } from '../localUrbanEditor';
 import { rerollSettlement, rerollTownEntrances, urbanSeed } from '../urbanSeeds';
 import { resetUrbanChildren } from '../generationEdits';
+import { dropPartNames } from '../toponymOverrides';
 import { $, esc, options, wallStyles } from './dom';
 import { mountCultureScopeActions } from '../cultureScopeActions';
 import { placeTypeLabel, populationFormat } from './places';
@@ -41,17 +42,18 @@ registerMessages({
 });
 
 export function createTownInspector(state: PageState, actions: PageActions) {
-  /** A regeneration of this town: its modifications go, except protected houses and all their edits. */
-  function dropTownEdits(key: string): void {
+  /** A regeneration of this town: its modifications and the names of its parts go, except protected houses and all their edits. */
+  function dropTownEdits(key: string, settings: V2Settings): void {
     const kept = retainProtectedBuildingEdits(state.mods, m => !!m && typeof m === 'object' && (m as BuildingEdit).settlement === key);
     state.mods = kept.mods;
+    dropPartNames(settings, key, kept.retained > 0);
     if (kept.dropped) actions.log(`${kept.dropped} building edit(s) dropped by this change; protected houses keep theirs.`);
   }
   /** A new draw of every stage of one town. */
   async function rerollTown(key: string): Promise<void> {
     if (state.busy) return;
     resetUrbanChildren(state.settings, { kind: 'settlement', key }, 'layout.tissue');
-    dropTownEdits(key);
+    dropTownEdits(key, state.settings);
     rerollSettlement(state.settings, key);
     const entrances = rerollTownEntrances(state.settings, state.world, [key]);
     $<HTMLInputElement>('#seed').value = state.settings.options.seed;
@@ -90,7 +92,7 @@ export function createTownInspector(state: PageState, actions: PageActions) {
     let ok = false;
     try {
       validateSettings(next);
-      if (dropEdits) dropTownEdits(key);
+      if (dropEdits) dropTownEdits(key, next);
       const host = {
         get: () => state.settings,
         set: (settings: V2Settings) => {

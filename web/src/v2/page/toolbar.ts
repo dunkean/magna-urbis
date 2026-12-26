@@ -13,6 +13,7 @@ import { pickOnMap } from './worldPicking';
 import { nextRootSeed, rootSeedFromText } from '../cityCode';
 import { translate } from '../i18n';
 import { automaticCulture } from '../environmentCultures';
+import { revive } from '../beta/tracing/blank';
 
 export function mountToolbar(state: PageState, actions: PageActions): void {
   $('#project-links-open').onclick = () => actions.dialog('#project-links-dialog');
@@ -50,6 +51,8 @@ export function mountToolbar(state: PageState, actions: PageActions): void {
     // A culture that followed the seed and the environment still does.
     if (followed) options.culture = automaticCulture(state.settings);
     state.mods = [];
+    // The roads made before the places were those of the land left.
+    if (state.settings.region?.roads) delete state.settings.region.roads.land;
     actions.touchRecipe();
     actions.syncControls();
   };
@@ -64,9 +67,16 @@ export function mountToolbar(state: PageState, actions: PageActions): void {
     state.regionControls.sync();
   };
 
-  $('#generate-region').onclick = () => actions.runFamily(state.chain.family());
+  // A blank sheet is no preference: the land asked for after it has its rivers, woods and towns.
+  $('#generate-region').onclick = () => {
+    if (state.chain.family() === 'region') revive(state.settings);
+    return actions.runFamily(state.chain.family());
+  };
 
-  $('#run-chain').onclick = () => void actions.runFullGeneration();
+  $('#run-chain').onclick = () => {
+    revive(state.settings);
+    void actions.runFullGeneration();
+  };
 
   $('#terrain-only').onclick = () => void actions.generate('terrain');
 
@@ -78,7 +88,7 @@ export function mountToolbar(state: PageState, actions: PageActions): void {
     state.cancelled = true;
     state.client.cancel();
     const local = state.settings.runtime?.backend === 'native' || state.settings.runtime?.source === 'neural-python' || state.settings.urban?.backend === 'native';
-    const message = local ? 'Waiting cancelled. The previous map is retained; the local service may finish its computation in the background.' : 'Computation cancelled. The previous map is retained.';
+    const message = !state.world ? 'Computation cancelled.' : local ? 'Waiting cancelled. The previous map is retained; the local service may finish its computation in the background.' : 'Computation cancelled. The previous map is retained.';
     actions.log(message);
     actions.setBusy(false);
     actions.toast(message);

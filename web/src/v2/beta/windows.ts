@@ -5,7 +5,8 @@
 const DOCKED = '.workbench-illustration, #export-dialog, .battlemap-collection, #battlemap-collection, #osm-dialog, #fmg-dialog, #import-dialog, #extent-dialog, #changelog-dialog, #project-links-dialog, #expert-dialog, #hardware-dialog, #pins-dialog';
 export const WINDOW_CLASS = 'bt-window';
 
-export function mountWindows(changed: () => void): { show(on: boolean): void; close(): void } {
+/** `docked`: the windows that open beside the map. */
+export function mountWindows(changed: () => void, docked = DOCKED): { show(on: boolean): void; close(): void } {
   const modal = HTMLDialogElement.prototype.showModal;
   let on = false,
     current: HTMLDialogElement | undefined;
@@ -18,7 +19,7 @@ export function mountWindows(changed: () => void): { show(on: boolean): void; cl
   }
   function dock(this: HTMLDialogElement): void {
     // On a phone a window takes the whole screen anyway.
-    if (!on || compact.matches || !this.matches(DOCKED)) return modal.call(this);
+    if (!on || compact.matches || !this.matches(docked)) return modal.call(this);
     if (current && current !== this) current.close();
     if (this.open) return;
     current = this;

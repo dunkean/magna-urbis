@@ -251,15 +251,26 @@ impl SettlementTerrain {
 }
 
 #[wasm_bindgen]
+extern "C" {
+    #[wasm_bindgen(typescript_type = "(layouts: string) => void")]
+    pub type EarlyPlan;
+    #[wasm_bindgen(method, catch, js_name = call)]
+    fn send(this: &EarlyPlan, receiver: &JsValue, layouts: &str) -> Result<(), JsValue>;
+}
+
+#[wasm_bindgen]
 impl SettlementTerrain {
     /// Quarters as `urban_quarters`, retained under `resident_layouts_id()`.
     /// Returns the JSON text for the UI (the only copy that crosses to JS).
+    /// `early` gets the plan before its last stages (`urban::with_early_plan`), as the same JSON; it
+    /// runs inside this call and must not use this object.
     pub fn urban_quarters_resident(
         &mut self,
         seed: &str,
         sites: &str,
         config: &str,
         roads: &str,
+        early: Option<EarlyPlan>,
     ) -> Result<String, JsValue> {
         self.resident.clear();
         let sites =
@@ -267,10 +278,21 @@ impl SettlementTerrain {
         let cfg = serde_json::from_str(config).map_err(js_err)?;
         let roads =
             serde_json::from_str::<Vec<magna_urbis_core::urban::Street>>(roads).map_err(js_err)?;
-        let output = self
-            .inner
-            .urban_quarters(seed, &sites, &cfg, &roads)
-            .map_err(|e| JsValue::from_str(&e))?;
+        let inner = &self.inner;
+        let run = || inner.urban_quarters(seed, &sites, &cfg, &roads);
+        let output = match early {
+            Some(early) => magna_urbis_core::urban::with_early_plan(
+                move |layout| {
+                    if let Ok(json) = serde_json::to_string(&[layout]) {
+                        // A receiver that throws loses its preview, never the town.
+                        let _ = early.send(&JsValue::UNDEFINED, &json);
+                    }
+                },
+                run,
+            ),
+            None => run(),
+        }
+        .map_err(|e| JsValue::from_str(&e))?;
         let (json, layouts) = normalised(&output)?;
         self.resident.set_layouts(layouts);
         Ok(json)

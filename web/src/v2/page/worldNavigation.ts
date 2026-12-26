@@ -133,11 +133,8 @@ export function mountWorldNavigation(state: PageState, actions: PageActions): vo
     speedLabel.hidden = viewer.navigation() === 'orbit';
     if (tilted === isTilted(view)) return;
     tilted = !tilted;
-    // At the end of the toolbar row, before "Advanced". The row is laid out after this
-    // mount (workbenchLayout.ts), so the bar joins it at the first tilt. The PNG button goes at its end while tilted: the
-    // layout put it in the Advanced panel's header, which the tilted row hides, and it goes back there in the top view.
-    const row = document.querySelector('.toolbar-row');
-    if (row && bar.parentElement !== row) row.insertBefore(bar, row.querySelector(':scope > .advanced-open'));
+    // The PNG button goes at its end while tilted: the layout put it in the Advanced panel's header, which the tilted row
+    // hides, and it goes back there in the top view.
     if (tilted) {
       if (capture.parentElement !== bar) {
         captureHome = capture.parentElement ? { parent: capture.parentElement, next: capture.nextSibling } : undefined;

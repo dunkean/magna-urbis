@@ -1,7 +1,7 @@
 import { loadNeuralManifest, listStoredNeuralModels, obtainNeuralModel, deleteStoredNeuralModel, NEURAL_MODEL_NAMES, NeuralModelError, type NeuralManifest, type NeuralModelName, type StoredNeuralModel, type ModelTransfer } from '../../../rust/bridge/neuralModels';
 import { registerMessages, setText, translate, numberLocale, onLanguageChange, getLanguage } from './i18n';
 import './neuralModelManager.css';
-import { confirmNeuralDownload } from './neuralDownload';
+import { confirmNeuralDownload, NEURAL_MODELS_STORED } from './neuralDownload';
 
 const copy = (en: string, fr: string) => {
   registerMessages({ [en]: { en, fr } });
@@ -392,6 +392,10 @@ export function mountNeuralModelManager(host: HTMLElement, getAssets: () => stri
     if (dialog?.open) void refresh();
   });
   if (dialog) observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  const stored = () => {
+    if (dialog?.open) void refresh();
+  };
+  window.addEventListener(NEURAL_MODELS_STORED, stored);
   section.addEventListener('toggle', () => {
     if (section.open && !refreshed && (!dialog || dialog.open)) void refresh();
   });
@@ -403,6 +407,7 @@ export function mountNeuralModelManager(host: HTMLElement, getAssets: () => stri
       refreshSequence++;
       controller?.abort();
       observer.disconnect();
+      window.removeEventListener(NEURAL_MODELS_STORED, stored);
       unlisten();
       section.remove();
     },

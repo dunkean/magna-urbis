@@ -440,6 +440,11 @@ pub fn split(s: &Shape, path: &[Point]) -> Option<(Shape, Shape)> {
 }
 /// Variable-width segment trapezoids and round interior joins, flat endpoint caps.
 pub fn ribbon(path: &[Point], widths: &[f64]) -> Vec<Shape> {
+    union(&ribbon_parts(path, widths))
+}
+
+/// The overlapping pieces of a ribbon, for a caller that unites them with other shapes in one pass.
+pub fn ribbon_parts(path: &[Point], widths: &[f64]) -> Vec<Shape> {
     let mut ps = vec![];
     let w = |i: usize| {
         widths
@@ -499,7 +504,7 @@ pub fn ribbon(path: &[Point], widths: &[f64]) -> Vec<Shape> {
             holes: vec![],
         });
     }
-    union(&ps)
+    ps
 }
 
 #[cfg(test)]

@@ -208,9 +208,10 @@ export async function rerouteVectorRiver(current: VectorWater, edit: RiverWaypoi
   return replayRiverEdits(current, edits, source.creations ?? [], runtime);
 }
 
-/** Promote real runoff from a dry cell to its first river, lake or sea receiver. The native engine
- * validates drainage and clearance before the result can participate in an editor commit. */
-export async function createVectorRiver(current: VectorWater, intent: RiverCreation, runtime?: ExecutionRuntime): Promise<VectorWater> {
+/** Promote real runoff from a dry cell to its first river, lake or sea receiver, or to the map edge. The native engine
+ * validates drainage and clearance before the result can participate in an editor commit. `moved`: the source cell of
+ * the authored river that takes this course instead of its own. */
+export async function createVectorRiver(current: VectorWater, intent: RiverCreation, runtime?: ExecutionRuntime, moved?: number): Promise<VectorWater> {
   const source = current.editSource,
     total = current.hydro.n ** 2;
   if (!source || !current.rivers || source.height.length !== total) throw new Error('This map has no editable river source.');
@@ -218,16 +219,21 @@ export async function createVectorRiver(current: VectorWater, intent: RiverCreat
   if (intent.receiverSourceCell !== undefined) cells.push(intent.receiverSourceCell);
   if (!cells.every(c => Number.isInteger(c) && c >= 0 && c < total)) throw new Error('Choose a source and an outlet inside this map.');
   if (source.creations?.some(old => old.sourceCell === intent.sourceCell)) throw new Error('This source already has an authored river.');
-  const added = await replayRiverEdits(current, source.edits, [...(source.creations ?? []), { ...intent }], runtime);
+  const old = source.creations ?? [],
+    // A river that met the moved one keeps meeting it.
+    creations = moved === undefined ? [...old, { ...intent }] : old.map(c => (c.sourceCell === moved ? { ...intent } : c.receiverSourceCell === moved ? { ...c, receiverSourceCell: intent.sourceCell } : c));
+  const added = await replayRiverEdits(current, source.edits, creations, runtime);
   // Every replayed course of the current network must come back unchanged. Manually drawn channels (no reach cells)
   // and manually deleted courses are not part of the replay; the editor reapplies them over this result.
   const result = added.rivers!.rivers,
+    authored = new Set(old.map(c => c.sourceCell)),
     reach = (line: { reachCells?: number[] }) => line.reachCells?.join(',') ?? '';
   const byReach = new Map(result.filter(line => line.reachCells?.length).map(line => [reach(line), line]));
   if (
     !result.some(line => line.reachCells?.[0] === intent.sourceCell) ||
     current.rivers.rivers.some(line => {
-      if (!line.reachCells?.length) return false;
+      // The authored rivers are numbered in their order: one deleted meanwhile moves the others up.
+      if (!line.reachCells?.length || authored.has(line.reachCells[0])) return false;
       const next = byReach.get(reach(line));
       return !next || next.id !== line.id || next.joins !== line.joins;
     })

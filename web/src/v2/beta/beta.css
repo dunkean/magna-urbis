@@ -360,6 +360,7 @@ body.beta-ui .bt-root :is(.bt-quiet, .bt-chips button) {
 }
 .bt-title > div {
   display: grid;
+  grid-template-columns: minmax(0, max-content);
   justify-items: start;
   min-width: 0;
 }
@@ -374,8 +375,9 @@ body.beta-ui .bt-root .bt-name {
   line-height: 1.05;
 }
 .bt-name span {
-  flex: none;
-  max-width: min(300px, 100%);
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 300px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -873,6 +875,13 @@ body.beta-ui .bt-root .bt-overview-open {
 .bt-overview[hidden] {
   display: none;
 }
+/* Beside the panel of the tool in hand, which stands over the same corner. */
+body.beta-ui:has(.bt-side:not([hidden])) .bt-overview {
+  left: 352px;
+}
+body.beta-ui:has(.bt-side.bt-generation:not([hidden])) .bt-overview {
+  left: 384px;
+}
 .bt-overview #minimap {
   width: 190px;
   height: 190px;
@@ -1273,6 +1282,7 @@ body.beta-ui .bt-root .bt-step-run {
   font-size: 16px;
 }
 body.beta-ui .bt-root .bt-title > .bt-other {
+  flex: none;
   min-height: 30px;
   margin-inline-start: 10px;
   padding: 0 10px;
@@ -1633,6 +1643,21 @@ body.beta-ui .bt-root .bt-side-top > .bt-blocked {
 .bt-side > .bt-session {
   flex: none;
 }
+/* Its two buttons on one line: the list above keeps the height. */
+body.beta-ui .bt-root .bt-side .bt-session .v2-road-session:not([hidden]) {
+  display: flex;
+  flex-wrap: nowrap;
+  max-width: none;
+  margin-top: 4px;
+  padding: 6px;
+}
+.bt-side .bt-session .v2-road-session > span:not([data-road-feedback]),
+.bt-regional .regional-exits > .hint {
+  display: none;
+}
+.bt-side .bt-session .v2-road-session > button {
+  flex: 1;
+}
 /* A road in hand takes the place of the regional roads. */
 .bt-side:has(.bt-side-body .v2-network-row:not([data-role='network-history'])) .bt-regional {
   display: none;
@@ -1675,7 +1700,7 @@ body.beta-ui .bt-root .bt-side [data-role='network-history'] button {
 .bt-side [data-role='network-history'] button + button::before {
   content: '↷';
 }
-body.beta-ui .bt-root .bt-side:not(.bt-help-open) .v2-network-editor > .hint,
+body.beta-ui .bt-root .bt-side .v2-network-editor > .hint,
 body.beta-ui .bt-root .v2-network-editor > .eyebrow,
 body.beta-ui .bt-root .bt-side [data-wall-tool],
 body.beta-ui .v2-network-banner[data-help] {
@@ -1894,6 +1919,8 @@ body.beta-ui dialog.bt-window {
   max-height: none;
   margin: 0;
   overflow: auto;
+  /* What is brought into view stops above the row of buttons that stays at the bottom. */
+  scroll-padding-bottom: 90px;
 }
 body.beta-ui dialog::backdrop {
   background: rgb(40 28 10 / 0.22);

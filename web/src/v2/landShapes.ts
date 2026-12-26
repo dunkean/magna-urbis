@@ -14,6 +14,7 @@ import { registerMessages, setText, translate, numberLocale } from './i18n';
 import { areaOf, editBox, LAND_TYPES, landEditsMissing, landEditsOf, landEditsOn, landTypeOf, nextLandEditId, roundRing, withLandEdits, type LandEdit, type LandType } from './landEdits';
 import { naturalWoods } from './displayForest';
 import { editHistoryOf } from './page/editHistory';
+import { completeTerrainPreview } from './page/view3d';
 import { createShapeHandles, type HandleDrag, type ShapeHandles } from './shapeHandles';
 import { sharedEnds } from './ringWindow';
 import { bbox, pointInShape, ringArea } from './zoneLayers';
@@ -55,7 +56,6 @@ const TEXTS = [
   'The shape is too small.',
   'No free ground there: water, towns and farms keep theirs.',
   'No field, wood or marsh here.',
-  'Generate the settlements first: the map has no land use yet.',
   'Change of a land shape',
   'Land type changed',
   'Land shape removed',
@@ -333,6 +333,8 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
     const edit: LandEdit = { id: held.edit?.id ?? nextLandEditId(list), on: landEditsOn(at), ground: held.edit?.ground ?? ground(held.area), ...(rounded ? { area: rounded } : {}) };
     const keep = rounded || edit.ground.length;
     await commit(label, keep ? [...others, edit] : others, [held.edit, edit]);
+    // Another tool was taken while the map was redone: nothing stays in hand.
+    if (!on) return;
     selection = rounded ? { edit, type: landTypeOf(rounded), area: rounded } : undefined;
     emptied = !rounded && edit.ground.length ? edit : undefined;
     shownWorld = world();
@@ -348,6 +350,7 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
     return undefined;
   }
   function select(point: Vec2): boolean {
+    if (!on) return false;
     const at = world(),
       area = at && landAt(at, point);
     emptied = area ? undefined : [...edits()].reverse().find(e => !e.area && e.ground.some(shape => pointInShape(point, shape.outer, shape.holes)));
@@ -474,7 +477,7 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
         tell();
       } else if (!select(point)) {
         clear();
-        actions.toast(world()?.landuse ? 'No field, wood or marsh here.' : 'Generate the settlements first: the map has no land use yet.');
+        actions.toast('No field, wood or marsh here.');
       }
     },
     true,
@@ -533,6 +536,7 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
     window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'paths' }));
     on = true;
     state.canvas.style.cursor = 'crosshair';
+    void completeTerrainPreview(state, actions);
     tell();
   }
   function stop(): void {
@@ -585,6 +589,7 @@ function createLandShapes(state: PageState, actions: PageActions): LandShapes {
           edit: LandEdit = { ...held, wipe: undefined, area: areaOf(type, shape.outer, undefined, shape.holes.length ? shape.holes : undefined) };
         delete edit.wipe;
         await commit('Land type changed', [...edits().filter(e => e.id !== held.id), edit], [held, edit]);
+        if (!on) return;
         emptied = undefined;
         selection = { edit, type, area: edit.area! };
         shownWorld = world();

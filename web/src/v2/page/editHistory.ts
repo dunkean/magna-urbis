@@ -366,7 +366,7 @@ export function installEditHistory(state: PageState, actions: PageActions): Edit
     const towns = action === 'town' || action === 'towns';
     const label = edit ? (townStage === 'buildings' ? 'Building edit' : 'Settlement edit') : action === 'roads' ? 'Roads' : 'Settlements rebuilt';
     // A new relief starts another map; places and roads made again are an edit of the map they were on.
-    const fresh = action === 'all' || action === 'terrain' || (!towns && !committedWorld()?.settlements?.length && !history.canUndo());
+    const fresh = action === 'all' || action === 'terrain' || (!towns && action !== 'roads' && !committedWorld()?.settlements?.length && !history.canUndo());
     return transaction(label, call, { ok: done => done, rollback: edit, hold: edit, reset: fresh });
   };
   const applyDirectMapEdit = actions.applyDirectMapEdit;

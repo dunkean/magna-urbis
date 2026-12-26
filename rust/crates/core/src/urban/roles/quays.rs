@@ -231,7 +231,10 @@ fn port_quarter_plan(layout: &Layout, qi: usize, parent: &super::super::Shape, c
     for &bi in chosen {
         let block=&layout.blocks[bi].shape;
         let mut ring=block.outer.clone(); ring.push(ring[0]);
-        let mut padded=g::ribbon(&ring,&[margin*2.0]); padded.push(block.clone());
+        // The margin is a rough apron: a fraction of it is lost on nobody, and a bank
+        // drawn point by point would otherwise unite hundreds of strips and discs.
+        let ring=g::simplify(&ring,margin*0.02,|_|false);
+        let mut padded=g::ribbon_parts(&ring,&[margin*2.0]); padded.push(block.clone());
         let masks=g::union(&padded);
         let mut pieces:Vec<_>=masks.iter().flat_map(|s|g::intersection(parent,s)).collect();
         let bb=g::bbox(block);

@@ -561,6 +561,15 @@ async function nativeUrbanReply(request: UrbanRequest, response: Response): Prom
   return packReply(request, pack, { id: id ?? request.id, ...(ms !== undefined ? { ms } : {}), ...(urbanSource ? { urbanSource } : {}) });
 }
 
+type EarlyPlan = (layouts: string) => void;
+let earlyPlan: EarlyPlan | undefined;
+/** `receiver` gets the plan (layouts JSON) of the next towns of this realm before their layout is finished, inside the
+ * blocking WASM call (Rust `urban::with_early_plan`): it must neither await nor call the engine. Unset outside the city preview. */
+export function receiveEarlyPlan(receiver?: EarlyPlan): void {
+  earlyPlan = receiver;
+}
+type EarlyTerrain = SettlementTerrain & { urban_quarters_resident(seed: string, sites: string, config: string, roads: string, early?: EarlyPlan): string };
+
 /** Both calls run exclusively in Rust and keep their own immutable terrain handle. */
 export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<UrbanEngine> {
   let core: CoreWasm | undefined = runtime?.profile !== 'local' ? await loadCoreWasm() : undefined;
@@ -659,7 +668,7 @@ export async function createUrbanEngine(runtime?: ExecutionRuntime): Promise<Urb
     ']';
   const quartersResident = async (t: SettlementTerrain, seed: string, sites: RoadSite[], config: string, roads: string): Promise<{ layouts: Layout[]; json: string }> => {
     const serial = () => {
-      const json = t.urban_quarters_resident(seed, JSON.stringify(sites), config, roads);
+      const json = (t as EarlyTerrain).urban_quarters_resident(seed, JSON.stringify(sites), config, roads, earlyPlan);
       return { layouts: parsed<Layout[]>(json), json };
     };
     if (!pool || pool.size < 2 || sites.length < 2 || new Set(sites.map(s => s.key)).size !== sites.length) return serial();

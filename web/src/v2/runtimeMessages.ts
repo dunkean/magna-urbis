@@ -342,10 +342,22 @@ const entries: readonly (readonly [string, string])[] = [
 const frenchToEnglish = new Map<string, string>(entries);
 const englishToFrench = new Map<string, string>(entries.map(([fr, en]) => [en, fr]));
 
-type Template = { pattern: RegExp; keys: string[]; target: string };
+/** `fixed` holds the text before the first slot, after the last one and the longest between two: most messages are told apart by them, so a pattern is built for the first message that has them all. */
+type Template = { source: string; target: string; fixed: { head: string; tail: string; middle: string }; compiled?: { pattern: RegExp; keys: string[] } };
 const numericSlots = new Set(['count', 'index', 'done', 'total', 'quarters', 'parcels', 'buildings', 'placed', 'built', 'population', 'extent', 'seconds', 'size', 'min', 'max', 'factor', 'status']);
 const numberPattern = '[-+]?\\p{Nd}[\\p{Nd} \\u00a0\\u202f.,\\u066b\\u066c]*(?:[eE][-+]?\\d+)?';
-function compileTemplate(source: string, target: string): Template {
+export function fixedText(source: string): Template['fixed'] {
+  const parts = source.split(/\{[a-zA-Z_][a-zA-Z0-9_]*\}/), between = parts.slice(1, -1);
+  return { head: parts[0], tail: parts.length > 1 ? parts[parts.length - 1] : '', middle: between.reduce((a, b) => (b.length > a.length ? b : a), '') };
+}
+export const mayMatch = (fixed: Template['fixed'], message: string): boolean => message.startsWith(fixed.head) && message.endsWith(fixed.tail) && message.includes(fixed.middle);
+const template = (source: string, target: string): Template => ({ source, target, fixed: fixedText(source) });
+function matchTemplate(template: Template, message: string): Record<string, string> | null {
+  if (!mayMatch(template.fixed, message)) return null;
+  const { pattern, keys } = (template.compiled ??= compileTemplate(template.source)), match = pattern.exec(message);
+  return match && Object.fromEntries(keys.map((key, index) => [key, match[index + 1]]));
+}
+function compileTemplate(source: string): { pattern: RegExp; keys: string[] } {
   const keys: string[] = [];
   const token = /\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g;
   let start = 0, pattern = '';
@@ -355,7 +367,7 @@ function compileTemplate(source: string, target: string): Template {
     pattern += `(${capture})`; keys.push(match[1]); start = match.index! + match[0].length;
   }
   pattern += escapeRegex(source.slice(start));
-  return { pattern: new RegExp('^' + pattern + '$', 'u'), keys, target };
+  return { pattern: new RegExp('^' + pattern + '$', 'u'), keys };
 }
 function escapeRegex(value: string): string { return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
@@ -456,10 +468,18 @@ const templatePairs: readonly (readonly [string, string])[] = [
 ];
 // A headline may already be in the selected language while its nested engine
 // error is not (for example an English “Failed:” around a French Rust error).
-const toEnglish = [...templatePairs.map(([fr, en]) => compileTemplate(fr, en)), ...templatePairs.map(([, en]) => compileTemplate(en, en))];
-const toFrench = [...templatePairs.map(([fr, en]) => compileTemplate(en, fr)), ...templatePairs.map(([fr]) => compileTemplate(fr, fr))];
-const localizedTemplates = Object.fromEntries(Object.entries(localeMessages).map(([language, dictionary]) => [language,
-  templatePairs.flatMap(([fr, en]) => [compileTemplate(fr, dictionary[en] ?? en), compileTemplate(en, dictionary[en] ?? en)])]));
+const toEnglish = [...templatePairs.map(([fr, en]) => template(fr, en)), ...templatePairs.map(([, en]) => template(en, en))];
+const toFrench = [...templatePairs.map(([fr, en]) => template(en, fr)), ...templatePairs.map(([fr]) => template(fr, fr))];
+const localizedTemplates = new Map<string, Template[]>();
+/** The templates of a language, prepared when it is first shown. */
+function templatesOf(language: Exclude<RuntimeLanguage, 'en' | 'fr'>): Template[] {
+  let known = localizedTemplates.get(language);
+  if (!known) {
+    const dictionary = localeMessages[language];
+    localizedTemplates.set(language, (known = templatePairs.flatMap(([fr, en]) => [template(fr, dictionary[en] ?? en), template(en, dictionary[en] ?? en)])));
+  }
+  return known;
+}
 
 // These are validation labels, not values or object keys in a generation recipe.
 const fieldLabels = new Map<string, string>([
@@ -493,10 +513,9 @@ function translateLine(message: string, language: RuntimeLanguage): string {
     if (error) return `${error[1]}: ${translateLine(error[2], language)}`;
     const cached = /^([\s\S]+) · (memory|disk|miss)$/u.exec(message);
     if(cached)return `${translateLine(cached[1],language)} · ${cached[2]}`;
-    for (const template of localizedTemplates[language]) {
-      const match = template.pattern.exec(message);
-      if (!match) continue;
-      const values = Object.fromEntries(template.keys.map((key, index) => [key, match[index + 1]]));
+    for (const template of templatesOf(language)) {
+      const values = matchTemplate(template, message);
+      if (!values) continue;
       for (const key of ['reason', 'message', 'error', 'why', 'prefix', 'rest', 'detail', 'e']) if (values[key]) values[key] = translateLine(values[key], language);
       if (values.field) values.field = dictionary[fieldLabels.get(values.field) ?? values.field] ?? fieldLabels.get(values.field) ?? values.field;
       return template.target.replace(/\{([a-zA-Z_][a-zA-Z0-9_]*)\}/g, (_placeholder, key: string) => values[key]);
@@ -515,9 +534,8 @@ function translateLine(message: string, language: RuntimeLanguage): string {
     if (headline !== cached[1]) return `${headline} · ${cached[2]}`;
   }
   for (const template of language === 'en' ? toEnglish : toFrench) {
-    const match = template.pattern.exec(message);
-    if (!match) continue;
-    const values = Object.fromEntries(template.keys.map((key, index) => [key, match[index + 1]]));
+    const values = matchTemplate(template, message);
+    if (!values) continue;
     if (values.field) values.field = (language === 'en' ? fieldLabels : frenchFieldLabels).get(values.field) ?? values.field;
     for (const key of ['reason', 'message', 'error', 'why', 'prefix', 'rest', 'detail', 'e']) if (values[key]) values[key] = translateLine(values[key], language);
     // French elision before a name that starts with a vowel or an h (taken as mute): « les terres d’Aubeville ».

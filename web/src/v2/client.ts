@@ -252,8 +252,14 @@ export class StudioClient {
   capabilitiesReady?: () => Promise<unknown>;
   readonly runtimeFallback = new RuntimeFallbackState();
   private runtimePreference?: V2Settings;
+  /** The native engine answered on this page. */
+  private nativeServed = false;
+  /** It has just stopped answering. */
+  onNativeLost?: () => void;
   private recordRuntime(effective: V2Settings): void {
-    if (this.runtimePreference) this.runtimeFallback.update(this.runtimePreference, effective);
+    const offline = !!this.runtimePreference && this.runtimeFallback.update(this.runtimePreference, effective);
+    if (offline && this.nativeServed) this.onNativeLost?.();
+    if (offline) this.nativeServed = false;
     this.onRuntimeStatusChange?.();
   }
   run(
@@ -291,6 +297,7 @@ export class StudioClient {
         if (this.pending?.id !== id) return;
         settings = selected.settings;
         this.recordRuntime(selected.nativeOffline ? settings : this.runtimePreference!);
+        this.nativeServed ||= settings.runtime?.backend === 'native';
         selected.notes.forEach(label => (progress ?? this.onProgress)({ stage: 'runtime-info', label, completed: 0, total: 0 }));
         if (['terrain', 'all'].includes(action) && settings.runtime?.source === 'neural-wasm' && !settings.options.importedHeight && !settings.decor && !settings.terrain?.sketch?.processing) {
           const controller = new AbortController();

@@ -113,8 +113,9 @@ export interface RustTownResult {
   stats: Record<string, string | number>;
 }
 /** `layouts`/`partitions`: the products the native engine session holds (the last quarters, parcels or programme reply),
- * by identity; a later stage that reads exactly these sends their handle instead of re-uploading the geometry. */
-const engines = new Map<string, { build: string; engine: Promise<UrbanEngine>; terrainKey?: string; priming?: Promise<void>; layouts?: Layout[]; partitions?: Partition[]; source?: import('../../../rust/bridge/urban').UrbanSourceHandle }>();
+ * by identity; a later stage that reads exactly these sends their handle instead of re-uploading the geometry. `cut`: the
+ * layouts those parcels were cut from, which a quarter edit finishes in the page and uploads: they are not the last quarters reply. */
+const engines = new Map<string, { build: string; engine: Promise<UrbanEngine>; terrainKey?: string; priming?: Promise<void>; layouts?: Layout[]; cut?: Layout[]; partitions?: Partition[]; source?: import('../../../rust/bridge/urban').UrbanSourceHandle }>();
 interface RasterCacheEntry {
   width: number;
   cell: number;
@@ -617,15 +618,15 @@ export async function generateRustTown(
     if (held && kind === 'parcels' && held.layouts && extras.layouts === held.layouts) {
       const { layouts: _sent, ...rest } = extras;
       input = { ...rest, layoutsId: 1 };
-    } else if (held && kind === 'programme' && held.layouts && held.partitions && extras.layouts === held.layouts && extras.partitions === held.partitions) {
+    } else if (held && kind === 'programme' && held.cut && held.partitions && extras.layouts === held.cut && extras.partitions === held.partitions) {
       const { layouts: _l, partitions: _p, ...rest } = extras;
       input = { ...rest, retained: true };
-    } else if (held && kind === 'buildingSites' && held.source && held.partitions && extras.partitions === held.partitions && extras.layouts === held.layouts) {
+    } else if (held && kind === 'buildingSites' && held.source && held.partitions && extras.partitions === held.partitions && extras.layouts === held.cut) {
       const { layouts: _l, partitions: _p, ...rest } = extras;
       input = { ...rest, source: held.source };
     }
     if (raster || kind === 'quarters') {
-      retained.layouts = retained.partitions = retained.source = undefined;
+      retained.layouts = retained.cut = retained.partitions = retained.source = undefined;
     }
     // Engine-held parcels are never uploaded: a programme that cannot continue the session asks for them again.
     if (kind === 'programme' && heldPartitions.has(extras.partitions as Partition[]) && input === extras) {
@@ -711,10 +712,11 @@ export async function generateRustTown(
             heldPartitions.add(marker);
             result.partitions = marker;
           }
+          retained.cut = extras.layouts as Layout[];
           retained.partitions = result.partitions;
           retained.source = result.urbanSource;
         }
-      } else if (backend === 'native') retained.layouts = retained.partitions = retained.source = undefined;
+      } else if (backend === 'native') retained.layouts = retained.cut = retained.partitions = retained.source = undefined;
       return sites ? { ...result, sites } : result;
     } finally {
       if (primed) {

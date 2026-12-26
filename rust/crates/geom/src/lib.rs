@@ -15,7 +15,7 @@ pub use overlay::{
 };
 pub use polygon::{
     area, bbox, centroid, contains, distance, interior_point, normalized, polygon, rectangle,
-    ribbon, segment_hit, segment_within, signed, simple, simple_around, simplify, split,
+    ribbon, ribbon_parts, segment_hit, segment_within, signed, simple, simple_around, simplify, split,
     touching_side, unneedled,
 };
 pub use spatial::{

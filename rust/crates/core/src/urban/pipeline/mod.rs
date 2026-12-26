@@ -22,6 +22,7 @@
 //! A gate edit of the walls does not change the plan: the town is planned without it, the plan is kept
 //! between requests (`plan_memo`), and the edit is applied to it (`fortification::edit_gates`).
 mod complete;
+pub(super) mod early;
 mod finish;
 mod ladders;
 mod parcels;

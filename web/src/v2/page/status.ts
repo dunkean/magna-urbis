@@ -8,6 +8,7 @@ import { setText, translate, numberLocale } from '../i18n';
 import { F as RUNTIME_FALLBACK } from '../runtimeChoices';
 import { isNativeConnectionFailure } from '../../../../rust/bridge/nativeAvailability';
 import { $ } from './dom';
+import { placeToast } from './toastPlace';
 
 const logLine = (entry: { time: Date; message: string }): string => `${entry.time.toLocaleTimeString(numberLocale())}  ${translate(entry.message)}`;
 
@@ -44,6 +45,7 @@ export function createStatusActions(state: PageState, actions: PageActions) {
     }
     element.dataset.error = String(error);
     element.hidden = false;
+    placeToast(element);
     state.toastTimer = setTimeout(
       () => {
         element.hidden = true;

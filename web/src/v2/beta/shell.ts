@@ -17,7 +17,8 @@ import { button, enter, line, make, painted, press, query, rose, setPlain, setTe
 import { LAYERS_GROUP, mountAreaParts, mountLandParts } from './landParts';
 import { lightSheet } from './lightSheet';
 import { mountHover } from './hover';
-import { fold, namedThings } from './named';
+import { mountFinder, type Answer } from './finder';
+import { fold, goToPlace, namedThings, placesNamed } from './named';
 import { createLoan } from './loan';
 import { mountSettings } from './settings';
 import { mountTools } from './tools';
@@ -25,7 +26,7 @@ import { mountWindows } from './windows';
 import { liveRoofsOf, ROOFS_EVENT } from '../interiors/live';
 import { M as INSIDE } from '../interiors/messages';
 import { mountNotes } from './notes';
-import { mountPlate } from './plate';
+import { plateOf } from './plate';
 import { mountTracing } from './tracing';
 import notesCss from './notes/notes.css?inline';
 import tracingCss from './tracing/tracing.css?inline';
@@ -215,72 +216,41 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
 
   // ---- search over the settings, the places and the actions
   const search = make('div', 'bt-pane bt-search'),
-    field = make('input'),
+    { field, results } = mountFinder(search, lookUp),
     fieldKey = make('kbd'),
-    results = make('div', 'bt-pane bt-results'),
     everything = button('All settings', () => (settings.isOpen() ? settings.close() : settings.open()), 'bt-all', painted('settings-gear')),
     everythingCount = make('small');
   everything.id = 'beta-settings-open';
   everything.append(everythingCount);
-  field.type = 'search';
   field.id = 'beta-search';
   setPlain(fieldKey, 'Ctrl K');
-  results.hidden = true;
   const looking = make('label');
   looking.append(line('find'), field, fieldKey);
   search.append(looking, everything, results);
-  const plain = fold,
-    named = namedThings(state, actions);
-  function lookUp(): void {
-    const wanted = plain(field.value.trim()),
-      rows: HTMLElement[] = [];
-    const row = (label: string, where: string, run: () => void): void => {
-      const entry = make('button'),
-        text = make('span'),
-        place = make('small');
-      setPlain(text, label);
-      setPlain(place, where);
-      entry.append(text, place);
-      entry.onclick = () => {
-        field.value = '';
-        results.hidden = true;
-        // The keys are the tools' again.
-        field.blur();
-        run();
-      };
-      rows.push(entry);
-    };
-    if (wanted) {
-      for (const place of state.world?.settlements ?? []) {
-        const label = settlementDisplayName(state.world!, place.key, state.settings);
-        if (rows.length < 6 && label && plain(label).includes(wanted))
-          row(label, words('Places'), () => {
-            state.client.viewer.setView({ ...state.client.viewer.getView(), cx: place.center.x, cy: place.center.y, scale: (0.3 * query('#map')!.clientHeight) / place.radius });
-            actions.showInspector(place.key);
-            sync();
-          });
-      }
-      for (const thing of named(wanted, 8)) {
-        row(thing.label, [words(thing.kind), thing.town].filter(Boolean).join(' · '), thing.go);
-      }
-      for (const action of Array.from(menu.querySelectorAll('button'))) if (plain(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
-      const noted = [...tracing.find(wanted), ...notes.find(wanted)];
-      for (const { label, where, run } of noted) row(label, where, run);
-      for (const { label, where, run } of [...tools.entries(), ...lookEntries()]) if (plain(label).includes(wanted) && !noted.some(each => each.label === label)) row(label, where, run);
-      // One setting stands in several places: two of them are enough here, the panel's own search has them all.
-      const shown = new Map<string, number>();
-      for (const found of settings.find(field.value, 24)) {
-        const times = shown.get(found.label) ?? 0;
-        shown.set(found.label, times + 1);
-        if (times < 2) row(found.label, found.where, found.open);
-      }
-      if (!rows.length) {
-        const nothing = make('p', 'bt-note', 'Nothing with this name.');
-        rows.push(nothing);
-      }
+  const named = namedThings(state, actions);
+  function lookUp(wanted: string, typed: string): Answer[] {
+    const rows: Answer[] = placesNamed(state, wanted, 6).map(({ label, place }) => ({
+      label,
+      where: words('Places'),
+      run: () => {
+        goToPlace(state, place);
+        actions.showInspector(place.key);
+        sync();
+      },
+    }));
+    const row = (label: string, where: string, run: () => void): void => void rows.push({ label, where, run });
+    for (const thing of named(wanted, 8)) row(thing.label, [words(thing.kind), thing.town].filter(Boolean).join(' · '), thing.go);
+    for (const action of Array.from(menu.querySelectorAll('button'))) if (fold(action.textContent ?? '').includes(wanted)) row(action.textContent!, words('Action'), () => action.click());
+    const noted = [...tracing.find(wanted), ...notes.find(wanted)];
+    rows.push(...noted, ...[...tools.entries(), ...lookEntries()].filter(({ label }) => fold(label).includes(wanted) && !noted.some(each => each.label === label)));
+    // One setting stands in several places: two of them are enough here, the panel's own search has them all.
+    const shown = new Map<string, number>();
+    for (const found of settings.find(typed, 24)) {
+      const times = shown.get(found.label) ?? 0;
+      shown.set(found.label, times + 1);
+      if (times < 2) row(found.label, found.where, found.open);
     }
-    results.replaceChildren(...rows);
-    results.hidden = !wanted;
+    return rows;
   }
   /** The styles by name, and the parts of the look drawn as pictures: they are not rows of a form. */
   function lookEntries(): { label: string; where: string; run(): void }[] {
@@ -292,28 +262,6 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
       { label: words('Overview'), where: words('Map'), run: () => overview(true) },
     ];
   }
-  field.oninput = lookUp;
-  field.onkeydown = event => {
-    if (event.key === 'Escape') {
-      field.value = '';
-      results.hidden = true;
-      field.blur();
-      event.preventDefault();
-    } else if (event.key === 'Enter') results.querySelector('button')?.click();
-    else if (event.key === 'ArrowDown') {
-      results.querySelector('button')?.focus();
-      event.preventDefault();
-    }
-  };
-  results.onkeydown = event => {
-    const to = event.key === 'ArrowDown' ? document.activeElement?.nextElementSibling : event.key === 'ArrowUp' ? (document.activeElement?.previousElementSibling ?? field) : undefined;
-    if (!to) return;
-    (to as HTMLElement).focus();
-    event.preventDefault();
-  };
-  document.addEventListener('pointerdown', event => {
-    if (!results.hidden && !search.contains(event.target as Node)) results.hidden = true;
-  });
   window.addEventListener('keydown', event => {
     if (!on || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k' || document.querySelector('dialog:modal')) return;
     event.preventDefault();
@@ -532,7 +480,7 @@ export function mountShell(state: PageState, actions: PageActions): { show(on: b
   editFeedback.subscribe(now => on && showStatus(now));
 
   root.append(make('div', 'bt-neat'), title, menu, search, top, tools.side, card.element, scale, tools.dock, view, seasons, camera, status, settings.element);
-  const plate = mountPlate(state);
+  const plate = plateOf(state);
   const notes = mountNotes(state, actions, { on: () => on, tool: () => tools.current(), choose: tool => tools.choose(tool), closeCard: () => card.close(), room });
   root.append(...notes.panes);
   const tracing = mountTracing(state, actions, { tool: () => tools.current(), choose: tool => tools.choose(tool), closeCard: () => card.close(), room });

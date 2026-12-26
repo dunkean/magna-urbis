@@ -16,7 +16,7 @@ pub(super) struct Routed {
     pub profile: usize,
     /// Minimum road class, expressed as a rank (smaller is stronger).
     pub class_floor: Option<usize>,
-    /// Exact start point (settlement centre or map exit) and its label.
+    /// Exact start point (settlement centre or map exit) and its label; an empty label pins nothing.
     pub start: (Point, String),
     /// Exact end point when the path reaches the target centre rather than a road.
     pub end: Option<(Point, String)>,
@@ -110,7 +110,9 @@ impl Graph {
     }
     pub fn add(&mut self, f: &Fields, r: &Routed) {
         let vs: Vec<_> = r.cells.iter().map(|&c| self.vertex(f, c)).collect();
-        self.pin_vertex(vs[0], r.start.0, &r.start.1);
+        if !r.start.1.is_empty() {
+            self.pin_vertex(vs[0], r.start.0, &r.start.1);
+        }
         if let Some((p, label)) = &r.end {
             self.pin_vertex(*vs.last().unwrap(), *p, label);
         }

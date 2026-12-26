@@ -5,7 +5,7 @@
  */
 import type { View } from '../../../render/view';
 import type { PageState } from '../../page/contract';
-import { setExportFramer } from '../../page/exportFrame';
+import { BATTLE_EVENT, setExportFramer } from '../../page/exportFrame';
 import { mapName } from '../../page/recentMaps';
 import { canvasPng } from '../../../ui/canvasExport';
 import { exportPixelSize, type ExportRect } from '../../../ui/exportCropGeometry';
@@ -56,11 +56,13 @@ const TABLE_PARTS = [
 ] as const;
 /** Width of a view whose names read well: a picture larger than it has them larger. */
 const SCREEN = 1100;
-/** Frames a table of squares around a point of the map (its `detail`). */
-export const BATTLE_EVENT = 'v2-frame-battle';
 type Kind = 'picture' | 'table' | 'scene';
 
-export function mountPlate(state: PageState): { show(on: boolean): void } {
+let shared: ReturnType<typeof mountPlate> | undefined;
+/** One frame for the page: it stands in the export window, whichever interface shows it. */
+export const plateOf = (state: PageState): ReturnType<typeof mountPlate> => (shared ??= mountPlate(state));
+
+function mountPlate(state: PageState): { show(on: boolean): void } {
   const map = query('#map')!,
     dialog = query<HTMLDialogElement>('#export-dialog')!,
     format = query<HTMLSelectElement>('#export-format')!,
@@ -296,7 +298,7 @@ export function mountPlate(state: PageState): { show(on: boolean): void } {
     rect = rectOf(sheet, upright, inSight ? around : { x: heart.x - width / 2, y: heart.y - height / 2, width, height }, hold());
     mapSize = state.world.mapSize;
     if (!sheet.whole || !isTilted(view)) {
-      if (isTilted(view)) press('.bt-tilt');
+      if (isTilted(view)) press('#view3d');
       const { x, y, width: w, height: h } = rect,
         half = map.clientWidth / 2 / view.scale,
         [left, right, top, bottom] = [view.cx - half, view.cx - half + free.w / view.scale, view.cy - free.h / 2 / view.scale, view.cy + free.h / 2 / view.scale];

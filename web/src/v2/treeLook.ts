@@ -20,7 +20,7 @@ export const treeMaterial = (resolved: ResolvedAppearance) => {
   if (resolved.underdark) return;
   const material = styleStack(resolved)?.material;
   if (material?.kind === 'paintedMap' && material.forest) return material;
-  if (material?.kind === 'paper' && material.symbols && !material.cavern) return material;
+  if (material?.kind === 'paper' && material.symbols && !material.symbols.plan && !material.cavern) return material;
   if (material?.kind === 'physical' && material.forest.crowns && !material.diagnostic && !material.cavern) return material;
 };
 /** The Parchment draws its woods as symbols, not as the procedural canopy, so the display forest skips its field; its

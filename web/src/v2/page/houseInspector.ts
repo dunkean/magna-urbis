@@ -9,6 +9,7 @@ import { featureDisplayName } from '../mapPresentation';
 import { organizeInspector } from '../advancedPanel';
 import { houseAnchor } from '../townEvents';
 import { historyAt, withEvent } from '../townTimeline';
+import { nativeBuildingNameId } from '../nativeNames';
 import { nativeCityRecords } from '../nativeProducts';
 import type { UrbanBuilding } from '../../gen/types';
 import { validateSettings } from '../project';
@@ -97,7 +98,7 @@ export function createHouseInspector(state: PageState, actions: PageActions) {
       // Native houses have one authoritative generation form; the metadata-only
       // editor cannot change a retained native roof or its structural geometry.
       $('#building-inspector').replaceChildren();
-      const nameId = `urban:${encodeURIComponent(hit.settlement)}:building:${encodeURIComponent((b as UrbanBuilding & { nativeId?: string }).nativeId ?? requestId)}`;
+      const nameId = nativeBuildingNameId(state.world!, hit.settlement, (b as UrbanBuilding & { nativeId?: string }).nativeId ?? requestId);
       const named = featureDisplayName(state.world!, nameId, state.settings);
       setHTML($('#building-inspector'), `<h3>${nameHTML(named, translate('House') + ' ' + (hit.index + 1))}</h3>`);
       if (named) {

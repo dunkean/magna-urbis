@@ -66,18 +66,18 @@ export async function moveRiverReach(world: World, index: number, reachIndex: nu
   return applyRiverWater(world, settings, water, runtime);
 }
 
-/** Compute a candidate world for the editor's guarded undoable commit. */
-export async function createRiverCourse(world: World, intent: RiverCreation, settings: V2Settings): Promise<World> {
+/** Compute a candidate world for the editor's guarded undoable commit. `moved`: the source cell of the created river that takes this source instead. */
+export async function createRiverCourse(world: World, intent: RiverCreation, settings: V2Settings, moved?: number): Promise<World> {
   const before = (world.terrain as V2TerrainLayer).v2NativeTerrain?.water;
   if (!before?.editSource) throw new Error('This map has no editable river source.');
   const runtime = riverRuntime(settings);
   // Manual deletions and drawn channels are replayed over the native result, so earlier edits survive.
-  const water = reapplyManualEdits(await createVectorRiver(before, intent, runtime), before);
+  const water = reapplyManualEdits(await createVectorRiver(before, intent, runtime, moved), before);
   if (!water.rivers?.rivers.some(r => r.reachCells?.[0] === intent.sourceCell)) throw new Error('This source drains into a deleted river. Choose a source that reaches existing water.');
-  return applyRiverWater(world, settings, water, runtime);
+  return applyRiverWater(world, settings, water, runtime, moved === undefined ? undefined : { from: moved, to: intent.sourceCell });
 }
 
-async function applyRiverWater(world: World, settings: V2Settings, water: VectorWater, runtime?: ExecutionRuntime): Promise<World> {
+async function applyRiverWater(world: World, settings: V2Settings, water: VectorWater, runtime?: ExecutionRuntime, source?: { from: number; to: number }): Promise<World> {
   const src = world.terrain as V2TerrainLayer;
   const native = src.v2NativeTerrain!;
   const before = native.water!;
@@ -129,7 +129,7 @@ async function applyRiverWater(world: World, settings: V2Settings, water: Vector
       entries: next.names.entries.map(entry => {
         if (entry.kind !== 'river' || !entry.path) return entry;
         const old = world.terrain.rivers.find(r => samePath(r.path, entry.path!) || (r.id !== undefined && entry.id === 'river:' + r.id));
-        const moved = old?.reachCells && courses.get(old.reachCells.join(','));
+        const moved = old?.reachCells && (source && old.reachCells[0] === source.from ? terrain.rivers.find(river => river.reachCells?.[0] === source.to) : courses.get(old.reachCells.join(',')));
         if (!moved) return entry;
         return { ...entry, path: moved.path, anchor: moved.path[Math.floor(moved.path.length / 2)] };
       }),

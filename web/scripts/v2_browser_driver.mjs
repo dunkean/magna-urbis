@@ -1,5 +1,5 @@
 import { chromium } from 'playwright';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdir, readFile, rename, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,69 @@ const profileRoot = fileURLToPath(new URL('../out/chrome-profiles/', import.meta
 const switchValue = (args, name) => args.find(a => a.startsWith(`--${name}=`))?.split('=')[1];
 const renderers = new WeakMap();
 let pinned = false;
+
+/** Runs in the page: after each frame the graphics card rests `rest` times as long as that frame took (MAGNA_PAGE_REST, raised by keepFanQuiet),
+ * which keeps its load, and the noise of its fans, down. Never set for a measure of speed. */
+function restBetweenFrames(rest) {
+  window.__frameRest = rest;
+  const native = window.requestAnimationFrame.bind(window);
+  let waiting = new Map(),
+    last = 0,
+    armed = false,
+    next = 0;
+  const arm = () => {
+    if (armed || !waiting.size || next === Infinity) return;
+    armed = true;
+    setTimeout(() => native(run), Math.max(0, next - performance.now()));
+  };
+  const run = time => {
+    const calls = waiting,
+      start = performance.now();
+    waiting = new Map();
+    armed = false;
+    next = Infinity;
+    // Two native frames later the card has taken the work in: a busy card delays them.
+    native(() =>
+      native(() => {
+        const now = performance.now();
+        next = now + (now - start) * window.__frameRest;
+        arm();
+      }),
+    );
+    for (const call of calls.values())
+      try {
+        call(time);
+      } catch (error) {
+        reportError(error);
+      }
+  };
+  window.requestAnimationFrame = call => {
+    waiting.set(++last, call);
+    arm();
+    return last;
+  };
+  window.cancelAnimationFrame = id => void waiting.delete(id);
+}
+
+/** Lengthens the rests of the pages as the fan of the card nears `most` percent, and shortens them again below. */
+function keepFanQuiet(context, least, most) {
+  let rest = least,
+    reading = false;
+  const timer = setInterval(() => {
+    if (reading) return;
+    reading = true;
+    execFile('nvidia-smi', ['--query-gpu=fan.speed,temperature.gpu', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 5000 }, (error, text) => {
+      reading = false;
+      const fan = Number(String(text).split(',')[0]);
+      if (error || !Number.isFinite(fan)) return;
+      const wanted = fan >= most ? rest * 1.8 : fan >= most - 3 ? rest * 1.25 : fan < most - 6 ? rest * 0.9 : rest;
+      rest = Math.min(20, Math.max(least, wanted));
+      for (const page of context.pages()) page.evaluate(value => void (window.__frameRest = value), rest).catch(() => {});
+    });
+  }, 3000);
+  timer.unref();
+  return timer;
+}
 
 /** Reuses the Chrome user data directory for this backend, adapter and worker. Close the context in finally. */
 export async function launchV2Chrome({
@@ -57,6 +120,11 @@ export async function launchV2Chrome({
   try {
     signal?.throwIfAborted();
     context = await chromium.launchPersistentContext(profile, { headless: true, timeout: 30_000, ...options, channel: 'chrome', env, args: [`--use-angle=${backend}`, ...new Set([...gpuArgs, ...extraArgs])] });
+    if (Number(env.MAGNA_PAGE_REST) > 0) {
+      await context.addInitScript(restBetweenFrames, Number(env.MAGNA_PAGE_REST));
+      const quiet = keepFanQuiet(context, Number(env.MAGNA_PAGE_REST), Number(env.MAGNA_FAN_MAX ?? 40));
+      context.once('close', () => clearInterval(quiet));
+    }
     const close = context.close.bind(context);
     let closing;
     context.close = (...args) =>

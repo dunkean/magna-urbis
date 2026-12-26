@@ -86,6 +86,16 @@ export function resetToponymName(settings: V2Settings, target: ToponymTarget): v
   if (n.variations) delete n.variations[`feature:${target.id}`];
 }
 
+/** Another plan of a town: the names given to its quarters, blocks and lots go with the ones they named, and those of its
+ * buildings unless some are protected. The town keeps its own. */
+export function dropPartNames(settings: V2Settings, town: string, keepBuildings: boolean): void {
+  const map = settings.naming?.labels,
+    key = encodeURIComponent(town),
+    hosts = [`free:entity:${key}:`, `urban:${key}:`, town === 'main' ? 'classic:' : `classic:${key}:`],
+    kinds = ['quarter:', 'block:', 'parcel:', ...(keepBuildings ? [] : ['building:'])];
+  for (const id of Object.keys(map ?? {})) if (hosts.some(host => id.startsWith(host) && kinds.some(kind => id.startsWith(kind, host.length)))) delete map![id];
+}
+
 export function toponymHidden(settings: V2Settings, id: string): boolean {
   return toponymVisibility(settings, id) === 'hide';
 }

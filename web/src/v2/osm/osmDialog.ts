@@ -8,6 +8,7 @@ import { fetchOsmDem, fetchOsmImportFeatures, osmImportFeatures, osmProjection, 
 import { MAX_OSM_FILE_BYTES, OSM_FILE_ACCEPT, osmFileQuery, parseOsmFile, type OsmFile } from './osmFile';
 import { fitOsmFile, intersectsOsmBounds, osmFilePreview } from './osmFilePreview';
 import type { OsmImport, OsmImportInput, OsmImportOptions } from './osmImport';
+import { AS_TODAY } from './osmLook';
 import OsmWorker from './osm.worker?worker';
 import './osmDialog.css';
 
@@ -23,6 +24,9 @@ const messages = {
   'Centre longitude': 'Longitude du centre',
   'Square side (0.5–20 km)': 'Côté du carré (0,5 à 20 km)',
   'Building style': 'Style des bâtiments',
+  'As today, from sizes and tags': 'Comme aujourd’hui, selon la taille et les étiquettes',
+  'Houses, blocks and towers of a modern town; churches, castles and old walled places keep their style. Choose a culture to dress the houses in its own.':
+    'Maisons, immeubles et tours d’une ville moderne ; églises, châteaux et vieilles places fortes gardent leur style. Choisissez une culture pour habiller les maisons dans le sien.',
   Buildings: 'Bâtiments',
   'Import OpenStreetMap buildings': 'Reprendre les bâtiments OpenStreetMap',
   'Generate buildings along OpenStreetMap streets': 'Générer les bâtiments le long des rues OpenStreetMap',
@@ -168,7 +172,8 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
           <p class="hint" id="osm-size-hint" hidden>A 6 km square is suggested for this place. Increase the side length to cover more of the area.</p>
           <label><span class="label">Buildings</span><select name="buildings" aria-describedby="osm-buildings-hint"><option value="osm">Import OpenStreetMap buildings</option><option value="generate">Generate buildings along OpenStreetMap streets</option></select></label>
           <p class="hint" id="osm-buildings-hint">The generated option downloads the streets and generates buildings locally; the buildings of an imported file are kept and the generated ones fill the gaps.</p>
-          <label><span class="label">Building style</span><select name="culture">${options(CULTURE_LABELS)}</select></label>
+          <label><span class="label">Building style</span><select name="culture" aria-describedby="osm-style-hint"><option value="${AS_TODAY}">As today, from sizes and tags</option>${options(CULTURE_LABELS)}</select></label>
+          <p class="hint" id="osm-style-hint">Houses, blocks and towers of a modern town; churches, castles and old walled places keep their style. Choose a culture to dress the houses in its own.</p>
           <label><span class="label">Limit urban features to a commune (optional)</span><input name="commune" maxlength="100" aria-describedby="osm-commune-hint"></label>
           <p class="hint" id="osm-commune-hint">Enter the exact OSM name of an admin level 8 boundary. Relief, regional roads and water cover the full square.</p>
         </div>
@@ -250,7 +255,7 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
   const buildings = inputs('buildings') as HTMLSelectElement;
   const culture = inputs('culture') as HTMLSelectElement;
   const commune = inputs('commune') as HTMLInputElement;
-  culture.value = 'european-organic';
+  culture.value = AS_TODAY;
   const cache = new Map<string, Awaited<ReturnType<typeof findOsmPlaces>>>();
   let places: Awaited<ReturnType<typeof findOsmPlaces>> = [];
   let active: AbortController | undefined;
@@ -646,7 +651,7 @@ export function mountOsmImport(state: PageState, actions: PageActions): void {
       ]);
       transferred.hidden = true;
       showProgress('Building the imported map…', 2);
-      const result = await convert({ ...features, options, elevations: dem.elevations, cropToSquare: !!source }, signal, completed => {
+      const result = await convert({ ...features, options, elevations: dem.elevations }, signal, completed => {
         showProgress('Generating buildings along the imported streets…', Math.max(progress.value, 2 + completed));
       });
       signal.throwIfAborted();

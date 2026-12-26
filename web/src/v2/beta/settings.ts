@@ -14,6 +14,7 @@ import { readSettingPath, writeSettingPath } from '../parameterForm';
 import { firstPendingGeneration, placementPending } from '../fullGeneration';
 import { countChanges, freshFor, isChanged, pendingChanges, resetSetting, type SettingsFamily } from './changes';
 import { button, make, painted, query, setPlain, setText, square, words } from './dom';
+import { caption, fieldsOf, plain, said } from './fields';
 import type { Loan } from './loan';
 import { mountLook } from './look';
 
@@ -58,18 +59,6 @@ const iconFor = (section: Element, fallback: IconId): IconId => {
   const key = `${section.id} ${section.className} ${(section as HTMLElement).dataset.stage ?? ''}`.toLowerCase().replace(/advanced-card|render-theme\b|relief-theme|stage-row|style-studio-card/g, '');
   return ICONS.find(([pattern]) => pattern.test(key))?.[1] ?? fallback;
 };
-const FIELD = '.parameter-field, .stage-field, .regional-population-field, .style-studio-param, .regional-exit-row';
-/** Fields a group shows (one form row each). */
-const fieldsOf = (host: Element): HTMLElement[] => Array.from(host.querySelectorAll<HTMLElement>(FIELD)).filter(field => !field.parentElement?.closest(FIELD));
-const caption = (field: Element): string => (field.querySelector('.parameter-caption, .label, label, .regional-exit-name') ?? field).textContent?.replace(/\s+/g, ' ').trim() ?? '';
-const plain = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-
-/** Every word asked, in any order. */
-const said = (text: string, wanted: string): boolean => {
-  const all = plain(text);
-  return wanted.split(/\s+/).every(word => all.includes(word));
-};
-
 export interface Found {
   label: string;
   where: string;

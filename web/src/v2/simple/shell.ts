@@ -23,13 +23,27 @@ import { worldTreesAvailable } from '../display/worldVolumes';
 import { placeSettlement, removeSettlement } from '../page/settlementAdd';
 import { settlementDisplayName } from '../mapPresentation';
 import { nearestSettlement } from '../edits';
+import { landShapes } from '../landShapes';
 import { ADDED_SETTLEMENT_POPULATION } from '../settlementAdd';
 import { formatDistance, getDistanceUnit } from '../units';
 import { simpleIcon, type SimpleIcon } from './icons';
 import { mountTownPlacer, type PlacementIssue } from './townPlacer';
 import { say } from './messages';
 import { chooseInterface, INTERFACE_EVENT, wantedInterface } from '../beta/choice';
+import { askFind } from '../beta/guest/ask';
+import { createLoan } from '../beta/loan';
+import { askNotes } from '../beta/notes/ask';
+import { regionalRoads } from '../beta/regional';
+import { askTracing } from '../beta/tracing/ask';
+import { revive } from '../beta/tracing/blank';
+import { liveRoofsOf, ROOFS_EVENT } from '../interiors/live';
+import { M as INSIDE } from '../interiors/messages';
+import { placeNewBuilding } from '../page/buildingWindow';
+import { replaceMap } from '../page/recentMaps';
+import { monthName } from '../sceneControls';
 import satellite from './assets/style-satellite.webp';
+import blueprint from './assets/style-blueprint.webp';
+import engraving from './assets/style-engraving.webp';
 import parchment from './assets/style-parchment.webp';
 import topographic from './assets/style-topographic.webp';
 import cadastre from './assets/style-cadastre.webp';
@@ -45,6 +59,8 @@ interface Tool {
   bar?: Bar;
   /** The tool's own settings live in the editor panel of the full interface: it is shown beside the rail. */
   dock?: boolean;
+  /** It opens a window of its own: no tool is in hand after it. */
+  once?: true;
   start?(): void;
 }
 
@@ -53,6 +69,8 @@ const STYLE_CARDS = [
   ['parchment', 'Parchment', parchment],
   ['topographic', 'Topographic', topographic],
   ['cadastre', 'Cadastre', cadastre],
+  ['engraving', 'Engraving', engraving],
+  ['blueprint', 'Blueprint', blueprint],
 ] as const;
 const RELIEFS = [
   ['flat', 'Plain'],
@@ -154,7 +172,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     busy: () => state.busy,
     population: () => population,
     build(point) {
-      const connect = !!state.world?.settlements?.length && state.settings.runtime?.backend !== 'typescript' && state.settings.region?.roads !== null;
+      const connect = state.settings.runtime?.backend !== 'typescript' && state.settings.region?.roads !== null;
       void placeSettlement(state, actions, { population, culture: culture || state.settings.options.culture, name: '', connect }, point)
         .catch(error => actions.toast(String(error), true))
         // The run ended the tool; the next town is placed with the same settings.
@@ -168,15 +186,20 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   // ---- the editor panel, borrowed from the sidebar of the full interface that this one hides
   const dock = query('#editor-dock')!,
     dockHome = document.createComment('editor-dock'),
-    finish = make('button', 'simple-gold simple-wide', 'Finish');
+    finish = make('button', 'simple-gold simple-wide simple-finish', 'Finish');
   dock.before(dockHome);
   finish.onclick = () => press('#edit-done');
+  /** Under the panel of the streets: the roads that leave the map. */
+  const regional = regionalRoads(state, actions, () => on && step === 'towns' && choose('streets'));
+  regional.element.classList.add('simple-regional');
   /** The panel of the tool in use takes the place of the step's settings, and goes back home with the tool. */
   function placeDock(): void {
     const wanted = on && !!current().dock;
     side.classList.toggle('docked', wanted);
+    if (wanted && tool === 'streets') side.append(regional.element);
+    else regional.element.remove();
     if (wanted === (dock.parentElement === side)) return;
-    if (wanted) side.append(dock, finish);
+    if (wanted) side.prepend(dock, finish);
     else {
       finish.remove();
       dockHome.after(dock);
@@ -206,6 +229,8 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   const SCULPT = 'Drag to sculpt · Shift swaps raise and lower · right button and wheel move the view';
   const PAINT = 'Drag to paint · right button and wheel move the view';
   const SHORE = 'Drag to paint · shores and rivers are computed when you release';
+  /** The words of the river editor, whose tool it is. */
+  const RIVER = 'Click dry land: the river finds its own way down to the nearest water or to the edge of the map.';
   const PLACE: Tool = { id: 'place', label: 'Place', icon: 'town', key: 'n', bar: 'place', hint: 'Click to set the town down · drag it to adjust · click it to build', start: () => (edit('placement'), placer.start()) };
   const LAND: (Tool | undefined)[] = [
     { id: 'raise', label: 'Raise', icon: 'up', key: 'r', bar: 'relief', hint: SCULPT, start: brush('raise') },
@@ -213,14 +238,27 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     { id: 'smooth', label: 'Smooth', icon: 'smooth', key: 'l', bar: 'relief', hint: SCULPT, start: brush('smooth') },
     { id: 'flatten', label: 'Level', icon: 'flat', key: 'p', bar: 'relief', hint: SCULPT, start: brush('flatten') },
     { id: 'roughen', label: 'Roughen', icon: 'rough', key: 'a', bar: 'relief', hint: SCULPT, start: brush('roughen') },
+    { id: 'restore', label: 'Original ground', icon: 'restore', key: 'o', bar: 'relief', hint: SCULPT, start: brush('restore') },
     undefined,
     { id: 'land', label: 'Land', icon: 'land', key: 't', bar: 'land', hint: SHORE, start: shore('land') },
     { id: 'sea', label: 'Sea', icon: 'sea', key: 'm', bar: 'land', hint: SHORE, start: shore('sea') },
     { id: 'lake', label: 'Lake', icon: 'lake', key: 'k', bar: 'land', hint: SHORE, start: shore('lake') },
-    { id: 'river', label: 'River', icon: 'river', key: 'v', dock: true, hint: 'Click from the source downstream, then finish the river', start: () => press('[data-network-tool="riverDraw"]') },
+    { id: 'river', label: 'River', icon: 'river', key: 'v', dock: true, hint: RIVER, start: () => press('[data-network-tool="addRiver"]') },
     undefined,
     { id: 'forest', label: 'Forest', icon: 'tree', key: 'f', bar: 'land', hint: PAINT, start: land('forest') },
     { id: 'clear', label: 'Clear', icon: 'clear', key: 'd', bar: 'land', hint: PAINT, start: land('clear') },
+    {
+      id: 'areas',
+      label: 'Fields and woods',
+      icon: 'shape',
+      key: 'u',
+      dock: true,
+      hint: 'Click a field, a wood or a marsh to edit its outline.',
+      start() {
+        press('[data-editor-open="zones"]');
+        landShapes(state, actions).start();
+      },
+    },
   ];
   const TOOLS: Record<Step, (Tool | undefined)[]> = {
     terrain: [NAVIGATE, undefined, ...LAND],
@@ -235,6 +273,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       { id: 'streets', label: 'Streets', icon: 'street', key: 'r', dock: true, hint: 'Click a street or a road to edit it', start: () => press('[data-network-quick="roads"]') },
       { id: 'walls', label: 'Walls', icon: 'wall', key: 'w', dock: true, hint: 'Click a town wall to edit it', start: () => press('[data-wall-tool]') },
       { id: 'buildings', label: 'Buildings', icon: 'house', key: 'b', dock: true, hint: 'Click a building or an area to edit it', start: () => press('[data-editor-open="city"]') },
+      { id: 'build', label: 'New building', icon: 'add', key: 'c', hint: 'Choose a building, then click where it goes', once: true, start: placeNewBuilding },
     ],
     style: [
       NAVIGATE,
@@ -257,7 +296,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     choosing = true;
     try {
       leaveTool();
-      tool = next.id;
+      tool = next.once ? 'hand' : next.id;
       next.start?.();
     } finally {
       choosing = false;
@@ -316,15 +355,73 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   full.onclick = () => chooseInterface('full');
   const beta = make('button', '', 'New interface');
   beta.onclick = () => chooseInterface('beta');
-  const menuActions = [full, beta, action('Import a real place', '#osm-open'), action('Azgaar map', '#city-code-open'), action('Battlemaps', '#battlemaps-open'), action('Settings and engines', '#hardware-open'), action('Recent changes', '#changelog-open')];
+  const doing = (label: string, run: () => void): HTMLButtonElement => {
+    const button = make('button', '', label);
+    button.onclick = run;
+    return button;
+  };
+  /** Shows the whole map in small, with its scale and its figures. */
+  const overview = doing('Overview', () => overview.setAttribute('aria-pressed', String(document.body.classList.toggle('simple-overview'))));
+  overview.setAttribute('aria-pressed', 'false');
+  // Three columns: another map, this map, the application.
+  const menuActions = [
+    [
+      action('Start from an empty page', '#autosave-new'),
+      doing('Blank sheet', () => askTracing('blank')),
+      doing('Tracing paper', () => askTracing('pick')),
+      action('Open a code', '#city-code-import'),
+      action('Import a real place', '#osm-open'),
+      action('Azgaar map', '#city-code-open'),
+      action('Trace coastline', '#terrain-coast-trace'),
+    ],
+    [
+      doing('Illustrate', () => press('.illustration-trigger, #illustration-open')),
+      action('Battlemaps', '#battlemaps-open'),
+      doing('Drop a note', () => askNotes('place')),
+      doing('Session book', () => askNotes('book')),
+      action('Building window', '#building-window-tool'),
+      action('Crop map', '#extent-open'),
+      action('Copy the code of this map', '#city-code-chip-copy'),
+      action('Lock the view', '#view-lock2d'),
+      overview,
+    ],
+    [
+      action('Settings and engines', '#hardware-open'),
+      action('JSON recipe', '#expert-open'),
+      action('Reset every setting', '#settings-reset'),
+      action('Copy for debugging', '#city-code-chip-debug'),
+      action('Recent changes', '#changelog-open'),
+      action('Links', '#project-links-open'),
+      action('Download app', '#desktop-download'),
+      beta,
+      full,
+    ],
+  ];
   const languages = make('select');
   languages.id = 'simple-language';
   languages.onchange = () => enter('#language-select', languages.value);
   setTitle(languages, 'Language');
-  menu.append(...menuActions);
-  for (const entry of menuActions) entry.addEventListener('click', () => menu.hidePopover());
+  for (const entries of menuActions) {
+    const column = make('div');
+    column.append(...entries);
+    menu.append(column);
+    for (const entry of entries) entry.addEventListener('click', () => menu.hidePopover());
+  }
   const more = iconButton('more', 'More', () => menu.togglePopover());
-  header.append(brand, undo, redo, steps, make('span', 'simple-gap'), languages, action('Open', '#import-open', 'simple-quiet'), action('Save', '#save-map', 'simple-quiet'), action('Export', '#export-open', 'simple-gold'), more, menu);
+  header.append(
+    brand,
+    undo,
+    redo,
+    iconButton('find', 'Find a setting, a place, an action', askFind),
+    steps,
+    make('span', 'simple-gap'),
+    languages,
+    action('Open', '#import-open', 'simple-quiet'),
+    action('Save', '#save-map', 'simple-quiet'),
+    action('Export', '#export-open', 'simple-gold'),
+    more,
+    menu,
+  );
 
   // ---- view buttons
   const flat = make('button'),
@@ -346,7 +443,15 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     showModelledTrees(state, actions, !modelledTrees(state));
     sync();
   };
-  view.append(flat, tilted, trees, zoom('+', 'Zoom in', '#zoom-in'), zoom('−', 'Zoom out', '#zoom-out'), zoom('⛶', 'Fit map', '#fit-map'));
+  // Walk or fly, relief, trees and depth of the tilted map: the page's own bar, lent while this interface is shown.
+  const loan = createLoan(),
+    camera = make('div', 'simple-camera'),
+    roofs = make('button');
+  roofs.id = 'simple-roofs';
+  roofs.onclick = () => liveRoofsOf(state)?.toggle();
+  window.addEventListener(ROOFS_EVENT, () => later());
+  root.append(camera);
+  view.append(flat, tilted, roofs, trees, zoom('+', 'Zoom in', '#zoom-in'), zoom('−', 'Zoom out', '#zoom-out'), zoom('⛶', 'Fit map', '#fit-map'));
 
   // ---- panel parts
   const section = (title: string, ...content: HTMLElement[]): HTMLElement => {
@@ -480,10 +585,11 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       true,
     );
     const create = primary('New terrain', () => {
-      // The brushes shaped the ground of the map being replaced.
+      // The brushes shaped the ground of the map being replaced, which stays among the recent ones.
       if (state.settings.terrain?.modification) delete state.settings.terrain.modification;
+      revive(state.settings);
       press('#random-seed');
-      void actions.generate('terrain');
+      void replaceMap(state, () => actions.generate('terrain'));
     });
     side.append(
       section('Relief', relief.box),
@@ -532,6 +638,14 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       () => draft.walls ?? state.settings.local[town]?.walls ?? state.settings.options.walls ?? 'auto',
       value => (draft.walls = value),
     );
+    // Its quarters, streets, history: the town's own panel, beside the map.
+    const every = make('button', 'simple-quiet simple-wide', 'Everything about this town');
+    every.dataset.run = '';
+    every.onclick = () => {
+      const key = town;
+      choose('buildings');
+      actions.showInspector(key);
+    };
     // The town inspector owns these edits: its fields take them and its button runs them, as one undo step.
     const rebuild = primary('Rebuild this town', () => {
       const key = town,
@@ -543,7 +657,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       if (Object.keys(edits).length) press('#build-town');
       else press('#reroll-town');
     });
-    details.append(people.box, section('Culture', cultures.select), section('Walls', walls.box), rebuild);
+    details.append(people.box, section('Culture', cultures.select), section('Walls', walls.box), rebuild, every);
     side.append(
       list,
       create,
@@ -630,13 +744,26 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
       () => (query('#scene-night')?.getAttribute('aria-pressed') === 'true' ? 'night' : 'day'),
       value => press(`#scene-${value}`),
     );
+    const month = slider(
+      'Month',
+      0,
+      11,
+      () => Number(query<HTMLInputElement>('#scene-season')?.value ?? 1),
+      value => {
+        const source = query<HTMLInputElement>('#scene-season');
+        if (!source) return;
+        source.value = String(value);
+        source.dispatchEvent(new Event('input', { bubbles: true }));
+      },
+      monthName,
+    );
     season.box.classList.add('four');
     light.box.classList.add('two');
     const toggles = [toggle('Names', '[id$="parameter-appearance-composition-text-visible"]'), toggle('Roads', '[id$="parameter-appearance-composition-networks-roads-visible"]'), toggle('Houses', '[id$="parameter-appearance-composition-buildings-visible"]')];
     side.append(
       cards,
       section('All styles', all.select),
-      section('Season', season.box),
+      section('Season', season.box, month.box),
       section('Light', light.box),
       section('Show', ...toggles.map(entry => entry.box)),
       advanced('Colours, brushes, contours, detail', () => press('#map-advanced-open')),
@@ -647,6 +774,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
         cards.querySelectorAll<HTMLElement>('[data-style]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.style === query<HTMLSelectElement>('#map-style')?.value)));
       },
       season.sync,
+      month.sync,
       light.sync,
       ...toggles.map(entry => entry.sync),
     ];
@@ -747,6 +875,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
         key.textContent = entry.key.toUpperCase();
         key.dataset.l10nKeep = '';
         button.dataset.tool = entry.id;
+        button.title = `${say(entry.label)} (${entry.key.toUpperCase()})`;
         button.setAttribute('aria-pressed', String(entry.id === tool));
         button.append(key, make('span', '', entry.label));
         button.onclick = () => choose(entry.id);
@@ -769,7 +898,12 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
   }
   function sync(): void {
     if (!on && !editing && tool === 'hand') return;
-    if (on) syncSide();
+    if (on) {
+      syncSide();
+      // Mounted after this interface when the page starts with it.
+      loan.take(query('#world-bar'), camera);
+    }
+    if (regional.element.isConnected) regional.sync();
     syncBar();
     syncCode();
     setText(note, current().hint ?? '');
@@ -795,6 +929,9 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     if (three && !state.busy && state.settings.appearance?.city?.trees3d === undefined && machineDecision().tier === 'capable' && worldTreesAvailable(state.world!, state.settings)) showModelledTrees(state, actions, true);
     trees.hidden = !three || !worldTreesAvailable(state.world!, state.settings);
     trees.setAttribute('aria-pressed', String(modelledTrees(state)));
+    roofs.textContent = translate(INSIDE.roofs);
+    roofs.title = translate(INSIDE.roofsHelp);
+    roofs.setAttribute('aria-pressed', String(!!liveRoofsOf(state)?.on));
     // Road and wall edits wait to be validated: the button says so in the page's own words.
     const done = query<HTMLButtonElement>('#edit-done')!;
     finish.disabled = done.disabled;
@@ -829,7 +966,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     const token = (event as CustomEvent<string>).detail;
     // Tilting keeps the brushes and the town outline; a run, Escape or another tool ends the tool.
     if (token === '3d' || (current().dock && (token === 'paths' || token.startsWith('network:')))) return later();
-    if (token === 'busy' && shoreStrokeApplying()) return later();
+    if (token === 'busy' && (shoreStrokeApplying() || (on && tool === 'areas'))) return later();
     // The selected building or area stays in hand while its change is computed.
     if (on && current().dock && stickySelection(token, !!query<HTMLInputElement>('#inspect-mode')?.checked)) return later();
     placer.stop();
@@ -848,10 +985,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     if (!hit) return;
     town = hit.key;
     sync();
-    if (tool === 'remove') {
-      if (hit.main) actions.toast('The main town cannot be removed.');
-      else void removeSettlement(state, actions, hit.key);
-    }
+    if (tool === 'remove') void removeSettlement(state, actions, hit.key);
   });
   window.addEventListener('keydown', event => {
     if ((!on && !editing && tool === 'hand') || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
@@ -887,6 +1021,7 @@ export function mountSimpleInterface(state: PageState, actions: PageActions): vo
     step = on ? 'terrain' : 'edit';
     editing = false;
     document.body.classList.toggle('simple-ui', on);
+    if (!on) loan.giveBack();
     if (!on && state.chain.family() === 'map') openEditor(true);
     render(true);
     window.dispatchEvent(new Event('resize'));

@@ -20,7 +20,10 @@ import { showPlanView } from './editingToolbar';
 import { buildingVolumeId } from './worldPicking';
 import { pickBuilding, PICKED_EVENT } from './buildingWindow';
 import { houseAt } from '../interiors/card';
-import { canOpen, openInteriorOf } from '../interiors/open';
+import { canOpen, insideOf, openInteriorOf } from '../interiors/open';
+import { HouseShow } from '../interiors/show';
+import { say } from '../simple/messages';
+import { frameBattle } from './exportFrame';
 import { M as INSIDE } from '../interiors/messages';
 import { $ } from './dom';
 import { areaId, mountAreaUse, selectionOfEntity, shapeToolsOf } from './shapeTools';
@@ -192,6 +195,8 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     /** The shown entity, then those that hold it. */
     chain: Entity[] = [],
     tolerance = 0;
+  /** The building in 3D, storey by storey. */
+  const house = new HouseShow();
   const input = (): EntityFactsInput => ({ world: state.world!, settings: state.settings, reachedPopulation: actions.reachedPopulation }),
     editors = entityEditors(state, actions);
 
@@ -224,6 +229,7 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     if (!chain.length) return;
     chain = [];
     host().hidden = true;
+    house.show(undefined);
     state.selectionOutline.set();
     shapeToolsOf(state)?.select();
     pickBuilding(state, null);
@@ -319,15 +325,21 @@ export function createEntitySheet(state: PageState, actions: PageActions) {
     }
     const bar = document.createElement('div');
     bar.className = 'entity-sheet-actions';
+    // The sheet leaves the map to the frame.
+    const battle = (): void => (close(), frameBattle(entity.point));
     const editor = entityEditor(entity.kind);
     if (editor && (editor !== 'walls' || entity.fortification)) bar.append(button('Edit', () => void edit(entity)));
     if (['parcel', 'block', 'quarter', 'settlement'].includes(entity.kind)) bar.append(button('Redraw', () => redraw(entity), 'Redraw this place or area differently'));
-    if (canOpen(state.world, entity)) bar.append(button(INSIDE.open, () => void openInteriorOf(state, actions, entity, facts.title), INSIDE.openHelp));
+    if (canOpen(state.world, entity)) bar.append(button(INSIDE.open, () => void openInteriorOf(state, actions, entity, facts.title, battle), INSIDE.openHelp));
+    if (entity.hit) bar.append(button('Duplicate', () => void import('../beta/duplicate').then(({ placeCopy }) => placeCopy(state, actions, entity.hit!)), say('Click where the copy goes')));
+    if (entity.hit || entity.kind === 'settlement') bar.append(button(say('Frame a battle'), battle));
     bar.append(
       button('Centre', () => centreOnEntity(state, entity)),
       button('Add pin', () => pinEntity(state, actions, entity)),
     );
-    root.append(list, bar);
+    // The card of the new interface has its own view of the building.
+    house.show(document.body.classList.contains('beta-ui') ? undefined : insideOf(state, entity), state.settings.interiors);
+    root.append(house.element, list, bar);
     if (entity.kind === 'farm' && !state.busy) mountFarmEdit(root, state, actions, entity.index);
     if ((entity.kind === 'quarter' || entity.kind === 'block') && entity.town) {
       const id = areaId(state, entity.town, entity.kind, entity.index);

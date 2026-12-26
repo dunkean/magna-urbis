@@ -7,6 +7,7 @@
 //! the trips it carries and whose surface comes from the development level and culture.
 mod deck;
 mod exits;
+mod land;
 mod network;
 pub mod profile;
 mod search;
@@ -19,6 +20,7 @@ use super::{Point, extent_radius};
 use crate::{hairpins, noise::Noise, rng::Rng};
 use network::{Graph, Routed};
 pub use exits::{ExitCounts, ExitReport};
+pub use land::LandRoads;
 pub use profile::{CLASSES, LEVELS, PROFILES, SURFACES};
 pub use tunnelling::Tunnel;
 use profile::{Profile, class_index, level_by_id, profile_by_id, profile_for, surface_index};
@@ -59,6 +61,9 @@ pub struct RoadConfig {
     /// Dug road tunnels through Underdark cave rock, for the cultures that dig (`tunnelling.json`):
     /// 0 none, 1 a few (default), up to 3.
     pub tunnels: f64,
+    /// Roads made before the places: the exits are joined across the map first, and the places
+    /// then join these roads, which keep their course ([`land`]).
+    pub land: Option<LandRoads>,
 }
 impl Default for RoadConfig {
     fn default() -> Self {
@@ -77,6 +82,7 @@ impl Default for RoadConfig {
             activity_access: true,
             network_nodes: true,
             tunnels: 1.0,
+            land: None,
         }
     }
 }
@@ -664,7 +670,7 @@ pub(super) fn route(
     let mut out = RoadOutput::default();
     out.warnings.extend(access_warnings);
     let k = sites.len();
-    if k == 0 {
+    if k == 0 && cfg.land.is_none() {
         exits::without_sites(cfg.exits, &mut out);
         return Ok(out);
     }
@@ -731,7 +737,7 @@ pub(super) fn route(
         net: Net {
             dirs: vec![0; size],
             near: vec![0; size],
-            settled,
+            settled: vec![false; size],
         },
         search: Search::new(size),
         road_cells: vec![],
@@ -741,6 +747,12 @@ pub(super) fn route(
         routed: vec![],
         tunnel_budget: tunnelling::budget(f, cfg.tunnels),
     };
+    // The roads older than the places know nothing of them.
+    let laid = cfg.land.as_ref().map(|land| land::lay(seed, &mut router, land, &mut out));
+    router.net.settled = settled;
+    if laid.is_some() {
+        router.join_land();
+    }
     // Shortcut threshold from the density: 0 → tree only, 0.5 → 1.6, 1 → 1.15.
     let density = (cfg.density * level.density).min(1.0);
     let ratio = if density <= 0.0 {
@@ -767,11 +779,10 @@ pub(super) fn route(
                 .population
                 .cmp(&sites[b].population)
                 .then(b.cmp(&a))
-        })
-        .unwrap();
+        });
     // A wet barrier may defeat a tree link: try other links between components.
     for a in 0..k {
-        if router.uf.find(a) == router.uf.find(hub) {
+        if hub.is_some_and(|hub| router.uf.find(a) == router.uf.find(hub)) {
             continue;
         }
         let mut targets: Vec<_> = (0..k)
@@ -789,7 +800,10 @@ pub(super) fn route(
             }
         }
     }
-    let exits = exits::route(seed, &mut router, &mut out);
+    let exits = match laid {
+        Some(exits) => exits,
+        None => exits::route(seed, &mut router, &mut out),
+    };
     let first_activity = router.routed.len();
     out.approaches = router.activity_access(&activity);
     out.routes = router.routed.len();
@@ -915,9 +929,9 @@ pub(super) fn route(
         .iter()
         .map(|v| v.and_then(|v| junction_of.get(&v).copied()))
         .collect();
-    let hub_root = site_junction[hub].map(|j| reach.find(j));
+    let hub_root = hub.and_then(|hub| site_junction[hub]).map(|j| reach.find(j));
     for (i, s) in sites.iter().enumerate() {
-        if i == hub {
+        if Some(i) == hub {
             continue;
         }
         let connected = match (site_junction[i], hub_root) {

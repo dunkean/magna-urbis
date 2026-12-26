@@ -558,8 +558,13 @@ export function morphologyTemplate(kind: 'quarters' | 'parcels'): Record<string,
   }
   return template;
 }
-/** Every native default leaf is represented; optional contract leaves are added explicitly below. */
+let listed: UrbanParameterField[] | undefined;
+/** Every form of a town lists these fields, and may change its own copies. */
 export function urbanControlFields(): UrbanParameterField[] {
+  return (listed ??= listUrbanFields()).map(field => ({ ...field }));
+}
+/** Every native default leaf is represented; optional contract leaves are added explicitly below. */
+function listUrbanFields(): UrbanParameterField[] {
   const out: UrbanParameterField[] = [];
   for (const [key, value] of Object.entries(defaultLayoutConfig()))
     if (key !== 'params') {

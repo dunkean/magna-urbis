@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { World, Settlement } from '../../src/gen/types';
 import { defaultSettings } from '../../src/v2/settings';
-import { acceptPlacementEdit, addSettlement, discardCustomSettlements, insertSettlement, keepMovedSettlement } from '../../src/v2/settlementAdd';
+import { acceptPlacementEdit, addSettlement, discardCustomSettlements, insertSettlement, keepMovedSettlement, withoutSettlement } from '../../src/v2/settlementAdd';
 import { effectiveRegion } from '../../src/v2/regionSettings';
 import { regionalPopulation } from '../../src/v2/regionalPopulation';
 import { editRegionalPopulation } from '../../src/v2/regionalPopulationEdits';
@@ -54,5 +54,19 @@ describe('Custom settlements', () => {
     expect(next.settlements!.slice(0, 2)).toEqual(world.settlements);
     expect(next.settlements![2]).toMatchObject({ key, population: 750, culture: 'medina', center: { x: 2000, y: 2000 }, fixed: true });
     expect(next.stats['v2.planKey']).toBe(regionKey(settings));
+  });
+  it('takes the only town away and leaves its map ready for another one', () => {
+    const settings = settingsFor(),
+      roads = [{ kind: 'main', path: [] }],
+      alone = { ...world, roads, site: { center: { x: 1000, y: 500 } }, urban: {}, debug: { v2RustCities: { main: {} } }, stats: { 'v2.stage': 'houses', 'v2.valid:houses:main': 'x' }, settlements: [town('main', 1000, 2000, true)] } as unknown as World,
+      next = withoutSettlement(alone, settings, 'main');
+    expect(next).toMatchObject({ roads, settlements: [], stats: { 'v2.stage': 'region', settlements: 0 }, debug: { v2RustCities: {} } });
+    expect([next.site, next.urban, next.stats['v2.valid:houses:main']]).toEqual([undefined, undefined, undefined]);
+    expect(alone.settlements).toHaveLength(1);
+  });
+  it('makes the next town the main one when the first leaves', () => {
+    const next = withoutSettlement({ ...world, site: { center: { x: 1000, y: 500 } } } as unknown as World, settingsFor(), 'main');
+    expect(next.settlements).toMatchObject([{ key: 'village-0', main: true }]);
+    expect(next.site!.center).toEqual({ x: 3000, y: 500 });
   });
 });

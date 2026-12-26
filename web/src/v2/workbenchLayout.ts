@@ -310,6 +310,9 @@ export function mountWorkbenchLayout(api: { getSettings(): V2Settings; getWorld(
   toolbar.className = 'toolbar-row';
   toolbar.append($('.style-control'), $('#scene-controls'));
   for (const child of Array.from(strip.children)) if (child !== mapAdvanced.panel) toolbar.append(child);
+  // The bar of the tilted map, mounted beside the 3D button, ends the row.
+  const world = toolbar.querySelector('#world-bar');
+  if (world) toolbar.append(world);
   // The PNG of the current view stays available without widening the single settings row (the tilted view's bar takes
   // it while tilted: worldNavigation.ts).
   const capture = toolbar.querySelector<HTMLElement>('#capture-view');

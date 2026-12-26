@@ -59,15 +59,18 @@ const rootsOf = (towns: readonly string[]): ((s: V2Settings) => unknown)[] => [
   ...ROOTS,
 ];
 
+/** The size of the map has one control; a map that is no square keeps its two sides apart. */
+const valuesOf = (path: string): string[] => (path === 'extent' ? [path, 'options.mapDimensions'] : [path]);
 /** True when the recipe holds another value than a new page does for the control of `path`. */
-export const isChanged = (path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): boolean => rootsOf(towns).some(root => !same(readSettingPath(root(now), path) ?? undefined, readSettingPath(root(base), path) ?? undefined));
+export const isChanged = (path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): boolean => valuesOf(path).some(value => rootsOf(towns).some(root => !same(readSettingPath(root(now), value) ?? undefined, readSettingPath(root(base), value) ?? undefined)));
 /** Puts back what a new page has for the control of `path`: its value, or automatic. */
 export function resetSetting(path: string, now: V2Settings, base: V2Settings, towns: readonly string[] = []): void {
-  for (const root of rootsOf(towns)) {
-    const mine = root(now),
-      own = readSettingPath(root(base), path);
-    if (isGroup(mine) && !same(readSettingPath(mine, path), own)) writeSettingPath(mine, path, own === undefined ? undefined : structuredClone(own));
-  }
+  for (const value of valuesOf(path))
+    for (const root of rootsOf(towns)) {
+      const mine = root(now),
+        own = readSettingPath(root(base), value);
+      if (isGroup(mine) && !same(readSettingPath(mine, value), own)) writeSettingPath(mine, value, own === undefined ? undefined : structuredClone(own));
+    }
 }
 
 /** What a new page has (`fresh`: the default recipe). The look starts from the style in use, under the first scene of the

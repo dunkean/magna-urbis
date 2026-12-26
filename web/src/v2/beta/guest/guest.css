@@ -1,0 +1,74 @@
+/* The free-standing tools of the new interface, over the map of the two others. */
+#beta-guest {
+  position: absolute;
+  inset: 0;
+  z-index: 13;
+  /* What they place on the page stands on the map instead. */
+  contain: layout;
+  pointer-events: none;
+}
+#beta-guest > * {
+  pointer-events: auto;
+}
+#beta-guest > .bt-t-drop {
+  pointer-events: none;
+}
+#beta-guest > .bt-book {
+  z-index: 30;
+  left: 72px;
+  top: 20px;
+  max-height: calc(100% - 110px);
+}
+body.simple-ui #beta-guest > .bt-book {
+  left: 16px;
+  top: 74px;
+  max-height: calc(100% - 200px);
+}
+#beta-guest > .bt-t-ask {
+  top: 20px;
+}
+body.simple-ui #beta-guest > .bt-t-ask {
+  top: 74px;
+}
+#beta-guest > .bt-guest-find {
+  top: 14px;
+  width: min(520px, 100% - 32px);
+}
+#beta-guest .bt-guest-find > label {
+  height: 100%;
+}
+body.bt-guest #beta-guest .bt-guest-find .bt-results {
+  max-height: min(420px, 60vh);
+}
+.bt-guest-found {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+/* Beside the map, as wide as its form needs: the frame is drawn on what stays in sight. */
+body.bt-guest dialog.bt-window {
+  inset: 8px 8px 8px auto;
+  z-index: 60;
+  width: min(520px, 100vw - 16px) !important;
+  padding: 18px 22px;
+}
+#bt-guest-start {
+  margin: 14px 0;
+}
+#bt-guest-start > div,
+#bt-guest-notes {
+  display: grid;
+  gap: 7px;
+}
+#bt-guest-start .bt-t-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: start;
+}
+#bt-guest-start .bt-t-card > .bt-line {
+  color: var(--gold);
+}
+#bt-guest-start small {
+  color: var(--muted);
+}

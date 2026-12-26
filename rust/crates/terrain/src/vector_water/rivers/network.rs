@@ -1144,13 +1144,14 @@ pub(crate) fn vector_rivers_with_controls(
     // source numbering, random streams or previously constructed confluences.
     // The final authored cell is its receiver. A dry confluence stops the independent
     // trace here even though the ordinary stream collector continues across unmarked land.
+    // Without a junction point there, the dry final cell is where the course leaves the map.
     let authored_join = authored
         .and_then(|cells| cells.last().copied())
-        .filter(|&c| still[c] == 0);
+        .filter(|c| still[*c] == 0 && controls.contains_key(c));
     let mut river: Vec<u8> = if let Some(cells) = authored {
         let mut mask = vec![0; total];
-        for &c in &cells[..cells.len().saturating_sub(1)] {
-            mask[c] = u8::from(still[c] == 0);
+        for &c in cells {
+            mask[c] = u8::from(still[c] == 0 && authored_join != Some(c));
         }
         mask
     } else {
@@ -1948,7 +1949,7 @@ pub(crate) fn vector_rivers_with_controls(
             {
                 continue;
             }
-        } else if authored.is_some() {
+        } else if authored.is_some() && stream.end >= 0 {
             let (x, y) = (out[out.len() - 2], out[out.len() - 1]);
             let destination = stream.end;
             // Smoothed lake shores can pass through the dry cell beside a lake cell.

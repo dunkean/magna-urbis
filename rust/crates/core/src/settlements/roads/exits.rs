@@ -20,7 +20,7 @@ impl ExitCounts {
         self.counts().into_iter().map(usize::from).sum()
     }
 
-    fn requests(self) -> Vec<usize> {
+    pub(super) fn requests(self) -> Vec<usize> {
         self.counts()
             .into_iter()
             .enumerate()
@@ -40,32 +40,39 @@ pub struct ExitReport {
 }
 
 #[derive(Clone, Copy)]
-struct Border {
-    cell: usize,
-    point: Point,
+pub(super) struct Border {
+    pub cell: usize,
+    pub point: Point,
 }
 
 pub(super) struct Obtained {
-    border: Border,
-    gateway: usize,
-    weight: u32,
+    pub border: Border,
+    /// Index of the place the road leads to; `usize::MAX` for a road older than the places ([`land`]).
+    pub gateway: usize,
+    pub weight: u32,
+    pub class: usize,
 }
 
 /// One dry sample per roughly spacing/2 stretch. Scan the whole stretch so a narrow
-/// dry opening between nominal sample positions is still represented.
-fn borders(f: &Fields, spacing: f64) -> Vec<Border> {
+/// dry opening between nominal sample positions is still represented. `frame`: size of the
+/// map when it is a rectangle in the middle of the square raster.
+pub(super) fn borders(f: &Fields, spacing: f64, frame: Option<[f64; 2]>) -> Vec<Border> {
     let n = f.r.n;
     let step = (0.5 * spacing / f.cell).round().max(1.0) as usize;
+    let [mx, my] = frame.map_or([0.0; 2], |size| size.map(|s| 0.5 * (f.r.width - s)));
+    let [x0, y0] = [mx, my].map(|m| ((m / f.cell) as usize).min(n / 2 - 1));
+    let (x1, y1) = (n - 1 - x0, n - 1 - y0);
     let mut out = vec![];
     for side in 0..4 {
-        for begin in (0..n).step_by(step) {
-            let end = (begin + step).min(n);
+        let (from, to) = if side < 2 { (y0, y1 + 1) } else { (x0, x1 + 1) };
+        for begin in (from..to).step_by(step) {
+            let end = (begin + step).min(to);
             let middle = (begin + end - 1) / 2;
             let cell_of = |k| match side {
-                0 => k * n,
-                1 => k * n + n - 1,
-                2 => k,
-                _ => (n - 1) * n + k,
+                0 => k * n + x0,
+                1 => k * n + x1,
+                2 => y0 * n + k,
+                _ => y1 * n + k,
             };
             let Some(k) = (begin..end)
                 .filter(|&k| f.r.water[cell_of(k)] == 0)
@@ -76,15 +83,15 @@ fn borders(f: &Fields, spacing: f64) -> Vec<Border> {
             let cell = cell_of(k);
             let at = f.pos(cell);
             let point = match side {
-                0 => Point { x: 0.0, y: at.y },
+                0 => Point { x: mx, y: at.y },
                 1 => Point {
-                    x: f.r.width,
+                    x: f.r.width - mx,
                     y: at.y,
                 },
-                2 => Point { x: at.x, y: 0.0 },
+                2 => Point { x: at.x, y: my },
                 _ => Point {
                     x: at.x,
-                    y: f.r.width,
+                    y: f.r.width - my,
                 },
             };
             out.push(Border { cell, point });
@@ -95,7 +102,7 @@ fn borders(f: &Fields, spacing: f64) -> Vec<Border> {
 
 /// Population representing this class in the selected development level. Explicit
 /// exit floors also support ranks absent from that level's normal traffic table.
-fn traffic_weight(class: usize, level: &profile::Level) -> u32 {
+pub(super) fn traffic_weight(class: usize, level: &profile::Level) -> u32 {
     [1, 15, 150, 1000, 5000]
         .into_iter()
         .find(|&p| class_index(p, level) <= class)
@@ -219,7 +226,7 @@ pub(super) fn route(seed: &str, router: &mut Router<'_>, out: &mut RoadOutput) -
     let f = router.f;
     let sites = router.sites;
     let spacing = 1500.0_f64.max(0.12 * f.r.width);
-    let border = borders(f, spacing);
+    let border = borders(f, spacing, None);
     let mut obtained: Vec<Obtained> = vec![];
     let mut uses = vec![0_usize; sites.len()];
     let mut rng = Rng::new(&format!("magna-urbis:{seed}")).fork("exits");
@@ -340,6 +347,7 @@ pub(super) fn route(seed: &str, router: &mut Router<'_>, out: &mut RoadOutput) -
                     border: b,
                     gateway,
                     weight,
+                    class,
                 });
                 report.point = Some(point);
                 report.class = Some(CLASSES[class].into());
@@ -373,7 +381,7 @@ pub(super) fn without_sites(counts: ExitCounts, out: &mut RoadOutput) {
     warn(out);
 }
 
-fn warn(out: &mut RoadOutput) {
+pub(super) fn warn(out: &mut RoadOutput) {
     let mut failures = BTreeMap::new();
     for r in out.exits.iter().filter(|r| r.class.is_none()) {
         *failures

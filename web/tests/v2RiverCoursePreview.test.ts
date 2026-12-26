@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { VectorWater } from '../src/ui/vectorWater';
 import { previewRiverCourse } from '../src/v2/riverCoursePreview';
+import type { ManualWater } from '../src/v2/riverManualEdits';
 
 function fixture() {
   const n = 5;
@@ -13,7 +14,7 @@ function fixture() {
   return { hydro: { n, width: 50, receiver, accumulation: new Float32Array(n * n).fill(1), sea: new Uint8Array(n * n) }, lake, editSource: { settings: { riverArea: 1 } }, rivers: { rivers: [] } } as unknown as VectorWater;
 }
 
-describe('Add river source selection', () => {
+describe('Place a source', () => {
   const source = { x: 11, y: 19 };
   it('previews the cell-centred path and exactly the first standing water for replay', () => {
     const water = fixture();
@@ -30,15 +31,33 @@ describe('Add river source selection', () => {
     water.hydro.sea[17] = 1;
     expect(previewRiverCourse(water, source)).toMatchObject({ intent: { sourceCell: 6, terminalCell: 17 }, receiver: 'sea' });
   });
-  it('rejects edge outlets, disconnected receivers, cycles, and channels without a drawn receiver', () => {
+  it('leaves the map where the drainage does', () => {
     const water = fixture();
-    for (const next of [-1, 0, 6, 99]) {
+    water.hydro.receiver[12] = 17;
+    water.hydro.receiver[17] = 22;
+    expect(previewRiverCourse(water, source)).toEqual({
+      intent: { sourceCell: 6, terminalCell: 22 },
+      receiver: 'edge',
+      path: [
+        { x: 15, y: 15 },
+        { x: 25, y: 25 },
+        { x: 25, y: 35 },
+        { x: 25, y: 45 },
+        { x: 25, y: 50 },
+      ],
+    });
+  });
+  it('rejects disconnected receivers, cycles, and the valley of a deleted river', () => {
+    const water = fixture();
+    for (const next of [0, 6, 99]) {
       water.hydro.receiver[12] = next;
       expect(() => previewRiverCourse(water, source)).toThrow();
     }
     water.hydro.receiver[12] = 17;
     water.hydro.accumulation[12] = 1e6;
-    expect(() => previewRiverCourse(water, source)).toThrow(/channel/);
+    expect(previewRiverCourse(water, source).receiver).toBe('lake');
+    (water as ManualWater).manualRiverEdits = { deletedSources: [11], drawn: [] };
+    expect(() => previewRiverCourse(water, source)).toThrow(/deleted river/);
   });
   it('snaps a tributary to its primary receiver and retains its physical identity', () => {
     const water = fixture();
@@ -53,8 +72,8 @@ describe('Add river source selection', () => {
       ],
     });
     expect(() => previewRiverCourse(water, { x: 25, y: 25 })).toThrow(/existing channel/);
-    water.rivers!.rivers[0].points = [15, 12, 35, 12];
-    expect(() => previewRiverCourse(water, source)).toThrow(/bends outside/);
+    // A bed displaced from its valley cells is joined at its nearest point.
+    expect(previewRiverCourse({ ...water, rivers: { rivers: [{ ...water.rivers!.rivers[0], points: [27, 12, 45, 12] }] } } as unknown as VectorWater, source).path.at(-1)).toEqual({ x: 27, y: 12 });
   });
   it('rejects a wet or outside source, an existing authored source, and unavailable replay data', () => {
     const water = fixture();

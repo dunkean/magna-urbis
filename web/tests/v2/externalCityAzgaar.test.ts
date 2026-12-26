@@ -73,7 +73,13 @@ describe('parseAzgaarBurg', () => {
     expect(settings.naming?.labels?.['river:1'].text).toBe('Village');
     expect(trace.branches?.[0].points[0][1]).toBeCloseTo(0.5 - 570 / extent);
     const withoutTrace = cityEmbedSettings({ ...hints, network: { rivers: [] } }, false);
-    expect(withoutTrace.terrain?.hydrology).toMatchObject({ enabled: true, main: 'river' });
+    // The source says there is a river, not where: it gets a course on the town's bank, the same for the same seed.
+    const drawn = withoutTrace.terrain!.importedRiver!;
+    expect(drawn.points.reduce((best, [x, y]) => Math.min(best, Math.hypot(x - 0.5, y - 0.5)), 1)).toBeLessThan(0.1);
+    expect(cityEmbedSettings({ ...hints, network: { rivers: [] } }, false).terrain!.importedRiver).toEqual(drawn);
+    // A town by the sea has its river mouth on the side of the shore.
+    const mouth = cityEmbedSettings({ ...hints, network: undefined, coast: 'E', shoreBearing: 0, port: true }, false).terrain!.importedRiver!.points.at(-1)!;
+    expect(mouth[0]).toBeGreaterThan(0.95);
   });
   it('imports the town-bank river and main land roads in the same local frame', () => {
     const cells = { r: [1], area: [16], p: [[0, 0]] as [number, number][], routes: { 0: { 1: 2, 2: 3 } } };

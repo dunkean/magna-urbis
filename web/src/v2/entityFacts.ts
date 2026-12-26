@@ -25,6 +25,7 @@ import { gateApproaches, gateDitchCrossing } from './wallPassages';
 import { numberLocale, registerMessages, translate } from './i18n';
 import { localFacts } from './localFacts';
 import { featureDisplayName, settlementDisplayName } from './mapPresentation';
+import { nativeBuildingNameId } from './nativeNames';
 import { nativeCityRecords } from './nativeProducts';
 import { overrideEntries } from './subdivisionGroup';
 import { subdivisionLabelIds, subdivisionNameEntry } from './subdivisionLabel';
@@ -214,10 +215,10 @@ export function entityNameEntry(world: World, entity: Entity): NameEntry | undef
     if (key) return world.names?.entries.find(entry => kinds.includes(entry.kind) && entry.entityKey === key);
   }
   const roof = entity.kind === 'building' && entity.town && entity.hit ? roofNames(world, entity.town, entity.hit) : undefined;
-  if (roof?.part) return world.names?.entries.find(entry => roof.named(entry.id));
+  if (roof) return world.names?.entries.find(entry => entry.id === roof.label);
   let best: { entry: NameEntry; distance: number } | undefined;
   for (const entry of world.names?.entries ?? []) {
-    if (!kinds.includes(entry.kind) || (roof && !roof.named(entry.id))) continue;
+    if (!kinds.includes(entry.kind)) continue;
     let distance = Infinity;
     if (entry.path?.length) distance = distToPolyline(entity.point, entry.path) <= 25 ? distToPolyline(entity.point, entry.path) : Infinity;
     else if (entity.kind === 'sea' || (ring?.length >= 3 && pointInRing(ring, entry.anchor))) distance = 0;
@@ -229,21 +230,18 @@ export function entityNameEntry(world: World, entity: Entity): NameEntry | undef
 
 /** The names of one roof of an engine town. A house and its outbuildings are one building of the engine: its name goes to
  * the first of them, the house; an outbuilding only has the label written for it. */
-function roofNames(world: World, town: string, hit: TownHit): { label: string; part: boolean; named(id: string): boolean } | undefined {
-  type Native = TownHit['building'] & { nativeId?: string; nativeParcelId?: string };
-  const { nativeId, nativeParcelId } = hit.building as Native;
+function roofNames(world: World, town: string, hit: TownHit): { label: string; part: boolean } | undefined {
+  type Native = TownHit['building'] & { nativeId?: string };
+  const { nativeId } = hit.building as Native;
   if (!nativeId || !nativeCityRecords(world)?.[town]) return undefined;
   const roofs = ((townUrban(world, town)?.buildings ?? []) as Native[]).slice(0, hit.index),
     part = roofs.filter(b => b.nativeId === nativeId).length,
-    scope = encodeURIComponent(town),
-    own = `urban:${scope}:building:${encodeURIComponent(nativeId)}`;
+    scope = encodeURIComponent(town);
   if (part) {
     const label = `free:entity:${scope}:building:${encodeURIComponent(nativeId)}:${part}`;
-    return { label, part: true, named: id => id === label };
+    return { label, part: true };
   }
-  const lots = `urban:${scope}:parcel:`,
-    lot = nativeParcelId && `:${encodeURIComponent(nativeParcelId)}`;
-  return { label: own, part: false, named: id => id === own || (!!lot && id.startsWith(lots) && id.endsWith(lot)) };
+  return { label: nativeBuildingNameId(world, town, nativeId), part: false };
 }
 
 export function entityFacts(entity: Entity, input: EntityFactsInput): EntityFacts {

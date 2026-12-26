@@ -28,7 +28,7 @@ import { askTracing } from './tracing/ask';
 import { revive } from './tracing/blank';
 import { tracingCards } from './tracing/cards';
 import { mountWallPick } from './wallPick';
-import { mountRegionalExitsPanel } from '../regionalExitsPanel';
+import { regionalRoads, type RegionalRoads } from './regional';
 import { RUN, type SettingsPanel } from './settings';
 
 interface ToolDef {
@@ -44,8 +44,8 @@ const TOOLS: ToolDef[] = [
   { id: 'ground', label: 'Ground', icon: 'family-relief', key: 't' },
   { id: 'water', label: 'Water', icon: 'family-water', key: 'w' },
   { id: 'land', label: 'Land use', icon: 'display-ground', key: 'f' },
-  { id: 'town', label: 'Town', icon: 'family-settlements', key: 'n' },
   { id: 'road', label: 'Road', icon: 'display-roads', key: 'r' },
+  { id: 'town', label: 'Town', icon: 'family-settlements', key: 'n' },
   { id: 'wall', label: 'Wall', icon: 'family-city', key: 'g' },
   { id: 'building', label: 'Building', icon: 'display-buildings', key: 'b' },
   { id: 'name', label: 'Name', icon: 'display-labels', key: 'l' },
@@ -127,7 +127,10 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     /** Where to go from the tool: after its panel, out of the way. */
     sideMore = make('div', 'bt-side-more'),
     sideTitle = make('h2'),
-    help = square('help', 'How it works', () => side.classList.toggle('bt-help-open'));
+    help = square('help', 'How it works', () => {
+      side.classList.toggle('bt-help-open');
+      for (const run of refresh) run();
+    });
   help.classList.add('bt-help');
   const finish = button('Finish', () => press('#edit-done'), 'bt-main-button');
   side.append(
@@ -162,7 +165,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     unfolded = false,
     refresh: (() => void)[] = [],
     leaveTray = (): void => {},
-    exitsPanel: ReturnType<typeof mountRegionalExitsPanel> | undefined,
+    regional: RegionalRoads | undefined,
     /** The sea is not what a first stroke inland is for. */
     watered = false,
     population = 800,
@@ -189,7 +192,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     busy: () => state.busy,
     population: () => population,
     build(point) {
-      const connect = !!state.world?.settlements?.length && state.settings.runtime?.backend !== 'typescript' && state.settings.region?.roads !== null;
+      const connect = state.settings.runtime?.backend !== 'typescript' && state.settings.region?.roads !== null;
       const known = new Set(state.world?.settlements?.map(place => place.key));
       void placeSettlement(state, actions, { population, culture: culture || state.settings.options.culture, name: '', connect }, point)
         .catch(error => actions.toast(String(error), true))
@@ -348,7 +351,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         setPlain(name, label);
         item.title = source.title || label;
         item.hidden = source.hidden || !label;
-        item.setAttribute('aria-pressed', String(source.getAttribute('aria-checked') === 'true' || source.getAttribute('aria-pressed') === 'true'));
+        item.setAttribute('aria-pressed', String(source.getAttribute('aria-checked') === 'true' || source.getAttribute('aria-pressed') === 'true' || !!source.querySelector<HTMLInputElement>('input:checked')));
       });
       box.append(item);
     }
@@ -436,6 +439,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     HEIGHTMAP: Extra = { label: 'Import a heightmap', run: importHeights, icon: 'source-heightmap' },
     DIAGNOSTICS: Extra = { label: 'Diagnostic layers', run: () => openSide('Diagnostic layers', () => press('[data-editor-open="zones"]')), icon: 'display-layers', map: true },
     PIN: Extra = { label: 'Drop a pin', run: () => askNotes('place'), line: 'pin', map: true },
+    SOURCE: Extra = { label: 'Place a source', run: () => openSide('Rivers', () => press('[data-network-tool="addRiver"]')), icon: 'family-water' },
     DRAW_RIVER: Extra = { label: 'Draw a river', run: () => openSide('Rivers', () => press('[data-network-tool="riverDraw"]')), icon: 'family-water' },
     TRACING: Extra = { label: 'Tracing paper', run: () => askTracing('pick'), line: 'layers' },
     HOUSE_WINDOW: Extra = { label: 'Building window', run: () => press('#building-window-tool'), icon: 'display-3d', map: true },
@@ -443,7 +447,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
   const EXTRAS: Partial<Record<ToolId | 'new', Extra[]>> = {
     new: [{ label: 'Open a map', press: '#import-open' }, { label: 'Open a code', press: '#city-code-import' }, REAL_PLACE, AZGAAR, { ...HEIGHTMAP, label: 'Heightmap' }],
     ground: [{ label: 'Paint the map', press: '#relief-modify-open', icon: 'family-relief' }, { label: 'Trace coastline', press: '#terrain-coast-trace', icon: 'family-water' }, HEIGHTMAP, DIAGNOSTICS, settle('All land settings', 'land')],
-    water: [{ label: 'Reroute or delete a river', run: () => openSide('Rivers', () => press('#rivers-open')), icon: 'family-water' }, settle('River settings', 'land', 'relief-theme-water-hydrology')],
+    water: [DRAW_RIVER, { label: 'Reroute or delete a river', run: () => openSide('Rivers', () => press('#rivers-open')), icon: 'family-water' }, settle('River settings', 'land', 'relief-theme-water-hydrology')],
     land: [DIAGNOSTICS, settle('Farms and fields', 'places', '')],
     town: [
       { label: 'Places', run: () => openSide('Places', () => {}, query('#places-panel')), icon: 'family-settlements' },
@@ -614,7 +618,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
         ),
         named(
           'Coast',
-          pictured('.terrain-coast-compass button', '.coast-art', source => source.id),
+          pictured('.terrain-coast-compass button, .coast-presets .coast-preset', '.coast-art', source => source.id || source.querySelector('input')!.id),
         ),
         ...(width
           ? [
@@ -684,20 +688,17 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       advanced('ground', 'Water, farms and towns keep their ground. Rivers are not rerouted.'),
     ],
     water: () => [
+      row(
+        'bt-chips',
+        go(SOURCE.label, () => runExtra(SOURCE), painted('family-water')),
+      ),
       brushes(
         'water',
         WATER.map(([value, label, colour]) => [value, label, swatch(colour, value)] as const),
         () => zone('water')?.value,
         value => brush('water', value),
       ),
-      row(
-        'bt-sliders',
-        radius(),
-        row(
-          'bt-chips',
-          go(DRAW_RIVER.label, () => runExtra(DRAW_RIVER), painted('family-water')),
-        ),
-      ),
+      row('bt-sliders', radius()),
       advanced('water', 'Shores and rivers are computed when you release.'),
     ],
     land: () => {
@@ -755,29 +756,24 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     road: () => {
       const shortcuts = make('div', 'bt-borrowed');
       loan.take(query('.v2-network-shortcuts'), shortcuts);
-      const regional = make('div', 'bt-exits'),
-        exits = mountRegionalExitsPanel(regional, {
-          id: 'bt-regional-exit',
-          hint: 'Roads that leave the map, by class. The number beside each says how many the ground allowed.',
-          getSettings: () => state.settings,
-          getWorld: () => state.world,
-          onChange: () => {
-            actions.touchRecipe();
-            state.regionControls?.sync();
-          },
-          disabled: () => state.busy || state.settings.runtime?.backend === 'typescript',
-        }),
-        again = button('Make the roads again', () => void actions.generate('roads').then(() => active() && choose('road')));
-      exitsPanel?.dispose();
-      exitsPanel = exits;
-      refresh.push(() => {
-        exits.sync();
-        // Roads being edited come first: they are finished or cancelled before the others are made again.
-        again.disabled = state.busy || !state.world?.settlements?.length || state.settings.region?.roads === null || query('.v2-road-session')?.dataset.pending === 'true';
-      });
-      const region = block('', regional, again, make('p', 'bt-note', 'The regional roads are made with the places, from town to town and out of the map. Making them again keeps the places and the roads you drew.'));
-      region.classList.add('bt-regional');
-      return [block('', shortcuts, make('p', 'bt-note', 'Click a coloured road or a street, then drag its points. Finish computes the towns it crosses once.')), region, advanced('road')];
+      regional?.dispose();
+      regional = regionalRoads(state, actions, () => active() && choose('road'));
+      refresh.push(regional.sync);
+      const note = make('p', 'bt-note');
+      // Each of the two buttons has its own gestures; the question mark puts the full instructions of the page's panel here.
+      const say = (): void => {
+        const all = side.classList.contains('bt-help-open') && query('.v2-network-editor > .hint')?.textContent;
+        if (all) return setPlain(note, all);
+        setText(
+          note,
+          shortcuts.querySelector('[data-network-quick="draw"][aria-pressed="true"]')
+            ? 'Click the start of the road, then double-click its end. Clicks in between add waypoints; Escape gives up.'
+            : 'Click a coloured road or a street, then drag its points. Finish computes the towns it crosses once.',
+        );
+      };
+      say();
+      refresh.push(say);
+      return [block('', shortcuts, note), regional.element, advanced('road')];
     },
     wall: () => [block('', make('p', 'bt-note bt-wall-pick', 'Click a town: its wall opens. A town without a wall shows its card, where you give it one.')), advanced('wall')],
     building: () => {
@@ -843,7 +839,6 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     tray.replaceChildren(...(sided ? [] : content));
     if (sided) {
       sideTop.replaceChildren(...content.filter(node => !(node as HTMLElement).matches('.bt-advanced')));
-      // The full instructions of the page's panel.
       if (current === 'road') sideTop.firstElementChild?.append(help);
       sideMore.replaceChildren(...content.filter(node => (node as HTMLElement).matches('.bt-advanced')));
     }
@@ -1024,7 +1019,9 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
     }
     // An undo or the end of an edit: the tool stays in hand.
     if (token === 'busy' && (current === 'land' || current === 'name')) return;
-    if ((current === 'road' || current === 'water' || current === 'name' || current === 'wall') && (token === 'paths' || token.startsWith('network:') || token === 'walls' || token === 'labels')) return;
+    if ((current === 'road' || current === 'water' || current === 'name' || current === 'wall') && (token === 'paths' || token.startsWith('network:') || token === 'walls' || token === 'labels'))
+      // Once the page's panel shows the tool taken.
+      return queueMicrotask(() => refresh.forEach(run => run()));
     // With the generation beside it, the map is in hand as with Select.
     const free = (): boolean => current === 'select' || current === 'building' || (current === 'new' && !!state.world);
     // Chosen in a list or by its name: the arrow is in hand from there.
@@ -1094,7 +1091,7 @@ export function mountTools(state: PageState, actions: PageActions, loan: Loan, s
       kinds('ground', RELIEF, value => brush('relief', value));
       kinds('water', WATER, value => brush('water', value));
       kinds('land', LAND, paintLand);
-      out.push({ label: words(DRAW_RIVER.label), where: words('Water'), run: () => (current !== 'water' && choose('water'), runExtra(DRAW_RIVER)) });
+      out.push({ label: words(SOURCE.label), where: words('Water'), run: () => (current !== 'water' && choose('water'), runExtra(SOURCE)) });
       for (const [id, extras] of Object.entries(EXTRAS) as [ToolId | 'new', Extra[]][])
         for (const extra of extras) {
           const label = words(extra.label);

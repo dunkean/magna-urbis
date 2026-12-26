@@ -5,7 +5,7 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase")]
 pub(super) struct Intent {
     pub source_cell: usize,
-    /// First standing-water or primary-channel receiver on the source's D8 chain.
+    /// First standing-water or drawn-channel receiver on the source's D8 chain, or the cell where it leaves the map.
     pub terminal_cell: usize,
     /// The physical source of the receiving primary line, stable across edits and replay.
     pub receiver_source_cell: Option<usize>,
@@ -20,11 +20,18 @@ fn drainage_path(
     let n = h.n;
     let total = n * n;
     let is_wet = |c: usize| lake[c] != 0 || h.grids.sea[c] != 0;
+    let is_outlet = |c: usize| {
+        if intent.receiver_source_cell.is_some() {
+            !is_wet(c)
+        } else {
+            is_wet(c) || h.grids.receiver[c] < 0
+        }
+    };
     if intent.source_cell >= total
         || intent.terminal_cell >= total
         || is_wet(intent.source_cell)
         || intent.source_cell == intent.terminal_cell
-        || is_wet(intent.terminal_cell) == intent.receiver_source_cell.is_some()
+        || !is_outlet(intent.terminal_cell)
     {
         return Err("Choose a dry source and a connected river, lake or sea outlet".into());
     }
@@ -48,7 +55,7 @@ fn drainage_path(
         path.push(cell);
         let next = h.grids.receiver[cell];
         if next < 0 {
-            return Err("The source drains to the map edge without reaching water".into());
+            return Err("The course leaves the map before the selected outlet".into());
         }
         let next = next as usize;
         if next >= total
@@ -161,21 +168,26 @@ fn junction(
     let Some(source) = intent.receiver_source_cell else {
         return Ok(None);
     };
-    let owner = channels
-        .physical
-        .get(intent.terminal_cell)
-        .copied()
-        .unwrap_or(CLEAR);
-    let line = usize::try_from(owner)
-        .ok()
-        .and_then(|i| network.rivers.get(i))
-        .filter(|line| line.id.is_some() && line.reach_cells.first() == Some(&source))
+    // The river the course meets first: its valley, or its drawn bed where that swings away from the valley.
+    let meets = |slot: i32, owner: usize| slot == owner as i32 || slot == OBSTRUCTED;
+    let (owner, line) = network
+        .rivers
+        .iter()
+        .enumerate()
+        .find(|(_, line)| line.id.is_some() && line.reach_cells.first() == Some(&source))
+        .filter(|&(owner, _)| {
+            channels
+                .occupied
+                .get(intent.terminal_cell)
+                .is_some_and(|&slot| meets(slot, owner))
+        })
         .ok_or("The selected junction no longer drains into the same river")?;
     let cell = h.width / h.n as f64;
     let (col, row) = (intent.terminal_cell % h.n, intent.terminal_cell / h.n);
     let (x, y) = ((col as f64 + 0.5) * cell, (row as f64 + 0.5) * cell);
     let mut best = None;
-    let mut distance = f64::INFINITY;
+    // A point of the bed inside the cell first, else the nearest one: a meander can lie beside its own valley cells.
+    let mut distance = (true, f64::INFINITY);
     for (i, p) in line.points.windows(4).step_by(2).enumerate() {
         let (dx, dy) = (p[2] - p[0], p[3] - p[1]);
         let length2 = dx * dx + dy * dy;
@@ -197,15 +209,16 @@ fn junction(
                 leave = leave.min(a.max(b));
             }
         }
-        if enter > leave {
-            continue;
+        let outside = enter > leave;
+        if outside {
+            (enter, leave) = (0.0, 1.0);
         }
         let t = (((x - p[0]) * dx + (y - p[1]) * dy) / length2).clamp(enter, leave);
         let (px, py) = (p[0] + t * dx, p[1] + t * dy);
-        let d = (px - x).hypot(py - y);
+        let d = (outside, (px - x).hypot(py - y));
         if d < distance {
             best = Some(Junction {
-                owner: owner as usize,
+                owner,
                 segment: i,
                 fraction: t,
                 point: (px, py),
@@ -214,7 +227,7 @@ fn junction(
         }
     }
     best.map(Some)
-        .ok_or_else(|| "The receiving river bends outside its drainage cell here".into())
+        .ok_or_else(|| "The receiving river has no drawn course".into())
 }
 
 pub(super) fn apply(
@@ -230,7 +243,6 @@ pub(super) fn apply(
         .ok_or("River creation requires a vector water network")?;
     let n = h.n;
     let cell = h.width / n as f64;
-    let threshold = s.river_area * 1e6;
     let mut channels = Channels::new(n * n);
     for (i, line) in network.rivers.iter().enumerate() {
         channels.register(h, s.width_scale, line, i as i32);
@@ -239,7 +251,6 @@ pub(super) fn apply(
         .braids
         .iter()
         .chain(&network.distributaries)
-        .chain(&network.oxbows)
         .chain(&network.lake_links)
     {
         channels.register(h, s.width_scale, line, OBSTRUCTED);
@@ -264,20 +275,20 @@ pub(super) fn apply(
     for &intent in intents {
         let join = junction(h, network, &channels, intent)?;
         let target = intent.terminal_cell;
-        // Only the intended host can touch the final bank approach. A side channel,
-        // a different primary line or a threshold reach outside that cell stays protected.
+        // Only the intended host can touch the final bank approach, and its own side channels or
+        // tributaries beside the junction. Every other channel stays protected.
+        let (tx, ty) = (((target % n) as f64 + 0.5) * cell, ((target / n) as f64 + 0.5) * cell);
         let local_host = |c: usize| {
             join.as_ref().is_some_and(|j| {
+                let near = 2 + ((j.point.0 - tx).hypot(j.point.1 - ty) / cell) as usize;
                 channels.occupied[c] == j.owner as i32
-                    && (channels.physical[c] == j.owner as i32
-                        || (h.grids.accumulation[c] as f64) < threshold)
-                    && (c % n).abs_diff(target % n) <= 1
-                    && (c / n).abs_diff(target / n) <= 1
+                    || (channels.occupied[c] == OBSTRUCTED
+                        && (c % n).abs_diff(target % n) <= near
+                        && (c / n).abs_diff(target / n) <= near)
             })
         };
         let mut cells = drainage_path(h, &water.lake, intent, |c| {
             channels.physical[c] != CLEAR
-                || h.grids.accumulation[c] as f64 >= threshold
                 || (channels.occupied[c] != CLEAR && (c == intent.source_cell || !local_host(c)))
         })?;
         let mut controls = std::collections::BTreeMap::new();
@@ -285,13 +296,9 @@ pub(super) fn apply(
             controls.insert(target, j.point);
         }
         cells.push(target);
-        // The confluence is an explicit edit. Keep a resolvable tributary even when the
+        // The source is an explicit edit. Keep a resolvable course even when the
         // automatic length filter used to select the original map would prune it.
-        brook.min_river_length = if join.is_some() {
-            cell
-        } else {
-            s.min_river_length
-        };
+        brook.min_river_length = cell;
         let drawn = rivers::vector_rivers_with_controls(
             h,
             &water.lake,
@@ -317,8 +324,7 @@ pub(super) fn apply(
         }
         let mut overlaps = false;
         channel_cells(&line, n, cell, s.width_scale, |c| {
-            overlaps |= !local_host(c)
-                && (channels.occupied[c] != CLEAR || h.grids.accumulation[c] as f64 >= threshold);
+            overlaps |= !local_host(c) && channels.occupied[c] != CLEAR;
         });
         if overlaps {
             return Err("The traced bed would intersect an existing channel".into());
@@ -552,7 +558,7 @@ mod tests {
         assert!(
             drainage_path(&broken, &base.lake, intent, |_| false)
                 .unwrap_err()
-                .contains("map edge")
+                .contains("leaves the map")
         );
         broken.grids.receiver[source] = downstream as i32;
         broken.height[downstream] = broken.height[source] + 20.0;
@@ -561,5 +567,64 @@ mod tests {
                 .unwrap_err()
                 .contains("channel cut")
         );
+    }
+
+    #[test]
+    fn a_source_that_meets_no_water_leaves_the_map_at_its_edge() {
+        let n = 64;
+        // A dry slope down to the south edge.
+        let height: Vec<f32> = (0..n * n).map(|i| (80.0 - (i / n) as f32) * 1.5).collect();
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests/fixtures/vector-water/unbalanced.json"
+        ))
+        .unwrap();
+        let mut settings: Settings = serde_json::from_value(fixture["settings"].clone()).unwrap();
+        settings.river_area = 50.0;
+        settings.balance = false;
+        settings.headwaters = 0.0;
+        let condition = Conditioning {
+            mode: "none".into(),
+            ..Conditioning::default()
+        };
+        let climate = Climate {
+            temperature: 11.0,
+            precipitation: 800.0,
+        };
+        let run = |courses: &[Intent]| {
+            conditioned_edits(
+                &height,
+                n,
+                3200.0,
+                &condition,
+                &settings,
+                climate,
+                "edge-course",
+                false,
+                &|| 0.0,
+                &[],
+                courses,
+            )
+        };
+        let (_, base, _) = run(&[]).unwrap();
+        let source = 20 * n + 30;
+        let mut terminal = source;
+        while base.hydro.grids.receiver[terminal] >= 0 {
+            terminal = base.hydro.grids.receiver[terminal] as usize;
+        }
+        let intent = Intent {
+            source_cell: source,
+            terminal_cell: terminal,
+            receiver_source_cell: None,
+        };
+        let (_, made, _) = run(&[intent]).unwrap();
+        let line = made.rivers.as_ref().unwrap().rivers.last().unwrap();
+        assert_eq!(line.reach_cells, [source, terminal]);
+        let (x, y) = (
+            line.points[line.points.len() - 2],
+            line.points[line.points.len() - 1],
+        );
+        assert!([x, y, 3200.0 - x, 3200.0 - y].iter().any(|d| d.abs() < 1e-6));
+        assert!(line.level.windows(2).all(|l| l[1] <= l[0] + 1e-6));
+        assert!(line.area.windows(2).all(|a| a[1] >= a[0]));
     }
 }

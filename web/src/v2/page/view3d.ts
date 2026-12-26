@@ -91,6 +91,17 @@ export async function restoreTerrainPreviewBase(state: PageState, actions: PageA
   return true;
 }
 
+/** The tools that edit the map need a whole one: the preview of a terrain stage gives way to the map it covers, or is
+ * finished into a terrain with its natural cover. Undefined: nothing to do. */
+export function completeTerrainPreview(state: PageState, actions: PageActions): Promise<boolean> | undefined {
+  if (!state.previewBase || state.busy) return;
+  const editable = state.previewBase.world ? restoreTerrainPreviewBase(state, actions) : actions.generate('terrain');
+  return editable.catch(error => {
+    actions.reportAppearanceError(error);
+    return false;
+  });
+}
+
 export function mountView3d(state: PageState, actions: PageActions): void {
   insertHTML($('.style-control'), 'beforeend', '<button id="view3d" type="button" aria-pressed="false">3D</button><button id="capture-view" type="button">PNG</button>');
 

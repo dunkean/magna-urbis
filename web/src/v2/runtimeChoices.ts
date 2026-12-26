@@ -2,7 +2,7 @@
  * coherence rules are pure; per-run selection also checks native reachability. */
 import type { V2Settings } from './contracts';
 import { registerMessages } from './i18n';
-import { isNativeConnectionFailure, markNativeUnavailable, nativeRuntimeAvailable } from '../../../rust/bridge/nativeAvailability';
+import { expectNative, isNativeConnectionFailure, markNativeUnavailable, nativeRuntimeAvailable } from '../../../rust/bridge/nativeAvailability';
 import { loopbackServer, runtimeOptions, type RuntimeLocation } from './platform';
 import { engineIdentity, nativeBuild, refreshWasmBuild } from '../../../rust/bridge/engineIdentity';
 
@@ -305,6 +305,7 @@ export const F = {
   altNativeNeural: copy('native Rust neural generation', 'la génération neuronale Rust native'),
   runningInBrowser: copy('running in the browser (native unreachable)', 'exécution dans le navigateur (natif inaccessible)'),
   nativeQuiet: copy('Native engine not answering: this action stopped; the next run picks the available engine.', 'Moteur natif sans réponse : cette action s’est arrêtée ; le prochain calcul choisit le moteur disponible.'),
+  nativeLost: copy('The native engine stopped answering: maps are made in the browser until it returns.', 'Le moteur natif ne répond plus : les cartes sont calculées dans le navigateur jusqu’à son retour.'),
   autoNative: copy('In use: native Rust service', 'En cours : service Rust natif'),
   autoBrowser: copy('In use: Rust in the browser', 'En cours : Rust dans le navigateur'),
 };
@@ -417,6 +418,7 @@ export async function refreshEngineIdentity(settings: V2Settings): Promise<void>
 /** One retry of this stage, never a replay of earlier completed generation stages.
  * JSON/HTTP engine failures have no transport marker and propagate unchanged. */
 export async function retryNativeStage<T>(settings: V2Settings, stage: (effective: V2Settings) => Promise<T>, onFallback: (effective: V2Settings, note: string) => void, action?: string): Promise<T> {
+  if (usesNativeRuntime(settings, action)) expectNative(nativeRuntime(settings).server);
   try {
     return await stage(settings);
   } catch (error) {

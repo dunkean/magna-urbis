@@ -112,6 +112,9 @@ it.each([{}, { vendor: 'nvidia', device: '0x2b85', architecture: 'blackwell' }])
   expect(harness.close).toHaveBeenCalledOnce();
 });
 
+// The quiet-machine setting of a capture run adds a page script of its own before the one read here.
+delete process.env.MAGNA_PAGE_REST;
+
 it('accepts the verified Dawn identity and checks the actual page adapter before exposing it to V2', async () => {
   const context = await launchV2Chrome({ backend: 'vulkan', webgpu: true, freshProfile: true });
   try {

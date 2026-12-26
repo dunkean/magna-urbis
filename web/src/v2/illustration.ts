@@ -29,7 +29,7 @@ export interface V2IllustrationOptions extends PictureHost {
   getViewport(): { element: HTMLElement; view: View };
   /** The part of it a docked window leaves in sight. */
   getVisible?(): { view: View; width: number; height: number };
-  beforeCapture2d?(): void;
+  beforeCapture2d?(): Promise<void> | void;
   /** The houses shown without their roof on the map. */
   getOpened?(): OpenedHouses | undefined;
   navigation?: import('../../../illustration/web/index.mjs').IllustrationNavigation;
@@ -111,8 +111,8 @@ export function mountV2Illustration(options: V2IllustrationOptions) {
       // Roofs just taken off, a view just moved: the map finishes its drawing before it is captured.
       for (const limit = performance.now() + MAP_DRAWING_MS; ; await new Promise(resolve => setTimeout(resolve, 250))) {
         try {
-          // Freezes the GPU ground before captureViewport composites the visible layers.
-          options.beforeCapture2d?.();
+          // Freezes the map before captureViewport composites the visible layers: reading it back may take some frames.
+          await options.beforeCapture2d?.();
           break;
         } catch (error) {
           if (!/^HD loading/.test((error as Error).message)) throw error;

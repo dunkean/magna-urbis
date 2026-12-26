@@ -1,4 +1,6 @@
 import { terrainCapability } from '../../../../rust/bridge/terrainDefinition';
+import { Noise2D } from '../../gen/core/noise';
+import { Rng } from '../../gen/core/rng';
 import type { V2Settings, V2UrbanControls } from '../contracts';
 import { fmgGroupVariant } from '../externalCity/fmgSettlementForm';
 import { acceptHeightmap } from '../heightmapModel';
@@ -19,6 +21,37 @@ export function fmgCropExtent(map: Pick<FmgMap, 'metresPerPixel'>, crop: FmgCrop
   return { width, original, resized: original !== undefined && (original < IMPORT_CAPABILITY.minWidth || original > IMPORT_CAPABILITY.maxWidth) };
 }
 
+/** The land between two cells of an Azgaar map, in metres. A cell is often wider than the region: without shapes of its own
+ * the ground is one even ramp whose streams run side by side, and the shore is the straight edge of a cell. Read at the
+ * places of the world, so that neighbouring regions agree. Around a burg the shore stays where Azgaar draws it. */
+function cellRelief(map: FmgMap, { x: left, y: top, side }: FmgCrop, metresPerPixel: number): (x: number, y: number) => number {
+  const rng = new Rng(`fmg-cell-relief:${map.seed}`),
+    reach = map.spacing / 3,
+    burgs = map.burgs.filter(({ x, y }) => x > left - reach && x < left + side + reach && y > top - reach && y < top + side + reach),
+    octaves: { wavelength: number; height: number; hills: Noise2D; east: Noise2D; south: Noise2D }[] = [];
+  for (let wavelength = map.spacing / 2; wavelength > side / 24; wavelength /= 2) {
+    const own = (name: string) => new Noise2D(rng.fork(`${name}:${octaves.length}`));
+    octaves.push({ wavelength, height: Math.min(160, 0.012 * wavelength * metresPerPixel), hills: own('hills'), east: own('east'), south: own('south') });
+  }
+  if (!octaves.length) return map.elevationAt;
+  return (x, y) => {
+    const near = Math.min(1, ...burgs.map(burg => Math.hypot(burg.x - x, burg.y - y) / reach)),
+      bend = 0.3 * near * near;
+    let dx = 0,
+      dy = 0,
+      detail = 0;
+    for (const { wavelength, height, hills, east, south } of octaves) {
+      const u = x / wavelength,
+        v = y / wavelength;
+      dx += bend * wavelength * east.noise(u, v);
+      dy += bend * wavelength * south.noise(u, v);
+      detail += height * hills.noise(u, v);
+    }
+    const base = map.elevationAt(x + dx, y + dy);
+    return base > 0 ? Math.max(base * 0.4, base + (detail * base) / (base + 80)) : base;
+  };
+}
+
 export function fmgCropSettings(map: FmgMap, crop: FmgCrop, filename: string, customWidth?: number): V2Settings {
   crop = fitFmgCrop(map, crop);
   const { width } = fmgCropExtent(map, crop, customWidth);
@@ -26,7 +59,12 @@ export function fmgCropSettings(map: FmgMap, crop: FmgCrop, filename: string, cu
   // Keep the main key, per-town seeds and positions stable across dates.
   const burgs = fmgBurgsInCrop(map, crop).sort((a, b) => (b.growth?.target ?? b.population) - (a.growth?.target ?? a.population) || a.id - b.id);
   if (burgs.length > FMG_CROP_LIMIT) throw new Error(FMG_CROP_TOO_MANY_BURGS);
-  const heights = Array.from({ length: RESOLUTION ** 2 }, (_, index) => map.elevationAt(x + (((index % RESOLUTION) + 0.5) * side) / RESOLUTION, y + ((Math.floor(index / RESOLUTION) + 0.5) * side) / RESOLUTION));
+  const relief = cellRelief(map, crop, width / side);
+  const heights = Array.from({ length: RESOLUTION ** 2 }, (_, index) => {
+    const px = x + (((index % RESOLUTION) + 0.5) * side) / RESOLUTION,
+      py = y + ((Math.floor(index / RESOLUTION) + 0.5) * side) / RESOLUTION;
+    return relief(px, py);
+  });
   // FMG places coastal burgs on its packed graph; the coarser height grid can put
   // those exact positions in water. Keep the immediate settlement samples dry.
   for (const burg of burgs) {

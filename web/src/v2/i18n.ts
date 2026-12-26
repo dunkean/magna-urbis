@@ -1,5 +1,5 @@
 import { interfaceEnglish, interfaceFrench } from './interfaceMessages';
-import { translateRuntimeMessage } from './runtimeMessages';
+import { fixedText, mayMatch, translateRuntimeMessage } from './runtimeMessages';
 import { LANGUAGES, LANGUAGE_STORAGE_KEY, isLanguage, preferredLanguage, type Language } from './languages';
 import { localeMessages } from './localeMessages';
 import { onUnitsChange } from './units';
@@ -68,9 +68,19 @@ export function translate(source: string, target: Language = language): string {
 }
 /** Match complete registered UI templates and preserve every interpolated user value. */
 const templateCache = new Map<string, { pattern: RegExp; keys: string[] }>();
-const catalogTemplates = Object.fromEntries(Object.entries(localeMessages).map(([language, dictionary]) => [language, Object.entries(dictionary).filter(([source]) => source.includes('{'))]));
+const catalogTemplates = new Map<string, { template: string; translated: string; fixed: ReturnType<typeof fixedText> }[]>();
+/** The templates of a language, listed when it is first shown. */
+function catalogOf(target: Exclude<Language, 'en' | 'fr'>) {
+  let known = catalogTemplates.get(target);
+  if (!known) {
+    known = Object.entries(localeMessages[target]).flatMap(([template, translated]) => (template.includes('{') ? [{ template, translated, fixed: fixedText(template) }] : []));
+    catalogTemplates.set(target, known);
+  }
+  return known;
+}
 function translateCatalogTemplate(source: string, target: Exclude<Language, 'en' | 'fr'>): string {
-  for (const [template, translated] of catalogTemplates[target]) {
+  for (const { template, translated, fixed } of catalogOf(target)) {
+    if (!mayMatch(fixed, source)) continue;
     let compiled = templateCache.get(template);
     if (!compiled) {
       const keys: string[] = [],

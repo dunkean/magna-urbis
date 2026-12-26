@@ -1,9 +1,13 @@
 /** Where an interface with its own way to choose the area of an export takes the place of the crop window. */
 import type { ExportArea } from '../../ui/exportCrop';
 import type { ExportRect } from '../../ui/exportCropGeometry';
-import type { World } from '../../gen/types';
+import type { Vec2, World } from '../../gen/types';
 import type { V2Settings } from '../contracts';
 import type { OpenHouse } from '../interiors/battle';
+
+/** Frames a table of squares around a point of the map (its `detail`). */
+export const BATTLE_EVENT = 'v2-frame-battle';
+export const frameBattle = (point: Vec2): void => void window.dispatchEvent(new CustomEvent<Vec2>(BATTLE_EVENT, { detail: point }));
 
 export interface ExportFramer {
   /** The area framed; nothing: ask with the crop window. */

@@ -4,6 +4,7 @@ import type { PlacementBatch } from '../../../rust/bridge/urbanArchitecture';
 import type { ExportRect } from '../ui/exportCropGeometry';
 import type { ExportLayers } from '../render/exportLayers';
 import { activityScene, activitySitesOf } from './activitySites';
+import { nativeBuildingNameId } from './nativeNames';
 import { nativeCityRecords, nativeCitiesOf, townReachedPopulation } from './nativeProducts';
 import type { V2Settings } from './contracts';
 import { computedTownActivities, townMetadata } from './townGrowth';
@@ -165,7 +166,7 @@ export function mapMetadata(world: World, area: ExportRect, layers: Partial<Expo
           id,
           kind: 'building',
           type: programme.programme?.role || building.function || building.variant_id || 'building',
-          name: programme.programme?.landmark || programme.programme?.named ? programme.programme.label : undefined,
+          name: (city === undefined ? undefined : names.get(nativeBuildingNameId(world, city, building.id))) ?? (programme.programme?.landmark || programme.programme?.named ? programme.programme.label : undefined),
           settlement: city,
           sourceId: building.id,
           footprint: building.footprint,

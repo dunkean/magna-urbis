@@ -11,7 +11,7 @@ import type { V2Settings } from '../contracts';
 import { chooseAction, confirmAction } from '../actionDialog';
 import { registerMessages, setText, translate } from '../i18n';
 import { registerTexts } from '../editTexts';
-import { acceptPlacementEdit, addSettlement, discardCustomSettlements, insertSettlement } from '../settlementAdd';
+import { acceptPlacementEdit, addSettlement, discardCustomSettlements, insertSettlement, withoutSettlement } from '../settlementAdd';
 import { writeUrbanControl } from '../urbanControls';
 import { recordTownRoads } from '../roadOverrides';
 import { connectPlace, roadsOfPlace, withRoadRouter } from '../townRoads';
@@ -67,48 +67,20 @@ export async function confirmCustomSettlements(state: PageState): Promise<boolea
   return answer.value === 'keep' || answer.value === 'discard';
 }
 
-/** The custom place leaves the recipe and the displayed world; the other places, their towns and the roads stay. */
-function removeCustomSettlement(world: World, settings: V2Settings, key: string): World {
-  if (settings.region?.customPlaces) settings.region.customPlaces = settings.region.customPlaces.filter(place => place.key !== key);
-  if (!settings.region?.customPlaces?.length) delete settings.region?.customPlaces;
-  if (settings.region?.placement?.list) settings.region.placement.list = settings.region.placement.list.filter(place => place.key !== key);
-  delete settings.local[key];
-  if (settings.urban?.local) delete settings.urban.local[key];
-  const own = `:${key}`,
-    stats = Object.fromEntries(Object.entries(world.stats).filter(([name]) => !name.endsWith(own)));
-  const debug = { ...world.debug },
-    cities = { ...(debug.v2RustCities as Record<string, unknown> | undefined) },
-    bridges = { ...(debug.v2TownBridges as Record<string, NonNullable<World['bridges']>> | undefined) };
-  delete cities[key];
-  delete bridges[key];
-  debug.v2RustCities = cities;
-  debug.v2TownBridges = bridges;
-  const settlements = (world.settlements ?? []).filter(place => place.key !== key);
-  return {
-    ...world,
-    debug,
-    stats: { ...stats, settlements: settlements.length },
-    settlements,
-    bridges: [...((debug.v2BaseBridges as World['bridges']) ?? []), ...Object.values(bridges).flat()],
-    names: world.names && { ...world.names, entries: world.names.entries.filter(entry => !entry.id.startsWith(`urban:${encodeURIComponent(key)}:`) && entry.sub !== `settlement:${key}`) },
-  };
-}
-
 /** Asks, then removes the settlement from the map and the recipe. */
 export async function removeSettlement(state: PageState, actions: PageActions, key: string): Promise<void> {
   const world = state.world;
   if (state.busy || !world) return;
   if (!(await confirmAction('Removing this settlement also removes its built plan and local settings.', { id: 'remove-custom-settlement-dialog', title: 'Remove this settlement', confirmLabel: 'Remove this settlement', danger: true }))) return;
   if (state.busy || state.world !== world) return;
-  const next = acceptPlacementEdit(removeCustomSettlement(world, state.settings, key), state.settings, true);
+  const next = withoutSettlement(world, state.settings, key);
   state.selectedTown = '';
-  await actions.applyDirectMapEdit(next);
+  await actions.applyDirectMapEdit(world.stats['v2.placementKey'] === undefined ? next : acceptPlacementEdit(next, state.settings, true));
 }
 
 /** The "Remove this settlement" button of a custom place's inspector. */
 export function appendRemoveCustomSettlement(state: PageState, actions: PageActions, host: HTMLElement, key: string): void {
   if (!state.settings.region?.customPlaces?.some(place => place.key === key)) return;
-  if (state.world?.settlements?.find(place => place.key === key)?.main) return;
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'quiet small';
@@ -124,9 +96,11 @@ export async function placeSettlement(state: PageState, actions: PageActions, ch
     history = editHistoryOf(state);
   if (!world || state.busy) return;
   // The place, its roads and its streets leave together with one undo.
-  if (history && world.settlements?.length && world.site) await history.edit('Settlement added', () => place(state, actions, world, choice, point));
+  if (history && extendable(state, world)) await history.edit('Settlement added', () => place(state, actions, world, choice, point));
   else await place(state, actions, world, choice, point);
 }
+/** A placement to extend, or a map without places: its roads were made before them, or its last place was removed. */
+const extendable = (state: PageState, world: World): boolean => (world.settlements?.length ? !!world.site : world.stats['v2.stage'] === 'region' && (!!state.settings.region?.roads?.land || (!!world.settlements && world.stats['v2.placementKey'] !== undefined)));
 async function place(state: PageState, actions: PageActions, world: World, choice: SettlementChoice, point: Vec2): Promise<void> {
   const key = addSettlement(state.settings, world, { ...choice, position: point });
   // As the settlement inspector's culture field: the town's own culture replaces an inherited cultural template.
@@ -136,7 +110,7 @@ async function place(state: PageState, actions: PageActions, world: World, choic
     if (rust) writeUrbanControl(state.settings, { kind: 'settlement', key }, 'layout.culture', choice.culture);
   };
   ownCulture();
-  if (!world.settlements?.length || !world.site) {
+  if (!extendable(state, world)) {
     // With no placement to extend, the custom place joins the initial placement.
     actions.touchRecipe();
     if (!(await actions.generate('region', undefined, undefined, undefined, undefined, undefined, true)) || !state.world?.settlements?.some(town => town.key === key)) return;
@@ -160,10 +134,11 @@ async function place(state: PageState, actions: PageActions, world: World, choic
     const roads = recordTownRoads(state.settings.roadOverrides, next, key);
     if (roads) state.settings.roadOverrides = roads;
     if (!connected.reached.length) message = NO_ROAD;
-    else if (world.settlements.length && connected.reached.every(leads => leads === 'edge')) message = ROAD_TO_EDGE;
+    else if (world.settlements?.length && connected.reached.every(leads => leads === 'edge')) message = ROAD_TO_EDGE;
   }
   await editFeedback.update('town', async () => {
-    await actions.applyDirectMapEdit(acceptPlacementEdit(next, state.settings, true));
+    // The automatic places of a map that never had a placement are still to come.
+    await actions.applyDirectMapEdit(world.stats['v2.placementKey'] === undefined ? next : acceptPlacementEdit(next, state.settings, true));
     await actions.generate('town', key, undefined, undefined, undefined, undefined, false, true);
   });
   if (message) actions.toast(message);

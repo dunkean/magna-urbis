@@ -69,20 +69,29 @@
     font-size: 16px;
   }
 }
-/* Laptop and tablet widths: the project actions take a second header row. */
+/* Laptop and tablet widths: one line without the name of the edition and of the app; the project actions go to a second
+ * one only where a language needs it. */
 @media (min-width: 721px) and (max-width: 1479px) {
   #app > .app-header {
     height: auto;
+    padding-inline: 12px;
+    gap: 4px;
     flex-wrap: wrap;
     row-gap: 4px;
   }
-  #app .app-header .header-tools {
-    margin-inline-start: auto;
+  #app .app-header :is(.project-actions, .header-tools) {
+    gap: 4px;
   }
   #app .app-header .project-actions {
-    order: 1;
-    flex-basis: 100%;
     justify-content: flex-end;
+  }
+  #app .app-header .edition {
+    display: none;
+  }
+}
+@media (min-width: 721px) and (max-width: 1379px) {
+  #app .app-header .brand {
+    display: none;
   }
 }
 #project-links-dialog {
@@ -1474,4 +1483,41 @@
 }
 .style-definition-now {
   color: var(--accent, #c9a45c);
+}
+/* Laptop and tablet widths hold the whole toolbar on one line, down to Reset; a longer language wraps, nothing leaves the
+ * window. */
+@media (min-width: 721px) and (max-width: 1479px) {
+  #app .workbench-bar .view-strip {
+    height: auto;
+    padding-inline: 10px;
+  }
+  #app .view-strip > .toolbar-row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    column-gap: 5px;
+  }
+  #app .toolbar-row > .style-control,
+  #app .toolbar-row #scene-controls,
+  #app .toolbar-row > .stage-quick,
+  #app .toolbar-row .quality-control {
+    gap: 4px;
+  }
+  #app .toolbar-row #scene-controls {
+    padding-inline-start: 5px;
+  }
+  #app .toolbar-row #scene-controls :is(.scene-height, .scene-shadows) {
+    width: 46px;
+  }
+  #app .toolbar-row .measure-tool-button {
+    margin-inline-start: 0;
+  }
+  #app .toolbar-row #map-style {
+    width: 108px;
+  }
+  #app .toolbar-row .quality-field select {
+    width: 76px;
+  }
+  #app .toolbar-row #settings-reset {
+    padding-inline: 8px;
+  }
 }

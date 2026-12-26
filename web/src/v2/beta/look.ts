@@ -9,10 +9,12 @@ import topographic from '../simple/assets/style-topographic.webp';
 import satellite from '../simple/assets/style-satellite.webp';
 import satellitePainted from '../simple/assets/style-satellite-2.webp';
 import paintedMap from '../simple/assets/style-painted-map.webp';
+import blueprint from '../simple/assets/style-blueprint.webp';
+import engraving from '../simple/assets/style-engraving.webp';
 import parchment from '../simple/assets/style-parchment.webp';
 
 /** One view of the same town in each style (scale 0.55, summer, day). */
-const PICTURES: Record<string, string> = { minimal, atlas, cadastre, topographic, satellite, 'satellite-2': satellitePainted, 'painted-map': paintedMap, parchment };
+const PICTURES: Record<string, string> = { minimal, atlas, cadastre, topographic, satellite, 'satellite-2': satellitePainted, 'painted-map': paintedMap, parchment, engraving, blueprint };
 
 export function mountLook(loan: Loan, host: HTMLElement) {
   const styles = make('div', 'bt-styles'),

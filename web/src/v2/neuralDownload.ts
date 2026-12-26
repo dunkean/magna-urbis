@@ -9,6 +9,8 @@ import { assertNeuralCompute } from './neuralExecution';
 import { PATIENT_GPU_MS, requestWebGpuAdapter } from '../../../rust/bridge/webGpuAdapter';
 
 export const NEURAL_NOTICE_KEY = 'magna-urbis-browser-neural-consent-v1';
+/** Sent on window when a generation has stored the models: an open model panel reads its list again. */
+export const NEURAL_MODELS_STORED = 'magna-urbis-neural-models-stored';
 
 /** Called only from a requested download/generation, including the settings download buttons. `stored`: every model is
  * already saved (checked after WebGPU, before any notice), so the first-download notice (size, desktop advice) is skipped. */
@@ -124,6 +126,7 @@ export async function prepareBrowserNeuralDownload(assets: string, signal: Abort
       });
       completed += manifest.models[name].bytes;
     }
+    window.dispatchEvent(new Event(NEURAL_MODELS_STORED));
   } catch (error) {
     signal.throwIfAborted();
     if (error instanceof NeuralModelError)

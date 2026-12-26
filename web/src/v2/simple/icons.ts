@@ -25,6 +25,10 @@ const PATHS = {
   undo: 'M9 6L4 11l5 5M4 11h10a6 6 0 0 1 0 9',
   redo: 'M15 6l5 5-5 5M20 11H10a6 6 0 0 0 0 9',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
+  restore: 'M4 12a8 8 0 1 0 3-6M4 4v5h5M12 8v5l3 2',
+  shape: 'M4 7l9-3 7 7-4 9-10-2zM4 7h.01M13 4h.01M20 11h.01M16 20h.01M6 18h.01',
+  add: 'M3 12l8-7 8 7M6 10v11h6M18 14v8M14 18h8',
+  find: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.5 15.5L21 21',
 } as const;
 export type SimpleIcon = keyof typeof PATHS;
 export const simpleIcon = (name: SimpleIcon): string => `<svg class="simple-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${PATHS[name]}"/></svg>`;

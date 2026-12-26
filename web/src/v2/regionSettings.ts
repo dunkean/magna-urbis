@@ -284,14 +284,14 @@ export function validateRegionSettings(value: unknown, width = 100000): void {
   if (region.roads !== undefined && region.roads !== null) {
     const r = object(region.roads, 'road settings');
     const limits: Record<string, readonly [number, number]> = { density: [0, 1], gradeWeight: [0, 10], maxGrade: [0, 1], crossingCost: [0.05, 10], wobble: [0, 5], sharing: [0, 1] };
-    fields(r, ['level', 'surface', 'culture', 'activityAccess', 'exits', ...Object.keys(limits)], 'roads');
+    fields(r, ['level', 'surface', 'culture', 'activityAccess', 'exits', 'land', ...Object.keys(limits)], 'roads');
     if (r.activityAccess !== undefined && typeof r.activityAccess !== 'boolean') throw new Error('Invalid roads.activityAccess.');
     enumeration(r.level, ['primitive', 'rural', 'developed', 'imperial'], 'road level');
     enumeration(r.surface, ['auto', 'dirt', 'gravel', 'paved', 'flagstone'], 'road surface');
     enumeration(r.culture, ['auto', 'medieval', 'roman', 'east-asian', 'caravan', 'andean', 'mesoamerican', 'tribal', 'elven', 'dwarven'], 'road construction profile');
     for (const [key, range] of Object.entries(limits)) if (r[key] !== undefined) number(r[key], `roads.${key}`, ...range);
-    if (r.exits !== undefined) {
-      const exits = object(r.exits, 'road exits');
+    const exitCounts = (value: unknown): void => {
+      const exits = object(value, 'road exits');
       fields(exits, REGIONAL_EXIT_CLASSES, 'road exits');
       let total = 0;
       for (const [cls, count] of Object.entries(exits))
@@ -300,6 +300,13 @@ export function validateRegionSettings(value: unknown, width = 100000): void {
           total += count as number;
         }
       if (total > 16) throw new Error('At most 16 regional road exits can be requested.');
+    };
+    if (r.exits !== undefined) exitCounts(r.exits);
+    if (r.land !== undefined) {
+      const land = object(r.land, 'land roads');
+      fields(land, ['culture', 'exits', 'frame'], 'land roads');
+      enumeration(land.culture ?? null, [...CULTURES, 'medieval'], 'land road culture');
+      exitCounts(land.exits);
     }
   }
 }

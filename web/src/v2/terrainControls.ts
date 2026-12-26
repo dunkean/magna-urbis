@@ -362,6 +362,9 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
   extent.append(sizeHelp);
   const extentRow = document.createElement('div');
   extentRow.className = 'terrain-width-row';
+  extentRow.dataset.fieldPath = 'extent';
+  extentRow.setAttribute('role', 'group');
+  extentRow.setAttribute('aria-label', ui.size);
   const width = document.createElement('input');
   width.type = 'number';
   width.id = 'terrain-width';
@@ -806,7 +809,7 @@ export function mountTerrainControls(root: HTMLElement, bindings: TerrainControl
     coastPresets.hidden = importedSurface || symbolic;
     compassButtons.get('all')!.hidden = importedSurface || symbolic;
     for (const [direction, coast] of compassButtons) {
-      coast.setAttribute('aria-pressed', String(direction === 'all' ? compassMask === 255 && compassMode === 'island' : !!(compassMask & (1 << coastDirections.indexOf(direction as (typeof coastDirections)[number])))));
+      coast.setAttribute('aria-pressed', String(direction === 'all' ? compassMask === 255 && compassMode === 'island' : compassMask !== 255 && !!(compassMask & (1 << coastDirections.indexOf(direction as (typeof coastDirections)[number])))));
       coast.disabled = bindings.disabled?.() ?? false;
     }
     for (const [value, input] of coastChoices) {

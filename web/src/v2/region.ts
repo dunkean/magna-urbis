@@ -5,7 +5,7 @@ import { roadSitesOf } from '../../../rust/bridge/roadSites';
 import type { TerrainData } from '../../../rust/bridge/terrain';
 import { Rng } from '../gen/core/rng';
 import { chooseSiteRust } from '../../../rust/bridge/siteNative';
-import { classOfPop, sizeForPop } from '../gen/options';
+import { sizeForPop } from '../gen/options';
 import { circle, clipConvex, extentRadius, voronoiRegions } from '../gen/settlements/planner';
 import { effectiveRegion, validateRegionSettings } from './regionSettings';
 import { REGIONAL_EXIT_CLASSES } from './regionalExits';
@@ -21,6 +21,7 @@ import { effectiveTerrainSettings } from './terrainSettings';
 import { inMap, mapBounds } from './mapDimensions';
 import type { ResourcePayload, ResourceSoilPayload } from '../../../rust/bridge/resources';
 import { chooseIsolatedSites, regionalPopulation } from './regionalPopulation';
+import { placedByHand } from './settlementAdd';
 import { engineIdentityOf, retryNativeStage } from './runtimeChoices';
 import { captureRequest, capturingRequests } from './requestCapture';
 import { anchoredFmgBurg, clipFmgRoadOverrides, fmgBurgNeedsRelocation, planFmgBurgAccess } from './externalCity/fmgBurgSite';
@@ -131,19 +132,21 @@ export async function settleRegionSite(world: World): Promise<void> {
   pendingSite = undefined;
   if (pending.token === siteToken(world)) world.site = await pending.site;
 }
-/** A place set down by hand, as the placement gives its own. */
-const placedByHand = (place: SettlementSpec): SettlementOutput['settlements'][number] =>
-  ({
-    key: place.key,
-    cls: classOfPop(place.population),
-    population: place.population,
-    culture: place.culture,
-    name: place.name,
-    center: { ...place.position! },
-    radius: extentRadius(place.population),
-    archetype: place.siteType === 'auto' ? 'plain' : place.siteType,
-    scores: { manual: true },
-  }) as unknown as SettlementOutput['settlements'][number];
+/** The ground of the main town, for the display and the town stages. */
+export async function mainTownSite(world: World, settings: V2Settings, onProgress?: ProgressCallback): Promise<SiteLayer> {
+  const main = world.settlements![0],
+    opts: Options = { ...settings.options, ...settings.local[main.key], population: main.population, culture: main.culture, size: sizeForPop(main.population), center: main.center, siteType: main.archetype, mapSize: world.mapSize };
+  // Native placement owns the site and land use computes its own fields: only the display planes (dWater, hab) are requested.
+  const site = await retryNativeStage(
+    settings,
+    effective => chooseSiteRust(world.terrain, opts, world.mapSize, new Rng('magna-urbis:' + world.seed), runtimeOf(effective), true),
+    (_effective, note) => onProgress?.({ stage: 'runtime-fallback', label: note, completed: 0, total: 0 }),
+  );
+  site.center = { ...main.center };
+  site.archetype = main.archetype;
+  site.reserveRadius = main.radius;
+  return site;
+}
 /** The hand-placed towns one of whose recorded roads ends neither on a road, a place nor the edge of the map. */
 function looseTownRoads(world: World, segments: RoadOutput['segments'], towns: readonly { center: Vec2 }[], edits: RoadOverrides | undefined): string[] {
   const { minX, minY, maxX, maxY } = mapBounds(world);
@@ -157,7 +160,7 @@ function looseTownRoads(world: World, segments: RoadOutput['segments'], towns: r
     });
   });
 }
-export async function planRustRegion(world: World, settings: V2Settings, onProgress?: ProgressCallback, roadsOnly = false, deferSite = false): Promise<World> {
+export async function planRustRegion(world: World, settings: V2Settings, onProgress?: ProgressCallback, roadsOnly = false, deferSite: boolean | 'none' = false): Promise<World> {
   pendingSite = undefined;
   const t0 = performance.now(),
     { placement, roads: requested, resolution } = effectiveRegion(settings);
@@ -183,6 +186,7 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
     }
     roads = edits.fromDisabled && remaining === 16 ? null : { ...requested, exits };
   }
+  if (roads?.land && dimensions) roads = { ...roads, land: { ...roads.land, frame: [dimensions.width, dimensions.height] } };
   const populationPlan = regionalPopulation(settings);
   if (!roadsOnly && placement.mode === 'list' && !placement.list.length) {
     world.settlements = [];
@@ -197,7 +201,10 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
   const fmgBurg = anchoredFmgBurg(settings, placement);
   const walledFmg = fmgBurg && ['single', 'double', 'yes'].includes(settings.local.main?.walls ?? settings.options.walls);
   onProgress?.({ stage: roadsOnly ? 'roads' : 'sites', label: roadsOnly ? 'Routing roads between retained sites…' : 'Rust · placing the towns, then the villages around them…', completed: 0, total: 4 });
-  if (roadsOnly && !world.settlements?.length) throw new Error('Place settlements before routing their roads.');
+  if (roadsOnly && !world.settlements?.length) {
+    if (!roads?.land) throw new Error('Place settlements before routing their roads.');
+    world.settlements = [];
+  }
   const terrainKey = resourceTerrainKey(world, settings),
     soilKey = resourceKey(terrainKey, settings);
   const engine = await engineFor(runtime, engineIdentityOf(settings));
@@ -362,23 +369,13 @@ export async function planRustRegion(world: World, settings: V2Settings, onProgr
       detail: index === 0 ? 'main' : s.cls === 'farmstead' ? 'farmstead' : 'lazy',
     }));
     const main = world.settlements[0],
-      opts: Options = { ...settings.options, ...settings.local[main.key], population: main.population, culture: main.culture, size: sizeForPop(main.population), center: main.center, siteType: main.archetype, mapSize: world.mapSize };
-    // Native placement owns the site and land use computes its own fields: only the display planes (dWater, hab) are requested.
-    const site = retryNativeStage(
-      settings,
-      effective => chooseSiteRust(world.terrain, opts, world.mapSize, new Rng('magna-urbis:' + world.seed), runtimeOf(effective), true),
-      (_effective, note) => onProgress?.({ stage: 'runtime-fallback', label: note, completed: 0, total: 0 }),
-    ).then(site => {
-      site.center = { ...main.center };
-      site.archetype = main.archetype;
-      site.reserveRadius = main.radius;
-      return site;
-    });
-    if (deferSite && runtime.profile === 'local' && (settings.urban?.backend ?? settings.runtime?.backend) !== 'typescript') {
+      bare = () => ({ center: { ...main.center }, archetype: main.archetype, reserveRadius: main.radius, offers: {} }) as unknown as SiteLayer,
+      site = deferSite === 'none' ? Promise.resolve(bare()) : mainTownSite(world, settings, onProgress);
+    if (deferSite === true && runtime.profile === 'local' && (settings.urban?.backend ?? settings.runtime?.backend) !== 'typescript') {
       // The native engine answers it on its own connection while the town stages run; finishTowns installs it.
       site.catch(() => undefined);
       pendingSite = { token: siteToken(world), site };
-      world.site = { center: { ...main.center }, archetype: main.archetype, reserveRadius: main.radius, offers: {} } as unknown as SiteLayer;
+      world.site = bare();
     } else world.site = await site;
     for (const s of world.settlements) {
       world.stats['v2.population:' + s.key] = s.population;

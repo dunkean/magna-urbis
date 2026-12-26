@@ -523,46 +523,27 @@ describe('transport failures during a native stage', () => {
     const response = await nativeFetch(execution(settings), '/status', {}, 100);
     expect((await response.json()).backend).toBe('rust-native');
   });
-  it.each(['/terrain/stage', '/urban'])('absorbs an engine restart on %s: waits for /status, resends once, stays native', async path => {
-    vi.useFakeTimers();
-    const settings = nativeSettings(),
-      fallback = vi.fn(),
-      restartedAt = Date.now() + 3000;
-    let refused = true;
-    const fetch = vi.fn(async (url: string) => {
-      if (url.endsWith('/status')) {
-        if (Date.now() < restartedAt) throw new TypeError('ECONNREFUSED');
-        return statusResponse();
-      }
-      if (refused) {
-        refused = false;
-        throw new TypeError('ECONNRESET');
-      }
-      return new Response(JSON.stringify({ ok: true }), { headers: { 'Content-Type': 'application/json' } });
-    });
-    vi.stubGlobal('fetch', fetch);
-    const stage = vi.fn(async (effective: typeof settings) => {
-      if (effective.runtime!.backend === 'native') await (await nativeRequest(execution(effective), path, '{}')).json();
-      return effective.runtime!.backend;
-    });
-    const result = retryNativeStage(settings, stage, fallback);
-    await vi.advanceTimersByTimeAsync(4000);
-    expect(await result).toBe('native');
-    expect(fallback).not.toHaveBeenCalled();
-    expect(fetch.mock.calls.filter(([url]) => String(url).endsWith(path))).toHaveLength(2);
-  });
-  it('falls back silently to the browser when the engine does not come back within the wait', async () => {
-    vi.useFakeTimers();
+  it('an engine that died is left at the first refused request, the others do not ask it again, and it is taken back when it answers', async () => {
     const settings = nativeSettings(),
       fallback = vi.fn();
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('ECONNREFUSED')));
-    const stage = vi.fn(async (effective: typeof settings) => {
+    let alive = false;
+    const fetch = vi.fn(async () => {
+      if (!alive) throw new TypeError('ECONNREFUSED');
+      return new Response('{"ok":true}', { headers: { 'Content-Type': 'application/json' } });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const stage = async (effective: typeof settings) => {
       if (effective.runtime!.backend === 'native') await nativeRequest(execution(effective), '/terrain/stage', '{}');
       return effective.runtime!.backend;
-    });
-    const result = retryNativeStage(settings, stage, fallback);
-    await vi.advanceTimersByTimeAsync(12000);
-    expect(await result).toBe('rust');
+    };
+    expect(await retryNativeStage(settings, stage, fallback)).toBe('rust');
+    expect(fallback).toHaveBeenCalledTimes(1);
+    // Once more for a kept-alive socket the server had closed.
+    expect(fetch).toHaveBeenCalledTimes(2);
+    await expect(nativeFetch(execution(settings), '/urban', { method: 'POST', body: '{}' })).rejects.toBeInstanceOf(NativeConnectionError);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    alive = true;
+    expect(await retryNativeStage(settings, stage, fallback)).toBe('native');
     expect(fallback).toHaveBeenCalledTimes(1);
   });
   it('(a) a failed status probe never marks the engine down or notifies running actions', async () => {

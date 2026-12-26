@@ -3,7 +3,8 @@ import { effectiveRegion, regionSpec } from './regionSettings';
 import { mountParameterForm, readSettingPath, writeSettingPath, type ParameterField, type ParameterForm } from './parameterForm';
 import { CULTURE_LABELS, SITE_ARCHETYPES } from '../gen/options';
 import { explain } from './fieldHelp';
-import { registerMessages, setText, bindTree } from './i18n';
+import { registerMessages, setText, bindTree, onLanguageChange, translate } from './i18n';
+import { say } from './simple/messages';
 import { mountRegionalExitsPanel } from './regionalExitsPanel';
 
 const messages: Record<string, { en: string; fr: string }> = {};
@@ -188,7 +189,7 @@ registerMessages(messages);
 
 export function mountRegionControls(
   root: HTMLElement,
-  options: { getSettings: () => V2Settings; onChange: () => void; getWorld?: () => import('../gen/types').World | undefined; disabled?: () => boolean; onReroute?: () => void; onPickPosition?: (key: string) => void },
+  options: { getSettings: () => V2Settings; onChange: () => void; getWorld?: () => import('../gen/types').World | undefined; disabled?: () => boolean; roads?: { make(): void; made(): boolean; ready(): boolean }; onPickPosition?: (key: string) => void },
 ): ParameterForm {
   const get = options.getSettings;
   const forms: ParameterForm[] = [];
@@ -370,26 +371,31 @@ export function mountRegionControls(
     options.onChange();
     sync();
   };
-  if (options.onReroute) {
-    const button = document.createElement('button');
-    button.id = 'roads-only';
-    setText(button, 'Reroute without moving sites');
-    button.onclick = options.onReroute;
-    fieldset.append(button);
-  }
+  // The roads alone: made from edge to edge before the places, or again between them without moving any.
+  const roadsOnly = document.createElement('button');
+  roadsOnly.id = 'roads-only';
+  roadsOnly.hidden = !options.roads;
+  roadsOnly.onclick = () => options.roads?.make();
+  fieldset.append(roadsOnly);
   function sync(): void {
     exitsPanel.sync();
     forms.forEach(f => f.sync());
     warning.hidden = get().runtime?.backend !== 'typescript';
     fieldset.disabled = !!options.disabled?.() || get().runtime?.backend === 'typescript';
     enabled.checked = get().region?.roads !== null;
+    if (options.roads) {
+      roadsOnly.textContent = options.roads.made() ? translate('Reroute without moving sites') : say('Make the roads');
+      roadsOnly.disabled = !options.roads.ready();
+    }
     use.disabled = !options.getWorld?.()?.settlements?.length;
     renderList();
   }
   sync();
+  const stop = onLanguageChange(sync);
   return {
     sync,
     dispose: () => {
+      stop();
       exitsPanel.dispose();
       forms.forEach(f => f.dispose());
       listForms.forEach(f => f.dispose());

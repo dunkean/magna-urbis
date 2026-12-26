@@ -47,8 +47,9 @@ vi.mock('../../rust/pkg/wasm/magna_urbis_wasm.js', async () => {
     }
     free(): void {}
     set_urban_geometry(): void {}
-    urban_quarters_resident(): string {
+    urban_quarters_resident(_seed: string, _sites: string, _config: string, _roads: string, early?: (layouts: string) => void): string {
       calls.list.push('quarters');
+      early?.('[]');
       this.layouts = ++this.next;
       this.partitions = 0;
       return JSON.stringify([{ key: 'town', culture: 'c', center: { x: 0, y: 0 }, quarters: [], streets: [], blocks: [], warnings: [] }]);
@@ -96,7 +97,7 @@ vi.mock('../../rust/pkg/wasm/magna_urbis_wasm.js', async () => {
   // Every package export `wasmRuntime.ts` selects; only the settlement terrain is used here.
   return { default: vi.fn(), SettlementTerrain, TerrainEngine: undefined, TerrainPipeline: undefined, GenerationNoisePlan: undefined, HydrologyEngine: undefined, erosion_defaults: undefined, flood_hydrology: undefined, erode_relief: undefined, set_erosion_tuning: undefined };
 });
-import { createUrbanEngine } from '../../rust/bridge/urban';
+import { createUrbanEngine, receiveEarlyPlan } from '../../rust/bridge/urban';
 import { packOf, responsePartitions } from '../../rust/bridge/urbanParcelPack';
 
 // An empty but valid WASM module: `compileWasm` checks `ok` and compiles what it downloads.
@@ -125,6 +126,18 @@ describe('resident urban products', () => {
     expect(sites.placementRequests).toEqual([{ id: 'a' }]);
     expect(calls.retained).toEqual([]);
     expect(calls.list).toEqual(['quarters', 'parcels:1', 'programme:1:2', 'sites:1:3']);
+  });
+
+  it('hands the early plan to the receiver of this realm only while it is set', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(emptyWasm()));
+    const engine = await createUrbanEngine();
+    const plans: string[] = [];
+    receiveEarlyPlan(plan => plans.push(plan));
+    await engine.run({ id: 1, kind: 'quarters', seed: '42', raster: raster() });
+    receiveEarlyPlan();
+    await engine.run({ id: 2, kind: 'quarters', seed: '43', raster: raster() });
+    expect(plans).toEqual(['[]']);
   });
 
   it('uploads explicit products once when they are not the resident ones', async () => {

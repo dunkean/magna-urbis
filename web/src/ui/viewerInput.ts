@@ -16,6 +16,8 @@ const SLIDE_STRIDE = 0.04,
 /** Two fingers: their distance and angle at the last move, the gesture read from them, and how far the fingers turned
  * before a twist starts. */
 type TwoFingers = { d: number; angle: number; turned: number; twisting: boolean; mode: 'undecided' | 'pinch' | 'tilt'; starts: Map<number, { x: number; y: number }> };
+/** What a finger presses without touching the map: the panels and buttons that stand on it. */
+const CONTROLS = 'button,input,select,textarea,label,a,form,aside,dialog,[role=group],[role=toolbar],[role=dialog]';
 export function installViewerInput(container: HTMLElement, canvas: HTMLCanvasElement, minimap: HTMLCanvasElement | undefined, nav: ViewerNavigation): () => void {
   const pts = new Map<number, { x: number; y: number }>();
   let pinch: TwoFingers | null = null;
@@ -38,12 +40,15 @@ export function installViewerInput(container: HTMLElement, canvas: HTMLCanvasEle
     const [a, b] = [...pts.values()];
     return Math.atan2(b.y - a.y, b.x - a.x);
   };
+  const join = (): void => {
+    pinch = { d: dist(), angle: angle(), turned: 0, twisting: false, mode: nav.tilts() ? 'undecided' : 'pinch', starts: new Map(pts) };
+  };
   canvas.addEventListener('pointerdown', e => {
     pts.set(e.pointerId, local(e));
     canvas.setPointerCapture(e.pointerId);
     canvas.classList.add('drag');
     orbiting = pts.size === 1 && (e.button === 2 || e.ctrlKey) && nav.tilts();
-    if (pts.size === 2) pinch = { d: dist(), angle: angle(), turned: 0, twisting: false, mode: nav.tilts() ? 'undecided' : 'pinch', starts: new Map(pts) };
+    if (pts.size === 2) join();
     if (nav.free()) orbiting = false;
   });
   // The right button drags the camera of a map that tilts.
@@ -70,7 +75,7 @@ export function installViewerInput(container: HTMLElement, canvas: HTMLCanvasEle
       apart = Math.hypot(a.x - b.x, a.y - b.y);
     two.mode = together && apart > 0 && Math.abs(dist() / apart - 1) < 0.12 ? 'tilt' : 'pinch';
   };
-  canvas.addEventListener('pointermove', e => {
+  const move = (e: PointerEvent): void => {
     const prev = pts.get(e.pointerId);
     if (!prev) return;
     const cur = local(e);
@@ -115,7 +120,8 @@ export function installViewerInput(container: HTMLElement, canvas: HTMLCanvasEle
       pts.set(e.pointerId, cur);
       nav.pan(prev.x, prev.y, cur.x, cur.y);
     }
-  });
+  };
+  canvas.addEventListener('pointermove', move);
   const up = (e: PointerEvent): void => {
     pts.delete(e.pointerId);
     if (pts.size < 2) pinch = null;
@@ -124,6 +130,50 @@ export function installViewerInput(container: HTMLElement, canvas: HTMLCanvasEle
   };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
+
+  // Two fingers move the map whatever tool is in hand: the second one takes the first back from the tool, which drops
+  // its stroke, and both are read here before any tool sees them, until they are lifted.
+  const fingers = new Map<number, { at: { x: number; y: number }; target: Element }>(),
+    taken = new Set<number>();
+  let handing = false;
+  const pressed = (e: PointerEvent): void => {
+    const target = e.target as Element | null;
+    if (e.pointerType !== 'touch' || !target?.closest || !container.contains(target) || target.closest(CONTROLS)) return;
+    if (taken.size) return e.stopPropagation();
+    const first = [...fingers].at(-1);
+    fingers.set(e.pointerId, { at: local(e), target });
+    if (!first) return;
+    e.stopPropagation();
+    e.preventDefault();
+    handing = true;
+    first[1].target.dispatchEvent(new PointerEvent('pointercancel', { pointerId: first[0], pointerType: 'touch', bubbles: true, clientX: e.clientX, clientY: e.clientY }));
+    handing = false;
+    pts.clear();
+    for (const [id, { at }] of fingers) {
+      pts.set(id, at);
+      taken.add(id);
+    }
+    orbiting = false;
+    join();
+  };
+  const moved = (e: PointerEvent): void => {
+    const finger = fingers.get(e.pointerId);
+    if (!finger) return;
+    finger.at = local(e);
+    if (!taken.has(e.pointerId)) return;
+    e.stopPropagation();
+    move(e);
+  };
+  const lifted = (e: PointerEvent): void => {
+    if (handing || !fingers.delete(e.pointerId)) return;
+    if (!taken.delete(e.pointerId)) return;
+    e.stopPropagation();
+    up(e);
+  };
+  window.addEventListener('pointerdown', pressed, true);
+  window.addEventListener('pointermove', moved, true);
+  window.addEventListener('pointerup', lifted, true);
+  window.addEventListener('pointercancel', lifted, true);
   canvas.addEventListener(
     'wheel',
     e => {
@@ -230,6 +280,10 @@ export function installViewerInput(container: HTMLElement, canvas: HTMLCanvasEle
   minimap?.addEventListener('pointermove', mini);
 
   return () => {
+    window.removeEventListener('pointerdown', pressed, true);
+    window.removeEventListener('pointermove', moved, true);
+    window.removeEventListener('pointerup', lifted, true);
+    window.removeEventListener('pointercancel', lifted, true);
     window.removeEventListener('keydown', key);
     window.removeEventListener('keyup', release);
     window.removeEventListener('blur', releaseAll);

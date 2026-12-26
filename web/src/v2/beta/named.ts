@@ -8,6 +8,7 @@ import { entitiesAt, type EntityKind } from '../entityPick';
 import { settlementDisplayName } from '../mapPresentation';
 import type { PageActions, PageState } from '../page/contract';
 import { SHEET_EVENT } from '../page/entitySheet';
+import { query } from './dom';
 
 export interface Named {
   label: string;
@@ -46,6 +47,19 @@ export function closeness(text: string, wanted: string): number {
   const at = text.indexOf(wanted);
   if (at < 0) return -1;
   return text === wanted ? 4 : at === 0 ? 3 : text[at - 1] === ' ' ? 2 : 1;
+}
+
+type Settled = NonNullable<World['settlements']>[number];
+/** The places whose name holds the folded words `wanted`. */
+export function placesNamed({ world, settings }: PageState, wanted: string, limit: number): { label: string; place: Settled }[] {
+  return (world?.settlements ?? [])
+    .map(place => ({ label: settlementDisplayName(world!, place.key, settings) ?? '', place }))
+    .filter(({ label }) => label && fold(label).includes(wanted))
+    .slice(0, limit);
+}
+/** Brings a place to the middle of the map, whole. */
+export function goToPlace({ client: { viewer } }: PageState, { center, radius }: Settled): void {
+  viewer.setView({ ...viewer.getView(), cx: center.x, cy: center.y, scale: (0.3 * query('#map')!.clientHeight) / radius });
 }
 
 export function namedThings(state: PageState, actions: PageActions): (wanted: string, limit: number) => Named[] {

@@ -1,4 +1,17 @@
 {
+ "Click the start of the road, then double-click its end. Clicks in between add waypoints; Escape gives up.": {
+  "fr": "Cliquez le départ de la route, puis double-cliquez son arrivée. Les clics entre les deux ajoutent des étapes ; Échap abandonne.",
+  "es": "Haga clic en el inicio del camino y doble clic en su final. Los clics intermedios añaden puntos de paso; Escape lo abandona.",
+  "pt": "Clique no início da estrada e faça duplo clique no fim. Os cliques intermédios acrescentam pontos de passagem; Escape desiste.",
+  "zh": "点击道路起点，然后双击终点。中间的点击会添加途经点；按 Esc 放弃。",
+  "ar": "انقر بداية الطريق ثم انقر نهايتها نقرًا مزدوجًا. تضيف النقرات بينهما نقاط مرور، ويلغي Escape الرسم.",
+  "ru": "Щёлкните начало дороги, затем дважды щёлкните её конец. Щелчки между ними добавляют промежуточные точки; Esc отменяет.",
+  "ja": "道の始点をクリックし、終点をダブルクリックします。途中のクリックで経由点を追加、Esc で中止します。",
+  "de": "Klicken Sie auf den Anfang der Straße und doppelklicken Sie auf ihr Ende. Klicks dazwischen fügen Wegpunkte hinzu; Esc bricht ab.",
+  "it": "Fai clic sull’inizio della strada, poi doppio clic sulla fine. I clic intermedi aggiungono tappe; Esc annulla.",
+  "ko": "길의 시작점을 클릭한 다음 끝점을 두 번 클릭하세요. 중간 클릭은 경유점을 추가하고, Esc는 취소합니다.",
+  "pl": "Kliknij początek drogi, a potem dwukrotnie jej koniec. Kliknięcia pomiędzy dodają punkty pośrednie; Esc rezygnuje."
+ },
  "Cadastre": {
   "fr": "Cadastre",
   "es": "Catastro",
@@ -999,19 +1012,6 @@
   "it": "Dal primo tratto, il codice non restituirà più questa mappa.",
   "ko": "첫 획부터 코드로는 더 이상 이 지도를 복원할 수 없습니다.",
   "pl": "Od pierwszego pociągnięcia pędzla kod nie będzie już odtwarzać tej mapy."
- },
- "The main town cannot be removed.": {
-  "fr": "La ville principale ne peut pas être retirée.",
-  "es": "La ciudad principal no se puede quitar.",
-  "pt": "A cidade principal não pode ser removida.",
-  "zh": "主城镇无法移除。",
-  "ar": "لا يمكن حذف البلدة الرئيسية.",
-  "ru": "Главный город убрать нельзя.",
-  "ja": "中心の町は削除できません。",
-  "de": "Die zentrale Stadt kann nicht entfernt werden.",
-  "it": "La città principale non può essere rimossa.",
-  "ko": "중심 마을은 제거할 수 없습니다.",
-  "pl": "Głównego miasta nie można usunąć."
  },
  "Simple interface": {
   "fr": "Interface simple",
@@ -4328,6 +4328,32 @@
   "ko": "월",
   "pl": "Miesiąc"
  },
+ "Make the roads": {
+  "fr": "Créer les routes",
+  "es": "Crear los caminos",
+  "pt": "Criar as estradas",
+  "zh": "生成道路",
+  "ar": "أنشئ الطرق",
+  "ru": "Проложить дороги",
+  "ja": "道をつくる",
+  "de": "Straßen anlegen",
+  "it": "Crea le strade",
+  "ko": "도로 만들기",
+  "pl": "Wytycz drogi"
+ },
+ "With no town on the map yet, the roads cross it from edge to edge. The towns made afterwards join them.": {
+  "fr": "Tant que la carte n’a pas de ville, les routes la traversent d’un bord à l’autre. Les villes créées ensuite s’y raccordent.",
+  "es": "Mientras el mapa no tenga ciudades, los caminos lo cruzan de borde a borde. Las ciudades creadas después se unen a ellos.",
+  "pt": "Enquanto o mapa não tem cidades, as estradas atravessam-no de ponta a ponta. As cidades criadas depois ligam-se a elas.",
+  "zh": "地图上还没有城镇时，道路从一侧边缘贯穿到另一侧。之后建立的城镇会与这些道路相连。",
+  "ar": "ما دامت الخريطة بلا مدن، تعبرها الطرق من حافة إلى حافة. والمدن التي تُنشأ بعدها تتصل بها.",
+  "ru": "Пока на карте нет городов, дороги пересекают её от края до края. Города, созданные позже, присоединяются к ним.",
+  "ja": "地図にまだ町がないうちは、道は端から端まで通り抜けます。あとからつくる町は、その道につながります。",
+  "de": "Solange die Karte keine Stadt hat, führen die Straßen von Rand zu Rand. Später angelegte Städte schließen sich ihnen an.",
+  "it": "Finché la mappa non ha città, le strade la attraversano da un bordo all’altro. Le città create dopo vi si collegano.",
+  "ko": "지도에 아직 도시가 없으면 도로는 한쪽 끝에서 다른 쪽 끝까지 가로지릅니다. 나중에 만든 도시는 이 도로와 이어집니다.",
+  "pl": "Dopóki na mapie nie ma miasta, drogi przecinają ją od krawędzi do krawędzi. Miasta założone później łączą się z nimi."
+ },
  "Make the roads again": {
   "fr": "Refaire les routes",
   "es": "Rehacer los caminos",
@@ -4457,5 +4483,57 @@
   "it": "Mostra la barra della vista",
   "ko": "보기 막대 표시",
   "pl": "Pokaż pasek widoku"
+ },
+ "Fields and woods": {
+  "fr": "Champs et bois",
+  "es": "Campos y bosques",
+  "pt": "Campos e bosques",
+  "zh": "田地与树林",
+  "ar": "الحقول والغابات",
+  "ru": "Поля и леса",
+  "ja": "畑と森",
+  "de": "Felder und Wälder",
+  "it": "Campi e boschi",
+  "ko": "밭과 숲",
+  "pl": "Pola i lasy"
+ },
+ "New building": {
+  "fr": "Nouveau bâtiment",
+  "es": "Edificio nuevo",
+  "pt": "Novo edifício",
+  "zh": "新建筑",
+  "ar": "مبنى جديد",
+  "ru": "Новое здание",
+  "ja": "新しい建物",
+  "de": "Neues Gebäude",
+  "it": "Nuovo edificio",
+  "ko": "새 건물",
+  "pl": "Nowy budynek"
+ },
+ "Choose a building, then click where it goes": {
+  "fr": "Choisissez un bâtiment, puis cliquez là où il va",
+  "es": "Elija un edificio y haga clic donde va",
+  "pt": "Escolha um edifício e clique onde ele vai",
+  "zh": "选择建筑，然后点击放置位置",
+  "ar": "اختر مبنى ثم انقر على مكانه",
+  "ru": "Выберите здание, затем щёлкните место для него",
+  "ja": "建物を選び、置く場所をクリックします",
+  "de": "Gebäude wählen, dann auf seinen Platz klicken",
+  "it": "Scegliete un edificio, poi fate clic dove va",
+  "ko": "건물을 고른 다음 놓을 곳을 클릭하세요",
+  "pl": "Wybierz budynek, a potem kliknij miejsce"
+ },
+ "Everything about this town": {
+  "fr": "Tout sur cette ville",
+  "es": "Todo sobre esta ciudad",
+  "pt": "Tudo sobre esta cidade",
+  "zh": "此城镇的全部设置",
+  "ar": "كل ما يخص هذه المدينة",
+  "ru": "Всё об этом городе",
+  "ja": "この町のすべて",
+  "de": "Alles zu dieser Stadt",
+  "it": "Tutto su questa città",
+  "ko": "이 도시의 모든 것",
+  "pl": "Wszystko o tym mieście"
  }
 }

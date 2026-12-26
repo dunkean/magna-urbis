@@ -237,7 +237,12 @@ export function pickMapRegion(map: HTMLElement, toWorld: (clientX: number, clien
     const up = (e: PointerEvent) => {
       if (pointer !== e.pointerId) return;
       e.stopPropagation();
-      done(e.type === 'pointerup' && world.length >= 3 ? world : undefined);
+      if (e.type === 'pointerup') return done(world.length >= 3 ? world : undefined);
+      // A second finger moves the map: the shape is drawn again from the next press.
+      pointer = undefined;
+      screen = [];
+      world = [];
+      draw();
     };
     layer.onpointerup = up;
     layer.onpointercancel = up;

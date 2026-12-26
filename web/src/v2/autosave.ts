@@ -311,6 +311,8 @@ export function mountNewButton(before: HTMLElement, beforeNew: () => Promise<voi
   document.getElementById('autosave-new')!.onclick = async () => {
     await beforeNew();
     clearAutosave();
-    location.replace(location.pathname + location.search.replace(/[?&]test=1/, ''));
+    const query = new URLSearchParams(location.search);
+    query.delete('test');
+    location.replace(`${location.pathname}?${query}`);
   };
 }

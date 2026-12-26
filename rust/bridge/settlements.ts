@@ -175,6 +175,16 @@ export interface RoadConfig {
   activityAccess?: boolean;
   /** Network nodes (tolls, ferries, inns, border posts) along the finished network (Rust default on). */
   networkNodes?: boolean;
+  /** Roads made before the places (Rust `roads::LandRoads`): the exits are joined across the map first, the places then join these roads. */
+  land?: LandRoads;
+}
+export interface LandRoads {
+  /** Culture of the land when the roads were made: their road profile. */
+  culture: string;
+  /** Exits of the automatic classes when the roads were made: the places added since do not change them. */
+  exits: ExitCounts;
+  /** Size of a rectangular map in the middle of the square raster. */
+  frame?: [number, number];
 }
 export const defaultRoadConfig = (): RoadConfig => ({ level: 'rural', surface: 'auto', culture: 'auto', density: 0.5, gradeWeight: 1, maxGrade: 0, crossingCost: 1, wobble: 1, sharing: 0.7, exits: { highway: 0, main: 1, local: 1, track: 0 }, activityAccess: true });
 export type RoadLevel = 'primitive' | 'rural' | 'developed' | 'imperial';

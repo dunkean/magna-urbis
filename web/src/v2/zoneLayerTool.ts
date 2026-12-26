@@ -66,7 +66,6 @@ registerMessages({
     en: 'Drag on the map to paint. Water, farms and towns are left out; Escape cancels the stroke.',
     fr: 'Glissez sur la carte pour peindre. L’eau, les fermes et les villes sont laissées de côté ; Échap annule le trait.',
   },
-  'Generate the settlements first: the map has no land use yet.': { en: 'Generate the settlements first: the map has no land use yet.', fr: 'Générez d’abord les peuplements : la carte n’a pas encore d’occupation du sol.' },
   'Click an outline to open its object.': { en: 'Click an outline to open its object.', fr: 'Cliquez sur un contour pour ouvrir son objet.' },
   'water under the cursor': { en: 'water under the cursor', fr: 'de l’eau sous le curseur' },
   'a farm under the cursor': { en: 'a farm under the cursor', fr: 'une ferme sous le curseur' },
@@ -92,6 +91,8 @@ export interface ZoneLayerToolApi {
   projection(): ScreenProjection;
   groundAt(sx: number, sy: number): Vec2 | undefined;
   getWorld(): World | undefined;
+  /** Finishes the terrain of which a stage is on screen; undefined when the map is whole. */
+  completePreview(): Promise<boolean> | undefined;
   busy(): boolean;
   inspectSubdivision(kind: 'quarter' | 'block' | 'parcel', p: Vec2, settlementKey?: string): boolean;
   inspectEntity(p: Vec2): void;
@@ -278,6 +279,14 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
     brushAt = undefined;
     mode = next;
     clearPreview();
+    const completing = next && next !== 'inspect' ? api.completePreview() : undefined;
+    if (completing) {
+      applying = true;
+      void completing.then(done => {
+        applying = false;
+        if (!done && mode === next) setMode(undefined);
+      });
+    }
     if (next === 'relief') setText(status, 'Water, farms and towns keep their ground. Rivers are not rerouted.');
     schedule();
     if (next === 'inspect' && !enabled.size) for (const id of ['quarters', 'blocks', 'parcels', 'landuse'] as ZoneLayerId[]) check(id);
@@ -447,7 +456,6 @@ export function mountZoneLayerTool(api: ZoneLayerToolApi): { refresh(): void } {
       }
       return;
     }
-    if (!stroke.world.landuse) return setText(status, 'Generate the settlements first: the map has no land use yet.');
     applying = true;
     try {
       if (!(await api.paintLand(stroke.path, stroke.radius, stroke.paint.land!))) setText(status, 'No dry, free ground under the brush.');

@@ -3,7 +3,11 @@ import { groundShapeRegionSteps, groundShapeSteps, type GroundShape } from '../s
 import { UrbanGroundCuts } from '../src/ui/urbanGroundCuts';
 import type { GroundShapeLot } from '../src/ui/urbanGroundShape';
 import { forestOccupation, forestOccupationRegion, withOccupationShapes, withOccupationShapesRegion } from '../src/ui/forestOccupation';
-import type { LandUseLayer } from '../src/gen/types';
+import type { LandUseLayer, World } from '../src/gen/types';
+import type { SteepRoad } from '../src/render/steepRoads';
+import { noteHeightPatch } from '../src/render/heightPatch';
+import { retainProductIdentity } from '../src/render/displayProduct';
+import { localEditRegions, localOccupationRegions, movedGround } from '../src/v2/localEditRegion';
 
 const rect = (x: number, y: number, w: number, d: number) => [
   { x, y },
@@ -30,6 +34,43 @@ describe('local edit regions', () => {
     // The blocks away from the edit are the previous ones.
     expect(region.drawn[before.index[0]]).toBe(before.drawn[before.index[0]]);
     expect(region.base).toBe(before);
+  });
+
+  it('follows a stroke of the relief brush inside its rectangle, the squeeze of the regional roads with it', () => {
+    const lots = [lot(100, 100), lot(600, 600)],
+      road = { path: [500, 560, 620, 680].map(y => ({ x: 520, y })), widths: [6, 6, 6, 6], role: 'regional' } as unknown as SteepRoad,
+      steep = (x: number): number => (x > 440 && x < 600 ? 1.2 * (x - 440) : x >= 600 ? 192 : 0),
+      brushed = (x: number, y: number): number => slope(x) + (y > 480 && y < 700 ? steep(x) - (x >= 600 ? 192 : 0) : 0),
+      before = run(groundShapeSteps(1024, [{ lots }], new UrbanGroundCuts(), slope, [road]))!,
+      whole = run(groundShapeSteps(1024, [{ lots }], new UrbanGroundCuts(), brushed, [road]))!,
+      region = run(groundShapeRegionSteps(before, [{ x0: 430, y0: 470, x1: 610, y1: 710 }], 1024, [{ lots }], new UrbanGroundCuts(), brushed, [road])) as GroundShape;
+    for (let y = 0; y < 1024; y += 7) for (let x = 0; x < 1024; x += 7) expect(region.drawnAt(x, y)).toBeCloseTo(whole.drawnAt(x, y), 6);
+    const nodes = (shape: GroundShape): number[] => [...shape.index].flatMap(layer => [...(shape.squeeze[layer] ?? [])]).filter(Boolean);
+    expect(nodes(region)).toEqual(nodes(whole));
+    expect(nodes(whole)).not.toEqual(nodes(before));
+  });
+  it('gives a relief stroke as an edit of the volumes that leaves the occupied ground alone', () => {
+    const data = new Float32Array(100 * 100),
+      moved = data.slice(),
+      layer = (height: Float32Array) => ({ rivers: [], v2NativeTerrain: { resolution: 100, width: 1000, height } }),
+      a = { mapSize: 1000, stats: {}, terrain: layer(data) } as unknown as World,
+      b = { ...a, terrain: layer(moved) } as unknown as World;
+    expect(localEditRegions(a, b)).toBeUndefined();
+    noteHeightPatch(data, moved, { x0: 20, y0: 30, x1: 24, y1: 33 });
+    retainProductIdentity(b.terrain, a.terrain);
+    const c = { ...b } as World;
+    expect(localEditRegions(a, c)).toEqual([{ x0: 170 - 24, y0: 270 - 24, x1: 280 + 24, y1: 370 + 24 }]);
+    expect(localOccupationRegions(a, c)).toEqual([]);
+  });
+  it('tells where water computed again moved the ground, and nothing when it moved nearly everywhere', () => {
+    const map = (height: Float32Array) => ({ mapSize: 640, stats: {}, terrain: { v2NativeTerrain: { resolution: 64, width: 640, height } } }) as unknown as World,
+      flat = new Float32Array(64 * 64),
+      banks = flat.slice();
+    banks[8 * 64 + 9] = -0.5;
+    banks[8 * 64 + 17] = -0.5;
+    banks[40 * 64 + 40] = 0.002;
+    expect(movedGround(map(flat), map(banks))).toEqual([{ x0: 50 - 24, y0: 50 - 24, x1: 270 + 24, y1: 190 + 24 }]);
+    expect(movedGround(map(flat), map(flat.map(() => 1)))).toBeUndefined();
   });
 
   it('rasterises the occupation and merges the buildings again only inside the region, as a whole raster would', () => {

@@ -473,7 +473,7 @@ describe('V2 city generation and display', () => {
     for (const style of PRESET_IDS) {
       const c = presetComposition(style),
         satellite = style.startsWith('satellite'),
-        roadLook = satellite ? 'rendered' : style.startsWith('parchment') ? 'wash' : 'ink',
+        roadLook = satellite ? 'rendered' : style.startsWith('parchment') || style === 'engraving' ? 'wash' : 'ink',
         retained = { ...c, networks: { roads: { ...c.networks.roads, visible: false, look: 'natural', surface: 'plan' }, water: { ...c.networks.water, visible: false, look: 'wash' } } };
       expect(() => validateComposition(retained)).not.toThrow();
       for (const target of ['view2d', 'view3d', 'export'] as const) {

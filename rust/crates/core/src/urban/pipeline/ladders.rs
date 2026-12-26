@@ -16,7 +16,7 @@ use std::sync::Weak;
 /// the hamlet floor (a farmstead is one reserved farm) to the town floor (a
 /// town's plan is sized by `footprint::capacity`, and its probe costs seconds).
 pub(in crate::urban) const HOUSED_FROM: u32 = 15;
-const HOUSED_BELOW: u32 = 1000;
+pub(super) const HOUSED_BELOW: u32 = 1000;
 
 /// Try the village on nearby, separately served ground before expanding the
 /// usual footprint down each available contour. Credit only households

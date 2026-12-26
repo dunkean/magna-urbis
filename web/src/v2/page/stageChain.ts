@@ -18,6 +18,7 @@ import type { StageDef, StageFamily } from '../stageRegistry';
 import { mountHeightmapSource } from '../heightmapLibrary';
 import { backendStatus } from '../settingsPanel';
 import { mountRegionControls } from '../regionControls';
+import { canMakeRegionalRoads, hasRegionalRoads, makeRegionalRoads } from './regionalRoads';
 import { mountMapControls } from '../mapControls';
 import { migrateUrbanSeeds, rerollTownEntrances, rerollUrbanSeeds } from '../urbanSeeds';
 import { rerollSeed } from '../../../../rust/bridge/generationSeed';
@@ -175,7 +176,7 @@ export function mountGenerationControls(state: PageState, actions: PageActions):
     onChange: actions.touchRecipe,
     getWorld: () => state.world,
     disabled: () => state.busy,
-    onReroute: () => void actions.generate('roads'),
+    roads: { make: () => void makeRegionalRoads(state, actions), made: () => hasRegionalRoads(state), ready: () => canMakeRegionalRoads(state) },
     onPickPosition: key => {
       window.dispatchEvent(new CustomEvent('v2-edit-mode', { detail: 'placement' }));
       state.pendingRegionPosition = key;

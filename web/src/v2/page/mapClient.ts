@@ -11,10 +11,12 @@ import { mountMeasureTool } from '../measureTool';
 import { mountPinTool } from '../pinTool';
 import { paintShoreOnMap } from './reshore';
 import { landShapes, mountLandEditSync, mountLandShape } from '../landShapes';
+import { completeTerrainPreview } from './view3d';
 import { mountConstructionLayers } from '../constructionLayers';
 import { mountZoneLayerTool } from '../zoneLayerTool';
 import type { ScreenProjection } from '../../render/world/camera';
 import type { World } from '../../gen/types';
+import { F as RUNTIME_FALLBACK } from '../runtimeChoices';
 import { $ } from './dom';
 
 export function mountMapClient(state: PageState, actions: PageActions): void {
@@ -65,6 +67,8 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     },
   );
 
+  state.client.onNativeLost = () => actions.toast(RUNTIME_FALLBACK.nativeLost);
+
   const groundAt = (sx: number, sy: number) => state.client.groundAt(sx, sy, $('#map').clientWidth, $('#map').clientHeight);
   mountMeasureTool({ map: $('#map'), canvas: state.canvas, slot: $('.view-strip'), readout: $('#cursor-readout'), projection: () => state.client.viewer.projection(), groundAt, getHeight: () => state.world?.terrain.height, getMapSize: () => state.world?.mapSize });
   mountPinTool({
@@ -90,6 +94,7 @@ export function mountMapClient(state: PageState, actions: PageActions): void {
     projection: () => state.client.viewer.projection(),
     groundAt,
     getWorld: () => (state.previewBase ? undefined : state.world),
+    completePreview: () => completeTerrainPreview(state, actions),
     busy: () => state.busy,
     inspectSubdivision: (kind, p, key) => actions.inspectSubdivision(kind, p, key),
     inspectEntity: p => actions.inspectEntity(p),
