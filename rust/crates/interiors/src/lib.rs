@@ -9,6 +9,7 @@
 mod check;
 mod cut;
 mod doors;
+mod furnish;
 mod geometry;
 mod halls;
 mod plain;
@@ -18,7 +19,6 @@ mod solve;
 
 pub use check::Fault;
 pub use geometry::Point;
-pub use solve::plan;
 
 use serde::{Deserialize, Serialize};
 
@@ -92,7 +92,7 @@ pub enum Use {
     Cell,
 }
 
-/// What stands in the great buildings, drawn on the plan and in 3D.
+/// What stands in the rooms, drawn on the plan and in 3D.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Item {
@@ -122,6 +122,10 @@ pub enum Item {
     Millstone,
     Fire,
     Bell,
+    Chest,
+    Barrel,
+    Stool,
+    Workbench,
 }
 impl Item {
     pub fn is_flat(self) -> bool {
@@ -206,6 +210,13 @@ pub struct Plan {
     pub fallback: u8,
     pub score: f64,
     pub faults: Vec<Fault>,
+}
+
+/// Rooms, stairs, hearths, doors, windows and furniture of a building. The same card and seed give the same plan.
+pub fn plan(card: &Card, seed: &str) -> Plan {
+    let mut plan = solve::plan(card, seed);
+    furnish::complete(card, &mut plan);
+    plan
 }
 
 /// Thickness (m) of an outer wall, inside the outline of the map, and of a partition.
@@ -304,6 +315,34 @@ mod tests {
             assert!(!ground.furniture.is_empty(), "{role}: nothing in it");
             for f in &ground.furniture {
                 assert!(f.outline.iter().all(|p| p.x.hypot(p.y) < r - 0.2), "{role}: {:?} in the wall", f.kind);
+            }
+        }
+    }
+
+    #[test]
+    fn nothing_stands_in_a_doorway() {
+        let one = |role: &str, bodies| Card { id: role.into(), role: role.into(), bodies, entrance: at(5.0, -3.0), neighbours: vec![] };
+        // The last house is out of square: its rooms meet at sharp corners, a door of one beside the furniture of another.
+        let askew = Body { outline: vec![at(0.0, 0.0), at(13.0, 2.5), at(11.0, 12.0), at(-2.0, 9.0)], floors: 2, eave: None };
+        let cards = [
+            tavern(),
+            one("dwelling.house", vec![body(0.0, 0.0, 8.0, 10.0, 2)]),
+            one("dwelling.shop", vec![body(0.0, 0.0, 7.0, 12.0, 3)]),
+            one("civic.townhall", vec![body(0.0, 0.0, 16.0, 11.0, 2)]),
+            one("defence.castle", vec![body(0.0, 0.0, 12.0, 14.0, 3)]),
+            one("storage.warehouse", vec![body(0.0, 0.0, 14.0, 9.0, 2)]),
+            one("dwelling.house", vec![askew]),
+        ];
+        for card in &cards {
+            for seed in 0..4 {
+                let plan = plan(card, &seed.to_string());
+                for (s, storey) in plan.storeys.iter().enumerate() {
+                    let ways: Vec<_> = storey.doors.iter().map(|d| doors::clearance(d, storey.wall.unwrap_or(OUTER_WALL), 2.0)).collect();
+                    // Pillars carry the arches they stand in.
+                    for f in storey.furniture.iter().filter(|f| !f.kind.is_flat() && f.kind != Item::Pillar) {
+                        assert!(!ways.iter().any(|w| geometry::overlap(&f.outline, w, 0.03)), "{} {seed}, storey {s}: {:?} in a doorway", card.role, f.kind);
+                    }
+                }
             }
         }
     }

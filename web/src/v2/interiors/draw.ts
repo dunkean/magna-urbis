@@ -2,7 +2,7 @@
 import { floorOf, type FloorLook } from './floors';
 import { ROOM_LOOK } from './rooms';
 import { OUTER_WALL, PARTITION, type InteriorPlan, type PlanDoor, type PlanRoom, type PlanStorey, type Point } from './contract';
-import { paintFurniture } from './furniture';
+import { fittingLook, paintFurniture } from './furniture';
 import { alongWall, insideRing, isArch, stretches, wallsOf, type Wall } from './walls';
 
 type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
@@ -127,10 +127,11 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'butt';
-  paintFurniture(ctx, storey.grounds);
+  const look = fittingLook(plan);
+  paintFurniture(ctx, look, storey.grounds);
   for (const { kind, outline } of storey.rooms) {
     const [flat] = ROOM_LOOK[kind],
-      [real, look] = floorOf(plan.culture, kind);
+      [real, floor] = floorOf(plan.culture, kind);
     ctx.beginPath();
     trace(ctx, outline);
     ctx.fillStyle = floors ? real : flat;
@@ -139,7 +140,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
     ctx.strokeStyle = ctx.fillStyle;
     ctx.lineWidth = 0.04;
     ctx.stroke();
-    if (floors) paintFloor(ctx, outline, look);
+    if (floors) paintFloor(ctx, outline, floor);
   }
   if (squares) {
     ctx.save();
@@ -155,7 +156,7 @@ export function paintStorey(ctx: Ctx, plan: InteriorPlan, index: number, { floor
     ctx.stroke();
     ctx.restore();
   }
-  paintFurniture(ctx, storey.furniture);
+  paintFurniture(ctx, look, storey.furniture);
   const ground = index === 0;
   for (const { outline } of storey.hearths) {
     const c = middle(outline);

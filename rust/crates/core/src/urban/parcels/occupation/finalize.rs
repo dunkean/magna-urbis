@@ -34,11 +34,12 @@ pub(super) fn finish(shape: &Shape, pieces: Vec<Piece>, wing: f64) -> Vec<(Shape
     let minimum = |label: &str| match label {
         "building" | "range" => wing - 1e-6,
         // These roofed ranges need a usable interior width. Fixtures such as
-        // wheels and curtain walls keep their own 1.5 m minimum below.
+        // wheels and curtain walls keep their own 1.5 m minimum below: one drawn
+        // at exactly that must stand whatever way its lot is turned.
         "lean-rear" | "nave" => 2.5 - 1e-6,
         l if super::super::ruins::is_ruin(l) => 0.3,
         l if light(l) => super::super::super::forms::plan::min_side(l) - 1e-6,
-        _ => 1.5,
+        _ => 1.5 - 1e-6,
     };
     let valid = |s: &Shape, label: &str| {
         let min = minimum(label);

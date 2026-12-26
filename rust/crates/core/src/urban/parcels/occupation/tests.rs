@@ -2153,3 +2153,15 @@ fn needled_ground_welds_without_overlay_panic() {
     let largest = parts.iter().map(area).fold(0.0, f64::max);
     assert!(total >= largest - 0.01 && total <= parts.iter().map(area).sum::<f64>() + 0.01, "{total}");
 }
+
+/// A castle lost sides of its curtain: walls drawn at exactly the least thickness, a hair under it once turned.
+#[test]
+fn a_curtain_wall_stands_whatever_way_its_lot_is_turned() {
+    let ground = Shape { outer: vec![Point { x: 0.0, y: 0.0 }, Point { x: 5000.0, y: 0.0 }, Point { x: 5000.0, y: 5000.0 }, Point { x: 0.0, y: 5000.0 }], holes: vec![] };
+    for k in 0..360 {
+        let (sin, cos) = (f64::from(k) * 0.0174).sin_cos();
+        let at = |s: f64, t: f64| Point { x: 2703.7 + s * cos - t * sin, y: 2327.8 + s * sin + t * cos };
+        let wall = vec![at(0.0, 0.0), at(46.0, 0.0), at(46.0, 1.5), at(0.0, 1.5)];
+        assert_eq!(finish(&ground, vec![(wall, None, "wall")], 3.0).len(), 1, "turned {k}");
+    }
+}

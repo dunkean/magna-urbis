@@ -4,6 +4,9 @@ import type { InteriorCard, InteriorPlan } from './contract';
 /** Few workers: the plans of a battlemap come together, and the machine keeps its breath. */
 const WORKERS = (globalThis.navigator?.hardwareConcurrency ?? 4) > 8 ? 3 : 2,
   KEPT = 1500;
+/** Cultures living in round tents of felt or skins: a door and a smoke hole, no window. A long house among them keeps its own. */
+const TENTS = new Set(['mongol-ordu', 'nomad-camp', 'native-plains', 'siberian-camp', 'inuit-camp']);
+const isTent = ({ culture = '', bodies }: InteriorCard): boolean => TENTS.has(culture) && bodies.length === 1 && bodies[0].outline.length > 6;
 interface Hand {
   worker: Worker;
   waiting: number;
@@ -53,7 +56,7 @@ export function interiorPlan(card: InteriorCard, draw = 0): Promise<InteriorPlan
     const free = hands.find(hand => !hand.waiting) ?? (hands.length < WORKERS ? hire() : [...hands].sort((a, b) => a.waiting - b.waiting)[0]),
       job = ++last;
     free.waiting++;
-    jobs.set(job, { resolve: plan => resolve({ ...plan, culture }), reject, hand: free });
+    jobs.set(job, { resolve: plan => resolve({ ...plan, culture, ...(isTent(card) && { storeys: plan.storeys.map(storey => ({ ...storey, windows: [] })) }) }), reject, hand: free });
     free.worker.postMessage({ job, card: text, seed: String(draw) });
   });
   kept.set(key, plan);

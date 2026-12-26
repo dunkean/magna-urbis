@@ -6,7 +6,7 @@ import type { House } from './card';
 import { PARTITION, type InteriorPlan, type Point } from './contract';
 import { axisOf } from './draw';
 import { FLOOR_LOOKS, floorOf } from './floors';
-import { FITTINGS, pillow, shrunk } from './furniture';
+import { fittingLook, isLivedIn, pillow, shrunk } from './furniture';
 import { layOf } from './sheet';
 import { alongWall, insideRing, isArch, isPlanned, stretches, wallsOf, type Wall } from './walls';
 
@@ -52,8 +52,8 @@ export interface HouseModel {
   corners: readonly Point[];
 }
 
-/** A ring pushed outwards. */
-function widened(ring: readonly Point[], by: number): Point[] {
+/** A ring pushed outwards, or inwards. */
+export function widened(ring: readonly Point[], by: number): Point[] {
   const turn = polygonArea(ring) > 0 ? 1 : -1,
     out = ring.map((a, i) => {
       const b = ring[(i + 1) % ring.length],
@@ -67,9 +67,10 @@ function widened(ring: readonly Point[], by: number): Point[] {
   });
 }
 
-/** `onMap`: stands on the map among its neighbours, instead of on a ground of its own. */
-export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: number, facade: Rgb, onMap = false): HouseModel {
+/** `onMap`: stands on the map among its neighbours, instead of on a ground of its own. `bare`: a house too far to see its furniture. */
+export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: number, facade: Rgb, onMap = false, bare = false): HouseModel {
   const out: number[] = [],
+    lookOf = fittingLook(plan),
     all = card.bodies.flatMap(body => body.outline),
     [x0, y0, x1, y1] = [Math.min(...all.map(p => p.x)), Math.min(...all.map(p => p.y)), Math.max(...all.map(p => p.x)), Math.max(...all.map(p => p.y))],
     centre = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 },
@@ -122,7 +123,7 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
   card.bodies.forEach(({ outline }, i) => isPlanned(outline, plan) || block(outline, 0, Math.min(eaves[i], floorAt(shown) + CUT), BESIDE, COVER));
   // A terrace ends a step under the floor it bears.
   for (const { kind, outline } of plan.storeys[0].grounds ?? []) {
-    const { colour, height, inner } = FITTINGS[kind],
+    const { colour, height, inner } = lookOf(kind),
       high = kind === 'stage' ? height : 0.12;
     block(outline, 0, high, STONE, rgb(colour));
     if (inner) block(shrunk(outline, inner[1]), high, high + 0.01, rgb(inner[0]));
@@ -228,8 +229,8 @@ export function houseModel({ card, eaves }: House, plan: InteriorPlan, shown: nu
         spot = (t: number, y: number): V3 => [a.x + (b.x - a.x) * t + n.x * 0.01, base + y, a.y + (b.y - a.y) * t + n.y * 0.01];
       face([spot(0.18, 0.05), spot(0.82, 0.05), spot(0.82, 0.85), spot(0.18, 0.85)], [n.x, 0, n.y], FIRE, undefined, GLOW);
     }
-    for (const { kind, outline } of storey.furniture ?? []) {
-      const { colour, height, inner } = FITTINGS[kind],
+    for (const { kind, outline } of (bare && isLivedIn(plan) ? [] : storey.furniture) ?? []) {
+      const { colour, height, inner } = lookOf(kind),
         high = Math.min(top, base + height),
         hue = rgb(colour),
         lid = kind === 'bed' ? pillow(outline) : inner && shrunk(outline, inner[1]);

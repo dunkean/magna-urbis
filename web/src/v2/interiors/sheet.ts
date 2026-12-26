@@ -40,12 +40,21 @@ export function layOf(card: InteriorCard, plan: InteriorPlan, margin = 1): Lay {
     main = [...bodies].sort((a, b) => Math.abs(polygonArea(b)) - Math.abs(polygonArea(a)))[0],
     axis = orientedBox(main)?.axis ?? { x: 1, y: 0 },
     front = plan.storeys[0].doors.find(door => door.front)?.at ?? card.entrance,
-    rings = plan.storeys.flatMap(storey => storey.rooms.map(room => room.outline)),
+    rooms = plan.storeys.flatMap(storey => storey.rooms.flatMap(room => room.outline)),
+    // The wall round the yard of a keep stands outside every room.
+    beside = card.bodies.filter(body => !isPlanned(body.outline, plan)).flatMap(body => body.outline),
     turned = (angle: number): Lay => {
       const [c, s] = [Math.cos(angle), Math.sin(angle)],
         put = ({ x, y }: Point): Point => ({ x: x * c - y * s, y: x * s + y * c }),
-        all = rings.flat().map(put),
-        [x0, y0, x1, y1] = [Math.min(...all.map(p => p.x)), Math.min(...all.map(p => p.y)), Math.max(...all.map(p => p.x)), Math.max(...all.map(p => p.y))];
+        box = (points: readonly Point[]): number[] => {
+          const all = points.map(put);
+          return [Math.min(...all.map(p => p.x)), Math.min(...all.map(p => p.y)), Math.max(...all.map(p => p.x)), Math.max(...all.map(p => p.y))];
+        },
+        size = ([a, b, c, d]: number[]): number => Math.max(c - a, d - b),
+        near = box(rooms),
+        whole = box([...rooms, ...beside]),
+        // A long curtain would leave the rooms too small to read.
+        [x0, y0, x1, y1] = size(whole) > 2.5 * size(near) ? near : whole;
       return { angle, x: x0 - margin, y: y0 - margin, width: x1 - x0 + 2 * margin, height: y1 - y0 + 2 * margin, put };
     },
     lays = [0, 1, 2, 3].map(k => turned(-Math.atan2(axis.y, axis.x) + (k * Math.PI) / 2)),
@@ -181,6 +190,7 @@ export function storeySheet(card: InteriorCard, plan: InteriorPlan, index: numbe
     canvas,
     scene(image) {
       const { walls, doors, fires } = obstacles(plan.storeys[index], index === 0),
+        yard = index ? [] : card.bodies.filter(body => !isPlanned(body.outline, plan)).flatMap(({ outline }) => outline.map((a, i): Segment => [a, outline[(i + 1) % outline.length]])),
         put = (p: Point): Point => {
           const q = lay.put(p);
           return { x: (q.x - lay.x) / square, y: (q.y - lay.y) / square };
@@ -188,7 +198,7 @@ export function storeySheet(card: InteriorCard, plan: InteriorPlan, index: numbe
       return {
         format: 0.3,
         resolution: { map_origin: { x: 0, y: 0 }, map_size: { x: across, y: down }, pixels_per_grid: pixels },
-        line_of_sight: walls.map(wall => wall.map(put)),
+        line_of_sight: [...walls, ...yard].map(wall => wall.map(put)),
         objects_line_of_sight: [],
         portals: doors.map(door => {
           const [a, b] = door.map(put);

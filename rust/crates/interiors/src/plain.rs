@@ -261,7 +261,7 @@ pub fn plan(card: &Card, seed: &str) -> Plan {
             Some((cell, if fixed.clear(p, d, w) { p } else { doors::beside(cell, &borders, &fixed, (p, d, w)).unwrap_or(p) }, d, w))
         }) };
         let doors = doors::tree(&spaces, &borders, &fixed, entry, s == 0);
-        // A building for the public shows what it is for; a house keeps the plain rooms of the others.
+        // A building for the public shows what it is for; `furnish` sees to the rooms of a house.
         let furniture: Vec<Fitting> = if kind.name == "house" && !round { vec![] } else {
             let zones: Vec<(usize, &[Point])> = spaces.iter().enumerate().map(|(i, s)| (i + 1, s.ring.as_slice())).collect();
             let things = spaces.iter().enumerate().flat_map(|(i, s)| furniture(s.kind, &s.ring, OUTER_WALL).into_iter().map(move |(item, outline)| (i + 1, item, outline)));

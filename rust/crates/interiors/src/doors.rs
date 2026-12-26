@@ -1,7 +1,7 @@
 //! The walls between cells, and what opens in them: hearths first, then doors by rule, then windows.
 use crate::cut::{CLEAR, Flight, Part};
 use crate::geometry::{Point, at, contains, dir, dist, dot, edges, lerp, overlap, quad, side, step, to_segment};
-use crate::{Door, OUTER_WALL, Use, Window};
+use crate::{Door, OUTER_WALL, PARTITION, Use, Window};
 
 #[derive(Clone, Debug)]
 pub struct Space {
@@ -404,6 +404,19 @@ fn crosses(a: Point, b: Point, ring: &[Point]) -> bool {
     let inner: Vec<Point> = ring.iter().map(|&p| lerp(c, p, 0.7)).collect();
     let sides: Vec<f64> = inner.iter().map(|&p| side(a, b, p)).collect();
     sides.iter().any(|&s| s > 0.0) && sides.iter().any(|&s| s < 0.0)
+}
+
+/// The widest opening (m) that is still shut by a leaf.
+const LEAF: f64 = 1.7;
+
+/// The floor a doorway needs on both sides of its wall: the leaf turns in it, and one walks through. An opening too wide
+/// for a leaf needs a little less, and past 3 m its middle is enough: `arch` metres of it.
+pub fn clearance(door: &Door, wall: f64, arch: f64) -> Vec<Point> {
+    let leaf = if door.width > LEAF { 0.75 } else { door.width.clamp(0.75, 0.95) };
+    let deep = leaf + if door.rooms.1.is_some() { PARTITION / 2.0 } else { wall };
+    let wide = if door.width > 3.0 { arch } else { door.width };
+    let v = at(-door.along.y, door.along.x);
+    quad(step(step(door.at, door.along, -wide / 2.0), v, -deep), door.along, v, wide, 2.0 * deep)
 }
 
 pub fn windows(spaces: &[Space], borders: &[Border], doors: &[Door], fixed: &Fixed) -> Vec<Window> {

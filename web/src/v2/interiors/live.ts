@@ -30,7 +30,10 @@ const DEPTHS = [30, 380, 120] as const,
 const MOST = 600,
   BESIDE = 60,
   TOGETHER = 5,
-  REST_MS = 160;
+  REST_MS = 160,
+  /** The houses with their furniture: those nearest to the middle of the view, and no further (m) than this. */
+  FURNISHED = 70,
+  REACH_FURNISHED = 65;
 const STOREYS = [M.ground, M.first, M.second, M.third];
 
 interface Near {
@@ -173,21 +176,22 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
       seen = ({ at, away }: Near): boolean => away < reach && (turned || (Math.abs(at.x - view.cx) < wide + 25 && Math.abs(at.y - view.cy) < high + 25)),
       found = around.filter(one => seen(one) && hasInterior(roleOf(one.building))).slice(0, MOST),
       ready = new Map<string, OpenHouseMesh>(),
-      asked: { one: Near; draw: number; key: string; kept: Map<string, OpenHouseMesh | null> }[] = [];
+      asked: { one: Near; draw: number; bare: boolean; key: string; kept: Map<string, OpenHouseMesh | null> }[] = [];
     let telling = 0;
     const tell = (): void => {
       telling = 0;
       if (own === turn) show([...ready.values()]);
     };
-    for (const one of found) {
+    for (const [rank, one] of found.entries()) {
       const { building } = one,
+        bare = rank >= FURNISHED || one.away > REACH_FURNISHED,
         draw = state.settings.interiors?.[building.id] ?? 0,
-        key = `${storey}/${draw}`,
+        key = `${storey}/${draw}/${bare}`,
         kept = meshes.get(building) ?? new Map<string, OpenHouseMesh | null>(),
         known = kept.get(key);
       meshes.set(building, kept);
       if (known) ready.set(building.id, known);
-      if (known === undefined) asked.push({ one, draw, key, kept });
+      if (known === undefined) asked.push({ one, draw, bare, key, kept });
     }
     waiting = asked.length;
     // A few at a time, so that a view one leaves does not keep the workers from the next one.
@@ -201,7 +205,7 @@ export function mountLiveRoofs(state: PageState, actions: PageActions): LiveRoof
         if (!plan || plan.fallback > 1 || !plan.storeys[0]?.rooms.length) job.kept.set(job.key, null);
         else {
           const level = Math.min(storey, plan.storeys.length - 1),
-            model = houseModel(house, plan, level, rgb(facadeOf(building)), true),
+            model = houseModel(house, plan, level, rgb(facadeOf(building)), true, job.bare),
             mesh: OpenHouseMesh = { id: building.id, key: `${job.key}/${meshKey++}`, data: risen(model.data), count: model.count, x: model.centre.x, y: model.centre.y, radius: model.radius, corners: model.corners };
           job.kept.set(job.key, mesh);
           ready.set(building.id, mesh);

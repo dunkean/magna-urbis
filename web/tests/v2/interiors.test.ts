@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { InteriorCard, InteriorPlan, Point } from '../../src/v2/interiors/contract';
 import { openScene } from '../../src/v2/interiors/battle';
 import { houseModel, STRIDE } from '../../src/v2/interiors/model';
-import { obstacles } from '../../src/v2/interiors/sheet';
+import { layOf, obstacles } from '../../src/v2/interiors/sheet';
 import { wallsOf } from '../../src/v2/interiors/walls';
 
 const ring = (x: number, y: number, w: number, h: number): Point[] => [
@@ -52,6 +52,13 @@ describe('the inside of a house', () => {
     expect(doors.map(length).sort()).toEqual([expect.closeTo(0.8), expect.closeTo(1)]);
     expect(fires).toEqual([{ x: expect.closeTo(0.6), y: expect.closeTo(2.7) }]);
   });
+  it('shows the wall round the yard of a keep, but keeps its size beside a long curtain', () => {
+    const bar = (x: number, y: number, w: number, h: number) => ({ outline: ring(x, y, w, h), floors: 1 }),
+      size = (...bars: ReturnType<typeof bar>[]): number[] => (({ width, height }) => [width, height])(layOf({ ...card, bodies: [...card.bodies, ...bars] }, plan));
+    expect(size()).toEqual([expect.closeTo(12), expect.closeTo(8)]);
+    expect(size(bar(-4, -4, 18, 1.2), bar(-4, 8.8, 18, 1.2), bar(-4, -2.8, 1.2, 11.6), bar(12.8, -2.8, 1.2, 11.6))).toEqual([expect.closeTo(20), expect.closeTo(16)]);
+    expect(size(bar(10, 2, 60, 1.2))).toEqual([expect.closeTo(12), expect.closeTo(8)]);
+  });
   it('puts the rooms of an opened house in the scene in place of its outline', () => {
     const outline = (building: string) => ({ outer: ring(0, 0, 10, 6), holes: [], building }),
       closed = { objects: { doors: [{ a: { x: 1, y: 6 }, b: { x: 2, y: 6 }, building: 'house', width: 1 }], lights: [], outlines: [outline('house'), outline('church')], low: [], high: [] }, town: { walls: [], gates: [] } } as unknown as Parameters<typeof openScene>[0],
@@ -61,6 +68,20 @@ describe('the inside of a house', () => {
     expect(open.town.gates).toHaveLength(2);
     expect(open.town.walls.length).toBeGreaterThan(4);
     expect(open.objects.lights).toHaveLength(1);
+  });
+  it('opens a tower of the town wall, which no longer runs through it', () => {
+    const tower = { ...house, card: { ...card, id: 'city3d-wall:0:0:tower:0', role: 'defence.tower' } },
+      line = {
+        points: [
+          { x: -20, y: 3 },
+          { x: 30, y: 3 },
+        ],
+        closed: false,
+      },
+      closed = { objects: { doors: [], lights: [], outlines: [], low: [], high: [] }, town: { walls: [line], gates: [] } } as unknown as Parameters<typeof openScene>[0],
+      through = (id: typeof tower): number => openScene(closed, [{ house: id, plan }]).town.walls.filter(({ points }) => points[0].y === 3 && points[1].y === 3 && Math.abs(points[1].x - points[0].x) > 12).length;
+    expect(through(tower)).toBe(2);
+    expect(openScene(closed, [{ house: tower, plan }]).town.walls[0].points[1].x).toBeCloseTo(0.18);
   });
   it('builds a finite cutaway, no higher than a head above the storey shown', () => {
     const { data, count, floor } = houseModel(house, plan, 0, [0.5, 0.4, 0.3]);

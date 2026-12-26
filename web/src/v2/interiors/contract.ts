@@ -42,8 +42,36 @@ export type RoomUse =
   | 'tower'
   | 'stage'
   | 'cell';
-/** What stands in the great buildings (rust/crates/interiors: halls.rs). */
-export type FittingKind = 'dais' | 'stage' | 'sand' | 'rug' | 'pool' | 'pillar' | 'altar' | 'pulpit' | 'niche' | 'statue' | 'font' | 'bench' | 'tier' | 'table' | 'desk' | 'shelf' | 'counter' | 'throne' | 'bed' | 'crates' | 'stall' | 'millstone' | 'fire' | 'bell';
+/** What stands in the rooms (rust/crates/interiors: halls.rs, furnish.rs). */
+export type FittingKind =
+  | 'dais'
+  | 'stage'
+  | 'sand'
+  | 'rug'
+  | 'pool'
+  | 'pillar'
+  | 'altar'
+  | 'pulpit'
+  | 'niche'
+  | 'statue'
+  | 'font'
+  | 'bench'
+  | 'tier'
+  | 'table'
+  | 'desk'
+  | 'shelf'
+  | 'counter'
+  | 'throne'
+  | 'bed'
+  | 'crates'
+  | 'stall'
+  | 'millstone'
+  | 'fire'
+  | 'bell'
+  | 'chest'
+  | 'barrel'
+  | 'stool'
+  | 'workbench';
 export interface PlanFitting {
   kind: FittingKind;
   outline: Point[];

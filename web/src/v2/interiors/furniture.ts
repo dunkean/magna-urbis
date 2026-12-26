@@ -1,5 +1,5 @@
-/** What stands in the great buildings: pews and altars, stalls, shelves, pools. One table for the plan and for the 3D view. */
-import type { FittingKind, PlanFitting, Point } from './contract';
+/** What stands in the rooms: beds and tables, pews and altars, stalls, shelves, pools. One table for the plan and for the 3D view. */
+import type { FittingKind, InteriorPlan, PlanFitting, Point } from './contract';
 
 /** Colour from above, height (m), and the marks drawn on it. */
 interface Look {
@@ -12,7 +12,7 @@ interface Look {
   /** On the line of the walls: as dark as they are. */
   stone?: boolean;
 }
-export const FITTINGS: Readonly<Record<FittingKind, Look>> = {
+const FITTINGS: Readonly<Record<FittingKind, Look>> = {
   dais: { colour: '#dcc7a2', height: 0.18 },
   stage: { colour: '#b98a58', height: 0.8, ribs: 0.5 },
   sand: { colour: '#e6cf98', height: 0.02 },
@@ -37,7 +37,34 @@ export const FITTINGS: Readonly<Record<FittingKind, Look>> = {
   millstone: { colour: '#a7a49b', height: 0.7, inner: ['#5d5a54', 0.24] },
   fire: { colour: '#5c4a40', height: 0.35, inner: ['#ef7c2c', 0.66] },
   bell: { colour: '#b98a35', height: 1.3, inner: ['#6e4d18', 0.5] },
+  chest: { colour: '#7d4f2a', height: 0.55, inner: ['#a06c3c', 0.72] },
+  barrel: { colour: '#5f3f24', height: 0.9, inner: ['#a87c4a', 0.74] },
+  stool: { colour: '#8a5a33', height: 0.45 },
+  workbench: { colour: '#8f6a41', height: 0.88, ribs: 0.5 },
 };
+/** Where one sits and sleeps on the floor: mats and cushions around a low table. */
+const ON_THE_FLOOR = new Set(
+  (
+    'medina al-andalus oasis-caravan hadhrami-tower persian ottoman sahel hausa-kano ksar-oasis nubian-fortified mesopotamian levantine-tell indus-planned yoruba kraal great-zimbabwe ethiopian-highland ' +
+    'native-iroquoian guarani-village mississippian budj-bim native-pueblo native-plains siberian-camp inuit-camp nomad-camp mongol-ordu japanese-jokamachi korean newar himalayan-terraces tibetan-monastery ' +
+    'indian-temple dravidian-temple rajput-fort khmer bagan javanese-courts stilt-town maori-pa pnw-plank-village swahili-stone-town aztec maya inca lizardfolk-swamp'
+  ).split(' '),
+);
+const LOW: Partial<Record<FittingKind, Look>> = {
+  table: { colour: '#9a6536', height: 0.34 },
+  bench: { colour: '#b0573f', height: 0.1, ribs: 0.62 },
+  stool: { colour: '#b0573f', height: 0.12, inner: ['#cf8a5c', 0.6] },
+  bed: { colour: '#b79a6c', height: 0.14, inner: ['#f1ece0', 0.5] },
+  desk: { colour: '#96683a', height: 0.34, inner: ['#efe6cf', 0.45] },
+};
+/** The houses, shops, inns and farms, against the great buildings. */
+const LIVED_IN = new Set<InteriorPlan['recipe']>(['inn', 'tavern', 'house', 'shop', 'craft', 'mansion', 'farm', 'lodging']);
+export const isLivedIn = ({ recipe }: Pick<InteriorPlan, 'recipe'>): boolean => LIVED_IN.has(recipe);
+/** How the things of a plan look in its culture. */
+export function fittingLook(plan: Pick<InteriorPlan, 'recipe' | 'culture'>): (kind: FittingKind) => Look {
+  const low = isLivedIn(plan) && ON_THE_FLOOR.has(plan.culture ?? '');
+  return kind => (low && LOW[kind]) || FITTINGS[kind];
+}
 /** Shows its frame rather than its top: a horse stands in it. */
 const HOLLOW = 'stall';
 
@@ -48,7 +75,7 @@ export const shrunk = (ring: readonly Point[], by: number): Point[] => {
 };
 
 /** `ctx` counts in map metres. */
-export function paintFurniture(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, furniture: readonly PlanFitting[] = []): void {
+export function paintFurniture(ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D, look: (kind: FittingKind) => Look, furniture: readonly PlanFitting[] = []): void {
   const trace = (ring: readonly Point[]): void => {
     ctx.beginPath();
     ring.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
@@ -57,7 +84,7 @@ export function paintFurniture(ctx: CanvasRenderingContext2D | OffscreenCanvasRe
   ctx.save();
   ctx.lineJoin = 'round';
   for (const { kind, outline } of furniture) {
-    const { colour, ribs, inner, stone } = FITTINGS[kind];
+    const { colour, ribs, inner, stone } = look(kind);
     trace(outline);
     ctx.fillStyle = colour;
     ctx.fill();

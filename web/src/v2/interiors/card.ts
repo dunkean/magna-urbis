@@ -105,7 +105,8 @@ const around = (rings: readonly Point[][], others: Iterable<readonly Point[]>): 
 /** The use of a farm building or of a lone site of the countryside, in the words of the towns. */
 const rural = (use: string): string => (/house|dwell|cottage|hall|lodge|manor/.test(use) ? 'dwelling.farm' : /stable|byre|cow|sty|sheep/.test(use) ? 'commerce.stable' : /barn|granary|shed|store|dovecote|loft/.test(use) ? 'storage.barn' : `rural.${use || 'workshop'}`);
 interface Described {
-  programme?: { role?: string | null };
+  /** `use`: of a building of a real town, which has no programme of ours. */
+  programme?: { role?: string | null; use?: string };
   sitePart?: { use?: string; installation?: boolean };
   function?: string;
 }
@@ -113,7 +114,7 @@ export function roleOf(building: object): string {
   const { programme, sitePart, function: purpose } = building as Described;
   // A heap, a rack or a kiln has no room.
   if (sitePart) return sitePart.installation ? '' : rural(sitePart.use ?? '');
-  return programme?.role || (purpose === 'domestic' ? 'dwelling.house' : '');
+  return programme?.role || (programme?.use ?? (purpose === 'domestic' ? 'dwelling.house' : ''));
 }
 
 const lone = new WeakMap<object, { key: unknown[]; list: PlacedBuilding[] }>();
@@ -175,5 +176,7 @@ export function placedHouse(placed: PlacedBuilding, others: readonly PlacedBuild
     walls = function* () {
       for (const other of others) if (other !== placed && other.function !== 'open_space') for (const shape of other.footprint) yield shape.outer;
     };
-  return houseOf(placed, role, around(rings, walls()), floors, height);
+  // The import knows no door.
+  const doorless = (placed as Described).programme?.use !== undefined;
+  return houseOf(doorless ? { ...placed, entrance: undefined as unknown as Point } : placed, role, around(rings, walls()), floors, height);
 }

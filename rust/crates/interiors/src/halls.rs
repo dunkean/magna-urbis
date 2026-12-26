@@ -1451,7 +1451,7 @@ pub fn furniture(kind: Use, ring: &[Point], wall: f64) -> Vec<(Item, Vec<Point>)
 }
 
 /// A wall as thick as it is, on the inner side of an outline or astride a partition.
-fn wall_band(b: &Border, wall: f64) -> Vec<Point> {
+pub fn wall_band(b: &Border, wall: f64) -> Vec<Point> {
     let v = Way::new(dir(b.p, b.q));
     let (l, a, c) = (b.length(), v.a(b.p), v.b(b.p));
     if b.b.is_none() { v.quad(a + l / 2.0, c + wall / 2.0, l, wall) } else { v.quad(a + l / 2.0, c, l, PARTITION) }
@@ -1459,7 +1459,7 @@ fn wall_band(b: &Border, wall: f64) -> Vec<Point> {
 /// Keeps what stands inside its room, clear of the walls, the doors, the stairs and the things before it.
 pub fn fit(things: impl Iterator<Item = (usize, Item, Vec<Point>)>, rings: &[(usize, &[Point])], borders: &[Border], doors: &[Door], flights: &[Flight], wall: f64) -> Vec<Fitting> {
     let bands: Vec<Vec<Point>> = borders.iter().filter(|b| b.b.is_none_or(|j| rings[b.a].0 != rings[j].0)).map(|b| wall_band(b, wall)).collect();
-    let ways: Vec<Vec<Point>> = doors.iter().map(|d| { let v = Way::new(d.along); v.quad(v.a(d.at), v.b(d.at), d.width.min(2.0), if d.rooms.1.is_some() { 1.7 } else { 2.0 * wall + 1.5 }) }).chain(flights.iter().map(|f| f.outline.clone())).chain(flights.iter().flat_map(|f| [round(f.foot, 0.45), round(f.head, 0.45)])).collect();
+    let ways: Vec<Vec<Point>> = doors.iter().map(|d| doors::clearance(d, wall, 2.0)).chain(flights.iter().map(|f| f.outline.clone())).chain(flights.iter().flat_map(|f| [round(f.foot, 0.45), round(f.head, 0.45)])).collect();
     let mut out: Vec<Fitting> = vec![];
     let mut solid: Vec<Vec<Point>> = vec![];
     let mut lost = false;
@@ -1576,6 +1576,10 @@ fn finish(card: &Card, w: Work, name: &'static str, wall: f64, toward: Point) ->
                     found.push(Door { at: lerp(b.p, b.q, 0.5), along: dir(b.p, b.q), width: b.length(), rooms: (b.a, None), front: false });
                 }
             }
+        }
+        // A hut too small for a wide leaf to turn in has a narrow door.
+        for d in found.iter_mut().filter(|d| d.rooms.1.is_none() && spaces[d.rooms.0].area < 9.0) {
+            d.width = d.width.min(0.75);
         }
         let zones: Vec<(usize, &[Point])> = spaces.iter().map(|x| (x.zone, x.ring.as_slice())).collect();
         let stairs: Vec<Flight> = flights.iter().filter(|f| height(f.0) > s).map(|f| f.1.clone()).collect();
