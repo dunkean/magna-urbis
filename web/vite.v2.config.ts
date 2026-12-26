@@ -141,6 +141,35 @@ function wasmReload(): Plugin {
   };
 }
 
+/** An isolated preview frame asks for its engine from the head of its page, four scripts before the code that uses it, and with it
+ * for the small files of the engine's threads, which are otherwise asked for one after the other once it has come. The frame
+ * that will reload itself to become isolated (src/v2/embedIsolation.ts) asks for nothing yet. */
+function previewHead(): Plugin {
+  return {
+    name: 'v2-preview-head',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(_html, { filename, bundle: files }) {
+        if (!filename.endsWith('embed.html') || !files) return;
+        const made = Object.values(files),
+          address = made.find(file => file.type === 'chunk' && file.moduleIds.some(id => /wasm-threads[\\/]magna_urbis_wasm_bg\.wasm/.test(id))),
+          engine = address?.type === 'chunk' && /magna_urbis_wasm_bg-[\w-]+\.wasm/.exec(address.code)?.[0],
+          helper = made.find(file => /workerHelpers-[\w-]+\.js$/.test(file.fileName)),
+          glue = helper && /magna_urbis_wasm-[\w-]+\.js/.exec(helper.type === 'chunk' ? helper.code : String(helper.source))?.[0];
+        if (!engine || !helper || !glue) return console.warn('The preview does not find its engine: it asks for it later.');
+        const small = [helper.fileName.split('/').pop(), glue];
+        return [
+          {
+            tag: 'script',
+            children: `if (window.crossOriginIsolated && parent !== window && !/[?&](threads=off|profile=local)\\b/.test(location.search)) { magnaEngineAsked = true; for (const name of ${JSON.stringify([engine, ...small])}) fetch('./assets/' + name, { cache: 'force-cache' }).then(answer => answer.body.pipeTo(new WritableStream())).catch(() => {}); }`,
+          },
+        ];
+      },
+    },
+  };
+}
+
 /** The changelog shows the four latest versions: the older ones stay out of the page's script. */
 function latestNotes(): Plugin {
   return {
@@ -247,7 +276,7 @@ export default defineConfig({
   appType: 'mpa',
   base: './',
   cacheDir: resolve(web, 'out/.vite-v2'),
-  plugins: [externalAssets(), languageFiles(), latestNotes(), devWasmUrl(), v2Resources(), wasmReload(), surfaceLivePlugin()],
+  plugins: [externalAssets(), languageFiles(), previewHead(), latestNotes(), devWasmUrl(), v2Resources(), wasmReload(), surfaceLivePlugin()],
   esbuild: { legalComments: 'inline' },
   // Cross-origin isolation for the WASM threads package (static hosting: public/coi-serviceworker.js).
   server: { host: '127.0.0.1', port: 5174, strictPort: true, fs: { allow: [root] }, headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless' } },

@@ -66,7 +66,7 @@ const buildingsOf = (cities: ReturnType<typeof nativeCitiesOf>): number => citie
 scope.onmessage = async ({ data }: MessageEvent<CityPreviewRequest | CityPreviewWarmUp>) => {
   if ('warm' in data) {
     // The modules of the later stages load while the engine compiles.
-    void Promise.all([loadCoreWasm(), import('./platform'), import('./region'), import('./rustUrban'), import('./cityEmbedRoofs')]).catch(() => undefined);
+    void Promise.all([loadCoreWasm(), import('./platform'), import('./region'), import('./rustUrban'), import('./urbanEditScope'), import('./urbanEditMerge'), import('./cityEmbedRoofs')]).catch(() => undefined);
     return;
   }
   const send = (message: CityPreviewResponse, transfer: Transferable[] = []) => scope.postMessage(message, transfer);

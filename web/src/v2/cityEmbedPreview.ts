@@ -41,7 +41,8 @@ async function fetchEngine() {
   const { body } = await fetch(threaded && threadsWasmLoad ? await threadsWasmLoad() : wasmUrl, ENGINE_REQUEST);
   await body?.pipeTo(new WritableStream());
 }
-if (!local) void fetchEngine().catch(() => undefined);
+// The head of the built page has asked for it already when the frame is isolated (previewHead in vite.v2.config.ts).
+if (!local && !(globalThis as { magnaEngineAsked?: boolean }).magnaEngineAsked) void fetchEngine().catch(() => undefined);
 engine();
 await loadEmbedLocale(language);
 root.lang = language;

@@ -2,7 +2,7 @@
 
 - The town preview of Azgaar's Fantasy Map Generator appears 15 to 20% sooner, for the same town as the full page.
 - The page opens about a third sooner on a home connection: it downloads the language and the tree drawings it shows, not all of them. A first visit no longer reloads it twice, and every opening does less work.
-- The first preview of a visit downloads 0.85 MB less, and the next ones start from the engine the browser has already compiled.
+- The first preview of a visit downloads 0.85 MB less, and the next ones start from the engine the browser has already compiled. It asks for the engine as soon as the frame opens.
 - An edit no longer covers the map with a "Drawing the map…" card: only one that lasts more than a few seconds shows it.
 - Harbour buildings (warehouse, harbour office, fish market, customs house, shipyard) can be chosen for any lot or house beside the water, in a town that is no port as well.
 - After an edit in the tilted view, the houses around it keep their full shape until the new ones are ready: the town no longer turns into plain boxes or loses its walls for a moment.
