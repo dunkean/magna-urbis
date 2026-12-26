@@ -17,7 +17,7 @@ import { Palette, MapStyle } from './styles';
 import { biomePalette } from './biomes';
 import { applyRenderColors, type RenderColors } from './customColors';
 import { displayWorld } from './displayWorld';
-import { worldWaterPixels } from './terrainWater';
+import { planningWaterDistances, worldWaterPixels } from './terrainWater';
 import { pngDataUrl, encodePng } from './raster';
 import { f1, pathD, seaWithIslands } from './util';
 import { landuseLayer, roadsLayer, siteLayer } from './landuse';
@@ -25,6 +25,7 @@ import { urbanLayer } from './urban';
 import { labelsSvg } from './svgLabels';
 import { cartoucheModel, legendModel, panelSvg, type SemanticLegendEntry } from './legend';
 import { frameModel, panelMargin } from './frame';
+import { waterLiningSvg } from './waterLining';
 import { litSvg, shadowSvg, gridSvg, waterLinesSvg } from './extras';
 import { FONT_STACKS } from './labelStyles';
 import { svgBrushes } from './brushSvg';
@@ -180,7 +181,9 @@ export function renderSvgDocument(world0: World, opts: RenderOptions, defaultGro
     for (const d of seaD) water += `<path d="${d}" fill="none" stroke="${pal.waterEdge}" stroke-width="${f1(1.5 * u)}" stroke-linejoin="round"/>`;
     for (const poly of t.lakes) water += `<path d="${pathD(poly, true)}" fill="none" stroke="${pal.waterEdge}" stroke-width="${f1(1.3 * u)}" stroke-linejoin="round"/>`;
   }
-  water += waterLinesSvg(world, pal);
+  const lining = GROUND_STYLES[pal.name]?.waterLining,
+    grid = t.height.w;
+  water += lining && (seaD.length || lakeDWater) ? waterLiningSvg({ distance: planningWaterDistances(t.water, grid, S), n: grid, width: S, x: 0, y: 0 }, lining, scale) : waterLinesSvg(world, pal);
   water += '</g>';
   if (layers.water !== false) parts.push(water);
 

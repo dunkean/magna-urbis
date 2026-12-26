@@ -42,14 +42,19 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
   const k = 1 / scale; // screen px -> meters
   const family = FONT_STACKS[pal.name] ?? pal.fontFamily;
   let defs = '',
+    halos = '',
     body = '';
   placed.forEach((pl, i) => {
     const st = pl.label.st;
     const size = pl.size * k;
     const halo = Math.max(2.4, pl.size * (st.haloWidth ?? 0.26)) * k;
+    // Every halo lies under every letter, as on screen, and one name's halo is one flat shape: drawn letter by letter over their neighbours they washed the small names out.
+    const outline = `fill="${st.halo ?? pal.lab.halo}" stroke="${st.halo ?? pal.lab.halo}" stroke-width="${f1(halo)}" stroke-linejoin="round"`;
+    const under = (shape: string): void => {
+      halos += `<g opacity="${+((st.haloOpacity ?? pal.lab.haloOp) * (pl.opacity ?? 1)).toFixed(3)}">${shape}</g>`;
+    };
     const attrs =
-      `font-family="${esc(st.family ?? family)}" font-size="${f1(size)}" fill="${st.color}"${st.italic ? ' font-style="italic"' : ''}${st.bold ? ' font-weight="600"' : ''}` +
-      ` stroke="${st.halo ?? pal.lab.halo}" stroke-width="${f1(halo)}" stroke-opacity="${st.haloOpacity ?? pal.lab.haloOp}" stroke-linejoin="round" paint-order="stroke"` +
+      `font-family="${esc(st.family ?? family)}" font-size="${f1(size)}"${st.italic ? ' font-style="italic"' : ''}${st.bold ? ' font-weight="600"' : ''}` +
       (pl.spacing && !shapedText(pl.label.text) ? ` letter-spacing="${f1(pl.spacing * k)}"` : '') +
       (shapedText(pl.label.text) ? ` direction="${/[\u0590-\u08ff]/u.test(pl.label.text) ? 'rtl' : 'ltr'}" unicode-bidi="plaintext"` : '');
     // runs of equal glyph size (small caps produce several)
@@ -67,11 +72,15 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
     if (pl.path && pl.path.length >= 2) {
       const d = pl.path.map(([x, y], j) => (j ? 'L' : 'M') + f1(x * k) + ' ' + f1(y * k)).join('');
       defs += `<path id="lp${i}" d="${d}"/>`;
-      body += `<text ${attrs}><textPath xlink:href="#lp${i}" href="#lp${i}" startOffset="50%" text-anchor="middle"><tspan dy="${dy}">${tspans}</tspan></textPath></text>`;
+      const text = (paint: string): string => `<text ${attrs} ${paint}><textPath xlink:href="#lp${i}" href="#lp${i}" startOffset="50%" text-anchor="middle"><tspan dy="${dy}">${tspans}</tspan></textPath></text>`;
+      under(text(outline));
+      body += text(`fill="${st.color}"`);
     } else {
       const shaped = shapedText(pl.label.text),
         x0 = shaped ? pl.glyphs[0].x : pl.glyphs[0].x - pl.glyphs[0].w / 2;
-      body += `<text x="${f1(x0 * k)}" y="${f1(pl.cy * k + pl.size * 0.34 * k)}" ${attrs}${shaped ? ' text-anchor="middle"' : ''}>${tspans}</text>`;
+      const text = (paint: string): string => `<text x="${f1(x0 * k)}" y="${f1(pl.cy * k + pl.size * 0.34 * k)}" ${attrs}${shaped ? ' text-anchor="middle"' : ''} ${paint}>${tspans}</text>`;
+      under(text(outline));
+      body += text(`fill="${st.color}"`);
     }
     if (pl.symbol) {
       const { x, y, r } = pl.symbol;
@@ -82,11 +91,14 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
       switch (st.symbol) {
         case 'city':
         case 'village':
-        case 'hamlet':
-          body += `<path d="${settlementIcon(st.symbol, X, Y, R, st.iconSet)
+        case 'hamlet': {
+          const d = settlementIcon(st.symbol, X, Y, R, st.iconSet)
             .map(ring => 'M' + ring.map(f1).join(' ') + 'Z')
-            .join(' ')}" fill="${c}" stroke="${st.halo ?? pal.lab.halo}" stroke-width="${f1(halo)}" stroke-opacity="${st.haloOpacity ?? pal.lab.haloOp}" stroke-linejoin="round" paint-order="stroke"/>`;
+            .join(' ');
+          under(`<path d="${d}" ${outline}/>`);
+          body += `<path d="${d}" fill="${c}"/>`;
           break;
+        }
         case 'cross':
           body += `<path d="M${f1(X)} ${f1(Y - R * 1.25)}V${f1(Y + R * 1.25)}M${f1(X - R * 0.85)} ${f1(Y - R * 0.3)}H${f1(X + R * 0.85)}" stroke="${c}" stroke-width="${f1(1.6 * k)}" fill="none"/>`;
           break;
@@ -106,5 +118,5 @@ export function placedMapLabelsSvg(placed: PlacedMapLabel[], pal: Palette, scale
     if (annotation) body += '</g>';
     if (pl.opacity !== undefined) body += '</g>';
   });
-  return `<g class="layer-labels" font-family="${esc(family)}"><defs>${defs}</defs>${body}</g>`;
+  return `<g class="layer-labels" font-family="${esc(family)}"><defs>${defs}</defs><g class="label-halos">${halos}</g>${body}</g>`;
 }

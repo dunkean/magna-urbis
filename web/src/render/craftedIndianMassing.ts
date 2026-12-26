@@ -1,3 +1,4 @@
+import { RecentCache } from './recentCache';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { Point } from '../../../rust/bridge/housesContract';
 import { netPolygonArea, polygonArea, polygonContains } from '../gen/core/geom';
@@ -345,7 +346,7 @@ interface Plan {
   frame: Frame;
   commands: Array<(g: Builder) => void>;
 }
-const plans = new WeakMap<PlacedBuilding, { v: OverviewVolume; plan: Plan } | null>();
+const plans = new RecentCache<PlacedBuilding, { v: OverviewVolume; plan: Plan } | null>();
 function mainBody(b: PlacedBuilding): OverviewVolume | null {
   let main: OverviewVolume | null = null,
     best = 0;

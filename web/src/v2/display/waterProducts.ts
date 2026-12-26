@@ -7,6 +7,9 @@ import { climateOf, type TerrainData } from '../../../../rust/bridge/terrain';
 import { compileWaterInk, type WaterInk } from '../../render/live/waterInk';
 import type { RecPath2D } from '../../render/gpu/path';
 import { paintedSeaReplay } from '../../render/paintedSea';
+import { GROUND_STYLES } from '../../render/style';
+import { seaDistanceSurface } from '../../render/terrainWater';
+import { waterLiningSvg } from '../../render/waterLining';
 import { ambienceLook } from '../../render/style/ambience';
 import { cityWaterCutsLand } from '../../render/cityEnvironment';
 import { isLiveMapRecording } from '../../render/cartography/mapRecording';
@@ -97,6 +100,8 @@ export class WaterProducts implements Water {
       } else {
         const sea = terrainStyle(ink ? r.palette.mapStyle : style, colors).palette.seaFill;
         svg += `<path class="water-sea" d="${outline}" fill="${sea}" fill-rule="evenodd"/>`;
+        const lining = GROUND_STYLES[ink ? r.palette.mapStyle : style].waterLining;
+        if (lining) svg += waterLiningSvg(seaDistanceSurface(coast), lining);
       }
     }
     if (t.water && visible) {

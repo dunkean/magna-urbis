@@ -165,7 +165,8 @@ export const freshWaterInk = (style: string, base: string): string => tonedWater
  * touch of that ink when the style draws banks (`riverInk.banks`). */
 export function openWaterColour(style: string, shore: string, custom?: string): { fill: string; bank?: string } {
   const ground = GROUND_STYLES[style as TerrainStyle];
-  return custom || !ground?.riverInk?.banks ? { fill: shore } : { fill: mixed(ground.definition.palette.water.stops[1][1], channels(shore), 0.12), bank: shore };
+  // Engraved water is the paper itself, sea and lakes alike: its lines carry the tone.
+  return custom || !ground?.riverInk?.banks ? { fill: shore } : { fill: mixed(ground.definition.palette.water.stops[1][1], channels(shore), ground.waterLining ? 0 : 0.12), bank: shore };
 }
 /** Lake ramp of a style in the current map season. */
 export function freshWaterRamp(style: string, water: WaterStyle): WaterStyle {

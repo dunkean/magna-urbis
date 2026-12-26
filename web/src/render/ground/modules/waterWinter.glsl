@@ -145,18 +145,16 @@ void winterIces(LandSite site, FreshIce fi, bool freshOn, vec3 seaColor, bool se
   if (freshOn && !waterLookOn()) sheet.rgb = mix(sheet.rgb, vec3(0.47, 0.6, 0.67), 0.42 * fi.edge * mix(1.0, closed, fi.still));
 }
 
-// Water::sea_color without an authored look, before its sea ice: optical sea, warm shelf, arid and cold tints.
-vec3 waterSeaColor(LandSite site, float cover, bool coarse) {
+// Water::sea_color without an authored look, before its sea ice: optical sea, warm shelf, arid and cold tints. They follow the depth and the
+// climate alone, at every footprint: left out of the coarse tiles, they stopped at the straight edge of the first finer tile of a low view.
+vec3 waterSeaColor(LandSite site, float cover) {
   // An authored look ramps its own sea over the shore distance (B: Water::authored_pigment, from the water-look words).
   if (waterLookOn()) return waterLookSea();
   float depth = max(-site.height, 0.0), t = site.temperature;
   vec3 color = waterOptical(0, depth, cover, site);
-  if (!coarse) {
-    float warm = sm(17.0, 25.0, t), shelf = exp(-depth * 0.06);
-    color = mix(color, vec3(0.07, 0.4, 0.46), warm * shelf * 0.65);
-    color = mix(color, vec3(0.36, 0.7, 0.66), warm * exp(-depth * 0.35) * 0.5);
-    color = mix(color, vec3(0.03, 0.16, 0.33), sm(500.0, 150.0, uWaterClimate.z) * (1.0 - shelf) * 0.35);
-    color = mix(color, vec3(0.8 * color.r, 0.9 * color.g + 0.01, color.b + 0.02), sm(6.0, -1.0, t) * 0.6);
-  }
-  return color;
+  float warm = sm(17.0, 25.0, t), shelf = exp(-depth * 0.06);
+  color = mix(color, vec3(0.07, 0.4, 0.46), warm * shelf * 0.65);
+  color = mix(color, vec3(0.36, 0.7, 0.66), warm * exp(-depth * 0.35) * 0.5);
+  color = mix(color, vec3(0.03, 0.16, 0.33), sm(500.0, 150.0, uWaterClimate.z) * (1.0 - shelf) * 0.35);
+  return mix(color, vec3(0.8 * color.r, 0.9 * color.g + 0.01, color.b + 0.02), sm(6.0, -1.0, t) * 0.6);
 }

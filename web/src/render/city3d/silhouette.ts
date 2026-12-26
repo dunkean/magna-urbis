@@ -14,6 +14,7 @@ import { silhouetteMassing, Programme, hash, CITY3D_LEVEL_M } from './massing';
 import { CITY3D_FOOTING_DEPTH_M, CITY3D_POST_SINK_M, footprintTerrain, massingSeats, shapedTo, terraceFooting, wholeSeat, type PieceSeat, type SeatGround } from './terrainSeat';
 import { treeDetails, stiltPosts } from './treeDwelling';
 import { baseVolume } from './volume';
+import { packRoof } from './packedRoof';
 import { featureBox, overhang, standingFeatures } from './features';
 import { volumeDetails } from './volumeDetails';
 
@@ -106,7 +107,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
           if (ground < site) (volume as SeatedVolume).ground_m = ground;
           volume.envelope = 'open';
           if (culture === 'elven') (volume as OverviewVolume).displayTree = tree;
-          return volume;
+          return packRoof(volume);
         }
         const over = v.detail?.overhang_m ?? 0,
           centre = ringCentre(v.shape.outer),
@@ -208,7 +209,7 @@ export function silhouetteBuilding(building: PlacedBuilding, heightAt?: City3dHe
         if (roof.faces.length > standing) volume.overview_faces = [standing, roof.faces.length];
         // The overview LOD drops small decorative volumes (urbanBuildingGeometry.ts).
         if (v.minor) volume.role = MINOR_VOLUME_ROLE;
-        return volume;
+        return packRoof(volume);
       });
     });
     const treeCrowns = massing.some(p => p.volumes?.some(v => v.form === 'tree'));

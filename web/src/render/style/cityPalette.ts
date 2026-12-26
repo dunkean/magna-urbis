@@ -2,6 +2,8 @@ import type { CityPalette } from '../city/model/contract';
 import { YARD_TREE_SCALE } from './defaults';
 import { atlasTown, atlasTownQuarters } from './styles/atlas';
 import { city as cadastre } from './styles/cadastre';
+import { city as blueprint } from './styles/blueprint';
+import { city as copperplate } from './styles/engraving';
 import { city as poster } from './styles/minimal';
 import { city as survey } from './styles/topographic';
 import { city as paintedMap } from './styles/painted-map';
@@ -36,6 +38,10 @@ export interface CityPaletteLook {
   hairlineOutlines?: true;
   /** The plan's edges all carry one weight: no width or dash of their own, no feathered wash. */
   uniformPlanEdges?: true;
+  /** Land-use categories in tones of the sheet's own ink (semanticLayer.ts). */
+  semanticTones?: readonly [string, string];
+  /** Blocks and lots keep the flat fills of the plan's own ink: no translucent earth or sepia over the sheet. */
+  opaquePlan?: true;
   /** No wash under the yards of the lots. */
   bareYards?: true;
   /** The blocks keep their ground wash at the far level: they are the town's floor. */
@@ -88,6 +94,8 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
     snowBreakup: 0.65,
     // paperGround.glsl paperWinter's wash on the parchment sheet, also the Painted satellite's softened snow (materialLight.ts).
     roofSnow: [0.951, 0.936, 0.893],
+    // The gardens, squares and parks keep their trees, drawn as the sheet's brushed woods in its own ink.
+    townTrees: { yardScale: YARD_TREE_SCALE, value: 0.92, ink: '#4e3b28', inkWeight: 0.9, shadowAlpha: 0.26, shadowLength: 0.4 },
     nightStreet: '#647b95',
   },
   ink: {
@@ -107,6 +115,8 @@ const CITY_PALETTES: Readonly<Record<CityPalette, CityPaletteLook>> = {
   cadastre,
   survey,
   poster,
+  copperplate,
+  blueprint,
 };
 
 export const cityPaletteLook = (palette: string | undefined): CityPaletteLook => (palette && CITY_PALETTES[palette as CityPalette]) || DEFAULT;

@@ -5,7 +5,7 @@
  * use. Bare winter crowns stand in for the deciduous families as the leaves fall; the flowering garden trees only
  * come out in spring. */
 import atlas from './assets/painted-trees/runtime/atlas.json';
-import { AUTUMN_LEAF, SPRING_LEAF } from './cityGrove';
+import { winterLeaf, AUTUMN_LEAF, SPRING_LEAF } from './cityGrove';
 import { mapCrownSeason, mapGroundSnow, mapSeasonKey } from './seasonPalette';
 import { VEGETATION_BRUSH_SCALE, vegetationPick } from './ground/modules/vegetationMix';
 import { climateZoneOf, type ClimateZone } from '../../../rust/bridge/terrainClimate';
@@ -156,10 +156,13 @@ export function townTreeBrush(tree: { seed: number; culture: string; site: TreeS
   let f = townTreeFamily(tree, biome, flowering);
   const deciduous = f.deciduous;
   // The leaves fall tree by tree, not all at one date.
-  if (deciduous && mix(tree.seed, 2) >= season.leaf) f = BARE;
+  // The trees a forest town lives in keep theirs (cityGrove.ts winterLeaf).
+  const kept = tree.site === 'grove' || tree.site === 'dwelling';
+  if (deciduous && !kept && mix(tree.seed, 2) >= season.leaf) f = BARE;
   const variant = Math.floor(mix(tree.seed, 3) * f.count);
-  const tint = deciduous && f !== BARE ? seasonalTint(f.tint, season) : f.tint;
+  const leaves = deciduous && f !== BARE ? seasonalTint(f.tint, season) : f.tint,
+    tint = kept && deciduous ? winterLeaf(leaves, season.leaf) : leaves;
   // The per-tree colour variation of the woods: a little lighter or darker, never another hue.
   const shade = value * (0.92 + 0.16 * mix(tree.seed, 4));
-  return { brush: f.first + variant, half: f.side / 2, tint: tint.map(c => Math.min(1, c * shade)) as Rgb, snow: season.snow * (deciduous ? 0.55 + 0.45 * season.leaf : 1), turn: (mix(tree.seed, 5) - 0.5) * 0.7, mirror: mix(tree.seed, 6) < 0.5 };
+  return { brush: f.first + variant, half: f.side / 2, tint: tint.map(c => Math.min(1, c * shade)) as Rgb, snow: season.snow * (deciduous && !kept ? 0.55 + 0.45 * season.leaf : 1), turn: (mix(tree.seed, 5) - 0.5) * 0.7, mirror: mix(tree.seed, 6) < 0.5 };
 }

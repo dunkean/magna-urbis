@@ -65,6 +65,33 @@ export interface SqueezeBox {
   y1: number;
 }
 
+/** Length of road told by one box (m). */
+const REACH_STEP = 120;
+/** The boxes, stretch by stretch, of the ground reached by the roads found in one list only: what a road edit moved. */
+export function changedRoadBoxes(before: readonly SteepRoad[], after: readonly SteepRoad[]): SqueezeBox[] {
+  const keyOf = ({ path, widths }: SteepRoad): string => JSON.stringify([path.map(p => [p.x, p.y]), widths]),
+    kept = new Set(before),
+    old = new Map<string, SteepRoad>(),
+    changed: SteepRoad[] = [],
+    boxes: SqueezeBox[] = [];
+  const fresh = after.filter(road => !kept.delete(road));
+  for (const road of kept) old.set(keyOf(road), road);
+  for (const road of fresh) if (!old.delete(keyOf(road))) changed.push(road);
+  for (const { path, widths } of [...changed, ...old.values()]) {
+    const out = 0.5 * Math.max(0, ...widths) + ROAD_SQUEEZE.margin + ROAD_SQUEEZE.bank + ROAD_SQUEEZE.gap;
+    let start = 0;
+    for (let i = 1; i < path.length; i++) {
+      if (i < path.length - 1 && Math.hypot(path[i].x - path[start].x, path[i].y - path[start].y) < REACH_STEP) continue;
+      const piece = path.slice(start, i + 1),
+        xs = piece.map(p => p.x),
+        ys = piece.map(p => p.y);
+      boxes.push({ x0: Math.min(...xs) - out, y0: Math.min(...ys) - out, x1: Math.max(...xs) + out, y1: Math.max(...ys) + out });
+      start = i;
+    }
+  }
+  return boxes;
+}
+
 const smooth = (s: number): number => (s <= 0 ? 0 : s >= 1 ? 1 : s * s * (3 - 2 * s));
 const cellKey = (x: number, y: number): number => (Math.floor(x / CELL) + 32768) * 65536 + Math.floor(y / CELL) + 32768;
 

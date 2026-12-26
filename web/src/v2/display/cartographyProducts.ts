@@ -24,6 +24,7 @@ import { climatePalette } from '../../render/biomes';
 import type { Palette } from '../../render/styles';
 import { displayBiomeName } from '../displayBiome';
 import { LAND_ORDER, buildScene, type SceneMask, type Scene } from '../../render/scene';
+import { cityPaletteLook } from '../../render/style/cityPalette';
 import { drawRuralSemantic, ruralSemanticLegend, urbanSemanticLegend } from '../../render/semanticLayer';
 import { hasRetainedInk } from '../../render/cartography/mapRecording';
 import type { SemanticLegendEntry } from '../../render/legend';
@@ -294,6 +295,7 @@ export class CartographyProducts implements Cartography {
         Object.entries(c.classes)
           .filter(([, on]) => !on)
           .map(([kind]) => kind),
+        this.semanticTones,
       ]),
     };
     // The overlays pass runs before this one and its key ignores the semantic state, yet the exported legend embeds it:
@@ -303,11 +305,14 @@ export class CartographyProducts implements Cartography {
   paintRural(ctx: CanvasRenderingContext2D, viewport: WorldBox, mpp: number, light = false): boolean {
     const s = this.semantic;
     const lineView = !!(this.map.resolved && GROUND_STYLES[this.map.resolved.composition.variant].fieldStrips);
-    return !!s && s.rural !== 'off' && drawRuralSemantic(ctx, this.map.world?.landuse, { look: s.rural, opacity: s.opacity, mpp, viewport, classes: s.classes, patterns: !light && !lineView, fieldStrips: lineView });
+    return !!s && s.rural !== 'off' && drawRuralSemantic(ctx, this.map.world?.landuse, { look: s.rural, opacity: s.opacity, mpp, viewport, classes: s.classes, patterns: !light && !lineView, fieldStrips: lineView, tones: this.semanticTones });
+  }
+  private get semanticTones() {
+    return cityPaletteLook(this.map.resolved?.city.palette).semanticTones;
   }
   private semanticLegend(): SemanticLegendEntry[] {
     const s = this.semantic;
-    return s ? [...ruralSemanticLegend(this.map.world?.landuse, s.classes, s.rural), ...urbanSemanticLegend(this.parts.town.city?.scenes() ?? [], s.urban)] : [];
+    return s ? [...ruralSemanticLegend(this.map.world?.landuse, s.classes, s.rural, this.semanticTones), ...urbanSemanticLegend(this.parts.town.city?.scenes() ?? [], s.urban, this.semanticTones)] : [];
   }
   retainedBytes(): number {
     return this.renderer?.retainedBytes() ?? 0;

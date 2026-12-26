@@ -390,13 +390,14 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
    * shader, mesh and texture uploads, overlay bakes) in a few milliseconds of main-thread time, but that work takes
    * the graphics process far longer: slices following each other at rest piled up hundreds of milliseconds of it, and
    * the first frame of the next gesture waited behind the pile (measured 100 to 580 ms on a large town). A fence
-   * closes each slice. Two slices may be in flight, the second only after a frame was presented since the first: the
+   * closes each slice. Two slices may be in flight, the second only in a later frame than the first (at rest, of the page: nothing new may be presented): the
    * fence reports a frame or more late (several on a loaded CPU, where the graphics process is starved), and one slice
    * per round trip left the tiles of a pan a frame or more apart. Each slice keeps its own budget, so a frame still
    * gets at most one slice of work and the pile is two slices at most. The poll never waits. */
   const fences: { fence: GpuFence; frame: number }[] = [];
-  /** Frames presented, for the in-flight rule above. */
-  let presented = 0;
+  /** Frames presented; the same and the page's frames at rest, for the in-flight rule above. */
+  let presented = 0,
+    ticks = 0;
   let workFailure: GpuStageError | undefined,
     submitted = false,
     /** The last slice asked for was admitted (false: it waited behind a fence and ran nothing). */
@@ -428,7 +429,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       }
       deleteFence(gl, fences.shift()!.fence);
     }
-    if (fences.length === 2 || fences[0]?.frame === presented) return 'pending';
+    if (fences.length === 2 || fences[0]?.frame === ticks) return 'pending';
     submitted = false;
     return 'ready';
   };
@@ -454,7 +455,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
       if (!gl.isContextLost()) failWork('Could not insert a GPU preparation fence.');
       return;
     }
-    fences.push({ fence, frame: presented });
+    fences.push({ fence, frame: ticks });
     wakePage();
     idleErrors.schedule();
   };
@@ -657,6 +658,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     // Prepare between input frames even if the viewer did not request another draw.
     const moving = frameValid && frame.moving;
     if (moving) workSliced = presented;
+    else ticks++;
     if (runWork(moving ? movingWorkBudget() : restWorkBudget(), !moving || paceOk, true)) schedule();
   };
   /** One slice of a hidden page: nothing is presented, so no frame is at stake and no gesture is under way. */
@@ -1296,6 +1298,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (!workFailure) delete stats.reason;
     stats.frames++;
     presented++;
+    ticks++;
     pushSample(stats.frameMs, performance.now() - started);
     if (moving && wasMoving) {
       const gap = started - lastFrameAt;

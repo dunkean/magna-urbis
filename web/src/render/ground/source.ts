@@ -32,6 +32,8 @@ export interface MaterialConfiguration {
   recipe: MaterialRecipe;
   heightEncoding: MaterialHeightEncoding;
   waterGeometryKey: string;
+  /** The part of `waterGeometryKey` that changes every river alike: widths, season, lakes shown. */
+  waterLookKey?: string;
   riverRegime: boolean;
   cartographicRivers?: boolean;
   coldDesertPlots?: boolean;

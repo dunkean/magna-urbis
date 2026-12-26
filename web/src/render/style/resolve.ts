@@ -476,11 +476,12 @@ function resolveStack(r: ResolvedAppearance, a: AppearanceInput | undefined, cap
             seasonal: spec.mapDrawing?.plantInk !== 'monochrome',
             season: styleSeason,
             ...(paperSymbols.drawing && { drawing: paperSymbols.drawing }),
+            ...(paperSymbols.plan && { plan: paperSymbols.plan }),
           }),
         }),
       ...(cavern && { cavern }),
       // The sheets that draw their woods in the ground also draw their winter there.
-      ...(spec.paperSymbols && !underdark && { winter: Object.freeze({ season: styleSeason, ink: sheet.ink }) }),
+      ...(spec.paperSymbols && !spec.paperSymbols.plan && !underdark && { winter: Object.freeze({ season: styleSeason, ink: sheet.ink }) }),
       ...(groundParams && { params: validateGroundParams(spec.definition.id, 'paper', groundParams) }),
     });
   }

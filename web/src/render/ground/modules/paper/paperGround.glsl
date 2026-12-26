@@ -76,6 +76,26 @@ float paperHatchLine(float phase, float width, float footprint) {
   return clamp((paperHatchIntegral(phase + 0.5 * footprint, width) - paperHatchIntegral(phase - 0.5 * footprint, width)) / footprint, 0.0, 1.0);
 }
 
+// A pitch (m) of `pixels` to twice that on screen, halved or doubled from `base`: neighbouring tiles of a level agree on it.
+float paperScreenPitch(float base, float pixels, float fp) {
+  return base * exp2(ceil(log2(pixels * fp / base) - 0.001));
+}
+
+// Stippled woods: one ink dot in most cells of a world lattice of about 5 px, closer and larger in the depth of a wood. A dot
+// stays inside its cell, so one lookup draws it whole.
+vec3 paperStipple(vec3 color, vec2 world, float fp, float woods, float share) {
+  float pitch = paperScreenPitch(4.0, 3.6, fp);
+  vec2 p = world / pitch, cell = floor(p);
+  uint h = fhash(ivec3(ivec2(cell), 1301), uPaperSeed);
+  float depth = sm(0.0, max(40.0, 6.0 * pitch), woods);
+  if (float((h >> 16u) & 255u) / 256.0 > mix(0.5, 0.92, depth)) return color;
+  float radius = mix(0.17, 0.3, depth) * (0.8 + 0.4 * float(h >> 24u) / 256.0);
+  vec2 centre = radius + (1.0 - 2.0 * radius) * vec2(float(h & 255u), float((h >> 8u) & 255u)) / 256.0;
+  float edge = 0.5 * fp / pitch;
+  float dot_ = 1.0 - sm(radius - edge, radius + edge, length(p - cell - centre));
+  return paperMix(color, uPaperInk, uPaperEngraving_stipple * share * dot_ * step(0.0, woods));
+}
+
 // Hatching of the lee slopes. The conventional north-west engraving direction is fixed
 // to the sheet.
 vec3 paperHatch(vec3 color, vec2 slope, vec2 world, float fp) {
@@ -83,8 +103,9 @@ vec3 paperHatch(vec3 color, vec2 slope, vec2 world, float fp) {
   float density = sm(0.04, 0.38, lee);
   if (density == 0.0) return color;
   float width = 0.12 + 0.24 * density;
-  float line = paperHatchLine((world.x + world.y) / uPaperPeriod, width, fp / uPaperPeriod);
-  float crossing = paperHatchLine((world.x - world.y) / uPaperPeriod, width * 0.8, fp / uPaperPeriod);
+  float period = uPaperEngraving_fineLines > 0.5 ? paperScreenPitch(uPaperPeriod, 6.0, fp) : uPaperPeriod;
+  float line = paperHatchLine((world.x + world.y) / period, width, fp / period);
+  float crossing = paperHatchLine((world.x - world.y) / period, width * 0.8, fp / period);
   float ink = uPaperHatch.w * (line * density * 0.65 + crossing * sm(0.52, 1.0, density) * 0.25);
   return paperMix(color, uPaperHatch.rgb, ink);
 }
@@ -166,7 +187,7 @@ float paperGround(vec2 world, float fp, out vec3 albedo, out vec3 normal, out fl
       vec3 washed = paperWash(albedo, o, fp);
       // Where the marks are not painted flat (under modelled trees, past their footprint) the floor takes their mean.
       float share = uPaperSymbols == 3 ? 1.0 : uPaperSymbols == 1 ? 1.0 - paperMarkVisibility(fp) : uPaperSymbols == 2 ? 1.0 - paperScallopVisibility(fp) : 0.0;
-      if (share > 0.0) washed = paperWoodMean(washed, o.woods, share);
+      if (share > 0.0) washed = uPaperEngraving_stipple > 0.0 ? paperStipple(washed, world, fp, o.woods, share) : paperWoodMean(washed, o.woods, share);
       albedo = snow > 0.0 ? paperMix(washed, albedo, 0.6 * snow) : washed;
     }
   }

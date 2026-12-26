@@ -56,8 +56,8 @@ export function naturalGroundWash(wash: Wash, kind: WashKind): Wash {
 }
 /** Faint lot / block lines of the blended plan (close views only). */
 export const blendLine = (tone: BlendTone): Wash => (tone === 'sepia' ? { color: '#5a4530', alpha: 0.2 } : { color: '#5f5036', alpha: 0.2 });
-/** Plan views that take the wash: the ground under buildings, and the sepia plans. Diagnostic views keep their colours. */
-export const blendsGround = (view: string, palette: string): boolean => view !== 'uses' && view !== 'roles' && (view === 'buildings' || !!cityPaletteLook(palette).naturalMaterials || !!cityPaletteLook(palette).monochrome);
+/** Plan views that take the wash: the ground under buildings, and the sepia plans. Diagnostic views keep their colours, and so does a drawing in flat washes of its own. */
+export const blendsGround = (view: string, palette: string): boolean => view !== 'uses' && view !== 'roles' && !cityPaletteLook(palette).opaquePlan && (view === 'buildings' || !!cityPaletteLook(palette).naturalMaterials || !!cityPaletteLook(palette).monochrome);
 
 /** Urban street class → continuous visual rank (0 = main street … 4 = lane). */
 export interface SoftStreet {

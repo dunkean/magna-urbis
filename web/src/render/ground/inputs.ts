@@ -5,7 +5,7 @@
  * the same way and uploaded as explicit levels read with texelFetch.
  */
 import type { MaterialRaster, MaterialSource } from './source';
-import { heightPatch, patchBetween, unionRect, type GridRect } from '../heightPatch';
+import { heightPatch, type GridRect } from '../heightPatch';
 import { FORMAT_BYTES, type GpuFormat } from '../gpu/allocation';
 import { allocateBakeTexture, beginCheckedBatch, checkBatch, releaseBakeTexture, type BakeTexture } from './storage';
 import type { AnyGroundBakeContext, GroundInput, AnyGroundModule, GroundTextureData, GroundUniformValue } from './module';
@@ -120,46 +120,119 @@ function rasterKey(raster: MaterialSource[GroundInput]): string | undefined {
   return `${id}:${x}:${y}:${width}:${n}`;
 }
 
-export function groundGeometry({ source, heightEncoding }: AnyGroundBakeContext) {
-  const others = GEOMETRY_GRIDS.filter(input => input !== 'height' && input !== 'coast').map(input => rasterKey(source[input]));
+export function groundGeometry({ source, heightEncoding, configuration }: AnyGroundBakeContext) {
   return {
-    height: source.height,
-    coast: source.coast,
-    fixed: [heightEncoding.min, heightEncoding.span, source.height.x, source.height.y, source.height.width, source.height.n, ...others].join('|'),
+    source,
+    encoding: `${heightEncoding.min}|${heightEncoding.span}`,
+    rivers: configuration.rivers,
+    estuaries: configuration.estuaries,
     terrain: [heightEncoding.min, heightEncoding.span, ...GEOMETRY_GRIDS.map(input => rasterKey(source[input]))].join('|'),
     land: LAND_GRIDS.map(input => rasterKey(source[input])),
-    cover: LAND_GRIDS.map(input => source[input]),
   };
 }
-/** The part of the map (metres) a noted local edit of the land use changed, on the same relief. */
-export function groundLandEdit(before: ReturnType<typeof groundGeometry>, after: ReturnType<typeof groundGeometry>): GridRect | undefined {
-  if (before.terrain !== after.terrain) return undefined;
-  let edit: GridRect | undefined;
-  for (let i = 0; i < LAND_GRIDS.length; i++) {
-    if (before.land[i] === after.land[i]) continue;
-    const a = before.cover[i],
-      b = after.cover[i],
-      rect = a && b && a.x === b.x && a.y === b.y && a.width === b.width && a.n === b.n ? patchBetween(a.data, b.data) : undefined;
-    if (!rect) return undefined;
-    edit = unionRect(edit, rect);
-  }
-  return edit;
-}
+export type GroundGeometry = ReturnType<typeof groundGeometry>;
 
-export function groundGeometryChanged(before: ReturnType<typeof groundGeometry>, after: ReturnType<typeof groundGeometry>): boolean {
+export function groundGeometryChanged(before: GroundGeometry, after: GroundGeometry): boolean {
   // Occupation, forest and field grids repaint tiles on the same relief and with the same height encoding.
   return before.terrain !== after.terrain;
 }
-/** The part of the map (metres) a noted local edit of the relief changed, when nothing else of the geometry did. */
-export function groundGeometryEdit(before: ReturnType<typeof groundGeometry>, after: ReturnType<typeof groundGeometry>): GridRect | undefined {
-  const cells = before.fixed === after.fixed ? heightPatch(before.height.data, after.height.data) : undefined;
-  if (!cells) return undefined;
-  const metres = ({ x0, y0, x1, y1 }: GridRect, { width, n }: { width: number; n: number }): GridRect => ({ x0: (x0 * width) / n, y0: (y0 * width) / n, x1: ((x1 + 1) * width) / n, y1: ((y1 + 1) * width) / n }),
-    edit = metres(cells, after.height);
-  if (before.coast?.data === after.coast?.data) return edit;
-  // The brush moved the shore: the sea around it takes other colours.
-  const shore = before.coast && after.coast && heightPatch(before.coast.data, after.coast.data);
-  return shore && unionRect(edit, metres(shore, after.coast!));
+
+/** Squares of the map, a side, in which two grounds are told apart. */
+const SQUARES = 128;
+/** Heights (m) closer than this look the same: water computed again after an edit moves its banks by less, all along. */
+const SAME_HEIGHT = 0.01;
+/** Numbers of a river segment or mouth: both ends, both widths, colour or flow (modules/rivers.ts). */
+const SEGMENT_FLOATS = 9;
+
+/** Where a ground differs from the one before it. */
+export interface GroundDifference {
+  /** Whether anything changed in this box (metres). */
+  meets(x0: number, y0: number, x1: number, y1: number): boolean;
+}
+
+/**
+ * Compares what two grounds are baked from (relief, shores, woods, occupied land, fields, rivers), whatever edit led from
+ * one to the other: a house, a quarter, a road or a river repaints the tiles it stands on and no others. Undefined when
+ * they are not two states of one map (another size, another grid), and every tile is baked again.
+ */
+export function groundDifference(before: GroundGeometry, after: GroundGeometry): GroundDifference | undefined {
+  const { x, y, width } = after.source.height,
+    square = width / SQUARES,
+    changed = new Uint8Array(SQUARES * SQUARES),
+    at = (v: number): number => Math.max(0, Math.min(SQUARES - 1, Math.floor(v / square)));
+  if (before.encoding !== after.encoding) return undefined;
+  const mark = (x0: number, y0: number, x1: number, y1: number): void => {
+    for (let j = at(y0 - y); j <= at(y1 - y); j++) changed.fill(1, j * SQUARES + at(x0 - x), j * SQUARES + at(x1 - x) + 1);
+  };
+  for (const input of [...GEOMETRY_GRIDS, ...LAND_GRIDS]) {
+    const a = before.source[input],
+      b = after.source[input];
+    if (a === b) continue;
+    if (!a || !b || a.x !== b.x || a.y !== b.y || a.width !== b.width || a.n !== b.n || a.data.length !== b.data.length) return undefined;
+    if (a.data !== b.data) differingCells(a, b, input === 'height' ? SAME_HEIGHT : 0, mark);
+  }
+  differingSegments(before.rivers, after.rivers, mark);
+  differingSegments(before.estuaries, after.estuaries, mark);
+  return {
+    meets(x0, y0, x1, y1) {
+      const left = at(x0 - x),
+        right = at(x1 - x);
+      for (let j = at(y0 - y); j <= at(y1 - y); j++) for (let i = left; i <= right; i++) if (changed[j * SQUARES + i]) return true;
+      return false;
+    },
+  };
+}
+
+type Grid = MaterialRaster<Float32Array | Uint8Array>;
+function differingCells(before: Grid, after: Grid, tolerance: number, mark: (x0: number, y0: number, x1: number, y1: number) => void): void {
+  const { n, x, y, width } = after,
+    cell = width / n,
+    step = Math.max(1, Math.floor(n / SQUARES)),
+    // A noted stroke of a brush says where to look.
+    noted = before.data instanceof Float32Array && after.data instanceof Float32Array ? heightPatch(before.data, after.data) : undefined,
+    { x0, y0, x1, y1 } = noted ?? { x0: 0, y0: 0, x1: n - 1, y1: n - 1 },
+    // Bytes are compared four at a time.
+    words = !tolerance && after.data.byteLength % (4 * n * n) === 0 && !(before.data.byteOffset % 4) && !(after.data.byteOffset % 4),
+    view = (data: Float32Array | Uint8Array): ArrayLike<number> => (words ? new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4) : data),
+    a = view(before.data),
+    b = view(after.data),
+    channels = b.length / (n * n);
+  for (let top = Math.floor(Math.max(0, y0) / step) * step; top <= Math.min(n - 1, y1); top += step)
+    for (let left = Math.floor(Math.max(0, x0) / step) * step; left <= Math.min(n - 1, x1); left += step) {
+      const bottom = Math.min(n, top + step),
+        right = Math.min(n, left + step);
+      search: for (let j = top; j < bottom; j++)
+        for (let k = (j * n + left) * channels, end = (j * n + right) * channels; k < end; k++) {
+          if (a[k] === b[k] || (tolerance && Math.abs(a[k] - b[k]) <= tolerance)) continue;
+          mark(x + left * cell, y + top * cell, x + right * cell, y + bottom * cell);
+          break search;
+        }
+    }
+}
+
+/** Segments found in one list only: the reach that was drawn, moved or removed. */
+function differingSegments(before: Float32Array | undefined, after: Float32Array | undefined, mark: (x0: number, y0: number, x1: number, y1: number) => void): void {
+  if (before === after) return;
+  const count = new Map<string, number>(),
+    each = (list: Float32Array | undefined, visit: (key: string, segment: Float32Array) => void): void => {
+      for (let i = 0; i < (list?.length ?? 0); i += SEGMENT_FLOATS) {
+        const segment = list!.subarray(i, i + SEGMENT_FLOATS);
+        visit(segment.join(), segment);
+      }
+    },
+    touch = ([ax, ay, bx, by, from, to]: Float32Array): void => {
+      const reach = Math.max(Math.abs(from), Math.abs(to));
+      mark(Math.min(ax, bx) - reach, Math.min(ay, by) - reach, Math.max(ax, bx) + reach, Math.max(ay, by) + reach);
+    };
+  each(before, key => count.set(key, (count.get(key) ?? 0) + 1));
+  each(after, (key, segment) => {
+    const left = count.get(key) ?? 0;
+    if (left) count.set(key, left - 1);
+    else touch(segment);
+  });
+  each(before, (key, segment) => {
+    if (count.get(key)) touch(segment);
+  });
 }
 const MIPMAPPED = new Set<GroundInput>(['forest', 'bank', 'occupation', 'landDetail']);
 const samplerOf = (input: GroundInput): string => `u${input[0].toUpperCase()}${input.slice(1)}`;

@@ -18,12 +18,10 @@ import { RoadSqueeze, type SteepRoad } from '../steepRoads';
 import type { Street } from '../../../../rust/bridge/urban';
 import { UrbanGroundShape, type GroundShapeLot } from '../../ui/urbanGroundShape';
 import type { UrbanGroundCuts } from '../../ui/urbanGroundCuts';
+import { SHAPE_BLOCK, SHAPE_SIDE, SHAPE_STEP, shapeHeightAt } from './shapeNodes';
 
-/** Side of a block and spacing of its nodes (m). A block holds the nodes of its four edges: neighbours repeat them. */
-export const SHAPE_BLOCK = 256,
-  SHAPE_STEP = 2;
+export { SHAPE_BLOCK, SHAPE_STEP, SHAPE_SIDE };
 const CELLS = SHAPE_BLOCK / SHAPE_STEP;
-export const SHAPE_SIDE = CELLS + 1;
 /** Spacing of the nodes of the road squeeze (m), and nodes along the side of a block. */
 export const SQUEEZE_STEP = 4;
 const SQUEEZE_CELLS = SHAPE_BLOCK / SQUEEZE_STEP;
@@ -83,7 +81,7 @@ export class GroundShape {
     return shape;
   }
   /** Puts node (i, j) of the map's grid back on the natural ground, in the blocks that already hold it. */
-  reset(i: number, j: number): void {
+  private reset(i: number, j: number): void {
     const bx = Math.floor(i / CELLS),
       by = Math.floor(j / CELLS);
     for (let y = j === by * CELLS ? by - 1 : by; y <= by; y++)
@@ -97,6 +95,20 @@ export class GroundShape {
         this.ground[layer][at] = this.drawn[layer][at] = 0;
       }
   }
+  /** The nodes of a rectangle put back on the natural ground: only the blocks that hold some are visited. */
+  resetRect(i0: number, i1: number, j0: number, j1: number): void {
+    this.heldNodes(i0, i1, j0, j1, CELLS, (i, j) => this.reset(i, j));
+  }
+  resetSqueezeRect(i0: number, i1: number, j0: number, j1: number): void {
+    if (this.squeezed) this.heldNodes(i0, i1, j0, j1, SQUEEZE_CELLS, (i, j) => this.resetSqueeze(i, j));
+  }
+  private heldNodes(i0: number, i1: number, j0: number, j1: number, cells: number, visit: (i: number, j: number) => void): void {
+    for (let by = Math.max(0, Math.floor((j0 - 1) / cells)); by < this.side && by * cells <= j1; by++)
+      for (let bx = Math.max(0, Math.floor((i0 - 1) / cells)); bx < this.side && bx * cells <= i1; bx++) {
+        if (this.index[by * this.side + bx] < 0) continue;
+        for (let j = Math.max(j0, by * cells); j <= Math.min(j1, (by + 1) * cells); j++) for (let i = Math.max(i0, bx * cells); i <= Math.min(i1, (bx + 1) * cells); i++) visit(i, j);
+      }
+  }
   /** The layer is this shape's own before it is written. */
   private own(layer: number): void {
     this.touched.add(layer);
@@ -108,10 +120,10 @@ export class GroundShape {
     return !this.ground.length;
   }
   groundAt(x: number, y: number): number {
-    return this.sample(this.ground, x, y);
+    return shapeHeightAt(this.side, this.index, this.ground, x, y);
   }
   drawnAt(x: number, y: number): number {
-    return this.sample(this.drawn, x, y);
+    return shapeHeightAt(this.side, this.index, this.drawn, x, y);
   }
   /** Moves the levelled ground at node (i, j) of the map's grid. */
   level(i: number, j: number, move: number): void {
@@ -138,22 +150,21 @@ export class GroundShape {
       }
   }
 
-  private sample(nodes: readonly Float32Array[], x: number, y: number): number {
-    const bx = Math.floor(x / SHAPE_BLOCK),
-      by = Math.floor(y / SHAPE_BLOCK);
-    if (bx < 0 || by < 0 || bx >= this.side || by >= this.side) return 0;
-    const layer = this.index[by * this.side + bx];
-    if (layer < 0) return 0;
-    const gx = (x - bx * SHAPE_BLOCK) / SHAPE_STEP,
-      gy = (y - by * SHAPE_BLOCK) / SHAPE_STEP,
-      i = Math.min(CELLS - 1, Math.floor(gx)),
-      j = Math.min(CELLS - 1, Math.floor(gy)),
-      fx = gx - i,
-      fy = gy - j,
-      d = nodes[layer],
-      at = j * SHAPE_SIDE + i;
-    return (d[at] * (1 - fx) + d[at + 1] * fx) * (1 - fy) + (d[at + SHAPE_SIDE] * (1 - fx) + d[at + SHAPE_SIDE + 1] * fx) * fy;
+  /** Puts node (i, j) of the SQUEEZE_STEP grid back to no squeeze, in the blocks that already hold it. */
+  private resetSqueeze(i: number, j: number): void {
+    const bx = Math.floor(i / SQUEEZE_CELLS),
+      by = Math.floor(j / SQUEEZE_CELLS);
+    for (let y = j === by * SQUEEZE_CELLS ? by - 1 : by; y <= by; y++)
+      for (let x = i === bx * SQUEEZE_CELLS ? bx - 1 : bx; x <= bx; x++) {
+        const layer = x < 0 || y < 0 || x >= this.side || y >= this.side ? -1 : this.index[y * this.side + x],
+          at = ((j - y * SQUEEZE_CELLS) * SQUEEZE_SIDE + i - x * SQUEEZE_CELLS) * 4;
+        if (layer < 0 || !this.squeeze[layer]?.subarray(at, at + 4).some(Boolean)) continue;
+        if (this.sharedSqueeze.delete(layer)) this.squeeze[layer] = this.squeeze[layer]!.slice();
+        this.touched.add(layer);
+        this.squeeze[layer]!.fill(0, at, at + 4);
+      }
   }
+
   /** Writes a node into every block that holds it: one, two along an edge, four at a corner. */
   private write(i: number, j: number, value: number, dug: boolean): void {
     const bx = Math.floor(i / CELLS),
@@ -270,19 +281,20 @@ function pointsBox(rings: Iterable<readonly { x: number; y: number }[]>, pad: nu
 }
 
 /** `previous` changed only inside `rects` (a local edit, v2/localEditRegion.ts): the nodes there are shaped again from
- * the streets, lots and moats that reach them, every other block is kept. The road squeeze is kept: the regional roads
- * did not change. The shape made is a new object whose `touched` layers alone differ from `previous`. */
-export function* groundShapeRegionSteps(previous: GroundShape, rects: readonly ShapeRect[], width: number, towns: Iterable<GroundShapeTown>, cuts: UrbanGroundCuts, natural: (x: number, y: number) => number): Generator<void, GroundShape | undefined> {
+ * the streets, lots and moats that reach them, every other block is kept. The road squeeze is kept, unless the relief
+ * under the regional `roads` or the roads themselves moved: it is then made again there. The shape made is a new object whose `touched` layers alone differ from `previous`. */
+export function* groundShapeRegionSteps(previous: GroundShape, rects: readonly ShapeRect[], width: number, towns: Iterable<GroundShapeTown>, cuts: UrbanGroundCuts, natural: (x: number, y: number) => number, roads?: readonly SteepRoad[]): Generator<void, GroundShape | undefined> {
   const shape = GroundShape.from(previous),
     last = Math.floor(width / SHAPE_STEP),
     span = (r: ShapeRect) => ({ i0: Math.max(0, Math.ceil(r.x0 / SHAPE_STEP)), i1: Math.min(last, Math.floor(r.x1 / SHAPE_STEP)), j0: Math.max(0, Math.ceil(r.y0 / SHAPE_STEP)), j1: Math.min(last, Math.floor(r.y1 / SHAPE_STEP)) });
   for (const rect of rects) {
     const { i0, i1, j0, j1 } = span(rect);
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) shape.reset(i, j);
+    shape.resetRect(i0, i1, j0, j1);
     yield;
   }
   const inside = (i: number, j: number): boolean => rects.some(r => i * SHAPE_STEP >= r.x0 && i * SHAPE_STEP <= r.x1 && j * SHAPE_STEP >= r.y0 && j * SHAPE_STEP <= r.y1);
-  for (const { lots, streets = [] } of towns) {
+  const all = [...towns];
+  for (const { lots, streets = [] } of all) {
     const platforms = new UrbanGroundShape([], natural);
     let added = 0;
     for (const street of streets)
@@ -322,11 +334,17 @@ export function* groundShapeRegionSteps(previous: GroundShape, rects: readonly S
     }
     yield;
   }
+  // Given but empty: the last road was removed, its squeeze goes with it.
+  if (roads) {
+    const cells = Math.floor(width / SQUEEZE_STEP);
+    for (const r of rects) shape.resetSqueezeRect(Math.max(0, Math.ceil(r.x0 / SQUEEZE_STEP)), Math.min(cells, Math.floor(r.x1 / SQUEEZE_STEP)), Math.max(0, Math.ceil(r.y0 / SQUEEZE_STEP)), Math.min(cells, Math.floor(r.y1 / SQUEEZE_STEP)));
+    if (roads.length) yield* squeezeSteps(shape, width, roads, natural, all, rects);
+  }
   return shape.empty ? undefined : shape;
 }
 
-/** Writes the squeeze of the steep `roads` into `shape`, nearest the towns first: each node once. */
-function* squeezeSteps(shape: GroundShape, width: number, roads: readonly SteepRoad[], natural: (x: number, y: number) => number, towns: readonly GroundShapeTown[]): Generator<void, void> {
+/** Writes the squeeze of the steep `roads` into `shape`, nearest the towns first: each node once, inside `rects` when given. */
+function* squeezeSteps(shape: GroundShape, width: number, roads: readonly SteepRoad[], natural: (x: number, y: number) => number, towns: readonly GroundShapeTown[], rects?: readonly ShapeRect[]): Generator<void, void> {
   let x0 = Infinity,
     y0 = Infinity,
     x1 = -Infinity,
@@ -346,11 +364,13 @@ function* squeezeSteps(shape: GroundShape, width: number, roads: readonly SteepR
     field = new Float32Array(4);
   let boxes = 0;
   for (const box of squeeze.boxes) {
+    if (rects && !rects.some(r => box.x0 <= r.x1 && box.x1 >= r.x0 && box.y0 <= r.y1 && box.y1 >= r.y0)) continue;
     for (let j = Math.max(0, Math.ceil(box.y0 / SQUEEZE_STEP)); j <= Math.min(last, Math.floor(box.y1 / SQUEEZE_STEP)); j++)
       for (let i = Math.max(0, Math.ceil(box.x0 / SQUEEZE_STEP)); i <= Math.min(last, Math.floor(box.x1 / SQUEEZE_STEP)); i++) {
         const node = j * (last + 1) + i;
         if (seen.has(node)) continue;
         seen.add(node);
+        if (rects && !rects.some(r => i * SQUEEZE_STEP >= r.x0 && i * SQUEEZE_STEP <= r.x1 && j * SQUEEZE_STEP >= r.y0 && j * SQUEEZE_STEP <= r.y1)) continue;
         if (squeeze.at(i * SQUEEZE_STEP, j * SQUEEZE_STEP, field)) shape.squeezeNode(i, j, field);
       }
     if (++boxes % LOTS_PER_STEP === 0) yield;

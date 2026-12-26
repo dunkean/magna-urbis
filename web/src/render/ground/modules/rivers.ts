@@ -101,40 +101,50 @@ function segmentDistance(px: number, py: number, ax: number, ay: number, bx: num
 /** Greedy merge of chained channel records (end == next start, same running / open / marker) whose vertices and widths stay within tolerance. */
 export function simplifyRecords(records: Float32Array, tolerance: number, maxLength: number): Float32Array {
   const count = records.length / F;
-  const out: number[] = [];
-  const at = (i: number, k: number) => records[i * F + k];
-  const chained = (i: number, j: number) => at(i, 2) === at(j, 0) && at(i, 3) === at(j, 1) && at(i, 6) === at(j, 6) && at(i, 7) === at(j, 7) && at(i, 8) === at(j, 8);
+  const out = new Float32Array(records.length);
+  let length = 0;
+  // Metres from the first record to the start of each one.
+  const metres = new Float64Array(count + 1);
+  for (let i = 0; i < count; i++) metres[i + 1] = metres[i] + Math.hypot(records[i * F + 2] - records[i * F], records[i * F + 3] - records[i * F + 1]);
+  const chained = (i: number, j: number) => records[i + 2] === records[j] && records[i + 3] === records[j + 1] && records[i + 6] === records[j + 6] && records[i + 7] === records[j + 7] && records[i + 8] === records[j + 8];
+  const near = tolerance * tolerance;
+  // Whether one record from the start of `i` to the end of `last` stays within tolerance of every vertex between them. The vertices
+  // are read from the last one back: the newest is the likeliest to stray.
   const fits = (i: number, last: number): boolean => {
-    const ax = at(i, 0),
-      ay = at(i, 1),
-      bx = at(last, 2),
-      by = at(last, 3);
-    if (Math.hypot(bx - ax, by - ay) > maxLength) return false;
-    let total = 0;
-    for (let q = i; q <= last; q++) total += Math.hypot(at(q, 2) - at(q, 0), at(q, 3) - at(q, 1));
-    let along = 0;
-    for (let q = i; q < last; q++) {
-      along += Math.hypot(at(q, 2) - at(q, 0), at(q, 3) - at(q, 1));
-      if (segmentDistance(at(q, 2), at(q, 3), ax, ay, bx, by) > tolerance) return false;
-      const width = at(i, 4) + (at(last, 5) - at(i, 4)) * (along / Math.max(total, 1e-9));
-      if (Math.abs(width - at(q, 5)) > 2 * tolerance || Math.abs(width - at(q + 1, 4)) > 2 * tolerance) return false;
+    const from = i * F,
+      to = last * F;
+    const ax = records[from],
+      ay = records[from + 1],
+      dx = records[to + 2] - ax,
+      dy = records[to + 3] - ay;
+    const square = dx * dx + dy * dy;
+    if (square > maxLength * maxLength) return false;
+    const inverse = 1 / Math.max(square, 1e-12),
+      start = metres[i],
+      widening = (records[to + 5] - records[from + 4]) / Math.max(metres[last + 1] - start, 1e-9),
+      first = records[from + 4];
+    for (let q = last - 1, r = q * F; q >= i; q--, r -= F) {
+      const px = records[r + 2] - ax,
+        py = records[r + 3] - ay;
+      let along = (px * dx + py * dy) * inverse;
+      along = along < 0 ? 0 : along > 1 ? 1 : along;
+      const ox = px - dx * along,
+        oy = py - dy * along;
+      if (ox * ox + oy * oy > near) return false;
+      const width = first + widening * (metres[q + 1] - start);
+      if (Math.abs(width - records[r + 5]) > 2 * tolerance || Math.abs(width - records[r + F + 4]) > 2 * tolerance) return false;
     }
     return true;
   };
   for (let i = 0; i < count;) {
     let last = i;
-    if (at(i, 8) >= 0) while (last + 1 < count && last + 1 - i < MAX_RUN && chained(last, last + 1) && fits(i, last + 1)) last++;
-    const merged = Array.from(records.subarray(i * F, i * F + F));
-    if (last > i) {
-      merged[2] = at(last, 2);
-      merged[3] = at(last, 3);
-      merged[5] = at(last, 5);
-      merged[10] = at(last, 10);
-    }
-    out.push(...merged);
+    if (records[i * F + 8] >= 0) while (last + 1 < count && last + 1 - i < MAX_RUN && chained(last * F, (last + 1) * F) && fits(i, last + 1)) last++;
+    out.set(records.subarray(i * F, i * F + F), length);
+    if (last > i) for (const k of [2, 3, 5, 10]) out[length + k] = records[last * F + k];
+    length += F;
     i = last + 1;
   }
-  return new Float32Array(out);
+  return out.slice(0, length);
 }
 
 /** RiverTile::try_new padding at footprint fp: the reach of every query of a capsule. */
@@ -194,87 +204,88 @@ function indexRiverLevels(input: RiverPackInput, sets: readonly Float32Array[], 
     const cell = Math.max(MIN_CELL, bucketTexels * RIVER_FP0 * 2 ** k, input.width / MAX_CELLS);
     return { cell, n: Math.max(1, Math.ceil(input.width / cell)) };
   });
-  const words: number[] = [];
-  const tables: number[][] = [];
-  const lists: number[] = [];
-  let maxCandidates = 0;
-  let truncatedCells = 0;
-  const truncatedByLevel: number[] = [];
   const headerWords = 3 * levelCount;
-  let tableWords = 0;
-  for (const { n } of cells) tableWords += n * n + 1;
-  const listStart = headerWords + tableWords;
-  const bits = new DataView(new ArrayBuffer(4));
+  let listStart = headerWords;
+  for (const { n } of cells) listStart += n * n + 1;
+  // The cells each capsule reaches, and how many capsules each cell holds: the size is known before anything is written.
+  let total = listStart;
+  const levels: { spans: Int32Array; counts: Uint32Array }[] = [];
   for (let k = 0; k < levelCount; k++) {
     const set = sets[k];
     const { n, cell } = cells[k];
     // Over-estimate the pixel footprint so float rounding in the shader's level choice never under-pads.
     const fp = RIVER_FP0 * 2 ** k * 1.01;
-    const buckets = new Map<number, number[]>();
-    for (let at = 0; at < set.length; at += F) {
+    const spans = new Int32Array((set.length / F) * 4),
+      counts = new Uint32Array(n * n);
+    for (let at = 0, s = 0; at < set.length; at += F, s += 4) {
       const pad = padding(set, at, fp, !!input.screenWidth);
       const x0 = Math.max(0, Math.floor((Math.min(set[at], set[at + 2]) - pad - origin[0]) / cell));
       const x1 = Math.min(n - 1, Math.floor((Math.max(set[at], set[at + 2]) + pad - origin[0]) / cell));
       const y0 = Math.max(0, Math.floor((Math.min(set[at + 1], set[at + 3]) - pad - origin[1]) / cell));
       const y1 = Math.min(n - 1, Math.floor((Math.max(set[at + 1], set[at + 3]) + pad - origin[1]) / cell));
-      for (let cy = y0; cy <= y1; cy++)
-        for (let cx = x0; cx <= x1; cx++) {
-          const key = cy * n + cx;
-          const bucket = buckets.get(key);
-          if (bucket) bucket.push(at / F);
-          else buckets.set(key, [at / F]);
-        }
+      spans[s] = x0;
+      spans[s + 1] = x1;
+      spans[s + 2] = y0;
+      spans[s + 3] = y1;
+      for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) counts[cy * n + cx]++;
     }
-    let levelWords = 0;
-    for (const bucket of buckets.values()) levelWords += Math.min(RIVER_CANDIDATES, bucket.length);
-    if (listStart + lists.length + levelWords > MAX_INDEX_ROWS * INDEX_ROW) return undefined;
-    truncatedByLevel.push(0);
-    bits.setFloat32(0, cell, true);
-    words.push(listStart, n, bits.getUint32(0, true));
-    const table = new Array<number>(n * n + 1);
-    for (let key = 0; key < n * n; key++) {
-      table[key] = listStart + lists.length;
-      let bucket = buckets.get(key);
-      if (!bucket) continue;
-      if (bucket.length > RIVER_CANDIDATES) {
-        // Score once while packing; the bounded shader loop needs the nearest channels in source order.
-        const cx = origin[0] + ((key % n) + 0.5) * cell,
-          cy = origin[1] + (Math.floor(key / n) + 0.5) * cell;
-        bucket = bucket
-          .map(id => {
-            const at = id * F;
-            const radius = 0.5 * Math.max(set[at + 4], set[at + 5]);
-            return { id, distance: segmentDistance(cx, cy, set[at], set[at + 1], set[at + 2], set[at + 3]) - radius };
-          })
-          .sort((a, b) => a.distance - b.distance || a.id - b.id)
-          .slice(0, RIVER_CANDIDATES)
-          .map(candidate => candidate.id)
-          .sort((a, b) => a - b);
-        truncatedCells++;
-        truncatedByLevel[k]++;
-      }
-      maxCandidates = Math.max(maxCandidates, bucket.length);
-      for (const i of bucket) lists.push(bases[k] + i);
-    }
-    table[n * n] = listStart + lists.length;
-    tables.push(table);
+    for (const count of counts) total += Math.min(RIVER_CANDIDATES, count);
+    if (total > MAX_INDEX_ROWS * INDEX_ROW) return undefined;
+    levels.push({ spans, counts });
   }
-  // Header bases point at each level's table; tables follow the header in level order.
-  let base = headerWords;
-  for (let k = 0; k < levelCount; k++) {
-    words[3 * k] = base;
-    base += tables[k].length;
-  }
-  const total = listStart + lists.length;
+
   const indexRows = Math.ceil(total / INDEX_ROW);
   const index = new Uint32Array(indexRows * INDEX_ROW);
-  index.set(words, 0);
-  let at = headerWords;
-  for (const table of tables) {
-    index.set(table, at);
-    at += table.length;
+  const bits = new DataView(new ArrayBuffer(4));
+  let maxCandidates = 0;
+  let truncatedCells = 0;
+  const truncatedByLevel: number[] = [];
+  let table = headerWords;
+  let list = listStart;
+  for (let k = 0; k < levelCount; k++) {
+    const set = sets[k];
+    const { n, cell } = cells[k];
+    const { spans, counts } = levels[k];
+    bits.setFloat32(0, cell, true);
+    index.set([table, n, bits.getUint32(0, true)], 3 * k);
+    // Each cell's list starts where the one before it ends; `next` is where its next capsule goes.
+    const next = new Uint32Array(n * n);
+    const crowded = new Map<number, number[]>();
+    for (let key = 0; key < n * n; key++) {
+      const held = Math.min(RIVER_CANDIDATES, counts[key]);
+      index[table + key] = next[key] = list;
+      list += held;
+      maxCandidates = Math.max(maxCandidates, held);
+      if (counts[key] > held) crowded.set(key, []);
+    }
+    table += n * n;
+    index[table++] = list;
+    for (let id = 0, s = 0; s < spans.length; id++, s += 4)
+      for (let cy = spans[s + 2]; cy <= spans[s + 3]; cy++)
+        for (let cx = spans[s]; cx <= spans[s + 1]; cx++) {
+          const key = cy * n + cx;
+          if (counts[key] > RIVER_CANDIDATES) crowded.get(key)!.push(id);
+          else index[next[key]++] = bases[k] + id;
+        }
+    // Score once while packing; the bounded shader loop needs the nearest channels in source order.
+    for (const [key, bucket] of crowded) {
+      const cx = origin[0] + ((key % n) + 0.5) * cell,
+        cy = origin[1] + (Math.floor(key / n) + 0.5) * cell;
+      const nearest = bucket
+        .map(id => {
+          const at = id * F;
+          const radius = 0.5 * Math.max(set[at + 4], set[at + 5]);
+          return { id, distance: segmentDistance(cx, cy, set[at], set[at + 1], set[at + 2], set[at + 3]) - radius };
+        })
+        .sort((a, b) => a.distance - b.distance || a.id - b.id)
+        .slice(0, RIVER_CANDIDATES)
+        .map(candidate => candidate.id)
+        .sort((a, b) => a - b);
+      for (const id of nearest) index[next[key]++] = bases[k] + id;
+    }
+    truncatedCells += crowded.size;
+    truncatedByLevel.push(crowded.size);
   }
-  index.set(lists, listStart);
   const stats = { levels: levelCount, capsules: capsuleCount, maxCandidates, truncatedCells, truncatedByLevel };
   // A truncated cell drops its farthest capsules (a small look change at coarse footprints): say so once per pack.
   if (truncatedCells) reportTruncation(stats);
@@ -290,7 +301,8 @@ export function reportTruncation(stats: RiverPackStats): void {
 
 // One pack per water geometry (its key and the square it covers), not per configuration: a recipe-only revision (season, a
 // slider) reuses it, and the textures it returns keep their data buffers, so nothing is re-binned or re-uploaded.
-let held: { key: string; pack: RiverPack } | undefined;
+// Two are held: styles that draw rivers at their own width and at a readable one take turns on one map.
+let held: { key: string; pack: RiverPack }[] = [];
 
 export function riverPack(ctx: GroundBakeContext): RiverPack {
   const { rivers, estuaries, riverRegime, waterGeometryKey } = ctx.configuration;
@@ -299,8 +311,9 @@ export function riverPack(ctx: GroundBakeContext): RiverPack {
   const cave = water.look?.kind === 'cave';
   const height = ctx.source.height;
   const key = JSON.stringify([height.x, height.y, height.width, waterGeometryKey, riverRegime, water.visible, screenWidth, cave, rivers?.length ?? 0, estuaries?.length ?? 0]);
-  if (held?.key !== key) held = { key, pack: packRivers({ x: height.x, y: height.y, width: height.width, rivers, estuaries, regime: riverRegime, visible: water.visible, screenWidth, cave }) };
-  return held.pack;
+  const known = held.find(entry => entry.key === key) ?? { key, pack: packRivers({ x: height.x, y: height.y, width: height.width, rivers, estuaries, regime: riverRegime, visible: water.visible, screenWidth, cave }) };
+  held = [known, ...held.filter(entry => entry !== known)].slice(0, 2);
+  return known.pack;
 }
 
 export const riversModule: GroundModule = {

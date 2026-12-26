@@ -208,16 +208,18 @@ export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: numb
     wall = v.eave_m - raised;
   const facade = v.shape.outer,
     batter = d.form === 'battered' ? { center: ringCentre(facade), ground: foot, height: wall } : undefined;
+  // A felt tent has one framed door and no window: its daylight comes by the smoke ring.
+  const tent = v.cover === 'felt';
   const edges = facade
     .map((a, i) => {
       const b = facade[(i + 1) % n];
       return { a, b, l: Math.hypot(b.x - a.x, b.y - a.y) };
     })
-    .filter(e => e.l >= 2.2)
+    .filter(e => e.l >= (tent ? 0.9 : 2.2))
     .sort((x, y) => y.l - x.l);
   const h = hash(id),
     storey = wall / Math.max(1, v.floors),
-    hut = (d.overhang_m ?? 0) > 0 || v.roof === 'cone';
+    hut = tent || (d.overhang_m ?? 0) > 0 || v.roof === 'cone';
   // Openings at human size (door 1.0 × 2.1 m, window 0.9 × 1.2 m), scaled for giants by the storey and for small folk by `body_scale`.
   const body = d.body_scale,
     scale = d.form ? 1 : body ? body * Math.max(1, Math.min(2.5, storey / (CITY3D_LEVEL_M * body))) : Math.max(1, Math.min(2.5, storey / CITY3D_LEVEL_M));
@@ -241,9 +243,9 @@ export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: numb
   edges.slice(0, faces).forEach((e, k) => {
     // On a slope the door takes the next wall where the longest ones are in the hill.
     if (k >= (hut ? 1 : body ? 4 : 2) && doors) return;
-    const doorW = (hut ? 0.8 : 1.0) * scale,
+    const doorW = Math.min(tent ? 0.9 * e.l : Infinity, (hut ? 0.8 : 1.0) * scale),
       doorH = (hut ? 1.6 : 2.1) * scale,
-      doorAt = Math.max(0.3, Math.min(e.l - doorW - 0.3, (((h >>> (k * 3)) % 100) / 100) * e.l)),
+      doorAt = tent ? (e.l - doorW) / 2 : Math.max(0.3, Math.min(e.l - doorW - 0.3, (((h >>> (k * 3)) % 100) / 100) * e.l)),
       step = groundAt ? Math.max(ground, outside(e, doorAt + doorW / 2)) : ground,
       lintel = Math.min(step + doorH, ground + v.eave_m - 0.2);
     const door = !raised && (k === 0 || !doors || (h >>> 5) % 3 === 0) && (step === ground || lintel - step >= Math.min(LEAST_DOOR_M, doorH));
@@ -274,7 +276,7 @@ export function volumeDetails(roof: RoofBuilder, v: ResolvedVolume, ground: numb
         windows++;
       }
   });
-  if (groundAt && cellar && !raised && !batter) lowerStorey(roof, edges, out, ground, outside, h);
+  if (groundAt && cellar && !raised && !batter && !tent) lowerStorey(roof, edges, out, ground, outside, h);
 }
 
 /** Openings of the storeys under the floor, on the walls the hill leaves bare downhill: windows level along each wall, and a

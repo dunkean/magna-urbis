@@ -245,6 +245,7 @@ export const meshKey = (appearance: UrbanBuildingAppearance): string => (appeara
 /** The vertices of the buildings `from` to `to` of a block at a level, all groups in one array: a block of a dense town
  * is built in parts over several work slices, then copied part by part into one buffer (one draw). */
 export function blockPart(block: BuildingBlock, level: number, paint: BuildingPaint, seat: BuildingSeat, from: number, to: number): Float32Array {
+  paint.slots?.at(level);
   // From afar a flight of steps is the painted street alone.
   const buildings = block.buildings.slice(from, to).filter(b => level === 0 || !b.id.startsWith('city3d-stairs'));
   if (block.yard) return joinParts(buildingBatches(buildings, block.origin, paint, level > 0, undefined, level, seat).map(batch => batch.data));
@@ -252,7 +253,9 @@ export function blockPart(block: BuildingBlock, level: number, paint: BuildingPa
   // An open volume (a tree dwelling's trunk and crown, a hall on posts) has no body a box could stand for: its box was a
   // solid column and its overview a floating cap, so it keeps its own mesh (the light tree mesh in large elven towns).
   const minimal = paint.appearance.roof === 'minimal';
-  const keepOpen = (b: Building3dVisual): boolean => hasOpenVolume(b) && (!minimal || b.id.startsWith('city3d-'));
+  // A wall piece (curtain, gate, moat, moat bridge) has no levels: its overview is one cap in one colour, which drew the
+  // water, its facing, the bridge and the gate alike. Light quality draws this level up close, so it keeps their faces.
+  const keepOpen = (b: Building3dVisual): boolean => (minimal ? b.id.startsWith('city3d-wall:') || (b.id.startsWith('city3d-') && hasOpenVolume(b)) : hasOpenVolume(b));
   const open = buildings.filter(keepOpen),
     boxes = open.length ? buildings.filter(b => !keepOpen(b)) : buildings;
   const batches = [...buildingBatches(boxes, block.origin, paint, true, undefined, undefined, seat, b => buildingBox(b, minimal)), ...(open.length ? buildingBatches(open, block.origin, paint, false, undefined, undefined, seat) : [])];
@@ -308,6 +311,10 @@ export function buildingBox(building: Building3dVisual, minimal = false): Buildi
 /** Pixels a building spans (its smaller side, the block's mean) from which it is drawn detailed, as an overview (capped
  * bodies), as a box; under the last, nothing (the drape's town plan carries it). */
 const LEVEL_PIXELS = [10, 6, 3];
+/** The view depth divides these sizes, but no farther than this: windows and dormers of a house four pixels wide are smaller than a pixel. Meshed all the same at the greatest depth,
+ * those of a town of 250,000 people kept a zoom out busy for half a minute per view and filled the page's memory. */
+const LEAST_PIXELS = [4, 1.5, 0];
+const levelPixels = (level: number, depth: number): number => Math.max(LEVEL_PIXELS[level] / depth, Math.min(LEVEL_PIXELS[level], LEAST_PIXELS[level]));
 /** Yards (pixels per metre): no lot boundary past where the houses are three-pixel boxes (a 10 m house spans three pixels at
  * 0.3); until then it is a line. The depth setting moves both. */
 const YARD_HIDDEN = 0.15;
@@ -338,7 +345,7 @@ export function blockLevel(block: BuildingBlock, pixels: number, boxed: boolean 
   const hidden = blockHidden(block);
   if (block.yard) return yardBlockLevel(block, pixels, 0, Infinity, depth);
   if (block.boardwalk) return keepFar || depth >= VIEW_DEPTH_MAX || pixels * depth >= 3 ? 0 : hidden;
-  for (let i = boxed === 'overview' ? 1 : boxed ? BOX_LEVEL : 0; i < LEVEL_PIXELS.length; i++) if (pixels * depth >= LEVEL_PIXELS[i]) return i;
+  for (let i = boxed === 'overview' ? 1 : boxed ? BOX_LEVEL : 0; i < LEVEL_PIXELS.length; i++) if (pixels >= levelPixels(i, depth)) return i;
   return keepFar || depth >= VIEW_DEPTH_MAX ? BOX_LEVEL : hidden;
 }
 /** Relative band around each LEVEL_PIXELS threshold inside which a block keeps the level it showed last frame. */
@@ -353,15 +360,14 @@ export function blockLevelHeld(block: BuildingBlock, pixels: number, previous: n
     const threshold = 3 * (previous === 0 ? 1 - LEVEL_HYSTERESIS : 1 + LEVEL_HYSTERESIS);
     return keepFar || depth >= VIEW_DEPTH_MAX || pixels * depth >= threshold ? 0 : blockHidden(block);
   }
-  const size = pixels * depth,
-    hidden = blockHidden(block),
+  const hidden = blockHidden(block),
     min = boxed === 'overview' ? 1 : boxed ? BOX_LEVEL : 0,
     low = 1 - LEVEL_HYSTERESIS,
     high = 1 + LEVEL_HYSTERESIS;
-  if (previous === hidden) return raw !== hidden && !keepFar && depth < VIEW_DEPTH_MAX && size < LEVEL_PIXELS[LEVEL_PIXELS.length - 1] * high ? hidden : raw;
+  if (previous === hidden) return raw !== hidden && !keepFar && depth < VIEW_DEPTH_MAX && pixels < levelPixels(BOX_LEVEL, depth) * high ? hidden : raw;
   if (previous < min || previous >= LEVEL_PIXELS.length) return raw;
-  const above = previous === min || size < LEVEL_PIXELS[previous - 1] * high,
-    below = size >= LEVEL_PIXELS[previous] * low || (previous === BOX_LEVEL && (keepFar || depth >= VIEW_DEPTH_MAX));
+  const above = previous === min || pixels < levelPixels(previous - 1, depth) * high,
+    below = pixels >= levelPixels(previous, depth) * low || (previous === BOX_LEVEL && (keepFar || depth >= VIEW_DEPTH_MAX));
   return above && below ? previous : raw;
 }
 /** blockLevel's `boxed` for a roof mode and a look: minimal roofs are always boxes; a fast look (`light`) draws boxes, or

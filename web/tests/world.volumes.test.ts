@@ -14,6 +14,7 @@ import type { LiveFrame } from '../src/render/live/contract';
 import { BUILDING_BLOCK, BlockGrouping, TownAltitudes, blockLevel, blockPart, worldPaint, worldSeat, yardBlockLevel } from '../src/render/world/buildingsBlocks';
 import { createWorldBuildingsLayer } from '../src/render/world/buildingsLayer';
 import { BuildingBlockCache } from '../src/render/world/buildingsCache';
+import { GroundShape, SHAPE_BLOCK } from '../src/render/world/groundShape';
 import { expandBuildingPart, indexBuildingPart } from '../src/render/world/buildingsIndex';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from '../src/render/live/layerDiagnostics';
 import type { LiveLayerStats } from '../src/render/live/contract';
@@ -988,6 +989,39 @@ describe('building level cache', () => {
     expect(charged('buildings:levels')).toBe(next.bytes);
     next.clear();
     expect(charged('buildings:levels')).toBe(0);
+  });
+
+  it('keeps a block when the shaped ground moved elsewhere in its tile, and builds it again when it moved under it', () => {
+    const heights = relief(2400),
+      scene = town(9, heights, 130),
+      blocks = grouped(scene, heights),
+      paint = worldPaint(scene, { style: 'cartographic', diagnostic: 'none' }, new TownAltitudes()),
+      cacheOf = () => new BuildingBlockCache(mockGl(), () => undefined, undefined, heights),
+      moved = (from: GroundShape | undefined, i: number, j: number): GroundShape => {
+        const shape = from ? GroundShape.from(from) : new GroundShape(2400);
+        shape.level(i, j, 2);
+        return shape;
+      },
+      { minX, minY } = blocks[0],
+      tile = (at: number) => Math.floor(at / SHAPE_BLOCK),
+      key = tile(minY) * Math.ceil(2400 / SHAPE_BLOCK) + tile(minX);
+    // Every node of the tile exists from the start; the far corner of the tile, or the block's own corner, moves.
+    heights.shape = moved(undefined, tile(minX) * 128 + 1, tile(minY) * 128 + 1);
+    const cache = cacheOf();
+    cache.setBlocks([blocks[0]]);
+    expect(cache.work(Infinity, 0, paint, worldSeat(heights, heights.exaggeration, cache.sampledGround), () => {})).toBe(false);
+    const count = cache.slots[0].levels.filter(Boolean).length;
+    expect(count).toBeGreaterThan(0);
+    for (const level of cache.slots[0].levels) if (level) level.groundTiles = new Map([[key, heights.shape.ground[0]]]);
+    heights.shape = moved(heights.shape, tile(minX) * 128 + 2, tile(minY) * 128 + 2);
+    const elsewhere = cacheOf();
+    elsewhere.adoptBlocks([blocks[0]], cache, () => true);
+    expect(minX - tile(minX) * SHAPE_BLOCK).toBeGreaterThan(10);
+    expect(elsewhere.slots[0].levels.filter(Boolean)).toHaveLength(count);
+    heights.shape = moved(heights.shape, Math.ceil(minX / 2) + 1, Math.ceil(minY / 2) + 1);
+    const under = cacheOf();
+    under.adoptBlocks([blocks[0]], elsewhere, () => true);
+    expect(under.slots[0].levels.some(Boolean)).toBe(false);
   });
 
   it('protects the current draw tick and stops background rebuilding after an eviction', () => {

@@ -1,12 +1,13 @@
-/** Roof grain texture owned by buildingsLayer. Uploads one material family per work slice and releases its GPU resource. */
+/** Roof grain texture owned by buildingsLayer. Paints, then uploads one material family per work slice and releases its GPU resource. */
 import { COVER_GRAINS, COVER_GRAIN_LEVELS, COVER_GRAIN_TILE, coverGrainTiles, type CoverGrain, type SnowCover } from '../buildingMaterials';
 
 /** The top view's roof grain tiles as one texture (COVER_GRAIN_GLSL): a layer per family of COVER_GRAINS, their halved
- * copies as its mips, premultiplied. Filled one family per work slice (a few milliseconds each the first time the
- * tiles are drawn); an unfilled layer is transparent, so a roof shows no marks until its family is there. */
+ * copies as its mips, premultiplied. One family is painted in a work slice and sent in the next (a few milliseconds each); an unfilled layer is transparent, so a roof shows no marks until its family is there. */
 export class CoverGrainTexture {
   texture?: WebGLTexture;
   private filled = 0;
+  /** The tiles of the next family are painted. */
+  private painted = false;
   private readonly families: readonly (CoverGrain | SnowCover)[];
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -18,6 +19,12 @@ export class CoverGrainTexture {
   step(noteSubmission?: () => void): boolean {
     const gl = this.gl;
     if (this.filled >= this.families.length) return true;
+    const tiles = coverGrainTiles(this.families[this.filled]);
+    if (!this.painted) {
+      this.painted = true;
+      return false;
+    }
+    this.painted = false;
     if (!this.texture) {
       this.texture = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
@@ -28,7 +35,6 @@ export class CoverGrainTexture {
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
       gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
     } else gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.texture);
-    const tiles = coverGrainTiles(this.families[this.filled]);
     if (tiles?.length) {
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       noteSubmission?.();
@@ -43,6 +49,7 @@ export class CoverGrainTexture {
   lost(): void {
     this.texture = undefined;
     this.filled = 0;
+    this.painted = false;
   }
   dispose(): void {
     if (this.texture) this.gl.deleteTexture(this.texture);

@@ -42,13 +42,39 @@ interface Family {
 }
 const sampleBytes = (s: TreeSamples): number => s.water.byteLength + s.height.byteLength + (s.slope?.byteLength ?? 0);
 
-/** The roots of a block as the family places them, with the callback samples that validate them. */
-function* buildRootBlock(inputs: TreeInputs, bx: number, by: number, yards?: TreeYards): Generator<void, RootBlock> {
+/** Triples (x, y, value) of a callback, in a typed buffer reused from block to block: a dense block records some 20,000 numbers. */
+class SampleLog {
+  private values = new Float64Array(3 << 12);
+  private size = 0;
+  push(x: number, y: number, value: number): void {
+    if (this.size === this.values.length) {
+      const grown = new Float64Array(2 * this.size);
+      grown.set(this.values);
+      this.values = grown;
+    }
+    this.values[this.size] = x;
+    this.values[this.size + 1] = y;
+    this.values[this.size + 2] = value;
+    this.size += 3;
+  }
+  take(): Float64Array<ArrayBuffer> {
+    const taken = this.values.slice(0, this.size);
+    this.size = 0;
+    return taken;
+  }
+}
+/** Logs out of use. A block is made over several slices, and another may start meanwhile (3D export). */
+const spareLogs: SampleLog[] = [];
+const sampleLog = (): SampleLog => spareLogs.pop() ?? new SampleLog();
+
+/** The roots of a block as the family places them, with the callback samples that validate them. Made here for the page, and in
+ * the root workers (rootJobs.ts) for the physical family. */
+export function* rootBlockSteps(inputs: TreeInputs, bx: number, by: number, yards?: TreeYards): Generator<void, RootBlock> {
   const minX = bx * TREE_VOLUME_BLOCK,
     minY = by * TREE_VOLUME_BLOCK;
-  const water: number[] = [],
-    height: number[] = [],
-    slope: number[] = [],
+  const water = sampleLog(),
+    height = sampleLog(),
+    slope = sampleLog(),
     emitted: number[] = [];
   const slopeAt = inputs.slope;
   const observed: TreeInputs = {
@@ -81,11 +107,27 @@ function* buildRootBlock(inputs: TreeInputs, bx: number, by: number, yards?: Tre
   yield;
   const count = trees.length / TREE_STRIDE;
   // Every prefix samples the whole block, including plantations of equal-height trees. Grass fills the tail.
-  const rank = Uint32Array.from({ length: count }, (_, i) => forestHash(Math.round(Math.fround(trees[i * TREE_STRIDE] - minX) * 16), Math.round(Math.fround(trees[i * TREE_STRIDE + 1] - minY) * 16), bx, by));
-  const order = Array.from({ length: count }, (_, i) => i).sort((a, b) => Number(trees[a * TREE_STRIDE + 7] < 0) - Number(trees[b * TREE_STRIDE + 7] < 0) || rank[a] - rank[b]);
-  const data = new Float32Array(count * TREE_STRIDE);
-  order.forEach((from, to) => data.set(trees.subarray(from * TREE_STRIDE, (from + 1) * TREE_STRIDE), to * TREE_STRIDE));
-  return { data, count, ids: Uint32Array.from(order, i => emitted[i]), samples: { water: Float64Array.from(water), height: Float64Array.from(height), slope: slopeAt && Float64Array.from(slope) } };
+  // One exact number per root sorts them natively: grass (1 bit), hash (32 bits), place in the stream (20 bits).
+  const PLACES = 2 ** 20,
+    order = new Float64Array(count);
+  for (let i = 0; i < count; i++) {
+    const at = i * TREE_STRIDE,
+      rank = forestHash(Math.round(Math.fround(trees[at] - minX) * 16), Math.round(Math.fround(trees[at + 1] - minY) * 16), bx, by);
+    order[i] = ((trees[at + 7] < 0 ? 2 ** 32 : 0) + rank) * PLACES + i;
+  }
+  order.sort();
+  const data = new Float32Array(count * TREE_STRIDE),
+    ids = new Uint32Array(count);
+  for (let to = 0; to < count; to++) {
+    const place = order[to] % PLACES,
+      from = place * TREE_STRIDE,
+      at = to * TREE_STRIDE;
+    for (let k = 0; k < TREE_STRIDE; k++) data[at + k] = trees[from + k];
+    ids[to] = emitted[place];
+  }
+  const samples = { water: water.take(), height: height.take(), slope: slopeAt && slope.take() };
+  spareLogs.push(water, height, slope);
+  return { data, count, ids, samples };
 }
 
 export class TreeRootCache {
@@ -99,27 +141,39 @@ export class TreeRootCache {
   /** The roots of block (bx, by) for this source: cached when its content key and callback samples still hold. `content`
    * is the source's TreeContent (one per publication, shared with the caller's own block keys). */
   *blockSteps(inputs: TreeInputs, content: TreeContent, bx: number, by: number, yards?: TreeYards): Generator<void, RootBlock> {
+    const held = this.held(inputs, content, bx, by);
+    if (held) return held;
+    const blocks = this.familyOf(inputs, content);
+    const block = yield* rootBlockSteps(inputs, bx, by, yards);
+    // The family may have been replaced while the block was made: keep it only if it is still the current one.
+    if (this.families.get(rootFamilyOf(inputs))?.blocks === blocks) this.keep(inputs, content, bx, by, block);
+    else this.stats.built++;
+    return block;
+  }
+
+  /** The cached roots of block (bx, by), when they still hold for this source. */
+  held(inputs: TreeInputs, content: TreeContent, bx: number, by: number): RootBlock | undefined {
     const blocks = this.familyOf(inputs, content),
       key = by * 65536 + bx,
-      signature = content.rootKey(bx, by),
       held = blocks.get(key);
-    if (held && held.content === signature && treeSamplesMatch(held.samples, inputs)) {
-      // Most recently used last: the eviction walks the map from its start.
-      blocks.delete(key);
-      blocks.set(key, held);
-      this.stats.hits++;
-      return held;
-    }
-    const block = yield* buildRootBlock(inputs, bx, by, yards);
+    if (!held || held.content !== content.rootKey(bx, by) || !treeSamplesMatch(held.samples, inputs)) return undefined;
+    // Most recently used last: the eviction walks the map from its start.
+    blocks.delete(key);
+    blocks.set(key, held);
+    this.stats.hits++;
+    return held;
+  }
+
+  /** Keeps the roots just made of block (bx, by) for this source, here or by a root worker. */
+  keep(inputs: TreeInputs, content: TreeContent, bx: number, by: number, block: RootBlock): void {
     this.stats.built++;
-    const entry: Entry = { ...block, content: signature, bytes: block.data.byteLength + block.ids.byteLength + sampleBytes(block.samples) };
-    // The family may have been replaced while the block was made: keep it only if it is still the current one.
-    if (this.families.get(rootFamilyOf(inputs))?.blocks !== blocks) return block;
-    if (held) this.drop(blocks, key);
+    const blocks = this.familyOf(inputs, content),
+      key = by * 65536 + bx,
+      entry: Entry = { ...block, content: content.rootKey(bx, by), bytes: block.data.byteLength + block.ids.byteLength + sampleBytes(block.samples) };
+    this.drop(blocks, key);
     blocks.set(key, entry);
     this.bytes += entry.bytes;
     this.evict();
-    return block;
   }
 
   /** Every block, every family. */

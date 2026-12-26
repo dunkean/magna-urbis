@@ -19,14 +19,15 @@ export function paintWater(c: CartographyContext, f: VectorFrame): void {
       ctx.fill(p, 'nonzero');
       ctx.stroke(p);
     }
-    ctx.fillStyle = pal.riverFill;
-    for (const p of paths) ctx.fill(p, 'nonzero');
+    // From afar the narrow reaches keep a line of their own. Under the fill: a reach wide enough to show its water has no line in its middle.
     if (sc < 0.08)
       strokeLines(
         linesOf(l => l.name === 'river-centre'),
         pal.riverEdge,
         () => px(1.3),
       );
+    ctx.fillStyle = pal.riverFill;
+    for (const p of paths) ctx.fill(p, 'nonzero');
   }
   fillPolys('sea', pal.seaFill, 1, 'evenodd');
   fillPolys('lakes', pal.lakeFill, 1, 'nonzero');

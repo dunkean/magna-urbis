@@ -11,7 +11,7 @@ export const preset = {
   flatTown: true,
   volumesWithoutPlan: true,
   overviewParcels: true,
-  variants: ['cadastre', 'watabou', 'blueprint'],
+  variants: ['cadastre', 'watabou'],
   sparseContourOpacity: 0.55,
   rural: 'outlines',
   urban: 'categorical',

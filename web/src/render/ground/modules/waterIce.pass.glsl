@@ -12,7 +12,7 @@ void main() {
     float wet = w.f.wet * (freshOn ? 1.0 - freshIceCoverage(w.f.ice) : 1.0), seaCover = waterSeaCover(s);
     float cover = (seaCover + (1.0 - seaCover) * wet) * waterCrown(s);
     bool seaOn = seaCover > 0.0 && cover > 0.0;
-    winterIces(s, w.f.ice, freshOn, seaOn ? waterSeaColor(s, cover, coarse) : vec3(0.0), seaOn, coarse, waterSeed(), sheet, sea);
+    winterIces(s, w.f.ice, freshOn, seaOn ? waterSeaColor(s, cover) : vec3(0.0), seaOn, coarse, waterSeed(), sheet, sea);
   }
   oIce0 = uvec4(packHalf2x16(sheet.rg), packHalf2x16(sheet.ba), packHalf2x16(sea.rg), packHalf2x16(sea.ba));
 }

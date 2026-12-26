@@ -167,7 +167,7 @@ export function* planColorsSteps(scene: CityFillPlan, mesh: Pick<CityGlFillMesh,
     footprint = s.buildingStyle === 'silhouette';
   const plan = planFrame({ view, lod, palette: s.palette, layers, width: live?.lineWidth ?? 0.6, night: live?.night, groundBlend: !!s.blended, roadLook: live?.roadLook, planPath: planPathOf(s) });
   const paletteLook = cityPaletteLook(s.palette);
-  const semantic = live?.urban && urbanSemanticPaint(live.urban.look, live.urban.opacity);
+  const semantic = live?.urban && urbanSemanticPaint(live.urban.look, live.urban.opacity, paletteLook.semanticTones);
   const bytes = mesh.featureCount * 4;
   const detailed = !!live && !paletteLook.uniformPlanEdges;
   const tables: Omit<CityGlPlanColors, 'draws'> = {

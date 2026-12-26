@@ -1,3 +1,4 @@
+import { RecentCache } from './recentCache';
 import { fungalDwelling } from './craftedFungalDwelling';
 import { isMyconidCulture, type FungalDetail } from './fungalForm';
 import type { ArchitectureVolume, PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
@@ -9,7 +10,7 @@ import type { OverviewVolume } from './urbanBuildingGeometry';
 type Mesh = ArchitectureVolume['roof_mesh'];
 const BATTEN = 'city3d:detail:sapling@816747';
 const SHADE = 'city3d:detail:sapling@65513d';
-const cache = new WeakMap<ArchitectureVolume, Mesh>();
+const cache = new RecentCache<ArchitectureVolume, Mesh>();
 
 /** Intersect a vertical line with the actual, faceted upper covering. The source pans used
  * here are convex. Sampling their planes keeps small details seated on sloped facets. */
@@ -145,7 +146,7 @@ function longhouse(volume: ArchitectureVolume): Mesh {
 
 /** A myconid dwelling's dome or fungal cover is a fruiting body (craftedFungalDwelling.ts). */
 const isFungalCap = (volume: OverviewVolume, culture: string): boolean => isMyconidCulture(culture) && (volume.materials.cladding.startsWith('city3d:cover:fungal') || volume.displayRoofForm === 'dome');
-const fungalCache: Record<FungalDetail, WeakMap<ArchitectureVolume, Mesh>> = { extra: new WeakMap(), standard: new WeakMap(), overview: new WeakMap(), low: new WeakMap() };
+const fungalCache: Record<FungalDetail, RecentCache<ArchitectureVolume, Mesh>> = { extra: new RecentCache(), standard: new RecentCache(), overview: new RecentCache(), low: new RecentCache() };
 /** The fruiting bodies of a myconid volume at a building detail: Extra's model at every detail, coarser below Extra
  * (fungalForm.ts). Undefined for any other volume, or when the volume keeps its own roof. */
 export function fungalRoofMesh(volume: OverviewVolume, culture: string, detail: FungalDetail): Mesh | undefined {

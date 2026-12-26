@@ -23,7 +23,7 @@ export interface Box {
 }
 export type CityView = 'tissue' | 'uses' | 'parcels' | 'buildings' | 'roles';
 export type CityLod = 'far' | 'mid' | 'near' | 'close';
-export type CityPalette = 'growth' | 'atlas' | 'ink' | 'terrain' | 'parchment' | 'painted-map' | 'cadastre' | 'survey' | 'poster';
+export type CityPalette = 'growth' | 'atlas' | 'ink' | 'terrain' | 'parchment' | 'painted-map' | 'cadastre' | 'survey' | 'poster' | 'copperplate' | 'blueprint';
 export interface CityLayers {
   waterways?: boolean;
   reserve: boolean;

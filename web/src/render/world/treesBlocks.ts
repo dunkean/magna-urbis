@@ -5,7 +5,7 @@ import { TREE_STRIDE } from '../terrain3dTrees';
 import type { TreeBuildings } from './treesBuildings';
 import { TreeContent, type TreeSamples } from './treesContent';
 import type { TreeYards } from './paintedTrees3d';
-import { treeRoots } from '../vegetation/rootCache';
+import { treeRoots, type RootBlock } from '../vegetation/rootCache';
 
 /** Side of a block of trees (m): a multiple of the builder's own block. About 600 trees in a dense stand. */
 import { TREE_VOLUME_BLOCK as TREES_BLOCK } from '../../../../rust/bridge/treeOwnership';
@@ -22,11 +22,11 @@ export interface TreeBlock {
 }
 
 /** The instances of the block (bx, by): the family's cached roots (render/vegetation/rootCache.ts) off the town footprints,
- * block-local. `content`: the source's TreeContent, shared with the caller's block keys. */
-export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings, yards?: TreeYards, content = new TreeContent(inputs, buildings, yards)): Generator<void, TreeBlock> {
+ * block-local. `content`: the source's TreeContent, shared with the caller's block keys. `made`: those roots, when the caller has them (root workers). */
+export function* treeBlockSteps(inputs: TreeInputs, bx: number, by: number, buildings?: TreeBuildings, yards?: TreeYards, content = new TreeContent(inputs, buildings, yards), made?: RootBlock): Generator<void, TreeBlock> {
   const minX = bx * TREES_BLOCK,
     minY = by * TREES_BLOCK;
-  const roots = yield* treeRoots.blockSteps(inputs, content, bx, by, yards);
+  const roots = made ?? (yield* treeRoots.blockSteps(inputs, content, bx, by, yards));
   // The footprint filter keeps the roots' stable order.
   const data = new Float32Array(roots.data.length),
     ids = new Uint32Array(roots.count);

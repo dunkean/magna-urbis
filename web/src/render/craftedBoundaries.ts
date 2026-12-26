@@ -1,3 +1,4 @@
+import { RecentCache } from './recentCache';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import type { BuildingTriangle, BuildingVector as V, OverviewVolume } from './urbanBuildingGeometry';
@@ -66,7 +67,7 @@ interface Detail {
   mesh: ReturnType<RoofBuilder['mesh']>;
   ground: number[];
 }
-const cache = new WeakMap<Boundary, Detail>();
+const cache = new RecentCache<Boundary, Detail>();
 function build(boundary: Boundary, culture: string): Detail {
   const builder = new RoofBuilder(),
     grounds: number[] = [];

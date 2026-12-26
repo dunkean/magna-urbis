@@ -4,7 +4,7 @@
   "paletteSource": "web/src/render/styles.ts",
   "sourceFilesSha256": {
     "web/src/render/styles.ts": "85f2d4edc24445393c9d1a3b050c49adfa89f401bb731656f41d723d211cd117",
-    "web/src/render/waterStyle.ts": "1acbd9730ad38970e8ca8243f63fe67b3a8049c2a8f24f40c5cbdc14c43244ce",
+    "web/src/render/waterStyle.ts": "09a4f05abb3e3698478b43376ee468f96f0ea8898f4df71c84578be0dfefc713",
     "web/src/render/terrainStyle.ts": "881d6936c0cbed8bfba39587665879595d9cae51d5654f5f81c19ff4f76a94f3"
   },
   "palettes": {
@@ -773,10 +773,10 @@
           "#e0d1ac"
         ]
       ],
-      "shade": 0.42,
-      "hatch": 0.9,
+      "shade": 0.2,
+      "hatch": 1,
       "grain": 0.03,
-      "seaFill": "#e4dbc0",
+      "seaFill": "#e9dfc4",
       "water": {
         "stops": [
           [
@@ -785,12 +785,12 @@
           ],
           [
             1,
-            "#e4dbc0"
+            "#e9dfc4"
           ]
         ],
         "bandFraction": 0.016
       },
-      "lakeFill": "#e4dbc0",
+      "lakeFill": "#e9dfc4",
       "waterEdge": "#33261a",
       "ripple": "#33261a",
       "rippleOpacity": [
@@ -819,13 +819,13 @@
         "field": "#e5d6ae",
         "meadow": "#e3d8b2",
         "pasture": "#e6dcb9",
-        "forest": "#dccfa6",
+        "forest": "#e2d6b0",
         "orchard": "#e3d8b2",
         "garden": "#e4d9b4",
         "marsh": "#ddd6b8",
         "commons": "#e6dcb9"
       },
-      "landOpacity": 0.55,
+      "landOpacity": 0.3,
       "landBlend": "multiply",
       "landClasses": {
         "classes": [],
@@ -859,7 +859,7 @@
       "reed": "#4f3d29",
       "orchardDot": "#33261a",
       "roadEdge": "#33261a",
-      "roadFill": "#f2e9d0",
+      "roadFill": "#f6eed8",
       "trackFill": "#4f3d29",
       "rural": {
         "track": 0.6,
@@ -919,7 +919,8 @@
         "accent": "#33261a",
         "ornate": false,
         "op": 0.94
-      }
+      },
+      "forestTint": 0.45
     },
     "cadastre": {
       "name": "cadastre",
@@ -1124,21 +1125,17 @@
       "hypso": [
         [
           0,
-          "#143a72"
-        ],
-        [
-          0.5,
-          "#184280"
+          "#12356a"
         ],
         [
           1,
-          "#1e4d92"
+          "#153b75"
         ]
       ],
-      "shade": 0.55,
+      "shade": 0.1,
       "hatch": 0,
       "grain": 0.01,
-      "seaFill": "#0d2a56",
+      "seaFill": "#0e2d5c",
       "water": {
         "stops": [
           [
@@ -1147,12 +1144,12 @@
           ],
           [
             1,
-            "#0d2a56"
+            "#0e2d5c"
           ]
         ],
         "bandFraction": 0.016
       },
-      "lakeFill": "#0d2a56",
+      "lakeFill": "#0e2d5c",
       "waterEdge": "#e6efff",
       "ripple": "#9fbfee",
       "rippleOpacity": [
@@ -1169,8 +1166,8 @@
         "gap": 5,
         "width": 0.3
       },
-      "contour": "#8fb0e4",
-      "contourOpacity": 0.5,
+      "contour": "#9fbfee",
+      "contourOpacity": 0.42,
       "contourIndexW": 1.7,
       "frame": "#e6efff",
       "frameKind": "blueprint",
@@ -1191,7 +1188,7 @@
         "marsh": "#245a9c",
         "commons": "#275797"
       },
-      "landOpacity": 0.3,
+      "landOpacity": 0.16,
       "landBlend": "normal",
       "landClasses": {
         "classes": [],
@@ -1219,8 +1216,8 @@
       "furrowAlpha": 0.5,
       "hedge": "#8fb0e4",
       "hedgeOn": true,
-      "treeFill": "#16407c",
-      "treeInk": "#9fbfee",
+      "treeFill": "#184684",
+      "treeInk": "#7ba2da",
       "grass": "#8fb0e4",
       "reed": "#8fb0e4",
       "orchardDot": "#9fbfee",
@@ -1279,7 +1276,8 @@
         "accent": "#8fb0e4",
         "ornate": false,
         "op": 0.94
-      }
+      },
+      "forestTint": 0.3
     },
     "illuminated": {
       "name": "illuminated",
@@ -2756,10 +2754,10 @@
             "#e0d1ac"
           ]
         ],
-        "shade": 0.42,
-        "hatch": 0.9,
+        "shade": 0.2,
+        "hatch": 1,
         "grain": 0.03,
-        "seaFill": "#e4dbc0",
+        "seaFill": "#e9dfc4",
         "water": {
           "stops": [
             [
@@ -2768,12 +2766,12 @@
             ],
             [
               1,
-              "#e4dbc0"
+              "#e9dfc4"
             ]
           ],
           "bandFraction": 0.016
         },
-        "lakeFill": "#e4dbc0",
+        "lakeFill": "#e9dfc4",
         "waterEdge": "#33261a",
         "ripple": "#33261a",
         "rippleOpacity": [
@@ -2802,13 +2800,13 @@
           "field": "#e5d6ae",
           "meadow": "#e3d8b2",
           "pasture": "#e6dcb9",
-          "forest": "#dccfa6",
+          "forest": "#e2d6b0",
           "orchard": "#e3d8b2",
           "garden": "#e4d9b4",
           "marsh": "#ddd6b8",
           "commons": "#e6dcb9"
         },
-        "landOpacity": 0.55,
+        "landOpacity": 0.3,
         "landBlend": "multiply",
         "landClasses": {
           "classes": [],
@@ -2842,7 +2840,7 @@
         "reed": "#4f3d29",
         "orchardDot": "#33261a",
         "roadEdge": "#33261a",
-        "roadFill": "#f2e9d0",
+        "roadFill": "#f6eed8",
         "trackFill": "#4f3d29",
         "rural": {
           "track": 0.6,
@@ -2902,7 +2900,8 @@
           "accent": "#33261a",
           "ornate": false,
           "op": 0.94
-        }
+        },
+        "forestTint": 0.45
       },
       "traits": {
         "family": "map",
@@ -2928,7 +2927,7 @@
           ],
           [
             1,
-            "#e4dbc0"
+            "#e9dfc4"
           ]
         ],
         "bandFraction": 0.016
@@ -3185,21 +3184,17 @@
         "hypso": [
           [
             0,
-            "#143a72"
-          ],
-          [
-            0.5,
-            "#184280"
+            "#12356a"
           ],
           [
             1,
-            "#1e4d92"
+            "#153b75"
           ]
         ],
-        "shade": 0.55,
+        "shade": 0.1,
         "hatch": 0,
         "grain": 0.01,
-        "seaFill": "#0d2a56",
+        "seaFill": "#0e2d5c",
         "water": {
           "stops": [
             [
@@ -3208,12 +3203,12 @@
             ],
             [
               1,
-              "#0d2a56"
+              "#0e2d5c"
             ]
           ],
           "bandFraction": 0.016
         },
-        "lakeFill": "#0d2a56",
+        "lakeFill": "#0e2d5c",
         "waterEdge": "#e6efff",
         "ripple": "#9fbfee",
         "rippleOpacity": [
@@ -3230,8 +3225,8 @@
           "gap": 5,
           "width": 0.3
         },
-        "contour": "#8fb0e4",
-        "contourOpacity": 0.5,
+        "contour": "#9fbfee",
+        "contourOpacity": 0.42,
         "contourIndexW": 1.7,
         "frame": "#e6efff",
         "frameKind": "blueprint",
@@ -3252,7 +3247,7 @@
           "marsh": "#245a9c",
           "commons": "#275797"
         },
-        "landOpacity": 0.3,
+        "landOpacity": 0.16,
         "landBlend": "normal",
         "landClasses": {
           "classes": [],
@@ -3280,8 +3275,8 @@
         "furrowAlpha": 0.5,
         "hedge": "#8fb0e4",
         "hedgeOn": true,
-        "treeFill": "#16407c",
-        "treeInk": "#9fbfee",
+        "treeFill": "#184684",
+        "treeInk": "#7ba2da",
         "grass": "#8fb0e4",
         "reed": "#8fb0e4",
         "orchardDot": "#9fbfee",
@@ -3340,7 +3335,8 @@
           "accent": "#8fb0e4",
           "ornate": false,
           "op": 0.94
-        }
+        },
+        "forestTint": 0.3
       },
       "traits": {
         "family": "map",
@@ -3366,7 +3362,7 @@
           ],
           [
             1,
-            "#0d2a56"
+            "#0e2d5c"
           ]
         ],
         "bandFraction": 0.016

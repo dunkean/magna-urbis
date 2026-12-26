@@ -150,8 +150,26 @@ function poseFreeEye(pose: CameraPose, view: View, cssH: number, relief?: WorldR
   return pose;
 }
 
+/** Share of the height of the view, on the ground, over which the height under its centre is averaged. */
+const TARGET_SPREAD = 0.12,
+  SPREAD_COUNT = 128;
+/** Where the ground is read around the centre, on the unit disc: a sunflower, evenly spread, with its weights. */
+const SPREAD_POINTS = Array.from({ length: SPREAD_COUNT }, (_, i) => {
+  const r = Math.sqrt((i + 0.5) / SPREAD_COUNT),
+    angle = i * 2.399963229728653;
+  return { x: r * Math.cos(angle), y: r * Math.sin(angle), weight: (1 - r * r) ** 2 };
+});
+const SPREAD_WEIGHT = SPREAD_POINTS.reduce((sum, point) => sum + point.weight, 0);
+/** The height the camera aims at: the ground around the centre, not the point under it, whose every ridge would shake
+ * a moving view of the mountains. The spread follows the view, so a close view still aims at the ground itself. */
+function targetHeight(relief: WorldRelief, x: number, y: number, radius: number): number {
+  let sum = 0;
+  for (const point of SPREAD_POINTS) sum += relief.heightAt(x + point.x * radius, y + point.y * radius) * point.weight;
+  return sum / SPREAD_WEIGHT;
+}
+
 /** The pose of the camera of `view` in a viewport `cssH` CSS pixels high. With a relief the target sits on the
- * ground and the eye stays above it: an eye that would be inside a slope is lifted and aimed at the target again. */
+ * ground around the centre and the eye stays above it: an eye that would be inside a slope is lifted and aimed at the target again. */
 export function poseCamera(pose: CameraPose, view: View, cssH: number, relief?: WorldRelief): CameraPose {
   if (isFreeEye(view)) return poseFreeEye(pose, view, cssH, relief);
   const pitch = clampPitch(view.pitch),
@@ -166,7 +184,7 @@ export function poseCamera(pose: CameraPose, view: View, cssH: number, relief?: 
   const { target, eye } = pose;
   target[0] = view.cx;
   target[1] = view.cy;
-  target[2] = relief && rise > 0 ? relief.heightAt(view.cx, view.cy) * rise : 0;
+  target[2] = relief && rise > 0 ? targetHeight(relief, view.cx, view.cy, (TARGET_SPREAD * cssH) / view.scale) * rise : 0;
   // The ground direction at the top of the screen is (sinYaw, -cosYaw): north at yaw 0.
   eye[0] = target[0] - sinYaw * sinPitch * distance;
   eye[1] = target[1] + cosYaw * sinPitch * distance;

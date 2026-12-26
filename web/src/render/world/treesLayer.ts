@@ -22,6 +22,9 @@ import { PAINTED_TREE_FS, PAINTED_TREE_VS } from './paintedTreesShader';
 import { SNOW_TOP, type PaintedTreePalette, type PaintedTreePlacement, type TreeAtlas, type TreeYards } from './paintedTrees3d';
 import { VEGETATION_BILLBOARD_SCALE, loadVegetationSprites } from '../ground/modules/vegetationAtlas';
 import { VOLUME_LIGHT, ViewVolume, hazeDistance, startVolumeProgram, volumeProgramLinked, uniformsOf, volumeDepth, volumeDepthEnd, volumeFailure, volumesDrawn, type VolumeLayer } from './volumes';
+import { treeRoots, type RootBlock } from '../vegetation/rootCache';
+import { seatedTrees, treeRootSource, type TreeRootSource } from '../vegetation/rootSource';
+import { RootWorkers, type RootJob } from '../vegetation/rootWorkers';
 import { gpuContext } from '../gpu/context';
 import { woodColours } from '../ground/modules/climate';
 import type { Allocation } from '../gpu/allocation';
@@ -182,6 +185,8 @@ const TRIANGLES = meshes.map(mesh => mesh.indices.length / 3);
 const THIN_STEP = 0.05;
 /** Blocks this far (m) outside the frustum are built at rest after the visible ones, so that a pan finds them ready. */
 const PREFETCH_M = 1.5 * TREES_BLOCK;
+/** While blocks keep arriving, the frames that show them are asked no closer than this. */
+const REDRAW_EVERY_MS = 100;
 
 /** Horizontal distance from a point to the block whose north-west corner is (minX, minY). */
 const gapSquared = (minX: number, minY: number, x: number, y: number): number => Math.max(minX - x, 0, x - minX - TREES_BLOCK) ** 2 + Math.max(minY - y, 0, y - minY - TREES_BLOCK) ** 2;
@@ -347,6 +352,12 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     shape: GroundShape | undefined,
     inputs: TreeInputs | undefined;
   let building: Building | undefined;
+  /** The blocks of the physical looks are made by workers. The page makes them itself where there is no Worker (tests) or theirs
+   * failed, and for the brushed woods, whose placement does not travel (rootSource.ts): `workerSource` is then undefined. */
+  const workers = typeof Worker === 'undefined' ? undefined : new RootWorkers();
+  let workerSource: TreeRootSource | undefined;
+  /** Blocks asked of the workers for this publication, in the order asked. A new publication forgets them: their answers are dropped. */
+  const flights = new Map<number, { content: string; job: RootJob }>();
   let scene: Building3dScene | undefined, buildings: TreeBuildings | undefined, yards: TreeYards | undefined;
   let revision = 0,
     reliefRevision = 0,
@@ -379,6 +390,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       cache.clear();
     }
     building = undefined;
+    flights.clear();
     cursor = visibleCount = 0;
     visible.length = 0;
     presentationPending = false;
@@ -421,6 +433,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       biome = nextBiome;
     }
     building = undefined;
+    flights.clear();
+    workerSource = undefined;
     content = undefined;
     cursor = prefetchCursor = 0;
     prepared = false;
@@ -441,9 +455,8 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       return;
     }
     // Instance heights are stored in metres. Capture the shaped ground published for this build.
-    // The slope is the cliff test of the Satellite crowns and of the brushed woods alike (crowns.glsl forestCrown,
-    // paintedTrees.glsl paintWoodsRooted): without it the billboards stood on the rock faces the ground leaves bare.
-    inputs = { ...next, height: (x, y) => nextHeights.naturalMetresAt(x, y) + (nextShape?.drawnAt(x, y) ?? 0), slope: next.renderV2 || next.painted ? (x, y) => nextHeights.naturalSlopeAt(x, y) : undefined };
+    inputs = seatedTrees(next, nextHeights, nextShape);
+    if (workers && !workers.failed) workerSource = treeRootSource(next, nextHeights, nextShape);
   };
 
   /** The GPU tests the fine size and radius of each root. Changes of view never repack a resident block. */
@@ -685,10 +698,49 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     options.invalidate();
     return true;
   };
+  /** Blocks installed since the last frame asked for: a frame per slice drew millions of trees again for a few hundred new ones, and the preparation waited for each. */
+  let redrawOwed = false,
+    redrawnAt = -Infinity;
   const slice = (started: number, pending: boolean, redraw: boolean): boolean => {
-    if (redraw) options.invalidate();
+    redrawOwed ||= redraw;
+    if (redrawOwed && (!pending || started - redrawnAt >= REDRAW_EVERY_MS)) {
+      redrawOwed = false;
+      redrawnAt = started;
+      options.invalidate();
+    }
     diagnostics?.slice(started);
     return pending;
+  };
+  /** The next frame of a fade-in. While blocks still arrive one always fades: the slices ask for that frame, together with the new blocks (REDRAW_EVERY_MS). */
+  const fadeOn = (): void => {
+    if (cursor < candidates.length || building || flights.size) redrawOwed = true;
+    else queueMicrotask(options.invalidate);
+  };
+
+  /** Installs `roots` when the caller has them, else makes them on this thread, step by step. */
+  const build = (key: number, signature: string, roots?: RootBlock): Building => ({ key, content: signature, steps: treeBlockSteps(inputs!, key % 65536, Math.floor(key / 65536), buildings, yards, content, roots) });
+  /** The first block asked that a worker has finished, its roots kept for the other readers of the family. */
+  const landed = (): Building | undefined => {
+    for (const [key, { content: signature, job }] of flights) {
+      if (!job.block) continue;
+      flights.delete(key);
+      treeRoots.keep(inputs!, content!, key % 65536, Math.floor(key / 65536), job.block);
+      diagnostics?.startBlock(job.ms);
+      return build(key, signature, job.block);
+    }
+    return undefined;
+  };
+  /** Has a worker make this block. False when none takes it in this slice: its source is still being sent, or they have enough to do. */
+  const ask = (source: TreeRootSource, key: number, signature: string, deadline: number): boolean => {
+    if (!workers!.publish(source, deadline)) return false;
+    const bx = key % 65536,
+      by = Math.floor(key / 65536),
+      x = bx * TREES_BLOCK,
+      y = by * TREES_BLOCK,
+      farms = inputs!.farms && [...inputs!.farms.in(x, y, x + TREES_BLOCK, y + TREES_BLOCK)];
+    const job = workers!.request(bx, by, farms, yards?.modelled(bx, by));
+    if (job) flights.set(key, { content: signature, job });
+    return !!job;
   };
 
   /** The stream plan depends on the view and terrain. Installing a block only advances its cursor. */
@@ -1154,7 +1206,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     tiltOnly: true,
     ready: () => !drawFailure,
     failure: () => drawFailure,
-    pendingPresentation: () => !drawFailure && (presentationPending || (wasStanding && !!stats.opacity && (cursor < candidates.length || (!!building && wanted.has(building.key))))) && options.shown(),
+    pendingPresentation: () => !drawFailure && (presentationPending || (wasStanding && !!stats.opacity && (cursor < candidates.length || (!!building && wanted.has(building.key)) || [...flights.keys()].some(key => wanted.has(key))))) && options.shown(),
     changing: () => standUp.moving || presentationPending,
     standInPlan: distance => always() && !drawFailure && options.shown() && (opacity > 0 || distance <= PLAN_REACH * clampTreeDistance(options.distance())),
     submittedWork: () => submitted,
@@ -1172,21 +1224,32 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
       if (overhead && frame.moving) return false;
       plan(frame, terrain);
       // Nothing is built for trees that are lying down.
-      if ((!approach && opacity > 0) || (!candidates.length && !prefetch.length)) return false;
+      if ((!approach && opacity > 0) || (!candidates.length && !prefetch.length)) return slice(started, false, false);
       const linked = link();
+      if (workerSource && workers!.failed) {
+        workerSource = undefined;
+        flights.clear();
+        cursor = prefetchCursor = 0;
+      }
+      const settled = (key: number): boolean => slots.get(key)?.checked === revision || flights.has(key);
       let redraw = false;
       for (;;) {
         if (performance.now() - started > budgetMs) return slice(started, true, redraw);
+        building ??= landed();
         if (!building) {
-          while (cursor < candidates.length && slots.get(candidates[cursor].key)?.checked === revision) cursor++;
+          while (cursor < candidates.length && settled(candidates[cursor].key)) cursor++;
           // A moving camera can use spare work time to prepare the next stand once its visible queue is empty.
           if (cursor === candidates.length) {
             orderPrefetch();
-            while (prefetchCursor < prefetch.length && slots.get(prefetch[prefetchCursor].key)?.checked === revision) prefetchCursor++;
+            while (prefetchCursor < prefetch.length && settled(prefetch[prefetchCursor].key)) prefetchCursor++;
           }
-          if (cursor === candidates.length && prefetchCursor === prefetch.length) break;
+          if (cursor === candidates.length && prefetchCursor === prefetch.length) {
+            if (flights.size) return slice(started, true, redraw);
+            break;
+          }
           if (cursor === candidates.length && frame.moving && performance.now() - started > Math.min(0.5, budgetMs)) return slice(started, true, redraw);
-          const key = cursor < candidates.length ? candidates[cursor++].key : prefetch[prefetchCursor++].key;
+          // Passed only once it is checked, asked of a worker or begun here: a block no worker takes yet is still the next one, unless the camera moves first.
+          const key = cursor < candidates.length ? candidates[cursor].key : prefetch[prefetchCursor].key;
           content ??= new TreeContent(inputs, buildings, yards);
           const bx = key % 65536,
             by = Math.floor(key / 65536),
@@ -1203,7 +1266,14 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
             stats.reused = (stats.reused ?? 0) + 1;
             continue;
           }
-          building = { key, content: signature, steps: treeBlockSteps(inputs, bx, by, buildings, yards, content) };
+          const roots = workerSource && treeRoots.held(inputs, content, bx, by);
+          if (workerSource && !roots) {
+            if (ask(workerSource, key, signature, started + budgetMs)) continue;
+            return slice(started, true, redraw);
+          }
+          if (cursor < candidates.length) cursor++;
+          else prefetchCursor++;
+          building = build(key, signature, roots);
           diagnostics?.startBlock();
         }
         if (performance.now() - started > budgetMs) return slice(started, true, redraw);
@@ -1238,7 +1308,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
         if (relief && source?.painted && sprites?.atlases.has(source.painted.atlas) && visibleCount) {
           // The fade needs the next frames, at rest too: asked after this draw, not from inside it.
           presentationPending = drawSprites(frame, relief, sprites, source.painted, options.paintedPalette?.() ?? source.painted.palette);
-          if (presentationPending) queueMicrotask(options.invalidate);
+          if (presentationPending) fadeOn();
         } else if (relief && program) {
           const tx = camera.target[0],
             ty = camera.target[1],
@@ -1338,7 +1408,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
               diagnostics?.levels(1, 1 / Math.max(0.01, leastDensity));
               // The fade needs the next frames, at rest too: asked after this draw, not from inside it.
               presentationPending = fading;
-              if (fading) queueMicrotask(options.invalidate);
+              if (fading) fadeOn();
             } finally {
               gl.bindVertexArray(null);
               gl.bindBuffer(gl.ARRAY_BUFFER, null);
@@ -1398,6 +1468,7 @@ export function createWorldTreesLayer(gl: WebGL2RenderingContext, options: World
     stats: () => stats,
     dispose() {
       drawFailure = undefined;
+      workers?.dispose();
       dropAll();
       if (program) {
         gl.deleteBuffer(program.indices);

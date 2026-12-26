@@ -9,7 +9,7 @@ import { landClassStyle } from '../landClasses';
 // Edit the recipe defaults here, or the paper and inks below. Night uses parchment-night.ts.
 export const preset = {
   label: ['Parchment', 'Parchemin'],
-  variants: ['parchment', 'engraving', 'illuminated'],
+  variants: ['parchment', 'illuminated'],
   contours: true,
   fixedContours: true,
   vegetation: 'symbols',

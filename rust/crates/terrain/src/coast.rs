@@ -305,7 +305,7 @@ impl Coast {
             let lone_cove = !self.traced() && mask.count_ones() == 1 && mask.trailing_zeros() % 2 == 0;
             let cell = 1.0 / n as f64;
             let geometry: Vec<f64> = (0..n * n)
-                .map(|i| self.geometry((i % n) as f64 * cell + cell * 0.5, (i / n) as f64 * cell + cell * 0.5, cell).0)
+                .map(|i| self.geometry((i % n) as f64 * cell + cell * 0.5, (i / n) as f64 * cell + cell * 0.5, cell).distance)
                 .collect();
             let planned = geometry.iter().filter(|&&g| g <= 0.0).count() as f64 / geometry.len() as f64;
             let target = if self.traced() {
@@ -384,7 +384,7 @@ impl Coast {
             if x.min(y).min(1.0 - x).min(1.0 - y) < r * 2.2 + 0.01 {
                 continue;
             }
-            let (distance, _, _, _) = self.distance(x, y, 0.0, relief(x, y));
+            let distance = self.distance(x, y, 0.0, relief(x, y)).distance;
             if !(-clearance - 0.045..-clearance).contains(&distance)
                 || islets
                     .iter()
@@ -395,7 +395,7 @@ impl Coast {
             if (0..8).any(|i| {
                 let angle = i as f64 * TAU / 8.0;
                 let (px, py) = (x + r * 2.2 * angle.cos(), y + r * 2.2 * angle.sin());
-                self.distance(px, py, 0.0, relief(px, py)).0 > -0.003
+                self.distance(px, py, 0.0, relief(px, py)).distance > -0.003
             }) {
                 continue;
             }
@@ -594,7 +594,7 @@ impl Coast {
     /// drawn so far, so that no two seeds share one caricatural outline.
     fn shore_features(&mut self, rng: &mut Rng, mainland: bool) {
         let count = 2 + (rng.float() * 5.0) as usize;
-        let inside = self.geometry(0.5, 0.5, 0.0).0 > 0.0;
+        let inside = self.geometry(0.5, 0.5, 0.0).distance > 0.0;
         let mut placed = 0;
         for _ in 0..count * 6 {
             if placed == count {
@@ -615,7 +615,7 @@ impl Coast {
                 let (x, y) = (0.5 + dx * r, 0.5 + dy * r);
                 (0.0..=1.0).contains(&x)
                     && (0.0..=1.0).contains(&y)
-                    && (self.geometry(x, y, 0.0).0 > 0.0) != inside
+                    && (self.geometry(x, y, 0.0).distance > 0.0) != inside
             }) else {
                 continue;
             };
@@ -754,14 +754,14 @@ impl Coast {
     }
 
     /// Signed distance (positive inland) of the fitted coast over this marine `relief`.
-    fn distance(&self, x: f64, y: f64, footprint: f64, relief: f64) -> (f64, f64, f64, f64) {
-        let (mut distance, scale, islet_height, apron) = self.geometry(x, y, footprint);
-        if islet_height == 0.0 {
-            distance += self.parameters[SHIFT] as f64;
-            distance += self.relief_term(relief, distance);
-            distance += self.shore_cut(x, y, footprint, distance);
+    fn distance(&self, x: f64, y: f64, footprint: f64, relief: f64) -> Shore {
+        let mut shore = self.geometry(x, y, footprint);
+        if shore.islet_height == 0.0 {
+            shore.distance += self.parameters[SHIFT] as f64;
+            shore.distance += self.relief_term(relief, shore.distance);
+            shore.distance += self.shore_cut(x, y, footprint, shore.distance);
         }
-        (distance, scale, islet_height, apron)
+        shore
     }
 
     /// Stretches of coast, 0 on the steep resistant ones to 1 on the gentle ones.
@@ -774,10 +774,12 @@ impl Coast {
     /// beyond the reach. `shoreDetail.ts` continues it below the cells.
     fn shore_cut(&self, x: f64, y: f64, footprint: f64, distance: f64) -> f64 {
         let near = 1.0 - distance.abs() / CUT_REACH;
-        if near <= 0.0 {
-            return 0.0;
-        }
-        self.parameters[CUT] as f64 * (CUT_STEEP - self.gentleness(x, y)) * smooth(near)
+        if near <= 0.0 { 0.0 } else { smooth(near) * self.cut_depth(x, y, footprint) }
+    }
+
+    /// The cut on the shoreline itself, before it fades with the distance.
+    fn cut_depth(&self, x: f64, y: f64, footprint: f64) -> f64 {
+        self.parameters[CUT] as f64 * (CUT_STEEP - self.gentleness(x, y))
             * self.noise.fbm_filtered(x / CUT_WAVE + 31.7, y / CUT_WAVE - 8.3, 4, 0.6, footprint / CUT_WAVE)
     }
 
@@ -806,8 +808,91 @@ impl Coast {
         limit * smooth((0.28 - gentle) / 0.2)
     }
 
+    /// Signed distance to the plain capsule stored at `j`, and to its cut outline once `outline` is added.
+    fn capsule_distance(&self, j: usize, x: f64, y: f64) -> f64 {
+        let at = |i: usize| self.parameters[i] as f64;
+        let (ax, ay, bx, by) = (at(j), at(j + 1), at(j + 2), at(j + 3));
+        let (dx, dy) = (bx - ax, by - ay);
+        let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(1e-12)).clamp(0.0, 1.0);
+        at(j + 4) * (1.0 - t) + at(j + 5) * t - (x - ax - t * dx).hypot(y - ay - t * dy)
+    }
+
+    /// Cut of a landmass of size `s`, shared by the capsules of one `phase`: at most `OUTLINE * s`.
+    fn outline(&self, s: f64, phase: f64, x: f64, y: f64, footprint: f64) -> f64 {
+        s * (0.14 * self.noise.fbm_filtered(x / (s * 1.1) + phase, y / (s * 1.1) - phase, 7, 0.56, footprint / (s * 1.1))
+            + 0.025 * self.noise.fbm_filtered(x / (s * 0.13) - phase, y / (s * 0.13) + phase, 4, 0.55, footprint / (s * 0.13)))
+    }
+
+    /// Height of the islet whose capsule is stored at `j`, 0 on the other landmasses. Branches share one broad
+    /// plain-islet rise, only a few meters high; tiny islets and rocky outcrops keep their simple elevation.
+    fn islet_height(&self, j: usize, x: f64, y: f64) -> f64 {
+        let at = |i: usize| self.parameters[i] as f64;
+        if at(j + 11) <= 1.0 {
+            return at(j + 8);
+        }
+        let size = smooth((at(j + 6) / 3.0 - 0.009) / 0.016);
+        let radial = (x - at(j + 9)).hypot(y - at(j + 10)) / (at(j + 6) * 0.6);
+        at(j + 8) + 8.0 * (0.75 + 0.25 * at(j + 7).cos()) * size * (1.0 - smooth(radial))
+    }
+
+    /// Seeded bays and headlands at this point; islets keep their own outline.
+    fn bumps(&self, x: f64, y: f64) -> f64 {
+        let at = |i: usize| self.parameters[i] as f64;
+        let mut sum = 0.0;
+        for k in 0..(at(30) as usize).min(MAX_BUMPS) {
+            let j = BUMPS + k * 4;
+            let d2 = ((x - at(j)).powi(2) + (y - at(j + 1)).powi(2)) / at(j + 2).powi(2);
+            if d2 < 1.0 {
+                sum += at(j + 3) * (1.0 - d2) * (1.0 - d2);
+            }
+        }
+        sum
+    }
+
+    /// Place on the sea slope, 0 at a shore to 1 on the sea floor, of a point off `nearest`: the shallowest that any
+    /// shore makes it. Each shore has a slope of its own width, and the nearest one alone let the depth jump along the
+    /// line where another takes over. `spread`: this stretch of coast, times the slopes.
+    fn sea_place(&self, x: f64, y: f64, footprint: f64, relief: f64, width: f64, spread: f64, nearest: &Shore) -> f64 {
+        let at = |i: usize| self.parameters[i] as f64;
+        let slope = |scale: f64, apron: f64, height: f64| self.sea_slope(scale, apron, height, width) * spread;
+        let own = if nearest.islet_height > 0.0 { nearest.islet_height } else { relief };
+        let mut place = -nearest.distance / slope(nearest.scale, nearest.apron, own);
+        let shift = self.bumps(x, y) + at(SHIFT);
+        let mut cut = None;
+        // The same terms as `distance`. Another shore never dries the sea of this one.
+        let mut mainland = |distance: f64| {
+            let shifted = distance + shift;
+            let drowned = shifted + self.relief_term(relief, shifted);
+            let near = 1.0 - drowned.abs() / CUT_REACH;
+            if near <= 0.0 { drowned } else { drowned + smooth(near) * *cut.get_or_insert_with(|| self.cut_depth(x, y, footprint)) }
+        };
+        if at(0) != 255.0 {
+            place = place.min((-mainland(nearest.mainland) / slope(0.2, 1.0, relief)).max(SHALLOWS));
+        }
+        let raised = shift.max(0.0) + at(DROWNING).abs() + at(CUT).abs() * CUT_STEEP * NOISE_BOUND;
+        let (mut cached, mut detail) = (f64::NAN, 0.0);
+        let land = self.land_start();
+        for i in 0..at(1) as usize {
+            let j = land + i * 12;
+            let (s, phase, apron) = (at(j + 6), at(j + 7), at(j + 11));
+            let base = self.capsule_distance(j, x, y);
+            let islet = self.islet_height(j, x, y);
+            let slope = slope(s, apron, if islet > 0.0 { islet } else { relief });
+            if -(base + s * OUTLINE + if islet > 0.0 { 0.0 } else { raised }) >= place * slope {
+                continue;
+            }
+            if phase != cached {
+                detail = self.outline(s, phase, x, y, footprint);
+                cached = phase;
+            }
+            let distance = if islet > 0.0 { base + detail } else { mainland(base + detail) };
+            place = place.min((-distance / slope).max(SHALLOWS));
+        }
+        place
+    }
+
     /// The geometric plan alone: shorelines, landmasses, islets, bays and headlands.
-    fn geometry(&self, x: f64, y: f64, footprint: f64) -> (f64, f64, f64, f64) {
+    fn geometry(&self, x: f64, y: f64, footprint: f64) -> Shore {
         let at = |i: usize| self.parameters[i] as f64;
         let mask = at(0) as u32;
         let mut distance = -2.0;
@@ -850,68 +935,33 @@ impl Coast {
                         .noise
                         .fbm_filtered(x / fs, y / fs, 5, 0.55, footprint / fs);
         }
+        let mainland = distance;
         let mut cached_phase = f64::NAN;
         let mut detail = 0.0;
         let land = self.land_start();
         for i in 0..at(1) as usize {
             let j = land + i * 12;
-            let (ax, ay, bx, by) = (at(j), at(j + 1), at(j + 2), at(j + 3));
-            let (dx, dy) = (bx - ax, by - ay);
-            let t =
-                (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(1e-12)).clamp(0.0, 1.0);
-            let base =
-                at(j + 4) * (1.0 - t) + at(j + 5) * t - (x - ax - t * dx).hypot(y - ay - t * dy);
+            let base = self.capsule_distance(j, x, y);
             let s = at(j + 6);
-            if base + s * 0.165 <= distance {
+            if base + s * OUTLINE <= distance {
                 continue;
             }
             let phase = at(j + 7);
             if phase != cached_phase {
-                detail = s
-                    * (0.14
-                        * self.noise.fbm_filtered(
-                            x / (s * 1.1) + phase,
-                            y / (s * 1.1) - phase,
-                            7,
-                            0.56,
-                            footprint / (s * 1.1),
-                        )
-                        + 0.025
-                            * self.noise.fbm_filtered(
-                                x / (s * 0.13) - phase,
-                                y / (s * 0.13) + phase,
-                                4,
-                                0.55,
-                                footprint / (s * 0.13),
-                            ));
+                detail = self.outline(s, phase, x, y, footprint);
                 cached_phase = phase;
             }
             if base + detail > distance {
                 distance = base + detail;
                 scale = s;
-                // Branches share one broad plain-islet rise, only a few meters high.
-                // Tiny islets and rocky outcrops keep their simple elevation.
-                islet_height = at(j + 8);
+                islet_height = self.islet_height(j, x, y);
                 apron = at(j + 11);
-                if apron > 1.0 {
-                    let size = smooth((s / 3.0 - 0.009) / 0.016);
-                    let radial = (x - at(j + 9)).hypot(y - at(j + 10)) / (s * 0.6);
-                    let rise = 8.0 * (0.75 + 0.25 * phase.cos());
-                    islet_height += rise * size * (1.0 - smooth(radial));
-                }
             }
         }
-        // Seeded bays and headlands; islets keep their own outline.
         if islet_height == 0.0 {
-            for k in 0..(at(30) as usize).min(MAX_BUMPS) {
-                let j = BUMPS + k * 4;
-                let d2 = ((x - at(j)).powi(2) + (y - at(j + 1)).powi(2)) / at(j + 2).powi(2);
-                if d2 < 1.0 {
-                    distance += at(j + 3) * (1.0 - d2) * (1.0 - d2);
-                }
-            }
+            distance += self.bumps(x, y);
         }
-        (distance, scale, islet_height, apron)
+        Shore { distance, scale, islet_height, apron, mainland }
     }
 
     /// Width of the sea slope, in map widths, of a shore of this `scale` and `apron` on an
@@ -1048,16 +1098,16 @@ impl Coast {
         // positive floor so low pockets retain the selected coast geography.
         let height = self.marine_relief(height);
         let (u, v, short) = self.profile.uv(x / width, y / width);
-        let (distance, scale, islet_height, apron) =
-            self.distance(u, v, footprint / width / short, height);
-        let (distance, scale) = (distance * short, scale * short);
+        let nearest = self.distance(u, v, footprint / width / short, height);
+        let gentle = self.gentleness(u, v);
+        if nearest.distance <= 0.0 {
+            let place = self.sea_place(u, v, footprint / width / short, height, width * short, 0.65 + 1.1 * gentle, &nearest);
+            return -self.depth() * rise(place, 0.5);
+        }
+        let Shore { islet_height, apron, .. } = nearest;
+        let (distance, scale) = (nearest.distance * short, nearest.scale * short);
         let islet = islet_height > 0.0;
         let height = if islet { islet_height } else { height };
-        let gentle = self.gentleness(u, v);
-        if distance <= 0.0 {
-            let slope = self.sea_slope(scale, apron, height, width) * (0.65 + 1.1 * gentle);
-            return -self.depth() * rise(-distance / slope, 0.5);
-        }
         let metres = distance * width;
         // The smoothing never covers a whole small map, and narrows at the foot of a cliff.
         let islet_size = if islet { scale * width } else { 0.0 };
@@ -1074,6 +1124,22 @@ impl Coast {
         low / (1.0 + (low / high).powi(4)).powf(0.25)
     }
 }
+
+/// The shore nearest to a point, in map widths: its signed distance (positive inland), the size of its landmass, the height of
+/// its islet (0 elsewhere) and its apron. `mainland`: the distance of the shores of the traced field and the edge seas.
+#[derive(Debug, PartialEq)]
+struct Shore {
+    distance: f64,
+    scale: f64,
+    islet_height: f64,
+    apron: f64,
+    mainland: f64,
+}
+
+/// Most a landmass's cut moves its shore, in its own size.
+const OUTLINE: f64 = 0.165;
+/// Least place on the sea slope a farther shore gives a point of the sea.
+const SHALLOWS: f64 = 0.02;
 
 /// Extra ceiling of a mainland `metres` behind its shore: a parabola of this `radius` (its rise
 /// grows by one per `radius` metres), continued at its slope once it reaches `cap`.
@@ -1248,7 +1314,7 @@ mod open_sea_tests {
                     let (x, y) = (((i % 96) as f64 + 0.5) / 96.0, ((i / 96) as f64 + 0.5) / 96.0);
                     let height = relief[(i / 192) * 48 + (i % 96) / 2] as f64;
                     let h = coast.apply(x * width, y * width, width, height, 0.0);
-                    let metres = coast.distance(x, y, 0.0, height).0 * width;
+                    let metres = coast.distance(x, y, 0.0, height).distance * width;
                     assert_eq!(h > 0.0, metres > 0.0);
                     if h > 0.0 {
                         land += 1;
@@ -1275,7 +1341,7 @@ mod open_sea_tests {
             for i in 0..96 * 96 {
                 let (x, y) = (((i % 96) as f64 + 0.5) / 96.0, ((i / 96) as f64 + 0.5) / 96.0);
                 let height = relief[(i / 192) * 48 + (i % 96) / 2] as f64;
-                let (distance, _, islet, apron) = coast.distance(x, y, 0.0, coast.marine_relief(height));
+                let Shore { distance, islet_height: islet, apron, .. } = coast.distance(x, y, 0.0, coast.marine_relief(height));
                 let h = coast.apply(x * width, y * width, width, height, 0.0);
                 if h <= 0.0 || islet > 0.0 {
                     continue;
@@ -1297,7 +1363,7 @@ mod open_sea_tests {
         let masks: Vec<Vec<bool>> = (0..20).map(|seed| {
             let mut coast = Coast::new(Rng::new(&format!("peninsula-{seed}")).fork("coast"), 25000.0, 10000.0, 1000.0, 0.0);
             coast.configure(255, "peninsula").unwrap();
-            let land: Vec<bool> = (0..n * n).map(|i| coast.geometry(((i % n) as f64 + 0.5) / n as f64, ((i / n) as f64 + 0.5) / n as f64, 0.0).0 > 0.0).collect();
+            let land: Vec<bool> = (0..n * n).map(|i| coast.geometry(((i % n) as f64 + 0.5) / n as f64, ((i / n) as f64 + 0.5) / n as f64, 0.0).distance > 0.0).collect();
             let share = land.iter().filter(|&&l| l).count() as f64 / land.len() as f64;
             assert!((0.02..0.85).contains(&share), "seed {seed}: land share {share}");
             assert!((0..n).any(|k| land[k] || land[(n - 1) * n + k] || land[k * n] || land[k * n + n - 1]), "seed {seed}: not joined to a side");
@@ -1353,6 +1419,28 @@ mod open_sea_tests {
         }
         let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         format!("traced:{n}:{hex}")
+    }
+
+    /// The sea floor between two islands has no step where the nearest shore changes.
+    #[test]
+    fn sea_floor_is_continuous_between_shores() {
+        let width = 40000.0;
+        let mut coast = Coast::new(Rng::new("sea-floor").fork("coast"), width, 10000.0, 1000.0, 0.0);
+        coast.configure(255, "archipelago").unwrap();
+        let mut steepest = 0.0_f64;
+        for row in 0..24 {
+            let y = (row as f64 + 0.5) * width / 24.0;
+            let mut before = f64::NAN;
+            for x in 0..8000 {
+                let floor = coast.apply(x as f64 * 5.0, y, width, 120.0, 5.0);
+                if floor < 0.0 && before < 0.0 {
+                    steepest = steepest.max((floor - before).abs());
+                }
+                before = floor;
+            }
+        }
+        println!("steepest {steepest:.2} m over 5 m, depth {}", coast.depth());
+        assert!(steepest < 5.0, "a step of {steepest} m in the sea floor");
     }
 
     #[test]

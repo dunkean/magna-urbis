@@ -2,6 +2,7 @@
 import type { Surface } from '../../../rust/bridge/housesContract';
 import type { CompactBuildingVisual, BuildingViewport } from './urbanBuildingLod';
 import type { CityScene } from './city/model/contract';
+import { cultureEra } from '../gen/options';
 
 /** Underdark roof: the culture's own colour under the cave light (no sky; lanterns light walls from the side), darker
  * than the walls and a little cooled. */
@@ -41,6 +42,26 @@ const OUT = 1.5;
  * light is their hearths: lit doors and fires before the tents and on the common ground. */
 const HEARTH_LIT = new Set(['native-plains', 'nomad-camp', 'mongol-ordu', 'inuit-camp', 'siberian-camp', 'kraal', 'orcish']);
 export const hearthLit = (culture: string | undefined): boolean => !!culture && HEARTH_LIT.has(culture);
+/** How a town is lit: by its hearths, by flames in lanterns, or by electricity, whose street lights stand on every street. */
+export type TownLight = 'hearth' | 'lantern' | 'electric';
+export const electricTown = (culture: string | undefined): boolean => culture !== 'post-apocalyptic-ruins' && !!cultureEra(culture);
+export const townLight = (culture: string | undefined): TownLight => (hearthLit(culture) ? 'hearth' : electricTown(culture) ? 'electric' : 'lantern');
+/** Colours of electric light (city/live/nightLamps.ts LAMP_TONES), dealt out lamp by lamp. */
+const NEON: Readonly<Record<string, readonly number[]>> = {
+  cyberpunk: [3, 4, 1, 3, 4],
+  solarpunk: [1, 5],
+  'corporate-arcology': [2, 4],
+  'futuristic-space-colony': [2, 1],
+  'atompunk-retrofuturist': [4, 3, 1],
+  dieselpunk: [1],
+  'dystopian-brutalism': [2],
+  'biopunk-organic-city': [5, 5, 1],
+};
+export const electricTones = (culture: string | undefined): readonly number[] => NEON[culture ?? ''] ?? [1, 1, 1, 1, 2];
+/** An electric street light: its reach (m), its strength and the distance between two of them on a main and on a side street (m). */
+const ELECTRIC_REACH = 11,
+  ELECTRIC_LAMP = 0.5,
+  ELECTRIC_STEP = [26, 34] as const;
 function lamp(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, reach: number, ink: boolean, gain = 1): void {
   const halo = reach,
     g = ctx.createRadialGradient(x, y, 0, x, y, halo);
@@ -120,6 +141,29 @@ export function nightHouseLights(b: NightHouse, emit: LightSink): void {
   if (!courts && b.courtyards) for (const s of b.courtyards) courtLight(s.outer, (h >>> 8) + 3 * courts++, emit);
 }
 
+/** Strength of the glow round a building of an electric town, and how far it spills past the walls (m). */
+const BUILDING_GLOW = 0.075,
+  GLOW_SPILL = 6;
+/** The soft light a building of an electric town stands in, seen from above: one low wide pool over the building and the foot
+ * of its walls, so that the blocks read between the lit streets. The tilted view has its lit windows instead. */
+export function buildingGlow(b: NightHouse, emit: LightSink): void {
+  if (b.function === 'open_space') return;
+  for (const { outer } of b.footprint) {
+    if (outer.length < 3) continue;
+    let minX = Infinity,
+      minY = Infinity,
+      maxX = -Infinity,
+      maxY = -Infinity;
+    for (const p of outer) {
+      minX = Math.min(minX, p.x);
+      minY = Math.min(minY, p.y);
+      maxX = Math.max(maxX, p.x);
+      maxY = Math.max(maxY, p.y);
+    }
+    emit((minX + maxX) / 2, (minY + maxY) / 2, 0.5 * Math.hypot(maxX - minX, maxY - minY) + GLOW_SPILL, BUILDING_GLOW);
+  }
+}
+
 /** Small lit eaves/windows and courtyards on a share of houses, with extra activity in closely built neighbourhoods. */
 export function drawNightBuildings(ctx: CanvasRenderingContext2D, buildings: readonly NightHouse[], box: BuildingViewport, mpp: number, ink = false): void {
   ctx.save();
@@ -136,10 +180,12 @@ export function drawNightBuildings(ctx: CanvasRenderingContext2D, buildings: rea
   ctx.restore();
 }
 
-export function streetLamps(s: CityScene['streets'][number], camp: boolean, out: number[]): void {
-  if (s.rank > 2 || s.role === 'track' || s.role === 'ford' || camp) return;
+export function streetLamps(s: CityScene['streets'][number], camp: boolean, out: number[], electric = false): void {
+  if ((s.rank > 2 && !electric) || s.role === 'track' || s.role === 'ford' || camp) return;
   const p = s.street.path,
-    spacing = s.rank <= 1 ? 30 : 46;
+    spacing = electric ? ELECTRIC_STEP[s.rank <= 1 ? 0 : 1] : s.rank <= 1 ? 30 : 46,
+    reach = electric ? ELECTRIC_REACH : LAMP_REACH,
+    strength = electric ? ELECTRIC_LAMP : STREET_LAMP;
   let next = 9 + (hash(`${s.layout}:${s.index}`) % 14);
   for (let i = 1; i < p.length; i++) {
     const a = p[i - 1],
@@ -150,7 +196,7 @@ export function streetLamps(s: CityScene['streets'][number], camp: boolean, out:
     if (!len) continue;
     while (next < len) {
       const side = s.width * 0.4;
-      out.push(a.x + (dx * next) / len - (dy / len) * side, a.y + (dy * next) / len + (dx / len) * side, LAMP_REACH, STREET_LAMP);
+      out.push(a.x + (dx * next) / len - (dy / len) * side, a.y + (dy * next) / len + (dx / len) * side, reach, strength);
       next += spacing;
     }
     next -= len;
@@ -178,7 +224,7 @@ function nightLamps(scene: CityScene): Float32Array {
   const held = lampsOf.get(scene);
   if (held) return held;
   const out: number[] = [];
-  for (const s of scene.streets) streetLamps(s, hearthLit(scene.layouts[s.layout]?.culture), out);
+  for (const s of scene.streets) streetLamps(s, hearthLit(scene.layouts[s.layout]?.culture), out, electricTown(scene.layouts[s.layout]?.culture));
   for (const b of scene.blocks) blockLamps(b, hearthLit(scene.layouts[b.layout]?.culture), out);
   for (const p of scene.parcels) parcelLamps(p, hearthLit(scene.layouts[p.layout]?.culture), out);
   const lamps = Float32Array.from(out);

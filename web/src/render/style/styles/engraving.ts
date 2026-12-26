@@ -1,6 +1,11 @@
 import { derivePalette, mapGround, OLD_SERIF } from '../defaults';
+import type { CityPaletteLook } from '../cityPalette';
 import { PARENT_LAND_CLASSES } from '../landClasses';
-import { palette as parchment } from './parchment';
+import type { PresetSpec } from '../spec';
+import { palette as parchment, preset as parchmentPreset } from './parchment';
+
+// Copperplate map: one brown-black ink on laid paper. Hatched relief, lines along the shores, stippled woods; no colour wash.
+export const preset = { ...parchmentPreset, label: ['Engraving', 'Gravure'], variants: ['engraving'] } as const satisfies PresetSpec;
 
 const palette = derivePalette(parchment, 'engraving', 'Engraving', {
   landClasses: PARENT_LAND_CLASSES,
@@ -12,11 +17,12 @@ const palette = derivePalette(parchment, 'engraving', 'Engraving', {
     [0.5, '#e8dcbb'],
     [1, '#e0d1ac'],
   ],
-  shade: 0.42,
-  hatch: 0.9,
+  // The hatching models the relief: only a breath of tone under it.
+  shade: 0.2,
+  hatch: 1,
   grain: 0.03,
-  seaFill: '#e4dbc0',
-  lakeFill: '#e4dbc0',
+  seaFill: '#e9dfc4',
+  lakeFill: '#e9dfc4',
   waterEdge: '#33261a',
   ripple: '#33261a',
   rippleOpacity: [0.85, 0.65, 0.5, 0.35],
@@ -30,8 +36,10 @@ const palette = derivePalette(parchment, 'engraving', 'Engraving', {
   frameKind: 'double',
   accent: '#33261a',
   fontFamily: OLD_SERIF,
-  land: { field: '#e5d6ae', meadow: '#e3d8b2', pasture: '#e6dcb9', forest: '#dccfa6', orchard: '#e3d8b2', garden: '#e4d9b4', marsh: '#ddd6b8', commons: '#e6dcb9' },
-  landOpacity: 0.55,
+  land: { field: '#e5d6ae', meadow: '#e3d8b2', pasture: '#e6dcb9', forest: '#e2d6b0', orchard: '#e3d8b2', garden: '#e4d9b4', marsh: '#ddd6b8', commons: '#e6dcb9' },
+  landOpacity: 0.3,
+  // Woods are dots and crowns of ink on the paper, hardly washed.
+  forestTint: 0.45,
   treeShape: 'crown',
   stripA: '#e9dcb6',
   stripB: '#dccda2',
@@ -45,7 +53,7 @@ const palette = derivePalette(parchment, 'engraving', 'Engraving', {
   reed: '#4f3d29',
   orchardDot: '#33261a',
   roadEdge: '#33261a',
-  roadFill: '#f2e9d0',
+  roadFill: '#f6eed8',
   trackFill: '#4f3d29',
   bridgeDeck: '#f2e9d0',
   bridgeInk: '#33261a',
@@ -85,6 +93,54 @@ const palette = derivePalette(parchment, 'engraving', 'Engraving', {
 export const ground = mapGround(palette, {
   variantLabel: ['Engraving', 'Gravure'] as const,
   climateWaterTint: 0,
+  cityPalette: 'copperplate',
+  waterLining: { ink: '#33261a', opacity: 0.8 },
+  riverInk: { banks: true, dry: '#66513b', bed: '#e6dab8', bedClimate: false, ice: '#f4edd9', iceLine: '#8a765c' },
+  groundParams: { paperEngraving: { stipple: 0.85, fineLines: 1 } },
   paperSymbols: { density: 1, drawing: 'scalloped' },
   mapDrawing: { terrainTint: 'fixed', plantInk: 'monochrome', cavernRock: { color: '#141414', minerals: 'none' }, singleInkFungi: true },
 });
+
+const INK = '#33261a',
+  PAPER = '#f1e8cf',
+  wall = { edge: '#241a10', fill: '#8a7556', tower: '#33261a', gate: '#33261a', dark: '#241a10' };
+export const city: CityPaletteLook = {
+  engravedPlan: {
+    ink: {
+      ink: INK,
+      inkSoft: '#66513b',
+      block: '#eadfc2',
+      hatch: INK,
+      lot: '#efe5ca',
+      yard: '#ebe0c3',
+      garden: '#e9dfc0',
+      place: '#f6eed8',
+      market: '#f6eed8',
+      common: '#e9dfc0',
+      reserve: '#eadfc2',
+      footprint: '#d3c39c',
+      street: '#f6eed8',
+      streetEdge: '#4f3d29',
+      bridge: '#f6eed8',
+      ford: '#e9dfc4',
+      quay: '#e4d8b8',
+      mass: '#4a3a28',
+      landmark: '#241a10',
+      wall: wall.edge,
+      wallFill: wall.fill,
+      tower: wall.tower,
+    },
+    snow: { block: 0.5, lot: 0.5, yard: 0.5, garden: 0.6, place: 0.3, market: 0.3, common: 0.6, reserve: 0.6, footprint: 0.4 },
+    wall,
+  },
+  street: { fill: '#f6eed8', casing: '#4f3d29', casingAlpha: 0.9, casingPx: 0.7, track: '#66513b' },
+  moat: { water: '#e9dfc4', edge: INK, dam: wall.tower, earth: '#e4d8b8' },
+  glacis: { fill: PAPER, fillAlpha: 0.6, edge: INK, edgeAlpha: 0.35 },
+  farBlockWash: true,
+  monochrome: true,
+  // Roofs are paper under their hatching: the culture's material barely tints them.
+  roofSepia: { strength: 1, paperMix: 0.42 },
+  snowBreakup: 0.65,
+  roofSnow: [0.957, 0.93, 0.85],
+  nightStreet: '#647b95',
+};

@@ -71,6 +71,25 @@ describe('world camera', () => {
     }
   });
 
+  it('glides over a ridged mountain instead of following every ridge', () => {
+    const ridges: WorldRelief = { width: 40000, low: 0, high: 1300, heightAt: (x, y) => 650 + 250 * Math.sin(x / 90) * Math.cos(y / 110) + 120 * Math.sin((x + 2 * y) / 47) };
+    let bare = 0,
+      shaken = 0,
+      before = NaN,
+      under = NaN;
+    for (let i = 0; i <= 120; i++) {
+      const camera = cameraOf({ cx: 18000 + i * 40, cy: 21000 + i * 25, scale: 0.06, pitch: 1, yaw: i / 200 }, ridges),
+        ground = ridges.heightAt(camera.target[0], camera.target[1]) * camera.rise;
+      if (i) {
+        shaken = Math.max(shaken, Math.abs(camera.target[2] - before));
+        bare = Math.max(bare, Math.abs(ground - under));
+      }
+      before = camera.target[2];
+      under = ground;
+    }
+    expect(shaken).toBeLessThan(bare / 3);
+  });
+
   it('keeps the target at the centre and its scale at every pitch and yaw', () => {
     for (const [pitch, yaw] of [
       [0.4, 0],
@@ -80,7 +99,8 @@ describe('world camera', () => {
       const view: View = { cx: 18000, cy: 22000, scale: 0.8, pitch, yaw },
         camera = cameraOf(view, hills),
         [tx, ty, tz] = camera.target;
-      expect(tz).toBeCloseTo(hills.heightAt(tx, ty) * camera.rise, 6);
+      // On the ground, within a hundredth of the view: it aims at the ground around the centre.
+      expect(Math.abs(tz - hills.heightAt(tx, ty) * camera.rise)).toBeLessThan((H / view.scale) * 0.01);
       const centre = project(camera.viewProjection, tx, ty, tz);
       expect(centre.css[0]).toBeCloseTo(W / 2, 2);
       expect(centre.css[1]).toBeCloseTo(H / 2, 2);

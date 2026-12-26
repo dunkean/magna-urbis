@@ -13,7 +13,8 @@ import { lakeSample } from './lakeGeometry';
 import { waterConnections, lakeInlets, inletPaths, shoreRing, type Junction, type LakeMouth } from './riverJunctions';
 import { GridIndex } from '../gen/geo/spatial';
 import { hydrologyWaterColour, riverBank } from '../../../rust/bridge/hydrologyRender';
-import { lakeMaterialSvg } from '../render/terrainWater';
+import { lakeDistances, lakeMaterialSvg } from '../render/terrainWater';
+import { waterLiningSvg } from '../render/waterLining';
 import { openWaterColour, waterBedInk } from '../render/waterPalette';
 import { headwaterGeometry, isHeadwater, type HeadwaterGeometry } from '../render/riverHeadwaters';
 import { BANKFULL_RUNOFF, dischargeSize, drawnWaterClimate, meanDischarge, regimeRgb, riverState, riverSymbol, threadShare, type RiverState, type RiverSymbol, type WaterClimate, type WaterSeason } from '../render/waterRegime';
@@ -1138,6 +1139,10 @@ export function vectorWaterSvg(water: VectorWater, display: WaterDisplay, materi
   if (lakes) {
     svg += `<path class="water-lakes" d="${lakes}" fill="${lakeFill}" fill-rule="evenodd"${lakeStroke}/>`;
   }
+  const lining = GROUND_STYLES[display.style].waterLining,
+    { values, n } = water.lakeField,
+    { width } = water.hydro;
+  if (lakes && lining && !lakeFrozen) svg += waterLiningSvg({ distance: lakeDistances(values, n, width), n, width, x: 0, y: 0 }, lining);
   svg += vectorRiversSvg(water, display);
   if (material && display.showLakes && !lakeFrozen) svg += vectorLakeMaterial(water, display.style, display.colors);
   // The exposed shore lies over the lake material and the river mouths, inside the lake only.

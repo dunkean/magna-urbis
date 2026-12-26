@@ -111,8 +111,9 @@ export class TreeDiagnostics {
     this.stats.coarser = coarser;
     this.stats.thinner = thinner;
   }
-  startBlock(): void {
-    this.buildMs = 0;
+  /** `ms`: the time a worker already spent on it. */
+  startBlock(ms = 0): void {
+    this.buildMs = ms;
   }
   step<Y, R>(steps: Iterator<Y, R>): IteratorResult<Y, R> {
     const started = performance.now(),

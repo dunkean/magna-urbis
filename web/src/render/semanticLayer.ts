@@ -30,7 +30,10 @@ export interface RuralSemanticOptions extends SemanticDrawOptions {
   indexed?: boolean;
   patterns?: boolean;
   fieldStrips?: boolean;
+  tones?: SemanticTones;
 }
+/** A sheet of one ink: the classes become tones between these two colours, as light as their own colour is. */
+export type SemanticTones = readonly [string, string];
 
 interface SemanticClass {
   color: string;
@@ -161,6 +164,23 @@ function hatch(ctx: CanvasRenderingContext2D, box: SemanticBox, spec: Hatch, mpp
   }
   ctx.stroke();
   ctx.restore();
+}
+
+function toned(color: string, tones: SemanticTones | undefined): string {
+  if (!tones) return color;
+  const [r, g, b] = hexParts(color),
+    t = clamp01((0.3 * r + 0.59 * g + 0.11 * b - 100) / 120),
+    to = hexParts(tones[1]);
+  return (
+    '#' +
+    hexParts(tones[0])
+      .map((c, i) =>
+        Math.round(c + (to[i] - c) * t)
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  );
 }
 
 interface LookStyle {
@@ -326,7 +346,7 @@ export function drawRuralSemantic(ctx: CanvasRenderingContext2D, landuse: LandUs
     // Hatching is clipped to the shapes, so only the part of their box in view needs lines.
     const inView = { minX: Math.max(area.minX, viewport.minX), minY: Math.max(area.minY, viewport.minY), maxX: Math.min(area.maxX, viewport.maxX), maxY: Math.min(area.maxY, viewport.maxY) };
     const hatched = options.patterns !== false && inView.minX < inView.maxX && inView.minY < inView.maxY;
-    paintBatch(ctx, batch.path, inView, RURAL_SEMANTIC[kind], style, options.look, mpp, hatched);
+    paintBatch(ctx, batch.path, inView, { ...RURAL_SEMANTIC[kind], color: toned(RURAL_SEMANTIC[kind].color, options.tones) }, style, options.look, mpp, hatched);
   }
   return inViewport;
 }
@@ -339,12 +359,12 @@ function urbanClassOf(block: CityBlock): string | undefined {
   if (role && URBAN_SEMANTIC[role]) return role;
   return block.kind === 'place' || block.kind === 'common' ? 'public' : 'other';
 }
-export function urbanSemanticPaint(look: SemanticLook, opacity: number): ((block: CityBlock) => { fill: string; alpha: number; line: string; lineAlpha: number; widthPx: number } | undefined) | undefined {
+export function urbanSemanticPaint(look: SemanticLook, opacity: number, tones?: SemanticTones): ((block: CityBlock) => { fill: string; alpha: number; line: string; lineAlpha: number; widthPx: number } | undefined) | undefined {
   const style = lookStyle(look, opacity);
   if (!style || !(opacity > 0)) return undefined;
   const paints = new Map(
     URBAN_ORDER.map(cls => {
-      const { color } = URBAN_SEMANTIC[cls];
+      const color = toned(URBAN_SEMANTIC[cls].color, tones);
       const gain = cls === 'other' ? 0.6 : 1;
       return [cls, { fill: color, alpha: style.fill * gain, line: style.strokeShade ? shade(color, style.strokeShade) : color, lineAlpha: style.stroke * gain, widthPx: style.strokeWidth }] as const;
     }),
@@ -356,16 +376,16 @@ export function urbanSemanticPaint(look: SemanticLook, opacity: number): ((block
 const legendLook = (look: SemanticLook): SemanticLegendEntry['look'] | undefined => (look === 'off' ? undefined : look);
 const RURAL_PRESENT = new WeakMap<LandUseLayer, Set<LandKind>>();
 /** Legend entries of the rural classes that are visible and exist in the products. */
-export function ruralSemanticLegend(landuse: LandUseLayer | undefined, classes: Readonly<Record<LandKind, boolean>>, look: SemanticLook): SemanticLegendEntry[] {
+export function ruralSemanticLegend(landuse: LandUseLayer | undefined, classes: Readonly<Record<LandKind, boolean>>, look: SemanticLook, tones?: SemanticTones): SemanticLegendEntry[] {
   const mode = legendLook(look);
   if (!landuse || !mode) return [];
   let present = RURAL_PRESENT.get(landuse);
   if (!present) RURAL_PRESENT.set(landuse, (present = new Set(landuse.areas.map(a => a.kind))));
-  return RURAL_ORDER.filter(kind => present!.has(kind) && classes[kind] !== false).map(kind => ({ label: RURAL_SEMANTIC[kind].label, color: RURAL_SEMANTIC[kind].color, pattern: RURAL_SEMANTIC[kind].pattern, look: mode }));
+  return RURAL_ORDER.filter(kind => present!.has(kind) && classes[kind] !== false).map(kind => ({ label: RURAL_SEMANTIC[kind].label, color: toned(RURAL_SEMANTIC[kind].color, tones), pattern: RURAL_SEMANTIC[kind].pattern, look: mode }));
 }
 const URBAN_PRESENT = new WeakMap<CityScene, Set<string>>();
 /** Legend entries of the district usage classes present in the city scenes. */
-export function urbanSemanticLegend(scenes: readonly CityScene[], look: SemanticLook): SemanticLegendEntry[] {
+export function urbanSemanticLegend(scenes: readonly CityScene[], look: SemanticLook, tones?: SemanticTones): SemanticLegendEntry[] {
   const mode = legendLook(look);
   if (!mode) return [];
   const present = new Set<string>();
@@ -381,5 +401,5 @@ export function urbanSemanticLegend(scenes: readonly CityScene[], look: Semantic
     }
     for (const cls of set) present.add(cls);
   }
-  return URBAN_ORDER.filter(cls => present.has(cls)).map(cls => ({ label: URBAN_SEMANTIC[cls].label, color: URBAN_SEMANTIC[cls].color, pattern: 'none' as const, look: mode }));
+  return URBAN_ORDER.filter(cls => present.has(cls)).map(cls => ({ label: URBAN_SEMANTIC[cls].label, color: toned(URBAN_SEMANTIC[cls].color, tones), pattern: 'none' as const, look: mode }));
 }

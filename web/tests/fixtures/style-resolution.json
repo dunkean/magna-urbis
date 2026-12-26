@@ -1,11 +1,11 @@
 {
-  "style lists": "223aef65dcad5bbf05df2b28e85907bf631677690a79323b2466c78d567ca476",
+  "style lists": "b5b37e5a44956d801ba055d60dde57bc6d7a7130c85b3a475f732d05eb9512a1",
   "definition/parchment": "2d2d228e386f2bc162a4e030b2cb14cac69f6e74f7cf61caf7f0933bb8ee99c2",
   "definition/atlas": "c484affc883052518364f290425f7752de8108a32c2a2cb76ef8c283bab0d18f",
   "definition/watabou": "f186ecb6d402928aa277dc91c66bff7ee074a0bf966f012396ecaa9a920f18f2",
-  "definition/engraving": "6b73d332f162894805856d9dab44f419cf0420beb24a62c50860d927002e914f",
+  "definition/engraving": "44f59498772e0c352b3d6077ab97b8da4f1e8ea31448499e54e66dcf1050d39e",
   "definition/cadastre": "b530ca2592dff70dd03fd076a19595c1c7016af3d524162c871fe7ee0431ecd1",
-  "definition/blueprint": "e53ca7f3560dd17e71e7b2bc285cf229de59240590fd3d3cbfd32ebb7d9a55b6",
+  "definition/blueprint": "ff82712bdbbc2ac5223c7a823fab88466e02c163828532db827776fe14654aed",
   "definition/illuminated": "4c227541b76e436f89b395985ff5494e93610d573c03ef249e87a8d156a740ff",
   "definition/topographic": "fbf9bbd659fd38e9a74828a77ca6d362de026ed1495d85d0f1bfcae29b1cb111",
   "definition/night": "1f21d98b4e24cdcdc65f3d0a71863e4b542127ed1ea30d78362969de504d303f",
@@ -24,9 +24,11 @@
   "preset/minimal": "a67badc48af44318402c5281711981c16a66c3c843e067b3f60c3a141b5e80a6",
   "preset/atlas": "c5c5a8325c8d76e44e305673a78ed013a9bf5f104c099a36e77c235eeab6ce2b",
   "preset/cadastre": "9c4fd4f2bc00ea206602933a4968e88f308b882336bf64d03c1448d111860566",
+  "preset/blueprint": "f5156047d255828a8f86fe5447cf585a3c80707f20879f6a0f1a6c41f84a029b",
   "preset/topographic": "a5d84be9eb322c778f08793996d636aa9781d980fd72ac5ec867856eb436de89",
   "preset/satellite": "75390c8a3712c30ffe0bbaff8983d94ad340e0829246d1e8ca6035b7379edc58",
   "preset/satellite-2": "021073a3fd86beb38bb31ec506247dd9325f0d2f3b1a898a537662f0c7d2a518",
   "preset/parchment": "7d41c7765bc6b61bc1dd50a5bc4dfec8f70748b97331052d79618fe294602444",
+  "preset/engraving": "72023f6b5b486c9800321606bb5097d67d2d80d0a6dd1a7894d8a8dfbd71659b",
   "preset/illustration": "83e8db1c34ca5fce5c2dac4e6736a2666d0954dc633ab0efa304197175c6fc6c"
 }

@@ -1,3 +1,4 @@
+import { RecentCache } from './recentCache';
 import type { Point, Vertex3 } from '../../../rust/bridge/housesContract';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { OverviewVolume } from './urbanBuildingGeometry';
@@ -10,7 +11,9 @@ const copper = 'city3d:cover:metal@64807b';
 const bronze = 'city3d:cover:metal@9b8154';
 const limestone = 'city3d:wall:ashlar@c1b69f';
 const glass = 'city3d:wall:glass@586f7a';
-const cache = new WeakMap<PlacedBuilding, PlacedBuilding>();
+const cache = new RecentCache<PlacedBuilding, PlacedBuilding>(),
+  /** The buildings given back below: they are not shaped twice. */
+  shaped = new WeakSet<PlacedBuilding>();
 
 /** A brass meridian above the observatory spindle. Its strip has a diamond cross-section. */
 function meridian(mesh: RoofBuilder, centre: Point, z: number, radius: number, bearing: number, width: number) {
@@ -167,13 +170,13 @@ function reshape(v: OverviewVolume, b: PlacedBuilding, landmark: boolean): Overv
 }
 
 export function craftedMageCity(building: PlacedBuilding): PlacedBuilding {
-  if (building.culture?.culture !== 'wizard-city') return building;
+  if (building.culture?.culture !== 'wizard-city' || shaped.has(building)) return building;
   const cached = cache.get(building);
   if (cached) return cached;
   const landmark = !!(building as PlacedBuilding & { programme?: Programme }).programme?.landmark;
   const volumes = (building.volumes as OverviewVolume[]).map(v => reshape(v, building, landmark));
   const result = volumes.some((v, i) => v !== building.volumes[i]) ? { ...building, volumes } : building;
   cache.set(building, result);
-  cache.set(result, result);
+  shaped.add(result);
   return result;
 }

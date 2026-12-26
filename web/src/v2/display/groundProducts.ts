@@ -17,8 +17,6 @@ import { retainTerrainDisplayPreparation } from '../displayPrep';
 import type { Ground } from './contract';
 import type { MapState } from './mapState';
 import { isUnderdarkBiome } from '../../gen/biomes';
-import { landPatch, localOccupationRegions } from '../localEditRegion';
-import { notePatch, unionRect } from '../../render/heightPatch';
 import { noteDisplayRenderer } from '../../render/displayReport';
 import { MaterialTiles } from './materialTiles';
 import { satelliteFringe } from './satelliteFringe';
@@ -34,19 +32,6 @@ function warmMaterialFields(world: World, terrain: TerrainData): void {
   retainTerrainDisplayPreparation(world);
   materialTerrainSource(terrain, world.terrain);
   if (world.landuse || nativeCitiesOf(world).length) void Promise.resolve(v2BuildingOccupation(world).read()).catch(() => {});
-}
-
-/** A field or a wood edited by hand: the new rasters differ from the held ones over it only (the ground keeps its tiles). */
-function noteLandPatch(before: World, from: MaterialSource, after: World, to: MaterialSource): void {
-  if (!landPatch(before, after)) return;
-  const rects = localOccupationRegions(before, after);
-  if (!rects?.length) return;
-  const rect = rects.map(r => ({ ...r })).reduce((a, b) => unionRect(a, b));
-  for (const input of ['occupation', 'landDetail', 'landClass'] as const) {
-    const a = from[input]?.data,
-      b = to[input]?.data;
-    if (a && b && a !== b) notePatch(a, b, rect);
-  }
 }
 
 export class GroundProducts implements Ground {
@@ -310,7 +295,6 @@ export class GroundProducts implements Ground {
         const source = materialSource(terrainSource, field, land);
         if (satellite && land && source.occupation) source.occupation.data = satelliteFringe(land, nativeCitiesOf(world));
         this.materialInput = { terrain, key: fieldKey, forest: forestKey, satellite, source, occupation: land, world };
-        if (held) noteLandPatch(held.world, held.source, world, source);
         performance.measure('material:retained-inputs', { start: started });
         tiles.configure(source, material, light);
         this.waitingForGroundFields = false;

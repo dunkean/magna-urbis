@@ -5,9 +5,9 @@ import { ground as minimalGround, preset as minimalPreset } from './styles/minim
 import { ground as parchmentGround, preset as parchmentPreset } from './styles/parchment';
 import { ground as atlasGround, preset as atlasPreset } from './styles/atlas';
 import { ground as watabouGround } from './styles/watabou';
-import { ground as engravingGround } from './styles/engraving';
+import { ground as engravingGround, preset as engravingPreset } from './styles/engraving';
 import { ground as cadastreGround, preset as cadastrePreset } from './styles/cadastre';
-import { ground as blueprintGround } from './styles/blueprint';
+import { ground as blueprintGround, preset as blueprintPreset } from './styles/blueprint';
 import { ground as illuminatedGround } from './styles/illuminated';
 import { ground as topographicGround, preset as topographicPreset } from './styles/topographic';
 import { ground as nightGround } from './styles/parchment-night';
@@ -33,11 +33,13 @@ const presets = {
   minimal: minimalPreset,
   atlas: atlasPreset,
   cadastre: cadastrePreset,
+  blueprint: blueprintPreset,
   topographic: topographicPreset,
   satellite: satellitePreset,
   'satellite-2': satellite2Preset,
   'painted-map': paintedMapPreset,
   parchment: parchmentPreset,
+  engraving: engravingPreset,
   illustration: illustrationPreset,
 } as const satisfies Readonly<Record<string, PresetSpec>>;
 

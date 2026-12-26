@@ -48,6 +48,7 @@ import { placeholderPlacedBuildings } from '../../render/farmRoofs';
 import { city3dUnderdarkOrnaments, underdarkOrnaments } from '../../render/underdarkOrnaments';
 import type { UrbanBuildingAppearance } from '../../render/urbanBuildingStyle';
 import type { WorldBuildingsOptions } from '../../render/world/buildingsLayer';
+import type { PlacedBuilding } from '../../../../rust/bridge/urbanArchitecture';
 import type { TerrainHeights } from '../../render/world/heights';
 import { groundShapeRegionSteps, groundShapeSteps, type GroundShape } from '../../render/world/groundShape';
 import { Terrain3dCollisions } from '../../render/world/terrain3dCollisions';
@@ -72,7 +73,8 @@ import type { MapState } from './mapState';
 import { countWork } from '../../render/workCount';
 import { sameContent } from '../terrainIntern';
 import type { NativeCityMap } from '../nativeCityMap';
-import { localEditRegions, meetsRects, type EditRect } from '../localEditRegion';
+import { localEditRegions, localTownRegions, meetsRects, movedGround, type EditRect } from '../localEditRegion';
+import { changedRoadBoxes } from '../../render/steepRoads';
 import { changedSceneBuildings, editedNativeCities } from '../nativeSceneEdits';
 import { nativeCityRecords } from '../nativeProducts';
 import { buildingOccupationSurfaces } from '../../ui/urbanBuildingProjection';
@@ -131,8 +133,10 @@ interface TownGeometry {
   key: string;
 }
 const sameGroundInputs = (a: TownGeometry, b: TownGeometry): boolean => a.heights === b.heights && a.roads === b.roads && a.farms === b.farms && a.activities === b.activities && a.placeholders === b.placeholders;
-const sameGeometry = (a: TownGeometry | undefined, b: TownGeometry): boolean =>
-  !!a && sameGroundInputs(a, b) && a.city === b.city && a.key === b.key && sameV2NativeInputs(a.cities, b.cities, 'scene') && sameV2NativeInputs(a.cities, b.cities, 'layouts') && sameV2NativeInputs(a.cities, b.cities, 'partitions');
+const sameV2NativeTowns = (a: readonly RustTownSnapshot[], b: readonly RustTownSnapshot[]): boolean => sameV2NativeInputs(a, b, 'scene') && sameV2NativeInputs(a, b, 'layouts') && sameV2NativeInputs(a, b, 'partitions');
+/** Two reliefs drawn alike: their heights differ where a stroke of a brush moved them (localEditRegion.ts). */
+const sameFrame = (a: TerrainHeights, b: TerrainHeights): boolean => a === b || (a.n === b.n && a.width === b.width && a.floor === b.floor && a.shore === b.shore && a.exaggeration === b.exaggeration);
+const sameGeometry = (a: TownGeometry | undefined, b: TownGeometry): boolean => !!a && sameGroundInputs(a, b) && a.city === b.city && a.key === b.key && sameV2NativeTowns(a.cities, b.cities);
 /** Objects visited when the volumes of a new composition are compared with the previous ones (terrainIntern sameContent). */
 const VOLUME_COMPARE_BUDGET = 16e6;
 /** Water codes of the planning raster (gen/types.ts). */
@@ -218,8 +222,13 @@ export class WorldVolumes {
    * the immutable natural grid and its sampler, with its own shaped ground until the job publishes its scene. */
   private seating?: { source: TerrainHeights; relief: TerrainHeights };
   private meshReuse?: { heights: TerrainHeights; terraces: boolean; levelled: boolean; underdark: boolean; buildings: City3dReuse; extras: Map<string, Building3dVisual>; farms: Map<string, Building3dVisual> };
-  private reuseFor(heights: TerrainHeights, terraces: boolean, levelled: boolean, underdark: boolean): NonNullable<WorldVolumes['meshReuse']> {
+  private reuseFor(heights: TerrainHeights, terraces: boolean, levelled: boolean, underdark: boolean, moved?: { from: TerrainHeights; buildings: readonly PlacedBuilding[] }): NonNullable<WorldVolumes['meshReuse']> {
     const held = this.meshReuse;
+    // The relief brush moved the ground of these buildings only.
+    if (held && moved && held.heights === moved.from && held.heights !== heights) {
+      held.heights = heights;
+      for (const building of moved.buildings) held.buildings.delete(building);
+    }
     if (held && held.heights === heights && held.terraces === terraces && held.levelled === levelled && held.underdark === underdark) return held;
     return (this.meshReuse = { heights, terraces, levelled, underdark, buildings: new WeakMap(), extras: new Map(), farms: new Map() });
   }
@@ -588,14 +597,7 @@ export class WorldVolumes {
     // The caves keep their own floors.
     const levelled = r.city.groundShaping && !r.underdark,
       steepRoads = next.roads;
-    const sameTown =
-      !!meshes &&
-      sameGroundInputs(meshes.inputs, next) &&
-      meshes.terraces === r.city.terraces &&
-      meshes.levelled === levelled &&
-      sameV2NativeInputs(meshes.inputs.cities, cities, 'scene') &&
-      sameV2NativeInputs(meshes.inputs.cities, cities, 'layouts') &&
-      sameV2NativeInputs(meshes.inputs.cities, cities, 'partitions');
+    const sameTown = !!meshes && sameGroundInputs(meshes.inputs, next) && meshes.terraces === r.city.terraces && meshes.levelled === levelled && sameV2NativeTowns(meshes.inputs.cities, cities);
     if (sameTown && meshes!.city !== city) {
       meshes!.city = city;
       meshes!.scenes.clear();
@@ -625,9 +627,19 @@ export class WorldVolumes {
         farms = city3dFarmSources(next.farms, next.placeholders, naturalAt);
       yield;
       let shape: GroundShape | undefined;
-      // A local edit of the town on the same relief and ground options shapes the ground again only where it changed.
-      const held = meshes && meshes.inputs.heights === heights && meshes.terraces === r.city.terraces && meshes.levelled === levelled && meshes.inputs.roads === steepRoads && meshes.inputs.activities === next.activities ? meshes : undefined,
-        region = held && !r.underdark ? withBuildingEditRegions(localEditRegions(held.inputs.world, world), held.inputs.cities, cities) : undefined;
+      // A local edit of the town, the relief or the roads, on the same ground options, shapes the ground again only where it changed.
+      const held = meshes && sameFrame(meshes.inputs.heights, heights) && meshes.terraces === r.city.terraces && meshes.levelled === levelled && meshes.inputs.activities === next.activities ? meshes : undefined,
+        regionalRoads = steepRoads.filter(road => road.role === 'regional'),
+        roadBoxes =
+          held && held.inputs.roads !== steepRoads
+            ? changedRoadBoxes(
+                held.inputs.roads.filter(road => road.role === 'regional'),
+                regionalRoads,
+              )
+            : [],
+        local = held && !r.underdark ? withBuildingEditRegions(localEditRegions(held.inputs.world, world) ?? (sameV2NativeTowns(held.inputs.cities, cities) ? movedGround : localTownRegions)(held.inputs.world, world), held.inputs.cities, cities) : undefined,
+        region = local && [...local, ...roadBoxes],
+        brushed = held && region && held.inputs.heights !== heights;
       if (held && region && !region.length) shape = held.shape;
       else if (!r.underdark) {
         // Projections of accepted plans keep their recorded heights: nothing is shaped to them.
@@ -647,18 +659,13 @@ export class WorldVolumes {
         // The regional roads keep their width where they cross steep slopes: the terrain draws the map squeezed there.
         shape =
           near && held?.shape
-            ? yield* groundShapeRegionSteps(held.shape, region!, heights.width, [{ lots, streets }], cuts, naturalAt)
-            : yield* groundShapeSteps(
-                heights.width,
-                [{ lots, streets }],
-                cuts,
-                naturalAt,
-                steepRoads.filter(road => road.role === 'regional'),
-              );
+            ? yield* groundShapeRegionSteps(held.shape, region!, heights.width, [{ lots, streets }], cuts, naturalAt, brushed || roadBoxes.length ? regionalRoads : undefined)
+            : yield* groundShapeSteps(heights.width, [{ lots, streets }], cuts, naturalAt, regionalRoads);
       }
       // Everything below stands on this ground; the terrain mesh takes it when the scene is published.
       seating.shape = shape;
-      const reuse = this.reuseFor(heights, r.city.terraces, levelled, !!r.underdark);
+      const moved = brushed ? { from: held.inputs.heights, buildings: (source && !('projection' in source) ? source.buildings : []).filter(b => meetsRects(buildingBounds(b, REGION_LOT_REACH), region)) } : undefined;
+      const reuse = this.reuseFor(heights, r.city.terraces, levelled, !!r.underdark, moved);
       const display = yield* city3dBuildingsSteps(source, { heightAt, ground, terraces: r.city.terraces }, reuse.buildings);
       meshes = { inputs: next, terraces: r.city.terraces, levelled, city, shape, display, farms: city3dFarmBuildings(farms, { heightAt, ground }).map(this.compareVolumes('farms', reuse)), scenes: new Map() };
     }

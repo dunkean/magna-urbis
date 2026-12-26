@@ -590,6 +590,9 @@ export function* buildNearTreesSteps(inputs: TreeInputs, view: TreeView, partial
     bankDensity = field.bankDensity ?? 1;
   const bankDens = (w: number): number => {
     const c = 0.55 + 0.35 * sstep(8, 36, w);
+    // forestCommon.glsl gallery: the painted crowns of a bank follow its width alone. With the woods set denser than the
+    // climate, the density rooted trees on the banks' meadows that the ground does not paint.
+    if (v2) return c;
     return 1 - Math.pow(1 - c, Math.max(bankDensity, 0));
   };
   // forestCommon.glsl bankMargin: the bilinear offset, its distance held at the interpolated corner distances less half a

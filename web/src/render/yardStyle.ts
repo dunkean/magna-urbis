@@ -50,17 +50,19 @@ const CLIMATE: Record<string, string> = {
 const WOOD = rgb('#77634c'),
   WATTLE = rgb('#8a7857'),
   SEPIA = rgb('#6b5236');
-const MONO = new Set<CityPalette>(['parchment', 'ink']);
+/** The ink of the drawn sheets, and how far it takes over the materials' own colours. */
+const INKS: Partial<Record<CityPalette, readonly [readonly number[], number]>> = { parchment: [SEPIA, 0.2], ink: [SEPIA, 0.2], copperplate: [SEPIA, 0.2], blueprint: [rgb('#7fa2d8'), 0.85] };
 const STYLES = new Map<string, YardStyle>();
 
 /** Hedges follow the climate of the culture's family, wood leans towards its wall colour, walls take its wall and stone.
- * Parchment and ink pull everything towards their sepia. */
+ * The drawn sheets pull everything towards their ink. */
 export function yardStyle(material: YardMaterial, culture = '', palette: CityPalette = 'terrain', fenceStyle?: YardBoundary['fenceStyle']): YardStyle {
-  const key = `${material}/${culture}/${MONO.has(palette) ? 'mono' : ''}/${fenceStyle ?? ''}`;
+  const key = `${material}/${culture}/${INKS[palette]?.join() ?? ''}/${fenceStyle ?? ''}`;
   let style = STYLES.get(key);
   if (style) return style;
   const c = cultureIdentity(culture),
-    ink = (v: readonly number[]): string => hex(MONO.has(palette) ? mix(v, SEPIA, 0.2) : v);
+    sheet = INKS[palette],
+    ink = (v: readonly number[]): string => hex(sheet ? mix(v, ...sheet) : v);
   const post = ink(shade(mix(WOOD, c.wall, 0.22), 0.7));
   if (material === 'hedge') {
     const tone = rgb(HEDGES[CLIMATE[c.family] ?? 'temperate']);

@@ -273,7 +273,7 @@ export function parcelOps(f: PlanFrame, p: CityParcel, hideLotLines: boolean | u
   // A culture without lot limits (`hideLotLines`) leaves its lots unoutlined; squares keep their edge.
   const lotLine = layers.planLines !== false && (open || !hideLotLines);
   if (!((built && layers.parcels) || (use === 'garden' && layers.gardens) || (open && layers.places) || (use === 'reserve' && layers.domains))) return undefined;
-  const burialFill = funeraryLandFill(p.allocation?.role);
+  const burialFill = funeraryLandFill(p.allocation?.role) && (cityPaletteLook(palette).semanticTones?.[1] ?? funeraryLandFill(p.allocation?.role));
   const openFill =
     burialFill ??
     (f.tabled

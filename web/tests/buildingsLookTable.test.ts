@@ -109,18 +109,22 @@ describe('look tables of the tilted town', () => {
     expect(together).toEqual(independent);
   });
 
-  it('keeps box slots owned by the original house across rebuilds and frees them on removal', () => {
+  it('keeps box slots owned by the original house across rebuilds and frees them with the last mesh', () => {
     const { scene, grouping, block, seat, plain } = fixture();
     const slots = new BuildingColorSlots(),
       paint = worldPaint(scene, plain, grouping.altitudes, undefined, slots);
+    slots.hold(block.buildings, 2);
     const mesh = blockPart(block, 2, paint, seat, 0, 1),
       count = slots.length;
     expect(count).toBeGreaterThan(0);
-    slots.retainBuildings(scene.buildings);
     expect(slots.list.every(slot => slot?.building.id === scene.buildings[0].id)).toBe(true);
     expect(blockPart(block, 2, paint, seat, 0, 1)).toEqual(mesh);
     expect(slots.length).toBe(count);
-    slots.retainBuildings([]);
+    // An edit builds the block again before the old mesh goes: its slots stay for the new one.
+    slots.hold(block.buildings, 2);
+    slots.release(block.buildings, 2);
+    expect(slots.list.every(slot => slot !== undefined)).toBe(true);
+    slots.release(block.buildings, 2);
     expect(slots.list.every(slot => slot === undefined)).toBe(true);
   });
 
@@ -225,7 +229,7 @@ describe('look tables of the tilted town', () => {
       old = slots.list[0]!,
       kept = { ...old.building, id: 'kept' };
     const keptIndex = slots.slot(kept, old, old.raw, old.aperture, old.share, old.project);
-    slots.retainBuildings([kept]);
+    slots.release(block.buildings, 0);
     const replacement = { ...old.building },
       index = slots.slot(replacement, old, '#25ed60', old.aperture, old.share, old.project);
     expect(index).toBeLessThan(count);

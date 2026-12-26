@@ -10,6 +10,7 @@ import type { ResolvedDisplayQuality } from '../displayQuality';
 import type { MapStyle, Palette } from '../styles';
 import type { TerrainStyle, TerrainStyleDefinition } from '../terrainStyle';
 import type { TextGroup, TextSettings } from '../textLayer';
+import type { WaterLining } from '../waterLining';
 import type { WaterStyle } from '../waterStyle';
 import type { UnderdarkCavern3d } from '../underdarkCavern';
 import type { GroundParamOverrides } from '../ground/params';
@@ -81,7 +82,8 @@ export interface GroundSpec {
   variantLabel?: readonly [en: string, fr: string];
   climateWaterTint?: number;
   groundWoods?: true;
-  paperSymbols?: Readonly<{ density: number; fill?: string; ink?: string; drawing?: WoodDrawing }>;
+  /** The woods drawn in the ground, tree by tree. `plan`: a construction drawing, without snow and with its crowns flat in the tilted view. */
+  paperSymbols?: Readonly<{ density: number; fill?: string; ink?: string; drawing?: WoodDrawing; plan?: true }>;
   /** Mountains drawn per climate zone (paper grounds with relief): replaces the palette's single hatch. */
   paperMountains?: PaperMountains;
   paperCanopy?: true;
@@ -94,6 +96,8 @@ export interface GroundSpec {
   thinnedRiverThreads?: true;
   naturalWaterDetail?: true;
   riverInk?: RiverInkSpec;
+  /** Engraved lines along the shores of the sea and the lakes (render/waterLining.ts). */
+  waterLining?: WaterLining;
   mapDrawing?: MapDrawingSpec;
   buildings2d?: 'flat';
   buildings3d?: 'flat';
@@ -169,7 +173,7 @@ type MaterialSeason = Readonly<{ biome?: string; date: number; calendar: Readonl
 type Paper = Readonly<{ color: string; ramp: ColorRamp; shade: number; grain: number; hatch: number }>;
 type PaperCavern = Readonly<{ color: string; minerals: 'natural' | 'blue' | 'none' }>;
 type WoodDrawing = 'scalloped';
-type PaperSymbols = Readonly<{ fill: string; ink: string; wash: string; washOpacity: number; density: number; seasonal: boolean; season: MaterialSeason; drawing?: WoodDrawing }>;
+type PaperSymbols = Readonly<{ fill: string; ink: string; wash: string; washOpacity: number; density: number; seasonal: boolean; season: MaterialSeason; drawing?: WoodDrawing; plan?: true }>;
 type PhysicalDiagnostic = 'substrate' | 'moisture' | 'vegetation' | 'snow';
 
 /** Values the source adapter combines with immutable world products and numeric climate. */

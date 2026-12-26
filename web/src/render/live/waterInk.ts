@@ -129,11 +129,19 @@ async function imageOf(url: string, night: boolean): Promise<CanvasImageSource> 
 /** Water width on screen (CSS px) below which a course is one line, and from which it has two full bank lines. */
 const BANKS_FROM = 2.5,
   BANKS_FULL = 5;
+/** Gaps on screen (CSS px) between which the lines of a shore come in, then leave. */
+const LINING_GAP = [2.2, 3.6, 26, 44] as const;
 /** Lines of a running course `course` metres wide, by zoom (vectorWaterRender.ts courseLine): a narrow one is a single
  * line, a hairline at its source; it opens into two bank lines as it widens on screen, thinner on a small-scale map. */
 const COURSE_LINES = {
   bank: (course: number) => ({ width: (scale: number) => 2 * (0.55 + 0.45 * smoothstep(0.1, 0.6, scale)) * smoothstep(BANKS_FROM, BANKS_FULL, course * scale), opacity: undefined }),
-  thread: (course: number) => ({ width: (scale: number) => (course * scale >= BANKS_FULL ? 0 : Math.max(Math.min(0.8, 0.4 + 0.13 * Math.log2(1 + course)), course * scale)), opacity: (scale: number) => 1 - smoothstep(BANKS_FROM, BANKS_FULL, course * scale) }),
+  // A class holds courses up to COURSE_RATIO ** 0.5 wider than its own width: where their water shows, the thread covers the widest of them, or it reads as a dark line in the middle of a pale river.
+  thread: (course: number) => ({
+    width: (scale: number) => (course * scale >= BANKS_FULL ? 0 : Math.max(Math.min(0.8, 0.4 + 0.13 * Math.log2(1 + course)), course * scale * (1 + (Math.SQRT2 - 1) * smoothstep(1, BANKS_FROM, course * scale)))),
+    opacity: (scale: number) => 1 - smoothstep(BANKS_FROM, BANKS_FULL, course * scale),
+  }),
+  /** Engraved lines along a shore, `course` metres apart (render/waterLining.ts): shown while their gap reads on screen. */
+  lining: (gap: number) => ({ width: (scale: number) => (gap * scale > LINING_GAP[0] && gap * scale < LINING_GAP[3] ? 0.75 : 0), opacity: (scale: number) => smoothstep(LINING_GAP[0], LINING_GAP[1], gap * scale) * (1 - smoothstep(LINING_GAP[2], LINING_GAP[3], gap * scale)) }),
 } as const;
 type CourseLine = { width: (scale: number) => number; opacity: ((scale: number) => number) | undefined };
 
@@ -202,7 +210,7 @@ export async function compileWaterInk(body: string, night: boolean, retained: Ma
   const courseLines = new Map<string, CourseLine>();
   const courseLine = (node: Element): CourseLine | undefined => {
     const line = node.getAttribute('data-line');
-    if (line !== 'bank' && line !== 'thread') return undefined;
+    if (line !== 'bank' && line !== 'thread' && line !== 'lining') return undefined;
     const key = `${line} ${attr(node, 'data-course')}`;
     let at = courseLines.get(key);
     if (!at) courseLines.set(key, (at = COURSE_LINES[line](num(node, 'data-course'))));

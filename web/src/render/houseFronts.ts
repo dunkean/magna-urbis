@@ -1,3 +1,4 @@
+import { RecentCache } from './recentCache';
 import type { Point } from '../../../rust/bridge/housesContract';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import type { OverviewVolume } from './urbanBuildingGeometry';
@@ -23,7 +24,7 @@ interface Front {
   mesh: RoofMesh;
   frame: Fit;
 }
-const cache = new WeakMap<PlacedBuilding, Front | null>();
+const cache = new RecentCache<PlacedBuilding, Front | null>();
 
 /** Rectangle/ring intersection in facade axes, including a concave ring enclosing the proposal. */
 function intersects(ring: readonly Point[], f: Fit, near: number): boolean {

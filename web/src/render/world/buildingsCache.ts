@@ -1,10 +1,10 @@
 /** Building block/level cache owned by buildingsLayer. Builds bounded mesh parts, uploads them over work slices and evicts GPU levels without touching the last draw's resources.
  * Its geometry buffers are charged to the context's ledger (render/gpu/allocation.ts) from their allocation to their deletion: `buildings:uploads` while a level uploads, `buildings:levels` once built. */
-import { BUILDING_STRIDE, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
+import { BUILDING_STRIDE, type BuildingColorSlots, type BuildingPaint, type BuildingSeat } from './buildingsMesh';
 import { BLOCK_CELLS, blockPart, type BuildingBlock } from './buildingsBlocks';
 import { expandBuildingPart, indexBuildingPart, shadowReferences, type BuildingPart } from './buildingsIndex';
 import { FacadePanels, type PanelBatch } from './buildingsPanels';
-import { SHAPE_BLOCK } from './groundShape';
+import { SHAPE_BLOCK, SHAPE_SIDE, SHAPE_STEP } from './groundShape';
 import type { TerrainHeights } from './heights';
 import { countWork } from '../workCount';
 import { gpuContext } from '../gpu/context';
@@ -58,6 +58,8 @@ export interface BuildingLevel {
   shadow?: { vao?: WebGLVertexArrayObject; buffer?: WebGLBuffer; indexBytes: 2 | 4; vertices: number; cellFirst: Int32Array };
   /** Its ledger charge (`bytes`), handed over with the level. */
   charge?: Allocation;
+  /** The colour slots its vertices address, held for the buildings of its block until it goes. */
+  slots?: BuildingColorSlots;
 }
 /** A unit of a block (a cell, or -1: all of it) that changed level at `since`, and the level it showed before. */
 export interface LevelFade {
@@ -233,6 +235,8 @@ interface BuildingJob {
   /** The inputs its parts were meshed with: a resumed job continues only with the same ones. */
   paint?: BuildingPaint;
   seat?: BuildingSeat;
+  /** The colour slots it holds, handed over to its level. */
+  slots?: BuildingColorSlots;
 }
 const jobBytes = (job: BuildingJob): number => job.partBytes + (job.panels?.data.byteLength ?? 0) + (job.shadow?.byteLength ?? 0) + (job.charge?.bytes ?? 0);
 export class BuildingBlockCache {
@@ -309,6 +313,26 @@ export class BuildingBlockCache {
     if (groundTiles === false) return false;
     const shape = this.terrain?.shape;
     if (groundTiles) for (const [key, tile] of groundTiles) if (shape?.ground[shape.index[key]] !== tile) return false;
+    return true;
+  }
+  /** The ground under a block's buildings is what its level was seated on. A tile is wide: an edit elsewhere in it keeps the level, which takes the new tile. */
+  private sameGroundUnder({ groundTiles }: BuildingLevel, { minX, minY, maxX, maxY }: BuildingBlock): boolean {
+    const terrain = this.terrain;
+    if (groundTiles === false) return false;
+    if (!groundTiles || !terrain) return true;
+    const shape = terrain.shape,
+      side = Math.ceil(terrain.width / SHAPE_BLOCK),
+      node = (at: number, block: number): number => Math.max(0, Math.min(SHAPE_SIDE - 1, (at - block * SHAPE_BLOCK) / SHAPE_STEP));
+    for (const [key, tile] of groundTiles) {
+      const now = shape?.ground[shape.index[key]];
+      if (now === tile) continue;
+      const bx = key % side,
+        by = Math.floor(key / side),
+        i0 = Math.floor(node(minX - 2 * SHAPE_STEP, bx)),
+        i1 = Math.ceil(node(maxX + 2 * SHAPE_STEP, bx));
+      for (let j = Math.floor(node(minY - 2 * SHAPE_STEP, by)), last = Math.ceil(node(maxY + 2 * SHAPE_STEP, by)); j <= last; j++) for (let at = j * SHAPE_SIDE + i0; at <= j * SHAPE_SIDE + i1; at++) if ((now?.[at] ?? 0) !== (tile?.[at] ?? 0)) return false;
+    }
+    for (const key of groundTiles.keys()) groundTiles.set(key, shape?.ground[shape.index[key]]);
     return true;
   }
   private weightsOf(slot: BuildingSlot): Float64Array {
@@ -407,10 +431,17 @@ export class BuildingBlockCache {
       const was = previousSlots.get(slot.block.key),
         a = was?.block.buildings,
         b = slot.block.buildings;
-      if (!was || !a || a.length !== b.length || was.levels.length !== slot.levels.length || a.some((building, i) => building !== b[i]) || !compatible(slot.block)) continue;
+      if (!was || !a || a.length !== b.length || was.levels.length !== slot.levels.length || a.some((building, i) => building !== b[i]) || !compatible(slot.block)) {
+        countWork('volumes.changedBlock:' + slot.block.key.slice(slot.block.key.lastIndexOf('/') + 1));
+        continue;
+      }
       for (let i = 0; i < was.levels.length; i++) {
         const level = was.levels[i];
-        if (!level || !this.sameGround(level)) continue;
+        if (!level) continue;
+        if (!this.sameGroundUnder(level, slot.block)) {
+          countWork('volumes.changedGround');
+          continue;
+        }
         slot.levels[i] = level;
         this.weigh(slot, i, level.vertices);
         keptLevels++;
@@ -451,7 +482,8 @@ export class BuildingBlockCache {
     if (job.buffer) this.gl.deleteBuffer(job.buffer);
     if (job.indexBuffer) this.gl.deleteBuffer(job.indexBuffer);
     job.charge?.release();
-    job.buffer = job.indexBuffer = job.charge = undefined;
+    job.slots?.release(job.slot.block.buildings, job.level);
+    job.buffer = job.indexBuffer = job.charge = job.slots = undefined;
   }
   private charge(owner: string, bytes: number): Allocation {
     return gpuContext(this.gl).ledger.charge({ owner, bytes, priority: 'required' })!;
@@ -470,11 +502,16 @@ export class BuildingBlockCache {
   contextLost(): void {
     for (const slot of this.slots)
       for (let i = 0; i < slot.levels.length; i++) {
-        slot.levels[i]?.charge?.release();
+        const level = slot.levels[i];
+        level?.charge?.release();
+        level?.slots?.release(slot.block.buildings, i);
         slot.levels[i] = undefined;
       }
     this.bytes = this.coarseBytes = 0;
-    for (const job of [...this.suspended, ...(this.pending ? [this.pending] : [])]) job.charge?.release();
+    for (const job of [...this.suspended, ...(this.pending ? [this.pending] : [])]) {
+      job.charge?.release();
+      job.slots?.release(job.slot.block.buildings, job.level);
+    }
     this.pending = undefined;
     this.suspended.length = 0;
     this.forgetRequests();
@@ -512,6 +549,7 @@ export class BuildingBlockCache {
     if (level.shadow?.buffer) gl.deleteBuffer(level.shadow.buffer);
     if (level.shadow?.vao) gl.deleteVertexArray(level.shadow.vao);
     level.charge?.release();
+    level.slots?.release(slot.block.buildings, index);
     level.dropped = true;
     this.bytes -= level.bytes;
     if (index === slot.levels.length - 1) this.coarseBytes -= level.bytes;
@@ -644,7 +682,9 @@ export class BuildingBlockCache {
       high: job.high,
       shadow,
       charge: this.charge('buildings:levels', bytes),
+      slots: job.slots,
     };
+    job.slots = undefined;
     this.bytes += bytes;
     if (job.level === job.slot.levels.length - 1) this.coarseBytes += bytes;
     this.weigh(job.slot, job.level, vertices);
@@ -832,7 +872,11 @@ export class BuildingBlockCache {
         countWork(held ? 'volumes.blockLevelResumed' : job.overview ? 'volumes.blockOverview' : tier === 0 ? 'volumes.blockCover' : 'volumes.blockLevel');
       }
       const job = this.pending!;
-      job.paint ??= paint;
+      if (!job.paint) {
+        job.paint = paint;
+        job.slots = paint.slots;
+        job.slots?.hold(job.slot.block.buildings, job.level);
+      }
       job.seat ??= seat;
       // The detailed house level contains the windows and porch meshes. Keep the distant levels
       // at a single draw per block and skip all structures and lot boundaries.

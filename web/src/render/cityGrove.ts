@@ -563,6 +563,8 @@ export interface CanopyInk {
 }
 export const INKS: Record<string, CanopyInk> = {
   parchment: { shade: 'rgba(46,38,24,0.26)', dark: '#4f6139', mid: '#71844c', light: '#9fac6c', stroke: '#3a432a', wood: '#b08c5c', rail: '#5b4330' },
+  copperplate: { shade: 'rgba(0,0,0,0)', dark: '#efe5ca', mid: '#efe5ca', light: '#efe5ca', stroke: '#33261a', wood: '#d3c39c', rail: '#33261a', flat: true },
+  blueprint: { shade: 'rgba(0,0,0,0)', dark: '#17407c', mid: '#17407c', light: '#17407c', stroke: '#9fbfee', wood: '#1f4f96', rail: '#e6efff', flat: true },
   terrain: { shade: 'rgba(0,0,0,0.32)', dark: '#2a4421', mid: '#3f632f', light: '#6c8f45', wood: '#a7845a', rail: '#4d3826' },
   atlas: { shade: 'rgba(30,30,20,0.24)', dark: '#58764a', mid: '#7c9c62', light: '#a9c48a', stroke: '#465a3a', wood: '#b9976a', rail: '#5d4632' },
   ink: { shade: 'rgba(0,0,0,0)', dark: '#c9d3b0', mid: '#c9d3b0', light: '#c9d3b0', stroke: '#56654a', wood: '#efe6d2', rail: '#4b3d2c', flat: true },
@@ -578,8 +580,8 @@ export const SHADE = { x: 0.32, y: 0.42 };
 // pre-shaded sprite. A sprite carries the light of the roofs (roofPlaneLight: NW sun, SE fill) on a dome, leaf clumps
 // lit and shaded by the same sun, darker gaps between clumps, and an alpha rim broken by the clumps (no ink line).
 // Colours: the 3D crown greens (CROWN_GREENS), so the plan shows the 3D trees seen from above; each tree takes one of
-// the four close greens (small natural variation, one coherent town). The season comes from the map calendar: leaf
-// fall thins the crown to a grey twig haze, autumn and spring tint it as the vector wood tone does (seasonPalette
+// the four close greens (small natural variation, one coherent town). The season comes from the map calendar: winter
+// silvers the leaves (winterLeaf), autumn and spring tint them as the vector wood tone does (seasonPalette
 // woodTone), snow settles on the lit clump tops where the ground is snowy (mapGroundSnow at the town's altitude, times
 // the calendar's crown snow). Sprites are built once per season, snow and night state, then drawn once per lobe.
 
@@ -589,11 +591,16 @@ const SPRITE = 112,
 type Rgb = [number, number, number];
 /** Sun direction in the plan (toward the sun, world y southwards), as roofPlaneLight. */
 const SUN = { x: -0.7 / Math.hypot(0.7, 0.36), y: -0.36 / Math.hypot(0.7, 0.36) };
-const BARE_TWIGS: Rgb = [0.4, 0.36, 0.32],
-  SNOW_RGB: Rgb = [0.945, 0.953, 0.937];
+const SNOW_RGB: Rgb = [0.945, 0.953, 0.937];
 /** Leaf tints of autumn and spring, shared by every town crown (the painted brushes too, paintedTrees.ts). */
 export const AUTUMN_LEAF: Readonly<Rgb> = [0.718, 0.541, 0.243],
   SPRING_LEAF: Readonly<Rgb> = [0.651, 0.737, 0.447];
+/** The old trees a forest town lives in keep their leaves all winter, silvered by the cold: bare, the whole town was a brown heap. */
+const WINTER_LEAF: Readonly<Rgb> = [0.54, 0.62, 0.56];
+/** Share of the season's crown snow a leafy town crown shows: under all of it the grove was one white sheet. */
+const TOWN_CROWN_SNOW = 0.5;
+/** A leaf colour of the town's own trees (grove and dwellings) where the season leaves the wild woods `leaf` of their leaves. */
+export const winterLeaf = (green: Readonly<Rgb>, leaf: number): Rgb => mixRgb(green, WINTER_LEAF, 0.65 * (1 - Math.max(0, Math.min(1, leaf))));
 type SpriteCanvas = OffscreenCanvas | HTMLCanvasElement;
 interface CrownSprites {
   key: string;
@@ -631,22 +638,20 @@ type CrownSeason = ReturnType<typeof mapCrownSeason>;
 export function townCrownTint(altitude: number): { offset: Rgb; scale: number; snow: number } {
   const season = mapCrownSeason(),
     offset = townCrownColor([0, 0, 0]);
-  return { offset, scale: townCrownColor([1, 1, 1])[0] - offset[0], snow: Math.min(1, mapGroundSnow(altitude) * season.crownSnow * 1.25) * (0.55 + 0.45 * Math.max(0, Math.min(1, season.leaf))) };
+  return { offset, scale: townCrownColor([1, 1, 1])[0] - offset[0], snow: TOWN_CROWN_SNOW * Math.min(1, mapGroundSnow(altitude) * season.crownSnow * 1.25) };
 }
-/** The leaves of a town crown at a date: its green under the autumn or spring tint. */
+/** The leaves of a town crown at a date: its green under the autumn, winter or spring tint. */
 function crownFoliage(green: Readonly<Rgb>, season: CrownSeason): Rgb {
   const deciduous = 1 - Math.max(0, Math.min(1, season.evergreen));
-  return mixRgb(mixRgb(green, AUTUMN_LEAF, 0.35 * season.autumn * deciduous), SPRING_LEAF, 0.15 * season.spring * deciduous);
+  return mixRgb(winterLeaf(mixRgb(green, AUTUMN_LEAF, 0.35 * season.autumn * deciduous), season.leaf), SPRING_LEAF, 0.15 * season.spring * deciduous);
 }
-/** The colour a 3D town crown takes at the map's date, as its 2D sprite does: its leaves, then the twigs their fall lays bare (the snow is the roofs'). */
+/** The colour a 3D town crown takes at the map's date, as its 2D sprite does: its leaves (the snow is the roofs'). */
 export function townCrownColor(green: Readonly<Rgb>): Rgb {
-  const season = mapCrownSeason();
-  return mixRgb(BARE_TWIGS, crownFoliage(green, season), Math.max(0, Math.min(1, season.leaf)));
+  return crownFoliage(green, mapCrownSeason());
 }
 function buildCrownSprites(key: string, night: boolean, groundSnow: number): CrownSprites | undefined {
-  const season = mapCrownSeason(),
-    leaf = Math.max(0, Math.min(1, season.leaf));
-  const snow = Math.min(1, groundSnow * season.crownSnow * 1.25),
+  const season = mapCrownSeason();
+  const snow = TOWN_CROWN_SNOW * Math.min(1, groundSnow * season.crownSnow * 1.25),
     dim = night ? 0.42 : 1;
   const lobes: SpriteCanvas[][] = [],
     e = 0.06;
@@ -669,7 +674,7 @@ function buildCrownSprites(key: string, night: boolean, groundSnow: number): Cro
             toward = clumps(u + SUN.x * e, w + SUN.y * e, seed);
           // The rim follows the clumps: a lobe ends in rounded leaf masses, not on a circle.
           const rim = 0.8 + 0.2 * h;
-          let a = 1 - smoothstep(rim - 0.05, rim + 0.04, rr);
+          const a = 1 - smoothstep(rim - 0.05, rim + 0.04, rr);
           if (a <= 0) continue;
           const q = Math.min(1, rr / (rim + 0.04)),
             z = Math.sqrt(Math.max(0, 1 - q * q));
@@ -678,12 +683,7 @@ function buildCrownSprites(key: string, night: boolean, groundSnow: number): Cro
           tone *= 0.74 + 0.26 * smoothstep(0.22, 0.62, h); // gaps between clumps
           tone *= 0.8 + 0.2 * z; // occlusion toward the lobe edge
           let c = scaleRgb(foliage, tone);
-          if (leaf < 1) {
-            // Leaf fall: the crown thins to its twigs, a grey-brown haze with holes to the ground under it.
-            c = mixRgb(scaleRgb(BARE_TWIGS, 0.75 + 0.35 * tone), c, leaf);
-            a *= leaf + (1 - leaf) * (0.35 + 0.5 * smoothstep(0.3, 0.7, h));
-          }
-          if (snow > 0) c = mixRgb(c, scaleRgb(SNOW_RGB, Math.min(1.04, 0.72 + 0.3 * tone)), snow * smoothstep(0.35, 0.8, 0.55 * z + 0.6 * h) * (0.55 + 0.45 * leaf));
+          if (snow > 0) c = mixRgb(c, scaleRgb(SNOW_RGB, Math.min(1.04, 0.72 + 0.3 * tone)), snow * smoothstep(0.35, 0.8, 0.55 * z + 0.6 * h));
           c = scaleRgb(c, dim);
           const i = (y * SPRITE + x) * 4;
           img.data[i] = Math.round(255 * Math.min(1, c[0]));

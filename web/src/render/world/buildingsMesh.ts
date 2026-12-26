@@ -37,6 +37,7 @@ import { houseSurfaceLayer, HOUSE_TILE_LAYERS } from '../houseSurfaceTexture';
 import { roofFaceForm } from '../houseRoofArt';
 import { houseSurfaceMapper } from '../houseSurfaceUv';
 import { cityPaletteLook } from '../style/cityPalette';
+import { electricTown } from '../cityNight';
 
 export type Vec3 = [number, number, number];
 /** min x, min y, min z, max x, max y, max z (map metres, absolute heights). */
@@ -184,8 +185,11 @@ const WALL_CLASS: Record<string, number> = {
  * the same way on green (along the wall, half metres modulo 32 m) and blue (height above the ground, half metres). */
 const GLOW_EXTRA = 16;
 const snowExtra = (snow: number): number => Math.max(1, Math.min(15, Math.round(snow * 15)));
-/** Walls lit by electric light: their cities burn brighter than hearths and lanterns. */
+/** Walls lit by electric light: their cities burn brighter than hearths and lanterns. Their levels, 11 to 15, stand above every
+ * lantern's (nightGlow): the shader lights their storeys from afar (cityWindows). */
 const ELECTRIC_WALLS = new Set(['concrete', 'glass', 'steel']);
+/** Tall buildings without storeys of rooms. */
+const WINDOWLESS = /church|cathedral|temple|mosque|minaret|shrine|pagoda|worship|religious|monument|stadium|arena|silo|tank|chimney|wall|gate|beacon|lighthouse|defensive|castle/;
 /** Night light of the doors and windows of a house, 0 (dark) to 10: whether its people are up (its use and its own draw),
  * and its size. Nobody lives in monuments, halls and stores: their walls stay dark. */
 function nightGlow(fn: string | undefined, height: number, draw: number, monument: boolean): number {
@@ -219,8 +223,9 @@ function lightWalls(walls: readonly LitWall[], openings: readonly LitOpening[], 
     for (const o of openings)
       if (o.along > wall.low - 0.5 && o.along < wall.high + 0.5 && Math.abs(o.plane - wall.plane) < 0.35 && o.normal[0] * wall.normal[0] + o.normal[1] * wall.normal[1] > 0.95 && (!lit || o.height < lit.height - 0.1 || (o.height < lit.height + 0.1 && o.along < lit.along)))
         lit = o;
-    if (!lit && (drawn === undefined || crafted)) continue;
-    const along = lit ? lit.along : drawn!,
+    const place = drawn === undefined || crafted ? (wall.level > 10 && slotted ? wall.low : undefined) : drawn;
+    if (!lit && place === undefined) continue;
+    const along = lit ? lit.along : place!,
       height = lit ? lit.height : 1.4,
       data = wall.batch.data,
       q = Math.floor((((along % 32) + 32) % 32) * 2) % 64,
@@ -477,29 +482,70 @@ const slotIdOf = (slots: object): number => {
   if (id === undefined) slotIds.set(slots, (id = slotIdNext++));
   return id;
 };
-/** The colour slots of a town's meshes, shared by every level and every look of one geometry (buildingsLayer.ts): one
- * per building, surface, material, pan and snow share. Grows as levels are built; never depends on the look. */
+/** Raw material strings by number, for the slot hashes: a town uses a few thousand of them. */
+const rawIds = new Map<string, number>();
+const rawIdOf = (raw: string): number => {
+  let id = rawIds.get(raw);
+  if (id === undefined) rawIds.set(raw, (id = rawIds.size));
+  return id;
+};
+const normalWords = new Float64Array(3),
+  normalBits = new Uint32Array(normalWords.buffer);
+const sameNumber = (a: number, b: number): boolean => a === b || (a !== a && b !== b);
+/** The slots of one building at one level, by hash, and how many meshes (built levels, jobs) hold them. */
+interface SlotOwner {
+  holds: number;
+  slots: Map<number, number>;
+}
+/** The colour slots of a town's meshes, shared by every look of one geometry (buildingsLayer.ts): one per building,
+ * level, surface, material, pan and snow share, never depending on the look. They live as long as the levels that draw
+ * them (BuildingBlockCache holds and releases them): a crafted house has close to three hundred, and those of every
+ * house once seen near filled the page's memory in a large town. Freed slots are given out again, so the look tables
+ * keep the size of the most levels held at once. */
 export class BuildingColorSlots {
   readonly list: (ColorSlot | undefined)[] = [];
-  private readonly byBuilding = new Map<Building3dVisual, Map<string, number>>();
+  /** By level: the slots of each scene building. */
+  private readonly owners: Map<Building3dVisual, SlotOwner>[] = [];
   private readonly free: number[] = [];
   private reused?: number[];
+  private level = 0;
   private last = -1;
-  private lastOwner?: Building3dVisual;
+  private lastBuilding?: Building3dVisual;
+  private lastOwner?: SlotOwner;
   get length(): number {
     return this.list.length;
   }
-  /** Called after dropping old meshes. A retained building's meshes still address their original slots. */
-  retainBuildings(buildings: readonly Building3dVisual[]): void {
-    const keep = new Set(buildings);
-    this.lastOwner = undefined;
-    for (const [building, slots] of this.byBuilding) {
-      if (keep.has(building)) continue;
-      for (const index of slots.values()) {
+  /** The level the next slots belong to (blockPart). */
+  at(level: number): void {
+    if (level === this.level) return;
+    this.level = level;
+    this.last = -1;
+    this.lastBuilding = this.lastOwner = undefined;
+  }
+  private ownerOf(building: Building3dVisual, level: number): SlotOwner {
+    const owners = (this.owners[level] ??= new Map());
+    let owner = owners.get(building);
+    if (!owner) owners.set(building, (owner = { holds: 0, slots: new Map() }));
+    return owner;
+  }
+  /** A mesh of these buildings at this level is made: it keeps their slots until `release`. */
+  hold(buildings: readonly Building3dVisual[], level: number): void {
+    for (const building of buildings) this.ownerOf(building, level).holds++;
+  }
+  /** That mesh is gone: the slots no other one holds are free. */
+  release(buildings: readonly Building3dVisual[], level: number): void {
+    const owners = this.owners[level];
+    if (!owners) return;
+    this.last = -1;
+    this.lastBuilding = this.lastOwner = undefined;
+    for (const building of buildings) {
+      const owner = owners.get(building);
+      if (!owner || --owner.holds > 0) continue;
+      for (const index of owner.slots.values()) {
         this.list[index] = undefined;
         this.free.push(index);
       }
-      this.byBuilding.delete(building);
+      owners.delete(building);
     }
   }
   takeReused(): number[] | undefined {
@@ -507,22 +553,45 @@ export class BuildingColorSlots {
     this.reused = undefined;
     return reused;
   }
-  slot(building: Building3dVisual, face: FaceOf, raw: string, aperture: 'door' | 'window' | undefined, share: number, project: boolean, owner = building): number {
-    const last = this.list[this.last];
-    if (last && this.lastOwner === owner && last.normal === face.normal && last.materials === face.materials && last.raw === raw && last.surface === face.surface && last.share === share && last.aperture === aperture && last.project === project && last.building === building)
-      return this.last;
+  slot(building: Building3dVisual, face: FaceOf, raw: string, aperture: 'door' | 'window' | undefined, share: number, project: boolean, source = building): number {
     const n = face.normal,
-      key = `${isBuildingProjection(building) ? 1 : 0}|${face.surface}|${raw}|${slotIdOf(face.materials)}|${n[0]},${n[1]},${n[2]}|${share}|${aperture ?? ''}|${project ? 1 : 0}`;
-    let slots = this.byBuilding.get(owner);
-    if (!slots) this.byBuilding.set(owner, (slots = new Map()));
-    let index = slots.get(key);
-    if (index === undefined) {
-      index = this.free.pop();
-      if (index === undefined) index = this.list.length;
-      else (this.reused ??= []).push(index);
-      slots.set(key, index);
-      this.list[index] = { building, surface: face.surface, materials: face.materials, normal: face.normal, raw, aperture, share, project };
+      last = this.list[this.last];
+    if (last && this.lastBuilding === source && last.normal === n && last.materials === face.materials && last.raw === raw && last.surface === face.surface && last.share === share && last.aperture === aperture && last.project === project && last.building === building)
+      return this.last;
+    const owner = this.lastBuilding === source && this.lastOwner ? this.lastOwner : this.ownerOf(source, this.level),
+      projection = isBuildingProjection(building);
+    // Adding zero turns -0 into 0.
+    for (let i = 0; i < 3; i++) normalWords[i] = n[i] + 0;
+    let hash = Math.imul(slotIdOf(face.materials), 0x9e3779b1) ^ Math.imul(rawIdOf(raw), 0x85ebca6b) ^ (share * 64 + (aperture ? aperture.length * 8 : 0) + (project ? 4 : 0) + (projection ? 2 : 0) + face.surface.length);
+    for (let i = 0; i < 6; i++) hash = Math.imul(hash ^ normalBits[i] ^ (hash >>> 15), 0x2c1b3c6d);
+    let index: number | undefined;
+    for (let key = (hash ^ (hash >>> 13)) & 0x3fffffff; ; key = (key + 1) & 0x3fffffff) {
+      index = owner.slots.get(key);
+      if (index === undefined) {
+        index = this.free.pop();
+        if (index === undefined) index = this.list.length;
+        else (this.reused ??= []).push(index);
+        owner.slots.set(key, index);
+        this.list[index] = { building, surface: face.surface, materials: face.materials, normal: n, raw, aperture, share, project };
+        break;
+      }
+      const held = this.list[index]!,
+        m = held.normal;
+      if (
+        held.materials === face.materials &&
+        held.raw === raw &&
+        held.surface === face.surface &&
+        held.share === share &&
+        held.aperture === aperture &&
+        held.project === project &&
+        sameNumber(m[0], n[0]) &&
+        sameNumber(m[1], n[1]) &&
+        sameNumber(m[2], n[2]) &&
+        isBuildingProjection(held.building) === projection
+      )
+        break;
     }
+    this.lastBuilding = source;
     this.lastOwner = owner;
     this.last = index;
     return index;
@@ -625,6 +694,12 @@ export function buildingBatches(
     const condition = building.historicalCondition;
     const inhabited = !condition || condition === 'occupied' || condition === 'underoccupied';
     const glow = house && !textured && inhabited ? nightGlow(building.function, building3dHeight(building), ((h >>> 8) & 255) / 256, !!programme?.landmark) : 0;
+    // Modern towns light nearly every building, offices too; a tall one has its storeys of windows drawn by the shader.
+    const electricCulture = electricTown(culture),
+      rise = house && !textured && inhabited && culture !== 'post-apocalyptic-ruins' ? building3dHeight(building) : 0,
+      storeyed = rise > 13 && !WINDOWLESS.test(`${programme?.role ?? ''} ${building.function}`),
+      electric = storeyed ? 13 + (h & 1) + (rise > 25 ? 1 : 0) : rise > 0 && ((h >>> 20) & 15) < 14 ? 11 + (h & 1) : 0,
+      tower = storeyed && electricCulture;
     litWalls.length = litOpenings.length = 0;
     const wall = building.id.startsWith('city3d-wall:');
     const canInk = (slots || (paint.roofInk && appearance.diagnostic === 'none')) && (house || (wall && (slots || appearance.stoneWall)));
@@ -646,9 +721,18 @@ export function buildingBatches(
       // Thin enclosures already carry their final yard colours. A roof/wall
       // atlas and its normal-map highlights turn subpixel copings into white
       // parcel outlines; retain the same matte material at every yard LOD.
+      // The shader draws the windows of a tower: the mesh keeps its doors.
+      if (tower && (id === 'city3d:wall:opening' || id === 'city3d:wall:lit') && face.points.every(p => p[2] > ground + 2.6)) return;
       const solid = house && (appearance.roof === 'minimal' || (appearance.roof === 'flat' && face.surface === 'roof'));
       const layer = textured && !solid && !snow && face.surface !== 'yard' ? materialLayer(id ?? (face.surface === 'roof' ? face.materials.cladding : face.materials.coating)) : -1;
-      const drawing = aperture ? houseSurfaceLayer('wall', culture, aperture) : craftedHouse && (slots || snow < 0.4) && face.surface !== 'yard' ? craftedLayer(face, id ?? '', culture, craftedHouse, programme?.role ?? '') : 0;
+      const drawing =
+        tower && !aperture && face.surface !== 'roof' && displayMaterial(id ?? '')?.[1] === 'wall'
+          ? 0
+          : aperture
+            ? houseSurfaceLayer('wall', culture, aperture)
+            : craftedHouse && (slots || snow < 0.4) && face.surface !== 'yard'
+              ? craftedLayer(face, id ?? '', culture, craftedHouse, programme?.role ?? '')
+              : 0;
       const finish = drawing && !aperture ? drawing + finishOffset : drawing;
       const project = drawing && mapper ? mapper(face, id ?? '', !!aperture) : undefined;
       const lateral = face.lateral,
@@ -716,7 +800,7 @@ export function buildingBatches(
       }
       const data = batch.data;
       let at = group.length;
-      if (glow && !project && !lateral && Math.abs(face.normal[2]) < 0.3) {
+      if ((glow || electric) && !project && !lateral && Math.abs(face.normal[2]) < 0.3) {
         const n = face.normal,
           flat = Math.hypot(n[0], n[1]) || 1,
           plane = (points[0][0] * n[0] + points[0][1] * n[1]) / flat;
@@ -735,8 +819,8 @@ export function buildingBatches(
             if (along < low) low = along;
             if (along > high) high = along;
           }
-          const electric = ELECTRIC_WALLS.has(displayMaterial(id ?? '')?.[2] ?? '');
-          litWalls.push({ batch, at, normal: n, plane, low, high, level: electric ? Math.round(glow * 1.5) : glow });
+          const level = electricCulture || ELECTRIC_WALLS.has(displayMaterial(id ?? '')?.[2] ?? '') ? electric : glow;
+          if (level) litWalls.push({ batch, at, normal: n, plane, low, high, level });
         }
       }
       for (let i = 0; i < points.length; i++) {
@@ -790,7 +874,7 @@ export function buildingBatches(
       const masks = roofEdgeMasks(triangles, wall, !!slots && house, !!slots && house);
       triangles.forEach((face, i) => paintTriangle(face, masks[i]));
     } else eachBuildingTriangle(building, paintTriangle, overview, featureLod, yardLevel, paint.yardStrips, detailed);
-    if (litWalls.length) lightWalls(litWalls, litOpenings, overview ? (h >>> 16) % 32 : undefined, !!craftedHouse, !!slots);
+    if (litWalls.length) lightWalls(litWalls, tower ? [] : litOpenings, overview || tower ? (h >>> 16) % 32 : undefined, !!craftedHouse && !tower, !!slots);
   }
   const batches: BuildingBatchData[] = [];
   for (const { batch, length } of groups.values()) {

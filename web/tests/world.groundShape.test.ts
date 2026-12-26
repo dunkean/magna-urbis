@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import { gpuContext } from '../src/render/gpu/context';
-import { GroundShape, groundShapeSteps, SHAPE_BLOCK, SHAPE_SIDE, SHAPE_STEP, SQUEEZE_SIDE, SQUEEZE_STEP } from '../src/render/world/groundShape';
+import { GroundShape, groundShapeRegionSteps, groundShapeSteps, SHAPE_BLOCK, SHAPE_SIDE, SHAPE_STEP, SQUEEZE_SIDE, SQUEEZE_STEP } from '../src/render/world/groundShape';
 import { GroundShapeTexture } from '../src/render/world/groundShapeTexture';
 import { TerrainHeights } from '../src/render/world/heights';
 import { patchLevels, shapedPatchLevels } from '../src/render/world/patches';
 import { UrbanGroundCuts } from '../src/ui/urbanGroundCuts';
-import { ROAD_SQUEEZE, RoadSqueeze, squeezePush } from '../src/render/steepRoads';
+import { changedRoadBoxes, ROAD_SQUEEZE, RoadSqueeze, squeezePush } from '../src/render/steepRoads';
 import { UrbanGroundShape, type GroundShapeLot } from '../src/ui/urbanGroundShape';
 import { STREET_LEVEL } from '../src/ui/urbanStreetLevel';
 import type { MoatSpec } from '../../rust/bridge/urban';
@@ -121,6 +121,35 @@ describe('shaped ground of the tilted map', () => {
     expect([...nodes.subarray(node, node + 4)]).toEqual([4, 0, expect.closeTo(0.8, 5), 3 + ROAD_SQUEEZE.margin]);
     expect(shape.groundAt(500, 250)).toBe(0);
     expect(shape.low).toBe(0);
+  });
+
+  it('shapes the ground again only along a moved road, as if it were made whole', () => {
+    const cliff = (x: number): number => 50 + 0.8 * x,
+      road = (x: number) => ({ path: Array.from({ length: 20 }, (_, i) => ({ x: x + 10 * Math.sin(i), y: 40 + 45 * i })), widths: Array(20).fill(6) }),
+      kept = road(200),
+      before = [kept, road(500)],
+      after = [structuredClone(kept), road(620)],
+      cuts = new UrbanGroundCuts(),
+      run = (steps: Generator<void, GroundShape | undefined>): GroundShape => {
+        let step = steps.next();
+        while (!step.done) step = steps.next();
+        return step.value!;
+      },
+      whole = (roads: typeof before): GroundShape => run(groundShapeSteps(1024, [{ lots: [lot(700, 100)] }], cuts, cliff, roads)),
+      boxes = changedRoadBoxes(before, after),
+      moved = run(groundShapeRegionSteps(whole(before), boxes, 1024, [{ lots: [lot(700, 100)] }], cuts, cliff, after)),
+      expected = whole(after);
+    // The kept road is a copy with the same points: nothing is done along it.
+    expect(boxes.every(b => b.x0 > 400)).toBe(true);
+    for (let block = 0; block < expected.index.length; block++) {
+      const a = expected.squeeze[expected.index[block]],
+        b = moved.squeeze[moved.index[block]];
+      expect(b?.some(v => v !== 0) ? [...b] : undefined).toEqual(a && [...a]);
+    }
+    for (let x = 690; x < 740; x += 3) expect(moved.groundAt(x, 112)).toBeCloseTo(expected.groundAt(x, 112), 6);
+    // Without any road left, nothing stays squeezed.
+    const none = run(groundShapeRegionSteps(whole(before), changedRoadBoxes(before, []), 1024, [{ lots: [lot(700, 100)] }], cuts, cliff, []));
+    expect(none.squeeze.every(b => !b?.some(v => v !== 0))).toBe(true);
   });
 
   it('is read by the relief, exaggerated with it', () => {

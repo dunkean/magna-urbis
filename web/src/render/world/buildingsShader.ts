@@ -153,6 +153,47 @@ float wallGlow(vec3 extra,vec3 N,vec3 p,float height,float fp){
   float rise=height-.5*extra.z,reach=1.5+min(fp,2.5);
   return (extra.x-16.)/15.*1.6*exp(-(along*along+rise*rise)/(reach*reach));
 }
+// Storeys of a modern town. A wall of level 11 or 12 is a house's, lit from afar; from 13 up it is a tall building's, whose
+// windows are drawn here at any distance (the mesh leaves them out): bays and window shape are one draw per building (extra.y).
+vec2 storeyBays(vec3 extra,float cls){return cls>30.5?vec2(1.7,3.2):vec2(2.5+.45*mod(floor(extra.y*.25),4.),3.2);}
+vec2 storeyPane(vec3 extra,float cls,float height){
+  if(cls>30.5)return vec2(.46,.44);
+  if(height<3.2)return vec2(.42,.36);
+  float shape=mod(extra.y,4.);
+  return shape<1.?vec2(.51,.24):shape<2.?vec2(.2,.32):vec2(.3,.28);
+}
+vec2 storeyRoom(vec3 extra,float cls,vec3 N,vec3 p,float height){return vec2(dot(p.xz,vec2(-N.z,N.x)/length(N.xz)),height)/storeyBays(extra,cls);}
+// 1 in a pane, its mean once the panes are under the pixel (z: how much they are resolved).
+vec2 storeyShare(vec3 extra,float cls,vec2 room,float height,float fp){
+  vec2 half_=storeyPane(extra,cls,height),soft_=max(vec2(.02),.6*fp/storeyBays(extra,cls)),f=abs(fract(room)-.5);
+  vec2 inside=1.-smoothstep(half_-soft_*.5,half_+soft_*.5,f);
+  float fine=1.-smoothstep(.9,2.4,fp);
+  return vec2(mix(min(1.,4.*half_.x*half_.y),inside.x*inside.y,fine),fine);
+}
+vec3 storeyWindows(vec3 rgb,vec3 extra,float cls,vec3 N,vec3 p,float height,float fp){
+  if(extra.x<28.5||length(N.xz)<.3)return rgb;
+  vec2 room=storeyRoom(extra,cls,N,p,height),share=storeyShare(extra,cls,room,height,fp);
+  float sky=mix(.45,grainHash(floor(room)+3.5),share.y);
+  return mix(rgb,mix(vec3(.2,.26,.32),vec3(.5,.6,.67),.65*sky*sky),share.x*(cls>30.5?.55:.82));
+}
+// The same rooms at night: few are lit, more in some buildings and on some storeys. They fade before they are too small to
+// be told apart, and leave an even glow without any grain: one strength and one tone for each side of a building, brighter
+// at the street, so its volume reads from afar.
+vec3 cityWindows(vec3 extra,float cls,vec3 N,vec3 p,float height,float fp){
+  if(extra.x<26.5||uNight!=1||length(N.xz)<.3)return vec3(0.);
+  float shown=extra.x>28.5?1.:smoothstep(.3,1.,fp);
+  if(shown<=0.)return vec3(0.);
+  vec2 room=storeyRoom(extra,cls,N,p,height),pane=storeyPane(extra,cls,10.);
+  float people=grainHash(floor(extra.yx)+7.3),busy=mix(.07,.36,people*people),near=1.-smoothstep(.9,2.4,fp);
+  vec3 warm=vec3(1.,.74,.42),cool=vec3(.78,.9,1.),light=mix(warm,cool,.25*step(.66,fract(people*17.)));
+  light*=busy*min(1.,4.*pane.x*pane.y)*mix(1.3,3.4,smoothstep(4.,14.,fp))*mix(1.9,.45,smoothstep(0.,45.,height));
+  if(near>0.){
+    float draw=grainHash(floor(room)+.5),storey=.3+1.4*grainHash(vec2(floor(room.y),floor(extra.y))+1.7);
+    vec3 lit=storeyShare(extra,cls,room,height,fp).x*step(1.-busy*storey,draw)*(.6+.4*fract(draw*31.))*mix(warm,cool,step(.62,fract(draw*7.13)));
+    light=mix(light,lit,near);
+  }
+  return shown*(.72+.28*dot(normalize(N.xz),vec2(.8,.6)))*(.7+.06*(extra.x-26.))*light;
+}
 // Moonlit snow of a roof: lighter than the ground's, its facets apart by the light of the relief (north-west), a flat
 // roof at 1.
 float moonFacet(vec3 N){return 1.22*(.5+.8*max(dot(N,roofSunDirection()),0.));}
@@ -315,6 +356,11 @@ void main(){
   gl_Position=uProjection*vec4(world,1.);
   // Orthographic plan pixels ignore height; the depth buffer still chooses the uppermost roof.
   if(uTop) gl_Position.z=clamp(-(seat+place.y)*.00001,-.95,.95);
+  // Lying flat among standing trees (treesLayer.ts LEAST_STAND), a gate's roof, its vault and the wall walk would share one depth: it is read as if they stood a little.
+  else if(uStand<.05){
+    vec4 lifted=uProjection*vec4(world.xy,world.z+place.y*(.05-uStand),1.);
+    gl_Position.z=lifted.z/lifted.w*gl_Position.w;
+  }
 }`;
 
 export const WORLD_BUILDING_FS = `#version 300 es
@@ -353,6 +399,7 @@ void main(){
   else if(townGain>0.&&cls>.5&&cls<18.5)rgb=coverGrainMarks(base,cls,N,grainPosition,townGain,flatCoverDirection);
   else rgb=materialGrain(base,cls,N,grainPosition,fp);
   rgb=mix(rgb,base,planGrainFade);
+  if(uCave.x<.5)rgb=storeyWindows(rgb,extra,cls,N,grainPosition,facadePosition.y,fp);
   // Snow over the cover, in the light the cover is in: a face the town look painted carries its night already.
   if(extra.x>.5&&extra.x<15.5&&uCave.x<.5){
     vec4 snow=roofSnow(extra.x,N,grainPosition,fp);
@@ -366,7 +413,7 @@ void main(){
     if(lit&&uCave.x<1.5)rgb=mix(rgb,vec3(1.,.64,.28),.9*(1.-smoothstep(.45,1.2,length(fwidth(facadePosition)))));
   }else if(townGain<=0.){
     float light=buildingLight(N);
-    rgb=buildingNight(rgb*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp));
+    rgb=buildingNight(rgb*light*baseOcclusion(n,facadePosition),facadePosition,lit,wallGlow(extra,N,grainPosition,facadePosition.y,fp))+cityWindows(extra,cls,N,grainPosition,facadePosition.y,fp);
   }
   if(uRoofInkDpr>0.){
     if(uRoofInk.a>0.){

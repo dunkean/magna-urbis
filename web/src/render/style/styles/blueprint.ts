@@ -1,30 +1,35 @@
 import { derivePalette, mapGround } from '../defaults';
+import type { CityPaletteLook } from '../cityPalette';
 import { PARENT_LAND_CLASSES } from '../landClasses';
+import type { PresetSpec } from '../spec';
+import { preset as cadastrePreset } from './cadastre';
 import { palette as parchment } from './parchment';
 
-// A cadastre ground variant. It keeps the regular roof treatment.
+// Construction drawing: white lines of a few weights on Prussian blue. Flat ground, white contours and shores, buildings as outlined footprints.
+export const preset = { ...cadastrePreset, label: ['Blueprint', 'Plan bleu'], variants: ['blueprint'], vegetation: 'symbols' } as const satisfies PresetSpec;
+
 const palette = derivePalette(parchment, 'blueprint', 'Blueprint', {
   landClasses: PARENT_LAND_CLASSES,
   paper: '#12356a',
   ink: '#e6efff',
   inkSoft: '#a9c2ea',
   hypso: [
-    [0, '#143a72'],
-    [0.5, '#184280'],
-    [1, '#1e4d92'],
+    [0, '#12356a'],
+    [1, '#153b75'],
   ],
-  shade: 0.55,
+  // A drawing has no light on it: the contours carry the relief.
+  shade: 0.1,
   grain: 0.01,
-  seaFill: '#0d2a56',
-  lakeFill: '#0d2a56',
+  seaFill: '#0e2d5c',
+  lakeFill: '#0e2d5c',
   waterEdge: '#e6efff',
   ripple: '#9fbfee',
   rippleOpacity: [0.7, 0.55, 0.4, 0.25],
   riverFill: '#0d2a56',
   riverEdge: '#e6efff',
   waterLines: { color: '#9fbfee', opacity: 0.28, gap: 5, width: 0.3 },
-  contour: '#8fb0e4',
-  contourOpacity: 0.5,
+  contour: '#9fbfee',
+  contourOpacity: 0.42,
   contourIndexW: 1.7,
   frame: '#e6efff',
   frameKind: 'blueprint',
@@ -32,7 +37,9 @@ const palette = derivePalette(parchment, 'blueprint', 'Blueprint', {
   grid: { color: '#8fb0e4', opacity: 0.16, step: 100 },
   fontFamily: "'Segoe UI', 'Helvetica Neue', Arial, 'Liberation Sans', sans-serif",
   land: { field: '#2a5aa0', meadow: '#245394', pasture: '#275797', forest: '#2e66ae', orchard: '#2a5aa0', garden: '#2b5ca2', marsh: '#245a9c', commons: '#275797' },
-  landOpacity: 0.3,
+  landOpacity: 0.16,
+  // The marked wash of the coloured sheets turned the woods ultramarine.
+  forestTint: 0.3,
   landBlend: 'normal',
   treeShape: 'crown',
   stripA: '#2a5aa0',
@@ -41,8 +48,8 @@ const palette = derivePalette(parchment, 'blueprint', 'Blueprint', {
   furrow: '#8fb0e4',
   furrowAlpha: 0.5,
   hedge: '#8fb0e4',
-  treeFill: '#16407c',
-  treeInk: '#9fbfee',
+  treeFill: '#184684',
+  treeInk: '#7ba2da',
   grass: '#8fb0e4',
   reed: '#8fb0e4',
   orchardDot: '#9fbfee',
@@ -84,4 +91,62 @@ const palette = derivePalette(parchment, 'blueprint', 'Blueprint', {
   cart: { fill: '#12356a', stroke: '#e6efff', accent: '#8fb0e4', op: 0.94 },
 });
 
-export const ground = mapGround(palette, { variantLabel: ['Blueprint', 'Plan bleu'] as const, climateWaterTint: 0, mapDrawing: { terrainTint: 'fixed', plantInk: 'monochrome', cavernRock: { color: '#101923', minerals: 'blue' }, singleInkFungi: true } });
+export const ground = mapGround(palette, {
+  variantLabel: ['Blueprint', 'Plan bleu'] as const,
+  climateWaterTint: 0,
+  buildings2d: 'flat',
+  buildings3d: 'flat',
+  buildingInk: { buildingEdge: '#e6efff' },
+  cityPalette: 'blueprint',
+  waterLining: { ink: '#9fbfee', opacity: 0.6 },
+  riverInk: { banks: true, dry: '#8fb0e4', bed: '#17407c', bedClimate: false, ice: '#2c5a9e', iceLine: '#cfe0ff' },
+  // In the ground, as on the other drawn sheets: the overlay placed every tree of the map on the page's thread before it could show the style.
+  paperSymbols: { density: 1, drawing: 'scalloped', plan: true },
+  mapDrawing: { terrainTint: 'fixed', flatLanduse: true, plantInk: 'monochrome', cavernRock: { color: '#101923', minerals: 'blue' }, singleInkFungi: true },
+});
+
+const LINE = '#e6efff',
+  SHEET = '#12356a',
+  wall = { edge: LINE, fill: '#3a66a8', tower: LINE, gate: LINE, dark: LINE };
+export const city: CityPaletteLook = {
+  engravedPlan: {
+    plain: true,
+    ink: {
+      ink: '#a9c2ea',
+      inkSoft: '#7fa2d8',
+      block: '#153b75',
+      hatch: '#7fa2d8',
+      lot: '#153b75',
+      yard: '#153b75',
+      garden: '#184280',
+      place: SHEET,
+      market: SHEET,
+      common: '#184280',
+      reserve: '#153b75',
+      footprint: '#1f4f96',
+      street: SHEET,
+      streetEdge: '#a9c2ea',
+      bridge: SHEET,
+      ford: '#0e2d5c',
+      quay: '#1a4484',
+      mass: '#1f4f96',
+      landmark: '#4f7fc4',
+      wall: wall.edge,
+      wallFill: wall.fill,
+      tower: wall.tower,
+    },
+    snow: { block: 0, lot: 0, yard: 0, garden: 0, place: 0, market: 0, common: 0, reserve: 0, footprint: 0 },
+    wall,
+  },
+  // Private houses are outlined, public buildings filled in the white of the lines.
+  footprints: { dwelling: '#1f4f96', commerce: '#2f62ac', craft: '#2a5aa0', civic: '#b9d0f5', worship: '#d6e4ff', defence: '#8fb0e4', garden: '#184280' },
+  street: { fill: SHEET, casing: '#a9c2ea', casingAlpha: 0.85, casingPx: 0.6, track: '#7fa2d8', crossings: { timber: { fill: '#1f4f96', casing: LINE }, ford: { fill: '#0e2d5c', casing: '#9fbfee' }, bridge: { fill: '#1f4f96', casing: LINE } } },
+  moat: { water: '#0e2d5c', edge: '#9fbfee', dam: LINE, earth: '#17407c' },
+  glacis: { fill: '#153b75', fillAlpha: 0.7, edge: '#a9c2ea', edgeAlpha: 0.4 },
+  monochrome: true,
+  opaquePlan: true,
+  semanticTones: ['#184684', '#6f97d4'],
+  bareYards: true,
+  hairlineOutlines: true,
+  nightStreet: '#647b95',
+};

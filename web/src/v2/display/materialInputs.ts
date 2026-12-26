@@ -195,13 +195,15 @@ export function materialConfiguration(t: TerrainData, effective: TerrainSettings
   // is for gridded or projected channels, which have no explicit mouth geometry.
   const recipe = vectorMouths || mouths.length ? prepareMaterialRecipe(style, { ...world, water: { ...world.water, riverMouths: true } }) : initiallyPrepared;
   if (!recipe) return undefined;
+  const waterLook = water && [water.lakes, water.oxbows, water.width, effective.hydrology?.riverMode, drawnWaterKey(season)];
   const min = Math.min(0, t.globalMinHeight) - 4;
   const roof = recipe.kind === 'physical' && recipe.terrain?.kind === 'cavern' ? recipe.terrain.roof * 7.25 : 0;
   return {
     recipe,
     heightEncoding: { min: Math.fround(min), span: Math.fround(Math.max(0, t.globalMaxHeight) + Math.max(64, roof) - min) },
     // Not the ground style: material river paths do not depend on it, and Satellite and painted satellite share their tiles.
-    waterGeometryKey: water ? JSON.stringify([terrainWaterRevision(t, source.terrain), water.lakes, water.oxbows, water.width, effective.hydrology?.riverMode, drawnWaterKey(season), moats]) : '',
+    waterGeometryKey: waterLook ? JSON.stringify([terrainWaterRevision(t, source.terrain), ...waterLook, moats]) : '',
+    waterLookKey: JSON.stringify(waterLook ?? null),
     riverRegime: !!t.water,
     cartographicRivers: water?.width === 'cartographic',
     rivers,

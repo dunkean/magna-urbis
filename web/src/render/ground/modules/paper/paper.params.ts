@@ -21,6 +21,12 @@ export const PAPER_MARKS = defineParams('paperMarks', 'paper', {
   salt: salt(0x51ed270b),
 });
 
+/**
+ * Copperplate drawing, off on the other sheets. `stipple`: woods too far for their marks are ink dots (0 a flat tone). `fineLines`:
+ * the relief hatch keeps its spacing on screen at every zoom (0 one period for the whole map).
+ */
+export const PAPER_ENGRAVING = defineParams('paperEngraving', 'paper', { stipple: scalar(0, [0, 1]), fineLines: scalar(0, [0, 1]) });
+
 /** Scalloped wood marks. */
 export const PAPER_SCALLOPS = defineParams('paperScallops', 'paper', { snow: rgb(0.955, 0.948, 0.925) });
 

@@ -17,7 +17,7 @@ import scallops from './paperScallops.glsl?raw';
 import scallopsPass from './paperScallops.pass.glsl?raw';
 import woods from './paperWoods.glsl?raw';
 import treeWash from './paperTreeWash.glsl?raw';
-import { PAPER_MARKS, PAPER_ROCK, PAPER_SCALLOPS } from './paper.params';
+import { PAPER_ENGRAVING, PAPER_MARKS, PAPER_ROCK, PAPER_SCALLOPS } from './paper.params';
 import { PAPER_BRUSH_FAMILIES, PAPER_BRUSH_ROWS, paperBrushAtlas } from './paperBrushes';
 import { vegetationMarks } from '../vegetationMix';
 
@@ -131,7 +131,7 @@ export const paperWoods: GroundModule<PaperRecipeJson> = {
 
 export const paperGround: GroundModule<PaperRecipeJson> = {
   name: 'paperGround',
-  glsl: ground,
+  glsl: PAPER_ENGRAVING.declarations + ground,
   requires: ['paperCommon', 'paperWoods'],
   inputs: ['height', 'coast'],
   uniforms: ({ recipe, source }) => {
@@ -157,6 +157,7 @@ export const paperGround: GroundModule<PaperRecipeJson> = {
       uPaperShade: paper.shade,
       uPaperGrain: [paper.grain, Math.max(f(width / 1024), 0.4)],
       uPaperHatch: hatch ? [...hatch.ink, hatch.amount] : [0, 0, 0, 0],
+      ...PAPER_ENGRAVING.uniforms(recipe.params),
       uPaperPeriod: Math.max(f(width / 250), 5),
       uPaperMount: paper.mount ? [...paper.mount.rock, paper.mount.share] : [0, 0, 0, 0],
       uPaperLedge: paper.mount ? [...paper.mount.ledge, paper.mount.ledgeAmount] : [0, 0, 0, 0],

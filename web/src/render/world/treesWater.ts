@@ -9,7 +9,8 @@
  * stands on every painted crown along a river and on none inside the channel.
  *
  * Called by v2/display/worldVolumes.ts, once per world and set of drawn rivers (the trees layer compares the function
- * by identity and builds its blocks again for a new one).
+ * by identity and builds its blocks again for a new one). A sampler is made from grids alone (TreeWaterGrids), so a root
+ * worker makes the same one (render/vegetation/rootSource.ts).
  */
 
 /** Floats per segment of the `riverSegments` layout: x0, y0, x1, y1, full width at each end, then colour. */
@@ -49,4 +50,78 @@ export function riverCover(rivers: Float32Array): (x: number, y: number) => bool
     }
     return false;
   };
+}
+
+interface Grid<T> {
+  x: number;
+  y: number;
+  width: number;
+  n: number;
+  data: T;
+}
+/** The grids a water sampler reads. */
+export interface TreeWaterGrids {
+  /** The planning raster's codes (1 sea, 2 lake, 3 river) and cave rock. */
+  raster: { n: number; width: number; water: Uint8Array; rock?: Uint8Array };
+  /** The channels no root stands in (`riverSegments` layout); absent when no river is drawn: the raster's river cells stand in. */
+  rivers?: Float32Array;
+  /** The sea and lakes as the ground draws them; absent in the underdark, whose rock mask carves its lakes on the planning raster. */
+  drawn?: { coast?: Grid<Float32Array>; lakeCoverage?: Grid<Uint8Array> };
+}
+
+/** inputs.glsl bilinearAt + bilinearMix over a square grid: texel centres at origin + (i + .5) * width / n, clamped. */
+function gridBilinear(grid: Grid<ArrayLike<number>>, x: number, y: number): number {
+  const n = grid.n,
+    px = Math.min(Math.max(((x - grid.x) / grid.width) * n - 0.5, 0), n - 1),
+    py = Math.min(Math.max(((y - grid.y) / grid.width) * n - 0.5, 0), n - 1),
+    i = Math.floor(px),
+    j = Math.floor(py),
+    i1 = Math.min(i + 1, n - 1),
+    j1 = Math.min(j + 1, n - 1),
+    fx = px - i,
+    fy = py - j,
+    d = grid.data;
+  const top = d[j * n + i] + (d[j * n + i1] - d[j * n + i]) * fx,
+    bottom = d[j1 * n + i] + (d[j1 * n + i1] - d[j1 * n + i]) * fx;
+  return top + (bottom - top) * fy;
+}
+
+/** The sea and lake share of a crown root exactly as the 2D crown search reads it (relief.glsl landWaterAt): the sea from
+ * the signed coast distance in cells plus half a cell, the lakes from the box-filtered lake coverage, both bilinear, on
+ * the rasters the ground tiles bake from. The planning raster's nearest cell held another shore: around the lakes, modelled
+ * trees stood in water the 2D search had kept bare, and lost crowns it painted. `raster(x, y, code)` stands in, code 1 sea
+ * and 2 lake, for a raster the ground lacks (no sea, lakes without vector water). */
+function stillWater({ coast, lakeCoverage }: NonNullable<TreeWaterGrids['drawn']>, raster: (x: number, y: number, code: number) => number): (x: number, y: number) => number {
+  const coastCells = coast ? coast.n / coast.width : 0;
+  return (x, y) => {
+    const sea = coast ? Math.min(1, Math.max(0, gridBilinear(coast, x, y) * coastCells + 0.5)) : raster(x, y, 1);
+    const lake = lakeCoverage ? Math.min(1, Math.max(0, gridBilinear(lakeCoverage, x, y) / 255)) : raster(x, y, 2);
+    return Math.max(sea, lake);
+  };
+}
+
+const samplerGrids = new WeakMap<(x: number, y: number) => number, TreeWaterGrids>();
+/** The grids `treeWater` made a sampler from; undefined for any other function. */
+export const treeWaterGrids = (sampler: (x: number, y: number) => number): TreeWaterGrids | undefined => samplerGrids.get(sampler);
+
+/** The water share (0..1) under a tree root, from the grids alone. */
+export function treeWater(grids: TreeWaterGrids): (x: number, y: number) => number {
+  const { n, width, rock, water } = grids.raster;
+  const cells = n / width;
+  const index = (distance: number): number => Math.max(0, Math.min(n - 1, Math.floor(distance * cells)));
+  const river = grids.rivers && riverCover(grids.rivers);
+  const codeAt = (x: number, y: number): number => {
+    const i = index(y) * n + index(x);
+    return rock?.[i] ? 0 : water[i];
+  };
+  const still = grids.drawn && stillWater(grids.drawn, (x, y, code) => (codeAt(x, y) === code ? 1 : 0));
+  const sample = (x: number, y: number): number => {
+    if (river?.(x, y)) return 1;
+    const code = codeAt(x, y);
+    if (!river && code === 3) return 1;
+    if (still) return still(x, y);
+    return code === 1 || code === 2 ? 1 : 0;
+  };
+  samplerGrids.set(sample, grids);
+  return sample;
 }

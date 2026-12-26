@@ -40,6 +40,32 @@ fn coastCliff(gentle:f32,islet:f32,width:f32)->f32 {
   if(islet>0.0){limit=min(limit,islet*0.04);}
   return limit*smooth01((0.28-gentle)/0.2);
 }
+// As Rust `capsule_distance`, `outline`, `islet_height`, `sea_slope` and `cut_depth`.
+fn coastCapsule(uv:vec2<f32>,at:u32)->f32 {
+  let ends=coast[at];let radii=coast[at+1u].xy;let delta=ends.zw-ends.xy;
+  let t=clamp(dot(uv-ends.xy,delta)/max(dot(delta,delta),1e-12),0.0,1.0);
+  return mix(radii.x,radii.y,t)-length(uv-ends.xy-t*delta);
+}
+fn coastOutline(uv:vec2<f32>,s:f32,phase:f32,footprint:f32)->f32 {
+  return s*(0.14*fbm(uv/(s*1.1)+vec2<f32>(phase,-phase),2u,7u,0.56,footprint/(s*1.1))
+    +0.025*fbm(uv/(s*0.13)+vec2<f32>(-phase,phase),2u,4u,0.55,footprint/(s*0.13)));
+}
+fn coastIsletHeight(uv:vec2<f32>,at:u32)->f32 {
+  let shape=coast[at+1u];let geology=coast[at+2u];
+  if(geology.w<=1.0){return geology.x;}
+  // A few meters, no tiny-islet or rocky relief.
+  let size=smooth01((shape.z/3.0-0.009)/0.016);
+  let radial=length(uv-geology.yz)/(shape.z*0.6);
+  return geology.x+8.0*(0.75+0.25*cos(shape.w))*size*(1.0-smooth01(radial));
+}
+fn coastSeaSlope(scale:f32,apron:f32,height:f32,width:f32)->f32 {
+  let config=coast[0];
+  let ramp=max(min(max(config.z*p.values[0].x/width,height/(width*0.45)),scale*0.18),config.w/width);
+  return 4.0*ramp*apron*coast[15].y;
+}
+fn coastCutDepth(uv:vec2<f32>,gentle:f32,footprint:f32)->f32 {
+  return coast[2].y*(1.15-gentle)*fbm(uv/0.012+vec2<f32>(31.7,-8.3),2u,4u,0.6,footprint/0.012);
+}
 fn coastalHeight(xy:vec2<f32>, terrainHeight:f32)->f32 {
   let config=coast[0];let mask=u32(config.x);
   if(mask==0u){return terrainHeight;}
@@ -72,53 +98,68 @@ fn coastalHeight(xy:vec2<f32>, terrainHeight:f32)->f32 {
       +character.z*fbm(uv/character.w,2u,7u,0.56,footprint/character.w)
       +fine.x*fbm(uv/fine.y,2u,5u,0.55,footprint/fine.y);
   }
+  let mainland=distance;
   var cachedPhase=-1.0;var detail=0.0;
   let land=fieldBase+(fieldN*fieldN+3u)/4u;
   for(var i=0u;i<u32(config.y);i++){
-    let ends=coast[land+i*3u];let shape=coast[land+1u+i*3u];let geology=coast[land+2u+i*3u];let delta=ends.zw-ends.xy;
-    let t=clamp(dot(uv-ends.xy,delta)/max(dot(delta,delta),1e-12),0.0,1.0);
-    let base=mix(shape.x,shape.y,t)-length(uv-ends.xy-t*delta);let s=shape.z;
+    let at=land+i*3u;let shape=coast[at+1u];let s=shape.z;let base=coastCapsule(uv,at);
     if(base+s*0.165<=distance){continue;}
-    if(shape.w!=cachedPhase){
-      detail=s*(0.14*fbm(uv/(s*1.1)+vec2<f32>(shape.w,-shape.w),2u,7u,0.56,footprint/(s*1.1))
-        +0.025*fbm(uv/(s*0.13)+vec2<f32>(-shape.w,shape.w),2u,4u,0.55,footprint/(s*0.13)));
-      cachedPhase=shape.w;
-    }
-    if(base+detail>distance){
-      distance=base+detail;scale=s;apron=geology.w;
-      // Same shared rise as Rust: a few meters, no tiny-islet or rocky relief.
-      isletHeight=geology.x;
-      if(apron>1.0){
-        let size=smooth01((s/3.0-0.009)/0.016);
-        let radial=length(uv-geology.yz)/(s*0.6);
-        let rise=8.0*(0.75+0.25*cos(shape.w));
-        isletHeight+=rise*size*(1.0-smooth01(radial));
-      }
-    }
+    if(shape.w!=cachedPhase){detail=coastOutline(uv,s,shape.w,footprint);cachedPhase=shape.w;}
+    if(base+detail>distance){distance=base+detail;scale=s;apron=coast[at+2u].w;isletHeight=coastIsletHeight(uv,at);}
   }
   // Stretches of coast, as Rust `gentleness`.
   let gentle=smooth01(fbm(uv/0.21+vec2<f32>(11.7,-4.2),2u,3u,0.5,0.0)+0.5);
   // Seeded bays and headlands, as in Rust; islets keep their own outline.
+  let fit=coast[14];var shift=fit.x;
+  for(var k=0u;k<min(u32(coast[7].z),6u);k++){
+    let bump=coast[8u+k];let d2=dot(uv-bump.xy,uv-bump.xy)/(bump.z*bump.z);
+    if(d2<1.0){shift+=bump.w*(1.0-d2)*(1.0-d2);}
+  }
+  // Fitted shift and relief drowning, as Rust `Coast::distance`.
+  let drowning=fit.w*coastRank(height);let drowningBand=coast[15].x;
   if(isletHeight==0.0){
-    for(var k=0u;k<min(u32(coast[7].z),6u);k++){
-      let bump=coast[8u+k];let d2=dot(uv-bump.xy,uv-bump.xy)/(bump.z*bump.z);
-      if(d2<1.0){distance+=bump.w*(1.0-d2)*(1.0-d2);}
-    }
-    // Fitted shift and relief drowning, as Rust `Coast::distance`.
-    let fit=coast[14];distance+=fit.x;
-    distance+=fit.w*coastRank(height)*smooth01(1.0-abs(distance)/coast[15].x);
+    distance+=shift;
+    distance+=drowning*smooth01(1.0-abs(distance)/drowningBand);
     // Fractal cut near the shoreline, as Rust `shore_cut`.
     let near=1.0-abs(distance)/0.03;
-    if(near>0.0){distance+=coast[2].y*(1.15-gentle)*smooth01(near)*fbm(uv/0.012+vec2<f32>(31.7,-8.3),2u,4u,0.6,footprint/0.012);}
+    if(near>0.0){distance+=smooth01(near)*coastCutDepth(uv,gentle,footprint);}
   }
-  distance*=frameScale;scale*=frameScale;
   let width=p.values[0].x;
   let islet=isletHeight>0.0;
-  if(islet){height=isletHeight;}
   if(distance<=0.0){
-    let ramp=max(min(max(config.z,height/(width*0.45)),scale*0.18),config.w/width);
-    return -config.w*coastRise(-distance/(4.0*ramp*apron*coast[15].y*(0.65+1.1*gentle)),0.5);
+    // The shallowest that any shore makes this point, as Rust `sea_place`.
+    let frame=width*frameScale;let spread=0.65+1.1*gentle;
+    var place=-distance/(coastSeaSlope(scale,apron,select(height,isletHeight,islet),frame)*spread);
+    var cut=0.0;var cutKnown=false;
+    let raised=max(shift,0.0)+abs(fit.w)+abs(coast[2].y)*1.15*2.1;
+    cachedPhase=-1.0;
+    // Entry 0 is the mainland, then each landmass.
+    for(var i=select(0u,1u,mask==255u);i<=u32(config.y);i++){
+      var d=mainland;var slope=0.0;var isle=0.0;
+      if(i==0u){slope=coastSeaSlope(0.2,1.0,height,frame)*spread;}
+      else{
+        let at=land+(i-1u)*3u;let shape=coast[at+1u];let s=shape.z;
+        d=coastCapsule(uv,at);isle=coastIsletHeight(uv,at);
+        slope=coastSeaSlope(s,coast[at+2u].w,select(height,isle,isle>0.0),frame)*spread;
+        if(-(d+s*0.165+select(raised,0.0,isle>0.0))>=place*slope){continue;}
+        if(shape.w!=cachedPhase){detail=coastOutline(uv,s,shape.w,footprint);cachedPhase=shape.w;}
+        d+=detail;
+      }
+      if(isle<=0.0){
+        d+=shift;
+        d+=drowning*smooth01(1.0-abs(d)/drowningBand);
+        let near=1.0-abs(d)/0.03;
+        if(near>0.0){
+          if(!cutKnown){cut=coastCutDepth(uv,gentle,footprint);cutKnown=true;}
+          d+=smooth01(near)*cut;
+        }
+      }
+      place=min(place,max(-d/slope,0.02));
+    }
+    return -config.w*coastRise(place,0.5);
   }
+  distance*=frameScale;scale*=frameScale;
+  if(islet){height=isletHeight;}
   // Smooth low-frequency stretches of variable width, matching Rust smoothing_width.
   let metres=distance*width;let profile=coast[1];
   let isletSize=select(0.0,scale*width,islet);

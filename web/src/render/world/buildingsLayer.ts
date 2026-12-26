@@ -1058,7 +1058,6 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
           const samePatterns = !crafted || (materials.length === previous.materials.length && materials.every((m, i) => m.id === previous.materials[i].id && m.pattern === previous.materials[i].pattern));
           cache.adoptBlocks(grouping.blocks, adopting.cache, () => samePatterns, !held);
           if (held) held.caches.push(adopting.cache);
-          slots.retainBuildings(scene!.buildings);
         } else cache.setBlocks(grouping.blocks);
         adopting = undefined;
         grouped = grouping;

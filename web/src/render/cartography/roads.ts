@@ -96,7 +96,7 @@ export function paintRegionalRoads(c: CartographyContext, f: VectorFrame): void 
 
 export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters {
   const { pal, deps, cached, P } = c;
-  const { ctx, sc, rect, band, minEdge, px, lw, linePaths, strokeLines } = f;
+  const { ctx, sc, rect, band, minEdge, px, linePaths, strokeLines } = f;
   const edge = Math.max(0.5, 0.9 / sc);
   /** Casing + fill for a group of road-like layers (all casings first so junctions merge). */
   const roadGroup = (ls: LineLayer[], fillMinPx: (l: LineLayer) => number, edgeK: (l: LineLayer) => number = () => 1): void => {
@@ -234,15 +234,17 @@ export function roadPainters(c: CartographyContext, f: FrameBase): RoadPainters 
     pavedCentre(fill);
     strokeCoveredTracks(tracks);
   };
+  // One plain line, a little heavier than a contour and well under a cased road: the access road of a building placed by hand is one.
+  const trackPx = (scale: number): number => Math.min(Math.max(1.5 * scale, 1.2), 2.4);
   const strokeCoveredTracks = (tracks: LineLayer[]): void => {
     if (!tracks.length) return;
     canopyPaths(tracks).forEach((paths, level) => {
       setMapInk(ctx, 'strokeStyle', c.ink(trackSlot(pal)));
-      ctx.lineWidth = Math.min(lw(1.1, 0.75), px(1.8));
-      ctx.globalAlpha = Math.min(1, 0.8 * pal.rural.track * inkAlpha) * roadCanopyOpacity('track', level / (CANOPY_LEVELS - 1));
+      ctx.lineWidth = px(trackPx(sc));
+      ctx.globalAlpha = Math.min(1, 1.4 * pal.rural.track * inkAlpha) * roadCanopyOpacity('track', level / (CANOPY_LEVELS - 1));
       ctx.lineCap = 'butt';
       ctx.lineJoin = 'round';
-      if (f.worldSpace && ctx instanceof RecordingContext) ctx.strokePaths(paths, scale => Math.min(Math.max(1.1 * scale, 0.75), 1.8) * roadDetailShare(scale, MID_SCALE));
+      if (f.worldSpace && ctx instanceof RecordingContext) ctx.strokePaths(paths, scale => trackPx(scale) * roadDetailShare(scale, MID_SCALE));
       else ctx.stroke(combine(paths));
     });
     ctx.globalAlpha = 1;

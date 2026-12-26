@@ -396,6 +396,8 @@ function grainValue(kind: CoverGrain, x: number, y: number): number {
 }
 type GrainCanvas = OffscreenCanvas | HTMLCanvasElement;
 const grainCanvas = (size: number): GrainCanvas | undefined => (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(size, size) : typeof document !== 'undefined' ? Object.assign(document.createElement('canvas'), { width: size, height: size }) : undefined);
+/** Its pixels stay in memory: they go to a texture (world/buildingsGrain.ts), and reading them back from the graphics card froze a zoom. */
+const grainContext = (canvas: GrainCanvas | undefined): CanvasRenderingContext2D | null | undefined => canvas?.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | null | undefined;
 /** Snow lying on a roof face, as a pattern of the snow's own colour whose opacity is the depth of the mantle: whole,
  * with thin places drawn out down the slope where the cover shows faintly ('snow' in the sun, 'snowShade' a little
  * bluer). One tile for every roof: no roof is snowed differently from its neighbour. */
@@ -416,7 +418,7 @@ function grainLevels(kind: RoofPattern): GrainCanvas[] | null {
   try {
     const n = GRAIN_TILE,
       base = grainCanvas(n),
-      c = base?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+      c = grainContext(base);
     if (base && c) {
       const built: GrainCanvas[] = [base];
       if (kind === 'snow' || kind === 'snowShade') {
@@ -435,7 +437,7 @@ function grainLevels(kind: RoofPattern): GrainCanvas[] | null {
         // Coarser levels are plain averages: the thin places merge into the mean depth of the mantle.
         for (let l = 1; l < GRAIN_LEVELS; l++) {
           const half = grainCanvas(n >> l),
-            h = half?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+            h = grainContext(half);
           if (!half || !h) break;
           h.imageSmoothingEnabled = true;
           h.drawImage(built[l - 1], 0, 0, n >> l, n >> l);
@@ -469,7 +471,7 @@ function grainLevels(kind: RoofPattern): GrainCanvas[] | null {
         const weather = GRAIN_WEATHER[kind];
         for (let l = 1, size = n >> 1; l < GRAIN_LEVELS; l++, size >>= 1) {
           const half = grainCanvas(size),
-            h = half?.getContext('2d') as CanvasRenderingContext2D | null | undefined;
+            h = grainContext(half);
           if (!half || !h) break;
           const next = new Float32Array(size * size),
             wide = size * 2;

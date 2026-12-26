@@ -1,3 +1,4 @@
+import { RecentCache } from './recentCache';
 import type { Point, Vertex3 } from '../../../rust/bridge/housesContract';
 import type { PlacedBuilding } from '../../../rust/bridge/urbanArchitecture';
 import { RoofBuilder, inRing, ringArea, orientedBox } from './city3d/roofGeometry';
@@ -17,7 +18,7 @@ const glass = 'city3d:detail:glazing@51686c',
 type Site = { volume: OverviewVolume; points: Vertex3[]; n: number[]; area: number };
 type Room = { volume: OverviewVolume; mesh: RoofMesh };
 type At = (along: number, back: number, height: number) => Vertex3;
-const cache = new WeakMap<PlacedBuilding, Room | null>();
+const cache = new RecentCache<PlacedBuilding, Room | null>();
 
 /** Select a single convex pan. Its boundary already excludes valleys, eave skirts and courtyard holes. */
 function roofSites(building: PlacedBuilding, flat: boolean): Site[] {

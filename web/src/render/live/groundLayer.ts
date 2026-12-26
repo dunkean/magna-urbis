@@ -11,6 +11,7 @@ import type { LiveFrame, LiveGroundOptions, LiveLayer, LiveLayerStats, MaterialG
 import { clampView, MAX_SCALE, viewRect, type Rect4, type View } from '../view';
 import { GROUND_PAGE_LAYERS as LAYERS, type DrapeTile, type DrapeTiles } from '../world/contract';
 import { DrapedGround } from '../world/drapedGround';
+import { riverTilesOf } from './riverTiles';
 import { COVER_TIERS, findTile, selectTile, TileRequests, TileTable, tileKey } from '../world/tilePyramid';
 import { paintedCrownFootprint } from '../ground/families/painted-map';
 import { STAND_FOOTPRINT_LIMIT } from '../ground/modules/landCover';
@@ -18,8 +19,7 @@ import { PAPER_MARK_FOOTPRINT } from '../ground/modules/paper/paper';
 import { GroundDiagnostics, layerDiagnosticsEnabled } from './layerDiagnostics';
 import { MATERIAL_ROOT_PIXELS, MATERIAL_TILE_GUTTER, MATERIAL_TILE_PIXELS } from './contract';
 import { groundBaker, type GroundBaker } from '../ground/baker';
-import { groundGeometry, groundGeometryChanged, groundGeometryEdit, groundLandEdit } from '../ground/inputs';
-import type { GridRect } from '../heightPatch';
+import { groundDifference, groundGeometry, groundGeometryChanged, type GroundDifference, type GroundGeometry } from '../ground/inputs';
 import { PAGE_MIP_LEVELS } from '../ground/pageMips';
 import { PREWARM_FAMILIES } from '../ground/registry';
 import type { GroundFamily } from '../ground/assemble';
@@ -70,6 +70,8 @@ const AHEAD_MS = 140;
 /** Added to a drape square's priority (its depth, m) for the tile variant it does not show yet: ranked after every tile
  * a tilted frame shows (drapedGround.ts drapePriority stays well below it). */
 const AHEAD_PRIORITY = 1e7;
+/** Added to a tile without a river in the bake order of a top view: past any distance between two tiles of a scan. */
+const DRY_RANK = 1e12;
 const WIDE_MAP_METRES = 40_000;
 /** Speculation can grow the atlas this far, leaving room for the visible working set. */
 const PREFETCH_PAGES = 10;
@@ -239,6 +241,8 @@ export function createLiveGroundLayer(
     bare = new TileTable<Tile>();
   /** Map side the pyramid was built for; tiles are dropped when it changes. */
   let gridSize = 0;
+  /** The tiles of the current revision that hold a river (riverTiles.ts); undefined: none is told apart. */
+  let rivers: ReturnType<typeof riverTilesOf>;
   /** Content generation, one per revision. Compatible refinements keep their slots until re-baked. */
   let generation = 0;
   /** The look the tiles are baked for: one per recipe (compared as text) and producer. An older generation of the same
@@ -247,9 +251,8 @@ export function createLiveGroundLayer(
   let look = 0,
     lookRecipe: unknown,
     lookKey = '';
-  let rootGeometry: ReturnType<typeof groundGeometry> | undefined;
-  /** The land and recipe the root was baked with (GroundBakeRevision.coverKey). */
-  let rootCover: string | undefined;
+  let rootGeometry: GroundGeometry | undefined;
+  /** The recipe the root was baked with (GroundBakeRevision.styleKey). */
   let rootStyle: string | undefined;
   /** The family of the root on screen: another family's planes do not light as this one's. */
   let rootFamily: GroundFamily | undefined;
@@ -733,10 +736,11 @@ export function createLiveGroundLayer(
     pages.freeAll();
   }
 
-  /** A local edit of the relief leaves the tiles away from it as they are; those over it stand in until rebaked in place.
+  /** An edit leaves the tiles away from it as they are; those over it stand in until rebaked in place.
    * `from`: the generation of the root the edit replaces. */
-  function keepUneditedTiles(edit: GridRect, from: number): void {
-    const cell = rootGeometry!.height.width / rootGeometry!.height.n;
+  function keepUneditedTiles(edit: GroundDifference, from: number): void {
+    const { width, n } = rootGeometry!.source.height,
+      cell = width / n;
     for (const cache of [tiles, bare])
       for (const tile of cache.values()) {
         if (tile.tier === 0 || tile.generation !== from) continue;
@@ -745,8 +749,7 @@ export function createLiveGroundLayer(
           margin = 64 + 4 * Math.max(cell, span / TILE),
           x = tile.ix * span,
           y = tile.iy * span;
-        if (x <= edit.x1 + margin && x + span >= edit.x0 - margin && y <= edit.y1 + margin && y + span >= edit.y0 - margin) continue;
-        tile.generation = generation;
+        if (!edit.meets(x - margin, y - margin, x + span + margin, y + span + margin)) tile.generation = generation;
       }
   }
 
@@ -1094,9 +1097,10 @@ export function createLiveGroundLayer(
   }
 
   /** The tile needing a bake and not yet asked for nearest to (cx, cy) (distance from its centre: the picture refines
-   * from the centre of the view outwards, in rings, never in rows or columns), within the world rectangle grown by
-   * `pad` tiles. `skipCovered`: tiles whose children are all fresh are not needed (a gesture's coarser bake tier). */
-  function scan(tier: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, pad: number, protect = false, skipCovered = false): boolean {
+   * from the centre of the view outwards, in rings, never in rows or columns; the tiles that hold a river come before the
+   * others, riverTiles.ts), within the world rectangle grown by `pad` tiles. `skipCovered`: tiles whose children are all fresh are not needed (a gesture's coarser bake tier). `riversOnly`: only
+   * the tiles that hold a river. */
+  function scan(tier: number, minX: number, minY: number, maxX: number, maxY: number, cx: number, cy: number, pad: number, protect = false, skipCovered = false, riversOnly = false): boolean {
     const n = 2 ** tier,
       ts = gridSize / n;
     if (maxX <= 0 || maxY <= 0 || minX >= gridSize || minY >= gridSize) return false;
@@ -1110,7 +1114,9 @@ export function createLiveGroundLayer(
     let best = Infinity;
     for (let iy = y0; iy <= y1; iy++)
       for (let ix = x0; ix <= x1; ix++) {
-        const d = (ix - px) ** 2 + (iy - py) ** 2;
+        const dry = rivers?.has(tier, ix, iy) === false;
+        if (dry && riversOnly) continue;
+        const d = (ix - px) ** 2 + (iy - py) ** 2 + (dry ? DRY_RANK : 0);
         if (d < best && needs(tier, ix, iy) && !(skipCovered && freshChildren(tier, ix, iy))) {
           best = d;
           foundX = ix;
@@ -1123,7 +1129,7 @@ export function createLiveGroundLayer(
       for (let iy = y0; iy <= y1; iy++)
         for (let ix = x0; ix <= x1; ix++) {
           const tile = tiles.get(tileKey(tier, ix, iy));
-          if (tile && drawable(tile) && tile.generation === generation && (ix - px) ** 2 + (iy - py) ** 2 < best) tile.used = stamp;
+          if (tile && drawable(tile) && tile.generation === generation && (ix - px) ** 2 + (iy - py) ** 2 < (best < DRY_RANK ? best : best - DRY_RANK)) tile.used = stamp;
         }
     if (best === Infinity) return false;
     foundTier = tier;
@@ -1204,21 +1210,23 @@ export function createLiveGroundLayer(
     if (frame.camera.tilted) {
       const ranks = wanted.ranked();
       if (frame.exportBackground === undefined && tiltCover(ranks)) return 'visible';
-      // The visible squares of the tilted frame, foreground first with the centre breaking depth ties.
-      for (const i of ranks) {
-        const ahead = wanted.priorityAt(i) >= AHEAD_PRIORITY;
-        if (ahead && !speculate) break;
-        const tier = wanted.tier[i],
-          ix = wanted.x[i],
-          iy = wanted.y[i],
-          useBare = wanted.variant[i] === 1;
-        if (!needs(tier, ix, iy, useBare ? bare : tiles)) continue;
-        foundTier = tier;
-        foundX = ix;
-        foundY = iy;
-        foundBare = useBare;
-        return ahead ? 'ahead' : 'visible';
-      }
+      // The visible squares of the tilted frame, foreground first with the centre breaking depth ties: those that hold a
+      // river, then the others.
+      for (const river of rivers ? [true, false] : [undefined])
+        for (const i of ranks) {
+          const ahead = wanted.priorityAt(i) >= AHEAD_PRIORITY;
+          if (ahead && (river || !speculate)) break;
+          const tier = wanted.tier[i],
+            ix = wanted.x[i],
+            iy = wanted.y[i],
+            useBare = wanted.variant[i] === 1;
+          if ((river !== undefined && !ahead && rivers!.has(tier, ix, iy) !== river) || !needs(tier, ix, iy, useBare ? bare : tiles)) continue;
+          foundTier = tier;
+          foundX = ix;
+          foundY = iy;
+          foundBare = useBare;
+          return ahead ? 'ahead' : 'visible';
+        }
       // A resting tilt bakes the pinned tiers as the top view does. Its squares only ask for their own tiers, so after
       // a revision met while tilted the first zoom-out or turn had nothing between those tiers and the root.
       if (speculate && !frame.moving && frame.exportBackground === undefined) {
@@ -1255,6 +1263,8 @@ export function createLiveGroundLayer(
     // tiles: the first zoom-out of a look then always lands on a baked ancestor, never on a 128 px root or the paper
     // (fb5 Painted map first zoom-out).
     const live = frame.exportBackground === undefined;
+    // On arrival the rivers of the view come before every coarser tile: a stand-in draws them at its own least width.
+    if (live && rivers && !frame.moving && tier > 0 && scan(tier, minX, minY, maxX, maxY, cx, cy, 0, true, false, true)) return 'visible';
     if (live) for (let coarse = 1; coarse <= Math.min(tier - 1, PINNED_TIER); coarse++) if (scan(coarse, 0, 0, gridSize, gridSize, cx, cy, 0)) return 'visible';
     const projected = live && speculate && frame.moving ? projectedView(frame) : undefined,
       landingTier = projected ? Math.max(1, Math.min(finestTier(frame.dpr), Math.ceil(viewLevel(projected.scale, frame)))) : 0,
@@ -1266,6 +1276,10 @@ export function createLiveGroundLayer(
     }
     // A moving view refines from where it is heading: the edge the motion brings in first, not the trailing one (fb4 PA1).
     const focus = projected ?? frame.view;
+    // A zoom bakes the tier its density rounds to; its rivers are baked at the tier the view rests on, so they keep their
+    // width when it stops. A zoom in needs those tiles next, a zoom out still holds them: none is baked for nothing.
+    const restTier = viewTier(frame);
+    if (live && rivers && restTier > tier && scan(restTier, minX, minY, maxX, maxY, focus.cx, focus.cy, 0, false, true, true)) return 'visible';
     if (tier > 0 && scan(tier, minX, minY, maxX, maxY, focus.cx, focus.cy, 0, true, frame.moving)) return 'visible';
     if (!live || !speculate) return;
     if (projected && landing && scan(landingTier, landing.minX, landing.minY, landing.maxX, landing.maxY, projected.cx, projected.cy, 1)) return 'ahead';
@@ -1286,6 +1300,12 @@ export function createLiveGroundLayer(
       }
     if (frame.moving) return;
     if (tier > PINNED_TIER && (pages.free.length || staleSpare()) && scan(tier, minX, minY, maxX, maxY, cx, cy, 1)) return 'prefetch';
+    // The rivers around the centre one tier finer, in spare slots: the next step of a zoom in finds them sharp.
+    if (rivers && tier >= PINNED_TIER && tier < finestTier(frame.dpr) && pages.free.length) {
+      const x = (maxX - minX) / 4,
+        y = (maxY - minY) / 4;
+      if (scan(tier + 1, cx - x, cy - y, cx + x, cy + y, cx, cy, 0, false, false, true)) return 'prefetch';
+    }
   }
 
   /** Visible tiles of the wanted tier and coarse tiles still to bake (stats only). `held` false: at the tier the view
@@ -1350,18 +1370,13 @@ export function createLiveGroundLayer(
     tiles.set(0, { tier: 0, ix: 0, iy: 0, slot, generation, look, used: stamp });
     tileRevision++;
     const geometry = groundGeometry(gpu.context);
-    const edit = rootGeometry && rootFamily === gpu.family ? groundGeometryEdit(rootGeometry, geometry) : undefined;
-    const land = !edit && replaced !== undefined && rootGeometry && rootFamily === gpu.family && rootStyle !== undefined && rootStyle === gpu.styleKey ? groundLandEdit(rootGeometry, geometry) : undefined;
+    const edit = replaced !== undefined && rootGeometry && rootFamily === gpu.family && rootStyle !== undefined && rootStyle === gpu.styleKey ? groundDifference(rootGeometry, geometry) : undefined;
     if (edit) {
-      if (replaced !== undefined && rootCover !== undefined && rootCover === gpu.coverKey) keepUneditedTiles(edit, replaced);
-      staleHeld = retireStale();
-    } else if (land) {
-      keepUneditedTiles(land, replaced!);
+      keepUneditedTiles(edit, replaced!);
       staleHeld = retireStale();
     } else if ((rootGeometry && groundGeometryChanged(rootGeometry, geometry)) || (rootFamily && rootFamily !== gpu.family)) retireMaterialRefinements();
     else staleHeld = retireStale();
     rootFamily = gpu.family;
-    rootCover = gpu.coverKey;
     rootStyle = gpu.styleKey;
     if (!root.matches(seenRevision, generation)) {
       publishRoot(renderer, geometry, slot);
@@ -1370,7 +1385,7 @@ export function createLiveGroundLayer(
     return true;
   }
 
-  function publishRoot(renderer: MaterialGroundTiles, geometry: ReturnType<typeof groundGeometry>, slot: number): void {
+  function publishRoot(renderer: MaterialGroundTiles, geometry: GroundGeometry, slot: number): void {
     rootGeometry = geometry;
     root.promote(root.request(seenRevision, generation), { ...renderer.lighting() });
     overlayCanopy = renderer.groundBake()?.context.recipe.kind === 'paintedMap';
@@ -1392,7 +1407,6 @@ export function createLiveGroundLayer(
       tiles.set(tileKey(tile.tier, tile.ix, tile.iy), tile);
     }
     rootFamily = gpu.family;
-    rootCover = gpu.coverKey;
     rootStyle = gpu.styleKey;
     publishRoot(renderer, groundGeometry(gpu.context), saved.tiles[0].slot);
     tileRevision++;
@@ -2024,6 +2038,7 @@ export function createLiveGroundLayer(
       // The revision's family links at once, warms one pass per slice (the D3D11 first-draw compile), then bakes every
       // tier, root first; until then the previous look's tiles stand in. A family that cannot link is an error.
       const gpu = renderer.groundBake();
+      rivers = riverTilesOf(gpu?.context);
       if (gpu && !directIdle && restoreOverview(renderer, gpu)) {
         submitted = true;
         familyReadyRevision = seenRevision;

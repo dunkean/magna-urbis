@@ -1,3 +1,4 @@
+import { RecentCache } from './recentCache';
 import type { Vertex3 } from '../../../rust/bridge/housesContract';
 import type { BuildingVector, OverviewVolume } from './urbanBuildingGeometry';
 import { inRing, RoofBuilder } from './city3d/roofGeometry';
@@ -101,7 +102,7 @@ export function craftedRoofFitting(volume: OverviewVolume, culture: string, quad
   }
 }
 
-const compactFittings = new WeakMap<OverviewVolume, RoofMesh>();
+const compactFittings = new RecentCache<OverviewVolume, RoofMesh>();
 export function compactRoofFittings(volume: OverviewVolume, culture: string): RoofMesh {
   let mesh = compactFittings.get(volume);
   if (!mesh) {
