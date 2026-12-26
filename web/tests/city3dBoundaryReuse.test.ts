@@ -79,6 +79,10 @@ describe('retained 3D town boundaries', () => {
     expect(raised[0]).not.toBe(initial[0]);
     expect(raised[1]).not.toBe(initial[1]);
     expect(raised[2]).toBe(initial[2]);
+    // Ground levelled elsewhere in the same tiles (a house) leaves the boundaries that do not stand on it.
+    heights.shape = GroundShape.from(heights.shape);
+    heights.shape.level(120, 40, 5);
+    expect(make(heights).every((b, i) => b === raised[i])).toBe(true);
     // A relief replacement also invalidates a site in an unshaped tile.
     const swapped = make(new TerrainHeights(new Float32Array([9, 21, 17, 32]), 2, 1024, -Infinity, 1.75));
     expect(swapped.every((b, i) => b !== raised[i])).toBe(true);

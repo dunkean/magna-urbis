@@ -40,6 +40,9 @@ const GROUND_SHARE = 0.6;
  * of the other layers: meshing is main-thread work that queues little for the graphics process, and the districts of a
  * large town at the crafted detail took minutes at a few milliseconds a frame. The extension is theirs alone. */
 const WORK_BUILDINGS_REST_MS = 16;
+/** The same while the still view waits for its picture (a first display, or the houses an edit changed): what is on
+ * screen does not move, so a longer slice shows only as a picture finished sooner. A gesture returns to WORK_MOVING_MS. */
+const WORK_BUILDINGS_AWAITED_MS = 26;
 /** Share of what is left of a slice the buildings may take while a layer after them still has work: they mesh until
  * their deadline, and the trees, the names of a tilted view and the drape waited for the whole town. */
 const BUILDINGS_SHARE = 0.65;
@@ -628,7 +631,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
         for (let later = at + 1; later < order.length && !laterPending; later++) laterPending = !!stats.pending[order[later]] && !!layers[order[later]]?.work;
         if (laterPending) left = Math.max(0, left) * BUILDINGS_SHARE;
         ownShare = Math.max(0, left);
-        if (refine && last && !last.moving && shown.buildings && (last.camera.tilted || !layer.tiltOnly)) extension = Math.max(0, WORK_BUILDINGS_REST_MS - budgetMs);
+        if (refine && last && !last.moving && shown.buildings && (last.camera.tilted || !layer.tiltOnly)) extension = Math.max(0, (options.visiblePending() ? WORK_BUILDINGS_AWAITED_MS : WORK_BUILDINGS_REST_MS) - budgetMs);
         left = ownShare + extension;
       }
       // Ground, drape and buildings can consume a tilt slice before the near forest gets its first upload.

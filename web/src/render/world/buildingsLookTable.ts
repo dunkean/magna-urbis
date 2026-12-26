@@ -19,6 +19,8 @@ export class BuildingLookTable {
   private rows = 0;
   private readonly reused = new Set<number>();
   private readonly dirtyRows = new Set<number>();
+  /** The next slot to paint again (repaint). */
+  private repainted = Infinity;
   texture?: WebGLTexture;
   readonly inset: boolean;
   private readonly width: number;
@@ -60,6 +62,39 @@ export class BuildingLookTable {
       if (to < count && performance.now() >= deadline) return false;
     }
     return true;
+  }
+
+  /** The table goes on with another composition of the same town (an edit) in the same look: its paint stays on screen
+   * and `repaint` goes through it again. */
+  carry(paint: BuildingPaint): void {
+    this.paint = paint;
+    this.repainted = 0;
+  }
+
+  /** Paints a carried table again until `deadline`, for the few buildings the town looks at differently after the edit;
+   * true once every slot was seen. The rows that changed go with the next upload. */
+  repaint(slots: BuildingColorSlots, deadline: number): boolean {
+    while (this.repainted < this.filled) {
+      const row = Math.floor(this.repainted / LOOK_TABLE_WIDTH),
+        from = row * this.width * 4,
+        to = from + this.width * 4,
+        before = this.data.slice(from, to);
+      slotLooks(slots, this.repainted, Math.min(this.filled, (row + 1) * LOOK_TABLE_WIDTH), this.paint, this.data, this.inset);
+      this.repainted = (row + 1) * LOOK_TABLE_WIDTH;
+      for (let i = from; i < to; i++)
+        if (!Object.is(this.data[i], before[i - from])) {
+          this.dirtyRows.add(row);
+          break;
+        }
+      if (this.repainted < this.filled && performance.now() >= deadline) return false;
+    }
+    this.repainted = Infinity;
+    return true;
+  }
+
+  /** Rows painted again and not yet on the GPU. */
+  get stale(): boolean {
+    return this.dirtyRows.size > 0;
   }
 
   /** Uploads the rows filled since: the whole table when it grew. */

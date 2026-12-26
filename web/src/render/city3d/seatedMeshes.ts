@@ -19,12 +19,17 @@ export function city3dWorldHeight(terrain: TerrainHeights): Height {
 type Build = (heightAt?: City3dHeight) => PlacedBuilding[];
 type Batch = (key: string, inputs: readonly unknown[], heightAt: Height | undefined, build: Build) => PlacedBuilding[];
 type Tile = Float32Array | undefined;
+/** A ground tile read by a batch, and the points it read there (x, y, height in turn). */
+interface ReadTile {
+  tile: Tile;
+  samples: number[];
+}
 interface WorldGround {
   terrain: TerrainHeights;
   /** The natural heights read (TerrainHeights.data). */
   relief: Float32Array;
   side: number;
-  tiles: Map<number, Tile>;
+  tiles: Map<number, ReadTile>;
 }
 interface Entry {
   inputs: readonly unknown[];
@@ -36,6 +41,11 @@ interface Entry {
 const sideOf = (terrain: TerrainHeights): number => terrain.shape?.side ?? Math.max(1, Math.ceil(terrain.width / SHAPE_BLOCK));
 const tileOf = (terrain: TerrainHeights, key: number): Tile => terrain.shape?.ground[terrain.shape.index[key]];
 
+function sameSamples(samples: readonly number[], at: City3dHeight): boolean {
+  for (let i = 0; i < samples.length; i += 3) if (!Object.is(samples[i + 2], at(samples[i], samples[i + 1]))) return false;
+  return true;
+}
+
 function sameGround(entry: Entry, at: Height | undefined, equalTiles: WeakMap<Float32Array, Float32Array>): boolean {
   const terrain = at?.[WORLD_GROUND];
   if (entry.hasHeight !== !!at || !entry.world !== !terrain) return false;
@@ -43,19 +53,24 @@ function sameGround(entry: Entry, at: Height | undefined, equalTiles: WeakMap<Fl
     const { world } = entry,
       { side } = world;
     if (side !== sideOf(terrain) || !sameReliefFrame(world.terrain, terrain)) return false;
-    for (const [key, previous] of world.tiles) {
+    for (const [key, { tile: previous, samples }] of world.tiles) {
       const tile = tileOf(terrain, key),
         x = (key % side) * SHAPE_BLOCK,
         y = Math.floor(key / side) * SHAPE_BLOCK;
-      if (!sameNaturalGround(world.relief, terrain, x, y, x + SHAPE_BLOCK, y + SHAPE_BLOCK)) return false;
-      if (tile === previous || (previous && tile && equalTiles.get(previous) === tile)) continue;
-      if (!previous || !tile || tile.length !== previous.length || !tile.every((z, i) => Object.is(z, previous[i]))) return false;
-      equalTiles.set(previous, tile);
+      const natural = sameNaturalGround(world.relief, terrain, x, y, x + SHAPE_BLOCK, y + SHAPE_BLOCK);
+      if (natural && (tile === previous || (previous && tile && equalTiles.get(previous) === tile))) continue;
+      if (natural && previous && tile && tile.length === previous.length && tile.every((z, i) => Object.is(z, previous[i]))) {
+        equalTiles.set(previous, tile);
+        continue;
+      }
+      // A tile is wide: a house levelled in it leaves the ground of the walls that cross it.
+      if (!sameSamples(samples, at)) return false;
     }
+    for (const [key, read] of world.tiles) read.tile = tileOf(terrain, key);
     world.terrain = terrain;
     world.relief = terrain.data;
   } else if (at) {
-    for (let i = 0; i < entry.samples.length; i += 3) if (!Object.is(entry.samples[i + 2], at(entry.samples[i], entry.samples[i + 1]))) return false;
+    return sameSamples(entry.samples, at);
   }
   return true;
 }
@@ -63,7 +78,7 @@ function sameGround(entry: Entry, at: Height | undefined, equalTiles: WeakMap<Fl
 function buildEntry(inputs: readonly unknown[], at: Height | undefined, build: Build): Entry {
   const terrain = at?.[WORLD_GROUND],
     samples: number[] = [];
-  const world = terrain && { terrain, relief: terrain.data, side: sideOf(terrain), tiles: new Map<number, Tile>() };
+  const world = terrain && { terrain, relief: terrain.data, side: sideOf(terrain), tiles: new Map<number, ReadTile>() };
   const sample =
     at &&
     ((x: number, y: number) => {
@@ -74,7 +89,9 @@ function buildEntry(inputs: readonly unknown[], at: Height | undefined, build: B
           by = Math.floor(y / SHAPE_BLOCK);
         if (bx >= 0 && by >= 0 && bx < world.side && by < world.side) {
           const key = by * world.side + bx;
-          if (!world.tiles.has(key)) world.tiles.set(key, tileOf(world.terrain, key));
+          let read = world.tiles.get(key);
+          if (!read) world.tiles.set(key, (read = { tile: tileOf(world.terrain, key), samples: [] }));
+          read.samples.push(x, y, z);
         }
       } else samples.push(x, y, z);
       return z;

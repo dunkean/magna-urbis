@@ -53,6 +53,28 @@ function fixture() {
 }
 
 describe('look tables of the tilted town', () => {
+  it('keeps its paint across an edit, then paints again what the new composition changed', () => {
+    const { scene, grouping, block, seat, plain, custom } = fixture();
+    const slots = new BuildingColorSlots(),
+      before = worldPaint(scene, plain, grouping.altitudes, undefined, slots),
+      after = worldPaint(scene, custom, grouping.altitudes, undefined, slots);
+    blockPart(block, 0, before, seat, 0, block.buildings.length);
+    const table = new BuildingLookTable('town', before),
+      fresh = new BuildingLookTable('town', after);
+    expect(table.fill(slots, Infinity) && fresh.fill(slots, Infinity)).toBe(true);
+    const shown = table.data.slice();
+    expect(shown).not.toEqual(fresh.data);
+    table.carry(before);
+    expect(table.repaint(slots, Infinity)).toBe(true);
+    expect(table.stale).toBe(false);
+    table.carry(after);
+    expect(table.fill(slots, Infinity)).toBe(true);
+    expect(table.data).toEqual(shown);
+    while (!table.repaint(slots, 0));
+    expect(table.stale).toBe(true);
+    expect(table.data).toEqual(fresh.data);
+  });
+
   it('gives two looks the same meshes and different tables', () => {
     const { scene, grouping, block, seat, plain, custom } = fixture();
     // Another style, colour, ambience or season keeps the meshes of a geometry.

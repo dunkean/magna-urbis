@@ -198,6 +198,15 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   const trimDormant = (): void => {
     if (dormant && !held && cache.bytes + dormant.cache.bytes > cache.budget()) dropDormant();
   };
+  /** The table of the look on screen while an edit replaces the town: the new scene goes on with it (takeLook). */
+  let carried: BuildingLookTable | undefined;
+  const dropCarried = (lost = false): void => {
+    const old = carried;
+    carried = undefined;
+    if (!old || old === held?.table) return;
+    if (lost) old.lost();
+    else old.dispose(gl);
+  };
   /** The table of the look on screen: kept, or made (filled in work slices); the oldest other tables go. */
   const takeLook = (): void => {
     const sunlit = look && roofSun ? { ...look, frame: { ...look.frame, sun: roofSun } } : look;
@@ -206,7 +215,12 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     if (next) {
       tables.delete(appearanceKey);
       next.paint = paint;
+    } else if (carried?.key === appearanceKey) {
+      next = carried;
+      carried = undefined;
+      next.carry(paint);
     } else next = new BuildingLookTable(appearanceKey, paint);
+    dropCarried();
     tables.set(appearanceKey, next);
     table = next;
     lookTable.request(next);
@@ -240,6 +254,16 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       options.invalidate();
     }
     return false;
+  };
+  /** Goes through the paint of a carried table once the picture has what it needs. True while it does. */
+  const repaint = (deadline: number): boolean => {
+    if (!table || !lookTable.current) return false;
+    const done = table.repaint(slots, deadline);
+    if (table.stale) {
+      table.upload(gl, noteSubmission);
+      options.invalidate();
+    }
+    return !done;
   };
   // The blocks in view of a frame: slot, height centre and half range, radius.
   const visible: Slot[] = [],
@@ -383,7 +407,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
   };
   const releaseHeld = (lost = false): void => {
     if (!held) return;
-    let kept = held.table === lookTable.shown || held.table === table;
+    let kept = held.table === lookTable.shown || held.table === table || held.table === carried;
     for (const t of tables.values()) kept ||= t === held.table;
     if (!kept) {
       if (lost) held.table.lost();
@@ -440,6 +464,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     // The active cache is empty during that interval, including for picking. A permanent removal releases both.
     const carry = !sameTown && !dirty && !!nextHeights && !!heights && sameReliefFrame(nextHeights, heights) && shape === shapeKey && (nextScene || options.composing?.());
     if (!carry) {
+      dropCarried();
       releaseHeld();
       adopting?.cache.clear();
       adopting = undefined;
@@ -452,6 +477,11 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
       // What the last frame drew, complete or not: a tilt that is still building its levels has its held set on screen.
       if (!held && lookTable.shown?.texture && drawTotal) held = hold(lookTable.shown);
       if (held) held.edit = clock;
+    }
+    if (carry) {
+      carried ??= tables.get(key);
+      tables.delete(key);
+      if (carried && carried.key !== key) dropCarried();
     }
     if (held) for (const [key, t] of tables) if (t === held.table) tables.delete(key);
     if (!left) {
@@ -1090,7 +1120,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         cache.work(deadline, tick, paint, seat!, () => {
           if (frame?.camera.tilted || topView) options.invalidate();
         });
-      const filling = switching || colour(deadline);
+      const filling = switching || colour(deadline) || (!more && repaint(deadline));
       trimDormant();
       if (showsCraftedHouses(appearance) && (houseSurfaces?.ready ?? 0) < houseSurfaceCount()) {
         houseSurfaces ??= new HouseSurfaceTexture(gl);
@@ -1347,6 +1377,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
         adopting = undefined;
         slots = new BuildingColorSlots();
       }
+      dropCarried(true);
       releaseHeld(true);
       // The tables keep their slots' paint: the next work slice uploads the drawn one again.
       for (const t of tables.values()) t.lost();
@@ -1364,6 +1395,7 @@ export function createWorldBuildingsLayer(gl: WebGL2RenderingContext, options: W
     stats: () => stats,
     dispose() {
       drawFailure = undefined;
+      dropCarried();
       releaseHeld();
       adopting?.cache.clear();
       adopting = undefined;
