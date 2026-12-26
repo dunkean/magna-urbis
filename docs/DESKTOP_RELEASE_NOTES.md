@@ -1,3 +1,8 @@
+## Alpha 0.3.27
+
+- Illustration: the view is captured at once. The capture could fail with "The compositor could not read the settled map back", mostly on fast screens or just after a map was drawn.
+- The outline under the pointer leaves as soon as the map zooms or moves; it stayed half a second at its old place.
+
 ## Alpha 0.3.26
 
 - Land use can be painted or changed as soon as the relief exists, before any town, and stays when the first town is drawn.

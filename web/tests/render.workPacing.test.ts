@@ -191,6 +191,10 @@ it('requires a presentation before a second in-flight slice and gates capture on
   f.compositor.advanceLayer('overlay', 3);
   expect(f.compositor.readTile(tile, new Uint8Array(256), output)).toBe(false);
   expect(f.work).toHaveBeenCalledOnce();
+  // The preparation steps aside for the picture that waits, then goes on when nobody asks again.
+  f.compositor.draw(view, 8, 8, 1, true);
+  expect(f.work).toHaveBeenCalledOnce();
+  f.time(1000);
   f.compositor.draw(view, 8, 8, 1, true);
   expect(f.work).toHaveBeenCalledTimes(2);
   expect(f.calls.fenceSync).toHaveBeenCalledTimes(2);

@@ -42,8 +42,9 @@ import type { LocalEditRunTrace } from './localEditTrace';
 const MINI_DELAY_MS = 350;
 /** Interval of the renderer diagnostics written on the canvas while frames follow each other (noteMapStats). */
 const MAP_STATS_MS = 250;
-/** Frames a capture waits for the compositor to admit a readback (its GPU work in flight drains within a few). */
-const CAPTURE_FRAMES = 30;
+/** How long a capture waits for the graphics card. Time, not frames: thirty frames of a fast screen pass before Chrome tells that a
+ * submission is finished. */
+const CAPTURE_WAIT_MS = 20000;
 
 export type Action = 'terrain' | 'region' | 'roads' | 'towns' | 'town' | 'settlements' | 'all';
 
@@ -649,8 +650,9 @@ export class StudioClient {
     if (!map) return undefined;
     await this.viewer.waitForFrame();
     await map.settleReadback(() => this.viewer.getView());
-    // The compositor reads the frame back only once its in-flight GPU work allows it: a few frames at most.
-    for (let frame = 0; frame < CAPTURE_FRAMES && map === this.map; frame++) {
+    // The compositor reads the frame back only once its in-flight GPU work allows it.
+    const limit = performance.now() + CAPTURE_WAIT_MS;
+    while (map === this.map && performance.now() < limit) {
       const image = map.captureView();
       if (image) return image;
       await this.viewer.waitForFrame();
@@ -700,7 +702,8 @@ export class StudioClient {
     const map = this.mapActive ? this.map : undefined;
     if (!map || map.prepareCapture()) return;
     return (async () => {
-      for (let frame = 0; frame < CAPTURE_FRAMES; frame++) {
+      const limit = performance.now() + CAPTURE_WAIT_MS;
+      while (performance.now() < limit) {
         await this.viewer.waitForFrame();
         if (map !== this.map || map.prepareCapture()) return;
       }

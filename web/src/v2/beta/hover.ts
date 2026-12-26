@@ -90,6 +90,7 @@ export function mountHover(state: PageState, wanted: () => 'all' | 'land' | unde
   });
   map.addEventListener('pointerleave', clear);
   map.addEventListener('pointerdown', clear, true);
-  viewer.onCamera(clear);
+  // Every move of the view, a zoom under a still pointer included (page/mapClient.ts).
+  map.addEventListener('v2-map-view', clear);
   return { clear };
 }

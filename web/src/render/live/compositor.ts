@@ -161,6 +161,8 @@ export interface LiveCompositor {
 type Frame = { -readonly [K in keyof Omit<LiveFrame, 'worldToPixel' | 'camera'>]: LiveFrame[K] } & { worldToPixel: [number, number, number, number]; camera: ReturnType<typeof createFrameCamera> };
 /** Draws of an export tile that may find building meshes missing with no work left to build them. */
 const MAX_STAND_IN_READS = 4;
+/** How long the background preparation leaves the graphics card to a picture that waits to be read and asks again at each frame. */
+const READ_FIRST_MS = 400;
 /** Undefined without WebGL2 or on a software renderer: the caller keeps the fallback view. */
 export function createLiveCompositor(options: LiveCompositorOptions): LiveCompositor | undefined {
   if (typeof document === 'undefined') {
@@ -448,6 +450,16 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     if (beat.parentElement !== host) host.append(beat);
     beat.style.opacity = beat.style.opacity === '0.004' ? '0.008' : '0.004';
   };
+  /** When a picture last asked to be read and was refused: the preparation in the background steps aside for it, or it would take the
+   * graphics card again at every frame, for as long as it has work. */
+  let readRefused = -Infinity;
+  const admitRead = (): 'ready' | 'pending' | 'unavailable' => {
+    const admission = admitWork();
+    readRefused = admission === 'pending' ? performance.now() : -Infinity;
+    // The caller asks again at each frame: the fence is read on time only while the page presents something.
+    if (admission === 'pending') wakePage();
+    return admission;
+  };
   const fenceWork = (): void => {
     if (!submitted || lost || disposed || gl.isContextLost()) return;
     const fence = insertFence(gl);
@@ -548,6 +560,10 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
   };
 
   const runWork = (budgetMs: number, refine = true, idle = false): boolean => {
+    if (performance.now() - readRefused < READ_FIRST_MS) {
+      admitted = false;
+      return true;
+    }
     const admission = admitWork();
     admitted = admission === 'ready';
     if (!admitted) return admission === 'pending';
@@ -1057,7 +1073,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     },
     readPresented(view, cssW, cssH, dpr) {
       if (lost || disposed || !init()) return undefined;
-      if (admitWork() !== 'ready') return undefined;
+      if (admitRead() !== 'ready') return undefined;
       busy++;
       let output: ImageData | undefined;
       try {
@@ -1074,7 +1090,7 @@ export function createLiveCompositor(options: LiveCompositorOptions): LiveCompos
     },
     readTile(tile, bytes, output) {
       if (lost || disposed || !init()) throw initFailure ?? new Error('The WebGL compositor is unavailable for export.');
-      const admission = admitWork();
+      const admission = admitRead();
       if (admission === 'unavailable') throw workFailure ?? new Error('The WebGL compositor is unavailable for export.');
       if (admission === 'pending') return false;
       busy++;
