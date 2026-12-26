@@ -6,11 +6,13 @@
 
 <p align="center">
   <b>Procedural regions, towns and cities for maps and tabletop role-playing games.</b><br>
-  Relief, rivers, roads, countryside and 115 urban cultures, from the first hill to the last roof, in 2D and 3D.
+  Relief, rivers, roads, countryside and 115 urban cultures, from the first hill to the rooms inside the houses, in 2D and 3D.<br>
+  Generate it, edit it, play on it. Free and open source.
 </p>
 
 <p align="center">
   <a href="https://magna-urbis.org/"><b>Open the V2 alpha</b></a> ·
+  <a href="docs/MANUAL.md">Manual</a> ·
   <a href="https://magna-urbis.org/scientific/index.html">How it works?</a> ·
   <a href="https://github.com/dunkean/magna-urbis/releases">Desktop downloads</a> ·
   <a href="https://discord.gg/3yFq8t8Q2W">Discord</a> ·
@@ -34,47 +36,59 @@
 
 ## Magna Urbis V2 is in alpha
 
-**Magna Urbis V2 is now available as an alpha**, in the browser and as a desktop application for Windows, Linux and macOS on Apple Silicon. Create a region, place its settlements, grow their towns, then explore and edit the result as a map or in 3D.
+**Magna Urbis V2 is now available as an alpha**, in the browser and as a desktop application for Windows, Linux and macOS on Apple Silicon. Create a region, place its settlements, grow their towns, then change anything by hand, as a map or in 3D, down to a single house.
 
-- **Web.** Open the app without an account or installation. Generation runs locally in your browser using Rust and WebAssembly. WebGL2 draws the full 2D and 3D views, with a simplified Canvas 2D map available. Browser neural relief requires WebGPU. [Open Magna Urbis](https://magna-urbis.org/)
+- **Web.** Open the app without an account or installation. Generation runs locally in your browser using Rust and WebAssembly. WebGL2 draws the full 2D and 3D views, with a simplified Canvas 2D map available. Browser neural relief requires WebGPU. A recent desktop browser is best; phones work too, more slowly. [Open Magna Urbis](https://magna-urbis.org/)
 - **Desktop.** Download Windows x64 (installer or portable ZIP) and Linux x64 (AppImage or DEB) from [GitHub Releases](https://github.com/dunkean/magna-urbis/releases). The app bundles the native Rust engine and native neural relief. It runs without a separate installation of Rust, Node.js or Python.
 - **macOS on Apple Silicon.** The experimental DMG is ad hoc signed and distributed without Apple notarization. GPU inference on a physical Mac remains unverified. [Download from GitHub Releases](https://github.com/dunkean/magna-urbis/releases)
 - **V1:** the first version stays online at [v1.magna-urbis.org](https://v1.magna-urbis.org/).
 
 This is an alpha. Results, settings and saved projects may still change between versions. If something breaks, a report with the share code helps a lot.
 
-### What V2 can generate
+## What you can do with it
 
-- **One chain from relief to roof:** procedural, neural or imported relief, rivers and lakes, climate and land cover, settlements, roads, towns and buildings, in 2D and 3D.
-- **Credible regions:** settlements placed by access to water, room and culture; a regional population that keeps even alpine, arctic, desert and Underdark maps inhabited; villages with about one dwelling per household; harbours with quays, pontoons and cranes; fields that follow the farms, rivers and roads.
-- **Towns on their terrain:** ground, buildings, roads, bridges, quays, walls and moats sit on the drawn relief in 3D, with one shoreline shared by the 2D map and the 3D view.
-- **Specialised settlements.** Choose garrison forts, castle and monastery villages, caravanserais or hamlets centred on a market, roadside inn or landing. Towns can also include a fortified garrison quarter shaped by the local culture.
-- **Working countryside.** Set farming intensity from scattered farmsteads to connected fields on suitable plains. Farm tracks connect to farms and other placed activities.
-- **Azgaar FMG imports.** Import a region from a `.map` file or generate a single burg. Burg imports use source geography to guide the local rivers, roads, coastline and town plan. [Azgaar import guide](docs/AZGAAR_IMPORT.md)
-- **115 cultures**, villages and camps, from medieval Europe to dwarven holds, drow enclaves and myconid towns in the Underdark, mixable in hybrid style sheets.
-- **Edit at every level:** city, quarter, block, parcel and building, with a parcel merge tool, editable place names and settlement renaming.
-- **Map styles** (parchment, atlas, topographic, cadastre, satellite, painted satellite, minimal), day and night, through the seasons, with snow and pack ice in winter.
-- **Neural relief** in the browser on WebGPU and natively in the desktop app, with verified model downloads reused offline.
-- **Projects and exports:** binary `.muproj` projects, share codes, recipes, PNG, SVG and heightmaps.
+<p align="center">
+  <img src="docs/images/readme/interface-generate.webp" alt="The Magna Urbis interface: the Generate panel on the left, a satellite map of a coast, the tools below" width="100%">
+</p>
 
-The list describes the current source tree. Check the [release notes](docs/DESKTOP_RELEASE_NOTES.md) for what is available in each desktop version.
+- **Make a map in one click, or step by step.** Relief, places and roads, towns: run everything, or one step at a time, with the seed and every setting within reach. The interface shows the essential choices first; **All settings** and the search (`Ctrl K`) lead to the rest. A simple and a full interface work on the same map.
+- **Start from what you have.** A real place from **OpenStreetMap**, an **Azgaar** `.map` file or burg ([guide](docs/AZGAAR_IMPORT.md)), a heightmap, a picture to trace over, or a blank sheet.
+- **Edit everything.** Brush the relief, place a river source that finds its own way down, repaint land use, draw roads, found or move a town, reshape its walls, change a quarter, a block, a lot or one house. Edits can be undone.
+- **Explore.** Tilt the map, orbit, walk in the streets or fly over the country, by day or night, through the twelve months of the year.
+- **Go inside.** Floor plans for the buildings, storey by storey, with doors, stairs, hearths and furniture. **Roofs off** opens the houses on the map itself.
+- **Bring it to your table.** Virtual tabletop scenes with walls and doors (Foundry VTT, Roll20, Owlbear Rodeo, Universal VTT), battlemaps to print at an inch a square, notes and a session book.
+- **Illustrate it.** Turn a view into a picture in one of 31 styles, or a place into a painted, animated battlemap. This is optional and uses your own OpenAI key, or a model on your computer. Nothing is sent before you ask for it.
+- **Take it elsewhere.** PNG, SVG and PDF, heightmaps, 3D models (glTF, OBJ, Godot, Unity), `.muproj` projects and short codes that make the same map again.
+
+The interface speaks English, French, Spanish, Portuguese, Chinese, Arabic, Russian, Japanese, German, Italian, Polish and Korean. The [manual](docs/MANUAL.md) explains every tool and setting. The [release notes](docs/DESKTOP_RELEASE_NOTES.md) say what each version brought.
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/readme/edit-quarter.webp" alt="A quarter selected on the map, with handles on its outline and a card to change its use and its plan"><br><sub>Editing a quarter: its outline, its use, its street plan</sub></td>
+    <td width="50%"><img src="docs/images/readme/battlemap-open-houses.webp" alt="Winter battlemap at night: houses without roofs, their furnished rooms lit by hearths"><br><sub>Battlemap with the roofs off, painted by GPT Image from the map</sub></td>
+  </tr>
+</table>
 
 ## What it generates
 
 One chain, from the ground up. Every stage can be rerun, tuned or edited on its own.
 
-1. **Relief**: procedural terrain with erosion, painted zones (plains, hills, mountains), volcanoes and calderas, or **neural relief** from Terrain Diffusion. You can also import a heightmap.
+1. **Relief**: procedural terrain with erosion, plains, hills, canyons, plateaus, mountains, volcanoes and calderas, coasts, islands and archipelagos; or **neural relief** distilled from Terrain Diffusion, computed in the browser on WebGPU or natively in the desktop app.
 2. **Water and climate**: drainage, rivers, lakes from a climate water budget, river mouths and coasts, then climate-driven vegetation and land cover. An optional **Underdark** layer carves caverns, tunnels and lakes into any relief.
-3. **Settlements and roads**: site choice, a rank-size hierarchy, one regional road network, farms, hamlets, chapels, inns, ferries and remote places on summits, islets or cliff ledges.
-4. **Towns and cities**: composition and growth phases, quarters and streets, walls, gates and castles, bridges, parcels, a programme of who lives and works where, then building volumes with storeys and composed roofs. Neighbouring towns share their edges. The engine scales from a lone building to a metropolis of a million inhabitants.
-5. **Maps**: parchment, atlas, topographic, cadastre, satellite and painted satellite styles, day or night, through the seasons, with names and labels as their own layer. Orbit, walk or fly in 3D.
-6. **Edit and export**: change styles per quarter, parcel or building, reroll a scope, edit roads, rivers and labels. Export PNG, SVG, heightmaps, projects and recipes. With the optional local module, turn a view into an illustration or a battlemap.
+3. **Settlements and roads**: site choice by water, room and culture, a rank-size hierarchy, one regional road network, farms and their fields, hamlets, forts, monasteries, caravanserais, inns, ferries and remote places on summits, islets or cliff ledges.
+4. **Towns and cities**: composition and growth phases, quarters and streets, walls, moats, gates and castles, bridges, harbours, parcels, a programme of who lives and works where, then buildings with their storeys, roofs and furnished rooms. Neighbouring towns share their edges. The engine scales from a lone building to a metropolis of a million inhabitants.
+5. **Names**: towns, quarters, streets, rivers and woods are named after their culture. You can rename, move and add them.
+6. **Maps**: ten styles (parchment, engraving, atlas, topographic, cadastre, blueprint, minimal, satellite, painted satellite and painted map), day or night, through the seasons, with names and labels as their own layer.
 
-**115 cultures:** 79 historical, fantasy and camp traditions (medieval Europe, bastides, medinas, Chinese and Japanese plans, Maya, Inca, Swahili, dwarven, elven, drow and many more), 27 modern, 8 futuristic and 1 alien. You can blend them in hybrid style sheets. Browse them all in the [architectural styles catalogue](https://magna-urbis.org/scientific/catalogue-architecture.html).
+**115 cultures:** 79 historical, fantasy and camp traditions (medieval Europe, bastides, medinas, Chinese and Japanese plans, Maya, Inca, Swahili, dwarven, elven, drow and many more), 27 modern, 8 futuristic and 1 alien. You can blend them in hybrid style sheets, or change the culture of one quarter or one house. Browse them all in the [architectural styles catalogue](https://magna-urbis.org/scientific/catalogue-architecture.html).
 
 ## Gallery
 
-All images below are unretouched V2 screenshots.
+The images below are unretouched V2 screenshots, except the pictures under [Illustrations and battlemaps](#illustrations-and-battlemaps), which an image model painted from the map.
+
+<p align="center">
+  <img src="docs/images/readme/sixteen-cultures.webp" alt="Sixteen towns of sixteen cultures, each in its own landscape" width="100%"><br><sub>Sixteen of the 115 cultures</sub>
+</p>
 
 ### Satellite views
 
@@ -82,6 +96,10 @@ All images below are unretouched V2 screenshots.
   <tr>
     <td width="50%"><img src="docs/images/readme/desert-medina-satellite.webp" alt="Desert medina between rocky ridges and a river bend, with irrigated fields"><br><sub>Desert medina and its river valley</sub></td>
     <td width="50%"><img src="docs/images/readme/riverside-quarter-satellite.webp" alt="Overhead view of a riverside quarter with terracotta roofs, streets and a bridge"><br><sub>Riverside quarter, close up</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/readme/tropical-archipelago-40km.webp" alt="Forested tropical islands in a dark blue sea, seen from the air"><br><sub>Tropical archipelago, 40 km wide</sub></td>
+    <td><img src="docs/images/readme/elven-town-ground.webp" alt="Tree houses and hanging walkways of an elven town, seen from the forest floor"><br><sub>Elven town, seen from the ground</sub></td>
   </tr>
 </table>
 
@@ -117,6 +135,19 @@ All images below are unretouched V2 screenshots.
   </tr>
 </table>
 
+### Illustrations and battlemaps
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/readme/illustration-source.webp" alt="3D view of a walled town on top of a wooded sea cliff"><br><sub>The 3D view in Magna Urbis</sub></td>
+    <td width="50%"><img src="docs/images/readme/illustration-painted.webp" alt="The same town and cliff painted like a romantic landscape"><br><sub>The same view, painted by GPT Image</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/images/readme/battlemap-underdark.webp" alt="Battlemap of a drow quarter with dark roofs, violet lights and glowing mushrooms" width="75%"><br><sub>Battlemap of a drow quarter, painted by GPT Image from the map</sub>
+</p>
+
 ### Map styles
 
 <table>
@@ -141,10 +172,10 @@ All images below are unretouched V2 screenshots.
 - [Current implementation and repository map](docs/REPOSITORY_LAYOUT.md).
 - [Historical technical and scientific overview](docs/TECHNICAL_AND_SCIENTIFIC_OVERVIEW.md) for the original methods and references.
 - [Method notes](docs/methods/README.md): one short note per implemented technique, with its sources and limits.
-- [Getting started](docs/GETTING_STARTED.md), [manual](docs/MANUAL.md) and [FAQ](docs/FAQ.md).
+- [Getting started](docs/GETTING_STARTED.md), the [manual](docs/MANUAL.md) of every tool and setting, and the [FAQ](docs/FAQ.md).
 - [Documentation index](docs/README.md): rendering, recipes, cultures, designs and studies.
 
-The **Rust** generation engine runs through **WebAssembly** in the browser and a **native** local service on desktop. The TypeScript interface presents the retained world through a WebGL2 compositor. Browser and native neural relief share the Neural Earth inference runtime and its `coarse4 / NF4 B75 / distilled decoder` profile (about 162 MB). The optional Python/CUDA module can download and run the original Terrain Diffusion checkpoints. [Neural model documentation](rust/models/neural-earth/README.md)
+The **Rust** generation engine runs through **WebAssembly** in the browser and a **native** local service on desktop. The TypeScript interface presents the retained world through a WebGL2 compositor. Neural relief is Alexander Goslin's Terrain Diffusion, distilled into much smaller models, with an inference engine written for this project that runs them on WebGPU in the browser. Browser and native neural relief share this Neural Earth runtime and its `coarse4 / NF4 B75 / distilled decoder` profile (about 162 MB). The optional Python/CUDA module can download and run the original Terrain Diffusion checkpoints. [Neural model documentation](rust/models/neural-earth/README.md)
 
 ## Inspired by Watabou
 
@@ -159,6 +190,10 @@ Magna Urbis is part of a small family of worldbuilding tools.
 **[Neural Earth](https://github.com/dunkean/neural-earth)** generates whole procedural planets, from tectonic plates to local terrain. It combines [World Orogen](https://github.com/raguilar011095/planet_heightmap_generation) planetary geography with the learned refinement of [Terrain Diffusion](https://arxiv.org/abs/2512.08309) (Goslin), and adds climate, hydrology, biomes, soils and seasonal rendering, with Python/CUDA or browser Rust/WASM/WebGPU paths.
 
 Magna Urbis's neural relief comes from this work: the Rust port of the Terrain Diffusion chain and the distilled, quantised models published on [Hugging Face](https://huggingface.co/dunkean/neural-earth-distilled). The long-term goal is to place Magna Urbis towns and roads into Neural Earth worlds. That integration has not been delivered yet.
+
+### Azgaar's Fantasy Map Generator
+
+Magna Urbis reads maps and burgs from **[Azgaar's Fantasy Map Generator](https://github.com/Azgaar/Fantasy-Map-Generator)** and draws their towns with the coast, river and roads they have there. A page can also show a burg live in a frame: see the [preview contract](docs/AZGAAR_EMBED.md).
 
 ### Other projects
 
@@ -214,7 +249,7 @@ Magna Urbis is mostly written by AI coding agents (Claude and Codex) under one h
 
 Magna Urbis is free software under the **GNU Affero General Public License v3 only** (`AGPL-3.0-only`); see [LICENSE](LICENSE). Commercial use is allowed. If you run a modified version as a network service, you must offer its source to its users (section 13).
 
-Third-party code, data, textures and model weights keep their own terms: see the [third-party notices](THIRD_PARTY_NOTICES.md), the [locked dependency inventory](licenses/dependency-inventory.json) and the [retained license texts](licenses/DEPENDENCY_LICENSES.txt). Neural relief models derive from [Terrain Diffusion](https://huggingface.co/xandergos/terrain-diffusion-30m) (MIT). Thank you to Watabou, Alexander Goslin, and every author of the papers, datasets and libraries this project builds on.
+Third-party code, data, textures and model weights keep their own terms: see the [third-party notices](THIRD_PARTY_NOTICES.md), the [locked dependency inventory](licenses/dependency-inventory.json) and the [retained license texts](licenses/DEPENDENCY_LICENSES.txt). Neural relief models derive from [Terrain Diffusion](https://huggingface.co/xandergos/terrain-diffusion-30m) (MIT). Imported real places use map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Thank you to Watabou, Azgaar, Alexander Goslin, and every author of the papers, datasets and libraries this project builds on.
 
 ## Links
 
