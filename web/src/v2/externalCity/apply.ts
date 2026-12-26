@@ -9,7 +9,7 @@ import { CLIMATE_ZONES, CLIMATE_ZONE_VALUES, type ClimateValues } from '../../..
 import { climateZoneBiome, isUnderdarkBiome, type BiomeName } from '../../gen/biomes';
 import type { ExternalCityHints } from './types';
 import { fmgCoastTrace, fmgPortShore, fmgShoreOffMap } from './fmgCoast';
-import { applyFmgNetwork, FMG_RIVERS_ONLY } from './fmgNetworkRecipe';
+import { applyFmgNetwork, FMG_RIVERS_ONLY, fmgTownRiver } from './fmgNetworkRecipe';
 import { fmgFormSettings } from './fmgSettlementForm';
 import { applyExternalCastle } from './landmarks';
 
@@ -127,12 +127,16 @@ export function applyExternalCity(hints: ExternalCityHints, base: V2Settings, cr
   if (extent < full) settings.region.farmlandShare = croppedFarmlandShare(extent / full);
   else delete settings.region.farmlandShare;
   if (hints.network) applyFmgNetwork(settings, hints.network, extent, riverfront);
+  // A flat link only says that the town has a river: the terrain engine draws none unless it is given a course.
+  if (riverfront && !settings.terrain?.importedRiver) {
+    const side = { E: 0, N: 0.5, W: 1, S: 1.5 }[o.coast as string];
+    applyFmgNetwork(settings, { river: fmgTownRiver(String(hints.seed ?? name ?? ''), o.river === 'major', o.coast === 'none' ? undefined : (hints.shoreBearing ?? side)) }, extent, true);
+  }
   const fmgPosition = settings.region.placement?.list?.[0]?.position;
   if (hints.source === 'azgaar-burg' && fmgPosition) settings.region.fmgAnchor = { ...fmgPosition };
   else delete settings.region.fmgAnchor;
   // A town the source gives no river keeps none: the terrain engine adds no stream of its own.
   if (hints.river === 'none' && !settings.terrain?.importedRiver) settings.terrain = { ...settings.terrain, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY } };
-  if (riverfront && !settings.terrain?.importedRiver) settings.terrain = { ...settings.terrain, hydrology: { ...settings.terrain?.hydrology, ...FMG_RIVERS_ONLY, main: o.river } };
   // The receiver's engine choice is not part of the source: start on Automatic.
   if (settings.runtime) settings.runtime.autoBackend = true;
   validateSettings(settings);

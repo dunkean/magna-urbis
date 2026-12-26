@@ -2,7 +2,11 @@
 
 `embed.html?preview=1` displays a lightweight atlas plan over biome-colored ground. Line widths follow the size the town
 takes in a small frame, so walls and main streets stay readable there (`cityEmbedCompact.ts`, `planWidths`).
-It stops at the first preview, without textured terrain, trees, fields, orchards or detailed roof materials.
+The plan appears as it is made, always at its final place: the land with its water and regional roads, then the walls, streets
+and blocks, then the buildings (`data-state="ready"` once the streets are drawn, `data-detail="ready"` when all is).
+Towns from 1,000 inhabitants show their streets, blocks and walls before the engine has finished them (`urban::with_early_plan`):
+that draft leaves the town unchanged, and the finished plan replaces it in place.
+It stops there, without textured terrain, trees, fields, orchards or detailed roof materials.
 Wheel zoom and drag panning work inside the map.
 There are no buttons, options, floating overlays or host messages. The host uses its standard preview behavior
 and opens the separate city link in the studio. The standalone demo retains population and random
@@ -21,6 +25,17 @@ a detailed world. Towns from 20,000 inhabitants show their first block plan; the
 buildings on those same blocks. Physical terrain resolution, erosion and layout inputs are unchanged.
 
 The region retains the FMG town and its population, with ordinary rural destinations (farms, mills, inns and other isolated establishments where terrain permits). Preview and studio use the same seed and destinations, keeping the town approaches and plan consistent. The studio adds land use, farms and any small farm groups; the lightweight preview does not draw them. Reopening the same inputs with the same engine version reproduces the region even without a cache.
+
+## Keep the frame between towns
+
+The engine takes seconds to load the first time. Two habits of the host avoid it, and need no message:
+
+- Keep one iframe and only change its fragment: `frame.src = 'https://magna-urbis.org/embed.html?preview=1#burg=…'`. The page is not
+  reloaded, and the next town starts on the engine and shaders already loaded. It stays ready for two minutes after a town.
+- Open the frame early on `embed.html?preview=1`, without a burg: it loads the engine and waits for the first fragment.
+
+A new iframe for each town works too, and starts the engine again. In desktop Chrome and Edge from 137, every frame after the
+visitor's first one runs the engine on several threads (see Runtime); a single kept frame stays on one thread until it is reloaded.
 
 ## Standard integration
 
@@ -108,9 +123,11 @@ The studio also offers a settlement centred on a coaching inn and a garrison rol
 
 ## Runtime and validation
 
-Ordinary FMG iframes use single-thread WASM. The threaded path needs a cross-origin-isolated
-host that delegates `cross-origin-isolated` to the iframe and a deployment that serves the required
-headers. The assets-only Cloudflare preview workflow checks both isolated and ordinary hosts.
+The WASM threads need a cross-origin-isolated document. GitHub Pages sends no such header, so the first frame registers
+`embed-isolation.js`, a service worker for `embed.html` alone, which adds
+[`Document-Isolation-Policy: isolate-and-credentialless`](https://wicg.github.io/document-isolation-policy/) to the next frame's
+document. The host page needs no header and no `allow` attribute, and no frame is reloaded. The first frame, Firefox, Safari, phones
+and browsers that block third-party storage keep the single thread. The assets-only Cloudflare preview workflow checks both isolated and ordinary hosts.
 [Web publication and hosting](WEB_PUBLICATION.md)
 
 For internal native profiling, the loopback-only `profile=local` parameter uses the existing

@@ -3,15 +3,13 @@ import { createLiveCompositor } from '../render/live/compositor';
 import { createLiveRasterizer, vectorSubmission } from '../render/gpu/liveRasterizer';
 import { RecordingCanvas } from '../render/gpu/recorder';
 import type { DisplayList, LivePart } from '../render/gpu/contract';
-import type { CompositionRecipe, TownPlan } from '../render/composition';
 import type { MinimalFeature, MinimalPoint } from '../render/flatMapGeometry';
 import { mixHex } from '../render/cartography/geometry';
 import { groundBiomeTints } from '../render/ground/modules/climate';
 import { Noise2D } from '../gen/core/noise';
 import { Rng } from '../gen/core/rng';
 import type { Rect4, View } from '../render/view';
-import { MinimalFallback } from './display/minimalFallback';
-import type { CityPlanGround } from './cityPreviewMap';
+import { unpackMinimalFeatures, type CityPlanGround, type CityPreviewMap } from './cityPreviewMap';
 
 // An atlas plate: a pale paper tinted by the climate, blue water with inked banks, warm town ground, cream roads.
 const ZONE_PAPER: Record<string, string> = { temperate: '#dbe2bd', mediterranean: '#e8e0b9', continental: '#d6ddb9', nordic: '#cfd9bc', alpine: '#d8dac8', arctic: '#e8ecea', steppe: '#e8dfb4', desert: '#f0dba0', savanna: '#e6d7a0', tropical: '#c1d5a0', wetland: '#ccdabb' };
@@ -76,29 +74,115 @@ export function planWidths({ minX, minY, maxX, maxY }: Rect4) {
     fine: px < 4,
   };
 }
-export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>, recipe: CompositionRecipe, plan: TownPlan, ground: CityPlanGround, bounds: Rect4, invalidate: () => void, seed: string) {
+export interface CompactEmbedMap {
+  element: HTMLElement;
+  /** Replaces the drawing. The previous one stays on screen until this one is ready. */
+  show(map: CityPreviewMap): void;
+  drawLive(view: View, w: number, h: number, dpr: number): void;
+  /** The map last given to `show` is on screen. */
+  presented(): boolean;
+  dispose(): void;
+}
+/** One canvas and one set of shaders for every step of a plan, and for every burg the frame shows. */
+export async function compactEmbedMap(invalidate: () => void): Promise<CompactEmbedMap> {
+  let size = 1;
+  const element = document.createElement('div');
+  element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
+  const frame = document.createElement('div');
+  frame.style.cssText = 'position:absolute;inset:0;z-index:1';
+  const setFrame = (paper: string) => (frame.style.boxShadow = `inset 0 0 0 1px #33404a,inset 0 0 0 4px ${mixHex(paper, '#fffdf4', 0.6)},inset 0 0 0 5px #33404a99`);
+  element.append(frame);
+  const live = createLiveCompositor({ invalidate, quality: () => 'light', relief: () => undefined, mapSize: () => size, restPending: () => false, visiblePending: () => false });
+  if (!live) {
+    const fallback = new (await import('./display/minimalFallback')).MinimalFallback(element);
+    return {
+      element,
+      show(map) {
+        const ink = planInk(map.ground);
+        setFrame(ink.paper);
+        fallback.setWeather(map.ground, { paper: ink.paper, sea: ink.sea, water: ink.water, roof: ink.roof, contour: ink.contour, plan: { ...ink, width: planWidths(map.bounds) } });
+        fallback.setMap(map.size, planFeatures(map));
+        fallback.setGroundWash(biomeWash(map.ground, ink.paper, map.seed));
+      },
+      drawLive: (view, w, h, dpr) => fallback.draw(view, w, h, dpr),
+      presented: () => true,
+      dispose: () => fallback.leave(),
+    };
+  }
+  const raster = createLiveRasterizer(live.gl);
+  if (!raster) {
+    live.dispose();
+    throw new Error('Unable to prepare the city preview layer.');
+  }
+  let next: DisplayList | undefined,
+    beforeWork = 0;
+  const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0],
+    scissor = [0, 0, 0, 0] as [number, number, number, number];
+  const parts: LivePart[] = [];
+  live.setLayer('overlay', {
+    name: 'overlay',
+    isolated: true,
+    ready: () => parts.length > 0,
+    submittedWork: () => vectorSubmission(live.gl) !== beforeWork,
+    invalidate() {},
+    work() {
+      beforeWork = vectorSubmission(live.gl);
+      if (!raster.warm()) return true;
+      if (!next) return false;
+      raster.prepare(next);
+      parts[0] = { list: next, post, scissor };
+      next = undefined;
+      invalidate();
+      return false;
+    },
+    draw(frame) {
+      const [sx, sy, tx, ty] = frame.worldToPixel;
+      post[0] = sx;
+      post[3] = sy;
+      post[4] = tx;
+      post[5] = ty;
+      scissor[2] = frame.width;
+      scissor[3] = frame.height;
+      raster.replayLive(parts, frame.target, frame.width, frame.height);
+    },
+    contextLost() {
+      raster.dropContext();
+      next ??= parts[0]?.list;
+      parts.length = 0;
+    },
+    dispose: () => raster.dispose(),
+  });
+  element.append(live.canvas);
+  return {
+    element,
+    show(map) {
+      size = map.size;
+      const { paper } = planInk(map.ground);
+      setFrame(paper);
+      live.setPaper(paper);
+      next = drawPlan(map);
+      live.invalidateLayer('overlay');
+      invalidate();
+    },
+    drawLive: (view, w, h, dpr) => void live.draw(view, w, h, Math.min(dpr, 1.5), false),
+    presented: () => parts.length > 0 && !next && !live.layerPending('overlay'),
+    dispose: () => live.dispose(),
+  };
+}
+
+const planFeatures = ({ ground, geometry }: CityPreviewMap): MinimalFeature[] => [...(ground.relief?.contours ?? []).map(({ pts, closed }) => ({ layer: 'contour', points: pts, closed })), ...unpackMinimalFeatures(geometry)];
+
+/** The plate as a retained vector list. */
+function drawPlan(map: CityPreviewMap): DisplayList {
+  const { size, recipe, plan, ground, bounds, seed } = map;
   const PLAN_INK = planInk(ground),
     width = planWidths(bounds);
   const wash = biomeWash(ground, PLAN_INK.paper, seed);
   const shade = ground.relief?.shade && reliefShade(ground.relief.shade, ground);
-  const all: MinimalFeature[] = [...(ground.relief?.contours ?? []).map(({ pts, closed }) => ({ layer: 'contour', points: pts, closed })), ...features];
-  const element = document.createElement('div');
-  element.style.cssText = 'position:absolute;inset:0;pointer-events:none;overflow:hidden';
-  const frame = document.createElement('div');
-  frame.style.cssText = `position:absolute;inset:0;z-index:1;box-shadow:inset 0 0 0 1px #33404a,inset 0 0 0 4px ${mixHex(PLAN_INK.paper, '#fffdf4', 0.6)},inset 0 0 0 5px #33404a99`;
-  element.append(frame);
-  const live = createLiveCompositor({ invalidate, quality: () => 'light', relief: () => undefined, mapSize: () => size, restPending: () => false, visiblePending: () => false });
-  if (!live) {
-    const fallback = new MinimalFallback(element);
-    fallback.setWeather(ground, { paper: PLAN_INK.paper, sea: PLAN_INK.sea, water: PLAN_INK.water, roof: PLAN_INK.roof, contour: PLAN_INK.contour, plan: { ...PLAN_INK, width } });
-    fallback.setMap(size, all);
-    fallback.setGroundWash(wash);
-    return { element, drawLive: (view: View, w: number, h: number, dpr: number) => fallback.draw(view, w, h, dpr), presented: () => true, dispose: () => fallback.leave() };
-  }
+  const features = planFeatures(map);
   const roads = recipe.networks.roads.visible,
     buildings = recipe.buildings.visible;
-  features = all;
-  const layers = [...new Set(all.map(feature => feature.layer))];
+  const layers = [...new Set(features.map(feature => feature.layer))];
   // Roofs in their culture's colours (`building#rrggbb`), one batch per colour. Public buildings share one ink.
   const roofBatches = layers.filter(layer => layer.startsWith('building#')).map(layer => ({ layers: [layer], fill: layer.slice('building'.length), stroke: PLAN_INK.roofEdge, width: 0.7 }));
   const country = ['major', 'minor', 'path'];
@@ -170,57 +254,7 @@ export function compactEmbedMap(size: number, features: Iterable<MinimalFeature>
 
   const canvas = new RecordingCanvas(size, size);
   paint(canvas.getContext('2d')!);
-  const list: DisplayList = canvas.finish();
-  const raster = createLiveRasterizer(live.gl);
-  if (!raster) {
-    live.dispose();
-    throw new Error('Unable to prepare the city preview layer.');
-  }
-  let ready = false,
-    beforeWork = 0;
-  const post: [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0],
-    scissor = [0, 0, 0, 0] as [number, number, number, number];
-  const parts: LivePart[] = [{ list, post, scissor }];
-  live.setPaper(PLAN_INK.paper);
-  live.setLayer('overlay', {
-    name: 'overlay',
-    isolated: true,
-    ready: () => ready,
-    submittedWork: () => vectorSubmission(live.gl) !== beforeWork,
-    work() {
-      beforeWork = vectorSubmission(live.gl);
-      if (ready) return false;
-      if (!raster.warm()) return true;
-      raster.prepare(list);
-      ready = true;
-      invalidate();
-      return false;
-    },
-    draw(frame) {
-      const [sx, sy, tx, ty] = frame.worldToPixel;
-      post[0] = sx;
-      post[3] = sy;
-      post[4] = tx;
-      post[5] = ty;
-      scissor[2] = frame.width;
-      scissor[3] = frame.height;
-      raster.replayLive(parts, frame.target, frame.width, frame.height);
-    },
-    contextLost() {
-      raster.dropContext();
-      ready = false;
-    },
-    dispose: () => raster.dispose(),
-  });
-  element.append(live.canvas);
-  return {
-    element,
-    drawLive: (view: View, w: number, h: number, dpr: number) => {
-      live.draw(view, w, h, Math.min(dpr, 1.5), false);
-    },
-    presented: () => ready && !live.layerPending('overlay'),
-    dispose: () => live.dispose(),
-  };
+  return canvas.finish();
 }
 
 /** The relief as one small image in map coordinates: warm shadow on the far slopes, pale light on the near ones. */

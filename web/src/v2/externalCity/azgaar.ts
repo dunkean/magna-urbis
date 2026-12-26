@@ -356,7 +356,9 @@ function parseFmgExport(d: Json): ExternalCityHints {
   const lake = coast?.water === 'lake';
   const waterfront = coast?.water === 'ocean' || (lake && d.port === true);
   // A null survey on a port still leaves the Watabou link's shore bearing available.
-  let side: CoastOpt | undefined = waterfront ? (sea !== undefined ? coastSide(sea) : 'random') : lake || (coast === null && d.port !== true) ? 'none' : undefined;
+  // Without that link it is a river port, inland.
+  const inlandPort = coast === null && d.port === true && d.river === true && !str(d.mfcg);
+  let side: CoastOpt | undefined = waterfront ? (sea !== undefined ? coastSide(sea) : 'random') : lake || inlandPort || (coast === null && d.port !== true) ? 'none' : undefined;
   let shore = waterfront ? parseFmgShore(sea, coast?.shore) : undefined;
   // FMG marks every land cell beside the ocean as coastal, and its cells are kilometres wide. A town that is not a port
   // is coastal only when FMG measured its shore within the imported map; older exports give no distance.
@@ -392,7 +394,8 @@ function parseFmgExport(d: Json): ExternalCityHints {
     temple: bool(d.temple),
     shantytown: bool(d.shanty),
     link: str(d.mfcg),
-    mfcgSeed: str(d.mfcgSeed),
+    // FMG keeps a seed typed by the user as text, one of its own as a number.
+    mfcgSeed: str(d.mfcgSeed) ?? (num(d.mfcgSeed) === undefined ? undefined : String(d.mfcgSeed)),
     tags: [],
   });
   return growth ? { ...hints, population: people, growth } : hints;

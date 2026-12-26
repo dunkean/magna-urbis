@@ -1,5 +1,6 @@
 import type { V2Settings } from '../contracts';
 import type { Vec2 } from '../../gen/types';
+import { Rng } from '../../gen/core/rng';
 import { chaikin } from '../../gen/core/geom';
 import { rasterizeCoastTrace } from '../coastTrace';
 import { sampleFmgCurve } from './fmgPath';
@@ -414,6 +415,16 @@ function riverBankOffset(points: Point[], width: number, extent: number, riverfr
   }
   const extra = Math.max(0, 0.045 + width / (2 * extent) - nearest * 0.4);
   return [normal[0] * extra, normal[1] * extra];
+}
+
+/** The river of a town whose source says it has one, but not where: a bent course drawn from the seed, in the units of
+ * `FmgNetwork.river`. It ends in the sea when the town has a shore (`sea`: 0 = east, 0.5 = north, 1 = west, 1.5 = south). */
+export function fmgTownRiver(seed: string, major: boolean, sea?: number): NonNullable<FmgNetwork['river']> {
+  const rng = new Rng(`${seed}:town-river`),
+    mouth = sea === undefined ? rng.range(0, 2) : sea + rng.range(-0.12, 0.12),
+    source = mouth + 1 + rng.range(-0.3, 0.3),
+    at = (bearing: number, reach: number): Point => [Math.cos(Math.PI * bearing) * reach, -Math.sin(Math.PI * bearing) * reach];
+  return { points: [at(source, 1), at(source, 0.45), [0, 0], at(mouth, 0.45), at(mouth, 1)], widthKm: major ? 0.35 : rng.range(0.05, 0.14) };
 }
 
 /** Both the studio's import and the iframe convert the same local network at their selected extent. */

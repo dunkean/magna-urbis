@@ -76,7 +76,7 @@ try {
   const open = async url => {
     await page.goto(framed(url), { waitUntil: 'domcontentloaded' });
     const frame = await (await page.waitForSelector('iframe')).contentFrame();
-    await frame.waitForFunction(() => ['ready', 'error'].includes(document.documentElement.dataset.state), null, { timeout: 180000 });
+    await frame.waitForFunction(() => document.documentElement.dataset.detail === 'ready' || document.documentElement.dataset.state === 'error', null, { timeout: 180000 });
     return frame;
   };
   const read = frame => frame.evaluate(() => ({ ...document.documentElement.dataset, buttons: document.querySelectorAll('button').length, links: document.querySelectorAll('a').length, label: document.getElementById('progress-label')?.textContent }));

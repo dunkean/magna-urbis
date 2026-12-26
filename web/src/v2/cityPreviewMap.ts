@@ -16,10 +16,12 @@ export const cityEmbedStartsWithBlocks = (population = 2500): boolean => populat
 /** `compact`: the first run (blocks only from 20,000 inhabitants). `detailed`: the buildings resumed on those blocks. */
 export type CityPreviewMode = 'compact' | 'detailed';
 export interface CityPreviewRequest {
-  hints: ExternalCityHints;
+  hints?: ExternalCityHints;
+  /** The iframe's burg, read by the worker instead of `hints` and `options`: the page then loads no import table. */
+  source?: string;
   local: boolean;
   mode: CityPreviewMode;
-  /** Stop after the first plan vectors; no roof materials, countryside or retained-world packing. */
+  /** The iframe: the plan drawn as it is made (`step`), without countryside or retained-world packing. */
   quick?: boolean;
   base?: { world: World; compact: boolean };
   layoutKey?: string;
@@ -28,11 +30,17 @@ export interface CityPreviewRequest {
   /** The burg's preview options (the culture is already in `hints`). */
   options?: EmbedOptions;
 }
-interface CityPreviewMap {
+/** The land, its water and its roads; then the streets, blocks and walls, as a `draft` before the engine has finished them; then everything, buildings included. */
+export type CityPreviewStep = 'land' | 'draft' | 'plan' | 'complete';
+/** Only starts the engine, before any burg is known. */
+export interface CityPreviewWarmUp {
+  warm: true;
+}
+export interface CityPreviewMap {
   size: number;
+  seed: string;
   bounds: Rect4;
   geometry: PackedFeatures;
-  fmgRoads?: FmgRoadInk;
   recipe: CompositionRecipe;
   plan: TownPlan;
   /** The climate the plan's land paper follows. */
@@ -54,6 +62,7 @@ export interface CityPlanGround {
 export interface CityPreviewResult {
   type: 'city-preview';
   mode: 'compact';
+  step: CityPreviewStep;
   runtime: 'native' | 'wasm';
   wasm?: WasmThreadsInfo;
   town: { buildings: number; layouts: number; streets: number };
@@ -63,7 +72,7 @@ export interface CityPreviewResult {
   /** Milliseconds per worker stage (`stage-<engine progress stage>` for the engine's own). */
   timing?: Record<string, number>;
 }
-export type DetailedCityResult = Omit<CityPreviewResult, 'mode' | 'map'> & { mode: 'detailed'; world: World; settings: V2Settings; bounds: Rect4 };
+export type DetailedCityResult = Omit<CityPreviewResult, 'mode' | 'map' | 'step'> & { mode: 'detailed'; world: World; settings: V2Settings; bounds: Rect4 };
 export type CityDetailStyle = 'minimal' | 'painted-map';
 export type CityPreviewResponse = { type: 'progress'; progress: V2Progress } | CityPreviewResult | DetailedCityResult | { type: 'layout-ready'; world?: World } | { type: 'studio-city'; world: World; settings: V2Settings } | { type: 'error'; error: string };
 

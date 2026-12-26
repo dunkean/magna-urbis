@@ -1,15 +1,14 @@
 import { cacheValueBytes, devUrbanBuild, digestValue, readUrbanCache, writeUrbanCache, tryWriteUrbanCache } from '../../../rust/bridge/urbanResultCache';
-import type { ExternalCityHints } from './externalCity/types';
-import { DEFAULT_EMBED_SIZE, type EmbedOptions } from './cityEmbedOptions';
 import type { Rect4, View } from '../render/view';
 import type { World } from '../gen/types';
 import type { CityDetailStyle, CityPreviewMode, DetailedCityResult, CityPreviewResult, FmgRoadInk } from './cityPreviewMap';
 
 const build = import.meta.env.VITE_BUILD_COMMIT + ':' + import.meta.env.VITE_BUILD_DATE;
 /** Version the generation recipe and the cached preview geometry. */
-const EMBED_GENERATION = 45;
+const EMBED_GENERATION = 46;
 
-export async function compactPreviewKey(hints: ExternalCityHints, threaded: boolean, local = false, options: EmbedOptions = {}): Promise<string | undefined> {
+/** `source`: the burg of the link (cityEmbedFrame.ts cityEmbedSource), its options included. The threads change no town. */
+export async function compactPreviewKey(source: string, local = false): Promise<string | undefined> {
   // The built artifact identifies its renderer, generator and geometry format.
   if (!globalThis.crypto?.subtle) return undefined;
   let engine = local ? 'native' : ((await devUrbanBuild()) ?? 'web');
@@ -19,7 +18,7 @@ export async function compactPreviewKey(hints: ExternalCityHints, threaded: bool
     if (!response.ok || typeof status.build !== 'string') return undefined;
     engine = 'native:' + status.build;
   }
-  return 'fmg-preview:' + (await digestValue([build, EMBED_GENERATION, engine, threaded, hints, options.size ?? DEFAULT_EMBED_SIZE]));
+  return 'fmg-preview:' + (await digestValue([build, EMBED_GENERATION, engine, source]));
 }
 
 export async function readCompactPreview(key: string): Promise<CityPreviewResult | undefined> {

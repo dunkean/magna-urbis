@@ -1,10 +1,12 @@
-/** Fast biome-ground / Painted plan preview; the host owns the surrounding controls. */
+/** Fast biome-ground / Painted plan preview; the host owns the surrounding controls. The town appears as it is made: its land,
+ * its streets, blocks and walls, then its buildings. A new `#burg=` in the same frame shows the next town with the engine
+ * already loaded; a frame opened without a burg loads that engine in advance. */
 import CityWorker from './cityEmbed.worker?worker';
-import { cityEmbedHints, cityEmbedSource, cityEmbedView, clampCityEmbedView } from './cityEmbedInput';
+import { cityEmbedName, cityEmbedSource, cityEmbedView, clampCityEmbedView } from './cityEmbedFrame';
 import { compactPreviewKey, readCompactPreview, saveCompactPreview } from './cityEmbedCache';
-import { payloadOptions } from './cityEmbedOptions';
 import { embedLocale, loadEmbedLocale, cityEmbedText, cityEmbedProgress, localizeCityEmbed } from './cityEmbedMessages';
-import { unpackMinimalFeatures, type CityPreviewRequest, type CityPreviewResponse, type CityPreviewResult } from './cityPreviewMap';
+import type { CityPreviewRequest, CityPreviewResponse, CityPreviewResult, CityPreviewWarmUp } from './cityPreviewMap';
+import type { CompactEmbedMap } from './cityEmbedCompact';
 import type { Rect4, View } from '../render/view';
 import { panBy, zoomAt } from '../render/view';
 
@@ -19,6 +21,8 @@ host.style.touchAction = 'none';
 host.removeAttribute('tabindex');
 host.setAttribute('aria-label', 'City preview');
 const url = new URL(location.href),
+  /** Parsed and compiled while the engine works. */
+  painter = import('./cityEmbedCompact'),
   language = embedLocale(url.searchParams.get('lang') ?? '', ...navigator.languages);
 await loadEmbedLocale(language);
 root.lang = language;
@@ -31,10 +35,18 @@ const progress = (value: string) => {
 };
 bar.removeAttribute('value');
 let worker: Worker | undefined,
+  /** The worker computes a town: a new one cannot wait for it. */
+  working = false,
   disposed = false,
-  drawFrame = 0;
-type Renderer = { element: HTMLElement; drawLive(view: View, w: number, h: number, dpr: number): void; presented(): boolean; dispose(): void };
-let renderer: Renderer | undefined,
+  drawFrame = 0,
+  /** The burg on screen; a later one makes the pending answers of the others void. */
+  request = 0;
+let renderer: CompactEmbedMap | undefined,
+  /** The town itself is drawn, not only its land. */
+  town = false,
+  /** What the canvas holds is another burg: hidden until this one is drawn. */
+  stale = true,
+  complete = false,
   bounds: Rect4 | undefined,
   mapSize = 0;
 let camera: View | undefined,
@@ -51,7 +63,9 @@ const draw = () => {
     camera = navigated && camera ? constrain(camera, width, height) : cityEmbedView(bounds, width, height, mapSize);
     renderer.drawLive(camera, width, height, devicePixelRatio || 1);
     root.dataset.view = JSON.stringify(camera);
-    if (renderer.presented() && root.dataset.state !== 'ready') ready();
+    if (!renderer.presented()) return;
+    if (stale) renderer.element.hidden = stale = false;
+    if (town) ready();
   }
 };
 const schedule = () => {
@@ -102,27 +116,24 @@ host.addEventListener('pointercancel', endDrag);
 host.addEventListener('lostpointercapture', endDrag);
 const resize = new ResizeObserver(schedule);
 resize.observe(host);
-const install = (next: Renderer, area: Rect4, size: number) => {
-  renderer?.dispose();
-  renderer = next;
-  bounds = area;
-  mapSize = size;
-  host.append(next.element);
-  draw();
-};
 const ready = () => {
-  root.dataset.state = root.dataset.detail = 'ready';
-  root.dataset.detailStyle = 'painted-map';
-  root.dataset.previewMode = 'compact';
-  root.dataset.quality = 'light';
-  root.dataset.trees = 'omitted';
-  root.dataset.readyMs = String(Math.round(performance.now()));
-  status.hidden = true;
+  if (root.dataset.state !== 'ready') {
+    root.dataset.state = 'ready';
+    root.dataset.detailStyle = 'painted-map';
+    root.dataset.previewMode = 'compact';
+    root.dataset.quality = 'light';
+    root.dataset.trees = 'omitted';
+    root.dataset.readyMs = String(Math.round(performance.now() - startedAt));
+    status.hidden = true;
+  }
+  if (complete && root.dataset.detail !== 'ready') {
+    root.dataset.detail = 'ready';
+    root.dataset.completeMs = String(Math.round(performance.now() - startedAt));
+  }
 };
 const fail = (error: unknown) => {
   if (disposed) return;
-  worker?.terminate();
-  worker = undefined;
+  stopWorker();
   root.dataset.state = 'error';
   bar.hidden = true;
   status.hidden = false;
@@ -130,45 +141,42 @@ const fail = (error: unknown) => {
   console.error(error);
 };
 
-async function start() {
-  const source = cityEmbedSource(url),
-    hints = cityEmbedHints(source),
-    options = payloadOptions(source) ?? {};
-  document.title = hints.name || text('City preview');
-  const local = url.searchParams.get('profile') === 'local' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
-  const threaded = !local && crossOriginIsolated && typeof SharedArrayBuffer === 'function' && url.searchParams.get('threads') !== 'off';
-  const key = await compactPreviewKey(hints, threaded, local, options).catch(() => undefined);
-  let preview = key ? await readCompactPreview(key).catch(() => undefined) : undefined;
-  if (disposed) return;
-  root.dataset.previewCache = preview ? 'geometry' : 'miss';
-  if (!preview) {
-    preview = await new Promise<CityPreviewResult>((resolve, reject) => {
-      const active = new CityWorker({ name: 'magna-city-compact profile=' + (local ? 'local' : 'web') + ' threads=' + (threaded ? 'auto' : 'off') });
-      worker = active;
-      const finish = (data?: CityPreviewResult, error?: Error) => {
-        active.terminate();
-        if (worker === active) worker = undefined;
-        error ? reject(error) : resolve(data!);
-      };
-      active.onerror = active.onmessageerror = () => finish(undefined, new Error('The city generator stopped.'));
-      active.onmessage = ({ data }: MessageEvent<CityPreviewResponse>) => {
-        if (data.type === 'error') finish(undefined, new Error(data.error));
-        else if (data.type === 'progress') label.textContent = cityEmbedProgress(data.progress.stage, language);
-        else if (data.type === 'city-preview' && data.mode === 'compact') finish(data);
-      };
-      // The physical plan is unchanged. Stop at its coloured vectors, before countryside,
-      // world packing, trees or textured terrain rendering.
-      active.postMessage({ hints, local, mode: 'compact', quick: true, options } satisfies CityPreviewRequest);
-    });
-    if (key)
-      void saveCompactPreview(key, preview).then(saved => {
-        root.dataset.previewCacheSaved = String(saved);
-      });
-  }
-  if (disposed) return;
-  const { compactEmbedMap } = await import('./cityEmbedCompact');
-  if (disposed) return;
-  const map = preview.map;
+const local = url.searchParams.get('profile') === 'local' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+const threaded = !local && crossOriginIsolated && typeof SharedArrayBuffer === 'function' && url.searchParams.get('threads') !== 'off';
+/** The next frame of this host gets the WASM threads (public/embed-isolation.js). Other browsers keep the single thread. */
+async function isolateNextFrame() {
+  const agent = (navigator as { userAgentData?: { mobile: boolean; brands: { brand: string; version: string }[] } }).userAgentData;
+  if (crossOriginIsolated || local || url.searchParams.get('threads') === 'off' || !agent || agent.mobile) return;
+  if (!agent.brands.some(({ brand, version }) => brand === 'Chromium' && Number(version) >= 137)) return;
+  // A sandbox or blocked third-party storage refuses it.
+  await navigator.serviceWorker.register(new URL('./embed-isolation.js', location.href), { scope: new URL('./embed.html', location.href).pathname }).catch(() => undefined);
+}
+void isolateNextFrame().catch(() => undefined);
+const engine = () => (worker ??= new CityWorker({ name: 'magna-city-compact profile=' + (local ? 'local' : 'web') + ' threads=' + (threaded ? 'auto' : 'off') }));
+/** Another burg often follows; after that the engine gives its memory back. */
+const KEEP_ENGINE_MS = 120_000;
+let idle: ReturnType<typeof setTimeout> | undefined;
+function stopWorker() {
+  clearTimeout(idle);
+  worker?.terminate();
+  worker = undefined;
+  working = false;
+}
+
+let made: Promise<CompactEmbedMap> | undefined;
+/** Asked as soon as the engine starts: its shaders are ready before the first drawing. */
+const canvas = () =>
+  (made ??= painter.then(async ({ compactEmbedMap }) => {
+    const map = await compactEmbedMap(schedule);
+    map.element.hidden = true;
+    host.append(map.element);
+    return map;
+  }));
+
+async function show(preview: CityPreviewResult, current: number) {
+  renderer = await canvas();
+  if (disposed) return renderer.dispose();
+  if (current !== request) return;
   root.dataset.runtime = preview.runtime;
   if (preview.wasm) {
     root.dataset.wasmMode = preview.wasm.mode;
@@ -176,14 +184,78 @@ async function start() {
   }
   root.dataset.buildings = String(preview.town.buildings);
   root.dataset.timing = JSON.stringify(preview.timing ?? {});
-  progress('Drawing the map…');
-  install(compactEmbedMap(map.size, unpackMinimalFeatures(map.geometry), map.recipe, map.plan, map.ground, map.bounds, schedule, hints.seed), map.bounds, map.size);
+  root.dataset.landMs ??= String(Math.round(performance.now() - startedAt));
+  town = preview.step !== 'land';
+  complete = preview.step === 'complete';
+  bounds = preview.map.bounds;
+  mapSize = preview.map.size;
+  renderer.show(preview.map);
+  // Under the land alone the progress stays, at the foot of the map.
+  status.classList.toggle('working', !town);
+  draw();
+}
+
+let startedAt = 0;
+async function start() {
+  const current = ++request;
+  if (working) stopWorker();
+  // The first town counts from the navigation, the next ones from their own link.
+  startedAt = current === 1 ? 0 : performance.now();
+  const link = new URL(location.href);
+  if (!link.hash && !['name', 'seed', 'population', 'size'].some(key => link.searchParams.has(key))) {
+    // Nothing to show yet: the host opens the frame in advance, then sets its `#burg=`.
+    status.hidden = true;
+    engine().postMessage({ warm: true } satisfies CityPreviewWarmUp);
+    return;
+  }
+  const source = cityEmbedSource(link);
+  document.title = cityEmbedName(source) || text('City preview');
+  for (const name of ['landMs', 'readyMs', 'completeMs', 'detail', 'previewCacheSaved']) delete root.dataset[name];
+  root.dataset.state = 'loading';
+  town = complete = navigated = false;
+  stale = true;
+  bounds = undefined;
+  if (renderer) renderer.element.hidden = true;
+  status.classList.remove('working');
+  bar.hidden = false;
+  status.hidden = false;
+  progress('Generating city…');
+  const key = await compactPreviewKey(source, local).catch(() => undefined);
+  const cached = key ? await readCompactPreview(key).catch(() => undefined) : undefined;
+  if (disposed || current !== request) return;
+  root.dataset.previewCache = cached ? 'geometry' : 'miss';
+  if (cached) return show(cached, current);
+  void canvas().catch(() => undefined);
+  const active = engine();
+  working = true;
+  clearTimeout(idle);
+  active.onerror = active.onmessageerror = () => current === request && fail(new Error('The city generator stopped.'));
+  // Each step waits for the previous one: `show` may still be loading the painter.
+  let shown = Promise.resolve();
+  active.onmessage = ({ data }: MessageEvent<CityPreviewResponse>) => {
+    if (disposed || current !== request) return;
+    if (data.type === 'error') fail(new Error(data.error));
+    else if (data.type === 'progress') label.textContent = cityEmbedProgress(data.progress.stage, language);
+    else if (data.type === 'city-preview' && data.mode === 'compact') {
+      shown = shown.then(() => show(data, current));
+      shown.catch(error => current === request && fail(error));
+      if (data.step !== 'complete') return;
+      working = false;
+      idle = setTimeout(stopWorker, KEEP_ENGINE_MS);
+      if (key)
+        void saveCompactPreview(key, data).then(saved => {
+          if (current === request) root.dataset.previewCacheSaved = String(saved);
+        });
+    }
+  };
+  active.postMessage({ source, local, mode: 'compact', quick: true } satisfies CityPreviewRequest);
 }
 void start().catch(fail);
+window.addEventListener('hashchange', () => void start().catch(fail));
 window.addEventListener('pagehide', event => {
   if (event.persisted) return;
   disposed = true;
-  worker?.terminate();
+  stopWorker();
   renderer?.dispose();
   resize.disconnect();
   cancelAnimationFrame(drawFrame);

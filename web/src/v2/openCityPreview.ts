@@ -25,7 +25,7 @@ export async function openCityPreview(source: string, link: URLSearchParams, pro
   const threaded = !local && link.get('previewThreads') === '1';
   const style = link.get('previewStyle');
   const options = payloadOptions(source) ?? {};
-  const layoutKey = await compactPreviewKey(hints, threaded, local, options).catch(() => undefined);
+  const layoutKey = await compactPreviewKey(source, local).catch(() => undefined);
   const worker = new CityWorker({ name: `magna-city-studio profile=${local ? 'local' : 'web'} threads=${threaded ? 'auto' : 'off'}` });
   try {
     return await new Promise((resolve, reject) => {

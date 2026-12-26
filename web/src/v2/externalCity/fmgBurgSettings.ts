@@ -16,6 +16,10 @@ export function fmgBurgDensity(hints: Pick<ExternalCityHints, 'seed' | 'populati
   return Math.round(new Rng('fmg-burg-density-v1:' + hints.seed).range(minimum, maximum) * 1000) / 1000;
 }
 
+/** Cells across the map where the site and the roads are chosen: at most 20 m each, as on the studio's 10 km map. The studio's
+ * 512 cells on a map of 2 to 4 km only cost time (2 s), and the preview must choose exactly what the studio does. */
+export const fmgRoutingGrid = (extent: number): number => Math.min(512, Math.max(128, 64 * Math.ceil(extent / 20 / 64)));
+
 /** One physical recipe for a script import, the FMG frame and its Open in Magna Urbis link. */
 export function fmgBurgSettings(hints: ExternalCityHints, options?: EmbedOptions): V2Settings {
   const growth = hints.growth;
@@ -49,6 +53,7 @@ export function fmgBurgSettings(hints: ExternalCityHints, options?: EmbedOptions
     const span = variedTown && settings.options.coast === 'none' ? Math.sqrt(population / 5000) * 410 : 0;
     settings.terrain = { ...settings.terrain, modification: fmgPlainRelief(hints.seed, settings.extent, settings.terrain?.coastTrace, span) };
   }
+  if (typeof settings.extent === 'number') settings.region = { ...settings.region, resolution: fmgRoutingGrid(settings.extent) };
   if (growth) setTownGrowth(settings, 'main', growth);
   return settings;
 }
