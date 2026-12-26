@@ -21,5 +21,5 @@ export function renameParts(parts: NameParts, proper: string): NameParts {
   } else if (parts.kind === 'bridge') cultural = proper;
   else if (parts.kind === 'field' || (parts.kind !== 'region' && isTerrainToponymKind(parts.kind))) cultural = culturalTerrainName({ ...parts, proper });
   else cultural = formatToponym(profile, parts.kind === 'street' && parts.meaning?.viaGate ? 'gate-street' : parts.kind, proper);
-  return { ...parts, proper, cultural, opaque: false, meaning: parts.meaning?.viaGate ? parts.meaning : undefined };
+  return { ...parts, proper, cultural, opaque: false, meaning: parts.meaning?.viaGate ? parts.meaning : undefined, noun: undefined };
 }

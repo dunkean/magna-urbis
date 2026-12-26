@@ -1,6 +1,7 @@
 import type { NameParts, NamePresentation, NameDisplayLanguage } from './types';
-import { frenchDe } from './syntax';
-import { conceptText, descriptiveText, roleText } from './meanings';
+import { FANTASY_WORDS } from './urbanWordsFantasy';
+import { frenchDe, portugueseDe, spanishDe } from './syntax';
+import { conceptText, descriptiveText, nounText, numberedText, roleText } from './meanings';
 import { latinReading } from './writing';
 import { communityText, isCommunityLocale } from '../../locales';
 
@@ -169,6 +170,8 @@ function genericTerm(parts: NameParts, language: NameDisplayLanguage): string {
 }
 
 /** Translate only a typed generic; the proper name and its canonical cultural form are retained. */
+/** Profiles whose labels are already English: "Barley Hill" is not flattened into "Granary Steps". */
+const ENGLISH_WORDED = new Set(['english', 'american', 'pueblo', 'australian', ...Object.keys(FANTASY_WORDS)]);
 export function presentName(parts: NameParts, presentation: NamePresentation = {}): string {
   // Some geographic hydronyms contain an explicit French generic. Keep the
   // complete corpus spelling in cultural mode, but localize this reviewed
@@ -179,6 +182,7 @@ export function presentName(parts: NameParts, presentation: NamePresentation = {
   }
   if (presentation.mode !== 'localized' || parts.opaque || parts.kind === 'town' || parts.kind === 'village') return presentation.script === 'latin' ? (latinReading(parts.cultural) ?? parts.cultural) : parts.cultural;
   const language = presentation.language ?? 'en';
+  if (language === 'en' && parts.meaning?.concept !== 'destination' && ENGLISH_WORDED.has(parts.profile ?? '') && ['street', 'quarter', 'square', 'gate', 'church'].includes(parts.kind)) return parts.cultural;
   const description = descriptiveText(parts.meaning, language);
   if (description) return description;
   if (parts.meaning?.viaGate) {
@@ -187,8 +191,9 @@ export function presentName(parts: NameParts, presentation: NamePresentation = {
     const gate = presentName({ ...parts, kind: 'gate', meaning: undefined }, presentation);
     return presentName({ ...parts, proper: gate, kind: 'street', meaning: undefined }, presentation);
   }
-  const term = (parts.role ? roleText(parts.role, language) : undefined) ?? genericTerm(parts, language);
-  const proper = parts.meaning && ['craft', 'direction'].includes(parts.meaning.concept) ? conceptText(parts.meaning.qualifier!, language) : presentation.script === 'latin' ? (parts.latin ?? latinReading(parts.proper) ?? parts.proper) : parts.proper;
+  const term = (parts.role ? roleText(parts.role, language) : undefined) ?? (parts.noun ? nounText(parts.noun, language) : undefined) ?? genericTerm(parts, language);
+  if (parts.meaning && ['number', 'serial'].includes(parts.meaning.concept)) return numberedText(term, parts.meaning, language);
+  const proper = parts.meaning && ['craft', 'direction', 'motif'].includes(parts.meaning.concept) ? conceptText(parts.meaning.qualifier!, language) : presentation.script === 'latin' ? (parts.latin ?? latinReading(parts.proper) ?? parts.proper) : parts.proper;
   if (!proper) return term;
   // Korean place names also attach the generic directly (한강, 광화문광장).
   if (language === 'ja' || language === 'zh' || language === 'ko') return proper + term;
@@ -199,7 +204,8 @@ export function presentName(parts: NameParts, presentation: NamePresentation = {
   // German compounds a proper name with a hyphen (Aubeville-Straße); other generics precede the name (Burg Aubeville).
   if (language === 'de') return ['street', 'road', 'square', 'quarter', 'gate', 'bridge', 'farm'].includes(parts.kind) && !parts.generic ? `${proper}-${term}` : `${term} ${proper}`;
   if (language === 'it' && (parts.generic === 'tower' || ['castle', 'forest', 'farm', 'bridge', 'region'].includes(parts.kind))) return `${term} di ${proper}`;
-  if ((language === 'es' || language === 'pt') && (parts.generic === 'tower' || ['road', 'street', 'castle', 'gate', 'forest', 'farm', 'bridge', 'square', 'quarter', 'church', 'region'].includes(parts.kind))) return `${term} de ${proper}`;
-  if (language === 'fr' && (parts.generic === 'tower' || ['road', 'street', 'castle', 'gate', 'forest', 'farm', 'bridge', 'peak', 'island', 'cove', 'field'].includes(parts.kind))) return `${term} ${frenchDe(proper)}`;
+  if ((language === 'es' || language === 'pt') && (parts.generic === 'tower' || ['road', 'street', 'castle', 'gate', 'forest', 'farm', 'bridge', 'square', 'quarter', 'church', 'region'].includes(parts.kind)))
+    return `${term} ${language === 'es' ? spanishDe(proper) : portugueseDe(proper)}`;
+  if (language === 'fr' && (parts.generic === 'tower' || ['road', 'street', 'castle', 'gate', 'forest', 'farm', 'bridge', 'peak', 'island', 'cove', 'field'].includes(parts.kind) || parts.meaning)) return `${term} ${frenchDe(proper)}`;
   return `${term} ${proper}`;
 }

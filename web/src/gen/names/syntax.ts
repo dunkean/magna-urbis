@@ -21,11 +21,14 @@ export function frenchDe(name: string, options?: ToponymTraits): string {
   if (/^[aeiouyàâäéèêëîïôöùûüœæ]/i.test(n) || (options?.muteH && /^h/i.test(n))) return `d'${n}`;
   return `de ${n}`;
 }
+/** Contract the written lower-case articles only: a capital article belongs to the proper name. */
+export const spanishDe = (name: string): string => `de ${name}`.replace(/^de el /, 'del ');
+export const portugueseDe = (name: string): string => `de ${name}`.replace(/^de ([oa]s?) /, 'd$1 ');
 export const frenchRoad = (name: string): string => `Route ${frenchDe(name)}`;
 
 /** Urban houses never reuse the farm generic. Profiles without an authored house noun keep a bare name. */
 export function culturalBuildingName(profile: ToponymProfile, name: string): string {
-  if (profile.id === 'french') return `Maison ${frenchDe(name)}`;
+  if (profile.id === 'french' || profile.id === 'parisian') return `Maison ${frenchDe(name)}`;
   if (profile.id === 'italian') return `Casa ${italianDi(name)}`;
   const noun: Record<string, string> = {
     english: 'House',
@@ -46,6 +49,21 @@ export function culturalBuildingName(profile: ToponymProfile, name: string): str
     korean: 'Jip',
     swahili: 'Nyumba',
     maori: 'Whare',
+    american: 'House',
+    spanish: 'Casa',
+    portuguese: 'Casa',
+    russian: 'Dom',
+    soviet: 'Dom',
+    polish: 'Dom',
+    hausa: 'Gidan',
+    shona: 'Imba',
+    drow: 'Lair',
+    myconid: 'Cap',
+    merfolk: 'Grotto',
+    gnomish: 'Burrow',
+    wasteland: 'Shelter',
+    cyberpunk: 'Flat',
+    futuristic: 'Pod',
   };
   const term = noun[profile.id];
   return !term ? name : CULTURAL_TERMS[profile.id].order === 'suffix' ? `${name} ${term}` : `${term} ${name}`;
@@ -54,7 +72,7 @@ export function culturalBuildingName(profile: ToponymProfile, name: string): str
 /** Format a bare name; a complete corpus label is opaque and must not be redecorated. */
 export function formatToponym(profile: ToponymProfile, kind: ToponymForm, name: string, options?: ToponymTraits): string {
   if (options?.opaque) return name;
-  const id = profile.id;
+  const id = profile.id === 'parisian' ? 'french' : profile.id;
   if (kind === 'street' || kind === 'gate-street') {
     if (id === 'french') return kind === 'street' ? `Rue ${frenchDe(name, options)}` : `Rue de la Porte ${frenchDe(name, options)}`;
     if (id === 'english' || id === 'halfling') return kind === 'street' ? `${name} Road` : `${name} Gate Street`;
@@ -104,6 +122,30 @@ export function formatToponym(profile: ToponymProfile, kind: ToponymForm, name: 
       hill: s => `Monte ${s}`,
       region: s => `Terra di ${s}`,
       farm: s => `Podere di ${s}`,
+    },
+    spanish: {
+      road: s => `Camino ${spanishDe(s)}`,
+      gate: s => `Puerta ${spanishDe(s)}`,
+      castle: s => `Castillo ${spanishDe(s)}`,
+      river: s => `Río ${s}`,
+      lake: s => `Laguna ${spanishDe(s)}`,
+      sea: s => `Mar ${spanishDe(s)}`,
+      forest: s => `Bosque ${spanishDe(s)}`,
+      hill: s => `Cerro ${s}`,
+      region: s => `Provincia ${spanishDe(s)}`,
+      farm: s => `Hacienda ${spanishDe(s)}`,
+    },
+    portuguese: {
+      road: s => `Estrada ${portugueseDe(s)}`,
+      gate: s => `Porta ${portugueseDe(s)}`,
+      castle: s => `Castelo ${portugueseDe(s)}`,
+      river: s => `Rio ${s}`,
+      lake: s => `Lagoa ${portugueseDe(s)}`,
+      sea: s => `Mar ${portugueseDe(s)}`,
+      forest: s => `Mata ${portugueseDe(s)}`,
+      hill: s => `Morro ${portugueseDe(s)}`,
+      region: s => `Província ${portugueseDe(s)}`,
+      farm: s => `Fazenda ${portugueseDe(s)}`,
     },
     arabic: { road: s => `Tariq ${s}`, gate: s => `Bab ${s}`, castle: s => `Qasr ${s}`, river: s => `Nahr ${s}`, lake: s => `Buhayrat ${s}`, sea: s => `Bahr ${s}`, forest: s => `Ghabat ${s}`, hill: s => `Jabal ${s}`, region: s => `Bilad ${s}`, farm: s => `Mazraat ${s}` },
   };
@@ -176,41 +218,54 @@ export const CULTURAL_TERMS: Readonly<Record<string, CulturalTerms>> = {
   persian: terms('prefix', ['Rāh', 'Darvāzeh', 'Qalʿeh', 'Rud', 'Daryācheh', 'Daryā', 'Jangal', 'Kuh', 'Velāyat', 'Mazraʿeh', 'Kucheh', 'Mahalleh', 'Meydān', 'Ātashkadeh', 'Pishevar']),
   turkish: terms('suffix', ['Yolu', 'Kapısı', 'Kalesi', 'Nehri', 'Gölü', 'Denizi', 'Ormanı', 'Tepesi', 'Bölgesi', 'Çiftliği', 'Sokağı', 'Mahallesi', 'Meydanı', 'Camii', 'Zanaatkâr']),
   korean: terms('suffix', ['Ro', 'Mun', 'Seong', 'Gang', 'Ho', 'Hae', 'Sup', 'San', 'Jiyeok', 'Nongjang', 'Gil', 'Dong', 'Gwangjang', 'Jeol', 'Jangin']),
-  russian: terms('suffix', ['Doroga', 'Vorota', 'Krepost', 'Reka', 'Ozero', 'More', 'Les', 'Gora', 'Oblast', 'Khutor', 'Ulitsa', 'Sloboda', 'Ploshchad', 'Tserkov', 'Remeslennik']),
-  polish: terms('suffix', ['Droga', 'Brama', 'Zamek', 'Rzeka', 'Jezioro', 'Morze', 'Las', 'Góra', 'Kraina', 'Folwark', 'Ulica', 'Dzielnica', 'Rynek', 'Kościół', 'Rzemieślnik']),
-  slavic: terms('suffix', ['Doroga', 'Brama', 'Grad', 'Rika', 'Ozero', 'More', 'Lis', 'Hora', 'Krai', 'Khutir', 'Vulytsia', 'Posad', 'Ploshcha', 'Tserkva', 'Maister']),
+  russian: terms('prefix', ['Doroga', 'Vorota', 'Krepost', 'Reka', 'Ozero', 'More', 'Les', 'Gora', 'Oblast', 'Khutor', 'Ulitsa', 'Sloboda', 'Ploshchad', 'Tserkov', 'Remeslennik']),
+  polish: terms('prefix', ['Droga', 'Brama', 'Zamek', 'Rzeka', 'Jezioro', 'Morze', 'Las', 'Góra', 'Kraina', 'Folwark', 'Ulica', 'Dzielnica', 'Rynek', 'Kościół', 'Rzemieślnik']),
+  slavic: terms('prefix', ['Doroga', 'Brama', 'Grad', 'Rika', 'Ozero', 'More', 'Lis', 'Hora', 'Krai', 'Khutir', 'Vulytsia', 'Posad', 'Ploshcha', 'Tserkva', 'Maister']),
   celtic: terms('prefix', ['Bóthar', 'Geata', 'Dún', 'Abhainn', 'Loch', 'Muir', 'Coill', 'Cnoc', 'Dúiche', 'Feirm', 'Sráid', 'Ceantar', 'Cearnóg', 'Teampall', 'Ceardaí']),
-  khmer: terms('prefix', ['Phlov', 'Khlong', 'Banteay', 'Tonlé', 'Boeng', 'Samut', 'Prey', 'Phnom', 'Damban', 'Chamkar', 'Phlov', 'Sangkat', 'Ti Lean', 'Wat', 'Cheang']),
+  khmer: terms('prefix', ['Phlov', 'Thvea', 'Banteay', 'Tonlé', 'Boeng', 'Samut', 'Prey', 'Phnom', 'Damban', 'Chamkar', 'Phlov', 'Sangkat', 'Ti Lean', 'Wat', 'Cheang']),
   swahili: terms('prefix', ['Barabara', 'Lango', 'Ngome', 'Mto', 'Ziwa', 'Bahari', 'Msitu', 'Mlima', 'Mkoa', 'Shamba', 'Mtaa', 'Kata', 'Uwanja', 'Msikiti', 'Fundi']),
   'southern-african': terms('prefix', ['Indlela', 'Isango', 'Inqaba', 'Umfula', 'Ichibi', 'Ulwandle', 'Ihlathi', 'Intaba', 'Isifunda', 'Ipulazi', 'Umgwaqo', 'Isigodi', 'Inkundla', 'Ithempeli', 'Ingcweti']),
   'west-african': terms('prefix', ['Ọ̀nà', 'Ẹnu', 'Ilé odi', 'Odò', 'Adágún', 'Òkun', 'Igbó', 'Òkè', 'Agbègbè', 'Oko', 'Òpópónà', 'Àdúgbò', 'Ojúde', 'Ilé oriṣa', 'Ọ̀mọ̀wé iṣẹ́']),
-  egyptian: terms('prefix', ['Wat', 'Ru', 'Sekhem', 'Iteru', 'She', 'Wadj', 'Khet', 'Dju', 'Sepat', 'Sekhet', 'Wat', 'Niwet', 'Aat', 'Per netjer', 'Hemut']),
-  nubian: terms('prefix', ['Tare', 'Kori', 'Mero', 'Nali', 'Dare', 'Sela', 'Kenu', 'Dera', 'Kasu', 'Mira', 'Tare', 'Bari', 'Koru', 'Amani', 'Sari']),
-  mesopotamian: terms('prefix', ['Harranu', 'Abullu', 'Dunnu', 'Naru', 'Tamtum', 'Tamtum', 'Qishtu', 'Shadu', 'Matu', 'Eqlu', 'Suqu', 'Babtu', 'Rebitu', 'Ekur', 'Ummianu']),
+  egyptian: terms('prefix', ['Wat', 'Seba', 'Menenu', 'Iteru', 'She', 'Wadj-wer', 'Khet', 'Dju', 'Sepat', 'Sekhet', 'Wat', 'Demi', 'Wesekhet', 'Hut-netjer', 'Hemut']),
+  nubian: terms('suffix', ['Darub', 'Kobid', 'Diffi', 'Tossi', 'Birk', 'Essi Dul', 'Gaba', 'Mule', 'Beled', 'Eskale', 'Darub', 'Irki', 'Hosh', 'Nog', 'Tabid']),
+  mesopotamian: terms('prefix', ['Harran', 'Abul', 'Dunnu', 'Nar', 'Agam', 'Tamat', 'Qishat', 'Shad', 'Mat', 'Eqel', 'Suq', 'Babat', 'Rebit', 'Bit', 'Ummani']),
   levantine: terms('prefix', ['Darb', 'Bab', 'Qala', 'Nahr', 'Buhayra', 'Bahr', 'Ghaba', 'Jabal', 'Iqlim', 'Mazraa', 'Sharia', 'Hayy', 'Saha', 'Mabad', 'Hirafi']),
   arabian: terms('prefix', ['Darb', 'Bab', 'Hisn', 'Wadi', 'Buhayra', 'Bahr', 'Ghaba', 'Jabal', 'Iqlim', 'Mazraa', 'Zuqaq', 'Harah', 'Saha', 'Masjid', 'Hirafi']),
-  sahel: terms('prefix', ['Sira', 'Da', 'Tata', 'Ba', 'Débo', 'Jiba', 'Wula', 'Kulu', 'Jamana', 'Foro', 'Sira', 'Kɔnɔ', 'Yɔrɔ', 'Misiri', 'Numu']),
-  himalayan: terms('prefix', ['Bato', 'Dhoka', 'Killa', 'Khola', 'Tal', 'Sagar', 'Ban', 'Danda', 'Pradesh', 'Khet', 'Galli', 'Tol', 'Chok', 'Mandir', 'Kaligar']),
+  sahel: terms('suffix', ['Sira', 'Da', 'Tata', 'Ba', 'Dala', 'Kɔgɔji', 'Wula', 'Kulu', 'Jamana', 'Foro', 'Sira', 'Kin', 'Fɛrɛ', 'Misiri', 'Numu']),
+  himalayan: terms('suffix', ['Bato', 'Dhoka', 'Killa', 'Khola', 'Tal', 'Sagar', 'Ban', 'Danda', 'Pradesh', 'Khet', 'Galli', 'Tol', 'Chok', 'Mandir', 'Kaligar']),
   javanese: terms('prefix', ['Dalan', 'Gapura', 'Benteng', 'Kali', 'Tlaga', 'Segara', 'Alas', 'Gunung', 'Wewengkon', 'Sawah', 'Dalan', 'Kampung', 'Alun-alun', 'Candi', 'Pande']),
-  burmese: terms('prefix', ['Lan', 'Taga', 'Myodaw', 'Myit', 'In', 'Pinle', 'Taw', 'Taung', 'Ne', 'Le', 'Lan', 'Yatkwet', 'Zay', 'Hpaya', 'Letthama']),
+  burmese: terms('suffix', ['Lan', 'Taga', 'Myodaw', 'Myit', 'In', 'Pinle', 'Taw', 'Taung', 'Ne', 'Le', 'Lan', 'Yatkwet', 'Zay', 'Hpaya', 'Letthama']),
   vietnamese: terms('prefix', ['Đường', 'Cổng', 'Thành', 'Sông', 'Hồ', 'Biển', 'Rừng', 'Núi', 'Vùng', 'Trang trại', 'Phố', 'Phường', 'Quảng trường', 'Đền', 'Thợ']),
-  tibetan: terms('prefix', ['Lam', 'Go', 'Dzong', 'Chu', 'Tso', 'Gyatso', 'Nags', 'Ri', 'Yul', 'Zhing', 'Lam', 'Sa', 'Thang', 'Gompa', 'Bzo']),
-  mongolian: terms('prefix', ['Zam', 'Khaalga', 'Kherem', 'Gol', 'Nuur', 'Dalai', 'Oi', 'Uul', 'Nutag', 'Aj Akhui', 'Gudamj', 'Düüreg', 'Talbai', 'Khiid', 'Darkhan']),
-  caucasian: terms('prefix', ['Gza', 'Karibche', 'Tsikhe', 'Mdinare', 'Tba', 'Zghva', 'Tqe', 'Mta', 'Mkhare', 'Meurneoba', 'Kucha', 'Ubani', 'Moedani', 'Tadzari', 'Ostati']),
-  ethiopian: terms('prefix', ['Mengəd', 'Bər', 'Ginb', 'Wänz', 'Hayq', 'Bahr', 'Dän', 'Tä​​ra​​ra', 'Kilil', 'Ersha', 'Godana', 'Säfär', 'Adebabay', 'Bete krəstiyan', 'Təbäb']),
-  dravidian: terms('suffix', ['Salai', 'Vayil', 'Kottai', 'Aru', 'Eri', 'Kadal', 'Kadu', 'Malai', 'Nadu', 'Pannai', 'Theru', 'Pettai', 'Thidal', 'Kovil', 'Kaivinaignar']),
-  maori: terms('prefix', ['Ara', 'Kuwaha', 'Pā', 'Awa', 'Roto', 'Moana', 'Ngahere', 'Maunga', 'Rohe', 'Māra', 'Tiriti', 'Kāinga', 'Marae', 'Whare karakia', 'Tohunga']),
-  guarani: terms('prefix', ['Tape', 'Okẽ', 'Tava', 'Ysyry', 'Ypa', 'Para', 'Ka’aguy', 'Yvyty', 'Tetã', 'Kokue', 'Tape', 'Tekoha', 'Ñu', 'Tupão', 'Apohára']),
-  australian: terms('prefix', ['Warrin', 'Garan', 'Bundi', 'Bila', 'Miri', 'Yara', 'Gundar', 'Dara', 'Ngarra', 'Wari', 'Gali', 'Bura', 'Wara', 'Minda', 'Gari']),
-  inuit: terms('suffix', ['Aqqusiniq', 'Paanga', 'Illorsuaq', 'Kuuk', 'Tasiq', 'Tariuq', 'Orpik', 'Qaqqaq', 'Nuna', 'Nunaqarfik', 'Aqqut', 'Nunaliq', 'Sila', 'Qarmaq', 'Sanaji']),
-  siberian: terms('prefix', ['Suol', 'Khaaha', 'Bulus', 'Örüs', 'Küöl', 'Bayğal', 'Tıa', 'Haya', 'Doydu', 'Alas', 'Suol', 'Bölöh', 'Sir', 'Ürüng', 'Uus']),
-  maya: terms('prefix', ['Bej', 'Hool', 'Noj Kaj', 'Ha', 'Nab', 'Kaknab', 'Kax', 'Witz', 'Kabal', 'Kool', 'Bej', 'Kaj', 'Kiwik', 'Kuh', 'Ah Men']),
-  aztec: terms('suffix', ['Otli', 'Ixtli', 'Calli', 'Atoyac', 'Atlan', 'Ilhuicaatl', 'Cuauhtla', 'Tepetl', 'Tlalli', 'Calli', 'Otli', 'Calpulli', 'Tianquiztli', 'Teocalli', 'Toltecatl']),
-  andean: terms('prefix', ['Ñan', 'Punku', 'Pukara', 'Mayu', 'Qucha', 'Mama qucha', 'Sacha', 'Urqu', 'Suyu', 'Chakra', 'Kichki ñan', 'Ayllu', 'Kancha', 'Waka', 'Kamayuq']),
-  iroquoian: terms('prefix', ['Taren', 'Kanon', 'Oren', 'Otsi', 'Kari', 'Onha', 'Weya', 'Toka', 'Nara', 'Kena', 'Taren', 'Kanon', 'Oren', 'Weya', 'Kari']),
-  pueblo: terms('prefix', ['Sama', 'Kiva', 'Tawa', 'Pahu', 'Sewa', 'Ona', 'Koya', 'Mesa', 'Tewa', 'Tova', 'Sama', 'Povi', 'Tawa', 'Kiva', 'Sewa']),
-  plains: terms('prefix', ['Toka', 'Wana', 'Kasa', 'Mini', 'Tawa', 'Maka', 'Wata', 'Paha', 'Maka', 'Tipa', 'Toka', 'Oyate', 'Tawa', 'Waki', 'Kasa']),
-  mississippian: terms('prefix', ['Tana', 'Oka', 'Mika', 'Oka', 'Tali', 'Mowa', 'Kona', 'Hina', 'Maka', 'Pana', 'Tana', 'Ima', 'Nita', 'Hina', 'Mika']),
-  pnw: terms('prefix', ['Kanu', 'Tala', 'Kaya', 'Talu', 'Sali', 'Namu', 'Waya', 'Kaya', 'Naka', 'Tima', 'Kanu', 'Wala', 'Tima', 'Namu', 'Tala']),
-  'north-american': terms('prefix', ['Taren', 'Kanon', 'Oren', 'Otsi', 'Kari', 'Onha', 'Weya', 'Toka', 'Nara', 'Kena', 'Taren', 'Kanon', 'Oren', 'Weya', 'Kari']),
+  tibetan: terms('suffix', ['Lam', 'Go', 'Dzong', 'Chu', 'Tso', 'Gyatso', 'Nags', 'Ri', 'Yul', 'Zhing', 'Lam', 'Khul', 'Thang', 'Gompa', 'Bzo']),
+  mongolian: terms('suffix', ['Zam', 'Khaalga', 'Kherem', 'Gol', 'Nuur', 'Dalai', 'Oi', 'Uul', 'Nutag', 'Aj Akhui', 'Gudamj', 'Khoroo', 'Talbai', 'Khiid', 'Darkhan']),
+  caucasian: terms('suffix', ['Gza', 'Karibche', 'Tsikhe', 'Mdinare', 'Tba', 'Zghva', 'Tqe', 'Mta', 'Mkhare', 'Meurneoba', 'Kucha', 'Ubani', 'Moedani', 'Tadzari', 'Ostati']),
+  ethiopian: terms('suffix', ['Menged', 'Ber', 'Ginb', 'Wenz', 'Hayq', 'Bahir', 'Den', 'Terara', 'Kilil', 'Ersha', 'Godana', 'Sefer', 'Adebabay', 'Bete Krestiyan', 'Tebib']),
+  dravidian: terms('suffix', ['Salai', 'Vasal', 'Kottai', 'Aru', 'Eri', 'Kadal', 'Kadu', 'Malai', 'Nadu', 'Pannai', 'Theru', 'Pettai', 'Thidal', 'Kovil', 'Kaivinaignar']),
+  maori: terms('prefix', ['Ara', 'Kūwaha', 'Pā', 'Awa', 'Roto', 'Moana', 'Ngahere', 'Maunga', 'Rohe', 'Māra', 'Tiriti', 'Kāinga', 'Marae', 'Whare karakia', 'Tohunga']),
+  guarani: terms('suffix', ['Rape', 'Rokẽ', 'Róga Guasu', 'Ysyry', 'Ypa', 'Para', 'Ka’aguy', 'Yvyty', 'Retã', 'Kokue', 'Rape', 'Rekoha', 'Rokára', 'Tupão', 'Apohára']),
+  australian: terms('suffix', ['Track', 'Gate', 'Stone House', 'River', 'Lake', 'Sea', 'Forest', 'Hill', 'Mirring', 'Eel Ponds', 'Road', 'Camp', 'Ground', 'Gathering Place', 'Makers']),
+  inuit: terms('suffix', ['Aqqut', 'Matu', 'Illorsuaq', 'Kuuk', 'Taseq', 'Imaq', 'Orpippassuit', 'Qaqqaq', 'Nuna', 'Nunaateqarfik', 'Aqqut', 'Nunaqarfik', 'Narsaq', 'Oqaluffik', 'Sanasoq']),
+  siberian: terms('suffix', ['Suola', 'Aana', 'Kirepies', 'Örüs', 'Küöl', 'Bayğal', 'Tıa', 'Khaya', 'Uluus', 'Alaas', 'Uulussata', 'Tüölbete', 'Tühülgete', 'Jiete', 'Uus']),
+  maya: terms('prefix', ['Bej', 'Jool', 'Noj Naj', 'Ja’', 'Áak’al', 'K’áak’náab', 'K’áax', 'Wits', 'Lu’um', 'Kool', 'Bej', 'Kaaj', 'K’íiwik', 'Otoch', 'J-meen']),
+  aztec: terms('suffix', ['Otli', 'Quiyahuatl', 'Tecpan', 'Atoyac', 'Atezcatl', 'Ilhuicaatl', 'Cuauhtla', 'Tepetl', 'Tlalli', 'Chinampa', 'Otli', 'Calpulli', 'Tianquiztli', 'Teocalli', 'Toltecatl']),
+  andean: terms('suffix', ['Ñan', 'Punku', 'Pukara', 'Mayu', 'Qucha', 'Mama Qucha', 'Sach’a', 'Urqu', 'Suyu', 'Chakra', 'Ñan', 'Ayllu', 'Kancha', 'Wak’a', 'Kamayuq']),
+  iroquoian: terms('suffix', ['Road', 'Gate', 'Stockade', 'River', 'Lake', 'Sea', 'Woods', 'Hill', 'Country', 'Cornfields', 'Road', 'Longhouses', 'Green', 'Council House', 'Makers']),
+  pueblo: terms('suffix', ['Trail', 'Entrance', 'Great House', 'River', 'Lake', 'Sea', 'Woods', 'Mesa', 'Country', 'Fields', 'Street', 'House', 'Plaza', 'Kiva', 'Makers']),
+  plains: terms('suffix', ['Trail', 'Entrance', 'Stockade', 'Wakpá', 'Blé', 'Sea', 'Woods', 'Pahá', 'Makȟóčhe', 'Fields', 'Road', 'Camp', 'Circle', 'Council Lodge', 'Makers']),
+  mississippian: terms('suffix', ['Hina', 'Okhisa', 'Holihta', 'Bok', 'Okhata', 'Okhata Chito', 'Kowi', 'Nanih', 'Yakni', 'Osapa', 'Hina', 'Tamaha', 'Wanuta', 'Aianumpuli Chuka', 'Ikbi']),
+  pnw: terms('suffix', ['Wayhut', 'Lapote', 'Stockade', 'Chuck', 'Lake', 'Saltchuck', 'Woods', 'Lamonti', 'Illahie', 'Gardens', 'Wayhut', 'Illahie', 'Beach', 'Big House', 'Makers']),
+  parisian: terms('prefix', ['Route', 'Porte', 'Château', 'Rivière', 'Lac', 'Mer', 'Forêt', 'Mont', 'Pays', 'Ferme', 'Rue', 'Quartier', 'Place', 'Église', 'Ateliers']),
+  american: terms('suffix', ['Road', 'Gate', 'Fort', 'River', 'Lake', 'Sea', 'Woods', 'Hill', 'County', 'Ranch', 'Street', 'District', 'Square', 'Church', 'Works']),
+  spanish: terms('prefix', ['Camino', 'Puerta', 'Castillo', 'Río', 'Laguna', 'Mar', 'Bosque', 'Cerro', 'Provincia', 'Hacienda', 'Calle', 'Barrio', 'Plaza', 'Iglesia', 'Artesanos']),
+  portuguese: terms('prefix', ['Estrada', 'Porta', 'Castelo', 'Rio', 'Lagoa', 'Mar', 'Mata', 'Morro', 'Província', 'Fazenda', 'Rua', 'Bairro', 'Praça', 'Igreja', 'Ofícios']),
+  soviet: terms('prefix', ['Shosse', 'Zastava', 'Krepost', 'Reka', 'Ozero', 'More', 'Les', 'Gora', 'Oblast', 'Kolkhoz', 'Ulitsa', 'Rayon', 'Ploshchad', 'Khram', 'Zavod']),
+  hausa: terms('prefix', ['Hanyar', 'Kofar', 'Gidan', 'Kogin', 'Tafkin', 'Tekun', 'Dajin', 'Dutsen', 'Ƙasar', 'Gonar', 'Titin', 'Unguwar', 'Filin', 'Masallacin', 'Kasuwar']),
+  shona: terms('prefix', ['Mugwagwa', 'Suo', 'Dzimbabwe', 'Rwizi', 'Dziva', 'Gungwa', 'Sango', 'Gomo', 'Dunhu', 'Munda', 'Nzira', 'Musha', 'Dare', 'Banya', 'Mhizha']),
+  drow: terms('suffix', ['Tunnel', 'Portcullis', 'Spire', 'Blackwater', 'Mere', 'Sunless Sea', 'Fungal Forest', 'Stalagmite', 'Deep', 'Fungus Farm', 'Gallery', 'Cavern', 'Court', 'Sanctum', 'Forge']),
+  myconid: terms('suffix', ['Thread', 'Veil', 'Great Cap', 'Seep', 'Pool', 'Sunless Sea', 'Capwood', 'Mound', 'Mycelium', 'Spore Bed', 'Furrow', 'Colony', 'Circle', 'Melding Ring', 'Shapers']),
+  merfolk: terms('suffix', ['Drift', 'Tidegate', 'Coral Keep', 'Current', 'Lagoon', 'Sea', 'Kelpwood', 'Seamount', 'Waters', 'Kelp Farm', 'Channel', 'Reef', 'Pool', 'Shrine', 'Shapers']),
+  gnomish: terms('suffix', ['Track', 'Hatch', 'Contraption', 'Brook', 'Pond', 'Sea', 'Wood', 'Hillock', 'Diggings', 'Turnip Farm', 'Lane', 'Warren', 'Yard', 'Shrine', 'Workshop']),
+  wasteland: terms('suffix', ['Highway', 'Checkpoint', 'Bunker', 'Creek', 'Crater Lake', 'Sea', 'Deadwood', 'Ridge', 'Wastes', 'Homestead', 'Street', 'Camp', 'Lot', 'Chapel', 'Scrapyard']),
+  cyberpunk: terms('suffix', ['Expressway', 'Checkpoint', 'Tower', 'Canal', 'Reservoir', 'Sea', 'Biopark', 'Heights', 'Sprawl', 'Vertical Farm', 'Street', 'District', 'Plaza', 'Datashrine', 'Works']),
+  futuristic: terms('suffix', ['Transit Line', 'Airlock', 'Citadel', 'Channel', 'Basin', 'Mare', 'Biosphere', 'Mons', 'Colony', 'Agridome', 'Corridor', 'Module', 'Atrium', 'Hall', 'Fabrication']),
 };

@@ -86,6 +86,20 @@ export const nameProfileLabels: Record<string, string> = {
   ethiopian: copy('Ethiopian', 'Éthiopien'),
   dravidian: copy('Dravidian', 'Dravidien'),
   arabian: copy('Arabian', 'Arabique'),
+  parisian: copy('French boulevards', 'Français des boulevards'),
+  american: copy('American', 'Américain'),
+  spanish: copy('Spanish American', 'Espagnol d’Amérique'),
+  portuguese: copy('Brazilian', 'Brésilien'),
+  soviet: copy('Soviet', 'Soviétique'),
+  hausa: copy('Hausa', 'Haoussa'),
+  shona: copy('Shona', 'Shona'),
+  drow: copy('Drow', 'Drow'),
+  myconid: copy('Myconid', 'Myconide'),
+  merfolk: copy('Merfolk', 'Peuple des mers'),
+  gnomish: copy('Gnomish', 'Gnome'),
+  wasteland: copy('Wasteland', 'Terres dévastées'),
+  cyberpunk: copy('Cyberpunk', 'Cyberpunk'),
+  futuristic: copy('Futuristic', 'Futuriste'),
 };
 
 export function mountMapControls(namingHost: HTMLElement, exportHost: HTMLElement, b: { getSettings(): V2Settings; getWorld(): World | undefined; busy(): boolean; onNames(): void; onExport(): void }): { sync(): void } {

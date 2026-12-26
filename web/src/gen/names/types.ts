@@ -59,6 +59,8 @@ export interface NameParts {
   /** Imported full labels and fixed lexical names remain intact in every display mode. */
   opaque: boolean;
   meaning?: NameMeaning;
+  /** Finer generic than the kind's (lane, avenue, suburb: a key of meanings.ts roleRows) in translated labels. */
+  noun?: string;
   /** Semantic role, independent of the engine's legacy French description. */
   role?: string;
   profile?: string;

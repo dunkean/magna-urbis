@@ -175,9 +175,9 @@ describe('Namebench pipeline integration', () => {
     expect(renamed.names!.family).toBe('english'); // An explicit naming profile takes priority over the culture default.
   });
   it.each([
-    ['persian', /^Kucheh/, /^Meydān/, /^Mahalleh/, /^Masjed/],
-    ['swahili-stone-town', /^Mtaa/, /^Uwanja/, /^Kata/, /^Msikiti/],
-    ['maori-pa', /^Tiriti/, /^Marae/, /^Kāinga/, /^Whare karakia/],
+    ['persian', /^(Kucheh|Khiyābān|Bonbast|Gozar|Bāzār|Rāsteh)/, /^Meydān/, /^(Mahalleh|Kuy|Rabaz|Shahrestān|Kohandezh)/, /^Masjed/],
+    ['swahili-stone-town', /^(Mtaa|Barabara|Kichochoro|Njia)/, /^Uwanja/, /^(Kata|Mji)/, /^Msikiti/],
+    ['maori-pa', /^(Tiriti|Ara)/, /^Marae/, /^(Kāinga|Pā)/, /^Whare karakia/],
   ] as const)('uses the actual %s urban vocabulary instead of the coarse grammar family', (culture, street, square, quarter, worship) => {
     const w = name(richWorld(culture));
     expect(w.names!.entries.filter(e => e.kind === 'street').every(e => street.test(e.text))).toBe(true);

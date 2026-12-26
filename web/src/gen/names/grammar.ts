@@ -50,16 +50,18 @@ export interface StreetVocab {
   quay: string[];
   bridge: string[];
   riverside: string[];
-  church(s: string): string;
+  church(s: string, r?: Rng): string;
   dest(p: string): string;
   gate(p: string): string;
-  craft(word: string): string;
+  craft(word: string, r?: Rng): string;
   minor(r: Rng): string;
+  /** Street named after a place only: never runs out. */
+  placed?(r: Rng): string;
   road(p: string): string;
 }
 export interface Vocab {
   /** Composition metadata recorded before rendering; complete labels are never reparsed. */
-  describeName?(cultural: string): { proper: string; opaque: boolean; meaning?: import('./types').NameMeaning; role?: string } | undefined;
+  describeName?(cultural: string): { proper: string; opaque: boolean; meaning?: import('./types').NameMeaning; noun?: string; role?: string } | undefined;
   /** tier 0 = town, 1 = village, 2 = hamlet / farm cluster */
   place(r: Rng, tier: 0 | 1 | 2): string;
   /** Dedication: a saint in Europe, a deity / ancestor elsewhere. */
@@ -88,6 +90,8 @@ export interface Vocab {
   gateDir(d: string): string;
   /** Gate named after the town the road leads to (optional; default "<p> Gate"). */
   gateOf?(p: string): string;
+  /** Gate named after a trade, a landmark, a dedication or a place. */
+  gate?(r: Rng): string;
   /** Settlement class words: hamlet, village, market town, town, city. */
   class: [string, string, string, string, string];
 }

@@ -4,6 +4,7 @@ import { VOCAB } from '../src/gen/names/grammar';
 import { Rng } from '../src/gen/core/rng';
 import { CULTURAL_TERMS, formatToponym, frenchDe, italianDi } from '../src/gen/names/syntax';
 import { vocabularyForProfile } from '../src/gen/names/culturalVocabulary';
+import { URBAN_WORDS } from '../src/gen/names/urbanWords';
 
 describe('cultural grammar', () => {
   it('provides a vocabulary for every active profile, without crossing its family bridge', () => {
@@ -13,12 +14,13 @@ describe('cultural grammar', () => {
       const terms = CULTURAL_TERMS[profile.id];
       expect(terms, profile.id).toBeDefined();
       expect(v.st.road('Avala'), profile.id).not.toBe('Avala');
-      expect(v.st.minor(new Rng('test')), profile.id).toContain(terms.street);
-      expect(v.sq.market[0], profile.id).toContain(terms.square);
       expect(v.crafts.smith, profile.id).toBeTruthy();
       expect(new Set(Object.values(v.crafts)).size, profile.id).toBeGreaterThan(3);
-      expect(v.ward(new Rng('test'), 'ring', '', '', ''), profile.id).toContain(terms.ward);
       expect(v.worship('', false), profile.id).toBeTruthy();
+      if (URBAN_WORDS[profile.id]) continue; // Authored town words are checked in urbanWords.test.ts.
+      expect(v.st.minor(new Rng('test')), profile.id).toContain(terms.street);
+      expect(v.sq.market[0], profile.id).toContain(terms.square);
+      expect(v.ward(new Rng('test'), 'ring', '', '', ''), profile.id).toContain(terms.ward);
     }
   });
   it('contracts French and Italian only from known articles and traits', () => {
@@ -46,8 +48,8 @@ describe('cultural grammar', () => {
     expect(persian.st.dest('Isfahan')).toBe('Kucheh Isfahan');
     expect(swahili.st.dest('Lamu')).toBe('Mtaa Lamu');
     expect(maori.st.dest('Tāmaki')).toBe('Tiriti Tāmaki');
-    expect(persian.sq.market).toEqual(['Meydān']);
-    expect(swahili.sq.market).toEqual(['Uwanja']);
-    expect(maori.sq.market).toEqual(['Marae']);
+    expect(persian.sq.market[0]).toMatch(/^Meydān/);
+    expect(swahili.sq.market[0]).toMatch(/^Uwanja/);
+    expect(maori.sq.market[0]).toMatch(/^Marae/);
   });
 });

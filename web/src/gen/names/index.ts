@@ -12,7 +12,7 @@ import { poleOf } from './pole';
 import { cleanSettlementName } from '../options';
 import { resolveToponymProfile, type ToponymProfile } from './profiles';
 import { generateToponym, generateToponymRecord, ALGORITHM_VERSION, CORPUS_VERSION, CORPUS_FINGERPRINT, type ToponymKind } from './toponyms';
-import { vocabularyForProfile } from './culturalVocabulary';
+import { plainReading, streetName, vocabularyForProfile } from './culturalVocabulary';
 import { NameEntry, NameFamily, NameKind, NamesLayer, NAME_FAMILIES, type NameParts, type NamePresentation, type NamingPolicy } from './types';
 import { presentName } from './displayNames';
 import { featureNameKey, nameHash } from './identity';
@@ -37,18 +37,14 @@ function manualPlaceName(world: World, key: string): string | undefined {
   return cleanSettlementName(specs.list.find((spec, index) => (index === 0 ? 'main' : (spec.key ?? String(index))) === key)?.name);
 }
 
+/** A farm keeps its name once its buildings are made (`detail` then says 'eager'). */
+const isFarmstead = (place: NonNullable<World['settlements']>[number]): boolean => place.cls === 'farmstead';
+
 /** A settlement's own key selects its name, regardless of neighbours or list order. */
 function generatedSettlementRecord(world: World, place: NonNullable<World['settlements']>[number]) {
   const manual = manualPlaceName(world, place.main ? 'main' : place.key);
   if (manual) return { proper: manual, cultural: manual, opaque: true };
-  return generateToponymRecord({
-    seed: world.seed,
-    key: `settlement:${place.key}`,
-    kind: place.detail === 'farmstead' ? 'farm' : 'town',
-    culture: place.culture,
-    language: place.options?.language ?? world.options.language,
-    source: place.options?.nameSource ?? world.options.nameSource,
-  });
+  return generateToponymRecord({ seed: world.seed, key: `settlement:${place.key}`, kind: isFarmstead(place) ? 'farm' : 'town', culture: place.culture, language: place.options?.language ?? world.options.language, source: place.options?.nameSource ?? world.options.nameSource });
 }
 
 function generatedSettlementName(world: World, place: NonNullable<World['settlements']>[number]): string {
@@ -171,7 +167,7 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
   const partsFor = (kind: NameParts['kind'], proper: string, cultural: string, opaque = false): NameParts => ({ kind, proper, cultural, opaque });
   const add = (e: Omit<NameEntry, 'id'>): NameEntry => {
     const composed = V.describeName?.(e.text);
-    const parts = e.parts ?? { ...partsFor(e.kind, composed?.proper ?? e.text, e.text, composed?.opaque ?? true), ...(composed?.meaning ? { meaning: composed.meaning } : {}), ...(composed?.role ? { role: composed.role } : {}) };
+    const parts = e.parts ?? { ...partsFor(e.kind, composed?.proper ?? e.text, e.text, composed?.opaque ?? true), ...(composed?.meaning ? { meaning: composed.meaning } : {}), ...(composed?.noun ? { noun: composed.noun } : {}), ...(composed?.role ? { role: composed.role } : {}) };
     parts.profile ??= profile.id;
     parts.sourceMode ??= opts.nameSource ?? profile.sourceMode;
     const entityKey = e.entityKey ?? (e.kind === 'town' ? 'settlement:main' : `${e.kind}:${nameHash(e.path ? shapeKey(e.path) : pointKey(e.anchor))}`);
@@ -406,12 +402,12 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
       const free = list.filter(s => !used.has(s));
       return free.length ? r.pick(free) : null;
     };
-    const use = (s: string | null): string | null => {
-      if (s && !used.has(s)) {
-        used.add(s);
-        return s;
-      }
-      return null;
+    /** Also refuses a name that would read like another once its generic is translated (Vicolo and Via del Pozzo keep their nouns). */
+    const use = (s: string | null, kind: NameKind = 'square', from: Vocab = V): string | null => {
+      const reading = s && plainReading(from, kind, s);
+      if (!s || !reading || used.has(s) || used.has(reading)) return null;
+      used.add(s).add(reading);
+      return s;
     };
     const saintOf = (label: string): string => V.saint(rng.fork('saint:' + label));
 
@@ -475,11 +471,10 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
       const c = polygonCentroid(sq);
       squareCenters.push(c);
       const isMarket = i === 0;
-      const nm = isMarket ? (u.landmarks.some(l => l.kind === 'green') ? pickFrom(V.sq.green, rng.fork('sq:g')) : pickFrom(V.sq.market, rng.fork('sq:m'))) : V.sq.plain(rng.fork('sq:' + shapeKey(sq)), saintOf('sq:' + shapeKey(sq)));
-      if (nm) {
-        use(nm);
-        add({ kind: 'square', text: nm, rank: 2, anchor: c });
-      }
+      const sr = rng.fork('sq:' + shapeKey(sq));
+      let nm = isMarket ? use(u.landmarks.some(l => l.kind === 'green') ? pickFrom(V.sq.green, rng.fork('sq:g')) : pickFrom(V.sq.market, rng.fork('sq:m'))) : null;
+      for (let a = 0; !nm && a < 6; a++) nm = use(V.sq.plain(sr.fork('a' + a), saintOf(`sq:${shapeKey(sq)}:${a}`)));
+      if (nm) add({ kind: 'square', text: nm, rank: 2, anchor: c });
     });
     // a landmark market/green without a registered square
     if (!squareCenters.length) {
@@ -565,61 +560,59 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
       const localProfile = quarter?.nameProfile ?? opts.language,
         localSource = quarter?.nameSource ?? opts.nameSource;
       const V = vocabulary(localCulture, localProfile, localSource);
+      const useStreet = (s: string | null): string | null => use(s, 'street', V);
       let text: string | null = null;
       let reference: NameEntry['reference'];
       if (s.role === 'quay' && flags.quay < 2) {
-        text = use(pickFrom(V.st.quay, r));
+        text = useStreet(pickFrom(V.st.quay, r));
         if (text) flags.quay++;
       }
       if (!text && s.rank === 0) {
         if (!flags.main && (longestRank0 === undefined || longestRank0.i === i)) {
-          text = use(pickFrom(V.st.main, r));
+          text = useStreet(pickFrom(V.st.main, r));
           if (text) flags.main = true;
         }
         if (!text) {
           const road = nearestRoad(mid, 400) ?? nearestRoad(s.path[s.path.length - 1]);
           if (road) {
-            text = use(V.st.dest(road.dest));
+            text = useStreet(V.st.dest(road.dest));
             if (road.target) reference = referenceTo(road.target, 'street');
           }
         }
-        if (!text) text = use(pickFrom(V.st.main, r));
+        if (!text) text = useStreet(pickFrom(V.st.main, r));
       }
       if (!text && s.role === 'ring' && flags.ring < 3) {
-        text = use(pickFrom(V.st.ring, r));
+        text = useStreet(pickFrom(V.st.ring, r));
         if (text) flags.ring++;
       }
       if (!text && s.role === 'wall-lane' && flags.wall < 2) {
-        text = use(pickFrom(V.st.wall, r));
+        text = useStreet(pickFrom(V.st.wall, r));
         if (text) flags.wall++;
       }
       if (!text && !flags.market && nearSet(s.path, squareCenters, 35)) {
-        text = use(pickFrom(V.st.market, r));
+        text = useStreet(pickFrom(V.st.market, r));
         if (text) flags.market = true;
       }
       if (!text && nearSet(s.path, churchPts, 35)) {
         const ch = churchEntries.find(e => dist(e.anchor, mid) < 120);
-        if (ch?.sub) text = use(V.st.church(ch.sub));
+        if (ch?.sub) text = useStreet(V.st.church(ch.sub));
       }
       if (!text && !flags.bridge && nearSet(s.path, bridgePts, 40)) {
-        text = use(pickFrom(V.st.bridge, r));
+        text = useStreet(pickFrom(V.st.bridge, r));
         if (text) flags.bridge = true;
       }
       if (!text && s.rank >= 1 && flags.riverside < 3 && mainRivers.some((rv, k) => s.path.some(p => inBox(p, riverBoxes[k], 30) && distToPolyline(p, rv.path) < 30))) {
-        if (s.rank >= 2 && r.chance(0.6)) text = use(V.st.craft(V.crafts[r.chance(0.5) ? 'tanner' : 'dyer']));
-        if (!text) text = use(pickFrom(V.st.riverside, r));
+        if (s.rank >= 2 && r.chance(0.6)) text = useStreet(V.st.craft(V.crafts[r.chance(0.5) ? 'tanner' : 'dyer']));
+        if (!text) text = useStreet(pickFrom(V.st.riverside, r));
         if (text) flags.riverside++;
       }
       if (!text && s.rank >= 1 && gatePts.some(g => minDistToPts([s.path[0], s.path[s.path.length - 1]], [g.p]) < 50)) {
         const g = gatePts.find(gg => minDistToPts([s.path[0], s.path[s.path.length - 1]], [gg.p]) < 50)!;
-        text = use(g.dest ? V.st.gate(g.dest) : V.st.craft(V.crafts.smith));
+        text = useStreet(g.dest ? V.st.gate(g.dest) : V.st.craft(V.crafts.smith));
         if (g.target) reference = referenceTo(g.target, 'gate-street');
       }
       for (let a = 0; !text && a < 8; a++) {
-        const rr = r.fork('fb' + a);
-        const roll = rr.float();
-        const cand = roll < 0.45 ? V.st.craft(V.crafts[rr.pick(crafts)]) : roll < 0.55 ? V.st.church(saintOf('st:' + sk + ':' + a)) : V.st.minor(rr);
-        text = use(cand);
+        text = useStreet(streetName(V, r.fork('fb' + a), a));
       }
       if (!text) {
         text = V.st.minor(r);
@@ -639,7 +632,7 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
         text,
         parts: reference
           ? { ...partsFor('street', roadInfos.find(road => road.target === reference?.key)?.dest ?? text, text), profile: resolveToponymProfile(localCulture, localProfile).id, ...(reference.form === 'gate-street' ? { meaning: { concept: 'destination', viaGate: true } } : {}) }
-          : { ...partsFor('street', described?.proper ?? text, text, described?.opaque ?? true), meaning: described?.meaning, profile: resolveToponymProfile(localCulture, localProfile).id, sourceMode: localSource },
+          : { ...partsFor('street', described?.proper ?? text, text, described?.opaque ?? true), meaning: described?.meaning, noun: described?.noun, profile: resolveToponymProfile(localCulture, localProfile).id, sourceMode: localSource },
         rank: s.rank,
         anchor: mid,
         path: s.path,
@@ -693,7 +686,7 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
         let text: string | null = null;
         for (let a = 0; !text && a < 6; a++) {
           const rr = r.fork('q' + a);
-          text = use(V.ward(rr, kind, saintOf(`w${key}:${a}`), V.dirs[dirOf(center, c)], V.crafts[rr.pick(crafts)]));
+          text = use(V.ward(rr, kind, saintOf(`w${key}:${a}`), V.dirs[dirOf(center, c)], V.crafts[rr.pick(crafts)]), 'quarter');
         }
         const pole = poleOf(q.pts);
         if (text) add({ kind: 'quarter', text, rank: 2, anchor: pole.p, span: horizontalSpan(q.pts, pole.p.x, pole.p.y) || pole.r * 2 });
@@ -720,7 +713,7 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
         let text: string | null = null;
         for (let a = 0; !text && a < 6; a++) {
           const rr = r.fork('q' + a);
-          text = use(V.ward(rr, kind, saintOf(`q${shapeKey(q.poly.outer)}:${a}`), V.dirs[dirOf(center, c)], V.crafts[rr.pick(crafts)]));
+          text = use(V.ward(rr, kind, saintOf(`q${shapeKey(q.poly.outer)}:${a}`), V.dirs[dirOf(center, c)], V.crafts[rr.pick(crafts)]), 'quarter', V);
         }
         if (text) {
           const d = V.describeName?.(text);
@@ -728,7 +721,7 @@ export function generateNames(world: World, root: Rng, presentation: NamePresent
             entityKey: featureNameKey(q, 'quarter', shapeKey(q.poly.outer)),
             kind: 'quarter',
             text,
-            parts: { ...partsFor('quarter', d?.proper ?? text, text, d?.opaque ?? true), meaning: d?.meaning, profile: resolveToponymProfile(q.culture ?? opts.culture, q.nameProfile ?? opts.language).id },
+            parts: { ...partsFor('quarter', d?.proper ?? text, text, d?.opaque ?? true), meaning: d?.meaning, noun: d?.noun, profile: resolveToponymProfile(q.culture ?? opts.culture, q.nameProfile ?? opts.language).id },
             rank: 2,
             anchor: pole.p,
             span: horizontalSpan(q.poly.outer, pole.p.x, pole.p.y) || pole.r * 2,
@@ -783,7 +776,7 @@ export function settlementNames(world: World, _root: Rng): void {
     s.name = text;
     const tier = s.population >= 1000 ? 0 : s.population >= 150 ? 1 : 2;
     const isFarm = s.detail === 'farmstead';
-    const parts: NameParts = { kind: isFarm ? 'farm' : 'village', proper: record.proper, cultural: text, opaque: record.opaque, profile: 'profile' in record ? record.profile : undefined, sourceMode: 'sourceMode' in record ? record.sourceMode : undefined };
+    const parts: NameParts = { kind: isFarmstead(s) ? 'farm' : 'village', proper: record.proper, cultural: text, opaque: record.opaque, profile: 'profile' in record ? record.profile : undefined, sourceMode: 'sourceMode' in record ? record.sourceMode : undefined };
     names.entries.push({
       id: `settlement:${s.key}`,
       entityKey: `settlement:${s.key}`,

@@ -31,6 +31,47 @@ Native districts, streets, gates, buildings and monuments are converted into nam
 
 The editor distinguishes **proper name and references**, **full free text**, and placement/typography changes. Modifying only the style or position does not freeze the language of the label. Modified establishment names update the roads, gates and castles that reference them.
 
+### Town words
+
+`gen/names/urbanWords.ts` (Europe), `urbanWordsWorld.ts` (Africa, Asia, the Americas, Oceania), `urbanWordsPeoples.ts` (ancient Near East, Nile, Siberia, Guarani, First Nations, Inuit, Budj Bim) and `urbanWordsFantasy.ts` (fantasy and futuristic towns) hold one hand-written `UrbanWords` record per profile: street types and word order, quarters, squares, gates, sanctuaries, trades, landmarks, dedications and fixed names such as "Upper Street". They are not taken from Namebench; apart from `urbanWordsPeoples.ts`, whose sources follow, they are authored from general knowledge. Every profile has a record.
+
+A pattern such as `'lane:Callejón {de}'` gives the label and, before the colon, the generic noun shown in translated labels (`roleRows` in `meanings.ts`). `{x}` is the name, `{de}` the name with its linking word, `{m}`/`{p}` the Slavic adjective forms, `{nth}` a numbered way and `{s}` a serial code (Sector 7). Trades and landmarks use the keys of `meanings.ts`, so they are translated in every interface language. Profiles worded in English keep their own wording on an English map.
+
+#### Sources of `urbanWordsPeoples.ts`
+
+A word that could not be supported is replaced by a plain English description. No deity, ceremony or sacred place of a living people is used as a name; the gods in the records are those of ancient Egypt and Mesopotamia. The town names themselves stay invented (see [cultural sources](NAMEBENCH_CULTURAL_SOURCES.md)).
+
+| Profile | Language and word order | Sources |
+| --- | --- | --- |
+| `egyptian` | Egyptian in conventional reading; noun, then qualifier (*Wat Shenut*) | Wiktionary entries for most nouns. The "bridge" street leads to a ferry. |
+| `mesopotamian` | Akkadian without length marks; construct state, then genitive (*Suq Nappahi*) | General Assyriological knowledge; *Reallexikon der Assyriologie*, "Straße", for *sūqu* and *ḫarrānu* |
+| `nubian` | Nile Nubian, dialects mixed; owner with *-n*, then noun (*Bentin Darub*) | L. Reinisch, *Die Nuba-Sprache* (1879); Wiktionary for Nobiin and Old Nubian. Several trades are the Arabic loans Reinisch lists. |
+| `siberian` | Sakha (Yakut); qualifier, then noun with possessive ending (*Khotoy Uulussata*) | Wiktionary |
+| `guarani` | Paraguayan Guarani; owner, then noun in *r-* (*Kuarahy Rape*) | Wiktionary. Trades are transparent compounds in *-hára* / *apohára*. |
+| `inuit` | Greenlandic; owner in *-p*, then possessed noun (*Ujaqqap Aqqutaa*) | Street names of Greenland in OpenStreetMap; Wiktionary declensions |
+| `mississippian` | Choctaw; qualifier, then noun (*Nashoba Hina*). The speech of the mound towns is not recorded. | C. Byington, *A Dictionary of the Choctaw Language* (1915) |
+| `pnw` | Chinook Jargon, the trade language of the coast (*Leloo Wayhut*) | G. Gibbs, *Dictionary of the Chinook Jargon* (1863) |
+| `plains` | Lakota nouns with English generics (*Waŋblí Road*) | Wiktionary; J. P. Williamson, *An English-Dakota Dictionary*; street names of Pine Ridge in OpenStreetMap |
+| `iroquoian` | Mohawk nouns with English generics (*Okwáho Path*) | Wiktionary; road names of Akwesasne in OpenStreetMap |
+| `australian` | English, with words the Gunditjmara publish for Budj Bim (*Kooyang Track*) | Gunditj Mirring Traditional Owners, *Budj Bim IPA Plan of Management* (2023), glossary |
+| `pueblo` | English only (*Blue Corn Lane*): the Pueblo languages are unrelated to each other, and several communities do not want theirs published | Descriptive names |
+
+These records have not been reviewed by speakers.
+
+Words to check first:
+
+- Akkadian: nearly all of the table comes from general knowledge.
+- Egyptian: Retehtiu, Hemtiu, Shutiu, Sefetiu, Sunu, Hesep, At-Seba, Per-Medjat, Swenet, Mau.
+- Sakha: Tüölbe, Otohut, Atııhıt, Kirepies, and the possessive endings.
+- Guarani: the trades except Pohanohára; Ykua, Takuára, Tekoha, Okára, Ñemuha, Yryvovõ, Ygarupa, Kora.
+- Greenlandic: the possessed forms Narsaa, Illua and Matua.
+- Nubian: Kisse, and the mixing of dialects.
+- Lakota: Wóžupi and Waháčhaŋka, taken from a Dakota dictionary.
+- Choctaw and Chinook Jargon: the single words are attested, most two-word street names are authored compounds.
+- Nahuatl (fisher, goldsmith, gold), Burmese (coppersmith), Swahili (dyers), Bambara (butcher, lake, sea), Tamil (long, green): corrected from general knowledge.
+
+To add a profile: declare it in `profiles.ts` (reusing an existing `rootGrammar`), add its row in `CULTURAL_TERMS`, its `UrbanWords` record and its label in `v2/mapControls.ts`; if it uses a new country, run `scripts/names_runtime_pack.ts` with tsx from `web/`. `tests/urbanWords.test.ts` checks every record. Within a town, no two streets or quarters share a label, nor its English reading, while the vocabulary lasts.
+
 ### Preservation and regeneration
 
 Identifiers are attached to objects, without dependence on the order of labels. Identity metadata of streets, rivers, roads and districts are preserved when moving and within the project. Former `n0`, `n1`, etc. edits are migrated using the type and anchor of their object in the saved map, never their new position in the list.
